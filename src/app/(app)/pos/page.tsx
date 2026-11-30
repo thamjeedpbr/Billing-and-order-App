@@ -55,6 +55,8 @@ export default async function PosPage({ searchParams }: { searchParams: SP }) {
       // More › Receive money / Pay money (counter-money.ts): the same checks the voucher posting makes
       receiveMoney: can(session, "payment.create") && can(session, "payment.pay_contact_due"),
       payMoney: can(session, "payment.create") && (canPayDues(session, "out") || can(session, "expense.create")),
+      // Pay money's lists: suppliers, staff (salary / wage / advance), customers given their advance back
+      paySupplier: canPayDues(session, "out"), payStaff: can(session, "expense.create"), refund: can(session, "payment.refund"),
       // More › Add expense: a paid expense against a head (counter-money.ts); "+ New" head needs expense.categories.manage
       addExpense: can(session, "payment.create") && can(session, "expense.create"),
       addExpenseHead: can(session, "expense.categories.manage"),

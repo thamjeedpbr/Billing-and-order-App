@@ -1,12 +1,11 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import type Decimal from "decimal.js";
 import { fmt } from "@/components/documents/money";
 import { setDeviceUiMode } from "../ui-mode";
-import { setDevicePref, TEXT_ZOOM, type DevicePrefs, type TextSize } from "../device-prefs";
-import { LANGS, useT } from "@/lib/i18n";
+import { setDevicePref, type DevicePrefs } from "../device-prefs";
+import { useT } from "@/lib/i18n";
 import { SimpleCatalog } from "./SimpleCatalog";
 import { SimpleCart, type Ghost } from "./SimpleCart";
 import { QtySheet } from "./QtySheet";
@@ -18,6 +17,7 @@ import { SimpleWeighSheet } from "./SimpleWeighSheet";
 import { SimpleExpenseSheet } from "./SimpleExpenseSheet";
 import { SimplePurchaseSheet } from "./SimplePurchaseSheet";
 import { SimpleMakeSheet } from "./SimpleMakeSheet";
+import { SimpleMore } from "./SimpleMore";
 import { Sheet } from "../Sheet";
 import { Icon } from "@/components/shell/icons";
 import { toast } from "@/components/ui/toast";
@@ -97,7 +97,7 @@ export function SimplePos({
   /** Receive money (customer dues) / Pay money (supplier, expense) / Add expense from More — needs payment.create plus payment.pay_contact_due / expense.create.
    *  `addExpenseHead`: the "+ New" tile on Add expense (expense.categories.manage).
    *  `purchase`: Buy stock (purchase.create + purchase.receive); `purchasePay`: pay it now (purchase.add_payment); `addSupplier`: contact.supplier.create. */
-  canMoney?: { receive: boolean; pay: boolean; expense?: boolean; addCustomer?: boolean; addExpenseHead?: boolean; purchase?: boolean; purchasePay?: boolean; addSupplier?: boolean; addProduct?: boolean; attachBill?: boolean; makeStock?: boolean };
+  canMoney?: { receive: boolean; pay: boolean; paySupplier?: boolean; payStaff?: boolean; refund?: boolean; expense?: boolean; addCustomer?: boolean; addExpenseHead?: boolean; purchase?: boolean; purchasePay?: boolean; addSupplier?: boolean; addProduct?: boolean; attachBill?: boolean; makeStock?: boolean };
   /** Language, text size, sounds for this device (More tab). */
   prefs: DevicePrefs;
   catalog: Catalog;
@@ -155,6 +155,7 @@ export function SimplePos({
     const shownIds = new Set(items.map((i) => i.variationId));
     return items.filter((i) => !i.baseVariationId || !shownIds.has(i.baseVariationId));
   }, [items]);
+  const topCategories = useMemo(() => catalog.categories.filter((c) => !c.parentId), [catalog.categories]);
   const readyCount = ordersList.filter(isReadyOrder).length;
   // open on ORDERS when a token is already waiting to be collected (docs/22 §4.1)
   const [tab, setTab] = useState<SimpleTab>(() => (readyCount > 0 ? "orders" : "sell"));
@@ -227,8 +228,6 @@ export function SimplePos({
 
   const switchToClassic = () => { setDeviceUiMode("classic"); router.refresh(); };
   const pref = (name: Parameters<typeof setDevicePref>[0], value: string) => { setDevicePref(name, value); router.refresh(); };
-  const chip = (active: boolean) => `h-12 rounded-full px-5 text-[16px] font-semibold active:scale-95 ${active ? "bg-brand text-white" : "bg-white ring-1 ring-line"}`;
-  const toggle = (on: boolean) => `flex h-12 min-w-[88px] items-center justify-center rounded-full text-[16px] font-bold ${on ? "bg-accent text-white" : "bg-line-soft text-ink-soft"}`;
 
   const tabBtn = (t: SimpleTab, label: string, badge?: number) => (
     <button
@@ -341,148 +340,9 @@ export function SimplePos({
           <SimpleOrders sym={sym} orders={ordersList} parked={parkedList} busy={busy} onCollect={onCollectOrder} onDeliver={onDeliverOrder} onCancel={onCancelOrder} onResumeParked={(id) => { onResumeParked(id); setTab("sell"); }} canWeigh={canWeigh && !practice} onWeigh={setWeighOrder} />
         )}
         {tab === "more" && (
-          <section className="flex-1 overflow-auto p-5">
-            <h2 className="mb-4 text-[22px] font-bold">{locationName}</h2>
-            <div className="grid gap-4 md:grid-cols-2 md:items-start">
-              <div className="grid gap-3">
-              {(register ? canRegister.close : canRegister.open) ? (
-                <button type="button" onClick={() => setRegisterSheet(true)} className="flex min-h-[72px] items-center justify-between rounded-2xl bg-white px-5 text-left ring-1 ring-line active:bg-zebra">
-                  <span>
-                    <span className="block text-[18px] font-semibold">{register ? t("Cash register is open") : t("Cash register is closed")}</span>
-                    <span className="block text-[14px] text-ink-soft">{register ? t("{n} bills today · {cash} in the drawer", { n: register.sales, cash: fmt(register.cash, sym) }) : t("Open it before you start the day")}</span>
-                  </span>
-                  <span className="flex items-center gap-3">
-                    <span className={`rounded-full px-4 py-2 text-[15px] font-bold ${register ? "bg-white text-stop ring-1 ring-line" : "bg-accent text-white"}`}>{register ? t("Close") : t("Open")}</span>
-                    <span className={`h-4 w-4 rounded-full ${register ? "bg-accent" : "bg-stop"}`} />
-                  </span>
-                </button>
-              ) : (
-              <Link href="/register" className="flex min-h-[72px] items-center justify-between rounded-2xl bg-white px-5 ring-1 ring-line active:bg-zebra">
-                <span>
-                  <span className="block text-[18px] font-semibold">{register ? t("Cash register is open") : t("Cash register is closed")}</span>
-                  <span className="block text-[14px] text-ink-soft">{register ? t("{n} bills today · {cash} in the drawer", { n: register.sales, cash: fmt(register.cash, sym) }) : t("Open it before you start the day")}</span>
-                </span>
-                <span className={`h-4 w-4 rounded-full ${register ? "bg-accent" : "bg-stop"}`} />
-              </Link>
-              )}
-              {(canMoney.receive || canMoney.pay || canMoney.expense || canMoney.purchase || canMoney.makeStock) && (
-                <div className={`grid gap-3 ${["grid-cols-1", "grid-cols-2", "grid-cols-3", "grid-cols-2", "grid-cols-3"][[canMoney.receive, canMoney.pay, canMoney.expense, canMoney.purchase, canMoney.makeStock].filter(Boolean).length - 1]}`}>
-                  {canMoney.receive && (
-                    <button type="button" onClick={() => setMoneySheet("in")} className="flex min-h-[88px] flex-col items-center justify-center rounded-2xl bg-white px-3 py-3 text-center ring-1 ring-line active:bg-brand-soft">
-                      <span className="text-[26px] leading-none text-brand">↙</span>
-                      <span className="mt-1 block text-[18px] font-semibold">{t("Receive money")}</span>
-                      <span className="block text-[13px] text-ink-soft">{t("Customer pays dues")}</span>
-                    </button>
-                  )}
-                  {canMoney.pay && (
-                    <button type="button" onClick={() => setMoneySheet("out")} className="flex min-h-[88px] flex-col items-center justify-center rounded-2xl bg-white px-3 py-3 text-center ring-1 ring-line active:bg-brand-soft">
-                      <span className="text-[26px] leading-none text-brand">↗</span>
-                      <span className="mt-1 block text-[18px] font-semibold">{t("Pay money")}</span>
-                      <span className="block text-[13px] text-ink-soft">{t("Supplier, expense or salary")}</span>
-                    </button>
-                  )}
-                  {canMoney.expense && (
-                    <button type="button" onClick={() => setMoneySheet("expense")} className="flex min-h-[88px] flex-col items-center justify-center rounded-2xl bg-white px-3 py-3 text-center ring-1 ring-line active:bg-brand-soft">
-                      <span className="text-[26px] leading-none text-brand">🧾</span>
-                      <span className="mt-1 block text-[18px] font-semibold">{t("Add expense")}</span>
-                      <span className="block text-[13px] text-ink-soft">{t("Tea, transport, rent…")}</span>
-                    </button>
-                  )}
-                  {canMoney.purchase && (
-                    <button type="button" onClick={() => setMoneySheet("purchase")} className="flex min-h-[88px] flex-col items-center justify-center rounded-2xl bg-white px-3 py-3 text-center ring-1 ring-line active:bg-brand-soft">
-                      <span className="text-[26px] leading-none text-brand">📦</span>
-                      <span className="mt-1 block text-[18px] font-semibold">{t("Buy stock")}</span>
-                      <span className="block text-[13px] text-ink-soft">{t("From a supplier")}</span>
-                    </button>
-                  )}
-                  {canMoney.makeStock && (
-                    <button type="button" onClick={() => setMoneySheet("make")} className="flex min-h-[88px] flex-col items-center justify-center rounded-2xl bg-white px-3 py-3 text-center ring-1 ring-line active:bg-brand-soft">
-                      <span className="text-[26px] leading-none text-brand">🔪</span>
-                      <span className="mt-1 block text-[18px] font-semibold">{t("Make stock")}</span>
-                      <span className="block text-[13px] text-ink-soft">{t("Cut, mix or pack")}</span>
-                    </button>
-                  )}
-                </div>
-              )}
-              <button type="button" onClick={() => setGuide(true)} className="flex min-h-[72px] items-center justify-between rounded-2xl bg-white px-5 text-left ring-1 ring-line active:bg-zebra">
-                <span>
-                  <span className="block text-[18px] font-semibold">{t("Show me how")}</span>
-                  <span className="block text-[14px] text-ink-soft">{t("The five steps of a sale, one screen each")}</span>
-                </span>
-                <span className="text-[28px]">🎬</span>
-              </button>
-              <div className="flex items-center justify-between gap-4 rounded-2xl bg-white px-5 py-4 ring-1 ring-line">
-                <span>
-                  <span className="block text-[18px] font-semibold">{t("Practice mode")}</span>
-                  <span className="block text-[14px] text-ink-soft">{t("Try selling without saving anything — no bills, no stock, no money")}</span>
-                </span>
-                <button type="button" onClick={() => pref("practice", practice ? "0" : "1")} className={toggle(practice)} aria-pressed={practice}>{practice ? t("On") : t("Off")}</button>
-              </div>
-              {!uiLocked && (
-              <button type="button" onClick={switchToClassic} className="flex min-h-[72px] items-center justify-between rounded-2xl bg-white px-5 text-left ring-1 ring-line active:bg-zebra">
-                <span>
-                  <span className="block text-[18px] font-semibold">{t("Use the classic screen on this device")}</span>
-                  <span className="block text-[14px] text-ink-soft">{t("Dense layout with keyboard hotkeys. Switch back any time from its top bar.")}</span>
-                </span>
-                <span className="text-[22px] text-ink-soft">›</span>
-              </button>
-              )}
-              {screens.length > 0 && (
-                <div className="rounded-2xl bg-white px-5 py-4 ring-1 ring-line">
-                  <div className="text-[18px] font-semibold">{t("Other screens")}</div>
-                  <div className="mb-3 text-[14px] text-ink-soft">{t("Each one has a Back to POS button at the top")}</div>
-                  <div className="grid grid-cols-2 gap-2">
-                    {screens.map((s) => (
-                      <Link key={s.href} href={s.href} className="flex min-h-[56px] items-center gap-2 rounded-xl px-3 text-[16px] font-semibold ring-1 ring-line active:bg-brand-soft">
-                        <Icon name={s.icon} className="h-5 w-5 shrink-0 text-brand" /><span className="min-w-0 leading-tight">{t(s.label)}</span>
-                      </Link>
-                    ))}
-                  </div>
-                </div>
-              )}
-              <a href="/logout" className="flex min-h-[64px] items-center rounded-2xl bg-white px-5 text-[18px] font-semibold text-ink ring-1 ring-line active:bg-zebra">{t("Sign out")}</a>
-              </div>
-              <div className="grid gap-3">
-              <div className="rounded-2xl bg-white px-5 py-4 ring-1 ring-line">
-                <div className="mb-2 text-[18px] font-semibold">{t("Language")}</div>
-                <div className="flex flex-wrap gap-2">
-                  {LANGS.map((l) => <button key={l.code} type="button" onClick={() => pref("lang", l.code)} className={chip(prefs.lang === l.code)}>{l.label}</button>)}
-                </div>
-              </div>
-              <div className="rounded-2xl bg-white px-5 py-4 ring-1 ring-line">
-                <div className="mb-2 text-[18px] font-semibold">{t("Text size")}</div>
-                <div className="flex flex-wrap gap-2">
-                  {(["normal", "large", "xl"] as TextSize[]).map((sz) => (
-                    <button key={sz} type="button" onClick={() => pref("textSize", sz)} className={chip(prefs.textSize === sz)} style={{ fontSize: `${16 * TEXT_ZOOM[sz]}px` }}>{sz === "normal" ? t("Normal") : sz === "large" ? t("Large") : t("Extra large")}</button>
-                  ))}
-                </div>
-              </div>
-              <div className="flex items-center justify-between gap-4 rounded-2xl bg-white px-5 py-4 ring-1 ring-line">
-                <span>
-                  <span className="block text-[18px] font-semibold">{t("Sounds")}</span>
-                  <span className="block text-[14px] text-ink-soft">{t("A tick when an item is added and a chime when a token is ready")}</span>
-                </span>
-                <button type="button" onClick={() => pref("sound", prefs.sound ? "0" : "1")} className={toggle(prefs.sound)} aria-pressed={prefs.sound}>{prefs.sound ? t("On") : t("Off")}</button>
-              </div>
-              <div className="flex items-center justify-between gap-4 rounded-2xl bg-white px-5 py-4 ring-1 ring-line">
-                <span>
-                  <span className="block text-[18px] font-semibold">{t("Speak the total")}</span>
-                  <span className="block text-[14px] text-ink-soft">{t("After each bill the tablet says the change or the total out loud")}</span>
-                </span>
-                <button type="button" onClick={() => pref("speak", prefs.speak ? "0" : "1")} className={toggle(prefs.speak)} aria-pressed={prefs.speak}>{prefs.speak ? t("On") : t("Off")}</button>
-              </div>
-              {canAutoPrint && (
-              <div className="flex items-center justify-between gap-4 rounded-2xl bg-white px-5 py-4 ring-1 ring-line">
-                <span>
-                  <span className="block text-[18px] font-semibold">{t("Print the receipt")}</span>
-                  <span className="block text-[14px] text-ink-soft">{t("After each bill the receipt prints by itself")}</span>
-                </span>
-                <button type="button" onClick={() => pref("print", prefs.print ? "0" : "1")} className={toggle(prefs.print)} aria-pressed={prefs.print}>{prefs.print ? t("On") : t("Off")}</button>
-              </div>
-              )}
-              </div>
-            </div>
-          </section>
+          <SimpleMore sym={sym} locationId={locationId} locationName={locationName} register={register} canRegister={canRegister} onRegister={() => setRegisterSheet(true)}
+            canMoney={canMoney} onMoney={setMoneySheet} screens={screens} prefs={prefs} pref={pref} practice={practice} uiLocked={uiLocked}
+            onClassic={switchToClassic} canAutoPrint={canAutoPrint} onGuide={() => setGuide(true)} sheetOpen={moneySheet !== null} />
         )}
       </div>
       <nav className="grid shrink-0 grid-cols-3 border-t-2 border-line bg-white">
@@ -491,9 +351,10 @@ export function SimplePos({
         {tabBtn("more", `☰ ${t("MORE")}`)}
       </nav>
       {moneySheet === "expense" && <SimpleExpenseSheet sym={sym} locationId={locationId} methods={catalog.methods} accounts={catalog.accounts} canAddHead={canMoney.addExpenseHead === true} canAddCustomer={canMoney.addCustomer === true} onClose={() => setMoneySheet(null)} />}
-      {moneySheet === "purchase" && <SimplePurchaseSheet sym={sym} locationId={locationId} methods={catalog.methods} accounts={catalog.accounts} canPay={canMoney.purchasePay === true} canAddSupplier={canMoney.addSupplier === true} canAddProduct={canMoney.addProduct === true} canAttachBill={canMoney.attachBill === true} onClose={() => setMoneySheet(null)} />}
+      {moneySheet === "purchase" && <SimplePurchaseSheet sym={sym} locationId={locationId} methods={catalog.methods} accounts={catalog.accounts} categories={topCategories} canPay={canMoney.purchasePay === true} canAddSupplier={canMoney.addSupplier === true} canAddProduct={canMoney.addProduct === true} canAttachBill={canMoney.attachBill === true} onClose={() => setMoneySheet(null)} />}
       {moneySheet === "make" && <SimpleMakeSheet locationId={locationId} practice={practice} onClose={() => setMoneySheet(null)} />}
-      {(moneySheet === "in" || moneySheet === "out") && <SimpleMoneySheet direction={moneySheet} sym={sym} locationId={locationId} methods={catalog.methods} accounts={catalog.accounts} canAddCustomer={canMoney.addCustomer === true} onClose={() => setMoneySheet(null)} />}
+      {(moneySheet === "in" || moneySheet === "out") && <SimpleMoneySheet direction={moneySheet} sym={sym} locationId={locationId} methods={catalog.methods} accounts={catalog.accounts} canAddCustomer={canMoney.addCustomer === true}
+        pay={{ supplier: canMoney.paySupplier, staff: canMoney.payStaff, refund: canMoney.refund }} onExpense={canMoney.expense ? () => setMoneySheet("expense") : undefined} onClose={() => setMoneySheet(null)} />}
       {closedReport != null && <SimpleRegisterReport registerId={closedReport} sym={sym} onClose={() => setClosedReport(null)} />}
       {registerSheet && (register ? <SimpleCloseRegister register={register} sym={sym} onClose={() => setRegisterSheet(false)} onClosed={(id) => { setRegisterSheet(false); setClosedReport(id); }} /> : <SimpleOpenRegister locationId={locationId} sym={sym} onClose={() => setRegisterSheet(false)} />)}
       {keptOpen && (

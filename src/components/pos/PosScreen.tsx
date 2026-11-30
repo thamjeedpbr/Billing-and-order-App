@@ -94,7 +94,7 @@ export function PosScreen({
   locationId: number;
   locationName: string;
   sym: string;
-  can: { discount: boolean; editPrice: boolean; credit: boolean; park: boolean; changePriceGroup: boolean; openRegister?: boolean; closeRegister?: boolean; receiveMoney?: boolean; payMoney?: boolean; addExpense?: boolean; addExpenseHead?: boolean; addCustomer?: boolean; purchase?: boolean; purchasePay?: boolean; addSupplier?: boolean; addProduct?: boolean; /** purchase.attach_bill */ attachBill?: boolean; makeStock?: boolean; /** kitchen.confirm_from_counter */ confirmWeight?: boolean;
+  can: { discount: boolean; editPrice: boolean; credit: boolean; park: boolean; changePriceGroup: boolean; openRegister?: boolean; closeRegister?: boolean; receiveMoney?: boolean; payMoney?: boolean; paySupplier?: boolean; payStaff?: boolean; refund?: boolean; addExpense?: boolean; addExpenseHead?: boolean; addCustomer?: boolean; purchase?: boolean; purchasePay?: boolean; addSupplier?: boolean; addProduct?: boolean; /** purchase.attach_bill */ attachBill?: boolean; makeStock?: boolean; /** kitchen.confirm_from_counter */ confirmWeight?: boolean;
     /** sales_order.create — Send / Book order */ sendOrder?: boolean; /** sales_order.confirm — Hand over */ deliver?: boolean;
     /** cancel an unbilled order (sales_order.cancel / kitchen.cancel_sent) and a billed one (sale.cancel) */ cancelOrder?: boolean; cancelSale?: boolean; /** sale.print / pos.reprint */ print?: boolean };
   defaultPriceGroupId: number | null;
@@ -1067,7 +1067,7 @@ export function PosScreen({
           register={register}
           locationId={locationId}
           canRegister={{ open: can.openRegister === true, close: can.closeRegister === true }}
-          canMoney={{ receive: can.receiveMoney === true, pay: can.payMoney === true, expense: can.addExpense === true, addCustomer: can.addCustomer === true, addExpenseHead: can.addExpenseHead === true, purchase: can.purchase === true, purchasePay: can.purchasePay === true, addSupplier: can.addSupplier === true, addProduct: can.addProduct === true, attachBill: can.attachBill === true, makeStock: can.makeStock === true }}
+          canMoney={{ receive: can.receiveMoney === true, pay: can.payMoney === true, paySupplier: can.paySupplier === true, payStaff: can.payStaff === true, refund: can.refund === true, expense: can.addExpense === true, addCustomer: can.addCustomer === true, addExpenseHead: can.addExpenseHead === true, purchase: can.purchase === true, purchasePay: can.purchasePay === true, addSupplier: can.addSupplier === true, addProduct: can.addProduct === true, attachBill: can.attachBill === true, makeStock: can.makeStock === true }}
           prefs={prefs}
           catalog={catalog}
           items={items}

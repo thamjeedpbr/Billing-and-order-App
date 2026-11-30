@@ -20,7 +20,8 @@ import { balanceSql } from "./contact-insights";
  */
 
 export type CounterSupplier = { id: number; name: string; sub: string | null; /** what we owe them; negative = paid ahead */ due: string };
-export type CounterItem = { variationId: number; name: string; unit: string | null; price: string; blocked: string | null; /** bought from the picked supplier before */ fromSupplier?: boolean };
+export type CounterItem = { variationId: number; name: string; unit: string | null; price: string; blocked: string | null; /** bought from the picked supplier before */ fromSupplier?: boolean;
+  /** on hand at the shop the purchase goes to (with `locationId`) */ stock?: string | null };
 
 const canBuy = (session: Awaited<ReturnType<typeof requireSession>>) => can(session, "purchase.create") && can(session, "purchase.receive");
 
@@ -45,7 +46,8 @@ export async function counterSuppliers(q: string): Promise<CounterSupplier[]> {
  * With a supplier, what was bought from them before comes first (most recent first, `fromSupplier`), priced at what was
  * last paid to them per unit.
  */
-export async function counterPurchaseItems(q: string, supplierId?: number | null): Promise<CounterItem[]> {
+/** `locationId`: also give what is on hand there; `categoryId`: only that category (and its sub-categories). */
+export async function counterPurchaseItems(q: string, supplierId?: number | null, opts: { locationId?: number; categoryId?: number | null } = {}): Promise<CounterItem[]> {
   const session = await requireSession();
   if (!canBuy(session)) return [];
   const db = await getDb(); const bid = session.business!.id;
@@ -56,17 +58,20 @@ export async function counterPurchaseItems(q: string, supplierId?: number | null
   const order = new Map(hist.map((h, i) => [h.variationId, i]));
 
   const match = has ? or(ilike(s.products.name, term), sql`(${s.variations.name} <> 'DEFAULT' and ${s.variations.name} ilike ${term})`, ilike(s.variations.sku, term), eq(s.variations.barcode, q.trim())) : undefined;
-  const load = (extra: ReturnType<typeof and> | undefined, limit: number) => db.select({
+  const cat = opts.categoryId ? sql`(${s.products.categoryId} = ${opts.categoryId} or ${s.products.categoryId} in (select id from categories where parent_id = ${opts.categoryId} and business_id = ${bid}))` : undefined;
+  const locationId = opts.locationId && (can(session, "location.access_all") || session.locationIds.includes(opts.locationId)) ? opts.locationId : null;
+  const stock = locationId ? sql<string | null>`(select sl.qty_on_hand::text from stock_levels sl where sl.variation_id = ${s.variations.id} and sl.location_id = ${locationId})` : sql<string | null>`null`;
+  const load = (extra: ReturnType<typeof and> | undefined, limit: number) => db.select({ stock,
     variationId: s.variations.id, product: s.products.name, variation: s.variations.name, unit: s.units.shortName,
     cost: s.variations.purchasePriceExc, rate: s.taxCategories.nominalRate,
     trackBatches: s.products.trackBatches, trackExpiry: s.products.trackExpiry, baseVariationId: s.variations.baseVariationId, ownStock: s.variations.ownStock,
   }).from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId)).leftJoin(s.units, eq(s.units.id, s.products.unitId)).leftJoin(s.taxCategories, eq(s.taxCategories.id, s.products.taxCategoryId))
-    .where(and(eq(s.variations.businessId, bid), isNull(s.variations.deletedAt), isNull(s.products.deletedAt), eq(s.products.isActive, true), eq(s.products.manageStock, true), match, extra))
+    .where(and(eq(s.variations.businessId, bid), isNull(s.variations.deletedAt), isNull(s.products.deletedAt), eq(s.products.isActive, true), eq(s.products.manageStock, true), match, cat, extra))
     .orderBy(s.products.name, s.variations.id).limit(limit);
 
   const [theirs, rest] = await Promise.all([
     order.size ? load(inArray(s.variations.id, [...order.keys()]), 60) : Promise.resolve([]),
-    load(undefined, has ? 30 : 24),
+    load(undefined, has || cat ? 40 : 30),
   ]);
   const seen = new Set<number>();
   const rows = [...[...theirs].sort((a, b) => order.get(a.variationId)! - order.get(b.variationId)!), ...rest].filter((r) => (seen.has(r.variationId) ? false : (seen.add(r.variationId), true)));
@@ -77,6 +82,7 @@ export async function counterPurchaseItems(q: string, supplierId?: number | null
     price: lastPrice.get(r.variationId) ?? new Decimal(r.cost ?? 0).mul(new Decimal(1).plus(new Decimal(r.rate ?? 0).div(100))).toDecimalPlaces(2).toFixed(2),
     blocked: r.trackBatches || r.trackExpiry ? "Needs batch / expiry — enter it from Purchases" : r.baseVariationId != null && !r.ownStock ? "Shares stock with its main product — buy that instead" : null,
     fromSupplier: lastPrice.has(r.variationId),
+    stock: locationId ? new Decimal(r.stock ?? 0).toString() : null,
   }));
 }
 

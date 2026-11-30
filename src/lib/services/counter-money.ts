@@ -23,47 +23,62 @@ import { balanceSql } from "./contact-insights";
 /** `refund`: a customer on Pay money — the money given is their advance handed back (needs payment.refund). */
 export type CounterParty = { kind: "contact" | "expense" | "staff"; id: number; name: string; sub: string | null; refund?: boolean;
   /** contacts: what they owe us (Receive) / we owe them (Pay) — negative = paid ahead; for a refund row, minus the advance held */
-  due?: string };
+  due?: string;
+  /** contacts: days since their oldest unpaid bill */
+  days?: number | null };
 
 /**
- * Who can be picked: customers on Receive; on Pay, suppliers, customers (giving their advance back, with payment.refund),
- * staff and expense heads (the last two with expense.create).
+ * Which list the Simple POS money sheet shows. Receive: `owes` (customers who owe, most first) or `all`. Pay:
+ * `supplier` (most owed first), `staff`, or `refund` (customers with an advance held). Expenses are not here: they
+ * go through Add expense.
  */
-export async function counterParties(q: string, direction: "in" | "out"): Promise<CounterParty[]> {
+export type PartyGroup = "owes" | "all" | "supplier" | "staff" | "refund";
+
+/**
+ * Who can be picked: customers on Receive; on Pay, suppliers, staff (with expense.create) and customers whose advance
+ * is given back (payment.refund). `group` picks one list (see PartyGroup); without it every group is searched.
+ */
+export async function counterParties(q: string, direction: "in" | "out", group?: PartyGroup): Promise<CounterParty[]> {
   const session = await requireSession();
   if (!can(session, "payment.create")) return [];
   const db = await getDb(); const bid = session.business!.id;
   const term = `%${q.trim()}%`; const has = q.trim().length > 0;
-  const contactsOk = canPayDues(session, direction);
-  const expenseOk = direction === "out" && can(session, "expense.create");
-  const kinds = direction === "in" ? ["customer", "both"] : ["supplier", "both"];
-  const refundOk = direction === "out" && can(session, "payment.refund");
-  const [contacts, refundees, heads, staff] = await Promise.all([
+  const want = (g: PartyGroup) => !group || group === g;
+  const receive = direction === "in";
+  const contactsOk = canPayDues(session, direction) && (receive ? want("owes") || want("all") : want("supplier"));
+  const staffOk = !receive && can(session, "expense.create") && want("staff");
+  const refundOk = !receive && can(session, "payment.refund") && want("refund");
+  const kinds = receive ? ["customer", "both"] : ["supplier", "both"];
+  const b = balanceSql(receive ? "customer" : "supplier");
+  const owesOnly = receive && group === "owes" && !has;
+  const n = has ? 30 : 40;
+  const found = (t: typeof s.contacts) => or(ilike(t.displayName, term), ilike(t.mobile, term), ilike(t.code, term));
+  const [contacts, refundees, staff] = await Promise.all([
     // the customer-group join is there on purpose: it makes drizzle qualify every column, which balanceSql's sub-queries need (see duesParties)
-    contactsOk ? db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile, kind: s.contacts.kind, balance: balanceSql(direction === "in" ? "customer" : "supplier").balance }).from(s.contacts)
+    contactsOk ? db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile, balance: b.balance, oldestOpen: b.oldestOpen }).from(s.contacts)
       .leftJoin(s.customerGroups, eq(s.customerGroups.id, s.contacts.customerGroupId))
       .where(and(eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt), eq(s.contacts.isActive, true), eq(s.contacts.isDefault, false),
-        sql`${s.contacts.kind} in (${sql.join(kinds.map((k) => sql`${k}`), sql`, `)})`,
-        has ? or(ilike(s.contacts.displayName, term), ilike(s.contacts.mobile, term), ilike(s.contacts.code, term)) : undefined))
-      .orderBy(s.contacts.displayName).limit(has ? 20 : 12) : [],
+        inArray(s.contacts.kind, kinds), has ? found(s.contacts) : undefined, owesOnly ? sql`${b.balance} > 0.005` : undefined))
+      // who owes (or is owed) most first, except "All customers", which is by name
+      .orderBy(...(group === "all" ? [s.contacts.displayName] : [sql`${b.balance} desc`, s.contacts.displayName])).limit(n) : [],
     refundOk ? db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile, balance: balanceSql("customer").balance }).from(s.contacts)
       .leftJoin(s.customerGroups, eq(s.customerGroups.id, s.contacts.customerGroupId))
       .where(and(eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt), eq(s.contacts.isActive, true), eq(s.contacts.isDefault, false), eq(s.contacts.kind, "customer"),
-        has ? or(ilike(s.contacts.displayName, term), ilike(s.contacts.mobile, term), ilike(s.contacts.code, term)) : undefined))
-      .orderBy(s.contacts.displayName).limit(has ? 20 : 8) : [],
-    expenseOk ? db.select({ id: s.expenseCategories.id, name: s.expenseCategories.name }).from(s.expenseCategories)
-      .where(and(eq(s.expenseCategories.businessId, bid), isNull(s.expenseCategories.deletedAt), eq(s.expenseCategories.isActive, true), has ? ilike(s.expenseCategories.name, term) : undefined))
-      .orderBy(s.expenseCategories.name).limit(has ? 20 : 8) : [],
+        has ? found(s.contacts) : undefined,
+        // the Refunds list: only customers we hold money for (a negative balance is money paid ahead)
+        group === "refund" && !has ? sql`${balanceSql("customer").balance} < -0.005` : undefined))
+      .orderBy(s.contacts.displayName).limit(has ? 20 : group ? n : 8) : [],
     // salary, daily wage or an advance to a staff member — the Money window's Staff rows
-    expenseOk ? db.select({ id: s.users.id, first: s.users.firstName, last: s.users.lastName, username: s.users.username }).from(s.users)
+    staffOk ? db.select({ id: s.users.id, first: s.users.firstName, last: s.users.lastName, username: s.users.username }).from(s.users)
       .where(and(eq(s.users.businessId, bid), isNull(s.users.deletedAt), eq(s.users.isActive, true), has ? or(ilike(s.users.firstName, term), ilike(s.users.lastName, term), ilike(s.users.username, term)) : undefined))
-      .orderBy(s.users.firstName).limit(has ? 20 : 8) : [],
+      .orderBy(s.users.firstName).limit(has ? 20 : n) : [],
   ]);
+  const now = Date.now();
   return [
-    ...contacts.map((c) => ({ kind: "contact" as const, id: c.id, name: c.name, sub: direction === "out" ? ["Supplier", c.mobile].filter(Boolean).join(" · ") : c.mobile, due: new Decimal(c.balance ?? 0).toFixed(2) })),
-    ...refundees.map((c) => ({ kind: "contact" as const, id: c.id, name: c.name, sub: ["Customer", c.mobile].filter(Boolean).join(" · "), refund: true, due: new Decimal(c.balance ?? 0).toFixed(2) })),
+    ...contacts.map((c) => ({ kind: "contact" as const, id: c.id, name: c.name, sub: c.mobile, due: new Decimal(c.balance ?? 0).toFixed(2),
+      days: c.oldestOpen ? Math.max(0, Math.floor((now - new Date(c.oldestOpen).getTime()) / 86_400_000)) : null })),
+    ...refundees.map((c) => ({ kind: "contact" as const, id: c.id, name: c.name, sub: c.mobile, refund: true, due: new Decimal(c.balance ?? 0).toFixed(2) })),
     ...staff.map((u) => ({ kind: "staff" as const, id: u.id, name: [u.first, u.last].filter(Boolean).join(" "), sub: u.username })),
-    ...heads.map((h) => ({ kind: "expense" as const, id: h.id, name: h.name, sub: null })),
   ];
 }
 
@@ -139,7 +154,8 @@ export const counterPayment = action({
  * Simple POS › More › Add expense: every active expense head as a tile, most used in the last 90 days first.
  * `today` is what was spent today (all heads, this location) — shown on the sheet so the cashier sees the running total.
  */
-export async function counterExpenseHeads(locationId: number): Promise<{ heads: Array<{ id: number; name: string }>; today: string }> {
+export type ExpenseHead = { id: number; name: string; /** times used in the last 90 days */ used: number; /** spent on it today at this shop */ today: string };
+export async function counterExpenseHeads(locationId: number): Promise<{ heads: ExpenseHead[]; today: string }> {
   const session = await requireSession();
   if (!can(session, "payment.create") || !can(session, "expense.create")) return { heads: [], today: "0" };
   const db = await getDb(); const bid = session.business!.id;
@@ -148,14 +164,17 @@ export async function counterExpenseHeads(locationId: number): Promise<{ heads: 
   const used = sql<number>`(select count(*)::int from documents d where d.business_id = ${bid} and d.type = 'expense' and d.status <> 'cancelled'
     and d.expense_category_id = ${s.expenseCategories.id} and d.doc_date > now() - interval '90 days')`;
   const [heads, [spent]] = await Promise.all([
-    db.select({ id: s.expenseCategories.id, name: s.expenseCategories.name }).from(s.expenseCategories)
+    db.select({ id: s.expenseCategories.id, name: s.expenseCategories.name, used,
+      today: sql<string>`(select coalesce(sum(d.grand_total), 0)::numeric(18,2)::text from documents d where d.business_id = ${bid} and d.type = 'expense'
+        and d.status in ('final', 'approved') and d.expense_category_id = ${s.expenseCategories.id} and d.location_id = ${locationId}
+        and (d.doc_date at time zone ${tz})::date = ${today}::date)` }).from(s.expenseCategories)
       .where(and(eq(s.expenseCategories.businessId, bid), isNull(s.expenseCategories.deletedAt), eq(s.expenseCategories.isActive, true)))
       .orderBy(sql`${s.expenseCategories.isFavourite} desc`, sql`${used} desc`, s.expenseCategories.name).limit(60),
     db.select({ v: sql<string>`coalesce(sum(${s.documents.grandTotal}), 0)::text` }).from(s.documents)
       .where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "expense"), sql`${s.documents.status} in ('final', 'approved')`,
         eq(s.documents.locationId, locationId), sql`(${s.documents.docDate} at time zone ${tz})::date = ${today}::date`)),
   ]);
-  return { heads, today: spent?.v ?? "0" };
+  return { heads: heads.map((h) => ({ ...h, used: Number(h.used ?? 0), today: h.today ?? "0" })), today: spent?.v ?? "0" };
 }
 
 /** Add expense › "+ New": a new expense head by name (an existing one with the same name is reused, not doubled). */

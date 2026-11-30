@@ -1,5 +1,5 @@
 "use client";
-import { Fragment, useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Decimal from "decimal.js";
 import { counterAddSupplier, counterPurchase, counterPurchaseItems, counterSuppliers, type CounterItem, type CounterSupplier } from "@/lib/services/counter-purchase";
@@ -8,7 +8,8 @@ import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { useT } from "@/lib/i18n";
 import { getAccountsForMethod, type PaymentAccountOption, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
-import { Sheet } from "../Sheet";
+import { Avatar, Keypad, MethodButtons, PanelSheet } from "../PanelSheet";
+import { useHoldRepeat } from "../useHoldRepeat";
 import { PhoneInput } from "@/components/phone/PhoneInput";
 import { CameraScan } from "@/components/shared/CameraScan";
 import { useScannerInput } from "@/components/shared/useScannerInput";
@@ -17,16 +18,18 @@ import type { PickedVariation } from "@/components/documents/ProductPicker";
 import { BillPicker, uploadBills } from "@/components/purchases/SupplierBills";
 import type { ShrunkBill } from "@/components/purchases/shrinkBill";
 
-const ICON: Record<string, string> = { cash: "💵", upi: "📱", card: "💳", bank: "🏦", bank_transfer: "🏦", cheque: "📝" };
-type Line = { variationId: number; name: string; unit: string | null; qty: string; price: string };
-const num = (v: string) => { try { return v.trim() === "" ? new Decimal(0) : new Decimal(v); } catch { return new Decimal(0); } };
-const clean = (v: string) => v.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1").slice(0, 12);
+/** `last`: the price paid last time (from this supplier, else the item's cost), to flag a price that went up. */
+type Line = { variationId: number; name: string; unit: string | null; qty: string; price: string; last: string | null };
+const num = (v: string) => { try { return v.trim() === "" || v === "." ? new Decimal(0) : new Decimal(v); } catch { return new Decimal(0); } };
+const CREDIT = -1;
 
 /**
- * Simple POS › More › Buy stock: pick the supplier, add what came (quantity × price paid), pick how it was paid — or
- * Credit — and save. Posts a purchase received into stock at once (counter-purchase.ts), paid out of the drawer.
+ * Simple POS › More › Buy stock (docs/mockups/pos-more-and-screens.html §4): pick the supplier; tap what came — the
+ * items bought from them before first, with the last price and what is in stock — and type quantity and price on a
+ * keypad (the last price is filled in); then how it was paid, On credit being one of the ways. On a tablet the items
+ * and the purchase list sit side by side. Posts a purchase received into stock at once (counter-purchase.ts).
  */
-export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay = true, canAddSupplier = false, canAddProduct = false, canAttachBill = false, onClose }: {
+export function SimplePurchaseSheet({ sym, locationId, methods, accounts, categories = [], canPay = true, canAddSupplier = false, canAddProduct = false, canAttachBill = false, onClose }: {
   /** purchase.attach_bill: photos / PDF of the supplier's bill go up with the purchase */
   canAttachBill?: boolean;
   /** product.create: a scanned barcode no item has → "Add new product" (QuickProductModal) */
@@ -35,6 +38,8 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay
   locationId: number;
   methods: PaymentMethodOption[];
   accounts: PaymentAccountOption[];
+  /** top-level categories, as chips over the items */
+  categories?: Array<{ id: number; name: string }>;
   /** purchase.add_payment — without it the purchase is saved on credit only. */
   canPay?: boolean;
   /** "+ New supplier" — contact.supplier.create. */
@@ -43,16 +48,18 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay
 }) {
   const t = useT();
   const router = useRouter();
+  const hold = useHoldRepeat(550, 380);
   const [supplier, setSupplier] = useState<CounterSupplier | null>(null);
-  const [view, setView] = useState<"supplier" | "newSupplier" | "bill" | "items" | "entry">("supplier");
+  const [view, setView] = useState<"supplier" | "newSupplier" | "items" | "entry" | "pay">("supplier");
   const [q, setQ] = useState("");
   const [suppliers, setSuppliers] = useState<CounterSupplier[] | null>(null);
   const [newSup, setNewSup] = useState({ name: "", mobile: "" });
   const [iq, setIq] = useState("");
-  const [items, setItems] = useState<CounterItem[] | null>(null);
+  const [cat, setCat] = useState<number | null>(null);
+  const [items, setItems] = useState<{ key: string; rows: CounterItem[] } | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
-  // the item being added / edited: index into lines, or -1 for a new one
-  const [entry, setEntry] = useState<{ index: number; line: Line } | null>(null);
+  // the item being added / edited: index into lines (-1 = new), and which box the keypad types into
+  const [entry, setEntry] = useState<{ index: number; line: Line; field: "qty" | "price"; fresh: boolean } | null>(null);
   const [billNo, setBillNo] = useState("");
   const [bills, setBills] = useState<ShrunkBill[]>([]);
   const [done, setDone] = useState<{ docNo: string; total: string; items: number; paid: string | null; name: string } | null>(null);
@@ -68,12 +75,17 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay
     return () => { live = false; clearTimeout(h); };
   }, [q, view]);
 
+  const itemsKey = `${supplierId}|${cat}|${iq}`;
   useEffect(() => {
-    if (view !== "items") return;
+    if (view !== "items" || !supplierId) return;
     let live = true;
-    const h = setTimeout(() => { counterPurchaseItems(iq, supplierId).then((r) => { if (live) setItems(r); }).catch(() => { if (live) setItems([]); }); }, iq ? 200 : 0);
+    const h = setTimeout(() => {
+      counterPurchaseItems(iq, supplierId, { locationId, categoryId: iq.trim() ? null : cat })
+        .then((rows) => { if (live) setItems({ key: itemsKey, rows }); }).catch(() => { if (live) setItems({ key: itemsKey, rows: [] }); });
+    }, iq ? 200 : 0);
     return () => { live = false; clearTimeout(h); };
-  }, [iq, view, supplierId]);
+  }, [iq, view, supplierId, cat, locationId, itemsKey]);
+  const rows = items?.key === itemsKey ? items.rows : null;
 
   useEffect(() => {
     if (!supplier) return;
@@ -83,18 +95,22 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay
   }, [supplier]);
 
   const visible = useMemo(() => (canPay ? methods.filter((m) => m.kind !== "credit" && m.allowedInPurchase !== false && (m.kind === "cash" || getAccountsForMethod(m, accounts).length > 0)) : []), [methods, accounts, canPay]);
-  const rank = (m: PaymentMethodOption) => ({ cash: 0, upi: 1, card: 2 } as Record<string, number>)[m.kind] ?? 9;
-  const ordered = [...visible].sort((a, b) => rank(a) - rank(b));
-  const [methodId, setMethodId] = useState<number | null>(ordered[0]?.id ?? null);
+  const ordered = useMemo(() => {
+    const rank = (m: PaymentMethodOption) => ({ cash: 0, upi: 1, card: 2 } as Record<string, number>)[m.kind] ?? 9;
+    return [...visible].sort((a, b) => rank(a) - rank(b));
+  }, [visible]);
+  const [methodId, setMethodId] = useState<number>(ordered[0]?.id ?? CREDIT);
+  const credit = methodId === CREDIT;
   const method = visible.find((m) => m.id === methodId) ?? null;
   const accountFor = (m: PaymentMethodOption) => m.defaultAccountId ?? getAccountsForMethod(m, accounts)[0]?.id ?? null;
 
   const lineTotal = (l: Line) => num(l.qty).mul(num(l.price));
   const total = lines.reduce((a, l) => a.plus(lineTotal(l)), new Decimal(0));
   const title = t("Buy stock");
+  const steps = [t("Supplier"), t("Items"), t("Pay")];
 
   // a new supplier's bill starts at their usual items (what was bought from them before is listed first)
-  const pickSupplier = (s: CounterSupplier) => { if (s.id !== supplier?.id) setItems(null); setSupplier(s); setView(lines.length ? "bill" : "items"); setQ(""); };
+  const pickSupplier = (sp: CounterSupplier) => { setSupplier(sp); setView(lines.length ? "pay" : "items"); setQ(""); };
   const startNewSupplier = () => {
     const typed = q.trim();
     setNewSup(/^[+\d\s-]{6,}$/.test(typed) ? { name: "", mobile: typed.replace(/[\s-]/g, "") } : { name: typed, mobile: "" });
@@ -114,39 +130,38 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay
   const openItem = (it: CounterItem) => {
     if (it.blocked) return toast(t(it.blocked), "error");
     const at = lines.findIndex((l) => l.variationId === it.variationId);
-    if (at >= 0) setEntry({ index: at, line: lines[at]! });
-    else setEntry({ index: -1, line: { variationId: it.variationId, name: it.name, unit: it.unit, qty: "", price: Number(it.price) > 0 ? new Decimal(it.price).toString() : "" } });
+    const last = Number(it.price) > 0 ? new Decimal(it.price).toString() : null;
+    if (at >= 0) setEntry({ index: at, line: lines[at]!, field: "qty", fresh: true });
+    else setEntry({ index: -1, line: { variationId: it.variationId, name: it.name, unit: it.unit, qty: "", price: last ?? "", last }, field: "qty", fresh: true });
     setView("entry");
   };
+  const editLine = (i: number) => { setEntry({ index: i, line: lines[i]!, field: "qty", fresh: true }); setView("entry"); };
   const saveEntry = () => {
     if (!entry) return;
     if (num(entry.line.qty).lte(0)) return toast(t("Enter the quantity"), "error");
-    if (entry.line.price.trim() === "") return toast(t("Enter the price"), "error");
+    if (entry.line.price.trim() === "") { setEntry({ ...entry, field: "price", fresh: true }); return toast(t("Enter the price"), "error"); }
     setLines((ls) => (entry.index >= 0 ? ls.map((l, i) => (i === entry.index ? entry.line : l)) : [...ls, entry.line]));
-    setEntry(null); setIq(""); setView("bill");
+    setEntry(null); setIq(""); setView("items");
   };
-  // A scan (scanner's Enter or the camera): the one item with that code opens at once; a barcode no item has offers a
-  // new product from it (looked up in the free product lists) when the user may add products.
+  // the keypad types into the picked box; the first key on a box that was just opened replaces what is in it
+  const press = (k: string) => setEntry((e) => {
+    if (!e) return e;
+    const cur = e.fresh ? "" : e.line[e.field];
+    let v = k === "⌫" ? (e.fresh ? "" : cur.slice(0, -1)) : k === "." ? (cur.includes(".") ? cur : (cur || "0") + ".") : (cur === "0" ? k : cur + k);
+    v = v.slice(0, 12);
+    return { ...e, fresh: false, line: { ...e.line, [e.field]: v } };
+  });
+
+  // A scan (scanner's Enter or the camera) adds the item at once: one more of it if it is already on the list, else 1
+  // at the last price paid. Only an item with no price yet opens the quantity / price screen. A barcode no item has
+  // offers a new product from it when the user may add products.
   const [newCode, setNewCode] = useState<string | null>(null);
   const looksLikeBarcode = (v: string) => /^\d{8,14}$/.test(v.trim());
-  const resolveScan = async (raw: string) => {
-    const code = raw.trim();
-    if (!code) return;
-    setIq(code);
-    const found = await counterPurchaseItems(code, supplierId).catch(() => [] as CounterItem[]);
-    if (found.length === 1) return openItem(found[0]!);
-    if (!found.length && canAddProduct && looksLikeBarcode(code)) return setNewCode(code);
-    if (!found.length) toast(t("Nothing found"), "error");
-  };
-  /**
-   * A scanner or camera scan on the bill or the item list adds the item at once, nothing tapped: one more of it if it is
-   * already on the bill, else 1 at the last price paid. Only an item with no price yet opens the quantity / price screen.
-   */
   const addScanned = async (raw: string) => {
     const code = raw.trim();
     if (!code) return;
-    const found = await counterPurchaseItems(code, supplierId).catch(() => [] as CounterItem[]);
-    if (found.length > 1) { setIq(code); setItems(found); setView("items"); return; } // the code matched several: pick one
+    const found = await counterPurchaseItems(code, supplierId, { locationId }).catch(() => [] as CounterItem[]);
+    if (found.length > 1) { setIq(code); setView("items"); return; } // the code matched several: pick one
     const it = found[0];
     if (!it) {
       if (canAddProduct && looksLikeBarcode(code)) return setNewCode(code);
@@ -154,29 +169,28 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay
     }
     if (it.blocked) return toast(t(it.blocked), "error");
     // scans can overlap (each waits for the server): count on the latest lines, not the ones this scan started with
-    const onBill = lines.some((l) => l.variationId === it.variationId);
-    if (!onBill && !(Number(it.price) > 0)) return openItem(it);
+    const onList = lines.some((l) => l.variationId === it.variationId);
+    if (!onList && !(Number(it.price) > 0)) return openItem(it);
     setLines((ls) => {
       const at = ls.findIndex((l) => l.variationId === it.variationId);
-      if (at < 0) return [...ls, { variationId: it.variationId, name: it.name, unit: it.unit, qty: "1", price: Number(it.price) > 0 ? new Decimal(it.price).toString() : "" }];
+      if (at < 0) return [...ls, { variationId: it.variationId, name: it.name, unit: it.unit, qty: "1", price: new Decimal(it.price).toString(), last: new Decimal(it.price).toString() }];
       return ls.map((l, i) => (i === at ? { ...l, qty: num(l.qty).plus(1).toString() } : l));
     });
-    toast(onBill ? t("One more {name}", { name: it.name }) : t("Added {name}", { name: it.name }));
-    setIq(""); setView("bill");
+    toast(onList ? t("One more {name}", { name: it.name }) : t("Added {name}", { name: it.name }));
+    setIq(""); setView("items");
   };
-  useScannerInput((code) => void addScanned(code), { enabled: (view === "bill" || view === "items") && !newCode && !pending });
+  useScannerInput((code) => void addScanned(code), { enabled: (view === "items" || view === "pay") && !newCode && !pending });
   const fromNewProduct = (v: PickedVariation) => {
     setNewCode(null);
     // the price box is what was paid per unit, with tax (as counterPurchaseItems shows it)
     const paid = new Decimal(v.purchasePriceExc ?? 0).mul(new Decimal(1).plus(new Decimal(v.taxRate ?? 0).div(100))).toDecimalPlaces(2);
     setItems(null);
-    setEntry({ index: -1, line: { variationId: v.variationId, name: v.name + (v.variation && v.variation !== "DEFAULT" ? ` - ${v.variation}` : ""), unit: v.unit ?? null, qty: "", price: paid.gt(0) ? paid.toString() : "" } });
+    setEntry({ index: -1, line: { variationId: v.variationId, name: v.name + (v.variation && v.variation !== "DEFAULT" ? ` - ${v.variation}` : ""), unit: v.unit ?? null, qty: "", price: paid.gt(0) ? paid.toString() : "", last: null }, field: "qty", fresh: true });
     setView("entry");
   };
-  const removeLine = (i: number) => setLines((ls) => ls.filter((_, j) => j !== i));
+  const removeLine = (variationId: number) => { setLines((ls) => ls.filter((l) => l.variationId !== variationId)); return false; };
 
-  /** Pay now (with the picked method) or On credit (not paid — added to what you owe them). */
-  const save = (credit: boolean) => {
+  const save = () => {
     if (!supplier) return setView("supplier");
     if (!lines.length) return toast(t("Add at least one item"), "error");
     if (!credit && !method) return toast(t("Pick how"), "error");
@@ -196,182 +210,230 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay
     });
   };
   const again = () => { setDone(null); setSupplier(null); setLines([]); setBillNo(""); setBills([]); setView("supplier"); };
+  const big = "h-14 w-full rounded-[12px] text-[18px] font-bold active:scale-[.99] disabled:active:scale-100";
+  const modal = newCode && <QuickProductModal code={newCode} onClose={() => setNewCode(null)} onCreated={fromNewProduct} />;
 
   if (done) {
     return (
-      <Sheet title={title} onClose={onClose} width="w-[520px]" zIndex="z-[160]">
-        <div className="py-4 text-center">
-          <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-full bg-accent text-[34px] text-white">✓</div>
+      <PanelSheet title={title} onClose={onClose} footer={
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" onClick={again} className={`${big} border-2 border-line bg-white text-brand`}>{t("Buy more")}</button>
+          <button type="button" onClick={onClose} className={`${big} bg-accent text-white`}>{t("Done")}</button>
+        </div>
+      }>
+        <div className="my-auto py-6 text-center">
+          <div className="mx-auto mb-3 grid h-16 w-16 place-items-center rounded-full bg-accent text-[32px] text-white">✓</div>
           <div className="text-[22px] font-bold">{t("Bought {amount}", { amount: fmt(done.total, sym) })}</div>
           <div className="mt-1 text-[16px] text-ink-soft">{t("from {name}", { name: done.name })} · {done.docNo}</div>
           <div className="mt-2 text-[16px]">{t("{n} items added to stock", { n: done.items })}</div>
           <div className="mt-1 text-[16px] font-semibold">{done.paid ? t("Paid by {method}", { method: done.paid }) : t("On credit — added to what you owe them")}</div>
         </div>
-        <div className="grid grid-cols-2 gap-2">
-          <button type="button" onClick={again} className="h-14 rounded-2xl bg-white text-[17px] font-semibold ring-1 ring-line active:bg-zebra">{t("Buy more")}</button>
-          <button type="button" onClick={onClose} className="h-14 rounded-2xl bg-brand text-[17px] font-bold text-white active:scale-[.98]">{t("Done")}</button>
-        </div>
-      </Sheet>
+      </PanelSheet>
     );
   }
 
-  const supplierChip = supplier && (
-    <button type="button" onClick={() => setView("supplier")} className="mb-3 flex w-full items-center justify-between rounded-2xl bg-white px-4 py-3 text-left ring-1 ring-line active:bg-zebra">
-      <span className="min-w-0">
-        <span className="block truncate text-[17px] font-semibold">{supplier.name}</span>
-        <span className="block text-[14px] text-brand">{t("Change")}</span>
-      </span>
-      {bal && (
-        <span className="shrink-0 text-right">
-          <span className="block text-[13px] text-ink-soft">{bal.lt(-0.005) ? t("Paid ahead") : t("You owe")}</span>
-          <span className="block text-[20px] font-bold tabular-nums">{fmt(bal.abs().toFixed(2), sym)}</span>
-        </span>
-      )}
-    </button>
-  );
-
-  let body: React.ReactNode;
   if (view === "newSupplier") {
-    body = (
-      <>
-        <p className="mb-3 text-[15px] text-ink-soft">{t("New supplier — name and phone are enough.")}</p>
-        <input autoFocus value={newSup.name} onChange={(e) => setNewSup((v) => ({ ...v, name: e.target.value }))} placeholder={t("Name")} className="mb-2 h-14 w-full rounded-2xl border border-line px-4 text-[18px] outline-none focus:border-accent" />
-        <PhoneInput defaultValue={newSup.mobile} onPhoneChange={(m) => setNewSup((v) => ({ ...v, mobile: m }))} placeholder={t("Phone number")} className="!h-14 !rounded-r-2xl !text-[18px]" wrapClassName="mb-3" />
-        <button type="button" disabled={pending} onClick={addSupplier} className="h-14 w-full rounded-2xl bg-brand text-[18px] font-bold text-white active:scale-[.98] disabled:opacity-40">{pending ? t("Saving…") : t("Add and continue")}</button>
-        <button type="button" onClick={() => setView("supplier")} className="mt-2 h-12 w-full rounded-xl text-[16px] font-semibold text-ink-soft active:bg-zebra">{t("Cancel")}</button>
-      </>
+    return (
+      <PanelSheet title={t("New supplier")} onClose={onClose} onBack={() => setView("supplier")}
+        footer={<button type="button" disabled={pending} onClick={addSupplier} className={`${big} bg-accent text-white disabled:opacity-40`}>{pending ? t("Saving…") : t("Add and continue")}</button>}>
+        <p className="text-[15px] text-ink-soft">{t("New supplier — name and phone are enough.")}</p>
+        <input autoFocus value={newSup.name} onChange={(e) => setNewSup((v) => ({ ...v, name: e.target.value }))} placeholder={t("Name")} className="h-14 w-full rounded-[12px] border border-line px-4 text-[18px] outline-none focus:border-accent" />
+        <PhoneInput defaultValue={newSup.mobile} onPhoneChange={(m) => setNewSup((v) => ({ ...v, mobile: m }))} placeholder={t("Phone number")} className="!h-14 !rounded-r-[12px] !text-[18px]" />
+      </PanelSheet>
     );
-  } else if (view === "supplier" || !supplier) {
-    body = (
-      <>
-        <div className="mb-1 text-[14px] font-semibold text-ink-soft">{t("Who did you buy from?")}</div>
-        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Search supplier by name or phone")} className="mb-3 h-14 w-full rounded-2xl border border-line px-4 text-[18px] outline-none focus:border-accent" />
-        {canAddSupplier && (
-          <button type="button" onClick={startNewSupplier} className="mb-2 flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-brand-soft text-[17px] font-semibold text-brand-2 active:scale-[.98]">+ {t("New supplier")}</button>
-        )}
-        <div className="grid max-h-[50vh] gap-2 overflow-auto">
-          {suppliers === null && <div className="py-6 text-center text-[16px] text-ink-soft">{t("Loading…")}</div>}
-          {suppliers?.length === 0 && <div className="py-6 text-center text-[16px] text-ink-soft">{t("Nothing found")}</div>}
+  }
+
+  if (view === "supplier" || !supplier) {
+    return (
+      <PanelSheet title={title} steps={steps} step={0} onClose={onClose} onBack={supplier ? () => setView(lines.length ? "pay" : "items") : undefined}>
+        <div className="text-[15px] font-semibold text-ink-soft">{t("Who did you buy from?")}</div>
+        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} type="search" placeholder={t("Name or phone")} className="h-11 w-full rounded-[10px] border border-line px-3 text-[16px] outline-none focus:border-accent" />
+        {canAddSupplier && <button type="button" onClick={startNewSupplier} className="self-start text-[15px] font-semibold text-accent">+ {t("New supplier")}</button>}
+        <div className="overflow-hidden rounded-[14px] border border-line">
+          {suppliers === null && <div className="py-8 text-center text-[16px] text-ink-soft">{t("Loading…")}</div>}
+          {suppliers?.length === 0 && <div className="py-8 text-center text-[16px] text-ink-soft">{t("Nothing found")}</div>}
           {suppliers?.map((sp) => (
-            <button key={sp.id} type="button" onClick={() => pickSupplier(sp)} className="flex min-h-[60px] items-center justify-between rounded-2xl bg-white px-4 text-left ring-1 ring-line active:bg-brand-soft">
-              <span className="min-w-0">
-                <span className="block truncate text-[17px] font-semibold">{sp.name}</span>
-                {sp.sub && <span className="block text-[14px] text-ink-soft">{sp.sub}</span>}
+            <button key={sp.id} type="button" onClick={() => pickSupplier(sp)} className="flex min-h-[62px] w-full items-center gap-3 border-b border-line-soft bg-white px-3.5 text-left last:border-b-0 active:bg-brand-soft">
+              <Avatar name={sp.name} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[16.5px] font-semibold">{sp.name}</span>
+                {sp.sub && <span className="block truncate text-[13.5px] text-ink-soft">{sp.sub}</span>}
               </span>
               {Math.abs(Number(sp.due)) > 0.005 && (
-                <span className="ml-3 shrink-0 text-right">
-                  <span className="block text-[12.5px] text-ink-soft">{Number(sp.due) < 0 ? t("Paid ahead") : t("You owe")}</span>
-                  <span className={`block text-[17px] font-bold tabular-nums ${Number(sp.due) > 0 ? "text-stop" : "text-ink-soft"}`}>{fmt(Math.abs(Number(sp.due)).toFixed(2), sym)}</span>
+                <span className="shrink-0 text-right">
+                  <span className="block text-[17px] font-bold tabular-nums">{fmt(Math.abs(Number(sp.due)).toFixed(2), sym)}</span>
+                  <span className="block text-[12px] text-ink-soft">{Number(sp.due) < 0 ? t("Paid ahead") : t("you owe")}</span>
                 </span>
               )}
             </button>
           ))}
         </div>
-        {supplier && <button type="button" onClick={() => setView("bill")} className="mt-2 h-12 w-full rounded-xl text-[16px] font-semibold text-ink-soft active:bg-zebra">{t("Cancel")}</button>}
-      </>
-    );
-  } else if (view === "items") {
-    body = (
-      <>
-        <div className="mb-1 text-[14px] font-semibold text-ink-soft">{t("What did you buy?")}</div>
-        <div className="mb-3 flex items-center gap-2">
-          <input autoFocus value={iq} onChange={(e) => setIq(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void resolveScan(iq); } }} placeholder={t("Search or scan")} className="h-14 min-w-0 flex-1 rounded-2xl border border-line px-4 text-[18px] outline-none focus:border-accent" />
-          <CameraScan label="" title={t("Scan a barcode with the camera")} onScan={(code) => void addScanned(code)} className="!h-14 !w-14 shrink-0 !rounded-2xl" />
-        </div>
-        {canAddProduct && items?.length === 0 && looksLikeBarcode(iq) && (
-          <button type="button" onClick={() => setNewCode(iq.trim())} className="mb-3 h-14 w-full rounded-2xl bg-brand-soft text-[16px] font-semibold text-accent ring-1 ring-[#c9d9f8] active:scale-[.98]">{t("+ New product with barcode {code}", { code: iq.trim() })}</button>
-        )}
-        <div className="grid max-h-[55vh] grid-cols-2 gap-2 overflow-auto sm:grid-cols-3">
-          {items === null && <div className="col-span-full py-6 text-center text-[16px] text-ink-soft">{t("Loading…")}</div>}
-          {items?.length === 0 && <div className="col-span-full py-6 text-center text-[16px] text-ink-soft">{t("Nothing found")}</div>}
-          {items?.map((it, i) => (<Fragment key={it.variationId}>
-            {it.fromSupplier && i === 0 && supplier && <div className="col-span-full px-1 text-[13px] font-semibold text-brand-2">{t("Bought from {name} before", { name: supplier.name })}</div>}
-            {!it.fromSupplier && i > 0 && items[i - 1]!.fromSupplier && <div className="col-span-full mt-1 px-1 text-[13px] font-semibold text-ink-soft">{t("All items")}</div>}
-            <button type="button" onClick={() => openItem(it)} className={`flex min-h-[72px] flex-col items-center justify-center rounded-2xl px-2 py-2 text-center ring-1 active:bg-brand-soft ${it.fromSupplier ? "bg-brand-soft/50 ring-[#c9d9f8]" : "bg-white ring-line"} ${it.blocked ? "opacity-50" : ""}`}>
-              <span className="line-clamp-2 break-words text-[16px] font-semibold">{it.name}</span>
-              {Number(it.price) > 0 && <span className="text-[13px] text-ink-soft">{t("last {price}", { price: fmt(it.price, sym) })}{it.unit ? ` / ${it.unit}` : ""}</span>}
-            </button>
-          </Fragment>))}
-        </div>
-        <button type="button" onClick={() => setView("bill")} className="mt-2 h-12 w-full rounded-xl text-[16px] font-semibold text-ink-soft active:bg-zebra">{t("Cancel")}</button>
-      </>
-    );
-  } else if (view === "entry" && entry) {
-    const set = (k: "qty" | "price", v: string) => setEntry((e) => (e ? { ...e, line: { ...e.line, [k]: clean(v) } } : e));
-    body = (
-      <>
-        <div className="mb-3 rounded-2xl bg-zebra px-4 py-3 text-[18px] font-semibold">{entry.line.name}</div>
-        <label className="mb-1 block text-[14px] font-semibold text-ink-soft">{t("Quantity")}{entry.line.unit ? ` (${entry.line.unit})` : ""}</label>
-        <input autoFocus value={entry.line.qty} onChange={(e) => set("qty", e.target.value)} inputMode="decimal" placeholder="0" className="mb-3 h-16 w-full rounded-2xl border border-line px-4 text-[28px] font-bold tabular-nums outline-none focus:border-accent" />
-        <label className="mb-1 block text-[14px] font-semibold text-ink-soft">{t("Price paid per {unit}", { unit: entry.line.unit ?? t("item") })}</label>
-        <input value={entry.line.price} onChange={(e) => set("price", e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") saveEntry(); }} inputMode="decimal" placeholder="0" className="mb-3 h-16 w-full rounded-2xl border border-line px-4 text-[28px] font-bold tabular-nums outline-none focus:border-accent" />
-        <div className="mb-3 flex items-center justify-between rounded-2xl bg-zebra px-5 py-3">
-          <span className="text-[16px] font-semibold">{t("Amount")}</span>
-          <span className="text-[30px] font-black tabular-nums leading-none">{fmt(lineTotal(entry.line).toFixed(2), sym)}</span>
-        </div>
-        <button type="button" onClick={saveEntry} className="h-14 w-full rounded-2xl bg-brand text-[18px] font-bold text-white active:scale-[.98]">{entry.index >= 0 ? t("Update") : t("Add")}</button>
-        <button type="button" onClick={() => { setEntry(null); setView(entry.index >= 0 ? "bill" : "items"); }} className="mt-2 h-12 w-full rounded-xl text-[16px] font-semibold text-ink-soft active:bg-zebra">{t("Cancel")}</button>
-      </>
-    );
-  } else {
-    body = (
-      <>
-        {supplierChip}
-        <div className="mb-2 flex items-center gap-2 rounded-2xl bg-brand-soft/60 px-3 py-2 text-[14px] text-ink-soft">
-          <span className="min-w-0 flex-1">{t("Scan each item's barcode to add it — no need to tap anything")}</span>
-          <CameraScan label="" title={t("Scan a barcode with the camera")} onScan={(code) => void addScanned(code)} className="!h-10 !w-10 shrink-0 !rounded-xl" />
-        </div>
-        <div className="mb-2 grid max-h-[34vh] gap-2 overflow-auto">
-          {lines.map((l, i) => (
-            <div key={l.variationId} className="flex items-center gap-2 rounded-2xl bg-white px-3 py-2 ring-1 ring-line">
-              <button type="button" onClick={() => { setEntry({ index: i, line: l }); setView("entry"); }} className="min-w-0 flex-1 text-left">
-                <span className="block truncate text-[16px] font-semibold">{l.name}</span>
-                <span className="block text-[14px] tabular-nums text-ink-soft">{l.qty}{l.unit ? ` ${l.unit}` : ""} × {fmt(num(l.price).toFixed(2), sym)}</span>
-              </button>
-              <span className="text-[17px] font-bold tabular-nums">{fmt(lineTotal(l).toFixed(2), sym)}</span>
-              <button type="button" onClick={() => removeLine(i)} aria-label={t("Remove {name}", { name: l.name })} className="h-10 w-10 rounded-xl text-[18px] text-ink-soft active:bg-zebra">✕</button>
-            </div>
-          ))}
-        </div>
-        <button type="button" onClick={() => setView("items")} className="mb-3 flex h-14 w-full items-center justify-center rounded-2xl bg-brand-soft text-[17px] font-semibold text-brand-2 active:scale-[.98]">+ {t("Add item")}</button>
-        <input value={billNo} onChange={(e) => setBillNo(e.target.value.slice(0, 60))} placeholder={t("Supplier's bill no. (optional)")} className="mb-3 h-12 w-full rounded-2xl border border-line px-4 text-[16px] outline-none focus:border-accent" />
-        {canAttachBill && <BillPicker value={bills} onChange={setBills} large />}
-        <div className="mb-2 flex items-center justify-between rounded-2xl bg-zebra px-5 py-3">
-          <span className="text-[16px] font-semibold">{t("Total")}</span>
-          <span className="text-[34px] font-black tabular-nums leading-none">{fmt(total.toFixed(2), sym)}</span>
-        </div>
-        {ordered.length > 0 && (
-          <>
-            <div className="mb-1 text-[14px] font-semibold text-ink-soft">{t("Pay with")}</div>
-            <div className={`mb-3 grid gap-2 ${ordered.length === 4 ? "grid-cols-4" : "grid-cols-3"}`}>
-              {ordered.map((m) => (
-                <button key={m.id} type="button" onClick={() => setMethodId(m.id)} className={`h-14 rounded-2xl text-[17px] font-bold transition active:scale-95 ${methodId === m.id ? "bg-brand text-white shadow" : "bg-white text-ink ring-1 ring-line"}`}>
-                  {ICON[m.kind] ?? "💰"} {t(m.name)}
-                </button>
-              ))}
-            </div>
-          </>
-        )}
-        <div className={`grid gap-2 ${ordered.length > 0 ? "grid-cols-[1.6fr_1fr]" : ""}`}>
-          {ordered.length > 0 && (
-            <button type="button" disabled={pending || !lines.length || !method} onClick={() => save(false)} className="h-[68px] rounded-2xl bg-accent px-3 text-[20px] font-black text-white shadow-lg active:scale-[.98] disabled:opacity-40">
-              {pending ? t("Saving…") : t("✓ PAY NOW {amount}", { amount: fmt(total.toFixed(2), sym) })}
-            </button>
-          )}
-          <button type="button" disabled={pending || !lines.length} onClick={() => save(true)} className="flex h-[68px] flex-col items-center justify-center rounded-2xl bg-white px-2 text-brand-2 ring-2 ring-brand/40 active:scale-[.98] disabled:opacity-40">
-            <span className="text-[18px] font-black">📒 {t("ON CREDIT")}</span>
-            <span className="text-[12px] font-medium text-ink-soft">{t("Not paid — add to what you owe")}</span>
-          </button>
-        </div>
-      </>
+      </PanelSheet>
     );
   }
 
+  if (view === "entry" && entry) {
+    const l = entry.line;
+    const up = l.last && num(l.price).gt(num(l.last)) ? l.last : null;
+    const box = (field: "qty" | "price", label: string, value: string) => (
+      <button type="button" onClick={() => setEntry({ ...entry, field, fresh: true })} aria-pressed={entry.field === field}
+        className={`flex min-h-[72px] flex-col justify-center rounded-[12px] px-4 text-left ${entry.field === field ? "border-2 border-accent bg-brand-soft" : "border border-line bg-white"}`}>
+        <span className="text-[13px] font-semibold text-ink-soft">{label}</span>
+        <span className="text-[28px] font-bold tabular-nums leading-tight">{value || "0"}</span>
+      </button>
+    );
+    return (
+      <PanelSheet title={l.name} onClose={onClose} onBack={() => { setEntry(null); setView("items"); }}
+        footer={<button type="button" onClick={saveEntry} disabled={num(l.qty).lte(0)} className={`${big} bg-accent text-white disabled:bg-[#c9d6ec]`}>
+          {entry.index >= 0 ? t("Update · {amount}", { amount: fmt(lineTotal(l).toFixed(2), sym) }) : t("Add · {amount}", { amount: fmt(lineTotal(l).toFixed(2), sym) })}
+        </button>}>
+        <div className="mx-auto grid w-full max-w-[460px] gap-3">
+          <div className="grid grid-cols-2 gap-2">
+            {box("qty", `${t("Quantity")}${l.unit ? ` (${l.unit})` : ""}`, l.qty)}
+            {box("price", t("Price per {unit}", { unit: l.unit ?? t("item") }), l.price)}
+          </div>
+          <div className="min-h-[20px] px-1 text-[14px]">
+            {up ? <span className="font-semibold text-stop">{t("Price up — last time {price}", { price: fmt(up, sym) })}</span>
+              : l.last ? <span className="text-ink-soft">{t("Last time {price}", { price: fmt(l.last, sym) })}</span> : null}
+          </div>
+          <Keypad onKey={press} dot />
+        </div>
+        {modal}
+      </PanelSheet>
+    );
+  }
+
+  const list = (compact: boolean) => (
+    <div className="overflow-hidden rounded-[14px] border border-line">
+      {lines.length === 0 && <div className="px-4 py-8 text-center text-[15px] text-ink-soft">{t("Tap an item or scan its barcode")}</div>}
+      {lines.map((l, i) => (
+        <button key={l.variationId} type="button" onClick={() => editLine(i)} {...hold(() => removeLine(l.variationId))}
+          className={`flex w-full select-none items-center gap-2 border-b border-line-soft bg-white px-3.5 text-left last:border-b-0 active:bg-brand-soft [-webkit-touch-callout:none] ${compact ? "min-h-[52px]" : "min-h-[58px]"}`}>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[15.5px] font-semibold">{l.name}</span>
+            <span className="block text-[13.5px] tabular-nums text-ink-soft">
+              {l.qty}{l.unit ? ` ${l.unit}` : ""} × {fmt(num(l.price).toFixed(2), sym)}
+              {l.last && num(l.price).gt(num(l.last)) && <span className="ml-1.5 font-semibold text-stop">↑ {t("price up")}</span>}
+            </span>
+          </span>
+          <span className="shrink-0 text-[16px] font-bold tabular-nums">{fmt(lineTotal(l).toFixed(2), sym)}</span>
+        </button>
+      ))}
+      {lines.length > 0 && <div className="bg-zebra/60 px-3.5 py-1.5 text-[12.5px] text-ink-soft">{t("Tap to change · hold to take it off")}</div>}
+    </div>
+  );
+
+  const supplierRow = (
+    <button type="button" onClick={() => setView("supplier")} className="flex w-full items-center gap-3 rounded-[14px] border border-line px-3.5 py-2 text-left active:bg-zebra">
+      <Avatar name={supplier.name} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[16px] font-semibold">{supplier.name}</span>
+        <span className="block text-[13px] text-accent">{t("Change")}</span>
+      </span>
+      {bal && Math.abs(bal.toNumber()) > 0.005 && (
+        <span className="shrink-0 text-right">
+          <span className="block text-[16px] font-bold tabular-nums">{fmt(bal.abs().toFixed(2), sym)}</span>
+          <span className="block text-[12px] text-ink-soft">{bal.lt(-0.005) ? t("Paid ahead") : t("you owe")}</span>
+        </span>
+      )}
+    </button>
+  );
+
+  if (view === "pay") {
+    return (
+      <PanelSheet title={title} steps={steps} step={2} onClose={onClose} onBack={() => setView("items")} footer={
+        <button type="button" disabled={pending || !lines.length || (!credit && !method)} onClick={save} className={`${big} bg-accent text-white disabled:bg-[#c9d6ec]`}>
+          {pending ? t("Saving…") : credit ? t("Save · {amount} on credit", { amount: fmt(total.toFixed(2), sym) }) : t("Pay {amount}", { amount: fmt(total.toFixed(2), sym) })}
+        </button>
+      }>
+        {supplierRow}
+        {list(true)}
+        <div className="flex items-center justify-between rounded-[12px] bg-zebra px-4 py-3">
+          <span className="text-[16px] font-semibold text-ink-soft">{t("Total")} · {t("{n} items", { n: lines.length })}</span>
+          <span className="text-[30px] font-bold tabular-nums leading-none">{fmt(total.toFixed(2), sym)}</span>
+        </div>
+        <input value={billNo} onChange={(e) => setBillNo(e.target.value.slice(0, 60))} placeholder={t("Supplier's bill no. (optional)")} className="h-11 w-full rounded-[10px] border border-line px-3 text-[16px] outline-none focus:border-accent" />
+        {canAttachBill && <BillPicker value={bills} onChange={setBills} large />}
+        <div>
+          <div className="mb-1.5 text-[14px] font-semibold text-ink-soft">{t("How")}</div>
+          <MethodButtons methods={ordered} value={methodId} onChange={setMethodId} extra={
+            <button type="button" onClick={() => setMethodId(CREDIT)} aria-pressed={credit}
+              className={`h-12 truncate rounded-[10px] px-2 text-[16px] font-semibold ${credit ? "border-2 border-brand bg-brand-soft text-brand" : "border border-line bg-white text-ink"}`}>
+              {t("On credit")}
+            </button>
+          } />
+          {credit && <p className="mt-1.5 px-1 text-[13px] text-ink-soft">{t("Not paid now — added to what you owe them")}</p>}
+        </div>
+      </PanelSheet>
+    );
+  }
+
+  // items: what came in, side by side with the purchase list on a tablet
+  const before = rows?.filter((r) => r.fromSupplier) ?? [];
+  const others = rows?.filter((r) => !r.fromSupplier) ?? [];
+  const tile = (it: CounterItem) => {
+    const on = lines.find((l) => l.variationId === it.variationId);
+    return (
+      <button key={it.variationId} type="button" onClick={() => openItem(it)}
+        className={`relative flex min-h-[78px] flex-col justify-center rounded-[10px] px-2.5 py-2 text-left active:bg-brand-soft ${on ? "border-2 border-accent bg-brand-soft" : "border border-line bg-white"} ${it.blocked ? "opacity-50" : ""}`}>
+        <span className="line-clamp-2 break-words text-[15px] font-semibold leading-tight">{it.name}</span>
+        <span className="mt-1 flex items-baseline justify-between gap-1 text-[12.5px] text-ink-soft">
+          <span className="truncate">{Number(it.price) > 0 ? `${fmt(it.price, sym)}${it.unit ? `/${it.unit}` : ""}` : t("no price yet")}</span>
+          {it.stock != null && <span className={`shrink-0 tabular-nums ${Number(it.stock) <= 0 ? "font-semibold text-stop" : ""}`}>{t("{n} in stock", { n: new Decimal(it.stock).toDecimalPlaces(2).toString() })}</span>}
+        </span>
+        {on && <span className="absolute -right-1.5 -top-1.5 grid h-6 min-w-6 place-items-center rounded-full bg-accent px-1.5 text-[12px] font-bold text-white">{on.qty}</span>}
+      </button>
+    );
+  };
+  const grid = "grid grid-cols-3 gap-2 max-sm:grid-cols-2";
+  const chip = (active: boolean) => `h-9 shrink-0 rounded-full px-3.5 text-[14px] font-semibold whitespace-nowrap ${active ? "bg-brand text-white" : "border border-line bg-white"}`;
   return (
-    <Sheet title={title} onClose={onClose} width="w-[560px]" zIndex="z-[160]">
-      {body}
-      {newCode && <QuickProductModal code={newCode} onClose={() => setNewCode(null)} onCreated={fromNewProduct} />}
-      <button type="button" onClick={onClose} className="mt-2 h-12 w-full rounded-xl text-[16px] font-semibold text-ink-soft active:bg-zebra">{t("← Back")}</button>
-    </Sheet>
+    <PanelSheet title={title} steps={steps} step={1} onClose={onClose} onBack={() => setView("supplier")} wide footer={
+      <div className="flex items-center gap-3">
+        <span className="min-w-0 flex-1">
+          <span className="block text-[13px] text-ink-soft">{t("{n} items", { n: lines.length })}</span>
+          <span className="block text-[22px] font-bold tabular-nums leading-tight">{fmt(total.toFixed(2), sym)}</span>
+        </span>
+        <button type="button" disabled={!lines.length} onClick={() => setView("pay")} className="h-14 shrink-0 rounded-[12px] bg-accent px-8 text-[18px] font-bold text-white disabled:bg-[#c9d6ec]">{t("Next: Pay")}</button>
+      </div>
+    }>
+      <div className="grid min-h-0 gap-4 sm:grid-cols-[1.35fr_1fr]">
+        <div className="flex min-w-0 flex-col gap-3">
+          {supplierRow}
+          <div className="flex items-center gap-2">
+            <input value={iq} onChange={(e) => setIq(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void addScanned(iq); } }} type="search" placeholder={t("Search or scan")} className="h-11 min-w-0 flex-1 rounded-[10px] border border-line px-3 text-[16px] outline-none focus:border-accent" />
+            <CameraScan label="" title={t("Scan a barcode with the camera")} onScan={(code) => void addScanned(code)} className="!h-11 !w-11 shrink-0 !rounded-[10px]" />
+          </div>
+          {categories.length > 0 && !iq.trim() && (
+            <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5">
+              <button type="button" onClick={() => setCat(null)} className={chip(cat == null)}>{t("All")}</button>
+              {categories.map((c) => <button key={c.id} type="button" onClick={() => setCat(c.id)} className={chip(cat === c.id)}>{c.name}</button>)}
+            </div>
+          )}
+          {canAddProduct && rows?.length === 0 && looksLikeBarcode(iq) && (
+            <button type="button" onClick={() => setNewCode(iq.trim())} className="h-12 w-full rounded-[10px] border border-dashed border-brand/50 text-[15px] font-semibold text-accent">{t("+ New product with barcode {code}", { code: iq.trim() })}</button>
+          )}
+          {rows === null && <div className="py-8 text-center text-[16px] text-ink-soft">{t("Loading…")}</div>}
+          {rows?.length === 0 && <div className="py-8 text-center text-[16px] text-ink-soft">{t("Nothing found")}</div>}
+          {before.length > 0 && (
+            <>
+              <div className="-mb-1 text-[13px] font-semibold uppercase tracking-wide text-ink-soft">{t("Bought from {name} before", { name: supplier.name })}</div>
+              <div className={grid}>{before.map(tile)}</div>
+            </>
+          )}
+          {others.length > 0 && (
+            <>
+              {before.length > 0 && <div className="-mb-1 text-[13px] font-semibold uppercase tracking-wide text-ink-soft">{t("All items")}</div>}
+              <div className={grid}>{others.map(tile)}</div>
+            </>
+          )}
+        </div>
+        <div className="flex min-w-0 flex-col gap-2 self-start sm:sticky sm:top-0 max-sm:hidden">
+          <div className="text-[13px] font-semibold uppercase tracking-wide text-ink-soft">{t("This purchase")}</div>
+          {list(false)}
+        </div>
+      </div>
+      {modal}
+    </PanelSheet>
   );
 }
