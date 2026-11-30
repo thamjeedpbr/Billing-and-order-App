@@ -1,9 +1,9 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Decimal from "decimal.js";
-import { saveSale, loadDraftAction, deleteDraftAction } from "@/lib/services/sales";
+import { saveSale, loadDraftAction, deleteDraftAction, posItemsAction } from "@/lib/services/sales";
 import { createSalesOrder, invoiceFromOrder, getPendingOrdersAction, cancelOrder, deliverOrder } from "@/lib/services/sales-orders";
 import { useBillChoice } from "@/components/sales-orders/BillChoice";
 import { Badge, Kbd, Select } from "@/components/ui";
@@ -42,7 +42,7 @@ import type { Catalog, Item, Parked, Pending, Stations, Customer, Pay, Done } fr
 import { PhoneText } from "@/components/phone/PhoneText";
 
 export function PosScreen({
-  catalog,
+  catalog: loaded,
   parked,
   pendingOrders = [],
   stations = [],
@@ -103,6 +103,19 @@ export function PosScreen({
   defaultBillDiscount?: "" | "fixed" | "percentage";
 }) {
   const router = useRouter();
+  // A shop with more items than the catalogue loads (posCatalog `complete` false): what the server search found joins
+  // the catalogue here, so the grid, scanning, variants, re-pricing and kept carts all see it like any other item.
+  const [found, setFound] = useState<Item[]>([]);
+  const catalog = useMemo(() => (found.length ? { ...loaded, items: [...loaded.items, ...found] } : loaded), [loaded, found]);
+  const findItems = useMemo(() => loaded.complete ? undefined : async (ask: { q?: string; ids?: number[] }) => {
+    const rows = await posItemsAction(locationId, ask).catch(() => [] as Item[]);
+    if (rows.length) setFound((cur) => {
+      const have = new Set([...loaded.items, ...cur].map((i) => i.variationId));
+      const add = rows.filter((i) => !have.has(i.variationId));
+      return add.length ? [...cur, ...add] : cur;
+    });
+    return rows;
+  }, [loaded, locationId]);
   // Guards are the app's own modal, not window.confirm — see useConfirm.
   const { ask, confirmDialog } = useConfirm();
   const [variantSheet, setVariantSheet] = useState<Item | null>(null);
@@ -142,7 +155,7 @@ export function PosScreen({
     variantsOf, items, priceOf, add, addSerial, setLine, variantChoices, switchVariant, listPriceOf, commitPrice, onSearchEnter, lastAddedId,
     sub, tax, disc, total,
     clear, applyDraft, cartKey,
-  } = useCart({ catalog, stations, initialCustomer, defaultPriceGroupId, roundToWhole, defaultBillDiscount, onAdd, onClear: onClearCart,
+  } = useCart({ catalog, findItems, stations, initialCustomer, defaultPriceGroupId, roundToWhole, defaultBillDiscount, onAdd, onClear: onClearCart,
     // the cart is kept on this device (per location) so a reload or another screen does not lose it; a practice cart is not
     storageKey: practice ? null : `pos.cart.${locationId}`, skipRestore: !!initialDraftId, onRestore: onRestoreCart,
     lookupSerial: (code) => findSerialForSale(code, locationId), onSerialRefused: (m) => toast(m, "error"), onPickUnit });
@@ -155,10 +168,12 @@ export function PosScreen({
       if (!r) { toast(`IMEI ${initialSerial} not found`, "error"); return; }
       if (!r.ok) { toast(r.message, "error"); return; }
       const it = catalog.items.find((i) => i.variationId === r.variationId);
-      if (!it) { toast("This phone is not sold at this counter", "error"); return; }
-      addSerial(it, r.serial, r.warrantyUntil, { price: r.price, label: r.label });
+      const add = (x: Item | undefined) => x ? addSerial(x, r.serial, r.warrantyUntil, { price: r.price, label: r.label }) : toast("This phone is not sold at this counter", "error");
+      // past the catalogue: ask the server for the item
+      if (!it && findItems) return findItems({ ids: [r.variationId] }).then((rows) => add(rows[0]));
+      add(it);
     }).catch(() => toast("Could not add the phone — scan its IMEI", "error"));
-  }, [initialSerial, locationId, catalog.items, addSerial]);
+  }, [initialSerial, locationId, catalog.items, addSerial, findItems]);
   const { parkedList, ordersList, refreshParked, refreshOrders, refreshAll, setOrdersOverride } = useOrdersLive({ locationId, parked, pendingOrders, liveTopic, sym });
 
   /** Collect-balance sheet: `deliver` = opened from "Complete order" (hand over once paid), `force` = kitchen not finished. */

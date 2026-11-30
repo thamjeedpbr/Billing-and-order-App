@@ -4,7 +4,7 @@ import Decimal from "decimal.js";
 import type { loadDraftAction } from "@/lib/services/sales";
 import { useNow } from "@/components/ui/useNow";
 import { itemName } from "@/lib/format";
-import { resolveScan, scaleQuantity } from "@/lib/barcode/scan";
+import { parseScaleBarcode, resolveScan, scaleQuantity } from "@/lib/barcode/scan";
 import { D, lineMath, newCartKey, whenLabel } from "./types";
 import type { Catalog, Item, Stations, Customer, Line } from "./types";
 import type { SerialPick } from "@/lib/services/line-scan";
@@ -40,6 +40,7 @@ function readSavedCart(key: string): SavedCart | null {
  */
 export function useCart({
   catalog,
+  findItems,
   stations,
   initialCustomer,
   defaultPriceGroupId,
@@ -55,6 +56,11 @@ export function useCart({
   onPickUnit,
 }: {
   catalog: Catalog;
+  /**
+   * Only when the catalogue is not the whole range (posCatalog `complete` false): finds items on the server by what
+   * was typed / scanned or by id. PosScreen adds what it finds to `catalog`.
+   */
+  findItems?: (ask: { q?: string; ids?: number[] }) => Promise<Item[]>;
   stations: Stations;
   initialCustomer: Customer | null;
   defaultPriceGroupId: number | null;
@@ -135,6 +141,17 @@ export function useCart({
     const ids = new Set(shown.map((i) => i.variationId));
     return shown.filter((i) => !i.baseVariationId || !ids.has(i.baseVariationId));
   }, [catalog.items, cat, q, groupVariants]);
+
+  // past the catalogue: what the cashier types is looked up on the server too (a short pause, the latest answer wins);
+  // the matches join the catalogue, so the grid above shows them like the rest
+  const [searching, setSearching] = useState(false);
+  useEffect(() => {
+    const t = q.trim();
+    if (!findItems || t.length < 2) return;
+    let live = true;
+    const h = setTimeout(() => { setSearching(true); void findItems({ q: t }).finally(() => { if (live) setSearching(false); }); }, 250);
+    return () => { live = false; clearTimeout(h); };
+  }, [q, findItems]);
 
   const priceOf = useCallback((i: Item, pg: number | null = priceGroupId) => Number((pg != null && i.groupPrices[String(pg)]) || i.sellPriceInc), [priceGroupId]);
 
@@ -223,7 +240,15 @@ export function useCart({
     // `scanned`: a code from the camera (CameraScan) — the same path as a scanner typing it and pressing Enter
     const code = (typeof scanned === "string" ? scanned : q).trim();
     if (!code) return;
-    const hit = resolveScan(code, catalog.items, catalog.scaleBarcode);
+    let hit = resolveScan(code, catalog.items, catalog.scaleBarcode);
+    let known: readonly Item[] = catalog.items;
+    if (!hit && findItems) {
+      // not among the items loaded: the exact barcode / SKU (or a scale label's item code) on the server
+      const scale = parseScaleBarcode(code, catalog.scaleBarcode);
+      const found = (await Promise.all([findItems({ q: code }), scale ? findItems({ q: scale.itemCode.replace(/^0+(?=.)/, "") }) : Promise.resolve([] as Item[])])).flat();
+      known = [...catalog.items, ...found];
+      hit = resolveScan(code, known, catalog.scaleBarcode);
+    }
     if (hit) {
       if (hit.via === "scale") {
         // a price label: the weight is the price ÷ the price per kg (decimal math, lib/barcode/scan.ts)
@@ -237,7 +262,7 @@ export function useCart({
     if (lookupSerial && /^[A-Za-z0-9][A-Za-z0-9 -]{5,}$/.test(code) && /\d/.test(code)) {
       const r = await lookupSerial(code).catch(() => null);
       if (r?.ok) {
-        const it = catalog.items.find((i) => i.variationId === r.variationId);
+        const it = known.find((i) => i.variationId === r.variationId) ?? (findItems ? (await findItems({ ids: [r.variationId] }))[0] : undefined);
         if (it) { addSerial(it, r.serial, r.warrantyUntil, { price: r.price, label: r.label }); setQ(""); return; }
         onSerialRefused?.("This phone is not sold at this counter");
         return;
@@ -248,7 +273,8 @@ export function useCart({
     if (typeof scanned === "string") { setQ(code); return; }
     // the name search; the list above also matches part of a SKU, but Enter only takes a name match
     const lc = code.toLowerCase();
-    const pick = items.find((i) => itemName(i.name, i.variation).toLowerCase().includes(lc));
+    const pick = items.find((i) => itemName(i.name, i.variation).toLowerCase().includes(lc))
+      ?? (findItems ? known.find((i) => itemName(i.name, i.variation).toLowerCase().includes(lc)) : undefined);
     if (pick) {
       add(pick);
       setQ("");
@@ -264,12 +290,11 @@ export function useCart({
 
   // ----- kept on this device -----
   const [restored, setRestored] = useState(false);
-  useEffect(() => {
-    const c = storageKey && !skipRestore ? readSavedCart(storageKey) : null;
+  /** Bring back the cart kept on this device, with the items it may still sell (`have`). */
+  const restoreCart = (c: SavedCart | null, have: readonly Item[]) => {
     // items no longer sold here are dropped; a kept bill's own lines are left as they were saved
-    const known = new Set(catalog.items.map((i) => i.variationId));
+    const known = new Set(have.map((i) => i.variationId));
     const kept = c ? c.lines.filter((l) => c.draftId != null || known.has(l.variationId)).map((l) => ({ ...l, qtyText: undefined })) : [];
-    /* eslint-disable react-hooks/set-state-in-effect -- reads the saved cart once on mount (the server cannot know it) */
     if (c && kept.length) {
       cartKey.current = c.cartKey || cartKey.current;
       prevPg.current = c.priceGroupId; // saved lines keep their saved prices: the re-price effect stays quiet
@@ -287,7 +312,16 @@ export function useCart({
       onRestore?.(kept.length);
     }
     setRestored(true);
-    /* eslint-enable react-hooks/set-state-in-effect */
+  };
+  useEffect(() => {
+    const c = storageKey && !skipRestore ? readSavedCart(storageKey) : null;
+    if (c && findItems) {
+      // the catalogue is not the whole range: ask the server for the cart's items it does not hold, then restore
+      const missing = [...new Set(c.lines.map((l) => l.variationId))].filter((id) => !catalog.items.some((i) => i.variationId === id));
+      if (missing.length) { void findItems({ ids: missing }).catch(() => [] as Item[]).then((rows) => restoreCart(c, [...catalog.items, ...rows])); return; }
+    }
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reads the saved cart once on mount (the server cannot know it)
+    restoreCart(c, catalog.items);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount
   }, []);
   useEffect(() => {
@@ -344,6 +378,12 @@ export function useCart({
         note: l.note ?? "",
       }))
     );
+    // past the catalogue: fetch the bill's items it does not hold, for their weighed / kitchen flags and re-pricing
+    const missing = findItems ? d.lines.map((l) => l.variationId).filter((id) => !catalog.items.some((i) => i.variationId === id)) : [];
+    if (missing.length) void findItems!({ ids: missing }).then((rows) => {
+      const by = new Map(rows.map((i) => [i.variationId, i]));
+      setLines((ls) => ls.map((l) => { const it = by.get(l.variationId); return it ? { ...l, soldByWeight: !!it.soldByWeight, requiresProcessing: l.requiresProcessing || !!it.requiresProcessing } : l; }));
+    }).catch(() => {});
     // The bill's own customer (never the previous cart's, never "whoever is in the first 12 of the list").
     setCustomer(d.customer ? { ...d.customer, due: "0", groupPriceGroupId: null, groupDiscount: null } : null);
   };
@@ -355,7 +395,7 @@ export function useCart({
     orderType, setOrderType, promisedMins, setPromisedMins, later, setLater, stationId, setStationId,
     mobilePane, setMobilePane,
     isFuture, isKitchenCart, laterAt, now, laterLabel,
-    variantsOf, items, priceOf, add, addSerial, setLine, variantChoices, switchVariant, listPriceOf, commitPrice, onSearchEnter, lastAddedId,
+    variantsOf, items, searching, priceOf, add, addSerial, setLine, variantChoices, switchVariant, listPriceOf, commitPrice, onSearchEnter, lastAddedId,
     sub, tax, disc, total,
     clear, applyDraft, cartKey,
   };

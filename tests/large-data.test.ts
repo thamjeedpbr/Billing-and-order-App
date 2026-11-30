@@ -17,6 +17,7 @@ import { paymentAccountStatement } from "../src/lib/services/account-statement";
 import { localDay } from "../src/lib/dates";
 import { listExpenses } from "../src/lib/services/expenses";
 import { contactStatementPage, contactStatementRows } from "../src/lib/services/list-actions";
+import { posCatalog, posItemsAction } from "../src/lib/services/sales";
 
 /**
  * Screens that must keep working when a business has a lot of data: the trial balance rolls small contact ledgers up
@@ -187,6 +188,20 @@ run("large data: accounts reports, ledger paging, party search", () => {
         expect(rp.map((r) => r.rows.length)).toEqual([30, 30, 10]);
         expect(rp[0]!.total).toBe(70);
         expect(new Set(rp.flatMap((r) => r.rows.map((x) => x.id))).size).toBe(70);
+
+        // POS: past 2,000 sellable items the catalogue is cut (complete: false); search, scan and restore ask the server
+        const posProducts = await tx.insert(schema.products).values([...Array.from({ length: 2001 }, (_, i) => ({ businessId: bid, name: `${tag} pos ${String(i).padStart(4, "0")}`, sku: `${tag}P${i}`, unitId: unit!.id })),
+          { businessId: bid, name: `zzz ${tag} last`, sku: `${tag}PZ`, unitId: unit!.id }]).returning({ id: schema.products.id });
+        const posVars = await tx.insert(schema.variations).values(posProducts.map((pr, i) => ({ businessId: bid, productId: pr.id, sku: `${tag}V${i}`, sellPriceInc: "10", barcode: i === 2001 ? `B${stamp}` : null }))).returning({ id: schema.variations.id });
+        const last = posVars.at(-1)!.id;
+        const cat0 = await posCatalog(session, loc!.id);
+        expect([cat0.complete, cat0.items.length]).toEqual([false, 2000]);
+        expect(cat0.items.some((i) => i.variationId === last)).toBe(false);
+        expect((await posItemsAction(loc!.id, { q: `zzz ${tag}` })).map((i) => i.variationId)).toEqual([last]);
+        expect((await posItemsAction(loc!.id, { q: `B${stamp}` })).map((i) => i.variationId)).toEqual([last]); // a scan
+        expect((await posItemsAction(loc!.id, { ids: [last, posVars[0]!.id] })).map((i) => i.variationId).sort()).toEqual([last, posVars[0]!.id].sort());
+        expect((await posItemsAction(loc!.id, { q: `${tag} pos` })).length).toBe(40); // a page of matches, not all 2,001
+        expect(await posItemsAction(loc!.id, { q: "z" })).toEqual([]);
 
         throw ROLLBACK;
       });
