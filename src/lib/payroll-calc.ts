@@ -1,5 +1,6 @@
 import Decimal from "decimal.js";
 import type { PayBasis, PayCycle, DayRule, PayPart } from "@/lib/db/schema/hrm";
+import { applyRules, type DeductionLine, type DeductionSkip, type PersonIn, type RuleIn } from "@/lib/deduction-calc";
 
 /**
  * docs/32 §7.2 — what one person is owed for one pay period. Pure (no database), so every rule is unit-tested
@@ -12,7 +13,8 @@ import type { PayBasis, PayCycle, DayRule, PayPart } from "@/lib/db/schema/hrm";
  *   hourly   rate × hours worked (default: days employed × hours a day)
  *
  * + allowances (a month's amount, shared out the same way; or a percent of basic) + overtime + extra earnings
- * − unpaid leave (day rate × days) − fixed deductions − advance set off (up to what they owe, and the cap on them).
+ * − unpaid leave (day rate × days) − fixed deductions − deduction rules (lib/deduction-calc.ts: PF, ESI, GOSI …)
+ * − advance set off (up to what they owe, and the cap on them).
  * A pay change inside the period splits it: each day is paid at the row in force that day.
  */
 
@@ -20,7 +22,7 @@ export type PayRow = {
   effectiveFrom: string; basis: PayBasis; rate: string; payCycle: PayCycle; hoursPerDay: string; dayRule: DayRule;
   overtimeRate: string | null; advanceRecovery: string | null;
 };
-export type AllowanceIn = { name: string; calc: "fixed" | "percent_of_basic"; amount: string; startsOn: string | null; endsOn: string | null };
+export type AllowanceIn = { name: string; calc: "fixed" | "percent_of_basic"; amount: string; startsOn: string | null; endsOn: string | null; typeId?: number };
 export type ItemIn = { kind: "earning" | "deduction"; name: string; amount: string; startsOn: string | null; endsOn: string | null };
 export type CalcInput = {
   periodFrom: string; periodTo: string; joinedOn: string | null; leftOn: string | null;
@@ -35,10 +37,19 @@ export type CalcInput = {
   advanceOpen?: string | number | null;
   /** the run row's own figure for the advance to set off; null = up to their cap */
   advance?: string | number | null;
+  /** deduction rules in force, and who the person is (for "applies only if") */
+  rules?: RuleIn[];
+  person?: PersonIn;
+  /** rule ids turned off for this person */
+  optOuts?: number[];
+  /** the salary typed is their gross (default) or their cost to the business */
+  salaryIs?: "gross" | "ctc";
 };
 export type CalcResult = {
   basis: PayBasis; rate: string; units: string; employedDays: number; paidDays: number;
   gross: string; deductions: string; advance: string; net: string; parts: PayPart[];
+  /** the part of `deductions` deduction rules took; what the business pays on top; each rule; rules that didn't apply and why */
+  statutory: string; employer: string; deductionLines: DeductionLine[]; skipped: DeductionSkip[];
 };
 
 export const OVERTIME_MULTIPLIER = 1.5;
@@ -162,7 +173,7 @@ export function calcPay(input: CalcInput): CalcResult | null {
     const days = employed.filter((d) => (!a.startsOn || d >= a.startsOn) && (!a.endsOn || d <= a.endsOn) && rowOn(input.pay, d));
     if (!days.length) continue;
     const amt = a.calc === "percent_of_basic" ? basic.times(D(a.amount)).div(100) : D(a.amount).times(monthShare(days, latest.dayRule));
-    allow = allow.plus(add({ type: "allowance", name: a.calc === "percent_of_basic" ? `${a.name} · ${D(a.amount).toString()}%` : a.name, amount: amt }));
+    allow = allow.plus(add({ type: "allowance", name: a.calc === "percent_of_basic" ? `${a.name} · ${D(a.amount).toString()}%` : a.name, amount: amt, ...(a.typeId != null ? { ref: `allowance:${a.typeId}` } : {}) }));
   }
 
   // overtime
@@ -182,8 +193,24 @@ export function calcPay(input: CalcInput): CalcResult | null {
     else ded = ded.plus(add({ type: "deduction", name: it.name, amount: D(it.amount).neg() }).neg());
   }
 
-  const gross = basic.plus(leave).plus(allow).plus(overtime).plus(extra);
+  let gross = basic.plus(leave).plus(allow).plus(overtime).plus(extra);
   if (gross.lt(0)) throw new RangeError("Unpaid leave is more than the pay for the period");
+
+  // deduction rules: worked out on this period's parts; in CTC the business share comes out of the salary first
+  let statutory = new Decimal(0), employer = new Decimal(0), deductionLines: DeductionLine[] = [], skipped: DeductionSkip[] = [];
+  if (input.rules?.length) {
+    const dr = applyRules({ parts: [...parts], gross, rules: input.rules, person: input.person ?? { nationality: null, locationId: null, employmentType: null }, optOuts: input.optOuts, periodFrom: input.periodFrom, periodTo: input.periodTo, salaryIs: input.salaryIs });
+    deductionLines = dr.lines; skipped = dr.skipped;
+    if (input.salaryIs === "ctc") {
+      for (const l of dr.lines) if (new Decimal(l.employer).gt(0)) gross = gross.minus(add({ type: "ctc", name: `${l.name} — business share (in cost to company)`, amount: new Decimal(l.employer).neg(), ref: `rule:${l.ruleId}` }).neg());
+      if (gross.lt(0)) throw new RangeError("The business share of deductions is more than the pay for the period");
+    }
+    for (const l of dr.lines) {
+      if (new Decimal(l.employee).gt(0)) statutory = statutory.plus(add({ type: "statutory", name: l.name, amount: new Decimal(l.employee).neg(), note: `on ${new Decimal(l.base).toFixed(2)}`, ref: `rule:${l.ruleId}` }).neg());
+      if (new Decimal(l.employer).gt(0)) employer = employer.plus(add({ type: "employer", name: l.name, amount: new Decimal(l.employer), note: `on ${new Decimal(l.base).toFixed(2)}`, ref: `rule:${l.ruleId}` }));
+    }
+    ded = ded.plus(statutory);
+  }
   const payable = Decimal.max(gross.minus(ded), 0);
   // advance: what they owe, at most their cap per run, never more than this period's pay
   const open = Decimal.max(D(input.advanceOpen), 0);
@@ -198,5 +225,6 @@ export function calcPay(input: CalcInput): CalcResult | null {
     units: (perUnit ? (unitsOverride ?? defaultUnits) : new Decimal(paidDays)).toDecimalPlaces(2).toString(),
     employedDays: employed.length, paidDays,
     gross: r2(gross).toFixed(2), deductions: r2(ded).toFixed(2), advance: adv.toFixed(2), net: r2(payable.minus(adv)).toFixed(2), parts,
+    statutory: r2(statutory).toFixed(2), employer: r2(employer).toFixed(2), deductionLines, skipped,
   };
 }

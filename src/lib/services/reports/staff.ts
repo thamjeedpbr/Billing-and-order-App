@@ -8,6 +8,7 @@ import { locScope, n2 } from "@/lib/reports/sql";
 import { calendars, balancesFor } from "@/lib/services/attendance";
 import { hrAlerts, today } from "@/lib/services/hrm";
 import { staffAdvanceOpen } from "@/lib/services/money-post";
+import { governmentDues } from "@/lib/services/deductions";
 import { summarise } from "@/lib/attendance-calc";
 import { BASIS_NAMES, EMPLOYMENT_LABELS, STATUS_LABELS } from "@/lib/hrm-labels";
 
@@ -120,6 +121,26 @@ async function advances(session: Session, f: ReportFilters): Promise<ReportResul
     rows,
     kpis: [{ label: "People owing", value: String(rows.length), kind: "int" }, { label: "Total owed", value: rows.reduce((a, r) => a.plus(String(r.owed)), new Decimal(0)).toFixed(2), tone: rows.length ? "amber" : "neutral" }],
     note: "Money paid to staff that is not yet set off against salary or a settlement, as of now. Set off a month = the advance recovery on their current pay.",
+  };
+}
+
+// ───────── government deductions (deduction rules) ─────────
+async function governmentDeductions(session: Session, f: ReportFilters): Promise<ReportResult> {
+  const db = await getDb();
+  const rule = f.params?.rule ? Number(f.params.rule) : null;
+  const rows = await governmentDues(db as never, bidOf(session), today(session), { from: f.from?.slice(0, 7) ?? null, to: f.to?.slice(0, 7) ?? null, ruleId: rule });
+  const out: Row[] = rows.map((r) => ({
+    month: monthOf(`${r.month}-01`), rule: r.rule, people: r.people, employee: r.employee, employer: r.employer, total: r.total, paid: r.paid, owed: r.owed,
+    due_on: r.dueOn, state: Number(r.owed) <= 0.005 ? "Paid" : r.late ? "Late" : "Due", _href: "/staff/dues",
+  }));
+  const sum = (k: "owed" | "total") => rows.reduce((a, r) => a.plus(r[k]), new Decimal(0)).toFixed(2);
+  return {
+    columns: [{ key: "month", label: "Month" }, { key: "rule", label: "Rule", href: "_href" }, { key: "people", label: "People", kind: "int", noTotal: true },
+      { key: "employee", label: "From salaries", kind: "money" }, { key: "employer", label: "Business share", kind: "money" }, { key: "total", label: "Total", kind: "money" },
+      { key: "paid", label: "Paid", kind: "money" }, { key: "owed", label: "Owed", kind: "money" }, { key: "due_on", label: "Due by", kind: "date" }, { key: "state", label: "" }],
+    rows: out,
+    kpis: [{ label: "Total for the period", value: sum("total") }, { label: "Still owed", value: sum("owed"), tone: rows.some((r) => r.late) ? "red" : "neutral" }, { label: "Late", value: String(rows.filter((r) => r.late).length), kind: "int", tone: rows.some((r) => r.late) ? "red" : "neutral" }],
+    note: "Per deduction rule and month (the month a payroll period ends in), from approved runs. Paid = money paid out of the rule's payable account, set against the oldest month first.",
   };
 }
 
@@ -279,6 +300,14 @@ export const STAFF_REPORTS: ReportDef[] = [
     description: "Code, designation, department, location, joining date, type, status, sign-in and (with pay access) pay.",
     params: async () => [{ key: "status", label: "Who", options: [{ value: "working", label: "Working" }, { value: "left", label: "Left" }, { value: "all", label: "Everyone" }], default: "working" }],
     run: staffList },
+  { slug: "government-deductions", title: "Government deductions", group: "staff", module: "hrm", perm: PAY, defaultRange: "fy",
+    description: "PF, ESI, GOSI and other deduction rules per month: taken from salaries, the business share, paid and still owed.",
+    params: async (s) => {
+      const db = await getDb();
+      const t = await db.execute<{ id: number; name: string }>(sql`select id, name from hr_deduction_rules where business_id = ${s.business!.id} order by deleted_at nulls first, sort_order, name`);
+      return [{ key: "rule", label: "Rule", options: t.map((x) => ({ value: String(x.id), label: x.name })), any: "All rules" }];
+    },
+    links: [{ label: "Government dues", href: "/staff/dues", perm: "hrm.pay_details" }], run: governmentDeductions },
   { slug: "end-of-service-owed", title: "End of service owed", group: "staff", module: "hrm", perm: PAY, dated: false, href: "/staff/end-of-service",
     description: "If everyone left today: end of service if ended by us and if they resign, and leave to pay out." },
 ];

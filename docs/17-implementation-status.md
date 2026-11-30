@@ -395,4 +395,15 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - **Permissions:** new key `hrm.self`, on for every default role.
 - **Deploy:** migration `0066_hr_bank_routing` (`staff_profiles.bank_routing`), then `pnpm db:seed` for `hrm.self`; the first seed that adds it gives it to every existing role (`PERMISSION_GRANTS_ON_ADD`, `from: "*"`).
 - **Tests:** `tests/bank-files.test.ts` (each format, missing details, SIF header checks), `tests/my-hr.test.ts` (every role has `hrm.self`, the HR AI tool list, ask / refuse after leaving / take back only their own waiting request).
+
+## Staff & HR — deduction rules and Government dues, 2026-11-30 — docs/32 §7.6
+- **HR settings › Deduction rules:** PF, ESI and professional tax (India), GOSI for Saudis and others (Saudi), GPSSA (UAE, off) loaded the first time; New rule (F2): worked out on, percent / fixed / slabs, base limits, rounding, "applies only if" (nationality, gross, location, type, months), dates, due day, payable account and business share head, with a worked example. Gross or CTC switch for the business.
+- **Payroll:** rules applied on every run; columns per rule, Other, Business pays, Total cost; payslip shows them and "Paid by the business on top". Staff page *Deductions* card with *Turn off for <name>*.
+- **Posting:** approve credits each rule's payable from the staff ledger by journal and posts the business share as its own expense moved to the payable; the run pays only net; cancelling reverses all of it. Runs approved before are unchanged.
+- **Government dues** `/staff/dues`: owed per rule per month, late in red, Pay (a PV out of the payable), Detail per person with CSV. Report *Government deductions*.
+- **Super admin › Payroll rules** `/admin/payroll-rules`: the country starter rules live in `deduction_starter_rules` (platform table), a tab per country, New / Edit / Retire; any country can be given rules without a code change. Businesses load them on first visit or with "Load … rules again".
+- **Permissions:** existing keys — `hrm.settings` (rules), `hrm.pay_details` (dues, turn off for a person), `hrm.payroll.pay` (pay dues). No new keys, no seed needed.
+- **Deploy:** migrations `0067_hr_deduction_rules` (three tables, `payroll_lines.statutory` / `.employer`) and `0068_deduction_starter_rules` (the table plus the six India / Saudi / UAE starter rules).
+- **Tests:** `tests/deductions.test.ts` (PF cap, ESI threshold and rounding, slab, GOSI by nationality, opt-out, months, dates, CTC, a short period; DB: approve → journals, business share, dues, pay dues, cancel; the seeded starter rules match and load into a business, and load again puts the figures back).
+- **Not built:** TDS / income tax, filing returns, professional tax slabs for states other than Karnataka.
 - **Not built:** the monthly end-of-service provision journal (left out by decision).

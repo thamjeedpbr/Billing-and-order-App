@@ -5,6 +5,7 @@ import { businesses, locations } from "./tenant";
 import { users } from "./auth";
 import { documents } from "./documents";
 import { expenseCategories } from "./master";
+import { ledgers } from "./accounts";
 
 // docs/32 — Staff & payroll (HRM), phase H1: the HR profile of a person in `users` (with or without a sign-in), their
 // ID papers with expiry dates, and reminders. H2: what they are paid (staff_pay, staff_pay_items), their benefits, and
@@ -290,7 +291,13 @@ export const PAYROLL_STATUSES = ["draft", "approved", "paid", "cancelled"] as co
 export type PayrollStatus = (typeof PAYROLL_STATUSES)[number];
 
 /** One line of a payslip: basic, an allowance, overtime, an extra, a deduction, unpaid leave, advance set off. */
-export type PayPart = { type: "basic" | "allowance" | "overtime" | "earning" | "deduction" | "unpaid_leave" | "advance"; name: string; amount: string; note?: string };
+/**
+ * One piece of a payslip. `statutory` = a deduction rule's share taken from salary (in the deductions total);
+ * `employer` = what the business pays on top for a rule (informational: not in gross, deductions or net);
+ * `ctc` = in CTC mode, the business share taken out of the salary before it becomes gross.
+ * `ref`: what it came from — `allowance:<typeId>`, `rule:<ruleId>`.
+ */
+export type PayPart = { type: "basic" | "allowance" | "overtime" | "earning" | "deduction" | "unpaid_leave" | "advance" | "statutory" | "employer" | "ctc"; name: string; amount: string; note?: string; ref?: string };
 
 export const payrollRuns = pgTable("payroll_runs", {
   id: id(),
@@ -333,6 +340,10 @@ export const payrollLines = pgTable("payroll_lines", {
   advanceRecovery: numeric("advance_recovery", money).notNull().default("0"),
   net: numeric("net", money).notNull(),
   breakdown: jsonb("breakdown").$type<PayPart[]>().notNull().default([]),
+  /** deduction rules: the part of `deductions` they took from salary (owed to the government, not to the person) */
+  statutory: numeric("statutory", money).notNull().default("0"),
+  /** deduction rules: what the business pays on top (not in gross / net) */
+  employer: numeric("employer", money).notNull().default("0"),
   /** H3: days / unpaid days / overtime were typed on the run (not taken from attendance) */
   typed: boolean("typed").notNull().default(false),
   /** H3: what attendance said for the period, when the figures came from it */
@@ -554,3 +565,137 @@ export type HrBankSettings = {
   idPaperTypeId?: number | null;
 };
 
+
+// ───────────────────────────── deduction rules (PF, ESI, GOSI, professional tax …) ─────────────────────────────
+
+/**
+ * What a rule is worked out on: `basic` (basic pay less unpaid leave), `allowance:<benefitTypeId>`, `all_allowances`,
+ * `overtime`, `extras` (fixed extra earnings).
+ */
+export type DeductionBasePart = string;
+export const DEDUCTION_METHODS = ["percent", "fixed", "slab"] as const;
+export type DeductionMethod = (typeof DEDUCTION_METHODS)[number];
+export const DEDUCTION_ROUNDING = ["none", "nearest", "up"] as const;
+export type DeductionRounding = (typeof DEDUCTION_ROUNDING)[number];
+/** slab: base from … to (null = no end) → the amount taken from salary for the month */
+export type DeductionSlab = { from: number; to: number | null; amount: number };
+/**
+ * "Applies only if": nationality is / isn't (country codes), gross up to / from (a month's amount), location is / isn't
+ * (ids), employment type is / isn't, months (1–12: the period's last month is one of them).
+ */
+export type DeductionCondition =
+  | { field: "nationality" | "location" | "employment_type"; op: "is" | "is_not"; value: Array<string | number> }
+  | { field: "gross"; op: "lte" | "gte"; value: number }
+  | { field: "months"; op: "in"; value: number[] };
+/**
+ * docs/32 §7.6 — the standard rules a business starts with, by country (PF, ESI, GOSI …). A platform table: no
+ * business_id; the super admin adds and edits them (Super admin › Payroll rules). A business copies them into its own
+ * hr_deduction_rules ("Load … rules again"), matched by `key`.
+ *
+ * base_parts as in hr_deduction_rules, plus `named:<words>` — the business's first allowance type whose name has one of
+ * the words (separated by |; a word of 3 letters or fewer must stand alone), e.g. named:housing|hra|accommodation|rent.
+ */
+export const deductionStarterRules = pgTable("deduction_starter_rules", {
+  id: id(),
+  countryCode: text("country_code").notNull(),
+  /** stays the same once businesses have loaded it (in_pf, sa_gosi_saudi) */
+  key: text("key").notNull(),
+  name: text("name").notNull(),
+  shortName: text("short_name"),
+  baseParts: text("base_parts").array().notNull().default(sql`'{basic}'::text[]`),
+  method: text("method").$type<DeductionMethod>().notNull().default("percent"),
+  employeePct: numeric("employee_pct", { precision: 8, scale: 4 }).notNull().default("0"),
+  employerPct: numeric("employer_pct", { precision: 8, scale: 4 }).notNull().default("0"),
+  employeeFixed: numeric("employee_fixed", money).notNull().default("0"),
+  employerFixed: numeric("employer_fixed", money).notNull().default("0"),
+  slabs: jsonb("slabs").$type<DeductionSlab[]>().notNull().default([]),
+  baseMin: numeric("base_min", money),
+  baseMax: numeric("base_max", money),
+  rounding: text("rounding").$type<DeductionRounding>().notNull().default("nearest"),
+  conditions: jsonb("conditions").$type<DeductionCondition[]>().notNull().default([]),
+  /** the ledger the money is owed on ("PF payable") and the business-share expense head (null = no business share) */
+  payableName: text("payable_name").notNull(),
+  employerHeadName: text("employer_head_name"),
+  dueDay: integer("due_day").notNull().default(15),
+  /** loaded turned on (false: added turned off, e.g. GPSSA) */
+  onWhenLoaded: boolean("on_when_loaded").notNull().default(true),
+  /** false = retired: no longer loaded into businesses (ones already loaded stay) */
+  isActive: boolean("is_active").notNull().default(true),
+  sortOrder: integer("sort_order").notNull().default(0),
+  ...timestamps,
+}, (t) => [
+  uniqueIndex("deduction_starter_rules_key_uq").on(t.key),
+  index("deduction_starter_rules_country_idx").on(t.countryCode),
+  check("deduction_starter_rules_method_chk", sql`method in ('percent','fixed','slab')`),
+  check("deduction_starter_rules_rounding_chk", sql`rounding in ('none','nearest','up')`),
+  check("deduction_starter_rules_due_chk", sql`due_day between 1 and 31`),
+]);
+
+export const hrDeductionRules = pgTable("hr_deduction_rules", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  name: text("name").notNull(),
+  /** short name for the payroll grid (PF, ESI, GOSI) */
+  shortName: text("short_name"),
+  baseParts: text("base_parts").array().notNull().default(sql`'{basic}'::text[]`),
+  method: text("method").$type<DeductionMethod>().notNull().default("percent"),
+  /** percent: of the base · fixed: an amount a month */
+  employeePct: numeric("employee_pct", { precision: 8, scale: 4 }).notNull().default("0"),
+  employerPct: numeric("employer_pct", { precision: 8, scale: 4 }).notNull().default("0"),
+  employeeFixed: numeric("employee_fixed", money).notNull().default("0"),
+  employerFixed: numeric("employer_fixed", money).notNull().default("0"),
+  slabs: jsonb("slabs").$type<DeductionSlab[]>().notNull().default([]),
+  /** the base is at least / at most this a month (GOSI SAR 1,500–45,000, PF ₹15,000); null = no limit */
+  baseMin: numeric("base_min", money),
+  baseMax: numeric("base_max", money),
+  rounding: text("rounding").$type<DeductionRounding>().notNull().default("nearest"),
+  conditions: jsonb("conditions").$type<DeductionCondition[]>().notNull().default([]),
+  startsOn: date("starts_on"),
+  endsOn: date("ends_on"),
+  active: boolean("active").notNull().default(true),
+  /** the chart ledger (Provisions & Payables) the money is owed on until it is paid to the government */
+  payableLedgerId: fk("payable_ledger_id").references(() => ledgers.id),
+  /** the expense head the business share posts to */
+  employerCategoryId: fk("employer_category_id").references(() => expenseCategories.id),
+  /** days after the month the money is due (PF / ESI 15, GOSI 15) */
+  dueDay: integer("due_day").notNull().default(15),
+  /** the starter rule it was loaded from (deduction_starter_rules.key) */
+  preset: text("preset"),
+  sortOrder: integer("sort_order").notNull().default(0),
+  ...timestamps,
+  ...softDelete,
+}, (t) => [
+  index("hr_deduction_rules_business_idx").on(t.businessId),
+  uniqueIndex("hr_deduction_rules_name_uq").on(t.businessId, sql`lower(${t.name})`).where(sql`deleted_at is null`),
+  check("hr_deduction_rules_method_chk", sql`method in ('percent','fixed','slab')`),
+  check("hr_deduction_rules_rounding_chk", sql`rounding in ('none','nearest','up')`),
+  check("hr_deduction_rules_due_chk", sql`due_day between 1 and 31`),
+]);
+
+/** A rule turned off for one person ("Turn off for Ravi"). */
+export const staffDeductionOptouts = pgTable("staff_deduction_optouts", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  userId: fk("user_id").notNull().references(() => users.id),
+  ruleId: fk("rule_id").notNull().references(() => hrDeductionRules.id),
+  reason: text("reason"),
+  createdBy: fk("created_by").references(() => users.id),
+  ...timestamps,
+}, (t) => [uniqueIndex("staff_deduction_optouts_uq").on(t.userId, t.ruleId)]);
+
+/** What each rule took on a payroll line: the government dues are summed from these. */
+export const payrollLineDeductions = pgTable("payroll_line_deductions", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  lineId: fk("line_id").notNull().references(() => payrollLines.id, { onDelete: "cascade" }),
+  ruleId: fk("rule_id").notNull().references(() => hrDeductionRules.id),
+  base: numeric("base", money).notNull(),
+  employee: numeric("employee", money).notNull().default("0"),
+  employer: numeric("employer", money).notNull().default("0"),
+}, (t) => [
+  index("payroll_line_deductions_line_idx").on(t.lineId),
+  index("payroll_line_deductions_rule_idx").on(t.businessId, t.ruleId),
+]);
+
+/** `businesses.settings.hrPay`: is the salary typed for a person their gross, or their cost to the business (CTC)? */
+export type HrPaySettings = { salaryIs?: "gross" | "ctc"; presetsLoaded?: string };

@@ -39,6 +39,8 @@ run("payroll against the database", () => {
       await db.transaction(async (tx) => {
         const business = (await tx.select().from(schema.businesses).limit(1))[0]!;
         const bid = business.id;
+        // deduction rules (docs/32 §7.6) are tested in deductions.test.ts — off here
+        await tx.update(schema.hrDeductionRules).set({ active: false }).where(eq(schema.hrDeductionRules.businessId, bid));
         const admin = (await tx.select().from(schema.users).where(eq(schema.users.businessId, bid)).limit(1))[0]!;
         const loc = (await tx.select().from(schema.locations).where(eq(schema.locations.businessId, bid)).limit(1))[0]!;
         const [cash] = await tx.select().from(schema.paymentMethods).where(and(eq(schema.paymentMethods.businessId, bid), eq(schema.paymentMethods.kind, "cash"))).limit(1);
@@ -153,6 +155,8 @@ run("payroll against the database", () => {
       await db.transaction(async (tx) => {
         const business = (await tx.select().from(schema.businesses).limit(1))[0]!;
         const bid = business.id;
+        // deduction rules (docs/32 §7.6) are tested in deductions.test.ts — off here
+        await tx.update(schema.hrDeductionRules).set({ active: false }).where(eq(schema.hrDeductionRules.businessId, bid));
         const admin = (await tx.select().from(schema.users).where(eq(schema.users.businessId, bid)).limit(1))[0]!;
         const loc = (await tx.select().from(schema.locations).where(eq(schema.locations.businessId, bid)).limit(1))[0]!;
         const [cash] = await tx.select().from(schema.paymentMethods).where(and(eq(schema.paymentMethods.businessId, bid), eq(schema.paymentMethods.kind, "cash"))).limit(1);

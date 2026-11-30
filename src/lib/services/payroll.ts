@@ -14,11 +14,13 @@ import { createExpenseTx } from "./expense-post";
 import { cancelExpenseTx } from "./expense-cancel";
 import { applyStaffAdvance, staffAdvanceOpen } from "./money-post";
 import { refreshPaid } from "./documents";
+import { createJournalTx } from "./journal-post";
 import { paymentMethodsFor } from "./sale-post";
 import { openRegisterFor } from "./register";
 import { addMonths, today } from "./hrm";
 import { calendars, attendancePay } from "./attendance";
 import { payFigures } from "@/lib/attendance-calc";
+import { deductionContext } from "./deductions";
 import type { Tx } from "./stock";
 
 /**
@@ -218,7 +220,7 @@ async function payInputs(tx: Db, bid: number, userIds: number[]) {
   if (!userIds.length) return new Map<number, { pay: PayRow[]; payRows: Array<typeof s.staffPay.$inferSelect>; allowances: AllowanceIn[]; items: ItemIn[]; joinedOn: string | null; leftOn: string | null; locationId: number | null; status: string | null }>();
   const [pays, allows, items, profs] = await Promise.all([
     tx.select().from(s.staffPay).where(and(eq(s.staffPay.businessId, bid), inArray(s.staffPay.userId, userIds))).orderBy(asc(s.staffPay.effectiveFrom)),
-    tx.select({ userId: s.staffBenefits.userId, name: s.hrBenefitTypes.name, calc: s.hrBenefitTypes.calc, amount: s.staffBenefits.amount, startsOn: s.staffBenefits.startsOn, endsOn: s.staffBenefits.endsOn })
+    tx.select({ userId: s.staffBenefits.userId, typeId: s.hrBenefitTypes.id, name: s.hrBenefitTypes.name, calc: s.hrBenefitTypes.calc, amount: s.staffBenefits.amount, startsOn: s.staffBenefits.startsOn, endsOn: s.staffBenefits.endsOn })
       .from(s.staffBenefits).innerJoin(s.hrBenefitTypes, eq(s.hrBenefitTypes.id, s.staffBenefits.benefitTypeId))
       .where(and(eq(s.staffBenefits.businessId, bid), inArray(s.staffBenefits.userId, userIds), isNull(s.staffBenefits.deletedAt), eq(s.staffBenefits.active, true), eq(s.hrBenefitTypes.kind, "allowance")))
       .orderBy(asc(s.hrBenefitTypes.sortOrder), asc(s.hrBenefitTypes.name)),
@@ -228,7 +230,7 @@ async function payInputs(tx: Db, bid: number, userIds: number[]) {
   ]);
   const out = new Map(userIds.map((id) => [id, { pay: [] as PayRow[], payRows: [] as Array<typeof s.staffPay.$inferSelect>, allowances: [] as AllowanceIn[], items: [] as ItemIn[], joinedOn: null as string | null, leftOn: null as string | null, locationId: null as number | null, status: null as string | null }]));
   for (const p of pays) { out.get(p.userId)!.pay.push(toRow(p)); out.get(p.userId)!.payRows.push(p); }
-  for (const a of allows) if (a.amount != null) out.get(a.userId)!.allowances.push({ name: a.name, calc: a.calc, amount: a.amount, startsOn: iso(a.startsOn), endsOn: iso(a.endsOn) });
+  for (const a of allows) if (a.amount != null) out.get(a.userId)!.allowances.push({ name: a.name, calc: a.calc, amount: a.amount, startsOn: iso(a.startsOn), endsOn: iso(a.endsOn), typeId: a.typeId });
   for (const i of items) out.get(i.userId)!.items.push({ kind: i.kind, name: i.name, amount: i.amount, startsOn: iso(i.startsOn), endsOn: iso(i.endsOn) });
   for (const p of profs) Object.assign(out.get(p.userId)!, { joinedOn: iso(p.joinedOn), leftOn: iso(p.leftOn), locationId: p.locationId, status: p.status });
   return out;
@@ -300,16 +302,26 @@ function lineValues(c: NonNullable<ReturnType<typeof calcPay>>, e: Edits) {
   return {
     basis: c.basis, rate: c.rate, units: c.units, unpaidDays: e.unpaidDays, overtimeHours: e.overtimeHours,
     gross: c.gross, deductions: c.deductions, advanceRecovery: c.advance, net: c.net, breakdown: c.parts as PayPart[],
+    statutory: c.statutory, employer: c.employer,
   };
 }
 
+/** What each deduction rule took on a line (the government dues are summed from these). */
+async function saveLineDeductions(tx: Tx, bid: number, lineId: number, c: NonNullable<ReturnType<typeof calcPay>>) {
+  await tx.delete(s.payrollLineDeductions).where(eq(s.payrollLineDeductions.lineId, lineId));
+  if (c.deductionLines.length) await tx.insert(s.payrollLineDeductions).values(c.deductionLines.map((d) => ({ businessId: bid, lineId, ruleId: d.ruleId, base: d.base, employee: d.employee, employer: d.employer })));
+}
+type DedCtx = Awaited<ReturnType<typeof deductionContext>>;
+
 /** Work a line out again from today's pay, benefits and advances, keeping what was typed on it. */
-async function computeLine(tx: Tx, bid: number, run: { periodFrom: string; periodTo: string }, userId: number, e: Edits, inputs?: Awaited<ReturnType<typeof payInputs>>) {
+async function computeLine(tx: Tx, bid: number, run: { periodFrom: string; periodTo: string }, userId: number, e: Edits, inputs?: Awaited<ReturnType<typeof payInputs>>, ded?: DedCtx) {
   const inp = (inputs ?? await payInputs(tx, bid, [userId])).get(userId)!;
+  const d = ded ?? await deductionContext(tx, bid, [userId]);
   try {
     return calcPay({
       periodFrom: run.periodFrom, periodTo: run.periodTo, joinedOn: inp.joinedOn, leftOn: inp.leftOn, pay: inp.pay, allowances: inp.allowances, items: inp.items,
       units: e.units, unpaidDays: e.unpaidDays, overtimeHours: e.overtimeHours, advance: e.advance, advanceOpen: (await staffAdvanceOpen(tx, bid, userId)).toFixed(2),
+      rules: d.rules, person: d.person.get(userId), optOuts: d.optOuts.get(userId), salaryIs: d.salaryIs,
     });
   } catch (err) {
     if (err instanceof RangeError) throw new AppError(err.message);
@@ -330,12 +342,14 @@ async function addCandidates(tx: Tx, bid: number, run: { id: number; cycle: PayC
   const ids = (await candidates(tx, bid, run)).filter((id) => !have.has(id));
   const inputs = await payInputs(tx, bid, ids);
   const att = await fromAttendance(tx, bid, run, ids, inputs);
+  const ded = await deductionContext(tx, bid, ids);
   let n = 0;
   for (const userId of ids) {
     const e = attEdits(att.get(userId), null);
-    const c = await computeLine(tx, bid, run, userId, e, inputs);
+    const c = await computeLine(tx, bid, run, userId, e, inputs, ded);
     if (!c) continue;
-    await tx.insert(s.payrollLines).values({ businessId: bid, runId: run.id, userId, periodFrom: run.periodFrom, ...lineValues(c, e), attendance: att.get(userId)?.summary ?? null });
+    const [line] = await tx.insert(s.payrollLines).values({ businessId: bid, runId: run.id, userId, periodFrom: run.periodFrom, ...lineValues(c, e), attendance: att.get(userId)?.summary ?? null }).returning({ id: s.payrollLines.id });
+    await saveLineDeductions(tx, bid, line!.id, c);
     n++;
   }
   return n;
@@ -380,6 +394,7 @@ export async function updateLineTx(tx: Tx, session: Session, lineId: number, inp
   const c = await computeLine(tx, bid, run, l.userId, e);
   if (!c) throw new AppError("They have no pay for this period any more — take them off the run");
   await tx.update(s.payrollLines).set({ ...lineValues(c, e), typed, attendance: summary, notes: input.notes, updatedAt: new Date() }).where(eq(s.payrollLines.id, lineId));
+  await saveLineDeductions(tx, bid, lineId, c);
   return { runId: run.id, net: c.net };
 }
 
@@ -400,14 +415,16 @@ export async function refreshRunTx(tx: Tx, session: Session, runId: number) {
   const lines = await tx.select().from(s.payrollLines).where(eq(s.payrollLines.runId, runId));
   const inputs = await payInputs(tx, bid, lines.map((l) => l.userId));
   const att = await fromAttendance(tx, bid, run, lines.filter((l) => !l.typed).map((l) => l.userId), inputs);
+  const ded = await deductionContext(tx, bid, lines.map((l) => l.userId));
   let removed = 0;
   for (const l of lines) {
     const perUnit = l.basis === "daily" || l.basis === "hourly";
     // typed rows keep their figures; the rest take attendance's again (marks may have changed since)
     const e: Edits = l.typed ? { units: perUnit ? l.units : null, unpaidDays: l.unpaidDays, overtimeHours: l.overtimeHours, advance: l.advanceRecovery } : attEdits(att.get(l.userId), l.advanceRecovery);
-    const c = await computeLine(tx, bid, run, l.userId, e, inputs);
+    const c = await computeLine(tx, bid, run, l.userId, e, inputs, ded);
     if (!c) { await tx.delete(s.payrollLines).where(eq(s.payrollLines.id, l.id)); removed++; continue; }
     await tx.update(s.payrollLines).set({ ...lineValues(c, e), ...(l.typed ? {} : { attendance: att.get(l.userId)?.summary ?? null }), updatedAt: new Date() }).where(eq(s.payrollLines.id, l.id));
+    await saveLineDeductions(tx, bid, l.id, c);
   }
   const added = await addCandidates(tx, bid, run);
   return { added, removed };
@@ -429,8 +446,17 @@ export async function approveRunTx(tx: Tx, session: Session, runId: number) {
   const label = month ? new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }) : `${run.periodFrom} – ${run.periodTo}`;
   const [firstLoc] = await tx.select({ id: s.locations.id }).from(s.locations).where(and(eq(s.locations.businessId, bid), isNull(s.locations.deletedAt))).orderBy(s.locations.id).limit(1);
   let total = new Decimal(0), posted = 0;
+  // deduction rules: what each took from every line, and the business share — posted after the salaries
+  const ruleRows = await tx.select({ d: s.payrollLineDeductions, rule: s.hrDeductionRules }).from(s.payrollLineDeductions)
+    .innerJoin(s.hrDeductionRules, eq(s.hrDeductionRules.id, s.payrollLineDeductions.ruleId))
+    .where(inArray(s.payrollLineDeductions.lineId, lines.map((l) => l.line.id)));
+  for (const r of ruleRows) if (!r.rule.payableLedgerId) throw new AppError(`Pick the account ${r.rule.name} is owed to (HR settings › Deduction rules) before approving`);
+  const fallbackLoc = run.locationId ?? firstLoc?.id ?? 0;
   for (const { line: l, name, defaultLocationId } of lines) {
-    const amount = new Decimal(l.gross).minus(l.deductions).toDecimalPlaces(2);
+    // the salary expense is the cost of their pay: gross less their own deductions (loans, fines); what the rules took
+    // from it is owed to the government, so it moves from their staff ledger to the rule's payable ledger
+    const statutory = new Decimal(l.statutory).toDecimalPlaces(2);
+    const amount = new Decimal(l.gross).minus(l.deductions).plus(statutory).toDecimalPlaces(2);
     if (amount.lte(0)) continue;
     const inp = inputs.get(l.userId)!;
     const payRow = rowOn(inp.payRows.map((r) => ({ ...r, effectiveFrom: iso(r.effectiveFrom)! })), run.periodTo);
@@ -441,17 +467,49 @@ export async function approveRunTx(tx: Tx, session: Session, runId: number) {
       notes: `Salary for ${label} — ${name}`, payNow: false, paymentMethodId: null, accountId: null, paymentRef: null,
       meta: { ...(month ? { salaryMonth: month } : {}), payrollRunId: run.id, payrollRunNo: run.runNo, payrollLineId: l.id },
     });
+    const mine = ruleRows.filter((r) => r.d.lineId === l.id && new Decimal(r.d.employee).gt(0));
+    if (statutory.gt(0) && mine.length) {
+      const narration = `Salary ${label} — ${name}: deductions`.slice(0, 300);
+      const j = await createJournalTx(tx, session, {
+        date: run.periodTo, locationId: run.locationId ?? inp.locationId ?? defaultLocationId ?? fallbackLoc, narration,
+        rows: mine.map((r) => ({ drKey: `staff:${l.userId}`, crKey: `ledger:${r.rule.payableLedgerId}`, amount: new Decimal(r.d.employee).toNumber(), narration: `${r.rule.name} · ${name}`.slice(0, 300) })),
+      });
+      await tx.execute(sql`update documents set meta = meta || ${JSON.stringify({ creditJournalId: j.id, creditJournalNo: j.docNo, onAccount: statutory.toFixed(4) })}::jsonb where id = ${exp.id}`);
+      await refreshPaid(tx, exp.id);
+    }
     if (new Decimal(l.advanceRecovery).gt(0)) await applyStaffAdvance(tx, bid, l.userId, exp.id, l.advanceRecovery);
     // what was really set off (less than the row said if they repaid some since)
     const [d] = await tx.select({ paid: s.documents.paidTotal }).from(s.documents).where(eq(s.documents.id, exp.id));
-    const adv = new Decimal(d?.paid ?? 0);
-    await tx.update(s.payrollLines).set({ expenseDocumentId: exp.id, advanceRecovery: adv.toFixed(4), net: amount.minus(adv).toFixed(4), updatedAt: new Date() }).where(eq(s.payrollLines.id, l.id));
+    const adv = Decimal.max(new Decimal(d?.paid ?? 0).minus(statutory), 0);
+    await tx.update(s.payrollLines).set({ expenseDocumentId: exp.id, advanceRecovery: adv.toFixed(4), net: amount.minus(statutory).minus(adv).toFixed(4), updatedAt: new Date() }).where(eq(s.payrollLines.id, l.id));
     total = total.plus(amount); posted++;
+  }
+  // the business share: one expense per rule (its own head, Cr Expenses Payable) moved by journal to the rule's payable
+  const byRule = new Map<number, { rule: typeof s.hrDeductionRules.$inferSelect; amount: Decimal; people: number }>();
+  for (const r of ruleRows) {
+    if (!new Decimal(r.d.employer).gt(0)) continue;
+    const x = byRule.get(r.rule.id) ?? byRule.set(r.rule.id, { rule: r.rule, amount: new Decimal(0), people: 0 }).get(r.rule.id)!;
+    x.amount = x.amount.plus(r.d.employer); x.people++;
+  }
+  let employerTotal = new Decimal(0);
+  for (const { rule, amount: a, people } of byRule.values()) {
+    const amt = a.toDecimalPlaces(2);
+    const head = rule.employerCategoryId ?? await categoryByName(tx, bid, [`${rule.shortName || rule.name} — business share`]);
+    const exp = await createExpenseTx(tx, session, {
+      expenseCategoryId: head, locationId: fallbackLoc, docDate: run.periodTo, amount: amt.toNumber(), taxAmount: 0, contactId: null, expenseForUserId: null, referenceNo: run.runNo,
+      notes: `${rule.name} — business share, ${label} (${people} ${people === 1 ? "person" : "people"})`, payNow: false, paymentMethodId: null, accountId: null, paymentRef: null,
+      meta: { payrollRunId: run.id, payrollRunNo: run.runNo, payrollEmployerRuleId: rule.id },
+    });
+    const narration = `${rule.name} — business share, ${label}`.slice(0, 300);
+    const j = await createJournalTx(tx, session, { date: run.periodTo, locationId: fallbackLoc, narration, rows: [{ drKey: "sys:expenses_payable", crKey: `ledger:${rule.payableLedgerId}`, amount: amt.toNumber(), narration }] });
+    await tx.execute(sql`update documents set meta = meta || ${JSON.stringify({ creditJournalId: j.id, creditJournalNo: j.docNo, onAccount: amt.toFixed(4) })}::jsonb where id = ${exp.id}`);
+    await refreshPaid(tx, exp.id);
+    employerTotal = employerTotal.plus(amt);
   }
   const allPaid = !(await runOwed(tx, runId)).gt(0.005);
   await tx.update(s.payrollRuns).set({ status: allPaid ? "paid" : "approved", approvedBy: session.user.id, approvedAt: new Date(), updatedAt: new Date() }).where(eq(s.payrollRuns.id, runId));
-  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "payroll_run", entityId: runId, action: "approved", changes: { runNo: run.runNo, people: posted, total: total.toFixed(2) } });
-  return { posted, total: total.toFixed(2) };
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "payroll_run", entityId: runId, action: "approved", changes: { runNo: run.runNo, people: posted, total: total.toFixed(2), employer: employerTotal.toFixed(2) } });
+  return { posted, total: total.toFixed(2), employer: employerTotal.toFixed(2) };
 }
 
 /** What is still to pay on a run's salaries. */
@@ -513,6 +571,10 @@ export async function cancelRunTx(tx: Tx, session: Session, runId: number) {
     const [d] = await tx.select().from(s.documents).where(and(eq(s.documents.id, l.docId), eq(s.documents.businessId, bid))).for("update");
     if (d && d.status !== "cancelled") await cancelExpenseTx(tx, session, d);
   }
+  // the business share of deduction rules (cancelling each also cancels its journal to the payable ledger)
+  const shares = await tx.select().from(s.documents).where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "expense"), sql`${s.documents.status} <> 'cancelled'`,
+    sql`(${s.documents.meta}->>'payrollRunId')::bigint = ${runId}`, sql`${s.documents.meta} ? 'payrollEmployerRuleId'`)).for("update");
+  for (const d of shares) await cancelExpenseTx(tx, session, d);
   const now = new Date();
   await tx.update(s.payrollLines).set({ cancelledAt: now }).where(and(eq(s.payrollLines.runId, runId), isNull(s.payrollLines.cancelledAt)));
   await tx.update(s.payrollRuns).set({ status: "cancelled", cancelledAt: now, updatedAt: now }).where(eq(s.payrollRuns.id, runId));
@@ -551,12 +613,17 @@ export async function getRun(session: Session, id: number) {
   }).from(s.payrollLines).innerJoin(s.users, eq(s.users.id, s.payrollLines.userId)).leftJoin(s.staffProfiles, eq(s.staffProfiles.userId, s.payrollLines.userId))
     .leftJoin(s.documents, eq(s.documents.id, s.payrollLines.expenseDocumentId))
     .where(and(eq(s.payrollLines.runId, id), run.run.status === "cancelled" ? undefined : isNull(s.payrollLines.cancelledAt))).orderBy(asc(s.users.firstName), asc(s.users.lastName));
-  const sum = (k: "gross" | "deductions" | "advanceRecovery" | "net") => lines.reduce((a, l) => a.plus(l.line[k]), new Decimal(0)).toFixed(2);
+  const sum = (k: "gross" | "deductions" | "advanceRecovery" | "net" | "statutory" | "employer") => lines.reduce((a, l) => a.plus(l.line[k]), new Decimal(0)).toFixed(2);
+  // the deduction rules on this run's rows, for the grid's columns (short names)
+  const ruleIds = [...new Set(lines.flatMap((l) => l.line.breakdown.filter((p) => p.ref?.startsWith("rule:")).map((p) => Number(p.ref!.slice(5)))))];
+  const rules = ruleIds.length ? await db.select({ id: s.hrDeductionRules.id, name: s.hrDeductionRules.name, shortName: s.hrDeductionRules.shortName, sortOrder: s.hrDeductionRules.sortOrder })
+    .from(s.hrDeductionRules).where(and(eq(s.hrDeductionRules.businessId, bid), inArray(s.hrDeductionRules.id, ruleIds))).orderBy(asc(s.hrDeductionRules.sortOrder), asc(s.hrDeductionRules.id)) : [];
   const owed = lines.reduce((a, l) => a.plus(l.docStatus === "final" && l.due ? Decimal.max(new Decimal(l.due), 0) : 0), new Decimal(0)).toFixed(2);
   return {
     run: { ...run.run, periodFrom: iso(run.run.periodFrom)!, periodTo: iso(run.run.periodTo)!, payDate: iso(run.run.payDate)!, location: run.location },
     lines: lines.map((l) => ({ ...l.line, name: l.name, code: l.code, mobile: l.mobile, docNo: l.docNo, paid: l.docStatus === "final" && l.due != null && new Decimal(l.due).lte(0.005), due: l.due })),
-    totals: { gross: sum("gross"), deductions: sum("deductions"), advance: sum("advanceRecovery"), net: sum("net"), owed },
+    totals: { gross: sum("gross"), deductions: sum("deductions"), statutory: sum("statutory"), employer: sum("employer"), advance: sum("advanceRecovery"), net: sum("net"), owed },
+    rules: rules.map((r) => ({ id: r.id, label: r.shortName || r.name })),
   };
 }
 
@@ -575,7 +642,7 @@ export async function readPayslip(db: Db, bid: number, lineId: number) {
     .where(and(eq(s.payrollLines.id, lineId), eq(s.payrollLines.businessId, bid)));
   if (!r || r.run.status === "draft") return null;
   // paid in cash / bank for this salary = paid on the document less the advance that was set off
-  const paidOut = r.paidTotal ? Decimal.max(new Decimal(r.paidTotal).minus(r.line.advanceRecovery), 0).toFixed(2) : "0.00";
+  const paidOut = r.paidTotal ? Decimal.max(new Decimal(r.paidTotal).minus(r.line.advanceRecovery).minus(r.line.statutory), 0).toFixed(2) : "0.00";
   const balance = r.grandTotal && r.docStatus === "final" ? Decimal.max(new Decimal(r.grandTotal).minus(r.paidTotal ?? 0), 0).toFixed(2) : "0.00";
   return {
     line: { ...r.line, periodFrom: iso(r.line.periodFrom)! }, run: { ...r.run, periodFrom: iso(r.run.periodFrom)!, periodTo: iso(r.run.periodTo)!, payDate: iso(r.run.payDate)! },
@@ -669,6 +736,7 @@ export async function salaryDue(session: Session, asOf?: string): Promise<Salary
        where p.business_id = ${bid} and p.deleted_at is null and p.direction = 'out' and d.status = 'final' and (d.meta ? 'payrollRunId' or d.meta ? 'salaryMonth') and d.expense_for_user_id in (${idList}) group by 1`),
     payInputs(db, bid, ids),
   ]);
+  const ded = await deductionContext(db, bid, ids);
   const out: SalaryDueRow[] = [];
   for (const p of people) {
     const uid = Number(p.id); const inp = inputs.get(uid)!;
@@ -693,7 +761,8 @@ export async function salaryDue(session: Session, asOf?: string): Promise<Salary
         const a = (await fromAttendance(db, bid, { periodFrom: from, periodTo: to }, [uid], inputs)).get(uid);
         const r = calcPay({ periodFrom: from, periodTo: to, joinedOn: p.joined_on, leftOn: p.left_on, pay: inp.pay, allowances: inp.allowances, items: inp.items,
           units: a?.figures.units, unpaidDays: a?.figures.unpaidDays, overtimeHours: a?.figures.overtimeHours,
-          advanceOpen: (await db.transaction((tx) => staffAdvanceOpen(tx, bid, uid))).toFixed(2) });
+          advanceOpen: (await db.transaction((tx) => staffAdvanceOpen(tx, bid, uid))).toFixed(2),
+          rules: ded.rules, person: ded.person.get(uid), optOuts: ded.optOuts.get(uid), salaryIs: ded.salaryIs });
         if (r) base.due = { from, to, early: to > day, units: r.units, gross: r.gross, deductions: r.deductions, advance: r.advance, net: r.net, parts: r.parts as PayPart[], attendance: a?.summary ?? null };
       } catch { /* bad data on a pay row: listed as not due */ }
     }
@@ -756,6 +825,7 @@ export async function postSalaryRunTx(tx: Tx, session: Session, input: { userId:
   const [run] = await tx.insert(s.payrollRuns).values({ businessId: bid, runNo, cycle: row.payCycle, periodFrom: input.periodFrom, periodTo: input.periodTo, payDate: input.payDate,
     locationId: input.locationId, notes: input.notes ?? `Salary due — ${u.name}`, createdBy: session.user.id }).returning({ id: s.payrollRuns.id });
   const [line] = await tx.insert(s.payrollLines).values({ businessId: bid, runId: run!.id, userId: input.userId, periodFrom: input.periodFrom, ...lineValues(c, e), typed, attendance: a?.summary ?? null }).returning({ id: s.payrollLines.id });
+  await saveLineDeductions(tx, bid, line!.id, c);
   await approveRunTx(tx, session, run!.id);
   return { runId: run!.id, runNo, lineId: line!.id };
 }
@@ -775,9 +845,11 @@ export async function salaryPreview(db: Db, bid: number, userId: number, from: s
   const inputs = await payInputs(db, bid, [userId]);
   const a = (await fromAttendance(db, bid, { periodFrom: from, periodTo: to }, [userId], inputs)).get(userId);
   const inp = inputs.get(userId)!;
+  const ded = await deductionContext(db, bid, [userId]);
   try {
     const c = calcPay({ periodFrom: from, periodTo: to, joinedOn: inp.joinedOn, leftOn: null, pay: inp.pay, allowances: inp.allowances, items: inp.items,
-      units: a?.figures.units, unpaidDays: a?.figures.unpaidDays, overtimeHours: a?.figures.overtimeHours, advance: "0", advanceOpen: "0" });
+      units: a?.figures.units, unpaidDays: a?.figures.unpaidDays, overtimeHours: a?.figures.overtimeHours, advance: "0", advanceOpen: "0",
+      rules: ded.rules, person: ded.person.get(userId), optOuts: ded.optOuts.get(userId), salaryIs: ded.salaryIs });
     return c ? { ...c, amount: new Decimal(c.gross).minus(c.deductions).toFixed(2), attendance: a?.summary ?? null } : null;
   } catch { return null; }
 }

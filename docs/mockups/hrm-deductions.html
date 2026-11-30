@@ -1,0 +1,310 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Staff &amp; HR › Deduction rules — mock-up (docs/32)</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  :root {
+    --brand: #0B3D91; --brand-2: #124AA6; --brand-soft: #E8F0FD;
+    --accent: #1A5FE0; --stop: #C62828; --stop-soft: #FBEAEA;
+    --ink: #121C2E; --ink-2: #4B5872; --ink-3: #7A869C;
+    --floor: #EEF3FA; --paper: #fff; --line: #D5DEEA; --line-soft: #E6ECF5; --well: #F4F7FC; --sel: #DCE8FB; --r: 8px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #d8e0ec; font-family: "IBM Plex Sans", system-ui, sans-serif; color: var(--ink); font-size: 14px; line-height: 1.4; font-feature-settings: "tnum"; }
+  h1, h2, h3, p { margin: 0; }
+  .mono { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12.5px; }
+  .caption { max-width: 1280px; margin: 40px auto 12px; font-weight: 600; color: #22304a; font-size: 16px; }
+  .caption small { display: block; font-weight: 400; color: #4b5872; margin-top: 3px; font-size: 14px; }
+  .screen { width: 1280px; margin: 0 auto 56px; background: var(--floor); box-shadow: 0 10px 40px rgba(11,61,145,.18); position: relative; min-height: 560px; }
+
+  /* top band */
+  .top { height: 52px; background: var(--brand); color: #fff; display: flex; align-items: stretch; gap: 2px; padding: 0 20px; font-size: 14px; position: relative; }
+  .top .logo { display: flex; align-items: center; gap: 12px; padding-right: 16px; margin-right: 4px; border-right: 1px solid rgba(255,255,255,.15); }
+  .top .logo b { font-size: 18px; letter-spacing: -.2px; }
+  .top .logo span { white-space: nowrap; border-left: 1px solid rgba(255,255,255,.25); padding-left: 12px; font-weight: 600; font-size: 14px; }
+  .m { position: relative; display: flex; align-items: center; gap: 6px; padding: 0 12px; color: rgba(255,255,255,.82); font-weight: 500; white-space: nowrap; }
+  .m.on { color: #fff; box-shadow: inset 0 -3px 0 #fff; }
+  .m.open { background: rgba(255,255,255,.12); color: #fff; }
+  .m .car { font-size: 10px; opacity: .8; }
+  .badge { display: grid; place-items: center; height: 19px; min-width: 20px; padding: 0 6px; border-radius: 10px; background: rgba(255,255,255,.2); font-size: 12px; font-weight: 600; }
+  .badge.red { background: var(--stop); }
+  .top .right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .search { height: 36px; width: 250px; border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.1); border-radius: 8px; display: flex; align-items: center; padding: 0 10px; color: rgba(255,255,255,.7); font-size: 13.5px; }
+  .search .kbd { margin-left: auto; }
+  .kbd { font-family: "IBM Plex Mono", monospace; font-size: 11px; padding: 1px 5px; border-radius: 4px; border: 1px solid rgba(255,255,255,.35); }
+  .newb { height: 36px; display: flex; align-items: center; padding: 0 14px; background: #fff; color: var(--brand); border-radius: 8px; font-weight: 600; font-size: 13.5px; }
+  .av { width: 32px; height: 32px; border-radius: 50%; background: #fff; color: var(--brand); display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+
+  .drop { position: absolute; top: 52px; left: 0; z-index: 10; width: 270px; background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 0 0 10px 10px; box-shadow: 0 16px 40px rgba(11,61,145,.22); padding: 4px; }
+  .drop a { display: flex; flex-direction: column; padding: 8px 12px; border-radius: 6px; text-decoration: none; color: var(--ink); }
+  .drop a b { font-weight: 600; font-size: 13.5px; display: flex; align-items: center; gap: 6px; }
+  .drop a small { color: var(--ink-3); font-size: 12px; }
+  .drop a.hi { background: var(--sel); }
+  .drop hr { border: 0; border-top: 1px solid var(--line-soft); margin: 4px 0; }
+
+  main { padding: 18px 20px 24px; display: flex; flex-direction: column; gap: 12px; }
+  .crumb { font-size: 12.5px; color: var(--ink-3); }
+  .ph { display: flex; align-items: flex-end; gap: 12px; }
+  .ph h1 { font-size: 22px; font-weight: 600; }
+  .ph p { color: var(--ink-2); font-size: 13.5px; margin-top: 2px; }
+  .ph .acts { margin-left: auto; display: flex; gap: 8px; }
+  .btn { height: 34px; padding: 0 13px; border-radius: var(--r); border: 1px solid var(--line); background: #fff; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; white-space: nowrap; color: var(--ink); }
+  .btn.pri { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.red { color: var(--stop); }
+  .btn.sm { height: 30px; font-size: 13px; padding: 0 10px; }
+  .pill { display: inline-flex; align-items: center; height: 21px; padding: 0 8px; border-radius: 11px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .pill.blue { background: var(--brand-soft); color: var(--brand-2); }
+  .pill.solid { background: var(--accent); color: #fff; }
+  .pill.red { background: var(--stop-soft); color: var(--stop); }
+  .pill.grey { background: #E3E8F0; color: var(--ink-2); }
+  .toolbar { display: flex; gap: 8px; align-items: center; }
+  .tabs { display: flex; gap: 4px; }
+  .tabs span { height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: #fff; font-size: 13px; font-weight: 500; }
+  .tabs span.on { background: var(--brand); color: #fff; border-color: var(--brand); }
+  .tabs span i { font-style: normal; font-size: 11.5px; font-weight: 600; opacity: .75; }
+  .fsearch { height: 32px; width: 260px; border: 1px solid var(--line); border-radius: 8px; background: #fff; display: flex; align-items: center; padding: 0 10px; color: var(--ink-3); font-size: 13px; margin-left: auto; }
+  .box { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .box > h2 { font-size: 14.5px; font-weight: 600; padding: 10px 14px; border-bottom: 1px solid var(--line-soft); display: flex; align-items: center; gap: 8px; }
+  .box > h2 .r { margin-left: auto; display: flex; gap: 6px; }
+  .pad { padding: 12px 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th { text-align: left; font-weight: 600; color: var(--ink-2); font-size: 12.5px; padding: 7px 10px; border-bottom: 1px solid var(--line); background: var(--well); white-space: nowrap; }
+  th.grp { text-align: center; border-left: 1px solid var(--line); color: var(--brand-2); background: var(--brand-soft); }
+  td { padding: 7px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+  td.bl, th.bl { border-left: 1px solid var(--line-soft); }
+  td.num, th.num { text-align: right; }
+  tr:last-child td { border-bottom: 0; }
+  td .sub { display: block; color: var(--ink-3); font-size: 12px; }
+  .warn { color: var(--stop); font-weight: 600; }
+  .dim { color: var(--ink-3); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .kv { display: grid; grid-template-columns: 140px 1fr; gap: 6px 10px; font-size: 13.5px; }
+  .kv dt { color: var(--ink-2); }
+  .kv dd { margin: 0; }
+  .acts-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+  .note { font-size: 12.5px; color: var(--ink-3); margin-top: 8px; }
+  .alert { display: flex; gap: 10px; align-items: center; background: var(--stop-soft); color: var(--stop); border-radius: 8px; padding: 8px 12px; font-size: 13px; font-weight: 500; margin-top: 10px; }
+  .alert .btn { margin-left: auto; }
+  .ltabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); }
+  .ltabs span { padding: 8px 14px; font-size: 13.5px; font-weight: 500; color: var(--ink-2); }
+  .ltabs span.on { color: var(--brand); box-shadow: inset 0 -3px 0 var(--brand); font-weight: 600; }
+
+  .bar { height: 8px; border-radius: 4px; background: var(--line-soft); overflow: hidden; margin-top: 4px; }
+  .bar i { display: block; height: 100%; background: var(--accent); }
+  .bar i.red { background: var(--stop); }
+  .size { min-width: 120px; }
+  .size small { color: var(--ink-3); font-size: 12px; }
+  .ck { width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid var(--line); display: inline-grid; place-items: center; font-size: 11px; color: #fff; }
+  .ck.on { background: var(--accent); border-color: var(--accent); }
+  /* modal */
+  .veil { position: absolute; inset: 0; background: rgba(18,28,46,.35); display: grid; place-items: center; z-index: 20; }
+  .modal { width: 560px; background: #fff; border-radius: 12px; box-shadow: 0 24px 60px rgba(11,61,145,.3); overflow: hidden; }
+  .modal h3 { font-size: 16px; font-weight: 600; padding: 14px 16px; border-bottom: 1px solid var(--line-soft); }
+  .modal .body { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .modal label { font-size: 12.5px; color: var(--ink-2); font-weight: 500; display: block; margin-bottom: 4px; }
+  .input { height: 38px; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; display: flex; align-items: center; font-size: 13px; color: var(--ink-2); }
+  .check { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; }
+  .check .bx { width: 16px; height: 16px; border-radius: 4px; background: var(--accent); flex: none; margin-top: 2px; color: #fff; font-size: 11px; display: grid; place-items: center; }
+  .steps { border: 1px solid var(--line-soft); border-radius: 8px; font-size: 13px; }
+  .steps div { display: flex; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--line-soft); }
+  .steps div:first-child { border-top: 0; }
+  .steps .ok { color: var(--accent); font-weight: 700; width: 16px; }
+  .modal .foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line-soft); background: var(--well); }
+
+  .lnk { color: var(--accent); font-weight: 600; font-size: 12.5px; padding: 4px 6px; border-radius: 6px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
+  .seg span { padding: 6px 12px; font-size: 13px; font-weight: 500; color: var(--ink-2); border-left: 1px solid var(--line); }
+  .seg span:first-child { border-left: 0; } .seg span.on { background: var(--brand); color: #fff; }
+  table.g { font-size: 12px; } table.g th.c, table.g td.c { width: 24px; min-width: 24px; padding: 0; text-align: center; height: 30px; border-left: 1px solid var(--line-soft); }
+  table.g th.c span { display: block; font-size: 10px; color: var(--ink-2); font-weight: 400; }
+  table.g th.wk, table.g td.w { background: #F3F5F9; color: #8A94A6; }
+  table.g th.today { background: var(--brand); color: #fff; } table.g th.today span { color: #fff; }
+  td.c.p { color: #9AA6BA; } td.c.a { background: #FDECEC; color: #B42318; font-weight: 700; } td.c.h { background: #FFF6E0; color: #7A5200; font-weight: 700; }
+  td.c.l { background: #E8F0FF; color: #1D4ED8; font-weight: 700; } td.c.u { background: #FDECEC; color: #B42318; font-weight: 600; } td.c.e { color: #C9D0DC; }
+  td.nm { min-width: 150px; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink-2); padding: 8px 14px; border-top: 1px solid var(--line-soft); }
+  .legend i { display: inline-block; width: 18px; height: 18px; border-radius: 4px; vertical-align: -4px; margin-right: 4px; text-align: center; font-style: normal; font-weight: 700; font-size: 11px; line-height: 18px; }
+  .q { max-width: 1280px; margin: 0 auto 60px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px; font-size: 14px; } .q li { margin: 7px 0; }
+  .two { display: grid; grid-template-columns: minmax(0,1fr) 380px; gap: 12px; align-items: start; }
+  .bar { height: 6px; border-radius: 3px; background: var(--line-soft); overflow: hidden; } .bar b { display: block; height: 100%; background: var(--accent); }
+  .tot td { font-weight: 700; background: var(--well); }
+  .minus { color: var(--ink-2); }
+  .big { font-size: 26px; font-weight: 700; color: var(--brand); }
+  .stepbar { display: flex; gap: 6px; font-size: 12.5px; color: var(--ink-3); } .stepbar b { color: var(--brand); }
+  .side { width: 210px; background: #fff; border-right: 1px solid var(--line); padding: 12px 8px; font-size: 13px; }
+  .shell { display: flex; min-height: 560px; }
+  .shell main { flex: 1; }
+  .cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 0; }
+  .cmp > div { padding: 10px 14px; }
+  .cmp > div + div { border-left: 1px solid var(--line-soft); }
+  .line { display: flex; justify-content: space-between; padding: 3px 0; font-size: 13.5px; }
+  .line.t { border-top: 1px solid var(--line-soft); margin-top: 4px; padding-top: 6px; font-weight: 600; }
+  .line.out span:last-child { color: var(--ink); }
+  .opt { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+  .opt.on { border-color: var(--accent); background: var(--brand-soft); }
+  .opt b { display: block; font-size: 13.5px; }
+  .opt small { color: var(--ink-3); }
+  .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: 14px; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; background: #fff; }
+  .chip.on { border-color: var(--accent); background: var(--brand-soft); color: var(--brand-2); font-weight: 600; }
+  .ledger td { font-size: 13px; }
+  .tog { width: 34px; height: 20px; border-radius: 10px; background: var(--accent); position: relative; display: inline-block; vertical-align: middle; }
+  .tog::after { content: ""; position: absolute; right: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; }
+  .tog.off { background: #C9D2E0; } .tog.off::after { right: auto; left: 2px; }
+  .decide { max-width: 1280px; margin: 0 auto 60px; background: #fff; border-radius: 10px; padding: 18px 22px; box-shadow: 0 10px 40px rgba(11,61,145,.12); }
+  .decide h2 { font-size: 17px; margin-bottom: 10px; }
+  .decide ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+  .decide li b { color: var(--brand); }
+</style></head><body>
+
+<!-- ───────────── 1. rules list, India ───────────── -->
+<div class="caption">1 · HR settings › Deduction rules — an India business
+  <small>New tab after Leave types. The country fills in PF, ESI and professional tax the first time; every rate, limit and condition can be changed, and you can add your own. One list for the whole business — payroll applies each rule to everyone it fits.</small></div>
+<div class="screen">
+  <div class="top"><div class="logo"><b>Quikpair</b><span>Test Company</span></div><div class="m">Home</div><div class="m">Sales <span class="car">▾</span></div><div class="m on">Staff &amp; HR <span class="car">▾</span></div><div class="m">Reports</div><div class="right"><div class="newb">Actions ▾</div><div class="av">TO</div></div></div>
+  <main>
+    <div class="ph"><div><div class="crumb">‹ Staff</div><h1>Deduction rules</h1><p>Government and other deductions worked out on every payroll run</p></div>
+      <div class="acts"><span class="btn">Load India rules again</span><span class="btn pri">New rule <span class="kbd" style="border-color:rgba(255,255,255,.5)">F2</span></span></div></div>
+    <div class="ltabs"><span>Paper types</span><span>Designations</span><span>Departments</span><span>Benefit types</span><span>Leave types</span><span class="on">Deduction rules</span><span>Holidays</span><span>End of service</span></div>
+
+    <div class="box"><h2>The salary you type on a person's pay is <div class="r"><div class="seg"><span class="on">Gross salary</span><span>Cost to company (CTC)</span></div></div></h2>
+      <div class="pad dim" style="font-size:13px">Gross: the business's share is paid <b>on top</b> of the salary. CTC: the business's share is <b>inside</b> the salary, so payroll takes it out first to get the gross (common in India offer letters).</div></div>
+
+    <div class="box">
+      <table>
+        <thead><tr><th>Rule</th><th>Worked out on</th><th class="num">Taken from salary</th><th class="num">Business pays on top</th><th>Limits and who it applies to</th><th>Owed to</th><th class="num">Last run</th><th></th></tr></thead>
+        <tbody>
+          <tr><td><b>Provident Fund (PF)</b><span class="sub">India preset</span></td><td>Basic + DA</td><td class="num">12%</td><td class="num">12%<span class="sub">3.67% PF · 8.33% pension</span></td><td>Base up to ₹15,000<span class="sub">Everyone · can be turned off per person</span></td><td>PF payable</td><td class="num">₹14,400<span class="sub">4 people</span></td><td><span class="tog"></span></td></tr>
+          <tr><td><b>ESI</b><span class="sub">India preset</span></td><td>Gross</td><td class="num">0.75%</td><td class="num">3.25%</td><td>Only if gross ≤ ₹21,000<span class="sub">checked each month</span></td><td>ESI payable</td><td class="num">₹1,440<span class="sub">2 people</span></td><td><span class="tog"></span></td></tr>
+          <tr><td><b>Professional tax</b><span class="sub">India preset · Karnataka</span></td><td>Gross</td><td class="num">Slab<span class="sub">₹200 a month</span></td><td class="num dim">—</td><td>Gross ≥ ₹25,000<span class="sub">Staff at Karnataka locations</span></td><td>Professional tax payable</td><td class="num">₹400<span class="sub">2 people</span></td><td><span class="tog"></span></td></tr>
+          <tr><td><b>Labour welfare fund</b><span class="sub">added by you</span></td><td>—</td><td class="num">₹20 fixed</td><td class="num">₹40 fixed</td><td>June and December only</td><td>LWF payable</td><td class="num dim">—</td><td><span class="tog off"></span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">Rates in the presets are a starting point — check them against your state and the current government notice. Income tax on salary (TDS) is not a rule here; it needs a yearly tax working and comes later.</p>
+  </main>
+</div>
+
+<!-- ───────────── 2. rules list, Saudi ───────────── -->
+<div class="caption">2 · The same tab for a Saudi business
+  <small>GOSI differs for Saudi nationals and other nationalities, so the preset is two rules with an "applies only if" on nationality. Nationality comes from the HR profile.</small></div>
+<div class="screen" style="min-height:auto">
+  <main>
+    <div class="box">
+      <table>
+        <thead><tr><th>Rule</th><th>Worked out on</th><th class="num">Taken from salary</th><th class="num">Business pays on top</th><th>Limits and who it applies to</th><th>Owed to</th><th></th></tr></thead>
+        <tbody>
+          <tr><td><b>GOSI — Saudi nationals</b><span class="sub">Saudi preset</span></td><td>Basic + housing</td><td class="num">9.75%</td><td class="num">11.75%</td><td>Base SAR 1,500 – 45,000<span class="sub">Nationality is Saudi</span></td><td>GOSI payable</td><td><span class="tog"></span></td></tr>
+          <tr><td><b>GOSI — other nationalities</b><span class="sub">Saudi preset · occupational hazards</span></td><td>Basic + housing</td><td class="num dim">—</td><td class="num">2%</td><td>Base up to SAR 45,000<span class="sub">Nationality is not Saudi</span></td><td>GOSI payable</td><td><span class="tog"></span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">A UAE business starts with no rules (nothing is deducted for expat staff); "GPSSA — UAE nationals" can be added from the UAE preset.</p>
+  </main>
+</div>
+
+<!-- ───────────── 3. new / edit rule ───────────── -->
+<div class="caption">3 · New rule / Edit rule
+  <small>Everything a government deduction needs: what it is worked out on, the person's share and the business's share, limits on the base, who it applies to, and where the money owed is kept.</small></div>
+<div class="screen" style="min-height:780px">
+  <div class="veil"><div class="modal" style="width:720px">
+    <h3>Edit rule — GOSI, Saudi nationals</h3>
+    <div class="body">
+      <div class="row2"><div><label>Name (on payslips)</label><div class="input" style="color:var(--ink)">GOSI</div></div><div><label>Owed to (account)</label><div class="input" style="color:var(--ink)">GOSI payable ▾</div></div></div>
+      <div><label>Worked out on — tick the parts of pay that count</label>
+        <div class="chips"><span class="chip on">✓ Basic</span><span class="chip on">✓ Housing allowance</span><span class="chip">Transport allowance</span><span class="chip">Food allowance</span><span class="chip">Overtime</span><span class="chip">Extra earnings</span></div></div>
+      <div><label>How it is worked out</label>
+        <div class="row3"><div class="opt on"><b>A percent</b><small>of the parts ticked above</small></div><div class="opt"><b>A fixed amount</b><small>the same every month</small></div><div class="opt"><b>Slabs</b><small>an amount by pay band (professional tax)</small></div></div></div>
+      <div class="row2">
+        <div class="opt on"><b>Taken from salary</b><small>the person's share — lowers their net pay</small><div class="input" style="margin-top:6px;color:var(--ink)">9.75 %</div></div>
+        <div class="opt on"><b>Business pays on top</b><small>the business's share — a cost, not taken from them</small><div class="input" style="margin-top:6px;color:var(--ink)">11.75 %</div></div>
+      </div>
+      <div class="row3"><div><label>Base at least</label><div class="input" style="color:var(--ink)">1,500</div></div><div><label>Base at most</label><div class="input" style="color:var(--ink)">45,000</div></div><div><label>Round to</label><div class="input" style="color:var(--ink)">nearest 0.01 ▾</div></div></div>
+      <div><label>Applies only if (all must be true)</label>
+        <div class="steps"><div><span class="ok">✓</span>Nationality <b>is</b> Saudi</div><div><span class="ok">+</span><span class="dim">Add a condition — gross pay up to / from, location, employment type, months of the year</span></div></div></div>
+      <div class="row2"><div><label>Starts from</label><div class="input" style="color:var(--ink)">1 Jan 2026</div></div><div><label>Ends</label><div class="input">no end</div></div></div>
+      <div class="steps"><div><b style="width:auto">Example:</b> basic 8,000 + housing 2,000 = base 10,000 → <b>975.00</b> taken from salary, <b>1,175.00</b> paid by the business, <b>2,150.00</b> owed to GOSI</div></div>
+    </div>
+    <div class="foot"><span class="btn">Cancel</span><span class="btn pri">Save rule</span></div>
+  </div></div>
+</div>
+
+<!-- ───────────── 4. person's pay ───────────── -->
+<div class="caption">4 · Staff page › Pay — the rules that apply to this person
+  <small>Shown under their pay. A rule can be turned off for one person (for example a PF opt-out above the wage limit), with a reason. Per-person deductions (a loan, a fine) stay as they are today.</small></div>
+<div class="screen" style="min-height:auto">
+  <main>
+    <div class="box"><h2>Deductions for Ravi Kumar <span class="pill blue">Gross ₹25,200</span></h2>
+      <table>
+        <thead><tr><th>Rule</th><th>This month's base</th><th class="num">From salary</th><th class="num">Business pays</th><th>Applies?</th><th></th></tr></thead>
+        <tbody>
+          <tr><td>Provident Fund</td><td>Basic + DA ₹18,000 → capped at ₹15,000</td><td class="num">1,800.00</td><td class="num">1,800.00</td><td><span class="pill solid">yes</span></td><td><span class="lnk">Turn off for Ravi</span></td></tr>
+          <tr><td>ESI</td><td>Gross ₹25,200</td><td class="num dim">—</td><td class="num dim">—</td><td><span class="pill grey">no — gross over ₹21,000</span></td><td></td></tr>
+          <tr><td>Professional tax</td><td>Gross ₹25,200</td><td class="num">200.00</td><td class="num dim">—</td><td><span class="pill solid">yes</span></td><td><span class="lnk">Turn off for Ravi</span></td></tr>
+          <tr><td>Loan repayment <span class="sub">his own deduction, as today</span></td><td>fixed</td><td class="num">1,000.00</td><td class="num dim">—</td><td><span class="pill blue">until Mar 2027</span></td><td><span class="lnk">Edit</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+</div>
+
+<!-- ───────────── 5. payroll run + payslip ───────────── -->
+<div class="caption">5 · Payroll run and payslip
+  <small>The run shows each person's government deductions in their own columns; the payslip lists them under Deductions, with the business's share shown separately so the person sees it but it isn't taken from them.</small></div>
+<div class="screen" style="min-height:auto">
+  <main>
+    <div class="box"><h2>PAY-26-0012 · November 2026 <span class="pill grey">draft</span><div class="r"><span class="btn sm">Refresh</span><span class="btn sm pri">Approve</span></div></h2>
+      <table>
+        <thead><tr><th>Staff member</th><th class="num">Gross</th><th class="num bl">PF</th><th class="num">ESI</th><th class="num">Prof. tax</th><th class="num">Other</th><th class="num bl">Advance</th><th class="num bl">Net pay</th><th class="num bl">Business pays</th><th class="num">Total cost</th></tr></thead>
+        <tbody>
+          <tr><td>Ravi Kumar</td><td class="num">25,200.00</td><td class="num bl">1,800.00</td><td class="num dim">—</td><td class="num">200.00</td><td class="num">1,000.00</td><td class="num bl">—</td><td class="num bl"><b>22,200.00</b></td><td class="num bl">1,800.00</td><td class="num">27,000.00</td></tr>
+          <tr><td>Anu Joseph</td><td class="num">16,000.00</td><td class="num bl">1,440.00</td><td class="num">120.00</td><td class="num dim">—</td><td class="num dim">—</td><td class="num bl">500.00</td><td class="num bl"><b>13,940.00</b></td><td class="num bl">1,960.00</td><td class="num">17,960.00</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="grid2">
+      <div class="box"><h2>Payslip — Ravi Kumar, November 2026</h2>
+        <div class="cmp"><div><div class="dim" style="font-size:12px;font-weight:600">EARNINGS</div><div class="line"><span>Basic + DA</span><span>18,000.00</span></div><div class="line"><span>HRA</span><span>7,200.00</span></div><div class="line t"><span>Gross</span><span>25,200.00</span></div></div>
+          <div><div class="dim" style="font-size:12px;font-weight:600">DEDUCTIONS</div><div class="line"><span>Provident Fund 12%</span><span>1,800.00</span></div><div class="line"><span>Professional tax</span><span>200.00</span></div><div class="line"><span>Loan repayment</span><span>1,000.00</span></div><div class="line t"><span>Net pay</span><span>22,200.00</span></div></div></div>
+        <div class="pad dim" style="border-top:1px solid var(--line-soft);font-size:12.5px">Paid by the business on top (not taken from you): Provident Fund 1,800.00</div></div>
+      <div class="box"><h2>What approving posts (Ravi)</h2>
+        <table class="ledger"><thead><tr><th>Account</th><th class="num">Dr</th><th class="num">Cr</th></tr></thead><tbody>
+          <tr><td>Salaries &amp; wages (expense)</td><td class="num">25,200.00</td><td></td></tr>
+          <tr><td>PF — business share (expense)</td><td class="num">1,800.00</td><td></td></tr>
+          <tr><td>Ravi's staff ledger (net pay owed to him)</td><td></td><td class="num">22,200.00</td></tr>
+          <tr><td>PF payable (1,800 his + 1,800 business)</td><td></td><td class="num">3,600.00</td></tr>
+          <tr><td>Professional tax payable</td><td></td><td class="num">200.00</td></tr>
+          <tr><td>Ravi's loan account (repaid)</td><td></td><td class="num">1,000.00</td></tr>
+        </tbody></table>
+        <p class="note pad" style="margin:0">Today a deduction lowers the salary expense. With rules, the full gross stays in Salaries, the business's share is its own expense, and the government's money waits in "payable" until it is paid.</p></div>
+    </div>
+  </main>
+</div>
+
+<!-- ───────────── 6. pay the government ───────────── -->
+<div class="caption">6 · Staff &amp; HR › Government dues — pay what is owed
+  <small>One row per rule and month, from approved runs. Pay records the payment out of the payable account (cash or bank, with the challan / reference number). Also on Reports › Staff &amp; HR as "Government deductions".</small></div>
+<div class="screen" style="min-height:auto">
+  <main>
+    <div class="ph"><div><h1>Government dues</h1><p>PF, ESI, professional tax and others held back from salaries, and the business's share</p></div><div class="acts"><div class="seg"><span class="on">Owed</span><span>Paid</span><span>All</span></div></div></div>
+    <div class="box"><table>
+      <thead><tr><th>Month</th><th>Rule</th><th class="num">People</th><th class="num">From salaries</th><th class="num">Business share</th><th class="num">Total owed</th><th>Due by</th><th></th></tr></thead>
+      <tbody>
+        <tr><td>November 2026</td><td>Provident Fund</td><td class="num">4</td><td class="num">7,200.00</td><td class="num">7,200.00</td><td class="num"><b>14,400.00</b></td><td>15 Dec 2026</td><td><span class="btn sm pri">Pay</span> <span class="lnk">Detail</span></td></tr>
+        <tr><td>November 2026</td><td>ESI</td><td class="num">2</td><td class="num">270.00</td><td class="num">1,170.00</td><td class="num"><b>1,440.00</b></td><td>15 Dec 2026</td><td><span class="btn sm pri">Pay</span> <span class="lnk">Detail</span></td></tr>
+        <tr><td>November 2026</td><td>Professional tax</td><td class="num">2</td><td class="num">400.00</td><td class="num dim">—</td><td class="num"><b>400.00</b></td><td>20 Dec 2026</td><td><span class="btn sm pri">Pay</span> <span class="lnk">Detail</span></td></tr>
+        <tr><td>October 2026</td><td>Provident Fund</td><td class="num">4</td><td class="num">7,200.00</td><td class="num">7,200.00</td><td class="num warn">14,400.00</td><td class="warn">15 Nov — late</td><td><span class="btn sm pri">Pay</span> <span class="lnk">Detail</span></td></tr>
+      </tbody></table></div>
+    <p class="note">Detail lists each person with their base and both shares — what the PF / ESI portal or the GOSI upload asks for, and a CSV of it. Filing the returns themselves stays on the government sites.</p>
+  </main>
+</div>
+
+<div class="decide"><h2>To decide</h2><ol>
+  <li><b>Gross or CTC:</b> one switch for the business (screen 1), default Gross. Or per person?</li>
+  <li><b>Presets:</b> India (PF, ESI, professional tax by state), Saudi (GOSI for Saudis and others), UAE (none; GPSSA for nationals as an option). Others start empty. Add more countries later?</li>
+  <li><b>Accounts:</b> one "payable" account per rule, made with the rule; the business's share as its own expense head. Today's per-person deductions (loans, fines) keep working as now.</li>
+  <li><b>Runs already approved</b> stay as they are; rules apply from the next run.</li>
+  <li><b>Out of scope:</b> income tax on salary (TDS / Form 16), filing returns on government sites. The Detail CSV is for uploading by hand.</li>
+</ol></div>
+</body></html>
