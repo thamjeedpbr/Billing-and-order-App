@@ -125,6 +125,39 @@ run("product CSV import — writes", () => {
       expect(Number(v!.price)).toBe(75);
     });
   });
+
+  it("imports a big file in a handful of statements, not one per row", { timeout: 120000 }, async () => {
+    await inRollback(async (tx) => {
+      const { session, L, bid } = await sessionOf(tx);
+      const [unit] = await tx.execute<{ name: string }>(sql`select name from units where business_id = ${bid} and deleted_at is null limit 1`);
+      const tag = String(Math.floor(Math.random() * 1e8));
+      // 300 existing products to update by SKU
+      const first = await importProducts(tx, session, Array.from({ length: 300 }, (_, i) => ({ name: `Old ${tag} ${i}`, sku: `OLD${tag}-${i}`, unit: unit!.name, selling_price: "50", purchase_price: "30", hsn: "1234" })), opts({ locationId: L }));
+      expect(first).toMatchObject({ create: 300, errors: 0 });
+
+      // count what goes to the database: every query starts at one of these on the transaction
+      let calls = 0;
+      const counted = new Proxy(tx, { get(t, k, r) { const v = Reflect.get(t, k, r); return typeof v === "function" && ["execute", "insert", "select", "update", "delete"].includes(String(k)) ? (...a: unknown[]) => { calls++; return v.apply(t, a); } : v; } }) as Tx;
+      const rows = [
+        ...Array.from({ length: 600 }, (_, i) => ({ name: `New ${tag} ${i}`, sku: `NEW${tag}-${i}`, unit: unit!.name, selling_price: "120", purchase_price: "80", opening_qty: String(1 + (i % 5)) })),
+        ...Array.from({ length: 300 }, (_, i) => ({ name: `Auto ${tag} ${i}`, unit: unit!.name, selling_price: "10" })),
+        ...Array.from({ length: 300 }, (_, i) => ({ sku: `OLD${tag}-${i}`, selling_price: "55", ...(i === 0 ? { name: `Renamed ${tag}` } : {}) })),
+      ];
+      const r = await importProducts(counted, session, rows, opts({ updateExisting: true, locationId: L }));
+      expect(r).toMatchObject({ create: 900, update: 300, errors: 0 });
+      expect(calls).toBeLessThan(60); // it was several per row before
+
+      const [st] = await tx.execute<{ q: string; mv: number; layers: string }>(sql`select (select coalesce(sum(qty_on_hand), 0)::text from stock_levels where variation_id in (select id from variations where business_id = ${bid} and sku like ${`NEW${tag}-%`})) q,
+        (select count(*)::int from stock_movements where document_id = ${r.openingDoc!.id}) mv,
+        (select coalesce(sum(qty_remaining), 0)::text from stock_layers where source_document_id = ${r.openingDoc!.id}) layers`);
+      expect([Number(st!.q), st!.mv, Number(st!.layers)]).toEqual([1800, 600, 1800]); // 600 items × 1–5, one movement and batch each
+      const [auto] = await tx.execute<{ n: number; d: number }>(sql`select count(*)::int n, count(distinct v.sku)::int d from variations v join products p on p.id = v.product_id where p.business_id = ${bid} and p.name like ${`Auto ${tag} %`} and v.sku = p.sku`);
+      expect(auto).toEqual({ n: 300, d: 300 }); // each got its own free SKU
+      const [up] = await tx.execute<{ price: string; pe: string; hsn: string; renamed: number }>(sql`select v.sell_price_inc::text price, v.purchase_price_exc::text pe, p.hsn_code hsn,
+        (select count(*)::int from products where business_id = ${bid} and name = ${`Renamed ${tag}`}) renamed from variations v join products p on p.id = v.product_id where v.business_id = ${bid} and v.sku = ${`OLD${tag}-7`}`);
+      expect([Number(up!.price), Number(up!.pe), up!.hsn, up!.renamed]).toEqual([55, 30, "1234", 1]); // blank cells kept
+    });
+  });
 });
 
 describe("credit aging buckets and periods", () => {
