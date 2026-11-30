@@ -6,6 +6,7 @@ import * as s from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
 import { assertServerSession, type Session } from "@/lib/auth/session";
 import { myAccountsWhere } from "@/lib/auth/locations";
+import { localDay } from "@/lib/dates";
 
 export type AccountStatementRow = {
   id: number;
@@ -66,10 +67,11 @@ export async function paymentAccountStatement(
 
   if (!acc) throw new AppError("Payment account not found"); // also another branch's account
 
-  // the window as it has always been read here: from 00:00 UTC on `from` to the end of `to` (UTC)
-  const from = range?.from ? new Date(range.from) : null;
-  const to = range?.to ? new Date(range.to + "T23:59:59.999Z") : null;
-  if (range?.page) return { account: acc, ...(await accountPage(db, accountId, bid, acc.openingBalance ?? 0, from, to, range.page)) };
+  // the window is local calendar days on the business clock (docs/06 §18), the same days the ledger and reports use
+  const day = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+  const from = day(range?.from), to = day(range?.to);
+  const tz = session.business!.timeZone || "Asia/Kolkata";
+  if (range?.page) return { account: acc, ...(await accountPage(db, accountId, bid, acc.openingBalance ?? 0, tz, from, to, range.page)) };
 
   const rawRows = await accountRows(db, accountId, bid);
 
@@ -85,7 +87,8 @@ export async function paymentAccountStatement(
     const amt = new Decimal(r.amount);
     const isIn = r.direction === "in";
 
-    if (from && at < from) {
+    const local = from || to ? localDay(at, tz) : "";
+    if (from && local < from) {
       if (isIn) {
         bal = bal.plus(amt);
       } else {
@@ -95,7 +98,7 @@ export async function paymentAccountStatement(
       continue;
     }
 
-    if (to && at > to) break;
+    if (to && local > to) break;
 
     if (isIn) {
       bal = bal.plus(amt);
@@ -131,7 +134,8 @@ const toRow = (r: RawRow, bal: Decimal.Value): AccountStatementRow => {
 };
 
 /** The statement's page in SQL, the same rules as the walk above: before `from` folds into the opening, then the balance runs on. */
-async function accountPage(db: Awaited<ReturnType<typeof getDb>>, accountId: number, bid: number, base: Decimal.Value, from: Date | null, to: Date | null, ask: AccountPageAsk) {
+async function accountPage(db: Awaited<ReturnType<typeof getDb>>, accountId: number, bid: number, base: Decimal.Value, tz: string, from: string | null, to: string | null, ask: AccountPageAsk) {
+  const day = sql`((p.paid_at at time zone ${tz})::date)`;
   const clamp = (n: number, hi: number) => Math.min(Math.max(Math.trunc(n) || 1, 1), hi);
   const size = "last" in ask ? clamp(ask.last, 1000) : clamp(ask.size, 1000);
   const page = "last" in ask
@@ -139,12 +143,12 @@ async function accountPage(db: Awaited<ReturnType<typeof getDb>>, accountId: num
     : sql`select * from w order by n ${ask.newest ? sql`desc` : sql``} limit ${size} offset ${(clamp(ask.page, 1_000_000) - 1) * size}`;
   const head = await db.execute<{ id: number | null; run: string | null; total: number; before: string; sum: string; tin: string; tout: string }>(sql`
     with x as materialized (
-      select p.id, p.paid_at, case when p.direction = 'in' then p.amount else -p.amount end as amt, row_number() over (order by p.paid_at, p.id) as n
+      select p.id, p.paid_at, ${day} as day, case when p.direction = 'in' then p.amount else -p.amount end as amt, row_number() over (order by p.paid_at, p.id) as n
         from payments p where p.account_id = ${accountId} and p.business_id = ${bid} and p.deleted_at is null
-    ), b as (select coalesce(sum(amt) filter (where ${from ? sql`paid_at < ${from.toISOString()}::timestamptz` : sql`false`}), 0) as before from x),
+    ), b as (select coalesce(sum(amt) filter (where ${from ? sql`day < ${from}::date` : sql`false`}), 0) as before from x),
     w as (
       select x.*, sum(amt) over (order by n rows between unbounded preceding and current row) as run from x
-       where ${from ? sql`paid_at >= ${from.toISOString()}::timestamptz` : sql`true`} and ${to ? sql`paid_at <= ${to.toISOString()}::timestamptz` : sql`true`}
+       where ${from ? sql`day >= ${from}::date` : sql`true`} and ${to ? sql`day <= ${to}::date` : sql`true`}
     ), t as (
       select count(*)::int as total, coalesce(sum(amt), 0) as sum, coalesce(sum(amt) filter (where amt > 0), 0) as tin, coalesce(sum(-amt) filter (where amt < 0), 0) as tout from w
     ), pg as (${page})

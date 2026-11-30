@@ -14,6 +14,7 @@ import { partyStatement } from "../src/lib/services/money";
 import { contactLedger } from "../src/lib/services/ledger";
 import { rentalItems } from "../src/lib/services/rental-queries";
 import { paymentAccountStatement } from "../src/lib/services/account-statement";
+import { localDay } from "../src/lib/dates";
 
 /**
  * Screens that must keep working when a business has a lot of data: the trial balance rolls small contact ledgers up
@@ -126,6 +127,16 @@ run("large data: accounts reports, ledger paging, party search", () => {
         const an = await Promise.all([1, 2, 3].map((n) => paymentAccountStatement(session, acct!.id, { ...range, page: { page: n, size: 7, newest: true } })));
         expect(an.reverse().flatMap((x) => x.rows)).toEqual(aw.rows);
         expect(an.every((x) => x.total === 18 && x.closing === aw.closing && x.opening === aw.opening)).toBe(true);
+
+        // the period is local days on the business clock: a payment at 23:30 UTC on 30 April is in May wherever the
+        // business is ahead of UTC, and the walk and the SQL page agree on it
+        const late = new Date("2033-04-30T23:30:00Z");
+        const [lp] = await tx.insert(schema.payments).values({ businessId: bid, locationId: loc!.id, accountId: acct!.id, direction: "in", paymentMethodId: cash!.id, amount: "1", paidAt: late, createdBy: admin.id }).returning({ id: schema.payments.id });
+        const inMay = localDay(late, business.timeZone || "Asia/Kolkata") >= range.from;
+        const [lw, lpg] = [await paymentAccountStatement(session, acct!.id, range), await paymentAccountStatement(session, acct!.id, { ...range, page: { page: 1, size: 100 } })];
+        expect(lw.rows.some((r) => r.id === lp!.id)).toBe(inMay);
+        expect(lpg.rows).toEqual(lw.rows);
+        expect([lpg.opening, lpg.closing, lpg.total]).toEqual([lw.opening, lw.closing, lw.rows.length]);
 
         // expense head paged in SQL: 130 expenses in the window, 5 before; pages of 100 = all of them with the running total
         const [cat] = await tx.insert(schema.expenseCategories).values({ businessId: bid, name: `${tag} rent` }).returning({ id: schema.expenseCategories.id });
