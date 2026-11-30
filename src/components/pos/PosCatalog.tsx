@@ -13,6 +13,7 @@ export const tilePrice = (v: number, sym: string) => fmt(v, sym).replace(/\.00$/
 export function PosCatalog({
   mobilePane,
   items,
+  searching,
   draftId,
   catalog,
   cat,
@@ -29,6 +30,8 @@ export function PosCatalog({
   mobilePane: "products" | "cart";
   /** Tiles to show (already filtered by tab / search / grouping). */
   items: Item[];
+  /** a lookup past the loaded catalogue is still out */
+  searching?: boolean;
   draftId: number | null;
   catalog: Catalog;
   cat: number | null | "featured";
@@ -156,7 +159,7 @@ export function PosCatalog({
             </div>
           );
         })}
-        {items.length === 0 && <div className="col-span-full py-10 text-center text-[14px] text-ink-soft">No products match.</div>}
+        {items.length === 0 && <div className="col-span-full py-10 text-center text-[14px] text-ink-soft">{searching ? "Searching all items…" : "No products match."}</div>}
       </div>
     </section>
   );

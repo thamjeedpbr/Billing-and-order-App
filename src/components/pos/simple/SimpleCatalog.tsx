@@ -12,6 +12,7 @@ const WEIGH = /^(kg|kgs|g|gm|gms|l|ltr|litre|liter)$/i;
 export function SimpleCatalog({
   catalog,
   items,
+  searching,
   cat,
   setCat,
   q,
@@ -26,6 +27,8 @@ export function SimpleCatalog({
 }: {
   catalog: Catalog;
   items: Item[];
+  /** a lookup past the loaded catalogue is still out */
+  searching?: boolean;
   cat: number | null | "featured";
   setCat: (c: number | null | "featured") => void;
   q: string;
@@ -125,7 +128,7 @@ export function SimpleCatalog({
             </button>
           );
         })}
-        {items.length === 0 && <div className="col-span-full py-16 text-center text-[18px] text-ink-soft">{t("Nothing found")}</div>}
+        {items.length === 0 && <div className="col-span-full py-16 text-center text-[18px] text-ink-soft">{searching ? t("Searching all items…") : t("Nothing found")}</div>}
       </div>
     </section>
   );

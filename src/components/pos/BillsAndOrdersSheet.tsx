@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Badge, Button } from "@/components/ui";
 import { Icon } from "@/components/shell/icons";
@@ -30,6 +30,7 @@ export function BillsAndOrdersSheet({
   onCreditOrder,
   onCancelOrder,
   onDeliverOrder,
+  onSearchOrders,
 }: {
   activeTab: "parked" | "orders";
   onTabChange: (tab: "parked" | "orders") => void;
@@ -48,6 +49,8 @@ export function BillsAndOrdersSheet({
   onCreditOrder: (o: Pending[number]) => void;
   onCancelOrder: (o: Pending[number]) => void;
   onDeliverOrder: (o: Pending[number]) => void;
+  /** asks the server for open orders matching a search, past the ones loaded */
+  onSearchOrders?: (q: string) => Promise<Pending>;
 }) {
   const [search, setSearch] = useState("");
   const q = search.trim().toLowerCase();
@@ -65,9 +68,23 @@ export function BillsAndOrdersSheet({
     });
   }, [parked, q]);
 
+  // Past the loaded orders a search asks the server too (a short pause, the latest answer wins); its finds join the list.
+  const [found, setFound] = useState<{ q: string; rows: Pending } | null>(null);
+  const seq = useRef(0);
+  const askServer = !!onSearchOrders && left > 0 && q.length >= 2;
+  const lookingUp = askServer && found?.q !== q;
+  useEffect(() => {
+    const n = ++seq.current;
+    if (!askServer) return;
+    const h = setTimeout(() => {
+      onSearchOrders!(q).then((rows) => rows, () => [] as Pending).then((rows) => { if (seq.current === n) setFound({ q, rows }); });
+    }, 300);
+    return () => clearTimeout(h);
+  }, [q, askServer, onSearchOrders]);
+
   const filteredOrders = useMemo(() => {
     if (!q) return orders;
-    return orders.filter((o) => {
+    const local = orders.filter((o) => {
       const name = (o.customer ?? "").toLowerCase();
       const mob = (o.mobile ?? "").toLowerCase();
       const token = (o.tokenNo ?? "").toLowerCase();
@@ -83,7 +100,10 @@ export function BillsAndOrdersSheet({
         items.includes(q)
       );
     });
-  }, [orders, q]);
+    if (found?.q !== q) return local;
+    const ids = new Set(local.map((o) => o.id));
+    return [...local, ...found.rows.filter((o) => !ids.has(o.id))];
+  }, [orders, q, found]);
 
   const tab = (key: "parked" | "orders", label: string, n: number) => (
     <button
@@ -229,7 +249,7 @@ export function BillsAndOrdersSheet({
         <>
           {filteredOrders.length === 0 ? (
             <div className="py-12 text-center text-ink-soft">
-              <div className="mb-1 text-[17px] font-semibold text-ink">{search ? "Nothing matches" : "No orders waiting"}</div>
+              <div className="mb-1 text-[17px] font-semibold text-ink">{search ? (lookingUp ? "Searching all open orders…" : "Nothing matches") : "No orders waiting"}</div>
               <p className="text-[14px]">
                 {search
                   ? "Try another name, token or item."
@@ -238,6 +258,7 @@ export function BillsAndOrdersSheet({
             </div>
           ) : (
             <div className="max-h-[68vh] space-y-3 overflow-y-auto pr-1">
+              {lookingUp && <p className="text-[13px] text-ink-soft">Searching all open orders…</p>}
               {filteredOrders.map((o) => {
                 const isReady = o.status === "ready" || o.kitchenStatus === "ready";
                 const isCooking = o.kitchenStatus === "preparing";

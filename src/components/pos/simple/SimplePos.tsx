@@ -49,6 +49,7 @@ export function SimplePos({
   prefs,
   catalog,
   items,
+  searching,
   cat,
   setCat,
   q,
@@ -101,6 +102,7 @@ export function SimplePos({
   prefs: DevicePrefs;
   catalog: Catalog;
   items: Item[];
+  searching?: boolean;
   cat: number | null | "featured";
   setCat: (c: number | null | "featured") => void;
   q: string;
@@ -268,6 +270,7 @@ export function SimplePos({
             <SimpleCatalog
               catalog={catalog}
               items={tiles}
+              searching={searching}
               cat={cat}
               setCat={setCat}
               q={q}

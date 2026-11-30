@@ -14,6 +14,7 @@ export const ml: Record<string, string> = {
   "Out": "തീർന്നു",
   "{n} kinds": "{n} തരം",
   "✂ cut": "✂ കട്ട്",
+  "Searching all items…": "എല്ലാ സാധനങ്ങളിലും തിരയുന്നു…",
   "Nothing found": "ഒന്നും കിട്ടിയില്ല",
   "One more {name}": "{name} ഒന്നുകൂടി",
   "Added {name}": "{name} ചേർത്തു",

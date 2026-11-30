@@ -144,14 +144,17 @@ export function useCart({
 
   // past the catalogue: what the cashier types is looked up on the server too (a short pause, the latest answer wins);
   // the matches join the catalogue, so the grid above shows them like the rest
-  const [searching, setSearching] = useState(false);
+  // `searching` is on from the keystroke until the latest lookup answers (an older answer never clears it)
+  const [answered, setAnswered] = useState("");
+  const searchSeq = useRef(0);
+  const qt = q.trim();
+  const searching = !!findItems && qt.length >= 2 && answered !== qt;
   useEffect(() => {
-    const t = q.trim();
-    if (!findItems || t.length < 2) return;
-    let live = true;
-    const h = setTimeout(() => { setSearching(true); void findItems({ q: t }).finally(() => { if (live) setSearching(false); }); }, 250);
-    return () => { live = false; clearTimeout(h); };
-  }, [q, findItems]);
+    const seq = ++searchSeq.current;
+    if (!findItems || qt.length < 2) return;
+    const h = setTimeout(() => { void findItems({ q: qt }).finally(() => { if (searchSeq.current === seq) setAnswered(qt); }); }, 250);
+    return () => clearTimeout(h);
+  }, [qt, findItems]);
 
   const priceOf = useCallback((i: Item, pg: number | null = priceGroupId) => Number((pg != null && i.groupPrices[String(pg)]) || i.sellPriceInc), [priceGroupId]);
 

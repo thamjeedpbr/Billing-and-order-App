@@ -14,6 +14,7 @@ export const hi: Record<string, string> = {
   "Out": "खत्म",
   "{n} kinds": "{n} तरह",
   "✂ cut": "✂ कटिंग",
+  "Searching all items…": "सभी सामान में खोज रहे हैं…",
   "Nothing found": "कुछ नहीं मिला",
   "One more {name}": "{name} एक और",
   "Added {name}": "{name} जोड़ा गया",

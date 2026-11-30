@@ -152,7 +152,7 @@ export function PosScreen({
     orderType, setOrderType, promisedMins, setPromisedMins, later, setLater, stationId, setStationId,
     mobilePane, setMobilePane,
     isFuture, isKitchenCart, laterAt, now, laterLabel,
-    variantsOf, items, priceOf, add, addSerial, setLine, variantChoices, switchVariant, listPriceOf, commitPrice, onSearchEnter, lastAddedId,
+    variantsOf, items, searching, priceOf, add, addSerial, setLine, variantChoices, switchVariant, listPriceOf, commitPrice, onSearchEnter, lastAddedId,
     sub, tax, disc, total,
     clear, applyDraft, cartKey,
   } = useCart({ catalog, findItems, stations, initialCustomer, defaultPriceGroupId, roundToWhole, defaultBillDiscount, onAdd, onClear: onClearCart,
@@ -175,6 +175,7 @@ export function PosScreen({
     }).catch(() => toast("Could not add the phone — scan its IMEI", "error"));
   }, [initialSerial, locationId, catalog.items, addSerial, findItems]);
   const { parkedList, ordersList, refreshParked, refreshOrders, refreshAll, setOrdersOverride } = useOrdersLive({ locationId, parked, pendingOrders, liveTopic, sym });
+  const searchOrders = useCallback((q: string) => getPendingOrdersAction(locationId, q), [locationId]);
 
   /** Collect-balance sheet: `deliver` = opened from "Complete order" (hand over once paid), `force` = kitchen not finished. */
   const [settle, setSettle] = useState<{ order: Pending[number]; deliver: boolean; force: boolean } | null>(null);
@@ -869,6 +870,7 @@ export function PosScreen({
 
   const mainCatalog = (
     <PosCatalog
+      searching={searching}
       mobilePane={mobilePane}
       items={items}
       draftId={draftId}
@@ -1072,6 +1074,7 @@ export function PosScreen({
       <KitchenPrintAlert channel={liveTopic} locationId={locationId} />
       {uiMode === "simple" ? (
         <SimplePos
+          searching={searching}
           uiLocked={uiLocked}
           screens={screens}
           sym={sym}
@@ -1458,6 +1461,7 @@ export function PosScreen({
           onCreditOrder={(o) => void handleCreditOrder(o)}
           onCancelOrder={(o) => void handleCancelOrder(o)}
           onDeliverOrder={(o) => void handleDeliverOrder(o)}
+          onSearchOrders={searchOrders}
         />
       )}
       {custOpen && (
