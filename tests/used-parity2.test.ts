@@ -305,6 +305,11 @@ run("used phones round 2", () => {
       expect((await phonesReport(tx, f.session, { from: f.today, to: f.today, q: "Dues Buyer" })).rows.map((x) => x.serialId)).toEqual([a.serialId]);
       // all time finds them too; another period does not
       expect((await phonesReport(tx, f.session, { from: null, to: null, q: f.brand })).totals.count).toBe(3);
+      // past the cap the list is cut but the totals are still every phone
+      const whole = await phonesReport(tx, f.session, { from: null, to: null, q: f.brand });
+      const cut = await phonesReport(tx, f.session, { from: null, to: null, q: f.brand, cap: 1 });
+      expect([cut.rows.length, cut.truncated, whole.truncated, cut.total]).toEqual([1, true, false, whole.rows.length]);
+      expect(cut.totals).toEqual(whole.totals);
       expect((await phonesReport(tx, f.session, { from: "2001-01-01", to: "2001-01-31", q: f.brand })).totals.count).toBe(0);
       // no buy figures without view_buy_price; no seller without view_seller (and no searching by them)
       const np = await phonesReport(tx, f.without("used_devices.view_buy_price"), { from: f.today, to: f.today, q: f.brand });
