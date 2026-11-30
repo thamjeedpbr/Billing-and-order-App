@@ -104,12 +104,12 @@ export function EditInvestorButton({ id, defaultSharePct, status, note }: { id: 
  * Lock / Unlock: an amount of the wallet kept for investments (not spent on their own bills, not withdrawn), or all
  * of it. `cap` is what can be moved: the free wallet to lock, the locked amount to unlock.
  */
-export function LockButtons({ id, free, locked, sym }: { id: number; free: string; locked: string; sym: string }) {
+export function LockButtons({ id, free, locked, sym, canLock = true, canUnlock = true }: { id: number; free: string; locked: string; sym: string; canLock?: boolean; canUnlock?: boolean }) {
   const [mode, setMode] = useState<"lock" | "unlock" | null>(null);
   return (<>
-    <div className="mt-3 grid grid-cols-2 gap-2">
-      <Button type="button" onClick={() => setMode("lock")} disabled={Number(free) <= 0.005}>Lock money</Button>
-      <Button type="button" variant="secondary" onClick={() => setMode("unlock")} disabled={Number(locked) <= 0.005}>Unlock</Button>
+    <div className={`mt-3 grid gap-2 ${canLock && canUnlock ? "grid-cols-2" : "grid-cols-1"}`}>
+      {canLock && <Button type="button" onClick={() => setMode("lock")} disabled={Number(free) <= 0.005}>Lock money</Button>}
+      {canUnlock && <Button type="button" variant="secondary" onClick={() => setMode("unlock")} disabled={Number(locked) <= 0.005}>Unlock</Button>}
     </div>
     {mode && <LockModal id={id} mode={mode} cap={mode === "lock" ? free : locked} sym={sym} onClose={() => setMode(null)} />}
   </>);

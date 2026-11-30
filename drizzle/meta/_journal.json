@@ -505,6 +505,13 @@
       "when": 1796025055006,
       "tag": "0071_investment_profit",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1796026361851,
+      "tag": "0072_investment_portal",
+      "breakpoints": true
     }
   ]
 }

@@ -202,7 +202,7 @@ export async function investorDeals(db: Tx, session: Session, investorId: number
 export type DealStakeMoney = { investorId: number; amount: string; sharePct: string; stake: string; profit: string };
 export type DealMoney = { unitsIn: string; unitsLeft: string; unitsSold: string; cost: string; sales: string; profit: string; owner: string; stakes: DealStakeMoney[]; allSold: boolean };
 
-const SALE_NET = sql`(dl.unit_price_exc / nullif(dl.unit_multiplier, 0)) * (1 - coalesce(
+export const SALE_NET = sql`(dl.unit_price_exc / nullif(dl.unit_multiplier, 0)) * (1 - coalesce(
   (d.discount_amount - case when d.discount_amount > 0 then greatest(coalesce((select sum(x.quantity * x.unit_tax) from document_lines x where x.document_id = d.id), 0) - d.tax_amount, 0) else 0 end)
   / nullif((select sum(x.quantity * x.unit_price_exc) from document_lines x where x.document_id = d.id), 0), 0))`;
 
@@ -220,7 +220,7 @@ async function stockOfPurchase(db: Tx, bid: number, purchaseId: number) {
 }
 
 /** Split a profit between the stakes: each stake = amount / purchase total, at its profit %. */
-function splitProfit(profit: Decimal, purchaseTotal: Decimal, stakes: Array<{ investorId: number; amount: string; sharePct: string }>) {
+export function splitProfit(profit: Decimal, purchaseTotal: Decimal, stakes: Array<{ investorId: number; amount: string; sharePct: string }>) {
   const pos = Decimal.max(profit, 0);
   const out = stakes.map((x) => {
     const stake = purchaseTotal.gt(0) ? new Decimal(x.amount).div(purchaseTotal) : new Decimal(0);
@@ -304,7 +304,7 @@ export async function settleDealTx(tx: Tx, session: Session, input: { id: number
     if (cut.gt(0)) {
       const label = `Investment profit — ${deal.dealNo}`;
       const e = await createExpenseTx(tx, session, { expenseCategoryId: head!, locationId: doc.locationId ?? session.user.defaultLocationId!, docDate: input.paidAt, amount: cut.toNumber(), taxAmount: 0,
-        contactId: null, expenseForUserId: null, referenceNo: deal.dealNo, notes: `${r.name} · ${label}`, payNow: true, paymentMethodId: pay.paymentMethodId, accountId: pay.accountId, paymentRef: deal.dealNo, meta: { investmentDealId: deal.id } });
+        contactId: null, expenseForUserId: null, referenceNo: deal.dealNo, notes: `${r.name} · ${label}`, payNow: true, paymentMethodId: pay.paymentMethodId, accountId: pay.accountId, paymentRef: deal.dealNo, meta: { investmentDealId: deal.id } }, { authorisedBy: "investments.settle" });
       expenseId = e.id;
       const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: doc.locationId, contactId: r.inv.contactId, direction: "in", paymentMethodId: pay.paymentMethodId, accountId: pay.accountId,
         amount: cut.toFixed(4), paidAt: at, referenceNo: deal.dealNo, note: label, refType: "investment_deal", refId: deal.id, cashRegisterId: reg?.id ?? null, createdBy: session.user.id }).returning({ id: s.payments.id });

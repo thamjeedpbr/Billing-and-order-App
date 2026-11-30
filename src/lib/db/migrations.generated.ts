@@ -1468,6 +1468,16 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "ALTER TABLE \"investment_stakes\" ADD CONSTRAINT \"investment_stakes_profit_expense_id_documents_id_fk\" FOREIGN KEY (\"profit_expense_id\") REFERENCES \"public\".\"documents\"(\"id\") ON DELETE no action ON UPDATE no action;",
    "ALTER TABLE \"investor_entries\" ADD CONSTRAINT \"investor_entries_kind_chk\" CHECK (kind in ('lock','unlock','invest','capital_return','profit'));"
   ]
+ },
+ {
+  "tag": "0072_investment_portal",
+  "when": 1796026361851,
+  "hash": "8f180662cbcb9cee06bbdda1fe723278de09fa98ea872e41b19381bc7d5d426a",
+  "statements": [
+   "ALTER TABLE \"investors\" ADD COLUMN \"public_token\" text;",
+   "CREATE UNIQUE INDEX \"investors_token_uq\" ON \"investors\" USING btree (\"public_token\");",
+   "-- modules/investments.md §Permissions: investments are Admin-only by default. Before the module's first release, take\n-- the investment keys off every role but the system Admin role (an owner then grants them part by part).\nDELETE FROM \"role_permissions\" WHERE \"permission_key\" LIKE 'investments.%' AND \"role_id\" IN (SELECT \"id\" FROM \"roles\" WHERE NOT \"is_system\");"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

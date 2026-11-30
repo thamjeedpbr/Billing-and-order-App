@@ -50,8 +50,22 @@ export const PERMISSIONS: PermissionDef[] = [
     ["share", { label: "Show a video to the customer (tracking page)" }], ["delete", { dangerous: true, label: "Delete a video" }], "settings"]),
   // modules/commissions.md — prefix = the optional module key, so enabled_modules.commissions gates them
   ...def("commissions", ["view_own", "view_all", "rules.manage", "payout", "report", "recalculate"]),
-  // modules/investments.md — investors, locking wallet money (Phase 1), paying purchases with their money (Phase 2)
-  ...def("investments", ["view", "manage", "lock", "invest"]),
+  // modules/investments.md §Permissions — split so each part can be given on its own; only Admin has them by default
+  ...def("investments", [
+    ["view", { label: "See investors and their money" }],
+    ["manage", { label: "Add and edit investors" }],
+    ["lock", { label: "Lock an investor's money for investments" }],
+    ["unlock", { label: "Unlock an investor's money" }],
+    ["invest", { label: "Pay a purchase with investors' money" }],
+    ["undo", { label: "Undo an investment", dangerous: true }],
+    ["settle", { label: "Settle a deal (money back and profit paid)" }],
+    ["deals.view", { label: "See investment deals (on purchases and investors)" }],
+    ["profit.view", { label: "See investment profit and the shop's share" }],
+    ["dashboard", { label: "Open the investments dashboard" }],
+    ["reports", { label: "Investment reports" }],
+    ["statement", { label: "See an investor's investment statement" }],
+    ["statement.share", { label: "Share an investor's statement link" }],
+  ]),
   // docs/32 — Staff & HR. Prefix = the optional module key, so enabled_modules.hrm gates them. Adding a person (with or
   // without a sign-in) stays `user.create`; these cover their HR side.
   ...def("hrm", [["view", { label: "See staff profiles, papers and reminders (without pay or bank details)" }],
@@ -151,9 +165,11 @@ const BASE_ROLES: Record<string, (k: string) => boolean> = {
   Technician: (k) => ["repair.view_assigned_only", "repair.change_status", "repair.add_parts", "repair.remove_parts", "repair.view_lock", "repair.print", "repair.board", "repair.report.own", "repair.qc", "repair.time_log", "feedback.view", "video_evidence.view", "video_evidence.record", "commissions.view_own", "product.view", "dashboard.view"].includes(k),
   Cutter: (k) => ["hrm.attendance.clock", "kitchen.kds.access", "kitchen.kds.void", "kitchen.edit_quantity", "kitchen.use_scale", "kitchen.manual_weight", "kitchen.call_token", "kitchen.orders.view"].includes(k),
   "Store keeper": (k) => k.startsWith("purchase.") || k.startsWith("stock.") || k.startsWith("product.") || k.startsWith("contact.supplier.") || ["report.stock", "report.purchases", "dashboard.view"].includes(k),
-  Accountant: (k) => k.startsWith("payment.") || k.startsWith("account.") || k.startsWith("expense.") || k.startsWith("report.") || ["hrm.view", "hrm.pay_details", "hrm.payroll.create", "hrm.payroll.approve", "hrm.payroll.pay", "contact.view_ledger", "contact.share_statement", "contact.export_statement", "investments.view", "dashboard.view"].includes(k),
+  Accountant: (k) => k.startsWith("payment.") || k.startsWith("account.") || k.startsWith("expense.") || k.startsWith("report.") || ["hrm.view", "hrm.pay_details", "hrm.payroll.create", "hrm.payroll.approve", "hrm.payroll.pay", "contact.view_ledger", "contact.share_statement", "contact.export_statement", "dashboard.view"].includes(k),
   Viewer: (k) => /\.view(_all|_own)?$/.test(k) || k.startsWith("report."),
 };
+/** modules/investments.md §Permissions: investors' money is the owner's business — no built-in role but Admin gets any of it. */
+const ADMIN_ONLY = (k: string) => k.startsWith("investments.");
 export const DEFAULT_ROLES: Record<string, (k: string) => boolean> = Object.fromEntries(
-  Object.entries(BASE_ROLES).map(([name, pick]) => [name, (k: string) => k === "ai.connect" || k === "hrm.self" || pick(k)]),
+  Object.entries(BASE_ROLES).map(([name, pick]) => [name, (k: string) => k === "ai.connect" || k === "hrm.self" || (name === "Admin" ? pick(k) : !ADMIN_ONLY(k) && pick(k))]),
 );

@@ -30,11 +30,14 @@ export const investors = pgTable("investors", {
   /** Phase 2: wallet money now in open deals (it paid for stock). Still theirs, still in the wallet total, never spendable */
   investedAmount: numeric("invested_amount", money).notNull().default("0"),
   note: text("note"),
+  /** Phase 5: the read-only investment statement link (`/iv/<token>`, `<businessId>-<ulid>`); null until shared, rotating replaces it */
+  publicToken: text("public_token"),
   createdBy: fk("created_by").references(() => users.id),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }),
 }, (t) => [
   uniqueIndex("investors_contact_uq").on(t.businessId, t.contactId),
+  uniqueIndex("investors_token_uq").on(t.publicToken),
   check("investors_status_chk", sql`status in ('active','paused')`),
   check("investors_share_chk", sql`default_share_pct >= 0 and default_share_pct <= 100`),
   check("investors_locked_chk", sql`locked_amount >= 0`),

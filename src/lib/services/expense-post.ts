@@ -43,10 +43,11 @@ export function docDateOf(v: string, keepTimeOf: Date = new Date(), tz?: string 
 
 
 /** Create an expense document (+ pay it on the spot when payNow). Returns the payment id when paid. */
-export async function createExpenseTx(tx: Tx, session: Session, input: ExpenseInput) {
+export async function createExpenseTx(tx: Tx, session: Session, input: ExpenseInput, opts: { authorisedBy?: "investments.settle" } = {}) {
   const bid = session.business!.id;
   if (input.payNow && !input.paymentMethodId) throw new AppError("Pick how it was paid", "paymentMethodId");
-  if (input.payNow && !can(session, "expense.pay")) throw new AppError("You need permission: expense.pay");
+  // settling an investment deal books its profit share itself: the settle permission is the authority there
+  if (input.payNow && !opts.authorisedBy && !can(session, "expense.pay")) throw new AppError("You need permission: expense.pay");
   await assertOwned(tx, session, input);
   const [method] = input.payNow ? await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId!, accountId: input.accountId, amount: 1, referenceNo: null, tendered: null }]) : [];
   if (method?.kind === "credit") throw new AppError("Pick how it was paid", "paymentMethodId");

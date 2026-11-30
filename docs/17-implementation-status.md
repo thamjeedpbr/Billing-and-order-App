@@ -426,4 +426,10 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Live profit per deal from the batches' sale allocations (net of discount, before tax; returns and cancels follow), split by stake × profit %; investors don't share a loss.
 - **Settle** / "Settle now": capital back (locked to locked), each cut booked as an "Investors' profit share" expense from the investors' account and paid into the wallet on the same account; frozen figures (migration 0071: `investment_deals.settled_*` / `owner_profit`, stake `profit_*`, entry kind `profit`).
 - Purchase card shows sold / sales / cost / profit / shop's share and Settle; investor Deals table shows their profit. The profit expense can't be cancelled, the profit wallet line can't be edited.
-- Test: `tests/investment-profit.test.ts`. Next: Phase 4 (portal and reports).
+- Test: `tests/investment-profit.test.ts`.
+
+## Investments module, Phases 4–5 (portal, reports, statement link) and permissions, 2026-11-30 — modules/investments.md
+- Investments dashboard; reports Deals / Products / Investors / Shop's earnings and the Investment statement on the shared report screen (print, CSV, AI assistant); the investor's read-only `/iv/<token>` link (migration 0072: `investors.public_token`).
+- 13 permission keys, each part on its own (unlock, undo, settle, deals, profit, dashboard, reports, statement, share split out); Admin only by default — 0072 removed investment keys from other roles. Pay with investors needs the module, `investments.invest` and `purchase.add_payment`.
+- Cross-checks: P&L (Indirect Expenses), Balance Sheet (Advances from Customers), cash drawer nets to zero; profit expense can't be edited; settling doesn't need `expense.pay`; merging two investors refused.
+- Test: `tests/investment-portal.test.ts`.

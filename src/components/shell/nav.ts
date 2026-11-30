@@ -87,9 +87,12 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/commissions", label: "Staff commissions", perm: "commissions.view_own|commissions.view_all", icon: "cash" },
     { href: "/commissions/rules", label: "Commission rules", perm: "commissions.rules.manage", icon: "cog" },
   ]},
-  // modules/investments.md — investors and the money they lock for investments (module investments)
+  // modules/investments.md — investors, their deals and profit (module investments; each entry has its own key)
   { title: "Investments", items: [
+    { href: "/investments", label: "Investments dashboard", perm: "investments.dashboard", icon: "chart" },
     { href: "/investments/investors", label: "Investors", perm: "investments.view", icon: "wallet" },
+    { href: "/reports/investments", label: "Investment reports", perm: "investments.reports", icon: "book" },
+    { href: "/reports/investment-statement", label: "Investment statement", perm: "investments.statement", icon: "invoice" },
   ]},
   // docs/32 — Staff & HR (module hrm)
   { title: "Staff & HR", items: [

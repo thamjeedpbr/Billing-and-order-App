@@ -1,7 +1,8 @@
 # Investments (optional module `investments`)
 
 Contacts put money with the shop; the shop uses it to buy stock; when that stock sells, the investor gets their money
-back plus a share of the profit. Built in phases — **Phases 1–3 are built**, Phase 4 is the agreed design.
+back plus a share of the profit. **All five phases are built**; §Permissions and §Accounting say who sees what and how
+it reaches the books.
 
 ## Words
 
@@ -28,7 +29,7 @@ back plus a share of the profit. Built in phases — **Phases 1–3 are built**,
 - Screens: **Investments › Investors** (list: wallet, locked, free, default %, status) and the investor page (profile,
   Lock / Unlock, lock history, the wallet panel to add funds / withdraw). The contact page shows "Locked … · Free …"
   under the wallet for an investor.
-- Permissions: `investments.view`, `investments.manage` (add / edit investors), `investments.lock`.
+- Permissions: see §Permissions.
 
 ## Statements (agreed)
 
@@ -76,7 +77,7 @@ back plus a share of the profit. Built in phases — **Phases 1–3 are built**,
   to 2 places; the shop gets the rest (and the whole of a loss — investors don't share losses, question 1).
 - Example: 1,000 × 30 = 30,000; investor A 20,000 (66.67%) at 40%; sold at 40 → profit 10,000; A's share of profit
   6,666.67 × 40% = **2,666.67**; owner 3,333.33 + 4,000 = **7,333.33**.
-- **Settle** (on the purchase, permission `investments.invest`): when everything is sold ("ready to settle") or any time
+- **Settle** (on the purchase, permission `investments.settle`): when everything is sold ("ready to settle") or any time
   ("Settle now" — the unsold stock becomes the shop's at cost and its later sales are the shop's, question 3). One
   transaction, refused in a closed period:
   - each stake's money comes back (`from_locked` back to locked, the rest free; entry `capital_return`, "… settled");
@@ -92,11 +93,70 @@ back plus a share of the profit. Built in phases — **Phases 1–3 are built**,
 - Limits (to revisit): no undo of a settlement; returns after settlement are the shop's; a stock transfer makes new
   batches at the other location, which the deal no longer follows; a purchase return does not reduce the stakes.
 
-## Phase 4 — investment portal
+## Phase 4 — investment portal (built)
 
-Dashboard (funds, locked, free, in deals, unsold stock value, profit to date investor vs owner) and reports: investment
-statement per investor, deals, product-wise, owner earnings, totals. Phase 5 (optional): a read-only statement link for
-each investor.
+- **Investments dashboard** (`/investments`, `investments.dashboard`): investors' money with us, locked, in deals, free,
+  unsold stock bought with their money (at cost), profit to date with the investors' and the shop's share and what is
+  already paid; the open deals and the investors. Each part shows only with its own key.
+- **Investment reports** (`/reports/investments`, `investments.reports`; print, CSV and the AI assistant come with the
+  report screen): **Deals** (every deal, its purchase, products, investors and stakes, sold / left / unsold value,
+  sales, cost, profit, investors' and shop's share; open or settled), **Products** (the stock bought with investors'
+  money, by product; a settled deal counts sales up to its settlement), **Investors** (money with us, locked, in deals,
+  free, deals, profit paid and so far), **Shop's earnings** (deals settled in the dates chosen).
+- **Investment statement** (`/reports/investment-statement`, `investments.statement`): one investor — every lock,
+  unlock, money into a deal, money back and profit with what was locked and in deals after each line, and their deals.
+- Figures come from `services/investment-reports.ts` (`dealFigures` — live while open, frozen once settled).
+
+## Phase 5 — the investor's statement link (built)
+
+- On the investor page, **Copy statement link / WhatsApp / Rotate link** (`investments.statement.share`) make the
+  read-only `/iv/<token>` page (`investors.public_token`, `<businessId>-<ulid>` like the contact statement; rotating
+  stops older links; skipped by the auth proxy). It shows only that investor: money with us (in deals, locked, free),
+  their profit (paid and so far), each of their deals (their money and stake, sold, profit on the stock, their share)
+  and their movements — never other investors or the shop's share. It closes when the module is switched off or the
+  contact is deactivated.
+
+## Permissions
+
+The module must be on (`businesses.enabled_modules.investments`), and then each part has its own key. **No built-in
+role but Admin gets any of them** (`DEFAULT_ROLES`; migration 0072 took them off existing roles before release): the
+owner grants them part by part in Settings › Roles.
+
+| Key | Gives |
+| --- | --- |
+| `investments.view` | Investors list and page, the Investor card on the contact |
+| `investments.manage` | Add / edit investors |
+| `investments.lock` / `investments.unlock` | Lock / unlock an investor's money |
+| `investments.invest` | **Pay with investors** on a purchase (also needs `purchase.add_payment`) |
+| `investments.undo` | Undo an investment (dangerous) |
+| `investments.settle` | Settle a deal (with `investments.profit.view`; it books the profit share without `expense.pay`) |
+| `investments.deals.view` | The purchase's "Paid by investors" card, the investor's Deals |
+| `investments.profit.view` | Sales, cost, profit and the split everywhere (without it those figures and columns are left out) |
+| `investments.dashboard` | The investments dashboard |
+| `investments.reports` | Investment reports |
+| `investments.statement` / `investments.statement.share` | The investment statement / its link |
+
+## Accounting — how it reaches the books
+
+- Investors' money is a **liability**: a wallet top-up is Dr cash/bank, Cr the investor (Advances from Customers on the
+  Balance Sheet). Locking and putting money into a deal post nothing — it is still owed to them; the stock it bought
+  is Stock-in-hand.
+- The investors' payment for a purchase is an ordinary supplier payment (Dr supplier, Cr the account).
+- Sales of that stock are ordinary sales (Sales, Profit reports, GST).
+- Settlement: the profit share is an expense "Investors' profit share" (Indirect Expenses in the P&L) paid from the
+  investors' account, and the same amount comes back into the investor's wallet on that account — net Dr expense,
+  Cr the investor. The account and the cash drawer (both payments on the same open register) net to nothing; the
+  account's statement and the Day book show the two lines. Capital back posts nothing.
+- The contact statement shows funds added, own purchases, profit and withdrawals (§Statements).
+
+## Guards (checked across modules)
+
+- The investors' supplier payment can't be removed on its own (and its Remove button is hidden); Undo investment instead.
+- A purchase edit can't take the total below the investors' part; cancelling needs the deal undone first.
+- The profit expense can't be cancelled or edited; the profit wallet line can't be edited.
+- Withdrawals, "pay from wallet", POS / invoice wallet, rental advances are capped at the free money.
+- Merging two customers who are both investors is refused (one investor follows the kept customer).
+- Moving a business, backups and sync pick the four tables up by `business_id` / `uid`.
 
 ## Open questions (defaults used until decided)
 

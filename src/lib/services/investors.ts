@@ -90,7 +90,7 @@ export async function moveLockTx(tx: Tx, session: Session, input: z.infer<typeof
 // ---------- reading ----------
 
 /** The customer wallet of `contact` as SQL (same sums as customer-balance.ts walletBalance, customer side). */
-const walletSql = (contact: ReturnType<typeof sql>) => sql`greatest(
+export const walletSql = (contact: ReturnType<typeof sql>) => sql`greatest(
   coalesce((select sum(p.amount - p.opening_amount - coalesce((select sum(amount) from payment_allocations where payment_id = p.id), 0)) from payments p
     where p.contact_id = ${contact} and p.deleted_at is null and p.purpose <> 'deposit' and p.direction = 'in' and not p.is_refund), 0)
   - coalesce((select sum(p.amount - coalesce((select sum(amount) from payment_allocations where payment_id = p.id), 0)) from payments p

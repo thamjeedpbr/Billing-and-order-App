@@ -1,9 +1,14 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
+import { ulid } from "ulid";
+import * as s from "@/lib/db/schema";
+import { AppError } from "@/lib/errors";
+import { logEvent } from "@/lib/db/log";
+import { publicToken } from "@/lib/db/tenant";
 import { getDb } from "@/lib/db/client";
 import { action } from "@/lib/actions";
-import { requirePermission } from "@/lib/auth/session";
+import { can, ForbiddenError, requirePermission } from "@/lib/auth/session";
 import { PAGE_SIZE } from "@/lib/list-params";
 import { dealSchema, investCandidates, payWithInvestorsTx, settleDealTx, undoDealTx, type InvestCandidate } from "./investment-deals";
 import { z } from "zod";
@@ -66,7 +71,7 @@ export const lockInvestorMoney = action({
 });
 
 export const unlockInvestorMoney = action({
-  schema: lockSchema, permission: "investments.lock",
+  schema: lockSchema, permission: "investments.unlock",
   run: async (input, session) => {
     const db = await getDb();
     const r = await db.transaction((tx) => moveLockTx(tx, session, input, "unlock"));
@@ -91,6 +96,8 @@ const refreshDeal = (purchaseId: number, investorIds: number[]) => {
 export const payPurchaseWithInvestors = action({
   schema: dealSchema, permission: "investments.invest",
   run: async (input, session) => {
+    // it pays the supplier too: the purchase payment right is needed as well
+    if (!can(session, "purchase.add_payment")) throw new ForbiddenError("purchase.add_payment");
     const db = await getDb();
     const r = await db.transaction((tx) => payWithInvestorsTx(tx, session, input));
     refreshDeal(input.purchaseId, input.stakes.map((x) => x.investorId));
@@ -99,7 +106,7 @@ export const payPurchaseWithInvestors = action({
 });
 
 export const undoInvestment = action({
-  schema: z.object({ id: z.coerce.number().int(), reason: z.string().trim().max(200).nullable().default(null) }), permission: "investments.invest",
+  schema: z.object({ id: z.coerce.number().int(), reason: z.string().trim().max(200).nullable().default(null) }), permission: "investments.undo",
   run: async (input, session) => {
     const db = await getDb();
     const r = await db.transaction((tx) => undoDealTx(tx, session, input));
@@ -112,12 +119,33 @@ export const undoInvestment = action({
 
 /** Capital back to each investor and their share of the profit into the wallet; the figures are frozen on the deal. */
 export const settleInvestment = action({
-  schema: z.object({ id: z.coerce.number().int(), paidAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date") }), permission: "investments.invest",
+  schema: z.object({ id: z.coerce.number().int(), paidAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date") }), permission: "investments.settle",
   run: async (input, session) => {
     const db = await getDb();
     const r = await db.transaction((tx) => settleDealTx(tx, session, input));
     refreshDeal(r.purchaseId, r.investorIds);
     revalidatePath("/expenses");
     return { dealNo: r.dealNo, profit: r.profit, toInvestors: r.toInvestors, owner: r.owner };
+  },
+});
+
+// ---------- Phase 5: the investor's read-only statement link ----------
+
+/** Make (or, with rotate, replace) the investor's `/iv/<token>` link. Rotating makes every older link stop working. */
+export const ensureInvestorLink = action({
+  schema: z.object({ id: z.coerce.number().int(), rotate: z.boolean().default(false) }), permission: "investments.statement.share",
+  run: async ({ id, rotate }, session) => {
+    const db = await getDb();
+    const bid = session.business!.id;
+    const [inv] = await db.select({ id: s.investors.id, token: s.investors.publicToken }).from(s.investors).where(and(eq(s.investors.id, id), eq(s.investors.businessId, bid)));
+    if (!inv) throw new AppError("Investor not found");
+    let token = inv.token;
+    if (!token || rotate) {
+      token = publicToken(bid, ulid().toLowerCase());
+      await db.update(s.investors).set({ publicToken: token, updatedAt: new Date() }).where(eq(s.investors.id, id));
+      await logEvent(db, { businessId: bid, userId: session.user.id, entity: "investor", entityId: id, action: rotate ? "statement_link_rotated" : "statement_link_made" });
+    }
+    refresh(id);
+    return { token };
   },
 });
