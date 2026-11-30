@@ -15,6 +15,7 @@ import { contactLedger } from "../src/lib/services/ledger";
 import { rentalItems } from "../src/lib/services/rental-queries";
 import { paymentAccountStatement } from "../src/lib/services/account-statement";
 import { localDay } from "../src/lib/dates";
+import { listExpenses } from "../src/lib/services/expenses";
 
 /**
  * Screens that must keep working when a business has a lot of data: the trial balance rolls small contact ledgers up
@@ -147,6 +148,14 @@ run("large data: accounts reports, ledger paging, party search", () => {
         expect([...e1.rows, ...e2.rows]).toEqual(eAll.rows);
         expect(eAll.rows.at(-1)!.balance).toBe(e1.closing);
         expect(e2.totalDebit).toBe(eAll.totalDebit);
+
+        // the expense list's From / To are local days too: an expense at 23:30 UTC on 31 May is on 1 June in India
+        const lateExp = new Date("2033-05-31T23:30:00Z");
+        const [le] = await tx.insert(schema.documents).values({ ...doc(9000, lateExp.toISOString(), 77), type: "expense", contactId: null, expenseCategoryId: cat!.id }).returning({ id: schema.documents.id });
+        const localJune = localDay(lateExp, business.timeZone || "Asia/Kolkata") >= "2033-06-01";
+        const ids = async (from: string, to: string) => (await listExpenses(session, { categoryId: cat!.id, from, to, page: 1 })).rows.map((r) => r.d.id);
+        expect((await ids("2033-06-01", "2033-06-01")).includes(le!.id)).toBe(localJune);
+        expect((await ids("2033-05-31", "2033-05-31")).includes(le!.id)).toBe(!localJune);
 
         // party search: found by name and by the mobile's digits whatever the spacing, never capped by a preload
         const byName = await partyOptions(session, "customer", { q: `${tag} 129` });
