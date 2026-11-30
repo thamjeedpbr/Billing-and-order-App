@@ -108,6 +108,29 @@ run("large data: accounts reports, ledger paging, party search", () => {
         expect([g1.total, g1.rows.length, g2.rows.length]).toEqual([gAll.rows.length, 100, gAll.rows.length - 100]);
         expect([...g1.rows, ...g2.rows]).toEqual(gAll.rows);
 
+        // cash / bank account statement paged in SQL = the walk: 25 payments, 7 before the window (folded into the opening)
+        const [acct] = await tx.insert(schema.paymentAccounts).values({ businessId: bid, name: `${tag} bank`, openingBalance: "1000" }).returning({ id: schema.paymentAccounts.id });
+        const [loc] = await tx.select({ id: schema.locations.id }).from(schema.locations).where(eq(schema.locations.businessId, bid)).limit(1);
+        const [cash] = await tx.select({ id: schema.paymentMethods.id }).from(schema.paymentMethods).where(eq(schema.paymentMethods.businessId, bid)).limit(1);
+        await tx.insert(schema.payments).values(Array.from({ length: 25 }, (_, i) => ({ businessId: bid, locationId: loc!.id, accountId: acct!.id, contactId: who, direction: i % 3 ? "in" as const : "out" as const,
+          paymentMethodId: cash!.id, amount: String(10 + i + 0.255), paidAt: new Date(`2033-0${i < 7 ? 4 : 5}-${String((i % 20) + 1).padStart(2, "0")}T0${i % 10}:00:00Z`), createdBy: admin.id })));
+        const aq = { kind: "account" as const, id: acct!.id, from: range.from, to: range.to };
+        const aAll = await partyStatement({ ...aq, all: true });
+        const ap = [await partyStatement({ ...aq, page: 1 }), await partyStatement({ ...aq, page: 2 })];
+        expect(aAll.rows.length).toBe(18);
+        expect(ap.map((x) => [x.total, x.opening, x.closing, x.totalDebit, x.totalCredit])).toEqual([0, 1].map(() => [18, aAll.opening, aAll.closing, aAll.totalDebit, aAll.totalCredit]));
+        expect([...ap[0]!.rows, ...ap[1]!.rows]).toEqual(aAll.rows);
+
+        // expense head paged in SQL: 130 expenses in the window, 5 before; pages of 100 = all of them with the running total
+        const [cat] = await tx.insert(schema.expenseCategories).values({ businessId: bid, name: `${tag} rent` }).returning({ id: schema.expenseCategories.id });
+        await tx.insert(schema.documents).values(Array.from({ length: 135 }, (_, i) => ({ ...doc(5000 + i, i < 5 ? "2033-04-15T06:00:00Z" : `2033-05-${String((i % 28) + 1).padStart(2, "0")}T06:00:00Z`, 5 + i), type: "expense", contactId: null, expenseCategoryId: cat!.id })));
+        const eq_ = { kind: "expense" as const, id: cat!.id, from: range.from, to: range.to };
+        const [e1, e2, eAll] = [await partyStatement({ ...eq_, page: 1 }), await partyStatement({ ...eq_, page: 2 }), await partyStatement({ ...eq_, all: true })];
+        expect([e1.total, e1.rows.length, e2.rows.length, eAll.rows.length, e1.opening]).toEqual([130, 100, 30, 130, "35.00"]);
+        expect([...e1.rows, ...e2.rows]).toEqual(eAll.rows);
+        expect(eAll.rows.at(-1)!.balance).toBe(e1.closing);
+        expect(e2.totalDebit).toBe(eAll.totalDebit);
+
         // party search: found by name and by the mobile's digits whatever the spacing, never capped by a preload
         const byName = await partyOptions(session, "customer", { q: `${tag} 129` });
         expect(byName.map((c) => c.id)).toContain(people[128]!.id);
