@@ -42,7 +42,7 @@ export async function contactLedger(tx: Tx, contactId: number, kind: "customer" 
       from documents d where d.contact_id = ${contactId} and d.type in ${kind === "customer" ? sql`('sale','sale_return')` : sql`('purchase','purchase_return')`}
         and (d.status = 'final' or (d.type = 'purchase' and d.status in ('received', 'partially_received')))
     union all
-    select 1, p.paid_at, case when p.is_refund then 'refund' else 'payment' end, p.reference_no, (select pa.document_id from payment_allocations pa where pa.payment_id = p.id limit 1), p.id, p.note, p.amount,
+    select 1, p.paid_at, case when p.ref_type = 'investment_deal' then 'investment' when p.is_refund then 'refund' else 'payment' end, p.reference_no, (select pa.document_id from payment_allocations pa where pa.payment_id = p.id limit 1), p.id, p.note, p.amount,
            case when p.direction = ${kind === "customer" ? "in" : "out"} then -1 else 1 end, pm.name, acc.name
       from payments p join payment_methods pm on pm.id = p.payment_method_id left join payment_accounts acc on acc.id = p.account_id
       where p.contact_id = ${contactId} and p.deleted_at is null and p.purpose <> 'deposit'
@@ -62,8 +62,10 @@ export async function contactLedger(tx: Tx, contactId: number, kind: "customer" 
     -- change in locked + in deals: lock / unlock move the whole amount; a deal takes from locked first (no change for
     -- that part) and the rest from free money; money back from a deal goes to locked first, the rest to free.
     select 1, e.created_at, 'investment', null::text, null::bigint, null::bigint,
-           case when e.delta > 0 then 'Moved to investments' else 'Back from investments' end
-             || case e.kind when 'lock' then ' (locked)' when 'unlock' then ' (unlocked)' when 'invest' then coalesce(' · ' || e.deal_no, '') when 'capital_return' then coalesce(' · ' || e.deal_no, '') else '' end,
+           -- a deal's capital coming back is the investment return; its profit and a pay-out are their own payment lines
+           case when e.kind = 'capital_return' then 'Investment return' || coalesce(' · ' || e.deal_no, '') || ' (capital)'
+                else case when e.delta > 0 then 'Moved to investments' else 'Back from investments' end
+                  || case e.kind when 'lock' then ' (locked)' when 'unlock' then ' (unlocked)' when 'invest' then coalesce(' · ' || e.deal_no, '') else '' end end,
            abs(e.delta), case when e.delta > 0 then 1 else -1 end, null::text, null::text
       from (select ie.created_at, ie.kind, dl.deal_no,
                    case ie.kind when 'lock' then ie.amount when 'unlock' then -ie.amount
@@ -72,7 +74,7 @@ export async function contactLedger(tx: Tx, contactId: number, kind: "customer" 
                      else 0 end as delta
               from investor_entries ie join investors i on i.id = ie.investor_id left join investment_deals dl on dl.id = ie.deal_id
              where i.contact_id = ${contactId}
-            window w as (partition by ie.investor_id order by ie.created_at, ie.id)) e
+            window w as (partition by ie.investor_id order by ie.id)) e -- entry order: locked_after follows it
      where round(e.delta, 2) <> 0` : sql``}
     union all
     -- journal vouchers on this side (modules/accounting.md §Journal)

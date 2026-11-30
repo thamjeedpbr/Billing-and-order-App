@@ -102,6 +102,21 @@ export function WalletPanel({ side, contactId, name, balance, locked = 0, entrie
  * Add funds / withdraw on the shared payment sheet: only methods that have an account, split across methods, date, note.
  * With `entry` it corrects that (latest) entry instead: one payment, opened with what was recorded.
  */
+/** Just the Add funds / Withdraw buttons (the investor page: money in and out, without the wallet's history). */
+export function WalletButtons({ side, contactId, name, balance, locked = 0, methods, accounts, sym, canTopUp, canWithdraw, lockFor }: {
+  side: Side; contactId: number; name: string; balance: number; locked?: number; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; sym: string; canTopUp: boolean; canWithdraw: boolean; lockFor?: number;
+}) {
+  const [move, setMove] = useState<"top_up" | "withdraw" | null>(null);
+  const free = Math.max(balance - locked, 0);
+  return (<>
+    <div className="flex flex-wrap gap-1.5">
+      {canTopUp && <Button type="button" variant="money" onClick={() => setMove("top_up")}>+ Add funds</Button>}
+      {canWithdraw && free > 0.005 && <Button type="button" variant="secondary" onClick={() => setMove("withdraw")}>Pay out</Button>}
+    </div>
+    {move && <MoveModal kind={move} side={side} contactId={contactId} name={name} max={move === "withdraw" ? free : balance} locked={locked} lockFor={move === "top_up" ? lockFor : undefined} methods={methods} accounts={accounts} sym={sym} onClose={() => setMove(null)} />}
+  </>);
+}
+
 function MoveModal({ kind, entry, side, contactId, name, max, locked = 0, lockFor, methods, accounts, sym, onClose }: { kind: "top_up" | "withdraw"; entry?: WalletEntry; side: Side; contactId: number; name: string; max: number; locked?: number; lockFor?: number; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; sym: string; onClose: () => void }) {
   const router = useRouter(); const [pending, start] = useTransition();
   const sup = side === "supplier"; const topUp = kind === "top_up";

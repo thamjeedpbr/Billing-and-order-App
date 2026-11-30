@@ -13,7 +13,8 @@ import { WalletCard } from "@/components/contacts/WalletCard";
 import { WalletPanel } from "@/components/contacts/WalletPanel";
 import { walletHistory } from "@/lib/services/wallet";
 import { walletBalance, walletLocked } from "@/lib/services/customer-balance";
-import { investorOfContact } from "@/lib/services/investors";
+import { getInvestor, investorOfContact } from "@/lib/services/investors";
+import { InvestorActivity } from "@/components/investments/InvestorActivity";
 import { ActiveToggle, AutoOpen, ReminderButton, StatementExport } from "@/components/contacts/ContactActions";
 import { fmt } from "@/components/documents/money";
 import { DocCell, PaymentCell } from "@/components/documents/ListCells";
@@ -27,7 +28,7 @@ import { CustomerRentals } from "@/components/rentals/CustomerRentals";
 import { ContactIdCard } from "@/components/rentals/ContactIdCard";
 import { contactIdOf } from "@/lib/services/rental-desk";
 
-type Tab = "statement" | "sales" | "purchases" | "payments" | "wallet" | "returns" | "stock" | "notes";
+type Tab = "statement" | "sales" | "purchases" | "payments" | "wallet" | "investment" | "returns" | "stock" | "notes";
 
 /** modules/contacts.md — contact page: header with balance & credit, actions, tabs. `?as=` picks the side for "both". */
 export default async function ContactDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
@@ -77,6 +78,7 @@ export default async function ContactDetail({ params, searchParams }: { params: 
     ...(!seeDocs ? [] : side === "customer" ? [{ value: "sales" as Tab, label: `Sales (${ins.docs})` }] : [{ value: "purchases" as Tab, label: `Purchases (${ins.docs})` }]),
     ...(seePayments ? [{ value: "payments" as Tab, label: "Payments" }] : []),
     ...(!c.isDefault && seeWallet ? [{ value: "wallet" as Tab, label: `Wallet${wallet > 0.005 ? ` (${fmt(wallet, sym)})` : ""}` }] : []),
+    ...(investor?.active ? [{ value: "investment" as Tab, label: "Investment" }] : []),
     ...(seeReturns ? [{ value: "returns" as Tab, label: "Returns" }] : []),
     ...(side === "supplier" && seeStock ? [{ value: "stock" as Tab, label: "Stock" }] : []),
     { value: "notes", label: "Notes" },
@@ -151,6 +153,7 @@ export default async function ContactDetail({ params, searchParams }: { params: 
           {tab === "payments" && <PaymentsTable session={session} contactId={c.id} sym={sym} side={side} />}
           {tab === "wallet" && !c.isDefault && <WalletPanel side={side} contactId={c.id} name={c.displayName} balance={wallet} locked={side === "customer" ? Number(await walletLocked(db, c.id)) : 0} entries={await walletHistory(session, c.id, side)}
             methods={o.methods} accounts={o.accounts} sym={sym} canTopUp={canPayDues(session, side === "supplier" ? "out" : "in")} canWithdraw={can(session, "payment.refund")} />}
+          {tab === "investment" && investor?.active && <InvestmentTab session={session} investorId={investor.id} />}
           {tab === "stock" && <StockTable session={session} contactId={c.id} sym={sym} />}
           {tab === "notes" && <Card><h2>Notes</h2>{c.notes ? <p className="whitespace-pre-wrap text-[13px]">{c.notes}</p> : <p className="text-[12.5px] text-ink-soft">No notes. Add them from Edit.</p>}<p className="mt-3 text-[11.5px] text-ink-soft">Document attachments (ID proof, agreements) need file storage, which is not set up yet.</p></Card>}
         </div>
@@ -276,4 +279,14 @@ async function StockTable({ session, contactId, sym }: { session: Awaited<Return
       </table>
     </div>
   );
+}
+
+/** modules/investments.md — the Investment tab: the contact's deals and investment history (only once they invested). */
+async function InvestmentTab({ session, investorId }: { session: Awaited<ReturnType<typeof requireSession>>; investorId: number }) {
+  const inv = await getInvestor(await getDb(), session, investorId);
+  if (!inv) return null;
+  return (<div className="flex flex-col gap-3">
+    <InvestorActivity session={session} inv={inv} />
+    <Link href={`/investments/investors/${inv.id}`} className="text-[12.5px] text-brand hover:underline">Open investor →</Link>
+  </div>);
 }

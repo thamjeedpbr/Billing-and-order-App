@@ -149,7 +149,9 @@ export async function getInvestor(db: Tx, session: Session, id: number) {
 
 /** The investor profile of a contact, if any (the contact page shows Locked / Free under the wallet). */
 export async function investorOfContact(db: Tx, businessId: number, contactId: number) {
-  const [r] = await db.select({ id: s.investors.id, locked: s.investors.lockedAmount, invested: s.investors.investedAmount, status: s.investors.status }).from(s.investors)
+  const [r] = await db.select({ id: s.investors.id, locked: s.investors.lockedAmount, invested: s.investors.investedAmount, status: s.investors.status,
+    // has invested at least once: money locked for investments or put into a deal (the contact's Investment tab)
+    active: sql<boolean>`exists (select 1 from investor_entries ie where ie.investor_id = ${s.investors.id} and ie.kind in ('lock', 'invest'))` }).from(s.investors)
     .where(and(eq(s.investors.businessId, businessId), eq(s.investors.contactId, contactId)));
-  return r ? { id: r.id, locked: new Decimal(r.locked).toFixed(2), invested: new Decimal(r.invested).toFixed(2), status: r.status } : null;
+  return r ? { id: r.id, locked: new Decimal(r.locked).toFixed(2), invested: new Decimal(r.invested).toFixed(2), status: r.status, active: !!r.active } : null;
 }

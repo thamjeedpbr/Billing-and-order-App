@@ -207,31 +207,71 @@ export function UndoInvestmentButton({ id, dealNo }: { id: number; dealNo: strin
   </>);
 }
 
+export type SettleStake = { investorId: number; name: string; amount: string; profit: string };
+const MODES = [
+  { value: "keep", label: "Keep in wallet", hint: "back as it was: locked for the next deal" },
+  { value: "free", label: "Keep in wallet, free", hint: "they may spend or withdraw it" },
+  { value: "pay", label: "Pay to them now", hint: "capital + profit handed over" },
+] as const;
+
 /**
- * Settle a deal: each investor's money comes back and their share of the profit so far is paid into their wallet.
- * Before everything is sold, what is left stays with the shop at cost.
+ * Settle a deal (from the Investments page, the investor page or the purchase): each investor's capital comes back and
+ * their share of the profit is paid. Per investor: keep it in the wallet (locked as it was, or free) or pay it to them
+ * now — one "Investment return paid" refund from the account chosen, shown on their contact statement with the capital
+ * and the profit. Before everything is sold, what is left stays with the shop at cost.
  */
-export function SettleDealButton({ id, dealNo, allSold, toInvestors, sym }: { id: number; dealNo: string; allSold: boolean; toInvestors: string; sym: string }) {
+export function SettleDealButton({ id, dealNo, allSold, toInvestors, sym, stakes = [], methods = [], accounts = [], canPay = false, small = false }: {
+  id: number; dealNo: string; allSold: boolean; toInvestors: string; sym: string;
+  stakes?: SettleStake[]; methods?: PaymentMethodOption[]; accounts?: PaymentAccountOption[]; /** payment.refund */ canPay?: boolean; small?: boolean;
+}) {
   const [open, setOpen] = useState(false); const [pending, start] = useTransition(); const router = useRouter(); const tz = useTimeZone();
   const [paidAt, setPaidAt] = useState(() => localDay(new Date(), tz));
+  const [modes, setModes] = useState<Record<number, "keep" | "free" | "pay">>({});
+  const [from, setFrom] = useState<{ m: number | null; a: number | null }>({ m: null, a: null });
+  const [ref, setRef] = useState("");
+  const modeOf = (inv: number) => modes[inv] ?? "keep";
+  const paying = stakes.filter((x) => modeOf(x.investorId) === "pay");
+  const payTotal = paying.reduce((a, x) => a.plus(x.amount).plus(x.profit), new Decimal(0));
   const save = () => start(async () => {
-    const r = await settleInvestment({ id, paidAt });
+    const r = await settleInvestment({ id, paidAt, modes: stakes.map((x) => ({ investorId: x.investorId, mode: modeOf(x.investorId) })), paymentMethodId: paying.length ? from.m : null, accountId: paying.length ? from.a : null, referenceNo: ref || null });
     if (!r.ok) return toast(r.error.message, "error");
-    toast(`${r.data.dealNo} settled: ${fmt(r.data.toInvestors, sym)} profit to investors, ${fmt(r.data.owner, sym)} to the shop`);
+    toast(`${r.data.dealNo} settled: ${fmt(r.data.toInvestors, sym)} profit to investors${r.data.paidOut ? `, paid to ${r.data.paidOut}` : ""}, ${fmt(r.data.owner, sym)} to the shop`);
     setOpen(false); router.refresh();
   });
   return (<>
-    <Button type="button" variant={allSold ? "money" : "secondary"} onClick={() => setOpen(true)}>{allSold ? "Settle deal" : "Settle now"}</Button>
+    <Button type="button" variant={allSold ? "money" : "secondary"} className={small ? "!h-[26px] !px-2 !text-[12px]" : undefined} onClick={() => setOpen(true)}>{allSold ? "Settle deal" : "Settle now"}</Button>
     {open && (
-      <Modal title={`Settle ${dealNo}`} onClose={() => setOpen(false)} width="w-[440px]">
-        <div className="flex flex-col gap-3 text-[13px]">
-          <p>Each investor&apos;s money comes back to them (what was locked goes back to locked), and <b>{fmt(toInvestors, sym)}</b> profit is paid into their wallets.</p>
+      <Modal title={`Settle ${dealNo}`} onClose={() => setOpen(false)} width="w-[560px]">
+        <div className="flex flex-col gap-3 text-left text-[13px] font-normal">
           {!allSold && <p className="rounded border border-amber-300 bg-amber-50 px-2 py-1.5 text-[12.5px]">Not all of this stock is sold. What is left becomes the shop&apos;s at cost, and its later sales are the shop&apos;s profit.</p>}
+          {stakes.length ? (
+            <table className="dt">
+              <thead><tr><th>Investor</th><th className="num">Capital</th><th className="num">Profit</th><th>Where it goes</th></tr></thead>
+              <tbody>{stakes.map((x) => (
+                <tr key={x.investorId}>
+                  <td className="font-medium">{x.name}</td>
+                  <td className="num">{fmt(x.amount, sym)}</td>
+                  <td className="num text-accent-2">{fmt(x.profit, sym)}</td>
+                  <td>
+                    <Select value={modeOf(x.investorId)} onChange={(e) => setModes((m) => ({ ...m, [x.investorId]: e.target.value as "keep" | "free" | "pay" }))} className="!h-[28px]" aria-label={`Where ${x.name}'s money goes`}>
+                      {MODES.filter((o) => o.value !== "pay" || canPay).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                    </Select>
+                    <div className="mt-0.5 text-[11px] text-ink-soft">{MODES.find((o) => o.value === modeOf(x.investorId))!.hint}{modeOf(x.investorId) === "pay" ? ` · ${fmt(new Decimal(x.amount).plus(x.profit).toFixed(2), sym)}` : ""}</div>
+                  </td>
+                </tr>))}</tbody>
+            </table>
+          ) : <p>Each investor&apos;s money comes back to them (what was locked goes back to locked), and <b>{fmt(toInvestors, sym)}</b> profit is paid into their wallets.</p>}
+          {paying.length > 0 && (<div className="rounded border border-line p-2">
+            <p className="mb-1.5 text-[12.5px]">Pay <b>{fmt(payTotal.toFixed(2), sym)}</b> to {paying.map((x) => x.name).join(", ")} now. It shows on their statement as &ldquo;Investment return paid&rdquo; with the capital and the profit.</p>
+            <MoneyFrom label="Paid with" methods={methods} accounts={accounts} methodId={from.m} accountId={from.a} onChange={(m, a) => setFrom({ m, a })} />
+            {!from.m && <p className="mt-1 text-[11.5px] text-ink-soft">Not picked: paid from the account that holds the investors&apos; money.</p>}
+            <Field label="Reference (optional)"><Input value={ref} onChange={(e) => setRef(e.target.value)} placeholder={dealNo} /></Field>
+          </div>)}
           <p className="text-[12px] text-ink-soft">The profit is booked as the expense &ldquo;Investors&apos; profit share&rdquo;, paid from the account that holds the investors&apos; money, and the same amount goes into each wallet — that account&apos;s balance does not change.</p>
           <Field label="Settled on"><Input type="date" value={paidAt} onChange={(e) => setPaidAt(e.target.value)} className="!w-44" /></Field>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button type="button" variant="money" onClick={save} disabled={pending}>{pending ? "Settling…" : "Settle"}</Button>
+            <Button type="button" variant="money" onClick={save} disabled={pending}>{pending ? "Settling…" : paying.length ? `Settle and pay ${fmt(payTotal.toFixed(2), sym)}` : "Settle"}</Button>
           </div>
         </div>
       </Modal>

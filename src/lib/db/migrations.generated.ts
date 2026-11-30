@@ -1478,6 +1478,15 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "CREATE UNIQUE INDEX \"investors_token_uq\" ON \"investors\" USING btree (\"public_token\");",
    "-- modules/investments.md §Permissions: investments are Admin-only by default. Before the module's first release, take\n-- the investment keys off every role but the system Admin role (an owner then grants them part by part).\nDELETE FROM \"role_permissions\" WHERE \"permission_key\" LIKE 'investments.%' AND \"role_id\" IN (SELECT \"id\" FROM \"roles\" WHERE NOT \"is_system\");"
   ]
+ },
+ {
+  "tag": "0073_investment_payout",
+  "when": 1796041614000,
+  "hash": "c896311b8842e72b00baccbf5ac61f7e44f96e224da7e2de6ec2c5636bc905e2",
+  "statements": [
+   "ALTER TABLE \"investor_entries\" DROP CONSTRAINT \"investor_entries_kind_chk\";",
+   "ALTER TABLE \"investor_entries\" ADD CONSTRAINT \"investor_entries_kind_chk\" CHECK (kind in ('lock','unlock','invest','capital_return','profit','payout'));"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

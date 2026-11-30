@@ -123,7 +123,7 @@ run("investments portal", () => {
         // free 500 going in and coming back; deal 1 took locked money (no line). It closes on what A may spend: 2,050 credit
         const led = await contactLedger(tx, A.contactId, "customer");
         // (one transaction: every entry has the same time, so compare without their order)
-        expect(led.rows.filter((r) => r.kind === "investment").map((r) => `${r.debit}/${r.credit}`).sort()).toEqual(["/500.00", "3000.00/", "500.00/"]);
+        expect(led.rows.filter((r) => r.kind === "investment").map((r) => `${r.debit}/${r.credit}`).sort()).toEqual(["/50.00", "/500.00", "3000.00/", "500.00/"]); // + the profit paid in
         expect(led.closing).toBe("-2050.00");
         // only their own deals
         expect((await dealFigures(tx, session, { investorId: B.id })).map((d) => d.id)).toEqual([d2.id]);

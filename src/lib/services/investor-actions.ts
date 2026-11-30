@@ -7,10 +7,11 @@ import { AppError } from "@/lib/errors";
 import { logEvent } from "@/lib/db/log";
 import { publicToken } from "@/lib/db/tenant";
 import { getDb } from "@/lib/db/client";
+import { assertAccountsMine } from "@/lib/auth/locations";
 import { action } from "@/lib/actions";
 import { can, ForbiddenError, requirePermission } from "@/lib/auth/session";
 import { PAGE_SIZE } from "@/lib/list-params";
-import { dealSchema, investCandidates, payWithInvestorsTx, settleDealTx, undoDealTx, type InvestCandidate } from "./investment-deals";
+import { dealSchema, investCandidates, payWithInvestorsTx, settleDealTx, settleSchema, undoDealTx, type InvestCandidate } from "./investment-deals";
 import { z } from "zod";
 import { createInvestorTx, investorEditSchema, investorSchema, listInvestors, lockSchema, moveLockTx, updateInvestorTx, type InvestorListQuery } from "./investors";
 
@@ -117,15 +118,28 @@ export const undoInvestment = action({
 
 // ---------- Phase 3: settle a deal ----------
 
-/** Capital back to each investor and their share of the profit into the wallet; the figures are frozen on the deal. */
+/**
+ * Settle a deal: each investor's capital comes back and their share of the profit is paid — kept in the wallet (locked
+ * as it was, or free) or handed to them now ("pay", also needs payment.refund). The figures are frozen on the deal.
+ */
 export const settleInvestment = action({
-  schema: z.object({ id: z.coerce.number().int(), paidAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date") }), permission: "investments.settle",
+  schema: settleSchema.extend({ paidAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date") }), permission: "investments.settle",
   run: async (input, session) => {
+    if (input.modes.some((m) => m.mode === "pay") && !can(session, "payment.refund")) throw new ForbiddenError("payment.refund");
     const db = await getDb();
-    const r = await db.transaction((tx) => settleDealTx(tx, session, input));
+    const r = await db.transaction(async (tx) => {
+      if (input.paymentMethodId) {
+        const [m] = await tx.select({ kind: s.paymentMethods.kind }).from(s.paymentMethods).where(and(eq(s.paymentMethods.id, input.paymentMethodId), eq(s.paymentMethods.businessId, session.business!.id)));
+        if (!m) throw new AppError("Payment method not found", "paymentMethodId");
+        if (m.kind === "credit") throw new AppError("'Credit' is not money — pick cash, bank, UPI…", "paymentMethodId");
+      }
+      if (input.accountId) await assertAccountsMine(tx, session, [input.accountId]);
+      return settleDealTx(tx, session, input);
+    });
     refreshDeal(r.purchaseId, r.investorIds);
-    revalidatePath("/expenses");
-    return { dealNo: r.dealNo, profit: r.profit, toInvestors: r.toInvestors, owner: r.owner };
+    revalidatePath("/expenses"); revalidatePath("/investments");
+    for (const id of r.contactIds) revalidatePath(`/contacts/${id}`);
+    return { dealNo: r.dealNo, profit: r.profit, toInvestors: r.toInvestors, owner: r.owner, paidOut: r.paidOut };
   },
 });
 

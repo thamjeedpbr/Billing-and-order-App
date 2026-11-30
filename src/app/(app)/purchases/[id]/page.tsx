@@ -131,7 +131,9 @@ export default async function PurchaseView({ params, searchParams }: { params: P
               )}
               {liveDeal.status === "open" && canSettle && dealM && <div className="mt-2 flex items-center justify-between gap-2">
                 <span className="text-[11.5px] text-ink-soft">{dealM.allSold ? "All of it is sold — ready to settle." : "Settles when the stock is sold, or now."}</span>
-                <SettleDealButton id={liveDeal.id} dealNo={liveDeal.dealNo} allSold={dealM.allSold} toInvestors={dealM.stakes.reduce((a, x) => a + Number(x.profit), 0).toFixed(2)} sym={sym} />
+                <SettleDealButton id={liveDeal.id} dealNo={liveDeal.dealNo} allSold={dealM.allSold} toInvestors={dealM.stakes.reduce((a, x) => a + Number(x.profit), 0).toFixed(2)} sym={sym}
+                  stakes={liveDeal.stakes.map((x) => ({ investorId: x.investorId, name: x.name, amount: x.amount, profit: dealM.stakes.find((y) => y.investorId === x.investorId)?.profit ?? "0" }))}
+                  methods={o.methods} accounts={o.accounts} canPay={can(session, "payment.refund")} />
               </div>}
               {liveDeal.status === "open" && <p className="mt-2 text-[11.5px] text-ink-soft">Each batch of this purchase is shared in these stakes. When it sells, each investor gets their stake of the profit at their %; the rest is the shop&apos;s. Investors don&apos;t share a loss.</p>}
             </Card>

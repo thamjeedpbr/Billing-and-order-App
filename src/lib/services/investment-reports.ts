@@ -164,7 +164,7 @@ export async function investorStatement(db: Tx, session: Session, investorId: nu
   const rows = await db.execute<{ id: number; created_at: string; kind: string; amount: string; locked_after: string; deal_id: number | null; deal_no: string | null; purchase_id: number | null; doc_no: string | null; note: string | null; by: string | null; day: string }>(sql`
     select e.id, e.created_at, e.kind, e.amount, e.locked_after, e.deal_id, d.deal_no, d.purchase_id, p.doc_no, e.note, u.first_name as by, (e.created_at at time zone ${tz})::date::text as day
     from investor_entries e left join investment_deals d on d.id = e.deal_id left join documents p on p.id = d.purchase_id left join users u on u.id = e.created_by
-    where e.business_id = ${bid} and e.investor_id = ${investorId} order by e.created_at, e.id`);
+    where e.business_id = ${bid} and e.investor_id = ${investorId} order by e.id`); // entry order: a settlement may be dated earlier than when it was entered
   let inDeals = new Decimal(0), locked = new Decimal(0);
   const opening = { locked: "0.00", inDeals: "0.00" };
   const lines: StatementLine[] = [];
@@ -180,4 +180,4 @@ export async function investorStatement(db: Tx, session: Session, investorId: nu
   return { opening, lines };
 }
 
-export const ENTRY_LABEL: Record<string, string> = { lock: "Locked", unlock: "Unlocked", invest: "Put into a deal", capital_return: "Money back", profit: "Profit", loss: "Loss" };
+export const ENTRY_LABEL: Record<string, string> = { lock: "Locked", unlock: "Unlocked", invest: "Put into a deal", capital_return: "Money back", profit: "Profit", payout: "Paid to them", loss: "Loss" };

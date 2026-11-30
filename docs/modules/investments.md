@@ -108,6 +108,20 @@ it reaches the books.
     IVT…"). The account nets to nothing, the P&L shows the cost, and the contact statement shows one profit line
     (entry `profit`);
   - the deal becomes `settled` with its figures frozen (units, cost, sales, profit, owner's share; each stake's profit).
+- **Per investor, what happens to their money** (2026-11-30, the owner's call) — chosen in the Settle window for each
+  investor:
+  - **Keep in wallet** (default): capital back to locked as it was, ready for the next deal; profit free in the wallet.
+  - **Keep in wallet, free**: capital and profit both free to spend.
+  - **Pay to them now** (needs `payment.refund`): capital + profit handed over from an account (method and account
+    picked in the window, not "credit"). One payment out (refund, `ref_type 'investment_deal'`, note "Investment
+    return paid — IVT… · capital X + profit Y") and an entry `payout` (migration 0073); their wallet and locked go to 0
+    for this deal's money.
+- **Where to settle**: the Investments page's Open deals (Settle column), the investor page's Deals card, the contact's
+  Investment tab, and still the purchase's "Paid by investors" card. All use the same window.
+- **On the contact statement** a settlement reads, in this order: **Investment return · IVT… (capital)** (Received),
+  **Investment profit — IVT…** (Received), and when paid out **Investment return paid — IVT… · capital + profit**
+  (Billed), so a paid-out investor closes at 0 for that deal. The entries are written ms apart and the running
+  figures follow entry order (id), so a settlement dated earlier than when it was entered still reads right.
 - Guards: a deal settles once; the profit expense can't be cancelled and the profit wallet line can't be edited.
 - The Investments page lists the open deals and, under them, the last 20 settled deals (sold, profit, to investors);
   every deal is in Reports › Investments › Deals.
@@ -115,6 +129,14 @@ it reaches the books.
   investor's profit (so far, then paid) and the Settle button; the investor page's Deals table shows their profit.
 - Limits (to revisit): no undo of a settlement; returns after settlement are the shop's; a stock transfer makes new
   batches at the other location, which the deal no longer follows; a purchase return does not reduce the stakes.
+
+## Investor screens (2026-11-30)
+
+- The **investor page** shows only investment things: the Money card (with Add funds — locked straight away — and Pay
+  out), Deals (with Settle for open ones) and Investment history (lock, invest, came back, profit, paid out). The wallet
+  panel and wallet history stay on the contact page.
+- The **contact page** has an **Investment** tab (the same Deals and history, and "Open investor →"), shown only for a
+  contact who has made at least one investment (a lock or a deal). (`components/investments/InvestorActivity.tsx`.)
 
 ## Phase 4 — investment portal (built)
 
