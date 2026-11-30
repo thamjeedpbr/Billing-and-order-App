@@ -70,7 +70,10 @@ const TONE = { neutral: "text-ink", green: "text-accent", amber: "text-ink", red
  */
 export function ReportSheet({ result, sym, sort, sortHref }: { result: ReportResult; sym: string; sort?: string; sortHref?: (s: string) => string }) {
   const kpis = result.kpis ?? [];
-  const note = [result.note, result.truncated ? "Showing the first rows only — narrow the window or filters to see the rest." : ""].filter(Boolean).join(" ");
+  const shownOf = result.truncated && result.count ? `${result.rows.length} of ${result.count}` : "";
+  const note = [result.note, !result.truncated ? "" : shownOf
+    ? `Showing the first ${shownOf} rows — the totals cover all of them. Download the CSV for every row, or narrow the window or filters.`
+    : "Showing the first rows only — narrow the window or filters to see the rest."].filter(Boolean).join(" ");
   return (
     <div className="overflow-hidden rounded-[10px] border border-line bg-white">
       {kpis.length > 0 && (
@@ -95,7 +98,7 @@ export function ReportSheet({ result, sym, sort, sortHref }: { result: ReportRes
       <div className="flex justify-between gap-3 border-t border-line-soft px-3.5 py-1.5 text-[12px] text-ink-soft">
         <span className="max-lg:hidden">Press <span className="kbd">?</span> for every key on this page</span>
         <span className="sm:hidden">{result.columns.length > 3 ? "Swipe the table sideways — the first column stays put" : ""}</span>
-        <span className="ml-auto">{result.rows.length} row{result.rows.length === 1 ? "" : "s"}</span>
+        <span className="ml-auto">{shownOf || result.rows.length} row{!shownOf && result.rows.length === 1 ? "" : "s"}</span>
       </div>
     </div>
   );

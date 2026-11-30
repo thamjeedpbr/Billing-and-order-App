@@ -4,7 +4,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import type { ReportDef, ReportFilters, ReportResult, Row, Kpi } from "@/lib/reports/types";
-import { window, localDay, locScope, pick, optionRows, userName, n2 } from "@/lib/reports/sql";
+import { window, localDay, locScope, pick, optionRows, userName, n2, capRows } from "@/lib/reports/sql";
 
 /**
  * Stock reports (modules/reports.md §Stock). Snapshots (stock, value, expiry, batches, ageing, low stock, opening) read
@@ -49,10 +49,10 @@ const q3 = (v: number) => v.toFixed(3);
 
 // ---------------------------------------------------------------- 1. stock (per variation × location)
 async function stockReport(session: Session, f: ReportFilters): Promise<ReportResult> {
-  const db = await getDb(); const bid = bidOf(session);
+  const bid = bidOf(session);
   const show = pick(f.params.show, ["nonzero", "all"] as const, "nonzero");
   const cat = Number(f.params.category) || null, brand = Number(f.params.brand) || null;
-  const rows = await db.execute<Row>(sql`
+  const { rows, truncated, whole } = await capRows(f, sql`
     with lay as (${LAYER_VALUES(bid)}),
     mv as (
       select m.variation_id, m.location_id,
@@ -78,8 +78,7 @@ async function stockReport(session: Session, f: ReportFilters): Promise<ReportRe
     where v.business_id = ${bid} and ${OWN_STOCK} and ${locScope(session, f, "sl.location_id")}
       ${show === "nonzero" ? sql`and sl.qty_on_hand <> 0` : sql``}
       ${cat ? sql`and p.category_id = ${cat}` : sql``} ${brand ? sql`and p.brand_id = ${brand}` : sql``}
-    order by p.name, v.name, l.name limit ${MAX + 1}`);
-  const truncated = rows.length > MAX; if (truncated) rows.length = MAX;
+    order by p.name, v.name, l.name`, MAX, ["qty_on_hand", "qty_reserved", "cost_value", "sale_value", "potential_profit", "sold", "adjusted", "transferred_in", "transferred_out"]);
   const t = rows[0];
   return {
     columns: [
@@ -89,7 +88,7 @@ async function stockReport(session: Session, f: ReportFilters): Promise<ReportRe
       { key: "sold", label: "Sold", kind: "qty" }, { key: "adjusted", label: "Adjusted", kind: "qty" }, { key: "transferred_in", label: "Transferred in", kind: "qty" }, { key: "transferred_out", label: "Transferred out", kind: "qty" },
       { key: "alert_quantity", label: "Alert qty", kind: "qty", noTotal: true },
     ],
-    rows, truncated,
+    rows, truncated, whole,
     kpis: [
       { label: "Items", value: String(Number(t?._n ?? 0)), kind: "int" },
       { label: "Total qty", value: q3(Number(t?._qty ?? 0)), kind: "qty" },
@@ -109,9 +108,9 @@ const VALUE_GROUPS: Record<string, Group> = {
 };
 
 async function stockValue(session: Session, f: ReportFilters): Promise<ReportResult> {
-  const db = await getDb(); const bid = bidOf(session);
+  const bid = bidOf(session);
   const G = VALUE_GROUPS[pick(f.params.groupBy, Object.keys(VALUE_GROUPS), "location")]!;
-  const rows = await db.execute<Row>(sql`
+  const { rows, all, truncated, whole } = await capRows(f, sql`
     with lay as (${LAYER_VALUES(bid)})
     select ${G.key}::text as gkey, ${G.name} as name, ${G.href} as _href,
       count(*)::int as items, sum(sl.qty_on_hand) as qty, sum(${COST_VALUE}) as cost_value, sum(${SALE_VALUE}) as sale_value, sum(${SALE_VALUE} - ${COST_VALUE}) as potential_profit
@@ -123,17 +122,16 @@ async function stockValue(session: Session, f: ReportFilters): Promise<ReportRes
     left join brands b on b.id = p.brand_id
     left join lay on lay.variation_id = sl.variation_id and lay.location_id = sl.location_id
     where v.business_id = ${bid} and ${OWN_STOCK} and sl.qty_on_hand <> 0 and ${locScope(session, f, "sl.location_id")}
-    group by 1, 2, 3 order by cost_value desc limit ${MAX + 1}`);
-  const truncated = rows.length > MAX; if (truncated) rows.length = MAX;
-  const cost = sumOf(rows, "cost_value"), sale = sumOf(rows, "sale_value");
+    group by 1, 2, 3 order by cost_value desc`, MAX, ["items", "qty", "cost_value", "sale_value", "potential_profit"]);
+  const cost = sumOf(all, "cost_value"), sale = sumOf(all, "sale_value");
   return {
     columns: [
       { key: "name", label: G.col, href: "_href" }, { key: "items", label: "Variations", kind: "int" }, { key: "qty", label: "Qty on hand", kind: "qty" },
       { key: "cost_value", label: "Cost value", kind: "money" }, { key: "sale_value", label: "Sale value", kind: "money" }, { key: "potential_profit", label: "Potential profit", kind: "money" },
     ],
-    rows, truncated,
+    rows, truncated, whole,
     kpis: [
-      { label: "Qty on hand", value: q3(sumOf(rows, "qty")), kind: "qty" },
+      { label: "Qty on hand", value: q3(sumOf(all, "qty")), kind: "qty" },
       { label: "Cost value", value: n2(cost) },
       { label: "Sale value", value: n2(sale) },
       { label: "Potential profit", value: n2(sale - cost), tone: sale - cost >= 0 ? "green" : "red" },
@@ -153,11 +151,11 @@ const ADJ_GROUPS: Record<string, Group> = {
 };
 
 async function stockAdjustments(session: Session, f: ReportFilters): Promise<ReportResult> {
-  const db = await getDb(); const bid = bidOf(session);
+  const bid = bidOf(session);
   const G = ADJ_GROUPS[pick(f.params.groupBy, Object.keys(ADJ_GROUPS), "reason")]!;
   // Recovered is stored once per document; it is shared out over the document's products in proportion to their loss
   // value (equally when nothing was lost) so every grouping sums back to the same total.
-  const rows = await db.execute<Row>(sql`
+  const { rows, all, truncated, whole } = await capRows(f, sql`
     with docs as (
       select d.id, d.doc_no, d.location_id, d.created_by, d.meta, coalesce(nullif(d.meta->>'amountRecovered', '')::numeric, 0) as recovered
       from documents d
@@ -184,18 +182,17 @@ async function stockAdjustments(session: Session, f: ReportFilters): Promise<Rep
     left join locations l on l.id = d.location_id
     left join users u on u.id = d.created_by
     left join products p on p.id = per.product_id
-    group by 1, 2, 3 order by net_loss desc limit ${MAX + 1}`);
-  const truncated = rows.length > MAX; if (truncated) rows.length = MAX;
-  const loss = sumOf(rows, "loss"), gain = sumOf(rows, "gain"), rec = sumOf(rows, "recovered");
+    group by 1, 2, 3 order by net_loss desc`, MAX, ["adjustments", "qty_out", "qty_in", "loss", "gain", "recovered", "net_loss"]);
+  const loss = sumOf(all, "loss"), gain = sumOf(all, "gain"), rec = sumOf(all, "recovered");
   return {
     columns: [
       { key: "name", label: G.col, href: "_href" }, { key: "adjustments", label: "Adjustments", kind: "int" },
       { key: "qty_out", label: "Qty out", kind: "qty" }, { key: "qty_in", label: "Qty in", kind: "qty" },
       { key: "loss", label: "Loss value", kind: "money" }, { key: "gain", label: "Gain value", kind: "money" }, { key: "recovered", label: "Recovered", kind: "money" }, { key: "net_loss", label: "Net loss", kind: "money" },
     ],
-    rows, truncated,
+    rows, truncated, whole,
     kpis: [
-      { label: "Adjustments", value: String(sumOf(rows, "adjustments")), kind: "int" },
+      { label: "Adjustments", value: String(sumOf(all, "adjustments")), kind: "int" },
       { label: "Loss value", value: n2(loss), tone: "red" },
       { label: "Gain value", value: n2(gain), tone: "green" },
       { label: "Recovered", value: n2(rec) },
@@ -207,9 +204,9 @@ async function stockAdjustments(session: Session, f: ReportFilters): Promise<Rep
 
 // ---------------------------------------------------------------- 4. expiry
 async function stockExpiry(session: Session, f: ReportFilters): Promise<ReportResult> {
-  const db = await getDb(); const bid = bidOf(session);
+  const bid = bidOf(session);
   const days = Number(pick(f.params.days, ["30", "60", "90", "180"] as const, "30"));
-  const rows = await db.execute<Row>(sql`
+  const { rows, all, truncated, whole } = await capRows(f, sql`
     select p.name as product, '/products/' || p.id as _href, case when v.name = 'DEFAULT' then '' else v.name end as variation, sl.lot_number as lot, l.name as location,
       sl.expiry_date::text as expiry, (sl.expiry_date - ${today(f)})::int as days_left,
       sl.qty_remaining, sl.unit_cost, sl.qty_remaining * sl.unit_cost as value
@@ -219,16 +216,15 @@ async function stockExpiry(session: Session, f: ReportFilters): Promise<ReportRe
     join locations l on l.id = sl.location_id
     where sl.business_id = ${bid} and sl.qty_remaining > 0 and sl.expiry_date is not null and sl.expiry_date <= ${today(f)} + ${days}::int
       and ${OWN_STOCK} and ${locScope(session, f, "sl.location_id")}
-    order by sl.expiry_date, p.name, sl.id limit ${MAX + 1}`);
-  const truncated = rows.length > MAX; if (truncated) rows.length = MAX;
-  const expired = rows.filter((r) => Number(r.days_left) < 0), expiring = rows.filter((r) => Number(r.days_left) >= 0);
+    order by sl.expiry_date, p.name, sl.id`, MAX, ["qty_remaining", "value", "days_left"]);
+  const expired = all.filter((r) => Number(r.days_left) < 0), expiring = all.filter((r) => Number(r.days_left) >= 0);
   return {
     columns: [
       { key: "product", label: "Product", href: "_href" }, { key: "variation", label: "Variation" }, { key: "lot", label: "Lot", kind: "mono" }, { key: "location", label: "Location" },
       { key: "expiry", label: "Expiry", kind: "date" }, { key: "days_left", label: "Days left", kind: "int", noTotal: true },
       { key: "qty_remaining", label: "Qty remaining", kind: "qty" }, { key: "unit_cost", label: "Unit cost", kind: "money", noTotal: true }, { key: "value", label: "Value", kind: "money" },
     ],
-    rows, truncated,
+    rows, truncated, whole,
     kpis: [
       { label: "Expired batches", value: String(expired.length), kind: "int", tone: expired.length ? "red" : "neutral" },
       { label: "Expired value", value: n2(sumOf(expired, "value")), tone: "red" },
@@ -241,9 +237,9 @@ async function stockExpiry(session: Session, f: ReportFilters): Promise<ReportRe
 
 // ---------------------------------------------------------------- 5. batches (lot report)
 async function batches(session: Session, f: ReportFilters): Promise<ReportResult> {
-  const db = await getDb(); const bid = bidOf(session);
+  const bid = bidOf(session);
   const show = pick(f.params.show, ["remaining", "all"] as const, "remaining");
-  const rows = await db.execute<Row>(sql`
+  const { rows, all, truncated, whole } = await capRows(f, sql`
     select p.name as product, '/products/' || p.id as _href, case when v.name = 'DEFAULT' then '' else v.name end as variation, sl.lot_number as lot, l.name as location,
       sl.received_at as received, sl.mfg_date::text as mfg, sl.expiry_date::text as expiry, (sl.expiry_date - ${today(f)})::int as days_left,
       sl.qty_in, sl.qty_remaining, sl.unit_cost, sl.qty_remaining * sl.unit_cost as value,
@@ -258,8 +254,7 @@ async function batches(session: Session, f: ReportFilters): Promise<ReportResult
     left join documents sd on sd.id = sl.source_document_id
     where sl.business_id = ${bid} ${show === "remaining" ? sql`and sl.qty_remaining > 0` : sql``}
       and ${OWN_STOCK} and ${locScope(session, f, "sl.location_id")}
-    order by sl.received_at desc, sl.id desc limit ${MAX + 1}`);
-  const truncated = rows.length > MAX; if (truncated) rows.length = MAX;
+    order by sl.received_at desc, sl.id desc`, MAX, ["qty_in", "qty_remaining", "value", "sold"]);
   return {
     columns: [
       { key: "product", label: "Product", href: "_href" }, { key: "variation", label: "Variation" }, { key: "lot", label: "Lot", kind: "mono" }, { key: "location", label: "Location" },
@@ -267,11 +262,11 @@ async function batches(session: Session, f: ReportFilters): Promise<ReportResult
       { key: "qty_in", label: "Qty in", kind: "qty" }, { key: "qty_remaining", label: "Qty remaining", kind: "qty" }, { key: "unit_cost", label: "Unit cost", kind: "money", noTotal: true }, { key: "value", label: "Value", kind: "money" },
       { key: "sold", label: "Sold from batch", kind: "qty" }, { key: "source_type", label: "Source" }, { key: "source", label: "Source doc", kind: "mono", href: "_shref" },
     ],
-    rows, truncated,
+    rows, truncated, whole,
     kpis: [
-      { label: "Batches", value: String(rows.length), kind: "int" },
-      { label: "Qty remaining", value: q3(sumOf(rows, "qty_remaining")), kind: "qty" },
-      { label: "Value", value: n2(sumOf(rows, "value")) },
+      { label: "Batches", value: String(all.length), kind: "int" },
+      { label: "Qty remaining", value: q3(sumOf(all, "qty_remaining")), kind: "qty" },
+      { label: "Value", value: n2(sumOf(all, "value")) },
     ],
     note: `${show === "remaining" ? "Batches with stock left" : "Every batch ever received"}, newest first. Sold from batch = units taken out of it by any issue (sales, transfers, adjustments, production) net of returns; value at the batch's FIFO cost.${truncated ? ` Showing the first ${MAX} rows.` : ""}`,
   };
@@ -279,10 +274,10 @@ async function batches(session: Session, f: ReportFilters): Promise<ReportResult
 
 // ---------------------------------------------------------------- 6. transfers
 async function stockTransfers(session: Session, f: ReportFilters): Promise<ReportResult> {
-  const db = await getDb(); const bid = bidOf(session);
+  const bid = bidOf(session);
   const status = pick(f.params.status, ["all", "draft", "in_transit", "received"] as const, "all");
   const statusSql = status === "all" ? sql`d.status <> 'cancelled'` : status === "received" ? sql`d.status in ('received', 'partially_received')` : sql`d.status = ${status}`;
-  const rows = await db.execute<Row>(sql`
+  const { rows, all, truncated, whole } = await capRows(f, sql`
     select d.doc_date, coalesce(d.doc_no, '#' || d.id) as doc_no, '/inventory/transfers/' || d.id as _href,
       lf.name as from_location, lt.name as to_location,
       case d.status when 'in_transit' then 'In transit' when 'partially_received' then 'Partially received' else initcap(d.status) end as status,
@@ -298,20 +293,19 @@ async function stockTransfers(session: Session, f: ReportFilters): Promise<Repor
       from document_lines dl where dl.document_id = d.id) ln on true
     where d.business_id = ${bid} and d.type = 'stock_transfer' and ${statusSql} and ${window(f, "d.doc_date")}
       and (${locScope(session, f, "d.location_id")} or ${locScope(session, f, "nullif(d.meta->>'toLocationId', '')::bigint")})
-    order by d.doc_date desc, d.id desc limit ${MAX + 1}`);
-  const truncated = rows.length > MAX; if (truncated) rows.length = MAX;
-  const inTransit = rows.filter((r) => r.status === "In transit").length, withDisc = rows.filter((r) => Number(r.discrepancy ?? 0) > 0).length;
+    order by d.doc_date desc, d.id desc`, MAX, ["lines", "qty_sent", "qty_received", "discrepancy", "shipping", "status"]);
+  const inTransit = all.filter((r) => r.status === "In transit").length, withDisc = all.filter((r) => Number(r.discrepancy ?? 0) > 0).length;
   return {
     columns: [
       { key: "doc_date", label: "Date", kind: "datetime" }, { key: "doc_no", label: "Transfer", kind: "mono", href: "_href" }, { key: "from_location", label: "From" }, { key: "to_location", label: "To" }, { key: "status", label: "Status" },
       { key: "lines", label: "Lines", kind: "int" }, { key: "qty_sent", label: "Qty sent", kind: "qty" }, { key: "qty_received", label: "Qty received", kind: "qty" }, { key: "discrepancy", label: "Discrepancy", kind: "qty" }, { key: "shipping", label: "Shipping", kind: "money" },
     ],
-    rows, truncated,
+    rows, truncated, whole,
     kpis: [
-      { label: "Transfers", value: String(rows.length), kind: "int" },
+      { label: "Transfers", value: String(all.length), kind: "int" },
       { label: "In transit", value: String(inTransit), kind: "int", tone: inTransit ? "amber" : "neutral" },
-      { label: "Qty sent", value: q3(sumOf(rows, "qty_sent")), kind: "qty" },
-      { label: "Qty received", value: q3(sumOf(rows, "qty_received")), kind: "qty" },
+      { label: "Qty sent", value: q3(sumOf(all, "qty_sent")), kind: "qty" },
+      { label: "Qty received", value: q3(sumOf(all, "qty_received")), kind: "qty" },
       { label: "With discrepancy", value: String(withDisc), kind: "int", tone: withDisc ? "red" : "neutral" },
     ],
     note: `${status === "all" ? "Transfers in the window (cancelled ones left out)" : "Transfers in the window by status"}, in base units. Received and discrepancy (sent − received) are filled in only once the destination has received the transfer.`,
@@ -327,11 +321,11 @@ const MOVE_GROUPS: Record<string, Group> = {
 };
 
 async function stockMovements(session: Session, f: ReportFilters): Promise<ReportResult> {
-  const db = await getDb(); const bid = bidOf(session);
+  const bid = bidOf(session);
   const g = pick(f.params.groupBy, Object.keys(MOVE_GROUPS), "type");
   const G = g === "day" ? { ...MOVE_GROUPS.day!, key: localDay(f, "m.moved_at"), name: localDay(f, "m.moved_at") } : MOVE_GROUPS[g]!;
   const type = (MOVE_TYPES as readonly string[]).includes(f.params.type ?? "") ? f.params.type : null;
-  const rows = await db.execute<Row>(sql`
+  const { rows, all, truncated, whole } = await capRows(f, sql`
     select ${G.key}::text as gkey, ${G.name} as name, ${G.href} as _href,
       count(*)::int as movements,
       sum(case when m.quantity > 0 then m.quantity else 0 end) as qty_in,
@@ -343,20 +337,19 @@ async function stockMovements(session: Session, f: ReportFilters): Promise<Repor
     join locations l on l.id = m.location_id
     where m.business_id = ${bid} and ${window(f, "m.moved_at")} and ${locScope(session, f, "m.location_id")}
       ${type ? sql`and m.type = ${type}` : sql``}
-    group by 1, 2, 3 order by ${g === "day" ? sql`gkey desc` : sql`value_out desc, value_in desc`} limit ${MAX + 1}`);
-  const truncated = rows.length > MAX; if (truncated) rows.length = MAX;
+    group by 1, 2, 3 order by ${g === "day" ? sql`gkey desc` : sql`value_out desc, value_in desc`}`, MAX, ["movements", "qty_in", "qty_out", "value_in", "value_out"]);
   return {
     columns: [
       { key: "name", label: G.col, kind: g === "day" ? "date" : undefined, href: "_href" }, { key: "movements", label: "Movements", kind: "int" },
       { key: "qty_in", label: "Qty in", kind: "qty" }, { key: "qty_out", label: "Qty out", kind: "qty" }, { key: "value_in", label: "Value in", kind: "money" }, { key: "value_out", label: "Value out", kind: "money" },
     ],
-    rows, truncated,
+    rows, truncated, whole,
     kpis: [
-      { label: "Movements", value: String(sumOf(rows, "movements")), kind: "int" },
-      { label: "Qty in", value: q3(sumOf(rows, "qty_in")), kind: "qty" },
-      { label: "Qty out", value: q3(sumOf(rows, "qty_out")), kind: "qty" },
-      { label: "Value in", value: n2(sumOf(rows, "value_in")), tone: "green" },
-      { label: "Value out", value: n2(sumOf(rows, "value_out")), tone: "red" },
+      { label: "Movements", value: String(sumOf(all, "movements")), kind: "int" },
+      { label: "Qty in", value: q3(sumOf(all, "qty_in")), kind: "qty" },
+      { label: "Qty out", value: q3(sumOf(all, "qty_out")), kind: "qty" },
+      { label: "Value in", value: n2(sumOf(all, "value_in")), tone: "green" },
+      { label: "Value out", value: n2(sumOf(all, "value_out")), tone: "red" },
     ],
     note: `Every ledger entry in the window${type ? ` of type "${MOVE_LABELS[type as (typeof MOVE_TYPES)[number]]}"` : ""}, in base units, valued at the FIFO cost frozen on each movement. A cancelled document's reversal shows as an opposite movement of the same type.`,
   };
@@ -376,9 +369,9 @@ const BUCKETS = [
 ] as const;
 
 async function stockAgeing(session: Session, f: ReportFilters): Promise<ReportResult> {
-  const db = await getDb(); const bid = bidOf(session);
+  const bid = bidOf(session);
   const G = AGE_GROUPS[pick(f.params.groupBy, Object.keys(AGE_GROUPS), "product")]!;
-  const rows = await db.execute<Row>(sql`
+  const { rows, all, truncated, whole } = await capRows(f, sql`
     with lay as (
       select sl.*, (${today(f)} - (sl.received_at at time zone ${f.tz})::date)::int as age
       from stock_layers sl where sl.business_id = ${bid} and sl.qty_remaining > 0 and ${locScope(session, f, "sl.location_id")})
@@ -391,25 +384,24 @@ async function stockAgeing(session: Session, f: ReportFilters): Promise<ReportRe
     join locations l on l.id = lay.location_id
     left join categories cat on cat.id = p.category_id
     where ${OWN_STOCK}
-    group by 1, 2, 3 order by total_value desc limit ${MAX + 1}`);
-  const truncated = rows.length > MAX; if (truncated) rows.length = MAX;
-  const kpis: Kpi[] = BUCKETS.map((b, i) => ({ label: b.label, value: n2(sumOf(rows, `value_${b.key}`)), tone: i === 0 ? "green" : i === 1 ? "neutral" : i === 2 ? "amber" : "red" }));
-  kpis.push({ label: "Total value", value: n2(sumOf(rows, "total_value")) });
+    group by 1, 2, 3 order by total_value desc`, MAX, [...BUCKETS.flatMap((b) => [`qty_${b.key}`, `value_${b.key}`]), "total_qty", "total_value"]);
+  const kpis: Kpi[] = BUCKETS.map((b, i) => ({ label: b.label, value: n2(sumOf(all, `value_${b.key}`)), tone: i === 0 ? "green" : i === 1 ? "neutral" : i === 2 ? "amber" : "red" }));
+  kpis.push({ label: "Total value", value: n2(sumOf(all, "total_value")) });
   return {
     columns: [
       { key: "name", label: G.col, href: "_href" },
       ...BUCKETS.flatMap((b) => [{ key: `qty_${b.key}`, label: `Qty ${b.label}`, kind: "qty" as const }, { key: `value_${b.key}`, label: `Value ${b.label}`, kind: "money" as const }]),
       { key: "total_qty", label: "Total qty", kind: "qty" }, { key: "total_value", label: "Total value", kind: "money" },
     ],
-    rows, truncated, kpis,
+    rows, truncated, whole, kpis,
     note: "Open FIFO batches bucketed by how long ago they were received, valued at their cost. Old buckets are the slow movers.",
   };
 }
 
 // ---------------------------------------------------------------- 9. low stock
 async function lowStock(session: Session, f: ReportFilters): Promise<ReportResult> {
-  const db = await getDb(); const bid = bidOf(session);
-  const rows = await db.execute<Row>(sql`
+  const bid = bidOf(session);
+  const { rows, all, truncated, whole } = await capRows(f, sql`
     with pl as (
       select x.product_id, x.location_id from product_locations x
       union
@@ -429,19 +421,18 @@ async function lowStock(session: Session, f: ReportFilters): Promise<ReportResul
         and ${locScope(session, f, "pl.location_id")})
     select product, '/products/' || product_id as _href, sku, location, qty_on_hand, threshold, reorder_qty, threshold - qty_on_hand as shortfall
     from base where threshold is not null and qty_on_hand <= threshold
-    order by shortfall desc, product limit ${MAX + 1}`);
-  const truncated = rows.length > MAX; if (truncated) rows.length = MAX;
-  const out = rows.filter((r) => Number(r.qty_on_hand) <= 0).length;
+    order by shortfall desc, product`, MAX, ["qty_on_hand", "reorder_qty", "shortfall"]);
+  const out = all.filter((r) => Number(r.qty_on_hand) <= 0).length;
   return {
     columns: [
       { key: "product", label: "Product", href: "_href" }, { key: "sku", label: "SKU", kind: "mono" }, { key: "location", label: "Location" },
       { key: "qty_on_hand", label: "On hand", kind: "qty" }, { key: "threshold", label: "Threshold", kind: "qty", noTotal: true }, { key: "reorder_qty", label: "Reorder qty", kind: "qty" }, { key: "shortfall", label: "Shortfall", kind: "qty" },
     ],
-    rows, truncated,
+    rows, truncated, whole,
     kpis: [
-      { label: "Low items", value: String(rows.length), kind: "int", tone: rows.length ? "amber" : "neutral" },
+      { label: "Low items", value: String(all.length), kind: "int", tone: all.length ? "amber" : "neutral" },
       { label: "Out of stock", value: String(out), kind: "int", tone: out ? "red" : "neutral" },
-      { label: "Reorder qty", value: q3(sumOf(rows, "reorder_qty")), kind: "qty" },
+      { label: "Reorder qty", value: q3(sumOf(all, "reorder_qty")), kind: "qty" },
     ],
     note: "Stock-tracked products at or below their threshold at a location (the location's reorder level, else the product's reorder level, else its alert quantity). On hand is summed across the product's variations; shortfall = threshold − on hand.",
   };

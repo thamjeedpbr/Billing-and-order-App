@@ -1,9 +1,8 @@
 import "server-only";
 import { sql, type SQL } from "drizzle-orm";
-import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
-import type { ReportDef, ReportFilters, ReportResult, Row, Column } from "@/lib/reports/types";
-import { window, locScope, pick, n2 } from "@/lib/reports/sql";
+import type { ReportDef, ReportFilters, ReportResult, Column } from "@/lib/reports/types";
+import { window, locScope, pick, n2, capRows } from "@/lib/reports/sql";
 
 /**
  * Contact reports (modules/reports.md §Contacts). Balances follow contact-insights `balanceSql` exactly so every
@@ -28,10 +27,10 @@ const OPENING = sql`(case when c.opening_balance_type = 'receivable' then c.open
 
 // ---------------------------------------------------------------- customer & supplier summary
 async function customerSupplier(session: Session, f: ReportFilters): Promise<ReportResult> {
-  const db = await getDb(); const bid = bidOf(session);
+  const bid = bidOf(session);
   const kind = pick(f.params.kind, ["all", "customer", "supplier"] as const, "all");
   const kindWhere: SQL = kind === "all" ? sql`true` : sql`c.kind in ${SIDES[kind].kinds}`;
-  const rows = await db.execute<Row>(sql`
+  const { rows, all, truncated, whole } = await capRows(f, sql`
     with win_docs as (
       select d.contact_id,
         coalesce(sum(d.grand_total) filter (where ${SIDES.customer.billed}), 0) as sales,
@@ -92,10 +91,9 @@ async function customerSupplier(session: Session, f: ReportFilters): Promise<Rep
       left join all_jv jv on jv.contact_id = c.id
       where c.business_id = ${bid} and c.deleted_at is null and ${kindWhere}) x
     where x.active or abs(coalesce(x.customer_due, 0)) > 0.005 or abs(coalesce(x.supplier_due, 0)) > 0.005
-    order by x.name limit ${MAX + 1}`);
-  const truncated = rows.length > MAX; if (truncated) rows.length = MAX;
-  const receivable = rows.reduce((a, r) => a + Math.max(Number(r.customer_due ?? 0), 0), 0);
-  const payable = rows.reduce((a, r) => a + Math.max(Number(r.supplier_due ?? 0), 0), 0);
+    order by x.name`, MAX, ["sales", "sales_returns", "purchases", "purchase_returns", "received", "paid", "opening", "customer_due", "supplier_due"]);
+  const receivable = all.reduce((a, r) => a + Math.max(Number(r.customer_due ?? 0), 0), 0);
+  const payable = all.reduce((a, r) => a + Math.max(Number(r.supplier_due ?? 0), 0), 0);
   const columns: Column[] = [
     { key: "name", label: "Contact", href: "_href" }, { key: "kind", label: "Kind" }, { key: "grp", label: "Group" }, { key: "mobile", label: "Mobile", kind: "mono" },
     { key: "sales", label: "Sales", kind: "money" }, { key: "sales_returns", label: "Sales returns", kind: "money" },
@@ -106,9 +104,9 @@ async function customerSupplier(session: Session, f: ReportFilters): Promise<Rep
     { key: "last_activity", label: "Last activity", kind: "datetime" },
   ];
   return {
-    columns, rows, truncated,
+    columns, rows, truncated, whole,
     kpis: [
-      { label: "Contacts", value: String(rows.length), kind: "int" },
+      { label: "Contacts", value: String(all.length), kind: "int" },
       { label: "Total receivable", value: n2(receivable), tone: receivable > 0.005 ? "red" : "neutral", hint: "Customer dues (advances netted)" },
       { label: "Total payable", value: n2(payable), tone: payable > 0.005 ? "amber" : "neutral", hint: "Supplier dues (credits netted)" },
     ],
@@ -119,11 +117,11 @@ async function customerSupplier(session: Session, f: ReportFilters): Promise<Rep
 // ---------------------------------------------------------------- ageing (receivables / payables)
 function ageing(side: Side) {
   return async (session: Session, f: ReportFilters): Promise<ReportResult> => {
-    const db = await getDb(); const bid = bidOf(session); const S = SIDES[side];
+    const bid = bidOf(session); const S = SIDES[side];
     const basis = pick(f.params.basis, ["due", "invoice"] as const, "due");
     const docDay = sql`(d.doc_date at time zone ${f.tz})::date`;
     const ageFrom = basis === "due" ? sql`coalesce(d.due_date, ${docDay})` : docDay;
-    const rows = await db.execute<Row>(sql`
+    const { rows, all, truncated, whole } = await capRows(f, sql`
       with open_docs as (
         select d.contact_id, d.grand_total - d.paid_total as due, ${docDay} as doc_day, ((now() at time zone ${f.tz})::date - ${ageFrom}) as age
         from documents d
@@ -140,9 +138,8 @@ function ageing(side: Side) {
       join contacts c on c.id = o.contact_id
       left join customer_groups g on g.id = c.customer_group_id
       group by c.id, c.display_name, g.name, c.mobile
-      order by total desc, c.display_name limit ${MAX + 1}`);
-    const truncated = rows.length > MAX; if (truncated) rows.length = MAX;
-    const sum = (k: string) => rows.reduce((a, r) => a + Number(r[k] ?? 0), 0);
+      order by total desc, c.display_name`, MAX, ["not_due", "b0", "b1", "b2", "b3", "total", "docs"]);
+    const sum = (k: string) => all.reduce((a, r) => a + Number(r[k] ?? 0), 0);
     const t = { not_due: sum("not_due"), b0: sum("b0"), b1: sum("b1"), b2: sum("b2"), b3: sum("b3"), total: sum("total"), docs: sum("docs") };
     const columns: Column[] = [
       { key: "name", label: S.noun, href: "_href" },
@@ -153,10 +150,10 @@ function ageing(side: Side) {
       { key: "b2", label: "61–90 days", kind: "money" }, { key: "b3", label: "Over 90 days", kind: "money" }, { key: "total", label: "Total open", kind: "money" },
     ];
     return {
-      columns, rows, truncated,
+      columns, rows, truncated, whole,
       totals: { name: "Total", docs: String(t.docs), not_due: n2(t.not_due), b0: n2(t.b0), b1: n2(t.b1), b2: n2(t.b2), b3: n2(t.b3), total: n2(t.total) },
       kpis: [
-        { label: `${S.noun}s`, value: String(rows.length), kind: "int" },
+        { label: `${S.noun}s`, value: String(all.length), kind: "int" },
         { label: "Total open", value: n2(t.total), tone: t.total > 0.005 ? (side === "customer" ? "red" : "amber") : "neutral" },
         { label: "Not yet due", value: n2(t.not_due) },
         { label: "0–30", value: n2(t.b0) }, { label: "31–60", value: n2(t.b1) }, { label: "61–90", value: n2(t.b2) },

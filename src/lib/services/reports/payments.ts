@@ -3,7 +3,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import type { ReportDef, ReportFilters, ReportResult, Row } from "@/lib/reports/types";
-import { window, locScope, pick, optionRows, userName, n2, accountScope } from "@/lib/reports/sql";
+import { window, locScope, pick, optionRows, userName, n2, accountScope, capRows } from "@/lib/reports/sql";
 
 /**
  * Payments & accounts reports (modules/reports.md §Payments, modules/payments.md). Everything reads the `payments`
@@ -51,10 +51,9 @@ const sumOf = (rows: Row[], k: string) => rows.reduce((a, r) => a + Number(r[k] 
 
 // ---------------------------------------------------------------- payment list
 async function paymentsList(session: Session, f: ReportFilters): Promise<ReportResult> {
-  const db = await getDb();
   const dir = pick(f.params.direction, ["any", "in", "out"] as const, "any");
   const method = Number(f.params.method) || null, account = Number(f.params.account) || null;
-  const rows = await db.execute<Row>(sql`
+  const { rows, all, truncated, whole } = await capRows(f, sql`
     select p.id, p.paid_at, coalesce(c.display_name, case when dt.type = 'expense' then 'Expense' else '—' end) as contact, '/contacts/' || c.id as _chref,
       ${KIND} as kind, pm.name as method, pa.name as account, p.amount, p.reference_no, ${DOCS} as against,
       ${userName("u")} as taken_by, case when p.cash_register_id is not null then '#' || p.cash_register_id end as register, p.note, p.direction
@@ -63,10 +62,9 @@ async function paymentsList(session: Session, f: ReportFilters): Promise<ReportR
       ${dir === "any" ? sql`` : sql`and p.direction = ${dir}`}
       ${method ? sql`and p.payment_method_id = ${method}` : sql``}
       ${account ? sql`and p.account_id = ${account}` : sql``}
-    order by p.paid_at desc, p.id desc limit ${MAX + 1}`);
-  const truncated = rows.length > MAX; if (truncated) rows.length = MAX;
-  const received = rows.filter((r) => r.direction === "in").reduce((a, r) => a + Number(r.amount), 0);
-  const paid = rows.filter((r) => r.direction === "out").reduce((a, r) => a + Number(r.amount), 0);
+    order by p.paid_at desc, p.id desc`, MAX, ["amount", "direction"]);
+  const received = all.filter((r) => r.direction === "in").reduce((a, r) => a + Number(r.amount), 0);
+  const paid = all.filter((r) => r.direction === "out").reduce((a, r) => a + Number(r.amount), 0);
   return {
     columns: [
       { key: "paid_at", label: "Paid at", kind: "datetime" }, { key: "contact", label: "Contact", href: "_chref" }, { key: "kind", label: "Kind" },
@@ -74,9 +72,9 @@ async function paymentsList(session: Session, f: ReportFilters): Promise<ReportR
       { key: "reference_no", label: "Reference", kind: "mono" }, { key: "against", label: "Against", kind: "mono" }, { key: "taken_by", label: "Taken by" },
       { key: "register", label: "Register", kind: "mono" }, { key: "note", label: "Note" },
     ],
-    rows, truncated,
+    rows, truncated, whole,
     kpis: [
-      { label: "Payments", value: String(rows.length), kind: "int" },
+      { label: "Payments", value: String(all.length), kind: "int" },
       { label: "Received", value: n2(received), tone: "green" },
       { label: "Paid", value: n2(paid), tone: "red" },
       { label: "Net", value: n2(received - paid), tone: received - paid >= 0 ? "green" : "red" },
@@ -87,26 +85,24 @@ async function paymentsList(session: Session, f: ReportFilters): Promise<ReportR
 
 // ---------------------------------------------------------------- day book
 async function dayBook(session: Session, f: ReportFilters): Promise<ReportResult> {
-  const db = await getDb();
-  const rows = await db.execute<Row>(sql`
+  const { rows, all, truncated, whole } = await capRows(f, sql`
     select p.id, p.paid_at, ${PARTICULARS} as particulars, '/contacts/' || c.id as _href,
       case when p.is_refund then 'Refund' when p.is_change_return then 'Change' when dt.type = 'expense' then 'Expense' when p.direction = 'in' then 'Receipt' else 'Payment' end as kind,
       ${DOCS} as docs, pm.name as method, pa.name as account, p.reference_no,
       ${IN_AMT} as receipt, ${OUT_AMT} as payment, ${userName("u")} as by_user
     ${PAY_JOINS}
     where ${payWhere(session, f)}
-    order by p.paid_at, p.id limit ${MAX + 1}`);
-  const truncated = rows.length > MAX; if (truncated) rows.length = MAX;
-  const receipts = sumOf(rows, "receipt"), payments = sumOf(rows, "payment");
+    order by p.paid_at, p.id`, MAX, ["receipt", "payment"]);
+  const receipts = sumOf(all, "receipt"), payments = sumOf(all, "payment");
   return {
     columns: [
       { key: "paid_at", label: "Time", kind: "datetime" }, { key: "particulars", label: "Particulars", href: "_href" }, { key: "kind", label: "Kind" },
       { key: "docs", label: "Bills", kind: "mono" }, { key: "method", label: "Method" }, { key: "account", label: "Account" }, { key: "reference_no", label: "Reference", kind: "mono" },
       { key: "receipt", label: "Receipt", kind: "money" }, { key: "payment", label: "Payment", kind: "money" }, { key: "by_user", label: "By" },
     ],
-    rows, truncated,
+    rows, truncated, whole,
     kpis: [
-      { label: "Entries", value: String(rows.length), kind: "int" },
+      { label: "Entries", value: String(all.length), kind: "int" },
       { label: "Receipts", value: n2(receipts), tone: "green" },
       { label: "Payments", value: n2(payments), tone: "red" },
       { label: "Net flow", value: n2(receipts - payments), tone: receipts - payments >= 0 ? "green" : "red" },
@@ -152,14 +148,13 @@ async function accountBook(session: Session, f: ReportFilters): Promise<ReportRe
     where pa.id = ${account} and pa.business_id = ${bid} and pa.deleted_at is null and ${accountScope(session, "pa.location_id")}`);
   if (!acc) return { columns: [{ key: "particulars", label: "Particulars" }], rows: [], note: "Account not found." };
   const opening = Number(acc.opening);
-  const rows = await db.execute<Row>(sql`
+  const { rows, truncated, whole } = await capRows(f, sql`
     select p.id, p.paid_at, ${PARTICULARS} as particulars, '/contacts/' || c.id as _href, ${DOCS} as docs, pm.name as method, p.reference_no,
       ${IN_AMT} as inflow, ${OUT_AMT} as outflow,
       ${opening} + sum(${NET_IN}) over (order by p.paid_at, p.id rows between unbounded preceding and current row) as balance, ${userName("u")} as by_user
     ${PAY_JOINS}
     where ${payWhere(session, f, true)} and p.account_id = ${account}
-    order by p.paid_at, p.id limit ${MAX + 1}`);
-  const truncated = rows.length > MAX; if (truncated) rows.length = MAX;
+    order by p.paid_at, p.id`, MAX, ["inflow", "outflow"]);
   const [tot] = await db.execute<{ inflow: string; outflow: string }>(sql`
     select coalesce(sum(${IN_AMT}), 0) as inflow, coalesce(sum(${OUT_AMT}), 0) as outflow from payments p where ${payWhere(session, f, true)} and p.account_id = ${account}`);
   const inflow = Number(tot?.inflow ?? 0), outflow = Number(tot?.outflow ?? 0), closing = opening + inflow - outflow;
@@ -170,7 +165,7 @@ async function accountBook(session: Session, f: ReportFilters): Promise<ReportRe
       { key: "method", label: "Method" }, { key: "reference_no", label: "Reference", kind: "mono" },
       { key: "inflow", label: "Money in", kind: "money" }, { key: "outflow", label: "Money out", kind: "money" }, { key: "balance", label: "Balance", kind: "money", noTotal: true }, { key: "by_user", label: "By" },
     ],
-    rows: [openingRow, ...rows], truncated,
+    rows: [openingRow, ...rows], truncated, whole,
     totals: { particulars: "Closing balance", inflow: n2(inflow), outflow: n2(outflow), balance: n2(closing) },
     kpis: [
       { label: "Opening", value: n2(opening) }, { label: "Money in", value: n2(inflow), tone: "green" }, { label: "Money out", value: n2(outflow), tone: "red" },
@@ -249,9 +244,9 @@ async function collectionByMethod(session: Session, f: ReportFilters): Promise<R
 }
 
 // ---------------------------------------------------------------- held balances (advances / credits)
-async function heldBalances(session: Session): Promise<ReportResult> {
-  const db = await getDb(); const bid = bidOf(session);
-  const rows = await db.execute<Row>(sql`
+async function heldBalances(session: Session, f: ReportFilters): Promise<ReportResult> {
+  const bid = bidOf(session);
+  const { rows, all, truncated, whole } = await capRows(f, sql`
     select x.id, x.name, x._href, x.kind, x.mobile, v.side, -v.bal as held, x.last_payment
     from (
       select c.id, c.display_name as name, '/contacts/' || c.id as _href, c.kind, c.mobile,
@@ -267,18 +262,17 @@ async function heldBalances(session: Session): Promise<ReportResult> {
       ('Customer advance', case when x.kind in ('customer', 'both') then x.ob + x.cust_docs - x.net_in end),
       ('Supplier credit', case when x.kind in ('supplier', 'both') then -x.ob + x.supp_docs + x.net_in end)) v(side, bal)
     where v.bal < -0.005
-    order by v.bal, x.name limit ${MAX + 1}`);
-  const truncated = rows.length > MAX; if (truncated) rows.length = MAX;
-  const adv = rows.filter((r) => r.side === "Customer advance").reduce((a, r) => a + Number(r.held), 0);
-  const cred = rows.filter((r) => r.side === "Supplier credit").reduce((a, r) => a + Number(r.held), 0);
+    order by v.bal, x.name`, MAX, ["held", "side"]);
+  const adv = all.filter((r) => r.side === "Customer advance").reduce((a, r) => a + Number(r.held), 0);
+  const cred = all.filter((r) => r.side === "Supplier credit").reduce((a, r) => a + Number(r.held), 0);
   return {
     columns: [
       { key: "name", label: "Contact", href: "_href" }, { key: "kind", label: "Kind" }, { key: "side", label: "Held as" },
       { key: "held", label: "Held", kind: "money" }, { key: "last_payment", label: "Last payment", kind: "datetime" }, { key: "mobile", label: "Mobile", kind: "mono" },
     ],
-    rows, truncated,
+    rows, truncated, whole,
     kpis: [
-      { label: "Contacts", value: String(rows.length), kind: "int" },
+      { label: "Contacts", value: String(all.length), kind: "int" },
       { label: "Customer advances", value: n2(adv), tone: "amber", hint: "Money we hold for customers" },
       { label: "Supplier credits", value: n2(cred), tone: "blue", hint: "Money suppliers hold for us" },
     ],
@@ -288,26 +282,24 @@ async function heldBalances(session: Session): Promise<ReportResult> {
 
 // ---------------------------------------------------------------- unlinked payments
 async function unlinkedPayments(session: Session, f: ReportFilters): Promise<ReportResult> {
-  const db = await getDb();
-  const rows = await db.execute<Row>(sql`
+  const { rows, all, truncated, whole } = await capRows(f, sql`
     select p.id, p.paid_at, coalesce(c.display_name, '—') as contact, '/contacts/' || c.id as _chref, c.kind,
       case when p.direction = 'in' then 'Received' else 'Paid' end as direction, pm.name as method, pa.name as account, p.amount, p.reference_no, ${userName("u")} as by_user, p.note, p.direction as dir
     ${PAY_JOINS}
     where ${payWhere(session, f)} and not p.is_refund and not p.is_change_return
       and not exists (select 1 from payment_allocations al where al.payment_id = p.id)
-    order by p.paid_at desc, p.id desc limit ${MAX + 1}`);
-  const truncated = rows.length > MAX; if (truncated) rows.length = MAX;
-  const inAmt = rows.filter((r) => r.dir === "in").reduce((a, r) => a + Number(r.amount), 0);
-  const outAmt = rows.filter((r) => r.dir === "out").reduce((a, r) => a + Number(r.amount), 0);
+    order by p.paid_at desc, p.id desc`, MAX, ["amount", "dir"]);
+  const inAmt = all.filter((r) => r.dir === "in").reduce((a, r) => a + Number(r.amount), 0);
+  const outAmt = all.filter((r) => r.dir === "out").reduce((a, r) => a + Number(r.amount), 0);
   return {
     columns: [
       { key: "paid_at", label: "Paid at", kind: "datetime" }, { key: "contact", label: "Contact", href: "_chref" }, { key: "kind", label: "Kind" }, { key: "direction", label: "Direction" },
       { key: "method", label: "Method" }, { key: "account", label: "Account" }, { key: "amount", label: "Amount", kind: "money" },
       { key: "reference_no", label: "Reference", kind: "mono" }, { key: "by_user", label: "By" }, { key: "note", label: "Note" },
     ],
-    rows, truncated,
+    rows, truncated, whole,
     kpis: [
-      { label: "Payments", value: String(rows.length), kind: "int" },
+      { label: "Payments", value: String(all.length), kind: "int" },
       { label: "Received, unlinked", value: n2(inAmt), tone: "amber", hint: "Customer advances / deposits" },
       { label: "Paid, unlinked", value: n2(outAmt), tone: "amber", hint: "Supplier advances / withdrawals" },
     ],
@@ -317,8 +309,8 @@ async function unlinkedPayments(session: Session, f: ReportFilters): Promise<Rep
 
 // ---------------------------------------------------------------- cash registers
 async function registers(session: Session, f: ReportFilters): Promise<ReportResult> {
-  const db = await getDb(); const bid = bidOf(session);
-  const rows = await db.execute<Row>(sql`
+  const bid = bidOf(session);
+  const { rows, all, truncated, whole } = await capRows(f, sql`
     select r.id, r.opened_at, r.closed_at, ${userName("u")} as cashier, l.name as location, r.status, r.opening_amount,
       coalesce(t.cash_in, 0) as cash_in, coalesce(t.other_in, 0) as other_in, coalesce(t.refunds_out, 0) as refunds_out,
       case when r.status = 'closed' then r.expected_amount else r.opening_amount + coalesce(t.cash_in, 0) - coalesce(t.cash_out, 0) end as expected,
@@ -336,19 +328,18 @@ async function registers(session: Session, f: ReportFilters): Promise<ReportResu
       from payments p join payment_methods pm on pm.id = p.payment_method_id
       where p.cash_register_id = r.id and p.deleted_at is null) t on true
     where r.business_id = ${bid} and ${window(f, "r.opened_at")} and ${locScope(session, f, "r.location_id")}
-    order by r.opened_at desc limit ${MAX + 1}`);
-  const truncated = rows.length > MAX; if (truncated) rows.length = MAX;
-  const variance = sumOf(rows, "variance"), cash = sumOf(rows, "cash_in");
+    order by r.opened_at desc`, MAX, ["cash_in", "other_in", "refunds_out", "variance", "status"]);
+  const variance = sumOf(all, "variance"), cash = sumOf(all, "cash_in");
   return {
     columns: [
       { key: "opened_at", label: "Opened", kind: "datetime" }, { key: "closed_at", label: "Closed", kind: "datetime" }, { key: "cashier", label: "Cashier" }, { key: "location", label: "Location" }, { key: "status", label: "Status" },
       { key: "opening_amount", label: "Opening float", kind: "money", noTotal: true }, { key: "cash_in", label: "Cash in", kind: "money" }, { key: "other_in", label: "Other methods", kind: "money" }, { key: "refunds_out", label: "Refunds & change", kind: "money" },
       { key: "expected", label: "Expected cash", kind: "money", noTotal: true }, { key: "closing_amount", label: "Counted", kind: "money", noTotal: true }, { key: "variance", label: "Variance", kind: "money" }, { key: "closing_note", label: "Note" },
     ],
-    rows, truncated,
+    rows, truncated, whole,
     kpis: [
-      { label: "Registers", value: String(rows.length), kind: "int" },
-      { label: "Open", value: String(rows.filter((r) => r.status === "open").length), kind: "int" },
+      { label: "Registers", value: String(all.length), kind: "int" },
+      { label: "Open", value: String(all.filter((r) => r.status === "open").length), kind: "int" },
       { label: "Cash collected", value: n2(cash), tone: "green" },
       { label: "Total variance", value: n2(variance), tone: Math.abs(variance) > 0.005 ? "red" : "green", hint: "Counted − expected, closed registers" },
     ],

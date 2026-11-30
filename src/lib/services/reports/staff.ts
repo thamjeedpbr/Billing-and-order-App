@@ -4,7 +4,7 @@ import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
 import { can, type Session } from "@/lib/auth/session";
 import type { Column, ReportDef, ReportFilters, ReportResult, Row } from "@/lib/reports/types";
-import { locScope, n2 } from "@/lib/reports/sql";
+import { locScope, n2, capRows } from "@/lib/reports/sql";
 import { calendars, balancesFor } from "@/lib/services/attendance";
 import { hrAlerts, today } from "@/lib/services/hrm";
 import { staffAdvanceOpen } from "@/lib/services/money-post";
@@ -32,9 +32,8 @@ const staffLoc = (s: Session, f: ReportFilters, col = "p.location_id") => sql`($
 
 // ───────── payroll register ─────────
 async function payrollRegister(session: Session, f: ReportFilters): Promise<ReportResult> {
-  const db = await getDb();
   const part = (types: string, extra = "") => sql.raw(`coalesce((select sum((x->>'amount')::numeric) from jsonb_array_elements(l.breakdown) x where x->>'type' in (${types})${extra}), 0)`);
-  const rows = await db.execute<Row>(sql`
+  const { rows, all, truncated, whole } = await capRows(f, sql`
     select ${NAME} as name, '/staff/' || u.id as _href, p.employee_code as code, coalesce(lr.name, lp.name) as location, r.run_no, '/staff/payroll/' || r.id as _rhref,
       r.period_from::text as period_from, r.period_to::text as period_to,
       ${part("'basic'")} as basic, ${part("'allowance'")} as allowances, ${part("'overtime','earning'")} as extras, ${part("'unpaid_leave'")} as unpaid,
@@ -44,10 +43,9 @@ async function payrollRegister(session: Session, f: ReportFilters): Promise<Repo
       left join documents d on d.id = l.expense_document_id
      where l.business_id = ${bidOf(session)} and l.cancelled_at is null and r.status in ('approved', 'paid') and ${days(f, "r.period_from")}
        and ${locScope(session, f, "coalesce(r.location_id, p.location_id, 0)")} ${f.params.userId ? sql`and l.user_id = ${Number(f.params.userId)}` : sql``}
-     order by r.period_from desc, 1 limit ${MAX + 1}`);
-  const truncated = rows.length > MAX; if (truncated) rows.length = MAX;
+     order by r.period_from desc, 1`, MAX, ["basic", "allowances", "extras", "unpaid", "gross", "deductions", "advance_recovery", "net", "paid", "due"]);
   for (const r of rows) { r.month = String(r.period_from).endsWith("-01") ? monthOf(String(r.period_from)) : `${r.period_from} – ${r.period_to}`; r.unpaid = -Math.abs(Number(r.unpaid)); }
-  const t = (k: string) => rows.reduce((a, r) => a.plus(String(r[k] ?? 0)), new Decimal(0)).toFixed(2);
+  const t = (k: string) => all.reduce((a, r) => a.plus(String(r[k] ?? 0)), new Decimal(0)).toFixed(2);
   return {
     columns: [
       { key: "name", label: "Staff member", href: "_href" }, { key: "code", label: "Code", kind: "mono" }, { key: "location", label: "Location" }, { key: "month", label: "Period" },
@@ -56,9 +54,9 @@ async function payrollRegister(session: Session, f: ReportFilters): Promise<Repo
       { key: "gross", label: "Gross", kind: "money" }, { key: "deductions", label: "Deductions", kind: "money" }, { key: "advance_recovery", label: "Advance set off", kind: "money" },
       { key: "net", label: "Net", kind: "money" }, { key: "paid", label: "Paid", kind: "money" }, { key: "due", label: "Still to pay", kind: "money" },
     ],
-    rows, truncated,
+    rows, truncated, whole,
     kpis: [
-      { label: "Payslips", value: String(rows.length), kind: "int" }, { label: "Gross", value: t("gross") }, { label: "Net", value: t("net") },
+      { label: "Payslips", value: String(all.length), kind: "int" }, { label: "Gross", value: t("gross") }, { label: "Net", value: t("net") },
       { label: "Still to pay", value: t("due"), tone: Number(t("due")) > 0.005 ? "amber" : "neutral" },
     ],
     note: "One row per person per approved payroll run whose period starts in the window. Gross = basic + allowances + overtime and extras − unpaid leave; Net = gross − deductions − advance set off.",

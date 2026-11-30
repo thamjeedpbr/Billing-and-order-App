@@ -4,7 +4,7 @@ import { taxSystemOf, taxWords } from "@/lib/tax-system";
 import { str, num, type SPRec } from "@/lib/list-params";
 import { resolveRange } from "./range";
 import type { ReportDef, ReportFilters, ReportResult, ParamDef } from "./types";
-import { sortRows } from "./format";
+import { sortRows, sumRows } from "./format";
 import { redactReport } from "@/lib/mcp/redact";
 export { sortRows };
 
@@ -45,6 +45,10 @@ export async function runReport(session: Session, r: ReportDef, f: ReportFilters
   if (!r.run) throw new Error(`Report ${r.slug} has no runner`);
   // cost / profit / stock value / commission columns go only to users allowed to see them (the website, prints,
   // exports and MCP all come through here)
-  const res = redactReport(session, r, await r.run(session, f));
+  const raw = await r.run(session, f);
+  // capped (sql.ts capRows): the totals row and the count cover every row of the window, not only the rows shown
+  const { whole, ...out } = raw;
+  const full = whole ? { ...out, totals: out.totals === undefined ? sumRows(out.columns, whole) : out.totals, count: whole.length } : out;
+  const res = redactReport(session, r, full);
   return { ...res, rows: sortRows(res.columns, res.rows, f.sort) };
 }
