@@ -5,6 +5,7 @@ import { fmt } from "@/components/documents/money";
 import { lineMath } from "./types";
 import type { Item, Line } from "./types";
 import { displayTimeZone } from "@/lib/format";
+import { SaleBatchPick } from "@/components/inventory/SaleBatchPick";
 
 /** The cart of the Classic POS: name + rate (editable with `pos.edit_price`), variant chips, a qty stepper, amount, remove. */
 export function CartLines({
@@ -21,6 +22,7 @@ export function CartLines({
   switchVariant,
   listPriceOf,
   highlightVariationId = null,
+  batchAt = null,
 }: {
   lines: Line[];
   /** Pending kitchen orders (shown as a hint on the empty cart). */
@@ -37,6 +39,8 @@ export function CartLines({
   listPriceOf: (l: Line) => number;
   /** The line added most recently is tinted so the eye lands on it. */
   highlightVariationId?: number | null;
+  /** the bill's location when the cashier may pick the batch (sale.choose_batch) */
+  batchAt?: number | null;
 }) {
   const rate = (l: Line) => `${fmt(l.unitPrice, sym).replace(/\.00$/, "")} per ${l.unit}`;
   return (
@@ -62,6 +66,7 @@ export function CartLines({
                       <span className="line-clamp-2">{l.name}</span>
                       {l.requiresProcessing && <Badge tone="blue">Cutting</Badge>}
                     </div>
+                    {batchAt && !l.serial && l.variationId > 0 && <div className="-mx-2"><SaleBatchPick variationId={l.variationId} locationId={batchAt} value={l.layerId ? String(l.layerId) : ""} qty={String(l.quantity)} sym={sym} onChange={(v) => setLine(l.key, { layerId: v ? Number(v) : null })} /></div>}
                     {l.serial && <div className="text-[12px] text-ink-soft">IMEI <span className="font-mono">{l.serial}</span>{l.warrantyUntil ? ` · warranty to ${new Date(l.warrantyUntil).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: displayTimeZone() })}` : ""}</div>}
                     {choices.length > 0 && (
                       <div className="my-1 flex flex-wrap gap-1">

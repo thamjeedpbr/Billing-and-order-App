@@ -30,6 +30,8 @@ export type Line = {
   /** a phone sold by IMEI scan: this exact unit (qty stays 1; docs/25 M0) */
   serial?: string;
   warrantyUntil?: string | null;
+  /** "Select batch" (sale.choose_batch): sell from this stock layer; empty = oldest first */
+  layerId?: number | null;
 };
 export type Pay = PaymentLineItem;
 export const newCartKey = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;

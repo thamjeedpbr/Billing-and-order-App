@@ -272,7 +272,7 @@ export async function saleFormAction(
       discountType: (l.discountType as "fixed" | "percentage") || null,
       discountValue: Number(l.discountValue || 0),
       taxCategoryId: l.taxCategoryId && l.taxCategoryId !== "" ? Number(l.taxCategoryId) : null,
-      layerId: null,
+      layerId: l.layerId ? Number(l.layerId) : null, // "Select batch" on the line
       note: l.note ? String(l.note).trim() : null,
       // "Which unit?" on the line (LineGrid): one IMEI / serial per line of the hidden field
       serials: l.serials ? parseSerialList(String(l.serials)) : undefined,

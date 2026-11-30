@@ -83,10 +83,10 @@ export function SaleForm({
   ui,
   startAsOrder = false,
   agents = [],
-  perms = { price: true, discount: true, date: true },
+  perms = { price: true, discount: true, date: true, batch: false },
 }: {
   /** what this user may change: line rates, discounts, the bill date (the server checks the same keys) */
-  perms?: { price: boolean; discount: boolean; date: boolean };
+  perms?: { price: boolean; discount: boolean; date: boolean; batch?: boolean };
   initial: SaleInitial | null;
   customers: CustomerOption[];
   locations: Opt[];
@@ -790,6 +790,7 @@ export function SaleForm({
           contactId={contactId && !isWalkIn ? Number(contactId) : null}
           priceGroups={priceGroups} makeLine={makeLine} makeCustom={makeCustom} autoFocus={!id}
           locationId={locationId ? Number(locationId) : null} priceGroupId={priceGroup ? Number(priceGroup) : null}
+          chooseBatch={!!perms.batch}
         />
         </div>
       </EditorLayout>

@@ -96,6 +96,7 @@ export async function saleFormOptions(session: Session, opts: { contactIds?: Arr
       price: can(session, "pos.edit_price") || can(session, "sale.edit_price"),
       discount: can(session, "pos.discount") || can(session, "sale.edit_discount"),
       date: can(session, "sale.edit_date"),
+      batch: can(session, "sale.choose_batch"),
     },
   };
 }

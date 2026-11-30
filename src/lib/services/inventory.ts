@@ -119,11 +119,24 @@ export async function batchReport(session: Session, q: { search?: string; locati
 }
 
 export async function layersFor(variationId: number, locationId: number) {
-  const { requirePermission } = await import("@/lib/auth/session"); const session = await requirePermission("stock.view"); assertLoc(session, locationId);
+  // stock screens (stock.view) and Select batch on a bill (sale.choose_batch)
+  const { requireSession } = await import("@/lib/auth/session"); const session = await requireSession();
+  if (!can(session, "stock.view") && !can(session, "sale.choose_batch")) throw new AppError("You can't see the batches"); assertLoc(session, locationId);
   const db = await getDb();
   // a variant on its main item's stock picks from the main item's batches
   const [v] = await db.execute<{ id: number }>(sql`select coalesce(case when not own_stock then base_variation_id end, id) as id from variations where id = ${variationId} and business_id = ${session.business!.id}`);
-  return (await availableLayers(db, Number(v?.id ?? variationId), locationId)).map((l) => ({ id: Number(l.id), lotNumber: l.lot_number, expiryDate: l.expiry_date, qty: l.qty_remaining, unitCost: l.unit_cost }));
+  const layers = await availableLayers(db, Number(v?.id ?? variationId), locationId);
+  // where each batch came from (purchase no., supplier, date) and whether investors' money bought it (an open deal)
+  const ids = layers.map((l) => Number(l.id));
+  const src = ids.length ? await db.execute<{ id: number; doc_no: string | null; doc_type: string | null; supplier: string | null; deal_no: string | null }>(sql`
+    select sl.id, d.doc_no, d.type doc_type, coalesce(c.business_name, c.display_name) supplier, dl.deal_no
+    from stock_layers sl left join documents d on d.id = sl.source_document_id left join contacts c on c.id = d.contact_id
+    left join investment_deals dl on dl.purchase_id = d.id and dl.status = 'open' and dl.business_id = sl.business_id
+    where sl.id in ${ids} and sl.business_id = ${session.business!.id}`) : [];
+  const by = new Map(src.map((r) => [Number(r.id), r]));
+  const showCost = can(session, "product.view_purchase_price");
+  return layers.map((l) => { const x = by.get(Number(l.id)); return { id: Number(l.id), lotNumber: l.lot_number, expiryDate: l.expiry_date, receivedAt: new Date(l.received_at).toISOString(), qty: l.qty_remaining, unitCost: showCost ? l.unit_cost : null,
+    docNo: x?.doc_no ?? null, purchase: x?.doc_type === "purchase", supplier: x?.supplier ?? null, dealNo: x?.deal_no ?? null }; });
 }
 
 // ---------- adjustments ----------

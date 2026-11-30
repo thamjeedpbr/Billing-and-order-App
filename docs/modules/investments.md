@@ -84,10 +84,16 @@ it reaches the books.
 ## Phase 3 — profit when the stock sells, and settlement (built)
 
 - **Profit is worked out live** from the purchase's batches: every final sale line records the units it took from each
-  batch (`stock_layer_allocations`; "Select batch" lets staff choose), so per deal (`dealMoney`):
+  batch (`stock_layer_allocations`), so per deal (`dealMoney`):
   units sold = allocated − returned, cost = units × the batch's unit cost, sales = the line's net price (after the line
   and bill discount, before tax — the same net as the profit report) × units. Returns (`qty_returned`) and cancelled
   bills (their allocations go) correct it by themselves; nothing is stored per sale.
+- **Select batch on a bill** (built 2026-11-30, `sale.choose_batch`): on the Sale form and the POS cart, an item with
+  more than one batch at the bill's location shows a batch list under the line — purchase no., supplier, date, qty left,
+  cost (only with `product.view_purchase_price`) and "investors IVT-…" for a batch bought in an open deal (tinted amber
+  when picked). Picking it sells from that batch, so the sale and its profit go on that deal; left alone it is oldest
+  first. A picked batch never spills into another batch or below zero ("That batch has only N left"); the line keeps
+  `document_lines.layer_id`, so editing the bill sells from it again. Not on parked bills (picked again when finished).
 - Split: stake = the investor's amount ÷ the purchase total; investor's cut = max(profit, 0) × stake × their profit %,
   to 2 places; the shop gets the rest (and the whole of a loss — investors don't share losses, question 1).
 - Example: 1,000 × 30 = 30,000; investor A 20,000 (66.67%) at 40%; sold at 40 → profit 10,000; A's share of profit
@@ -103,6 +109,8 @@ it reaches the books.
     (entry `profit`);
   - the deal becomes `settled` with its figures frozen (units, cost, sales, profit, owner's share; each stake's profit).
 - Guards: a deal settles once; the profit expense can't be cancelled and the profit wallet line can't be edited.
+- The Investments page lists the open deals and, under them, the last 20 settled deals (sold, profit, to investors);
+  every deal is in Reports › Investments › Deals.
 - Screens: the purchase's "Paid by investors" card shows sold / sales / cost / profit / the shop's share and each
   investor's profit (so far, then paid) and the Settle button; the investor page's Deals table shows their profit.
 - Limits (to revisit): no undo of a settlement; returns after settlement are the shop's; a stock transfer makes new
