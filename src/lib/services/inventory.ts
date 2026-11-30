@@ -11,7 +11,7 @@ import { can, type Session, assertServerSession } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
 import { nextNumber } from "./numbering";
 import { parseLinesForm } from "./documents";
-import { availableLayers, issueStock, lotsForLine, receiveStock, reverseDocumentStock, type Tx } from "./stock";
+import { availableLayers, issueStock, lotsForLine, receiveStock, reverseDocumentStock, stockTargetsFor, type Tx } from "./stock";
 import { normaliseSerial, parseSerialList, serialsField } from "@/lib/serials";
 import { atLocalDate } from "@/lib/dates";
 import { assertOpenPeriod } from "./period-lock";
@@ -124,6 +124,44 @@ export async function layersFor(variationId: number, locationId: number) {
   // a variant on its main item's stock picks from the main item's batches
   const [v] = await db.execute<{ id: number }>(sql`select coalesce(case when not own_stock then base_variation_id end, id) as id from variations where id = ${variationId} and business_id = ${session.business!.id}`);
   return (await availableLayers(db, Number(v?.id ?? variationId), locationId)).map((l) => ({ id: Number(l.id), lotNumber: l.lot_number, expiryDate: l.expiry_date, qty: l.qty_remaining, unitCost: l.unit_cost }));
+}
+
+/** One batch as the sale screen's "Select batch" window shows it. `qty` includes what this bill already took from it. */
+export type SaleBatch = { id: number; receivedAt: string; lotNumber: string | null; expiryDate: string | null; qty: string; unitCost: string | null; source: string | null; docId: number | null; supplier: string | null };
+
+/**
+ * Batches a sale line can take from (normal sale screen, `sale.choose_batch`): the item's own resalable, in-date batches
+ * at this location, oldest first — the order Auto uses. Editing a billed invoice (`docId`) counts the quantities that
+ * bill holds as available, since saving puts them back first. Cut / prepared items and serial-tracked items have none
+ * here (their stock is another product's, or picked unit by unit). Cost only with product.view_purchase_price.
+ */
+export async function saleBatches(variationId: number, locationId: number, docId: number | null = null): Promise<SaleBatch[]> {
+  const { requireSession } = await import("@/lib/auth/session"); const session = await requireSession();
+  if (!can(session, "sale.choose_batch")) return [];
+  assertLoc(session, locationId);
+  const bid = session.business!.id; const db = await getDb();
+  const target = (await stockTargetsFor(db, bid, [variationId])).get(variationId);
+  if (!target || !target.own || !target.factor.eq(1)) return [];
+  const [ser] = await db.execute<{ on: boolean }>(sql`select enable_serial_numbers as on from products where id = ${target.productId} and business_id = ${bid}`);
+  if (ser?.on) return [];
+  const seeCost = can(session, "product.view_purchase_price");
+  const rows = await db.execute<{ id: number; received_at: string; lot_number: string | null; expiry_date: string | null; qty: string; unit_cost: string; doc_no: string | null; doc_type: string | null; doc_id: number | null; supplier: string | null }>(sql`
+    select l.id, l.received_at, l.lot_number, l.expiry_date, l.unit_cost, d.doc_no, d.type as doc_type, d.id as doc_id, c.display_name as supplier,
+      (l.qty_remaining + coalesce((select sum(a.quantity - a.qty_returned) from stock_layer_allocations a join document_lines dl on dl.id = a.document_line_id
+        where a.layer_id = l.id and ${docId ? sql`dl.document_id = ${docId}` : sql`false`}), 0)) as qty
+    from stock_layers l
+    left join documents d on d.id = l.source_document_id and d.business_id = l.business_id
+    left join contacts c on c.id = d.contact_id and d.type = 'purchase'
+    where l.business_id = ${bid} and l.variation_id = ${target.variationId} and l.location_id = ${locationId} and not l.not_resalable
+      and (l.expiry_date is null or l.expiry_date >= current_date)
+      and (l.qty_remaining > 0 ${docId ? sql`or exists (select 1 from stock_layer_allocations a join document_lines dl on dl.id = a.document_line_id where a.layer_id = l.id and dl.document_id = ${docId} and a.quantity > a.qty_returned)` : sql``})
+    order by (l.expiry_date is null), l.expiry_date, l.received_at, l.id`);
+  const label: Record<string, string> = { purchase: "Purchase", opening_stock: "Opening stock", stock_adjustment: "Adjustment", stock_transfer: "Transfer", production: "Production", sale_return: "Return" };
+  return rows.map((r) => ({
+    id: Number(r.id), receivedAt: new Date(r.received_at).toISOString(), lotNumber: r.lot_number, expiryDate: r.expiry_date,
+    qty: new Decimal(r.qty).toString(), unitCost: seeCost ? new Decimal(r.unit_cost).toFixed(2) : null,
+    source: r.doc_no ?? (r.doc_type ? label[r.doc_type] ?? r.doc_type : null), docId: r.doc_id == null ? null : Number(r.doc_id), supplier: r.supplier,
+  }));
 }
 
 // ---------- adjustments ----------

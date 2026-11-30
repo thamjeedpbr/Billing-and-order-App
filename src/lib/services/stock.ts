@@ -86,8 +86,11 @@ export async function receiveStock(tx: Tx, m: Common & { type: Extract<MoveType,
  * `layerId` forces a manual batch pick. Throws STOCK error when insufficient unless `allowNegative`.
  * Returns the weighted unit cost of what was consumed.
  */
-export async function issueStock(tx: Tx, m: Common & { type: Extract<MoveType, "sale" | "purchase_return" | "adjustment_out" | "transfer_out" | "production_out">; qty: string | number; layerId?: number | null; /** restrict to these batches (e.g. every receipt layer of a purchase line) */ layerIds?: number[]; allowNegative?: boolean; skipExpired?: boolean; /** serialised units leaving: exactly these serial numbers / IMEIs (qty must match) */ serials?: string[] }) {
+export async function issueStock(tx: Tx, m: Common & { type: Extract<MoveType, "sale" | "purchase_return" | "adjustment_out" | "transfer_out" | "production_out">; qty: string | number; layerId?: number | null; /** restrict to these batches (e.g. every receipt layer of a purchase line) */ layerIds?: number[]; allowNegative?: boolean; skipExpired?: boolean; /** serialised units leaving: exactly these serial numbers / IMEIs (qty must match) */ serials?: string[];
+  /** exact quantities from chosen batches (sale "Select batch"); they must add up to qty and every batch must hold its part */
+  picks?: Array<{ layerId: number; qty: string | number }> }) {
   let need = D(m.qty); if (need.lte(0)) throw new AppError("Quantity must be positive");
+  if (m.picks?.length) return issuePicked(tx, m as Parameters<typeof issuePicked>[1]);
   // sales / production resolve a variant to its main item first (stockTargetsFor); counting it out directly is refused
   if (m.type !== "sale" && m.type !== "production_out") await refuseSharedVariant(tx, m.variationId);
   // named serials pick their own layers (a write-off may take a damaged / lost unit, so the in-stock filter is skipped)
@@ -133,6 +136,44 @@ export async function issueStock(tx: Tx, m: Common & { type: Extract<MoveType, "
   await tx.execute(sql`insert into stock_movements (business_id, location_id, variation_id, product_id, type, quantity, unit_cost, document_id, document_line_id, moved_at, created_by)
     values (${m.businessId}, ${m.locationId}, ${m.variationId}, ${m.productId}, ${m.type}, ${s4(D(m.qty).neg())}, ${s4(unitCost)}, ${m.documentId}, ${m.documentLineId}, ${ts(m.movedAt)}, ${m.createdBy})`);
   await bumpLevel(tx, m, D(m.qty).neg());
+  await syncSerials(tx, { businessId: m.businessId, layerIds: touched, outStatus: SERIAL_OUT_STATUS[m.type], event: SERIAL_OUT_EVENT[m.type], documentId: m.documentId, lineId: m.documentLineId, userId: m.createdBy, at: m.movedAt });
+  await selfCheck(tx, m.businessId, [m]);
+  return { unitCost: s4(unitCost), totalCost: s4(costSum) };
+}
+
+/**
+ * issueStock with the batches named: each pick takes exactly its quantity from its batch (oldest-first is skipped). A
+ * batch that is not this item's, at this location, resalable and in date — or holds less than its part — is refused;
+ * nothing goes below zero here. Serials sold this way follow their layer (syncSerials).
+ */
+async function issuePicked(tx: Tx, m: Common & { type: Extract<MoveType, "sale" | "purchase_return" | "adjustment_out" | "transfer_out" | "production_out">; qty: string | number; skipExpired?: boolean; picks: Array<{ layerId: number; qty: string | number }> }) {
+  const want = new Map<number, Decimal>();
+  for (const p of m.picks) { const q = D(p.qty); if (q.lte(0)) continue; want.set(Number(p.layerId), (want.get(Number(p.layerId)) ?? new Decimal(0)).plus(q)); }
+  const total = [...want.values()].reduce((a, q) => a.plus(q), new Decimal(0));
+  if (!total.eq(D(m.qty))) throw new AppError(`The batches add up to ${s4(total)} but the line is ${s4(D(m.qty))}`, undefined, "STOCK");
+  const ids = [...want.keys()];
+  const layers = await tx.execute<{ id: number; qty_remaining: string; unit_cost: string; expiry_date: string | null; lot_number: string | null; expired: boolean }>(sql`
+    select id, qty_remaining, unit_cost, expiry_date, lot_number, (expiry_date is not null and expiry_date < current_date) as expired from stock_layers
+    where business_id = ${m.businessId} and variation_id = ${m.variationId} and location_id = ${m.locationId} and not not_resalable and id in ${ids}
+    order by received_at, id for update`);
+  let costSum = new Decimal(0);
+  const touched: number[] = [];
+  for (const id of ids) {
+    const l = layers.find((x) => Number(x.id) === id);
+    const take = want.get(id)!;
+    if (!l) throw new AppError("A picked batch is not in stock here any more — pick the batch again", undefined, "STOCK");
+    const name = l.lot_number ?? `#${l.id}`;
+    if (m.skipExpired && l.expired) throw new AppError(`Batch ${name} is past its expiry date — pick another batch`, undefined, "STOCK");
+    if (take.gt(D(l.qty_remaining))) throw new AppError(`Batch ${name} has only ${s4(D(l.qty_remaining))} left`, undefined, "STOCK");
+    await tx.execute(sql`update stock_layers set qty_remaining = qty_remaining - ${s4(take)} where id = ${l.id}`);
+    await tx.execute(sql`insert into stock_layer_allocations (layer_id, document_line_id, quantity, unit_cost) values (${l.id}, ${m.documentLineId}, ${s4(take)}, ${l.unit_cost})`);
+    costSum = costSum.plus(take.mul(l.unit_cost));
+    touched.push(id);
+  }
+  const unitCost = costSum.div(total);
+  await tx.execute(sql`insert into stock_movements (business_id, location_id, variation_id, product_id, type, quantity, unit_cost, document_id, document_line_id, moved_at, created_by)
+    values (${m.businessId}, ${m.locationId}, ${m.variationId}, ${m.productId}, ${m.type}, ${s4(total.neg())}, ${s4(unitCost)}, ${m.documentId}, ${m.documentLineId}, ${ts(m.movedAt)}, ${m.createdBy})`);
+  await bumpLevel(tx, m, total.neg());
   await syncSerials(tx, { businessId: m.businessId, layerIds: touched, outStatus: SERIAL_OUT_STATUS[m.type], event: SERIAL_OUT_EVENT[m.type], documentId: m.documentId, lineId: m.documentLineId, userId: m.createdBy, at: m.movedAt });
   await selfCheck(tx, m.businessId, [m]);
   return { unitCost: s4(unitCost), totalCost: s4(costSum) };
@@ -549,4 +590,44 @@ export async function attachSerialsToStock(tx: Tx, m: { businessId: number; loca
   }
   await selfCheck(tx, m.businessId, [{ variationId: m.variationId, locationId: m.locationId }]);
   return ids;
+}
+
+/**
+ * The batches each line of a document took (still out, returns taken off), for lines whose batches cover the whole
+ * line — editing a billed sale starts from them, so a price fix does not move the sale to other batches. Lines sold
+ * partly below zero, or of cut items (drawn × factor from another product), are left out (they stay on Auto).
+ */
+export async function lineBatchPicks(db: Tx, businessId: number, documentId: number) {
+  const rows = await db.execute<{ line_id: number; layer_id: number; qty: string; line_qty: string }>(sql`
+    select a.document_line_id as line_id, a.layer_id, sum(a.quantity - a.qty_returned) as qty, dl.quantity as line_qty
+    from stock_layer_allocations a join document_lines dl on dl.id = a.document_line_id join documents d on d.id = dl.document_id
+    join stock_layers l on l.id = a.layer_id
+    where dl.document_id = ${documentId} and d.business_id = ${businessId}
+    group by a.document_line_id, a.layer_id, dl.quantity, l.received_at order by a.document_line_id, l.received_at, a.layer_id`);
+  const out = new Map<number, Array<{ layerId: number; qty: string }>>();
+  for (const r of rows) {
+    if (D(r.qty).lte(0)) continue;
+    const k = Number(r.line_id); const list = out.get(k) ?? []; list.push({ layerId: Number(r.layer_id), qty: D(r.qty).toString() }); out.set(k, list);
+  }
+  for (const r of rows) {
+    const list = out.get(Number(r.line_id));
+    if (list && !list.reduce((a, p) => a.plus(p.qty), new Decimal(0)).eq(D(r.line_qty))) out.delete(Number(r.line_id));
+  }
+  return out;
+}
+
+/** Which batches each line of a document took (received date, lot, the bill it came in on, qty) — the sale view lists them. */
+export async function lineBatchesUsed(db: Tx, businessId: number, documentId: number) {
+  const rows = await db.execute<{ line_id: number; received_at: string; lot: string | null; source: string | null; qty: string }>(sql`
+    select a.document_line_id as line_id, l.received_at, l.lot_number as lot, src.doc_no as source, sum(a.quantity) as qty
+    from stock_layer_allocations a join document_lines dl on dl.id = a.document_line_id join documents d on d.id = dl.document_id
+    join stock_layers l on l.id = a.layer_id left join documents src on src.id = l.source_document_id
+    where dl.document_id = ${documentId} and d.business_id = ${businessId}
+    group by a.document_line_id, l.id, l.received_at, l.lot_number, src.doc_no order by a.document_line_id, l.received_at, l.id`);
+  const out = new Map<number, Array<{ receivedAt: string; lot: string | null; source: string | null; qty: string }>>();
+  for (const r of rows) {
+    const k = Number(r.line_id); const list = out.get(k) ?? [];
+    list.push({ receivedAt: new Date(r.received_at).toISOString(), lot: r.lot, source: r.source, qty: D(r.qty).toString() }); out.set(k, list);
+  }
+  return out;
 }

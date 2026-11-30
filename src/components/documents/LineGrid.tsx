@@ -1,5 +1,5 @@
 "use client";
-import { useLayoutEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import { scanLineAction, searchVariationsAction } from "@/lib/services/purchases";
 import type { LineScan } from "@/lib/services/line-scan";
@@ -17,6 +17,8 @@ import { useTimeZone } from "@/components/phone/CountryContext";
 import { UnitPicker } from "@/components/inventory/UnitPicker";
 import { unitsForSaleAction } from "@/lib/services/serial-actions";
 import { serialNote } from "@/lib/serials";
+import { saleBatches, type SaleBatch } from "@/lib/services/inventory";
+import { BatchSelect } from "@/components/inventory/BatchSelect";
 
 /**
  * Excel-style line entry for sale and purchase forms (SherAcc-style): every row is typed into directly.
@@ -30,7 +32,9 @@ import { serialNote } from "@/lib/serials";
 export type LineGridCols = { unitPrice: boolean; taxMode: boolean; discount: boolean; tax: boolean; sellInc?: boolean };
 type Col = "item" | "qty" | "rate" | "mode" | "dtype" | "dval" | "tax" | "sell";
 
-export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId, priceGroups = [], makeLine, makeCustom, autoFocus, error, locationId = null, priceGroupId = null, lockPrice = false, canAddProduct = false }: {
+export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId, priceGroups = [], makeLine, makeCustom, autoFocus, error, locationId = null, priceGroupId = null, lockPrice = false, canAddProduct = false, batchPick = null }: {
+  /** sale + sale.choose_batch: lines of an item with 2+ batches here get "Select batch"; `docId` = the billed invoice being edited */
+  batchPick?: { docId: number | null } | null;
   /** purchase + product.create: a scanned barcode no item has offers "Add new product" (QuickProductModal) */
   canAddProduct?: boolean;
   /** the rate shows but can't be typed over (no edit-price permission) */
@@ -51,6 +55,22 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
   priceGroupId?: number | null;
 }) {
   const [pickFor, setPickFor] = useState<string | null>(null);
+  const [batchFor, setBatchFor] = useState<string | null>(null);
+  const tz = useTimeZone();
+  // batches per item at this shop (variationId:locationId), fetched once per item so the chip shows only when there is a choice
+  const [batchInfo, setBatchInfo] = useState<Record<string, SaleBatch[]>>({});
+  const batchKey = (vid: number) => `${vid}:${locationId}`;
+  const canBatch = (l: EditLine) => kind === "sale" && !!batchPick && !!locationId && l.variationId > 0 && !l.isCustom && !l.serialised && !l.sku.startsWith("CUSTOM");
+  const want = [...new Set(lines.filter(canBatch).map((l) => l.variationId))].filter((vid) => !(batchKey(vid) in batchInfo)).join(",");
+  useEffect(() => {
+    if (!want || !locationId) return;
+    let on = true;
+    for (const vid of want.split(",").map(Number)) {
+      saleBatches(vid, locationId, batchPick?.docId ?? null).then((r) => { if (on) setBatchInfo((m) => ({ ...m, [`${vid}:${locationId}`]: r })); }).catch(() => {});
+    }
+    return () => { on = false; };
+  }, [want, locationId, batchPick?.docId]);
+  const batching = batchFor ? lines.find((l) => l.key === batchFor) ?? null : null;
   const [newCode, setNewCode] = useState<string | null>(null);
   // a product barcode (digits only, EAN-8 … GTIN-14 long) that no item has: add the product from it
   const offerNew = kind === "purchase" && canAddProduct;
@@ -63,7 +83,8 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
   const grid = useGridNav(table, {
     cols: order.length, rows: lines.length + 1,
     onDeleteRow: (i) => { if (i < lines.length) setLines((ls) => ls.filter((_, j) => j !== i)); },
-    onDuplicateRow: (i) => { if (i < lines.length) setLines((ls) => [...ls.slice(0, i + 1), { ...ls[i]!, key: `${ls[i]!.key}-copy-${Date.now()}` }, ...ls.slice(i + 1)]); },
+    // a copy starts on Auto: the same picked batches twice would take them twice
+    onDuplicateRow: (i) => { if (i < lines.length) setLines((ls) => [...ls.slice(0, i + 1), { ...ls[i]!, key: `${ls[i]!.key}-copy-${Date.now()}`, batches: [] }, ...ls.slice(i + 1)]); },
   });
 
   const set = (k: string, patch: Partial<EditLine>) => setLines((ls) => ls.map((l) => (l.key === k ? { ...l, ...patch } : l)));
@@ -170,6 +191,7 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
                     <input type="hidden" name={`lines[${i}].taxCategoryId`} value={l.taxCategoryId} />
                     {kind === "purchase" && <input type="hidden" name={`lines[${i}].sellPriceInc`} value={l.sellPriceInc} />}
                     {kind === "sale" && l.serialised && <input type="hidden" name={`lines[${i}].serials`} value={(l.serials ?? []).join("\n")} />}
+                    {kind === "sale" && !!l.batches?.length && <input type="hidden" name={`lines[${i}].batches`} value={JSON.stringify(l.batches)} />}
                   </td>
                   <td>
                     <div className="relative">
@@ -193,10 +215,16 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
                         {l.serials?.length ? serialNote(l.serials) : "Which unit? Pick the IMEI / serial"}{(l.serials?.length ?? 0) !== Number(l.quantity) ? ` (${l.serials?.length ?? 0} of ${l.quantity})` : ""}
                       </button>
                     )}
+                    {canBatch(l) && ((batchInfo[batchKey(l.variationId)]?.length ?? 0) > 1 || !!l.batches?.length) && (
+                      <button type="button" onClick={() => setBatchFor(l.key)}
+                        className={`mx-2 mb-1 block max-w-full truncate rounded border px-2 py-0.5 text-left text-[11.5px] ${l.batches?.length ? "border-brand bg-brand-soft text-accent-2" : "border-line text-ink-soft hover:bg-zebra"}`}>
+                        {l.batches?.length ? `Batch: ${batchNote(l.batches, batchInfo[batchKey(l.variationId)] ?? [], tz)}` : "Batch: Auto (oldest first) · Select batch"}
+                      </button>
+                    )}
                   </td>
                   <td>
                     <div className="flex items-center">
-                      <input {...gridCell(i, c("qty"))} value={l.quantity} onChange={(e) => set(l.key, { quantity: e.target.value })} onFocus={(e) => e.currentTarget.select()} inputMode="decimal" className={num} aria-label={`Line ${i + 1} quantity`} />
+                      <input {...gridCell(i, c("qty"))} value={l.quantity} onChange={(e) => set(l.key, { quantity: e.target.value, ...(l.batches?.length ? { batches: [] } : {}) })} onFocus={(e) => e.currentTarget.select()} inputMode="decimal" className={num} aria-label={`Line ${i + 1} quantity`} />
                       {l.unit && <span className="shrink-0 pr-2 text-[11px] uppercase text-ink-soft">{l.unit}</span>}
                     </div>
                   </td>
@@ -278,6 +306,13 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
           load={(q) => unitsForSaleAction(picking.variationId, locationId, q)} confirmLabel="Use"
           onPick={(units) => { set(picking.key, { serials: units.map((u) => u.serialNumber), quantity: String(units.length) }); setPickFor(null); }}
           onClose={() => setPickFor(null)} />
+      )}
+      {batching && locationId && (
+        <BatchSelect title={`Select batch · ${batching.name}`} lineQty={batching.quantity} unit={batching.unit} initial={batching.batches ?? []}
+          load={async () => { const r = await saleBatches(batching.variationId, locationId, batchPick?.docId ?? null); setBatchInfo((m) => ({ ...m, [batchKey(batching.variationId)]: r })); return r; }}
+          onSave={(picks, total) => { set(batching.key, { batches: picks, quantity: total }); setBatchFor(null); }}
+          onAuto={() => { set(batching.key, { batches: [] }); setBatchFor(null); }}
+          onClose={() => setBatchFor(null)} />
       )}
     </div>
   );
@@ -376,4 +411,9 @@ function LineNote({ value, onChange, meta }: { value: string; onChange: (v: stri
       )}
     </div>
   );
+}
+
+/** "Received 10 Nov × 100 · 01 Dec × 50" for the line's picked batches. */
+function batchNote(picks: Array<{ layerId: number; qty: string }>, batches: SaleBatch[], tz: string) {
+  return picks.map((p) => { const b = batches.find((x) => x.id === p.layerId); return `${b ? (b.lotNumber ?? fmtDate(b.receivedAt, tz)) : `#${p.layerId}`} × ${Number(p.qty)}`; }).join(" · ");
 }

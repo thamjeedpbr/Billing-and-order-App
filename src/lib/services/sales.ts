@@ -273,6 +273,8 @@ export async function saleFormAction(
       discountValue: Number(l.discountValue || 0),
       taxCategoryId: l.taxCategoryId && l.taxCategoryId !== "" ? Number(l.taxCategoryId) : null,
       layerId: null,
+      // "Select batch" (LineGrid): JSON [{layerId, qty}] in a hidden field; empty = oldest first
+      batches: parseBatches(l.batches),
       note: l.note ? String(l.note).trim() : null,
       // "Which unit?" on the line (LineGrid): one IMEI / serial per line of the hidden field
       serials: l.serials ? parseSerialList(String(l.serials)) : undefined,
@@ -316,6 +318,15 @@ export async function saleFormAction(
 
 // ---------- queries ----------
 /** Same visibility as listSales: own location(s); billed sales of others need sale.view_all (parked bills are shared at the counter). */
+/** The line's "Select batch" hidden field: [{layerId, qty}] picks; anything unreadable counts as none (oldest first). */
+function parseBatches(v: unknown): Array<{ layerId: number; qty: number }> {
+  if (!v) return [];
+  try {
+    const a = JSON.parse(String(v)) as Array<{ layerId?: unknown; qty?: unknown }>;
+    return Array.isArray(a) ? a.map((p) => ({ layerId: Number(p.layerId), qty: Number(p.qty) })).filter((p) => Number.isInteger(p.layerId) && p.layerId > 0 && p.qty > 0) : [];
+  } catch { return []; }
+}
+
 function canSeeSale(session: Session, d: { locationId: number | null; createdBy: number; status: string }) {
   if (d.locationId != null && !can(session, "location.access_all") && !session.locationIds.includes(d.locationId)) return false;
   return d.status === "draft" || can(session, "sale.view_all") || d.createdBy === session.user.id;

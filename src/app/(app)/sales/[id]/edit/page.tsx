@@ -7,6 +7,8 @@ import { finalEditable } from "@/lib/sale-rules";
 import { getSale } from "@/lib/services/sales";
 import { saleFormOptions } from "@/lib/services/sale-options";
 import { SaleForm, type SaleInitial } from "@/components/sales/SaleForm";
+import { getDb } from "@/lib/db/client";
+import { lineBatchPicks } from "@/lib/services/stock";
 
 export default async function EditSalePage({ params }: { params: Promise<{ id: string }> }) {
   const session = await requirePermission("sale.view_own");
@@ -19,6 +21,8 @@ export default async function EditSalePage({ params }: { params: Promise<{ id: s
   // A billed invoice opens in edit mode only when editFinalSaleTx would accept it; otherwise back to the invoice.
   if (sale.status === "final" && !finalEditable(sale, session.business!.transactionEditDays ?? 30)) redirect(`/sales/${sale.id}`);
 
+  // a bill whose batches were chosen by hand keeps them (shown on the line, sent back on save) unless the line's qty changes
+  const picks = sale.status === "final" && can(session, "sale.choose_batch") && (sale.meta as { batchPicked?: boolean } | null)?.batchPicked ? await lineBatchPicks(await getDb(), session.business!.id, sale.id) : new Map<number, Array<{ layerId: number; qty: string }>>();
   const initial: SaleInitial = {
     id: sale.id,
     subType: sale.subType,
@@ -54,6 +58,7 @@ export default async function EditSalePage({ params }: { params: Promise<{ id: s
       trackExpiry: false,
       serialised: !!r.serialised,
       serials: r.l.serialNumbers ?? [],
+      batches: r.serialised ? [] : picks.get(r.l.id) ?? [],
     })),
   };
 

@@ -37,6 +37,8 @@ const lineSchema = z.object({
   unitPrice: num.pipe(z.number().min(0)), priceMode: z.enum(["inclusive", "exclusive"]).default("inclusive"),
   discountType: z.enum(["fixed", "percentage"]).nullable().default(null), discountValue: num.pipe(z.number().min(0)).default(0),
   taxCategoryId: optInt, layerId: optInt,
+  /** "Select batch" on the normal sale screen: exact quantities from chosen batches (empty = oldest first). */
+  batches: z.array(z.object({ layerId: z.coerce.number().int(), qty: z.coerce.number().positive() })).max(50).optional(),
   serials: serialsField,
   description: z.string().trim().nullable().default(null),
   name: z.string().trim().nullable().default(null),
@@ -324,13 +326,24 @@ async function postStock(tx: Tx, session: Session, docId: number, lineIds: numbe
     const target = targets.get(l.variationId); if (!target) continue;
     const own = target.own; // a batch picked on the line belongs to this product (its own or its main item's stock)
     if (own && target.factor.eq(1) && tracked.has(target.productId) && !input.lines[i]?.serials?.length) throw new AppError(`${target.name}: pick the serial / IMEI of each unit sold`, undefined, "STOCK");
+    // picked batches: only on the item's own stock, one for one (a cut item draws × factor from another product), never with serials
+    const picks = own && target.factor.eq(1) && !input.lines[i]?.serials?.length ? (input.lines[i]?.batches ?? []) : [];
+    if (picks.length) {
+      if (!can(session, "sale.choose_batch")) throw new AppError("You need permission: sale.choose_batch", undefined, "STOCK");
+      const sum = picks.reduce((a, p) => a.plus(p.qty), new Decimal(0));
+      if (!sum.eq(new Decimal(l.quantity))) throw new AppError(`${target.name}: the batches add up to ${sum.toString()}, the line is ${new Decimal(l.quantity).toString()} — select the batches again`, undefined, "STOCK");
+    }
     await issueStock(tx, { businessId: bid, locationId: input.locationId, variationId: target.variationId, productId: target.productId, type: "sale", qty: new Decimal(l.quantity).mul(target.factor).toDecimalPlaces(4).toString(), layerId: own ? input.lines[i]?.layerId ?? null : null, documentId: docId, documentLineId: lineIds[i]!, movedAt: at, createdBy: session.user.id, allowNegative, skipExpired: true,
       // serialised units (IMEIs) leave by number; only on the item's own stock — a cut-to-order item has none
-      serials: own && target.factor.eq(1) ? input.lines[i]?.serials : undefined });
+      serials: own && target.factor.eq(1) ? input.lines[i]?.serials : undefined,
+      picks: picks.length ? picks : undefined });
     const serials = own && target.factor.eq(1) && input.lines[i]?.serials?.length ? input.lines[i]!.serials!.map(normaliseSerial) : null;
     await tx.update(s.documentLines).set({ ...(await lotsForLine(tx, lineIds[i]!)), note: l.note ?? null, ...(serials ? { serialNumbers: serials } : {}) }).where(eq(s.documentLines.id, lineIds[i]!));
     if (allowNegative) belowZero.add(`${target.variationId}:${target.name}`);
   }
+  // a bill whose batches were chosen by hand says so: its view lists them and an edit keeps them (otherwise Auto again)
+  const picked = input.lines.some((l, i) => !!l.batches?.length && targets.get(lines[i]!.variationId)?.own);
+  await tx.execute(sql`update documents set meta = coalesce(meta, '{}'::jsonb) || jsonb_build_object('batchPicked', ${picked}::boolean) where id = ${docId} and (meta->>'batchPicked' is not null or ${picked}::boolean)`);
   // overselling is allowed, but the person billing should hear that stock is now short (shown after the save)
   const warnings: string[] = [];
   for (const key of belowZero) {
