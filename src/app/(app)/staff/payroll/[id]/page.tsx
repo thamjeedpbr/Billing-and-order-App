@@ -32,7 +32,8 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
       {run.status === "draft" && <p className="mb-2 text-[12.5px] text-ink-soft">Type days or hours (daily and hourly pay), unpaid days, overtime and the advance to set off — the money is worked out again. Click a name to see how.</p>}
       <RunGrid runId={run.id} status={run.status} runNo={run.runNo} period={period} payDate={run.payDate} sym={session.business!.currencySymbol}
         lines={r.lines.map((l) => ({ id: l.id, userId: l.userId, name: l.name, code: l.code, mobile: l.mobile, basis: l.basis, rate: l.rate, units: l.units, unpaidDays: l.unpaidDays, overtimeHours: l.overtimeHours, typed: l.typed, attendance: l.attendance,
-          gross: l.gross, deductions: l.deductions, advanceRecovery: l.advanceRecovery, net: l.net, breakdown: l.breakdown, docNo: l.docNo, paid: l.paid, due: l.due, notes: l.notes }))}
+          gross: l.gross, deductions: l.deductions, statutory: l.statutory, employer: l.employer, advanceRecovery: l.advanceRecovery, net: l.net, breakdown: l.breakdown, docNo: l.docNo, paid: l.paid, due: l.due, notes: l.notes }))}
+        rules={r.rules}
         totals={r.totals} canEdit={can(session, "hrm.payroll.create")} canApprove={can(session, "hrm.payroll.approve")} canPay={canPay}
         pay={opts && { methods: opts.methods, accounts: opts.accounts }} bank={bank} />
     </div>

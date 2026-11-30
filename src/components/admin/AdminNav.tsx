@@ -13,6 +13,7 @@ const MENU: Entry[] = [
     { href: "/admin/businesses", label: "Businesses", hint: "Every business, its plan and payments", count: true },
     { href: "/admin/plans", label: "Plans", hint: "What each plan includes and costs" },
     { href: "/admin/payments", label: "Payments", hint: "Payments recorded by hand" },
+    { href: "/admin/payroll-rules", label: "Payroll rules", hint: "Standard PF, ESI, GOSI … by country" },
   ] },
   { label: "Devices & connections", items: [
     { href: "/admin/pcs", label: "PCs & keys", hint: "Desktop PCs and activation keys" },

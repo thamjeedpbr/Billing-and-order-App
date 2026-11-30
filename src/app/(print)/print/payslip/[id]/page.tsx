@@ -17,8 +17,10 @@ export default async function PayslipPrint({ params }: { params: Promise<{ id: s
   const b = session.business!; const tz = b.timeZone; const sym = b.currencySymbol;
   const { line, run, person } = p;
   const month = run.cycle === "monthly" && run.periodFrom.endsWith("-01") ? new Date(`${run.periodFrom}T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }) : null;
-  const earn = line.breakdown.filter((x) => ["basic", "allowance", "overtime", "earning"].includes(x.type));
-  const less = line.breakdown.filter((x) => x.type === "deduction" || x.type === "unpaid_leave");
+  const earn = line.breakdown.filter((x) => ["basic", "allowance", "overtime", "earning", "ctc"].includes(x.type));
+  const less = line.breakdown.filter((x) => x.type === "deduction" || x.type === "unpaid_leave" || x.type === "statutory");
+  // deduction rules: what the business pays on top (not taken from their pay)
+  const ontop = line.breakdown.filter((x) => x.type === "employer");
   const adv = Number(line.advanceRecovery);
   const row = (name: string, amount: string | number, minus = false) => (
     <tr className="border-b border-gray-200"><td className="py-1">{name}</td><td className="py-1 text-right tabular-nums">{minus ? "− " : ""}{num2(Math.abs(Number(amount)))}</td></tr>
@@ -39,14 +41,20 @@ export default async function PayslipPrint({ params }: { params: Promise<{ id: s
       </tbody></table>
       <table className="w-full border-collapse">
         <thead><tr className="border-b border-black text-left"><th className="py-1">Earnings</th><th className="py-1 text-right">{sym}</th></tr></thead>
-        <tbody>{earn.map((x, i) => <Fragment key={i}>{row(x.note ? `${x.name} (${x.note})` : x.name, x.amount)}</Fragment>)}</tbody>
+        <tbody>{earn.map((x, i) => <Fragment key={i}>{row(x.note ? `${x.name} (${x.note})` : x.name, x.amount, Number(x.amount) < 0)}</Fragment>)}</tbody>
         <tbody><tr className="font-semibold"><td className="py-1">Gross pay</td><td className="py-1 text-right tabular-nums">{num2(Number(line.gross) - less.filter((x) => x.type === "unpaid_leave").reduce((a, x) => a + Number(x.amount), 0))}</td></tr></tbody>
         {(less.length > 0 || adv > 0) && <>
           <thead><tr className="border-b border-black text-left"><th className="pt-3 pb-1">Deductions</th><th /></tr></thead>
-          <tbody>{less.map((x, i) => <Fragment key={i}>{row(x.name, x.amount, true)}</Fragment>)}{adv > 0 && row("Advance set off", adv, true)}</tbody>
+          <tbody>{less.map((x, i) => <Fragment key={i}>{row(x.type === "statutory" && x.note ? `${x.name} (${x.note})` : x.name, x.amount, true)}</Fragment>)}{adv > 0 && row("Advance set off", adv, true)}</tbody>
         </>}
         <tfoot><tr className="border-t-2 border-black text-[14px] font-bold"><td className="py-1.5">Net pay</td><td className="py-1.5 text-right tabular-nums">{sym}{num2(line.net)}</td></tr></tfoot>
       </table>
+      {ontop.length > 0 && (
+        <table className="mt-4 w-full border-collapse text-[12px]">
+          <thead><tr className="border-b border-gray-400 text-left"><th className="py-1 font-semibold">Paid by the business on top <span className="font-normal text-gray-600">(not taken from your pay)</span></th><th /></tr></thead>
+          <tbody>{ontop.map((x, i) => <Fragment key={i}>{row(x.note ? `${x.name} (${x.note})` : x.name, x.amount)}</Fragment>)}</tbody>
+        </table>
+      )}
       <p className="mt-3 text-[11.5px] text-gray-700">Paid {sym}{num2(p.paidOut)}{Number(p.balance) > 0 ? ` · still to pay ${sym}${num2(p.balance)}` : ""}</p>
       <div className="mt-12 grid grid-cols-2 gap-10 text-[11px]"><div className="border-t border-gray-400 pt-1">Received by</div><div className="border-t border-gray-400 pt-1 text-right">For {b.name}</div></div>
       <AutoPrint />

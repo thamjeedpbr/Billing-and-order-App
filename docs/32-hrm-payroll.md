@@ -301,6 +301,66 @@ Picking a salary head in Add expense, or the Salary due button on the Expenses l
 
 Paying is a one-person payroll run, approved and paid in one transaction. It shows on the payslips and in Payroll, and no run, Salary due or Post salaries pays those days again. Mock-up: docs/mockups/hrm-salary-due.html.
 
+### 7.6 Deduction rules and Government dues — built
+
+Mock-up: docs/mockups/hrm-deductions.html. One list of rules for the whole business (HR settings › Deduction rules);
+every payroll run applies each rule to everyone it fits. Code: `lib/deduction-calc.ts` (pure, tested),
+`lib/deduction-presets.ts` (starter rule → business rule, tested), `services/deductions.ts`,
+`services/deduction-starters.ts` (super admin), posting in `services/payroll.ts` `approveRunTx`.
+
+**A rule** (`hr_deduction_rules`): name and short name (the grid column); what it is **worked out on** (basic after
+unpaid leave, any allowance type, all allowances, overtime, extra earnings — all four = gross); **how**: a percent
+(taken from salary % and business pays on top %), a fixed amount a month (each side), or **slabs** on the base (what is
+taken from salary a month); the base **at least / at most** a month; rounding (nearest, up, exact); **applies only if**
+— nationality is / isn't (codes from the HR profile), gross up to / from a month, location, employment type, months of
+the year; starts / ends; due by (day of the next month); **owed to** (a Provisions & Payables ledger, made with the rule
+if not picked) and the **business share head** (an expense head, made if not picked). Limits and fixed amounts are a
+month's figure, shared out for a run shorter than a month (days ÷ 30.44).
+
+**Country starter rules** (`deduction_starter_rules`, a platform table with no business_id, read from the control
+database). The super admin keeps them in **Super admin › Payroll rules**, a tab per country: + New rule, Edit (the same
+figures as a business rule, without location or dates), Retire / Bring back. Each has a **key** that never changes
+(`in_pf`); a business's copy keeps it in `hr_deduction_rules.preset`. The base can name an allowance by words
+(`named:housing|hra|accommodation|rent`, a word of 3 letters or fewer must stand alone): it becomes the business's
+first allowance type with one of them, or is left out. "Owed on" and "business share head" are names: the business
+gets a ledger / head of that name (found, or made). "Turned on when loaded" off = added turned off (GPSSA).
+A business loads its country's active starter rules the first time the tab opens; "Load … rules again" adds missing or
+deleted ones and puts the starter figures back on the ones it has, keeping on/off and accounts. A change by the super
+admin reaches a business only when it loads again — runs and rules already there don't change. Migration 0068 seeds:
+- India: PF 12% + 12% on basic (+ a DA allowance type if there is one), base at most ₹15,000; ESI 0.75% + 3.25% on
+  gross, only if gross ≤ ₹21,000, rounded up; professional tax as the Karnataka slab (₹200 from ₹25,000 gross).
+- Saudi: GOSI for Saudi nationals 9.75% + 11.75% on basic + housing, base SAR 1,500 – 45,000; GOSI for other
+  nationalities, the business pays 2%. Both owe to "GOSI payable".
+- UAE: GPSSA for UAE nationals (11% + 12.5% on basic + housing), added turned off. Other countries: none until the
+  super admin adds them.
+
+**Gross or CTC** (`businesses.settings.hrPay.salaryIs`, default gross): with CTC the business share comes out of the
+typed salary first (a `ctc` part), gross = salary − business share, and gross conditions are checked again on that.
+
+**Per person:** the staff page's *Deductions* card shows each rule on this month's pay, or why it doesn't apply; *Turn off
+for <name>* (`staff_deduction_optouts`, with a reason). Their own deductions (loan, fine) work as before.
+
+**On a run:** each line keeps `statutory` (the part of `deductions` the rules took) and `employer`, and one
+`payroll_line_deductions` row per rule (base, from salary, business share) — Government dues are summed from these.
+Payslip parts: `statutory` (in deductions, with its base), `employer` (shown under "Paid by the business on top", not in
+gross or net). The grid has a column per rule, Other, Business pays and Total cost.
+
+**Posting on approve** (runs approved before this are not changed):
+- the salary expense is gross − their own deductions (as before, but statutory is no longer taken off the cost);
+- a journal Dr their staff ledger, Cr each rule's payable for what the rules took; the expense stores it
+  (`meta.creditJournalId`, `meta.onAccount` = statutory) so only net is left to pay from the run;
+- the business share: one expense per rule per run under its head (Cr Expenses Payable) plus a journal Dr Expenses
+  Payable, Cr the rule's payable, settled the same way;
+- cancelling the run cancels all of them (and their journals).
+
+**Government dues** (`/staff/dues`, `hrm.pay_details`; paying needs `hrm.payroll.pay`): owed per rule per month (the
+month a run's period ends), from approved / paid runs; paid = money paid out of the rule's payable ledger, set against
+the oldest month first; red when past the due day. **Pay** posts a PV out of the payable ledger (Money window row,
+`partyKind: ledger`). **Detail** lists each person (gross, base, from salary, business share) with a CSV to upload by
+hand. Report: Reports › Staff & HR › *Government deductions*.
+
+Not here: income tax on salary (TDS), filing returns on government portals, state slabs other than Karnataka.
+
 ## 8. Attendance and leave (phase H3) — built
 
 Mock-up: `docs/mockups/hrm-attendance-leave.html`. Code: `lib/attendance-calc.ts` (pure rules, tested),
@@ -494,6 +554,7 @@ reduces pay. So §4–§6 and §9 are new here; the rest takes the good ideas an
 | **H2** pay | Pay structure (5 bases, effective-dated), benefits (allowance / entitlement / cover) with uses → expenses, payroll run → salary expenses via staff ledger, advance recovery, Pay all, payslip print + WhatsApp, payroll register report | 1 |
 | **H3** attendance & leave | Attendance grid, leave types / balances / requests, holidays, optional POS clock-in, payroll reads it | 1 |
 | **H4** leaving & extras — built | End of service by country, final settlement (0065); My HR, bank / WPS files, HR reports set, AI connector tools (0066) | 2 |
+| **Deductions** — built | Deduction rules with country presets, gross / CTC, per-person off, posting to payables and the business share, Government dues, report (§7.6) | 0068 |
 
 Each phase updates docs/17-implementation-status.md in its commit, and adds its keys to `auth/permissions.ts` +
 `pnpm db:seed`.

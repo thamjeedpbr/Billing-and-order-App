@@ -80,6 +80,8 @@ const attWords = (a: AttendanceSummary) => [
 export type RunLine = {
   id: number; userId: number; name: string; code: string | null; mobile: string | null; basis: PayBasis; rate: string; units: string; unpaidDays: string; overtimeHours: string;
   gross: string; deductions: string; advanceRecovery: string; net: string; breakdown: PayPart[]; docNo: string | null; paid: boolean; due: string | null; notes: string | null;
+  /** deduction rules: taken from salary (in deductions) and the business share on top */
+  statutory: string; employer: string;
   /** H3: typed on the run (wins over attendance), and what attendance said */
   typed: boolean; attendance: AttendanceSummary | null;
 };
@@ -89,8 +91,10 @@ const typed = (b: PayBasis) => b === "daily" || b === "hourly";
 const clean = (v: string) => String(Number(v));
 
 /** docs/32 §7.3 — a run's grid. Draft: days / hours, unpaid days, overtime and advance typed per row; approved: pay per row or all. */
-export function RunGrid({ runId, status, lines, totals, sym, canEdit, canApprove, canPay, pay, payDate, runNo, period, bank }: {
-  runId: number; status: PayrollStatus; lines: RunLine[]; totals: { gross: string; deductions: string; advance: string; net: string; owed: string }; sym: string;
+export function RunGrid({ runId, status, lines, totals, sym, canEdit, canApprove, canPay, pay, payDate, runNo, period, bank, rules = [] }: {
+  runId: number; status: PayrollStatus; lines: RunLine[]; totals: { gross: string; deductions: string; statutory: string; employer: string; advance: string; net: string; owed: string }; sym: string;
+  /** deduction rules on this run: one column each (their short name) */
+  rules?: Array<{ id: number; label: string }>;
   canEdit: boolean; canApprove: boolean; canPay: boolean; pay: PayMethods | null; payDate: string; runNo: string; period: string;
   /** H4: the Bank file box (approved / paid runs, hrm.payroll.pay) */
   bank?: { settings: HrBankSettings & { format: BankFileFormat }; paperTypes: Array<{ id: number; name: string }> } | null;
@@ -102,6 +106,12 @@ export function RunGrid({ runId, status, lines, totals, sym, canEdit, canApprove
   const [payFor, setPayFor] = useState<number[] | "all" | null>(null);
   const draft = status === "draft";
   const edit = draft && canEdit;
+  const byRule = (l: RunLine, id: number) => l.breakdown.filter((p) => p.type === "statutory" && p.ref === `rule:${id}`).reduce((a, p) => a - Number(p.amount), 0);
+  const other = (l: RunLine) => Number(l.deductions) - Number(l.statutory);
+  const hasRules = rules.length > 0;
+  const hasEmployer = Number(totals.employer) > 0;
+  const ruleTotal = (id: number) => lines.reduce((a, l) => a + byRule(l, id), 0);
+  const dash = (v: number) => (Math.abs(v) > 0.004 ? num2(v) : "—");
 
   const save = (l: RunLine, k: "units" | "unpaidDays" | "overtimeHours" | "advanceRecovery", v: string) => {
     if (clean(v || "0") === clean(l[k])) return;
@@ -155,7 +165,10 @@ export function RunGrid({ runId, status, lines, totals, sym, canEdit, canApprove
         <thead><tr>
           <th>Staff member</th><th>Pay</th>
           {draft ? <><th className="text-right">Days / hours</th><th className="text-right">Unpaid days</th><th className="text-right">Overtime h</th></> : null}
-          <th className="text-right">Gross</th><th className="text-right">Deductions</th><th className="text-right">Advance</th><th className="text-right">Net</th>
+          <th className="text-right">Gross</th>
+          {hasRules ? <>{rules.map((r) => <th key={r.id} className="text-right">{r.label}</th>)}<th className="text-right">Other</th></> : <th className="text-right">Deductions</th>}
+          <th className="text-right">Advance</th><th className="text-right">Net</th>
+          {hasEmployer && <><th className="text-right">Business pays</th><th className="text-right">Total cost</th></>}
           {!draft && <><th>Expense</th><th /></>}<th />
         </tr></thead>
         <tbody>{lines.map((l) => (
@@ -172,9 +185,11 @@ export function RunGrid({ runId, status, lines, totals, sym, canEdit, canApprove
                 <td className="text-right">{cell(l, "overtimeHours")}</td>
               </>}
               <td className="text-right tabular-nums">{num2(l.gross)}</td>
-              <td className="text-right tabular-nums">{Number(l.deductions) ? num2(l.deductions) : "—"}</td>
+              {hasRules ? <>{rules.map((r) => <td key={r.id} className="text-right tabular-nums">{dash(byRule(l, r.id))}</td>)}<td className="text-right tabular-nums">{dash(other(l))}</td></>
+                : <td className="text-right tabular-nums">{Number(l.deductions) ? num2(l.deductions) : "—"}</td>}
               <td className="text-right">{draft ? cell(l, "advanceRecovery") : <span className="tabular-nums">{Number(l.advanceRecovery) ? num2(l.advanceRecovery) : "—"}</span>}</td>
               <td className="text-right font-semibold tabular-nums">{num2(l.net)}</td>
+              {hasEmployer && <><td className="text-right tabular-nums">{dash(Number(l.employer))}</td><td className="text-right tabular-nums">{num2(Number(l.gross) + Number(l.employer))}</td></>}
               {!draft && <>
                 <td className="font-mono text-[12.5px]">{l.docNo ?? "—"}</td>
                 <td>{status === "cancelled" ? null : l.paid || !l.docNo ? <Badge tone="blue">paid</Badge> : <Badge tone="amber">to pay {num2(l.due)}</Badge>}</td>
@@ -190,8 +205,9 @@ export function RunGrid({ runId, status, lines, totals, sym, canEdit, canApprove
               </td>
             </tr>
             {open === l.id && (
-              <tr className="bg-sel/50"><td colSpan={draft ? 10 : 9} className="px-6 py-2 text-[12.5px] text-ink-soft">
-                {l.breakdown.filter((p) => p.type !== "advance").map((p, i) => <span key={i} className="mr-3 whitespace-nowrap">{p.name}{p.note ? ` (${p.note})` : ""} <b className="tabular-nums text-ink">{p.type === "deduction" || p.type === "unpaid_leave" || p.type === "advance" ? "− " : ""}{num2(Math.abs(Number(p.amount)))}</b></span>)}
+              <tr className="bg-sel/50"><td colSpan={(draft ? 10 : 9) + (hasRules ? rules.length : 0) + (hasEmployer ? 2 : 0)} className="px-6 py-2 text-[12.5px] text-ink-soft">
+                {l.breakdown.filter((p) => p.type !== "advance" && p.type !== "employer").map((p, i) => <span key={i} className="mr-3 whitespace-nowrap">{p.name}{p.note ? ` (${p.note})` : ""} <b className="tabular-nums text-ink">{Number(p.amount) < 0 ? "− " : ""}{num2(Math.abs(Number(p.amount)))}</b></span>)}
+                {l.breakdown.some((p) => p.type === "employer") && <span className="mr-3 whitespace-nowrap">Business pays on top: {l.breakdown.filter((p) => p.type === "employer").map((p) => `${p.name} ${num2(p.amount)}`).join(" · ")}</span>}
                 {l.attendance && <span className="mr-3 whitespace-nowrap">Attendance: {attWords(l.attendance)}{l.typed ? " (typed figures used)" : ""}</span>}
                 {Number(l.advanceRecovery) > 0 && <span className="mr-3 whitespace-nowrap">Advance set off <b className="tabular-nums text-ink">− {num2(l.advanceRecovery)}</b></span>}
                 <Link href={`/staff/${l.userId}`} className="font-semibold text-accent hover:underline">Pay &amp; benefits →</Link>
@@ -201,14 +217,17 @@ export function RunGrid({ runId, status, lines, totals, sym, canEdit, canApprove
         ))}</tbody>
         <tfoot><tr className="bg-well font-semibold">
           <td colSpan={draft ? 5 : 2} className="!pl-3">{lines.length} {lines.length === 1 ? "person" : "people"}</td>
-          <td className="text-right tabular-nums">{num2(totals.gross)}</td><td className="text-right tabular-nums">{num2(totals.deductions)}</td><td className="text-right tabular-nums">{num2(totals.advance)}</td><td className="text-right tabular-nums">{num2(totals.net)}</td>
+          <td className="text-right tabular-nums">{num2(totals.gross)}</td>
+          {hasRules ? <>{rules.map((r) => <td key={r.id} className="text-right tabular-nums">{num2(ruleTotal(r.id))}</td>)}<td className="text-right tabular-nums">{num2(Number(totals.deductions) - Number(totals.statutory))}</td></> : <td className="text-right tabular-nums">{num2(totals.deductions)}</td>}
+          <td className="text-right tabular-nums">{num2(totals.advance)}</td><td className="text-right tabular-nums">{num2(totals.net)}</td>
+          {hasEmployer && <><td className="text-right tabular-nums">{num2(totals.employer)}</td><td className="text-right tabular-nums">{num2(Number(totals.gross) + Number(totals.employer))}</td></>}
           {!draft && <td colSpan={2} />}<td />
         </tr></tfoot>
       </table></div>
       {status !== "cancelled" && (
         <div className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2">
           {draft
-            ? <span className="text-[13px] text-ink-soft">Posts <b className="text-ink">{sym}{num2(Number(totals.gross) - Number(totals.deductions))}</b> of salary expense · <b className="text-ink">{sym}{num2(totals.advance)}</b> set off from advances</span>
+            ? <span className="text-[13px] text-ink-soft">Posts <b className="text-ink">{sym}{num2(Number(totals.gross) - Number(totals.deductions) + Number(totals.statutory))}</b> of salary expense{hasEmployer && <> + <b className="text-ink">{sym}{num2(totals.employer)}</b> business share</>}{Number(totals.statutory) + Number(totals.employer) > 0 && <> · <b className="text-ink">{sym}{num2(Number(totals.statutory) + Number(totals.employer))}</b> owed to the government</>} · <b className="text-ink">{sym}{num2(totals.advance)}</b> set off from advances</span>
             : <span className="text-[13px] text-ink-soft">{Number(totals.owed) > 0.005 ? <>Still to pay <b className="text-ink">{sym}{num2(totals.owed)}</b> to {toPay.length} {toPay.length === 1 ? "person" : "people"}</> : "Everyone is paid"}</span>}
           <span className="ml-auto flex gap-2">
             {(draft ? canEdit : canApprove) && <Button variant="secondary" onClick={cancel} disabled={pending}>Cancel run</Button>}

@@ -5,6 +5,8 @@ import { expenseOptions } from "@/lib/services/expenses";
 import { Badge, Card, LinkButton, RecordHeader } from "@/components/ui";
 import { PapersPanel } from "@/components/hrm/PapersPanel";
 import { PayPanel } from "@/components/hrm/PayPanel";
+import { StaffDeductions } from "@/components/hrm/StaffDeductions";
+import { staffDeductions } from "@/lib/services/deductions";
 import { staffPay, payOptions } from "@/lib/services/payroll";
 import { staffLeave, leaveOptions } from "@/lib/services/attendance";
 import { StaffLeaveCard } from "@/components/hrm/Leave";
@@ -30,8 +32,8 @@ export default async function StaffMemberPage({ params }: { params: Promise<{ id
   const markLeave = can(session, "hrm.attendance.manage");
   const settle = can(session, "hrm.payroll.create");
   if (settle) await ensureEosDefaults(session);
-  const [[pay, payOpts], leave, leaveOpts, settlements] = await Promise.all([
-    seePay ? Promise.all([staffPay(session, st.user.id), payOptions(session)]) : Promise.resolve([null, null] as const),
+  const [[pay, payOpts, ded], leave, leaveOpts, settlements] = await Promise.all([
+    seePay ? Promise.all([staffPay(session, st.user.id), payOptions(session), staffDeductions(session, st.user.id)]) : Promise.resolve([null, null, null] as const),
     staffLeave(session, st.user.id),
     markLeave ? leaveOptions(session) : Promise.resolve(null),
     settle ? listSettlements(session, { userId: st.user.id }) : Promise.resolve([]),
@@ -82,6 +84,7 @@ export default async function StaffMemberPage({ params }: { params: Promise<{ id
               categories={payOpts.categories} benefitTypes={payOpts.benefitTypes.map((b) => ({ id: b.id, name: b.name, kind: b.kind, calc: b.calc, everyMonths: b.everyMonths, remindDays: b.remindDays }))}
               fee={fee && { categories: fee.categories, methods: fee.methods, accounts: fee.accounts, locations: fee.locations, defaultLocationId: p?.locationId ?? fee.defaultLocationId, sym: fee.sym }} />
           )}
+          {ded && ded.rules.length > 0 && <StaffDeductions userId={u.id} name={name} data={ded} sym={session.business!.currencySymbol} canEdit={seePay} canSettings={can(session, "hrm.settings")} />}
           <PapersPanel userId={u.id} papers={st.documents.map((x) => ({ ...x, issuedOn: x.issuedOn, expiresOn: x.expiresOn }))} types={o.documentTypes} today={today(session)} canManage={manage}
             fee={fee && { categories: fee.categories, methods: fee.methods, accounts: fee.accounts, locations: fee.locations, defaultLocationId: p?.locationId ?? fee.defaultLocationId, sym: fee.sym }} />
           <Card className="flex flex-col gap-2">
