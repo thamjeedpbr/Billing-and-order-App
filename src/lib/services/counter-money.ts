@@ -150,7 +150,7 @@ export async function counterExpenseHeads(locationId: number): Promise<{ heads: 
   const [heads, [spent]] = await Promise.all([
     db.select({ id: s.expenseCategories.id, name: s.expenseCategories.name }).from(s.expenseCategories)
       .where(and(eq(s.expenseCategories.businessId, bid), isNull(s.expenseCategories.deletedAt), eq(s.expenseCategories.isActive, true)))
-      .orderBy(sql`${used} desc`, s.expenseCategories.name).limit(60),
+      .orderBy(sql`${s.expenseCategories.isFavourite} desc`, sql`${used} desc`, s.expenseCategories.name).limit(60),
     db.select({ v: sql<string>`coalesce(sum(${s.documents.grandTotal}), 0)::text` }).from(s.documents)
       .where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "expense"), sql`${s.documents.status} in ('final', 'approved')`,
         eq(s.documents.locationId, locationId), sql`(${s.documents.docDate} at time zone ${tz})::date = ${today}::date`)),
@@ -170,9 +170,25 @@ export const counterAddExpenseHead = action({
       if (!hit.active) await db.update(s.expenseCategories).set({ isActive: true }).where(eq(s.expenseCategories.id, hit.id));
       return { id: hit.id, name: hit.name };
     }
-    const [row] = await db.insert(s.expenseCategories).values({ businessId: bid, name: input.name }).returning({ id: s.expenseCategories.id, name: s.expenseCategories.name });
+    // a kind added from Add expense is one the shop uses: it gets a button
+    const [row] = await db.insert(s.expenseCategories).values({ businessId: bid, name: input.name, isFavourite: true }).returning({ id: s.expenseCategories.id, name: s.expenseCategories.name });
     revalidatePath("/settings/expense-categories");
     return row!;
+  },
+});
+
+/** Add expense › star: show this kind as a button (or move it back under "More kinds"). */
+export const setExpenseHeadFavourite = action({
+  schema: z.object({ id: z.number().int().positive(), on: z.boolean() }),
+  permission: "expense.categories.manage",
+  run: async (input, session) => {
+    const db = await getDb(); const bid = session.business!.id;
+    const [row] = await db.update(s.expenseCategories).set({ isFavourite: input.on })
+      .where(and(eq(s.expenseCategories.businessId, bid), eq(s.expenseCategories.id, input.id), isNull(s.expenseCategories.deletedAt)))
+      .returning({ id: s.expenseCategories.id });
+    if (!row) throw new AppError("That kind of expense is no longer there.");
+    revalidatePath("/settings/expense-categories"); revalidatePath("/expenses/new");
+    return { id: row.id, on: input.on };
   },
 });
 

@@ -136,6 +136,8 @@ export const expenseCategories = pgTable("expense_categories", {
   code: text("code"),
   accountingCode: text("accounting_code"),
   isActive: boolean("is_active").notNull().default(true),
+  /** Shown as a button on Add expense; the rest sit under "More kinds". */
+  isFavourite: boolean("is_favourite").notNull().default(false),
   ...softDelete,
 });
 

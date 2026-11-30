@@ -209,7 +209,7 @@ export async function getExpense(session: Session, id: number) {
 export async function expenseOptions(session: Session) {
   assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
-  const categories = await db.select({ id: s.expenseCategories.id, name: s.expenseCategories.name }).from(s.expenseCategories).where(and(eq(s.expenseCategories.businessId, bid), isNull(s.expenseCategories.deletedAt), eq(s.expenseCategories.isActive, true))).orderBy(s.expenseCategories.name);
+  const categories = await db.select({ id: s.expenseCategories.id, name: s.expenseCategories.name, favourite: s.expenseCategories.isFavourite }).from(s.expenseCategories).where(and(eq(s.expenseCategories.businessId, bid), isNull(s.expenseCategories.deletedAt), eq(s.expenseCategories.isActive, true))).orderBy(s.expenseCategories.name);
   const locs = await db.select({ id: s.locations.id, name: s.locations.name }).from(s.locations).where(and(eq(s.locations.businessId, bid), isNull(s.locations.deletedAt))).orderBy(s.locations.id);
   const { methods, accounts } = await paymentOptions(session); // with kind / default account, as the payment sheet needs
   return { categories, locations: can(session, "location.access_all") ? locs : locs.filter((l) => session.locationIds.includes(l.id)), methods, accounts, defaultLocationId: session.user.defaultLocationId ?? locs[0]?.id ?? null, sym: session.business!.currencySymbol };

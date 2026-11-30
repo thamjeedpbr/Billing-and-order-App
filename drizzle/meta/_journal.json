@@ -470,6 +470,13 @@
       "when": 1795915043471,
       "tag": "0066_hr_bank_routing",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1796001526024,
+      "tag": "0067_expense_favourites",
+      "breakpoints": true
     }
   ]
 }
