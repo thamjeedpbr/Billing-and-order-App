@@ -9,7 +9,7 @@ import { assertServerSession, type Session } from "@/lib/auth/session";
 import { paymentMethodsFor } from "./sale-post";
 import { openRegisterFor } from "./register";
 import { assertMayMove, editWalletEntryTx, walletContact, walletEditSchema, type WalletEditInput } from "./wallet-post";
-import { WALLET_TOP_UP as TOP_UP, WALLET_WITHDRAW as WITHDRAW, walletBalance, walletEntries, type WalletEntry, type WalletSide } from "./customer-balance";
+import { WALLET_TOP_UP as TOP_UP, WALLET_WITHDRAW as WITHDRAW, spendableWallet, walletBalance, walletEntries, walletLocked, type WalletEntry, type WalletSide } from "./customer-balance";
 import { atLocalDate } from "@/lib/dates";
 import { assertOpenPeriod } from "./period-lock";
 import { logEvent } from "@/lib/db/log";
@@ -42,8 +42,11 @@ async function postMove(session: Session, input: z.infer<typeof moveSchema>, kin
     const c = await walletContact(tx, session, input.contactId, input.side);
     const total = input.lines.reduce((a, l) => a.plus(l.amount), new Decimal(0));
     if (kind === "withdraw") {
-      const have = await walletBalance(tx, c.id, input.side);
-      if (total.gt(have.plus(0.005))) throw new AppError(`Only ${have.toFixed(2)} is in the wallet`, "amount");
+      const have = await spendableWallet(tx, c.id, input.side, { lock: true });
+      if (total.gt(have.plus(0.005))) {
+        const locked = input.side === "customer" ? await walletLocked(tx, c.id) : new Decimal(0);
+        throw new AppError(locked.gt(0) ? `Only ${have.toFixed(2)} can be withdrawn — ${locked.toFixed(2)} is locked for investments. Unlock it first.` : `Only ${have.toFixed(2)} is in the wallet`, "amount");
+      }
     }
     await assertAccountsMine(tx, session, input.lines.map((l) => l.accountId));
     const methods = await paymentMethodsFor(tx, bid, input.lines.map((l) => ({ ...l, referenceNo: null, tendered: null })));

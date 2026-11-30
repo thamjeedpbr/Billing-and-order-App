@@ -12,7 +12,8 @@ import { LedgerTable, MoneyBackActions, SettleForm, ShareStatement } from "@/com
 import { WalletCard } from "@/components/contacts/WalletCard";
 import { WalletPanel } from "@/components/contacts/WalletPanel";
 import { walletHistory } from "@/lib/services/wallet";
-import { walletBalance } from "@/lib/services/customer-balance";
+import { walletBalance, walletLocked } from "@/lib/services/customer-balance";
+import { investorOfContact } from "@/lib/services/investors";
 import { ActiveToggle, AutoOpen, ReminderButton, StatementExport } from "@/components/contacts/ContactActions";
 import { fmt } from "@/components/documents/money";
 import { DocCell, PaymentCell } from "@/components/documents/ListCells";
@@ -55,6 +56,8 @@ export default async function ContactDetail({ params, searchParams }: { params: 
     contactInsights(session, c.id, side),
     !c.isDefault ? walletBalance(db, c.id, side).then(Number) : Promise.resolve(0),
   ]);
+  // modules/investments.md: an investor's wallet has a part locked for investments
+  const investor = side === "customer" && !c.isDefault && can(session, "investments.view") ? await investorOfContact(db, session.business!.id, c.id) : null;
   const sym = o.sym; const closing = ledger ? Number(ledger.closing) : 0;
   const link = linker(`/contacts/${c.id}`, { as: side, from: pickedFrom, to, p: all ? "all" : "", view, tab: askedTab }, { view: "summary", as: c.kind === "supplier" ? "supplier" : "customer", tab: "statement" });
   const money = (v: string | number | null) => v == null ? "—" : fmt(v, sym);
@@ -146,7 +149,7 @@ export default async function ContactDetail({ params, searchParams }: { params: 
           {(tab === "sales" || tab === "purchases") && <DocsTable session={session} contactId={c.id} type={tab === "sales" ? "sale" : "purchase"} sym={sym} />}
           {tab === "returns" && <DocsTable session={session} contactId={c.id} type={side === "customer" ? "sale_return" : "purchase_return"} sym={sym} />}
           {tab === "payments" && <PaymentsTable session={session} contactId={c.id} sym={sym} side={side} />}
-          {tab === "wallet" && !c.isDefault && <WalletPanel side={side} contactId={c.id} name={c.displayName} balance={wallet} entries={await walletHistory(session, c.id, side)}
+          {tab === "wallet" && !c.isDefault && <WalletPanel side={side} contactId={c.id} name={c.displayName} balance={wallet} locked={side === "customer" ? Number(await walletLocked(db, c.id)) : 0} entries={await walletHistory(session, c.id, side)}
             methods={o.methods} accounts={o.accounts} sym={sym} canTopUp={canPayDues(session, side === "supplier" ? "out" : "in")} canWithdraw={can(session, "payment.refund")} />}
           {tab === "stock" && <StockTable session={session} contactId={c.id} sym={sym} />}
           {tab === "notes" && <Card><h2>Notes</h2>{c.notes ? <p className="whitespace-pre-wrap text-[13px]">{c.notes}</p> : <p className="text-[12.5px] text-ink-soft">No notes. Add them from Edit.</p>}<p className="mt-3 text-[11.5px] text-ink-soft">Document attachments (ID proof, agreements) need file storage, which is not set up yet.</p></Card>}
@@ -154,6 +157,16 @@ export default async function ContactDetail({ params, searchParams }: { params: 
 
         <div className="flex flex-col gap-3 print:hidden">
           {can(session, "contact.share_statement") && !c.isDefault && <Card><h2 id="share">Share statement</h2><p className="mb-2 text-[12px] text-ink-soft">A read-only link the {side} can open any time — no login needed. Shows their statement and current balance.</p><ShareStatement contactId={c.id} name={c.displayName} mobile={c.mobile} alternate={c.alternateNumber} token={c.publicToken} due={String(closing)} sym={sym} businessName={session.business!.name} /></Card>}
+          {investor && (
+            <Card>
+              <h2>Investor</h2>
+              <dl className="grid grid-cols-[1fr_auto] gap-y-1 text-[12.5px]">
+                <dt className="text-ink-soft">Locked for investments</dt><dd className="text-right font-semibold tabular-nums text-accent-2">{fmt(investor.locked, sym)}</dd>
+                <dt className="text-ink-soft">Free to spend</dt><dd className="text-right tabular-nums">{fmt(Math.max(0, wallet - Number(investor.locked)), sym)}</dd>
+              </dl>
+              <Link href={`/investments/investors/${investor.id}`} className="mt-2 inline-block text-[12.5px] text-brand hover:underline">Open investor →</Link>
+            </Card>
+          )}
           {!c.isDefault && (wallet > 0.005 || Number(ins.heldForThem) > 0.005) && (
             <WalletCard side={side} contactId={c.id} wallet={wallet} credit={Math.max(0, Number(ins.heldForThem) - wallet)} openBills={open.length}
               openDue={open.reduce((a, d) => a + Math.max(0, Number(d.grandTotal) - Number(d.paidTotal)), 0)} sym={sym} canPay={can(session, side === "supplier" ? "purchase.add_payment" : "sale.add_payment")} />

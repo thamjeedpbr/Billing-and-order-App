@@ -23,3 +23,4 @@ export * from "./feedback";
 export * from "./video";
 export * from "./whatsapp";
 export * from "./hrm";
+export * from "./investments";

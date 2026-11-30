@@ -408,3 +408,9 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - **Tests:** `tests/deductions.test.ts` (PF cap, ESI threshold and rounding, slab, GOSI by nationality, opt-out, months, dates, CTC, a short period; DB: approve → journals, business share, dues, pay dues, cancel; the seeded starter rules match and load into a business, and load again puts the figures back).
 - **Not built:** TDS / income tax, filing returns, professional tax slabs for states other than Karnataka.
 - **Not built:** the monthly end-of-service provision journal (left out by decision).
+
+## Investments module, Phase 1 (investors and locking), 2026-11-30 — modules/investments.md
+- Optional module **Investments** (`investments.view` / `.manage` / `.lock`); Investments › Investors list (wallet, locked, free) and an investor page with the wallet panel, Lock / Unlock (an amount or all) and the lock history.
+- Tables `investors` (one per contact, default profit %, active/paused, `locked_amount`) and `investor_entries` (lock / unlock log) — migration 0069.
+- Locked money stays in the customer wallet but every spend path takes only the free part: paying a bill from the wallet, the rental desk, withdrawals / refunds, and editing a top-up below the locked amount. The wallet panel shows the locked part and withdraws up to the free part; the contact page shows an Investor card.
+- Test: `tests/investors.test.ts`. Next: Phase 2 (pay a purchase with investors' money), 3 (profit on sale), 4 (portal and reports).

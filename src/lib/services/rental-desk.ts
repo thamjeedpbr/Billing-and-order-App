@@ -10,7 +10,7 @@ import type { Tx } from "./stock";
 import { paymentMethodsFor } from "./sale-post";
 import { openRegisterFor } from "./register";
 import { assertOpenPeriod } from "./period-lock";
-import { walletBalance, WALLET_TOP_UP } from "./customer-balance";
+import { spendableWallet, walletBalance, WALLET_TOP_UP } from "./customer-balance";
 import { depositsHeld, refundDeposits } from "./shop-common";
 import { syncDocumentCommissions } from "./commissions";
 import { freeUnits, pickFreeUnit } from "./rental-availability";
@@ -142,7 +142,7 @@ export async function owedTx(tx: Tx, bid: number, r: Pick<Rental, "id" | "saleDo
   const billTotal = m.bill && m.bill.status === "draft" ? new Decimal(m.bill.total) : new Decimal(0);
   let advance = over || billFinal ? advLeft : m.bill ? Decimal.max(advLeft.minus(billTotal), 0) : new Decimal(0);
   // an advance is wallet money: never more than the wallet still holds
-  advance = Decimal.min(advance, await walletBalance(tx, r.contactId, "customer"));
+  advance = Decimal.min(advance, await spendableWallet(tx, r.contactId, "customer")); // not the part locked for investments
   const due = new Decimal(m.due ?? 0);
   // before handover (quote / booked) nothing can be charged against the deposit yet, so all of it may go back
   const notStarted = r.status === "draft" || r.status === "confirmed";

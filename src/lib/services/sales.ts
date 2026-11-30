@@ -18,7 +18,7 @@ import { voidOrderTickets } from "./kitchen";
 import { openRegisterFor } from "./register";
 import { cancelSaleTx, paymentMethodsFor, saleSchema, saveSaleTx } from "./sale-post";
 import { notifyLocation } from "@/lib/live";
-import { customerBalanceSql, spendWallet, walletBalance } from "./customer-balance";
+import { customerBalanceSql, spendableWallet, spendWallet, walletBalance } from "./customer-balance";
 import { atLocalDate } from "@/lib/dates";
 import { createSaleReturnTx, saleReturnSchema } from "./return-post";
 import { assertOpenPeriod } from "./period-lock";
@@ -161,7 +161,7 @@ export async function customerWallet(contactId: number): Promise<string> {
   const db = await getDb();
   const [c] = await db.select({ isDefault: s.contacts.isDefault }).from(s.contacts).where(and(eq(s.contacts.id, Number(contactId)), eq(s.contacts.businessId, session.business.id)));
   if (!c || c.isDefault) return "0";
-  return (await walletBalance(db, Number(contactId))).toFixed(2);
+  return (await spendableWallet(db, Number(contactId))).toFixed(2); // what they may spend: less money locked for investments
 }
 
 // ---------- receipt on a network thermal printer (ESC/POS) ----------

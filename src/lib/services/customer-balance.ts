@@ -47,6 +47,25 @@ export async function walletBalance(db: Tx, contactId: number, side: WalletSide 
 }
 
 /**
+ * modules/investments.md: how much of a customer's wallet is locked for investments (0 for anyone who is not an
+ * investor). `lock` takes the investor row's lock, so a spend and a lock on one wallet run one after the other.
+ */
+export async function walletLocked(db: Tx, contactId: number, opts: { lock?: boolean } = {}) {
+  const [r] = await db.execute<{ l: string }>(sql`select locked_amount as l from investors where contact_id = ${contactId} ${opts.lock ? sql`for update` : sql``}`);
+  return new Decimal(r?.l ?? 0);
+}
+
+/**
+ * The wallet the contact may spend or take out: the balance less what is locked for investments (customer side only —
+ * a supplier's wallet is our advance to them). Every "pay from wallet", wallet withdraw and money back uses this.
+ */
+export async function spendableWallet(db: Tx, contactId: number, side: WalletSide = "customer", opts: { lock?: boolean } = {}) {
+  const w = await walletBalance(db, contactId, side);
+  if (side !== "customer") return w;
+  return Decimal.max(w.minus(await walletLocked(db, contactId, opts)), 0);
+}
+
+/**
  * Pay part of a bill (invoice or purchase) from the wallet: set the contact's advance payments against it, oldest
  * first. No new money is recorded (cash / bank books and the register do not change) — only which bill the earlier
  * payment is set against. Capped at the wallet and at what the bill still owes; returns what was applied. The bill
@@ -57,7 +76,8 @@ export async function spendWallet(tx: Tx, contactId: number, docId: number, want
   /** Use these records' own advances first (a repair job's / rental's advance on its own bill), then the oldest. */
   prefer?: { refType: string; refIds: number[] }) {
   const [doc] = await tx.execute<{ due: string }>(sql`select greatest(grand_total - paid_total, 0) as due from documents where id = ${docId} for update`);
-  let left = Decimal.min(new Decimal(want), await walletBalance(tx, contactId, side), new Decimal(doc?.due ?? 0));
+  // never the part locked for investments (modules/investments.md)
+  let left = Decimal.min(new Decimal(want), await spendableWallet(tx, contactId, side, { lock: true }), new Decimal(doc?.due ?? 0));
   const applied = left;
   if (left.lte(0.004)) return new Decimal(0);
   const pays = await tx.execute<{ id: number; free: string }>(sql`
