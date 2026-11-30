@@ -215,15 +215,19 @@ export type PhoneRow = {
   /** the phone's price on the bill, and its share of what the bill has been paid (a bill may hold other things too) */
   soldFor: string | null; collected: string | null; buyerDue: string | null;
 };
-export type PhoneFilter = { from: string | null; to: string | null; q?: string; status?: ReportStatus | null };
+export type PhoneFilter = { from: string | null; to: string | null; q?: string; status?: ReportStatus | null; /** rows to list instead of PHONES_MAX (the CSV asks for more) */ cap?: number };
 
 /**
  * Every used phone bought in the period (all time when `from` / `to` are null), searched by IMEI, model, brand, UD no.,
  * seller or buyer, narrowed by status. Totals: bought and paid to sellers, sold and collected from buyers, what is
  * still due each way. A cancelled buy counts nothing. Buy figures need `view_buy_price`, the seller `view_seller`.
  */
+/** Phones the list shows at once (newest first); the totals cover every phone in the window. */
+const PHONES_MAX = 2000;
+
 export async function phonesReport(db: Tx, session: Session, f: PhoneFilter) {
   const bid = session.business!.id;
+  const cap = f.cap ?? PHONES_MAX;
   const q = (f.q ?? "").trim();
   const like = esc(q); const digits = q.replace(/\D/g, "");
   const seeSeller = can(session, "used_devices.view_seller");
@@ -231,6 +235,11 @@ export async function phonesReport(db: Tx, session: Session, f: PhoneFilter) {
     or (ps.status = 'sold' and sc.is_default is not true and (sc.display_name ilike ${like}${digits.length >= 4 ? sql` or sc.mobile like ${`%${digits}%`}` : sql``}))
     ${seeSeller ? sql`or c.display_name ilike ${like}${digits.length >= 4 ? sql` or c.mobile like ${`%${digits}%`}` : sql``}` : sql``})` : sql``;
   const dated = f.from && f.to ? sql`and ${day(session, sql`d.doc_date`)} between ${f.from}::date and ${f.to}::date` : sql``;
+  const source = sql`
+      from used_device_details u join product_serials ps on ps.id = u.serial_id join documents d on d.id = u.purchase_document_id
+      join products p on p.id = ps.product_id left join brands b on b.id = p.brand_id left join contacts c on c.id = u.seller_contact_id
+      left join document_lines sl on sl.id = ps.sale_line_id and ps.status = 'sold' left join documents sd on sd.id = sl.document_id left join contacts sc on sc.id = sd.contact_id
+     where u.business_id = ${bid} and ps.business_id = ${bid} ${locs(session)} ${dated} ${statusWhere(f.status)} ${search}`;
   const rows = await db.execute<{ serial_id: number; doc_date: string; doc_no: string | null; purchase_id: number; purchase_status: string; brand: string | null; model: string | null; storage: string | null; imei: string; grade: string | null; status: string;
     seller_name: string | null; seller_mobile: string | null; buy_total: string; buy_paid: string; cost: string | null;
     sold_at: string | null; sale_id: number | null; sale_no: string | null; buyer_name: string | null; buyer_mobile: string | null; walk_in: boolean; line_total: string | null; line_exc: string | null; sale_total: string | null; sale_paid: string | null }>(sql`
@@ -238,15 +247,14 @@ export async function phonesReport(db: Tx, session: Session, f: PhoneFilter) {
            c.display_name as seller_name, c.mobile as seller_mobile, d.grand_total::text as buy_total, d.paid_total::text as buy_paid, ps.unit_cost::text as cost,
            case when ps.status = 'sold' then ps.sold_at::text end as sold_at, case when ps.status = 'sold' then sd.id::int end as sale_id, sd.doc_no as sale_no, sc.display_name as buyer_name, sc.mobile as buyer_mobile, coalesce(sc.is_default, true) as walk_in,
            sl.unit_price_inc::text as line_total, sl.unit_price_exc::text as line_exc, sd.grand_total::text as sale_total, sd.paid_total::text as sale_paid
-      from used_device_details u join product_serials ps on ps.id = u.serial_id join documents d on d.id = u.purchase_document_id
-      join products p on p.id = ps.product_id left join brands b on b.id = p.brand_id left join contacts c on c.id = u.seller_contact_id
-      left join document_lines sl on sl.id = ps.sale_line_id and ps.status = 'sold' left join documents sd on sd.id = sl.document_id left join contacts sc on sc.id = sd.contact_id
-     where u.business_id = ${bid} and ps.business_id = ${bid} ${locs(session)} ${dated} ${statusWhere(f.status)} ${search}
-     order by d.doc_date desc, ps.id desc limit 2000`);
+      ${source}
+     order by d.doc_date desc, ps.id desc limit ${cap + 1}`);
   const money = can(session, "used_devices.view_buy_price");
   const zero = () => new Decimal(0);
   const t = { bought: zero(), paid: zero(), sellerDue: zero(), sales: zero(), collected: zero(), buyerDue: zero(), profit: zero(), sold: 0, count: 0 };
-  const out: PhoneRow[] = rows.map((r) => {
+  type Money = { purchase_status: string; buy_total: string; buy_paid: string; cost: string | null; sale_id: number | null; line_total: string | null; line_exc: string | null; sale_total: string | null; sale_paid: string | null };
+  // one phone's money: what was bought and paid to the seller, and — once sold — its share of the bill and of what was collected
+  const figures = (r: Money) => {
     const cancelled = r.purchase_status === "cancelled";
     const buy = cancelled ? zero() : D(r.buy_total), paid = cancelled ? zero() : D(r.buy_paid), sDue = Decimal.max(buy.minus(paid), 0);
     const sold = r.sale_id != null;
@@ -255,8 +263,25 @@ export async function phonesReport(db: Tx, session: Session, f: PhoneFilter) {
     const ratio = sold && D(r.sale_total).gt(0) ? Decimal.min(D(r.sale_paid).div(r.sale_total!), 1) : new Decimal(sold ? 1 : 0);
     const collected = price.mul(ratio).toDecimalPlaces(2), bDue = price.minus(collected);
     const profit = sold && r.cost != null ? D(r.line_exc).minus(r.cost) : null;
-    if (!cancelled) { t.count++; t.bought = t.bought.plus(buy); t.paid = t.paid.plus(paid); t.sellerDue = t.sellerDue.plus(sDue); }
-    if (sold) { t.sold++; t.sales = t.sales.plus(price); t.collected = t.collected.plus(collected); t.buyerDue = t.buyerDue.plus(bDue); if (profit) t.profit = t.profit.plus(profit); }
+    return { cancelled, buy, paid, sDue, sold, price, collected, bDue, profit };
+  };
+  const add = (x: ReturnType<typeof figures>) => {
+    if (!x.cancelled) { t.count++; t.bought = t.bought.plus(x.buy); t.paid = t.paid.plus(x.paid); t.sellerDue = t.sellerDue.plus(x.sDue); }
+    if (x.sold) { t.sold++; t.sales = t.sales.plus(x.price); t.collected = t.collected.plus(x.collected); t.buyerDue = t.buyerDue.plus(x.bDue); if (x.profit) t.profit = t.profit.plus(x.profit); }
+  };
+  // past the cap the list is the newest `cap`, but the totals are every phone: re-read only the money columns
+  const truncated = rows.length > cap; if (truncated) rows.length = cap;
+  let total = rows.length;
+  if (truncated) {
+    const every = await db.execute<Money>(sql`select d.status as purchase_status, d.grand_total::text as buy_total, d.paid_total::text as buy_paid, ps.unit_cost::text as cost,
+           case when ps.status = 'sold' then sd.id::int end as sale_id, sl.unit_price_inc::text as line_total, sl.unit_price_exc::text as line_exc, sd.grand_total::text as sale_total, sd.paid_total::text as sale_paid
+      ${source}`);
+    for (const r of every) add(figures(r));
+    total = every.length;
+  }
+  const out: PhoneRow[] = rows.map((r) => {
+    const x = figures(r); if (!truncated) add(x);
+    const { buy, paid, sDue, sold, price, collected, bDue, profit } = x;
     return {
       serialId: Number(r.serial_id), boughtAt: r.doc_date, docNo: r.doc_no, purchaseId: Number(r.purchase_id), brand: r.brand, model: r.model, storage: r.storage, imei: r.imei, grade: r.grade, status: r.status,
       sellerName: seeSeller ? r.seller_name : null, sellerMobile: seeSeller ? r.seller_mobile : null,
@@ -265,7 +290,7 @@ export async function phonesReport(db: Tx, session: Session, f: PhoneFilter) {
       soldFor: sold ? m2(price) : null, collected: sold ? m2(collected) : null, buyerDue: sold ? m2(bDue) : null,
     };
   });
-  return { rows: out, truncated: rows.length >= 2000, totals: { count: t.count, bought: money ? m2(t.bought) : null, paidToSellers: money ? m2(t.paid) : null, sellerDue: money ? m2(t.sellerDue) : null,
+  return { rows: out, truncated, total, totals: { count: t.count, bought: money ? m2(t.bought) : null, paidToSellers: money ? m2(t.paid) : null, sellerDue: money ? m2(t.sellerDue) : null,
     soldCount: t.sold, sales: m2(t.sales), collectedFromBuyers: m2(t.collected), buyerDue: m2(t.buyerDue), profit: money ? m2(t.profit) : null } };
 }
 

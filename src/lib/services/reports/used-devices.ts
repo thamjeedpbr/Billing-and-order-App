@@ -25,6 +25,6 @@ export const USED_DEVICE_REPORTS: ReportDef[] = [{
   ],
   params: async () => [{ key: "status", label: "Status", any: "All statuses", views: ["phones"], options: (Object.keys(REPORT_STATUSES) as ReportStatus[]).map((k) => ({ value: k, label: REPORT_STATUSES[k] })) }],
   run: async (session, f) => usedReportTable(await getDb(), session, (f.view || "phones") as UsedReportView, {
-    from: f.from || null, to: f.to || null, q: f.q, status: (f.params.status as ReportStatus | undefined) ?? null,
+    from: f.from || null, to: f.to || null, q: f.q, status: (f.params.status as ReportStatus | undefined) ?? null, cap: f.rowCap,
   }),
 }];

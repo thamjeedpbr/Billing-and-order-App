@@ -13,7 +13,7 @@ export const USED_REPORT_VIEWS = { phones: "All phones", dues: "Seller / buyer d
 export type UsedReportView = keyof typeof USED_REPORT_VIEWS;
 /** views that don't use the dates: they show things as they are now */
 export const UNDATED_VIEWS: UsedReportView[] = ["stock", "dues"];
-export type UsedReportFilter = { from: string | null; to: string | null; q: string; status: ReportStatus | null };
+export type UsedReportFilter = { from: string | null; to: string | null; q: string; status: ReportStatus | null; /** phones to list (the CSV asks for more than the screen) */ cap?: number };
 
 const phone = (r: { brand: string | null; model: string | null; storage: string | null }) => [r.brand, r.model, r.storage].filter(Boolean).join(" ") || "—";
 const statusWord = (st: string) => ({ in_stock: "In stock", in_repair: "In repair", sold: "Sold", returned: "Returned to seller", void: "Cancelled", scrapped: "Written off", damaged: "Damaged", lost: "Lost", held: "Kept for a customer" } as Record<string, string>)[st] ?? st;
@@ -23,7 +23,7 @@ export async function usedReportTable(db: Tx, session: Session, view: UsedReport
   // dated views need a window: "all" becomes a very wide one
   const from = f.from ?? "2000-01-01", to = f.to ?? "2999-12-31";
   if (view === "phones") {
-    const r = await phonesReport(db, session, { from: f.from, to: f.to, q: f.q, status: f.status });
+    const r = await phonesReport(db, session, { from: f.from, to: f.to, q: f.q, status: f.status, cap: f.cap });
     return {
       columns: [c("boughtAt", "Bought", "date"), c("docNo", "UD no."), c("phone", "Phone", "text", { href: "_href" }), c("imei", "IMEI", "mono"), c("grade", "Grade"), c("status", "Status"), c("seller", "Seller"), c("sellerMobile", "Seller mobile"),
         c("buyPrice", "Price paid", "money"), c("paidToSeller", "Paid to seller", "money"), c("sellerDue", "Seller due", "money"),
@@ -33,7 +33,7 @@ export async function usedReportTable(db: Tx, session: Session, view: UsedReport
       totals: { buyPrice: r.totals.bought, paidToSeller: r.totals.paidToSellers, sellerDue: r.totals.sellerDue, soldFor: r.totals.sales, collected: r.totals.collectedFromBuyers, buyerDue: r.totals.buyerDue, profit: r.totals.profit },
       kpis: [{ label: "Phones bought", value: String(r.totals.count), kind: "int" }, ...(r.totals.paidToSellers != null ? [{ label: "Paid to sellers", value: r.totals.paidToSellers, tone: "amber" as const }] : []),
         { label: "Phones sold", value: String(r.totals.soldCount), kind: "int" }, { label: "Collected from buyers", value: r.totals.collectedFromBuyers, tone: "green" }],
-      note: [f.status ? `Status: ${REPORT_STATUSES[f.status]}` : "", f.q ? `Search: “${f.q}”` : ""].filter(Boolean).join(" · ") || undefined, truncated: r.truncated,
+      note: [f.status ? `Status: ${REPORT_STATUSES[f.status]}` : "", f.q ? `Search: “${f.q}”` : ""].filter(Boolean).join(" · ") || undefined, truncated: r.truncated, count: r.total,
     };
   }
   if (view === "dues") {
