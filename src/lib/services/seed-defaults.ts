@@ -60,9 +60,11 @@ export async function seedBusinessDefaults(db: Db, businessId: number) {
   await seedTaxPreset(db, businessId);
 
   // Expense categories
-  for (const name of ["Rent", "Salaries & wages", "Electricity", "Transport & fuel", "Packing material", "Marketing", "Bank charges", "Repairs & maintenance", "Staff commission", "Miscellaneous"]) {
+  // the first four are the buttons on Add expense (is_favourite); the rest sit under "More kinds"
+  const favourites = ["Salaries & wages", "Transport & fuel", "Rent", "Food"];
+  for (const name of [...favourites, "Electricity", "Packing material", "Marketing", "Bank charges", "Repairs & maintenance", "Staff commission", "Miscellaneous"]) {
     const exists = await db.query.expenseCategories.findFirst({ where: and(eq(s.expenseCategories.businessId, businessId), eq(s.expenseCategories.name, name)) });
-    if (!exists) await db.insert(s.expenseCategories).values({ businessId, name });
+    if (!exists) await db.insert(s.expenseCategories).values({ businessId, name, isFavourite: favourites.includes(name) });
   }
 
   // Price groups + customer group

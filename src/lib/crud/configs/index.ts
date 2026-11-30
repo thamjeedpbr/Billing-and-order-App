@@ -154,9 +154,9 @@ export const paymentAccounts = simple({
 export const expenseCategories = simple({
   key: "expense-categories", title: "Expense categories", singular: "expense category", table: s.expenseCategories,
   permissions: { view: "expense.view_all", create: "expense.categories.manage", update: "expense.categories.manage", delete: "expense.categories.manage" },
-  fields: [{ name: "name", label: "Name", type: "text", required: true }, { name: "code", label: "Code", type: "text" }, { name: "parentId", label: "Parent", type: "select", options: opts(s.expenseCategories) }, { name: "isActive", label: "Active", type: "checkbox" }],
-  schema: z.object({ name: z.string().trim().min(1), code: z.string().nullable(), parentId: nullableInt, isActive: z.boolean() }),
-  columns: [{ key: "name", label: "Expense category", sub: ["code"] }, { key: "isActive", label: "Status", badge: { yes: "active", no: "inactive", noTone: "red" } }],
+  fields: [{ name: "name", label: "Name", type: "text", required: true }, { name: "code", label: "Code", type: "text" }, { name: "parentId", label: "Parent", type: "select", options: opts(s.expenseCategories) }, { name: "isFavourite", label: "Show as a button on Add expense", type: "checkbox" }, { name: "isActive", label: "Active", type: "checkbox" }],
+  schema: z.object({ name: z.string().trim().min(1), code: z.string().nullable(), parentId: nullableInt, isFavourite: z.boolean(), isActive: z.boolean() }),
+  columns: [{ key: "name", label: "Expense category", sub: ["code"] }, { key: "isFavourite", label: "On Add expense", badge: { yes: "button" } }, { key: "isActive", label: "Status", badge: { yes: "active", no: "inactive", noTone: "red" } }],
   searchColumns: [s.expenseCategories.name],
 });
 

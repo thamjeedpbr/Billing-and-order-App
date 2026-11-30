@@ -2,7 +2,7 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { expenseFormAction, expenseUpdateFormAction } from "@/lib/services/expenses";
-import { counterAddExpenseHead } from "@/lib/services/counter-money";
+import { counterAddExpenseHead, setExpenseHeadFavourite } from "@/lib/services/counter-money";
 import { AsyncSelect } from "@/components/ui/AsyncSelect";
 import type { LookupOption } from "@/lib/lookups";
 import { Alert, Button, Card, Choice, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
@@ -28,7 +28,9 @@ export type ExpenseInitial = { id: number; docNo: string | null; expenseCategory
 const PLAIN_FIELDS = ["locationId", "docDate", "referenceNo", "notes", "paymentRef"] as const;
 export type ExpenseDockState = { amount: string; tax: string; payNow: boolean; categoryId: string; methodId: string; accountId: string; contact: LookupOption | null; forUser: LookupOption | null; fields: Record<string, string> };
 
-type Props = { initial?: ExpenseInitial | null; categories: Opt[]; locations: Opt[]; methods: Method[]; accounts: Opt[]; defaultLocationId: number | null; sym: string; canPay: boolean; /** expense.categories.manage: the "New kind" button */ canAddKind?: boolean;
+/** A kind of expense; `favourite` ones are the buttons, the rest sit under More kinds. */
+type Kind = Opt & { favourite?: boolean };
+type Props = { initial?: ExpenseInitial | null; categories: Kind[]; locations: Opt[]; methods: Method[]; accounts: Opt[]; defaultLocationId: number | null; sym: string; canPay: boolean; /** expense.categories.manage: the "New kind" button */ canAddKind?: boolean;
   /** Staff & HR on and allowed to pay salaries: picking a salary head shows Salary due (docs/32 H2). */
   salaryDue?: boolean;
   /** Drawn inside a quick window (shell/QuickWindows.tsx): no page frame; saving closes the window; it is told when something unsaved is on screen. */
@@ -76,10 +78,26 @@ function ExpenseFormInner({ initial, categories, locations, methods, accounts, d
     try {
       const r = await counterAddExpenseHead({ name });
       if (!r.ok) return toast(r.error.message, "error");
-      setKinds((k) => (k.some((x) => x.id === r.data.id) ? k : [...k, { id: r.data.id, name: r.data.name }].sort((a, b) => a.name.localeCompare(b.name))));
+      setKinds((k) => (k.some((x) => x.id === r.data.id) ? k.map((x) => (x.id === r.data.id ? { ...x, favourite: true } : x)) : [...k, { id: r.data.id, name: r.data.name, favourite: true }].sort((a, b) => a.name.localeCompare(b.name))));
       setCategoryId(String(r.data.id)); setNewKind(null);
     } catch { toast("Could not reach the server. Check the connection and try again.", "error"); }
     finally { setAddingKind(false); }
+  };
+
+  // the buttons are the favourite kinds (all of them while none is marked), plus the one picked; the rest are under More kinds
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [arranging, setArranging] = useState(false); // "Change buttons": a tap moves a kind in or out of the buttons
+  const anyFav = kinds.some((k) => k.favourite);
+  const buttons = arranging ? kinds.filter((k) => k.favourite) : anyFav ? kinds.filter((k) => k.favourite || String(k.id) === categoryId) : kinds;
+  const others = kinds.filter((k) => !buttons.includes(k));
+  const toggleFavourite = async (k: Kind) => {
+    const on = !k.favourite;
+    const flip = (v: boolean) => setKinds((all) => all.map((x) => (x.id === k.id ? { ...x, favourite: v } : x)));
+    flip(on);
+    try {
+      const r = await setExpenseHeadFavourite({ id: k.id, on });
+      if (!r.ok) { flip(!on); toast(r.error.message, "error"); }
+    } catch { flip(!on); toast("Could not reach the server. Check the connection and try again.", "error"); }
   };
 
   // ---- how much, and is it paid ----
@@ -108,6 +126,11 @@ function ExpenseFormInner({ initial, categories, locations, methods, accounts, d
   // a salary / wage head is always paid to a staff member: the picker lists staff only and fills in their salary
   const isSalary = !!kindName && /salar|wage/i.test(kindName);
   const [hint, setHint] = useState<(SalaryHint & { userId: number }) | null>(null);
+  const pick = (c: Kind) => {
+    setCategoryId(String(c.id)); setMoreOpen(false);
+    // a staff member picked before the salary head: work out their salary now
+    if (/salar|wage/i.test(c.name) && !isSalary && forUser && !editing) pickStaff(forUser);
+  };
   const prefilled = useRef<string | null>(null);
   const pickStaff = (o: LookupOption | null) => {
     setForUser(o); setHint(null);
@@ -146,7 +169,7 @@ function ExpenseFormInner({ initial, categories, locations, methods, accounts, d
       {!editing && payNow && <input type="hidden" name="paymentMethodId" value={methodId} />}
       {!editing && payNow && <input type="hidden" name="accountId" value={accountId} />}
       {!editing && salaryMonth && <input type="hidden" name="salaryMonth" value={salaryMonth} />}
-      <Shell backHref={back} title={editing ? `Edit expense${initial.docNo ? ` ${initial.docNo}` : ""}` : "Add expense"} subtitle={editing ? undefined : "Rent, salaries, transport, electricity, tea"} hints={[["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
+      <Shell backHref={back} title={editing ? `Edit expense${initial.docNo ? ` ${initial.docNo}` : ""}` : "Add expense"} subtitle={editing ? undefined : "Salaries, travel, rent, food and more"} hints={[["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
         onMinimise={min.minimise} restored={min.restored}
         side={<>
           <SideSection title="Expense summary">
@@ -197,18 +220,33 @@ function ExpenseFormInner({ initial, categories, locations, methods, accounts, d
         {err && <div className="mb-3 max-w-[720px]"><Alert>{err.message}</Alert></div>}
         <Card className={`flex flex-col gap-5 ${win ? "" : "max-w-[760px]"}`}>
           <section>
-            <h3 className={H}>What was it for?</h3>
+            <div className="mb-2 flex items-baseline justify-between gap-3">
+              <h3 className={`${H} !mb-0`}>What was it for?</h3>
+              {canAddKind && kinds.length > 0 && (
+                <button type="button" onClick={() => { setArranging((a) => !a); setMoreOpen(true); }} className="text-[13px] font-medium text-accent hover:underline">
+                  {arranging ? "Done" : "Change buttons"}
+                </button>
+              )}
+            </div>
+            {arranging && <p className="mb-2 text-[13px] text-ink-soft">Tap a kind to show it as a button (★) or move it under More kinds (☆).</p>}
             {fe.expenseCategoryId && <p className="mb-1.5 text-[13px] text-stop">{fe.expenseCategoryId.join(", ")}</p>}
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4" role="group" aria-label="Kind of expense">
-              {kinds.map((c) => <Choice key={c.id} on={categoryId === String(c.id)} onClick={() => {
-                setCategoryId(String(c.id));
-                // a staff member picked before the salary head: work out their salary now
-                if (/salar|wage/i.test(c.name) && !isSalary && forUser && !editing) pickStaff(forUser);
-              }} className="!h-auto min-h-10 !whitespace-normal py-1 text-center leading-tight">{c.name}</Choice>)}
-              {canAddKind && newKind === null && (
+              {buttons.map((c) => <KindChoice key={c.id} k={c} on={!arranging && categoryId === String(c.id)} arranging={arranging} onClick={() => (arranging ? void toggleFavourite(c) : pick(c))} />)}
+              {!arranging && others.length > 0 && (
+                <Choice on={moreOpen} onClick={() => setMoreOpen((o) => !o)} className="!h-auto min-h-10 py-1">More kinds ({others.length}) {moreOpen ? "▴" : "▾"}</Choice>
+              )}
+              {canAddKind && !arranging && newKind === null && (
                 <button type="button" onClick={() => setNewKind("")} className="min-h-10 rounded-lg border border-dashed border-accent px-2 text-[14px] font-medium text-accent hover:bg-brand-soft max-sm:min-h-11">+ New kind</button>
               )}
             </div>
+            {(moreOpen || arranging) && others.length > 0 && (
+              <div className="mt-2 rounded-lg border border-line-soft bg-[#f4f7fc] p-2">
+                <p className="mb-1.5 px-0.5 text-[12.5px] font-medium text-ink-soft">More kinds</p>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4" role="group" aria-label="More kinds of expense">
+                  {others.map((c) => <KindChoice key={c.id} k={c} on={false} arranging={arranging} onClick={() => (arranging ? void toggleFavourite(c) : pick(c))} />)}
+                </div>
+              </div>
+            )}
             {kinds.length === 0 && !canAddKind && <p className="mt-1 text-[13.5px] text-ink-soft">No kinds of expense are set up yet. Ask the owner to add them under Settings, Expense categories.</p>}
             {newKind !== null && (
               <div className="mt-2 flex gap-2">
@@ -305,5 +343,16 @@ function WindowShell({ side, footer, children }: Parameters<typeof EditorLayout>
         <footer className="border-t border-line p-3">{footer}</footer>
       </aside>
     </div>
+  );
+}
+
+/** One kind of expense as a button; while arranging, its star says whether it is a button (★) or under More kinds (☆). */
+function KindChoice({ k, on, arranging, onClick }: { k: Kind; on: boolean; arranging: boolean; onClick: () => void }) {
+  return (
+    <Choice on={on} onClick={onClick} title={arranging ? (k.favourite ? "Move under More kinds" : "Show as a button") : undefined}
+      className="!h-auto min-h-10 !whitespace-normal py-1 text-center leading-tight">
+      {arranging && <span aria-hidden className={k.favourite ? "text-accent" : "text-ink-soft"}>{k.favourite ? "★" : "☆"}</span>}
+      {k.name}
+    </Choice>
   );
 }

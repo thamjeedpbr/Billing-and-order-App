@@ -1365,6 +1365,16 @@ export const MIGRATIONS: EmbeddedMigration[] = [
   "statements": [
    "ALTER TABLE \"staff_profiles\" ADD COLUMN \"bank_routing\" text;"
   ]
+ },
+ {
+  "tag": "0067_expense_favourites",
+  "when": 1796001526024,
+  "hash": "70589c221a983fcb2e2177858e101c632aea1f7e9cfdcac24607290e47b64600",
+  "statements": [
+   "ALTER TABLE \"expense_categories\" ADD COLUMN \"is_favourite\" boolean DEFAULT false NOT NULL;",
+   "-- default buttons on Add expense: salaries & wages, travel, rent, food\nUPDATE \"expense_categories\" SET \"is_favourite\" = true WHERE \"deleted_at\" IS NULL AND \"is_active\" AND (\n  \"name\" ~* '(\\msalar|\\mwage|\\mrent\\M|\\mtravel|\\mtransport|\\mfood)');",
+   "INSERT INTO \"expense_categories\" (\"business_id\", \"name\", \"is_favourite\")\n  SELECT b.\"id\", 'Food', true FROM \"businesses\" b\n  WHERE NOT EXISTS (SELECT 1 FROM \"expense_categories\" c WHERE c.\"business_id\" = b.\"id\" AND c.\"deleted_at\" IS NULL AND c.\"name\" ~* 'food');"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [
