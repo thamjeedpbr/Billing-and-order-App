@@ -84,7 +84,7 @@ export function StoreSettingsForm({ initial, businessName, locations, timeZone, 
         </fieldset>}>
         <div className="flex max-w-[860px] flex-col gap-3">
           {!canSettings && <Note>Your role can change only the Checkout and Customer account cards.</Note>}
-          {canSettings && !canCheckout && <Note>Your role can't change the Checkout and Customer account cards.</Note>}
+          {canSettings && !canCheckout && <Note>Your role can&apos;t change the Checkout and Customer account cards.</Note>}
           <fieldset disabled={!canSettings} className="contents">
           <Card>
             <h2>Store</h2>

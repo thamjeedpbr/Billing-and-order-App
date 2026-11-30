@@ -44,7 +44,7 @@ export function ProductImportGuide({ open }: { open: boolean }) {
         <h3 className={H}>Options on the page</h3>
         <ul className="list-disc space-y-0.5 pl-5">
           <li><b>Update existing products by SKU</b> — a row whose SKU already belongs to a product updates that product instead of being a problem. Only the cells you fill change; blank cells keep what is there. Unit and name are not needed on these rows. Needs the <i>update products</i> permission.</li>
-          <li><b>Create missing categories and brands</b> — a category or brand name that doesn't exist yet is created (once, even if many rows use it) instead of being a problem.</li>
+          <li><b>Create missing categories and brands</b> — a category or brand name that doesn&apos;t exist yet is created (once, even if many rows use it) instead of being a problem.</li>
           <li><b>Opening stock at</b> — shown when the file has an <code>opening_qty</code> column. Pick the shop / location where that stock is. All opening quantities go in as one opening-stock entry (Inventory › Opening stock). Needs the <i>add opening stock</i> permission.</li>
         </ul>
 
@@ -53,8 +53,8 @@ export function ProductImportGuide({ open }: { open: boolean }) {
           <li>One row = one product. Products with variants (size, colour) or combos are added from <i>Products › New</i>.</li>
           <li>Up to <b>2,000 rows</b> per import, and up to 500 characters in a cell. Split bigger files.</li>
           <li>Units and taxes are never created by the import — add them first under <i>Products › Units</i> and <i>Settings › Taxes</i>. Names match without caring about capital letters.</li>
-          <li>Purchase price is <b>before tax</b>; selling price is <b>with tax</b>. The other two prices and the profit % are worked out from the product's tax.</li>
-          <li>SKU and barcode can't repeat: a repeat inside the file is a problem on the later row; one already used in the shop is a problem unless you are updating that same product.</li>
+          <li>Purchase price is <b>before tax</b>; selling price is <b>with tax</b>. The other two prices and the profit % are worked out from the product&apos;s tax.</li>
+          <li>SKU and barcode can&apos;t repeat: a repeat inside the file is a problem on the later row; one already used in the shop is a problem unless you are updating that same product.</li>
           <li>To keep barcodes like <code>0012345</code> intact, set the column to <i>Text</i> in Excel before typing them.</li>
           <li>To import, you need permission to import and to create products.</li>
         </ul>

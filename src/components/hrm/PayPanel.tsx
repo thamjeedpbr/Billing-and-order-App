@@ -197,7 +197,7 @@ function PayModal({ userId, name, sym, today, last, categories, onClose, onSaved
           </Field>
           <Field label="Expense head" hint="Blank = Salaries & wages"><Select name="salaryCategoryId" defaultValue={last?.salaryCategoryId ?? ""}><option value="">Salaries &amp; wages</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
           <Field label="Hours in a day" error={fe("hoursPerDay")} hint="For hourly pay and overtime"><Input name="hoursPerDay" type="number" step="any" min={1} max={24} defaultValue={fx(last?.hoursPerDay) || "8"} /></Field>
-          <Field label="A month's day is" hint="For joiners, leavers and unpaid days"><Select name="dayRule" defaultValue={last?.dayRule ?? "calendar"}><option value="calendar">The month's real days</option><option value="fixed_30">Always 1/30 of the month</option></Select></Field>
+          <Field label="A month's day is" hint="For joiners, leavers and unpaid days"><Select name="dayRule" defaultValue={last?.dayRule ?? "calendar"}><option value="calendar">The month&apos;s real days</option><option value="fixed_30">Always 1/30 of the month</option></Select></Field>
           <Field label={`Overtime an hour (${sym})`} error={fe("overtimeRate")} hint="Blank = 1.5 × their hour rate"><Input name="overtimeRate" type="number" step="any" min={0} defaultValue={fx(last?.overtimeRate)} /></Field>
           <Field label={`Set off advances, at most a pay (${sym})`} error={fe("advanceRecovery")} hint="Blank = all they owe"><Input name="advanceRecovery" type="number" step="any" min={0} defaultValue={fx(last?.advanceRecovery)} /></Field>
         </div>

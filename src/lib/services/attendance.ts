@@ -251,10 +251,10 @@ export async function leaveBalances(db: Db, bid: number, year: number, userIds: 
   ]);
   const start = `${year}-01-01`;
   const row = (u: number, t: number, y: number) => rows.find((r) => r.userId === u && r.leaveTypeId === t && r.year === y);
-  const use = (u: number, t: number, y: number) => used.find((r) => Number(r.uid) === u && Number(r.tid) === t && Number(r.y) === y);
+  const usedIn = (u: number, t: number, y: number) => used.find((r) => Number(r.uid) === u && Number(r.tid) === t && Number(r.y) === y);
   const out: LeaveBalance[] = [];
   for (const u of userIds) for (const t of types) {
-    const limited = t.daysPerYear != null, own = row(u, t.id, year), prev = row(u, t.id, year - 1), uy = use(u, t.id, year), up = use(u, t.id, year - 1);
+    const limited = t.daysPerYear != null, own = row(u, t.id, year), prev = row(u, t.id, year - 1), uy = usedIn(u, t.id, year), up = usedIn(u, t.id, year - 1);
     const per = Number(t.daysPerYear ?? 0);
     const entitled = own?.entitled != null ? Number(own.entitled) : per;
     let carried = 0;

@@ -27,7 +27,7 @@ export function LocationPicker({ value, onChange, height = 260, near = null }: {
   const pin = useRef<L.Marker | null>(null);
   const lf = useRef<typeof L | null>(null);
   const changeRef = useRef(onChange);
-  changeRef.current = onChange;
+  useEffect(() => { changeRef.current = onChange; });
   const [ready, setReady] = useState(false);
   const [query, setQuery] = useState("");
   const [places, setPlaces] = useState<Place[] | null>(null);
@@ -74,7 +74,7 @@ export function LocationPicker({ value, onChange, height = 260, near = null }: {
     map.current?.setView([p.lat, p.lng], zoom);
   };
 
-  const useHere = async () => {
+  const locateMe = async () => {
     setBusy("locate"); setProblem("");
     const p = await myPosition();
     setBusy("");
@@ -135,7 +135,7 @@ export function LocationPicker({ value, onChange, height = 260, near = null }: {
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5">
-        <Button type="button" variant="secondary" onClick={() => void useHere()} disabled={busy === "locate"}>{busy === "locate" ? "Finding you…" : "◎ Use where I am"}</Button>
+        <Button type="button" variant="secondary" onClick={() => void locateMe()} disabled={busy === "locate"}>{busy === "locate" ? "Finding you…" : "◎ Use where I am"}</Button>
         {value && <a href={mapsViewUrl({ latitude: String(value.lat), longitude: String(value.lng) })} target="_blank" rel="noopener noreferrer" className="inline-flex h-[30px] items-center rounded-md border border-line bg-white px-3 text-[13px] font-semibold hover:bg-zebra">Look in Google Maps</a>}
         <span className="flex-1" />
         {value && <Button type="button" variant="ghost" onClick={() => onChange(null)}>Clear pin</Button>}

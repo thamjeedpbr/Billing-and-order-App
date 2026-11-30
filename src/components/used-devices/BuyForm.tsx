@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Alert, Button, Checkbox, Choice, Field, Input, Select, Textarea } from "@/components/ui";
@@ -123,7 +123,7 @@ export function BuyForm({ settings, locations, defaultLocationId, sym, methods, 
 
   const suggestedGrade = suggestGrade(settings.grades, conditionScore(questions, answers));
   // default asking / minimum price follow the price paid until the user changes them
-  const defaults = useMemo(() => typePrices(Number(price) || 0, settings, dt), [price, settings, dt]);
+  const defaults = typePrices(Number(price) || 0, settings, dt);
   const askingShown = pricesTouched ? asking : Number(price) > 0 ? defaults.asking : "";
   const minShown = pricesTouched ? minPrice : Number(price) > 0 ? defaults.min : "";
 
@@ -140,7 +140,11 @@ export function BuyForm({ settings, locations, defaultLocationId, sym, methods, 
   };
   // trade-in: look the customer up once
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { if (initialMobile) void lookupSeller(initialMobile); }, []);
+  useEffect(() => {
+    if (!initialMobile) return;
+    const t = setTimeout(() => void lookupSeller(initialMobile), 0);
+    return () => clearTimeout(t);
+  }, []);
 
 
   const err = (k: string) => errors[k];

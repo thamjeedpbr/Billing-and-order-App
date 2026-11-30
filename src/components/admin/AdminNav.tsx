@@ -51,7 +51,9 @@ export function AdminNav({ businesses, due, databases = 0 }: { businesses: numbe
     window.addEventListener("mousedown", away);
     return () => { window.removeEventListener("keydown", k); window.removeEventListener("mousedown", away); };
   }, [router, open]);
-  useEffect(() => setOpen(null), [path]);
+  // a new page closes the open menu (adjusted while rendering, not from an effect)
+  const [seenPath, setSeenPath] = useState(path);
+  if (seenPath !== path) { setSeenPath(path); setOpen(null); }
 
   const badges = (i: Item) => i.count && (
     <>
