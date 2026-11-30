@@ -66,8 +66,25 @@ export type StakeRow = Row;
 export const stakesTotal = (rows: Row[]) => rows.reduce((a, r) => a.plus(Number(r.amount) || 0), new Decimal(0));
 
 /**
- * Who puts money in and how much (locked money first, then free), their profit % for this deal, and the account that
- * holds the investors' money. Used by Pay with investors on a saved purchase and by the payment step of Buy stock.
+ * Where the investors' part is paid from: the account their money came into (the server picks the same — the one
+ * holding most of what they put in). null when none of the picked investors' money came in through an account: then
+ * the account is picked by hand.
+ */
+export function heldInFor(rows: Row[], cands: InvestCandidate[] | null): InvestCandidate["heldIn"] {
+  const w = new Map<string, { h: NonNullable<InvestCandidate["heldIn"]>; amount: number }>();
+  for (const r of rows) {
+    const h = cands?.find((c) => c.id === r.investorId)?.heldIn; if (!h) continue;
+    const k = `${h.methodId}:${h.accountId}`;
+    w.set(k, { h, amount: (w.get(k)?.amount ?? 0) + (Number(r.amount) || 0) });
+  }
+  return [...w.values()].sort((a, b) => b.amount - a.amount)[0]?.h ?? null;
+}
+/** The investors' part is ready to pay: someone picked, and an account known (theirs, or picked by hand). */
+export const stakesReady = (rows: Row[], cands: InvestCandidate[] | null, inv: { m: number | null }) => rows.length > 0 && (!!heldInFor(rows, cands) || !!inv.m);
+
+/**
+ * Who puts money in and how much (locked money first, then free) and their profit % for this deal. It is paid from the
+ * account their money came into — picked by hand only when that is not known. Used by Pay with investors on a saved purchase and by the payment step of Buy stock.
  */
 export function InvestorStakes({ cands, rows, setRows, inv, setInv, due, purchaseTotal, methods, accounts, sym, err }: {
   cands: InvestCandidate[] | null; rows: Row[]; setRows: (r: Row[]) => void; inv: { m: number | null; a: number | null }; setInv: (v: { m: number | null; a: number | null }) => void;
@@ -83,6 +100,7 @@ export function InvestorStakes({ cands, rows, setRows, inv, setInv, due, purchas
   };
   const set = (i: number, patch: Partial<Row>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const unused = (cands ?? []).filter((c) => !rows.some((r) => r.investorId === c.id));
+  const held = heldInFor(rows, cands);
   if (cands == null) return <p className="text-[12.5px] text-ink-soft">Loading investors…</p>;
   if (cands.length === 0) return <p className="rounded border border-line-soft bg-zebra px-3 py-2 text-[12.5px] text-ink-soft">No active investor has money to put in. Add funds to an investor&apos;s wallet first.</p>;
   return (<>
@@ -91,7 +109,7 @@ export function InvestorStakes({ cands, rows, setRows, inv, setInv, due, purchas
         return (
           <div key={r.investorId} className="rounded-lg border border-line-soft px-2.5 py-2">
             <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0"><div className="truncate font-medium">{c.name}</div><div className="text-[11px] text-ink-soft">has {fmt(c.available, sym)} · {fmt(c.locked, sym)} locked · {fmt(c.free, sym)} free</div></div>
+              <div className="min-w-0"><div className="truncate font-medium">{c.name}</div><div className="text-[11px] text-ink-soft">has {fmt(c.available, sym)} · {fmt(c.locked, sym)} locked · {fmt(c.free, sym)} free{c.heldIn ? ` · in ${c.heldIn.label}` : ""}</div></div>
               <button type="button" className="text-[12px] text-red-700 hover:underline" onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label={`Remove ${c.name}`}>✕</button>
             </div>
             <div className="mt-1.5 grid grid-cols-[1fr_5.5rem] items-end gap-2">
@@ -109,7 +127,9 @@ export function InvestorStakes({ cands, rows, setRows, inv, setInv, due, purchas
       )}
     </div>
     {err?.stakes && <p className="text-[12px] text-red-700">{err.stakes.join(" ")}</p>}
-    <MoneyFrom label="Investors' money is in" methods={methods} accounts={accounts} methodId={inv.m} accountId={inv.a} onChange={(m, a) => setInv({ m, a })} />
+    {rows.length > 0 && (held
+      ? <p className="text-[12.5px] text-ink-soft">Paid from <b className="text-ink">{held.label}</b> — where their money came in.</p>
+      : <MoneyFrom label="Investors' money is in" methods={methods} accounts={accounts} methodId={inv.m} accountId={inv.a} onChange={(m, a) => setInv({ m, a })} />)}
   </>);
 }
 
@@ -132,7 +152,7 @@ function PayWithInvestorsModal({ purchaseId, docNo, total: purchaseTotal, due, m
 
   const save = () => start(async () => {
     const r = await payPurchaseWithInvestors({
-      purchaseId, paidAt, paymentMethodId: inv.m ?? 0, accountId: inv.a, referenceNo: null, note: note || null,
+      purchaseId, paidAt, paymentMethodId: heldInFor(rows, cands) ? null : inv.m, accountId: heldInFor(rows, cands) ? null : inv.a, referenceNo: null, note: note || null,
       stakes: rows.map((x) => ({ investorId: x.investorId, amount: x.amount, sharePct: x.sharePct })),
       rest: payRest && Number(restAmount) > 0 ? { amount: restAmount, paymentMethodId: rest.m, accountId: rest.a } : null,
     });
@@ -168,7 +188,7 @@ function PayWithInvestorsModal({ purchaseId, docNo, total: purchaseTotal, due, m
         </>)}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button type="button" variant="money" onClick={save} disabled={pending || !rows.length || total.lte(0) || over || !inv.m}>{pending ? "Saving…" : `Pay ${fmt(total.plus(payRest ? Number(restAmount) || 0 : 0).toFixed(2), sym)}`}</Button>
+          <Button type="button" variant="money" onClick={save} disabled={pending || !stakesReady(rows, cands, inv) || total.lte(0) || over}>{pending ? "Saving…" : `Pay ${fmt(total.plus(payRest ? Number(restAmount) || 0 : 0).toFixed(2), sym)}`}</Button>
         </div>
       </div>
     </Modal>

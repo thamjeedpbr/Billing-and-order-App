@@ -84,7 +84,10 @@ run("investments portal", () => {
         await sell(sugar.v, 60, 50);
         // deal 2: 10 tea @ 100 = 1,000 — A 500 (50%) at 50%, B 500 (50%) at 20%; all 10 sold @ 120 → profit 200, settled
         const p2 = await buy(tea.v, 10, 100);
-        const d2 = await payWithInvestorsTx(tx, session, dealSchema.parse({ purchaseId: p2.id, paidAt: today, paymentMethodId: CASH, stakes: [{ investorId: A.id, amount: 500, sharePct: 50 }, { investorId: B.id, amount: 500, sharePct: 20 }] }));
+        // no account named: it is paid from where the investors' money came in (their top-ups, in cash)
+        const d2 = await payWithInvestorsTx(tx, session, dealSchema.parse({ purchaseId: p2.id, paidAt: today, stakes: [{ investorId: A.id, amount: 500, sharePct: 50 }, { investorId: B.id, amount: 500, sharePct: 20 }] }));
+        const [d2pay] = await tx.execute<{ m: number }>(sql`select p.payment_method_id as m from investment_deals d join payments p on p.id = d.payment_id where d.id = ${d2.id}`);
+        expect(Number(d2pay!.m)).toBe(CASH);
         await sell(tea.v, 10, 120);
         // whoever may settle settles — paying expenses is not needed for the profit share it books
         const settler = { ...session, permissions: new Set([...all].filter((k) => k !== "expense.pay" && k !== "expense.create")) } as unknown as Session;

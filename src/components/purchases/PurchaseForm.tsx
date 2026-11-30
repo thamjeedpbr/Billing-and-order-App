@@ -17,7 +17,8 @@ import { LineGrid } from "@/components/documents/LineGrid";
 import { BillPicker, uploadBills } from "./SupplierBills";
 import type { ShrunkBill } from "./shrinkBill";
 import { fmt, totalsMath, type EditLine } from "@/components/documents/money";
-import { InvestorStakes, MoneyFrom, stakesTotal, useInvestCandidates, type StakeRow } from "@/components/investments/PayWithInvestors";
+import { heldInFor, InvestorStakes, MoneyFrom, stakesReady, stakesTotal, useInvestCandidates, type StakeRow } from "@/components/investments/PayWithInvestors";
+import type { InvestCandidate } from "@/lib/services/investment-deals";
 import type { PaymentAccountOption, PaymentMethodOption } from "@/lib/payments/account-fit";
 
 type Opt = { id: number; name: string };
@@ -146,12 +147,16 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, methods =
   const [invFrom, setInvFrom] = useState<{ m: number | null; a: number | null }>({ m: null, a: null });
   const [restNow, setRestNow] = useState(false);
   const [restFrom, setRestFrom] = useState<{ m: number | null; a: number | null }>({ m: null, a: null });
+  // the investors who can put money in — loaded once the Investor way of paying is picked
+  const [cands, setCands] = useState<InvestCandidate[] | null>(null);
   const invTotal = investing ? stakesTotal(invRows).toNumber() : 0;
   const invOver = invTotal > grand + 0.005;
   const invRest = Math.max(0, Math.round((grand - invTotal) * 100) / 100);
-  const invReady = !investing || (invRows.length > 0 && invTotal > 0 && !invOver && !!invFrom.m && (!restNow || invRest <= 0.005 || !!restFrom.m));
+  const invReady = !investing || (stakesReady(invRows, cands, invFrom) && invTotal > 0 && !invOver && (!restNow || invRest <= 0.005 || !!restFrom.m));
+  // left out, the server pays from the account their money came into
+  const invHeld = investing ? heldInFor(invRows, cands) : null;
   const investJson = investing ? JSON.stringify({
-    paymentMethodId: invFrom.m, accountId: invFrom.a, referenceNo: null, note: null,
+    paymentMethodId: invHeld ? null : invFrom.m, accountId: invHeld ? null : invFrom.a, referenceNo: null, note: null,
     stakes: invRows.map((r) => ({ investorId: r.investorId, amount: r.amount, sharePct: r.sharePct })),
     rest: restNow && invRest > 0.005 ? { amount: invRest, paymentMethodId: restFrom.m, accountId: restFrom.a } : null,
   }) : "";
@@ -265,9 +270,9 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, methods =
                 <Choice on={payMode === "full"} onClick={() => setPayMode("full")}>Paid now</Choice>
                 <Choice on={payMode === "credit"} onClick={() => setPayMode("credit")}>Pay later</Choice>
                 <Choice on={payMode === "custom"} onClick={() => setPayMode("custom")}>Part now</Choice>
-                {canInvest && <Choice on={payMode === "investors"} onClick={() => setPayMode("investors")}>Investors&apos; money</Choice>}
+                {canInvest && <Choice on={payMode === "investors"} onClick={() => setPayMode("investors")}>Investor</Choice>}
               </div>
-              {investing && <InvestorsPay rows={invRows} setRows={setInvRows} from={invFrom} setFrom={setInvFrom} restNow={restNow} setRestNow={setRestNow} restFrom={restFrom} setRestFrom={setRestFrom}
+              {investing && <InvestorsPay cands={cands} setCands={setCands} rows={invRows} setRows={setInvRows} from={invFrom} setFrom={setInvFrom} restNow={restNow} setRestNow={setRestNow} restFrom={restFrom} setRestFrom={setRestFrom}
                 grand={grand} total={invTotal} over={invOver} rest={invRest} supplierName={supplier?.name ?? null} methods={payMethods as PaymentMethodOption[]} accounts={accounts as PaymentAccountOption[]} sym={sym} />}
               {payMode !== "credit" && payMode !== "investors" && (
                 <div className="grid grid-cols-3 gap-2" role="group" aria-label="Paid by">
@@ -329,12 +334,16 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, methods =
 }
 
 /** Buy stock's payment step, Investors' money: who puts in how much, and what happens to the rest. */
-function InvestorsPay({ rows, setRows, from, setFrom, restNow, setRestNow, restFrom, setRestFrom, grand, total, over, rest, supplierName, methods, accounts, sym }: {
+function InvestorsPay({ cands: loaded, setCands, rows, setRows, from, setFrom, restNow, setRestNow, restFrom, setRestFrom, grand, total, over, rest, supplierName, methods, accounts, sym }: {
   rows: StakeRow[]; setRows: (r: StakeRow[]) => void; from: { m: number | null; a: number | null }; setFrom: (v: { m: number | null; a: number | null }) => void;
   restNow: boolean; setRestNow: (v: boolean) => void; restFrom: { m: number | null; a: number | null }; setRestFrom: (v: { m: number | null; a: number | null }) => void;
   grand: number; total: number; over: boolean; rest: number; supplierName: string | null; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; sym: string;
+  cands: InvestCandidate[] | null; setCands: (c: InvestCandidate[] | null) => void;
 }) {
-  const cands = useInvestCandidates();
+  const fresh = useInvestCandidates();
+  // the form needs them too (where the investors' part is paid from), so they are kept there
+  useEffect(() => { if (fresh) setCands(fresh); }, [fresh, setCands]);
+  const cands = loaded ?? fresh;
   return (
     <div className="flex flex-col gap-2 text-[13.5px]">
       <p className="text-[12.5px] text-ink-soft">Their money is already in your accounts: it pays the supplier from the account that holds it, and comes back to them with their share of the profit when this stock sells.</p>

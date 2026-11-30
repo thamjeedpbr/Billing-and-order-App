@@ -71,9 +71,13 @@ it reaches the books.
 - Screens: the purchase shows "Paid by investors" (deal no, each investor's amount, stake %, profit %) and tags the
   payment; the investor page shows In deals, a Deals table and the History with Invested / Came back; the investor list
   and the contact's Investor card show In deals.
-- **Buy stock** (new purchase) offers **Investors' money** as a fourth way of paying (same two permissions, module on):
-  pick investors, amounts and profit %, where their money is held, and the rest either left owing or paid now from the
-  business's money. The purchase and the deal are saved in one transaction (`createPurchase` → `payWithInvestorsTx`,
+- **Buy stock** (new purchase) offers **Investor** as a fourth way of paying (same two permissions, module on):
+  pick investors, amounts and profit %, and the rest either left owing or paid now from the business's money.
+- **No account to pick for the investors' part**: their money came into an account when it was received, so it is paid
+  from there — per investor, the method + account holding most of their money now (money in, less refunds, less what
+  open deals already paid out of it); with several investors, the one holding most of what they put in
+  (`heldInByContact`). The screen says "Paid from … — where their money came in". Only when none is known (money that
+  never came in through an account) is it picked by hand. The purchase and the deal are saved in one transaction (`createPurchase` → `payWithInvestorsTx`,
   paid on the purchase date).
 - Not offered on the counter's quick Buy stock (open question 6).
 
