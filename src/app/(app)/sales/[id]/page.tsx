@@ -28,6 +28,7 @@ import { EinvoiceCard } from "@/components/sales/EinvoiceCard";
 import { AspButtons } from "@/components/sales/AspButtons";
 import { FeedbackSlot } from "@/components/feedback/FeedbackSlot";
 import { aspMetaOf, aspOn } from "@/lib/services/asp";
+import { lineBatchesUsed } from "@/lib/services/stock";
 
 /** What happened to a credit note's value: money handed back, set against this invoice, or left as the customer's credit. */
 function returnSummary(r: { grandTotal: string; paidTotal: string; meta: Record<string, unknown> }) {
@@ -109,7 +110,11 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
   const status = sale.status === "cancelled" ? <Badge tone="red">{merge?.mergedInto ? "cancelled — merged" : "cancelled"}</Badge> : sale.status === "draft" ? <Badge>draft</Badge> : <Badge tone={payTone}>{sale.paymentStatus}</Badge>;
   const phone = sale.customer?.mobile && sale.customer.mobile !== "0000000000" ? sale.customer.mobile : null;
   // columns no line uses stay off the grid
-  const hasDisc = sale.lines.some((r) => Number(r.l.lineDiscountValue)), hasTax = sale.lines.some((r) => Number(r.l.taxRate)), hasBatch = sale.lines.some((r) => r.l.lotNumber);
+  const hasDisc = sale.lines.some((r) => Number(r.l.lineDiscountValue)), hasTax = sale.lines.some((r) => Number(r.l.taxRate)), hasLot = sale.lines.some((r) => r.l.lotNumber);
+  // the batches each line took — shown when one was picked, a line drew from more than one, or a batch is an investors' deal's
+  const used = (can(session, "sale.choose_batch") || can(session, "stock.view")) && sale.status === "final" ? await lineBatchesUsed(await getDb(), session.business!.id, sale.id) : new Map<number, Array<{ receivedAt: string; lot: string | null; source: string | null; dealNo: string | null; qty: string }>>();
+  const showUsed = [...used.values()].some((b) => b.length > 1 || b.some((x) => x.dealNo)) || sale.lines.some((r) => r.l.layerId);
+  const hasBatch = hasLot || (used.size > 0 && showUsed);
   return (
     <div className="max-sm:flex max-sm:min-h-full max-sm:flex-col">
       {/* Phones (docs/mockups/phone.html, screen 7): number, big amount, customer, status — actions under ⋯ */}
@@ -168,7 +173,9 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
                   <td><Link href={`/products/${r.l.productId}`} className="font-medium text-brand hover:underline">{r.productName}</Link>{r.variationName !== "DEFAULT" && <span className="text-ink-soft"> - {r.variationName}</span>}<div className="font-mono text-[11px] text-ink-soft">{r.sku}{r.hsn ? ` · HSN ${r.hsn}` : ""}</div>{r.l.note && <div className="mt-0.5 whitespace-pre-wrap text-[12px] text-ink-soft">{r.l.note}</div>}</td>
                   <td className="num">{Number(r.l.quantity)} {r.unit}{Number(r.l.quantityReturned) > 0 && <div className="text-[10.5px] text-ink-soft">−{Number(r.l.quantityReturned)} returned</div>}</td>
                   <td className="num">{fmt(r.l.unitPriceBeforeDiscount, sym)}</td>{hasDisc && <td className="num text-ink-soft">{Number(r.l.lineDiscountValue) ? `${Number(r.l.lineDiscountValue)}${r.l.lineDiscountType === "percentage" ? "%" : ""}` : "—"}</td>}
-                  {hasTax && <td className="text-ink-soft">{Number(r.l.taxRate) ? `${Number(r.l.taxRate)}%` : "—"}</td>}<td className="num font-semibold">{fmt(r.l.lineTotal, sym)}</td>{hasBatch && <td className="font-mono text-[12px]">{r.l.lotNumber ?? "—"}</td>}</tr>))}</tbody>
+                  {hasTax && <td className="text-ink-soft">{Number(r.l.taxRate) ? `${Number(r.l.taxRate)}%` : "—"}</td>}<td className="num font-semibold">{fmt(r.l.lineTotal, sym)}</td>{hasBatch && <td className="text-[12px]">{showUsed && used.get(r.l.id)?.length
+                    ? used.get(r.l.id)!.map((b, k) => <div key={k} className="whitespace-nowrap"><span className="font-mono">{b.lot ?? b.source ?? fmtDate(b.receivedAt)}</span>{b.lot && b.source && <span className="text-ink-soft"> · {b.source}</span>}{b.dealNo && <span className="ml-1 rounded bg-amber-50 px-1 text-amber-900">{b.dealNo}</span>} × {Number(b.qty)}</div>)
+                    : <span className="font-mono">{r.l.lotNumber ?? "—"}</span>}</td>}</tr>))}</tbody>
             </table>
           </div>
           {sale.returns.length > 0 && <Card><h2>Returns</h2><ul className="text-[12.5px]">{sale.returns.map((r) => <li key={r.id} className="flex gap-3 py-1"><span className="font-mono font-semibold">{r.docNo}</span><span className="tabular-nums text-ink-soft">{fmtDate(r.docDate)}</span><span className="flex-1">{returnSummary(r)}</span><span className="font-semibold tabular-nums">{fmt(r.grandTotal, sym)}</span>{can(session, "sale.return.delete") && !zatca.some((z) => z.id === r.id) && einvoiceMetaOf(r.meta)?.status !== "generated" && !aspLocked(r.meta) && <CancelReturnButton id={r.id} docNo={r.docNo} kind="sale_return" />}</li>)}</ul></Card>}

@@ -7,6 +7,8 @@ import { finalEditable } from "@/lib/sale-rules";
 import { getSale } from "@/lib/services/sales";
 import { saleFormOptions } from "@/lib/services/sale-options";
 import { SaleForm, type SaleInitial } from "@/components/sales/SaleForm";
+import { getDb } from "@/lib/db/client";
+import { lineBatchPicks } from "@/lib/services/stock";
 
 export default async function EditSalePage({ params }: { params: Promise<{ id: string }> }) {
   const session = await requirePermission("sale.view_own");
@@ -18,6 +20,9 @@ export default async function EditSalePage({ params }: { params: Promise<{ id: s
   if (!can(session, sale.status === "final" ? "sale.update" : "sale.create")) throw new ForbiddenError(sale.status === "final" ? "sale.update" : "sale.create");
   // A billed invoice opens in edit mode only when editFinalSaleTx would accept it; otherwise back to the invoice.
   if (sale.status === "final" && !finalEditable(sale, session.business!.transactionEditDays ?? 30)) redirect(`/sales/${sale.id}`);
+  // lines split across batches keep their batches (sent back on save) unless the line's qty changes
+  const splitLines = new Set(((sale.meta as { batchSplit?: number[] } | null)?.batchSplit ?? []).map(Number));
+  const picks = sale.status === "final" && splitLines.size && can(session, "sale.choose_batch") ? await lineBatchPicks(await getDb(), session.business!.id, sale.id) : new Map<number, Array<{ layerId: number; qty: string }>>();
 
   const initial: SaleInitial = {
     id: sale.id,
@@ -55,6 +60,7 @@ export default async function EditSalePage({ params }: { params: Promise<{ id: s
       serialised: !!r.serialised,
       serials: r.l.serialNumbers ?? [],
       layerId: r.l.layerId ? String(r.l.layerId) : "",
+      batches: !r.serialised && splitLines.has(Number(r.l.lineNo)) ? picks.get(r.l.id) ?? [] : [],
     })),
   };
 
