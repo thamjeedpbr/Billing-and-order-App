@@ -39,7 +39,7 @@ function readSavedCart(key: string): SavedCart | null {
  * the order-mode fields (type, station, later date) and the derived totals. No I/O — posting lives in PosScreen.
  */
 export function useCart({
-  catalog,
+  catalog: baseCatalog,
   stations,
   initialCustomer,
   defaultPriceGroupId,
@@ -53,6 +53,7 @@ export function useCart({
   lookupSerial,
   onSerialRefused,
   onPickUnit,
+  fetchItems,
 }: {
   catalog: Catalog;
   stations: Stations;
@@ -76,7 +77,24 @@ export function useCart({
   onSerialRefused?: (message: string) => void;
   /** A serial-tracked item tapped / searched without its IMEI: PosScreen asks "Which unit?" (then calls addSerial). */
   onPickUnit?: (item: Item, qty: number) => void;
+  /** The page carried only part of a big catalogue (`catalog.more`): search / scan / a category asks the server for the rest. */
+  fetchItems?: (by: { q?: string; categoryId?: number }) => Promise<Item[]>;
 }) {
+  // ----- items found on the server (a business with more items than the page carries) -----
+  const [extra, setExtra] = useState<Item[]>([]);
+  const catalog = useMemo(() => {
+    if (!extra.length) return baseCatalog;
+    const ids = new Set(baseCatalog.items.map((i) => i.variationId));
+    const add = extra.filter((i) => !ids.has(i.variationId));
+    return add.length ? { ...baseCatalog, items: [...baseCatalog.items, ...add] } : baseCatalog;
+  }, [baseCatalog, extra]);
+  const asked = useRef(new Set<string>());
+  const ask = useCallback(async (by: { q?: string; categoryId?: number }): Promise<Item[]> => {
+    if (!baseCatalog.more || !fetchItems) return [];
+    const found = await fetchItems(by).catch(() => [] as Item[]);
+    if (found.length) setExtra((ex) => { const have = new Set(ex.map((i) => i.variationId)); const add = found.filter((i) => !have.has(i.variationId)); return add.length ? [...ex, ...add] : ex; });
+    return found;
+  }, [baseCatalog.more, fetchItems]);
   const [lines, setLines] = useState<Line[]>([]);
   /** Travels with every attempt to post this cart, so a retry after a lost answer returns the bill already made. */
   const cartKey = useRef(newCartKey());
@@ -95,6 +113,15 @@ export function useCart({
   // ★ Featured (products.md §Featured) is the opening tab when anything is featured; null = All
   const [cat, setCat] = useState<number | null | "featured">(() => (catalog.items.some((i) => i.isFeatured) ? "featured" : null));
   const [q, setQ] = useState("");
+  // a big catalogue: what the cashier types (after a pause) and each category tab also look on the server, once each
+  useEffect(() => {
+    if (!baseCatalog.more) return;
+    const t = q.trim().toLowerCase();
+    const key = t.length >= 2 ? `q:${t}` : typeof cat === "number" ? `c:${cat}` : null;
+    if (!key || asked.current.has(key)) return;
+    const timer = setTimeout(() => { asked.current.add(key); void ask(t.length >= 2 ? { q: t } : { categoryId: cat as number }); }, t.length >= 2 ? 250 : 0);
+    return () => clearTimeout(timer);
+  }, [q, cat, baseCatalog.more, ask]);
   // Product variants (modules/products.md §Variants): grouped = one tile per product with its variants as chips;
   // separate = every variant is its own tile ("Broiler - Alpha"). Remembered per device.
   const [groupVariants, setGroupVariantsState] = useState(true);
@@ -182,6 +209,20 @@ export function useCart({
     [priceOf, onAdd, onPickUnit]
   );
 
+  /** Hold a tile: one fewer of that item (the line added last), the line goes at 0. Returns whether any is left to take off. */
+  const linesRef = useRef(lines);
+  useEffect(() => { linesRef.current = lines; }, [lines]);
+  const takeOne = (variationIds: readonly number[]) => {
+    const ls = linesRef.current;
+    let idx = -1;
+    for (let k = ls.length - 1; k >= 0; k--) if (variationIds.includes(ls[k]!.variationId)) { idx = k; break; }
+    if (idx < 0) return false;
+    const q = +(ls[idx]!.quantity - 1).toFixed(3);
+    const next = q > 0 ? ls.map((l, k) => (k === idx ? { ...l, quantity: q, qtyText: undefined } : l)) : ls.filter((_, k) => k !== idx);
+    linesRef.current = next;
+    setLines(next);
+    return next.some((l) => variationIds.includes(l.variationId));
+  };
   const setLine = (k: string, p: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === k ? { ...l, ...p } : l)));
   /** The core item and its variants a cart line can switch between (none → the item has no variants). */
   const variantChoices = (variationId: number) => {
@@ -223,7 +264,10 @@ export function useCart({
     // `scanned`: a code from the camera (CameraScan) — the same path as a scanner typing it and pressing Enter
     const code = (typeof scanned === "string" ? scanned : q).trim();
     if (!code) return;
-    const hit = resolveScan(code, catalog.items, catalog.scaleBarcode);
+    let hit = resolveScan(code, catalog.items, catalog.scaleBarcode);
+    // not among the items this page carries: a big catalogue looks the code up on the server first
+    let found: Item[] = [];
+    if (!hit && baseCatalog.more) { found = await ask({ q: code }); hit = resolveScan(code, found, catalog.scaleBarcode); }
     if (hit) {
       if (hit.via === "scale") {
         // a price label: the weight is the price ÷ the price per kg (decimal math, lib/barcode/scan.ts)
@@ -248,7 +292,7 @@ export function useCart({
     if (typeof scanned === "string") { setQ(code); return; }
     // the name search; the list above also matches part of a SKU, but Enter only takes a name match
     const lc = code.toLowerCase();
-    const pick = items.find((i) => itemName(i.name, i.variation).toLowerCase().includes(lc));
+    const pick = items.find((i) => itemName(i.name, i.variation).toLowerCase().includes(lc)) ?? found.find((i) => itemName(i.name, i.variation).toLowerCase().includes(lc));
     if (pick) {
       add(pick);
       setQ("");
@@ -355,7 +399,7 @@ export function useCart({
     orderType, setOrderType, promisedMins, setPromisedMins, later, setLater, stationId, setStationId,
     mobilePane, setMobilePane,
     isFuture, isKitchenCart, laterAt, now, laterLabel,
-    variantsOf, items, priceOf, add, addSerial, setLine, variantChoices, switchVariant, listPriceOf, commitPrice, onSearchEnter, lastAddedId,
+    catalog, variantsOf, items, priceOf, add, takeOne, addSerial, setLine, variantChoices, switchVariant, listPriceOf, commitPrice, onSearchEnter, lastAddedId,
     sub, tax, disc, total,
     clear, applyDraft, cartKey,
   };

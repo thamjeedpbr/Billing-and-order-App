@@ -3,6 +3,8 @@ import Link from "next/link";
 import { fmt } from "@/components/documents/money";
 import { itemName } from "@/lib/format";
 import type { Catalog, Item } from "./types";
+import { useGrowingList } from "./useGrowingList";
+import { useHoldRepeat } from "./useHoldRepeat";
 
 /** Tile top-border colours, one per category in catalog order (docs/mockups/ui-refresh §4). */
 export const TILE_COLOURS = ["#0B3D91", "#1A5FE0", "#5B8DEF", "#9DBCF5", "#CFE0FA"];
@@ -21,6 +23,7 @@ export function PosCatalog({
   groupVariants,
   setGroupVariants,
   add,
+  takeOne,
   priceOf,
   sym,
   onMoreVariants,
@@ -38,6 +41,8 @@ export function PosCatalog({
   groupVariants: boolean;
   setGroupVariants: (v: boolean) => void;
   add: (i: Item, qty?: number) => void;
+  /** Press and hold a tile in the cart: one fewer (repeats while held; the line goes at 0). */
+  takeOne: (variationIds: readonly number[]) => boolean;
   priceOf: (i: Item) => number;
   sym: string;
   /** "+n more" on a tile: open the variant picker sheet for that item. */
@@ -45,6 +50,8 @@ export function PosCatalog({
   /** variation id → quantity already in the cart (the tile gets a blue ring and a qty pill). */
   inCart: Map<number, { qty: number; unit: string }>;
 }) {
+  const { shown, hasMore, sentinelRef } = useGrowingList(items);
+  const hold = useHoldRepeat();
   const topCats = catalog.categories.filter((c) => !c.parentId);
   const colourOf = (categoryId: number | null) => {
     const idx = categoryId == null ? -1 : catalog.categories.findIndex((c) => c.id === categoryId);
@@ -54,7 +61,7 @@ export function PosCatalog({
     `flex h-9 shrink-0 items-center rounded-lg border px-3.5 text-[14px] font-medium whitespace-nowrap active:translate-y-px ${on ? "border-brand bg-brand text-white" : "border-line bg-white text-ink hover:border-[#b9c6d8] hover:bg-zebra"}`;
   const small = "inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-white px-2.5 text-[13px] font-medium text-ink-soft hover:border-[#b9c6d8] hover:text-ink";
   return (
-    <section className={`${mobilePane === "products" ? "flex" : "hidden"} min-w-0 flex-1 flex-col bg-app md:flex`}>
+    <section className={`${mobilePane === "products" ? "flex" : "hidden"} min-h-0 min-w-0 flex-1 flex-col bg-app md:flex`}>
       <div className="flex items-center gap-2 overflow-x-auto px-3 pt-3 sm:px-4">
         {catalog.items.some((i) => i.isFeatured) && (
           <button type="button" onClick={() => setCat("featured")} title="Favourites" className={chip(cat === "featured")}>
@@ -89,7 +96,7 @@ export function PosCatalog({
         </span>
       </div>
       <div className="grid flex-1 auto-rows-min grid-cols-2 gap-2 overflow-auto px-3 pb-3 pt-2.5 sm:grid-cols-4 sm:px-4 lg:grid-cols-5 xl:grid-cols-6">
-        {items.map((i) => {
+        {shown.map((i) => {
           const out = i.manageStock && i.stock <= 0;
           const vs = groupVariants && !i.baseVariationId ? variantsOf.get(i.variationId) ?? [] : [];
           const MAX_CHIPS = 4;
@@ -108,8 +115,9 @@ export function PosCatalog({
               <button
                 type="button"
                 onClick={() => add(i, 1)}
-                title={vs.length ? `Add ${i.name} (no variant) — or tap a variant below` : undefined}
-                className={`flex min-h-[87px] flex-1 flex-col rounded-[0_0_7px_7px] px-2.5 pb-2 pt-1.5 text-left hover:bg-brand-soft active:scale-[.98] ${vs.length ? "rounded-b-none" : ""} ${out && vs.length ? "opacity-60" : ""}`}
+                {...hold(held ? () => takeOne([i.variationId]) : null)}
+                title={vs.length ? `Add ${i.name} (no variant) — or tap a variant below${held ? " · hold to take one off" : ""}` : held ? "Tap to add one · hold to take one off" : undefined}
+                className={`flex min-h-[87px] select-none [-webkit-touch-callout:none] flex-1 flex-col rounded-[0_0_7px_7px] px-2.5 pb-2 pt-1.5 text-left hover:bg-brand-soft active:scale-[.98] ${vs.length ? "rounded-b-none" : ""} ${out && vs.length ? "opacity-60" : ""}`}
               >
                 <div className={`line-clamp-2 text-[15px] font-semibold leading-[1.2] ${held ? "pr-14" : ""}`}>
                   {i.name}
@@ -137,8 +145,9 @@ export function PosCatalog({
                         key={v.variationId}
                         type="button"
                         onClick={() => add(v, 1)}
-                        title={`Add ${itemName(v.name, v.variation)} · ${fmt(priceOf(v), sym)}`}
-                        className={`max-w-full truncate rounded-full border px-2 py-0.5 text-[12px] font-medium active:scale-95 ${vHeld ? "border-accent bg-accent text-white" : "border-[#c9d9f8] bg-brand-soft text-accent-2 hover:border-accent hover:bg-accent hover:text-white"} ${vOut ? "opacity-50" : ""}`}
+                        {...hold(vHeld ? () => takeOne([v.variationId]) : null)}
+                        title={`Add ${itemName(v.name, v.variation)} · ${fmt(priceOf(v), sym)}${vHeld ? " · hold to take one off" : ""}`}
+                        className={`max-w-full select-none [-webkit-touch-callout:none] truncate rounded-full border px-2 py-0.5 text-[12px] font-medium active:scale-95 ${vHeld ? "border-accent bg-accent text-white" : "border-[#c9d9f8] bg-brand-soft text-accent-2 hover:border-accent hover:bg-accent hover:text-white"} ${vOut ? "opacity-50" : ""}`}
                       >
                         {v.variation}
                         {own && <span className="ml-1 tabular-nums opacity-80">{tilePrice(priceOf(v), sym)}</span>}
@@ -156,7 +165,9 @@ export function PosCatalog({
             </div>
           );
         })}
-        {items.length === 0 && <div className="col-span-full py-10 text-center text-[14px] text-ink-soft">No products match.</div>}
+        {hasMore && <div ref={sentinelRef} className="col-span-full h-10" aria-hidden />}
+        {items.length === 0 && <div className="col-span-full py-10 text-center text-[14px] text-ink-soft">{catalog.more ? "No products match yet — looking through all items…" : "No products match."}</div>}
+        {catalog.more && !hasMore && items.length > 0 && cat == null && <div className="col-span-full py-3 text-center text-[13px] text-ink-soft">Not every item is listed here — search or scan to find the rest.</div>}
       </div>
     </section>
   );

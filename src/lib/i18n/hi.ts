@@ -15,6 +15,8 @@ export const hi: Record<string, string> = {
   "{n} kinds": "{n} तरह",
   "✂ cut": "✂ कटिंग",
   "Nothing found": "कुछ नहीं मिला",
+  "Looking through all items…": "सभी सामान में ढूँढ रहे हैं…",
+  "Not every item is listed here — search or scan to find the rest.": "यहाँ हर सामान नहीं दिखता — बाकी ढूँढने के लिए खोजें या स्कैन करें।",
   "One more {name}": "{name} एक और",
   "Added {name}": "{name} जोड़ा गया",
   "Scan each item's barcode to add it — no need to tap anything": "हर सामान का बारकोड स्कैन करें — कुछ भी छूने की ज़रूरत नहीं",

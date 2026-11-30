@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type Decimal from "decimal.js";
@@ -58,6 +58,7 @@ export function SimplePos({
   variantsOf,
   priceOf,
   add,
+  takeOne,
   onPickVariant,
   lines,
   setLines,
@@ -110,6 +111,8 @@ export function SimplePos({
   variantsOf: Map<number, Item[]>;
   priceOf: (i: Item) => number;
   add: (i: Item, qty?: number) => void;
+  /** Hold a tile in the cart: one fewer (useCart.takeOne). */
+  takeOne: (variationIds: readonly number[]) => boolean;
   /** A tile with variants was tapped: open the picker for it. */
   onPickVariant: (i: Item) => void;
   lines: Line[];
@@ -147,8 +150,11 @@ export function SimplePos({
   const t = useT();
   // Simple mode always groups variants under their core tile (the picker handles the choice); the Classic
   // "Separate" preference on this device does not apply here.
-  const shownIds = new Set(items.map((i) => i.variationId));
-  const tiles = items.filter((i) => !i.baseVariationId || !shownIds.has(i.baseVariationId));
+  // memoised: a new array each render would send the tile grid back to its first screenful (useGrowingList)
+  const tiles = useMemo(() => {
+    const shownIds = new Set(items.map((i) => i.variationId));
+    return items.filter((i) => !i.baseVariationId || !shownIds.has(i.baseVariationId));
+  }, [items]);
   const readyCount = ordersList.filter(isReadyOrder).length;
   // open on ORDERS when a token is already waiting to be collected (docs/22 §4.1)
   const [tab, setTab] = useState<SimpleTab>(() => (readyCount > 0 ? "orders" : "sell"));
@@ -249,7 +255,7 @@ export function SimplePos({
       <div className="flex min-h-0 flex-1">
         {tab === "sell" && (
           <>
-            <div className="flex min-w-0 flex-1 flex-col">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             {/* Phones: the blue band of the mock-up — menu (= MORE), title, connection, customer */}
             <div className="flex h-14 shrink-0 items-center gap-1 bg-brand px-1.5 text-white sm:hidden">
               <button type="button" onClick={() => setTab("more")} aria-label={t("MORE")} className="grid h-11 w-11 place-items-center rounded-lg active:bg-white/15"><Icon name="menu" className="h-6 w-6" /></button>
@@ -278,6 +284,7 @@ export function SimplePos({
               priceOf={priceOf}
               sym={sym}
               onTap={onTile}
+              onTakeOne={takeOne}
               inCart={inCart}
             />
             {lines.length > 0 && (

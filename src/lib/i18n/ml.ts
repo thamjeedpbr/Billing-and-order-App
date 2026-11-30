@@ -15,6 +15,8 @@ export const ml: Record<string, string> = {
   "{n} kinds": "{n} തരം",
   "✂ cut": "✂ കട്ട്",
   "Nothing found": "ഒന്നും കിട്ടിയില്ല",
+  "Looking through all items…": "എല്ലാ സാധനങ്ങളിലും തിരയുന്നു…",
+  "Not every item is listed here — search or scan to find the rest.": "എല്ലാ സാധനങ്ങളും ഇവിടെ കാണിക്കുന്നില്ല — ബാക്കി കണ്ടെത്താൻ തിരയുക അല്ലെങ്കിൽ സ്കാൻ ചെയ്യുക.",
   "One more {name}": "{name} ഒന്നുകൂടി",
   "Added {name}": "{name} ചേർത്തു",
   "Scan each item's barcode to add it — no need to tap anything": "ഓരോ സാധനത്തിന്റെയും ബാർകോഡ് സ്കാൻ ചെയ്താൽ മതി — ഒന്നും തൊടേണ്ട",
