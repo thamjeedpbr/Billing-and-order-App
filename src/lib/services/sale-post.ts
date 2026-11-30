@@ -12,7 +12,7 @@ import { openRegisterFor } from "./register";
 import { nextToken, sendToKitchen, voidOrderTickets } from "./kitchen";
 import { nextNumber } from "./numbering";
 import { ulid } from "ulid";
-import { customerBalanceSql, spendWallet, tagWalletUse, walletBalance, walletPaymentIds } from "./customer-balance";
+import { customerBalanceSql, spendableWallet, spendWallet, tagWalletUse, walletBalance, walletPaymentIds } from "./customer-balance";
 import { atLocalDate } from "@/lib/dates";
 import { assertOpenPeriod } from "./period-lock";
 import { marginBreakup } from "./tax";
@@ -434,7 +434,7 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opt
   const methodRows = await paymentMethodsFor(tx, bid, input.payments, { looseAccount: true });
   // Wallet: counts as already paid (like an order's advance) — capped at what the customer holds and what the bill needs.
   const wallet = input.status === "final" && input.walletAmount > 0 && !contact.isDefault
-    ? Decimal.min(new Decimal(input.walletAmount), await walletBalance(tx, contact.id), Decimal.max(new Decimal(totals.grandTotal).minus(input.advancePaid || 0), 0))
+    ? Decimal.min(new Decimal(input.walletAmount), await spendableWallet(tx, contact.id), Decimal.max(new Decimal(totals.grandTotal).minus(input.advancePaid || 0), 0))
     : new Decimal(0);
   const prepaid = new Decimal(input.advancePaid || 0).plus(wallet);
   const paying = input.payments.reduce((a, p) => {

@@ -1406,6 +1406,78 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "CREATE UNIQUE INDEX \"staff_deduction_optouts_uq\" ON \"staff_deduction_optouts\" USING btree (\"user_id\",\"rule_id\");",
    "INSERT INTO \"deduction_starter_rules\" (\"country_code\",\"key\",\"name\",\"short_name\",\"base_parts\",\"method\",\"employee_pct\",\"employer_pct\",\"slabs\",\"base_min\",\"base_max\",\"rounding\",\"conditions\",\"payable_name\",\"employer_head_name\",\"due_day\",\"on_when_loaded\",\"sort_order\") VALUES\n('IN','in_pf','Provident Fund','PF','{basic,\"named:dearness|da\"}','percent',12,12,'[]',NULL,15000,'nearest','[]','PF payable','PF — business share',15,true,0),\n('IN','in_esi','Employees'' State Insurance','ESI','{basic,all_allowances,overtime,extras}','percent',0.75,3.25,'[]',NULL,NULL,'up','[{\"field\":\"gross\",\"op\":\"lte\",\"value\":21000}]','ESI payable','ESI — business share',15,true,1),\n('IN','in_pt_ka','Professional tax','Prof. tax','{basic,all_allowances,overtime,extras}','slab',0,0,'[{\"from\":0,\"to\":24999.99,\"amount\":0},{\"from\":25000,\"to\":null,\"amount\":200}]',NULL,NULL,'nearest','[]','Professional tax payable',NULL,20,true,2),\n('SA','sa_gosi_saudi','GOSI — Saudi nationals','GOSI','{basic,\"named:hous|hra|accommodation|rent\"}','percent',9.75,11.75,'[]',1500,45000,'none','[{\"field\":\"nationality\",\"op\":\"is\",\"value\":[\"SA\"]}]','GOSI payable','GOSI — business share',15,true,0),\n('SA','sa_gosi_other','GOSI — other nationalities','GOSI','{basic,\"named:hous|hra|accommodation|rent\"}','percent',0,2,'[]',1500,45000,'none','[{\"field\":\"nationality\",\"op\":\"is_not\",\"value\":[\"SA\"]}]','GOSI payable','GOSI — business share',15,true,1),\n('AE','ae_gpssa','GPSSA pension — UAE nationals','GPSSA','{basic,\"named:hous|hra|accommodation|rent\"}','percent',11,12.5,'[]',NULL,NULL,'none','[{\"field\":\"nationality\",\"op\":\"is\",\"value\":[\"AE\"]}]','GPSSA payable','GPSSA — business share',15,false,0)\nON CONFLICT (\"key\") DO NOTHING;"
   ]
+ },
+ {
+  "tag": "0069_investors",
+  "when": 1796021830145,
+  "hash": "a6db58c0f2b0356ce8bcc1b6448e99091774c2b2a80803e35a4e66b97a40d333",
+  "statements": [
+   "CREATE TABLE \"investor_entries\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"investor_entries_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"investor_id\" bigint NOT NULL,\n\t\"kind\" text NOT NULL,\n\t\"amount\" numeric(18, 4) NOT NULL,\n\t\"locked_after\" numeric(18, 4) NOT NULL,\n\t\"note\" text,\n\t\"created_by\" bigint,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\tCONSTRAINT \"investor_entries_kind_chk\" CHECK (kind in ('lock','unlock')),\n\tCONSTRAINT \"investor_entries_amount_chk\" CHECK (amount > 0)\n);",
+   "CREATE TABLE \"investors\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"investors_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"contact_id\" bigint NOT NULL,\n\t\"default_share_pct\" numeric(7, 4) DEFAULT '0' NOT NULL,\n\t\"status\" text DEFAULT 'active' NOT NULL,\n\t\"locked_amount\" numeric(18, 4) DEFAULT '0' NOT NULL,\n\t\"note\" text,\n\t\"created_by\" bigint,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone,\n\tCONSTRAINT \"investors_status_chk\" CHECK (status in ('active','paused')),\n\tCONSTRAINT \"investors_share_chk\" CHECK (default_share_pct >= 0 and default_share_pct <= 100),\n\tCONSTRAINT \"investors_locked_chk\" CHECK (locked_amount >= 0)\n);",
+   "ALTER TABLE \"investor_entries\" ADD CONSTRAINT \"investor_entries_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"investor_entries\" ADD CONSTRAINT \"investor_entries_investor_id_investors_id_fk\" FOREIGN KEY (\"investor_id\") REFERENCES \"public\".\"investors\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"investor_entries\" ADD CONSTRAINT \"investor_entries_created_by_users_id_fk\" FOREIGN KEY (\"created_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"investors\" ADD CONSTRAINT \"investors_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"investors\" ADD CONSTRAINT \"investors_contact_id_contacts_id_fk\" FOREIGN KEY (\"contact_id\") REFERENCES \"public\".\"contacts\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"investors\" ADD CONSTRAINT \"investors_created_by_users_id_fk\" FOREIGN KEY (\"created_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE INDEX \"investor_entries_investor_idx\" ON \"investor_entries\" USING btree (\"investor_id\",\"created_at\");",
+   "CREATE UNIQUE INDEX \"investors_contact_uq\" ON \"investors\" USING btree (\"business_id\",\"contact_id\");"
+  ]
+ },
+ {
+  "tag": "0070_investment_deals",
+  "when": 1796024207314,
+  "hash": "51712c579d8a6ab91f52616755aceb5d50ec8654b5ae9fb68750c5b76974abd8",
+  "statements": [
+   "CREATE TABLE \"investment_deals\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"investment_deals_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"deal_no\" text NOT NULL,\n\t\"purchase_id\" bigint NOT NULL,\n\t\"investor_total\" numeric(18, 4) NOT NULL,\n\t\"payment_id\" bigint,\n\t\"status\" text DEFAULT 'open' NOT NULL,\n\t\"note\" text,\n\t\"created_by\" bigint,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"settled_at\" timestamp with time zone,\n\t\"cancelled_at\" timestamp with time zone,\n\tCONSTRAINT \"investment_deals_status_chk\" CHECK (status in ('open','settled','cancelled')),\n\tCONSTRAINT \"investment_deals_total_chk\" CHECK (investor_total > 0)\n);",
+   "CREATE TABLE \"investment_stakes\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"investment_stakes_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"deal_id\" bigint NOT NULL,\n\t\"investor_id\" bigint NOT NULL,\n\t\"amount\" numeric(18, 4) NOT NULL,\n\t\"share_pct\" numeric(7, 4) NOT NULL,\n\t\"from_locked\" numeric(18, 4) DEFAULT '0' NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\tCONSTRAINT \"investment_stakes_amount_chk\" CHECK (amount > 0),\n\tCONSTRAINT \"investment_stakes_share_chk\" CHECK (share_pct >= 0 and share_pct <= 100)\n);",
+   "ALTER TABLE \"investor_entries\" DROP CONSTRAINT \"investor_entries_kind_chk\";",
+   "ALTER TABLE \"investor_entries\" ADD COLUMN \"deal_id\" bigint;",
+   "ALTER TABLE \"investors\" ADD COLUMN \"invested_amount\" numeric(18, 4) DEFAULT '0' NOT NULL;",
+   "ALTER TABLE \"investment_deals\" ADD CONSTRAINT \"investment_deals_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"investment_deals\" ADD CONSTRAINT \"investment_deals_purchase_id_documents_id_fk\" FOREIGN KEY (\"purchase_id\") REFERENCES \"public\".\"documents\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"investment_deals\" ADD CONSTRAINT \"investment_deals_payment_id_payments_id_fk\" FOREIGN KEY (\"payment_id\") REFERENCES \"public\".\"payments\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"investment_deals\" ADD CONSTRAINT \"investment_deals_created_by_users_id_fk\" FOREIGN KEY (\"created_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"investment_stakes\" ADD CONSTRAINT \"investment_stakes_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"investment_stakes\" ADD CONSTRAINT \"investment_stakes_deal_id_investment_deals_id_fk\" FOREIGN KEY (\"deal_id\") REFERENCES \"public\".\"investment_deals\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"investment_stakes\" ADD CONSTRAINT \"investment_stakes_investor_id_investors_id_fk\" FOREIGN KEY (\"investor_id\") REFERENCES \"public\".\"investors\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE UNIQUE INDEX \"investment_deals_no_uq\" ON \"investment_deals\" USING btree (\"business_id\",\"deal_no\");",
+   "CREATE UNIQUE INDEX \"investment_deals_purchase_uq\" ON \"investment_deals\" USING btree (\"purchase_id\") WHERE status <> 'cancelled';",
+   "CREATE UNIQUE INDEX \"investment_stakes_uq\" ON \"investment_stakes\" USING btree (\"deal_id\",\"investor_id\");",
+   "CREATE INDEX \"investment_stakes_investor_idx\" ON \"investment_stakes\" USING btree (\"investor_id\");",
+   "ALTER TABLE \"investor_entries\" ADD CONSTRAINT \"investor_entries_deal_id_investment_deals_id_fk\" FOREIGN KEY (\"deal_id\") REFERENCES \"public\".\"investment_deals\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"investor_entries\" ADD CONSTRAINT \"investor_entries_kind_chk\" CHECK (kind in ('lock','unlock','invest','capital_return'));",
+   "ALTER TABLE \"investors\" ADD CONSTRAINT \"investors_invested_chk\" CHECK (invested_amount >= 0);"
+  ]
+ },
+ {
+  "tag": "0071_investment_profit",
+  "when": 1796025055006,
+  "hash": "5ff968a65d6707a8ec453442c698e614d7d2636ed0e45a9eb9f743c1c1e792b0",
+  "statements": [
+   "ALTER TABLE \"investor_entries\" DROP CONSTRAINT \"investor_entries_kind_chk\";",
+   "ALTER TABLE \"investment_deals\" ADD COLUMN \"settled_units\" numeric(18, 4);",
+   "ALTER TABLE \"investment_deals\" ADD COLUMN \"settled_cost\" numeric(18, 4);",
+   "ALTER TABLE \"investment_deals\" ADD COLUMN \"settled_sales\" numeric(18, 4);",
+   "ALTER TABLE \"investment_deals\" ADD COLUMN \"settled_profit\" numeric(18, 4);",
+   "ALTER TABLE \"investment_deals\" ADD COLUMN \"owner_profit\" numeric(18, 4);",
+   "ALTER TABLE \"investment_stakes\" ADD COLUMN \"profit_amount\" numeric(18, 4) DEFAULT '0' NOT NULL;",
+   "ALTER TABLE \"investment_stakes\" ADD COLUMN \"profit_payment_id\" bigint;",
+   "ALTER TABLE \"investment_stakes\" ADD COLUMN \"profit_expense_id\" bigint;",
+   "ALTER TABLE \"investment_stakes\" ADD CONSTRAINT \"investment_stakes_profit_payment_id_payments_id_fk\" FOREIGN KEY (\"profit_payment_id\") REFERENCES \"public\".\"payments\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"investment_stakes\" ADD CONSTRAINT \"investment_stakes_profit_expense_id_documents_id_fk\" FOREIGN KEY (\"profit_expense_id\") REFERENCES \"public\".\"documents\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"investor_entries\" ADD CONSTRAINT \"investor_entries_kind_chk\" CHECK (kind in ('lock','unlock','invest','capital_return','profit'));"
+  ]
+ },
+ {
+  "tag": "0072_investment_portal",
+  "when": 1796026361851,
+  "hash": "8f180662cbcb9cee06bbdda1fe723278de09fa98ea872e41b19381bc7d5d426a",
+  "statements": [
+   "ALTER TABLE \"investors\" ADD COLUMN \"public_token\" text;",
+   "CREATE UNIQUE INDEX \"investors_token_uq\" ON \"investors\" USING btree (\"public_token\");",
+   "-- modules/investments.md §Permissions: investments are Admin-only by default. Before the module's first release, take\n-- the investment keys off every role but the system Admin role (an owner then grants them part by part).\nDELETE FROM \"role_permissions\" WHERE \"permission_key\" LIKE 'investments.%' AND \"role_id\" IN (SELECT \"id\" FROM \"roles\" WHERE NOT \"is_system\");"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

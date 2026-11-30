@@ -75,6 +75,8 @@ export const updateExpense = action({
       const d = (await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "expense"))).for("update"))[0];
       if (!d || !canSeeExpense(session, d)) throw new AppError("Expense not found");
       if (d.status === "cancelled") throw new AppError("A cancelled expense cannot be edited");
+      // modules/investments.md: an investor's profit share is paid into their wallet with it — it stays as the deal made it
+      if ((d.meta as { investmentDealId?: number } | null)?.investmentDealId) throw new AppError("This is an investor's profit share from a settled deal — it can't be edited");
       await assertOpenPeriod(tx, bid, d.docDate);
       await assertOpenPeriod(tx, bid, input.docDate);
       await assertOwned(tx, session, input);

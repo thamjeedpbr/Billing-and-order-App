@@ -408,3 +408,28 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - **Tests:** `tests/deductions.test.ts` (PF cap, ESI threshold and rounding, slab, GOSI by nationality, opt-out, months, dates, CTC, a short period; DB: approve → journals, business share, dues, pay dues, cancel; the seeded starter rules match and load into a business, and load again puts the figures back).
 - **Not built:** TDS / income tax, filing returns, professional tax slabs for states other than Karnataka.
 - **Not built:** the monthly end-of-service provision journal (left out by decision).
+
+## Investments module, Phase 1 (investors and locking), 2026-11-30 — modules/investments.md
+- Optional module **Investments** (`investments.view` / `.manage` / `.lock`); Investments › Investors list (wallet, locked, free) and an investor page with the wallet panel, Lock / Unlock (an amount or all) and the lock history.
+- Tables `investors` (one per contact, default profit %, active/paused, `locked_amount`) and `investor_entries` (lock / unlock log) — migration 0069.
+- Locked money stays in the customer wallet but every spend path takes only the free part: paying a bill from the wallet, the rental desk, withdrawals / refunds, and editing a top-up below the locked amount. The wallet panel shows the locked part and withdraws up to the free part; the contact page shows an Investor card.
+- Test: `tests/investors.test.ts`. Next: Phase 2 (pay a purchase with investors' money), 3 (profit on sale), 4 (portal and reports).
+
+## Investments module, Phase 2 (pay a purchase with investors' money), 2026-11-30 — modules/investments.md
+- **Pay with investors** on a purchase: investors (locked money first, then free), amount and profit % each, the account that holds their money, and optionally the rest from the business's own money. One numbered deal (`IVT-…`) per purchase, one stake per investor (migration 0070: `investment_deals`, `investment_stakes`, `investors.invested_amount`, entry kinds `invest` / `capital_return`).
+- The investors' part is an ordinary supplier payment; their wallet total and contact statement don't move, only "in deals". Money in deals is neither spendable nor withdrawable.
+- Undo investment while none of the stock has gone out; the investors' payment can't be removed alone and an edit can't take the purchase below their part.
+- Purchase page "Paid by investors" card; investor page In deals, Deals and History; list and contact card show In deals. Permission `investments.invest`.
+- Test: `tests/investment-deals.test.ts`.
+
+## Investments module, Phase 3 (profit when the stock sells, and settlement), 2026-11-30 — modules/investments.md
+- Live profit per deal from the batches' sale allocations (net of discount, before tax; returns and cancels follow), split by stake × profit %; investors don't share a loss.
+- **Settle** / "Settle now": capital back (locked to locked), each cut booked as an "Investors' profit share" expense from the investors' account and paid into the wallet on the same account; frozen figures (migration 0071: `investment_deals.settled_*` / `owner_profit`, stake `profit_*`, entry kind `profit`).
+- Purchase card shows sold / sales / cost / profit / shop's share and Settle; investor Deals table shows their profit. The profit expense can't be cancelled, the profit wallet line can't be edited.
+- Test: `tests/investment-profit.test.ts`.
+
+## Investments module, Phases 4–5 (portal, reports, statement link) and permissions, 2026-11-30 — modules/investments.md
+- Investments dashboard; reports Deals / Products / Investors / Shop's earnings and the Investment statement on the shared report screen (print, CSV, AI assistant); the investor's read-only `/iv/<token>` link (migration 0072: `investors.public_token`).
+- 13 permission keys, each part on its own (unlock, undo, settle, deals, profit, dashboard, reports, statement, share split out); Admin only by default — 0072 removed investment keys from other roles. Pay with investors needs the module, `investments.invest` and `purchase.add_payment`.
+- Cross-checks: P&L (Indirect Expenses), Balance Sheet (Advances from Customers), cash drawer nets to zero; profit expense can't be edited; settling doesn't need `expense.pay`; merging two investors refused.
+- Test: `tests/investment-portal.test.ts`.

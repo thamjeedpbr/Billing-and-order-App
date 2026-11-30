@@ -10,6 +10,7 @@ import { can, getSession, type Session, assertServerSession } from "@/lib/auth/s
 import type { ActionResult } from "@/lib/validation/common";
 import { insertLines, parseLinesForm, refreshPaid } from "./documents";
 import { reverseDocumentStock } from "./stock";
+import { liveDealOf } from "./investment-deals";
 import { spendWallet, walletBalance, walletPaymentIds } from "./customer-balance";
 import { assertOpenPeriod } from "./period-lock";
 import { createPurchaseReturnTx, purchaseReturnSchema } from "./return-post";
@@ -68,6 +69,8 @@ export const updatePurchase = action({
       if (!doc || !inMyLocations(session, doc.locationId)) throw new AppError("Purchase not found");
       if (doc.status !== "ordered") throw new AppError("Only purchases in 'ordered' status can be edited. Revert the receipt first.");
       const { lines, totals, header } = await buildPurchase(tx, session, input, id);
+      const deal = await liveDealOf(tx, id);
+      if (deal && new Decimal(totals.grandTotal).lt(new Decimal(deal.investorTotal).minus(0.005))) throw new AppError(`Investors pay ${new Decimal(deal.investorTotal).toFixed(2)} of this purchase (${deal.dealNo}) — the total can't go below that. Undo the investment first.`);
       await tx.update(s.documents).set({ ...header, ...totals, updatedAt: new Date() }).where(eq(s.documents.id, id));
       await tx.delete(s.documentLines).where(eq(s.documentLines.documentId, id));
       await insertLines(tx, session.business!.id, id, lines);
@@ -226,6 +229,9 @@ export const deletePayment = action({
         const [v] = await tx.select({ docNo: s.moneyVouchers.docNo }).from(s.moneyVouchers).where(eq(s.moneyVouchers.id, p.voucherId));
         throw new AppError(`This payment is on voucher ${v?.docNo ?? `#${p.voucherId}`} — cancel the voucher in the Money window instead`);
       }
+      // the investors' part of a purchase goes with its deal (modules/investments.md Phase 2)
+      const [deal] = await tx.select({ dealNo: s.investmentDeals.dealNo }).from(s.investmentDeals).where(and(eq(s.investmentDeals.paymentId, paymentId), sql`${s.investmentDeals.status} <> 'cancelled'`));
+      if (deal) throw new AppError(`This is the investors' money (${deal.dealNo}) — use Undo investment on the purchase instead`);
       const allocs = await tx.select({ documentId: s.paymentAllocations.documentId, type: s.documents.type }).from(s.paymentAllocations).innerJoin(s.documents, eq(s.documents.id, s.paymentAllocations.documentId)).where(eq(s.paymentAllocations.paymentId, paymentId));
       // purchase.delete_payment covers money paid to suppliers only — never a customer's receipt.
       if (p.direction !== "out" || p.isRefund || allocs.some((a) => a.type !== "purchase")) throw new AppError("Only payments made on purchases can be removed here");

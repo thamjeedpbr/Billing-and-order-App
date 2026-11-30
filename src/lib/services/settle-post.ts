@@ -15,6 +15,7 @@ import { atLocalDate } from "@/lib/dates";
 import { assertOpenPeriod } from "./period-lock";
 import { logEvent } from "@/lib/db/log";
 import { assertAccountsMine } from "@/lib/auth/locations";
+import { walletLocked } from "./customer-balance";
 
 /**
  * Settling a contact's dues — the posting itself, kept out of the "use server" action file so it is not reachable
@@ -151,7 +152,8 @@ export async function refundContactTx(tx: Tx, session: Session, input: RefundInp
   const c = await tx.query.contacts.findFirst({ where: and(eq(s.contacts.id, input.contactId), eq(s.contacts.businessId, bid)) });
   if (!c) throw new AppError("Contact not found");
   if (c.kind !== "both" && c.kind !== input.side) throw new AppError(`This contact is not a ${input.side}`);
-  const held = await heldForContact(tx, bid, c.id, input.side);
+  // money locked for investments is held for them but cannot be handed back (modules/investments.md)
+  const held = Decimal.max((await heldForContact(tx, bid, c.id, input.side)).minus(input.side === "customer" ? await walletLocked(tx, c.id, { lock: true }) : 0), 0);
   if (new Decimal(input.amount).gt(held.plus(0.005))) {
     throw new AppError(held.lte(0.005)
       ? `Nothing is held for ${c.displayName} — there is no advance or credit to give back. Record a money-only return first if you owe them.`

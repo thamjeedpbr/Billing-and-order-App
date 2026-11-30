@@ -47,6 +47,26 @@ export async function walletBalance(db: Tx, contactId: number, side: WalletSide 
 }
 
 /**
+ * modules/investments.md: how much of a customer's wallet is locked for investments (0 for anyone who is not an
+ * investor). `lock` takes the investor row's lock, so a spend and a lock on one wallet run one after the other.
+ */
+export async function walletLocked(db: Tx, contactId: number, opts: { lock?: boolean } = {}) {
+  // locked + already in deals (modules/investments.md Phase 2): neither can be spent or taken out
+  const [r] = await db.execute<{ l: string }>(sql`select locked_amount + invested_amount as l from investors where contact_id = ${contactId} ${opts.lock ? sql`for update` : sql``}`);
+  return new Decimal(r?.l ?? 0);
+}
+
+/**
+ * The wallet the contact may spend or take out: the balance less what is locked for investments (customer side only —
+ * a supplier's wallet is our advance to them). Every "pay from wallet", wallet withdraw and money back uses this.
+ */
+export async function spendableWallet(db: Tx, contactId: number, side: WalletSide = "customer", opts: { lock?: boolean } = {}) {
+  const w = await walletBalance(db, contactId, side);
+  if (side !== "customer") return w;
+  return Decimal.max(w.minus(await walletLocked(db, contactId, opts)), 0);
+}
+
+/**
  * Pay part of a bill (invoice or purchase) from the wallet: set the contact's advance payments against it, oldest
  * first. No new money is recorded (cash / bank books and the register do not change) — only which bill the earlier
  * payment is set against. Capped at the wallet and at what the bill still owes; returns what was applied. The bill
@@ -57,7 +77,8 @@ export async function spendWallet(tx: Tx, contactId: number, docId: number, want
   /** Use these records' own advances first (a repair job's / rental's advance on its own bill), then the oldest. */
   prefer?: { refType: string; refIds: number[] }) {
   const [doc] = await tx.execute<{ due: string }>(sql`select greatest(grand_total - paid_total, 0) as due from documents where id = ${docId} for update`);
-  let left = Decimal.min(new Decimal(want), await walletBalance(tx, contactId, side), new Decimal(doc?.due ?? 0));
+  // never the part locked for investments (modules/investments.md)
+  let left = Decimal.min(new Decimal(want), await spendableWallet(tx, contactId, side, { lock: true }), new Decimal(doc?.due ?? 0));
   const applied = left;
   if (left.lte(0.004)) return new Decimal(0);
   const pays = await tx.execute<{ id: number; free: string }>(sql`
@@ -98,7 +119,7 @@ export type WalletEntry = {
   docType: string | null; method: string | null; account: string | null; note: string | null; balance: string;
   /** The payment behind a money row (null on "used" rows) and how it was paid — for editing the latest entry. */
   paymentId: number | null; methodId: number | null; accountId: number | null;
-  /** Part of the payment is set against a bill / the opening balance — it can no longer be corrected from the wallet. */
+  /** Part of the payment is set against a bill / the opening balance, or it is investment profit — it can no longer be corrected from the wallet. */
   locked: boolean;
 };
 
@@ -116,7 +137,7 @@ export async function walletEntries(db: Tx, bid: number, contactId: number, side
         (p.amount - p.opening_amount - coalesce((select sum(pa.amount) from payment_allocations pa join documents d on d.id = pa.document_id where pa.payment_id = p.id and not ${tagged}), 0)) as amount,
         p.reference_no as ref, null::bigint as doc_id, null::text as doc_type, pm.name as method, acc.name as account, p.note,
         p.id as payment_id, p.payment_method_id as method_id, p.account_id as account_id,
-        (p.opening_amount > 0 or exists (select 1 from payment_allocations where payment_id = p.id)) as locked
+        (p.opening_amount > 0 or p.ref_type = 'investment_deal' or exists (select 1 from payment_allocations where payment_id = p.id)) as locked
       from payments p left join payment_methods pm on pm.id = p.payment_method_id left join payment_accounts acc on acc.id = p.account_id
       where p.business_id = ${bid} and p.contact_id = ${contactId} and p.deleted_at is null and p.purpose <> 'deposit' and p.direction = ${PAY_DIR(side)} and not p.is_refund
       union all

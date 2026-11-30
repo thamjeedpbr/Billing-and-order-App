@@ -13,6 +13,8 @@ import { CancelReturnButton } from "@/components/returns/CancelReturnButton";
 import { getDb } from "@/lib/db/client";
 import { listPurchaseBills } from "@/lib/services/attachments";
 import { SupplierBills } from "@/components/purchases/SupplierBills";
+import { dealMoney, purchaseDeals } from "@/lib/services/investment-deals";
+import { PayWithInvestorsButton, SettleDealButton, UndoInvestmentButton } from "@/components/investments/PayWithInvestors";
 
 const STATUS_TONE: Record<string, "neutral" | "green" | "amber" | "red" | "blue"> = { ordered: "blue", partially_received: "amber", received: "green", cancelled: "red" };
 /** The stock and payment states in the shop's words, as on the Purchases list. */
@@ -28,6 +30,16 @@ export default async function PurchaseView({ params, searchParams }: { params: P
   // the supplier's bill (photos / PDF): seen with purchase.view_attachments, added and removed with purchase.attach_bill
   const canAttach = can(session, "purchase.attach_bill"), canSeeBills = canAttach || can(session, "purchase.view_attachments");
   const bills = canSeeBills ? await listPurchaseBills(await getDb(), session.business!.id, p.id) : [];
+  // modules/investments.md Phase 2 — investors' money in this purchase
+  // §Permissions: the module must be on (can() checks it), and each part has its own key
+  const canInvest = can(session, "investments.invest") && can(session, "purchase.add_payment");
+  const canUndo = can(session, "investments.undo"), seeProfit = can(session, "investments.profit.view");
+  const canSettle = can(session, "investments.settle") && seeProfit;
+  const seeDeals = can(session, "investments.deals.view") || canInvest || canUndo || canSettle, seeInvestors = can(session, "investments.view");
+  const deals = seeDeals ? await purchaseDeals(await getDb(), session, p.id) : [];
+  const liveDeal = deals.find((d) => d.status !== "cancelled");
+  const dealM = liveDeal ? await dealMoney(await getDb(), session, liveDeal.id) : null;
+  const sold = dealM ? Number(dealM.unitsSold) > 0 : false;
   const returned = returns.reduce((a, r) => a + Number(r.d.grandTotal), 0);
   const sym = o.sym; const due = Number(p.grandTotal) - Number(p.paidTotal) - returned;
   const open = p.status === "ordered" || p.status === "partially_received";
@@ -95,10 +107,37 @@ export default async function PurchaseView({ params, searchParams }: { params: P
               <dt className="text-ink-soft">Paid</dt><dd className="text-right tabular-nums">{fmt(p.paidTotal, sym)}</dd>
             </dl>
             <div className="flex items-end justify-between border-t border-line bg-zebra px-3 py-2"><span className="text-[12.5px] font-semibold text-ink-soft">{p.status === "cancelled" ? "Cancelled · nothing to pay" : due > 0.005 ? "Still to pay the supplier" : "Fully paid · nothing due"}</span><span className={`text-[22px] font-semibold leading-none tabular-nums ${p.status !== "cancelled" && due > 0.005 ? "text-accent-2" : "text-ink-soft"}`}>{fmt(p.status === "cancelled" ? 0 : Math.max(due, 0), sym)}</span></div>
-            {p.status !== "cancelled" && can(session, "purchase.add_payment") && <div className="p-3"><PurchasePaymentForm id={p.id} docNo={p.docNo} supplier={p.supplier?.displayName} supplierId={p.contactId} due={due} methods={o.methods} accounts={o.accounts} sym={sym} /></div>}
+            {p.status !== "cancelled" && can(session, "purchase.add_payment") && <div className="p-3"><div className="flex flex-wrap gap-2"><PurchasePaymentForm id={p.id} docNo={p.docNo} supplier={p.supplier?.displayName} supplierId={p.contactId} due={due} methods={o.methods} accounts={o.accounts} sym={sym} />
+              {canInvest && !liveDeal && <PayWithInvestorsButton purchaseId={p.id} docNo={p.docNo} total={Number(p.grandTotal)} due={due} methods={o.methods} accounts={o.accounts} sym={sym} />}</div></div>}
           </div>
+          {liveDeal && (
+            <Card>
+              <div className="flex flex-wrap items-center justify-between gap-x-2"><h2 className="!m-0 whitespace-nowrap">Paid by investors</h2>{liveDeal.status === "open" && canUndo && !sold && <UndoInvestmentButton id={liveDeal.id} dealNo={liveDeal.dealNo} />}{liveDeal.status === "settled" && <Badge tone="green">settled</Badge>}</div>
+              <div className="font-mono text-[12px] text-ink-soft">{liveDeal.dealNo} · {fmt(liveDeal.total, sym)} of {fmt(liveDeal.purchaseTotal, sym)}</div>
+              <table className="dt mt-2">
+                <thead><tr><th>Investor</th><th className="num">Amount</th>{seeProfit && <th className="num">{liveDeal.status === "settled" ? "Profit paid" : "Profit"}</th>}</tr></thead>
+                <tbody>{liveDeal.stakes.map((x) => (
+                  <tr key={x.investorId}><td>{seeInvestors ? <Link href={`/investments/investors/${x.investorId}`} className="text-brand hover:underline">{x.name}</Link> : x.name}<div className="text-[11px] text-ink-soft">{x.stakePct}% stake · {x.sharePct}% of profit</div></td><td className="num">{fmt(x.amount, sym)}</td>
+                    {seeProfit && <td className="num font-semibold text-accent-2">{fmt(dealM?.stakes.find((y) => y.investorId === x.investorId)?.profit ?? "0", sym)}</td>}</tr>))}</tbody>
+              </table>
+              {dealM && (
+                <dl className="mt-2 grid grid-cols-[1fr_auto] gap-y-0.5 text-[12.5px]">
+                  <dt className="text-ink-soft">Sold</dt><dd className="text-right tabular-nums">{Number(dealM.unitsSold)} of {Number(dealM.unitsIn)}{Number(dealM.unitsLeft) > 0 && liveDeal.status === "open" ? ` · ${Number(dealM.unitsLeft)} left` : ""}</dd>
+                  {seeProfit && <><dt className="text-ink-soft">Sales (before tax)</dt><dd className="text-right tabular-nums">{fmt(dealM.sales, sym)}</dd>
+                  <dt className="text-ink-soft">Cost of what sold</dt><dd className="text-right tabular-nums">{fmt(dealM.cost, sym)}</dd></>}
+                  {seeProfit && <><dt className="font-semibold">Profit</dt><dd className={`text-right font-semibold tabular-nums ${Number(dealM.profit) < 0 ? "text-red-700" : ""}`}>{fmt(dealM.profit, sym)}</dd>
+                  <dt className="text-ink-soft">The shop&apos;s share</dt><dd className="text-right tabular-nums">{fmt(dealM.owner, sym)}</dd></>}
+                </dl>
+              )}
+              {liveDeal.status === "open" && canSettle && dealM && <div className="mt-2 flex items-center justify-between gap-2">
+                <span className="text-[11.5px] text-ink-soft">{dealM.allSold ? "All of it is sold — ready to settle." : "Settles when the stock is sold, or now."}</span>
+                <SettleDealButton id={liveDeal.id} dealNo={liveDeal.dealNo} allSold={dealM.allSold} toInvestors={dealM.stakes.reduce((a, x) => a + Number(x.profit), 0).toFixed(2)} sym={sym} />
+              </div>}
+              {liveDeal.status === "open" && <p className="mt-2 text-[11.5px] text-ink-soft">Each batch of this purchase is shared in these stakes. When it sells, each investor gets their stake of the profit at their %; the rest is the shop&apos;s. Investors don&apos;t share a loss.</p>}
+            </Card>
+          )}
           {canSeeBills && <SupplierBills purchaseId={p.id} initial={bills} canEdit={canAttach && p.status !== "cancelled"} />}
-          {p.payments.length > 0 && <Card><h2>Payments</h2><ul className="divide-y divide-line-soft text-[12.5px]">{p.payments.map((x) => <li key={x.p.id} className="flex items-center gap-2 py-1.5"><span className="tabular-nums text-ink-soft">{fmtDate(x.p.paidAt)}</span><span className="flex-1">{x.method}{x.account ? ` · ${x.account}` : ""}{x.p.referenceNo ? ` · ${x.p.referenceNo}` : ""}</span><span className="font-semibold tabular-nums">{fmt(x.amount, sym)}</span>{can(session, "purchase.delete_payment") && <DeletePaymentButton paymentId={x.p.id} />}</li>)}</ul></Card>}
+          {p.payments.length > 0 && <Card><h2>Payments</h2><ul className="divide-y divide-line-soft text-[12.5px]">{p.payments.map((x) => <li key={x.p.id} className="flex items-center gap-2 py-1.5"><span className="tabular-nums text-ink-soft">{fmtDate(x.p.paidAt)}</span><span className="flex-1">{x.method}{x.account ? ` · ${x.account}` : ""}{x.p.referenceNo ? ` · ${x.p.referenceNo}` : ""}{liveDeal?.paymentId === x.p.id && <Badge tone="blue">investors</Badge>}</span><span className="font-semibold tabular-nums">{fmt(x.amount, sym)}</span>{can(session, "purchase.delete_payment") && liveDeal?.paymentId !== x.p.id && <DeletePaymentButton paymentId={x.p.id} />}</li>)}</ul></Card>}
           <Card><h2>Details</h2><dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12.5px]"><dt className="text-ink-soft">Supplier</dt><dd><Link href={`/contacts/${p.contactId}`} className="text-brand hover:underline">{p.supplier?.displayName}</Link></dd><dt className="text-ink-soft">Expected</dt><dd>{p.expectedAt ? fmtDate(p.expectedAt) : "—"}</dd><dt className="text-ink-soft">Created by</dt><dd>{p.createdByName}</dd><dt className="text-ink-soft">Created</dt><dd>{fmtDateTime(p.createdAt)}</dd></dl></Card>
         </div>
       </div>

@@ -7,7 +7,7 @@ import { AppError } from "@/lib/errors";
 import { canPayDues, type Session } from "@/lib/auth/session";
 import { paymentMethodsFor } from "./sale-post";
 import type { Tx } from "./stock";
-import { WALLET_TOP_UP, WALLET_WITHDRAW, walletBalance, walletEntries, type WalletSide } from "./customer-balance";
+import { WALLET_TOP_UP, WALLET_WITHDRAW, walletBalance, walletEntries, walletLocked, type WalletSide } from "./customer-balance";
 import { assertOpenPeriod } from "./period-lock";
 import { atLocalDate } from "@/lib/dates";
 import { logEvent } from "@/lib/db/log";
@@ -51,6 +51,7 @@ export async function editWalletEntryTx(tx: Tx, session: Session, input: WalletE
   if (!last || last.paymentId !== input.paymentId || !kinds.includes(last.kind)) throw new AppError("Only the latest wallet entry can be changed — later entries build on its balance. Record a new entry to correct it.");
   const [p] = await tx.select().from(s.payments).where(and(eq(s.payments.id, input.paymentId), eq(s.payments.businessId, bid), eq(s.payments.contactId, c.id), isNull(s.payments.deletedAt))).for("update");
   if (!p) throw new AppError("Wallet entry not found");
+  if (p.refType === "investment_deal") throw new AppError("This is profit from a settled investment deal — it can't be edited");
   await assertOpenPeriod(tx, bid, p.paidAt);
   await assertOpenPeriod(tx, bid, atLocalDate(input.paidAt, session.business!.timeZone)); // and where it moves to
   const [used] = await tx.select({ n: sql<string>`coalesce(sum(${s.paymentAllocations.amount}), 0)` }).from(s.paymentAllocations).where(eq(s.paymentAllocations.paymentId, p.id));
@@ -70,6 +71,11 @@ export async function editWalletEntryTx(tx: Tx, session: Session, input: WalletE
   };
   await tx.update(s.payments).set({ ...to, updatedAt: new Date() }).where(eq(s.payments.id, p.id));
   // the running balance must hold at every point, also when the date moved
+  // and the money locked for investments must still be there (modules/investments.md)
+  if (input.side === "customer") {
+    const locked = await walletLocked(tx, c.id, { lock: true });
+    if (locked.gt(0) && (await walletBalance(tx, c.id, input.side)).lt(locked.minus(0.005))) throw new AppError(`That would leave the wallet below the ${locked.toFixed(2)} kept for investments (locked or in deals)`, "amount");
+  }
   if ((await walletEntries(tx, bid, c.id, input.side)).some((e) => new Decimal(e.balance).lt(-0.005))) {
     throw new AppError(kind === "top_up" ? "That would take the wallet below zero — money from it was already withdrawn or used" : "The wallet did not have that much to withdraw", "amount");
   }

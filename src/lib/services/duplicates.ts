@@ -230,6 +230,9 @@ export async function mergeCustomersTx(tx: Tx, c: Ctx, intoId: number, fromId: n
   const into = cs.find((x) => Number(x.id) === intoId), from = cs.find((x) => Number(x.id) === fromId);
   if (!into || !from) throw new AppError("One of the customers is gone — refresh the list");
   if (from.is_default) throw new AppError("The walk-in customer can't be merged into another one");
+  // modules/investments.md: an investor profile follows the kept customer, but two profiles can't become one
+  const [inv] = await tx.execute<{ n: number }>(sql`select count(*)::int as n from investors where business_id = ${c.businessId} and contact_id in (${intoId}, ${fromId})`);
+  if (Number(inv?.n ?? 0) > 1) throw new AppError("Both customers are investors — two investor profiles can't be merged into one");
 
   await tx.execute(sql`select set_config('app.merging', 'on', true)`);
   for (const r of await refsTo(tx, "contacts")) await repoint(tx, r.table, r.col, fromId, intoId);

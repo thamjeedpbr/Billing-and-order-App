@@ -40,6 +40,8 @@ export const MODULE_REGISTRY = [
   // docs/31 Part B — WhatsApp: a number connected by Super admin, the inbox, automatic messages, bot, orders from chat
   // docs/32 — Staff & payroll: HR profile, papers with expiry (iqama, passport, visa…), reminders; pay and payroll later (H2)
   { key: "hrm", label: "Staff & HR", desc: "Staff profiles, photos and papers with expiry dates, reminders and alerts" },
+  // modules/investments.md — investors' money in the wallet, locked for investments; deals and profit shares later
+  { key: "investments", label: "Investments", desc: "Investors put money in, it funds purchases, they get a share of the profit" },
   { key: "whatsapp", label: "WhatsApp", desc: "Chats, automatic bill and receipt messages, bot, orders from chat", adminOnly: true },
 ] as const satisfies readonly ModuleDef[];
 
