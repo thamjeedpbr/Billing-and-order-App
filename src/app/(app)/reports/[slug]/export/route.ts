@@ -3,6 +3,7 @@ import { getSession, can } from "@/lib/auth/session";
 import { getReport } from "@/lib/reports/registry";
 import { canSee, readFilters, runReport } from "@/lib/reports/run";
 import { toCsv, sumRows } from "@/lib/reports/format";
+import { EXPORT_MAX } from "@/lib/reports/sql";
 import type { SPRec } from "@/lib/list-params";
 
 /** CSV download of the current view (same filters as the page). `report.export` gates it separately from viewing. */
@@ -14,7 +15,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ slug: string }>
   if (!session || !canSee(session, report) || !can(session, "report.export")) return new NextResponse("Forbidden", { status: 403 });
   const sp: SPRec = Object.fromEntries(new URL(req.url).searchParams.entries());
   const paramDefs = await (report.params?.(session) ?? Promise.resolve([]));
-  const f = readFilters(session, report, sp, paramDefs);
+  // every row, not the screen's cap (up to EXPORT_MAX; the totals line covers the whole window either way)
+  const f = { ...readFilters(session, report, sp, paramDefs), rowCap: EXPORT_MAX };
   const res = await runReport(session, report, f);
   const totals = res.totals === null ? null : res.totals ?? sumRows(res.columns, res.rows);
   const view = report.views && f.view !== report.views[0]?.value ? `-${f.view}` : "";

@@ -2,7 +2,7 @@ import "server-only";
 import { sql, type SQL } from "drizzle-orm";
 import { can, type Session } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
-import type { ReportFilters, Cell } from "./types";
+import type { ReportFilters, Cell, Row } from "./types";
 export { sumRows } from "./format";
 
 /**
@@ -61,6 +61,27 @@ export function inList(ids: number[]): SQL {
 /** Guard a groupBy / kind param against the allowed set (never interpolate user text as SQL). */
 export function pick<T extends string>(v: string | undefined, allowed: readonly T[], d: T): T {
   return (allowed as readonly string[]).includes(v ?? "") ? (v as T) : d;
+}
+
+/** Rows a CSV export reads (the screen shows each report's own cap). */
+export const EXPORT_MAX = 50_000;
+
+/**
+ * A report query that can return more rows than the screen shows. The first `max` rows come back for the table (the
+ * export asks for more: `f.rowCap`). When there are more, `all` is every row of the window but only the `keep` columns
+ * — enough for the KPI tiles, and for runReport to sum the totals row (return it as `whole`) — so the figures cover the
+ * whole window, not the rows shown. Reading only those columns lets Postgres skip the expensive ones.
+ * `base` is the whole query, order included, without a limit. When nothing was cut, `all` is `rows` and `whole` is unset.
+ */
+export async function capRows(f: ReportFilters, base: SQL, max: number, keep: string[]): Promise<{ rows: Row[]; all: Row[]; truncated: boolean; whole?: Row[] }> {
+  const db = await getDb();
+  const cap = f.rowCap ?? max;
+  const rows = [...await db.execute<Row>(sql`${base} limit ${cap + 1}`)];
+  if (rows.length <= cap) return { rows, all: rows, truncated: false };
+  rows.length = cap;
+  const cols = keep.length ? sql.join(keep.map((k) => sql.identifier(k)), sql`, `) : sql`1 as one`;
+  const all = [...await db.execute<Row>(sql`select ${cols} from (${base}) q`)];
+  return { rows, all, truncated: true, whole: all };
 }
 
 export const n2 = (v: Cell) => Number(v ?? 0).toFixed(2);

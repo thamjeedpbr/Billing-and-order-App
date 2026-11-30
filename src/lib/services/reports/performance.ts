@@ -4,7 +4,7 @@ import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import type { Column, ReportDef, ReportFilters, ReportResult, Row } from "@/lib/reports/types";
-import { window, locScope, pick, optionRows, userName, n2 } from "@/lib/reports/sql";
+import { window, locScope, pick, optionRows, userName, n2, capRows } from "@/lib/reports/sql";
 import { previousPeriod, agingBucket } from "@/lib/reports/periods";
 
 /**
@@ -93,22 +93,21 @@ async function salesPerformance(session: Session, f: ReportFilters): Promise<Rep
 
 /** Top products / customers this period with their previous-period figures. */
 async function salesCompareBy(session: Session, f: ReportFilters, pf: ReportFilters, by: "products" | "customers"): Promise<ReportResult> {
-  const db = await getDb(); const bid = bidOf(session);
+  const bid = bidOf(session);
   const key = by === "products" ? sql`p.id` : sql`coalesce(c.id, 0)`;
   const name = by === "products" ? sql`max(p.name)` : sql`max(coalesce(case when c.is_default then 'Walk-in customers' else c.display_name end, 'Walk-in customers'))`;
   const href = by === "products" ? sql`'/products/' || p.id` : sql`case when c.id is null then null else '/contacts/' || c.id end`;
   const side = (ff: ReportFilters) => sql`select ${key} as k, sum(${SIGN} * dl.quantity) as qty, sum(${SIGN} * dl.quantity * dl.unit_price_exc) as net
     from document_lines dl join documents d on d.id = dl.document_id join products p on p.id = dl.product_id left join contacts c on c.id = d.contact_id
     where d.business_id = ${bid} and d.type in ('sale', 'sale_return') and d.status = 'final' and ${window(ff, "d.doc_date")} and ${locScope(session, ff, "d.location_id")} group by 1`;
-  const rows = await db.execute<Row>(sql`
+  const { rows, truncated, whole } = await capRows(f, sql`
     with cur as (${side(f)}), prev as (${side(pf)})
     select ${name} as name, ${href} as _href, coalesce(cur.qty, 0) as qty, coalesce(cur.net, 0) as net, coalesce(prev.qty, 0) as prev_qty, coalesce(prev.net, 0) as prev_net,
       coalesce(cur.net, 0) - coalesce(prev.net, 0) as change
     from cur full join prev on prev.k = cur.k
     ${by === "products" ? sql`join products p on p.id = coalesce(cur.k, prev.k)` : sql`left join contacts c on c.id = coalesce(cur.k, prev.k)`}
     group by coalesce(cur.k, prev.k), cur.qty, cur.net, prev.qty, prev.net, ${by === "products" ? sql`p.id` : sql`c.id`}
-    order by coalesce(cur.net, 0) desc, coalesce(prev.net, 0) desc limit ${MAX + 1}`);
-  const truncated = rows.length > MAX; if (truncated) rows.length = MAX;
+    order by coalesce(cur.net, 0) desc, coalesce(prev.net, 0) desc`, MAX, ["qty", "net", "prev_qty", "prev_net", "change"]);
   for (const r of rows) r.change_pct = pct(D(r.net), D(r.prev_net));
   return {
     columns: [
@@ -117,7 +116,7 @@ async function salesCompareBy(session: Session, f: ReportFilters, pf: ReportFilt
       { key: "prev_qty", label: "Qty (previous)", kind: "qty" }, { key: "prev_net", label: "Net sales (previous)", kind: "money" },
       { key: "change", label: "Change", kind: "money" }, { key: "change_pct", label: "Change %", kind: "pct", noTotal: true },
     ],
-    rows, truncated,
+    rows, truncated, whole,
     note: `Net sales before tax, returns netted: ${f.from} – ${f.to} against ${pf.from} – ${pf.to}.`,
   };
 }
@@ -172,18 +171,17 @@ async function purchasePerformance(session: Session, f: ReportFilters): Promise<
 }
 
 async function purchaseCompareBy(session: Session, f: ReportFilters, pf: ReportFilters, by: "suppliers" | "products"): Promise<ReportResult> {
-  const db = await getDb(); const bid = bidOf(session);
+  const bid = bidOf(session);
   const key = by === "products" ? sql`dl.product_id` : sql`coalesce(d.contact_id, 0)`;
   const side = (ff: ReportFilters) => sql`select ${key} as k, sum(${SIGN} * dl.quantity) as qty, sum(${SIGN} * dl.quantity * dl.unit_price_exc) as net
     from document_lines dl join documents d on d.id = dl.document_id
     where d.business_id = ${bid} and ((d.type = 'purchase' and d.status in ${BILLED}) or (d.type = 'purchase_return' and d.status = 'final')) and ${window(ff, "d.doc_date")} and ${locScope(session, ff, "d.location_id")} group by 1`;
-  const rows = await db.execute<Row>(sql`
+  const { rows, truncated, whole } = await capRows(f, sql`
     with cur as (${side(f)}), prev as (${side(pf)}), k as (select coalesce(cur.k, prev.k) as k, cur.qty, cur.net, prev.qty as prev_qty, prev.net as prev_net from cur full join prev on prev.k = cur.k)
     select ${by === "products" ? sql`p.name as name, '/products/' || p.id as _href` : sql`coalesce(c.display_name, 'No supplier') as name, case when c.id is null then null else '/contacts/' || c.id end as _href`},
       coalesce(k.qty, 0) as qty, coalesce(k.net, 0) as net, coalesce(k.prev_qty, 0) as prev_qty, coalesce(k.prev_net, 0) as prev_net, coalesce(k.net, 0) - coalesce(k.prev_net, 0) as change
     from k ${by === "products" ? sql`join products p on p.id = k.k` : sql`left join contacts c on c.id = k.k`}
-    order by coalesce(k.net, 0) desc limit ${MAX + 1}`);
-  const truncated = rows.length > MAX; if (truncated) rows.length = MAX;
+    order by coalesce(k.net, 0) desc`, MAX, ["qty", "net", "prev_qty", "prev_net", "change"]);
   for (const r of rows) r.change_pct = pct(D(r.net), D(r.prev_net));
   return {
     columns: [
@@ -192,7 +190,7 @@ async function purchaseCompareBy(session: Session, f: ReportFilters, pf: ReportF
       { key: "prev_qty", label: "Qty (previous)", kind: "qty" }, { key: "prev_net", label: "Net purchases (previous)", kind: "money" },
       { key: "change", label: "Change", kind: "money" }, { key: "change_pct", label: "Change %", kind: "pct", noTotal: true },
     ],
-    rows: rows, truncated,
+    rows: rows, truncated, whole,
     note: `Net purchases before tax, purchase returns netted: ${f.from} – ${f.to} against ${pf.from} – ${pf.to}.`,
   };
 }
@@ -303,9 +301,9 @@ async function recurringExpenses(session: Session, f: ReportFilters): Promise<Re
 
 // ---------------------------------------------------------------- credit ageing
 async function creditAging(session: Session, f: ReportFilters): Promise<ReportResult> {
-  const db = await getDb(); const bid = bidOf(session);
+  const bid = bidOf(session);
   const group = Number(f.params.group) || null;
-  const rows = await db.execute<Row>(sql`
+  const { rows, all, truncated, whole } = await capRows(f, sql`
     with open_docs as (
       select d.contact_id, d.grand_total - d.paid_total as due, ((now() at time zone ${f.tz})::date - (d.doc_date at time zone ${f.tz})::date) as age, (d.doc_date at time zone ${f.tz})::date as day
       from documents d where d.business_id = ${bid} and d.type = 'sale' and d.status = 'final' and d.grand_total - d.paid_total > 0.005 and ${locScope(session, f, "d.location_id")})
@@ -319,16 +317,11 @@ async function creditAging(session: Session, f: ReportFilters): Promise<ReportRe
     from open_docs o join contacts c on c.id = o.contact_id left join customer_groups g on g.id = c.customer_group_id
     where not c.is_default ${group ? sql`and c.customer_group_id = ${group}` : sql``}
     group by c.id, c.display_name, c.mobile, g.name, c.credit_limit
-    order by total desc, c.display_name limit ${MAX + 1}`);
-  const truncated = rows.length > MAX; if (truncated) rows.length = MAX;
-  let over = 0;
-  for (const r of rows) {
-    const lim = r.credit_limit == null ? null : D(r.credit_limit);
-    r.over_limit = lim && lim.gt(0) && D(r.total).gt(lim) ? D(r.total).minus(lim).toFixed(2) : null;
-    if (r.over_limit) over++;
-    r.bucket = agingBucket(Number(r.oldest_days)).label;
-  }
-  const sum = (k: string) => rows.reduce((a, r) => a.plus(D(r[k])), D(0));
+    order by total desc, c.display_name`, MAX, ["bills", "b0", "b1", "b2", "b3", "total", "credit_limit"]);
+  const overBy = (r: Row) => { const lim = r.credit_limit == null ? null : D(r.credit_limit); return lim && lim.gt(0) && D(r.total).gt(lim) ? D(r.total).minus(lim).toFixed(2) : null; };
+  for (const r of rows) { r.over_limit = overBy(r); r.bucket = agingBucket(Number(r.oldest_days)).label; }
+  const over = all.filter((r) => overBy(r)).length;
+  const sum = (k: string) => all.reduce((a, r) => a.plus(D(r[k])), D(0));
   const t = { b0: sum("b0"), b1: sum("b1"), b2: sum("b2"), b3: sum("b3"), total: sum("total") };
   return {
     columns: [
@@ -337,10 +330,10 @@ async function creditAging(session: Session, f: ReportFilters): Promise<ReportRe
       { key: "b0", label: "0–30 days", kind: "money" }, { key: "b1", label: "31–60 days", kind: "money" }, { key: "b2", label: "61–90 days", kind: "money" }, { key: "b3", label: "90+ days", kind: "money" },
       { key: "total", label: "Total due", kind: "money" }, { key: "credit_limit", label: "Credit limit", kind: "money", noTotal: true }, { key: "over_limit", label: "Over limit by", kind: "money" },
     ],
-    rows, truncated,
-    totals: { name: "Total", bills: rows.reduce((a, r) => a + Number(r.bills), 0), b0: t.b0.toFixed(2), b1: t.b1.toFixed(2), b2: t.b2.toFixed(2), b3: t.b3.toFixed(2), total: t.total.toFixed(2) },
+    rows, truncated, whole,
+    totals: { name: "Total", bills: all.reduce((a, r) => a + Number(r.bills), 0), b0: t.b0.toFixed(2), b1: t.b1.toFixed(2), b2: t.b2.toFixed(2), b3: t.b3.toFixed(2), total: t.total.toFixed(2) },
     kpis: [
-      { label: "Customers on credit", value: String(rows.length), kind: "int" },
+      { label: "Customers on credit", value: String(all.length), kind: "int" },
       { label: "Total due", value: t.total.toFixed(2), tone: t.total.gt(0.005) ? "red" : "neutral" },
       { label: "0–30", value: t.b0.toFixed(2) }, { label: "31–60", value: t.b1.toFixed(2), tone: t.b1.gt(0.005) ? "amber" : "neutral" },
       { label: "61–90", value: t.b2.toFixed(2), tone: t.b2.gt(0.005) ? "amber" : "neutral" }, { label: "90+", value: t.b3.toFixed(2), tone: t.b3.gt(0.005) ? "red" : "neutral" },

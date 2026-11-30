@@ -3,7 +3,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import type { ReportDef, ReportFilters, ReportResult, Row } from "@/lib/reports/types";
-import { window, locScope, pick, userName, n2, optionRows } from "@/lib/reports/sql";
+import { window, locScope, pick, userName, n2, optionRows, capRows } from "@/lib/reports/sql";
 
 /**
  * Purchase reports (modules/reports.md §Purchases). A purchase "counts" once stock has come in — status received or
@@ -72,9 +72,8 @@ const STATUS_LABEL = sql`case d.status when 'partially_received' then 'Partially
 
 async function purchaseReport(session: Session, f: ReportFilters): Promise<ReportResult> {
   if (f.view === "items") return purchaseItemLines(session, f);
-  const db = await getDb();
   const { where, status } = purchaseWhere(session, f);
-  const rows = await db.execute<Row>(sql`
+  const { rows, all, truncated, whole } = await capRows(f, sql`
     select d.id, d.doc_date, coalesce(d.doc_no, '#' || d.id) as doc_no, '/purchases/' || d.id as _href,
       coalesce(c.display_name, '—') as supplier, '/contacts/' || c.id as _shref, l.name as location,
       ${STATUS_LABEL} as status,
@@ -88,9 +87,8 @@ async function purchaseReport(session: Session, f: ReportFilters): Promise<Repor
     left join locations l on l.id = d.location_id
     left join users u on u.id = d.created_by
     where ${where}
-    order by d.doc_date desc, d.id desc limit ${MAX + 1}`);
-  const truncated = rows.length > MAX; if (truncated) rows.length = MAX;
-  const total = rows.reduce((a, r) => a + Number(r.grand_total), 0), paid = rows.reduce((a, r) => a + Number(r.paid_total), 0);
+    order by d.doc_date desc, d.id desc`, MAX, ["subtotal", "discount_amount", "tax_amount", "shipping_charges", "grand_total", "paid_total", "due"]);
+  const total = all.reduce((a, r) => a + Number(r.grand_total), 0), paid = all.reduce((a, r) => a + Number(r.paid_total), 0);
   const notes: Record<typeof status, string> = {
     billed: "Received and partially received purchases in the window. Due = purchase total − what has been paid against it; supplier credits held on account are not netted here.",
     ordered: "Purchases ordered or pending that have not been received yet — nothing has entered stock and they are not counted as purchases.",
@@ -105,9 +103,9 @@ async function purchaseReport(session: Session, f: ReportFilters): Promise<Repor
       { key: "shipping_charges", label: "Shipping", kind: "money" }, { key: "grand_total", label: "Total", kind: "money" }, { key: "paid_total", label: "Paid", kind: "money" }, { key: "due", label: "Due", kind: "money" },
       { key: "methods", label: "Paid by" }, { key: "created_by", label: "Created by" },
     ],
-    rows, truncated,
+    rows, truncated, whole,
     kpis: [
-      { label: "Purchases", value: String(rows.length), kind: "int" },
+      { label: "Purchases", value: String(all.length), kind: "int" },
       { label: "Total", value: n2(total) },
       { label: "Paid", value: n2(paid), tone: "green" },
       { label: "Due", value: n2(total - paid), tone: total - paid > 0.005 ? "red" : "neutral" },
@@ -118,11 +116,10 @@ async function purchaseReport(session: Session, f: ReportFilters): Promise<Repor
 
 /** One row per purchase line — every item bought, with its purchase, without opening each one. */
 async function purchaseItemLines(session: Session, f: ReportFilters): Promise<ReportResult> {
-  const db = await getDb();
   const { where, status } = purchaseWhere(session, f);
   const cat = Number(f.params.category) || null;
   const q = f.q ? `%${f.q}%` : "";
-  const rows = await db.execute<Row>(sql`
+  const { rows, all, truncated, whole } = await capRows(f, sql`
     select d.doc_date, coalesce(d.doc_no, '#' || d.id) as doc_no, '/purchases/' || d.id as _href, d.id as doc_id,
       coalesce(c.display_name, '—') as supplier, '/contacts/' || c.id as _shref, l.name as location, ${STATUS_LABEL} as status,
       p.name || case when v.name = 'DEFAULT' then '' else ' - ' || v.name end as item, '/products/' || p.id as _phref,
@@ -135,9 +132,8 @@ async function purchaseItemLines(session: Session, f: ReportFilters): Promise<Re
     left join units un on un.id = dl.unit_id
     where ${where} ${cat ? sql`and p.category_id = ${cat}` : sql``}
       ${q ? sql`and (p.name ilike ${q} or v.name ilike ${q} or v.sku ilike ${q} or p.sku ilike ${q} or dl.description ilike ${q} or dl.lot_number ilike ${q})` : sql``}
-    order by d.doc_date desc, d.id desc, dl.line_no limit ${LINE_MAX + 1}`);
-  const truncated = rows.length > LINE_MAX; if (truncated) rows.length = LINE_MAX;
-  const sum = (k: string) => rows.reduce((a, r) => a + Number(r[k] ?? 0), 0);
+    order by d.doc_date desc, d.id desc, dl.line_no`, LINE_MAX, ["qty_ordered", "qty_received", "discount", "cost_exc", "tax", "total", "doc_id", "item"]);
+  const sum = (k: string) => all.reduce((a, r) => a + Number(r[k] ?? 0), 0);
   const labels: Record<typeof status, string> = { billed: "received and partially received purchases", ordered: "purchases ordered or pending (not received yet)", cancelled: "cancelled purchases", all: "every purchase regardless of status" };
   return {
     columns: [
@@ -148,10 +144,10 @@ async function purchaseItemLines(session: Session, f: ReportFilters): Promise<Re
       { key: "tax_rate", label: "Tax %", kind: "pct", noTotal: true }, { key: "tax", label: "Tax", kind: "money" }, { key: "total", label: "Total", kind: "money" },
       { key: "lot", label: "Lot", kind: "mono" }, { key: "expiry_date", label: "Expiry", kind: "date" }, { key: "status", label: "Status" }, { key: "location", label: "Location" },
     ],
-    rows, truncated,
+    rows, truncated, whole,
     kpis: [
-      { label: "Purchases", value: String(new Set(rows.map((r) => r.doc_id)).size), kind: "int" },
-      { label: "Line items", value: String(rows.length), kind: "int", hint: `${new Set(rows.map((r) => r.item)).size} different items` },
+      { label: "Purchases", value: String(new Set(all.map((r) => r.doc_id)).size), kind: "int" },
+      { label: "Line items", value: String(all.length), kind: "int", hint: `${new Set(all.map((r) => r.item)).size} different items` },
       { label: "Cost (exc tax)", value: n2(sum("cost_exc")) },
       { label: "Tax", value: n2(sum("tax")) },
       { label: "Total", value: n2(sum("total")), tone: "blue" },
@@ -162,10 +158,9 @@ async function purchaseItemLines(session: Session, f: ReportFilters): Promise<Re
 
 // ---------------------------------------------------------------- by item / grouped
 async function purchaseByItem(session: Session, f: ReportFilters): Promise<ReportResult> {
-  const db = await getDb();
   const g = pick(f.params.groupBy, GROUP_KEYS, "product");
   const G = groupExprs(g, f);
-  const rows = await db.execute<Row>(sql`
+  const { rows, all, truncated, whole } = await capRows(f, sql`
     select ${G.key}::text as gkey, ${G.name} as name, ${G.href} as _href,
       count(distinct d.id)::int as purchases,
       sum(${ORDERED_QTY} * dl.unit_multiplier) as qty_ordered,
@@ -176,8 +171,7 @@ async function purchaseByItem(session: Session, f: ReportFilters): Promise<Repor
       case when sum(${ORDERED_QTY} * dl.unit_multiplier) <> 0 then sum(dl.quantity * dl.unit_price_exc) / sum(${ORDERED_QTY} * dl.unit_multiplier) end as avg_unit_cost
     ${LINE_JOINS}
     where ${docWhere(session, f)}
-    group by 1, 2, 3 order by total desc limit ${MAX + 1}`);
-  const truncated = rows.length > MAX; if (truncated) rows.length = MAX;
+    group by 1, 2, 3 order by total desc`, MAX, ["purchases", "qty_ordered", "qty_received", "cost_exc", "tax", "total"]);
   return {
     columns: [
       { key: "name", label: G.col, href: "_href" }, { key: "purchases", label: "Purchases", kind: "int" },
@@ -185,11 +179,11 @@ async function purchaseByItem(session: Session, f: ReportFilters): Promise<Repor
       { key: "cost_exc", label: "Cost (exc tax)", kind: "money" }, { key: "tax", label: "Tax", kind: "money" }, { key: "total", label: "Total", kind: "money" },
       { key: "avg_unit_cost", label: "Avg unit cost", kind: "money", noTotal: true },
     ],
-    rows, truncated,
+    rows, truncated, whole,
     kpis: [
-      { label: "Qty received", value: String(rows.reduce((a, r) => a + Number(r.qty_received), 0)), kind: "qty" },
-      { label: "Cost (exc tax)", value: n2(rows.reduce((a, r) => a + Number(r.cost_exc), 0)) },
-      { label: "Total", value: n2(rows.reduce((a, r) => a + Number(r.total), 0)) },
+      { label: "Qty received", value: String(all.reduce((a, r) => a + Number(r.qty_received), 0)), kind: "qty" },
+      { label: "Cost (exc tax)", value: n2(all.reduce((a, r) => a + Number(r.cost_exc), 0)) },
+      { label: "Total", value: n2(all.reduce((a, r) => a + Number(r.total), 0)) },
     ],
     note: "Lines of received and partially received purchases; purchase returns are not deducted. Quantities are in base units; cost is the ordered line value before tax (shipping is landed into stock cost, not shown here). Avg unit cost = cost ÷ qty ordered.",
   };
@@ -197,8 +191,7 @@ async function purchaseByItem(session: Session, f: ReportFilters): Promise<Repor
 
 // ---------------------------------------------------------------- returns
 async function purchaseReturns(session: Session, f: ReportFilters): Promise<ReportResult> {
-  const db = await getDb();
-  const rows = await db.execute<Row>(sql`
+  const { rows, all, truncated, whole } = await capRows(f, sql`
     select d.doc_date, coalesce(d.doc_no, '#' || d.id) as doc_no,
       coalesce(pd.doc_no, '#' || pd.id) as purchase, '/purchases/' || pd.id as _phref,
       coalesce(c.display_name, '—') as supplier, '/contacts/' || c.id as _shref, l.name as location,
@@ -210,8 +203,7 @@ async function purchaseReturns(session: Session, f: ReportFilters): Promise<Repo
     left join locations l on l.id = d.location_id
     left join users u on u.id = d.created_by
     where d.business_id = ${bidOf(session)} and d.type = 'purchase_return' and d.status = 'final' and ${window(f, "d.doc_date")} and ${locScope(session, f, "d.location_id")}
-    order by d.doc_date desc, d.id desc limit ${MAX + 1}`);
-  const truncated = rows.length > MAX; if (truncated) rows.length = MAX;
+    order by d.doc_date desc, d.id desc`, MAX, ["qty", "tax_amount", "grand_total", "refunded"]);
   return {
     columns: [
       { key: "doc_date", label: "Date", kind: "datetime" }, { key: "doc_no", label: "Return", kind: "mono" }, { key: "purchase", label: "Against purchase", kind: "mono", href: "_phref" },
@@ -219,11 +211,11 @@ async function purchaseReturns(session: Session, f: ReportFilters): Promise<Repo
       { key: "tax_amount", label: "Tax", kind: "money" }, { key: "grand_total", label: "Total", kind: "money" }, { key: "refunded", label: "Refunded", kind: "money" },
       { key: "by_user", label: "By" }, { key: "notes", label: "Notes" },
     ],
-    rows, truncated,
+    rows, truncated, whole,
     kpis: [
-      { label: "Returns", value: String(rows.length), kind: "int" },
-      { label: "Returned", value: n2(rows.reduce((a, r) => a + Number(r.grand_total), 0)), tone: "red" },
-      { label: "Refunded", value: n2(rows.reduce((a, r) => a + Number(r.refunded), 0)) },
+      { label: "Returns", value: String(all.length), kind: "int" },
+      { label: "Returned", value: n2(all.reduce((a, r) => a + Number(r.grand_total), 0)), tone: "red" },
+      { label: "Refunded", value: n2(all.reduce((a, r) => a + Number(r.refunded), 0)) },
     ],
     note: "Final purchase returns in the window with the purchase they were raised against. Refunded = what the supplier has paid back or credited against the return.",
   };

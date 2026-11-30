@@ -3,7 +3,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import type { Column, ReportDef, ReportFilters, ReportResult, Row } from "@/lib/reports/types";
-import { window, locScope, pick, n2 } from "@/lib/reports/sql";
+import { window, locScope, pick, n2, capRows } from "@/lib/reports/sql";
 
 /**
  * Tax reports (modules/reports.md §Tax, tax-and-invoice-templates.md Part 1). Every figure is read from what the
@@ -102,7 +102,6 @@ const MONEY_COLS: Column[] = [
 const MONEY_KEYS = MONEY_COLS.map((c) => c.key);
 
 async function gstReport(session: Session, f: ReportFilters, side: Side): Promise<ReportResult> {
-  const db = await getDb();
   const g = pick(f.params.groupBy, GST_GROUPS, "invoice");
   const sales = side === "sales";
   const partyLabel = sales ? "Customer" : "Supplier";
@@ -150,8 +149,7 @@ async function gstReport(session: Session, f: ReportFilters, side: Side): Promis
     customer: sql`select l.party, case when l.contact_id > 0 then '/contacts/' || l.contact_id end as _href, l.gstin, l.place, count(distinct l.doc_id)::int as invoices, ${sums}
       from (${lines}) l group by l.contact_id, l.party, l.gstin, l.place order by taxable desc`,
   }[g];
-  const rows = await db.execute<Row>(sql`${query} limit ${MAX + 1}`);
-  const truncated = rows.length > MAX; if (truncated) rows.length = MAX;
+  const { rows, all, truncated, whole } = await capRows(f, query, MAX, g === "invoice" ? MONEY_KEYS : [...MONEY_KEYS, "invoices"]);
 
   const head: Record<GstGroup, Column[]> = {
     invoice: [
@@ -162,7 +160,7 @@ async function gstReport(session: Session, f: ReportFilters, side: Side): Promis
     rate: [{ key: "rate", label: "Rate", kind: "pct", noTotal: true }, { key: "invoices", label: `${docLabel}s`, kind: "int" }],
     customer: [{ key: "party", label: partyLabel, href: "_href" }, { key: "gstin", label: "GSTIN", kind: "mono" }, { key: "place", label: "Place" }, { key: "invoices", label: `${docLabel}s`, kind: "int" }],
   };
-  const sum = (k: string) => rows.reduce((a, r) => a + Number(r[k] ?? 0), 0);
+  const sum = (k: string) => all.reduce((a, r) => a + Number(r[k] ?? 0), 0);
   const t = Object.fromEntries(MONEY_KEYS.map((k) => [k, sum(k)])) as Record<string, number>;
   const known = t.cgst! + t.sgst! + t.igst! + t.cess!;
   const noBreakup = Math.abs(t.other!) > 0.005 && Math.abs(known) < 0.005;
@@ -171,7 +169,7 @@ async function gstReport(session: Session, f: ReportFilters, side: Side): Promis
   const per = { invoice: `one row per ${docLabel.toLowerCase()} and rate`, hsn: "grouped by HSN and rate", rate: "grouped by rate", customer: `grouped by ${partyLabel.toLowerCase()}` }[g];
   return {
     columns: [...head[g], ...MONEY_COLS],
-    rows, truncated,
+    rows, truncated, whole,
     kpis: [
       { label: "Taxable value", value: n2(t.taxable!) }, { label: "Total tax", value: n2(t.tax!) },
       { label: "CGST", value: n2(t.cgst!) }, { label: "SGST", value: n2(t.sgst!) }, { label: "IGST", value: n2(t.igst!) },
