@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { requirePermission, can, canPayDues } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
 import { getInvestor } from "@/lib/services/investors";
+import { investorDeals } from "@/lib/services/investment-deals";
 import { walletHistory } from "@/lib/services/wallet";
 import { paymentSheetOptions } from "@/lib/services/purchase-options";
 import { Badge, Card, RecordHeader } from "@/components/ui";
@@ -18,8 +19,10 @@ import { fmtDateTime } from "@/lib/format";
 export default async function InvestorPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await requirePermission("investments.view");
   const { id } = await params;
-  const inv = await getInvestor(await getDb(), session, Number(id));
+  const db = await getDb();
+  const inv = await getInvestor(db, session, Number(id));
   if (!inv) notFound();
+  const deals = await investorDeals(db, session, inv.id);
   const sym = session.business!.currencySymbol;
   const o = await paymentSheetOptions(session);
   const seeWallet = can(session, "contact.wallet_view") || can(session, "contact.view_ledger");
@@ -33,17 +36,34 @@ export default async function InvestorPage({ params }: { params: Promise<{ id: s
         </>} />
       <div className="grid gap-3 lg:grid-cols-[1fr_320px]">
         <div className="flex min-w-0 flex-col gap-3">
-          {seeWallet && <WalletPanel side="customer" contactId={inv.contactId} name={inv.name} balance={Number(inv.wallet)} locked={Number(inv.locked)} entries={await walletHistory(session, inv.contactId, "customer")}
+          {seeWallet && <WalletPanel side="customer" contactId={inv.contactId} name={inv.name} balance={Number(inv.wallet)} locked={Number(inv.locked) + Number(inv.invested)} entries={await walletHistory(session, inv.contactId, "customer")}
             methods={o.methods} accounts={o.accounts} sym={sym} canTopUp={canPayDues(session, "in")} canWithdraw={can(session, "payment.refund")} />}
           <Card>
-            <h2>Lock history</h2>
+            <h2>Deals</h2>
+            {deals.length ? (
+              <table className="dt">
+                <thead><tr><th>Deal</th><th>Purchase</th><th className="num">Their money</th><th className="num">Stake</th><th className="num">Profit %</th><th>Status</th></tr></thead>
+                <tbody>{deals.map((d) => { const st = d.stakes.find((x) => x.investorId === inv.id)!; return (
+                  <tr key={d.id}>
+                    <td className="font-mono">{d.dealNo}<div className="font-sans text-[11px] text-ink-soft">{fmtDateTime(d.createdAt)}</div></td>
+                    <td><Link href={`/purchases/${d.purchaseId}`} className="text-brand hover:underline">{d.purchaseNo ?? `#${d.purchaseId}`}</Link><div className="text-[11px] text-ink-soft">of {fmt(d.purchaseTotal, sym)}</div></td>
+                    <td className="num">{fmt(st.amount, sym)}</td>
+                    <td className="num text-ink-soft">{st.stakePct}%</td>
+                    <td className="num">{st.sharePct}%</td>
+                    <td>{d.status === "open" ? <Badge tone="blue">in stock</Badge> : d.status === "settled" ? <Badge tone="green">settled</Badge> : <Badge>undone</Badge>}</td>
+                  </tr>); })}</tbody>
+              </table>
+            ) : <p className="text-[12.5px] text-ink-soft">Not in any purchase yet. On a purchase, use Pay with investors.</p>}
+          </Card>
+          <Card>
+            <h2>History</h2>
             {inv.entries.length ? (
               <table className="dt">
                 <thead><tr><th>When</th><th>What</th><th className="num">Amount</th><th className="num">Locked after</th><th>Note</th></tr></thead>
                 <tbody>{inv.entries.map((e) => (
                   <tr key={e.id}>
                     <td className="whitespace-nowrap tabular-nums">{fmtDateTime(e.at)}{e.by && <div className="text-[11px] text-ink-soft">{e.by}</div>}</td>
-                    <td>{e.kind === "lock" ? <Badge tone="blue">Locked</Badge> : <Badge>Unlocked</Badge>}</td>
+                    <td>{e.kind === "lock" ? <Badge tone="blue">Locked</Badge> : e.kind === "unlock" ? <Badge>Unlocked</Badge> : e.kind === "invest" ? <Badge tone="amber">Invested</Badge> : <Badge tone="green">Came back</Badge>}</td>
                     <td className="num">{fmt(e.amount, sym)}</td>
                     <td className="num text-ink-soft">{fmt(e.lockedAfter, sym)}</td>
                     <td className="text-[12.5px] text-ink-soft">{e.note ?? ""}</td>
@@ -58,9 +78,10 @@ export default async function InvestorPage({ params }: { params: Promise<{ id: s
             <dl className="grid grid-cols-[1fr_auto] gap-y-1.5 text-[13px]">
               <dt className="text-ink-soft">In the wallet</dt><dd className="text-right font-semibold tabular-nums">{fmt(inv.wallet, sym)}</dd>
               <dt className="text-ink-soft">Locked for investments</dt><dd className="text-right font-semibold tabular-nums text-accent-2">{fmt(inv.locked, sym)}</dd>
+              <dt className="text-ink-soft">In deals (in stock)</dt><dd className="text-right tabular-nums">{fmt(inv.invested, sym)}</dd>
               <dt className="text-ink-soft">Free to spend</dt><dd className="text-right tabular-nums">{fmt(inv.free, sym)}</dd>
             </dl>
-            <p className="mt-2 text-[11.5px] text-ink-soft">Locked money can&apos;t pay their own bills or be withdrawn. Free money they may spend at the shop, or leave.</p>
+            <p className="mt-2 text-[11.5px] text-ink-soft">Locked money and money in deals can&apos;t pay their own bills or be withdrawn. Free money they may spend at the shop, or leave.</p>
             {can(session, "investments.lock") && <LockButtons id={inv.id} free={inv.free} locked={inv.locked} sym={sym} />}
           </Card>
           <Card>

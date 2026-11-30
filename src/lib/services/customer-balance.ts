@@ -51,7 +51,8 @@ export async function walletBalance(db: Tx, contactId: number, side: WalletSide 
  * investor). `lock` takes the investor row's lock, so a spend and a lock on one wallet run one after the other.
  */
 export async function walletLocked(db: Tx, contactId: number, opts: { lock?: boolean } = {}) {
-  const [r] = await db.execute<{ l: string }>(sql`select locked_amount as l from investors where contact_id = ${contactId} ${opts.lock ? sql`for update` : sql``}`);
+  // locked + already in deals (modules/investments.md Phase 2): neither can be spent or taken out
+  const [r] = await db.execute<{ l: string }>(sql`select locked_amount + invested_amount as l from investors where contact_id = ${contactId} ${opts.lock ? sql`for update` : sql``}`);
   return new Decimal(r?.l ?? 0);
 }
 

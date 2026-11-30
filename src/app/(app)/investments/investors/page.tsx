@@ -22,7 +22,7 @@ export default async function InvestorsPage({ searchParams }: { searchParams: SP
     <div>
       <PageHeader title="Investors" desc="Money investors keep with you, and how much of it is locked for investments"
         actions={can(session, "investments.manage") ? <AddInvestorButton /> : undefined} />
-      <Suspense fallback={<StatsSkeleton n={3} slim />}><Totals session={session} sym={sym} /></Suspense>
+      <Suspense fallback={<StatsSkeleton n={4} slim />}><Totals session={session} sym={sym} /></Suspense>
       <Toolbar>
         <form className="flex flex-wrap gap-1.5">
           <SearchBox defaultValue={q} placeholder="Search name or mobile…" className="w-64" hidden={{ status: status !== "active" ? status : undefined, sort: sort !== "name" ? sort : undefined }} />
@@ -32,7 +32,7 @@ export default async function InvestorsPage({ searchParams }: { searchParams: SP
         <span className="ml-auto" />
         <Segmented value={status} href={(v) => link({ status: v })} options={[{ value: "active", label: "Active", tone: "green" }, { value: "paused", label: "Paused" }, { value: "all", label: "All" }]} />
       </Toolbar>
-      <Suspense key={JSON.stringify(params)} fallback={<TableSkeleton cols={5} />}><Grid session={session} params={params} sort={sort} sortLink={link({ sort: "__SORT__" })} q={q} sym={sym} /></Suspense>
+      <Suspense key={JSON.stringify(params)} fallback={<TableSkeleton cols={6} />}><Grid session={session} params={params} sort={sort} sortLink={link({ sort: "__SORT__" })} q={q} sym={sym} /></Suspense>
     </div>
   );
 }
@@ -40,9 +40,10 @@ export default async function InvestorsPage({ searchParams }: { searchParams: SP
 async function Totals({ session, sym }: { session: Session; sym: string }) {
   const t = await investorTotals(await getDb(), session);
   return (
-    <div className={`mb-2 grid grid-cols-3 gap-2 ${STAT_STRIP}`}>
+    <div className={`mb-2 grid grid-cols-4 gap-2 ${STAT_STRIP}`}>
       <Stat slim label="In wallets" value={fmt(t.wallet, sym)} hint={`${t.count} active investor${t.count === 1 ? "" : "s"}`} />
       <Stat slim label="Locked for investments" value={fmt(t.locked, sym)} hint="not spent on their own bills" tone="blue" />
+      <Stat slim label="In deals" value={fmt(t.invested, sym)} hint="paid for stock, comes back when it sells" />
       <Stat slim label="Free to spend" value={fmt(t.free, sym)} hint="they may use it at the shop" />
     </div>
   );

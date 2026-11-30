@@ -1423,6 +1423,32 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "CREATE INDEX \"investor_entries_investor_idx\" ON \"investor_entries\" USING btree (\"investor_id\",\"created_at\");",
    "CREATE UNIQUE INDEX \"investors_contact_uq\" ON \"investors\" USING btree (\"business_id\",\"contact_id\");"
   ]
+ },
+ {
+  "tag": "0070_investment_deals",
+  "when": 1796024207314,
+  "hash": "51712c579d8a6ab91f52616755aceb5d50ec8654b5ae9fb68750c5b76974abd8",
+  "statements": [
+   "CREATE TABLE \"investment_deals\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"investment_deals_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"deal_no\" text NOT NULL,\n\t\"purchase_id\" bigint NOT NULL,\n\t\"investor_total\" numeric(18, 4) NOT NULL,\n\t\"payment_id\" bigint,\n\t\"status\" text DEFAULT 'open' NOT NULL,\n\t\"note\" text,\n\t\"created_by\" bigint,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"settled_at\" timestamp with time zone,\n\t\"cancelled_at\" timestamp with time zone,\n\tCONSTRAINT \"investment_deals_status_chk\" CHECK (status in ('open','settled','cancelled')),\n\tCONSTRAINT \"investment_deals_total_chk\" CHECK (investor_total > 0)\n);",
+   "CREATE TABLE \"investment_stakes\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"investment_stakes_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"deal_id\" bigint NOT NULL,\n\t\"investor_id\" bigint NOT NULL,\n\t\"amount\" numeric(18, 4) NOT NULL,\n\t\"share_pct\" numeric(7, 4) NOT NULL,\n\t\"from_locked\" numeric(18, 4) DEFAULT '0' NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\tCONSTRAINT \"investment_stakes_amount_chk\" CHECK (amount > 0),\n\tCONSTRAINT \"investment_stakes_share_chk\" CHECK (share_pct >= 0 and share_pct <= 100)\n);",
+   "ALTER TABLE \"investor_entries\" DROP CONSTRAINT \"investor_entries_kind_chk\";",
+   "ALTER TABLE \"investor_entries\" ADD COLUMN \"deal_id\" bigint;",
+   "ALTER TABLE \"investors\" ADD COLUMN \"invested_amount\" numeric(18, 4) DEFAULT '0' NOT NULL;",
+   "ALTER TABLE \"investment_deals\" ADD CONSTRAINT \"investment_deals_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"investment_deals\" ADD CONSTRAINT \"investment_deals_purchase_id_documents_id_fk\" FOREIGN KEY (\"purchase_id\") REFERENCES \"public\".\"documents\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"investment_deals\" ADD CONSTRAINT \"investment_deals_payment_id_payments_id_fk\" FOREIGN KEY (\"payment_id\") REFERENCES \"public\".\"payments\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"investment_deals\" ADD CONSTRAINT \"investment_deals_created_by_users_id_fk\" FOREIGN KEY (\"created_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"investment_stakes\" ADD CONSTRAINT \"investment_stakes_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"investment_stakes\" ADD CONSTRAINT \"investment_stakes_deal_id_investment_deals_id_fk\" FOREIGN KEY (\"deal_id\") REFERENCES \"public\".\"investment_deals\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"investment_stakes\" ADD CONSTRAINT \"investment_stakes_investor_id_investors_id_fk\" FOREIGN KEY (\"investor_id\") REFERENCES \"public\".\"investors\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE UNIQUE INDEX \"investment_deals_no_uq\" ON \"investment_deals\" USING btree (\"business_id\",\"deal_no\");",
+   "CREATE UNIQUE INDEX \"investment_deals_purchase_uq\" ON \"investment_deals\" USING btree (\"purchase_id\") WHERE status <> 'cancelled';",
+   "CREATE UNIQUE INDEX \"investment_stakes_uq\" ON \"investment_stakes\" USING btree (\"deal_id\",\"investor_id\");",
+   "CREATE INDEX \"investment_stakes_investor_idx\" ON \"investment_stakes\" USING btree (\"investor_id\");",
+   "ALTER TABLE \"investor_entries\" ADD CONSTRAINT \"investor_entries_deal_id_investment_deals_id_fk\" FOREIGN KEY (\"deal_id\") REFERENCES \"public\".\"investment_deals\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"investor_entries\" ADD CONSTRAINT \"investor_entries_kind_chk\" CHECK (kind in ('lock','unlock','invest','capital_return'));",
+   "ALTER TABLE \"investors\" ADD CONSTRAINT \"investors_invested_chk\" CHECK (invested_amount >= 0);"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

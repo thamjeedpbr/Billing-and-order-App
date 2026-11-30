@@ -19,6 +19,7 @@ const DEFAULT_SEQUENCES: Record<string, { prefix: string; pattern: string; seqPa
   repair: { prefix: "JOB-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
   used_buy: { prefix: "UD-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
   rental: { prefix: "RENT-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+  investment: { prefix: "IVT-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
   // the shop's own generated barcodes (services/labels.ts): a plain running number that never resets
   barcode: { prefix: "", pattern: "{seq}", seqPadding: 10, resetPeriod: "never" },
   // docs/32 — employee code of a staff member in HR (EMP-0001), never resets

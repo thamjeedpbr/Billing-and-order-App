@@ -50,8 +50,8 @@ export const PERMISSIONS: PermissionDef[] = [
     ["share", { label: "Show a video to the customer (tracking page)" }], ["delete", { dangerous: true, label: "Delete a video" }], "settings"]),
   // modules/commissions.md — prefix = the optional module key, so enabled_modules.commissions gates them
   ...def("commissions", ["view_own", "view_all", "rules.manage", "payout", "report", "recalculate"]),
-  // modules/investments.md — investors, locking wallet money for investments (Phase 1)
-  ...def("investments", ["view", "manage", "lock"]),
+  // modules/investments.md — investors, locking wallet money (Phase 1), paying purchases with their money (Phase 2)
+  ...def("investments", ["view", "manage", "lock", "invest"]),
   // docs/32 — Staff & HR. Prefix = the optional module key, so enabled_modules.hrm gates them. Adding a person (with or
   // without a sign-in) stays `user.create`; these cover their HR side.
   ...def("hrm", [["view", { label: "See staff profiles, papers and reminders (without pay or bank details)" }],

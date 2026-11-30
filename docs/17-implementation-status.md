@@ -414,3 +414,10 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Tables `investors` (one per contact, default profit %, active/paused, `locked_amount`) and `investor_entries` (lock / unlock log) — migration 0069.
 - Locked money stays in the customer wallet but every spend path takes only the free part: paying a bill from the wallet, the rental desk, withdrawals / refunds, and editing a top-up below the locked amount. The wallet panel shows the locked part and withdraws up to the free part; the contact page shows an Investor card.
 - Test: `tests/investors.test.ts`. Next: Phase 2 (pay a purchase with investors' money), 3 (profit on sale), 4 (portal and reports).
+
+## Investments module, Phase 2 (pay a purchase with investors' money), 2026-11-30 — modules/investments.md
+- **Pay with investors** on a purchase: investors (locked money first, then free), amount and profit % each, the account that holds their money, and optionally the rest from the business's own money. One numbered deal (`IVT-…`) per purchase, one stake per investor (migration 0070: `investment_deals`, `investment_stakes`, `investors.invested_amount`, entry kinds `invest` / `capital_return`).
+- The investors' part is an ordinary supplier payment; their wallet total and contact statement don't move, only "in deals". Money in deals is neither spendable nor withdrawable.
+- Undo investment while none of the stock has gone out; the investors' payment can't be removed alone and an edit can't take the purchase below their part.
+- Purchase page "Paid by investors" card; investor page In deals, Deals and History; list and contact card show In deals. Permission `investments.invest`.
+- Test: `tests/investment-deals.test.ts`. Next: Phase 3 (profit on sale, returns, settlement), 4 (portal and reports).

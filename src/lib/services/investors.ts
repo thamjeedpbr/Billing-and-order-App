@@ -75,7 +75,7 @@ export async function moveLockTx(tx: Tx, session: Session, input: z.infer<typeof
   const inv = await investorFor(tx, session, input.id);
   const locked = new Decimal(inv.lockedAmount);
   const wallet = await walletBalance(tx, inv.contactId, "customer");
-  const free = Decimal.max(wallet.minus(locked), 0);
+  const free = Decimal.max(wallet.minus(locked).minus(inv.investedAmount), 0);
   const cap = kind === "lock" ? free : locked;
   const amount = (input.amount == null ? cap : new Decimal(input.amount)).toDecimalPlaces(2);
   if (amount.lte(0) || cap.lte(0.005)) throw new AppError(kind === "lock" ? "Nothing is free in the wallet to lock — add funds first" : "Nothing is locked", "amount");
@@ -84,7 +84,7 @@ export async function moveLockTx(tx: Tx, session: Session, input: z.infer<typeof
   await tx.update(s.investors).set({ lockedAmount: after.toFixed(4), updatedAt: new Date() }).where(eq(s.investors.id, inv.id));
   await tx.insert(s.investorEntries).values({ businessId: inv.businessId, investorId: inv.id, kind, amount: amount.toFixed(4), lockedAfter: after.toFixed(4), note: input.note, createdBy: session.user.id });
   await logEvent(tx, { businessId: inv.businessId, userId: session.user.id, entity: "investor", entityId: inv.id, action: kind === "lock" ? "money_locked" : "money_unlocked", changes: { amount: amount.toFixed(2), lockedAfter: after.toFixed(2) } });
-  return { amount: amount.toFixed(2), locked: after.toFixed(2), free: Decimal.max(wallet.minus(after), 0).toFixed(2) };
+  return { amount: amount.toFixed(2), locked: after.toFixed(2), free: Decimal.max(wallet.minus(after).minus(inv.investedAmount), 0).toFixed(2) };
 }
 
 // ---------- reading ----------
@@ -97,7 +97,7 @@ const walletSql = (contact: ReturnType<typeof sql>) => sql`greatest(
     where p.contact_id = ${contact} and p.deleted_at is null and p.purpose <> 'deposit' and p.direction = 'out' and p.is_refund), 0), 0)`;
 
 export type InvestorListQuery = { search?: string; status?: "active" | "paused" | "all"; sort?: string };
-export type InvestorRow = { id: number; contactId: number; name: string; mobile: string; defaultSharePct: string; status: s.InvestorStatus; wallet: string; locked: string; free: string };
+export type InvestorRow = { id: number; contactId: number; name: string; mobile: string; defaultSharePct: string; status: s.InvestorStatus; wallet: string; locked: string; invested: string; free: string };
 
 export async function listInvestors(db: Tx, session: Session, q: InvestorListQuery & { page: number; pageSize: number }) {
   const bid = session.business!.id;
@@ -106,27 +106,27 @@ export async function listInvestors(db: Tx, session: Session, q: InvestorListQue
     ${q.status && q.status !== "all" ? sql`and i.status = ${q.status}` : sql``}
     ${term ? sql`and (lower(c.display_name) like ${term} or c.mobile like ${term})` : sql``}`;
   const order = q.sort === "locked" ? sql`i.locked_amount desc, c.display_name` : q.sort === "wallet" ? sql`wallet desc, c.display_name` : sql`lower(c.display_name), i.id`;
-  const rows = await db.execute<{ id: number; contact_id: number; name: string; mobile: string; default_share_pct: string; status: s.InvestorStatus; wallet: string; locked: string }>(sql`
-    select i.id, i.contact_id, c.display_name as name, c.mobile, i.default_share_pct, i.status, ${walletSql(sql`c.id`)} as wallet, i.locked_amount as locked
+  const rows = await db.execute<{ id: number; contact_id: number; name: string; mobile: string; default_share_pct: string; status: s.InvestorStatus; wallet: string; locked: string; invested: string }>(sql`
+    select i.id, i.contact_id, c.display_name as name, c.mobile, i.default_share_pct, i.status, ${walletSql(sql`c.id`)} as wallet, i.locked_amount as locked, i.invested_amount as invested
     from investors i join contacts c on c.id = i.contact_id
     where ${where} order by ${order} limit ${q.pageSize} offset ${(q.page - 1) * q.pageSize}`);
   const [n] = await db.execute<{ n: number }>(sql`select count(*)::int as n from investors i join contacts c on c.id = i.contact_id where ${where}`);
   return {
     rows: rows.map((r): InvestorRow => {
-      const w = new Decimal(r.wallet), l = new Decimal(r.locked);
-      return { id: Number(r.id), contactId: Number(r.contact_id), name: r.name, mobile: r.mobile, defaultSharePct: new Decimal(r.default_share_pct).toString(), status: r.status, wallet: w.toFixed(2), locked: l.toFixed(2), free: Decimal.max(w.minus(l), 0).toFixed(2) };
+      const w = new Decimal(r.wallet), l = new Decimal(r.locked), d = new Decimal(r.invested);
+      return { id: Number(r.id), contactId: Number(r.contact_id), name: r.name, mobile: r.mobile, defaultSharePct: new Decimal(r.default_share_pct).toString(), status: r.status, wallet: w.toFixed(2), locked: l.toFixed(2), invested: d.toFixed(2), free: Decimal.max(w.minus(l).minus(d), 0).toFixed(2) };
     }),
     total: Number(n?.n ?? 0),
   };
 }
 
-/** Totals over every investor of the business: wallets, locked, free. */
+/** Totals over every investor of the business: wallets, locked, in deals, free. */
 export async function investorTotals(db: Tx, session: Session) {
-  const [r] = await db.execute<{ n: number; wallet: string; locked: string }>(sql`
-    select count(*)::int as n, coalesce(sum(${walletSql(sql`i.contact_id`)}), 0) as wallet, coalesce(sum(i.locked_amount), 0) as locked
+  const [r] = await db.execute<{ n: number; wallet: string; locked: string; invested: string }>(sql`
+    select count(*)::int as n, coalesce(sum(${walletSql(sql`i.contact_id`)}), 0) as wallet, coalesce(sum(i.locked_amount), 0) as locked, coalesce(sum(i.invested_amount), 0) as invested
     from investors i where i.business_id = ${session.business!.id} and i.status = 'active'`);
-  const w = new Decimal(r?.wallet ?? 0), l = new Decimal(r?.locked ?? 0);
-  return { count: Number(r?.n ?? 0), wallet: w.toFixed(2), locked: l.toFixed(2), free: Decimal.max(w.minus(l), 0).toFixed(2) };
+  const w = new Decimal(r?.wallet ?? 0), l = new Decimal(r?.locked ?? 0), d = new Decimal(r?.invested ?? 0);
+  return { count: Number(r?.n ?? 0), wallet: w.toFixed(2), locked: l.toFixed(2), invested: d.toFixed(2), free: Decimal.max(w.minus(l).minus(d), 0).toFixed(2) };
 }
 
 export async function getInvestor(db: Tx, session: Session, id: number) {
@@ -136,20 +136,20 @@ export async function getInvestor(db: Tx, session: Session, id: number) {
     .where(and(eq(s.investors.id, id), eq(s.investors.businessId, bid)));
   if (!r) return null;
   const wallet = await walletBalance(db, r.inv.contactId, "customer");
-  const locked = new Decimal(r.inv.lockedAmount);
+  const locked = new Decimal(r.inv.lockedAmount), invested = new Decimal(r.inv.investedAmount);
   const entries = await db.execute<{ id: number; kind: s.InvestorEntryKind; amount: string; locked_after: string; note: string | null; created_at: string; by: string | null }>(sql`
     select e.id, e.kind, e.amount, e.locked_after, e.note, e.created_at, u.first_name as by
     from investor_entries e left join users u on u.id = e.created_by where e.investor_id = ${id} and e.business_id = ${bid} order by e.created_at desc, e.id desc limit 200`);
   return {
     ...r.inv, name: r.name, mobile: r.mobile, kind: r.kind,
-    wallet: wallet.toFixed(2), locked: locked.toFixed(2), free: Decimal.max(wallet.minus(locked), 0).toFixed(2),
+    wallet: wallet.toFixed(2), locked: locked.toFixed(2), invested: invested.toFixed(2), free: Decimal.max(wallet.minus(locked).minus(invested), 0).toFixed(2),
     entries: entries.map((e) => ({ id: Number(e.id), kind: e.kind, amount: new Decimal(e.amount).toFixed(2), lockedAfter: new Decimal(e.locked_after).toFixed(2), note: e.note, at: new Date(e.created_at).toISOString(), by: e.by })),
   };
 }
 
 /** The investor profile of a contact, if any (the contact page shows Locked / Free under the wallet). */
 export async function investorOfContact(db: Tx, businessId: number, contactId: number) {
-  const [r] = await db.select({ id: s.investors.id, locked: s.investors.lockedAmount, status: s.investors.status }).from(s.investors)
+  const [r] = await db.select({ id: s.investors.id, locked: s.investors.lockedAmount, invested: s.investors.investedAmount, status: s.investors.status }).from(s.investors)
     .where(and(eq(s.investors.businessId, businessId), eq(s.investors.contactId, contactId)));
-  return r ? { id: r.id, locked: new Decimal(r.locked).toFixed(2), status: r.status } : null;
+  return r ? { id: r.id, locked: new Decimal(r.locked).toFixed(2), invested: new Decimal(r.invested).toFixed(2), status: r.status } : null;
 }

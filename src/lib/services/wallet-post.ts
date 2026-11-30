@@ -73,7 +73,7 @@ export async function editWalletEntryTx(tx: Tx, session: Session, input: WalletE
   // and the money locked for investments must still be there (modules/investments.md)
   if (input.side === "customer") {
     const locked = await walletLocked(tx, c.id, { lock: true });
-    if (locked.gt(0) && (await walletBalance(tx, c.id, input.side)).lt(locked.minus(0.005))) throw new AppError(`That would leave the wallet below the ${locked.toFixed(2)} locked for investments — unlock first`, "amount");
+    if (locked.gt(0) && (await walletBalance(tx, c.id, input.side)).lt(locked.minus(0.005))) throw new AppError(`That would leave the wallet below the ${locked.toFixed(2)} kept for investments (locked or in deals)`, "amount");
   }
   if ((await walletEntries(tx, bid, c.id, input.side)).some((e) => new Decimal(e.balance).lt(-0.005))) {
     throw new AppError(kind === "top_up" ? "That would take the wallet below zero — money from it was already withdrawn or used" : "The wallet did not have that much to withdraw", "amount");

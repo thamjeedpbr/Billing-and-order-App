@@ -21,7 +21,7 @@ type Side = "customer" | "supplier";
 export function WalletPanel({ side, contactId, name, balance, locked = 0, entries, methods, accounts, sym, canTopUp, canWithdraw }: {
   side: Side; contactId: number; name: string; balance: number; entries: WalletEntry[]; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[];
   sym: string; canTopUp: boolean; canWithdraw: boolean;
-  /** modules/investments.md — the part locked for investments: it stays in the wallet but can't be withdrawn */
+  /** modules/investments.md — the part kept for investments (locked or in deals): it stays in the wallet but can't be withdrawn */
   locked?: number;
 }) {
   const free = Math.max(balance - locked, 0);
@@ -48,7 +48,7 @@ export function WalletPanel({ side, contactId, name, balance, locked = 0, entrie
           <h2 className="!m-0 !border-0 !bg-transparent !p-0">💳 Wallet</h2>
           <div className={`text-[26px] font-bold tabular-nums ${balance > 0.005 ? "text-accent" : "text-ink-soft"}`}>{fmt(balance, sym)}</div>
           <div className="text-[11.5px] text-ink-soft">{sup ? `money paid to ${name} ahead, not yet used on a purchase` : `money ${name} paid ahead, not yet used on a bill`}</div>
-          {locked > 0.005 && <div className="text-[11.5px] text-ink-soft"><span className="font-semibold text-accent-2">{fmt(locked, sym)}</span> locked for investments · {fmt(free, sym)} free</div>}
+          {locked > 0.005 && <div className="text-[11.5px] text-ink-soft"><span className="font-semibold text-accent-2">{fmt(locked, sym)}</span> kept for investments · {fmt(free, sym)} free</div>}
         </div>
         <div className="flex gap-1.5">
           {canTopUp && <Button type="button" variant="money" onClick={() => setMove("top_up")}>{sup ? "+ Pay ahead" : "+ Add funds"}</Button>}
@@ -116,7 +116,7 @@ function MoveModal({ kind, entry, side, contactId, name, max, locked = 0, method
       title={title}
       subtitle={entry
         ? `Corrects the entry of ${fmt(was, sym)} — the wallet balance and the account's statement follow.${topUp ? "" : ` Up to ${fmt(max + was, sym)} can be withdrawn.`}`
-        : `${flow} the account you pick; it shows on that account's statement as "${label}".${topUp ? "" : (locked > 0.005 ? ` Up to ${fmt(max, sym)} can be withdrawn — ${fmt(locked, sym)} is locked for investments.` : ` Up to ${fmt(max, sym)} is in the wallet.`)}`}
+        : `${flow} the account you pick; it shows on that account's statement as "${label}".${topUp ? "" : (locked > 0.005 ? ` Up to ${fmt(max, sym)} can be withdrawn — ${fmt(locked, sym)} is kept for investments.` : ` Up to ${fmt(max, sym)} is in the wallet.`)}`}
       total={open ? "0.00" : max.toFixed(2)} openAmount={open ? (topUp ? (sup ? "Paying ahead" : "Adding to wallet") : (sup ? "Taking back" : "Withdrawing")) : undefined}
       sym={sym} methods={methods} accounts={accounts}
       mode={out ? "pay" : "collect"} dated withNote canCredit={false} allowPartial allowAdvance={open} busy={pending}

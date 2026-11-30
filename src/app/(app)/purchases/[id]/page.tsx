@@ -13,6 +13,8 @@ import { CancelReturnButton } from "@/components/returns/CancelReturnButton";
 import { getDb } from "@/lib/db/client";
 import { listPurchaseBills } from "@/lib/services/attachments";
 import { SupplierBills } from "@/components/purchases/SupplierBills";
+import { purchaseDeals } from "@/lib/services/investment-deals";
+import { PayWithInvestorsButton, UndoInvestmentButton } from "@/components/investments/PayWithInvestors";
 
 const STATUS_TONE: Record<string, "neutral" | "green" | "amber" | "red" | "blue"> = { ordered: "blue", partially_received: "amber", received: "green", cancelled: "red" };
 /** The stock and payment states in the shop's words, as on the Purchases list. */
@@ -28,6 +30,10 @@ export default async function PurchaseView({ params, searchParams }: { params: P
   // the supplier's bill (photos / PDF): seen with purchase.view_attachments, added and removed with purchase.attach_bill
   const canAttach = can(session, "purchase.attach_bill"), canSeeBills = canAttach || can(session, "purchase.view_attachments");
   const bills = canSeeBills ? await listPurchaseBills(await getDb(), session.business!.id, p.id) : [];
+  // modules/investments.md Phase 2 — investors' money in this purchase
+  const seeDeals = can(session, "investments.view"), canInvest = can(session, "investments.invest") && can(session, "purchase.add_payment");
+  const deals = seeDeals ? await purchaseDeals(await getDb(), session, p.id) : [];
+  const liveDeal = deals.find((d) => d.status !== "cancelled");
   const returned = returns.reduce((a, r) => a + Number(r.d.grandTotal), 0);
   const sym = o.sym; const due = Number(p.grandTotal) - Number(p.paidTotal) - returned;
   const open = p.status === "ordered" || p.status === "partially_received";
@@ -95,10 +101,23 @@ export default async function PurchaseView({ params, searchParams }: { params: P
               <dt className="text-ink-soft">Paid</dt><dd className="text-right tabular-nums">{fmt(p.paidTotal, sym)}</dd>
             </dl>
             <div className="flex items-end justify-between border-t border-line bg-zebra px-3 py-2"><span className="text-[12.5px] font-semibold text-ink-soft">{p.status === "cancelled" ? "Cancelled · nothing to pay" : due > 0.005 ? "Still to pay the supplier" : "Fully paid · nothing due"}</span><span className={`text-[22px] font-semibold leading-none tabular-nums ${p.status !== "cancelled" && due > 0.005 ? "text-accent-2" : "text-ink-soft"}`}>{fmt(p.status === "cancelled" ? 0 : Math.max(due, 0), sym)}</span></div>
-            {p.status !== "cancelled" && can(session, "purchase.add_payment") && <div className="p-3"><PurchasePaymentForm id={p.id} docNo={p.docNo} supplier={p.supplier?.displayName} supplierId={p.contactId} due={due} methods={o.methods} accounts={o.accounts} sym={sym} /></div>}
+            {p.status !== "cancelled" && can(session, "purchase.add_payment") && <div className="p-3"><div className="flex flex-wrap gap-2"><PurchasePaymentForm id={p.id} docNo={p.docNo} supplier={p.supplier?.displayName} supplierId={p.contactId} due={due} methods={o.methods} accounts={o.accounts} sym={sym} />
+              {canInvest && !liveDeal && <PayWithInvestorsButton purchaseId={p.id} docNo={p.docNo} due={due} methods={o.methods} accounts={o.accounts} sym={sym} />}</div></div>}
           </div>
+          {liveDeal && (
+            <Card>
+              <div className="flex flex-wrap items-center justify-between gap-x-2"><h2 className="!m-0 whitespace-nowrap">Paid by investors</h2>{liveDeal.status === "open" && canInvest && <UndoInvestmentButton id={liveDeal.id} dealNo={liveDeal.dealNo} />}</div>
+              <div className="font-mono text-[12px] text-ink-soft">{liveDeal.dealNo} · {fmt(liveDeal.total, sym)} of {fmt(liveDeal.purchaseTotal, sym)}</div>
+              <table className="dt mt-2">
+                <thead><tr><th>Investor</th><th className="num">Amount</th><th className="num">Stake</th><th className="num">Profit %</th></tr></thead>
+                <tbody>{liveDeal.stakes.map((x) => (
+                  <tr key={x.investorId}><td><Link href={`/investments/investors/${x.investorId}`} className="text-brand hover:underline">{x.name}</Link></td><td className="num">{fmt(x.amount, sym)}</td><td className="num text-ink-soft">{x.stakePct}%</td><td className="num">{x.sharePct}%</td></tr>))}</tbody>
+              </table>
+              <p className="mt-2 text-[11.5px] text-ink-soft">Each batch of this purchase is shared in these stakes. When it sells, each investor gets their stake of the profit at their %; the rest is the shop&apos;s.</p>
+            </Card>
+          )}
           {canSeeBills && <SupplierBills purchaseId={p.id} initial={bills} canEdit={canAttach && p.status !== "cancelled"} />}
-          {p.payments.length > 0 && <Card><h2>Payments</h2><ul className="divide-y divide-line-soft text-[12.5px]">{p.payments.map((x) => <li key={x.p.id} className="flex items-center gap-2 py-1.5"><span className="tabular-nums text-ink-soft">{fmtDate(x.p.paidAt)}</span><span className="flex-1">{x.method}{x.account ? ` · ${x.account}` : ""}{x.p.referenceNo ? ` · ${x.p.referenceNo}` : ""}</span><span className="font-semibold tabular-nums">{fmt(x.amount, sym)}</span>{can(session, "purchase.delete_payment") && <DeletePaymentButton paymentId={x.p.id} />}</li>)}</ul></Card>}
+          {p.payments.length > 0 && <Card><h2>Payments</h2><ul className="divide-y divide-line-soft text-[12.5px]">{p.payments.map((x) => <li key={x.p.id} className="flex items-center gap-2 py-1.5"><span className="tabular-nums text-ink-soft">{fmtDate(x.p.paidAt)}</span><span className="flex-1">{x.method}{x.account ? ` · ${x.account}` : ""}{x.p.referenceNo ? ` · ${x.p.referenceNo}` : ""}{liveDeal?.paymentId === x.p.id && <Badge tone="blue">investors</Badge>}</span><span className="font-semibold tabular-nums">{fmt(x.amount, sym)}</span>{can(session, "purchase.delete_payment") && <DeletePaymentButton paymentId={x.p.id} />}</li>)}</ul></Card>}
           <Card><h2>Details</h2><dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12.5px]"><dt className="text-ink-soft">Supplier</dt><dd><Link href={`/contacts/${p.contactId}`} className="text-brand hover:underline">{p.supplier?.displayName}</Link></dd><dt className="text-ink-soft">Expected</dt><dd>{p.expectedAt ? fmtDate(p.expectedAt) : "—"}</dd><dt className="text-ink-soft">Created by</dt><dd>{p.createdByName}</dd><dt className="text-ink-soft">Created</dt><dd>{fmtDateTime(p.createdAt)}</dd></dl></Card>
         </div>
       </div>

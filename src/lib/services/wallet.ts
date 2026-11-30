@@ -45,7 +45,7 @@ async function postMove(session: Session, input: z.infer<typeof moveSchema>, kin
       const have = await spendableWallet(tx, c.id, input.side, { lock: true });
       if (total.gt(have.plus(0.005))) {
         const locked = input.side === "customer" ? await walletLocked(tx, c.id) : new Decimal(0);
-        throw new AppError(locked.gt(0) ? `Only ${have.toFixed(2)} can be withdrawn — ${locked.toFixed(2)} is locked for investments. Unlock it first.` : `Only ${have.toFixed(2)} is in the wallet`, "amount");
+        throw new AppError(locked.gt(0) ? `Only ${have.toFixed(2)} can be withdrawn — ${locked.toFixed(2)} is kept for investments (locked or in deals).` : `Only ${have.toFixed(2)} is in the wallet`, "amount");
       }
     }
     await assertAccountsMine(tx, session, input.lines.map((l) => l.accountId));

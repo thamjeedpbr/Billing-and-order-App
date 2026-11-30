@@ -1,7 +1,7 @@
 # Investments (optional module `investments`)
 
 Contacts put money with the shop; the shop uses it to buy stock; when that stock sells, the investor gets their money
-back plus a share of the profit. Built in phases — **Phase 1 is built**, the rest is the agreed design.
+back plus a share of the profit. Built in phases — **Phases 1 and 2 are built**, the rest is the agreed design.
 
 ## Words
 
@@ -39,14 +39,32 @@ back plus a share of the profit. Built in phases — **Phase 1 is built**, the r
 - **Investment statement** (Phase 4) shows everything else: deposits into deals, capital returned, each deal's
   purchase, product, quantity, cost, share %, sales from that stock, profit and the investor's / owner's cut.
 
-## Phase 2 — "Pay with investors" on a purchase
+## Phase 2 — "Pay with investors" on a purchase (built)
 
-Modal on the purchase payment: pick active investors with enough locked + free money, amount each, profit % (default
-from the profile, changeable for this deal). The rest is paid from the business's own account. One numbered
-**investment deal** per purchase; each investor's amount leaves their wallet (no cash moves — it is already in the
-accounts); the supplier payment for the investor part comes from the account that holds investor funds; each batch the
-purchase creates records each investor's stake (fraction of the purchase total + profit %). Ordered-then-received
-purchases attach stakes when stock is received.
+- On a purchase that still owes the supplier, **Pay with investors** (permission `investments.invest` + `purchase.add_payment`)
+  opens a modal: add active investors who have money (wallet − already in deals), amount each (pre-filled up to what
+  they have and what is owed), profit % (their default, changeable for this deal), how the investors' money is held
+  (payment method + account), and optionally "pay the rest now" from the business's own money. Paid on date, note.
+- `investment_deals` (deal_no `IVT-yy-0001` from `nextNumber`, purchase_id — one live deal per purchase, investor_total,
+  payment_id, status `open|settled|cancelled`) and `investment_stakes` (deal, investor, amount, share_pct, from_locked).
+- Money: the investors' part is one ordinary supplier payment from the chosen account (their money is already there,
+  it came in as wallet top-ups); the rest is a second payment. No payment touches the investor: their wallet total and
+  contact statement do not change. `investors.invested_amount` goes up; the amount comes out of `locked_amount` first
+  (`from_locked`), then the free part. Locked + in deals is not spendable (`walletLocked` returns both).
+- Batches: the purchase's stock layers (`stock_layers.source_document_id`) carry the stakes as amount / purchase total —
+  no separate table. Ordered-then-received purchases get their layers on receipt, so this holds for them too.
+- Investor entries `invest` / `capital_return` (with `deal_id`) — the start of the investment statement.
+- Guards: the investors' payment can't be removed on its own (Undo investment instead); editing an ordered purchase
+  can't take its total below the investors' part; cancelling needs the payments removed first, so the deal is undone
+  first.
+- **Undo investment** (on the purchase): only while none of the purchase's stock has gone out (sold or sent back). The
+  investors' payment is removed (owed to the supplier again), each stake returns — `from_locked` back to locked, the rest
+  free — and the deal is `cancelled`. A new deal may then be made.
+- Screens: the purchase shows "Paid by investors" (deal no, each investor's amount, stake %, profit %) and tags the
+  payment; the investor page shows In deals, a Deals table and the History with Invested / Came back; the investor list
+  and the contact's Investor card show In deals.
+- Still to do with Phase 3: purchase returns reduce the stakes; "Pay with investors" on the counter's quick Buy stock is
+  not offered (open question 6).
 
 ## Phase 3 — profit when the stock sells
 

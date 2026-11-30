@@ -18,6 +18,7 @@ export function InvestorsTable({ initial, loadMore, sort, sortLink, empty, sym }
     { key: "share", label: "Profit share", className: "num w-28", render: (r) => <span className="tabular-nums">{Number(r.defaultSharePct)}%</span> },
     { key: "wallet", label: "Wallet", sort: "wallet", className: "num", render: (r) => <span className="tabular-nums">{fmt(r.wallet, sym)}</span> },
     { key: "locked", label: "Locked", sort: "locked", className: "num", render: (r) => <span className={`tabular-nums ${Number(r.locked) > 0 ? "font-semibold text-accent-2" : "text-ink-soft"}`}>{fmt(r.locked, sym)}</span> },
+    { key: "invested", label: "In deals", className: "num", render: (r) => <span className={`tabular-nums ${Number(r.invested) > 0 ? "" : "text-ink-soft"}`}>{fmt(r.invested, sym)}</span> },
     { key: "free", label: "Free to spend", className: "num", render: (r) => <span className="tabular-nums">{fmt(r.free, sym)}</span> },
   ];
   return <InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} rowHref={(r) => `/investments/investors/${r.id}`} sort={sort} sortLink={sortLink} empty={empty} />;

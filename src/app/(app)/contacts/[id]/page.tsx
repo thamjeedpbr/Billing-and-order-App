@@ -162,7 +162,8 @@ export default async function ContactDetail({ params, searchParams }: { params: 
               <h2>Investor</h2>
               <dl className="grid grid-cols-[1fr_auto] gap-y-1 text-[12.5px]">
                 <dt className="text-ink-soft">Locked for investments</dt><dd className="text-right font-semibold tabular-nums text-accent-2">{fmt(investor.locked, sym)}</dd>
-                <dt className="text-ink-soft">Free to spend</dt><dd className="text-right tabular-nums">{fmt(Math.max(0, wallet - Number(investor.locked)), sym)}</dd>
+                {Number(investor.invested) > 0 && <><dt className="text-ink-soft">In deals</dt><dd className="text-right tabular-nums">{fmt(investor.invested, sym)}</dd></>}
+                <dt className="text-ink-soft">Free to spend</dt><dd className="text-right tabular-nums">{fmt(Math.max(0, wallet - Number(investor.locked) - Number(investor.invested)), sym)}</dd>
               </dl>
               <Link href={`/investments/investors/${investor.id}`} className="mt-2 inline-block text-[12.5px] text-brand hover:underline">Open investor →</Link>
             </Card>

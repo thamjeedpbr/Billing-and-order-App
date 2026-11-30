@@ -5,6 +5,8 @@ import { getDb } from "@/lib/db/client";
 import { action } from "@/lib/actions";
 import { requirePermission } from "@/lib/auth/session";
 import { PAGE_SIZE } from "@/lib/list-params";
+import { dealSchema, investCandidates, payWithInvestorsTx, undoDealTx, type InvestCandidate } from "./investment-deals";
+import { z } from "zod";
 import { createInvestorTx, investorEditSchema, investorSchema, listInvestors, lockSchema, moveLockTx, updateInvestorTx, type InvestorListQuery } from "./investors";
 
 /** modules/investments.md Phase 1 — the investor screens' actions (services/investors.ts does the work). */
@@ -69,6 +71,39 @@ export const unlockInvestorMoney = action({
     const db = await getDb();
     const r = await db.transaction((tx) => moveLockTx(tx, session, input, "unlock"));
     refresh(input.id);
+    return r;
+  },
+});
+
+// ---------- Phase 2: pay a purchase with investors' money ----------
+
+/** Investors who can put money into a purchase (the "Pay with investors" modal). */
+export async function investCandidatesAction(): Promise<InvestCandidate[]> {
+  const session = await requirePermission("investments.invest");
+  return investCandidates(await getDb(), session);
+}
+
+const refreshDeal = (purchaseId: number, investorIds: number[]) => {
+  revalidatePath(`/purchases/${purchaseId}`); revalidatePath("/purchases"); revalidatePath("/investments/investors");
+  for (const i of investorIds) revalidatePath(`/investments/investors/${i}`);
+};
+
+export const payPurchaseWithInvestors = action({
+  schema: dealSchema, permission: "investments.invest",
+  run: async (input, session) => {
+    const db = await getDb();
+    const r = await db.transaction((tx) => payWithInvestorsTx(tx, session, input));
+    refreshDeal(input.purchaseId, input.stakes.map((x) => x.investorId));
+    return r;
+  },
+});
+
+export const undoInvestment = action({
+  schema: z.object({ id: z.coerce.number().int(), reason: z.string().trim().max(200).nullable().default(null) }), permission: "investments.invest",
+  run: async (input, session) => {
+    const db = await getDb();
+    const r = await db.transaction((tx) => undoDealTx(tx, session, input));
+    refreshDeal(r.purchaseId, []);
     return r;
   },
 });
