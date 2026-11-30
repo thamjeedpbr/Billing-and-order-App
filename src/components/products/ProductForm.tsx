@@ -196,7 +196,7 @@ function Editor({ id, initial, opts, barcode, onAddAnother }: { id: number | nul
   const backHref = id ? `/products/${id}` : "/products";
 
   return (
-    <form ref={formRef} data-hotkey-form className="contents" onSubmit={keepFields(formAction, (e) => { addAnother.current = ((e.nativeEvent as SubmitEvent).submitter as HTMLElement | null)?.dataset.then === "another"; })}>
+    <form ref={formRef} data-hotkey-form className="contents" onSubmit={(ev) => keepFields(formAction, (e) => { addAnother.current = ((e.nativeEvent as SubmitEvent).submitter as HTMLElement | null)?.dataset.then === "another"; })(ev)}>
       {/* The sale choice writes the same two fields the form always had. */}
       <input type="hidden" name="type" value={type} />
       <input type="hidden" name="soldByWeight" value={weight ? "on" : "off"} />

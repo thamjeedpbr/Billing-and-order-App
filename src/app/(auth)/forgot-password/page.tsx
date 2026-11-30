@@ -22,13 +22,13 @@ export default async function ForgotPasswordPage({ searchParams }: { searchParam
       <div className="w-full max-w-[360px]">
         <div className="mb-6"><Wordmark className="text-[22px]" /></div>
         <h2 className="text-[22px] font-semibold tracking-tight">Forgot your password?</h2>
-        <p className="mb-5 text-[12.5px] text-ink-soft">Type the email you sign in with. We'll send a link to choose a new password.</p>
+        <p className="mb-5 text-[12.5px] text-ink-soft">Type the email you sign in with. We&apos;ll send a link to choose a new password.</p>
         {sent ? (
           <Alert tone="success">If that email has a login, a link is on its way. It works once, for an hour — check spam too.</Alert>
         ) : (
           <form action={requestLink} className="flex flex-col gap-3">
             {error === "expired" && <Alert>That link has expired or was already used. Ask for a new one.</Alert>}
-            {error === "email" && <Alert>Email isn't set up on this server yet. Ask your admin to reset your password under Settings → Users.</Alert>}
+            {error === "email" && <Alert>Email isn&apos;t set up on this server yet. Ask your admin to reset your password under Settings → Users.</Alert>}
             <Field label="Email" required><Input name="email" type="email" required autoFocus autoComplete="username" className="!h-9" /></Field>
             <Button type="submit" className="mt-1 !h-9 w-full">Send link</Button>
           </form>

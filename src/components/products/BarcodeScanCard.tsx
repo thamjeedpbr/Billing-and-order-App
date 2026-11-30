@@ -47,7 +47,10 @@ export function BarcodeScanCard({ value, onChange, productId, autoCode, focusFir
   useScannerInput((code) => { onChange(code); void lookup(code); });
 
   useEffect(() => {
-    if (autoCode) { onChange(autoCode); void lookup(autoCode); }
+    if (!autoCode) return;
+    // after the first paint, not inside the effect itself
+    const t = setTimeout(() => { onChange(autoCode); void lookup(autoCode); }, 0);
+    return () => clearTimeout(t);
     // once, when the form opens
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

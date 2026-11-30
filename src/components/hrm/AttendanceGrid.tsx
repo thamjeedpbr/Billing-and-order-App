@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { setAttendanceDay, markAttendanceDay, setWeekOff } from "@/lib/services/attendance-actions";
 import type { AttendanceGrid as Grid, AttendanceRow, GridPerson } from "@/lib/services/attendance";
@@ -45,7 +45,8 @@ function next(c: AttendanceRow | undefined, off: boolean): Status {
 export function AttendanceGrid({ grid, canEdit }: { grid: Grid; canEdit: boolean }) {
   const router = useRouter();
   const [people, setPeople] = useState(grid.people);
-  useEffect(() => setPeople(grid.people), [grid.people]);
+  const [seenPeople, setSeenPeople] = useState(grid.people);
+  if (seenPeople !== grid.people) { setSeenPeople(grid.people); setPeople(grid.people); }
   const [, start] = useTransition();
   const [day, setDay] = useState<{ p: GridPerson; d: string } | null>(null);
   const [col, setCol] = useState<string | null>(null);

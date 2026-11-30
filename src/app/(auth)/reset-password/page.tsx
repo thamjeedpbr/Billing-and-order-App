@@ -35,7 +35,7 @@ export default async function ResetPasswordPage({ searchParams }: { searchParams
       <div className="w-full max-w-[360px]">
         <div className="mb-6"><Wordmark className="text-[22px]" /></div>
         <h2 className="text-[22px] font-semibold tracking-tight">Choose a new password</h2>
-        <p className="mb-5 text-[12.5px] text-ink-soft">At least 8 characters. You'll sign in with it next.</p>
+        <p className="mb-5 text-[12.5px] text-ink-soft">At least 8 characters. You&apos;ll sign in with it next.</p>
         <form action={setPassword} className="flex flex-col gap-3">
           <input type="hidden" name="token_hash" value={token_hash} />
           {error && <Alert>{error}</Alert>}
