@@ -10,6 +10,7 @@ import type { Tx } from "../src/lib/services/stock";
 import { CONTACT_LINES, trialBalance } from "../src/lib/services/accounts-reports";
 import { ledgerStatement } from "../src/lib/services/gl";
 import { partyOptions } from "../src/lib/services/party-options";
+import { partyStatement } from "../src/lib/services/money";
 
 /**
  * Screens that must keep working when a business has a lot of data: the trial balance rolls small contact ledgers up
@@ -18,6 +19,7 @@ import { partyOptions } from "../src/lib/services/party-options";
  */
 const h = vi.hoisted(() => ({ tx: null as unknown, session: null as unknown }));
 vi.mock("@/lib/db/client", async (orig) => ({ ...(await orig<typeof import("../src/lib/db/client")>()), getDb: async () => h.tx }));
+vi.mock("next/cache", async (orig) => ({ ...(await orig<object>()), revalidatePath: () => {}, revalidateTag: () => {} }));
 vi.mock("@/lib/auth/session", async (orig) => {
   const m = await orig<typeof import("../src/lib/auth/session")>();
   const get = async () => h.session as Session;
@@ -75,6 +77,24 @@ run("large data: accounts reports, ledger paging, party search", () => {
         expect(pages[3]!.lines.length).toBe(1);
         expect(pages.every((p) => p.total === 10 && p.closing === full.closing && p.debit === full.debit)).toBe(true);
         expect(pages[1]!.lines[0]!.balance).toBe(String((510 + 100 + 101 + 102 + 103).toFixed(2))); // carried from page 1
+
+        // the latest few (snapshot cards): the last entries with their running balances
+        expect((await ledgerStatement(session, `contact:${who}`, range, { last: 3 })).lines).toEqual(full.lines.slice(-3));
+
+        // statement modal: 120 more bills for another customer in the same window → pages of 100
+        const busy = people[1]!.id;
+        await tx.insert(schema.documents).values(Array.from({ length: 120 }, (_, i) => ({ ...doc(1000 + i, `2033-05-${String((i % 28) + 1).padStart(2, "0")}T0${i % 10}:00:00Z`, 10 + i), contactId: busy })));
+        const q = { kind: "customer" as const, id: busy, from: range.from, to: range.to };
+        const [m1, m2, mAll] = [await partyStatement({ ...q, page: 1 }), await partyStatement({ ...q, page: 2 }), await partyStatement({ ...q, all: true })];
+        expect([m1.total, m1.rows.length, m2.rows.length, mAll.rows.length]).toEqual([120, 100, 20, 120]);
+        expect(m1.newestFirst).toBe(true);
+        expect([...m2.ledger!.rows, ...m1.ledger!.rows]).toEqual(mAll.ledger!.rows); // page 1 = the latest 100
+        expect(m1.totalDebit).toBe(mAll.totalDebit); // totals are the period's, not the page's
+        // a GL ledger (sys:sales: every bill above) pages in SQL from the oldest entry
+        const g = { kind: "ledger" as const, id: 0, key: "sys:sales", from: range.from, to: range.to };
+        const [g1, g2, gAll] = [await partyStatement({ ...g, page: 1 }), await partyStatement({ ...g, page: 2 }), await partyStatement({ ...g, all: true })];
+        expect([g1.total, g1.rows.length, g2.rows.length]).toEqual([gAll.rows.length, 100, gAll.rows.length - 100]);
+        expect([...g1.rows, ...g2.rows]).toEqual(gAll.rows);
 
         // party search: found by name and by the mobile's digits whatever the spacing, never capped by a preload
         const byName = await partyOptions(session, "customer", { q: `${tag} 129` });

@@ -119,7 +119,7 @@ export async function partySnapshot(kind: PartyKind, id: number, side: "customer
     if (!can(session, "account.view")) return null; // a ledger's balance and entries are the books (payment.create alone only posts)
     const [l] = await db.select({ name: s.ledgers.name, group: s.ledgers.groupKey }).from(s.ledgers).where(and(eq(s.ledgers.id, id), eq(s.ledgers.businessId, bid)));
     if (!l) return null;
-    const st = await ledgerStatement(session, `ledger:${id}`, {});
+    const st = await ledgerStatement(session, `ledger:${id}`, {}, { last: 6 }); // balance + the latest entries, not the whole history
     const n = new Decimal(st.closing);
     return { title: l.name, sub: groupOf(l.group)?.name ?? null, balance: n.abs().toFixed(2), balanceLabel: `Balance (${n.gte(0) ? "Dr" : "Cr"})`, advance: null, openBills: [],
       recent: st.lines.slice(-6).reverse().map((x) => ({ date: x.at, label: [x.ref, x.note].filter(Boolean).join(" · "), amount: x.debit || `-${x.credit}` })) };
@@ -135,7 +135,7 @@ export async function partySnapshot(kind: PartyKind, id: number, side: "customer
     if (!can(session, "expense.view_all") && !can(session, "account.view")) return null; // someone's salary / advance balance
     const [u] = await db.select({ f: s.users.firstName, l: s.users.lastName, username: s.users.username }).from(s.users).where(and(eq(s.users.id, id), eq(s.users.businessId, bid)));
     if (!u) return null;
-    const st = await ledgerStatement(session, `staff:${id}`, {});
+    const st = await ledgerStatement(session, `staff:${id}`, {}, { last: 6 });
     const n = new Decimal(st.closing);
     return { title: [u.f, u.l].filter(Boolean).join(" "), sub: `Staff · ${u.username}`,
       // + = they owe us (advance given), − = we owe them (salary due); shown as a positive figure with its meaning
@@ -227,7 +227,11 @@ export type StatementRow = { at: string; ref: string | null; href: string | null
 export type PartyStatement = {
   kind: StatementKind; id: number; title: string; sub: string | null; from: string | null; to: string | null;
   debitLabel: string; creditLabel: string; balanceLabel: string;
-  opening: string; closing: string; totalDebit: string; totalCredit: string; rows: StatementRow[];
+  opening: string; closing: string; totalDebit: string; totalCredit: string;
+  /** one page of entries (all of them with `all`); totals above are always the whole period's */
+  rows: StatementRow[]; total: number; page: number; pageSize: number;
+  /** customers / suppliers page from the latest entry back (their grid shows newest first); the rest from the oldest */
+  newestFirst: boolean;
   /** Contacts keep their bill-wise rows so the existing statement grid + PDF export can render them. */
   ledger?: { rows: LedgerRow[]; opening: string; closing: string; side: "customer" | "supplier" };
 };
@@ -273,8 +277,24 @@ const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null);
 const PERM: Record<StatementKind, string> = { customer: "contact.view_ledger", supplier: "contact.view_ledger", expense: "expense.view_all", staff: "expense.view_all", account: "account.view", ledger: "account.view" };
 
 /** One statement shape for every kind: opening → dated rows with a running balance → closing. */
-export async function partyStatement(raw: { kind: StatementKind; id: number; key?: string; from?: string | null; to?: string | null }): Promise<PartyStatement> {
-  const p = z.object({ kind: z.enum(["customer", "supplier", "expense", "staff", "account", "ledger"]), id: z.coerce.number().int(), key: z.string().max(80).optional(), from: DATE, to: DATE }).parse(raw);
+const STATEMENT_PAGE = 100; // not exported ("use server"); the result carries pageSize
+/**
+ * One page of entries (`page`, STATEMENT_PAGE each) or, for an export, `all` of them. Ledger and staff statements
+ * page in SQL (gl.ts); the others page what their statement engine returns, so the browser gets 100 rows at a time.
+ */
+export async function partyStatement(raw: { kind: StatementKind; id: number; key?: string; from?: string | null; to?: string | null; page?: number; all?: boolean }): Promise<PartyStatement> {
+  const p = z.object({ kind: z.enum(["customer", "supplier", "expense", "staff", "account", "ledger"]), id: z.coerce.number().int(), key: z.string().max(80).optional(), from: DATE, to: DATE,
+    page: z.coerce.number().int().min(1).max(100000).default(1), all: z.boolean().default(false) }).parse(raw);
+  const size = STATEMENT_PAGE;
+  const paging = { page: p.all ? 1 : p.page, pageSize: size };
+  /** this page of an in-memory statement: from the oldest entry, or (newest first) from the latest back */
+  const cut = <T,>(rows: T[], newest = false): T[] => {
+    if (p.all) return rows;
+    if (!newest) return rows.slice((p.page - 1) * size, p.page * size);
+    const end = Math.max(rows.length - (p.page - 1) * size, 0);
+    return rows.slice(Math.max(end - size, 0), end);
+  };
+  const glPage = p.all ? undefined : { page: p.page, size };
   const session = await requireSession();
   if (!can(session, PERM[p.kind])) throw new AppError(`You need permission: ${PERM[p.kind]}`);
   const db = await getDb(); const bid = session.business!.id;
@@ -290,33 +310,33 @@ export async function partyStatement(raw: { kind: StatementKind; id: number; key
     const rows = l.rows.map((r) => ({ at: r.at, ref: r.ref, href: r.paymentId == null && r.docId && HREF[r.kind] ? `${HREF[r.kind]}${r.docId}` : null, particulars: [LABEL[r.kind] ?? r.kind, r.account ?? r.method, r.note].filter(Boolean).join(" · "), debit: r.debit, credit: r.credit, balance: r.balance }));
     return { kind: p.kind, id: c.id, title: c.displayName, sub: c.mobile, from: p.from, to: p.to,
       debitLabel: p.kind === "customer" ? "Billed" : "Bill", creditLabel: p.kind === "customer" ? "Received" : "Paid", balanceLabel: p.kind === "customer" ? "Receivable" : "Payable",
-      opening: l.opening, closing: l.closing, totalDebit: sum(rows, "debit"), totalCredit: sum(rows, "credit"), rows,
-      ledger: { rows: l.rows, opening: l.opening, closing: l.closing, side: p.kind } };
+      opening: l.opening, closing: l.closing, totalDebit: sum(rows, "debit"), totalCredit: sum(rows, "credit"), rows: cut(rows, true), total: rows.length, ...paging, newestFirst: true,
+      ledger: { rows: cut(l.rows, true), opening: l.opening, closing: l.closing, side: p.kind } };
   }
 
   if (p.kind === "ledger") {
     const key = p.key ?? "";
     if (!/^(ledger:\d+|sys:[a-z_]+|tax:(in|out):.+)$/.test(key)) throw new AppError("Pick a ledger");
-    const [info, st] = await Promise.all([describeLedgers(session, [key]), ledgerStatement(session, key, range)]);
+    const [info, st] = await Promise.all([describeLedgers(session, [key]), ledgerStatement(session, key, range, glPage)]);
     const i = info.get(key);
     return { kind: "ledger", id: 0, title: i?.name ?? key, sub: groupOf(i?.group ?? "")?.name ?? null, from: p.from, to: p.to,
       debitLabel: "Debit", creditLabel: "Credit", balanceLabel: "Balance (Dr +)", opening: st.opening, closing: st.closing, totalDebit: st.debit, totalCredit: st.credit,
-      rows: st.lines.map((l) => ({ at: l.at, ref: l.ref, href: null, particulars: l.note ?? "", debit: l.debit, credit: l.credit, balance: l.balance })) };
+      rows: st.lines.map((l) => ({ at: l.at, ref: l.ref, href: null, particulars: l.note ?? "", debit: l.debit, credit: l.credit, balance: l.balance })), total: st.total, ...paging, newestFirst: false };
   }
   if (p.kind === "account") {
     const st = await paymentAccountStatement(session, p.id, range);
     const rows = st.rows.map((r) => ({ at: r.at, ref: r.docNos ?? r.ref, href: null, particulars: [r.kind, r.contactName, r.method, r.detail, r.note].filter(Boolean).join(" · "), debit: r.inflow, credit: r.outflow, balance: r.balance }));
     return { kind: "account", id: p.id, title: st.account.name, sub: [st.account.bankName, st.account.accountNumber].filter(Boolean).join(" · ") || null, from: p.from, to: p.to,
-      debitLabel: "In", creditLabel: "Out", balanceLabel: "Balance", opening: st.opening, closing: st.closing, totalDebit: st.totalIn, totalCredit: st.totalOut, rows };
+      debitLabel: "In", creditLabel: "Out", balanceLabel: "Balance", opening: st.opening, closing: st.closing, totalDebit: st.totalIn, totalCredit: st.totalOut, rows: cut(rows), total: rows.length, ...paging, newestFirst: false };
   }
 
   if (p.kind === "staff") {
     const [u] = await db.select({ f: s.users.firstName, l: s.users.lastName }).from(s.users).where(and(eq(s.users.id, p.id), eq(s.users.businessId, bid)));
     if (!u) throw new AppError("Not found");
-    const st = await ledgerStatement(session, `staff:${p.id}`, range);
+    const st = await ledgerStatement(session, `staff:${p.id}`, range, glPage);
     return { kind: "staff", id: p.id, title: [u.f, u.l].filter(Boolean).join(" "), sub: "Staff ledger — Dr = given / advance, Cr = salary due", from: p.from, to: p.to,
       debitLabel: "Given (Dr)", creditLabel: "Due to them (Cr)", balanceLabel: "Balance (+ advance / − payable)", opening: st.opening, closing: st.closing, totalDebit: st.debit, totalCredit: st.credit,
-      rows: st.lines.map((l) => ({ at: l.at, ref: l.ref, href: l.docType === "expense" && l.srcId ? `/expenses/${l.srcId}` : null, particulars: l.note ?? "", debit: l.debit, credit: l.credit, balance: l.balance })) };
+      rows: st.lines.map((l) => ({ at: l.at, ref: l.ref, href: l.docType === "expense" && l.srcId ? `/expenses/${l.srcId}` : null, particulars: l.note ?? "", debit: l.debit, credit: l.credit, balance: l.balance })), total: st.total, ...paging, newestFirst: false };
   }
   // expense head: every final expense in the period with a running total
   const who = p.kind === "expense"
@@ -341,7 +361,7 @@ export async function partyStatement(raw: { kind: StatementKind; id: number; key
       debit: new Decimal(r.total).toFixed(2), credit: "", balance: bal.toFixed(2) };
   });
   return { kind: p.kind, id: p.id, title: who, sub: null, from: p.from, to: p.to,
-    debitLabel: "Amount", creditLabel: "", balanceLabel: "Running total", opening, closing: bal.toFixed(2), totalDebit: sum(rows, "debit"), totalCredit: "0.00", rows };
+    debitLabel: "Amount", creditLabel: "", balanceLabel: "Running total", opening, closing: bal.toFixed(2), totalDebit: sum(rows, "debit"), totalCredit: "0.00", rows: cut(rows), total: rows.length, ...paging, newestFirst: false };
 }
 
 /**

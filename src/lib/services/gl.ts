@@ -165,14 +165,17 @@ export type StatementLine = { at: string; src: string; srcId: number | null; doc
  * Ledger statement: opening (before `from`), the entries in the window with a running balance (+ = debit), closing.
  * With `page` only that page of entries comes back (`total` = entries in the window): the running balance is worked
  * out in SQL over the whole window, so page 5 carries the balance of pages 1–4 forward, and the totals are the whole
- * window's. Without it every entry comes back (the statement modal, money.ts).
+ * window's. `{ last: n }` returns just the latest n entries (still oldest first, balances as of each). Without either
+ * every entry comes back (exports).
  */
-export async function ledgerStatement(session: Session, key: string, range: { from?: string | null; to?: string | null }, page?: { page: number; size: number }) {
+export async function ledgerStatement(session: Session, key: string, range: { from?: string | null; to?: string | null }, page?: { page: number; size: number } | { last: number }) {
   const db = await getDb(); const bid = session.business!.id; const tz = session.business!.timeZone ?? "Asia/Kolkata";
   const day = dayOf(tz);
   const k = key.replace(/^(contact:\d+):[cs]$/, "$1");
-  const size = page ? Math.min(Math.max(Math.floor(page.size) || 1, 1), 500) : null;
-  const pageNo = page ? Math.max(1, Math.floor(page.page) || 1) : 1;
+  const clamp = (n: number) => Math.min(Math.max(Math.floor(n) || 1, 1), 500);
+  const last = page && "last" in page ? clamp(page.last) : null;
+  const size = page && "size" in page ? clamp(page.size) : null;
+  const pageNo = page && "page" in page ? Math.max(1, Math.floor(page.page) || 1) : 1;
   // one pass over the ledger's rows up to `to`: the opening, the window's totals, and the (paged) entries
   const rows = await db.execute<{ op: string; n: number; dr: string; cr: string; at: string | null; amt: string | null; run: string | null; src: string; src_id: number | null; ref: string | null; note: string | null; party: string | null }>(sql`
     with g as materialized (
@@ -187,7 +190,7 @@ export async function ledgerStatement(session: Session, key: string, range: { fr
     w as (
       select at, amt, src, src_id, ref, note, sum(amt) over (order by at, src, src_id, ref, amt rows between unbounded preceding and current row) as run
         from g where not before and amt <> 0
-       order by at, src, src_id, ref, amt
+       ${last ? sql`order by at desc, src desc, src_id desc, ref desc, amt desc limit ${last}` : sql`order by at, src, src_id, ref, amt`}
        ${size ? sql`limit ${size} offset ${(pageNo - 1) * size}` : sql``}
     )
     select t.op, t.n, t.dr, t.cr, w.at, w.amt, w.run, w.src, w.src_id, w.ref, w.note,
