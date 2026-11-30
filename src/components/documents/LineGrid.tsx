@@ -17,6 +17,7 @@ import { useTimeZone } from "@/components/phone/CountryContext";
 import { UnitPicker } from "@/components/inventory/UnitPicker";
 import { unitsForSaleAction } from "@/lib/services/serial-actions";
 import { serialNote } from "@/lib/serials";
+import { SaleBatchPick } from "@/components/inventory/SaleBatchPick";
 
 /**
  * Excel-style line entry for sale and purchase forms (SherAcc-style): every row is typed into directly.
@@ -30,9 +31,9 @@ import { serialNote } from "@/lib/serials";
 export type LineGridCols = { unitPrice: boolean; taxMode: boolean; discount: boolean; tax: boolean; sellInc?: boolean };
 type Col = "item" | "qty" | "rate" | "mode" | "dtype" | "dval" | "tax" | "sell";
 
-export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId, priceGroups = [], makeLine, makeCustom, autoFocus, error, locationId = null, priceGroupId = null, lockPrice = false, canAddProduct = false }: {
+export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId, priceGroups = [], makeLine, makeCustom, autoFocus, error, locationId = null, priceGroupId = null, lockPrice = false, canAddProduct = false, chooseBatch = false }: {
   /** purchase + product.create: a scanned barcode no item has offers "Add new product" (QuickProductModal) */
-  canAddProduct?: boolean;
+  /** sale: show "Select batch" when the item has more than one batch (sale.choose_batch) */ chooseBatch?: boolean; canAddProduct?: boolean;
   /** the rate shows but can't be typed over (no edit-price permission) */
   lockPrice?: boolean;
   kind: "sale" | "purchase";
@@ -170,6 +171,7 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
                     <input type="hidden" name={`lines[${i}].taxCategoryId`} value={l.taxCategoryId} />
                     {kind === "purchase" && <input type="hidden" name={`lines[${i}].sellPriceInc`} value={l.sellPriceInc} />}
                     {kind === "sale" && l.serialised && <input type="hidden" name={`lines[${i}].serials`} value={(l.serials ?? []).join("\n")} />}
+                    {kind === "sale" && !l.serialised && l.layerId && <input type="hidden" name={`lines[${i}].layerId`} value={l.layerId} />}
                   </td>
                   <td>
                     <div className="relative">
@@ -187,6 +189,9 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
                       </span>
                     </div>
                     <LineNote value={l.note} onChange={(v) => set(l.key, { note: v })} meta={custom ? "No stock" : [l.sku, l.unit].filter(Boolean).join(" · ")} />
+                    {kind === "sale" && chooseBatch && !custom && !l.serialised && locationId && (
+                      <SaleBatchPick variationId={l.variationId} locationId={locationId} value={l.layerId ?? ""} qty={l.quantity} sym={sym} onChange={(v) => set(l.key, { layerId: v })} />
+                    )}
                     {kind === "sale" && l.serialised && (
                       <button type="button" onClick={() => setPickFor(l.key)} disabled={!locationId}
                         className={`mx-2 mb-1 block max-w-full truncate rounded border px-2 py-0.5 text-left font-mono text-[11.5px] ${(l.serials?.length ?? 0) === Number(l.quantity) ? "border-line text-ink-soft" : "border-amber-400 bg-amber-50 text-amber-800"}`}>

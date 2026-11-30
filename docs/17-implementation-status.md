@@ -423,6 +423,7 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Test: `tests/investment-deals.test.ts`.
 
 ## Investments module, Phase 3 (profit when the stock sells, and settlement), 2026-11-30 — modules/investments.md
+- **Select batch on bills** (Sale form + POS, `sale.choose_batch`): sell from a chosen batch so a deal gets the sale and its profit; batch list shows purchase, supplier, date, left, cost, deal. Settled deals listed on the Investments page. Test: `tests/sale-batch-pick.test.ts`.
 - Live profit per deal from the batches' sale allocations (net of discount, before tax; returns and cancels follow), split by stake × profit %; investors don't share a loss.
 - **Settle** / "Settle now": capital back (locked to locked), each cut booked as an "Investors' profit share" expense from the investors' account and paid into the wallet on the same account; frozen figures (migration 0071: `investment_deals.settled_*` / `owner_profit`, stake `profit_*`, entry kind `profit`).
 - Purchase card shows sold / sales / cost / profit / shop's share and Settle; investor Deals table shows their profit. The profit expense can't be cancelled, the profit wallet line can't be edited.

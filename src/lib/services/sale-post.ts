@@ -320,6 +320,8 @@ async function postStock(tx: Tx, session: Session, docId: number, lineIds: numbe
   // never recorded IMEIs). A bill made from an order is let through: the order screens have no unit picker.: a serial-tracked item must name
   // the unit(s) sold — otherwise FIFO would pick one and the customer's warranty would follow the wrong IMEI.
   const tracked = posSetting(session, "require_serial") === true && !input.fromOrder ? await trackedProducts(tx, bid, [...targets.values()].flatMap((t) => (t && t.own && t.factor.eq(1) ? [t.productId] : []))) : new Set<number>();
+  // Select batch (sale.choose_batch): the line sells from that batch — so a deal's batch gets the sale and its profit
+  if (input.lines.some((l) => l.layerId) && !can(session, "sale.choose_batch")) throw new AppError("You need permission to pick the batch to sell from (sale.choose_batch)", undefined, "STOCK");
   for (const [i, l] of lines.entries()) {
     const target = targets.get(l.variationId); if (!target) continue;
     const own = target.own; // a batch picked on the line belongs to this product (its own or its main item's stock)
@@ -328,7 +330,8 @@ async function postStock(tx: Tx, session: Session, docId: number, lineIds: numbe
       // serialised units (IMEIs) leave by number; only on the item's own stock — a cut-to-order item has none
       serials: own && target.factor.eq(1) ? input.lines[i]?.serials : undefined });
     const serials = own && target.factor.eq(1) && input.lines[i]?.serials?.length ? input.lines[i]!.serials!.map(normaliseSerial) : null;
-    await tx.update(s.documentLines).set({ ...(await lotsForLine(tx, lineIds[i]!)), note: l.note ?? null, ...(serials ? { serialNumbers: serials } : {}) }).where(eq(s.documentLines.id, lineIds[i]!));
+    const picked = own && !serials ? input.lines[i]?.layerId ?? null : null;
+    await tx.update(s.documentLines).set({ ...(await lotsForLine(tx, lineIds[i]!)), note: l.note ?? null, ...(serials ? { serialNumbers: serials } : {}), ...(picked ? { layerId: picked } : {}) }).where(eq(s.documentLines.id, lineIds[i]!));
     if (allowNegative) belowZero.add(`${target.variationId}:${target.name}`);
   }
   // overselling is allowed, but the person billing should hear that stock is now short (shown after the save)

@@ -35,6 +35,8 @@ async function Body({ session }: { session: Session }) {
   const deals = await dealFigures(db, session);
   const [t, investors] = await Promise.all([portalSummary(db, session, deals), seeInvestors ? investorFigures(db, session, deals) : Promise.resolve([])]);
   const open = deals.filter((d) => d.status === "open");
+  const settled = deals.filter((d) => d.status === "settled").slice(0, 20);
+  const canReports = can(session, "investments.reports");
   return (<>
     <div className={`grid grid-cols-2 gap-2 lg:grid-cols-4 ${STAT_STRIP}`}>
       <Stat label="Investors' money with us" value={fmt(t.wallet, sym)} hint={`${t.investors} active investor${t.investors === 1 ? "" : "s"}`} tone="blue" />
@@ -65,6 +67,20 @@ async function Body({ session }: { session: Session }) {
               </tr>))}</tbody>
           </table>
         ) : <p className="text-[12.5px] text-ink-soft">No open deals. On a purchase, use Pay with investors.</p>}
+        {settled.length > 0 && <>
+          <h2 className="mt-4 flex items-baseline gap-2">Settled deals{canReports && <Link href="/reports/investments" className="text-[12px] font-normal text-brand hover:underline">all deals</Link>}</h2>
+          <table className="dt">
+            <thead><tr><th>Deal</th><th>Products</th><th className="num">Investors&apos; money</th><th className="num">Sold</th>{seeProfit && <><th className="num">Profit</th><th className="num">To investors</th></>}</tr></thead>
+            <tbody>{settled.map((d) => (
+              <tr key={d.id}>
+                <td className="font-mono">{seePurchase ? <Link href={`/purchases/${d.purchaseId}`} className="text-brand hover:underline">{d.dealNo}</Link> : d.dealNo}<div className="font-sans text-[11px] text-ink-soft">{fmtDate(d.createdAt)} · {d.purchaseNo}</div></td>
+                <td className="text-[12.5px]">{d.products}<div className="text-[11px] text-ink-soft">{d.stakes.map((x) => x.name).join(", ")}</div></td>
+                <td className="num">{fmt(d.investorTotal, sym)}</td>
+                <td className="num tabular-nums">{Number(d.unitsSold)} / {Number(d.unitsIn)}{Number(d.unitsSold) < Number(d.unitsIn) && <div className="text-[11px] text-ink-soft">rest is the shop&apos;s</div>}</td>
+                {seeProfit && <><td className={`num ${Number(d.profit) < 0 ? "text-red-700" : ""}`}>{fmt(d.profit, sym)}</td><td className="num font-semibold text-accent-2">{fmt(d.toInvestors, sym)}</td></>}
+              </tr>))}</tbody>
+          </table>
+        </>}
       </Card>}
       {seeInvestors && <Card>
         <h2>Investors</h2>

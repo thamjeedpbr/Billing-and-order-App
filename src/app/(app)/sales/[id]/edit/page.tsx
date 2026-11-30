@@ -54,6 +54,7 @@ export default async function EditSalePage({ params }: { params: Promise<{ id: s
       trackExpiry: false,
       serialised: !!r.serialised,
       serials: r.l.serialNumbers ?? [],
+      layerId: r.l.layerId ? String(r.l.layerId) : "",
     })),
   };
 

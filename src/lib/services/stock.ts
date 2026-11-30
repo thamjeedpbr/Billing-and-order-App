@@ -116,6 +116,8 @@ export async function issueStock(tx: Tx, m: Common & { type: Extract<MoveType, "
     costSum = costSum.plus(take.mul(l.unit_cost)); taken = taken.plus(take); need = need.minus(take);
     touched.push(Number(l.id));
   }
+  // a batch picked by hand never spills into other batches or below zero: say how much it has
+  if (need.gt(0) && m.layerId && !bySerial) throw new AppError(`That batch has only ${s4(taken)} left — lower the quantity, or sell the rest on another line from another batch`, undefined, "STOCK");
   if (need.gt(0)) {
     // Selling past expired batches is blocked even when overselling is allowed: those units would go below "fresh zero"
     // while the expired batches keep their quantity, and batches would stop matching the level. Write them off first.

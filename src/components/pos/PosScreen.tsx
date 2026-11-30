@@ -94,7 +94,7 @@ export function PosScreen({
   locationId: number;
   locationName: string;
   sym: string;
-  can: { discount: boolean; editPrice: boolean; credit: boolean; park: boolean; changePriceGroup: boolean; openRegister?: boolean; closeRegister?: boolean; receiveMoney?: boolean; payMoney?: boolean; paySupplier?: boolean; payStaff?: boolean; refund?: boolean; addExpense?: boolean; addExpenseHead?: boolean; addCustomer?: boolean; purchase?: boolean; purchasePay?: boolean; addSupplier?: boolean; addProduct?: boolean; /** purchase.attach_bill */ attachBill?: boolean; makeStock?: boolean; /** kitchen.confirm_from_counter */ confirmWeight?: boolean;
+  can: { discount: boolean; editPrice: boolean; /** sale.choose_batch */ chooseBatch?: boolean; credit: boolean; park: boolean; changePriceGroup: boolean; openRegister?: boolean; closeRegister?: boolean; receiveMoney?: boolean; payMoney?: boolean; paySupplier?: boolean; payStaff?: boolean; refund?: boolean; addExpense?: boolean; addExpenseHead?: boolean; addCustomer?: boolean; purchase?: boolean; purchasePay?: boolean; addSupplier?: boolean; addProduct?: boolean; /** purchase.attach_bill */ attachBill?: boolean; makeStock?: boolean; /** kitchen.confirm_from_counter */ confirmWeight?: boolean;
     /** sales_order.create — Send / Book order */ sendOrder?: boolean; /** sales_order.confirm — Hand over */ deliver?: boolean;
     /** cancel an unbilled order (sales_order.cancel / kitchen.cancel_sent) and a billed one (sale.cancel) */ cancelOrder?: boolean; cancelSale?: boolean; /** sale.print / pos.reprint */ print?: boolean };
   defaultPriceGroupId: number | null;
@@ -319,7 +319,7 @@ export function PosScreen({
         discountType: l.discountType || null,
         discountValue: l.discountValue,
         taxCategoryId: l.taxCategoryId,
-        layerId: null,
+        layerId: l.serial ? null : l.layerId ?? null,
         serials: l.serial ? [l.serial] : undefined,
         note: l.note || null,
         isKitchenItem: l.requiresProcessing,
@@ -966,6 +966,7 @@ export function PosScreen({
         switchVariant={switchVariant}
         listPriceOf={listPriceOf}
         highlightVariationId={lastAddedId}
+        batchAt={can.chooseBatch && !practice ? locationId : null}
       />
 
       {/* Empty cart: the orders waiting and the bills kept for later, one tap away */}
