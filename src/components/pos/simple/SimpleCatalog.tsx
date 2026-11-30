@@ -5,6 +5,8 @@ import { useT } from "@/lib/i18n";
 import { CameraScan } from "@/components/shared/CameraScan";
 import { TILE_COLOURS, tilePrice } from "../PosCatalog";
 import type { Catalog, Item } from "../types";
+import { useGrowingList } from "../useGrowingList";
+import { useHoldRepeat } from "../useHoldRepeat";
 
 const WEIGH = /^(kg|kgs|g|gm|gms|l|ltr|litre|liter)$/i;
 
@@ -22,6 +24,7 @@ export function SimpleCatalog({
   priceOf,
   sym,
   onTap,
+  onTakeOne,
   inCart,
 }: {
   catalog: Catalog;
@@ -38,10 +41,14 @@ export function SimpleCatalog({
   sym: string;
   /** Tile tapped: the item itself, or — when it has variants — the picker opens. */
   onTap: (i: Item, variants: Item[]) => void;
+  /** Press and hold a tile in the cart: one fewer (repeats while held; the line goes at 0). */
+  onTakeOne?: (variationIds: readonly number[]) => boolean;
   /** Quantity of each tile already in the cart (badge on the tile). */
   inCart?: Map<number, number>;
 }) {
   const t = useT();
+  const { shown, hasMore, sentinelRef } = useGrowingList(items);
+  const hold = useHoldRepeat();
   const topCats = catalog.categories.filter((c) => !c.parentId);
   const hasFeatured = catalog.items.some((i) => i.isFeatured);
   // the same blue top border per category as the classic tiles (docs/mockups/ui-refresh §4)
@@ -52,7 +59,7 @@ export function SimpleCatalog({
   const chip = (active: boolean, extra = "") =>
     `h-12 shrink-0 rounded-full px-5 text-[16px] font-semibold transition active:scale-95 max-sm:h-9 max-sm:px-4 max-sm:text-[14px] ${active ? "bg-brand text-white shadow" : "bg-white text-ink ring-1 ring-line"} ${extra}`;
   return (
-    <section className="flex min-w-0 flex-1 flex-col bg-app">
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-app">
       {/* phones: the search sits in the blue band above it (docs/mockups/phone.html) */}
       <div className="flex items-center gap-2 border-b border-line bg-white px-3 py-2 max-sm:border-0 max-sm:bg-brand max-sm:pt-0 max-sm:pb-3">
         <div className="relative flex-1">
@@ -85,7 +92,7 @@ export function SimpleCatalog({
         ))}
       </div>
       <div className="grid flex-1 auto-rows-min grid-cols-3 gap-3 overflow-auto p-3 lg:grid-cols-4 2xl:grid-cols-5 max-sm:gap-2 max-sm:p-2.5">
-        {items.map((i) => {
+        {shown.map((i) => {
           const out = i.manageStock && i.stock <= 0;
           const vs = !i.baseVariationId ? variantsOf.get(i.variationId) ?? [] : [];
           const qty = inCart?.get(i.variationId) ?? 0;
@@ -94,9 +101,10 @@ export function SimpleCatalog({
               key={i.variationId}
               type="button"
               onClick={() => onTap(i, vs)}
+              {...hold(qty > 0 && onTakeOne ? () => onTakeOne([i.variationId, ...vs.map((v) => v.variationId)]) : null)}
               aria-label={t("Add {name}, {price} per {unit}", { name: `${i.name}${i.variation !== "DEFAULT" ? ` ${i.variation}` : ""}`, price: fmt(priceOf(i), sym), unit: i.unit ?? "" })}
               style={{ borderTopColor: colourOf(i.categoryId) }}
-              className={`relative flex min-h-[120px] flex-col overflow-hidden rounded-xl border border-t-[6px] border-line bg-white text-left shadow-[var(--shadow)] transition active:scale-[.97] active:border-accent max-sm:min-h-[100px] max-sm:border-t-4 ${qty > 0 ? "ring-2 ring-accent" : ""} ${out ? "opacity-55" : ""}`}
+              className={`relative flex min-h-[120px] select-none flex-col [-webkit-touch-callout:none] overflow-hidden rounded-xl border border-t-[6px] border-line bg-white text-left shadow-[var(--shadow)] transition active:scale-[.97] active:border-accent max-sm:min-h-[100px] max-sm:border-t-4 ${qty > 0 ? "ring-2 ring-accent" : ""} ${out ? "opacity-55" : ""}`}
             >
               {qty > 0 && (
                 <span className="absolute top-1 right-1 z-[1] rounded-full bg-accent max-sm:top-auto max-sm:right-1.5 max-sm:bottom-1.5 px-2 py-0.5 text-[12px] font-bold text-white tabular-nums shadow">
@@ -105,7 +113,7 @@ export function SimpleCatalog({
               )}
               {i.image && (
                 // eslint-disable-next-line @next/next/no-img-element -- product photos are user uploads of any size/host
-                <img src={i.image} alt="" className="h-[72px] w-full object-cover max-sm:h-[54px]" />
+                <img src={i.image} alt="" loading="lazy" decoding="async" className="h-[72px] w-full object-cover max-sm:h-[54px]" />
               )}
               <div className="flex flex-1 flex-col justify-between p-3 max-sm:p-2">
                 <div className="line-clamp-2 text-[17px] font-semibold leading-tight max-sm:pr-1 max-sm:text-[14px]">
@@ -125,7 +133,9 @@ export function SimpleCatalog({
             </button>
           );
         })}
-        {items.length === 0 && <div className="col-span-full py-16 text-center text-[18px] text-ink-soft">{t("Nothing found")}</div>}
+        {hasMore && <div ref={sentinelRef} className="col-span-full h-10" aria-hidden />}
+        {items.length === 0 && <div className="col-span-full py-16 text-center text-[18px] text-ink-soft">{catalog.more ? t("Looking through all items…") : t("Nothing found")}</div>}
+        {catalog.more && !hasMore && items.length > 0 && cat == null && <div className="col-span-full py-3 text-center text-[15px] text-ink-soft">{t("Not every item is listed here — search or scan to find the rest.")}</div>}
       </div>
     </section>
   );

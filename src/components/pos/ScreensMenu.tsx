@@ -30,7 +30,7 @@ export function ScreensMenu({ screens, locationName, print, onPrint }: { screens
           <div key={g} className="py-1">
             <div className="px-3 pb-0.5 text-[11px] font-semibold uppercase tracking-wide text-ink-soft">{g}</div>
             {screens.filter((s) => s.group === g).map((s) => (
-              <Link key={s.href} href={s.href} className="flex items-center gap-2 px-3 py-1.5 text-[14px] hover:bg-sel">
+              <Link key={s.href} href={s.href} onClick={() => { try { sessionStorage.setItem("pos_return", "1"); } catch {} }} className="flex items-center gap-2 px-3 py-1.5 text-[14px] hover:bg-sel">
                 <Icon name={s.icon} className="h-4 w-4 text-ink-soft" />{s.label}
               </Link>
             ))}

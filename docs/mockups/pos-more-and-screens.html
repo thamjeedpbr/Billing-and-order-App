@@ -1,0 +1,585 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>POS · MORE, money sheets and other screens</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+  :root {
+    --chrome: #0B3D91; --chrome-2: #124AA6;
+    --money: #1A5FE0; --money-soft: #E8F0FD;
+    --stop: #C62828; --stop-soft: #FBEAEA;
+    --ink: #121C2E; --ink-2: #4B5872; --ink-3: #7A869C;
+    --floor: #EEF3FA; --paper: #FFFFFF; --rule: #D5DEEA; --rule-soft: #E6ECF5; --well: #F4F7FC;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #dde5f0; font-family: "IBM Plex Sans", system-ui, sans-serif; color: var(--ink); font-size: 15px; line-height: 1.35; font-feature-settings: "tnum"; -webkit-font-smoothing: antialiased; }
+  h1, h2, h3, p { margin: 0; }
+  svg.i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .page { max-width: 1400px; margin: 0 auto; padding: 32px 16px 64px; }
+  .intro h1 { font-size: 26px; font-weight: 600; }
+  .intro p { color: var(--ink-2); margin-top: 6px; max-width: 900px; }
+  .rules { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .rules span { background: var(--paper); border: 1px solid var(--rule); border-radius: 999px; padding: 4px 12px; font-size: 13px; color: var(--ink-2); }
+  .group { margin-top: 44px; }
+  .group > h2 { font-size: 20px; font-weight: 600; }
+  .group > p { color: var(--ink-2); font-size: 14px; margin-top: 3px; max-width: 900px; }
+  .row { display: flex; flex-wrap: wrap; gap: 28px; margin-top: 18px; align-items: flex-start; }
+  .cap { margin-top: 12px; font-size: 14px; max-width: 900px; }
+  .cap b { display: block; font-weight: 600; font-size: 15px; }
+  .cap ul { margin: 4px 0 0; padding-left: 18px; color: var(--ink-2); }
+  .cap li { margin: 3px 0; }
+
+  /* Tablet frame — 1280 × 800 shown at 70 % */
+  .tab-wrap { width: 896px; height: 560px; }
+  .tablet { width: 1280px; height: 800px; transform: scale(.7); transform-origin: 0 0; border-radius: 28px; border: 12px solid #141c2c; background: #141c2c; box-shadow: 0 24px 48px rgba(11,61,145,.22); overflow: hidden; }
+  .tablet .scr { width: 100%; height: 100%; border-radius: 16px; overflow: hidden; background: var(--floor); display: flex; flex-direction: column; position: relative; }
+  /* Phone frame — 375 × 780 */
+  .phone { width: 391px; height: 796px; border-radius: 46px; border: 8px solid #141c2c; background: #141c2c; box-shadow: 0 24px 48px rgba(11,61,145,.22); overflow: hidden; flex: none; }
+  .phone .scr { position: relative; width: 100%; height: 100%; border-radius: 38px; overflow: hidden; background: var(--floor); display: flex; flex-direction: column; }
+  .sb { height: 34px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 26px; font-size: 13px; font-weight: 600; background: var(--chrome); color: #fff; }
+
+  /* Shared POS pieces */
+  .band { flex: none; height: 56px; background: var(--chrome); color: #fff; display: flex; align-items: center; gap: 12px; padding: 0 18px; }
+  .band b { font-size: 19px; font-weight: 600; }
+  .band small { display: block; font-size: 12px; color: rgba(255,255,255,.7); }
+  .pill { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 999px; background: rgba(255,255,255,.15); font-size: 12.5px; font-weight: 600; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #7FD1FF; }
+  .tabs { flex: none; height: 62px; display: flex; background: var(--paper); border-top: 1px solid var(--rule); }
+  .tabs div { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 600; font-size: 16px; color: var(--ink-2); }
+  .tabs div.on { background: var(--chrome); color: #fff; }
+  .body { flex: 1; min-height: 0; overflow: hidden; padding: 18px; }
+  .card { background: var(--paper); border: 1px solid var(--rule); border-radius: 14px; }
+  .h3 { font-size: 13px; font-weight: 600; color: var(--ink-3); margin: 0 0 8px 2px; }
+  .ico { width: 44px; height: 44px; border-radius: 12px; background: var(--money-soft); color: var(--chrome); display: grid; place-items: center; flex: none; }
+  .ico svg { width: 24px; height: 24px; }
+  .act { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-bottom: 1px solid var(--rule-soft); }
+  .act:last-child { border-bottom: 0; }
+  .act .t { flex: 1; min-width: 0; }
+  .act .t b { display: block; font-size: 17px; font-weight: 600; }
+  .act .t span { display: block; font-size: 13px; color: var(--ink-2); }
+  .act .n { font-size: 14px; font-weight: 600; color: var(--ink-2); white-space: nowrap; }
+  .chev { color: var(--ink-3); }
+  .today { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; }
+  .today div { padding: 10px 14px; border-right: 1px solid var(--rule-soft); }
+  .today div:last-child { border-right: 0; }
+  .today small { display: block; font-size: 12.5px; color: var(--ink-2); }
+  .today b { font-size: 18px; font-weight: 700; }
+  .money { color: var(--money); }
+  .red { color: var(--stop); }
+  .search { height: 42px; border: 1px solid var(--rule); border-radius: 10px; background: var(--paper); display: flex; align-items: center; gap: 8px; padding: 0 12px; color: var(--ink-3); font-size: 15px; }
+  .search.big { height: 50px; border-width: 2px; border-color: var(--money); color: var(--ink-3); font-size: 17px; }
+  .seg { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--well); border: 1px solid var(--rule); gap: 2px; }
+  .seg span { padding: 6px 14px; border-radius: 8px; font-size: 14px; font-weight: 600; color: var(--ink-2); }
+  .seg span.on { background: var(--paper); color: var(--chrome); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+  .scr-grp { font-size: 12.5px; font-weight: 600; color: var(--ink-3); padding: 10px 14px 4px; }
+  .scr-row { display: flex; align-items: center; gap: 10px; padding: 8px 14px; font-size: 15px; }
+  .scr-row svg { color: var(--ink-2); width: 18px; height: 18px; }
+  .toggle { width: 52px; height: 30px; border-radius: 999px; background: var(--money); position: relative; flex: none; }
+  .toggle::after { content: ""; position: absolute; top: 3px; right: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; }
+  .toggle.off { background: var(--rule); }
+  .toggle.off::after { right: auto; left: 3px; }
+  .set { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-bottom: 1px solid var(--rule-soft); }
+  .set:last-child { border-bottom: 0; }
+  .set .t { flex: 1; }
+  .set .t b { display: block; font-size: 15.5px; font-weight: 600; }
+  .set .t span { display: block; font-size: 12.5px; color: var(--ink-2); }
+
+  /* Side panel sheet (tablet) */
+  .dim { position: absolute; inset: 0; background: rgba(18,28,46,.35); }
+  .panel { position: absolute; top: 0; right: 0; bottom: 0; width: 640px; background: var(--paper); display: flex; flex-direction: column; box-shadow: -12px 0 32px rgba(11,61,145,.18); }
+  .ph { flex: none; height: 64px; display: flex; align-items: center; gap: 12px; padding: 0 18px; border-bottom: 1px solid var(--rule); }
+  .ph .back { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; border: 1px solid var(--rule); color: var(--ink); }
+  .ph b { font-size: 19px; font-weight: 600; flex: 1; }
+  .steps { display: flex; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink-3); }
+  .steps span { padding: 4px 10px; border-radius: 999px; background: var(--well); }
+  .steps span.on { background: var(--money-soft); color: var(--chrome); }
+  .steps span.ok { color: var(--money); }
+  .pb { flex: 1; min-height: 0; overflow: hidden; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+  .pf { flex: none; padding: 12px 18px 16px; border-top: 1px solid var(--rule); display: flex; gap: 10px; }
+  .btn { height: 56px; border-radius: 12px; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 18px; font-weight: 700; flex: 1; }
+  .btn.pri { background: var(--money); color: #fff; }
+  .btn.sec { background: var(--paper); color: var(--chrome); border: 2px solid var(--rule); font-size: 16px; }
+  .btn.dis { background: #c9d6ec; color: #fff; }
+  .who { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-bottom: 1px solid var(--rule-soft); }
+  .who:last-child { border-bottom: 0; }
+  .av { width: 38px; height: 38px; border-radius: 50%; background: var(--money-soft); color: var(--chrome); display: grid; place-items: center; font-weight: 700; font-size: 14px; flex: none; }
+  .who .t { flex: 1; min-width: 0; }
+  .who .t b { display: block; font-size: 16px; font-weight: 600; }
+  .who .t span { display: block; font-size: 13px; color: var(--ink-2); }
+  .who .amt { text-align: right; font-size: 16px; font-weight: 700; }
+  .who .amt small { display: block; font-size: 11.5px; font-weight: 500; color: var(--ink-2); }
+  .who.sel { background: var(--money-soft); }
+  .amtbox { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-radius: 12px; background: var(--well); }
+  .amtbox span { color: var(--ink-2); font-weight: 600; }
+  .amtbox b { font-size: 34px; font-weight: 700; }
+  .keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .keys div { height: 54px; border-radius: 10px; border: 1px solid var(--rule); background: var(--paper); display: grid; place-items: center; font-size: 22px; font-weight: 600; }
+  .quick { display: flex; gap: 8px; flex-wrap: wrap; }
+  .quick span { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--rule); font-size: 14px; font-weight: 600; background: var(--paper); }
+  .quick span.on { background: var(--money-soft); border-color: var(--money); color: var(--chrome); }
+  .how { display: flex; gap: 8px; }
+  .how span { flex: 1; height: 46px; border-radius: 10px; border: 1px solid var(--rule); display: flex; align-items: center; justify-content: center; gap: 6px; font-weight: 600; font-size: 15px; }
+  .how span.on { border: 2px solid var(--money); background: var(--money-soft); color: var(--chrome); }
+  .heads { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .heads div { height: 58px; border-radius: 10px; border: 1px solid var(--rule); background: var(--paper); display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 600; font-size: 15px; text-align: center; padding: 0 6px; }
+  .heads div small { font-size: 11.5px; font-weight: 500; color: var(--ink-2); }
+  .heads div.new { border-style: dashed; color: var(--money); }
+  .heads div.on { border: 2px solid var(--money); background: var(--money-soft); color: var(--chrome); }
+  .twocol { display: flex; gap: 14px; min-height: 0; flex: 1; }
+  .twocol > div { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+  .chips { display: flex; gap: 6px; overflow: hidden; }
+  .chips span { padding: 6px 12px; border-radius: 999px; background: var(--paper); border: 1px solid var(--rule); font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+  .chips span.on { background: var(--chrome); border-color: var(--chrome); color: #fff; }
+  .ptiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .ptiles div { border: 1px solid var(--rule); border-top: 4px solid var(--chrome); border-radius: 10px; padding: 8px 10px; background: var(--paper); }
+  .ptiles div b { display: block; font-size: 14.5px; font-weight: 600; }
+  .ptiles div span { display: block; font-size: 12px; color: var(--ink-2); margin-top: 2px; }
+  .ptiles div.in { box-shadow: 0 0 0 2px var(--money); }
+  .bline { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-bottom: 1px solid var(--rule-soft); font-size: 14.5px; }
+  .bline .t { flex: 1; min-width: 0; }
+  .bline .t b { display: block; font-weight: 600; }
+  .bline .t span { color: var(--ink-2); font-size: 12.5px; }
+  .bline .a { font-weight: 700; }
+  .tot { display: flex; justify-content: space-between; padding: 10px 12px; font-weight: 700; font-size: 17px; background: var(--well); border-radius: 0 0 14px 14px; }
+  .note { font-size: 12.5px; color: var(--ink-2); }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; background: var(--stop-soft); color: var(--stop); }
+  .tag.b { background: var(--money-soft); color: var(--chrome); }
+
+  /* Phone bottom sheet */
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; top: 54px; background: var(--paper); border-radius: 20px 20px 0 0; display: flex; flex-direction: column; box-shadow: 0 -10px 30px rgba(11,61,145,.2); }
+  .grab { width: 40px; height: 5px; border-radius: 3px; background: var(--rule); margin: 8px auto 2px; flex: none; }
+  .phone .ph { height: 52px; padding: 0 14px; }
+  .phone .ph .back { width: 36px; height: 36px; }
+  .phone .ph b { font-size: 18px; }
+  .phone .pb { padding: 12px 14px; gap: 10px; }
+  .phone .pf { padding: 10px 14px 22px; }
+  .phone .btn { height: 52px; font-size: 17px; }
+  .phone .keys div { height: 48px; font-size: 20px; }
+  .phone .amtbox b { font-size: 30px; }
+  .phone .body { padding: 12px; }
+  .phone .tabs { height: 58px; }
+  .phone .tabs div { font-size: 14px; }
+
+  /* Office screen opened from the POS */
+  .backband { flex: none; height: 48px; background: var(--chrome); color: #fff; display: flex; align-items: center; gap: 10px; padding: 0 14px; font-weight: 600; }
+  .backband .bk { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 9px; background: #fff; color: var(--chrome); font-size: 14.5px; }
+  .listcard { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-bottom: 1px solid var(--rule-soft); }
+  .listcard .t { flex: 1; min-width: 0; }
+  .listcard .t b { display: block; font-size: 15px; font-weight: 600; }
+  .listcard .t span { display: block; font-size: 12.5px; color: var(--ink-2); }
+  .listcard .a { text-align: right; font-weight: 700; }
+  .listcard .a small { display: block; font-weight: 500; font-size: 12px; }
+  .fab { position: absolute; right: 16px; bottom: 82px; height: 52px; padding: 0 20px; border-radius: 26px; background: var(--money); color: #fff; display: flex; align-items: center; gap: 8px; font-weight: 700; box-shadow: 0 8px 20px rgba(26,95,224,.35); }
+  .before { border: 2px dashed var(--stop); border-radius: 14px; padding: 14px 16px; background: var(--paper); max-width: 900px; margin-top: 14px; }
+  .before b { color: var(--stop); }
+  .before ul { margin: 6px 0 0; padding-left: 18px; color: var(--ink-2); }
+  .before li { margin: 3px 0; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="in" viewBox="0 0 24 24"><path d="M17 7 7 17M7 9v8h8"/></symbol>
+    <symbol id="out" viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8"/></symbol>
+    <symbol id="receipt" viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></symbol>
+    <symbol id="box" viewBox="0 0 24 24"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5zM3 7.5 12 12l9-4.5M12 12v9"/></symbol>
+    <symbol id="knife" viewBox="0 0 24 24"><path d="M4 20 15 9l2 2L8 20zM15 9l4-4a2 2 0 0 1 0 3l-2 3"/></symbol>
+    <symbol id="drawer" viewBox="0 0 24 24"><path d="M3 9h18v10H3zM3 9l2-5h14l2 5M9 14h6"/></symbol>
+    <symbol id="chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="back" viewBox="0 0 24 24"><path d="M15 6 9 12l6 6"/></symbol>
+    <symbol id="x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="srch" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+    <symbol id="scan" viewBox="0 0 24 24"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M8 12h8"/></symbol>
+    <symbol id="doc" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></symbol>
+    <symbol id="chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+    <symbol id="cog" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></symbol>
+    <symbol id="users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20c.5-3.5 3.5-5.5 7-5.5s6.5 2 7 5.5M16 4.5a3.5 3.5 0 0 1 0 7M22 20c-.3-2.5-1.8-4.3-4-5"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="filter" viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4-2v-4z"/></symbol>
+    <symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.5V14M12 17.5v.01"/></symbol>
+  </defs>
+</svg>
+<div class="page">
+  <div class="intro">
+    <h1>POS · MORE tab, the money and stock sheets, and other screens</h1>
+    <p>A mock-up to agree on before anything is built. It covers the Simple POS MORE tab on a tablet (1280 × 800, shown at 70 %) and a phone (375 wide); the four sheets (Receive money, Pay money, Add expense, Buy stock); and what happens when the cashier opens another screen from the POS. The sheets already work. The changes are to layout, wording and what each step shows.</p>
+    <div class="rules"><span>Blue and white only, red for warnings</span><span>Line icons instead of emoji</span><span>One way out of each sheet</span><span>Same steps on tablet and phone</span><span>Staff words: Receive, Pay, Bill</span></div>
+  </div>
+
+  <div class="before">
+    <b>What I saw on today's screens (tablet and phone, test shop)</b>
+    <ul>
+      <li>The MORE tab mixes emoji (🧾 📦 🎬 🔪) with arrows; the five money/stock buttons wrap into uneven rows of 2 and 3.</li>
+      <li>"Pay money" says <i>Supplier, expense or salary</i>, but "Add expense" sits next to it, so there are two ways to record an expense.</li>
+      <li>On a tablet every sheet is a 460 px box in the middle of a 1280 px screen: long lists scroll inside a small window, and the keypad keys are small.</li>
+      <li>Every sheet has both × and "← Back", and Buy stock adds a third, "Cancel".</li>
+      <li>Receive money lists customers without what they owe. Pay money is one mixed list of suppliers, customers, staff and expense heads.</li>
+      <li>Buy stock tiles show only the name (no unit, last price or stock). The quantity and price step uses the phone keyboard, not the keypad the other sheets use.</li>
+      <li>"Other screens" is a flat list of about 40 office screens. They open the full office layout: on a phone the purchase editor is a cut-off table with keyboard hints, and the expense filters wrap across four rows.</li>
+    </ul>
+  </div>
+
+  <!-- 1. MORE tab -->
+  <div class="group">
+    <h2>1 · MORE tab</h2>
+    <p>Money and stock come first as one card of rows (icon, name, what it is for, today's count). Today's money is shown above them, so the cashier sees what has gone in and out. Settings go on the right. "Other screens" becomes a grouped list with a search box.</p>
+    <div class="row">
+      <div class="tab-wrap"><div class="tablet"><div class="scr">
+        <div class="band"><span style="flex:1"><b>More</b><small>Kakkanad stall · Cathy</small></span><span class="pill"><span class="dot"></span>Online</span></div>
+        <div class="body" style="display:grid;grid-template-columns:1.15fr 1fr;gap:18px;overflow:hidden">
+          <div style="display:flex;flex-direction:column;gap:14px;min-height:0">
+            <div class="card act" style="border-bottom:1px solid var(--rule)"><span class="ico"><svg class="i"><use href="#drawer"/></svg></span><span class="t"><b>Cash register is open</b><span>Since 9:02 · 14 bills · ₹6,240 in the drawer</span></span><span class="btn sec" style="flex:none;height:40px;padding:0 18px;font-size:15px;color:var(--stop)">Close</span></div>
+            <div>
+              <div class="h3">Today at this counter</div>
+              <div class="card today"><div><small>Received</small><b class="money">₹2,400</b></div><div><small>Paid out</small><b>₹3,150</b></div><div><small>Expenses</small><b>₹180</b></div></div>
+            </div>
+            <div>
+              <div class="h3">Money and stock</div>
+              <div class="card">
+                <div class="act"><span class="ico"><svg class="i"><use href="#in"/></svg></span><span class="t"><b>Receive money</b><span>A customer pays what they owe</span></span><span class="n">3 today</span><svg class="i chev"><use href="#chev"/></svg></div>
+                <div class="act"><span class="ico"><svg class="i"><use href="#out"/></svg></span><span class="t"><b>Pay money</b><span>Pay a supplier or staff</span></span><span class="n">1 today</span><svg class="i chev"><use href="#chev"/></svg></div>
+                <div class="act"><span class="ico"><svg class="i"><use href="#receipt"/></svg></span><span class="t"><b>Add expense</b><span>Tea, transport, rent…</span></span><span class="n">2 today</span><svg class="i chev"><use href="#chev"/></svg></div>
+                <div class="act"><span class="ico"><svg class="i"><use href="#box"/></svg></span><span class="t"><b>Buy stock</b><span>Stock that came in from a supplier</span></span><span class="n"></span><svg class="i chev"><use href="#chev"/></svg></div>
+                <div class="act"><span class="ico"><svg class="i"><use href="#knife"/></svg></span><span class="t"><b>Make stock</b><span>Cut, mix or pack</span></span><span class="n"></span><svg class="i chev"><use href="#chev"/></svg></div>
+              </div>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:14px;min-height:0">
+            <div>
+              <div class="h3">Other screens</div>
+              <div class="card" style="overflow:hidden">
+                <div style="padding:10px 12px 4px"><div class="search"><svg class="i"><use href="#srch"/></svg>Find a screen</div></div>
+                <div class="scr-grp">Sales</div>
+                <div class="scr-row"><svg class="i"><use href="#doc"/></svg>Bills<span style="flex:1"></span><svg class="i"><use href="#doc"/></svg>Returns</div>
+                <div class="scr-grp">Stock</div>
+                <div class="scr-row"><svg class="i"><use href="#box"/></svg>Stock<span style="flex:1"></span><svg class="i"><use href="#box"/></svg>Products</div>
+                <div class="scr-grp">Money</div>
+                <div class="scr-row"><svg class="i"><use href="#receipt"/></svg>Expenses<span style="flex:1"></span><svg class="i"><use href="#users"/></svg>Customers</div>
+                <div class="scr-row" style="color:var(--money);font-weight:600;padding-bottom:12px">All 38 screens<svg class="i" style="color:var(--money)"><use href="#chev"/></svg></div>
+              </div>
+            </div>
+            <div>
+              <div class="h3">This device</div>
+              <div class="card">
+                <div class="set"><span class="t"><b>Print the receipt</b><span>After each bill</span></span><span class="toggle"></span></div>
+                <div class="set"><span class="t"><b>Practice mode</b><span>Nothing is saved</span></span><span class="toggle off"></span></div>
+                <div class="set"><span class="t"><b>Language · Text size · Sounds</b><span>English · Normal · On</span></span><svg class="i chev"><use href="#chev"/></svg></div>
+                <div class="set"><span class="ico" style="width:32px;height:32px"><svg class="i" style="width:18px;height:18px"><use href="#help"/></svg></span><span class="t"><b>Show me how</b><span>The five steps of a sale</span></span><svg class="i chev"><use href="#chev"/></svg></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="tabs"><div>Orders</div><div>Sell</div><div class="on">More</div></div>
+      </div></div></div>
+
+      <div class="phone"><div class="scr">
+        <div class="sb"><span>9:41</span><span>●●● 5G</span></div>
+        <div class="band" style="height:52px"><span style="flex:1"><b>More</b><small>Kakkanad stall · Cathy</small></span><span class="pill"><span class="dot"></span>Online</span></div>
+        <div class="body" style="display:flex;flex-direction:column;gap:12px;overflow:hidden">
+          <div class="card act" style="border-bottom:1px solid var(--rule)"><span class="ico"><svg class="i"><use href="#drawer"/></svg></span><span class="t"><b style="font-size:16px">Register open</b><span>₹6,240 in the drawer</span></span><span class="btn sec" style="flex:none;height:38px;padding:0 14px;font-size:14px;color:var(--stop)">Close</span></div>
+          <div class="card today"><div><small>Received</small><b class="money" style="font-size:16px">₹2,400</b></div><div><small>Paid out</small><b style="font-size:16px">₹3,150</b></div><div><small>Expenses</small><b style="font-size:16px">₹180</b></div></div>
+          <div class="card">
+            <div class="act"><span class="ico"><svg class="i"><use href="#in"/></svg></span><span class="t"><b>Receive money</b><span>A customer pays what they owe</span></span><svg class="i chev"><use href="#chev"/></svg></div>
+            <div class="act"><span class="ico"><svg class="i"><use href="#out"/></svg></span><span class="t"><b>Pay money</b><span>Pay a supplier or staff</span></span><svg class="i chev"><use href="#chev"/></svg></div>
+            <div class="act"><span class="ico"><svg class="i"><use href="#receipt"/></svg></span><span class="t"><b>Add expense</b><span>Tea, transport, rent…</span></span><svg class="i chev"><use href="#chev"/></svg></div>
+            <div class="act"><span class="ico"><svg class="i"><use href="#box"/></svg></span><span class="t"><b>Buy stock</b><span>From a supplier</span></span><svg class="i chev"><use href="#chev"/></svg></div>
+            <div class="act"><span class="ico"><svg class="i"><use href="#knife"/></svg></span><span class="t"><b>Make stock</b><span>Cut, mix or pack</span></span><svg class="i chev"><use href="#chev"/></svg></div>
+          </div>
+          <div class="card"><div class="set"><span class="t"><b>Other screens</b><span>Bills, stock, expenses… 38 screens</span></span><svg class="i chev"><use href="#chev"/></svg></div></div>
+        </div>
+        <div class="tabs"><div>Orders</div><div>Sell</div><div class="on">More</div></div>
+      </div></div>
+    </div>
+    <div class="cap"><b>What changes</b><ul>
+      <li>The money and stock actions are one list of equal rows, so five actions don't wrap into uneven rows. Each row has a blue line icon and a short "what for" line.</li>
+      <li>A "Today at this counter" strip shows received, paid out and expenses for today, and the cash register row shows what is in the drawer.</li>
+      <li>"Pay money" is now for a supplier or staff only. Expenses always go through "Add expense".</li>
+      <li>The switches for this device (print, practice, language, text size, sounds, guide) are in one card. Language, text size and sounds open together from one row.</li>
+      <li>On a phone, "Other screens" is a single row that opens the grouped list as a page of its own.</li>
+    </ul></div>
+  </div>
+
+  <!-- 2. Receive money -->
+  <div class="group">
+    <h2>2 · Receive money</h2>
+    <p>On a tablet every sheet opens as a full-height panel from the right (640 px), not a small box. The step pills in the header show where the cashier is. There is one way out: ← goes back a step, and on the first step it closes the sheet.</p>
+    <div class="row">
+      <div class="tab-wrap"><div class="tablet"><div class="scr">
+        <div class="band"><span style="flex:1"><b>More</b></span></div>
+        <div class="body"></div>
+        <div class="tabs"><div>Orders</div><div>Sell</div><div class="on">More</div></div>
+        <div class="dim"></div>
+        <div class="panel">
+          <div class="ph"><span class="back"><svg class="i"><use href="#x"/></svg></span><b>Receive money</b><span class="steps"><span class="on">1 Who</span><span>2 Amount</span></span></div>
+          <div class="pb">
+            <div class="search big"><svg class="i"><use href="#srch"/></svg>Name or phone</div>
+            <div style="display:flex;align-items:center;gap:10px"><span class="seg"><span class="on">Owes money · 5</span><span>All customers</span></span><span style="flex:1"></span><span class="money" style="font-weight:600;font-size:14px;display:inline-flex;align-items:center;gap:4px"><svg class="i" style="width:18px;height:18px"><use href="#plus"/></svg>New customer</span></div>
+            <div class="card" style="overflow:hidden">
+              <div class="who"><span class="av">HP</span><span class="t"><b>Hotel Paradise</b><span>+91 90000 00004 · 4 bills not paid · oldest 12 days</span></span><span class="amt red">₹8,450<small>owes</small></span></div>
+              <div class="who"><span class="av">LS</span><span class="t"><b>Lakshmi Stores</b><span>+91 90000 00007 · 2 bills not paid</span></span><span class="amt red">₹2,120<small>owes</small></span></div>
+              <div class="who"><span class="av">RK</span><span class="t"><b>Ravi Kumar</b><span>+91 90000 00001 · 1 bill not paid</span></span><span class="amt red">₹640<small>owes</small></span></div>
+              <div class="who"><span class="av">JT</span><span class="t"><b>Joseph Thomas</b><span>+91 90000 00006 · 1 bill not paid</span></span><span class="amt red">₹380<small>owes</small></span></div>
+              <div class="who"><span class="av">AN</span><span class="t"><b>Anitha</b><span>+91 90000 00002 · 1 bill not paid</span></span><span class="amt red">₹120<small>owes</small></span></div>
+            </div>
+            <div class="note">Sorted by who owes most. "All customers" lists everyone; one who owes nothing can still pay in advance.</div>
+          </div>
+        </div>
+      </div></div></div>
+
+      <div class="tab-wrap"><div class="tablet"><div class="scr">
+        <div class="band"><span style="flex:1"><b>More</b></span></div>
+        <div class="body"></div>
+        <div class="tabs"><div>Orders</div><div>Sell</div><div class="on">More</div></div>
+        <div class="dim"></div>
+        <div class="panel">
+          <div class="ph"><span class="back"><svg class="i"><use href="#back"/></svg></span><b>Receive money</b><span class="steps"><span class="ok">✓ Who</span><span class="on">2 Amount</span></span></div>
+          <div class="pb">
+            <div class="card who" style="border-bottom:1px solid var(--rule)"><span class="av">HP</span><span class="t"><b>Hotel Paradise</b><span>4 bills not paid · INV-26-0412 is the oldest (12 days)</span></span><span class="amt red">₹8,450<small>owes</small></span></div>
+            <div class="amtbox"><span>Amount</span><b>₹5,000</b></div>
+            <div class="quick"><span>All · ₹8,450</span><span class="on">₹5,000</span><span>Oldest bill · ₹2,300</span></div>
+            <div class="keys"><div>1</div><div>2</div><div>3</div><div>4</div><div>5</div><div>6</div><div>7</div><div>8</div><div>9</div><div>00</div><div>0</div><div>⌫</div></div>
+            <div class="how"><span class="on">Cash</span><span>UPI</span><span>Card</span><span>Bank</span></div>
+            <div class="note">Settles the oldest bills first. Left to pay after this: <b>₹3,450</b>.</div>
+          </div>
+          <div class="pf"><span class="btn pri">Receive ₹5,000 · Cash</span></div>
+        </div>
+      </div></div></div>
+
+      <div class="phone"><div class="scr">
+        <div class="sb"><span>9:41</span><span>●●● 5G</span></div>
+        <div class="band" style="height:52px"><b style="flex:1">More</b></div>
+        <div class="body"></div>
+        <div class="dim"></div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <div class="ph"><span class="back"><svg class="i"><use href="#back"/></svg></span><b>Receive money</b><span class="steps"><span class="on">2 Amount</span></span></div>
+          <div class="pb">
+            <div class="card who" style="border-bottom:1px solid var(--rule);padding:9px 12px"><span class="av">HP</span><span class="t"><b>Hotel Paradise</b><span>4 bills not paid</span></span><span class="amt red">₹8,450<small>owes</small></span></div>
+            <div class="amtbox"><span>Amount</span><b>₹5,000</b></div>
+            <div class="quick"><span>All · ₹8,450</span><span class="on">₹5,000</span></div>
+            <div class="keys"><div>1</div><div>2</div><div>3</div><div>4</div><div>5</div><div>6</div><div>7</div><div>8</div><div>9</div><div>00</div><div>0</div><div>⌫</div></div>
+            <div class="how"><span class="on">Cash</span><span>UPI</span><span>Card</span></div>
+          </div>
+          <div class="pf"><span class="btn pri">Receive ₹5,000</span></div>
+        </div>
+      </div></div>
+    </div>
+    <div class="cap"><b>What changes</b><ul>
+      <li>Each customer shows what they owe, how many bills are unpaid, and how old the oldest is. The list opens on "Owes money", sorted by who owes most.</li>
+      <li>Quick amounts: everything owed, or the oldest bill. A line under the keypad says what will still be owed after this payment.</li>
+      <li>Payment ways are plain text buttons (Cash, UPI, Card, Bank). The cash emoji that overlapped the word is gone.</li>
+      <li>The main button is greyed out until an amount is typed, and it names the amount and how it is paid.</li>
+      <li>The action button stays fixed at the bottom of the sheet, so it is always reachable on a phone.</li>
+    </ul></div>
+  </div>
+
+  <!-- 3. Pay money + Add expense -->
+  <div class="group">
+    <h2>3 · Pay money and Add expense</h2>
+    <p>Pay money splits the list with a Supplier / Staff switch and shows what each is owed. A shop expense is never entered here: a link at the bottom opens Add expense. Add expense puts the most-used heads first and "+ New head" last.</p>
+    <div class="row">
+      <div class="tab-wrap"><div class="tablet"><div class="scr">
+        <div class="band"><span style="flex:1"><b>More</b></span></div>
+        <div class="body"></div>
+        <div class="tabs"><div>Orders</div><div>Sell</div><div class="on">More</div></div>
+        <div class="dim"></div>
+        <div class="panel">
+          <div class="ph"><span class="back"><svg class="i"><use href="#x"/></svg></span><b>Pay money</b><span class="steps"><span class="on">1 Who</span><span>2 Amount</span></span></div>
+          <div class="pb">
+            <div style="display:flex;gap:10px;align-items:center"><span class="seg"><span class="on">Supplier</span><span>Staff</span></span><div class="search" style="flex:1"><svg class="i"><use href="#srch"/></svg>Name or phone</div></div>
+            <div class="card" style="overflow:hidden">
+              <div class="who"><span class="av">KP</span><span class="t"><b>Kerala Poultry Farm</b><span>3 purchases not paid · last on 27 Nov</span></span><span class="amt">₹42,800<small>you owe</small></span></div>
+              <div class="who"><span class="av">MM</span><span class="t"><b>Malabar Meats</b><span>1 purchase not paid</span></span><span class="amt">₹9,600<small>you owe</small></span></div>
+              <div class="who"><span class="av">SF</span><span class="t"><b>Sea Fresh Traders</b><span>Nothing owed</span></span><span class="amt" style="color:var(--ink-3)">₹0</span></div>
+              <div class="who"><span class="av">SW</span><span class="t"><b>Spice Wholesale</b><span>Nothing owed</span></span><span class="amt" style="color:var(--ink-3)">₹0</span></div>
+            </div>
+            <div class="card act" style="border-bottom:1px solid var(--rule)"><span class="ico" style="width:36px;height:36px"><svg class="i"><use href="#receipt"/></svg></span><span class="t"><b style="font-size:15.5px">Paying for tea, transport or rent?</b><span>That is an expense: open Add expense</span></span><svg class="i chev"><use href="#chev"/></svg></div>
+          </div>
+        </div>
+      </div></div></div>
+
+      <div class="tab-wrap"><div class="tablet"><div class="scr">
+        <div class="band"><span style="flex:1"><b>More</b></span></div>
+        <div class="body"></div>
+        <div class="tabs"><div>Orders</div><div>Sell</div><div class="on">More</div></div>
+        <div class="dim"></div>
+        <div class="panel">
+          <div class="ph"><span class="back"><svg class="i"><use href="#x"/></svg></span><b>Add expense</b><span class="steps"><span class="on">1 What for</span><span>2 Amount</span></span></div>
+          <div class="pb">
+            <div class="search"><svg class="i"><use href="#srch"/></svg>Find a head</div>
+            <div class="h3" style="margin:4px 0 -4px 2px">Used most</div>
+            <div class="heads"><div>Food<small>₹120 today</small></div><div>Transport &amp; fuel<small>₹60 today</small></div><div>Packing material</div></div>
+            <div class="h3" style="margin:4px 0 -4px 2px">All heads</div>
+            <div class="heads"><div>Rent</div><div>Salaries &amp; wages</div><div>Bank charges</div><div>Electricity</div><div>Marketing</div><div>Repairs &amp; maintenance</div><div>Staff commission</div><div>Miscellaneous</div><div class="new">+ New head</div></div>
+            <div class="note">Spent today at this counter: <b>₹180</b> · 2 expenses</div>
+          </div>
+        </div>
+      </div></div></div>
+
+      <div class="phone"><div class="scr">
+        <div class="sb"><span>9:41</span><span>●●● 5G</span></div>
+        <div class="band" style="height:52px"><b style="flex:1">More</b></div>
+        <div class="body"></div>
+        <div class="dim"></div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <div class="ph"><span class="back"><svg class="i"><use href="#back"/></svg></span><b>Add expense</b><span class="steps"><span class="on">2 Amount</span></span></div>
+          <div class="pb">
+            <div class="card act" style="border-bottom:1px solid var(--rule);padding:9px 12px"><span class="ico" style="width:36px;height:36px"><svg class="i"><use href="#receipt"/></svg></span><span class="t"><b style="font-size:16px">Food</b><span>Change</span></span></div>
+            <div class="amtbox"><span>Amount</span><b>₹60</b></div>
+            <div class="keys"><div>1</div><div>2</div><div>3</div><div>4</div><div>5</div><div>6</div><div>7</div><div>8</div><div>9</div><div>00</div><div>0</div><div>⌫</div></div>
+            <div class="search" style="height:40px">Note — e.g. tea for staff</div>
+            <div class="how"><span class="on">Cash</span><span>UPI</span><span>Not paid yet</span></div>
+          </div>
+          <div class="pf"><span class="btn pri">Pay ₹60 · Cash</span></div>
+        </div>
+      </div></div>
+    </div>
+    <div class="cap"><b>What changes</b><ul>
+      <li>Pay money has a <b>Supplier / Staff</b> switch, and each name shows what you owe them. A supplier opens on their unpaid purchases, with the same quick amounts as Receive money.</li>
+      <li>"Paying for tea, transport or rent?" sends the cashier to Add expense, so an expense is always entered one way.</li>
+      <li>Add expense shows "Used most" first, with today's amount on each head. "+ New head" is last, drawn dashed, so it doesn't look like a head.</li>
+      <li>"On credit" becomes a third payment way, <b>Not paid yet</b>, beside Cash and UPI, so there is one main button. The optional "Who — paid to or for" moves under the note as a small link.</li>
+    </ul></div>
+  </div>
+
+  <!-- 4. Buy stock -->
+  <div class="group">
+    <h2>4 · Buy stock</h2>
+    <p>On a tablet the panel is wider (two columns): items on the left, the purchase growing on the right. Tapping an item opens a small keypad for quantity and price, with the last price filled in. On a phone the same purchase list sits behind a bar at the bottom, like the cart on the Sell tab.</p>
+    <div class="row">
+      <div class="tab-wrap"><div class="tablet"><div class="scr">
+        <div class="band"><span style="flex:1"><b>More</b></span></div>
+        <div class="body"></div>
+        <div class="tabs"><div>Orders</div><div>Sell</div><div class="on">More</div></div>
+        <div class="dim"></div>
+        <div class="panel" style="width:980px">
+          <div class="ph"><span class="back"><svg class="i"><use href="#back"/></svg></span><b>Buy stock · Kerala Poultry Farm</b><span class="steps"><span class="ok">✓ Supplier</span><span class="on">2 Items</span><span>3 Pay</span></span></div>
+          <div class="pb">
+            <div class="twocol">
+              <div style="flex:1.25">
+                <div style="display:flex;gap:8px"><div class="search big" style="flex:1"><svg class="i"><use href="#srch"/></svg>Search or scan</div><span class="back" style="width:50px;height:50px;border-radius:10px;border:1px solid var(--rule);display:grid;place-items:center"><svg class="i"><use href="#scan"/></svg></span></div>
+                <div class="chips"><span>Bought before</span><span class="on">Chicken</span><span>Mutton</span><span>Fish</span><span>Eggs</span><span>Masala</span></div>
+                <div class="ptiles">
+                  <div class="in"><b>Broiler Chicken</b><span>Last ₹145/kg · 12 kg in stock</span></div>
+                  <div><b>Curry Cut</b><span>Last ₹160/kg · 4 kg in stock</span></div>
+                  <div><b>Boneless</b><span>Last ₹230/kg · <span class="red">Out</span></span></div>
+                  <div class="in"><b>Country Chicken</b><span>Last ₹260/kg · 2 kg in stock</span></div>
+                  <div><b>Chicken Liver</b><span>Last ₹90/kg · 1 kg in stock</span></div>
+                  <div><b>Chicken Wings</b><span>Last ₹120/kg · <span class="red">Out</span></span></div>
+                </div>
+              </div>
+              <div style="flex:1">
+                <div class="card" style="overflow:hidden;display:flex;flex-direction:column">
+                  <div class="bline" style="font-weight:600;color:var(--ink-2);font-size:13px">This purchase · 2 items</div>
+                  <div class="bline"><span class="t"><b>Broiler Chicken</b><span>40 kg × ₹145</span></span><span class="a">₹5,800</span></div>
+                  <div class="bline"><span class="t"><b>Country Chicken</b><span>10 kg × ₹265 <span class="tag b">price up ₹5</span></span></span><span class="a">₹2,650</span></div>
+                  <div class="tot"><span>Total</span><span>₹8,450</span></div>
+                </div>
+                <div class="note">Tap a line to change it, or hold it to take it off.</div>
+              </div>
+            </div>
+          </div>
+          <div class="pf"><span class="btn sec" style="flex:none;width:200px">Add more later</span><span class="btn pri">Next · Pay ₹8,450</span></div>
+        </div>
+      </div></div></div>
+
+      <div class="phone"><div class="scr">
+        <div class="sb"><span>9:41</span><span>●●● 5G</span></div>
+        <div class="band" style="height:52px"><b style="flex:1">More</b></div>
+        <div class="body"></div>
+        <div class="dim"></div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <div class="ph"><span class="back"><svg class="i"><use href="#back"/></svg></span><b style="font-size:16.5px">Broiler Chicken</b><span class="steps"><span class="on">2 Items</span></span></div>
+          <div class="pb">
+            <div class="note">Kerala Poultry Farm · last bought at ₹145/kg on 27 Nov</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+              <div class="amtbox" style="border:2px solid var(--money);background:var(--money-soft)"><span>Qty (kg)</span><b style="font-size:26px">40</b></div>
+              <div class="amtbox"><span>Price/kg</span><b style="font-size:26px">₹145</b></div>
+            </div>
+            <div class="keys"><div>1</div><div>2</div><div>3</div><div>4</div><div>5</div><div>6</div><div>7</div><div>8</div><div>9</div><div>.</div><div>0</div><div>⌫</div></div>
+            <div class="amtbox"><span>Amount</span><b style="font-size:24px">₹5,800</b></div>
+          </div>
+          <div class="pf"><span class="btn pri">Add to purchase</span></div>
+        </div>
+      </div></div>
+    </div>
+    <div class="cap"><b>What changes</b><ul>
+      <li>Item tiles show the last price paid and the stock here, with category chips and a "Bought before" chip for this supplier's usual items.</li>
+      <li>Quantity and price use the same keypad as the other sheets (never the phone keyboard), with the last price filled in. A price that went up is flagged on the line.</li>
+      <li>The purchase list is always in view on a tablet. On a phone it sits behind a bar ("2 items · ₹8,450 ▲"), like the Sell tab.</li>
+      <li>Holding a line takes it off, the same as holding a tile on the Sell tab.</li>
+      <li>Step 3 (Pay) is the same as Pay money: Cash, UPI, Bank or Not paid yet, plus an optional photo of the supplier's bill.</li>
+    </ul></div>
+  </div>
+
+  <!-- 5. Other screens -->
+  <div class="group">
+    <h2>5 · Opening another screen from the POS</h2>
+    <p>From the POS, other screens open in a counter layout: a blue band with a white <b>← Back to POS</b> and the screen name, and no office menu or sidebar. On a phone, lists show as cards with Filters behind a button, and "+ New" is a button floating at the bottom. Screens built for the office (the purchase editor, reports, settings) open in the normal office layout, and that is said before they open.</p>
+    <div class="row">
+      <div class="phone"><div class="scr">
+        <div class="sb"><span>9:41</span><span>●●● 5G</span></div>
+        <div class="band" style="height:52px"><b style="flex:1">Other screens</b></div>
+        <div class="body" style="padding:12px;display:flex;flex-direction:column;gap:10px">
+          <div class="search"><svg class="i"><use href="#srch"/></svg>Find a screen</div>
+          <div class="card" style="overflow:hidden">
+            <div class="scr-grp">Used here lately</div>
+            <div class="scr-row"><svg class="i"><use href="#receipt"/></svg>Expenses<span style="flex:1"></span><svg class="i chev"><use href="#chev"/></svg></div>
+            <div class="scr-row"><svg class="i"><use href="#doc"/></svg>Bills<span style="flex:1"></span><svg class="i chev"><use href="#chev"/></svg></div>
+            <div class="scr-grp">Sales</div>
+            <div class="scr-row"><svg class="i"><use href="#doc"/></svg>Bills · Returns · Customers</div>
+            <div class="scr-grp">Stock</div>
+            <div class="scr-row"><svg class="i"><use href="#box"/></svg>Stock · Products · Transfers</div>
+            <div class="scr-grp">Money</div>
+            <div class="scr-row"><svg class="i"><use href="#receipt"/></svg>Expenses · Payments · Cash book</div>
+            <div class="scr-grp">Reports</div>
+            <div class="scr-row"><svg class="i"><use href="#chart"/></svg>Day summary · Sales · Profit <span class="tag b" style="margin-left:auto">office</span></div>
+            <div class="scr-grp">Settings</div>
+            <div class="scr-row" style="padding-bottom:12px"><svg class="i"><use href="#cog"/></svg>Business · Users · Printers <span class="tag b" style="margin-left:auto">office</span></div>
+          </div>
+        </div>
+        <div class="tabs"><div>Orders</div><div>Sell</div><div class="on">More</div></div>
+      </div></div>
+
+      <div class="phone"><div class="scr">
+        <div class="sb"><span>9:41</span><span>●●● 5G</span></div>
+        <div class="backband"><span class="bk"><svg class="i" style="width:16px;height:16px"><use href="#back"/></svg>Back to POS</span><span style="flex:1">Expenses</span></div>
+        <div style="padding:10px 12px;display:flex;gap:8px;background:var(--paper);border-bottom:1px solid var(--rule)"><div class="search" style="flex:1;height:40px"><svg class="i"><use href="#srch"/></svg>Search</div><span class="btn sec" style="flex:none;height:40px;padding:0 12px;font-size:14px"><svg class="i" style="width:16px;height:16px"><use href="#filter"/></svg>Filters</span></div>
+        <div style="padding:8px 12px;display:flex;gap:6px;background:var(--paper);border-bottom:1px solid var(--rule)"><span class="chips"><span class="on">Today</span><span>This week</span><span>This month</span><span>Not paid</span></span></div>
+        <div class="body" style="padding:10px 12px;overflow:hidden">
+          <div class="card today" style="margin-bottom:10px"><div><small>Today</small><b style="font-size:16px">₹180</b></div><div><small>This month</small><b style="font-size:16px">₹14,320</b></div><div><small>Not paid</small><b class="red" style="font-size:16px">₹2,000</b></div></div>
+          <div class="card" style="overflow:hidden">
+            <div class="listcard"><span class="t"><b>Food</b><span>Tea for staff · Cathy · 11:20</span></span><span class="a">₹120<small class="money">Cash</small></span></div>
+            <div class="listcard"><span class="t"><b>Transport &amp; fuel</b><span>Auto to market · 9:45</span></span><span class="a">₹60<small class="money">Cash</small></span></div>
+            <div class="listcard"><span class="t"><b>Electricity</b><span>KSEB Nov · yesterday</span></span><span class="a">₹2,000<small class="red">Not paid</small></span></div>
+            <div class="listcard"><span class="t"><b>Packing material</b><span>Covers 500 · 27 Nov</span></span><span class="a">₹450<small class="money">UPI</small></span></div>
+          </div>
+        </div>
+        <div class="fab"><svg class="i"><use href="#plus"/></svg>Add expense</div>
+        <div class="tabs"><div>Orders</div><div>Sell</div><div class="on">More</div></div>
+      </div></div>
+    </div>
+    <div class="cap"><b>What changes</b><ul>
+      <li>The screen list is grouped (Sales, Stock, Money, Reports, Settings), has "Used here lately" at the top, and has a search box. Office-only screens carry an "office" tag.</li>
+      <li>From the POS, the counter screens (Bills, Returns, Customers, Stock, Products, Expenses, Payments, Day summary) open with "← Back to POS" and the POS tabs still at the bottom. The cashier never lands in the office menu by accident.</li>
+      <li>Phone lists become cards: one line of what it is, one line of detail, and the amount on the right. Filters go behind a button, date tabs are chips, and "+ New" is a floating button.</li>
+      <li>"Add expense" on the Expenses screen opens the same sheet as on the POS, not the office form.</li>
+    </ul></div>
+  </div>
+
+  <div class="group">
+    <h2>For you to decide</h2>
+    <div class="cap"><ul style="color:var(--ink)">
+      <li><b>Expense only through Add expense?</b> Pay money would no longer list expense heads. (Recommended: yes. Today there are two ways to record the same thing.)</li>
+      <li><b>On credit as a payment way</b> ("Not paid yet") instead of a second big button? (Recommended: yes. Every sheet then has one main button.)</li>
+      <li><b>Scope of "all pages good on mobile".</b> Sections 1–5 cover the POS and the screens a counter opens. The rest of the office screens (purchase editor, reports, settings, HR, accounts) are about 120 pages. I suggest doing them after this, group by group, each with a short mock-up.</li>
+    </ul></div>
+  </div>
+</div>
+</body>
+</html>

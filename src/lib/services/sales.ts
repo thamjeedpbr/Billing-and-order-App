@@ -2,7 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { itemName } from "@/lib/format";
 import { createSalesOrder } from "./sales-orders";
-import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
@@ -445,27 +445,57 @@ export async function getSale(session: Session, id: number) {
 }
 
 /** Everything the POS needs in one go: sellable products with prices/stock at the location, categories, methods, customers count. */
-export async function posCatalog(session: Session, locationId: number) {
-  assertServerSession(session);
+/** How many items the POS page carries up front; a business with more is searched on the server (posItemsAction). */
+const POS_PRELOAD = 2000;
+/** Sellable items for the POS, in the shape the counter works with (by name, each core item before its variants). */
+async function posItems(session: Session, locationId: number, where: SQL | undefined, limit: number) {
   const db = await getDb(); const bid = session.business!.id;
-  const [items, categories, methods, accounts, priceGroups] = await Promise.all([
-    db.select({ variationId: s.variations.id, productId: s.products.id, name: s.products.name, variation: s.variations.name, sku: s.variations.sku, barcode: s.variations.barcode, unit: s.units.shortName, categoryId: s.products.categoryId, image: s.products.imageUrl,
+  const items = await db.select({ variationId: s.variations.id, productId: s.products.id, name: s.products.name, variation: s.variations.name, sku: s.variations.sku, barcode: s.variations.barcode, unit: s.units.shortName, categoryId: s.products.categoryId, image: s.products.imageUrl,
       sellPriceInc: s.variations.sellPriceInc, taxCategoryId: s.products.taxCategoryId, taxRate: s.taxCategories.nominalRate, taxMode: s.products.taxMode, soldByWeight: s.products.soldByWeight, requiresProcessing: s.products.requiresProcessing, serialised: s.products.enableSerialNumbers, manageStock: sql<boolean>`(${s.products.manageStock} or ${s.products.stockFromVariationId} is not null)`, trackBatches: s.products.trackBatches,
       groupPrices: sql<Record<string, string> | null>`(select json_object_agg(vp.price_group_id, case when vp.price_type = 'percentage' then round(${s.variations.sellPriceInc} * (1 - vp.value / 100), 2) else vp.value end) from variation_prices vp where vp.variation_id = ${s.variations.id})`,
       // product variants (modules/products.md §Variants): grouped under their core item on the POS; one sharing the core's stock shows it
       baseVariationId: s.variations.baseVariationId, isFeatured: s.variations.isFeatured,
       stock: sql<string>`coalesce((select qty_on_hand from stock_levels sl where sl.variation_id = coalesce(${s.products.stockFromVariationId}, case when not ${s.variations.ownStock} then ${s.variations.baseVariationId} end, ${s.variations.id}) and sl.location_id = ${locationId}), 0) / (case when ${s.products.stockFromVariationId} is not null and ${s.products.stockFromFactor} > 0 then ${s.products.stockFromFactor} else 1 end)` })
       .from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId)).leftJoin(s.units, eq(s.units.id, s.products.unitId)).leftJoin(s.taxCategories, eq(s.taxCategories.id, s.products.taxCategoryId))
-      .where(and(eq(s.variations.businessId, bid), isNull(s.variations.deletedAt), isNull(s.products.deletedAt), eq(s.products.isActive, true), eq(s.variations.isActive, true), eq(s.products.notForSelling, false))).orderBy(s.products.name, sql`${s.variations.baseVariationId} is not null`, s.variations.id).limit(2000),
+      .where(and(eq(s.variations.businessId, bid), where, isNull(s.variations.deletedAt), isNull(s.products.deletedAt), eq(s.products.isActive, true), eq(s.variations.isActive, true), eq(s.products.notForSelling, false))).orderBy(s.products.name, sql`${s.variations.baseVariationId} is not null`, s.variations.id).limit(limit);
+  return items.map((i) => ({ ...i, groupPrices: i.groupPrices ?? {}, taxRate: Number(i.taxRate ?? 0), stock: Math.round(Number(i.stock) * 1000) / 1000 }));
+}
+export async function posCatalog(session: Session, locationId: number) {
+  assertServerSession(session);
+  const db = await getDb(); const bid = session.business!.id;
+  const [items, categories, methods, accounts, priceGroups] = await Promise.all([
+    posItems(session, locationId, undefined, POS_PRELOAD + 1),
     db.select({ id: s.categories.id, name: s.categories.name, parentId: s.categories.parentId }).from(s.categories).where(and(eq(s.categories.businessId, bid), isNull(s.categories.deletedAt))).orderBy(s.categories.name),
     // Settings › Payment methods › "Available at POS" — a method switched off there is back office only
     db.select({ id: s.paymentMethods.id, name: s.paymentMethods.name, kind: s.paymentMethods.kind, defaultAccountId: s.paymentMethods.defaultAccountId, accountTypeId: s.paymentMethods.accountTypeId, allowedInPurchase: s.paymentMethods.allowedInPurchase }).from(s.paymentMethods).where(and(eq(s.paymentMethods.businessId, bid), isNull(s.paymentMethods.deletedAt), eq(s.paymentMethods.isActive, true), eq(s.paymentMethods.allowedInPos, true))).orderBy(s.paymentMethods.sortOrder),
     db.select({ id: s.paymentAccounts.id, name: s.paymentAccounts.name, accountTypeId: s.paymentAccounts.accountTypeId, accountTypeName: s.accountTypes.name }).from(s.paymentAccounts).leftJoin(s.accountTypes, eq(s.accountTypes.id, s.paymentAccounts.accountTypeId)).where(and(eq(s.paymentAccounts.businessId, bid), myAccountsWhere(session), isNull(s.paymentAccounts.deletedAt), eq(s.paymentAccounts.isClosed, false))).orderBy(s.paymentAccounts.name),
     db.select({ id: s.priceGroups.id, name: s.priceGroups.name }).from(s.priceGroups).where(and(eq(s.priceGroups.businessId, bid), isNull(s.priceGroups.deletedAt))).orderBy(s.priceGroups.id),
   ]);
-  return { items: items.map((i) => ({ ...i, groupPrices: i.groupPrices ?? {}, taxRate: Number(i.taxRate ?? 0), stock: Math.round(Number(i.stock) * 1000) / 1000 })), categories, methods, accounts, priceGroups,
+  // more than POS_PRELOAD: the rest are found by search / scan / category on the server (posItemsAction)
+  const more = items.length > POS_PRELOAD;
+  let shown = more ? items.slice(0, POS_PRELOAD) : items;
+  if (more) {
+    // the Favourites tab must be whole even when a favourite sorts past the cut-off
+    const ids = new Set(shown.map((i) => i.variationId));
+    shown = [...shown, ...(await posItems(session, locationId, eq(s.variations.isFeatured, true), 300)).filter((i) => !ids.has(i.variationId))];
+  }
+  return { items: shown, more, categories, methods, accounts, priceGroups,
     // how a weighing scale's labels are read (Settings › Labels; lib/barcode/scan.ts)
     scaleBarcode: (await import("@/lib/barcode/scan")).scaleBarcodeOf(session.business!.settings as Record<string, unknown> | null) };
+}
+/**
+ * Items beyond the ones the POS page carried (a business with more than POS_PRELOAD): a name / SKU search, an exact
+ * barcode or SKU (a scan), or one category. The counter merges them into its list.
+ */
+export async function posItemsAction(locationId: number, by: { q?: string; categoryId?: number }) {
+  const session = await requirePermission("pos.access", { locationId });
+  const q = (by.q ?? "").trim().slice(0, 80);
+  const term = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  const where = q
+    ? or(ilike(s.products.name, term), ilike(s.variations.name, term), ilike(s.variations.sku, term), eq(s.variations.barcode, q), sql`lower(${s.variations.sku}) = lower(${q})`)
+    : by.categoryId ? eq(s.products.categoryId, Number(by.categoryId)) : undefined;
+  if (!where) return [];
+  return posItems(session, locationId, where, 300);
 }
 export async function searchCustomersAction(q: string) {
   const session = await requirePermission("contact.customer.view_all"); const db = await getDb(); const bid = session.business!.id;

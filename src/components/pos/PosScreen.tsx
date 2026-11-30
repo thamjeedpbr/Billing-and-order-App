@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Decimal from "decimal.js";
-import { saveSale, loadDraftAction, deleteDraftAction } from "@/lib/services/sales";
+import { saveSale, loadDraftAction, deleteDraftAction, posItemsAction } from "@/lib/services/sales";
 import { createSalesOrder, invoiceFromOrder, getPendingOrdersAction, cancelOrder, deliverOrder } from "@/lib/services/sales-orders";
 import { useBillChoice } from "@/components/sales-orders/BillChoice";
 import { Badge, Kbd, Select } from "@/components/ui";
@@ -42,7 +42,7 @@ import type { Catalog, Item, Parked, Pending, Stations, Customer, Pay, Done } fr
 import { PhoneText } from "@/components/phone/PhoneText";
 
 export function PosScreen({
-  catalog,
+  catalog: pageCatalog,
   parked,
   pendingOrders = [],
   stations = [],
@@ -94,7 +94,7 @@ export function PosScreen({
   locationId: number;
   locationName: string;
   sym: string;
-  can: { discount: boolean; editPrice: boolean; credit: boolean; park: boolean; changePriceGroup: boolean; openRegister?: boolean; closeRegister?: boolean; receiveMoney?: boolean; payMoney?: boolean; addExpense?: boolean; addExpenseHead?: boolean; addCustomer?: boolean; purchase?: boolean; purchasePay?: boolean; addSupplier?: boolean; addProduct?: boolean; /** purchase.attach_bill */ attachBill?: boolean; makeStock?: boolean; /** kitchen.confirm_from_counter */ confirmWeight?: boolean;
+  can: { discount: boolean; editPrice: boolean; credit: boolean; park: boolean; changePriceGroup: boolean; openRegister?: boolean; closeRegister?: boolean; receiveMoney?: boolean; payMoney?: boolean; paySupplier?: boolean; payStaff?: boolean; refund?: boolean; addExpense?: boolean; addExpenseHead?: boolean; addCustomer?: boolean; purchase?: boolean; purchasePay?: boolean; addSupplier?: boolean; addProduct?: boolean; /** purchase.attach_bill */ attachBill?: boolean; makeStock?: boolean; /** kitchen.confirm_from_counter */ confirmWeight?: boolean;
     /** sales_order.create — Send / Book order */ sendOrder?: boolean; /** sales_order.confirm — Hand over */ deliver?: boolean;
     /** cancel an unbilled order (sales_order.cancel / kitchen.cancel_sent) and a billed one (sale.cancel) */ cancelOrder?: boolean; cancelSale?: boolean; /** sale.print / pos.reprint */ print?: boolean };
   defaultPriceGroupId: number | null;
@@ -132,6 +132,8 @@ export function PosScreen({
   const [unitPick, setUnitPick] = useState<{ item: Item; qty: number } | null>(null);
   const onPickUnit = useCallback((item: Item, qty: number) => setUnitPick({ item, qty }), []);
   const onRestoreCart = useCallback((n: number) => toast(translate(prefs.lang, n === 1 ? "Your cart is back: 1 item" : "Your cart is back: {n} items", { n }), "info"), [prefs.lang]);
+  // a big catalogue (posCatalog `more`): search / scan / a category finds the rest on the server
+  const fetchItems = useCallback((by: { q?: string; categoryId?: number }) => posItemsAction(locationId, by), [locationId]);
   const {
     lines, setLines, customer, setCustomer, priceGroupId, setPriceGroupId, draftId, draftOrigin,
     discountType, setDiscountType, discountValue, setDiscountValue, priceEdit, setPriceEdit,
@@ -139,10 +141,10 @@ export function PosScreen({
     orderType, setOrderType, promisedMins, setPromisedMins, later, setLater, stationId, setStationId,
     mobilePane, setMobilePane,
     isFuture, isKitchenCart, laterAt, now, laterLabel,
-    variantsOf, items, priceOf, add, addSerial, setLine, variantChoices, switchVariant, listPriceOf, commitPrice, onSearchEnter, lastAddedId,
+    catalog, variantsOf, items, priceOf, add, takeOne, addSerial, setLine, variantChoices, switchVariant, listPriceOf, commitPrice, onSearchEnter, lastAddedId,
     sub, tax, disc, total,
     clear, applyDraft, cartKey,
-  } = useCart({ catalog, stations, initialCustomer, defaultPriceGroupId, roundToWhole, defaultBillDiscount, onAdd, onClear: onClearCart,
+  } = useCart({ catalog: pageCatalog, fetchItems, stations, initialCustomer, defaultPriceGroupId, roundToWhole, defaultBillDiscount, onAdd, onClear: onClearCart,
     // the cart is kept on this device (per location) so a reload or another screen does not lose it; a practice cart is not
     storageKey: practice ? null : `pos.cart.${locationId}`, skipRestore: !!initialDraftId, onRestore: onRestoreCart,
     lookupSerial: (code) => findSerialForSale(code, locationId), onSerialRefused: (m) => toast(m, "error"), onPickUnit });
@@ -864,6 +866,7 @@ export function PosScreen({
       groupVariants={groupVariants}
       setGroupVariants={setGroupVariants}
       add={add}
+      takeOne={takeOne}
       priceOf={priceOf}
       sym={sym}
       onMoreVariants={setVariantSheet}
@@ -1064,7 +1067,7 @@ export function PosScreen({
           register={register}
           locationId={locationId}
           canRegister={{ open: can.openRegister === true, close: can.closeRegister === true }}
-          canMoney={{ receive: can.receiveMoney === true, pay: can.payMoney === true, expense: can.addExpense === true, addCustomer: can.addCustomer === true, addExpenseHead: can.addExpenseHead === true, purchase: can.purchase === true, purchasePay: can.purchasePay === true, addSupplier: can.addSupplier === true, addProduct: can.addProduct === true, attachBill: can.attachBill === true, makeStock: can.makeStock === true }}
+          canMoney={{ receive: can.receiveMoney === true, pay: can.payMoney === true, paySupplier: can.paySupplier === true, payStaff: can.payStaff === true, refund: can.refund === true, expense: can.addExpense === true, addCustomer: can.addCustomer === true, addExpenseHead: can.addExpenseHead === true, purchase: can.purchase === true, purchasePay: can.purchasePay === true, addSupplier: can.addSupplier === true, addProduct: can.addProduct === true, attachBill: can.attachBill === true, makeStock: can.makeStock === true }}
           prefs={prefs}
           catalog={catalog}
           items={items}
@@ -1077,6 +1080,7 @@ export function PosScreen({
           variantsOf={variantsOf}
           priceOf={priceOf}
           add={add}
+          takeOne={takeOne}
           onPickVariant={setVariantSheet}
           lines={lines}
           setLines={setLines}

@@ -47,6 +47,9 @@ function currentHref(nav: NavGroup[], path: string): string | null {
 }
 const isDesktop = () => window.matchMedia("(min-width: 1024px)").matches;
 
+/** sessionStorage flag: this tab left the POS for another screen (set by the POS's More › Other screens). */
+export const POS_RETURN = "pos_return";
+
 /** App frame: blue top band (☰ · business · menus · Actions · user) → [sidebar | work area] → dock of minimised screens. */
 export function AppShell({ nav, quickNew, business, location, user, roles, signOut, children, notice, home, ai, clock, myHr }: Props) {
   // what the Alt+R / Alt+P / Alt+X / F4 keys may open for this user (the Actions list is already filtered by permission)
@@ -79,10 +82,28 @@ export function AppShell({ nav, quickNew, business, location, user, roles, signO
   const closeIfOverlay = () => { if (!isDesktop()) setSidebar(false); };
   // The counter screen is full-bleed: it has its own blue band with Home, search and the register chips.
   const bare = path.startsWith("/pos");
+  // A screen opened from the POS (More › Other screens) keeps a "Back to POS" bar until the user goes back or closes it.
+  const [fromPos, setFromPos] = useState(false);
+  useEffect(() => {
+    let v = false;
+    try { if (bare) sessionStorage.removeItem(POS_RETURN); else v = sessionStorage.getItem(POS_RETURN) === "1"; } catch { /* ignore */ }
+    const t = setTimeout(() => setFromPos(v), 0);
+    return () => clearTimeout(t);
+  }, [bare, path]);
+  const dropPosReturn = () => { try { sessionStorage.removeItem(POS_RETURN); } catch { /* ignore */ } setFromPos(false); };
   return (
     <div className="flex h-screen flex-col overflow-hidden">
       {!bare && <Header nav={nav} quickNew={quickNew} current={current} business={business} location={location} user={user} roles={roles} signOut={signOut} home={home} ai={ai} clock={clock} myHr={myHr}
         sidebarOpen={sidebar} onToggleSidebar={toggleSidebar} />}
+      {!bare && fromPos && (
+        <div className="flex h-11 shrink-0 items-center gap-2 border-b border-[#c9d9f8] bg-brand-soft px-2 sm:px-3">
+          <Link href="/pos" className="flex h-9 items-center gap-1.5 rounded-lg bg-brand px-3.5 text-[14.5px] font-semibold text-white active:opacity-90">
+            <Icon name="back" className="h-4 w-4" />Back to POS
+          </Link>
+          <span className="min-w-0 flex-1 truncate text-[13px] text-ink-soft max-sm:hidden">Opened from the counter</span>
+          <button type="button" onClick={dropPosReturn} aria-label="Hide" className="ml-auto grid h-9 w-9 place-items-center rounded-lg text-ink-soft hover:bg-white"><Icon name="x" className="h-4 w-4" /></button>
+        </div>
+      )}
       <div className="relative flex min-h-0 flex-1">
         {sidebar && !bare && (
           <div className="flex max-lg:absolute max-lg:inset-y-0 max-lg:left-0 max-lg:z-40 max-lg:shadow-xl" onClick={(e) => { if ((e.target as HTMLElement).closest("a")) closeIfOverlay(); }}>
