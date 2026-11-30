@@ -30,7 +30,7 @@ export function PayWithInvestorsButton(p: { purchaseId: number; docNo: string | 
   </>);
 }
 
-function MoneyFrom({ label, methods, accounts, methodId, accountId, onChange }: { label: string; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; methodId: number | null; accountId: number | null; onChange: (m: number | null, a: number | null) => void }) {
+export function MoneyFrom({ label, methods, accounts, methodId, accountId, onChange }: { label: string; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; methodId: number | null; accountId: number | null; onChange: (m: number | null, a: number | null) => void }) {
   const m = methods.find((x) => x.id === methodId);
   const fit = m ? getAccountsForMethod(m, accounts) : [];
   return (
@@ -55,10 +55,68 @@ function MoneyFrom({ label, methods, accounts, methodId, accountId, onChange }: 
   );
 }
 
+/** The investors who can put money in now (locked + free, less what is already in deals); null while loading. */
+export function useInvestCandidates() {
+  const [cands, setCands] = useState<InvestCandidate[] | null>(null);
+  useEffect(() => { investCandidatesAction().then(setCands).catch(() => setCands([])); }, []);
+  return cands;
+}
+
+export type StakeRow = Row;
+export const stakesTotal = (rows: Row[]) => rows.reduce((a, r) => a.plus(Number(r.amount) || 0), new Decimal(0));
+
+/**
+ * Who puts money in and how much (locked money first, then free), their profit % for this deal, and the account that
+ * holds the investors' money. Used by Pay with investors on a saved purchase and by the payment step of Buy stock.
+ */
+export function InvestorStakes({ cands, rows, setRows, inv, setInv, due, purchaseTotal, methods, accounts, sym, err }: {
+  cands: InvestCandidate[] | null; rows: Row[]; setRows: (r: Row[]) => void; inv: { m: number | null; a: number | null }; setInv: (v: { m: number | null; a: number | null }) => void;
+  /** what is still owed to the supplier — the investors can pay up to this */ due: number; purchaseTotal: number;
+  methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; sym: string; err?: Errors;
+}) {
+  const byId = (id: number) => cands?.find((c) => c.id === id);
+  const left = Decimal.max(new Decimal(due).minus(stakesTotal(rows)), 0);
+  const add = (id: number) => {
+    const c = byId(id); if (!c) return;
+    const want = Decimal.min(new Decimal(c.available), left);
+    setRows([...rows, { investorId: id, amount: want.gt(0) ? want.toFixed(2) : "", sharePct: c.defaultSharePct }]);
+  };
+  const set = (i: number, patch: Partial<Row>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const unused = (cands ?? []).filter((c) => !rows.some((r) => r.investorId === c.id));
+  if (cands == null) return <p className="text-[12.5px] text-ink-soft">Loading investors…</p>;
+  if (cands.length === 0) return <p className="rounded border border-line-soft bg-zebra px-3 py-2 text-[12.5px] text-ink-soft">No active investor has money to put in. Add funds to an investor&apos;s wallet first.</p>;
+  return (<>
+    <div className="flex flex-col gap-2">
+      {rows.map((r, i) => { const c = byId(r.investorId)!; const a = Number(r.amount) || 0; const big = a > Number(c.available) + 0.005;
+        return (
+          <div key={r.investorId} className="rounded-lg border border-line-soft px-2.5 py-2">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0"><div className="truncate font-medium">{c.name}</div><div className="text-[11px] text-ink-soft">has {fmt(c.available, sym)} · {fmt(c.locked, sym)} locked · {fmt(c.free, sym)} free</div></div>
+              <button type="button" className="text-[12px] text-red-700 hover:underline" onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label={`Remove ${c.name}`}>✕</button>
+            </div>
+            <div className="mt-1.5 grid grid-cols-[1fr_5.5rem] items-end gap-2">
+              <Field label="Amount"><Input value={r.amount} onChange={(e) => set(i, { amount: e.target.value.replace(/[^0-9.]/g, "") })} inputMode="decimal" className={`text-right tabular-nums ${big ? "!border-red-500" : ""}`} aria-label={`${c.name}'s amount`} /></Field>
+              <Field label="Profit %"><Input value={r.sharePct} onChange={(e) => set(i, { sharePct: e.target.value.replace(/[^0-9.]/g, "") })} inputMode="decimal" className="text-right tabular-nums" aria-label={`${c.name}'s profit %`} /></Field>
+            </div>
+            <div className="mt-1 text-[11px] text-ink-soft">{big ? <span className="text-red-700">More than they have</span> : purchaseTotal > 0 ? `${((a / purchaseTotal) * 100).toFixed(1)}% of this purchase` : ""}</div>
+          </div>);
+      })}
+      {unused.length > 0 && (
+        <Select value="" onChange={(e) => e.target.value && add(Number(e.target.value))} aria-label="Add an investor">
+          <option value="">{rows.length ? "+ Add another investor" : "+ Add an investor"}</option>
+          {unused.map((c) => <option key={c.id} value={c.id}>{c.name} — has {fmt(c.available, sym)}</option>)}
+        </Select>
+      )}
+    </div>
+    {err?.stakes && <p className="text-[12px] text-red-700">{err.stakes.join(" ")}</p>}
+    <MoneyFrom label="Investors' money is in" methods={methods} accounts={accounts} methodId={inv.m} accountId={inv.a} onChange={(m, a) => setInv({ m, a })} />
+  </>);
+}
+
 function PayWithInvestorsModal({ purchaseId, docNo, total: purchaseTotal, due, methods: all, accounts, sym, onClose }: { purchaseId: number; docNo: string | null; total: number; due: number; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; sym: string; onClose: () => void }) {
   const router = useRouter(); const tz = useTimeZone(); const [pending, start] = useTransition();
   const methods = useMemo(() => all.filter((m) => m.kind !== "credit" && m.allowedInPurchase !== false), [all]);
-  const [cands, setCands] = useState<InvestCandidate[] | null>(null);
+  const cands = useInvestCandidates();
   const [rows, setRows] = useState<Row[]>([]);
   const [inv, setInv] = useState<{ m: number | null; a: number | null }>({ m: null, a: null });
   const [payRest, setPayRest] = useState(false);
@@ -67,19 +125,9 @@ function PayWithInvestorsModal({ purchaseId, docNo, total: purchaseTotal, due, m
   const [paidAt, setPaidAt] = useState(() => localDay(new Date(), tz));
   const [note, setNote] = useState(""); const [err, setErr] = useState<Errors>();
 
-  useEffect(() => { investCandidatesAction().then(setCands).catch(() => setCands([])); }, []);
-  const byId = (id: number) => cands?.find((c) => c.id === id);
-  const total = rows.reduce((a, r) => a.plus(Number(r.amount) || 0), new Decimal(0));
+  const total = stakesTotal(rows);
   const left = Decimal.max(new Decimal(due).minus(total), 0);
   const restAmount = rest.amount ?? left.toFixed(2);
-
-  const add = (id: number) => {
-    const c = byId(id); if (!c) return;
-    const want = Decimal.min(new Decimal(c.available), left);
-    setRows([...rows, { investorId: id, amount: want.gt(0) ? want.toFixed(2) : "", sharePct: c.defaultSharePct }]);
-  };
-  const set = (i: number, patch: Partial<Row>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
-  const unused = (cands ?? []).filter((c) => !rows.some((r) => r.investorId === c.id));
   const over = total.gt(new Decimal(due).plus(0.005));
 
   const save = () => start(async () => {
@@ -94,38 +142,11 @@ function PayWithInvestorsModal({ purchaseId, docNo, total: purchaseTotal, due, m
   });
 
   return (
-    <Modal title={`Pay with investors${docNo ? ` — ${docNo}` : ""}`} onClose={onClose} width="w-[680px]">
+    <Modal title={`Pay with investors${docNo ? ` — ${docNo}` : ""}`} onClose={onClose} width="w-[560px]">
       <div className="flex flex-col gap-3">
         <p className="text-[12.5px] text-ink-soft">Their money is already in your accounts, so this pays the supplier from the account that holds it. It stays theirs — now in this stock — and comes back with their share of the profit when the stock sells.</p>
-        {cands == null ? <p className="text-[12.5px] text-ink-soft">Loading investors…</p> : cands.length === 0 ? (
-          <p className="rounded border border-line-soft bg-zebra px-3 py-2 text-[12.5px] text-ink-soft">No active investor has money to put in. Add funds to an investor&apos;s wallet first.</p>
-        ) : (<>
-          <table className="dt">
-            <thead><tr><th>Investor</th><th className="num">Has</th><th className="num w-32">Amount</th><th className="num w-24">Profit %</th><th className="num w-20">Stake</th><th className="w-8" /></tr></thead>
-            <tbody>
-              {rows.map((r, i) => { const c = byId(r.investorId)!; const a = Number(r.amount) || 0; const big = a > Number(c.available) + 0.005;
-                return (
-                  <tr key={r.investorId}>
-                    <td className="font-medium">{c.name}<div className="text-[11px] text-ink-soft">{fmt(c.locked, sym)} locked · {fmt(c.free, sym)} free</div></td>
-                    <td className="num tabular-nums">{fmt(c.available, sym)}</td>
-                    <td className="num"><Input value={r.amount} onChange={(e) => set(i, { amount: e.target.value })} inputMode="decimal" className={`!w-28 text-right ${big ? "!border-red-500" : ""}`} /></td>
-                    <td className="num"><Input value={r.sharePct} onChange={(e) => set(i, { sharePct: e.target.value })} inputMode="decimal" className="!w-20 text-right" /></td>
-                    <td className="num tabular-nums text-ink-soft">{purchaseTotal > 0 ? `${((a / purchaseTotal) * 100).toFixed(1)}%` : "—"}</td>
-                    <td><button type="button" className="text-[12px] text-red-700 hover:underline" onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label={`Remove ${c.name}`}>✕</button></td>
-                  </tr>);
-              })}
-              {unused.length > 0 && (
-                <tr><td colSpan={6}>
-                  <Select value="" onChange={(e) => e.target.value && add(Number(e.target.value))} className="!w-72">
-                    <option value="">{rows.length ? "+ Add another investor" : "+ Add an investor"}</option>
-                    {unused.map((c) => <option key={c.id} value={c.id}>{c.name} — has {fmt(c.available, sym)}</option>)}
-                  </Select>
-                </td></tr>
-              )}
-            </tbody>
-          </table>
-          {err?.stakes && <p className="text-[12px] text-red-700">{err.stakes.join(" ")}</p>}
-          <MoneyFrom label="Investors' money is in" methods={methods} accounts={accounts} methodId={inv.m} accountId={inv.a} onChange={(m, a) => setInv({ m, a })} />
+        <InvestorStakes cands={cands} rows={rows} setRows={setRows} inv={inv} setInv={setInv} due={due} purchaseTotal={purchaseTotal} methods={methods} accounts={accounts} sym={sym} err={err} />
+        {!!cands?.length && (<>
           <dl className="grid grid-cols-[1fr_auto] gap-y-1 rounded border border-line-soft px-3 py-2 text-[13px]">
             <dt className="text-ink-soft">Still owed to the supplier</dt><dd className="text-right tabular-nums">{fmt(due, sym)}</dd>
             <dt className="text-ink-soft">Investors pay</dt><dd className={`text-right font-semibold tabular-nums ${over ? "text-red-700" : "text-accent-2"}`}>{fmt(total.toFixed(2), sym)}</dd>

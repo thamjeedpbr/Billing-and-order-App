@@ -55,7 +55,25 @@ export async function contactLedger(tx: Tx, contactId: number, kind: "customer" 
     select 1, d.doc_date, 'payment', p.reference_no, d.id, p.id, 'Deposit used for ' || coalesce(d.doc_no, 'the bill'), a.amount, -1, pm.name, acc.name
       from payments p join payment_allocations a on a.payment_id = p.id join documents d on d.id = a.document_id and d.status = 'final'
       join payment_methods pm on pm.id = p.payment_method_id left join payment_accounts acc on acc.id = p.account_id
-     where p.contact_id = ${contactId} and p.deleted_at is null and p.purpose = 'deposit' and p.direction = 'in' and not p.is_refund` : sql``}
+     where p.contact_id = ${contactId} and p.deleted_at is null and p.purpose = 'deposit' and p.direction = 'in' and not p.is_refund
+    union all
+    -- modules/investments.md: wallet money kept for investments (locked or in a deal) can't pay the customer's bills, so
+    -- it moves out of the statement when it is kept back and comes in again when it is free. Each investor entry's
+    -- change in locked + in deals: lock / unlock move the whole amount; a deal takes from locked first (no change for
+    -- that part) and the rest from free money; money back from a deal goes to locked first, the rest to free.
+    select 1, e.created_at, 'investment', null::text, null::bigint, null::bigint,
+           case when e.delta > 0 then 'Moved to investments' else 'Back from investments' end
+             || case e.kind when 'lock' then ' (locked)' when 'unlock' then ' (unlocked)' when 'invest' then coalesce(' · ' || e.deal_no, '') when 'capital_return' then coalesce(' · ' || e.deal_no, '') else '' end,
+           abs(e.delta), case when e.delta > 0 then 1 else -1 end, null::text, null::text
+      from (select ie.created_at, ie.kind, dl.deal_no,
+                   case ie.kind when 'lock' then ie.amount when 'unlock' then -ie.amount
+                     when 'invest' then ie.amount - (lag(ie.locked_after, 1, 0::numeric) over w - ie.locked_after)
+                     when 'capital_return' then -(ie.amount - (ie.locked_after - lag(ie.locked_after, 1, 0::numeric) over w))
+                     else 0 end as delta
+              from investor_entries ie join investors i on i.id = ie.investor_id left join investment_deals dl on dl.id = ie.deal_id
+             where i.contact_id = ${contactId}
+            window w as (partition by ie.investor_id order by ie.created_at, ie.id)) e
+     where round(e.delta, 2) <> 0` : sql``}
     union all
     -- journal vouchers on this side (modules/accounting.md §Journal)
     select 1, j.journal_date, 'journal', j.doc_no, null::bigint, null::bigint, coalesce(l.narration, j.narration), l.amount,

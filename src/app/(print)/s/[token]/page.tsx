@@ -21,7 +21,7 @@ import { showPhone } from "@/lib/phone-core";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Account statement", robots: { index: false, follow: false } };
 
-const LABEL: Record<string, string> = { sale: "Invoice", sale_return: "Credit note", purchase: "Bill", purchase_return: "Debit note", payment: "Payment", refund: "Refund", journal: "Journal" };
+const LABEL: Record<string, string> = { sale: "Invoice", sale_return: "Credit note", purchase: "Bill", purchase_return: "Debit note", payment: "Payment", refund: "Refund", investment: "Investment", journal: "Journal" };
 const PERIODS = [["3m", "3 months"], ["6m", "6 months"], ["fy", "This FY"], ["all", "All time"]] as const;
 
 async function PublicStatementPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {

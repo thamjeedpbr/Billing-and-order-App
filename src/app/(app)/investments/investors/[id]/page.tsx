@@ -45,7 +45,7 @@ export default async function InvestorPage({ params }: { params: Promise<{ id: s
       <div className="grid gap-3 lg:grid-cols-[1fr_320px]">
         <div className="flex min-w-0 flex-col gap-3">
           {seeWallet && <WalletPanel side="customer" contactId={inv.contactId} name={inv.name} balance={Number(inv.wallet)} locked={Number(inv.locked) + Number(inv.invested)} entries={await walletHistory(session, inv.contactId, "customer")}
-            methods={o.methods} accounts={o.accounts} sym={sym} canTopUp={canPayDues(session, "in")} canWithdraw={can(session, "payment.refund")} />}
+            methods={o.methods} accounts={o.accounts} sym={sym} canTopUp={canPayDues(session, "in")} canWithdraw={can(session, "payment.refund")} lockFor={can(session, "investments.lock") ? inv.id : undefined} />}
           {seeDeals && <Card>
             <h2>Deals</h2>
             {deals.length ? (

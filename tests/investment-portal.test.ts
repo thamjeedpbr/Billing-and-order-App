@@ -12,6 +12,7 @@ import { createInvestorTx, investorSchema, lockSchema, moveLockTx } from "../src
 import { dealSchema, payWithInvestorsTx, settleDealTx } from "../src/lib/services/investment-deals";
 import { dealFigures, investorFigures, investorStatement, portalSummary, productFigures } from "../src/lib/services/investment-reports";
 import { mergeCustomersTx } from "../src/lib/services/duplicates";
+import { contactLedger } from "../src/lib/services/ledger";
 
 vi.mock("@/lib/auth/session", async (orig) => ({ ...(await orig<typeof import("../src/lib/auth/session")>()), assertServerSession: () => {} }));
 
@@ -115,6 +116,12 @@ run("investments portal", () => {
         const st = await investorStatement(tx, session, A.id);
         expect(st.lines.map((l) => [l.kind, l.amount, l.inDealsAfter])).toEqual([["lock", "3000.00", "0.00"], ["invest", "3000.00", "3000.00"], ["invest", "500.00", "3500.00"], ["capital_return", "500.00", "3000.00"], ["profit", "50.00", "3000.00"]]);
         expect(st.lines[1]!.dealNo).toBe(d1.dealNo);
+        // the customer statement: money kept for investments moves out and comes back when free — the lock (3,000), deal 2's
+        // free 500 going in and coming back; deal 1 took locked money (no line). It closes on what A may spend: 2,050 credit
+        const led = await contactLedger(tx, A.contactId, "customer");
+        // (one transaction: every entry has the same time, so compare without their order)
+        expect(led.rows.filter((r) => r.kind === "investment").map((r) => `${r.debit}/${r.credit}`).sort()).toEqual(["/500.00", "3000.00/", "500.00/"]);
+        expect(led.closing).toBe("-2050.00");
         // only their own deals
         expect((await dealFigures(tx, session, { investorId: B.id })).map((d) => d.id)).toEqual([d2.id]);
 
