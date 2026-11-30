@@ -51,6 +51,9 @@ export function BillsAndOrdersSheet({
 }) {
   const [search, setSearch] = useState("");
   const q = search.trim().toLowerCase();
+  // the panel loads the most urgent open orders; past that it says how many more there are (sales-orders.ts pendingOrders)
+  const openTotal = Math.max(orders[0]?.openTotal ?? 0, orders.length);
+  const left = openTotal - orders.length;
 
   const filteredParked = useMemo(() => {
     if (!q) return parked;
@@ -111,14 +114,14 @@ export function BillsAndOrdersSheet({
 
   return (
     <Sheet
-      title={activeTab === "parked" ? `Kept for later (${parked.length})` : `Orders (${orders.length})`}
+      title={activeTab === "parked" ? `Kept for later (${parked.length})` : `Orders (${openTotal})`}
       onClose={onClose}
       width="w-[640px]"
     >
       <div className="mb-3 flex items-center justify-between gap-2 border-b border-line pb-3">
         <div className="inline-flex h-[38px] items-center rounded-lg border border-line bg-white p-[3px]">
           {tab("parked", "Kept for later", parked.length)}
-          {tab("orders", "Orders", orders.length)}
+          {tab("orders", "Orders", openTotal)}
         </div>
         <div className="relative max-w-[220px] flex-1">
           <input
@@ -316,6 +319,12 @@ export function BillsAndOrdersSheet({
                 );
               })}
             </div>
+          )}
+          {left > 0 && (
+            <p className="mt-3 border-t border-line-soft pt-2.5 text-[13.5px] text-ink-soft">
+              Showing {orders.length} of {openTotal} open orders — ready and promised ones first.{" "}
+              <Link href="/sales/orders" className="font-medium text-accent hover:underline">The other {left} are on the Orders list</Link>.
+            </p>
           )}
         </>
       )}

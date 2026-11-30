@@ -17,6 +17,7 @@ import { paymentAccountStatement } from "../src/lib/services/account-statement";
 import { localDay } from "../src/lib/dates";
 import { listExpenses } from "../src/lib/services/expenses";
 import { contactStatementPage, contactStatementRows } from "../src/lib/services/list-actions";
+import { pendingOrders } from "../src/lib/services/sales-orders";
 
 /**
  * Screens that must keep working when a business has a lot of data: the trial balance rolls small contact ledgers up
@@ -187,6 +188,13 @@ run("large data: accounts reports, ledger paging, party search", () => {
         expect(rp.map((r) => r.rows.length)).toEqual([30, 30, 10]);
         expect(rp[0]!.total).toBe(70);
         expect(new Set(rp.flatMap((r) => r.rows.map((x) => x.id))).size).toBe(70);
+
+        // POS orders panel: at most 100 open orders load, each carrying how many are open in all
+        const before = (await pendingOrders(session, loc!.id))[0]?.openTotal ?? 0;
+        await tx.insert(schema.documents).values(Array.from({ length: 105 }, (_, i) => ({ publicId: `po${stamp}${i}`, businessId: bid, locationId: loc!.id, type: "sales_order", status: "confirmed", docDate: new Date(), createdBy: admin.id, docNo: `PO${stamp}-${i}`, grandTotal: "10" })));
+        const open = await pendingOrders(session, loc!.id);
+        expect(open.length).toBe(100);
+        expect(open.every((o) => o.openTotal === before + 105)).toBe(true);
 
         throw ROLLBACK;
       });
