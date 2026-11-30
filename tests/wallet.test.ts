@@ -11,6 +11,7 @@ import { customerBalanceSql, spendWallet, walletBalance, walletEntries } from ".
 import { editWalletEntryTx, walletEditSchema } from "../src/lib/services/wallet-post";
 import { refreshPaid } from "../src/lib/services/documents";
 import { voidDocumentPayments } from "../src/lib/services/sale-post";
+import { openBillsDueTx, settleContactSplitTx, splitSchema } from "../src/lib/services/wallet-settle";
 
 /**
  * Customer wallet (advances): paying a bill from it sets earlier payments against the bill — no new money, the
@@ -192,6 +193,68 @@ run("wallet: correcting the latest entry", () => {
         const h = await walletEntries(tx, business.id, C, "customer");
         expect(h.at(-1)).toMatchObject({ kind: "withdraw", amount: "-300.00", balance: "700.00", paymentId: withdrawal, note: "Wallet withdrawal — T-edit · fixed" });
         await expect(edit(withdrawal, 1500, "withdraw")).rejects.toThrow(/did not have/);  // more than the wallet held
+
+        throw ROLLBACK;
+      });
+    } catch (e) { if (e !== ROLLBACK) throw e; }
+    finally { await client.end(); }
+  }, 60_000);
+});
+
+run("wallet: Receive payment / Pay supplier uses the wallet on open bills", () => {
+  it("wallet first on the bills, new money for the rest; wallet alone; never more than the bills owe; suppliers too", async () => {
+    const client = postgres(url!, { prepare: false, max: 1 });
+    const db = drizzle(client, { schema, casing: "snake_case" });
+    try {
+      await db.transaction(async (tx) => {
+        const business = (await tx.select().from(schema.businesses).limit(1))[0]!;
+        const [loc] = await tx.execute<{ id: number }>(sql`select id from locations where business_id = ${business.id} and deleted_at is null order by id limit 1`);
+        const user = (await tx.execute<{ id: number }>(sql`select id from users where business_id = ${business.id} order by id limit 1`))[0]!;
+        const userRow = (await tx.query.users.findFirst({ where: (u, { eq }) => eq(u.id, Number(user.id)) }))!;
+        const [cash] = await tx.execute<{ id: number }>(sql`select id from payment_methods where business_id = ${business.id} and kind = 'cash' and deleted_at is null limit 1`);
+        const L = Number(loc!.id);
+        const session = { user: userRow, business, permissions: new Set(PERMISSIONS.map((p) => p.key)), denied: new Set<string>(), locationIds: [L] } as unknown as Session;
+        const contact = async (kind: string) => Number((await tx.execute<{ id: number }>(sql`insert into contacts (business_id, kind, display_name, mobile) values (${business.id}, ${kind}, ${"T-settle-" + kind}, '9000077777') returning id`))[0]!.id);
+        const pay = async (C: number, dir: "in" | "out", amount: number) => tx.execute(sql`insert into payments (business_id, location_id, contact_id, direction, payment_method_id, amount, paid_at, created_by)
+          values (${business.id}, ${L}, ${C}, ${dir}, ${cash!.id}, ${amount}, now() - interval '2 days', ${user.id})`);
+        const doc = async (C: number, type: string, status: string, total: number) => Number((await tx.execute<{ id: number }>(sql`insert into documents (public_id, business_id, location_id, contact_id, type, status, doc_date, grand_total, created_by)
+          values (${"s" + Math.random()}, ${business.id}, ${L}, ${C}, ${type}, ${status}, now() - interval '1 day', ${total}, ${user.id}) returning id`))[0]!.id);
+        const paid = async (id: number) => Number((await tx.execute<{ p: string }>(sql`select paid_total p from documents where id = ${id}`))[0]!.p);
+        const balance = async (C: number) => Number((await tx.execute<{ b: string }>(sql`select ${customerBalanceSql(C)} as b`))[0]!.b);
+        const settle = (C: number, direction: "in" | "out", wallet: number, cashAmt: number) => settleContactSplitTx(tx, session, splitSchema.parse({
+          contactId: C, direction, paidAt: new Date().toISOString(), wallet,
+          lines: cashAmt ? [{ paymentMethodId: Number(cash!.id), accountId: null, amount: cashAmt }] : [],
+        }));
+
+        // ₹1,000 bill, ₹400 in the wallet: the balance says ₹600. Wallet ₹400 + cash ₹600 clears the bill and empties the wallet.
+        const C = await contact("customer");
+        await pay(C, "in", 400);
+        const bill = await doc(C, "sale", "final", 1000);
+        expect(await balance(C)).toBe(600);
+        expect(Number(await openBillsDueTx(tx, session, C, "customer"))).toBe(1000);
+        const r = await settle(C, "in", 400, 600);
+        expect(r).toMatchObject({ total: "600.00", wallet: "400.00", unallocated: "0.00" });
+        expect(await paid(bill)).toBe(1000);
+        expect(Number(await walletBalance(tx, C))).toBe(0);
+        expect(await balance(C)).toBe(0);
+
+        // Wallet alone (no new money): ₹1,500 wallet, ₹1,000 bill → bill paid, ₹500 stays in the wallet.
+        const C2 = await contact("customer");
+        await pay(C2, "in", 1500);
+        const bill2 = await doc(C2, "sale", "final", 1000);
+        expect(await settle(C2, "in", 1000, 0)).toMatchObject({ total: "0.00", wallet: "1000.00", voucherNo: null });
+        expect(await paid(bill2)).toBe(1000);
+        expect(Number(await walletBalance(tx, C2))).toBe(500);
+        // More wallet than the open bills owe is refused (nothing left open now).
+        await expect(settle(C2, "in", 200, 0)).rejects.toThrow(/of the wallet can go on open bills/);
+
+        // Supplier: we paid ₹300 ahead; an ₹800 purchase is paid with ₹300 from the wallet + ₹500 cash.
+        const S = await contact("supplier");
+        await pay(S, "out", 300);
+        const pur = await doc(S, "purchase", "received", 800);
+        expect(await settle(S, "out", 300, 500)).toMatchObject({ total: "500.00", wallet: "300.00" });
+        expect(await paid(pur)).toBe(800);
+        expect(Number(await walletBalance(tx, S, "supplier"))).toBe(0);
 
         throw ROLLBACK;
       });

@@ -80,17 +80,22 @@ export function ContactPaySheet({ contactId, name, kind, due, methods, accounts,
   // opening balance still owed + the business default (Settings → Business → Payments); the switch overrides it per payment
   const [openingDue, setOpeningDue] = useState(0);
   const [applyTo, setApplyTo] = useState<"opening" | "invoices" | null>(null);
+  // Wallet money that can go on open bills now. The balance (`due`) already counts it as paid, so the sheet adds it back
+  // as the bill and the "Pay from wallet" line takes it off again: the bills get settled, not just the net balance.
+  const [walletUsable, setWalletUsable] = useState(0);
   useEffect(() => {
     let live = true;
     void settleOptions({ contactId, direction }).then((r) => {
       if (!live || !r.ok) return;
-      setOpeningDue(Number(r.data.openingDue));
+      setOpeningDue(Number(r.data.openingDue)); setWalletUsable(Number(r.data.wallet));
       setApplyTo((cur) => cur ?? (r.data.openingFirst ? "opening" : "invoices"));
     });
     return () => { live = false; };
   }, [contactId, direction]);
   const hasOpening = openingDue > 0.005;
-  const subtitle = owed <= 0 ? "Nothing due — this will be kept as an advance"
+  const hasWallet = walletUsable > 0.005;
+  const subtitle = owed <= 0 && hasWallet ? `The wallet covers the open ${docs} — no new money is needed; anything added is kept as an advance`
+    : owed <= 0 ? "Nothing due — this will be kept as an advance"
     : hasOpening && applyTo === "opening" ? `Clears the opening balance (${fmt(openingDue, sym)}) first, then the oldest open ${docs}`
     : hasOpening ? `Settles the oldest open ${docs} first, then the opening balance (${fmt(openingDue, sym)})`
     : `Settles the oldest open ${docs} first`;
@@ -107,17 +112,20 @@ export function ContactPaySheet({ contactId, name, kind, due, methods, accounts,
           </div>
         </div>
       ) : null}
-      total={owed.toFixed(2)} sym={sym} methods={methods} accounts={accounts}
+      total={(owed + walletUsable).toFixed(2)} sym={sym} methods={methods} accounts={accounts}
       customer={{ id: contactId, name, due: String(due) }}
+      wallet={hasWallet ? kind : false} walletCap={walletUsable}
       mode={customer ? "collect" : "pay"} dated withNote canCredit={false} allowPartial allowAdvance busy={pending}
       confirmLabel={customer ? "Record payment" : "Pay supplier"}
       onClose={onClose}
-      onConfirm={(pays, { paidAt, note }) => start(async () => {
-        const r = await settleContactSplit({ contactId, direction, paidAt, note, applyTo,
+      onConfirm={(pays, { paidAt, note, wallet }) => start(async () => {
+        const r = await settleContactSplit({ contactId, direction, paidAt, note, applyTo, wallet,
           lines: pays.map((p) => ({ paymentMethodId: p.paymentMethodId, accountId: p.accountId, amount: p.amount, referenceNo: p.referenceNo || null })) });
         if (!r.ok) { toast(r.error.message, "error"); return; }
-        const parts = [Number(r.data.opening) > 0.005 && `${fmt(r.data.opening, sym)} to opening balance`, Number(r.data.unallocated) > 0.005 && `${fmt(r.data.unallocated, sym)} kept as advance`].filter(Boolean);
-        toast(`${r.data.voucherNo ? `${r.data.voucherNo}: ` : ""}${customer ? `Received ${fmt(r.data.total, sym)} from` : `Paid ${fmt(r.data.total, sym)} to`} ${name}${parts.length ? ` (${parts.join(", ")})` : ""}`);
+        const fromWallet = Number(r.data.wallet) > 0.005;
+        const parts = [fromWallet && Number(r.data.total) > 0.005 && `${fmt(r.data.wallet, sym)} from the wallet`, Number(r.data.opening) > 0.005 && `${fmt(r.data.opening, sym)} to opening balance`, Number(r.data.unallocated) > 0.005 && `${fmt(r.data.unallocated, sym)} kept as advance`].filter(Boolean);
+        const head = Number(r.data.total) > 0.005 ? `${customer ? `Received ${fmt(r.data.total, sym)} from` : `Paid ${fmt(r.data.total, sym)} to`} ${name}` : `${fmt(r.data.wallet, sym)} of ${name}'s wallet set against open ${docs}`;
+        toast(`${r.data.voucherNo ? `${r.data.voucherNo}: ` : ""}${head}${parts.length ? ` (${parts.join(", ")})` : ""}`);
         onDone();
       })}
     />

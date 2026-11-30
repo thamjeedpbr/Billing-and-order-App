@@ -19,6 +19,7 @@ import { variationPickQuery } from "./variation-pick";
 import { resolveLineScan, type LineScan } from "./line-scan";
 import { assertSupplierBill, buildPurchase, createPurchaseTx, headerSchema, inMyLocations, payPurchaseTx, receivePurchaseTx, receiveSchema, type SavedPurchase } from "./purchase-post";
 import { logEvent } from "@/lib/db/log";
+import { spendWalletOnOpenBillsTx } from "./wallet-settle";
 
 /**
  * modules/purchases.md — ONE purchase document: ordered → (partially_received) → received; cancelled.
@@ -199,22 +200,10 @@ export const addPurchasePayments = action({
 export const payOpenPurchasesFromWallet = action({
   schema: z.object({ contactId: z.coerce.number().int() }), permission: "purchase.add_payment",
   run: async ({ contactId }, session) => {
-    const db = await getDb(); const bid = session.business!.id;
+    const db = await getDb();
     const r = await db.transaction(async (tx) => {
-      const [c] = await tx.select({ id: s.contacts.id }).from(s.contacts).where(and(eq(s.contacts.id, contactId), eq(s.contacts.businessId, bid))).for("update");
-      if (!c) throw new AppError("Supplier not found");
-      const conds = [eq(s.documents.businessId, bid), eq(s.documents.contactId, contactId), eq(s.documents.type, "purchase"), inArray(s.documents.status, ["received", "partially_received"]), sql`${s.documents.grandTotal} - ${s.documents.paidTotal} > 0.005`];
-      if (!can(session, "location.access_all")) conds.push(inArray(s.documents.locationId, session.locationIds.length ? session.locationIds : [-1]));
-      const open = await tx.select().from(s.documents).where(and(...conds)).orderBy(asc(s.documents.docDate), asc(s.documents.id));
-      let total = new Decimal(0); const bills: string[] = [];
-      for (const d of open) {
-        const used = await spendWallet(tx, contactId, d.id, new Decimal(d.grandTotal).minus(d.paidTotal), "supplier");
-        if (used.lte(0.004)) break;
-        await refreshPaid(tx, d.id);
-        total = total.plus(used); bills.push(d.docNo ?? `#${d.id}`);
-      }
+      const { total, bills } = await spendWalletOnOpenBillsTx(tx, session, contactId, "supplier");
       if (total.lte(0.004)) throw new AppError("Nothing to settle — the wallet is empty or there are no unpaid purchases");
-      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "contact", entityId: contactId, action: "paid_from_wallet", changes: { amount: total.toFixed(2), bills } });
       return { total: total.toFixed(2), bills };
     });
     revalidatePath(`/contacts/${contactId}`); revalidatePath("/purchases");
