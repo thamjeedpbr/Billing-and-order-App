@@ -59,6 +59,43 @@ export function LedgerTable({ rows, opening, sym, kind, items = false, openingLa
   );
 }
 
+/** "Showing 100 of 2,440 entries · Load 100 older": under a statement that loads a page at a time. */
+export function MoreBar({ shown, total, busy, onMore, older, size = 100 }: { shown: number; total: number; busy: boolean; onMore: () => void; older?: boolean; size?: number }) {
+  if (shown >= total) return null;
+  return (
+    <div className="mt-1.5 flex items-center justify-center gap-3 text-[12.5px] text-ink-soft print:hidden">
+      <span>Showing {shown.toLocaleString("en-IN")} of {total.toLocaleString("en-IN")} entries{older ? ", latest first" : ""}</span>
+      <Button type="button" variant="secondary" disabled={busy} onClick={onMore}>{busy ? "Loading…" : `Load ${Math.min(size, total - shown)} ${older ? "older" : "more"}`}</Button>
+    </div>
+  );
+}
+
+/**
+ * The contact page's statement, a page at a time: the latest entries first, older ones on "Load older"
+ * (list-actions contactStatementPage). While older entries are not loaded, the bottom line is the balance before
+ * the oldest one shown, not the period's opening. Give it a `key` of the period / view so a new one starts over.
+ */
+export function PagedLedger({ initial, total, opening, sym, kind, items, load }: {
+  initial: LedgerRow[]; total: number; opening: string; sym: string; kind: "customer" | "supplier"; items: boolean;
+  load: (page: number) => Promise<{ rows: LedgerRow[]; total: number }>;
+}) {
+  const [rows, setRows] = useState(initial); const [page, setPage] = useState(1); const [count, setCount] = useState(total); const [busy, setBusy] = useState(false);
+  const more = async () => {
+    setBusy(true);
+    try {
+      const r = await load(page + 1);
+      if (!r.rows.length) { setCount(rows.length); return; } // an empty page = the end, even if the count moved
+      setRows((cur) => [...r.rows, ...cur]); setPage((p) => p + 1); setCount(r.total);
+    } catch { toast("Could not load older entries", "error"); } finally { setBusy(false); }
+  };
+  const first = rows[0]; const partial = !!first && rows.length < count;
+  const before = partial ? (Number(first.balance) - Number(first.debit || 0) + Number(first.credit || 0)).toFixed(2) : opening;
+  return (<>
+    <LedgerTable rows={rows} opening={before} openingLabel={partial ? "Balance before these entries" : undefined} sym={sym} kind={kind} items={items} />
+    <MoreBar shown={rows.length} total={count} busy={busy} onMore={() => void more()} older />
+  </>);
+}
+
 export function SettleForm({ contactId, name, kind, due, methods, accounts, sym }: { contactId: number; name: string; kind: "customer" | "supplier"; due: number; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; sym: string }) {
   const [open, setOpen] = useState(false); const router = useRouter();
   return (<>

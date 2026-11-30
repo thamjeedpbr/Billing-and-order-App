@@ -8,7 +8,8 @@ import { contactDocuments, contactInsights, contactPayments, supplierStock, over
 import { paymentSheetOptions } from "@/lib/services/purchase-options";
 import { getDb } from "@/lib/db/client";
 import { Badge, Button, Card, Input, Keyed, KeyLine, LinkButton, RecordHeader, Segmented, Stat, STAT_STRIP } from "@/components/ui";
-import { LedgerTable, MoneyBackActions, SettleForm, ShareStatement } from "@/components/contacts/LedgerPanel";
+import { MoneyBackActions, PagedLedger, SettleForm, ShareStatement } from "@/components/contacts/LedgerPanel";
+import { contactStatementPage, contactStatementRows } from "@/lib/services/list-actions";
 import { WalletCard } from "@/components/contacts/WalletCard";
 import { WalletPanel } from "@/components/contacts/WalletPanel";
 import { walletHistory } from "@/lib/services/wallet";
@@ -49,7 +50,8 @@ export default async function ContactDetail({ params, searchParams }: { params: 
   const db = await getDb();
   const canLedger = can(session, "contact.view_ledger");
   const [ledger, o, open, ins, wallet] = await Promise.all([
-    canLedger ? contactLedger(db, c.id, side, { from, to, items: view === "items" && askedTab === "statement" }) : null,
+    // the latest 100 entries; older ones load on "Load older". Opening, closing and the balance card are the period's
+    canLedger ? contactLedger(db, c.id, side, { from, to, items: view === "items" && askedTab === "statement", page: { page: 1, size: 100 } }) : null,
     paymentSheetOptions(session),
     openDocsFor(session, c.id, side === "customer" ? "sale" : "purchase"),
     contactInsights(session, c.id, side),
@@ -123,7 +125,8 @@ export default async function ContactDetail({ params, searchParams }: { params: 
             <Segmented value={tab} href={(v) => link({ tab: v })} options={tabs} />
             {c.kind === "both" && <Segmented value={side} href={(v) => link({ as: v, tab: "statement" })} options={[{ value: "customer", label: "As customer" }, { value: "supplier", label: "As supplier" }]} />}
             {tab === "statement" && ledger && <>
-              <StatementExport contactId={c.id} from={from || null} to={to || null} items={view === "items"} rows={ledger.rows} opening={ledger.opening} closing={ledger.closing} name={c.displayName} kind={side} />
+              <StatementExport contactId={c.id} from={from || null} to={to || null} items={view === "items"} rows={ledger.rows} opening={ledger.opening} closing={ledger.closing} name={c.displayName} kind={side}
+                loadRows={ledger.rows.length < ledger.total ? contactStatementRows.bind(null, c.id, side, { from, to, items: view === "items" }) : undefined} />
             </>}
           </div>
           {tab === "statement" && ledger && (
@@ -139,7 +142,8 @@ export default async function ContactDetail({ params, searchParams }: { params: 
 
           {tab === "statement" && (ledger ? <>
             {(from || to) && <p className="text-[12px] text-ink-soft">{lastMonth ? "Showing the last month. " : ""}Everything before {from ? fmtDate(from) : "the start"} is folded into the opening balance{to ? "" : "; the closing balance is the full balance"}.</p>}
-            <LedgerTable rows={ledger.rows} opening={ledger.opening} sym={sym} kind={side} items={view === "items"} />
+            <PagedLedger key={`${side}|${from}|${to}|${view}`} initial={ledger.rows} total={ledger.total} opening={ledger.opening} sym={sym} kind={side} items={view === "items"}
+              load={contactStatementPage.bind(null, c.id, side, { from, to, items: view === "items" })} />
             <div className="flex justify-end gap-6 px-2 text-[12.5px]"><span className="text-ink-soft">Closing balance</span><span className={`font-semibold tabular-nums ${closing > 0.005 ? "text-accent-2" : ""}`}>{fmt(ledger.closing, sym)}</span></div>
           </> : <Card><p className="text-[12.5px] text-ink-soft">You do not have permission to view the statement.</p></Card>)}
 

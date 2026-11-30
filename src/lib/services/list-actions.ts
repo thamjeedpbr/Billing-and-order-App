@@ -105,3 +105,24 @@ export async function accountStatementPage(id: number, range: { from?: string; t
   const st = await paymentAccountStatement(s, id, { from: range.from, to: range.to, page: { page, size: PAGE_SIZE, newest: true } });
   return { rows: [...st.rows].reverse(), total: st.total };
 }
+
+/**
+ * The contact page's statement: one page (100, from the latest entry back; `items` adds each bill's lines) or, for
+ * the CSV export, `"all"` of the period. The contact must be this business's, and the user must see that side.
+ */
+export async function contactStatementPage(contactId: number, side: "customer" | "supplier", range: { from?: string; to?: string; items?: boolean }, page: number | "all") {
+  const s = await requirePermission("contact.view_ledger");
+  const perm = side === "supplier" ? "contact.supplier.view_all" : "contact.customer.view_all";
+  if (!can(s, perm)) throw new ForbiddenError(perm);
+  const [{ getDb }, { contactLedger }, schema, { and, eq }] = await Promise.all([import("@/lib/db/client"), import("./ledger"), import("@/lib/db/schema"), import("drizzle-orm")]);
+  const db = await getDb();
+  const [c] = await db.select({ id: schema.contacts.id }).from(schema.contacts).where(and(eq(schema.contacts.id, contactId), eq(schema.contacts.businessId, s.business!.id)));
+  if (!c) return { rows: [], total: 0 };
+  const l = await contactLedger(db, c.id, side, { from: range.from || undefined, to: range.to || undefined, items: !!range.items, page: page === "all" ? undefined : { page, size: 100 } });
+  return { rows: l.rows, total: l.total };
+}
+
+/** The contact statement's whole period, for its CSV export. */
+export async function contactStatementRows(contactId: number, side: "customer" | "supplier", range: { from?: string; to?: string; items?: boolean }) {
+  return (await contactStatementPage(contactId, side, range, "all")).rows;
+}

@@ -2,7 +2,7 @@ import "../src/lib/env/load";
 import { describe, it, expect, vi } from "vitest";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import * as schema from "../src/lib/db/schema";
 import { PERMISSIONS } from "../src/lib/auth/permissions";
 import type { Session } from "../src/lib/auth/session";
@@ -16,6 +16,7 @@ import { rentalItems } from "../src/lib/services/rental-queries";
 import { paymentAccountStatement } from "../src/lib/services/account-statement";
 import { localDay } from "../src/lib/dates";
 import { listExpenses } from "../src/lib/services/expenses";
+import { contactStatementPage, contactStatementRows } from "../src/lib/services/list-actions";
 
 /**
  * Screens that must keep working when a business has a lot of data: the trial balance rolls small contact ledgers up
@@ -95,6 +96,17 @@ run("large data: accounts reports, ledger paging, party search", () => {
         expect((await contactLedger(tx, who, "customer", { ...range, page: { last: 2 } })).rows).toEqual(cl.rows.slice(-2));
         const allTime = await contactLedger(tx, who, "customer");
         expect((await contactLedger(tx, who, "customer", { page: { last: 1 } })).closing).toBe(allTime.closing);
+
+        // the contact page's statement (list-actions): pages of 100 from the latest back, the CSV gets the whole period
+        const busyId = people[1]!.id;
+        await tx.insert(schema.documents).values(Array.from({ length: 150 }, (_, i) => ({ ...doc(2000 + i, `2033-05-${String((i % 28) + 1).padStart(2, "0")}T1${i % 10}:00:00Z`, 3 + i), contactId: busyId })));
+        const whole = await contactStatementRows(busyId, "customer", range);
+        const [cp1, cp2] = [await contactStatementPage(busyId, "customer", range, 1), await contactStatementPage(busyId, "customer", range, 2)];
+        expect([whole.length, cp1.total, cp1.rows.length, cp2.rows.length]).toEqual([150, 150, 100, 50]);
+        expect([...cp2.rows, ...cp1.rows]).toEqual(whole);
+        expect((await contactStatementPage(busyId, "customer", { ...range, items: true }, 1)).rows.every((r) => Array.isArray(r.lines))).toBe(true);
+        expect(await contactStatementPage(busyId + 10_000_000, "customer", range, 1)).toEqual({ rows: [], total: 0 }); // not this business's
+        await tx.delete(schema.documents).where(and(eq(schema.documents.contactId, busyId), sql`${schema.documents.docNo} like ${`LD${stamp}-2%`}`));
 
         // statement modal: 120 more bills for another customer in the same window → pages of 100
         const busy = people[1]!.id;
