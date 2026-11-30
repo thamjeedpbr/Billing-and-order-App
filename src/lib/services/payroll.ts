@@ -452,6 +452,8 @@ export async function approveRunTx(tx: Tx, session: Session, runId: number) {
     .where(inArray(s.payrollLineDeductions.lineId, lines.map((l) => l.line.id)));
   for (const r of ruleRows) if (!r.rule.payableLedgerId) throw new AppError(`Pick the account ${r.rule.name} is owed to (HR settings › Deduction rules) before approving`);
   const fallbackLoc = run.locationId ?? firstLoc?.id ?? 0;
+  /** each line's location: its salary expense's, and where its share of the business's contribution is booked */
+  const locOf = new Map<number, number>();
   for (const { line: l, name, defaultLocationId } of lines) {
     // the salary expense is the cost of their pay: gross less their own deductions (loans, fines); what the rules took
     // from it is owed to the government, so it moves from their staff ledger to the rule's payable ledger
@@ -460,9 +462,11 @@ export async function approveRunTx(tx: Tx, session: Session, runId: number) {
     if (amount.lte(0)) continue;
     const inp = inputs.get(l.userId)!;
     const payRow = rowOn(inp.payRows.map((r) => ({ ...r, effectiveFrom: iso(r.effectiveFrom)! })), run.periodTo);
+    const lineLoc = run.locationId ?? inp.locationId ?? defaultLocationId ?? firstLoc?.id ?? 0;
+    locOf.set(l.id, lineLoc);
     const exp = await createExpenseTx(tx, session, {
       expenseCategoryId: payRow?.salaryCategoryId ?? await categoryByName(tx, bid, SALARY_HEADS),
-      locationId: run.locationId ?? inp.locationId ?? defaultLocationId ?? firstLoc?.id ?? 0,
+      locationId: lineLoc,
       docDate: run.periodTo, amount: amount.toNumber(), taxAmount: 0, contactId: null, expenseForUserId: l.userId, referenceNo: run.runNo,
       notes: `Salary for ${label} — ${name}`, payNow: false, paymentMethodId: null, accountId: null, paymentRef: null,
       meta: { ...(month ? { salaryMonth: month } : {}), payrollRunId: run.id, payrollRunNo: run.runNo, payrollLineId: l.id },
@@ -484,24 +488,27 @@ export async function approveRunTx(tx: Tx, session: Session, runId: number) {
     await tx.update(s.payrollLines).set({ expenseDocumentId: exp.id, advanceRecovery: adv.toFixed(4), net: amount.minus(statutory).minus(adv).toFixed(4), updatedAt: new Date() }).where(eq(s.payrollLines.id, l.id));
     total = total.plus(amount); posted++;
   }
-  // the business share: one expense per rule (its own head, Cr Expenses Payable) moved by journal to the rule's payable
-  const byRule = new Map<number, { rule: typeof s.hrDeductionRules.$inferSelect; amount: Decimal; people: number }>();
+  // the business share: one expense per rule and location (its own head, Cr Expenses Payable) — at the location of the
+  // people it is for, like their salaries, so Profit & loss by location carries it — moved by journal to the payable
+  const byRule = new Map<string, { rule: typeof s.hrDeductionRules.$inferSelect; loc: number; amount: Decimal; people: number }>();
   for (const r of ruleRows) {
     if (!new Decimal(r.d.employer).gt(0)) continue;
-    const x = byRule.get(r.rule.id) ?? byRule.set(r.rule.id, { rule: r.rule, amount: new Decimal(0), people: 0 }).get(r.rule.id)!;
+    const loc = locOf.get(r.d.lineId) ?? fallbackLoc;
+    const k = `${r.rule.id}:${loc}`;
+    const x = byRule.get(k) ?? byRule.set(k, { rule: r.rule, loc, amount: new Decimal(0), people: 0 }).get(k)!;
     x.amount = x.amount.plus(r.d.employer); x.people++;
   }
   let employerTotal = new Decimal(0);
-  for (const { rule, amount: a, people } of byRule.values()) {
+  for (const { rule, loc: shareLoc, amount: a, people } of byRule.values()) {
     const amt = a.toDecimalPlaces(2);
     const head = rule.employerCategoryId ?? await categoryByName(tx, bid, [`${rule.shortName || rule.name} — business share`]);
     const exp = await createExpenseTx(tx, session, {
-      expenseCategoryId: head, locationId: fallbackLoc, docDate: run.periodTo, amount: amt.toNumber(), taxAmount: 0, contactId: null, expenseForUserId: null, referenceNo: run.runNo,
+      expenseCategoryId: head, locationId: shareLoc, docDate: run.periodTo, amount: amt.toNumber(), taxAmount: 0, contactId: null, expenseForUserId: null, referenceNo: run.runNo,
       notes: `${rule.name} — business share, ${label} (${people} ${people === 1 ? "person" : "people"})`, payNow: false, paymentMethodId: null, accountId: null, paymentRef: null,
       meta: { payrollRunId: run.id, payrollRunNo: run.runNo, payrollEmployerRuleId: rule.id },
     });
     const narration = `${rule.name} — business share, ${label}`.slice(0, 300);
-    const j = await createJournalTx(tx, session, { date: run.periodTo, locationId: fallbackLoc, narration, rows: [{ drKey: "sys:expenses_payable", crKey: `ledger:${rule.payableLedgerId}`, amount: amt.toNumber(), narration }] });
+    const j = await createJournalTx(tx, session, { date: run.periodTo, locationId: shareLoc, narration, rows: [{ drKey: "sys:expenses_payable", crKey: `ledger:${rule.payableLedgerId}`, amount: amt.toNumber(), narration }] });
     await tx.execute(sql`update documents set meta = meta || ${JSON.stringify({ creditJournalId: j.id, creditJournalNo: j.docNo, onAccount: amt.toFixed(4) })}::jsonb where id = ${exp.id}`);
     await refreshPaid(tx, exp.id);
     employerTotal = employerTotal.plus(amt);

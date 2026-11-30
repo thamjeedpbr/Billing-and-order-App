@@ -349,9 +349,15 @@ gross or net). The grid has a column per rule, Other, Business pays and Total co
 - the salary expense is gross − their own deductions (as before, but statutory is no longer taken off the cost);
 - a journal Dr their staff ledger, Cr each rule's payable for what the rules took; the expense stores it
   (`meta.creditJournalId`, `meta.onAccount` = statutory) so only net is left to pay from the run;
-- the business share: one expense per rule per run under its head (Cr Expenses Payable) plus a journal Dr Expenses
-  Payable, Cr the rule's payable, settled the same way;
+- the business share: one expense per rule and location per run under its head (Cr Expenses Payable) plus a journal
+  Dr Expenses Payable, Cr the rule's payable, settled the same way. The location is the people's own (as for their
+  salaries), so Profit & loss by location carries each location's share;
 - cancelling the run cancels all of them (and their journals).
+
+In the books (`tests/hrm-books.test.ts`): salary, business share, benefits paid and fees are ordinary expenses, so they
+show in Expenses and the expense reports, in Reports › Profit & loss and in Accounts › Profit & Loss under their heads;
+the staff ledger holds an advance until it is set off; the rule's payable clears when dues are paid; the trial balance
+stays level.
 
 **Government dues** (`/staff/dues`, `hrm.pay_details`; paying needs `hrm.payroll.pay`): owed per rule per month (the
 month a run's period ends), from approved / paid runs; paid = money paid out of the rule's payable ledger, set against
