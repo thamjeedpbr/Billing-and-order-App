@@ -3,6 +3,9 @@ import { Suspense } from "react";
 import { requirePermission, can, type Session } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
 import { dealFigures, investorFigures, portalSummary } from "@/lib/services/investment-reports";
+import { settleView } from "@/lib/services/investment-deals";
+import { paymentSheetOptions } from "@/lib/services/purchase-options";
+import { SettleDealButton } from "@/components/investments/PayWithInvestors";
 import { Badge, Card, LinkButton, PageHeader, Stat, STAT_STRIP, StatsSkeleton, TableSkeleton } from "@/components/ui";
 import { fmt } from "@/components/documents/money";
 import { fmtDate } from "@/lib/format";
@@ -36,6 +39,9 @@ async function Body({ session }: { session: Session }) {
   const [t, investors] = await Promise.all([portalSummary(db, session, deals), seeInvestors ? investorFigures(db, session, deals) : Promise.resolve([])]);
   const open = deals.filter((d) => d.status === "open");
   const settled = deals.filter((d) => d.status === "settled").slice(0, 20);
+  const canSettle = can(session, "investments.settle") && seeProfit;
+  const settle = new Map(canSettle ? await Promise.all(open.map(async (d) => [d.id, await settleView(db, session, d.id)] as const)) : []);
+  const pay = canSettle && open.length ? await paymentSheetOptions(session) : { methods: [], accounts: [] };
   const canReports = can(session, "investments.reports");
   return (<>
     <div className={`grid grid-cols-2 gap-2 lg:grid-cols-4 ${STAT_STRIP}`}>
@@ -55,7 +61,7 @@ async function Body({ session }: { session: Session }) {
         <h2>Open deals</h2>
         {open.length ? (
           <table className="dt">
-            <thead><tr><th>Deal</th><th>Products</th><th className="num">Investors&apos; money</th><th className="num">Sold</th><th className="num">Unsold (at cost)</th>{seeProfit && <><th className="num">Profit so far</th><th className="num">To investors</th></>}</tr></thead>
+            <thead><tr><th>Deal</th><th>Products</th><th className="num">Investors&apos; money</th><th className="num">Sold</th><th className="num">Unsold (at cost)</th>{seeProfit && <><th className="num">Profit so far</th><th className="num">To investors</th></>}{canSettle && <th />}</tr></thead>
             <tbody>{open.map((d) => (
               <tr key={d.id}>
                 <td className="font-mono">{seePurchase ? <Link href={`/purchases/${d.purchaseId}`} className="text-brand hover:underline">{d.dealNo}</Link> : d.dealNo}<div className="font-sans text-[11px] text-ink-soft">{fmtDate(d.createdAt)} · {d.purchaseNo}</div></td>
@@ -64,6 +70,7 @@ async function Body({ session }: { session: Session }) {
                 <td className="num tabular-nums">{Number(d.unitsSold)} / {Number(d.unitsIn)}{Number(d.unitsLeft) <= 0 && <div><Badge tone="green">all sold</Badge></div>}</td>
                 <td className="num">{fmt(d.leftValue, sym)}</td>
                 {seeProfit && <><td className={`num ${Number(d.profit) < 0 ? "text-red-700" : ""}`}>{fmt(d.profit, sym)}</td><td className="num font-semibold text-accent-2">{fmt(d.toInvestors, sym)}</td></>}
+                {canSettle && <td className="text-right">{settle.get(d.id) && <SettleDealButton small id={d.id} dealNo={d.dealNo} sym={sym} {...settle.get(d.id)!} methods={pay.methods} accounts={pay.accounts} canPay={can(session, "payment.refund")} />}</td>}
               </tr>))}</tbody>
           </table>
         ) : <p className="text-[12.5px] text-ink-soft">No open deals. On a purchase, use Pay with investors.</p>}

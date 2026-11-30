@@ -435,3 +435,9 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - 13 permission keys, each part on its own (unlock, undo, settle, deals, profit, dashboard, reports, statement, share split out); Admin only by default — 0072 removed investment keys from other roles. Pay with investors needs the module, `investments.invest` and `purchase.add_payment`.
 - Cross-checks: P&L (Indirect Expenses), Balance Sheet (Advances from Customers), cash drawer nets to zero; profit expense can't be edited; settling doesn't need `expense.pay`; merging two investors refused.
 - Test: `tests/investment-portal.test.ts`.
+
+## Investments: settle and pay out from the portal, 2026-11-30 — modules/investments.md
+- Settle from the Investments page, the investor page and the contact's Investment tab (the purchase card stays). Per investor: keep in wallet (capital locked again), keep it free, or pay capital + profit to them now from an account (`payment.refund`; entry kind `payout`, migration 0073).
+- Contact statement: Investment return · IVT (capital), Investment profit — IVT, Investment return paid — IVT · capital + profit, in that order.
+- Investor page shows only investment things (Money, Deals, Investment history); contact page Investment tab only for contacts with an investment.
+- Test: `tests/investment-payout.test.ts`.

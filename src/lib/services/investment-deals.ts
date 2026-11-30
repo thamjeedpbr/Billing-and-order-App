@@ -271,6 +271,15 @@ async function stockOfPurchase(db: Tx, bid: number, purchaseId: number) {
   return r!;
 }
 
+/** What the Settle window needs: each investor's name, capital and profit so far, whether all is sold. */
+export async function settleView(db: Tx, session: Session, dealId: number) {
+  const m = await dealMoney(db, session, dealId); if (!m) return null;
+  const names = await db.select({ id: s.investors.id, name: s.contacts.displayName }).from(s.investors).innerJoin(s.contacts, eq(s.contacts.id, s.investors.contactId))
+    .where(and(eq(s.investors.businessId, session.business!.id), inArray(s.investors.id, m.stakes.map((x) => x.investorId))));
+  return { allSold: m.allSold, toInvestors: m.stakes.reduce((a, x) => a.plus(x.profit), new Decimal(0)).toFixed(2),
+    stakes: m.stakes.map((x) => ({ investorId: x.investorId, name: names.find((n) => n.id === x.investorId)?.name ?? "", amount: x.amount, profit: x.profit })) };
+}
+
 /** Split a profit between the stakes: each stake = amount / purchase total, at its profit %. */
 export function splitProfit(profit: Decimal, purchaseTotal: Decimal, stakes: Array<{ investorId: number; amount: string; sharePct: string }>) {
   const pos = Decimal.max(profit, 0);
@@ -323,7 +332,23 @@ async function profitHead(tx: Tx, bid: number) {
  * in to the investor's wallet — the account nets to nothing, the books show the expense, and the investor's statement
  * shows one "Investment profit" line. The figures are frozen on the deal.
  */
-export async function settleDealTx(tx: Tx, session: Session, input: { id: number; paidAt: string }) {
+/**
+ * What happens to each investor's money at settlement: `keep` — back into their wallet as it was (what came from
+ * locked is locked again, ready for the next deal), the profit free; `free` — all of it free in the wallet; `pay` — the
+ * capital and the profit are handed to them now (one refund payment from the account chosen), so it leaves the wallet.
+ */
+export type SettleMode = "keep" | "free" | "pay";
+export const settleSchema = z.object({
+  id: z.coerce.number().int(), paidAt: z.string().min(1),
+  /** per investor; an investor not listed keeps it in the wallet */
+  modes: z.array(z.object({ investorId: z.coerce.number().int(), mode: z.enum(["keep", "free", "pay"]) })).default([]),
+  /** how a pay-out is paid; empty = from the account that holds the investors' money */
+  paymentMethodId: optInt.default(null), accountId: optInt.default(null), referenceNo: z.string().trim().nullable().default(null),
+});
+export type SettleInput = z.input<typeof settleSchema>;
+
+export async function settleDealTx(tx: Tx, session: Session, raw: SettleInput) {
+  const input = settleSchema.parse(raw);
   assertServerSession(session);
   const bid = session.business!.id;
   const [deal] = await tx.select().from(s.investmentDeals).where(and(eq(s.investmentDeals.id, input.id), eq(s.investmentDeals.businessId, bid))).for("update");
@@ -349,9 +374,12 @@ export async function settleDealTx(tx: Tx, session: Session, input: { id: number
   for (const x of stakes) {
     const r = invs.find((i) => i.inv.id === x.investorId)!;
     const cut = new Decimal(split.stakes.find((y) => y.investorId === x.investorId)!.profit);
-    const locked = new Decimal(r.inv.lockedAmount).plus(x.fromLocked);
+    const mode: SettleMode = input.modes.find((m) => m.investorId === x.investorId)?.mode ?? "keep";
+    // keep: what came from locked goes back to locked; free / pay: it all comes back free (pay then hands it over)
+    const locked = new Decimal(r.inv.lockedAmount).plus(mode === "keep" ? x.fromLocked : 0);
     await tx.update(s.investors).set({ lockedAmount: locked.toFixed(4), investedAmount: Decimal.max(new Decimal(r.inv.investedAmount).minus(x.amount), 0).toFixed(4), updatedAt: new Date() }).where(eq(s.investors.id, r.inv.id));
-    await tx.insert(s.investorEntries).values({ businessId: bid, investorId: r.inv.id, kind: "capital_return", amount: x.amount, lockedAfter: locked.toFixed(4), dealId: deal.id, note: `${deal.dealNo} settled`, createdBy: session.user.id });
+    // one settlement, in order on the statement: the capital back, the profit in, then (pay) the return handed over
+    await tx.insert(s.investorEntries).values({ businessId: bid, investorId: r.inv.id, kind: "capital_return", amount: x.amount, lockedAfter: locked.toFixed(4), dealId: deal.id, note: `${deal.dealNo} settled`, createdBy: session.user.id, createdAt: at });
     let paymentId: number | null = null, expenseId: number | null = null;
     if (cut.gt(0)) {
       const label = `Investment profit — ${deal.dealNo}`;
@@ -359,13 +387,23 @@ export async function settleDealTx(tx: Tx, session: Session, input: { id: number
         contactId: null, expenseForUserId: null, referenceNo: deal.dealNo, notes: `${r.name} · ${label}`, payNow: true, paymentMethodId: pay.paymentMethodId, accountId: pay.accountId, paymentRef: deal.dealNo, meta: { investmentDealId: deal.id } }, { authorisedBy: "investments.settle" });
       expenseId = e.id;
       const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: doc.locationId, contactId: r.inv.contactId, direction: "in", paymentMethodId: pay.paymentMethodId, accountId: pay.accountId,
-        amount: cut.toFixed(4), paidAt: at, referenceNo: deal.dealNo, note: label, refType: "investment_deal", refId: deal.id, cashRegisterId: reg?.id ?? null, createdBy: session.user.id }).returning({ id: s.payments.id });
+        amount: cut.toFixed(4), paidAt: new Date(at.getTime() + 1), referenceNo: deal.dealNo, note: label, refType: "investment_deal", refId: deal.id, cashRegisterId: reg?.id ?? null, createdBy: session.user.id }).returning({ id: s.payments.id });
       paymentId = p!.id;
-      await tx.insert(s.investorEntries).values({ businessId: bid, investorId: r.inv.id, kind: "profit", amount: cut.toFixed(4), lockedAfter: locked.toFixed(4), dealId: deal.id, note: label, createdBy: session.user.id });
+      await tx.insert(s.investorEntries).values({ businessId: bid, investorId: r.inv.id, kind: "profit", amount: cut.toFixed(4), lockedAfter: locked.toFixed(4), dealId: deal.id, note: label, createdBy: session.user.id, createdAt: new Date(at.getTime() + 1) });
     }
     await tx.update(s.investmentStakes).set({ profitAmount: cut.toFixed(4), profitPaymentId: paymentId, profitExpenseId: expenseId }).where(eq(s.investmentStakes.id, x.id));
+    if (mode === "pay") {
+      // the investment return handed over: capital + profit, one refund out of the wallet (their contact statement shows it)
+      const out = new Decimal(x.amount).plus(cut).toDecimalPlaces(2);
+      const methodId = input.paymentMethodId ?? pay.paymentMethodId, accountId = input.paymentMethodId ? input.accountId : pay.accountId;
+      const note = `Investment return paid — ${deal.dealNo} · capital ${new Decimal(x.amount).toFixed(2)}${cut.gt(0) ? ` + profit ${cut.toFixed(2)}` : ""}`;
+      const [o] = await tx.insert(s.payments).values({ businessId: bid, locationId: doc.locationId, contactId: r.inv.contactId, direction: "out", isRefund: true, paymentMethodId: methodId, accountId,
+        amount: out.toFixed(4), paidAt: new Date(at.getTime() + 2), referenceNo: input.referenceNo || deal.dealNo, note, refType: "investment_deal", refId: deal.id, cashRegisterId: reg?.id ?? null, createdBy: session.user.id }).returning({ id: s.payments.id });
+      await tx.insert(s.investorEntries).values({ businessId: bid, investorId: r.inv.id, kind: "payout", amount: out.toFixed(4), lockedAfter: locked.toFixed(4), dealId: deal.id, note, createdBy: session.user.id, createdAt: new Date(at.getTime() + 2) });
+      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "payment", entityId: o!.id, action: "investment_payout", changes: { deal: deal.id, investor: r.inv.id, amount: out.toFixed(2) } });
+    }
   }
   await tx.update(s.investmentDeals).set({ status: "settled", settledAt: new Date(), settledUnits: st.units_sold, settledCost: new Decimal(st.cost).toFixed(4), settledSales: new Decimal(st.sales).toFixed(4), settledProfit: profit.toFixed(4), ownerProfit: new Decimal(split.owner).toFixed(4) }).where(eq(s.investmentDeals.id, deal.id));
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "investment_deal", entityId: deal.id, action: "settled", changes: { profit: profit.toFixed(2), owner: split.owner, stakes: split.stakes.map((x) => ({ investor: x.investorId, profit: x.profit })), unitsLeft: st.units_left } });
-  return { id: deal.id, dealNo: deal.dealNo, purchaseId: doc.id, profit: profit.toFixed(2), toInvestors: split.stakes.reduce((a, x) => a.plus(x.profit), new Decimal(0)).toFixed(2), owner: split.owner, investorIds: stakes.map((x) => x.investorId) };
+  return { id: deal.id, dealNo: deal.dealNo, purchaseId: doc.id, paidOut: input.modes.filter((m) => m.mode === "pay").length, profit: profit.toFixed(2), toInvestors: split.stakes.reduce((a, x) => a.plus(x.profit), new Decimal(0)).toFixed(2), owner: split.owner, investorIds: stakes.map((x) => x.investorId), contactIds: invs.map((i) => i.inv.contactId) };
 }

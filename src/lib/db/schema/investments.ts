@@ -14,8 +14,9 @@ import { documents, payments } from "./documents";
 export const INVESTOR_STATUSES = ["active", "paused"] as const;
 export type InvestorStatus = (typeof INVESTOR_STATUSES)[number];
 /** lock / unlock: wallet ⇄ locked. invest: into a deal (from locked first, then free). capital_return: back out of a
- *  deal. profit: their share of a settled deal's profit, paid into the wallet. */
-export const INVESTOR_ENTRY_KINDS = ["lock", "unlock", "invest", "capital_return", "profit"] as const;
+ *  deal. profit: their share of a settled deal's profit, paid into the wallet. payout: capital + profit handed to the
+ *  investor at settlement (a wallet refund payment, ref_type 'investment_deal'). */
+export const INVESTOR_ENTRY_KINDS = ["lock", "unlock", "invest", "capital_return", "profit", "payout"] as const;
 export type InvestorEntryKind = (typeof INVESTOR_ENTRY_KINDS)[number];
 
 export const investors = pgTable("investors", {
@@ -59,7 +60,7 @@ export const investorEntries = pgTable("investor_entries", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   index("investor_entries_investor_idx").on(t.investorId, t.createdAt),
-  check("investor_entries_kind_chk", sql`kind in ('lock','unlock','invest','capital_return','profit')`),
+  check("investor_entries_kind_chk", sql`kind in ('lock','unlock','invest','capital_return','profit','payout')`),
   check("investor_entries_amount_chk", sql`amount > 0`),
 ]);
 

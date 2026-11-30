@@ -1,0 +1,2 @@
+ALTER TABLE "investor_entries" DROP CONSTRAINT "investor_entries_kind_chk";--> statement-breakpoint
+ALTER TABLE "investor_entries" ADD CONSTRAINT "investor_entries_kind_chk" CHECK (kind in ('lock','unlock','invest','capital_return','profit','payout'));
