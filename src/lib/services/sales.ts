@@ -531,9 +531,14 @@ export async function quickAddCustomerAction(input: { name: string; mobile: stri
     shipping: { sameAsBilling: "on" },
   });
 }
-export async function parkedSales(session: Session, locationId: number) {
+/** Bills kept for later the POS loads at once (newest first); `total` says how many there are in all, and a search looks past them. */
+const PARKED_CAP = 30;
+
+export async function parkedSales(session: Session, locationId: number, q?: string) {
   assertServerSession(session);
   const db = await getDb();
+  const t = q?.trim().slice(0, 60);
+  const like = t ? `%${t.replace(/[\\%_]/g, (x) => `\\${x}`)}%` : "";
   return db.select({
     id: s.documents.id,
     contactId: s.documents.contactId,
@@ -544,14 +549,21 @@ export async function parkedSales(session: Session, locationId: number) {
     source: s.documents.source,
     lines: sql<number>`(select count(*) from document_lines dl where dl.document_id = ${s.documents.id})`,
     itemsSummary: sql<string>`(select string_agg(concat(coalesce(nullif(dl.description, ''), p.name), ' (', dl.quantity, ')'), ', ') from document_lines dl join products p on p.id = dl.product_id where dl.document_id = ${s.documents.id})`,
+    // every kept bill at the location, not only the ones loaded (a window count runs before the limit)
+    total: sql<number>`(count(*) over ())::int`,
   })
     .from(s.documents).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId))
-    .where(and(eq(s.documents.businessId, session.business!.id), eq(s.documents.type, "sale"), eq(s.documents.status, "draft"), eq(s.documents.locationId, locationId), sql`coalesce(${s.documents.subType}, '') not in ('repair', 'rental')`)).orderBy(desc(s.documents.id)).limit(30);
+    .where(and(eq(s.documents.businessId, session.business!.id), eq(s.documents.type, "sale"), eq(s.documents.status, "draft"), eq(s.documents.locationId, locationId), sql`coalesce(${s.documents.subType}, '') not in ('repair', 'rental')`,
+      // a search: bill no., customer name or mobile, item names (`%` and `_` literal)
+      t ? or(sql`${s.documents.id}::text = ${t}`, ilike(s.contacts.displayName, like), ilike(s.contacts.mobile, like),
+        t.replace(/\D/g, "").length >= 3 ? sql`regexp_replace(coalesce(${s.contacts.mobile}, ''), '\\D', '', 'g') like ${`%${t.replace(/\D/g, "")}%`}` : undefined,
+        sql`exists (select 1 from document_lines dl join products p on p.id = dl.product_id where dl.document_id = ${s.documents.id} and (p.name ilike ${like} or dl.description ilike ${like}))`) : undefined))
+    .orderBy(desc(s.documents.id)).limit(PARKED_CAP);
 }
 
-export async function getParkedSalesAction(locationId: number) {
+export async function getParkedSalesAction(locationId: number, q?: string) {
   const session = await requirePermission("pos.access", { locationId });
-  return parkedSales(session, locationId);
+  return parkedSales(session, locationId, typeof q === "string" ? q : undefined);
 }
 export async function loadDraftAction(id: number) {
   const session = await requirePermission("sale.create");

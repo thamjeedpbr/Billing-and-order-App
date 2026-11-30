@@ -15,6 +15,7 @@ export const hi: Record<string, string> = {
   "{n} kinds": "{n} तरह",
   "✂ cut": "✂ कटिंग",
   "Searching all items…": "सभी सामान में खोज रहे हैं…",
+  "The newest {n} of {total}": "सबसे नए {n} / कुल {total}",
   "Nothing found": "कुछ नहीं मिला",
   "Looking through all items…": "सभी सामान में ढूँढ रहे हैं…",
   "Not every item is listed here — search or scan to find the rest.": "यहाँ हर सामान नहीं दिखता — बाकी ढूँढने के लिए खोजें या स्कैन करें।",

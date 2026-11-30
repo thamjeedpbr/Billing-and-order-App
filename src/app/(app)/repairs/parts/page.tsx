@@ -11,11 +11,9 @@ import { fmtDate } from "@/lib/format";
 export default async function PartsToOrderPage() {
   const session = await requireSession();
   if (repairScope(session) === "none") notFound();
-  const rows = await openPartRequests(await getDb(), session);
+  // the list stops at 500 (oldest first); the count and the shopping list cover every open part (repair-extras.ts)
+  const { rows, total, shopping } = await openPartRequests(await getDb(), session);
   const tz = session.business!.timeZone;
-  // one line per part name for the shopping list
-  const totals = new Map<string, number>();
-  for (const r of rows.filter((x) => x.status === "requested")) totals.set(r.name, (totals.get(r.name) ?? 0) + r.quantity);
   return (
     <div className="mx-auto max-w-6xl">
       <PageHeader title="Parts to order" subtitle="Parts asked for on repair jobs that haven't arrived yet" />
@@ -38,11 +36,12 @@ export default async function PartsToOrderPage() {
                 ))}
               </tbody>
             </table>
+            {total > rows.length && <p className="border-t border-line-soft px-3 py-2.5 text-[13.5px] text-ink-soft">Showing the oldest {rows.length} of {total} parts still to come. The shopping list counts every one.</p>}
           </Card>
           <Card className="flex flex-col gap-1 text-[13.5px]">
             <h2 className="mb-1 text-[15px] font-semibold">Shopping list</h2>
-            {[...totals.entries()].map(([n, q]) => <div key={n} className="flex"><span className="flex-1">{n}</span><b>{q}</b></div>)}
-            {!totals.size && <span className="text-ink-soft">Everything is ordered.</span>}
+            {shopping.map((x) => <div key={x.name} className="flex"><span className="flex-1">{x.name}</span><b>{x.qty}</b></div>)}
+            {!shopping.length && <span className="text-ink-soft">Everything is ordered.</span>}
           </Card>
         </div>
       )}

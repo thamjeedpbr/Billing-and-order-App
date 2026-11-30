@@ -156,6 +156,8 @@ export function SimplePos({
     return items.filter((i) => !i.baseVariationId || !shownIds.has(i.baseVariationId));
   }, [items]);
   const topCategories = useMemo(() => catalog.categories.filter((c) => !c.parentId), [catalog.categories]);
+  // every kept bill, not only the newest ones loaded (sales.ts parkedSales)
+  const keptTotal = Math.max(parkedList[0]?.total ?? 0, parkedList.length);
   const readyCount = ordersList.filter(isReadyOrder).length;
   // open on ORDERS when a token is already waiting to be collected (docs/22 §4.1)
   const [tab, setTab] = useState<SimpleTab>(() => (readyCount > 0 ? "orders" : "sell"));
@@ -328,7 +330,7 @@ export function SimplePos({
               onSend={onSend}
               onPark={onPark}
               onStartAgain={() => setClearing(true)}
-              keptCount={parkedList.length}
+              keptCount={keptTotal}
               onKept={() => setKeptOpen(true)}
               registerClosed={registerClosed}
               onOpenRegister={openRegister}
@@ -358,7 +360,7 @@ export function SimplePos({
       {closedReport != null && <SimpleRegisterReport registerId={closedReport} sym={sym} onClose={() => setClosedReport(null)} />}
       {registerSheet && (register ? <SimpleCloseRegister register={register} sym={sym} onClose={() => setRegisterSheet(false)} onClosed={(id) => { setRegisterSheet(false); setClosedReport(id); }} /> : <SimpleOpenRegister locationId={locationId} sym={sym} onClose={() => setRegisterSheet(false)} />)}
       {keptOpen && (
-        <Sheet title={`${t("Kept for later")} · ${parkedList.length}`} onClose={() => setKeptOpen(false)} width="w-[560px]" zIndex="z-[160]">
+        <Sheet title={`${t("Kept for later")} · ${keptTotal}`} onClose={() => setKeptOpen(false)} width="w-[560px]" zIndex="z-[160]">
           <div className="grid gap-3">
             {parkedList.map((p) => (
               <button key={p.id} type="button" onClick={() => { setKeptOpen(false); onResumeParked(p.id); }} className="flex min-h-[72px] items-start justify-between gap-3 rounded-2xl border-2 border-line bg-white px-4 py-3 text-left active:bg-brand-soft">
@@ -371,6 +373,7 @@ export function SimplePos({
               </button>
             ))}
             {parkedList.length === 0 && <p className="py-6 text-center text-[16px] text-ink-soft">{t("Nothing kept for later")}</p>}
+            {keptTotal > parkedList.length && <p className="text-center text-[14px] text-ink-soft">{t("The newest {n} of {total}", { n: parkedList.length, total: keptTotal })}</p>}
           </div>
         </Sheet>
       )}
