@@ -1,6 +1,6 @@
 import { pgTable, text, numeric, timestamp, index, uniqueIndex, check } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { id, fk, money, pct } from "./_shared";
+import { id, fk, money, pct, qty } from "./_shared";
 import { businesses } from "./tenant";
 import { users } from "./auth";
 import { contacts } from "./contacts";
@@ -13,8 +13,9 @@ import { documents, payments } from "./documents";
 
 export const INVESTOR_STATUSES = ["active", "paused"] as const;
 export type InvestorStatus = (typeof INVESTOR_STATUSES)[number];
-/** lock / unlock: wallet ⇄ locked. invest: into a deal (from locked first, then free). capital_return: back out of a deal. */
-export const INVESTOR_ENTRY_KINDS = ["lock", "unlock", "invest", "capital_return"] as const;
+/** lock / unlock: wallet ⇄ locked. invest: into a deal (from locked first, then free). capital_return: back out of a
+ *  deal. profit: their share of a settled deal's profit, paid into the wallet. */
+export const INVESTOR_ENTRY_KINDS = ["lock", "unlock", "invest", "capital_return", "profit"] as const;
 export type InvestorEntryKind = (typeof INVESTOR_ENTRY_KINDS)[number];
 
 export const investors = pgTable("investors", {
@@ -55,7 +56,7 @@ export const investorEntries = pgTable("investor_entries", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   index("investor_entries_investor_idx").on(t.investorId, t.createdAt),
-  check("investor_entries_kind_chk", sql`kind in ('lock','unlock','invest','capital_return')`),
+  check("investor_entries_kind_chk", sql`kind in ('lock','unlock','invest','capital_return','profit')`),
   check("investor_entries_amount_chk", sql`amount > 0`),
 ]);
 
@@ -78,6 +79,12 @@ export const investmentDeals = pgTable("investment_deals", {
   paymentId: fk("payment_id").references(() => payments.id),
   status: text("status").notNull().default("open").$type<DealStatus>(),
   note: text("note"),
+  // Phase 3: the figures at settlement, frozen (until then they are worked out live from the sales of its batches)
+  settledUnits: numeric("settled_units", qty),
+  settledCost: numeric("settled_cost", money),
+  settledSales: numeric("settled_sales", money),
+  settledProfit: numeric("settled_profit", money),
+  ownerProfit: numeric("owner_profit", money),
   createdBy: fk("created_by").references(() => users.id),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   settledAt: timestamp("settled_at", { withTimezone: true }),
@@ -100,6 +107,10 @@ export const investmentStakes = pgTable("investment_stakes", {
   sharePct: numeric("share_pct", pct).notNull(),
   /** how much of `amount` came out of the locked part (the rest was free) — an undo puts it back there */
   fromLocked: numeric("from_locked", money).notNull().default("0"),
+  /** Phase 3, at settlement: their profit paid into the wallet, the wallet payment and the expense that books it */
+  profitAmount: numeric("profit_amount", money).notNull().default("0"),
+  profitPaymentId: fk("profit_payment_id").references(() => payments.id),
+  profitExpenseId: fk("profit_expense_id").references(() => documents.id),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   uniqueIndex("investment_stakes_uq").on(t.dealId, t.investorId),

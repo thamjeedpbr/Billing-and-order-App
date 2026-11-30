@@ -119,7 +119,7 @@ export type WalletEntry = {
   docType: string | null; method: string | null; account: string | null; note: string | null; balance: string;
   /** The payment behind a money row (null on "used" rows) and how it was paid — for editing the latest entry. */
   paymentId: number | null; methodId: number | null; accountId: number | null;
-  /** Part of the payment is set against a bill / the opening balance — it can no longer be corrected from the wallet. */
+  /** Part of the payment is set against a bill / the opening balance, or it is investment profit — it can no longer be corrected from the wallet. */
   locked: boolean;
 };
 
@@ -137,7 +137,7 @@ export async function walletEntries(db: Tx, bid: number, contactId: number, side
         (p.amount - p.opening_amount - coalesce((select sum(pa.amount) from payment_allocations pa join documents d on d.id = pa.document_id where pa.payment_id = p.id and not ${tagged}), 0)) as amount,
         p.reference_no as ref, null::bigint as doc_id, null::text as doc_type, pm.name as method, acc.name as account, p.note,
         p.id as payment_id, p.payment_method_id as method_id, p.account_id as account_id,
-        (p.opening_amount > 0 or exists (select 1 from payment_allocations where payment_id = p.id)) as locked
+        (p.opening_amount > 0 or p.ref_type = 'investment_deal' or exists (select 1 from payment_allocations where payment_id = p.id)) as locked
       from payments p left join payment_methods pm on pm.id = p.payment_method_id left join payment_accounts acc on acc.id = p.account_id
       where p.business_id = ${bid} and p.contact_id = ${contactId} and p.deleted_at is null and p.purpose <> 'deposit' and p.direction = ${PAY_DIR(side)} and not p.is_refund
       union all

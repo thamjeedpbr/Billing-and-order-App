@@ -51,6 +51,7 @@ export async function editWalletEntryTx(tx: Tx, session: Session, input: WalletE
   if (!last || last.paymentId !== input.paymentId || !kinds.includes(last.kind)) throw new AppError("Only the latest wallet entry can be changed — later entries build on its balance. Record a new entry to correct it.");
   const [p] = await tx.select().from(s.payments).where(and(eq(s.payments.id, input.paymentId), eq(s.payments.businessId, bid), eq(s.payments.contactId, c.id), isNull(s.payments.deletedAt))).for("update");
   if (!p) throw new AppError("Wallet entry not found");
+  if (p.refType === "investment_deal") throw new AppError("This is profit from a settled investment deal — it can't be edited");
   await assertOpenPeriod(tx, bid, p.paidAt);
   await assertOpenPeriod(tx, bid, atLocalDate(input.paidAt, session.business!.timeZone)); // and where it moves to
   const [used] = await tx.select({ n: sql<string>`coalesce(sum(${s.paymentAllocations.amount}), 0)` }).from(s.paymentAllocations).where(eq(s.paymentAllocations.paymentId, p.id));

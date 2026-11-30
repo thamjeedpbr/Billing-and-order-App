@@ -10,7 +10,7 @@ import { fmt } from "@/components/documents/money";
 import { useTimeZone } from "@/components/phone/CountryContext";
 import { localDay } from "@/lib/dates";
 import { getAccountsForMethod, type PaymentAccountOption, type PaymentMethodOption } from "@/lib/payments/account-fit";
-import { investCandidatesAction, payPurchaseWithInvestors, undoInvestment } from "@/lib/services/investor-actions";
+import { investCandidatesAction, payPurchaseWithInvestors, settleInvestment, undoInvestment } from "@/lib/services/investor-actions";
 import type { InvestCandidate } from "@/lib/services/investment-deals";
 
 type Row = { investorId: number; amount: string; sharePct: string };
@@ -21,7 +21,7 @@ type Errors = Record<string, string[]> | undefined;
  * purchase (locked money first, then free), their profit % for this deal, and how the supplier is paid. The rest can be
  * paid now from the business's own money, or left owing.
  */
-export function PayWithInvestorsButton(p: { purchaseId: number; docNo: string | null; due: number; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; sym: string }) {
+export function PayWithInvestorsButton(p: { purchaseId: number; docNo: string | null; total: number; due: number; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; sym: string }) {
   const [open, setOpen] = useState(false);
   if (p.due <= 0.005) return null;
   return (<>
@@ -55,7 +55,7 @@ function MoneyFrom({ label, methods, accounts, methodId, accountId, onChange }: 
   );
 }
 
-function PayWithInvestorsModal({ purchaseId, docNo, due, methods: all, accounts, sym, onClose }: { purchaseId: number; docNo: string | null; due: number; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; sym: string; onClose: () => void }) {
+function PayWithInvestorsModal({ purchaseId, docNo, total: purchaseTotal, due, methods: all, accounts, sym, onClose }: { purchaseId: number; docNo: string | null; total: number; due: number; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; sym: string; onClose: () => void }) {
   const router = useRouter(); const tz = useTimeZone(); const [pending, start] = useTransition();
   const methods = useMemo(() => all.filter((m) => m.kind !== "credit" && m.allowedInPurchase !== false), [all]);
   const [cands, setCands] = useState<InvestCandidate[] | null>(null);
@@ -110,7 +110,7 @@ function PayWithInvestorsModal({ purchaseId, docNo, due, methods: all, accounts,
                     <td className="num tabular-nums">{fmt(c.available, sym)}</td>
                     <td className="num"><Input value={r.amount} onChange={(e) => set(i, { amount: e.target.value })} inputMode="decimal" className={`!w-28 text-right ${big ? "!border-red-500" : ""}`} /></td>
                     <td className="num"><Input value={r.sharePct} onChange={(e) => set(i, { sharePct: e.target.value })} inputMode="decimal" className="!w-20 text-right" /></td>
-                    <td className="num tabular-nums text-ink-soft">{due > 0 ? `${((a / due) * 100).toFixed(1)}%` : "—"}</td>
+                    <td className="num tabular-nums text-ink-soft">{purchaseTotal > 0 ? `${((a / purchaseTotal) * 100).toFixed(1)}%` : "—"}</td>
                     <td><button type="button" className="text-[12px] text-red-700 hover:underline" onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label={`Remove ${c.name}`}>✕</button></td>
                   </tr>);
               })}
@@ -163,5 +163,37 @@ export function UndoInvestmentButton({ id, dealNo }: { id: number; dealNo: strin
       message="The investors' payment comes off this purchase (it is owed to the supplier again) and their money goes back to them — locked money back to locked."
       onCancel={() => setOpen(false)}
       onConfirm={() => start(async () => { const r = await undoInvestment({ id, reason: null }); setOpen(false); if (r.ok) { toast(`${dealNo} undone`); router.refresh(); } else toast(r.error.message, "error"); })} />
+  </>);
+}
+
+/**
+ * Settle a deal: each investor's money comes back and their share of the profit so far is paid into their wallet.
+ * Before everything is sold, what is left stays with the shop at cost.
+ */
+export function SettleDealButton({ id, dealNo, allSold, toInvestors, sym }: { id: number; dealNo: string; allSold: boolean; toInvestors: string; sym: string }) {
+  const [open, setOpen] = useState(false); const [pending, start] = useTransition(); const router = useRouter(); const tz = useTimeZone();
+  const [paidAt, setPaidAt] = useState(() => localDay(new Date(), tz));
+  const save = () => start(async () => {
+    const r = await settleInvestment({ id, paidAt });
+    if (!r.ok) return toast(r.error.message, "error");
+    toast(`${r.data.dealNo} settled: ${fmt(r.data.toInvestors, sym)} profit to investors, ${fmt(r.data.owner, sym)} to the shop`);
+    setOpen(false); router.refresh();
+  });
+  return (<>
+    <Button type="button" variant={allSold ? "money" : "secondary"} onClick={() => setOpen(true)}>{allSold ? "Settle deal" : "Settle now"}</Button>
+    {open && (
+      <Modal title={`Settle ${dealNo}`} onClose={() => setOpen(false)} width="w-[440px]">
+        <div className="flex flex-col gap-3 text-[13px]">
+          <p>Each investor&apos;s money comes back to them (what was locked goes back to locked), and <b>{fmt(toInvestors, sym)}</b> profit is paid into their wallets.</p>
+          {!allSold && <p className="rounded border border-amber-300 bg-amber-50 px-2 py-1.5 text-[12.5px]">Not all of this stock is sold. What is left becomes the shop&apos;s at cost, and its later sales are the shop&apos;s profit.</p>}
+          <p className="text-[12px] text-ink-soft">The profit is booked as the expense &ldquo;Investors&apos; profit share&rdquo;, paid from the account that holds the investors&apos; money, and the same amount goes into each wallet — that account&apos;s balance does not change.</p>
+          <Field label="Settled on"><Input type="date" value={paidAt} onChange={(e) => setPaidAt(e.target.value)} className="!w-44" /></Field>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button type="button" variant="money" onClick={save} disabled={pending}>{pending ? "Settling…" : "Settle"}</Button>
+          </div>
+        </div>
+      </Modal>
+    )}
   </>);
 }

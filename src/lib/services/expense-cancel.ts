@@ -1,4 +1,5 @@
 import "server-only";
+import { AppError } from "@/lib/errors";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import * as s from "@/lib/db/schema";
 import type { Session } from "@/lib/auth/session";
@@ -16,6 +17,8 @@ import { assertOpenPeriod } from "./period-lock";
  */
 export async function cancelExpenseTx(tx: Tx, session: Session, d: { id: number; businessId: number; docDate: Date; meta: unknown }) {
   const bid = d.businessId, id = d.id;
+  // an investor's profit share (modules/investments.md Phase 3) is paid into their wallet with it — the two go together
+  if ((d.meta as { investmentDealId?: number } | null)?.investmentDealId) throw new AppError("This is an investor's profit share from a settled deal — it can't be cancelled on its own");
   await assertOpenPeriod(tx, bid, d.docDate);
   const allocs = await tx.select({ paymentId: s.paymentAllocations.paymentId }).from(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, id));
   await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, id));

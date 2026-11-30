@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { requirePermission, can, canPayDues } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
 import { getInvestor } from "@/lib/services/investors";
-import { investorDeals } from "@/lib/services/investment-deals";
+import { dealMoney, investorDeals } from "@/lib/services/investment-deals";
 import { walletHistory } from "@/lib/services/wallet";
 import { paymentSheetOptions } from "@/lib/services/purchase-options";
 import { Badge, Card, RecordHeader } from "@/components/ui";
@@ -23,6 +23,7 @@ export default async function InvestorPage({ params }: { params: Promise<{ id: s
   const inv = await getInvestor(db, session, Number(id));
   if (!inv) notFound();
   const deals = await investorDeals(db, session, inv.id);
+  const profitOf = new Map(await Promise.all(deals.filter((d) => d.status !== "cancelled").map(async (d) => [d.id, (await dealMoney(db, session, d.id))?.stakes.find((x) => x.investorId === inv.id)?.profit ?? "0"] as const)));
   const sym = session.business!.currencySymbol;
   const o = await paymentSheetOptions(session);
   const seeWallet = can(session, "contact.wallet_view") || can(session, "contact.view_ledger");
@@ -42,7 +43,7 @@ export default async function InvestorPage({ params }: { params: Promise<{ id: s
             <h2>Deals</h2>
             {deals.length ? (
               <table className="dt">
-                <thead><tr><th>Deal</th><th>Purchase</th><th className="num">Their money</th><th className="num">Stake</th><th className="num">Profit %</th><th>Status</th></tr></thead>
+                <thead><tr><th>Deal</th><th>Purchase</th><th className="num">Their money</th><th className="num">Stake</th><th className="num">Profit %</th><th className="num">Their profit</th><th>Status</th></tr></thead>
                 <tbody>{deals.map((d) => { const st = d.stakes.find((x) => x.investorId === inv.id)!; return (
                   <tr key={d.id}>
                     <td className="font-mono">{d.dealNo}<div className="font-sans text-[11px] text-ink-soft">{fmtDateTime(d.createdAt)}</div></td>
@@ -50,6 +51,7 @@ export default async function InvestorPage({ params }: { params: Promise<{ id: s
                     <td className="num">{fmt(st.amount, sym)}</td>
                     <td className="num text-ink-soft">{st.stakePct}%</td>
                     <td className="num">{st.sharePct}%</td>
+                    <td className="num font-semibold text-accent-2">{profitOf.has(d.id) ? fmt(profitOf.get(d.id)!, sym) : "—"}{d.status === "open" && <div className="text-[10.5px] font-normal text-ink-soft">so far</div>}</td>
                     <td>{d.status === "open" ? <Badge tone="blue">in stock</Badge> : d.status === "settled" ? <Badge tone="green">settled</Badge> : <Badge>undone</Badge>}</td>
                   </tr>); })}</tbody>
               </table>
@@ -63,7 +65,7 @@ export default async function InvestorPage({ params }: { params: Promise<{ id: s
                 <tbody>{inv.entries.map((e) => (
                   <tr key={e.id}>
                     <td className="whitespace-nowrap tabular-nums">{fmtDateTime(e.at)}{e.by && <div className="text-[11px] text-ink-soft">{e.by}</div>}</td>
-                    <td>{e.kind === "lock" ? <Badge tone="blue">Locked</Badge> : e.kind === "unlock" ? <Badge>Unlocked</Badge> : e.kind === "invest" ? <Badge tone="amber">Invested</Badge> : <Badge tone="green">Came back</Badge>}</td>
+                    <td>{e.kind === "lock" ? <Badge tone="blue">Locked</Badge> : e.kind === "unlock" ? <Badge>Unlocked</Badge> : e.kind === "invest" ? <Badge tone="amber">Invested</Badge> : e.kind === "profit" ? <Badge tone="green">Profit</Badge> : <Badge tone="green">Came back</Badge>}</td>
                     <td className="num">{fmt(e.amount, sym)}</td>
                     <td className="num text-ink-soft">{fmt(e.lockedAfter, sym)}</td>
                     <td className="text-[12.5px] text-ink-soft">{e.note ?? ""}</td>

@@ -1,7 +1,7 @@
 # Investments (optional module `investments`)
 
 Contacts put money with the shop; the shop uses it to buy stock; when that stock sells, the investor gets their money
-back plus a share of the profit. Built in phases — **Phases 1 and 2 are built**, the rest is the agreed design.
+back plus a share of the profit. Built in phases — **Phases 1–3 are built**, Phase 4 is the agreed design.
 
 ## Words
 
@@ -63,18 +63,34 @@ back plus a share of the profit. Built in phases — **Phases 1 and 2 are built*
 - Screens: the purchase shows "Paid by investors" (deal no, each investor's amount, stake %, profit %) and tags the
   payment; the investor page shows In deals, a Deals table and the History with Invested / Came back; the investor list
   and the contact's Investor card show In deals.
-- Still to do with Phase 3: purchase returns reduce the stakes; "Pay with investors" on the counter's quick Buy stock is
-  not offered (open question 6).
+- Not offered on the counter's quick Buy stock (open question 6).
 
-## Phase 3 — profit when the stock sells
+## Phase 3 — profit when the stock sells, and settlement (built)
 
-Every sale line already records which batch each unit came from (`stock_layer_allocations`; "Select batch" lets staff
-choose). Per sale line × investor: units, cost recovered, net sale (after discount, before tax), profit, investor's cut
-= stake × profit × profit %, owner's cut = the rest. Returns and cancels reverse. Settlement when the deal's stock is
-sold (or "Settle now"): capital + profit back into the wallet.
-
-Example: 1,000 × 30 = 30,000; investor A 20,000 (66.67%) at 40%; sold at 40 → profit 10,000; A's share of profit
-6,666.67 × 40% = **2,666.67**; owner 3,333.33 + 4,000 = **7,333.33**.
+- **Profit is worked out live** from the purchase's batches: every final sale line records the units it took from each
+  batch (`stock_layer_allocations`; "Select batch" lets staff choose), so per deal (`dealMoney`):
+  units sold = allocated − returned, cost = units × the batch's unit cost, sales = the line's net price (after the line
+  and bill discount, before tax — the same net as the profit report) × units. Returns (`qty_returned`) and cancelled
+  bills (their allocations go) correct it by themselves; nothing is stored per sale.
+- Split: stake = the investor's amount ÷ the purchase total; investor's cut = max(profit, 0) × stake × their profit %,
+  to 2 places; the shop gets the rest (and the whole of a loss — investors don't share losses, question 1).
+- Example: 1,000 × 30 = 30,000; investor A 20,000 (66.67%) at 40%; sold at 40 → profit 10,000; A's share of profit
+  6,666.67 × 40% = **2,666.67**; owner 3,333.33 + 4,000 = **7,333.33**.
+- **Settle** (on the purchase, permission `investments.invest`): when everything is sold ("ready to settle") or any time
+  ("Settle now" — the unsold stock becomes the shop's at cost and its later sales are the shop's, question 3). One
+  transaction, refused in a closed period:
+  - each stake's money comes back (`from_locked` back to locked, the rest free; entry `capital_return`, "… settled");
+  - each investor's cut is booked as an **expense** under the category "Investors' profit share" (created on first use,
+    `meta.investmentDealId`), paid from the account that holds the investors' money, and the same amount goes **into
+    the investor's wallet** as a payment in on that account (`ref_type 'investment_deal'`, note "Investment profit —
+    IVT…"). The account nets to nothing, the P&L shows the cost, and the contact statement shows one profit line
+    (entry `profit`);
+  - the deal becomes `settled` with its figures frozen (units, cost, sales, profit, owner's share; each stake's profit).
+- Guards: a deal settles once; the profit expense can't be cancelled and the profit wallet line can't be edited.
+- Screens: the purchase's "Paid by investors" card shows sold / sales / cost / profit / the shop's share and each
+  investor's profit (so far, then paid) and the Settle button; the investor page's Deals table shows their profit.
+- Limits (to revisit): no undo of a settlement; returns after settlement are the shop's; a stock transfer makes new
+  batches at the other location, which the deal no longer follows; a purchase return does not reduce the stakes.
 
 ## Phase 4 — investment portal
 
@@ -86,7 +102,7 @@ each investor.
 
 1. Losses — default: investors do not share losses (capital comes back in full).
 2. When returns are paid — default: at settlement.
-3. Stock that does not sell — default: "Settle now" buys out the remaining stake at cost.
+3. Stock that does not sell — default: "Settle now" gives the investors their money back; the unsold stock is the shop's at cost.
 4. Lock — chosen amount (built), with "Lock all".
 5. Portal users — default: staff only; investor link is Phase 5.
 6. "Pay with investors" in the counter's quick Buy stock — default: back-office Purchases only.

@@ -5,7 +5,7 @@ import { getDb } from "@/lib/db/client";
 import { action } from "@/lib/actions";
 import { requirePermission } from "@/lib/auth/session";
 import { PAGE_SIZE } from "@/lib/list-params";
-import { dealSchema, investCandidates, payWithInvestorsTx, undoDealTx, type InvestCandidate } from "./investment-deals";
+import { dealSchema, investCandidates, payWithInvestorsTx, settleDealTx, undoDealTx, type InvestCandidate } from "./investment-deals";
 import { z } from "zod";
 import { createInvestorTx, investorEditSchema, investorSchema, listInvestors, lockSchema, moveLockTx, updateInvestorTx, type InvestorListQuery } from "./investors";
 
@@ -105,5 +105,19 @@ export const undoInvestment = action({
     const r = await db.transaction((tx) => undoDealTx(tx, session, input));
     refreshDeal(r.purchaseId, []);
     return r;
+  },
+});
+
+// ---------- Phase 3: settle a deal ----------
+
+/** Capital back to each investor and their share of the profit into the wallet; the figures are frozen on the deal. */
+export const settleInvestment = action({
+  schema: z.object({ id: z.coerce.number().int(), paidAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date") }), permission: "investments.invest",
+  run: async (input, session) => {
+    const db = await getDb();
+    const r = await db.transaction((tx) => settleDealTx(tx, session, input));
+    refreshDeal(r.purchaseId, r.investorIds);
+    revalidatePath("/expenses");
+    return { dealNo: r.dealNo, profit: r.profit, toInvestors: r.toInvestors, owner: r.owner };
   },
 });

@@ -420,4 +420,10 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - The investors' part is an ordinary supplier payment; their wallet total and contact statement don't move, only "in deals". Money in deals is neither spendable nor withdrawable.
 - Undo investment while none of the stock has gone out; the investors' payment can't be removed alone and an edit can't take the purchase below their part.
 - Purchase page "Paid by investors" card; investor page In deals, Deals and History; list and contact card show In deals. Permission `investments.invest`.
-- Test: `tests/investment-deals.test.ts`. Next: Phase 3 (profit on sale, returns, settlement), 4 (portal and reports).
+- Test: `tests/investment-deals.test.ts`.
+
+## Investments module, Phase 3 (profit when the stock sells, and settlement), 2026-11-30 — modules/investments.md
+- Live profit per deal from the batches' sale allocations (net of discount, before tax; returns and cancels follow), split by stake × profit %; investors don't share a loss.
+- **Settle** / "Settle now": capital back (locked to locked), each cut booked as an "Investors' profit share" expense from the investors' account and paid into the wallet on the same account; frozen figures (migration 0071: `investment_deals.settled_*` / `owner_profit`, stake `profit_*`, entry kind `profit`).
+- Purchase card shows sold / sales / cost / profit / shop's share and Settle; investor Deals table shows their profit. The profit expense can't be cancelled, the profit wallet line can't be edited.
+- Test: `tests/investment-profit.test.ts`. Next: Phase 4 (portal and reports).

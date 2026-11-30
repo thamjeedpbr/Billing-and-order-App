@@ -1449,6 +1449,25 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "ALTER TABLE \"investor_entries\" ADD CONSTRAINT \"investor_entries_kind_chk\" CHECK (kind in ('lock','unlock','invest','capital_return'));",
    "ALTER TABLE \"investors\" ADD CONSTRAINT \"investors_invested_chk\" CHECK (invested_amount >= 0);"
   ]
+ },
+ {
+  "tag": "0071_investment_profit",
+  "when": 1796025055006,
+  "hash": "5ff968a65d6707a8ec453442c698e614d7d2636ed0e45a9eb9f743c1c1e792b0",
+  "statements": [
+   "ALTER TABLE \"investor_entries\" DROP CONSTRAINT \"investor_entries_kind_chk\";",
+   "ALTER TABLE \"investment_deals\" ADD COLUMN \"settled_units\" numeric(18, 4);",
+   "ALTER TABLE \"investment_deals\" ADD COLUMN \"settled_cost\" numeric(18, 4);",
+   "ALTER TABLE \"investment_deals\" ADD COLUMN \"settled_sales\" numeric(18, 4);",
+   "ALTER TABLE \"investment_deals\" ADD COLUMN \"settled_profit\" numeric(18, 4);",
+   "ALTER TABLE \"investment_deals\" ADD COLUMN \"owner_profit\" numeric(18, 4);",
+   "ALTER TABLE \"investment_stakes\" ADD COLUMN \"profit_amount\" numeric(18, 4) DEFAULT '0' NOT NULL;",
+   "ALTER TABLE \"investment_stakes\" ADD COLUMN \"profit_payment_id\" bigint;",
+   "ALTER TABLE \"investment_stakes\" ADD COLUMN \"profit_expense_id\" bigint;",
+   "ALTER TABLE \"investment_stakes\" ADD CONSTRAINT \"investment_stakes_profit_payment_id_payments_id_fk\" FOREIGN KEY (\"profit_payment_id\") REFERENCES \"public\".\"payments\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"investment_stakes\" ADD CONSTRAINT \"investment_stakes_profit_expense_id_documents_id_fk\" FOREIGN KEY (\"profit_expense_id\") REFERENCES \"public\".\"documents\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"investor_entries\" ADD CONSTRAINT \"investor_entries_kind_chk\" CHECK (kind in ('lock','unlock','invest','capital_return','profit'));"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [
