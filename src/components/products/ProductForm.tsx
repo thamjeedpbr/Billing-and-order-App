@@ -14,7 +14,7 @@ import { BarcodeScanCard } from "./BarcodeScanCard";
 import { matchCategory, type BarcodeInfo, type GtinKind } from "@/lib/barcode/lookup";
 import { useTaxWords } from "@/components/phone/CountryContext";
 
-type Opts = Awaited<ReturnType<typeof import("@/lib/services/products").productFormOptions>>;
+type Opts = Awaited<ReturnType<typeof import("@/lib/services/products").productFormOptions>> & { /** edit: received purchases that never went into stock (tracking was off) */ pastReceipts?: { purchases: number; qty: string } };
 type Initial = (Record<string, unknown> & { variations?: Array<Record<string, unknown>> }) | null;
 type Var = { id: number | null; name: string; sku: string; attributeValues: Record<string, string>; purchasePriceExc: string; sellPriceInc: string; barcode: string; groupPrices: Record<string, string>; ownPrice: boolean; ownStock: boolean; isFeatured: boolean };
 const blankVar = (): Var => ({ id: null, name: "", sku: "", attributeValues: {}, purchasePriceExc: "", sellPriceInc: "", barcode: "", groupPrices: {}, ownPrice: true, ownStock: true, isFeatured: false });
@@ -90,7 +90,8 @@ function Editor({ id, initial, opts, barcode, onAddAnother }: { id: number | nul
   const addAnother = useRef(false);
   useEffect(() => {
     if (!state?.ok) return;
-    toast(id ? "Product updated" : "Product created");
+    const added = (state.data as { stockAdded?: { purchases: number; qty: string } }).stockAdded;
+    toast(added ? `Product updated. ${Number(added.qty)} in stock from ${added.purchases} purchase${added.purchases === 1 ? "" : "s"} already received` : id ? "Product updated" : "Product created");
     if (addAnother.current) { if (window.location.pathname !== "/products/new") router.push("/products/new"); onAddAnother(); }
     else router.push(`/products/${state.data.id}`);
   }, [state, router, id, onAddAnother]);
@@ -324,6 +325,11 @@ function Editor({ id, initial, opts, barcode, onAddAnother }: { id: number | nul
                   {stockFrom && <Field label="Raw quantity used per 1 sold" hint="1 = same weight; 1.25 = 1.25 kg raw for 1 kg sold (cleaning loss)" error={fe("stockFromFactor")}><Input type="number" step="any" min="0" name="stockFromFactor" defaultValue={v("stockFromFactor") || "1"} /></Field>}
                 </div>
                 {!stockFrom && <Checkbox name="manageStock" label="Track stock for this product" checked={manageStock} onChange={(e) => setManageStock(e.target.checked)} />}
+                {!stockFrom && opts.pastReceipts && opts.pastReceipts.purchases > 0 && initial && !b("manageStock") && (
+                  <p className={`rounded border px-2 py-1.5 text-[12.5px] ${manageStock ? "border-brand/40 bg-brand/5" : "border-amber-300 bg-amber-50"}`}>
+                    {Number(opts.pastReceipts.qty)} received on {opts.pastReceipts.purchases} purchase{opts.pastReceipts.purchases === 1 ? "" : "s"} never went into stock, because this product doesn&apos;t track stock.
+                    {manageStock ? " Saving adds them to stock now, at their purchase date and cost." : " Tick Track stock and save to add them."}
+                  </p>)}
                 {tracked && <>
                   <div className="grid grid-cols-4 gap-3">
                     <Field label="Reorder level" error={fe("reorderLevel")}><Input type="number" step="any" min="0" name="reorderLevel" defaultValue={v("reorderLevel")} /></Field>

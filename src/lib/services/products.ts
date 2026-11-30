@@ -15,6 +15,7 @@ import { assertBarcodeFree } from "./labels";
 import { AppError } from "@/lib/errors";
 import { logEvent } from "@/lib/db/log";
 import { lookupOne } from "./lookups";
+import { bringInPastReceipts } from "./product-past-stock";
 
 function fail(parsedErr: { issues: Array<{ path: PropertyKey[]; message: string }> }): ActionResult<never> {
   const fieldErrors: Record<string, string[]> = {};
@@ -164,7 +165,7 @@ export async function createProduct(raw: unknown): Promise<ActionResult<{ id: nu
   } catch (e) { return dbError(e); }
 }
 
-export async function updateProduct(id: number, raw: unknown): Promise<ActionResult<{ id: number }>> {
+export async function updateProduct(id: number, raw: unknown): Promise<ActionResult<{ id: number; stockAdded?: { purchases: number; qty: string } }>> {
   const parsed = productSchema.safeParse(raw); if (!parsed.success) return fail(parsed.error);
   try {
     const session = await requirePermission("product.update");
@@ -173,6 +174,7 @@ export async function updateProduct(id: number, raw: unknown): Promise<ActionRes
     if (!existing) return { ok: false, error: { code: "NOT_FOUND", message: "Product not found" } };
     const sku = input.sku || existing.sku;
     const rate = await nominalRate(bid, input.taxCategoryId);
+    let stockAdded: { purchases: number; qty: string } | null = null;
     await db.transaction(async (tx) => {
       input = await resolveBrand(tx, session, input);
       await assertRefs(tx, bid, input, id);
@@ -180,10 +182,12 @@ export async function updateProduct(id: number, raw: unknown): Promise<ActionRes
       await tx.update(s.products).set({ ...toRow(input), ...(input.imageUrl ? { imageUrl: input.imageUrl } : {}), sku, updatedAt: new Date() }).where(eq(s.products.id, id));
       const ex = await tx.select({ id: s.variations.id }).from(s.variations).where(and(eq(s.variations.productId, id), isNull(s.variations.deletedAt)));
       await saveVariations(tx, session, id, sku, input, rate, ex.map((r) => r.id));
-      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "product", entityId: id, action: "updated" });
+      // stock tracking turned on: the purchases already received come into stock now, at their own date and cost
+      if (!existing.manageStock && toRow(input).manageStock) { const r = await bringInPastReceipts(tx, session.business!.id, session.user.id, id); if (r.purchases) stockAdded = r; }
+      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "product", entityId: id, action: "updated", ...(stockAdded ? { changes: { stockAddedFromPurchases: stockAdded } } : {}) });
     });
-    revalidatePath("/products"); revalidatePath(`/products/${id}`);
-    return { ok: true, data: { id } };
+    revalidatePath("/products"); revalidatePath(`/products/${id}`); if (stockAdded) { revalidatePath("/inventory/stock"); revalidatePath("/inventory/batches"); revalidatePath("/investments"); }
+    return { ok: true, data: { id, ...(stockAdded ? { stockAdded } : {}) } };
   } catch (e) { return dbError(e); }
 }
 
@@ -212,7 +216,7 @@ function dbError(e: unknown): ActionResult<never> {
 }
 
 /** Parse the product form (flat FormData with variations[i].field and variations[i].groupPrices[gid]). */
-export async function productFormAction(id: number | null, _prev: ActionResult<{ id: number }> | null, fd: FormData) {
+export async function productFormAction(id: number | null, _prev: ActionResult<{ id: number; stockAdded?: { purchases: number; qty: string } }> | null, fd: FormData) {
   const o: Record<string, unknown> = {}; const vars: Record<number, Record<string, unknown>> = {};
   for (const [k, v] of fd.entries()) {
     const m = k.match(/^variations\[(\d+)\]\.(.+)$/);
