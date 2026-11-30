@@ -7,7 +7,6 @@ import { fmt } from "@/components/documents/money";
 import { fmtDate } from "@/lib/format";
 import { useTimeZone } from "@/components/phone/CountryContext";
 import type { AccountStatementRow } from "@/lib/services/account-statement";
-import { printPage } from "@/lib/desktop";
 
 const DOC_HREF: Record<string, string> = {
   sale: "/sales/",
@@ -32,6 +31,7 @@ export function AccountStatementView({
   from,
   to,
   accountPath,
+  printPath,
 }: {
   initial: Page<AccountStatementRow>;
   loadMore: (page: number) => Promise<{ rows: AccountStatementRow[]; total: number }>;
@@ -43,6 +43,8 @@ export function AccountStatementView({
   from?: string;
   to?: string;
   accountPath: string;
+  /** the print view of the whole statement (/print/account/[id]) */
+  printPath: string;
 }) {
   const tz = useTimeZone();
   const columns: Col<AccountStatementRow>[] = [
@@ -100,14 +102,10 @@ export function AccountStatementView({
               </LinkButton>
             )}
           </form>
-          <Button
-            type="button"
-            variant="ghost"
-            className="!h-8 text-[12px]"
-            onClick={() => printPage()}
-          >
+          {/* the whole period on an A4 page (the grid here holds only the pages scrolled so far) */}
+          <LinkButton href={`${printPath}${from || to ? `?${new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) })}` : ""}`} target="_blank" rel="noreferrer" variant="ghost" className="!h-8 text-[12px]">
             🖨️ Print
-          </Button>
+          </LinkButton>
         </div>
       </div>
 

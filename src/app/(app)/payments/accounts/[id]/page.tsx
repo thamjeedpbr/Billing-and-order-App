@@ -105,6 +105,7 @@ export default async function AccountDetailPage({
         from={from}
         to={to}
         accountPath={`/payments/accounts/${account.id}`}
+        printPath={`/print/account/${account.id}`}
       />
     </div>
   );
