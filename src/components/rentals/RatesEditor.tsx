@@ -7,36 +7,35 @@ import { Badge, Button, Checkbox, EmptyState, Field, Input, Select, Textarea } f
 import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
+import { InfiniteTable, type Col, type Page } from "@/components/ui/InfiniteTable";
 
 const TIERS = [["hour", "Hour"], ["half_day", "Half day (12 h)"], ["day", "Day"], ["week", "Week"], ["fortnight", "Fortnight (15 d)"], ["month", "Month (30 d)"]] as const;
 
 /** Rental items & rates: rentable products with their tiers; a modal makes a product rentable and sets its rates. */
 const blockName = (h: number) => (h % 24 === 0 ? `${h / 24} day block` : `${h} h block`);
 
-export function RatesEditor({ items, sym, taxes = [] }: { items: RateItem[]; sym: string; taxes?: TaxOption[] }) {
+export function RatesEditor({ initial, loadMore, sym, taxes = [] }: { initial: Page<RateItem>; loadMore: (page: number) => Promise<{ rows: RateItem[]; total: number }>; sym: string; taxes?: TaxOption[] }) {
   const [edit, setEdit] = useState<RateItem | null>(null);
   const router = useRouter();
   const [pending, start] = useTransition();
-  if (!items.length) return <EmptyState title="No products found" hint="Search for a product to set it up for rent." />;
+  const columns: Col<RateItem>[] = [
+    { key: "name", label: "Product", render: (p) => <>
+      <div className="font-medium">{p.name}</div><div className="font-mono text-[11px] text-ink-soft">{p.sku}</div>
+      {p.damaged.map((d) => <div key={d.id} className="mt-1 flex items-center gap-2 text-[11.5px]"><Badge tone="red">{d.status.replace("_", " ")}</Badge><span className="font-mono">{d.serial}</span><button type="button" disabled={pending} className="text-accent hover:underline" onClick={() => start(async () => { const r = await restoreRentalUnit({ id: d.id }); if (r.ok) { toast(`${d.serial} back in service`); router.refresh(); } else toast(r.error.message, "error"); })}>Back in service</button></div>)}
+    </> },
+    { key: "state", label: "Kind", render: (p) => (p.isRentable ? <Badge tone="blue">{p.tracking === "unit" ? "by unit" : "bulk"}</Badge> : <span className="text-[12px] text-ink-soft">not for rent</span>) },
+    { key: "rates", label: "Rates", className: "text-[12.5px]", render: (p) => <>
+      {Object.keys(p.rates).length || p.custom.length ? [...TIERS.filter(([t]) => p.rates[t]).map(([t, l]) => `${l.split(" (")[0]} ${fmt(p.rates[t]!.price, sym)}`), ...p.custom.map((c) => `${blockName(c.hours)} ${fmt(c.price, sym)}`)].join(" · ") : "—"}
+      {p.isRentable && p.rentTaxCategoryId && <div className="text-[11px] text-ink-soft">Rental tax: {taxes.find((x) => x.id === p.rentTaxCategoryId)?.name ?? "set"}{p.rentTaxInclusive ? " (in the rate)" : " (added on top)"}</div>}
+      {p.isRentable && !p.rentTaxCategoryId && !p.rentTaxInclusive && <div className="text-[11px] text-ink-soft">Tax added on top of the rate</div>}
+    </> },
+    { key: "deposit", label: "Deposit", align: "right", render: (p) => (p.deposit ? fmt(p.deposit, sym) : "—") },
+    { key: "units", label: "Units in fleet", align: "right", render: (p) => (p.tracking === "unit" && p.isRentable ? p.units : "—") },
+    { key: "act", label: "", className: "w-24", render: (p) => <Button variant="secondary" className="!h-[30px]" onClick={() => setEdit(p)}>{p.isRentable ? "Edit" : "Rent it"}</Button> },
+  ];
   return (<>
-    <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
-      <table className="dt">
-        <thead><tr><th>Product</th><th>Kind</th><th>Rates</th><th className="num">Deposit</th><th className="num">Units in fleet</th><th className="w-24" /></tr></thead>
-        <tbody>{items.map((p) => (
-          <tr key={p.id}>
-            <td><div className="font-medium">{p.name}</div><div className="font-mono text-[11px] text-ink-soft">{p.sku}</div>
-              {p.damaged.map((d) => <div key={d.id} className="mt-1 flex items-center gap-2 text-[11.5px]"><Badge tone="red">{d.status.replace("_", " ")}</Badge><span className="font-mono">{d.serial}</span><button type="button" disabled={pending} className="text-accent hover:underline" onClick={() => start(async () => { const r = await restoreRentalUnit({ id: d.id }); if (r.ok) { toast(`${d.serial} back in service`); router.refresh(); } else toast(r.error.message, "error"); })}>Back in service</button></div>)}
-            </td>
-            <td>{p.isRentable ? <Badge tone="blue">{p.tracking === "unit" ? "by unit" : "bulk"}</Badge> : <span className="text-[12px] text-ink-soft">not for rent</span>}</td>
-            <td className="text-[12.5px]">{Object.keys(p.rates).length || p.custom.length ? [...TIERS.filter(([t]) => p.rates[t]).map(([t, l]) => `${l.split(" (")[0]} ${fmt(p.rates[t]!.price, sym)}`), ...p.custom.map((c) => `${blockName(c.hours)} ${fmt(c.price, sym)}`)].join(" · ") : "—"}
-              {p.isRentable && p.rentTaxCategoryId && <div className="text-[11px] text-ink-soft">Rental tax: {taxes.find((x) => x.id === p.rentTaxCategoryId)?.name ?? "set"}{p.rentTaxInclusive ? " (in the rate)" : " (added on top)"}</div>}
-              {p.isRentable && !p.rentTaxCategoryId && !p.rentTaxInclusive && <div className="text-[11px] text-ink-soft">Tax added on top of the rate</div>}</td>
-            <td className="num">{p.deposit ? fmt(p.deposit, sym) : "—"}</td>
-            <td className="num">{p.tracking === "unit" && p.isRentable ? p.units : "—"}</td>
-            <td><Button variant="secondary" className="!h-[30px]" onClick={() => setEdit(p)}>{p.isRentable ? "Edit" : "Rent it"}</Button></td>
-          </tr>))}</tbody>
-      </table>
-    </div>
+    <InfiniteTable columns={columns} initial={initial} loadMore={loadMore} rowKey={(p) => p.id}
+      empty={<EmptyState title="No products found" hint="Search for a product to set it up for rent." />} />
     {edit && <RateModal p={edit} sym={sym} taxes={taxes} onClose={() => setEdit(null)} onDone={() => { setEdit(null); router.refresh(); }} />}
   </>);
 }

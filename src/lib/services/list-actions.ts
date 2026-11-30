@@ -90,3 +90,10 @@ export async function ledgerLinesPage(key: string, range: { from: string | null;
   const r = await ledgerStatement(s, String(key), { from: ok(range.from), to: ok(range.to) }, { page, size: LEDGER_PAGE });
   return { rows: r.lines, total: r.total };
 }
+
+/** Rental items & rates, a page at a time (search and the For rent / All products tab are bound on the page). */
+export async function rentalItemsPage(q: { q?: string; all?: boolean }, page: number) {
+  const s = await requirePermission("rental.rates.manage");
+  const { rentalItems } = await import("./rental-queries");
+  return rentalItems(s, { q: q.q, all: !!q.all, page, pageSize: PAGE_SIZE });
+}

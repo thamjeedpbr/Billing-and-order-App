@@ -208,33 +208,40 @@ export type RateItem = {
   units: number; damaged: Array<{ id: number; serial: string; status: string }>;
 };
 
-/** Products for the Rental items & rates screen: rentable ones first, then the rest matching the search. */
-export async function rentalItems(session: Session, q: { q?: string; all?: boolean }): Promise<RateItem[]> {
+/**
+ * Products for the Rental items & rates screen, a page at a time (rentalItemsPage scrolls the rest in): rentable ones
+ * first, then the rest matching the search. `total` counts every match.
+ */
+export async function rentalItems(session: Session, q: { q?: string; all?: boolean; page?: number; pageSize?: number }): Promise<{ rows: RateItem[]; total: number }> {
   assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const term = q.q?.trim() ? `%${q.q.trim()}%` : null;
+  const size = Math.min(Math.max(Math.floor(q.pageSize ?? 30) || 30, 1), 100), page = Math.max(1, Math.floor(q.page ?? 1) || 1);
+  const match = sql`p.business_id = ${bid} and p.deleted_at is null and coalesce(p.sku, '') not like 'SVC-%' and coalesce(p.sku, '') not like 'CUSTOM-%'
+       ${term ? sql`and (p.name ilike ${term} or p.sku ilike ${term})` : q.all ? sql`` : sql`and p.is_rentable`}`;
+  const counted = db.execute<{ n: number }>(sql`select count(*)::int as n from products p where ${match}`);
   const rows = await db.execute<{ id: number; name: string; sku: string | null; serialised: boolean; is_rentable: boolean; tracking: string | null; deposit: string | null; units: number; tax_category_id: number | null; rent_tax_category_id: number | null; rent_tax_inclusive: boolean; insurance_terms: string | null }>(sql`
     select p.id::int, p.name, p.sku, p.enable_serial_numbers as serialised, p.is_rentable, p.rental_tracking as tracking, p.rental_deposit::text as deposit,
            p.tax_category_id::int, p.rent_tax_category_id::int, p.rent_tax_inclusive, p.rental_insurance_terms as insurance_terms,
            (select count(*)::int from product_serials ps join locations l on l.id = ps.location_id where ps.product_id = p.id and l.is_rental_fleet and ps.status in ('in_stock', 'rented')) as units
       from products p
-     where p.business_id = ${bid} and p.deleted_at is null and coalesce(p.sku, '') not like 'SVC-%' and coalesce(p.sku, '') not like 'CUSTOM-%'
-       ${term ? sql`and (p.name ilike ${term} or p.sku ilike ${term})` : q.all ? sql`` : sql`and p.is_rentable`}
-     order by p.is_rentable desc, p.name limit 60`);
-  if (!rows.length) return [];
+     where ${match}
+     order by p.is_rentable desc, p.name, p.id limit ${size} offset ${(page - 1) * size}`);
+  const total = Number((await counted)[0]?.n ?? 0);
+  if (!rows.length) return { rows: [], total };
   const ids = rows.map((r) => Number(r.id));
   const rates = await db.select().from(s.rentalRates).where(and(eq(s.rentalRates.businessId, bid), sql`${s.rentalRates.productId} in ${ids}`));
   const damaged = await db.execute<{ id: number; product_id: number; serial_number: string; status: string }>(sql`
     select ps.id::int, ps.product_id::int, ps.serial_number, ps.status from product_serials ps join locations l on l.id = ps.location_id
      where ps.business_id = ${bid} and ps.product_id in ${ids} and l.is_rental_fleet and ps.status in ('damaged', 'under_maintenance') order by ps.serial_number`);
-  return rows.map((r) => ({
+  return { total, rows: rows.map((r) => ({
     id: Number(r.id), name: r.name, sku: r.sku, serialised: r.serialised, isRentable: r.is_rentable, tracking: r.tracking === "unit" ? "unit" : "bulk", deposit: r.deposit, units: Number(r.units),
     rates: Object.fromEntries(rates.filter((x) => x.productId === Number(r.id) && x.tier !== "custom").map((x) => [x.tier, { price: x.price, insurancePrice: x.insurancePrice }])),
     custom: rates.filter((x) => x.productId === Number(r.id) && x.tier === "custom").sort((a, b) => a.hours - b.hours).map((x) => ({ hours: x.hours, price: x.price, insurancePrice: x.insurancePrice })),
     taxCategoryId: r.tax_category_id == null ? null : Number(r.tax_category_id), rentTaxCategoryId: r.rent_tax_category_id == null ? null : Number(r.rent_tax_category_id),
     rentTaxInclusive: r.rent_tax_inclusive !== false, insuranceTerms: r.insurance_terms,
     damaged: damaged.filter((d) => Number(d.product_id) === Number(r.id)).map((d) => ({ id: Number(d.id), serial: d.serial_number, status: d.status })),
-  }));
+  })) };
 }
 
 export type CalendarRow = { key: string; label: string; sub: string; bulkTotal: number | null; productId: number; serialId: number | null; bookable: boolean; cells: Array<{ booked: number; overdue: boolean; hold?: boolean; delivery?: boolean; pickup?: boolean; rentals: Array<{ id: number; rentNo: string }> }> };

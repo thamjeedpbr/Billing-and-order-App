@@ -11,6 +11,7 @@ import { CONTACT_LINES, trialBalance } from "../src/lib/services/accounts-report
 import { ledgerStatement } from "../src/lib/services/gl";
 import { partyOptions } from "../src/lib/services/party-options";
 import { partyStatement } from "../src/lib/services/money";
+import { rentalItems } from "../src/lib/services/rental-queries";
 
 /**
  * Screens that must keep working when a business has a lot of data: the trial balance rolls small contact ledgers up
@@ -105,6 +106,15 @@ run("large data: accounts reports, ledger paging, party search", () => {
         expect((await partyOptions(session, "customer", { q: tag })).length).toBe(30); // a page, not all 130
         const pinned = await partyOptions(session, "supplier", { ids: [who], limit: 0 }); // the one on the form, whatever it is
         expect(pinned.map((c) => c.id)).toEqual([who]);
+
+        // rental items & rates: paged, not cut at 60 — 70 rentable products come back across three pages
+        const [unit] = await tx.select({ id: schema.units.id }).from(schema.units).where(eq(schema.units.businessId, bid)).limit(1);
+        await tx.insert(schema.products).values(Array.from({ length: 70 }, (_, i) => ({ businessId: bid, name: `${tag} rent ${String(i).padStart(2, "0")}`, sku: `${tag}R${i}`, unitId: unit!.id, isRentable: true })));
+        const rq = { q: `${tag} rent`, pageSize: 30 };
+        const rp = [await rentalItems(session, { ...rq, page: 1 }), await rentalItems(session, { ...rq, page: 2 }), await rentalItems(session, { ...rq, page: 3 })];
+        expect(rp.map((r) => r.rows.length)).toEqual([30, 30, 10]);
+        expect(rp[0]!.total).toBe(70);
+        expect(new Set(rp.flatMap((r) => r.rows.map((x) => x.id))).size).toBe(70);
 
         throw ROLLBACK;
       });
