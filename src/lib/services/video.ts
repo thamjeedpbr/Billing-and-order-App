@@ -200,10 +200,12 @@ export async function deleteVideo(tx: Tx, session: Session, id: number) {
 
 /** Recent videos for the Video evidence list. */
 export async function recentVideos(db: Tx, session: Session, page = 1) {
+  // only the kinds of record this user may open, in SQL before the page cut (filtering after it made pages come up short)
+  const seen = VIDEO_ENTITIES.filter((e) => { try { assertRecordAccess(session, e); return true; } catch { return false; } });
   const rows = await db.execute<Record<string, unknown>>(sql`select v.*, nullif(trim(concat_ws(' ', u.first_name, u.last_name)), '') as by_name from video_evidence v left join users u on u.id = v.recorded_by
-    where v.business_id = ${session.business!.id} and v.status <> 'deleted' and ${myLocationsSql(session, RECORD_LOCATION)} order by v.recorded_at desc, v.id desc limit 50 offset ${(page - 1) * 50}`);
-  const out = await Promise.all(rows.map(async (r) => ({ ...(await view(r)), entity: r.entity as VideoEntity, entityId: Number(r.entity_id) })));
-  return out.filter((v) => { try { assertRecordAccess(session, v.entity); return true; } catch { return false; } });
+    where v.business_id = ${session.business!.id} and v.status <> 'deleted' and ${myLocationsSql(session, RECORD_LOCATION)}
+      and v.entity in ${seen.length ? seen : ["none"]} order by v.recorded_at desc, v.id desc limit 50 offset ${(page - 1) * 50}`);
+  return Promise.all(rows.map(async (r) => ({ ...(await view(r)), entity: r.entity as VideoEntity, entityId: Number(r.entity_id) })));
 }
 
 /** Housekeeping (`video_housekeep`, daily): uploads that never finished in a day are marked failed. */

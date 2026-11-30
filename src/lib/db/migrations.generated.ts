@@ -1406,6 +1406,16 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "CREATE UNIQUE INDEX \"staff_deduction_optouts_uq\" ON \"staff_deduction_optouts\" USING btree (\"user_id\",\"rule_id\");",
    "INSERT INTO \"deduction_starter_rules\" (\"country_code\",\"key\",\"name\",\"short_name\",\"base_parts\",\"method\",\"employee_pct\",\"employer_pct\",\"slabs\",\"base_min\",\"base_max\",\"rounding\",\"conditions\",\"payable_name\",\"employer_head_name\",\"due_day\",\"on_when_loaded\",\"sort_order\") VALUES\n('IN','in_pf','Provident Fund','PF','{basic,\"named:dearness|da\"}','percent',12,12,'[]',NULL,15000,'nearest','[]','PF payable','PF — business share',15,true,0),\n('IN','in_esi','Employees'' State Insurance','ESI','{basic,all_allowances,overtime,extras}','percent',0.75,3.25,'[]',NULL,NULL,'up','[{\"field\":\"gross\",\"op\":\"lte\",\"value\":21000}]','ESI payable','ESI — business share',15,true,1),\n('IN','in_pt_ka','Professional tax','Prof. tax','{basic,all_allowances,overtime,extras}','slab',0,0,'[{\"from\":0,\"to\":24999.99,\"amount\":0},{\"from\":25000,\"to\":null,\"amount\":200}]',NULL,NULL,'nearest','[]','Professional tax payable',NULL,20,true,2),\n('SA','sa_gosi_saudi','GOSI — Saudi nationals','GOSI','{basic,\"named:hous|hra|accommodation|rent\"}','percent',9.75,11.75,'[]',1500,45000,'none','[{\"field\":\"nationality\",\"op\":\"is\",\"value\":[\"SA\"]}]','GOSI payable','GOSI — business share',15,true,0),\n('SA','sa_gosi_other','GOSI — other nationalities','GOSI','{basic,\"named:hous|hra|accommodation|rent\"}','percent',0,2,'[]',1500,45000,'none','[{\"field\":\"nationality\",\"op\":\"is_not\",\"value\":[\"SA\"]}]','GOSI payable','GOSI — business share',15,true,1),\n('AE','ae_gpssa','GPSSA pension — UAE nationals','GPSSA','{basic,\"named:hous|hra|accommodation|rent\"}','percent',11,12.5,'[]',NULL,NULL,'none','[{\"field\":\"nationality\",\"op\":\"is\",\"value\":[\"AE\"]}]','GPSSA payable','GPSSA — business share',15,false,0)\nON CONFLICT (\"key\") DO NOTHING;"
   ]
+ },
+ {
+  "tag": "0069_variation_scan_indexes",
+  "when": 1796032970532,
+  "hash": "abde4f56bc9241e3dc69e50bc5d9c5211e36d7fc44d5d6fa04dfe8fa1f350e7d",
+  "statements": [
+   "CREATE INDEX \"variations_sku_lower_idx\" ON \"variations\" USING btree (\"business_id\",lower(\"sku\")) WHERE deleted_at is null;",
+   "CREATE INDEX \"variations_sku_stripped_idx\" ON \"variations\" USING btree (\"business_id\",lower(regexp_replace(coalesce(\"sku\", ''), '^0+(?=.)', ''))) WHERE deleted_at is null;",
+   "CREATE INDEX \"variations_barcode_stripped_idx\" ON \"variations\" USING btree (\"business_id\",lower(regexp_replace(coalesce(\"barcode\", ''), '^0+(?=.)', ''))) WHERE deleted_at is null;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

@@ -9,6 +9,7 @@ import { action } from "@/lib/actions";
 import { AppError } from "@/lib/errors";
 import { can, assertServerSession, type Session } from "@/lib/auth/session";
 import { balanceSql } from "./contact-insights";
+import { matchTerm } from "./party-options";
 import { logEvent } from "@/lib/db/log";
 import { myAccountsWhere } from "@/lib/auth/locations";
 
@@ -198,7 +199,8 @@ async function searchLaneCustomers(session: Session, search: string, exclude: nu
       eq(s.contacts.businessId, session.business!.id), isNull(s.contacts.deletedAt), eq(s.contacts.isActive, true),
       sql`${s.contacts.kind} in ('customer', 'both')`, eq(s.contacts.isDefault, false),
       exclude.length ? notInArray(s.contacts.id, exclude) : undefined,
-      search ? sql`(${s.contacts.displayName} ilike ${"%" + search + "%"} or ${s.contacts.mobile} ilike ${"%" + search + "%"})` : undefined,
+      // name, mobile (spaces or not, with or without the country code) or code; `%` and `_` literal (party-options matchTerm)
+      matchTerm(search),
     ))
     .orderBy(asc(s.contacts.displayName)).limit(50);
 }

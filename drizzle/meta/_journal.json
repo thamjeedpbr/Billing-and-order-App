@@ -484,6 +484,13 @@
       "when": 1796004597399,
       "tag": "0068_hr_deduction_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1796032970532,
+      "tag": "0069_variation_scan_indexes",
+      "breakpoints": true
     }
   ]
 }
