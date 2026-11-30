@@ -13,6 +13,7 @@ import { partyOptions } from "../src/lib/services/party-options";
 import { partyStatement } from "../src/lib/services/money";
 import { contactLedger } from "../src/lib/services/ledger";
 import { rentalItems } from "../src/lib/services/rental-queries";
+import { paymentAccountStatement } from "../src/lib/services/account-statement";
 
 /**
  * Screens that must keep working when a business has a lot of data: the trial balance rolls small contact ledgers up
@@ -120,6 +121,11 @@ run("large data: accounts reports, ledger paging, party search", () => {
         expect(aAll.rows.length).toBe(18);
         expect(ap.map((x) => [x.total, x.opening, x.closing, x.totalDebit, x.totalCredit])).toEqual([0, 1].map(() => [18, aAll.opening, aAll.closing, aAll.totalDebit, aAll.totalCredit]));
         expect([...ap[0]!.rows, ...ap[1]!.rows]).toEqual(aAll.rows);
+        // the account page: newest first, pages of 7 counted from the latest entry back
+        const aw = await paymentAccountStatement(session, acct!.id, range);
+        const an = await Promise.all([1, 2, 3].map((n) => paymentAccountStatement(session, acct!.id, { ...range, page: { page: n, size: 7, newest: true } })));
+        expect(an.reverse().flatMap((x) => x.rows)).toEqual(aw.rows);
+        expect(an.every((x) => x.total === 18 && x.closing === aw.closing && x.opening === aw.opening)).toBe(true);
 
         // expense head paged in SQL: 130 expenses in the window, 5 before; pages of 100 = all of them with the running total
         const [cat] = await tx.insert(schema.expenseCategories).values({ businessId: bid, name: `${tag} rent` }).returning({ id: schema.expenseCategories.id });

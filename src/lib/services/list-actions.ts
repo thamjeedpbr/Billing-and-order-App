@@ -97,3 +97,11 @@ export async function rentalItemsPage(q: { q?: string; all?: boolean }, page: nu
   const { rentalItems } = await import("./rental-queries");
   return rentalItems(s, { q: q.q, all: !!q.all, page, pageSize: PAGE_SIZE });
 }
+
+/** /payments/accounts/[id]: the account's statement, newest first, a page at a time (balances as of each entry). */
+export async function accountStatementPage(id: number, range: { from?: string; to?: string }, page: number) {
+  const s = await requirePermission("account.view");
+  const { paymentAccountStatement } = await import("./account-statement");
+  const st = await paymentAccountStatement(s, id, { from: range.from, to: range.to, page: { page, size: PAGE_SIZE, newest: true } });
+  return { rows: [...st.rows].reverse(), total: st.total };
+}

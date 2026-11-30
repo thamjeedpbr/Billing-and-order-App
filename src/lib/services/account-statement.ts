@@ -28,8 +28,8 @@ export type AccountStatementRow = {
   balance: string;
 };
 
-/** In SQL, one page of an account statement: `page` from the oldest entry, `last` = the latest n. */
-export type AccountPageAsk = { page: number; size: number } | { last: number };
+/** In SQL, one page of an account statement: `page` from the oldest entry (`newest`: from the latest back), `last` = the latest n. */
+export type AccountPageAsk = { page: number; size: number; newest?: boolean } | { last: number };
 
 /**
  * An account's statement for the period. With `page` only that page of entries comes back (balances as of each),
@@ -136,7 +136,7 @@ async function accountPage(db: Awaited<ReturnType<typeof getDb>>, accountId: num
   const size = "last" in ask ? clamp(ask.last, 1000) : clamp(ask.size, 1000);
   const page = "last" in ask
     ? sql`select * from w order by n desc limit ${size}`
-    : sql`select * from w order by n limit ${size} offset ${(clamp(ask.page, 1_000_000) - 1) * size}`;
+    : sql`select * from w order by n ${ask.newest ? sql`desc` : sql``} limit ${size} offset ${(clamp(ask.page, 1_000_000) - 1) * size}`;
   const head = await db.execute<{ id: number | null; run: string | null; total: number; before: string; sum: string; tin: string; tout: string }>(sql`
     with x as materialized (
       select p.id, p.paid_at, case when p.direction = 'in' then p.amount else -p.amount end as amt, row_number() over (order by p.paid_at, p.id) as n
