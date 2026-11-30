@@ -17,7 +17,8 @@ import { paymentAccountStatement } from "../src/lib/services/account-statement";
 import { localDay } from "../src/lib/dates";
 import { listExpenses } from "../src/lib/services/expenses";
 import { contactStatementPage, contactStatementRows } from "../src/lib/services/list-actions";
-import { posCatalog, posItemsAction, searchCustomersAction } from "../src/lib/services/sales";
+import { parkedSales, posCatalog, posItemsAction, searchCustomersAction } from "../src/lib/services/sales";
+import { openPartRequests } from "../src/lib/services/repair-extras";
 import { pendingOrders } from "../src/lib/services/sales-orders";
 
 /**
@@ -230,6 +231,27 @@ run("large data: accounts reports, ledger paging, party search", () => {
         expect(await farIds(`555 ${d7}`)).toEqual([far!.id]);
         expect(await farIds(`${tag} pos 0000`)).toContain(far!.id);
         expect(await farIds(`PO${stamp}-10_`)).toEqual([]);
+
+        // POS bills kept for later: the newest 30 load, each carrying how many are kept in all; a search finds an older one
+        const parkedBefore = (await parkedSales(session, loc!.id))[0]?.total ?? 0;
+        const kept = await tx.insert(schema.documents).values(Array.from({ length: 33 }, (_, i) => ({ publicId: `pk${stamp}${i}`, businessId: bid, locationId: loc!.id, type: "sale", status: "draft", docDate: new Date(), createdBy: admin.id, grandTotal: "10", contactId: i === 0 ? spaced!.id : null }))).returning({ id: schema.documents.id });
+        const parkedNow = await parkedSales(session, loc!.id);
+        expect(parkedNow.length).toBe(30);
+        expect(parkedNow.every((p) => p.total === parkedBefore + 33)).toBe(true);
+        expect(parkedNow.some((p) => p.id === kept[0]!.id)).toBe(false); // the oldest is past the 30
+        expect((await parkedSales(session, loc!.id, `${tag} 100%`)).map((p) => p.id)).toEqual([kept[0]!.id]);
+        expect((await parkedSales(session, loc!.id, `555${d7}`)).map((p) => p.id)).toEqual([kept[0]!.id]);
+
+        // Parts to order: the list stops at its cap; the count and the shopping list cover every open part
+        const [job] = await tx.insert(schema.repairJobs).values({ businessId: bid, locationId: loc!.id, jobNo: `RJ${stamp}`, contactId: spaced!.id, publicToken: `rj${stamp}`, createdBy: admin.id }).returning({ id: schema.repairJobs.id });
+        const rs = { ...session, business: { ...business, enabledModules: { ...(business.enabledModules ?? {}), repair: true } } } as Session;
+        const partsBefore = await openPartRequests(tx, rs, 1_000_000);
+        await tx.insert(schema.repairPartRequests).values(Array.from({ length: 7 }, (_, i) => ({ businessId: bid, jobId: job!.id, name: `${tag} screen`, quantity: 2, requestedBy: admin.id, status: i < 6 ? "requested" as const : "ordered" as const })));
+        const cut = await openPartRequests(tx, rs, 3);
+        expect(cut.rows.length).toBe(3);
+        expect(cut.total).toBe(partsBefore.total + 7);
+        expect(cut.shopping.find((x) => x.name === `${tag} screen`)?.qty).toBe(12); // six still to order, two each
+        expect((await openPartRequests(tx, session, 3)).total).toBe(0); // without the repair module nothing shows
 
         throw ROLLBACK;
       });

@@ -7,7 +7,7 @@ import { PART_REQUEST_STATUSES, type RepairPickup } from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
 import { can, type Session } from "@/lib/auth/session";
 import type { Tx } from "./stock";
-import { lockJob, assertJobOpen, logJobEvent, changeStatus, canMove, canSeeJob } from "./repair";
+import { lockJob, assertJobOpen, logJobEvent, changeStatus, canMove, repairScopeSql } from "./repair";
 
 /**
  * Repair extras (docs/30 §2, slice E): technician time log, parts to order and pickup & drop. Each writes a line on the
@@ -120,15 +120,27 @@ export async function jobPartRequests(tx: Tx, session: Session, jobIdIn: number)
     .where(and(eq(s.repairPartRequests.businessId, session.business!.id), eq(s.repairPartRequests.jobId, jobIdIn))).orderBy(asc(s.repairPartRequests.id));
 }
 
-/** Every part still to come, across the shop's open jobs (the Parts to order list), oldest first. */
-export async function openPartRequests(tx: Tx, session: Session) {
+/** Parts to order the list shows at once (oldest first); the count and the shopping list cover every one. */
+const OPEN_PARTS_MAX = 500;
+
+/** Every part still to come, across the shop's open jobs this user may see (the Parts to order list), oldest first.
+ *  The rows stop at `max`; `total` and `shopping` (quantity still to order per part name) cover all of them. */
+export async function openPartRequests(tx: Tx, session: Session, max = OPEN_PARTS_MAX) {
   const bid = session.business!.id;
-  const rows = await tx.select({ id: s.repairPartRequests.id, jobId: s.repairJobs.id, jobNo: s.repairJobs.jobNo, brand: s.repairJobs.brand, model: s.repairJobs.model, locationId: s.repairJobs.locationId, technicianId: s.repairJobs.technicianId, createdBy: s.repairJobs.createdBy,
-    name: s.repairPartRequests.name, quantity: s.repairPartRequests.quantity, supplier: s.repairPartRequests.supplier, note: s.repairPartRequests.note, status: s.repairPartRequests.status, createdAt: s.repairPartRequests.createdAt, by: s.users.firstName })
-    .from(s.repairPartRequests).innerJoin(s.repairJobs, eq(s.repairJobs.id, s.repairPartRequests.jobId)).leftJoin(s.users, eq(s.users.id, s.repairPartRequests.requestedBy))
-    .where(and(eq(s.repairPartRequests.businessId, bid), inArray(s.repairPartRequests.status, ["requested", "ordered"]), isNull(s.repairJobs.deletedAt), ne(s.repairJobs.status, "cancelled")))
-    .orderBy(asc(s.repairPartRequests.createdAt)).limit(500);
-  return rows.filter((r) => canSeeJob(session, r));
+  const where = and(eq(s.repairPartRequests.businessId, bid), inArray(s.repairPartRequests.status, ["requested", "ordered"]), isNull(s.repairJobs.deletedAt), ne(s.repairJobs.status, "cancelled"),
+    // the same jobs the repair list shows this user (location, technician scope), before the limit
+    sql`exists (select 1 from repair_jobs j where j.id = ${s.repairJobs.id} and ${repairScopeSql(session)})`);
+  const [rows, shopping] = await Promise.all([
+    tx.select({ id: s.repairPartRequests.id, jobId: s.repairJobs.id, jobNo: s.repairJobs.jobNo, brand: s.repairJobs.brand, model: s.repairJobs.model,
+      name: s.repairPartRequests.name, quantity: s.repairPartRequests.quantity, supplier: s.repairPartRequests.supplier, note: s.repairPartRequests.note, status: s.repairPartRequests.status, createdAt: s.repairPartRequests.createdAt, by: s.users.firstName,
+      total: sql<number>`(count(*) over ())::int` })
+      .from(s.repairPartRequests).innerJoin(s.repairJobs, eq(s.repairJobs.id, s.repairPartRequests.jobId)).leftJoin(s.users, eq(s.users.id, s.repairPartRequests.requestedBy))
+      .where(where).orderBy(asc(s.repairPartRequests.createdAt), asc(s.repairPartRequests.id)).limit(max),
+    tx.select({ name: s.repairPartRequests.name, qty: sql<number>`sum(${s.repairPartRequests.quantity})::int` })
+      .from(s.repairPartRequests).innerJoin(s.repairJobs, eq(s.repairJobs.id, s.repairPartRequests.jobId))
+      .where(and(where, eq(s.repairPartRequests.status, "requested"))).groupBy(s.repairPartRequests.name).orderBy(asc(s.repairPartRequests.name)),
+  ]);
+  return { rows, total: rows[0]?.total ?? 0, shopping };
 }
 
 // ───────────────────────────── pickup & drop ─────────────────────────────
