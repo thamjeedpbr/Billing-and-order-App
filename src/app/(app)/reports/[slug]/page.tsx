@@ -9,6 +9,7 @@ import type { ReportDef, ReportFilters } from "@/lib/reports/types";
 import { Keyed, LinkButton, PageHeader, StatsSkeleton, TableSkeleton } from "@/components/ui";
 import { ReportToolbar, ReportViewTabs } from "@/components/reports/ReportToolbar";
 import { ReportSheet } from "@/components/reports/ReportTable";
+import { ReportPdfButton } from "@/components/reports/ReportPdfButton";
 import { fmtDate } from "@/lib/format";
 import { linker, type SPRec } from "@/lib/list-params";
 
@@ -48,7 +49,8 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
         actions={<>
           <Keyed k="P" label="print"><LinkButton href={`/print/reports/${slug}${q}`} target="_blank" prefetch={false} hotkey="P">Print</LinkButton></Keyed>
           {canExport && <Keyed k="X" label="export CSV"><LinkButton href={`/reports/${slug}/export${q}`} prefetch={false} hotkey="X">Export CSV</LinkButton></Keyed>}
-          {report.download && canExport && <Keyed k="D" label={report.download.label.toLowerCase()}><LinkButton href={`/reports/${slug}/download${q}`} prefetch={false} hotkey="D">{report.download.label}</LinkButton></Keyed>}
+          {report.pdf && canExport && <Keyed k="D" label="download PDF"><ReportPdfButton slug={slug} qs={qs} /></Keyed>}
+          {report.download && !report.pdf && canExport && <Keyed k="D" label={report.download.label.toLowerCase()}><LinkButton href={`/reports/${slug}/download${q}`} prefetch={false} hotkey="D">{report.download.label}</LinkButton></Keyed>}
           {report.links?.filter((l) => linkOk(session, l)).map((l) => <LinkButton key={l.href} href={l.href}>{l.label}</LinkButton>)}
         </>} />
       {report.views && <ReportViewTabs views={report.views} value={f.view} href={href} />}

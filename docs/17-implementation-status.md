@@ -442,3 +442,9 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Contact statement: Investment return · IVT (capital), Investment profit — IVT, Investment return paid — IVT · capital + profit, in that order.
 - Investor page shows only investment things (Money, Deals, Investment history); contact page Investment tab only for contacts with an investment.
 - Test: `tests/investment-payout.test.ts`.
+
+## Investments: item-wise investment statement, 2026-11-30 — modules/investments.md
+- Investor picker on the report: type a name or part of the phone (`ParamDef.search`, `SearchPick`).
+- Statement tab: Items column. New Items tab: each item of their deals under a heading per deal, with their money, sold, left, profit and their share (`investorItems`, `dealItemWords`).
+- Download PDF (key D) for reports with a `pdf` hook; the investment statement is the first.
+- Test: `tests/investment-items.test.ts`.
