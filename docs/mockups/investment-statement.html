@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Investment statement — item wise, investor search, PDF (mock-up)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --chrome: #0B3D91; --chrome-2: #124AA6;
+    --money: #1A5FE0; --money-soft: #E8F0FD;
+    --stop: #C62828;
+    --ink: #121C2E; --ink-2: #4B5872; --ink-3: #7A869C;
+    --floor: #EEF3FA; --paper: #FFFFFF; --rule: #D5DEEA; --rule-soft: #E6ECF5; --well: #F4F7FC;
+    --r-ctl: 8px; --r-panel: 10px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #d8e0ec; font-family: "IBM Plex Sans", system-ui, sans-serif; color: var(--ink); font-size: 14px; line-height: 1.4; font-feature-settings: "tnum"; -webkit-font-smoothing: antialiased; }
+  .note { max-width: 1280px; margin: 28px auto 10px; color: var(--ink-2); font-size: 14px; }
+  .note b { color: var(--ink); }
+  .screen { width: 1280px; margin: 0 auto 48px; background: var(--floor); border-radius: 6px; overflow: hidden; box-shadow: 0 10px 30px rgba(11,61,145,.15); }
+  .top { height: 48px; background: var(--chrome); color: #fff; display: flex; align-items: center; padding: 0 18px; gap: 12px; }
+  .mark { width: 30px; height: 30px; border-radius: 7px; background: #fff; color: var(--chrome); display: grid; place-items: center; font-weight: 700; }
+  .top .biz b { display: block; font-size: 14px; } .top .biz span { font-size: 12px; opacity: .75; }
+  .top .sp { flex: 1; }
+  .top .act { height: 34px; padding: 0 12px; border-radius: var(--r-ctl); background: var(--chrome-2); display: flex; align-items: center; font-weight: 600; font-size: 13px; }
+  main { padding: 14px 20px 20px; }
+  .head { display: flex; align-items: flex-start; gap: 12px; }
+  .head h1 { margin: 0; font-size: 20px; font-weight: 600; }
+  .head .sub { color: var(--ink-2); font-size: 13px; margin-top: 2px; }
+  .head .sp { flex: 1; }
+  .btn { height: 36px; padding: 0 14px; border-radius: var(--r-ctl); border: 1px solid var(--rule); background: var(--paper); font: inherit; font-weight: 600; font-size: 13px; display: inline-flex; align-items: center; gap: 7px; color: var(--ink); }
+  .btn.m { background: var(--money); border-color: var(--money); color: #fff; }
+  .kbd { font-size: 11px; border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; opacity: .6; font-weight: 500; }
+  .bar { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: var(--paper); border: 1px solid var(--rule); border-radius: var(--r-panel); padding: 8px; }
+  .seg { display: inline-flex; border: 1px solid var(--rule); border-radius: var(--r-ctl); overflow: hidden; }
+  .seg span { padding: 7px 11px; font-size: 13px; border-right: 1px solid var(--rule-soft); color: var(--ink-2); }
+  .seg span:last-child { border-right: 0; }
+  .seg .on { background: var(--money-soft); color: var(--money); font-weight: 600; }
+  .date { height: 34px; border: 1px solid var(--rule); border-radius: var(--r-ctl); padding: 0 10px; display: inline-flex; align-items: center; font-size: 13px; }
+  .to { font-size: 12px; color: var(--ink-3); }
+  /* the investor picker: one box that searches name or phone */
+  .pick { position: relative; }
+  .pick .box { width: 300px; height: 36px; border: 2px solid var(--money); border-radius: var(--r-ctl); display: flex; align-items: center; gap: 8px; padding: 0 10px; background: #fff; }
+  .pick .box svg { flex: none; color: var(--ink-3); }
+  .pick .box .typed { font-size: 14px; }
+  .pick .box .caret { width: 1px; height: 18px; background: var(--ink); margin-left: -6px; }
+  .pick .list { position: absolute; top: 40px; left: 0; width: 340px; background: #fff; border: 1px solid var(--rule); border-radius: var(--r-panel); box-shadow: 0 16px 36px rgba(11,61,145,.22); padding: 4px; z-index: 5; }
+  .pick .opt { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 6px; }
+  .pick .opt.hi { background: var(--money-soft); }
+  .av { width: 30px; height: 30px; border-radius: 50%; background: var(--well); color: var(--chrome); font-weight: 700; font-size: 12px; display: grid; place-items: center; flex: none; }
+  .pick .opt b { display: block; font-weight: 600; font-size: 13.5px; }
+  .pick .opt small { color: var(--ink-2); font-size: 12px; }
+  .pick .opt mark { background: none; color: var(--money); font-weight: 700; }
+  .pick .opt .r { margin-left: auto; text-align: right; font-size: 12px; color: var(--ink-2); }
+  .pick .foot { border-top: 1px solid var(--rule-soft); margin-top: 4px; padding: 6px 8px 2px; font-size: 12px; color: var(--ink-3); }
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--rule); margin-top: 14px; }
+  .tabs span { padding: 7px 12px 9px; font-size: 13.5px; color: var(--ink-2); font-weight: 500; border-bottom: 2px solid transparent; margin-bottom: -1px; display: flex; gap: 6px; align-items: center; }
+  .tabs .on { color: var(--money); border-color: var(--money); font-weight: 600; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 12px; }
+  .kpi { background: var(--paper); border: 1px solid var(--rule); border-radius: var(--r-panel); padding: 10px 12px; }
+  .kpi .l { font-size: 12.5px; color: var(--ink-2); }
+  .kpi .v { font-size: 20px; font-weight: 600; margin-top: 2px; }
+  .kpi.blue .v { color: var(--money); }
+  .kpi .h { font-size: 12px; color: var(--ink-3); margin-top: 1px; }
+  .grid { margin-top: 12px; background: var(--paper); border: 1px solid var(--rule); border-radius: var(--r-panel); overflow: hidden; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 12.5px; color: var(--ink-2); font-weight: 600; background: var(--well); padding: 7px 10px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+  td { padding: 7px 10px; border-bottom: 1px solid var(--rule-soft); font-size: 13.5px; }
+  .n { text-align: right; white-space: nowrap; }
+  /* the one memorable thing: a deal reads as a heading over its items */
+  tr.deal td { background: var(--money-soft); border-bottom: 1px solid #cfdcf5; padding-top: 8px; padding-bottom: 8px; }
+  tr.deal .dno { font-weight: 700; color: var(--chrome); }
+  tr.deal .meta { color: var(--ink-2); font-size: 12.5px; margin-left: 8px; }
+  tr.deal .pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11.5px; font-weight: 600; background: var(--money); color: #fff; margin-left: 8px; }
+  tr.deal .pill.done { background: #fff; color: var(--ink-2); border: 1px solid var(--rule); }
+  tr.item td:first-child { padding-left: 26px; }
+  tr.item .sku { color: var(--ink-3); font-size: 12px; }
+  tr.sub td { font-weight: 600; background: #fafcff; }
+  tr.total td { font-weight: 700; background: var(--well); border-bottom: 0; }
+  .soft { color: var(--ink-3); }
+  .foot-note { padding: 8px 12px; font-size: 12.5px; color: var(--ink-2); border-top: 1px solid var(--rule-soft); }
+  .tag { display: inline-block; padding: 0 6px; border-radius: 4px; background: var(--money-soft); color: var(--money); font-size: 12px; font-weight: 600; }
+  /* PDF page */
+  .paperwrap { width: 1280px; margin: 0 auto 60px; display: flex; gap: 28px; align-items: flex-start; }
+  .a4 { width: 620px; min-height: 877px; background: #fff; box-shadow: 0 10px 30px rgba(0,0,0,.18); padding: 34px 32px; font-size: 10.5px; color: #000; font-family: Helvetica, Arial, sans-serif; }
+  .a4 .c { text-align: center; } .a4 h2 { font-size: 13px; margin: 0; } .a4 .addr { font-size: 10px; margin-top: 2px; }
+  .a4 .ttl { margin-top: 12px; font-weight: 700; font-size: 11.5px; text-align: center; }
+  .a4 .who { display: flex; justify-content: space-between; margin-top: 10px; border-top: 1px solid #000; border-bottom: 1px solid #000; padding: 5px 0; }
+  .a4 .sum { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid #000; margin-top: 8px; }
+  .a4 .sum div { padding: 5px 6px; border-right: 1px solid #000; } .a4 .sum div:last-child { border-right: 0; }
+  .a4 .sum b { display: block; font-size: 11.5px; }
+  .a4 h3 { font-size: 11px; margin: 14px 0 4px; }
+  .a4 table { border: 1px solid #000; }
+  .a4 th, .a4 td { border: 1px solid #000; padding: 3px 4px; font-size: 9.5px; background: none; color: #000; }
+  .a4 th { font-weight: 700; }
+  .a4 tr.deal td { background: #eef2f8; font-weight: 700; }
+  .a4 .end { margin-top: 18px; display: flex; justify-content: space-between; font-size: 9.5px; color: #333; }
+  .side { flex: 1; color: var(--ink-2); font-size: 14px; padding-top: 6px; }
+  .side h4 { color: var(--ink); margin: 0 0 6px; font-size: 15px; }
+  .side ul { padding-left: 18px; margin: 0 0 16px; } .side li { margin-bottom: 5px; }
+</style>
+</head>
+<body>
+
+<p class="note"><b>1 · Reports › Investment statement, Items tab.</b> The investor box searches name or phone as you type; the period buttons keep "Pick dates" for any from–to. Items lists every item in each of their deals, with their part of the money and the profit.</p>
+<div class="screen">
+  <div class="top"><div class="mark">D</div><div class="biz"><b>Demo Chicken Stall</b><span>Kakkanad stall</span></div><div class="sp"></div><div class="act">Actions</div><div class="mark" style="border-radius:50%;width:28px;height:28px;font-size:12px">O</div></div>
+  <main>
+    <div class="head">
+      <div><h1>Investment statement</h1><div class="sub">Ravi Investor · +91 90000 11111 · 01/11/2026 – 30/11/2026</div></div>
+      <div class="sp"></div>
+      <button class="btn">Print <span class="kbd">P</span></button>
+      <button class="btn">Export CSV <span class="kbd">X</span></button>
+      <button class="btn m">Download PDF <span class="kbd">D</span></button>
+    </div>
+
+    <div class="bar">
+      <div class="pick">
+        <div class="box"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="typed">9000</span><span class="caret"></span></div>
+        <div class="list">
+          <div class="opt hi"><div class="av">RI</div><div><b>Ravi Investor</b><small>+91 <mark>9000</mark>0 11111</small></div><div class="r">₹2,500.00<br>with us</div></div>
+          <div class="opt"><div class="av">SK</div><div><b>Sameer K</b><small>+91 <mark>9000</mark>2 44310</small></div><div class="r">₹12,000.00<br>with us</div></div>
+          <div class="opt"><div class="av">AN</div><div><b>Anitha N</b><small>+91 <mark>9000</mark>5 90021 · paused</small></div><div class="r">₹0.00<br>with us</div></div>
+          <div class="foot">↑ ↓ to move · Enter to open · Esc to close</div>
+        </div>
+      </div>
+      <div class="seg"><span>Last month</span><span>This month</span><span>Quarter</span><span>This FY</span><span>All time</span><span class="on">Pick dates</span></div>
+      <span class="date">01/11/2026</span><span class="to">to</span><span class="date">30/11/2026</span>
+      <button class="btn">Show</button>
+    </div>
+
+    <div class="tabs"><span><span class="kbd">1</span>Statement</span><span class="on"><span class="kbd">2</span>Items</span><span><span class="kbd">3</span>Their deals</span></div>
+
+    <div class="kpis">
+      <div class="kpi blue"><div class="l">Money with us</div><div class="v">₹2,500.00</div><div class="h">₹500.00 free to spend</div></div>
+      <div class="kpi"><div class="l">In deals</div><div class="v">₹2,000.00</div><div class="h">1 open deal</div></div>
+      <div class="kpi"><div class="l">Items bought with their money</div><div class="v">2 items</div><div class="h">in 2 deals this period</div></div>
+      <div class="kpi"><div class="l">Their profit</div><div class="v">₹56.00</div><div class="h">₹8.00 paid · ₹48.00 so far</div></div>
+    </div>
+
+    <div class="grid">
+      <table>
+        <thead><tr><th>Item</th><th class="n">Bought</th><th class="n">Rate</th><th class="n">Item cost</th><th class="n">Their money</th><th class="n">Sold</th><th class="n">Left</th><th class="n">Sales</th><th class="n">Profit</th><th class="n">Their share</th></tr></thead>
+        <tbody>
+          <tr class="deal"><td colspan="10"><span class="dno">IVT-26-0001</span><span class="meta">PUR-26-0001 · Lulu Wholesale · 30/11/2026 · their ₹2,000.00 = 66.67% at 40% of profit</span><span class="pill">In stock</span></td></tr>
+          <tr class="item"><td>Milk <span class="sku">MILK1 · pcs</span></td><td class="n">100</td><td class="n">₹30.00</td><td class="n">₹3,000.00</td><td class="n">₹2,000.00</td><td class="n">12</td><td class="n">88</td><td class="n">₹480.00</td><td class="n">₹120.00</td><td class="n">₹32.00</td></tr>
+          <tr class="deal"><td colspan="10"><span class="dno">IVT-26-0002</span><span class="meta">PUR-26-0002 · Lulu Wholesale · 30/11/2026 · their ₹1,000.00 = 100% at 40% of profit</span><span class="pill done">Settled · paid out ₹1,008.00</span></td></tr>
+          <tr class="item"><td>Milk <span class="sku">MILK1 · pcs</span></td><td class="n">50</td><td class="n">₹20.00</td><td class="n">₹1,000.00</td><td class="n">₹1,000.00</td><td class="n">2</td><td class="n soft">shop's</td><td class="n">₹60.00</td><td class="n">₹20.00</td><td class="n">₹8.00</td></tr>
+          <tr class="total"><td>Total · 2 deals</td><td class="n">150</td><td></td><td class="n">₹4,000.00</td><td class="n">₹3,000.00</td><td class="n">14</td><td class="n">88</td><td class="n">₹540.00</td><td class="n">₹140.00</td><td class="n">₹40.00</td></tr>
+        </tbody>
+      </table>
+      <div class="foot-note">Their money on an item = its cost × their stake in the deal. Their share = the item's profit × stake × their %. A settled deal counts what sold up to settlement; what's left after that is the shop's.</div>
+    </div>
+  </main>
+</div>
+
+<p class="note"><b>2 · Statement tab.</b> Each "Put into a deal" line names the items it bought, so the money is never just "PUR-26-0001".</p>
+<div class="screen">
+  <main>
+    <div class="grid" style="margin-top:0">
+      <table>
+        <thead><tr><th>When</th><th>What</th><th>Deal</th><th>Items</th><th class="n">Amount</th><th class="n">Locked after</th><th class="n">In deals after</th><th>Note</th></tr></thead>
+        <tbody>
+          <tr><td>30/11/2026, 04:56 pm</td><td>Locked</td><td></td><td class="soft">—</td><td class="n">₹2,000.00</td><td class="n">₹2,000.00</td><td class="n">₹0.00</td><td></td></tr>
+          <tr><td>30/11/2026, 04:57 pm</td><td>Put into a deal</td><td><span class="tag">IVT-26-0001</span></td><td>Milk 100 pcs @ ₹30.00 <span class="soft">· PUR-26-0001</span></td><td class="n">₹2,000.00</td><td class="n">₹0.00</td><td class="n">₹2,000.00</td><td></td></tr>
+          <tr><td>30/11/2026, 05:06 pm</td><td>Put into a deal</td><td><span class="tag">IVT-26-0002</span></td><td>Milk 50 pcs @ ₹20.00 <span class="soft">· PUR-26-0002</span></td><td class="n">₹1,000.00</td><td class="n">₹0.00</td><td class="n">₹3,000.00</td><td></td></tr>
+          <tr><td>30/11/2026, 06:07 pm</td><td>Money back</td><td><span class="tag">IVT-26-0002</span></td><td>Milk 50 pcs</td><td class="n">₹1,000.00</td><td class="n">₹0.00</td><td class="n">₹2,000.00</td><td>IVT-26-0002 settled</td></tr>
+          <tr><td>30/11/2026, 06:07 pm</td><td>Profit</td><td><span class="tag">IVT-26-0002</span></td><td>Milk 50 pcs</td><td class="n">₹8.00</td><td class="n">₹0.00</td><td class="n">₹2,000.00</td><td></td></tr>
+          <tr><td>30/11/2026, 06:07 pm</td><td>Paid to them</td><td><span class="tag">IVT-26-0002</span></td><td class="soft">—</td><td class="n">₹1,008.00</td><td class="n">₹0.00</td><td class="n">₹2,000.00</td><td>capital 1000.00 + profit 8.00</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+</div>
+
+<p class="note"><b>3 · Download PDF.</b> A4, the same plain ruled style as the contact's ledger PDF: the investor and period, the four figures, items by deal, then every movement.</p>
+<div class="paperwrap">
+  <div class="a4">
+    <div class="c"><h2>DEMO CHICKEN STALL</h2><div class="addr">Kakkanad, Kochi</div></div>
+    <div class="ttl">Investment Statement &nbsp; RAVI INVESTOR &nbsp; From : 01/Nov/2026 &nbsp;To : 30/Nov/2026</div>
+    <div class="who"><span>Ravi Investor · +91 9000011111</span><span>Printed 30/11/2026</span></div>
+    <div class="sum"><div>Money with us<b>2,500.00</b></div><div>In deals<b>2,000.00</b></div><div>Free<b>500.00</b></div><div>Their profit<b>56.00</b></div></div>
+    <h3>Items by deal</h3>
+    <table>
+      <thead><tr><th>Item</th><th>Bought</th><th>Rate</th><th>Their money</th><th>Sold</th><th>Left</th><th>Sales</th><th>Profit</th><th>Their share</th></tr></thead>
+      <tbody>
+        <tr class="deal"><td colspan="9">IVT-26-0001 · PUR-26-0001 · Lulu Wholesale · 30/11/2026 · 66.67% at 40% · In stock</td></tr>
+        <tr><td>Milk</td><td class="n">100</td><td class="n">30.00</td><td class="n">2,000.00</td><td class="n">12</td><td class="n">88</td><td class="n">480.00</td><td class="n">120.00</td><td class="n">32.00</td></tr>
+        <tr class="deal"><td colspan="9">IVT-26-0002 · PUR-26-0002 · Lulu Wholesale · 30/11/2026 · 100% at 40% · Settled</td></tr>
+        <tr><td>Milk</td><td class="n">50</td><td class="n">20.00</td><td class="n">1,000.00</td><td class="n">2</td><td class="n">—</td><td class="n">60.00</td><td class="n">20.00</td><td class="n">8.00</td></tr>
+        <tr><td><b>Total</b></td><td class="n"><b>150</b></td><td></td><td class="n"><b>3,000.00</b></td><td class="n"><b>14</b></td><td class="n"><b>88</b></td><td class="n"><b>540.00</b></td><td class="n"><b>140.00</b></td><td class="n"><b>40.00</b></td></tr>
+      </tbody>
+    </table>
+    <h3>Movements</h3>
+    <table>
+      <thead><tr><th>Date</th><th>What</th><th>Deal</th><th>Items</th><th>Amount</th><th>Locked</th><th>In deals</th></tr></thead>
+      <tbody>
+        <tr><td>30/11/2026</td><td>Locked</td><td></td><td></td><td class="n">2,000.00</td><td class="n">2,000.00</td><td class="n">0.00</td></tr>
+        <tr><td>30/11/2026</td><td>Put into a deal</td><td>IVT-26-0001</td><td>Milk 100 @ 30.00</td><td class="n">2,000.00</td><td class="n">0.00</td><td class="n">2,000.00</td></tr>
+        <tr><td>30/11/2026</td><td>Put into a deal</td><td>IVT-26-0002</td><td>Milk 50 @ 20.00</td><td class="n">1,000.00</td><td class="n">0.00</td><td class="n">3,000.00</td></tr>
+        <tr><td>30/11/2026</td><td>Money back</td><td>IVT-26-0002</td><td>Milk 50</td><td class="n">1,000.00</td><td class="n">0.00</td><td class="n">2,000.00</td></tr>
+        <tr><td>30/11/2026</td><td>Profit</td><td>IVT-26-0002</td><td>Milk 50</td><td class="n">8.00</td><td class="n">0.00</td><td class="n">2,000.00</td></tr>
+        <tr><td>30/11/2026</td><td>Paid to them</td><td>IVT-26-0002</td><td></td><td class="n">1,008.00</td><td class="n">0.00</td><td class="n">2,000.00</td></tr>
+      </tbody>
+    </table>
+    <div class="end"><span>Amounts in INR</span><span>Page 1 of 1</span></div>
+  </div>
+  <div class="side">
+    <h4>What changes</h4>
+    <ul>
+      <li><b>Investor box</b>: type a name or any part of a phone number; arrow keys and Enter pick. Replaces the plain dropdown.</li>
+      <li><b>Items tab</b> (new): each deal as a blue heading, its items under it, with their part of the money and profit.</li>
+      <li><b>Statement tab</b>: a new Items column on each line.</li>
+      <li><b>Download PDF</b> (key D): the page above, for the period shown. Print and Export CSV stay.</li>
+      <li><b>Custom dates</b>: already there as "Pick dates"; nothing new.</li>
+    </ul>
+    <h4>Left as it is</h4>
+    <ul><li>Their deals tab, the four figures at the top, permissions (profit columns still hide without the profit key).</li></ul>
+  </div>
+</div>
+</body>
+</html>

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Button, Input, Kbd, Keyed, SearchBox, Segmented, Select, Toolbar } from "@/components/ui";
 import { AutoSubmitForm } from "./AutoSubmitForm";
+import { SearchPick } from "./SearchPick";
 import { RANGE_LABELS } from "@/lib/reports/range";
 import type { ParamDef, RangeKey, ReportDef, ReportFilters, ReportView } from "@/lib/reports/types";
 
@@ -48,7 +49,9 @@ export function ReportToolbar({ report, f, locations, params, href }: {
             {locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
           </Select>
         )}
-        {shown.map((p) => (
+        {shown.map((p) => p.search ? (
+          <SearchPick key={p.key} name={p.key} label={p.label} placeholder={p.any ?? `Search ${p.label.toLowerCase()}`} options={p.options} value={f.params[p.key] ?? ""} />
+        ) : (
           <Select key={p.key} name={p.key} defaultValue={f.params[p.key] ?? ""} className="!w-44" aria-label={p.label}>
             {p.any !== undefined && <option value="">{p.any}</option>}
             {p.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}

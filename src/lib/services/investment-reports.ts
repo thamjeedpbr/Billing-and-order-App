@@ -180,4 +180,84 @@ export async function investorStatement(db: Tx, session: Session, investorId: nu
   return { opening, lines };
 }
 
+export type ItemLine = {
+  dealId: number; dealNo: string; status: DealFig["status"]; createdAt: string; settledAt: string | null; purchaseId: number; purchaseNo: string | null; supplier: string | null;
+  /** their money in the deal, their stake of the purchase (%), their % of the profit */ amount: string; stake: string; sharePct: string;
+  variationId: number; name: string; unit: string | null; qtyIn: string; rate: string; cost: string; theirMoney: string;
+  unitsSold: string; unitsLeft: string; sales: string; profit: string; theirShare: string;
+};
+
+/**
+ * The investor's deals item by item: for every item bought in each deal, what came in and at what cost, their part of
+ * the money (the deal's money spread over its items by cost), what sold, what is left, the profit and their share
+ * (profit × stake × their %, nothing while the deal is at a loss — investors don't share losses). A settled deal counts
+ * the sales made up to its settlement; what is left after that is the shop's. `from` / `to` pick deals made in those dates.
+ */
+export async function investorItems(db: Tx, session: Session, investorId: number, f: { from?: string; to?: string; tz?: string } = {}): Promise<ItemLine[]> {
+  const bid = session.business!.id;
+  const tz = f.tz ?? session.business!.timeZone ?? "Asia/Kolkata";
+  const rows = await db.execute<{ deal_id: number; deal_no: string; status: DealFig["status"]; created_at: string; settled_at: string | null; purchase_id: number; doc_no: string | null; supplier: string | null;
+    grand_total: string; amount: string; share_pct: string; variation_id: number; product: string; variation: string | null; unit: string | null; qty_in: string; cost: string; left_q: string; units_sold: string | null; sold_cost: string | null; sales: string | null }>(sql`
+    with mine as (select d.id, d.deal_no, d.status, d.created_at, d.settled_at, d.purchase_id, st.amount, st.share_pct from investment_deals d join investment_stakes st on st.deal_id = d.id and st.investor_id = ${investorId}
+                where d.business_id = ${bid} and d.status <> 'cancelled'
+                  ${f.from ? sql`and (d.created_at at time zone ${tz})::date >= ${f.from}::date` : sql``}
+                  ${f.to ? sql`and (d.created_at at time zone ${tz})::date <= ${f.to}::date` : sql``}),
+    lay as (select l.id, mine.id as deal_id, l.variation_id, l.qty_in, l.unit_cost, case when mine.status = 'open' then l.qty_remaining else 0 end as left_q, mine.status, mine.settled_at
+            from stock_layers l join mine on mine.purchase_id = l.source_document_id where l.business_id = ${bid}),
+    li as (select deal_id, variation_id, sum(qty_in) as qty_in, sum(qty_in * unit_cost) as cost, sum(left_q) as left_q from lay group by deal_id, variation_id),
+    sold as (select lay.deal_id, lay.variation_id, (a.quantity - a.qty_returned) as q, a.unit_cost, ${SALE_NET} as net
+             from stock_layer_allocations a join lay on lay.id = a.layer_id
+             join document_lines dl on dl.id = a.document_line_id join documents d on d.id = dl.document_id
+             where d.type = 'sale' and d.status = 'final' and a.quantity - a.qty_returned > 0 and (lay.status = 'open' or d.created_at <= lay.settled_at)),
+    sg as (select deal_id, variation_id, sum(q) as units_sold, sum(q * unit_cost) as sold_cost, sum(q * coalesce(net, 0)) as sales from sold group by deal_id, variation_id)
+    select mine.id as deal_id, mine.deal_no, mine.status, mine.created_at, mine.settled_at, mine.purchase_id, p.doc_no, c.display_name as supplier, p.grand_total, mine.amount, mine.share_pct,
+           li.variation_id, pr.name as product, v.name as variation, u.short_name as unit, li.qty_in, li.cost, li.left_q, sg.units_sold, sg.sold_cost, sg.sales
+    from mine join documents p on p.id = mine.purchase_id left join contacts c on c.id = p.contact_id
+    join li on li.deal_id = mine.id join variations v on v.id = li.variation_id join products pr on pr.id = v.product_id left join units u on u.id = pr.unit_id
+    left join sg on sg.deal_id = li.deal_id and sg.variation_id = li.variation_id
+    order by mine.created_at, mine.id, pr.name, v.id`);
+  // each deal's profit decides whether the investor gets a share at all; their money is spread over the items by cost
+  const deal = new Map<number, { profit: Decimal; cost: Decimal }>();
+  for (const r of rows) {
+    const k = Number(r.deal_id); const d = deal.get(k) ?? { profit: new Decimal(0), cost: new Decimal(0) };
+    d.profit = d.profit.plus(D(r.sales).minus(D(r.sold_cost))); d.cost = d.cost.plus(D(r.cost)); deal.set(k, d);
+  }
+  return rows.map((r): ItemLine => {
+    const d = deal.get(Number(r.deal_id))!;
+    const total = D(r.grand_total), stake = total.gt(0) ? D(r.amount).div(total) : new Decimal(0);
+    const profit = D(r.sales).minus(D(r.sold_cost));
+    const qty = D(r.qty_in);
+    return {
+      dealId: Number(r.deal_id), dealNo: r.deal_no, status: r.status, createdAt: new Date(r.created_at).toISOString(), settledAt: r.settled_at ? new Date(r.settled_at).toISOString() : null,
+      purchaseId: Number(r.purchase_id), purchaseNo: r.doc_no, supplier: r.supplier, amount: m2(r.amount), stake: stake.mul(100).toFixed(2), sharePct: D(r.share_pct).toString(),
+      variationId: Number(r.variation_id), name: r.variation && r.variation !== "DEFAULT" ? `${r.product} - ${r.variation}` : r.product, unit: r.unit,
+      qtyIn: qty.toString(), rate: m2(qty.gt(0) ? D(r.cost).div(qty) : 0), cost: m2(r.cost),
+      theirMoney: m2(d.cost.gt(0) ? D(r.amount).mul(D(r.cost)).div(d.cost) : 0),
+      unitsSold: D(r.units_sold).toString(), unitsLeft: D(r.left_q).toString(), sales: m2(D(r.sales)), profit: m2(profit),
+      theirShare: m2(d.profit.gt(0) ? profit.mul(stake).mul(D(r.share_pct)).div(100) : 0),
+    };
+  });
+}
+
+/** Each deal's items in words for the statement: "Milk 100 pcs @ 30.00" (with the rate) and "Milk 100 pcs". */
+export async function dealItemWords(db: Tx, businessId: number, dealIds: number[]) {
+  const out = new Map<number, { withRate: string; plain: string }>();
+  if (!dealIds.length) return out;
+  const rows = await db.execute<{ deal_id: number; product: string; variation: string | null; unit: string | null; qty: string; cost: string }>(sql`
+    select d.id as deal_id, pr.name as product, v.name as variation, u.short_name as unit, sum(l.qty_in) as qty, sum(l.qty_in * l.unit_cost) as cost
+    from investment_deals d join stock_layers l on l.source_document_id = d.purchase_id and l.business_id = d.business_id
+    join variations v on v.id = l.variation_id join products pr on pr.id = v.product_id left join units u on u.id = pr.unit_id
+    where d.business_id = ${businessId} and d.id in ${dealIds}
+    group by d.id, pr.name, v.name, v.id, u.short_name order by d.id, pr.name, v.id`);
+  const parts = new Map<number, { r: string[]; p: string[] }>();
+  for (const r of rows) {
+    const k = Number(r.deal_id); const x = parts.get(k) ?? { r: [], p: [] };
+    const name = r.variation && r.variation !== "DEFAULT" ? `${r.product} - ${r.variation}` : r.product;
+    const q = `${name} ${D(r.qty).toString()}${r.unit ? ` ${r.unit}` : ""}`;
+    x.p.push(q); x.r.push(`${q} @ ${m2(D(r.qty).gt(0) ? D(r.cost).div(r.qty) : 0)}`); parts.set(k, x);
+  }
+  for (const [k, x] of parts) out.set(k, { withRate: x.r.join(", "), plain: x.p.join(", ") });
+  return out;
+}
+
 export const ENTRY_LABEL: Record<string, string> = { lock: "Locked", unlock: "Unlocked", invest: "Put into a deal", capital_return: "Money back", profit: "Profit", payout: "Paid to them", loss: "Loss" };

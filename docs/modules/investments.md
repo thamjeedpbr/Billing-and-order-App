@@ -150,6 +150,16 @@ it reaches the books.
   free, deals, profit paid and so far), **Shop's earnings** (deals settled in the dates chosen).
 - **Investment statement** (`/reports/investment-statement`, `investments.statement`): one investor — every lock,
   unlock, money into a deal, money back and profit with what was locked and in deals after each line, and their deals.
+  Item wise (2026-11-30, docs/mockups/investment-statement.html):
+  - Pick the investor by typing their name or any part of their phone; the list shows their money with us.
+  - The **Statement** tab has an **Items** column: money into a deal names the items with their rate ("Milk 100 pcs
+    @ 30.00"); money back and profit name the items.
+  - The **Items** tab (deals made in the dates chosen) lists every item of their deals under a heading per deal (deal,
+    purchase, supplier, date, their money = stake % at their % of profit, status): bought, rate, item cost, their
+    money (the deal's money spread over its items by cost), sold, left, sales before tax, profit, their share (item
+    profit × stake × their %, nothing when the deal made no profit). A settled deal counts what sold up to settlement.
+  - **Download PDF** (key D, `report.export`): A4 with the business, the investor and phone, the period, four
+    figures, items by deal and every movement (`ReportDef.pdf` → `lib/reports/pdf-action.ts` → `lib/pdf/report-pdf.ts`).
 - Figures come from `services/investment-reports.ts` (`dealFigures` — live while open, frozen once settled).
 
 ## Phase 5 — the investor's statement link (built)

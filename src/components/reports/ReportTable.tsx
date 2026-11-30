@@ -40,7 +40,7 @@ export function ReportTable({ result, sym, sort, sortHref, print }: { result: Re
       <tbody>
         {rows.length === 0 && <tr><td colSpan={columns.length} className="py-8 text-center text-ink-soft">Nothing in this window.</td></tr>}
         {rows.map((r, i) => (<Fragment key={i}>
-          {groupBy && (i === 0 || rows[i - 1]![groupBy.key] !== r[groupBy.key]) && <tr><td colSpan={columns.length} className={`font-semibold text-ink ${i ? "pt-3" : ""}`}>{r[groupBy.key] ?? "—"}</td></tr>}
+          {groupBy && (i === 0 || rows[i - 1]![groupBy.key] !== r[groupBy.key]) && <tr className={groupBy.band ? "report-band" : undefined}><td colSpan={columns.length} className={groupBy.band ? "border-y border-brand/20 bg-brand-soft font-semibold text-ink" : `font-semibold text-ink ${i ? "pt-3" : ""}`}>{r[groupBy.key] ?? "—"}</td></tr>}
           <tr>
             {columns.map((c) => {
               const text = cell(c, r[c.key], sym);

@@ -21,6 +21,8 @@ export type Column = {
   noTotal?: boolean;
   /** On screen and in print, rows are grouped under a heading row per value of this column (while unsorted); CSV keeps it a column. */
   group?: boolean;
+  /** With `group`: the heading row is a tinted band (a deal over its items), not plain bold text. */
+  band?: boolean;
 };
 export type Cell = string | number | null | undefined;
 export type Row = Record<string, Cell>;
@@ -38,9 +40,9 @@ export type ReportResult = {
   truncated?: boolean;
 };
 
-export type FilterOption = { value: string; label: string };
+export type FilterOption = { value: string; label: string; /** second line in a searchable picker (a phone number); searched too */ hint?: string; /** shown on the right in a searchable picker, not searched (money with us) */ aside?: string };
 /** An extra select rendered in the toolbar; its value arrives in `filters.params[key]`. */
-export type ParamDef = { key: string; label: string; options: FilterOption[]; default?: string; /** Blank option label when optional. */ any?: string; /** Only shown (and applied) in these views. */ views?: string[] };
+export type ParamDef = { key: string; label: string; options: FilterOption[]; default?: string; /** Blank option label when optional. */ any?: string; /** Only shown (and applied) in these views. */ views?: string[]; /** A type-to-search picker instead of a plain select (many options: investors, customers). */ search?: boolean };
 
 /** One tab of a multi-view report; `run` receives it as `filters.view`. */
 export type ReportView = { value: string; label: string; hint: string; /** Placeholder of a free-text search box (arrives as `filters.q`); omit for no box. */ search?: string; /** This tab shows things as they are now: no date range on it. */ undated?: boolean };
@@ -98,6 +100,24 @@ export type ReportDef = {
   subtitle?: (f: ReportFilters) => string;
   /** A file other than the CSV, built from the same filters: a button on the page, served by `/reports/<slug>/download`. Needs `report.export`. */
   download?: { label: string; run: (session: Session, f: ReportFilters) => Promise<{ filename: string; type: string; body: string } | { error: string }> };
+  /** "Download PDF": the sections to draw (lib/pdf/report-pdf.ts, in the browser). Opens for anyone who can open the report, like Print. */
+  pdf?: (session: Session, f: ReportFilters) => Promise<ReportPdfData | { error: string }>;
+};
+
+/** What a report's PDF holds: a heading, a few figures, then one or more ruled tables. Cells are plain text. */
+export type ReportPdfData = {
+  filename: string;
+  business: { name: string; address: string | null; taxLabel: string | null; taxNumber: string | null };
+  title: string; who?: string; period: string;
+  figures?: Array<{ label: string; value: string }>;
+  sections: Array<{
+    heading: string;
+    /** widths are relative; `right` for numbers */
+    columns: Array<{ label: string; w: number; right?: boolean }>;
+    rows: Array<{ cells: string[]; band?: boolean; bold?: boolean }>;
+    empty?: string;
+  }>;
+  foot?: string;
 };
 
 export const GROUP_LABELS: Record<ReportGroup, string> = {
