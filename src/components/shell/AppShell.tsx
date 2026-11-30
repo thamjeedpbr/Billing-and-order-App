@@ -30,7 +30,21 @@ type Props = { nav: NavGroup[]; quickNew: Quick[]; business: string; location: s
   /** docs/32 H4: My HR in the avatar menu (hrm.self, module on) */
   myHr?: boolean };
 
-const isActive = (path: string, href: string) => path === href || (href !== "/settings" && path.startsWith(href + "/"));
+const hrefPath = (href: string) => href.split("?")[0]!;
+const isActive = (path: string, href: string) => { const h = hrefPath(href); return path === h || path.startsWith(h + "/"); };
+/**
+ * The one menu link for this page: the longest matching path wins, so /sales/orders/5 marks "Sales orders", not
+ * "Sales bills" too, and /staff/payroll marks Payroll, not Staff. A plain link beats one with a ?query on the same path.
+ */
+function currentHref(nav: NavGroup[], path: string): string | null {
+  let best: string | null = null;
+  for (const g of nav) for (const i of g.items) {
+    if (i.soon || !isActive(path, i.href)) continue;
+    const len = hrefPath(i.href).length, bestLen = best ? hrefPath(best).length : -1;
+    if (len > bestLen || (len === bestLen && best!.includes("?") && !i.href.includes("?"))) best = i.href;
+  }
+  return best;
+}
 const isDesktop = () => window.matchMedia("(min-width: 1024px)").matches;
 
 /** App frame: blue top band (☰ · business · menus · Actions · user) → [sidebar | work area] → dock of minimised screens. */
@@ -38,6 +52,7 @@ export function AppShell({ nav, quickNew, business, location, user, roles, signO
   // what the Alt+R / Alt+P / Alt+X / F4 keys may open for this user (the Actions list is already filtered by permission)
   const quickHrefs = quickNew.map((q) => q.href);
   const path = usePathname();
+  const current = currentHref(nav, path);
   // Hidden by default; on desktop the ☰ choice is remembered (per browser). On tablets/phones it is an overlay.
   const [sidebar, setSidebar] = useState(false);
   useEffect(() => {
@@ -66,12 +81,12 @@ export function AppShell({ nav, quickNew, business, location, user, roles, signO
   const bare = path.startsWith("/pos");
   return (
     <div className="flex h-screen flex-col overflow-hidden">
-      {!bare && <Header nav={nav} quickNew={quickNew} path={path} business={business} location={location} user={user} roles={roles} signOut={signOut} home={home} ai={ai} clock={clock} myHr={myHr}
+      {!bare && <Header nav={nav} quickNew={quickNew} current={current} business={business} location={location} user={user} roles={roles} signOut={signOut} home={home} ai={ai} clock={clock} myHr={myHr}
         sidebarOpen={sidebar} onToggleSidebar={toggleSidebar} />}
       <div className="relative flex min-h-0 flex-1">
         {sidebar && !bare && (
           <div className="flex max-lg:absolute max-lg:inset-y-0 max-lg:left-0 max-lg:z-40 max-lg:shadow-xl" onClick={(e) => { if ((e.target as HTMLElement).closest("a")) closeIfOverlay(); }}>
-            <Sidebar nav={nav} path={path} autoFocus={focusSearch} onNavigate={closeIfOverlay} who={{ business, location, user }} />
+            <Sidebar nav={nav} current={current} autoFocus={focusSearch} onNavigate={closeIfOverlay} who={{ business, location, user }} />
           </div>
         )}
         {sidebar && !bare && <button aria-label="Close menu" className="absolute inset-0 z-30 bg-black/20 lg:hidden" onClick={() => setSidebar(false)} />}
@@ -139,9 +154,9 @@ function UserMenu({ user, roles, location, signOut, myHr }: { user: string; role
   );
 }
 
-type HeaderProps = { nav: NavGroup[]; quickNew: Quick[]; path: string; business: string; location: string; user: string; roles: string; signOut: () => Promise<void>; sidebarOpen: boolean; onToggleSidebar: () => void; home?: Props["home"]; ai?: boolean; clock?: boolean; myHr?: boolean };
+type HeaderProps = { nav: NavGroup[]; quickNew: Quick[]; current: string | null; business: string; location: string; user: string; roles: string; signOut: () => Promise<void>; sidebarOpen: boolean; onToggleSidebar: () => void; home?: Props["home"]; ai?: boolean; clock?: boolean; myHr?: boolean };
 
-function Header({ nav, quickNew, path, business, location, user, roles, signOut, sidebarOpen, onToggleSidebar, home, ai, clock, myHr }: HeaderProps) {
+function Header({ nav, quickNew, current, business, location, user, roles, signOut, sidebarOpen, onToggleSidebar, home, ai, clock, myHr }: HeaderProps) {
   const [open, setOpen] = useState<string | null>(null);
   const ref = useDismiss(open !== null, () => setOpen(null));
   const [newOpen, setNewOpen] = useState(false);
@@ -184,7 +199,7 @@ function Header({ nav, quickNew, path, business, location, user, roles, signOut,
   }, [nav]);
   const shown = nav.slice(0, fit), extra = nav.slice(fit);
   const tab = (active: boolean, isOpen = false) =>
-    `relative flex items-center gap-1 whitespace-nowrap px-2 text-[14px] xl:px-3 xl:text-[14.5px] font-medium transition-colors ${isOpen ? "bg-brand-2 text-white" : active ? "text-white shadow-[inset_0_-3px_0_#fff]" : "text-white/80 hover:bg-white/10 hover:text-white"}`;
+    `relative flex items-center gap-1 whitespace-nowrap px-2 text-[14px] xl:px-3 xl:text-[14.5px] font-medium transition-colors ${isOpen ? "bg-brand-2 text-white" : active ? "bg-white/15 font-semibold text-white shadow-[inset_0_-3px_0_#fff]" : "text-white/80 hover:bg-white/10 hover:text-white"}`;
   return (
     <header ref={ref} className="relative z-50 flex h-[52px] shrink-0 items-stretch gap-0.5 bg-brand px-2 text-white select-none">
       <button onClick={onToggleSidebar} title="Menu (Ctrl+B)" aria-label="Toggle menu" aria-pressed={sidebarOpen}
@@ -212,11 +227,11 @@ function Header({ nav, quickNew, path, business, location, user, roles, signOut,
       </div>
       <nav ref={navRef} className={`hidden min-w-0 flex-1 items-stretch gap-0.5 xl:flex ${fitted ? "" : "invisible"}`}>
         {shown.map((g) => {
-          const active = g.items.some((i) => isActive(path, i.href));
+          const active = g.items.some((i) => i.href === current);
           // A group with a single (built) item needs no dropdown — the title links straight to it.
           const only = g.items.length === 1 && !g.items[0]?.soon ? g.items[0] : undefined;
           if (only) return (
-            <Link key={g.title} href={only.href} onClick={() => setOpen(null)} onMouseEnter={() => open && setOpen(null)} className={tab(active)}>
+            <Link key={g.title} href={only.href} onClick={() => setOpen(null)} onMouseEnter={() => open && setOpen(null)} aria-current={active ? "page" : undefined} className={tab(active)}>
               {g.title}{only.badge && <UnreadBadge onBlue />}
             </Link>
           );
@@ -230,8 +245,8 @@ function Header({ nav, quickNew, path, business, location, user, roles, signOut,
                 <div className="menu !top-full !rounded-t-none text-ink" onClick={() => setOpen(null)}>
                   {g.items.map((i) => i.soon
                     ? <span key={i.href}><span className="flex items-center gap-2"><Icon name={i.icon} className="h-4 w-4" />{i.label}</span><em className="not-italic text-[10px]">soon</em></span>
-                    : <Link key={i.href} href={i.href} className={isActive(path, i.href) ? "!bg-brand-soft font-semibold !text-accent-2" : ""}>
-                        <span className="flex items-center gap-2.5"><Icon name={i.icon} className={`h-[18px] w-[18px] ${isActive(path, i.href) ? "text-accent" : "text-ink-soft"}`} />{i.label}{i.badge && <UnreadBadge />}</span>{i.hotkey && <span className="kbd text-ink-soft">{i.hotkey}</span>}
+                    : <Link key={i.href} href={i.href} aria-current={i.href === current ? "page" : undefined} className={i.href === current ? "!bg-brand-soft font-semibold !text-accent-2" : ""}>
+                        <span className="flex items-center gap-2.5"><Icon name={i.icon} className={`h-[18px] w-[18px] ${i.href === current ? "text-accent" : "text-ink-soft"}`} />{i.label}{i.badge && <UnreadBadge />}</span>{i.hotkey && <span className="kbd text-ink-soft">{i.hotkey}</span>}
                       </Link>)}
                 </div>
               )}
@@ -240,7 +255,7 @@ function Header({ nav, quickNew, path, business, location, user, roles, signOut,
         })}
         {extra.length > 0 && (() => {
           const isOpen = open === "__more";
-          const active = extra.some((g) => g.items.some((i) => isActive(path, i.href)));
+          const active = extra.some((g) => g.items.some((i) => i.href === current));
           return (
             <div className="relative flex">
               <button onClick={() => setOpen(isOpen ? null : "__more")} onMouseEnter={() => open && setOpen("__more")} aria-expanded={isOpen} className={tab(active, isOpen)}>
@@ -252,8 +267,8 @@ function Header({ nav, quickNew, path, business, location, user, roles, signOut,
                     <div key={g.title} className={gi ? "mt-1 border-t border-line pt-1" : ""}>
                       <div className="px-2.5 pb-0.5 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-ink-soft">{g.title}</div>
                       {g.items.filter((i) => !i.soon).map((i) => (
-                        <Link key={i.href + i.label} href={i.href} className={isActive(path, i.href) ? "!bg-brand-soft font-semibold !text-accent-2" : ""}>
-                          <span className="flex items-center gap-2.5"><Icon name={i.icon} className={`h-[18px] w-[18px] ${isActive(path, i.href) ? "text-accent" : "text-ink-soft"}`} />{i.label}{i.badge && <UnreadBadge />}</span>{i.hotkey && <span className="kbd text-ink-soft">{i.hotkey}</span>}
+                        <Link key={i.href + i.label} href={i.href} aria-current={i.href === current ? "page" : undefined} className={i.href === current ? "!bg-brand-soft font-semibold !text-accent-2" : ""}>
+                          <span className="flex items-center gap-2.5"><Icon name={i.icon} className={`h-[18px] w-[18px] ${i.href === current ? "text-accent" : "text-ink-soft"}`} />{i.label}{i.badge && <UnreadBadge />}</span>{i.hotkey && <span className="kbd text-ink-soft">{i.hotkey}</span>}
                         </Link>
                       ))}
                     </div>
@@ -280,7 +295,7 @@ function Header({ nav, quickNew, path, business, location, user, roles, signOut,
   );
 }
 
-function Sidebar({ nav, path, autoFocus, onNavigate, who }: { nav: NavGroup[]; path: string; autoFocus: boolean; onNavigate: () => void; who: { business: string; location: string; user: string } }) {
+function Sidebar({ nav, current, autoFocus, onNavigate, who }: { nav: NavGroup[]; current: string | null; autoFocus: boolean; onNavigate: () => void; who: { business: string; location: string; user: string } }) {
   const router = useRouter();
   // Lazy init from localStorage after mount to avoid hydration mismatch (server renders all groups open).
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
@@ -288,6 +303,7 @@ function Sidebar({ nav, path, autoFocus, onNavigate, who }: { nav: NavGroup[]; p
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLElement>(null);
   useEffect(() => {
     let saved: Record<string, boolean> = {};
     try { saved = JSON.parse(localStorage.getItem("nav.collapsed") ?? "{}"); } catch { /* ignore */ }
@@ -295,6 +311,20 @@ function Sidebar({ nav, path, autoFocus, onNavigate, who }: { nav: NavGroup[]; p
     return () => clearTimeout(t);
   }, []);
   useEffect(() => { if (autoFocus) input.current?.focus(); }, [autoFocus]);
+  // Keep the current page in sight: centred when the menu opens (and again once the saved collapsed groups apply),
+  // and brought into view when another page is picked. Only the menu's own list scrolls — never the page.
+  const opened = useRef(true);
+  const searching = q.trim() !== "";
+  useLayoutEffect(() => {
+    const box = list.current;
+    const el = box?.querySelector<HTMLElement>('a[aria-current="page"]');
+    if (!box || !el || searching) return;
+    const top = el.offsetTop, bottom = top + el.offsetHeight;
+    if (opened.current) box.scrollTop = top - (box.clientHeight - el.offsetHeight) / 2;
+    else if (top < box.scrollTop) box.scrollTop = top - 8;
+    else if (bottom > box.scrollTop + box.clientHeight) box.scrollTop = bottom - box.clientHeight + 8;
+    if (hydrated) opened.current = false;
+  }, [current, hydrated, searching]);
   const toggle = (t: string) => setCollapsed((c) => { const n = { ...c, [t]: !c[t] }; try { localStorage.setItem("nav.collapsed", JSON.stringify(n)); } catch { /* ignore */ } return n; });
 
   // Search: match the item or its group ("inventory" lists every inventory page); groups ignore their collapsed state.
@@ -328,10 +358,10 @@ function Sidebar({ nav, path, autoFocus, onNavigate, who }: { nav: NavGroup[]; p
           {q && <button onClick={() => { setQ(""); input.current?.focus(); }} aria-label="Clear search" className="rounded p-0.5 text-ink-soft hover:bg-line-soft hover:text-ink"><Icon name="x" className="h-3.5 w-3.5" /></button>}
         </label>
       </div>
-      <nav className="min-h-0 flex-1 overflow-auto py-1.5">
+      <nav ref={list} className="relative min-h-0 flex-1 overflow-auto py-1.5">
         {term && hits.length === 0 && <p className="px-4 py-6 text-center text-ink-soft">No menu item matches &ldquo;{q}&rdquo;</p>}
         {shown.map((g) => {
-          const hasActive = g.items.some((i) => isActive(path, i.href));
+          const hasActive = g.items.some((i) => i.href === current);
           const open = !!term || !hydrated || !collapsed[g.title] || hasActive;
           return (
             <div key={g.title} className="mb-0.5 px-2">
@@ -339,13 +369,13 @@ function Sidebar({ nav, path, autoFocus, onNavigate, who }: { nav: NavGroup[]; p
                 {!term && <span className={`inline-block text-[9px] transition-transform ${open ? "rotate-90" : ""}`}>▶</span>}{g.title}
               </button>
               {open && g.items.map((i) => {
-                const current = isActive(path, i.href);
+                const here = i.href === current;
                 const hit = term ? ++n === active : false;
                 return i.soon
                   ? <div key={i.href} className="flex h-8 items-center gap-2.5 rounded-md px-2 text-[#a1a7b0] max-sm:h-11" title="Coming soon"><Icon name={i.icon} className="h-[17px] w-[17px]" />{i.label}</div>
-                  : <Link key={i.href} href={i.href} onClick={() => setQ("")}
-                      className={`flex h-8 items-center gap-2.5 rounded-md px-2 font-medium max-sm:h-11 ${current ? "bg-brand-soft text-accent-2" : hit ? "bg-sel text-accent-2 ring-1 ring-accent/30" : "text-ink hover:bg-zebra"}`}>
-                      <Icon name={i.icon} className={`h-[17px] w-[17px] ${current || hit ? "text-accent" : "text-ink-soft"}`} /><Highlight text={i.label} term={term} />{i.badge && <UnreadBadge />}
+                  : <Link key={i.href} href={i.href} onClick={() => setQ("")} aria-current={here ? "page" : undefined}
+                      className={`flex h-8 items-center gap-2.5 rounded-md px-2 font-medium max-sm:h-11 ${here ? "bg-brand-soft font-semibold text-accent-2 shadow-[inset_3px_0_0_var(--color-accent)]" : hit ? "bg-sel text-accent-2 ring-1 ring-accent/30" : "text-ink hover:bg-zebra"}`}>
+                      <Icon name={i.icon} className={`h-[17px] w-[17px] ${here || hit ? "text-accent" : "text-ink-soft"}`} /><Highlight text={i.label} term={term} />{i.badge && <UnreadBadge />}
                     </Link>;
               })}
             </div>
