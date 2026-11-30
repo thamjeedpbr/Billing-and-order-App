@@ -80,7 +80,7 @@ export async function counterBalance(contactId: number, direction: "in" | "out",
   if (refund) return { balance: (await heldForContact(db, bid, contactId, "customer")).toFixed(2), openBills: 0 };
   const side = direction === "in" ? "customer" : "supplier";
   const [l, [open]] = await Promise.all([
-    contactLedger(db, contactId, side),
+    contactLedger(db, contactId, side, { page: { last: 1 } }), // only the closing balance
     db.select({ n: sql<number>`count(*)::int` }).from(s.documents)
       .where(and(eq(s.documents.businessId, bid), eq(s.documents.contactId, contactId), eq(s.documents.type, side === "customer" ? "sale" : "purchase"),
         side === "customer" ? eq(s.documents.status, "final") : sql`${s.documents.status} in ('received', 'partially_received')`,

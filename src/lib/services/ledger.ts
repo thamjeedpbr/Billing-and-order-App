@@ -1,6 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import Decimal from "decimal.js";
 import { ulid } from "ulid";
@@ -24,12 +24,19 @@ import { paymentOnSideSql } from "./contact-side";
 export type LedgerLine = { name: string; qty: string; unit: string | null; rate: string; amount: string };
 export type LedgerRow = { at: string; kind: string; ref: string | null; docId: number | null; paymentId: number | null; note: string | null; debit: string; credit: string; balance: string; method?: string | null; account?: string | null; lines?: LedgerLine[] };
 
-/** `items` adds each invoice / bill / return's lines to its row (item-wise statement). */
-export async function contactLedger(tx: Tx, contactId: number, kind: "customer" | "supplier", range?: { from?: string; to?: string; items?: boolean }) {
+/** In SQL, one page of a contact statement: `page` counts back from the latest entry (page 1 = the newest `size`), `last` = the latest n. */
+export type LedgerPageAsk = { page: number; size: number } | { last: number };
+
+/**
+ * `items` adds each invoice / bill / return's lines to its row (item-wise statement). `page` returns only that page
+ * of entries (oldest first within it, balances as of each), worked out in SQL; opening, closing, total, debit and
+ * credit are still the whole period's.
+ */
+export async function contactLedger(tx: Tx, contactId: number, kind: "customer" | "supplier", range?: { from?: string; to?: string; items?: boolean; page?: LedgerPageAsk }) {
   const c = (await tx.select().from(s.contacts).where(eq(s.contacts.id, contactId)))[0];
   if (!c) throw new AppError("Contact not found");
-  const rows = await tx.execute<{ at: string; kind: string; ref: string | null; doc_id: number | null; payment_id: number | null; note: string | null; amount: string; dir: number; method: string | null; account: string | null }>(sql`
-    select at, kind, ref, doc_id, payment_id, note, amount, dir, method, account from (
+  // the statement's entries, one row each: amount × dir is the debit (+) / credit (−) on the contact's side
+  const union = sql`
     select 0 as ord, d.doc_date as at, d.type as kind, d.doc_no as ref, d.id as doc_id, null::bigint as payment_id, d.notes as note, d.grand_total as amount,
            case when d.type in ('sale','purchase') then 1 else -1 end as dir, null::text as method, null::text as account
       from documents d where d.contact_id = ${contactId} and d.type in ${kind === "customer" ? sql`('sale','sale_return')` : sql`('purchase','purchase_return')`}
@@ -55,28 +62,40 @@ export async function contactLedger(tx: Tx, contactId: number, kind: "customer" 
            case when l.dr_key = ${`contact:${contactId}:${kind === "customer" ? "c" : "s"}`} then ${sql.raw(kind === "customer" ? "1" : "-1")} else ${sql.raw(kind === "customer" ? "-1" : "1")} end, null::text, null::text
       from journal_lines l join journals j on j.id = l.journal_id
      where j.cancelled_at is null and ${`contact:${contactId}:${kind === "customer" ? "c" : "s"}`} in (l.dr_key, l.cr_key)
-    ) x
-    -- payments are entered to the minute, bills carry seconds: within one minute the bill comes first, so a payment
-    -- made against it doesn't show the customer in credit for a line
-    order by date_trunc('minute', x.at), x.ord, x.at, x.doc_id nulls last`);
+  `;
+  // payments are entered to the minute, bills carry seconds: within one minute the bill comes first, so a payment
+  // made against it doesn't show the customer in credit for a line
+  const order = sql`date_trunc('minute', x.at), x.ord, x.at, x.doc_id nulls last, x.payment_id nulls last, x.kind, x.ref, x.amount`;
   const openingSign = (c.openingBalanceType === "receivable") === (kind === "customer") ? 1 : -1;
   // both customer and supplier: the opening balance is one figure, on the side its type says (receivable / payable)
-  let bal = c.kind === "both" && openingSign < 0 ? new Decimal(0) : new Decimal(c.openingBalance).mul(openingSign);
-  const out: LedgerRow[] = [];
+  const base = c.kind === "both" && openingSign < 0 ? new Decimal(0) : new Decimal(c.openingBalance).mul(openingSign);
   // the window is local calendar days on the business clock — the same days the ledger (gl.ts) and reports use
   const from = range?.from ?? null, to = range?.to ?? null;
-  const tz = from || to ? (await tx.select({ tz: s.businesses.timeZone }).from(s.businesses).where(eq(s.businesses.id, c.businessId)))[0]?.tz : null;
-  // rows before `from` are folded into the opening balance
-  let opening = bal;
-  for (const r of rows) {
-    const at = new Date(r.at); const amt = new Decimal(r.amount).mul(r.dir);
-    const day = from || to ? localDay(at, tz) : "";
-    if (from && day < from) { opening = opening.plus(amt); continue; }
-    if (to && day > to) break;
-    bal = (out.length ? bal : opening).plus(amt);
-    out.push({ at: at.toISOString(), kind: r.kind, ref: r.ref, docId: r.doc_id, paymentId: r.payment_id, note: r.note, debit: amt.gt(0) ? amt.toFixed(2) : "", credit: amt.lt(0) ? amt.neg().toFixed(2) : "", balance: bal.toFixed(2), method: r.method, account: r.account });
+  const tz = from || to || range?.page ? (await tx.select({ tz: s.businesses.timeZone }).from(s.businesses).where(eq(s.businesses.id, c.businessId)))[0]?.tz || "Asia/Kolkata" : null;
+  const paged = range?.page ? await ledgerPage(tx, union, order, base, tz!, from, to, range.page) : null;
+  let out: LedgerRow[]; let opening: Decimal; let bal: Decimal;
+  let total: number, debit: string, credit: string;
+  if (paged) ({ rows: out, opening, closing: bal, total, debit, credit } = paged);
+  else {
+    const rows = await tx.execute<{ at: string; kind: string; ref: string | null; doc_id: number | null; payment_id: number | null; note: string | null; amount: string; dir: number; method: string | null; account: string | null }>(sql`
+      select at, kind, ref, doc_id, payment_id, note, amount, dir, method, account from (${union}) x order by ${order}`);
+    bal = base;
+    out = [];
+    // rows before `from` are folded into the opening balance
+    opening = bal;
+    for (const r of rows) {
+      const at = new Date(r.at); const amt = new Decimal(r.amount).mul(r.dir);
+      const day = from || to ? localDay(at, tz) : "";
+      if (from && day < from) { opening = opening.plus(amt); continue; }
+      if (to && day > to) break;
+      bal = (out.length ? bal : opening).plus(amt);
+      out.push({ at: at.toISOString(), kind: r.kind, ref: r.ref, docId: r.doc_id, paymentId: r.payment_id, note: r.note, debit: amt.gt(0) ? amt.toFixed(2) : "", credit: amt.lt(0) ? amt.neg().toFixed(2) : "", balance: bal.toFixed(2), method: r.method, account: r.account });
+    }
+    if (!out.length) bal = opening;
+    total = out.length;
+    debit = out.reduce((a, r) => a.plus(r.debit || 0), new Decimal(0)).toFixed(2);
+    credit = out.reduce((a, r) => a.plus(r.credit || 0), new Decimal(0)).toFixed(2);
   }
-  if (!out.length) bal = opening;
   const docIds = range?.items ? out.filter((r) => r.paymentId == null && r.docId != null).map((r) => Number(r.docId)) : [];
   if (docIds.length) {
     const lines = await tx.execute<{ doc_id: number; name: string; qty: string; unit: string | null; rate: string; amount: string }>(sql`
@@ -90,7 +109,42 @@ export async function contactLedger(tx: Tx, contactId: number, kind: "customer" 
     for (const l of lines) { const k = Number(l.doc_id); if (!byDoc.has(k)) byDoc.set(k, []); byDoc.get(k)!.push({ name: l.name, qty: l.qty, unit: l.unit, rate: l.rate, amount: l.amount }); }
     for (const r of out) if (r.paymentId == null && r.docId != null) r.lines = byDoc.get(Number(r.docId)) ?? [];
   }
-  return { contact: c, opening: opening.toFixed(2), rows: out, closing: bal.toFixed(2), kind };
+  return { contact: c, opening: opening.toFixed(2), rows: out, closing: bal.toFixed(2), kind, total, debit, credit };
+}
+
+
+/**
+ * contactLedger's page in SQL, the same rules as its walk in JS: entries before `from` (local day) fold into the
+ * opening, the balance runs on from it in statement order, debit / credit totals sum each entry rounded to 2 places.
+ */
+async function ledgerPage(tx: Tx, union: SQL, order: SQL, base: Decimal, tz: string, from: string | null, to: string | null, ask: LedgerPageAsk) {
+  const clamp = (n: number, hi: number) => Math.min(Math.max(Math.trunc(n) || 1, 1), hi);
+  const size = "last" in ask ? clamp(ask.last, 1000) : clamp(ask.size, 1000);
+  const skip = "last" in ask ? 0 : (clamp(ask.page, 1_000_000) - 1) * size;
+  const day = sql`((x.at at time zone ${tz})::date)`;
+  const rows = await tx.execute<{ at: string; kind: string; ref: string | null; doc_id: number | null; payment_id: number | null; note: string | null; amt: string; method: string | null; account: string | null;
+    run: string; total: number; before: string; sum: string; debit: string; credit: string }>(sql`
+    with x as materialized (
+      select x.*, x.amount * x.dir as amt, ${day} as day, row_number() over (order by ${order}) as n from (${union}) x
+    ), b as (
+      select coalesce(sum(amt) filter (where ${from ? sql`day < ${from}::date` : sql`false`}), 0) as before from x
+    ), w as (
+      select x.*, sum(amt) over (order by n rows between unbounded preceding and current row) as run from x
+       where ${from ? sql`day >= ${from}::date` : sql`true`} and ${to ? sql`day <= ${to}::date` : sql`true`}
+    ), t as (
+      select count(*)::int as total, coalesce(sum(amt), 0) as sum,
+             coalesce(sum(round(amt, 2)) filter (where amt > 0), 0) as debit, coalesce(sum(round(-amt, 2)) filter (where amt < 0), 0) as credit from w
+    ), pg as (select * from w order by n desc limit ${size} offset ${skip})
+    select pg.at, pg.kind, pg.ref, pg.doc_id, pg.payment_id, pg.note, pg.amt, pg.method, pg.account, pg.run, t.total, b.before, t.sum, t.debit, t.credit
+      from t cross join b left join pg on true order by pg.n nulls first`);
+  const head = rows[0];
+  const opening = base.plus(head?.before ?? 0);
+  const out: LedgerRow[] = rows.filter((r) => r.at != null).map((r) => {
+    const amt = new Decimal(r.amt);
+    return { at: new Date(r.at).toISOString(), kind: r.kind, ref: r.ref, docId: r.doc_id, paymentId: r.payment_id, note: r.note, debit: amt.gt(0) ? amt.toFixed(2) : "", credit: amt.lt(0) ? amt.neg().toFixed(2) : "",
+      balance: opening.plus(r.run).toFixed(2), method: r.method, account: r.account };
+  });
+  return { rows: out, opening, closing: opening.plus(head?.sum ?? 0), total: head?.total ?? 0, debit: new Decimal(head?.debit ?? 0).toFixed(2), credit: new Decimal(head?.credit ?? 0).toFixed(2) };
 }
 
 /**

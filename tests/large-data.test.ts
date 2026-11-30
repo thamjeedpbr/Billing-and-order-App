@@ -11,6 +11,7 @@ import { CONTACT_LINES, trialBalance } from "../src/lib/services/accounts-report
 import { ledgerStatement } from "../src/lib/services/gl";
 import { partyOptions } from "../src/lib/services/party-options";
 import { partyStatement } from "../src/lib/services/money";
+import { contactLedger } from "../src/lib/services/ledger";
 import { rentalItems } from "../src/lib/services/rental-queries";
 
 /**
@@ -81,6 +82,16 @@ run("large data: accounts reports, ledger paging, party search", () => {
 
         // the latest few (snapshot cards): the last entries with their running balances
         expect((await ledgerStatement(session, `contact:${who}`, range, { last: 3 })).lines).toEqual(full.lines.slice(-3));
+
+        // contact statement paged in SQL = the JS walk: same rows, balances, opening (April bill folded in) and totals
+        const cl = await contactLedger(tx, who, "customer", range);
+        const cp = [1, 2, 3, 4].map((n) => contactLedger(tx, who, "customer", { ...range, page: { page: n, size: 3 } }));
+        const cps = await Promise.all(cp);
+        expect(cps.reverse().flatMap((x) => x.rows)).toEqual(cl.rows); // page 1 = the latest 3
+        expect(cps.every((x) => x.opening === "510.00" && x.closing === cl.closing && x.total === 10 && x.debit === cl.debit && x.credit === cl.credit)).toBe(true);
+        expect((await contactLedger(tx, who, "customer", { ...range, page: { last: 2 } })).rows).toEqual(cl.rows.slice(-2));
+        const allTime = await contactLedger(tx, who, "customer");
+        expect((await contactLedger(tx, who, "customer", { page: { last: 1 } })).closing).toBe(allTime.closing);
 
         // statement modal: 120 more bills for another customer in the same window → pages of 100
         const busy = people[1]!.id;
