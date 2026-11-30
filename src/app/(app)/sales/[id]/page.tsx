@@ -6,7 +6,7 @@ import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { requirePermission, can } from "@/lib/auth/session";
 import { getSale } from "@/lib/services/sales";
-import { purchaseFormOptions } from "@/lib/services/purchase-options";
+import { paymentSheetOptions } from "@/lib/services/purchase-options";
 import { Badge, Card, Keyed, KeyLine, LinkButton, RecordHeader } from "@/components/ui";
 import { SalePayForm, CancelSaleButton, PrintButton, PrintIconButton, NetworkPrintButton } from "@/components/sales/SaleActions";
 import { ActionsSheet } from "@/components/ui/ActionsSheet";
@@ -44,7 +44,7 @@ function returnSummary(r: { grandTotal: string; paidTotal: string; meta: Record<
 export default async function SaleView({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requirePermission("sale.view_own");
-  const [sale, o] = await Promise.all([getSale(session, Number(id)), purchaseFormOptions(session)]);
+  const [sale, o] = await Promise.all([getSale(session, Number(id)), paymentSheetOptions(session)]);
   if (!sale) {
     const docId = Number(id);
     if (docId) {

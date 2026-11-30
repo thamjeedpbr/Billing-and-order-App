@@ -1,6 +1,6 @@
 import { can, type Session } from "@/lib/auth/session";
 import { Alert, EmptyState, LinkButton, PageHeader, SidePanel } from "@/components/ui";
-import { listBanners, onlineProductPickList, storePickLists } from "@/lib/services/store";
+import { listBanners, onlineProductNames, storePickLists } from "@/lib/services/store";
 import { localNow } from "@/lib/store/rules";
 import { num, str, type SPRec } from "@/lib/list-params";
 import { BannerBoard, BannerForm } from "@/components/store/Banners";
@@ -18,7 +18,8 @@ export default async function BannersPage({ searchParams }: { searchParams: Prom
   const sp = await searchParams;
   const edit = num(sp, "edit"), isNew = str(sp, "new") === "1";
   const manage = can(session, "ecommerce.banners");
-  const [banners, { categories }, products] = await Promise.all([listBanners(session), storePickLists(session), onlineProductPickList(session)]);
+  const [banners, { categories }] = await Promise.all([listBanners(session), storePickLists(session)]);
+  const products = await onlineProductNames(session, banners.filter((b) => b.linkType === "product").map((b) => Number(b.linkRef)));
   const today = localNow(session.business!.timeZone).date;
   const views: BannerView[] = banners.map((b) => ({ id: b.id, imageUrl: b.imageUrl, title: b.title, subtitle: b.subtitle, linkType: b.linkType as BannerView["linkType"], linkRef: b.linkRef, startsOn: b.startsOn, endsOn: b.endsOn, sortOrder: b.sortOrder, isActive: b.isActive }));
   const live = views.filter((b) => bannerState(b, today).live).length;

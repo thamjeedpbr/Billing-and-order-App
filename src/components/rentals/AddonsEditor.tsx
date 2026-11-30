@@ -5,12 +5,14 @@ import { saveRentalAddonDef } from "@/app/(app)/rentals/actions";
 import type { AddonRow } from "@/lib/services/rental-queries";
 import { Badge, Button, Checkbox, EmptyState, Field, Input, Select } from "@/components/ui";
 import { Modal } from "@/components/ui/Modal";
+import { AsyncSelect } from "@/components/ui/AsyncSelect";
+import type { LookupOption } from "@/lib/lookups";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 
 const TIERS = [["hour", "Hour"], ["half_day", "Half day"], ["day", "Day"], ["week", "Week"], ["fortnight", "Fortnight"], ["month", "Month"]] as const;
 
-export function AddonsEditor({ addons, products, sym }: { addons: AddonRow[]; products: Array<{ id: number; name: string }>; sym: string }) {
+export function AddonsEditor({ addons, sym }: { addons: AddonRow[]; sym: string }) {
   const [edit, setEdit] = useState<AddonRow | "new" | null>(null);
   const router = useRouter();
   const price = (a: AddonRow) => a.pricing === "free" ? "Free" : a.pricing === "flat" ? `${fmt(a.flatPrice ?? 0, sym)} per rental` : TIERS.filter(([t]) => a.tierPrices[t] != null).map(([t, l]) => `${l} ${fmt(a.tierPrices[t]!, sym)}`).join(" · ");
@@ -31,13 +33,15 @@ export function AddonsEditor({ addons, products, sym }: { addons: AddonRow[]; pr
         </table>
       </div>
     )}
-    {edit && <AddonModal a={edit === "new" ? null : edit} products={products} sym={sym} onClose={() => setEdit(null)} onDone={() => { setEdit(null); router.refresh(); }} />}
+    {edit && <AddonModal a={edit === "new" ? null : edit} sym={sym} onClose={() => setEdit(null)} onDone={() => { setEdit(null); router.refresh(); }} />}
   </>);
 }
 
-function AddonModal({ a, products, sym, onClose, onDone }: { a: AddonRow | null; products: Array<{ id: number; name: string }>; sym: string; onClose: () => void; onDone: () => void }) {
+function AddonModal({ a, sym, onClose, onDone }: { a: AddonRow | null; sym: string; onClose: () => void; onDone: () => void }) {
   const [name, setName] = useState(a?.name ?? ""); const [description, setDescription] = useState(a?.description ?? "");
-  const [productId, setProductId] = useState<number | "">(a?.productId ?? "");
+  // rentable products are searched on the server (lookups.ts rentalProducts): a fleet can be large
+  const [product, setProduct] = useState<LookupOption | null>(a?.productId != null ? { id: a.productId, label: a.product ?? `Product #${a.productId}` } : null);
+  const productId: number | "" = product?.id ?? "";
   const [pricing, setPricing] = useState<"free" | "flat" | "tier">((a?.pricing as "free" | "flat" | "tier") ?? "flat");
   const [flat, setFlat] = useState(a?.flatPrice ? String(Number(a.flatPrice)) : "");
   const [tiers, setTiers] = useState<Record<string, string>>(Object.fromEntries(TIERS.map(([t]) => [t, a?.tierPrices[t] != null ? String(a.tierPrices[t]) : ""])));
@@ -52,7 +56,7 @@ function AddonModal({ a, products, sym, onClose, onDone }: { a: AddonRow | null;
         <Field label="Name" required><Input value={name} onChange={(e) => setName(e.target.value)} required autoFocus /></Field>
         <Field label="Description"><Input value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
         <div className="grid grid-cols-2 gap-2">
-          <Field label="Goes with"><Select value={productId} onChange={(e) => setProductId(e.target.value ? Number(e.target.value) : "")}><option value="">Any rental</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>
+          <Field label="Goes with"><AsyncSelect source="rentalProducts" value={product} onChange={setProduct} placeholder="Any rental" searchPlaceholder="Rentable item name or SKU" emptyText="No rentable item" /></Field>
           <Field label="Price"><Select value={pricing} onChange={(e) => setPricing(e.target.value as typeof pricing)}><option value="free">Free</option><option value="flat">Flat, per rental</option><option value="tier">Per tier</option></Select></Field>
         </div>
         {pricing === "flat" && <Field label={`Flat price (${sym})`} required><Input value={flat} onChange={(e) => setFlat(e.target.value)} inputMode="decimal" /></Field>}

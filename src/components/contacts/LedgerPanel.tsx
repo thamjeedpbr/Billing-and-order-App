@@ -17,7 +17,8 @@ const HREF: Record<string, string> = { sale: "/sales/", sale_return: "/sales/", 
 const LABEL: Record<string, string> = { sale: "Invoice", sale_return: "Credit note", purchase: "Bill", purchase_return: "Debit note", payment: "Payment", refund: "Refund", journal: "Journal" };
 
 /** Statement grid, newest first. Item wise adds Qty · Rate · Amount columns and a row per item under each bill. */
-export function LedgerTable({ rows, opening, sym, kind, items = false }: { rows: LedgerRow[]; opening: string; sym: string; kind: "customer" | "supplier"; items?: boolean }) {
+/** `openingLabel`: the bottom line's words — "Balance before these entries" when older entries are not loaded yet. */
+export function LedgerTable({ rows, opening, sym, kind, items = false, openingLabel = "Opening balance" }: { rows: LedgerRow[]; opening: string; sym: string; kind: "customer" | "supplier"; items?: boolean; openingLabel?: string }) {
   const tz = useTimeZone();
   const span = items ? 9 : 6; // columns before Balance
   return (
@@ -51,7 +52,7 @@ export function LedgerTable({ rows, opening, sym, kind, items = false }: { rows:
                 </tr>))}
             </Fragment>))}
           {rows.length === 0 && <tr><td colSpan={span + 1} className="py-6 text-center text-ink-soft">No transactions in this period.</td></tr>}
-          <tr><td colSpan={span} className="font-medium text-ink-soft">Opening balance</td><td className="num font-semibold">{fmt(opening, sym)}</td></tr>
+          <tr><td colSpan={span} className="font-medium text-ink-soft">{openingLabel}</td><td className="num font-semibold">{fmt(opening, sym)}</td></tr>
         </tbody>
       </table>
     </div>

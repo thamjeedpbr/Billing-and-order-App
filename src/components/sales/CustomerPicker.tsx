@@ -6,6 +6,7 @@ import { Icon } from "@/components/shell/icons";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { PhoneInput } from "@/components/phone/PhoneInput";
+import type { PartyKind } from "@/lib/services/party-options";
 
 export const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "?";
 const digits = (s: string) => s.replace(/\D/g, "");
@@ -15,14 +16,19 @@ const digits = (s: string) => s.replace(/\D/g, "");
  * Change button; opening it shows a search box (name or mobile), Walk-in pinned first, every match with its
  * balance, and, when nothing matches, "Add … as a new customer" which creates and selects them without leaving
  * the bill. Posts the id under `name` (hidden input). Arrow keys, Enter and Esc work in the list.
+ * With `searchKind` the list is searched on the server (party-search.ts) and `customers` only needs the ones already
+ * on the form (walk-in, the chosen one); a contact picked from the search is handed to `onAdded` so the form keeps it.
  */
+const REMOTE_PAGE = 30;
 /** The same picker for suppliers (Buy stock): other words, and "you owe" in place of "owes". */
 const WORDS = {
   customer: { one: "customer", many: "customers", pick: "Pick a customer", ask: "Who is this bill for?", newTitle: "New customer", namePh: "Customer name", use: "Save and use on this bill", later: "GST number, address and credit limit can be added later from Customers.", none: "No customers yet. Type a name to add one.", owes: "owes", owesLong: "Already owes", held: "Advance held", nameNeeded: "Customer name is required", failed: "Could not add customer" },
   supplier: { one: "supplier", many: "suppliers", pick: "Pick a supplier", ask: "Who did you buy from?", newTitle: "New supplier", namePh: "Supplier name", use: "Save and use on this purchase", later: "GST number and address can be added later from Suppliers.", none: "No suppliers yet. Type a name to add one.", owes: "you owe", owesLong: "You already owe", held: "Advance with them", nameNeeded: "Supplier name is required", failed: "Could not add supplier" },
 };
 
-export function CustomerPicker({ customers, value, onChange, onAdded, name = "contactId", sym, priceGroupName, locked, lockedHint, autoOpen, party = "customer" }: {
+export function CustomerPicker({ customers, value, onChange, onAdded, name = "contactId", sym, priceGroupName, locked, lockedHint, autoOpen, party = "customer", searchKind }: {
+  /** search this list on the server instead of filtering `customers` in the browser */
+  searchKind?: PartyKind;
   /** who is being picked: a customer (bills) or a supplier (purchases) */
   party?: "customer" | "supplier";
   customers: CustomerOption[];
@@ -52,15 +58,37 @@ export function CustomerPicker({ customers, value, onChange, onAdded, name = "co
   const due = selected && !walkIn ? Number(selected.due) : 0;
 
   const term = q.trim().toLowerCase();
+  // server search: the latest answer for what is typed (older answers that arrive late are dropped)
+  const [found, setFound] = useState<{ term: string; rows: CustomerOption[] } | null>(null);
+  const asked = useRef(0);
+  useEffect(() => {
+    if (!searchKind || !open) return;
+    const n = ++asked.current;
+    const t = setTimeout(async () => {
+      try {
+        const rows = await (await import("@/lib/services/party-search")).searchPartiesAction(searchKind, term);
+        if (n === asked.current) setFound({ term, rows });
+      } catch { if (n === asked.current) setFound({ term, rows: [] }); }
+    }, term ? 200 : 0);
+    return () => clearTimeout(t);
+  }, [searchKind, open, term]);
+  const searching = !!searchKind && open && found?.term !== term;
   const matches = useMemo(() => {
     const d = digits(term);
     const hit = (c: CustomerOption) => !term || c.name.toLowerCase().includes(term) || (d.length >= 3 && !!c.mobile && digits(c.mobile).includes(d));
-    const list = customers.filter(hit);
+    const local = customers.filter(hit);
+    let list = local;
+    if (searchKind) {
+      // what the form already holds (just added, the chosen one) plus the server's matches, once each
+      const seen = new Set(local.map((c) => c.id));
+      list = [...local, ...(found?.term === term ? found.rows : []).filter((c) => !seen.has(c.id))];
+    }
     // Walk-in always first, then the rest as the server ordered them (by name)
     return [...list.filter((c) => c.isDefault), ...list.filter((c) => !c.isDefault)].slice(0, 60);
-  }, [customers, term]);
-  const exact = term && customers.some((c) => c.name.trim().toLowerCase() === term);
-  const canAdd = !!term && !exact;
+  }, [customers, term, searchKind, found]);
+  const more = !!searchKind && found?.term === term && found.rows.length >= REMOTE_PAGE;
+  const exact = term && matches.some((c) => c.name.trim().toLowerCase() === term);
+  const canAdd = !!term && !exact && !searching;
   const rows = matches.length + (canAdd ? 1 : 0);
 
   useEffect(() => { if (open) setTimeout(() => search.current?.focus(), 0); }, [open]);
@@ -74,7 +102,10 @@ export function CustomerPicker({ customers, value, onChange, onAdded, name = "co
   }, [open]);
   useEffect(() => { root.current?.querySelector(`[data-i="${hi}"]`)?.scrollIntoView({ block: "nearest" }); }, [hi]);
 
-  const pick = (c: CustomerOption) => { onChange(String(c.id), c); toggle(false); };
+  const pick = (c: CustomerOption) => {
+    if (searchKind && !customers.some((x) => x.id === c.id)) onAdded(c);
+    onChange(String(c.id), c); toggle(false);
+  };
   const startAdd = () => {
     // what was typed becomes the name, or the mobile when it looks like a number
     const d = digits(term);
@@ -157,7 +188,7 @@ export function CustomerPicker({ customers, value, onChange, onAdded, name = "co
               </label>
               <div className="mt-1.5 max-h-[320px] overflow-y-auto">
                 {matches.map((c, i) => <Row key={c.id} c={c} i={i} />)}
-                {matches.length === 0 && !canAdd && <p className="px-2 py-6 text-center text-[13.5px] text-ink-soft">{w.none}</p>}
+                {matches.length === 0 && !canAdd && <p className="px-2 py-6 text-center text-[13.5px] text-ink-soft">{searching ? "Searching" : term ? `No ${w.many} match` : w.none}</p>}
                 {canAdd && (
                   <button type="button" data-i={matches.length} onMouseMove={() => setHi(matches.length)} onClick={startAdd}
                     className={`mt-1 flex w-full items-center gap-2.5 rounded-md border-t border-line-soft px-2 py-2 text-left text-[14px] font-semibold text-accent ${hi === matches.length ? "bg-brand-soft" : "hover:bg-zebra"}`}>
@@ -166,7 +197,7 @@ export function CustomerPicker({ customers, value, onChange, onAdded, name = "co
                 )}
               </div>
               <div className="mt-1 flex items-center justify-between border-t border-line-soft px-2 pt-1.5 text-[12px] text-ink-soft">
-                <span>{matches.length === 1 ? `1 ${w.one}` : `${matches.length} ${w.many}`}{term ? " match" : ""}</span>
+                <span>{more ? `First ${matches.length} ${w.many}, type to narrow` : matches.length === 1 ? `1 ${w.one}` : `${matches.length} ${w.many}`}{term && !more ? " match" : ""}</span>
                 <span><span className="kbd">↑</span> <span className="kbd">↓</span> <span className="kbd">Enter</span> pick, <span className="kbd">Esc</span> close</span>
               </div>
             </>

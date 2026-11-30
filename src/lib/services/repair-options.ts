@@ -1,9 +1,9 @@
 import "server-only";
-import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import type { Session } from "@/lib/auth/session";
-import { customerBalanceSql } from "./customer-balance";
+import { partyOptions } from "./party-options";
 import { repairUsers } from "./repair";
 import { usedDeviceSettings } from "./used-devices-config";
 import { agentModeOf } from "@/lib/commission-rules";
@@ -22,13 +22,12 @@ export async function repairPayOptions(session: Session) {
   return { methods, accounts };
 }
 
-export async function repairFormOptions(session: Session) {
+/** `customers` holds only the job's own (`contactIds`): the picker searches the rest on the server (party-options.ts). */
+export async function repairFormOptions(session: Session, opts: { contactIds?: Array<number | null | undefined> } = {}) {
   const db = await getDb(); const bid = session.business!.id;
+  const pinned = (opts.contactIds ?? []).filter((n): n is number => !!n);
   const [customers, locs, users, pay] = await Promise.all([
-    db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile, isDefault: s.contacts.isDefault, creditLimit: s.contacts.creditLimit,
-      due: sql<string>`round(${customerBalanceSql(s.contacts.id)}, 2)::text` })
-      .from(s.contacts).where(and(eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt), eq(s.contacts.isActive, true), eq(s.contacts.isDefault, false), or(eq(s.contacts.kind, "customer"), eq(s.contacts.kind, "both")), sql`coalesce(${s.contacts.code}, '') <> 'OWN-SHOP'`))
-      .orderBy(s.contacts.displayName).limit(3000),
+    pinned.length ? partyOptions(session, "repair", { ids: pinned, limit: 0 }) : Promise.resolve([]),
     db.select({ id: s.locations.id, name: s.locations.name }).from(s.locations).where(and(eq(s.locations.businessId, bid), isNull(s.locations.deletedAt))).orderBy(s.locations.id),
     repairUsers(session),
     repairPayOptions(session),

@@ -138,13 +138,13 @@ export const deleteLedger = action({
   },
 });
 
-/** Ledger statement for any key (statement modal, /accounts/ledger). */
-export async function ledgerStatementAction(key: string, from: string | null, to: string | null): Promise<{ name: string; group: string; opening: string; debit: string; credit: string; closing: string; lines: StatementLine[] }> {
+/** Ledger statement for any key, 100 entries a page (balances carried over from earlier pages; totals are the period's). */
+export async function ledgerStatementAction(key: string, from: string | null, to: string | null, page = 1): Promise<{ name: string; group: string; opening: string; debit: string; credit: string; closing: string; lines: StatementLine[]; total: number }> {
   const session = await requireSession();
   if (!can(session, "account.view") && !can(session, "report.ledger")) throw new AppError("You need permission: account.view");
   const ok = (d: string | null) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null);
   const k = key.replace(/:[cs]$/, "");
-  const [info, st] = await Promise.all([describeLedgers(session, [k]), ledgerStatement(session, k, { from: ok(from), to: ok(to) })]);
+  const [info, st] = await Promise.all([describeLedgers(session, [k]), ledgerStatement(session, k, { from: ok(from), to: ok(to) }, { page: Number(page) || 1, size: 100 })]);
   const i = info.get(k);
   return { name: i?.name ?? k, group: groupOf(i?.group ?? "")?.name ?? "", ...st };
 }

@@ -40,17 +40,36 @@ export function StatementModal({ onClose, sym = "₹" }: { onClose: () => void; 
   const [{ from, to }, setRange] = useState(defaultRange);
   const [st, setSt] = useState<PartyStatement | null>(null);
   const [loading, setLoading] = useState(false);
+  const [moreBusy, setMoreBusy] = useState(false);
+  // the period the shown statement was asked for (the date boxes may have changed since)
+  const [asked, setAsked] = useState<{ p: StatementOption; f: string; t: string } | null>(null);
+  const ask = (x: { p: StatementOption; f: string; t: string }, extra: { page?: number; all?: boolean }) =>
+    partyStatement({ kind: x.p.kind, id: x.p.id, key: x.p.key, from: x.f || null, to: x.t || null, ...extra });
 
   const view = async (p = party, f = from, t = to) => {
     if (!p) { toast("Pick whose statement", "error"); return; }
     setLoading(true);
-    try { setSt(await partyStatement({ kind: p.kind, id: p.id, key: p.key, from: f || null, to: t || null })); }
+    try { const x = { p, f, t }; setSt(await ask(x, { page: 1 })); setAsked(x); }
     catch { toast("Could not load the statement", "error"); }
     finally { setLoading(false); }
   };
 
-  const csv = () => {
-    if (!st) return;
+  /** 100 more entries: older ones go before what is shown for a newest-first statement, after it otherwise */
+  const more = async () => {
+    if (!st || !asked || moreBusy) return;
+    setMoreBusy(true);
+    try {
+      const next = await ask(asked, { page: st.page + 1 });
+      const join = <T,>(a: T[], b: T[]) => (st.newestFirst ? [...b, ...a] : [...a, ...b]);
+      setSt({ ...next, rows: join(st.rows, next.rows), ledger: next.ledger && st.ledger ? { ...next.ledger, rows: join(st.ledger.rows, next.ledger.rows) } : next.ledger });
+    } catch { toast("Could not load more", "error"); } finally { setMoreBusy(false); }
+  };
+  /** everything in the period, for an export (the screen holds only the pages loaded so far) */
+  const everything = async () => (st && asked && st.rows.length < st.total ? ask(asked, { all: true }) : st);
+
+  const csv = async () => {
+    const st = await everything().catch(() => null);
+    if (!st) { toast("Could not export", "error"); return; }
     downloadCsv(`statement-${st.title.replace(/\W+/g, "-")}-${st.from ?? "start"}-to-${st.to ?? "today"}.csv`,
       ["Date", "Reference", "Particulars", st.debitLabel, st.creditLabel, st.balanceLabel],
       [["", "", "Opening", "", "", st.opening], ...st.rows.map((r) => [fmtDate(r.at, tz), r.ref, r.particulars, r.debit, r.credit, r.balance]), ["", "", "Closing", st.totalDebit, st.totalCredit, st.closing]]);
@@ -95,13 +114,20 @@ export function StatementModal({ onClose, sym = "₹" }: { onClose: () => void; 
               <span><span className="text-ink-soft">{st.balanceLabel}</span> <b className="tabular-nums">{fmt(st.closing, sym)}</b></span>
             </div>
             {st.ledger
-              ? <StatementExport contactId={st.id} from={st.from} to={st.to} items={false} rows={st.ledger.rows} opening={st.ledger.opening} closing={st.ledger.closing} name={st.title} kind={st.ledger.side} />
-              : <div className="ml-auto flex gap-1.5"><Button type="button" variant="ghost" onClick={csv}>Export CSV</Button></div>}
+              ? <StatementExport contactId={st.id} from={st.from} to={st.to} items={false} rows={st.ledger.rows} opening={st.ledger.opening} closing={st.ledger.closing} name={st.title} kind={st.ledger.side}
+                  loadRows={st.rows.length < st.total ? async () => (await everything())?.ledger?.rows ?? st.ledger!.rows : undefined} />
+              : <div className="ml-auto flex gap-1.5"><Button type="button" variant="ghost" onClick={() => void csv()}>Export CSV</Button></div>}
           </div>
 
           {st.ledger ? (
             <>
-              <LedgerTable rows={st.ledger.rows} opening={st.ledger.opening} sym={sym} kind={st.ledger.side} />
+              {(() => {
+                // only the latest entries loaded: the bottom line is the balance just before the oldest one shown
+                const first = st.ledger.rows[0]; const partial = !!first && st.rows.length < st.total;
+                const before = partial ? (Number(first.balance) - Number(first.debit || 0) + Number(first.credit || 0)).toFixed(2) : st.ledger.opening;
+                return <LedgerTable rows={st.ledger.rows} opening={before} openingLabel={partial ? "Balance before these entries" : undefined} sym={sym} kind={st.ledger.side} />;
+              })()}
+              <MoreBar shown={st.rows.length} total={st.total} busy={moreBusy} onMore={more} older />
               <div className="mt-2 text-right"><Link href={`/contacts/${st.id}?as=${st.ledger.side}`} className="text-[12.5px] font-medium text-brand hover:underline" onClick={onClose}>Open full statement →</Link></div>
             </>
           ) : (
@@ -121,6 +147,7 @@ export function StatementModal({ onClose, sym = "₹" }: { onClose: () => void; 
                     </tr>
                   ))}
                   {!st.rows.length && <tr><td colSpan={6} className="py-4 text-center text-ink-soft">No entries in this period.</td></tr>}
+                  {st.rows.length < st.total && <tr><td colSpan={6} className="!py-1"><MoreBar shown={st.rows.length} total={st.total} busy={moreBusy} onMore={more} /></td></tr>}
                   <tr className="font-semibold"><td colSpan={3}>Closing</td><td className="num">{fmt(st.totalDebit, sym)}</td>{st.creditLabel && <td className="num">{fmt(st.totalCredit, sym)}</td>}<td className="num">{fmt(st.closing, sym)}</td></tr>
                 </tbody>
               </table>
@@ -130,5 +157,16 @@ export function StatementModal({ onClose, sym = "₹" }: { onClose: () => void; 
       )}
       {!st && !loading && <p className="mt-6 text-center text-[12.5px] text-ink-soft"><Icon name="chart" className="mr-1 inline h-4 w-4" />Pick a customer, supplier, expense head, staff member or bank account.</p>}
     </Modal>
+  );
+}
+
+/** "Showing 100 of 2,440 · Load 100 more" under a statement that came a page at a time. */
+function MoreBar({ shown, total, busy, onMore, older }: { shown: number; total: number; busy: boolean; onMore: () => void; older?: boolean }) {
+  if (shown >= total) return null;
+  return (
+    <div className="mt-1.5 flex items-center justify-center gap-3 text-[12.5px] text-ink-soft">
+      <span>Showing {shown.toLocaleString("en-IN")} of {total.toLocaleString("en-IN")} entries{older ? ", latest first" : ""}</span>
+      <Button type="button" variant="secondary" disabled={busy} onClick={onMore}>{busy ? "Loading…" : `Load ${Math.min(100, total - shown)} ${older ? "older" : "more"}`}</Button>
+    </div>
   );
 }

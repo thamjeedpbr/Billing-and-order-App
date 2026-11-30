@@ -5,7 +5,7 @@ import { requirePermission, requireSession, can, canPayDues } from "@/lib/auth/s
 import { getContact } from "@/lib/services/contacts";
 import { contactLedger, openDocsFor } from "@/lib/services/ledger";
 import { contactDocuments, contactInsights, contactPayments, supplierStock, overdueDays } from "@/lib/services/contact-insights";
-import { purchaseFormOptions } from "@/lib/services/purchase-options";
+import { paymentSheetOptions } from "@/lib/services/purchase-options";
 import { getDb } from "@/lib/db/client";
 import { Badge, Button, Card, Input, Keyed, KeyLine, LinkButton, RecordHeader, Segmented, Stat, STAT_STRIP } from "@/components/ui";
 import { LedgerTable, MoneyBackActions, SettleForm, ShareStatement } from "@/components/contacts/LedgerPanel";
@@ -50,7 +50,7 @@ export default async function ContactDetail({ params, searchParams }: { params: 
   const canLedger = can(session, "contact.view_ledger");
   const [ledger, o, open, ins, wallet] = await Promise.all([
     canLedger ? contactLedger(db, c.id, side, { from, to, items: view === "items" && askedTab === "statement" }) : null,
-    purchaseFormOptions(session),
+    paymentSheetOptions(session),
     openDocsFor(session, c.id, side === "customer" ? "sale" : "purchase"),
     contactInsights(session, c.id, side),
     !c.isDefault ? walletBalance(db, c.id, side).then(Number) : Promise.resolve(0),

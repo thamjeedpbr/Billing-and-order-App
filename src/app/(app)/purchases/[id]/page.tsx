@@ -3,7 +3,7 @@ import { Fragment } from "react";
 import { notFound } from "next/navigation";
 import { requirePermission, can } from "@/lib/auth/session";
 import { getPurchase, purchaseReturns } from "@/lib/services/purchases";
-import { purchaseFormOptions } from "@/lib/services/purchase-options";
+import { paymentSheetOptions } from "@/lib/services/purchase-options";
 import { Badge, Card, Keyed, KeyLine, LinkButton, RecordHeader } from "@/components/ui";
 import { PurchasePaymentForm, DeletePaymentButton } from "@/components/purchases/PaymentForm";
 import { PurchaseStatusActions } from "@/components/purchases/StatusActions";
@@ -23,7 +23,7 @@ export default async function PurchaseView({ params, searchParams }: { params: P
   const { id } = await params;
   const justReceived = (await searchParams)?.received === "1";
   const session = await requirePermission("purchase.view_all");
-  const [p, o, returns] = await Promise.all([getPurchase(session, Number(id)), purchaseFormOptions(session), purchaseReturns(session, Number(id))]);
+  const [p, o, returns] = await Promise.all([getPurchase(session, Number(id)), paymentSheetOptions(session), purchaseReturns(session, Number(id))]);
   if (!p) notFound();
   // the supplier's bill (photos / PDF): seen with purchase.view_attachments, added and removed with purchase.attach_bill
   const canAttach = can(session, "purchase.attach_bill"), canSeeBills = canAttach || can(session, "purchase.view_attachments");

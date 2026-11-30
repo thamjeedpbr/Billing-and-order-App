@@ -6,6 +6,7 @@ import { toast } from "@/components/ui/toast";
 import { productFormAction } from "@/lib/services/products";
 import { Alert, Button, Card, Checkbox, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
 import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
+import { AsyncSelect } from "@/components/ui/AsyncSelect";
 import { useMinimisable } from "@/components/ui/useMinimisable";
 import { Icon } from "@/components/shell/icons";
 import { LabelBarcodeField } from "./LabelBarcodeField";
@@ -40,7 +41,7 @@ const SELL: Array<{ key: Sell; icon: string; label: string; sub: string }> = [
  * too). On restore the controlled state is applied first, and one render later, once the sections that state mounts
  * exist again, each uncontrolled control is refilled by its `name`.
  */
-type Saved = { type: string; weight: boolean; name: string; unitId: string; processing: boolean; manageStock: boolean; stockFrom: string; attrName: string; vars: Var[]; more: boolean; newBrand: string | null; pictureUrl: string | null; fields: Record<string, string | boolean> };
+type Saved = { type: string; weight: boolean; name: string; unitId: string; processing: boolean; manageStock: boolean; stockFrom: string; stockFromLabel?: string; attrName: string; vars: Var[]; more: boolean; newBrand: string | null; pictureUrl: string | null; fields: Record<string, string | boolean> };
 /** Names the controlled state already carries; everything else is snapshotted / refilled by name. */
 const CONTROLLED = /^(variations\[|type$|soldByWeight$|name$|unitId$|stockFromVariationId$|manageStock$|requiresProcessing$|brandName$|imageUrl$)/;
 type Ctl = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
@@ -107,6 +108,7 @@ function Editor({ id, initial, opts, barcode, onAddAnother }: { id: number | nul
   const [processing, setProcessing] = useState(b("requiresProcessing"));
   const [manageStock, setManageStock] = useState(initial ? b("manageStock") : true);
   const [stockFrom, setStockFrom] = useState(v("stockFromVariationId"));
+  const [stockFromLabel, setStockFromLabel] = useState(opts.stockSource?.label ?? "");
   const [attrName, setAttrName] = useState<string>(initial?.variations?.[0] && Object.keys((initial.variations[0].attributeValues as Record<string, string>) ?? {})[0] || opts.attrs[0]?.name || "Size");
   const [vars, setVars] = useState<Var[]>(() => initial?.variations?.length ? initial.variations.map((x) => ({
     id: Number(x.id), name: String(x.name ?? ""), sku: String(x.sku ?? ""), attributeValues: (x.attributeValues as Record<string, string>) ?? {},
@@ -141,10 +143,10 @@ function Editor({ id, initial, opts, barcode, onAddAnother }: { id: number | nul
   const [fill, setFill] = useState<Record<string, string | boolean> | null>(null);
   const min = useMinimisable<Saved>({
     title: id ? "Edit product" : "Add product", icon: "box", subtitle: () => name || undefined,
-    getState: () => ({ type, weight, name, unitId, processing, manageStock, stockFrom, attrName, vars, more, newBrand, pictureUrl, fields: snapshot(formRef.current) }),
+    getState: () => ({ type, weight, name, unitId, processing, manageStock, stockFrom, stockFromLabel, attrName, vars, more, newBrand, pictureUrl, fields: snapshot(formRef.current) }),
     applyState: (s) => {
       setType(s.type); setWeight(s.weight); setName(s.name); setUnitId(s.unitId); unitAuto.current = false;
-      setProcessing(s.processing); setManageStock(s.manageStock); setStockFrom(s.stockFrom); setAttrName(s.attrName); setVars(s.vars); setMore(s.more); setNewBrand(s.newBrand ?? null); setPictureUrl(s.pictureUrl ?? null);
+      setProcessing(s.processing); setManageStock(s.manageStock); setStockFrom(s.stockFrom); setStockFromLabel(s.stockFromLabel ?? ""); setAttrName(s.attrName); setVars(s.vars); setMore(s.more); setNewBrand(s.newBrand ?? null); setPictureUrl(s.pictureUrl ?? null);
       setFill(s.fields);
     },
   });
@@ -314,10 +316,10 @@ function Editor({ id, initial, opts, barcode, onAddAnother }: { id: number | nul
               <Group title="Stock">
                 <div className="grid grid-cols-2 gap-3">
                   <Field label="Stock comes from" hint="For cut or prepared items: selling this takes stock from the raw product's batches" error={fe("stockFromVariationId")}>
-                    <Select name="stockFromVariationId" value={stockFrom} onChange={(e) => setStockFrom(e.target.value)}>
-                      <option value="">This product&apos;s own stock</option>
-                      {opts.stockSources.filter((x) => x.productId !== id).map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
-                    </Select>
+                    {/* searched on the server: a shop can have thousands of raw products */}
+                    <AsyncSelect source="stockSources" params={{ exceptProductId: id }} name="stockFromVariationId" placeholder="This product's own stock" searchPlaceholder="Raw product name or SKU"
+                      value={stockFrom ? { id: Number(stockFrom), label: stockFromLabel || `Variation #${stockFrom}` } : null}
+                      onChange={(o) => { setStockFrom(o ? String(o.id) : ""); setStockFromLabel(o?.label ?? ""); }} emptyText="No stocked product" />
                   </Field>
                   {stockFrom && <Field label="Raw quantity used per 1 sold" hint="1 = same weight; 1.25 = 1.25 kg raw for 1 kg sold (cleaning loss)" error={fe("stockFromFactor")}><Input type="number" step="any" min="0" name="stockFromFactor" defaultValue={v("stockFromFactor") || "1"} /></Field>}
                 </div>

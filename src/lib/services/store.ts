@@ -546,12 +546,17 @@ export async function storePickLists(session: Session) {
   return { categories };
 }
 
-/** Products in the store (for a banner's "opens a product"): product id and the name the shop front shows. */
-export async function onlineProductPickList(session: Session) {
+/**
+ * Names of the store products the banners open (product id → the name the shop front shows); a product no longer
+ * online is left out. Picking one is a server search (lookups.ts storeProducts), so this never lists the catalogue.
+ */
+export async function onlineProductNames(session: Session, ids: number[]) {
+  const want = [...new Set(ids.filter((n) => Number.isInteger(n) && n > 0))];
+  if (!want.length) return [];
   const db = await getDb();
   const rows = await db.execute<{ id: number; name: string }>(sql`
     select p.id, coalesce(l.title, p.name) as name from ecom_product_listings l join products p on p.id = l.product_id
-    where l.business_id = ${bidOf(session)} and p.deleted_at is null order by 2 limit 1000`);
+    where l.business_id = ${bidOf(session)} and p.deleted_at is null and p.id = any(${`{${want.join(",")}}`}::bigint[])`);
   return rows.map((r) => ({ id: Number(r.id), name: r.name }));
 }
 

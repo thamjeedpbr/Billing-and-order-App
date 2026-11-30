@@ -59,7 +59,7 @@ export function EditJobForm({ job, customers: initialCustomers, users, settings,
           {!job.isInternal && (
             <SideSection title="Customer" hint={job.advanceTaken ? "An advance was taken — the customer stays" : undefined}>
               {job.advanceTaken ? <p className="text-[14px] font-semibold">{customers.find((c) => c.id === job.contactId)?.name ?? "—"}</p>
-                : <CustomerPicker customers={customers} value={d.contactId} onChange={(id) => set({ contactId: id })} onAdded={(c) => setCustomers((cs) => [c, ...cs])} sym={sym} />}
+                : <CustomerPicker searchKind="repair" customers={customers} value={d.contactId} onChange={(id) => set({ contactId: id })} onAdded={(c) => setCustomers((cs) => [c, ...cs])} sym={sym} />}
             </SideSection>
           )}
           <SideSection title="When and who">

@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { can, requireSession } from "@/lib/auth/session";
-import { listJobs, payState, repairFilterOptions, repairScope, repairUsers } from "@/lib/services/repair";
+import { listJobs, payState, repairScope, repairUsers } from "@/lib/services/repair";
+import { lookupOne } from "@/lib/services/lookups";
+import { AsyncSelect } from "@/components/ui/AsyncSelect";
 import { repairLocations, repairPayOptions } from "@/lib/services/repair-options";
 import { RepairRowMenu } from "@/components/repairs/RepairRowMenu";
 import { REPAIR_WARRANTY_FILTERS, isOpenStatus, repairSettings, statusLabels } from "@/lib/services/repair-settings";
@@ -35,9 +37,9 @@ export default async function RepairsPage({ searchParams }: { searchParams: SP }
   const tech = scope === "assigned" ? "" : str(sp, "tech"), warrantyRaw = str(sp, "warranty"), warranty = warrantyRaw === "1" ? "claims" : REPAIR_WARRANTY_FILTERS.some((w) => w[0] === warrantyRaw) ? warrantyRaw : "";
   const resolved = ["yes", "no"].includes(str(sp, "resolved")) ? str(sp, "resolved") : "";
   const from = str(sp, "from"), to = str(sp, "to"), due = str(sp, "due") === "1", problem = str(sp, "problem"), customer = Number(str(sp, "customer")) || null, loc = Number(str(sp, "loc")) || null;
-  const [list, users, channels, fopts, locations, pay] = await Promise.all([
+  const [list, users, channels, customerOpt, locations, pay] = await Promise.all([
     listJobs(session, { tab, q, page, tech, warranty: warranty || undefined, resolved: resolved || undefined, from, to, due, problem, contactId: customer, locationId: loc }),
-    scope === "assigned" ? Promise.resolve([]) : repairUsers(session), repairChannels(session), repairFilterOptions(session), repairLocations(session), repairPayOptions(session),
+    scope === "assigned" ? Promise.resolve([]) : repairUsers(session), repairChannels(session), lookupOne("repairCustomers", customer), repairLocations(session), repairPayOptions(session),
   ]);
   const extra = { from, to, due: due ? "1" : "", problem, customer: customer ?? "", loc: loc ?? "", resolved };
   const link = linker("/repairs", { tab: list.tab, q, page, tech, warranty, ...extra }, { tab: "open", page: 1 });
@@ -75,7 +77,7 @@ export default async function RepairsPage({ searchParams }: { searchParams: SP }
           <Select name="warranty" defaultValue={warranty} aria-label="Warranty" className="!w-44"><option value="">Any warranty</option>{REPAIR_WARRANTY_FILTERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select>
           <Select name="resolved" defaultValue={resolved} aria-label="Resolved" className="!w-36"><option value="">Resolved or not</option><option value="yes">Resolved</option><option value="no">Not resolved</option></Select>
           <Select name="problem" defaultValue={problem} aria-label="Problem" className="!w-36"><option value="">Any problem</option>{problems.map((p) => <option key={p} value={p}>{p}</option>)}</Select>
-          <Select name="customer" defaultValue={customer ?? ""} aria-label="Customer" className="!w-44"><option value="">Any customer</option>{fopts.customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select>
+          <AsyncSelect source="repairCustomers" name="customer" defaultValue={customerOpt} placeholder="Any customer" searchPlaceholder="Name or mobile" aria-label="Customer" className="!w-44" emptyText="No customer with jobs" />
           {locations.length > 1 && <Select name="loc" defaultValue={loc ?? ""} aria-label="Shop" className="!w-36"><option value="">Every shop</option>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select>}
           <Button type="submit" variant="secondary">Filter</Button>
         </form>

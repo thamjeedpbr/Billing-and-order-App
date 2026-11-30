@@ -1,0 +1,123 @@
+import "../src/lib/env/load";
+import { describe, it, expect, vi } from "vitest";
+import postgres from "postgres";
+import { drizzle } from "drizzle-orm/postgres-js";
+import { eq } from "drizzle-orm";
+import * as schema from "../src/lib/db/schema";
+import { PERMISSIONS } from "../src/lib/auth/permissions";
+import type { Session } from "../src/lib/auth/session";
+import type { Tx } from "../src/lib/services/stock";
+import { CONTACT_LINES, trialBalance } from "../src/lib/services/accounts-reports";
+import { ledgerStatement } from "../src/lib/services/gl";
+import { partyOptions } from "../src/lib/services/party-options";
+import { partyStatement } from "../src/lib/services/money";
+import { rentalItems } from "../src/lib/services/rental-queries";
+
+/**
+ * Screens that must keep working when a business has a lot of data: the trial balance rolls small contact ledgers up
+ * into one line (totals unchanged), the ledger statement pages with the running balance carried over, and the
+ * customer / supplier pickers search on the server instead of capping the list. One transaction, rolled back.
+ */
+const h = vi.hoisted(() => ({ tx: null as unknown, session: null as unknown }));
+vi.mock("@/lib/db/client", async (orig) => ({ ...(await orig<typeof import("../src/lib/db/client")>()), getDb: async () => h.tx }));
+vi.mock("next/cache", async (orig) => ({ ...(await orig<object>()), revalidatePath: () => {}, revalidateTag: () => {} }));
+vi.mock("@/lib/auth/session", async (orig) => {
+  const m = await orig<typeof import("../src/lib/auth/session")>();
+  const get = async () => h.session as Session;
+  return { ...m, assertServerSession: () => {}, getSession: get, requireSession: get, requirePermission: async () => h.session as Session };
+});
+
+const url = process.env.DATABASE_DIRECT_URL ?? process.env.DATABASE_URL;
+const run = url ? describe : describe.skip;
+const ROLLBACK = new Error("rollback");
+
+run("large data: accounts reports, ledger paging, party search", () => {
+  it("rolls up, pages and searches", { timeout: 60000 }, async () => {
+    const client = postgres(url!, { prepare: false, max: 1 });
+    const db = drizzle(client, { schema, casing: "snake_case" });
+    try {
+      await db.transaction(async (tx: Tx) => {
+        h.tx = tx;
+        const business = (await tx.select().from(schema.businesses).orderBy(schema.businesses.id).limit(1))[0]!;
+        const bid = business.id;
+        const admin = (await tx.select().from(schema.users).where(eq(schema.users.businessId, bid)).orderBy(schema.users.id).limit(1))[0]!;
+        const session = { user: admin, business, permissions: new Set(PERMISSIONS.map((p) => p.key)), denied: new Set<string>(), locationIds: [] } as unknown as Session;
+        h.session = session;
+        const stamp = Date.now();
+        const tag = `Bulk${stamp}`;
+
+        // 130 customers, each with an opening balance (customer i owes i × 10)
+        const people = await tx.insert(schema.contacts).values(Array.from({ length: 130 }, (_, i) => ({
+          businessId: bid, kind: "customer", displayName: `${tag} ${i + 1}`, mobile: `+91 90${String(stamp).slice(-4)} ${String(i + 1).padStart(4, "0")}`,
+          openingBalance: String((i + 1) * 10), openingBalanceType: "receivable",
+        }))).returning({ id: schema.contacts.id });
+
+        // trial balance: at most CONTACT_LINES contacts one by one, the rest in one line; the group total is unchanged
+        const tb = await trialBalance(session, { from: "2033-04-01", to: "2034-03-31" });
+        const debtors = tb.groups.find((g) => g.key === "debtors")!;
+        const contactLines = debtors.ledgers.filter((l) => l.key.startsWith("contact:"));
+        const more = debtors.ledgers.find((l) => l.key === "more:debtors");
+        expect(contactLines.length).toBe(CONTACT_LINES);
+        expect(more?.href).toContain("/contacts/customers");
+        const shown = debtors.ledgers.reduce((a, l) => a + Number(l.closing), 0);
+        expect(shown).toBeCloseTo(Number(debtors.total), 2);
+        expect(contactLines.some((l) => l.key === `contact:${people[129]!.id}`)).toBe(true); // the largest stays
+        expect(tb.difference).toBe("0.00");
+
+        // ledger statement: one opening entry before the window, 10 in it; pages of 3 = the whole statement
+        const who = people[0]!.id;
+        const doc = (n: number, at: string, amt: number) => ({ publicId: `ld${stamp}${n}`, businessId: bid, type: "sale", status: "final", docDate: new Date(at), createdBy: admin.id, contactId: who, docNo: `LD${stamp}-${n}`, grandTotal: String(amt) });
+        await tx.insert(schema.documents).values([doc(0, "2033-04-20T06:00:00Z", 500), ...Array.from({ length: 10 }, (_, i) => doc(i + 1, `2033-05-${String(i + 1).padStart(2, "0")}T06:00:00Z`, 100 + i))]);
+        const range = { from: "2033-05-01", to: "2033-05-31" };
+        const full = await ledgerStatement(session, `contact:${who}`, range);
+        expect(full.lines.length).toBe(10);
+        expect(full.opening).toBe("510.00"); // opening balance 10 + the April bill
+        const pages = [];
+        for (let p = 1; p <= 4; p++) pages.push(await ledgerStatement(session, `contact:${who}`, range, { page: p, size: 3 }));
+        expect(pages.flatMap((p) => p.lines)).toEqual(full.lines);
+        expect(pages[3]!.lines.length).toBe(1);
+        expect(pages.every((p) => p.total === 10 && p.closing === full.closing && p.debit === full.debit)).toBe(true);
+        expect(pages[1]!.lines[0]!.balance).toBe(String((510 + 100 + 101 + 102 + 103).toFixed(2))); // carried from page 1
+
+        // the latest few (snapshot cards): the last entries with their running balances
+        expect((await ledgerStatement(session, `contact:${who}`, range, { last: 3 })).lines).toEqual(full.lines.slice(-3));
+
+        // statement modal: 120 more bills for another customer in the same window → pages of 100
+        const busy = people[1]!.id;
+        await tx.insert(schema.documents).values(Array.from({ length: 120 }, (_, i) => ({ ...doc(1000 + i, `2033-05-${String((i % 28) + 1).padStart(2, "0")}T0${i % 10}:00:00Z`, 10 + i), contactId: busy })));
+        const q = { kind: "customer" as const, id: busy, from: range.from, to: range.to };
+        const [m1, m2, mAll] = [await partyStatement({ ...q, page: 1 }), await partyStatement({ ...q, page: 2 }), await partyStatement({ ...q, all: true })];
+        expect([m1.total, m1.rows.length, m2.rows.length, mAll.rows.length]).toEqual([120, 100, 20, 120]);
+        expect(m1.newestFirst).toBe(true);
+        expect([...m2.ledger!.rows, ...m1.ledger!.rows]).toEqual(mAll.ledger!.rows); // page 1 = the latest 100
+        expect(m1.totalDebit).toBe(mAll.totalDebit); // totals are the period's, not the page's
+        // a GL ledger (sys:sales: every bill above) pages in SQL from the oldest entry
+        const g = { kind: "ledger" as const, id: 0, key: "sys:sales", from: range.from, to: range.to };
+        const [g1, g2, gAll] = [await partyStatement({ ...g, page: 1 }), await partyStatement({ ...g, page: 2 }), await partyStatement({ ...g, all: true })];
+        expect([g1.total, g1.rows.length, g2.rows.length]).toEqual([gAll.rows.length, 100, gAll.rows.length - 100]);
+        expect([...g1.rows, ...g2.rows]).toEqual(gAll.rows);
+
+        // party search: found by name and by the mobile's digits whatever the spacing, never capped by a preload
+        const byName = await partyOptions(session, "customer", { q: `${tag} 129` });
+        expect(byName.map((c) => c.id)).toContain(people[128]!.id);
+        const byMobile = await partyOptions(session, "customer", { q: `90${String(stamp).slice(-4)}0130` });
+        expect(byMobile.map((c) => c.id)).toEqual([people[129]!.id]);
+        expect(byMobile[0]!.due).toBe("1300.00");
+        expect((await partyOptions(session, "customer", { q: tag })).length).toBe(30); // a page, not all 130
+        const pinned = await partyOptions(session, "supplier", { ids: [who], limit: 0 }); // the one on the form, whatever it is
+        expect(pinned.map((c) => c.id)).toEqual([who]);
+
+        // rental items & rates: paged, not cut at 60 — 70 rentable products come back across three pages
+        const [unit] = await tx.select({ id: schema.units.id }).from(schema.units).where(eq(schema.units.businessId, bid)).limit(1);
+        await tx.insert(schema.products).values(Array.from({ length: 70 }, (_, i) => ({ businessId: bid, name: `${tag} rent ${String(i).padStart(2, "0")}`, sku: `${tag}R${i}`, unitId: unit!.id, isRentable: true })));
+        const rq = { q: `${tag} rent`, pageSize: 30 };
+        const rp = [await rentalItems(session, { ...rq, page: 1 }), await rentalItems(session, { ...rq, page: 2 }), await rentalItems(session, { ...rq, page: 3 })];
+        expect(rp.map((r) => r.rows.length)).toEqual([30, 30, 10]);
+        expect(rp[0]!.total).toBe(70);
+        expect(new Set(rp.flatMap((r) => r.rows.map((x) => x.id))).size).toBe(70);
+
+        throw ROLLBACK;
+      });
+    } catch (e) { if (e !== ROLLBACK) throw e; } finally { await client.end(); }
+  });
+});

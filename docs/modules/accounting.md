@@ -61,10 +61,11 @@ Receive / Pay rows can name a chart ledger: capital brought in, a loan taken / r
 
 ## Screens
 - `/accounts`: Chart of accounts = Trial balance by group (opening · Dr · Cr · closing, Dr = Cr check), plus new / edit / delete chart ledger (`account.chart.manage`; delete only while unused).
-- `/accounts/ledger?key=`: any ledger's statement with running balance; vouchers link to their documents.
+- `/accounts/ledger?key=`: any ledger's statement with running balance; vouchers link to their documents. Entries load 100 at a time as you scroll (`ledgerLinesPage`); the running balance is worked out in SQL over the whole window, so each page carries the earlier pages' balance, and opening / Dr / Cr / closing above the grid are the whole window's.
+- Many contacts: in the trial balance and the Balance Sheet a group shows at most `CONTACT_LINES` (100) customer / supplier ledgers one by one, the largest by balance and activity; the rest roll up into one "+ N more customers" line that opens the contact list sorted by due. Group totals and Dr = Cr always count every ledger.
 - `/accounts/profit-loss`: Trading account (opening stock + purchases + direct expenses vs sales + direct incomes + closing stock → gross profit) and P&L account (indirect items → net profit). Groups open into ledgers.
 - `/accounts/balance-sheet`: liabilities & capital (incl. profit to date) | assets (incl. closing stock). A customer in credit moves to *Advances from Customers*, a supplier in debit to *Advances to Suppliers*.
-- Statement modal: a **Ledgers** group (chart and built-in ledgers).
+- Statement modal: a **Ledgers** group (chart and built-in ledgers). It loads 100 entries at a time ("Load more"; customers and suppliers newest first, back in time); totals are the whole period's, and CSV / PDF export the whole period. The Money window's ledger / staff cards read only the latest 6 entries (`ledgerStatement(…, { last: 6 })`).
 
 ## Permissions
 `account.view` (chart, ledger statements), `account.chart.manage`, `account.journal.view / create / cancel`, `report.profit_loss`, `report.trial_balance`, `report.balance_sheet`. The Accountant role gets them with `account.*` / `report.*` (run `pnpm db:seed` to grant them to existing non-admin roles).
