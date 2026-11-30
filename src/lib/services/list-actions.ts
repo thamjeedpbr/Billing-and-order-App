@@ -78,3 +78,15 @@ export async function commissionEntriesPage(q: { from?: string; to?: string; use
   if (!can(s, "commissions.view_own") && !can(s, "commissions.view_all")) throw new ForbiddenError("commissions.view_own");
   const r = await listCommissionEntries(s, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
 }
+
+/** Ledger statement entries, a page at a time (/accounts/ledger): the running balance carries over from earlier pages. */
+const LEDGER_PAGE = 100; // not exported: a "use server" file exports async functions only
+export async function ledgerLinesPage(key: string, range: { from: string | null; to: string | null }, page: number) {
+  const s = await requirePermission("account.view");
+  const { seesAllBranches } = await import("@/lib/auth/locations");
+  if (!seesAllBranches(s)) throw new ForbiddenError("report.view_all_locations");
+  const { ledgerStatement } = await import("./gl");
+  const ok = (d: string | null) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null);
+  const r = await ledgerStatement(s, String(key), { from: ok(range.from), to: ok(range.to) }, { page, size: LEDGER_PAGE });
+  return { rows: r.lines, total: r.total };
+}

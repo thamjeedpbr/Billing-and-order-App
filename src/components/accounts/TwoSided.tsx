@@ -22,7 +22,7 @@ export function TwoSided({ leftTitle, rightTitle, left, right, leftTotal, rightT
             {it.ledgers?.length ? (
               <ul className="pb-1 text-[12.5px]">
                 {it.ledgers.map((l) => (
-                  <li key={l.key} className="flex justify-between py-0.5 pl-7 pr-3"><LedgerLink k={l.key} name={l.name} from={from} to={to} /><span className="tabular-nums text-ink-soft">{fmt(flip ? -Number(l.closing) : Number(l.closing), sym)}</span></li>
+                  <li key={l.key} className="flex justify-between py-0.5 pl-7 pr-3"><LedgerLink k={l.key} name={l.name} from={from} to={to} href={l.href} /><span className="tabular-nums text-ink-soft">{fmt(flip ? -Number(l.closing) : Number(l.closing), sym)}</span></li>
                 ))}
               </ul>
             ) : null}

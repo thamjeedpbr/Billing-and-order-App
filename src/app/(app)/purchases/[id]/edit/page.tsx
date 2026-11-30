@@ -10,7 +10,7 @@ export default async function EditPurchase({ params }: { params: Promise<{ id: s
   const p = await getPurchase(session, Number(id));
   if (!p) notFound();
   if (p.status !== "ordered") redirect(`/purchases/${p.id}`);
-  const o = await purchaseFormOptions(session);
+  const o = await purchaseFormOptions(session, { contactIds: [p.contactId] });
   const initial = {
     id: p.id, contactId: p.contactId, locationId: p.locationId, docDate: new Date(p.docDate).toISOString().slice(0, 10), expectedAt: p.expectedAt, referenceNo: p.referenceNo, notes: p.notes,
     discountType: p.discountType, discountValue: p.discountValue, shippingCharges: p.shippingCharges, otherCharges: p.otherCharges,

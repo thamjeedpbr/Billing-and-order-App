@@ -128,7 +128,7 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
       <EditorLayout backHref="/repairs" title="New repair job" subtitle={devices.length > 1 ? `${devices.length} devices in one batch` : "Take a device in"} hints={[["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
         side={<>
           <SideSection title="Customer">
-            <CustomerPicker customers={customers} value={contactId} onChange={(id) => setContactId(id)} onAdded={(c) => setCustomers((cs) => [c, ...cs])} sym={sym} autoOpen />
+            <CustomerPicker searchKind="repair" customers={customers} value={contactId} onChange={(id) => setContactId(id)} onAdded={(c) => setCustomers((cs) => [c, ...cs])} sym={sym} autoOpen />
           </SideSection>
           <SideSection title="When and who">
             {locations.length > 1 && <Field label="Shop"><Select value={locationId} onChange={(e) => setLocationId(e.target.value)}>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>}

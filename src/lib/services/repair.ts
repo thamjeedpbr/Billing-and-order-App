@@ -1401,6 +1401,8 @@ const tabSql = (tab: RepairTab) => ({
   follow_up: sql`(j.is_resolved = false and not exists (select 1 from repair_jobs b where b.reopened_from_job_id = j.id and b.deleted_at is null))`,
 })[tab];
 
+/** Jobs this user may see (alias `j`): the list, its filters and the repair customer picker (lookups.ts). */
+export const repairScopeSql = (session: Session) => scopeSql(session);
 function scopeSql(session: Session) {
   const me = session.user.id; const sc = repairScope(session);
   const loc = can(session, "location.access_all") ? sql`` : session.locationIds.length ? sql`and j.location_id in ${session.locationIds}` : sql`and false`;
@@ -1500,15 +1502,6 @@ export async function listJobs(session: Session, q: { tab?: string; q?: string; 
      limit ${size} offset ${(page - 1) * size}`);
   const total = Number(counts?.[tab] ?? 0);
   return { tab, rows: [...rows], counts: counts ?? { open: 0, waiting_parts: 0, ready: 0, overdue: 0, delivered: 0, cancelled: 0, follow_up: 0 }, page, pages: Math.max(1, Math.ceil(total / size)) };
-}
-
-/** Choices for the list's filters: customers who have jobs (scoped like the list). */
-export async function repairFilterOptions(session: Session) {
-  const db = await getDb();
-  const customers = await db.execute<{ id: number; name: string; mobile: string | null }>(sql`
-    select c.id::int as id, c.display_name as name, c.mobile from contacts c
-     where c.id in (select j.contact_id from repair_jobs j where ${scopeSql(session)} and not j.is_internal) order by c.display_name limit 1000`);
-  return { customers: [...customers] };
 }
 
 /** A customer's repair jobs, newest first (the contact page's small list). */

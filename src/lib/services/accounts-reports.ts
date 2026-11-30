@@ -9,7 +9,8 @@ import { describeLedgers, ledgerBalances, stockValues, type LedgerInfo } from ".
 
 /** Trial balance, P&L and Balance Sheet (modules/accounting.md §Reports) — all from the derived ledger (gl.ts). */
 
-export type LedgerLine = { key: string; name: string; sub: string | null; group: string; opening: string; debit: string; credit: string; closing: string };
+/** `href` is set on a roll-up line ("+ 1,234 more customers"): it opens the contact list instead of a ledger. */
+export type LedgerLine = { key: string; name: string; sub: string | null; group: string; opening: string; debit: string; credit: string; closing: string; href?: string };
 export type GroupBlock = { key: string; name: string; nature: Nature; total: string; ledgers: LedgerLine[] };
 
 /** The chart starts with a few ledgers no master stands for (capital, drawings, loans…), created on first visit. */
@@ -25,26 +26,56 @@ const prevDay = (d: string) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCD
 
 async function lines(session: Session, range: { from?: string | null; to?: string | null }, includeEmptyChart = false) {
   const bals = await ledgerBalances(session, range);
+  // Map / Set lookups: a business has a ledger per customer and supplier, so this runs over tens of thousands of keys
+  const byKey = new Map(bals.map((b) => [b.key, b]));
   const keys = bals.map((b) => b.key);
   if (includeEmptyChart) {
     const db = await getDb();
     const chart = await db.select({ id: s.ledgers.id }).from(s.ledgers).where(and(eq(s.ledgers.businessId, session.business!.id), isNull(s.ledgers.deletedAt)));
-    for (const l of chart) if (!keys.includes(`ledger:${l.id}`)) keys.push(`ledger:${l.id}`);
+    for (const l of chart) if (!byKey.has(`ledger:${l.id}`)) keys.push(`ledger:${l.id}`);
   }
   const info = await describeLedgers(session, keys, new Map(bals.map((b) => [b.key, b.closing])));
   const zero = new Decimal(0);
   return keys.map((k) => {
-    const b = bals.find((x) => x.key === k); const i = info.get(k)!;
+    const b = byKey.get(k); const i = info.get(k)!;
     return { info: i, opening: b?.opening ?? zero, debit: b?.debit ?? zero, credit: b?.credit ?? zero, closing: b?.closing ?? zero };
   });
 }
 type Row = Awaited<ReturnType<typeof lines>>[number];
 const toLine = (r: Row): LedgerLine => ({ key: r.info.key, name: r.info.name, sub: r.info.sub ?? null, group: r.info.group, opening: r.opening.toFixed(2), debit: r.debit.toFixed(2), credit: r.credit.toFixed(2), closing: r.closing.toFixed(2) });
 
+/**
+ * Contact ledgers shown one by one per group; past this, the largest balances stay and the rest roll up into one
+ * "+ N more customers" line that opens the contact list (paged, sortable by due). Totals always include every ledger.
+ */
+export const CONTACT_LINES = 100;
+const MORE_HREF: Record<string, { href: string; what: string }> = {
+  debtors: { href: "/contacts/customers?status=all&sort=-due", what: "customers" },
+  cust_adv: { href: "/contacts/customers?status=all&due=credit&sort=due", what: "customers in advance" },
+  creditors: { href: "/contacts/suppliers?status=all&sort=-due", what: "suppliers" },
+  supp_adv: { href: "/contacts/suppliers?status=all&due=credit&sort=due", what: "suppliers paid ahead" },
+};
+
 function byGroup(rows: Row[], amount: (r: Row) => Decimal, groups = GROUPS.map((g) => g.key)): GroupBlock[] {
+  const inGroup = new Map<string, Row[]>();
+  for (const r of rows) { const l = inGroup.get(r.info.group); if (l) l.push(r); else inGroup.set(r.info.group, [r]); }
   return groups.map((gk) => {
-    const g = groupOf(gk)!; const rs = rows.filter((r) => r.info.group === gk).sort((a, b) => a.info.name.localeCompare(b.info.name));
-    return { key: gk, name: g.name, nature: g.nature, total: rs.reduce((a, r) => a.plus(amount(r)), new Decimal(0)).toFixed(2), ledgers: rs.map(toLine) };
+    const g = groupOf(gk)!; const all = inGroup.get(gk) ?? [];
+    const total = all.reduce((a, r) => a.plus(amount(r)), new Decimal(0)).toFixed(2);
+    const contacts = all.filter((r) => r.info.key.startsWith("contact:"));
+    let shown = all, more: LedgerLine | null = null;
+    if (contacts.length > CONTACT_LINES) {
+      const size = (r: Row) => r.closing.abs().plus(r.debit).plus(r.credit);
+      const keep = new Set(contacts.slice().sort((a, b) => size(b).cmp(size(a))).slice(0, CONTACT_LINES));
+      const rest = contacts.filter((r) => !keep.has(r));
+      shown = all.filter((r) => !r.info.key.startsWith("contact:") || keep.has(r));
+      const sum = (f: (r: Row) => Decimal) => rest.reduce((a, r) => a.plus(f(r)), new Decimal(0)).toFixed(2);
+      const m = MORE_HREF[gk] ?? { href: "/contacts/customers?status=all", what: "contacts" };
+      more = { key: `more:${gk}`, name: `+ ${rest.length.toLocaleString("en-IN")} more ${m.what}`, sub: "smaller balances, rolled up", group: gk,
+        opening: sum((r) => r.opening), debit: sum((r) => r.debit), credit: sum((r) => r.credit), closing: sum((r) => r.closing), href: m.href };
+    }
+    const ledgers = shown.sort((a, b) => a.info.name.localeCompare(b.info.name)).map(toLine);
+    return { key: gk, name: g.name, nature: g.nature, total, ledgers: more ? [...ledgers, more] : ledgers };
   }).filter((g) => g.ledgers.length);
 }
 

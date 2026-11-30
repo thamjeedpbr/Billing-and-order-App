@@ -130,7 +130,7 @@ export async function ledgerBalances(session: Session, range: { from?: string | 
            coalesce(sum(g.amt) filter (where ${before}), 0) as opening,
            coalesce(sum(greatest(g.amt, 0)) filter (where not ${before} and ${upto}), 0) as debit,
            coalesce(sum(greatest(-g.amt, 0)) filter (where not ${before} and ${upto}), 0) as credit
-      from ${glView(bid)} g group by g.key`);
+      from ${glView(bid)} g ${range.to ? sql`where ${upto}` : sql``} group by g.key`);
   return rows.map((r) => {
     const opening = new Decimal(r.opening), debit = new Decimal(r.debit), credit = new Decimal(r.credit);
     return { key: r.key, opening, debit, credit, closing: opening.plus(debit).minus(credit) };
@@ -161,29 +161,49 @@ function openingSql(bid: number): SQL {
 
 export type StatementLine = { at: string; src: string; srcId: number | null; docType: string | null; ref: string | null; note: string | null; debit: string; credit: string; balance: string };
 
-/** Ledger statement: opening (before `from`), the entries in the window with a running balance (+ = debit), closing. */
-export async function ledgerStatement(session: Session, key: string, range: { from?: string | null; to?: string | null }) {
+/**
+ * Ledger statement: opening (before `from`), the entries in the window with a running balance (+ = debit), closing.
+ * With `page` only that page of entries comes back (`total` = entries in the window): the running balance is worked
+ * out in SQL over the whole window, so page 5 carries the balance of pages 1–4 forward, and the totals are the whole
+ * window's. Without it every entry comes back (the statement modal, money.ts).
+ */
+export async function ledgerStatement(session: Session, key: string, range: { from?: string | null; to?: string | null }, page?: { page: number; size: number }) {
   const db = await getDb(); const bid = session.business!.id; const tz = session.business!.timeZone ?? "Asia/Kolkata";
   const day = dayOf(tz);
   const k = key.replace(/^(contact:\d+):[cs]$/, "$1");
-  const [op] = range.from ? await db.execute<{ v: string }>(sql`select coalesce(sum(g.amt), 0) as v from ${glView(bid)} g where g.key = ${k} and ${day} < ${range.from}::date`) : [{ v: "0" }];
-  const rows = await db.execute<{ at: string; amt: string; src: string; src_id: number | null; ref: string | null; note: string | null; party: string | null }>(sql`
-    select g.at, g.amt, g.src, g.src_id, g.ref, g.note,
-           case when g.src = 'doc' then (select c.display_name from documents dd left join contacts c on c.id = dd.contact_id where dd.id = g.src_id)
-                when g.src = 'pay' then (select c.display_name from payments pp left join contacts c on c.id = pp.contact_id where pp.id = g.src_id) end as party
-      from ${glView(bid)} g
-     where g.key = ${k} and g.amt <> 0 ${range.from ? sql`and ${day} >= ${range.from}::date` : sql``} ${range.to ? sql`and ${day} <= ${range.to}::date` : sql``}
-     order by g.at, g.src, g.src_id`);
-  let bal = new Decimal(op?.v ?? 0); const opening = bal;
-  let dr = new Decimal(0), cr = new Decimal(0);
-  const lines: StatementLine[] = rows.map((r) => {
-    const a = new Decimal(r.amt); bal = bal.plus(a);
-    if (a.gt(0)) dr = dr.plus(a); else cr = cr.minus(a);
+  const size = page ? Math.min(Math.max(Math.floor(page.size) || 1, 1), 500) : null;
+  const pageNo = page ? Math.max(1, Math.floor(page.page) || 1) : 1;
+  // one pass over the ledger's rows up to `to`: the opening, the window's totals, and the (paged) entries
+  const rows = await db.execute<{ op: string; n: number; dr: string; cr: string; at: string | null; amt: string | null; run: string | null; src: string; src_id: number | null; ref: string | null; note: string | null; party: string | null }>(sql`
+    with g as materialized (
+      select g.at, g.amt, g.src, g.src_id, g.ref, g.note, ${range.from ? sql`${day} < ${range.from}::date` : sql`false`} as before
+        from ${glView(bid)} g where g.key = ${k} ${range.to ? sql`and ${day} <= ${range.to}::date` : sql``}
+    ),
+    t as (
+      select coalesce(sum(amt) filter (where before), 0) as op, (count(*) filter (where not before and amt <> 0))::int as n,
+             coalesce(sum(greatest(amt, 0)) filter (where not before), 0) as dr, coalesce(sum(greatest(-amt, 0)) filter (where not before), 0) as cr
+        from g
+    ),
+    w as (
+      select at, amt, src, src_id, ref, note, sum(amt) over (order by at, src, src_id, ref, amt rows between unbounded preceding and current row) as run
+        from g where not before and amt <> 0
+       order by at, src, src_id, ref, amt
+       ${size ? sql`limit ${size} offset ${(pageNo - 1) * size}` : sql``}
+    )
+    select t.op, t.n, t.dr, t.cr, w.at, w.amt, w.run, w.src, w.src_id, w.ref, w.note,
+           case when w.src = 'doc' then (select c.display_name from documents dd left join contacts c on c.id = dd.contact_id where dd.id = w.src_id)
+                when w.src = 'pay' then (select c.display_name from payments pp left join contacts c on c.id = pp.contact_id where pp.id = w.src_id) end as party
+      from t left join w on true
+     order by w.at, w.src, w.src_id, w.ref, w.amt`);
+  const t = rows[0]; // `t` columns ride on every row (and on the one empty row when the page has no entries)
+  const opening = new Decimal(t?.op ?? 0), dr = new Decimal(t?.dr ?? 0), cr = new Decimal(t?.cr ?? 0);
+  const lines: StatementLine[] = rows.filter((r) => r.at != null).map((r) => {
+    const a = new Decimal(r.amt!); const bal = opening.plus(r.run!);
     const what = r.src === "doc" ? DOC_LABEL[r.note ?? ""] ?? r.note : r.src === "pay" ? "Payment" : r.src === "jv" ? "Journal" : "Opening";
-    return { at: new Date(r.at).toISOString(), src: r.src, srcId: r.src_id == null ? null : Number(r.src_id), docType: r.src === "doc" ? r.note : null, ref: r.ref,
+    return { at: new Date(r.at!).toISOString(), src: r.src, srcId: r.src_id == null ? null : Number(r.src_id), docType: r.src === "doc" ? r.note : null, ref: r.ref,
       note: [what, r.party, r.src !== "doc" ? r.note : null].filter(Boolean).join(" · "), debit: a.gt(0) ? a.toFixed(2) : "", credit: a.lt(0) ? a.neg().toFixed(2) : "", balance: bal.toFixed(2) };
   });
-  return { opening: opening.toFixed(2), debit: dr.toFixed(2), credit: cr.toFixed(2), closing: bal.toFixed(2), lines };
+  return { opening: opening.toFixed(2), debit: dr.toFixed(2), credit: cr.toFixed(2), closing: opening.plus(dr).minus(cr).toFixed(2), lines, total: Number(t?.n ?? 0) };
 }
 const DOC_LABEL: Record<string, string> = { sale: "Sale", sale_return: "Sales return", purchase: "Purchase", purchase_return: "Purchase return", expense: "Expense" };
 
@@ -192,36 +212,40 @@ export type LedgerInfo = { key: string; name: string; group: string; nature: Nat
 /** Names and groups for ledger keys: contacts by kind (a "both" contact by its balance), accounts cash vs bank, … */
 export async function describeLedgers(session: Session, keys: string[], balances?: Map<string, Decimal>): Promise<Map<string, LedgerInfo>> {
   const db = await getDb(); const bid = session.business!.id;
-  const ids = (kind: string) => [...new Set(keys.map(parseKey).filter((p) => p.kind === kind && p.id != null).map((p) => p.id!))];
-  const list = (a: number[]) => sql`(${sql.join(a.map((n) => sql`${n}`), sql`, `)})`;
-  const [contacts, accounts, cats, ledgers, staff] = await Promise.all([
-    ids("contact").length ? db.execute<{ id: number; name: string; kind: string; mobile: string | null }>(sql`select id, display_name as name, kind, mobile from contacts where business_id = ${bid} and id in ${list(ids("contact"))}`) : [],
-    ids("account").length ? db.execute<{ id: number; name: string; type: string | null; bank: string | null }>(sql`select a.id, a.name, t.name as type, a.bank_name as bank from payment_accounts a left join account_types t on t.id = a.account_type_id where a.business_id = ${bid} and a.id in ${list(ids("account"))}`) : [],
-    ids("expense").length ? db.execute<{ id: number; name: string }>(sql`select id, name from expense_categories where business_id = ${bid} and id in ${list(ids("expense"))}`) : [],
-    ids("ledger").length ? db.execute<{ id: number; name: string; group_key: string }>(sql`select id, name, group_key from ledgers where business_id = ${bid} and id in ${list(ids("ledger"))}`) : [],
-    ids("staff").length ? db.execute<{ id: number; name: string; username: string }>(sql`select id, trim(first_name || ' ' || coalesce(last_name, '')) as name, username from users where business_id = ${bid} and id in ${list(ids("staff"))}`) : [],
+  const parsed = keys.map((k) => [k, parseKey(k)] as const);
+  const ids = (kind: string) => [...new Set(parsed.filter(([, p]) => p.kind === kind && p.id != null).map(([, p]) => p.id!))];
+  // one array parameter, not an `in (…)` list: a business can have more contacts than Postgres takes parameters
+  const anyOf = (a: number[]) => sql`any(${`{${a.join(",")}}`}::bigint[])`;
+  const ci = ids("contact"), ai = ids("account"), ei = ids("expense"), li = ids("ledger"), si = ids("staff");
+  const [contactRows, accountRows, catRows, ledgerRows, staffRows] = await Promise.all([
+    ci.length ? db.execute<{ id: number; name: string; kind: string; mobile: string | null }>(sql`select id, display_name as name, kind, mobile from contacts where business_id = ${bid} and id = ${anyOf(ci)}`) : [],
+    ai.length ? db.execute<{ id: number; name: string; type: string | null; bank: string | null }>(sql`select a.id, a.name, t.name as type, a.bank_name as bank from payment_accounts a left join account_types t on t.id = a.account_type_id where a.business_id = ${bid} and a.id = ${anyOf(ai)}`) : [],
+    ei.length ? db.execute<{ id: number; name: string }>(sql`select id, name from expense_categories where business_id = ${bid} and id = ${anyOf(ei)}`) : [],
+    li.length ? db.execute<{ id: number; name: string; group_key: string }>(sql`select id, name, group_key from ledgers where business_id = ${bid} and id = ${anyOf(li)}`) : [],
+    si.length ? db.execute<{ id: number; name: string; username: string }>(sql`select id, trim(first_name || ' ' || coalesce(last_name, '')) as name, username from users where business_id = ${bid} and id = ${anyOf(si)}`) : [],
   ]);
+  const byId = <T extends { id: number }>(rows: readonly T[]) => new Map(rows.map((r) => [Number(r.id), r]));
+  const contacts = byId(contactRows), accounts = byId(accountRows), cats = byId(catRows), ledgers = byId(ledgerRows), staff = byId(staffRows);
   const out = new Map<string, LedgerInfo>();
   const put = (key: string, name: string, group: string, sub?: string | null) => out.set(key, { key, name, group, nature: groupOf(group)?.nature ?? "asset", sub: sub ?? null });
-  for (const key of keys) {
-    const p = parseKey(key);
+  for (const [key, p] of parsed) {
     if (p.kind === "contact") {
-      const c = contacts.find((x) => Number(x.id) === p.id);
+      const c = contacts.get(p.id!);
       const bal = balances?.get(key);
       const group = c?.kind === "customer" ? "debtors" : c?.kind === "supplier" ? "creditors" : bal && bal.lt(0) ? "creditors" : "debtors";
       put(key, c?.name ?? `Contact #${p.id}`, group, c?.mobile);
     } else if (p.kind === "account") {
       if (p.id == null) { put(key, "Cash / bank (no account picked)", "cash"); continue; }
-      const a = accounts.find((x) => Number(x.id) === p.id);
+      const a = accounts.get(p.id);
       const isCash = /cash|drawer/i.test(`${a?.type ?? ""} ${a?.name ?? ""}`);
       put(key, a?.name ?? `Account #${p.id}`, isCash ? "cash" : "bank", a?.bank);
     } else if (p.kind === "expense") {
-      put(key, p.id == null ? "Expenses (no head)" : cats.find((x) => Number(x.id) === p.id)?.name ?? `Expense head #${p.id}`, "indirect_exp");
+      put(key, p.id == null ? "Expenses (no head)" : cats.get(p.id)?.name ?? `Expense head #${p.id}`, "indirect_exp");
     } else if (p.kind === "ledger") {
-      const l = ledgers.find((x) => Number(x.id) === p.id);
+      const l = p.id == null ? undefined : ledgers.get(p.id);
       put(key, l?.name ?? `Ledger #${p.id}`, l?.group_key ?? "suspense");
     } else if (p.kind === "staff") {
-      const u = staff.find((x) => Number(x.id) === p.id);
+      const u = p.id == null ? undefined : staff.get(p.id);
       const bal = balances?.get(key);
       put(key, u?.name ?? `Staff #${p.id}`, bal && bal.gt(0) ? "staff_adv" : "staff_payable", u ? `Staff · ${u.username}` : "Staff");
     } else if (p.kind === "tax") {

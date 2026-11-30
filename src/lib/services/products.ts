@@ -14,6 +14,7 @@ import { syncVariantPrices } from "./variants";
 import { assertBarcodeFree } from "./labels";
 import { AppError } from "@/lib/errors";
 import { logEvent } from "@/lib/db/log";
+import { lookupOne } from "./lookups";
 
 function fail(parsedErr: { issues: Array<{ path: PropertyKey[]; message: string }> }): ActionResult<never> {
   const fieldErrors: Record<string, string[]> = {};
@@ -273,11 +274,12 @@ export async function getProduct(session: Session, id: number) {
   return { ...p, variations: vars.map((v) => ({ ...v, groupPrices: Object.fromEntries(prices.filter((x) => x.variationId === v.id).map((x) => [String(x.priceGroupId), x.value])) })) };
 }
 
-export async function productFormOptions(session: Session) {
+/** `stockFromId`: the raw product this one already draws stock from — the picker searches the rest (lookups.ts stockSources). */
+export async function productFormOptions(session: Session, opts: { stockFromId?: number | null } = {}) {
   assertServerSession(session); // exported from a "use server" file: never take the business id from the caller
   const db = await getDb();
   const bid = session.business!.id;
-  const [units, brands, categories, taxCats, priceGroups, attrs, stations, stockSources] = await Promise.all([
+  const [units, brands, categories, taxCats, priceGroups, attrs, stations, stockSource] = await Promise.all([
     db.select({ id: s.units.id, name: s.units.name, shortName: s.units.shortName }).from(s.units).where(and(eq(s.units.businessId, bid), isNull(s.units.deletedAt))),
     db.select({ id: s.brands.id, name: s.brands.name }).from(s.brands).where(and(eq(s.brands.businessId, bid), isNull(s.brands.deletedAt))),
     db.select({ id: s.categories.id, name: s.categories.name, parentId: s.categories.parentId }).from(s.categories).where(and(eq(s.categories.businessId, bid), isNull(s.categories.deletedAt))),
@@ -285,10 +287,9 @@ export async function productFormOptions(session: Session) {
     db.select({ id: s.priceGroups.id, name: s.priceGroups.name }).from(s.priceGroups).where(and(eq(s.priceGroups.businessId, bid), isNull(s.priceGroups.deletedAt), eq(s.priceGroups.isActive, true))),
     db.select({ id: s.attributeSets.id, name: s.attributeSets.name }).from(s.attributeSets).where(eq(s.attributeSets.businessId, bid)),
     db.select({ id: s.kitchenStations.id, name: s.kitchenStations.name }).from(s.kitchenStations).where(and(eq(s.kitchenStations.businessId, bid), isNull(s.kitchenStations.deletedAt), eq(s.kitchenStations.isActive, true))),
-    // raw products a cut / prepared item can draw its stock from
-    db.select({ id: s.variations.id, productId: s.products.id, name: s.products.name, variation: s.variations.name, unit: s.units.shortName }).from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId)).leftJoin(s.units, eq(s.units.id, s.products.unitId))
-      .where(and(eq(s.variations.businessId, bid), isNull(s.variations.deletedAt), isNull(s.products.deletedAt), eq(s.products.manageStock, true), isNull(s.products.stockFromVariationId))).orderBy(s.products.name).limit(500),
+    // the raw product a cut / prepared item draws its stock from (the form searches for others)
+    opts.stockFromId ? lookupOne("stockSources", opts.stockFromId) : Promise.resolve(null),
   ]);
   // showCost: the purchase cost fields (the server keeps the stored cost for users who can't see it)
-  return { showCost: can(session, "product.view_purchase_price"), canAddBrand: can(session, "product.brands.manage"), kitchen: !!session.business!.enabledModules?.kitchen, units, brands, categories, taxCats, priceGroups, attrs, stations, stockSources: stockSources.map((v) => ({ id: v.id, productId: v.productId, label: `${v.name}${v.variation !== "DEFAULT" ? ` - ${v.variation}` : ""}${v.unit ? ` (${v.unit})` : ""}` })) };
+  return { showCost: can(session, "product.view_purchase_price"), canAddBrand: can(session, "product.brands.manage"), kitchen: !!session.business!.enabledModules?.kitchen, units, brands, categories, taxCats, priceGroups, attrs, stations, stockSource };
 }

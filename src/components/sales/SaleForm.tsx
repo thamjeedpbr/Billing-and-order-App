@@ -369,14 +369,14 @@ export function SaleForm({
     <SideSection title="Customer" step={1}>
       {editFinal?.walkIn && <p className="text-[13px] text-ink-soft">Walk-in bill. Pick a customer to move it, with its payments, onto their account.</p>}
       <CustomerPicker
-        customers={custList} value={contactId} sym={sym} priceGroupName={priceGroupName}
+        customers={custList} value={contactId} sym={sym} priceGroupName={priceGroupName} searchKind="customer"
         locked={lockCustomer} lockedHint={lockCustomer ? "The customer can't change once a bill is made: its payments belong to them" : undefined}
         autoOpen={!id && !prefillContactId && !walkInId}
         onAdded={(c) => setCustList((prev) => [c, ...prev])}
-        onChange={(v) => {
+        onChange={(v, picked) => {
           setContactId(v);
           // like the POS: the bill takes the customer's price group (lines with a hand-typed rate keep it)
-          const pg = custList.find((c) => String(c.id) === v)?.priceGroupId;
+          const pg = (picked ?? custList.find((c) => String(c.id) === v))?.priceGroupId;
           const next = pg != null && priceGroups.some((g) => g.id === Number(pg)) ? String(pg) : "";
           if (next !== priceGroup) changePriceGroup(next);
         }}

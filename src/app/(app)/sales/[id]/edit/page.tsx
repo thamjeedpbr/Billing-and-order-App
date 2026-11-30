@@ -11,12 +11,10 @@ import { SaleForm, type SaleInitial } from "@/components/sales/SaleForm";
 export default async function EditSalePage({ params }: { params: Promise<{ id: string }> }) {
   const session = await requirePermission("sale.view_own");
   const { id } = await params;
-  const [sale, o] = await Promise.all([
-    getSale(session, Number(id)),
-    saleFormOptions(session),
-  ]);
-
+  const sale = await getSale(session, Number(id));
   if (!sale || (sale.status !== "draft" && sale.status !== "final")) notFound();
+  // the bill's own customer rides along; the picker searches the rest on the server
+  const o = await saleFormOptions(session, { contactIds: [sale.contactId] });
   if (!can(session, sale.status === "final" ? "sale.update" : "sale.create")) throw new ForbiddenError(sale.status === "final" ? "sale.update" : "sale.create");
   // A billed invoice opens in edit mode only when editFinalSaleTx would accept it; otherwise back to the invoice.
   if (sale.status === "final" && !finalEditable(sale, session.business!.transactionEditDays ?? 30)) redirect(`/sales/${sale.id}`);

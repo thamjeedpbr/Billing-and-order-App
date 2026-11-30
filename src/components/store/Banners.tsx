@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Badge, Button, Choice, Field, Input, Select } from "@/components/ui";
+import { AsyncSelect } from "@/components/ui/AsyncSelect";
 import { useConfirm } from "@/components/ui/useConfirm";
 import { useTimeZone } from "@/components/phone/CountryContext";
 import { shrinkImage } from "@/components/used-devices/shrink";
@@ -73,6 +74,7 @@ export function BannerForm({ b, nextOrder, categories, products, closeHref }: {
     startsOn: b?.startsOn ?? "", endsOn: b?.endsOn ?? "", isActive: b?.isActive ?? true,
   });
   const [file, setFile] = useState<File | null>(null);
+  const [picked, setPicked] = useState<{ id: number; label: string } | null>(null);
   const [preview, setPreview] = useState<string | null>(b?.imageUrl ?? null);
   const [res, setRes] = useState<ActionResult<unknown> | null>(null);
   const { run, busy } = useRun();
@@ -116,10 +118,11 @@ export function BannerForm({ b, nextOrder, categories, products, closeHref }: {
           ))}
         </div>
         {f.linkType === "category" && <Select value={f.linkRef} onChange={(e) => set({ linkRef: e.target.value })}><option value="">— pick a category —</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.parentId ? `${parent(c.parentId)} › ` : ""}{c.name}</option>)}</Select>}
-        {f.linkType === "product" && <Select value={f.linkRef} onChange={(e) => set({ linkRef: e.target.value })}><option value="">— pick a product —</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>}
+        {f.linkType === "product" && <AsyncSelect source="storeProducts" placeholder="— pick a product —" searchPlaceholder="Product name or SKU" emptyText="Only products in the online store can be picked"
+          value={f.linkRef ? { id: Number(f.linkRef), label: picked?.id === Number(f.linkRef) ? picked.label : products.find((p) => p.id === Number(f.linkRef))?.name ?? "(not online)" } : null}
+          onChange={(o) => { setPicked(o); set({ linkRef: o ? String(o.id) : "" }); }} />}
         {f.linkType === "url" && <Input value={f.linkRef} onChange={(e) => set({ linkRef: e.target.value })} placeholder="https://shop.example.com/offers" maxLength={500} />}
         {fieldError(res, "linkRef") && <span className="text-[12.5px] text-stop">{fieldError(res, "linkRef")}</span>}
-        {f.linkType === "product" && products.length === 0 && <span className="text-[12.5px] text-ink-soft">Only products in the online store can be picked; none yet.</span>}
       </div>
       <div className="grid grid-cols-2 gap-2">
         <Field label="Show from" error={fieldError(res, "startsOn")} hint="Empty: from now"><Input type="date" value={f.startsOn} onChange={(e) => set({ startsOn: e.target.value })} /></Field>

@@ -59,7 +59,7 @@ function GroupRows({ g, sym, from, to, editable, manage, pay }: { g: Awaited<Ret
       <tr className="bg-zebra"><td colSpan={4} className="font-semibold">{g.name}<span className="ml-2 text-[11px] font-normal uppercase text-ink-soft">{g.nature}</span></td><td className="num font-semibold"><DrCr v={g.total} sym={sym} /></td><td /></tr>
       {g.ledgers.map((l) => (
         <tr key={l.key}>
-          <td className="pl-6"><LedgerLink k={l.key} name={l.name} from={from} to={to} />{l.sub && <span className="ml-2 text-[11px] text-ink-soft">{l.sub}</span>}</td>
+          <td className="pl-6"><LedgerLink k={l.key} name={l.name} from={from} to={to} href={l.href} />{l.sub && <span className="ml-2 text-[11px] text-ink-soft">{l.sub}</span>}</td>
           <td className="num"><DrCr v={l.opening} sym={sym} /></td>
           <td className="num">{Number(l.debit) ? fmt(l.debit, sym) : ""}</td>
           <td className="num">{Number(l.credit) ? fmt(l.credit, sym) : ""}</td>

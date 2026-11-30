@@ -8,7 +8,7 @@ export default async function EditProduct({ params }: { params: Promise<{ id: st
   const session = await requirePermission("product.update");
   const p = await getProduct(session, Number(id));
   if (!p) notFound();
-  const opts = await productFormOptions(session);
+  const opts = await productFormOptions(session, { stockFromId: p.stockFromVariationId });
   // the cost never reaches the browser of someone who may not see it
   const initial = opts.showCost ? p : { ...p, variations: p.variations.map((v) => ({ ...v, purchasePriceExc: "", purchasePriceInc: "" })) };
   return <ProductForm id={p.id} initial={initial as never} opts={opts} />;

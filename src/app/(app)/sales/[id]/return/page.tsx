@@ -2,7 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { itemName } from "@/lib/format";
 import { requirePermission, can } from "@/lib/auth/session";
 import { getSale } from "@/lib/services/sales";
-import { purchaseFormOptions } from "@/lib/services/purchase-options";
+import { paymentSheetOptions } from "@/lib/services/purchase-options";
 import { SaleReturnForm } from "@/components/sales/SaleReturnForm";
 import { returnableUnits } from "@/lib/services/serials";
 
@@ -15,7 +15,7 @@ function moneyPaid(sale: { paidTotal: string; returns: Array<{ meta: unknown }> 
 export default async function SaleReturnPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requirePermission("sale.return.create");
-  const [sale, o] = await Promise.all([getSale(session, Number(id)), purchaseFormOptions(session)]);
+  const [sale, o] = await Promise.all([getSale(session, Number(id)), paymentSheetOptions(session)]);
   if (!sale) notFound();
   if (sale.status !== "final") redirect(`/sales/${sale.id}`);
   const units = await returnableUnits(session, "sale", sale.lines.map((r) => r.l.id));

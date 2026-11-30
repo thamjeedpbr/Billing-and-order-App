@@ -1,9 +1,9 @@
-import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { can, type Session } from "@/lib/auth/session";
 import { saleUiSettings } from "@/lib/sale-settings";
-import { customerBalanceSql } from "./customer-balance";
+import { partyOptions } from "./party-options";
 import { agentOptions } from "./commissions";
 import { myAccountsWhere } from "@/lib/auth/locations";
 
@@ -18,30 +18,12 @@ export type CustomerOption = {
   priceGroupId?: number | null;
 };
 
-export async function saleFormOptions(session: Session) {
+export async function saleFormOptions(session: Session, opts: { contactIds?: Array<number | null | undefined> } = {}) {
   const db = await getDb();
   const bid = session.business!.id;
   const [customers, locs, taxCatsRaw, methods, accounts, priceGroups, walkIn] = await Promise.all([
-    db
-      .select({
-        id: s.contacts.id,
-        name: s.contacts.displayName,
-        mobile: s.contacts.mobile,
-        isDefault: s.contacts.isDefault,
-        creditLimit: s.contacts.creditLimit,
-        priceGroupId: sql<number | null>`coalesce(${s.contacts.priceGroupId}, (select cg.price_group_id from customer_groups cg where cg.id = ${s.contacts.customerGroupId}))`,
-        due: sql<string>`case when ${s.contacts.isDefault} then '0' else round(${customerBalanceSql(s.contacts.id)}, 2)::text end` /* = statement balance; negative = advance */,
-      })
-      .from(s.contacts)
-      .where(
-        and(
-          eq(s.contacts.businessId, bid),
-          isNull(s.contacts.deletedAt),
-          eq(s.contacts.isActive, true),
-          or(eq(s.contacts.kind, "customer"), eq(s.contacts.kind, "both"))
-        )
-      )
-      .orderBy(s.contacts.displayName),
+    // only walk-in and the customers already on the form: the picker searches the rest on the server (party-options.ts)
+    partyOptions(session, "customer", { ids: opts.contactIds ?? [], limit: 1 }),
 
     db
       .select({ id: s.locations.id, name: s.locations.name })

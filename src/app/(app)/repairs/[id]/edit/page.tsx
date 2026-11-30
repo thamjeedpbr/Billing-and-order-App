@@ -13,7 +13,7 @@ export default async function EditRepairJobPage({ params }: { params: Promise<{ 
   if (!v) notFound();
   const { job } = v;
   if (!isOpenStatus(job.status)) notFound();
-  const opts = await repairFormOptions(session);
+  const opts = await repairFormOptions(session, { contactIds: job.isInternal ? [] : [job.contactId] });
   const tz = session.business!.timeZone ?? "Asia/Kolkata";
   // datetime-local wants "YYYY-MM-DDTHH:mm" in the shop's time zone
   const local = job.promisedAt ? new Intl.DateTimeFormat("sv-SE", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(job.promisedAt)).replace(" ", "T") : "";

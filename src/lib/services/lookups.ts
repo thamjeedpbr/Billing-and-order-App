@@ -3,6 +3,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { can, requireSession, type Session } from "@/lib/auth/session";
 import type { LookupOption, LookupPage, LookupParams, LookupSource } from "@/lib/lookups";
+import { repairScopeSql } from "./repair";
 
 /**
  * Server side of `<AsyncSelect>` (components/ui/AsyncSelect.tsx): one searchable, paginated option list per source.
@@ -25,7 +26,53 @@ const CONTACT_COLS = sql`c.id, c.display_name as label,
   nullif(concat_ws(' · ', nullif(c.mobile, ''), c.code, nullif(c.business_name, c.display_name)), '') as hint,
   case c.kind when 'supplier' then 'Supplier' when 'customer' then 'Customer' else 'Customer & supplier' end as tag`;
 
+/** a raw product a cut / prepared item can draw its stock from (products.ts stockFromVariationId) */
+const STOCK_SOURCE_COLS = sql`v.id, p.name || case when v.name <> 'DEFAULT' then ' - ' || v.name else '' end || coalesce(' (' || u.short_name || ')', '') as label, p.sku as hint, null as tag`;
+const STOCK_SOURCE_FROM = sql`variations v join products p on p.id = v.product_id left join units u on u.id = p.unit_id`;
+
 const SOURCES: Record<LookupSource, Def> = {
+  // the repair list's customer filter: customers who have jobs this user can see
+  repairCustomers: {
+    perms: ["repair.view_own", "repair.view_all", "repair.view_assigned_only", "repair.create"],
+    query: (session, q, _p, limit, offset) => sql`
+      select ${CONTACT_COLS} from contacts c
+      where c.business_id = ${session.business!.id} and c.deleted_at is null
+        and exists (select 1 from repair_jobs j where j.contact_id = c.id and ${repairScopeSql(session)} and not j.is_internal)
+        ${q ? sql`and (c.display_name ilike ${like(q)} or c.mobile ilike ${like(q)} or c.code ilike ${like(q)})` : sql``}
+      order by c.display_name, c.id limit ${limit} offset ${offset}`,
+    byId: (session, id) => sql`select ${CONTACT_COLS} from contacts c where c.business_id = ${session.business!.id} and c.id = ${id}`,
+  },
+  stockSources: {
+    perms: ["product.create", "product.update"],
+    query: (session, q, p, limit, offset) => sql`
+      select ${STOCK_SOURCE_COLS} from ${STOCK_SOURCE_FROM}
+      where v.business_id = ${session.business!.id} and v.deleted_at is null and p.deleted_at is null and p.manage_stock and p.stock_from_variation_id is null
+        ${p.exceptProductId ? sql`and p.id <> ${Number(p.exceptProductId)}` : sql``}
+        ${q ? sql`and (p.name ilike ${like(q)} or p.sku ilike ${like(q)} or v.sku ilike ${like(q)} or v.name ilike ${like(q)})` : sql``}
+      order by p.name, v.id limit ${limit} offset ${offset}`,
+    byId: (session, id) => sql`select ${STOCK_SOURCE_COLS} from ${STOCK_SOURCE_FROM} where v.business_id = ${session.business!.id} and v.id = ${id}`,
+  },
+  // a banner's "opens a product": products listed in the online store, by the name the shop front shows
+  storeProducts: {
+    perms: ["ecommerce.banners", "ecommerce.view"],
+    query: (session, q, _p, limit, offset) => sql`
+      select p.id, coalesce(l.title, p.name) as label, p.sku as hint, null as tag
+      from ecom_product_listings l join products p on p.id = l.product_id
+      where l.business_id = ${session.business!.id} and p.deleted_at is null
+        ${q ? sql`and (coalesce(l.title, p.name) ilike ${like(q)} or p.name ilike ${like(q)} or p.sku ilike ${like(q)})` : sql``}
+      order by 2, p.id limit ${limit} offset ${offset}`,
+    byId: (session, id) => sql`select p.id, coalesce(l.title, p.name) as label, p.sku as hint, null as tag from ecom_product_listings l join products p on p.id = l.product_id where l.business_id = ${session.business!.id} and p.id = ${id}`,
+  },
+  // a rental add-on's "goes with": rentable products
+  rentalProducts: {
+    perms: ["rental.addons.manage", "rental.items.manage"],
+    query: (session, q, _p, limit, offset) => sql`
+      select p.id, p.name as label, p.sku as hint, null as tag from products p
+      where p.business_id = ${session.business!.id} and p.deleted_at is null and p.is_rentable
+        ${q ? sql`and (p.name ilike ${like(q)} or p.sku ilike ${like(q)})` : sql``}
+      order by p.name, p.id limit ${limit} offset ${offset}`,
+    byId: (session, id) => sql`select p.id, p.name as label, p.sku as hint, null as tag from products p where p.business_id = ${session.business!.id} and p.id = ${id}`,
+  },
   contacts: {
     perms: ["contact.customer.view_all", "contact.customer.view_own", "contact.supplier.view_all", "contact.supplier.view_own", "expense.create", "expense.update", "expense.view_all", "expense.view_own", "sale.create", "purchase.create", "pos.access"],
     query: (session, q, p, limit, offset) => {

@@ -37,8 +37,9 @@ export function DrCr({ v, sym }: { v: string; sym: string }) {
 export const ledgerHref = (key: string, from?: string | null, to?: string | null) =>
   `/accounts/ledger?key=${encodeURIComponent(key)}${from ? `&from=${from}` : ""}${to ? `&to=${to}` : ""}`;
 
-export function LedgerLink({ k, name, from, to }: { k: string; name: string; from?: string | null; to?: string | null }) {
-  return <Link href={ledgerHref(k, from, to)} className="text-brand hover:underline">{name}</Link>;
+/** `href` overrides the ledger statement (a roll-up line opens the contact list). */
+export function LedgerLink({ k, name, from, to, href }: { k: string; name: string; from?: string | null; to?: string | null; href?: string }) {
+  return <Link href={href ?? ledgerHref(k, from, to)} className="text-brand hover:underline">{name}</Link>;
 }
 
 /** Pay / Receive straight from a ledger: opens the Money window with that ledger in row 1 (parties, cash / bank, expense heads, staff, chart ledgers). */

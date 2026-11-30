@@ -179,7 +179,7 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, methods =
         actions={isNew ? <Steps steps={steps} /> : undefined}
         side={<>
           <SideSection title="Supplier" step={1}>
-            <CustomerPicker party="supplier" customers={supList} value={supplierId} sym={sym} autoOpen={isNew}
+            <CustomerPicker party="supplier" searchKind="supplier" customers={supList} value={supplierId} sym={sym} autoOpen={isNew}
               onAdded={(c) => setSupList((prev) => [c, ...prev])}
               onChange={(v) => { setSupplierId(v); checkBill(v); }} />
             {fe.contactId && <p className="text-[12.5px] text-stop">{fe.contactId.join(", ")}</p>}
