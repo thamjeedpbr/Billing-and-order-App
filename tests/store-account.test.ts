@@ -162,6 +162,11 @@ run("Store API v1 (the customer's account)", () => {
     expect(st.rows.map((r: { kind: string }) => r.kind)).toEqual(["bill", "payment", "return", "refund", "bill", "bill", "payment"]);
     expect(st.rows.at(-1)).toMatchObject({ paid: "500.00", balance: "1240.00" });
     expect(JSON.stringify(st)).not.toContain("staff");
+    // paged: one page of 7, the period's billed / paid add up to the closing; page 2 is empty with the same figures
+    expect(st).toMatchObject({ page: 1, pageSize: 100, total: 7, hasMore: false });
+    expect(Number(st.opening) + Number(st.billed) - Number(st.paid)).toBeCloseTo(Number(st.closing), 2);
+    const p2 = (await call("GET", "/me/statement?page=2", { token })).body;
+    expect(p2).toMatchObject({ page: 2, rows: [], total: 7, closing: "1240.00", billed: st.billed, paid: st.paid, hasMore: false });
     // a later window folds the earlier rows into the opening balance
     const day = new Date(Date.now() - 4 * 86_400_000).toISOString().slice(0, 10);
     expect((await call("GET", `/me/statement?from=${day}`, { token })).body).toMatchObject({ opening: "1000.00", closing: "1240.00" });
