@@ -337,14 +337,18 @@ export async function getSettlement(session: Session, id: number) {
     service: r.st.joinedOn ? serviceWords(iso(r.st.joinedOn)!, iso(r.st.lastDay)!) : null };
 }
 
-export async function listSettlements(session: Session, q: { userId?: number } = {}) {
+/** Settlements per page of the list; `total` on each row counts them all. */
+export const SETTLEMENTS_PAGE = 200;
+
+export async function listSettlements(session: Session, q: { userId?: number; page?: number } = {}) {
   assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   return db.select({ id: s.staffSettlements.id, no: s.staffSettlements.settlementNo, userId: s.staffSettlements.userId, lastDay: s.staffSettlements.lastDay, reason: s.staffSettlements.reason,
-    status: s.staffSettlements.status, total: s.staffSettlements.total, name: sql<string>`trim(${s.users.firstName} || ' ' || coalesce(${s.users.lastName}, ''))` })
+    status: s.staffSettlements.status, total: s.staffSettlements.total, name: sql<string>`trim(${s.users.firstName} || ' ' || coalesce(${s.users.lastName}, ''))`,
+    count: sql<number>`(count(*) over ())::int` })
     .from(s.staffSettlements).innerJoin(s.users, eq(s.users.id, s.staffSettlements.userId))
     .where(and(eq(s.staffSettlements.businessId, bid), q.userId ? eq(s.staffSettlements.userId, q.userId) : undefined))
-    .orderBy(desc(s.staffSettlements.id)).limit(200);
+    .orderBy(desc(s.staffSettlements.id)).limit(SETTLEMENTS_PAGE).offset((Math.max(1, q.page ?? 1) - 1) * SETTLEMENTS_PAGE);
 }
 
 export type EosOwedRow = { userId: number; name: string; designation: string | null; joinedOn: string | null; service: string | null; wage: string; leaveDays: number; leaveValue: string; ifEnded: string; ifResigned: string; note: string | null };

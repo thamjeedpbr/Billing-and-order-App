@@ -134,6 +134,11 @@ export const variations = pgTable("variations", {
   index("variations_base_idx").on(t.baseVariationId).where(sql`base_variation_id is not null`),
   // one product per barcode in a shop: a scan must find exactly one item (services/labels.ts assertBarcodeFree)
   uniqueIndex("variations_barcode_uq").on(t.businessId, t.barcode).where(sql`deleted_at is null and barcode is not null and barcode <> ''`),
+  // a scan on a bill line (line-scan.ts): the SKU any case, and a scale label's item code without its leading zeros —
+  // the expressions must stay the same as the query's, or Postgres reads every variation of the shop
+  index("variations_sku_lower_idx").on(t.businessId, sql`lower(${t.sku})`).where(notDeleted),
+  index("variations_sku_stripped_idx").on(t.businessId, sql`lower(regexp_replace(coalesce(${t.sku}, ''), '^0+(?=.)', ''))`).where(notDeleted),
+  index("variations_barcode_stripped_idx").on(t.businessId, sql`lower(regexp_replace(coalesce(${t.barcode}, ''), '^0+(?=.)', ''))`).where(notDeleted),
 ]);
 
 export const variationPrices = pgTable("variation_prices", {

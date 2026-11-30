@@ -1689,6 +1689,16 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "CREATE INDEX \"hub_devices_seen_idx\" ON \"hub_devices\" USING btree (\"business_id\",\"last_seen_at\");",
    "CREATE INDEX \"hub_metrics_at_idx\" ON \"hub_metrics\" USING btree (\"business_id\",\"at\");"
   ]
+ },
+ {
+  "tag": "0087_variation_scan_indexes",
+  "when": 1796476272269,
+  "hash": "abde4f56bc9241e3dc69e50bc5d9c5211e36d7fc44d5d6fa04dfe8fa1f350e7d",
+  "statements": [
+   "CREATE INDEX \"variations_sku_lower_idx\" ON \"variations\" USING btree (\"business_id\",lower(\"sku\")) WHERE deleted_at is null;",
+   "CREATE INDEX \"variations_sku_stripped_idx\" ON \"variations\" USING btree (\"business_id\",lower(regexp_replace(coalesce(\"sku\", ''), '^0+(?=.)', ''))) WHERE deleted_at is null;",
+   "CREATE INDEX \"variations_barcode_stripped_idx\" ON \"variations\" USING btree (\"business_id\",lower(regexp_replace(coalesce(\"barcode\", ''), '^0+(?=.)', ''))) WHERE deleted_at is null;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

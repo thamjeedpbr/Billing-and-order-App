@@ -1,0 +1,3 @@
+CREATE INDEX "variations_sku_lower_idx" ON "variations" USING btree ("business_id",lower("sku")) WHERE deleted_at is null;--> statement-breakpoint
+CREATE INDEX "variations_sku_stripped_idx" ON "variations" USING btree ("business_id",lower(regexp_replace(coalesce("sku", ''), '^0+(?=.)', ''))) WHERE deleted_at is null;--> statement-breakpoint
+CREATE INDEX "variations_barcode_stripped_idx" ON "variations" USING btree ("business_id",lower(regexp_replace(coalesce("barcode", ''), '^0+(?=.)', ''))) WHERE deleted_at is null;

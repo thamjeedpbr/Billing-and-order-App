@@ -610,6 +610,13 @@
       "when": 1796463557143,
       "tag": "0086_hub_dashboard",
       "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1796476272269,
+      "tag": "0087_variation_scan_indexes",
+      "breakpoints": true
     }
   ]
 }

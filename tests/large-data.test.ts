@@ -19,6 +19,8 @@ import { listExpenses } from "../src/lib/services/expenses";
 import { contactStatementPage, contactStatementRows } from "../src/lib/services/list-actions";
 import { parkedSales, searchCustomersAction } from "../src/lib/services/sales";
 import { openPartRequests } from "../src/lib/services/repair-extras";
+import { recentVideos } from "../src/lib/services/video";
+import { findLaneCustomers } from "../src/lib/services/lanes";
 import { pendingOrders } from "../src/lib/services/sales-orders";
 
 /**
@@ -238,6 +240,25 @@ run("large data: accounts reports, ledger paging, party search", () => {
         expect(cut.total).toBe(partsBefore.total + 7);
         expect(cut.shopping.find((x) => x.name === `${tag} screen`)?.qty).toBe(12); // six still to order, two each
         expect((await openPartRequests(tx, session, 3)).total).toBe(0); // without the repair module nothing shows
+
+        // Video evidence list: only the kinds of record the user may open are read, before the page cut —
+        // with used devices off, 50 newer phone videos no longer push the repair videos off page 1
+        const vids = await tx.insert(schema.videoEvidence).values([
+          { businessId: bid, entity: "repair_job" as const, entityId: job!.id, stage: "intake", title: `${tag} repair`, provider: "storage" as const, recordedAt: new Date(Date.now() - 60_000) },
+          ...Array.from({ length: 50 }, (_, i) => ({ businessId: bid, entity: "used_device" as const, entityId: 900000 + i, stage: "buy", title: `${tag} phone ${i}`, provider: "storage" as const, recordedAt: new Date() })),
+        ]).returning({ id: schema.videoEvidence.id });
+        const page1 = await recentVideos(tx, rs, 1);
+        expect(page1.some((v) => v.id === vids[0]!.id)).toBe(true);
+        expect(page1.some((v) => v.entity === "used_device")).toBe(false);
+
+        // Lane stops: the customer search matches a spaced mobile by its digits; `%` and `_` are literal
+        const ls = { ...session, business: { ...business, enabledModules: { ...(business.enabledModules ?? {}), lanes: true } } } as Session;
+        h.session = ls;
+        const laneIds = async (search: string) => { const r = await findLaneCustomers({ search, exclude: [] }); return r.ok ? r.data.map((c) => c.id) : [`error ${JSON.stringify(r)}`]; };
+        expect(await laneIds(`555${d7}`)).toContain(spaced!.id);
+        expect(await laneIds(`${tag} 100%`)).toContain(spaced!.id);
+        expect(await laneIds(`${tag} 1_0`)).not.toContain(spaced!.id);
+        h.session = session;
 
         throw ROLLBACK;
       });
