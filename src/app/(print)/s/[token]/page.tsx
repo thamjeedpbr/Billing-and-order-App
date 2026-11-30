@@ -23,6 +23,7 @@ export const metadata = { title: "Account statement", robots: { index: false, fo
 
 const LABEL: Record<string, string> = { sale: "Invoice", sale_return: "Credit note", purchase: "Bill", purchase_return: "Debit note", payment: "Payment", refund: "Refund", journal: "Journal" };
 const PERIODS = [["3m", "3 months"], ["6m", "6 months"], ["fy", "This FY"], ["all", "All time"]] as const;
+const SHOW_STEP = 100, MAX_SHOWN = 1000;
 
 async function PublicStatementPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { token } = await params; const sp = await searchParams;
@@ -60,12 +61,17 @@ async function PublicStatementPage({ params, searchParams }: { params: Promise<{
   const to = typeof sp.to === "string" && sp.to ? sp.to : undefined;
 
   const items = sp.view === "items"; // item wise: each bill's lines under it
-  const ledger = await contactLedger(db, c.id, kind, { from, to, items });
+  // the latest `n` entries (100, then 100 more per "Show older", at most MAX_SHOWN), paged in SQL; the opening,
+  // billed / paid totals and closing are still the whole period's
+  const n = Math.min(Math.max(Math.round((Number(sp.n) || SHOW_STEP) / SHOW_STEP) * SHOW_STEP, SHOW_STEP), MAX_SHOWN);
+  const ledger = await contactLedger(db, c.id, kind, { from, to, items, page: { last: n } });
   const sym = b?.currencySymbol ?? "₹"; const closing = Number(ledger.closing);
-  const debit = ledger.rows.reduce((a, r) => a + Number(r.debit || 0), 0), credit = ledger.rows.reduce((a, r) => a + Number(r.credit || 0), 0);
+  const debit = Number(ledger.debit), credit = Number(ledger.credit);
+  // older entries not shown: the bottom line is the balance just before the oldest one shown
+  const first = ledger.rows[0]; const partial = !!first && ledger.rows.length < ledger.total;
+  const before = partial ? Number(first.balance) - Number(first.debit || 0) + Number(first.credit || 0) : Number(ledger.opening);
   // links keep the side and the bill wise / item wise choice; an empty value drops the key
   const link = (q: Record<string, string>) => `/s/${token}?${new URLSearchParams(Object.entries({ ...(c.kind === "both" ? { as: kind } : {}), ...(items ? { view: "items" } : {}), ...q }).filter(([, v]) => v)).toString()}`;
-  const period: Record<string, string> = custom ? { from: from ?? "", to: to ?? "" } : { p };
   const qtyText = (l: NonNullable<LedgerRow["lines"]>[number]) => `${Number(l.qty)}${l.unit ? ` ${l.unit}` : ""}`;
   const upiUrl = customer && closing > 0.005 && upiId ? `upi://pay?${new URLSearchParams({ pa: upiId, pn: b?.name ?? "", am: closing.toFixed(2), cu: b?.currencyCode ?? "INR", tn: `Payment to ${b?.name ?? ""} - ${c.displayName}` }).toString()}` : null;
 
@@ -85,6 +91,17 @@ async function PublicStatementPage({ params, searchParams }: { params: Promise<{
   for (const r of recent) { const m = monthFmt.format(new Date(r.at)); const g = groups.at(-1); if (g && g.month === m) g.rows.push(r); else groups.push({ month: m, rows: [r] }); }
   const title = (r: LedgerRow) => `${LABEL[r.kind] ?? r.kind}${r.ref ? ` ${r.ref}` : ""}`;
   const isIn = (r: LedgerRow) => Number(r.credit || 0) > 0; // money received / credited reduces what is owed
+  const period: Record<string, string> = custom ? { from: from ?? "", to: to ?? "" } : { p };
+  // "Show older" lands on the first entry it adds (the phone list and the table each have their own anchor)
+  const olderStart = n > SHOW_STEP ? recent[n - SHOW_STEP] : undefined;
+  const olderBar = (hash: string) => partial ? (
+    <div className="my-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[12.5px] text-ink-soft print:hidden">
+      <span>Showing the latest {ledger.rows.length.toLocaleString("en-IN")} of {ledger.total.toLocaleString("en-IN")} entries</span>
+      {n < MAX_SHOWN
+        ? <a href={`${link({ ...period, n: String(n + SHOW_STEP) })}#${hash}`} className="rounded-lg border border-line bg-white px-3 py-1.5 font-semibold text-brand hover:bg-zebra">Show {Math.min(SHOW_STEP, ledger.total - ledger.rows.length)} older</a>
+        : <span>— choose dates to see older ones</span>}
+    </div>
+  ) : null;
 
   return (
     <div className="mx-auto max-w-3xl sm:px-4 print:max-w-none print:px-0">
@@ -181,7 +198,7 @@ async function PublicStatementPage({ params, searchParams }: { params: Promise<{
                   <h3 className="sticky top-0 z-[1] bg-white/95 py-1 text-[11px] font-semibold uppercase tracking-wider text-ink-soft backdrop-blur">{g.month}</h3>
                   <ul className="divide-y divide-line-soft rounded-xl border border-line">
                     {g.rows.map((r, i) => (
-                      <li key={i} className="px-3 py-2.5">
+                      <li key={i} id={r === olderStart ? "older-m" : undefined} className="scroll-mt-10 px-3 py-2.5">
                        <div className="flex items-center gap-3">
                         <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[15px] font-bold ${isIn(r) ? "bg-green-50 text-green-700" : "bg-amber-50 text-amber-700"}`} aria-hidden>{isIn(r) ? "↓" : "↑"}</span>
                         <div className="min-w-0 flex-1">
@@ -208,7 +225,8 @@ async function PublicStatementPage({ params, searchParams }: { params: Promise<{
                   </ul>
                 </section>
               ))}
-              <div className="mt-3 flex justify-between rounded-lg bg-zebra px-3 py-2 text-[12.5px]"><span className="text-ink-soft">Opening balance{from ? ` · ${dateOnly(from)}` : ""}</span><span className="font-semibold tabular-nums">{fmt(ledger.opening, sym)}</span></div>
+              {olderBar("older-m")}
+              <div className="mt-3 flex justify-between rounded-lg bg-zebra px-3 py-2 text-[12.5px]"><span className="text-ink-soft">{partial ? "Balance before these entries" : <>Opening balance{from ? ` · ${dateOnly(from)}` : ""}</>}</span><span className="font-semibold tabular-nums">{fmt(before, sym)}</span></div>
             </div>
 
             {/* Tablet / desktop / print: the classic statement table */}
@@ -218,7 +236,7 @@ async function PublicStatementPage({ params, searchParams }: { params: Promise<{
                 <tbody className="divide-y divide-line-soft">
                   <tr className="bg-zebra font-semibold"><td className="px-3 py-2" colSpan={items ? 5 : 2}>Closing balance</td><td className="px-3 py-2 text-right tabular-nums">{fmt(debit, sym)}</td><td className="px-3 py-2 text-right tabular-nums text-green-700">{fmt(credit, sym)}</td><td className={`px-3 py-2 text-right tabular-nums ${state === "due" && customer ? "text-amber-700" : ""}`}>{fmt(ledger.closing, sym)}</td></tr>
                   {recent.map((r, i) => (<Fragment key={i}>
-                    <tr className="break-inside-avoid">
+                    <tr id={r === olderStart ? "older" : undefined} className="break-inside-avoid">
                       <td className="whitespace-nowrap px-3 py-2 tabular-nums text-ink-soft">{day(r.at)}</td>
                       <td className="px-3 py-2" colSpan={items ? 4 : 1}><span className="font-medium">{title(r)}</span>{r.method ? <span className="text-ink-soft"> · {r.method}</span> : null}{r.note && r.kind !== "payment" ? <span className="text-ink-soft"> — {r.note}</span> : null}</td>
                       <td className="px-3 py-2 text-right tabular-nums">{Number(r.debit) ? fmt(r.debit, sym) : ""}</td>
@@ -236,7 +254,8 @@ async function PublicStatementPage({ params, searchParams }: { params: Promise<{
                       </tr>
                     ))}
                   </Fragment>))}
-                  <tr className="text-ink-soft"><td className="px-3 py-2" colSpan={items ? 7 : 4}>Opening balance{from ? ` (everything before ${dateOnly(from)})` : ""}</td><td className="px-3 py-2 text-right tabular-nums">{fmt(ledger.opening, sym)}</td></tr>
+                  {partial && <tr className="print:hidden"><td className="px-3 py-1" colSpan={items ? 8 : 5}>{olderBar("older")}</td></tr>}
+                  <tr className="text-ink-soft"><td className="px-3 py-2" colSpan={items ? 7 : 4}>{partial ? "Balance before these entries" : <>Opening balance{from ? ` (everything before ${dateOnly(from)})` : ""}</>}</td><td className="px-3 py-2 text-right tabular-nums">{fmt(before, sym)}</td></tr>
                 </tbody>
               </table>
             </div>
