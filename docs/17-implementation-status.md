@@ -465,3 +465,8 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - P4: `PrintShell` (company header, heading in the country's words, footer) under the job card, repair receipt, rental agreement, used-device buy slip, account and commission statements, payslip, final settlement and register day report.
 - P5: network receipts print the PrintDoc through the shop's thermal template (`lib/print/text.ts`); ESC/POS picture lines (`imageLine`). Not yet: drawing Arabic lines into pictures in the browser, a printer text / raster setting, payment receipt, debit notes, KOT on the templates.
 - Tests: `tests/print-templates.test.ts` (35), `tests/print-templates-db.test.ts`.
+- Own design (docs/33 §6.1):
+  - Header and footer as the company's HTML, with `{{name}}`, `{{logo}}`, `{{number}}`… fill-ins.
+  - Drag-and-drop Layout: page sections and items table columns can be reordered or hidden; country-required sections stay.
+  - Style colours, font and margin, and custom CSS scoped to the page.
+  - HTML and CSS are cleaned on save and on print (`lib/print/html.ts`). Applies to every template and to the other prints on `PrintShell`.

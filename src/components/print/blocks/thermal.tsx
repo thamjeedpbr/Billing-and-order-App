@@ -4,20 +4,25 @@
  */
 import type { PrintDoc } from "@/lib/print/doc";
 import type { PrintFormat } from "@/lib/print/format";
-import type { TemplateSettings } from "@/lib/print/settings";
+import { orderColumns, type TemplateSettings } from "@/lib/print/settings";
+import { scopedCss } from "@/lib/print/html";
 import { ReceiptAutoPrint } from "@/components/print/auto-print";
-import { QR_MM, qrOf } from "./common";
+import { FONTS } from "./a4";
+import { QR_MM, customHtml, qrOf } from "./common";
 
-export const thermalCss = (s: TemplateSettings) => `@media print { @page { size: ${s.style.width}mm auto; margin: ${s.style.width === 58 ? 2 : 3}mm; } body { background: #fff; } .no-print { display: none } } .receipt table { width: 100%; border-collapse: collapse } .receipt td { padding: 1px 0; vertical-align: top } .r { text-align: right } .c { text-align: center } .b { font-weight: 700 } hr { border: 0; border-top: 1px dashed #000; margin: 4px 0 } .receipt .ar { direction: rtl; font-family: "Noto Naskh Arabic", "Geeza Pro", Arial, sans-serif } .receipt .bx { border: 1px solid #000; padding: 2px 4px; margin-top: -1px }`;
+export const thermalCss = (s: TemplateSettings) => `.receipt { font-family: ${FONTS[s.style.font]}; } .receipt .html img { max-width: 100%; } @media print { @page { size: ${s.style.width}mm auto; margin: ${s.style.width === 58 ? 2 : 3}mm; } body { background: #fff; } .no-print { display: none } } .receipt table { width: 100%; border-collapse: collapse } .receipt td { padding: 1px 0; vertical-align: top } .r { text-align: right } .c { text-align: center } .b { font-weight: 700 } hr { border: 0; border-top: 1px dashed #000; margin: 4px 0 } .receipt .ar { direction: rtl; font-family: "Noto Naskh Arabic", "Geeza Pro", Arial, sans-serif } .receipt .bx { border: 1px solid #000; padding: 2px 4px; margin-top: -1px }
+${scopedCss(s.style.css)}`;
 
 export function ThermalSheet({ s, autoClose, children }: { s: TemplateSettings; autoClose?: boolean; children: React.ReactNode }) {
   const w = s.style.width === 58 ? "52mm" : "72mm";
   const size = s.style.width === 58 ? "text-[10.5px]" : "text-[12px]";
   return (
-    <div className={`receipt mx-auto bg-white p-3 font-mono ${size} leading-tight text-black`} style={{ width: w }}>
-      <style>{thermalCss(s)}</style>
-      {children}
-      <ReceiptAutoPrint autoClose={autoClose} />
+    <div className="tpl">
+      <div className={`receipt mx-auto bg-white p-3 ${size} leading-tight text-black`} style={{ width: w }}>
+        <style>{thermalCss(s)}</style>
+        {children}
+        <ReceiptAutoPrint autoClose={autoClose} />
+      </div>
     </div>
   );
 }
@@ -33,26 +38,39 @@ export function ThermalQr({ doc, s }: { doc: PrintDoc; s: TemplateSettings }) {
 /** The bill's footer: the template's text, else Settings › Receipt's, else the stock line. */
 export const footerText = (doc: PrintDoc, s: TemplateSettings) => s.footer.text || doc.footer || "Thank you! Visit again.";
 
+/** Item · Qty · Rate · Amt in the company's column order (Rate may be hidden; the rest always print). */
 export function ThermalLines({ doc, s }: { doc: PrintDoc; s: TemplateSettings }) {
   const small = { fontSize: "0.85em" } as const;
+  const cols = orderColumns(["item", "qty", "rate", "amount"] as const, s);
+  const head = { item: <td key="item" className="b">Item</td>, qty: <td key="qty" className="r b">Qty</td>, rate: <td key="rate" className="r b">Rate</td>, amount: <td key="amount" className="r b">Amt</td> };
   return (
-    <table><thead><tr><td className="b">Item</td><td className="r b">Qty</td><td className="r b">Rate</td><td className="r b">Amt</td></tr></thead><tbody>
+    <table><thead><tr>{cols.map((k) => head[k])}</tr></thead><tbody>
       {doc.lines.map((r) => (
         <tr key={r.id}>
-          <td style={{ width: "44%" }}>
-            {r.name}
-            {s.columns.hsn && doc.tax.india && r.hsn && <div style={small}>HSN {r.hsn} · {r.taxRate}%</div>}
-            {r.note && <div style={{ ...small, whiteSpace: "pre-wrap" }}>{r.note}</div>}
-            {r.usedNote && <div style={small}>{r.usedNote}</div>}
-            {s.columns.serial && r.serials && <div style={{ ...small, wordBreak: "break-all" }}>{r.serials}</div>}
-          </td>
-          <td className="r">{r.qty}{r.unit ? ` ${r.unit}` : ""}</td>
-          <td className="r">{r.rateInc}</td>
-          <td className="r">{r.amount}</td>
+          {cols.map((k) => k === "item" ? (
+            <td key={k} style={{ width: "44%" }}>
+              {r.name}
+              {s.columns.hsn && doc.tax.india && r.hsn && <div style={small}>HSN {r.hsn} · {r.taxRate}%</div>}
+              {r.note && <div style={{ ...small, whiteSpace: "pre-wrap" }}>{r.note}</div>}
+              {r.usedNote && <div style={small}>{r.usedNote}</div>}
+              {s.columns.serial && r.serials && <div style={{ ...small, wordBreak: "break-all" }}>{r.serials}</div>}
+            </td>
+          ) : <td key={k} className="r">{k === "qty" ? `${r.qty}${r.unit ? ` ${r.unit}` : ""}` : k === "rate" ? r.rateInc : r.amount}</td>)}
         </tr>
       ))}
     </tbody></table>
   );
+}
+
+/** The company's HTML header or footer on the receipt, cleaned and filled in. */
+export function ThermalHtml({ doc, s, which }: { doc: PrintDoc; s: TemplateSettings; which: "header" | "footer" }) {
+  const html = customHtml(doc, s, which);
+  return html ? <div className="html" dangerouslySetInnerHTML={{ __html: html }} /> : null;
+}
+
+/** The receipt's last lines: the company's footer HTML, else the footer text. */
+export function ThermalFooter({ doc, s }: { doc: PrintDoc; s: TemplateSettings }) {
+  return customHtml(doc, s, "footer") ? <ThermalHtml doc={doc} s={s} which="footer" /> : <div className="c" style={{ whiteSpace: "pre-wrap" }}>{footerText(doc, s)}</div>;
 }
 
 export function ThermalPayments({ doc, f, s }: { doc: PrintDoc; f: PrintFormat; s: TemplateSettings }) {

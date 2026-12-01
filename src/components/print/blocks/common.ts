@@ -4,6 +4,8 @@
  */
 import type { DocKind, PrintDoc } from "@/lib/print/doc";
 import { headingFor, label, type TemplateSettings } from "@/lib/print/settings";
+import { fillPlaceholders, sanitizeHtml } from "@/lib/print/html";
+import { printFormat } from "@/lib/print/format";
 
 type H = { en: string; ar: string };
 
@@ -98,4 +100,20 @@ export const DENSITY = { compact: { font: 10.5, pad: 4 }, normal: { font: 11.5, 
 /** Seller name lines: the company's English / Arabic names from the template header, else the business name. */
 export function sellerNames(d: PrintDoc, s: TemplateSettings) {
   return { en: s.header.nameEn || d.seller.name, ar: s.style.language === "en" ? null : s.header.nameAr || null };
+}
+
+/** The company's own header / footer HTML, cleaned, with `{{name}}`, `{{logo}}`, `{{number}}`… filled in. */
+export function customHtml(d: PrintDoc, s: TemplateSettings, which: "header" | "footer"): string | null {
+  const raw = which === "header" ? (s.header.mode === "html" ? s.header.html : null) : s.footer.html;
+  if (!raw?.trim()) return null;
+  const sl = d.seller;
+  const n = sellerNames(d, { ...s, style: { ...s.style, language: "bilingual" } });
+  const h = headingFor(s, d.kind, countryHeading(d));
+  const f = printFormat(d.locale, s.dateFormat);
+  return fillPlaceholders(sanitizeHtml(raw), {
+    name: n.en, name_ar: n.ar, branch: sl.branch, address: sl.address, phone: sl.phone, email: sl.email,
+    tax_label: sl.taxLabel, tax_no: sl.taxNumber, cr_no: sl.crn || sl.otherId, logo: s.header.logoUrl || sl.logoUrl,
+    title: h.en, title_ar: h.ar, number: d.number, // the shell's head (job cards, payslips…) has no number or date of its own
+    date: !d.date ? "" : d.kind === "pos_bill" ? f.dateTime(d.date) : f.day(d.date), customer: d.customer?.name,
+  });
 }

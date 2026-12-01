@@ -154,6 +154,29 @@ These follow the mock-ups. Lists use `PageHeader` + `Toolbar` + grid; the editor
 2. **Library.** Cards with live thumbnails rendered from sample data. Filters: paper (A4 / 80 / 58) and country. Actions: Preview, Duplicate & customise, Set as default. "My templates" section with Edit / Versions / Export (JSON).
 3. **Customise.** A settings panel (Header, Headings, Customer block, Item columns, Totals & words, Footer & signature, QR, Style) with a live preview beside it. Preview with a recent real document or sample data, paper picker, Download PDF, Print a test. Save makes a new version. Also: Save as a new template, Reset to built-in, Versions (restore any).
 
+### 6.1 The company's own design (2026-12-01, after P5)
+
+In the editor (Settings › Print templates › a company template), on every template, A4 and thermal:
+- **Header › Top of the page: My own HTML.** The company pastes its header as HTML. Fill-in fields are `{{name}}`, `{{name_ar}}`, `{{branch}}`, `{{address}}`, `{{phone}}`, `{{email}}`, `{{tax_label}}`, `{{tax_no}}`, `{{cr_no}}`, `{{logo}}` (for `<img src>`), `{{title}}`, `{{title_ar}}`, `{{number}}`, `{{date}}` and `{{customer}}`. On A4 it runs across the page, with the heading and numbers under it (like a letterhead).
+- **Footer › Footer HTML.** Same rules. When filled, it prints at the bottom in place of the footer text.
+- **Layout (drag and drop).**
+  - *Page sections:* the template's sections (header, heading, details, customer, items, totals, HSN summary, QR, terms, signature, footer…) dragged into any order, or hidden.
+  - *Items table columns:* dragged into any order. `#`, Rate, Taxable and the optional columns can be hidden. Item, Qty and Amount always print.
+  - Rows can also be moved with ↑ / ↓, because tablets don't drag. Stored in `settings.layout`.
+  - A section a country needs always prints, even when hidden (`TemplateDef.required`). Examples: ZATCA's heading, details, parties and QR; FTA's TRN band; GST's recipient and HSN summary. The Saudi VAT columns can't be hidden either.
+- **Style.**
+  - Main colour, text, light text, lines and the table heading background (A4).
+  - Font: sans, serif, mono or condensed.
+  - Page margin (A4).
+- **Custom CSS.** For anything else. It is nested under `.tpl` with CSS nesting, so its rules reach only the printed page, never the app around the preview.
+
+**Safety (`lib/print/html.ts`).**
+- HTML is rebuilt from an allow-list of layout tags and attributes. Scripts, frames, forms, SVG, event handlers, `javascript:` links and unsafe `style` values are dropped.
+- Images must be `https:` or `data:image`.
+- CSS loses `@import`, `</style`, `expression()`, `behavior:` and non-https `url()`.
+- It is cleaned when it is saved (`services/print-templates.ts`) and again when it prints.
+- The ESC/POS text receipt (network printers) can't print HTML. It keeps the name lines and the template's order of totals.
+
 ## 7. Phases
 
 | Phase | Scope | Done when |

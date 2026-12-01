@@ -16,12 +16,15 @@ export type TemplateProps = {
 
 export function A4Sheet({ doc, s, copy, more, extraCss = "", children, autoClose }: TemplateProps & { extraCss?: string; children: React.ReactNode }) {
   return (
-    <div className="a4 relative mx-auto bg-white leading-snug text-[#111827] shadow-[0_4px_24px_rgba(0,0,0,.12)] print:shadow-none" style={more ? { breakAfter: "page" } : undefined}>
+    // `.tpl`: the company's own CSS is nested under it (lib/print/html.ts scopedCss)
+    <div className="tpl" style={more ? { breakAfter: "page" } : undefined}>
+    <div className="a4 relative mx-auto bg-white leading-snug shadow-[0_4px_24px_rgba(0,0,0,.12)] print:shadow-none">
       <style>{a4Css(s) + extraCss}</style>
       <CancelledStamp doc={doc} />
       {copy && <div className="absolute right-[12mm] top-[5mm] text-[0.85em] font-semibold uppercase tracking-wider text-[#6b7280]">{copy}</div>}
       {children}
       {!more && <div className="no-print absolute -bottom-12 left-0 right-0"><ReceiptAutoPrint kind="document" autoClose={autoClose} /></div>}
+    </div>
     </div>
   );
 }

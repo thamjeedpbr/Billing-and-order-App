@@ -14,7 +14,7 @@ export function T80Token({ order, businessName, timeZone, autoClose = false }: {
   const due = Number(order.grandTotal) - Number(order.paidTotal);
   return (
     <div className="receipt mx-auto bg-white p-3 font-mono text-[12px] leading-tight text-black" style={{ width: "72mm" }}>
-      <style>{thermalCss(BASE_SETTINGS)}</style>
+      <style>{thermalCss({ ...BASE_SETTINGS, style: { ...BASE_SETTINGS.style, font: "mono" } })}</style>
       <div className="c b" style={{ fontSize: 15 }}>{businessName}</div>
       {order.location && <div className="c">{order.location.name}</div>}
       <hr />

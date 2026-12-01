@@ -38,5 +38,6 @@ export default async function PrintTemplateEditPage({ params }: { params: Promis
   // the client never needs the stored print choice
   const { source: _src, ...doc } = sample;
   void _src;
-  return <TemplateEditor id={t.id} baseKey={t.baseKey} name={t.name} version={t.version} settings={t.settings} versions={t.versions} sample={doc} tz={sample.locale.timeZone} />;
+  // keyed by version: after Save or Restore it starts again from what was stored (cleaned HTML / CSS)
+  return <TemplateEditor key={t.version} id={t.id} baseKey={t.baseKey} name={t.name} version={t.version} settings={t.settings} versions={t.versions} sample={doc} tz={sample.locale.timeZone} />;
 }

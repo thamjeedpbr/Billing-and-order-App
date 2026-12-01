@@ -5,28 +5,60 @@
  */
 import type { PrintDoc } from "@/lib/print/doc";
 import type { PrintFormat } from "@/lib/print/format";
-import type { TemplateSettings } from "@/lib/print/settings";
-import { DENSITY, QR_MM, heading, label, numberLabelOf, qrOf, sellerNames, wordsOf, type ArKey } from "./common";
+import { Fragment, type ReactNode } from "react";
+import { orderColumns, orderSections, type ColumnKey, type SectionKey, type TemplateSettings } from "@/lib/print/settings";
+import { scopedCss } from "@/lib/print/html";
+import { DENSITY, QR_MM, customHtml, heading, label, numberLabelOf, qrOf, sellerNames, wordsOf, type ArKey } from "./common";
 
 export type BlockProps = { doc: PrintDoc; f: PrintFormat; s: TemplateSettings };
 
 /** Base CSS of an A4 page: paper size, the items grid, numbers right-aligned; `--accent` from the template's style. */
+export const FONTS: Record<TemplateSettings["style"]["font"], string> = {
+  sans: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif',
+  serif: 'Georgia, "Times New Roman", Times, serif',
+  mono: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
+  condensed: '"Arial Narrow", "Roboto Condensed", "Helvetica Neue", Arial, sans-serif',
+};
+
+/**
+ * Base CSS of an A4 page: paper size, the items grid, numbers right-aligned. The template's style sets the colours
+ * (`--accent`, `--ink`, `--muted`, `--line`, `--line-soft`, `--head`), the font and the margin; the company's own CSS
+ * comes last, scoped to the page.
+ */
 export function a4Css(s: TemplateSettings) {
   const d = DENSITY[s.style.density];
+  const st = s.style;
   return `
-  .a4 { --accent: ${s.style.accent}; width: 210mm; min-height: 297mm; padding: 12mm 12mm 14mm; box-sizing: border-box; font-size: ${d.font}px; }
+  .a4 { --accent: ${st.accent}; --ink: ${st.ink}; --muted: ${st.muted}; --line: ${st.line}; --line-soft: color-mix(in srgb, ${st.line} 45%, #fff); --head: ${st.headBg};
+    width: 210mm; min-height: 297mm; padding: ${st.margin}mm ${st.margin}mm ${st.margin + 2}mm; box-sizing: border-box; font-size: ${d.font}px; color: var(--ink); font-family: ${FONTS[st.font]}; }
   @media print { @page { size: A4 portrait; margin: 0; } body { background: #fff !important; } .no-print { display: none !important; } .a4 { margin: 0; box-shadow: none !important; } }
   .a4 table { width: 100%; border-collapse: collapse; }
-  .a4 .items th { background: #f3f4f6; font-weight: 600; font-size: ${d.font - 1}px; text-transform: uppercase; letter-spacing: .03em; color: #374151; padding: ${d.pad}px 6px; border-bottom: 1px solid #d1d5db; text-align: left; }
-  .a4 .items td { padding: ${d.pad}px 6px; border-bottom: 1px solid #e5e7eb; vertical-align: top; }
+  .a4 .items th { background: var(--head); font-weight: 600; font-size: ${d.font - 1}px; text-transform: uppercase; letter-spacing: .03em; color: color-mix(in srgb, var(--ink) 80%, #fff); padding: ${d.pad}px 6px; border-bottom: 1px solid var(--line-soft); text-align: left; }
+  .a4 .items td { padding: ${d.pad}px 6px; border-bottom: 1px solid color-mix(in srgb, var(--line) 25%, #fff); vertical-align: top; }
   .a4 .items tr { break-inside: avoid; }
   .a4 .items thead { display: table-header-group; }
   .a4 .r { text-align: right !important; font-variant-numeric: tabular-nums; }
   .a4 .c { text-align: center !important; }
-  .a4 .muted { color: #6b7280; }
+  .a4 .muted { color: var(--muted); }
   .a4 .ar { font-family: "Noto Naskh Arabic", "Geeza Pro", "Arial", sans-serif; direction: rtl; }
   .a4 .keep { break-inside: avoid; }
+  .a4 .html img { max-width: 100%; }
+${scopedCss(st.css)}
 `;
+}
+
+/**
+ * The template's parts in the company's order (Settings › Print templates › Layout: drag and drop, hide). `order`
+ * is the template's own; `required` ones print even when hidden (the country needs them).
+ */
+export function Sections<K extends SectionKey>({ s, parts, order, required = [] }: { s: TemplateSettings; parts: Partial<Record<K, ReactNode>>; order: readonly K[]; required?: readonly K[] }) {
+  return <>{orderSections(order, s, required).map((k) => (parts[k] ? <Fragment key={k}>{parts[k]}</Fragment> : null))}</>;
+}
+
+/** The company's HTML (header or footer), cleaned and filled in. */
+export function HtmlBlock({ doc, s, which, className = "" }: Omit<BlockProps, "f"> & { which: "header" | "footer"; className?: string }) {
+  const html = customHtml(doc, s, which);
+  return html ? <div className={`html ${className}`} dangerouslySetInnerHTML={{ __html: html }} /> : null;
 }
 
 export const Label = ({ children }: { children: React.ReactNode }) => <div className="muted text-[0.87em] font-semibold uppercase tracking-[.1em]">{children}</div>;
@@ -36,10 +68,15 @@ export function CancelledStamp({ doc }: { doc: PrintDoc }) {
   return <div className="pointer-events-none absolute inset-0 flex items-center justify-center"><span className="-rotate-[24deg] rounded-lg border-[6px] border-red-600/25 px-8 py-2 text-[72px] font-black tracking-widest text-red-600/20">{doc.status === "draft" ? "DRAFT" : "CANCELLED"}</span></div>;
 }
 
+/** True when the header is a letterhead image or the company's HTML: it runs across the page, the rest goes under it. */
+export const wideHeader = (doc: PrintDoc, s: TemplateSettings) =>
+  (s.header.mode === "letterhead" && !!s.header.letterheadUrl) || (s.header.mode === "html" && !!customHtml(doc, s, "header"));
+
 /** Seller block: logo + name + address lines, or the company's letterhead image across the top. */
 export function SellerBlock({ doc, s }: Omit<BlockProps, "f">) {
   const sl = doc.seller;
   const n = sellerNames(doc, s);
+  if (s.header.mode === "html" && customHtml(doc, s, "header")) return <HtmlBlock doc={doc} s={s} which="header" className="w-full" />;
   if (s.header.mode === "letterhead" && s.header.letterheadUrl) {
     // eslint-disable-next-line @next/next/no-img-element -- print page: the company's letterhead, printed as is
     return <img src={s.header.letterheadUrl} alt="" className="block max-h-[38mm] w-full object-contain object-left" />;
@@ -86,14 +123,18 @@ export function metaRows({ doc, f, s }: BlockProps): Array<{ label: string; valu
 export function DocHeader(p: BlockProps) {
   const { doc, s } = p;
   const h = heading(doc, s);
+  // a letterhead or the company's HTML runs across the page; the heading and numbers go under it
+  const wide = wideHeader(doc, s);
   return (
     <>
-      <header className="flex items-start justify-between gap-6 border-b-2 border-[var(--accent)] pb-4">
+      <header className={wide ? "border-b-2 border-[var(--accent)] pb-4" : "flex items-start justify-between gap-6 border-b-2 border-[var(--accent)] pb-4"}>
         <SellerBlock doc={doc} s={s} />
-        <div className="shrink-0 text-right">
-          <div className="text-[1.55em] font-bold uppercase tracking-[.08em] text-[var(--accent)]">{h.en}</div>
-          {h.ar && <div className="ar text-[1.3em] font-bold">{h.ar}</div>}
-          <table className="mt-2 ml-auto !w-auto"><tbody>
+        <div className={wide ? "mt-3 flex items-start justify-between gap-6" : "shrink-0 text-right"}>
+          <div>
+            <div className="text-[1.55em] font-bold uppercase tracking-[.08em] text-[var(--accent)]">{h.en}</div>
+            {h.ar && <div className="ar text-[1.3em] font-bold">{h.ar}</div>}
+          </div>
+          <table className={`${wide ? "" : "mt-2"} ml-auto !w-auto`}><tbody>
             {metaRows(p).map((m) => <tr key={m.label}><td className="muted pr-3">{m.label}</td><td className={`r ${m.mono ? "font-mono" : ""} ${m.strong ? "font-semibold" : ""}`}>{m.value}</td></tr>)}
           </tbody></table>
         </div>
@@ -142,67 +183,78 @@ export function columnsOf(doc: PrintDoc, s: TemplateSettings) {
   };
 }
 
+/** One column of an items table: its heading, its cell per line, and its cell in the totals row. */
+export type Col = { key: ColumnKey; th: ReactNode; td: (r: PrintDoc["lines"][number], i: number) => ReactNode; foot?: ReactNode; thClass?: string; tdClass?: string };
+
+/** Heading, rows and a totals row from columns in the company's order (Layout › Columns). */
+export function ColumnTable({ cols, doc, s, className = "items", footLabel = true }: { cols: Col[]; doc: PrintDoc; s: TemplateSettings; className?: string; footLabel?: boolean }) {
+  // a key may have more than one cell (tax: rate and amount; CGST and SGST): they move together
+  const order = orderColumns([...new Set(cols.map((c) => c.key))], s);
+  const list = order.flatMap((k) => cols.filter((c) => c.key === k));
+  const t = doc.totals;
+  const foot = "!border-b-0 pt-2";
+  const hasFoot = cols.some((c) => c.foot !== undefined);
+  return (
+    <table className={className}>
+      <thead><tr>{list.map((c, j) => <th key={j} className={c.thClass}>{c.th}</th>)}</tr></thead>
+      <tbody>
+        {doc.lines.map((r, i) => <tr key={r.id}>{list.map((c, j) => <td key={j} className={c.tdClass}>{c.td(r, i)}</td>)}</tr>)}
+      </tbody>
+      {hasFoot && (
+        <tfoot><tr className="font-semibold">
+          {list.map((c, j) => (
+            <td key={j} className={`${/(^| )r( |$)/.test(c.tdClass ?? "") ? "r " : ""}${foot}`}>
+              {c.key === "item" && footLabel ? `Total (${t.itemCount} item${t.itemCount === 1 ? "" : "s"})` : c.foot}
+            </td>
+          ))}
+        </tr></tfoot>
+      )}
+    </table>
+  );
+}
+
+/** The item's name and what is printed under it (note, used-device line, serials). */
+function ItemCell({ r, serial }: { r: PrintDoc["lines"][number]; serial: boolean }) {
+  return (
+    <>
+      <div className="font-medium">{r.name}</div>
+      {r.note && <div className="muted whitespace-pre-wrap text-[0.9em]">{r.note}</div>}
+      {r.usedNote && <div className="muted text-[0.9em]">{r.usedNote}</div>}
+      {serial && r.serials && <div className="muted break-all font-mono text-[0.9em]">{r.serials}</div>}
+    </>
+  );
+}
+
 /** # · Item · HSN · Qty · Rate · Disc · Taxable · Tax % · Tax · Amount, with a totals row. `gst`: CGST/SGST/IGST columns (India). */
 export function ItemsTable({ doc, f, s, gst = false }: BlockProps & { gst?: boolean }) {
   if (doc.flags.noPrices) return <QtyTable doc={doc} f={f} s={s} />;
   const col = columnsOf(doc, s);
   const t = doc.totals;
-  const foot = "!border-b-0 pt-2";
   const split = gst && col.tax;
   const igst = split && doc.interState;
   const sum = (k: "cgst" | "sgst" | "igst") => t.gst?.[k] ?? "0";
-  return (
-    <table className="items">
-      <thead><tr>
-        <th className="w-7">#</th>
-        <th>{label(s, "item", "Item")}</th>
-        {col.sku && <th className="w-20">SKU</th>}
-        {col.hsn && <th className="w-20">{doc.tax.india ? "HSN/SAC" : "HS code"}</th>}
-        <th className="r w-16">{label(s, "qty", "Qty")}</th>
-        <th className="r w-20">{col.incl ? "Rate (incl.)" : label(s, "rate", "Rate")}</th>
-        {col.disc && <th className="r w-16">Disc.</th>}
-        <th className="r w-20">Taxable</th>
-        {col.tax && !split && <><th className="r w-12">{doc.tax.tax}</th><th className="r w-16">Tax</th></>}
-        {split && !igst && <><th className="r w-16">CGST</th><th className="r w-16">SGST</th></>}
-        {igst && <th className="r w-16">IGST</th>}
-        <th className="r w-20">Amount</th>
-      </tr></thead>
-      <tbody>
-        {doc.lines.map((r, i) => (
-          <tr key={r.id}>
-            <td className="muted">{i + 1}</td>
-            <td>
-              <div className="font-medium">{r.name}</div>
-              {r.note && <div className="muted whitespace-pre-wrap text-[0.9em]">{r.note}</div>}
-              {r.usedNote && <div className="muted text-[0.9em]">{r.usedNote}</div>}
-              {col.serial && r.serials && <div className="muted break-all font-mono text-[0.9em]">{r.serials}</div>}
-            </td>
-            {col.sku && <td className="font-mono text-[0.9em]">{r.sku ?? "—"}</td>}
-            {col.hsn && <td className="font-mono text-[0.9em]">{r.hsn ?? "—"}</td>}
-            <td className="r whitespace-nowrap">{f.q(r.qty)}{r.unit ? ` ${r.unit}` : ""}</td>
-            <td className="r">{f.n2(col.incl ? r.rateInc : r.rateExc)}</td>
-            {col.disc && <td className="r">{Number(r.discExc) > 0.004 ? <>{f.n2(r.discExc)}{r.discLabel && <div className="muted text-[0.85em]">{r.discLabel}</div>}</> : "—"}</td>}
-            <td className="r">{r.margin ? "—" : f.n2(r.taxable)}</td>
-            {col.tax && !split && <><td className="r">{r.margin ? "Margin" : r.taxRate ? `${r.taxRate}%` : "—"}</td><td className="r">{r.margin ? "—" : f.n2(r.tax)}</td></>}
-            {split && !igst && <><td className="r">{r.margin ? "—" : <>{f.n2(r.cgst)}<div className="muted text-[0.85em]">{r.taxRate / 2}%</div></>}</td><td className="r">{r.margin ? "—" : <>{f.n2(r.sgst)}<div className="muted text-[0.85em]">{r.taxRate / 2}%</div></>}</td></>}
-            {igst && <td className="r">{r.margin ? "—" : <>{f.n2(r.igst)}<div className="muted text-[0.85em]">{r.taxRate}%</div></>}</td>}
-            <td className="r font-semibold">{f.n2(r.amount)}</td>
-          </tr>
-        ))}
-      </tbody>
-      <tfoot><tr className="font-semibold">
-        <td colSpan={2 + (col.sku ? 1 : 0) + (col.hsn ? 1 : 0)} className={foot}>Total ({t.itemCount} item{t.itemCount === 1 ? "" : "s"})</td>
-        <td className={`r ${foot}`}>{f.q(t.qty)}</td>
-        <td className="!border-b-0" />
-        {col.disc && <td className={`r ${foot}`}>{f.n2(t.lineDisc)}</td>}
-        <td className={`r ${foot}`}>{f.n2(t.lineTaxable)}</td>
-        {col.tax && !split && <><td className="!border-b-0" /><td className={`r ${foot}`}>{f.n2(t.lineTax)}</td></>}
-        {split && !igst && <><td className={`r ${foot}`}>{f.n2(sum("cgst"))}</td><td className={`r ${foot}`}>{f.n2(sum("sgst"))}</td></>}
-        {igst && <td className={`r ${foot}`}>{f.n2(sum("igst"))}</td>}
-        <td className={`r ${foot}`}>{f.n2(t.lineAmount)}</td>
-      </tr></tfoot>
-    </table>
-  );
+  const pct = (v: string | undefined, rate: number) => <>{f.n2(v)}<div className="muted text-[0.85em]">{rate}%</div></>;
+  const cols: Col[] = [
+    { key: "no", th: "#", thClass: "w-7", tdClass: "muted", td: (_r, i) => i + 1, foot: null },
+    { key: "item", th: label(s, "item", "Item"), td: (r) => <ItemCell r={r} serial={col.serial} /> },
+    ...(col.sku ? [{ key: "sku", th: "SKU", thClass: "w-20", tdClass: "font-mono text-[0.9em]", td: (r) => r.sku ?? "—", foot: null } satisfies Col] : []),
+    ...(col.hsn ? [{ key: "hsn", th: doc.tax.india ? "HSN/SAC" : "HS code", thClass: "w-20", tdClass: "font-mono text-[0.9em]", td: (r) => r.hsn ?? "—", foot: null } satisfies Col] : []),
+    { key: "qty", th: label(s, "qty", "Qty"), thClass: "r w-16", tdClass: "r whitespace-nowrap", td: (r) => `${f.q(r.qty)}${r.unit ? ` ${r.unit}` : ""}`, foot: f.q(t.qty) },
+    { key: "rate", th: col.incl ? "Rate (incl.)" : label(s, "rate", "Rate"), thClass: "r w-20", tdClass: "r", td: (r) => f.n2(col.incl ? r.rateInc : r.rateExc), foot: null },
+    ...(col.disc ? [{ key: "discount", th: "Disc.", thClass: "r w-16", tdClass: "r", td: (r) => (Number(r.discExc) > 0.004 ? <>{f.n2(r.discExc)}{r.discLabel && <div className="muted text-[0.85em]">{r.discLabel}</div>}</> : "—"), foot: f.n2(t.lineDisc) } satisfies Col] : []),
+    { key: "taxable", th: "Taxable", thClass: "r w-20", tdClass: "r", td: (r) => (r.margin ? "—" : f.n2(r.taxable)), foot: f.n2(t.lineTaxable) },
+    ...(col.tax && !split ? [
+      { key: "tax", th: doc.tax.tax, thClass: "r w-12", tdClass: "r", td: (r) => (r.margin ? "Margin" : r.taxRate ? `${r.taxRate}%` : "—"), foot: null },
+      { key: "tax", th: "Tax", thClass: "r w-16", tdClass: "r", td: (r) => (r.margin ? "—" : f.n2(r.tax)), foot: f.n2(t.lineTax) },
+    ] satisfies Col[] : []),
+    ...(split && !igst ? [
+      { key: "tax", th: "CGST", thClass: "r w-16", tdClass: "r", td: (r) => (r.margin ? "—" : pct(r.cgst, r.taxRate / 2)), foot: f.n2(sum("cgst")) },
+      { key: "tax", th: "SGST", thClass: "r w-16", tdClass: "r", td: (r) => (r.margin ? "—" : pct(r.sgst, r.taxRate / 2)), foot: f.n2(sum("sgst")) },
+    ] satisfies Col[] : []),
+    ...(igst ? [{ key: "tax", th: "IGST", thClass: "r w-16", tdClass: "r", td: (r) => (r.margin ? "—" : pct(r.igst, r.taxRate)), foot: f.n2(sum("igst")) } satisfies Col] : []),
+    { key: "amount", th: "Amount", thClass: "r w-20", tdClass: "r font-semibold", td: (r) => f.n2(r.amount), foot: f.n2(t.lineAmount) },
+  ];
+  return <ColumnTable cols={cols} doc={doc} s={s} />;
 }
 
 /** Amount in words, tax summary, payments, notes. */
@@ -316,72 +368,59 @@ export function HsnSummary({ doc, f }: Omit<BlockProps, "s">) {
   );
 }
 
-/** Terms, bank details, footer text, and the signature box. */
-export function SignOff({ doc, s }: Omit<BlockProps, "f">) {
+/** Terms and bank details, side by side. */
+export function TermsBlock({ s }: { s: TemplateSettings }) {
   const ft = s.footer;
+  if (!ft.terms && !ft.bank) return null;
   return (
-    <footer className="keep mt-8 space-y-4">
-      {(ft.terms || ft.bank) && (
-        <div className="grid grid-cols-2 gap-6 text-[0.92em]">
-          {ft.terms ? <div><Label>Terms & conditions</Label><div className="whitespace-pre-wrap">{ft.terms}</div></div> : <div />}
-          {ft.bank && <div><Label>Bank details</Label><div className="whitespace-pre-wrap">{ft.bank}</div></div>}
-        </div>
-      )}
-      <div className="flex items-end justify-between gap-6">
-        <div className="muted max-w-[110mm] whitespace-pre-wrap text-[0.9em]">{ft.text || "Thank you for your business. This is a computer-generated invoice."}</div>
-        {ft.signature && (
-          <div className="text-center">
-            <div className="mb-1 text-[0.95em] font-semibold">For {sellerNames(doc, s).en}</div>
-            <div className={ft.stamp ? "h-20" : "h-12"} />
-            <div className="muted border-t border-[#9ca3af] px-8 pt-1 text-[0.9em]">Authorised signatory{ft.stamp ? " & stamp" : ""}</div>
-          </div>
-        )}
-      </div>
-    </footer>
+    <div className="keep mt-6 grid grid-cols-2 gap-6 text-[0.92em]">
+      {ft.terms ? <div><Label>Terms & conditions</Label><div className="whitespace-pre-wrap">{ft.terms}</div></div> : <div />}
+      {ft.bank && <div><Label>Bank details</Label><div className="whitespace-pre-wrap">{ft.bank}</div></div>}
+    </div>
   );
+}
+
+/** "For <business>", room to sign (and stamp), Authorised signatory — on the right. */
+export function SignatureBlock({ doc, s }: Omit<BlockProps, "f">) {
+  const ft = s.footer;
+  if (!ft.signature) return null;
+  return (
+    <div className="keep mt-6 flex justify-end">
+      <div className="text-center">
+        <div className="mb-1 text-[0.95em] font-semibold">For {sellerNames(doc, s).en}</div>
+        <div className={ft.stamp ? "h-20" : "h-12"} />
+        <div className="muted border-t border-[var(--line)] px-8 pt-1 text-[0.9em]">Authorised signatory{ft.stamp ? " & stamp" : ""}</div>
+      </div>
+    </div>
+  );
+}
+
+/** The bottom of the page: the company's footer HTML, else its footer text, else the stock line. */
+export function FooterBlock({ doc, s, fallback = "Thank you for your business. This is a computer-generated invoice." }: Omit<BlockProps, "f"> & { fallback?: string }) {
+  if (customHtml(doc, s, "footer")) return <footer className="keep mt-6"><HtmlBlock doc={doc} s={s} which="footer" /></footer>;
+  const text = s.footer.text || fallback;
+  return text ? <footer className="muted keep mt-6 whitespace-pre-wrap border-t border-[var(--line-soft)] pt-2 text-center text-[0.9em]">{text}</footer> : null;
 }
 
 /** Delivery note: what was handed over, no prices. */
 function QtyTable({ doc, f, s }: BlockProps) {
   const col = columnsOf(doc, s);
-  return (
-    <table className="items">
-      <thead><tr>
-        <th className="w-7">#</th>
-        <th>{label(s, "item", "Item")}</th>
-        {col.sku && <th className="w-24">SKU</th>}
-        {col.hsn && <th className="w-20">{doc.tax.india ? "HSN/SAC" : "HS code"}</th>}
-        <th className="r w-24">{label(s, "qty", "Qty")}</th>
-      </tr></thead>
-      <tbody>
-        {doc.lines.map((r, i) => (
-          <tr key={r.id}>
-            <td className="muted">{i + 1}</td>
-            <td>
-              <div className="font-medium">{r.name}</div>
-              {r.note && <div className="muted whitespace-pre-wrap text-[0.9em]">{r.note}</div>}
-              {col.serial && r.serials && <div className="muted break-all font-mono text-[0.9em]">{r.serials}</div>}
-            </td>
-            {col.sku && <td className="font-mono text-[0.9em]">{r.sku ?? "—"}</td>}
-            {col.hsn && <td className="font-mono text-[0.9em]">{r.hsn ?? "—"}</td>}
-            <td className="r whitespace-nowrap">{f.q(r.qty)}{r.unit ? ` ${r.unit}` : ""}</td>
-          </tr>
-        ))}
-      </tbody>
-      <tfoot><tr className="font-semibold">
-        <td colSpan={2 + (col.sku ? 1 : 0) + (col.hsn ? 1 : 0)} className="!border-b-0 pt-2">Total ({doc.totals.itemCount} item{doc.totals.itemCount === 1 ? "" : "s"})</td>
-        <td className="r !border-b-0 pt-2">{f.q(doc.totals.qty)}</td>
-      </tr></tfoot>
-    </table>
-  );
+  const cols: Col[] = [
+    { key: "no", th: "#", thClass: "w-7", tdClass: "muted", td: (_r, i) => i + 1, foot: null },
+    { key: "item", th: label(s, "item", "Item"), td: (r) => <ItemCell r={{ ...r, usedNote: null }} serial={col.serial} /> },
+    ...(col.sku ? [{ key: "sku", th: "SKU", thClass: "w-24", tdClass: "font-mono text-[0.9em]", td: (r) => r.sku ?? "—", foot: null } satisfies Col] : []),
+    ...(col.hsn ? [{ key: "hsn", th: doc.tax.india ? "HSN/SAC" : "HS code", thClass: "w-20", tdClass: "font-mono text-[0.9em]", td: (r) => r.hsn ?? "—", foot: null } satisfies Col] : []),
+    { key: "qty", th: label(s, "qty", "Qty"), thClass: "r w-24", tdClass: "r whitespace-nowrap", td: (r) => `${f.q(r.qty)}${r.unit ? ` ${r.unit}` : ""}`, foot: f.q(doc.totals.qty) },
+  ];
+  return <ColumnTable cols={cols} doc={doc} s={s} />;
 }
 
 /** Delivery note: the receiver signs for the goods. */
 function ReceivedBy() {
   return (
-    <div className="self-start rounded border border-[#d1d5db] p-3">
+    <div className="self-start rounded border border-[var(--line-soft)] p-3">
       <div className="muted text-[0.87em] font-semibold uppercase tracking-[.1em]">Received in good condition</div>
-      <div className="mt-8 grid grid-cols-2 gap-4 text-[0.9em]"><div className="border-t border-[#9ca3af] pt-1">Name and signature</div><div className="border-t border-[#9ca3af] pt-1">Date</div></div>
+      <div className="mt-8 grid grid-cols-2 gap-4 text-[0.9em]"><div className="border-t border-[var(--line)] pt-1">Name and signature</div><div className="border-t border-[var(--line)] pt-1">Date</div></div>
     </div>
   );
 }
