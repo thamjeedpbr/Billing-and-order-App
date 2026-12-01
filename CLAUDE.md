@@ -19,6 +19,7 @@ Next.js (App Router) on **Cloudflare Workers** via `@opennextjs/cloudflare`, **S
 - Phones: input with `components/phone/PhoneInput`, show with `PhoneText` / `showPhone`, validate server-side with `normalizePhone(v, businessCountry(business))` (docs/06 §17). Never assume +91.
 - Dates: `fmtDate`/`fmtDateTime`/`fmtTime` print in the business's time zone; in client components pass `useTimeZone()` (`fmtDate(x, tz)`); raw `toLocale*` calls need `timeZone` (docs/06 §18).
 - Printable/public pages live under `src/app/(print)` (no app chrome); `/s/[token]` is public and skipped by the auth proxy.
+- Print templates (docs/33): one route `/print/doc/<slug>/<id>`, built-ins in `src/components/print/templates/index.ts`, company choices in Settings › Print templates. To add a new template follow docs/34 and record it there.
 - Status of what is built: `docs/17-implementation-status.md` — update it in the same commit as a phase milestone.
 
 ## Commands

@@ -55,6 +55,8 @@ Already in place and kept: `lib/zatca/qr.ts` (Phase 1 TLV), `services/zatca.ts` 
 
 **Every template uses the same six blocks:** header · title · details strip · parties · items · footer (words, notes, totals, **QR**, signature). The QR spot is fixed: bottom-left on A4, bottom-centre on thermal. Its kind is set per document: ZATCA on Saudi tax documents, IRN or UPI in India, a tracking link on repair documents, none on others.
 
+> To add a template to this library, follow [docs/34](34-adding-a-print-template.md).
+
 ## 3. Decision: built-in templates in code + a settings JSON (not HTML editing)
 
 Part 2 of `modules/tax-and-invoice-templates.md` planned admin-editable Liquid/HTML templates. **Change:** built-in templates are **React server components** in the repo. A company copies one and edits a **typed settings object**: header, headings, labels, columns, footer, QR, style. Nobody writes HTML.
