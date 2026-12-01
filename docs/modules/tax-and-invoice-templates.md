@@ -154,6 +154,8 @@ The FTA takes no invoices from businesses: a UAE B2B bill goes as PINT AE XML to
 
 ## Part 2 — Dynamic invoice / document templates
 
+> **Superseded in part by [docs/33-print-templates.md](../33-print-templates.md) (2026-12-01):** built-in templates are code + a per-company settings JSON with versions, assigned per branch × document; raw Liquid/HTML templates move to an optional later phase.
+
 ### What "dynamic" means here
 1. Unlimited **templates** per business; assign per **location × document type × output** (A4 sale invoice, thermal POS receipt, quotation, purchase order, credit note, KOT, production batch sheet, ledger statement, delivery note, barcode label).
 2. Templates are **data**: an HTML/CSS document with placeholders and loops, editable by an admin in the app (with live preview against a real document), versioned, with "reset to built-in".
