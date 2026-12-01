@@ -62,6 +62,10 @@ export const products = pgTable("products", {
   weight: numeric("weight", qty),
   soldByWeight: boolean("sold_by_weight").notNull().default(false),
   defaultTareG: numeric("default_tare_g", { precision: 10, scale: 2 }),
+  // docs/35 — Weighing scales module: the item is sent to the label scales (its code is variations.scale_plu)
+  onScale: boolean("on_scale").notNull().default(false),
+  /** days the scale prints as "use by" after the packed date (empty = the scale prints none) */
+  scaleShelfDays: integer("scale_shelf_days"),
   requiresProcessing: boolean("requires_processing").notNull().default(false),   // must go through a kitchen/cutting station
   processingType: text("processing_type"),            // cutting | cooking | packing
   processingStationId: fk("processing_station_id"),
@@ -118,9 +122,13 @@ export const variations = pgTable("variations", {
   isFeatured: boolean("is_featured").notNull().default(false), // ★ Featured tab on the POS (core item or variant)
   comboItems: jsonb("combo_items").$type<Array<{ variationId: number; quantity: number }>>(),
   barcode: text("barcode"),
+  /** docs/35: the item's code on the label scales (PLU), digits only; the scale prints it inside its barcode */
+  scalePlu: text("scale_plu"),
   isActive: boolean("is_active").notNull().default(true),
   ...timestamps, ...softDelete,
 }, (t) => [
+  // one item per scale code in a shop: a scale label must name exactly one item
+  uniqueIndex("variations_scale_plu_uq").on(t.businessId, t.scalePlu).where(sql`deleted_at is null and scale_plu is not null`),
   uniqueIndex("variations_sku_uq").on(t.businessId, t.sku).where(notDeleted),
   index("variations_product_idx").on(t.productId),
   index("variations_base_idx").on(t.baseVariationId).where(sql`base_variation_id is not null`),

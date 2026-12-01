@@ -157,6 +157,7 @@ export async function createProduct(raw: unknown): Promise<ActionResult<{ id: nu
       await assertRefs(tx, bid, input);
       const [p] = await tx.insert(s.products).values({ ...toRow(input), ...(input.imageUrl ? { imageUrl: input.imageUrl } : {}), sku, businessId: bid, createdBy: session.user.id }).returning({ id: s.products.id });
       await saveVariations(tx, session, p!.id, sku, input, rate, []);
+      await saveScaleFields(tx, session, p!.id, input);
       await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "product", entityId: p!.id, action: "created" });
       return p!.id;
     });
@@ -182,6 +183,7 @@ export async function updateProduct(id: number, raw: unknown): Promise<ActionRes
       await tx.update(s.products).set({ ...toRow(input), ...(input.imageUrl ? { imageUrl: input.imageUrl } : {}), sku, updatedAt: new Date() }).where(eq(s.products.id, id));
       const ex = await tx.select({ id: s.variations.id }).from(s.variations).where(and(eq(s.variations.productId, id), isNull(s.variations.deletedAt)));
       await saveVariations(tx, session, id, sku, input, rate, ex.map((r) => r.id));
+      await saveScaleFields(tx, session, id, input);
       // stock tracking turned on: the purchases already received come into stock now, at their own date and cost
       if (!existing.manageStock && toRow(input).manageStock) { const r = await bringInPastReceipts(tx, session.business!.id, session.user.id, id); if (r.purchases) stockAdded = r; }
       await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "product", entityId: id, action: "updated", ...(stockAdded ? { changes: { stockAddedFromPurchases: stockAdded } } : {}) });
@@ -202,6 +204,13 @@ async function assertNoStock(tx: Tx, productId: number, field: string) {
   if (left.length) throw new RefError(`Still in stock: ${left.map((r) => `${Number(r.q)} at ${r.loc}`).join(", ")} — adjust it to zero (Inventory → Adjustments) before turning off stock tracking`, field);
 }
 
+/** docs/35: the form's Weighing scale fields — only when it showed them and the user may set scale items. */
+async function saveScaleFields(tx: Tx, session: Session, productId: number, input: ProductInput) {
+  if (!input.scaleFields || !can(session, "scales.items")) return;
+  const { saveProductScaleFields } = await import("./scales");
+  await saveProductScaleFields(tx, session.business!.id, productId, { onScale: input.scaleOn, plu: input.type === "single" ? input.scalePlu : null, shelfDays: input.scaleShelfDays }, session.business!.settings as Record<string, unknown> | null);
+}
+
 function dbError(e: unknown): ActionResult<never> {
   if (e instanceof UnauthenticatedError) return { ok: false, error: { code: "UNAUTHENTICATED", message: "Please sign in." } };
   if (e instanceof ForbiddenError) return { ok: false, error: { code: "FORBIDDEN", message: `You need permission: ${e.permission}` } };
@@ -210,6 +219,7 @@ function dbError(e: unknown): ActionResult<never> {
   const msg = `${e instanceof Error ? e.message : String(e)} ${e instanceof Error && e.cause instanceof Error ? e.cause.message : ""}`;
   if (e instanceof AppError) return { ok: false, error: e.field ? { code: "VALIDATION", message: e.message, fieldErrors: { [e.field]: [e.message] } } : { code: "CONFLICT", message: e.message } };
   if (/variations_barcode_uq/.test(msg)) return { ok: false, error: { code: "CONFLICT", message: "That barcode is already on another item — a barcode can be on one item only." } };
+  if (/variations_scale_plu_uq/.test(msg)) return { ok: false, error: { code: "VALIDATION", message: "That scale code is already on another item.", fieldErrors: { scalePlu: ["That scale code is already on another item."] } } };
   if (/variations_sku_uq|products_sku_uq/.test(msg)) return { ok: false, error: { code: "CONFLICT", message: "That SKU is already used by another product/variation." } };
   console.error(e);
   return { ok: false, error: { code: "INTERNAL", message: "Something went wrong. Try again." } };
@@ -295,5 +305,5 @@ export async function productFormOptions(session: Session, opts: { stockFromId?:
     opts.stockFromId ? lookupOne("stockSources", opts.stockFromId) : Promise.resolve(null),
   ]);
   // showCost: the purchase cost fields (the server keeps the stored cost for users who can't see it)
-  return { showCost: can(session, "product.view_purchase_price"), canAddBrand: can(session, "product.brands.manage"), kitchen: !!session.business!.enabledModules?.kitchen, units, brands, categories, taxCats, priceGroups, attrs, stations, stockSource };
+  return { showCost: can(session, "product.view_purchase_price"), canAddBrand: can(session, "product.brands.manage"), kitchen: !!session.business!.enabledModules?.kitchen, scales: can(session, "scales.items"), units, brands, categories, taxCats, priceGroups, attrs, stations, stockSource };
 }

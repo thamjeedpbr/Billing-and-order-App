@@ -56,6 +56,11 @@ export const productSchema = z.object({
   notForSelling: bool,
   isActive: bool,
   description: optStr,
+  // docs/35 — Weighing scales module: only when the form showed its fields (`scaleFields` = "1"); otherwise left as stored
+  scaleFields: z.preprocess((v) => v === "1" || v === true, z.boolean()).default(false),
+  scaleOn: bool.default(false),
+  scalePlu: optStr.default(null),
+  scaleShelfDays: z.preprocess((v) => (v === "" || v == null ? null : Number(v)), z.number().int().min(0, "0 or more").max(999, "Up to 999").nullable()).default(null),
   variations: z.array(variationInputSchema).min(1, "At least one variation"),
 });
 export type ProductInput = z.infer<typeof productSchema>;

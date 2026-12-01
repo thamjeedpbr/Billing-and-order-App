@@ -14,7 +14,7 @@ import { oldMainLogLines, trimMainLog } from "./db-size";
  * has a preview (rows, and space estimated from the table's average row size) before anything is removed. Sign-in
  * codes, store sessions and AI call history are already pruned every day (ai_prune, store_prune), so they aren't here.
  */
-export type CleanupKey = "old_log" | "jobs" | "print_jobs" | "kitchen" | "store_api_errors" | "drafts" | "auth_audit";
+export type CleanupKey = "old_log" | "jobs" | "print_jobs" | "scale_jobs" | "kitchen" | "store_api_errors" | "drafts" | "auth_audit";
 type Kind = {
   key: CleanupKey; label: string; rule: string; lose: string; table: string;
   /** the rows to remove, as `select id from <table> where …` for this business */
@@ -30,6 +30,11 @@ export const CLEANUPS: Kind[] = [
   {
     key: "print_jobs", label: "Print jobs", rule: "printed, failed or cancelled, more than 30 days ago", lose: "Reprinting from the print queue for those days", table: "print_jobs",
     ids: (bid) => sql`select id from print_jobs where business_id = ${bid} and status in ('printed', 'failed', 'cancelled') and created_at < now() - interval '30 days'`,
+  },
+  {
+    // docs/35: the scales' send log (a send carries its whole item list, so these grow faster than print jobs)
+    key: "scale_jobs", label: "Scale sends", rule: "done, failed or cancelled, more than 30 days ago", lose: "The Weighing scales send log for those days", table: "scale_jobs",
+    ids: (bid) => sql`select id from scale_jobs where business_id = ${bid} and status in ('done', 'failed', 'cancelled') and created_at < now() - interval '30 days'`,
   },
   {
     key: "kitchen", label: "Kitchen tickets", rule: "served or voided, more than 90 days ago", lose: "Kitchen timing reports for those days — the bills are kept", table: "kitchen_tickets",

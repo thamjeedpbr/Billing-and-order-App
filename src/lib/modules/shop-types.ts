@@ -12,6 +12,8 @@ export const SHOP_TYPES = {
   mobile_shop: { label: "Mobile shop", desc: "Phones by IMEI, repairs, used phones", modules: ["repair", "used_devices", "printer", "commissions"], categories: ["Mobiles", "Accessories", "Spares", "Services"] },
   repair_centre: { label: "Repair centre", desc: "Repair jobs, spares, technicians", modules: ["repair", "printer", "commissions"], categories: ["Spares", "Services"] },
   rental: { label: "Rental shop", desc: "Rent out items by the hour, day or month", modules: ["rental", "printer", "delivery"], categories: ["Rental items", "Add-ons"] },
+  // docs/35: fresh sections with label scales (vegetables, fruit, meat, fish)
+  supermarket: { label: "Supermarket / hypermarket", desc: "Fresh sections with label scales, groceries", modules: ["scales", "printer", "delivery"], categories: ["Vegetables", "Fruits", "Meat & fish", "Groceries"] },
   used_phones: { label: "Used-phone dealer", desc: "Buy, refurbish and resell phones", modules: ["used_devices", "repair", "printer"], categories: ["Used mobiles", "Spares", "Accessories"] },
 } as const satisfies Record<string, { label: string; desc: string; modules: readonly string[]; categories: readonly string[] }>;
 

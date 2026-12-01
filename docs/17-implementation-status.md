@@ -1,6 +1,6 @@
 # 17 — Implementation status
 
-Living page: what is **built and verified**, what is designed but not built, and where the code lives. Update with every phase commit. Specs stay authoritative in `modules/*.md`; this page only tracks delivery. Last update: **2026-11-28**.
+Living page: what is **built and verified**, what is designed but not built, and where the code lives. Update with every phase commit. Specs stay authoritative in `modules/*.md`; this page only tracks delivery. Last update: **2026-12-01**.
 
 Live: https://billing-and-order-app.adamclientdata1.workers.dev (Cloudflare Workers + Supabase Mumbai, Hyperdrive `billing-db`). Demo logins: `pnpm db:seed:users` → `owner@demo.local` … `viewer@demo.local` / `Demo@12345`.
 
@@ -470,3 +470,11 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
   - Drag-and-drop Layout: page sections and items table columns can be reordered or hidden; country-required sections stay.
   - Style colours, font and margin, and custom CSS scoped to the page.
   - HTML and CSS are cleaned on save and on print (`lib/print/html.ts`). Applies to every template and to the other prints on `PrintShell`.
+
+## Weighing scales module, 2026-12-01 — docs/35
+- Module `scales` (Settings › Modules; Supermarket shop type), permissions `scales.view / items / send / manage` (Store keeper: view, items, send), menu group Weighing scales: Overview, Scale items, Scales, Send log, Scale settings.
+- Migration 0075: `products.on_scale`, `products.scale_shelf_days`, `variations.scale_plu` (unique per business), `scale_devices`, `scale_jobs` (local, not synced; cleanup).
+- Product form group (on the scale, scale code, use-by days). Scale items: give codes from the first code, inline edit, add / take off, export.
+- Connections: export file (CSV / ; / tab / fixed width), folder on the shop PC, network (TCP) from a line template with padding and escapes, optional reply check (ACK / NAK). Send changes / send all / test; change tracking by snapshot; automatic sending throttled; Setup D PCs claim only scales they reach. Desktop `scale-agent.ts`, web agent `/api/scales/jobs/*`, `/api/print/run`.
+- Counter: a scale label's item code matches the scale code first, then the SKU (POS, Simple POS, sale / purchase forms).
+- Tests: `tests/scales.test.ts` (13, with a pretend network scale and a temp folder). Not checked against a real scale. No brand drivers, label layouts or reading totals back.

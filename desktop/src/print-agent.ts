@@ -3,6 +3,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { listen, type Live } from "./realtime";
+import { collectScalesOnce } from "./scale-agent";
 
 /**
  * Kitchen printing from the desktop app (kitchen-orders.md §3):
@@ -80,6 +81,8 @@ export function startAgent(appUrl: string, key: string): () => void {
         try {
           const r = await collectOnce(appUrl, key);
           agentStatus.printed += r.printed; agentStatus.failed += r.failed;
+          // docs/35: the same round sends the website's queued scale updates for this shop (never stops the printing)
+          await collectScalesOnce(appUrl, key).catch(() => {});
           if (r.printed || r.failed) agentStatus.lastAt = Date.now();
           Object.assign(agentStatus, { state: "on", message: liveUp ? "Printing website orders as they arrive" : "Printing website orders (checking every 10 s)" });
           const k = r.live ? `${r.live.url}|${r.live.topic}` : "";

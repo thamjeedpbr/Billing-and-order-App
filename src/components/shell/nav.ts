@@ -37,6 +37,14 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/inventory/serials", label: "IMEI / serials", perm: "product.serials.view", icon: "search" },
     { href: "/products/price-groups", label: "Price groups", perm: "pricing.price_groups.manage", icon: "tag" },
   ]},
+  // docs/35 — Weighing scales (module scales)
+  { title: "Weighing scales", items: [
+    { href: "/scales", label: "Scales overview", perm: "scales.view", icon: "stock" },
+    { href: "/scales/items", label: "Scale items", perm: "scales.view", icon: "tag" },
+    { href: "/scales/devices", label: "Scales & connections", perm: "scales.view", icon: "cog" },
+    { href: "/scales/log", label: "Send log", perm: "scales.view", icon: "book" },
+    { href: "/scales/settings", label: "Scale settings", perm: "scales.manage", icon: "cog" },
+  ]},
   // docs/25 shop-type modules
   { title: "Repair", items: [
     { href: "/repairs", label: "Repair jobs", perm: "repair.view_all|repair.view_own|repair.view_assigned_only", icon: "adjust" },

@@ -119,7 +119,7 @@ function Editor({ id, initial, opts, barcode, onAddAnother }: { id: number | nul
   // More options opens by itself when an existing product uses any of what it hides (SKU is auto, so it does not count).
   const tw = useTaxWords();
   const [more, setMore] = useState(() => Boolean(initial && (v("hsnCode") || v("description") || v("orderUnit") || v("reorderLevel") || v("reorderQuantity") || v("stockFromVariationId") || v("taxMode") === "exclusive"
-    || b("trackBatches") || b("trackExpiry") || b("requiresProcessing") || b("notForSelling") || !b("manageStock")
+    || b("trackBatches") || b("trackExpiry") || b("requiresProcessing") || b("notForSelling") || !b("manageStock") || b("onScale")
     || (v("type") !== "variable" && (vars.length > 1 || vars[0]?.barcode || vars[0]?.isFeatured || Object.values(vars[0]?.groupPrices ?? {}).some(Boolean))))));
   // ...and while a field it hides has an error, so the message can be seen.
   const open = more || Boolean(err?.fieldErrors && Object.keys(err.fieldErrors).some((k) => !MAIN_FIELDS.has(k)));
@@ -289,7 +289,7 @@ function Editor({ id, initial, opts, barcode, onAddAnother }: { id: number | nul
           <div className="rounded-[10px] border border-dashed border-line">
             <button type="button" onClick={() => setMore(!open)} aria-expanded={open} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-white/60">
               <Icon name="chevron" className={`h-4 w-4 shrink-0 text-ink-soft transition ${open ? "" : "-rotate-90"}`} />
-              <span><b className="block text-[15px] font-semibold text-ink">More options</b><span className="block text-[13px] text-ink-soft">Barcode, SKU, {tw.india ? "HSN" : "HS"} code, price groups, reorder levels, batches, where stock comes from{opts.kitchen !== false ? ", cutting station" : ""}</span></span>
+              <span><b className="block text-[15px] font-semibold text-ink">More options</b><span className="block text-[13px] text-ink-soft">Barcode, SKU, {tw.india ? "HSN" : "HS"} code, price groups, reorder levels, batches, where stock comes from{opts.kitchen !== false ? ", cutting station" : ""}{opts.scales ? ", label scale" : ""}</span></span>
             </button>
             <div className={open ? "flex flex-col gap-4 border-t border-dashed border-line bg-white px-4 py-3" : "hidden"}>
               <Group title="Codes and tax">
@@ -368,6 +368,19 @@ function Editor({ id, initial, opts, barcode, onAddAnother }: { id: number | nul
                   <Checkbox label="Weighed on the scale" checked={weight} onChange={(e) => setWeight(e.target.checked)} />
                 </div>
               </Group>
+
+              {/* docs/35 — Weighing scales module: shown only when it is on and the user may set scale items */}
+              {opts.scales && <Group title="Weighing scale (label scales)">
+                <input type="hidden" name="scaleFields" value="1" />
+                <Checkbox name="scaleOn" label="Goes on the label scales (weighed and labelled in the fresh section)" defaultChecked={b("onScale")} />
+                <div className="grid grid-cols-4 gap-3">
+                  {single
+                    ? <Field label="Scale code (PLU)" hint="Staff press it on the scale. Blank = the next free code" error={fe("scalePlu")}><Input name="scalePlu" inputMode="numeric" maxLength={7} defaultValue={String((initial?.variations?.[0] as Record<string, unknown> | undefined)?.scalePlu ?? "")} /></Field>
+                    : <p className="col-span-2 self-end text-[12.5px] text-ink-soft">Each cut or size gets its own scale code — see Weighing scales › Scale items.</p>}
+                  <Field label="Use by (days)" hint="The scale prints the date this many days after packing" error={fe("scaleShelfDays")}><Input type="number" min="0" max="999" name="scaleShelfDays" defaultValue={v("scaleShelfDays")} /></Field>
+                </div>
+                {!weight && <p className="text-[12.5px] text-ink-soft">Not weighed: the scale sells it per piece. Tick &quot;Weighed on the scale&quot; above to price it per kg.</p>}
+              </Group>}
 
               {single && <VariantsGroup vars={vars} setVars={setVars} setVar={setVar} opts={opts} productName={name} stockShared={tracked} />}
             </div>

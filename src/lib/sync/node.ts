@@ -6,7 +6,7 @@ import type { Sql } from "postgres";
  */
 export const LOCAL_TABLES = [
   "sync_meta", "sync_changes", "sync_inbox", "sync_conflicts", "sync_aliases", "sync_peers", "permissions", "plans", "subscriptions", "subscription_payments", "tenant_databases",
-  "login_directory", "devices", "activation_keys", "licences", "jobs", "number_sequences", "print_jobs", "print_agents",
+  "login_directory", "devices", "activation_keys", "licences", "jobs", "number_sequences", "print_jobs", "print_agents", "scale_jobs",
   "auth_audit", "stock_levels", "countries", "ai_connections", "ai_tool_calls", "ai_write_claims", "oauth_clients", "oauth_codes", "store_api_keys", "store_api_errors",
   "ecom_customer_sessions", "ecom_otp_requests", "ecom_payment_accounts", "ecom_online_payments", "platform_settings",
   "log_databases", "log_outbox", "security_attempts", "database_sizes", "zatca_units", "zatca_documents",

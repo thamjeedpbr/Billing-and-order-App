@@ -5,7 +5,7 @@ import { isValidGtin } from "./ean";
 /**
  * What a scanned code means at the counter (modules/products.md §Scanning). Pure: the POS cart, the Simple POS and the
  * tests share it. Order: the exact barcode, then the exact SKU (any letter case), then a weighing-scale label
- * (item code + weight or price inside the barcode). IMEI / serial and the name search come after (the POS cart; `services/line-scan.ts` for the sale / purchase forms).
+ * (item code + weight or price inside the barcode; the code names the item's scale code, else its SKU). IMEI / serial and the name search come after (the POS cart; `services/line-scan.ts` for the sale / purchase forms).
  */
 
 /** Settings › Labels › Weighing-scale labels, kept in `businesses.settings.scaleBarcode`. */
@@ -58,7 +58,8 @@ export function scaleQuantity(hit: { value: number; kind: "weight" | "price" }, 
   return each.gt(0) ? v.div(each).toDecimalPlaces(3, Decimal.ROUND_HALF_UP).toString() : "0";
 }
 
-export type ScanItem = { sku: string; barcode: string | null };
+/** `plu`: the item's code on the label scales (docs/35, variations.scale_plu) — a scale label's item code names it first. */
+export type ScanItem = { sku: string; barcode: string | null; plu?: string | null };
 export type ScanHit<T> = { via: "barcode" | "sku"; item: T } | { via: "scale"; item: T; value: number; kind: "weight" | "price" };
 
 const noZeros = (v: string) => v.trim().replace(/^0+(?=.)/, "").toLowerCase();
@@ -75,7 +76,8 @@ export function resolveScan<T extends ScanItem>(code: string, items: readonly T[
   const s = parseScaleBarcode(c, scale);
   if (s) {
     const want = noZeros(s.itemCode);
-    const item = items.find((i) => noZeros(i.sku) === want) ?? items.find((i) => !!i.barcode && noZeros(i.barcode) === want);
+    // the scale code (Weighing scales module) first, then the SKU, then a barcode that is just the code
+    const item = items.find((i) => !!i.plu && noZeros(i.plu) === want) ?? items.find((i) => noZeros(i.sku) === want) ?? items.find((i) => !!i.barcode && noZeros(i.barcode) === want);
     if (item) return { via: "scale", item, value: s.value, kind: s.kind };
   }
   return null;

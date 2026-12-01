@@ -1,6 +1,151 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "dev", "runtimeExecutable": "pnpm", "runtimeArgs": ["dev"], "port": 3000 }
+    {
+      "name": "dev",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "dev"
+      ],
+      "port": 3000
+    },
+    {
+      "name": "erp-local",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "DATABASE_URL=postgres://postgres@127.0.0.1:55493/billing_shop",
+        "DATABASE_DIRECT_URL=postgres://postgres@127.0.0.1:55493/billing_shop",
+        "NEXT_DIST_DIR=.next-local",
+        "pnpm",
+        "exec",
+        "next",
+        "dev",
+        "-p",
+        "3001"
+      ],
+      "port": 3001
+    },
+    {
+      "name": "shop",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "--dir",
+        "/Users/thamjeedlal/Herd/quikpair-erp-customer",
+        "dev",
+        "--port",
+        "5173",
+        "--strictPort"
+      ],
+      "port": 5173
+    },
+    {
+      "name": "shop-preview",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "STORE_API_URL=http://localhost:3001/api/store/v1",
+        "STORE_KEY=bo_pk_test_7S_f8kulexqzK4KmrIJKmh8T_-KLxD0EYp-gpUyOcNL",
+        "pnpm",
+        "--dir",
+        "/Users/thamjeedlal/Herd/quikpair-erp-customer",
+        "exec",
+        "vite",
+        "preview",
+        "--port",
+        "4173",
+        "--strictPort"
+      ],
+      "port": 4173
+    },
+    {
+      "name": "prices-local",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "APP_RUNTIME=desktop",
+        "APP_SECRET=local-price-check-e07bfa47c6e1624f",
+        "DATABASE_URL=postgres://postgres@127.0.0.1:56611/billing_test",
+        "DATABASE_DIRECT_URL=postgres://postgres@127.0.0.1:56611/billing_test",
+        "NEXT_DIST_DIR=.next-prices",
+        "pnpm",
+        "exec",
+        "next",
+        "dev",
+        "-p",
+        "3007"
+      ],
+      "port": 3007
+    },
+    {
+      "name": "lanes-local",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "APP_RUNTIME=desktop",
+        "APP_SECRET=lanes-local-e1c00a08745b3f02",
+        "DATABASE_URL=postgres://postgres@127.0.0.1:56733/billing_test",
+        "DATABASE_DIRECT_URL=postgres://postgres@127.0.0.1:56733/billing_test",
+        "NEXT_DIST_DIR=.next-reports",
+        "pnpm",
+        "exec",
+        "next",
+        "dev",
+        "-p",
+        "3008"
+      ],
+      "port": 3008
+    },
+    {
+      "name": "hrm-local",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "APP_RUNTIME=desktop",
+        "APP_SECRET=hrm-local-5b9d2c71e04a8f36",
+        "DATABASE_URL=postgres://postgres@127.0.0.1:55441/billing_test",
+        "DATABASE_DIRECT_URL=postgres://postgres@127.0.0.1:55441/billing_test",
+        "NEXT_DIST_DIR=.next-hrm",
+        "pnpm",
+        "exec",
+        "next",
+        "dev",
+        "-p",
+        "3009"
+      ],
+      "port": 3009
+    },
+    {
+      "name": "batch-local",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "APP_RUNTIME=desktop",
+        "APP_SECRET=batch-local-3c81f0d2a97e5b64",
+        "DATABASE_URL=postgres://postgres@127.0.0.1:55443/billing_test",
+        "DATABASE_DIRECT_URL=postgres://postgres@127.0.0.1:55443/billing_test",
+        "NEXT_DIST_DIR=.next-batch",
+        "pnpm",
+        "exec",
+        "next",
+        "dev",
+        "-p",
+        "3010"
+      ],
+      "port": 3010
+    },
+    {
+      "name": "scales-local",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "APP_RUNTIME=desktop",
+        "APP_SECRET=scales-local-9d41c6e2b07f3a58",
+        "JOB_RUNNER_SECRET=scales-local-runner-5e2a91c4",
+        "DATABASE_URL=postgres://postgres@127.0.0.1:55491/billing_test",
+        "DATABASE_DIRECT_URL=postgres://postgres@127.0.0.1:55491/billing_test",
+        "NEXT_DIST_DIR=.next-scales",
+        "pnpm",
+        "exec",
+        "next",
+        "dev",
+        "-p",
+        "3011"
+      ],
+      "port": 3011
+    }
   ]
 }

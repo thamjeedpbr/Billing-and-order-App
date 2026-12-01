@@ -450,7 +450,7 @@ const POS_PRELOAD = 2000;
 /** Sellable items for the POS, in the shape the counter works with (by name, each core item before its variants). */
 async function posItems(session: Session, locationId: number, where: SQL | undefined, limit: number) {
   const db = await getDb(); const bid = session.business!.id;
-  const items = await db.select({ variationId: s.variations.id, productId: s.products.id, name: s.products.name, variation: s.variations.name, sku: s.variations.sku, barcode: s.variations.barcode, unit: s.units.shortName, categoryId: s.products.categoryId, image: s.products.imageUrl,
+  const items = await db.select({ variationId: s.variations.id, productId: s.products.id, name: s.products.name, variation: s.variations.name, sku: s.variations.sku, barcode: s.variations.barcode, plu: s.variations.scalePlu, unit: s.units.shortName, categoryId: s.products.categoryId, image: s.products.imageUrl,
       sellPriceInc: s.variations.sellPriceInc, taxCategoryId: s.products.taxCategoryId, taxRate: s.taxCategories.nominalRate, taxMode: s.products.taxMode, soldByWeight: s.products.soldByWeight, requiresProcessing: s.products.requiresProcessing, serialised: s.products.enableSerialNumbers, manageStock: sql<boolean>`(${s.products.manageStock} or ${s.products.stockFromVariationId} is not null)`, trackBatches: s.products.trackBatches,
       groupPrices: sql<Record<string, string> | null>`(select json_object_agg(vp.price_group_id, case when vp.price_type = 'percentage' then round(${s.variations.sellPriceInc} * (1 - vp.value / 100), 2) else vp.value end) from variation_prices vp where vp.variation_id = ${s.variations.id})`,
       // product variants (modules/products.md §Variants): grouped under their core item on the POS; one sharing the core's stock shows it
@@ -491,8 +491,13 @@ export async function posItemsAction(locationId: number, by: { q?: string; categ
   const session = await requirePermission("pos.access", { locationId });
   const q = (by.q ?? "").trim().slice(0, 80);
   const term = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  // a scale label (docs/35): its item code names the scale code / SKU — the counter's resolveScan makes the exact pick
+  const { parseScaleBarcode, scaleBarcodeOf } = await import("@/lib/barcode/scan");
+  const label = q ? parseScaleBarcode(q, scaleBarcodeOf(session.business!.settings as Record<string, unknown> | null)) : null;
+  const code = label ? label.itemCode.replace(/^0+(?=.)/, "").toLowerCase() : null;
   const where = q
-    ? or(ilike(s.products.name, term), ilike(s.variations.name, term), ilike(s.variations.sku, term), eq(s.variations.barcode, q), sql`lower(${s.variations.sku}) = lower(${q})`)
+    ? or(ilike(s.products.name, term), ilike(s.variations.name, term), ilike(s.variations.sku, term), eq(s.variations.barcode, q), sql`lower(${s.variations.sku}) = lower(${q})`,
+        ...(code ? [eq(s.variations.scalePlu, code), sql`lower(regexp_replace(${s.variations.sku}, '^0+(?=.)', '')) = ${code}`] : []))
     : by.categoryId ? eq(s.products.categoryId, Number(by.categoryId)) : undefined;
   if (!where) return [];
   return posItems(session, locationId, where, 300);

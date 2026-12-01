@@ -20,6 +20,8 @@ export type ModuleDef = {
 export const MODULE_REGISTRY = [
   { key: "kitchen", label: "Kitchen / cutting stations", desc: "Orders go to stations, KDS, weight confirmation" },
   { key: "printer", label: "Printers & devices", desc: "Print agent, KOT printers, scales, displays" },
+  // docs/35 — label scales in the fresh sections: which items go on them, their codes, export file, direct send
+  { key: "scales", label: "Weighing scales (label scales)", desc: "Fresh items on the label scales: scale codes, export file, send prices to the scales over the network" },
   { key: "delivery", label: "Delivery", desc: "Delivery orders, zones, riders, COD" },
   { key: "manufacturing", label: "Manufacturing", desc: "Recipes / BOM, production orders" },
   { key: "lanes", label: "Lanes (van sales)", desc: "Routes, trips, field collection" },

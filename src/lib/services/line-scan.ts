@@ -59,11 +59,11 @@ export async function resolveLineScan(session: Session, raw: string, opts: { kin
   const label = parseScaleBarcode(code, scale);
   // leading zeros don't count on a scale label's item code ("00123" is SKU "123"); resolveScan makes the exact pick
   const itemCode = label ? label.itemCode.replace(/^0+(?=.)/, "").toLowerCase() : null;
-  const stripped = (col: typeof s.variations.sku | typeof s.variations.barcode) => sql`lower(regexp_replace(coalesce(${col}, ''), '^0+(?=.)', ''))`;
+  const stripped = (col: typeof s.variations.sku | typeof s.variations.barcode | typeof s.variations.scalePlu) => sql`lower(regexp_replace(coalesce(${col}, ''), '^0+(?=.)', ''))`;
   const rows = await variationPickQuery(db, bid, or(
     eq(s.variations.barcode, code),
     sql`lower(${s.variations.sku}) = lower(${code})`,
-    ...(itemCode ? [sql`${stripped(s.variations.sku)} = ${itemCode}`, sql`${stripped(s.variations.barcode)} = ${itemCode}`] : []),
+    ...(itemCode ? [sql`${s.variations.scalePlu} = ${itemCode}`, sql`${stripped(s.variations.sku)} = ${itemCode}`, sql`${stripped(s.variations.barcode)} = ${itemCode}`] : []),
   )).orderBy(s.variations.id).limit(50);
   // purchases: a variant selling from its core item's stock is bought on the core (same rule as the name search)
   const items = opts.kind === "purchase" ? rows.filter((r) => !r.baseVariationId || r.ownStock) : rows;
