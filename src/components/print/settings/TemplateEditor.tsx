@@ -8,10 +8,10 @@ import { useConfirm } from "@/components/ui/useConfirm";
 import { PrintPreview } from "@/components/print/auto-print";
 import { templateDef, type TemplateKey } from "@/components/print/templates";
 import type { DocKind, PrintDoc } from "@/lib/print/doc";
-import { COLUMN_KEYS, COLUMN_LABEL, SECTION_LABEL, resolveSettings, type ColumnKey, type SectionKey, type TemplateOverrides, type TemplateSettings } from "@/lib/print/settings";
+import { COLUMN_KEYS, COLUMN_LABEL, FIELD_FLAG, FIELD_LABEL, SECTION_LABEL, arrangeMove, arrangeOwnRow, orderKeys, resolveSettings, toGrid, type ColumnKey, type SectionKey, type TemplateOverrides, type TemplateSettings } from "@/lib/print/settings";
 import { PLACEHOLDERS } from "@/lib/print/html";
 import { SortList, moveItem } from "./SortList";
-import { ArrangeProvider, moveKey } from "@/components/print/arrange";
+import { ArrangeProvider, moveKey, type Align, type Drop } from "@/components/print/arrange";
 
 /** Where the QR goes, on a sample bill that has none (the real one is drawn from the bill's ZATCA / e-invoice data). */
 const QR_PLACEHOLDER = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect x="2" y="2" width="96" height="96" rx="4" fill="#f8fafc" stroke="#94a3b8" stroke-width="2" stroke-dasharray="6 4"/><g fill="#94a3b8"><rect x="12" y="12" width="22" height="22"/><rect x="66" y="12" width="22" height="22"/><rect x="12" y="66" width="22" height="22"/></g><text x="50" y="50" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="700" fill="#475569">QR</text><text x="50" y="64" text-anchor="middle" font-family="sans-serif" font-size="8" fill="#64748b">prints here</text></svg>`;
@@ -69,7 +69,8 @@ export function TemplateEditor({ id, baseKey, name: name0, version, settings, ve
   const toggleIn = <K extends string>(list: readonly K[], k: K) => (list.includes(k) ? list.filter((x) => x !== k) : [...list, k]);
 
   // Layout: the template's sections and the items table's columns, in the company's order
-  const sections = inOrder<SectionKey>(def.sections, s.layout.order);
+  const sections = orderKeys<SectionKey>(def.sections, s.layout.order);
+  const grid = toGrid<string>(sections, s.layout.join, s.layout.stack);
   const sectionItems = sections.map((k) => ({ key: k, label: SECTION_LABEL[k], shown: !s.layout.hidden.includes(k), fixed: def.required?.includes(k) ? "Always printed: the country needs it on this document" : undefined }));
   const ownColumns: readonly ColumnKey[] = def.paper === "thermal" ? ["item", "qty", "rate", "amount"] : baseKey === "a4.saudi" ? COLUMN_KEYS.filter((k) => k !== "sku" && k !== "hsn") : COLUMN_KEYS;
   const columns = inOrder<ColumnKey>(ownColumns, s.layout.columns);
@@ -110,14 +111,30 @@ export function TemplateEditor({ id, baseKey, name: name0, version, settings, ve
   const doc: PrintDoc = { ...sample, kind, qr: sample.qr ?? (s.qr.kind === "none" ? null : { kind: qrKind, svg: QR_PLACEHOLDER }) };
 
   // drag and arrange on the preview itself (components/print/arrange.tsx)
+  const hideField = (k: string) => {
+    const flag = FIELD_FLAG[k];
+    if (flag && !locked(`${flag[0]}.${flag[1]}`)) set(flag[0] as Sec, flag[1] as never, false as never);
+    else if (!s.layout.hiddenFields.includes(k)) setLayout("hiddenFields", [...s.layout.hiddenFields, k]);
+  };
   const arrange = {
     sectionLabel: (k: string) => SECTION_LABEL[k as SectionKey] ?? k,
-    moveSection: (from: string, to: string, after: boolean) => setLayout("order", moveKey(sections, from as SectionKey, to as SectionKey, after)),
+    moveSection: (from: string, to: string, pos: Drop) => setO((p) => {
+      const r = arrangeMove(sections, s.layout.join, s.layout.stack, from, to, pos);
+      return { ...p, layout: { ...p.layout, ...r } };
+    }),
     hideSection: (k: string) => setLayout("hidden", toggleIn(s.layout.hidden, k)),
+    // the active one again = back to the template's own place
+    alignSection: (k: string, a: Align) => { const next = { ...s.layout.align }; if (next[k] === a) delete next[k]; else next[k] = a; setLayout("align", next); },
+    sectionAlign: (k: string) => s.layout.align[k] ?? null,
+    joined: (k: string) => grid.some((row) => (row.length > 1 || row[0]!.length > 1) && row.some((col) => col.includes(k))),
+    ownRow: (k: string) => setO((p) => ({ ...p, layout: { ...p.layout, ...arrangeOwnRow(sections, s.layout.join, s.layout.stack, k) } })),
     required: def.required ?? [],
     moveColumn: (from: string, to: string, after: boolean) => setLayout("columns", moveKey(columns, from as ColumnKey, to as ColumnKey, after)),
     hideColumn: (k: string) => toggleColumn(k as ColumnKey),
     fixedColumns: columnItems.filter((c) => c.fixed).map((c) => c.key),
+    setColumnWidth: (k: string, pct: number | null) => { const next = { ...s.layout.widths }; if (pct === null) delete next[k]; else next[k] = pct; setLayout("widths", next); },
+    hideField,
+    fieldLabel: (k: string) => FIELD_LABEL[k] ?? k,
   };
   const { Component } = def;
   const isA4 = def.paper === "a4";
@@ -211,8 +228,25 @@ export function TemplateEditor({ id, baseKey, name: name0, version, settings, ve
               onToggle={(k) => toggleColumn(k as ColumnKey)} />
             {check("columns", "serial", "Serial / IMEI under the item")}
             {isA4 && check("columns", "unitPriceIncl", "Unit price including tax")}
-            {(s.layout.order.length > 0 || s.layout.hidden.length > 0 || s.layout.columns.length > 0 || s.layout.hiddenColumns.length > 0) && (
-              <Button type="button" variant="ghost" onClick={() => setO((p) => ({ ...p, layout: { order: [], hidden: [], columns: [], hiddenColumns: [] } }))}>Back to the template&apos;s order</Button>
+            {Object.keys(s.layout.widths).length > 0 && (
+              <Button type="button" variant="ghost" onClick={() => setLayout("widths", {})}>Column widths as the template</Button>
+            )}
+            {s.layout.join.length + s.layout.stack.length + Object.keys(s.layout.align).length > 0 && (
+              <Button type="button" variant="ghost" onClick={() => setO((p) => ({ ...p, layout: { ...p.layout, join: [], stack: [], align: {} } }))}>Every section on its own row</Button>
+            )}
+            <div className="mt-2 text-[13px] font-semibold">Hidden fields</div>
+            {s.layout.hiddenFields.length ? (
+              <ul className="flex flex-col gap-1">
+                {s.layout.hiddenFields.map((k) => (
+                  <li key={k} className="flex items-center gap-2 rounded border border-line bg-white px-2 py-1 text-[13px]">
+                    <span className="flex-1 truncate text-ink-soft line-through">{FIELD_LABEL[k] ?? k}</span>
+                    <button type="button" className="rounded px-1.5 py-0.5 text-[12px] text-brand hover:bg-line-soft" onClick={() => setLayout("hiddenFields", s.layout.hiddenFields.filter((x) => x !== k))} aria-label={`Show ${FIELD_LABEL[k] ?? k}`}>Show</button>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-[12.5px] text-ink-soft">None. Point at a field on the page (customer phone, branch, a totals row…) and press its red − to take it off.</p>}
+            {o.layout && Object.keys(o.layout).length > 0 && (
+              <Button type="button" variant="ghost" onClick={() => setO((p) => { const { layout: _drop, ...rest } = p; void _drop; return rest; })}>Back to the template&apos;s layout</Button>
             )}
           </SideMore>
 
@@ -314,7 +348,7 @@ export function TemplateEditor({ id, baseKey, name: name0, version, settings, ve
         </div>
       )}>
       <div className="bg-[#e5e7eb]">
-        <p className="px-4 pt-3 text-center text-[12.5px] text-ink-soft">Drag any part of the page, or a column heading, to move it. Point at it to hide it. Hidden parts come back under Layout.</p>
+        <p className="px-4 pt-3 text-center text-[12.5px] text-ink-soft">Drag a part of the page onto another: its left or right edge = a new column beside it; its top or bottom half = above / below it (in the same column when it sits beside others). Pull the edge between columns, or the right edge of a table heading, for width. Point at a part for ⇤ ↔ ⇥ and Hide, at a field for its red −. All come back under Layout.</p>
         <div className="flex justify-center overflow-auto p-4">
           <div style={isA4 ? { zoom } : undefined} className={isA4 ? "" : "bg-white p-2 shadow"}>
             <PrintPreview><ArrangeProvider value={arrange}><Component doc={doc} s={s} /></ArrangeProvider></PrintPreview>

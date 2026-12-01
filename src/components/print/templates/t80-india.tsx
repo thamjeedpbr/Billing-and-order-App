@@ -4,8 +4,8 @@
  */
 import { printFormat } from "@/lib/print/format";
 import { heading, sellerNames } from "@/components/print/blocks/common";
-import { Sections } from "@/components/print/blocks/a4";
-import { ThermalFooter, ThermalHtml, ThermalLines, ThermalPayments, ThermalQr, ThermalSheet } from "@/components/print/blocks/thermal";
+import { F, Sections } from "@/components/print/blocks/a4";
+import { TRow, ThermalFooter, ThermalHtml, ThermalLines, ThermalPayments, ThermalQr, ThermalSheet } from "@/components/print/blocks/thermal";
 import type { TemplateProps } from "./page";
 
 export const T80_INDIA_SECTIONS = ["header", "title", "token", "details", "items", "totals", "summary", "payments", "notes", "qr", "footer"] as const;
@@ -23,9 +23,9 @@ export function T80India({ doc, s, autoClose }: TemplateProps) {
       <Sections s={s} order={T80_INDIA_SECTIONS} required={["title"]} parts={{
         header: s.header.mode === "html" && s.header.html ? <ThermalHtml doc={doc} s={s} which="header" /> : (<>
           <div className="c b" style={{ fontSize: 15 }}>{n.en}</div>
-          {sl.thermalLine && <div className="c">{sl.thermalLine}</div>}
+          {sl.thermalLine && <F s={s} k="seller.contact"><div className="c">{sl.thermalLine}</div></F>}
           {sl.taxNumber && <div className="c">GSTIN: {sl.taxNumber}</div>}
-          {sl.stateLabel && <div className="c">State: {sl.stateLabel}</div>}
+          {sl.stateLabel && <F s={s} k="seller.state"><div className="c">State: {sl.stateLabel}</div></F>}
         </>),
         title: <div className="c b" style={{ marginTop: 3 }}>{h.en}</div>,
         token: doc.tokenNo ? <><hr /><div className="c b" style={{ fontSize: 22 }}>TOKEN #{doc.tokenNo}</div></> : null,
@@ -34,10 +34,10 @@ export function T80India({ doc, s, autoClose }: TemplateProps) {
           <table><tbody>
             <tr><td>Bill</td><td className="r b">{doc.number}</td></tr>
             <tr><td>Date</td><td className="r">{f.dateTime(doc.date)}</td></tr>
-            {doc.customer && <tr><td>Customer</td><td className="r">{doc.customer.name}</td></tr>}
-            {doc.customer?.taxNumber && <tr><td>GSTIN</td><td className="r">{doc.customer.taxNumber}</td></tr>}
-            {doc.placeOfSupply && <tr><td>Place of supply</td><td className="r">{doc.placeOfSupply}</td></tr>}
-            {doc.preparedBy && <tr><td>Cashier</td><td className="r">{doc.preparedBy}</td></tr>}
+            {doc.customer && <TRow s={s} k="details.customer" label="Customer" value={doc.customer.name} />}
+            {doc.customer?.taxNumber && <TRow s={s} k="party.taxNo" label="GSTIN" value={doc.customer.taxNumber} />}
+            {doc.placeOfSupply && <TRow s={s} k="meta.placeOfSupply" label="Place of supply" value={doc.placeOfSupply} />}
+            {doc.preparedBy && <TRow s={s} k="details.preparedBy" label="Cashier" value={doc.preparedBy} />}
           </tbody></table>
         </>),
         items: <><hr /><ThermalLines doc={doc} s={sh} /></>,
@@ -48,8 +48,8 @@ export function T80India({ doc, s, autoClose }: TemplateProps) {
             {doc.flags.showTax && (igst
               ? <tr><td>IGST</td><td className="r">{f.money(t.gst?.igst)}</td></tr>
               : <><tr><td>CGST</td><td className="r">{f.money(t.gst?.cgst)}</td></tr><tr><td>SGST</td><td className="r">{f.money(t.gst?.sgst)}</td></tr></>)}
-            {Number(t.discount) > 0 && <tr><td>Discount</td><td className="r">-{f.money(t.discount)}</td></tr>}
-            {Math.abs(Number(t.roundOff)) >= 0.005 && <tr><td>Round off</td><td className="r">{f.money(t.roundOff)}</td></tr>}
+            {Number(t.discount) > 0 && <TRow s={s} k="totals.discount" label="Discount" value={`-${f.money(t.discount)}`} />}
+            {Math.abs(Number(t.roundOff)) >= 0.005 && <TRow s={s} k="totals.roundOff" label="Round off" value={f.money(t.roundOff)} />}
             <tr><td className="b" style={{ fontSize: 15 }}>TOTAL</td><td className="r b" style={{ fontSize: 15 }}>{f.money(t.grand)}</td></tr>
           </tbody></table>
         </>),

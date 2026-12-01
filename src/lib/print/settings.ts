@@ -14,11 +14,11 @@ const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
  * The parts of a printed page a company can drag into another order or hide (Settings › Print templates › Layout).
  * A template draws the ones it has (templates/index.ts `sections`); keys it doesn't have are ignored.
  */
-export const SECTION_KEYS = ["header", "title", "details", "party", "token", "items", "totals", "summary", "payments", "notes", "qr", "terms", "signature", "footer"] as const;
+export const SECTION_KEYS = ["header", "title", "details", "party", "token", "items", "words", "taxes", "payments", "notes", "totals", "summary", "qr", "terms", "signature", "footer"] as const;
 export type SectionKey = (typeof SECTION_KEYS)[number];
 export const SECTION_LABEL: Record<SectionKey, string> = {
   header: "Header (logo, letterhead or HTML)", title: "Heading", details: "Number, date and references", party: "Customer", token: "Token no.",
-  items: "Items table", totals: "Words and totals", summary: "HSN / tax summary", payments: "Payments", notes: "Notes", qr: "QR code",
+  items: "Items table", words: "Amount in words", taxes: "Tax summary", totals: "Totals box", summary: "HSN summary", payments: "Payments received", notes: "Notes", qr: "QR code",
   terms: "Terms and bank details", signature: "Signature", footer: "Footer (text or HTML)",
 };
 /** The items table's columns, in the order a company may drag them. */
@@ -68,7 +68,19 @@ export const templateSettingsSchema = z.object({
   }),
   /** drag and drop: the page's sections and the items table's columns in the company's order, and what is hidden */
   // plain names, not an enum: a key a later version drops is skipped (orderSections), not a reason to lose the rest
-  layout: z.object({ order: z.array(layoutKey).max(30), hidden: z.array(layoutKey).max(30), columns: z.array(layoutKey).max(20), hiddenColumns: z.array(layoutKey).max(20) }),
+  layout: z.object({
+    order: z.array(layoutKey).max(30), hidden: z.array(layoutKey).max(30), columns: z.array(layoutKey).max(20), hiddenColumns: z.array(layoutKey).max(20),
+    /** a section's place across the page */
+    align: z.record(layoutKey, z.enum(["left", "center", "right"])),
+    /** sections that start a new column beside the one before them (one row: QR beside the totals) */
+    join: z.array(layoutKey).max(30),
+    /** sections that sit under the one before them, in the same column of a row (words over payments) */
+    stack: z.array(layoutKey).max(30),
+    /** items table column widths, % of the table; `sec:<key>` = a column of sections, % of its row */
+    widths: z.record(layoutKey, z.number().min(2).max(90)),
+    /** single fields taken off the page with their − (customer phone, branch, a totals row…): FIELD_LABEL */
+    hiddenFields: z.array(z.string().trim().max(40)).max(80),
+  }),
 });
 export type TemplateSettings = z.infer<typeof templateSettingsSchema>;
 
@@ -99,7 +111,7 @@ export const BASE_SETTINGS: TemplateSettings = {
   footer: { signature: true, stamp: false },
   qr: { kind: "auto", size: "normal" },
   style: { accent: "#0B3D91", ink: "#111827", muted: "#6b7280", line: "#9ca3af", headBg: "#f3f4f6", font: "sans", margin: 12, density: "normal", language: "en", width: 80 },
-  layout: { order: [], hidden: [], columns: [], hiddenColumns: [] },
+  layout: { order: [], hidden: [], columns: [], hiddenColumns: [], align: {}, join: [], stack: [], widths: {}, hiddenFields: [] },
 };
 
 /** A template's defaults over the base (templates/index.ts declares them). */
@@ -149,10 +161,19 @@ export const label = (s: TemplateSettings, key: string, fallback: string) => s.l
  * the template needs them (`required`: a Saudi tax invoice keeps its QR).
  */
 export function orderSections<K extends string>(own: readonly K[], s: TemplateSettings, required: readonly K[] = []): K[] {
+  return orderKeys(own, s.layout.order).filter((k) => required.includes(k) || !s.layout.hidden.includes(k));
+}
+
+/** The company's order of the template's keys; a key it never placed (new in a later version) goes after the one before it in the template's. */
+export function orderKeys<K extends string>(own: readonly K[], picked: readonly string[]): K[] {
   const set = new Set<string>(own);
-  const picked = s.layout.order.filter((k) => set.has(k)) as K[];
-  const all = [...new Set([...picked, ...own])];
-  return all.filter((k) => required.includes(k) || !s.layout.hidden.includes(k));
+  const out = [...new Set(picked.filter((k) => set.has(k)))] as K[];
+  own.forEach((k, i) => {
+    if (out.includes(k)) return;
+    const prev = own.slice(0, i).reverse().find((p) => out.includes(p));
+    out.splice(prev ? out.indexOf(prev) + 1 : 0, 0, k);
+  });
+  return out;
 }
 
 /** The items table's columns in the company's order (same rule as sections); which print is the table's choice. */
@@ -160,4 +181,90 @@ export function orderColumns<K extends ColumnKey>(own: readonly K[], s: Template
   const set = new Set<string>(own);
   const picked = s.layout.columns.filter((k) => set.has(k)) as K[];
   return [...new Set([...picked, ...own])].filter((k) => k === "item" || k === "qty" || k === "amount" || !s.layout.hiddenColumns.includes(k));
+}
+
+/** Fields a company can take off the page one by one (the − on the editor's preview). */
+export const FIELD_LABEL: Record<string, string> = {
+  "seller.branch": "Our branch name", "seller.address": "Our address", "seller.lines": "Extra header lines", "seller.contact": "Our phone and email",
+  "seller.taxNo": "Our tax number", "seller.crNo": "Our CR / registration no.", "seller.state": "Our state",
+  "meta.date": "Date", "meta.supplyDate": "Supply date", "meta.due": "Due date / reference", "meta.reference": "Reference", "meta.refs": "Other references",
+  "meta.placeOfSupply": "Place of supply", "meta.irn": "IRN acknowledgement / e-way bill",
+  "party.company": "Customer's company", "party.address": "Customer's address", "party.phone": "Customer's phone", "party.taxNo": "Customer's tax number", "party.state": "Customer's state",
+  "details.branch": "Branch (details)", "details.preparedBy": "Prepared by / cashier", "details.status": "Payment status", "details.currency": "Amounts in (currency)",
+  "totals.taxSummary": "Tax summary (receipt)",
+  "totals.taxable": "Taxable value row", "totals.tax": "Tax row", "totals.itemsTotal": "Items total row", "totals.discount": "Discount row",
+  "totals.shipping": "Shipping row", "totals.roundOff": "Round off row", "totals.paid": "Paid row", "totals.due": "Balance due row", "totals.subtotal": "Subtotal row",
+  "details.customer": "Customer (receipt)",
+};
+
+/** Fields whose − turns off an existing switch (so the side panel's checkbox shows it too). */
+export const FIELD_FLAG: Record<string, [keyof TemplateSettings, string]> = {
+  "seller.address": ["header", "useBranchAddress"], "seller.taxNo": ["header", "showTaxNo"], "seller.crNo": ["header", "showCrNo"],
+  "party.address": ["party", "showAddress"], "party.phone": ["party", "showPhone"], "party.taxNo": ["party", "showTaxNo"],
+  "totals.taxSummary": ["totals", "taxSummary"],
+};
+
+/** Whether a single field prints: not taken off by the company, unless the template needs it (`need`). */
+export function fieldShown(s: TemplateSettings, key: string, need = false): boolean {
+  if (need) return true;
+  const flag = FIELD_FLAG[key];
+  if (flag && (s[flag[0]] as Record<string, unknown>)[flag[1]] === false) return false;
+  return !s.layout.hiddenFields.includes(key);
+}
+
+/** Sections on the page as rows → columns → sections (top to bottom within a column). */
+export type SectionGrid<K extends string = string> = K[][][];
+
+export function toGrid<K extends string>(order: readonly K[], join: readonly string[], stack: readonly string[]): SectionGrid<K> {
+  const g: SectionGrid<K> = [];
+  for (const k of order) {
+    const row = g[g.length - 1];
+    if (row && stack.includes(k)) row[row.length - 1]!.push(k);
+    else if (row && join.includes(k)) row.push([k]);
+    else g.push([[k]]);
+  }
+  return g;
+}
+
+export function fromGrid(g: SectionGrid): { order: string[]; join: string[]; stack: string[] } {
+  const order: string[] = [], join: string[] = [], stack: string[] = [];
+  g.forEach((row) => row.forEach((cell, c) => cell.forEach((k, i) => { order.push(k); if (i > 0) stack.push(k); else if (c > 0) join.push(k); })));
+  return { order, join, stack };
+}
+
+const prune = (g: SectionGrid) => g.map((row) => row.filter((cell) => cell.length)).filter((row) => row.length);
+
+export type ArrangePos = "before" | "after" | "left" | "right" | "above" | "below";
+/**
+ * Drag a section to a new place next to `to`: `before` / `after` its row (a row of its own), `left` / `right` of its
+ * column (a new column in that row), `above` / `below` it in its column. Returns the new order, join and stack.
+ */
+export function arrangeMove(order: readonly string[], join: readonly string[], stack: readonly string[], from: string, to: string, pos: ArrangePos) {
+  if (from === to || !order.includes(from) || !order.includes(to)) return { order: [...order], join: [...join], stack: [...stack] };
+  const g = prune(toGrid(order, join, stack).map((row) => row.map((cell) => cell.filter((k) => k !== from))));
+  const r = g.findIndex((row) => row.some((cell) => cell.includes(to)));
+  const c = g[r]!.findIndex((cell) => cell.includes(to));
+  const i = g[r]![c]!.indexOf(to);
+  if (pos === "before") g.splice(r, 0, [[from]]);
+  else if (pos === "after") g.splice(r + 1, 0, [[from]]);
+  else if (pos === "left") g[r]!.splice(c, 0, [from]);
+  else if (pos === "right") g[r]!.splice(c + 1, 0, [from]);
+  else g[r]![c]!.splice(pos === "above" ? i : i + 1, 0, from);
+  return fromGrid(g);
+}
+
+/** Take a section out of its row: a row of its own, under the row it was in. */
+export function arrangeOwnRow(order: readonly string[], join: readonly string[], stack: readonly string[], k: string) {
+  const g = toGrid(order, join, stack);
+  const r = g.findIndex((row) => row.some((cell) => cell.includes(k)));
+  if (r < 0) return { order: [...order], join: [...join], stack: [...stack] };
+  const next = prune(g.map((row) => row.map((cell) => cell.filter((x) => x !== k))));
+  next.splice(Math.min(r + 1, next.length), 0, [[k]]);
+  return fromGrid(next);
+}
+
+/** The sections that print, in rows and columns: the grid of every section, then the ones not printed taken out. */
+export function sectionGrid<K extends string>(all: readonly K[], shown: readonly K[], s: TemplateSettings): SectionGrid<K> {
+  const keep = new Set<string>(shown);
+  return prune(toGrid(all, s.layout.join, s.layout.stack).map((row) => row.map((cell) => cell.filter((k) => keep.has(k))))) as SectionGrid<K>;
 }

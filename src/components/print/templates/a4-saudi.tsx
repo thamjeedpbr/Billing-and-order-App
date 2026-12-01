@@ -6,7 +6,9 @@
  */
 import type { PrintDoc } from "@/lib/print/doc";
 import { printFormat, type PrintFormat } from "@/lib/print/format";
-import { ColumnTable, FooterBlock, HtmlBlock, NotesBlock, Sections, totalRows, wideHeader, type Col } from "@/components/print/blocks/a4";
+import { ColumnTable, F, FooterBlock, HtmlBlock, NotesBlock, RowLabel, Sections, totalRows, wideHeader, type Col } from "@/components/print/blocks/a4";
+import { FieldSlot } from "@/components/print/arrange";
+import { fieldShown, type TemplateSettings } from "@/lib/print/settings";
 import { AR, QR_MM, heading, label, qrOf, sellerNames, numberLabelOf, wordsOf } from "@/components/print/blocks/common";
 import { A4Sheet, type TemplateProps } from "./page";
 
@@ -21,12 +23,15 @@ const CSS = `
   .sa .grid-items thead { display: table-header-group; }
 `;
 
-/** EN label · value · AR label, in one box. */
-function Field({ en, ar, value, mono, className = "" }: { en: string; ar?: string; value: React.ReactNode; mono?: boolean; className?: string }) {
+/** EN label · value · AR label, in one box. `k`: the company may take it off (FIELD_LABEL); none = always printed. */
+function Field({ en, ar, value, mono, className = "", s, k }: { en: string; ar?: string; value: React.ReactNode; mono?: boolean; className?: string; s?: TemplateSettings; k?: string }) {
+  if (s && k && !fieldShown(s, k)) return null;
   return (
     <div className={`cell ${className}`}>
-      <div className="lab"><span>{en}</span>{ar && <span className="ar">{ar}</span>}</div>
-      <div className={`${mono ? "font-mono" : ""} font-medium`}>{value || "—"}</div>
+      <FieldSlot k={k}>
+        <div className="lab"><span>{en}</span>{ar && <span className="ar">{ar}</span>}</div>
+        <div className={`${mono ? "font-mono" : ""} font-medium`}>{value || "—"}</div>
+      </FieldSlot>
     </div>
   );
 }
@@ -34,22 +39,25 @@ function Field({ en, ar, value, mono, className = "" }: { en: string; ar?: strin
 /** Column heading: English over Arabic. */
 const Th = ({ en, ar }: { en: string; ar: string; r?: boolean }) => <><div>{en}</div><div className="ar font-medium">{ar}</div></>;
 
-function PartyBox({ title, ar, rows }: { title: string; ar: string; rows: Array<[string, string, string | null | undefined, boolean?]> }) {
+/** Rows: EN label, AR label, value, monospace, and the FIELD_LABEL key when the company may take it off. */
+function PartyBox({ title, ar, rows, s }: { title: string; ar: string; s: TemplateSettings; rows: Array<[string, string, string | null | undefined, boolean?, string?]> }) {
   return (
     <div className="box">
       <div className="flex justify-between bg-[color-mix(in_srgb,var(--accent)_10%,#fff)] px-2 py-1 font-semibold"><span>{title}</span><span className="ar">{ar}</span></div>
       <table><tbody>
-        {rows.map(([en, a, v, mono]) => (
-          <tr key={en}><td className="cell w-[26%] text-[0.85em] font-semibold text-[color-mix(in_srgb,var(--ink)_75%,#fff)]">{en}</td><td className={`cell ${mono ? "font-mono" : ""}`}>{v || "—"}</td><td className="cell ar w-[24%] text-[0.85em] font-semibold text-[color-mix(in_srgb,var(--ink)_75%,#fff)]">{a}</td></tr>
+        {rows.filter(([, , , , k]) => !k || fieldShown(s, k)).map(([en, a, v, mono, k]) => (
+          <tr key={en}><td className="cell w-[26%] text-[0.85em] font-semibold text-[color-mix(in_srgb,var(--ink)_75%,#fff)]"><FieldSlot k={k} inline>{en}</FieldSlot></td><td className={`cell ${mono ? "font-mono" : ""}`}>{v || "—"}</td><td className="cell ar w-[24%] text-[0.85em] font-semibold text-[color-mix(in_srgb,var(--ink)_75%,#fff)]">{a}</td></tr>
         ))}
       </tbody></table>
     </div>
   );
 }
 
-export const A4_SAUDI_SECTIONS = ["header", "title", "details", "party", "items", "totals", "qr", "terms", "signature", "footer"] as const;
+export const A4_SAUDI_SECTIONS = ["header", "title", "details", "party", "items", "words", "notes", "totals", "qr", "terms", "signature", "footer"] as const;
 /** ZATCA: the tax invoice heading, its number and dates, seller and buyer with VAT nos., and the QR always print */
 export const A4_SAUDI_REQUIRED = ["title", "details", "party", "qr"] as const;
+/** ZATCA: the taxable value and the VAT total always print */
+export const ZATCA_TOTALS = ["totals.taxable", "totals.tax"] as const;
 
 export function A4Saudi(p: TemplateProps) {
   const { doc, s } = p;
@@ -75,9 +83,9 @@ export function A4Saudi(p: TemplateProps) {
             <header className="grid grid-cols-[1fr_auto_1fr] items-center gap-4 border-b-2 border-[var(--accent)] pb-3">
               <div>
                 <div className="text-[1.6em] font-bold leading-tight">{n.en}</div>
-                {sl.branch && <div className="font-medium">{sl.branch}</div>}
-                {s.header.lines.map((l, i) => <div key={i} className="muted">{l}</div>)}
-                <div className="muted">{[sl.phone, sl.email].filter(Boolean).join(" · ")}</div>
+                {sl.branch && <F s={s} k="seller.branch"><div className="font-medium">{sl.branch}</div></F>}
+                {s.header.lines.length > 0 && <F s={s} k="seller.lines">{s.header.lines.map((l, i) => <div key={i} className="muted">{l}</div>)}</F>}
+                {(sl.phone || sl.email) && <F s={s} k="seller.contact"><div className="muted">{[sl.phone, sl.email].filter(Boolean).join(" · ")}</div></F>}
               </div>
               {logo ? (
                 // eslint-disable-next-line @next/next/no-img-element -- print page: the logo is on any host
@@ -100,47 +108,46 @@ export function A4Saudi(p: TemplateProps) {
             <div className="grid grid-cols-4">
               <Field en={label(s, "number", numberLabelOf(doc.kind))} ar={AR.number} value={doc.number} mono />
               <Field en={label(s, "date", "Issue date")} ar={AR.date} value={f.dateTime(doc.date)} />
-              <Field en="Supply date" ar={AR.supplyDate} value={f.day(doc.date)} />
-              <Field en={doc.dueDate ? "Due date" : "Reference"} ar={doc.dueDate ? AR.due : AR.reference} value={doc.dueDate ? f.day(doc.dueDate) : doc.reference} />
-              {doc.refs.map((r) => <Field key={r.label} en={r.label} ar={r.labelAr ?? undefined} value={r.value} className="col-span-2" />)}
+              <Field en="Supply date" ar={AR.supplyDate} value={f.day(doc.date)} s={s} k="meta.supplyDate" />
+              <Field en={doc.dueDate ? "Due date" : "Reference"} ar={doc.dueDate ? AR.due : AR.reference} value={doc.dueDate ? f.day(doc.dueDate) : doc.reference} s={s} k="meta.due" />
+              {doc.refs.map((r) => <Field key={r.label} en={r.label} ar={r.labelAr ?? undefined} value={r.value} className="col-span-2" s={s} k="meta.refs" />)}
             </div>
           ),
 
           party: (
             <div className="grid grid-cols-2 gap-3">
-              <PartyBox title="Seller" ar={AR.seller} rows={[
+              {/* ZATCA: name, VAT no. and the seller's address always print */}
+              <PartyBox s={s} title="Seller" ar={AR.seller} rows={[
                 ["Name", AR.name, n.en],
                 ["VAT no.", AR.vat, sl.taxNumber, true],
-                ["CR no.", AR.crn, sl.crn || sl.otherId, true],
+                ["CR no.", AR.crn, sl.crn || sl.otherId, true, "seller.crNo"],
                 ["Address", AR.address, sl.address],
               ]} />
-              <PartyBox title={doc.partyRole === "Bill to" ? "Buyer" : doc.partyRole} ar={AR.buyer} rows={[
+              <PartyBox s={s} title={doc.partyRole === "Bill to" ? "Buyer" : doc.partyRole} ar={AR.buyer} rows={[
                 ["Name", AR.name, c ? [c.name, c.company].filter(Boolean).join(" · ") : "Walk-in customer · عميل نقدي"],
                 ["VAT no.", AR.vat, c?.taxNumber, true],
-                ["Phone", AR.phone, s.party.showPhone ? c?.phone : null],
-                ["Address", AR.address, s.party.showAddress ? c?.address : null],
+                ["Phone", AR.phone, c?.phone, false, "party.phone"],
+                ["Address", AR.address, c?.address, false, "party.address"],
               ]} />
             </div>
           ),
 
           items: <Items doc={doc} f={f} s={s} />,
 
+          words: w.en || w.ar ? (
+            <div className="box p-2">
+              <div className="lab"><span>{label(s, "words", "Amount in words")}</span><span className="ar">{AR.words}</span></div>
+              {w.en && <div className="font-medium">{w.en}</div>}
+              {w.ar && <div dir="rtl" lang="ar" className="ar font-medium">{w.ar}</div>}
+            </div>
+          ) : null,
+          notes: doc.notes || doc.repairNote ? <div className="box mt-2 p-2"><NotesBlock doc={doc} /></div> : null,
           totals: (
-            <div className="keep grid grid-cols-[1fr_88mm] gap-3">
-              <div className="space-y-2">
-                {(w.en || w.ar) && (
-                  <div className="box p-2">
-                    <div className="lab"><span>{label(s, "words", "Amount in words")}</span><span className="ar">{AR.words}</span></div>
-                    {w.en && <div className="font-medium">{w.en}</div>}
-                    {w.ar && <div dir="rtl" lang="ar" className="ar font-medium">{w.ar}</div>}
-                  </div>
-                )}
-                {(doc.notes || doc.repairNote) && <div className="box p-2"><NotesBlock doc={doc} /></div>}
-              </div>
-              <table className="self-start"><tbody>
-                {totalRows(doc, f, s).map((r, i) => (
+            <div className="keep ml-auto w-full max-w-[96mm]">
+              <table><tbody>
+                {totalRows(doc, f, s, ZATCA_TOTALS).map((r, i) => (
                   <tr key={i} className={r.grand ? "bg-[color-mix(in_srgb,var(--accent)_12%,#fff)] text-[1.1em] font-bold" : r.due ? "font-bold text-[#b91c1c]" : r.strong ? "font-semibold" : ""}>
-                    <td className="cell">{r.label}</td>
+                    <td className="cell"><RowLabel r={r} /></td>
                     <td className="cell ar text-[0.9em]">{r.ar ? AR[r.ar] : ""}</td>
                     <td className="cell r whitespace-nowrap">{r.value}</td>
                   </tr>

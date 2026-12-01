@@ -4,10 +4,10 @@
  */
 import type { PrintDoc } from "@/lib/print/doc";
 import type { PrintFormat } from "@/lib/print/format";
-import { orderColumns, type TemplateSettings } from "@/lib/print/settings";
+import { fieldShown, orderColumns, type TemplateSettings } from "@/lib/print/settings";
 import { scopedCss } from "@/lib/print/html";
 import { ReceiptAutoPrint } from "@/components/print/auto-print";
-import { ColumnHead } from "@/components/print/arrange";
+import { ColumnHead, FieldSlot } from "@/components/print/arrange";
 import { FONTS } from "./a4";
 import { QR_MM, customHtml, qrOf } from "./common";
 
@@ -28,6 +28,12 @@ export function ThermalSheet({ s, autoClose, children }: { s: TemplateSettings; 
   );
 }
 
+/** A receipt row (label · value) the company may take off: `k` from FIELD_LABEL; `need` = always printed. */
+export function TRow({ s, k, need = false, label, value, className, style }: { s: TemplateSettings; k?: string; need?: boolean; label: React.ReactNode; value: React.ReactNode; className?: string; style?: React.CSSProperties }) {
+  if (k && !fieldShown(s, k, need)) return null;
+  return <tr><td className={className} style={style}><FieldSlot k={k} fixed={need} inline>{label}</FieldSlot></td><td className={`r ${className ?? ""}`} style={style}>{value}</td></tr>;
+}
+
 /** The QR, centred, sized for the paper. */
 export function ThermalQr({ doc, s }: { doc: PrintDoc; s: TemplateSettings }) {
   const qr = qrOf(doc, s);
@@ -43,16 +49,17 @@ export const footerText = (doc: PrintDoc, s: TemplateSettings) => s.footer.text 
 export function ThermalLines({ doc, s }: { doc: PrintDoc; s: TemplateSettings }) {
   const small = { fontSize: "0.85em" } as const;
   const cols = orderColumns(["item", "qty", "rate", "amount"] as const, s);
+  const w = s.layout.widths;
   const head = {
-    item: <ColumnHead as="td" key="item" k="item" className="b">Item</ColumnHead>, qty: <ColumnHead as="td" key="qty" k="qty" className="r b">Qty</ColumnHead>,
-    rate: <ColumnHead as="td" key="rate" k="rate" className="r b">Rate</ColumnHead>, amount: <ColumnHead as="td" key="amount" k="amount" className="r b">Amt</ColumnHead>,
+    item: <ColumnHead as="td" key="item" k="item" className="b" width={w.item}>Item</ColumnHead>, qty: <ColumnHead as="td" key="qty" k="qty" className="r b" width={w.qty}>Qty</ColumnHead>,
+    rate: <ColumnHead as="td" key="rate" k="rate" className="r b" width={w.rate}>Rate</ColumnHead>, amount: <ColumnHead as="td" key="amount" k="amount" className="r b" width={w.amount}>Amt</ColumnHead>,
   };
   return (
     <table><thead><tr>{cols.map((k) => head[k])}</tr></thead><tbody>
       {doc.lines.map((r) => (
         <tr key={r.id}>
           {cols.map((k) => k === "item" ? (
-            <td key={k} style={{ width: "44%" }}>
+            <td key={k} style={w.item ? undefined : { width: "44%" }}>
               {r.name}
               {s.columns.hsn && doc.tax.india && r.hsn && <div style={small}>HSN {r.hsn} · {r.taxRate}%</div>}
               {r.note && <div style={{ ...small, whiteSpace: "pre-wrap" }}>{r.note}</div>}
@@ -82,7 +89,7 @@ export function ThermalPayments({ doc, f, s }: { doc: PrintDoc; f: PrintFormat; 
   return (
     <table><tbody>
       {doc.payments.map((p, i) => <tr key={i}><td>{p.method}</td><td className="r">{f.money(p.amount)}</td></tr>)}
-      {Number(doc.totals.due) > 0.005 && <tr><td className="b">Balance due</td><td className="r b">{f.money(doc.totals.due)}</td></tr>}
+      {Number(doc.totals.due) > 0.005 && fieldShown(s, "totals.due") && <tr><td className="b"><FieldSlot k="totals.due" inline>Balance due</FieldSlot></td><td className="r b">{f.money(doc.totals.due)}</td></tr>}
     </tbody></table>
   );
 }
