@@ -58,7 +58,7 @@ export default async function PurchaseView({ params, searchParams }: { params: P
           {canReceive && <Keyed k="R" label="receive goods"><LinkButton href={`/purchases/${p.id}/receive`} variant="money" hotkey="F2" data-hotkey="new">Receive goods</LinkButton></Keyed>}
           {canEdit && <Keyed k="E" label="edit"><LinkButton href={`/purchases/${p.id}/edit`}>Edit</LinkButton></Keyed>}
           {canReturn && <Keyed k="B" label="send back to the supplier"><LinkButton href={`/purchases/${p.id}/return`}>Return to supplier</LinkButton></Keyed>}
-          <Keyed k="P" label="print"><LinkButton variant="ghost" href={`/print/purchases/${p.id}`} target="_blank">{p.status === "ordered" ? "Print PO" : "Print"}</LinkButton></Keyed>
+          <Keyed k="P" label="print"><LinkButton variant="ghost" href={`/print/doc/purchase/${p.id}`} target="_blank">{p.status === "ordered" ? "Print PO" : "Print"}</LinkButton></Keyed>
           {canLabels && <Keyed k="L" label="print labels"><LinkButton variant="ghost" href={`/products/labels?doc=${p.id}`} title="Barcode labels for what was received, with this purchase's batches">Print labels</LinkButton></Keyed>}
           {can(session, "purchase.update_status") && <PurchaseStatusActions id={p.id} status={p.status} canCancel={can(session, "purchase.delete")} />}
         </>} />
@@ -89,7 +89,7 @@ export default async function PurchaseView({ params, searchParams }: { params: P
             </table>
           </div>
           {receipts.length > 0 && <Card><h2>Receipts</h2><ul className="text-[12.5px]">{receipts.map((r, i) => <li key={i} className="flex gap-3 py-1"><span className="tabular-nums text-ink-soft">{fmtDateTime(r.at)}</span><span>{r.lines.length} line(s): {r.lines.map((l) => `${l.quantity}${l.lotNumber ? ` (${l.lotNumber})` : ""}`).join(", ")}</span></li>)}</ul></Card>}
-          {returns.length > 0 && <Card><h2>Returns</h2><ul className="text-[12.5px]">{returns.map((r) => <li key={r.d.id} className="flex gap-3 py-1"><span className="font-mono font-semibold">{r.d.docNo}</span><span className="tabular-nums text-ink-soft">{fmtDate(r.d.docDate)}</span><span className="flex-1">{Number(r.lines)} line(s){r.d.referenceNo ? ` · CN ${r.d.referenceNo}` : ""}{r.d.paymentStatus === "paid" ? " · refunded" : ""}</span><span className="font-semibold tabular-nums">{fmt(r.d.grandTotal, sym)}</span>{can(session, "purchase.return.delete") && <CancelReturnButton id={r.d.id} docNo={r.d.docNo} kind="purchase_return" />}</li>)}</ul></Card>}
+          {returns.length > 0 && <Card><h2>Returns</h2><ul className="text-[12.5px]">{returns.map((r) => <li key={r.d.id} className="flex gap-3 py-1"><span className="font-mono font-semibold">{r.d.docNo}</span><span className="tabular-nums text-ink-soft">{fmtDate(r.d.docDate)}</span><span className="flex-1">{Number(r.lines)} line(s){r.d.referenceNo ? ` · CN ${r.d.referenceNo}` : ""}{r.d.paymentStatus === "paid" ? " · refunded" : ""}</span><span className="font-semibold tabular-nums">{fmt(r.d.grandTotal, sym)}</span><a href={`/print/doc/purchase_return/${r.d.id}`} target="_blank" rel="noreferrer" className="text-brand hover:underline">Print</a>{can(session, "purchase.return.delete") && <CancelReturnButton id={r.d.id} docNo={r.d.docNo} kind="purchase_return" />}</li>)}</ul></Card>}
           {p.notes && <Card><h2>Notes</h2><p className="text-[13px] whitespace-pre-wrap">{p.notes}</p></Card>}
         </div>
         <div className="flex flex-col gap-3">

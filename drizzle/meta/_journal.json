@@ -519,6 +519,13 @@
       "when": 1796041614000,
       "tag": "0073_investment_payout",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1796092220992,
+      "tag": "0074_print_templates",
+      "breakpoints": true
     }
   ]
 }

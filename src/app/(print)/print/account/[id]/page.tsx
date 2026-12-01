@@ -3,7 +3,8 @@ import { requirePermission } from "@/lib/auth/session";
 import { paymentAccountStatement } from "@/lib/services/account-statement";
 import { fmtDate, fmtDateTime, num2 } from "@/lib/format";
 import type { SPRec } from "@/lib/list-params";
-import { AutoPrint } from "../../reports/[slug]/print";
+import { printShell } from "@/lib/print/shell";
+import { PrintShell } from "@/components/print/templates/shell";
 
 const day = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
 
@@ -20,21 +21,11 @@ export default async function AccountStatementPrint({ params, searchParams }: { 
   const b = session.business!; const sym = b.currencySymbol; const tz = b.timeZone;
   const m = (v: string | number) => `${Number(v) < 0 ? "−" : ""}${sym}${num2(Math.abs(Number(v)))}`;
   const a = st.account;
+  const shell = await printShell(session, { kind: "account_statement", paper: "a4" });
   return (
-    <div className="mx-auto max-w-[820px] bg-white p-6 text-[12px] text-black print:max-w-none print:p-0">
-      <style>{`@media print { @page { size: A4; margin: 12mm; } body { background: #fff; } .no-print { display: none } thead { display: table-header-group } }`}</style>
-      <div className="mb-3 flex items-end justify-between border-b border-black pb-2">
-        <div>
-          <div className="text-[16px] font-bold">{b.name}</div>
-          <div className="text-[13px] font-semibold">Account statement — {a.name}</div>
-          <div className="text-[11px]">{[a.bankName, a.accountNumber && `A/C ${a.accountNumber}`, a.ifsc && `IFSC ${a.ifsc}`, a.locationName].filter(Boolean).join(" · ")}</div>
-        </div>
-        <div className="text-right text-[11px]">
-          <div>{from ? fmtDate(from, tz) : "Start"} – {to ? fmtDate(to, tz) : "Now"}</div>
-          <div>{st.rows.length} entries</div>
-          <div>Printed {fmtDateTime(new Date(), tz)}</div>
-        </div>
-      </div>
+    <PrintShell head={shell.head} s={shell.s} paper="a4" footer={false} extraCss="thead { display: table-header-group }"
+      meta={[["Account", a.name], ["Period", `${from ? fmtDate(from, tz) : "Start"} – ${to ? fmtDate(to, tz) : "Now"}`], ["Entries", String(st.rows.length)], ["Printed", fmtDateTime(new Date(), tz)]]}>
+      {[a.bankName, a.accountNumber && `A/C ${a.accountNumber}`, a.ifsc && `IFSC ${a.ifsc}`, a.locationName].some(Boolean) && <div className="mb-2 text-[0.95em]">{[a.bankName, a.accountNumber && `A/C ${a.accountNumber}`, a.ifsc && `IFSC ${a.ifsc}`, a.locationName].filter(Boolean).join(" · ")}</div>}
       <div className="mb-3 grid grid-cols-4 gap-2 text-center">
         {[["Opening", st.opening], ["Money in", st.totalIn], ["Money out", st.totalOut], ["Closing", st.closing]].map(([l, v]) => (
           <div key={l} className="rounded border border-gray-300 p-1.5"><div className="text-[10.5px] text-gray-600">{l}</div><div className="text-[13px] font-semibold tabular-nums">{m(v!)}</div></div>
@@ -58,7 +49,6 @@ export default async function AccountStatementPrint({ params, searchParams }: { 
         </tbody>
         <tfoot><tr className="border-t border-black font-semibold"><td className="py-1" colSpan={3}>Closing balance{to ? ` ${fmtDate(to, tz)}` : ""}</td><td className="text-right tabular-nums">{m(st.totalIn)}</td><td className="text-right tabular-nums">{m(st.totalOut)}</td><td className="text-right tabular-nums">{m(st.closing)}</td></tr></tfoot>
       </table>
-      <AutoPrint />
-    </div>
+    </PrintShell>
   );
 }

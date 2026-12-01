@@ -3,7 +3,8 @@ import { can, ForbiddenError, requireSession } from "@/lib/auth/session";
 import { commissionStatement } from "@/lib/services/commissions";
 import { COMMISSION_BASIS_LABEL, COMMISSION_MODULE_LABEL, type CommissionBasis, type CommissionModule } from "@/lib/commission-rules";
 import { fmtDate, fmtDateTime, num2 } from "@/lib/format";
-import { AutoPrint } from "../../print/reports/[slug]/print";
+import { printShell } from "@/lib/print/shell";
+import { PrintShell } from "@/components/print/templates/shell";
 import type { SPRec } from "@/lib/list-params";
 
 const day = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
@@ -19,6 +20,7 @@ export default async function CommissionStatementPrint({ searchParams }: { searc
   const st = await commissionStatement(session, { userId: Number(sp.user) || session.user.id, from, to });
   if (!st) notFound();
   const b = session.business!; const sym = b.currencySymbol;
+  const shell = await printShell(session, { kind: "account_statement", paper: "a4" });
   const m = (v: string | number) => `${Number(v) < 0 ? "−" : ""}${sym}${num2(Math.abs(Number(v)))}`;
   const raw = [
     ...st.entries.map((e) => ({ date: e.entryDate, kind: "entry" as const, text: `${e.docNo ?? `#${e.sourceId}`} · ${COMMISSION_MODULE_LABEL[e.module as CommissionModule] ?? e.module} · ${COMMISSION_BASIS_LABEL[e.basis as CommissionBasis] ?? e.basis} ${e.rateType === "fixed" ? `${sym}${num2(e.rate)}` : `${Number(e.rate)}%`} on ${sym}${num2(e.baseAmount)}${e.note ? ` — ${e.note}` : ""}`, amount: Number(e.amount) })),
@@ -26,12 +28,8 @@ export default async function CommissionStatementPrint({ searchParams }: { searc
   ].sort((a, b) => a.date.localeCompare(b.date) || (a.kind === "entry" ? -1 : 1));
   const lines = raw.reduce<Array<(typeof raw)[number] & { balance: number }>>((acc, l) => [...acc, { ...l, balance: (acc.at(-1)?.balance ?? Number(st.opening)) + l.amount }], []);
   return (
-    <div className="mx-auto max-w-[820px] bg-white p-6 text-[12px] text-black print:max-w-none print:p-0">
-      <style>{`@media print { @page { size: A4; margin: 12mm; } body { background: #fff; } .no-print { display: none } }`}</style>
-      <div className="mb-3 flex items-end justify-between border-b border-black pb-2">
-        <div><div className="text-[16px] font-bold">{b.name}</div><div className="text-[13px] font-semibold">Commission statement</div></div>
-        <div className="text-right text-[11px]"><div className="text-[13px] font-semibold">{st.user.name}</div><div>{fmtDate(from)} – {fmtDate(to)}</div><div>Printed {fmtDateTime(new Date(), tz)}</div></div>
-      </div>
+    <PrintShell head={shell.head} s={shell.s} paper="a4" footer={false} title={{ en: "Commission Statement", ar: "كشف العمولات" }}
+      meta={[["Earner", st.user.name], ["Period", `${fmtDate(from)} – ${fmtDate(to)}`], ["Printed", fmtDateTime(new Date(), tz)]]}>
       <div className="mb-3 grid grid-cols-5 gap-2 text-center">
         {[["Brought forward", st.opening], ["Earned", st.earned], ["Reversed", `-${st.reversed}`], ["Paid out", `-${st.paid}`], ["Balance due", st.closing]].map(([l, v]) => (
           <div key={l} className="rounded border border-gray-300 p-1.5"><div className="text-[10.5px] text-gray-600">{l}</div><div className="text-[13px] font-semibold tabular-nums">{m(v!)}</div></div>
@@ -49,7 +47,6 @@ export default async function CommissionStatementPrint({ searchParams }: { searc
         <tfoot><tr className="border-t border-black font-semibold"><td className="py-1" colSpan={3}>Balance due {fmtDate(to)}</td><td className="text-right tabular-nums">{m(st.closing)}</td></tr></tfoot>
       </table>
       <div className="mt-10 grid grid-cols-2 gap-10 text-[11px]"><div className="border-t border-gray-400 pt-1">Received by</div><div className="border-t border-gray-400 pt-1 text-right">For {b.name}</div></div>
-      <AutoPrint />
-    </div>
+    </PrintShell>
   );
 }

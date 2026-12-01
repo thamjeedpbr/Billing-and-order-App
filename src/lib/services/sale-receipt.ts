@@ -61,6 +61,20 @@ export async function saleReceiptText(tx: Tx, businessId: number, saleId: number
   });
 }
 
+/**
+ * docs/33 P5 text mode: the sale's PrintDoc through the thermal template the shop prints with (heading, labels, footer,
+ * QR, 80 / 58 mm by the printer's characters per line). Null when it isn't a final sale the user may see.
+ */
+export async function saleReceiptFromDoc(session: Session, saleId: number, locationId: number | null, chars: number | null | undefined): Promise<string | null> {
+  const [{ buildSalePrintDoc }, { resolvePrint }, { renderPrintDocText }, { getDb }] = await Promise.all([
+    import("@/lib/print/build/sale"), import("./print-templates"), import("@/lib/print/text"), import("@/lib/db/client"),
+  ]);
+  const doc = await buildSalePrintDoc(session, saleId);
+  if (!doc) return null;
+  const r = await resolvePrint(await getDb(), session.business!, { locationId, kind: doc.kind, paper: "thermal", frozen: doc.source?.frozen });
+  return renderPrintDocText(doc, r.settings, chars || (r.settings.style.width === 58 ? 32 : 48));
+}
+
 /** Queue a final sale's receipt on a network printer of its shop (print job kind "bill"). */
 export async function queueSaleReceiptTx(tx: Tx, session: Session, input: { id: number; printerId: number }) {
   const bid = session.business!.id;
@@ -69,13 +83,15 @@ export async function queueSaleReceiptTx(tx: Tx, session: Session, input: { id: 
   const otherShop = d?.locationId != null && !can(session, "location.access_all") && !session.locationIds.includes(d.locationId);
   if (!d || otherShop || (!can(session, "sale.view_all") && d.createdBy !== session.user.id)) throw new AppError("Invoice not found");
   if (d.status !== "final") throw new AppError("Only a billed invoice can be printed");
-  const [p] = await tx.select({ id: s.printers.id, locationId: s.printers.locationId, isActive: s.printers.isActive, connection: s.printers.connection, profile: s.printers.profile }).from(s.printers)
+  const [p] = await tx.select({ id: s.printers.id, locationId: s.printers.locationId, isActive: s.printers.isActive, connection: s.printers.connection, profile: s.printers.profile, chars: s.printers.charsPerLine }).from(s.printers)
     .where(and(eq(s.printers.id, input.printerId), eq(s.printers.businessId, bid)));
   if (!p || !p.isActive) throw new AppError("Printer not found", "printerId");
   if (p.connection === "browser") throw new AppError("That printer prints from the browser — use Print receipt", "printerId");
   // label printers (TSPL / ZPL, or USB on one computer) can't take a receipt: the job would sit unprinted
   if (p.profile === "tspl" || p.profile === "zpl" || p.connection === "usb_local") throw new AppError("That is a label printer — pick a receipt printer", "printerId");
-  const text = await saleReceiptText(tx, bid, d.id);
+  // the company's thermal template (Settings › Print templates) on the PrintDoc, as the browser receipt; the plain
+  // text receipt only when the document can't be built
+  const text = (await saleReceiptFromDoc(session, d.id, d.locationId, p.chars)) ?? await saleReceiptText(tx, bid, d.id);
   if (!text) throw new AppError("Invoice not found");
   const jobId = await enqueueJob(tx, { businessId: bid, locationId: (p.locationId ?? d.locationId)!, printerId: p.id, kind: "bill", payload: text, previewText: text, refTable: "documents", refId: d.id });
   return { jobId };

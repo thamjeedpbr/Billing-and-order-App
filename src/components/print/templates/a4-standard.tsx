@@ -1,27 +1,27 @@
 /**
- * `a4.standard` — the A4 tax invoice (docs/33 §4). P0: the same layout the sales invoice printed before
- * (QR beside the heading); P1 moves the QR to the bottom-left block on every template.
+ * `a4.standard` — the default A4 layout for any country and document (docs/33 §2): seller and heading, parties,
+ * items, words and totals, then the QR bottom-left with terms and the signature.
  */
-import type { SalePrintDoc } from "@/lib/print/doc";
 import { printFormat } from "@/lib/print/format";
-import { ReceiptAutoPrint } from "@/components/print/auto-print";
-import { A4_CSS, CancelledStamp, DocHeader, ItemsTable, PartyBlock, SignOff, TotalsBlock, WordsBlock } from "@/components/print/blocks/a4";
+import { DocHeader, HsnSummary, ItemsTable, PartyBlock, QrBlock, SignOff, TotalsBlock, WordsBlock } from "@/components/print/blocks/a4";
+import { A4Sheet, type TemplateProps } from "./page";
 
-export function A4Standard({ doc, autoClose = false }: { doc: SalePrintDoc; autoClose?: boolean }) {
-  const f = printFormat(doc.locale);
+export function A4Standard(p: TemplateProps) {
+  const { doc, s } = p;
+  const f = printFormat(doc.locale, s.dateFormat);
+  const b = { doc, f, s };
   return (
-    <div className="a4 relative mx-auto bg-white text-[11.5px] leading-snug text-[#111827] shadow-[0_4px_24px_rgba(0,0,0,.12)] print:shadow-none">
-      <style>{A4_CSS}</style>
-      <CancelledStamp doc={doc} />
-      <DocHeader doc={doc} f={f} />
-      <PartyBlock doc={doc} f={f} />
-      <ItemsTable doc={doc} f={f} />
-      <section className="mt-4 grid grid-cols-[1fr_78mm] gap-6 border-t border-[#d1d5db] pt-4" style={{ breakInside: "avoid" }}>
-        <WordsBlock doc={doc} f={f} />
-        <TotalsBlock doc={doc} f={f} />
+    <A4Sheet {...p}>
+      <DocHeader {...b} />
+      <PartyBlock doc={doc} s={s} />
+      <ItemsTable {...b} />
+      <section className="keep mt-4 grid grid-cols-[1fr_78mm] gap-6 border-t border-[#d1d5db] pt-4">
+        <WordsBlock {...b} />
+        <TotalsBlock {...b} />
       </section>
-      <SignOff doc={doc} />
-      <div className="no-print absolute -bottom-12 left-0 right-0"><ReceiptAutoPrint kind="document" autoClose={autoClose} /></div>
-    </div>
+      {doc.tax.india && <div className="mt-4"><HsnSummary doc={doc} f={f} /></div>}
+      <div className="mt-6"><QrBlock doc={doc} s={s} /></div>
+      <SignOff doc={doc} s={s} />
+    </A4Sheet>
   );
 }

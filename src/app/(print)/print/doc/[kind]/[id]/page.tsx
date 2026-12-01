@@ -1,34 +1,55 @@
 import { notFound } from "next/navigation";
-import { requirePermission } from "@/lib/auth/session";
+import { requirePermission, requireSession } from "@/lib/auth/session";
+import { getDb } from "@/lib/db/client";
 import { getSalesOrder } from "@/lib/services/sales-orders";
-import { buildSalePrintDoc } from "@/lib/print/build/sale";
+import { resolvePrint } from "@/lib/services/print-templates";
+import { buildPrintDoc, isPrintSlug, needsSalePrint } from "@/lib/print/build/document";
 import type { Paper } from "@/lib/print/doc";
-import { TEMPLATES, templateFor } from "@/components/print/templates";
+import { templateDef } from "@/components/print/templates";
 import { T80Token } from "@/components/print/templates/t80-token";
 
+/** India: what each copy of a tax invoice says (Rule 48 CGST Rules). */
+const IN_COPIES = ["Original for recipient", "Duplicate for transporter", "Triplicate for supplier"];
+
 /**
- * One print route for every document (docs/33 §5): a builder makes the PrintDoc, the template assigned to the
- * document kind lays it out. P0 serves `sale` — POS bills on 80 mm, table-view invoices on A4.
+ * One print route for every document (docs/33 §5) — `<kind>` is a slug of build/document.ts (sale, delivery,
+ * sale_return, quotation, sales_order, purchase, purchase_return): a builder makes the PrintDoc, services/print-templates.ts picks the
+ * template (branch → business → country pack; the version frozen on the bill), the template lays it out.
  *  - `?paper=a4|thermal` forces a paper (`?format=a4|receipt`, the old route's, still works);
+ *  - `?template=a4.saudi` / `?tid=12` previews a built-in / a company template (Settings › Print templates);
  *  - `?auto=1` (the counter printing after a bill): the desktop app closes the window once the receipt printed.
  */
-export default async function PrintDocPage({ params, searchParams }: { params: Promise<{ kind: string; id: string }>; searchParams: Promise<{ paper?: string; format?: string; auto?: string }> }) {
+export default async function PrintDocPage({ params, searchParams }: { params: Promise<{ kind: string; id: string }>; searchParams: Promise<{ paper?: string; format?: string; auto?: string; template?: string; tid?: string }> }) {
   const { kind, id } = await params;
   const sp = await searchParams;
-  if (kind !== "sale" || !/^\d+$/.test(id)) notFound();
-  const session = await requirePermission("sale.print");
+  if (!isPrintSlug(kind) || !/^\d+$/.test(id)) notFound();
+  // sales prints need sale.print; the rest their own view right, which the builder checks on the document
+  const session = needsSalePrint(kind) ? await requirePermission("sale.print") : await requireSession();
+  const b = session.business!;
   const autoClose = sp.auto === "1";
   const forced: Paper | null = sp.paper === "a4" || sp.format === "a4" ? "a4" : sp.paper === "thermal" || sp.format === "receipt" ? "thermal" : null;
 
-  const doc = await buildSalePrintDoc(session, Number(id));
+  const doc = await buildPrintDoc(session, kind, Number(id));
   if (!doc) {
+    if (kind !== "sale") notFound();
     // not billed yet: an open counter / kitchen order prints its token slip
     const order = await getSalesOrder(session, Number(id));
     if (!order) notFound();
-    const b = session.business!;
     return <T80Token order={order} businessName={b.name} timeZone={b.timeZone} autoClose={autoClose} />;
   }
   const paper: Paper = forced ?? (doc.kind === "pos_bill" ? "thermal" : "a4");
-  const { Component } = TEMPLATES[templateFor(paper)];
-  return <Component doc={doc} autoClose={paper === "thermal" && autoClose} />;
+  const r = await resolvePrint(await getDb(), b, {
+    locationId: doc.source?.locationId ?? null, kind: doc.kind, paper, frozen: doc.source?.frozen,
+    preview: { key: sp.template ?? null, templateId: sp.tid && /^\d+$/.test(sp.tid) ? Number(sp.tid) : null },
+  });
+  const { Component } = templateDef(r.key);
+  const copies = paper === "a4" ? r.copies : 1;
+  const label = (i: number) => (copies < 2 ? null : doc.tax.india ? IN_COPIES[i] ?? `Copy ${i + 1}` : i === 0 ? "Original" : `Copy ${i + 1}`);
+  return (
+    <>
+      {Array.from({ length: copies }, (_, i) => (
+        <Component key={i} doc={doc} s={r.settings} copy={label(i)} more={i < copies - 1} autoClose={paper === "thermal" && autoClose} />
+      ))}
+    </>
+  );
 }

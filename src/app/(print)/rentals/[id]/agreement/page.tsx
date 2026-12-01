@@ -3,7 +3,10 @@ import { can, ForbiddenError, requireSession } from "@/lib/auth/session";
 import { getRental } from "@/lib/services/rental-queries";
 import { fmt } from "@/components/documents/money";
 import { fmtDateTime } from "@/lib/format";
-import { PrintButton } from "@/components/rentals/PrintButton";
+import { printShell } from "@/lib/print/shell";
+import { PrintShell } from "@/components/print/templates/shell";
+
+const RA_CSS = `table.t { width: 100%; border-collapse: collapse } table.t th, table.t td { border-bottom: 1px solid #ddd; padding: 4px 6px; text-align: left; vertical-align: top } table.t .r { text-align: right }`;
 import { getDb } from "@/lib/db/client";
 import { listAttachments } from "@/lib/services/attachments";
 import { latestSignatures } from "@/lib/signatures";
@@ -31,6 +34,7 @@ export default async function RentalAgreement({ params, searchParams }: { params
   const [ledger, owed] = await Promise.all([rentalLedgerTx(db, b.id, r), owedTx(db, b.id, r)]);
   const money = (v: string) => fmt(v, sym);
   const compact = r.settings.agreementStyle === "compact";
+  const shell = await printShell(session, { kind: "rental_agreement", paper: "a4", locationId: r.location?.id ?? null });
   const paid = ledger.filter((l) => l.moves && Number(l.amount) > 0 && l.kind !== "deposit").reduce((a, l) => a + Number(l.amount), 0) - ledger.filter((l) => l.moves && Number(l.amount) < 0 && l.kind !== "deposit_refund").reduce((a, l) => a - Number(l.amount), 0);
   const balance = Math.max(Number(r.money.fullTotal) - paid, 0);
   const stamp = quote || r.status === "cancelled" ? null : balance <= 0.005 ? "PAID" : "BALANCE DUE";
@@ -40,14 +44,10 @@ export default async function RentalAgreement({ params, searchParams }: { params
   const own = [...new Map(insured.filter((l) => l.insurance_terms).map((l) => [l.insurance_terms!, l.name])).entries()].map(([terms, name]) => ({ name, terms }));
   const insTerms = r.insuranceTerms && insured.length ? [{ name: "", terms: r.insuranceTerms }] : [...own, ...(insured.some((l) => !l.insurance_terms) && r.settings.insuranceTerms ? [{ name: own.length ? "other items" : "", terms: r.settings.insuranceTerms }] : [])];
   return (
-    <div className={`relative mx-auto bg-white text-black shadow print:shadow-none ${compact ? "p-5 text-[11px] leading-tight" : "p-8 text-[12.5px] leading-snug"}`} style={{ width: "210mm", minHeight: "297mm" }}>
+    <PrintShell head={shell.head} s={shell.s} paper="a4" autoPrint={auto !== "0"} extraCss={RA_CSS} className={compact ? "text-[11px] leading-tight" : ""}
+      title={quote ? { en: "Rental Quote", ar: "عرض تأجير" } : undefined}
+      meta={[["Rental no.", <span key="n" className="font-mono">{r.rentNo}</span>], r.location?.name ? ["Branch", r.location.name] : null, ["Printed", fmtDateTime(new Date())]]}>
       {stamp && <div className={`pointer-events-none absolute right-10 top-28 rotate-[-12deg] rounded border-4 px-3 py-1 text-[22px] font-black tracking-widest opacity-70 ${stamp === "PAID" ? "border-green-700 text-green-700" : "border-red-700 text-red-700"}`}>{stamp}{stamp === "BALANCE DUE" ? <div className="text-center text-[13px] tracking-normal">{fmt(balance, sym)}</div> : null}</div>}
-      <style>{`@media print { @page { size: A4; margin: 12mm; } body { background: #fff; } .no-print { display: none } } table.t { width: 100%; border-collapse: collapse } table.t th, table.t td { border-bottom: 1px solid #ddd; padding: 4px 6px; text-align: left; vertical-align: top } table.t .r { text-align: right }`}</style>
-      <PrintButton auto={auto !== "0"} />
-      <div className="flex items-start justify-between border-b border-black pb-3">
-        <div><div className="text-[18px] font-bold">{b.name}</div>{r.location?.name && <div>{r.location.name}</div>}</div>
-        <div className="text-right"><div className="text-[16px] font-bold uppercase">{quote ? "Rental quote" : "Rental agreement"}</div><div className="font-mono">{r.rentNo}</div><div>{fmtDateTime(new Date())}</div></div>
-      </div>
       <div className="mt-3 grid grid-cols-2 gap-4">
         <div><div className="text-[11px] uppercase text-gray-500">Customer</div><div className="font-semibold">{r.contact?.name}</div><div>{showPhone(r.contact?.mobile, businessCountry(session.business))}</div>{r.delivery?.required && r.delivery.address && <div className="whitespace-pre-wrap">Deliver to: {r.delivery.address}</div>}</div>
         <div><div className="text-[11px] uppercase text-gray-500">Rental period</div><div><b>From</b> {fmtDateTime(r.startAt)}</div><div><b>Return by</b> {fmtDateTime(r.endAt)}</div>
@@ -83,6 +83,6 @@ export default async function RentalAgreement({ params, searchParams }: { params
         {r.quoteAcceptedAt && <p className="mt-1">Quote accepted online by {r.quoteAcceptedName} on {fmtDateTime(r.quoteAcceptedAt)}.</p>}
         <p className="mt-1">Late returns are charged at the rental rates for the extra time (after {r.settings.graceMinutes} minutes&apos; grace). The deposit is refundable on return, less any charges.</p></div>
       {!quote && <div className={`${compact ? "mt-8" : "mt-16"} grid grid-cols-2 gap-10`}><div className="text-center">{signed?.url && <img src={signed.url} alt="Customer signature" className="mx-auto" style={{ height: "18mm" }} />}<div className="border-t border-black pt-1">Customer signature{signed ? " (signed on screen at hand over)" : ""}</div></div><div className="border-t border-black pt-1 text-center">For {b.name}</div></div>}
-    </div>
+    </PrintShell>
   );
 }

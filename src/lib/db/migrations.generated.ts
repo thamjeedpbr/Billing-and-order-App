@@ -1487,6 +1487,26 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "ALTER TABLE \"investor_entries\" DROP CONSTRAINT \"investor_entries_kind_chk\";",
    "ALTER TABLE \"investor_entries\" ADD CONSTRAINT \"investor_entries_kind_chk\" CHECK (kind in ('lock','unlock','invest','capital_return','profit','payout'));"
   ]
+ },
+ {
+  "tag": "0074_print_templates",
+  "when": 1796092220992,
+  "hash": "9e8300cc7ef3fc9b7efb65eb4b17fa3f4ed72be42ab4d0cacfadcb44d554e741",
+  "statements": [
+   "CREATE TABLE \"print_assignments\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"print_assignments_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"location_id\" bigint,\n\t\"doc_kind\" text NOT NULL,\n\t\"paper\" text NOT NULL,\n\t\"template_key\" text,\n\t\"template_id\" bigint,\n\t\"copies\" smallint DEFAULT 1 NOT NULL,\n\t\"heading\" jsonb,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
+   "CREATE TABLE \"print_template_versions\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"print_template_versions_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"template_id\" bigint NOT NULL,\n\t\"version\" integer NOT NULL,\n\t\"settings\" jsonb NOT NULL,\n\t\"saved_by\" bigint,\n\t\"saved_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "CREATE TABLE \"print_templates\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"print_templates_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"base_key\" text NOT NULL,\n\t\"name\" text NOT NULL,\n\t\"settings\" jsonb DEFAULT '{}'::jsonb NOT NULL,\n\t\"version\" integer DEFAULT 1 NOT NULL,\n\t\"is_active\" boolean DEFAULT true NOT NULL,\n\t\"created_by\" bigint,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone,\n\t\"deleted_at\" timestamp with time zone\n);",
+   "ALTER TABLE \"print_assignments\" ADD CONSTRAINT \"print_assignments_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"print_assignments\" ADD CONSTRAINT \"print_assignments_location_id_locations_id_fk\" FOREIGN KEY (\"location_id\") REFERENCES \"public\".\"locations\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"print_assignments\" ADD CONSTRAINT \"print_assignments_template_id_print_templates_id_fk\" FOREIGN KEY (\"template_id\") REFERENCES \"public\".\"print_templates\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"print_template_versions\" ADD CONSTRAINT \"print_template_versions_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"print_template_versions\" ADD CONSTRAINT \"print_template_versions_template_id_print_templates_id_fk\" FOREIGN KEY (\"template_id\") REFERENCES \"public\".\"print_templates\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+   "ALTER TABLE \"print_templates\" ADD CONSTRAINT \"print_templates_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE UNIQUE INDEX \"print_assignments_uq\" ON \"print_assignments\" USING btree (\"business_id\",coalesce(\"location_id\", 0),\"doc_kind\",\"paper\");",
+   "CREATE UNIQUE INDEX \"print_template_versions_uq\" ON \"print_template_versions\" USING btree (\"template_id\",\"version\");",
+   "CREATE INDEX \"print_templates_business_idx\" ON \"print_templates\" USING btree (\"business_id\");",
+   "CREATE UNIQUE INDEX \"print_templates_name_uq\" ON \"print_templates\" USING btree (\"business_id\",lower(\"name\")) WHERE deleted_at is null;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

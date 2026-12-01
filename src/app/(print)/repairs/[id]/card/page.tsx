@@ -7,7 +7,10 @@ import { publicShop } from "@/lib/services/public-docs";
 import { repairSettings } from "@/lib/services/repair-settings";
 import { fmt } from "@/components/documents/money";
 import { fmtDate, fmtDateTime } from "@/lib/format";
-import { ReceiptAutoPrint } from "@/components/print/auto-print";
+import { printShell } from "@/lib/print/shell";
+import { PrintShell } from "@/components/print/templates/shell";
+
+const JC_CSS = `.jc td { padding: 2px 4px; vertical-align: top } .jc { width: 100%; border-collapse: collapse }`;
 import { deviceName } from "@/components/repairs/status";
 import { getDb } from "@/lib/db/client";
 import { listAttachments } from "@/lib/services/attachments";
@@ -35,6 +38,7 @@ export default async function JobCard({ params, searchParams }: { params: Promis
   const h = await headers();
   const origin = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host") ?? ""}`;
   const thermal = format === "80";
+  const shell = await printShell(session, { kind: "repair_job_card", paper: thermal ? "thermal" : "a4", locationId: first.job.locationId });
   const qr = first.job.isInternal ? null : await QRCode.toString(`${origin}/t/${first.job.publicToken}`, { type: "svg", margin: 1, errorCorrectionLevel: "M" });
   const advance = jobs.reduce((a, j) => a + Number(j.money.advanceTaken), 0);
   const billed = jobs.reduce((a, j) => a + Number(j.money.total), 0);
@@ -44,21 +48,10 @@ export default async function JobCard({ params, searchParams }: { params: Promis
   // the customer's on-screen signatures (intake, and delivery once handed back)
   const sig = first.job.isInternal ? {} : latestSignatures(await listAttachments(await getDb(), b.id, "repair_job", first.job.id));
   return (
-    <div className="mx-auto bg-white p-5 text-[13px] leading-snug text-black" style={{ width: thermal ? "72mm" : "190mm", padding: thermal ? "3mm" : undefined }}>
-      <style>{`@media print { @page { size: ${thermal ? "80mm auto" : "A4"}; margin: ${thermal ? "3mm" : "10mm"}; } body { background: #fff; } .no-print { display: none } } .jc td { padding: 2px 4px; vertical-align: top } .jc { width: 100%; border-collapse: collapse }`}</style>
-      <div className={thermal ? "text-center" : "flex items-start justify-between gap-4"}>
-        <div>
-          <div className="text-[18px] font-bold">{shop?.name ?? b.name}</div>
-          {shop?.address && <div>{shop.address}</div>}
-          {shop?.mobile && <div>Phone {showPhone(shop.mobile, businessCountry(session.business))}</div>}
-        </div>
-        <div className={thermal ? "mt-2" : "text-right"}>
-          <div className="text-[16px] font-bold">JOB CARD</div>
-          <div className="text-[15px] font-bold">{first.job.batchNo && jobs.length > 1 ? `Batch ${first.job.batchNo}` : first.job.jobNo}</div>
-          <div>{fmtDateTime(first.job.createdAt)}</div>
-        </div>
-      </div>
-      <hr className="my-2 border-black" />
+    <PrintShell head={shell.head} s={shell.s} paper={thermal ? "thermal" : "a4"} extraCss={JC_CSS}
+      title={first.job.batchNo && jobs.length > 1 ? { en: "Batch job card" } : undefined}
+      meta={[["Job no.", first.job.batchNo && jobs.length > 1 ? `Batch ${first.job.batchNo}` : first.job.jobNo], ["Received", fmtDateTime(first.job.createdAt)]]}
+      switchHref={{ href: `?format=${thermal ? "a4" : "80"}`, label: thermal ? "A4" : "80 mm" }}>
       <table className="jc"><tbody>
         <tr><td className="w-28 font-semibold">Customer</td><td>{c?.name}{c?.mobile && !first.job.isInternal ? ` · ${showPhone(c.mobile, businessCountry(session.business))}` : ""}</td></tr>
         {first.job.promisedAt && <tr><td className="font-semibold">Promised</td><td>{fmtDateTime(first.job.promisedAt)}</td></tr>}
@@ -134,10 +127,6 @@ export default async function JobCard({ params, searchParams }: { params: Promis
           </div>
         </div>
       )}
-      <div className="no-print mt-3 flex justify-center gap-2 text-[12px]">
-        <a className="rounded border px-3 py-1" href={`?format=${thermal ? "a4" : "80"}`}>{thermal ? "A4" : "80 mm"}</a>
-      </div>
-      <ReceiptAutoPrint kind={thermal ? "receipt" : "document"} />
-    </div>
+    </PrintShell>
   );
 }

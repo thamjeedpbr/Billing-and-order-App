@@ -17,9 +17,10 @@ import { serialNote } from "@/lib/serials";
 import { taxWords } from "@/lib/tax-system";
 import { displayTimeZone } from "@/lib/format";
 import { zatcaTlv } from "@/lib/zatca";
+import { validSaudiVat } from "@/lib/zatca/qr";
+import { stateCode, stateLabel } from "@/lib/gst/states";
 import { amountInWords, amountInWordsAr } from "@/lib/words";
-import { ARABIC_WORDS_COUNTRIES, type PrintLine, type PrintLocale, type SalePrintDoc } from "../doc";
-import { printFormat } from "../format";
+import { ARABIC_WORDS_COUNTRIES, type GstSplit, type PrintDoc, type DocKind, type PrintLine, type PrintLocale } from "../doc";
 
 const D = (v: string | number | null | undefined) => new Decimal(v || 0);
 const s2 = (v: Decimal) => v.toFixed(2);
@@ -30,10 +31,33 @@ const s2 = (v: Decimal) => v.toFixed(2);
  * user's to see, or isn't final (an open sales order prints its token slip instead). The maths is the A4 invoice's (docs/33 P0: same print as before): rates shown
  * before tax and before discount, so Rate × Qty − Disc = Taxable value, + Tax = Amount.
  */
-export async function buildSalePrintDoc(session: Session, id: number): Promise<SalePrintDoc | null> {
-  const b = session.business!;
+export async function buildSalePrintDoc(session: Session, id: number): Promise<PrintDoc | null> {
   const sale = await getSale(session, id);
   if (!sale || sale.status !== "final") return null;
+  const isPos = sale.subType === "pos" || !!sale.tokenNo || !!sale.orderType;
+  return toPrintDoc(session, sale, { kind: isPos ? "pos_bill" : "sale_invoice" });
+}
+
+/** A loaded document (getSale's shape; build/document.ts loads the other types the same way). */
+export type Printable = NonNullable<Awaited<ReturnType<typeof getSale>>>;
+export type PrintAs = {
+  kind: DocKind;
+  /** "Bill to" (default), "Supplier", "Deliver to" */
+  partyRole?: string;
+  refs?: PrintDoc["refs"];
+  /** delivery note: quantities only */
+  noPrices?: boolean;
+  /** quotations, orders, purchases: no paid / due status */
+  noPayments?: boolean;
+  status?: PrintDoc["status"];
+};
+/** Sales tax documents carry the country's QR (ZATCA / IRN) and the ZATCA kind; the rest don't. */
+const TAX_KINDS: DocKind[] = ["sale_invoice", "pos_bill", "credit_note", "debit_note"];
+
+/** Any document as a PrintDoc: the maths and the country rules of the sales invoice, the kind and party as asked. */
+export async function toPrintDoc(session: Session, sale: Printable, as: PrintAs): Promise<PrintDoc> {
+  const b = session.business!;
+  const taxDoc = TAX_KINDS.includes(as.kind);
   const db = await getDb();
   const tw = taxWords(b);
   const country = businessCountry(b);
@@ -43,7 +67,6 @@ export async function buildSalePrintDoc(session: Session, id: number): Promise<S
     placement: b.currencyPlacement === "after" ? "after" : "before",
     timeZone: b.timeZone || displayTimeZone(),
   };
-  const f = printFormat(locale);
   const phone = (v: string | null | undefined) => (v ? showPhone(v, country) : null);
 
   const [used, repairNote, shop, addr, own, signed] = await Promise.all([
@@ -55,11 +78,10 @@ export async function buildSalePrintDoc(session: Session, id: number): Promise<S
     // Saudi Arabia: Phase 2 QR (hash, signature, key) once the bill is signed (services/zatca.ts), else Phase 1 (lib/zatca/qr.ts)
     tw.zatca ? db.select({ qr: s.zatcaDocuments.qr }).from(s.zatcaDocuments).where(eq(s.zatcaDocuments.documentId, sale.id)) : Promise.resolve([]),
   ]);
-  const isPos = sale.subType === "pos" || !!sale.tokenNo || !!sale.orderType;
 
   // ---- QR: ZATCA (Saudi Arabia) or the IRP's signed QR (India e-invoice; a cancelled IRN no longer prints)
-  const zatcaText = signed[0]?.qr ?? (tw.zatca && b.taxNumber1 ? zatcaTlv({ seller: b.name, vatNumber: b.taxNumber1, time: new Date(sale.docDate), total: sale.grandTotal, vat: sale.taxAmount }) : null);
-  const einv = tw.india ? einvoiceMetaOf(sale.meta) : null;
+  const zatcaText = !taxDoc ? null : signed[0]?.qr ?? (tw.zatca && b.taxNumber1 ? zatcaTlv({ seller: b.name, vatNumber: b.taxNumber1, time: new Date(sale.docDate), total: sale.grandTotal, vat: sale.taxAmount }) : null);
+  const einv = tw.india && taxDoc ? einvoiceMetaOf(sale.meta) : null;
   const irn = einv?.status === "generated" && einv.irn ? { irn: einv.irn, ackNo: einv.ackNo ?? null, ackDate: einv.ackDate ?? null, ewbNo: einv.ewbNo ?? null, ewbValidTill: einv.ewbValidTill ?? null } : null;
   const qrText = zatcaText ?? (irn ? einv!.signedQr ?? null : null);
   const qrSvg = qrText ? await QRCode.toString(qrText, { type: "svg", margin: 1, errorCorrectionLevel: qrText.length > 600 ? "L" : "M" }) : null;
@@ -69,7 +91,7 @@ export async function buildSalePrintDoc(session: Session, id: number): Promise<S
   const national = na ? [na.building && na.street ? `${na.building} ${na.street}` : na.street, na.district, na.city, na.postalZone, na.additional && `Additional no. ${na.additional}`].filter(Boolean).join(", ") : "";
 
   // ---- lines
-  const lines: PrintLine[] = sale.lines.map((r) => {
+  const lines: Array<PrintLine & Partial<GstSplit>> = sale.lines.map((r) => {
     const l = r.l;
     const qty = D(l.quantity);
     // a used phone under the GST margin scheme: shown at its price, its tax (on the margin) is not shown to the buyer
@@ -81,7 +103,9 @@ export async function buildSalePrintDoc(session: Session, id: number): Promise<S
     return {
       id: l.id,
       name: `${r.productName}${r.variationName !== "DEFAULT" ? ` - ${r.variationName}` : ""}`,
-      note: l.note, sku: r.sku, hsn: r.hsn,
+      // purchases: the batch, and what has arrived of what was ordered
+      note: [l.note, l.lotNumber && `Batch ${l.lotNumber}`, as.kind === "goods_received" && l.quantityReceived != null && !D(l.quantityReceived).eq(qty) && `Received ${D(l.quantityReceived).toString()} of ${qty.toString()}`].filter(Boolean).join("\n") || null,
+      sku: r.sku, hsn: r.hsn,
       usedNote: u ? `Used device${u.imei ? ` · IMEI ${u.imei}` : ""}${u.grade ? ` · Grade ${u.grade}` : ""}${margin ? " · margin scheme" : ""}` : null,
       // IMEI / serial of every serial-tracked unit (warranty); a used phone already shows its IMEI on its own line
       serials: u?.imei ? null : serialNote(l.serialNumbers),
@@ -103,14 +127,22 @@ export async function buildSalePrintDoc(session: Session, id: number): Promise<S
   const due = D(sale.grandTotal).minus(D(sale.paidTotal));
 
   const a = (addr as Array<typeof s.contactAddresses.$inferSelect>)[0];
+  // ---- India: place of supply = the buyer's state, else the shop's; IGST when it is another state (documents.ts taxContextFor)
+  const shopState = tw.india ? stateCode(sale.location?.stateCode) : null;
+  const buyerState = tw.india ? stateCode(a?.stateCode ?? a?.state) : null;
+  const supplyState = buyerState ?? shopState;
+  const interState = tw.india && (taxSummary.some((t) => /igst/i.test(t.component)) || (!!buyerState && !!shopState && buyerState !== shopState));
+  if (tw.india) for (const l of lines) Object.assign(l, gstSplit(D(l.tax), interState));
+  const hsnSummary = tw.india ? hsnRows(lines, interState) : [];
   const billingAddress = a ? [a.line1, a.line2, a.landmark, [a.city, a.state].filter(Boolean).join(", "), a.zipCode].filter(Boolean).join(", ") || null : null;
   const c = sale.customer;
   const words = amountInWords(sale.grandTotal, locale.currency);
   const settings = (b.settings as Record<string, Record<string, unknown>> | null)?.receipt ?? {};
 
+  const z = tw.zatca ? zatcaSettings(b.settings) : null;
   return {
-    kind: isPos ? "pos_bill" : "sale_invoice",
-    status: "final",
+    kind: as.kind,
+    status: as.status ?? (sale.status === "cancelled" ? "cancelled" : sale.status === "draft" ? "draft" : "final"),
     locale, tax: tw,
     seller: {
       name: b.name, logoUrl: b.logoUrl,
@@ -119,12 +151,15 @@ export async function buildSalePrintDoc(session: Session, id: number): Promise<S
       phone: phone(shop?.mobile), email: shop?.email ?? null,
       taxLabel: b.taxLabel1 || tw.number, taxNumber: b.taxNumber1 || null,
       thermalLine: sale.location ? [sale.location.name, sale.location.city, phone(sale.location.mobile)].filter(Boolean).join(" · ") : null,
+      crn: z?.crn || null,
+      otherIdLabel: b.taxNumber2 ? b.taxLabel2 || "Reg. no." : null, otherId: b.taxNumber2 || null,
+      stateLabel: shopState ? stateLabel(shopState) : null,
     },
     title: lines.some((r) => D(r.tax).gt(0.004)) || b.taxNumber1 ? tw.invoiceTitle : "Invoice",
     number: sale.docNo ?? `#${sale.id}`,
-    date: f.day(sale.docDate),
-    dateTime: f.dateTime(sale.docDate),
-    dueDate: sale.dueDate ? f.day(sale.dueDate) : null,
+    date: new Date(sale.docDate).toISOString(),
+    dueDate: sale.dueDate ?? null,
+    refs: as.refs ?? [],
     reference: sale.referenceNo || null,
     tokenNo: sale.tokenNo ? String(sale.tokenNo) : null,
     orderType: sale.orderType ? sale.orderType.replace("_", " ") : null,
@@ -132,10 +167,16 @@ export async function buildSalePrintDoc(session: Session, id: number): Promise<S
       name: c.displayName, company: c.businessName && c.businessName !== c.displayName ? c.businessName : null,
       address: billingAddress, phone: phone(c.mobile),
       taxLabel: tw.number, taxNumber: c.taxNumber || null,
+      stateLabel: buyerState ? stateLabel(buyerState) : null,
     } : null,
+    partyRole: as.partyRole ?? "Bill to",
+    // ZATCA: a buyer with a Saudi VAT no. gets a standard tax invoice (B2B), anyone else a simplified one (services/zatca.ts)
+    saudiKind: tw.zatca && taxDoc ? (c && !c.isDefault && validSaudiVat(c.taxNumber) ? "standard" : "simplified") : null,
+    placeOfSupply: supplyState ? stateLabel(supplyState) : null,
+    interState,
     branch: sale.location?.name ?? null,
     preparedBy: sale.createdByName,
-    paymentStatus: due.gt(0.005) ? (D(sale.paidTotal).gt(0.005) ? "Partly paid" : "Unpaid") : "Paid",
+    paymentStatus: as.noPayments ? null : due.gt(0.005) ? (D(sale.paidTotal).gt(0.005) ? "Partly paid" : "Unpaid") : "Paid",
     lines,
     totals: {
       itemCount: lines.length,
@@ -143,26 +184,49 @@ export async function buildSalePrintDoc(session: Session, id: number): Promise<S
       subtotal: s2(D(sale.subtotal)), discount: s2(D(sale.discountAmount)),
       discountLabel: `Discount${sale.discountType === "percentage" ? ` (${Number(sale.discountValue)}%)` : ""}`,
       lineTaxable: s2(sum("taxable")), lineTax: s2(sum("tax")), lineDisc: s2(sum("discExc")), lineAmount: s2(sum("amount")),
+      gst: tw.india ? { cgst: s2(lines.reduce((x, l) => x.plus(l.cgst ?? 0), new Decimal(0))), sgst: s2(lines.reduce((x, l) => x.plus(l.sgst ?? 0), new Decimal(0))), igst: s2(lines.reduce((x, l) => x.plus(l.igst ?? 0), new Decimal(0))) } : null,
       afterDiscount: keep.lt(0.99995), taxableCharged: s2(sum("taxable").mul(keep)), taxCharged: s2(taxCharged),
       marginTotal: s2(lines.filter((r) => r.margin).reduce((acc, r) => acc.plus(r.amount), new Decimal(0))),
       shipping: s2(D(sale.shippingCharges)),
       otherCharges: (sale.otherCharges ?? []).filter((x) => Number(x.amount)).map((x) => ({ label: x.label || "Other charges", amount: s2(D(x.amount)) })),
       roundOff: s2(D(sale.roundOff)), grand: s2(D(sale.grandTotal)), paid: s2(D(sale.paidTotal)), due: s2(Decimal.max(due, 0)),
     },
-    taxSummary,
-    payments: sale.payments.map((p) => ({ date: f.day(p.p.paidAt), method: p.method ?? "Payment", reference: p.p.referenceNo, amount: s2(D(p.amount)) })),
+    taxSummary, hsnSummary,
+    payments: sale.payments.map((p) => ({ date: new Date(p.p.paidAt).toISOString(), method: p.method ?? "Payment", reference: p.p.referenceNo, amount: s2(D(p.amount)) })),
     words,
     wordsAr: ARABIC_WORDS_COUNTRIES.has(country.code) ? amountInWordsAr(sale.grandTotal, locale.currency) : null,
     notes: sale.notes || null,
     repairNote,
     marginNote: used?.hasMargin ? MARGIN_SCHEME_NOTE : null,
     irn,
-    qr: qrSvg ? { kind: zatcaText ? "zatca" : "irn", svg: qrSvg } : null,
+    qr: qrSvg && qrText ? { kind: zatcaText ? "zatca" : "irn", svg: qrSvg, text: qrText } : null,
     footer: typeof settings.footer === "string" ? settings.footer : null,
+    source: { id: sale.id, locationId: sale.locationId ?? null, frozen: (sale.meta as Record<string, unknown> | null)?.print ?? null },
     flags: {
       showHsn: lines.some((r) => r.hsn),
       showDisc: lines.some((r) => D(r.discExc).gt(0.004)),
       showTax: lines.some((r) => D(r.tax).gt(0.004)),
+      noPrices: !!as.noPrices,
     },
   };
+}
+
+/** CGST + SGST halves (SGST takes the odd paisa) inside a state, IGST across states. */
+export function gstSplit(tax: Decimal, interState: boolean): GstSplit {
+  if (interState) return { cgst: "0.00", sgst: "0.00", igst: s2(tax) };
+  const cgst = tax.div(2).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+  return { cgst: s2(cgst), sgst: s2(tax.minus(cgst)), igst: "0.00" };
+}
+
+/** India: taxable value and tax per HSN and rate (margin-scheme lines left out), as GSTR-1 table 12 asks. */
+export function hsnRows(lines: Array<Pick<PrintLine, "hsn" | "taxRate" | "taxable" | "tax" | "margin">>, interState: boolean): PrintDoc["hsnSummary"] {
+  const m = new Map<string, { hsn: string; rate: number; taxable: Decimal; tax: Decimal }>();
+  for (const l of lines) {
+    if (l.margin) continue;
+    const k = `${l.hsn ?? ""}|${l.taxRate}`;
+    const row = m.get(k) ?? { hsn: l.hsn ?? "—", rate: l.taxRate, taxable: new Decimal(0), tax: new Decimal(0) };
+    row.taxable = row.taxable.plus(l.taxable); row.tax = row.tax.plus(l.tax);
+    m.set(k, row);
+  }
+  return [...m.values()].map((r) => ({ hsn: r.hsn, rate: r.rate, taxable: s2(r.taxable), tax: s2(r.tax), ...gstSplit(r.tax, interState) }));
 }

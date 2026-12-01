@@ -3,7 +3,8 @@ import { requireSession } from "@/lib/auth/session";
 import { registerReport } from "@/lib/services/register-report";
 import { fmt } from "@/components/documents/money";
 import { fmtDateTime } from "@/lib/format";
-import { ReceiptAutoPrint } from "@/components/print/auto-print";
+import { printShell } from "@/lib/print/shell";
+import { PrintShell } from "@/components/print/templates/shell";
 
 /**
  * The cash register's day report on the 80 mm receipt printer: sales, payment methods, money in / out, expenses,
@@ -37,22 +38,12 @@ export default async function RegisterReportPrint({ params, searchParams }: { pa
   const b = session.business!;
   const sym = b.currencySymbol;
   const m = (v: string | number) => fmt(v, sym);
+  const shell = await printShell(session, { kind: "register_close", paper: "thermal" });
   const diff = rep.cash.diff != null ? Number(rep.cash.diff) : null;
 
   return (
-    <div className="receipt mx-auto bg-white p-3 font-mono text-[12px] leading-tight text-black" style={{ width: "72mm" }}>
-      <style>{`@media print { @page { size: 80mm auto; margin: 3mm; } body { background: #fff; } .no-print { display: none } } .receipt table { width: 100%; border-collapse: collapse } .receipt td { padding: 1px 0; vertical-align: top } .r { text-align: right } .c { text-align: center } .b { font-weight: 700 } hr { border: 0; border-top: 1px dashed #000; margin: 4px 0 }`}</style>
-      <div className="c b" style={{ fontSize: 15 }}>{b.name}</div>
-      <div className="c">{rep.location}</div>
-      <hr />
-      <div className="c b" style={{ fontSize: 14 }}>{rep.status === "open" ? "DAY REPORT (REGISTER OPEN)" : "DAY REPORT"}</div>
-      <table><tbody>
-        <tr><td>Register #</td><td className="r">{rep.id}</td></tr>
-        <tr><td>Cashier</td><td className="r">{rep.cashier}</td></tr>
-        <tr><td>Opened</td><td className="r">{fmtDateTime(rep.openedAt)}</td></tr>
-        <tr><td>{rep.closedAt ? "Closed" : "Printed"}</td><td className="r">{fmtDateTime(rep.closedAt ?? new Date())}</td></tr>
-      </tbody></table>
-      <hr />
+    <PrintShell head={shell.head} s={shell.s} paper="thermal" footer={false} title={{ en: rep.status === "open" ? "Day report (register open)" : "Day report", ar: null }}
+      meta={[["Register #", String(rep.id)], ["Branch", rep.location], ["Cashier", rep.cashier], ["Opened", fmtDateTime(rep.openedAt)], [rep.closedAt ? "Closed" : "Printed", fmtDateTime(rep.closedAt ?? new Date())]]}>
       <div className="b">SALES</div>
       <table><tbody>
         <tr><td>Bills</td><td className="r">{rep.sales.bills}</td></tr>
@@ -99,7 +90,6 @@ export default async function RegisterReportPrint({ params, searchParams }: { pa
         </>
       )}
       <div className="c" style={{ fontSize: 10 }}>Printed {fmtDateTime(new Date())}</div>
-      <ReceiptAutoPrint />
-    </div>
+    </PrintShell>
   );
 }

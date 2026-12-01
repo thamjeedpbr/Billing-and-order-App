@@ -17,27 +17,38 @@ function nf(loc: string, min: number, max: number) {
   if (!f) { f = new Intl.NumberFormat(loc, { minimumFractionDigits: min, maximumFractionDigits: max }); cache.set(k, f); }
   return f;
 }
-function dtf(tz: string, kind: "day" | "datetime") {
-  const k = `d${tz}${kind}`;
+export type PrintDateFormat = "dd MMM yyyy" | "dd/mm/yyyy" | "yyyy-mm-dd";
+type Kind = "day" | "datetime" | "time";
+const OPTS: Record<PrintDateFormat, [string, Intl.DateTimeFormatOptions]> = {
+  "dd MMM yyyy": ["en-IN", { day: "2-digit", month: "short", year: "numeric" }],
+  "dd/mm/yyyy": ["en-GB", { day: "2-digit", month: "2-digit", year: "numeric" }],
+  "yyyy-mm-dd": ["en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }],
+};
+function dtf(tz: string, kind: Kind, fmt: PrintDateFormat) {
+  const k = `d${tz}${kind}${fmt}`;
   let f = cache.get(k) as Intl.DateTimeFormat | undefined;
   if (!f) {
-    const opts: Intl.DateTimeFormatOptions = kind === "day" ? { day: "2-digit", month: "short", year: "numeric" } : { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" };
-    try { f = new Intl.DateTimeFormat("en-IN", { ...opts, timeZone: tz }); } catch { f = new Intl.DateTimeFormat("en-IN", { ...opts, timeZone: "UTC" }); }
+    const [loc, day] = OPTS[fmt];
+    // "01 Dec 2026, 10:42 am" — one en-IN formatter, the shape the bills always printed
+    const [l, opts]: [string, Intl.DateTimeFormatOptions] = kind === "day" ? [loc, day] : kind === "time" ? ["en-IN", { hour: "2-digit", minute: "2-digit" }] : ["en-IN", { ...OPTS["dd MMM yyyy"][1], hour: "2-digit", minute: "2-digit" }];
+    try { f = new Intl.DateTimeFormat(l, { ...opts, timeZone: tz }); } catch { f = new Intl.DateTimeFormat(l, { ...opts, timeZone: "UTC" }); }
     cache.set(k, f);
   }
   return f;
 }
+const WHOLE_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 export type PrintFormat = ReturnType<typeof printFormat>;
 
-export function printFormat(locale: PrintLocale) {
+export function printFormat(locale: PrintLocale, dateFormat: PrintDateFormat = "dd MMM yyyy") {
   const loc = LAKH.has(locale.currency.toUpperCase()) ? "en-IN" : "en-US";
   const n2 = (v: string | number | null | undefined) => nf(loc, 2, 2).format(Number(v ?? 0));
   const q = (v: string | number | null | undefined) => nf(loc, 0, 3).format(Number(v ?? 0));
   /** ₹1,234.50 · ﷼ 1,234.50 · 1,234.50 € — an Arabic symbol kept apart from the digits (lib/format.ts placeSymbol) */
   const money = (v: string | number | null | undefined) => placeSymbol(n2(v), locale.symbol, locale.placement);
   /** a whole day stored as yyyy-mm-dd prints as that day, not shifted by the zone */
-  const day = (d: Date | string) => (typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) ? dtf("UTC", "day").format(new Date(`${d}T12:00:00Z`)) : dtf(locale.timeZone, "day").format(new Date(d)));
-  const dateTime = (d: Date | string) => dtf(locale.timeZone, "datetime").format(new Date(d));
-  return { n2, q, money, day, dateTime };
+  const day = (d: Date | string | null | undefined) => (d == null || d === "" ? "" : typeof d === "string" && WHOLE_DAY.test(d) ? dtf("UTC", "day", dateFormat).format(new Date(`${d}T12:00:00Z`)) : dtf(locale.timeZone, "day", dateFormat).format(new Date(d)));
+  const time = (d: Date | string) => dtf(locale.timeZone, "time", dateFormat).format(new Date(d));
+  const dateTime = (d: Date | string) => (dateFormat === "dd MMM yyyy" ? dtf(locale.timeZone, "datetime", dateFormat).format(new Date(d)) : `${day(d)}, ${time(d)}`);
+  return { n2, q, money, day, time, dateTime };
 }
