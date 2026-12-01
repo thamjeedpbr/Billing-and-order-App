@@ -3,7 +3,7 @@ import { requireSession } from "@/lib/auth/session";
 import { registerReport } from "@/lib/services/register-report";
 import { fmt } from "@/components/documents/money";
 import { fmtDateTime } from "@/lib/format";
-import { ReceiptAutoPrint } from "../../sales/[id]/print";
+import { ReceiptAutoPrint } from "@/components/print/auto-print";
 
 /**
  * The cash register's day report on the 80 mm receipt printer: sales, payment methods, money in / out, expenses,

@@ -100,7 +100,7 @@ function DeliverModal({ v, perms, sym, methods, accounts, warranty, onClose, onD
     if (!r.ok) { setErr(r.error.message); toast(r.error.message, "error"); return; }
     toast(r.data.bill ? `Delivered — bill ${r.data.bill.docNo}` : "Delivered");
     if (print === "receipt" && !job.isInternal) window.open(`/repairs/${job.id}/receipt`, "_blank", "noopener");
-    else if (print === "bill" && r.data.bill) window.open(`/print/sales/${r.data.bill.id}`, "_blank", "noopener");
+    else if (print === "bill" && r.data.bill) window.open(`/print/doc/sale/${r.data.bill.id}`, "_blank", "noopener");
     onClose(); onDone(); router.refresh();
   };
   const extra = () => (job.isInternal || !w ? {} : { ...warrantyPayload(w.w), resolved: w.x.resolved, deliveredAt: w.x.at || null });

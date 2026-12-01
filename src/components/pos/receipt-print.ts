@@ -21,7 +21,7 @@ export const useCanAutoPrint = () => useSyncExternalStore(never, () => !isAndroi
 
 const FRAME_ID = "receipt-print-frame";
 /**
- * Print the bill's receipt (print/sales/[id], which prints itself on load) without taking the cashier off the counter:
+ * Print the bill's receipt (print/doc/sale/[id], which prints itself on load) without taking the cashier off the counter:
  * - the desktop app: its own window, straight to the receipt printer, and it closes itself;
  * - a browser: a hidden frame on this page, so there is no extra window and nothing for a pop-up blocker to stop.
  */
@@ -35,7 +35,7 @@ export function printReceipt(id: number, blockedMessage: string) {
   f.setAttribute("aria-hidden", "true");
   f.tabIndex = -1;
   f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
-  f.src = `/print/sales/${id}`;
+  f.src = `/print/doc/sale/${id}`;
   document.body.appendChild(f);
   setTimeout(() => f.remove(), 120_000); // long after the print dialog is done with it
 }

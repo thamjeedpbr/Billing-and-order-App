@@ -111,7 +111,7 @@ export function DoneSheet({
       )}
 
       <div className="mt-3 grid grid-cols-3 gap-2">
-        <Button variant="secondary" onClick={() => window.open(`/print/sales/${done.id}`, "_blank", "width=420,height=700")}>
+        <Button variant="secondary" onClick={() => window.open(`/print/doc/sale/${done.id}`, "_blank", "width=420,height=700")}>
           Print
         </Button>
         <Button

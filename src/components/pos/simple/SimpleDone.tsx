@@ -69,7 +69,7 @@ export function SimpleDone({ done, sym, onNew, onCompleteOrder, onDeliver }: { d
         {due > 0 && !done.isOrder && <div className="rounded-xl bg-white/15 px-4 py-1.5 text-[20px] font-bold tabular-nums">{t("Still to pay {amount}", { amount: fmt(due, sym) })}</div>}
       </div>
       <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4" onClick={(e) => e.stopPropagation()}>
-        {!done.practice && <button type="button" onClick={() => window.open(`/print/sales/${done.id}`, "_blank", "width=420,height=700")} className="h-16 rounded-2xl bg-brand text-[18px] font-bold text-white ring-2 ring-white/40 active:scale-95">{printed ? t("🖨 Print again") : t("🖨 Print")}</button>}
+        {!done.practice && <button type="button" onClick={() => window.open(`/print/doc/sale/${done.id}`, "_blank", "width=420,height=700")} className="h-16 rounded-2xl bg-brand text-[18px] font-bold text-white ring-2 ring-white/40 active:scale-95">{printed ? t("🖨 Print again") : t("🖨 Print")}</button>}
         {!done.practice && !done.delivered && done.deliverOrderId != null && onDeliver && (
           <button
             type="button"

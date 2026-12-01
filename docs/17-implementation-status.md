@@ -448,3 +448,12 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Statement tab: Items column. New Items tab: each item of their deals under a heading per deal, with their money, sold, left, profit and their share (`investorItems`, `dealItemWords`).
 - Download PDF (key D) for reports with a `pdf` hook; the investment statement is the first.
 - Test: `tests/investment-items.test.ts`.
+
+## Print templates P0 (foundation), 2026-12-01 — docs/33
+- One data contract `PrintDoc` (`lib/print/doc.ts`) and the sale builder (`lib/print/build/sale.ts`, decimal.js): lines, totals, tax summary, payments, used-device / repair notes, ZATCA or IRN QR, national address.
+- Shared A4 blocks (`components/print/blocks/a4.tsx`) and the first two templates, `a4.standard` and `t80.standard` (`components/print/templates/*`), laid out as the sales invoice and POS bill printed before. The order token slip is its own template.
+- New route `/print/doc/sale/[id]` (`?paper=a4|thermal`, `?auto=1`); `/print/sales/[id]` redirects with its query. App links point at the new route.
+- Words: `amountInWords(v, currency)` (SAR, AED, … with international grouping) and Arabic tafqit `amountInWordsAr`, printed on Arabic-speaking countries' A4 invoices.
+- India literals gone: customer tax label and tax column come from `taxWords`, grouping follows the currency, dates in the business zone (no Asia/Kolkata fallback); the text bill no longer prints "Thank you" twice.
+- Not yet: sale-return and purchase builders (P3/P4), template choice per company (P1–P2), QR at the bottom (P1).
+- Tests: `tests/print-words.test.ts`, `tests/print-templates.test.ts`.

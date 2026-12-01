@@ -13,7 +13,7 @@ import { zatcaTlv } from "@/lib/zatca";
 
 /**
  * A sale's receipt for a network thermal printer (ESC/POS, modules/kitchen-orders.md §3 print queue): the same words
- * as the browser receipt (print/sales/[id]) — used phones carry "Used · IMEI · Grade · Margin scheme" under the line,
+ * as the browser receipt (print/doc/sale/[id]) — used phones carry "Used · IMEI · Grade · Margin scheme" under the line,
  * the GST breakup leaves the margin-scheme lines out (their tax is on the margin and not shown to the buyer), and the
  * margin-scheme declaration (MARGIN_SCHEME_NOTE, rule 32(5)) prints above the footer. Plain text; escpos.ts turns it
  * into printer bytes when the job is printed. A Saudi VAT business's receipt is titled "Simplified Tax Invoice" and

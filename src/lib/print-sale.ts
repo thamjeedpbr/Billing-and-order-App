@@ -1,5 +1,5 @@
 /**
- * Open a sale's print view (app/(print)/print/sales/[id]): POS bills as the 80 mm receipt in a narrow window, table-view
+ * Open a sale's print view (app/(print)/print/doc/[kind]/[id]): POS bills as the 80 mm receipt in a narrow window, table-view
  * invoices as an A4 page in a page-sized one. `format` forces one layout regardless of where the sale was made.
  */
 export type SalePrintFormat = "receipt" | "a4";
@@ -13,6 +13,6 @@ export const defaultPrintFormat = (sale: { subType?: string | null; tokenNo?: nu
  */
 export function openSalePrint(id: number, format: SalePrintFormat, force = false, autoClose = false): boolean {
   const q = [force ? `format=${format}` : "", autoClose ? "auto=1" : ""].filter(Boolean).join("&");
-  const url = `/print/sales/${id}${q ? `?${q}` : ""}`;
+  const url = `/print/doc/sale/${id}${q ? `?${q}` : ""}`;
   return window.open(url, "_blank", format === "a4" ? "width=940,height=1000" : "width=420,height=700") != null;
 }

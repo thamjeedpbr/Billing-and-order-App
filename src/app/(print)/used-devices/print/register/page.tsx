@@ -5,7 +5,7 @@ import { fmtDate } from "@/lib/format";
 import type { SP } from "@/components/crud/SimpleCrudPage";
 import { registerRange } from "@/components/used-devices/range";
 import { buyRegister } from "@/lib/services/used-devices";
-import { ReceiptAutoPrint } from "@/app/(print)/print/sales/[id]/print";
+import { ReceiptAutoPrint } from "@/components/print/auto-print";
 
 /** The buy register (KYC) on A4 landscape, for the monthly police record. */
 export default async function BuyRegisterPrint({ searchParams }: { searchParams: SP }) {

@@ -5,7 +5,7 @@ import { fmt } from "@/components/documents/money";
 import { fmtDate } from "@/lib/format";
 import { getDevice } from "@/lib/services/used-devices";
 import { deviceTypeOf, gradeLabel, questionsFor, specLine, usedDeviceSettings } from "@/lib/services/used-devices-config";
-import { ReceiptAutoPrint } from "@/app/(print)/print/sales/[id]/print";
+import { ReceiptAutoPrint } from "@/components/print/auto-print";
 import { businessCountry } from "@/lib/countries";
 import { showPhone } from "@/lib/phone-core";
 
