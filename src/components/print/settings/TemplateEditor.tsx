@@ -11,6 +11,10 @@ import type { DocKind, PrintDoc } from "@/lib/print/doc";
 import { COLUMN_KEYS, COLUMN_LABEL, SECTION_LABEL, resolveSettings, type ColumnKey, type SectionKey, type TemplateOverrides, type TemplateSettings } from "@/lib/print/settings";
 import { PLACEHOLDERS } from "@/lib/print/html";
 import { SortList, moveItem } from "./SortList";
+import { ArrangeProvider, moveKey } from "@/components/print/arrange";
+
+/** Where the QR goes, on a sample bill that has none (the real one is drawn from the bill's ZATCA / e-invoice data). */
+const QR_PLACEHOLDER = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect x="2" y="2" width="96" height="96" rx="4" fill="#f8fafc" stroke="#94a3b8" stroke-width="2" stroke-dasharray="6 4"/><g fill="#94a3b8"><rect x="12" y="12" width="22" height="22"/><rect x="66" y="12" width="22" height="22"/><rect x="12" y="66" width="22" height="22"/></g><text x="50" y="50" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="700" fill="#475569">QR</text><text x="50" y="64" text-anchor="middle" font-family="sans-serif" font-size="8" fill="#64748b">prints here</text></svg>`;
 import { restorePrintTemplateAction, savePrintTemplateAction } from "@/app/(app)/settings/print-templates/actions";
 
 type Version = { version: number; savedAt: string; by: string };
@@ -101,7 +105,20 @@ export function TemplateEditor({ id, baseKey, name: name0, version, settings, ve
     start(async () => { const r = await restorePrintTemplateAction({ id, version: v }); if (r.ok) { toast(`Now version ${r.data.version}`); router.refresh(); } else toast(r.error.message, "error"); });
   };
 
-  const doc: PrintDoc = { ...sample, kind };
+  // the sample bill may have no QR (no ZATCA / e-invoice): show where it would print, marked as a placeholder
+  const qrKind = s.qr.kind === "zatca" || s.qr.kind === "irn" ? s.qr.kind : sample.tax.zatca ? "zatca" : "irn";
+  const doc: PrintDoc = { ...sample, kind, qr: sample.qr ?? (s.qr.kind === "none" ? null : { kind: qrKind, svg: QR_PLACEHOLDER }) };
+
+  // drag and arrange on the preview itself (components/print/arrange.tsx)
+  const arrange = {
+    sectionLabel: (k: string) => SECTION_LABEL[k as SectionKey] ?? k,
+    moveSection: (from: string, to: string, after: boolean) => setLayout("order", moveKey(sections, from as SectionKey, to as SectionKey, after)),
+    hideSection: (k: string) => setLayout("hidden", toggleIn(s.layout.hidden, k)),
+    required: def.required ?? [],
+    moveColumn: (from: string, to: string, after: boolean) => setLayout("columns", moveKey(columns, from as ColumnKey, to as ColumnKey, after)),
+    hideColumn: (k: string) => toggleColumn(k as ColumnKey),
+    fixedColumns: columnItems.filter((c) => c.fixed).map((c) => c.key),
+  };
   const { Component } = def;
   const isA4 = def.paper === "a4";
 
@@ -296,9 +313,12 @@ export function TemplateEditor({ id, baseKey, name: name0, version, settings, ve
           <Button type="submit" form="tpl" disabled={busy || !dirty || !name.trim()} hotkey="Ctrl+S" data-hotkey="save">Save</Button>
         </div>
       )}>
-      <div className="flex justify-center overflow-auto bg-[#e5e7eb] p-4">
-        <div style={isA4 ? { zoom } : undefined} className={isA4 ? "" : "bg-white p-2 shadow"}>
-          <PrintPreview><Component doc={doc} s={s} /></PrintPreview>
+      <div className="bg-[#e5e7eb]">
+        <p className="px-4 pt-3 text-center text-[12.5px] text-ink-soft">Drag any part of the page, or a column heading, to move it. Point at it to hide it. Hidden parts come back under Layout.</p>
+        <div className="flex justify-center overflow-auto p-4">
+          <div style={isA4 ? { zoom } : undefined} className={isA4 ? "" : "bg-white p-2 shadow"}>
+            <PrintPreview><ArrangeProvider value={arrange}><Component doc={doc} s={s} /></ArrangeProvider></PrintPreview>
+          </div>
         </div>
       </div>
     </EditorLayout>
