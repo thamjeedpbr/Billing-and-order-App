@@ -8,9 +8,9 @@ import type { PrintDoc } from "@/lib/print/doc";
 import type { ShellHead } from "@/lib/print/shell";
 import type { TemplateSettings } from "@/lib/print/settings";
 import { ReceiptAutoPrint } from "@/components/print/auto-print";
-import { SellerBlock, a4Css } from "@/components/print/blocks/a4";
-import { ThermalSheet } from "@/components/print/blocks/thermal";
-import { heading, sellerNames } from "@/components/print/blocks/common";
+import { HtmlBlock, SellerBlock, a4Css, wideHeader } from "@/components/print/blocks/a4";
+import { ThermalHtml, ThermalSheet } from "@/components/print/blocks/thermal";
+import { customHtml, heading, sellerNames } from "@/components/print/blocks/common";
 
 export type ShellMeta = Array<[string, ReactNode] | false | null | undefined>;
 
@@ -31,44 +31,49 @@ export function PrintShell({ head, s, paper, title, meta = [], children, footer 
   const h = title ? { en: title.en, ar: title.ar === undefined ? h0.ar : title.ar } : h0;
   const rows = meta.filter((m): m is [string, ReactNode] => !!m);
   const text = s.footer.text;
+  const footHtml = footer && !!customHtml(doc, s, "footer");
   if (paper === "thermal") {
     const n = sellerNames(doc, s);
     const sl = head.seller;
     return (
       <ThermalSheet s={s} autoClose={autoClose}>
         {extraCss && <style>{extraCss}</style>}
-        <div className="c b" style={{ fontSize: 15 }}>{n.en}</div>
-        {n.ar && <div className="c b ar">{n.ar}</div>}
-        {sl.thermalLine && <div className="c">{sl.thermalLine}</div>}
-        {s.header.lines.map((l, i) => <div key={i} className="c">{l}</div>)}
-        {s.header.showTaxNo && sl.taxNumber && <div className="c">{sl.taxLabel}: {sl.taxNumber}</div>}
+        {s.header.mode === "html" && customHtml(doc, s, "header") ? <ThermalHtml doc={doc} s={s} which="header" /> : (<>
+          <div className="c b" style={{ fontSize: 15 }}>{n.en}</div>
+          {n.ar && <div className="c b ar">{n.ar}</div>}
+          {sl.thermalLine && <div className="c">{sl.thermalLine}</div>}
+          {s.header.lines.map((l, i) => <div key={i} className="c">{l}</div>)}
+          {s.header.showTaxNo && sl.taxNumber && <div className="c">{sl.taxLabel}: {sl.taxNumber}</div>}
+        </>)}
         <hr />
         <div className="c b" style={{ fontSize: 14 }}>{h.en}{h.ar ? ` · ${h.ar}` : ""}</div>
         {rows.length > 0 && <table><tbody>{rows.map(([k, v]) => <tr key={k}><td>{k}</td><td className="r b">{v}</td></tr>)}</tbody></table>}
         <hr />
         {children}
-        {footer && text && <><hr /><div className="c" style={{ whiteSpace: "pre-wrap" }}>{text}</div></>}
+        {footHtml ? <><hr /><ThermalHtml doc={doc} s={s} which="footer" /></> : footer && text && <><hr /><div className="c" style={{ whiteSpace: "pre-wrap" }}>{text}</div></>}
         {switchHref && <div className="no-print c mt-2"><a className="rounded border px-3 py-1 text-[12px]" href={switchHref.href}>{switchHref.label}</a></div>}
       </ThermalSheet>
     );
   }
   return (
-    <div className={`a4 relative mx-auto bg-white ${className} leading-snug text-[#111827] shadow-[0_4px_24px_rgba(0,0,0,.12)] print:shadow-none`}>
+    <div className="tpl">
+    <div className={`a4 relative mx-auto bg-white ${className} leading-snug shadow-[0_4px_24px_rgba(0,0,0,.12)] print:shadow-none`}>
       <style>{a4Css(s) + extraCss}</style>
-      <header className="flex items-start justify-between gap-6 border-b-2 border-[var(--accent)] pb-3">
+      <header className={wideHeader(doc, s) ? "border-b-2 border-[var(--accent)] pb-3" : "flex items-start justify-between gap-6 border-b-2 border-[var(--accent)] pb-3"}>
         <SellerBlock doc={doc} s={s} />
-        <div className="shrink-0 text-right">
+        <div className={wideHeader(doc, s) ? "mt-3 text-right" : "shrink-0 text-right"}>
           <div className="text-[1.55em] font-bold uppercase tracking-[.08em] text-[var(--accent)]">{h.en}</div>
           {h.ar && <div className="ar text-[1.3em] font-bold">{h.ar}</div>}
           {rows.length > 0 && <table className="ml-auto mt-2 !w-auto"><tbody>{rows.map(([k, v]) => <tr key={k}><td className="muted pr-3">{k}</td><td className="r font-semibold">{v}</td></tr>)}</tbody></table>}
         </div>
       </header>
       <div className="pt-3">{children}</div>
-      {footer && text && <div className="muted mt-6 whitespace-pre-wrap border-t border-[#e5e7eb] pt-2 text-center">{text}</div>}
+      {footHtml ? <div className="mt-6"><HtmlBlock doc={doc} s={s} which="footer" /></div> : footer && text && <div className="muted mt-6 whitespace-pre-wrap border-t border-[var(--line-soft)] pt-2 text-center">{text}</div>}
       <div className="no-print absolute -bottom-12 left-0 right-0">
         {switchHref && <div className="flex justify-center"><a className="rounded border px-3 py-1 text-[12px]" href={switchHref.href}>{switchHref.label}</a></div>}
         <ReceiptAutoPrint kind="document" autoClose={autoClose} auto={autoPrint} />
       </div>
+    </div>
     </div>
   );
 }

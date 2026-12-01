@@ -5,16 +5,16 @@
  */
 import type { ComponentType } from "react";
 import type { DocKind, Paper } from "@/lib/print/doc";
-import type { Lock, TemplateDefaults } from "@/lib/print/settings";
+import type { Lock, SectionKey, TemplateDefaults } from "@/lib/print/settings";
 import type { TemplateProps } from "./page";
-import { A4Standard } from "./a4-standard";
-import { A4Saudi } from "./a4-saudi";
-import { A4Uae } from "./a4-uae";
-import { A4India } from "./a4-india";
-import { A4Minimal } from "./a4-minimal";
-import { T80Standard } from "./t80-standard";
-import { T80Saudi } from "./t80-saudi";
-import { T80India } from "./t80-india";
+import { A4Standard, A4_STANDARD_SECTIONS } from "./a4-standard";
+import { A4Saudi, A4_SAUDI_REQUIRED, A4_SAUDI_SECTIONS } from "./a4-saudi";
+import { A4Uae, A4_UAE_REQUIRED, A4_UAE_SECTIONS } from "./a4-uae";
+import { A4India, A4_INDIA_REQUIRED, A4_INDIA_SECTIONS } from "./a4-india";
+import { A4Minimal, A4_MINIMAL_SECTIONS } from "./a4-minimal";
+import { T80Standard, T80_STANDARD_SECTIONS } from "./t80-standard";
+import { T80Saudi, T80_SAUDI_REQUIRED, T80_SAUDI_SECTIONS } from "./t80-saudi";
+import { T80India, T80_INDIA_SECTIONS } from "./t80-india";
 
 /** Kinds that carry lines and totals (invoices, notes, orders) — the templates here print these. */
 export const COMMERCIAL_KINDS: DocKind[] = ["sale_invoice", "pos_bill", "credit_note", "debit_note", "quotation", "sales_order", "delivery_note", "purchase_order", "goods_received", "purchase_return"];
@@ -29,11 +29,15 @@ export type TemplateDef = {
   kinds: DocKind[];
   defaults: TemplateDefaults;
   locks: Lock[];
+  /** its sections in its own order: what Layout lets the company drag and hide */
+  sections: readonly SectionKey[];
+  /** sections the country needs: they print even when hidden */
+  required?: readonly SectionKey[];
   Component: ComponentType<TemplateProps>;
 };
 
 export const TEMPLATES = {
-  "a4.standard": { name: "Standard", description: "Clean A4 for any country and document; QR bottom-left.", paper: "a4", kinds: COMMERCIAL_KINDS, defaults: {}, locks: [], Component: A4Standard },
+  "a4.standard": { name: "Standard", description: "Clean A4 for any country and document; QR bottom-left.", paper: "a4", kinds: COMMERCIAL_KINDS, defaults: {}, locks: [], sections: A4_STANDARD_SECTIONS, Component: A4Standard },
   "a4.saudi": {
     name: "Saudi · boxed bilingual", description: "ZATCA tax and simplified invoice, credit and debit note; every field boxed in English and Arabic.", paper: "a4", country: "SA",
     kinds: [...SALES_TAX, "quotation"],
@@ -43,6 +47,7 @@ export const TEMPLATES = {
       { key: "header.showTaxNo", value: true, reason: "ZATCA: the seller's VAT number is on every invoice" },
       { key: "qr.kind", value: "auto", reason: "ZATCA: the QR is required on every invoice and note" },
     ],
+    sections: A4_SAUDI_SECTIONS, required: A4_SAUDI_REQUIRED,
     Component: A4Saudi,
   },
   "a4.uae": {
@@ -52,6 +57,7 @@ export const TEMPLATES = {
       { key: "header.showTaxNo", value: true, reason: "FTA: a tax invoice shows the supplier's TRN" },
       { key: "columns.taxPerLine", value: true, reason: "FTA: VAT rate and amount on every line" },
     ],
+    sections: A4_UAE_SECTIONS, required: A4_UAE_REQUIRED,
     Component: A4Uae,
   },
   "a4.india": {
@@ -61,19 +67,21 @@ export const TEMPLATES = {
       { key: "columns.hsn", value: true, reason: "GST: HSN / SAC is required on a tax invoice" },
       { key: "party.showTaxNo", value: true, reason: "GST: the recipient's GSTIN when registered" },
     ],
+    sections: A4_INDIA_SECTIONS, required: A4_INDIA_REQUIRED,
     Component: A4India,
   },
-  "a4.minimal": { name: "Minimal · letterhead", description: "Your letterhead and light lines, for quotations, delivery notes and receipts.", paper: "a4", kinds: COMMERCIAL_KINDS, defaults: { columns: { taxPerLine: false }, totals: { taxSummary: false } }, locks: [], Component: A4Minimal },
-  "t80.standard": { name: "Standard 80 / 58 mm", description: "The counter bill; QR bottom-centre. Pick 58 mm under Style.", paper: "thermal", kinds: COMMERCIAL_KINDS, defaults: {}, locks: [], Component: T80Standard },
+  "a4.minimal": { name: "Minimal · letterhead", description: "Your letterhead and light lines, for quotations, delivery notes and receipts.", paper: "a4", kinds: COMMERCIAL_KINDS, defaults: { columns: { taxPerLine: false }, totals: { taxSummary: false } }, locks: [], sections: A4_MINIMAL_SECTIONS, Component: A4Minimal },
+  "t80.standard": { name: "Standard 80 / 58 mm", description: "The counter bill; QR bottom-centre. Pick 58 mm under Style.", paper: "thermal", kinds: COMMERCIAL_KINDS, defaults: { style: { font: "mono" } }, locks: [], sections: T80_STANDARD_SECTIONS, Component: T80Standard },
   "t80.saudi": {
     name: "Saudi 80 mm · boxed", description: "Simplified tax invoice / credit note, bilingual boxes, large QR.", paper: "thermal", country: "SA",
-    kinds: SALES_TAX, defaults: { style: { language: "bilingual" } },
+    kinds: SALES_TAX, defaults: { style: { language: "bilingual", font: "mono" } }, sections: T80_SAUDI_SECTIONS, required: T80_SAUDI_REQUIRED,
     locks: [{ key: "qr.kind", value: "auto", reason: "ZATCA: the QR is required on every simplified invoice" }],
     Component: T80Saudi,
   },
   "t80.india": {
     name: "India GST 80 mm", description: "HSN per line, CGST / SGST summary, Bill of supply when no GST.", paper: "thermal", country: "IN",
-    kinds: COMMERCIAL_KINDS, defaults: {}, locks: [{ key: "columns.hsn", value: true, reason: "GST: HSN / SAC on a tax invoice" }],
+    kinds: COMMERCIAL_KINDS, defaults: { style: { font: "mono" } }, locks: [{ key: "columns.hsn", value: true, reason: "GST: HSN / SAC on a tax invoice" }],
+    sections: T80_INDIA_SECTIONS, required: ["title"],
     Component: T80India,
   },
 } as const satisfies Record<string, TemplateDef>;

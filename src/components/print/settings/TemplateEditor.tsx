@@ -6,13 +6,21 @@ import { EditorLayout, SideMore } from "@/components/ui/EditorLayout";
 import { toast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/useConfirm";
 import { PrintPreview } from "@/components/print/auto-print";
-import { TEMPLATES, type TemplateKey } from "@/components/print/templates";
+import { templateDef, type TemplateKey } from "@/components/print/templates";
 import type { DocKind, PrintDoc } from "@/lib/print/doc";
-import { resolveSettings, type TemplateOverrides, type TemplateSettings } from "@/lib/print/settings";
+import { COLUMN_KEYS, COLUMN_LABEL, SECTION_LABEL, resolveSettings, type ColumnKey, type SectionKey, type TemplateOverrides, type TemplateSettings } from "@/lib/print/settings";
+import { PLACEHOLDERS } from "@/lib/print/html";
+import { SortList, moveItem } from "./SortList";
 import { restorePrintTemplateAction, savePrintTemplateAction } from "@/app/(app)/settings/print-templates/actions";
 
 type Version = { version: number; savedAt: string; by: string };
-type Sec = Exclude<keyof TemplateSettings, "headings" | "labels" | "dateFormat">;
+type Sec = Exclude<keyof TemplateSettings, "headings" | "labels" | "dateFormat" | "layout">;
+type Layout = TemplateSettings["layout"];
+
+/** Column visibility that is a template switch (columns.*), not a Layout hide. */
+const COLUMN_SWITCH: Partial<Record<ColumnKey, keyof TemplateSettings["columns"]>> = { sku: "sku", hsn: "hsn", discount: "discount", tax: "taxPerLine" };
+const ALWAYS_COLUMNS: ColumnKey[] = ["item", "qty", "amount"];
+const inOrder = <K extends string>(own: readonly K[], picked: readonly string[]): K[] => [...new Set([...(picked.filter((k) => (own as readonly string[]).includes(k)) as K[]), ...own])];
 
 const KIND_LABEL: Partial<Record<DocKind, string>> = {
   sale_invoice: "Sales invoice", pos_bill: "POS bill", credit_note: "Credit note", debit_note: "Debit note", quotation: "Quotation", sales_order: "Sales order",
@@ -35,7 +43,7 @@ export function TemplateEditor({ id, baseKey, name: name0, version, settings, ve
   const router = useRouter();
   const [busy, start] = useTransition();
   const { ask: confirm, confirmDialog } = useConfirm();
-  const def = TEMPLATES[baseKey];
+  const def = templateDef(baseKey);
   const [name, setName] = useState(name0);
   const [o, setO] = useState<TemplateOverrides>(settings);
   const [kind, setKind] = useState<DocKind>(def.kinds.includes(sample.kind) ? sample.kind : def.kinds[0]!);
@@ -53,6 +61,34 @@ export function TemplateEditor({ id, baseKey, name: name0, version, settings, ve
     if (!next.en && !next.ar) delete h[k]; else h[k] = { en: next.en, ...(next.ar ? { ar: next.ar } : {}) };
     return { ...p, headings: h };
   });
+  const setLayout = <K extends keyof Layout>(key: K, value: Layout[K]) => setO((p) => ({ ...p, layout: { ...p.layout, [key]: value } }));
+  const toggleIn = <K extends string>(list: readonly K[], k: K) => (list.includes(k) ? list.filter((x) => x !== k) : [...list, k]);
+
+  // Layout: the template's sections and the items table's columns, in the company's order
+  const sections = inOrder<SectionKey>(def.sections, s.layout.order);
+  const sectionItems = sections.map((k) => ({ key: k, label: SECTION_LABEL[k], shown: !s.layout.hidden.includes(k), fixed: def.required?.includes(k) ? "Always printed: the country needs it on this document" : undefined }));
+  const ownColumns: readonly ColumnKey[] = def.paper === "thermal" ? ["item", "qty", "rate", "amount"] : baseKey === "a4.saudi" ? COLUMN_KEYS.filter((k) => k !== "sku" && k !== "hsn") : COLUMN_KEYS;
+  const columns = inOrder<ColumnKey>(ownColumns, s.layout.columns);
+  const columnItems = columns.map((k) => {
+    const sw = COLUMN_SWITCH[k];
+    const lock = sw ? locked(`columns.${sw}`) : undefined;
+    const zatca = baseKey === "a4.saudi" && (k === "tax" || k === "taxable") ? "ZATCA: VAT columns on a tax invoice" : undefined;
+    return {
+      key: k, label: COLUMN_LABEL[k],
+      shown: sw ? Boolean(s.columns[sw]) : !s.layout.hiddenColumns.includes(k),
+      fixed: ALWAYS_COLUMNS.includes(k) ? "Always printed" : lock ?? zatca,
+    };
+  });
+  const toggleColumn = (k: ColumnKey) => {
+    const sw = COLUMN_SWITCH[k];
+    if (sw) set("columns", sw, !s.columns[sw]);
+    else setLayout("hiddenColumns", toggleIn(s.layout.hiddenColumns, k));
+  };
+  const insertTag = (which: "header" | "footer", tag: string) => {
+    const cur = (which === "header" ? s.header.html : s.footer.html) ?? "";
+    set(which, "html", `${cur}{{${tag}}}`);
+  };
+
   const setLabel = (k: string, v: string) => setO((p) => { const l = { ...(p.labels ?? {}) }; if (v) l[k] = v; else delete l[k]; return { ...p, labels: l }; });
 
   const save = () => start(async () => {
@@ -96,16 +132,20 @@ export function TemplateEditor({ id, baseKey, name: name0, version, settings, ve
             <Field label="Template name" required><Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} /></Field>
           </section>
 
-          <SideMore title="Header" summary={s.header.mode === "letterhead" ? "Letterhead image" : `Logo · ${s.header.lines.length} extra line(s)`} defaultOpen>
+          <SideMore title="Header" summary={s.header.mode === "letterhead" ? "Letterhead image" : s.header.mode === "html" ? "My own HTML" : `Logo · ${s.header.lines.length} extra line(s)`} defaultOpen>
             <Field label="Top of the page">
-              <Select value={s.header.mode} onChange={(e) => set("header", "mode", e.target.value as "logo" | "letterhead")}>
+              <Select value={s.header.mode} onChange={(e) => set("header", "mode", e.target.value as TemplateSettings["header"]["mode"])}>
                 <option value="logo">Logo, name and address</option>
                 <option value="letterhead">My letterhead image</option>
+                <option value="html">My own HTML</option>
               </Select>
             </Field>
-            {s.header.mode === "letterhead"
-              ? <Field label="Letterhead image link" hint="A wide image, about 2100 × 380 px"><Input value={s.header.letterheadUrl ?? ""} onChange={(e) => set("header", "letterheadUrl", e.target.value)} placeholder="https://…" /></Field>
-              : <Field label="Logo link" hint="Empty = the business logo"><Input value={s.header.logoUrl ?? ""} onChange={(e) => set("header", "logoUrl", e.target.value)} placeholder="https://…" /></Field>}
+            {s.header.mode === "letterhead" && <Field label="Letterhead image link" hint="A wide image, about 2100 × 380 px"><Input value={s.header.letterheadUrl ?? ""} onChange={(e) => set("header", "letterheadUrl", e.target.value)} placeholder="https://…" /></Field>}
+            {s.header.mode === "html" && (
+              <HtmlField value={s.header.html ?? ""} onChange={(v) => set("header", "html", v)} onTag={(t) => insertTag("header", t)}
+                hint="Your header as HTML: tables, images (https links), inline styles. Scripts and forms are removed." />
+            )}
+            {s.header.mode !== "letterhead" && <Field label="Logo link" hint={s.header.mode === "html" ? "Used by {{logo}}. Empty = the business logo" : "Empty = the business logo"}><Input value={s.header.logoUrl ?? ""} onChange={(e) => set("header", "logoUrl", e.target.value)} placeholder="https://…" /></Field>}
             <Field label="Name printed (English)" hint="Empty = the business name"><Input value={s.header.nameEn ?? ""} onChange={(e) => set("header", "nameEn", e.target.value)} maxLength={120} /></Field>
             <Field label="Name printed (Arabic)"><Input dir="rtl" value={s.header.nameAr ?? ""} onChange={(e) => set("header", "nameAr", e.target.value)} maxLength={120} /></Field>
             <Field label="Extra lines under the name" hint="One per line, up to 5 — a slogan, licence no., second address">
@@ -142,13 +182,21 @@ export function TemplateEditor({ id, baseKey, name: name0, version, settings, ve
             {check("party", "nationalAddress", "Saudi national address (building, district…)")}
           </SideMore>
 
-          <SideMore title="Columns" summary="Which columns the items table has">
-            {check("columns", "sku", "SKU / code")}
-            {check("columns", "hsn", "HSN / SAC")}
-            {check("columns", "discount", "Discount")}
+          <SideMore title="Layout" summary={`${sectionItems.filter((i) => i.shown).length} sections · ${columnItems.filter((i) => i.shown).length} columns`} defaultOpen>
+            <p className="text-[12.5px] text-ink-soft">Drag a row by ⠿ (or use ↑ ↓) to change the order on the page. Hide what you don&apos;t want printed.</p>
+            <div className="text-[13px] font-semibold">Page sections</div>
+            <SortList label="Page sections" items={sectionItems}
+              onMove={(a, b) => setLayout("order", moveItem(sections, a, b))}
+              onToggle={(k) => setLayout("hidden", toggleIn(s.layout.hidden, k as SectionKey))} />
+            <div className="mt-2 text-[13px] font-semibold">Items table columns</div>
+            <SortList label="Items table columns" items={columnItems}
+              onMove={(a, b) => setLayout("columns", moveItem(columns, a, b))}
+              onToggle={(k) => toggleColumn(k as ColumnKey)} />
             {check("columns", "serial", "Serial / IMEI under the item")}
-            {check("columns", "unitPriceIncl", "Unit price including tax")}
-            {check("columns", "taxPerLine", "Tax rate and amount per line")}
+            {isA4 && check("columns", "unitPriceIncl", "Unit price including tax")}
+            {(s.layout.order.length > 0 || s.layout.hidden.length > 0 || s.layout.columns.length > 0 || s.layout.hiddenColumns.length > 0) && (
+              <Button type="button" variant="ghost" onClick={() => setO((p) => ({ ...p, layout: { order: [], hidden: [], columns: [], hiddenColumns: [] } }))}>Back to the template&apos;s order</Button>
+            )}
           </SideMore>
 
           <SideMore title="Totals and words" summary={`Words: ${s.totals.words}`}>
@@ -161,10 +209,12 @@ export function TemplateEditor({ id, baseKey, name: name0, version, settings, ve
             {check("totals", "showPaidAndDue", "Show paid and balance due")}
           </SideMore>
 
-          <SideMore title="Footer" summary={[s.footer.terms && "terms", s.footer.bank && "bank", s.footer.signature && "signature"].filter(Boolean).join(" · ") || "Nothing extra"}>
+          <SideMore title="Footer" summary={[s.footer.html && "HTML", s.footer.terms && "terms", s.footer.bank && "bank", s.footer.signature && "signature"].filter(Boolean).join(" · ") || "Nothing extra"}>
             <Field label="Terms and conditions"><Textarea rows={4} value={s.footer.terms ?? ""} onChange={(e) => set("footer", "terms", e.target.value)} maxLength={2000} /></Field>
             <Field label="Bank details"><Textarea rows={3} value={s.footer.bank ?? ""} onChange={(e) => set("footer", "bank", e.target.value)} maxLength={500} /></Field>
             <Field label="Footer text" hint="Empty = the business's invoice footer"><Textarea rows={2} value={s.footer.text ?? ""} onChange={(e) => set("footer", "text", e.target.value)} maxLength={500} /></Field>
+            <HtmlField label="Footer HTML" value={s.footer.html ?? ""} onChange={(v) => set("footer", "html", v)} onTag={(t) => insertTag("footer", t)}
+              hint="Optional. When filled, it prints at the bottom in place of the footer text." />
             {check("footer", "signature", "Signature line")}
             {check("footer", "stamp", "Room for a stamp")}
           </SideMore>
@@ -184,13 +234,24 @@ export function TemplateEditor({ id, baseKey, name: name0, version, settings, ve
             </Field>
           </SideMore>
 
-          <SideMore title="Style" summary={`${s.style.accent} · ${s.style.density}${isA4 ? "" : ` · ${s.style.width} mm`}`}>
-            <Field label="Colour">
-              <div className="flex items-center gap-2">
-                <input type="color" aria-label="Colour" value={s.style.accent} onChange={(e) => set("style", "accent", e.target.value)} className="h-[38px] w-14 rounded border border-line" />
-                <Input value={s.style.accent} onChange={(e) => /^#[0-9a-fA-F]{0,6}$/.test(e.target.value) && set("style", "accent", e.target.value)} className="w-28 font-mono" />
-              </div>
+          <SideMore title="Style" summary={`${s.style.accent} · ${s.style.font} · ${s.style.density}${isA4 ? "" : ` · ${s.style.width} mm`}${s.style.css ? " · own CSS" : ""}`}>
+            {isA4 && (<>
+              <Colour label="Main colour" hint="Heading, lines under the header, grand total" value={s.style.accent} onChange={(v) => set("style", "accent", v)} />
+              <Colour label="Text" value={s.style.ink} onChange={(v) => set("style", "ink", v)} />
+              <Colour label="Light text" value={s.style.muted} onChange={(v) => set("style", "muted", v)} />
+              <Colour label="Lines and borders" value={s.style.line} onChange={(v) => set("style", "line", v)} />
+              <Colour label="Table heading background" value={s.style.headBg} onChange={(v) => set("style", "headBg", v)} />
+            </>)}
+            <Field label="Font">
+              <Select value={s.style.font} onChange={(e) => set("style", "font", e.target.value as TemplateSettings["style"]["font"])}>
+                <option value="sans">Sans (clean)</option><option value="serif">Serif (classic)</option><option value="mono">Monospace (receipt)</option><option value="condensed">Condensed (narrow)</option>
+              </Select>
             </Field>
+            {isA4 && (
+              <Field label="Page margin" hint="Millimetres, 4–30">
+                <Input type="number" min={4} max={30} value={s.style.margin} onChange={(e) => { const v = Math.round(Number(e.target.value)); if (v >= 4 && v <= 30) set("style", "margin", v); }} className="w-28" />
+              </Field>
+            )}
             <Field label="Text size">
               <Select value={s.style.density} onChange={(e) => set("style", "density", e.target.value as TemplateSettings["style"]["density"])}>
                 <option value="compact">Compact</option><option value="normal">Normal</option><option value="large">Large</option>
@@ -208,6 +269,11 @@ export function TemplateEditor({ id, baseKey, name: name0, version, settings, ve
                 </Select>
               </Field>
             )}
+          </SideMore>
+
+          <SideMore title="Custom CSS" summary={s.style.css ? `${s.style.css.split("\n").length} line(s)` : "None"}>
+            <p className="text-[12.5px] text-ink-soft">For anything the settings above don&apos;t cover. Rules apply only inside the printed page, e.g. <code>.items th {"{"} background: #fde68a; {"}"}</code> or <code>.a4 {"{"} font-size: 13px; {"}"}</code>. Imports and scripts are removed.</p>
+            <Textarea rows={8} value={s.style.css ?? ""} onChange={(e) => set("style", "css", e.target.value)} maxLength={20000} className="font-mono text-[12px]" spellCheck={false} />
           </SideMore>
 
           <SideMore title="Versions" summary={`${versions.length} kept`}>
@@ -236,5 +302,35 @@ export function TemplateEditor({ id, baseKey, name: name0, version, settings, ve
         </div>
       </div>
     </EditorLayout>
+  );
+}
+
+/** A colour picker with its hex code. */
+function Colour({ label, hint, value, onChange }: { label: string; hint?: string; value: string; onChange: (v: string) => void }) {
+  const [text, setText] = useState(value);
+  return (
+    <Field label={label} hint={hint}>
+      <div className="flex items-center gap-2">
+        <input type="color" aria-label={label} value={value} onChange={(e) => { onChange(e.target.value); setText(e.target.value); }} className="h-[38px] w-14 rounded border border-line" />
+        <Input aria-label={`${label} code`} value={text} onChange={(e) => { const v = e.target.value; if (/^#[0-9a-fA-F]{0,6}$/.test(v)) { setText(v); if (v.length === 7) onChange(v); } }} className="w-28 font-mono" />
+      </div>
+    </Field>
+  );
+}
+
+/** The company's HTML (header / footer) with the fill-in fields it may use. */
+function HtmlField({ label = "Header HTML", hint, value, onChange, onTag }: { label?: string; hint: string; value: string; onChange: (v: string) => void; onTag: (tag: string) => void }) {
+  return (
+    <Field label={label} hint={hint}>
+      <div className="flex flex-col gap-1.5">
+        <Textarea rows={8} value={value} onChange={(e) => onChange(e.target.value)} maxLength={60000} spellCheck={false} className="font-mono text-[12px]"
+          placeholder={'<table style="width:100%"><tr>\n  <td><img src="{{logo}}" style="height:60px"></td>\n  <td style="text-align:right"><b>{{name}}</b><br>{{address}}<br>{{tax_label}}: {{tax_no}}</td>\n</tr></table>'} />
+        <div className="flex flex-wrap gap-1">
+          {PLACEHOLDERS.map(([k, what]) => (
+            <button key={k} type="button" title={what} onClick={() => onTag(k)} className="rounded border border-line px-1.5 py-0.5 font-mono text-[11.5px] text-ink-soft hover:bg-line-soft">{`{{${k}}}`}</button>
+          ))}
+        </div>
+      </div>
+    </Field>
   );
 }

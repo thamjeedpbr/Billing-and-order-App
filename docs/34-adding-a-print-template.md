@@ -33,6 +33,10 @@ does not need to be in the design as fixed text — it comes from the template s
      `wordsOf(doc, s)`, `sellerNames(doc, s)` (`blocks/common.ts`). No sums in the template — totals come ready in
      `doc.totals`. No hard-coded currency, tax word ("GST", "VAT"), date format or time zone.
    - Arabic text: class `ar` (right-to-left font). Arabic labels: the `AR` map in `blocks/common.ts` (add new ones there).
+   - **Sections (drag and drop):** build the page as `<Sections s={s} order={MY_SECTIONS} required={…} parts={{ header: …, party: …, items: …, … }} />` (`blocks/a4.tsx`). Export `MY_SECTIONS` with the keys from `SECTION_KEYS` (`lib/print/settings.ts`) in the template's own order, and the ones the country needs as `MY_REQUIRED`. Each part brings its own spacing (`mt-*`, a leading `<hr />` on thermal) so it still looks right when moved. Use `TermsBlock`, `SignatureBlock`, `FooterBlock` (A4) / `ThermalFooter` (thermal) so the company's footer HTML works.
+   - **Header:** `SellerBlock` already handles logo, letterhead and the company's HTML. If you draw your own header, check `wideHeader(doc, s)` / `s.header.mode === "html"` and show `<HtmlBlock which="header">` (thermal: `<ThermalHtml>`).
+   - **Items table:** `ItemsTable` follows the company's column order. A table of your own: describe the columns as `Col[]` and draw them with `<ColumnTable>`, so dragging columns works there too (as `a4-saudi.tsx` does).
+   - **Colours:** use `var(--accent)`, `var(--ink)`, `var(--muted)`, `var(--line)`, `var(--line-soft)` and `var(--head)`, never fixed greys, so the company's Style colours apply.
    - Keep: the QR at the bottom; `doc.flags.noPrices` (delivery note) — the A4 blocks already handle it; the
      cancelled / draft stamp (`A4Sheet` adds it).
 3. **Register it** in `src/components/print/templates/index.ts` → `TEMPLATES`:
@@ -42,6 +46,7 @@ does not need to be in the design as fixed text — it comes from the template s
      kinds: COMMERCIAL_KINDS,            // or the list it supports
      defaults: { style: { language: "bilingual" } },   // its own defaults over BASE_SETTINGS
      locks: [{ key: "party.showTaxNo", value: true, reason: "Why the law needs it" }],
+     sections: A4_QATAR_SECTIONS, required: A4_QATAR_REQUIRED,   // Layout: what can be dragged / hidden
      Component: A4Qatar,
    },
    ```

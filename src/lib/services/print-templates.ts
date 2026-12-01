@@ -6,6 +6,7 @@ import { AppError } from "@/lib/errors";
 import type { Session } from "@/lib/auth/session";
 import type { Tx } from "./stock";
 import type { DocKind, Paper } from "@/lib/print/doc";
+import { sanitizeCss, sanitizeHtml } from "@/lib/print/html";
 import { resolveSettings, templateOverridesSchema, type Lock, type TemplateOverrides, type TemplateSettings } from "@/lib/print/settings";
 import { COMMERCIAL_KINDS, TEMPLATES, countryPack, isTemplateKey, templateDef, usable, type TemplateKey } from "@/components/print/templates";
 import { taxWords } from "@/lib/tax-system";
@@ -205,6 +206,15 @@ function withoutLocks(o: TemplateOverrides, locks: readonly Lock[]): TemplateOve
   return out as TemplateOverrides;
 }
 
+/** The company's own HTML and CSS, cleaned before it is stored (it is cleaned again when it prints). */
+function cleanCustom(o: TemplateOverrides): TemplateOverrides {
+  const out = structuredClone(o);
+  if (out.header?.html !== undefined) out.header.html = sanitizeHtml(out.header.html);
+  if (out.footer?.html !== undefined) out.footer.html = sanitizeHtml(out.footer.html);
+  if (out.style?.css !== undefined) out.style.css = sanitizeCss(out.style.css);
+  return out;
+}
+
 export const newTemplateSchema = z.object({ baseKey: z.string().refine(isTemplateKey, "Pick a template"), name: z.string().trim().min(1, "Name it").max(80), fromId: z.coerce.number().int().positive().optional() });
 
 export async function createCompanyTemplate(tx: Tx, session: Session, input: z.infer<typeof newTemplateSchema>) {
@@ -229,7 +239,7 @@ export async function saveCompanyTemplate(tx: Tx, session: Session, input: z.inf
   const [t] = await tx.select().from(s.printTemplates).where(and(eq(s.printTemplates.id, input.id), eq(s.printTemplates.businessId, bid), isNull(s.printTemplates.deletedAt))).for("update");
   if (!t || !isTemplateKey(t.baseKey)) throw new AppError("Template not found");
   if (t.version !== input.version) throw new AppError("Someone saved this template meanwhile — reload to see their changes");
-  const settings = withoutLocks(input.settings, TEMPLATES[t.baseKey as TemplateKey].locks);
+  const settings = cleanCustom(withoutLocks(input.settings, TEMPLATES[t.baseKey as TemplateKey].locks));
   const version = t.version + 1;
   await tx.update(s.printTemplates).set({ name: input.name, settings, version, updatedAt: new Date() }).where(eq(s.printTemplates.id, t.id));
   await tx.insert(s.printTemplateVersions).values({ businessId: bid, templateId: t.id, version, settings, savedBy: session.user.id });
