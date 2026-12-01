@@ -7,7 +7,10 @@ import { publicShop } from "@/lib/services/public-docs";
 import { repairSettings, warrantyStateText } from "@/lib/services/repair-settings";
 import { fmt } from "@/components/documents/money";
 import { fmtDate, fmtDateTime } from "@/lib/format";
-import { ReceiptAutoPrint } from "@/components/print/auto-print";
+import { printShell } from "@/lib/print/shell";
+import { PrintShell } from "@/components/print/templates/shell";
+
+const RC_CSS = `.rc td { padding: 2px 4px; vertical-align: top } .rc { width: 100%; border-collapse: collapse } .rc th { text-align: left; border-bottom: 1px solid #000; padding: 2px 4px }`;
 import { deviceName } from "@/components/repairs/status";
 import { businessCountry } from "@/lib/countries";
 import { showPhone } from "@/lib/phone-core";
@@ -36,6 +39,7 @@ export default async function RepairReceipt({ params, searchParams }: { params: 
   const h = await headers();
   const origin = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host") ?? ""}`;
   const thermal = format === "80";
+  const shell = await printShell(session, { kind: "repair_receipt", paper: thermal ? "thermal" : "a4", locationId: first.job.locationId });
   const qr = await QRCode.toString(`${origin}/t/${first.job.publicToken}`, { type: "svg", margin: 1, errorCorrectionLevel: "M" });
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date());
   const sum = (f: (j: (typeof jobs)[number]) => string | number) => jobs.reduce((a, j) => a + Number(f(j)), 0);
@@ -47,21 +51,9 @@ export default async function RepairReceipt({ params, searchParams }: { params: 
   const c = first.customer;
   const KIND = { advance: "Advance", payment: "Paid", refund: "Refunded" } as const;
   return (
-    <div className="mx-auto bg-white p-5 text-[13px] leading-snug text-black" style={{ width: thermal ? "72mm" : "190mm", padding: thermal ? "3mm" : undefined }}>
-      <style>{`@media print { @page { size: ${thermal ? "80mm auto" : "A4"}; margin: ${thermal ? "3mm" : "10mm"}; } body { background: #fff; } .no-print { display: none } } .rc td { padding: 2px 4px; vertical-align: top } .rc { width: 100%; border-collapse: collapse } .rc th { text-align: left; border-bottom: 1px solid #000; padding: 2px 4px }`}</style>
-      <div className={thermal ? "text-center" : "flex items-start justify-between gap-4"}>
-        <div>
-          <div className="text-[18px] font-bold">{shop?.name ?? b.name}</div>
-          {shop?.address && <div>{shop.address}</div>}
-          {shop?.mobile && <div>Phone {showPhone(shop.mobile, country)}</div>}
-        </div>
-        <div className={thermal ? "mt-2" : "text-right"}>
-          <div className="text-[16px] font-bold">DELIVERY RECEIPT</div>
-          <div className="text-[15px] font-bold">{jobs.length > 1 && first.job.batchNo ? `Batch ${first.job.batchNo}` : first.job.jobNo}</div>
-          {first.job.deliveredAt && <div>Delivered {fmtDateTime(first.job.deliveredAt, tz)}</div>}
-        </div>
-      </div>
-      <hr className="my-2 border-black" />
+    <PrintShell head={shell.head} s={shell.s} paper={thermal ? "thermal" : "a4"} extraCss={RC_CSS} title={{ en: "Delivery Receipt", ar: "إيصال تسليم" }}
+      meta={[["Job no.", jobs.length > 1 && first.job.batchNo ? `Batch ${first.job.batchNo}` : first.job.jobNo], first.job.deliveredAt && ["Delivered", fmtDateTime(first.job.deliveredAt, tz)]]}
+      switchHref={{ href: `?format=${thermal ? "a4" : "80"}${batch === "1" ? "&batch=1" : ""}`, label: thermal ? "A4" : "80 mm" }}>
       <div><b>Customer: </b>{c?.name}{c?.mobile ? ` · ${showPhone(c.mobile, country)}` : ""}</div>
       {jobs.map((j) => {
         const work = j.lines.filter((l) => l.kind === "labour");
@@ -116,11 +108,7 @@ export default async function RepairReceipt({ params, searchParams }: { params: 
           <div className="text-[10px]">Scan for your warranty card</div>
         </div>
       </div>
-      <div className="no-print mt-3 flex justify-center gap-2 text-[12px]">
-        <a className="rounded border px-3 py-1" href={`?format=${thermal ? "a4" : "80"}${batch === "1" ? "&batch=1" : ""}`}>{thermal ? "A4" : "80 mm"}</a>
-        {first.job.batchNo && batch !== "1" && <a className="rounded border px-3 py-1" href={`?batch=1${thermal ? "&format=80" : ""}`}>Whole batch</a>}
-      </div>
-      <ReceiptAutoPrint kind={thermal ? "receipt" : "document"} />
-    </div>
+      {first.job.batchNo && batch !== "1" && <div className="no-print mt-3 flex justify-center text-[12px]"><a className="rounded border px-3 py-1" href={`?batch=1${thermal ? "&format=80" : ""}`}>Whole batch</a></div>}
+    </PrintShell>
   );
 }

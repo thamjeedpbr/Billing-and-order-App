@@ -84,6 +84,8 @@ export type PrintTotals = {
   lineTax: string;
   lineDisc: string;
   lineAmount: string;
+  /** India: Σ CGST / SGST / IGST of the lines */
+  gst?: { cgst: string; sgst: string; igst: string } | null;
   /** true when a bill discount lowered the tax: taxable / tax charged are printed after the discount */
   afterDiscount: boolean;
   taxableCharged: string;
@@ -97,34 +99,51 @@ export type PrintTotals = {
   due: string;
 };
 
-export type PrintQr = { kind: "zatca" | "irn"; svg: string };
+export type PrintQr = { kind: "zatca" | "irn"; svg: string; /** the encoded text, for a printer that draws its own QR (ESC/POS) */ text?: string };
 
-export type SalePrintDoc = {
-  kind: "sale_invoice" | "pos_bill";
-  status: "final" | "cancelled";
+/** India GST split of a line or a summary row: CGST + SGST inside a state, IGST across states. */
+export type GstSplit = { cgst: string; sgst: string; igst: string };
+
+/**
+ * A commercial document as printed: invoice, POS bill, credit / debit note, quotation, order, delivery note, purchase
+ * order, goods received, purchase return. Dates are ISO (a timestamp, or yyyy-mm-dd for a whole day); the template
+ * formats them in `locale.timeZone` with its date format.
+ */
+export type PrintDoc = {
+  kind: DocKind;
+  status: "final" | "cancelled" | "draft";
   locale: PrintLocale;
   tax: TaxWords;
-  seller: PrintSeller;
-  /** the A4 heading: "Tax Invoice · فاتورة ضريبية" or "Invoice" (a thermal bill prints its own, if any) */
+  seller: PrintSeller & { crn?: string | null; otherIdLabel?: string | null; otherId?: string | null; stateLabel?: string | null };
+  /** the standard template's heading: "Tax Invoice · فاتورة ضريبية" or "Invoice"; country templates pick their own */
   title: string;
   number: string;
-  /** "01 Dec 2026" (A4) */
+  /** ISO timestamp of the document */
   date: string;
-  /** "01 Dec 2026, 10:42 am" (thermal) */
-  dateTime: string;
   dueDate?: string | null;
   reference?: string | null;
+  /** more rows for the details strip: "Original invoice" · "INV-12", "Valid till" · "2026-12-31", "Reason" · … */
+  refs: Array<{ label: string; labelAr?: string | null; value: string }>;
   tokenNo?: string | null;
   orderType?: string | null;
-  /** null = walk-in customer */
-  customer: PrintParty | null;
+  /** the other party (customer, or supplier on purchase documents); null = walk-in */
+  customer: (PrintParty & { stateLabel?: string | null }) | null;
+  /** "Bill to" / "Supplier" / "Deliver to" */
+  partyRole: string;
   branch?: string | null;
   preparedBy: string;
-  paymentStatus: "Paid" | "Partly paid" | "Unpaid" | "Cancelled";
-  lines: PrintLine[];
+  paymentStatus: "Paid" | "Partly paid" | "Unpaid" | "Cancelled" | null;
+  /** Saudi Arabia: standard (B2B, buyer has a VAT no.) or simplified (B2C) tax invoice — ZATCA's two kinds */
+  saudiKind?: "standard" | "simplified" | null;
+  /** India: "32-Kerala"; and whether the supply is across states (IGST) */
+  placeOfSupply?: string | null;
+  interState?: boolean;
+  lines: Array<PrintLine & Partial<GstSplit>>;
   totals: PrintTotals;
   /** tax breakup by component (margin-scheme lines left out) */
   taxSummary: Array<{ component: string; rate: number; amount: string }>;
+  /** India: per HSN and rate */
+  hsnSummary: Array<{ hsn: string; rate: number; taxable: string; tax: string } & GstSplit>;
   payments: Array<{ date: string; method: string; reference?: string | null; amount: string }>;
   words: string;
   /** Arabic tafqit — Arabic-speaking countries */
@@ -136,10 +155,15 @@ export type SalePrintDoc = {
   qr: PrintQr | null;
   /** Settings › Receipt footer (thermal) */
   footer?: string | null;
-  flags: { showHsn: boolean; showDisc: boolean; showTax: boolean };
+  flags: { showHsn: boolean; showDisc: boolean; showTax: boolean; /** delivery note: quantities only, no prices or totals */ noPrices?: boolean };
+  /** where it came from: the document id, its branch and its frozen print choice (documents.meta.print) */
+  source?: { id: number; locationId: number | null; frozen?: unknown };
 };
 
-export type PrintDoc = SalePrintDoc;
+/** @deprecated the P0 name */
+export type SalePrintDoc = PrintDoc;
+
+
 
 /** Countries whose invoices also print the amount in Arabic words. */
 export const ARABIC_WORDS_COUNTRIES = new Set(["SA", "AE", "QA", "OM", "KW", "BH", "EG"]);

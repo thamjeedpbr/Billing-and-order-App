@@ -19,6 +19,7 @@ const GROUPS: Array<{ title: string; icon: string; items: Item[] }> = [
   ]},
   { title: "Selling & printing", icon: "print", items: [
     { href: "/settings/printers", label: "Printers", perm: "printer.manage", desc: "Receipt, kitchen and label printers (network, USB)" },
+    { href: "/settings/print-templates", label: "Print templates", perm: "settings.print_templates", desc: "Invoice and bill layouts: pick one per document, edit the header, headings, footer and QR" },
     { href: "/settings/labels", label: "Labels", perm: "settings.labels", desc: "Barcode label sizes and templates, weighing-scale labels" },
     { href: "/settings/share-messages", label: "Share messages", perm: "settings.messages", desc: "WhatsApp text for sharing a bill, quotation or payment receipt" },
     { href: "/settings/messaging", label: "WhatsApp messaging", perm: "settings.whatsapp_api", desc: "Auto-messages for repair jobs and rentals" },

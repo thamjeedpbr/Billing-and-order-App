@@ -5,7 +5,8 @@
 import type { getSalesOrder } from "@/lib/services/sales-orders";
 import { fmtDateTime, money } from "@/lib/format";
 import { ReceiptAutoPrint } from "@/components/print/auto-print";
-import { T80_CSS } from "./t80-standard";
+import { thermalCss } from "@/components/print/blocks/thermal";
+import { BASE_SETTINGS } from "@/lib/print/settings";
 
 type Order = NonNullable<Awaited<ReturnType<typeof getSalesOrder>>>;
 
@@ -13,7 +14,7 @@ export function T80Token({ order, businessName, timeZone, autoClose = false }: {
   const due = Number(order.grandTotal) - Number(order.paidTotal);
   return (
     <div className="receipt mx-auto bg-white p-3 font-mono text-[12px] leading-tight text-black" style={{ width: "72mm" }}>
-      <style>{T80_CSS}</style>
+      <style>{thermalCss(BASE_SETTINGS)}</style>
       <div className="c b" style={{ fontSize: 15 }}>{businessName}</div>
       {order.location && <div className="c">{order.location.name}</div>}
       <hr />

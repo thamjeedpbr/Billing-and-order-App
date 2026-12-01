@@ -22,6 +22,7 @@ import { syncDocumentCommissions } from "./commissions";
 import { getAccountsForMethod } from "@/lib/payments/account-fit";
 import { agentModeOf } from "@/lib/commission-rules";
 import { assertNotWithZatca, zatcaPhase2On, zatcaSignTx } from "./zatca";
+import { freezePrintChoice } from "./print-templates";
 import { queueAspTx } from "./asp";
 import { logEvent } from "@/lib/db/log";
 import { assertMyLocation, assertAccountsMine } from "@/lib/auth/locations";
@@ -565,6 +566,8 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opt
     await syncDocumentCommissions(tx, session, docId);
     // Saudi Arabia, ZATCA Phase 2: signed into the EGS chain now (the bill prints the Phase 2 QR); a job reports / clears it
     if (zatcaPhase2On(session.business) && !opts.unnumbered) await zatcaSignTx(tx, bid, docId, session.user.id);
+    // docs/33 §4.2: the print template versions this bill prints with, frozen now (a later edit never changes it)
+    await freezePrintChoice(tx, bid, docId, input.locationId ?? null);
     // UAE: a B2B bill goes to the business's ASP as PINT AE (a job; nothing waits on the network here)
     if (!opts.unnumbered) await queueAspTx(tx, session.business, docId);
     // docs/30 §3: ask for feedback — a used device sold gets its own request, an ordinary bill the "Any bill" one

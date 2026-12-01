@@ -4,6 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { SalePrintDoc } from "@/lib/print/doc";
 import type { TaxWords } from "@/lib/tax-system";
 import { printFormat } from "@/lib/print/format";
+import { resolveSettings } from "@/lib/print/settings";
+import { TEMPLATES, countryPack, type TemplateKey } from "@/components/print/templates";
 import { A4Standard } from "@/components/print/templates/a4-standard";
 import { T80Standard } from "@/components/print/templates/t80-standard";
 
@@ -17,11 +19,11 @@ function doc(tax: TaxWords, over: Partial<SalePrintDoc> = {}): SalePrintDoc {
     kind: "sale_invoice", status: "final", tax,
     locale: sa ? { currency: "SAR", symbol: "﷼", placement: "before", timeZone: "Asia/Riyadh" } : { currency: "INR", symbol: "₹", placement: "before", timeZone: "Asia/Kolkata" },
     seller: { name: "Shop", taxLabel: tax.number, taxNumber: sa ? "300000000000003" : "29ABCDE1234F1Z5", thermalLine: "Main" },
-    title: tax.invoiceTitle, number: "INV-1", date: "01 Dec 2026", dateTime: "01 Dec 2026, 10:42 am",
+    title: tax.invoiceTitle, number: "INV-1", date: "2026-12-01T05:12:00Z", refs: [], partyRole: "Bill to", saudiKind: sa ? "standard" : null,
     customer: { name: "Acme", taxLabel: tax.number, taxNumber: "CUST-TAX-1" }, branch: "Main", preparedBy: "Asha", paymentStatus: "Paid",
     lines: [{ id: 1, name: "Phone", qty: "1", rateExc: "100000.00", discExc: "0.00", taxable: "100000.00", taxRate: 15, tax: "15000.00", amount: "115000.00", rateInc: "115000.00", margin: false }],
     totals: { itemCount: 1, qty: "1", subtotal: "115000.00", discount: "0.00", discountLabel: "Discount", lineTaxable: "100000.00", lineTax: "15000.00", lineDisc: "0.00", lineAmount: "115000.00", afterDiscount: false, taxableCharged: "100000.00", taxCharged: "15000.00", marginTotal: "0.00", shipping: "0.00", otherCharges: [], roundOff: "0.00", grand: "115000.00", paid: "115000.00", due: "0.00" },
-    taxSummary: [{ component: tax.tax, rate: 15, amount: "15000.00" }], payments: [{ date: "01 Dec 2026", method: "Cash", amount: "115000.00" }],
+    taxSummary: [{ component: tax.tax, rate: 15, amount: "15000.00" }], hsnSummary: [], payments: [{ date: "2026-12-01T05:12:00Z", method: "Cash", amount: "115000.00" }],
     words: sa ? "One Hundred Fifteen Thousand Saudi Riyals Only" : "Rupees One Lakh Fifteen Thousand Only",
     wordsAr: sa ? "فقط مائة وخمسة عشر ألف ريال سعودي لا غير" : null,
     qr: sa ? { kind: "zatca", svg: "<svg data-qr></svg>" } : null,
@@ -30,17 +32,19 @@ function doc(tax: TaxWords, over: Partial<SalePrintDoc> = {}): SalePrintDoc {
   };
 }
 const html = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(el);
+const settingsOf = (k: TemplateKey) => resolveSettings(TEMPLATES[k].defaults, null, TEMPLATES[k].locks);
+const std = settingsOf("a4.standard");
 
 describe("a4.standard", () => {
   it("India: GSTIN, GST column, lakh grouping, rupee words", () => {
-    const h = html(createElement(A4Standard, { doc: doc(IN) }));
+    const h = html(createElement(A4Standard, { doc: doc(IN), s: std }));
     expect(h).toContain("GSTIN: CUST-TAX-1");
     expect(h).toMatch(/>GST<\/th>/);
     expect(h).toContain("₹1,15,000.00");
     expect(h).toContain("Rupees One Lakh");
   });
   it("Saudi Arabia: VAT labels, international grouping, Arabic words and the QR — nothing Indian", () => {
-    const h = html(createElement(A4Standard, { doc: doc(SA) }));
+    const h = html(createElement(A4Standard, { doc: doc(SA), s: std }));
     expect(h).toContain("VAT no.: CUST-TAX-1");
     expect(h).toMatch(/>VAT<\/th>/);
     expect(h).toContain("115,000.00");
@@ -54,14 +58,14 @@ describe("a4.standard", () => {
 
 describe("t80.standard", () => {
   it("Saudi Arabia prints the simplified-invoice heading and the QR", () => {
-    const h = html(createElement(T80Standard, { doc: doc(SA, { kind: "pos_bill", customer: null }) }));
+    const h = html(createElement(T80Standard, { doc: doc(SA, { kind: "pos_bill", customer: null, saudiKind: "simplified" }), s: settingsOf("t80.standard") }));
     expect(h).toContain("Simplified Tax Invoice");
     expect(h).toContain("data-qr");
-    expect(h).toContain("01 Dec 2026, 10:42 am");
+    expect(h).toContain("01 Dec 2026, 08:12 am");
   });
   it("the shop's footer, else the stock line", () => {
-    expect(html(createElement(T80Standard, { doc: doc(IN, { footer: "Come back soon" }) }))).toContain("Come back soon");
-    const h = html(createElement(T80Standard, { doc: doc(IN) }));
+    expect(html(createElement(T80Standard, { doc: doc(IN, { footer: "Come back soon" }), s: settingsOf("t80.standard") }))).toContain("Come back soon");
+    const h = html(createElement(T80Standard, { doc: doc(IN), s: settingsOf("t80.standard") }));
     expect(h).toContain("Thank you! Visit again.");
     expect(h).not.toContain("Simplified Tax Invoice");
   });
@@ -73,5 +77,183 @@ describe("printFormat", () => {
     expect(f.day("2026-12-01")).toBe("01 Dec 2026");
     expect(f.day(new Date("2026-11-30T22:30:00Z"))).toBe("01 Dec 2026"); // 01:30 in Riyadh
     expect(f.q("2.5000")).toBe("2.5");
+  });
+});
+
+const AE: TaxWords = { system: "vat", country: "AE", uae: true, tax: "VAT", number: "TRN", india: false, invoiceTitle: "Tax Invoice", returnName: "VAT 201", zatca: false };
+const aeDoc = (over: Partial<SalePrintDoc> = {}) => doc(AE, { locale: { currency: "AED", symbol: "AED", placement: "before", timeZone: "Asia/Dubai" }, wordsAr: null, qr: null, ...over });
+
+describe("every built-in renders every kind it supports (docs/33 P1)", () => {
+  for (const [key, def] of Object.entries(TEMPLATES) as Array<[TemplateKey, (typeof TEMPLATES)[TemplateKey]]>) {
+    it(key, () => {
+      for (const kind of def.kinds) for (const d of [doc(IN, { kind }), doc(SA, { kind }), aeDoc({ kind })]) {
+        const h = html(createElement(def.Component, { doc: d, s: settingsOf(key) }));
+        expect(h).toContain("INV-1");
+      }
+    });
+  }
+});
+
+describe("country templates", () => {
+  it("a4.saudi: bilingual boxes, seller and buyer VAT no., QR, Arabic words", () => {
+    const h = html(createElement(TEMPLATES["a4.saudi"].Component, { doc: doc(SA), s: settingsOf("a4.saudi") }));
+    for (const t of ["فاتورة ضريبية", "البائع", "المشتري", "300000000000003", "CUST-TAX-1", "data-qr", "فقط مائة", "Total incl. VAT"]) expect(h).toContain(t);
+  });
+  it("a4.saudi: a buyer without a VAT no. gets a simplified tax invoice", () => {
+    const h = html(createElement(TEMPLATES["a4.saudi"].Component, { doc: doc(SA, { saudiKind: "simplified" }), s: settingsOf("a4.saudi") }));
+    expect(h).toContain("Simplified Tax Invoice");
+    expect(h).toContain("فاتورة ضريبية مبسطة");
+  });
+  it("a4.saudi: the QR can't be switched off (ZATCA lock)", () => {
+    const s = resolveSettings(TEMPLATES["a4.saudi"].defaults, { qr: { kind: "none" } }, TEMPLATES["a4.saudi"].locks);
+    expect(s.qr.kind).toBe("auto");
+    expect(html(createElement(TEMPLATES["a4.saudi"].Component, { doc: doc(SA), s }))).toContain("data-qr");
+  });
+  it("a4.uae: supplier and customer TRN, VAT total in AED", () => {
+    const h = html(createElement(TEMPLATES["a4.uae"].Component, { doc: aeDoc(), s: settingsOf("a4.uae") }));
+    expect(h).toContain("Supplier TRN");
+    expect(h).toContain("Customer TRN");
+    expect(h).toContain("VAT total (AED)");
+    expect(h).not.toContain("GSTIN");
+  });
+  it("a4.india: place of supply, CGST + SGST columns, HSN summary; IGST across states", () => {
+    const line = { ...doc(IN).lines[0]!, hsn: "8517", taxRate: 18, cgst: "7500.00", sgst: "7500.00", igst: "0.00" };
+    const base = { lines: [line], placeOfSupply: "32-Kerala", hsnSummary: [{ hsn: "8517", rate: 18, taxable: "100000.00", tax: "15000.00", cgst: "7500.00", sgst: "7500.00", igst: "0.00" }], flags: { showHsn: true, showDisc: false, showTax: true } };
+    const intra = html(createElement(TEMPLATES["a4.india"].Component, { doc: doc(IN, { ...base, interState: false, totals: { ...doc(IN).totals, gst: { cgst: "7500.00", sgst: "7500.00", igst: "0.00" } } }), s: settingsOf("a4.india") }));
+    for (const t of ["32-Kerala", ">CGST<", ">SGST<", "HSN/SAC summary", "8517", "Intra-state"]) expect(intra).toContain(t);
+    const inter = html(createElement(TEMPLATES["a4.india"].Component, { doc: doc(IN, { ...base, interState: true }), s: settingsOf("a4.india") }));
+    expect(inter).toContain(">IGST<");
+    expect(inter).not.toContain(">CGST<");
+  });
+  it("a4.india: no GST charged prints a bill of supply", () => {
+    const h = html(createElement(TEMPLATES["a4.india"].Component, { doc: doc(IN, { flags: { showHsn: false, showDisc: false, showTax: false } }), s: settingsOf("a4.india") }));
+    expect(h).toContain("Bill of Supply");
+  });
+  it("t80.saudi: boxed bilingual with the QR; t80.india: GSTIN and CGST / SGST", () => {
+    const sa = html(createElement(TEMPLATES["t80.saudi"].Component, { doc: doc(SA, { kind: "pos_bill", saudiKind: "simplified" }), s: settingsOf("t80.saudi") }));
+    for (const t of ["Simplified Tax Invoice", "فاتورة ضريبية مبسطة", "الرقم الضريبي", "data-qr"]) expect(sa).toContain(t);
+    const ind = html(createElement(TEMPLATES["t80.india"].Component, { doc: doc(IN, { kind: "pos_bill", totals: { ...doc(IN).totals, gst: { cgst: "7500.00", sgst: "7500.00", igst: "0.00" } } }), s: settingsOf("t80.india") }));
+    for (const t of ["GSTIN: 29ABCDE1234F1Z5", "CGST", "SGST", "Tax Invoice"]) expect(ind).toContain(t);
+  });
+  it("t80.standard on 58 mm", () => {
+    const s = resolveSettings({}, { style: { width: 58 } });
+    expect(html(createElement(T80Standard, { doc: doc(IN), s }))).toContain("52mm");
+  });
+  it("company overrides: heading, labels, footer text, letterhead", () => {
+    const s = resolveSettings({}, { headings: { sale_invoice: { en: "Our Bill" } }, labels: { customer: "Sold to" }, footer: { text: "Goods once sold are not taken back", terms: "Pay in 15 days" }, header: { mode: "letterhead", letterheadUrl: "https://x.test/lh.png" } });
+    const h = html(createElement(A4Standard, { doc: doc(IN), s }));
+    for (const t of ["Our Bill", "Sold to", "Goods once sold", "Pay in 15 days", "lh.png"]) expect(h).toContain(t);
+  });
+});
+
+describe("country packs (docs/33 §4.4)", () => {
+  it("picks each country's templates", () => {
+    expect(countryPack("SA", "sale_invoice", "a4")).toBe("a4.saudi");
+    expect(countryPack("SA", "pos_bill", "thermal")).toBe("t80.saudi");
+    expect(countryPack("AE", "sale_invoice", "a4")).toBe("a4.uae");
+    expect(countryPack("IN", "sale_invoice", "a4")).toBe("a4.india");
+    expect(countryPack("IN", "pos_bill", "thermal")).toBe("t80.india");
+    expect(countryPack("GB", "sale_invoice", "a4")).toBe("a4.standard");
+    expect(countryPack("SA", "quotation", "a4")).toBe("a4.minimal");
+  });
+});
+
+// ---- docs/33 P3–P5: other documents, the shell, text-mode receipts, raster lines
+import { renderPrintDocText, toAscii } from "@/lib/print/text";
+import { imageLine, toPrinterBytes } from "@/lib/print/escpos";
+import { packBits } from "@/lib/print/bitmap";
+import { numberLabelOf } from "@/components/print/blocks/common";
+import { PrintShell } from "@/components/print/templates/shell";
+import { sampleDoc } from "@/lib/print/sample";
+
+describe("other documents (P3)", () => {
+  it("a delivery note prints quantities, no prices, and a receiver line", () => {
+    const h = html(createElement(TEMPLATES["a4.minimal"].Component, { doc: doc(IN, { kind: "delivery_note", flags: { showHsn: false, showDisc: false, showTax: true, noPrices: true } }), s: settingsOf("a4.minimal") }));
+    expect(h).toContain("Delivery Note");
+    expect(h).toContain("Delivery note no.");
+    expect(h).toContain("Received in good condition");
+    expect(h).not.toContain("1,15,000.00");
+  });
+  it("a credit note, quotation and GRN carry their own heading and number label", () => {
+    expect(html(createElement(A4Standard, { doc: doc(IN, { kind: "credit_note", refs: [{ label: "Original invoice", value: "INV-9" }] }), s: std }))).toContain("Original invoice");
+    expect(html(createElement(A4Standard, { doc: doc(IN, { kind: "quotation" }), s: std }))).toContain("Quotation no.");
+    expect(numberLabelOf("goods_received")).toBe("GRN no.");
+    expect(numberLabelOf("purchase_return")).toBe("Return no.");
+  });
+  it("a Saudi credit note to a VAT-registered buyer is a Credit Note, otherwise a Simplified one", () => {
+    const s = settingsOf("a4.saudi");
+    expect(html(createElement(TEMPLATES["a4.saudi"].Component, { doc: doc(SA, { kind: "credit_note" }), s }))).toContain("Credit Note");
+    expect(html(createElement(TEMPLATES["a4.saudi"].Component, { doc: doc(SA, { kind: "credit_note", saudiKind: "simplified" }), s }))).toContain("Simplified Credit Note");
+  });
+});
+
+describe("PrintShell (P4)", () => {
+  const head = { kind: "repair_job_card" as const, tax: SA, saudiKind: null, locale: doc(SA).locale, seller: doc(SA).seller, flags: { showHsn: false, showDisc: false, showTax: false } };
+  it("A4: the company's seller block, the bilingual heading for Saudi Arabia, meta and footer", () => {
+    const s = { ...std, footer: { ...std.footer, text: "Visit again" } };
+    const h = html(createElement(PrintShell, { head, s, paper: "a4", meta: [["Job no.", "J-1"]], children: createElement("p", null, "body") }));
+    expect(h).toContain("Job Card");
+    expect(h).toContain("بطاقة عمل");
+    expect(h).toContain("J-1");
+    expect(h).toContain("Visit again");
+    expect(h).toContain("300000000000003");
+  });
+  it("thermal, with a title override and no Arabic when told so", () => {
+    const h = html(createElement(PrintShell, { head: { ...head, tax: IN }, s: settingsOf("t80.standard"), paper: "thermal", title: { en: "Day report", ar: null }, children: "x" }));
+    expect(h).toContain("Day report");
+    expect(h).not.toContain("·");
+  });
+});
+
+describe("text-mode receipt on PrintDoc (P5)", () => {
+  it("India: GSTIN, CGST + SGST, the template's footer, 48 columns", () => {
+    const d = doc(IN, { totals: { ...doc(IN).totals, gst: { cgst: "7500.00", sgst: "7500.00", igst: "0.00" } }, footer: "Thanks from Shop" });
+    const t = renderPrintDocText(d, settingsOf("t80.india"), 48);
+    expect(t).toContain("GSTIN: 29ABCDE1234F1Z5");
+    expect(t).toContain("CGST (incl.)");
+    expect(t).toContain("Thanks from Shop");
+    expect(t).toContain("TAX INVOICE");
+    for (const l of t.split("\n")) expect(l.length).toBeLessThanOrEqual(48);
+    expect(/[^\x20-\x7e\n]/.test(t)).toBe(false);
+  });
+  it("Saudi Arabia: the ZATCA heading and a printer-drawn QR line; 58 mm keeps to 32 columns", () => {
+    const d = doc(SA, { saudiKind: "simplified", qr: { kind: "zatca", svg: "<svg/>", text: "AQRTaG9w" } });
+    const t = renderPrintDocText(d, settingsOf("t80.saudi"), 32);
+    expect(t).toContain("SIMPLIFIED TAX INVOICE");
+    expect(t).toContain("@@QR:AQRTaG9w");
+    for (const l of t.split("\n").filter((x) => !x.startsWith("@@"))) expect(l.length).toBeLessThanOrEqual(32);
+  });
+  it("a company heading and labels win; QR off leaves it out", () => {
+    const s = resolveSettings({}, { headings: { pos_bill: { en: "Cash Memo" } }, labels: { grand: "Net" }, qr: { kind: "none" } }, []);
+    const t = renderPrintDocText(doc(SA, { kind: "pos_bill", qr: { kind: "zatca", svg: "", text: "X" } }), s, 48);
+    expect(t).toContain("CASH MEMO");
+    expect(t).toContain("NET");
+    expect(t).not.toContain("@@QR:");
+  });
+  it("toAscii spells currency signs as the code and drops other scripts", () => {
+    expect(toAscii("₹ 1,200 · paid", "INR")).toBe("INR 1,200 - paid");
+    expect(toAscii("فاتورة Bill")).toBe("Bill");
+  });
+  it("a sample document renders on every thermal template", () => {
+    for (const k of ["t80.standard", "t80.saudi", "t80.india"] as const) {
+      const t = renderPrintDocText(sampleDoc(k === "t80.india" ? IN : SA, doc(SA).locale, { name: "Shop" }, "pos_bill"), settingsOf(k), 48);
+      expect(t.split("\n").length).toBeGreaterThan(10);
+    }
+  });
+});
+
+describe("ESC/POS raster lines (P5)", () => {
+  it("an image line prints as GS v 0 with the bitmap's size", () => {
+    const bmp = packBits([1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1], 9, 2);
+    const bytes = Array.from(toPrinterBytes(`Hi\n${imageLine(bmp)}\nBye`, { profile: "escpos", cut: false }));
+    const at = bytes.findIndex((b, i) => b === 0x1d && bytes[i + 1] === 0x76 && bytes[i + 2] === 0x30);
+    expect(at).toBeGreaterThan(0);
+    expect(bytes.slice(at + 4, at + 8)).toEqual([2, 0, 2, 0]);
+    expect(bytes.slice(at + 8, at + 12)).toEqual(Array.from(bmp.data));
+  });
+  it("Star and text printers, and bad data, leave the picture out", () => {
+    const line = imageLine(packBits([1], 1, 1));
+    expect(Array.from(toPrinterBytes(line, { profile: "text" })).includes(0x76)).toBe(false);
+    expect(Array.from(toPrinterBytes("@@IMG:8:1:!!", { profile: "escpos" })).includes(0x76)).toBe(false);
   });
 });
