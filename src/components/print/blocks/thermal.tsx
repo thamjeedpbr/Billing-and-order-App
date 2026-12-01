@@ -7,6 +7,7 @@ import type { PrintFormat } from "@/lib/print/format";
 import { orderColumns, type TemplateSettings } from "@/lib/print/settings";
 import { scopedCss } from "@/lib/print/html";
 import { ReceiptAutoPrint } from "@/components/print/auto-print";
+import { ColumnHead } from "@/components/print/arrange";
 import { FONTS } from "./a4";
 import { QR_MM, customHtml, qrOf } from "./common";
 
@@ -42,7 +43,10 @@ export const footerText = (doc: PrintDoc, s: TemplateSettings) => s.footer.text 
 export function ThermalLines({ doc, s }: { doc: PrintDoc; s: TemplateSettings }) {
   const small = { fontSize: "0.85em" } as const;
   const cols = orderColumns(["item", "qty", "rate", "amount"] as const, s);
-  const head = { item: <td key="item" className="b">Item</td>, qty: <td key="qty" className="r b">Qty</td>, rate: <td key="rate" className="r b">Rate</td>, amount: <td key="amount" className="r b">Amt</td> };
+  const head = {
+    item: <ColumnHead as="td" key="item" k="item" className="b">Item</ColumnHead>, qty: <ColumnHead as="td" key="qty" k="qty" className="r b">Qty</ColumnHead>,
+    rate: <ColumnHead as="td" key="rate" k="rate" className="r b">Rate</ColumnHead>, amount: <ColumnHead as="td" key="amount" k="amount" className="r b">Amt</ColumnHead>,
+  };
   return (
     <table><thead><tr>{cols.map((k) => head[k])}</tr></thead><tbody>
       {doc.lines.map((r) => (

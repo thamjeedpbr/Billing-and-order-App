@@ -8,6 +8,7 @@ import type { PrintFormat } from "@/lib/print/format";
 import { Fragment, type ReactNode } from "react";
 import { orderColumns, orderSections, type ColumnKey, type SectionKey, type TemplateSettings } from "@/lib/print/settings";
 import { scopedCss } from "@/lib/print/html";
+import { ColumnHead, SectionSlot } from "@/components/print/arrange";
 import { DENSITY, QR_MM, customHtml, heading, label, numberLabelOf, qrOf, sellerNames, wordsOf, type ArKey } from "./common";
 
 export type BlockProps = { doc: PrintDoc; f: PrintFormat; s: TemplateSettings };
@@ -52,7 +53,8 @@ ${scopedCss(st.css)}
  * is the template's own; `required` ones print even when hidden (the country needs them).
  */
 export function Sections<K extends SectionKey>({ s, parts, order, required = [] }: { s: TemplateSettings; parts: Partial<Record<K, ReactNode>>; order: readonly K[]; required?: readonly K[] }) {
-  return <>{orderSections(order, s, required).map((k) => (parts[k] ? <Fragment key={k}>{parts[k]}</Fragment> : null))}</>;
+  // SectionSlot: draggable on the editor's preview, nothing extra on a real print
+  return <>{orderSections(order, s, required).map((k) => (parts[k] ? <Fragment key={k}><SectionSlot k={k}>{parts[k]}</SectionSlot></Fragment> : null))}</>;
 }
 
 /** The company's HTML (header or footer), cleaned and filled in. */
@@ -196,7 +198,7 @@ export function ColumnTable({ cols, doc, s, className = "items", footLabel = tru
   const hasFoot = cols.some((c) => c.foot !== undefined);
   return (
     <table className={className}>
-      <thead><tr>{list.map((c, j) => <th key={j} className={c.thClass}>{c.th}</th>)}</tr></thead>
+      <thead><tr>{list.map((c, j) => <ColumnHead key={j} k={c.key} className={c.thClass}>{c.th}</ColumnHead>)}</tr></thead>
       <tbody>
         {doc.lines.map((r, i) => <tr key={r.id}>{list.map((c, j) => <td key={j} className={c.tdClass}>{c.td(r, i)}</td>)}</tr>)}
       </tbody>

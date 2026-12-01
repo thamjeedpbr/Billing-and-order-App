@@ -163,6 +163,8 @@ In the editor (Settings › Print templates › a company template), on every te
   - *Page sections:* the template's sections (header, heading, details, customer, items, totals, HSN summary, QR, terms, signature, footer…) dragged into any order, or hidden.
   - *Items table columns:* dragged into any order. `#`, Rate, Taxable and the optional columns can be hidden. Item, Qty and Amount always print.
   - Rows can also be moved with ↑ / ↓, because tablets don't drag. Stored in `settings.layout`.
+  - *On the page itself:* in the editor's preview, any section and any column heading can be dragged to a new place. Pointing at one shows its name and a Hide button (`components/print/arrange.tsx`). Real prints render without these wrappers.
+  - The preview shows a marked "QR prints here" placeholder when the sample bill has no QR (no ZATCA / e-invoice), so its place can be seen and moved.
   - A section a country needs always prints, even when hidden (`TemplateDef.required`). Examples: ZATCA's heading, details, parties and QR; FTA's TRN band; GST's recipient and HSN summary. The Saudi VAT columns can't be hidden either.
 - **Style.**
   - Main colour, text, light text, lines and the table heading background (A4).

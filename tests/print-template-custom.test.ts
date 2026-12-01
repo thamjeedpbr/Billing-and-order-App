@@ -144,9 +144,20 @@ describe("other prints (PrintShell) follow the company's header and footer", () 
   const head = { kind: "repair_job_card" as const, seller: d.seller, tax: d.tax, locale: d.locale, flags: d.flags, saudiKind: null };
   const s = resolveSettings({}, { header: { mode: "html", html: "<h2>{{name}} {{number}}{{date}}</h2>" }, footer: { html: "<i>bye</i>" }, style: { css: ".x { color: red }" } });
   it.each(["a4", "thermal"] as const)("%s", (paper) => {
-    const h = renderToStaticMarkup(createElement(PrintShell, { head, s, paper, children: "BODY" }));
+    const h = renderToStaticMarkup(PrintShell({ head, s, paper, children: "BODY" }));
     expect(h).toContain("<h2>Gulf Phones </h2>");
     expect(h).toContain("<i>bye</i>");
     expect(h).toContain(".tpl {\n.x { color: red }\n}");
+  });
+});
+
+describe("drag and arrange on the preview", () => {
+  it("a real print has no drag handles or wrappers (only the editor's preview does)", () => {
+    for (const key of ["a4.standard", "a4.saudi", "t80.standard"] as const) {
+      const h = render(key, {}, key === "a4.saudi" ? doc(SA) : doc());
+      expect(h).not.toContain("data-section");
+      expect(h).not.toContain("data-column");
+      expect(h).not.toContain("draggable");
+    }
   });
 });
