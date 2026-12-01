@@ -4,7 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { SalePrintDoc } from "@/lib/print/doc";
 import type { TaxWords } from "@/lib/tax-system";
 import { fillPlaceholders, sanitizeCss, sanitizeHtml, scopedCss } from "@/lib/print/html";
-import { orderColumns, orderSections, resolveSettings, type TemplateOverrides } from "@/lib/print/settings";
+import { arrangeMove, arrangeOwnRow, fieldShown, orderColumns, orderKeys, orderSections, resolveSettings, sectionGrid, toGrid, type TemplateOverrides } from "@/lib/print/settings";
+import { ArrangeProvider } from "@/components/print/arrange";
 import { TEMPLATES, type TemplateKey } from "@/components/print/templates";
 import { PrintShell } from "@/components/print/templates/shell";
 
@@ -81,10 +82,10 @@ describe("custom CSS", () => {
 
 describe("layout: drag and drop order", () => {
   const own = ["header", "party", "items", "totals", "qr", "footer"] as const;
-  it("the company's order first, then the rest in the template's; hidden ones go unless required", () => {
-    const s = resolveSettings({}, { layout: { order: ["items", "header", "nope"], hidden: ["party", "qr"] } });
-    expect(orderSections(own, s)).toEqual(["items", "header", "totals", "footer"]);
-    expect(orderSections(own, s, ["qr"])).toEqual(["items", "header", "totals", "qr", "footer"]);
+  it("the company's order; a key it never placed goes after the one before it in the template's; hidden ones go unless required", () => {
+    const s = resolveSettings({}, { layout: { order: ["items", "header", "party", "nope"], hidden: ["party", "qr"] } });
+    expect(orderSections(own, s)).toEqual(["items", "totals", "footer", "header"]);
+    expect(orderSections(own, s, ["qr"])).toEqual(["items", "totals", "qr", "footer", "header"]);
   });
   it("columns: dragged order; item, qty and amount can't be hidden", () => {
     const s = resolveSettings({}, { layout: { columns: ["amount", "item"], hiddenColumns: ["no", "item", "amount", "rate"] } });
@@ -158,6 +159,80 @@ describe("drag and arrange on the preview", () => {
       expect(h).not.toContain("data-section");
       expect(h).not.toContain("data-column");
       expect(h).not.toContain("draggable");
+      expect(h).not.toContain("data-field");
+      expect(h).not.toContain("data-resize");
     }
+  });
+
+  it("the editor's preview has a − per field and a width handle per column", () => {
+    const def = TEMPLATES["a4.standard"];
+    const noop = () => {};
+    const value = {
+      sectionLabel: (k: string) => k, moveSection: noop, hideSection: noop, alignSection: noop, sectionAlign: () => null,
+      joined: () => false, ownRow: noop, required: [], moveColumn: noop, hideColumn: noop, fixedColumns: [], setColumnWidth: noop, hideField: noop, fieldLabel: (k: string) => k,
+    };
+    const h = renderToStaticMarkup(ArrangeProvider({ value, children: createElement(def.Component, { doc: doc(), s: resolveSettings(def.defaults, {}, def.locks) }) }));
+    expect(h).toContain('data-field="details.preparedBy"');
+    expect(h).toContain('data-field="totals.paid"');
+    expect(h).toContain('data-resize="qty"');
+    expect(h).not.toContain('data-field="totals.grand"');
+  });
+});
+
+describe("arrange: rows, columns, alignment, widths, single fields", () => {
+  const ORDER = ["header", "items", "words", "payments", "totals", "qr", "footer"];
+  const grid = (r: { order: string[]; join: string[]; stack: string[] }) => toGrid(r.order, r.join, r.stack);
+  // the A4 default: words over payments on the left, totals on the right
+  const BASE = { order: ORDER, join: ["totals"], stack: ["payments"] };
+
+  it("the QR between the payments and the totals: a new column", () => {
+    const r = arrangeMove(BASE.order, BASE.join, BASE.stack, "qr", "payments", "right");
+    expect(grid(r)).toEqual([[["header"]], [["items"]], [["words", "payments"], ["qr"], ["totals"]], [["footer"]]]);
+  });
+
+  it("amount in words below the payments (same column), or a row of its own above the row", () => {
+    expect(grid(arrangeMove(BASE.order, BASE.join, BASE.stack, "words", "payments", "below"))).toEqual([[["header"]], [["items"]], [["payments", "words"], ["totals"]], [["qr"]], [["footer"]]]);
+    expect(grid(arrangeMove(BASE.order, BASE.join, BASE.stack, "words", "items", "after"))).toEqual([[["header"]], [["items"]], [["words"]], [["payments"], ["totals"]], [["qr"]], [["footer"]]]);
+    expect(grid(arrangeMove(BASE.order, BASE.join, BASE.stack, "qr", "totals", "left"))).toEqual([[["header"]], [["items"]], [["words", "payments"], ["qr"], ["totals"]], [["footer"]]]);
+  });
+
+  it("own row takes it out under its row; a new section key goes after the one before it", () => {
+    expect(grid(arrangeOwnRow(BASE.order, BASE.join, BASE.stack, "payments"))).toEqual([[["header"]], [["items"]], [["words"], ["totals"]], [["payments"]], [["qr"]], [["footer"]]]);
+    expect(orderKeys(["header", "items", "words", "totals", "qr"], ["qr", "header", "items", "totals"])).toEqual(["qr", "header", "items", "words", "totals"]);
+  });
+
+  it("sections not printed leave the grid; a column with nothing left goes", () => {
+    const s = resolveSettings({}, { layout: { join: ["totals"], stack: ["payments"] } });
+    expect(sectionGrid(ORDER, ["header", "items", "payments", "totals", "footer"], s)).toEqual([[["header"]], [["items"]], [["payments"], ["totals"]], [["footer"]]]);
+  });
+
+  it("A4 templates print words / payments beside the totals by default; the QR between them; widths and alignment reach the page", () => {
+    expect(render("a4.standard", {})).toContain('class="sec-row"');
+    const h = render("a4.standard", { layout: { join: ["qr", "totals"], stack: ["taxes", "payments", "notes"], order: ["header", "party", "items", "words", "taxes", "payments", "notes", "qr", "totals"], align: { footer: "center" }, widths: { qty: 12, "sec:words": 40 } } });
+    const row = h.slice(h.indexOf('class="sec-row"'));
+    expect(row.indexOf("Payments received")).toBeLessThan(row.indexOf("data-qr") >= 0 ? row.indexOf("data-qr") : row.indexOf("Grand total"));
+    expect(h).toContain("justify-content:center");
+    expect(h).toContain("width:12%");
+    expect(h).toContain("flex:0 1 40%");
+    expect(render("a4.saudi", {}, doc(SA))).toContain('class="sec-row"');
+  });
+
+  it("a field's − takes it off; the switch it maps to is turned off; the country's fields stay", () => {
+    let s = resolveSettings({}, { layout: { hiddenFields: ["details.preparedBy"] } });
+    expect(fieldShown(s, "details.preparedBy")).toBe(false);
+    s = resolveSettings({}, { party: { showPhone: false } });
+    expect(fieldShown(s, "party.phone")).toBe(false);
+    expect(fieldShown(s, "party.phone", true)).toBe(true);
+
+    const h = render("a4.standard", { layout: { hiddenFields: ["details.preparedBy", "totals.taxable", "party.company"] } }, doc(AE, { customer: { name: "Acme", company: "Acme Holdings", taxLabel: "TRN", taxNumber: "1" } }));
+    expect(h).not.toContain("Prepared by");
+    expect(h).not.toContain("Taxable value");
+    expect(h).not.toContain("Acme Holdings");
+    expect(h).toContain("Grand total");
+
+    // ZATCA: taxable value and VAT stay on a Saudi tax invoice
+    const sa = render("a4.saudi", { layout: { hiddenFields: ["totals.taxable", "totals.tax", "seller.crNo"] } }, doc(SA));
+    expect(sa).toContain("Taxable value");
+    expect(sa).toMatch(/>Tax</);
   });
 });

@@ -4,10 +4,10 @@
  * sections into another order or hide some (Layout).
  */
 import { printFormat } from "@/lib/print/format";
-import { DocHeader, FooterBlock, HsnSummary, ItemsTable, PartyBlock, QrBlock, Sections, SignatureBlock, TermsBlock, TotalsBlock, WordsBlock } from "@/components/print/blocks/a4";
+import { BOTTOM_SECTIONS, DocHeader, FooterBlock, HsnSummary, ItemsTable, PartyBlock, QrBlock, Sections, SignatureBlock, TermsBlock, bottomParts } from "@/components/print/blocks/a4";
 import { A4Sheet, type TemplateProps } from "./page";
 
-export const A4_STANDARD_SECTIONS = ["header", "party", "items", "totals", "summary", "qr", "terms", "signature", "footer"] as const;
+export const A4_STANDARD_SECTIONS = ["header", "party", "items", ...BOTTOM_SECTIONS, "summary", "qr", "terms", "signature", "footer"] as const;
 
 export function A4Standard(p: TemplateProps) {
   const { doc, s } = p;
@@ -19,12 +19,7 @@ export function A4Standard(p: TemplateProps) {
         header: <DocHeader {...b} />,
         party: <PartyBlock doc={doc} s={s} />,
         items: <ItemsTable {...b} />,
-        totals: (
-          <section className="keep mt-4 grid grid-cols-[1fr_78mm] gap-6 border-t border-[var(--line-soft)] pt-4">
-            <WordsBlock {...b} />
-            <TotalsBlock {...b} />
-          </section>
-        ),
+        ...bottomParts(b),
         summary: doc.tax.india ? <div className="mt-4"><HsnSummary doc={doc} f={f} /></div> : null,
         qr: <div className="mt-6"><QrBlock doc={doc} s={s} /></div>,
         terms: <TermsBlock s={s} />,

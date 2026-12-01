@@ -6,9 +6,9 @@
 import type { PrintDoc } from "@/lib/print/doc";
 import type { PrintFormat } from "@/lib/print/format";
 import { Fragment, type ReactNode } from "react";
-import { orderColumns, orderSections, type ColumnKey, type SectionKey, type TemplateSettings } from "@/lib/print/settings";
+import { fieldShown, orderColumns, orderKeys, orderSections, sectionGrid, type ColumnKey, type SectionKey, type TemplateSettings } from "@/lib/print/settings";
 import { scopedCss } from "@/lib/print/html";
-import { ColumnHead, SectionSlot } from "@/components/print/arrange";
+import { ColumnHead, FieldSlot, SectionColumn, SectionSlot } from "@/components/print/arrange";
 import { DENSITY, QR_MM, customHtml, heading, label, numberLabelOf, qrOf, sellerNames, wordsOf, type ArKey } from "./common";
 
 export type BlockProps = { doc: PrintDoc; f: PrintFormat; s: TemplateSettings };
@@ -53,8 +53,40 @@ ${scopedCss(st.css)}
  * is the template's own; `required` ones print even when hidden (the country needs them).
  */
 export function Sections<K extends SectionKey>({ s, parts, order, required = [] }: { s: TemplateSettings; parts: Partial<Record<K, ReactNode>>; order: readonly K[]; required?: readonly K[] }) {
+  const shown = orderSections(order, s, required).filter((k) => parts[k]);
   // SectionSlot: draggable on the editor's preview, nothing extra on a real print
-  return <>{orderSections(order, s, required).map((k) => (parts[k] ? <Fragment key={k}><SectionSlot k={k}>{parts[k]}</SectionSlot></Fragment> : null))}</>;
+  const cell = (k: K, inRow: boolean) => {
+    const slot = <SectionSlot k={k} inRow={inRow}>{parts[k]}</SectionSlot>;
+    const al = s.layout.align[k];
+    // aligned: the part keeps its own width and goes left / centre / right; not set = the template's own place
+    return <Fragment key={k}>{al ? <div style={{ display: "flex", justifyContent: al === "center" ? "center" : al === "right" ? "flex-end" : "flex-start" }}>{slot}</div> : slot}</Fragment>;
+  };
+  // rows → columns → sections: side by side (QR between payments and totals), stacked inside a column (words over payments)
+  return <>{sectionGrid(orderKeys(order, s.layout.order), shown, s).map((row) => {
+    if (row.length === 1) return <Fragment key={row[0]!.join("+")}>{row[0]!.map((k) => cell(k, false))}</Fragment>;
+    const fixed = row.map((col) => col.every((k) => FIXED_SECTIONS.has(k)));
+    return (
+      <div key={row.map((c) => c.join("+")).join("|")} className="sec-row" style={{ display: "flex", alignItems: "flex-start", gap: "6mm", justifyContent: fixed.every(Boolean) ? "space-between" : undefined }}>
+        {row.map((col, ci) => (
+          <SectionColumn key={col.join("+")} k={col[0]!} width={s.layout.widths[`sec:${col[0]}`]} basis={fixed[ci] ? (col[0] === "totals" ? "78mm" : "auto") : null} last={ci === row.length - 1}>
+            {col.map((k) => cell(k, true))}
+          </SectionColumn>
+        ))}
+      </div>
+    );
+  })}</>;
+}
+
+/** Parts that are as wide as their content (beside others they keep their size; the rest share what is left). */
+const FIXED_SECTIONS = new Set<string>(["totals", "qr", "signature"]);
+
+/**
+ * One field the company may take off the page (FIELD_LABEL in lib/print/settings.ts): nothing when it is off, else
+ * the field with a − on the editor's preview. `need`: the country needs it here, it always prints (no −).
+ */
+export function F({ s, k, need = false, inline = false, children }: { s: TemplateSettings; k: string; need?: boolean; inline?: boolean; children: ReactNode }) {
+  if (!fieldShown(s, k, need)) return null;
+  return <FieldSlot k={k} inline={inline} fixed={need}>{children}</FieldSlot>;
 }
 
 /** The company's HTML (header or footer), cleaned and filled in. */
@@ -75,7 +107,7 @@ export const wideHeader = (doc: PrintDoc, s: TemplateSettings) =>
   (s.header.mode === "letterhead" && !!s.header.letterheadUrl) || (s.header.mode === "html" && !!customHtml(doc, s, "header"));
 
 /** Seller block: logo + name + address lines, or the company's letterhead image across the top. */
-export function SellerBlock({ doc, s }: Omit<BlockProps, "f">) {
+export function SellerBlock({ doc, s, taxNoNeeded = false }: Omit<BlockProps, "f"> & { taxNoNeeded?: boolean }) {
   const sl = doc.seller;
   const n = sellerNames(doc, s);
   if (s.header.mode === "html" && customHtml(doc, s, "header")) return <HtmlBlock doc={doc} s={s} which="header" className="w-full" />;
@@ -93,33 +125,38 @@ export function SellerBlock({ doc, s }: Omit<BlockProps, "f">) {
       <div className="min-w-0">
         <div className="text-[1.75em] font-bold leading-tight">{n.en}</div>
         {n.ar && <div className="ar text-[1.3em] font-bold leading-tight">{n.ar}</div>}
-        {sl.branch && <div className="font-medium">{sl.branch}</div>}
-        {s.header.useBranchAddress && sl.address && <div className="muted max-w-[95mm]">{sl.address}</div>}
-        {s.header.lines.map((l, i) => <div key={i} className="muted">{l}</div>)}
-        <div className="muted">{[sl.phone && `Ph: ${sl.phone}`, sl.email].filter(Boolean).join("  ·  ")}</div>
-        {s.header.showTaxNo && sl.taxNumber && <div className="mt-0.5 font-semibold">{sl.taxLabel}: {sl.taxNumber}</div>}
-        {s.header.showCrNo && (sl.crn ? <div className="font-medium">CR no.: {sl.crn}</div> : sl.otherId ? <div className="font-medium">{sl.otherIdLabel}: {sl.otherId}</div> : null)}
-        {sl.stateLabel && <div className="muted">State: {sl.stateLabel}</div>}
+        {sl.branch && <F s={s} k="seller.branch"><div className="font-medium">{sl.branch}</div></F>}
+        {sl.address && <F s={s} k="seller.address"><div className="muted max-w-[95mm]">{sl.address}</div></F>}
+        {s.header.lines.length > 0 && <F s={s} k="seller.lines">{s.header.lines.map((l, i) => <div key={i} className="muted">{l}</div>)}</F>}
+        {(sl.phone || sl.email) && <F s={s} k="seller.contact"><div className="muted">{[sl.phone && `Ph: ${sl.phone}`, sl.email].filter(Boolean).join("  ·  ")}</div></F>}
+        {sl.taxNumber && <F s={s} k="seller.taxNo" need={taxNoNeeded}><div className="mt-0.5 font-semibold">{sl.taxLabel}: {sl.taxNumber}</div></F>}
+        {(sl.crn || sl.otherId) && <F s={s} k="seller.crNo">{sl.crn ? <div className="font-medium">CR no.: {sl.crn}</div> : <div className="font-medium">{sl.otherIdLabel}: {sl.otherId}</div>}</F>}
+        {sl.stateLabel && <F s={s} k="seller.state" need={doc.tax.india}><div className="muted">State: {sl.stateLabel}</div></F>}
       </div>
     </div>
   );
 }
 
 /** Rows of the details strip: number, date, due date, reference, the document's extra refs, IRN acknowledgement. */
-export function metaRows({ doc, f, s }: BlockProps): Array<{ label: string; value: string; mono?: boolean; strong?: boolean }> {
+export type MetaRow = { label: string; value: string; mono?: boolean; strong?: boolean; /** FIELD_LABEL key; none = always printed */ k?: string };
+export function metaRows({ doc, f, s }: BlockProps): MetaRow[] {
   const numberLabel = numberLabelOf(doc.kind);
-  return [
+  const rows: MetaRow[] = [
     { label: label(s, "number", numberLabel), value: doc.number, mono: true, strong: true },
-    { label: label(s, "date", "Date"), value: doc.kind === "pos_bill" ? f.dateTime(doc.date) : f.day(doc.date) },
-    ...(doc.dueDate ? [{ label: label(s, "due", "Due date"), value: f.day(doc.dueDate) }] : []),
-    ...(doc.reference ? [{ label: label(s, "reference", "Reference"), value: doc.reference }] : []),
-    ...doc.refs.map((r) => ({ label: r.label, value: r.value })),
-    ...(doc.placeOfSupply ? [{ label: "Place of supply", value: doc.placeOfSupply }] : []),
-    ...(doc.irn?.ackNo ? [{ label: "Ack no.", value: doc.irn.ackNo, mono: true }] : []),
-    ...(doc.irn?.ackDate ? [{ label: "Ack date", value: doc.irn.ackDate }] : []),
-    ...(doc.irn?.ewbNo ? [{ label: "E-way bill", value: `${doc.irn.ewbNo}${doc.irn.ewbValidTill ? ` · till ${doc.irn.ewbValidTill}` : ""}`, mono: true }] : []),
+    { label: label(s, "date", "Date"), value: doc.kind === "pos_bill" ? f.dateTime(doc.date) : f.day(doc.date), k: doc.tax.zatca || doc.tax.india ? undefined : "meta.date" },
+    ...(doc.dueDate ? [{ label: label(s, "due", "Due date"), value: f.day(doc.dueDate), k: "meta.due" }] : []),
+    ...(doc.reference ? [{ label: label(s, "reference", "Reference"), value: doc.reference, k: "meta.reference" }] : []),
+    ...doc.refs.map((r) => ({ label: r.label, value: r.value, k: "meta.refs" })),
+    ...(doc.placeOfSupply ? [{ label: "Place of supply", value: doc.placeOfSupply, k: "meta.placeOfSupply" }] : []),
+    ...(doc.irn?.ackNo ? [{ label: "Ack no.", value: doc.irn.ackNo, mono: true, k: "meta.irn" }] : []),
+    ...(doc.irn?.ackDate ? [{ label: "Ack date", value: doc.irn.ackDate, k: "meta.irn" }] : []),
+    ...(doc.irn?.ewbNo ? [{ label: "E-way bill", value: `${doc.irn.ewbNo}${doc.irn.ewbValidTill ? ` · till ${doc.irn.ewbValidTill}` : ""}`, mono: true, k: "meta.irn" }] : []),
   ];
+  return rows.filter((m) => !m.k || fieldShown(s, m.k));
 }
+
+/** A details row's label with its − on the editor's preview. */
+export const MetaLabel = ({ m }: { m: MetaRow }) => <FieldSlot k={m.k} inline>{m.label}</FieldSlot>;
 
 /** Seller on the left; heading and the document's numbers on the right. */
 export function DocHeader(p: BlockProps) {
@@ -137,7 +174,7 @@ export function DocHeader(p: BlockProps) {
             {h.ar && <div className="ar text-[1.3em] font-bold">{h.ar}</div>}
           </div>
           <table className={`${wide ? "" : "mt-2"} ml-auto !w-auto`}><tbody>
-            {metaRows(p).map((m) => <tr key={m.label}><td className="muted pr-3">{m.label}</td><td className={`r ${m.mono ? "font-mono" : ""} ${m.strong ? "font-semibold" : ""}`}>{m.value}</td></tr>)}
+            {metaRows(p).map((m) => <tr key={m.label}><td className="muted pr-3"><MetaLabel m={m} /></td><td className={`r ${m.mono ? "font-mono" : ""} ${m.strong ? "font-semibold" : ""}`}>{m.value}</td></tr>)}
           </tbody></table>
         </div>
       </header>
@@ -149,27 +186,34 @@ export function DocHeader(p: BlockProps) {
 /** The other party (left) and the document's details (right). */
 export function PartyBlock({ doc, s }: Omit<BlockProps, "f">) {
   const c = doc.customer;
-  const p = s.party;
   return (
     <section className="grid grid-cols-2 gap-6 py-4">
       <div>
         <div className="mb-0.5"><Label>{label(s, "customer", doc.partyRole)}</Label></div>
         {c ? (<>
           <div className="text-[1.13em] font-semibold">{c.name}</div>
-          {c.company && <div>{c.company}</div>}
-          {p.showAddress && c.address && <div className="muted">{c.address}</div>}
-          {p.showPhone && c.phone && <div className="muted">Ph: {c.phone}</div>}
-          {p.showTaxNo && c.taxNumber && <div className="font-medium">{c.taxLabel}: {c.taxNumber}</div>}
-          {c.stateLabel && <div className="muted">State: {c.stateLabel}</div>}
+          {c.company && <F s={s} k="party.company"><div>{c.company}</div></F>}
+          {c.address && <F s={s} k="party.address"><div className="muted">{c.address}</div></F>}
+          {c.phone && <F s={s} k="party.phone"><div className="muted">Ph: {c.phone}</div></F>}
+          {c.taxNumber && <F s={s} k="party.taxNo"><div className="font-medium">{c.taxLabel}: {c.taxNumber}</div></F>}
+          {c.stateLabel && <F s={s} k="party.state" need={doc.tax.india}><div className="muted">State: {c.stateLabel}</div></F>}
         </>) : <div className="text-[1.13em] font-semibold">Walk-in customer</div>}
       </div>
-      <div className="text-right">
-        <div className="mb-0.5"><Label>Details</Label></div>
-        {doc.branch && <div>Branch: {doc.branch}</div>}
-        {doc.preparedBy && <div>Prepared by: {doc.preparedBy}</div>}
-        {doc.paymentStatus && <div>Status: <span className="font-semibold">{doc.paymentStatus}</span></div>}
-      </div>
+      <DetailsLines doc={doc} s={s} />
     </section>
+  );
+}
+
+/** The document's details beside the customer: branch, prepared by, payment status (each with its −). */
+export function DetailsLines({ doc, s, title = "Details", className = "text-right", children }: Omit<BlockProps, "f"> & { title?: ReactNode; className?: string; children?: ReactNode }) {
+  return (
+    <div className={className}>
+      <div className="mb-0.5"><Label>{title}</Label></div>
+      {children}
+      {doc.branch && <F s={s} k="details.branch"><div>Branch: {doc.branch}</div></F>}
+      {doc.preparedBy && <F s={s} k="details.preparedBy"><div>Prepared by: {doc.preparedBy}</div></F>}
+      {doc.paymentStatus && <F s={s} k="details.status"><div>Status: <span className="font-semibold">{doc.paymentStatus}</span></div></F>}
+    </div>
   );
 }
 
@@ -198,7 +242,7 @@ export function ColumnTable({ cols, doc, s, className = "items", footLabel = tru
   const hasFoot = cols.some((c) => c.foot !== undefined);
   return (
     <table className={className}>
-      <thead><tr>{list.map((c, j) => <ColumnHead key={j} k={c.key} className={c.thClass}>{c.th}</ColumnHead>)}</tr></thead>
+      <thead><tr>{list.map((c, j) => <ColumnHead key={j} k={c.key} className={c.thClass} width={s.layout.widths[c.key]} cells={list.filter((x) => x.key === c.key).length}>{c.th}</ColumnHead>)}</tr></thead>
       <tbody>
         {doc.lines.map((r, i) => <tr key={r.id}>{list.map((c, j) => <td key={j} className={c.tdClass}>{c.td(r, i)}</td>)}</tr>)}
       </tbody>
@@ -259,45 +303,66 @@ export function ItemsTable({ doc, f, s, gst = false }: BlockProps & { gst?: bool
   return <ColumnTable cols={cols} doc={doc} s={s} />;
 }
 
-/** Amount in words, tax summary, payments, notes. */
-export function WordsBlock({ doc, f, s }: BlockProps) {
-  if (doc.flags.noPrices) return <NotesBlock doc={doc} />;
+/** Amount in words (its own section: drag it above, below or beside the totals). */
+export function WordsBlock({ doc, s, className = "" }: Omit<BlockProps, "f"> & { className?: string }) {
+  if (doc.flags.noPrices) return null;
   const w = wordsOf(doc, s);
+  if (!w.en && !w.ar) return null;
   return (
-    <div className="space-y-3">
-      {(w.en || w.ar) && (
-        <div>
-          <Label>{label(s, "words", "Amount in words")}</Label>
-          {w.en && <div className="font-medium">{w.en}</div>}
-          {w.ar && <div dir="rtl" lang="ar" className="ar font-medium">{w.ar}</div>}
-        </div>
-      )}
-      {s.totals.taxSummary && doc.taxSummary.length > 0 && (
-        <div>
-          <Label>Tax summary</Label>
-          <table className="mt-1 !w-auto text-[0.95em]"><tbody>
-            {doc.taxSummary.map((t) => <tr key={t.component + t.rate}><td className="pr-4">{t.component} @ {t.rate}%</td><td className="r">{f.money(t.amount)}</td></tr>)}
-          </tbody></table>
-        </div>
-      )}
-      {doc.marginNote && <div className="text-[0.9em]">{doc.marginNote}</div>}
-      {s.totals.showPaidAndDue && doc.payments.length > 0 && (
-        <div>
-          <Label>Payments received</Label>
-          <table className="mt-1 !w-auto text-[0.95em]"><tbody>
-            {doc.payments.map((p, i) => <tr key={i}><td className="pr-4">{f.day(p.date)}</td><td className="pr-4">{p.method}{p.reference ? ` · ${p.reference}` : ""}</td><td className="r">{f.money(p.amount)}</td></tr>)}
-          </tbody></table>
-        </div>
-      )}
-      <NotesBlock doc={doc} />
+    <div className={className}>
+      <Label>{label(s, "words", "Amount in words")}</Label>
+      {w.en && <div className="font-medium">{w.en}</div>}
+      {w.ar && <div dir="rtl" lang="ar" className="ar font-medium">{w.ar}</div>}
+      {doc.marginNote && <div className="mt-1 text-[0.9em]">{doc.marginNote}</div>}
     </div>
   );
 }
 
-export function NotesBlock({ doc }: { doc: PrintDoc }) {
+/** Tax by rate (VAT @ 5% …). */
+export function TaxSummaryBlock({ doc, f, s, className = "" }: BlockProps & { className?: string }) {
+  if (doc.flags.noPrices || !s.totals.taxSummary || !doc.taxSummary.length) return null;
+  return (
+    <div className={className}>
+      <Label>Tax summary</Label>
+      <table className="mt-1 !w-auto text-[0.95em]"><tbody>
+        {doc.taxSummary.map((t) => <tr key={t.component + t.rate}><td className="pr-4">{t.component} @ {t.rate}%</td><td className="r">{f.money(t.amount)}</td></tr>)}
+      </tbody></table>
+    </div>
+  );
+}
+
+/** Payments received against the document. */
+export function PaymentsBlock({ doc, f, s, className = "" }: BlockProps & { className?: string }) {
+  if (doc.flags.noPrices || !s.totals.showPaidAndDue || !doc.payments.length) return null;
+  return (
+    <div className={className}>
+      <Label>Payments received</Label>
+      <table className="mt-1 !w-auto text-[0.95em]"><tbody>
+        {doc.payments.map((p, i) => <tr key={i}><td className="whitespace-nowrap pr-4">{f.day(p.date)}</td><td className="pr-4">{p.method}{p.reference ? ` · ${p.reference}` : ""}</td><td className="r">{f.money(p.amount)}</td></tr>)}
+      </tbody></table>
+    </div>
+  );
+}
+
+/** The bottom part of an A4 bill as separate sections, each dragged on its own (Sections). */
+export function bottomParts(b: BlockProps, totals?: ReactNode) {
+  const top = "mt-4 border-t border-[var(--line-soft)] pt-4";
+  return {
+    words: <WordsBlock doc={b.doc} s={b.s} className="mt-4" />,
+    taxes: <TaxSummaryBlock {...b} className="mt-3" />,
+    payments: <PaymentsBlock {...b} className="mt-3" />,
+    notes: <NotesBlock doc={b.doc} className="mt-3" />,
+    totals: <div className={`keep ml-auto w-full max-w-[92mm] ${top}`}>{totals ?? <TotalsBlock {...b} />}</div>,
+  };
+}
+/** The bottom sections in the template's order; by default words, tax summary, payments and notes stack on the left, the totals beside them. */
+export const BOTTOM_SECTIONS = ["words", "taxes", "payments", "notes", "totals"] as const;
+export const BOTTOM_LAYOUT = { join: ["totals"], stack: ["taxes", "payments", "notes"] };
+
+export function NotesBlock({ doc, className = "" }: { doc: PrintDoc; className?: string }) {
   if (!doc.notes && !doc.repairNote) return null;
   return (
-    <div>
+    <div className={className}>
       <Label>Notes</Label>
       {doc.repairNote && <div className="font-semibold">{doc.repairNote}</div>}
       {doc.notes && !(doc.repairNote && doc.repairNote.startsWith(doc.notes)) && <div className="whitespace-pre-wrap">{doc.notes}</div>}
@@ -306,36 +371,43 @@ export function NotesBlock({ doc }: { doc: PrintDoc }) {
 }
 
 /** Every row of the totals box, for templates that lay it out their own way (Saudi boxed). */
-export function totalRows(doc: PrintDoc, f: PrintFormat, s: TemplateSettings) {
+export type TotalRow = { label: string; ar?: ArKey; value: string; strong?: boolean; grand?: boolean; due?: boolean; /** FIELD_LABEL key; none = always printed */ k?: string };
+/** `need`: rows the template must print whatever the company took off (ZATCA: taxable value and VAT). */
+export function totalRows(doc: PrintDoc, f: PrintFormat, s: TemplateSettings, need: readonly string[] = []) {
   const t = doc.totals;
   const gt = (v: string) => Math.abs(Number(v)) > 0.004;
-  const rows: Array<{ label: string; ar?: ArKey; value: string; strong?: boolean; grand?: boolean; due?: boolean }> = [];
-  if (!t.afterDiscount) rows.push({ label: "Taxable value", ar: "subtotal", value: f.money(t.lineTaxable) });
-  if (!t.afterDiscount && doc.flags.showTax) rows.push({ label: "Tax", ar: "totalVat", value: f.money(t.lineTax) });
-  rows.push({ label: "Items total", value: f.money(t.subtotal), strong: true });
-  if (gt(t.discount)) rows.push({ label: t.discountLabel, ar: "discount", value: `−${f.money(t.discount)}` });
-  if (t.afterDiscount) rows.push({ label: "Taxable value", ar: "subtotal", value: f.money(t.taxableCharged) });
-  if (t.afterDiscount) rows.push({ label: "Tax", ar: "totalVat", value: f.money(t.taxCharged) });
+  const rows: TotalRow[] = [];
+  if (!t.afterDiscount) rows.push({ label: "Taxable value", ar: "subtotal", value: f.money(t.lineTaxable), k: "totals.taxable" });
+  if (!t.afterDiscount && doc.flags.showTax) rows.push({ label: "Tax", ar: "totalVat", value: f.money(t.lineTax), k: "totals.tax" });
+  rows.push({ label: "Items total", value: f.money(t.subtotal), strong: true, k: "totals.itemsTotal" });
+  if (gt(t.discount)) rows.push({ label: t.discountLabel, ar: "discount", value: `−${f.money(t.discount)}`, k: "totals.discount" });
+  if (t.afterDiscount) rows.push({ label: "Taxable value", ar: "subtotal", value: f.money(t.taxableCharged), k: "totals.taxable" });
+  if (t.afterDiscount) rows.push({ label: "Tax", ar: "totalVat", value: f.money(t.taxCharged), k: "totals.tax" });
   if (gt(t.marginTotal)) rows.push({ label: "Second-hand goods (margin scheme)", value: f.money(t.marginTotal) });
-  if (gt(t.shipping)) rows.push({ label: "Shipping", value: f.money(t.shipping) });
+  if (gt(t.shipping)) rows.push({ label: "Shipping", value: f.money(t.shipping), k: "totals.shipping" });
   for (const c of t.otherCharges) rows.push({ label: c.label, value: f.money(c.amount) });
-  if (Math.abs(Number(t.roundOff)) >= 0.005) rows.push({ label: "Round off", value: f.money(t.roundOff) });
+  if (Math.abs(Number(t.roundOff)) >= 0.005) rows.push({ label: "Round off", value: f.money(t.roundOff), k: "totals.roundOff" });
   rows.push({ label: label(s, "grand", "Grand total"), ar: "grand", value: f.money(t.grand), grand: true });
-  if (s.totals.showPaidAndDue && gt(t.paid)) rows.push({ label: "Paid", ar: "paid", value: f.money(t.paid) });
-  if (s.totals.showPaidAndDue && Number(t.due) > 0.005 && doc.status !== "cancelled") rows.push({ label: "Balance due", ar: "due_amount", value: f.money(t.due), due: true });
-  return rows;
+  if (s.totals.showPaidAndDue && gt(t.paid)) rows.push({ label: "Paid", ar: "paid", value: f.money(t.paid), k: "totals.paid" });
+  if (s.totals.showPaidAndDue && Number(t.due) > 0.005 && doc.status !== "cancelled") rows.push({ label: "Balance due", ar: "due_amount", value: f.money(t.due), due: true, k: "totals.due" });
+  return rows
+    .filter((r) => !r.k || fieldShown(s, r.k, need.includes(r.k)))
+    .map((r) => (r.k && need.includes(r.k) ? { ...r, k: undefined } : r));
 }
+
+/** A totals row's label with its − on the editor's preview. */
+export const RowLabel = ({ r }: { r: { label: string; k?: string } }) => <FieldSlot k={r.k} inline>{r.label}</FieldSlot>;
 
 /** Taxable value, tax, discount, charges, grand total, paid, balance due. */
 export function TotalsBlock({ doc, f, s }: BlockProps) {
   if (doc.flags.noPrices) return <ReceivedBy />;
   return (
-    <table className="self-start text-[1.04em]"><tbody>
+    <table className="text-[1.04em]"><tbody>
       {totalRows(doc, f, s).map((r, i) => r.grand
-        ? <tr key={i}><td className="border-y-2 border-[var(--accent)] py-2 text-[1.2em] font-bold">{r.label}</td><td className="r border-y-2 border-[var(--accent)] py-2 text-[1.3em] font-bold">{r.value}</td></tr>
+        ? <tr key={i}><td className="border-y-2 border-[var(--accent)] py-2 text-[1.2em] font-bold"><RowLabel r={r} /></td><td className="r border-y-2 border-[var(--accent)] py-2 text-[1.3em] font-bold">{r.value}</td></tr>
         : r.due
-          ? <tr key={i}><td className="py-1 font-bold text-[#b91c1c]">{r.label}</td><td className="r py-1 font-bold text-[#b91c1c]">{r.value}</td></tr>
-          : <tr key={i}><td className={`py-1 ${r.strong ? "font-semibold" : "muted"}`}>{r.label}</td><td className={`r py-1 ${r.strong ? "font-semibold" : ""}`}>{r.value}</td></tr>)}
+          ? <tr key={i}><td className="py-1 font-bold text-[#b91c1c]"><RowLabel r={r} /></td><td className="r py-1 font-bold text-[#b91c1c]">{r.value}</td></tr>
+          : <tr key={i}><td className={`py-1 ${r.strong ? "font-semibold" : "muted"}`}><RowLabel r={r} /></td><td className={`r py-1 ${r.strong ? "font-semibold" : ""}`}>{r.value}</td></tr>)}
     </tbody></table>
   );
 }

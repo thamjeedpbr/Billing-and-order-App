@@ -15,6 +15,7 @@ import { A4Minimal, A4_MINIMAL_SECTIONS } from "./a4-minimal";
 import { T80Standard, T80_STANDARD_SECTIONS } from "./t80-standard";
 import { T80Saudi, T80_SAUDI_REQUIRED, T80_SAUDI_SECTIONS } from "./t80-saudi";
 import { T80India, T80_INDIA_SECTIONS } from "./t80-india";
+import { BOTTOM_LAYOUT } from "@/components/print/blocks/a4";
 
 /** Kinds that carry lines and totals (invoices, notes, orders) — the templates here print these. */
 export const COMMERCIAL_KINDS: DocKind[] = ["sale_invoice", "pos_bill", "credit_note", "debit_note", "quotation", "sales_order", "delivery_note", "purchase_order", "goods_received", "purchase_return"];
@@ -37,11 +38,11 @@ export type TemplateDef = {
 };
 
 export const TEMPLATES = {
-  "a4.standard": { name: "Standard", description: "Clean A4 for any country and document; QR bottom-left.", paper: "a4", kinds: COMMERCIAL_KINDS, defaults: {}, locks: [], sections: A4_STANDARD_SECTIONS, Component: A4Standard },
+  "a4.standard": { name: "Standard", description: "Clean A4 for any country and document; QR bottom-left.", paper: "a4", kinds: COMMERCIAL_KINDS, defaults: { layout: BOTTOM_LAYOUT }, locks: [], sections: A4_STANDARD_SECTIONS, Component: A4Standard },
   "a4.saudi": {
     name: "Saudi · boxed bilingual", description: "ZATCA tax and simplified invoice, credit and debit note; every field boxed in English and Arabic.", paper: "a4", country: "SA",
     kinds: [...SALES_TAX, "quotation"],
-    defaults: { style: { language: "bilingual" }, totals: { words: "both" }, party: { nationalAddress: true } },
+    defaults: { style: { language: "bilingual" }, totals: { words: "both" }, party: { nationalAddress: true }, layout: { join: ["totals"], stack: ["notes"] } },
     locks: [
       { key: "party.showTaxNo", value: true, reason: "ZATCA: a tax invoice shows the buyer's VAT number" },
       { key: "header.showTaxNo", value: true, reason: "ZATCA: the seller's VAT number is on every invoice" },
@@ -52,7 +53,7 @@ export const TEMPLATES = {
   },
   "a4.uae": {
     name: "UAE · FTA tax invoice", description: "Supplier and customer TRN up front, VAT per line, VAT total in AED.", paper: "a4", country: "AE",
-    kinds: COMMERCIAL_KINDS, defaults: {},
+    kinds: COMMERCIAL_KINDS, defaults: { layout: BOTTOM_LAYOUT },
     locks: [
       { key: "header.showTaxNo", value: true, reason: "FTA: a tax invoice shows the supplier's TRN" },
       { key: "columns.taxPerLine", value: true, reason: "FTA: VAT rate and amount on every line" },
@@ -62,7 +63,7 @@ export const TEMPLATES = {
   },
   "a4.india": {
     name: "India · GST tax invoice", description: "GSTIN and state, place of supply, HSN, CGST + SGST or IGST, HSN summary, IRN; original / duplicate copies.", paper: "a4", country: "IN",
-    kinds: COMMERCIAL_KINDS, defaults: {},
+    kinds: COMMERCIAL_KINDS, defaults: { layout: BOTTOM_LAYOUT },
     locks: [
       { key: "columns.hsn", value: true, reason: "GST: HSN / SAC is required on a tax invoice" },
       { key: "party.showTaxNo", value: true, reason: "GST: the recipient's GSTIN when registered" },
@@ -70,7 +71,7 @@ export const TEMPLATES = {
     sections: A4_INDIA_SECTIONS, required: A4_INDIA_REQUIRED,
     Component: A4India,
   },
-  "a4.minimal": { name: "Minimal · letterhead", description: "Your letterhead and light lines, for quotations, delivery notes and receipts.", paper: "a4", kinds: COMMERCIAL_KINDS, defaults: { columns: { taxPerLine: false }, totals: { taxSummary: false } }, locks: [], sections: A4_MINIMAL_SECTIONS, Component: A4Minimal },
+  "a4.minimal": { name: "Minimal · letterhead", description: "Your letterhead and light lines, for quotations, delivery notes and receipts.", paper: "a4", kinds: COMMERCIAL_KINDS, defaults: { columns: { taxPerLine: false }, totals: { taxSummary: false }, layout: BOTTOM_LAYOUT }, locks: [], sections: A4_MINIMAL_SECTIONS, Component: A4Minimal },
   "t80.standard": { name: "Standard 80 / 58 mm", description: "The counter bill; QR bottom-centre. Pick 58 mm under Style.", paper: "thermal", kinds: COMMERCIAL_KINDS, defaults: { style: { font: "mono" } }, locks: [], sections: T80_STANDARD_SECTIONS, Component: T80Standard },
   "t80.saudi": {
     name: "Saudi 80 mm · boxed", description: "Simplified tax invoice / credit note, bilingual boxes, large QR.", paper: "thermal", country: "SA",
