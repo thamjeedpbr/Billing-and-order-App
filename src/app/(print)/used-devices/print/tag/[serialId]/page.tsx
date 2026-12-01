@@ -7,7 +7,7 @@ import { usedTagLabels } from "@/lib/services/label-uses";
 import { labelPrinterOption, labelPrinters } from "@/lib/services/labels";
 import { LabelSheet } from "@/components/products/LabelSheet";
 import { UseLabelTools } from "@/components/print/UseLabelTools";
-import { ReceiptAutoPrint } from "@/app/(print)/print/sales/[id]/print";
+import { ReceiptAutoPrint } from "@/components/print/auto-print";
 import QRCode from "qrcode";
 import { code128Svg } from "@/lib/barcode/code128";
 

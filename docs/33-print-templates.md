@@ -1,6 +1,6 @@
 # 33 — Print templates: one library, chosen per company, for every document
 
-**Status:** Plan (2026-12-01). Nothing built yet. Design mock-ups: the canvas "Standard print templates — A4 + thermal (KSA QR)" (pages *Template library*, *Template settings*, *Audit & first draft*).
+**Status:** P0 built (2026-12-01): `PrintDoc` + the sale builder, A4/thermal blocks, `a4.standard` + `t80.standard`, `/print/doc/[kind]/[id]` (the old `/print/sales/[id]` redirects), currency + Arabic words, India literals gone. The sale-return and purchase builders moved to P3/P4, with their prints. P1 onward not started. Design mock-ups: the canvas "Standard print templates — A4 + thermal (KSA QR)" (pages *Template library*, *Template settings*, *Audit & first draft*).
 
 **Goal.** Every printout in the app (sales invoice, POS bill, credit/debit note, quotation, sales order, purchase order, repair job, rental agreement, used-device slip, statements, …) comes from **one template library**. A company picks a template per document, and per branch if it wants. The default is the good standard one. The header, headings, columns, footer, QR and style are edited from a settings screen, not in code. Country templates (Saudi, UAE, India) ship built in. On every tax document the QR sits at the bottom.
 

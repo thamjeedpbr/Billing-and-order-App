@@ -7,7 +7,7 @@ import { publicShop } from "@/lib/services/public-docs";
 import { repairSettings } from "@/lib/services/repair-settings";
 import { fmt } from "@/components/documents/money";
 import { fmtDate, fmtDateTime } from "@/lib/format";
-import { ReceiptAutoPrint } from "@/app/(print)/print/sales/[id]/print";
+import { ReceiptAutoPrint } from "@/components/print/auto-print";
 import { deviceName } from "@/components/repairs/status";
 import { getDb } from "@/lib/db/client";
 import { listAttachments } from "@/lib/services/attachments";

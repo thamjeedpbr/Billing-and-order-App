@@ -3,7 +3,7 @@ import Decimal from "decimal.js";
 import { requirePermission } from "@/lib/auth/session";
 import { getPurchase } from "@/lib/services/purchases";
 import { publicShop } from "@/lib/services/public-docs";
-import { ReceiptAutoPrint } from "../../sales/[id]/print";
+import { ReceiptAutoPrint } from "@/components/print/auto-print";
 import { businessCountry } from "@/lib/countries";
 import { showPhone } from "@/lib/phone-core";
 import { serialNote } from "@/lib/serials";

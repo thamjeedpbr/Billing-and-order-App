@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import type { Tx } from "./stock";
 import { AppError } from "@/lib/errors";
 import { qrLine } from "@/lib/print/escpos";
+import { displayTimeZone } from "@/lib/format";
 
 export async function enqueueJob(tx: Tx, opts: {
   businessId: number; locationId: number; printerId: number;
@@ -110,7 +111,7 @@ export function renderKot(ticket: {
   width?: number; timeZone?: string;
 }): string {
   const WIDTH = Math.max(24, Math.min(64, ticket.width ?? 48));
-  const TZ = ticket.timeZone ?? 'Asia/Kolkata';
+  const TZ = ticket.timeZone ?? displayTimeZone();
   const DASHES = '-'.repeat(WIDTH);
   const EQUALS = '='.repeat(WIDTH);
   
@@ -215,7 +216,7 @@ export function renderBill(doc: {
   if (doc.docNo) lines.push(`Bill No: ${doc.docNo}`);
   if (doc.tokenNo) lines.push(`Token:   ${doc.tokenNo}`);
   
-  const formattedDate = doc.docDate.toLocaleString('en-IN', { timeZone: doc.timeZone ?? 'Asia/Kolkata', dateStyle: 'short', timeStyle: 'short' });
+  const formattedDate = doc.docDate.toLocaleString('en-IN', { timeZone: doc.timeZone ?? displayTimeZone(), dateStyle: 'short', timeStyle: 'short' });
   lines.push(`Date:    ${formattedDate}`);
   
   if (doc.customerName) lines.push(`${padRight(`${doc.customerLabel ?? 'Guest'}:`, 8)} ${doc.customerName}`);
@@ -283,7 +284,8 @@ export function renderBill(doc: {
     }
   }
   
-  lines.push(center('Thank You! Visit Again!', WIDTH));
+  // the shop's own footer replaces the stock line (it printed both, so "thank you" came twice)
+  if (!doc.footerText.trim()) lines.push(center('Thank You! Visit Again!', WIDTH));
   
   return lines.join('\n');
 }

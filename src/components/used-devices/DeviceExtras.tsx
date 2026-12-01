@@ -70,7 +70,7 @@ export function PrintMenu({ serialId, saleDocId, canSlip }: { serialId: number; 
       {open && (
         <div role="menu" className="menu menu-right !min-w-56 !rounded-lg">
           {canSlip && <button type="button" role="menuitem" className={item} onClick={() => go(`/used-devices/print/slip/${serialId}`)}><Icon name="doc" className="h-4 w-4 text-ink-soft" />Buy slip (seller copy)</button>}
-          {saleDocId && <button type="button" role="menuitem" className={item} onClick={() => go(`/print/sales/${saleDocId}`)}><Icon name="receipt" className="h-4 w-4 text-ink-soft" />Bill (buyer copy)</button>}
+          {saleDocId && <button type="button" role="menuitem" className={item} onClick={() => go(`/print/doc/sale/${saleDocId}`)}><Icon name="receipt" className="h-4 w-4 text-ink-soft" />Bill (buyer copy)</button>}
           <div className="flex items-center gap-1 px-1">
             <button type="button" role="menuitem" className={`${item} flex-1`} onClick={() => go(`/used-devices/print/tag/${serialId}${n > 1 ? `?qty=${n}` : ""}`)}><Icon name="tag" className="h-4 w-4 text-ink-soft" />Price tag</button>
             <input type="number" min={1} max={50} value={qty} onChange={(e) => setQty(e.target.value)} aria-label="How many price tags" title="How many" className="h-7 w-14 rounded border border-line px-1.5 text-[13px]" />
