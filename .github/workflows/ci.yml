@@ -1,10 +1,11 @@
 name: CI / Deploy
 on:
-  push: { branches: [main], tags: ["web-v*", "v[0-9]*"] }
-  pull_request: {}
+  push: { tags: ["web-v*", "v[0-9]*"] }
   workflow_dispatch: {}
 # pnpm version comes from package.json "packageManager".
-# Every push and PR is checked. The website deploys (database updates, Cloudflare, VPS) only from a release tag on main:
+# Runs only for a release, to save Actions minutes: ordinary pushes and PRs are checked on the developer's machine
+# instead (`pnpm check`, which .githooks/pre-push runs before every push). A release checks again, then deploys
+# (database updates, Cloudflare, VPS) — only from a release tag on main:
 #   web-v1.2.3 → the website alone     v1.2.3 → everything (desktop-release.yml builds the apps from the same tag)
 #   or Actions → CI / Deploy → Run workflow on main (deploys main as it is).
 #   git tag -a web-v0.2.7 -m "What changed" && git push origin web-v0.2.7
@@ -37,9 +38,8 @@ jobs:
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
-      # tsc on this project needs ~12 GB (Node's default heap aborts with exit 134); ubuntu-latest has 16 GB
+      # needs ~12 GB: package.json's typecheck sets the heap (ubuntu-latest has 16 GB)
       - run: pnpm typecheck
-        env: { NODE_OPTIONS: --max-old-space-size=12288 }
       - run: pnpm test
       # the type check ran just above; Next would run it again inside the build and run out of memory
       - run: pnpm build
