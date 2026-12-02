@@ -148,6 +148,8 @@ jobs:
           echo "r2=$R2" >> "$GITHUB_OUTPUT"
 
       - name: App server (Next standalone + database boot)
+        # release tags are on main, whose CI type-checked the code; a second check inside next build needs ~12 GB
+        env: { SKIP_TYPECHECK: "1" }
         run: pnpm install --frozen-lockfile && NODE_OPTIONS=--max-old-space-size=8192 pnpm build:desktop
 
       - name: Desktop app

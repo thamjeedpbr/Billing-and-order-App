@@ -1,10 +1,11 @@
 name: CI / Deploy
 on:
-  push: { branches: [main], tags: ["web-v*", "v[0-9]*"] }
-  pull_request: {}
+  push: { tags: ["web-v*", "v[0-9]*"] }
   workflow_dispatch: {}
 # pnpm version comes from package.json "packageManager".
-# Every push and PR is checked. The website deploys (database updates, Cloudflare, VPS) only from a release tag on main:
+# Runs only for a release, to save Actions minutes: ordinary pushes and PRs are checked on the developer's machine
+# instead (`pnpm check`, which .githooks/pre-push runs before every push). A release checks again, then deploys
+# (database updates, Cloudflare, VPS) — only from a release tag on main:
 #   web-v1.2.3 → the website alone     v1.2.3 → everything (desktop-release.yml builds the apps from the same tag)
 #   or Actions → CI / Deploy → Run workflow on main (deploys main as it is).
 #   git tag -a web-v0.2.7 -m "What changed" && git push origin web-v0.2.7
@@ -37,9 +38,12 @@ jobs:
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
+      # needs ~12 GB: package.json's typecheck sets the heap (ubuntu-latest has 16 GB)
       - run: pnpm typecheck
       - run: pnpm test
+      # the type check ran just above; Next would run it again inside the build and run out of memory
       - run: pnpm build
+        env: { SKIP_TYPECHECK: "1", NODE_OPTIONS: --max-old-space-size=8192 }
       # Only the deploy job (a release) uses the bundle — don't spend artifact storage on other runs.
       - uses: actions/upload-artifact@v4
         if: steps.rel.outputs.deploy == 'true'
@@ -149,6 +153,8 @@ jobs:
           BUILD_TARGET: node
           NEXT_TELEMETRY_DISABLED: "1"
           NODE_OPTIONS: --max-old-space-size=6144
+          # the check job type-checked this commit already
+          SKIP_TYPECHECK: "1"
           NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL || 'https://fnxzwjmfzivafrkojgxu.supabase.co' }}
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishable_khsew-jrsI-rt8451BDQuQ_ik4A5fzU' }}
         run: pnpm exec next build && bash deploy/vps/pack.sh

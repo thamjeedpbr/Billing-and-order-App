@@ -1,0 +1,13 @@
+#!/bin/sh
+# Runs the checks CI no longer runs on every push (lint, type check, tests) on this machine before a push.
+# Turned on by `pnpm install` (package.json "prepare" sets core.hooksPath to .githooks).
+#   skip once:          git push --no-verify
+#   tags only (no code): pushing just a tag skips the checks — the tag's commit was checked when it was pushed
+only_tags=true
+while read -r local_ref _ remote_ref _; do
+  case "$remote_ref" in refs/tags/*) ;; *) only_tags=false ;; esac
+  [ -z "$local_ref" ] && only_tags=false
+done
+[ "$only_tags" = true ] && exit 0
+echo "pre-push: pnpm check (lint, type check, tests) — skip with git push --no-verify"
+exec pnpm check

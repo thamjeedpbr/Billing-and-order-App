@@ -19,6 +19,11 @@ const eslintConfig = defineConfig([
     "src/lib/db/migrations.generated.ts",
     // Electron shell: its own package, tsconfig and dependencies (docs/18-desktop-offline.md)
     "desktop/**",
+    // generated or local-only folders (git-ignored, so CI never sees them): local lint must match CI's
+    ".claude/**",
+    ".next-*/**",
+    "android/**",
+    "dist/**",
   ]),
 ]);
 
