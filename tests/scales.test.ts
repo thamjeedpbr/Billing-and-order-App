@@ -125,7 +125,7 @@ function fakeScale() {
     connections++;
     let buf = "";
     sock.on("data", (d) => {
-      buf += d.toString("latin1");
+      buf += typeof d === "string" ? d : d.toString("latin1");
       let i;
       while ((i = buf.indexOf("\r\n")) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 2); got.push(line); sock.write(Buffer.from([line.includes("BAD") ? 0x15 : 0x06])); }
     });
