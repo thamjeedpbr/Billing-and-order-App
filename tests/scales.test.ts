@@ -125,7 +125,8 @@ function fakeScale() {
     connections++;
     let buf = "";
     sock.on("data", (d) => {
-      buf += typeof d === "string" ? d : d.toString("latin1");
+      // byte by byte (latin1): the socket's Buffer type differs between @types/node setups, so no toString(encoding)
+      buf += typeof d === "string" ? d : Array.from(d as Uint8Array, (b) => String.fromCharCode(b)).join("");
       let i;
       while ((i = buf.indexOf("\r\n")) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 2); got.push(line); sock.write(Buffer.from([line.includes("BAD") ? 0x15 : 0x06])); }
     });
