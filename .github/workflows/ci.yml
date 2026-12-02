@@ -37,7 +37,9 @@ jobs:
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
+      # tsc on this project needs ~12 GB (Node's default heap aborts with exit 134); ubuntu-latest has 16 GB
       - run: pnpm typecheck
+        env: { NODE_OPTIONS: --max-old-space-size=12288 }
       - run: pnpm test
       - run: pnpm build
       # Only the deploy job (a release) uses the bundle — don't spend artifact storage on other runs.
