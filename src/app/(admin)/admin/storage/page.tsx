@@ -4,7 +4,8 @@ import { StorageForm } from "@/components/files/StorageForm";
 import { platformStorageView } from "@/lib/services/storage-admin";
 import { platformBackupView } from "@/lib/services/backup-admin";
 import { storageBackupOverview, type StorageOverviewRow } from "@/lib/services/storage-backup-admin";
-import { PlatformBackupForm, fmtBytes } from "@/components/files/BackupPanels";
+import { PlatformBackupForm } from "@/components/files/BackupPanels";
+import { fmtBytes } from "@/lib/format-bytes";
 
 export const dynamic = "force-dynamic";
 

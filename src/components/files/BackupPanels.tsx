@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { fmtBytes } from "@/lib/format-bytes";
 import { Alert, Badge, Button, Checkbox, Field, Select } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { useTimeZone } from "@/components/phone/CountryContext";
@@ -8,9 +9,10 @@ import { fmtDateTime } from "@/lib/format";
 import { backupDownload, backupNow, saveBusinessBackup, savePlatformBackup, type BackupRunView } from "@/lib/services/backup-admin";
 
 /** docs/12 §6c — the daily-backup settings (Super admin) and a business's backups (Settings › Backups). */
+// a server page can't call a function from this "use client" file: it imports fmtBytes from lib/format-bytes
+export { fmtBytes };
 const KEEP = [7, 14, 30, 60, 90, 180, 365];
 const keepLabel = (d: number) => (d === 7 ? "1 week" : d === 14 ? "2 weeks" : d === 365 ? "1 year" : d % 30 === 0 ? `${d / 30} month${d > 30 ? "s" : ""}` : `${d} days`);
-export const fmtBytes = (n: number | null) => n === null ? "—" : n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(2)} GB`;
 
 type Policy = { enabled: boolean; keepDays: number; ownKeepDays: number | null; defaultKeepDays: number; runAt: string; defaultRunAt: string; keepMonthly: number; defaultKeepMonthly: number };
 const MONTHLY = [0, 3, 6, 12, 24, 36];
