@@ -18,6 +18,9 @@ const nextConfig: NextConfig = {
   // a second `next dev` beside the usual one (e.g. against a local database, port 3001) needs its own build folder
   ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
   ...(standalone ? { output: "standalone" as const } : {}),
+  // VPS: nginx compresses responses (deploy/vps/nginx-billing.conf), so Node doesn't spend its 1-core budget on gzip.
+  // The desktop server keeps compressing: tablets reach it over the shop Wi-Fi with no nginx in between.
+  ...(process.env.BUILD_TARGET === "node" ? { compress: false } : {}),
   async headers() {
     const base = [
       { key: "X-Content-Type-Options", value: "nosniff" },
