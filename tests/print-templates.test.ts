@@ -191,7 +191,7 @@ describe("PrintShell (P4)", () => {
   const head = { kind: "repair_job_card" as const, tax: SA, saudiKind: null, locale: doc(SA).locale, seller: doc(SA).seller, flags: { showHsn: false, showDisc: false, showTax: false } };
   it("A4: the company's seller block, the bilingual heading for Saudi Arabia, meta and footer", () => {
     const s = { ...std, footer: { ...std.footer, text: "Visit again" } };
-    const h = html(createElement(PrintShell, { head, s, paper: "a4", meta: [["Job no.", "J-1"]], children: createElement("p", null, "body") }));
+    const h = html(createElement(PrintShell, { head, s, paper: "a4", meta: [["Job no.", "J-1"]] }, createElement("p", null, "body")));
     expect(h).toContain("Job Card");
     expect(h).toContain("بطاقة عمل");
     expect(h).toContain("J-1");
@@ -199,7 +199,7 @@ describe("PrintShell (P4)", () => {
     expect(h).toContain("300000000000003");
   });
   it("thermal, with a title override and no Arabic when told so", () => {
-    const h = html(createElement(PrintShell, { head: { ...head, tax: IN }, s: settingsOf("t80.standard"), paper: "thermal", title: { en: "Day report", ar: null }, children: "x" }));
+    const h = html(createElement(PrintShell, { head: { ...head, tax: IN }, s: settingsOf("t80.standard"), paper: "thermal", title: { en: "Day report", ar: null } }, "x"));
     expect(h).toContain("Day report");
     expect(h).not.toContain("·");
   });
