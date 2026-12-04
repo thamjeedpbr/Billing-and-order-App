@@ -263,7 +263,7 @@ Not on the MoF list (so not usable as UAE ASPs): Storecove, Sovos, Vertex, B2Bro
 for most API providers), then built-in adapters for A-Cube, Wafeq and Qvalia; Flick and DocFlow next.**
 - **A-Cube** takes the exact XML we build, answers with Schematron errors at once, has inbound and outbound webhooks and a
   free self-serve sandbox — we can build and test before any customer signs.
-- **Wafeq** (#86, found in the full survey): public docs, API key, webhooks, a validate call, idempotency, receiving,
+- **Wafeq** (#86, found in the full survey — note it is also an accounting app, a competitor, §6.7): public docs, API key, webhooks, a validate call, idempotency, receiving,
   self-serve sandbox keys and a *grant per taxpayer* model made for software serving many businesses. Takes its own JSON,
   so it needs a mapping from our bill — real code, but the best SaaS fit after A-Cube.
 - **Qvalia** gives the multi-tenant partner model (create a customer, register its ID, look up buyers) and public
@@ -341,6 +341,47 @@ used with our app at all, which customers must know **before** they pick their A
 **What to tell UAE customers now (before 31 Mar 2027):** pick an ASP that offers an API for third-party software — ideally
 one we have built in — because the ASP you pick in EmaraTax is the one our app must talk to, for both sending and
 receiving. Settings › UAE e-invoicing will show "Built in", "Works with setup" and "Not supported" next to each name.
+
+### 6.7 Pricing (2026-12-04)
+
+**Rule that applies to every ASP:** each must give every business **100 free e-invoice exchange and reporting services a
+year**, counted from the signing of its agreement (MD 168/2026, accreditation conditions — read in the decision's text).
+A small shop with under ~8 B2B bills a month may pay nothing to its ASP.
+
+Most big ASPs publish **no UAE prices** (A-Cube, Flick, DocFlow, Azdan, Avalara, Pagero, ClearTax, Cygnet, Taxilla,
+EDICOM, Comarch, Fonoa, Tax Star, Casim: quote only). Public numbers found:
+
+| Provider | Model | Public prices | Receiving charged? |
+|---|---|---|---|
+| Qvalia | Monthly plan by messages | €9 / 25 · €39 / 100 · €99 / 1,000 · €299 / 5,000 · €499 / 12,000 · €899 / 30,000; extra €0.5–1. Small / Medium plans **don't receive e-invoices**. **Partner (software vendor) model:** e.g. €50 / month + €0.06 per message | Partner model: yes, sent and received alike |
+| Complyance | Credits (10 = $1), success-only, no setup fee | Free trial; Starter $125 / mo; Pro $249 / mo; ≈ $1.10 per B2B invoice at list (UAE rate not confirmed) | Not stated |
+| Wafeq | Inside its accounting plans | AED 57–200 / month (yearly); "no per-invoice charge" (7 Oct 2026) | No |
+| Ravera | Not public | "No API fees, no onboarding fees" | Not stated |
+| Flick | Subscription by volume + optional onboarding / integration fee | Not public | Not stated |
+| Avalara | Per transaction, quote | "No activation fees" | Not stated |
+| Zoho Books, Xero, TallyPrime | Inside their own software (Zoho Books from AED 60 / month) | E-invoicing included / no per-invoice fee claimed | — (only usable from their own software, §6.6 group C) |
+
+Market ranges (vendor marketing, not official): **AED 0.15–2 per invoice** for SMBs, or AED 250–1,000 / month for about
+500 invoices; enterprise-oriented ASPs charge **setup fees** (AED 5,500–38,000 quoted for SMEs, far more for big ERPs).
+API-first ASPs mostly advertise no setup fee. What moves the price: volume, number of companies, ERP integration work,
+archive storage, support level, and whether received bills are counted.
+
+What it means for us:
+- The ASP fee is paid by the business to its ASP **unless we resell** (open question 5). Reselling through a partner
+  plan (Qvalia's €0.06 per message is the only published one) lets us include e-invoicing in our own plans; ask A-Cube,
+  Wafeq and Flick for partner prices in U0.
+- **Wafeq is itself an accounting app** — a competitor. Its free e-invoicing is bundled with its accounting plan, so a
+  shop using our app would pay for a Wafeq plan just to send. Fine as one adapter for customers who choose it, but not
+  the one to recommend.
+- Because of the 100-free rule and accounting apps bundling it, small shops will expect e-invoicing to cost little or
+  nothing — price our UAE plans accordingly.
+
+Pricing sources (accessed 2026-12-04): https://qvalia.com/pricing · https://qvalia.com/help/pricing-model-for-peppol-partners/ ·
+https://www.complyance.io/pricing · https://www.wafeq.com/en-ae/pricing ·
+https://www.wafeq.com/en-ae/press-releases/business-regulations-brief/wafeq-uae-e-invoicing-included-at-no-extra-cost ·
+https://ravera.ae · https://www.flick.network/en-ae/uae-einvoicing-asp-selection-guide ·
+https://www.avalara.com/us/en/products/e-invoicing/pricing.html · https://www.zoho.com/ae/books/pricing ·
+https://trustbill.ae/en/blog/uae-e-invoicing-cost-pricing-guide (market ranges, vendor blog) · MD 168/2026 (§10).
 
 ## 7. Data model (all tenant tables carry `business_id`; numbers `numeric(18,4)`)
 
