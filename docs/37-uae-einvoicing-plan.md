@@ -570,6 +570,30 @@ To check in each sandbox before the first live bill (not confirmed from the publ
 `/invoices` wants; Qvalia — the credit-note path (`/creditnotes/outgoing`), the status words, and whether the invoice
 status path also answers for credit notes. Webhooks for both are still to do (status comes by the 15-minute poll).
 
+### 12.6 Charges per company on Quikpair's provider (2026-12-04, branch `claude/uae-einv-charges`)
+
+Asked 2026-12-04: not part of the plans — Super admin sets it per company, only when the company uses **Quikpair's
+provider** (we buy one provider plan and split it). A company on its own provider pays that provider; we charge nothing.
+Mock-up: `docs/mockups/uae-einv-charges.html`.
+
+| Part | Where |
+|---|---|
+| Terms on `einv_assignments`: `billing` (included = bills included, extras charged · per_bill = every bill · none), `bills_included`, `bills_per` (month / year), `price_per_bill` (AED per extra bill), `over_limit` (charge = keep sending · hold = stop until bills are added), `warn_pct`. Migration 0080 | `lib/db/schema/einvoice.ts` |
+| `einv_payments` (control only): a pack of bills added to a period (bills > 0, paid with it) or a payment for extras (bills = 0) | same, `drizzle/0080_uae_einv_charges.sql` |
+| Counting: each bill the provider takes adds 1 to `einv_usage.sent` for its month (business time zone); refused bills go to `refused` and are free. Counted on every account route, charged only on Quikpair's | `services/asp.ts` (`aspSendJob`), `services/uae-einv-charges.ts` (`recordUsage`) |
+| Rules: allowed = included + added; extras = sent − allowed at the price (decimal.js, rounded once on the total); due = extras − paid for extras; warn at `warn_pct`; on hold a bill past the limit is kept as `meta.pintAe.status = "waiting"` and queued again when bills are added or the terms change | `lib/uae/charges.ts`, `releaseWaitingBills` in `services/asp.ts` |
+| Super admin › Business › E-invoicing (UAE): "Charges for e-invoices" box (saved with the tab), then the period's tiles, bar, statement by period, **Add bills** and **Record payment** | `components/admin/EinvoicingTab.tsx`, `components/admin/EinvChargesPanel.tsx`, `services/uae-einv-admin.ts` (`adminEinvAddBills`, `adminEinvRecordPayment`) |
+| Company Settings › UAE VAT & e-invoicing card: "Your e-invoices" bar and notice at the warn level, when used up, and when bills are waiting | `app/(app)/settings/uae/ProviderCard.tsx`, `components/einv/EinvUsage.tsx` |
+| Tests | `tests/uae-charges.test.ts`, `tests/uae-asp-db.test.ts` (count → hold → add bills → sent) |
+
+Limits of this first cut: the statement uses today's price and included bills for past periods; on hold, two bills sent
+at the same moment can both pass the last free slot; bills added count in the current period only; payments live in
+`einv_payments`, not with plan payments (Payments tab); no invoice to the company is made — Super admin collects and
+records it. Received bills are not counted yet (inbound not built).
+
+What a bill costs us (2026-12-04, §6.7): Qvalia partner €50 / month + €0.06 a message ≈ AED 0.26–0.70 a bill depending on
+volume (the only public reseller price); market AED 0.15–2 a bill; providers must give each business 100 free a year.
+
 ## 10. Sources (accessed 2026-12-04 unless noted)
 
 Official — Ministry of Finance (mof.gov.ae):

@@ -67,8 +67,13 @@ export const einvAssignments = pgTable("einv_assignments", {
   providerCompanyRef: text("provider_company_ref"),    // sub-account / legal-entity id at the provider (our accounts)
   keysBy: text("keys_by").notNull().default("admin"),  // admin | company — who enters an own provider's keys
   lockedByAdmin: boolean("locked_by_admin").notNull().default(false),
-  billing: text("billing").notNull().default("included"), // included | per_bill | none
-  pricePerBill: numeric("price_per_bill", money),
+  // charges for Quikpair's provider (docs/37 §12.6) — an own provider is never charged by us
+  billing: text("billing").notNull().default("included"), // included (bills included, extras charged) | per_bill (every bill) | none
+  pricePerBill: numeric("price_per_bill", money),      // AED per extra bill (per bill on "per_bill"); null = 0
+  billsIncluded: integer("bills_included"),            // per period; null = none
+  billsPer: text("bills_per").notNull().default("month"), // month | year
+  overLimit: text("over_limit").notNull().default("charge"), // charge (keep sending) | hold (stop until bills are added)
+  warnPct: integer("warn_pct").notNull().default(80),
   revenueGroup: text("revenue_group"),                 // large (≥ AED 50M, 1 Jan 2027) | small (1 Jul 2027) | government (1 Oct 2027)
   participantId: text("participant_id"),               // 0235:<TIN>
   registration: text("registration").notNull().default("none"), // none | pending_emaratax | registered
@@ -88,3 +93,21 @@ export const einvUsage = pgTable("einv_usage", {
   refused: integer("refused").notNull().default(0),
   updatedAt: timestamp("updated_at", { withTimezone: true }),
 }, (t) => [primaryKey({ columns: [t.businessId, t.month] })]);
+
+/**
+ * docs/37 §12.6 — what Super admin recorded for one company's e-invoice charges: a pack of bills added to a period
+ * (bills > 0, paid with it) or a payment for extra bills (bills = 0). Control only.
+ */
+export const einvPayments = pgTable("einv_payments", {
+  id: id(),
+  businessId: fk("business_id").notNull(),
+  period: text("period").notNull(),                    // 2026-12 (month) or 2026 (year) — the period the bills count in
+  bills: integer("bills").notNull().default(0),
+  amount: numeric("amount", money).notNull().default("0"),
+  method: text("method").notNull(),                    // cash | bank | card | upi | other
+  reference: text("reference"),
+  note: text("note"),
+  paidAt: timestamp("paid_at", { withTimezone: true }).notNull().defaultNow(),
+  recordedBy: integer("recorded_by"),
+  ...timestamps,
+}, (t) => [index("einv_payments_business_idx").on(t.businessId, t.period)]);
