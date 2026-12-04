@@ -409,7 +409,12 @@ export async function reverseDocumentStock(tx: Tx, documentId: number, opts: { b
   // plain opposite for the rest would count part of the batch cost twice — the pool is only for a line whose rows still
   // in effect all come back (nothing on it goes out again).
   const mixed = new Set(moves.filter((m) => D(m.quantity).gt(0) && m.document_line_id != null).map((m) => Number(m.document_line_id)));
-  for (const mv of moves) {
+  // Rows that take units out again (an earlier reversal's units coming back, now undone) go first, then the issues
+  // coming back. The phantom-layer check below compares the level with the batches after each row: in the other order
+  // an edited line's +6 lands before its −3, the level runs ahead of the batches for a moment and a phantom batch is
+  // made for the gap — which order Postgres happened to return the rows decided it.
+  const ordered = [...moves].sort((a, b) => D(b.quantity).cmp(D(a.quantity)) || Number(a.document_line_id ?? 0) - Number(b.document_line_id ?? 0) || String(a.unit_cost ?? "").localeCompare(String(b.unit_cost ?? "")));
+  for (const mv of ordered) {
     const q = D(mv.quantity).neg();
     // units coming back: first those the line's batches take back, at their batch costs; the rest at the cost they left with
     const parts: Array<{ qty: Decimal; cost: string | null }> = [];
