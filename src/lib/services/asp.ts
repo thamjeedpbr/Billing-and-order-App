@@ -10,6 +10,8 @@ import { validTrn } from "@/lib/uae/pint-ae";
 import { aspConfig, aspConfigProblems, genericConnector, type AspConnector, type AspOutcome } from "@/lib/uae/asp";
 import { pintAeOfTx, type PintAeBusiness } from "./pint-ae";
 import { accountWithProvider, assignmentOf, connectorForAccount, einvRoute, noteAccountHealth, type EinvRoute } from "./uae-einv";
+import { chargesNow, recordUsage } from "./uae-einv-charges";
+import { tenantById, withBusiness } from "@/lib/db/tenant";
 import type { Tx } from "./stock";
 
 /**
@@ -24,7 +26,8 @@ import type { Tx } from "./stock";
 export const ASP_JOB = "asp_send";
 
 export type AspMeta = {
-  status: "queued" | "sent" | "delivered" | "rejected" | "error";
+  /** waiting = held: the company used all its e-invoices on "stop until bills are added" (docs/37 §12.6) */
+  status: "queued" | "waiting" | "sent" | "delivered" | "rejected" | "error";
   aspId?: string | null; aspStatus?: string | null; errors?: string[]; http?: number; at?: string; attempts?: number;
   /** einv_accounts.id it went through (absent = the business's own Settings set-up) */
   accountId?: number | null; provider?: string | null;
@@ -113,13 +116,43 @@ export async function aspSendJob(job: JobRow, f: typeof fetch = fetch): Promise<
   if (!routeReady(b, route)) return { done: true, result: { skipped: route.kind === "off" ? route.reason : "ASP not set up" } };
   const doc = await pintAeOfTx(db, b as unknown as PintAeBusiness, documentId);
   if (!doc) { await setMeta(db, documentId, { status: "rejected", errors: ["Not a UAE B2B bill (the buyer has no TRN)"], at: new Date().toISOString() }); return { done: true, result: { skipped: "not B2B" } }; }
+  // Quikpair's provider with "stop until bills are added": past the limit the bill waits (released when bills are added)
+  if (route.kind === "account" && route.mode === "quikpair") {
+    const ch = await chargesNow(b!.id, b!.timeZone);
+    if (ch && !ch.canSend) {
+      await setMeta(db, documentId, { ...(m ?? {}), status: "waiting", errors: [WAITING_TEXT], at: new Date().toISOString() });
+      return { done: true, result: { skipped: "waiting for bills" } };
+    }
+  }
   const via = await connectorOfRoute(b, route, f);
   const o = await via.c.send({ xml: doc.xml, docNo: doc.docNo, kind: doc.kind, buyerTrn: doc.buyerTrn });
   await setMeta(db, documentId, metaOf(o, attempts, via));
   await noteHealth(via.accountId, o);
+  if (route.kind === "account" && o.state !== "retry") await recordUsage(b!.id, via.accountId, new Date(), b!.timeZone, o.state !== "rejected");
   if (o.state !== "retry") await logEvent(db, { businessId: d.businessId, entity: "asp", entityId: documentId, action: o.state, changes: { http: o.http, aspId: o.aspId, errors: o.errors, provider: via.provider } });
   if (o.state === "retry" && attempts < max) throw new Error(`ASP ${o.http || "unreachable"}: ${o.errors.join("; ")}`);
   return { done: true, result: { state: o.state, http: o.http } };
+}
+
+export const WAITING_TEXT = "All e-invoices for this period are used — ask Quikpair to add bills, then it goes by itself";
+
+/**
+ * Bills added (or the limit lifted): send the bills that were waiting. Runs from Super admin, in the company's
+ * database. Returns how many were queued again.
+ */
+export async function releaseWaitingBills(businessId: number): Promise<number> {
+  const t = await tenantById(businessId);
+  if (t?.kind === "offline") return 0;
+  return withBusiness(t?.kind === "cloud" ? businessId : null, async () => {
+    const db = (await getDb()) as unknown as Tx;
+    const [b] = await db.select().from(s.businesses).where(eq(s.businesses.id, businessId));
+    if (!b) return 0;
+    const rows = await db.select({ id: s.documents.id }).from(s.documents)
+      .where(and(eq(s.documents.businessId, businessId), sql`${s.documents.meta}->'pintAe'->>'status' = 'waiting'`));
+    let n = 0;
+    for (const r of rows) if (await queueAspTx(db, b, r.id, { force: true })) n++;
+    return n;
+  });
 }
 
 /** Ask the ASP where a sent bill is now (sale page › Check status). */

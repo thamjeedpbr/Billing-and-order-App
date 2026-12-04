@@ -8,6 +8,7 @@ import { taxWords } from "@/lib/tax-system";
 import type { AspConnector } from "@/lib/uae/asp";
 import { accountFields, connectionProblems, connectorOf, newPublicId, type EinvMode } from "@/lib/uae/providers";
 import type { TokenStore } from "@/lib/uae/adapters/token";
+import { chargesNow } from "./uae-einv-charges";
 
 /**
  * docs/37 §12 — where one UAE company's e-invoices go. Super admin's choice (einv_assignments, control DB) wins:
@@ -16,7 +17,7 @@ import type { TokenStore } from "@/lib/uae/adapters/token";
  * nothing changes for it until Super admin chooses.
  */
 
-type Biz = { id?: number; countryId?: number | null; settings?: unknown } | null | undefined;
+type Biz = { id?: number; countryId?: number | null; settings?: unknown; timeZone?: string | null } | null | undefined;
 
 export type EinvAssignment = typeof s.einvAssignments.$inferSelect;
 export type EinvAccount = typeof s.einvAccounts.$inferSelect;
@@ -107,6 +108,8 @@ export async function companyEinvView(b: Biz) {
       username: (r.account.settings?.username as string) ?? "", participantId: (r.account.settings?.participantId as string) ?? "",
       problems: connectionProblems(r.provider, r.account, Boolean(r.account.credentialsSealed)) } : null,
     providers,
+    /** e-invoices used / included this period — only on Quikpair's provider (docs/37 §12.6) */
+    charges: a.mode === "quikpair" ? await chargesNow(b.id, b.timeZone, new Date(), a) : null,
   } as const;
 }
 export type CompanyEinvView = Awaited<ReturnType<typeof companyEinvView>>;

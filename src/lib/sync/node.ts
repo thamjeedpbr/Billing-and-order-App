@@ -13,7 +13,7 @@ export const LOCAL_TABLES = [
   // docs/31: WhatsApp is online only — chats stay on the website's database, the desktop reads them while online
   "wa_channels", "wa_conversations", "wa_messages",
   // docs/37 §12: UAE e-invoicing providers, our accounts (sealed keys) and each company's choice — website control DB only
-  "einv_providers", "einv_accounts", "einv_assignments", "einv_usage",
+  "einv_providers", "einv_accounts", "einv_assignments", "einv_usage", "einv_payments",
 ] as const;
 
 /** The website's databases. A PC's node is its licence series ("S1"…); "L" before it has one (development). */
