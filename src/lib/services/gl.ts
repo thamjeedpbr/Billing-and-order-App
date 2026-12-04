@@ -16,8 +16,8 @@ import { GROUPS, SYS, groupOf, parseKey, type Nature } from "@/lib/accounts/char
  *   purchase return the mirror, to Purchase Return
  *   expense         Dr expense head (net) · Dr Input tax · Cr Expenses Payable (Cr the staff member when it is for one)
  *   capitalised exp a refurbish expense whose cost went into a used phone's stock cost (meta.capitalised, used-devices.ts)
- *                   posts like any expense: stock is periodic, so the phone's higher closing stock value already
- *                   offsets it until the phone sells (a separate "capitalised" stock ledger counted it twice). The FIFO
+ *                   posts like any expense: stock is periodic, and addCostToLayer writes a `revaluation` movement
+ *                   pair, so the phone's higher closing stock value offsets it until the phone sells (a separate "capitalised" stock ledger counted it twice). The FIFO
  *                   profit reports skip it instead (reports/profit.ts CAPITALISED): there it is in the phone's cost.
  *   payment         money in: Dr cash/bank account, Cr the other side; out: the reverse. The other side is the ledger a
  *                   Money window row named, else Contra for a transfer, else Expenses Payable when it paid an expense,

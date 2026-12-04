@@ -34,10 +34,10 @@ const LAYER_VALUES = (bid: number) => sql`
 
 const CATEGORY_LABEL = sql`case when d.meta->>'category' = 'abnormal' then 'Abnormal (count correction)' else 'Normal (real loss)' end`;
 
-const MOVE_TYPES = ["purchase", "purchase_return", "sale", "sale_return", "adjustment_in", "adjustment_out", "transfer_in", "transfer_out", "opening", "production_in", "production_out"] as const;
+const MOVE_TYPES = ["purchase", "purchase_return", "sale", "sale_return", "adjustment_in", "adjustment_out", "transfer_in", "transfer_out", "opening", "production_in", "production_out", "revaluation"] as const;
 const MOVE_LABELS: Record<(typeof MOVE_TYPES)[number], string> = {
   purchase: "Purchase", purchase_return: "Purchase return", sale: "Sale", sale_return: "Sale return", adjustment_in: "Adjustment in", adjustment_out: "Adjustment out",
-  transfer_in: "Transfer in", transfer_out: "Transfer out", opening: "Opening stock", production_in: "Production output", production_out: "Production input",
+  transfer_in: "Transfer in", transfer_out: "Transfer out", opening: "Opening stock", production_in: "Production output", production_out: "Production input", revaluation: "Cost change",
 };
 const MOVE_LABEL_SQL = sql`case m.type ${sql.join(MOVE_TYPES.map((t) => sql`when ${t} then ${MOVE_LABELS[t]}`), sql` `)} else m.type end`;
 

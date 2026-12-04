@@ -48,7 +48,7 @@ async function profitLoss(session: Session, f: ReportFilters): Promise<ReportRes
     sql`(select coalesce(sum(${expr}), 0) from documents d where ${docsOf(session, f, type, statuses)})`;
   const moveSum = (expr: SQL, types: SQL, bound: SQL) =>
     sql`(select coalesce(sum(${expr}), 0) from stock_movements m where m.type in ${types} and ${movesOf(session, f, bound)})`;
-  const ALL_MOVES = sql`('purchase', 'purchase_return', 'sale', 'sale_return', 'adjustment_in', 'adjustment_out', 'transfer_in', 'transfer_out', 'opening', 'production_in', 'production_out')`;
+  const ALL_MOVES = sql`('purchase', 'purchase_return', 'sale', 'sale_return', 'adjustment_in', 'adjustment_out', 'transfer_in', 'transfer_out', 'opening', 'production_in', 'production_out', 'revaluation')`;
   const STOCK_VALUE = sql`m.quantity * coalesce(m.unit_cost, 0)`;
   const beforeStart = f.from ? sql`m.moved_at < (${f.from}::date)::timestamp at time zone ${f.tz}` : null;
   const beforeEnd = f.to ? sql`m.moved_at < (${f.to}::date + 1)::timestamp at time zone ${f.tz}` : sql`true`;
