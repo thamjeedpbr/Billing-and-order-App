@@ -89,7 +89,7 @@ export async function adminEinvOverview() {
   const companies = await ctl.select({
     id: s.businesses.id, name: s.businesses.name, trn: s.businesses.taxNumber1, active: s.businesses.isActive,
     mode: s.einvAssignments.mode, accountId: s.einvAssignments.accountId, locked: s.einvAssignments.lockedByAdmin, billing: s.einvAssignments.billing,
-    pricePerBill: s.einvAssignments.pricePerBill, revenueGroup: s.einvAssignments.revenueGroup, participantId: s.einvAssignments.participantId, registration: s.einvAssignments.registration,
+    pricePerBill: s.einvAssignments.pricePerBill, billsIncluded: s.einvAssignments.billsIncluded, billsPer: s.einvAssignments.billsPer, revenueGroup: s.einvAssignments.revenueGroup, participantId: s.einvAssignments.participantId, registration: s.einvAssignments.registration,
   }).from(s.businesses).leftJoin(s.einvAssignments, eq(s.einvAssignments.businessId, s.businesses.id))
     .where(eq(s.businesses.countryId, AE_ID())).orderBy(s.businesses.name);
   const [platformAccounts, providers] = await Promise.all([accountRows("platform"), providerRows()]);
