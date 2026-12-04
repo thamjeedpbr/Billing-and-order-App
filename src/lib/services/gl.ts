@@ -37,9 +37,10 @@ export function glSql(bid: number): SQL {
            d.grand_total as g, d.tax_amount as tx, d.round_off as ro,
            -- a bill discount that also lowered the tax (computeTotals) books only its taxable part as Discount: the tax
            -- part is simply tax not charged (Σ line tax − tax_amount). 0 for documents billed before, and for those without lines.
-           d.discount_amount - case when d.discount_amount > 0 then greatest(coalesce((select sum(dl.quantity * dl.unit_tax) from document_lines dl where dl.document_id = d.id), 0) - d.tax_amount, 0) else 0 end as disc,
-           -- shipping + delivery + packing (kitchen / delivery bills, kitchen.ts) + other charges: all inside grand_total
-           d.shipping_charges + d.delivery_charge + d.packing_charge + coalesce((select sum((o->>'amount')::numeric) from jsonb_array_elements(d.other_charges) o), 0) as chg,
+           d.discount_amount - case when d.discount_amount > 0 then greatest(coalesce((select sum(dl.quantity * dl.unit_tax) from document_lines dl where dl.document_id = d.id), 0) - (d.tax_amount - d.charges_tax), 0) else 0 end as disc,
+           -- shipping + delivery + packing (kitchen / delivery bills, kitchen.ts) + other charges: all inside grand_total.
+           -- In a VAT business the VAT inside shipping / other charges (charges_tax) is output tax, already in tax_breakup.
+           d.shipping_charges + d.delivery_charge + d.packing_charge + coalesce((select sum((o->>'amount')::numeric) from jsonb_array_elements(d.other_charges) o), 0) - d.charges_tax as chg,
            d.tax_breakup as tb
       from documents d
      where d.business_id = ${bid}

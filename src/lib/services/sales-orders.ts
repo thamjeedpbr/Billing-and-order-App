@@ -10,7 +10,7 @@ import { actorName, can, requirePermission, type Session, assertServerSession } 
 import { sign, verify } from "@/lib/auth/signing";
 import { isBilled } from "@/lib/orders";
 import { liveTopic, notifyLocation } from "@/lib/live";
-import { computeLine, computeTotals, findByClientKey, insertDocument, storedPriceMode, taxContextFor, type LineInput, refreshPaid } from "./documents";
+import { chargesTaxedFor, computeLine, computeTotals, findByClientKey, insertDocument, storedPriceMode, taxContextFor, type LineInput, refreshPaid } from "./documents";
 import { nextToken, sendToKitchen, voidOrderTickets, forceCompleteKitchen, rollUpKitchenStatus } from "./kitchen";
 import { openRegisterFor } from "./register";
 import { mergeSalesTx } from "./sale-merge-post";
@@ -103,7 +103,7 @@ export const createSalesOrder = action({
       }
 
       // Same round-off as the final bill, so "paid in full" on the order means paid in full on the invoice.
-      const totals = computeTotals(lines, { discountType: input.discountType, discountValue: input.discountValue, shippingCharges: input.shippingCharges, otherCharges: input.otherCharges, roundToWhole: roundToWholeFor(session) });
+      const totals = computeTotals(lines, { discountType: input.discountType, discountValue: input.discountValue, shippingCharges: input.shippingCharges, otherCharges: input.otherCharges, roundToWhole: roundToWholeFor(session), chargesTaxed: chargesTaxedFor(session.business) });
 
       let tokenNo = null;
       if (input.status === 'confirmed') {

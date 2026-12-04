@@ -1589,6 +1589,15 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "ALTER TABLE \"zatca_notices\" ADD CONSTRAINT \"zatca_notices_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
    "CREATE UNIQUE INDEX \"zatca_notices_business_key_uq\" ON \"zatca_notices\" USING btree (\"business_id\",\"key\");"
   ]
+ },
+ {
+  "tag": "0080_charges_tax",
+  "when": 1796377143023,
+  "hash": "3bd03f9aa15a9c0e4a217c072be4cdbbdb3e7d5a5404f0839bb8f6ce37d9aa78",
+  "statements": [
+   "ALTER TABLE \"documents\" ADD COLUMN \"charges_tax\" numeric(18, 4) DEFAULT '0' NOT NULL;",
+   "ALTER TABLE \"documents\" ADD COLUMN \"charges_tax_rate\" numeric(18, 4) DEFAULT '0' NOT NULL;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

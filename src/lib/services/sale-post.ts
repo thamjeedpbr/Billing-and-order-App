@@ -5,7 +5,7 @@ import Decimal from "decimal.js";
 import * as s from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
 import { can, type Session } from "@/lib/auth/session";
-import { computeLine, computeTotals, findByClientKey, insertDocument, insertLines, refreshPaid, taxContextFor, type LineInput } from "./documents";
+import { chargesTaxedFor, computeLine, computeTotals, findByClientKey, insertDocument, insertLines, refreshPaid, taxContextFor, type LineInput } from "./documents";
 import { issueStock, lotsForLine, reverseDocumentStock, stockTargetsFor, type Tx } from "./stock";
 import { normaliseSerial, serialsField } from "@/lib/serials";
 import { openRegisterFor } from "./register";
@@ -250,7 +250,7 @@ async function buildSale(tx: Tx, session: Session, input: SaleInput, keepDate: D
   // used phones under the GST margin scheme: tax on the margin only (no-op for every other line)
   const margins = await applyMarginScheme(tx, bid, input.lines, lines);
   const roundToWhole = roundToWholeFor(session);
-  const totals = computeTotals(lines, { discountType: input.discountType, discountValue: input.discountValue, shippingCharges: input.shippingCharges, otherCharges: input.otherCharges, roundToWhole });
+  const totals = computeTotals(lines, { discountType: input.discountType, discountValue: input.discountValue, shippingCharges: input.shippingCharges, otherCharges: input.otherCharges, roundToWhole, chargesTaxed: chargesTaxedFor(session.business) });
   
   const isKitchenOrder = lines.some((l) => l.isKitchenItem) || input.orderType != null;
   const promisedAt = input.promisedMins ? new Date(at.getTime() + input.promisedMins * 60000) : null;

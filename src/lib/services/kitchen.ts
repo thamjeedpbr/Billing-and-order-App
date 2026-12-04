@@ -255,8 +255,12 @@ export async function recomputeOrderTotals(tx: Tx, documentId: number): Promise<
              case when t.discount > 0 and t.subtotal > 0 then 1 - t.discount / t.subtotal else 1 end as keep from t
     )
     update documents d
-    set subtotal = g.subtotal, tax_amount = round(g.tax * g.keep, 4), discount_amount = g.discount,
-        tax_breakup = coalesce((select jsonb_agg(jsonb_set(e, '{amount}', to_jsonb(round((e->>'amount')::numeric * g.keep, 4)::text))) from jsonb_array_elements(g.breakup) e), '[]'::jsonb),
+    -- the VAT inside the charges (charges_tax, VAT businesses) is unchanged here: the charges are; it rides on its rate's row
+    set subtotal = g.subtotal, tax_amount = round(g.tax * g.keep, 4) + d.charges_tax, discount_amount = g.discount,
+        tax_breakup = coalesce((select jsonb_agg(jsonb_set(e, '{amount}', to_jsonb((round((e->>'amount')::numeric * g.keep, 4)
+            + case when d.charges_tax <> 0 and (e->>'rate')::numeric = d.charges_tax_rate then d.charges_tax else 0 end)::text))) from jsonb_array_elements(g.breakup) e), '[]'::jsonb)
+          || case when d.charges_tax <> 0 and not exists (select 1 from jsonb_array_elements(g.breakup) e where (e->>'rate')::numeric = d.charges_tax_rate)
+                  then jsonb_build_array(jsonb_build_object('component', 'VAT', 'rate', d.charges_tax_rate, 'amount', d.charges_tax::text)) else '[]'::jsonb end,
         grand_total = g.grand, round_off = g.grand - g.raw,
         payment_status = case when d.paid_total::numeric >= g.grand - 0.005 and g.grand > 0 then 'paid'
                               when d.paid_total::numeric > 0 then 'partial' else 'due' end,

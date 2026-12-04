@@ -9,6 +9,8 @@ import { refreshPaid } from "./documents";
 import type { Tx } from "./stock";
 import { freezeMergeBases, syncDocumentCommissions } from "./commissions";
 import { logEvent } from "@/lib/db/log";
+import { assertOpenPeriod } from "./period-lock";
+import { assertNotWithZatca } from "./zatca";
 
 /**
  * Merge billed invoices (modules/sales.md §Merge invoices): several invoices for one customer — typically one per order
@@ -78,6 +80,12 @@ export async function mergeSalesTx(tx: Tx, session: Session, targetId: number, s
     if (r.d.locationId !== target.d.locationId) throw new AppError(`${r.d.docNo}: billed at another location`, undefined, "CONFLICT");
     if ((r.d.tripId ?? null) !== (target.d.tripId ?? null)) throw new AppError(`${r.d.docNo}: billed on a different trip`, undefined, "CONFLICT");
   }
+  // Every invoice changes in the books: the merged ones are cancelled out of their own dates, the kept one grows on its
+  // date. None may sit in a locked period, and none may be one an e-invoice authority already has (ZATCA, IRN, UAE ASP).
+  for (const r of all) {
+    await assertOpenPeriod(tx, bid, r.d.docDate);
+    await assertNotWithZatca(tx, r.d.id);
+  }
   const otherDays = src.filter((r) => r.day !== target.day);
   if (otherDays.length && !allowOtherDates) throw new AppError(`${otherDays.map((r) => r.d.docNo).join(", ")} ${otherDays.length > 1 ? "are" : "is"} from another day — confirm to merge anyway`, "allowOtherDates", "CONFLICT");
 
@@ -117,6 +125,7 @@ export async function mergeSalesTx(tx: Tx, session: Session, targetId: number, s
     discountAmount: discount.toFixed(4),
     // Several header discounts can only be carried as their amount.
     ...(discountedOthers ? { discountType: "fixed", discountValue: discount.toFixed(4) } : {}),
+    chargesTax: sum((d) => d.chargesTax), chargesTaxRate: all.map((r) => r.d.chargesTaxRate).find((x) => Number(x) > 0) ?? "0",
     shippingCharges: sum((d) => d.shippingCharges), deliveryCharge: sum((d) => d.deliveryCharge), packingCharge: sum((d) => d.packingCharge),
     otherCharges, roundOff: sum((d) => d.roundOff), grandTotal: sum((d) => d.grandTotal), notes, updatedAt: new Date(),
     // a running bill is handed over only when every order on it is (setDelivered re-marks it)

@@ -11,7 +11,7 @@ import { notifyLocation } from "@/lib/live";
 import type { Session } from "@/lib/auth/session";
 import { AppError } from "@/lib/errors";
 import { nextContactCode } from "@/lib/services/contact-code";
-import { computeLine, computeTotals, findByClientKey, insertDocument, taxContextFor } from "@/lib/services/documents";
+import { chargesTaxedFor, computeLine, computeTotals, findByClientKey, insertDocument, taxContextFor } from "@/lib/services/documents";
 import type { Tx } from "@/lib/services/stock";
 import { ipOf, readBody, StoreApiError, type StoreCtx } from "./api";
 import { freeStock, stockSource, storeLocationId } from "./availability";
@@ -113,7 +113,7 @@ async function priceCart(db: Tx, ctx: StoreCtx, loc: number, items: CartItem[], 
   }
   const subtotal = computed.reduce((a, c) => a.plus(c.lineTotal), new Decimal(0));
   const delivery = deliveryChargeFor(type, ctx.settings.delivery, subtotal);
-  const totals = computeTotals(computed, { shippingCharges: delivery.toString(), roundToWhole: roundToWhole(bizSettings) });
+  const totals = computeTotals(computed, { shippingCharges: delivery.toString(), roundToWhole: roundToWhole(bizSettings), chargesTaxed: chargesTaxedFor({ countryId: ctx.business.countryId, settings: bizSettings }) });
   return { lines, computed, subtotal, delivery, totals, short: shortOfMinimum(type, ctx.settings.delivery, subtotal) };
 }
 

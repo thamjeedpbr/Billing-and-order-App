@@ -32,7 +32,7 @@ const SIGN = sql`(case when d.type in ('sale_return', 'purchase_return') then -1
  * taxable value and the tax of every line by the same share (documents.ts computeTotals); 1 when there is none and for
  * documents billed before 2026-10-14. Alias `kf.k`, on a query with `d`.
  */
-export const KF = sql`cross join lateral (select case when s.lt > 0.0001 then least(d.tax_amount / s.lt, 1) else 1 end as k
+export const KF = sql`cross join lateral (select case when s.lt > 0.0001 then least((d.tax_amount - d.charges_tax) / s.lt, 1) else 1 end as k
   from (select sum(x.quantity * x.unit_tax) as lt from document_lines x where x.document_id = d.id) s) kf`;
 
 /**

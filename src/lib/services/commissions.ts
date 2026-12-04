@@ -65,7 +65,7 @@ export async function documentBases(tx: Tx, bid: number, docId: number, opts: { 
   const usedMove = opts.usedOnly ? sql`and exists (select 1 from products up where up.id = m.product_id and up.is_used)` : sql``;
   const [r] = await tx.execute<{ lines: string; all_lines: string; labour: string; disc: string; money_only: string; cogs: string; grand: string; paid: string; returned: string }>(sql`
     with d as (
-      select id, case when type = 'sale_return' then -1 else 1 end as sign, discount_amount, tax_amount, subtotal, meta from documents
+      select id, case when type = 'sale_return' then -1 else 1 end as sign, discount_amount, tax_amount - charges_tax as tax_amount, subtotal, meta from documents
        where business_id = ${bid} and status = 'final' and (id = ${docId} or (parent_id = ${docId} and type = 'sale_return'))
     )
     select
