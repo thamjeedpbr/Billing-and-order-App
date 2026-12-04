@@ -28,7 +28,7 @@ const n = (v: number) => v.toLocaleString("en-US");
 const bills = (status: string, extra = "") => `/settings/zatca?tab=bills&status=${status}${extra}`;
 
 /** Settings › ZATCA › Monitor (docs/mockups/zatca-monitor.html): alerts, the period's figures, each device's health, ZATCA's common messages. */
-export function ZatcaMonitor({ alerts, stats, devices, problems, rangeLabel, trend, queue }: { alerts: MonitorAlert[]; stats: MonitorStats; devices: MonitorDevice[]; problems: MonitorProblem[]; rangeLabel: string; trend: MonitorTrendDay[]; queue: MonitorQueue }) {
+export function ZatcaMonitor({ alerts, stats, devices, problems, rangeLabel, allTime = false, trend, queue }: { alerts: MonitorAlert[]; stats: MonitorStats; devices: MonitorDevice[]; problems: MonitorProblem[]; rangeLabel: string; allTime?: boolean; trend: MonitorTrendDay[]; queue: MonitorQueue }) {
   const router = useRouter();
   const tz = useTimeZone();
   const [pending, start] = useTransition();
@@ -98,7 +98,7 @@ export function ZatcaMonitor({ alerts, stats, devices, problems, rangeLabel, tre
                 <div className="flex flex-wrap items-center gap-1.5"><b>{d.shop ?? "Whole business"}</b><span className="text-ink-soft">· {d.common_name}</span>
                   {d.status === "retired" ? <Badge>Retired</Badge> : <Badge tone={d.env === "production" ? "blue" : "neutral"}>{MODE[d.env] ?? d.env}</Badge>}</div>
                 <div className="mt-0.5 text-[12.5px]"><Health d={d} tz={tz} /></div>
-                <div className="mt-1 text-[12px] text-ink-soft">{n(d.in_range)} {/^(Today|Yesterday)$/.test(rangeLabel) ? "" : "in "}{rangeLabel.toLowerCase()} · {n(d.icv)} all time
+                <div className="mt-1 text-[12px] text-ink-soft">{!allTime && <>{n(d.in_range)} {/^(Today|Yesterday)$/.test(rangeLabel) ? "" : "in "}{rangeLabel.toLowerCase()} · </>}{n(d.icv)} all time
                   {d.waiting > 0 && <> · <Link className="font-semibold text-brand" href={bills("waiting", `&unit=${d.id}`)}>{n(d.waiting)} waiting</Link></>}
                   {d.rejected > 0 && <> · <Link className="font-semibold text-stop" href={bills("rejected", `&unit=${d.id}`)}>{n(d.rejected)} rejected</Link></>}</div>
                 {d.sends24 > 0 && <div className="text-[12px] text-ink-soft"><Link24 d={d} /></div>}
@@ -112,7 +112,7 @@ export function ZatcaMonitor({ alerts, stats, devices, problems, rangeLabel, tre
         <div className="overflow-x-auto max-sm:hidden">
           <table className="w-full text-[12.5px] [&_td]:px-2 [&_th]:px-2 [&_td:first-child]:pl-0 [&_th:first-child]:pl-0">
             <thead><tr className="text-left text-ink-soft">
-              <th className="py-1">Shop</th><th>Device</th><th>Mode</th><th>Connection</th><th>Last 24 h</th><th className="text-right">{rangeLabel}</th><th className="text-right">All time</th>
+              <th className="py-1">Shop</th><th>Device</th><th>Mode</th><th>Connection</th><th>Last 24 h</th>{!allTime && <th className="text-right">{rangeLabel}</th>}<th className="text-right">All time</th>
               <th className="text-right">Waiting</th><th className="text-right">Rejected</th><th>Last bill</th><th>Certificate</th><th />
             </tr></thead>
             <tbody>
@@ -123,7 +123,7 @@ export function ZatcaMonitor({ alerts, stats, devices, problems, rangeLabel, tre
                   <td>{d.status === "retired" ? <Badge>Retired</Badge> : <Badge tone={d.env === "production" ? "blue" : "neutral"}>{MODE[d.env] ?? d.env}</Badge>}</td>
                   <td><Health d={d} tz={tz} /></td>
                   <td className="text-[11.5px]">{d.sends24 ? <Link24 d={d} /> : <span className="text-ink-soft">no sends</span>}</td>
-                  <td className="text-right tabular-nums">{n(d.in_range)}</td>
+                  {!allTime && <td className="text-right tabular-nums">{n(d.in_range)}</td>}
                   <td className="text-right tabular-nums">{n(d.icv)}</td>
                   <td className="text-right tabular-nums">{d.waiting ? <Link className="font-semibold text-brand" href={bills("waiting", `&unit=${d.id}`)}>{n(d.waiting)}</Link> : 0}</td>
                   <td className="text-right tabular-nums">{d.rejected ? <Link className="font-semibold text-stop" href={bills("rejected", `&unit=${d.id}`)}>{n(d.rejected)}</Link> : 0}</td>
@@ -134,7 +134,7 @@ export function ZatcaMonitor({ alerts, stats, devices, problems, rangeLabel, tre
                   </td>
                 </tr>
               ))}
-              {!devices.length && <tr><td colSpan={12} className="py-3 text-ink-soft">No device yet. <Link className="text-brand" href="/settings/zatca?tab=devices">Set one up</Link> for the whole business or for each shop.</td></tr>}
+              {!devices.length && <tr><td colSpan={allTime ? 11 : 12} className="py-3 text-ink-soft">No device yet. <Link className="text-brand" href="/settings/zatca?tab=devices">Set one up</Link> for the whole business or for each shop.</td></tr>}
             </tbody>
           </table>
         </div>
