@@ -124,7 +124,7 @@ export function authHeaders(c: AspConfig, secret: string, accessToken?: string):
 }
 
 export type AspDoc = { xml: string; docNo: string; kind: "invoice" | "credit"; buyerTrn: string };
-type Req = { url: string; init: { method: string; headers: Record<string, string>; body?: string } };
+export type Req = { url: string; init: { method: string; headers: Record<string, string>; body?: string } };
 
 /** The OAuth 2 client-credentials request. */
 export function tokenRequest(c: AspConfig, secret: string): Req {
@@ -149,7 +149,7 @@ export type AspOutcome = {
   http: number; aspId: string | null; status: string | null; errors: string[];
 };
 
-function errorsOf(v: unknown): string[] {
+export function errorsOf(v: unknown): string[] {
   if (v == null) return [];
   const one = (e: unknown): string => typeof e === "string" ? e
     : e && typeof e === "object" ? String((e as Record<string, unknown>).message ?? (e as Record<string, unknown>).description ?? (e as Record<string, unknown>).detail ?? (e as Record<string, unknown>).code ?? JSON.stringify(e)) : String(e);
@@ -173,7 +173,7 @@ export function readReply(c: AspConfig, http: number, text: string): AspOutcome 
   return { ...out, state: "sent" };
 }
 
-type Fetch = (url: string, init: Req["init"]) => Promise<{ status: number; text: () => Promise<string> }>;
+export type Fetch = (url: string, init: Req["init"]) => Promise<{ status: number; text: () => Promise<string> }>;
 
 /** One ASP behind the same three calls, whatever its API looks like. */
 export type AspConnector = {
@@ -183,7 +183,7 @@ export type AspConnector = {
   test(): Promise<{ ok: boolean; message: string }>;
 };
 
-async function call(f: Fetch, r: Req): Promise<{ http: number; text: string }> {
+export async function call(f: Fetch, r: Req): Promise<{ http: number; text: string }> {
   try { const res = await f(r.url, r.init); return { http: res.status, text: await res.text() }; } catch (e) { return { http: 0, text: e instanceof Error ? e.message : String(e) }; }
 }
 

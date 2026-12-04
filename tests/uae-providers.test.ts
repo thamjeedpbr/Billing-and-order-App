@@ -26,7 +26,9 @@ describe("UAE e-invoicing providers", () => {
     expect(connectionProblems(flick, { env: "live", settings: null }, true)).toEqual([]);
     expect(connectionProblems(flick, { env: "live", settings: null }, false)).toEqual(["The API key"]);
     expect(connectionProblems({ ...flick, genericConfig: {} }, { env: "live", settings: null }, true)[0]).toMatch(/provider's API address/);
-    expect(connectionProblems({ ...flick, adapter: "acube" }, { env: "live", settings: null }, true)[0]).toMatch(/not built yet/);
+    expect(connectionProblems({ ...flick, adapter: "wafeq" }, { env: "live", settings: null }, true)[0]).toMatch(/not built yet/);
+    expect(connectionProblems({ ...flick, adapter: "acube" }, { env: "live", settings: null }, false)).toEqual(["The A-Cube login email", "The A-Cube password"]);
+    expect(connectionProblems({ ...flick, adapter: "qvalia" }, { env: "live", settings: { username: "5560000001" } }, true)).toEqual([]);
     expect(connectionProblems({ ...flick, support: "not_supported" }, { env: "live", settings: null }, true)[0]).toMatch(/can't be used/);
     expect(connectionProblems({ name: "Practice", adapter: "sandbox", support: "test", genericConfig: null }, { env: "test", settings: null }, false)).toEqual([]);
   });
@@ -48,7 +50,8 @@ describe("UAE e-invoicing providers", () => {
     const f = async (url: string, init: { headers: Record<string, string> }) => { calls.push({ url, headers: init.headers }); return { status: 201, text: async () => JSON.stringify({ id: "F-1", exchange_status: "sent" }) }; };
     expect(await connectorOf(flick, { env: "test", settings: null }, "k-1", f as never).send(doc)).toMatchObject({ state: "sent", aspId: "F-1" });
     expect(calls[0]).toMatchObject({ url: "https://sandbox.flick.test/v3/documents", headers: { "x-flick-auth-key": "k-1" } });
-    expect(await connectorOf({ ...flick, adapter: "qvalia" }, { env: "live", settings: null }, "k", f as never).send(doc)).toMatchObject({ state: "rejected" });
+    expect(await connectorOf({ ...flick, adapter: "wafeq" }, { env: "live", settings: null }, "k", f as never).send(doc)).toMatchObject({ state: "rejected" });
+    expect(await connectorOf({ ...flick, adapter: "qvalia" }, { env: "live", settings: null }, "k", f as never).send(doc)).toMatchObject({ state: "rejected", errors: [expect.stringMatching(/account number/)] });
     expect(calls).toHaveLength(1);
   });
 

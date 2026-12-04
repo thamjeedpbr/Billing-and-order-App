@@ -3,6 +3,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Badge, Button, Card, Field, Input, Select } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
+import { ConnectGuide } from "@/components/einv/ConnectGuide";
 import type { CompanyEinvView } from "@/lib/services/uae-einv";
 import { EINV_SUPPORT_LABEL, type EinvSupport } from "@/lib/uae/providers";
 import { saveOwnProviderAction, testEinvProviderAction } from "./actions";
@@ -94,6 +95,7 @@ export function ProviderCard({ v }: { v: V }) {
             : f.key === "participantId" ? <Field key={f.key} label={f.label}><Input name="participantId" defaultValue={same ? v.account?.participantId : ""} /></Field> : null)}
         </div>
         {chosen && chosen.support === "unchecked" && <p className="text-[12.5px] text-ink-soft">Quikpair hasn&apos;t checked this provider yet — ask support to set up its connection before your bills can go.</p>}
+        <ConnectGuide adapter={chosen?.adapter} />
         {notes}
         <div className="flex gap-2"><Button type="submit" disabled={pending || !providerId}>Save</Button><Button type="button" variant="secondary" disabled={pending || !v.account} onClick={runTest}>Test connection</Button></div>
         <p className="text-[12.5px] text-ink-soft">Only the fields your provider needs are shown. The list and what each provider needs are kept by Quikpair.</p>

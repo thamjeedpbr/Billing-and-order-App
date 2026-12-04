@@ -7,6 +7,7 @@ import { AppError } from "@/lib/errors";
 import { taxWords } from "@/lib/tax-system";
 import type { AspConnector } from "@/lib/uae/asp";
 import { accountFields, connectionProblems, connectorOf, newPublicId, type EinvMode } from "@/lib/uae/providers";
+import type { TokenStore } from "@/lib/uae/adapters/token";
 
 /**
  * docs/37 §12 — where one UAE company's e-invoices go. Super admin's choice (einv_assignments, control DB) wins:
@@ -24,7 +25,7 @@ export type EinvProvider = typeof s.einvProviders.$inferSelect;
 export type EinvRoute =
   | { kind: "off"; reason: string }
   | { kind: "legacy" }
-  | { kind: "account"; mode: Exclude<EinvMode, "off">; account: EinvAccount; provider: EinvProvider; autoSend: boolean; problems: string[] };
+  | { kind: "account"; mode: Exclude<EinvMode, "off">; account: EinvAccount; provider: EinvProvider; autoSend: boolean; problems: string[]; companyRef: string | null };
 
 export async function assignmentOf(businessId: number): Promise<EinvAssignment | null> {
   const [a] = await (await getControlDb()).select().from(s.einvAssignments).where(eq(s.einvAssignments.businessId, businessId));
@@ -48,13 +49,33 @@ export async function einvRoute(b: Biz): Promise<EinvRoute> {
   if (!r) return { kind: "off", reason: "The provider account was removed" };
   if (r.account.status === "off") return { kind: "off", reason: "The provider account is switched off" };
   const problems = connectionProblems(r.provider, r.account, !!r.account.credentialsSealed);
-  return { kind: "account", mode: a.mode as "quikpair" | "own", account: r.account, provider: r.provider, autoSend: a.autoSend, problems };
+  return { kind: "account", mode: a.mode as "quikpair" | "own", account: r.account, provider: r.provider, autoSend: a.autoSend, problems, companyRef: a.providerCompanyRef ?? null };
 }
 
-/** The connector for one account (bills already sent keep asking the account that sent them). */
-export async function connectorForAccount(account: EinvAccount, provider: EinvProvider, f: typeof fetch = fetch): Promise<AspConnector> {
+/**
+ * Where an adapter keeps its sign-in token between requests: sealed on the account row with its expiry (A-Cube's 24 h
+ * JWT). Read once per connector; a new token is saved for the next request.
+ */
+async function accountTokens(account: EinvAccount): Promise<TokenStore> {
+  let kept = account.accessTokenSealed && account.tokenExpiresAt ? { value: await open(account.accessTokenSealed).catch(() => ""), expiresAt: account.tokenExpiresAt } : null;
+  if (kept && !kept.value) kept = null;
+  const write = async (sealed: string | null, expiresAt: Date | null) =>
+    (await getControlDb()).update(s.einvAccounts).set({ accessTokenSealed: sealed, tokenExpiresAt: expiresAt, updatedAt: new Date() }).where(eq(s.einvAccounts.id, account.id));
+  return {
+    get: () => kept,
+    save: async (value, expiresAt) => { kept = { value, expiresAt }; await write(await seal(value), expiresAt); },
+    clear: async () => { kept = null; await write(null, null); },
+  };
+}
+
+/**
+ * The connector for one account (bills already sent keep asking the account that sent them). `companyRef` is the
+ * company's own id at the provider ("Company at the provider") — a Qvalia partner account sends as that child account.
+ */
+export async function connectorForAccount(account: EinvAccount, provider: EinvProvider, f: typeof fetch = fetch, companyRef?: string | null): Promise<AspConnector> {
   const creds = account.credentialsSealed ? JSON.parse(await open(account.credentialsSealed)) as { secret?: string } : {};
-  return connectorOf(provider, account, creds.secret ?? "", (url, init) => f(url, init));
+  const tokens = provider.adapter === "acube" ? await accountTokens(account) : undefined;
+  return connectorOf(provider, account, creds.secret ?? "", (url, init) => f(url, init), { companyRef, tokens });
 }
 
 /** After a call: remember on the account whether the provider let us in (Super admin › Our provider accounts). */
@@ -77,7 +98,7 @@ export async function companyEinvView(b: Biz) {
   const providers = canEdit
     ? (await ctl.select({ id: s.einvProviders.id, name: s.einvProviders.name, support: s.einvProviders.support, adapter: s.einvProviders.adapter, genericConfig: s.einvProviders.genericConfig })
         .from(s.einvProviders).where(eq(s.einvProviders.enabled, true)).orderBy(s.einvProviders.name))
-        .map((p) => ({ id: p.id, name: p.name, support: p.support, fields: accountFields(p) }))
+        .map((p) => ({ id: p.id, name: p.name, support: p.support, adapter: p.adapter, fields: accountFields(p) }))
     : [];
   return {
     mode: a.mode as EinvMode, canEdit, locked: a.lockedByAdmin, keysBy: a.keysBy, participantId: a.participantId, registration: a.registration, autoSend: a.autoSend,
@@ -104,7 +125,7 @@ export async function saveCompanyProvider(b: Biz, userId: number, i: { providerI
   const settings = { ...(mine?.settings ?? {}), username: i.username || undefined, participantId: i.participantId || undefined };
   const sealed = i.secret ? { credentialsSealed: await seal(JSON.stringify({ secret: i.secret })), accessTokenSealed: null, tokenExpiresAt: null, status: "new" } : {};
   let accountId: number;
-  if (mine) { await ctl.update(s.einvAccounts).set({ env: i.env, settings, ...sealed, updatedAt: new Date() }).where(eq(s.einvAccounts.id, mine.id)); accountId = mine.id; }
+  if (mine) { await ctl.update(s.einvAccounts).set({ env: i.env, settings, accessTokenSealed: null, tokenExpiresAt: null, ...sealed, updatedAt: new Date() }).where(eq(s.einvAccounts.id, mine.id)); accountId = mine.id; }
   else accountId = (await ctl.insert(s.einvAccounts).values({ publicId: newPublicId(), owner: "business", businessId: b.id, providerId: p.id, env: i.env, label: p.name, settings, ...sealed, createdBy: userId })
     .returning({ id: s.einvAccounts.id }))[0]!.id;
   if (a.accountId !== accountId) await ctl.update(s.einvAssignments).set({ accountId, previousAccountId: a.accountId ?? a.previousAccountId, updatedAt: new Date() }).where(eq(s.einvAssignments.businessId, b.id));
@@ -116,7 +137,7 @@ export async function saveCompanyProvider(b: Biz, userId: number, i: { providerI
 export async function testCompanyProvider(b: Biz) {
   const r = await einvRoute(b);
   if (r.kind !== "account") return { ok: false, message: r.kind === "off" ? r.reason : "No provider chosen by Quikpair yet" };
-  const res = await (await connectorForAccount(r.account, r.provider)).test();
+  const res = await (await connectorForAccount(r.account, r.provider, fetch, r.companyRef)).test();
   await noteAccountHealth(r.account.id, res.ok, res.ok ? null : res.message);
   return res;
 }
