@@ -444,22 +444,38 @@ Timing: a customer with revenue ≥ AED 50M must be live on **1 Jan 2027** — U
 before then for such a customer; most POS customers are in the < AED 50M group (1 Jul 2027), which leaves time for
 U3–U5. Each screen gets its mock-up approved before UI code, and `docs/17-implementation-status.md` is updated per phase.
 
-## 12. Super admin: providers chosen per company — "through us" or "own provider" (asked 2026-12-04)
+## 12. Super admin: provider chosen per company — Quikpair's or its own, UAE only (asked 2026-12-04)
 
 Placed here, before the sources, so it reads with §6–9. Mock-up: `docs/mockups/super-admin-einvoicing.html`
 (proposal only). It follows the patterns already used for WhatsApp (docs/31 §B2–B3, B8: credentials in the control DB,
 chats in the business DB, one driver interface) and Storage (docs/31 §A2: platform row, business row, "locked by admin").
 
-### 12.1 What it does
+### 12.1 What it does — built like "Where the data lives"
 
-- **Three modes per company**, chosen by the super admin on **Super admin › Business › E-invoicing tab**:
-  - **Through us** — the company sends through one of *our* provider accounts (our partner / reseller contract with
-    A-Cube, Qvalia, …). We pick the account; the app creates the company at the provider (sub-account / legal entity)
-    and registers its Peppol ID where the provider allows it. The company sees "Provided by Quikpair", its Monitor,
-    Sent and Received bills — and nothing to set up except choosing that provider in EmaraTax.
-  - **Own provider** — the company has its own contract with any provider from the list of 91. The keys are entered
+The choice works exactly like the database choice (`NewBusinessForm` step "Where the data lives": its own cloud
+database / this server's main database / offline; then the business's **Data** tab shows and changes it):
+
+| Where the data lives (today) | Where e-invoices go (new) |
+|---|---|
+| This server's main database | **Quikpair's provider** — sent through one of our provider accounts |
+| Its own cloud database | **Its own provider** — the company's own contract with any accredited provider |
+| Offline only | **Not yet** — no e-invoicing for now; can be set any time |
+
+**UAE only.** The wizard step, the business tab, the company's Settings page and the provider fields appear only when
+the business's country is the United Arab Emirates (`taxWords(b).uae`, the same gate as VAT 201 and PINT AE). Other
+countries see nothing new. Super admin › E-invoicing lists only UAE businesses.
+
+- **New business wizard** — step **6 · E-invoicing (UAE)** after "Where the data lives", shown only when step 1's country
+  is the UAE: the three cards, our account (for Quikpair's provider), revenue group, billing. Creating the business then
+  adds it at the provider and registers its Peppol ID where the provider allows it.
+- **Super admin › Business › E-invoicing (UAE) tab** (next to Data and Storage & backup, UAE only): shows the current
+  choice and changes it:
+  - **Quikpair's provider** — we pick the account; the app creates the company at the provider (sub-account / legal
+    entity) and registers its Peppol ID where possible. The company sees "Provided by Quikpair", its Monitor, Sent and
+    Received bills — and nothing to set up except choosing that provider in EmaraTax.
+  - **Its own provider** — the company's own contract with any provider from the list of 91. The keys are entered
     either by us on the tab or by the company in its Settings (we choose which). Its bills still go through our app.
-  - **Off** — no e-invoicing.
+  - **Not yet** — no e-invoicing.
 - **Lock** (as Storage's `locked_by_admin`): when on, the company can't change the provider; when off, a company in
   "own provider" mode can switch providers itself, and one "through us" can ask to move to its own.
 - **Super admin › E-invoicing** (new menu entry), three tabs:
@@ -488,7 +504,7 @@ control:  einv_providers    id, code, name, mof_no, support (built_in | setup | 
                             provider_id, env (test | live), label, credentials_sealed (json), access_token_sealed,
                             token_expires_at, webhook_secret_sealed, partner_ref, allowance_month, warn_pct,
                             status (connected | failing | off), last_ok_at, last_error, created_by, timestamps
-          einv_assignments  business_id (PK), mode (managed | own | off), account_id, previous_account_id,
+          einv_assignments  business_id (PK), mode (quikpair | own | off), account_id, previous_account_id,
                             provider_company_ref (sub-account / legal-entity id at the provider), keys_by (admin | company),
                             locked_by_admin, billing (included | per_bill | none), price_per_bill numeric(18,4),
                             participant_id, registration (none | pending_emaratax | registered), auto_send, receive,
@@ -510,15 +526,15 @@ business: uae_einv_documents, uae_einv_events, uae_einv_inbound, uae_einv_partic
 
 ### 12.3 Phases (fit into §9)
 
-- **U2** gains: the three control tables + `einv_usage`, Super admin › Business › E-invoicing tab, Super admin ›
+- **U2** gains: the three control tables + `einv_usage`, the UAE-only wizard step and Super admin › Business › E-invoicing (UAE) tab, Super admin ›
   E-invoicing (Companies, Our provider accounts, Provider list seeded with the 91), migration of today's
   `settings.uae.asp` into an own-provider account.
 - **U3** gains: sub-account creation and Peppol registration for "through us" (A-Cube legal entities, Qvalia partner API),
   webhook routing by sub-account, allowance warnings.
 - **U5** gains: usage and billing per company, platform alerts (go-live within 60 days and not connected, failing accounts).
 
-Open for the user: (a) is "through us" the default for new UAE companies, (b) billing choice per company or per plan,
-(c) may a company leave "through us" by itself when not locked, or only by asking support?
+Open for the user: (a) is "Quikpair's provider" the default for new UAE companies, (b) billing choice per company or per plan,
+(c) may a company leave Quikpair's provider by itself when not locked, or only by asking support?
 
 ## 10. Sources (accessed 2026-12-04 unless noted)
 

@@ -31,11 +31,30 @@ section{margin-bottom:30px}
 </style></head><body>
 <div class="top">Quikpair ERP · Super admin <span>Businesses · Plans · Databases · Storage · WhatsApp · <u>E-invoicing</u> · Server</span></div>
 <div class="wrap">
-<p class="muted">Proposal only (docs/37 §12). Three places: <b>Super admin › E-invoicing</b> (every company, our provider accounts, the provider list), <b>Super admin › Business › E-invoicing tab</b> (choose the provider for one company), and the <b>company's own Settings</b> (monitor; set up only when they bring their own provider).</p>
+<p class="muted">Proposal only (docs/37 §12). Built like "Where the data lives": the same three-way choice in the new-business wizard and on a business tab — <b>only for UAE businesses</b>. Places: <b>Super admin › E-invoicing</b> (every company, our provider accounts, the provider list), <b>Super admin › Business › E-invoicing tab</b> (choose the provider for one company), and the <b>company's own Settings</b> (monitor; set up only when they bring their own provider).</p>
+
+
+<!-- ================= 0. NEW BUSINESS WIZARD STEP ================= -->
+<h1>New business — step "E-invoicing (UAE)" <span class="label">Super admin › Businesses › New</span></h1>
+<p class="muted">Steps: 1 Business · 2 Kind of shop · 3 Owner's login · 4 Plan · 5 Where the data lives · <b>6 E-invoicing (UAE)</b>. Step 6 is shown only when the country chosen in step 1 is the United Arab Emirates; for any other country the wizard has 5 steps as today.</p>
+<section class="card" style="max-width:900px">
+<h2>6 · E-invoicing (UAE)</h2>
+<div class="modes">
+ <div class="mode on"><b>◉ Quikpair's provider</b><span class="muted">Send through our account. Pick which one below.</span></div>
+ <div class="mode"><b>○ Its own provider</b><span class="muted">The company already has a contract with an accredited provider.</span></div>
+ <div class="mode"><b>○ Not yet</b><span class="muted">Decide later on the business's E-invoicing tab.</span></div>
+</div>
+<div class="grid3">
+ <div class="field"><label>Our account</label><select><option>A-Cube — live</option><option>Qvalia partner</option><option>Practice provider (test)</option></select></div>
+ <div class="field"><label>Revenue group</label><select><option>Below AED 50M — live 1 Jul 2027</option><option>AED 50M or more — live 1 Jan 2027</option><option>Government — live 1 Oct 2027</option></select></div>
+ <div class="field"><label>Billing</label><select><option>Included in plan</option><option>Per bill over the free 100 / year</option><option>Not billed</option></select></div>
+</div>
+<div class="note">The TRN comes from step 1. After the business is created the company is added at the provider and its Peppol ID registered where the provider allows; the owner is reminded to choose the provider in EmaraTax.</div>
+</section>
 
 <!-- ================= 1. SUPER ADMIN › E-INVOICING › COMPANIES ================= -->
 <h1>E-invoicing <span class="label">Super admin › E-invoicing</span></h1>
-<div class="sub">UAE e-invoicing for every company: who sends through us, who has their own provider, and what is going wrong.</div>
+<div class="sub">UAE companies only. UAE e-invoicing for every company: who sends through us, who has their own provider, and what is going wrong.</div>
 <div class="tabs"><a class="on">Companies</a><a>Our provider accounts</a><a>Provider list</a></div>
 <section>
 <div class="alert"><b>4 things need attention</b><ul>
@@ -45,17 +64,17 @@ section{margin-bottom:30px}
 <li>Our <b>Qvalia</b> partner account: 87 % of this month's messages used. <a>Open account</a></li></ul></div>
 <div class="tiles">
  <div class="tile blue"><div class="n">42</div><div class="l">UAE companies</div></div>
- <div class="tile blue"><div class="n">31</div><div class="l">Through us<br><span class="muted">A-Cube 22 · Qvalia 9</span></div></div>
- <div class="tile"><div class="n">6</div><div class="l">Own provider<br><span class="muted">Flick 3 · Avalara 1 · other 2</span></div></div>
+ <div class="tile blue"><div class="n">31</div><div class="l">Quikpair's provider<br><span class="muted">A-Cube 22 · Qvalia 9</span></div></div>
+ <div class="tile"><div class="n">6</div><div class="l">Its own provider<br><span class="muted">Flick 3 · Avalara 1 · other 2</span></div></div>
  <div class="tile"><div class="n">5</div><div class="l">Not set up</div></div>
  <div class="tile red"><div class="n">2</div><div class="l">Problems</div></div>
  <div class="tile blue"><div class="n">18,420</div><div class="l">Sent this month<br><span class="muted">2,310 received</span></div></div>
 </div>
-<div class="bar"><input class="search" placeholder="Company, TRN"><span class="chip on">All 42</span><span class="chip">Through us 31</span><span class="chip">Own provider 6</span><span class="chip">Not set up 5</span><span class="chip">Problems 2</span><span class="chip">Go-live within 60 days 3</span><span class="btn" style="margin-left:auto">Export CSV</span></div>
-<table><thead><tr><th>Company</th><th>Group / go-live</th><th>How</th><th>Provider</th><th>Peppol ID</th><th>Status</th><th class="r">Sent (month)</th><th class="r">Received</th><th>Billing</th></tr></thead><tbody>
-<tr style="background:var(--stop-soft)"><td><b>Al Noor Contracting</b><div class="muted">#18 · TRN 100223344500003</div></td><td>≥ 50M · 1 Jan 2027</td><td><span class="pill p-ok">Through us</span></td><td>A-Cube (our account, live)</td><td>0235:1002233445 <span class="muted">registered</span></td><td><b style="color:var(--stop)">6 refused today</b></td><td class="r">1,204</td><td class="r">96</td><td class="small">Included in plan</td></tr>
-<tr><td><b>Emirates Packaging LLC</b><div class="muted">#22</div></td><td>&lt; 50M · 1 Jul 2027</td><td><span class="pill p-ok">Through us</span></td><td>Qvalia (our partner account)</td><td>0235:1005554443 <span class="muted">registered</span></td><td>Working</td><td class="r">310</td><td class="r">41</td><td class="small">AED 0.25 / bill over 100</td></tr>
-<tr style="background:var(--stop-soft)"><td><b>Gulf Traders</b><div class="muted">#31</div></td><td>&lt; 50M · 1 Jul 2027</td><td><span class="pill p-line">Own provider</span></td><td>Flick Network (their contract)</td><td>0235:1009876543</td><td><b style="color:var(--stop)">Sign-in failing</b></td><td class="r">88</td><td class="r">—</td><td class="small">Not billed by us</td></tr>
+<div class="bar"><input class="search" placeholder="Company, TRN"><span class="chip on">All 42</span><span class="chip">Quikpair's provider 31</span><span class="chip">Its own provider 6</span><span class="chip">Not set up 5</span><span class="chip">Problems 2</span><span class="chip">Go-live within 60 days 3</span><span class="btn" style="margin-left:auto">Export CSV</span></div>
+<table><thead><tr><th>Company</th><th>Group / go-live</th><th>Where e-invoices go</th><th>Provider</th><th>Peppol ID</th><th>Status</th><th class="r">Sent (month)</th><th class="r">Received</th><th>Billing</th></tr></thead><tbody>
+<tr style="background:var(--stop-soft)"><td><b>Al Noor Contracting</b><div class="muted">#18 · TRN 100223344500003</div></td><td>≥ 50M · 1 Jan 2027</td><td><span class="pill p-ok">Quikpair's</span></td><td>A-Cube (our account, live)</td><td>0235:1002233445 <span class="muted">registered</span></td><td><b style="color:var(--stop)">6 refused today</b></td><td class="r">1,204</td><td class="r">96</td><td class="small">Included in plan</td></tr>
+<tr><td><b>Emirates Packaging LLC</b><div class="muted">#22</div></td><td>&lt; 50M · 1 Jul 2027</td><td><span class="pill p-ok">Quikpair's</span></td><td>Qvalia (our partner account)</td><td>0235:1005554443 <span class="muted">registered</span></td><td>Working</td><td class="r">310</td><td class="r">41</td><td class="small">AED 0.25 / bill over 100</td></tr>
+<tr style="background:var(--stop-soft)"><td><b>Gulf Traders</b><div class="muted">#31</div></td><td>&lt; 50M · 1 Jul 2027</td><td><span class="pill p-line">Its own</span></td><td>Flick Network (their contract)</td><td>0235:1009876543</td><td><b style="color:var(--stop)">Sign-in failing</b></td><td class="r">88</td><td class="r">—</td><td class="small">Not billed by us</td></tr>
 <tr><td><b>Desert Fresh Foods</b><div class="muted">#40</div></td><td>≥ 50M · 1 Jan 2027</td><td><span class="pill p-off">Not set up</span></td><td>—</td><td>—</td><td><b>Go-live in 28 days</b></td><td class="r">—</td><td class="r">—</td><td class="small">—</td></tr>
 </tbody></table>
 </section>
@@ -65,7 +84,7 @@ section{margin-bottom:30px}
 <div class="tabs"><a>Companies</a><a class="on">Our provider accounts</a><a>Provider list</a></div>
 <section class="split">
 <div>
-<div class="bar"><span class="btn pri">+ Add account</span><span class="muted">Our own partner / reseller contracts. Companies set to "Through us" send through one of these.</span></div>
+<div class="bar"><span class="btn pri">+ Add account</span><span class="muted">Our own partner / reseller contracts. Companies on "Quikpair's provider" send through one of these.</span></div>
 <table><thead><tr><th>Account</th><th>Provider</th><th>Mode</th><th>Connection</th><th class="r">Companies</th><th class="r">Messages (month)</th><th>Allowance</th><th></th></tr></thead><tbody>
 <tr><td><b>A-Cube — live</b></td><td>A-Cube <span class="muted">built in</span></td><td><span class="pill p-ok">Live</span></td><td>Working · token renews 23:10</td><td class="r">22</td><td class="r">14,880</td><td class="small">pay per message</td><td><span class="btn">⋯</span></td></tr>
 <tr style="background:var(--money-soft)"><td><b>Qvalia partner</b></td><td>Qvalia <span class="muted">built in</span></td><td><span class="pill p-ok">Live</span></td><td>Working</td><td class="r">9</td><td class="r">3,480</td><td class="small" style="color:var(--stop)">87 % of 4,000</td><td><span class="btn">⋯</span></td></tr>
@@ -121,13 +140,14 @@ section{margin-bottom:30px}
 
 <!-- ================= 4. SUPER ADMIN › BUSINESS › E-INVOICING TAB ================= -->
 <h1>Al Noor Contracting — E-invoicing <span class="label">Super admin › Business #18 › E-invoicing tab</span></h1>
-<div class="tabs"><a>Overview</a><a>Plan</a><a>Database</a><a>Storage &amp; backup</a><a>WhatsApp</a><a class="on">E-invoicing</a></div>
+<div class="tabs"><a>Overview</a><a>Plan &amp; payments</a><a>Users</a><a>Data</a><a>Storage &amp; backup</a><a>WhatsApp</a><a class="on">E-invoicing (UAE)</a><a>PCs &amp; keys</a><a>Activity</a></div>
+<p class="muted">The <b>E-invoicing (UAE)</b> tab appears only when the business's country is the United Arab Emirates — like the Data tab, it shows where e-invoices go and lets you change it.</p>
 <section>
-<div class="card"><h2>How this company sends e-invoices</h2>
+<div class="card"><h2>Where e-invoices go</h2>
 <div class="modes">
- <div class="mode on"><b>◉ Through us</b><span class="muted">Sent through one of our provider accounts. We set it up; the company only sees its bills and the monitor.</span></div>
- <div class="mode"><b>○ Own provider</b><span class="muted">The company has its own contract with a provider. Keys entered here by us, or by the company itself.</span></div>
- <div class="mode"><b>○ Off</b><span class="muted">No e-invoicing (not in the UAE, or B2C only).</span></div>
+ <div class="mode on"><b>◉ Quikpair's provider</b><span class="muted">Through one of our provider accounts. We set it up; the company only sees its bills and the monitor. (Like "This server's main database".)</span></div>
+ <div class="mode"><b>○ Its own provider</b><span class="muted">The company has its own contract with any accredited provider. Keys entered here by us, or by the company. (Like "Its own cloud database".)</span></div>
+ <div class="mode"><b>○ Not yet</b><span class="muted">No e-invoicing for now (sells only to consumers, or go-live is later). Can be set any time.</span></div>
 </div>
 <div class="grid3">
  <div class="field"><label>Our account</label><select><option>A-Cube — live</option><option>A-Cube — sandbox</option><option>Qvalia partner</option><option>Practice provider</option></select></div>
@@ -145,7 +165,7 @@ section{margin-bottom:30px}
 <div class="note">Switching provider keeps all history; bills already sent stay with the old provider's reference. The company must also change its ASP in EmaraTax — the screen reminds you.</div>
 </div>
 
-<div class="card"><h2>Own provider — what the same tab shows for Gulf Traders</h2>
+<div class="card"><h2>Its own provider — what the same tab shows for Gulf Traders</h2>
 <div class="grid3">
  <div class="field"><label>Provider (from the list of 91)</label><select><option>Flick Network — works with setup</option></select></div>
  <div class="field"><label>Who enters the keys</label><select><option>The company, in its Settings</option><option>Us, here</option></select></div>
@@ -163,12 +183,12 @@ section{margin-bottom:30px}
 <h1>What the company sees <span class="label">company › Settings › UAE e-invoicing › Provider &amp; setup</span></h1>
 <div class="tabs"><a>Monitor</a><a>Sent bills</a><a>Received bills</a><a class="on">Provider &amp; setup</a></div>
 <section class="grid2">
-<div class="card"><h2>When set up through us (locked)</h2>
+<div class="card"><h2>On Quikpair's provider (locked)</h2>
 <div class="ok"><b>Provided by Quikpair</b> through A-Cube (live). Peppol ID 0235:1002233445 — registered 02 Dec 2026.</div>
 <div class="muted">Nothing to set up. Your bills to businesses and government are sent automatically; supplier bills arrive in Received bills.</div>
 <div class="note"><b>One step only you can do:</b> in EmaraTax, open E-INVOICING and choose <b>A-Cube</b> as your service provider. <span class="pill p-ok">Done</span></div>
 </div>
-<div class="card"><h2>When they have their own provider</h2>
+<div class="card"><h2>On its own provider</h2>
 <div class="field"><label>Your provider</label><select><option>Flick Network — works with setup</option><option>A-Cube — built in</option><option>Zoho Software Trading — not supported by Quikpair</option></select></div>
 <div class="grid2"><div class="field"><label>API key</label><input type="password" value="••••••••"></div><div class="field"><label>Participant ID</label><input value="0235:1009876543"></div></div>
 <div class="bar"><span class="btn">Test connection</span><span class="btn pri">Save</span><span class="btn">Use Quikpair's provider instead</span></div>
