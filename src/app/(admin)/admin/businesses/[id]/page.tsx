@@ -24,6 +24,7 @@ import { adminWhatsappView } from "@/lib/services/whatsapp-admin";
 import { EinvoicingTab } from "@/components/admin/EinvoicingTab";
 import { adminEinvBusinessView } from "@/lib/services/uae-einv-admin";
 import { countryById } from "@/lib/countries";
+import { taxWords } from "@/lib/tax-system";
 import { adminStorageBackupView, platformStoreLabel } from "@/lib/services/storage-backup-admin";
 import { SCHEMA_VERSION } from "@/lib/db/migrate";
 import { inr, priceLabel } from "@/lib/platform/admin-format";
@@ -88,7 +89,7 @@ export default async function BusinessAdminPage({ params, searchParams }: { para
         <p className="mt-1 text-[13px] text-ink-soft">
           #{b.id} · since {fmtDateShort(b.createdAt)}
           {b.subdomain && <> · {b.subdomain}.{process.env.APP_BASE_DOMAIN ?? "quikpair.com"}</>}
-          {b.taxNumber1 && <> · {b.taxLabel1 ?? "GSTIN"} {b.taxNumber1}</>}
+          {b.taxNumber1 && <> · {taxWords(b).number} {b.taxNumber1}</>}
           {!b.isActive && <> · <span className="font-semibold text-stop">switched off — nobody can sign in</span></>}
         </p>
         <div className="mt-2.5">
