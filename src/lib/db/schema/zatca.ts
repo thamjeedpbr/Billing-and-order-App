@@ -61,3 +61,46 @@ export const zatcaDocuments = pgTable("zatca_documents", {
   uniqueIndex("zatca_documents_unit_icv_uq").on(t.unitId, t.icv),
   index("zatca_documents_status_idx").on(t.businessId, t.status),
 ]);
+
+/**
+ * Every send of a signed bill to ZATCA and what came back (docs/36 M7): the bill's history in Settings › ZATCA › Bills,
+ * and the answer time (M4). `uuid` says which signed version was sent — a bill signed again has a new one.
+ */
+export const zatcaAttempts = pgTable("zatca_attempts", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  documentId: fk("document_id").notNull().references(() => documents.id),
+  uuid: uuid("uuid").notNull(),
+  /** clearance | reporting | reporting (clearance off) */
+  mode: text("mode").notNull(),
+  http: integer("http").notNull().default(0),
+  status: text("status").notNull(),
+  ms: integer("ms"),
+  warnings: jsonb("warnings").$type<string[]>(),
+  errors: jsonb("errors").$type<string[]>(),
+  at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("zatca_attempts_document_idx").on(t.documentId, t.at), index("zatca_attempts_business_idx").on(t.businessId, t.at)]);
+
+/**
+ * A signed version of a bill that was replaced by "Fix and sign again" (docs/36 C1). It stays in the device's chain
+ * (the next bill's PIH points to it), so the chain check reads these too.
+ */
+export const zatcaVersions = pgTable("zatca_versions", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  documentId: fk("document_id").notNull().references(() => documents.id),
+  unitId: fk("unit_id").notNull().references(() => zatcaUnits.id),
+  kind: text("kind").notNull(),
+  docType: text("doc_type").notNull(),
+  uuid: uuid("uuid").notNull(),
+  icv: bigint("icv", { mode: "number" }).notNull(),
+  pih: text("pih").notNull(),
+  hash: text("hash").notNull(),
+  xml: text("xml").notNull(),
+  status: text("status").notNull(),
+  http: integer("http"),
+  errors: jsonb("errors").$type<string[]>(),
+  warnings: jsonb("warnings").$type<string[]>(),
+  signedAt: timestamp("signed_at", { withTimezone: true }).notNull(),
+  replacedAt: timestamp("replaced_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("zatca_versions_document_idx").on(t.documentId), uniqueIndex("zatca_versions_unit_icv_uq").on(t.unitId, t.icv)]);

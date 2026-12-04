@@ -14,7 +14,7 @@ import { paymentMethodsFor, voidDocumentPayments } from "./sale-post";
 import { openRegisterFor } from "./register";
 import { assertOpenPeriod } from "./period-lock";
 import { logEvent } from "@/lib/db/log";
-import { assertNotWithZatca, zatcaPhase2On, zatcaSignTx } from "./zatca";
+import { assertNotWithZatca, assertZatcaReady, zatcaPhase2On, zatcaSignTx } from "./zatca";
 import { queueAspTx } from "./asp";
 import { assertAccountsMine } from "@/lib/auth/locations";
 
@@ -137,7 +137,7 @@ export async function createSaleReturnTx(tx: Tx, session: Session, input: z.infe
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "sale_return", entityId: ret.id, action: "created", changes: { sale: sale.id, total: totals.grandTotal } });
   await syncDocumentCommissions(tx, session, sale.id); // a return lowers the commission on the bill
   // Saudi Arabia, ZATCA Phase 2: the credit note is signed into the chain now and reported / cleared by a job
-  if (zatcaPhase2On(session.business)) await zatcaSignTx(tx, bid, ret.id, session.user.id);
+  if (zatcaPhase2On(session.business)) { await assertZatcaReady(tx, bid, ret.id); await zatcaSignTx(tx, bid, ret.id, session.user.id); }
   await queueAspTx(tx, session.business, ret.id); // UAE: the credit note to the ASP too
   return { id: ret.id, docNo: ret.docNo };
 }

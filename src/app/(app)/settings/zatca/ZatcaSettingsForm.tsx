@@ -32,7 +32,7 @@ const egsFor = (shop: Shop | null) => {
  * each shop's national address, and what happened to the latest bills (reported / cleared / rejected, retry).
  */
 /** `section`: "seller" = the seller card (and the Phase 2 switch); "devices" = set up a unit, the units, shop addresses. */
-export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, overview, section }: { settings: ZatcaSettings; problemsFor: Record<string, string[]>; vatNumber: string; overview: Overview; section: "seller" | "devices" }) {
+export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, overview, section, currency = "SAR" }: { settings: ZatcaSettings; problemsFor: Record<string, string[]>; vatNumber: string; overview: Overview; section: "seller" | "devices"; currency?: string }) {
   const router = useRouter();
   const [f, setF] = useState(settings);
   const [errors, setErrors] = useState<Record<string, string[]>>({});
@@ -92,6 +92,8 @@ export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, overview, 
           <Field label="Additional number (optional)"><Input value={f.additional} onChange={set("additional")} /></Field>
           <Field label="Industry"><Input value={f.industry} onChange={set("industry")} /></Field>
         </div>
+        {/* docs/36 C6: ZATCA wants the VAT total in SAR as well — only asked when the business doesn't bill in SAR */}
+        {currency !== "SAR" && <Field label={`Rate to SAR (1 ${currency} = ? SAR)`} error={errors.sarRate}><Input value={f.sarRate} onChange={set("sarRate")} inputMode="decimal" placeholder="3.75" /></Field>}
         <Checkbox label="Phase 2 — sign every bill and send it to ZATCA (needs a unit set up under Devices & setup)" checked={f.phase2} onChange={(e) => setF({ ...f, phase2: e.target.checked })} />
         <div><Button onClick={save} disabled={pending}>Save</Button></div>
       </Card>}

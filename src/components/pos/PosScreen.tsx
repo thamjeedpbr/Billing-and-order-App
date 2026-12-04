@@ -20,6 +20,8 @@ import type { LiveChannel } from "@/lib/live";
 import { KitchenPrintAlert } from "@/components/print/KitchenPrintAlert";
 import { Sheet } from "./Sheet";
 import { CustomerSheet } from "./CustomerSheet";
+import { ZatcaFixModal } from "@/components/zatca/ZatcaFixModal";
+import { isZatcaPreflight } from "@/lib/zatca/preflight-text";
 import { SettleOrderSheet } from "./SettleOrderSheet";
 import { DoneSheet } from "./DoneSheet";
 import { BillsAndOrdersSheet } from "./BillsAndOrdersSheet";
@@ -177,7 +179,9 @@ export function PosScreen({
 
   /** What went wrong with the last attempt to pay, shown inside the pay sheet itself (a toast alone is easy to miss). */
   const [payError, setPayError] = useState<string | null>(null);
-  const fail = (message: string) => { setPayError(message); toast(message, "error"); };
+  // Saudi: a bill ZATCA would reject is stopped before saving — say what is missing and offer the fix (docs/36 C2)
+  const [zatcaFix, setZatcaFix] = useState<string | null>(null);
+  const fail = (message: string) => { if (isZatcaPreflight(message)) { setZatcaFix(message); return; } setPayError(message); toast(message, "error"); };
   const OFFLINE = "Could not reach the server. Check the connection and try again.";
   /**
    * One server step with the buttons off. Whatever happens — an error answer, a dropped connection — the buttons
@@ -1533,6 +1537,8 @@ export function PosScreen({
           onClose={() => { setUnitPick(null); searchRef.current?.focus(); }} />
       )}
       {confirmDialog}
+      {/* last, so it opens above the payment window that sent the bill */}
+      {zatcaFix && <ZatcaFixModal message={zatcaFix} contactId={customer?.id ?? null} onWalkIn={() => { setCustomer(null); setZatcaFix(null); }} onClose={() => setZatcaFix(null)} />}
     </div>
     </ReceiptPrintProvider>
     </I18nProvider>

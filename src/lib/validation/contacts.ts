@@ -16,6 +16,10 @@ const pinHalf = (max: number) => z.preprocess(
 export const addressSchema = z.object({
   label: z.string().trim().default("Billing"),
   line1: optStr, line2: optStr, landmark: optStr, city: optStr, state: optStr, stateCode: optStr, country: optStr, zipCode: optStr,
+  // Saudi national address (ZATCA, docs/36 C2) — the form sends them for a Saudi business only
+  buildingNo: optStr.optional().refine((v) => !v || /^\d{4}$/.test(v), "Building number: 4 digits"),
+  district: optStr.optional(),
+  additionalNo: optStr.optional().refine((v) => !v || /^\d{4}$/.test(v), "Additional number: 4 digits"),
   latitude: pinHalf(90), longitude: pinHalf(180),
 });
 
@@ -40,11 +44,19 @@ export const contactSchema = z.object({
   openingDate: optStr,
   whatsappOptOut: z.preprocess((v) => v === "on" || v === true, z.boolean()),
   notes: optStr,
+  // Saudi (ZATCA, docs/36 C3): the buyer's other ID on a tax invoice. Absent = not edited (imports, the AI connector).
+  buyerIdScheme: z.preprocess((v) => (v === "" ? null : v), z.enum(["CRN", "NAT", "IQA", "PAS", "GCC", "MOM", "MLS", "700", "SAG", "OTH"]).nullable().optional()),
+  buyerId: optStr.optional(),
   billing: addressSchema,
   shipping: addressSchema.extend({ sameAsBilling: z.preprocess((v) => v === "on" || v === true, z.boolean()) }),
 }).superRefine((c, ctx) => {
   if (c.entityType === "business" && !c.businessName) ctx.addIssue({ code: "custom", path: ["businessName"], message: "Business name is required" });
   if (c.entityType === "individual" && !c.firstName) ctx.addIssue({ code: "custom", path: ["firstName"], message: "First name is required" });
+  if (c.buyerIdScheme && !c.buyerId) ctx.addIssue({ code: "custom", path: ["buyerId"], message: "Give the ID number, or pick no ID" });
+  if (c.buyerId && !c.buyerIdScheme) ctx.addIssue({ code: "custom", path: ["buyerIdScheme"], message: "Pick what kind of ID this is" });
+  const idRule: Record<string, [RegExp, string]> = { CRN: [/^\d{10}$/, "CR number: 10 digits"], NAT: [/^1\d{9}$/, "National ID: 10 digits starting with 1"], IQA: [/^2\d{9}$/, "Iqama: 10 digits starting with 2"], "700": [/^7\d{9}$/, "700 number: 10 digits starting with 7"] };
+  const r = c.buyerIdScheme && c.buyerId ? idRule[c.buyerIdScheme] : undefined;
+  if (r && !r[0].test(c.buyerId!)) ctx.addIssue({ code: "custom", path: ["buyerId"], message: r[1] });
   if (c.taxNumber && !/^[0-9]{2}[A-Z0-9]{10}[0-9A-Z]{3}$/i.test(c.taxNumber)) ctx.addIssue({ code: "custom", path: ["taxNumber"], message: "GSTIN should be 15 characters, e.g. 32ABCDE1234F1Z5" });
 });
 export type ContactInput = z.infer<typeof contactSchema>;

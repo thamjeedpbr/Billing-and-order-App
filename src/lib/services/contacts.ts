@@ -117,6 +117,8 @@ function toRow(i: ContactInput) {
     dob: i.dob, customerGroupId: i.customerGroupId, priceGroupId: i.priceGroupId, payTermNumber: i.payTermNumber, payTermUnit: i.payTermUnit,
     creditLimit: i.creditLimit == null ? null : String(i.creditLimit), openingBalance: String(i.openingBalance), openingBalanceType: i.openingBalanceType, openingDate: i.openingDate,
     whatsappOptOut: i.whatsappOptOut, notes: i.notes,
+    // only when the form sent them (Saudi businesses): others keep what is saved
+    ...(i.buyerIdScheme !== undefined ? { buyerIdScheme: i.buyerIdScheme, buyerId: i.buyerIdScheme ? i.buyerId ?? null : null } : {}),
   };
 }
 

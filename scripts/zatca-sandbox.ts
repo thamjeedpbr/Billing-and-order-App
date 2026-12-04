@@ -73,8 +73,17 @@ async function main() {
     { ...base, ...plain, kind: "standard", type: "invoice", id: "STD-RICH-1", uuid: crypto.randomUUID(), deliveryDate: base.issueDate, lines: rich,
       buyer: { name: "شركة الاختبار التجارية", vatNumber: "300000000000003", address: { street: "Prince Sultan", building: "2322", district: "Al-Murabba", city: "Jeddah", postalZone: "23333" } } },
     { ...base, ...plain, kind: "simplified", type: "credit", id: "SMP-RICH-CN-1", uuid: crypto.randomUUID(), reason: "Customer returned one charger", billingRef: { id: "SMP-RICH-1", issueDate: base.issueDate }, lines: [{ ...rich[0]!, quantity: "1" }] },
-    { ...base, ...plain, kind: "simplified", type: "invoice", id: "SMP-EXPORT-1", uuid: crypto.randomUUID(), buyer: { name: "Dubai Buyer LLC", vatNumber: null, address: abroad },
+    // docs/36 C4: an export is a standard invoice with the export flag (InvoiceTypeCode name 0100100), no buyer VAT number
+    { ...base, ...plain, kind: "standard", type: "invoice", id: "STD-EXPORT-1", uuid: crypto.randomUUID(), export: true, deliveryDate: base.issueDate, paymentCode: "42", buyer: { name: "Dubai Buyer LLC", vatNumber: null, otherId: { scheme: "OTH", value: "DXB-LIC-778812" }, address: abroad },
       lines: [{ name: "Phone", quantity: 1, unitCode: "PCE", price: 1000, cat: "Z", rate: 0, exemptionCode: "VATEX-SA-32", exemptionReason: "Export of goods" }] },
+    // docs/36 C3 + C2 + C7: a business buyer with a CR number and no VAT number → standard, full national address with the additional number, paid by card
+    { ...base, ...plain, kind: "standard", type: "invoice", id: "STD-CRN-1", uuid: crypto.randomUUID(), deliveryDate: base.issueDate, paymentCode: "48",
+      buyer: { name: "Al-Noor Trading", vatNumber: null, otherId: { scheme: "CRN", value: "1010101010" }, address: { street: "Prince Sultan", building: "2322", plot: "8228", district: "Al-Murabba", city: "Riyadh", postalZone: "23333" } },
+      lines: [{ name: "Charger", quantity: 2, unitCode: "PCE", price: 100, cat: "S", rate: 15 }] },
+    // docs/36 C7: on credit (30), simplified
+    { ...base, ...plain, kind: "simplified", type: "invoice", id: "SMP-CREDIT-PAY-1", uuid: crypto.randomUUID(), paymentCode: "30", lines: [{ name: "Cable", quantity: 1, unitCode: "PCE", price: 40, cat: "S", rate: 15 }] },
+    // docs/36 C6: a bill in USD — the SAR TaxTotal at 3.75
+    { ...base, ...plain, kind: "simplified", type: "invoice", id: "SMP-USD-1", uuid: crypto.randomUUID(), currency: "USD", sarRate: "3.75", lines: [{ name: "Headphones", quantity: 1, unitCode: "PCE", price: 80, cat: "S", rate: 15 }] },
     { ...base, ...plain, kind: "simplified", type: "invoice", id: "SMP-FIT-1", uuid: crypto.randomUUID(), lines: fittedLines, charges: fitted.charges, payable: Math.round(fittedPayable).toFixed(2) },
     { ...base, ...plain, kind: "standard", type: "invoice", id: "STD-FIT-1", uuid: crypto.randomUUID(), deliveryDate: base.issueDate, lines: fittedLines, charges: fitted.charges, payable: Math.round(fittedPayable).toFixed(2),
       buyer: { name: "Fit Test Trading", vatNumber: "300000000000003", address: { street: "Prince Sultan", building: "2322", district: "Al-Murabba", city: "Jeddah", postalZone: "23333" } } },

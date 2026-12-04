@@ -236,12 +236,27 @@ export async function zatcaBillDetail(businessId: number, documentId: number) {
     documentId: s.zatcaDocuments.documentId, kind: s.zatcaDocuments.kind, docType: s.zatcaDocuments.docType, uuid: s.zatcaDocuments.uuid, icv: s.zatcaDocuments.icv,
     pih: s.zatcaDocuments.pih, hash: s.zatcaDocuments.hash, status: s.zatcaDocuments.status, attempts: s.zatcaDocuments.attempts, http: s.zatcaDocuments.http,
     errors: s.zatcaDocuments.errors, warnings: s.zatcaDocuments.warnings, submittedAt: s.zatcaDocuments.submittedAt, createdAt: s.zatcaDocuments.createdAt,
-    hasCleared: sql<boolean>`${s.zatcaDocuments.clearedXml} is not null`, unit: s.zatcaUnits.commonName, env: s.zatcaUnits.env, docNo: s.documents.docNo, docTypeRaw: s.documents.type, parentId: s.documents.parentId,
+    hasCleared: sql<boolean>`${s.zatcaDocuments.clearedXml} is not null`, unit: s.zatcaUnits.commonName, env: s.zatcaUnits.env, docNo: s.documents.docNo, docTypeRaw: s.documents.type, parentId: s.documents.parentId, contactId: s.documents.contactId,
   }).from(s.zatcaDocuments).innerJoin(s.zatcaUnits, eq(s.zatcaUnits.id, s.zatcaDocuments.unitId)).innerJoin(s.documents, eq(s.documents.id, s.zatcaDocuments.documentId))
     .where(and(eq(s.zatcaDocuments.documentId, documentId), eq(s.zatcaDocuments.businessId, businessId)));
   if (!z) throw new AppError("This bill is not signed for ZATCA");
   const msg = (list: string[] | null, level: "error" | "warning") => (list ?? []).map((m) => { const code = codeOf(m); return { level, code, message: m, hint: hintFor(code, m) }; });
-  return { ...z, messages: [...msg(z.errors, "error"), ...msg(z.warnings, "warning")], saleHref: `/sales/${z.docTypeRaw === "sale_return" ? z.parentId ?? z.documentId : z.documentId}` };
+  // the bill's history (docs/36 M7): each signed version and each send, oldest first
+  const versions = await db.select({ icv: s.zatcaVersions.icv, uuid: s.zatcaVersions.uuid, unit: s.zatcaUnits.commonName, signedAt: s.zatcaVersions.signedAt, replacedAt: s.zatcaVersions.replacedAt })
+    .from(s.zatcaVersions).innerJoin(s.zatcaUnits, eq(s.zatcaUnits.id, s.zatcaVersions.unitId))
+    .where(and(eq(s.zatcaVersions.documentId, documentId), eq(s.zatcaVersions.businessId, businessId))).orderBy(s.zatcaVersions.signedAt);
+  const sends = await db.select({ uuid: s.zatcaAttempts.uuid, mode: s.zatcaAttempts.mode, http: s.zatcaAttempts.http, status: s.zatcaAttempts.status, ms: s.zatcaAttempts.ms, errors: s.zatcaAttempts.errors, warnings: s.zatcaAttempts.warnings, at: s.zatcaAttempts.at })
+    .from(s.zatcaAttempts).where(and(eq(s.zatcaAttempts.documentId, documentId), eq(s.zatcaAttempts.businessId, businessId))).orderBy(s.zatcaAttempts.at).limit(100);
+  // grouped by signed version (signing → its sends → replaced), so the order never depends on clocks
+  type H = { at: Date; what: string; said: string | null; http: number | null };
+  const sent = (uuid: string): H[] => sends.filter((a) => a.uuid === uuid).map((a) => ({ at: a.at, what: `Sent (${a.mode})${a.ms != null ? ` · ${(a.ms / 1000).toFixed(1)} s` : ""}`,
+    said: a.http === 0 ? "no answer" : [a.status, ...(a.errors ?? []).map(codeOf), ...(a.warnings ?? []).map(codeOf)].filter(Boolean).join(" · "), http: a.http }));
+  const history = [
+    ...versions.flatMap((v): H[] => [{ at: v.signedAt, what: `Signed · ${v.unit} counter ${v.icv}`, said: null, http: null }, ...sent(v.uuid), { at: v.replacedAt, what: `Signed again — counter ${v.icv} replaced`, said: null, http: null }]),
+    { at: z.createdAt, what: `${versions.length ? "Signed again" : "Signed"} · ${z.unit} counter ${z.icv}`, said: null, http: null },
+    ...sent(z.uuid),
+  ].map((x) => ({ ...x, at: new Date(x.at).toISOString() }));
+  return { ...z, history, messages: [...msg(z.errors, "error"), ...msg(z.warnings, "warning")], saleHref: `/sales/${z.docTypeRaw === "sale_return" ? z.parentId ?? z.documentId : z.documentId}` };
 }
 
 /**
@@ -252,8 +267,12 @@ export async function zatcaChainCheck(businessId: number, unitId: number) {
   const db = await getDb();
   const [u] = await db.select({ id: s.zatcaUnits.id, icv: s.zatcaUnits.icv, lastHash: s.zatcaUnits.lastHash, name: s.zatcaUnits.commonName }).from(s.zatcaUnits).where(and(eq(s.zatcaUnits.id, unitId), eq(s.zatcaUnits.businessId, businessId)));
   if (!u) throw new AppError("Device not found");
-  const rows = await db.select({ icv: s.zatcaDocuments.icv, pih: s.zatcaDocuments.pih, hash: s.zatcaDocuments.hash, docNo: s.documents.docNo })
-    .from(s.zatcaDocuments).innerJoin(s.documents, eq(s.documents.id, s.zatcaDocuments.documentId)).where(eq(s.zatcaDocuments.unitId, unitId)).orderBy(s.zatcaDocuments.icv);
+  // a bill signed again (docs/36 C1) left its rejected version in the chain: zatca_versions is read with the live bills
+  const rows = await db.execute<{ icv: number; pih: string; hash: string; doc_no: string | null }>(sql`
+    select x.icv::int, x.pih, x.hash, d.doc_no from (
+      select document_id, icv, pih, hash from zatca_documents where unit_id = ${unitId}
+      union all select document_id, icv, pih, hash from zatca_versions where unit_id = ${unitId}) x
+    join documents d on d.id = x.document_id order by x.icv`).then((r) => r.map((x) => ({ icv: Number(x.icv), pih: x.pih, hash: x.hash, docNo: x.doc_no })));
   const problems: string[] = [];
   let prev = FIRST_PIH;
   rows.forEach((r, i) => {
