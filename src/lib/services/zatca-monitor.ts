@@ -156,7 +156,7 @@ export function hintFor(code: string, message: string) {
   return null;
 }
 
-export type BillFilter = { status: BillTab; q: string; from: string; to: string; loc: number | null; unit: number | null; kind: "" | "standard" | "simplified"; type: "" | "invoice" | "credit" };
+export type BillFilter = { status: BillTab; q: string; from: string; to: string; loc: number | null; unit: number | null; kind: "" | "standard" | "simplified"; type: "" | "invoice" | "credit" | "debit" };
 export type BillRow = {
   /** the sale whose page shows this bill (a credit note shows on its sale's page) */
   sale_id: number;
@@ -173,7 +173,7 @@ export function cleanBillFilter(f: Record<string, unknown>): BillFilter {
     status: (BILL_TABS as string[]).includes(s1("status")) ? (s1("status") as BillTab) : "all",
     q: s1("q").slice(0, 80), from: date("from"), to: date("to"), loc: n("loc"), unit: n("unit"),
     kind: s1("kind") === "standard" || s1("kind") === "simplified" ? (s1("kind") as BillFilter["kind"]) : "",
-    type: s1("type") === "invoice" || s1("type") === "credit" ? (s1("type") as BillFilter["type"]) : "",
+    type: ["invoice", "credit", "debit"].includes(s1("type")) ? (s1("type") as BillFilter["type"]) : "",
   };
 }
 
@@ -195,7 +195,7 @@ export async function listZatcaBills(businessId: number, tz: string, f: BillFilt
   const common = sql`
     ${like ? sql`and (d.doc_no ilike ${like} or c.display_name ilike ${like}${f.status === "not_signed" ? sql`` : sql` or z.uuid::text ilike ${like}`})` : sql``}
     ${f.loc ? sql`and d.location_id = ${f.loc}` : sql``}
-    ${f.type ? sql`and d.type = ${f.type === "credit" ? "sale_return" : "sale"}` : sql``}
+    ${f.type === "credit" ? sql`and d.type = 'sale_return'` : f.type === "debit" ? sql`and d.type = 'sale' and d.sub_type = 'debit'` : f.type === "invoice" ? sql`and d.type = 'sale' and coalesce(d.sub_type, '') <> 'debit'` : sql``}
     and ${inRange({ from: f.from, to: f.to }, tz, sql`d.doc_date`)}`;
   const offset = (Math.max(1, page) - 1) * size;
   if (f.status === "not_signed") {

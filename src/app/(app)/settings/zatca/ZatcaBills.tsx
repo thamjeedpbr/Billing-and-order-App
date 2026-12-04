@@ -1,4 +1,5 @@
 "use client";
+import { zatcaDocLabel } from "@/lib/zatca/labels";
 import { useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -45,7 +46,7 @@ export function ZatcaBills({ initial, loadMore, empty, sym, detailHref }: { sym:
     { key: "bill", label: "Bill", mobile: "title", render: (r) => <Link href={href(r)} scroll={false} className="whitespace-nowrap font-medium text-brand hover:underline">{r.doc_no ?? r.document_id}</Link> },
     { key: "customer", label: "Customer", mobile: "sub", render: (r) => r.customer ?? <span className="text-ink-soft">Walk-in</span> },
     { key: "where", label: "Shop · device · counter", render: (r) => <span className="text-[12px]">{[r.shop, r.unit, r.icv != null ? `#${r.icv}` : null].filter(Boolean).join(" · ") || "—"}</span> },
-    { key: "kind", label: "Kind", render: (r) => <span className="text-[12px]">{r.kind ? (r.kind === "standard" ? "B2B" : "B2C") : ""} {r.doc_type === "credit" ? "credit note" : "invoice"}</span> },
+    { key: "kind", label: "Kind", render: (r) => <span className="text-[12px]">{r.kind ? (r.kind === "standard" ? "B2B" : "B2C") : ""} {zatcaDocLabel(r.doc_type)}</span> },
     { key: "amount", label: "Amount", mobile: "value", align: "right", render: (r) => <span className="tabular-nums">{money(r.grand_total, sym)}</span> },
     { key: "vat", label: "VAT", align: "right", render: (r) => <span className="tabular-nums">{money(r.tax_amount, sym)}</span> },
     { key: "status", label: "Status", mobile: "badge", render: (r) => <StatusPill r={r} /> },

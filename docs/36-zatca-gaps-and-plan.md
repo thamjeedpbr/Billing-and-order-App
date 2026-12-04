@@ -64,7 +64,11 @@ Send now, CSV), certificate warning on the dashboard.
 
 1. ✅ **Phase A — correctness (C1–C8, L2) — built 2026-12-04**: fix-and-resign, buyer national address + buyer ID, exports as standard, 303,
    currency, payment means, pre-flight check. Migration: customer address / ID fields, `zatca_attempts` table.
-2. **Phase B — documents (D1–D3):** debit note, price-only credit note, advance invoice.
+2. 🟡 **Phase B — documents (D1–D3)**, mock-up `docs/mockups/zatca-phase-b.html`:
+   - ✅ **B1 (D1, D2) — built 2026-12-04**: "Lower the price" (credit note 381, price only, no stock) and "Charge more"
+     (debit note 383, `DBN-`) on a signed bill; a money-only credit note is refused while Phase 2 is on (it must name a
+     bill — the mock-up's bill picker on the ledger screen was not built; the message sends the user to the bill).
+   - **B2 (D3)**: advance invoice 386 (`ADV-`) when an advance is taken, deducted on the final bill.
 3. **Phase C — life cycle (L1, L3):** certificate renewal, XML archive ZIP.
 4. **Phase D — monitoring (M1–M7):** notifications, deadline timer, charts, response times, job health, admin monitor,
    send history.

@@ -6,7 +6,7 @@ import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action } from "@/lib/actions";
 import { requirePermission } from "@/lib/auth/session";
-import { blockReason, canSee, mergeSalesTx, tzOf } from "./sale-merge-post";
+import { NOTES_OF_BILL, blockReason, canSee, mergeSalesTx, tzOf } from "./sale-merge-post";
 
 /** Merge billed invoices of one customer into one (modules/sales.md §Merge invoices). The posting is in sale-merge-post.ts. */
 
@@ -21,7 +21,7 @@ export async function saleMergeCandidates(id: number) {
     .where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "sale")));
   if (!t || !canSee(session, t.d)) return null;
   const hasReturns = async (ids: number[]) => new Set(ids.length ? (await db.select({ p: s.documents.parentId }).from(s.documents)
-    .where(and(inArray(s.documents.parentId, ids), eq(s.documents.type, "sale_return"), sql`${s.documents.status} <> 'cancelled'`))).map((r) => r.p!) : []);
+    .where(and(inArray(s.documents.parentId, ids), NOTES_OF_BILL, sql`${s.documents.status} <> 'cancelled'`))).map((r) => r.p!) : []);
   const target = { id: t.d.id, docNo: t.d.docNo, day: t.day, customer: t.customer, walkIn: t.walkIn ?? true, blocked: t.walkIn ? "A walk-in bill can't be merged — pick the customer on it first" : blockReason(t.d, (await hasReturns([t.d.id])).size > 0) };
   if (target.walkIn || !t.d.contactId) return { target, rows: [] as MergeCandidate[] };
   const rows = await db.select({

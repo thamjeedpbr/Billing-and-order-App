@@ -7,6 +7,8 @@ const DEFAULT_SEQUENCES: Record<string, { prefix: string; pattern: string; seqPa
   purchase: { prefix: "PUR-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
   sale_return: { prefix: "CN-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
   purchase_return: { prefix: "DN-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+  // docs/36 Phase B: debit note to a customer (a sale with sub_type debit) — DN- is the supplier's debit note
+  sale_debit: { prefix: "DBN-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
   stock_adjustment: { prefix: "ADJ-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
   stock_transfer: { prefix: "TR-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
   production: { prefix: "PR-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },

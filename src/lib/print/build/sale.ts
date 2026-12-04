@@ -1,7 +1,7 @@
 import "server-only";
 import Decimal from "decimal.js";
 import QRCode from "qrcode";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import type { Session } from "@/lib/auth/session";
 import { getDb, schema as s } from "@/lib/db/client";
 import { getSale } from "@/lib/services/sales";
@@ -36,6 +36,14 @@ export async function buildSalePrintDoc(session: Session, id: number): Promise<P
   const sale = await getSale(session, id);
   if (!sale || sale.status !== "final") return null;
   const isPos = sale.subType === "pos" || !!sale.tokenNo || !!sale.orderType;
+  // docs/36 Phase B: a debit note against a bill prints as a debit note (its own layout, "Debit Note / إشعار مدين"),
+  // naming the bill it charges more on and why — as a credit note does (build/document.ts)
+  if (sale.subType === "debit") {
+    const db = await getDb();
+    const [bill] = sale.parentId ? await db.select({ docNo: s.documents.docNo }).from(s.documents).where(and(eq(s.documents.id, sale.parentId), eq(s.documents.businessId, session.business!.id))) : [];
+    const refs = [...(bill?.docNo ? [{ label: "Original invoice", labelAr: "الفاتورة الأصلية", value: bill.docNo }] : []), ...(sale.notes ? [{ label: "Reason", labelAr: "السبب", value: sale.notes }] : [])];
+    return toPrintDoc(session, sale, { kind: "debit_note", refs });
+  }
   return toPrintDoc(session, sale, { kind: isPos ? "pos_bill" : "sale_invoice" });
 }
 

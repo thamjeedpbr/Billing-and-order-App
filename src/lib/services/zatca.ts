@@ -161,8 +161,9 @@ export async function zatcaInvoiceOf(tx: Tx, businessId: number, documentId: num
     return { name: r.name, quantity: r.quantity, unitCode: unitCode(r.unit), price: new Decimal(r.unit_price_exc).times(factor), net: fit.nets[i], cat: k.cat, rate: k.cat === "S" ? r.tax_rate : 0, exemptionCode: k.code, exemptionReason: k.reason };
   });
   const when = fmt(d.docDate, b!.timeZone || "Asia/Riyadh");
+  const debit = d.type === "sale" && d.subType === "debit";
   let billingRef: ZatcaInvoice["billingRef"] = null;
-  if (d.type === "sale_return" && d.parentId) {
+  if ((d.type === "sale_return" || debit) && d.parentId) {
     const [p] = await tx.select({ docNo: s.documents.docNo, docDate: s.documents.docDate }).from(s.documents).where(eq(s.documents.id, d.parentId));
     if (p) billingRef = { id: p.docNo ?? String(d.parentId), issueDate: fmt(p.docDate, b!.timeZone || "Asia/Riyadh").date };
   }
@@ -171,10 +172,10 @@ export async function zatcaInvoiceOf(tx: Tx, businessId: number, documentId: num
   const plot = /^\d{4}$/.test(a.additional) ? a.additional : undefined;
   const address: ZatcaAddress = { street: a.street, building: a.building, district: a.district, city: a.city, postalZone: a.postalZone, additional: plot ? undefined : a.additional || undefined, plot };
   return {
-    kind, type: d.type === "sale_return" ? "credit" : "invoice",
+    kind, type: d.type === "sale_return" ? "credit" : debit ? "debit" : "invoice",
     id: d.docNo ?? `D${d.id}`, uuid: crypto.randomUUID(), issueDate: when.date, issueTime: when.time,
     currency: b!.currencyCode || "SAR", icv: chain.icv, pih: chain.pih, billingRef,
-    reason: d.type === "sale_return" ? (d.notes || "Return of goods") : null,
+    reason: d.type === "sale_return" ? (d.notes || "Return of goods") : debit ? (d.notes || "Price correction") : null,
     seller: { name: b!.name, vatNumber: (b!.taxNumber1 ?? "").trim(), crn: z.crn || null, address },
     buyer: c && !c.isDefault ? {
       name: c.name, vatNumber: who.vat, otherId: who.otherId,
@@ -412,6 +413,7 @@ export async function zatcaResign(businessId: number, documentId: number, userId
 /** A bill counts as "missing" once a unit that would sign it (its shop's, or the business-wide one) was active. */
 export const MISSING_SQL = (businessId: number) => sql`
   d.business_id = ${businessId} and d.type in ('sale', 'sale_return') and d.status = 'final'
+  and coalesce(d.meta->>'moneyOnly', '') <> 'true'  -- old money-only notes (no bill, no VAT) are not tax documents
   and d.created_at >= coalesce((select min(u.created_at) from zatca_units u where u.business_id = ${businessId} and u.status = 'active'
                                    and (u.location_id is null or u.location_id = d.location_id)), 'infinity'::timestamptz)
   and not exists (select 1 from zatca_documents z where z.document_id = d.id)`;

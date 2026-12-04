@@ -69,6 +69,7 @@ export async function createSaleReturnTx(tx: Tx, session: Session, input: z.infe
   // Row locks: two returns (or a return racing a cancel) must not both pass the returnable-quantity check.
   const [sale] = await tx.select().from(s.documents).where(and(eq(s.documents.id, input.saleId), eq(s.documents.businessId, bid), eq(s.documents.type, "sale"), eq(s.documents.status, "final"))).for("update");
   if (!sale || !canSeeSale(session, sale)) throw new AppError("Invoice not found");
+  if (sale.subType === "debit") throw new AppError("A debit note has no items to return — lower the price on the bill instead");
   const lines = await tx.select().from(s.documentLines).where(eq(s.documentLines.documentId, sale.id)).for("update");
   const targets = await stockTargetsFor(tx, bid, lines.map((l) => l.variationId)); // own stock, the raw product's, or none
   const at = atLocalDate(input.docDate, session.business!.timeZone);

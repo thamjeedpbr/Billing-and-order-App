@@ -16,6 +16,7 @@ import { assertOpenPeriod } from "./period-lock";
 import { logEvent } from "@/lib/db/log";
 import { assertAccountsMine } from "@/lib/auth/locations";
 import { walletLocked } from "./customer-balance";
+import { zatcaPhase2On } from "./zatca";
 
 /**
  * Settling a contact's dues — the posting itself, kept out of the "use server" action file so it is not reachable
@@ -206,6 +207,8 @@ export async function moneyReturnTx(tx: Tx, session: Session, input: MoneyReturn
   if (c.isDefault) throw new AppError("A walk-in customer has no account — refund at the counter instead");
   if (c.kind !== "both" && c.kind !== input.side) throw new AppError(`This contact is not a ${input.side}`);
   const type = RET_TYPE(input.side);
+  // ZATCA Phase 2: a credit note is a tax document — it names the bill and carries VAT (docs/36 Phase B)
+  if (type === "sale_return" && zatcaPhase2On(session.business)) throw new AppError("With ZATCA e-invoicing on, a credit note must name the bill: open the bill and use \"Lower the price\"");
   const locationId = session.user.defaultLocationId ?? session.locationIds[0] ?? null;
   const at = atLocalDate(input.docDate, session.business!.timeZone);
   await assertOpenPeriod(tx, bid, at);

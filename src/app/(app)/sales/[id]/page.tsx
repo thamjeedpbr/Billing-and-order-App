@@ -29,6 +29,9 @@ import { AspButtons } from "@/components/sales/AspButtons";
 import { FeedbackSlot } from "@/components/feedback/FeedbackSlot";
 import { aspMetaOf, aspOn } from "@/lib/services/asp";
 import { lineBatchesUsed } from "@/lib/services/stock";
+import { notesOfBill, noteSheet } from "@/lib/services/notes-post";
+import { zatcaPhase2On } from "@/lib/services/zatca";
+import { BillNotes } from "@/components/sales/BillNotes";
 
 /** What happened to a credit note's value: money handed back, set against this invoice, or left as the customer's credit. */
 function returnSummary(r: { grandTotal: string; paidTotal: string; meta: Record<string, unknown> }) {
@@ -91,11 +94,19 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
   const pintAe = taxWords(session.business!).uae && sale.status === "final" && !sale.customer?.isDefault && validTrn(sale.customer?.taxNumber);
   const canPrint = can(session, "sale.print"), canShare = can(session, "sale.share");
   const share = sale.status === "final" ? { publicId: sale.publicId, docNo: sale.docNo, customer: sale.customer?.displayName ?? null, mobile: sale.customer?.mobile ?? null, altMobile: sale.customer?.alternateNumber ?? null, total: sale.grandTotal, due } : null;
-  const canReturn = sale.status === "final" && can(session, "sale.return.create");
+  const canReturn = sale.status === "final" && can(session, "sale.return.create") && sale.subType !== "debit";
+  // docs/36 Phase B: with ZATCA Phase 2, a signed bill's price is changed by a credit / debit note (no stock moves)
+  const isDebit = sale.subType === "debit";
+  const notesOn = sale.status === "final" && !isDebit && zatcaPhase2On(session.business);
+  const canCredit = notesOn && can(session, "sale.return.create"), canDebit = notesOn && can(session, "sale.edit_price");
+  const sheet = canCredit || canDebit ? await (await getDb()).transaction((tx) => noteSheet(tx as never, session.business!.id, sale.id)) : null;
+  const debits = sale.status !== "draft" && !isDebit ? await notesOfBill((await getDb()) as never, session.business!.id, sale.id).then((r) => r.filter((n) => n.kind === "debit")) : [];
+  const parentNo = isDebit && sale.parentId ? (await (await getDb()).select({ docNo: s.documents.docNo }).from(s.documents).where(and(eq(s.documents.id, sale.parentId), eq(s.documents.businessId, session.business!.id))))[0]?.docNo ?? null : null;
   const canEdit = sale.status === "final" && !owner && !signed && can(session, "sale.update") && finalEditable(sale, session.business!.transactionEditDays ?? 30);
   // every action except print / share: the desktop toolbar, and the ⋯ sheet on phones
   const otherActions = (<>
     {canReturn && <Keyed k="R" label="return items"><LinkButton href={`/sales/${sale.id}/return`}>Return items</LinkButton></Keyed>}
+    {sheet && <BillNotes saleId={sale.id} docNo={sale.docNo ?? ""} customer={sale.customer?.displayName ?? ""} lines={sheet} methods={o.methods} accounts={o.accounts} sym={sym} canRefund={can(session, "sale.return.refund_cash")} canCredit={canCredit} canDebit={canDebit} />}
     {canEdit && <Keyed k="E" label="edit"><LinkButton href={`/sales/${sale.id}/edit`}>Edit invoice</LinkButton></Keyed>}
     {owner && <OtherPcBill id={sale.id} owner={owner} canAsk={can(session, "sale.update")} canTakeOver={can(session, "sale.take_over")} />}
     {sale.status === "draft" && (
@@ -104,7 +115,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
         {can(session, "pos.access") && <LinkButton href={`/pos?draftId=${sale.id}`} variant="primary">Edit at the counter</LinkButton>}
       </>
     )}
-    {sale.status === "final" && can(session, "sale.merge") && !sale.customer?.isDefault && <MergeInvoicesButton id={sale.id} sym={sym} />}
+    {sale.status === "final" && !isDebit && can(session, "sale.merge") && !sale.customer?.isDefault && <MergeInvoicesButton id={sale.id} sym={sym} />}
     {sale.status !== "cancelled" && !signed && can(session, "sale.cancel") && <CancelSaleButton id={sale.id} sym={sym} owner={owner} />}
   </>);
   const status = sale.status === "cancelled" ? <Badge tone="red">{merge?.mergedInto ? "cancelled — merged" : "cancelled"}</Badge> : sale.status === "draft" ? <Badge>draft</Badge> : <Badge tone={payTone}>{sale.paymentStatus}</Badge>;
@@ -179,7 +190,9 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
                     : <span className="font-mono">{r.l.lotNumber ?? "—"}</span>}</td>}</tr>))}</tbody>
             </table>
           </div>
-          {sale.returns.length > 0 && <Card><h2>Returns</h2><ul className="text-[12.5px]">{sale.returns.map((r) => <li key={r.id} className="flex gap-3 py-1"><span className="font-mono font-semibold">{r.docNo}</span><span className="tabular-nums text-ink-soft">{fmtDate(r.docDate)}</span><span className="flex-1">{returnSummary(r)}</span><span className="font-semibold tabular-nums">{fmt(r.grandTotal, sym)}</span>{canPrint && <a href={`/print/doc/sale_return/${r.id}`} target="_blank" rel="noreferrer" className="text-brand hover:underline">Print</a>}{can(session, "sale.return.delete") && !zatca.some((z) => z.id === r.id) && einvoiceMetaOf(r.meta)?.status !== "generated" && !aspLocked(r.meta) && <CancelReturnButton id={r.id} docNo={r.docNo} kind="sale_return" />}</li>)}</ul></Card>}
+          {isDebit && sale.parentId && <Card><h2>Debit note</h2><p className="text-[13px]">Charges more on <Link href={`/sales/${sale.parentId}`} className="font-mono font-semibold text-brand hover:underline">{parentNo ?? `#${sale.parentId}`}</Link>{sale.notes ? ` — ${sale.notes}` : ""}</p></Card>}
+          {debits.length > 0 && <Card><h2>Debit notes</h2><ul className="text-[12.5px]">{debits.map((n) => <li key={n.id} className="flex gap-3 py-1"><Link href={`/sales/${n.id}`} className="font-mono font-semibold text-brand hover:underline">{n.doc_no}</Link><span className="tabular-nums text-ink-soft">{fmtDate(n.doc_date)}</span><span className="flex-1">charge more</span><span className="font-semibold tabular-nums">{fmt(n.grand_total, sym)}</span></li>)}</ul></Card>}
+          {sale.returns.length > 0 && <Card><h2>Returns and credit notes</h2><ul className="text-[12.5px]">{sale.returns.map((r) => <li key={r.id} className="flex gap-3 py-1"><span className="font-mono font-semibold">{r.docNo}</span><span className="tabular-nums text-ink-soft">{fmtDate(r.docDate)}</span><span className="flex-1">{(r.meta as { priceOnly?: boolean } | null)?.priceOnly ? `price lower${r.notes ? ` (${r.notes})` : ""} · ` : ""}{returnSummary(r)}</span><span className="font-semibold tabular-nums">{fmt(r.grandTotal, sym)}</span>{canPrint && <a href={`/print/doc/sale_return/${r.id}`} target="_blank" rel="noreferrer" className="text-brand hover:underline">Print</a>}{can(session, "sale.return.delete") && !zatca.some((z) => z.id === r.id) && einvoiceMetaOf(r.meta)?.status !== "generated" && !aspLocked(r.meta) && <CancelReturnButton id={r.id} docNo={r.docNo} kind="sale_return" />}</li>)}</ul></Card>}
           {sale.status !== "cancelled" && !!merge?.mergedFrom?.length && <Card><h2>Merged invoices</h2><ul className="text-[12.5px]">{merge.mergedFrom.map((m) => <li key={m.id} className="flex gap-3 py-1"><Link href={`/sales/${m.id}`} className="font-mono font-semibold text-brand hover:underline">{m.docNo}</Link><span className="tabular-nums text-ink-soft">{fmtDateTime(m.docDate)}</span><span className="flex-1" /><span className="font-semibold tabular-nums">{fmt(m.grandTotal, sym)}</span></li>)}</ul></Card>}
           {sale.notes && <Card><h2>Notes</h2><p className="whitespace-pre-wrap text-[13px]">{sale.notes}</p></Card>}
         </div>

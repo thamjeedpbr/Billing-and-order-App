@@ -297,6 +297,10 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - encrypted files in the desktop Restore;
 - a real restore into a throw-away database (the Worker can't create one).
 
+## ZATCA Phase B1 — credit and debit notes, 2026-12-04 — docs/36, modules/tax-and-invoice-templates.md › ZATCA Phase 2 › Phase B1
+- Bill page *Lower the price* (credit note 381, price only, no stock; by item or whole bill; lower what they owe / give back / keep as credit) and *Charge more* (debit note 383, `DBN-`, owed or paid now), each with a reason, signed and sent like the bill; debit notes print with the original invoice and reason, can't be returned or merged; money-only customer credit notes refused while Phase 2 is on. No migration, no new permission.
+- Tests: `tests/zatca-phase-b.test.ts`; `pnpm zatca:sandbox`: all accepted, no warnings. Next: Phase B2 (advance invoice 386).
+
 ## ZATCA Phase A — correctness, 2026-12-04 — docs/36, modules/tax-and-invoice-templates.md › ZATCA Phase 2 › Phase A
 - B2B by VAT number, by CR / other ID (business), or export (standard with the export flag); customer national address (building number, district, additional number) and buyer ID on the customer form; a bill ZATCA would reject is stopped before saving (POS dialog: fill in customer / bill as walk-in); payment means from the payment; SAR tax total at a rate for non-SAR businesses; HTTP 303 → reported; every send kept with its answer time; "Fix and sign again" for rejected bills with history. Migration `0076_zatca_phase_a` (contacts.buyer_id_scheme / buyer_id, contact_addresses.building_no / district / additional_no, zatca_attempts, zatca_versions). No new permission.
 - Tests: `tests/zatca-phase-a.test.ts`; `pnpm zatca:sandbox`: all accepted, no warnings. Next: Phase B (debit note, price-only credit note, advance invoice).

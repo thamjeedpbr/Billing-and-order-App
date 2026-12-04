@@ -403,9 +403,9 @@ export async function todaysBillForOrder(orderId: number, contactId?: number | n
       (select count(*)::int from documents x where x.type = 'sales_order' and x.parent_id = d.id) as orders
     from documents d
     where d.business_id = ${bid} and d.type = 'sale' and d.status = 'final' and d.contact_id = ${cid} and d.location_id = ${o.locationId}
-      and d.trip_id is not distinct from ${o.tripId} and d.doc_no is not null
+      and d.trip_id is not distinct from ${o.tripId} and d.doc_no is not null and coalesce(d.sub_type, '') <> 'debit'
       and (d.doc_date at time zone ${tz})::date = (now() at time zone ${tz})::date
-      and not exists (select 1 from documents r where r.parent_id = d.id and r.type = 'sale_return' and r.status <> 'cancelled')
+      and not exists (select 1 from documents r where r.parent_id = d.id and (r.type = 'sale_return' or (r.type = 'sale' and r.sub_type = 'debit')) and r.status <> 'cancelled')
     order by d.doc_date desc, d.id desc limit 1`);
   const r = rows[0];
   return r ? { id: Number(r.id), docNo: r.doc_no, grandTotal: String(r.grand_total), paidTotal: String(r.paid_total), docDate: String(r.doc_date), orders: Number(r.orders), customer: c.name } : null;
