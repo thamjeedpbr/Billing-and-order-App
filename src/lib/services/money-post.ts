@@ -16,6 +16,7 @@ import { assertOpenPeriod } from "./period-lock";
 import { refundVoidedAdvancesTx } from "./advance-post";
 import { logEvent } from "@/lib/db/log";
 import { assertAccountsMine } from "@/lib/auth/locations";
+import { openRegisterFor } from "./register";
 
 /**
  * Money window (modules/payments.md §Money window) — one receipt (RV) or payment (PV) voucher holds many rows; each row
@@ -202,6 +203,11 @@ export async function postMoneyVoucherTx(tx: Tx, session: Session, input: Vouche
     catch (e) { if (e instanceof AppError) throw new AppError(`Row ${i + 1}: ${e.message}`, `rows.${i}`); throw e; }
   }
   if (ids.length) await tx.update(s.payments).set({ voucherId: v!.id, locationId: input.locationId }).where(inArray(s.payments.id, ids));
+  // Cash that passes the cashier's drawer belongs to their open register, or its close books it a second time as short /
+  // excess. Staff and ledger rows are stamped here (contact rows, refunds and expenses stamp themselves). Transfers are
+  // left off: both legs carry one method, so on the register they would cancel out.
+  const reg = ids.length ? await openRegisterFor(tx, session.user.id) : null;
+  if (reg) await tx.update(s.payments).set({ cashRegisterId: reg.id }).where(and(inArray(s.payments.id, ids), isNull(s.payments.cashRegisterId), isNull(s.payments.transferId)));
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "money_voucher", entityId: v!.id, action: "created", changes: { docNo, direction: input.direction, rows: input.rows.length, total: total.toFixed(2) } });
   return { id: v!.id, docNo, total: total.toFixed(2), payments: ids.length };
 }

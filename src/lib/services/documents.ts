@@ -152,7 +152,8 @@ export async function refreshPaid(tx: Tx, documentId: number) {
   await tx.execute(sql`
     with p as (
       select d.id,
-        coalesce((select sum(amount) from payment_allocations where document_id = d.id), 0)
+        -- a cancelled document (or an edit's revision record) keeps its payments and their refunds allocated (payment-reverse.ts): it reads as unpaid
+        case when d.status in ('cancelled', 'superseded') then 0 else coalesce((select sum(amount) from payment_allocations where document_id = d.id), 0) end
         + case when d.type in ('sale_return', 'purchase_return') then coalesce((d.meta->>'creditApplied')::numeric, 0)
                else coalesce((select sum((r.meta->>'creditApplied')::numeric) from documents r where r.parent_id = d.id and r.type in ('sale_return', 'purchase_return') and r.status = 'final'), 0) end
         -- an expense put on a contact's account (expense-credit.ts) is settled by its journal, not by money
