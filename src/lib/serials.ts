@@ -43,6 +43,7 @@ export const SERIAL_OUT_STATUS = {
   adjustment_out: "scrapped",
   transfer_out: "in_transit",
   production_out: "scrapped",
+  refurbish_out: "scrapped",
 } as const;
 export const SERIAL_OUT_EVENT = {
   sale: "sold",
@@ -50,6 +51,7 @@ export const SERIAL_OUT_EVENT = {
   adjustment_out: "adjusted",
   transfer_out: "transferred",
   production_out: "adjusted",
+  refurbish_out: "adjusted",
 } as const;
 /** Statuses a serial can come back into stock from (a return, a cancel, a transfer arriving, buying it again). */
 export const SERIAL_GONE = ["sold", "returned", "in_transit", "scrapped", "lost", "void"] as const;

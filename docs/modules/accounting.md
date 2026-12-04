@@ -47,9 +47,9 @@ Every staff member is a ledger, `staff:<userId>`. It sits under **Salary & Staff
 On `/accounts` rows and the ledger page, **↑ Pay** / **↓ Receive** open `/money?tab=pay|receive&party=<key>` with that ledger already in row 1 (`partyOptionForKey`). This works for customers / suppliers, cash / bank, expense heads (Pay only), staff and chart ledgers. Built-in and tax ledgers are adjusted by journal only.
 
 ## Journal (`/money?tab=journal`)
-Numbers: journals (JV-) and receipt / payment vouchers (RV- / PV-) are unique across the business. They use one business-wide sequence, and a number already taken is skipped (`nextUniqueNumber`).
+Numbers: journals (JV-) and receipt / payment vouchers (RV- / PV-) are unique across the business. They use one business-wide sequence, and a number already taken is skipped (`nextUniqueNumber`). They are numbered by their own date: a backdated entry in an earlier year takes the next free number of that year and leaves this year's counter alone (docs/06 §9).
 
-**What a journal can name:** customers and suppliers on their own side (a contact that is both, either side), staff, chart ledgers, built-in ledgers and GST ledgers (to set off input against output). Cash / bank and expense heads are **not** journalled; use Money › Receive / Pay and Expenses, so the cash book and expense reports always show them. Keys are validated strictly (`assertLedgerKeys`).
+**What a journal can name:** customers and suppliers on their own side (a contact that is both, either side), staff, chart ledgers, built-in ledgers and GST ledgers (to set off input against output). Review L5: Sales, Sales Return, Purchase and Purchase Return are **not** journalled; they move only with bills, so the registers add up to the books (`SYS_NOT_IN_JOURNAL`). A tax ledger must be "Tax", one of the business's tax components or a component its bills already carry (`knownTaxComponents`). A journal only settles tax: output tax may only be debited and input tax only credited (`assertTaxDirection`). Tax charged or claimed comes from bills and expenses. Cash / bank and expense heads are **not** journalled; use Money › Receive / Pay and Expenses, so the cash book and expense reports always show them. Keys are validated strictly (`assertLedgerKeys`).
 
 SherAcc-style rows: Debit account · Credit account · Amount · Narration, saved as one **JV-{fy}-{seq}** voucher (`journals`, `journal_lines`, drizzle/0020), and cancellable. Accounts are picked with a type-ahead over parties (per side), cash / bank, chart ledgers, expense heads and built-in ledgers.
 - **Customer paid our supplier directly:** Dr supplier, Cr customer. Both dues drop and cash is untouched.
@@ -71,7 +71,7 @@ Receive / Pay rows can name a chart ledger: capital brought in, a loan taken / r
 `account.view` (chart, ledger statements), `account.chart.manage`, `account.journal.view / create / cancel`, `report.profit_loss`, `report.trial_balance`, `report.balance_sheet`. The Accountant role gets them with `account.*` / `report.*` (run `pnpm db:seed` to grant them to existing non-admin roles).
 
 ## Checking the books
-`pnpm gl:probe [from=] [to=]` (read-only) prints Σ Dr = Σ Cr, every ledger's balance and each contact's GL balance against its statement balance.
+`pnpm gl:probe [from=] [to=]` (read-only) prints Σ Dr = Σ Cr, every ledger's balance and each contact's GL balance against its statement balance, and the bills that don't add up (review M8, `services/doc-check.ts documentTotalsDrift`): grand total ≠ subtotal − discount + shipping + other charges + round off, Σ tax breakup ≠ tax amount, or Σ line totals ≠ subtotal. The nightly `stock_drift_check` job runs the same check for every business and logs `documents.totals_drift_detected`. Report only — a hit is a write outside `computeTotals` to look at.
 
 ## Dates and numbers
 - **Dates:** a date picked on any form is stored on the business clock (`lib/dates.ts` `atLocalDate`). The server runs in UTC; before this fix, anything entered between 00:00 and 05:30 IST was stored on the next day.
@@ -109,11 +109,24 @@ Receive / Pay rows can name a chart ledger: capital brought in, a loan taken / r
   - **Older bills** keep the old rule (factor 1), and so do their returns.
 - `tests/accounts.test.ts` checks every step against the ledger: Σ debit = Σ credit, statement closing = GL contact balance, cancel paths, RV numbering and the lock.
 
+## Review fixes (2026-12-04, high findings)
+- **ZATCA advance invoices** (H2): a final `advance` document posts Dr customer, Cr output VAT for its tax; its refund credit note (`sub_type = 'refund'`) reverses that share; a bill that used the advance (`meta.zatcaPrepaid`) reverses the advance's VAT on the bill (Dr output VAT, Cr customer), so the VAT is counted once — when the money came in. Test: `tests/zatca-phase-b2.test.ts`.
+- **Purchases bill what was received** (H1) and **one stock valuation** (H10): modules/purchases.md, modules/inventory.md.
+- **Period lock** now covers payroll and settlement payouts (H5); **refund cap** and **supplier payments** (H4, H6): modules/payments.md, modules/purchases.md.
+- **Capitalised costs** (H8, H9): refurbish parts move as `refurbish_out` (not a stock loss), and a production cost recorded as an expense is `capitalised`, so the FIFO P&L counts each once.
+
+## Review fixes (2026-12-04, medium findings)
+- **One customer balance** (M6): `customer-balance.ts customerBalanceSql` (POS due, credit limit, shop-front) is the statement's closing for a both-side contact too — a payable opening and payments on the supplier side are not on the customer's account. It still counts an investor's locked / invested money ("total with us", tests/investment-deals). The dashboard's aging and open-invoice lists stay invoice by invoice: they read open bills, not the balance.
+- **Bills that add up** (M8): Checking the books, above.
+- **Transfers** (M10): batches carry across at their own cost, transport is not added to stock, goods in transit count as stock, a short receipt is "Stock lost in transfer" — modules/inventory.md.
+- **Track stock** (M11) brings past receipts in today as opening stock; **amount recovered** (M12) is a note, not income — modules/inventory.md.
+- **Tax class frozen per line** (M13): `document_lines.tax_class` (std · zero · exempt · rc_goods · rc_services) is set when a line posts (`documents.ts freezeTaxClass`, `tax-class.ts`), and the VAT return reads it — renaming a category or changing a customer to export later does not move a filed line. Lines from before fall back to reading the category and contact. An expense's tax in a VAT business is the business's VAT component with its rate (`expense-post.ts expenseTaxBreakup`), so it posts to the same input-VAT ledger as purchases; GST businesses keep the plain "Tax" ledger (an expense does not say CGST + SGST or IGST). GST reverse charge is still not recorded (GSTR-3B 3.1(d) is 0).
+
 ## Not built yet
 - Custom groups (the group list is fixed).
 - An opening-balance entry grid (opening balances are set on contacts, payment accounts and chart ledgers).
 - GL-based day book / cash book (the existing payment-based ones remain).
-- Year-end closing (all reports work on date ranges; Lock books freezes a closed period).
+- Year-end closing (all reports work on date ranges; Lock books freezes a closed period). Deliberate (review L1): the balance sheet shows the profit to date, derived from the ledger each time (`balanceSheet` in accounts-reports.ts), so there is no closing entry to post or reverse.
 - A scheduled integrity check.
 - Customer advances held in journals are not part of the wallet figure.
 - Journals are not set against individual bills, so ageing and the dashboard's "receivable" (open invoices) don't reflect them. Statements and balances do.

@@ -31,6 +31,7 @@ Tax exclusive price: `price_exc = price_inc / (1 + rate/100)`. Store both on the
 - Order-level tax (`documents.tax_id`) applies on `subtotal − discount`.
 - If business `sell_price_tax = inclusive`, entered prices are inc. tax; else exc. tax. The line always stores both.
 - Rounding: per line to 4 dp, grand total rounded to `currency_precision` with `round_off` stored (Indian practice: round to nearest rupee optional setting).
+- The bill's tax is money (review L2): each `tax_breakup` component is rounded to 2 dp and `tax_amount` = Σ those components (`computeTotals`). The sub-cent stays in the taxable value. `taxDiscountFactor` treats a gap of up to ½ cent per component as rounding, not a bill discount.
 
 ## 3. Totals
 ```
@@ -49,7 +50,7 @@ grand_total    = round(taxable + tax_amount + shipping + Σ other_charges) ; rou
 - Inbound (`purchase received`, `opening`, `adjustment_in`, `transfer_in`): insert movement (+qty), update level, **create a stock layer** with unit_cost = purchase price exc. tax (+ proportional share of other charges if `settings.landed_cost = true`).
 - **Sale return**: insert movement (+qty) and **restore the original layers** the sale consumed, last-consumed first (increment their `qty_remaining`, write negative allocation rows against the return line referencing the same layers). The sale's COGS falls by exactly the cost of the returned units; FIFO order is preserved. If the original layer was deleted/edited, fall back to a new layer at the allocation's frozen cost.
 - Outbound (`sale final`, `adjustment_out`, `transfer_out`, `purchase_return`): insert movement (−qty), update level, **allocate FIFO** from open layers ordered by `received_at` (reference: `mapPurchaseSell`) — or by `expiry_date` first if product expiry is enabled (FEFO). Purchase return allocates from the specific purchase's layer.
-- Overselling: allowed by default (`settings.pos.allow_overselling`, Settings → Business → POS & billing); when off, finalise fails with `STOCK` "short by X". When allowed the level goes negative, the sale line is costed at the last known layer cost, and the **next receipt** (purchase / production / opening) takes the backlog out of the new batch immediately — `stock_layer_allocations` row pinned to the receiving line — so Σ layer `qty_remaining` always equals the level (`receiveStock`, tested).
+- Overselling: allowed by default (`settings.pos.allow_overselling`, Settings → Business → POS & billing); when off, finalise fails with `STOCK` "short by X". When allowed the level goes negative, the sale line is costed at the last known layer cost (this location's latest receipt first, then any location's; review L8), and the **next receipt** (purchase / production / opening) takes the backlog out of the new batch immediately — `stock_layer_allocations` row pinned to the receiving line — so Σ layer `qty_remaining` always equals the level (`receiveStock`, tested).
 - Expired stock: if `enable_product_expiry` and `on_expiry = stop_selling`, POS search hides layers past expiry − `stop_selling_before_days`.
 - A sale never takes stock from an expired batch. If the only stock left is expired, the sale is refused with `STOCK` "Only expired stock left", even when overselling is on: selling below zero while an expired batch still has quantity would leave the batches out of step with the level. Write the expired batch off with a stock adjustment first. Write-offs, production and transfers still take expired batches.
 - Stock tracking can't be switched off on a product, or pointed at another product's stock (cut to order), while the product still has stock at any location. Adjust the stock to zero first; otherwise the level and batches would be left behind with nothing moving them.
@@ -87,6 +88,8 @@ payment_status = paid_total >= grand_total ? 'paid' : paid_total > 0 ? 'partial'
 - POS payments create a `payment` + allocation in the same tx; change returned creates a second `payment` with `is_change_return = true` (reference: `is_return`).
 - **Pay contact due**: create one payment, auto-allocate to that contact's open documents oldest-first (FIFO); remainder stays unallocated as advance and shows in ledger as credit. (Reference: `payContact` with `parent_id` child payments.)
 - Deleting a payment removes allocations → status recomputed.
+- Amounts keyed in (payments, receipts, voucher rows, journals) are rounded to the cent before they are checked (`moneyAmount`, `src/lib/money-input.ts`; review L4).
+- Change (`postPayments`): what was handed over (tendered, else the keyed amount) minus what the bill actually took after the cap. An amount keyed above what is due comes back as change (review L7).
 - Due date = `doc_date + pay_term` (contact's terms, overridable per document). "Overdue" filter uses it.
 
 ## 8. Returns
@@ -95,6 +98,8 @@ payment_status = paid_total >= grand_total ? 'paid' : paid_total > 0 ? 'partial'
 
 ## 9. Document numbering
 Pattern tokens `{prefix}{yyyy}{yy}{mm}{dd}{fy}{fy2}{fyy}{seq}`; `fy` = "2025-26", `fy2` = "25-26", `fyy` = "25" (the year the FY starts), computed from `fy_start_month`. Default series: `INV-26-0001` on the website, `INV-26-S1-0001` on a PC (docs/18 §3) — GST allows at most 16 characters. `reset_period` decides when `next_number` returns to 1 (key stored in `last_reset_key`). Sequence row is locked (`for update`) within the document transaction; numbers are never reused, cancelled documents keep their number.
+
+Journals and receipt / payment vouchers are numbered by **their own date** (`nextUniqueNumber` with `at`; review L6). A date in the period the series is counting now takes the next number as usual. A date in an earlier period (a backdated entry across a year / FY / month reset) takes the first free number of that period's series, and the live counter is not touched. Bills are still numbered on the day they are finalised.
 
 ## 10. Contact statement (ledger)
 Rows = union of final documents and payments with the sign rules in modules/contacts.md §Statement (sale = debit, credit note = credit, refund = debit, payment received = credit, one row per grouped payment; purchase = credit, debit note = debit, payment made = debit). Opening balance carried forward for any window; wallet shown separately, never netted; closing balance = `contact_balances` due. Public magic link per contact (permanent, rotatable, throttled) plus scoped expiring links; PDF/Excel/WhatsApp.

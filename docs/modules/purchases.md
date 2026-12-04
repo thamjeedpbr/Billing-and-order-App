@@ -37,10 +37,14 @@ Record the supplier bill & payments any time (paid / partial / due)
 - **/purchases/returns** — list; **/purchases/[id]/return** (against purchase: lines limited to returnable qty) and **/purchases/returns/new** (combined return: any supplier, any product, current cost).
 ## Rules
 - Stock & layers only on receive (`received` / each partial receipt). Reverting a receipt is blocked if any of its batch is consumed.
+- **The bill follows what came in** (review H1, `purchase-post.ts rebillPurchase`): after every receipt each line's `quantity` is its received quantity (`quantity_ordered` keeps the order) and the totals are worked out again — a part-received purchase owes the supplier only for what arrived, and receiving more than ordered (up to 150%) owes for the extra, so the supplier's balance, the ledger and the stock agree. Unit prices and tax per unit never change; shipping and other charges stay whole; a fixed bill discount is shared in proportion to the value billed. Reverting the receipt puts the ordered quantities and totals back. Paid ahead for more than arrived → the purchase shows overpaid.
+- **Batch cost is net of the bill discount** (review H10): a received batch costs the unit price less the line's share of the bill discount (percentage, or the fixed amount over the ordered value), plus its share of shipping / other charges.
+- **Paying a supplier** needs `purchase.add_payment` **and** `payment.pay_supplier` (review H4) — on the purchase, at the counter (Buy stock) and with investors' money. The Store keeper role no longer gets the purchase payment keys by default. Buying a used phone from a walk-in seller is not a supplier payment and keeps its own rights.
 - Editing a received purchase: price changes rewrite that layer's cost (re-derives COGS of sales from it); qty reduction blocked below consumed qty; batch/expiry editable while unconsumed.
 - Supplier due = grand_total − paid_total; purchase return reduces supplier due (allocation of return as negative, or refund payment `direction = in`).
 - Purchase in foreign currency: line prices stored in business currency after `exchange_rate`; original kept in `meta`.
 - Landed cost option spreads shipping/other charges over lines by value.
+- **A different cost at receipt reprices the line** (review M5, `purchase-post.ts repriceLine`): its price before discount, tax, price with tax, a fixed line discount and its tax breakup scale to the new cost, so the bill (and what the supplier is owed) is what the stock came in at.
 
 ## Permissions
 `purchase.view|view_own|create|update|delete|update_status|payments`, `purchase.view_attachments`, `purchase.attach_bill`, `purchase_order.*`, `purchase_return.*`.

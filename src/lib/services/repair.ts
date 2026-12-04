@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import Decimal from "decimal.js";
 import * as s from "@/lib/db/schema";
@@ -24,6 +24,7 @@ import { hasSignature } from "./attachments";
 import { logEvent as auditLog } from "@/lib/db/log";
 import { autoFeedbackTx } from "./feedback";
 import { agentModeOf } from "@/lib/commission-rules";
+import { moneyAmount } from "@/lib/money-input";
 
 /**
  * Repair jobs (modules/repair.md, docs/25 M1). Not a "use server" file: every write takes the caller's transaction and
@@ -198,7 +199,7 @@ export const editWarrantySchema = z.object({
   parts: z.array(z.object({ lineId: z.coerce.number().int(), warrantyUntil: optDate })).max(60).default([]),
 });
 export const refundSchema = z.object({
-  jobId: z.coerce.number().int(), amount: z.coerce.number().positive("Enter the amount to give back"),
+  jobId: z.coerce.number().int(), amount: moneyAmount("Enter the amount to give back"),
   paymentMethodId: z.coerce.number({ message: "Pick how the money is given back" }).int(), accountId: optInt.default(null), note: optText(200),
 });
 export const internalJobSchema = z.object({ serialId: z.coerce.number().int(), problems: chips, description: optText(2000) });
@@ -1086,14 +1087,20 @@ async function deliverInternal(tx: Tx, session: Session, job: Job) {
     const rows = await billRows(tx, docId);
     const costs = await lineCosts(tx, docId);
     const targets = await stockTargetsFor(tx, bid, rows.map((r) => r.l.variationId));
+    const vids = rows.map((r) => r.l.variationId);
+    const labourCost = new Map<number, string>((vids.length ? await tx.select({ id: s.variations.id, cost: s.variations.purchasePriceExc }).from(s.variations).where(and(eq(s.variations.businessId, bid), inArray(s.variations.id, vids))) : []).map((v) => [v.id, v.cost ?? "0"] as [number, string]));
     const at = new Date();
     for (const r of rows) {
       const t = targets.get(r.l.variationId);
       const oc = costs.get(r.l.id);
       if (oc != null) { parts = parts.plus(new Decimal(oc).mul(r.l.quantity)); continue; } // outside part: what it cost the shop
-      if (!t) { labour = labour.plus(r.l.lineTotal); continue; }
+      // labour goes onto the phone at what it costs the shop (the service item's cost price, usually 0: the staff are
+      // paid through salaries), not at its sale price — that would raise stock value with income nobody earned (H8)
+      if (!t) { labour = labour.plus(new Decimal(labourCost.get(r.l.variationId) ?? 0).mul(r.l.quantity)); continue; }
+      // `refurbish_out`, not `adjustment_out`: the parts are not a loss — their cost moves onto the phone and reaches
+      // cost of goods when the phone sells (review H8; reports/profit.ts counts adjustment_* as stock losses)
       const out = await issueStock(tx, { businessId: bid, locationId: job.locationId, variationId: t.variationId, productId: t.productId, documentId: docId, documentLineId: r.l.id, movedAt: at, createdBy: session.user.id,
-        type: "adjustment_out", qty: new Decimal(r.l.quantity).mul(t.factor).toDecimalPlaces(4).toString(), allowNegative: false,
+        type: "refurbish_out", qty: new Decimal(r.l.quantity).mul(t.factor).toDecimalPlaces(4).toString(), allowNegative: false,
         serials: t.own && t.factor.eq(1) && r.l.serialNumbers?.length ? r.l.serialNumbers : undefined });
       parts = parts.plus(out.totalCost);
     }

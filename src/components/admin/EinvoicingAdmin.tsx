@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Button, Checkbox, Field, Input, Select, Textarea } from "@/components/ui";
+import { ConnectGuide } from "@/components/einv/ConnectGuide";
 import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
 import { Box, Empty, Sub } from "@/components/admin/ui";
@@ -99,6 +100,7 @@ function AccountModal({ a, providers, onClose }: { a: Account | null; providers:
           <Field label="Messages included / month" hint="Blank = pay per message"><Input name="allowanceMonth" inputMode="numeric" defaultValue={a?.allowanceMonth ?? ""} /></Field>
           <Field label="Warn at (%)"><Input name="warnPct" inputMode="numeric" defaultValue={a?.warnPct ?? 80} /></Field>
         </div>
+        <ConnectGuide adapter={p?.adapter} forMany />
         {p && p.adapter === "sandbox" && <Alert tone="info">The practice provider needs no keys: nothing leaves the app, every correct bill is marked delivered.</Alert>}
         {p && !EINV_ADAPTERS_READY.includes(p.adapter as EinvAdapter) && <Alert>The {EINV_ADAPTER_LABEL[p.adapter as EinvAdapter]} is not built yet — bills can&apos;t go through this account until it is.</Alert>}
         {p && p.adapter === "generic" && p.support !== "setup" && p.support !== "built_in" && <Alert>{p.name} has no connection set up yet (Provider list › Edit) — set it up before bills can go.</Alert>}

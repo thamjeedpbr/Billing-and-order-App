@@ -26,6 +26,7 @@ import { logEvent } from "@/lib/db/log";
 import { spendWalletOnOpenBillsTx } from "./wallet-settle";
 import { myLocationsWhere, assertAccountsMine, myAccountsWhere } from "@/lib/auth/locations";
 import { taxWords } from "@/lib/tax-system";
+import { moneyAmount } from "@/lib/money-input";
 
 const optInt = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable());
 
@@ -94,7 +95,7 @@ async function paySaleTx(tx: Tx, session: Session, id: number, line: SalePayLine
 }
 
 export const addSalePayment = action({
-  schema: z.object({ id: z.coerce.number().int(), amount: z.coerce.number().positive(), paymentMethodId: z.coerce.number().int(), accountId: optInt, paidAt: z.string().min(1), referenceNo: z.string().trim().nullable().default(null) }), permission: "sale.add_payment",
+  schema: z.object({ id: z.coerce.number().int(), amount: moneyAmount(undefined), paymentMethodId: z.coerce.number().int(), accountId: optInt, paidAt: z.string().min(1), referenceNo: z.string().trim().nullable().default(null) }), permission: "sale.add_payment",
   run: async ({ id, ...line }, session) => {
     const db = await getDb();
     const r = await db.transaction((tx) => paySaleTx(tx, session, id, line));
@@ -105,7 +106,7 @@ export const addSalePayment = action({
 
 /** Split payment from the payment sheet (cash + UPI …): every line or none. */
 export const addSalePayments = action({
-  schema: z.object({ id: z.coerce.number().int(), paidAt: z.string().min(1), lines: z.array(z.object({ amount: z.coerce.number().positive(), paymentMethodId: z.coerce.number().int(), accountId: optInt, referenceNo: z.string().trim().nullable().default(null) })).default([]),
+  schema: z.object({ id: z.coerce.number().int(), paidAt: z.string().min(1), lines: z.array(z.object({ amount: moneyAmount(undefined), paymentMethodId: z.coerce.number().int(), accountId: optInt, referenceNo: z.string().trim().nullable().default(null) })).default([]),
     /** from the customer's wallet (their advances) — set against this invoice first, no new money */
     walletAmount: z.coerce.number().min(0).default(0) })
     .refine((v) => v.lines.length > 0 || v.walletAmount > 0, { message: "Enter an amount", path: ["lines"] }), permission: "sale.add_payment",

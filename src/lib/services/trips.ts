@@ -12,6 +12,7 @@ import { balanceSql } from "./contact-insights";
 import { assertLaneAccess } from "./lanes";
 import { settleContactTx } from "./settle-post";
 import { logEvent } from "@/lib/db/log";
+import { moneyAmount } from "@/lib/money-input";
 
 /**
  * modules/lanes-field-sales.md §Trip execution — one run of a lane by a rep on a date.
@@ -200,7 +201,7 @@ export const markStop = action({
 export const collectAtStop = action({
   schema: z.object({
     tripStopId: z.coerce.number().int(),
-    amount: z.coerce.number().positive("Amount must be more than 0"),
+    amount: moneyAmount("Amount must be more than 0"),
     paymentMethodId: z.coerce.number().int(),
     accountId: optInt,
     referenceNo: z.string().trim().nullable().default(null),

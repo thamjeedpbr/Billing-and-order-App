@@ -3,6 +3,8 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Badge, Button, Card, Field, Input, Select } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
+import { ConnectGuide } from "@/components/einv/ConnectGuide";
+import { UsageBar, UsageNotice } from "@/components/einv/EinvUsage";
 import type { CompanyEinvView } from "@/lib/services/uae-einv";
 import { EINV_SUPPORT_LABEL, type EinvSupport } from "@/lib/uae/providers";
 import { saveOwnProviderAction, testEinvProviderAction } from "./actions";
@@ -69,6 +71,13 @@ export function ProviderCard({ v }: { v: V }) {
       <p className="mt-1 text-[13px] text-ink-soft">{v.mode === "quikpair"
         ? <>Nothing to set up: your bills to businesses and government {v.autoSend ? "are sent automatically when saved" : "are sent from the bill page"}.</>
         : <>Set up by Quikpair support. To change your provider or keys, ask support.</>}</p>
+      {v.charges && v.charges.allowed !== null && (
+        <div className="mt-3 flex flex-col gap-2">
+          <h3 className="text-[13px] font-semibold">Your e-invoices</h3>
+          <UsageBar c={v.charges} />
+          <UsageNotice c={v.charges} />
+        </div>
+      )}
       {v.provider?.support === "test" && <p className="mt-1 text-[13px]">This is the practice provider: nothing is sent anywhere. Use it to try the flow before your real provider is connected.</p>}
       {v.registration !== "registered" && v.provider && v.provider.support !== "test" && <p className="mt-1 text-[13px]">One step only you can do: in <b>EmaraTax</b>, open <b>E-INVOICING</b> and choose <b>{v.provider.name}</b> as your service provider.</p>}
       {notes}
@@ -94,6 +103,7 @@ export function ProviderCard({ v }: { v: V }) {
             : f.key === "participantId" ? <Field key={f.key} label={f.label}><Input name="participantId" defaultValue={same ? v.account?.participantId : ""} /></Field> : null)}
         </div>
         {chosen && chosen.support === "unchecked" && <p className="text-[12.5px] text-ink-soft">Quikpair hasn&apos;t checked this provider yet — ask support to set up its connection before your bills can go.</p>}
+        <ConnectGuide adapter={chosen?.adapter} />
         {notes}
         <div className="flex gap-2"><Button type="submit" disabled={pending || !providerId}>Save</Button><Button type="button" variant="secondary" disabled={pending || !v.account} onClick={runTest}>Test connection</Button></div>
         <p className="text-[12.5px] text-ink-soft">Only the fields your provider needs are shown. The list and what each provider needs are kept by Quikpair.</p>

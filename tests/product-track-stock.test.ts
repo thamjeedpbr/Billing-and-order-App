@@ -66,6 +66,9 @@ run("product: turning Track stock on", () => {
         expect(await bringInPastReceipts(tx, B, Number(user.id), P)).toEqual({ purchases: 1, qty: "100" });
         const [lay] = await tx.execute<{ q: string; cost: string; src: number }>(sql`select qty_remaining q, unit_cost cost, source_document_id src from stock_layers where variation_id = ${V}`);
         expect([Number(lay!.q), Number(lay!.cost), Number(lay!.src)]).toEqual([100, 4, pur.id]);
+        // today, as opening stock — not back-dated into the purchase's (maybe closed) period (review M11)
+        const [mv] = await tx.execute<{ type: string; today: boolean }>(sql`select type, moved_at::date = now()::date as today from stock_movements where variation_id = ${V}`);
+        expect(mv).toEqual({ type: "opening", today: true });
         // once only
         expect(await pastReceipts(tx, B, P)).toEqual({ purchases: 0, qty: "0" });
 

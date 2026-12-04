@@ -17,6 +17,7 @@ import { logEvent } from "@/lib/db/log";
 import { assertNotWithZatca, assertZatcaReady, zatcaPhase2On, zatcaSignTx } from "./zatca";
 import { queueAspTx } from "./asp";
 import { assertAccountsMine } from "@/lib/auth/locations";
+import { assertRefundCap } from "./refund-cap";
 
 /**
  * Credit notes (sale_return) and debit notes (purchase_return) against their invoice / purchase: create and cancel.
@@ -126,6 +127,7 @@ export async function createSaleReturnTx(tx: Tx, session: Session, input: z.infe
       coalesce((select sum(amount) from payment_allocations where document_id = ${sale.id}), 0) as received,
       coalesce((select sum(pa.amount) from payment_allocations pa join documents r on r.id = pa.document_id where r.parent_id = ${sale.id} and r.type = 'sale_return' and r.status = 'final' and r.id <> ${ret.id}), 0) as refunded`);
     const refundable = Decimal.max(new Decimal(money[0]?.received ?? 0).minus(money[0]?.refunded ?? 0), 0);
+    assertRefundCap(session, totals.grandTotal);
     if (new Decimal(totals.grandTotal).gt(refundable.plus(0.005))) throw new AppError(`Only ${refundable.toFixed(2)} was received on this invoice — untick "refund now"; the rest is credited to the customer's account`, "refundNow");
     // cash handed back leaves the cashier's drawer: the refund belongs to the open register (day-close variance)
     const reg = await openRegisterFor(tx, session.user.id);

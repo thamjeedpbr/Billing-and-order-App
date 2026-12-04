@@ -47,6 +47,8 @@ export const contactSchema = z.object({
   // Saudi (ZATCA, docs/36 C3): the buyer's other ID on a tax invoice. Absent = not edited (imports, the AI connector).
   buyerIdScheme: z.preprocess((v) => (v === "" ? null : v), z.enum(["CRN", "NAT", "IQA", "PAS", "GCC", "MOM", "MLS", "700", "SAG", "OTH"]).nullable().optional()),
   buyerId: optStr.optional(),
+  // UAE: same VAT tax group (no e-invoice). Absent = not edited (other countries, imports, the AI connector).
+  einvExcluded: z.preprocess((v) => (v === undefined ? undefined : v === "on" || v === true), z.boolean().optional()),
   billing: addressSchema,
   shipping: addressSchema.extend({ sameAsBilling: z.preprocess((v) => v === "on" || v === true, z.boolean()) }),
 }).superRefine((c, ctx) => {

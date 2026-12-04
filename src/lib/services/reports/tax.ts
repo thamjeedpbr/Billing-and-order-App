@@ -4,6 +4,7 @@ import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import type { Column, ReportDef, ReportFilters, ReportResult, Row } from "@/lib/reports/types";
 import { window, locScope, pick, n2 } from "@/lib/reports/sql";
+import Decimal from "decimal.js";
 
 /**
  * Tax reports (modules/reports.md §Tax, tax-and-invoice-templates.md Part 1). Every figure is read from what the
@@ -66,11 +67,12 @@ async function taxReport(session: Session, f: ReportFilters): Promise<ReportResu
     select coalesce(sum(d.grand_total - d.tax_amount), 0) as taxable, coalesce(sum(d.tax_amount), 0) as tax
     from documents d
     where d.business_id = ${bid} and d.type = 'expense' and d.status = 'final' and ${window(f, "d.doc_date")} and ${locScope(session, f, "d.location_id")}`);
-  for (const r of rows) r.net = n2(Number(r.output_tax) - Number(r.input_tax));
-  const expTax = Number(exp?.tax ?? 0);
-  rows.push({ category: "Expenses", rate: null, taxable_sales: null, output_tax: null, taxable_purchases: n2(Number(exp?.taxable ?? 0)), input_tax: n2(expTax), net: n2(-expTax) });
-  const sum = (k: string) => rows.reduce((a, r) => a + Number(r[k] ?? 0), 0);
-  const output = sum("output_tax"), input = sum("input_tax"), net = output - input;
+  // decimal arithmetic (review L3), back to numbers only for display
+  for (const r of rows) r.net = n2(new Decimal(String(r.output_tax ?? 0)).minus(String(r.input_tax ?? 0)).toNumber());
+  const expTax = new Decimal(exp?.tax ?? 0);
+  rows.push({ category: "Expenses", rate: null, taxable_sales: null, output_tax: null, taxable_purchases: n2(new Decimal(exp?.taxable ?? 0).toNumber()), input_tax: n2(expTax.toNumber()), net: n2(expTax.neg().toNumber()) });
+  const sumD = (k: string) => rows.reduce((a, r) => a.plus(String(r[k] ?? 0) || 0), new Decimal(0));
+  const output = sumD("output_tax").toNumber(), input = sumD("input_tax").toNumber(), net = sumD("output_tax").minus(sumD("input_tax")).toNumber();
   return {
     columns: [
       { key: "category", label: "Tax category" }, { key: "rate", label: "Rate", kind: "pct", noTotal: true },
@@ -79,7 +81,7 @@ async function taxReport(session: Session, f: ReportFilters): Promise<ReportResu
       { key: "net", label: "Net payable", kind: "money" },
     ],
     rows,
-    totals: { category: "Total", taxable_sales: n2(sum("taxable_sales")), output_tax: n2(output), taxable_purchases: n2(sum("taxable_purchases")), input_tax: n2(input), net: n2(net) },
+    totals: { category: "Total", taxable_sales: n2(sumD("taxable_sales").toNumber()), output_tax: n2(output), taxable_purchases: n2(sumD("taxable_purchases").toNumber()), input_tax: n2(input), net: n2(net) },
     kpis: [
       { label: "Output tax", value: n2(output), hint: "On sales, credit notes netted" },
       { label: "Input tax", value: n2(input), hint: "On purchases and expenses, debit notes netted" },
@@ -162,7 +164,7 @@ async function gstReport(session: Session, f: ReportFilters, side: Side): Promis
     rate: [{ key: "rate", label: "Rate", kind: "pct", noTotal: true }, { key: "invoices", label: `${docLabel}s`, kind: "int" }],
     customer: [{ key: "party", label: partyLabel, href: "_href" }, { key: "gstin", label: "GSTIN", kind: "mono" }, { key: "place", label: "Place" }, { key: "invoices", label: `${docLabel}s`, kind: "int" }],
   };
-  const sum = (k: string) => rows.reduce((a, r) => a + Number(r[k] ?? 0), 0);
+  const sum = (k: string) => rows.reduce((a, r) => a.plus(String(r[k] ?? 0) || 0), new Decimal(0)).toNumber();
   const t = Object.fromEntries(MONEY_KEYS.map((k) => [k, sum(k)])) as Record<string, number>;
   const known = t.cgst! + t.sgst! + t.igst! + t.cess!;
   const noBreakup = Math.abs(t.other!) > 0.005 && Math.abs(known) < 0.005;

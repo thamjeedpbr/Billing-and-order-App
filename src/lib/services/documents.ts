@@ -1,3 +1,4 @@
+import { TAX_CLASS_EXPR } from "./tax-class";
 import { sql, eq, and, inArray } from "drizzle-orm";
 import Decimal from "decimal.js";
 import { taxSystemOf } from "@/lib/tax-system";
@@ -79,7 +80,10 @@ export function computeTotals(lines: ComputedLine[], h: HeaderInput) {
   // aggregate tax components across lines
   const comps = new Map<string, { component: string; rate: number; amount: Decimal }>();
   for (const l of lines) for (const c of l.taxBreakup) { const k = `${c.component}:${c.rate}`; const e = comps.get(k) ?? { component: c.component, rate: c.rate, amount: new Decimal(0) }; e.amount = e.amount.plus(c.amount); comps.set(k, e); }
-  const breakup = [...comps.values()].map((c) => ({ ...c, amount: c.amount.mul(keep).toDecimalPlaces(4) }));
+  // The tax a bill charges is money: each component is rounded to the cent and the bill's tax is the sum of those
+  // (review L2), so the tax ledger, the printed bill and the tax return carry the same 2-dp figure. The sub-cent left
+  // over stays in the taxable value (grand total − tax), not in a tax ledger no return can pay.
+  const breakup = [...comps.values()].map((c) => ({ ...c, amount: c.amount.mul(keep).toDecimalPlaces(2) }));
   // VAT on the charges: they belong to the principal supply (the rate group with the largest value after the bill
   // discount, ties to the first — the same pick as the ZATCA XML, zatca/fit.ts), VAT-inclusive, rounded to 2 dp. The
   // grand total does not change; the VAT inside the charges moves from "charges collected" to output tax.
@@ -100,19 +104,20 @@ export function computeTotals(lines: ComputedLine[], h: HeaderInput) {
     if (principal && principal.rate.gt(0)) {
       chargesTaxRate = principal.rate;
       chargesTax = chargesInc.minus(chargesInc.div(principal.rate.div(100).plus(1))).toDecimalPlaces(2);
-      // split over the principal's components (one "VAT" component in practice) by their share of its tax
+      // split over the principal's components (one "VAT" component in practice) by their share of its tax, to the cent
       const parts = [...principal.comps.entries()]; const whole = parts.reduce((a, [, v]) => a.plus(v), new Decimal(0));
       let left = chargesTax;
       parts.forEach(([k, v], i) => {
-        const amt = i === parts.length - 1 ? left : (whole.gt(0) ? chargesTax.mul(v).div(whole).toDecimalPlaces(4) : new Decimal(0));
+        const amt = i === parts.length - 1 ? left : (whole.gt(0) ? chargesTax.mul(v).div(whole).toDecimalPlaces(2) : new Decimal(0));
         left = left.minus(amt);
         const e = breakup.find((c) => `${c.component}:${c.rate}` === k)!; e.amount = e.amount.plus(amt);
       });
     }
   }
+  const taxAmount = breakup.length ? breakup.reduce((a, c) => a.plus(c.amount), new Decimal(0)) : lineTax.mul(keep).toDecimalPlaces(2).plus(chargesTax);
   return {
     subtotal: s4(subtotal), discountType: h.discountType ?? null, discountValue: s4(D(h.discountValue)), discountAmount: s4(discount),
-    taxAmount: s4(lineTax.mul(keep).plus(chargesTax)), taxBreakup: breakup.map((c) => ({ ...c, amount: s4(c.amount) })),
+    taxAmount: s4(taxAmount), taxBreakup: breakup.map((c) => ({ ...c, amount: s4(c.amount) })),
     shippingCharges: s4(shipping), otherCharges: other, roundOff: s4(rounded.minus(raw)), grandTotal: s4(rounded),
     chargesTax: s4(chargesTax), chargesTaxRate: s4(chargesTaxRate),
   };
@@ -122,10 +127,15 @@ export function computeTotals(lines: ComputedLine[], h: HeaderInput) {
  * Share of each line's tax (and taxable value) a document actually charges: tax_amount ÷ Σ line tax. 1 for documents
  * without a bill discount and for those billed before the discount reduced GST; (1 − discount ÷ subtotal) after.
  */
-export function taxDiscountFactor(d: { taxAmount: string | number; chargesTax?: string | number | null }, lines: Array<{ quantity: string | number; unitTax: string | number }>) {
+export function taxDiscountFactor(d: { taxAmount: string | number; chargesTax?: string | number | null; taxBreakup?: unknown }, lines: Array<{ quantity: string | number; unitTax: string | number }>) {
   const lt = lines.reduce((a, l) => a.plus(D(l.quantity).mul(D(l.unitTax))), new Decimal(0));
+  if (!lt.gt(0.0001)) return new Decimal(1);
   // the VAT on charges is in tax_amount but on no line
-  return lt.gt(0.0001) ? Decimal.min(D(d.taxAmount).minus(D(d.chargesTax)).div(lt), 1) : new Decimal(1);
+  const onLines = D(d.taxAmount).minus(D(d.chargesTax));
+  // tax is rounded to the cent per component (review L2): a gap within half a cent per component is rounding, not a discount
+  const parts = Math.max(Array.isArray(d.taxBreakup) ? d.taxBreakup.length : 0, 1);
+  if (onLines.minus(lt).abs().lte(new Decimal(0.005).mul(parts).plus(0.0001))) return new Decimal(1);
+  return Decimal.min(onLines.div(lt), 1);
 }
 
 /** Tax context for a document with a counter-party (supplier/customer) at a location. */
@@ -179,7 +189,15 @@ export async function insertLines(tx: Tx, businessId: number, documentId: number
     const { lineTax: _t, lineExc: _e, ...rest } = l; void _t; void _e;
     return { ...rest, documentId, productId, quantityOrdered: l.quantity };
   })).returning({ id: s.documentLines.id });
+  await freezeTaxClass(tx, documentId);
   return rows.map((r) => r.id);
+}
+
+/** Store each line's VAT-return class as of posting (review M13, tax-class.ts) — the category and contact as they are now. */
+export async function freezeTaxClass(tx: Tx, documentId: number) {
+  await tx.execute(sql`update document_lines dl set tax_class = ${TAX_CLASS_EXPR}
+    from documents d left join contacts c on c.id = d.contact_id, document_lines x left join tax_categories tc on tc.id = x.tax_category_id
+    where d.id = ${documentId} and dl.document_id = d.id and x.id = dl.id`);
 }
 
 /**
@@ -191,7 +209,8 @@ export async function refreshPaid(tx: Tx, documentId: number) {
   await tx.execute(sql`
     with p as (
       select d.id,
-        coalesce((select sum(amount) from payment_allocations where document_id = d.id), 0)
+        -- a cancelled document (or an edit's revision record) keeps its payments and their refunds allocated (payment-reverse.ts): it reads as unpaid
+        case when d.status in ('cancelled', 'superseded') then 0 else coalesce((select sum(amount) from payment_allocations where document_id = d.id), 0) end
         + case when d.type in ('sale_return', 'purchase_return') then coalesce((d.meta->>'creditApplied')::numeric, 0)
                else coalesce((select sum((r.meta->>'creditApplied')::numeric) from documents r where r.parent_id = d.id and r.type in ('sale_return', 'purchase_return') and r.status = 'final'), 0) end
         -- an expense put on a contact's account (expense-credit.ts) is settled by its journal, not by money

@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import { sql } from "drizzle-orm";
 import * as schema from "../src/lib/db/schema";
 import { contactLedger } from "../src/lib/services/ledger";
+import { customerBalanceSql } from "../src/lib/services/customer-balance";
 
 /**
  * Contact statement: a period folds everything earlier into the opening balance, rows run oldest first with a running
@@ -64,6 +65,13 @@ run("statement: period, order and item wise", () => {
         expect(Number(all.opening)).toBe(50);
         expect(all.rows).toHaveLength(4);
         expect(Number(all.closing)).toBe(180);               // same closing whatever the period
+
+        // the account balance (POS due, credit limit, shop-front) is the statement's closing (review M6) — a payment we
+        // make on the supplier side of this both-side contact is not on the customer's account
+        await pay("out", 40, 3);
+        const [bal] = await tx.execute<{ b: string }>(sql`select ${customerBalanceSql(C)}::float::text as b`);
+        expect(Number(bal!.b)).toBe(Number((await contactLedger(tx, C, "customer", {})).closing));
+        expect(Number(bal!.b)).toBe(180);
 
         const sup = await contactLedger(tx, C, "supplier", { from, items: true });
         expect(sup.rows.filter((r) => r.kind === "purchase")[0]!.lines).toHaveLength(1);

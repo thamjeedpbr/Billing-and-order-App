@@ -37,7 +37,7 @@ export async function createCreditExpenseTx(tx: Tx, session: Session, input: Cre
       .where(and(eq(s.users.id, input.party.id), eq(s.users.businessId, bid), isNull(s.users.deletedAt)));
     if (!u) throw new AppError("Staff member not found", "partyId");
     const res = await createExpenseTx(tx, session, {
-      expenseCategoryId: input.expenseCategoryId, locationId: input.locationId, docDate: input.docDate, amount: amount.toNumber(), taxAmount: 0,
+      expenseCategoryId: input.expenseCategoryId, locationId: input.locationId, docDate: input.docDate, amount, taxAmount: 0,
       contactId: null, expenseForUserId: u.id, referenceNo: null, notes: input.notes,
       payNow: false, paymentMethodId: null, accountId: null, paymentRef: null, meta: { onCredit: "staff" },
     });
@@ -52,7 +52,7 @@ export async function createCreditExpenseTx(tx: Tx, session: Session, input: Cre
   if (c.isDefault) throw new AppError("Pick a named customer or supplier, not the walk-in customer", "partyId");
   const side = c.kind === "customer" ? "c" : "s";
   const res = await createExpenseTx(tx, session, {
-    expenseCategoryId: input.expenseCategoryId, locationId: input.locationId, docDate: input.docDate, amount: amount.toNumber(), taxAmount: 0,
+    expenseCategoryId: input.expenseCategoryId, locationId: input.locationId, docDate: input.docDate, amount, taxAmount: 0,
     contactId: c.id, expenseForUserId: null, referenceNo: null, notes: input.notes,
     payNow: false, paymentMethodId: null, accountId: null, paymentRef: null,
   });

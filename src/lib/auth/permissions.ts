@@ -170,7 +170,8 @@ const BASE_ROLES: Record<string, (k: string) => boolean> = {
   // modules/repair.md: sees only the jobs assigned to them
   Technician: (k) => ["repair.view_assigned_only", "repair.change_status", "repair.add_parts", "repair.remove_parts", "repair.view_lock", "repair.print", "repair.board", "repair.report.own", "repair.qc", "repair.time_log", "feedback.view", "video_evidence.view", "video_evidence.record", "commissions.view_own", "product.view", "dashboard.view"].includes(k),
   Cutter: (k) => ["hrm.attendance.clock", "kitchen.kds.access", "kitchen.kds.void", "kitchen.edit_quantity", "kitchen.use_scale", "kitchen.manual_weight", "kitchen.call_token", "kitchen.orders.view"].includes(k),
-  "Store keeper": (k) => k.startsWith("purchase.") || k.startsWith("stock.") || k.startsWith("product.") || k.startsWith("contact.supplier.") || ["report.stock", "report.purchases", "dashboard.view", "scales.view", "scales.items", "scales.send"].includes(k),
+  // paying the supplier is not the store's job (review H4): it raises and receives purchases, the accounts pay them
+  "Store keeper": (k) => (k.startsWith("purchase.") && !["purchase.add_payment", "purchase.edit_payment", "purchase.delete_payment"].includes(k)) || k.startsWith("stock.") || k.startsWith("product.") || k.startsWith("contact.supplier.") || ["report.stock", "report.purchases", "dashboard.view", "scales.view", "scales.items", "scales.send"].includes(k),
   Accountant: (k) => k.startsWith("payment.") || k.startsWith("account.") || k.startsWith("expense.") || k.startsWith("report.") || ["hrm.view", "hrm.pay_details", "hrm.payroll.create", "hrm.payroll.approve", "hrm.payroll.pay", "contact.view_ledger", "contact.share_statement", "contact.export_statement", "dashboard.view"].includes(k),
   Viewer: (k) => /\.view(_all|_own)?$/.test(k) || k.startsWith("report."),
 };

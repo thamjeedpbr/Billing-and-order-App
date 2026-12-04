@@ -71,7 +71,7 @@ async function Monitor({ businessId, settings, range, tz, label }: { businessId:
     zatcaDeadline(businessId), zatcaTrend(businessId, range, tz), zatcaDeviceLinks(businessId), zatcaQueueHealth(businessId)]);
   const alerts = await zatcaAlerts(businessId, settings, devices, queue);
   return (
-    <ZatcaMonitor alerts={alerts} stats={{ ...stats, ...deadline }} problems={problems} rangeLabel={label} trend={trend}
+    <ZatcaMonitor alerts={alerts} stats={{ ...stats, ...deadline }} problems={problems} rangeLabel={label} allTime={!range.from && !range.to} trend={trend}
       queue={{ ...queue, lastTick: iso(queue.lastTick) }}
       devices={devices.map((d) => ({
         id: d.id, shop: d.shop, env: d.env, status: d.status, common_name: d.common_name, serial_number: d.serial_number, icv: d.icv, certExpiresAt: iso(d.cert_expires_at), certDays: d.certDays,

@@ -152,7 +152,7 @@ export default async function ContactDetail({ params, searchParams }: { params: 
           {(tab === "sales" || tab === "purchases") && <DocsTable session={session} contactId={c.id} type={tab === "sales" ? "sale" : "purchase"} sym={sym} />}
           {tab === "returns" && <DocsTable session={session} contactId={c.id} type={side === "customer" ? "sale_return" : "purchase_return"} sym={sym} />}
           {tab === "payments" && <PaymentsTable session={session} contactId={c.id} sym={sym} side={side} />}
-          {tab === "wallet" && !c.isDefault && <WalletPanel side={side} contactId={c.id} name={c.displayName} balance={wallet} locked={side === "customer" ? Number(await walletLocked(db, c.id)) : 0} entries={await walletHistory(session, c.id, side)}
+          {tab === "wallet" && !c.isDefault && <WalletPanel canEdit={can(session, "payment.update")} side={side} contactId={c.id} name={c.displayName} balance={wallet} locked={side === "customer" ? Number(await walletLocked(db, c.id)) : 0} entries={await walletHistory(session, c.id, side)}
             methods={o.methods} accounts={o.accounts} sym={sym} canTopUp={canPayDues(session, side === "supplier" ? "out" : "in")} canWithdraw={can(session, "payment.refund")} vat={side === "customer" ? await advanceVatOptions(session) : null} />}
           {tab === "investment" && investor?.active && <InvestmentTab session={session} investorId={investor.id} />}
           {tab === "stock" && <StockTable session={session} contactId={c.id} sym={sym} />}

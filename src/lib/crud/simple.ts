@@ -20,6 +20,8 @@ export type FieldDef = {
   name: string; label: string; type: FieldType; required?: boolean; hint?: string;
   options?: Array<{ value: string; label: string }> | ((session: Session) => Promise<Array<{ value: string; label: string }>>);
   placeholder?: string; step?: string;
+  /** Words that depend on the business (its country): overrides label / placeholder / hint for this session. */
+  wordsFor?: (session: Session) => Partial<Pick<FieldDef, "label" | "placeholder" | "hint">>;
 };
 export type BadgeTone = "neutral" | "green" | "amber" | "red" | "blue";
 export type ColumnDef = {
@@ -28,6 +30,8 @@ export type ColumnDef = {
   sub?: string[];
   /** Yes/no field as a badge: `yes` when true, `no` when false (omit `no` to show nothing). */
   badge?: { yes: string; no?: string; yesTone?: BadgeTone; noTone?: BadgeTone };
+  /** Show this column only when true for the session (e.g. India-only GST columns). */
+  when?: (session: Session) => boolean;
 };
 
 export type SimpleCrudConfig = {

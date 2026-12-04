@@ -326,7 +326,13 @@ export const sendTransfer = action({
   },
 });
 
-/** Receive at destination: new layers with the same batch/expiry/cost (+ shipping share). Shortages become discrepancies (stock stays out). */
+/**
+ * Receive at destination (review M10). Each batch that left arrives as its own batch — same cost, lot and expiry, no
+ * averaging — and a short receipt takes the first ones. The transfer's shipping is recorded on it, not added to the
+ * batches: nothing in the books pays it, so it would be stock value from nowhere; the freight bill is an expense.
+ * What was sent and not received is the shortfall: it stays out of stock and the FIFO P&L shows it as stock lost in
+ * transfer (reports/profit.ts, documents marked meta.carriedLayers).
+ */
 export const receiveTransfer = action({
   schema: z.object({ id: z.coerce.number().int(), lines: z.array(z.object({ lineId: z.coerce.number().int(), quantity: z.coerce.number().min(0), reason: z.string().trim().nullable().default(null) })) }), permission: "stock.transfer.receive",
   run: async (input, session) => {
@@ -336,31 +342,39 @@ export const receiveTransfer = action({
       if (!d || d.status !== "in_transit") throw new AppError("Transfer is not in transit");
       const toLoc = Number(d.meta.toLocationId); assertLoc(session, toLoc);
       const lines = await tx.select().from(s.documentLines).where(eq(s.documentLines.documentId, input.id));
-      const at = new Date(); const ship = new Decimal(d.shippingCharges); const sub = new Decimal(d.subtotal);
+      const at = new Date();
       const discrepancies: Array<{ lineId: number; sent: string; received: number; reason: string | null }> = [];
       for (const l of lines) {
         const inp = input.lines.find((x) => x.lineId === l.id); const recv = new Decimal(inp?.quantity ?? l.quantity);
         if (recv.gt(l.quantity)) throw new AppError(`Line ${l.lineNo}: received more than sent`);
         if (recv.lt(l.quantity)) discrepancies.push({ lineId: l.id, sent: l.quantity, received: recv.toNumber(), reason: inp?.reason ?? null });
         if (recv.lte(0)) { await tx.update(s.documentLines).set({ quantityReceived: "0" }).where(eq(s.documentLines.id, l.id)); continue; }
-        // batch identity travels: take lot/expiry from the allocated source layer(s) (first one)
-        const src = (await tx.execute<{ lot_number: string | null; mfg_date: string | null; expiry_date: string | null }>(sql`select sl.lot_number, sl.mfg_date, sl.expiry_date from stock_layer_allocations a join stock_layers sl on sl.id = a.layer_id where a.document_line_id = ${l.id} order by a.id limit 1`))[0];
-        const share = ship.gt(0) && sub.gt(0) ? ship.mul(l.lineTotal).div(sub).div(l.quantity) : new Decimal(0);
-        // serialised units travel by number, each at the cost it left with (+ shipping share); a short receipt takes the first ones
+        // the batches this line took at the source, in the order they left
+        const src = await tx.execute<{ qty: string; cost: string; lot_number: string | null; mfg_date: string | null; expiry_date: string | null }>(sql`select a.quantity as qty, a.unit_cost as cost, sl.lot_number, sl.mfg_date, sl.expiry_date
+          from stock_layer_allocations a join stock_layers sl on sl.id = a.layer_id where a.document_line_id = ${l.id} order by a.id`);
+        // serialised units travel by number, each at the cost it left with; a short receipt takes the first ones
         const moving = await tx.execute<{ n: string; n2: string | null; cost: string }>(sql`select ps.serial_number n, ps.serial_2 n2, a.unit_cost cost from stock_layer_allocations a
           join product_serials ps on ps.layer_id = a.layer_id and ps.status = 'in_transit' where a.document_line_id = ${l.id} order by a.id`);
         if (moving.length) {
           if (!recv.isInteger()) throw new AppError(`Line ${l.lineNo}: serialised items arrive in whole units`);
           for (const u of moving.slice(0, recv.toNumber())) {
-            await receiveStock(tx, { businessId: bid, locationId: toLoc, variationId: l.variationId, productId: l.productId, type: "transfer_in", qty: 1, unitCost: new Decimal(u.cost).plus(share).toString(), documentId: input.id, documentLineId: l.id, movedAt: at, createdBy: session.user.id, serials: [{ number: u.n, number2: u.n2 }] });
+            await receiveStock(tx, { businessId: bid, locationId: toLoc, variationId: l.variationId, productId: l.productId, type: "transfer_in", qty: 1, unitCost: u.cost, documentId: input.id, documentLineId: l.id, movedAt: at, createdBy: session.user.id, serials: [{ number: u.n, number2: u.n2 }] });
           }
-          await tx.update(s.documentLines).set({ quantityReceived: recv.toString(), lotNumber: src?.lot_number ?? null, expiryDate: src?.expiry_date ?? null }).where(eq(s.documentLines.id, l.id));
+          await tx.update(s.documentLines).set({ quantityReceived: recv.toString(), lotNumber: src[0]?.lot_number ?? null, expiryDate: src[0]?.expiry_date ?? null }).where(eq(s.documentLines.id, l.id));
           continue;
         }
-        await receiveStock(tx, { businessId: bid, locationId: toLoc, variationId: l.variationId, productId: l.productId, type: "transfer_in", qty: recv.toString(), unitCost: new Decimal(l.unitPriceExc).plus(share).toString(), documentId: input.id, documentLineId: l.id, movedAt: at, createdBy: session.user.id, batch: { lotNumber: src?.lot_number, mfgDate: src?.mfg_date, expiryDate: src?.expiry_date } });
-        await tx.update(s.documentLines).set({ quantityReceived: recv.toString(), lotNumber: src?.lot_number ?? null, expiryDate: src?.expiry_date ?? null }).where(eq(s.documentLines.id, l.id));
+        let left = recv;
+        for (const b of src) {
+          if (left.lte(0)) break;
+          const q = Decimal.min(left, b.qty); if (q.lte(0)) continue;
+          await receiveStock(tx, { businessId: bid, locationId: toLoc, variationId: l.variationId, productId: l.productId, type: "transfer_in", qty: q.toString(), unitCost: b.cost, documentId: input.id, documentLineId: l.id, movedAt: at, createdBy: session.user.id, batch: { lotNumber: b.lot_number, mfgDate: b.mfg_date, expiryDate: b.expiry_date } });
+          left = left.minus(q);
+        }
+        // sent without a batch behind it (stock that was short at the source): at the line's cost
+        if (left.gt(0)) await receiveStock(tx, { businessId: bid, locationId: toLoc, variationId: l.variationId, productId: l.productId, type: "transfer_in", qty: left.toString(), unitCost: l.unitPriceExc, documentId: input.id, documentLineId: l.id, movedAt: at, createdBy: session.user.id });
+        await tx.update(s.documentLines).set({ quantityReceived: recv.toString(), lotNumber: src[0]?.lot_number ?? null, expiryDate: src[0]?.expiry_date ?? null }).where(eq(s.documentLines.id, l.id));
       }
-      await tx.update(s.documents).set({ status: discrepancies.length ? "partially_received" : "received", finalisedAt: at, meta: { ...d.meta, receivedAt: at.toISOString(), receivedBy: session.user.id, discrepancies }, updatedAt: at }).where(eq(s.documents.id, input.id));
+      await tx.update(s.documents).set({ status: discrepancies.length ? "partially_received" : "received", finalisedAt: at, meta: { ...d.meta, receivedAt: at.toISOString(), receivedBy: session.user.id, discrepancies, carriedLayers: true }, updatedAt: at }).where(eq(s.documents.id, input.id));
       await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "stock_transfer", entityId: input.id, action: "received", changes: { discrepancies } });
       revalidatePath("/inventory/transfers"); revalidatePath(`/inventory/transfers/${input.id}`); revalidatePath("/inventory/stock");
       return { ok: true };

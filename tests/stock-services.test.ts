@@ -9,7 +9,8 @@ import type { Session } from "../src/lib/auth/session";
 import { issueStock, receiveStock, stockDrift, type Tx } from "../src/lib/services/stock";
 import { saveSaleTx, cancelSaleTx, saleSchema } from "../src/lib/services/sale-post";
 import { createTransfer, receiveTransfer, cancelTransfer } from "../src/lib/services/inventory";
-import { createPurchase, receivePurchase, changePurchaseStatus } from "../src/lib/services/purchases";
+import { createPurchase, receivePurchase, changePurchaseStatus, addPurchasePayment } from "../src/lib/services/purchases";
+import { assertRefundCap } from "../src/lib/services/refund-cap";
 import { saveProduction, cancelProduction } from "../src/lib/services/manufacturing";
 import { createProduct, updateProduct } from "../src/lib/services/products";
 
@@ -193,16 +194,29 @@ run("stock through the services", () => {
       const pur = ok(await createPurchase({ contactId: supplier, locationId: f.L1, docDate: today, lines: [{ variationId: p.variationId, quantity: 10, unitPrice: 50 }] }));
       const [line] = await tx.execute<{ id: number }>(sql`select id from document_lines where document_id = ${pur.id}`);
       const receive = (quantity: number) => receivePurchase({ id: pur.id, receivedAt: today, lines: [{ lineId: Number(line!.id), quantity }] });
+      // the bill follows what came in (review H1): [line qty, ordered, grand total]
+      const billed = async () => { const [r] = await tx.execute<{ q: string; o: string; g: string }>(sql`
+        select dl.quantity::float::text q, dl.quantity_ordered::float::text o, d.grand_total::float::text g from documents d join document_lines dl on dl.document_id = d.id where d.id = ${pur.id}`); return [r!.q, r!.o, r!.g]; };
+      expect(await billed()).toEqual(["10", "10", "500"]);
       expect(ok(await receive(4)).status).toBe("partially_received");
       expect(await f.level(p.variationId)).toBe(4);
+      expect(await billed()).toEqual(["4", "10", "200"]);
       await f.expectBalanced(p.variationId);
       expect(ok(await receive(6)).status).toBe("received");
       expect(await f.level(p.variationId)).toBe(10);
+      expect(await billed()).toEqual(["10", "10", "500"]);
       await f.expectBalanced(p.variationId);
 
       ok(await changePurchaseStatus({ id: pur.id, to: "ordered" })); // undo both receipts
       expect(await f.level(p.variationId)).toBe(0);
+      expect(await billed()).toEqual(["10", "10", "500"]);
       await f.expectBalanced(p.variationId);
+
+      // 12 arrive for 10 ordered: the supplier is owed for 12; reverting puts the order back
+      expect(ok(await receive(12)).status).toBe("received");
+      expect(await billed()).toEqual(["12", "10", "600"]);
+      ok(await changePurchaseStatus({ id: pur.id, to: "ordered" }));
+      expect(await billed()).toEqual(["10", "10", "500"]);
 
       // receive again, sell one, and the revert is refused (a batch is partly used)
       ok(await receive(10));
@@ -212,6 +226,66 @@ run("stock through the services", () => {
       expect(r.ok ? "" : r.error.message).toMatch(/partly used/);
       expect(await f.level(p.variationId)).toBe(9);
       await f.expectBalanced(p.variationId);
+    });
+  });
+
+  it("purchases: a bill discount lowers the batch cost (review H10)", { timeout: 30000 }, async () => {
+    await inRollback(async (tx, f) => {
+      const p = await f.product("T-pur-disc");
+      const supplier = await f.contact("supplier");
+      // 10 × 50 with 50 off the bill: the goods cost 45 each
+      const pur = ok(await createPurchase({ contactId: supplier, locationId: f.L1, docDate: today, discountType: "fixed", discountValue: 50, lines: [{ variationId: p.variationId, quantity: 10, unitPrice: 50 }] }));
+      const [line] = await tx.execute<{ id: number }>(sql`select id from document_lines where document_id = ${pur.id}`);
+      ok(await receivePurchase({ id: pur.id, receivedAt: today, lines: [{ lineId: Number(line!.id), quantity: 4 }] }));
+      const cost = async () => (await tx.execute<{ c: string }>(sql`select unit_cost::float::text c from stock_layers where variation_id = ${p.variationId} order by id`)).map((r) => r.c);
+      expect(await cost()).toEqual(["45"]);
+      // part-received: billed 4 × 50 less its share of the discount (20)
+      const [d] = await tx.execute<{ g: string; disc: string }>(sql`select grand_total::float::text g, discount_amount::float::text disc from documents where id = ${pur.id}`);
+      expect([d!.g, d!.disc]).toEqual(["180", "20"]);
+      ok(await receivePurchase({ id: pur.id, receivedAt: today, lines: [{ lineId: Number(line!.id), quantity: 6 }] }));
+      expect(await cost()).toEqual(["45", "45"]);
+      const [d2] = await tx.execute<{ g: string }>(sql`select grand_total::float::text g from documents where id = ${pur.id}`);
+      expect(d2!.g).toBe("450");
+      await f.expectBalanced(p.variationId);
+    });
+  });
+
+  it("purchases: paying a supplier needs payment.pay_supplier too (review H4)", { timeout: 30000 }, async () => {
+    await inRollback(async (tx, f) => {
+      const p = await f.product("T-pur-pay");
+      const supplier = await f.contact("supplier");
+      const pur = ok(await createPurchase({ contactId: supplier, locationId: f.L1, docDate: today, lines: [{ variationId: p.variationId, quantity: 2, unitPrice: 50 }] }));
+      const [cash] = await tx.execute<{ id: number }>(sql`select id from payment_methods where business_id = ${f.bid} and kind = 'cash' limit 1`);
+      const pay = () => addPurchasePayment({ id: pur.id, amount: 40, paymentMethodId: Number(cash!.id), accountId: null, referenceNo: null, paidAt: today, note: null });
+      const keeper = f.session.permissions; f.session.permissions = new Set([...keeper].filter((k) => k !== "payment.pay_supplier"));
+      const r = await pay();
+      expect(r.ok ? "" : r.error.message).toMatch(/not allowed to pay suppliers/);
+      f.session.permissions = keeper;
+      ok(await pay());
+    });
+  });
+
+  it("refunds: the user's cap holds unless they may override it (review H6)", () => {
+    const s = (cap: string | null, override = false) => ({ user: { maxRefundAmount: cap }, permissions: new Set(override ? ["payment.refund_override"] : []), denied: new Set() }) as unknown as Session;
+    expect(() => assertRefundCap(s(null), 1e6)).not.toThrow();
+    expect(() => assertRefundCap(s("500"), 500)).not.toThrow();
+    expect(() => assertRefundCap(s("500"), 500.5)).toThrow(/at most 500.00/);
+    expect(() => assertRefundCap(s("500", true), 5000)).not.toThrow();
+  });
+
+  it("manufacturing: a production cost recorded as an expense is marked capitalised (review H9)", { timeout: 30000 }, async () => {
+    await inRollback(async (tx, f) => {
+      const raw = await f.product("T-cap-raw"); const out = await f.product("T-cap-out");
+      await f.stockIn(raw.variationId, 5);
+      ok(await saveProduction({ status: "final", locationId: f.L1, docDate: today, productionCost: 30, recordCostExpense: true,
+        outputs: [{ productId: out.productId, variationId: out.variationId, expectedQty: 1, quantity: 1 }],
+        ingredients: [{ productId: raw.productId, variationId: raw.variationId, quantity: 2 }] }));
+      const [e] = await tx.execute<{ amt: string; cap: string | null }>(sql`select grand_total::float::text amt, meta->>'capitalised' cap from documents
+        where business_id = ${f.bid} and type = 'expense' and notes like 'Production cost of %' order by id desc limit 1`);
+      expect([e!.amt, e!.cap]).toEqual(["30", "true"]);
+      // the output carries the cost: 2 × 50 of input + 30
+      const [c] = await tx.execute<{ c: string }>(sql`select unit_cost::float::text c from stock_layers where variation_id = ${out.variationId}`);
+      expect(c!.c).toBe("130");
     });
   });
 

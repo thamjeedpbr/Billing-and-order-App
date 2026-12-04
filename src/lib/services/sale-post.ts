@@ -9,6 +9,7 @@ import { chargesTaxedFor, computeLine, computeTotals, findByClientKey, insertDoc
 import { issueStock, lotsForLine, reverseDocumentStock, stockTargetsFor, type Tx } from "./stock";
 import { normaliseSerial, serialsField } from "@/lib/serials";
 import { openRegisterFor } from "./register";
+import { reversePaymentsTx } from "./payment-reverse";
 import { nextToken, sendToKitchen, voidOrderTickets } from "./kitchen";
 import { nextNumber } from "./numbering";
 import { ulid } from "ulid";
@@ -27,6 +28,7 @@ import { freezePrintChoice } from "./print-templates";
 import { queueAspTx } from "./asp";
 import { logEvent } from "@/lib/db/log";
 import { assertMyLocation, assertAccountsMine } from "@/lib/auth/locations";
+import { moneyAmount } from "@/lib/money-input";
 
 /**
  * Sale posting (modules/sales.md): build lines/totals, issue stock, record payments, send to kitchen — all on the caller's
@@ -48,7 +50,7 @@ const lineSchema = z.object({
   isKitchenItem: z.boolean().default(false),
   kitchenNote: z.string().trim().nullable().default(null),
 });
-export const paymentSchema = z.object({ paymentMethodId: z.coerce.number().int(), accountId: optInt, amount: z.coerce.number().positive(), referenceNo: z.string().trim().nullable().default(null), tendered: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().nullable()) });
+export const paymentSchema = z.object({ paymentMethodId: z.coerce.number().int(), accountId: optInt, amount: moneyAmount(undefined), referenceNo: z.string().trim().nullable().default(null), tendered: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().nullable()) });
 export const saleSchema = z.object({
   /** POS idempotency key: one per cart — see findByClientKey. */
   clientKey: z.string().trim().min(8).max(64).nullable().default(null),
@@ -402,19 +404,23 @@ export async function requireAccounts(tx: Tx, bid: number, lines: Array<{ paymen
  * Record money received against a document: 'credit' methods are skipped, each payment is capped at what is still due
  * (total − advance), refreshes paid_total. Returns change to give and the amount still due.
  */
-export async function postPayments(tx: Tx, session: Session, docId: number, header: { locationId: number; contactId: number; laneId?: number | null; tripId?: number | null }, payments: SaleInput["payments"], methodRows: Awaited<ReturnType<typeof paymentMethodsFor>>, grandTotal: string, at: Date, registerId: number | null, advancePaid = 0) {
+export async function postPayments(tx: Tx, session: Session, docId: number, header: { locationId: number; contactId: number; laneId?: number | null; tripId?: number | null }, payments: SaleInput["payments"], methodRows: Awaited<ReturnType<typeof paymentMethodsFor>>, grandTotal: string, at: Date, registerId: number | null, advancePaid: Decimal.Value = 0) {
   const bid = session.business!.id; let change = new Decimal(0);
   await assertAccountsMine(tx, session, payments.map((p) => p.accountId));
   let remaining = Decimal.max(new Decimal(grandTotal).minus(advancePaid), 0);
   for (const p of payments) {
     const m = methodRows.find((k) => k.id === p.paymentMethodId);
     if (m?.kind === "credit") continue;   // 'Credit' = on account, not money
-    const amt = Decimal.min(new Decimal(p.amount), remaining); if (amt.lte(0)) continue;
+    // money is taken in whole cents (review L4); whatever was handed over beyond what the bill still needs goes back as
+    // change, worked out from the amount actually recorded (review L7) — an over-keyed amount is not lost in the cap
+    const amt = Decimal.min(new Decimal(p.amount).toDecimalPlaces(2), remaining);
+    const given = new Decimal(p.tendered ?? p.amount).toDecimalPlaces(2);
+    if (given.gt(Decimal.max(amt, 0))) change = change.plus(given.minus(Decimal.max(amt, 0)));
+    if (amt.lte(0)) continue;
     const accountId = p.accountId ?? m?.defaultAccountId ?? null;
     const [pay] = await tx.insert(s.payments).values({ businessId: bid, locationId: header.locationId, contactId: header.contactId, direction: "in", paymentMethodId: p.paymentMethodId, accountId, amount: amt.toString(), paidAt: at, referenceNo: p.referenceNo, cashRegisterId: registerId, laneId: header.laneId ?? null, tripId: header.tripId ?? null, createdBy: session.user.id }).returning({ id: s.payments.id });
     await tx.insert(s.paymentAllocations).values({ paymentId: pay!.id, documentId: docId, amount: amt.toString() });
     remaining = remaining.minus(amt);
-    if (p.tendered != null && new Decimal(p.tendered).gt(p.amount)) change = change.plus(new Decimal(p.tendered).minus(p.amount));
   }
   await refreshPaid(tx, docId);
   return { change: change.toFixed(2), due: remaining.toFixed(2) };
@@ -559,7 +565,7 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opt
   const warnings: string[] = creditWarning ? [creditWarning] : [];
   if (final) {
     warnings.push(...(await postStock(tx, session, docId, lineIds, lines, input, at)));
-    const pr = await postPayments(tx, session, docId, { locationId: input.locationId, contactId: header.contactId, laneId: header.laneId, tripId: header.tripId }, input.payments, methodRows, totals.grandTotal, at, registerId, prepaid.toNumber());
+    const pr = await postPayments(tx, session, docId, { locationId: input.locationId, contactId: header.contactId, laneId: header.laneId, tripId: header.tripId }, input.payments, methodRows, totals.grandTotal, at, registerId, prepaid);
     change = pr.change; dueOut = pr.due;
     // Billed on a running round: that shop has been called on, the same as taking money there (trips.collectAtStop).
     // A stop already skipped or visited keeps what it says; the GPS of the bill becomes the visit's if it had none.
@@ -702,10 +708,12 @@ export async function cancelSaleTx(tx: Tx, session: Session, id: number, reason:
 }
 
 /**
- * Cancel money on a document: its allocations are removed; a payment that paid only this document is soft-deleted.
- * A payment shared with other documents (settle-contact) stays — the freed part becomes the customer's unallocated advance.
+ * Cancel money on a document: its allocations are removed; a payment that paid only this document is handed back by a
+ * mirror refund payment today (reversePaymentsTx — the original is never deleted, so closed registers and locked
+ * months stay as they were). A payment shared with other documents (settle-contact) stays — the freed part becomes the
+ * customer's unallocated advance.
  */
-export async function voidDocumentPayments(tx: Tx, documentId: number, session?: Session): Promise<string> {
+export async function voidDocumentPayments(tx: Tx, documentId: number, session: Session): Promise<string> {
   // Taken from the wallet (an earlier advance) → back to the wallet, never deleted with this document.
   const fromWallet = await walletPaymentIds(tx, documentId);
   const allocs = await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, documentId)).returning({ paymentId: s.paymentAllocations.paymentId, amount: s.paymentAllocations.amount });
@@ -717,8 +725,12 @@ export async function voidDocumentPayments(tx: Tx, documentId: number, session?:
     .filter((p) => new Decimal(p.amount).minus(p.opening).minus(allocs.filter((a) => a.paymentId === p.id).reduce((x, a) => x.plus(a.amount), new Decimal(0))).abs().lte(0.004)).map((p) => p.id));
   const sole = ids.filter((id) => !shared.has(id) && !fromWallet.has(id) && whole.has(id));
   // money that was an advance (an order's deposit with an advance tax invoice) leaves → a credit note against that invoice
-  if (sole.length && session) await refundVoidedAdvancesTx(tx, session, sole);
-  if (sole.length) await tx.update(s.payments).set({ deletedAt: new Date() }).where(inArray(s.payments.id, sole));
+  if (sole.length) await refundVoidedAdvancesTx(tx, session, sole);
+  if (sole.length) {
+    const back = new Map(sole.map((id) => [id, allocs.filter((a) => a.paymentId === id).reduce((x, a) => x.plus(a.amount), new Decimal(0))]));
+    const [doc] = await tx.select({ docNo: s.documents.docNo }).from(s.documents).where(eq(s.documents.id, documentId));
+    await reversePaymentsTx(tx, session, documentId, back, `Refund — ${doc?.docNo ?? `#${documentId}`} cancelled`);
+  }
   // what really went back: only the voided payments — a shared / wallet / part-used one stays with the customer
   return allocs.filter((a) => sole.includes(a.paymentId)).reduce((x, a) => x.plus(a.amount), new Decimal(0)).toFixed(2);
 }
@@ -732,7 +744,7 @@ export type ReleaseMode = "refund" | "advance" | "apply";
  * come from documents and payments, not allocations; `apply` does the same, then sets the freed money against their
  * other open invoices oldest-first. A walk-in has no account, so only a refund is possible.
  */
-export async function releaseDocumentPayments(tx: Tx, doc: { id: number; contactId: number | null }, mode: ReleaseMode, walkIn: boolean, session?: Session) {
+export async function releaseDocumentPayments(tx: Tx, doc: { id: number; contactId: number | null }, mode: ReleaseMode, walkIn: boolean, session: Session) {
   const paid = await tx.select({ amount: sql<string>`coalesce(sum(${s.paymentAllocations.amount}), 0)` }).from(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, doc.id));
   const total = new Decimal(paid[0]?.amount ?? 0);
   if (mode === "refund" || total.lte(0.005)) return { refunded: await voidDocumentPayments(tx, doc.id, session), applied: "0.00", kept: "0.00" };
@@ -838,6 +850,7 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
   let advance = new Decimal(0);
   if (paid.gt(total.plus(0.005))) {
     let excess = paid.minus(total);
+    const handBack = new Map<number, Decimal>();
     const allocs = await tx.select({ paymentId: s.paymentAllocations.paymentId, amount: s.paymentAllocations.amount }).from(s.paymentAllocations)
       .innerJoin(s.payments, eq(s.payments.id, s.paymentAllocations.paymentId)).where(eq(s.paymentAllocations.documentId, d.id))
       .orderBy(sql`${s.payments.paidAt} desc`, sql`${s.payments.id} desc`);
@@ -847,14 +860,13 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
       const key = and(eq(s.paymentAllocations.paymentId, a.paymentId), eq(s.paymentAllocations.documentId, d.id));
       if (cut.gte(new Decimal(a.amount).minus(0.00005))) await tx.delete(s.paymentAllocations).where(key);
       else await tx.update(s.paymentAllocations).set({ amount: new Decimal(a.amount).minus(cut).toFixed(4) }).where(key);
-      // A walk-in has no account to hold an advance: the difference is handed back, so the payment itself shrinks.
-      // (a fully handed-back payment is voided, the way cancel refunds; payments.amount must stay > 0)
-      if (contact.isDefault) await tx.execute(sql`update payments set
-          deleted_at = case when amount <= ${cut.toFixed(4)}::numeric + 0.00005 then now() else deleted_at end,
-          amount = case when amount <= ${cut.toFixed(4)}::numeric + 0.00005 then amount else amount - ${cut.toFixed(4)}::numeric end,
-          updated_at = now() where id = ${a.paymentId}`);
+      // A walk-in has no account to hold an advance: the difference is handed back (below)
+      if (contact.isDefault) handBack.set(a.paymentId, (handBack.get(a.paymentId) ?? new Decimal(0)).plus(cut));
       excess = excess.minus(cut); advance = advance.plus(cut);
     }
+    // ... by a refund payment today on this cashier's register; the original payment is left as it was taken. Both are
+    // parked on the revision record (out of the books, like the old lines), so neither reads as a free advance.
+    await reversePaymentsTx(tx, session, rev!.id, handBack, `Refund — ${d.docNo ?? `#${d.id}`} edited`);
   }
   if (moved) {
     await tx.update(s.documents).set({ contactId: header.contactId }).where(eq(s.documents.id, d.id));
@@ -865,7 +877,7 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
   if (collect.gt(0)) {
     const [now] = await tx.select({ paidTotal: s.documents.paidTotal }).from(s.documents).where(eq(s.documents.id, d.id));
     const reg = await openRegisterFor(tx, session.user.id);
-    const r = await postPayments(tx, session, d.id, { locationId: d.locationId!, contactId: header.contactId!, laneId: d.laneId, tripId: d.tripId }, input.payments, methodRows, totals.grandTotal, new Date(), reg?.id ?? null, Number(now?.paidTotal ?? 0));
+    const r = await postPayments(tx, session, d.id, { locationId: d.locationId!, contactId: header.contactId!, laneId: d.laneId, tripId: d.tripId }, input.payments, methodRows, totals.grandTotal, new Date(), reg?.id ?? null, now?.paidTotal ?? 0);
     change = r.change;
   }
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "sale", entityId: d.id, action: "edited", changes: { docNo: d.docNo, revisionId: rev!.id, before: { grandTotal: d.grandTotal, contactId: d.contactId }, after: { grandTotal: totals.grandTotal, contactId: header.contactId }, collected: collect.toFixed(2), [contact.isDefault ? "refunded" : "keptAsAdvance"]: advance.toFixed(2) } });

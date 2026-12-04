@@ -44,7 +44,7 @@ const CONTROL_ONLY = new Set(["permissions", "plans", "subscriptions", "subscrip
   // where backups go (docs/31 §A2): sealed keys and passphrases stay here, never in an export or a backup file
   "backup_targets",
   // UAE e-invoicing providers (docs/37 §12): the provider list, our accounts with sealed keys, each company's choice
-  "einv_providers", "einv_accounts", "einv_assignments", "einv_usage",
+  "einv_providers", "einv_accounts", "einv_assignments", "einv_usage", "einv_payments",
   // docs/31 — the WhatsApp number connected by Super admin: the webhook finds the business through it (chats move with the business)
   "wa_channels"]);
 

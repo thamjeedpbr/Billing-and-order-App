@@ -20,6 +20,7 @@ import { agentModeOf } from "@/lib/commission-rules";
 import { autoFeedbackTx } from "./feedback";
 import { logEvent } from "@/lib/db/log";
 import { inMyLocations } from "@/lib/auth/locations";
+import { moneyAmount } from "@/lib/money-input";
 
 /**
  * Rental (modules/rental.md, docs/25 M3) — transaction functions. Each takes the caller's transaction and the session;
@@ -119,7 +120,7 @@ export type SaveRentalInput = z.infer<typeof saveRentalSchema>;
 export const quoteSchema = saveRentalSchema.extend({ contactId: optInt.default(null) });
 export type QuoteInput = z.infer<typeof quoteSchema>;
 
-const moneyIn = z.object({ paymentMethodId: z.coerce.number().int(), accountId: optInt.default(null), amount: z.coerce.number().positive("Amount must be more than 0"), referenceNo: text });
+const moneyIn = z.object({ paymentMethodId: z.coerce.number().int(), accountId: optInt.default(null), amount: moneyAmount("Amount must be more than 0"), referenceNo: text });
 export const handOverSchema = z.object({ id: z.coerce.number().int(), deposit: moneyIn.nullable().default(null), advance: moneyIn.nullable().default(null), note: text });
 export const collectSchema = z.object({ id: z.coerce.number().int(), kind: z.enum(["deposit", "advance"]), money: moneyIn });
 /** `lineIds` empty = every item still on rent moves to the new end; otherwise only those lines (per-line extend). */
@@ -1061,7 +1062,7 @@ export async function settleTx(tx: Tx, session: Session, input: z.infer<typeof s
       const [d] = await tx.select({ total: s.documents.grandTotal, paid: s.documents.paidTotal }).from(s.documents).where(eq(s.documents.id, doc.id));
       const methods = await paymentMethodsFor(tx, bid, input.payments);
       const reg = await openRegisterFor(tx, session.user.id);
-      await postPayments(tx, session, doc.id, { locationId: r.locationId, contactId: r.contactId }, input.payments, methods, d!.total, new Date(), reg?.id ?? null, Number(d!.paid));
+      await postPayments(tx, session, doc.id, { locationId: r.locationId, contactId: r.contactId }, input.payments, methods, d!.total, new Date(), reg?.id ?? null, d!.paid);
       await refreshPaid(tx, doc.id);
     }
   } else throw new AppError("The rental bill was cancelled");

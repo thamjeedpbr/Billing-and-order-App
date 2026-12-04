@@ -75,7 +75,7 @@ Features (all from the reference): list accounts with balance; **activate / clos
 - Add payment from sale/purchase/expense/contact; **pay contact due** auto-allocates oldest first (reference `pay-contact-due` with child payments); **change returned** at POS = payment with `is_change_return`.
 - **Opening balance** (built 2026-09-28): a contact payment can clear the contact's opening balance; the part set against it is `payments.opening_amount` (drizzle/0015), so opening still owed = `contacts.opening_balance` − Σ `opening_amount` and advance = amount − opening_amount − Σ allocations. Order is **opening first, then oldest invoices/bills** by default — Settings → Business → Payments (`settings.payments.opening_first`, unset = on); the Collect / Pay sheet shows an "Opening balance first / Invoices first" switch when opening is owed. Invoices-first still puts any remainder on the opening balance before it becomes an advance.
 - Edit/delete payment recomputes document `paid_total`/status and rewrites its `account_transactions` row.
-- **Refunds**: `payments` with `is_refund`, `refund_of_payment_id`, direction out; limits per user (`max_refund_amount`), `payment.refund_override` for supervisors, original-method rule, refund slip, register impact; used by cancelled orders, sales returns and deposit returns.
+- **Refunds**: `payments` with `is_refund`, `refund_of_payment_id`, direction out; limits per user (`max_refund_amount`, enforced by `services/refund-cap.ts` on a sale return refunded now, a price credit paid out, held money given back, a cancelled bill's payments reversed and a wallet withdrawal — automatic refunds such as an order deposit over its bill or a gateway refund are not capped; review H6), `payment.refund_override` for supervisors, original-method rule, refund slip, register impact; used by cancelled orders, sales returns and deposit returns.
 - Card details (last 4, type, holder), cheque no. + cheque status (issued/cleared/bounced, v1.5), UTR for UPI/bank.
 - Payment links (public `/s/[token]` with UPI intent/QR; gateway later) — reference `/pay/{token}`, `paid_through_link`, `gateway`.
 - **Import payments** CSV (v1.5).
@@ -108,6 +108,16 @@ All rows of a save are **one voucher** (`money_vouchers`, numbers `RV-{fy}-{seq}
 ## 4. Cash register
 Open (opening cash) → all POS payments by `is_cash` methods tagged to the register → close: expected per method vs counted (denominations), variance, note; expenses paid from drawer subtract; **register report** per user/date (totals by method, refunds, expenses, opening/closing) — reference `register-report`, `cash_register_transactions` (we derive from `payments.cash_register_id` instead of a separate table).
 
+**Counted once (2026-12-04, accounting review C3 / C4).** Every payment a cashier posts carries their open register:
+POS bills, Receive / Pay dues (`settle-post.ts`), staff advances and ledger rows on a Money voucher (`money-post.ts`),
+supplier payments (`payPurchaseTx`, unless the caller names a register or passes `null`), refunds and expenses. Only
+cash ↔ bank transfers stay off the register (both legs carry one method). Cancelling a bill, a return or an expense, or
+editing a walk-in bill down, never deletes or shrinks the original payment: `reversePaymentsTx`
+(`services/payment-reverse.ts`) posts a mirror payment today on the current register (`refund_of_payment_id` → the
+original), and both stay allocated to the cancelled document (an edit's `sale_revision` record), which `refreshPaid`
+reads as 0 paid. So a closed register keeps its totals, a locked month does not move, and the close of the register the
+money leaves from expects it. Test: `tests/cash-register-refunds.test.ts`.
+
 ## 5. Reports (reference names)
 | Report | Reference | Content |
 |---|---|---|
@@ -129,3 +139,13 @@ Payment methods (add/edit/order/activate), account types, accounts, default acco
 
 ## Reference mapping
 `payment_types` + hard-coded methods + `custom_labels.payments` → `payment_methods`; `accounts` → `payment_accounts`; `account_types` → `account_types`; `account_transactions` → `account_transactions` (kept as the account ledger, now auto-written from payments); `transaction_payments` → `payments` + `payment_allocations`; `cash_register_transactions` → derived from `payments`; `AccountReportsController` reports → §5.
+
+## Guards (review M1–M4)
+- **Register** (M1): `openRegisterFor` reads the cashier's open register `FOR SHARE`, so a close (which locks it `FOR UPDATE`) waits for money being stamped on it and the next payment sees it closed.
+- **One voucher per form** (M2): the Money window and the counter money sheets send a `clientKey` per form; a second submit with the same key gets the first voucher back (advisory lock + unique `money_vouchers (business_id, client_key)`).
+- **Never over-allocated** (M3): constraint triggers on `payment_allocations` and `payments` (deferred to commit) refuse a payment whose allocations exceed its amount less its opening part.
+- **Reasons and reversals** (M4): cancelling a voucher or deleting a supplier payment needs a reason (3+ characters), stored on `money_vouchers.cancel_reason` / `cancelled_by` and in the log. When an expense on a voucher is cancelled and its money given back, `money_vouchers.reversed_amount` grows, and the voucher lists the payment as "Given back".
+
+## Edits and payouts (review H5, H7)
+- Editing a wallet top-up or withdrawal needs `payment.update` (and the right to take or give back that money); the contact page shows the edit only to those who have it.
+- A payroll payout (`payRunTx`) and a settlement payout (`paySettlementTx`) are dated in the business's time zone and refused when that day is in locked books.

@@ -4,6 +4,7 @@ import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import { GROUPS, SYS, groupOf, parseKey, type Nature } from "@/lib/accounts/chart";
+import { inTransitValue } from "./stock-value";
 
 /**
  * The general ledger (modules/accounting.md), derived — never stored — from what the app already records, so it can
@@ -16,8 +17,8 @@ import { GROUPS, SYS, groupOf, parseKey, type Nature } from "@/lib/accounts/char
  *   purchase return the mirror, to Purchase Return
  *   expense         Dr expense head (net) · Dr Input tax · Cr Expenses Payable (Cr the staff member when it is for one)
  *   capitalised exp a refurbish expense whose cost went into a used phone's stock cost (meta.capitalised, used-devices.ts)
- *                   posts like any expense: stock is periodic, so the phone's higher closing stock value already
- *                   offsets it until the phone sells (a separate "capitalised" stock ledger counted it twice). The FIFO
+ *                   posts like any expense: stock is periodic, and addCostToLayer writes a `revaluation` movement
+ *                   pair, so the phone's higher closing stock value offsets it until the phone sells (a separate "capitalised" stock ledger counted it twice). The FIFO
  *                   profit reports skip it instead (reports/profit.ts CAPITALISED): there it is in the phone's cost.
  *   payment         money in: Dr cash/bank account, Cr the other side; out: the reverse. The other side is the ledger a
  *                   Money window row named, else Contra for a transfer, else Expenses Payable when it paid an expense,
@@ -41,7 +42,7 @@ export function glSql(bid: number): SQL {
            -- shipping + delivery + packing (kitchen / delivery bills, kitchen.ts) + other charges: all inside grand_total.
            -- In a VAT business the VAT inside shipping / other charges (charges_tax) is output tax, already in tax_breakup.
            d.shipping_charges + d.delivery_charge + d.packing_charge + coalesce((select sum((o->>'amount')::numeric) from jsonb_array_elements(d.other_charges) o), 0) - d.charges_tax as chg,
-           d.tax_breakup as tb
+           d.tax_breakup as tb, d.meta
       from documents d
      where d.business_id = ${bid}
        and ((d.type in ('sale', 'sale_return', 'purchase_return', 'expense') and d.status = 'final')
@@ -104,6 +105,28 @@ export function glSql(bid: number): SQL {
     from payments p join payment_allocations a on a.payment_id = p.id join d on d.id = a.document_id
     cross join lateral (values ('sys:deposits_held', a.amount), ('contact:' || p.contact_id, -a.amount)) as k(key, amt)
    where p.business_id = ${bid} and p.deleted_at is null and p.purpose = 'deposit' and p.direction = 'in' and not p.is_refund and p.contact_id is not null
+  union all
+  -- ZATCA advance tax invoices (docs/36 B2, review H2): VAT is due when an advance is received, so the advance's VAT is
+  -- Dr the customer, Cr output VAT on the day it was taken (the money itself is the payment above); a credit note giving
+  -- an advance back (sub_type 'refund') reverses it. The VAT return reads the same documents (reports/vat.ts).
+  select a.doc_date, k.key, k.amt, 'doc', a.id, a.doc_no, 'advance'
+    from documents a
+    cross join lateral (select case when a.sub_type = 'refund' then -1 else 1 end as sg) g
+    cross join lateral (
+      select 'tax:out:' || (c->>'component') as key, -g.sg * (c->>'amount')::numeric as amt from jsonb_array_elements(a.tax_breakup) c
+      union all
+      select coalesce('contact:' || a.contact_id, 'sys:suspense'), g.sg * coalesce((select sum((c->>'amount')::numeric) from jsonb_array_elements(a.tax_breakup) c), 0)
+    ) k
+   where a.business_id = ${bid} and a.type = 'advance' and a.status = 'final' and k.amt <> 0
+  union all
+  -- … and a bill that used such an advance deducted its VAT (meta.zatcaPrepaid): the bill's full output VAT is above,
+  -- so the part already due on the advance comes back off it, and off what the customer was charged for it
+  select d.at, k.key, k.amt, 'doc', d.id, d.doc_no, 'advance used'
+    from d cross join lateral jsonb_array_elements(coalesce(d.meta->'zatcaPrepaid', '[]'::jsonb)) p
+    cross join lateral (values
+      ('tax:out:' || coalesce((select c->>'component' from jsonb_array_elements(d.tb) c limit 1), 'VAT'), (p->>'tax')::numeric),
+      (coalesce('contact:' || d.contact_id, 'sys:suspense'), -(p->>'tax')::numeric)) as k(key, amt)
+   where d.type = 'sale' and (p->>'tax')::numeric <> 0
   union all
   -- journals (a contact's side suffix only matters for its trade balance)
   select j.journal_date, regexp_replace(l.dr_key, '^(contact:[0-9]+):[cs]$', '\\1'), l.amount, 'jv', j.id, j.doc_no, coalesce(l.narration, j.narration)
@@ -264,13 +287,14 @@ export async function describeLedgers(session: Session, keys: string[], balances
 
 /**
  * Value of stock on hand at the end of a local date (FIFO costs as recorded on each movement), and the value brought
- * in as opening stock (no purchase behind it) within a window — P&L treats that as opening stock, not profit.
+ * in as opening stock (no purchase behind it) within a window. Goods in transit between shops count (review M10) — P&L treats that as opening stock, not profit.
  */
 export async function stockValues(session: Session, at: { asOf: string; introducedFrom?: string | null }) {
   const db = await getDb(); const bid = session.business!.id; const tz = session.business!.timeZone ?? "Asia/Kolkata";
   const day = sql`((m.moved_at at time zone ${tz})::date)`;
   const [r] = await db.execute<{ value: string; introduced: string }>(sql`
-    select coalesce(sum(m.quantity * m.unit_cost) filter (where ${day} <= ${at.asOf}::date), 0) as value,
+    select coalesce(sum(m.quantity * m.unit_cost) filter (where ${day} <= ${at.asOf}::date), 0)
+           + ${inTransitValue(bid, (col) => sql`((${col} at time zone ${tz})::date) <= ${at.asOf}::date`)} as value,
            coalesce(sum(m.quantity * m.unit_cost) filter (where m.type = 'opening' and ${day} <= ${at.asOf}::date ${at.introducedFrom ? sql`and ${day} >= ${at.introducedFrom}::date` : sql``}), 0) as introduced
       from stock_movements m where m.business_id = ${bid}`);
   return { value: new Decimal(r?.value ?? 0), introduced: new Decimal(r?.introduced ?? 0) };

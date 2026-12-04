@@ -11,6 +11,7 @@ import { WALLET_TOP_UP, WALLET_WITHDRAW, walletBalance, walletEntries, walletLoc
 import { assertOpenPeriod } from "./period-lock";
 import { atLocalDate } from "@/lib/dates";
 import { logEvent } from "@/lib/db/log";
+import { moneyAmount } from "@/lib/money-input";
 
 /** Wallet postings kept out of the "use server" action file (wallet.ts) so they are not reachable from the browser. */
 
@@ -21,7 +22,7 @@ export function assertMayMove(session: Session, side: WalletSide, kind: "top_up"
 
 export const walletEditSchema = z.object({
   contactId: z.coerce.number().int(), side: z.enum(["customer", "supplier"]), paymentId: z.coerce.number().int(),
-  amount: z.coerce.number().positive("Amount must be more than 0"),
+  amount: moneyAmount("Amount must be more than 0"),
   paymentMethodId: z.coerce.number().int(), accountId: z.coerce.number().int().nullable().default(null),
   paidAt: z.string().min(1), referenceNo: z.string().trim().max(80).nullable().default(null), note: z.string().trim().max(200).nullable().default(null),
 });

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Decimal from "decimal.js";
 import { counterBalance, counterParties, counterPayment, openBillsOf, type CounterParty, type OpenBill, type PartyGroup } from "@/lib/services/counter-money";
@@ -48,6 +48,8 @@ export function SimpleMoneySheet({ direction, sym, locationId, methods, accounts
   }, [receive, pay.supplier, pay.staff, pay.refund, t]);
   const [group, setGroup] = useState<PartyGroup>(groups[0]?.v ?? (receive ? "owes" : "supplier"));
   const [party, setParty] = useState<CounterParty | null>(null);
+  // one key per entry (review M2): a retry after a lost answer posts it once; a new key after each save
+  const moneyKey = useRef(crypto.randomUUID());
   const [q, setQ] = useState("");
   const [list, setList] = useState<{ key: string; rows: CounterParty[] } | null>(null);
   // balance and open bills of the picked contact, tagged with whose they are so a stale one never shows for the next person
@@ -105,8 +107,9 @@ export function SimpleMoneySheet({ direction, sym, locationId, methods, accounts
     if (amount.lte(0.005)) return toast(t("Enter the amount"), "error");
     if (!method) return toast(t("Pick how"), "error");
     start(async () => {
-      const r = await counterPayment({ direction, partyKind: party.kind, partyId: party.id, staffMode: party.kind === "staff" ? staffMode : null, amount: amount.toFixed(2), paymentMethodId: method.id, accountId: accountFor(method), locationId, note: null });
+      const r = await counterPayment({ clientKey: moneyKey.current, direction, partyKind: party.kind, partyId: party.id, staffMode: party.kind === "staff" ? staffMode : null, amount: amount.toFixed(2), paymentMethodId: method.id, accountId: accountFor(method), locationId, note: null });
       if (!r.ok) return toast(r.error.message, "error");
+      moneyKey.current = crypto.randomUUID();
       setDone({ docNo: r.data.docNo, amount: r.data.total, name: party.name });
       router.refresh();
     });

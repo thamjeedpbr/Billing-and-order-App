@@ -34,7 +34,7 @@ export function TransferForm({ locations, allLocations, defaultLocationId, canSe
             <Field label="From" required error={err?.fieldErrors?.fromLocationId}><Select name="fromLocationId" value={from ?? ""} onChange={(e) => setFrom(Number(e.target.value) || null)} required>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>
             <Field label="To" required error={err?.fieldErrors?.toLocationId}><Select name="toLocationId" value={to ?? ""} onChange={(e) => setTo(Number(e.target.value) || null)} required><option value="">—</option>{allLocations.filter((l) => l.id !== from).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>
             <div className="grid grid-cols-2 gap-2"><Field label="Date" required><Input type="date" name="docDate" defaultValue={new Date().toISOString().slice(0, 10)} required /></Field><Field label="Expected arrival"><Input type="date" name="expectedAt" /></Field></div>
-            <div className="grid grid-cols-2 gap-2"><Field label="Reference / vehicle"><Input name="referenceNo" /></Field><Field label="Transport charge" hint="Added to destination cost"><Input name="shippingCharges" inputMode="decimal" className="text-right" /></Field></div>
+            <div className="grid grid-cols-2 gap-2"><Field label="Reference / vehicle"><Input name="referenceNo" /></Field><Field label="Transport charge" hint="For your records — enter the bill as an expense"><Input name="shippingCharges" inputMode="decimal" className="text-right" /></Field></div>
           </SideSection>
           <SideSection title="Notes"><Textarea name="notes" rows={2} /></SideSection>
           <SideSection title="Save as">

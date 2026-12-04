@@ -18,6 +18,8 @@ import { assertAccountsMine } from "@/lib/auth/locations";
 import { walletLocked } from "./customer-balance";
 import { zatcaPhase2On } from "./zatca";
 import { issueAdvanceInvoiceTx, refundAdvancesTx } from "./advance-post";
+import { assertRefundCap } from "./refund-cap";
+import { moneyAmount } from "@/lib/money-input";
 
 /**
  * Settling a contact's dues — the posting itself, kept out of the "use server" action file so it is not reachable
@@ -53,7 +55,7 @@ export async function openingDueFor(tx: Tx, businessId: number, c: { id: number;
 }
 
 export const settleSchema = z.object({
-  contactId: z.coerce.number().int(), direction: z.enum(["in", "out"]), amount: z.coerce.number().positive("Amount must be > 0"),
+  contactId: z.coerce.number().int(), direction: z.enum(["in", "out"]), amount: moneyAmount("Amount must be > 0"),
   paymentMethodId: z.coerce.number().int(), accountId: optInt, paidAt: z.string().min(1),
   referenceNo: z.string().trim().nullable().default(null), note: z.string().trim().nullable().default(null),
   allocations: z.array(z.object({ documentId: z.coerce.number().int(), amount: z.coerce.number().min(0) })).nullable().default(null),
@@ -100,7 +102,9 @@ export async function settleContactTx(tx: Tx, session: Session, input: SettleInp
   if (!input.advanceOnly) takeOpening();
   await assertOpenPeriod(tx, bid, atLocalDate(input.paidAt, session.business!.timeZone));
   await assertAccountsMine(tx, session, [input.accountId]);
-  const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: session.user.defaultLocationId ?? null, contactId: c.id, direction: input.direction, paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? m?.defaultAccountId ?? null, amount: String(input.amount), openingAmount: opening.toFixed(4), paidAt: atLocalDate(input.paidAt, session.business!.timeZone), referenceNo: input.referenceNo, note: input.note, laneId: stamp?.laneId ?? null, tripId: stamp?.tripId ?? null, createdBy: session.user.id }).returning({ id: s.payments.id });
+  // cash taken at the counter lands in the cashier's open register, so its close expects it (not a phantom "excess")
+  const reg = await openRegisterFor(tx, session.user.id);
+  const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: session.user.defaultLocationId ?? null, contactId: c.id, direction: input.direction, paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? m?.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null, amount: String(input.amount), openingAmount: opening.toFixed(4), paidAt: atLocalDate(input.paidAt, session.business!.timeZone), referenceNo: input.referenceNo, note: input.note, laneId: stamp?.laneId ?? null, tripId: stamp?.tripId ?? null, createdBy: session.user.id }).returning({ id: s.payments.id });
   for (const a of allocs) { await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: a.documentId, amount: a.amount }); await refreshPaid(tx, a.documentId); }
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "payment", entityId: p!.id, action: "created", changes: { contact: c.id, direction: input.direction, amount: input.amount, openingFirst, opening: opening.toFixed(2), allocated: allocs.length, unallocated: remaining.toFixed(2) } });
   // ZATCA Phase 2: what a customer paid beyond their bills is an advance — its advance tax invoice (docs/36 B2)
@@ -136,11 +140,11 @@ export async function heldForContact(tx: Tx, businessId: number, contactId: numb
 /** One method on the payment sheet (a split has several). */
 export const payLineSchema = z.object({
   paymentMethodId: z.coerce.number().int(), accountId: optInt,
-  amount: z.coerce.number().positive("Amount must be > 0"), referenceNo: z.string().trim().nullable().default(null),
+  amount: moneyAmount("Amount must be > 0"), referenceNo: z.string().trim().nullable().default(null),
 });
 
 export const refundSchema = z.object({
-  contactId: z.coerce.number().int(), side: z.enum(["customer", "supplier"]), amount: z.coerce.number().positive("Amount must be > 0"),
+  contactId: z.coerce.number().int(), side: z.enum(["customer", "supplier"]), amount: moneyAmount("Amount must be > 0"),
   paymentMethodId: z.coerce.number().int(), accountId: optInt, paidAt: z.string().min(1),
   referenceNo: z.string().trim().nullable().default(null), note: z.string().trim().max(200).nullable().default(null),
   /** Refund this credit / debit note first (a money-only return paid out at once). */
@@ -155,7 +159,9 @@ export type RefundInput = z.infer<typeof refundSchema>;
  */
 export async function refundContactTx(tx: Tx, session: Session, input: RefundInput) {
   const bid = session.business!.id;
-  const c = await tx.query.contacts.findFirst({ where: and(eq(s.contacts.id, input.contactId), eq(s.contacts.businessId, bid)) });
+  if (input.side === "customer") assertRefundCap(session, input.amount);
+  // lock the contact first (as walletContact does): two refunds at once must not both pass the "held" check below
+  const [c] = await tx.select().from(s.contacts).where(and(eq(s.contacts.id, input.contactId), eq(s.contacts.businessId, bid))).for("update");
   if (!c) throw new AppError("Contact not found");
   if (c.kind !== "both" && c.kind !== input.side) throw new AppError(`This contact is not a ${input.side}`);
   // money locked for investments is held for them but cannot be handed back (modules/investments.md)
@@ -194,7 +200,7 @@ export async function refundContactTx(tx: Tx, session: Session, input: RefundInp
 }
 
 export const moneyReturnSchema = z.object({
-  contactId: z.coerce.number().int(), side: z.enum(["customer", "supplier"]), amount: z.coerce.number().positive("Amount must be > 0"),
+  contactId: z.coerce.number().int(), side: z.enum(["customer", "supplier"]), amount: moneyAmount("Amount must be > 0"),
   docDate: z.string().min(1), note: z.string().trim().min(1, "Say what it is for").max(300),
   /** Hand the money over straight away (otherwise it stays as their credit, set against the next bill / refunded later).
    *  One line per method from the payment sheet; less than the full amount is fine — the rest stays as their credit. */

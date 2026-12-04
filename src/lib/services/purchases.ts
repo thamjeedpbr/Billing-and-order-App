@@ -17,9 +17,10 @@ import { createPurchaseReturnTx, purchaseReturnSchema } from "./return-post";
 import { parseSerialList } from "@/lib/serials";
 import { variationPickQuery } from "./variation-pick";
 import { resolveLineScan, type LineScan } from "./line-scan";
-import { assertSupplierBill, buildPurchase, createPurchaseTx, headerSchema, inMyLocations, payPurchaseTx, receivePurchaseTx, receiveSchema, type SavedPurchase } from "./purchase-post";
+import { assertSupplierBill, buildPurchase, createPurchaseTx, headerSchema, inMyLocations, payPurchaseTx, rebillPurchase, receivePurchaseTx, receiveSchema, type SavedPurchase } from "./purchase-post";
 import { logEvent } from "@/lib/db/log";
 import { spendWalletOnOpenBillsTx } from "./wallet-settle";
+import { moneyAmount } from "@/lib/money-input";
 
 /**
  * modules/purchases.md — ONE purchase document: ordered → (partially_received) → received; cancelled.
@@ -59,11 +60,11 @@ export const createPurchase = action({
   schema: headerSchema.extend(payOnSave), permission: "purchase.create",
   run: async ({ payAmount, paymentMethodId, payAccountId, payReferenceNo, invest, ...input }, session): Promise<SavedPurchase> => {
     if (input.receiveNow && !can(session, "purchase.receive")) throw new AppError("You are not allowed to bring stock in. Choose \"Not yet, it is coming\" and ask someone who can receive it.");
-    if (payAmount > 0 && !can(session, "purchase.add_payment")) throw new AppError("You are not allowed to pay suppliers. Choose Pay later.");
+    if (payAmount > 0 && !(can(session, "purchase.add_payment") && can(session, "payment.pay_supplier"))) throw new AppError("You are not allowed to pay suppliers. Choose Pay later.");
     if (payAmount > 0 && !paymentMethodId) throw new AppError("Pick how it was paid", "paymentMethodId");
     if (invest) {
       // the module, the investments right and paying suppliers (the deal pays the supplier) — the same rule as on a saved purchase
-      if (!can(session, "investments.invest") || !can(session, "purchase.add_payment")) throw new AppError("You are not allowed to pay with investors' money. Choose another way of paying.");
+      if (!can(session, "investments.invest") || !(can(session, "purchase.add_payment") && can(session, "payment.pay_supplier"))) throw new AppError("You are not allowed to pay with investors' money. Choose another way of paying.");
       if (payAmount > 0) throw new AppError("Pay either with investors' money or now — the rest of an investors' payment is set in the same step.");
     }
     const db = await getDb();
@@ -144,6 +145,7 @@ export const changePurchaseStatus = action({
         if (!can(session, "purchase.revert_receipt")) throw new AppError("You need permission: purchase.revert_receipt");
         await reverseDocumentStock(tx, id, { businessId: bid, createdBy: session.user.id });
         await tx.update(s.documentLines).set({ quantityReceived: null }).where(eq(s.documentLines.documentId, id));
+        await rebillPurchase(tx, id, "ordered"); // back to the ordered quantities and totals (H1)
       }
       if (to === "cancelled" && new Decimal(doc.paidTotal).gt(0)) throw new AppError("Remove the payments before cancelling");
       // the first receipt moved doc_date to the receipt date (receivePurchaseTx); undoing it puts the order date back
@@ -159,7 +161,7 @@ export const changePurchaseStatus = action({
 
 // ---------- supplier payment against this purchase ----------
 const optInt = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable());
-const PAY_LINE = { amount: z.coerce.number().positive("Amount must be > 0"), paymentMethodId: z.coerce.number().int(), accountId: optInt, referenceNo: z.string().trim().nullable().default(null) };
+const PAY_LINE = { amount: moneyAmount("Amount must be > 0"), paymentMethodId: z.coerce.number().int(), accountId: optInt, referenceNo: z.string().trim().nullable().default(null) };
 
 export const addPurchasePayment = action({
   schema: z.object({ id: z.coerce.number().int(), ...PAY_LINE, paidAt: z.string().min(1), note: z.string().trim().nullable().default(null) }),
@@ -217,7 +219,7 @@ export const payOpenPurchasesFromWallet = action({
 /** A supplier's wallet (money we paid them ahead) for the pay sheet. */
 export async function supplierWallet(contactId: number): Promise<string> {
   const session = await getSession();
-  if (!session?.business || !(can(session, "purchase.add_payment") || can(session, "purchase.create"))) return "0";
+  if (!session?.business || !((can(session, "purchase.add_payment") && can(session, "payment.pay_supplier")) || can(session, "purchase.create"))) return "0";
   const db = await getDb();
   const [c] = await db.select({ id: s.contacts.id }).from(s.contacts).where(and(eq(s.contacts.id, Number(contactId)), eq(s.contacts.businessId, session.business.id)));
   if (!c) return "0";
@@ -225,8 +227,8 @@ export async function supplierWallet(contactId: number): Promise<string> {
 }
 
 export const deletePayment = action({
-  schema: z.object({ paymentId: z.coerce.number().int() }), permission: "purchase.delete_payment",
-  run: async ({ paymentId }, session) => {
+  schema: z.object({ paymentId: z.coerce.number().int(), reason: z.string().trim().min(3, "Say why it is removed").max(300) }), permission: "purchase.delete_payment",
+  run: async ({ paymentId, reason }, session) => {
     const db = await getDb(); const bid = session.business!.id;
     return db.transaction(async (tx) => {
       const p = await tx.query.payments.findFirst({ where: and(eq(s.payments.id, paymentId), eq(s.payments.businessId, bid), isNull(s.payments.deletedAt)) });
@@ -253,13 +255,13 @@ export const deletePayment = action({
         await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.paymentId, paymentId));
         for (const d of fromWallet) await tx.execute(sql`update documents set meta = jsonb_set(meta, '{walletPaid}', coalesce((select jsonb_agg(e) from jsonb_array_elements(meta->'walletPaid') e where (e->>'paymentId')::bigint <> ${paymentId}), '[]'::jsonb)) where id = ${d}`);
         for (const a of allocs) { await refreshPaid(tx, a.documentId); revalidatePath(`/purchases/${a.documentId}`); }
-        await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "payment", entityId: paymentId, action: "back_to_wallet", changes: { purchases: allocs.map((a) => a.documentId) } });
+        await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "payment", entityId: paymentId, action: "back_to_wallet", changes: { purchases: allocs.map((a) => a.documentId), reason } });
         return { ok: true, backToWallet: true };
       }
       await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.paymentId, paymentId));
       await tx.update(s.payments).set({ deletedAt: new Date() }).where(eq(s.payments.id, paymentId));
       for (const a of allocs) { await refreshPaid(tx, a.documentId); revalidatePath(`/purchases/${a.documentId}`); }
-      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "payment", entityId: paymentId, action: "deleted" });
+      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "payment", entityId: paymentId, action: "deleted", changes: { reason, amount: p.amount } });
       return { ok: true, backToWallet: false };
     });
   },

@@ -46,7 +46,9 @@ export function MoneyWindow({ initialTab, initialParty = null, methods, accounts
 }) {
   const tz = useTimeZone();
   const router = useRouter();
-  const { ask, confirmDialog } = useConfirm();
+  const { ask, askReason, confirmDialog } = useConfirm();
+  // one key per voucher being typed (review M2): a double click or a retry after a lost answer posts it once
+  const clientKey = useRef(crypto.randomUUID());
   const [tab, setTab] = useState<Dir>(initialTab);
   const [date, setDate] = useState(today);
   const [locationId, setLocationId] = useState(String(defaultLocationId ?? locations[0]?.id ?? ""));
@@ -167,7 +169,7 @@ export function MoneyWindow({ initialTab, initialParty = null, methods, accounts
     }
     setSaving(true);
     const res = await postMoneyVoucher({
-      direction: tab, date, locationId, note: note || null,
+      direction: tab, date, locationId, note: note || null, clientKey: clientKey.current,
       rows: live.map((r) => { const [m, a] = r.via.split(":"); return { partyKind: r.party!.kind, partyId: r.party!.id, mode: r.mode, amount: r.amount, paymentMethodId: m, accountId: a || null, referenceNo: r.ref || null, narration: r.narration || null }; }),
     });
     setSaving(false);
@@ -180,14 +182,16 @@ export function MoneyWindow({ initialTab, initialParty = null, methods, accounts
       return;
     }
     try { localStorage.setItem(`money.via.${tab}`, live.at(-1)!.via); } catch { /* ignore */ }
+    clientKey.current = crypto.randomUUID();
     toast(`${res.data.docNo} saved · ${fmt(res.data.total, sym)}`);
     setRows([blank(defaultVia(tab))]); setSnaps({}); setNote(""); setFocusRow(0);
     refreshEntries(); router.refresh(); grid.focusCell(0, 0);
   };
 
   const cancelVoucher = async (id: number, docNo: string) => {
-    if (!(await ask({ title: `Cancel ${docNo}?`, message: "Every entry on this voucher is reversed: bills it paid reopen and expenses it created are cancelled.", confirmLabel: "Cancel voucher" }))) return;
-    const res = await cancelMoneyVoucher({ id });
+    const reason = await askReason({ title: `Cancel ${docNo}?`, message: "Every entry on this voucher is reversed: bills it paid reopen and expenses it created are cancelled.", confirmLabel: "Cancel voucher", reasonLabel: "Why is it cancelled?" });
+    if (reason == null) return;
+    const res = await cancelMoneyVoucher({ id, reason });
     if (!res.ok) { toast(res.error.message, "error"); return; }
     toast(`${docNo} cancelled`); setSnaps({}); refreshEntries(); router.refresh();
   };

@@ -542,7 +542,7 @@ Open for the user: (a) is "Quikpair's provider" the default for new UAE companie
 |---|---|
 | Control tables `einv_providers`, `einv_accounts`, `einv_assignments`, `einv_usage` (migration 0078; in `CONTROL_ONLY`) | `lib/db/schema/einvoice.ts` |
 | Catalogue of the Ministry's 91 + a practice provider, seeded into `einv_providers` the first time the screens open; "Update from Ministry list" adds missing names, never overwrites | `lib/uae/provider-catalogue.ts` |
-| Adapters: `generic` (the configurable REST connector, set-up kept as data on the provider row, keys on the account), `sandbox` (practice provider: no network, correct bill = delivered). A-Cube / Qvalia / Wafeq / Flick adapters are named but **not built** — an account on one refuses with a plain message | `lib/uae/providers.ts` |
+| Adapters: `generic` (the configurable REST connector, set-up kept as data on the provider row, keys on the account), `sandbox` (practice provider: no network, correct bill = delivered), `acube` and `qvalia` (built in, §12.5). Wafeq / Flick adapters are named but **not built** — an account on one refuses with a plain message | `lib/uae/providers.ts`, `lib/uae/adapters/*` |
 | Routing: Super admin's choice wins; a company with no choice keeps its Settings set-up (`settings.uae.asp`). The account a bill went through is kept in `meta.pintAe.accountId`, so status checks go there after a switch. Sign-in refusals mark the account "failing" | `services/uae-einv.ts`, `services/asp.ts` |
 | Super admin › E-invoicing (UAE): Companies / Our provider accounts (add, edit, test, switch off) / Provider list (filter, edit set-up by form, add, update from Ministry list) | `app/(admin)/admin/einvoicing`, `components/admin/EinvoicingAdmin.tsx`, `services/uae-einv-admin.ts` |
 | Business › E-invoicing (UAE) tab (UAE only): the three cards, our account / its own provider + keys or "the company enters them", lock, billing, Peppol ID, registration, revenue group, auto-send, test | `components/admin/EinvoicingTab.tsx` |
@@ -551,9 +551,69 @@ Open for the user: (a) is "Quikpair's provider" the default for new UAE companie
 | Tests | `tests/uae-providers.test.ts`, `tests/uae-einv-admin-db.test.ts`, `tests/uae-asp-db.test.ts` (routing, practice, own provider, switch, failing sign-in) |
 
 Not built yet (next): the webhook route `/api/uae-einv/hook/<public_id>`, the login → token / JSON-template upgrade of the
-generic connector, the A-Cube and Qvalia adapters (need their sandboxes), creating the company at the provider and
+generic connector, creating the company at the provider and
 Peppol registration by API, nightly `einv_usage` counts and billing, the business-DB `uae_einv_*` tables (bill status
 still lives in `documents.meta.pintAe`), and new permission keys (the company card uses `settings.business`).
+
+### 12.5 A-Cube and Qvalia adapters (2026-12-04, branch `claude/uae-acube-qvalia`)
+
+| Part | Where |
+|---|---|
+| **A-Cube** (#61): login `POST common.api.acubeapi.com/login {email, password, environment}` → 24 h JWT, kept sealed on the account row (`access_token_sealed`, `token_expires_at`) and reused until 5 min before it ends; a 401 signs in once more. Bills `POST /invoices`, credit notes `POST /credit-notes` (raw PINT AE XML), status `GET /invoices/{uuid}` — processed → sent, delivered / accepted → delivered, rejected → rejected. Test = `GET /legal-entities`. Hosts `ae-sandbox.api.acubeapi.com` / `ae.api.acubeapi.com`. Account fields: login email (username) + password (secret) | `lib/uae/adapters/acube.ts`, `adapters/token.ts` |
+| **Qvalia** (#62): `Authorization: <api key>`; direct `POST /transaction/{reg}/invoices/outgoing` or, on a **partner account**, `/partner/{partnerReg}/transaction/{childReg}/…` — the child is the company's "Company at the provider" (`providerCompanyRef`). `Idempotency-Key` from bill number + file hash; 409 = already there; 422 = refused. Status `GET …/action/invoice/outgoing/status/{id}`. Test = `POST /token/{reg}`. Hosts `api-test.qvalia.com` / `api.qvalia.com`. Account fields: account (or partner) number + API key | `lib/uae/adapters/qvalia.ts` |
+| Catalogue rows for A-Cube and Qvalia are upgraded to "Built in" on the next screen open (only rows still generic / unchecked — a hand edit is kept). Saving an account clears its kept token | `services/uae-einv-admin.ts` (`ensureCatalogue`, `saveAccount`) |
+| **How to connect** panel (folded) under the account form, the company's own-provider keys and the company Settings card: plans + price note, sign-up link, docs, what to type, steps; "one account for many companies" note on Super admin | `lib/uae/adapters/guides.ts`, `components/einv/ConnectGuide.tsx` |
+| Tests with a fake provider (no network) | `tests/uae-adapters.test.ts`, `tests/uae-providers.test.ts` |
+
+To check in each sandbox before the first live bill (not confirmed from the public docs): A-Cube — the sandbox login host
+(`common.api…` vs `common-sandbox.api…`), the error body shape and that `Content-Type: application/xml` is what
+`/invoices` wants; Qvalia — the credit-note path (`/creditnotes/outgoing`), the status words, and whether the invoice
+status path also answers for credit notes. Webhooks for both are still to do (status comes by the 15-minute poll).
+
+### 12.6 Charges per company on Quikpair's provider (2026-12-04, branch `claude/uae-einv-charges`)
+
+Asked 2026-12-04: not part of the plans — Super admin sets it per company, only when the company uses **Quikpair's
+provider** (we buy one provider plan and split it). A company on its own provider pays that provider; we charge nothing.
+Mock-up: `docs/mockups/uae-einv-charges.html`.
+
+| Part | Where |
+|---|---|
+| Terms on `einv_assignments`: `billing` (included = bills included, extras charged · per_bill = every bill · none), `bills_included`, `bills_per` (month / year), `price_per_bill` (AED per extra bill), `over_limit` (charge = keep sending · hold = stop until bills are added), `warn_pct`. Migration 0080 | `lib/db/schema/einvoice.ts` |
+| `einv_payments` (control only): a pack of bills added to a period (bills > 0, paid with it) or a payment for extras (bills = 0) | same, `drizzle/0080_uae_einv_charges.sql` |
+| Counting: each bill the provider takes adds 1 to `einv_usage.sent` for its month (business time zone); refused bills go to `refused` and are free. Counted on every account route, charged only on Quikpair's | `services/asp.ts` (`aspSendJob`), `services/uae-einv-charges.ts` (`recordUsage`) |
+| Rules: allowed = included + added; extras = sent − allowed at the price (decimal.js, rounded once on the total); due = extras − paid for extras; warn at `warn_pct`; on hold a bill past the limit is kept as `meta.pintAe.status = "waiting"` and queued again when bills are added or the terms change | `lib/uae/charges.ts`, `releaseWaitingBills` in `services/asp.ts` |
+| Super admin › Business › E-invoicing (UAE): "Charges for e-invoices" box (saved with the tab), then the period's tiles, bar, statement by period, **Add bills** and **Record payment** | `components/admin/EinvoicingTab.tsx`, `components/admin/EinvChargesPanel.tsx`, `services/uae-einv-admin.ts` (`adminEinvAddBills`, `adminEinvRecordPayment`) |
+| Company Settings › UAE VAT & e-invoicing card: "Your e-invoices" bar and notice at the warn level, when used up, and when bills are waiting | `app/(app)/settings/uae/ProviderCard.tsx`, `components/einv/EinvUsage.tsx` |
+| Tests | `tests/uae-charges.test.ts`, `tests/uae-asp-db.test.ts` (count → hold → add bills → sent) |
+
+Limits of this first cut: the statement uses today's price and included bills for past periods; on hold, two bills sent
+at the same moment can both pass the last free slot; bills added count in the current period only; payments live in
+`einv_payments`, not with plan payments (Payments tab); no invoice to the company is made — Super admin collects and
+records it. Received bills are not counted yet (inbound not built).
+
+What a bill costs us (2026-12-04, §6.7): Qvalia partner €50 / month + €0.06 a message ≈ AED 0.26–0.70 a bill depending on
+volume (the only public reseller price); market AED 0.15–2 a bill; providers must give each business 100 free a year.
+
+### 12.7 Which customers get an e-invoice (2026-12-04, branch `claude/uae-einv-scope`) — U-C3 and U-C15 built
+
+| Customer | E-invoice | Peppol address |
+|---|---|---|
+| Walk-in customer, or a person (no TRN) | not sent — B2C is out of scope | — |
+| Anyone with a valid TRN (a business, or a person who is a sole trader) | sent, 380 / 381 | `0235:<first 10 digits of the TRN>` |
+| A business **not VAT-registered** (no TRN) | sent, reported to the FTA only | `0235:9900000098` |
+| A **business abroad** (VAT registration "Abroad (export)") | sent, exports flag | `0235:9900000099` |
+| A person abroad | not sent (B2C) | — |
+| "In our own VAT tax group" ticked | not sent until 31 Dec 2028 | — |
+
+- One rule for queueing, the XML, the sale page and the Settings counts: `einvScope()` in `lib/uae/scope.ts`.
+- Customer form, UAE only: **A person / A business** up front on the main card; for a business, *VAT registration*
+  (VAT-registered / Not VAT-registered / Abroad) and the **TRN — required for a VAT-registered business**, 15 digits
+  starting 100 (`uaeTaxProblem`, checked in the service). A new business starts as VAT-registered; a TRN on a contact
+  marked "not registered" makes it registered. A live line says whether the customer gets an e-invoice.
+- Migration 0081: `contacts.einv_excluded` (same VAT tax group).
+- Not yet: a buyer's own TIN when it has no TRN (always the predefined `9900000098` for now), and a foreign buyer's own
+  Peppol ID (always `9900000099`).
+- Tests: `tests/uae-scope.test.ts`, `tests/uae-asp-db.test.ts`.
 
 ## 10. Sources (accessed 2026-12-04 unless noted)
 

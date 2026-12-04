@@ -6,13 +6,17 @@
  * - generic: the configurable REST connector; the provider's set-up (addresses, sign-in, paths, status words) is data
  *   in `einv_providers.generic_config`, the account adds its own values (user name, header) and its sealed secret.
  * - sandbox: the practice provider — nothing leaves the app, every well-formed PINT AE bill is "delivered".
- * - acube / qvalia / wafeq / flick: built-in adapters, not written yet (they need the provider's sandbox): an account on
- *   one of them refuses to send with a plain message instead of guessing an API.
+ * - acube / qvalia: built-in adapters (lib/uae/adapters/*) — the account holds only the sign-in (A-Cube: email +
+ *   password; Qvalia: account or partner number + API key), the addresses are in the code.
+ * - wafeq / flick: named, not written yet — an account on one of them refuses to send with a plain message.
  *
  * Pure apart from the `fetch` handed in — tests/uae-providers.test.ts.
  */
 import { ASP_DEFAULTS, aspConfigProblems, genericConnector, type AspAuthType, type AspBody, type AspConfig, type AspConnector } from "./asp";
 import { PINT_AE_CUSTOMIZATION } from "./pint-ae";
+import { acubeConnector } from "./adapters/acube";
+import { qvaliaConnector } from "./adapters/qvalia";
+import type { TokenStore } from "./adapters/token";
 
 export const EINV_SUPPORT = ["built_in", "setup", "not_supported", "unchecked", "test"] as const;
 export type EinvSupport = (typeof EINV_SUPPORT)[number];
@@ -25,7 +29,7 @@ export const EINV_ADAPTER_LABEL: Record<EinvAdapter, string> = {
   generic: "Set up by form (generic)", sandbox: "Practice (no network)", acube: "A-Cube adapter", qvalia: "Qvalia adapter", wafeq: "Wafeq adapter", flick: "Flick adapter",
 };
 /** Adapters whose code exists today. */
-export const EINV_ADAPTERS_READY: readonly EinvAdapter[] = ["generic", "sandbox"];
+export const EINV_ADAPTERS_READY: readonly EinvAdapter[] = ["generic", "sandbox", "acube", "qvalia"];
 
 export const EINV_MODES = ["quikpair", "own", "off"] as const;
 export type EinvMode = (typeof EINV_MODES)[number];
@@ -71,6 +75,8 @@ export function genericConfigOf(p: ProviderRow, a: AccountRow): AspConfig {
 /** The fields an account on this provider needs, in words (for the account form and the company's Settings card). */
 export function accountFields(p: ProviderRow): Array<{ key: "secret" | "username" | "apiKeyHeader" | "participantId"; label: string; secret?: boolean }> {
   if (p.adapter === "sandbox") return [];
+  if (p.adapter === "acube") return [{ key: "username", label: "A-Cube login email" }, { key: "secret", label: "A-Cube password", secret: true }];
+  if (p.adapter === "qvalia") return [{ key: "username", label: "Qvalia account number (partner number on a partner account)" }, { key: "secret", label: "Qvalia API key", secret: true }];
   const g = (p.genericConfig ?? {}) as Record<string, unknown>;
   const auth = (g.authType as string) ?? "api_key";
   const out: ReturnType<typeof accountFields> = [];
@@ -86,6 +92,12 @@ export function connectionProblems(p: ProviderRow, a: AccountRow, hasSecret: boo
   if (p.support === "not_supported") return [`${p.name} can't be used with Quikpair (it serves its own software only)`];
   if (p.adapter === "sandbox") return [];
   if (!EINV_ADAPTERS_READY.includes(p.adapter as EinvAdapter)) return [`The ${EINV_ADAPTER_LABEL[p.adapter as EinvAdapter] ?? p.adapter} is not built yet — use "Set up by form" or the practice provider for now`];
+  if (p.adapter === "acube" || p.adapter === "qvalia") {
+    const out: string[] = [];
+    if (!str((a.settings ?? {}).username)) out.push(p.adapter === "acube" ? "The A-Cube login email" : "The Qvalia account number");
+    if (!hasSecret) out.push(p.adapter === "acube" ? "The A-Cube password" : "The Qvalia API key");
+    return out;
+  }
   const probs = aspConfigProblems(genericConfigOf(p, a), hasSecret).filter((x) => x !== "Choose your ASP");
   return probs.map((x) => x.replace("The ASP's API address", "The provider's API address (Super admin › Provider list)"));
 }
@@ -96,7 +108,7 @@ export function practiceConnector(): AspConnector {
     async send(doc) {
       const errors: string[] = [];
       if (!doc.xml.includes(PINT_AE_CUSTOMIZATION)) errors.push("Not a PINT AE file (CustomizationID missing)");
-      if (!/^100\d{12}$/.test(doc.buyerTrn)) errors.push("The buyer's TRN is not 15 digits starting 100");
+      if (doc.buyerTrn ? !/^100\d{12}$/.test(doc.buyerTrn) : !/^0235:\d{10}$/.test(doc.buyerEndpoint ?? "")) errors.push(doc.buyerTrn ? "The buyer's TRN is not 15 digits starting 100" : "The buyer has no TRN and no Peppol address");
       if (errors.length) return { state: "rejected", http: 422, aspId: null, status: "refused", errors };
       return { state: "delivered", http: 200, aspId: `PRACTICE-${doc.docNo}`, status: "delivered (practice)", errors: [] };
     },
@@ -107,14 +119,24 @@ export function practiceConnector(): AspConnector {
 
 type Fetch = Parameters<typeof genericConnector>[2];
 
-/** The connector for one provider + account. `secret` is the account's opened secret ("" when none). */
-export function connectorOf(p: ProviderRow, a: AccountRow, secret: string, f: Fetch): AspConnector {
+/** What a connector may need beyond the account: the company's own id at the provider, and where to keep a sign-in token. */
+export type ConnectorExtras = { companyRef?: string | null; tokens?: TokenStore };
+
+/**
+ * The connector for one provider + account. `secret` is the account's opened secret ("" when none).
+ * Qvalia: with a `companyRef` (the company's child account at Qvalia) the account is used as a partner account.
+ */
+export function connectorOf(p: ProviderRow, a: AccountRow, secret: string, f: Fetch, x: ConnectorExtras = {}): AspConnector {
   if (p.adapter === "sandbox") return practiceConnector();
   const problems = connectionProblems(p, a, !!secret);
   if (problems.length) {
     const no = { state: "rejected" as const, http: 0, aspId: null, status: null, errors: problems };
     return { async send() { return no; }, async status() { return no; }, async test() { return { ok: false, message: problems.join(" · ") }; } };
   }
+  const s = (a.settings ?? {}) as Record<string, unknown>;
+  const env = a.env === "live" ? "live" as const : "test" as const;
+  if (p.adapter === "acube") return acubeConnector({ env, email: str(s.username) ?? "", password: secret, baseUrl: str(s.baseUrl) }, f, x.tokens);
+  if (p.adapter === "qvalia") return qvaliaConnector({ env, apiKey: secret, regNo: str(s.username) ?? "", childRegNo: x.companyRef ?? null, partner: !!x.companyRef, baseUrl: str(s.baseUrl) }, f);
   return genericConnector(genericConfigOf(p, a), secret, f);
 }
 

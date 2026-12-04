@@ -11,6 +11,7 @@ import Decimal from "decimal.js";
 import * as schema from "../src/lib/db/schema";
 import { PERMISSIONS } from "../src/lib/auth/permissions";
 import { describeLedgers, ledgerBalances } from "../src/lib/services/gl";
+import { documentTotalsDrift } from "../src/lib/services/doc-check";
 import type { Session } from "../src/lib/auth/session";
 
 async function main() {
@@ -88,6 +89,11 @@ async function main() {
       (l.dr_key ~ '^ledger:' and not exists (select 1 from ledgers x where 'ledger:' || x.id = l.dr_key and x.deleted_at is null))
    or (l.cr_key ~ '^ledger:' and not exists (select 1 from ledgers x where 'ledger:' || x.id = l.cr_key and x.deleted_at is null)))`);
   console.log(`Journal rows on deleted ledgers: ${orph?.n}`);
+
+  // bills whose header doesn't add up: grand total, tax breakup, lines (review M8)
+  const docDrift = await documentTotalsDrift(db as never, business.id);
+  console.log(`Bills that don't add up: ${docDrift.length}`);
+  for (const r of docDrift.slice(0, 50)) console.log(`  #${r.id} ${r.type} ${r.doc_no ?? ""} ${r.check}: stored ${r.stored} expected ${r.expected}`);
   await client.end();
 }
 main().catch((e) => { console.error(e); process.exit(1); });

@@ -190,7 +190,9 @@ run("used phones round 2", () => {
       expect(batches.map((x) => [Number(x.id), x.status, Number(x.rem)])).toEqual([[other.serialId, "in_stock", 1], [b.serialId, "sold", 0]]);
       const [cn] = await tx.execute<{ status: string }>(sql`select status from documents where id = ${r.returnId}`);
       expect(cn!.status).toBe("cancelled");
-      const [refund] = await tx.execute<{ n: number }>(sql`select count(*)::int as n from payments where is_refund and deleted_at is null and contact_id = ${cust}`);
+      // the refund is handed back by a reversal (the original refund row stays, as it was paid)
+      const [refund] = await tx.execute<{ n: number }>(sql`select count(*)::int as n from payments p where p.is_refund and p.deleted_at is null and p.contact_id = ${cust}
+        and not exists (select 1 from payments r where r.refund_of_payment_id = p.id and r.deleted_at is null and r.amount = p.amount)`);
       expect(refund!.n).toBe(0);
       const [bill] = await tx.execute<{ paid_total: string; grand_total: string }>(sql`select paid_total::text, grand_total::text from documents where id = ${inv.id}`);
       expect(Number(bill!.paid_total)).toBe(12000);

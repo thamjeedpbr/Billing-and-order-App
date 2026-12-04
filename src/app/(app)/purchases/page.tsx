@@ -97,9 +97,9 @@ async function Kpis({ session, link }: { session: Session; link: (p: Record<stri
   );
 }
 async function Grid({ session, params, sort, sortLink, filtered }: { session: Session; params: Parameters<typeof listPurchases>[1]; sort: string; sortLink: string; filtered: boolean }) {
-  const [list, payment] = await Promise.all([listPurchases(session, { ...params, page: 1, pageSize: PAGE_SIZE }), can(session, "purchase.add_payment") ? paymentOptions(session) : undefined]);
+  const [list, payment] = await Promise.all([listPurchases(session, { ...params, page: 1, pageSize: PAGE_SIZE }), (can(session, "purchase.add_payment") && can(session, "payment.pay_supplier")) ? paymentOptions(session) : undefined]);
   return <PurchaseTable initial={list} loadMore={purchasesPage.bind(null, params)} sort={sort} sortLink={sortLink} sym={session.business!.currencySymbol} payment={payment}
-    can={{ edit: can(session, "purchase.update"), pay: can(session, "purchase.add_payment"), receive: can(session, "purchase.receive"), ret: can(session, "purchase.return.create"), cancel: can(session, "purchase.delete") && can(session, "purchase.update_status") }}
+    can={{ edit: can(session, "purchase.update"), pay: (can(session, "purchase.add_payment") && can(session, "payment.pay_supplier")), receive: can(session, "purchase.receive"), ret: can(session, "purchase.return.create"), cancel: can(session, "purchase.delete") && can(session, "purchase.update_status") }}
     empty={<EmptyState title={filtered ? "Nothing matches" : "No purchases yet"} hint={filtered ? "Try another date or clear the search." : "Use Buy stock when something comes from a supplier. The stock and what you owe are worked out for you."}
       action={can(session, "purchase.create") && !filtered ? <LinkButton href="/purchases/new" variant="primary">Buy stock</LinkButton> : undefined} />} />;
 }

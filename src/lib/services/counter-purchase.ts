@@ -104,7 +104,7 @@ export const counterPurchase = action({
   schema, permission: "purchase.create",
   run: async (input, session) => {
     if (!can(session, "purchase.receive")) throw new AppError("You need permission: purchase.receive");
-    if (input.paymentMethodId != null && !can(session, "purchase.add_payment")) throw new AppError("You need permission: purchase.add_payment");
+    if (input.paymentMethodId != null && !(can(session, "purchase.add_payment") && can(session, "payment.pay_supplier"))) throw new AppError("You need permission: purchase.add_payment");
     const db = await getDb();
     const today = localDate(session.business!.timeZone ?? "Asia/Kolkata");
     const res = await db.transaction((tx) => quickPurchaseTx(tx, session, { ...input, docDate: today }));

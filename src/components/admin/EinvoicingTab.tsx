@@ -4,7 +4,9 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Alert, Button, Checkbox, Field, Input, Select } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
+import { ConnectGuide } from "@/components/einv/ConnectGuide";
 import { Box, Pill } from "@/components/admin/ui";
+import { EinvChargesPanel } from "@/components/admin/EinvChargesPanel";
 import { fmtDateTime } from "@/lib/format";
 import { EINV_SUPPORT_LABEL, type EinvMode, type EinvSupport } from "@/lib/uae/providers";
 import { adminAssignEinv, adminTestEinvForBusiness, type adminEinvBusinessView } from "@/lib/services/uae-einv-admin";
@@ -50,6 +52,8 @@ export function EinvoicingTab({ v, timeZone }: { v: View; timeZone: string }) {
   const [providerId, setProviderId] = useState<string>(String(ownNow?.providerId ?? ""));
   const [keysBy, setKeysBy] = useState<"admin" | "company">((a?.keysBy as "admin" | "company" | undefined) ?? "admin");
   const [billing, setBilling] = useState(a?.billing ?? "included");
+  const [billsPer, setBillsPer] = useState<"month" | "year">((a?.billsPer as "month" | "year" | undefined) ?? "month");
+  const [overLimit, setOverLimit] = useState<"charge" | "hold">((a?.overLimit as "charge" | "hold" | undefined) ?? "charge");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<Record<string, string[]>>({});
   const provider = v.providers.find((p) => String(p.id) === providerId) ?? null;
@@ -62,7 +66,9 @@ export function EinvoicingTab({ v, timeZone }: { v: View; timeZone: string }) {
       accountId: mode === "quikpair" ? Number(accountId) || null : null,
       own: mode === "own" ? { providerId: Number(providerId), env: fd.get("env") === "test" ? "test" : "live", username: String(fd.get("username") ?? ""),
         apiKeyHeader: "", participantId: String(fd.get("ownParticipant") ?? ""), secret: String(fd.get("secret") ?? "") } : null,
-      keysBy, lockedByAdmin: fd.get("locked") === "on", billing, pricePerBill: String(fd.get("pricePerBill") ?? "") || null,
+      keysBy, lockedByAdmin: fd.get("locked") === "on", billing: billing as "included" | "per_bill" | "none", pricePerBill: String(fd.get("pricePerBill") ?? "").trim() || null,
+      billsIncluded: String(fd.get("billsIncluded") ?? "").trim() ? Number(fd.get("billsIncluded")) : null, billsPer, overLimit,
+      warnPct: Number(fd.get("warnPct") ?? 80) || 80,
       revenueGroup: (fd.get("revenueGroup") || null) as "large" | "small" | "government" | null,
       providerCompanyRef: String(fd.get("providerCompanyRef") ?? "") || null, participantId: String(fd.get("participantId") ?? "") || null,
       registration: fd.get("registration") as "none" | "pending_emaratax" | "registered", autoSend: fd.get("autoSend") === "on", receive: fd.get("receive") === "on",
@@ -81,6 +87,7 @@ export function EinvoicingTab({ v, timeZone }: { v: View; timeZone: string }) {
 
   const cur = v.current;
   return (
+    <>
     <form onSubmit={(e) => { e.preventDefault(); void save(new FormData(e.currentTarget)); }} className="flex flex-col gap-3.5">
       <Box title={<>Where e-invoices go {cur ? accountPill(cur.status) : null}</>} pad>
         <EinvModeCards mode={mode} onPick={setMode} />
@@ -131,6 +138,7 @@ export function EinvoicingTab({ v, timeZone }: { v: View; timeZone: string }) {
                   : f.key === "participantId" ? <Field key={f.key} label={f.label}><Input name="ownParticipant" defaultValue={sameProvider ? ownNow?.settings.participantId : ""} /></Field> : null)}
               </div>
             )}
+            {provider && <ConnectGuide adapter={provider.adapter} />}
             {keysBy === "company" && <p className="text-[12.5px] text-ink-soft">The company enters its keys in Settings › UAE VAT &amp; e-invoicing (unless locked below).</p>}
           </div>
         )}
@@ -151,14 +159,6 @@ export function EinvoicingTab({ v, timeZone }: { v: View; timeZone: string }) {
                 <option value="">—</option><option value="small">Below AED 50M — live 1 Jul 2027</option><option value="large">AED 50M or more — live 1 Jan 2027</option><option value="government">Government — live 1 Oct 2027</option>
               </Select>
             </Field>
-            {mode === "quikpair" && <>
-              <Field label="Billing">
-                <Select value={billing} onChange={(e) => setBilling(e.target.value)}>
-                  <option value="included">Included in plan</option><option value="per_bill">Per bill over the free 100 a year</option><option value="none">Not billed</option>
-                </Select>
-              </Field>
-              {billing === "per_bill" && <Field label="Price per bill (AED)" error={err.pricePerBill}><Input name="pricePerBill" inputMode="decimal" defaultValue={a?.pricePerBill ?? ""} placeholder="0.25" /></Field>}
-            </>}
           </div>
           <div className="mt-3 flex flex-col gap-1.5">
             <Checkbox name="locked" label={mode === "quikpair" ? "Lock — the company can't change the provider (it sees “Provided by Quikpair”)" : "Lock — the company can't change its provider or keys"} defaultChecked={a?.lockedByAdmin ?? mode === "quikpair"} />
@@ -171,11 +171,42 @@ export function EinvoicingTab({ v, timeZone }: { v: View; timeZone: string }) {
         </Box>
       )}
 
+      {mode === "quikpair" && (
+        <Box title="Charges for e-invoices" pad>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+            <Field label="Charges">
+              <Select value={billing} onChange={(e) => setBilling(e.target.value)}>
+                <option value="included">Bills included, extras charged</option><option value="per_bill">Charge every bill</option><option value="none">Not charged</option>
+              </Select>
+            </Field>
+            {billing === "included" && <Field label="Bills included" error={err.billsIncluded} hint="Blank = none included"><Input name="billsIncluded" inputMode="numeric" defaultValue={a?.billsIncluded ?? ""} placeholder="100" /></Field>}
+            {billing !== "none" && <>
+              <Field label="Per"><Select value={billsPer} onChange={(e) => setBillsPer(e.target.value as "month" | "year")}><option value="month">Month</option><option value="year">Year</option></Select></Field>
+              <Field label={billing === "per_bill" ? "Price per bill (AED)" : "Price per extra bill (AED)"} error={err.pricePerBill} hint="Blank = free"><Input name="pricePerBill" inputMode="decimal" defaultValue={a?.pricePerBill ?? ""} placeholder="0.50" /></Field>
+              <Field label="Warn the company at (%)" error={err.warnPct}><Input name="warnPct" inputMode="numeric" defaultValue={a?.warnPct ?? 80} /></Field>
+            </>}
+          </div>
+          {billing !== "none" && (
+            <fieldset className="mt-3 flex flex-col gap-1.5 text-[13px]">
+              <legend className="mb-1 text-[12.5px] text-ink-soft">When the {billing === "per_bill" ? "bills added" : "included bills"} are used up</legend>
+              <label className="flex items-start gap-2"><input type="radio" name="overLimit" checked={overLimit === "charge"} onChange={() => setOverLimit("charge")} className="mt-0.5" />
+                <span><b>Keep sending, charge each extra bill</b> — on the period&apos;s statement</span></label>
+              <label className="flex items-start gap-2"><input type="radio" name="overLimit" checked={overLimit === "hold"} onChange={() => setOverLimit("hold")} className="mt-0.5" />
+                <span><b>Stop sending until bills are added</b> — new bills wait and the company is told to ask for more. <span className="text-ink-soft">UAE law needs bills to businesses sent on time — use with care.</span></span></label>
+            </fieldset>
+          )}
+          <p className="mt-2 text-[12.5px] text-ink-soft">Counts only bills the provider took (refused ones are free). The law gives each company 100 free e-invoices a year at the provider — this is what Quikpair charges for its service.</p>
+        </Box>
+      )}
+      {mode === "own" && <p className="text-[12.5px] text-ink-soft">The company pays its own provider directly — Quikpair charges nothing for e-invoices.</p>}
+
       <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save"}</Button>
         {a?.accountId && a.mode !== "off" && <Button type="button" variant="secondary" disabled={busy} onClick={test}>Test connection</Button>}
         <Link href="/admin/einvoicing" className="ml-auto text-[13px] text-accent hover:underline">All UAE companies ›</Link>
       </div>
     </form>
+    {v.charges && a?.mode === "quikpair" && <EinvChargesPanel businessId={v.business.id} charges={v.charges} timeZone={timeZone} />}
+    </>
   );
 }

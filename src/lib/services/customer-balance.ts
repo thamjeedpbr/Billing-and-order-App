@@ -2,6 +2,7 @@ import "server-only";
 import { sql, type SQLWrapper } from "drizzle-orm";
 import Decimal from "decimal.js";
 import type { Tx } from "./stock";
+import { paymentOnSideSql } from "./contact-side";
 
 /**
  * A customer's account balance — the same figure as the closing balance of their statement (ledger.ts contactLedger):
@@ -13,12 +14,16 @@ import type { Tx } from "./stock";
  * against the opening balance counts (summing only unpaid invoices missed both).
  */
 export const customerBalanceSql = (contactId: SQLWrapper | number) => sql`(
-  coalesce((select case when c.opening_balance_type = 'receivable' then c.opening_balance else -c.opening_balance end from contacts c where c.id = ${contactId}), 0)
+  -- review M6: the statement's own rules for a contact that is both customer and supplier — an opening balance counts
+  -- here only when it is receivable, and only customer-side payments. (Money an investor keeps for investments stays in
+  -- this total — their total with us; the statement moves it out and spendableWallet keeps it from paying bills.)
+  coalesce((select case when c.opening_balance_type = 'receivable' then c.opening_balance when c.kind = 'both' then 0 else -c.opening_balance end from contacts c where c.id = ${contactId}), 0)
   + coalesce((select sum(case when d.type = 'sale' then d.grand_total else -d.grand_total end) from documents d
       where d.contact_id = ${contactId} and d.type in ('sale', 'sale_return') and d.status = 'final'), 0)
   - coalesce((select sum(case when p.direction = 'in' then p.amount else -p.amount end) from payments p
       where p.contact_id = ${contactId} and p.deleted_at is null and p.purpose <> 'deposit'
-        and not exists (select 1 from payment_allocations ea join documents ed on ed.id = ea.document_id where ea.payment_id = p.id and ed.type = 'expense')), 0)
+        and not exists (select 1 from payment_allocations ea join documents ed on ed.id = ea.document_id where ea.payment_id = p.id and ed.type = 'expense')
+        and (not exists (select 1 from contacts cb where cb.id = ${contactId} and cb.kind = 'both') or ${paymentOnSideSql("p", "customer")})), 0)
   -- a refundable deposit counts only the part set against a final bill (held money and its refund are not trade), as on the statement
   - coalesce((select sum(a.amount) from payments p join payment_allocations a on a.payment_id = p.id join documents d on d.id = a.document_id and d.status = 'final'
       where p.contact_id = ${contactId} and p.deleted_at is null and p.purpose = 'deposit' and p.direction = 'in' and not p.is_refund), 0)
