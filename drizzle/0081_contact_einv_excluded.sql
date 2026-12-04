@@ -1,0 +1,1 @@
+ALTER TABLE "contacts" ADD COLUMN "einv_excluded" boolean DEFAULT false NOT NULL;

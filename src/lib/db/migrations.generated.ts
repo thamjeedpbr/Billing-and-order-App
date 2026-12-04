@@ -1602,6 +1602,14 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "ALTER TABLE \"einv_assignments\" ADD COLUMN \"warn_pct\" integer DEFAULT 80 NOT NULL;",
    "CREATE INDEX \"einv_payments_business_idx\" ON \"einv_payments\" USING btree (\"business_id\",\"period\");"
   ]
+ },
+ {
+  "tag": "0081_contact_einv_excluded",
+  "when": 1796380942601,
+  "hash": "1b2d08656d506548875fdf3e46e217b29a11cd30f57b0233b2630cb36cf1b282",
+  "statements": [
+   "ALTER TABLE \"contacts\" ADD COLUMN \"einv_excluded\" boolean DEFAULT false NOT NULL;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

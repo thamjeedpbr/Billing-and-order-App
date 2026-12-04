@@ -16,6 +16,7 @@ import { normalizePhone } from "@/lib/phone";
 import { nextContactCode } from "./contact-code";
 import { logEvent } from "@/lib/db/log";
 import { taxWords } from "@/lib/tax-system";
+import { uaeGstType, uaeTaxProblem } from "@/lib/uae/scope";
 
 export type ContactRow = typeof s.contacts.$inferSelect;
 
@@ -37,7 +38,15 @@ function withPhones(input: ContactInput, business: Session["business"]): Contact
   if (!m.ok) throw new AppError(m.message, "mobile");
   const a = normalizePhone(input.alternateNumber, home, { label: "Alternate number" });
   if (!a.ok) throw new AppError(a.message, "alternateNumber");
-  return { ...input, mobile: m.value!, alternateNumber: a.value };
+  return withUaeTax({ ...input, mobile: m.value!, alternateNumber: a.value }, business);
+}
+
+/** UAE (docs/37 §1.4): a TRN is 15 digits starting 100; a VAT-registered business must give it. A TRN makes it registered. */
+function withUaeTax(input: ContactInput, business: Session["business"]): ContactInput {
+  if (!taxWords(business).uae) return input;
+  const p = uaeTaxProblem(input);
+  if (p) throw new AppError(p.message, p.field);
+  return { ...input, taxNumber: input.taxNumber ? input.taxNumber.replace(/\s|-/g, "") : input.taxNumber, gstType: uaeGstType(input) as ContactInput["gstType"] };
 }
 
 /** The digits a duplicate is matched on: the normalised number (old free-text values still match by their ending). */
@@ -120,6 +129,7 @@ function toRow(i: ContactInput) {
     whatsappOptOut: i.whatsappOptOut, notes: i.notes,
     // only when the form sent them (Saudi businesses): others keep what is saved
     ...(i.buyerIdScheme !== undefined ? { buyerIdScheme: i.buyerIdScheme, buyerId: i.buyerIdScheme ? i.buyerId ?? null : null } : {}),
+    ...(i.einvExcluded !== undefined ? { einvExcluded: i.einvExcluded } : {}),
   };
 }
 

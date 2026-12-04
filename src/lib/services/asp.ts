@@ -6,7 +6,7 @@ import { open } from "@/lib/db/secret-box";
 import { AppError } from "@/lib/errors";
 import { logEvent } from "@/lib/db/log";
 import { taxWords } from "@/lib/tax-system";
-import { validTrn } from "@/lib/uae/pint-ae";
+import { einvScope } from "@/lib/uae/scope";
 import { aspConfig, aspConfigProblems, genericConnector, type AspConnector, type AspOutcome } from "@/lib/uae/asp";
 import { pintAeOfTx, type PintAeBusiness } from "./pint-ae";
 import { accountWithProvider, assignmentOf, connectorForAccount, einvRoute, noteAccountHealth, type EinvRoute } from "./uae-einv";
@@ -78,8 +78,9 @@ export async function queueAspTx(tx: Tx, business: Biz, documentId: number, opts
   if (!opts.force && !auto) return false;
   const [d] = await tx.select({ id: s.documents.id, type: s.documents.type, status: s.documents.status, contactId: s.documents.contactId, meta: s.documents.meta }).from(s.documents).where(eq(s.documents.id, documentId));
   if (!d || !["sale", "sale_return"].includes(d.type) || d.status !== "final" || !d.contactId) return false;
-  const [c] = await tx.select({ trn: s.contacts.taxNumber, isDefault: s.contacts.isDefault }).from(s.contacts).where(eq(s.contacts.id, d.contactId));
-  if (!c || c.isDefault || !validTrn(c.trn)) return false;
+  const [c] = await tx.select({ taxNumber: s.contacts.taxNumber, isDefault: s.contacts.isDefault, entityType: s.contacts.entityType, gstType: s.contacts.gstType,
+    einvExcluded: s.contacts.einvExcluded }).from(s.contacts).where(eq(s.contacts.id, d.contactId));
+  if (!einvScope(c).send) return false; // consumers, walk-in, same VAT tax group (lib/uae/scope.ts)
   const m = aspMetaOf(d.meta);
   if (m && ["sent", "delivered"].includes(m.status) && !opts.force) return false;
   const key = `asp:${documentId}`;
@@ -115,7 +116,7 @@ export async function aspSendJob(job: JobRow, f: typeof fetch = fetch): Promise<
   const route = await einvRoute(b);
   if (!routeReady(b, route)) return { done: true, result: { skipped: route.kind === "off" ? route.reason : "ASP not set up" } };
   const doc = await pintAeOfTx(db, b as unknown as PintAeBusiness, documentId);
-  if (!doc) { await setMeta(db, documentId, { status: "rejected", errors: ["Not a UAE B2B bill (the buyer has no TRN)"], at: new Date().toISOString() }); return { done: true, result: { skipped: "not B2B" } }; }
+  if (!doc) { await setMeta(db, documentId, { status: "rejected", errors: ["No e-invoice for this customer (a consumer, the walk-in customer or the same VAT tax group)"], at: new Date().toISOString() }); return { done: true, result: { skipped: "not B2B" } }; }
   // Quikpair's provider with "stop until bills are added": past the limit the bill waits (released when bills are added)
   if (route.kind === "account" && route.mode === "quikpair") {
     const ch = await chargesNow(b!.id, b!.timeZone);
@@ -125,7 +126,7 @@ export async function aspSendJob(job: JobRow, f: typeof fetch = fetch): Promise<
     }
   }
   const via = await connectorOfRoute(b, route, f);
-  const o = await via.c.send({ xml: doc.xml, docNo: doc.docNo, kind: doc.kind, buyerTrn: doc.buyerTrn });
+  const o = await via.c.send({ xml: doc.xml, docNo: doc.docNo, kind: doc.kind, buyerTrn: doc.buyerTrn, buyerEndpoint: doc.buyerEndpoint });
   await setMeta(db, documentId, metaOf(o, attempts, via));
   await noteHealth(via.accountId, o);
   if (route.kind === "account" && o.state !== "retry") await recordUsage(b!.id, via.accountId, new Date(), b!.timeZone, o.state !== "rejected");
@@ -190,7 +191,8 @@ export async function aspOverview(businessId: number) {
   const rows = await db.execute<{ status: string; n: number }>(sql`
     select coalesce(meta->'pintAe'->>'status', 'not sent') as status, count(*)::int as n from documents d
      where d.business_id = ${businessId} and d.type in ('sale', 'sale_return') and d.status = 'final' and d.doc_date >= now() - interval '90 days'
-       and exists (select 1 from contacts c where c.id = d.contact_id and not c.is_default and c.tax_number ~ '^100[0-9]{12}$')
+       and exists (select 1 from contacts c where c.id = d.contact_id and not c.is_default and not c.einv_excluded
+                     and (c.tax_number ~ '^100[0-9]{12}$' or c.entity_type = 'business'))
      group by 1`);
   return Object.fromEntries(rows.map((r) => [r.status, r.n])) as Record<string, number>;
 }

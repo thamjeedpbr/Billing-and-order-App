@@ -18,7 +18,8 @@ export const UAE_EAS = "0235";
 
 export type AeCat = "S" | "Z" | "E" | "O" | "AE";
 export type AeFlags = { freeZone?: boolean; deemedSupply?: boolean; marginScheme?: boolean; summary?: boolean; continuous?: boolean; disclosedAgent?: boolean; ecommerce?: boolean; exports?: boolean };
-export type AeParty = { name: string; trn?: string | null; street?: string | null; city?: string | null; emirate?: string | null; postalZone?: string | null; country?: string };
+/** endpoint: the Peppol address (10 digits after 0235:) when it isn't the TRN's TIN — 9900000098 not VAT-registered, 9900000099 export */
+export type AeParty = { name: string; trn?: string | null; endpoint?: string | null; street?: string | null; city?: string | null; emirate?: string | null; postalZone?: string | null; country?: string };
 export type AeLine = { name: string; quantity: Decimal.Value; unitCode: string; price: Decimal.Value; cat: AeCat; rate: Decimal.Value };
 export type PintAeInvoice = {
   type: "invoice" | "credit";
@@ -65,7 +66,7 @@ export function pintAeTotals(inv: Pick<PintAeInvoice, "lines">) {
 function party(p: AeParty, tag: "cac:AccountingSupplierParty" | "cac:AccountingCustomerParty") {
   const trn = (p.trn ?? "").replace(/\s|-/g, "");
   return el(tag, null, el("cac:Party", null,
-    trn ? txt("cbc:EndpointID", tinOf(trn), { schemeID: UAE_EAS }) : null,
+    p.endpoint || trn ? txt("cbc:EndpointID", p.endpoint || tinOf(trn), { schemeID: UAE_EAS }) : null,
     el("cac:PostalAddress", null,
       p.street ? txt("cbc:StreetName", p.street) : null, p.city ? txt("cbc:CityName", p.city) : null,
       p.postalZone ? txt("cbc:PostalZone", p.postalZone) : null, p.emirate ? txt("cbc:CountrySubentity", p.emirate) : null,

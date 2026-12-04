@@ -123,7 +123,8 @@ export function authHeaders(c: AspConfig, secret: string, accessToken?: string):
   return { Authorization: `Bearer ${accessToken ?? ""}` };
 }
 
-export type AspDoc = { xml: string; docNo: string; kind: "invoice" | "credit"; buyerTrn: string };
+/** buyerTrn: "" when the buyer has none (not VAT-registered, export); buyerEndpoint: its Peppol address, e.g. 0235:9900000098 */
+export type AspDoc = { xml: string; docNo: string; kind: "invoice" | "credit"; buyerTrn: string; buyerEndpoint?: string };
 export type Req = { url: string; init: { method: string; headers: Record<string, string>; body?: string } };
 
 /** The OAuth 2 client-credentials request. */
