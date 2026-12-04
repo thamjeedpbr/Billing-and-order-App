@@ -5,6 +5,7 @@ import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import type { ReportDef, ReportFilters, ReportResult, Row } from "@/lib/reports/types";
 import { window, localDay, locScope, n2 } from "@/lib/reports/sql";
+import { inTransitValue } from "@/lib/services/stock-value";
 
 /**
  * Profit reports (modules/reports.md §Profit, docs/06 §4). Revenue is Σ qty × unit_price_exc on final documents (net
@@ -37,7 +38,9 @@ const MONEY_ONLY = sql`d.meta->>'moneyOnly' = 'true'`;
 const MONEY_ONLY_AMOUNT = sql`(case when ${MONEY_ONLY} then d.subtotal else 0 end)`;
 /** The taxable part of a bill discount: a discount that also lowered the tax (documents.ts computeTotals) is net of it. */
 const DISC_EXC = sql`(d.discount_amount - case when d.discount_amount > 0 then greatest(coalesce((select sum(x.quantity * x.unit_tax) from document_lines x where x.document_id = d.id), 0) - d.tax_amount, 0) else 0 end)`;
-const RECOVERED = sql`coalesce(nullif(d.meta->>'amountRecovered', '')::numeric, 0)`;
+/** Received transfers' movements (alias `m` joined to `d`): their value sums to minus what was sent and not received (review M10). */
+const TRANSFER_LOSS = (session: Session, f: ReportFilters) => sql`d.business_id = ${bidOf(session)} and d.type = 'stock_transfer' and d.status in ('received', 'partially_received')
+  and d.meta->>'carriedLayers' = 'true' and ${window(f, "d.finalised_at")} and ${locScope(session, f, "d.location_id")}`;
 
 // ---------------------------------------------------------------- profit & loss statement
 async function profitLoss(session: Session, f: ReportFilters): Promise<ReportResult> {
@@ -51,18 +54,20 @@ async function profitLoss(session: Session, f: ReportFilters): Promise<ReportRes
   const ALL_MOVES = sql`('purchase', 'purchase_return', 'sale', 'sale_return', 'adjustment_in', 'adjustment_out', 'transfer_in', 'transfer_out', 'opening', 'production_in', 'production_out', 'revaluation', 'refurbish_out')`;
   const STOCK_VALUE = sql`m.quantity * coalesce(m.unit_cost, 0)`;
   const beforeStart = f.from ? sql`m.moved_at < (${f.from}::date)::timestamp at time zone ${f.tz}` : null;
+  // goods sent between shops and not yet received are stock (review M10), counted at the source
+  const transit = (before: (col: SQL) => SQL) => inTransitValue(bidOf(session), before, locScope(session, f, "d.location_id"));
   const beforeEnd = f.to ? sql`m.moved_at < (${f.to}::date + 1)::timestamp at time zone ${f.tz}` : sql`true`;
 
   const [t] = await db.execute<Record<string, string | number>>(sql`
     select
-      ${beforeStart ? moveSum(STOCK_VALUE, ALL_MOVES, beforeStart) : sql`0`} as opening_stock,
+      ${beforeStart ? sql`${moveSum(STOCK_VALUE, ALL_MOVES, beforeStart)} + ${transit((c) => sql`${c} < (${f.from}::date)::timestamp at time zone ${f.tz}`)}` : sql`0`} as opening_stock,
       ${lineSum("purchase", BILLED)} as purchases,
       ${docSum(sql`d.shipping_charges + ${OTHER_CHARGES}`, "purchase", BILLED)} as purchase_charges,
       ${docSum(DISC_EXC, "purchase", BILLED)} - ${docSum(DISC_EXC, "purchase_return", FINAL)} as purchase_discounts,
       ${docSum(sql`d.round_off`, "purchase", BILLED)} - ${docSum(sql`d.round_off`, "purchase_return", FINAL)} as purchase_round_off,
       ${docSum(sql`d.round_off`, "sale", FINAL)} - ${docSum(sql`d.round_off`, "sale_return", FINAL)} as sale_round_off,
       ${lineSum("purchase_return", FINAL)} + ${docSum(MONEY_ONLY_AMOUNT, "purchase_return", FINAL)} as purchase_returns,
-      ${moveSum(STOCK_VALUE, ALL_MOVES, beforeEnd)} as closing_stock,
+      ${moveSum(STOCK_VALUE, ALL_MOVES, beforeEnd)} + ${transit((c) => f.to ? sql`${c} < (${f.to}::date + 1)::timestamp at time zone ${f.tz}` : sql`true`)} as closing_stock,
       ${lineSum("sale", FINAL)} as sales,
       ${lineSum("sale_return", FINAL)} + ${docSum(MONEY_ONLY_AMOUNT, "sale_return", FINAL)} as sales_returns,
       ${docSum(DISC_EXC, "sale", FINAL)} - ${docSum(DISC_EXC, "sale_return", FINAL)} as discounts,
@@ -70,7 +75,7 @@ async function profitLoss(session: Session, f: ReportFilters): Promise<ReportRes
       ${moveSum(sql`-${STOCK_VALUE}`, sql`('sale', 'sale_return')`, window(f, "m.moved_at"))} as cogs,
       ${docSum(sql`d.grand_total - d.tax_amount`, "expense", FINAL)} as expenses,
       ${moveSum(sql`-${STOCK_VALUE}`, sql`('adjustment_out', 'adjustment_in')`, window(f, "m.moved_at"))} as adjustments,
-      ${docSum(RECOVERED, "stock_adjustment", FINAL)} as recovered,
+      (select coalesce(sum(-(m.quantity * coalesce(m.unit_cost, 0))), 0) from stock_movements m join documents d on d.id = m.document_id where ${TRANSFER_LOSS(session, f)}) as transfer_losses,
       ${lineSum("production", FINAL, DEAD_OUTPUT_COST)} as production_losses`);
   // money in decimal.js, formatted only at the end
   const v = (k: string) => new Decimal(t?.[k] ?? 0);
@@ -78,8 +83,10 @@ async function profitLoss(session: Session, f: ReportFilters): Promise<ReportRes
   const netSales = v("sales").minus(v("sales_returns")).minus(v("discounts")).plus(v("sale_round_off"));
   // delivery / packing / other charges billed on invoices are income too (the accounts P&L books them to "Charges collected")
   const grossProfit = netSales.plus(v("sale_charges")).minus(v("cogs"));
-  const stockLosses = v("adjustments").minus(v("recovered"));
-  const netProfit = grossProfit.minus(v("expenses")).minus(stockLosses).minus(v("production_losses"));
+  // an adjustment's "amount recovered" is a note on it, not money in the books (review M12): what was actually received is
+  // entered as Money in, which the accounts P&L shows as other income — so it is not netted off the loss here
+  const stockLosses = v("adjustments");
+  const netProfit = grossProfit.minus(v("expenses")).minus(stockLosses).minus(v("transfer_losses")).minus(v("production_losses"));
   const margin = netSales.isZero() ? 0 : netProfit.div(netSales).mul(100).toNumber();
 
   const rows: Row[] = [
@@ -103,7 +110,8 @@ async function profitLoss(session: Session, f: ReportFilters): Promise<ReportRes
     { item: "Gross profit", amount: grossProfit.toFixed(2) },
     { item: "OVERHEADS", amount: null },
     { item: "Expenses", amount: v("expenses").toFixed(2), _href: "/reports/expenses" },
-    { item: "Stock losses (adjustments, net of recovered)", amount: stockLosses.toFixed(2), _href: "/reports/stock-adjustments" },
+    { item: "Stock losses (adjustments)", amount: stockLosses.toFixed(2), _href: "/reports/stock-adjustments" },
+    { item: "Stock lost in transfer (sent, not received)", amount: v("transfer_losses").toFixed(2), _href: "/inventory/transfers" },
     { item: "Production losses (batches with no good output)", amount: v("production_losses").toFixed(2), _href: "/reports/production" },
     { item: "Net profit", amount: netProfit.toFixed(2) },
   ];
@@ -118,7 +126,7 @@ async function profitLoss(session: Session, f: ReportFilters): Promise<ReportRes
     ],
     note: "A management view on FIFO cost of goods sold; the books (with journals, other incomes and capital entries) are in Accounts › Profit & Loss. All figures before tax — expenses exclude the input tax on them. Sales, returns and purchases are line values net of line discounts; the invoice-level discount is deducted once here, net of the tax it saved (since 2026-10-14 a bill discount also lowers the GST charged). Returns include money-only credit / debit notes (a rate difference or short delivery, no items). "
       + "Opening and closing stock and cost of goods sold are the FIFO cost frozen on the stock ledger (opening = everything moved before the window, closing = before its end; opening is 0 for all time); items that do not track stock have no cost, so their sales show as pure profit. "
-      + "Gross profit = net sales − cost of goods sold; net profit = gross profit − expenses − stock losses − production losses (the cost of a batch whose outputs all came out with no good units).",
+      + "Gross profit = net sales − cost of goods sold; net profit = gross profit − expenses − stock losses − stock lost in transfer − production losses (the cost of a batch whose outputs all came out with no good units).",
   };
 }
 
@@ -144,8 +152,9 @@ async function profitByDay(session: Session, f: ReportFilters): Promise<ReportRe
       select ${localDay(f, "m.moved_at")}, 0, 0, 0, 0, 0, sum(-m.quantity * coalesce(m.unit_cost, 0))
       from stock_movements m where m.type in ('adjustment_out', 'adjustment_in') and ${movesOf(session, f, window(f, "m.moved_at"))} group by 1
       union all
-      select ${localDay(f, "d.doc_date")}, 0, 0, 0, 0, 0, -sum(${RECOVERED})
-      from documents d where ${docsOf(session, f, "stock_adjustment", FINAL)} group by 1
+      select ${localDay(f, "d.finalised_at")}, 0, 0, 0, 0, 0, sum(-m.quantity * coalesce(m.unit_cost, 0))
+      from stock_movements m join documents d on d.id = m.document_id
+      where ${TRANSFER_LOSS(session, f)} group by 1
       union all
       select ${localDay(f, "d.doc_date")}, 0, 0, 0, 0, 0, sum(${DEAD_OUTPUT_COST})
       from document_lines dl join documents d on d.id = dl.document_id where ${docsOf(session, f, "production", FINAL)} group by 1)
@@ -169,7 +178,7 @@ async function profitByDay(session: Session, f: ReportFilters): Promise<ReportRe
       { label: "Net profit", value: n2(net), tone: net >= 0 ? "green" : "red" },
       { label: "Gross margin", value: String(netSales ? (gross / netSales) * 100 : 0), kind: "pct" },
     ],
-    note: "Per local day. Net sales = line values before tax, credit notes and invoice discounts deducted; cost of goods is the FIFO cost on that day's stock movements; expenses are final expenses dated that day. Stock losses = adjustments (net of recovered) and the cost of batches with no good output, on the day they happened, so the totals match the profit & loss statement.",
+    note: "Per local day. Net sales = line values before tax, credit notes and invoice discounts deducted; cost of goods is the FIFO cost on that day's stock movements; expenses are final expenses dated that day. Stock losses = adjustments, stock lost in transfer and the cost of batches with no good output, on the day they happened, so the totals match the profit & loss statement.",
   };
 }
 

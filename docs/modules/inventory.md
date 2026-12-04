@@ -79,7 +79,7 @@ Reference aipos: `StockAdjustmentController` — `adjustment_type` normal/abnorm
 - In: `adjustment_in` movement creating a **new layer** with the given batch/expiry/cost.
 - Cancel reverses (restores layers / removes the created layer if unconsumed; otherwise blocked).
 
-**Accounting/P&L**: normal adjustments (loss) reduce stock value and appear in P&L as "Stock adjustment loss" (or the reason's expense category); recovered amount offsets; abnormal (count corrections) are shown separately so they don't distort wastage KPIs (aipos normal vs abnormal).
+**Accounting/P&L**: normal adjustments (loss) reduce stock value and appear in P&L as "Stock adjustment loss" (or the reason's expense category); the amount recovered is a note on the adjustment, not money in the books — what is actually received is entered as Money in (other income), so the P&L does not net it off the loss (review M12); abnormal (count corrections) are shown separately so they don't distort wastage KPIs (aipos normal vs abnormal).
 
 **Reports**: adjustment report by reason / category / location / batch / user with value and recovered; wastage trend; count variance report (counted vs expected, by rack/category, shrinkage %).
 
@@ -156,7 +156,7 @@ alter type doc_type add value 'stock_transfer_request';
 Reference aipos: `StockTransferController` — paired `sell_transfer` + `purchase_transfer` transactions, statuses `pending → in_transit → completed`, `shipping_charges`, print transfer note, `updateStatus`. NextPOS keeps the flow, adds batch-level movement, receiving with discrepancies, and an in-transit location.
 
 **Create (source location)**
-- Header: from location, to location, date, reference, expected arrival, transporter/vehicle, transfer charges (optional, added to destination cost), notes, attachment; **"From request"** picker pre-fills lines with approved quantities and links the transfer to the request.
+- Header: from location, to location, date, reference, expected arrival, transporter/vehicle, transfer charges (optional, recorded on the transfer only — enter the carrier's bill as an expense; review M10), notes, attachment; **"From request"** picker pre-fills lines with approved quantities and links the transfer to the request.
 - Lines: product/variation, **batch** (for batch/expiry products: default FEFO auto-pick, or manual pick from the source's batches showing expiry/qty), qty (≤ available in that batch at source), unit; non-batch items pick FIFO automatically. Serialised items: pick serials.
 - Save as **draft** (no stock effect) or **Send**.
 
@@ -165,8 +165,8 @@ Reference aipos: `StockTransferController` — paired `sell_transfer` + `purchas
 |---|---|
 | `draft` | none |
 | `in_transit` (sent) | source: `transfer_out` movement per batch; the layer's `qty_remaining` reduced; goods sit in a virtual **in-transit** bucket (`stock_levels` for the transfer, reported as "in transit" per location pair) so neither location can sell them |
-| `received` (completed) | destination: `transfer_in` movement per batch; **new layers at the destination with the same `lot_number`, `mfg_date`, `expiry_date` and `unit_cost`** (+ transfer charge share if enabled); batch identity and cost are preserved end-to-end |
-| `partially_received` | received qty < sent; remainder stays in transit until received or written off |
+| `received` (completed) | destination: `transfer_in` movement per batch; **one new layer per source batch at the destination, with that batch's `lot_number`, `mfg_date`, `expiry_date` and `unit_cost`** (no averaging, no transport added — review M10); batch identity and cost are preserved end-to-end |
+| `partially_received` | received qty < sent (a short receipt takes the first batches that left); the rest is the shortfall: it stays out of stock and the P&L shows it as **Stock lost in transfer** (documents with `meta.carriedLayers`) |
 | `cancelled` | before receive: reverses `transfer_out` back into the original source layers |
 Setting `transfer.auto_receive` = true collapses send+receive into one step for single-owner shops (aipos default behaviour).
 
@@ -200,6 +200,12 @@ recomputeLevels(businessId) -> nightly; logs drift
 **Value invariant** — per variation + location, Σ `stock_movements.quantity × unit_cost` (the books' closing stock, gl.ts / reports/profit.ts) = Σ `stock_layers.qty_remaining × unit_cost` (the stock report, dashboard). Two paths keep it:
 - **Overselling then receiving** — a sale past zero is issued at the last known cost with no batch. When a receipt (or a return / cancel) covers that backlog, `absorbBacklog` allocates the batch to the oversold sale lines themselves, newest first, and, where the line's cost differs from the batch cost, writes a pair on that line of its own type (+qty @ old cost, −qty @ batch cost, dated the receipt). COGS and the books move to the batch cost in the receipt's period; a later return or cancel of that sale hands the units back to that batch at that cost. Backlog with no oversold line found (history from before 2026-12) stays pinned to the receipt line, as before.
 - **Batch cost changes** — `addCostToLayer` (refurbish cost) and `adjustLayerCost` (cost correction) write a `revaluation` pair on the batch's source line: −qty_remaining @ old cost, +qty_remaining @ new cost, net quantity 0, shown as "Cost change" in stock history. It is not a sale, opening stock or a loss, so it only moves the stock value.
+
+**Reversing an edited line** — `reverseDocumentStock` gives units back at the batch costs they left at only for a line whose rows still in effect all come back; a line already reversed once (an edited sale) carries that reversal's rows, written at batch cost, so each row's plain opposite is exact (taking the batch costs again there drifted the value by the difference — tests/sale-edit.test.ts, deterministic since allocations are read in order).
+
+**Goods in transit** (review M10): a sent transfer not yet received still counts as stock — `stock-value.ts inTransitValue` adds it to the books' stock value (gl.ts `stockValues`, Balance Sheet) and to opening / closing stock in the FIFO P&L. Tests: `tests/transfer-carry.test.ts`.
+
+**Turning on "Track stock"** (review M11): purchases received while the product did not track stock come in **today, as opening stock** at their own cost (`product-past-stock.ts`), not on the purchase's date — that period may be closed, and back-dating would change its closing stock and profit. The movement still points at the purchase line.
 
 Tests: `tests/stock-value.test.ts`.
 

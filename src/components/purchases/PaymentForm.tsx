@@ -40,6 +40,6 @@ export function DeletePaymentButton({ paymentId }: { paymentId: number }) {
   const [open, setOpen] = useState(false); const [pending, start] = useTransition(); const router = useRouter();
   return (<>
     <button type="button" onClick={() => setOpen(true)} className="rounded px-1.5 py-0.5 text-[12px] text-red-700 hover:bg-red-50">Remove</button>
-    <ConfirmDialog open={open} title="Remove payment" message="Remove this payment? The purchase due will increase again. A payment taken from the supplier's wallet goes back to the wallet." pending={pending} onCancel={() => setOpen(false)} onConfirm={() => start(async () => { const r = await deletePayment({ paymentId }); setOpen(false); if (r.ok) { toast(r.data.backToWallet ? "Payment taken off — back in the supplier's wallet" : "Payment removed"); router.refresh(); } else toast(r.error.message, "error"); })} />
+    <ConfirmDialog open={open} title="Remove payment" message="Remove this payment? The purchase due will increase again. A payment taken from the supplier's wallet goes back to the wallet." pending={pending} onCancel={() => setOpen(false)} reasonLabel="Why is it removed?" onConfirm={(reason) => start(async () => { const r = await deletePayment({ paymentId, reason: reason ?? "" }); setOpen(false); if (r.ok) { toast(r.data.backToWallet ? "Payment taken off — back in the supplier's wallet" : "Payment removed"); router.refresh(); } else toast(r.error.message, "error"); })} />
   </>);
 }

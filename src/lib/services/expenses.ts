@@ -13,7 +13,7 @@ import { paymentMethodsFor } from "./sale-post";
 import { openRegisterFor } from "./register";
 import { paymentOptions } from "./purchase-options";
 import type { Tx } from "./stock";
-import { assertMonthUnpaid, assertOwned, createExpenseTx, docDateOf } from "./expense-post";
+import { assertMonthUnpaid, assertOwned, createExpenseTx, docDateOf, expenseTaxBreakup } from "./expense-post";
 import { creditJournalOf } from "./expense-credit";
 import { cancelExpenseTx } from "./expense-cancel";
 import { atLocalDate, localDay } from "@/lib/dates";
@@ -91,7 +91,7 @@ export const updateExpense = action({
       const at = input.docDate === localDay(d.docDate, session.business!.timeZone) ? d.docDate : docDateOf(input.docDate, d.docDate, session.business!.timeZone);
       if (creditJournalId != null) await tx.update(s.journals).set({ journalDate: at, locationId: input.locationId, updatedAt: new Date() }).where(and(eq(s.journals.id, creditJournalId), eq(s.journals.businessId, bid)));
       await tx.update(s.documents).set({ locationId: input.locationId, contactId: input.contactId, expenseCategoryId: input.expenseCategoryId, expenseForUserId: input.expenseForUserId, docDate: at, finalisedAt: at,
-        referenceNo: input.referenceNo, notes: input.notes, subtotal: total.toString(), taxAmount: String(input.taxAmount), grandTotal: total.toString(), updatedAt: new Date() }).where(eq(s.documents.id, id));
+        referenceNo: input.referenceNo, notes: input.notes, subtotal: total.toString(), taxAmount: String(input.taxAmount), taxBreakup: expenseTaxBreakup(session.business, input.amount, input.taxAmount), grandTotal: total.toString(), updatedAt: new Date() }).where(eq(s.documents.id, id));
       if (input.contactId !== d.contactId) {
         await tx.execute(sql`update payments set contact_id = ${input.contactId}, updated_at = now() where business_id = ${bid} and id in (select payment_id from payment_allocations where document_id = ${id})`);
       }

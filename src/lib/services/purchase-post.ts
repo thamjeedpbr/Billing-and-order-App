@@ -140,6 +140,9 @@ export async function receivePurchaseTx(tx: Tx, session: Session, input: z.infer
     let expiry = inp?.expiryDate || null;
     if (row.trackExpiry && !expiry && inp?.mfgDate && row.expiryPeriod) { const d = new Date(inp.mfgDate); if (row.expiryPeriodUnit === "months") d.setMonth(d.getMonth() + Number(row.expiryPeriod)); else d.setDate(d.getDate() + Number(row.expiryPeriod)); expiry = d.toISOString().slice(0, 10); }
     if (row.trackExpiry && !expiry) throw new AppError(`Expiry date required for line ${l.lineNo}`, `lines.${l.lineNo}.expiryDate`);
+    // received at another price than ordered (review M5): the line takes that price, so the supplier is owed what the
+    // stock is worth — every price field (and the line's tax) scales by the same ratio; the totals follow in rebillPurchase
+    if (inp?.unitCost != null && new Decimal(inp.unitCost).minus(l.unitPriceExc).abs().gt(0.0001)) await repriceLine(tx, l, new Decimal(inp.unitCost));
     // a bill discount lowers what the goods cost (review H10): the batch carries the price net of its share
     const unitCost = (inp?.unitCost != null ? new Decimal(inp.unitCost) : new Decimal(l.unitPriceExc)).mul(keep);
     // landed cost share of shipping/other charges by value
@@ -171,6 +174,26 @@ export async function receivePurchaseTx(tx: Tx, session: Session, input: z.infer
   return { id: doc.id, status };
 }
 
+/** Set a purchase line's ex-tax unit price to `exc` (review M5): unit prices, tax per unit, a fixed line discount and the
+ *  tax breakup scale by exc ÷ the old price; a line that had no price takes `exc` with tax at its rate. Totals: rebillPurchase. */
+async function repriceLine(tx: Tx, l: typeof s.documentLines.$inferSelect, exc: Decimal) {
+  const old = new Decimal(l.unitPriceExc);
+  const f4 = (v: Decimal) => v.toDecimalPlaces(4).toString();
+  let patch: Partial<typeof s.documentLines.$inferInsert>;
+  if (old.gt(0)) {
+    const r = exc.div(old);
+    patch = { unitPriceBeforeDiscount: f4(new Decimal(l.unitPriceBeforeDiscount).mul(r)), unitPriceExc: f4(exc), unitTax: f4(new Decimal(l.unitTax).mul(r)), unitPriceInc: f4(new Decimal(l.unitPriceInc).mul(r)),
+      lineDiscountValue: l.lineDiscountType === "fixed" ? f4(new Decimal(l.lineDiscountValue).mul(r)) : l.lineDiscountValue,
+      taxBreakup: l.taxBreakup.map((c) => ({ ...c, amount: f4(new Decimal(c.amount).mul(r)) })) };
+  } else {
+    const tax = exc.mul(l.taxRate).div(100); const rateSum = l.taxBreakup.reduce((a, c) => a + Number(c.rate), 0); const q = new Decimal(l.quantity);
+    patch = { unitPriceBeforeDiscount: f4(exc), unitPriceExc: f4(exc), unitTax: f4(tax), unitPriceInc: f4(exc.plus(tax)),
+      taxBreakup: l.taxBreakup.map((c) => ({ ...c, amount: f4(rateSum > 0 ? tax.mul(c.rate).div(rateSum).mul(q) : new Decimal(0)) })) };
+  }
+  await tx.update(s.documentLines).set(patch).where(eq(s.documentLines.id, l.id));
+  Object.assign(l, patch);
+}
+
 /**
  * A purchase bills what came in (review H1): every line's quantity becomes its received quantity (`quantity_ordered`
  * keeps the order), and the totals follow — a part-received purchase owes the supplier only for what arrived, and
@@ -190,7 +213,7 @@ export async function rebillPurchase(tx: Tx, id: number, to: "received" | "order
   const billed = lines.map((l) => {
     const ordered = D(l.quantityOrdered ?? l.quantity);
     const qty = to === "ordered" ? ordered : D(l.quantityReceived);
-    if (!qty.eq(l.quantity)) changed = true;
+    if (!qty.eq(l.quantity) || !D(l.unitPriceInc).mul(qty).minus(l.lineTotal).abs().lt(0.0001)) changed = true; // quantity, or a price set on receipt (M5)
     const rateSum = l.taxBreakup.reduce((a, c) => a + Number(c.rate), 0);
     const oldQty = D(l.quantity);
     // per-unit share of each tax component: by its stored amount (the line's own split), else by rate

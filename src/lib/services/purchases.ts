@@ -223,8 +223,8 @@ export async function supplierWallet(contactId: number): Promise<string> {
 }
 
 export const deletePayment = action({
-  schema: z.object({ paymentId: z.coerce.number().int() }), permission: "purchase.delete_payment",
-  run: async ({ paymentId }, session) => {
+  schema: z.object({ paymentId: z.coerce.number().int(), reason: z.string().trim().min(3, "Say why it is removed").max(300) }), permission: "purchase.delete_payment",
+  run: async ({ paymentId, reason }, session) => {
     const db = await getDb(); const bid = session.business!.id;
     return db.transaction(async (tx) => {
       const p = await tx.query.payments.findFirst({ where: and(eq(s.payments.id, paymentId), eq(s.payments.businessId, bid), isNull(s.payments.deletedAt)) });
@@ -251,13 +251,13 @@ export const deletePayment = action({
         await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.paymentId, paymentId));
         for (const d of fromWallet) await tx.execute(sql`update documents set meta = jsonb_set(meta, '{walletPaid}', coalesce((select jsonb_agg(e) from jsonb_array_elements(meta->'walletPaid') e where (e->>'paymentId')::bigint <> ${paymentId}), '[]'::jsonb)) where id = ${d}`);
         for (const a of allocs) { await refreshPaid(tx, a.documentId); revalidatePath(`/purchases/${a.documentId}`); }
-        await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "payment", entityId: paymentId, action: "back_to_wallet", changes: { purchases: allocs.map((a) => a.documentId) } });
+        await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "payment", entityId: paymentId, action: "back_to_wallet", changes: { purchases: allocs.map((a) => a.documentId), reason } });
         return { ok: true, backToWallet: true };
       }
       await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.paymentId, paymentId));
       await tx.update(s.payments).set({ deletedAt: new Date() }).where(eq(s.payments.id, paymentId));
       for (const a of allocs) { await refreshPaid(tx, a.documentId); revalidatePath(`/purchases/${a.documentId}`); }
-      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "payment", entityId: paymentId, action: "deleted" });
+      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "payment", entityId: paymentId, action: "deleted", changes: { reason, amount: p.amount } });
       return { ok: true, backToWallet: false };
     });
   },

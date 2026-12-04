@@ -140,6 +140,12 @@ Payment methods (add/edit/order/activate), account types, accounts, default acco
 ## Reference mapping
 `payment_types` + hard-coded methods + `custom_labels.payments` → `payment_methods`; `accounts` → `payment_accounts`; `account_types` → `account_types`; `account_transactions` → `account_transactions` (kept as the account ledger, now auto-written from payments); `transaction_payments` → `payments` + `payment_allocations`; `cash_register_transactions` → derived from `payments`; `AccountReportsController` reports → §5.
 
+## Guards (review M1–M4)
+- **Register** (M1): `openRegisterFor` reads the cashier's open register `FOR SHARE`, so a close (which locks it `FOR UPDATE`) waits for money being stamped on it and the next payment sees it closed.
+- **One voucher per form** (M2): the Money window and the counter money sheets send a `clientKey` per form; a second submit with the same key gets the first voucher back (advisory lock + unique `money_vouchers (business_id, client_key)`).
+- **Never over-allocated** (M3): constraint triggers on `payment_allocations` and `payments` (deferred to commit) refuse a payment whose allocations exceed its amount less its opening part.
+- **Reasons and reversals** (M4): cancelling a voucher or deleting a supplier payment needs a reason (3+ characters), stored on `money_vouchers.cancel_reason` / `cancelled_by` and in the log. When an expense on a voucher is cancelled and its money given back, `money_vouchers.reversed_amount` grows, and the voucher lists the payment as "Given back".
+
 ## Edits and payouts (review H5, H7)
 - Editing a wallet top-up or withdrawal needs `payment.update` (and the right to take or give back that money); the contact page shows the edit only to those who have it.
 - A payroll payout (`payRunTx`) and a settlement payout (`paySettlementTx`) are dated in the business's time zone and refused when that day is in locked books.

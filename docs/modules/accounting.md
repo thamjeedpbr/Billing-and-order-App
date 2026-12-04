@@ -71,7 +71,7 @@ Receive / Pay rows can name a chart ledger: capital brought in, a loan taken / r
 `account.view` (chart, ledger statements), `account.chart.manage`, `account.journal.view / create / cancel`, `report.profit_loss`, `report.trial_balance`, `report.balance_sheet`. The Accountant role gets them with `account.*` / `report.*` (run `pnpm db:seed` to grant them to existing non-admin roles).
 
 ## Checking the books
-`pnpm gl:probe [from=] [to=]` (read-only) prints Σ Dr = Σ Cr, every ledger's balance and each contact's GL balance against its statement balance.
+`pnpm gl:probe [from=] [to=]` (read-only) prints Σ Dr = Σ Cr, every ledger's balance and each contact's GL balance against its statement balance, and the bills that don't add up (review M8, `services/doc-check.ts documentTotalsDrift`): grand total ≠ subtotal − discount + shipping + other charges + round off, Σ tax breakup ≠ tax amount, or Σ line totals ≠ subtotal. The nightly `stock_drift_check` job runs the same check for every business and logs `documents.totals_drift_detected`. Report only — a hit is a write outside `computeTotals` to look at.
 
 ## Dates and numbers
 - **Dates:** a date picked on any form is stored on the business clock (`lib/dates.ts` `atLocalDate`). The server runs in UTC; before this fix, anything entered between 00:00 and 05:30 IST was stored on the next day.
@@ -114,6 +114,13 @@ Receive / Pay rows can name a chart ledger: capital brought in, a loan taken / r
 - **Purchases bill what was received** (H1) and **one stock valuation** (H10): modules/purchases.md, modules/inventory.md.
 - **Period lock** now covers payroll and settlement payouts (H5); **refund cap** and **supplier payments** (H4, H6): modules/payments.md, modules/purchases.md.
 - **Capitalised costs** (H8, H9): refurbish parts move as `refurbish_out` (not a stock loss), and a production cost recorded as an expense is `capitalised`, so the FIFO P&L counts each once.
+
+## Review fixes (2026-12-04, medium findings)
+- **One customer balance** (M6): `customer-balance.ts customerBalanceSql` (POS due, credit limit, shop-front) is the statement's closing for a both-side contact too — a payable opening and payments on the supplier side are not on the customer's account. It still counts an investor's locked / invested money ("total with us", tests/investment-deals). The dashboard's aging and open-invoice lists stay invoice by invoice: they read open bills, not the balance.
+- **Bills that add up** (M8): Checking the books, above.
+- **Transfers** (M10): batches carry across at their own cost, transport is not added to stock, goods in transit count as stock, a short receipt is "Stock lost in transfer" — modules/inventory.md.
+- **Track stock** (M11) brings past receipts in today as opening stock; **amount recovered** (M12) is a note, not income — modules/inventory.md.
+- **Tax class frozen per line** (M13): `document_lines.tax_class` (std · zero · exempt · rc_goods · rc_services) is set when a line posts (`documents.ts freezeTaxClass`, `tax-class.ts`), and the VAT return reads it — renaming a category or changing a customer to export later does not move a filed line. Lines from before fall back to reading the category and contact. An expense's tax in a VAT business is the business's VAT component with its rate (`expense-post.ts expenseTaxBreakup`), so it posts to the same input-VAT ledger as purchases; GST businesses keep the plain "Tax" ledger (an expense does not say CGST + SGST or IGST). GST reverse charge is still not recorded (GSTR-3B 3.1(d) is 0).
 
 ## Not built yet
 - Custom groups (the group list is fixed).

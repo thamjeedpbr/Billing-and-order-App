@@ -43,6 +43,7 @@ Record the supplier bill & payments any time (paid / partial / due)
 - Supplier due = grand_total − paid_total; purchase return reduces supplier due (allocation of return as negative, or refund payment `direction = in`).
 - Purchase in foreign currency: line prices stored in business currency after `exchange_rate`; original kept in `meta`.
 - Landed cost option spreads shipping/other charges over lines by value.
+- **A different cost at receipt reprices the line** (review M5, `purchase-post.ts repriceLine`): its price before discount, tax, price with tax, a fixed line discount and its tax breakup scale to the new cost, so the bill (and what the supplier is owed) is what the stock came in at.
 
 ## Permissions
 `purchase.view|view_own|create|update|delete|update_status|payments`, `purchase.view_attachments`, `purchase.attach_bill`, `purchase_order.*`, `purchase_return.*`.

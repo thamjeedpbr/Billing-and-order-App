@@ -28,6 +28,17 @@ async function bumpLevel(tx: Tx, m: Common, delta: Decimal) {
     on conflict (variation_id, location_id) do update set qty_on_hand = stock_levels.qty_on_hand + ${s4(delta)}, updated_at = now()`);
 }
 
+/**
+ * Serialise every move on one variation × location (review M7): the level row is created if missing and locked before any
+ * batch is read, so a receipt and a sale past zero on the same pair run one after the other — the second sees the
+ * level and batches the first left, and its backlog / allocation maths can't drift the level from the batches.
+ */
+async function lockPair(tx: Tx, m: Pick<Common, "variationId" | "locationId" | "productId">) {
+  await tx.execute(sql`insert into stock_levels (variation_id, location_id, product_id, qty_on_hand, updated_at)
+    values (${m.variationId}, ${m.locationId}, ${m.productId}, 0, now()) on conflict (variation_id, location_id) do nothing`);
+  await tx.execute(sql`select 1 from stock_levels where variation_id = ${m.variationId} and location_id = ${m.locationId} for update`);
+}
+
 /** Issue movement types: units leaving stock (issueStock). */
 const OUT_TYPES = sql`('sale', 'purchase_return', 'adjustment_out', 'transfer_out', 'production_out', 'refurbish_out')`;
 
@@ -110,6 +121,7 @@ async function refuseSharedVariant(tx: Tx, variationId: number) {
 
 /** Stock IN: creates the movement and a new cost layer (= the batch). Returns the layer id. */
 export async function receiveStock(tx: Tx, m: Common & { type: Extract<MoveType, "purchase" | "sale_return" | "adjustment_in" | "transfer_in" | "opening" | "production_in">; qty: string | number; unitCost: string | number; batch?: Batch; receivedAt?: Date; /** serialised units: one per unit, qty must match (modules/products.md §Serial numbers) */ serials?: SerialInput[] }): Promise<number> {
+  await lockPair(tx, m);
   if (m.serials?.length) return receiveSerials(tx, { ...m, serials: m.serials });
   const qty = D(m.qty); if (qty.lte(0)) throw new AppError("Quantity must be positive");
   const cost = D(m.unitCost); if (cost.lt(0)) throw new AppError("Cost cannot be negative");
@@ -138,6 +150,7 @@ export async function issueStock(tx: Tx, m: Common & { type: Extract<MoveType, "
   /** exact quantities from chosen batches (a sale line split across batches); they must add up to qty, each batch must hold its part */
   picks?: Array<{ layerId: number; qty: string | number }> }) {
   let need = D(m.qty); if (need.lte(0)) throw new AppError("Quantity must be positive");
+  await lockPair(tx, m);
   if (m.picks?.length) return issuePicked(tx, { ...m, picks: m.picks });
   // sales / production resolve a variant to its main item first (stockTargetsFor); counting it out directly is refused
   if (m.type !== "sale" && m.type !== "production_out") await refuseSharedVariant(tx, m.variationId);
@@ -262,6 +275,7 @@ export async function stockTargetsFor(tx: Tx, businessId: number, variationIds: 
  */
 export async function returnStock(tx: Tx, m: Common & { soldLineId: number; qty: string | number; fallbackCost: string | number; /** serialised units coming back: exactly these (qty must match) */ serials?: string[] }) {
   let need = D(m.qty); if (need.lte(0)) throw new AppError("Quantity must be positive");
+  await lockPair(tx, m);
   let only: number[] | null = null;
   if (m.serials?.length) {
     const list = m.serials.map(normaliseSerial);
@@ -313,7 +327,7 @@ export async function reverseDocumentStock(tx: Tx, documentId: number, opts: { b
     if (D(l.qty_remaining).lt(D(l.qty_in))) throw new AppError(`Batch ${l.lot_number ?? "#" + l.id} is already partly used — cannot reverse`, undefined, "STOCK");
   }
   const allocs = await tx.execute<{ id: number; layer_id: number; quantity: string; document_line_id: number }>(sql`
-    select a.id, a.layer_id, a.quantity - a.qty_returned as quantity, a.document_line_id from stock_layer_allocations a join document_lines dl on dl.id = a.document_line_id where dl.document_id = ${documentId} for update`);
+    select a.id, a.layer_id, a.quantity - a.qty_returned as quantity, a.document_line_id from stock_layer_allocations a join document_lines dl on dl.id = a.document_line_id where dl.document_id = ${documentId} order by a.id for update of a`);
   const at = opts.at ?? new Date();
   // A credit note that brought serialised units back (returnStock) is undone unit by unit: each one leaves its own batch
   // again and is sold on the bill's line as before. Left to the level fix-up below, the oldest batch of the item would
@@ -332,6 +346,29 @@ export async function reverseDocumentStock(tx: Tx, documentId: number, opts: { b
       await tx.execute(sql`update stock_layer_allocations set qty_returned = qty_returned - 1 where id = ${u.alloc_id}`);
     }
     if (units.length) await syncSerials(tx, { businessId: opts.businessId, layerIds: units.map((u) => u.layer_id), outStatus: "sold", event: "sold", documentId, lineId: b.source_line_id, userId: opts.createdBy, at });
+  }
+  // A credit note without serials (review M9): its units went back into the batches the bill had taken them from
+  // (returnStock: qty_returned on the bill line's allocations). Undoing it takes them out of those same batches again —
+  // left to the level fix-up below, the oldest batch of the item would be drained instead and the value would drift.
+  const plain = await tx.execute<{ line_id: number; source_line_id: number; restored: string }>(sql`
+    select dl.id::int as line_id, dl.source_line_id::int as source_line_id,
+           (coalesce((select sum(m.quantity) from stock_movements m where m.document_line_id = dl.id and m.type = 'sale_return'), 0)
+            - coalesce((select sum(l.qty_in) from stock_layers l where l.source_line_id = dl.id and l.source_document_id = ${documentId}), 0))::text as restored
+      from document_lines dl join documents d on d.id = dl.document_id
+     where dl.document_id = ${documentId} and d.type = 'sale_return' and dl.source_line_id is not null and coalesce(array_length(dl.serial_numbers, 1), 0) = 0`);
+  for (const r of plain) {
+    let rest = D(r.restored); if (rest.lte(0)) continue;
+    const back2 = await tx.execute<{ alloc_id: number; layer_id: number; returned: string; remaining: string }>(sql`
+      select a.id::int as alloc_id, l.id::int as layer_id, a.qty_returned::text as returned, l.qty_remaining::text as remaining
+        from stock_layer_allocations a join stock_layers l on l.id = a.layer_id
+       where a.document_line_id = ${r.source_line_id} and a.qty_returned > 0 order by a.id desc for update of l, a`);
+    for (const a of back2) {
+      if (rest.lte(0)) break;
+      const take = Decimal.min(rest, D(a.returned), D(a.remaining)); if (take.lte(0)) continue;
+      await tx.execute(sql`update stock_layers set qty_remaining = qty_remaining - ${s4(take)} where id = ${a.layer_id}`);
+      await tx.execute(sql`update stock_layer_allocations set qty_returned = qty_returned - ${s4(take)} where id = ${a.alloc_id}`);
+      rest = rest.minus(take);
+    }
   }
   // serials received on this document never were: they go `void` (history kept, the number can be received again)
   if (layers.length) await tx.execute(sql`
@@ -365,12 +402,17 @@ export async function reverseDocumentStock(tx: Tx, documentId: number, opts: { b
     select document_id, variation_id, location_id, product_id, type, sum(quantity) as quantity, unit_cost, document_line_id from stock_movements
     where document_id = ${documentId} or document_line_id in (select id from document_lines where document_id = ${documentId})
     group by document_id, variation_id, location_id, product_id, type, unit_cost, document_line_id having sum(quantity) <> 0`);
+  // A line reversed before (an edit) still carries that reversal's rows next to the issues; those rows were written at
+  // batch cost, so every row's plain opposite already gives the batches' value. Taking the pool to one of them and the
+  // plain opposite for the rest would count part of the batch cost twice — the pool is only for a line whose rows still
+  // in effect all come back (nothing on it goes out again).
+  const mixed = new Set(moves.filter((m) => D(m.quantity).gt(0) && m.document_line_id != null).map((m) => Number(m.document_line_id)));
   for (const mv of moves) {
     const q = D(mv.quantity).neg();
     // units coming back: first those the line's batches take back, at their batch costs; the rest at the cost they left with
     const parts: Array<{ qty: Decimal; cost: string | null }> = [];
     let rest = q;
-    if (q.gt(0) && mv.document_line_id != null) {
+    if (q.gt(0) && mv.document_line_id != null && !mixed.has(Number(mv.document_line_id))) {
       for (const p of backPool.get(Number(mv.document_line_id)) ?? []) {
         if (rest.lte(0)) break;
         const take = Decimal.min(p.qty, rest); if (take.lte(0)) continue;

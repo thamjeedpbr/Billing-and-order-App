@@ -1,3 +1,4 @@
+import { TAX_CLASS_EXPR } from "./tax-class";
 import { sql, eq, and, inArray } from "drizzle-orm";
 import Decimal from "decimal.js";
 import { ulid } from "ulid";
@@ -140,7 +141,15 @@ export async function insertLines(tx: Tx, businessId: number, documentId: number
     const { lineTax: _t, lineExc: _e, ...rest } = l; void _t; void _e;
     return { ...rest, documentId, productId, quantityOrdered: l.quantity };
   })).returning({ id: s.documentLines.id });
+  await freezeTaxClass(tx, documentId);
   return rows.map((r) => r.id);
+}
+
+/** Store each line's VAT-return class as of posting (review M13, tax-class.ts) — the category and contact as they are now. */
+export async function freezeTaxClass(tx: Tx, documentId: number) {
+  await tx.execute(sql`update document_lines dl set tax_class = ${TAX_CLASS_EXPR}
+    from documents d left join contacts c on c.id = d.contact_id, document_lines x left join tax_categories tc on tc.id = x.tax_category_id
+    where d.id = ${documentId} and dl.document_id = d.id and x.id = dl.id`);
 }
 
 /**

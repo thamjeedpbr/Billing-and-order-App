@@ -104,7 +104,9 @@ export async function counterBalance(contactId: number, direction: "in" | "out",
   return { balance: new Decimal(l.closing).toFixed(2), openBills: open?.n ?? 0 };
 }
 
+const clientKey = z.string().trim().max(64).nullable().optional(); // review M2: one key per entry, a retry posts it once
 const counterSchema = z.object({
+  clientKey,
   direction: z.enum(["in", "out"]),
   partyKind: z.enum(["contact", "expense", "staff"]),
   /** Staff only: salary and daily wage are paid expenses for that person (Salaries & wages); advance is money ahead of salary. */
@@ -136,7 +138,7 @@ export const counterPayment = action({
     const narration = input.staffMode === "wage" ? ["Daily wage", input.note].filter(Boolean).join(" · ") : input.note;
     const today = localDate(session.business!.timeZone ?? "Asia/Kolkata");
     const res = await db.transaction((tx) => postMoneyVoucherTx(tx, session, {
-      direction: input.direction, date: today, locationId: input.locationId, note: null,
+      direction: input.direction, date: today, locationId: input.locationId, note: null, clientKey: input.clientKey,
       rows: [{ partyKind: input.partyKind, partyId: input.partyId, mode, amount: input.amount, paymentMethodId: input.paymentMethodId, accountId: input.accountId, referenceNo: input.referenceNo, narration,
         payeeContactId: input.partyKind === "expense" && input.payeeKind === "contact" ? input.payeeId : null,
         forUserId: input.partyKind === "expense" && input.payeeKind === "staff" ? input.payeeId : null }],
@@ -328,6 +330,7 @@ export const counterTransfer = action({
     amount: z.coerce.number({ message: "Enter the amount" }).positive("Enter the amount"),
     locationId: z.coerce.number().int().positive(),
     note: z.string().trim().max(300).nullable().default(null),
+    clientKey,
   }),
   permission: "payment.create",
   run: async (input, session) => {
@@ -341,7 +344,7 @@ export const counterTransfer = action({
     if (!method) throw new AppError("Add a way of paying under Settings first");
     const today = localDate(session.business!.timeZone ?? "Asia/Kolkata");
     const res = await db.transaction((tx) => postMoneyVoucherTx(tx, session, {
-      direction: "out", date: today, locationId: input.locationId, note: null,
+      direction: "out", date: today, locationId: input.locationId, note: null, clientKey: input.clientKey,
       rows: [{ partyKind: "account", partyId: input.toAccountId, mode: "transfer", amount: input.amount, paymentMethodId: method.id, accountId: input.fromAccountId, referenceNo: null, narration: input.note }],
     })).catch((e) => { if (e instanceof AppError) throw new AppError(e.message.replace(/^Row 1: /, ""), "amount"); throw e; });
     revalidatePath("/money"); revalidatePath("/payments", "layout"); revalidatePath("/register");

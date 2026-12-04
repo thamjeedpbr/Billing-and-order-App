@@ -46,6 +46,8 @@ export const voucherSchema = z.object({
   locationId: z.coerce.number({ message: "Pick a location" }).int(),
   note: z.string().trim().max(300).nullable().default(null),
   rows: z.array(voucherRowSchema).min(1, "Add at least one row"),
+  /** one per form (review M2): a double submit or a retry after a lost answer gets the first voucher back */
+  clientKey: z.string().trim().max(64).nullable().optional(),
 });
 export type VoucherInput = z.infer<typeof voucherSchema>;
 export type VoucherRow = z.infer<typeof voucherRowSchema>;
@@ -190,13 +192,23 @@ export async function stampVoucherTx(tx: Tx, session: Session, input: { directio
 
 export async function postMoneyVoucherTx(tx: Tx, session: Session, input: VoucherInput) {
   const bid = session.business!.id;
+  // the same form sent twice: attempts are serialised on the key and the second gets the first voucher (review M2)
+  if (input.clientKey) {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`${bid}:voucher:${input.clientKey}`}, 0))`);
+    const [dup] = await tx.select({ id: s.moneyVouchers.id, docNo: s.moneyVouchers.docNo, total: s.moneyVouchers.total }).from(s.moneyVouchers)
+      .where(and(eq(s.moneyVouchers.businessId, bid), eq(s.moneyVouchers.clientKey, input.clientKey)));
+    if (dup) {
+      const [n] = await tx.select({ n: sql<number>`count(*)::int` }).from(s.payments).where(eq(s.payments.voucherId, dup.id));
+      return { id: dup.id, docNo: dup.docNo, total: new Decimal(dup.total).toFixed(2), payments: n?.n ?? 0 };
+    }
+  }
   if (!can(session, "location.access_all") && !session.locationIds.includes(input.locationId)) throw new AppError("No access to this location", "locationId");
   const at = docDateOf(input.date, new Date(), session.business!.timeZone);
   await assertOpenPeriod(tx, bid, at);
   const total = input.rows.reduce((a, r) => a.plus(r.amount), new Decimal(0)).toDecimalPlaces(2);
   const docNo = await nextUniqueNumber(tx as never, { businessId: bid, docType: input.direction === "in" ? "receipt_voucher" : "payment_voucher", fyStartMonth: session.business!.fyStartMonth ?? 4 },
     async (n) => (await tx.select({ id: s.moneyVouchers.id }).from(s.moneyVouchers).where(and(eq(s.moneyVouchers.businessId, bid), eq(s.moneyVouchers.docNo, n))).limit(1)).length > 0);
-  const [v] = await tx.insert(s.moneyVouchers).values({ businessId: bid, locationId: input.locationId, direction: input.direction, docNo, voucherDate: at, total: total.toFixed(4), note: input.note, createdBy: session.user.id }).returning({ id: s.moneyVouchers.id });
+  const [v] = await tx.insert(s.moneyVouchers).values({ businessId: bid, locationId: input.locationId, direction: input.direction, docNo, voucherDate: at, total: total.toFixed(4), note: input.note, clientKey: input.clientKey || null, createdBy: session.user.id }).returning({ id: s.moneyVouchers.id });
   const ids: number[] = [];
   for (const [i, r] of input.rows.entries()) {
     try { ids.push(...(await postRow(tx, session, { id: v!.id, direction: input.direction, at, locationId: input.locationId }, r))); }
@@ -216,7 +228,7 @@ export async function postMoneyVoucherTx(tx: Tx, session: Session, input: Vouche
  * Cancel a whole voucher: every payment on it is removed (soft delete) and the bills it paid reopen; expenses that the
  * voucher itself created are cancelled with it. Earlier expenses / bills are never touched beyond their allocation.
  */
-export async function cancelMoneyVoucherTx(tx: Tx, session: Session, id: number) {
+export async function cancelMoneyVoucherTx(tx: Tx, session: Session, id: number, reason: string | null = null) {
   const bid = session.business!.id;
   const [v] = await tx.select().from(s.moneyVouchers).where(and(eq(s.moneyVouchers.id, id), eq(s.moneyVouchers.businessId, bid))).for("update");
   if (!v) throw new AppError("Voucher not found");
@@ -242,8 +254,8 @@ export async function cancelMoneyVoucherTx(tx: Tx, session: Session, id: number)
       await refreshPaid(tx, a.documentId);
     }
   }
-  await tx.update(s.moneyVouchers).set({ cancelledAt: new Date(), updatedAt: new Date() }).where(eq(s.moneyVouchers.id, id));
-  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "money_voucher", entityId: id, action: "cancelled", changes: { docNo: v.docNo, payments: pids.length } });
+  await tx.update(s.moneyVouchers).set({ cancelledAt: new Date(), cancelledBy: session.user.id, cancelReason: reason, updatedAt: new Date() }).where(eq(s.moneyVouchers.id, id));
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "money_voucher", entityId: id, action: "cancelled", changes: { docNo: v.docNo, payments: pids.length, reason } });
   return { id, docNo: v.docNo };
 }
 

@@ -4,6 +4,7 @@ import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import { GROUPS, SYS, groupOf, parseKey, type Nature } from "@/lib/accounts/chart";
+import { inTransitValue } from "./stock-value";
 
 /**
  * The general ledger (modules/accounting.md), derived — never stored — from what the app already records, so it can
@@ -285,13 +286,14 @@ export async function describeLedgers(session: Session, keys: string[], balances
 
 /**
  * Value of stock on hand at the end of a local date (FIFO costs as recorded on each movement), and the value brought
- * in as opening stock (no purchase behind it) within a window — P&L treats that as opening stock, not profit.
+ * in as opening stock (no purchase behind it) within a window. Goods in transit between shops count (review M10) — P&L treats that as opening stock, not profit.
  */
 export async function stockValues(session: Session, at: { asOf: string; introducedFrom?: string | null }) {
   const db = await getDb(); const bid = session.business!.id; const tz = session.business!.timeZone ?? "Asia/Kolkata";
   const day = sql`((m.moved_at at time zone ${tz})::date)`;
   const [r] = await db.execute<{ value: string; introduced: string }>(sql`
-    select coalesce(sum(m.quantity * m.unit_cost) filter (where ${day} <= ${at.asOf}::date), 0) as value,
+    select coalesce(sum(m.quantity * m.unit_cost) filter (where ${day} <= ${at.asOf}::date), 0)
+           + ${inTransitValue(bid, (col) => sql`((${col} at time zone ${tz})::date) <= ${at.asOf}::date`)} as value,
            coalesce(sum(m.quantity * m.unit_cost) filter (where m.type = 'opening' and ${day} <= ${at.asOf}::date ${at.introducedFrom ? sql`and ${day} >= ${at.introducedFrom}::date` : sql``}), 0) as introduced
       from stock_movements m where m.business_id = ${bid}`);
   return { value: new Decimal(r?.value ?? 0), introduced: new Decimal(r?.introduced ?? 0) };
