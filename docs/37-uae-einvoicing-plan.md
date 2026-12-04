@@ -1,0 +1,415 @@
+# UAE e-invoicing (Peppol + ASPs) — what the rules require, what the app has, and the build plan (2026-12-04)
+
+Plan only — nothing here is built yet. Checked against the Ministry of Finance (MoF) decisions and guidelines, the
+Federal Tax Authority (FTA) pages and OpenPeppol's PINT AE specification (sources in §10, each with its date). What
+exists today is in `docs/modules/tax-and-invoice-templates.md` › UAE, UAE settings, UAE ASP connector. The Saudi
+counterpart is docs/36.
+
+> "Patrol" in the request means **Peppol**: the international e-invoice delivery network (Pan-European Public
+> Procurement OnLine). The UAE uses it as its delivery rail.
+
+## 1. What the UAE requires — in plain words
+
+**One sentence:** a business sends each B2B / government bill as a PINT AE XML file to *its* Accredited Service
+Provider (ASP); the ASP checks it, delivers it over Peppol to the buyer's ASP, and both ASPs report it to the FTA. The
+business never talks to the FTA and never signs anything.
+
+### 1.1 The 5-corner model
+
+```
+ C1 Seller (our app) ──XML──▶ C2 Seller's ASP ══Peppol AS4══▶ C3 Buyer's ASP ──▶ C4 Buyer
+                                   │  Tax Data Document (TDD)        │ TDD (or failure status 'F')
+                                   └──────────────▶ C5 FTA ◀─────────┘
+```
+
+- **C1 → C2:** the app hands the invoice to its ASP "in an agreed format" (the ASP's API). The ASP validates it and
+  turns it into PINT AE if it is not already (Guidelines v2.1 §5.1). We will send PINT AE ourselves, so what we keep is
+  exactly what was sent.
+- **C2 → C3:** Peppol AS4 transport between ASPs. Buyer's address is found in the buyer ASP's SMP (decentralised lookup).
+- **C2 and C3 → C5:** each ASP reports a **Tax Data Document** (TDD, `urn:peppol:taxdata:ae-1`) to the FTA. If C3's
+  validation fails it sends a negative **Message Level Status (MLS)** to C2 and a failure TDD to C5.
+- **C5 → C2 / C3 → C1 / C4:** the FTA confirms; the ASPs pass the confirmation on to the business.
+- **Timing to the FTA:** "within the timeline prescribed by the Minister" (MD 243 Art 6(6)) — **no timeline published yet**.
+
+### 1.2 Who signs, who reports
+
+| Question | Answer | Source |
+|---|---|---|
+| Does the taxpayer sign the invoice (like ZATCA's XAdES + CSID)? | **No.** No signature, no stamp, no certificate on the business's side. | Guidelines §5.3; FTA FAQ ("QR codes: Not required"; "Authentication: Peppol AS4") |
+| QR code on the printed bill? | **No.** The e-invoice is XML only. | Same |
+| Who secures the message? | The ASPs (Peppol AS4 signing/encryption in transit, encryption at rest). | Guidelines §5.2; MD 168/2026 |
+| Who reports to the FTA? | **Both ASPs** (C2 and C3) via TDDs. The legal duty stays with seller and buyer; they meet it by appointing an ASP. | MD 243 Art 6(6)–(7) |
+| Does the business use EmaraTax for invoices? | No — only once, to pick its ASP (E-INVOICING tile → "Proceed to ASP"). | FTA page; Guidelines §15.4 |
+
+So there is **no device onboarding, no key, no hash chain, no counter** — the hard parts of ZATCA don't exist here.
+The hard parts in the UAE are the data (mandatory fields, AED amounts, flags), the provider APIs, and tracking status.
+
+### 1.3 Who and when (in force as of 2026-12-04)
+
+| Group | Appoint ASP by | Mandatory from | Source |
+|---|---|---|---|
+| Pilot (invited Taxpayer Working Group) and voluntary | — | 1 Jul 2026 | MD 244 Art 3–4 |
+| Revenue ≥ AED 50M | **30 Oct 2026** (was 31 Jul) | **1 Jan 2027** | MD 244 Art 5(1)(a) as amended by MD 66/2026 |
+| Revenue < AED 50M | 31 Mar 2027 | 1 Jul 2027 | MD 244 Art 5(1)(b) |
+| Government entities | 31 Mar 2027 | 1 Oct 2027 | MD 244 Art 5(1)(c) |
+
+- Applies to anyone doing business in the UAE, **VAT-registered or not** (MD 243 Art 3). Revenue = gross income of the
+  last accounting period. A new business must onboard before its first invoice. Voluntary adopters are not penalised
+  before their date.
+- The app already stores the revenue group and these dates (`lib/uae/settings.ts` — correct today).
+
+### 1.4 Scope
+
+- **In:** B2B, B2G, G2B, G2G. **Out:** B2C, C2B, C2C — B2C "until a Minister's decision" (MD 244 Art 5(2)): no date.
+- **Excluded transactions** (MD 243 Art 4 as replaced by MD 197/2026, in force 1 Oct 2026): sovereign government
+  activity; international passenger air tickets and EMDs; international air cargo with an air waybill (24 months);
+  VAT-exempt / zero-rated financial services (Art 42 Exec. Regs); **transactions inside a VAT tax group for 24 months from
+  1 Jan 2027** (the Guidelines call it a grace period — same effect).
+- Imports under reverse charge are out of scope (Guidelines §10.5.1).
+- **Important for a POS:** a bill to a *business without a TRN* and an *export* are still in scope — they go to
+  predefined endpoints (§1.6), reported to the FTA only. Only consumer (walk-in) sales stay out.
+
+### 1.5 Document types and the fields that matter
+
+| Code | Document | When |
+|---|---|---|
+| 380 | Tax invoice | VAT supply |
+| 381 | Tax credit note | correcting a 380 (cancel, price cut, return, error) — **invoices can't be cancelled** |
+| 480 | Commercial invoice (out of scope of VAT) | supply outside VAT, or a non-registrant |
+| 81 | Credit note, out of scope of VAT | correcting a 480 |
+| 389 / 261 | Self-billing invoice / credit note | buyer issues; both parties VAT-registered (MD 243 Art 9) |
+
+CustomizationID `urn:peppol:pint:billing-1@ae-1`, ProfileID `urn:peppol:bis:billing` (PINT AE 1.0.4). Self-billing has
+its own PINT AE SB profile. No negative invoices — corrections are credit notes.
+
+Fields beyond plain Peppol BIS (Mandatory Fields v1.1, 28 Oct 2026; PINT AE BIS):
+- **Transaction flags** (BTAE-02, `cbc:ProfileExecutionID`, 8 digits): free zone, deemed supply, margin scheme, summary,
+  continuous supply, disclosed agent, e-commerce, export.
+- **Payment due date** always (= invoice date for spot payment) and **payment means code**.
+- **Legal registration ID** of seller and buyer with its type (TL trade licence / EID / PAS / CD) and issuing authority.
+- **Seller TRN** (IBT-031) or, if not VAT-registered, its 10-digit **TIN** (IBT-032). **Buyer TRN** (IBT-048) or **TIN** (IBT-046).
+- **Country subdivision** (emirate) for seller and buyer.
+- **Line VAT in AED** (BTAE-08) and **line amount payable in AED** (BTAE-10); for non-AED bills the AED tax currency,
+  IBT-111 and the AED gross total (BTAE-20), at the Central Bank rate.
+- **Item type** G goods / S services / B both; gross price, net price, base quantity.
+- **Credit note reason code** (BTAE-03), mandatory.
+- **Domestic reverse charge** (electronic devices, precious metals, crude / hydrocarbons, scrap): no VAT, reason and
+  goods type, GTIN where the item has one.
+- UUID per invoice — generated by the ASP. HS codes optional for now ("date to be announced"). No custom fields.
+
+### 1.6 Peppol IDs
+
+- A business's ID is **`0235:<TIN>`**, TIN = first 10 digits of the 15-digit TRN (Guidelines §2–3). Tax-group members
+  use their own TIN; branches use the head office's. A non-registrant gets a TIN from the FTA (EmaraTax).
+- **The ASP registers the ID** in its SMP after the business picks it in EmaraTax (Mandatory Fields #12; Guidelines §15.4).
+  One ASP for both sending and receiving.
+- **Predefined buyer endpoints** — reported to the FTA only, not routed to a buyer ASP (Guidelines §10.2.2; a PDF / paper
+  copy may still be needed for the buyer):
+  `0235:9900000097` deemed supply · `0235:9900000098` buyer not subject to UAE e-invoicing · `0235:9900000099` export, buyer not on Peppol.
+
+### 1.7 Deadlines, rejections, outages
+
+- **Issue within 14 business days** of the transaction (earlier of supply or payment) — MD 243 Art 6(5) as amended by
+  MD 197/2026; VAT registrants also within the VAT Law's tax-invoice timeline. Same for credit notes.
+- **Rejections are technical only** (C2, C3 or FTA). The buyer can't reject through the system. A refused invoice is
+  corrected and re-sent through the ASP. *How a refused invoice is renumbered is not written down* (open question 2).
+- **Outages:** the old 2-business-day duty to notify the FTA was **repealed** by MD 197/2026. Now the ASP notifies and
+  "stores and forwards". The business must tell its ASP within **5 business days** when its FTA-registered data changes
+  (MD 243 Art 5(3)).
+
+### 1.8 Penalties (Cabinet Decision 173 of 2026, replaces CD 106/2025)
+
+| Violation | Penalty |
+|---|---|
+| Not implementing the system (incl. no ASP appointed) | AED 5,000, then AED 5,000 per month, max AED 50,000 in 12 months |
+| Not issuing / sending an e-invoice | AED 100 each, max AED 5,000 per month |
+| Not issuing / sending an e-credit note | AED 100 each, max AED 5,000 per month |
+| Not telling the ASP about changed registered data | AED 250 per day, max AED 5,000 per month |
+
+### 1.9 Keeping records
+
+Tax Procedures Law periods: 5 years (taxable persons, after the tax period; others, after the calendar year), 7 for
+real estate, +4 under audit. Must be produced to the FTA on request; integrity kept. **The "stored in the UAE" rule was
+removed** by MD 197/2026. Storage may be delegated to the ASP, but the duty stays with the business — so the app keeps
+the XML it sent and every received XML.
+
+## 2. What the app has today (main, 2026-12-04)
+
+| Piece | Where | Reusable as is? |
+|---|---|---|
+| PINT AE XML builder (380/381, flags, S/Z/E/O/AE, AED tax total) | `lib/uae/pint-ae.ts`, `services/pint-ae.ts` | Base is right; many v1.1 mandatory fields missing (§3) |
+| ASP connector: configurable REST (API key / bearer / basic / OAuth2, XML or JSON body, dot paths for id / status / errors) | `lib/uae/asp.ts` | Yes — becomes the **generic adapter** |
+| `asp_send` light job (10 tries, idempotency `asp:<id>`), status in `documents.meta.pintAe` | `services/asp.ts` | Job pattern yes; status store too thin |
+| Lock: a sent / delivered bill can't be edited or cancelled | `assertNotWithZatca` | Yes |
+| Settings › UAE VAT & e-invoicing (revenue group + dates, free zone, margin scheme, ASP form, test connection) | `app/(app)/settings/uae` | Yes, moves into a new tab layout |
+| ASP list (88 names, 24 Nov 2026) | `lib/uae/asp-providers.ts` | Out of date — MoF now lists **91**, all fully accredited |
+| VAT 201 by emirate, reverse charge purchase categories | `reports/vat.ts` | Unchanged |
+| ZATCA ideas: per-bill table, attempts history (Phase A), monitor tabs, problem hints, CSV, chain check | `services/zatca*.ts`, `settings/zatca` | Design reused; signing / chain not needed |
+| UBL helpers `el` / `txt` / `esc` | `lib/zatca/ubl.ts` | Yes (move to `lib/ubl/xml.ts`) |
+| Inclusive-total fitting (line nets, charges, round-off) | `lib/zatca/fit.ts` | Yes, for PINT AE totals too |
+| Jobs queue (`enqueue` → `jobs`, VPS cron), secret-box sealing, audit log | `lib/jobs`, `lib/db/secret-box` | Yes |
+
+Comment fixes for when the code is touched: `lib/uae/pint-ae.ts` says the ASP "signs" it — it doesn't sign in our sense;
+it validates, transports and reports.
+
+## 3. Gaps — compliance (a real bill can be wrong or refused)
+
+| # | Gap | Rule | Today | Fix |
+|---|---|---|---|---|
+| U-C1 | **Due date** missing on spot bills | Mandatory always (= issue date for spot) | Only if `dueDate` set | Always write DueDate |
+| U-C2 | **Legal registration ID** wrong: TIN written as the trade-licence number | Seller/buyer legal ID + type (TL / EID / PAS / CD) + authority | TIN with `schemeAgencyID="TL"` | Trade licence no., type and authority on business (settings.uae) and contact |
+| U-C3 | **Buyers without a TRN** are skipped | Business buyer without TRN → TIN (IBT-046) or predefined `9900000098`; export → `9900000099` | Not sent | Customer "e-invoicing type" (B2B / B2G / not registered / abroad / consumer); route accordingly |
+| U-C4 | **Non-VAT seller** (business on "No tax") can't issue | 480 commercial invoice with seller TIN | Only VAT businesses | 480 / 81 when the business or the supply is outside VAT (§1.5) |
+| U-C5 | **Line amounts in AED** (BTAE-08 / BTAE-10) and IBT-111 missing; AED rate defaults to 1 | All tax amounts in AED at the Central Bank rate | Only an AED tax total, rate 1 | Exchange rate stored on the bill; per-line AED amounts (same fix as ZATCA C6) |
+| U-C6 | **Item type** G / S / B missing | Mandatory | — | From the product: `manage_stock=false` and not a cut item → S, else G; override per product |
+| U-C7 | **Emirate** optional | Seller + buyer country subdivision mandatory | Only if location / address has a state | Required on each shop and on B2B customers; pre-flight check |
+| U-C8 | **Credit note reason code** (BTAE-03) missing | Mandatory | Free text only | Reason picker on returns / credit notes (cancel, price cut, return, error…) |
+| U-C9 | **Shipping / other charges, bill discount** folded into line prices | Document-level AllowanceCharge with VAT category | Discount spread by factor; charges dropped | Reuse `zatca/fit.ts` → AllowanceCharge + PayableRoundingAmount |
+| U-C10 | **Payment means** always 10 | Mandatory, real code | Cash | Map from the bill's payments (same as ZATCA C7) |
+| U-C11 | **Domestic reverse charge sales** lack reason / goods type / GTIN | §1.5 | Category AE only | Goods-type on the tax category; GTIN from the product barcode when it is a GTIN |
+| U-C12 | **Gross / net price, base quantity** | Mandatory | Net price only | Write both (from line price before / after discount) |
+| U-C13 | **No local check** before sending | Refusals come back from the ASP | — | Pre-flight in TypeScript for the rules we can test (TRN / TIN shape, emirate, due date, reason code, totals, AED) at bill save; official PINT AE Schematron run in `pnpm test` via a Node XSLT runner (not on Workers) |
+| U-C14 | **14-business-day deadline** not tracked | MD 243 Art 6(5) | — | `due_by` per bill (UAE weekend Sat–Sun + public holidays table); Monitor timer |
+| U-C15 | **Tax group / excluded supplies** not recognised | Intra-group excluded to 31 Dec 2028; exempt financial services excluded | Sent if buyer has TRN | "Same tax group" flag on the customer; excluded tax categories |
+| U-C16 | **Changed business data** not passed to the ASP | Tell the ASP within 5 business days | — | On change of name / TRN / address / licence: adapter `updateBusiness`, else an alert with a 5-day countdown |
+| U-C17 | **Refused bill** can only be "sent again" with the same file | Correct and re-send | Re-sends same XML | "Fix and send again" rebuilds from corrected data; keep each attempt (see U-M3). Renumbering: open question 2 |
+
+## 4. Gaps — documents
+
+| # | Document | Fix |
+|---|---|---|
+| U-D1 | Price-only credit note (no return) | Shared with ZATCA D2 — one "credit note (price only)" flow, both countries |
+| U-D2 | Commercial invoice 480 / credit 81 | With U-C4 |
+| U-D3 | Self-billing 389 / 261 (we bill ourselves for a supplier) | Later, on request — needs the supplier's agreement and its own profile |
+| U-D4 | Summary / continuous-supply invoices (flags 4 / 5) | Later, on request |
+
+## 5. Gaps — provider layer, inbound, monitoring
+
+| # | Gap | Fix |
+|---|---|---|
+| U-P1 | One generic connector only; every ASP set up by hand from its API guide | **Adapter interface** (§6.2) with built-in adapters for the ASPs we choose, the generic one for the rest, and a sandbox one |
+| U-P2 | Status is one word in `documents.meta.pintAe` | Two dimensions: **exchange** (sent / delivered / refused) and **FTA reporting** (pending / reported / failed); own table (§7) |
+| U-P3 | No webhooks; status only on "Check status" | Public webhook route per connection (HMAC / shared secret) + a reconciliation poll job (webhooks are not always retried) |
+| U-P4 | No participant lookup | Look the buyer up when a TRN is saved and before sending; "can receive e-invoices" on the customer |
+| U-P5 | No registration step | "Join Peppol" step: adapter `registerBusiness` where the ASP has one; state "waiting for you to pick the ASP in EmaraTax" |
+| U-I1 | **No inbound** — supplier e-invoices land at the ASP and nowhere else | Received bills: pull / webhook, store XML, match supplier by TRN and PO, "Make purchase" opens a filled purchase draft |
+| U-M1 | No monitor | Monitor / Sent / Received / Provider tabs, like ZATCA (mock-up `docs/mockups/uae-einvoicing.html`) |
+| U-M2 | No notifications | Refused bill, provider sign-in failing, bill near 14-day limit, data change not passed on — once per problem |
+| U-M3 | No send history | Every call with time, HTTP code, answer (as ZATCA Phase A `zatca_attempts`) |
+| U-M4 | No archive download | ZIP of sent + received XML for a period |
+| U-M5 | No platform view | Admin page across UAE businesses: refused, failing connections, upcoming go-live dates |
+
+## 6. Architecture
+
+### 6.1 Flow
+
+```
+bill saved (sale / sale return, final) ──tx──▶ einvQueueTx: decide scope (§6.4) ─▶ uae_einv_documents row + job uae_einv_send
+                                                     │ pre-flight problems → shown at the till, bill still saves
+job uae_einv_send ─▶ buildPintAe(bill) ─▶ adapter.send() ─▶ ASP ═Peppol═▶ buyer's ASP
+                                                                  │
+ASP webhook ─▶ /api/uae-einv/hook/[connectionId] ─▶ verify ─▶ job uae_einv_event ─▶ update exchange / reporting status
+job uae_einv_poll (VPS cron, every 15 min per active connection) ─▶ adapter.status() for unsettled bills + adapter.pullInbound()
+```
+
+All writes through `src/lib/services/uae-einvoice.ts` in a transaction; the send itself happens in the job, never in
+the bill's transaction. Light jobs (`class: "light"`) on the VPS cron, as ZATCA.
+
+### 6.2 Provider adapters — one interface
+
+```ts
+// src/lib/uae/providers/types.ts — pure, fetch handed in (Workers + Node), no module-level state
+export type ProviderId = "acube" | "qvalia" | "flick" | "generic" | "sandbox";
+export type Capabilities = { input: "ubl" | "json"; webhooks: boolean; inbound: boolean; lookup: boolean; register: boolean; ftaStatus: boolean };
+export interface UaeProvider {
+  id: ProviderId; caps: Capabilities;
+  test(): Promise<{ ok: boolean; message: string }>;
+  registerBusiness(b: { tin: string; trn: string | null; name: string; legalId: LegalId }): Promise<{ state: "registered" | "pending_emaratax" | "manual"; participantId: string; message?: string }>;
+  updateBusiness?(b: BusinessData): Promise<Outcome>;
+  lookup(participantId: string): Promise<{ found: boolean; canReceive: Array<"invoice" | "credit"> } | null>;   // null = not offered
+  send(d: { xml: string; kind: DocKind; docNo: string; receiver: string; idempotencyKey: string }): Promise<SendOutcome>;
+  status(ref: string): Promise<StatusOutcome>;                     // { exchange, reporting, errors, raw }
+  pullInbound(since: Date): Promise<InboundDoc[]>;                  // [] when caps.inbound is false
+  ackInbound?(ref: string): Promise<void>;
+  parseWebhook(req: { headers: Headers; body: string }, secret: string): Promise<ProviderEvent[]>;
+};
+export type SendOutcome = { state: "accepted" | "refused" | "retry"; ref: string | null; http: number; errors: Msg[] };
+export type StatusOutcome = { exchange: "sent" | "delivered" | "refused" | "unknown"; reporting: "pending" | "reported" | "failed" | "unknown"; errors: Msg[]; http: number };
+```
+
+- `providers/generic.ts` = today's `genericConnector`, wrapped (send / status / test; others "not offered").
+- `providers/sandbox.ts` = no network: accepts, delivers after a minute, reports after two, refuses a bill whose buyer
+  TRN ends in `0000` — for demos, tests and the "Send test" step.
+- Tokens that live longer than a request (A-Cube's 24 h JWT, OAuth tokens) are kept **sealed in the connection row with
+  their expiry**, never cached at module scope (Workers rule).
+- Every adapter has a contract test file with recorded answers (`tests/uae-provider-<id>.test.ts`) and a sandbox script
+  (`pnpm uae:sandbox <id>`) like `pnpm zatca:sandbox`.
+
+### 6.3 Which providers (research 2026-12-04, all on the MoF list of 91)
+
+| Provider (MoF #) | API | Takes our PINT AE XML | Status | Inbound | Register / lookup | Sandbox | Price (public) | Many businesses under one account |
+|---|---|---|---|---|---|---|---|---|
+| **A-Cube** (#61) | REST, JWT login (24 h) | **Yes** — XSD + Schematron checked on `POST /invoices` | Webhooks: delivered / failed / refused (MLS). No FTA-reported event (TDD downloadable) | Yes (webhook) | `POST /legal-entities` with TIN, then EmaraTax pick; no lookup endpoint seen | **Free, self-serve** | Not public | Yes, many legal entities; partner terms not public |
+| **Qvalia** (#62) | REST, API key / JWT, idempotency key | **Yes** (UBL or JSON) | Signed webhooks (not retried) + MLR / invoice responses | Yes | **Lookup endpoint**; Partner API creates customers and registers IDs (0235 not confirmed) | With paid plan (from €39 / mo) | **Yes**: €39–899 / mo by volume | **Yes**: Partner API, white-label |
+| **Flick Network** (#29, Dubai) | REST v3, auth-key header, idempotency | **Yes** (raw UBL) | `exchange_status` **and** `reporting_status` on the document | Yes | Participant + lookup in Peppol docs (UAE not confirmed) | `sb-ae-api…`, sign-up unclear | Subscription by volume | Not documented |
+| Complyance (#16) | REST + SDKs, API key | JSON / XML / Excel mapped to their schema | Webhooks (thin docs) | Not documented | `createCompany` (TIN) | Via contact form | Credits; $125–249 / mo | Partner platform |
+| Avalara (#5) | REST, JWT, webhook subscriptions | Not confirmed | Status + webhooks | Yes | Trading-partner API | Sales-led | Not public | Partner API, enterprise |
+| Pagero (#60) | OAuth **authorization code** per customer, polling | Prefers own format | Polling only | Yes (poll) | By agreement | Set up by Pagero | Not public | Yes |
+| ClearTax (#21) | No public UAE API docs | — | — | — | — | Onboarding only | Not public | — |
+
+Not on the MoF list (so not usable as UAE ASPs): Storecove, Sovos, Vertex, B2Brouter, Basware, Tradeshift.
+
+**Recommendation: build A-Cube first, Qvalia second, Flick third; everyone else through the generic adapter.**
+- **A-Cube** takes the exact XML we build, answers with Schematron errors at once, has inbound and outbound webhooks and a
+  free self-serve sandbox — we can build and test before any customer signs.
+- **Qvalia** gives the multi-tenant partner model (create a customer, register its ID, look up buyers) and public
+  prices — the best fit if we want to *resell* e-invoicing inside our plans rather than ask each shop to sign its own ASP
+  contract (open question 5).
+- **Flick** reports Peppol and FTA status separately (fits our two-dimension status) and is in Dubai; add it when its
+  webhook and registration docs are confirmed.
+- Pagero (consent flow per customer, polling only) and ClearTax (no public API) stay on the generic adapter unless a
+  customer brings them.
+
+### 6.4 Which bills go (scope rule, one function `einvScope(bill, customer, business)`)
+
+| Bill | Goes as | Receiver |
+|---|---|---|
+| Walk-in / default customer, or customer type "consumer" | not sent (B2C out of scope) | — |
+| Customer with TRN, type B2B / B2G | 380 / 381 | `0235:<buyer TIN>` |
+| Business customer without TRN (has TIN) | 380 / 381 (or 480 / 81 if outside VAT) | `0235:<TIN>` |
+| Business customer without TRN or TIN | 380 / 381 | `0235:9900000098` |
+| Export (customer type "abroad") | 380 / 381, export flag | buyer's Peppol ID if any, else `0235:9900000099` |
+| Same VAT tax group (to 31 Dec 2028) / excluded supply | not sent, marked "excluded" | — |
+| Business not VAT-registered (tax system "No tax") | 480 / 81 with seller TIN | as above |
+| Before the business's mandatory date | sent only if "send voluntarily" is on | — |
+
+### 6.5 Inbound (received bills)
+
+`pullInbound` / webhook → store XML in `uae_einv_inbound` → parse PINT AE (party TRN, lines, totals, due date) → match
+supplier by TRN → match open purchase order by supplier and items → **Make purchase** opens the purchase editor
+pre-filled (nothing is booked or stocked until a person saves it — stock only through `receiveStock`). Unknown supplier →
+offer "Add supplier" from the invoice's party. Lines map to products by the supplier item code remembered from the last
+match. No automatic booking in the first version.
+
+## 7. Data model (all tenant tables carry `business_id`; numbers `numeric(18,4)`)
+
+New schema file `src/lib/db/schema/uae-einvoice.ts`:
+
+| Table | Purpose / key columns |
+|---|---|
+| `uae_einv_connections` | One per business and provider: `provider`, `env` (sandbox / production), `status` (setup / active / failing / off), `credentials` (sealed JSON), `access_token` (sealed) + `token_expires_at`, `webhook_secret` (sealed), `participant_id`, `registration` (none / pending_emaratax / registered), `settings` jsonb (generic-adapter paths), `last_ok_at`, `last_error`. Unique active connection per business. |
+| `uae_einv_documents` | One per sent bill / credit note (PK `document_id`): `connection_id`, `doc_code` (380 / 381 / 480 / 81), `receiver`, `flags`, `xml`, `xml_sha256`, `provider_ref`, `provider_uuid`, `exchange_status` (queued / sent / delivered / refused / excluded), `reporting_status` (pending / reported / failed / unknown), `errors` jsonb, `attempts`, `due_by`, `sent_at`, `delivered_at`, `reported_at`. Indexes on (business_id, exchange_status), (business_id, due_by). |
+| `uae_einv_events` | History of every call / webhook: `document_id` or `inbound_id`, `kind` (send / status / webhook / register / lookup), `http`, `ms`, `summary`, `payload` (trimmed), `at`. Pruned after the retention period of its document. |
+| `uae_einv_inbound` | Received bills: `connection_id`, `provider_ref` (unique per connection), `sender_id`, `supplier_contact_id`, `doc_code`, `doc_no`, `issue_date`, `due_date`, `currency`, `total`, `tax`, `xml`, `status` (new / booked / disputed / ignored), `purchase_document_id`, `received_at`. |
+| `uae_einv_participants` | Lookup cache: (`business_id`, `participant_id`) unique, `found`, `can_receive`, `checked_at` (re-check after 7 days, or on send failure). |
+
+Columns / settings on existing tables:
+- `contacts`: `einv_type` (b2b / b2g / unregistered / abroad / consumer / tax_group), `tin` (override; default = TRN's
+  first 10 digits), `legal_id_type`, `legal_id`, `legal_authority`.
+- `products`: `item_type` (null = derive G / S, §3 U-C6).
+- `documents`: `fx_rate_aed` (or a generic `fx_rate` shared with ZATCA C6), `credit_reason_code`.
+- `businesses.settings.uae`: add `tin` (override), `legalIdType`, `legalId`, `legalAuthority`, `taxGroup`,
+  `sendVoluntarily`, `pollMinutes`. The current `settings.uae.asp` moves into a `uae_einv_connections` row
+  (one-time migration), and `documents.meta.pintAe` is copied into `uae_einv_documents`.
+- Permissions (register in `src/lib/auth/permissions.ts`, seed): `uae_einvoice.view`, `uae_einvoice.send`
+  (send / send again), `uae_einvoice.inbound` (received bills → purchase), `uae_einvoice.setup` (provider, credentials).
+- Desktop offline (docs/18): these tables are server-only, not synced; a bill made offline is queued when it syncs.
+
+## 8. Settings and screens (mock-up first: `docs/mockups/uae-einvoicing.html`, proposal only)
+
+**Settings › UAE e-invoicing** (UAE businesses only), four tabs like ZATCA:
+1. **Monitor** — what needs attention (refused, buyers not on Peppol, near the 14-day limit, data change to pass on),
+   go-live date for the business's group, tiles (B2B / B2G bills, delivered, reported to FTA, waiting, refused, shop
+   sales not needing e-invoices, received), connection health, common problems with plain hints.
+2. **Sent bills** — filters and chips by status, side panel with a timeline (file made → sent → delivered → reported),
+   provider's message, *what to do*, Send again / History / XML. CSV and XML ZIP.
+3. **Received bills** — supplier e-invoices, match to supplier and PO, *Make purchase*, Dispute.
+4. **Provider & setup** — five steps: TRN / TIN / legal ID and group → choose provider (built-in cards + "Other"
+   from the Ministry's list → generic form) → connect (credentials, sealed) → join Peppol (registration state, EmaraTax
+   reminder) → send a test bill.
+
+**Customer form** — TRN plus an "e-invoicing" box: customer type, "can receive e-invoices" from the lookup.
+**Sale page** — today's UAE e-invoice card shows both statuses and the timeline.
+**POS** — no new words for staff: a B2B bill shows only a small "e-invoice sent" / "will be sent" line on the bill
+summary; problems go to the manager's Monitor, not the till (except a missing customer TRN/emirate, asked at Bill).
+
+Words on staff screens stay plain: "Send", "Bill", "Send again". "Peppol", "ASP" and "PINT AE" appear only on the
+Settings screens, with a one-line explanation.
+
+## 9. Build phases
+
+| Phase | What | Done when |
+|---|---|---|
+| **U0 — accounts, no code** | Sign up to the A-Cube sandbox (free) and ask Qvalia and Flick for sandbox / partner terms; answer the open questions (§11) | Sandbox keys in hand; decision on reselling vs. each shop's own contract |
+| **U1 — a correct file** | U-C1…C13 and U-C15 in the builder; contact / product / document fields; pre-flight at bill save; Schematron in `pnpm test`; `sandbox` adapter | Our XML for every sample bill (discount, charges, exempt + zero-rated, export, non-AED, reverse charge, credit note with reason) passes PINT AE 1.0.4 Schematron |
+| **U2 — provider layer + A-Cube** | Adapter interface, generic adapter moved behind it, `uae_einv_*` tables + migration from `settings.uae.asp` / `meta.pintAe`, `uae_einv_send` / `_poll` jobs, webhook route, A-Cube adapter, Provider & setup + Sent bills tabs | `pnpm uae:sandbox acube` sends invoice + credit note, gets delivered status by webhook and poll |
+| **U3 — Qvalia + lookup + registration** | Qvalia adapter (partner API), participant lookup on customers, registration step, data-change notice (U-C16), 14-day deadline (U-C14) | Two built-in providers; customer form shows "can receive" |
+| **U4 — received bills** | Inbound pull / webhook, parser, supplier + PO matching, Make purchase | A sandbox inbound invoice becomes a purchase draft |
+| **U5 — monitoring** | Monitor tab, notifications, history, archive ZIP, admin platform view, Flick adapter | Same coverage as the ZATCA monitor (docs/36 §5) |
+| Later | Self-billing, summary / continuous-supply flags, price-only credit note shared with ZATCA, B2C when the Minister decides | On request / when the rule changes |
+
+Timing: a customer with revenue ≥ AED 50M must be live on **1 Jan 2027** — U1 + U2 (A-Cube or generic) are needed
+before then for such a customer; most POS customers are in the < AED 50M group (1 Jul 2027), which leaves time for
+U3–U5. Each screen gets its mock-up approved before UI code, and `docs/17-implementation-status.md` is updated per phase.
+
+## 10. Sources (accessed 2026-12-04 unless noted)
+
+Official — Ministry of Finance (mof.gov.ae):
+- eInvoicing page (legislation, model; "last updated 03/12/2026"): https://mof.gov.ae/einvoicing
+- Ministerial Decision 243/2025 (the system; Sep 2025): https://mof.gov.ae/wp-content/uploads/2025/10/Ministerial-Decision-no.-243-of-2025-on-the-Electronic-Invoicing-System.pdf
+- Ministerial Decision 244/2025 (phases; Sep 2025): https://mof.gov.ae/wp-content/uploads/2025/10/Ministerial-Decision-No.-244-of-2025-on-the-Implementation-of-the-Electronic-Invoicing-System.pdf
+- Ministerial Resolution 66/2026 (ASP deadline 30 Oct 2026; file dated 14 May 2026): https://mof.gov.ae/wp-content/uploads/2026/05/Ministerial-Resolution-No.-66-of-2026-Amending-Certain-Provisions-of-Ministerial-Resolution-No.-244-of-2025-Regarding-the-Implementation-of-the-Electronic-Invoicing-System-En-20260514.pdf
+- Ministerial Decision 197/2026 (amends MD 243: exclusions, 14 business days, storage, outage article repealed; in force 1 Oct 2026): https://mof.gov.ae/wp-content/uploads/2026/10/Ministerial-Decision-No.-197-of-2026-–-Amending-Certain-Provisions-of-Ministerial-Decision-No.-243-of-2025-on-the-Electronic-Invoicing-System_En.pdf
+- Ministerial Decision 168/2026 (ASP accreditation; replaces MD 64/2025): https://mof.gov.ae/wp-content/uploads/2026/10/Ministerial-Decision-No-168-of-2026-on-Eligibility-criteria-and-Accreditation-Procedure-EN-FINAL.pdf
+- Cabinet Decision 173/2026 (penalties; PDF 30 Oct 2026; replaces CD 106/2025): https://mof.gov.ae/wp-content/uploads/2026/10/Cabinet-Decision-No.-173-of-2026-On-the-Violations-and-Administrative-Penalties-Resulting-from-Violation-of-the-Legislation-Regulating-the-Electronic-Invoicing-System_En.pdf
+- UAE Electronic Invoicing Guidelines v2.1 (25 Nov 2026): https://mof.gov.ae/wp-content/uploads/2026/10/UAE-Electronic-Invoicing-Guidelines_En.pdf
+- UAE Electronic Invoice Mandatory Fields v1.1 (28 Oct 2026): https://mof.gov.ae/wp-content/uploads/2026/10/UAE-Electronic-Invoice-Mandatory-Field-Requirements.pdf
+- UAE eInvoicing Programme deck (Oct 2026): https://mof.gov.ae/wp-content/uploads/2026/10/UAE-eInvoicing-Programme-Oct2026.pdf
+- Accredited Service Providers list (91): https://mof.gov.ae/en/about-us/initiatives/einvoicing/einvoicing-accredited-service-providers-asps/
+- News, targeted amendments (10 May 2026): https://mof.gov.ae/en/news/ministry-of-finance-announces-targeted-amendments-to-einvoicing-system-decisions/
+- News, amendments to ease the burden (19 Oct 2026): https://mof.gov.ae/en/news/ministry-of-finance-amends-electronic-invoicing-regulations-to-ease-the-burden-on-businesses/
+
+Official — Federal Tax Authority (tax.gov.ae; partly out of date, still cites MD 64/2025 and CD 106/2025):
+- UAE e-Invoicing page and FAQ (last updated 27 Nov 2026): https://tax.gov.ae/en/taxes/Vat/uae.einvoicing.aspx
+- News, comply with deadlines (25 Oct 2026): https://tax.gov.ae/en/media.centre/news/federal.tax.authority.calls.on.persons.subject.to.einvoicing.to.comply.wit.the.prescribed.legal.deadlines.and.avoid.administrative.penalties.aspx
+
+Official — OpenPeppol:
+- UAE index (PINT AE, PINT AE SB, TDD; PDK 1.4.4, 29 Jul 2026): https://docs.peppol.eu/poac/ae/
+- PINT AE Billing BIS 1.0.4: https://docs.peppol.eu/poac/ae/pint-ae/bis/
+- PINT AE release notes (1.0.4, 2 Jun 2026): https://docs.peppol.eu/poac/ae/pint-ae/specialized-release-notes/
+- UAE Tax Data Document 1.0.4: https://docs.peppol.eu/poac/ae/ae-tdd/bis/
+
+Providers (vendor documentation, not official):
+- A-Cube UAE docs: https://docs.acubeapi.com/documentation/gov-ae/ (send, formats, webhooks/types, legal-entities/onboarding, environments/sandbox); sandbox sign-up https://www.acubeapi.com/en/uae/sandbox
+- Qvalia: https://qvalia.com/uae-e-invoicing-solutions-peppol-pint-ae/, https://qvalia.com/pricing/, https://qvalia.com/partner/embedded-peppol/, https://api.qvalia.io/api-documentation/apis/partner-api/
+- Flick Network: https://docs.flick.network/global-einvoicing/uae-einvoicing, https://docs.flick.network/e-delivery/peppol
+- Complyance: https://docs.complyance.io/countries/ae/onboarding/, https://docs.complyance.io/partner-platform/, https://complyance.io/pricing
+- Avalara: https://github.com/avadev/Avalara-SDK-PHP (EInvoicing DocumentsApi), https://www.avalara.com/us/en/blog/uae-e-invoicing-mandate-2026-readiness-asp-pint-ae.html
+- Pagero partner guidelines: https://pagero.github.io/partners/partner-integration-guidelines
+
+## 11. Not final / open questions
+
+Not final in the rules:
+- **FTA reporting timeline** — "prescribed by the Minister", not yet published.
+- **B2C** — no date; **excluded persons** — no decision yet; **HS codes** — optional, date "to be announced".
+- **TIN source** — Guidelines v2.1 say first 10 digits of the TRN; Mandatory Fields v1.1 say of the *Corporate Tax* TRN;
+  the Guidelines admit the two can differ. → the app keeps a TIN field that defaults from the TRN and can be changed.
+- MR 66/2026, MD 197/2026 and CD 173/2026 PDFs carry blank signing dates; Gazette dates not confirmed.
+- B2C-only businesses: FTA FAQ says they need an ASP if they *receive* B2B supplies; MD 244 Art 5(2) says a person dealing
+  only in B2C is not subject — not fully consistent.
+
+For the user:
+1. Do any current UAE customers have revenue ≥ AED 50M (live 1 Jan 2027)? That decides whether U1 + U2 must ship this month.
+2. A refused bill: re-send under the **same number** (nothing reached the buyer) or issue a new number? No official rule; we
+   propose the same number, to confirm with the first ASP.
+3. Which ASPs have the customers already appointed? Any already chosen move that adapter forward.
+4. Receive supplier bills in the first release (U4), or send-only first?
+5. **Commercial model**: each shop signs its own ASP contract and pastes its keys (works with every adapter), or we become a
+   partner (Qvalia / A-Cube partner programme) and include e-invoicing in our plans (one integrator account, sub-accounts
+   per business)?
+6. Businesses not registered for VAT (480 commercial invoices) — in the first release or later?
+7. For buyers on predefined endpoints (not on Peppol, exports), print / WhatsApp the PDF as today — confirm.
+8. A buyer with a TRN who is **not on Peppol yet** (e.g. its own go-live is later): keep retrying, or after a set time send
+   to the predefined `0235:9900000098` ("not subject") so the 14-business-day limit is met? The Guidelines define 98 for
+   buyers not subject to e-invoicing; whether a not-yet-live buyer counts is to be confirmed with the first ASP. The mock-up
+   asks the owner rather than doing it automatically.
