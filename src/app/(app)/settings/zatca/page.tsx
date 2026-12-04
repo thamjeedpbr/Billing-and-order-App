@@ -1,15 +1,18 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { requirePermission, type Session } from "@/lib/auth/session";
-import { Button, EmptyState, Input, LinkButton, LinkTabs, PageHeader, SearchBox, Select, StatsSkeleton, TableSkeleton, Toolbar } from "@/components/ui";
+import Link from "next/link";
+import { Button, EmptyState, Input, LinkButton, LinkTabs, PageHeader, SearchBox, Select, SidePanel, StatsSkeleton, TableSkeleton, Toolbar } from "@/components/ui";
 import { taxWords } from "@/lib/tax-system";
-import { linker, str, type SPRec } from "@/lib/list-params";
+import { linker, num, str, type SPRec } from "@/lib/list-params";
+import { fmtDateTime } from "@/lib/format";
+import { AppError } from "@/lib/errors";
 import { RANGE_LABELS, resolveRange } from "@/lib/reports/range";
 import { sellerAddressFor, sellerProblems, zatcaOverview, zatcaSettings } from "@/lib/services/zatca";
-import { billRowView, BILL_TABS, cleanBillFilter, listZatcaBills, zatcaAlerts, zatcaBillCounts, zatcaDevices, zatcaProblems, zatcaStats, type BillFilter, type BillTab } from "@/lib/services/zatca-monitor";
+import { billRowView, BILL_TABS, cleanBillFilter, listZatcaBills, zatcaBillDetail, zatcaAlerts, zatcaBillCounts, zatcaDevices, zatcaProblems, zatcaStats, type BillFilter, type BillTab } from "@/lib/services/zatca-monitor";
 import { ZatcaSettingsForm } from "./ZatcaSettingsForm";
 import { ZatcaMonitor } from "./ZatcaMonitor";
-import { ZatcaBills } from "./ZatcaBills";
+import { SendNowButton, StatusPill, ZatcaBills } from "./ZatcaBills";
 import { zatcaBillsPage } from "./actions";
 
 const TABS = ["monitor", "bills", "devices", "seller"] as const;
@@ -45,9 +48,9 @@ async function MonitorTab({ session, sp }: { session: Session; sp: SPRec }) {
   return (
     <>
       <Toolbar>
-        <span className="text-[12.5px] text-ink-soft">Period:</span>
+        <span className="text-[12.5px] text-ink-soft max-sm:hidden">Period:</span>
         {PERIODS.map((p) => <LinkButton key={p} href={p === "today" ? "/settings/zatca" : `/settings/zatca?range=${p}`} variant={r.range === p ? "primary" : "ghost"} className="!h-7 !px-2 !text-[12.5px]">{RANGE_LABELS[p]}</LinkButton>)}
-        <form className="flex items-center gap-1" action="/settings/zatca">
+        <form className="flex items-center gap-1 max-sm:hidden" action="/settings/zatca">
           <Input type="date" name="from" defaultValue={r.range === "custom" ? r.from : ""} className="w-36" />
           <Input type="date" name="to" defaultValue={r.range === "custom" ? r.to : ""} className="w-36" />
           <Button type="submit" variant="secondary">Show</Button>
@@ -77,6 +80,7 @@ async function BillsTab({ session, sp }: { session: Session; sp: SPRec }) {
   const b = session.business!;
   const tz = b.timeZone || "Asia/Riyadh";
   const f = cleanBillFilter(sp);
+  const bill = num(sp, "bill");
   const cur = { tab: "bills", status: f.status, q: f.q, from: f.from, to: f.to, loc: f.loc, unit: f.unit, kind: f.kind, type: f.type };
   const link = linker("/settings/zatca", cur, { status: "all" });
   const [counts, view] = await Promise.all([zatcaBillCounts(b.id, tz, f), zatcaOverview(b.id)]);
@@ -106,15 +110,57 @@ async function BillsTab({ session, sp }: { session: Session; sp: SPRec }) {
           {filtered && <LinkButton href={linker("/settings/zatca", { tab: "bills", status: f.status, q: f.q }, { status: "all" })()} variant="ghost">Clear</LinkButton>}
         </form>
       </details>
-      <Suspense key={JSON.stringify(f)} fallback={<TableSkeleton cols={9} />}><BillsGrid businessId={b.id} tz={tz} f={f} sym={b.currencySymbol || b.currencyCode || ""} /></Suspense>
+      <Suspense key={JSON.stringify(f)} fallback={<TableSkeleton cols={9} />}><BillsGrid businessId={b.id} tz={tz} f={f} sym={b.currencySymbol || b.currencyCode || ""} detailHref={link({ bill: "__ID__" })} /></Suspense>
+      {bill && <Suspense key={bill} fallback={null}><BillPanel businessId={b.id} tz={tz} id={bill} closeHref={link()} /></Suspense>}
     </>
   );
 }
 
-async function BillsGrid({ businessId, tz, f, sym }: { businessId: number; tz: string; f: BillFilter; sym: string }) {
+async function BillsGrid({ businessId, tz, f, sym, detailHref }: { businessId: number; tz: string; f: BillFilter; sym: string; detailHref: string }) {
   const list = await listZatcaBills(businessId, tz, f, 1);
-  return <ZatcaBills sym={sym} initial={{ ...list, rows: list.rows.map(billRowView) }} loadMore={zatcaBillsPage.bind(null, { ...f })}
+  return <ZatcaBills sym={sym} detailHref={detailHref} initial={{ ...list, rows: list.rows.map(billRowView) }} loadMore={zatcaBillsPage.bind(null, { ...f })}
     empty={<EmptyState title={f.q || f.status !== "all" ? "Nothing matches" : "No signed bills yet"} hint={f.status === "not_signed" ? "Every bill that should be signed is signed." : "Bills signed with ZATCA show here."} />} />;
+}
+
+const BTN = "inline-flex h-[34px] items-center rounded-lg border border-line px-3 text-[13px] hover:bg-zebra";
+
+/** One bill's ZATCA details in the side panel (`?bill=<document id>`; docs/mockups/zatca-monitor.html, Bills). */
+async function BillPanel({ businessId, tz, id, closeHref }: { businessId: number; tz: string; id: number; closeHref: string }) {
+  const d = await zatcaBillDetail(businessId, id).catch((e) => { if (e instanceof AppError) return null; throw e; });
+  if (!d) return <SidePanel title="Bill not found" closeHref={closeHref}><p className="text-[13px] text-ink-soft">This bill is not signed for ZATCA.</p></SidePanel>;
+  const kind = `${d.kind === "standard" ? "B2B" : "B2C"} ${d.docType === "credit" ? "credit note" : "invoice"}`;
+  const row = (k: string, v: React.ReactNode, mono = false) => <><dt className="text-ink-soft">{k}</dt><dd className={mono ? "break-all font-mono text-[11.5px]" : ""}>{v}</dd></>;
+  return (
+    <SidePanel title={d.docNo ?? `Bill ${d.documentId}`} subtitle={kind} closeHref={closeHref}>
+      <div className="flex flex-col gap-3 text-[13px]">
+        <div className="flex flex-wrap items-center gap-2"><StatusPill r={{ status: d.status, kind: d.kind, has_cleared: d.hasCleared, attempts: d.attempts }} />
+          {d.status === "rejected" && <b className="text-stop">Not a valid tax invoice</b>}</div>
+        {d.kind === "standard" && !d.hasCleared && d.status !== "rejected" && <p className="rounded bg-brand-soft px-2.5 py-1.5 text-[12.5px]">Standard (B2B): don&apos;t hand it to the buyer until ZATCA clears it.</p>}
+        <dl className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-1 text-[12.5px]">
+          {row("Device", `${d.unit} · counter #${d.icv}${d.env !== "production" ? ` · ${d.env} (test)` : ""}`)}
+          {row("Signed", fmtDateTime(d.createdAt, tz))}
+          {row("Sent", d.submittedAt ? `${fmtDateTime(d.submittedAt, tz)} · ${d.attempts} tr${d.attempts === 1 ? "y" : "ies"}${d.http ? ` · HTTP ${d.http}` : ""}` : "not yet")}
+          {row("UUID", d.uuid, true)}
+          {row("Invoice hash", d.hash, true)}
+          {row("Previous hash", d.pih, true)}
+        </dl>
+        {d.messages.length === 0 && <p className="text-ink-soft">ZATCA had nothing to add.</p>}
+        {d.messages.map((m, i) => (
+          <div key={i} className={`rounded border-l-[3px] px-2.5 py-1.5 ${m.level === "error" ? "border-stop bg-stop-soft" : "border-brand bg-brand-soft"}`}>
+            <b>{m.code}</b> <span className="text-ink-soft">({m.level})</span><div className="text-[12.5px]">{m.message}</div>
+            {m.hint && <div className="mt-1 text-[12.5px]"><b>What to do:</b> {m.hint}</div>}
+          </div>
+        ))}
+        {d.status === "rejected" && <p className="rounded bg-zebra px-2.5 py-1.5 text-[12.5px]">A rejected invoice was never valid, so no credit note is needed: fix the cause and bill again. It stays in this device&apos;s chain, as ZATCA expects.</p>}
+        <div className="flex flex-wrap gap-2">
+          {(d.status === "pending" || d.status === "error") && <SendNowButton documentId={d.documentId} />}
+          <Link href={d.saleHref} className={BTN}>Open the bill</Link>
+          <a href={`/api/zatca/${d.documentId}?v=own`} className={BTN}>XML sent</a>
+          {d.hasCleared && <a href={`/api/zatca/${d.documentId}`} className={BTN}>Cleared XML</a>}
+        </div>
+      </div>
+    </SidePanel>
+  );
 }
 
 async function SetupTab({ session, section }: { session: Session; section: "devices" | "seller" }) {

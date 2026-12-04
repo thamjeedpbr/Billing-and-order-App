@@ -40,6 +40,13 @@ export function ZatcaMonitor({ alerts, stats, devices, problems, rangeLabel }: {
   });
   const signMissing = () => start(async () => { const r = await zatcaSignMissingAction({}); if (r.ok) toast(`Signed ${r.data.signed} of ${r.data.of}`); else toast(r.error.message, "error"); router.refresh(); });
   const retry = () => start(async () => { const r = await zatcaRetryAction({}); if (r.ok) toast(`${r.data.queued} bill(s) queued to send again`); else toast(r.error.message, "error"); router.refresh(); });
+  const menu = (d: MonitorDevice) => [
+    ...(d.waiting ? [{ label: `Send ${d.waiting} waiting now`, icon: "upload", onClick: () => sendUnit(d.id) }] : []),
+    { label: "Bills of this device", icon: "doc", href: bills("all", `&unit=${d.id}`) },
+    { label: "Check chain", icon: "check", onClick: () => checkChain(d.id) },
+    ...(d.status !== "retired" ? [{ label: "Renew / set up again", icon: "cog", href: "/settings/zatca?tab=devices" }] : []),
+  ];
+  const cert = (d: MonitorDevice) => (d.certExpiresAt ? (d.certDays! < 0 ? "certificate ran out" : d.certDays! <= 30 ? `certificate: ${d.certDays} days left` : `certificate until ${fmtDate(d.certExpiresAt, tz)}`) : null);
   const checkChain = (id: number) => start(async () => {
     const r = await zatcaChainCheckAction({ unitId: id });
     if (!r.ok) { toast(r.error.message, "error"); return; }
@@ -76,7 +83,25 @@ export function ZatcaMonitor({ alerts, stats, devices, problems, rangeLabel }: {
       <Card className="flex flex-col gap-2">
         <h2 id="devices" className="font-bold">Devices (EGS units) <span className="text-[12px] font-normal text-ink-soft">— each signs its own numbered chain of bills</span>
           <Link href="/settings/zatca?tab=devices" className="float-right text-[13px] font-normal text-brand">+ Add device</Link></h2>
-        <div className="overflow-x-auto">
+        {/* phones: one card per device */}
+        <ul className="flex flex-col divide-y divide-line-soft sm:hidden">
+          {devices.map((d) => (
+            <li key={d.id} className={`flex gap-2 py-2 text-[13px] ${d.health === "failing" ? "-mx-2 rounded bg-stop-soft px-2" : ""}`}>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5"><b>{d.shop ?? "Whole business"}</b><span className="text-ink-soft">· {d.common_name}</span>
+                  {d.status === "retired" ? <Badge>Retired</Badge> : <Badge tone={d.env === "production" ? "blue" : "neutral"}>{MODE[d.env] ?? d.env}</Badge>}</div>
+                <div className="mt-0.5 text-[12.5px]"><Health d={d} tz={tz} /></div>
+                <div className="mt-1 text-[12px] text-ink-soft">{n(d.in_range)} {/^(Today|Yesterday)$/.test(rangeLabel) ? "" : "in "}{rangeLabel.toLowerCase()} · {n(d.icv)} all time
+                  {d.waiting > 0 && <> · <Link className="font-semibold text-brand" href={bills("waiting", `&unit=${d.id}`)}>{n(d.waiting)} waiting</Link></>}
+                  {d.rejected > 0 && <> · <Link className="font-semibold text-stop" href={bills("rejected", `&unit=${d.id}`)}>{n(d.rejected)} rejected</Link></>}</div>
+                {cert(d) && <div className={`text-[12px] ${d.certDays != null && d.certDays <= 30 ? "font-semibold text-stop" : "text-ink-soft"}`}>{cert(d)}</div>}
+              </div>
+              <MoreMenu items={menu(d)} />
+            </li>
+          ))}
+          {!devices.length && <li className="py-3 text-[13px] text-ink-soft">No device yet. <Link className="text-brand" href="/settings/zatca?tab=devices">Set one up</Link>.</li>}
+        </ul>
+        <div className="overflow-x-auto max-sm:hidden">
           <table className="w-full text-[12.5px] [&_td]:px-2 [&_th]:px-2 [&_td:first-child]:pl-0 [&_th:first-child]:pl-0">
             <thead><tr className="text-left text-ink-soft">
               <th className="py-1">Shop</th><th>Device</th><th>Mode</th><th>Connection</th><th className="text-right">{rangeLabel}</th><th className="text-right">All time</th>
@@ -96,12 +121,7 @@ export function ZatcaMonitor({ alerts, stats, devices, problems, rangeLabel }: {
                   <td className="text-[11.5px]">{d.last_doc_no ? <>{d.last_doc_no}<div className="text-ink-soft">{fmtDateTime(d.lastBillAt, tz)}</div></> : "—"}</td>
                   <td className={`text-[11.5px] ${d.certDays != null && d.certDays <= 30 ? "font-semibold text-stop" : ""}`}>{d.certExpiresAt ? (d.certDays! < 0 ? "ran out" : d.certDays! <= 30 ? `${d.certDays} days left` : `until ${fmtDate(d.certExpiresAt, tz)}`) : "—"}</td>
                   <td className="text-right">
-                    <MoreMenu items={[
-                      ...(d.waiting ? [{ label: `Send ${d.waiting} waiting now`, icon: "upload", onClick: () => sendUnit(d.id) }] : []),
-                      { label: "Bills of this device", icon: "doc", href: bills("all", `&unit=${d.id}`) },
-                      { label: "Check chain", icon: "check", onClick: () => checkChain(d.id) },
-                      ...(d.status !== "retired" ? [{ label: "Renew / set up again", icon: "cog", href: "/settings/zatca?tab=devices" }] : []),
-                    ]} />
+                    <MoreMenu items={menu(d)} />
                   </td>
                 </tr>
               ))}
@@ -115,7 +135,11 @@ export function ZatcaMonitor({ alerts, stats, devices, problems, rangeLabel }: {
       {problems.length > 0 && (
         <Card className="flex flex-col gap-2">
           <h2 className="font-bold">What ZATCA said · {rangeLabel}</h2>
-          <table className="w-full text-[12.5px] [&_td]:px-2 [&_th]:px-2 [&_td:first-child]:pl-0 [&_th:first-child]:pl-0">
+          <ul className="flex flex-col divide-y divide-line-soft text-[13px] sm:hidden">{problems.map((p) => (
+            <li key={p.code} className="py-2"><b className={p.rejected ? "text-stop" : ""}>{p.code}</b> <span className="text-ink-soft">· {p.bills} bill{p.bills === 1 ? "" : "s"}</span>
+              <div className="text-[12px] text-ink-soft">{p.message}</div><div className="mt-0.5 text-[12.5px]">{p.hint ?? "See the bill's details for ZATCA's full message."}</div></li>
+          ))}</ul>
+          <table className="w-full text-[12.5px] max-sm:hidden [&_td]:px-2 [&_th]:px-2 [&_td:first-child]:pl-0 [&_th:first-child]:pl-0">
             <thead><tr className="text-left text-ink-soft"><th className="py-1">Message</th><th className="text-right">Bills</th><th className="pl-3">What it means / what to do</th></tr></thead>
             <tbody>{problems.map((p) => (
               <tr key={p.code} className="border-t border-line-soft align-top">

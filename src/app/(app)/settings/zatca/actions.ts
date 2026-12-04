@@ -7,7 +7,7 @@ import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
 import { taxWords } from "@/lib/tax-system";
 import { saveShopZatcaAddress, zatcaOnboard, zatcaRetry, zatcaSignMissing, zatcaSubmitOne } from "@/lib/services/zatca";
-import { cleanBillFilter, listZatcaBills, zatcaBillDetail, zatcaChainCheck, billRowView } from "@/lib/services/zatca-monitor";
+import { cleanBillFilter, listZatcaBills, zatcaChainCheck, billRowView } from "@/lib/services/zatca-monitor";
 import { requirePermission, type Session } from "@/lib/auth/session";
 
 /** Settings › ZATCA (Saudi Arabia only): seller details, Phase 2 on/off, onboarding, retry — services/zatca.ts. */
@@ -102,12 +102,6 @@ export async function zatcaBillsPage(f: Record<string, unknown>, page: number) {
 
 const docId = z.object({ documentId: z.coerce.number().int().positive() });
 const unitId = z.object({ unitId: z.coerce.number().int().positive() });
-
-/** One bill's ZATCA details and messages, with what to do. */
-export const zatcaBillDetailAction = action({
-  schema: docId, permission: "settings.business",
-  run: async ({ documentId }, session) => { saudiOnly(session); return zatcaBillDetail(session.business!.id, documentId); },
-});
 
 /** Send one waiting bill to ZATCA now, instead of waiting for the next run. */
 export const zatcaSendNowAction = action({
