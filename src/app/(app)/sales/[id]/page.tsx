@@ -242,7 +242,11 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
               <Badge tone={z.status === "reported" || z.status === "cleared" ? "green" : z.status === "warning" ? "amber" : z.status === "pending" ? "neutral" : "red"}>{z.status}</Badge>
               <a href={`/api/zatca/${z.id}`} className="ml-auto text-brand hover:underline">XML</a>
               {!!(z.errors?.length || z.warnings?.length) && <div className="w-full text-[11.5px] text-ink-soft">{[...(z.errors ?? []), ...(z.warnings ?? [])].join(" · ")}</div>}
-            </li>))}</ul></Card>}
+            </li>))}
+            {/* an advance this bill deducted (ZATCA prepayment, services/zatca.ts) */}
+            {(((sale.meta as { zatcaPrepaid?: Array<{ id: string; taxable: string; tax: string }> } | null)?.zatcaPrepaid) ?? []).map((p) => (
+              <li key={p.id} className="flex items-center gap-2 py-1.5"><span className="flex-1">Less advance <span className="font-mono font-semibold">{p.id}</span> <span className="text-ink-soft">(VAT {fmt(p.tax, sym)})</span></span><span className="font-semibold tabular-nums">−{fmt(Number(p.taxable) + Number(p.tax), sym)}</span></li>))}
+            </ul></Card>}
           {showEinv && <EinvoiceCard einvoice={einvoiceOn(session.business) && einvB2b} ewb={ewbOn(session.business)} inLimit={Number(sale.grandTotal) >= einvSet.ewbLimit}
             defaults={{ mode: einvSet.ewbDefaultMode, transporterId: einvSet.ewbTransporterId, transporterName: einvSet.ewbTransporterName }}
             rows={[{ id: sale.id, docNo: sale.docNo, kind: "invoice" as const, meta: einvMeta }, ...sale.returns.map((r) => ({ id: r.id, docNo: r.docNo, kind: "credit" as const, meta: einvoiceMetaOf(r.meta) }))]} />}

@@ -540,6 +540,13 @@
       "when": 1796350784789,
       "tag": "0076_zatca_phase_a",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1796360746188,
+      "tag": "0077_zatca_advance",
+      "breakpoints": true
     }
   ]
 }

@@ -8,6 +8,7 @@ import { AppError } from "@/lib/errors";
 import { rzp, toSubunits, type RzpKeys, type RzpPayment } from "@/lib/razorpay";
 import { refreshPaid } from "./documents";
 import { settleContactTx } from "./settle-post";
+import { issueAdvanceInvoiceTx } from "./advance-post";
 import type { Tx } from "./stock";
 import { logEvent } from "@/lib/db/log";
 
@@ -115,6 +116,9 @@ export async function recordOnlinePaymentTx(tx: Tx, businessId: number, onlineId
       if (target !== d.id) { const [bill] = await tx.select({ due: sql<string>`(grand_total - paid_total)::text` }).from(s.documents).where(eq(s.documents.id, target)); put = Decimal.min(amount, bill!.due); }
       if (put.gt(0)) { await tx.insert(s.paymentAllocations).values({ paymentId, documentId: target, amount: put.toFixed(4) }); await refreshPaid(tx, target); }
     }
+    // ZATCA Phase 2: whatever of it isn't on a bill (an open order's deposit, or kept by the customer) is an advance —
+    // its advance tax invoice (docs/36 B2; only the part not set against a bill is invoiced)
+    await issueAdvanceInvoiceTx(tx, actor, { paymentIds: [paymentId], what: d.docNo ? `order ${d.docNo}` : "order" });
     const meta = (d.meta ?? {}) as Record<string, unknown> & { online?: Record<string, unknown> };
     await tx.update(s.documents).set({ meta: { ...meta, online: { ...meta.online, paymentStatus: "paid" } }, updatedAt: new Date() }).where(eq(s.documents.id, d.id));
   } else {

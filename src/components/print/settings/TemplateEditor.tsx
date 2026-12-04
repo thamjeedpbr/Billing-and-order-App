@@ -27,7 +27,7 @@ const ALWAYS_COLUMNS: ColumnKey[] = ["item", "qty", "amount"];
 const inOrder = <K extends string>(own: readonly K[], picked: readonly string[]): K[] => [...new Set([...(picked.filter((k) => (own as readonly string[]).includes(k)) as K[]), ...own])];
 
 const KIND_LABEL: Partial<Record<DocKind, string>> = {
-  sale_invoice: "Sales invoice", pos_bill: "POS bill", credit_note: "Credit note", debit_note: "Debit note", quotation: "Quotation", sales_order: "Sales order",
+  sale_invoice: "Sales invoice", pos_bill: "POS bill", credit_note: "Credit note", debit_note: "Debit note", advance_invoice: "Advance invoice", quotation: "Quotation", sales_order: "Sales order",
   delivery_note: "Delivery note", purchase_order: "Purchase order", goods_received: "Goods received", purchase_return: "Purchase return",
 };
 const LABELS: Array<[string, string]> = [["number", "Invoice no."], ["date", "Date"], ["due", "Due date"], ["reference", "Reference"], ["item", "Item"], ["qty", "Qty"], ["rate", "Rate"], ["grand", "Grand total"], ["words", "Amount in words"]];

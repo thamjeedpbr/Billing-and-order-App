@@ -14,7 +14,8 @@ import { computeLine, computeTotals, findByClientKey, insertDocument, storedPric
 import { nextToken, sendToKitchen, voidOrderTickets, forceCompleteKitchen, rollUpKitchenStatus } from "./kitchen";
 import { openRegisterFor } from "./register";
 import { mergeSalesTx } from "./sale-merge-post";
-import { assertPricing, cancelSaleTx, getOrCreateCustomProduct, paymentMethodsFor, paymentSchema, postPayments, roundToWholeFor, saleSchema, saveSaleTx, voidDocumentPayments } from "./sale-post";
+import { issueOrderAdvanceTx } from "./advance-post";
+import { assertPricing, cancelSaleTx, getOrCreateCustomProduct, paymentMethodsFor, paymentSchema, postPayments, roundToWholeFor, saleSchema, saveSaleTx, signSaleTx, voidDocumentPayments } from "./sale-post";
 import { keepExcessOf, onlinePaidOnOrder, onlineRefundsMadeTx, refundOrderOnlineTx } from "./online-pay";
 import { logEvent } from "@/lib/db/log";
 
@@ -135,6 +136,8 @@ export const createSalesOrder = action({
         // Advance taken at the counter goes into the cashier's open register.
         const reg = await openRegisterFor(tx, session.user.id);
         change = (await postPayments(tx, session, d.id, { locationId: input.locationId, contactId }, input.payments, methodRows, totals.grandTotal, at, reg?.id ?? null)).change;
+        // ZATCA Phase 2: the deposit on an order is an advance — its advance tax invoice (docs/36 B2)
+        await issueOrderAdvanceTx(tx, session, d.id);
       }
 
       if (input.status === 'confirmed' && lines.some(l => l.isKitchenItem)) {
@@ -208,7 +211,7 @@ export const cancelOrder = action({
       await voidOrderTickets(tx, id, reason, session.user.id);
 
       // Void the advance payments taken on this order
-      const refunded = await voidDocumentPayments(tx, id);
+      const refunded = await voidDocumentPayments(tx, id, session);
 
       await tx.update(s.documents).set({
         status: 'cancelled',
@@ -319,7 +322,7 @@ async function internalInvoiceFromOrder(input: { orderId: number; contactId?: nu
     if (input.requirePaid && unpaid.gt(0.005)) {
       throw new AppError(`Order has an unpaid balance of ${unpaid.toFixed(2)}. Please collect payment before delivering.`);
     }
-    const inv = await saveSaleTx(tx, session, parsed.data, { unnumbered: !!input.appendTo });
+    const inv = await saveSaleTx(tx, session, parsed.data, { unnumbered: !!input.appendTo, signLater: true });
 
     // Move the advance to the invoice, capped at what the new payments left open; refund anything above it.
     // saveSaleTx allocated max(total − advance, 0) − due of new money, so the room left for the advance is:
@@ -351,6 +354,8 @@ async function internalInvoiceFromOrder(input: { orderId: number; contactId?: nu
       await onlineRefundsMadeTx(tx, bid, made);
     }
     await refreshPaid(tx, inv.id);
+    // ZATCA: signed now that the deposit is on the bill, so the bill deducts the deposit's advance invoice (docs/36 B2)
+    if (!input.appendTo) await signSaleTx(tx, session, inv.id);
 
     // The order mirrors its invoice (a credit bill stays "due" on the board). Delivered only when requested —
     // regular invoicing keeps the order in "To deliver" so staff can hand it over.

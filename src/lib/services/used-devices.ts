@@ -496,7 +496,7 @@ export async function cancelBuyTx(tx: Tx, session: Session, serialId: number, re
   await assertOpenPeriod(tx, bid, doc.docDate);
   await reverseDocumentStock(tx, doc.id, { businessId: bid, createdBy: session.user.id });
   await tx.update(s.documentLines).set({ quantityReceived: null }).where(eq(s.documentLines.documentId, doc.id));
-  const voided = await voidDocumentPayments(tx, doc.id);
+  const voided = await voidDocumentPayments(tx, doc.id, session);
   await tx.update(s.documents).set({ status: "cancelled", finalisedAt: null, cancelledAt: new Date(), cancelledReason: reason, paidTotal: "0", paymentStatus: "due", updatedAt: new Date() }).where(eq(s.documents.id, doc.id));
   await refreshPaid(tx, doc.id);
   await tx.update(s.usedDeviceDetails).set({ listed: false, updatedAt: new Date() }).where(eq(s.usedDeviceDetails.serialId, d.serial_id));

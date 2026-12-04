@@ -12,7 +12,7 @@ import Decimal from "decimal.js";
  * nothing else is left behind.
  */
 export type ZatcaKind = "standard" | "simplified";
-export type ZatcaDocType = "invoice" | "credit" | "debit";
+export type ZatcaDocType = "invoice" | "credit" | "debit" | "advance";
 /** S standard rated · Z zero rated · E exempt · O out of scope */
 export type VatCat = "S" | "Z" | "E" | "O";
 
@@ -64,8 +64,14 @@ export type ZatcaInvoice = {
   export?: boolean;
   /** SAR per one unit of `currency` when the bill isn't in SAR: the SAR TaxTotal is converted (BR-KSA-68, docs/36 C6). */
   sarRate?: Decimal.Value | null;
-  /** What the buyer pays (the bill's grand total, after round-off); the difference is PayableRoundingAmount (BT-114). */
+  /** What the buyer pays (the bill's grand total, after round-off, less any advance deducted); the difference is PayableRoundingAmount (BT-114). */
   payable?: Decimal.Value | null;
+  /**
+   * docs/36 Phase B2: advance invoices (386) deducted on this invoice — one zero-value line each (DocumentReference 386,
+   * KSA-31 taxable / KSA-32 VAT of the part used, BR-KSA-82), and PrepaidAmount = Σ taxable + VAT (BR-KSA-80). The
+   * invoice's own net, VAT and TaxInclusiveAmount stay whole; only PayableAmount drops.
+   */
+  prepaid?: Array<{ id: string; issueDate: string; issueTime: string; uuid?: string | null; taxable: Decimal.Value; tax: Decimal.Value; cat: VatCat; rate: Decimal.Value; code?: string | null; exemptionReason?: string | null }>;
 };
 
 /** base64 of the hex SHA-256 of "0" — ZATCA's PIH for an EGS unit's first invoice. */
@@ -117,12 +123,14 @@ const m2d = (v: Decimal.Value) => D(v).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
 
 export type ZatcaTotals = {
   lineExtension: Decimal; charges: Decimal; taxExclusive: Decimal; tax: Decimal; taxInclusive: Decimal; rounding: Decimal; payable: Decimal;
+  /** advances deducted (BT-113, incl. VAT) */
+  prepaid: Decimal;
   lines: Array<{ net: Decimal; tax: Decimal }>;
   subtotals: Array<{ cat: VatCat; rate: Decimal; taxable: Decimal; tax: Decimal; code?: string | null; reason?: string | null }>;
 };
 
 /** Amounts as ZATCA checks them: lines rounded to 2 places, VAT per category from its taxable total (BR-S-09). */
-export function totals(inv: Pick<ZatcaInvoice, "lines" | "charges" | "payable">): ZatcaTotals {
+export function totals(inv: Pick<ZatcaInvoice, "lines" | "charges" | "payable" | "prepaid">): ZatcaTotals {
   const lines = inv.lines.map((l) => {
     const net = (l.net != null ? D(l.net) : D(l.quantity).times(l.price)).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
     return { net, tax: net.times(l.rate).div(100).toDecimalPlaces(2, Decimal.ROUND_HALF_UP) };
@@ -138,13 +146,19 @@ export function totals(inv: Pick<ZatcaInvoice, "lines" | "charges" | "payable">)
     const g = groups.get(k) ?? { cat: c.cat, rate: D(c.rate), taxable: D(0), tax: D(0), code: c.code, reason: c.exemptionReason };
     g.taxable = g.taxable.plus(m2d(c.net)); groups.set(k, g);
   }
+  // a prepayment line's category needs its own breakdown group, even at 0.00 (SDK "Advance Payments" sample 2)
+  for (const p of inv.prepaid ?? []) {
+    const k = `${p.cat}|${D(p.rate).toFixed(2)}|${p.code ?? ""}`;
+    if (!groups.has(k)) groups.set(k, { cat: p.cat, rate: D(p.rate), taxable: D(0), tax: D(0), code: p.code, reason: p.exemptionReason });
+  }
   const subtotals = [...groups.values()].map((g) => ({ ...g, tax: g.taxable.times(g.rate).div(100).toDecimalPlaces(2, Decimal.ROUND_HALF_UP) }));
   const lineExtension = lines.reduce((a, l) => a.plus(l.net), D(0));
   const charges = (inv.charges ?? []).reduce((a, c) => a.plus(m2d(c.net)), D(0));
   const tax = subtotals.reduce((a, g) => a.plus(g.tax), D(0));
   const taxExclusive = lineExtension.plus(charges), taxInclusive = taxExclusive.plus(tax);
-  const payable = inv.payable != null ? m2d(inv.payable) : taxInclusive;
-  return { lineExtension, charges, taxExclusive, tax, taxInclusive, rounding: payable.minus(taxInclusive), payable, lines, subtotals };
+  const prepaid = (inv.prepaid ?? []).reduce((a, p) => a.plus(m2d(p.taxable)).plus(m2d(p.tax)), D(0));
+  const payable = inv.payable != null ? m2d(inv.payable) : taxInclusive.minus(prepaid);
+  return { lineExtension, charges, taxExclusive, tax, taxInclusive, rounding: payable.minus(taxInclusive.minus(prepaid)), payable, prepaid, lines, subtotals };
 }
 
 /**
@@ -165,7 +179,7 @@ const taxCategory = (name: string, cat: VatCat, rate: Decimal, code?: string | n
   cat !== "S" && (reason || (code && VATEX[code])) ? txt("cbc:TaxExemptionReason", reason || VATEX[code!]) : null,
   el("cac:TaxScheme", null, txt("cbc:ID", "VAT", { schemeAgencyID: "6", schemeID: "UN/ECE 5153" })));
 
-const TYPE_CODE: Record<ZatcaDocType, string> = { invoice: "388", credit: "381", debit: "383" };
+const TYPE_CODE: Record<ZatcaDocType, string> = { invoice: "388", credit: "381", debit: "383", advance: "386" };
 
 function address(a: ZatcaAddress) {
   return el("cac:PostalAddress", null,
@@ -211,6 +225,18 @@ export function invoiceXml(inv: ZatcaInvoice): string {
     el("cac:Item", null, txt("cbc:Name", l.name),
       el("cac:ClassifiedTaxCategory", null, txt("cbc:ID", l.cat), txt("cbc:Percent", D(l.rate).toFixed(2)), el("cac:TaxScheme", null, txt("cbc:ID", "VAT")))),
     price(l, t.lines[i]!.net, cur)));
+  // advances deducted: every amount on the line is 0; the advance's taxable part and VAT sit in its TaxSubtotal
+  const prepaidLines = (inv.prepaid ?? []).map((p, i) => el("cac:InvoiceLine", null,
+    txt("cbc:ID", inv.lines.length + i + 1),
+    txt("cbc:InvoicedQuantity", "0.000000", { unitCode: "PCE" }),
+    amt("cbc:LineExtensionAmount", D(0), cur),
+    el("cac:DocumentReference", null, txt("cbc:ID", p.id), p.uuid ? txt("cbc:UUID", p.uuid) : null, txt("cbc:IssueDate", p.issueDate), txt("cbc:IssueTime", p.issueTime), txt("cbc:DocumentTypeCode", "386")),
+    el("cac:TaxTotal", null, amt("cbc:TaxAmount", D(0), cur), amt("cbc:RoundingAmount", D(0), cur),
+      el("cac:TaxSubtotal", null, amt("cbc:TaxableAmount", m2d(p.taxable), cur), amt("cbc:TaxAmount", m2d(p.tax), cur),
+        el("cac:TaxCategory", null, txt("cbc:ID", p.cat), txt("cbc:Percent", D(p.rate).toFixed(2)), el("cac:TaxScheme", null, txt("cbc:ID", "VAT"))))),
+    el("cac:Item", null, txt("cbc:Name", "Prepayment adjustment"),
+      el("cac:ClassifiedTaxCategory", null, txt("cbc:ID", p.cat), txt("cbc:Percent", D(p.rate).toFixed(2)), el("cac:TaxScheme", null, txt("cbc:ID", "VAT")))),
+    el("cac:Price", null, amt("cbc:PriceAmount", D(0), cur))));
   const subtotals = t.subtotals.map((g) => el("cac:TaxSubtotal", null,
     amt("cbc:TaxableAmount", g.taxable, cur), amt("cbc:TaxAmount", g.tax, cur),
     taxCategory("cac:TaxCategory", g.cat, g.rate, g.code, g.reason)));
@@ -236,7 +262,7 @@ export function invoiceXml(inv: ZatcaInvoice): string {
     el("cac:AccountingSupplierParty", null, party(inv.seller, true)),
     el("cac:AccountingCustomerParty", null, inv.buyer ? party(inv.buyer, false) : el("cac:Party", null)),
     inv.deliveryDate ? el("cac:Delivery", null, txt("cbc:ActualDeliveryDate", inv.deliveryDate)) : null,
-    el("cac:PaymentMeans", null, txt("cbc:PaymentMeansCode", inv.paymentCode || "10"), inv.type !== "invoice" ? txt("cbc:InstructionNote", inv.reason || "Return of goods") : null),
+    el("cac:PaymentMeans", null, txt("cbc:PaymentMeansCode", inv.paymentCode || "10"), inv.type === "credit" || inv.type === "debit" ? txt("cbc:InstructionNote", inv.reason || "Return of goods") : null),
     ...charges,
     // the VAT total in the tax currency (SAR) on its own, then the breakdown (BR-KSA-EN16931-08)
     el("cac:TaxTotal", null, amt("cbc:TaxAmount", sarTax, "SAR")),
@@ -245,10 +271,10 @@ export function invoiceXml(inv: ZatcaInvoice): string {
       amt("cbc:LineExtensionAmount", t.lineExtension, cur), amt("cbc:TaxExclusiveAmount", t.taxExclusive, cur), amt("cbc:TaxInclusiveAmount", t.taxInclusive, cur),
       amt("cbc:AllowanceTotalAmount", D(0), cur),
       t.charges.gt(0) ? amt("cbc:ChargeTotalAmount", t.charges, cur) : null,
-      amt("cbc:PrepaidAmount", D(0), cur),
+      amt("cbc:PrepaidAmount", t.prepaid, cur),
       t.rounding.isZero() ? null : amt("cbc:PayableRoundingAmount", t.rounding, cur),
       amt("cbc:PayableAmount", t.payable, cur)),
-    ...lines);
+    ...lines, ...prepaidLines);
 }
 
 /** The hashed form: the invoice with the slots empty. */

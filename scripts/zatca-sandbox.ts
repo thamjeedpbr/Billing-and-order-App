@@ -68,6 +68,8 @@ async function main() {
   ];
   const fittedPayable = fitInc.reduce((a, x) => a + Number(x.inc), 0) + 25 + 4.5;
   const ten = fitBill([{ inc: "10.0000", cat: "S", rate: 15 }], []);
+  const advSmp = crypto.randomUUID(), advStd = crypto.randomUUID();
+  const stdBuyer = { name: "شركة الاختبار التجارية", vatNumber: "300000000000003", address: { street: "Prince Sultan", building: "2322", district: "Al-Murabba", city: "Jeddah", postalZone: "23333" } };
   const extra: Array<Omit<ZatcaInvoice, "icv" | "pih">> = [
     { ...base, ...plain, kind: "simplified", type: "invoice", id: "SMP-RICH-1", uuid: crypto.randomUUID(), lines: rich },
     { ...base, ...plain, kind: "standard", type: "invoice", id: "STD-RICH-1", uuid: crypto.randomUUID(), deliveryDate: base.issueDate, lines: rich,
@@ -84,6 +86,16 @@ async function main() {
     { ...base, ...plain, kind: "standard", type: "debit", id: "STD-DBN-1", uuid: crypto.randomUUID(), deliveryDate: base.issueDate, reason: "Price agreed higher", billingRef: { id: "STD-RICH-1", issueDate: base.issueDate },
       buyer: { name: "شركة الاختبار التجارية", vatNumber: "300000000000003", address: { street: "Prince Sultan", building: "2322", district: "Al-Murabba", city: "Jeddah", postalZone: "23333" } },
       lines: [{ name: "Charger — price correction", quantity: 1, unitCode: "PCE", price: 10, cat: "S", rate: 15 }] },
+    // docs/36 Phase B2: an advance tax invoice (386) and the final bills that deduct it (whole and in part)
+    { ...base, ...plain, kind: "simplified", type: "advance", id: "SMP-ADV-1", uuid: advSmp, lines: [{ name: "Advance payment — phone order", quantity: 1, unitCode: "PCE", price: 1000, cat: "S", rate: 15 }] },
+    { ...base, ...plain, kind: "simplified", type: "invoice", id: "SMP-AFTER-ADV-1", uuid: crypto.randomUUID(), lines: [{ name: "Phone", quantity: 1, unitCode: "PCE", price: 4000, cat: "S", rate: 15 }],
+      prepaid: [{ id: "SMP-ADV-1", uuid: advSmp, issueDate: base.issueDate, issueTime: base.issueTime, taxable: 1000, tax: 150, cat: "S", rate: 15 }] },
+    { ...base, ...plain, kind: "standard", type: "advance", id: "STD-ADV-1", uuid: advStd, deliveryDate: base.issueDate, buyer: stdBuyer, lines: [{ name: "Advance payment — fit-out", quantity: 1, unitCode: "PCE", price: 2000, cat: "S", rate: 15 }] },
+    { ...base, ...plain, kind: "standard", type: "invoice", id: "STD-AFTER-ADV-1", uuid: crypto.randomUUID(), deliveryDate: base.issueDate, buyer: stdBuyer,
+      lines: [{ name: "Shop fit-out", quantity: 1, unitCode: "PCE", price: 1500, cat: "S", rate: 15 }, { name: "Training (exempt)", quantity: 1, unitCode: "PCE", price: 100, cat: ex.cat, rate: 0, exemptionCode: ex.code, exemptionReason: ex.reason }],
+      prepaid: [{ id: "STD-ADV-1", uuid: advStd, issueDate: base.issueDate, issueTime: base.issueTime, taxable: 1200, tax: 180, cat: "S", rate: 15 }] },
+    { ...base, ...plain, kind: "standard", type: "credit", id: "STD-ADV-CN-1", uuid: crypto.randomUUID(), deliveryDate: base.issueDate, reason: "Advance not used — given back", billingRef: { id: "STD-ADV-1", issueDate: base.issueDate }, buyer: stdBuyer,
+      lines: [{ name: "Advance payment — fit-out (unused part)", quantity: 1, unitCode: "PCE", price: 800, cat: "S", rate: 15 }] },
     // docs/36 C4: an export is a standard invoice with the export flag (InvoiceTypeCode name 0100100), no buyer VAT number
     { ...base, ...plain, kind: "standard", type: "invoice", id: "STD-EXPORT-1", uuid: crypto.randomUUID(), export: true, deliveryDate: base.issueDate, paymentCode: "42", buyer: { name: "Dubai Buyer LLC", vatNumber: null, otherId: { scheme: "OTH", value: "DXB-LIC-778812" }, address: abroad },
       lines: [{ name: "Phone", quantity: 1, unitCode: "PCE", price: 1000, cat: "Z", rate: 0, exemptionCode: "VATEX-SA-32", exemptionReason: "Export of goods" }] },

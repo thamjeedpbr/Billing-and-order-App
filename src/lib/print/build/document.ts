@@ -26,6 +26,13 @@ export const PRINT_SLUGS: Record<string, Slug> = {
     types: ["sale_return"], view: { all: "sale.return.view" },
     as: (d) => ({ kind: "credit_note", status: open(d), refs: [...ref("Original invoice", "الفاتورة الأصلية", d.parentDocNo), ...ref("Reason", "السبب", d.notes)] }),
   },
+  // ZATCA advance tax invoice (386) and the credit note made when the advance is given back (services/advance-post.ts)
+  advance: {
+    types: ["advance"], view: { all: "sale.view_all", own: "sale.view_own" },
+    as: (d) => d.subType === "refund"
+      ? { kind: "credit_note", status: open(d), refs: [...ref("Advance invoice", "فاتورة الدفعة المقدمة", d.parentDocNo), ...ref("Reason", "السبب", d.notes)] }
+      : { kind: "advance_invoice", status: open(d) },
+  },
   quotation: {
     types: ["quotation"], view: { all: "sale.quotation.view_all", own: "sale.quotation.view_own" },
     as: (d) => ({ kind: "quotation", status: open(d), noPayments: true, refs: ref("Valid till", "صالح حتى", d.dueDate) }),
@@ -49,7 +56,7 @@ export const PRINT_SLUGS: Record<string, Slug> = {
 
 export const isPrintSlug = (k: string): k is keyof typeof PRINT_SLUGS => k in PRINT_SLUGS;
 /** Sales documents need sale.print too (the counter's reprint right); the rest only their type's view right (checked on load). */
-export const needsSalePrint = (slug: string) => slug === "sale" || slug === "delivery" || slug === "sale_return";
+export const needsSalePrint = (slug: string) => slug === "sale" || slug === "delivery" || slug === "sale_return" || slug === "advance";
 
 /** Build the PrintDoc for `/print/doc/<slug>/<id>`; null = not found, not the user's, or not printable as that. */
 export async function buildPrintDoc(session: Session, slug: string, id: number): Promise<PrintDoc | null> {
@@ -94,6 +101,6 @@ async function loadPrintable(session: Session, id: number, types: string[], view
 
 /** The kinds a slug can print as (Settings › Print templates' preview links). */
 export const SLUG_FOR_KIND: Partial<Record<DocKind, string>> = {
-  sale_invoice: "sale", pos_bill: "sale", delivery_note: "delivery", credit_note: "sale_return", quotation: "quotation",
+  sale_invoice: "sale", pos_bill: "sale", delivery_note: "delivery", credit_note: "sale_return", advance_invoice: "advance", quotation: "quotation",
   sales_order: "sales_order", purchase_order: "purchase", goods_received: "purchase", purchase_return: "purchase_return",
 };

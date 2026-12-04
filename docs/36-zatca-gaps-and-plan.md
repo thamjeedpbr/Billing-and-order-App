@@ -64,11 +64,48 @@ Send now, CSV), certificate warning on the dashboard.
 
 1. ✅ **Phase A — correctness (C1–C8, L2) — built 2026-12-04**: fix-and-resign, buyer national address + buyer ID, exports as standard, 303,
    currency, payment means, pre-flight check. Migration: customer address / ID fields, `zatca_attempts` table.
-2. 🟡 **Phase B — documents (D1–D3)**, mock-up `docs/mockups/zatca-phase-b.html`:
+2. ✅ **Phase B — documents (D1–D3)**, mock-up `docs/mockups/zatca-phase-b.html`:
    - ✅ **B1 (D1, D2) — built 2026-12-04**: "Lower the price" (credit note 381, price only, no stock) and "Charge more"
      (debit note 383, `DBN-`) on a signed bill; a money-only credit note is refused while Phase 2 is on (it must name a
      bill — the mock-up's bill picker on the ledger screen was not built; the message sends the user to the bill).
-   - **B2 (D3)**: advance invoice 386 (`ADV-`) when an advance is taken, deducted on the final bill.
+   - ✅ **B2 (D3) — built 2026-12-04** (`services/advance-post.ts`, migration `0077_zatca_advance`): advance invoice
+     386 (`ADV-`) when an advance is taken, deducted on the final bill. As built, beyond the plan below:
+     - Order deposits: an order bill is signed only after the deposit has moved onto it (`saveSaleTx` `signLater`,
+       `signSaleTx`), so the deduction is in the signed XML. A split receipt (cash + card) makes one ADV.
+     - A bill never deducts more than the ADV still holds (its total, less credit notes and what earlier bills took).
+       What a bill deducted is kept on it (`documents.meta.zatcaPrepaid`) for the VAT return, the bill page and print.
+     - Credit notes also when the advance's money is voided: cancelling a receipt voucher (`cancelMoneyVoucherTx`),
+       cancelling an order with a deposit, refunding a cancelled bill's sole payment (`refundVoidedAdvancesTx`).
+       Editing a payment that has an ADV is refused (give it back, record it again).
+     - Not invoiced: an investor's money locked for investments; money moved into the wallet from a return.
+     - VAT picker on Add funds (wallet) and Receive payment (customer); repair / rental / order deposits and online
+       payments take the standard rate (no picker there yet).
+     - Not in the generic Tax report / GST reports — only the VAT return counts advances.
+   - B2 plan as written before building:
+     - *What an advance is here*: a customer payment not set against a bill (the wallet, `customer-balance.ts`). New
+       money only: wallet top-up (`wallet.ts`), money received beyond the bills (`settle-post.ts`), a repair / rental
+       advance (`shop-common.takeMoney`, purpose `payment`), a sales-order deposit (`sales-orders.ts`), an online payment
+       kept as an advance (`online-pay.ts`). Not: security deposits (purpose `deposit`, refundable, not a supply), money
+       moved into the wallet from a return or a rental deposit (no new money — no VAT is due on it).
+     - *Document*: a new `documents.type = 'advance'` (migration: the type check, `payments.advance_doc_id`), number
+       series `ADV-`. One line "Advance payment — <what for>" at the amount received, VAT from the category picked on
+       the receive screen (default the business's standard rate; zero-rated / exempt offered). Not a sale: reports and
+       the customer balance keep reading the payment, as today. Signed and sent as 386 in the same transaction.
+     - *Using it*: a bill that takes money from the wallet (`meta.walletPaid`) or an order's deposit lists, per advance
+       invoice behind those payments, a prepayment line (DocumentReference 386, the used part's taxable amount and VAT,
+       KSA-31 / KSA-32, one line per VAT category, price / net / VAT all 0 — BR-KSA-82) and `PrepaidAmount` = Σ KSA-31 +
+       Σ KSA-32 (BR-KSA-80). The bill keeps its full net, VAT breakdown and VAT total (BT-110, QR tag 5) and
+       TaxInclusiveAmount; PayableAmount = TaxInclusive − Prepaid, and QR tag 4 is that amount due (the sandbox warns
+       invoiceTotal_QRCODE_INVALID otherwise, though the SDK sample shows TaxInclusive) (XML Implementation Standard v1.2
+       §9.5, SDK "Advance Payments" samples). A prepayment line's category needs a breakdown group even at 0.00. Part of
+       an advance can be used (Detailed Guideline §8g); the rest stays. The 386 itself is an ordinary invoice under
+       code 386 (`name` 0100000 / 0200000), no BillingReference.
+     - *Giving it back* (wallet withdrawal, a voided advance): a credit note against the ADV for that part (type
+       `advance`, sub type `refund`, 381 with BillingReference to the ADV).
+     - *VAT return*: output VAT counts the advance's VAT in the period it was received, less the part deducted on bills
+       and refunded.
+     - *Screens*: VAT category on the receive screens (mock-up §4), "Less advance ADV-…" on the bill, an *Advance
+       invoices* filter in Settings › ZATCA › Bills, print titled "Advance tax invoice / فاتورة دفعة مقدمة".
 3. **Phase C — life cycle (L1, L3):** certificate renewal, XML archive ZIP.
 4. **Phase D — monitoring (M1–M7):** notifications, deadline timer, charts, response times, job health, admin monitor,
    send history.

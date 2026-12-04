@@ -22,6 +22,7 @@ import { syncDocumentCommissions } from "./commissions";
 import { getAccountsForMethod } from "@/lib/payments/account-fit";
 import { agentModeOf } from "@/lib/commission-rules";
 import { assertNotWithZatca, assertZatcaReady, zatcaPhase2On, zatcaSignTx } from "./zatca";
+import { refundVoidedAdvancesTx } from "./advance-post";
 import { freezePrintChoice } from "./print-templates";
 import { queueAspTx } from "./asp";
 import { logEvent } from "@/lib/db/log";
@@ -420,8 +421,21 @@ export async function postPayments(tx: Tx, session: Session, docId: number, head
 }
 
 /** Create or finalise a sale on the caller's transaction. Permission checks for the entry point are the caller's job. */
-/** `opts.unnumbered`: a new final bill that is merged into another in the same transaction takes no number (no gap in the register). */
-export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opts: { unnumbered?: boolean } = {}) {
+/**
+ * Sign a final bill for ZATCA Phase 2 (pre-flight check, then into the EGS chain; a job reports / clears it). No-op when
+ * Phase 2 is off. saveSaleTx calls it; a caller that passes `signLater` calls it once the bill's money is in place.
+ */
+export async function signSaleTx(tx: Tx, session: Session, docId: number) {
+  const bid = session.business!.id;
+  if (zatcaPhase2On(session.business)) { await assertZatcaReady(tx, bid, docId); await zatcaSignTx(tx, bid, docId, session.user.id); }
+}
+
+/**
+ * `opts.unnumbered`: a new final bill that is merged into another in the same transaction takes no number (no gap in the register).
+ * `opts.signLater`: don't sign for ZATCA yet — the caller moves money onto the bill first (an order's deposit, whose
+ * advance invoice the bill must deduct — docs/36 Phase B2) and then calls signSaleTx.
+ */
+export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opts: { unnumbered?: boolean; signLater?: boolean } = {}) {
   const bid = session.business!.id;
   if (input.id && input.status === "final") {
     const [cur] = await tx.select({ status: s.documents.status }).from(s.documents).where(and(eq(s.documents.id, input.id), eq(s.documents.businessId, bid), eq(s.documents.type, "sale")));
@@ -565,7 +579,7 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opt
     if (isKitchenOrder && !input.fromOrder && !input.deliverNow) await sendToKitchen(tx, docId, bid, input.locationId, session.user.id);
     await syncDocumentCommissions(tx, session, docId);
     // Saudi Arabia, ZATCA Phase 2: signed into the EGS chain now (the bill prints the Phase 2 QR); a job reports / clears it
-    if (zatcaPhase2On(session.business) && !opts.unnumbered) { await assertZatcaReady(tx, bid, docId); await zatcaSignTx(tx, bid, docId, session.user.id); }
+    if (!opts.unnumbered && !opts.signLater) await signSaleTx(tx, session, docId);
     // docs/33 §4.2: the print template versions this bill prints with, frozen now (a later edit never changes it)
     await freezePrintChoice(tx, bid, docId, input.locationId ?? null);
     // UAE: a B2B bill goes to the business's ASP as PINT AE (a job; nothing waits on the network here)
@@ -671,7 +685,7 @@ export async function cancelSaleTx(tx: Tx, session: Session, id: number, reason:
   if (Number(ret[0]?.n) > 0) throw new AppError("This invoice has returns — cancel those first");
   if (d.status === "final") await reverseDocumentStock(tx, id, { businessId: bid, createdBy: session.user.id });
   const walkIn = d.contactId ? (await tx.select({ isDefault: s.contacts.isDefault }).from(s.contacts).where(eq(s.contacts.id, d.contactId)))[0]?.isDefault ?? true : true;
-  const { refunded, applied, kept } = await releaseDocumentPayments(tx, { id, contactId: d.contactId }, money, walkIn);
+  const { refunded, applied, kept } = await releaseDocumentPayments(tx, { id, contactId: d.contactId }, money, walkIn, session);
   await tx.update(s.documents).set({ status: "cancelled", cancelledAt: new Date(), cancelledReason: reason, paidTotal: "0", paymentStatus: "due" }).where(eq(s.documents.id, id));
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "sale", entityId: id, action: "cancelled", changes: { reason, money, refunded, applied, kept } });
   // Bill raised from an order: the order goes with it — off the board, the queue and the station screens (its tickets hang off the order).
@@ -691,7 +705,7 @@ export async function cancelSaleTx(tx: Tx, session: Session, id: number, reason:
  * Cancel money on a document: its allocations are removed; a payment that paid only this document is soft-deleted.
  * A payment shared with other documents (settle-contact) stays — the freed part becomes the customer's unallocated advance.
  */
-export async function voidDocumentPayments(tx: Tx, documentId: number): Promise<string> {
+export async function voidDocumentPayments(tx: Tx, documentId: number, session?: Session): Promise<string> {
   // Taken from the wallet (an earlier advance) → back to the wallet, never deleted with this document.
   const fromWallet = await walletPaymentIds(tx, documentId);
   const allocs = await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, documentId)).returning({ paymentId: s.paymentAllocations.paymentId, amount: s.paymentAllocations.amount });
@@ -702,6 +716,8 @@ export async function voidDocumentPayments(tx: Tx, documentId: number): Promise<
   const whole = new Set((await tx.select({ id: s.payments.id, amount: s.payments.amount, opening: s.payments.openingAmount }).from(s.payments).where(inArray(s.payments.id, ids)))
     .filter((p) => new Decimal(p.amount).minus(p.opening).minus(allocs.filter((a) => a.paymentId === p.id).reduce((x, a) => x.plus(a.amount), new Decimal(0))).abs().lte(0.004)).map((p) => p.id));
   const sole = ids.filter((id) => !shared.has(id) && !fromWallet.has(id) && whole.has(id));
+  // money that was an advance (an order's deposit with an advance tax invoice) leaves → a credit note against that invoice
+  if (sole.length && session) await refundVoidedAdvancesTx(tx, session, sole);
   if (sole.length) await tx.update(s.payments).set({ deletedAt: new Date() }).where(inArray(s.payments.id, sole));
   // what really went back: only the voided payments — a shared / wallet / part-used one stays with the customer
   return allocs.filter((a) => sole.includes(a.paymentId)).reduce((x, a) => x.plus(a.amount), new Decimal(0)).toFixed(2);
@@ -716,10 +732,10 @@ export type ReleaseMode = "refund" | "advance" | "apply";
  * come from documents and payments, not allocations; `apply` does the same, then sets the freed money against their
  * other open invoices oldest-first. A walk-in has no account, so only a refund is possible.
  */
-export async function releaseDocumentPayments(tx: Tx, doc: { id: number; contactId: number | null }, mode: ReleaseMode, walkIn: boolean) {
+export async function releaseDocumentPayments(tx: Tx, doc: { id: number; contactId: number | null }, mode: ReleaseMode, walkIn: boolean, session?: Session) {
   const paid = await tx.select({ amount: sql<string>`coalesce(sum(${s.paymentAllocations.amount}), 0)` }).from(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, doc.id));
   const total = new Decimal(paid[0]?.amount ?? 0);
-  if (mode === "refund" || total.lte(0.005)) return { refunded: await voidDocumentPayments(tx, doc.id), applied: "0.00", kept: "0.00" };
+  if (mode === "refund" || total.lte(0.005)) return { refunded: await voidDocumentPayments(tx, doc.id, session), applied: "0.00", kept: "0.00" };
   if (walkIn || !doc.contactId) throw new AppError("A walk-in customer has no account — the money can only be refunded");
   const freed = await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, doc.id)).returning({ paymentId: s.paymentAllocations.paymentId });
   const applied = mode === "apply" ? await applyUnallocated(tx, doc.contactId, [...new Set(freed.map((f) => f.paymentId))], doc.id) : new Decimal(0);

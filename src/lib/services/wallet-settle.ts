@@ -1,4 +1,5 @@
 import "server-only";
+import { issueAdvanceInvoiceTx } from "./advance-post";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import Decimal from "decimal.js";
@@ -69,9 +70,11 @@ export const splitSchema = z.object({
     amount: z.coerce.number().positive("Amount must be > 0"), referenceNo: z.string().trim().nullable().default(null),
   })).default([]),
   wallet: z.coerce.number().min(0).default(0),
+  /** ZATCA: the VAT of any part kept as an advance (its advance tax invoice) */
+  taxCategoryId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable()).default(null),
 }).refine((v) => v.lines.length > 0 || v.wallet > 0.004, { message: "Enter an amount", path: ["lines"] });
 
-export async function settleContactSplitTx(tx: Tx, session: Session, { lines, wallet, ...input }: z.infer<typeof splitSchema>) {
+export async function settleContactSplitTx(tx: Tx, session: Session, { lines, wallet, taxCategoryId, ...input }: z.infer<typeof splitSchema>) {
   let unallocated = new Decimal(0), opening = new Decimal(0), total = new Decimal(0); const ids: number[] = [];
   let fromWallet = new Decimal(0);
   if (wallet > 0.004) {
@@ -80,10 +83,12 @@ export async function settleContactSplitTx(tx: Tx, session: Session, { lines, wa
     fromWallet = used.total;
   }
   for (const l of lines) {
-    const r = await settleContactTx(tx, session, { ...input, ...l, referenceNo: l.referenceNo || null, note: input.note, allocations: null });
+    const r = await settleContactTx(tx, session, { ...input, ...l, referenceNo: l.referenceNo || null, note: input.note, allocations: null, advanceLater: true });
     unallocated = unallocated.plus(r.unallocated); opening = opening.plus(r.opening); total = total.plus(l.amount); ids.push(r.id);
   }
+  // ZATCA: what is kept as an advance gets one advance tax invoice for the whole split
+  const adv = input.direction === "in" && unallocated.gt(0.004) ? await issueAdvanceInvoiceTx(tx, session, { paymentIds: ids, taxCategoryId, what: input.note }) : null;
   // one receipt / payment voucher for the whole split (cash + UPI … = one RV)
   const voucher = await stampVoucherTx(tx, session, { direction: input.direction, paymentIds: ids, note: input.note });
-  return { contactId: input.contactId, total: total.toFixed(2), wallet: fromWallet.toFixed(2), opening: opening.toFixed(2), unallocated: unallocated.toFixed(2), voucherNo: voucher?.docNo ?? null };
+  return { contactId: input.contactId, total: total.toFixed(2), wallet: fromWallet.toFixed(2), opening: opening.toFixed(2), unallocated: unallocated.toFixed(2), voucherNo: voucher?.docNo ?? null, advanceDocNo: adv?.docNo ?? null };
 }

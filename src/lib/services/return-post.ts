@@ -229,7 +229,7 @@ export async function cancelReturnTx(tx: Tx, session: Session, id: number, type:
     await tx.update(s.documentLines).set({ quantityReturned: sql`greatest(${s.documentLines.quantityReturned} - ${l.quantity}, 0)` }).where(eq(s.documentLines.id, l.sourceLineId!));
   }
 
-  const refundVoided = await voidDocumentPayments(tx, id);
+  const refundVoided = await voidDocumentPayments(tx, id, session);
   await tx.update(s.documents).set({ status: "cancelled", cancelledAt: new Date(), cancelledReason: reason, paidTotal: "0", paymentStatus: "due", meta: sql`${s.documents.meta} - 'creditApplied'`, updatedAt: new Date() }).where(eq(s.documents.id, id));
   if (r.parentId) await refreshPaid(tx, r.parentId);
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: type, entityId: id, action: "cancelled", changes: { reason, total: r.grandTotal, refundVoided, parent: r.parentId } });
