@@ -202,14 +202,15 @@ export const locations = simple({
     return { ...input, mobile: m.value };
   },
   fields: [
-    { name: "name", label: "Name", type: "text", required: true, placeholder: "Kakkanad stall" }, { name: "code", label: "Code", type: "text", placeholder: "KKD" },
+    { name: "name", label: "Name", type: "text", required: true, placeholder: "Kakkanad stall", wordsFor: (s) => taxWords(s.business).india ? {} : { placeholder: taxWords(s.business).uae ? "Deira shop" : "Main shop" } },
+    { name: "code", label: "Code", type: "text", placeholder: "KKD", wordsFor: (s) => taxWords(s.business).india ? {} : { placeholder: taxWords(s.business).uae ? "DRA" : "MAIN" } },
     { name: "addressLine1", label: "Address line 1", type: "text" }, { name: "addressLine2", label: "Address line 2", type: "text" },
     { name: "city", label: "City", type: "text" }, { name: "state", label: "State", type: "text", placeholder: "Kerala", wordsFor: (s) => { const w = taxWords(s.business); return w.india ? {} : w.uae ? { label: "Emirate", placeholder: "Dubai", hint: "Puts this shop's sales in the right VAT 201 box" } : { label: "State / region", placeholder: "" }; } },
     { name: "stateCode", label: "GST state code", type: "text", placeholder: "32", wordsFor: (s) => taxWords(s.business).india ? {} : { label: "State code", placeholder: "", hint: "Only for India's GST — leave empty" } },
     { name: "zipCode", label: "PIN code", type: "text", wordsFor: (s) => taxWords(s.business).india ? {} : { label: "Postcode" } }, { name: "mobile", label: "Mobile", type: "text" }, { name: "email", label: "Email", type: "text" },
     { name: "isActive", label: "Active", type: "checkbox" },
   ],
-  columns: [{ key: "name", label: "Location", sub: ["code", "city", "state"] }, { key: "mobile", label: "Contact", sub: ["email"] }, { key: "stateCode", label: "GST state", render: (r) => r.stateCode ? `code ${r.stateCode}` : "—" }, { key: "isActive", label: "Status", badge: { yes: "active", no: "inactive", noTone: "red" } }],
+  columns: [{ key: "name", label: "Location", sub: ["code", "city", "state"] }, { key: "mobile", label: "Contact", sub: ["email"] }, { key: "stateCode", label: "GST state", render: (r) => r.stateCode ? `code ${r.stateCode}` : "—", when: (s) => taxWords(s.business).india }, { key: "isActive", label: "Status", badge: { yes: "active", no: "inactive", noTone: "red" } }],
   searchColumns: [s.locations.name, s.locations.code, s.locations.city],
 });
 
