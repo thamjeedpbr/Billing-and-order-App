@@ -25,6 +25,7 @@ import { assertOpenPeriod } from "./period-lock";
 import { logEvent } from "@/lib/db/log";
 import { spendWalletOnOpenBillsTx } from "./wallet-settle";
 import { myLocationsWhere, assertAccountsMine, myAccountsWhere } from "@/lib/auth/locations";
+import { taxWords } from "@/lib/tax-system";
 
 const optInt = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable());
 
@@ -606,7 +607,7 @@ export async function invoicePdfData(publicId: string) {
   const shop = await publicShop(b.id, { locationId: d.locationId, contactId: d.contactId });
   const day = new Intl.DateTimeFormat("en-IN", { timeZone: b.timeZone ?? "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" });
   return {
-    business: { name: b.name, taxLabel: b.taxLabel1 ?? "GSTIN", taxNumber: b.taxNumber1 ?? null },
+    business: { name: b.name, taxLabel: b.taxLabel1 || taxWords(b).number, taxNumber: b.taxNumber1 ?? null },
     shop: shop ? { name: shop.name, mobile: shop.mobile, email: shop.email, address: shop.address } : null,
     customer: customer ? { name: customer.displayName, mobile: customer.mobile, taxNumber: customer.taxNumber } : null,
     docNo: d.docNo ?? `#${d.id}`, date: day.format(new Date(d.docDate)), status: d.status,

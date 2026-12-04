@@ -14,7 +14,8 @@ import { countryByCode } from "../src/lib/countries";
 import { ASP_JOB, aspMetaOf, aspOn, aspOverview, aspRefresh, aspSendJob, aspTest } from "../src/lib/services/asp";
 
 const h = vi.hoisted(() => ({ tx: null as unknown }));
-vi.mock("@/lib/db/client", async (orig) => ({ ...(await orig<typeof import("../src/lib/db/client")>()), getDb: async () => h.tx }));
+vi.mock("@/lib/db/client", async (orig) => ({ ...(await orig<typeof import("../src/lib/db/client")>()), getDb: async () => h.tx, getControlDb: async () => h.tx }));
+vi.mock("@/lib/db/log", async (orig) => ({ ...(await orig<typeof import("../src/lib/db/log")>()), logPlatform: async () => {} }));
 
 /**
  * UAE ASP connector over saved bills (docs/modules/tax-and-invoice-templates.md §UAE ASP connector): a B2B bill is
@@ -41,8 +42,8 @@ run("UAE ASP over saved bills", () => {
           settings = coalesce(settings, '{}'::jsonb) || ${JSON.stringify({ tax: { system: "vat" }, uae: { asp } })}::jsonb where id = ${bid}`);
         await seedTaxPreset(tx as never, bid);
         const business = (await tx.select().from(schema.businesses).where(sql`id = ${bid}`))[0]!;
-        expect(aspOn(business)).toBe(true);
-        expect(aspOn({ ...business, countryId: countryByCode("IN")!.id })).toBe(false); // UAE only
+        expect(await aspOn(business)).toBe(true);
+        expect(await aspOn({ ...business, countryId: countryByCode("IN")!.id })).toBe(false); // UAE only
 
         const [loc] = await tx.execute<{ id: number }>(sql`select id from locations where business_id = ${bid} and deleted_at is null order by id limit 1`);
         const L = Number(loc!.id);
@@ -90,6 +91,46 @@ run("UAE ASP over saved bills", () => {
         expect(calls[calls.length - 1]!.url).toBe("https://asp.test/v1/documents/D-42");
         expect(await aspOverview(bid)).toMatchObject({ delivered: 1 });
         expect(await aspTest(business.settings, fakeAsp(404, {}))).toMatchObject({ ok: true });
+
+        // docs/37 §12: Super admin puts the company on Quikpair's provider (the practice account) — it wins over Settings
+        const [practice] = await tx.insert(schema.einvProviders).values({ code: "practice-t", name: "Practice provider", support: "test", adapter: "sandbox" }).returning();
+        const [ours] = await tx.insert(schema.einvAccounts).values({ publicId: "t-ours", owner: "platform", providerId: practice!.id, env: "test", label: "Practice" }).returning();
+        await tx.insert(schema.einvAssignments).values({ businessId: bid, mode: "quikpair", accountId: ours!.id, autoSend: true });
+        const b2b2 = await sell(await contact("Ajman Supplies", "100765432100003"));
+        const [job2] = await tx.execute<{ id: number }>(sql`select id from jobs where kind = ${ASP_JOB} and business_id = ${bid} and payload->>'documentId' = ${String(b2b2.id)}`);
+        expect(job2).toBeTruthy();
+        const before = calls.length;
+        expect(await aspSendJob({ id: job2!.id, payload: { documentId: b2b2.id }, attempts: 1, maxAttempts: 10 } as never, fakeAsp(500, {}))).toMatchObject({ result: { state: "delivered" } });
+        expect(calls.length).toBe(before); // the practice provider sends nothing anywhere
+        expect(await meta(b2b2.id)).toMatchObject({ status: "delivered", aspId: expect.stringMatching(/^PRACTICE-/), accountId: ours!.id, provider: "Practice provider" });
+
+        // an own provider with no keys yet: nothing is queued, and the bill page says why
+        const [generic] = await tx.insert(schema.einvProviders).values({ code: "gen-t", name: "Flick Network", support: "setup", adapter: "generic",
+          genericConfig: { baseUrl: "https://flick.test/v3", sendPath: "/documents", statusPath: "/documents/{id}", authType: "api_key", apiKeyHeader: "x-flick-auth-key", idPath: "id", statusField: "exchange_status" } }).returning();
+        const [own] = await tx.insert(schema.einvAccounts).values({ publicId: "t-own", owner: "business", businessId: bid, providerId: generic!.id, env: "live", label: "Own" }).returning();
+        await tx.update(schema.einvAssignments).set({ mode: "own", accountId: own!.id, previousAccountId: ours!.id }).where(sql`business_id = ${bid}`);
+        expect(await aspOn(business)).toBe(false);
+        // keys entered: it sends to the live address with the provider's own header
+        await tx.update(schema.einvAccounts).set({ credentialsSealed: await seal(JSON.stringify({ secret: "flick-key" })) }).where(sql`id = ${own!.id}`);
+        expect(await aspOn(business)).toBe(true);
+        const b2b3 = await sell(await contact("Fujairah Foods", "100765432100003"));
+        const [job3] = await tx.execute<{ id: number }>(sql`select id from jobs where kind = ${ASP_JOB} and business_id = ${bid} and payload->>'documentId' = ${String(b2b3.id)}`);
+        expect(await aspSendJob({ id: job3!.id, payload: { documentId: b2b3.id }, attempts: 1, maxAttempts: 10 } as never, fakeAsp(201, { id: "F-1", exchange_status: "sent" }))).toMatchObject({ result: { state: "sent" } });
+        expect(calls[calls.length - 1]!.url).toBe("https://flick.test/v3/documents");
+        expect((calls[calls.length - 1]!.init.headers as Record<string, string>)["x-flick-auth-key"]).toBe("flick-key");
+        expect((await tx.select().from(schema.einvAccounts).where(sql`id = ${own!.id}`))[0]).toMatchObject({ status: "connected" });
+        // the bill sent through the practice account still asks the practice account, not Flick
+        const n = calls.length;
+        expect(await aspRefresh(bid, b2b2.id, fakeAsp(500, {}))).toMatchObject({ status: "delivered", accountId: ours!.id });
+        expect(calls.length).toBe(n);
+        // a refused sign-in is kept on the account for Super admin
+        const b2b4 = await sell(await contact("RAK Retail", "100765432100003"));
+        const [job4] = await tx.execute<{ id: number }>(sql`select id from jobs where kind = ${ASP_JOB} and business_id = ${bid} and payload->>'documentId' = ${String(b2b4.id)}`);
+        await aspSendJob({ id: job4!.id, payload: { documentId: b2b4.id }, attempts: 1, maxAttempts: 10 } as never, fakeAsp(401, { message: "bad key" }));
+        expect((await tx.select().from(schema.einvAccounts).where(sql`id = ${own!.id}`))[0]).toMatchObject({ status: "failing" });
+        // "Not yet": nothing goes
+        await tx.update(schema.einvAssignments).set({ mode: "off" }).where(sql`business_id = ${bid}`);
+        expect(await aspOn(business)).toBe(false);
         throw ROLLBACK;
       });
     } catch (e) { if (e !== ROLLBACK) throw e; } finally { await client.end(); }

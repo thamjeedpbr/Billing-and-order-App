@@ -551,8 +551,15 @@
     {
       "idx": 78,
       "version": "7",
-      "when": 1796364630828,
-      "tag": "0078_zatca_watch",
+      "when": 1796365846254,
+      "tag": "0078_uae_einvoicing_providers",
+      "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1796366682576,
+      "tag": "0079_zatca_watch",
       "breakpoints": true
     }
   ]
