@@ -10,8 +10,8 @@ import type { stockHistoryPage } from "@/lib/services/list-actions";
 
 type Row = Awaited<ReturnType<typeof stockHistoryPage>>["rows"][number];
 
-const TYPE_TONE: Record<string, "green" | "red" | "blue" | "amber" | "neutral"> = { purchase: "green", opening: "green", adjustment_in: "green", transfer_in: "green", sale_return: "green", production_in: "green", sale: "red", adjustment_out: "red", transfer_out: "amber", purchase_return: "red", production_out: "amber", revaluation: "neutral" };
-const TYPE_LABEL: Record<string, string> = { adjustment_in: "adjusted in", adjustment_out: "adjusted out", transfer_in: "transfer in", transfer_out: "transfer out", sale_return: "sale return", purchase_return: "purchase return", production_in: "produced", production_out: "used in production", revaluation: "cost change" };
+const TYPE_TONE: Record<string, "green" | "red" | "blue" | "amber" | "neutral"> = { purchase: "green", opening: "green", adjustment_in: "green", transfer_in: "green", sale_return: "green", production_in: "green", sale: "red", adjustment_out: "red", transfer_out: "amber", purchase_return: "red", production_out: "amber", revaluation: "neutral", refurbish_out: "amber" };
+const TYPE_LABEL: Record<string, string> = { adjustment_in: "adjusted in", adjustment_out: "adjusted out", transfer_in: "transfer in", transfer_out: "transfer out", sale_return: "sale return", purchase_return: "purchase return", production_in: "produced", production_out: "used in production", revaluation: "cost change", refurbish_out: "used in a refurbish" };
 
 /**
  * One variation's stock ledger, newest first, in the list style: the movement (document + what kind, when · who

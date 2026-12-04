@@ -1610,6 +1610,25 @@ export const MIGRATIONS: EmbeddedMigration[] = [
   "statements": [
    "ALTER TABLE \"contacts\" ADD COLUMN \"einv_excluded\" boolean DEFAULT false NOT NULL;"
   ]
+ },
+ {
+  "tag": "0082_money_voucher_guards",
+  "when": 1796385661718,
+  "hash": "1f7657d568784e2e5dd4957af5bccbf298437b696883a5bcaa2734a3c92490ab",
+  "statements": [
+   "ALTER TABLE \"document_lines\" ADD COLUMN \"tax_class\" text;",
+   "ALTER TABLE \"money_vouchers\" ADD COLUMN \"cancelled_by\" bigint;",
+   "ALTER TABLE \"money_vouchers\" ADD COLUMN \"cancel_reason\" text;",
+   "ALTER TABLE \"money_vouchers\" ADD COLUMN \"reversed_amount\" numeric(18, 4) DEFAULT '0' NOT NULL;",
+   "ALTER TABLE \"money_vouchers\" ADD COLUMN \"client_key\" text;",
+   "ALTER TABLE \"money_vouchers\" ADD CONSTRAINT \"money_vouchers_cancelled_by_users_id_fk\" FOREIGN KEY (\"cancelled_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE UNIQUE INDEX \"money_vouchers_client_key_uq\" ON \"money_vouchers\" USING btree (\"business_id\",\"client_key\") WHERE client_key is not null;",
+   "-- review M3: a payment can never be allocated beyond what it is (amount less its opening-balance part). Checked at\n-- commit (deferred), so a transaction that moves allocations around in steps is judged on where it ends — and an\n-- offline sync or a race that would overpay a bill or spend an advance twice fails instead of being stored.\nCREATE OR REPLACE FUNCTION check_payment_allocations() RETURNS trigger LANGUAGE plpgsql AS $$\nDECLARE pid bigint; over numeric;\nBEGIN\n  -- IF, not CASE: a CASE resolves both NEW.id and NEW.payment_id, and each table has only one of them\n  IF TG_TABLE_NAME = 'payments' THEN pid := NEW.id; ELSE pid := NEW.payment_id; END IF;\n  SELECT coalesce(sum(a.amount), 0) - (p.amount - coalesce(p.opening_amount, 0)) INTO over\n    FROM payments p LEFT JOIN payment_allocations a ON a.payment_id = p.id\n   WHERE p.id = pid AND p.deleted_at IS NULL GROUP BY p.amount, p.opening_amount;\n  IF over IS NOT NULL AND over > 0.005 THEN\n    RAISE EXCEPTION 'payment % is allocated % more than it holds', pid, round(over, 2) USING ERRCODE = 'check_violation';\n  END IF;\n  RETURN NULL;\nEND $$;",
+   "DROP TRIGGER IF EXISTS payment_allocations_within_payment ON payment_allocations;",
+   "CREATE CONSTRAINT TRIGGER payment_allocations_within_payment AFTER INSERT OR UPDATE ON payment_allocations\n  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION check_payment_allocations();",
+   "DROP TRIGGER IF EXISTS payments_cover_allocations ON payments;",
+   "CREATE CONSTRAINT TRIGGER payments_cover_allocations AFTER UPDATE OF amount, opening_amount ON payments\n  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION check_payment_allocations();"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

@@ -18,6 +18,8 @@ import { assertAccountsMine } from "@/lib/auth/locations";
 import { walletLocked } from "./customer-balance";
 import { zatcaPhase2On } from "./zatca";
 import { issueAdvanceInvoiceTx, refundAdvancesTx } from "./advance-post";
+import { assertRefundCap } from "./refund-cap";
+import { moneyAmount } from "@/lib/money-input";
 
 /**
  * Settling a contact's dues — the posting itself, kept out of the "use server" action file so it is not reachable
@@ -53,7 +55,7 @@ export async function openingDueFor(tx: Tx, businessId: number, c: { id: number;
 }
 
 export const settleSchema = z.object({
-  contactId: z.coerce.number().int(), direction: z.enum(["in", "out"]), amount: z.coerce.number().positive("Amount must be > 0"),
+  contactId: z.coerce.number().int(), direction: z.enum(["in", "out"]), amount: moneyAmount("Amount must be > 0"),
   paymentMethodId: z.coerce.number().int(), accountId: optInt, paidAt: z.string().min(1),
   referenceNo: z.string().trim().nullable().default(null), note: z.string().trim().nullable().default(null),
   allocations: z.array(z.object({ documentId: z.coerce.number().int(), amount: z.coerce.number().min(0) })).nullable().default(null),
@@ -138,11 +140,11 @@ export async function heldForContact(tx: Tx, businessId: number, contactId: numb
 /** One method on the payment sheet (a split has several). */
 export const payLineSchema = z.object({
   paymentMethodId: z.coerce.number().int(), accountId: optInt,
-  amount: z.coerce.number().positive("Amount must be > 0"), referenceNo: z.string().trim().nullable().default(null),
+  amount: moneyAmount("Amount must be > 0"), referenceNo: z.string().trim().nullable().default(null),
 });
 
 export const refundSchema = z.object({
-  contactId: z.coerce.number().int(), side: z.enum(["customer", "supplier"]), amount: z.coerce.number().positive("Amount must be > 0"),
+  contactId: z.coerce.number().int(), side: z.enum(["customer", "supplier"]), amount: moneyAmount("Amount must be > 0"),
   paymentMethodId: z.coerce.number().int(), accountId: optInt, paidAt: z.string().min(1),
   referenceNo: z.string().trim().nullable().default(null), note: z.string().trim().max(200).nullable().default(null),
   /** Refund this credit / debit note first (a money-only return paid out at once). */
@@ -157,6 +159,7 @@ export type RefundInput = z.infer<typeof refundSchema>;
  */
 export async function refundContactTx(tx: Tx, session: Session, input: RefundInput) {
   const bid = session.business!.id;
+  if (input.side === "customer") assertRefundCap(session, input.amount);
   // lock the contact first (as walletContact does): two refunds at once must not both pass the "held" check below
   const [c] = await tx.select().from(s.contacts).where(and(eq(s.contacts.id, input.contactId), eq(s.contacts.businessId, bid))).for("update");
   if (!c) throw new AppError("Contact not found");
@@ -197,7 +200,7 @@ export async function refundContactTx(tx: Tx, session: Session, input: RefundInp
 }
 
 export const moneyReturnSchema = z.object({
-  contactId: z.coerce.number().int(), side: z.enum(["customer", "supplier"]), amount: z.coerce.number().positive("Amount must be > 0"),
+  contactId: z.coerce.number().int(), side: z.enum(["customer", "supplier"]), amount: moneyAmount("Amount must be > 0"),
   docDate: z.string().min(1), note: z.string().trim().min(1, "Say what it is for").max(300),
   /** Hand the money over straight away (otherwise it stays as their credit, set against the next bill / refunded later).
    *  One line per method from the payment sheet; less than the full amount is fine — the rest stays as their credit. */

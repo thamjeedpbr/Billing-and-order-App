@@ -107,6 +107,9 @@ export const documentLines = pgTable("document_lines", {
   unitPriceExc: numeric("unit_price_exc", money).notNull().default("0"),
   taxCategoryId: fk("tax_category_id").references(() => taxCategories.id),
   taxRate: numeric("tax_rate", pct).notNull().default("0"),
+  // review M13: how the line is reported on the VAT return, frozen when it posts (documents.ts freezeTaxClass):
+  // std · zero · exempt · rc_goods · rc_services. Null on lines posted before — the return falls back to reading it.
+  taxClass: text("tax_class"),
   unitTax: numeric("unit_tax", money).notNull().default("0"),
   taxBreakup: jsonb("tax_breakup").notNull().default(sql`'[]'::jsonb`).$type<TaxComponentAmt[]>(),
   unitPriceInc: numeric("unit_price_inc", money).notNull().default("0"),
@@ -144,7 +147,7 @@ export const stockMovements = pgTable("stock_movements", {
   locationId: fk("location_id").notNull().references(() => locations.id),
   variationId: fk("variation_id").notNull().references(() => variations.id),
   productId: fk("product_id").notNull().references(() => products.id),
-  type: text("type").notNull(),            // purchase | purchase_return | sale | sale_return | adjustment_in | adjustment_out | transfer_in | transfer_out | opening | production_in | production_out
+  type: text("type").notNull(),            // purchase | purchase_return | sale | sale_return | adjustment_in | adjustment_out | transfer_in | transfer_out | opening | production_in | production_out | revaluation | refurbish_out
   quantity: numeric("quantity", qty).notNull(),   // +in / -out, base unit
   unitCost: numeric("unit_cost", money),
   documentId: fk("document_id").references(() => documents.id),
@@ -345,8 +348,16 @@ export const moneyVouchers = pgTable("money_vouchers", {
   note: text("note"),
   createdBy: fk("created_by").notNull().references(() => users.id),
   cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+  // review M4: who cancelled it and why; money later given back on its own (an expense on it cancelled) — the total stays
+  // what was paid, this shows how much of it came back
+  cancelledBy: fk("cancelled_by").references(() => users.id),
+  cancelReason: text("cancel_reason"),
+  reversedAmount: numeric("reversed_amount", money).notNull().default("0"),
+  // review M2: one key per form from the client; a retry with the same key gets the first voucher back
+  clientKey: text("client_key"),
   ...timestamps,
 }, (t) => [
   uniqueIndex("money_vouchers_docno_uq").on(t.businessId, t.docNo),
+  uniqueIndex("money_vouchers_client_key_uq").on(t.businessId, t.clientKey).where(sql`client_key is not null`),
   index("money_vouchers_list_idx").on(t.businessId, t.direction, t.voucherDate),
 ]);

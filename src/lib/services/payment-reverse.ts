@@ -7,6 +7,7 @@ import type { Tx } from "./stock";
 import { openRegisterFor } from "./register";
 import { assertOpenPeriod } from "./period-lock";
 import { logEvent } from "@/lib/db/log";
+import { assertRefundCap } from "./refund-cap";
 
 /**
  * Hand money back on a cancelled document without rewriting history (docs/modules/payments.md).
@@ -29,6 +30,8 @@ export async function reversePaymentsTx(tx: Tx, session: Session, documentId: nu
   await assertOpenPeriod(tx, bid, now);
   const reg = await openRegisterFor(tx, session.user.id);
   const originals = await tx.select().from(s.payments).where(inArray(s.payments.id, ids));
+  // money going back to a customer (their payment came in) is capped like any refund
+  assertRefundCap(session, originals.filter((p) => p.businessId === bid && p.direction === "in").reduce((a, p) => a.plus(amounts.get(p.id) ?? 0), new Decimal(0)));
   const made: number[] = [];
   for (const p of originals) {
     if (p.businessId !== bid) continue;

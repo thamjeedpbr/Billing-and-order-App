@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Decimal from "decimal.js";
 import { counterAddExpenseHead, counterBalance, counterCreditExpense, counterCreditParties, counterExpenseHeads, counterPayment, type CounterCreditParty, type CounterPartyType, type ExpenseHead } from "@/lib/services/counter-money";
@@ -33,6 +33,8 @@ export function SimpleExpenseSheet({ sym, locationId, methods, accounts, canAddH
   canAddCustomer?: boolean;
   onClose: () => void;
 }) {
+  // one key per entry (review M2): a retry after a lost answer posts it once; a new key after each save
+  const moneyKey = useRef(crypto.randomUUID());
   const t = useT();
   const router = useRouter();
   const [heads, setHeads] = useState<ExpenseHead[] | null>(null);
@@ -162,9 +164,10 @@ export function SimpleExpenseSheet({ sym, locationId, methods, accounts, canAddH
     }
     if (!method) return toast(t("Pick how"), "error");
     start(async () => {
-      const r = await counterPayment({ direction: "out", partyKind: "expense", partyId: head.id, staffMode: null, amount: amount.toFixed(2), paymentMethodId: method.id, accountId: accountFor(method), locationId, note: note.trim() || null,
+      const r = await counterPayment({ clientKey: moneyKey.current, direction: "out", partyKind: "expense", partyId: head.id, staffMode: null, amount: amount.toFixed(2), paymentMethodId: method.id, accountId: accountFor(method), locationId, note: note.trim() || null,
         payeeKind: party?.kind ?? null, payeeId: party?.id ?? null });
       if (!r.ok) return toast(r.error.message, "error");
+      moneyKey.current = crypto.randomUUID();
       setDone({ docNo: r.data.docNo, amount: r.data.total, name: head.name, creditTo: null, who: party ? { name: party.name, staff: party.kind === "staff" } : null });
       router.refresh();
       load();

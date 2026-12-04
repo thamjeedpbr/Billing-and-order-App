@@ -7,6 +7,7 @@ import type { ReportDef, ReportFilters, ReportResult, Row } from "@/lib/reports/
 import { locScope, window } from "@/lib/reports/sql";
 import { vatPresetOf } from "@/lib/tax-system";
 import { docWhere, KF, PURCHASE_DOCS, SALES_DOCS, UNTAXED } from "./tax";
+import { LINE_TAX_CLASS } from "../tax-class";
 
 /** Advance tax invoices and their credit notes (ZATCA, docs/36 §B2): VAT is due when an advance is received. */
 const ADVANCE_DOCS = sql`(d.type = 'advance' and d.status = 'final')`;
@@ -14,7 +15,8 @@ const ADVANCE_DOCS = sql`(d.type = 'advance' and d.status = 'final')`;
 /**
  * VAT return (docs/modules/tax-and-invoice-templates.md §Tax systems) — one report for every VAT country: output VAT
  * on sales against input VAT on purchases and expenses, with the net to pay. Lines are read like the GST reports
- * (stored tax, bill-discount factor, margin-scheme taxable value; credit / debit notes negative). A line is
+ * (stored tax, bill-discount factor, margin-scheme taxable value; credit / debit notes negative). A line's class is
+ * frozen when it posts (document_lines.tax_class, tax-class.ts); lines from before are classed as it was then:
  *   • standard-rated (per rate) when it carries tax,
  *   • zero-rated when it carries none and the buyer is abroad (export) or its category is not "Exempt…",
  *   • exempt when its category is named "Exempt…".
@@ -34,14 +36,12 @@ async function load(session: Session, f: ReportFilters): Promise<{ rows: Agg[]; 
     select l.side, l.cls, l.rate, l.region, l.rc_rate, l.goods, sum(l.taxable) as taxable, sum(l.tax) as tax
     from (
       select case when d.type in ('sale', 'sale_return', 'advance') then 'out' else 'in' end as side,
-        case when abs(dl.unit_tax) <= 0.00001 and tc.name ~* 'reverse charge' then 'rc'
-             when abs(dl.unit_tax) > 0.00001 then 'std'
-             when coalesce(c.gst_type, '') = 'export' then 'zero'
-             when tc.name ~* 'exempt' then 'exempt' else 'zero' end as cls,
+        -- the class frozen on the line when it posted (review M13, tax-class.ts)
+        case when ${LINE_TAX_CLASS} like 'rc_%' then 'rc' else ${LINE_TAX_CLASS} end as cls,
         case when abs(dl.unit_tax) > 0.00001 then dl.tax_rate else 0 end as rate,
         nullif(trim(loc.state), '') as region,
-        case when tc.name ~* 'reverse charge' then tc.nominal_rate end as rc_rate,
-        case when tc.name ~* 'reverse charge' then tc.name ~* 'goods' end as goods,
+        case when ${LINE_TAX_CLASS} like 'rc_%' then tc.nominal_rate end as rc_rate,
+        case when ${LINE_TAX_CLASS} like 'rc_%' then ${LINE_TAX_CLASS} = 'rc_goods' end as goods,
         (case when d.type in ('sale_return', 'purchase_return') or d.sub_type = 'refund' then -1 else 1 end) * kf.k * dl.quantity
           * (dl.unit_price_exc - case when d.type in ('sale', 'sale_return') then ${UNTAXED} else 0 end) as taxable,
         (case when d.type in ('sale_return', 'purchase_return') or d.sub_type = 'refund' then -1 else 1 end) * kf.k * dl.quantity * dl.unit_tax as tax

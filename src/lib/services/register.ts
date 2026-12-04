@@ -12,8 +12,13 @@ import { logEvent } from "@/lib/db/log";
 import { myLocationsWhere } from "@/lib/auth/locations";
 
 /** modules/payments.md §4 — one open register per cashier; POS payments carry cash_register_id; totals derived from payments. */
+/**
+ * The cashier's open register, locked FOR SHARE (review M1): a payment posted onto it holds the row until its transaction
+ * ends, so a close (FOR UPDATE) waits for it — and a payment that comes while a close is running waits for the close,
+ * then sees the register closed (Postgres re-reads the row) and posts with no register instead of onto a closed one.
+ */
 export async function openRegisterFor(tx: Tx, userId: number) {
-  return (await tx.select().from(s.cashRegisters).where(and(eq(s.cashRegisters.userId, userId), eq(s.cashRegisters.status, "open"))).orderBy(desc(s.cashRegisters.id)).limit(1))[0] ?? null;
+  return (await tx.select().from(s.cashRegisters).where(and(eq(s.cashRegisters.userId, userId), eq(s.cashRegisters.status, "open"))).orderBy(desc(s.cashRegisters.id)).limit(1).for("share"))[0] ?? null;
 }
 export async function registerTotals(tx: Tx, registerId: number) {
   const byMethod = await tx.execute<{ method: string; kind: string; is_cash: boolean; received: string; refunded: string; count: number }>(sql`

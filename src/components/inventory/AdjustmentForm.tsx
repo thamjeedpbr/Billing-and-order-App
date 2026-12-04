@@ -40,7 +40,7 @@ export function AdjustmentForm({ locations, reasons, defaultLocationId, preset, 
             {reason && <p className="text-[11.5px] text-ink-soft">{reason.category === "normal" ? "Counts as a real loss/gain in reports." : "Count correction — shown separately from wastage."}{reason.requiresNote && " A note is required."}</p>}
             <Field label="Location" required error={err?.fieldErrors?.locationId}><Select name="locationId" value={locationId ?? ""} onChange={(e) => setLoc(Number(e.target.value) || null)} required>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>
             <div className="grid grid-cols-2 gap-2"><Field label="Date" required><Input type="date" name="docDate" defaultValue={new Date().toISOString().slice(0, 10)} required /></Field><Field label="Reference"><Input name="referenceNo" /></Field></div>
-            <Field label="Amount recovered" hint="Insurance / staff recovery, if any"><Input name="amountRecovered" inputMode="decimal" className="text-right" /></Field>
+            <Field label="Amount recovered" hint="For your records — enter the money received as Money in"><Input name="amountRecovered" inputMode="decimal" className="text-right" /></Field>
           </SideSection>
           <SideSection title="Note"><Textarea name="notes" rows={3} required={reason?.requiresNote} placeholder={reason?.requiresNote ? "Required for this reason" : "Optional"} /></SideSection>
         </>}

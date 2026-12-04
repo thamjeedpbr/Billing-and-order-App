@@ -28,6 +28,7 @@ import { freezePrintChoice } from "./print-templates";
 import { queueAspTx } from "./asp";
 import { logEvent } from "@/lib/db/log";
 import { assertMyLocation, assertAccountsMine } from "@/lib/auth/locations";
+import { moneyAmount } from "@/lib/money-input";
 
 /**
  * Sale posting (modules/sales.md): build lines/totals, issue stock, record payments, send to kitchen — all on the caller's
@@ -49,7 +50,7 @@ const lineSchema = z.object({
   isKitchenItem: z.boolean().default(false),
   kitchenNote: z.string().trim().nullable().default(null),
 });
-export const paymentSchema = z.object({ paymentMethodId: z.coerce.number().int(), accountId: optInt, amount: z.coerce.number().positive(), referenceNo: z.string().trim().nullable().default(null), tendered: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().nullable()) });
+export const paymentSchema = z.object({ paymentMethodId: z.coerce.number().int(), accountId: optInt, amount: moneyAmount(undefined), referenceNo: z.string().trim().nullable().default(null), tendered: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().nullable()) });
 export const saleSchema = z.object({
   /** POS idempotency key: one per cart — see findByClientKey. */
   clientKey: z.string().trim().min(8).max(64).nullable().default(null),
@@ -403,19 +404,23 @@ export async function requireAccounts(tx: Tx, bid: number, lines: Array<{ paymen
  * Record money received against a document: 'credit' methods are skipped, each payment is capped at what is still due
  * (total − advance), refreshes paid_total. Returns change to give and the amount still due.
  */
-export async function postPayments(tx: Tx, session: Session, docId: number, header: { locationId: number; contactId: number; laneId?: number | null; tripId?: number | null }, payments: SaleInput["payments"], methodRows: Awaited<ReturnType<typeof paymentMethodsFor>>, grandTotal: string, at: Date, registerId: number | null, advancePaid = 0) {
+export async function postPayments(tx: Tx, session: Session, docId: number, header: { locationId: number; contactId: number; laneId?: number | null; tripId?: number | null }, payments: SaleInput["payments"], methodRows: Awaited<ReturnType<typeof paymentMethodsFor>>, grandTotal: string, at: Date, registerId: number | null, advancePaid: Decimal.Value = 0) {
   const bid = session.business!.id; let change = new Decimal(0);
   await assertAccountsMine(tx, session, payments.map((p) => p.accountId));
   let remaining = Decimal.max(new Decimal(grandTotal).minus(advancePaid), 0);
   for (const p of payments) {
     const m = methodRows.find((k) => k.id === p.paymentMethodId);
     if (m?.kind === "credit") continue;   // 'Credit' = on account, not money
-    const amt = Decimal.min(new Decimal(p.amount), remaining); if (amt.lte(0)) continue;
+    // money is taken in whole cents (review L4); whatever was handed over beyond what the bill still needs goes back as
+    // change, worked out from the amount actually recorded (review L7) — an over-keyed amount is not lost in the cap
+    const amt = Decimal.min(new Decimal(p.amount).toDecimalPlaces(2), remaining);
+    const given = new Decimal(p.tendered ?? p.amount).toDecimalPlaces(2);
+    if (given.gt(Decimal.max(amt, 0))) change = change.plus(given.minus(Decimal.max(amt, 0)));
+    if (amt.lte(0)) continue;
     const accountId = p.accountId ?? m?.defaultAccountId ?? null;
     const [pay] = await tx.insert(s.payments).values({ businessId: bid, locationId: header.locationId, contactId: header.contactId, direction: "in", paymentMethodId: p.paymentMethodId, accountId, amount: amt.toString(), paidAt: at, referenceNo: p.referenceNo, cashRegisterId: registerId, laneId: header.laneId ?? null, tripId: header.tripId ?? null, createdBy: session.user.id }).returning({ id: s.payments.id });
     await tx.insert(s.paymentAllocations).values({ paymentId: pay!.id, documentId: docId, amount: amt.toString() });
     remaining = remaining.minus(amt);
-    if (p.tendered != null && new Decimal(p.tendered).gt(p.amount)) change = change.plus(new Decimal(p.tendered).minus(p.amount));
   }
   await refreshPaid(tx, docId);
   return { change: change.toFixed(2), due: remaining.toFixed(2) };
@@ -560,7 +565,7 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opt
   const warnings: string[] = creditWarning ? [creditWarning] : [];
   if (final) {
     warnings.push(...(await postStock(tx, session, docId, lineIds, lines, input, at)));
-    const pr = await postPayments(tx, session, docId, { locationId: input.locationId, contactId: header.contactId, laneId: header.laneId, tripId: header.tripId }, input.payments, methodRows, totals.grandTotal, at, registerId, prepaid.toNumber());
+    const pr = await postPayments(tx, session, docId, { locationId: input.locationId, contactId: header.contactId, laneId: header.laneId, tripId: header.tripId }, input.payments, methodRows, totals.grandTotal, at, registerId, prepaid);
     change = pr.change; dueOut = pr.due;
     // Billed on a running round: that shop has been called on, the same as taking money there (trips.collectAtStop).
     // A stop already skipped or visited keeps what it says; the GPS of the bill becomes the visit's if it had none.
@@ -872,7 +877,7 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
   if (collect.gt(0)) {
     const [now] = await tx.select({ paidTotal: s.documents.paidTotal }).from(s.documents).where(eq(s.documents.id, d.id));
     const reg = await openRegisterFor(tx, session.user.id);
-    const r = await postPayments(tx, session, d.id, { locationId: d.locationId!, contactId: header.contactId!, laneId: d.laneId, tripId: d.tripId }, input.payments, methodRows, totals.grandTotal, new Date(), reg?.id ?? null, Number(now?.paidTotal ?? 0));
+    const r = await postPayments(tx, session, d.id, { locationId: d.locationId!, contactId: header.contactId!, laneId: d.laneId, tripId: d.tripId }, input.payments, methodRows, totals.grandTotal, new Date(), reg?.id ?? null, now?.paidTotal ?? 0);
     change = r.change;
   }
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "sale", entityId: d.id, action: "edited", changes: { docNo: d.docNo, revisionId: rev!.id, before: { grandTotal: d.grandTotal, contactId: d.contactId }, after: { grandTotal: totals.grandTotal, contactId: header.contactId }, collected: collect.toFixed(2), [contact.isDefault ? "refunded" : "keptAsAdvance"]: advance.toFixed(2) } });

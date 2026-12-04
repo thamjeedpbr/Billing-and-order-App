@@ -22,6 +22,8 @@ import { calendars, attendancePay } from "./attendance";
 import { payFigures } from "@/lib/attendance-calc";
 import { deductionContext } from "./deductions";
 import type { Tx } from "./stock";
+import { atLocalDate } from "@/lib/dates";
+import { assertOpenPeriod } from "./period-lock";
 
 /**
  * docs/32 §5 + §7 — Staff & HR, phase H2: what each person is paid (effective-dated pay rows, fixed extras and
@@ -467,7 +469,7 @@ export async function approveRunTx(tx: Tx, session: Session, runId: number) {
     const exp = await createExpenseTx(tx, session, {
       expenseCategoryId: payRow?.salaryCategoryId ?? await categoryByName(tx, bid, SALARY_HEADS),
       locationId: lineLoc,
-      docDate: run.periodTo, amount: amount.toNumber(), taxAmount: 0, contactId: null, expenseForUserId: l.userId, referenceNo: run.runNo,
+      docDate: run.periodTo, amount, taxAmount: 0, contactId: null, expenseForUserId: l.userId, referenceNo: run.runNo,
       notes: `Salary for ${label} — ${name}`, payNow: false, paymentMethodId: null, accountId: null, paymentRef: null,
       meta: { ...(month ? { salaryMonth: month } : {}), payrollRunId: run.id, payrollRunNo: run.runNo, payrollLineId: l.id },
     });
@@ -503,7 +505,7 @@ export async function approveRunTx(tx: Tx, session: Session, runId: number) {
     const amt = a.toDecimalPlaces(2);
     const head = rule.employerCategoryId ?? await categoryByName(tx, bid, [`${rule.shortName || rule.name} — business share`]);
     const exp = await createExpenseTx(tx, session, {
-      expenseCategoryId: head, locationId: shareLoc, docDate: run.periodTo, amount: amt.toNumber(), taxAmount: 0, contactId: null, expenseForUserId: null, referenceNo: run.runNo,
+      expenseCategoryId: head, locationId: shareLoc, docDate: run.periodTo, amount: amt, taxAmount: 0, contactId: null, expenseForUserId: null, referenceNo: run.runNo,
       notes: `${rule.name} — business share, ${label} (${people} ${people === 1 ? "person" : "people"})`, payNow: false, paymentMethodId: null, accountId: null, paymentRef: null,
       meta: { payrollRunId: run.id, payrollRunNo: run.runNo, payrollEmployerRuleId: rule.id },
     });
@@ -544,7 +546,9 @@ export async function payRunTx(tx: Tx, session: Session, input: PayRunInput) {
     .from(s.payrollLines).innerJoin(s.documents, eq(s.documents.id, s.payrollLines.expenseDocumentId))
     .where(and(eq(s.payrollLines.runId, run.id), isNull(s.payrollLines.cancelledAt), eq(s.documents.status, "final"), input.lineIds ? inArray(s.payrollLines.id, input.lineIds) : undefined))
     .for("update", { of: s.documents });
-  const at = new Date(`${input.paidOn}T12:00:00Z`);
+  // the business's own day, and never into a locked period (review H5)
+  const at = atLocalDate(input.paidOn, session.business!.timeZone);
+  await assertOpenPeriod(tx, bid, at);
   let paid = 0, total = new Decimal(0);
   for (const l of lines) {
     const due = new Decimal(l.due).toDecimalPlaces(2);

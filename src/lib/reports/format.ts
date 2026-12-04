@@ -1,13 +1,15 @@
 import type { Column, Row, Cell } from "./types";
 import { fmtDate, fmtDateTime } from "@/lib/format";
+import Decimal from "decimal.js";
 
 /** Sum numeric columns (client-safe copy: no server-only imports so the table component can use it). */
 export function sumRows(columns: Column[], rows: Row[]): Row {
   const t: Row = {};
   for (const c of columns) {
     if (c.noTotal || !["money", "qty", "int"].includes(c.kind ?? "")) continue;
-    let s = 0; for (const r of rows) s += Number(r[c.key] ?? 0);
-    t[c.key] = c.kind === "int" ? String(Math.round(s)) : s.toFixed(c.kind === "qty" ? 3 : 2);
+    // decimal sums (review L3): a column of money adds up to the cent, however many rows
+    let s = new Decimal(0); for (const r of rows) s = s.plus(new Decimal(String(r[c.key] ?? 0) || 0));
+    t[c.key] = c.kind === "int" ? s.toDecimalPlaces(0).toString() : s.toFixed(c.kind === "qty" ? 3 : 2);
   }
   return t;
 }

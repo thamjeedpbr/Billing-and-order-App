@@ -1,6 +1,6 @@
 import "server-only";
 import { AppError } from "@/lib/errors";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import Decimal from "decimal.js";
 import * as s from "@/lib/db/schema";
 import type { Session } from "@/lib/auth/session";
@@ -29,6 +29,11 @@ export async function cancelExpenseTx(tx: Tx, session: Session, d: { id: number;
   const back = new Map(allocs.filter((a) => a.ledgerKey == null).map((a) => [a.paymentId, new Decimal(a.amount)]));
   const [doc] = await tx.select({ docNo: s.documents.docNo }).from(s.documents).where(eq(s.documents.id, id));
   await reversePaymentsTx(tx, session, id, back, `Refund — expense ${doc?.docNo ?? `#${id}`} cancelled`);
+  // money paid on a receipt / payment voucher and now given back: the voucher records how much came back (review M4)
+  for (const [pid, amt] of back) {
+    const [p] = await tx.select({ voucherId: s.payments.voucherId }).from(s.payments).where(eq(s.payments.id, pid));
+    if (p?.voucherId) await tx.update(s.moneyVouchers).set({ reversedAmount: sql`${s.moneyVouchers.reversedAmount} + ${amt.toFixed(4)}`, updatedAt: new Date() }).where(eq(s.moneyVouchers.id, p.voucherId));
+  }
   const creditJournalId = creditJournalOf(d.meta);
   if (creditJournalId != null) {
     const [j] = await tx.select({ cancelledAt: s.journals.cancelledAt }).from(s.journals).where(and(eq(s.journals.id, creditJournalId), eq(s.journals.businessId, bid)));

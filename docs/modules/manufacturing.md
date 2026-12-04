@@ -67,7 +67,7 @@ Ingredient waste %: the qty consumed from stock = recipe qty × (1 + waste%/100)
 
 ## Stock effects (on finalise, one DB transaction)
 1. For each ingredient line: `stock_movements` type `production_out` (−gross qty in base unit) + FIFO allocation → captures real cost.
-2. Batch cost = Σ allocation costs + production cost.
+2. Batch cost = Σ allocation costs + production cost. When the production cost is recorded as an expense ("it is entered nowhere else"), that expense is marked `capitalised = true`: the cost sits in the output's stock value and reaches the P&L as cost of goods when sold, so the FIFO P&L does not count it again as an expense (review H9).
 3. For **each output line** (`is_output = true`): `stock_movements` type `production_in` (+good qty), new `stock_layers` row with `unit_cost = batch_cost × share / good_qty`, its own lot/expiry. Σ output layer values = batch cost (rounding difference goes to the primary output).
 4. Wasted units per output: recorded on the output line (`wasted_qty`) — not added to stock; cost absorbed by that output's good units. Option v1.5: post waste as `adjustment_out` for waste reporting.
 5. If setting on: update `variations.purchase_price_exc/inc` of **each** output to its new unit cost.

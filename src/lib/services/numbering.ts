@@ -92,33 +92,65 @@ export async function nextNumber(tx: Db, opts: { businessId: number; locationId?
   const seq = rows[0];
   if (!seq) throw new Error(`No number sequence for ${opts.docType}`);
 
-  const yyyy = String(local.year); const yy = yyyy.slice(2);
-  const mm = String(local.month).padStart(2, "0"); const dd = String(local.day).padStart(2, "0");
   const fyStart = opts.fyStartMonth ?? biz?.fy_start_month ?? 4;
-  const fyYear = local.month >= fyStart ? local.year : local.year - 1;
-  const fy = `${fyYear}-${String(fyYear + 1).slice(2)}`;
-  const resetKey = { never: "", yearly: yyyy, fy, monthly: `${yyyy}${mm}`, daily: `${yyyy}${mm}${dd}` }[seq.reset_period] ?? "";
+  const resetKey = resetKeyOf(seq.reset_period, local, fyStart);
 
   let n = seq.next_number;
   if (seq.reset_period !== "never" && seq.last_reset_key !== resetKey) n = 1;
   await tx.execute(sql`update number_sequences set next_number = ${n + 1}, last_reset_key = ${resetKey} where id = ${seq.id}`);
 
+  return formatNumber(seq, local, fyStart, n);
+}
+
+type Local = ReturnType<typeof localParts>;
+function periodOf(local: Local, fyStart: number) {
+  const yyyy = String(local.year); const yy = yyyy.slice(2);
+  const mm = String(local.month).padStart(2, "0"); const dd = String(local.day).padStart(2, "0");
+  const fyYear = local.month >= fyStart ? local.year : local.year - 1;
+  return { yyyy, yy, mm, dd, fyYear, fy: `${fyYear}-${String(fyYear + 1).slice(2)}` };
+}
+/** The key a sequence restarts on: the period the date falls in ("" = never restarts). */
+function resetKeyOf(period: string, local: Local, fyStart: number) {
+  const p = periodOf(local, fyStart);
+  return ({ never: "", yearly: p.yyyy, fy: p.fy, monthly: `${p.yyyy}${p.mm}`, daily: `${p.yyyy}${p.mm}${p.dd}` } as Record<string, string>)[period] ?? "";
+}
+function formatNumber(seq: { prefix: string; pattern: string; seq_padding: number }, local: Local, fyStart: number, n: number) {
+  const p = periodOf(local, fyStart);
   return seq.pattern
-    .replace("{prefix}", seq.prefix).replace("{yyyy}", yyyy).replace("{yy}", yy).replace("{mm}", mm).replace("{dd}", dd)
-    .replace("{fy2}", `${String(fyYear).slice(2)}-${String(fyYear + 1).slice(2)}`) // 26-27 (older desktop series INV/26-27/S1/0001)
-    .replace("{fyy}", String(fyYear).slice(2))
-    .replace("{fy}", fy).replace("{seq}", String(n).padStart(seq.seq_padding, "0"));
+    .replace("{prefix}", seq.prefix).replace("{yyyy}", p.yyyy).replace("{yy}", p.yy).replace("{mm}", p.mm).replace("{dd}", p.dd)
+    .replace("{fy2}", `${String(p.fyYear).slice(2)}-${String(p.fyYear + 1).slice(2)}`) // 26-27 (older desktop series INV/26-27/S1/0001)
+    .replace("{fyy}", String(p.fyYear).slice(2))
+    .replace("{fy}", p.fy).replace("{seq}", String(n).padStart(seq.seq_padding, "0"));
 }
 
 /**
  * Number for a voucher whose number is unique across the business (journals JV-, receipt / payment vouchers RV- / PV-):
  * one business-wide sequence, and a number already taken (e.g. by an older per-branch sequence) is skipped.
- * Numbered by when it is entered (no `now` = today), like every other document: passing a backdated date would flip
- * the sequence's FY reset key and restart the current year's numbers.
+ * `at` is the voucher's own date (review L6): its year / FY goes into the number. A date in the period the series is
+ * counting now (or a series that never restarts) takes the next number as usual. A date in an earlier period takes
+ * the first free number of that period's series and leaves the live counter alone — moving the counter's reset key
+ * back would restart this period's numbers.
  */
-export async function nextUniqueNumber(tx: Db, opts: { businessId: number; docType: string; now?: Date; fyStartMonth?: number }, taken: (docNo: string) => Promise<boolean>) {
+export async function nextUniqueNumber(tx: Db, opts: { businessId: number; docType: string; now?: Date; at?: Date; fyStartMonth?: number; timeZone?: string }, taken: (docNo: string) => Promise<boolean>) {
+  const at = opts.at ?? opts.now;
+  if (at) {
+    const [biz] = await tx.execute<{ time_zone: string; fy_start_month: number | null }>(sql`select time_zone, fy_start_month from businesses where id = ${opts.businessId}`);
+    const tz = opts.timeZone ?? biz?.time_zone ?? "Asia/Kolkata", fyStart = opts.fyStartMonth ?? biz?.fy_start_month ?? 4;
+    const [seq] = await tx.execute<{ prefix: string; pattern: string; seq_padding: number; reset_period: string }>(sql`
+      select prefix, pattern, seq_padding, reset_period from number_sequences
+       where business_id = ${opts.businessId} and doc_type = ${opts.docType} and location_id is null order by is_default desc limit 1`);
+    const atLocal = localParts(at, tz);
+    if (seq && seq.reset_period !== "never" && resetKeyOf(seq.reset_period, atLocal, fyStart) !== resetKeyOf(seq.reset_period, localParts(new Date(), tz), fyStart)) {
+      // an earlier period: numbers there run 1, 2, 3… — gallop to a free one, then narrow to the first free
+      const fmt = (n: number) => formatNumber(seq, atLocal, fyStart, n);
+      let lo = 0, hi = 1;
+      while (await taken(fmt(hi))) { lo = hi; hi *= 2; if (hi > 1_000_000) throw new Error(`No free number for ${opts.docType}`); }
+      while (hi - lo > 1) { const mid = Math.floor((lo + hi) / 2); if (await taken(fmt(mid))) lo = mid; else hi = mid; }
+      return fmt(hi);
+    }
+  }
   for (let i = 0; i < 100; i++) {
-    const n = await nextNumber(tx, { ...opts, locationId: null });
+    const n = await nextNumber(tx, { ...opts, now: at, locationId: null });
     if (!(await taken(n))) return n;
   }
   throw new Error(`No free number for ${opts.docType}`);

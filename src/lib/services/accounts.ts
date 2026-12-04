@@ -8,7 +8,7 @@ import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
 import { can, requireSession } from "@/lib/auth/session";
 import { CUSTOM_GROUPS, SYS, contactKey, groupOf } from "@/lib/accounts/chart";
-import { cancelJournalTx, createJournalTx, journalSchema, ledgerInUse } from "./journal-post";
+import { SYS_NOT_IN_JOURNAL, cancelJournalTx, createJournalTx, journalSchema, knownTaxComponents, ledgerInUse } from "./journal-post";
 import { postSalariesTx, salaryPostSchema } from "./money-post";
 import { describeLedgers, ledgerStatement, type StatementLine } from "./gl";
 import { logEvent } from "@/lib/db/log";
@@ -32,7 +32,7 @@ export async function searchLedgersAction(q: string): Promise<LedgerGroupOpt[]> 
       .where(and(eq(s.ledgers.businessId, bid), isNull(s.ledgers.deletedAt), has ? ilike(s.ledgers.name, term) : undefined)).orderBy(s.ledgers.name).limit(lim),
     db.select({ id: s.users.id, first: s.users.firstName, last: s.users.lastName, username: s.users.username }).from(s.users)
       .where(and(eq(s.users.businessId, bid), isNull(s.users.deletedAt), has ? or(ilike(s.users.firstName, term), ilike(s.users.lastName, term), ilike(s.users.username, term)) : undefined)).orderBy(s.users.firstName).limit(lim),
-    db.execute<{ comp: string }>(sql`select distinct c->>'component' as comp from documents d, jsonb_array_elements(d.tax_breakup) c where d.business_id = ${bid} and c->>'component' is not null`),
+    knownTaxComponents(db as never, bid),
   ]);
   const parties: LedgerOption[] = contacts.flatMap((c) => {
     const out: LedgerOption[] = [];
@@ -42,9 +42,9 @@ export async function searchLedgersAction(q: string): Promise<LedgerGroupOpt[]> 
   });
   const lc = q.trim().toLowerCase();
   // GST ledgers the books already carry (set off input against output, clear a liability)
-  const taxes: LedgerOption[] = [...new Set(["Tax", ...comps.map((c) => c.comp)])].flatMap((c) => [
+  const taxes: LedgerOption[] = [...comps].flatMap((c) => [
     { key: `tax:out:${c}`, name: `Output ${c}`, sub: "Duties & Taxes" }, { key: `tax:in:${c}`, name: `Input ${c}`, sub: "Duties & Taxes" }]);
-  const sys = Object.entries(SYS).filter(([, v]) => !has || v.name.toLowerCase().includes(lc)).map(([k, v]) => ({ key: `sys:${k}`, name: v.name, sub: groupOf(v.group)?.name ?? null }));
+  const sys = Object.entries(SYS).filter(([k]) => !SYS_NOT_IN_JOURNAL.has(k)).filter(([, v]) => !has || v.name.toLowerCase().includes(lc)).map(([k, v]) => ({ key: `sys:${k}`, name: v.name, sub: groupOf(v.group)?.name ?? null }));
   return [
     { label: "Customers & suppliers", options: parties.slice(0, lim * 2) },
     { label: "Staff", options: staff.map((u) => ({ key: `staff:${u.id}`, name: [u.first, u.last].filter(Boolean).join(" "), sub: "Staff ledger" })) },

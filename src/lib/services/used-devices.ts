@@ -23,6 +23,7 @@ import { normalizePhone } from "@/lib/phone";
 import { displayTimeZone } from "@/lib/format";
 import { logEvent } from "@/lib/db/log";
 import { assertAccountsMine } from "@/lib/auth/locations";
+import { moneyAmount } from "@/lib/money-input";
 
 /**
  * Used devices (modules/used-devices.md, docs/25 M2): buy a second-hand phone from a walk-in seller, refurbish it,
@@ -82,7 +83,7 @@ export type BuyInput = z.infer<typeof buySchema>;
 
 export const updateDetailsSchema = z.object({ serialId: z.coerce.number().int(), imei2: optStr, ...specFields, marginScheme: z.boolean().optional() });
 export const refurbishSchema = z.object({
-  serialId: z.coerce.number().int(), amount: z.coerce.number().positive("Enter the amount"), note: z.string().trim().min(1, "Say what was done").max(300),
+  serialId: z.coerce.number().int(), amount: moneyAmount("Enter the amount"), note: z.string().trim().min(1, "Say what was done").max(300),
   /** paid now to an outside repairer: recorded as a capitalised expense (cash out, not counted again in P&L) */
   paidNow: z.boolean().default(false), paymentMethodId: optInt, accountId: optInt, paidTo: optStr,
 });
@@ -99,7 +100,7 @@ export const returnSchema = z.object({
   restockingFee: z.preprocess((v) => (v === "" || v == null ? 0 : v), z.coerce.number().min(0, "Cannot be negative")).default(0),
   condition: z.preprocess((v) => (v === "" || v == null ? null : v), z.enum(["good", "damaged", "not_as_described"]).nullable()).default(null),
 });
-export const paySellerSchema = z.object({ serialId: z.coerce.number().int(), amount: z.coerce.number().positive("Enter the amount"), paymentMethodId: z.coerce.number({ message: "Pick how the seller was paid" }).int(), accountId: optInt, referenceNo: optStr });
+export const paySellerSchema = z.object({ serialId: z.coerce.number().int(), amount: moneyAmount("Enter the amount"), paymentMethodId: z.coerce.number({ message: "Pick how the seller was paid" }).int(), accountId: optInt, referenceNo: optStr });
 export const editPriceSchema = z.object({ serialId: z.coerce.number().int(), price: z.coerce.number().positive("Enter the price paid") });
 
 // ───────────────────────────── helpers ─────────────────────────────
@@ -329,7 +330,7 @@ export async function buyDeviceTx(tx: Tx, session: Session, input: BuyInput): Pr
     const [pm] = await tx.select({ ok: s.paymentMethods.allowedInPurchase }).from(s.paymentMethods).where(and(eq(s.paymentMethods.id, input.pay.paymentMethodId), eq(s.paymentMethods.businessId, bid)));
     if (pm && !pm.ok) throw new AppError("This payment method isn't used for paying suppliers — pick another", "pay.paymentMethodId");
     const reg = await openRegisterFor(tx, session.user.id);
-    await payPurchaseTx(tx, session, doc.id, { amount: amount.toNumber(), paymentMethodId: input.pay.paymentMethodId, accountId: input.pay.accountId, referenceNo: input.pay.referenceNo ?? null, paidAt: docDate, note: [`Used ${dt.label.toLowerCase()} ${chk.number}`, input.pay.note].filter(Boolean).join(" — "), registerId: reg?.id ?? null });
+    await payPurchaseTx(tx, session, doc.id, { amount: amount.toNumber(), paymentMethodId: input.pay.paymentMethodId, accountId: input.pay.accountId, referenceNo: input.pay.referenceNo ?? null, paidAt: docDate, note: [`Used ${dt.label.toLowerCase()} ${chk.number}`, input.pay.note].filter(Boolean).join(" — "), registerId: reg?.id ?? null }, { counterBuy: true });
   }
   // the seller's ID on their contact too (rentals and later buys read it there) — only when the contact has none yet
   if (input.idProofNumber) await tx.execute(sql`update contacts set id_type = ${ID_TYPE_CODE[input.idProofType ?? ""] ?? "other"}, id_number = ${input.idProofNumber}, updated_at = now() where id = ${seller.id} and business_id = ${bid} and coalesce(id_number, '') = ''`);
@@ -474,7 +475,7 @@ export async function paySellerTx(tx: Tx, session: Session, input: z.infer<typeo
   if (!pm || pm.kind === "credit") throw new AppError("Pick how the seller was paid", "paymentMethodId");
   if (!pm.ok) throw new AppError("This payment method isn't used for paying suppliers — pick another", "paymentMethodId");
   const reg = await openRegisterFor(tx, session.user.id);
-  await payPurchaseTx(tx, session, d.purchase_document_id, { amount: amount.toNumber(), paymentMethodId: input.paymentMethodId, accountId: input.accountId, referenceNo: input.referenceNo, paidAt: localDay(new Date(), session.business!.timeZone), note: `Used device ${d.serial_number}`, registerId: reg?.id ?? null });
+  await payPurchaseTx(tx, session, d.purchase_document_id, { amount: amount.toNumber(), paymentMethodId: input.paymentMethodId, accountId: input.accountId, referenceNo: input.referenceNo, paidAt: localDay(new Date(), session.business!.timeZone), note: `Used device ${d.serial_number}`, registerId: reg?.id ?? null }, { counterBuy: true });
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "used_device", entityId: d.serial_id, action: "seller_paid", changes: { amount: amount.toFixed(2) } });
   return { serialId: d.serial_id, paid: amount.toFixed(2), due: due.minus(amount).toFixed(2) };
 }

@@ -575,6 +575,13 @@
       "when": 1796380942601,
       "tag": "0081_contact_einv_excluded",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1796385661718,
+      "tag": "0082_money_voucher_guards",
+      "breakpoints": true
     }
   ]
 }

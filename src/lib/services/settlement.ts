@@ -22,6 +22,8 @@ import { cancelRunTx, eosWage, paidUpToFor, postSalaryRunTx, salaryPreview } fro
 import { leaveBalances } from "./attendance";
 import { today } from "./hrm";
 import type { Tx } from "./stock";
+import { atLocalDate } from "@/lib/dates";
+import { assertOpenPeriod } from "./period-lock";
 
 /**
  * docs/32 §9 — Staff & HR, phase H4: the end-of-service rule, the final settlement when someone leaves (salary to the
@@ -276,7 +278,9 @@ export async function paySettlementTx(tx: Tx, session: Session, input: { id: num
   const docs = docsOf(r);
   const rows = docs.length ? await tx.select({ id: s.documents.id, locationId: s.documents.locationId, due: sql<string>`${s.documents.grandTotal} - ${s.documents.paidTotal}` })
     .from(s.documents).where(and(inArray(s.documents.id, docs), eq(s.documents.status, "final"))).for("update") : [];
-  const at = new Date(`${input.paidOn}T12:00:00Z`);
+  // the business's own day, and never into a locked period (review H5)
+  const at = atLocalDate(input.paidOn, session.business!.timeZone);
+  await assertOpenPeriod(tx, bid, at);
   let total = new Decimal(0);
   for (const d of rows) {
     const due = D(d.due).toDecimalPlaces(2);

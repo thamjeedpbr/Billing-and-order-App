@@ -1,4 +1,5 @@
 import "server-only";
+import { STOCK_VALUE_BY_PAIR } from "../stock-value";
 import { sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
@@ -23,21 +24,19 @@ const today = (f: ReportFilters) => sql`(now() at time zone ${f.tz})::date`;
 /** Stock-holding variations of the business: not deleted, not a cut/prepared product that draws from another variation, not a variant selling from its core item's stock. */
 const OWN_STOCK = sql`p.deleted_at is null and v.deleted_at is null and p.stock_from_variation_id is null and (v.base_variation_id is null or v.own_stock)`;
 
-/** Cost value of a variation × location: open layers when there are any, otherwise level × purchase price. */
-const COST_VALUE = sql`coalesce(lay.cost_value, sl.qty_on_hand * v.purchase_price_exc)`;
+/** Cost value of a variation × location: the stock ledger's FIFO value (stock-value.ts) — the figure the books use. */
+const COST_VALUE = sql`coalesce(lay.cost_value, 0)`;
 const SALE_VALUE = sql`sl.qty_on_hand * v.sell_price_inc`;
 
-/** Per variation × location: Σ qty_remaining × unit_cost of the open layers. */
-const LAYER_VALUES = (bid: number) => sql`
-  select variation_id, location_id, sum(qty_remaining * unit_cost) as cost_value
-  from stock_layers where business_id = ${bid} and qty_remaining > 0 group by 1, 2`;
+/** Per variation × location: the stock ledger's value (one valuation everywhere, review H10). */
+const LAYER_VALUES = STOCK_VALUE_BY_PAIR;
 
 const CATEGORY_LABEL = sql`case when d.meta->>'category' = 'abnormal' then 'Abnormal (count correction)' else 'Normal (real loss)' end`;
 
-const MOVE_TYPES = ["purchase", "purchase_return", "sale", "sale_return", "adjustment_in", "adjustment_out", "transfer_in", "transfer_out", "opening", "production_in", "production_out", "revaluation"] as const;
+const MOVE_TYPES = ["purchase", "purchase_return", "sale", "sale_return", "adjustment_in", "adjustment_out", "transfer_in", "transfer_out", "opening", "production_in", "production_out", "revaluation", "refurbish_out"] as const;
 const MOVE_LABELS: Record<(typeof MOVE_TYPES)[number], string> = {
   purchase: "Purchase", purchase_return: "Purchase return", sale: "Sale", sale_return: "Sale return", adjustment_in: "Adjustment in", adjustment_out: "Adjustment out",
-  transfer_in: "Transfer in", transfer_out: "Transfer out", opening: "Opening stock", production_in: "Production output", production_out: "Production input", revaluation: "Cost change",
+  transfer_in: "Transfer in", transfer_out: "Transfer out", opening: "Opening stock", production_in: "Production output", production_out: "Production input", revaluation: "Cost change", refurbish_out: "Refurbish parts",
 };
 const MOVE_LABEL_SQL = sql`case m.type ${sql.join(MOVE_TYPES.map((t) => sql`when ${t} then ${MOVE_LABELS[t]}`), sql` `)} else m.type end`;
 

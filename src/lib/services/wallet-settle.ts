@@ -12,6 +12,7 @@ import { spendWallet, type WalletSide } from "./customer-balance";
 import type { Tx } from "./stock";
 import { settleContactTx } from "./settle-post";
 import { stampVoucherTx } from "./money-post";
+import { moneyAmount } from "@/lib/money-input";
 
 /**
  * Set the contact's wallet (advances) against their open bills, oldest first, up to `max` (all of it when null).
@@ -67,7 +68,7 @@ export const splitSchema = z.object({
   applyTo: z.enum(["opening", "invoices"]).nullable().default(null),
   lines: z.array(z.object({
     paymentMethodId: z.coerce.number().int(), accountId: z.coerce.number().int().nullable().default(null),
-    amount: z.coerce.number().positive("Amount must be > 0"), referenceNo: z.string().trim().nullable().default(null),
+    amount: moneyAmount("Amount must be > 0"), referenceNo: z.string().trim().nullable().default(null),
   })).default([]),
   wallet: z.coerce.number().min(0).default(0),
   /** ZATCA: the VAT of any part kept as an advance (its advance tax invoice) */

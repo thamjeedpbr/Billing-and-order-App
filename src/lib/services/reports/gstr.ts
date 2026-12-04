@@ -9,6 +9,7 @@ import { docWhere, KF, PURCHASE_DOCS, SALES_DOCS, UNTAXED } from "./tax";
 import { buildGstr1, buildGstr3b, gstr1Json, ownStateOf, B2CL_LIMIT, type DocSeries, type Gstr1, type InLine, type Invoice, type OutLine } from "@/lib/gst/returns";
 import { parsePeriod, periodOptions, type Period } from "@/lib/gst/period";
 import { stateLabel, validGstin } from "@/lib/gst/states";
+import Decimal from "decimal.js";
 
 /**
  * GST returns (docs/modules/reports.md §GST returns): GSTR-1 tables + the JSON the portal uploads, and the books' side
@@ -180,10 +181,14 @@ const invCols = (no: string, extra: Column[] = [], withGstin = true): Column[] =
 ];
 function totalsOf(rows: Row[], label: string): Row {
   const t: Row = { [Object.keys(rows[0] ?? {})[0] ?? "label"]: label };
-  for (const k of AMT_KEYS) t[k] = rows.reduce((a, r) => a + Number(r[k] ?? 0), 0).toFixed(2);
+  for (const k of AMT_KEYS) t[k] = rows.reduce((a, r) => a.plus(String(r[k] ?? 0) || 0), new Decimal(0)).toFixed(2);
   return t;
 }
-const sumItems = (invs: Invoice[]) => { const a = { txval: 0, iamt: 0, camt: 0, samt: 0, csamt: 0 }; for (const i of invs) for (const it of i.items) for (const k of AMT_KEYS) a[k] += it[k]; return a; };
+const sumItems = (invs: Invoice[]) => {
+  const a = { txval: new Decimal(0), iamt: new Decimal(0), camt: new Decimal(0), samt: new Decimal(0), csamt: new Decimal(0) };
+  for (const i of invs) for (const it of i.items) for (const k of AMT_KEYS) a[k] = a[k].plus(it[k]);
+  return Object.fromEntries(AMT_KEYS.map((k) => [k, a[k].toDecimalPlaces(2).toNumber()])) as Record<(typeof AMT_KEYS)[number], number>;
+};
 
 function summary(r: Gstr1, f: ReportFilters): Row[] {
   const qs = (view: string) => `?${new URLSearchParams({ view, period: periodOf(f).value, ...(f.locationId ? { locationId: String(f.locationId) } : {}) })}`;

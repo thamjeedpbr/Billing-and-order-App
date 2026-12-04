@@ -19,11 +19,11 @@ type Side = "customer" | "supplier";
  * Top-ups and withdrawals are real payments into / out of a payment account (they show on its statement with the note);
  * "Used on …" lines only set earlier money against a bill — no account moves.
  */
-export function WalletPanel({ side, contactId, name, balance, locked = 0, entries, methods, accounts, sym, canTopUp, canWithdraw, lockFor, vat }: {
+export function WalletPanel({ side, contactId, name, balance, locked = 0, entries, methods, accounts, sym, canTopUp, canWithdraw, canEdit = false, lockFor, vat }: {
   /** ZATCA: the VAT picker for a top-up (an advance tax invoice is made) — null when advances get no invoice */
   vat?: AdvanceVatOption[] | null;
   side: Side; contactId: number; name: string; balance: number; entries: WalletEntry[]; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[];
-  sym: string; canTopUp: boolean; canWithdraw: boolean;
+  sym: string; canTopUp: boolean; canWithdraw: boolean; /** payment.update: correct the latest entry */ canEdit?: boolean;
   /** modules/investments.md — the part kept for investments (locked or in deals): it stays in the wallet but can't be withdrawn */
   locked?: number;
   /** the investor's page: Add funds locks the money for investments as it comes in */
@@ -45,7 +45,7 @@ export function WalletPanel({ side, contactId, name, balance, locked = 0, entrie
   const [edit, setEdit] = useState<WalletEntry | null>(null);
   const latest = rows[0];
   const moneyIn = latest?.kind === "top_up" || latest?.kind === "advance";
-  const editable = !!latest?.paymentId && !latest.locked && (moneyIn ? canTopUp : canWithdraw);
+  const editable = canEdit && !!latest?.paymentId && !latest.locked && (moneyIn ? canTopUp : canWithdraw);
   return (
     <Card>
       <div className="mb-3 flex flex-wrap items-end justify-between gap-3">

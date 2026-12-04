@@ -11,6 +11,7 @@ import { docDateOf } from "./expense-post";
 import type { Tx } from "./stock";
 import { assertOpenPeriod } from "./period-lock";
 import { logEvent } from "@/lib/db/log";
+import { moneyAmount } from "@/lib/money-input";
 
 /** Journal voucher (modules/accounting.md §Journal): rows of debit ledger · credit ledger · amount, all in one transaction. */
 export const journalSchema = z.object({
@@ -19,7 +20,7 @@ export const journalSchema = z.object({
   narration: z.string().trim().max(300).nullable().default(null),
   rows: z.array(z.object({
     drKey: z.string().min(1, "Pick the debit account"), crKey: z.string().min(1, "Pick the credit account"),
-    amount: z.coerce.number({ message: "Enter the amount" }).positive("Amount must be > 0"),
+    amount: moneyAmount("Amount must be > 0", "Enter the amount"),
     narration: z.string().trim().max(300).nullable().default(null),
   })).min(1, "Add at least one row"),
 });
@@ -38,6 +39,32 @@ const NOT_IN_JOURNAL: Record<string, string> = {
   account: "Cash / bank can't be used in a journal — record money in or out from Money › Receive / Pay",
   expense: "Expense heads can't be used in a journal — record the expense in Expenses (unpaid if it isn't paid yet)",
 };
+/**
+ * Built-in trading ledgers only bills post to (review L5): a journal into Sales / Purchase moves turnover with no bill,
+ * no tax and no stock behind it, and the sales / purchase registers would no longer add up to the books.
+ */
+export const SYS_NOT_IN_JOURNAL = new Set(["sales", "sales_return", "purchase", "purchase_return"]);
+
+/** Tax ledgers a journal may name: "Tax", this business's tax components and any component its bills already carry. */
+export async function knownTaxComponents(tx: Tx, businessId: number) {
+  const [defs, used] = await Promise.all([
+    tx.select({ code: s.taxComponents.code }).from(s.taxComponents).where(and(eq(s.taxComponents.businessId, businessId), isNull(s.taxComponents.deletedAt))),
+    tx.execute<{ comp: string }>(sql`select distinct c->>'component' as comp from documents d, jsonb_array_elements(case when jsonb_typeof(d.tax_breakup) = 'array' then d.tax_breakup else '[]'::jsonb end) c where d.business_id = ${businessId} and c->>'component' is not null`),
+  ]);
+  return new Set(["Tax", ...defs.map((d) => d.code), ...[...used].map((u) => u.comp)]);
+}
+
+/**
+ * A journal only settles tax, never creates it (review L5): output tax is debited (paid over, or set off against input)
+ * and input tax credited (set off, or written off). Tax charged or claimed comes from bills, so the tax return and the
+ * books agree.
+ */
+export function assertTaxDirection(rows: Array<{ drKey: string; crKey: string }>) {
+  for (const [i, r] of rows.entries()) {
+    if (/^tax:in:/.test(r.drKey)) throw new AppError(`Row ${i + 1}: input tax can only be credited in a journal (set off or written off) — tax you can claim comes from purchase bills and expenses`, `rows.${i}`);
+    if (/^tax:out:/.test(r.crKey)) throw new AppError(`Row ${i + 1}: output tax can only be debited in a journal (paid over or set off) — tax you charge comes from sales bills`, `rows.${i}`);
+  }
+}
 
 /**
  * Every ledger key a journal names must be one of this business's: a customer on its customer side / a supplier on its
@@ -45,6 +72,7 @@ const NOT_IN_JOURNAL: Record<string, string> = {
  */
 export async function assertLedgerKeys(tx: Tx, businessId: number, keys: string[]) {
   const ids = { contact: new Map<number, Set<string>>(), staff: new Set<number>(), ledger: new Set<number>() };
+  const taxes = new Set<string>();
   for (const k of keys) {
     const kind = k.split(":")[0] ?? "";
     if (NOT_IN_JOURNAL[kind]) throw new AppError(NOT_IN_JOURNAL[kind]!);
@@ -52,8 +80,16 @@ export async function assertLedgerKeys(tx: Tx, businessId: number, keys: string[
     if ((m = KEY_RE.contact.exec(k))) { const id = Number(m[1]); (ids.contact.get(id) ?? ids.contact.set(id, new Set()).get(id)!).add(m[2]!); }
     else if ((m = KEY_RE.staff.exec(k))) ids.staff.add(Number(m[1]));
     else if ((m = KEY_RE.ledger.exec(k))) ids.ledger.add(Number(m[1]));
-    else if ((m = KEY_RE.sys.exec(k))) { if (!Object.prototype.hasOwnProperty.call(SYS, m[1]!)) throw new AppError(`Unknown account "${k}"`); }
-    else if (!KEY_RE.tax.test(k)) throw new AppError(`Unknown account "${k}" — pick it from the list`);
+    else if ((m = KEY_RE.sys.exec(k))) {
+      if (!Object.prototype.hasOwnProperty.call(SYS, m[1]!)) throw new AppError(`Unknown account "${k}"`);
+      if (SYS_NOT_IN_JOURNAL.has(m[1]!)) throw new AppError(`${SYS[m[1]!]!.name} can't be used in a journal — it moves only with bills (raise a bill, return or credit note instead)`);
+    }
+    else if ((m = KEY_RE.tax.exec(k))) taxes.add(m[2]!);
+    else throw new AppError(`Unknown account "${k}" — pick it from the list`);
+  }
+  if (taxes.size) {
+    const known = await knownTaxComponents(tx, businessId);
+    for (const t of taxes) if (!known.has(t)) throw new AppError(`Unknown tax ledger "${t}" — pick it from the list`);
   }
   if (ids.contact.size) {
     const rows = await tx.select({ id: s.contacts.id, kind: s.contacts.kind, name: s.contacts.displayName }).from(s.contacts)
@@ -80,11 +116,12 @@ export async function createJournalTx(tx: Tx, session: Session, input: JournalIn
   for (const [i, r] of input.rows.entries()) {
     if (r.drKey.replace(/:[cs]$/, "") === r.crKey.replace(/:[cs]$/, "")) throw new AppError(`Row ${i + 1}: debit and credit must be different accounts`, `rows.${i}`);
   }
+  assertTaxDirection(input.rows);
   await assertLedgerKeys(tx, bid, input.rows.flatMap((r) => [r.drKey, r.crKey]));
   const at = docDateOf(input.date, new Date(), session.business!.timeZone);
   await assertOpenPeriod(tx, bid, at);
   const total = input.rows.reduce((a, r) => a.plus(r.amount), new Decimal(0)).toDecimalPlaces(2);
-  const docNo = await nextUniqueNumber(tx as never, { businessId: bid, docType: "journal", fyStartMonth: session.business!.fyStartMonth ?? 4 },
+  const docNo = await nextUniqueNumber(tx as never, { businessId: bid, docType: "journal", at, timeZone: session.business!.timeZone, fyStartMonth: session.business!.fyStartMonth ?? 4 },
     async (n) => (await tx.select({ id: s.journals.id }).from(s.journals).where(and(eq(s.journals.businessId, bid), eq(s.journals.docNo, n))).limit(1)).length > 0);
   const [j] = await tx.insert(s.journals).values({ businessId: bid, locationId: input.locationId, docNo, journalDate: at, narration: input.narration, total: total.toFixed(4), createdBy: session.user.id }).returning({ id: s.journals.id });
   await tx.insert(s.journalLines).values(input.rows.map((r, i) => ({ journalId: j!.id, lineNo: i + 1, drKey: r.drKey, crKey: r.crKey, amount: new Decimal(r.amount).toFixed(4), narration: r.narration })));

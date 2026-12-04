@@ -62,7 +62,7 @@ export default async function PosPage({ searchParams }: { searchParams: SP }) {
       addExpenseHead: can(session, "expense.categories.manage"),
       addCustomer: can(session, "contact.customer.create"),
       purchase: can(session, "purchase.create") && can(session, "purchase.receive"),
-      purchasePay: can(session, "purchase.add_payment"),
+      purchasePay: (can(session, "purchase.add_payment") && can(session, "payment.pay_supplier")),
       addSupplier: can(session, "contact.supplier.create"),
       // Buy stock › a scanned barcode no item has → New product from it (QuickProductModal)
       addProduct: can(session, "product.create"),

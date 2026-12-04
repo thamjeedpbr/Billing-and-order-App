@@ -5,9 +5,11 @@ import { receiveStock, type Tx } from "./stock";
 
 /**
  * Purchase lines already received for a product while it did not track stock: billed, but never in stock. Turning
- * "Track stock" on brings them in (updateProduct → bringInPastReceipts) at their own date and cost, so the product page,
- * the stock history, the batches and an investors' deal on that purchase all see them. Each line only once (a line
- * with a stock movement is skipped).
+ * "Track stock" on brings them in (updateProduct → bringInPastReceipts) at their own cost, so the product page, the
+ * stock history, the batches and an investors' deal on that purchase all see them. Each line only once (a line with a
+ * stock movement is skipped). They come in today, as opening stock (review M11): the purchase was already expensed in
+ * its own period, which may be closed, so back-dating the stock would change that period's closing stock and profit;
+ * as opening stock the P&L counts it as stock brought in, not profit. The movement keeps the purchase line it came from.
  */
 const pastSql = (bid: number, productId: number) => sql`
   select dl.id line_id, dl.variation_id, dl.product_id, dl.quantity_received qty, dl.unit_price_exc cost, dl.lot_number, dl.mfg_date, dl.expiry_date,
@@ -26,9 +28,10 @@ export async function pastReceipts(db: Tx, businessId: number, productId: number
 
 export async function bringInPastReceipts(tx: Tx, businessId: number, userId: number, productId: number) {
   const rows = [...(await tx.execute<Row>(pastSql(businessId, productId)))];
+  const at = new Date();
   for (const r of rows) {
-    await receiveStock(tx, { businessId, locationId: Number(r.location_id), variationId: Number(r.variation_id), productId: Number(r.product_id), type: "purchase", qty: r.qty, unitCost: r.cost,
-      documentId: Number(r.doc_id), documentLineId: Number(r.line_id), movedAt: new Date(r.at), createdBy: userId, batch: { lotNumber: r.lot_number, mfgDate: r.mfg_date, expiryDate: r.expiry_date } });
+    await receiveStock(tx, { businessId, locationId: Number(r.location_id), variationId: Number(r.variation_id), productId: Number(r.product_id), type: "opening", qty: r.qty, unitCost: r.cost,
+      documentId: Number(r.doc_id), documentLineId: Number(r.line_id), movedAt: at, createdBy: userId, batch: { lotNumber: r.lot_number, mfgDate: r.mfg_date, expiryDate: r.expiry_date } });
   }
   return summary(rows);
 }

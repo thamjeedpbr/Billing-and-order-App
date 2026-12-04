@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db/client";
 import { stockDrift } from "@/lib/services/stock";
+import { documentTotalsDrift } from "@/lib/services/doc-check";
 import { logEvent } from "@/lib/db/log";
 
 // docs/12 — producer API. Detects a Cloudflare Queue binding when present (paid tier); otherwise inserts into `jobs`.
@@ -118,13 +119,19 @@ async function zatcaWatchRun() {
 
 /**
  * Nightly ledger check (docs/06 §stock, enqueued once a day by /api/cron): level = Σ movements = Σ batches per
- * variation + location. Report only — a drifted level is evidence of an edit outside the engine, and overwriting it
+ * variation + location, and every bill's header adds up (doc-check.ts). Report only — a drifted level is evidence of an edit outside the engine, and overwriting it
  * (stock.ts recomputeLevels) would hide that and leave the batches wrong. Drift goes to audit_logs and the Worker log.
  */
 async function stockDriftCheck() {
   const db = await getDb();
   const drift: Record<number, number> = {};
   for (const b of await db.select({ id: schema.businesses.id }).from(schema.businesses).where(sql`${schema.businesses.isActive}`)) {
+    // bills whose header figures don't add up (review M8) — same report-only rule
+    const docs = await documentTotalsDrift(db, b.id);
+    if (docs.length) {
+      await logEvent(db, { businessId: b.id, entity: "documents", entityId: b.id, action: "totals_drift_detected", changes: { rows: docs.slice(0, 200) } });
+      console.error("document totals drift", { businessId: b.id, rows: docs.length });
+    }
     const rows = await stockDrift(db, b.id);
     if (!rows.length) continue;
     drift[b.id] = rows.length;

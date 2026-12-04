@@ -171,10 +171,10 @@ export const postMoneyVoucher = action({
 });
 
 export const cancelMoneyVoucher = action({
-  schema: z.object({ id: z.coerce.number().int() }), permission: "payment.delete",
-  run: async ({ id }, session) => {
+  schema: z.object({ id: z.coerce.number().int(), reason: z.string().trim().min(3, "Say why it is cancelled").max(300) }), permission: "payment.delete",
+  run: async ({ id, reason }, session) => {
     const db = await getDb();
-    const res = await db.transaction((tx) => cancelMoneyVoucherTx(tx, session, id));
+    const res = await db.transaction((tx) => cancelMoneyVoucherTx(tx, session, id, reason));
     revalidatePath("/money"); revalidatePath("/expenses"); revalidatePath("/contacts", "layout");
     return res;
   },
@@ -197,6 +197,8 @@ export async function voucherEntries(direction: "in" | "out", date: string): Pro
                                                    where p2.transfer_id = p.transfer_id and p2.id <> p.id limit 1) end) as party,
       case when p.transfer_id is not null then 'Transfer' when p.ledger_key like 'staff:%' then (case when p.direction = 'out' then 'Salary / advance paid' else 'Advance returned' end) when p.ledger_key is not null then 'Ledger'
            when ed.party is not null then ed.what
+           -- an expense on the voucher cancelled later: its money came back by a refund (review M4)
+           when exists (select 1 from payments r where r.refund_of_payment_id = p.id and r.deleted_at is null) then 'Given back'
            when p.is_refund then 'Refund'
            when p.opening_amount > 0 then 'Opening balance'
            when exists (select 1 from payment_allocations pa where pa.payment_id = p.id) then 'Against bills'

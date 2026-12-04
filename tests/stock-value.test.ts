@@ -131,3 +131,35 @@ run("stock value: books = batches, COGS = FIFO cost", () => {
     });
   });
 });
+
+run("stock value: the drift check also compares value (review H10)", () => {
+  it("flags a pair whose batches are worth something else than the ledger says", async () => {
+    await inRollback(async (tx) => {
+      const f = await fixture(tx, "T-val-drift");
+      await receiveStock(tx, { ...f.at(f.L1), type: "purchase", qty: 5, unitCost: 10, ...(await f.doc("purchase", "received")) });
+      await f.expectBalanced();
+      await tx.execute(sql`update stock_layers set unit_cost = 12 where variation_id = ${f.V}`);
+      const bad = await stockDrift(tx, f.bid, [{ variationId: f.V, locationId: f.L1 }]);
+      expect(bad.map((r) => [Number(r.ledger_value), Number(r.layer_value)])).toEqual([[50, 60]]);
+    });
+  });
+});
+
+run("stock value: cancelling a credit note takes its units out of the batch it restored (review M9)", () => {
+  it("not the batch that expires first", async () => {
+    await inRollback(async (tx) => {
+      const f = await fixture(tx, "T-cn-cancel");
+      await receiveStock(tx, { ...f.at(f.L1), type: "purchase", qty: 10, unitCost: 100, ...(await f.doc("purchase", "received")) });
+      const sale = await f.doc("sale", "final");
+      await issueStock(tx, { ...f.at(f.L1), ...sale, type: "sale", qty: 10 });
+      await receiveStock(tx, { ...f.at(f.L1), type: "purchase", qty: 5, unitCost: 120, batch: { expiryDate: "2099-12-31" }, ...(await f.doc("purchase", "received")) });
+      const ret = await f.doc("sale_return", "final");
+      await tx.execute(sql`update document_lines set source_line_id = ${sale.documentLineId} where id = ${ret.documentLineId}`);
+      await returnStock(tx, { ...f.at(f.L1), ...ret, soldLineId: sale.documentLineId, qty: 2, fallbackCost: 0 });
+      await reverseDocumentStock(tx, ret.documentId, { businessId: f.bid, createdBy: f.usr });
+      await f.expectBalanced();
+      const left = await tx.execute<{ c: string; q: string }>(sql`select unit_cost::float::text c, qty_remaining::float::text q from stock_layers where variation_id = ${f.V} order by id`);
+      expect(left.map((r) => [r.c, r.q])).toEqual([["100", "0"], ["120", "5"]]);
+    });
+  });
+});

@@ -1,3 +1,4 @@
+import { TAX_CLASS_EXPR } from "./tax-class";
 import { sql, eq, and, inArray } from "drizzle-orm";
 import Decimal from "decimal.js";
 import { ulid } from "ulid";
@@ -73,9 +74,14 @@ export function computeTotals(lines: ComputedLine[], h: HeaderInput) {
   // aggregate tax components across lines
   const comps = new Map<string, { component: string; rate: number; amount: Decimal }>();
   for (const l of lines) for (const c of l.taxBreakup) { const k = `${c.component}:${c.rate}`; const e = comps.get(k) ?? { component: c.component, rate: c.rate, amount: new Decimal(0) }; e.amount = e.amount.plus(c.amount); comps.set(k, e); }
+  // The tax a bill charges is money: each component is rounded to the cent and the bill's tax is the sum of those
+  // (review L2), so the tax ledger, the printed bill and the tax return carry the same 2-dp figure. The sub-cent left
+  // over stays in the taxable value (grand total − tax), not in a tax ledger no return can pay.
+  const breakup = [...comps.values()].map((c) => ({ ...c, amount: c.amount.mul(keep).toDecimalPlaces(2) }));
+  const taxAmount = breakup.length ? breakup.reduce((a, c) => a.plus(c.amount), new Decimal(0)) : lineTax.mul(keep).toDecimalPlaces(2);
   return {
     subtotal: s4(subtotal), discountType: h.discountType ?? null, discountValue: s4(D(h.discountValue)), discountAmount: s4(discount),
-    taxAmount: s4(lineTax.mul(keep)), taxBreakup: [...comps.values()].map((c) => ({ ...c, amount: s4(c.amount.mul(keep)) })),
+    taxAmount: s4(taxAmount), taxBreakup: breakup.map((c) => ({ ...c, amount: s4(c.amount) })),
     shippingCharges: s4(shipping), otherCharges: other, roundOff: s4(rounded.minus(raw)), grandTotal: s4(rounded),
   };
 }
@@ -84,9 +90,13 @@ export function computeTotals(lines: ComputedLine[], h: HeaderInput) {
  * Share of each line's tax (and taxable value) a document actually charges: tax_amount ÷ Σ line tax. 1 for documents
  * without a bill discount and for those billed before the discount reduced GST; (1 − discount ÷ subtotal) after.
  */
-export function taxDiscountFactor(d: { taxAmount: string | number }, lines: Array<{ quantity: string | number; unitTax: string | number }>) {
+export function taxDiscountFactor(d: { taxAmount: string | number; taxBreakup?: unknown }, lines: Array<{ quantity: string | number; unitTax: string | number }>) {
   const lt = lines.reduce((a, l) => a.plus(D(l.quantity).mul(D(l.unitTax))), new Decimal(0));
-  return lt.gt(0.0001) ? Decimal.min(D(d.taxAmount).div(lt), 1) : new Decimal(1);
+  if (!lt.gt(0.0001)) return new Decimal(1);
+  // tax is rounded to the cent per component (review L2): a gap within half a cent per component is rounding, not a discount
+  const parts = Math.max(Array.isArray(d.taxBreakup) ? d.taxBreakup.length : 0, 1);
+  if (D(d.taxAmount).minus(lt).abs().lte(new Decimal(0.005).mul(parts).plus(0.0001))) return new Decimal(1);
+  return Decimal.min(D(d.taxAmount).div(lt), 1);
 }
 
 /** Tax context for a document with a counter-party (supplier/customer) at a location. */
@@ -140,7 +150,15 @@ export async function insertLines(tx: Tx, businessId: number, documentId: number
     const { lineTax: _t, lineExc: _e, ...rest } = l; void _t; void _e;
     return { ...rest, documentId, productId, quantityOrdered: l.quantity };
   })).returning({ id: s.documentLines.id });
+  await freezeTaxClass(tx, documentId);
   return rows.map((r) => r.id);
+}
+
+/** Store each line's VAT-return class as of posting (review M13, tax-class.ts) — the category and contact as they are now. */
+export async function freezeTaxClass(tx: Tx, documentId: number) {
+  await tx.execute(sql`update document_lines dl set tax_class = ${TAX_CLASS_EXPR}
+    from documents d left join contacts c on c.id = d.contact_id, document_lines x left join tax_categories tc on tc.id = x.tax_category_id
+    where d.id = ${documentId} and dl.document_id = d.id and x.id = dl.id`);
 }
 
 /**

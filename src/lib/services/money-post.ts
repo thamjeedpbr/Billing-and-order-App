@@ -17,6 +17,7 @@ import { refundVoidedAdvancesTx } from "./advance-post";
 import { logEvent } from "@/lib/db/log";
 import { assertAccountsMine } from "@/lib/auth/locations";
 import { openRegisterFor } from "./register";
+import { moneyAmount } from "@/lib/money-input";
 
 /**
  * Money window (modules/payments.md §Money window) — one receipt (RV) or payment (PV) voucher holds many rows; each row
@@ -34,7 +35,7 @@ export type RowMode = (typeof ROW_MODES)[number];
 export const voucherRowSchema = z.object({
   partyKind: z.enum(PARTY_KINDS), partyId: z.coerce.number().int().positive("Pick who"),
   mode: z.enum(ROW_MODES),
-  amount: z.coerce.number({ message: "Enter the amount" }).positive("Amount must be > 0"),
+  amount: moneyAmount("Amount must be > 0", "Enter the amount"),
   paymentMethodId: z.coerce.number({ message: "Pick how" }).int(), accountId: optInt,
   referenceNo: z.string().trim().nullable().default(null), narration: z.string().trim().max(300).nullable().default(null),
   /** Expense rows only (optional, as on the expense form): who it was paid to (any contact) / which staff member it was for. */
@@ -46,6 +47,8 @@ export const voucherSchema = z.object({
   locationId: z.coerce.number({ message: "Pick a location" }).int(),
   note: z.string().trim().max(300).nullable().default(null),
   rows: z.array(voucherRowSchema).min(1, "Add at least one row"),
+  /** one per form (review M2): a double submit or a retry after a lost answer gets the first voucher back */
+  clientKey: z.string().trim().max(64).nullable().optional(),
 });
 export type VoucherInput = z.infer<typeof voucherSchema>;
 export type VoucherRow = z.infer<typeof voucherRowSchema>;
@@ -181,7 +184,7 @@ export async function stampVoucherTx(tx: Tx, session: Session, input: { directio
   const bid = session.business!.id;
   const pays = await tx.select({ amount: s.payments.amount, paidAt: s.payments.paidAt, locationId: s.payments.locationId }).from(s.payments).where(and(eq(s.payments.businessId, bid), inArray(s.payments.id, input.paymentIds)));
   const total = pays.reduce((a, p) => a.plus(p.amount), new Decimal(0));
-  const docNo = await nextUniqueNumber(tx as never, { businessId: bid, docType: input.direction === "in" ? "receipt_voucher" : "payment_voucher", fyStartMonth: session.business!.fyStartMonth ?? 4 },
+  const docNo = await nextUniqueNumber(tx as never, { businessId: bid, docType: input.direction === "in" ? "receipt_voucher" : "payment_voucher", at: pays[0]?.paidAt ?? undefined, timeZone: session.business!.timeZone, fyStartMonth: session.business!.fyStartMonth ?? 4 },
     async (n) => (await tx.select({ id: s.moneyVouchers.id }).from(s.moneyVouchers).where(and(eq(s.moneyVouchers.businessId, bid), eq(s.moneyVouchers.docNo, n))).limit(1)).length > 0);
   const [v] = await tx.insert(s.moneyVouchers).values({ businessId: bid, locationId: pays[0]?.locationId ?? null, direction: input.direction, docNo, voucherDate: pays[0]?.paidAt ?? new Date(), total: total.toFixed(4), note: input.note, createdBy: session.user.id }).returning({ id: s.moneyVouchers.id });
   await tx.update(s.payments).set({ voucherId: v!.id }).where(inArray(s.payments.id, input.paymentIds));
@@ -190,13 +193,23 @@ export async function stampVoucherTx(tx: Tx, session: Session, input: { directio
 
 export async function postMoneyVoucherTx(tx: Tx, session: Session, input: VoucherInput) {
   const bid = session.business!.id;
+  // the same form sent twice: attempts are serialised on the key and the second gets the first voucher (review M2)
+  if (input.clientKey) {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`${bid}:voucher:${input.clientKey}`}, 0))`);
+    const [dup] = await tx.select({ id: s.moneyVouchers.id, docNo: s.moneyVouchers.docNo, total: s.moneyVouchers.total }).from(s.moneyVouchers)
+      .where(and(eq(s.moneyVouchers.businessId, bid), eq(s.moneyVouchers.clientKey, input.clientKey)));
+    if (dup) {
+      const [n] = await tx.select({ n: sql<number>`count(*)::int` }).from(s.payments).where(eq(s.payments.voucherId, dup.id));
+      return { id: dup.id, docNo: dup.docNo, total: new Decimal(dup.total).toFixed(2), payments: n?.n ?? 0 };
+    }
+  }
   if (!can(session, "location.access_all") && !session.locationIds.includes(input.locationId)) throw new AppError("No access to this location", "locationId");
   const at = docDateOf(input.date, new Date(), session.business!.timeZone);
   await assertOpenPeriod(tx, bid, at);
   const total = input.rows.reduce((a, r) => a.plus(r.amount), new Decimal(0)).toDecimalPlaces(2);
-  const docNo = await nextUniqueNumber(tx as never, { businessId: bid, docType: input.direction === "in" ? "receipt_voucher" : "payment_voucher", fyStartMonth: session.business!.fyStartMonth ?? 4 },
+  const docNo = await nextUniqueNumber(tx as never, { businessId: bid, docType: input.direction === "in" ? "receipt_voucher" : "payment_voucher", at, timeZone: session.business!.timeZone, fyStartMonth: session.business!.fyStartMonth ?? 4 },
     async (n) => (await tx.select({ id: s.moneyVouchers.id }).from(s.moneyVouchers).where(and(eq(s.moneyVouchers.businessId, bid), eq(s.moneyVouchers.docNo, n))).limit(1)).length > 0);
-  const [v] = await tx.insert(s.moneyVouchers).values({ businessId: bid, locationId: input.locationId, direction: input.direction, docNo, voucherDate: at, total: total.toFixed(4), note: input.note, createdBy: session.user.id }).returning({ id: s.moneyVouchers.id });
+  const [v] = await tx.insert(s.moneyVouchers).values({ businessId: bid, locationId: input.locationId, direction: input.direction, docNo, voucherDate: at, total: total.toFixed(4), note: input.note, clientKey: input.clientKey || null, createdBy: session.user.id }).returning({ id: s.moneyVouchers.id });
   const ids: number[] = [];
   for (const [i, r] of input.rows.entries()) {
     try { ids.push(...(await postRow(tx, session, { id: v!.id, direction: input.direction, at, locationId: input.locationId }, r))); }
@@ -216,7 +229,7 @@ export async function postMoneyVoucherTx(tx: Tx, session: Session, input: Vouche
  * Cancel a whole voucher: every payment on it is removed (soft delete) and the bills it paid reopen; expenses that the
  * voucher itself created are cancelled with it. Earlier expenses / bills are never touched beyond their allocation.
  */
-export async function cancelMoneyVoucherTx(tx: Tx, session: Session, id: number) {
+export async function cancelMoneyVoucherTx(tx: Tx, session: Session, id: number, reason: string | null = null) {
   const bid = session.business!.id;
   const [v] = await tx.select().from(s.moneyVouchers).where(and(eq(s.moneyVouchers.id, id), eq(s.moneyVouchers.businessId, bid))).for("update");
   if (!v) throw new AppError("Voucher not found");
@@ -242,8 +255,8 @@ export async function cancelMoneyVoucherTx(tx: Tx, session: Session, id: number)
       await refreshPaid(tx, a.documentId);
     }
   }
-  await tx.update(s.moneyVouchers).set({ cancelledAt: new Date(), updatedAt: new Date() }).where(eq(s.moneyVouchers.id, id));
-  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "money_voucher", entityId: id, action: "cancelled", changes: { docNo: v.docNo, payments: pids.length } });
+  await tx.update(s.moneyVouchers).set({ cancelledAt: new Date(), cancelledBy: session.user.id, cancelReason: reason, updatedAt: new Date() }).where(eq(s.moneyVouchers.id, id));
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "money_voucher", entityId: id, action: "cancelled", changes: { docNo: v.docNo, payments: pids.length, reason } });
   return { id, docNo: v.docNo };
 }
 
@@ -308,7 +321,7 @@ export const salaryPostSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date"),
   headId: z.coerce.number({ message: "Pick the salary expense head" }).int(),
   label: z.string().trim().min(1).max(40),
-  rows: z.array(z.object({ userId: z.coerce.number().int(), amount: z.coerce.number().positive("Amount must be > 0") })).min(1, "Enter at least one salary"),
+  rows: z.array(z.object({ userId: z.coerce.number().int(), amount: moneyAmount("Amount must be > 0") })).min(1, "Enter at least one salary"),
 });
 
 /**

@@ -63,6 +63,8 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
   // ---- who ----
   const [party, setParty] = useState<Picked | null>(initialContact ? { kind: "contact", id: initialContact.id, name: initialContact.name, sub: initialContact.mobile } : null);
   const [head, setHead] = useState<Head | null>(null);
+  // one key per entry (review M2): a retry after a lost answer posts it once; a new key after each save
+  const moneyKey = useRef(crypto.randomUUID());
   const [q, setQ] = useState("");
   const [people, setPeople] = useState<DuesParty[] | null>(null);
   const [found, setFound] = useState<PayFinder | null>(null);
@@ -194,15 +196,17 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
     start(async () => {
       try {
         if (purpose === "move") {
-          const r = await counterTransfer({ fromAccountId: fromId, toAccountId: toId, amount: amount.toFixed(2), locationId, note: note || null });
+          const r = await counterTransfer({ clientKey: moneyKey.current, fromAccountId: fromId, toAccountId: toId, amount: amount.toFixed(2), locationId, note: note || null });
           if (!r.ok) return setError(r.error.message);
+          moneyKey.current = crypto.randomUUID();
           const name = (id: string) => accounts.find((a) => String(a.id) === id)?.name ?? "account";
           setDone({ docNo: r.data.docNo, amount: r.data.total, line: `Moved from ${name(fromId)} to ${name(toId)}`, contactId: null });
         } else if (!party && head) {
           if (!method) return setError("Pick how it was paid.");
-          const r = await counterPayment({ direction: "out", partyKind: "expense", partyId: head.id, amount: amount.toFixed(2), paymentMethodId: method.id, accountId: account, locationId, note: note || null, referenceNo: referenceNo || null,
+          const r = await counterPayment({ clientKey: moneyKey.current, direction: "out", partyKind: "expense", partyId: head.id, amount: amount.toFixed(2), paymentMethodId: method.id, accountId: account, locationId, note: note || null, referenceNo: referenceNo || null,
             payeeKind: payee?.kind ?? null, payeeId: payee?.id ?? null });
           if (!r.ok) return setError(r.error.message);
+          moneyKey.current = crypto.randomUUID();
           setDone({ docNo: r.data.docNo, amount: r.data.total, line: `Paid for ${head.name}${payee ? `, to ${payee.name}` : ""}`, contactId: null });
         } else if (party?.kind === "unpaid") {
           if (!method) return setError("Pick how it was paid.");
@@ -214,8 +218,9 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
           if (!party) return setError(receive ? "Pick who paid." : "Pick who you are paying.");
           if (!method) return setError("Pick how it was paid.");
           if (party.kind === "refund" && owed && amount.gt(owed.plus(0.005))) return setError(owed.gt(0.005) ? `Only ${fmt(owed, sym)} is held for them. You can't give back more.` : "No advance is held for them.");
-          const r = await counterPayment({ direction, partyKind: party.kind === "staff" ? "staff" : "contact", partyId: party.id, staffMode: party.kind === "staff" ? staffMode : null, amount: amount.toFixed(2), paymentMethodId: method.id, accountId: account, locationId, note: note || null, referenceNo: referenceNo || null });
+          const r = await counterPayment({ clientKey: moneyKey.current, direction, partyKind: party.kind === "staff" ? "staff" : "contact", partyId: party.id, staffMode: party.kind === "staff" ? staffMode : null, amount: amount.toFixed(2), paymentMethodId: method.id, accountId: account, locationId, note: note || null, referenceNo: referenceNo || null });
           if (!r.ok) return setError(r.error.message);
+          moneyKey.current = crypto.randomUUID();
           setDone({ docNo: r.data.docNo, amount: r.data.total, line: receive ? `Received from ${party.name}` : party.kind === "refund" ? `Given back to ${party.name}` : `Paid to ${party.name}`, contactId: party.kind === "staff" ? null : party.id });
         }
         setTick((n) => n + 1);

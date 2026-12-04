@@ -9,6 +9,8 @@ export type Ask = {
   confirmLabel?: string;
   /** Red for anything that destroys or reverses; the default, because most confirms guard exactly that. */
   danger?: boolean;
+  /** Ask why as well (askReason): the label of the reason box. */
+  reasonLabel?: string;
 };
 
 /**
@@ -28,6 +30,7 @@ export function useConfirm() {
   const [ask_, setAsk] = useState<Ask | null>(null);
   // The resolver lives in a ref: it is set and called across renders, and must not trigger one itself.
   const resolve = useRef<((ok: boolean) => void) | null>(null);
+  const reasonRef = useRef<string | null>(null);
 
   const ask = useCallback(
     (opts: Ask) =>
@@ -39,6 +42,9 @@ export function useConfirm() {
       }),
     [],
   );
+
+  /** The same, asking why: resolves to the reason typed, or null when cancelled. */
+  const askReason = useCallback(async (opts: Ask & { reasonLabel: string }) => ((await ask(opts)) ? reasonRef.current : null), [ask]);
 
   const settle = useCallback((ok: boolean) => {
     setAsk(null);
@@ -54,10 +60,11 @@ export function useConfirm() {
       message={ask_.message}
       confirmLabel={ask_.confirmLabel ?? "Confirm"}
       danger={ask_.danger ?? true}
-      onConfirm={() => settle(true)}
+      reasonLabel={ask_.reasonLabel}
+      onConfirm={(r) => { reasonRef.current = r ?? null; settle(true); }}
       onCancel={() => settle(false)}
     />
   ) : null;
 
-  return { ask, confirmDialog };
+  return { ask, askReason, confirmDialog };
 }
