@@ -14,8 +14,12 @@ export type MonitorDevice = {
   id: number; shop: string | null; env: string; status: string; common_name: string; serial_number: string; icv: number; certExpiresAt: string | null; certDays: number | null;
   in_range: number; waiting: number; rejected: number; warnings: number; last_doc_no: string | null; lastBillAt: string | null; lastOkAt: string | null;
   downSince: string | null; down_http: number | null; down_msg: string | null; health: "working" | "failing" | "unused" | "test" | "retired";
+  /** docs/36 M4: sends in the last 24 h, how many ZATCA answered, average answer time (24 h, else 7 days) */
+  sends24: number; ok24: number; avgMs: number | null;
 };
-export type MonitorStats = { signed: number; reported: number; cleared: number; warning: number; pending: number; rejected: number; oldest_hours: number | null; notSigned: number };
+export type MonitorStats = { signed: number; reported: number; cleared: number; warning: number; pending: number; rejected: number; oldest_hours: number | null; notSigned: number; dueSoon: number; late: number };
+export type MonitorTrendDay = { day: string; accepted: number; warning: number; rejected: number; waiting: number; ms: number | null };
+export type MonitorQueue = { queued: number; oldestMinutes: number | null; stuck: number; failed7: number; lastTick: string | null; stale: boolean; agoMinutes: number | null };
 export type MonitorAlert = { tone: "red" | "blue"; text: string; href?: string; link?: string };
 export type MonitorProblem = { code: string; message: string; bills: number; rejected: boolean; hint: string | null };
 
@@ -24,7 +28,7 @@ const n = (v: number) => v.toLocaleString("en-US");
 const bills = (status: string, extra = "") => `/settings/zatca?tab=bills&status=${status}${extra}`;
 
 /** Settings › ZATCA › Monitor (docs/mockups/zatca-monitor.html): alerts, the period's figures, each device's health, ZATCA's common messages. */
-export function ZatcaMonitor({ alerts, stats, devices, problems, rangeLabel }: { alerts: MonitorAlert[]; stats: MonitorStats; devices: MonitorDevice[]; problems: MonitorProblem[]; rangeLabel: string }) {
+export function ZatcaMonitor({ alerts, stats, devices, problems, rangeLabel, trend, queue }: { alerts: MonitorAlert[]; stats: MonitorStats; devices: MonitorDevice[]; problems: MonitorProblem[]; rangeLabel: string; trend: MonitorTrendDay[]; queue: MonitorQueue }) {
   const router = useRouter();
   const tz = useTimeZone();
   const [pending, start] = useTransition();
@@ -65,10 +69,11 @@ export function ZatcaMonitor({ alerts, stats, devices, problems, rangeLabel }: {
       )}
       {alerts.filter((a) => a.tone === "blue").map((a, i) => <div key={i} className="rounded-lg border border-line bg-white px-3.5 py-2 text-[13px]">{a.text}{a.href && <> <Link className="text-brand" href={a.href}>{a.link ?? "Open"}</Link></>}</div>)}
 
-      <div className={`grid gap-2 sm:grid-cols-3 xl:grid-cols-6 ${STAT_STRIP}`}>
+      <div className={`grid gap-2 sm:grid-cols-4 xl:grid-cols-7 ${STAT_STRIP}`}>
         <Stat label="Bills signed" value={n(stats.signed)} hint={rangeLabel} href={bills("all")} />
         <Stat label="Accepted by ZATCA" value={n(accepted)} hint={`${n(stats.reported)} reported · ${n(stats.cleared)} cleared`} tone="blue" href={bills("accepted")} />
         <Stat label="Waiting to send" value={n(stats.pending)} hint={stats.oldest_hours != null ? `oldest ${stats.oldest_hours < 1 ? "< 1" : Math.floor(stats.oldest_hours)} h (all dates)` : undefined} href={bills("waiting")} />
+        <Stat label="Due within 6 h" value={n(stats.dueSoon)} hint={stats.late ? `${n(stats.late)} past 24 h` : "B2C, 24 h limit"} tone={stats.dueSoon ? "red" : "neutral"} href={bills("waiting", "&kind=simplified")} />
         <Stat label="Rejected" value={n(stats.rejected)} tone={stats.rejected ? "red" : "neutral"} href={bills("rejected")} />
         <Stat label="Accepted with warnings" value={n(stats.warning)} href={bills("warning")} />
         <Stat label="Not signed" value={n(stats.notSigned)} hint="all dates" tone={stats.notSigned ? "red" : "neutral"} href={bills("not_signed")} />
@@ -79,6 +84,8 @@ export function ZatcaMonitor({ alerts, stats, devices, problems, rangeLabel }: {
           <Button variant="secondary" onClick={retry} disabled={pending}>Queue waiting and rejected bills again</Button>
         </div>
       )}
+
+      <TrendChart days={trend} label={rangeLabel} />
 
       <Card className="flex flex-col gap-2">
         <h2 id="devices" className="font-bold">Devices (EGS units) <span className="text-[12px] font-normal text-ink-soft">— each signs its own numbered chain of bills</span>
@@ -94,6 +101,7 @@ export function ZatcaMonitor({ alerts, stats, devices, problems, rangeLabel }: {
                 <div className="mt-1 text-[12px] text-ink-soft">{n(d.in_range)} {/^(Today|Yesterday)$/.test(rangeLabel) ? "" : "in "}{rangeLabel.toLowerCase()} · {n(d.icv)} all time
                   {d.waiting > 0 && <> · <Link className="font-semibold text-brand" href={bills("waiting", `&unit=${d.id}`)}>{n(d.waiting)} waiting</Link></>}
                   {d.rejected > 0 && <> · <Link className="font-semibold text-stop" href={bills("rejected", `&unit=${d.id}`)}>{n(d.rejected)} rejected</Link></>}</div>
+                {d.sends24 > 0 && <div className="text-[12px] text-ink-soft"><Link24 d={d} /></div>}
                 {cert(d) && <div className={`text-[12px] ${d.certDays != null && d.certDays <= 30 ? "font-semibold text-stop" : "text-ink-soft"}`}>{cert(d)}</div>}
               </div>
               <MoreMenu items={menu(d)} />
@@ -104,7 +112,7 @@ export function ZatcaMonitor({ alerts, stats, devices, problems, rangeLabel }: {
         <div className="overflow-x-auto max-sm:hidden">
           <table className="w-full text-[12.5px] [&_td]:px-2 [&_th]:px-2 [&_td:first-child]:pl-0 [&_th:first-child]:pl-0">
             <thead><tr className="text-left text-ink-soft">
-              <th className="py-1">Shop</th><th>Device</th><th>Mode</th><th>Connection</th><th className="text-right">{rangeLabel}</th><th className="text-right">All time</th>
+              <th className="py-1">Shop</th><th>Device</th><th>Mode</th><th>Connection</th><th>Last 24 h</th><th className="text-right">{rangeLabel}</th><th className="text-right">All time</th>
               <th className="text-right">Waiting</th><th className="text-right">Rejected</th><th>Last bill</th><th>Certificate</th><th />
             </tr></thead>
             <tbody>
@@ -114,6 +122,7 @@ export function ZatcaMonitor({ alerts, stats, devices, problems, rangeLabel }: {
                   <td>{d.common_name}<div className="text-[11.5px] text-ink-soft">{d.serial_number}</div></td>
                   <td>{d.status === "retired" ? <Badge>Retired</Badge> : <Badge tone={d.env === "production" ? "blue" : "neutral"}>{MODE[d.env] ?? d.env}</Badge>}</td>
                   <td><Health d={d} tz={tz} /></td>
+                  <td className="text-[11.5px]">{d.sends24 ? <Link24 d={d} /> : <span className="text-ink-soft">no sends</span>}</td>
                   <td className="text-right tabular-nums">{n(d.in_range)}</td>
                   <td className="text-right tabular-nums">{n(d.icv)}</td>
                   <td className="text-right tabular-nums">{d.waiting ? <Link className="font-semibold text-brand" href={bills("waiting", `&unit=${d.id}`)}>{n(d.waiting)}</Link> : 0}</td>
@@ -125,12 +134,14 @@ export function ZatcaMonitor({ alerts, stats, devices, problems, rangeLabel }: {
                   </td>
                 </tr>
               ))}
-              {!devices.length && <tr><td colSpan={11} className="py-3 text-ink-soft">No device yet. <Link className="text-brand" href="/settings/zatca?tab=devices">Set one up</Link> for the whole business or for each shop.</td></tr>}
+              {!devices.length && <tr><td colSpan={12} className="py-3 text-ink-soft">No device yet. <Link className="text-brand" href="/settings/zatca?tab=devices">Set one up</Link> for the whole business or for each shop.</td></tr>}
             </tbody>
           </table>
         </div>
         {pending && <div className="text-[12px] text-ink-soft">Working…</div>}
       </Card>
+
+      <QueueCard q={queue} tz={tz} />
 
       {problems.length > 0 && (
         <Card className="flex flex-col gap-2">
@@ -173,4 +184,71 @@ function Health({ d, tz }: { d: MonitorDevice; tz: string }) {
     case "retired": return <span>{dot("bg-[#AAB6C8]")}Replaced<div className="text-[11.5px] text-ink-soft">still has bills to finish</div></span>;
     default: return <span>{dot("bg-[#AAB6C8]")}No bills yet</span>;
   }
+}
+
+const secs = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
+
+/** docs/36 M4: how many sends got an answer from ZATCA in the last 24 h, and how long ZATCA took. */
+function Link24({ d }: { d: MonitorDevice }) {
+  const pct = d.sends24 ? Math.round((d.ok24 / d.sends24) * 100) : 100;
+  return <span><span className={pct < 90 ? "font-semibold text-stop" : ""}>{pct}% of {n(d.sends24)} send{d.sends24 === 1 ? "" : "s"}</span>{d.avgMs != null && <span className="text-ink-soft"> · {secs(d.avgMs)} avg</span>}</span>;
+}
+
+const KEYS = [
+  { k: "accepted", label: "Accepted", c: "bg-brand", fill: "#0B5FD9" },
+  { k: "warning", label: "Warnings", c: "bg-[#7FA8EE]", fill: "#7FA8EE" },
+  { k: "rejected", label: "Rejected", c: "bg-stop", fill: "#B42318" },
+  { k: "waiting", label: "Waiting", c: "bg-[#C7D2E2]", fill: "#C7D2E2" },
+] as const;
+
+/** docs/36 M3: bills signed per day by where they stand now, and ZATCA's answer time. */
+function TrendChart({ days, label }: { days: MonitorTrendDay[]; label: string }) {
+  if (days.length < 2) return null;
+  const max = Math.max(1, ...days.map((d) => d.accepted + d.warning + d.rejected + d.waiting));
+  const W = 640, H = 120, gap = 2, bw = Math.max(2, Math.min(28, (W - gap * days.length) / days.length));
+  const ms = days.map((d) => d.ms).filter((v): v is number => v != null);
+  const avg = ms.length ? Math.round(ms.reduce((a, b) => a + b, 0) / ms.length) : null;
+  const slow = days.reduce<MonitorTrendDay | null>((a, d) => (d.ms != null && (!a || d.ms > (a.ms ?? 0)) ? d : a), null);
+  const short = (day: string) => `${Number(day.slice(8))}/${Number(day.slice(5, 7))}`;
+  return (
+    <Card className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1"><h2 className="font-bold">Bills per day · {label}</h2>
+        {KEYS.map((x) => <span key={x.k} className="flex items-center gap-1 text-[12px] text-ink-soft"><span className={`inline-block h-2.5 w-2.5 rounded-sm ${x.c}`} />{x.label}</span>)}</div>
+      <div className="overflow-x-auto">
+        <svg viewBox={`0 0 ${Math.max(W, days.length * (bw + gap))} ${H + 16}`} className="h-[136px] min-w-full" role="img" aria-label={`Bills per day, ${label}`}>
+          {days.map((d, i) => {
+            let y = H;
+            const x = i * (bw + gap);
+            const total = d.accepted + d.warning + d.rejected + d.waiting;
+            return (
+              <g key={d.day}><title>{`${d.day}: ${total} bills — ${d.accepted} accepted, ${d.warning} warnings, ${d.rejected} rejected, ${d.waiting} waiting${d.ms != null ? ` · ZATCA ${secs(d.ms)}` : ""}`}</title>
+                {KEYS.map((k) => { const v = d[k.k]; if (!v) return null; const h = Math.max(1, (v / max) * (H - 4)); y -= h; return <rect key={k.k} x={x} y={y} width={bw} height={h} fill={k.fill} />; })}
+                {(days.length <= 16 || i % Math.ceil(days.length / 12) === 0) && <text x={x + bw / 2} y={H + 12} fontSize="9" textAnchor="middle" fill="#5B6B82">{short(d.day)}</text>}
+              </g>
+            );
+          })}
+          <line x1="0" x2={Math.max(W, days.length * (bw + gap))} y1={H} y2={H} stroke="#DCE4F0" />
+        </svg>
+      </div>
+      {avg != null && <div className="text-[12px] text-ink-soft">ZATCA&apos;s answer time: average {secs(avg)}{slow?.ms != null && <> · slowest day {short(slow.day)} at {secs(slow.ms)}</>}</div>}
+    </Card>
+  );
+}
+
+/** docs/36 M5: the bills waiting in the background queue and when the background run last ran. */
+function QueueCard({ q, tz }: { q: MonitorQueue; tz: string }) {
+  const ago = q.agoMinutes;
+  const when = ago == null ? "not yet" : ago < 1 ? "just now" : ago < 120 ? `${ago} min ago` : fmtDateTime(q.lastTick, tz);
+  return (
+    <Card className="flex flex-col gap-2">
+      <h2 id="queue" className="font-bold">Sending queue <span className="text-[12px] font-normal text-ink-soft">— bills are sent in the background, and retried with back-off</span></h2>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-[13px] sm:grid-cols-5">
+        <div><dt className="text-[11.5px] text-ink-soft">Queued</dt><dd className="tabular-nums">{n(q.queued)}</dd></div>
+        <div><dt className="text-[11.5px] text-ink-soft">Oldest waiting</dt><dd>{q.oldestMinutes == null ? "—" : q.oldestMinutes < 60 ? `${q.oldestMinutes} min` : `${Math.floor(q.oldestMinutes / 60)} h`}</dd></div>
+        <div><dt className="text-[11.5px] text-ink-soft">Stuck (running &gt; 10 min)</dt><dd className={q.stuck ? "font-semibold text-stop" : ""}>{n(q.stuck)}</dd></div>
+        <div><dt className="text-[11.5px] text-ink-soft">Given up (7 days)</dt><dd className={q.failed7 ? "font-semibold text-stop" : ""}>{n(q.failed7)}</dd></div>
+        <div><dt className="text-[11.5px] text-ink-soft">Background run</dt><dd className={q.stale ? "font-semibold text-stop" : ""}>last ran {when}</dd></div>
+      </dl>
+    </Card>
+  );
 }

@@ -297,6 +297,10 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - encrypted files in the desktop Restore;
 - a real restore into a throw-away database (the Worker can't create one).
 
+## ZATCA Phase D — monitoring, 2026-12-04 — docs/36 §6 Phase D, modules/tax-and-invoice-templates.md › Phase D
+- M1 hourly watch emails the owner once per ZATCA problem (`zatca_notices`, migration `0078_zatca_watch`) and the dashboard notice shows every red alert; M2 24-hour clock on waiting B2C bills and "Due within 6 h"; M3 bills-per-day chart with answer time; M4 per-device answered share and answer time; M5 sending queue card and "background run stopped" alert; M6 Super admin › ZATCA across every business. M7 was built in Phase A. No new permission. WhatsApp notices not built (needs a Meta template per business).
+- Tests: `tests/zatca-phase-d.test.ts`; full suite run. Browser-checked on a local database: Monitor (figures, chart, device column, queue card), Bills "h left", dashboard notice. Super admin › ZATCA is checked by the test only (Super admin is website-only; the local check runs as the desktop app). ZATCA plan (docs/36) done except L4 (needs the client's OTP) and D4 (on request).
+
 ## ZATCA Phase C — certificate renewal and XML archive, 2026-12-04 — docs/36 §6 Phase C, modules/tax-and-invoice-templates.md › Phase C
 - *Renew certificate* on each device (OTP → new key + CSR → `PATCH /production/csids`), keeping the counter and chain; the expiry alert, dashboard notice and 401 hint point to it.
 - *Download XML archive (ZIP)* on Settings › ZATCA › Bills: period / shop / device / which XML, counts before the download, folder per shop + `index.csv`, at most 10,000 bills, streamed (`lib/zip.ts`), logged. No migration, no new permission.

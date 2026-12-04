@@ -39,6 +39,8 @@ export const JOB_REGISTRY: Record<string, { class: JobClass; handler: (job: type
   razorpay_refund: { class: "light", handler: async (job) => (await import("@/lib/services/online-pay")).razorpayRefundJob(job) },
   // Saudi Arabia, ZATCA Phase 2 (services/zatca.ts): report a signed simplified bill / clear a standard one, retried with back-off
   zatca_submit: { class: "light", handler: async (job) => (await import("@/lib/services/zatca")).zatcaSubmitJob(job) },
+  // docs/36 M1 (services/zatca-watch.ts), hourly: email the owner once per ZATCA problem; its tick is also the Monitor's "background run" (M5)
+  zatca_watch: { class: "light", handler: async () => ({ done: true, result: await zatcaWatchRun() }) },
   // UAE (services/asp.ts): a B2B bill's PINT AE XML to the business's Accredited Service Provider, retried with back-off
   asp_send: { class: "light", handler: async (job) => (await import("@/lib/services/asp")).aspSendJob(job) },
 };
@@ -101,6 +103,17 @@ async function hrmDaily() {
     } catch (e) { done[b.id] = { error: e instanceof Error ? e.message : String(e) }; }
   }
   return done;
+}
+
+/** docs/36 M1: the ZATCA watch; the email goes out from the control database's queue, like the HR digest. */
+async function zatcaWatchRun() {
+  const { zatcaWatch } = await import("@/lib/services/zatca-watch");
+  const { appUrl } = await import("@/lib/services/mail-notices");
+  const { withBusiness } = await import("@/lib/db/tenant");
+  return zatcaWatch(async (businessId, to, mail, batch) => {
+    const h = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(batch)))).slice(0, 12).map((b) => b.toString(16).padStart(2, "0")).join("");
+    await withBusiness(null, () => enqueue("mail_send", { to: to.email, toName: to.name, ...mail }, { businessId, idempotencyKey: `zatca_watch:${businessId}:${h}:${to.email}` }));
+  }, appUrl());
 }
 
 /**

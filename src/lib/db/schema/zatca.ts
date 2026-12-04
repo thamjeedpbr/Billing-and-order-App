@@ -104,3 +104,14 @@ export const zatcaVersions = pgTable("zatca_versions", {
   signedAt: timestamp("signed_at", { withTimezone: true }).notNull(),
   replacedAt: timestamp("replaced_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("zatca_versions_document_idx").on(t.documentId), uniqueIndex("zatca_versions_unit_icv_uq").on(t.unitId, t.icv)]);
+
+/**
+ * docs/36 M1: a ZATCA problem already told to the owner (by email from the hourly watch), so each one is sent once —
+ * a rejected bill, a device's outage, overdue bills (once a day), a certificate at 30 / 7 days. `key` names the problem.
+ */
+export const zatcaNotices = pgTable("zatca_notices", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  key: text("key").notNull(),
+  sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("zatca_notices_business_key_uq").on(t.businessId, t.key)]);

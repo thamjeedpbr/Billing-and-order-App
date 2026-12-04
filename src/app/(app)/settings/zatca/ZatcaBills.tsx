@@ -9,6 +9,7 @@ import { MoreMenu } from "@/components/ui/RowMenu";
 import { toast } from "@/components/ui/toast";
 import { fmtDateTime, money } from "@/lib/format";
 import { useTimeZone } from "@/components/phone/CountryContext";
+import { DUE_SOON_HOURS, hoursLeft, leftWords } from "@/lib/zatca/deadline";
 import { zatcaResignAction, zatcaSendNowAction, zatcaSignMissingAction } from "./actions";
 
 export type BillRowView = {
@@ -20,10 +21,14 @@ export type BillRowView = {
 const WAITING = ["pending", "error"];
 export const STATUS_LABEL: Record<string, string> = { reported: "Reported", cleared: "Cleared", warning: "Warning", pending: "Waiting", error: "Waiting", rejected: "Rejected", not_signed: "Not signed" };
 
-export function StatusPill({ r }: { r: Pick<BillRowView, "status" | "kind" | "has_cleared" | "attempts"> }) {
+export function StatusPill({ r }: { r: Pick<BillRowView, "status" | "kind" | "has_cleared" | "attempts"> & { signed_at?: string | null } }) {
   if (r.status === "rejected") return <Badge tone="red">Rejected</Badge>;
   if (r.status === "not_signed") return <Badge tone="red">Not signed</Badge>;
-  if (WAITING.includes(r.status)) return <Badge tone="neutral">{r.kind === "standard" ? "Awaiting clearance" : "Waiting"}{r.attempts ? ` · try ${r.attempts}` : ""}</Badge>;
+  if (WAITING.includes(r.status)) {
+    // docs/36 M2: a B2C bill must reach ZATCA within 24 h of the sale
+    const h = hoursLeft({ kind: r.kind, status: r.status, signed_at: r.signed_at ?? null });
+    return <Badge tone={h != null && h < DUE_SOON_HOURS ? "red" : "neutral"}>{r.kind === "standard" ? "Awaiting clearance" : "Waiting"}{h != null ? ` · ${leftWords(h)}` : ""}{r.attempts ? ` · try ${r.attempts}` : ""}</Badge>;
+  }
   if (r.status === "warning") return <Badge tone="amber">Accepted · warning</Badge>;
   return <Badge tone="blue">{STATUS_LABEL[r.status] ?? r.status}</Badge>;
 }
