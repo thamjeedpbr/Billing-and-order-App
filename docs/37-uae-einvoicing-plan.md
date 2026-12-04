@@ -389,10 +389,10 @@ New schema file `src/lib/db/schema/uae-einvoice.ts`:
 
 | Table | Purpose / key columns |
 |---|---|
-| `uae_einv_connections` | One per business and provider: `provider`, `env` (sandbox / production), `status` (setup / active / failing / off), `credentials` (sealed JSON), `access_token` (sealed) + `token_expires_at`, `webhook_secret` (sealed), `participant_id`, `registration` (none / pending_emaratax / registered), `settings` jsonb (generic-adapter paths), `last_ok_at`, `last_error`. Unique active connection per business. |
-| `uae_einv_documents` | One per sent bill / credit note (PK `document_id`): `connection_id`, `doc_code` (380 / 381 / 480 / 81), `receiver`, `flags`, `xml`, `xml_sha256`, `provider_ref`, `provider_uuid`, `exchange_status` (queued / sent / delivered / refused / excluded), `reporting_status` (pending / reported / failed / unknown), `errors` jsonb, `attempts`, `due_by`, `sent_at`, `delivered_at`, `reported_at`. Indexes on (business_id, exchange_status), (business_id, due_by). |
+| *(connections)* | **Moved to the control database — see §12.2** (`einv_providers`, `einv_accounts`, `einv_assignments`). The business database keeps only the bills, events and received bills below, and refers to the account by id (no foreign key across databases). |
+| `uae_einv_documents` | One per sent bill / credit note (PK `document_id`): `account_id` (control DB), `doc_code` (380 / 381 / 480 / 81), `receiver`, `flags`, `xml`, `xml_sha256`, `provider_ref`, `provider_uuid`, `exchange_status` (queued / sent / delivered / refused / excluded), `reporting_status` (pending / reported / failed / unknown), `errors` jsonb, `attempts`, `due_by`, `sent_at`, `delivered_at`, `reported_at`. Indexes on (business_id, exchange_status), (business_id, due_by). |
 | `uae_einv_events` | History of every call / webhook: `document_id` or `inbound_id`, `kind` (send / status / webhook / register / lookup), `http`, `ms`, `summary`, `payload` (trimmed), `at`. Pruned after the retention period of its document. |
-| `uae_einv_inbound` | Received bills: `connection_id`, `provider_ref` (unique per connection), `sender_id`, `supplier_contact_id`, `doc_code`, `doc_no`, `issue_date`, `due_date`, `currency`, `total`, `tax`, `xml`, `status` (new / booked / disputed / ignored), `purchase_document_id`, `received_at`. |
+| `uae_einv_inbound` | Received bills: `account_id`, `provider_ref` (unique per account), `sender_id`, `supplier_contact_id`, `doc_code`, `doc_no`, `issue_date`, `due_date`, `currency`, `total`, `tax`, `xml`, `status` (new / booked / disputed / ignored), `purchase_document_id`, `received_at`. |
 | `uae_einv_participants` | Lookup cache: (`business_id`, `participant_id`) unique, `found`, `can_receive`, `checked_at` (re-check after 7 days, or on send failure). |
 
 Columns / settings on existing tables:
@@ -401,7 +401,7 @@ Columns / settings on existing tables:
 - `products`: `item_type` (null = derive G / S, §3 U-C6).
 - `documents`: `fx_rate_aed` (or a generic `fx_rate` shared with ZATCA C6), `credit_reason_code`.
 - `businesses.settings.uae`: add `tin` (override), `legalIdType`, `legalId`, `legalAuthority`, `taxGroup`,
-  `sendVoluntarily`, `pollMinutes`. The current `settings.uae.asp` moves into a `uae_einv_connections` row
+  `sendVoluntarily`, `pollMinutes`. The current `settings.uae.asp` moves into an `einv_accounts` row (owner = business) with an `einv_assignments` row in "own provider" mode
   (one-time migration), and `documents.meta.pintAe` is copied into `uae_einv_documents`.
 - Permissions (register in `src/lib/auth/permissions.ts`, seed): `uae_einvoice.view`, `uae_einvoice.send`
   (send / send again), `uae_einvoice.inbound` (received bills → purchase), `uae_einvoice.setup` (provider, credentials).
@@ -434,7 +434,7 @@ Settings screens, with a one-line explanation.
 |---|---|---|
 | **U0 — accounts, no code** | Sign up to the A-Cube sandbox (free) and ask Qvalia and Flick for sandbox / partner terms; answer the open questions (§11) | Sandbox keys in hand; decision on reselling vs. each shop's own contract |
 | **U1 — a correct file** | U-C1…C13 and U-C15 in the builder; contact / product / document fields; pre-flight at bill save; Schematron in `pnpm test`; `sandbox` adapter | Our XML for every sample bill (discount, charges, exempt + zero-rated, export, non-AED, reverse charge, credit note with reason) passes PINT AE 1.0.4 Schematron |
-| **U2 — provider layer + A-Cube** | Adapter interface; generic connector moved behind it **and upgraded** (login → token, JSON template body, idempotency header, FTA-status field, automatic polling, simple inbox polling — §6.6); provider list with "Built in / Works with setup / Not supported"; `uae_einv_*` tables + migration from `settings.uae.asp` / `meta.pintAe`, `uae_einv_send` / `_poll` jobs, webhook route, A-Cube adapter, Provider & setup + Sent bills tabs | `pnpm uae:sandbox acube` sends invoice + credit note, gets delivered status by webhook and poll; a raw-UBL provider (e.g. DocFlow / Flick sandbox) works from Settings alone |
+| **U2 — provider layer + A-Cube + super admin** | Adapter interface; control-DB providers / accounts / assignments and the super-admin screens (§12); generic connector moved behind it **and upgraded** (login → token, JSON template body, idempotency header, FTA-status field, automatic polling, simple inbox polling — §6.6); provider list with "Built in / Works with setup / Not supported"; `uae_einv_*` tables + migration from `settings.uae.asp` / `meta.pintAe`, `uae_einv_send` / `_poll` jobs, webhook route, A-Cube adapter, Provider & setup + Sent bills tabs | `pnpm uae:sandbox acube` sends invoice + credit note, gets delivered status by webhook and poll; a raw-UBL provider (e.g. DocFlow / Flick sandbox) works from Settings alone |
 | **U3 — Wafeq + Qvalia, lookup, registration** | Wafeq adapter (JSON mapping, grants), Qvalia adapter (partner API), participant lookup on customers, registration step, data-change notice (U-C16), 14-day deadline (U-C14) | Two built-in providers; customer form shows "can receive" |
 | **U4 — received bills** | Inbound pull / webhook, parser, supplier + PO matching, Make purchase | A sandbox inbound invoice becomes a purchase draft |
 | **U5 — monitoring** | Monitor tab, notifications, history, archive ZIP, admin platform view, Flick / DocFlow adapters when customers use them | Same coverage as the ZATCA monitor (docs/36 §5) |
@@ -443,6 +443,82 @@ Settings screens, with a one-line explanation.
 Timing: a customer with revenue ≥ AED 50M must be live on **1 Jan 2027** — U1 + U2 (A-Cube or generic) are needed
 before then for such a customer; most POS customers are in the < AED 50M group (1 Jul 2027), which leaves time for
 U3–U5. Each screen gets its mock-up approved before UI code, and `docs/17-implementation-status.md` is updated per phase.
+
+## 12. Super admin: providers chosen per company — "through us" or "own provider" (asked 2026-12-04)
+
+Placed here, before the sources, so it reads with §6–9. Mock-up: `docs/mockups/super-admin-einvoicing.html`
+(proposal only). It follows the patterns already used for WhatsApp (docs/31 §B2–B3, B8: credentials in the control DB,
+chats in the business DB, one driver interface) and Storage (docs/31 §A2: platform row, business row, "locked by admin").
+
+### 12.1 What it does
+
+- **Three modes per company**, chosen by the super admin on **Super admin › Business › E-invoicing tab**:
+  - **Through us** — the company sends through one of *our* provider accounts (our partner / reseller contract with
+    A-Cube, Qvalia, …). We pick the account; the app creates the company at the provider (sub-account / legal entity)
+    and registers its Peppol ID where the provider allows it. The company sees "Provided by Quikpair", its Monitor,
+    Sent and Received bills — and nothing to set up except choosing that provider in EmaraTax.
+  - **Own provider** — the company has its own contract with any provider from the list of 91. The keys are entered
+    either by us on the tab or by the company in its Settings (we choose which). Its bills still go through our app.
+  - **Off** — no e-invoicing.
+- **Lock** (as Storage's `locked_by_admin`): when on, the company can't change the provider; when off, a company in
+  "own provider" mode can switch providers itself, and one "through us" can ask to move to its own.
+- **Super admin › E-invoicing** (new menu entry), three tabs:
+  - **Companies** — every UAE company: group and go-live date, mode, provider, Peppol ID and registration, status,
+    sent / received this month, billing; filters for problems and "go-live within 60 days".
+  - **Our provider accounts** — our own contracts: provider, test / live, sealed keys, partner ID, the notification
+    (webhook) address to give the provider, monthly allowance and warning level, companies on it, usage.
+  - **Provider list** — the **dynamic catalogue** of all 91 providers: support level (built in / works with setup /
+    not supported / not checked / test), connection type, and for "works with setup" the full generic set-up (addresses,
+    sign-in, paths, status words) plus *which fields a company must fill in*. Adding or fixing a provider here needs **no
+    code and no deploy**; companies see the list (with support levels) when they pick their own provider.
+- **Switching provider** keeps history: bills already sent keep the old account's reference; status checks for them go
+  to the old account until settled.
+- **Billing for "through us"**: included in the plan, per bill above the free 100 a year, or not billed — usage counted
+  per company per month from the business DB into the control DB each night.
+
+### 12.2 Data (control DB holds providers, accounts and credentials; business DB holds bills)
+
+```
+control:  einv_providers    id, code, name, mof_no, support (built_in | setup | not_supported | unchecked | test),
+                            adapter (acube | qvalia | wafeq | flick | generic | sandbox), generic_config jsonb
+                            (addresses, sign-in type, login / send / status / inbox paths, body template, status words),
+                            company_fields jsonb ([{key, label, secret}]), docs_url, notes, enabled, timestamps
+                            — seeded with the MoF list (91); "Update from Ministry list" adds new names as "unchecked"
+          einv_accounts     id, public_id (for the webhook URL), owner (platform | business), business_id (null for ours),
+                            provider_id, env (test | live), label, credentials_sealed (json), access_token_sealed,
+                            token_expires_at, webhook_secret_sealed, partner_ref, allowance_month, warn_pct,
+                            status (connected | failing | off), last_ok_at, last_error, created_by, timestamps
+          einv_assignments  business_id (PK), mode (managed | own | off), account_id, previous_account_id,
+                            provider_company_ref (sub-account / legal-entity id at the provider), keys_by (admin | company),
+                            locked_by_admin, billing (included | per_bill | none), price_per_bill numeric(18,4),
+                            participant_id, registration (none | pending_emaratax | registered), auto_send, receive,
+                            assigned_by, timestamps
+          einv_usage        business_id, month, sent, received, refused, free_used, billable — nightly from business DBs
+business: uae_einv_documents, uae_einv_events, uae_einv_inbound, uae_einv_participants (§7), with account_id
+```
+
+- **Webhooks**: one URL per account, `/api/uae-einv/hook/<account public_id>` (skipped by the auth proxy, like
+  `/api/whatsapp/hook/…`). For *our* accounts one URL serves many companies: the event's sub-account / legal-entity id is
+  matched to `einv_assignments.provider_company_ref` to find the company, then the work runs in that company's database
+  through the `jobs` queue. For own-provider accounts the account already names the company.
+- **Who may do what**: provider list and our accounts — super admin only. Assignment — super admin. A company's own keys —
+  `uae_einvoice.setup` in the company, only when mode = own, `keys_by = company` and not locked. Every change goes to the
+  platform log (docs/29).
+- Credentials are sealed with the secret box and never shown again (same rule as storage and WhatsApp keys).
+- The `UaeProvider` interface (§6.2) is built from `einv_providers.adapter` + the account's credentials; the generic
+  adapter reads its set-up from `generic_config`, so a "works with setup" provider is pure data.
+
+### 12.3 Phases (fit into §9)
+
+- **U2** gains: the three control tables + `einv_usage`, Super admin › Business › E-invoicing tab, Super admin ›
+  E-invoicing (Companies, Our provider accounts, Provider list seeded with the 91), migration of today's
+  `settings.uae.asp` into an own-provider account.
+- **U3** gains: sub-account creation and Peppol registration for "through us" (A-Cube legal entities, Qvalia partner API),
+  webhook routing by sub-account, allowance warnings.
+- **U5** gains: usage and billing per company, platform alerts (go-live within 60 days and not connected, failing accounts).
+
+Open for the user: (a) is "through us" the default for new UAE companies, (b) billing choice per company or per plan,
+(c) may a company leave "through us" by itself when not locked, or only by asking support?
 
 ## 10. Sources (accessed 2026-12-04 unless noted)
 
