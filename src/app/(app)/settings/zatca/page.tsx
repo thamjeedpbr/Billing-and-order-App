@@ -1,8 +1,9 @@
 import { Suspense } from "react";
+import { zatcaDocLabel } from "@/lib/zatca/labels";
 import { notFound } from "next/navigation";
 import { requirePermission, type Session } from "@/lib/auth/session";
 import Link from "next/link";
-import { Button, EmptyState, Input, LinkButton, LinkTabs, PageHeader, SearchBox, Select, SidePanel, StatsSkeleton, TableSkeleton, Toolbar } from "@/components/ui";
+import { Badge, Button, EmptyState, Input, LinkButton, LinkTabs, PageHeader, SearchBox, Select, SidePanel, StatsSkeleton, TableSkeleton, Toolbar } from "@/components/ui";
 import { taxWords } from "@/lib/tax-system";
 import { linker, num, str, type SPRec } from "@/lib/list-params";
 import { fmtDateTime } from "@/lib/format";
@@ -12,8 +13,9 @@ import { sellerAddressFor, sellerProblems, zatcaOverview, zatcaSettings } from "
 import { billRowView, BILL_TABS, cleanBillFilter, listZatcaBills, zatcaBillDetail, zatcaAlerts, zatcaBillCounts, zatcaDevices, zatcaProblems, zatcaStats, type BillFilter, type BillTab } from "@/lib/services/zatca-monitor";
 import { ZatcaSettingsForm } from "./ZatcaSettingsForm";
 import { ZatcaMonitor } from "./ZatcaMonitor";
-import { SendNowButton, StatusPill, ZatcaBills } from "./ZatcaBills";
+import { ResignButton, SendNowButton, StatusPill, ZatcaBills } from "./ZatcaBills";
 import { zatcaBillsPage } from "./actions";
+import { ArchiveButton } from "./ArchiveDialog";
 
 const TABS = ["monitor", "bills", "devices", "seller"] as const;
 type Tab = (typeof TABS)[number];
@@ -94,6 +96,7 @@ async function BillsTab({ session, sp }: { session: Session; sp: SPRec }) {
           <LinkTabs label="ZATCA status" value={f.status} href={(v) => link({ status: v })} tabs={BILL_TABS.map((t) => ({ value: t, label: BILL_LABEL[t], count: t === "all" ? undefined : counts[t] }))} />
         </div>
         <LinkButton href={exportHref} variant="ghost">Export CSV</LinkButton>
+        <ArchiveButton shops={view.shops.map((l) => ({ id: l.id, name: l.name }))} units={view.units.map((u) => ({ id: u.id, name: `${u.commonName}${u.shop ? ` · ${u.shop}` : ""}` }))} from={f.from} to={f.to} />
       </Toolbar>
       <details className="mb-2 rounded-md border border-line bg-white px-3 py-1.5 text-[12.5px]" open={filtered}>
         <summary className="cursor-pointer select-none font-semibold text-ink-soft">Filters</summary>
@@ -105,7 +108,7 @@ async function BillsTab({ session, sp }: { session: Session; sp: SPRec }) {
           {view.shops.length > 1 && <label className="flex flex-col gap-0.5"><span className="text-[11px] text-ink-soft">Shop</span><Select name="loc" defaultValue={f.loc ?? ""} className="w-36"><option value="">All</option>{view.shops.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></label>}
           {view.units.length > 1 && <label className="flex flex-col gap-0.5"><span className="text-[11px] text-ink-soft">Device</span><Select name="unit" defaultValue={f.unit ?? ""} className="w-40"><option value="">All</option>{view.units.map((u) => <option key={u.id} value={u.id}>{u.commonName}{u.shop ? ` · ${u.shop}` : ""}</option>)}</Select></label>}
           <label className="flex flex-col gap-0.5"><span className="text-[11px] text-ink-soft">Kind</span><Select name="kind" defaultValue={f.kind} className="w-32"><option value="">B2B and B2C</option><option value="standard">B2B (standard)</option><option value="simplified">B2C (simplified)</option></Select></label>
-          <label className="flex flex-col gap-0.5"><span className="text-[11px] text-ink-soft">Document</span><Select name="type" defaultValue={f.type} className="w-32"><option value="">All</option><option value="invoice">Invoices</option><option value="credit">Credit notes</option></Select></label>
+          <label className="flex flex-col gap-0.5"><span className="text-[11px] text-ink-soft">Document</span><Select name="type" defaultValue={f.type} className="w-32"><option value="">All</option><option value="invoice">Invoices</option><option value="credit">Credit notes</option><option value="debit">Debit notes</option><option value="advance">Advance invoices</option></Select></label>
           <Button type="submit" variant="secondary">Apply</Button>
           {filtered && <LinkButton href={linker("/settings/zatca", { tab: "bills", status: f.status, q: f.q }, { status: "all" })()} variant="ghost">Clear</LinkButton>}
         </form>
@@ -128,7 +131,7 @@ const BTN = "inline-flex h-[34px] items-center rounded-lg border border-line px-
 async function BillPanel({ businessId, tz, id, closeHref }: { businessId: number; tz: string; id: number; closeHref: string }) {
   const d = await zatcaBillDetail(businessId, id).catch((e) => { if (e instanceof AppError) return null; throw e; });
   if (!d) return <SidePanel title="Bill not found" closeHref={closeHref}><p className="text-[13px] text-ink-soft">This bill is not signed for ZATCA.</p></SidePanel>;
-  const kind = `${d.kind === "standard" ? "B2B" : "B2C"} ${d.docType === "credit" ? "credit note" : "invoice"}`;
+  const kind = `${d.kind === "standard" ? "B2B" : "B2C"} ${zatcaDocLabel(d.docType)}`;
   const row = (k: string, v: React.ReactNode, mono = false) => <><dt className="text-ink-soft">{k}</dt><dd className={mono ? "break-all font-mono text-[11.5px]" : ""}>{v}</dd></>;
   return (
     <SidePanel title={d.docNo ?? `Bill ${d.documentId}`} subtitle={kind} closeHref={closeHref}>
@@ -151,13 +154,21 @@ async function BillPanel({ businessId, tz, id, closeHref }: { businessId: number
             {m.hint && <div className="mt-1 text-[12.5px]"><b>What to do:</b> {m.hint}</div>}
           </div>
         ))}
-        {d.status === "rejected" && <p className="rounded bg-zebra px-2.5 py-1.5 text-[12.5px]">A rejected invoice was never valid, so no credit note is needed: fix the cause and bill again. It stays in this device&apos;s chain, as ZATCA expects.</p>}
+        {d.status === "rejected" && <p className="rounded bg-zebra px-2.5 py-1.5 text-[12.5px]">A rejected invoice was never valid, so no credit note is needed: fix the cause (often the customer&apos;s details or Seller details), then <b>Fix and sign again</b> — it checks the details first, signs the same bill as a new entry in the device&apos;s chain and sends it. The rejected version stays in the history below.</p>}
         <div className="flex flex-wrap gap-2">
           {(d.status === "pending" || d.status === "error") && <SendNowButton documentId={d.documentId} />}
+          {d.status === "rejected" && <ResignButton documentId={d.documentId} />}
+          {d.status === "rejected" && d.contactId && <Link href={`/contacts/${d.contactId}/edit`} className={BTN} target="_blank">Edit customer</Link>}
           <Link href={d.saleHref} className={BTN}>Open the bill</Link>
           <a href={`/api/zatca/${d.documentId}?v=own`} className={BTN}>XML sent</a>
           {d.hasCleared && <a href={`/api/zatca/${d.documentId}`} className={BTN}>Cleared XML</a>}
         </div>
+        {d.history.length > 0 && <div>
+          <b className="text-[12.5px]">History</b>
+          <table className="mt-1 w-full text-[12px]"><thead><tr className="text-left text-ink-soft"><th className="py-1 pr-2 font-medium">When</th><th className="py-1 pr-2 font-medium">What</th><th className="py-1 font-medium">ZATCA said</th></tr></thead>
+            <tbody>{d.history.map((h, i) => <tr key={i} className="border-t border-rule-soft align-top"><td className="whitespace-nowrap py-1 pr-2">{fmtDateTime(h.at, tz)}</td><td className="py-1 pr-2">{h.what}</td>
+              <td className="py-1">{h.http != null && <Badge tone={h.http === 200 || h.http === 202 || h.http === 409 ? "blue" : "red"}>{h.http || "—"}</Badge>} {h.said}</td></tr>)}</tbody></table>
+        </div>}
       </div>
     </SidePanel>
   );
@@ -172,7 +183,7 @@ async function SetupTab({ session, section }: { session: Session; section: "devi
   const problemsFor: Record<string, string[]> = { "": sellerProblems(seller, z) };
   for (const l of view.shops) problemsFor[String(l.id)] = sellerProblems(seller, z, sellerAddressFor(z, l.address));
   return (
-    <ZatcaSettingsForm section={section} settings={z} problemsFor={problemsFor} vatNumber={b.taxNumber1 ?? ""}
+    <ZatcaSettingsForm section={section} settings={z} problemsFor={problemsFor} vatNumber={b.taxNumber1 ?? ""} currency={b.currencyCode || "SAR"}
       overview={{ units: view.units.map((u) => ({ ...u, certExpiresAt: iso(u.certExpiresAt) })), shops: view.shops }} />
   );
 }

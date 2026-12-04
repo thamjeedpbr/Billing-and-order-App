@@ -537,8 +537,22 @@
     {
       "idx": 76,
       "version": "7",
-      "when": 1796355245447,
-      "tag": "0076_uae_einvoicing_providers",
+      "when": 1796350784789,
+      "tag": "0076_zatca_phase_a",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1796360746188,
+      "tag": "0077_zatca_advance",
+      "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1796365846254,
+      "tag": "0078_uae_einvoicing_providers",
       "breakpoints": true
     }
   ]

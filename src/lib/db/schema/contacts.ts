@@ -42,6 +42,9 @@ export const contacts = pgTable("contacts", {
   idNumber: text("id_number"),
   idVerifiedAt: timestamp("id_verified_at", { withTimezone: true }),
   idVerifiedBy: fk("id_verified_by").references(() => users.id),
+  // Saudi Arabia (ZATCA, docs/36 C3): the buyer's other ID on a tax invoice — scheme CRN | MOM | MLS | 700 | SAG | NAT | GCC | IQA | PAS | OTH
+  buyerIdScheme: text("buyer_id_scheme"),
+  buyerId: text("buyer_id"),
   customFields: jsonb("custom_fields").notNull().default(sql`'{}'::jsonb`).$type<Record<string, unknown>>(),
   // docs/27 §6 — online store sign-in: first linked to a shop-front sign-in, last signed in; `ecom_test` = made by a
   // test store key (a developer's sign-in), never matched by a live sign-in and left out of duplicate checks
@@ -61,6 +64,8 @@ export const contactAddresses = pgTable("contact_addresses", {
   contactId: fk("contact_id").notNull().references(() => contacts.id, { onDelete: "cascade" }),
   label: text("label").notNull().default("Billing"),
   line1: text("line_1"), line2: text("line_2"), landmark: text("landmark"),
+  // Saudi national address (ZATCA, docs/36 C2): 4-digit building number, district, 4-digit additional number
+  buildingNo: text("building_no"), district: text("district"), additionalNo: text("additional_no"),
   city: text("city"), state: text("state"), stateCode: text("state_code"), country: text("country"), zipCode: text("zip_code"),
   latitude: numeric("latitude", { precision: 10, scale: 7 }), longitude: numeric("longitude", { precision: 10, scale: 7 }),
   isDefaultBilling: boolean("is_default_billing").notNull().default(false),

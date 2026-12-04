@@ -2,11 +2,12 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Badge, Button, Card, Checkbox, Field, Input, Select } from "@/components/ui";
+import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
 import { fmtDate } from "@/lib/format";
 import { useTimeZone } from "@/components/phone/CountryContext";
 import type { ZatcaSettings, ZatcaShopAddress } from "@/lib/services/zatca";
-import { saveShopZatcaAddressAction, saveZatcaSettingsAction, zatcaOnboardAction } from "./actions";
+import { saveShopZatcaAddressAction, saveZatcaSettingsAction, zatcaOnboardAction, zatcaRenewAction } from "./actions";
 
 type Unit = { id: number; locationId: number | null; shop: string | null; env: string; status: string; commonName: string; serialNumber: string; orgUnit: string; icv: number; certExpiresAt: string | null; lastError: string | null };
 type Shop = { id: number; name: string; code: string | null; address: ZatcaShopAddress };
@@ -32,7 +33,7 @@ const egsFor = (shop: Shop | null) => {
  * each shop's national address, and what happened to the latest bills (reported / cleared / rejected, retry).
  */
 /** `section`: "seller" = the seller card (and the Phase 2 switch); "devices" = set up a unit, the units, shop addresses. */
-export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, overview, section }: { settings: ZatcaSettings; problemsFor: Record<string, string[]>; vatNumber: string; overview: Overview; section: "seller" | "devices" }) {
+export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, overview, section, currency = "SAR" }: { settings: ZatcaSettings; problemsFor: Record<string, string[]>; vatNumber: string; overview: Overview; section: "seller" | "devices"; currency?: string }) {
   const router = useRouter();
   const [f, setF] = useState(settings);
   const [errors, setErrors] = useState<Record<string, string[]>>({});
@@ -40,6 +41,7 @@ export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, overview, 
   const shopOf = (id: string) => overview.shops.find((x) => String(x.id) === id) ?? null;
   const [egs, setEgs] = useState({ env: "simulation" as "sandbox" | "simulation" | "production", otp: "", invoiceTypes: "1100" as "1100" | "1000" | "0100", ...egsFor(null) });
   const [editing, setEditing] = useState<{ id: number; a: ZatcaShopAddress } | null>(null);
+  const [renewing, setRenewing] = useState<Unit | null>(null);
   const [pending, start] = useTransition();
   const set = (k: keyof ZatcaSettings) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const unitHere = overview.units.find((u) => (where ? String(u.locationId) === where : u.locationId == null));
@@ -70,7 +72,7 @@ export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, overview, 
     <div className="grid items-start gap-3 lg:grid-cols-2">
       {section === "devices" && expiring.length > 0 && (
         <div className="lg:col-span-2"><Alert>
-          {expiring.map((u) => { const d = daysLeft(u.certExpiresAt)!; return <div key={u.id}>The certificate of <b>{u.shop ?? "the whole business"}</b> ({u.commonName}) {d < 0 ? "has run out" : `runs out in ${d} day${d === 1 ? "" : "s"}`} ({day(u.certExpiresAt)}). Set it up again below with a new OTP.</div>; })}
+          {expiring.map((u) => { const d = daysLeft(u.certExpiresAt)!; return <div key={u.id}>The certificate of <b>{u.shop ?? "the whole business"}</b> ({u.commonName}) {d < 0 ? "has run out" : `runs out in ${d} day${d === 1 ? "" : "s"}`} ({day(u.certExpiresAt)}). Press <b>Renew certificate</b> on its row with an OTP from the Fatoora portal — the device keeps its counter and chain.</div>; })}
         </Alert></div>
       )}
 
@@ -92,6 +94,8 @@ export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, overview, 
           <Field label="Additional number (optional)"><Input value={f.additional} onChange={set("additional")} /></Field>
           <Field label="Industry"><Input value={f.industry} onChange={set("industry")} /></Field>
         </div>
+        {/* docs/36 C6: ZATCA wants the VAT total in SAR as well — only asked when the business doesn't bill in SAR */}
+        {currency !== "SAR" && <Field label={`Rate to SAR (1 ${currency} = ? SAR)`} error={errors.sarRate}><Input value={f.sarRate} onChange={set("sarRate")} inputMode="decimal" placeholder="3.75" /></Field>}
         <Checkbox label="Phase 2 — sign every bill and send it to ZATCA (needs a unit set up under Devices & setup)" checked={f.phase2} onChange={(e) => setF({ ...f, phase2: e.target.checked })} />
         <div><Button onClick={save} disabled={pending}>Save</Button></div>
       </Card>}
@@ -120,7 +124,7 @@ export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, overview, 
       <Card className="flex flex-col gap-2 lg:col-span-2">
         <h2 className="font-bold">Units</h2>
         <table className="w-full text-[12.5px]">
-          <thead><tr className="text-left text-ink-soft"><th>Signs for</th><th>Device</th><th>Environment</th><th>Status</th><th>Bills signed</th><th>Certificate until</th><th>Last problem</th></tr></thead>
+          <thead><tr className="text-left text-ink-soft"><th>Signs for</th><th>Device</th><th>Environment</th><th>Status</th><th>Bills signed</th><th>Certificate until</th><th>Last problem</th><th /></tr></thead>
           <tbody>
             {overview.units.map((u) => { const d = daysLeft(u.certExpiresAt); return (
               <tr key={u.id} className="border-t border-line-soft align-top">
@@ -131,11 +135,14 @@ export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, overview, 
                 <td>{u.icv}</td>
                 <td>{day(u.certExpiresAt)}{d != null && d <= 30 && <> <Badge tone="red">{d < 0 ? "ran out" : `${d} days left`}</Badge></>}</td>
                 <td className="max-w-[360px] text-[11.5px]">{u.lastError || "—"}</td>
+                <td className="whitespace-nowrap text-right">{u.status === "active" && <Button variant={d != null && d <= 30 ? "primary" : "secondary"} className="!h-7 !px-2 !text-[12px]" onClick={() => setRenewing(u)}>Renew certificate</Button>}</td>
               </tr>
             ); })}
-            {!overview.units.length && <tr><td colSpan={7} className="py-3 text-ink-soft">No unit yet. Set one up above, for the whole business or for each shop.</td></tr>}
+            {!overview.units.length && <tr><td colSpan={8} className="py-3 text-ink-soft">No unit yet. Set one up above, for the whole business or for each shop.</td></tr>}
           </tbody>
         </table>
+        <div className="text-[11.5px] text-ink-soft">Renew keeps the device, its counter and its chain. &ldquo;Set up again&rdquo; is for a new or broken device — it starts a new chain from counter 1.</div>
+        {renewing && <RenewModal unit={renewing} day={day} onClose={() => setRenewing(null)} onDone={() => { setRenewing(null); router.refresh(); }} />}
       </Card>
 
       <Card className="flex flex-col gap-2 lg:col-span-2">
@@ -174,5 +181,39 @@ export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, overview, 
       </Card>
       </>}
     </div>
+  );
+}
+
+/** docs/36 L1, mock-up docs/mockups/zatca-phase-c.html §1: renew a device's certificate with an OTP. */
+function RenewModal({ unit, day, onClose, onDone }: { unit: Unit; day: (iso: string | null) => string; onClose: () => void; onDone: () => void }) {
+  const [otp, setOtp] = useState(unit.env === "sandbox" ? "123345" : "");
+  const [err, setErr] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const renew = () => start(async () => {
+    setErr(null);
+    const r = await zatcaRenewAction({ unitId: unit.id, otp });
+    if (!r.ok) { setErr(r.error.fieldErrors?.otp?.[0] ?? r.error.message); return; }
+    toast(`${r.data.device} renewed — valid to ${r.data.certExpiresAt ? day(new Date(r.data.certExpiresAt).toISOString()) : "—"}. Bills from now carry the new certificate.`);
+    onDone();
+  });
+  return (
+    <Modal title={`Renew certificate — ${unit.commonName}`} onClose={onClose} width="w-[460px]">
+      <div className="mb-2 text-[12px] text-ink-soft">Valid to {day(unit.certExpiresAt)} · counter #{unit.icv} · {ENV_LABEL[unit.env] ?? unit.env}</div>
+      <ol className="mb-3 ml-4 list-decimal text-[12.5px]">
+        <li>Open the Fatoora portal › <b>Renew existing cryptographic stamp identifier (CSID)</b>.</li>
+        <li>Ask for <b>one</b> OTP — it works for 1 hour.</li>
+        <li>Type it here.</li>
+      </ol>
+      <Field label="OTP from the Fatoora portal" error={err ? [err] : undefined}>
+        <Input value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" className="w-40 tracking-[4px]" autoFocus />
+      </Field>
+      <div className="my-3 rounded-md border border-blue-200 bg-blue-50 p-2 text-[12px] text-brand-2">
+        Kept: the device, its counter (#{unit.icv}) and its chain — the next bill is #{unit.icv + 1} and points at the last one. A new key is made on this server and ZATCA issues a new certificate for it.
+      </div>
+      <div className="flex justify-end gap-2">
+        <Button variant="secondary" onClick={onClose}>Cancel</Button>
+        <Button onClick={renew} disabled={pending || otp.length !== 6}>{pending ? "Renewing…" : "Renew"}</Button>
+      </div>
+    </Modal>
   );
 }

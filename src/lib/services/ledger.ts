@@ -18,6 +18,7 @@ import { paymentOnSideSql } from "./contact-side";
 import { spendableWallet } from "./customer-balance";
 import { openBillsDueTx, settleContactSplitTx, splitSchema } from "./wallet-settle";
 import { taxWords } from "@/lib/tax-system";
+import { advanceVatOptions } from "./advance-post";
 
 /**
  * modules/contacts.md §Statement & sharing + modules/payments.md — one ledger per contact:
@@ -252,7 +253,9 @@ export const settleOptions = action({
     const side = direction === "out" ? "supplier" : "customer";
     const mayUse = !c.isDefault && can(session, side === "supplier" ? "purchase.add_payment" : "sale.add_payment");
     const wallet = mayUse ? Decimal.min(await spendableWallet(db, c.id, side), await openBillsDueTx(db, session, c.id, side)) : new Decimal(0);
-    return { openingDue: due.toFixed(2), openingFirst: openingFirstDefault(session.business!.settings), wallet: Decimal.max(wallet, 0).toFixed(2) };
+    return { openingDue: due.toFixed(2), openingFirst: openingFirstDefault(session.business!.settings), wallet: Decimal.max(wallet, 0).toFixed(2),
+      // ZATCA: money kept as a customer's advance gets an advance tax invoice in the VAT picked here
+      advanceVat: direction === "in" && !c.isDefault ? await advanceVatOptions(session) : null };
   },
 });
 

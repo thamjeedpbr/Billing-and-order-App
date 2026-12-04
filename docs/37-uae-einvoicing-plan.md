@@ -540,7 +540,7 @@ Open for the user: (a) is "Quikpair's provider" the default for new UAE companie
 
 | Part | Where |
 |---|---|
-| Control tables `einv_providers`, `einv_accounts`, `einv_assignments`, `einv_usage` (migration 0076; in `CONTROL_ONLY`) | `lib/db/schema/einvoice.ts` |
+| Control tables `einv_providers`, `einv_accounts`, `einv_assignments`, `einv_usage` (migration 0078; in `CONTROL_ONLY`) | `lib/db/schema/einvoice.ts` |
 | Catalogue of the Ministry's 91 + a practice provider, seeded into `einv_providers` the first time the screens open; "Update from Ministry list" adds missing names, never overwrites | `lib/uae/provider-catalogue.ts` |
 | Adapters: `generic` (the configurable REST connector, set-up kept as data on the provider row, keys on the account), `sandbox` (practice provider: no network, correct bill = delivered). A-Cube / Qvalia / Wafeq / Flick adapters are named but **not built** — an account on one refuses with a plain message | `lib/uae/providers.ts` |
 | Routing: Super admin's choice wins; a company with no choice keeps its Settings set-up (`settings.uae.asp`). The account a bill went through is kept in `meta.pintAe.accountId`, so status checks go there after a switch. Sign-in refusals mark the account "failing" | `services/uae-einv.ts`, `services/asp.ts` |

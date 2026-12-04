@@ -13,6 +13,7 @@ import { refundContactTx, settleContactTx } from "./settle-post";
 import { createExpenseTx, docDateOf } from "./expense-post";
 import type { Tx } from "./stock";
 import { assertOpenPeriod } from "./period-lock";
+import { refundVoidedAdvancesTx } from "./advance-post";
 import { logEvent } from "@/lib/db/log";
 import { assertAccountsMine } from "@/lib/auth/locations";
 
@@ -227,6 +228,7 @@ export async function cancelMoneyVoucherTx(tx: Tx, session: Session, id: number)
     const allocs = await tx.select({ documentId: s.paymentAllocations.documentId, type: s.documents.type, meta: s.documents.meta }).from(s.paymentAllocations)
       .innerJoin(s.documents, eq(s.documents.id, s.paymentAllocations.documentId)).where(inArray(s.paymentAllocations.paymentId, pids));
     await tx.delete(s.paymentAllocations).where(inArray(s.paymentAllocations.paymentId, pids));
+    await refundVoidedAdvancesTx(tx, session, pids, `Voucher ${v.docNo ?? id} cancelled`);
     await tx.update(s.payments).set({ deletedAt: new Date(), updatedAt: new Date() }).where(inArray(s.payments.id, pids));
     for (const a of allocs) {
       const own = a.type === "expense" && (a.meta as Record<string, unknown> | null)?.voucherId === id;

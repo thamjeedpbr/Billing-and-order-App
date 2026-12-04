@@ -46,6 +46,8 @@ export function countryHeading(d: PrintDoc): H {
     // ZATCA: standard (B2B) or simplified (B2C) — invoices and their notes say which
     const simple = d.saudiKind !== "standard";
     if (k === "credit_note") return simple ? { en: "Simplified Credit Note", ar: "إشعار دائن مبسط" } : { en: "Credit Note", ar: "إشعار دائن" };
+    // ZATCA 386: an advance received before the bill (services/advance-post.ts)
+    if (k === "advance_invoice") return simple ? { en: "Simplified Tax Invoice — Advance Payment", ar: "فاتورة ضريبية مبسطة - دفعة مقدمة" } : { en: "Tax Invoice — Advance Payment", ar: "فاتورة ضريبية - دفعة مقدمة" };
     if (k === "debit_note") return simple ? { en: "Simplified Debit Note", ar: "إشعار مدين مبسط" } : { en: "Debit Note", ar: "إشعار مدين" };
     return simple ? { en: "Simplified Tax Invoice", ar: "فاتورة ضريبية مبسطة" } : { en: "Tax Invoice", ar: "فاتورة ضريبية" };
   }
@@ -55,6 +57,7 @@ export function countryHeading(d: PrintDoc): H {
     return d.flags.showTax ? { en: "Tax Invoice", ar: "فاتورة ضريبية" } : { en: "Bill of Supply", ar: "فاتورة توريد" };
   }
   if (note) return k === "credit_note" ? { en: d.tax.system === "vat" ? "Tax Credit Note" : "Credit Note", ar: "إشعار دائن" } : { en: d.tax.system === "vat" ? "Tax Debit Note" : "Debit Note", ar: "إشعار مدين" };
+  if (k === "advance_invoice") return { en: "Advance Tax Invoice", ar: "فاتورة دفعة مقدمة" };
   return taxed(d) && d.tax.system !== "none" ? { en: "Tax Invoice", ar: "فاتورة ضريبية" } : { en: "Invoice", ar: "فاتورة" };
 }
 

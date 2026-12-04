@@ -143,7 +143,7 @@ const HINTS: Array<[RegExp, string]> = [
   [/^BR-KSA-15\b/, "A B2B invoice needs the supply date."],
   [/^BR-KSA-(23|24|69|83)\b/, "A zero-rated / exempt line needs its VATEX code: name the code in the tax category (e.g. \"VAT 0% VATEX-SA-35\")."],
   [/^BR-KSA-19\b/, "A charge needs a reason code — update the app."],
-  [/^HTTP 401$/, "ZATCA refused this device's certificate (expired or revoked). Set the device up again with a new OTP."],
+  [/^HTTP 401$/, "ZATCA refused this device's certificate (expired or revoked). Renew it (Devices & setup › Renew certificate) with an OTP from the Fatoora portal; if it was revoked, set the device up again."],
   [/^HTTP 403$/, "ZATCA refused the request — the certificate may be for another environment. Check the device's mode."],
   [/^HTTP 429$/, "Too many requests at once — they are sent again automatically."],
   [/^HTTP 5\d\d$|^Unreachable$/, "ZATCA or the internet was down. Bills are sent again automatically; use Send now to try at once."],
@@ -156,10 +156,12 @@ export function hintFor(code: string, message: string) {
   return null;
 }
 
-export type BillFilter = { status: BillTab; q: string; from: string; to: string; loc: number | null; unit: number | null; kind: "" | "standard" | "simplified"; type: "" | "invoice" | "credit" };
+export type BillFilter = { status: BillTab; q: string; from: string; to: string; loc: number | null; unit: number | null; kind: "" | "standard" | "simplified"; type: "" | "invoice" | "credit" | "debit" | "advance" };
 export type BillRow = {
   /** the sale whose page shows this bill (a credit note shows on its sale's page) */
   sale_id: number;
+  /** where "Open the bill" goes: the sale's page, or an advance invoice's print */
+  bill_href: string;
   document_id: number; doc_no: string | null; doc_date: Date; customer: string | null; shop: string | null; unit: string | null; icv: number | null;
   kind: string | null; doc_type: string; grand_total: string; tax_amount: string; status: string; attempts: number; http: number | null;
   errors: string[] | null; warnings: string[] | null; signed_at: Date | null; submitted_at: Date | null; has_cleared: boolean;
@@ -173,7 +175,7 @@ export function cleanBillFilter(f: Record<string, unknown>): BillFilter {
     status: (BILL_TABS as string[]).includes(s1("status")) ? (s1("status") as BillTab) : "all",
     q: s1("q").slice(0, 80), from: date("from"), to: date("to"), loc: n("loc"), unit: n("unit"),
     kind: s1("kind") === "standard" || s1("kind") === "simplified" ? (s1("kind") as BillFilter["kind"]) : "",
-    type: s1("type") === "invoice" || s1("type") === "credit" ? (s1("type") as BillFilter["type"]) : "",
+    type: ["invoice", "credit", "debit", "advance"].includes(s1("type")) ? (s1("type") as BillFilter["type"]) : "",
   };
 }
 
@@ -195,14 +197,14 @@ export async function listZatcaBills(businessId: number, tz: string, f: BillFilt
   const common = sql`
     ${like ? sql`and (d.doc_no ilike ${like} or c.display_name ilike ${like}${f.status === "not_signed" ? sql`` : sql` or z.uuid::text ilike ${like}`})` : sql``}
     ${f.loc ? sql`and d.location_id = ${f.loc}` : sql``}
-    ${f.type ? sql`and d.type = ${f.type === "credit" ? "sale_return" : "sale"}` : sql``}
+    ${f.type === "credit" ? sql`and (d.type = 'sale_return' or (d.type = 'advance' and d.sub_type = 'refund'))` : f.type === "advance" ? sql`and d.type = 'advance' and coalesce(d.sub_type, '') <> 'refund'` : f.type === "debit" ? sql`and d.type = 'sale' and d.sub_type = 'debit'` : f.type === "invoice" ? sql`and d.type = 'sale' and coalesce(d.sub_type, '') <> 'debit'` : sql``}
     and ${inRange({ from: f.from, to: f.to }, tz, sql`d.doc_date`)}`;
   const offset = (Math.max(1, page) - 1) * size;
   if (f.status === "not_signed") {
     const where = sql`${MISSING_SQL(businessId)} ${common}`;
     const rows = await db.execute<BillRow>(sql`
-      select (case when d.type = 'sale_return' then coalesce(d.parent_id, d.id) else d.id end)::int as sale_id, d.id::int as document_id, d.doc_no, d.doc_date, case when c.is_default then null else c.display_name end as customer, l.name as shop,
-             null as unit, null::int as icv, null as kind, case when d.type = 'sale_return' then 'credit' else 'invoice' end as doc_type,
+      select (case when d.type = 'sale_return' then coalesce(d.parent_id, d.id) else d.id end)::int as sale_id, case when d.type = 'advance' then '/print/doc/advance/' || d.id else '/sales/' || (case when d.type = 'sale_return' then coalesce(d.parent_id, d.id) else d.id end) end as bill_href, d.id::int as document_id, d.doc_no, d.doc_date, case when c.is_default then null else c.display_name end as customer, l.name as shop,
+             null as unit, null::int as icv, null as kind, case when d.type = 'sale_return' or d.sub_type = 'refund' then 'credit' when d.type = 'advance' then 'advance' else 'invoice' end as doc_type,
              d.grand_total::text, d.tax_amount::text, 'not_signed' as status, 0 as attempts, null::int as http, null::jsonb as errors, null::jsonb as warnings,
              null::timestamptz as signed_at, null::timestamptz as submitted_at, false as has_cleared
         from documents d left join contacts c on c.id = d.contact_id left join locations l on l.id = d.location_id
@@ -214,7 +216,7 @@ export async function listZatcaBills(businessId: number, tz: string, f: BillFilt
     ${f.unit ? sql`and z.unit_id = ${f.unit}` : sql``} ${f.kind ? sql`and z.kind = ${f.kind}` : sql``}`;
   const from = sql`from zatca_documents z join documents d on d.id = z.document_id left join contacts c on c.id = d.contact_id left join locations l on l.id = d.location_id join zatca_units u on u.id = z.unit_id`;
   const rows = await db.execute<BillRow>(sql`
-    select (case when d.type = 'sale_return' then coalesce(d.parent_id, d.id) else d.id end)::int as sale_id, z.document_id::int, d.doc_no, d.doc_date, case when c.is_default then null else c.display_name end as customer, l.name as shop, u.common_name as unit, z.icv::int,
+    select (case when d.type = 'sale_return' then coalesce(d.parent_id, d.id) else d.id end)::int as sale_id, case when d.type = 'advance' then '/print/doc/advance/' || d.id else '/sales/' || (case when d.type = 'sale_return' then coalesce(d.parent_id, d.id) else d.id end) end as bill_href, z.document_id::int, d.doc_no, d.doc_date, case when c.is_default then null else c.display_name end as customer, l.name as shop, u.common_name as unit, z.icv::int,
            z.kind, z.doc_type, d.grand_total::text, d.tax_amount::text, z.status, z.attempts, z.http, z.errors, z.warnings, z.created_at as signed_at, z.submitted_at,
            (z.cleared_xml is not null) as has_cleared
       ${from} where ${where} order by z.created_at desc, z.document_id desc limit ${size} offset ${offset}`);
@@ -236,12 +238,27 @@ export async function zatcaBillDetail(businessId: number, documentId: number) {
     documentId: s.zatcaDocuments.documentId, kind: s.zatcaDocuments.kind, docType: s.zatcaDocuments.docType, uuid: s.zatcaDocuments.uuid, icv: s.zatcaDocuments.icv,
     pih: s.zatcaDocuments.pih, hash: s.zatcaDocuments.hash, status: s.zatcaDocuments.status, attempts: s.zatcaDocuments.attempts, http: s.zatcaDocuments.http,
     errors: s.zatcaDocuments.errors, warnings: s.zatcaDocuments.warnings, submittedAt: s.zatcaDocuments.submittedAt, createdAt: s.zatcaDocuments.createdAt,
-    hasCleared: sql<boolean>`${s.zatcaDocuments.clearedXml} is not null`, unit: s.zatcaUnits.commonName, env: s.zatcaUnits.env, docNo: s.documents.docNo, docTypeRaw: s.documents.type, parentId: s.documents.parentId,
+    hasCleared: sql<boolean>`${s.zatcaDocuments.clearedXml} is not null`, unit: s.zatcaUnits.commonName, env: s.zatcaUnits.env, docNo: s.documents.docNo, docTypeRaw: s.documents.type, parentId: s.documents.parentId, contactId: s.documents.contactId,
   }).from(s.zatcaDocuments).innerJoin(s.zatcaUnits, eq(s.zatcaUnits.id, s.zatcaDocuments.unitId)).innerJoin(s.documents, eq(s.documents.id, s.zatcaDocuments.documentId))
     .where(and(eq(s.zatcaDocuments.documentId, documentId), eq(s.zatcaDocuments.businessId, businessId)));
   if (!z) throw new AppError("This bill is not signed for ZATCA");
   const msg = (list: string[] | null, level: "error" | "warning") => (list ?? []).map((m) => { const code = codeOf(m); return { level, code, message: m, hint: hintFor(code, m) }; });
-  return { ...z, messages: [...msg(z.errors, "error"), ...msg(z.warnings, "warning")], saleHref: `/sales/${z.docTypeRaw === "sale_return" ? z.parentId ?? z.documentId : z.documentId}` };
+  // the bill's history (docs/36 M7): each signed version and each send, oldest first
+  const versions = await db.select({ icv: s.zatcaVersions.icv, uuid: s.zatcaVersions.uuid, unit: s.zatcaUnits.commonName, signedAt: s.zatcaVersions.signedAt, replacedAt: s.zatcaVersions.replacedAt })
+    .from(s.zatcaVersions).innerJoin(s.zatcaUnits, eq(s.zatcaUnits.id, s.zatcaVersions.unitId))
+    .where(and(eq(s.zatcaVersions.documentId, documentId), eq(s.zatcaVersions.businessId, businessId))).orderBy(s.zatcaVersions.signedAt);
+  const sends = await db.select({ uuid: s.zatcaAttempts.uuid, mode: s.zatcaAttempts.mode, http: s.zatcaAttempts.http, status: s.zatcaAttempts.status, ms: s.zatcaAttempts.ms, errors: s.zatcaAttempts.errors, warnings: s.zatcaAttempts.warnings, at: s.zatcaAttempts.at })
+    .from(s.zatcaAttempts).where(and(eq(s.zatcaAttempts.documentId, documentId), eq(s.zatcaAttempts.businessId, businessId))).orderBy(s.zatcaAttempts.at).limit(100);
+  // grouped by signed version (signing → its sends → replaced), so the order never depends on clocks
+  type H = { at: Date; what: string; said: string | null; http: number | null };
+  const sent = (uuid: string): H[] => sends.filter((a) => a.uuid === uuid).map((a) => ({ at: a.at, what: `Sent (${a.mode})${a.ms != null ? ` · ${(a.ms / 1000).toFixed(1)} s` : ""}`,
+    said: a.http === 0 ? "no answer" : [a.status, ...(a.errors ?? []).map(codeOf), ...(a.warnings ?? []).map(codeOf)].filter(Boolean).join(" · "), http: a.http }));
+  const history = [
+    ...versions.flatMap((v): H[] => [{ at: v.signedAt, what: `Signed · ${v.unit} counter ${v.icv}`, said: null, http: null }, ...sent(v.uuid), { at: v.replacedAt, what: `Signed again — counter ${v.icv} replaced`, said: null, http: null }]),
+    { at: z.createdAt, what: `${versions.length ? "Signed again" : "Signed"} · ${z.unit} counter ${z.icv}`, said: null, http: null },
+    ...sent(z.uuid),
+  ].map((x) => ({ ...x, at: new Date(x.at).toISOString() }));
+  return { ...z, history, messages: [...msg(z.errors, "error"), ...msg(z.warnings, "warning")], saleHref: z.docTypeRaw === "advance" ? `/print/doc/advance/${z.documentId}` : `/sales/${z.docTypeRaw === "sale_return" ? z.parentId ?? z.documentId : z.documentId}` };
 }
 
 /**
@@ -252,8 +269,12 @@ export async function zatcaChainCheck(businessId: number, unitId: number) {
   const db = await getDb();
   const [u] = await db.select({ id: s.zatcaUnits.id, icv: s.zatcaUnits.icv, lastHash: s.zatcaUnits.lastHash, name: s.zatcaUnits.commonName }).from(s.zatcaUnits).where(and(eq(s.zatcaUnits.id, unitId), eq(s.zatcaUnits.businessId, businessId)));
   if (!u) throw new AppError("Device not found");
-  const rows = await db.select({ icv: s.zatcaDocuments.icv, pih: s.zatcaDocuments.pih, hash: s.zatcaDocuments.hash, docNo: s.documents.docNo })
-    .from(s.zatcaDocuments).innerJoin(s.documents, eq(s.documents.id, s.zatcaDocuments.documentId)).where(eq(s.zatcaDocuments.unitId, unitId)).orderBy(s.zatcaDocuments.icv);
+  // a bill signed again (docs/36 C1) left its rejected version in the chain: zatca_versions is read with the live bills
+  const rows = await db.execute<{ icv: number; pih: string; hash: string; doc_no: string | null }>(sql`
+    select x.icv::int, x.pih, x.hash, d.doc_no from (
+      select document_id, icv, pih, hash from zatca_documents where unit_id = ${unitId}
+      union all select document_id, icv, pih, hash from zatca_versions where unit_id = ${unitId}) x
+    join documents d on d.id = x.document_id order by x.icv`).then((r) => r.map((x) => ({ icv: Number(x.icv), pih: x.pih, hash: x.hash, docNo: x.doc_no })));
   const problems: string[] = [];
   let prev = FIRST_PIH;
   rows.forEach((r, i) => {

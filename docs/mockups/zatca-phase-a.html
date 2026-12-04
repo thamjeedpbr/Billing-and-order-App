@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>ZATCA Phase A — mock-up</title>
+<style>
+:root{--chrome:#0B3D91;--money:#1A5FE0;--money-soft:#E8F0FD;--stop:#C62828;--stop-soft:#FBEAEA;--ink:#121C2E;--soft:#5A6B85;--floor:#EEF3FA;--paper:#fff;--rule:#D5DEEA;--rule-soft:#E6ECF5;--well:#F4F7FC}
+*{box-sizing:border-box}body{margin:0;font:13px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;color:var(--ink);background:var(--floor)}
+.top{background:var(--chrome);color:#fff;height:44px;display:flex;align-items:center;gap:18px;padding:0 14px;font-weight:600}.top span{opacity:.75;font-weight:400}
+.wrap{padding:12px 16px;max-width:1360px;margin:0 auto}
+h1{font-size:18px;margin:4px 0 2px}.sub{color:var(--soft);margin-bottom:10px}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--rule);margin-bottom:12px}.tabs a{padding:8px 14px;color:var(--soft);text-decoration:none;border-bottom:2px solid transparent}.tabs a.on{color:var(--money);border-color:var(--money);font-weight:600}
+.card{background:var(--paper);border:1px solid var(--rule);border-radius:8px;padding:12px;margin-bottom:12px}
+.card h2{font-size:14px;margin:0 0 8px;display:flex;align-items:center;gap:8px}.card h2 .r{margin-left:auto;display:flex;gap:6px}
+.alert{background:var(--stop-soft);border:1px solid #F0C9C9;color:#7A1A1A;border-radius:8px;padding:10px 12px;margin-bottom:12px}.alert b{color:var(--stop)}.alert ul{margin:6px 0 0 18px;padding:0}.alert li{margin:2px 0}.alert a{color:var(--money)}
+.ok{background:var(--money-soft);border:1px solid #C9DAF7;color:var(--chrome);border-radius:8px;padding:10px 12px;margin-bottom:12px}
+.tiles{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-bottom:12px}
+.tile{background:var(--paper);border:1px solid var(--rule);border-radius:8px;padding:10px}.tile .n{font-size:22px;font-weight:700}.tile .l{color:var(--soft);font-size:12px}.tile.red .n{color:var(--stop)}.tile.blue .n{color:var(--money)}
+.seg{display:inline-flex;border:1px solid var(--rule);border-radius:6px;overflow:hidden}.seg b,.seg span{padding:4px 10px;font-size:12px}.seg b{background:var(--money);color:#fff}
+table{width:100%;border-collapse:collapse}th{text-align:left;font-weight:500;color:var(--soft);font-size:12px;padding:6px;border-bottom:1px solid var(--rule);background:var(--well);position:sticky;top:0}td{padding:6px;border-bottom:1px solid var(--rule-soft);vertical-align:top}td.r,th.r{text-align:right}
+.pill{display:inline-block;border-radius:999px;padding:1px 9px;font-size:11.5px;font-weight:600;white-space:nowrap}.p-ok{background:var(--money);color:#fff}.p-wait{background:var(--money-soft);color:var(--chrome)}.p-bad{background:var(--stop);color:#fff}.p-warn{background:#fff;color:var(--stop);border:1px solid var(--stop)}.p-off{background:var(--well);color:var(--soft);border:1px solid var(--rule)}
+.btn{display:inline-block;height:30px;line-height:28px;padding:0 10px;border:1px solid var(--rule);border-radius:6px;background:#fff;color:var(--ink);font-size:12px;white-space:nowrap}.btn.pri{background:var(--money);border-color:var(--money);color:#fff}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;background:var(--money)}.dot.bad{background:var(--stop)}.dot.off{background:#AAB6C8}
+.muted{color:var(--soft);font-size:11.5px}.small{font-size:11.5px}
+.bar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px}.search{height:32px;border:1px solid var(--rule);border-radius:6px;padding:0 10px;width:260px}
+.chip{padding:4px 10px;border:1px solid var(--rule);border-radius:999px;font-size:12px;background:#fff}.chip.on{background:var(--money);color:#fff;border-color:var(--money)}
+.split{display:grid;grid-template-columns:1fr 360px;gap:12px}
+.panel{background:#fff;border:1px solid var(--rule);border-radius:8px;padding:12px}.panel h3{margin:0 0 6px;font-size:14px}.kv{display:grid;grid-template-columns:120px 1fr;gap:4px 8px;font-size:12px;margin:8px 0}.kv div:nth-child(odd){color:var(--soft)}
+.msg{border-left:3px solid var(--stop);background:var(--stop-soft);padding:6px 8px;margin:6px 0;font-size:12px}.msg b{display:block}.fix{border-left:3px solid var(--money);background:var(--money-soft);padding:6px 8px;margin:6px 0;font-size:12px}
+.label{font-size:11px;font-weight:700;color:var(--chrome);background:#FFF6D6;border:1px dashed #C9A400;border-radius:4px;padding:1px 6px;margin-left:6px}
+section{margin-bottom:28px}
+.form{display:grid;grid-template-columns:1fr 1fr;gap:8px}.form .full{grid-column:1/-1}
+.f label{display:block;font-size:12px;color:var(--soft);margin-bottom:2px}.f .in{height:32px;border:1px solid var(--rule);border-radius:6px;padding:6px 8px;background:#fff}
+.f .in.bad{border-color:var(--stop)}.f .err{color:var(--stop);font-size:11.5px}.f .hint{color:var(--soft);font-size:11.5px}
+.side{width:380px;background:#fff;border:1px solid var(--rule);border-radius:8px;padding:12px}.side h4{margin:0 0 4px;font-size:13.5px}
+.modal{width:460px;background:#fff;border:1px solid var(--rule);border-radius:10px;padding:16px;box-shadow:0 8px 30px rgba(11,61,145,.18)}
+.row{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}
+.hist td{font-size:11.5px}
+</style></head><body>
+<div class="top">Quikpair ERP <span>Sales · Purchases · Stock · Reports · Settings</span></div>
+<div class="wrap">
+<h1>ZATCA Phase A — screens that change</h1>
+<div class="sub">Correctness fixes from docs/36. Only these screens change; everything else stays as it is. <span class="label">NEW</span> marks what is added.</div>
+
+<!-- 1. CUSTOMER FORM -->
+<section>
+<h2 style="font-size:15px">1 · Customer form (Saudi businesses only) — side panel</h2>
+<div class="row">
+<div class="side">
+ <h4>Address <span class="muted">— national address</span></h4>
+ <div class="form">
+  <div class="f full"><label>Street</label><div class="in">Prince Sultan Road</div></div>
+  <div class="f"><label>Building number <span class="label">NEW</span></label><div class="in">2322</div><div class="hint">4 digits</div></div>
+  <div class="f"><label>Additional number <span class="label">NEW</span></label><div class="in">8228</div><div class="hint">4 digits, optional</div></div>
+  <div class="f"><label>District <span class="label">NEW</span></label><div class="in">Al-Murabba</div></div>
+  <div class="f"><label>City</label><div class="in">Riyadh</div></div>
+  <div class="f"><label>Postal code</label><div class="in">23333</div><div class="hint">5 digits</div></div>
+  <div class="f"><label>Unit / area (optional)</label><div class="in"></div></div>
+ </div>
+ <p class="muted">Needed for a B2B tax invoice — ZATCA rejects one without it.</p>
+</div>
+<div class="side">
+ <h4>VAT details</h4>
+ <div class="form">
+  <div class="f full"><label>VAT number (15 digits)</label><div class="in">310122393500003</div></div>
+  <div class="f full"><label>VAT registration</label><div class="in">Registered ▾</div><div class="hint">Not registered · Registered · Abroad (export)</div></div>
+  <div class="f"><label>Other ID for tax invoices <span class="label">NEW</span></label><div class="in">CR number ▾</div></div>
+  <div class="f"><label>ID number <span class="label">NEW</span></label><div class="in">1010010000</div></div>
+ </div>
+ <p class="muted">ID types: CR number, National ID, Iqama, Passport, GCC ID, MOMRAH licence, MHRSD licence, 700 number, MISA licence, Other.</p>
+ <div class="fix"><b>What kind of invoice they get</b>
+  VAT number → B2B tax invoice (cleared by ZATCA).<br>
+  A business with a CR / other ID but no VAT number → B2B tax invoice too.<br>
+  Abroad (export) → B2B export invoice, zero-rated.<br>
+  Everyone else → simplified invoice (reported).</div>
+</div>
+</div>
+</section>
+
+<!-- 2. POS / SALE -->
+<section>
+<h2 style="font-size:15px">2 · Saving a B2B bill with details ZATCA would reject (POS and sale screen)</h2>
+<div class="modal">
+ <h3 style="margin:0 0 6px;font-size:15px">Can't make this tax invoice yet</h3>
+ <p style="margin:0 0 8px">Al-Noor Trading gets a B2B tax invoice, and ZATCA will reject it without:</p>
+ <ul style="margin:0 0 10px 18px;padding:0"><li>building number (4 digits)</li><li>district</li></ul>
+ <div class="row" style="gap:8px"><span class="btn pri">Fill in customer details</span><span class="btn">Bill as walk-in instead</span><span class="btn">Back</span></div>
+ <p class="muted" style="margin-top:8px">Nothing is saved until this is fixed. Other checks here: national ID for private education / healthcare lines; an exchange rate to SAR when the business doesn't bill in SAR.</p>
+</div>
+</section>
+
+<!-- 3. BILLS PANEL -->
+<section>
+<h2 style="font-size:15px">3 · Settings › ZATCA › Bills — a rejected bill's side panel</h2>
+<div class="panel" style="max-width:420px">
+ <h3>INV-2412 · Rejected <span class="pill p-bad">Not a valid tax invoice</span></h3>
+ <div class="msg"><b>BR-KSA-63</b>Buyer address incomplete — building number missing.</div>
+ <div class="fix">Fix the customer's national address (Al-Noor Trading), then sign the bill again.</div>
+ <div class="row" style="gap:6px;margin:8px 0"><span class="btn pri">Fix and sign again <span class="label">NEW</span></span><span class="btn">Edit customer</span><span class="btn">Open the bill</span></div>
+ <p class="muted">"Sign again" checks the details first, then signs the same bill as a new entry in the device's chain (new UUID and counter) and sends it. The rejected version stays below for the record.</p>
+ <div class="kv"><div>Device</div><div>POS-OLY-1 · counter 1872</div><div>UUID</div><div>3cf5…e19a</div></div>
+ <b style="font-size:12px">History <span class="label">NEW</span></b>
+ <table class="hist"><thead><tr><th>When</th><th>What</th><th>ZATCA said</th></tr></thead><tbody>
+  <tr><td>4 Dec 10:02</td><td>Signed · counter 1872</td><td></td></tr>
+  <tr><td>4 Dec 10:02</td><td>Sent (clearance) · 0.8 s</td><td><span class="pill p-bad">400</span> BR-KSA-63</td></tr>
+  <tr><td>4 Dec 10:30</td><td>Sent again · 0.7 s</td><td><span class="pill p-bad">400</span> BR-KSA-63</td></tr>
+ </tbody></table>
+ <p class="muted">After "Fix and sign again" the list gains: <i>Signed again · counter 1880 (replaces 1872)</i> · <i>Sent · 0.6 s · 200 Cleared</i>.</p>
+</div>
+</section>
+
+<!-- 4. AUTOMATIC -->
+<section>
+<h2 style="font-size:15px">4 · Automatic — no screen</h2>
+<div class="card"><ul style="margin:0 0 0 18px;padding:0">
+<li>Payment means on the invoice follow how the bill was paid: cash 10, card 48, bank transfer 42, cheque 20, on credit 30.</li>
+<li>If ZATCA has switched B2B clearance off (HTTP 303), the bill is reported instead — shown as <i>Reported (clearance off)</i>.</li>
+<li>Export customers get a B2B export invoice (export flag) instead of a simplified one.</li>
+<li>Seller details: <b>Rate to SAR</b> <span class="label">NEW</span> appears only if the business currency isn't SAR.</li>
+</ul></div>
+</section>
+</div></body></html>

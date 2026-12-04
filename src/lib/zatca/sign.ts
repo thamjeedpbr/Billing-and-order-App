@@ -93,7 +93,8 @@ export function signInvoice(inv: ZatcaInvoice, key: Uint8Array, certificate: str
   const props = signedProperties(signingTime(at), hexDigestB64(cert.base64), cert);
   const t = totals(inv);
   const qr = tlv([
-    // tag 4 is the amount due (BT-115, ZATCA's invoiceTotal_QRCODE_INVALID check), i.e. after payable rounding
+    // tag 4 is the amount due (BT-115, ZATCA's invoiceTotal_QRCODE_INVALID check): after payable rounding and after any
+    // advance deducted (the sandbox warns otherwise, though the SDK's advance sample shows TaxInclusiveAmount)
     inv.seller.name, inv.seller.vatNumber, `${inv.issueDate}T${inv.issueTime}`, t.payable.toFixed(2), t.tax.toFixed(2),
     hash, signature, cert.publicKey, ...(inv.kind === "simplified" ? [cert.signature] : []),
   ]);

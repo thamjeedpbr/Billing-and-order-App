@@ -12,7 +12,7 @@ import { useTaxWords } from "@/components/phone/CountryContext";
 import { LocationField } from "@/components/lanes/LocationPicker";
 
 type Opt = { value: string; label: string };
-type Addr = { label: string; line1?: string | null; line2?: string | null; landmark?: string | null; city?: string | null; state?: string | null; stateCode?: string | null; country?: string | null; zipCode?: string | null; latitude?: string | null; longitude?: string | null } | null;
+type Addr = { label: string; line1?: string | null; line2?: string | null; buildingNo?: string | null; district?: string | null; additionalNo?: string | null; landmark?: string | null; city?: string | null; state?: string | null; stateCode?: string | null; country?: string | null; zipCode?: string | null; latitude?: string | null; longitude?: string | null } | null;
 export type ContactInitial = Record<string, unknown> & { addresses?: Array<Addr & { isDefaultBilling: boolean; isDefaultShipping: boolean; source?: string }> };
 type Kind = "customer" | "supplier" | "both";
 
@@ -74,19 +74,27 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
     <EditorLayout backHref={backTo} title={id ? `Edit ${noun}` : `Add ${noun}`} subtitle={id ? v("displayName") || undefined : "Name and mobile number are enough. The rest can be added later."} hints={[["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
       side={<>
         <SideMore title="Address" summary="Street, city, PIN code, map pin, delivery address" defaultOpen={!!(billing?.line1 || billing?.city || pin)} forceOpen={bad("billing", "shipping")}>
-          <AddressFields prefix="billing" addr={billing} />
+          <AddressFields prefix="billing" addr={billing} fe={fe} />
           <LocationField prefix="billing" initial={pin} />
           {fe["billing.latitude"] && <p className="text-[12.5px] text-red-700">{fe["billing.latitude"]}</p>}
           <Checkbox name="shipping.sameAsBilling" label="Deliver to the same address" checked={sameAsBilling} onChange={(e) => setSame(e.target.checked)} />
-          {!sameAsBilling && <><span className="text-[13.5px] font-semibold">Delivery address</span><AddressFields prefix="shipping" addr={shipping} /></>}
+          {!sameAsBilling && <><span className="text-[13.5px] font-semibold">Delivery address</span><AddressFields prefix="shipping" addr={shipping} fe={fe} /></>}
         </SideMore>
-        <SideMore title={`${tw.tax} details`} summary={`${tw.tax} number, for tax invoices`} defaultOpen={!!v("taxNumber")} forceOpen={bad("taxNumber", "gstType")}>
+        <SideMore title={`${tw.tax} details`} summary={`${tw.tax} number, for tax invoices`} defaultOpen={!!(v("taxNumber") || v("buyerId"))} forceOpen={bad("taxNumber", "gstType", "buyerId", "buyerIdScheme")}>
           <Field label={tw.india ? "GST number (GSTIN)" : `${tw.tax} number (${tw.number})`} error={fe.taxNumber}><Input name="taxNumber" defaultValue={v("taxNumber")} placeholder={tw.india ? "32ABCDE1234F1Z5" : undefined} /></Field>
-          <Field label={`${tw.tax} registration`}>{tw.india
+          <Field label={`${tw.tax} registration`} hint={tw.zatca ? "Abroad = a B2B export invoice, zero-rated" : undefined}>{tw.india
             ? <Select name="gstType" defaultValue={v("gstType") || "unregistered"}><option value="unregistered">Not registered</option><option value="regular">Regular</option><option value="composition">Composition</option><option value="export">Export</option><option value="sez">SEZ</option></Select>
             // VAT: registered / not, or abroad (zero-rated export). Composition and SEZ are India's; a contact already on one keeps it.
             : <Select name="gstType" defaultValue={v("gstType") || "unregistered"}><option value="unregistered">Not registered</option><option value="regular">Registered</option><option value="export">Abroad (export, zero-rated)</option>{["composition", "sez"].includes(v("gstType")) && <option value={v("gstType")}>{v("gstType")}</option>}</Select>}
           </Field>
+          {tw.zatca && <>
+            {/* ZATCA (docs/36 C3): a business with a CR or other ID but no VAT number still gets a B2B tax invoice */}
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="Other ID for tax invoices" error={fe.buyerIdScheme}><Select name="buyerIdScheme" defaultValue={v("buyerIdScheme")}><option value="">None</option>{BUYER_IDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
+              <Field label="ID number" error={fe.buyerId}><Input name="buyerId" defaultValue={v("buyerId")} /></Field>
+            </div>
+            <p className="-mt-1 text-[12.5px] text-ink-soft">VAT number → B2B tax invoice. A business with a CR or other ID → B2B tax invoice too. Abroad → B2B export invoice. Everyone else → simplified invoice.</p>
+          </>}
         </SideMore>
         <SideMore title="Credit and old balance" summary={isCustomer ? "Credit limit, time to pay, what they already owe" : "Time to pay, what you already owe them"}
           defaultOpen={!!(v("creditLimit") || v("payTermNumber") || Number(v("openingBalance")) || v("customerGroupId") || v("priceGroupId"))} forceOpen={bad("creditLimit", "payTermNumber", "payTermUnit", "openingBalance", "openingDate", "customerGroupId", "priceGroupId")}>
@@ -158,9 +166,13 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
   );
 }
 
-function AddressFields({ prefix, addr }: { prefix: string; addr: Addr }) {
+/** ZATCA's buyer ID schemes (services/zatca.ts BUYER_ID_SCHEMES — that file is server-only). */
+const BUYER_IDS: Array<[string, string]> = [["CRN", "CR number"], ["NAT", "National ID"], ["IQA", "Iqama"], ["PAS", "Passport"], ["GCC", "GCC ID"], ["MOM", "MOMRAH licence"], ["MLS", "MHRSD licence"], ["700", "700 number"], ["SAG", "MISA licence"], ["OTH", "Other ID"]];
+
+function AddressFields({ prefix, addr, fe = {} }: { prefix: string; addr: Addr; fe?: Record<string, string[]> }) {
   const g = (k: string) => (addr && (addr as Record<string, unknown>)[k] ? String((addr as Record<string, unknown>)[k]) : "");
-  const { india } = useTaxWords();
+  const { india, zatca } = useTaxWords();
+  if (zatca) return <SaudiAddressFields prefix={prefix} g={g} fe={fe} />;
   return (
     <div className="grid grid-cols-2 gap-2">
       <div className="col-span-2"><Field label="Address"><Input name={`${prefix}.line1`} defaultValue={g("line1")} placeholder="Building, street" /></Field></div>
@@ -170,6 +182,29 @@ function AddressFields({ prefix, addr }: { prefix: string; addr: Addr }) {
       <Field label={india ? "State" : "State / emirate / region"}><Input name={`${prefix}.state`} defaultValue={g("state") || (india ? "Kerala" : "")} /></Field>
       {/* GST place of supply needs the state code; outside GST it is kept as it was, unseen */}
       {india ? <Field label="GST state code" hint="Kerala is 32"><Input name={`${prefix}.stateCode`} defaultValue={g("stateCode") || "32"} /></Field> : <input type="hidden" name={`${prefix}.stateCode`} value={g("stateCode")} />}
+    </div>
+  );
+}
+
+/**
+ * Saudi national address (ZATCA, docs/mockups/zatca-phase-a.html §1): what a B2B tax invoice needs — street, 4-digit
+ * building number, district, city, 5-digit postal code; additional number and unit optional. Country only for a
+ * customer abroad (empty = Saudi Arabia).
+ */
+function SaudiAddressFields({ prefix, g, fe }: { prefix: string; g: (k: string) => string; fe: Record<string, string[]> }) {
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      <div className="col-span-2"><Field label="Street"><Input name={`${prefix}.line1`} defaultValue={g("line1")} placeholder="Prince Sultan Road" /></Field></div>
+      <Field label="Building number" hint="4 digits" error={fe[`${prefix}.buildingNo`]}><Input name={`${prefix}.buildingNo`} defaultValue={g("buildingNo")} inputMode="numeric" maxLength={4} /></Field>
+      <Field label="Additional number" hint="4 digits, optional" error={fe[`${prefix}.additionalNo`]}><Input name={`${prefix}.additionalNo`} defaultValue={g("additionalNo")} inputMode="numeric" maxLength={4} /></Field>
+      <Field label="District"><Input name={`${prefix}.district`} defaultValue={g("district")} /></Field>
+      <Field label="City"><Input name={`${prefix}.city`} defaultValue={g("city")} /></Field>
+      <Field label="Postal code" hint="5 digits"><Input name={`${prefix}.zipCode`} defaultValue={g("zipCode")} inputMode="numeric" maxLength={5} /></Field>
+      <Field label="Unit / area" hint="Optional"><Input name={`${prefix}.line2`} defaultValue={g("line2")} /></Field>
+      <div className="col-span-2"><Field label="Country" hint="Only for a customer abroad, e.g. AE or United Arab Emirates"><Input name={`${prefix}.country`} defaultValue={g("country")} /></Field></div>
+      <input type="hidden" name={`${prefix}.state`} value={g("state")} />
+      <input type="hidden" name={`${prefix}.stateCode`} value={g("stateCode")} />
+      <p className="col-span-2 text-[12.5px] text-ink-soft">Needed for a B2B tax invoice — ZATCA rejects one without it.</p>
     </div>
   );
 }

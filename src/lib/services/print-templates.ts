@@ -26,6 +26,7 @@ export const ASSIGNABLE_KINDS: Array<{ kind: DocKind; label: string; papers: Pap
   { kind: "pos_bill", label: "POS bill", papers: ["thermal", "a4"] },
   { kind: "credit_note", label: "Credit note (sale return)", papers: ["a4", "thermal"] },
   { kind: "debit_note", label: "Debit note", papers: ["a4"] },
+  { kind: "advance_invoice", label: "Advance invoice (ZATCA)", papers: ["a4", "thermal"] },
   { kind: "quotation", label: "Quotation", papers: ["a4"] },
   { kind: "sales_order", label: "Sales order", papers: ["a4", "thermal"] },
   { kind: "delivery_note", label: "Delivery note", papers: ["a4"] },

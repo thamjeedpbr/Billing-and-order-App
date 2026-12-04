@@ -14,7 +14,7 @@ import { paymentMethodsFor, voidDocumentPayments } from "./sale-post";
 import { openRegisterFor } from "./register";
 import { assertOpenPeriod } from "./period-lock";
 import { logEvent } from "@/lib/db/log";
-import { assertNotWithZatca, zatcaPhase2On, zatcaSignTx } from "./zatca";
+import { assertNotWithZatca, assertZatcaReady, zatcaPhase2On, zatcaSignTx } from "./zatca";
 import { queueAspTx } from "./asp";
 import { assertAccountsMine } from "@/lib/auth/locations";
 
@@ -69,6 +69,7 @@ export async function createSaleReturnTx(tx: Tx, session: Session, input: z.infe
   // Row locks: two returns (or a return racing a cancel) must not both pass the returnable-quantity check.
   const [sale] = await tx.select().from(s.documents).where(and(eq(s.documents.id, input.saleId), eq(s.documents.businessId, bid), eq(s.documents.type, "sale"), eq(s.documents.status, "final"))).for("update");
   if (!sale || !canSeeSale(session, sale)) throw new AppError("Invoice not found");
+  if (sale.subType === "debit") throw new AppError("A debit note has no items to return — lower the price on the bill instead");
   const lines = await tx.select().from(s.documentLines).where(eq(s.documentLines.documentId, sale.id)).for("update");
   const targets = await stockTargetsFor(tx, bid, lines.map((l) => l.variationId)); // own stock, the raw product's, or none
   const at = atLocalDate(input.docDate, session.business!.timeZone);
@@ -137,7 +138,7 @@ export async function createSaleReturnTx(tx: Tx, session: Session, input: z.infe
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "sale_return", entityId: ret.id, action: "created", changes: { sale: sale.id, total: totals.grandTotal } });
   await syncDocumentCommissions(tx, session, sale.id); // a return lowers the commission on the bill
   // Saudi Arabia, ZATCA Phase 2: the credit note is signed into the chain now and reported / cleared by a job
-  if (zatcaPhase2On(session.business)) await zatcaSignTx(tx, bid, ret.id, session.user.id);
+  if (zatcaPhase2On(session.business)) { await assertZatcaReady(tx, bid, ret.id); await zatcaSignTx(tx, bid, ret.id, session.user.id); }
   await queueAspTx(tx, session.business, ret.id); // UAE: the credit note to the ASP too
   return { id: ret.id, docNo: ret.docNo };
 }
@@ -228,7 +229,7 @@ export async function cancelReturnTx(tx: Tx, session: Session, id: number, type:
     await tx.update(s.documentLines).set({ quantityReturned: sql`greatest(${s.documentLines.quantityReturned} - ${l.quantity}, 0)` }).where(eq(s.documentLines.id, l.sourceLineId!));
   }
 
-  const refundVoided = await voidDocumentPayments(tx, id);
+  const refundVoided = await voidDocumentPayments(tx, id, session);
   await tx.update(s.documents).set({ status: "cancelled", cancelledAt: new Date(), cancelledReason: reason, paidTotal: "0", paymentStatus: "due", meta: sql`${s.documents.meta} - 'creditApplied'`, updatedAt: new Date() }).where(eq(s.documents.id, id));
   if (r.parentId) await refreshPaid(tx, r.parentId);
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: type, entityId: id, action: "cancelled", changes: { reason, total: r.grandTotal, refundVoided, parent: r.parentId } });

@@ -11,7 +11,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildCsr, newPrivateKey, readCertificate, spki } from "@/lib/zatca/csr";
-import { complianceCsid, complianceCheck, productionCsid, reportInvoice, clearInvoice, SANDBOX_OTP, type FatooraResult } from "@/lib/zatca/api";
+import { complianceCsid, complianceCheck, productionCsid, renewProductionCsid, reportInvoice, clearInvoice, SANDBOX_OTP, type FatooraResult } from "@/lib/zatca/api";
 import { signInvoice } from "@/lib/zatca/sign";
 import { FIRST_PIH, type ZatcaInvoice, type ZatcaLine } from "@/lib/zatca/ubl";
 import { complianceSamples, lineCategory } from "@/lib/services/zatca";
@@ -68,13 +68,45 @@ async function main() {
   ];
   const fittedPayable = fitInc.reduce((a, x) => a + Number(x.inc), 0) + 25 + 4.5;
   const ten = fitBill([{ inc: "10.0000", cat: "S", rate: 15 }], []);
+  const advSmp = crypto.randomUUID(), advStd = crypto.randomUUID();
+  const stdBuyer = { name: "شركة الاختبار التجارية", vatNumber: "300000000000003", address: { street: "Prince Sultan", building: "2322", district: "Al-Murabba", city: "Jeddah", postalZone: "23333" } };
   const extra: Array<Omit<ZatcaInvoice, "icv" | "pih">> = [
     { ...base, ...plain, kind: "simplified", type: "invoice", id: "SMP-RICH-1", uuid: crypto.randomUUID(), lines: rich },
     { ...base, ...plain, kind: "standard", type: "invoice", id: "STD-RICH-1", uuid: crypto.randomUUID(), deliveryDate: base.issueDate, lines: rich,
       buyer: { name: "شركة الاختبار التجارية", vatNumber: "300000000000003", address: { street: "Prince Sultan", building: "2322", district: "Al-Murabba", city: "Jeddah", postalZone: "23333" } } },
     { ...base, ...plain, kind: "simplified", type: "credit", id: "SMP-RICH-CN-1", uuid: crypto.randomUUID(), reason: "Customer returned one charger", billingRef: { id: "SMP-RICH-1", issueDate: base.issueDate }, lines: [{ ...rich[0]!, quantity: "1" }] },
-    { ...base, ...plain, kind: "simplified", type: "invoice", id: "SMP-EXPORT-1", uuid: crypto.randomUUID(), buyer: { name: "Dubai Buyer LLC", vatNumber: null, address: abroad },
+    // docs/36 Phase B: price only (quantity 1 at the change, no goods back) and a debit note, simplified and standard
+    { ...base, ...plain, kind: "simplified", type: "credit", id: "SMP-PRICE-CN-1", uuid: crypto.randomUUID(), reason: "Damaged, customer kept it", billingRef: { id: "SMP-RICH-1", issueDate: base.issueDate },
+      lines: [{ name: "Charger — price reduction", quantity: 1, unitCode: "PCE", price: 20, cat: "S", rate: 15 }] },
+    { ...base, ...plain, kind: "simplified", type: "debit", id: "SMP-DBN-1", uuid: crypto.randomUUID(), reason: "Extra charge", billingRef: { id: "SMP-RICH-1", issueDate: base.issueDate },
+      lines: [{ name: "Delivery to Jeddah", quantity: 1, unitCode: "PCE", price: 50, cat: "S", rate: 15 }] },
+    { ...base, ...plain, kind: "standard", type: "credit", id: "STD-PRICE-CN-1", uuid: crypto.randomUUID(), deliveryDate: base.issueDate, reason: "Price agreed lower", billingRef: { id: "STD-RICH-1", issueDate: base.issueDate },
+      buyer: { name: "شركة الاختبار التجارية", vatNumber: "300000000000003", address: { street: "Prince Sultan", building: "2322", district: "Al-Murabba", city: "Jeddah", postalZone: "23333" } },
+      lines: [{ name: "Charger — price reduction", quantity: 1, unitCode: "PCE", price: 20, cat: "S", rate: 15 }] },
+    { ...base, ...plain, kind: "standard", type: "debit", id: "STD-DBN-1", uuid: crypto.randomUUID(), deliveryDate: base.issueDate, reason: "Price agreed higher", billingRef: { id: "STD-RICH-1", issueDate: base.issueDate },
+      buyer: { name: "شركة الاختبار التجارية", vatNumber: "300000000000003", address: { street: "Prince Sultan", building: "2322", district: "Al-Murabba", city: "Jeddah", postalZone: "23333" } },
+      lines: [{ name: "Charger — price correction", quantity: 1, unitCode: "PCE", price: 10, cat: "S", rate: 15 }] },
+    // docs/36 Phase B2: an advance tax invoice (386) and the final bills that deduct it (whole and in part)
+    { ...base, ...plain, kind: "simplified", type: "advance", id: "SMP-ADV-1", uuid: advSmp, lines: [{ name: "Advance payment — phone order", quantity: 1, unitCode: "PCE", price: 1000, cat: "S", rate: 15 }] },
+    { ...base, ...plain, kind: "simplified", type: "invoice", id: "SMP-AFTER-ADV-1", uuid: crypto.randomUUID(), lines: [{ name: "Phone", quantity: 1, unitCode: "PCE", price: 4000, cat: "S", rate: 15 }],
+      prepaid: [{ id: "SMP-ADV-1", uuid: advSmp, issueDate: base.issueDate, issueTime: base.issueTime, taxable: 1000, tax: 150, cat: "S", rate: 15 }] },
+    { ...base, ...plain, kind: "standard", type: "advance", id: "STD-ADV-1", uuid: advStd, deliveryDate: base.issueDate, buyer: stdBuyer, lines: [{ name: "Advance payment — fit-out", quantity: 1, unitCode: "PCE", price: 2000, cat: "S", rate: 15 }] },
+    { ...base, ...plain, kind: "standard", type: "invoice", id: "STD-AFTER-ADV-1", uuid: crypto.randomUUID(), deliveryDate: base.issueDate, buyer: stdBuyer,
+      lines: [{ name: "Shop fit-out", quantity: 1, unitCode: "PCE", price: 1500, cat: "S", rate: 15 }, { name: "Training (exempt)", quantity: 1, unitCode: "PCE", price: 100, cat: ex.cat, rate: 0, exemptionCode: ex.code, exemptionReason: ex.reason }],
+      prepaid: [{ id: "STD-ADV-1", uuid: advStd, issueDate: base.issueDate, issueTime: base.issueTime, taxable: 1200, tax: 180, cat: "S", rate: 15 }] },
+    { ...base, ...plain, kind: "standard", type: "credit", id: "STD-ADV-CN-1", uuid: crypto.randomUUID(), deliveryDate: base.issueDate, reason: "Advance not used — given back", billingRef: { id: "STD-ADV-1", issueDate: base.issueDate }, buyer: stdBuyer,
+      lines: [{ name: "Advance payment — fit-out (unused part)", quantity: 1, unitCode: "PCE", price: 800, cat: "S", rate: 15 }] },
+    // docs/36 C4: an export is a standard invoice with the export flag (InvoiceTypeCode name 0100100), no buyer VAT number
+    { ...base, ...plain, kind: "standard", type: "invoice", id: "STD-EXPORT-1", uuid: crypto.randomUUID(), export: true, deliveryDate: base.issueDate, paymentCode: "42", buyer: { name: "Dubai Buyer LLC", vatNumber: null, otherId: { scheme: "OTH", value: "DXB-LIC-778812" }, address: abroad },
       lines: [{ name: "Phone", quantity: 1, unitCode: "PCE", price: 1000, cat: "Z", rate: 0, exemptionCode: "VATEX-SA-32", exemptionReason: "Export of goods" }] },
+    // docs/36 C3 + C2 + C7: a business buyer with a CR number and no VAT number → standard, full national address with the additional number, paid by card
+    { ...base, ...plain, kind: "standard", type: "invoice", id: "STD-CRN-1", uuid: crypto.randomUUID(), deliveryDate: base.issueDate, paymentCode: "48",
+      buyer: { name: "Al-Noor Trading", vatNumber: null, otherId: { scheme: "CRN", value: "1010101010" }, address: { street: "Prince Sultan", building: "2322", plot: "8228", district: "Al-Murabba", city: "Riyadh", postalZone: "23333" } },
+      lines: [{ name: "Charger", quantity: 2, unitCode: "PCE", price: 100, cat: "S", rate: 15 }] },
+    // docs/36 C7: on credit (30), simplified
+    { ...base, ...plain, kind: "simplified", type: "invoice", id: "SMP-CREDIT-PAY-1", uuid: crypto.randomUUID(), paymentCode: "30", lines: [{ name: "Cable", quantity: 1, unitCode: "PCE", price: 40, cat: "S", rate: 15 }] },
+    // docs/36 C6: a bill in USD — the SAR TaxTotal at 3.75
+    { ...base, ...plain, kind: "simplified", type: "invoice", id: "SMP-USD-1", uuid: crypto.randomUUID(), currency: "USD", sarRate: "3.75", lines: [{ name: "Headphones", quantity: 1, unitCode: "PCE", price: 80, cat: "S", rate: 15 }] },
     { ...base, ...plain, kind: "simplified", type: "invoice", id: "SMP-FIT-1", uuid: crypto.randomUUID(), lines: fittedLines, charges: fitted.charges, payable: Math.round(fittedPayable).toFixed(2) },
     { ...base, ...plain, kind: "standard", type: "invoice", id: "STD-FIT-1", uuid: crypto.randomUUID(), deliveryDate: base.issueDate, lines: fittedLines, charges: fitted.charges, payable: Math.round(fittedPayable).toFixed(2),
       buyer: { name: "Fit Test Trading", vatNumber: "300000000000003", address: { street: "Prince Sultan", building: "2322", district: "Al-Murabba", city: "Jeddah", postalZone: "23333" } } },
@@ -82,9 +114,9 @@ async function main() {
       lines: [{ name: "Ten riyal item", quantity: 1, unitCode: "PCE", price: 0, net: ten.nets[0], cat: "S", rate: 15 }] },
   ];
   let pih = FIRST_PIH, icv = 0;
-  const sign = (inv: Omit<ZatcaInvoice, "icv" | "pih">, certificate: string) => {
+  const sign = (inv: Omit<ZatcaInvoice, "icv" | "pih">, certificate: string, k = key) => {
     const full = { ...inv, icv: ++icv, pih } as ZatcaInvoice;
-    const s = signInvoice(full, key, certificate, new Date());
+    const s = signInvoice(full, k, certificate, new Date());
     writeFileSync(join(OUT, `${full.id}.xml`), s.xml);
     pih = s.hash;
     return { inv: full, ...s };
@@ -102,6 +134,17 @@ async function main() {
     const s = sign({ ...complianceSamples(base, kind === "standard" ? "1000" : "0100")[0]!, id: `${kind === "standard" ? "STD" : "SMP"}-LIVE-1`, uuid: crypto.randomUUID() }, pcert.base64);
     const r = kind === "standard" ? await clearInvoice("sandbox", prod, s.xml, s.hash, s.inv.uuid) : await reportInvoice("sandbox", prod, s.xml, s.hash, s.inv.uuid);
     show(`${s.inv.id} (${kind === "standard" ? "clearance" : "reporting"})`, r);
+  }
+  // docs/36 L1: renew the production certificate with a new key (PATCH /production/csids + OTP); the same device's chain goes on
+  const key3 = newPrivateKey();
+  const csr3 = buildCsr(key3, { commonName: "TST-886431145-399999999900003", serialNumber: "1-TST|2-TST|3-ed22f1d8-e6a2-1118-9b58-d9a8f11e445f", orgUnit: "Riyadh Branch", org: seller.name, vatNumber: VAT, invoiceTypes: "1100", address: "King Fahd Road 1234, Riyadh", industry: "Retail" }, "sandbox");
+  const ren = await renewProductionCsid("sandbox", prod, csr3.forApi, SANDBOX_OTP);
+  if ("error" in ren) { console.log(`✗ renew production CSID: ${ren.error}`); failed++; }
+  else {
+    const rc = readCertificate(ren.token);
+    console.log(`✓ renewed production CSID (certificate ${rc.issuer}, new token: ${ren.token !== prod.token})`);
+    const s = sign({ ...complianceSamples(base, "0100")[0]!, id: "SMP-RENEWED-1", uuid: crypto.randomUUID() }, rc.base64, key3);
+    show(`${s.inv.id} (reporting with the renewed certificate, counter ${s.inv.icv})`, await reportInvoice("sandbox", ren, s.xml, s.hash, s.inv.uuid));
   }
   await secondBranch(riyadh);
 }

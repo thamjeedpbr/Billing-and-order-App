@@ -11,6 +11,7 @@ import { openRegisterFor } from "./register";
 import { assertOpenPeriod } from "./period-lock";
 import { logEvent } from "@/lib/db/log";
 import { assertAccountsMine } from "@/lib/auth/locations";
+import { issueAdvanceInvoiceTx } from "./advance-post";
 
 /**
  * Pieces shared by the shop-type modules (docs/25): Repair, Used devices, Rental. Not a "use server" file — nothing
@@ -27,14 +28,17 @@ export function newPublicToken(): string {
  * A non-stock product a module bills its own charges on: "Repair service" (free-text labour), "Rental charges" (rent,
  * insurance, late fee, damage). One per business, found by its fixed SKU, made on first use.
  */
-export async function serviceProduct(tx: Tx, businessId: number, kind: "repair_service" | "rental_charge"): Promise<{ productId: number; variationId: number }> {
-  const sku = `${kind === "repair_service" ? "SVC-REPAIR" : "SVC-RENTAL"}-${businessId}`;
-  const name = kind === "repair_service" ? "Repair service" : "Rental charges";
+export async function serviceProduct(tx: Tx, businessId: number, kind: "repair_service" | "rental_charge" | "advance"): Promise<{ productId: number; variationId: number }> {
+  // "advance": the line of an advance tax invoice (docs/36 Phase B2) — never sold, only named on that invoice
+  const sku = `${kind === "repair_service" ? "SVC-REPAIR" : kind === "advance" ? "SVC-ADVANCE" : "SVC-RENTAL"}-${businessId}`;
+  const name = kind === "repair_service" ? "Repair service" : kind === "advance" ? "Advance payment" : "Rental charges";
   const [hit] = await tx.select({ productId: s.products.id, variationId: s.variations.id }).from(s.products)
     .innerJoin(s.variations, eq(s.variations.productId, s.products.id))
     .where(and(eq(s.products.businessId, businessId), eq(s.products.sku, sku), isNull(s.products.deletedAt))).limit(1);
   if (hit) return hit;
-  let [unit] = await tx.select({ id: s.units.id }).from(s.units).where(and(eq(s.units.businessId, businessId), isNull(s.units.deletedAt))).limit(1);
+  // a piece unit when there is one (not whatever unit comes first — "L", "kg")
+  let [unit] = await tx.select({ id: s.units.id }).from(s.units).where(and(eq(s.units.businessId, businessId), isNull(s.units.deletedAt)))
+    .orderBy(sql`lower(${s.units.shortName}) in ('pcs', 'pc', 'nos', 'piece', 'unit') desc`, s.units.id).limit(1);
   if (!unit) [unit] = await tx.insert(s.units).values({ businessId, name: "Piece", shortName: "pc", allowDecimal: true }).returning({ id: s.units.id });
   const [p] = await tx.insert(s.products).values({ businessId, name, sku, unitId: unit!.id, type: "single", manageStock: false, notForSelling: true, isActive: true }).returning({ id: s.products.id });
   const [v] = await tx.insert(s.variations).values({ businessId, productId: p!.id, name: "DEFAULT", sku: `${sku}-V`, sellPriceInc: "0", sellPriceExc: "0", purchasePriceExc: "0", purchasePriceInc: "0", profitPercent: "0", isActive: true }).returning({ id: s.variations.id });
@@ -58,7 +62,7 @@ export type MoneyIn = { paymentMethodId: number; accountId: number | null; amoun
  *   to the bill at delivery / settle;
  * - `purpose: "deposit"` — held for the customer, kept out of the wallet; refunded or applied at settle (rental).
  */
-export async function takeMoney(tx: Tx, session: Session, o: MoneyIn & { contactId: number; locationId: number; purpose: "payment" | "deposit"; refType: "repair_job" | "rental"; refId: number; note?: string | null }) {
+export async function takeMoney(tx: Tx, session: Session, o: MoneyIn & { contactId: number; locationId: number; purpose: "payment" | "deposit"; refType: "repair_job" | "rental"; refId: number; note?: string | null; taxCategoryId?: number | null }) {
   const bid = session.business!.id;
   if (!(o.amount > 0)) throw new AppError("Amount must be more than 0", "amount");
   await assertAccountsMine(tx, session, [o.accountId]);
@@ -73,6 +77,8 @@ export async function takeMoney(tx: Tx, session: Session, o: MoneyIn & { contact
     note: o.note ?? null, cashRegisterId: reg?.id ?? null, purpose: o.purpose, refType: o.refType, refId: o.refId, createdBy: session.user.id,
   }).returning({ id: s.payments.id });
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "payment", entityId: p!.id, action: o.purpose === "deposit" ? "deposit_taken" : "advance_taken", changes: { refType: o.refType, refId: o.refId, amount: o.amount } });
+  // ZATCA Phase 2: an advance (not a refundable deposit) gets its advance tax invoice now (docs/36 Phase B2)
+  if (o.purpose === "payment") await issueAdvanceInvoiceTx(tx, session, { paymentIds: [p!.id], taxCategoryId: o.taxCategoryId ?? null, what: o.note ?? null });
   return p!.id;
 }
 

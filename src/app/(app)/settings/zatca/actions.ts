@@ -6,9 +6,10 @@ import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
 import { taxWords } from "@/lib/tax-system";
-import { saveShopZatcaAddress, zatcaOnboard, zatcaRetry, zatcaSignMissing, zatcaSubmitOne } from "@/lib/services/zatca";
+import { saveShopZatcaAddress, zatcaOnboard, zatcaRenew, zatcaResign, zatcaRetry, zatcaSignMissing, zatcaSubmitOne } from "@/lib/services/zatca";
 import { cleanBillFilter, listZatcaBills, zatcaChainCheck, billRowView } from "@/lib/services/zatca-monitor";
 import { requirePermission, type Session } from "@/lib/auth/session";
+import { cleanArchiveFilter, zatcaArchiveSummary } from "@/lib/services/zatca-archive";
 
 /** Settings › ZATCA (Saudi Arabia only): seller details, Phase 2 on/off, onboarding, retry — services/zatca.ts. */
 function saudiOnly(session: Session) {
@@ -28,6 +29,8 @@ export const saveZatcaSettingsAction = action({
     postalZone: digits(5, "Postal code"),
     additional: z.string().trim().max(127).default(""),
     industry: z.string().trim().max(60).default("Retail"),
+    /** SAR per one unit of the business currency, when it isn't SAR (docs/36 C6) */
+    sarRate: z.string().trim().regex(/^(\d+(\.\d{1,8})?)?$/, "Rate to SAR: a number like 3.75").default(""),
   }),
   permission: "settings.business",
   run: async (input, session) => {
@@ -56,6 +59,21 @@ export const zatcaOnboardAction = action({
     saudiOnly(session);
     const r = await zatcaOnboard(session.business!.id, session.user.id, input);
     revalidatePath("/settings/zatca");
+    return r;
+  },
+});
+
+/** docs/36 L1: renew a device's certificate with an OTP — keeps its counter and chain. */
+export const zatcaRenewAction = action({
+  schema: z.object({
+    unitId: z.coerce.number().int().positive(),
+    otp: z.string().trim().regex(/^\d{6}$/, "The 6-digit OTP from the Fatoora portal"),
+  }),
+  permission: "settings.business",
+  run: async (input, session) => {
+    saudiOnly(session);
+    const r = await zatcaRenew(session.business!.id, session.user.id, input);
+    revalidatePath("/settings/zatca"); revalidatePath("/", "layout");
     return r;
   },
 });
@@ -100,6 +118,13 @@ export async function zatcaBillsPage(f: Record<string, unknown>, page: number) {
   return { rows: r.rows.map(billRowView), total: r.total };
 }
 
+/** Settings › ZATCA › Bills › Download XML archive: what the ZIP will hold, before the download (docs/36 L3). */
+export async function zatcaArchiveSummaryRead(f: Record<string, unknown>) {
+  const session = await requirePermission("settings.business");
+  saudiOnly(session);
+  return zatcaArchiveSummary(session.business!.id, session.business!.timeZone || "Asia/Riyadh", cleanArchiveFilter(f ?? {}));
+}
+
 const docId = z.object({ documentId: z.coerce.number().int().positive() });
 const unitId = z.object({ unitId: z.coerce.number().int().positive() });
 
@@ -111,6 +136,17 @@ export const zatcaSendNowAction = action({
     const r = await zatcaSubmitOne(documentId, session.business!.id);
     revalidatePath("/settings/zatca");
     return r.result as { status?: string; http?: number; skipped?: string; error?: string };
+  },
+});
+
+/** "Fix and sign again" (docs/36 C1): a rejected bill, after its details were corrected, signed as a new entry and sent. */
+export const zatcaResignAction = action({
+  schema: docId, permission: "settings.business",
+  run: async ({ documentId }, session) => {
+    saudiOnly(session);
+    const r = await zatcaResign(session.business!.id, documentId, session.user.id);
+    revalidatePath("/settings/zatca");
+    return { status: r.status ?? null, http: r.http ?? null };
   },
 });
 

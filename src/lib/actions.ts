@@ -58,7 +58,7 @@ function guarded<I, O>(schema: ZodType<I>, auth: () => Promise<Session>, run: (i
       if (e instanceof ForbiddenError) return { ok: false, error: { code: "FORBIDDEN", message: `You need permission: ${e.permission}` } };
       const { TenantUnavailableError } = await import("@/lib/db/tenant");
       if (e instanceof TenantUnavailableError) return { ok: false, error: { code: "FORBIDDEN", message: e.reason === "disabled" ? "This business is switched off — contact us to turn it back on." : "Your business isn't available right now — try again shortly." } };
-      if (e instanceof AppError) return { ok: false, error: e.field ? { code: "VALIDATION", message: e.message, fieldErrors: { [e.field]: [e.message] } } : { code: (e.code as "STOCK" | undefined) ?? "CONFLICT", message: e.message } };
+      if (e instanceof AppError) return { ok: false, error: e.field ? { code: "VALIDATION", message: e.message, fieldErrors: { [e.field]: [e.message] } } : { code: (e.code as "STOCK" | "ZATCA" | undefined) ?? "CONFLICT", message: e.message } };
       const owner = syncOwnerOf(e);
       if (owner) return { ok: false, error: { code: "CONFLICT", message: syncOwnerMessage(owner) } };
       console.error(e);

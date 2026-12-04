@@ -16,6 +16,8 @@ import { assertOpenPeriod } from "./period-lock";
 import { logEvent } from "@/lib/db/log";
 import { assertAccountsMine } from "@/lib/auth/locations";
 import { walletLocked } from "./customer-balance";
+import { zatcaPhase2On } from "./zatca";
+import { issueAdvanceInvoiceTx, refundAdvancesTx } from "./advance-post";
 
 /**
  * Settling a contact's dues — the posting itself, kept out of the "use server" action file so it is not reachable
@@ -59,8 +61,10 @@ export const settleSchema = z.object({
   applyTo: z.enum(["opening", "invoices"]).nullable().default(null),
   /** Keep the whole amount as an advance (wallet) — no bill and no opening balance is touched (Money window "Advance"). */
   advanceOnly: z.boolean().default(false),
+  /** docs/36 Phase B2: the VAT of the part kept as an advance (ZATCA Phase 2 — an advance tax invoice); default the standard rate */
+  taxCategoryId: optInt.default(null),
 });
-export type SettleInput = Omit<z.infer<typeof settleSchema>, "advanceOnly"> & { advanceOnly?: boolean };
+export type SettleInput = Omit<z.infer<typeof settleSchema>, "advanceOnly" | "taxCategoryId"> & { advanceOnly?: boolean; taxCategoryId?: number | null; /** the caller makes one advance invoice for several payments (a split) */ advanceLater?: boolean };
 
 /**
  * The posting itself, inside a caller-supplied transaction. Collecting on a van round is the same money movement as
@@ -99,7 +103,9 @@ export async function settleContactTx(tx: Tx, session: Session, input: SettleInp
   const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: session.user.defaultLocationId ?? null, contactId: c.id, direction: input.direction, paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? m?.defaultAccountId ?? null, amount: String(input.amount), openingAmount: opening.toFixed(4), paidAt: atLocalDate(input.paidAt, session.business!.timeZone), referenceNo: input.referenceNo, note: input.note, laneId: stamp?.laneId ?? null, tripId: stamp?.tripId ?? null, createdBy: session.user.id }).returning({ id: s.payments.id });
   for (const a of allocs) { await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: a.documentId, amount: a.amount }); await refreshPaid(tx, a.documentId); }
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "payment", entityId: p!.id, action: "created", changes: { contact: c.id, direction: input.direction, amount: input.amount, openingFirst, opening: opening.toFixed(2), allocated: allocs.length, unallocated: remaining.toFixed(2) } });
-  return { id: p!.id, contactId: c.id, allocated: allocs.length, opening: opening.toFixed(2), unallocated: remaining.toFixed(2) };
+  // ZATCA Phase 2: what a customer paid beyond their bills is an advance — its advance tax invoice (docs/36 B2)
+  const adv = input.direction === "in" && remaining.gt(0.004) && !input.advanceLater ? await issueAdvanceInvoiceTx(tx, session, { paymentIds: [p!.id], taxCategoryId: input.taxCategoryId ?? null, what: input.note }) : null;
+  return { id: p!.id, contactId: c.id, allocated: allocs.length, opening: opening.toFixed(2), unallocated: remaining.toFixed(2), advanceDocNo: adv?.docNo ?? null };
 }
 
 
@@ -182,6 +188,8 @@ export async function refundContactTx(tx: Tx, session: Session, input: RefundInp
     left = left.minus(amt);
   }
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "payment", entityId: p!.id, action: "refunded", changes: { contact: c.id, side: input.side, amount: input.amount, fromAdvance: left.toFixed(2), note: input.note } });
+  // ZATCA Phase 2: advance money given back — a credit note against its advance invoice(s) (docs/36 B2)
+  if (input.side === "customer" && left.gt(0.004)) await refundAdvancesTx(tx, session, c.id, left, input.note);
   return { id: p!.id, contactId: c.id, amount: new Decimal(input.amount).toFixed(2), fromAdvance: left.toFixed(2) };
 }
 
@@ -206,6 +214,8 @@ export async function moneyReturnTx(tx: Tx, session: Session, input: MoneyReturn
   if (c.isDefault) throw new AppError("A walk-in customer has no account — refund at the counter instead");
   if (c.kind !== "both" && c.kind !== input.side) throw new AppError(`This contact is not a ${input.side}`);
   const type = RET_TYPE(input.side);
+  // ZATCA Phase 2: a credit note is a tax document — it names the bill and carries VAT (docs/36 Phase B)
+  if (type === "sale_return" && zatcaPhase2On(session.business)) throw new AppError("With ZATCA e-invoicing on, a credit note must name the bill: open the bill and use \"Lower the price\"");
   const locationId = session.user.defaultLocationId ?? session.locationIds[0] ?? null;
   const at = atLocalDate(input.docDate, session.business!.timeZone);
   await assertOpenPeriod(tx, bid, at);

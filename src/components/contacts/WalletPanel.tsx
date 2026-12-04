@@ -10,6 +10,7 @@ import { useTimeZone } from "@/components/phone/CountryContext";
 import { CollectPaymentModal, type PaymentAccountOption, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
 import { walletEditTopUp, walletEditWithdraw, walletTopUp, walletWithdraw } from "@/lib/services/wallet";
 import type { WalletEntry } from "@/lib/services/customer-balance";
+import { AdvanceVatPicker, type AdvanceVatOption } from "@/components/payments/AdvanceVatPicker";
 
 type Side = "customer" | "supplier";
 
@@ -18,7 +19,9 @@ type Side = "customer" | "supplier";
  * Top-ups and withdrawals are real payments into / out of a payment account (they show on its statement with the note);
  * "Used on …" lines only set earlier money against a bill — no account moves.
  */
-export function WalletPanel({ side, contactId, name, balance, locked = 0, entries, methods, accounts, sym, canTopUp, canWithdraw, lockFor }: {
+export function WalletPanel({ side, contactId, name, balance, locked = 0, entries, methods, accounts, sym, canTopUp, canWithdraw, lockFor, vat }: {
+  /** ZATCA: the VAT picker for a top-up (an advance tax invoice is made) — null when advances get no invoice */
+  vat?: AdvanceVatOption[] | null;
   side: Side; contactId: number; name: string; balance: number; entries: WalletEntry[]; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[];
   sym: string; canTopUp: boolean; canWithdraw: boolean;
   /** modules/investments.md — the part kept for investments (locked or in deals): it stays in the wallet but can't be withdrawn */
@@ -92,7 +95,7 @@ export function WalletPanel({ side, contactId, name, balance, locked = 0, entrie
         {sup ? "Paying ahead / taking back" : "Adding / withdrawing"} records a real payment on the payment account you pick (it shows on that account&apos;s statement). &ldquo;Used&rdquo; only sets earlier money against a {sup ? "purchase" : "bill"}.
         {editable && " Only the latest entry can be edited — later entries build on its balance."}
       </p>
-      {move && <MoveModal kind={move} side={side} contactId={contactId} name={name} max={move === "withdraw" ? free : balance} locked={locked} lockFor={move === "top_up" ? lockFor : undefined} methods={methods} accounts={accounts} sym={sym} onClose={() => setMove(null)} />}
+      {move && <MoveModal kind={move} side={side} contactId={contactId} name={name} max={move === "withdraw" ? free : balance} locked={locked} lockFor={move === "top_up" ? lockFor : undefined} methods={methods} accounts={accounts} sym={sym} vat={vat} onClose={() => setMove(null)} />}
       {edit && <MoveModal kind={edit.kind === "top_up" || edit.kind === "advance" ? "top_up" : "withdraw"} entry={edit} side={side} contactId={contactId} name={name} max={edit.kind === "top_up" || edit.kind === "advance" ? balance : free} methods={methods} accounts={accounts} sym={sym} onClose={() => setEdit(null)} />}
     </Card>
   );
@@ -117,8 +120,11 @@ export function WalletButtons({ side, contactId, name, balance, locked = 0, meth
   </>);
 }
 
-function MoveModal({ kind, entry, side, contactId, name, max, locked = 0, lockFor, methods, accounts, sym, onClose }: { kind: "top_up" | "withdraw"; entry?: WalletEntry; side: Side; contactId: number; name: string; max: number; locked?: number; lockFor?: number; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; sym: string; onClose: () => void }) {
+function MoveModal({ kind, entry, side, contactId, name, max, locked = 0, lockFor, methods, accounts, sym, vat, onClose }: { kind: "top_up" | "withdraw"; entry?: WalletEntry; side: Side; contactId: number; name: string; max: number; locked?: number; lockFor?: number; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; sym: string; vat?: AdvanceVatOption[] | null; onClose: () => void }) {
   const router = useRouter(); const [pending, start] = useTransition();
+  const [taxCategoryId, setTaxCategoryId] = useState<number | null>(vat?.[0]?.id ?? null);
+  // a customer's top-up is an advance: ZATCA wants an advance tax invoice in the VAT picked (not for investors' locked money)
+  const askVat = !entry && kind === "top_up" && side === "customer" && lockFor == null && !!vat?.length;
   const sup = side === "supplier"; const topUp = kind === "top_up";
   const out = topUp ? sup : !sup; // money leaves our account
   const what = topUp ? (sup ? "Pay ahead" : "Add funds") : (sup ? "Take back" : "Withdraw");
@@ -138,6 +144,7 @@ function MoveModal({ kind, entry, side, contactId, name, max, locked = 0, lockFo
       sym={sym} methods={methods} accounts={accounts}
       mode={out ? "pay" : "collect"} dated withNote canCredit={false} allowPartial allowAdvance={open} busy={pending}
       single={!!entry}
+      extra={askVat ? <AdvanceVatPicker options={vat!} value={taxCategoryId} onChange={setTaxCategoryId} /> : undefined}
       initial={entry ? { paymentMethodId: entry.methodId ?? 0, accountId: entry.accountId, amount: was.toFixed(2), referenceNo: entry.ref, paidAt: entry.at, note: !labelled ? entry.note : entry.note?.startsWith(`${label} · `) ? entry.note.slice(label.length + 3) : null } : undefined}
       confirmLabel={entry ? "Save changes" : what}
       onClose={onClose}
@@ -148,9 +155,9 @@ function MoveModal({ kind, entry, side, contactId, name, max, locked = 0, lockFo
           if (!r.ok) { toast(r.error.message, "error"); return; }
           toast(`Entry changed to ${fmt(r.data.amount, sym)} — wallet now ${fmt(r.data.balance, sym)}`);
         } else {
-          const r = topUp ? await walletTopUp({ contactId, side, paidAt, note, lines, lockFor: lockFor ?? null }) : await walletWithdraw({ contactId, side, paidAt, note, lines });
+          const r = topUp ? await walletTopUp({ contactId, side, paidAt, note, lines, lockFor: lockFor ?? null, taxCategoryId: askVat ? taxCategoryId : null }) : await walletWithdraw({ contactId, side, paidAt, note, lines });
           if (!r.ok) { toast(r.error.message, "error"); return; }
-          toast(`${topUp ? "Added" : "Withdrawn"} ${fmt(r.data.total, sym)}${"locked" in r.data && r.data.locked ? " and locked for investments" : ""} — wallet now ${fmt(r.data.balance, sym)}`);
+          toast(`${topUp ? "Added" : "Withdrawn"} ${fmt(r.data.total, sym)}${"locked" in r.data && r.data.locked ? " and locked for investments" : ""} — wallet now ${fmt(r.data.balance, sym)}${r.data.advanceDocNo ? ` · advance invoice ${r.data.advanceDocNo}` : ""}${r.data.creditNotes?.length ? ` · credit note ${r.data.creditNotes.join(", ")}` : ""}`);
         }
         router.refresh(); onClose();
       })}
