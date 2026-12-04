@@ -28,9 +28,14 @@ const einvHookUrl = async (publicId: string) => `${(process.env.APP_URL ?? "").r
 async function ensureCatalogue(): Promise<number> {
   const ctl = await getControlDb();
   const rows = [PRACTICE_PROVIDER, ...EINV_CATALOGUE].map((e) => ({
-    code: e.code, name: e.name, mofNo: e.mofNo, kind: e.kind, support: e.support, adapter: e.adapter ?? "generic", notes: e.notes,
+    code: e.code, name: e.name, mofNo: e.mofNo, kind: e.kind, support: e.support, adapter: e.adapter ?? "generic", docsUrl: e.docsUrl ?? null, notes: e.notes,
   }));
   const added = await ctl.insert(s.einvProviders).values(rows).onConflictDoNothing({ target: s.einvProviders.code }).returning({ id: s.einvProviders.id });
+  // a built-in adapter that arrived after the list was saved: switch the provider over, unless Super admin set it up by hand
+  for (const e of EINV_CATALOGUE.filter((x) => x.adapter && x.adapter !== "generic")) {
+    await ctl.update(s.einvProviders).set({ adapter: e.adapter!, support: e.support, docsUrl: e.docsUrl ?? null, notes: e.notes, updatedAt: new Date() })
+      .where(and(eq(s.einvProviders.code, e.code), eq(s.einvProviders.adapter, "generic"), eq(s.einvProviders.support, "unchecked")));
+  }
   return added.length;
 }
 
@@ -184,7 +189,9 @@ async function saveAccount(i: AccountInput, owner: { owner: "platform" } | { own
   const settings = { username: i.username || undefined, apiKeyHeader: i.apiKeyHeader || undefined, participantId: i.participantId || undefined };
   const values = {
     providerId: p.id, env: i.env, label: i.label, partnerRef: i.partnerRef ?? null, allowanceMonth: i.allowanceMonth ?? null, warnPct: i.warnPct, settings,
-    ...(i.secret ? { credentialsSealed: await seal(JSON.stringify({ secret: i.secret })), accessTokenSealed: null, tokenExpiresAt: null } : {}),
+    // any change (key, email, live / test) drops a kept sign-in token: the next call signs in again
+    accessTokenSealed: null, tokenExpiresAt: null,
+    ...(i.secret ? { credentialsSealed: await seal(JSON.stringify({ secret: i.secret })) } : {}),
     ...(i.off ? { status: "off" } : {}), updatedAt: new Date(),
   };
   let id: number;
@@ -222,11 +229,11 @@ export const adminTestEinvAccount = superAction({
   run: async ({ id }) => testAccount(id),
 });
 
-async function testAccount(id: number) {
+async function testAccount(id: number, companyRef?: string | null) {
   const ctl = await getControlDb();
   const [r] = await ctl.select({ a: s.einvAccounts, p: s.einvProviders }).from(s.einvAccounts).innerJoin(s.einvProviders, eq(s.einvProviders.id, s.einvAccounts.providerId)).where(eq(s.einvAccounts.id, id));
   if (!r) throw new AppError("No such account");
-  const res = await (await connectorForAccount(r.a, r.p)).test();
+  const res = await (await connectorForAccount(r.a, r.p, fetch, companyRef)).test();
   await noteAccountHealth(id, res.ok, res.ok ? null : res.message);
   return res;
 }
@@ -309,9 +316,9 @@ export const adminAssignEinv = superAction({
 export const adminTestEinvForBusiness = superAction({
   schema: z.object({ businessId: bizId }),
   run: async ({ businessId }) => {
-    const [a] = await (await getControlDb()).select({ accountId: s.einvAssignments.accountId }).from(s.einvAssignments).where(eq(s.einvAssignments.businessId, businessId));
+    const [a] = await (await getControlDb()).select({ accountId: s.einvAssignments.accountId, companyRef: s.einvAssignments.providerCompanyRef }).from(s.einvAssignments).where(eq(s.einvAssignments.businessId, businessId));
     if (!a?.accountId) throw new AppError("Save a provider first");
-    return testAccount(a.accountId);
+    return testAccount(a.accountId, a.companyRef);
   },
 });
 

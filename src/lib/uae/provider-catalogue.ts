@@ -6,7 +6,7 @@
  */
 export const EINV_LIST_DATE = "2026-12-03";
 
-export type CatalogueEntry = { mofNo: number | null; code: string; name: string; kind: string; support: "built_in" | "setup" | "not_supported" | "unchecked" | "test"; adapter?: string; notes: string | null };
+export type CatalogueEntry = { mofNo: number | null; code: string; name: string; kind: string; support: "built_in" | "setup" | "not_supported" | "unchecked" | "test"; adapter?: string; docsUrl?: string; notes: string | null };
 
 /** Not on the Ministry's list: a provider inside the app that accepts every bill, for trying the flow without a contract. */
 export const PRACTICE_PROVIDER: CatalogueEntry = { mofNo: null, code: "practice", name: "Practice provider (test, no network)", kind: "Built into Quikpair", support: "test", adapter: "sandbox", notes: "Accepts every bill and marks it delivered. Nothing leaves the app — for training and trying the flow." };
@@ -72,8 +72,8 @@ export const EINV_CATALOGUE: CatalogueEntry[] = [
   {mofNo: 58, code: "mof-58", name: "Oxinus Holding Limited", kind: "Consultancy/reseller", support: "unchecked", notes: null},
   {mofNo: 59, code: "mof-59", name: "PACT Software Services LLC", kind: "ERP/accounting vendor", support: "not_supported", notes: null},
   {mofNo: 60, code: "pagero", name: "Pagero Gulf FZ-LLC", kind: "Global network", support: "unchecked", notes: null},
-  {mofNo: 61, code: "acube", name: "Platform ACube Technologies (A-Cube)", kind: "API platform", support: "unchecked", notes: "Built-in adapter planned (docs/37 U2): sends our XML, webhooks, receiving."},
-  {mofNo: 62, code: "qvalia", name: "Qvalia Technologies", kind: "API platform", support: "unchecked", notes: "Built-in adapter planned (docs/37 U3): partner API."},
+  {mofNo: 61, code: "acube", name: "Platform ACube Technologies (A-Cube)", kind: "API platform", support: "built_in", adapter: "acube", docsUrl: "https://docs.acubeapi.com/documentation/gov-ae/", notes: "Built in: sends our PINT AE file as is, checks it at once, status by Check status. Sign-in: A-Cube account email + password. Free sandbox."},
+  {mofNo: 62, code: "qvalia", name: "Qvalia Technologies", kind: "API platform", support: "built_in", adapter: "qvalia", docsUrl: "https://api.qvalia.io/", notes: "Built in: sends our PINT AE file as is. Sign-in: account number + API key; a partner account sends for each company as its child account. API from the Connect Medium plan."},
   {mofNo: 63, code: "ravera", name: "Ravera EInvoicing Services FZCO", kind: "API platform", support: "unchecked", notes: null},
   {mofNo: 64, code: "mof-64", name: "Resilience Tax Consultant LLC", kind: "Consultancy/reseller", support: "unchecked", notes: null},
   {mofNo: 65, code: "mof-65", name: "RTC Novatech Solutions", kind: "ERP/accounting vendor (SAP add-on)", support: "not_supported", notes: null},

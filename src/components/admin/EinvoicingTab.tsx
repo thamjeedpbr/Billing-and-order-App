@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Alert, Button, Checkbox, Field, Input, Select } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
+import { ConnectGuide } from "@/components/einv/ConnectGuide";
 import { Box, Pill } from "@/components/admin/ui";
 import { fmtDateTime } from "@/lib/format";
 import { EINV_SUPPORT_LABEL, type EinvMode, type EinvSupport } from "@/lib/uae/providers";
@@ -131,6 +132,7 @@ export function EinvoicingTab({ v, timeZone }: { v: View; timeZone: string }) {
                   : f.key === "participantId" ? <Field key={f.key} label={f.label}><Input name="ownParticipant" defaultValue={sameProvider ? ownNow?.settings.participantId : ""} /></Field> : null)}
               </div>
             )}
+            {provider && <ConnectGuide adapter={provider.adapter} />}
             {keysBy === "company" && <p className="text-[12.5px] text-ink-soft">The company enters its keys in Settings › UAE VAT &amp; e-invoicing (unless locked below).</p>}
           </div>
         )}

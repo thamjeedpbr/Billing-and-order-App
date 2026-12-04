@@ -9,7 +9,7 @@ import { taxWords } from "@/lib/tax-system";
 import { validTrn } from "@/lib/uae/pint-ae";
 import { aspConfig, aspConfigProblems, genericConnector, type AspConnector, type AspOutcome } from "@/lib/uae/asp";
 import { pintAeOfTx, type PintAeBusiness } from "./pint-ae";
-import { accountWithProvider, connectorForAccount, einvRoute, noteAccountHealth, type EinvRoute } from "./uae-einv";
+import { accountWithProvider, assignmentOf, connectorForAccount, einvRoute, noteAccountHealth, type EinvRoute } from "./uae-einv";
 import type { Tx } from "./stock";
 
 /**
@@ -57,7 +57,7 @@ export async function connectorFor(settings: unknown, f: typeof fetch = fetch): 
 
 /** The connector for a route, and what to note on the bill about it. */
 async function connectorOfRoute(b: Biz, r: EinvRoute, f: typeof fetch): Promise<{ c: AspConnector; accountId: number | null; provider: string | null }> {
-  if (r.kind === "account") return { c: await connectorForAccount(r.account, r.provider, f), accountId: r.account.id, provider: r.provider.name };
+  if (r.kind === "account") return { c: await connectorForAccount(r.account, r.provider, f, r.companyRef), accountId: r.account.id, provider: r.provider.name };
   return { c: await connectorFor(b!.settings, f), accountId: null, provider: aspConfig(b!.settings).provider || null };
 }
 
@@ -134,7 +134,7 @@ export async function aspRefresh(businessId: number, documentId: number, f: type
   if (m.accountId) {
     const r = await accountWithProvider(m.accountId);
     if (!r) throw new AppError("The provider account this bill went through was removed");
-    via = { c: await connectorForAccount(r.account, r.provider, f), accountId: r.account.id, provider: r.provider.name };
+    via = { c: await connectorForAccount(r.account, r.provider, f, (await assignmentOf(businessId))?.providerCompanyRef ?? null), accountId: r.account.id, provider: r.provider.name };
   } else via = { c: await connectorFor(b!.settings, f), accountId: null, provider: m.provider ?? null };
   const o = await via.c.status(m.aspId);
   if (o.state === "retry") throw new AppError(o.errors.join(" ") || "The ASP could not be reached — try again later");
