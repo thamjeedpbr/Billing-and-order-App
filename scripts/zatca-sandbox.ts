@@ -11,7 +11,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildCsr, newPrivateKey, readCertificate, spki } from "@/lib/zatca/csr";
-import { complianceCsid, complianceCheck, productionCsid, reportInvoice, clearInvoice, SANDBOX_OTP, type FatooraResult } from "@/lib/zatca/api";
+import { complianceCsid, complianceCheck, productionCsid, renewProductionCsid, reportInvoice, clearInvoice, SANDBOX_OTP, type FatooraResult } from "@/lib/zatca/api";
 import { signInvoice } from "@/lib/zatca/sign";
 import { FIRST_PIH, type ZatcaInvoice, type ZatcaLine } from "@/lib/zatca/ubl";
 import { complianceSamples, lineCategory } from "@/lib/services/zatca";
@@ -114,9 +114,9 @@ async function main() {
       lines: [{ name: "Ten riyal item", quantity: 1, unitCode: "PCE", price: 0, net: ten.nets[0], cat: "S", rate: 15 }] },
   ];
   let pih = FIRST_PIH, icv = 0;
-  const sign = (inv: Omit<ZatcaInvoice, "icv" | "pih">, certificate: string) => {
+  const sign = (inv: Omit<ZatcaInvoice, "icv" | "pih">, certificate: string, k = key) => {
     const full = { ...inv, icv: ++icv, pih } as ZatcaInvoice;
-    const s = signInvoice(full, key, certificate, new Date());
+    const s = signInvoice(full, k, certificate, new Date());
     writeFileSync(join(OUT, `${full.id}.xml`), s.xml);
     pih = s.hash;
     return { inv: full, ...s };
@@ -134,6 +134,17 @@ async function main() {
     const s = sign({ ...complianceSamples(base, kind === "standard" ? "1000" : "0100")[0]!, id: `${kind === "standard" ? "STD" : "SMP"}-LIVE-1`, uuid: crypto.randomUUID() }, pcert.base64);
     const r = kind === "standard" ? await clearInvoice("sandbox", prod, s.xml, s.hash, s.inv.uuid) : await reportInvoice("sandbox", prod, s.xml, s.hash, s.inv.uuid);
     show(`${s.inv.id} (${kind === "standard" ? "clearance" : "reporting"})`, r);
+  }
+  // docs/36 L1: renew the production certificate with a new key (PATCH /production/csids + OTP); the same device's chain goes on
+  const key3 = newPrivateKey();
+  const csr3 = buildCsr(key3, { commonName: "TST-886431145-399999999900003", serialNumber: "1-TST|2-TST|3-ed22f1d8-e6a2-1118-9b58-d9a8f11e445f", orgUnit: "Riyadh Branch", org: seller.name, vatNumber: VAT, invoiceTypes: "1100", address: "King Fahd Road 1234, Riyadh", industry: "Retail" }, "sandbox");
+  const ren = await renewProductionCsid("sandbox", prod, csr3.forApi, SANDBOX_OTP);
+  if ("error" in ren) { console.log(`✗ renew production CSID: ${ren.error}`); failed++; }
+  else {
+    const rc = readCertificate(ren.token);
+    console.log(`✓ renewed production CSID (certificate ${rc.issuer}, new token: ${ren.token !== prod.token})`);
+    const s = sign({ ...complianceSamples(base, "0100")[0]!, id: "SMP-RENEWED-1", uuid: crypto.randomUUID() }, rc.base64, key3);
+    show(`${s.inv.id} (reporting with the renewed certificate, counter ${s.inv.icv})`, await reportInvoice("sandbox", ren, s.xml, s.hash, s.inv.uuid));
   }
   await secondBranch(riyadh);
 }

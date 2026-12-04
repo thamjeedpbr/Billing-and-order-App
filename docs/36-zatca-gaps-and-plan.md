@@ -106,7 +106,22 @@ Send now, CSV), certificate warning on the dashboard.
        and refunded.
      - *Screens*: VAT category on the receive screens (mock-up §4), "Less advance ADV-…" on the bill, an *Advance
        invoices* filter in Settings › ZATCA › Bills, print titled "Advance tax invoice / فاتورة دفعة مقدمة".
-3. **Phase C — life cycle (L1, L3):** certificate renewal, XML archive ZIP.
+3. **Phase C — life cycle (L1, L3):** certificate renewal, XML archive ZIP. *Done 2026-12-04* (mock-up
+   `docs/mockups/zatca-phase-c.html`):
+   - *Renew certificate* (L1) on each active device in Devices & setup — primary when 30 days or fewer are left; the
+     expiry alert, the dashboard notice and the HTTP 401 hint point to it. One OTP from the Fatoora portal ("Renew
+     existing CSID"); a new key and CSR are made on the server (same CN / serial / OU / invoice types) and sent with
+     `PATCH /production/csids` (header `OTP`, Basic auth with the current production CSID). The device keeps its
+     counter (ICV) and chain (PIH); key, CSR, CSID, secret and certificate change together, or nothing changes when
+     ZATCA refuses. Logged as `zatca / renewed` (old and new expiry). `services/zatca.ts zatcaRenew`.
+   - *Download XML archive (ZIP)* (L3) on the Bills tab: from / to, shop, device, which XML — *What ZATCA holds*
+     (default: the cleared XML for B2B, ours for B2C), *Ours as signed*, or *Both* (`.cleared.xml` beside ours). The
+     dialog shows the bills (B2C / B2B), the size, rejected (included, marked in the index) and not signed (not in the
+     archive). One file per bill, `<shop>/<bill no.>_<UUID>.xml`, plus `index.csv` (bill, date, kind, type, counter,
+     UUID, hash, status, total, VAT, file). At most 10,000 bills a file. Streamed from the database page by page with a
+     store-only ZIP writer (`lib/zip.ts`), so it fits the Worker's memory. Each download is logged as `zatca /
+     xml_archive` (period, shop, device, which, bills). `services/zatca-archive.ts`, route `/settings/zatca/archive`.
+   - Not done: a Monitor reminder for a month whose archive was not downloaded (the button only).
 4. **Phase D — monitoring (M1–M7):** notifications, deadline timer, charts, response times, job health, admin monitor,
    send history.
 

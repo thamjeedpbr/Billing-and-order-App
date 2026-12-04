@@ -15,6 +15,7 @@ import { ZatcaSettingsForm } from "./ZatcaSettingsForm";
 import { ZatcaMonitor } from "./ZatcaMonitor";
 import { ResignButton, SendNowButton, StatusPill, ZatcaBills } from "./ZatcaBills";
 import { zatcaBillsPage } from "./actions";
+import { ArchiveButton } from "./ArchiveDialog";
 
 const TABS = ["monitor", "bills", "devices", "seller"] as const;
 type Tab = (typeof TABS)[number];
@@ -95,6 +96,7 @@ async function BillsTab({ session, sp }: { session: Session; sp: SPRec }) {
           <LinkTabs label="ZATCA status" value={f.status} href={(v) => link({ status: v })} tabs={BILL_TABS.map((t) => ({ value: t, label: BILL_LABEL[t], count: t === "all" ? undefined : counts[t] }))} />
         </div>
         <LinkButton href={exportHref} variant="ghost">Export CSV</LinkButton>
+        <ArchiveButton shops={view.shops.map((l) => ({ id: l.id, name: l.name }))} units={view.units.map((u) => ({ id: u.id, name: `${u.commonName}${u.shop ? ` · ${u.shop}` : ""}` }))} from={f.from} to={f.to} />
       </Toolbar>
       <details className="mb-2 rounded-md border border-line bg-white px-3 py-1.5 text-[12.5px]" open={filtered}>
         <summary className="cursor-pointer select-none font-semibold text-ink-soft">Filters</summary>

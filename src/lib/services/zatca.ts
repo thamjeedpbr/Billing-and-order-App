@@ -11,7 +11,7 @@ import { FIRST_PIH, VATEX, type VatCat, type ZatcaInvoice, type ZatcaLine, type 
 import { qrOfXml, signInvoice } from "@/lib/zatca/sign";
 import { fitBill } from "@/lib/zatca/fit";
 import { buildCsr, keyFromHex, keyToHex, newPrivateKey, readCertificate, type EgsInfo, type ZatcaEnv } from "@/lib/zatca/csr";
-import { CLEARANCE_OFF, clearInvoice, complianceCheck, complianceCsid, productionCsid, reportInvoice, type Csid, type FatooraResult } from "@/lib/zatca/api";
+import { CLEARANCE_OFF, clearInvoice, complianceCheck, complianceCsid, productionCsid, renewProductionCsid, reportInvoice, type Csid, type FatooraResult } from "@/lib/zatca/api";
 import { logEvent } from "@/lib/db/log";
 import { PREFLIGHT_PREFIX } from "@/lib/zatca/preflight-text";
 import type { Tx } from "./stock";
@@ -577,6 +577,43 @@ export async function zatcaOnboard(businessId: number, userId: number, input: On
     await logEvent(tx, { businessId, userId, entity: "zatca", entityId: businessId, action: "onboarded", changes: { env: input.env, commonName: input.commonName, locationId: input.locationId, certExpiresAt: pcert.notAfter } });
   });
   return { env: input.env, certExpiresAt: pcert.notAfter };
+}
+
+/**
+ * Renew a device's certificate (docs/36 L1): a new key and CSR with the device's own details, the OTP from the Fatoora
+ * portal, sent with its current production CSID. The unit row keeps its counter (ICV) and last hash, so the chain goes
+ * on; key, CSR, certificate and production login change in one update — a bill is signed with the old pair or the new
+ * one, never a mix. Nothing changes when ZATCA refuses.
+ */
+export async function zatcaRenew(businessId: number, userId: number, input: { unitId: number; otp: string }) {
+  const db = await getDb();
+  const [u] = await db.select().from(s.zatcaUnits).where(and(eq(s.zatcaUnits.id, input.unitId), eq(s.zatcaUnits.businessId, businessId), eq(s.zatcaUnits.status, "active")));
+  if (!u || !u.productionToken || !u.productionSecret) throw new AppError("Device not found, or not set up yet — set it up instead");
+  const [b] = await db.select({ name: s.businesses.name, taxNumber1: s.businesses.taxNumber1, settings: s.businesses.settings }).from(s.businesses).where(eq(s.businesses.id, businessId));
+  const z = zatcaSettings(b!.settings);
+  let shop: { zatcaAddress: unknown } | undefined;
+  if (u.locationId != null) [shop] = await db.select({ zatcaAddress: s.locations.zatcaAddress }).from(s.locations).where(eq(s.locations.id, u.locationId));
+  const a = sellerAddressFor(z, shop?.zatcaAddress);
+  const problems = sellerProblems(b!, z, a);
+  if (problems.length) throw new AppError(`Fill in first: ${problems.join(", ")}.`);
+  const key = newPrivateKey();
+  const egs: EgsInfo = { commonName: u.commonName, serialNumber: u.serialNumber, orgUnit: u.orgUnit, org: b!.name, vatNumber: b!.taxNumber1!.trim(), invoiceTypes: u.invoiceTypes,
+    address: [a.street, a.building, a.district, a.city, a.postalZone].filter(Boolean).join(", "), industry: z.industry || "Retail" };
+  const env = u.env as ZatcaEnv;
+  const csr = buildCsr(key, egs, env);
+  const otp = input.otp.trim();
+  if (!/^\d{6}$/.test(otp)) throw new AppError("The OTP is 6 digits", "otp");
+  const renewed = await renewProductionCsid(env, { token: u.productionToken, secret: await open(u.productionSecret) }, csr.forApi, otp);
+  if ("error" in renewed) throw new AppError(renewed.error, "otp");
+  const cert = readCertificate(renewed.token);
+  await db.transaction(async (tx) => {
+    const r = await tx.update(s.zatcaUnits).set({ privateKey: await seal(keyToHex(key)), csr: csr.pem, productionToken: renewed.token, productionSecret: await seal(renewed.secret),
+      certificate: cert.base64, certExpiresAt: cert.notAfter, lastError: null, updatedAt: new Date() })
+      .where(and(eq(s.zatcaUnits.id, u.id), eq(s.zatcaUnits.status, "active"))).returning({ id: s.zatcaUnits.id });
+    if (!r.length) throw new AppError("This device was replaced while renewing — nothing changed");
+    await logEvent(tx, { businessId, userId, entity: "zatca", entityId: u.id, action: "renewed", changes: { device: u.commonName, from: u.certExpiresAt, to: cert.notAfter } });
+  });
+  return { device: u.commonName, certExpiresAt: cert.notAfter };
 }
 
 /** Retire the units of one shop (or the business-wide ones: null) — never another shop's. */

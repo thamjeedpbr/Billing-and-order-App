@@ -297,6 +297,11 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - encrypted files in the desktop Restore;
 - a real restore into a throw-away database (the Worker can't create one).
 
+## ZATCA Phase C — certificate renewal and XML archive, 2026-12-04 — docs/36 §6 Phase C, modules/tax-and-invoice-templates.md › Phase C
+- *Renew certificate* on each device (OTP → new key + CSR → `PATCH /production/csids`), keeping the counter and chain; the expiry alert, dashboard notice and 401 hint point to it.
+- *Download XML archive (ZIP)* on Settings › ZATCA › Bills: period / shop / device / which XML, counts before the download, folder per shop + `index.csv`, at most 10,000 bills, streamed (`lib/zip.ts`), logged. No migration, no new permission.
+- Tests: `tests/zatca-phase-c.test.ts`; `pnpm zatca:sandbox` (now with a renewal and a bill reported on the renewed certificate): all accepted. Browser-checked on a local database: the archive dialog's counts, the ZIP (system `unzip -t`: no errors), the log line, the renew dialog (not submitted — it calls ZATCA). Next: Phase D (monitoring).
+
 ## ZATCA Phase B2 — advance tax invoices, 2026-12-04 — docs/36, modules/tax-and-invoice-templates.md › ZATCA Phase 2 › Phase B2
 - Advance tax invoice (386, `ADV-`) for money taken ahead of a bill (wallet top-up, receive beyond bills, repair / rental advance, order deposit, online payment kept as advance); the final bill deducts it (prepayment lines, PrepaidAmount); giving it back or voiding it makes a credit note against the ADV. VAT return counts advances; VAT picker on Add funds / Receive payment; "Less advance" on bill page and print; *Advance invoices* filter in Settings › ZATCA › Bills. Migration `0077_zatca_advance` (`payments.advance_doc_id`, `'advance'` document type). No new permission.
 - Fixed on the way: a signed bill prints the kind it was signed as (B2B by CR / other ID printed "Simplified"); a part withdrawal from the wallet (and any partial payment sheet without a customer) did nothing on confirm; service products (advance, repair labour) take a piece unit, not the first unit.

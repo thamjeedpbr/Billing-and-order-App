@@ -17,7 +17,7 @@ export async function ZatcaExpiryNotice({ session }: { session: Session }) {
     <div className="mb-3"><Alert>
       {units.map((u) => {
         const d = u.certExpiresAt ? daysLeft(u.certExpiresAt) : 0;
-        return <div key={u.id}>ZATCA: the certificate of <b>{u.shop ?? "the whole business"}</b> ({u.commonName}) {d < 0 ? "has run out — its bills are not signed" : `runs out in ${d} day${d === 1 ? "" : "s"}`} ({fmtDate(u.certExpiresAt, tz)}). <Link className="font-medium underline" href="/settings/zatca">Set it up again</Link></div>;
+        return <div key={u.id}>ZATCA: the certificate of <b>{u.shop ?? "the whole business"}</b> ({u.commonName}) {d < 0 ? "has run out — its bills are not signed" : `runs out in ${d} day${d === 1 ? "" : "s"}`} ({fmtDate(u.certExpiresAt, tz)}). <Link className="font-medium underline" href="/settings/zatca?tab=devices">Renew the certificate</Link></div>;
       })}
     </Alert></div>
   );
