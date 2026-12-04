@@ -477,7 +477,7 @@ countries see nothing new. Super admin › E-invoicing lists only UAE businesses
     either by us on the tab or by the company in its Settings (we choose which). Its bills still go through our app.
   - **Not yet** — no e-invoicing.
 - **Lock** (as Storage's `locked_by_admin`): when on, the company can't change the provider; when off, a company in
-  "own provider" mode can switch providers itself, and one "through us" can ask to move to its own.
+  "its own provider" can switch providers itself, and one on Quikpair's provider can ask to move to its own.
 - **Super admin › E-invoicing** (new menu entry), three tabs:
   - **Companies** — every UAE company: group and go-live date, mode, provider, Peppol ID and registration, status,
     sent / received this month, billing; filters for problems and "go-live within 60 days".
@@ -489,7 +489,7 @@ countries see nothing new. Super admin › E-invoicing lists only UAE businesses
     code and no deploy**; companies see the list (with support levels) when they pick their own provider.
 - **Switching provider** keeps history: bills already sent keep the old account's reference; status checks for them go
   to the old account until settled.
-- **Billing for "through us"**: included in the plan, per bill above the free 100 a year, or not billed — usage counted
+- **Billing for Quikpair's provider**: included in the plan, per bill above the free 100 a year, or not billed — usage counted
   per company per month from the business DB into the control DB each night.
 
 ### 12.2 Data (control DB holds providers, accounts and credentials; business DB holds bills)
@@ -529,7 +529,7 @@ business: uae_einv_documents, uae_einv_events, uae_einv_inbound, uae_einv_partic
 - **U2** gains: the three control tables + `einv_usage`, the UAE-only wizard step and Super admin › Business › E-invoicing (UAE) tab, Super admin ›
   E-invoicing (Companies, Our provider accounts, Provider list seeded with the 91), migration of today's
   `settings.uae.asp` into an own-provider account.
-- **U3** gains: sub-account creation and Peppol registration for "through us" (A-Cube legal entities, Qvalia partner API),
+- **U3** gains: sub-account creation and Peppol registration for Quikpair's provider (A-Cube legal entities, Qvalia partner API),
   webhook routing by sub-account, allowance warnings.
 - **U5** gains: usage and billing per company, platform alerts (go-live within 60 days and not connected, failing accounts).
 
