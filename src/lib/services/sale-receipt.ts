@@ -10,6 +10,8 @@ import { MARGIN_SCHEME_NOTE, usedInvoiceInfo } from "./used-devices";
 import { serialNote } from "@/lib/serials";
 import { taxWords } from "@/lib/tax-system";
 import { zatcaTlv } from "@/lib/zatca";
+import { xmlTotals } from "@/lib/zatca/sign";
+import { zatcaPrintable } from "./zatca";
 
 /**
  * A sale's receipt for a network thermal printer (ESC/POS, modules/kitchen-orders.md §3 print queue): the same words
@@ -37,8 +39,11 @@ export async function saleReceiptText(tx: Tx, businessId: number, saleId: number
   const breakup = (used?.hasMargin ? used.otherTax : (d.taxBreakup as Array<{ component: string; rate: number; amount: string }> | null) ?? [])
     .filter((c) => new Decimal(c.amount).abs().gt(0.004));
   const tw = taxWords(b);
-  const signed = tw.zatca ? (await tx.select({ qr: s.zatcaDocuments.qr }).from(s.zatcaDocuments).where(eq(s.zatcaDocuments.documentId, d.id)))[0]?.qr : null;
-  const zatca = signed ?? (tw.zatca && b?.taxNumber1 ? zatcaTlv({ seller: b.name, vatNumber: b.taxNumber1, time: d.docDate, total: d.grandTotal, vat: d.taxAmount }) : null);
+  const [zrow] = tw.zatca ? await tx.select({ kind: s.zatcaDocuments.kind, qr: s.zatcaDocuments.qr, xml: s.zatcaDocuments.xml, clearedXml: s.zatcaDocuments.clearedXml, status: s.zatcaDocuments.status }).from(s.zatcaDocuments).where(eq(s.zatcaDocuments.documentId, d.id)) : [];
+  const z = zatcaPrintable(zrow);
+  // a signed bill: its own VAT (as in its QR, zatca/fit.ts); a B2B one prints ZATCA's QR once cleared, none before
+  const st = zrow ? xmlTotals(zrow.clearedXml ?? zrow.xml) : null;
+  const zatca = z ? z.qr : (tw.zatca && b?.taxNumber1 ? zatcaTlv({ seller: b.name, vatNumber: b.taxNumber1, time: d.docDate, total: d.grandTotal, vat: d.taxAmount }) : null);
   const footer = ((b?.settings as Record<string, unknown> | null)?.receipt as Record<string, unknown> | undefined)?.footer;
   return renderBill({
     businessName: b?.name ?? "", locationName: loc ? [loc.name, loc.city].filter(Boolean).join(", ") : "", address: loc?.mobile ?? "",
@@ -49,15 +54,15 @@ export async function saleReceiptText(tx: Tx, businessId: number, saleId: number
       const usedNote = u ? ["Used device", u.imei ? `IMEI ${u.imei}` : null, u.grade ? `Grade ${u.grade}` : null, u.margin ? "Margin scheme" : null].filter(Boolean).join(" · ") : null;
       return { name: l.name, qty: l.quantity, price: l.unit_price_inc, total: l.line_total, note: [l.note, usedNote, u?.imei ? null : serialNote(l.serial_numbers)].filter(Boolean).join("\n") || null };
     }),
-    subtotal: d.subtotal, discount: d.discountAmount, tax: d.taxAmount, grandTotal: d.grandTotal,
+    subtotal: d.subtotal, discount: d.discountAmount, tax: st ? st.vat : d.taxAmount, grandTotal: d.grandTotal,
     // no breakup recorded (older bills): leave taxLines out so renderBill prints the plain "Tax" line instead of none
-    ...(breakup.length || used?.hasMargin ? { taxLines: breakup.map((c) => ({ label: `${c.component} ${Number(c.rate)}% (incl.)`, amount: new Decimal(c.amount).toFixed(2) })) } : {}),
+    ...(breakup.length || used?.hasMargin ? { taxLines: breakup.map((c) => ({ label: `${c.component} ${Number(c.rate)}% (incl.)`, amount: st && breakup.length === 1 && !used?.hasMargin ? st.vat : new Decimal(c.amount).toFixed(2) })) } : {}),
     declaration: used?.hasMargin ? MARGIN_SCHEME_NOTE : null,
     payments: pays.map((p) => ({ method: p.method ?? "Paid", amount: p.amount })),
     change: "0", balanceDue: Decimal.max(new Decimal(d.grandTotal).minus(d.paidTotal), 0).toFixed(2),
     footerText: typeof footer === "string" ? footer : "",
     taxNo: b?.taxNumber1 ? `${b.taxLabel1 || tw.number}: ${b.taxNumber1}` : null,
-    title: tw.zatca ? "Simplified Tax Invoice" : null, qr: zatca,
+    title: tw.zatca ? (z?.pending ?? (zrow?.kind === "standard" ? "Tax Invoice" : "Simplified Tax Invoice")) : null, qr: zatca,
   });
 }
 

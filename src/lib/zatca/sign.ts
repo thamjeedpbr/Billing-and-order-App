@@ -93,7 +93,8 @@ export function signInvoice(inv: ZatcaInvoice, key: Uint8Array, certificate: str
   const props = signedProperties(signingTime(at), hexDigestB64(cert.base64), cert);
   const t = totals(inv);
   const qr = tlv([
-    inv.seller.name, inv.seller.vatNumber, `${inv.issueDate}T${inv.issueTime}`, t.taxInclusive.toFixed(2), t.tax.toFixed(2),
+    // tag 4 is the amount due (BT-115, ZATCA's invoiceTotal_QRCODE_INVALID check), i.e. after payable rounding
+    inv.seller.name, inv.seller.vatNumber, `${inv.issueDate}T${inv.issueTime}`, t.payable.toFixed(2), t.tax.toFixed(2),
     hash, signature, cert.publicKey, ...(inv.kind === "simplified" ? [cert.signature] : []),
   ]);
   const qrRef = el("cac:AdditionalDocumentReference", null, txt("cbc:ID", "QR"), el("cac:Attachment", null, txt("cbc:EmbeddedDocumentBinaryObject", qr, { mimeCode: "text/plain" })));
@@ -107,4 +108,25 @@ export function readTlv(qr: string): Uint8Array[] {
   const b = unb64(qr); const out: Uint8Array[] = [];
   for (let i = 0; i < b.length;) { const n = b[i + 1]!; out[b[i]! - 1] = b.slice(i + 2, i + 2 + n); i += 2 + n; }
   return out;
+}
+
+/** The QR text inside an invoice XML — ZATCA's own, in a cleared standard invoice (the one the buyer must get). */
+export function qrOfXml(xml: string): string | null {
+  const m = xml.match(/<cbc:ID>\s*QR\s*<\/cbc:ID>\s*<cac:Attachment>\s*<cbc:EmbeddedDocumentBinaryObject[^>]*>\s*([A-Za-z0-9+/=\s]+?)\s*<\/cbc:EmbeddedDocumentBinaryObject>/);
+  return m ? m[1]!.replace(/\s+/g, "") : null;
+}
+
+/** The totals a signed invoice carries: taxable (BT-109, charges included), VAT (BT-110) and amount due (BT-115). */
+export function xmlTotals(xml: string): { taxable: string; vat: string; payable: string } | null {
+  const pick = (re: RegExp) => xml.match(re)?.[1] ?? null;
+  const taxable = pick(/<cbc:TaxExclusiveAmount[^>]*>([-\d.]+)</), vat = pick(/<cac:TaxTotal>\s*<cbc:TaxAmount[^>]*>([-\d.]+)</), payable = pick(/<cbc:PayableAmount[^>]*>([-\d.]+)</);
+  return taxable && vat && payable ? { taxable, vat, payable } : null;
+}
+
+/** QR tag 4 (amount due) and tag 5 (VAT). */
+export function qrTotals(qr: string): { totalWithVat: string; vat: string } | null {
+  try {
+    const t = readTlv(qr); const dec = new TextDecoder();
+    return t[3] && t[4] ? { totalWithVat: dec.decode(t[3]), vat: dec.decode(t[4]) } : null;
+  } catch { return null; }
 }

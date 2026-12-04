@@ -297,6 +297,11 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - encrypted files in the desktop Restore;
 - a real restore into a throw-away database (the Worker can't create one).
 
+## ZATCA amounts + monitor, 2026-12-04 — modules/tax-and-invoice-templates.md › ZATCA Phase 2
+- Amounts: the signed XML now carries the bill's own totals (per-category inclusive fit, shipping / other charges as AllowanceCharge with reason codes, round-off as PayableRoundingAmount); QR tag 4 = PayableAmount; print and receipt read taxable / VAT from the signed XML. B2B prints ZATCA's cleared QR, or "Awaiting ZATCA clearance" until cleared. `pnpm zatca:sandbox` (with shipping, gift packing, round-off and a 10.00 bill): all accepted, no warnings.
+- Settings › ZATCA split into Monitor (alerts, figures, device health, ZATCA's messages with what to do, chain check, send a device's waiting bills), Bills (every signed bill by status with counts, filters, details, Send now, XML, CSV export), Devices & setup, Seller details. No migration, no new permission.
+- Tests: `tests/zatca-fit.test.ts`, `tests/zatca-monitor.test.ts` (run on a throwaway database). Not yet looked at in a browser.
+
 ## ZATCA per shop, 2026-11-28 — modules/tax-and-invoice-templates.md › ZATCA Phase 2 › Per shop
 - Each shop can have its own ZATCA unit (certificate, invoice counter, hash chain) and its own national address; a shop without a unit signs on the business-wide one. Migration `0061_zatca_per_branch` (`zatca_units.location_id`, `locations.zatca_address`).
 - Settings › ZATCA: set up for the whole business or a shop, one row per unit with certificate expiry, shop addresses, the shop on each submitted bill. Certificate warning 30 days ahead there and on the dashboard. The A4 bill prints the address the signed invoice carries.

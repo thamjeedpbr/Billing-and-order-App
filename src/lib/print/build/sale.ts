@@ -9,7 +9,8 @@ import { publicShop } from "@/lib/services/public-docs";
 import { repairBillNote } from "@/lib/services/repair";
 import { MARGIN_SCHEME_NOTE, usedInvoiceInfo } from "@/lib/services/used-devices";
 import { storedPriceMode } from "@/lib/services/documents";
-import { sellerAddressFor, zatcaSettings } from "@/lib/services/zatca";
+import { sellerAddressFor, zatcaPrintable, zatcaSettings } from "@/lib/services/zatca";
+import { xmlTotals } from "@/lib/zatca/sign";
 import { einvoiceMetaOf } from "@/lib/services/einvoice";
 import { businessCountry } from "@/lib/countries";
 import { showPhone } from "@/lib/phone-core";
@@ -76,11 +77,13 @@ export async function toPrintDoc(session: Session, sale: Printable, as: PrintAs)
     sale.contactId ? db.select().from(s.contactAddresses).where(eq(s.contactAddresses.contactId, sale.contactId)).orderBy(desc(s.contactAddresses.isDefaultBilling), s.contactAddresses.id).limit(1) : Promise.resolve([]),
     tw.zatca && sale.locationId ? db.select({ zatcaAddress: s.locations.zatcaAddress }).from(s.locations).where(eq(s.locations.id, sale.locationId)) : Promise.resolve([]),
     // Saudi Arabia: Phase 2 QR (hash, signature, key) once the bill is signed (services/zatca.ts), else Phase 1 (lib/zatca/qr.ts)
-    tw.zatca ? db.select({ qr: s.zatcaDocuments.qr }).from(s.zatcaDocuments).where(eq(s.zatcaDocuments.documentId, sale.id)) : Promise.resolve([]),
+    tw.zatca ? db.select({ kind: s.zatcaDocuments.kind, qr: s.zatcaDocuments.qr, xml: s.zatcaDocuments.xml, clearedXml: s.zatcaDocuments.clearedXml, status: s.zatcaDocuments.status }).from(s.zatcaDocuments).where(eq(s.zatcaDocuments.documentId, sale.id)) : Promise.resolve([]),
   ]);
 
   // ---- QR: ZATCA (Saudi Arabia) or the IRP's signed QR (India e-invoice; a cancelled IRN no longer prints)
-  const zatcaText = !taxDoc ? null : signed[0]?.qr ?? (tw.zatca && b.taxNumber1 ? zatcaTlv({ seller: b.name, vatNumber: b.taxNumber1, time: new Date(sale.docDate), total: sale.grandTotal, vat: sale.taxAmount }) : null);
+  // a signed bill prints what ZATCA has (services/zatca.ts zatcaPrintable): a B2B invoice only once cleared
+  const z2 = taxDoc ? zatcaPrintable(signed[0]) : null;
+  const zatcaText = !taxDoc ? null : z2 ? z2.qr : (tw.zatca && b.taxNumber1 ? zatcaTlv({ seller: b.name, vatNumber: b.taxNumber1, time: new Date(sale.docDate), total: sale.grandTotal, vat: sale.taxAmount }) : null);
   const einv = tw.india && taxDoc ? einvoiceMetaOf(sale.meta) : null;
   const irn = einv?.status === "generated" && einv.irn ? { irn: einv.irn, ackNo: einv.ackNo ?? null, ackDate: einv.ackDate ?? null, ewbNo: einv.ewbNo ?? null, ewbValidTill: einv.ewbValidTill ?? null } : null;
   const qrText = zatcaText ?? (irn ? einv!.signedQr ?? null : null);
@@ -123,7 +126,14 @@ export async function toPrintDoc(session: Session, sale: Printable, as: PrintAs)
   const realTax = sale.lines.reduce((a, r) => a.plus(D(r.l.quantity).mul(D(r.l.unitTax))), new Decimal(0));
   const keep = realTax.gt(0.0001) ? Decimal.min(D(sale.taxAmount).div(realTax), 1) : new Decimal(1);
   const taxSummary = (used?.hasMargin ? used.otherTax : sale.taxBreakup ?? []).map((t) => ({ component: t.component, rate: Number(t.rate), amount: String(t.amount) }));
-  const taxCharged = used?.hasMargin ? used.otherTax.reduce((a, c) => a.plus(D(c.amount)), new Decimal(0)) : D(sale.taxAmount);
+  let taxCharged = used?.hasMargin ? used.otherTax.reduce((a, c) => a.plus(D(c.amount)), new Decimal(0)) : D(sale.taxAmount);
+  // Saudi Arabia: a signed bill prints the VAT the signed invoice (and its QR) carries, to the halala (zatca/fit.ts)
+  const signedTotals = signed[0] ? xmlTotals(signed[0].clearedXml ?? signed[0].xml) : null;
+  let taxableCharged: Decimal | null = null;
+  if (signedTotals && !used?.hasMargin) {
+    taxCharged = D(signedTotals.vat); taxableCharged = D(signedTotals.taxable);
+    if (taxSummary.length === 1) taxSummary[0]!.amount = taxCharged.toFixed(2);
+  }
   const due = D(sale.grandTotal).minus(D(sale.paidTotal));
 
   const a = (addr as Array<typeof s.contactAddresses.$inferSelect>)[0];
@@ -159,7 +169,7 @@ export async function toPrintDoc(session: Session, sale: Printable, as: PrintAs)
     number: sale.docNo ?? `#${sale.id}`,
     date: new Date(sale.docDate).toISOString(),
     dueDate: sale.dueDate ?? null,
-    refs: as.refs ?? [],
+    refs: [...(as.refs ?? []), ...(z2?.pending ? [{ label: "ZATCA", labelAr: "زاتكا", value: z2.pending }] : [])],
     reference: sale.referenceNo || null,
     tokenNo: sale.tokenNo ? String(sale.tokenNo) : null,
     orderType: sale.orderType ? sale.orderType.replace("_", " ") : null,
@@ -185,7 +195,7 @@ export async function toPrintDoc(session: Session, sale: Printable, as: PrintAs)
       discountLabel: `Discount${sale.discountType === "percentage" ? ` (${Number(sale.discountValue)}%)` : ""}`,
       lineTaxable: s2(sum("taxable")), lineTax: s2(sum("tax")), lineDisc: s2(sum("discExc")), lineAmount: s2(sum("amount")),
       gst: tw.india ? { cgst: s2(lines.reduce((x, l) => x.plus(l.cgst ?? 0), new Decimal(0))), sgst: s2(lines.reduce((x, l) => x.plus(l.sgst ?? 0), new Decimal(0))), igst: s2(lines.reduce((x, l) => x.plus(l.igst ?? 0), new Decimal(0))) } : null,
-      afterDiscount: keep.lt(0.99995), taxableCharged: s2(sum("taxable").mul(keep)), taxCharged: s2(taxCharged),
+      afterDiscount: keep.lt(0.99995) || !!taxableCharged, taxableCharged: s2(taxableCharged ?? sum("taxable").mul(keep)), taxCharged: s2(taxCharged),
       marginTotal: s2(lines.filter((r) => r.margin).reduce((acc, r) => acc.plus(r.amount), new Decimal(0))),
       shipping: s2(D(sale.shippingCharges)),
       otherCharges: (sale.otherCharges ?? []).filter((x) => Number(x.amount)).map((x) => ({ label: x.label || "Other charges", amount: s2(D(x.amount)) })),

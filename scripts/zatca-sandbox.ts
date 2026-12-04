@@ -15,6 +15,7 @@ import { complianceCsid, complianceCheck, productionCsid, reportInvoice, clearIn
 import { signInvoice } from "@/lib/zatca/sign";
 import { FIRST_PIH, type ZatcaInvoice, type ZatcaLine } from "@/lib/zatca/ubl";
 import { complianceSamples, lineCategory } from "@/lib/services/zatca";
+import { fitBill } from "@/lib/zatca/fit";
 import { b64 } from "@/lib/zatca/der";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 
@@ -55,6 +56,18 @@ async function main() {
     { name: "Medicine", quantity: "2", unitCode: "PCE", price: (12.5 * k).toFixed(4), cat: "Z", rate: 0, exemptionCode: "VATEX-SA-35", exemptionReason: "Medicines and medical equipment" },
   ];
   const plain = { reason: null, billingRef: null, deliveryDate: null, buyer: null };
+  // a bill fitted as zatcaInvoiceOf does (zatca/fit.ts): VAT-inclusive prices, a bill discount, shipping and a packing
+  // charge carrying the VAT of the main supply, an exempt line, round-off to a whole riyal → PayableRoundingAmount;
+  // and a 10.00 bill that has no exact taxable value at 15 % (one halala of payable rounding)
+  const fitInc = [{ inc: (10 * 3 * k).toFixed(4), cat: "S" as const, rate: 15 }, { inc: (23 * 1.5 * k).toFixed(4), cat: "S" as const, rate: 15 }, { inc: (50 * k).toFixed(4), cat: ex.cat, rate: 0, code: ex.code, reason: ex.reason }];
+  const fitted = fitBill(fitInc, [{ reason: "Shipping", reasonCode: "SAA", inc: "25" }, { reason: "Gift packing", inc: "4.5" }]);
+  const fittedLines: ZatcaLine[] = [
+    { name: "Cable", quantity: "3", unitCode: "PCE", price: 0, net: fitted.nets[0], cat: "S", rate: "15" },
+    { name: "Glass", quantity: "1.5", unitCode: "PCE", price: 0, net: fitted.nets[1], cat: "S", rate: "15" },
+    { name: "Financial service fee", quantity: "1", unitCode: "PCE", price: 0, net: fitted.nets[2], cat: ex.cat, rate: 0, exemptionCode: ex.code, exemptionReason: ex.reason },
+  ];
+  const fittedPayable = fitInc.reduce((a, x) => a + Number(x.inc), 0) + 25 + 4.5;
+  const ten = fitBill([{ inc: "10.0000", cat: "S", rate: 15 }], []);
   const extra: Array<Omit<ZatcaInvoice, "icv" | "pih">> = [
     { ...base, ...plain, kind: "simplified", type: "invoice", id: "SMP-RICH-1", uuid: crypto.randomUUID(), lines: rich },
     { ...base, ...plain, kind: "standard", type: "invoice", id: "STD-RICH-1", uuid: crypto.randomUUID(), deliveryDate: base.issueDate, lines: rich,
@@ -62,6 +75,11 @@ async function main() {
     { ...base, ...plain, kind: "simplified", type: "credit", id: "SMP-RICH-CN-1", uuid: crypto.randomUUID(), reason: "Customer returned one charger", billingRef: { id: "SMP-RICH-1", issueDate: base.issueDate }, lines: [{ ...rich[0]!, quantity: "1" }] },
     { ...base, ...plain, kind: "simplified", type: "invoice", id: "SMP-EXPORT-1", uuid: crypto.randomUUID(), buyer: { name: "Dubai Buyer LLC", vatNumber: null, address: abroad },
       lines: [{ name: "Phone", quantity: 1, unitCode: "PCE", price: 1000, cat: "Z", rate: 0, exemptionCode: "VATEX-SA-32", exemptionReason: "Export of goods" }] },
+    { ...base, ...plain, kind: "simplified", type: "invoice", id: "SMP-FIT-1", uuid: crypto.randomUUID(), lines: fittedLines, charges: fitted.charges, payable: Math.round(fittedPayable).toFixed(2) },
+    { ...base, ...plain, kind: "standard", type: "invoice", id: "STD-FIT-1", uuid: crypto.randomUUID(), deliveryDate: base.issueDate, lines: fittedLines, charges: fitted.charges, payable: Math.round(fittedPayable).toFixed(2),
+      buyer: { name: "Fit Test Trading", vatNumber: "300000000000003", address: { street: "Prince Sultan", building: "2322", district: "Al-Murabba", city: "Jeddah", postalZone: "23333" } } },
+    { ...base, ...plain, kind: "simplified", type: "invoice", id: "SMP-TEN-1", uuid: crypto.randomUUID(), payable: "10.00",
+      lines: [{ name: "Ten riyal item", quantity: 1, unitCode: "PCE", price: 0, net: ten.nets[0], cat: "S", rate: 15 }] },
   ];
   let pih = FIRST_PIH, icv = 0;
   const sign = (inv: Omit<ZatcaInvoice, "icv" | "pih">, certificate: string) => {
