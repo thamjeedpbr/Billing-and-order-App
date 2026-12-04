@@ -15,6 +15,7 @@ import { syncDocumentCommissions } from "./commissions";
 import { assertZatcaReady, zatcaPhase2On, zatcaSignTx } from "./zatca";
 import { queueAspTx } from "./asp";
 import type { Tx } from "./stock";
+import { assertRefundCap } from "./refund-cap";
 
 /**
  * docs/36 Phase B (D1, D2) — a change of price on a final bill without goods moving (docs/mockups/zatca-phase-b.html):
@@ -186,6 +187,7 @@ export async function createPriceCreditTx(tx: Tx, session: Session, input: z.inf
       coalesce((select sum(amount) from payment_allocations where document_id = ${sale.id}), 0) as received,
       coalesce((select sum(pa.amount) from payment_allocations pa join documents r on r.id = pa.document_id where r.parent_id = ${sale.id} and r.type = 'sale_return' and r.status = 'final' and r.id <> ${note.id}), 0) as refunded`);
     const refundable = Decimal.max(new Decimal(m?.received ?? 0).minus(m?.refunded ?? 0), 0);
+    assertRefundCap(session, totals.grandTotal);
     if (new Decimal(totals.grandTotal).gt(refundable.plus(0.005))) throw new AppError(`Only ${refundable.toFixed(2)} was received on this bill — take it off what they owe instead`, "settle");
     const reg = await openRegisterFor(tx, session.user.id);
     await assertAccountsMine(tx, session, [input.accountId]);

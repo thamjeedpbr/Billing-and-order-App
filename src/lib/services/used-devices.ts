@@ -329,7 +329,7 @@ export async function buyDeviceTx(tx: Tx, session: Session, input: BuyInput): Pr
     const [pm] = await tx.select({ ok: s.paymentMethods.allowedInPurchase }).from(s.paymentMethods).where(and(eq(s.paymentMethods.id, input.pay.paymentMethodId), eq(s.paymentMethods.businessId, bid)));
     if (pm && !pm.ok) throw new AppError("This payment method isn't used for paying suppliers — pick another", "pay.paymentMethodId");
     const reg = await openRegisterFor(tx, session.user.id);
-    await payPurchaseTx(tx, session, doc.id, { amount: amount.toNumber(), paymentMethodId: input.pay.paymentMethodId, accountId: input.pay.accountId, referenceNo: input.pay.referenceNo ?? null, paidAt: docDate, note: [`Used ${dt.label.toLowerCase()} ${chk.number}`, input.pay.note].filter(Boolean).join(" — "), registerId: reg?.id ?? null });
+    await payPurchaseTx(tx, session, doc.id, { amount: amount.toNumber(), paymentMethodId: input.pay.paymentMethodId, accountId: input.pay.accountId, referenceNo: input.pay.referenceNo ?? null, paidAt: docDate, note: [`Used ${dt.label.toLowerCase()} ${chk.number}`, input.pay.note].filter(Boolean).join(" — "), registerId: reg?.id ?? null }, { counterBuy: true });
   }
   // the seller's ID on their contact too (rentals and later buys read it there) — only when the contact has none yet
   if (input.idProofNumber) await tx.execute(sql`update contacts set id_type = ${ID_TYPE_CODE[input.idProofType ?? ""] ?? "other"}, id_number = ${input.idProofNumber}, updated_at = now() where id = ${seller.id} and business_id = ${bid} and coalesce(id_number, '') = ''`);
@@ -474,7 +474,7 @@ export async function paySellerTx(tx: Tx, session: Session, input: z.infer<typeo
   if (!pm || pm.kind === "credit") throw new AppError("Pick how the seller was paid", "paymentMethodId");
   if (!pm.ok) throw new AppError("This payment method isn't used for paying suppliers — pick another", "paymentMethodId");
   const reg = await openRegisterFor(tx, session.user.id);
-  await payPurchaseTx(tx, session, d.purchase_document_id, { amount: amount.toNumber(), paymentMethodId: input.paymentMethodId, accountId: input.accountId, referenceNo: input.referenceNo, paidAt: localDay(new Date(), session.business!.timeZone), note: `Used device ${d.serial_number}`, registerId: reg?.id ?? null });
+  await payPurchaseTx(tx, session, d.purchase_document_id, { amount: amount.toNumber(), paymentMethodId: input.paymentMethodId, accountId: input.accountId, referenceNo: input.referenceNo, paidAt: localDay(new Date(), session.business!.timeZone), note: `Used device ${d.serial_number}`, registerId: reg?.id ?? null }, { counterBuy: true });
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "used_device", entityId: d.serial_id, action: "seller_paid", changes: { amount: amount.toFixed(2) } });
   return { serialId: d.serial_id, paid: amount.toFixed(2), due: due.minus(amount).toFixed(2) };
 }

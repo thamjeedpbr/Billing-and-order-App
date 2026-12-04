@@ -1,4 +1,5 @@
 import "server-only";
+import { stockValueTotal } from "./stock-value";
 import { sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { can, type Session } from "@/lib/auth/session";
@@ -82,16 +83,9 @@ function grossProfit(s: Session, f: ReportFilters) {
         where m.business_id = ${bidOf(s)} and m.type in ('sale', 'sale_return') and ${window(f, "m.moved_at")} and ${locScope(s, f, "m.location_id")}))`;
 }
 
+/** The stock ledger's value in scope — the same figure as the books and the stock report (stock-value.ts, review H10). */
 function stockValue(s: Session, f: ReportFilters) {
-  const bid = bidOf(s);
-  return sql`(select coalesce(sum(coalesce(lay.cost_value, sl.qty_on_hand * v.purchase_price_exc)), 0)
-    from stock_levels sl
-    join variations v on v.id = sl.variation_id
-    join products p on p.id = v.product_id
-    left join (select variation_id, location_id, sum(qty_remaining * unit_cost) as cost_value from stock_layers
-               where business_id = ${bid} and qty_remaining > 0 group by 1, 2) lay on lay.variation_id = sl.variation_id and lay.location_id = sl.location_id
-    where v.business_id = ${bid} and p.deleted_at is null and v.deleted_at is null and p.stock_from_variation_id is null
-      and sl.qty_on_hand <> 0 and ${locScope(s, f, "sl.location_id")})`;
+  return stockValueTotal(bidOf(s), locScope(s, f, "m.location_id"));
 }
 
 /** Same calendar stretch one month back (1st → same day, clamped to that month's length). */

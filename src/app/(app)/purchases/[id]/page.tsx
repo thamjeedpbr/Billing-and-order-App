@@ -32,7 +32,7 @@ export default async function PurchaseView({ params, searchParams }: { params: P
   const bills = canSeeBills ? await listPurchaseBills(await getDb(), session.business!.id, p.id) : [];
   // modules/investments.md Phase 2 — investors' money in this purchase
   // §Permissions: the module must be on (can() checks it), and each part has its own key
-  const canInvest = can(session, "investments.invest") && can(session, "purchase.add_payment");
+  const canInvest = can(session, "investments.invest") && (can(session, "purchase.add_payment") && can(session, "payment.pay_supplier"));
   const canUndo = can(session, "investments.undo"), seeProfit = can(session, "investments.profit.view");
   const canSettle = can(session, "investments.settle") && seeProfit;
   const seeDeals = can(session, "investments.deals.view") || canInvest || canUndo || canSettle, seeInvestors = can(session, "investments.view");
@@ -62,7 +62,7 @@ export default async function PurchaseView({ params, searchParams }: { params: P
           {canLabels && <Keyed k="L" label="print labels"><LinkButton variant="ghost" href={`/products/labels?doc=${p.id}`} title="Barcode labels for what was received, with this purchase's batches">Print labels</LinkButton></Keyed>}
           {can(session, "purchase.update_status") && <PurchaseStatusActions id={p.id} status={p.status} canCancel={can(session, "purchase.delete")} />}
         </>} />
-      <KeyLine keys={[canReceive && ["R", "receive"], canEdit && ["E", "edit"], p.status !== "cancelled" && due > 0.005 && can(session, "purchase.add_payment") && ["F8", "pay"], canReturn && ["B", "send back"], ["P", "print"], canLabels && ["L", "labels"], ["Esc", "back to the list"]]} />
+      <KeyLine keys={[canReceive && ["R", "receive"], canEdit && ["E", "edit"], p.status !== "cancelled" && due > 0.005 && (can(session, "purchase.add_payment") && can(session, "payment.pay_supplier")) && ["F8", "pay"], canReturn && ["B", "send back"], ["P", "print"], canLabels && ["L", "labels"], ["Esc", "back to the list"]]} />
       {justReceived && (p.status === "received" || p.status === "partially_received") && can(session, "product.print_labels") && (
         <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-line bg-sel px-3 py-2 text-[13px]">
           <span>Stock is in. Print barcode labels for what came in? One label per piece received, with this purchase&apos;s batch and expiry.</span>
@@ -107,7 +107,7 @@ export default async function PurchaseView({ params, searchParams }: { params: P
               <dt className="text-ink-soft">Paid</dt><dd className="text-right tabular-nums">{fmt(p.paidTotal, sym)}</dd>
             </dl>
             <div className="flex items-end justify-between border-t border-line bg-zebra px-3 py-2"><span className="text-[12.5px] font-semibold text-ink-soft">{p.status === "cancelled" ? "Cancelled · nothing to pay" : due > 0.005 ? "Still to pay the supplier" : "Fully paid · nothing due"}</span><span className={`text-[22px] font-semibold leading-none tabular-nums ${p.status !== "cancelled" && due > 0.005 ? "text-accent-2" : "text-ink-soft"}`}>{fmt(p.status === "cancelled" ? 0 : Math.max(due, 0), sym)}</span></div>
-            {p.status !== "cancelled" && can(session, "purchase.add_payment") && <div className="p-3"><div className="flex flex-wrap gap-2"><PurchasePaymentForm id={p.id} docNo={p.docNo} supplier={p.supplier?.displayName} supplierId={p.contactId} due={due} methods={o.methods} accounts={o.accounts} sym={sym} />
+            {p.status !== "cancelled" && (can(session, "purchase.add_payment") && can(session, "payment.pay_supplier")) && <div className="p-3"><div className="flex flex-wrap gap-2"><PurchasePaymentForm id={p.id} docNo={p.docNo} supplier={p.supplier?.displayName} supplierId={p.contactId} due={due} methods={o.methods} accounts={o.accounts} sym={sym} />
               {canInvest && !liveDeal && <PayWithInvestorsButton purchaseId={p.id} docNo={p.docNo} total={Number(p.grandTotal)} due={due} methods={o.methods} accounts={o.accounts} sym={sym} />}</div></div>}
           </div>
           {liveDeal && (

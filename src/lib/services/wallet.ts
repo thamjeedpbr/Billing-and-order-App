@@ -17,6 +17,7 @@ import { assertOpenPeriod } from "./period-lock";
 import { logEvent } from "@/lib/db/log";
 import { assertAccountsMine } from "@/lib/auth/locations";
 import { issueAdvanceInvoiceTx, refundAdvancesTx } from "./advance-post";
+import { assertRefundCap } from "./refund-cap";
 
 /**
  * Contact wallet — add funds, withdraw, history. The wallet is not a stored balance: it is the contact's advance
@@ -51,6 +52,7 @@ async function postMove(session: Session, input: z.infer<typeof moveSchema>, kin
     const c = await walletContact(tx, session, input.contactId, input.side);
     const total = input.lines.reduce((a, l) => a.plus(l.amount), new Decimal(0));
     if (kind === "withdraw") {
+      if (input.side === "customer") assertRefundCap(session, total);
       const have = await spendableWallet(tx, c.id, input.side, { lock: true });
       if (total.gt(have.plus(0.005))) {
         const locked = input.side === "customer" ? await walletLocked(tx, c.id) : new Decimal(0);
@@ -99,14 +101,17 @@ export const walletWithdraw = action({ schema: moveSchema, permission: "payment.
 
 async function editMove(session: Session, input: WalletEditInput, kind: "top_up" | "withdraw") {
   assertMayMove(session, input.side, kind);
+  // changing money already recorded is not the counter's call (review H7): a cashier could take 5,000 in, edit it to
+  // 500 before close, and the drawer would still balance. Editing needs payment.update on top of the right to record it.
+  if (!can(session, kind === "top_up" ? "payment.pay_contact_due" : "payment.refund")) throw new AppError("You are not allowed to change this entry");
   const db = await getDb();
   const r = await db.transaction((tx) => editWalletEntryTx(tx, session, input, kind));
   revalidatePath(`/contacts/${input.contactId}`);
   return r;
 }
-/** Correct the latest wallet entry (wallet-post.ts editWalletEntryTx) — same permission as recording it. */
-export const walletEditTopUp = action({ schema: walletEditSchema, permission: "payment.pay_contact_due", run: (input, session) => editMove(session, input, "top_up") });
-export const walletEditWithdraw = action({ schema: walletEditSchema, permission: "payment.refund", run: (input, session) => editMove(session, input, "withdraw") });
+/** Correct the latest wallet entry (wallet-post.ts editWalletEntryTx) — payment.update, plus the right to record it. */
+export const walletEditTopUp = action({ schema: walletEditSchema, permission: "payment.update", run: (input, session) => editMove(session, input, "top_up") });
+export const walletEditWithdraw = action({ schema: walletEditSchema, permission: "payment.update", run: (input, session) => editMove(session, input, "withdraw") });
 
 /** Every wallet movement with a running balance (oldest first) — see customer-balance walletEntries. */
 export async function walletHistory(session: Session, contactId: number, side: WalletSide): Promise<WalletEntry[]> {

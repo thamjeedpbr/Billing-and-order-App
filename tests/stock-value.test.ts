@@ -131,3 +131,16 @@ run("stock value: books = batches, COGS = FIFO cost", () => {
     });
   });
 });
+
+run("stock value: the drift check also compares value (review H10)", () => {
+  it("flags a pair whose batches are worth something else than the ledger says", async () => {
+    await inRollback(async (tx) => {
+      const f = await fixture(tx, "T-val-drift");
+      await receiveStock(tx, { ...f.at(f.L1), type: "purchase", qty: 5, unitCost: 10, ...(await f.doc("purchase", "received")) });
+      await f.expectBalanced();
+      await tx.execute(sql`update stock_layers set unit_cost = 12 where variation_id = ${f.V}`);
+      const bad = await stockDrift(tx, f.bid, [{ variationId: f.V, locationId: f.L1 }]);
+      expect(bad.map((r) => [Number(r.ledger_value), Number(r.layer_value)])).toEqual([[50, 60]]);
+    });
+  });
+});

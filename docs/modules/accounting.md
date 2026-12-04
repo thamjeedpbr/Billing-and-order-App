@@ -109,6 +109,12 @@ Receive / Pay rows can name a chart ledger: capital brought in, a loan taken / r
   - **Older bills** keep the old rule (factor 1), and so do their returns.
 - `tests/accounts.test.ts` checks every step against the ledger: Σ debit = Σ credit, statement closing = GL contact balance, cancel paths, RV numbering and the lock.
 
+## Review fixes (2026-12-04, high findings)
+- **ZATCA advance invoices** (H2): a final `advance` document posts Dr customer, Cr output VAT for its tax; its refund credit note (`sub_type = 'refund'`) reverses that share; a bill that used the advance (`meta.zatcaPrepaid`) reverses the advance's VAT on the bill (Dr output VAT, Cr customer), so the VAT is counted once — when the money came in. Test: `tests/zatca-phase-b2.test.ts`.
+- **Purchases bill what was received** (H1) and **one stock valuation** (H10): modules/purchases.md, modules/inventory.md.
+- **Period lock** now covers payroll and settlement payouts (H5); **refund cap** and **supplier payments** (H4, H6): modules/payments.md, modules/purchases.md.
+- **Capitalised costs** (H8, H9): refurbish parts move as `refurbish_out` (not a stock loss), and a production cost recorded as an expense is `capitalised`, so the FIFO P&L counts each once.
+
 ## Not built yet
 - Custom groups (the group list is fixed).
 - An opening-balance entry grid (opening balances are set on contacts, payment accounts and chart ledgers).

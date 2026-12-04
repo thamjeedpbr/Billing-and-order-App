@@ -2,7 +2,7 @@ import "../src/lib/env/load";
 import { describe, it, expect } from "vitest";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import Decimal from "decimal.js";
 import * as schema from "../src/lib/db/schema";
 import type { Session } from "../src/lib/auth/session";
@@ -104,6 +104,11 @@ run("payroll against the database", () => {
         expect((docOf(ravi.id).meta as { salaryMonth: string }).salaryMonth).toBe("2031-03");
         expect(new Decimal((await staffAdvanceOpen(T, bid, ravi.id))).toFixed(2)).toBe("200.00");
         await expect(updateLineTx(T, session, lineOf(ali.id).id, { units: 20, unpaidDays: 0, overtimeHours: 0, advance: null, notes: null })).rejects.toThrow(/already approved/);
+
+        // books locked past the pay day: the payout is refused (review H5), nothing written
+        await tx.execute(sql`update businesses set books_locked_until = '2031-04-30' where id = ${bid}`);
+        await expect(tx.transaction((x) => payRunTx(x as never, session, { runId: r.id, lineIds: null, paymentMethodId: cash!.id, accountId: null, paidOn: "2031-04-01", referenceNo: null }))).rejects.toThrow(/locked|closed/i);
+        await tx.execute(sql`update businesses set books_locked_until = null where id = ${bid}`);
 
         // pay all in cash: each salary settled on their staff ledger
         const p = await payRunTx(T, session, { runId: r.id, lineIds: null, paymentMethodId: cash!.id, accountId: null, paidOn: "2031-04-01", referenceNo: null });

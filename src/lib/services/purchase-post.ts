@@ -127,6 +127,10 @@ export async function receivePurchaseTx(tx: Tx, session: Session, input: z.infer
   const at = atLocalDate(String(input.receivedAt), session.business!.timeZone);
   await assertOpenPeriod(tx, bid, at);
   let allDone = true, anyReceived = false;
+  const orderedSubtotal = lines.reduce((a, r) => a.plus(new Decimal(r.l.unitPriceInc).mul(r.l.quantityOrdered ?? r.l.quantity)), new Decimal(0));
+  // share of each line's price the bill discount leaves (percentage, or a fixed amount over the ordered value)
+  const billDisc = doc.discountType === "percentage" ? new Decimal(doc.discountValue).div(100) : orderedSubtotal.gt(0) ? new Decimal(doc.discountValue).div(orderedSubtotal) : new Decimal(0);
+  const keep = Decimal.max(new Decimal(1).minus(billDisc), 0);
   for (const row of lines) {
     const l = row.l; const inp = input.lines.find((x) => x.lineId === l.id);
     const already = new Decimal(l.quantityReceived ?? 0); const ordered = new Decimal(l.quantityOrdered ?? l.quantity);
@@ -136,10 +140,12 @@ export async function receivePurchaseTx(tx: Tx, session: Session, input: z.infer
     let expiry = inp?.expiryDate || null;
     if (row.trackExpiry && !expiry && inp?.mfgDate && row.expiryPeriod) { const d = new Date(inp.mfgDate); if (row.expiryPeriodUnit === "months") d.setMonth(d.getMonth() + Number(row.expiryPeriod)); else d.setDate(d.getDate() + Number(row.expiryPeriod)); expiry = d.toISOString().slice(0, 10); }
     if (row.trackExpiry && !expiry) throw new AppError(`Expiry date required for line ${l.lineNo}`, `lines.${l.lineNo}.expiryDate`);
-    const unitCost = inp?.unitCost != null ? new Decimal(inp.unitCost) : new Decimal(l.unitPriceExc);
+    // a bill discount lowers what the goods cost (review H10): the batch carries the price net of its share
+    const unitCost = (inp?.unitCost != null ? new Decimal(inp.unitCost) : new Decimal(l.unitPriceExc)).mul(keep);
     // landed cost share of shipping/other charges by value
+    // (by the ordered value: once a receipt bills only what came in, lineTotal / subtotal follow the received quantities)
     const extra = new Decimal(doc.shippingCharges).plus(doc.otherCharges.reduce((a, c) => a.plus(c.amount), new Decimal(0)));
-    const share = extra.gt(0) && new Decimal(doc.subtotal).gt(0) ? extra.mul(new Decimal(l.lineTotal)).div(doc.subtotal).div(ordered) : new Decimal(0);
+    const share = extra.gt(0) && orderedSubtotal.gt(0) ? extra.mul(l.unitPriceInc).div(orderedSubtotal) : new Decimal(0);
     const total = already.plus(now);
     if (total.gt(ordered.mul(1.5))) throw new AppError(`Line ${l.lineNo}: received more than 150% of ordered`);
     // a non-stock line (custom / service item) is billed but never enters stock, and its placeholder product's prices stay put
@@ -160,13 +166,57 @@ export async function receivePurchaseTx(tx: Tx, session: Session, input: z.infer
   const status = allDone ? "received" : "partially_received";
   const receipts = ((doc.meta.receipts as unknown[]) ?? []).concat([{ at: at.toISOString(), by: session.user.id, lines: input.lines.filter((x) => x.quantity > 0) }]);
   await tx.update(s.documents).set({ status, finalisedAt: allDone ? at : null, meta: { ...doc.meta, receipts }, updatedAt: new Date() }).where(eq(s.documents.id, doc.id));
+  await rebillPurchase(tx, doc.id, "received");
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "purchase", entityId: doc.id, action: allDone ? "received" : "partially_received" });
   return { id: doc.id, status };
 }
 
+/**
+ * A purchase bills what came in (review H1): every line's quantity becomes its received quantity (`quantity_ordered`
+ * keeps the order), and the totals follow — a part-received purchase owes the supplier only for what arrived, and
+ * receiving more than ordered owes for the extra, so the supplier's balance and the ledger match the stock.
+ * `to: "ordered"` (receipt reverted) puts the ordered quantities back. Shipping / other charges stay whole; a fixed
+ * bill discount is shared in proportion to the value billed. Prices and tax per unit never change.
+ */
+export async function rebillPurchase(tx: Tx, id: number, to: "received" | "ordered") {
+  const [doc] = await tx.select().from(s.documents).where(eq(s.documents.id, id));
+  if (!doc) return;
+  const lines = await tx.select().from(s.documentLines).where(eq(s.documentLines.documentId, id));
+  const D = (v: Decimal.Value | null | undefined) => new Decimal(v ?? 0);
+  // lines as they stand: was the bill discount taken off the tax? (documents billed before 2026-10-14: no)
+  const lineTaxNow = lines.reduce((a, l) => a.plus(D(l.quantity).mul(l.unitTax)), new Decimal(0));
+  const reducesTax = !(D(doc.discountAmount).gt(0) && D(doc.taxAmount).gte(lineTaxNow.minus(0.0001)));
+  let changed = false;
+  const billed = lines.map((l) => {
+    const ordered = D(l.quantityOrdered ?? l.quantity);
+    const qty = to === "ordered" ? ordered : D(l.quantityReceived);
+    if (!qty.eq(l.quantity)) changed = true;
+    const rateSum = l.taxBreakup.reduce((a, c) => a + Number(c.rate), 0);
+    const oldQty = D(l.quantity);
+    // per-unit share of each tax component: by its stored amount (the line's own split), else by rate
+    const taxBreakup = l.taxBreakup.map((c) => ({ ...c, amount: (oldQty.gt(0) ? D(c.amount).div(oldQty) : rateSum > 0 ? D(l.unitTax).mul(c.rate).div(rateSum) : new Decimal(0)).mul(qty).toDecimalPlaces(4).toString() }));
+    return { id: l.id, qty, ordered, lineTotal: D(l.unitPriceInc).mul(qty), lineTax: D(l.unitTax).mul(qty), orderedTotal: D(l.unitPriceInc).mul(ordered), taxBreakup };
+  });
+  if (!changed) return;
+  const subtotal = billed.reduce((a, l) => a.plus(l.lineTotal), new Decimal(0));
+  const orderedSubtotal = billed.reduce((a, l) => a.plus(l.orderedTotal), new Decimal(0));
+  const fixed = doc.discountType !== "percentage";
+  const discount = fixed ? (orderedSubtotal.gt(0) ? D(doc.discountValue).mul(subtotal).div(orderedSubtotal) : new Decimal(0)) : D(doc.discountValue);
+  const totals = computeTotals(billed.map((l) => ({ lineTotal: l.lineTotal.toString(), lineTax: l.lineTax.toString(), taxBreakup: l.taxBreakup })) as never,
+    { discountType: doc.discountType as "fixed" | "percentage" | null, discountValue: discount.toString(), shippingCharges: doc.shippingCharges, otherCharges: doc.otherCharges, discountReducesTax: reducesTax });
+  for (const l of billed) await tx.update(s.documentLines).set({ quantity: l.qty.toString(), quantityOrdered: l.ordered.toString(), lineTotal: l.lineTotal.toDecimalPlaces(4).toString(), taxBreakup: l.taxBreakup }).where(eq(s.documentLines.id, l.id));
+  await tx.update(s.documents).set({ ...totals, discountValue: fixed ? doc.discountValue : totals.discountValue, updatedAt: new Date() }).where(eq(s.documents.id, id));
+  await refreshPaid(tx, id);
+}
+
 /** One payment against the (row-locked) purchase; `doc` is re-read by the caller between lines so `due` stays true. */
-export async function payPurchaseTx(tx: Tx, session: Session, id: number, line: PayLine & { paidAt: string; note: string | null; registerId?: number | null }) {
+export async function payPurchaseTx(tx: Tx, session: Session, id: number, line: PayLine & { paidAt: string; note: string | null; registerId?: number | null },
+  /** `counterBuy`: buying a used device from a walk-in seller (used-devices.ts, its own permissions) — not paying a supplier. */
+  opts: { counterBuy?: boolean } = {}) {
   const bid = session.business!.id;
+  // Money out to a supplier needs both the purchase right and payment.pay_supplier (review H4): a store keeper who
+  // can raise a purchase (and add the supplier) must not also be able to pay it.
+  if (!opts.counterBuy && !(can(session, "purchase.add_payment") && can(session, "payment.pay_supplier"))) throw new AppError("You are not allowed to pay suppliers");
   const doc = (await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "purchase"))).for("update"))[0];
   if (!doc || !inMyLocations(session, doc.locationId)) throw new AppError("Purchase not found");
   if (doc.status === "cancelled") throw new AppError("Cancelled purchase");

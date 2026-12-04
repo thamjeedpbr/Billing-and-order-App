@@ -98,7 +98,7 @@ export const payPurchaseWithInvestors = action({
   schema: dealSchema, permission: "investments.invest",
   run: async (input, session) => {
     // it pays the supplier too: the purchase payment right is needed as well
-    if (!can(session, "purchase.add_payment")) throw new ForbiddenError("purchase.add_payment");
+    if (!(can(session, "purchase.add_payment") && can(session, "payment.pay_supplier"))) throw new ForbiddenError("purchase.add_payment");
     const db = await getDb();
     const r = await db.transaction((tx) => payWithInvestorsTx(tx, session, input));
     refreshDeal(input.purchaseId, input.stakes.map((x) => x.investorId));

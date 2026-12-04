@@ -22,6 +22,8 @@ import { calendars, attendancePay } from "./attendance";
 import { payFigures } from "@/lib/attendance-calc";
 import { deductionContext } from "./deductions";
 import type { Tx } from "./stock";
+import { atLocalDate } from "@/lib/dates";
+import { assertOpenPeriod } from "./period-lock";
 
 /**
  * docs/32 §5 + §7 — Staff & HR, phase H2: what each person is paid (effective-dated pay rows, fixed extras and
@@ -544,7 +546,9 @@ export async function payRunTx(tx: Tx, session: Session, input: PayRunInput) {
     .from(s.payrollLines).innerJoin(s.documents, eq(s.documents.id, s.payrollLines.expenseDocumentId))
     .where(and(eq(s.payrollLines.runId, run.id), isNull(s.payrollLines.cancelledAt), eq(s.documents.status, "final"), input.lineIds ? inArray(s.payrollLines.id, input.lineIds) : undefined))
     .for("update", { of: s.documents });
-  const at = new Date(`${input.paidOn}T12:00:00Z`);
+  // the business's own day, and never into a locked period (review H5)
+  const at = atLocalDate(input.paidOn, session.business!.timeZone);
+  await assertOpenPeriod(tx, bid, at);
   let paid = 0, total = new Decimal(0);
   for (const l of lines) {
     const due = new Decimal(l.due).toDecimalPlaces(2);

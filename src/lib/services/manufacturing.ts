@@ -781,6 +781,9 @@ export const saveProduction = action({
           });
           costExpenseNo = exp.docNo;
           await tx.execute(sql`update documents set meta = coalesce(meta, '{}'::jsonb) || ${JSON.stringify({ costExpenseId: exp.id, costExpenseNo: exp.docNo })}::jsonb where id = ${docId!}`);
+          // the overhead is in the output's batch cost, so it reaches the FIFO P&L as cost of goods when sold: the
+          // expense is marked capitalised so that report doesn't count it a second time (review H9; reports/profit.ts)
+          await tx.execute(sql`update documents set meta = coalesce(meta, '{}'::jsonb) || '{"capitalised": true}'::jsonb where id = ${exp.id}`);
         }
       }
 

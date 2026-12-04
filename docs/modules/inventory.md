@@ -195,6 +195,8 @@ reverseDocument(tx, documentId) -> opposite movements, restore layers' qty_remai
 recomputeLevels(businessId) -> nightly; logs drift
 ```
 
+**One valuation** (review H10, `services/stock-value.ts`): the books, the P&L, the stock reports and the dashboard all read Σ `stock_movements.quantity × unit_cost`; the nightly `stock_drift_check` (and STOCK_SELF_CHECK in tests) now also flags any pair whose open batches are worth something else (more than 0.05 apart; oversold pairs skipped).
+
 **Value invariant** — per variation + location, Σ `stock_movements.quantity × unit_cost` (the books' closing stock, gl.ts / reports/profit.ts) = Σ `stock_layers.qty_remaining × unit_cost` (the stock report, dashboard). Two paths keep it:
 - **Overselling then receiving** — a sale past zero is issued at the last known cost with no batch. When a receipt (or a return / cancel) covers that backlog, `absorbBacklog` allocates the batch to the oversold sale lines themselves, newest first, and, where the line's cost differs from the batch cost, writes a pair on that line of its own type (+qty @ old cost, −qty @ batch cost, dated the receipt). COGS and the books move to the batch cost in the receipt's period; a later return or cancel of that sale hands the units back to that batch at that cost. Backlog with no oversold line found (history from before 2026-12) stays pinned to the receipt line, as before.
 - **Batch cost changes** — `addCostToLayer` (refurbish cost) and `adjustLayerCost` (cost correction) write a `revaluation` pair on the batch's source line: −qty_remaining @ old cost, +qty_remaining @ new cost, net quantity 0, shown as "Cost change" in stock history. It is not a sale, opening stock or a loss, so it only moves the stock value.

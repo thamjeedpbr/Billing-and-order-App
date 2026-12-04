@@ -18,6 +18,7 @@ import { assertAccountsMine } from "@/lib/auth/locations";
 import { walletLocked } from "./customer-balance";
 import { zatcaPhase2On } from "./zatca";
 import { issueAdvanceInvoiceTx, refundAdvancesTx } from "./advance-post";
+import { assertRefundCap } from "./refund-cap";
 
 /**
  * Settling a contact's dues — the posting itself, kept out of the "use server" action file so it is not reachable
@@ -157,6 +158,7 @@ export type RefundInput = z.infer<typeof refundSchema>;
  */
 export async function refundContactTx(tx: Tx, session: Session, input: RefundInput) {
   const bid = session.business!.id;
+  if (input.side === "customer") assertRefundCap(session, input.amount);
   // lock the contact first (as walletContact does): two refunds at once must not both pass the "held" check below
   const [c] = await tx.select().from(s.contacts).where(and(eq(s.contacts.id, input.contactId), eq(s.contacts.businessId, bid))).for("update");
   if (!c) throw new AppError("Contact not found");

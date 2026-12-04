@@ -17,7 +17,7 @@ import { createPurchaseReturnTx, purchaseReturnSchema } from "./return-post";
 import { parseSerialList } from "@/lib/serials";
 import { variationPickQuery } from "./variation-pick";
 import { resolveLineScan, type LineScan } from "./line-scan";
-import { assertSupplierBill, buildPurchase, createPurchaseTx, headerSchema, inMyLocations, payPurchaseTx, receivePurchaseTx, receiveSchema, type SavedPurchase } from "./purchase-post";
+import { assertSupplierBill, buildPurchase, createPurchaseTx, headerSchema, inMyLocations, payPurchaseTx, rebillPurchase, receivePurchaseTx, receiveSchema, type SavedPurchase } from "./purchase-post";
 import { logEvent } from "@/lib/db/log";
 import { spendWalletOnOpenBillsTx } from "./wallet-settle";
 
@@ -59,11 +59,11 @@ export const createPurchase = action({
   schema: headerSchema.extend(payOnSave), permission: "purchase.create",
   run: async ({ payAmount, paymentMethodId, payAccountId, payReferenceNo, invest, ...input }, session): Promise<SavedPurchase> => {
     if (input.receiveNow && !can(session, "purchase.receive")) throw new AppError("You are not allowed to bring stock in. Choose \"Not yet, it is coming\" and ask someone who can receive it.");
-    if (payAmount > 0 && !can(session, "purchase.add_payment")) throw new AppError("You are not allowed to pay suppliers. Choose Pay later.");
+    if (payAmount > 0 && !(can(session, "purchase.add_payment") && can(session, "payment.pay_supplier"))) throw new AppError("You are not allowed to pay suppliers. Choose Pay later.");
     if (payAmount > 0 && !paymentMethodId) throw new AppError("Pick how it was paid", "paymentMethodId");
     if (invest) {
       // the module, the investments right and paying suppliers (the deal pays the supplier) — the same rule as on a saved purchase
-      if (!can(session, "investments.invest") || !can(session, "purchase.add_payment")) throw new AppError("You are not allowed to pay with investors' money. Choose another way of paying.");
+      if (!can(session, "investments.invest") || !(can(session, "purchase.add_payment") && can(session, "payment.pay_supplier"))) throw new AppError("You are not allowed to pay with investors' money. Choose another way of paying.");
       if (payAmount > 0) throw new AppError("Pay either with investors' money or now — the rest of an investors' payment is set in the same step.");
     }
     const db = await getDb();
@@ -144,6 +144,7 @@ export const changePurchaseStatus = action({
         if (!can(session, "purchase.revert_receipt")) throw new AppError("You need permission: purchase.revert_receipt");
         await reverseDocumentStock(tx, id, { businessId: bid, createdBy: session.user.id });
         await tx.update(s.documentLines).set({ quantityReceived: null }).where(eq(s.documentLines.documentId, id));
+        await rebillPurchase(tx, id, "ordered"); // back to the ordered quantities and totals (H1)
       }
       if (to === "cancelled" && new Decimal(doc.paidTotal).gt(0)) throw new AppError("Remove the payments before cancelling");
       await tx.update(s.documents).set({ status: to, finalisedAt: null, cancelledAt: to === "cancelled" ? new Date() : null, cancelledReason: reason, meta: { ...doc.meta, receipts: [] }, updatedAt: new Date() }).where(eq(s.documents.id, id));
@@ -214,7 +215,7 @@ export const payOpenPurchasesFromWallet = action({
 /** A supplier's wallet (money we paid them ahead) for the pay sheet. */
 export async function supplierWallet(contactId: number): Promise<string> {
   const session = await getSession();
-  if (!session?.business || !(can(session, "purchase.add_payment") || can(session, "purchase.create"))) return "0";
+  if (!session?.business || !((can(session, "purchase.add_payment") && can(session, "payment.pay_supplier")) || can(session, "purchase.create"))) return "0";
   const db = await getDb();
   const [c] = await db.select({ id: s.contacts.id }).from(s.contacts).where(and(eq(s.contacts.id, Number(contactId)), eq(s.contacts.businessId, session.business.id)));
   if (!c) return "0";

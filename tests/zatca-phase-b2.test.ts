@@ -12,6 +12,7 @@ import { settleContactSplitTx, splitSchema } from "../src/lib/services/wallet-se
 import { cancelMoneyVoucherTx } from "../src/lib/services/money-post";
 import { advancesLeft, issueAdvanceInvoiceTx, refundAdvancesTx } from "../src/lib/services/advance-post";
 import { seedTaxPreset } from "../src/lib/services/seed-defaults";
+import { glSql } from "../src/lib/services/gl";
 import { seal } from "../src/lib/db/secret-box";
 import { countryByCode } from "../src/lib/countries";
 import { newPrivateKey, keyToHex } from "../src/lib/zatca/csr";
@@ -102,6 +103,12 @@ run("ZATCA Phase B2 advance invoices", () => {
         const [sm] = await tx.execute<{ meta: { zatcaPrepaid?: Array<{ id: string; taxable: string; tax: string }> } }>(sql`select meta from documents where id = ${S}`);
         expect(sm!.meta.zatcaPrepaid).toEqual([{ id: r1.advanceDocNo, taxable: "100.00", tax: "15.00", rate: "15.0000", cat: "S" }]);
         expect((await advancesLeft(tx as never, bid, C)).map((a) => a.left.toFixed(2))).toEqual(["115.00"]);
+        // the ledger (H2): the advance invoice books its VAT as output tax; the bill's prepaid VAT reverses it, so it is not counted twice
+        const glBy = async (srcId: number, note: string) => Object.fromEntries((await tx.execute<{ k: string; v: string }>(sql`
+          select case when g.key like 'tax:out:%' then 'tax' when g.key like 'contact:%' then 'contact' else g.key end k, sum(g.amt)::numeric(18,2)::text v
+            from ${glSql(bid)} g where g.src_id = ${srcId} and g.note = ${note} group by 1`)).map((r) => [r.k, r.v]));
+        expect(await glBy(adv.id, "advance")).toEqual({ tax: "-30.00", contact: "30.00" });
+        expect(await glBy(S, "advance used")).toEqual({ tax: "15.00", contact: "-15.00" });
 
         // 3. 50 given back out of the wallet: a credit note (381) against the advance invoice, 50 incl. 6.52 VAT (stored to 4 places)
         const back = await sp((t) => refundAdvancesTx(t, session, C, 50, "Party smaller"));
@@ -133,6 +140,12 @@ run("ZATCA Phase B2 advance invoices", () => {
         const off = { ...session, business: { ...session.business!, settings: { ...(session.business!.settings as object), zatca: { ...zatca, phase2: false } } } } as Session;
         const r3 = await receive(40, off);
         expect([r3.unallocated, r3.advanceDocNo]).toEqual(["40.00", null]);
+        // the credit notes reverse their share of the advance VAT; the whole ledger still nets to zero
+        const [cnTax] = await tx.execute<{ v: string }>(sql`select coalesce(sum(g.amt), 0)::numeric(18,2)::text v from ${glSql(bid)} g
+          where g.note = 'advance' and g.key like 'tax:out:%' and g.src_id in (select id from documents where business_id = ${bid} and type = 'advance' and sub_type = 'refund')`);
+        expect(Number(cnTax!.v)).toBeGreaterThan(0);
+        const [net] = await tx.execute<{ v: string }>(sql`select coalesce(sum(g.amt), 0)::numeric(18,2)::text v from ${glSql(bid)} g`);
+        expect(net!.v).toBe("0.00");
         throw ROLLBACK;
       });
     } catch (e) {

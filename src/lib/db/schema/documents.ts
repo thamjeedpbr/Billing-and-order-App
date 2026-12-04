@@ -144,7 +144,7 @@ export const stockMovements = pgTable("stock_movements", {
   locationId: fk("location_id").notNull().references(() => locations.id),
   variationId: fk("variation_id").notNull().references(() => variations.id),
   productId: fk("product_id").notNull().references(() => products.id),
-  type: text("type").notNull(),            // purchase | purchase_return | sale | sale_return | adjustment_in | adjustment_out | transfer_in | transfer_out | opening | production_in | production_out
+  type: text("type").notNull(),            // purchase | purchase_return | sale | sale_return | adjustment_in | adjustment_out | transfer_in | transfer_out | opening | production_in | production_out | revaluation | refurbish_out
   quantity: numeric("quantity", qty).notNull(),   // +in / -out, base unit
   unitCost: numeric("unit_cost", money),
   documentId: fk("document_id").references(() => documents.id),
