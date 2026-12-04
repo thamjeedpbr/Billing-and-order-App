@@ -34,7 +34,7 @@ export async function statementPdf(st: StatementPdfData): Promise<Blob> {
   // ---- heading: business, address lines, report title (centred)
   pdf.setTextColor(0, 0, 0); pdf.setFont("helvetica", "bold").setFontSize(10.5);
   for (const l of [st.business.name.toUpperCase(), ...(st.business.address ?? "").split(",").map((x) => x.trim()).filter(Boolean).slice(0, 4)]) { pdf.text(l, W / 2, y, { align: "center" }); y += 5.4; }
-  if (st.business.taxNumber) { pdf.setFont("helvetica", "normal").setFontSize(9); pdf.text(`${st.business.taxLabel ?? "GSTIN"} : ${st.business.taxNumber}`, W / 2, y, { align: "center" }); y += 5.4; }
+  if (st.business.taxNumber) { pdf.setFont("helvetica", "normal").setFontSize(9); pdf.text(`${st.business.taxLabel || "Tax no."} : ${st.business.taxNumber}`, W / 2, y, { align: "center" }); y += 5.4; }
   y += 5; pdf.setFont("helvetica", "bold").setFontSize(10.5);
   const today = new Date(); const toIso = st.to ?? `${today.getFullYear()}-${p2(today.getMonth() + 1)}-${p2(today.getDate())}`;
   for (const l of pdf.splitTextToSize(`Ledger Report   ${st.contact.name.toUpperCase()}   ${st.from ? `From : ${titleDate(st.from)}  ` : "Up "}To : ${titleDate(toIso)}`, TW) as string[]) { pdf.text(l, W / 2, y, { align: "center" }); y += 5.4; }

@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>UAE e-invoicing — mock-up (proposal, docs/37)</title>
+<style>
+:root{--chrome:#0B3D91;--money:#1A5FE0;--money-soft:#E8F0FD;--stop:#C62828;--stop-soft:#FBEAEA;--ink:#121C2E;--soft:#5A6B85;--floor:#EEF3FA;--paper:#fff;--rule:#D5DEEA;--rule-soft:#E6ECF5;--well:#F4F7FC}
+*{box-sizing:border-box}body{margin:0;font:13px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;color:var(--ink);background:var(--floor)}
+.top{background:var(--chrome);color:#fff;height:44px;display:flex;align-items:center;gap:18px;padding:0 14px;font-weight:600}.top span{opacity:.75;font-weight:400}
+.wrap{padding:12px 16px;max-width:1360px;margin:0 auto}
+h1{font-size:18px;margin:4px 0 2px}.sub{color:var(--soft);margin-bottom:10px}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--rule);margin-bottom:12px}.tabs a{padding:8px 14px;color:var(--soft);text-decoration:none;border-bottom:2px solid transparent}.tabs a.on{color:var(--money);border-color:var(--money);font-weight:600}
+.card{background:var(--paper);border:1px solid var(--rule);border-radius:8px;padding:12px;margin-bottom:12px}
+.card h2{font-size:14px;margin:0 0 8px;display:flex;align-items:center;gap:8px}.card h2 .r{margin-left:auto;display:flex;gap:6px}
+.alert{background:var(--stop-soft);border:1px solid #F0C9C9;color:#7A1A1A;border-radius:8px;padding:10px 12px;margin-bottom:12px}.alert b{color:var(--stop)}.alert ul{margin:6px 0 0 18px;padding:0}.alert li{margin:2px 0}.alert a{color:var(--money)}
+.ok{background:var(--money-soft);border:1px solid #C9DAF7;color:var(--chrome);border-radius:8px;padding:10px 12px;margin-bottom:12px}
+.tiles{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-bottom:12px}
+.tile{background:var(--paper);border:1px solid var(--rule);border-radius:8px;padding:10px}.tile .n{font-size:22px;font-weight:700}.tile .l{color:var(--soft);font-size:12px}.tile.red .n{color:var(--stop)}.tile.blue .n{color:var(--money)}
+.seg{display:inline-flex;border:1px solid var(--rule);border-radius:6px;overflow:hidden}.seg b,.seg span{padding:4px 10px;font-size:12px}.seg b{background:var(--money);color:#fff}
+table{width:100%;border-collapse:collapse}th{text-align:left;font-weight:500;color:var(--soft);font-size:12px;padding:6px;border-bottom:1px solid var(--rule);background:var(--well)}td{padding:6px;border-bottom:1px solid var(--rule-soft);vertical-align:top}td.r,th.r{text-align:right}
+.pill{display:inline-block;border-radius:999px;padding:1px 9px;font-size:11.5px;font-weight:600;white-space:nowrap}.p-ok{background:var(--money);color:#fff}.p-wait{background:var(--money-soft);color:var(--chrome)}.p-bad{background:var(--stop);color:#fff}.p-warn{background:#fff;color:var(--stop);border:1px solid var(--stop)}.p-off{background:var(--well);color:var(--soft);border:1px solid var(--rule)}
+.btn{display:inline-block;height:30px;line-height:28px;padding:0 10px;border:1px solid var(--rule);border-radius:6px;background:#fff;color:var(--ink);font-size:12px;white-space:nowrap}.btn.pri{background:var(--money);border-color:var(--money);color:#fff}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;background:var(--money)}.dot.bad{background:var(--stop)}.dot.off{background:#AAB6C8}
+.muted{color:var(--soft);font-size:11.5px}.small{font-size:11.5px}
+.bar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px}.search{height:32px;border:1px solid var(--rule);border-radius:6px;padding:0 10px;width:260px}
+.chip{padding:4px 10px;border:1px solid var(--rule);border-radius:999px;font-size:12px;background:#fff}.chip.on{background:var(--money);color:#fff;border-color:var(--money)}
+.split{display:grid;grid-template-columns:1fr 360px;gap:12px}
+.panel{background:#fff;border:1px solid var(--rule);border-radius:8px;padding:12px}.panel h3{margin:0 0 6px;font-size:14px}.kv{display:grid;grid-template-columns:120px 1fr;gap:4px 8px;font-size:12px;margin:8px 0}.kv div:nth-child(odd){color:var(--soft)}
+.msg{border-left:3px solid var(--stop);background:var(--stop-soft);padding:6px 8px;margin:6px 0;font-size:12px}.msg b{display:block}.fix{border-left:3px solid var(--money);background:var(--money-soft);padding:6px 8px;margin:6px 0;font-size:12px}
+.label{font-size:11px;font-weight:700;color:var(--chrome);background:#FFF6D6;border:1px dashed #C9A400;border-radius:4px;padding:1px 6px;margin-left:6px}
+.steps{list-style:none;margin:0;padding:0}.steps li{display:grid;grid-template-columns:28px 1fr auto;gap:8px;align-items:start;padding:10px 0;border-bottom:1px solid var(--rule-soft)}
+.num{width:24px;height:24px;border-radius:50%;background:var(--money);color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;font-size:12px}.num.todo{background:#fff;color:var(--money);border:2px solid var(--money)}
+.providers{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:8px 0}
+.prov{border:1px solid var(--rule);border-radius:8px;padding:10px;background:#fff}.prov.on{border:2px solid var(--money);background:var(--money-soft)}.prov b{display:block;margin-bottom:2px}
+.field{display:flex;flex-direction:column;gap:3px;margin:6px 0}.field label{font-size:12px;color:var(--soft)}.field input,.field select{height:32px;border:1px solid var(--rule);border-radius:6px;padding:0 8px;font:inherit}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.timeline{list-style:none;margin:6px 0;padding:0 0 0 14px;border-left:2px solid var(--rule)}.timeline li{position:relative;margin:0 0 8px;font-size:12px}.timeline li:before{content:"";position:absolute;left:-20px;top:3px;width:10px;height:10px;border-radius:50%;background:var(--money)}.timeline li.todo:before{background:#fff;border:2px solid var(--rule)}.timeline li.bad:before{background:var(--stop)}
+section{margin-bottom:28px}
+.note{font-size:12px;color:var(--soft);border-top:1px dashed var(--rule);margin-top:8px;padding-top:6px}
+</style></head><body>
+<div class="top">Quikpair ERP <span>Sales · Purchases · Stock · Reports · Settings</span></div>
+<div class="wrap">
+<p class="muted">Proposal only (docs/37-uae-einvoicing-plan.md). Settings › UAE e-invoicing replaces the "Your ASP" form on Settings › UAE VAT. Four tabs, the same shape as the ZATCA screen.</p>
+
+<h1>UAE e-invoicing</h1>
+<div class="sub">B2B and government bills sent through your service provider over Peppol, and supplier bills received the same way.</div>
+<div class="tabs"><a class="on">Monitor</a><a>Sent bills</a><a>Received bills</a><a>Provider &amp; setup</a></div>
+
+<!-- ================= TAB 1: MONITOR ================= -->
+<section>
+<div class="alert"><b>3 things need attention</b>
+<ul>
+<li><b>2 bills refused</b> by your provider (INV-1042, INV-1047) — buyer TRN missing / wrong. They are not e-invoices yet. <a>See why</a></li>
+<li><b>4 customers with a TRN are not on Peppol yet</b>. Bills to them are kept and retried daily; after 10 business days you are asked whether to send them to the FTA-only address (see docs/37 question 8). <a>See customers</a></li>
+<li><b>1 bill waiting 3 days</b> — the rules give 14 business days from the sale; 9 left. <a>Send now</a></li>
+</ul></div>
+<div class="ok"><b>Go-live:</b> your business is in the "below AED 50M" group — appoint a provider by <b>31 Mar 2027</b>, e-invoicing mandatory from <b>1 Jul 2027</b>. You are on the <b>test (sandbox)</b> connection. <a style="color:var(--money)">Switch to live</a></div>
+
+<div class="bar"><div class="seg"><b>Today</b><span>Yesterday</span><span>This month</span><span>Custom</span></div><span class="muted">Updated 10:12 · refreshes every minute</span></div>
+<div class="tiles">
+ <div class="tile blue"><div class="n">58</div><div class="l">B2B / B2G bills<br><span class="muted">52 invoices · 6 credit notes</span></div></div>
+ <div class="tile blue"><div class="n">53</div><div class="l">Delivered to buyer<br><span class="muted">51 reported to FTA</span></div></div>
+ <div class="tile"><div class="n">3</div><div class="l">Waiting to send<br><span class="muted">oldest 3 days</span></div></div>
+ <div class="tile red"><div class="n">2</div><div class="l">Refused</div></div>
+ <div class="tile"><div class="n">412</div><div class="l">Shop sales (B2C)<br><span class="muted">no e-invoice needed yet</span></div></div>
+ <div class="tile blue"><div class="n">9</div><div class="l">Received from suppliers<br><span class="muted">4 not booked</span></div></div>
+</div>
+
+<div class="card"><h2>Connection <span class="r"><span class="btn">Test connection</span><span class="btn">Send all waiting</span></span></h2>
+<table><thead><tr><th>Provider</th><th>Mode</th><th>Peppol ID</th><th>Connection</th><th class="r">Sent today</th><th class="r">Answer time</th><th class="r">Waiting</th><th>Last check</th></tr></thead><tbody>
+<tr><td><b>A-Cube</b><div class="muted">via the A-Cube adapter</div></td><td><span class="pill p-wait">Test</span></td><td>0235:1001234567<div class="muted">registered 02 Dec 2026</div></td><td><span class="dot"></span>Working<div class="muted">last delivered 4 min ago</div></td><td class="r">58</td><td class="r">1.4 s</td><td class="r">3</td><td class="small">10:11 · inbound polled</td></tr>
+</tbody></table></div>
+
+<div class="card"><h2>Common problems this month</h2>
+<table><thead><tr><th>Provider says</th><th class="r">Bills</th><th>What it means / what to do</th></tr></thead><tbody>
+<tr><td>Buyer endpoint not found (0235:100987…)</td><td class="r">4</td><td>The customer is not on Peppol yet. Nothing to fix on the bill — it is sent when they join. Tell them to appoint a provider.</td></tr>
+<tr><td>Buyer TIN / TRN invalid</td><td class="r">2</td><td>The customer's TRN is wrong. Fix it on the customer, make a credit note for the bill and bill again.</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ================= TAB 2: SENT BILLS ================= -->
+<h1 style="margin-top:30px">Sent bills <span class="label">tab 2</span></h1>
+<div class="tabs"><a>Monitor</a><a class="on">Sent bills</a><a>Received bills</a><a>Provider &amp; setup</a></div>
+<section class="split">
+<div>
+<div class="bar"><input class="search" placeholder="Bill no., customer, TRN"><div class="seg"><span>Today</span><b>This week</b><span>Month</span><span>Custom</span></div><span class="muted">Shop: all · Invoice / credit note: all</span><span class="btn" style="margin-left:auto">Export CSV</span><span class="btn">Download XML (ZIP)</span></div>
+<div class="bar"><span class="chip on">All 58</span><span class="chip">Waiting 3</span><span class="chip">Delivered 53</span><span class="chip">Refused 2</span><span class="chip">Buyer not on Peppol 4</span><span class="chip">Not sent 0</span></div>
+<table><thead><tr><th>Bill</th><th>Date</th><th>Customer</th><th class="r">Total (AED)</th><th>Type</th><th>Status</th><th>Provider's ref.</th></tr></thead><tbody>
+<tr style="background:var(--money-soft)"><td><b>INV-1047</b></td><td>04 Dec 09:40</td><td>Gulf Traders LLC<div class="muted">TRN 100987654300003</div></td><td class="r">12,600.00</td><td>Invoice</td><td><span class="pill p-bad">Refused</span></td><td class="small">AC-77F3…</td></tr>
+<tr><td>INV-1046</td><td>04 Dec 09:12</td><td>Al Noor Contracting</td><td class="r">3,150.00</td><td>Invoice</td><td><span class="pill p-ok">Delivered</span> <span class="muted">FTA ✓</span></td><td class="small">AC-77E1…</td></tr>
+<tr><td>CN-0012</td><td>04 Dec 08:55</td><td>Al Noor Contracting</td><td class="r">−420.00</td><td>Credit note</td><td><span class="pill p-wait">Sent</span></td><td class="small">AC-77D9…</td></tr>
+<tr><td>INV-1045</td><td>03 Dec 17:02</td><td>Ministry of Example (B2G)</td><td class="r">48,300.00</td><td>Invoice</td><td><span class="pill p-wait">Waiting</span> <span class="muted">buyer not on Peppol</span></td><td class="small">—</td></tr>
+</tbody></table>
+</div>
+<div class="panel"><h3>INV-1047 · Gulf Traders LLC</h3>
+<div class="kv"><div>Total</div><div>AED 12,600.00 (VAT 600.00)</div><div>Buyer Peppol ID</div><div>0235:1009876543</div><div>Kind</div><div>Tax invoice · flags 00000000</div><div>Provider</div><div>A-Cube (test)</div></div>
+<ul class="timeline"><li>Bill saved 09:40 — PINT AE file made</li><li>Sent to A-Cube 09:40 (ref AC-77F3…)</li><li class="bad">Refused by A-Cube 09:41</li><li class="todo">Delivered to buyer's provider</li><li class="todo">Reported to FTA</li></ul>
+<div class="msg"><b>IBR-AE-… Buyer tax identifier is not valid</b>The TRN on the bill (100987654300003) failed the check.</div>
+<div class="fix"><b>What to do</b>1. Fix the TRN on the customer. 2. <b>Send again</b> builds the file again from the corrected details (nothing reached the buyer, so the same bill number is used).</div>
+<div class="bar"><span class="btn pri">Send again</span><span class="btn">Open bill</span><span class="btn">Download XML</span><span class="btn">History (3)</span></div>
+<div class="note">Once a bill is <b>delivered</b> it can't be edited or cancelled — a credit note corrects it.</div>
+</div>
+</section>
+
+<!-- ================= TAB 3: RECEIVED BILLS ================= -->
+<h1 style="margin-top:30px">Received bills <span class="label">tab 3</span></h1>
+<div class="tabs"><a>Monitor</a><a>Sent bills</a><a class="on">Received bills</a><a>Provider &amp; setup</a></div>
+<section class="split">
+<div>
+<div class="bar"><input class="search" placeholder="Supplier, bill no., TRN"><span class="chip on">New 4</span><span class="chip">Booked 5</span><span class="chip">Disputed 0</span><span class="btn" style="margin-left:auto">Check for new now</span></div>
+<table><thead><tr><th>Received</th><th>Supplier</th><th>Their bill</th><th class="r">Total (AED)</th><th>Matches</th><th>Status</th></tr></thead><tbody>
+<tr style="background:var(--money-soft)"><td>04 Dec 08:02</td><td><b>Emirates Packaging LLC</b><div class="muted">TRN 100555444300003 · supplier found</div></td><td>EP-22091</td><td class="r">5,250.00</td><td class="small">PO-0331 (3 of 3 lines)</td><td><span class="pill p-wait">New</span></td></tr>
+<tr><td>03 Dec 15:20</td><td>Desert Fresh Foods<div class="muted">new supplier</div></td><td>DF/2026/918</td><td class="r">1,890.00</td><td class="small">—</td><td><span class="pill p-wait">New</span></td></tr>
+<tr><td>02 Dec 11:47</td><td>Emirates Packaging LLC</td><td>EP-22077</td><td class="r">2,100.00</td><td class="small">PO-0322</td><td><span class="pill p-ok">Booked</span> <span class="muted">PUR-0418</span></td></tr>
+</tbody></table>
+</div>
+<div class="panel"><h3>EP-22091 · Emirates Packaging LLC</h3>
+<div class="kv"><div>Total</div><div>AED 5,250.00 (VAT 250.00)</div><div>Due</div><div>03 Jan 2027</div><div>Matches</div><div>PO-0331 — quantities and prices agree</div></div>
+<table><thead><tr><th>Item (theirs)</th><th class="r">Qty</th><th class="r">Price</th><th>Our product</th></tr></thead><tbody>
+<tr><td>Carton 40×30</td><td class="r">500</td><td class="r">4.00</td><td>Carton box L ✓</td></tr>
+<tr><td>Tape 48mm</td><td class="r">100</td><td class="r">6.50</td><td>Packing tape ✓</td></tr>
+<tr><td>Delivery</td><td class="r">1</td><td class="r">400.00</td><td class="muted">expense: Freight</td></tr></tbody></table>
+<div class="bar" style="margin-top:8px"><span class="btn pri">Make purchase</span><span class="btn">Dispute</span><span class="btn">View PDF</span><span class="btn">XML</span></div>
+<div class="note">"Make purchase" opens the purchase editor filled in — nothing is booked or stocked until you save it.</div>
+</div>
+</section>
+
+<!-- ================= TAB 4: PROVIDER & SETUP ================= -->
+<h1 style="margin-top:30px">Provider &amp; setup <span class="label">tab 4</span></h1>
+<div class="tabs"><a>Monitor</a><a>Sent bills</a><a>Received bills</a><a class="on">Provider &amp; setup</a></div>
+<section>
+<div class="card"><h2>Get ready in 5 steps</h2>
+<ol class="steps">
+<li><span class="num">1</span><div><b>Your TRN and group</b><div class="muted">TRN 100123456700003 · Peppol ID will be <b>0235:1001234567</b> · revenue below AED 50M → live 1 Jul 2027</div></div><span class="btn">Edit</span></li>
+<li><span class="num">2</span><div><b>Choose your provider</b><div class="muted">You sign a contract with an accredited service provider. Pick the one you chose:</div>
+ <div class="providers">
+  <div class="prov on"><b>A-Cube</b><span class="muted">Built-in · sends your PINT AE file, tracks, receives</span></div>
+  <div class="prov"><b>Qvalia</b><span class="muted">Built-in · sends, tracks, receives</span></div>
+  <div class="prov"><b>Test provider</b><span class="muted">Practice only — nothing leaves the app</span></div>
+  <div class="prov"><b>Other provider</b><span class="muted">From the Ministry's list (91) — set up by hand from their API guide</span></div>
+ </div></div><span></span></li>
+<li><span class="num">3</span><div><b>Connect</b>
+ <div class="grid2">
+  <div class="field"><label>Connection</label><select><option>Test (sandbox)</option><option>Live</option></select></div>
+  <div class="field"><label>Client ID</label><input value="qp-biz-5-test"></div>
+  <div class="field"><label>Client secret</label><input type="password" value="••••••••••"></div>
+  <div class="field"><label>Account / tenant ID (from the provider)</label><input value="acc_29F1"></div>
+ </div>
+ <div class="muted">Saved sealed. Only the owner can see or change these.</div></div><span class="btn">Test connection</span></li>
+<li><span class="num">4</span><div><b>Join Peppol</b><div class="muted">Your provider registers 0235:1001234567 so suppliers can send you e-invoices. <span class="pill p-ok">Registered</span> 02 Dec 2026</div></div><span class="btn">Check</span></li>
+<li><span class="num todo">5</span><div><b>Send a test bill</b><div class="muted">Sends a sample invoice and credit note to the provider's test buyer and shows the answer.</div></div><span class="btn pri">Send test</span></li>
+</ol></div>
+<div class="card"><h2>Sending</h2>
+<label><input type="checkbox" checked> Send each B2B / government bill as soon as it is saved</label><br>
+<label><input type="checkbox" checked> Check for supplier bills every 15 minutes</label><br>
+<label><input type="checkbox" checked> Send before my go-live date (voluntary — no penalties until 1 Jul 2027)</label>
+<div class="note">Walk-in and consumer bills are not sent (B2C is not in the rules yet). Business customers without a TRN, government and exports are sent — to their Peppol ID or the FTA-only address.</div></div>
+</section>
+
+<!-- ================= CUSTOMER FORM ================= -->
+<h1 style="margin-top:30px">Customer form — e-invoicing box <span class="label">customer editor</span></h1>
+<section class="card" style="max-width:560px">
+<div class="field"><label>TRN</label><input value="100987654300003"></div>
+<div class="ok" style="margin:6px 0"><b>Can receive e-invoices</b> · Peppol ID 0235:1009876543 · checked today 09:30</div>
+<div class="field"><label>Customer type for e-invoicing</label><select><option>Business (B2B)</option><option>Government (B2G)</option><option>Not registered for VAT</option><option>Abroad (export)</option></select></div>
+<div class="note">When the TRN is not on Peppol the box says <b>"Not on Peppol yet — bills are kept and sent when they join."</b></div>
+</section>
+
+</div></body></html>

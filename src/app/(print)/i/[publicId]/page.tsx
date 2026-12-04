@@ -9,6 +9,7 @@ import { MARGIN_SCHEME_NOTE, usedInvoiceInfo } from "@/lib/services/used-devices
 import { businessCountry } from "@/lib/countries";
 import { showPhone } from "@/lib/phone-core";
 import { serialNote } from "@/lib/serials";
+import { taxWords } from "@/lib/tax-system";
 
 /**
  * Shared invoice (no login) — the link the "Share invoice" action sends over WhatsApp. `publicId` is the document's
@@ -83,7 +84,7 @@ async function SharedInvoicePage({ params }: { params: Promise<{ publicId: strin
               <div className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-soft">From</div>
               <div className="text-[14px] font-semibold">{b.name}{shop?.name && shop.name !== b.name ? <span className="font-normal text-ink-soft"> · {shop.name}</span> : null}</div>
               {shop?.address && <div className="text-[12px] leading-snug text-ink-soft">{shop.address}</div>}
-              {b.taxNumber1 && <div className="text-[12px] text-ink-soft">{b.taxLabel1 ?? "GSTIN"} {b.taxNumber1}</div>}
+              {b.taxNumber1 && <div className="text-[12px] text-ink-soft">{b.taxLabel1 || taxWords(b).number} {b.taxNumber1}</div>}
             </div>
           </div>
 

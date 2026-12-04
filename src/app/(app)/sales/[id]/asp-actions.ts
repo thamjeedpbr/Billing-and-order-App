@@ -23,7 +23,7 @@ async function saleOf(session: Parameters<typeof getSale>[0], documentId: number
 export const aspSendNowAction = action({
   schema: id, permission: "sale.einvoice",
   run: async ({ id }, session) => {
-    if (!aspOn(session.business)) throw new AppError("Set up your ASP first (Settings › UAE VAT & e-invoicing).");
+    if (!(await aspOn(session.business))) throw new AppError("Set up your ASP first (Settings › UAE VAT & e-invoicing).");
     const saleId = await saleOf(session, id);
     const db = await getDb();
     const queued = await db.transaction((tx) => queueAspTx(tx as Tx, session.business, id, { force: true }));

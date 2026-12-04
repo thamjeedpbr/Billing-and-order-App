@@ -14,7 +14,7 @@ export async function reportPdf(d: ReportPdfData): Promise<Blob> {
 
   pdf.setTextColor(0, 0, 0); pdf.setFont("helvetica", "bold").setFontSize(10.5);
   for (const l of [d.business.name.toUpperCase(), ...(d.business.address ?? "").split(",").map((x) => x.trim()).filter(Boolean).slice(0, 4)]) { pdf.text(l, W / 2, y, { align: "center" }); y += 5.4; }
-  if (d.business.taxNumber) { pdf.setFont("helvetica", "normal").setFontSize(9); pdf.text(`${d.business.taxLabel ?? "GSTIN"} : ${d.business.taxNumber}`, W / 2, y, { align: "center" }); y += 5.4; }
+  if (d.business.taxNumber) { pdf.setFont("helvetica", "normal").setFontSize(9); pdf.text(`${d.business.taxLabel || "Tax no."} : ${d.business.taxNumber}`, W / 2, y, { align: "center" }); y += 5.4; }
   y += 4; pdf.setFont("helvetica", "bold").setFontSize(10.5);
   for (const l of pdf.splitTextToSize(d.title, W - M * 2) as string[]) { pdf.text(l, W / 2, y, { align: "center" }); y += 5.4; }
   pdf.setFont("helvetica", "normal").setFontSize(9);

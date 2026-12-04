@@ -92,6 +92,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
   const showEinv = sale.status === "final" && can(session, "sale.einvoice") && ((einvoiceOn(session.business) && einvB2b) || ewbOn(session.business));
   // UAE: a B2B bill (the buyer has a TRN) is an e-invoice — PINT AE XML for the business's service provider (ASP)
   const pintAe = taxWords(session.business!).uae && sale.status === "final" && !sale.customer?.isDefault && validTrn(sale.customer?.taxNumber);
+  const aspReady = pintAe ? await aspOn(session.business) : false;
   const canPrint = can(session, "sale.print"), canShare = can(session, "sale.share");
   const share = sale.status === "final" ? { publicId: sale.publicId, docNo: sale.docNo, customer: sale.customer?.displayName ?? null, mobile: sale.customer?.mobile ?? null, altMobile: sale.customer?.alternateNumber ?? null, total: sale.grandTotal, due } : null;
   const canReturn = sale.status === "final" && can(session, "sale.return.create") && sale.subType !== "debit";
@@ -259,7 +260,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
                     <span className="font-mono font-semibold">{x.docNo}</span><span className="text-ink-soft">{x.id === sale.id ? "Tax invoice" : "Credit note"} · PINT AE</span>
                     {m && <Badge tone={m.status === "delivered" ? "green" : m.status === "rejected" || m.status === "error" ? "red" : "amber"}>{m.status === "queued" ? "waiting to send" : m.status === "sent" ? "with the ASP" : m.status}</Badge>}
                     <span className="ml-auto flex gap-2">
-                      {aspOn(session.business) && can(session, "sale.einvoice") && <AspButtons id={x.id} status={m?.status ?? null} hasAspId={!!m?.aspId} />}
+                      {aspReady && can(session, "sale.einvoice") && <AspButtons id={x.id} status={m?.status ?? null} hasAspId={!!m?.aspId} />}
                       <a href={`/api/pint-ae/${x.id}`} className="text-brand hover:underline">XML</a>
                     </span>
                   </div>
@@ -268,7 +269,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
                 </li>
               );
             })}
-          </ul><p className="mt-1 text-[11.5px] text-ink-soft">{aspOn(session.business) ? "Sent to your Accredited Service Provider, who delivers it over Peppol and reports it to the FTA." : "Set up your ASP in Settings › UAE VAT & e-invoicing to send these automatically; until then hand the XML over."}</p></Card>}
+          </ul><p className="mt-1 text-[11.5px] text-ink-soft">{aspReady ? "Sent to your Accredited Service Provider, who delivers it over Peppol and reports it to the FTA." : "Set up your ASP in Settings › UAE VAT & e-invoicing to send these automatically; until then hand the XML over."}</p></Card>}
           <Card><h2>Details</h2><dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12.5px]"><dt className="text-ink-soft">Channel / Type</dt><dd className="flex items-center gap-1.5 font-medium"><span>{sale.subType === "pos" ? "Counter sale" : "Bill"}</span>{sale.source && sale.source !== sale.subType && <span className="text-[11px] text-ink-soft font-normal">(created via {sale.source === "pos" ? "the counter" : "the detailed bill screen"})</span>}</dd><dt className="text-ink-soft">Customer</dt><dd><Link href={`/contacts/${sale.contactId}`} className="text-brand hover:underline">{sale.customer?.displayName}</Link>{sale.customer?.mobile && sale.customer.mobile !== "0000000000" && ` · ${showPhone(sale.customer.mobile, businessCountry(session.business))}`}</dd><dt className="text-ink-soft">Billed by</dt><dd>{sale.createdByName}</dd><dt className="text-ink-soft">Created</dt><dd>{fmtDateTime(sale.createdAt)}</dd></dl></Card>
         </div>
       </div>

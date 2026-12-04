@@ -9,6 +9,7 @@ import { taxWords } from "@/lib/tax-system";
 import { seal } from "@/lib/db/secret-box";
 import { aspConfig, aspConfigProblems } from "@/lib/uae/asp";
 import { aspTest } from "@/lib/services/asp";
+import { saveCompanyProvider, testCompanyProvider } from "@/lib/services/uae-einv";
 
 /** Settings › UAE VAT & e-invoicing (UAE only). */
 export const saveUaeSettingsAction = action({
@@ -86,4 +87,27 @@ export const testAspAction = action({
     if (!taxWords(session.business).uae) throw new AppError("These settings are for a business in the UAE.");
     return aspTest(session.business!.settings);
   },
+});
+
+/** Settings › UAE › Your provider: the company's own provider and keys (when Quikpair left that to the company). */
+export const saveOwnProviderAction = action({
+  schema: z.object({
+    providerId: z.number().int().positive(), env: z.enum(["test", "live"]).default("live"),
+    username: z.string().trim().max(200).default(""), participantId: z.string().trim().max(120).default(""),
+    /** blank = keep the stored one */
+    secret: z.string().max(4000).default(""),
+  }),
+  permission: "settings.business",
+  run: async (input, session) => {
+    const r = await saveCompanyProvider(session.business, session.user.id, input);
+    revalidatePath("/settings/uae");
+    return r;
+  },
+});
+
+/** Settings › UAE › Test connection for the provider chosen by Quikpair (or the company's own). */
+export const testEinvProviderAction = action({
+  schema: z.object({}),
+  permission: "settings.business",
+  run: async (_input, session) => testCompanyProvider(session.business),
 });
