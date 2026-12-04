@@ -80,7 +80,7 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
     <input type="hidden" name="kind" value={kind} />
     <EditorLayout backHref={backTo} title={id ? `Edit ${noun}` : `Add ${noun}`} subtitle={id ? v("displayName") || undefined : "Name and mobile number are enough. The rest can be added later."} hints={[["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
       side={<>
-        <SideMore title="Address" summary="Street, city, PIN code, map pin, delivery address" defaultOpen={!!(billing?.line1 || billing?.city || pin)} forceOpen={bad("billing", "shipping")}>
+        <SideMore title="Address" summary={`Street, city, ${tw.india ? "PIN code" : tw.uae ? "emirate" : "postcode"}, map pin, delivery address`} defaultOpen={!!(billing?.line1 || billing?.city || pin)} forceOpen={bad("billing", "shipping")}>
           <AddressFields prefix="billing" addr={billing} fe={fe} />
           <LocationField prefix="billing" initial={pin} />
           {fe["billing.latitude"] && <p className="text-[12.5px] text-red-700">{fe["billing.latitude"]}</p>}

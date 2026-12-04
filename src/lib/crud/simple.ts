@@ -20,6 +20,8 @@ export type FieldDef = {
   name: string; label: string; type: FieldType; required?: boolean; hint?: string;
   options?: Array<{ value: string; label: string }> | ((session: Session) => Promise<Array<{ value: string; label: string }>>);
   placeholder?: string; step?: string;
+  /** Words that depend on the business (its country): overrides label / placeholder / hint for this session. */
+  wordsFor?: (session: Session) => Partial<Pick<FieldDef, "label" | "placeholder" | "hint">>;
 };
 export type BadgeTone = "neutral" | "green" | "amber" | "red" | "blue";
 export type ColumnDef = {
