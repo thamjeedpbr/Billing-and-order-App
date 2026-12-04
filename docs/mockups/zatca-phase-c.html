@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>ZATCA Phase C — mock-up</title>
+<style>
+:root{--chrome:#0B3D91;--money:#1A5FE0;--money-soft:#E8F0FD;--stop:#C62828;--stop-soft:#FBEAEA;--ink:#121C2E;--soft:#5A6B85;--floor:#EEF3FA;--paper:#fff;--rule:#D5DEEA;--rule-soft:#E6ECF5;--well:#F4F7FC}
+*{box-sizing:border-box}body{margin:0;font:13px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;color:var(--ink);background:var(--floor)}
+.top{background:var(--chrome);color:#fff;height:44px;display:flex;align-items:center;gap:18px;padding:0 14px;font-weight:600}.top span{opacity:.75;font-weight:400}
+.wrap{padding:12px 16px;max-width:1360px;margin:0 auto}
+h1{font-size:18px;margin:4px 0 2px}.sub{color:var(--soft);margin-bottom:10px}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--rule);margin-bottom:12px}.tabs a{padding:8px 14px;color:var(--soft);text-decoration:none;border-bottom:2px solid transparent}.tabs a.on{color:var(--money);border-color:var(--money);font-weight:600}
+.card{background:var(--paper);border:1px solid var(--rule);border-radius:8px;padding:12px;margin-bottom:12px}
+.card h2{font-size:14px;margin:0 0 8px;display:flex;align-items:center;gap:8px}.card h2 .r{margin-left:auto;display:flex;gap:6px}
+.alert{background:var(--stop-soft);border:1px solid #F0C9C9;color:#7A1A1A;border-radius:8px;padding:10px 12px;margin-bottom:12px}.alert b{color:var(--stop)}.alert ul{margin:6px 0 0 18px;padding:0}.alert li{margin:2px 0}.alert a{color:var(--money)}
+.ok{background:var(--money-soft);border:1px solid #C9DAF7;color:var(--chrome);border-radius:8px;padding:10px 12px;margin-bottom:12px}
+.tiles{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-bottom:12px}
+.tile{background:var(--paper);border:1px solid var(--rule);border-radius:8px;padding:10px}.tile .n{font-size:22px;font-weight:700}.tile .l{color:var(--soft);font-size:12px}.tile.red .n{color:var(--stop)}.tile.blue .n{color:var(--money)}
+.seg{display:inline-flex;border:1px solid var(--rule);border-radius:6px;overflow:hidden}.seg b,.seg span{padding:4px 10px;font-size:12px}.seg b{background:var(--money);color:#fff}
+table{width:100%;border-collapse:collapse}th{text-align:left;font-weight:500;color:var(--soft);font-size:12px;padding:6px;border-bottom:1px solid var(--rule);background:var(--well);position:sticky;top:0}td{padding:6px;border-bottom:1px solid var(--rule-soft);vertical-align:top}td.r,th.r{text-align:right}
+.pill{display:inline-block;border-radius:999px;padding:1px 9px;font-size:11.5px;font-weight:600;white-space:nowrap}.p-ok{background:var(--money);color:#fff}.p-wait{background:var(--money-soft);color:var(--chrome)}.p-bad{background:var(--stop);color:#fff}.p-warn{background:#fff;color:var(--stop);border:1px solid var(--stop)}.p-off{background:var(--well);color:var(--soft);border:1px solid var(--rule)}
+.btn{display:inline-block;height:30px;line-height:28px;padding:0 10px;border:1px solid var(--rule);border-radius:6px;background:#fff;color:var(--ink);font-size:12px;white-space:nowrap}.btn.pri{background:var(--money);border-color:var(--money);color:#fff}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;background:var(--money)}.dot.bad{background:var(--stop)}.dot.off{background:#AAB6C8}
+.muted{color:var(--soft);font-size:11.5px}.small{font-size:11.5px}
+.bar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px}.search{height:32px;border:1px solid var(--rule);border-radius:6px;padding:0 10px;width:260px}
+.chip{padding:4px 10px;border:1px solid var(--rule);border-radius:999px;font-size:12px;background:#fff}.chip.on{background:var(--money);color:#fff;border-color:var(--money)}
+.split{display:grid;grid-template-columns:1fr 360px;gap:12px}
+.panel{background:#fff;border:1px solid var(--rule);border-radius:8px;padding:12px}.panel h3{margin:0 0 6px;font-size:14px}.kv{display:grid;grid-template-columns:120px 1fr;gap:4px 8px;font-size:12px;margin:8px 0}.kv div:nth-child(odd){color:var(--soft)}
+.msg{border-left:3px solid var(--stop);background:var(--stop-soft);padding:6px 8px;margin:6px 0;font-size:12px}.msg b{display:block}.fix{border-left:3px solid var(--money);background:var(--money-soft);padding:6px 8px;margin:6px 0;font-size:12px}
+.label{font-size:11px;font-weight:700;color:var(--chrome);background:#FFF6D6;border:1px dashed #C9A400;border-radius:4px;padding:1px 6px;margin-left:6px}
+section{margin-bottom:28px}
+.form{display:grid;grid-template-columns:1fr 1fr;gap:8px}.form .full{grid-column:1/-1}
+.f label{display:block;font-size:12px;color:var(--soft);margin-bottom:2px}.f .in{height:32px;border:1px solid var(--rule);border-radius:6px;padding:6px 8px;background:#fff}
+.f .in.bad{border-color:var(--stop)}.f .err{color:var(--stop);font-size:11.5px}.f .hint{color:var(--soft);font-size:11.5px}
+.side{width:380px;background:#fff;border:1px solid var(--rule);border-radius:8px;padding:12px}.side h4{margin:0 0 4px;font-size:13.5px}
+.modal{width:460px;background:#fff;border:1px solid var(--rule);border-radius:10px;padding:16px;box-shadow:0 8px 30px rgba(11,61,145,.18)}
+.row{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}
+.hist td{font-size:11.5px}
+.tot{display:grid;grid-template-columns:1fr auto;gap:3px 16px;font-size:12.5px;margin-top:8px}.tot .g{font-weight:700;font-size:14px;border-top:1px solid var(--rule);padding-top:4px}
+.menu{width:240px;background:#fff;border:1px solid var(--rule);border-radius:8px;padding:4px;box-shadow:0 8px 24px rgba(11,61,145,.14)}.menu div{padding:7px 10px;border-radius:5px}.menu div.on{background:var(--money-soft)}.menu hr{border:0;border-top:1px solid var(--rule-soft);margin:4px 0}
+.radio{display:flex;gap:6px;margin:4px 0 8px}.radio span{border:1px solid var(--rule);border-radius:6px;padding:5px 10px;font-size:12px}.radio span.on{border-color:var(--money);background:var(--money-soft);color:var(--chrome);font-weight:600}
+ol.q li{margin:4px 0}
+</style></head><body>
+</head><body>
+<div class="top">Quikpair ERP <span>Sales · Purchases · Stock · Reports · Settings</span></div>
+<div class="wrap">
+<h1>ZATCA Phase C — certificate renewal and XML archive</h1>
+<div class="sub">docs/36 L1, L3. Saudi businesses with Phase 2 on only. <span class="label">NEW</span> marks what is added.</div>
+
+<!-- 1. DEVICES -->
+<section>
+<h2 style="font-size:15px">1 · Settings › ZATCA › Devices &amp; setup — renew a certificate, keep the device</h2>
+<div class="tabs"><a>Monitor</a><a>Bills</a><a class="on">Devices &amp; setup</a><a>Seller details</a></div>
+<div class="alert"><b>POS-1's certificate runs out in 12 days (16 Dec 2026).</b> Bills can't be signed after that. Get a one-time code (OTP) from the Fatoora portal and press <b>Renew certificate</b> — the device, its counter and its chain stay as they are.</div>
+<div class="card">
+ <h2>Devices <span class="r"><span class="btn">+ Set up a device</span></span></h2>
+ <table>
+  <tr><th>Device</th><th>Shop</th><th>Environment</th><th>Counter</th><th>Certificate</th><th></th></tr>
+  <tr><td><b>POS-1</b><div class="muted">1-Quikpair|2-POS|3-1</div></td><td>Whole business</td><td>Production</td><td>#1,284</td>
+   <td><span class="pill p-warn">Runs out in 12 days</span><div class="muted">valid to 16 Dec 2026</div></td>
+   <td class="r"><span class="btn pri">Renew certificate</span> <span class="label">NEW</span></td></tr>
+  <tr><td><b>POS-JED</b><div class="muted">1-Quikpair|2-POS|3-JED</div></td><td>Jeddah shop</td><td>Production</td><td>#311</td>
+   <td><span class="pill p-ok">Valid</span><div class="muted">valid to 30 Nov 2027 · renewed 1 Dec 2026</div></td>
+   <td class="r"><span class="btn">Renew certificate</span></td></tr>
+ </table>
+ <p class="muted">Renew is on every device row; it is highlighted from 30 days before the end. "Set up a device" again is still there for a new device or a broken one — it starts a new chain from counter 1.</p>
+</div>
+
+<div class="row">
+<div class="modal">
+ <h3 style="margin:0 0 4px">Renew certificate — POS-1</h3>
+ <div class="muted" style="margin-bottom:10px">Valid to 16 Dec 2026 · counter #1,284 · Production</div>
+ <ol class="q small" style="margin:0 0 10px 18px;padding:0">
+  <li>Open the Fatoora portal › <b>Renew existing cryptographic stamp identifier (CSID)</b>.</li>
+  <li>Ask for <b>one</b> OTP — it works for 1 hour.</li>
+  <li>Type it here.</li>
+ </ol>
+ <div class="f"><label>OTP from the Fatoora portal</label><div class="in" style="width:160px;letter-spacing:4px">123456</div><div class="hint">6 digits</div></div>
+ <div class="ok small" style="margin-top:10px">Kept: the device, its counter (#1,284) and its chain — the next bill is #1,285 and points at the last one. A new key is made on this server and ZATCA issues a new certificate for it.</div>
+ <div style="display:flex;gap:6px;justify-content:flex-end"><span class="btn">Cancel</span><span class="btn pri">Renew</span></div>
+</div>
+<div class="side">
+ <h4>While it renews</h4>
+ <div class="small">Bills keep signing with the old certificate until the new one is in; the switch happens in one step, so no bill is signed half-way. If ZATCA refuses (wrong / used OTP), nothing changes and the message says why:</div>
+ <div class="msg"><b>ZATCA said: Invalid OTP</b>The code was wrong or already used. Ask the portal for a new one.</div>
+ <h4 style="margin-top:10px">After</h4>
+ <div class="fix">POS-1 renewed — valid to 15 Dec 2027. Bills from now carry the new certificate.</div>
+ <div class="small muted">Logged in the activity log (who, when, old and new expiry). Bills waiting to be sent go with the new certificate's login.</div>
+</div>
+</div>
+</section>
+
+<!-- 2. ARCHIVE -->
+<section>
+<h2 style="font-size:15px">2 · Settings › ZATCA › Bills — download the XML archive</h2>
+<div class="tabs"><a>Monitor</a><a class="on">Bills</a><a>Devices &amp; setup</a><a>Seller details</a></div>
+<div class="bar"><span class="chip on">All</span><span class="chip">Waiting</span><span class="chip">Accepted</span><span class="chip">Rejected</span>
+ <span style="margin-left:auto" class="btn">Export CSV</span><span class="btn pri">Download XML archive (ZIP)</span> <span class="label">NEW</span></div>
+<div class="row">
+<div class="modal">
+ <h3 style="margin:0 0 4px">Download XML archive</h3>
+ <div class="muted" style="margin-bottom:10px">ZATCA asks you to keep every e-invoice's XML for 6 years and show it on audit.</div>
+ <div class="form">
+  <div class="f"><label>From</label><div class="in">01 Nov 2026</div></div>
+  <div class="f"><label>To</label><div class="in">30 Nov 2026</div></div>
+  <div class="f"><label>Shop</label><div class="in">All shops</div></div>
+  <div class="f"><label>Device</label><div class="in">All devices</div></div>
+  <div class="f full"><label>Which XML</label>
+   <div class="radio"><span class="on">What ZATCA holds (cleared for B2B, ours for B2C)</span><span>Ours as signed</span><span>Both</span></div></div>
+ </div>
+ <div class="kv"><div>Bills</div><div><b>3,412</b> (B2C 3,280 · B2B 132) · about 31 MB</div><div>Rejected</div><div>4 — included, marked in the index</div><div>Not signed</div><div>0</div></div>
+ <div style="display:flex;gap:6px;justify-content:flex-end"><span class="btn">Cancel</span><span class="btn pri">Download</span></div>
+ <div class="muted" style="margin-top:6px">At most 10,000 bills in one file — pick a shorter period for more.</div>
+</div>
+<div class="side">
+ <h4>What is in the ZIP</h4>
+<pre class="small" style="background:var(--well);border:1px solid var(--rule);border-radius:6px;padding:8px;margin:6px 0">zatca-xml_2026-11-01_2026-11-30.zip
+├─ index.csv
+├─ Olaya shop/
+│  ├─ INV-26-0001_3f2a….xml
+│  ├─ CN-26-0002_9c1b….xml
+│  └─ ADV-26-0001_77de….xml
+└─ Jeddah shop/
+   └─ INV-26-0310_aa04….xml</pre>
+ <div class="small">One file per bill, named <b>bill no._UUID.xml</b>, by shop. <b>index.csv</b>: bill no., date, kind (B2B / B2C), type (invoice / credit / debit / advance), counter, UUID, hash, status, total, VAT, file.</div>
+ <div class="small muted" style="margin-top:6px">Built on the server; the browser just downloads it. Who downloaded which period goes in the activity log.</div>
+</div>
+</div>
+</section>
+
+<section>
+<h2 style="font-size:15px">Questions for you</h2>
+<ol class="q">
+ <li>Renewal makes a <b>new key</b> (safer, ZATCA's own SDK does this). Keep that, or reuse the device's key?</li>
+ <li>Archive: default to "What ZATCA holds" (cleared XML for B2B, our signed XML for B2C)? That is what an auditor asks for.</li>
+ <li>Should the archive also be on the <b>Monitor</b> as a monthly reminder ("November's archive not downloaded"), or just the button?</li>
+</ol>
+</section>
+</div></body></html>

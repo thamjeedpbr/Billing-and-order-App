@@ -143,7 +143,7 @@ const HINTS: Array<[RegExp, string]> = [
   [/^BR-KSA-15\b/, "A B2B invoice needs the supply date."],
   [/^BR-KSA-(23|24|69|83)\b/, "A zero-rated / exempt line needs its VATEX code: name the code in the tax category (e.g. \"VAT 0% VATEX-SA-35\")."],
   [/^BR-KSA-19\b/, "A charge needs a reason code — update the app."],
-  [/^HTTP 401$/, "ZATCA refused this device's certificate (expired or revoked). Set the device up again with a new OTP."],
+  [/^HTTP 401$/, "ZATCA refused this device's certificate (expired or revoked). Renew it (Devices & setup › Renew certificate) with an OTP from the Fatoora portal; if it was revoked, set the device up again."],
   [/^HTTP 403$/, "ZATCA refused the request — the certificate may be for another environment. Check the device's mode."],
   [/^HTTP 429$/, "Too many requests at once — they are sent again automatically."],
   [/^HTTP 5\d\d$|^Unreachable$/, "ZATCA or the internet was down. Bills are sent again automatically; use Send now to try at once."],

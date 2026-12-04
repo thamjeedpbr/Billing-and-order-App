@@ -5,6 +5,8 @@ import { b64 } from "./der";
  * ZATCA Fatoora API (e-invoicing Phase 2), version V2 — docs/modules/tax-and-invoice-templates.md §ZATCA.
  *   onboarding:  POST /compliance (OTP + CSR → compliance CSID) → POST /compliance/invoices (sample checks)
  *                → POST /production/csids (production CSID)
+ *   renewal:     PATCH /production/csids (OTP + a new CSR, with the current production CSID → a new production CSID;
+ *                the device keeps its counter and hash chain — docs/36 L1)
  *   every bill:  POST /invoices/reporting/single (simplified, within 24 h) · POST /invoices/clearance/single (standard,
  *                before it is given to the buyer; the response carries the cleared XML)
  * A CSID is { binarySecurityToken, secret } used as HTTP Basic credentials. `fetch` only — runs on Workers and Node.
@@ -73,6 +75,11 @@ export async function complianceCsid(env: ZatcaEnv, csrForApi: string, otp: stri
 /** Step 3: the production CSID, once the compliance checks passed. */
 export async function productionCsid(env: ZatcaEnv, compliance: Csid) {
   return csidOf(await call(env, "/production/csids", { body: { compliance_request_id: compliance.requestId }, csid: compliance }));
+}
+
+/** Renew a device's certificate: a new CSR and the OTP from the Fatoora portal, sent with the current production CSID. */
+export async function renewProductionCsid(env: ZatcaEnv, production: Csid, csrForApi: string, otp: string) {
+  return csidOf(await call(env, "/production/csids", { method: "PATCH", body: { csr: csrForApi }, csid: production, headers: { OTP: otp } }));
 }
 
 function result(r: { http: number; json: Record<string, unknown>; ms?: number }): FatooraResult {
