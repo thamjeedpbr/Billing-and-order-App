@@ -26,7 +26,7 @@ export async function SimpleCrudPage({ cfgKey, path, searchParams, tabs }: { cfg
   const initial = editId ? await getSimple(cfg, session, editId) : null;
   const showForm = isNew || (editId && initial);
 
-  const fields = await Promise.all(cfg.fields.map(async (f) => ({ ...f, options: typeof f.options === "function" ? await f.options(session) : f.options })));
+  const fields = await Promise.all(cfg.fields.map(async ({ wordsFor, ...f }) => ({ ...f, ...wordsFor?.(session), options: typeof f.options === "function" ? await f.options(session) : f.options })));
   const action = saveSimpleAction.bind(null, cfgKey, editId && initial ? editId : null, path);
   const canCreate = can(session, cfg.permissions.create), canUpdate = can(session, cfg.permissions.update), canDelete = can(session, cfg.permissions.delete);
   const pages = Math.max(1, Math.ceil(list.total / list.pageSize));
