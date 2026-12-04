@@ -239,7 +239,7 @@ export function NewBusinessForm({ plans: allPlans, note, einv }: { plans: Array<
                 </Field>
                 {einvMode === "quikpair" && (
                   <Field label="Billing">
-                    <Select name="einvBilling"><option value="included">Included in plan</option><option value="per_bill">Per bill over the free 100 a year</option><option value="none">Not billed</option></Select>
+                    <Select name="einvBilling"><option value="included">Bills included, extras charged</option><option value="per_bill">Charge every bill</option><option value="none">Not charged</option></Select>
                   </Field>
                 )}
               </div>

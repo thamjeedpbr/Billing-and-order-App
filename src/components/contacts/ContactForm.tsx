@@ -10,6 +10,7 @@ import { EditorLayout, SideMore } from "@/components/ui/EditorLayout";
 import { PhoneInput } from "@/components/phone/PhoneInput";
 import { useTaxWords } from "@/components/phone/CountryContext";
 import { LocationField } from "@/components/lanes/LocationPicker";
+import { einvScope } from "@/lib/uae/scope";
 
 type Opt = { value: string; label: string };
 type Addr = { label: string; line1?: string | null; line2?: string | null; buildingNo?: string | null; district?: string | null; additionalNo?: string | null; landmark?: string | null; city?: string | null; state?: string | null; stateCode?: string | null; country?: string | null; zipCode?: string | null; latitude?: string | null; longitude?: string | null } | null;
@@ -55,6 +56,12 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
 
   const [entityType, setEntityType] = useState<string>(v("entityType") || "individual");
   const business = entityType === "business";
+  // UAE (docs/37 §1.4): person or business up front — a VAT-registered business needs its TRN, and it decides the e-invoice
+  const uae = tw.uae;
+  const [trn, setTrn] = useState(v("taxNumber"));
+  const [gst, setGst] = useState(v("gstType") || (business ? "regular" : "unregistered"));
+  const pickEntity = (e: string) => { setEntityType(e); if (e === "business" && !id && gst === "unregistered" && !trn) setGst("regular"); };
+  const scope = einvScope({ isDefault: Boolean(initial?.isDefault), entityType, taxNumber: trn, gstType: business ? gst : gst === "export" ? "export" : "unregistered", einvExcluded: false });
   // the form edits its own billing / shipping rows; addresses saved in the shop front (source online) aren't its to change
   const own = initial?.addresses?.filter((a) => a.source !== "online");
   const billing = own?.find((a) => a.isDefaultBilling) ?? null;
@@ -73,14 +80,14 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
     <input type="hidden" name="kind" value={kind} />
     <EditorLayout backHref={backTo} title={id ? `Edit ${noun}` : `Add ${noun}`} subtitle={id ? v("displayName") || undefined : "Name and mobile number are enough. The rest can be added later."} hints={[["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
       side={<>
-        <SideMore title="Address" summary="Street, city, PIN code, map pin, delivery address" defaultOpen={!!(billing?.line1 || billing?.city || pin)} forceOpen={bad("billing", "shipping")}>
+        <SideMore title="Address" summary={`Street, city, ${tw.india ? "PIN code" : tw.uae ? "emirate" : "postcode"}, map pin, delivery address`} defaultOpen={!!(billing?.line1 || billing?.city || pin)} forceOpen={bad("billing", "shipping")}>
           <AddressFields prefix="billing" addr={billing} fe={fe} />
           <LocationField prefix="billing" initial={pin} />
           {fe["billing.latitude"] && <p className="text-[12.5px] text-red-700">{fe["billing.latitude"]}</p>}
           <Checkbox name="shipping.sameAsBilling" label="Deliver to the same address" checked={sameAsBilling} onChange={(e) => setSame(e.target.checked)} />
           {!sameAsBilling && <><span className="text-[13.5px] font-semibold">Delivery address</span><AddressFields prefix="shipping" addr={shipping} fe={fe} /></>}
         </SideMore>
-        <SideMore title={`${tw.tax} details`} summary={`${tw.tax} number, for tax invoices`} defaultOpen={!!(v("taxNumber") || v("buyerId"))} forceOpen={bad("taxNumber", "gstType", "buyerId", "buyerIdScheme")}>
+        {!uae && <SideMore title={`${tw.tax} details`} summary={`${tw.tax} number, for tax invoices`} defaultOpen={!!(v("taxNumber") || v("buyerId"))} forceOpen={bad("taxNumber", "gstType", "buyerId", "buyerIdScheme")}>
           <Field label={tw.india ? "GST number (GSTIN)" : `${tw.tax} number (${tw.number})`} error={fe.taxNumber}><Input name="taxNumber" defaultValue={v("taxNumber")} placeholder={tw.india ? "32ABCDE1234F1Z5" : undefined} /></Field>
           <Field label={`${tw.tax} registration`} hint={tw.zatca ? "Abroad = a B2B export invoice, zero-rated" : undefined}>{tw.india
             ? <Select name="gstType" defaultValue={v("gstType") || "unregistered"}><option value="unregistered">Not registered</option><option value="regular">Regular</option><option value="composition">Composition</option><option value="export">Export</option><option value="sez">SEZ</option></Select>
@@ -95,7 +102,7 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
             </div>
             <p className="-mt-1 text-[12.5px] text-ink-soft">VAT number → B2B tax invoice. A business with a CR or other ID → B2B tax invoice too. Abroad → B2B export invoice. Everyone else → simplified invoice.</p>
           </>}
-        </SideMore>
+        </SideMore>}
         <SideMore title="Credit and old balance" summary={isCustomer ? "Credit limit, time to pay, what they already owe" : "Time to pay, what you already owe them"}
           defaultOpen={!!(v("creditLimit") || v("payTermNumber") || Number(v("openingBalance")) || v("customerGroupId") || v("priceGroupId"))} forceOpen={bad("creditLimit", "payTermNumber", "payTermUnit", "openingBalance", "openingDate", "customerGroupId", "priceGroupId")}>
           <div className="grid grid-cols-3 gap-2">
@@ -116,7 +123,7 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
         </SideMore>
         <SideMore title="Other details" summary="Person or business, email, second number, notes"
           defaultOpen={business || !!(v("lastName") || v("email") || v("alternateNumber") || v("notes") || v("prefix") || v("dob"))} forceOpen={bad("email", "lastName", "code", "alternateNumber", "dob", "notes") || (business && bad("firstName"))}>
-          <Field label="They are"><Select buttons name="entityType" value={entityType} onChange={(e) => setEntityType(e.target.value)}><option value="individual">A person</option><option value="business">A business</option></Select></Field>
+          {!uae && <Field label="They are"><Select buttons name="entityType" value={entityType} onChange={(e) => setEntityType(e.target.value)}><option value="individual">A person</option><option value="business">A business</option></Select></Field>}
           {business
             ? <Field label="Contact person" error={fe.firstName}><Input name="firstName" defaultValue={v("firstName")} /></Field>
             : <div className="grid grid-cols-[84px_1fr] gap-2">
@@ -160,6 +167,37 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
           </div>
           <p className="mt-1.5 text-[12.5px] text-ink-soft">{kind === "customer" ? "You sell to them." : kind === "supplier" ? "You buy from them." : "You sell to them and buy from them."}</p>
         </div>
+        {uae && (
+          <div className="flex flex-col gap-2.5">
+            <input type="hidden" name="entityType" value={entityType} />
+            <div>
+              <span className="mb-1 block text-[13.5px] font-medium text-ink-soft">Person or business</span>
+              <div className="grid grid-cols-2 gap-2" role="group" aria-label="Person or business">
+                <Choice on={!business} onClick={() => pickEntity("individual")}>A person</Choice>
+                <Choice on={business} onClick={() => pickEntity("business")}>A business</Choice>
+              </div>
+            </div>
+            {business ? <>
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="VAT registration" error={fe.gstType}>
+                  <Select name="gstType" value={gst} onChange={(e) => setGst(e.target.value)}>
+                    <option value="regular">VAT-registered</option><option value="unregistered">Not VAT-registered</option><option value="export">Abroad (export)</option>
+                  </Select>
+                </Field>
+                <Field label="TRN" required={gst === "regular"} error={fe.taxNumber} hint={gst === "regular" ? "15 digits starting with 100" : "Leave empty if they have none"}>
+                  <Input name="taxNumber" value={trn} onChange={(e) => setTrn(e.target.value)} inputMode="numeric" placeholder="100123456700003" />
+                </Field>
+              </div>
+              <Checkbox name="einvExcluded" label="In our own VAT tax group (no e-invoice until 2029)" defaultChecked={Boolean(initial?.einvExcluded)} />
+            </> : <>
+              <input type="hidden" name="gstType" value={gst === "export" ? "export" : "unregistered"} />
+              <Field label="TRN (optional)" error={fe.taxNumber} hint="Only if they are VAT-registered — then they get an e-invoice">
+                <Input name="taxNumber" value={trn} onChange={(e) => setTrn(e.target.value)} inputMode="numeric" />
+              </Field>
+            </>}
+            {kind !== "supplier" && <p className="text-[12.5px] text-ink-soft">E-invoice: <b className={scope.send ? "text-accent-2" : "text-ink"}>{scope.label}</b></p>}
+          </div>
+        )}
       </Card>
     </EditorLayout>
     </form>

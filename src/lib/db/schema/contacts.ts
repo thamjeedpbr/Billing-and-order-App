@@ -45,6 +45,8 @@ export const contacts = pgTable("contacts", {
   // Saudi Arabia (ZATCA, docs/36 C3): the buyer's other ID on a tax invoice — scheme CRN | MOM | MLS | 700 | SAG | NAT | GCC | IQA | PAS | OTH
   buyerIdScheme: text("buyer_id_scheme"),
   buyerId: text("buyer_id"),
+  // UAE (docs/37 §1.4): in the seller's own VAT tax group — its bills are excluded from e-invoicing until 31 Dec 2028
+  einvExcluded: boolean("einv_excluded").notNull().default(false),
   customFields: jsonb("custom_fields").notNull().default(sql`'{}'::jsonb`).$type<Record<string, unknown>>(),
   // docs/27 §6 — online store sign-in: first linked to a shop-front sign-in, last signed in; `ecom_test` = made by a
   // test store key (a developer's sign-in), never matched by a live sign-in and left out of duplicate checks

@@ -1,6 +1,6 @@
 {
-  "id": "4e456667-5f18-4cd6-8e03-db06e0532025",
-  "prevId": "e13793b0-fdad-4c01-b200-d7d5cb63aa85",
+  "id": "307864ef-4726-4d4b-bbd8-d561301d07e2",
+  "prevId": "3970f5f9-baaf-4b41-a26f-873ec084cc5c",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4017,6 +4017,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "einv_excluded": {
+          "name": "einv_excluded",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "custom_fields": {
           "name": "custom_fields",
           "type": "jsonb",
@@ -5882,12 +5889,6 @@
           "notNull": true,
           "default": "'0'"
         },
-        "tax_class": {
-          "name": "tax_class",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "unit_tax": {
           "name": "unit_tax",
           "type": "numeric(18, 4)",
@@ -6981,31 +6982,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "cancelled_by": {
-          "name": "cancelled_by",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cancel_reason": {
-          "name": "cancel_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reversed_amount": {
-          "name": "reversed_amount",
-          "type": "numeric(18, 4)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'0'"
-        },
-        "client_key": {
-          "name": "client_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -7038,28 +7014,6 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "money_vouchers_client_key_uq": {
-          "name": "money_vouchers_client_key_uq",
-          "columns": [
-            {
-              "expression": "business_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "client_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "client_key is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -7125,19 +7079,6 @@
           "tableTo": "users",
           "columnsFrom": [
             "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "money_vouchers_cancelled_by_users_id_fk": {
-          "name": "money_vouchers_cancelled_by_users_id_fk",
-          "tableFrom": "money_vouchers",
-          "tableTo": "users",
-          "columnsFrom": [
-            "cancelled_by"
           ],
           "columnsTo": [
             "id"
@@ -30497,6 +30438,33 @@
           "primaryKey": false,
           "notNull": false
         },
+        "bills_included": {
+          "name": "bills_included",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "bills_per": {
+          "name": "bills_per",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'month'"
+        },
+        "over_limit": {
+          "name": "over_limit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'charge'"
+        },
+        "warn_pct": {
+          "name": "warn_pct",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 80
+        },
         "revenue_group": {
           "name": "revenue_group",
           "type": "text",
@@ -30556,6 +30524,128 @@
           "columns": [
             {
               "expression": "account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.einv_payments": {
+      "name": "einv_payments",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "bigint",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "einv_payments_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "9223372036854775807",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "business_id": {
+          "name": "business_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "period": {
+          "name": "period",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "bills": {
+          "name": "bills",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "amount": {
+          "name": "amount",
+          "type": "numeric(18, 4)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'0'"
+        },
+        "method": {
+          "name": "method",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reference": {
+          "name": "reference",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "paid_at": {
+          "name": "paid_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "recorded_by": {
+          "name": "recorded_by",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "einv_payments_business_idx": {
+          "name": "einv_payments_business_idx",
+          "columns": [
+            {
+              "expression": "business_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "period",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

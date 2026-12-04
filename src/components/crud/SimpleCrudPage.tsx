@@ -26,7 +26,8 @@ export async function SimpleCrudPage({ cfgKey, path, searchParams, tabs }: { cfg
   const initial = editId ? await getSimple(cfg, session, editId) : null;
   const showForm = isNew || (editId && initial);
 
-  const fields = await Promise.all(cfg.fields.map(async (f) => ({ ...f, options: typeof f.options === "function" ? await f.options(session) : f.options })));
+  const fields = await Promise.all(cfg.fields.map(async ({ wordsFor, ...f }) => ({ ...f, ...wordsFor?.(session), options: typeof f.options === "function" ? await f.options(session) : f.options })));
+  const columns = cfg.columns.filter((c) => !c.when || c.when(session));
   const action = saveSimpleAction.bind(null, cfgKey, editId && initial ? editId : null, path);
   const canCreate = can(session, cfg.permissions.create), canUpdate = can(session, cfg.permissions.update), canDelete = can(session, cfg.permissions.delete);
   const pages = Math.max(1, Math.ceil(list.total / list.pageSize));
@@ -43,14 +44,14 @@ export async function SimpleCrudPage({ cfgKey, path, searchParams, tabs }: { cfg
         ) : (
           <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
             <table className="dt">
-              <thead><tr>{cfg.columns.map((c) => <th key={c.key} className={c.align === "right" ? "num" : ""}>{c.label}</th>)}<th className="w-40 text-right">Actions</th></tr></thead>
+              <thead><tr>{columns.map((c) => <th key={c.key} className={c.align === "right" ? "num" : ""}>{c.label}</th>)}<th className="w-40 text-right">Actions</th></tr></thead>
               <tbody>
                 {list.rows.map((row) => {
                   const id = Number(row.id);
-                  const label = String(row[cfg.columns[0]!.key] ?? id);
+                  const label = String(row[columns[0]!.key] ?? id);
                   return (
                     <tr key={id} data-selected={editId === id}>
-                      {cfg.columns.map((c, ci) => {
+                      {columns.map((c, ci) => {
                         const main = cellOf(c, row);
                         const sub = (c.sub ?? []).map((k) => row[k]).filter((v) => v !== null && v !== undefined && v !== "" && typeof v !== "boolean").map((v) => fmt(v)).join(" · ");
                         return <td key={c.key} className={c.align === "right" ? "num tabular-nums" : ""}>

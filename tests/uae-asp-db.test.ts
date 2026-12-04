@@ -11,7 +11,8 @@ import { saveSaleTx, saleSchema, cancelSaleTx } from "../src/lib/services/sale-p
 import { seedTaxPreset } from "../src/lib/services/seed-defaults";
 import { seal } from "../src/lib/db/secret-box";
 import { countryByCode } from "../src/lib/countries";
-import { ASP_JOB, aspMetaOf, aspOn, aspOverview, aspRefresh, aspSendJob, aspTest } from "../src/lib/services/asp";
+import { ASP_JOB, aspMetaOf, aspOn, aspOverview, aspRefresh, aspSendJob, aspTest, releaseWaitingBills } from "../src/lib/services/asp";
+import { chargesNow } from "../src/lib/services/uae-einv-charges";
 
 const h = vi.hoisted(() => ({ tx: null as unknown }));
 vi.mock("@/lib/db/client", async (orig) => ({ ...(await orig<typeof import("../src/lib/db/client")>()), getDb: async () => h.tx, getControlDb: async () => h.tx }));
@@ -103,6 +104,43 @@ run("UAE ASP over saved bills", () => {
         expect(await aspSendJob({ id: job2!.id, payload: { documentId: b2b2.id }, attempts: 1, maxAttempts: 10 } as never, fakeAsp(500, {}))).toMatchObject({ result: { state: "delivered" } });
         expect(calls.length).toBe(before); // the practice provider sends nothing anywhere
         expect(await meta(b2b2.id)).toMatchObject({ status: "delivered", aspId: expect.stringMatching(/^PRACTICE-/), accountId: ours!.id, provider: "Practice provider" });
+
+        // docs/37 §12.6 charges: the bill the provider took is counted; 1 included a month, "stop until bills are added"
+        expect(await chargesNow(bid, "Asia/Dubai")).toMatchObject({ sent: 1, allowed: 0, extraCharge: "0.00", canSend: true }); // nothing set yet: nothing included, no price
+        await tx.update(schema.einvAssignments).set({ billing: "included", billsIncluded: 1, pricePerBill: "0.50", overLimit: "hold" }).where(sql`business_id = ${bid}`);
+        expect(await chargesNow(bid, "Asia/Dubai")).toMatchObject({ sent: 1, allowed: 1, state: "full", canSend: false });
+        const held = await sell(await contact("Umm Al Quwain Mart", "100765432100003"));
+        const [jobH] = await tx.execute<{ id: number }>(sql`select id from jobs where kind = ${ASP_JOB} and business_id = ${bid} and payload->>'documentId' = ${String(held.id)}`);
+        expect(await aspSendJob({ id: jobH!.id, payload: { documentId: held.id }, attempts: 1, maxAttempts: 10 } as never, fakeAsp(500, {}))).toMatchObject({ result: { skipped: "waiting for bills" } });
+        expect(await meta(held.id)).toMatchObject({ status: "waiting" });
+        await tx.execute(sql`update jobs set status = 'done' where id = ${jobH!.id}`);
+        // Super admin adds a pack of 10: the waiting bill is queued again and goes
+        await tx.insert(schema.einvPayments).values({ businessId: bid, period: (await chargesNow(bid, "Asia/Dubai"))!.period, bills: 10, amount: "5.00", method: "bank" });
+        expect(await releaseWaitingBills(bid)).toBe(1);
+        expect(await meta(held.id)).toMatchObject({ status: "queued" });
+        const [jobR] = await tx.execute<{ id: number }>(sql`select id from jobs where kind = ${ASP_JOB} and business_id = ${bid} and payload->>'documentId' = ${String(held.id)} and status = 'queued'`);
+        expect(await aspSendJob({ id: jobR!.id, payload: { documentId: held.id }, attempts: 1, maxAttempts: 10 } as never, fakeAsp(500, {}))).toMatchObject({ result: { state: "delivered" } });
+        expect(await chargesNow(bid, "Asia/Dubai")).toMatchObject({ sent: 2, included: 1, added: 10, allowed: 11, extra: 0, canSend: true });
+        // "keep sending": no limit stops it, past the limit each bill is an extra at 0.50
+        await tx.update(schema.einvAssignments).set({ billing: "per_bill", overLimit: "charge" }).where(sql`business_id = ${bid}`);
+        await tx.delete(schema.einvPayments).where(sql`business_id = ${bid}`);
+        expect(await chargesNow(bid, "Asia/Dubai")).toMatchObject({ sent: 2, allowed: 0, extra: 2, extraCharge: "1.00", due: "1.00", canSend: true });
+
+        // docs/37 §1.4: a business without a TRN is sent (predefined address); a consumer and the same tax group are not
+        await tx.update(schema.einvAssignments).set({ billing: "none" }).where(sql`business_id = ${bid}`);
+        const noTrn = Number((await tx.execute<{ id: number }>(sql`insert into contacts (business_id, kind, entity_type, display_name, business_name, mobile, gst_type) values (${bid}, 'customer', 'business', 'Corner Grocery', 'Corner Grocery', '501234568', 'unregistered') returning id`))[0]!.id);
+        const small = await sell(noTrn);
+        const [jobS] = await tx.execute<{ id: number }>(sql`select id from jobs where kind = ${ASP_JOB} and business_id = ${bid} and payload->>'documentId' = ${String(small.id)}`);
+        expect(jobS).toBeTruthy();
+        const nPractice = calls.length;
+        expect(await aspSendJob({ id: jobS!.id, payload: { documentId: small.id }, attempts: 1, maxAttempts: 10 } as never, fakeAsp(500, {}))).toMatchObject({ result: { state: "delivered" } });
+        expect(calls.length).toBe(nPractice);
+        const person = await sell(await contact("A shopper", null));
+        const grouped = Number((await tx.execute<{ id: number }>(sql`insert into contacts (business_id, kind, entity_type, display_name, business_name, mobile, tax_number, gst_type, einv_excluded) values (${bid}, 'customer', 'business', 'Sister Co', 'Sister Co', '501234569', '100765432100003', 'regular', true) returning id`))[0]!.id);
+        const intra = await sell(grouped);
+        const queued = await tx.execute<{ d: string }>(sql`select payload->>'documentId' as d from jobs where kind = ${ASP_JOB} and business_id = ${bid}`);
+        expect(queued.map((q) => Number(q.d))).not.toContain(person.id);
+        expect(queued.map((q) => Number(q.d))).not.toContain(intra.id);
 
         // an own provider with no keys yet: nothing is queued, and the bill page says why
         const [generic] = await tx.insert(schema.einvProviders).values({ code: "gen-t", name: "Flick Network", support: "setup", adapter: "generic",

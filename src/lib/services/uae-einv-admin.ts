@@ -11,6 +11,9 @@ import { countryByCode } from "@/lib/countries";
 import { EINV_CATALOGUE, PRACTICE_PROVIDER } from "@/lib/uae/provider-catalogue";
 import { accountFields, connectionProblems, EINV_ADAPTERS, EINV_MODES, EINV_SUPPORT, GENERIC_SETUP_KEYS, newPublicId, participantIdOf } from "@/lib/uae/providers";
 import { connectorForAccount, noteAccountHealth } from "./uae-einv";
+import { chargePayments, chargeStatement, chargesNow, UAE_TZ } from "./uae-einv-charges";
+import { releaseWaitingBills } from "./asp";
+import { periodOf } from "@/lib/uae/charges";
 
 /**
  * docs/37 §12 — Super admin › E-invoicing (UAE): the provider list (catalogue of the Ministry's 91), our own provider
@@ -40,7 +43,7 @@ async function ensureCatalogue(): Promise<number> {
 }
 
 async function uaeBusiness(bid: number) {
-  const [b] = await (await getControlDb()).select({ id: s.businesses.id, name: s.businesses.name, countryId: s.businesses.countryId, trn: s.businesses.taxNumber1 })
+  const [b] = await (await getControlDb()).select({ id: s.businesses.id, name: s.businesses.name, countryId: s.businesses.countryId, trn: s.businesses.taxNumber1, timeZone: s.businesses.timeZone })
     .from(s.businesses).where(eq(s.businesses.id, bid));
   if (!b) throw new AppError("No such business");
   if (b.countryId !== AE_ID()) throw new AppError("E-invoicing providers are for businesses in the United Arab Emirates");
@@ -86,7 +89,7 @@ export async function adminEinvOverview() {
   const companies = await ctl.select({
     id: s.businesses.id, name: s.businesses.name, trn: s.businesses.taxNumber1, active: s.businesses.isActive,
     mode: s.einvAssignments.mode, accountId: s.einvAssignments.accountId, locked: s.einvAssignments.lockedByAdmin, billing: s.einvAssignments.billing,
-    pricePerBill: s.einvAssignments.pricePerBill, revenueGroup: s.einvAssignments.revenueGroup, participantId: s.einvAssignments.participantId, registration: s.einvAssignments.registration,
+    pricePerBill: s.einvAssignments.pricePerBill, billsIncluded: s.einvAssignments.billsIncluded, billsPer: s.einvAssignments.billsPer, revenueGroup: s.einvAssignments.revenueGroup, participantId: s.einvAssignments.participantId, registration: s.einvAssignments.registration,
   }).from(s.businesses).leftJoin(s.einvAssignments, eq(s.einvAssignments.businessId, s.businesses.id))
     .where(eq(s.businesses.countryId, AE_ID())).orderBy(s.businesses.name);
   const [platformAccounts, providers] = await Promise.all([accountRows("platform"), providerRows()]);
@@ -111,9 +114,11 @@ export async function adminEinvBusinessView(bid: number) {
   const [a] = await ctl.select().from(s.einvAssignments).where(eq(s.einvAssignments.businessId, bid));
   const [ours, own, providers] = await Promise.all([accountRows("platform"), accountRows(bid), providerRows()]);
   const current = a?.accountId ? [...ours, ...own].find((x) => x.id === a.accountId) ?? null : null;
+  const charged = a?.mode === "quikpair";
+  const charges = charged ? { now: await chargesNow(bid, b.timeZone, new Date(), a), statement: await chargeStatement(bid, a, b.timeZone), payments: await chargePayments(bid) } : null;
   return {
     business: { id: b.id, name: b.name, trn: b.trn, participantId: participantIdOf(b.trn) },
-    assignment: a ? { ...a, pricePerBill: a.pricePerBill } : null,
+    assignment: a ? { ...a, pricePerBill: a.pricePerBill } : null, charges,
     current, ourAccounts: ours.filter((x) => x.status !== "off"), ownAccounts: own,
     providers: providers.filter((p) => p.enabled).map((p) => ({ id: p.id, name: p.name, mofNo: p.mofNo, support: p.support, adapter: p.adapter, fields: p.fields })),
   };
@@ -255,6 +260,10 @@ const assignInput = z.object({
   lockedByAdmin: z.boolean().default(false),
   billing: z.enum(["included", "per_bill", "none"]).default("included"),
   pricePerBill: z.string().trim().regex(/^\d{0,6}(\.\d{1,4})?$/, "A price like 0.25").nullish(),
+  billsIncluded: z.number().int().min(0).max(10_000_000).nullish(),
+  billsPer: z.enum(["month", "year"]).default("month"),
+  overLimit: z.enum(["charge", "hold"]).default("charge"),
+  warnPct: z.number().int().min(1).max(100).default(80),
   revenueGroup: z.enum(["large", "small", "government"]).nullish(),
   providerCompanyRef: z.string().trim().max(120).nullish(),
   participantId: z.string().trim().max(60).regex(/^(0235:\d{10})?$/, "0235: and 10 digits").nullish(),
@@ -298,17 +307,74 @@ export const adminAssignEinv = superAction({
     const values = {
       mode: i.mode, accountId: i.mode === "off" ? cur?.accountId ?? null : accountId,
       previousAccountId: cur?.accountId && cur.accountId !== accountId ? cur.accountId : cur?.previousAccountId ?? null,
-      keysBy: i.keysBy, lockedByAdmin: i.lockedByAdmin, billing: i.billing, pricePerBill: i.billing === "per_bill" ? i.pricePerBill || null : null,
+      keysBy: i.keysBy, lockedByAdmin: i.lockedByAdmin, billing: i.billing, pricePerBill: i.billing === "none" ? null : i.pricePerBill || null,
+      billsIncluded: i.billing === "included" ? i.billsIncluded ?? null : null, billsPer: i.billsPer, overLimit: i.overLimit, warnPct: i.warnPct,
       revenueGroup: i.revenueGroup ?? null, providerCompanyRef: i.providerCompanyRef || null, participantId: i.participantId || participantIdOf(b.trn),
       registration: i.registration, autoSend: i.autoSend, receive: i.receive, assignedBy: session.user.id, updatedAt: new Date(),
     };
     if (cur) await ctl.update(s.einvAssignments).set(values).where(eq(s.einvAssignments.businessId, b.id));
     else await ctl.insert(s.einvAssignments).values({ ...values, businessId: b.id });
     await logPlatform(ctl, { businessId: b.id, userId: session.user.id, entity: "einv_assignments", entityId: b.id, action: "assigned",
-      changes: { mode: i.mode, accountId, locked: i.lockedByAdmin, billing: i.billing } });
+      changes: { mode: i.mode, accountId, locked: i.lockedByAdmin, billing: i.billing, pricePerBill: values.pricePerBill, billsIncluded: values.billsIncluded, billsPer: i.billsPer, overLimit: i.overLimit } });
+    // a higher limit, "keep sending" or another mode: bills that were waiting may go now
+    if (i.mode === "quikpair" || cur?.mode === "quikpair") await releaseWaitingBills(b.id).catch(() => 0);
     revalidatePath(`/admin/businesses/${b.id}`);
     revalidatePath("/admin/einvoicing");
     return { ok: true, accountId };
+  },
+});
+
+// ───────────────────────────── charges (Quikpair's provider only, docs/37 §12.6) ─────────────────────────────
+
+const moneyIn = z.string().trim().regex(/^\d{1,8}(\.\d{1,2})?$/, "An amount like 100 or 99.50");
+const payInput = z.object({
+  businessId: bizId,
+  /** bills added (a pack); 0 = a payment for extra bills */
+  bills: z.number().int().min(0).max(10_000_000).default(0),
+  amount: moneyIn,
+  method: z.enum(["cash", "bank", "card", "upi", "other"]).default("bank"),
+  reference: z.string().trim().max(120).nullish(),
+  note: z.string().trim().max(300).nullish(),
+});
+
+async function chargedCompany(businessId: number) {
+  const b = await uaeBusiness(businessId);
+  const [a] = await (await getControlDb()).select().from(s.einvAssignments).where(eq(s.einvAssignments.businessId, b.id));
+  if (!a || a.mode !== "quikpair") throw new AppError("Charges are only for a company on Quikpair's provider — an own provider is paid by the company directly");
+  if (a.billing === "none") throw new AppError("This company is set to “Not charged” — change Charges first");
+  return { b, a };
+}
+
+/** Add bills: a pack for this period, paid. Bills that were waiting go out at once. */
+export const adminEinvAddBills = superAction({
+  schema: payInput.extend({ bills: z.number().int().min(1, "How many bills?").max(10_000_000) }),
+  run: async (i, session) => {
+    desktopRefuse();
+    const { b, a } = await chargedCompany(i.businessId);
+    const ctl = await getControlDb();
+    const period = periodOf(new Date(), b.timeZone || UAE_TZ, a.billsPer);
+    const [row] = await ctl.insert(s.einvPayments).values({ businessId: b.id, period, bills: i.bills, amount: i.amount, method: i.method,
+      reference: i.reference || null, note: i.note || null, recordedBy: session.user.id }).returning({ id: s.einvPayments.id });
+    await logPlatform(ctl, { businessId: b.id, userId: session.user.id, entity: "einv_payments", entityId: row!.id, action: "bills_added", changes: { period, bills: i.bills, amount: i.amount, method: i.method } });
+    const released = await releaseWaitingBills(b.id).catch(() => 0);
+    revalidatePath(`/admin/businesses/${b.id}`);
+    return { ok: true, period, released };
+  },
+});
+
+/** A payment for extra bills (this period's statement). */
+export const adminEinvRecordPayment = superAction({
+  schema: payInput.omit({ bills: true }).extend({ period: z.string().regex(/^\d{4}(-\d{2})?$/).nullish() }),
+  run: async (i, session) => {
+    desktopRefuse();
+    const { b, a } = await chargedCompany(i.businessId);
+    const ctl = await getControlDb();
+    const period = i.period || periodOf(new Date(), b.timeZone || UAE_TZ, a.billsPer);
+    const [row] = await ctl.insert(s.einvPayments).values({ businessId: b.id, period, bills: 0, amount: i.amount, method: i.method,
+      reference: i.reference || null, note: i.note || null, recordedBy: session.user.id }).returning({ id: s.einvPayments.id });
+    await logPlatform(ctl, { businessId: b.id, userId: session.user.id, entity: "einv_payments", entityId: row!.id, action: "payment", changes: { period, amount: i.amount, method: i.method } });
+    revalidatePath(`/admin/businesses/${b.id}`);
+    return { ok: true, period };
   },
 });
 
