@@ -1,4 +1,4 @@
-import { pgTable, text, boolean, integer, numeric, jsonb, date, timestamp, uniqueIndex, index, primaryKey, check, smallint } from "drizzle-orm/pg-core";
+import { pgTable, text, boolean, integer, numeric, jsonb, date, timestamp, uniqueIndex, index, primaryKey, check, smallint, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { id, fk, timestamps, money, qty, pct } from "./_shared";
 import { businesses, locations } from "./tenant";
@@ -288,10 +288,14 @@ export const payments = pgTable("payments", {
   purpose: text("purpose").notNull().default("payment"),
   refType: text("ref_type"),
   refId: fk("ref_id"),
+  // docs/36 Phase B2: the advance tax invoice (documents.type = 'advance', ZATCA 386) issued for this money when it was
+  // taken ahead of a bill; a bill that later uses the money deducts that invoice (prepayment line).
+  advanceDocId: fk("advance_doc_id").references((): AnyPgColumn => documents.id),
   createdBy: fk("created_by").notNull().references(() => users.id),
   ...timestamps,
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
 }, (t) => [
+  index("payments_advance_doc_idx").on(t.advanceDocId).where(sql`advance_doc_id is not null`),
   index("payments_contact_idx").on(t.contactId, t.paidAt),
   index("payments_voucher_idx").on(t.voucherId).where(sql`voucher_id is not null`),
   index("payments_transfer_idx").on(t.transferId).where(sql`transfer_id is not null`),

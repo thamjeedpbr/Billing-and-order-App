@@ -52,6 +52,8 @@ export async function editWalletEntryTx(tx: Tx, session: Session, input: WalletE
   const [p] = await tx.select().from(s.payments).where(and(eq(s.payments.id, input.paymentId), eq(s.payments.businessId, bid), eq(s.payments.contactId, c.id), isNull(s.payments.deletedAt))).for("update");
   if (!p) throw new AppError("Wallet entry not found");
   if (p.refType === "investment_deal") throw new AppError("This is profit from a settled investment deal — it can't be edited");
+  // docs/36 Phase B2: a signed advance invoice can't change — give the money back instead (a credit note against it)
+  if (p.advanceDocId) throw new AppError("This advance has an advance tax invoice sent to ZATCA — it can't be changed. Give the money back instead (Withdraw), and record it again if needed");
   await assertOpenPeriod(tx, bid, p.paidAt);
   await assertOpenPeriod(tx, bid, atLocalDate(input.paidAt, session.business!.timeZone)); // and where it moves to
   const [used] = await tx.select({ n: sql<string>`coalesce(sum(${s.paymentAllocations.amount}), 0)` }).from(s.paymentAllocations).where(eq(s.paymentAllocations.paymentId, p.id));

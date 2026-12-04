@@ -12,6 +12,7 @@ import { LedgerTable, MoneyBackActions, SettleForm, ShareStatement } from "@/com
 import { WalletCard } from "@/components/contacts/WalletCard";
 import { WalletPanel } from "@/components/contacts/WalletPanel";
 import { walletHistory } from "@/lib/services/wallet";
+import { advanceVatOptions } from "@/lib/services/advance-post";
 import { walletBalance, walletLocked } from "@/lib/services/customer-balance";
 import { getInvestor, investorOfContact } from "@/lib/services/investors";
 import { InvestorActivity } from "@/components/investments/InvestorActivity";
@@ -152,7 +153,7 @@ export default async function ContactDetail({ params, searchParams }: { params: 
           {tab === "returns" && <DocsTable session={session} contactId={c.id} type={side === "customer" ? "sale_return" : "purchase_return"} sym={sym} />}
           {tab === "payments" && <PaymentsTable session={session} contactId={c.id} sym={sym} side={side} />}
           {tab === "wallet" && !c.isDefault && <WalletPanel side={side} contactId={c.id} name={c.displayName} balance={wallet} locked={side === "customer" ? Number(await walletLocked(db, c.id)) : 0} entries={await walletHistory(session, c.id, side)}
-            methods={o.methods} accounts={o.accounts} sym={sym} canTopUp={canPayDues(session, side === "supplier" ? "out" : "in")} canWithdraw={can(session, "payment.refund")} />}
+            methods={o.methods} accounts={o.accounts} sym={sym} canTopUp={canPayDues(session, side === "supplier" ? "out" : "in")} canWithdraw={can(session, "payment.refund")} vat={side === "customer" ? await advanceVatOptions(session) : null} />}
           {tab === "investment" && investor?.active && <InvestmentTab session={session} investorId={investor.id} />}
           {tab === "stock" && <StockTable session={session} contactId={c.id} sym={sym} />}
           {tab === "notes" && <Card><h2>Notes</h2>{c.notes ? <p className="whitespace-pre-wrap text-[13px]">{c.notes}</p> : <p className="text-[12.5px] text-ink-soft">No notes. Add them from Edit.</p>}<p className="mt-3 text-[11.5px] text-ink-soft">Document attachments (ID proof, agreements) need file storage, which is not set up yet.</p></Card>}

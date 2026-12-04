@@ -8,7 +8,7 @@ import type { TaxWords } from "@/lib/tax-system";
 
 /** The document kinds a template can be assigned to (docs/33 §4.1). P0 builds the first two. */
 export type DocKind =
-  | "sale_invoice" | "pos_bill" | "credit_note" | "debit_note" | "quotation" | "sales_order" | "delivery_note" | "payment_receipt"
+  | "sale_invoice" | "pos_bill" | "credit_note" | "debit_note" | "advance_invoice" | "quotation" | "sales_order" | "delivery_note" | "payment_receipt"
   | "purchase_order" | "goods_received" | "purchase_return" | "repair_job_card" | "repair_receipt" | "rental_agreement"
   | "used_buy_slip" | "customer_statement" | "account_statement" | "payslip" | "register_close" | "kot";
 

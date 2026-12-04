@@ -1,7 +1,7 @@
 import "server-only";
 import Decimal from "decimal.js";
 import QRCode from "qrcode";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import type { Session } from "@/lib/auth/session";
 import { getDb, schema as s } from "@/lib/db/client";
 import { getSale } from "@/lib/services/sales";
@@ -36,6 +36,14 @@ export async function buildSalePrintDoc(session: Session, id: number): Promise<P
   const sale = await getSale(session, id);
   if (!sale || sale.status !== "final") return null;
   const isPos = sale.subType === "pos" || !!sale.tokenNo || !!sale.orderType;
+  // docs/36 Phase B: a debit note against a bill prints as a debit note (its own layout, "Debit Note / إشعار مدين"),
+  // naming the bill it charges more on and why — as a credit note does (build/document.ts)
+  if (sale.subType === "debit") {
+    const db = await getDb();
+    const [bill] = sale.parentId ? await db.select({ docNo: s.documents.docNo }).from(s.documents).where(and(eq(s.documents.id, sale.parentId), eq(s.documents.businessId, session.business!.id))) : [];
+    const refs = [...(bill?.docNo ? [{ label: "Original invoice", labelAr: "الفاتورة الأصلية", value: bill.docNo }] : []), ...(sale.notes ? [{ label: "Reason", labelAr: "السبب", value: sale.notes }] : [])];
+    return toPrintDoc(session, sale, { kind: "debit_note", refs });
+  }
   return toPrintDoc(session, sale, { kind: isPos ? "pos_bill" : "sale_invoice" });
 }
 
@@ -52,8 +60,14 @@ export type PrintAs = {
   noPayments?: boolean;
   status?: PrintDoc["status"];
 };
+/** ZATCA: a bill that used an advance names the advance invoice and what it deducted (services/zatca.ts zatcaSignTx). */
+function lessAdvance(meta: unknown): NonNullable<PrintAs["refs"]> {
+  const kept = ((meta as Record<string, unknown> | null)?.zatcaPrepaid ?? []) as Array<{ id: string; taxable: string; tax: string }>;
+  return kept.map((p) => ({ label: "Less advance", labelAr: "يخصم دفعة مقدمة", value: `${p.id} · ${D(p.taxable).plus(D(p.tax)).toFixed(2)}` }));
+}
+
 /** Sales tax documents carry the country's QR (ZATCA / IRN) and the ZATCA kind; the rest don't. */
-const TAX_KINDS: DocKind[] = ["sale_invoice", "pos_bill", "credit_note", "debit_note"];
+const TAX_KINDS: DocKind[] = ["sale_invoice", "pos_bill", "credit_note", "debit_note", "advance_invoice"];
 
 /** Any document as a PrintDoc: the maths and the country rules of the sales invoice, the kind and party as asked. */
 export async function toPrintDoc(session: Session, sale: Printable, as: PrintAs): Promise<PrintDoc> {
@@ -169,7 +183,7 @@ export async function toPrintDoc(session: Session, sale: Printable, as: PrintAs)
     number: sale.docNo ?? `#${sale.id}`,
     date: new Date(sale.docDate).toISOString(),
     dueDate: sale.dueDate ?? null,
-    refs: [...(as.refs ?? []), ...(z2?.pending ? [{ label: "ZATCA", labelAr: "زاتكا", value: z2.pending }] : [])],
+    refs: [...(as.refs ?? []), ...lessAdvance(sale.meta), ...(z2?.pending ? [{ label: "ZATCA", labelAr: "زاتكا", value: z2.pending }] : [])],
     reference: sale.referenceNo || null,
     tokenNo: sale.tokenNo ? String(sale.tokenNo) : null,
     orderType: sale.orderType ? sale.orderType.replace("_", " ") : null,
@@ -181,7 +195,8 @@ export async function toPrintDoc(session: Session, sale: Printable, as: PrintAs)
     } : null,
     partyRole: as.partyRole ?? "Bill to",
     // ZATCA: a buyer with a Saudi VAT no. gets a standard tax invoice (B2B), anyone else a simplified one (services/zatca.ts)
-    saudiKind: tw.zatca && taxDoc ? (c && !c.isDefault && validSaudiVat(c.taxNumber) ? "standard" : "simplified") : null,
+    // once signed, the kind it was signed as (B2B also by CR / other ID, export) — before that, by the VAT number
+    saudiKind: tw.zatca && taxDoc ? (signed[0]?.kind === "standard" || signed[0]?.kind === "simplified" ? signed[0].kind : c && !c.isDefault && validSaudiVat(c.taxNumber) ? "standard" : "simplified") : null,
     placeOfSupply: supplyState ? stateLabel(supplyState) : null,
     interState,
     branch: sale.location?.name ?? null,

@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { zatcaDocLabel } from "@/lib/zatca/labels";
 import { notFound } from "next/navigation";
 import { requirePermission, type Session } from "@/lib/auth/session";
 import Link from "next/link";
@@ -105,7 +106,7 @@ async function BillsTab({ session, sp }: { session: Session; sp: SPRec }) {
           {view.shops.length > 1 && <label className="flex flex-col gap-0.5"><span className="text-[11px] text-ink-soft">Shop</span><Select name="loc" defaultValue={f.loc ?? ""} className="w-36"><option value="">All</option>{view.shops.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></label>}
           {view.units.length > 1 && <label className="flex flex-col gap-0.5"><span className="text-[11px] text-ink-soft">Device</span><Select name="unit" defaultValue={f.unit ?? ""} className="w-40"><option value="">All</option>{view.units.map((u) => <option key={u.id} value={u.id}>{u.commonName}{u.shop ? ` · ${u.shop}` : ""}</option>)}</Select></label>}
           <label className="flex flex-col gap-0.5"><span className="text-[11px] text-ink-soft">Kind</span><Select name="kind" defaultValue={f.kind} className="w-32"><option value="">B2B and B2C</option><option value="standard">B2B (standard)</option><option value="simplified">B2C (simplified)</option></Select></label>
-          <label className="flex flex-col gap-0.5"><span className="text-[11px] text-ink-soft">Document</span><Select name="type" defaultValue={f.type} className="w-32"><option value="">All</option><option value="invoice">Invoices</option><option value="credit">Credit notes</option></Select></label>
+          <label className="flex flex-col gap-0.5"><span className="text-[11px] text-ink-soft">Document</span><Select name="type" defaultValue={f.type} className="w-32"><option value="">All</option><option value="invoice">Invoices</option><option value="credit">Credit notes</option><option value="debit">Debit notes</option><option value="advance">Advance invoices</option></Select></label>
           <Button type="submit" variant="secondary">Apply</Button>
           {filtered && <LinkButton href={linker("/settings/zatca", { tab: "bills", status: f.status, q: f.q }, { status: "all" })()} variant="ghost">Clear</LinkButton>}
         </form>
@@ -128,7 +129,7 @@ const BTN = "inline-flex h-[34px] items-center rounded-lg border border-line px-
 async function BillPanel({ businessId, tz, id, closeHref }: { businessId: number; tz: string; id: number; closeHref: string }) {
   const d = await zatcaBillDetail(businessId, id).catch((e) => { if (e instanceof AppError) return null; throw e; });
   if (!d) return <SidePanel title="Bill not found" closeHref={closeHref}><p className="text-[13px] text-ink-soft">This bill is not signed for ZATCA.</p></SidePanel>;
-  const kind = `${d.kind === "standard" ? "B2B" : "B2C"} ${d.docType === "credit" ? "credit note" : "invoice"}`;
+  const kind = `${d.kind === "standard" ? "B2B" : "B2C"} ${zatcaDocLabel(d.docType)}`;
   const row = (k: string, v: React.ReactNode, mono = false) => <><dt className="text-ink-soft">{k}</dt><dd className={mono ? "break-all font-mono text-[11.5px]" : ""}>{v}</dd></>;
   return (
     <SidePanel title={d.docNo ?? `Bill ${d.documentId}`} subtitle={kind} closeHref={closeHref}>

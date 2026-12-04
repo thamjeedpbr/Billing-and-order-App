@@ -1,4 +1,5 @@
 "use client";
+import { zatcaDocLabel } from "@/lib/zatca/labels";
 import { useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -11,7 +12,7 @@ import { useTimeZone } from "@/components/phone/CountryContext";
 import { zatcaResignAction, zatcaSendNowAction, zatcaSignMissingAction } from "./actions";
 
 export type BillRowView = {
-  sale_id: number; document_id: number; doc_no: string | null; doc_date: string; customer: string | null; shop: string | null; unit: string | null; icv: number | null;
+  sale_id: number; bill_href: string; document_id: number; doc_no: string | null; doc_date: string; customer: string | null; shop: string | null; unit: string | null; icv: number | null;
   kind: string | null; doc_type: string; grand_total: string; tax_amount: string; status: string; attempts: number; http: number | null;
   errors: string[] | null; warnings: string[] | null; signed_at: string | null; submitted_at: string | null; has_cleared: boolean;
 };
@@ -35,7 +36,7 @@ export function ZatcaBills({ initial, loadMore, empty, sym, detailHref }: { sym:
   const tz = useTimeZone();
   const router = useRouter();
   const [pending, start] = useTransition();
-  const href = (r: BillRowView) => (r.status === "not_signed" ? `/sales/${r.sale_id}` : detailHref.replace("__ID__", String(r.document_id)));
+  const href = (r: BillRowView) => (r.status === "not_signed" ? r.bill_href : detailHref.replace("__ID__", String(r.document_id)));
   const send = useSend(() => router.refresh());
   const resign = useResign(() => router.refresh());
   const signMissing = () => start(async () => { const x = await zatcaSignMissingAction({}); if (x.ok) toast(`Signed ${x.data.signed} of ${x.data.of}`); else toast(x.error.message, "error"); router.refresh(); });
@@ -45,7 +46,7 @@ export function ZatcaBills({ initial, loadMore, empty, sym, detailHref }: { sym:
     { key: "bill", label: "Bill", mobile: "title", render: (r) => <Link href={href(r)} scroll={false} className="whitespace-nowrap font-medium text-brand hover:underline">{r.doc_no ?? r.document_id}</Link> },
     { key: "customer", label: "Customer", mobile: "sub", render: (r) => r.customer ?? <span className="text-ink-soft">Walk-in</span> },
     { key: "where", label: "Shop · device · counter", render: (r) => <span className="text-[12px]">{[r.shop, r.unit, r.icv != null ? `#${r.icv}` : null].filter(Boolean).join(" · ") || "—"}</span> },
-    { key: "kind", label: "Kind", render: (r) => <span className="text-[12px]">{r.kind ? (r.kind === "standard" ? "B2B" : "B2C") : ""} {r.doc_type === "credit" ? "credit note" : "invoice"}</span> },
+    { key: "kind", label: "Kind", render: (r) => <span className="text-[12px]">{r.kind ? (r.kind === "standard" ? "B2B" : "B2C") : ""} {zatcaDocLabel(r.doc_type)}</span> },
     { key: "amount", label: "Amount", mobile: "value", align: "right", render: (r) => <span className="tabular-nums">{money(r.grand_total, sym)}</span> },
     { key: "vat", label: "VAT", align: "right", render: (r) => <span className="tabular-nums">{money(r.tax_amount, sym)}</span> },
     { key: "status", label: "Status", mobile: "badge", render: (r) => <StatusPill r={r} /> },
@@ -55,7 +56,7 @@ export function ZatcaBills({ initial, loadMore, empty, sym, detailHref }: { sym:
         ...(WAITING.includes(r.status) ? [{ label: "Send now", icon: "upload", onClick: () => send.run(r.document_id) }] : []),
         ...(r.status === "rejected" ? [{ label: "Fix and sign again", icon: "upload", onClick: () => resign.run(r.document_id) }] : []),
         { label: "Details", icon: "eye", href: href(r) },
-        { label: "Open the bill", icon: "invoice", href: `/sales/${r.sale_id}` },
+        { label: "Open the bill", icon: "invoice", href: r.bill_href },
         { label: "XML sent to ZATCA", icon: "download", href: `/api/zatca/${r.document_id}?v=own` },
         ...(r.has_cleared ? [{ label: "Cleared XML (ZATCA's)", icon: "download", href: `/api/zatca/${r.document_id}` }] : []),
       ]} />

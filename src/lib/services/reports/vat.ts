@@ -8,6 +8,9 @@ import { locScope, window } from "@/lib/reports/sql";
 import { vatPresetOf } from "@/lib/tax-system";
 import { docWhere, KF, PURCHASE_DOCS, SALES_DOCS, UNTAXED } from "./tax";
 
+/** Advance tax invoices and their credit notes (ZATCA, docs/36 §B2): VAT is due when an advance is received. */
+const ADVANCE_DOCS = sql`(d.type = 'advance' and d.status = 'final')`;
+
 /**
  * VAT return (docs/modules/tax-and-invoice-templates.md §Tax systems) — one report for every VAT country: output VAT
  * on sales against input VAT on purchases and expenses, with the net to pay. Lines are read like the GST reports
@@ -30,7 +33,7 @@ async function load(session: Session, f: ReportFilters): Promise<{ rows: Agg[]; 
   const rows = await db.execute<Agg>(sql`
     select l.side, l.cls, l.rate, l.region, l.rc_rate, l.goods, sum(l.taxable) as taxable, sum(l.tax) as tax
     from (
-      select case when d.type in ('sale', 'sale_return') then 'out' else 'in' end as side,
+      select case when d.type in ('sale', 'sale_return', 'advance') then 'out' else 'in' end as side,
         case when abs(dl.unit_tax) <= 0.00001 and tc.name ~* 'reverse charge' then 'rc'
              when abs(dl.unit_tax) > 0.00001 then 'std'
              when coalesce(c.gst_type, '') = 'export' then 'zero'
@@ -39,16 +42,25 @@ async function load(session: Session, f: ReportFilters): Promise<{ rows: Agg[]; 
         nullif(trim(loc.state), '') as region,
         case when tc.name ~* 'reverse charge' then tc.nominal_rate end as rc_rate,
         case when tc.name ~* 'reverse charge' then tc.name ~* 'goods' end as goods,
-        (case when d.type in ('sale_return', 'purchase_return') then -1 else 1 end) * kf.k * dl.quantity
+        (case when d.type in ('sale_return', 'purchase_return') or d.sub_type = 'refund' then -1 else 1 end) * kf.k * dl.quantity
           * (dl.unit_price_exc - case when d.type in ('sale', 'sale_return') then ${UNTAXED} else 0 end) as taxable,
-        (case when d.type in ('sale_return', 'purchase_return') then -1 else 1 end) * kf.k * dl.quantity * dl.unit_tax as tax
+        (case when d.type in ('sale_return', 'purchase_return') or d.sub_type = 'refund' then -1 else 1 end) * kf.k * dl.quantity * dl.unit_tax as tax
       from document_lines dl
       join documents d on d.id = dl.document_id
       left join contacts c on c.id = d.contact_id
       left join locations loc on loc.id = d.location_id
       left join tax_categories tc on tc.id = dl.tax_category_id
       ${KF}
-      where ${docWhere(session, f, sql`(${SALES_DOCS} or ${PURCHASE_DOCS})`)}
+      where ${docWhere(session, f, sql`(${SALES_DOCS} or ${PURCHASE_DOCS} or ${ADVANCE_DOCS})`)}
+      union all
+      -- ZATCA: a bill that used an advance deducted it (documents.meta.zatcaPrepaid) — that VAT was already due on the advance
+      select 'out', case when (p->>'tax')::numeric <> 0 then 'std' when p->>'cat' = 'E' then 'exempt' else 'zero' end,
+        case when (p->>'tax')::numeric <> 0 then (p->>'rate')::numeric else 0 end, nullif(trim(loc.state), ''), null::numeric, null::boolean,
+        -(p->>'taxable')::numeric, -(p->>'tax')::numeric
+      from documents d
+      left join locations loc on loc.id = d.location_id
+      cross join lateral jsonb_array_elements(coalesce(d.meta->'zatcaPrepaid', '[]'::jsonb)) p
+      where ${docWhere(session, f, SALES_DOCS)}
     ) l
     group by 1, 2, 3, 4, 5, 6`);
   const [e] = await db.execute<{ tax: string; net: string }>(sql`
@@ -58,6 +70,7 @@ async function load(session: Session, f: ReportFilters): Promise<{ rows: Agg[]; 
 }
 
 const D = (v: string | number | null | undefined) => new Decimal(v || 0);
+
 const m2 = (d: Decimal) => d.toDecimalPlaces(2).toFixed(2);
 const pct = (r: string) => `${D(r).toDecimalPlaces(2).toNumber()}%`;
 
@@ -185,7 +198,7 @@ async function vatReturn(session: Session, f: ReportFilters): Promise<ReportResu
       { label: `Input ${p.tax}`, value: inVat, hint: "On purchases and expenses, debit notes netted" },
       { label: due.gte(0) ? "Payable" : "Refundable", value: m2(due.abs()), tone: due.gt(0.005) ? "amber" : "green" },
     ],
-    note: `Final invoices and credit notes, received purchases and debit notes, and final expenses in the window — the figures for your ${p.returnName}. A taxed line is standard-rated at its own rate; untaxed lines are zero-rated (exports included) unless their tax category is named "Exempt…". Reverse charge and imports are not recorded — add them on the return yourself.`,
+    note: `Final invoices and credit notes (ZATCA advance invoices in the period received, less what later bills deducted), received purchases and debit notes, and final expenses in the window — the figures for your ${p.returnName}. A taxed line is standard-rated at its own rate; untaxed lines are zero-rated (exports included) unless their tax category is named "Exempt…". Reverse charge and imports are not recorded — add them on the return yourself.`,
   };
 }
 

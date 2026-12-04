@@ -131,7 +131,7 @@ const fmt = (d: Date, tz: string) => {
 /** The ZATCA invoice of a final sale / sale return (pure read). */
 export async function zatcaInvoiceOf(tx: Tx, businessId: number, documentId: number, chain: { icv: number; pih: string; unitTypes?: string }): Promise<ZatcaInvoice> {
   const [d] = await tx.select().from(s.documents).where(and(eq(s.documents.id, documentId), eq(s.documents.businessId, businessId)));
-  if (!d || !["sale", "sale_return"].includes(d.type)) throw new AppError("Only sales and sale returns go to ZATCA");
+  if (!d || !["sale", "sale_return", "advance"].includes(d.type)) throw new AppError("Only sales, sale returns and advance invoices go to ZATCA");
   const [b] = await tx.select({ name: s.businesses.name, taxNumber1: s.businesses.taxNumber1, settings: s.businesses.settings, timeZone: s.businesses.timeZone, currencyCode: s.businesses.currencyCode }).from(s.businesses).where(eq(s.businesses.id, businessId));
   const z = zatcaSettings(b!.settings);
   const [loc] = d.locationId ? await tx.select({ zatcaAddress: s.locations.zatcaAddress }).from(s.locations).where(eq(s.locations.id, d.locationId)) : [];
@@ -161,8 +161,11 @@ export async function zatcaInvoiceOf(tx: Tx, businessId: number, documentId: num
     return { name: r.name, quantity: r.quantity, unitCode: unitCode(r.unit), price: new Decimal(r.unit_price_exc).times(factor), net: fit.nets[i], cat: k.cat, rate: k.cat === "S" ? r.tax_rate : 0, exemptionCode: k.code, exemptionReason: k.reason };
   });
   const when = fmt(d.docDate, b!.timeZone || "Asia/Riyadh");
+  const debit = d.type === "sale" && d.subType === "debit";
+  // docs/36 Phase B2: an advance invoice is 386; giving an advance back is a credit note (381) against it
+  const advance = d.type === "advance" && d.subType !== "refund", advanceRefund = d.type === "advance" && d.subType === "refund";
   let billingRef: ZatcaInvoice["billingRef"] = null;
-  if (d.type === "sale_return" && d.parentId) {
+  if ((d.type === "sale_return" || debit || advanceRefund) && d.parentId) {
     const [p] = await tx.select({ docNo: s.documents.docNo, docDate: s.documents.docDate }).from(s.documents).where(eq(s.documents.id, d.parentId));
     if (p) billingRef = { id: p.docNo ?? String(d.parentId), issueDate: fmt(p.docDate, b!.timeZone || "Asia/Riyadh").date };
   }
@@ -171,10 +174,10 @@ export async function zatcaInvoiceOf(tx: Tx, businessId: number, documentId: num
   const plot = /^\d{4}$/.test(a.additional) ? a.additional : undefined;
   const address: ZatcaAddress = { street: a.street, building: a.building, district: a.district, city: a.city, postalZone: a.postalZone, additional: plot ? undefined : a.additional || undefined, plot };
   return {
-    kind, type: d.type === "sale_return" ? "credit" : "invoice",
+    kind, type: d.type === "sale_return" || advanceRefund ? "credit" : debit ? "debit" : advance ? "advance" : "invoice",
     id: d.docNo ?? `D${d.id}`, uuid: crypto.randomUUID(), issueDate: when.date, issueTime: when.time,
     currency: b!.currencyCode || "SAR", icv: chain.icv, pih: chain.pih, billingRef,
-    reason: d.type === "sale_return" ? (d.notes || "Return of goods") : null,
+    reason: d.type === "sale_return" ? (d.notes || "Return of goods") : debit ? (d.notes || "Price correction") : advanceRefund ? (d.notes || "Advance given back") : null,
     seller: { name: b!.name, vatNumber: (b!.taxNumber1 ?? "").trim(), crn: z.crn || null, address },
     buyer: c && !c.isDefault ? {
       name: c.name, vatNumber: who.vat, otherId: who.otherId,
@@ -187,8 +190,43 @@ export async function zatcaInvoiceOf(tx: Tx, businessId: number, documentId: num
     paymentCode: await paymentCodeOf(tx, documentId),
     lines,
     charges: fit.charges,
-    payable: d.grandTotal,
+    ...(await prepaidOf(tx, d, b!.timeZone || "Asia/Riyadh", abroad)),
   };
+}
+
+/**
+ * docs/36 Phase B2: the advance invoices a bill deducts — the part of each advance's money set against this bill (the
+ * wallet, an order's deposit), split into taxable and VAT at the advance's rate (KSA-31 / KSA-32, BR-KSA-79). The bill
+ * keeps its own totals; PayableAmount = what is left after them (rounding to the bill's total as PayableRoundingAmount).
+ */
+async function prepaidOf(tx: Tx, d: typeof s.documents.$inferSelect, tz: string, abroad: boolean): Promise<Pick<ZatcaInvoice, "prepaid" | "payable">> {
+  if (d.type !== "sale" || d.subType === "debit") return { payable: d.grandTotal };
+  const rows = await tx.execute<{ doc_no: string | null; doc_id: number; doc_date: string; used: string; unit_tax: string; tax_rate: string; category: string | null; uuid: string | null }>(sql`
+    -- never more than the advance invoice still holds: its total, less credit notes and what bills before this one deducted
+    select a.doc_no, a.id::int as doc_id, a.doc_date::text,
+           greatest(0, least(sum(pa.amount), min(a.grand_total)
+             - coalesce((select sum(r.grand_total) from documents r where r.parent_id = a.id and r.type = 'advance' and r.sub_type = 'refund' and r.status = 'final'), 0)
+             - coalesce((select sum(x.amount) from payment_allocations x join payments xp on xp.id = x.payment_id join documents xd on xd.id = x.document_id
+                          where xp.advance_doc_id = a.id and xd.id <> ${d.id} and xd.id < ${d.id} and xd.type = 'sale' and xd.status = 'final'), 0)))::text as used, min(al.unit_tax)::text as unit_tax, coalesce(min(al.tax_rate), 0)::text as tax_rate,
+           min(tc.name) as category, min(z.uuid::text) as uuid
+      from payment_allocations pa join payments p on p.id = pa.payment_id
+      join documents a on a.id = p.advance_doc_id and a.type = 'advance' and a.status = 'final'
+      join document_lines al on al.document_id = a.id and al.line_no = 1
+      left join tax_categories tc on tc.id = al.tax_category_id
+      left join zatca_documents z on z.document_id = a.id
+     where pa.document_id = ${d.id}
+     group by a.id order by a.doc_date, a.id`);
+  if (!rows.length) return { payable: d.grandTotal };
+  const prepaid = rows.filter((r) => new Decimal(r.used).gt(0.004)).map((r) => {
+    const k = lineCategory({ unitTax: r.unit_tax, categoryName: r.category, buyerAbroad: abroad });
+    const rate = k.cat === "S" ? new Decimal(r.tax_rate) : new Decimal(0);
+    const taxable = new Decimal(r.used).div(rate.div(100).plus(1)).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+    const tax = taxable.times(rate).div(100).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+    const when = fmt(new Date(r.doc_date), tz);
+    return { id: r.doc_no ?? `D${r.doc_id}`, uuid: r.uuid, issueDate: when.date, issueTime: when.time, taxable, tax, cat: k.cat, rate, code: k.code, exemptionReason: k.reason };
+  });
+  const less = prepaid.reduce((a, p) => a.plus(p.taxable).plus(p.tax), new Decimal(0));
+  return { prepaid, payable: new Decimal(d.grandTotal).minus(less).toFixed(2) };
 }
 
 type AddrRow = typeof s.contactAddresses.$inferSelect;
@@ -297,6 +335,11 @@ export async function zatcaSignTx(tx: Tx, businessId: number, documentId: number
       const signed = signInvoice(inv, key, unit.certificate!, new Date());
       await sp.insert(s.zatcaDocuments).values({ documentId, businessId, unitId: unit.id, kind: inv.kind, docType: inv.type, uuid: inv.uuid, icv: inv.icv, pih: inv.pih, hash: signed.hash, qr: signed.qr, xml: signed.xml });
       await sp.update(s.zatcaUnits).set({ icv: inv.icv, lastHash: signed.hash, lastError: null, updatedAt: new Date() }).where(eq(s.zatcaUnits.id, unit.id));
+      // a bill that deducted advances keeps what it deducted (the VAT return takes it off the output VAT: that VAT was due on the advance)
+      if (inv.prepaid?.length) {
+        const kept = inv.prepaid.map((p) => ({ id: p.id, taxable: new Decimal(p.taxable).toFixed(2), tax: new Decimal(p.tax).toFixed(2), rate: new Decimal(p.rate).toFixed(4), cat: p.cat }));
+        await sp.update(s.documents).set({ meta: sql`coalesce(${s.documents.meta}, '{}'::jsonb) || ${JSON.stringify({ zatcaPrepaid: kept })}::jsonb` }).where(eq(s.documents.id, documentId));
+      }
       await sp.insert(s.jobs).values({ kind: ZATCA_JOB, class: "light", payload: { documentId }, businessId, priority: inv.kind === "standard" ? 1 : 3, maxAttempts: 10, idempotencyKey: `zatca:${documentId}` }).onConflictDoNothing();
       return { qr: signed.qr };
     });
@@ -411,7 +454,8 @@ export async function zatcaResign(businessId: number, documentId: number, userId
 
 /** A bill counts as "missing" once a unit that would sign it (its shop's, or the business-wide one) was active. */
 export const MISSING_SQL = (businessId: number) => sql`
-  d.business_id = ${businessId} and d.type in ('sale', 'sale_return') and d.status = 'final'
+  d.business_id = ${businessId} and d.type in ('sale', 'sale_return', 'advance') and d.status = 'final'
+  and coalesce(d.meta->>'moneyOnly', '') <> 'true'  -- old money-only notes (no bill, no VAT) are not tax documents
   and d.created_at >= coalesce((select min(u.created_at) from zatca_units u where u.business_id = ${businessId} and u.status = 'active'
                                    and (u.location_id is null or u.location_id = d.location_id)), 'infinity'::timestamptz)
   and not exists (select 1 from zatca_documents z where z.document_id = d.id)`;

@@ -1,4 +1,5 @@
 "use client";
+import { AdvanceVatPicker, type AdvanceVatOption } from "@/components/payments/AdvanceVatPicker";
 import { Fragment, useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -83,11 +84,15 @@ export function ContactPaySheet({ contactId, name, kind, due, methods, accounts,
   // Wallet money that can go on open bills now. The balance (`due`) already counts it as paid, so the sheet adds it back
   // as the bill and the "Pay from wallet" line takes it off again: the bills get settled, not just the net balance.
   const [walletUsable, setWalletUsable] = useState(0);
+  // ZATCA: the VAT of whatever is kept as an advance (null = no advance invoices here)
+  const [advanceVat, setAdvanceVat] = useState<AdvanceVatOption[] | null>(null);
+  const [taxCategoryId, setTaxCategoryId] = useState<number | null>(null);
   useEffect(() => {
     let live = true;
     void settleOptions({ contactId, direction }).then((r) => {
       if (!live || !r.ok) return;
       setOpeningDue(Number(r.data.openingDue)); setWalletUsable(Number(r.data.wallet));
+      setAdvanceVat(r.data.advanceVat); setTaxCategoryId(r.data.advanceVat?.[0]?.id ?? null);
       setApplyTo((cur) => cur ?? (r.data.openingFirst ? "opening" : "invoices"));
     });
     return () => { live = false; };
@@ -103,7 +108,7 @@ export function ContactPaySheet({ contactId, name, kind, due, methods, accounts,
     <CollectPaymentModal
       title={`${customer ? "Collect payment" : "Pay supplier"} — ${name}`}
       subtitle={subtitle}
-      extra={hasOpening && applyTo && owed > 0 ? (
+      extra={<>{hasOpening && applyTo && owed > 0 ? (
         <div className="mb-3">
           <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-soft">Apply this payment to</div>
           <div role="radiogroup" className="grid grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-slate-100/90 p-0.5 text-[12.5px] font-semibold">
@@ -112,6 +117,7 @@ export function ContactPaySheet({ contactId, name, kind, due, methods, accounts,
           </div>
         </div>
       ) : null}
+      {advanceVat?.length ? <AdvanceVatPicker options={advanceVat} value={taxCategoryId} onChange={setTaxCategoryId} /> : null}</>}
       total={(owed + walletUsable).toFixed(2)} sym={sym} methods={methods} accounts={accounts}
       customer={{ id: contactId, name, due: String(due) }}
       wallet={hasWallet ? kind : false} walletCap={walletUsable}
@@ -119,13 +125,13 @@ export function ContactPaySheet({ contactId, name, kind, due, methods, accounts,
       confirmLabel={customer ? "Record payment" : "Pay supplier"}
       onClose={onClose}
       onConfirm={(pays, { paidAt, note, wallet }) => start(async () => {
-        const r = await settleContactSplit({ contactId, direction, paidAt, note, applyTo, wallet,
+        const r = await settleContactSplit({ contactId, direction, paidAt, note, applyTo, wallet, taxCategoryId: advanceVat?.length ? taxCategoryId : null,
           lines: pays.map((p) => ({ paymentMethodId: p.paymentMethodId, accountId: p.accountId, amount: p.amount, referenceNo: p.referenceNo || null })) });
         if (!r.ok) { toast(r.error.message, "error"); return; }
         const fromWallet = Number(r.data.wallet) > 0.005;
         const parts = [fromWallet && Number(r.data.total) > 0.005 && `${fmt(r.data.wallet, sym)} from the wallet`, Number(r.data.opening) > 0.005 && `${fmt(r.data.opening, sym)} to opening balance`, Number(r.data.unallocated) > 0.005 && `${fmt(r.data.unallocated, sym)} kept as advance`].filter(Boolean);
         const head = Number(r.data.total) > 0.005 ? `${customer ? `Received ${fmt(r.data.total, sym)} from` : `Paid ${fmt(r.data.total, sym)} to`} ${name}` : `${fmt(r.data.wallet, sym)} of ${name}'s wallet set against open ${docs}`;
-        toast(`${r.data.voucherNo ? `${r.data.voucherNo}: ` : ""}${head}${parts.length ? ` (${parts.join(", ")})` : ""}`);
+        toast(`${r.data.voucherNo ? `${r.data.voucherNo}: ` : ""}${head}${parts.length ? ` (${parts.join(", ")})` : ""}${r.data.advanceDocNo ? ` · advance invoice ${r.data.advanceDocNo}` : ""}`);
         onDone();
       })}
     />

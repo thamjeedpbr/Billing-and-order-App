@@ -18,8 +18,8 @@ import { T80India, T80_INDIA_SECTIONS } from "./t80-india";
 import { BOTTOM_LAYOUT } from "@/components/print/blocks/a4";
 
 /** Kinds that carry lines and totals (invoices, notes, orders) — the templates here print these. */
-export const COMMERCIAL_KINDS: DocKind[] = ["sale_invoice", "pos_bill", "credit_note", "debit_note", "quotation", "sales_order", "delivery_note", "purchase_order", "goods_received", "purchase_return"];
-const SALES_TAX: DocKind[] = ["sale_invoice", "pos_bill", "credit_note", "debit_note"];
+export const COMMERCIAL_KINDS: DocKind[] = ["sale_invoice", "pos_bill", "credit_note", "debit_note", "advance_invoice", "quotation", "sales_order", "delivery_note", "purchase_order", "goods_received", "purchase_return"];
+const SALES_TAX: DocKind[] = ["sale_invoice", "pos_bill", "credit_note", "debit_note", "advance_invoice"];
 
 export type TemplateDef = {
   name: string;

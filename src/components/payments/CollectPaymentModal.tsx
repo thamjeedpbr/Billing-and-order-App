@@ -288,7 +288,8 @@ export function CollectPaymentModal({
 
   const handleConfirm = (complete = false) => {
     if (busy) return;
-    if (totalCredit.gt(0.005) && (!customer || customer.isDefault)) {
+    // on a sheet that takes part of the amount (dues, wallet withdraw) what is left is not credit — only a credit lane is
+    if ((allowPartial ? creditInLanes : totalCredit).gt(0.005) && (!customer || customer.isDefault)) {
       if (onRequestCustomer) onRequestCustomer({ complete });
       return;
     }

@@ -29,11 +29,15 @@ export function canSee(session: Session, d: { locationId: number | null; created
   return can(session, "sale.view_all") || d.createdBy === session.user.id;
 }
 
+/** A bill's returns, credit notes and debit notes (docs/36 Phase B) — any of them keeps it out of a merge. */
+export const NOTES_OF_BILL = sql`(${s.documents.type} = 'sale_return' or (${s.documents.type} = 'sale' and ${s.documents.subType} = 'debit'))`;
+
 /** Why an invoice can't be merged (null = it can). Shared by the picker and the server check. */
 /** `allowUndelivered`: appending an order to today's running bill — delivery then follows every order on it (setDelivered). */
-export function blockReason(d: { status: string; isKitchenOrder: boolean; parentId: number | null; deliveryStatus: string | null }, hasReturns: boolean, allowUndelivered = false) {
+export function blockReason(d: { status: string; subType?: string | null; isKitchenOrder: boolean; parentId: number | null; deliveryStatus: string | null }, hasReturns: boolean, allowUndelivered = false) {
   if (d.status !== "final") return "Not a billed invoice";
-  if (hasReturns) return "Has returns — cancel those first";
+  if (d.subType === "debit") return "A debit note — it stays with the bill it charges more on";
+  if (hasReturns) return "Has returns or credit / debit notes — cancel those first";
   // An order / kitchen bill still in flight would be marked delivered (or voided) through the invoice it points at.
   if (!allowUndelivered && (d.isKitchenOrder || d.parentId) && d.deliveryStatus !== "delivered") return "Not delivered yet — mark it delivered first";
   return null;
@@ -65,7 +69,7 @@ export async function mergeSalesTx(tx: Tx, session: Session, targetId: number, s
 
   const [contact] = target.d.contactId ? await tx.select({ isDefault: s.contacts.isDefault }).from(s.contacts).where(eq(s.contacts.id, target.d.contactId)) : [];
   if (!contact || contact.isDefault) throw new AppError("A walk-in bill can't be merged — only invoices on a customer's account", undefined, "CONFLICT");
-  const retRows = await tx.select({ p: s.documents.parentId }).from(s.documents).where(and(inArray(s.documents.parentId, all.map((r) => r.d.id)), eq(s.documents.type, "sale_return"), sql`${s.documents.status} <> 'cancelled'`));
+  const retRows = await tx.select({ p: s.documents.parentId }).from(s.documents).where(and(inArray(s.documents.parentId, all.map((r) => r.d.id)), NOTES_OF_BILL, sql`${s.documents.status} <> 'cancelled'`));
   const withReturns = new Set(retRows.map((r) => r.p));
   for (const r of all) {
     const why = blockReason(r.d, withReturns.has(r.d.id), opts.appendOrder);

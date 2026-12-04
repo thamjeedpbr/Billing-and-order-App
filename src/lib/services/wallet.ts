@@ -16,6 +16,7 @@ import { atLocalDate } from "@/lib/dates";
 import { assertOpenPeriod } from "./period-lock";
 import { logEvent } from "@/lib/db/log";
 import { assertAccountsMine } from "@/lib/auth/locations";
+import { issueAdvanceInvoiceTx, refundAdvancesTx } from "./advance-post";
 
 /**
  * Contact wallet — add funds, withdraw, history. The wallet is not a stored balance: it is the contact's advance
@@ -37,6 +38,8 @@ const moveSchema = z.object({
   })).min(1, "Enter an amount"),
   /** modules/investments.md: Add funds on the investor's page — the money is locked for investments as it comes in */
   lockFor: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable()).default(null),
+  /** docs/36 Phase B2: the VAT the advance is taken in (ZATCA Phase 2 — an advance tax invoice is made); default the standard rate */
+  taxCategoryId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable()).default(null),
 });
 
 async function postMove(session: Session, input: z.infer<typeof moveSchema>, kind: "top_up" | "withdraw") {
@@ -60,6 +63,7 @@ async function postMove(session: Session, input: z.infer<typeof moveSchema>, kin
     const reg = await openRegisterFor(tx, session.user.id);
     await assertOpenPeriod(tx, bid, atLocalDate(input.paidAt, session.business!.timeZone));
     const label = `${kind === "top_up" ? TOP_UP : WITHDRAW} — ${c.displayName}${input.note ? ` · ${input.note}` : ""}`;
+    const made: number[] = [];
     for (const l of input.lines) {
       const m = methods.find((x) => x.id === l.paymentMethodId)!;
       const [p] = await tx.insert(s.payments).values({
@@ -69,13 +73,19 @@ async function postMove(session: Session, input: z.infer<typeof moveSchema>, kin
         amount: new Decimal(l.amount).toFixed(2), paidAt: atLocalDate(input.paidAt, session.business!.timeZone), referenceNo: l.referenceNo || null, note: label, createdBy: session.user.id,
       }).returning({ id: s.payments.id });
       await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "payment", entityId: p!.id, action: kind === "top_up" ? "wallet_top_up" : "wallet_withdrawal", changes: { contact: c.id, side: input.side, amount: l.amount } });
+      made.push(p!.id);
     }
+    // ZATCA Phase 2: money a customer pays in ahead is an advance — its advance tax invoice (386), signed now
+    // an investor's money locked for investments is not an advance for a sale
+    const adv = kind === "top_up" && input.side === "customer" && input.lockFor == null ? await issueAdvanceInvoiceTx(tx, session, { paymentIds: made, taxCategoryId: input.taxCategoryId, what: input.note }) : null;
+    // … and money given back out of it is a credit note against those advance invoices
+    const back = kind === "withdraw" && input.side === "customer" ? await refundAdvancesTx(tx, session, c.id, total, input.note) : [];
     if (input.lockFor != null) {
       const [inv] = await tx.select({ contactId: s.investors.contactId, status: s.investors.status }).from(s.investors).where(and(eq(s.investors.id, input.lockFor), eq(s.investors.businessId, bid)));
       if (!inv || inv.contactId !== c.id) throw new AppError("Investor not found");
       await moveLockTx(tx, session, { id: input.lockFor, amount: total.toNumber(), note: input.note }, "lock");
     }
-    return { total: total.toFixed(2), balance: (await walletBalance(tx, c.id, input.side)).toFixed(2), locked: input.lockFor != null };
+    return { total: total.toFixed(2), balance: (await walletBalance(tx, c.id, input.side)).toFixed(2), locked: input.lockFor != null, advanceDocNo: adv?.docNo ?? null, creditNotes: back.map((b) => b.docNo) };
   });
   revalidatePath(`/contacts/${input.contactId}`);
   if (input.lockFor != null) { revalidatePath(`/investments/investors/${input.lockFor}`); revalidatePath("/investments", "layout"); }
