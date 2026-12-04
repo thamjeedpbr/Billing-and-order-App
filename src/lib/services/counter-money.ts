@@ -13,6 +13,7 @@ import { contactLedger } from "./ledger";
 import { heldForContact } from "./settle-post";
 import { createCreditExpenseTx } from "./expense-credit";
 import { balanceSql } from "./contact-insights";
+import { moneyAmount } from "@/lib/money-input";
 
 /**
  * The counter's Receive money / Pay money sheet (Simple POS › More): one person, one amount, one way of paying.
@@ -112,7 +113,7 @@ const counterSchema = z.object({
   /** Staff only: salary and daily wage are paid expenses for that person (Salaries & wages); advance is money ahead of salary. */
   staffMode: z.enum(["salary", "wage", "advance"]).nullable().default(null),
   partyId: z.coerce.number().int().positive("Pick who"),
-  amount: z.coerce.number({ message: "Enter the amount" }).positive("Enter the amount"),
+  amount: moneyAmount("Enter the amount", "Enter the amount"),
   paymentMethodId: z.coerce.number({ message: "Pick how" }).int().positive("Pick how"),
   accountId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable()).default(null),
   locationId: z.coerce.number().int().positive(),
@@ -251,7 +252,7 @@ export const counterCreditExpense = action({
     expenseCategoryId: z.coerce.number({ message: "Pick what it was for" }).int().positive("Pick what it was for"),
     partyKind: z.enum(["contact", "staff"]),
     partyId: z.coerce.number({ message: "Pick whose account" }).int().positive("Pick whose account"),
-    amount: z.coerce.number({ message: "Enter the amount" }).positive("Enter the amount"),
+    amount: moneyAmount("Enter the amount", "Enter the amount"),
     locationId: z.coerce.number().int().positive(),
     note: z.string().trim().max(300).nullable().default(null),
   }),
@@ -327,7 +328,7 @@ export const counterTransfer = action({
   schema: z.object({
     fromAccountId: z.coerce.number({ message: "Pick where the money leaves" }).int().positive("Pick where the money leaves"),
     toAccountId: z.coerce.number({ message: "Pick where the money goes" }).int().positive("Pick where the money goes"),
-    amount: z.coerce.number({ message: "Enter the amount" }).positive("Enter the amount"),
+    amount: moneyAmount("Enter the amount", "Enter the amount"),
     locationId: z.coerce.number().int().positive(),
     note: z.string().trim().max(300).nullable().default(null),
     clientKey,

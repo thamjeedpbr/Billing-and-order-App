@@ -469,7 +469,7 @@ export async function approveRunTx(tx: Tx, session: Session, runId: number) {
     const exp = await createExpenseTx(tx, session, {
       expenseCategoryId: payRow?.salaryCategoryId ?? await categoryByName(tx, bid, SALARY_HEADS),
       locationId: lineLoc,
-      docDate: run.periodTo, amount: amount.toNumber(), taxAmount: 0, contactId: null, expenseForUserId: l.userId, referenceNo: run.runNo,
+      docDate: run.periodTo, amount, taxAmount: 0, contactId: null, expenseForUserId: l.userId, referenceNo: run.runNo,
       notes: `Salary for ${label} — ${name}`, payNow: false, paymentMethodId: null, accountId: null, paymentRef: null,
       meta: { ...(month ? { salaryMonth: month } : {}), payrollRunId: run.id, payrollRunNo: run.runNo, payrollLineId: l.id },
     });
@@ -505,7 +505,7 @@ export async function approveRunTx(tx: Tx, session: Session, runId: number) {
     const amt = a.toDecimalPlaces(2);
     const head = rule.employerCategoryId ?? await categoryByName(tx, bid, [`${rule.shortName || rule.name} — business share`]);
     const exp = await createExpenseTx(tx, session, {
-      expenseCategoryId: head, locationId: shareLoc, docDate: run.periodTo, amount: amt.toNumber(), taxAmount: 0, contactId: null, expenseForUserId: null, referenceNo: run.runNo,
+      expenseCategoryId: head, locationId: shareLoc, docDate: run.periodTo, amount: amt, taxAmount: 0, contactId: null, expenseForUserId: null, referenceNo: run.runNo,
       notes: `${rule.name} — business share, ${label} (${people} ${people === 1 ? "person" : "people"})`, payNow: false, paymentMethodId: null, accountId: null, paymentRef: null,
       meta: { payrollRunId: run.id, payrollRunNo: run.runNo, payrollEmployerRuleId: rule.id },
     });

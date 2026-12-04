@@ -18,6 +18,7 @@ import { logEvent } from "@/lib/db/log";
 import { assertAccountsMine } from "@/lib/auth/locations";
 import { issueAdvanceInvoiceTx, refundAdvancesTx } from "./advance-post";
 import { assertRefundCap } from "./refund-cap";
+import { moneyAmount } from "@/lib/money-input";
 
 /**
  * Contact wallet — add funds, withdraw, history. The wallet is not a stored balance: it is the contact's advance
@@ -35,7 +36,7 @@ const moveSchema = z.object({
   // one payment per method (cash + UPI …) from the payment sheet — recorded whole or not at all
   lines: z.array(z.object({
     paymentMethodId: z.coerce.number().int(), accountId: z.coerce.number().int().nullable().default(null),
-    amount: z.coerce.number().positive("Amount must be more than 0"), referenceNo: z.string().trim().max(80).nullable().default(null),
+    amount: moneyAmount("Amount must be more than 0"), referenceNo: z.string().trim().max(80).nullable().default(null),
   })).min(1, "Enter an amount"),
   /** modules/investments.md: Add funds on the investor's page — the money is locked for investments as it comes in */
   lockFor: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable()).default(null),

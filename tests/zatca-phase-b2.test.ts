@@ -114,7 +114,7 @@ run("ZATCA Phase B2 advance invoices", () => {
         const back = await sp((t) => refundAdvancesTx(t, session, C, 50, "Party smaller"));
         expect(back).toHaveLength(1);
         const cn = await docByNo(back[0]!.docNo!);
-        expect([cn.type, cn.sub_type, cn.parent_id, cn.grand_total, cn.tax_amount]).toEqual(["advance", "refund", adv.id, "50.0000", "6.5217"]);
+        expect([cn.type, cn.sub_type, cn.parent_id, cn.grand_total, cn.tax_amount]).toEqual(["advance", "refund", adv.id, "50.0000", "6.5200"]);
         expect(back[0]!.docNo).toMatch(/^CN-/);
         const zc = (await zdoc(cn.id))!;
         expect(zc.doc_type).toBe("credit");

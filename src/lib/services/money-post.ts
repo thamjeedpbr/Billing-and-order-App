@@ -17,6 +17,7 @@ import { refundVoidedAdvancesTx } from "./advance-post";
 import { logEvent } from "@/lib/db/log";
 import { assertAccountsMine } from "@/lib/auth/locations";
 import { openRegisterFor } from "./register";
+import { moneyAmount } from "@/lib/money-input";
 
 /**
  * Money window (modules/payments.md §Money window) — one receipt (RV) or payment (PV) voucher holds many rows; each row
@@ -34,7 +35,7 @@ export type RowMode = (typeof ROW_MODES)[number];
 export const voucherRowSchema = z.object({
   partyKind: z.enum(PARTY_KINDS), partyId: z.coerce.number().int().positive("Pick who"),
   mode: z.enum(ROW_MODES),
-  amount: z.coerce.number({ message: "Enter the amount" }).positive("Amount must be > 0"),
+  amount: moneyAmount("Amount must be > 0", "Enter the amount"),
   paymentMethodId: z.coerce.number({ message: "Pick how" }).int(), accountId: optInt,
   referenceNo: z.string().trim().nullable().default(null), narration: z.string().trim().max(300).nullable().default(null),
   /** Expense rows only (optional, as on the expense form): who it was paid to (any contact) / which staff member it was for. */
@@ -183,7 +184,7 @@ export async function stampVoucherTx(tx: Tx, session: Session, input: { directio
   const bid = session.business!.id;
   const pays = await tx.select({ amount: s.payments.amount, paidAt: s.payments.paidAt, locationId: s.payments.locationId }).from(s.payments).where(and(eq(s.payments.businessId, bid), inArray(s.payments.id, input.paymentIds)));
   const total = pays.reduce((a, p) => a.plus(p.amount), new Decimal(0));
-  const docNo = await nextUniqueNumber(tx as never, { businessId: bid, docType: input.direction === "in" ? "receipt_voucher" : "payment_voucher", fyStartMonth: session.business!.fyStartMonth ?? 4 },
+  const docNo = await nextUniqueNumber(tx as never, { businessId: bid, docType: input.direction === "in" ? "receipt_voucher" : "payment_voucher", at: pays[0]?.paidAt ?? undefined, timeZone: session.business!.timeZone, fyStartMonth: session.business!.fyStartMonth ?? 4 },
     async (n) => (await tx.select({ id: s.moneyVouchers.id }).from(s.moneyVouchers).where(and(eq(s.moneyVouchers.businessId, bid), eq(s.moneyVouchers.docNo, n))).limit(1)).length > 0);
   const [v] = await tx.insert(s.moneyVouchers).values({ businessId: bid, locationId: pays[0]?.locationId ?? null, direction: input.direction, docNo, voucherDate: pays[0]?.paidAt ?? new Date(), total: total.toFixed(4), note: input.note, createdBy: session.user.id }).returning({ id: s.moneyVouchers.id });
   await tx.update(s.payments).set({ voucherId: v!.id }).where(inArray(s.payments.id, input.paymentIds));
@@ -206,7 +207,7 @@ export async function postMoneyVoucherTx(tx: Tx, session: Session, input: Vouche
   const at = docDateOf(input.date, new Date(), session.business!.timeZone);
   await assertOpenPeriod(tx, bid, at);
   const total = input.rows.reduce((a, r) => a.plus(r.amount), new Decimal(0)).toDecimalPlaces(2);
-  const docNo = await nextUniqueNumber(tx as never, { businessId: bid, docType: input.direction === "in" ? "receipt_voucher" : "payment_voucher", fyStartMonth: session.business!.fyStartMonth ?? 4 },
+  const docNo = await nextUniqueNumber(tx as never, { businessId: bid, docType: input.direction === "in" ? "receipt_voucher" : "payment_voucher", at, timeZone: session.business!.timeZone, fyStartMonth: session.business!.fyStartMonth ?? 4 },
     async (n) => (await tx.select({ id: s.moneyVouchers.id }).from(s.moneyVouchers).where(and(eq(s.moneyVouchers.businessId, bid), eq(s.moneyVouchers.docNo, n))).limit(1)).length > 0);
   const [v] = await tx.insert(s.moneyVouchers).values({ businessId: bid, locationId: input.locationId, direction: input.direction, docNo, voucherDate: at, total: total.toFixed(4), note: input.note, clientKey: input.clientKey || null, createdBy: session.user.id }).returning({ id: s.moneyVouchers.id });
   const ids: number[] = [];
@@ -320,7 +321,7 @@ export const salaryPostSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date"),
   headId: z.coerce.number({ message: "Pick the salary expense head" }).int(),
   label: z.string().trim().min(1).max(40),
-  rows: z.array(z.object({ userId: z.coerce.number().int(), amount: z.coerce.number().positive("Amount must be > 0") })).min(1, "Enter at least one salary"),
+  rows: z.array(z.object({ userId: z.coerce.number().int(), amount: moneyAmount("Amount must be > 0") })).min(1, "Enter at least one salary"),
 });
 
 /**

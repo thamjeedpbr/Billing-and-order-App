@@ -23,6 +23,7 @@ import { normalizePhone } from "@/lib/phone";
 import { displayTimeZone } from "@/lib/format";
 import { logEvent } from "@/lib/db/log";
 import { assertAccountsMine } from "@/lib/auth/locations";
+import { moneyAmount } from "@/lib/money-input";
 
 /**
  * Used devices (modules/used-devices.md, docs/25 M2): buy a second-hand phone from a walk-in seller, refurbish it,
@@ -82,7 +83,7 @@ export type BuyInput = z.infer<typeof buySchema>;
 
 export const updateDetailsSchema = z.object({ serialId: z.coerce.number().int(), imei2: optStr, ...specFields, marginScheme: z.boolean().optional() });
 export const refurbishSchema = z.object({
-  serialId: z.coerce.number().int(), amount: z.coerce.number().positive("Enter the amount"), note: z.string().trim().min(1, "Say what was done").max(300),
+  serialId: z.coerce.number().int(), amount: moneyAmount("Enter the amount"), note: z.string().trim().min(1, "Say what was done").max(300),
   /** paid now to an outside repairer: recorded as a capitalised expense (cash out, not counted again in P&L) */
   paidNow: z.boolean().default(false), paymentMethodId: optInt, accountId: optInt, paidTo: optStr,
 });
@@ -99,7 +100,7 @@ export const returnSchema = z.object({
   restockingFee: z.preprocess((v) => (v === "" || v == null ? 0 : v), z.coerce.number().min(0, "Cannot be negative")).default(0),
   condition: z.preprocess((v) => (v === "" || v == null ? null : v), z.enum(["good", "damaged", "not_as_described"]).nullable()).default(null),
 });
-export const paySellerSchema = z.object({ serialId: z.coerce.number().int(), amount: z.coerce.number().positive("Enter the amount"), paymentMethodId: z.coerce.number({ message: "Pick how the seller was paid" }).int(), accountId: optInt, referenceNo: optStr });
+export const paySellerSchema = z.object({ serialId: z.coerce.number().int(), amount: moneyAmount("Enter the amount"), paymentMethodId: z.coerce.number({ message: "Pick how the seller was paid" }).int(), accountId: optInt, referenceNo: optStr });
 export const editPriceSchema = z.object({ serialId: z.coerce.number().int(), price: z.coerce.number().positive("Enter the price paid") });
 
 // ───────────────────────────── helpers ─────────────────────────────

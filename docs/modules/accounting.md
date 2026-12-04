@@ -47,9 +47,9 @@ Every staff member is a ledger, `staff:<userId>`. It sits under **Salary & Staff
 On `/accounts` rows and the ledger page, **↑ Pay** / **↓ Receive** open `/money?tab=pay|receive&party=<key>` with that ledger already in row 1 (`partyOptionForKey`). This works for customers / suppliers, cash / bank, expense heads (Pay only), staff and chart ledgers. Built-in and tax ledgers are adjusted by journal only.
 
 ## Journal (`/money?tab=journal`)
-Numbers: journals (JV-) and receipt / payment vouchers (RV- / PV-) are unique across the business. They use one business-wide sequence, and a number already taken is skipped (`nextUniqueNumber`).
+Numbers: journals (JV-) and receipt / payment vouchers (RV- / PV-) are unique across the business. They use one business-wide sequence, and a number already taken is skipped (`nextUniqueNumber`). They are numbered by their own date: a backdated entry in an earlier year takes the next free number of that year and leaves this year's counter alone (docs/06 §9).
 
-**What a journal can name:** customers and suppliers on their own side (a contact that is both, either side), staff, chart ledgers, built-in ledgers and GST ledgers (to set off input against output). Cash / bank and expense heads are **not** journalled; use Money › Receive / Pay and Expenses, so the cash book and expense reports always show them. Keys are validated strictly (`assertLedgerKeys`).
+**What a journal can name:** customers and suppliers on their own side (a contact that is both, either side), staff, chart ledgers, built-in ledgers and GST ledgers (to set off input against output). Review L5: Sales, Sales Return, Purchase and Purchase Return are **not** journalled; they move only with bills, so the registers add up to the books (`SYS_NOT_IN_JOURNAL`). A tax ledger must be "Tax", one of the business's tax components or a component its bills already carry (`knownTaxComponents`). A journal only settles tax: output tax may only be debited and input tax only credited (`assertTaxDirection`). Tax charged or claimed comes from bills and expenses. Cash / bank and expense heads are **not** journalled; use Money › Receive / Pay and Expenses, so the cash book and expense reports always show them. Keys are validated strictly (`assertLedgerKeys`).
 
 SherAcc-style rows: Debit account · Credit account · Amount · Narration, saved as one **JV-{fy}-{seq}** voucher (`journals`, `journal_lines`, drizzle/0020), and cancellable. Accounts are picked with a type-ahead over parties (per side), cash / bank, chart ledgers, expense heads and built-in ledgers.
 - **Customer paid our supplier directly:** Dr supplier, Cr customer. Both dues drop and cash is untouched.
@@ -126,7 +126,7 @@ Receive / Pay rows can name a chart ledger: capital brought in, a loan taken / r
 - Custom groups (the group list is fixed).
 - An opening-balance entry grid (opening balances are set on contacts, payment accounts and chart ledgers).
 - GL-based day book / cash book (the existing payment-based ones remain).
-- Year-end closing (all reports work on date ranges; Lock books freezes a closed period).
+- Year-end closing (all reports work on date ranges; Lock books freezes a closed period). Deliberate (review L1): the balance sheet shows the profit to date, derived from the ledger each time (`balanceSheet` in accounts-reports.ts), so there is no closing entry to post or reverse.
 - A scheduled integrity check.
 - Customer advances held in journals are not part of the wallet figure.
 - Journals are not set against individual bills, so ageing and the dashboard's "receivable" (open invoices) don't reflect them. Statements and balances do.

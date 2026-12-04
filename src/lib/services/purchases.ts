@@ -20,6 +20,7 @@ import { resolveLineScan, type LineScan } from "./line-scan";
 import { assertSupplierBill, buildPurchase, createPurchaseTx, headerSchema, inMyLocations, payPurchaseTx, rebillPurchase, receivePurchaseTx, receiveSchema, type SavedPurchase } from "./purchase-post";
 import { logEvent } from "@/lib/db/log";
 import { spendWalletOnOpenBillsTx } from "./wallet-settle";
+import { moneyAmount } from "@/lib/money-input";
 
 /**
  * modules/purchases.md — ONE purchase document: ordered → (partially_received) → received; cancelled.
@@ -157,7 +158,7 @@ export const changePurchaseStatus = action({
 
 // ---------- supplier payment against this purchase ----------
 const optInt = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable());
-const PAY_LINE = { amount: z.coerce.number().positive("Amount must be > 0"), paymentMethodId: z.coerce.number().int(), accountId: optInt, referenceNo: z.string().trim().nullable().default(null) };
+const PAY_LINE = { amount: moneyAmount("Amount must be > 0"), paymentMethodId: z.coerce.number().int(), accountId: optInt, referenceNo: z.string().trim().nullable().default(null) };
 
 export const addPurchasePayment = action({
   schema: z.object({ id: z.coerce.number().int(), ...PAY_LINE, paidAt: z.string().min(1), note: z.string().trim().nullable().default(null) }),

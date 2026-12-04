@@ -20,6 +20,7 @@ import { atLocalDate, localDay } from "@/lib/dates";
 import { assertOpenPeriod } from "./period-lock";
 import { logEvent } from "@/lib/db/log";
 import { assertAccountsMine } from "@/lib/auth/locations";
+import { moneyAmount } from "@/lib/money-input";
 
 /** Own-only / branch-restricted staff see and act on their own expenses only (same rule as the list). */
 const canSeeExpense = (session: Session, d: { createdBy: number; locationId: number | null }) =>
@@ -31,7 +32,7 @@ const schema = z.object({
   expenseCategoryId: z.coerce.number({ message: "Pick a category" }).int(),
   locationId: z.coerce.number({ message: "Pick a location" }).int(),
   docDate: z.string().min(1, "Required"),
-  amount: z.coerce.number({ message: "Enter the amount" }).positive("Amount must be > 0"),
+  amount: moneyAmount("Amount must be > 0", "Enter the amount"),
   taxAmount: z.preprocess((v) => (v === "" || v == null ? 0 : v), z.coerce.number().min(0)).default(0),
   contactId: optInt, expenseForUserId: optInt,
   referenceNo: z.string().trim().nullable().default(null), notes: z.string().trim().nullable().default(null),
@@ -112,7 +113,7 @@ export async function expenseUpdateFormAction(id: number, _prev: ActionResult<{ 
   return res;
 }
 
-const PAY_LINE = { amount: z.coerce.number().positive(), paymentMethodId: z.coerce.number().int(), accountId: optInt, referenceNo: z.string().trim().nullable().default(null) };
+const PAY_LINE = { amount: moneyAmount(undefined), paymentMethodId: z.coerce.number().int(), accountId: optInt, referenceNo: z.string().trim().nullable().default(null) };
 type PayLine = { amount: number; paymentMethodId: number; accountId: number | null; referenceNo: string | null };
 
 async function payExpenseTx(tx: Tx, session: Session, id: number, line: PayLine & { paidAt: string }) {

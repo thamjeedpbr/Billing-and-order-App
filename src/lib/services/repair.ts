@@ -24,6 +24,7 @@ import { hasSignature } from "./attachments";
 import { logEvent as auditLog } from "@/lib/db/log";
 import { autoFeedbackTx } from "./feedback";
 import { agentModeOf } from "@/lib/commission-rules";
+import { moneyAmount } from "@/lib/money-input";
 
 /**
  * Repair jobs (modules/repair.md, docs/25 M1). Not a "use server" file: every write takes the caller's transaction and
@@ -198,7 +199,7 @@ export const editWarrantySchema = z.object({
   parts: z.array(z.object({ lineId: z.coerce.number().int(), warrantyUntil: optDate })).max(60).default([]),
 });
 export const refundSchema = z.object({
-  jobId: z.coerce.number().int(), amount: z.coerce.number().positive("Enter the amount to give back"),
+  jobId: z.coerce.number().int(), amount: moneyAmount("Enter the amount to give back"),
   paymentMethodId: z.coerce.number({ message: "Pick how the money is given back" }).int(), accountId: optInt.default(null), note: optText(200),
 });
 export const internalJobSchema = z.object({ serialId: z.coerce.number().int(), problems: chips, description: optText(2000) });

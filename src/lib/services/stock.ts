@@ -191,8 +191,10 @@ export async function issueStock(tx: Tx, m: Common & { type: Extract<MoveType, "
       if (D(exp?.q).gt(0)) throw new AppError(`Only expired stock left (${s4(D(exp?.q))} expired, short by ${s4(need)}) — write the expired batch off before selling`, undefined, "STOCK");
     }
     if (!m.allowNegative) throw new AppError(`Insufficient stock: short by ${s4(need)}`, undefined, "STOCK");
-    // Negative stock: cost the shortfall at the last known cost so COGS stays sane; no allocation row.
-    const last = await tx.execute<{ unit_cost: string }>(sql`select unit_cost from stock_layers where business_id = ${m.businessId} and variation_id = ${m.variationId} order by received_at desc limit 1`);
+    // Negative stock: cost the shortfall at the last known cost so COGS stays sane; no allocation row. This location's
+    // last receipt first (review L8) — another branch may buy the same item at a different price — then any branch's.
+    const last = await tx.execute<{ unit_cost: string }>(sql`select unit_cost from stock_layers where business_id = ${m.businessId} and variation_id = ${m.variationId}
+      order by (location_id = ${m.locationId}) desc, received_at desc, id desc limit 1`);
     costSum = costSum.plus(need.mul(last[0]?.unit_cost ?? 0)); taken = taken.plus(need);
   }
   const unitCost = taken.gt(0) ? costSum.div(taken) : new Decimal(0);

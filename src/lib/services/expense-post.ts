@@ -18,7 +18,7 @@ import { assertAccountsMine } from "@/lib/auth/locations";
 
 /** Expense posting, kept out of the "use server" file so the Money window can post it inside its own voucher transaction. */
 export type ExpenseInput = {
-  expenseCategoryId: number; locationId: number; docDate: string; amount: number; taxAmount: number;
+  expenseCategoryId: number; locationId: number; docDate: string; amount: Decimal.Value; taxAmount: Decimal.Value;
   contactId: number | null; expenseForUserId: number | null; referenceNo: string | null; notes: string | null;
   payNow: boolean; paymentMethodId: number | null; accountId: number | null; paymentRef: string | null;
   meta?: Record<string, unknown>;
@@ -72,7 +72,7 @@ export async function createExpenseTx(tx: Tx, session: Session, input: ExpenseIn
   const total = new Decimal(input.amount).plus(input.taxAmount).toDecimalPlaces(2);
   const docNo = await nextNumber(tx as never, { businessId: bid, locationId: input.locationId, docType: "expense", fyStartMonth: session.business!.fyStartMonth ?? 4 });
   const [d] = await tx.insert(s.documents).values({ publicId: ulid(), businessId: bid, type: "expense", status: "final", docNo, locationId: input.locationId, contactId: input.contactId, expenseCategoryId: input.expenseCategoryId, expenseForUserId: input.expenseForUserId, docDate: at, referenceNo: input.referenceNo, notes: input.notes,
-    subtotal: total.toString(), taxAmount: String(input.taxAmount), taxBreakup: expenseTaxBreakup(session.business, input.amount, input.taxAmount), grandTotal: total.toString(), createdBy: session.user.id, finalisedAt: at, meta: input.meta ?? {} }).returning({ id: s.documents.id });
+    subtotal: total.toString(), taxAmount: new Decimal(input.taxAmount).toDecimalPlaces(2).toString(), taxBreakup: expenseTaxBreakup(session.business, input.amount, input.taxAmount), grandTotal: total.toString(), createdBy: session.user.id, finalisedAt: at, meta: input.meta ?? {} }).returning({ id: s.documents.id });
   let paymentId: number | null = null;
   if (input.payNow) {
     await assertAccountsMine(tx, session, [input.accountId]);
