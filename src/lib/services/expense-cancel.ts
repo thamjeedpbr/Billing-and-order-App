@@ -1,6 +1,7 @@
 import "server-only";
 import { AppError } from "@/lib/errors";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
+import Decimal from "decimal.js";
 import * as s from "@/lib/db/schema";
 import type { Session } from "@/lib/auth/session";
 import { logEvent } from "@/lib/db/log";
@@ -8,6 +9,7 @@ import type { Tx } from "./stock";
 import { creditJournalOf } from "./expense-credit";
 import { cancelJournalTx } from "./journal-post";
 import { assertOpenPeriod } from "./period-lock";
+import { reversePaymentsTx } from "./payment-reverse";
 
 /**
  * Cancel an expense (the row must be locked by the caller). Its payments come back to their accounts, except money on a
@@ -20,9 +22,13 @@ export async function cancelExpenseTx(tx: Tx, session: Session, d: { id: number;
   // an investor's profit share (modules/investments.md Phase 3) is paid into their wallet with it — the two go together
   if ((d.meta as { investmentDealId?: number } | null)?.investmentDealId) throw new AppError("This is an investor's profit share from a settled deal — it can't be cancelled on its own");
   await assertOpenPeriod(tx, bid, d.docDate);
-  const allocs = await tx.select({ paymentId: s.paymentAllocations.paymentId }).from(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, id));
+  const allocs = await tx.select({ paymentId: s.paymentAllocations.paymentId, amount: s.paymentAllocations.amount, ledgerKey: s.payments.ledgerKey }).from(s.paymentAllocations)
+    .innerJoin(s.payments, eq(s.payments.id, s.paymentAllocations.paymentId)).where(and(eq(s.paymentAllocations.documentId, id), isNull(s.payments.deletedAt)));
   await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, id));
-  if (allocs.length) await tx.update(s.payments).set({ deletedAt: new Date() }).where(and(inArray(s.payments.id, allocs.map((a) => a.paymentId)), isNull(s.payments.ledgerKey)));
+  // the money comes back by a refund payment today (the original stays where it was taken — closed register, locked month)
+  const back = new Map(allocs.filter((a) => a.ledgerKey == null).map((a) => [a.paymentId, new Decimal(a.amount)]));
+  const [doc] = await tx.select({ docNo: s.documents.docNo }).from(s.documents).where(eq(s.documents.id, id));
+  await reversePaymentsTx(tx, session, id, back, `Refund — expense ${doc?.docNo ?? `#${id}`} cancelled`);
   const creditJournalId = creditJournalOf(d.meta);
   if (creditJournalId != null) {
     const [j] = await tx.select({ cancelledAt: s.journals.cancelledAt }).from(s.journals).where(and(eq(s.journals.id, creditJournalId), eq(s.journals.businessId, bid)));

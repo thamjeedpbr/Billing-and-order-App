@@ -176,7 +176,9 @@ export async function payPurchaseTx(tx: Tx, session: Session, id: number, line: 
   if (method?.kind === "credit") throw new AppError("'Credit' is not money — pick how it was paid", "paymentMethodId");
   await assertOpenPeriod(tx, bid, atLocalDate(line.paidAt, session.business!.timeZone));
   await assertAccountsMine(tx, session, [line.accountId]);
-  const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: doc.locationId, contactId: doc.contactId, direction: "out", paymentMethodId: line.paymentMethodId, accountId: line.accountId ?? method?.defaultAccountId ?? null, amount: String(line.amount), paidAt: atLocalDate(line.paidAt, session.business!.timeZone), referenceNo: line.referenceNo, note: line.note, cashRegisterId: line.registerId ?? null, createdBy: session.user.id }).returning({ id: s.payments.id });
+  // paid from the counter: the cashier's open register (a caller may name one, or pass null to keep it off any register)
+  const registerId = line.registerId !== undefined ? line.registerId : (await openRegisterFor(tx, session.user.id))?.id ?? null;
+  const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: doc.locationId, contactId: doc.contactId, direction: "out", paymentMethodId: line.paymentMethodId, accountId: line.accountId ?? method?.defaultAccountId ?? null, amount: String(line.amount), paidAt: atLocalDate(line.paidAt, session.business!.timeZone), referenceNo: line.referenceNo, note: line.note, cashRegisterId: registerId, createdBy: session.user.id }).returning({ id: s.payments.id });
   await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: doc.id, amount: String(line.amount) });
   await refreshPaid(tx, doc.id);
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "payment", entityId: p!.id, action: "created", changes: { purchase: doc.id, amount: line.amount } });

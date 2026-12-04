@@ -100,7 +100,9 @@ export async function settleContactTx(tx: Tx, session: Session, input: SettleInp
   if (!input.advanceOnly) takeOpening();
   await assertOpenPeriod(tx, bid, atLocalDate(input.paidAt, session.business!.timeZone));
   await assertAccountsMine(tx, session, [input.accountId]);
-  const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: session.user.defaultLocationId ?? null, contactId: c.id, direction: input.direction, paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? m?.defaultAccountId ?? null, amount: String(input.amount), openingAmount: opening.toFixed(4), paidAt: atLocalDate(input.paidAt, session.business!.timeZone), referenceNo: input.referenceNo, note: input.note, laneId: stamp?.laneId ?? null, tripId: stamp?.tripId ?? null, createdBy: session.user.id }).returning({ id: s.payments.id });
+  // cash taken at the counter lands in the cashier's open register, so its close expects it (not a phantom "excess")
+  const reg = await openRegisterFor(tx, session.user.id);
+  const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: session.user.defaultLocationId ?? null, contactId: c.id, direction: input.direction, paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? m?.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null, amount: String(input.amount), openingAmount: opening.toFixed(4), paidAt: atLocalDate(input.paidAt, session.business!.timeZone), referenceNo: input.referenceNo, note: input.note, laneId: stamp?.laneId ?? null, tripId: stamp?.tripId ?? null, createdBy: session.user.id }).returning({ id: s.payments.id });
   for (const a of allocs) { await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: a.documentId, amount: a.amount }); await refreshPaid(tx, a.documentId); }
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "payment", entityId: p!.id, action: "created", changes: { contact: c.id, direction: input.direction, amount: input.amount, openingFirst, opening: opening.toFixed(2), allocated: allocs.length, unallocated: remaining.toFixed(2) } });
   // ZATCA Phase 2: what a customer paid beyond their bills is an advance — its advance tax invoice (docs/36 B2)
@@ -155,7 +157,8 @@ export type RefundInput = z.infer<typeof refundSchema>;
  */
 export async function refundContactTx(tx: Tx, session: Session, input: RefundInput) {
   const bid = session.business!.id;
-  const c = await tx.query.contacts.findFirst({ where: and(eq(s.contacts.id, input.contactId), eq(s.contacts.businessId, bid)) });
+  // lock the contact first (as walletContact does): two refunds at once must not both pass the "held" check below
+  const [c] = await tx.select().from(s.contacts).where(and(eq(s.contacts.id, input.contactId), eq(s.contacts.businessId, bid))).for("update");
   if (!c) throw new AppError("Contact not found");
   if (c.kind !== "both" && c.kind !== input.side) throw new AppError(`This contact is not a ${input.side}`);
   // money locked for investments is held for them but cannot be handed back (modules/investments.md)

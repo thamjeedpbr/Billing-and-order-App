@@ -74,11 +74,12 @@ run("accounts: returns, cancels, receipts and the period lock keep the ledger ba
         const supLedger = await contactLedger(tx as Tx, Number(sup!.id), "supplier");
         expect(Number(supLedger.closing)).toBeCloseTo(-(await glOf(`contact:${sup!.id}`)), 2); // supplier side: + = we owe them = GL credit
 
-        // cancelling it puts the stock back and removes the refund
+        // cancelling it puts the stock back and hands the refund back: the original stays, a reversal mirrors it
         await cancelReturnTx(tx, session, dn.id, "purchase_return", "test");
         expect((await doc(dn.id)).status).toBe("cancelled");
         expect(await level(V)).toBe(10);
-        const refundLeft = await tx.execute<{ n: number }>(sql`select count(*)::int n from payments where is_refund and contact_id = ${sup!.id} and deleted_at is null`);
+        const refundLeft = await tx.execute<{ n: number }>(sql`select count(*)::int n from payments p where p.is_refund and p.contact_id = ${sup!.id} and p.deleted_at is null
+          and not exists (select 1 from payments r where r.refund_of_payment_id = p.id and r.deleted_at is null and r.amount = p.amount)`);
         expect(refundLeft[0]!.n).toBe(0);
         expect(Number((await tx.execute<{ q: string }>(sql`select quantity_returned q from document_lines where id = ${pl!.id}`))[0]!.q)).toBe(0);
         await expectBalanced();

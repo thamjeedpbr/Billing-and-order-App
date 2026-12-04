@@ -115,6 +115,8 @@ run("wallet: suppliers, and cancelling never deletes an advance", () => {
         const doc = async (C: number, type: string, status: string, total: number) => Number((await tx.execute<{ id: number }>(sql`insert into documents (public_id, business_id, location_id, contact_id, type, status, doc_date, grand_total, created_by)
           values (${"w" + Math.random()}, ${business.id}, ${L}, ${C}, ${type}, ${status}, now(), ${total}, ${user.id}) returning id`))[0]!.id);
         const alive = async (pid: number) => (await tx.execute<{ d: string | null }>(sql`select deleted_at as d from payments where id = ${pid}`))[0]!.d == null;
+        const [userRow] = await tx.select().from(schema.users).where(sql`id = ${user.id}`);
+        const session = { user: userRow, business, permissions: new Set(PERMISSIONS.map((p) => p.key)), denied: new Set<string>(), locationIds: [L] } as unknown as Session;
         const paid = async (id: number) => Number((await tx.execute<{ p: string }>(sql`select paid_total p from documents where id = ${id}`))[0]!.p);
 
         // Supplier: we paid ₹2,000 ahead; a ₹1,500 purchase is paid from it — no new payment.
@@ -135,7 +137,7 @@ run("wallet: suppliers, and cancelling never deletes an advance", () => {
         await spendWallet(tx, C, inv, 300);
         await refreshPaid(tx, inv);
         expect(Number(await walletBalance(tx, C))).toBe(700);
-        await voidDocumentPayments(tx, inv);
+        await voidDocumentPayments(tx, inv, session);
         expect(await alive(adv)).toBe(true);                               // the ₹1,000 receipt is never deleted
         expect(Number(await walletBalance(tx, C))).toBe(1000);            // the ₹300 is back in the wallet
 
@@ -152,12 +154,19 @@ run("wallet: suppliers, and cancelling never deletes an advance", () => {
         expect(await last(C, "customer")).toBe(650);
         expect(await last(S, "supplier")).toBe(Number(await walletBalance(tx, S, "supplier")));   // 500
 
-        // A payment made for one bill alone is still voided with it (refund), as before.
+        // A payment made for one bill alone is handed back with it (refund): the original stays, a mirror refund
+        // payment records the money leaving, both stay on the bill — so the wallet does not move.
         const inv2 = await doc(C, "sale", "final", 200);
         const own = await pay(C, "in", 200);
         await tx.execute(sql`insert into payment_allocations (payment_id, document_id, amount) values (${own}, ${inv2}, 200)`);
-        await voidDocumentPayments(tx, inv2);
-        expect(await alive(own)).toBe(false);
+        const before = Number(await walletBalance(tx, C));
+        expect(await voidDocumentPayments(tx, inv2, session)).toBe("200.00");
+        expect(await alive(own)).toBe(true);
+        const [rev] = await tx.execute<{ direction: string; amount: string; is_refund: boolean; allocated: string }>(sql`select direction, amount::text, is_refund,
+          (select sum(amount) from payment_allocations where payment_id = p.id)::text as allocated from payments p where refund_of_payment_id = ${own}`);
+        expect(rev).toMatchObject({ direction: "out", is_refund: true });
+        expect(Number(rev!.amount)).toBe(200); expect(Number(rev!.allocated)).toBe(200);
+        expect(Number(await walletBalance(tx, C))).toBe(before);
 
         throw ROLLBACK;
       });

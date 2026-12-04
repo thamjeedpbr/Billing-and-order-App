@@ -108,6 +108,16 @@ All rows of a save are **one voucher** (`money_vouchers`, numbers `RV-{fy}-{seq}
 ## 4. Cash register
 Open (opening cash) → all POS payments by `is_cash` methods tagged to the register → close: expected per method vs counted (denominations), variance, note; expenses paid from drawer subtract; **register report** per user/date (totals by method, refunds, expenses, opening/closing) — reference `register-report`, `cash_register_transactions` (we derive from `payments.cash_register_id` instead of a separate table).
 
+**Counted once (2026-12-04, accounting review C3 / C4).** Every payment a cashier posts carries their open register:
+POS bills, Receive / Pay dues (`settle-post.ts`), staff advances and ledger rows on a Money voucher (`money-post.ts`),
+supplier payments (`payPurchaseTx`, unless the caller names a register or passes `null`), refunds and expenses. Only
+cash ↔ bank transfers stay off the register (both legs carry one method). Cancelling a bill, a return or an expense, or
+editing a walk-in bill down, never deletes or shrinks the original payment: `reversePaymentsTx`
+(`services/payment-reverse.ts`) posts a mirror payment today on the current register (`refund_of_payment_id` → the
+original), and both stay allocated to the cancelled document (an edit's `sale_revision` record), which `refreshPaid`
+reads as 0 paid. So a closed register keeps its totals, a locked month does not move, and the close of the register the
+money leaves from expects it. Test: `tests/cash-register-refunds.test.ts`.
+
 ## 5. Reports (reference names)
 | Report | Reference | Content |
 |---|---|---|
