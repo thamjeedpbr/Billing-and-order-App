@@ -305,5 +305,5 @@ export async function productFormOptions(session: Session, opts: { stockFromId?:
     opts.stockFromId ? lookupOne("stockSources", opts.stockFromId) : Promise.resolve(null),
   ]);
   // showCost: the purchase cost fields (the server keeps the stored cost for users who can't see it)
-  return { showCost: can(session, "product.view_purchase_price"), canAddBrand: can(session, "product.brands.manage"), kitchen: !!session.business!.enabledModules?.kitchen, scales: can(session, "scales.items"), units, brands, categories, taxCats, priceGroups, attrs, stations, stockSource };
+  return { sym: session.business!.currencySymbol, showCost: can(session, "product.view_purchase_price"), canAddBrand: can(session, "product.brands.manage"), kitchen: !!session.business!.enabledModules?.kitchen, scales: can(session, "scales.items"), units, brands, categories, taxCats, priceGroups, attrs, stations, stockSource };
 }

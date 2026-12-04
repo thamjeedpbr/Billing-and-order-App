@@ -589,6 +589,13 @@
       "when": 1796387842054,
       "tag": "0083_charges_tax",
       "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1796391751554,
+      "tag": "0084_non_india_no_upi",
+      "breakpoints": true
     }
   ]
 }
