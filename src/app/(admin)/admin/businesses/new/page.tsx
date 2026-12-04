@@ -3,6 +3,7 @@ import { LinkButton } from "@/components/ui";
 import { AdminHeader, Box } from "@/components/admin/ui";
 import { companyCapacity, listPlans } from "@/lib/services/platform";
 import { NewBusinessForm } from "@/components/admin/NewBusinessForm";
+import { adminEinvWizardChoices } from "@/lib/services/uae-einv-admin";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +25,7 @@ export default async function NewBusinessPage() {
     <div>
       <Link href="/admin/businesses" className="text-[13px] text-accent hover:underline">‹ Businesses</Link>
       <AdminHeader title="New business" subtitle="Five short steps. Only the business, shop and owner are required." />
-      <NewBusinessForm plans={plans} note={note} />
+      <NewBusinessForm plans={plans} note={note} einv={await adminEinvWizardChoices()} />
     </div>
   );
 }

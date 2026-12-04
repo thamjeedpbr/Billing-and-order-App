@@ -100,7 +100,7 @@ declare
     'tenant_databases', 'login_directory', 'devices', 'activation_keys', 'licences', 'jobs', 'number_sequences',
     'print_jobs', 'print_agents', 'scale_jobs', 'auth_audit', 'stock_levels', 'countries', 'ai_connections', 'ai_tool_calls', 'ai_write_claims', 'oauth_clients', 'oauth_codes', 'store_api_keys', 'store_api_errors', 'ecom_customer_sessions', 'ecom_otp_requests', 'ecom_payment_accounts', 'ecom_online_payments', 'platform_settings',
     'log_databases', 'log_outbox', 'security_attempts', 'database_sizes', 'zatca_units', 'zatca_documents',
-    'wa_channels', 'wa_conversations', 'wa_messages'];
+    'wa_channels', 'wa_conversations', 'wa_messages', 'einv_providers', 'einv_accounts', 'einv_assignments', 'einv_usage'];
 begin
   for t in select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
            where n.nspname = 'public' and c.relkind = 'r' and c.relname <> all (local_only) order by 1 loop

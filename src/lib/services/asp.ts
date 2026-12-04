@@ -9,34 +9,56 @@ import { taxWords } from "@/lib/tax-system";
 import { validTrn } from "@/lib/uae/pint-ae";
 import { aspConfig, aspConfigProblems, genericConnector, type AspConnector, type AspOutcome } from "@/lib/uae/asp";
 import { pintAeOfTx, type PintAeBusiness } from "./pint-ae";
+import { accountWithProvider, connectorForAccount, einvRoute, noteAccountHealth, type EinvRoute } from "./uae-einv";
 import type { Tx } from "./stock";
 
 /**
  * UAE: a final B2B bill / credit note goes as PINT AE XML to the business's Accredited Service Provider
  * (docs/modules/tax-and-invoice-templates.md §UAE ASP connector). The `asp_send` job sends it and keeps what the ASP
  * said in documents.meta.pintAe (synced with the bill). UAE only.
+ *
+ * Which provider: Super admin's choice for the company (docs/37 §12, services/uae-einv.ts) — Quikpair's provider or
+ * its own — else the set-up in Settings › UAE VAT & e-invoicing ("legacy"). The account a bill went through is kept on
+ * the bill, so its status is asked there even after the company switches provider.
  */
 export const ASP_JOB = "asp_send";
 
 export type AspMeta = {
   status: "queued" | "sent" | "delivered" | "rejected" | "error";
   aspId?: string | null; aspStatus?: string | null; errors?: string[]; http?: number; at?: string; attempts?: number;
+  /** einv_accounts.id it went through (absent = the business's own Settings set-up) */
+  accountId?: number | null; provider?: string | null;
 };
 export const aspMetaOf = (meta: unknown): AspMeta | null => ((meta as Record<string, unknown> | null)?.pintAe as AspMeta | undefined) ?? null;
 
 type Biz = { id?: number; countryId?: number | null; settings?: unknown } | null | undefined;
-/** Sending to the ASP is on for this business (UAE, set up, and no missing settings). */
-export const aspOn = (b: Biz) => {
+/** The business's own Settings set-up is complete and switched on (the "legacy" route). */
+export const legacyAspOn = (b: Biz) => {
   if (!b || !taxWords(b).uae) return false;
   const c = aspConfig(b.settings);
   return c.enabled && aspConfigProblems(c, !!c.secretSealed).length === 0;
 };
 
-/** One connector per ASP; all go through the configurable REST one until an ASP needs its own. */
+/** Ready to send: the route Super admin chose has no problems, or (no choice yet) the Settings set-up is complete. */
+const routeReady = (b: Biz, r: EinvRoute) => (r.kind === "account" ? r.problems.length === 0 : r.kind === "legacy" ? legacyAspOn(b) : false);
+
+/** Sending to a provider is on for this business (UAE, a provider chosen and ready). */
+export async function aspOn(b: Biz): Promise<boolean> {
+  if (!b || !taxWords(b).uae) return false;
+  return routeReady(b, await einvRoute(b));
+}
+
+/** The Settings set-up's connector (configurable REST). */
 export async function connectorFor(settings: unknown, f: typeof fetch = fetch): Promise<AspConnector> {
   const c = aspConfig(settings);
   const secret = c.secretSealed ? await open(c.secretSealed) : "";
   return genericConnector(c, secret, (url, init) => f(url, init));
+}
+
+/** The connector for a route, and what to note on the bill about it. */
+async function connectorOfRoute(b: Biz, r: EinvRoute, f: typeof fetch): Promise<{ c: AspConnector; accountId: number | null; provider: string | null }> {
+  if (r.kind === "account") return { c: await connectorForAccount(r.account, r.provider, f), accountId: r.account.id, provider: r.provider.name };
+  return { c: await connectorFor(b!.settings, f), accountId: null, provider: aspConfig(b!.settings).provider || null };
 }
 
 async function setMeta(db: Tx, documentId: number, m: AspMeta) {
@@ -46,8 +68,11 @@ async function setMeta(db: Tx, documentId: number, m: AspMeta) {
 
 /** Inside the bill's transaction: queue it for the ASP when it is a UAE B2B bill (the buyer has a TRN). */
 export async function queueAspTx(tx: Tx, business: Biz, documentId: number, opts: { force?: boolean } = {}) {
-  if (!aspOn(business)) return false;
-  if (!opts.force && !aspConfig(business!.settings).auto) return false;
+  if (!business || !taxWords(business).uae) return false;
+  const route = await einvRoute(business);
+  if (!routeReady(business, route)) return false;
+  const auto = route.kind === "account" ? route.autoSend : aspConfig(business.settings).auto;
+  if (!opts.force && !auto) return false;
   const [d] = await tx.select({ id: s.documents.id, type: s.documents.type, status: s.documents.status, contactId: s.documents.contactId, meta: s.documents.meta }).from(s.documents).where(eq(s.documents.id, documentId));
   if (!d || !["sale", "sale_return"].includes(d.type) || d.status !== "final" || !d.contactId) return false;
   const [c] = await tx.select({ trn: s.contacts.taxNumber, isDefault: s.contacts.isDefault }).from(s.contacts).where(eq(s.contacts.id, d.contactId));
@@ -61,10 +86,16 @@ export async function queueAspTx(tx: Tx, business: Biz, documentId: number, opts
   return true;
 }
 
-const metaOf = (o: AspOutcome, attempts: number): AspMeta => ({
+const metaOf = (o: AspOutcome, attempts: number, via: { accountId: number | null; provider: string | null }): AspMeta => ({
   status: o.state === "delivered" ? "delivered" : o.state === "sent" ? "sent" : o.state === "rejected" ? "rejected" : "error",
-  aspId: o.aspId, aspStatus: o.status, errors: o.errors, http: o.http, at: new Date().toISOString(), attempts,
+  aspId: o.aspId, aspStatus: o.status, errors: o.errors, http: o.http, at: new Date().toISOString(), attempts, accountId: via.accountId, provider: via.provider,
 });
+/** Sign-in refused / signed in fine — kept on the account for Super admin. Network trouble says nothing about the keys. */
+async function noteHealth(accountId: number | null, o: AspOutcome) {
+  if (!accountId || o.http === 0 && o.state !== "rejected") return;
+  if (o.http === 401 || o.http === 403 || /Sign-in to the ASP failed/.test(o.errors[0] ?? "")) await noteAccountHealth(accountId, false, o.errors[0]);
+  else if (o.http >= 200 && o.http < 500) await noteAccountHealth(accountId, true);
+}
 
 type JobRow = typeof s.jobs.$inferSelect;
 /** The `asp_send` job: one bill to the ASP. Refusals stay on the bill; network trouble and 5xx retry with back-off. */
@@ -78,12 +109,15 @@ export async function aspSendJob(job: JobRow, f: typeof fetch = fetch): Promise<
   const m = aspMetaOf(d.meta);
   if (m && ["sent", "delivered"].includes(m.status)) return { done: true, result: { skipped: m.status } };
   const [b] = await db.select().from(s.businesses).where(eq(s.businesses.id, d.businessId));
-  if (!aspOn(b)) return { done: true, result: { skipped: "ASP not set up" } };
+  const route = await einvRoute(b);
+  if (!routeReady(b, route)) return { done: true, result: { skipped: route.kind === "off" ? route.reason : "ASP not set up" } };
   const doc = await pintAeOfTx(db, b as unknown as PintAeBusiness, documentId);
   if (!doc) { await setMeta(db, documentId, { status: "rejected", errors: ["Not a UAE B2B bill (the buyer has no TRN)"], at: new Date().toISOString() }); return { done: true, result: { skipped: "not B2B" } }; }
-  const o = await (await connectorFor(b!.settings, f)).send({ xml: doc.xml, docNo: doc.docNo, kind: doc.kind, buyerTrn: doc.buyerTrn });
-  await setMeta(db, documentId, metaOf(o, attempts));
-  if (o.state !== "retry") await logEvent(db, { businessId: d.businessId, entity: "asp", entityId: documentId, action: o.state, changes: { http: o.http, aspId: o.aspId, errors: o.errors } });
+  const via = await connectorOfRoute(b, route, f);
+  const o = await via.c.send({ xml: doc.xml, docNo: doc.docNo, kind: doc.kind, buyerTrn: doc.buyerTrn });
+  await setMeta(db, documentId, metaOf(o, attempts, via));
+  await noteHealth(via.accountId, o);
+  if (o.state !== "retry") await logEvent(db, { businessId: d.businessId, entity: "asp", entityId: documentId, action: o.state, changes: { http: o.http, aspId: o.aspId, errors: o.errors, provider: via.provider } });
   if (o.state === "retry" && attempts < max) throw new Error(`ASP ${o.http || "unreachable"}: ${o.errors.join("; ")}`);
   return { done: true, result: { state: o.state, http: o.http } };
 }
@@ -95,9 +129,16 @@ export async function aspRefresh(businessId: number, documentId: number, f: type
   const m = aspMetaOf(d?.meta);
   if (!m?.aspId) throw new AppError("The ASP has not given this bill an id yet");
   const [b] = await db.select().from(s.businesses).where(eq(s.businesses.id, businessId));
-  const o = await (await connectorFor(b!.settings, f)).status(m.aspId);
+  // the account that sent it, even if the company has moved to another provider since
+  let via: { c: AspConnector; accountId: number | null; provider: string | null };
+  if (m.accountId) {
+    const r = await accountWithProvider(m.accountId);
+    if (!r) throw new AppError("The provider account this bill went through was removed");
+    via = { c: await connectorForAccount(r.account, r.provider, f), accountId: r.account.id, provider: r.provider.name };
+  } else via = { c: await connectorFor(b!.settings, f), accountId: null, provider: m.provider ?? null };
+  const o = await via.c.status(m.aspId);
   if (o.state === "retry") throw new AppError(o.errors.join(" ") || "The ASP could not be reached — try again later");
-  const next = { ...metaOf({ ...o, aspId: o.aspId ?? m.aspId }, m.attempts ?? 1) };
+  const next = { ...metaOf({ ...o, aspId: o.aspId ?? m.aspId }, m.attempts ?? 1, via) };
   await setMeta(db, documentId, next);
   return next;
 }

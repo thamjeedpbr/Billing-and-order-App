@@ -533,6 +533,13 @@
       "when": 1796113367890,
       "tag": "0075_weighing_scales",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1796355245447,
+      "tag": "0076_uae_einvoicing_providers",
+      "breakpoints": true
     }
   ]
 }

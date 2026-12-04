@@ -1,6 +1,6 @@
 # UAE e-invoicing (Peppol + ASPs) — what the rules require, what the app has, and the build plan (2026-12-04)
 
-Plan only — nothing here is built yet. Checked against the Ministry of Finance (MoF) decisions and guidelines, the
+Plan, with §12 (Super admin chooses each company's provider) **built 2026-12-04** — see §12.4. Checked against the Ministry of Finance (MoF) decisions and guidelines, the
 Federal Tax Authority (FTA) pages and OpenPeppol's PINT AE specification (sources in §10, each with its date). What
 exists today is in `docs/modules/tax-and-invoice-templates.md` › UAE, UAE settings, UAE ASP connector. The Saudi
 counterpart is docs/36.
@@ -535,6 +535,25 @@ business: uae_einv_documents, uae_einv_events, uae_einv_inbound, uae_einv_partic
 
 Open for the user: (a) is "Quikpair's provider" the default for new UAE companies, (b) billing choice per company or per plan,
 (c) may a company leave Quikpair's provider by itself when not locked, or only by asking support?
+
+### 12.4 Built (2026-12-04, branch `claude/uae-einvoicing-plan-d1016b`)
+
+| Part | Where |
+|---|---|
+| Control tables `einv_providers`, `einv_accounts`, `einv_assignments`, `einv_usage` (migration 0076; in `CONTROL_ONLY`) | `lib/db/schema/einvoice.ts` |
+| Catalogue of the Ministry's 91 + a practice provider, seeded into `einv_providers` the first time the screens open; "Update from Ministry list" adds missing names, never overwrites | `lib/uae/provider-catalogue.ts` |
+| Adapters: `generic` (the configurable REST connector, set-up kept as data on the provider row, keys on the account), `sandbox` (practice provider: no network, correct bill = delivered). A-Cube / Qvalia / Wafeq / Flick adapters are named but **not built** — an account on one refuses with a plain message | `lib/uae/providers.ts` |
+| Routing: Super admin's choice wins; a company with no choice keeps its Settings set-up (`settings.uae.asp`). The account a bill went through is kept in `meta.pintAe.accountId`, so status checks go there after a switch. Sign-in refusals mark the account "failing" | `services/uae-einv.ts`, `services/asp.ts` |
+| Super admin › E-invoicing (UAE): Companies / Our provider accounts (add, edit, test, switch off) / Provider list (filter, edit set-up by form, add, update from Ministry list) | `app/(admin)/admin/einvoicing`, `components/admin/EinvoicingAdmin.tsx`, `services/uae-einv-admin.ts` |
+| Business › E-invoicing (UAE) tab (UAE only): the three cards, our account / its own provider + keys or "the company enters them", lock, billing, Peppol ID, registration, revenue group, auto-send, test | `components/admin/EinvoicingTab.tsx` |
+| New-business wizard step 6 (only when the country is the UAE) | `components/admin/NewBusinessForm.tsx` |
+| Company Settings › UAE VAT & e-invoicing: "Your e-invoicing provider" card — read-only on Quikpair's provider or when locked, provider + keys when left to the company; replaces the hand set-up once Quikpair has chosen | `app/(app)/settings/uae/ProviderCard.tsx` |
+| Tests | `tests/uae-providers.test.ts`, `tests/uae-einv-admin-db.test.ts`, `tests/uae-asp-db.test.ts` (routing, practice, own provider, switch, failing sign-in) |
+
+Not built yet (next): the webhook route `/api/uae-einv/hook/<public_id>`, the login → token / JSON-template upgrade of the
+generic connector, the A-Cube and Qvalia adapters (need their sandboxes), creating the company at the provider and
+Peppol registration by API, nightly `einv_usage` counts and billing, the business-DB `uae_einv_*` tables (bill status
+still lives in `documents.meta.pintAe`), and new permission keys (the company card uses `settings.business`).
 
 ## 10. Sources (accessed 2026-12-04 unless noted)
 

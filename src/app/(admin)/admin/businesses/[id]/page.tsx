@@ -21,6 +21,9 @@ import { Box, Empty, Facts, LinkTabs, Pill, StatusPill, Sub } from "@/components
 import { StorageBackupTab } from "@/components/admin/StorageBackupTab";
 import { WhatsappTab } from "@/components/admin/WhatsappTab";
 import { adminWhatsappView } from "@/lib/services/whatsapp-admin";
+import { EinvoicingTab } from "@/components/admin/EinvoicingTab";
+import { adminEinvBusinessView } from "@/lib/services/uae-einv-admin";
+import { countryById } from "@/lib/countries";
 import { adminStorageBackupView, platformStoreLabel } from "@/lib/services/storage-backup-admin";
 import { SCHEMA_VERSION } from "@/lib/db/migrate";
 import { inr, priceLabel } from "@/lib/platform/admin-format";
@@ -28,7 +31,7 @@ import { fmtDateShort, fmtDateTime } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
-const TABS = ["overview", "plan", "users", "data", "storage", "whatsapp", "pcs", "activity"] as const;
+const TABS = ["overview", "plan", "users", "data", "storage", "whatsapp", "einvoicing", "pcs", "activity"] as const;
 type Tab = (typeof TABS)[number];
 const METHOD: Record<string, string> = { upi: "UPI", bank: "Bank transfer", cash: "Cash", card: "Card", other: "Other" };
 
@@ -45,6 +48,9 @@ export default async function BusinessAdminPage({ params, searchParams }: { para
   ]);
   if (!d) notFound();
   const { business: b, subscription: sub, plan, state, tenant } = d;
+  // docs/37 §12: the E-invoicing (UAE) tab only for a business in the United Arab Emirates
+  const uae = countryById(b.countryId)?.code === "AE";
+  if (tab === "einvoicing" && !uae) notFound();
   const kind = tenant?.kind ?? "main";
   const offline = kind === "offline";
   const activePcs = lic.devices.filter((x) => !x.revokedAt).length;
@@ -88,7 +94,8 @@ export default async function BusinessAdminPage({ params, searchParams }: { para
         <div className="mt-2.5">
           <LinkTabs active={tab} href={(k) => link(k as Tab)} tabs={[
             { key: "overview", label: "Overview" }, { key: "plan", label: "Plan & payments" }, { key: "users", label: "Users", count: offline ? null : usersCount },
-            { key: "data", label: "Data" }, { key: "storage", label: "Storage & backup" }, { key: "whatsapp", label: "WhatsApp" }, { key: "pcs", label: "PCs & keys", count: activePcs }, { key: "activity", label: "Activity" },
+            { key: "data", label: "Data" }, { key: "storage", label: "Storage & backup" }, { key: "whatsapp", label: "WhatsApp" },
+            ...(uae ? [{ key: "einvoicing", label: "E-invoicing (UAE)" }] : []), { key: "pcs", label: "PCs & keys", count: activePcs }, { key: "activity", label: "Activity" },
           ]} />
         </div>
       </div>
@@ -215,6 +222,7 @@ export default async function BusinessAdminPage({ params, searchParams }: { para
         ? <Box title="Storage & backup" pad><p className="text-[13px] text-ink-soft">This business keeps its data and files on its own PCs; the desktop app backs them up there. Storage and backups here are for businesses with cloud data.</p></Box>
         : <StorageBackupTab v={await adminStorageBackupView(b.id)} defaultLabel={await platformStoreLabel()} />)}
 
+      {tab === "einvoicing" && <EinvoicingTab v={await adminEinvBusinessView(b.id)} timeZone={b.timeZone ?? "Asia/Dubai"} />}
       {tab === "whatsapp" && <WhatsappTab v={await adminWhatsappView(b.id)} timeZone={b.timeZone ?? "Asia/Kolkata"} />}
 
       {tab === "pcs" && (
