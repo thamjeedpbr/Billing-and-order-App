@@ -26,6 +26,7 @@ Record the supplier bill & payments any time (paid / partial / due)
 - **Bill & payment**: the supplier's invoice number/date and the payments can be added at ordered or received stage; the due appears in payables on `received` (setting: or on bill entry).
 - Batch/expiry therefore lives on the **purchase line at receive time** (see inventory.md §Batch & expiry) — the same line becomes the stock layer; nothing extra to fill in elsewhere.
 - Going back `received → ordered` reverses stock (blocked if any of that batch is already sold).
+- **Posting date = first receipt date** (2026-12): the books post a purchase from its first receipt on, so that receipt moves `doc_date` from the order date to the receipt date (the order date is kept in `meta.orderedOn`). The supplier bill, input tax and the stock then land in the period the goods came in, and the books lock is checked against that date — a PO dated in a locked month can still be received in an open one. Later partial receipts don't move it; going back to `ordered` puts the order date back.
 
 ## Screens
 - **/purchases** — table: Date · No. · Supplier · Location · Status (ordered / partially received / received / cancelled) · Payment status · Grand total · Paid · Due · Added by. Filters: supplier, status, payment status, location, date, expected-date overdue. Row actions: View, Edit, **Receive**, Add payment, Return, Print PO/GRN, Cancel. KPIs: open POs value, due, count.

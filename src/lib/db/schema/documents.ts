@@ -36,6 +36,10 @@ export const documents = pgTable("documents", {
   taxBreakup: jsonb("tax_breakup").notNull().default(sql`'[]'::jsonb`).$type<TaxComponentAmt[]>(),
   shippingCharges: numeric("shipping_charges", money).notNull().default("0"),
   otherCharges: jsonb("other_charges").notNull().default(sql`'[]'::jsonb`).$type<OtherCharge[]>(),
+  /** VAT inside shipping + other charges (VAT businesses: charges are entered VAT-inclusive at the main supply's rate,
+   *  documents.ts computeTotals). Included in tax_amount / tax_breakup; 0 under GST and for bills before 2026-12. */
+  chargesTax: numeric("charges_tax", money).notNull().default("0"),
+  chargesTaxRate: numeric("charges_tax_rate", money).notNull().default("0"),
   roundOff: numeric("round_off", money).notNull().default("0"),
   grandTotal: numeric("grand_total", money).notNull().default("0"),
   paidTotal: numeric("paid_total", money).notNull().default("0"),

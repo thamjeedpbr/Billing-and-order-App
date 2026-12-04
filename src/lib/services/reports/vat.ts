@@ -53,6 +53,14 @@ async function load(session: Session, f: ReportFilters): Promise<{ rows: Agg[]; 
       ${KF}
       where ${docWhere(session, f, sql`(${SALES_DOCS} or ${PURCHASE_DOCS} or ${ADVANCE_DOCS})`)}
       union all
+      -- VAT inside shipping / other charges (documents.charges_tax): standard-rated output at the principal supply's rate
+      select 'out', 'std', d.charges_tax_rate, nullif(trim(loc.state), ''), null::numeric, null::boolean,
+        (case when d.type = 'sale_return' then -1 else 1 end) * (d.shipping_charges + coalesce((select sum((o->>'amount')::numeric) from jsonb_array_elements(d.other_charges) o), 0) - d.charges_tax),
+        (case when d.type = 'sale_return' then -1 else 1 end) * d.charges_tax
+      from documents d
+      left join locations loc on loc.id = d.location_id
+      where ${docWhere(session, f, SALES_DOCS)} and d.charges_tax <> 0
+      union all
       -- ZATCA: a bill that used an advance deducted it (documents.meta.zatcaPrepaid) — that VAT was already due on the advance
       select 'out', case when (p->>'tax')::numeric <> 0 then 'std' when p->>'cat' = 'E' then 'exempt' else 'zero' end,
         case when (p->>'tax')::numeric <> 0 then (p->>'rate')::numeric else 0 end, nullif(trim(loc.state), ''), null::numeric, null::boolean,

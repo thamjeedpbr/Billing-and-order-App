@@ -1629,6 +1629,15 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "DROP TRIGGER IF EXISTS payments_cover_allocations ON payments;",
    "CREATE CONSTRAINT TRIGGER payments_cover_allocations AFTER UPDATE OF amount, opening_amount ON payments\n  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION check_payment_allocations();"
   ]
+ },
+ {
+  "tag": "0083_charges_tax",
+  "when": 1796387842054,
+  "hash": "3bd03f9aa15a9c0e4a217c072be4cdbbdb3e7d5a5404f0839bb8f6ce37d9aa78",
+  "statements": [
+   "ALTER TABLE \"documents\" ADD COLUMN \"charges_tax\" numeric(18, 4) DEFAULT '0' NOT NULL;",
+   "ALTER TABLE \"documents\" ADD COLUMN \"charges_tax_rate\" numeric(18, 4) DEFAULT '0' NOT NULL;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

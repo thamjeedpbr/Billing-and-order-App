@@ -1,6 +1,7 @@
 import { TAX_CLASS_EXPR } from "./tax-class";
 import { sql, eq, and, inArray } from "drizzle-orm";
 import Decimal from "decimal.js";
+import { taxSystemOf } from "@/lib/tax-system";
 import { ulid } from "ulid";
 import * as s from "@/lib/db/schema";
 import type { Tx } from "./stock";
@@ -24,7 +25,12 @@ export type LineInput = {
 };
 export type HeaderInput = { discountType?: "fixed" | "percentage" | null; discountValue?: string | number | null; shippingCharges?: string | number | null; otherCharges?: Array<{ label: string; amount: string | number }> | null; roundToWhole?: boolean;
   /** false = the bill discount is taken off after tax (documents billed before 2026-10-14 — their returns follow them). */
-  discountReducesTax?: boolean };
+  discountReducesTax?: boolean;
+  /** VAT businesses: shipping and other charges are VAT-inclusive at the rate of the principal supply (chargesTaxedFor). */
+  chargesTaxed?: boolean };
+
+/** Charges carry VAT in a VAT business (the principal supply's rate, as the ZATCA / PINT e-invoice puts them); under GST they stay untaxed. */
+export const chargesTaxedFor = (b: Parameters<typeof taxSystemOf>[0]) => taxSystemOf(b) === "vat";
 export type TaxCtx = { businessId: number; locationId: number | null; supplyType: SupplyType; customerType: "registered" | "unregistered"; date?: string };
 
 const D = (v: string | number | Decimal | null | undefined) => new Decimal(v ?? 0);
@@ -78,11 +84,42 @@ export function computeTotals(lines: ComputedLine[], h: HeaderInput) {
   // (review L2), so the tax ledger, the printed bill and the tax return carry the same 2-dp figure. The sub-cent left
   // over stays in the taxable value (grand total − tax), not in a tax ledger no return can pay.
   const breakup = [...comps.values()].map((c) => ({ ...c, amount: c.amount.mul(keep).toDecimalPlaces(2) }));
-  const taxAmount = breakup.length ? breakup.reduce((a, c) => a.plus(c.amount), new Decimal(0)) : lineTax.mul(keep).toDecimalPlaces(2);
+  // VAT on the charges: they belong to the principal supply (the rate group with the largest value after the bill
+  // discount, ties to the first — the same pick as the ZATCA XML, zatca/fit.ts), VAT-inclusive, rounded to 2 dp. The
+  // grand total does not change; the VAT inside the charges moves from "charges collected" to output tax.
+  let chargesTax = new Decimal(0), chargesTaxRate = new Decimal(0);
+  const chargesInc = shipping.plus(otherSum);
+  if (h.chargesTaxed && chargesInc.gt(0)) {
+    const groups = new Map<string, { rate: Decimal; sum: Decimal; comps: Map<string, Decimal> }>();
+    for (const l of lines) {
+      const rate = D(l.lineTax).gt(0) ? D(l.taxRate) : new Decimal(0);
+      // untaxed lines group by category (zero-rated and exempt are separate supplies, as in the XML)
+      const k = rate.gt(0) ? rate.toFixed(2) : `0|${l.taxCategoryId ?? ""}`;
+      const g = groups.get(k) ?? { rate, sum: new Decimal(0), comps: new Map() };
+      g.sum = g.sum.plus(l.lineTotal);
+      for (const c of l.taxBreakup) g.comps.set(`${c.component}:${c.rate}`, (g.comps.get(`${c.component}:${c.rate}`) ?? new Decimal(0)).plus(c.amount));
+      groups.set(k, g);
+    }
+    const principal = [...groups.values()].sort((a, b) => b.sum.cmp(a.sum))[0];
+    if (principal && principal.rate.gt(0)) {
+      chargesTaxRate = principal.rate;
+      chargesTax = chargesInc.minus(chargesInc.div(principal.rate.div(100).plus(1))).toDecimalPlaces(2);
+      // split over the principal's components (one "VAT" component in practice) by their share of its tax, to the cent
+      const parts = [...principal.comps.entries()]; const whole = parts.reduce((a, [, v]) => a.plus(v), new Decimal(0));
+      let left = chargesTax;
+      parts.forEach(([k, v], i) => {
+        const amt = i === parts.length - 1 ? left : (whole.gt(0) ? chargesTax.mul(v).div(whole).toDecimalPlaces(2) : new Decimal(0));
+        left = left.minus(amt);
+        const e = breakup.find((c) => `${c.component}:${c.rate}` === k)!; e.amount = e.amount.plus(amt);
+      });
+    }
+  }
+  const taxAmount = breakup.length ? breakup.reduce((a, c) => a.plus(c.amount), new Decimal(0)) : lineTax.mul(keep).toDecimalPlaces(2).plus(chargesTax);
   return {
     subtotal: s4(subtotal), discountType: h.discountType ?? null, discountValue: s4(D(h.discountValue)), discountAmount: s4(discount),
     taxAmount: s4(taxAmount), taxBreakup: breakup.map((c) => ({ ...c, amount: s4(c.amount) })),
     shippingCharges: s4(shipping), otherCharges: other, roundOff: s4(rounded.minus(raw)), grandTotal: s4(rounded),
+    chargesTax: s4(chargesTax), chargesTaxRate: s4(chargesTaxRate),
   };
 }
 
@@ -90,13 +127,15 @@ export function computeTotals(lines: ComputedLine[], h: HeaderInput) {
  * Share of each line's tax (and taxable value) a document actually charges: tax_amount ÷ Σ line tax. 1 for documents
  * without a bill discount and for those billed before the discount reduced GST; (1 − discount ÷ subtotal) after.
  */
-export function taxDiscountFactor(d: { taxAmount: string | number; taxBreakup?: unknown }, lines: Array<{ quantity: string | number; unitTax: string | number }>) {
+export function taxDiscountFactor(d: { taxAmount: string | number; chargesTax?: string | number | null; taxBreakup?: unknown }, lines: Array<{ quantity: string | number; unitTax: string | number }>) {
   const lt = lines.reduce((a, l) => a.plus(D(l.quantity).mul(D(l.unitTax))), new Decimal(0));
   if (!lt.gt(0.0001)) return new Decimal(1);
+  // the VAT on charges is in tax_amount but on no line
+  const onLines = D(d.taxAmount).minus(D(d.chargesTax));
   // tax is rounded to the cent per component (review L2): a gap within half a cent per component is rounding, not a discount
   const parts = Math.max(Array.isArray(d.taxBreakup) ? d.taxBreakup.length : 0, 1);
-  if (D(d.taxAmount).minus(lt).abs().lte(new Decimal(0.005).mul(parts).plus(0.0001))) return new Decimal(1);
-  return Decimal.min(D(d.taxAmount).div(lt), 1);
+  if (onLines.minus(lt).abs().lte(new Decimal(0.005).mul(parts).plus(0.0001))) return new Decimal(1);
+  return Decimal.min(onLines.div(lt), 1);
 }
 
 /** Tax context for a document with a counter-party (supplier/customer) at a location. */

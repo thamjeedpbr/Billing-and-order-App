@@ -126,6 +126,11 @@ export async function receivePurchaseTx(tx: Tx, session: Session, input: z.infer
     .from(s.documentLines).innerJoin(s.products, eq(s.products.id, s.documentLines.productId)).where(eq(s.documentLines.documentId, input.id));
   const at = atLocalDate(String(input.receivedAt), session.business!.timeZone);
   await assertOpenPeriod(tx, bid, at);
+  // The books post a purchase on its doc_date from its first receipt on (gl.ts: received / partially_received), so the
+  // first receipt moves doc_date from the order date to the receipt date: the purchase, its input tax and the stock all
+  // land in the period the goods came in, which is the period just checked above. The order date is kept in meta.
+  // Later receipts change nothing in the books (the whole bill already posted), so the date stays.
+  const firstReceipt = doc.status === "ordered";
   let allDone = true, anyReceived = false;
   const orderedSubtotal = lines.reduce((a, r) => a.plus(new Decimal(r.l.unitPriceInc).mul(r.l.quantityOrdered ?? r.l.quantity)), new Decimal(0));
   // share of each line's price the bill discount leaves (percentage, or a fixed amount over the ordered value)
@@ -168,7 +173,8 @@ export async function receivePurchaseTx(tx: Tx, session: Session, input: z.infer
   if (!anyReceived) throw new AppError("Nothing received — enter a quantity on at least one line");
   const status = allDone ? "received" : "partially_received";
   const receipts = ((doc.meta.receipts as unknown[]) ?? []).concat([{ at: at.toISOString(), by: session.user.id, lines: input.lines.filter((x) => x.quantity > 0) }]);
-  await tx.update(s.documents).set({ status, finalisedAt: allDone ? at : null, meta: { ...doc.meta, receipts }, updatedAt: new Date() }).where(eq(s.documents.id, doc.id));
+  await tx.update(s.documents).set({ status, finalisedAt: allDone ? at : null, updatedAt: new Date(),
+    ...(firstReceipt ? { docDate: at, meta: { ...doc.meta, receipts, orderedOn: doc.docDate.toISOString() } } : { meta: { ...doc.meta, receipts } }) }).where(eq(s.documents.id, doc.id));
   await rebillPurchase(tx, doc.id, "received");
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "purchase", entityId: doc.id, action: allDone ? "received" : "partially_received" });
   return { id: doc.id, status };

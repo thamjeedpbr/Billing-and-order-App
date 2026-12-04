@@ -37,7 +37,7 @@ const DEAD_OUTPUT_COST = sql`(case when dl.is_output and dl.quantity = 0 then dl
 const MONEY_ONLY = sql`d.meta->>'moneyOnly' = 'true'`;
 const MONEY_ONLY_AMOUNT = sql`(case when ${MONEY_ONLY} then d.subtotal else 0 end)`;
 /** The taxable part of a bill discount: a discount that also lowered the tax (documents.ts computeTotals) is net of it. */
-const DISC_EXC = sql`(d.discount_amount - case when d.discount_amount > 0 then greatest(coalesce((select sum(x.quantity * x.unit_tax) from document_lines x where x.document_id = d.id), 0) - d.tax_amount, 0) else 0 end)`;
+const DISC_EXC = sql`(d.discount_amount - case when d.discount_amount > 0 then greatest(coalesce((select sum(x.quantity * x.unit_tax) from document_lines x where x.document_id = d.id), 0) - (d.tax_amount - d.charges_tax), 0) else 0 end)`;
 /** Received transfers' movements (alias `m` joined to `d`): their value sums to minus what was sent and not received (review M10). */
 const TRANSFER_LOSS = (session: Session, f: ReportFilters) => sql`d.business_id = ${bidOf(session)} and d.type = 'stock_transfer' and d.status in ('received', 'partially_received')
   and d.meta->>'carriedLayers' = 'true' and ${window(f, "d.finalised_at")} and ${locScope(session, f, "d.location_id")}`;

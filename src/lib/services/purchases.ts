@@ -148,7 +148,10 @@ export const changePurchaseStatus = action({
         await rebillPurchase(tx, id, "ordered"); // back to the ordered quantities and totals (H1)
       }
       if (to === "cancelled" && new Decimal(doc.paidTotal).gt(0)) throw new AppError("Remove the payments before cancelling");
-      await tx.update(s.documents).set({ status: to, finalisedAt: null, cancelledAt: to === "cancelled" ? new Date() : null, cancelledReason: reason, meta: { ...doc.meta, receipts: [] }, updatedAt: new Date() }).where(eq(s.documents.id, id));
+      // the first receipt moved doc_date to the receipt date (receivePurchaseTx); undoing it puts the order date back
+      const { orderedOn, ...meta } = doc.meta as { orderedOn?: string } & Record<string, unknown>;
+      await tx.update(s.documents).set({ status: to, finalisedAt: null, cancelledAt: to === "cancelled" ? new Date() : null, cancelledReason: reason, meta: { ...meta, receipts: [] }, updatedAt: new Date(),
+        ...(orderedOn ? { docDate: new Date(orderedOn) } : {}) }).where(eq(s.documents.id, id));
       await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "purchase", entityId: id, action: to === "cancelled" ? "cancelled" : "reverted_to_ordered", changes: { reason } });
       revalidatePath("/purchases"); revalidatePath(`/purchases/${id}`); revalidatePath("/inventory/stock");
       return { id, status: to };

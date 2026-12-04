@@ -41,6 +41,7 @@ discount_amount= type=fixed ? value : subtotal × value/100
 taxable        = subtotal − discount_amount
 tax_amount     = taxable × order_tax_rate/100
 grand_total    = round(taxable + tax_amount + shipping + Σ other_charges) ; round_off = grand_total − unrounded
+               (VAT businesses: shipping + other charges are VAT-inclusive at the principal supply's rate; that VAT is charges_tax, inside tax_amount)
 ```
 
 ## 4. Stock
