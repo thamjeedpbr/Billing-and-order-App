@@ -42,7 +42,7 @@ describe("UAE e-invoice scope", () => {
       seller: { name: "Seller", trn: "100223344500003" }, buyer: { name: "Small Shop", trn: null, endpoint: AE_NOT_SUBJECT },
       lines: [{ name: "Item", quantity: 1, unitCode: "C62", price: 100, cat: "S", rate: 5 }] });
     expect(xml).toMatch(/<cac:AccountingCustomerParty><cac:Party><cbc:EndpointID schemeID="0235">9900000098<\/cbc:EndpointID>/);
-    expect(xml).not.toMatch(/AccountingCustomerParty>.*PartyTaxScheme.*<\/cac:AccountingCustomerParty/s);
+    expect(xml.split("<cac:AccountingCustomerParty>")[1]!.split("</cac:AccountingCustomerParty>")[0]).not.toContain("PartyTaxScheme");
     const p = practiceConnector();
     expect(await p.send({ xml: xml.replace("<cbc:ProfileID>", "<cbc:ProfileID>"), docNo: "INV-1", kind: "invoice", buyerTrn: "", buyerEndpoint: "0235:9900000098" })).toMatchObject({ state: "delivered" });
     expect(await p.send({ xml, docNo: "INV-1", kind: "invoice", buyerTrn: "" })).toMatchObject({ state: "rejected" });
