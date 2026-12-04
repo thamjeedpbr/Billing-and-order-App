@@ -1,6 +1,7 @@
 import type { PublicShop } from "@/lib/services/public-docs";
 import { businessCountry } from "@/lib/countries";
 import { formatPhone, waLink, waNumber } from "@/lib/phone";
+import { taxWords } from "@/lib/tax-system";
 
 /** Shared by the public statement and the shared invoice: who the business is, and how to reach the shop. */
 
@@ -13,7 +14,7 @@ const WhatsAppIcon = ({ className = "h-5 w-5" }: { className?: string }) => <svg
 
 type Biz = { name: string; logoUrl?: string | null; taxLabel1?: string | null; taxNumber1?: string | null; countryId?: number | null };
 
-/** Logo (or initials), name, GSTIN and the shop phone, with round Call / WhatsApp buttons. */
+/** Logo (or initials), name, tax number and the shop phone, with round Call / WhatsApp buttons. */
 export function ShopHeader({ business: b, shop, waText }: { business: Biz; shop: PublicShop | null; waText: string }) {
   const initials = b.name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
   const phone = shop?.mobile ?? null;
@@ -26,7 +27,7 @@ export function ShopHeader({ business: b, shop, waText }: { business: Biz; shop:
       <div className="min-w-0 flex-1">
         <div className="truncate text-[16px] font-bold leading-tight sm:text-[18px]">{b.name}</div>
         <div className="mt-0.5 flex flex-wrap gap-x-3 text-[12px] text-ink-soft">
-          {b.taxNumber1 && <span>{b.taxLabel1 ?? "GSTIN"} {b.taxNumber1}</span>}
+          {b.taxNumber1 && <span>{b.taxLabel1 || taxWords(b).number} {b.taxNumber1}</span>}
           {phone && <span className="tabular-nums">{formatPhone(phone, businessCountry(b))}</span>}
         </div>
       </div>

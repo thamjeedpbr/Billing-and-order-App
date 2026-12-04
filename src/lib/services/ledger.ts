@@ -17,6 +17,7 @@ import { publicToken } from "@/lib/db/tenant";
 import { paymentOnSideSql } from "./contact-side";
 import { spendableWallet } from "./customer-balance";
 import { openBillsDueTx, settleContactSplitTx, splitSchema } from "./wallet-settle";
+import { taxWords } from "@/lib/tax-system";
 
 /**
  * modules/contacts.md §Statement & sharing + modules/payments.md — one ledger per contact:
@@ -186,7 +187,7 @@ export const statementForPdf = action({
     if (!c) throw new AppError("Contact not found");
     const [l, shop] = await Promise.all([contactLedger(db, c.id, side, { from: from ?? undefined, to: to ?? undefined, items }), publicShop(b.id, { contactId: c.id })]);
     return {
-      business: { name: b.name, address: shop?.address ?? null, taxLabel: b.taxLabel1 ?? null, taxNumber: b.taxNumber1 ?? null },
+      business: { name: b.name, address: shop?.address ?? null, taxLabel: b.taxLabel1 || taxWords(b).number, taxNumber: b.taxNumber1 ?? null },
       contact: { name: c.displayName, mobile: c.mobile, taxNumber: c.taxNumber, code: c.code },
       side, from, to, items, opening: l.opening, closing: l.closing, rows: l.rows,
     };

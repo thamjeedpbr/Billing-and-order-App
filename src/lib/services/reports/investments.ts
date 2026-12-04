@@ -9,6 +9,7 @@ import { dealFigures, dealItemWords, ENTRY_LABEL, investorFigures, investorItems
 import { publicShop } from "@/lib/services/public-docs";
 import { businessCountry } from "@/lib/countries";
 import { showPhone } from "@/lib/phone-core";
+import { taxWords } from "@/lib/tax-system";
 
 /**
  * modules/investments.md Phase 4 — the investment reports on the shared report screen (print, CSV and the AI assistant
@@ -207,7 +208,7 @@ async function statementPdf(session: Session, f: ReportFilters): Promise<ReportP
   const period = f.from || f.to ? `From : ${f.from ? pdfDay(`${f.from}T12:00:00Z`, "UTC") : "start"}   To : ${f.to ? pdfDay(`${f.to}T12:00:00Z`, "UTC") : "today"}` : "All time";
   return {
     filename: `investment-statement-${inv.name.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}${f.from ? `-${f.from}` : ""}${f.to ? `-to-${f.to}` : ""}`,
-    business: { name: b.name, address: shop?.address ?? null, taxLabel: b.taxLabel1 ?? null, taxNumber: b.taxNumber1 ?? null },
+    business: { name: b.name, address: shop?.address ?? null, taxLabel: b.taxLabel1 || taxWords(b).number, taxNumber: b.taxNumber1 ?? null },
     title: `Investment Statement   ${inv.name.toUpperCase()}`, who: [inv.name, phoneOf(session, who?.mobile ?? null)].filter(Boolean).join(" · "), period,
     figures: [{ label: "Money with us", value: pdfNum(inv.wallet) }, { label: "Locked", value: pdfNum(inv.locked) }, { label: "In deals", value: pdfNum(inv.invested) },
       profit ? { label: "Their profit", value: pdfNum(new Decimal(inv.profitPaid).plus(inv.profitSoFar).toString()) } : { label: "Free to spend", value: pdfNum(inv.free) }],
