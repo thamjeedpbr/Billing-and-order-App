@@ -403,11 +403,7 @@ export async function reverseDocumentStock(tx: Tx, documentId: number, opts: { b
   const moves = await tx.execute<{ document_id: number; variation_id: number; location_id: number; product_id: number; type: string; quantity: string; unit_cost: string | null; document_line_id: number }>(sql`
     select document_id, variation_id, location_id, product_id, type, sum(quantity) as quantity, unit_cost, document_line_id from stock_movements
     where document_id = ${documentId} or document_line_id in (select id from document_lines where document_id = ${documentId})
-    group by document_id, variation_id, location_id, product_id, type, unit_cost, document_line_id having sum(quantity) <> 0
-    -- units going out again first, units coming back after: the "no batch holds them" check below compares the level
-    -- with the batches, and a return counted before the rows that cancel it (a line edited twice) would read as missing
-    -- units and leave a stray batch. Fixed order, so the result never depends on how Postgres groups the rows.
-    order by sum(quantity) desc, document_line_id, unit_cost`);
+    group by document_id, variation_id, location_id, product_id, type, unit_cost, document_line_id having sum(quantity) <> 0`);
   // A line reversed before (an edit) still carries that reversal's rows next to the issues; those rows were written at
   // batch cost, so every row's plain opposite already gives the batches' value. Taking the pool to one of them and the
   // plain opposite for the rest would count part of the batch cost twice — the pool is only for a line whose rows still
