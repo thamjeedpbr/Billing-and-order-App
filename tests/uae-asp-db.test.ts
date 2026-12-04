@@ -126,6 +126,22 @@ run("UAE ASP over saved bills", () => {
         await tx.delete(schema.einvPayments).where(sql`business_id = ${bid}`);
         expect(await chargesNow(bid, "Asia/Dubai")).toMatchObject({ sent: 2, allowed: 0, extra: 2, extraCharge: "1.00", due: "1.00", canSend: true });
 
+        // docs/37 §1.4: a business without a TRN is sent (predefined address); a consumer and the same tax group are not
+        await tx.update(schema.einvAssignments).set({ billing: "none" }).where(sql`business_id = ${bid}`);
+        const noTrn = Number((await tx.execute<{ id: number }>(sql`insert into contacts (business_id, kind, entity_type, display_name, business_name, mobile, gst_type) values (${bid}, 'customer', 'business', 'Corner Grocery', 'Corner Grocery', '501234568', 'unregistered') returning id`))[0]!.id);
+        const small = await sell(noTrn);
+        const [jobS] = await tx.execute<{ id: number }>(sql`select id from jobs where kind = ${ASP_JOB} and business_id = ${bid} and payload->>'documentId' = ${String(small.id)}`);
+        expect(jobS).toBeTruthy();
+        const nPractice = calls.length;
+        expect(await aspSendJob({ id: jobS!.id, payload: { documentId: small.id }, attempts: 1, maxAttempts: 10 } as never, fakeAsp(500, {}))).toMatchObject({ result: { state: "delivered" } });
+        expect(calls.length).toBe(nPractice);
+        const person = await sell(await contact("A shopper", null));
+        const grouped = Number((await tx.execute<{ id: number }>(sql`insert into contacts (business_id, kind, entity_type, display_name, business_name, mobile, tax_number, gst_type, einv_excluded) values (${bid}, 'customer', 'business', 'Sister Co', 'Sister Co', '501234569', '100765432100003', 'regular', true) returning id`))[0]!.id);
+        const intra = await sell(grouped);
+        const queued = await tx.execute<{ d: string }>(sql`select payload->>'documentId' as d from jobs where kind = ${ASP_JOB} and business_id = ${bid}`);
+        expect(queued.map((q) => Number(q.d))).not.toContain(person.id);
+        expect(queued.map((q) => Number(q.d))).not.toContain(intra.id);
+
         // an own provider with no keys yet: nothing is queued, and the bill page says why
         const [generic] = await tx.insert(schema.einvProviders).values({ code: "gen-t", name: "Flick Network", support: "setup", adapter: "generic",
           genericConfig: { baseUrl: "https://flick.test/v3", sendPath: "/documents", statusPath: "/documents/{id}", authType: "api_key", apiKeyHeader: "x-flick-auth-key", idPath: "id", statusField: "exchange_status" } }).returning();

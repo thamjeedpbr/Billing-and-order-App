@@ -594,6 +594,27 @@ records it. Received bills are not counted yet (inbound not built).
 What a bill costs us (2026-12-04, §6.7): Qvalia partner €50 / month + €0.06 a message ≈ AED 0.26–0.70 a bill depending on
 volume (the only public reseller price); market AED 0.15–2 a bill; providers must give each business 100 free a year.
 
+### 12.7 Which customers get an e-invoice (2026-12-04, branch `claude/uae-einv-scope`) — U-C3 and U-C15 built
+
+| Customer | E-invoice | Peppol address |
+|---|---|---|
+| Walk-in customer, or a person (no TRN) | not sent — B2C is out of scope | — |
+| Anyone with a valid TRN (a business, or a person who is a sole trader) | sent, 380 / 381 | `0235:<first 10 digits of the TRN>` |
+| A business **not VAT-registered** (no TRN) | sent, reported to the FTA only | `0235:9900000098` |
+| A **business abroad** (VAT registration "Abroad (export)") | sent, exports flag | `0235:9900000099` |
+| A person abroad | not sent (B2C) | — |
+| "In our own VAT tax group" ticked | not sent until 31 Dec 2028 | — |
+
+- One rule for queueing, the XML, the sale page and the Settings counts: `einvScope()` in `lib/uae/scope.ts`.
+- Customer form, UAE only: **A person / A business** up front on the main card; for a business, *VAT registration*
+  (VAT-registered / Not VAT-registered / Abroad) and the **TRN — required for a VAT-registered business**, 15 digits
+  starting 100 (`uaeTaxProblem`, checked in the service). A new business starts as VAT-registered; a TRN on a contact
+  marked "not registered" makes it registered. A live line says whether the customer gets an e-invoice.
+- Migration 0081: `contacts.einv_excluded` (same VAT tax group).
+- Not yet: a buyer's own TIN when it has no TRN (always the predefined `9900000098` for now), and a foreign buyer's own
+  Peppol ID (always `9900000099`).
+- Tests: `tests/uae-scope.test.ts`, `tests/uae-asp-db.test.ts`.
+
 ## 10. Sources (accessed 2026-12-04 unless noted)
 
 Official — Ministry of Finance (mof.gov.ae):

@@ -108,7 +108,7 @@ export function practiceConnector(): AspConnector {
     async send(doc) {
       const errors: string[] = [];
       if (!doc.xml.includes(PINT_AE_CUSTOMIZATION)) errors.push("Not a PINT AE file (CustomizationID missing)");
-      if (!/^100\d{12}$/.test(doc.buyerTrn)) errors.push("The buyer's TRN is not 15 digits starting 100");
+      if (doc.buyerTrn ? !/^100\d{12}$/.test(doc.buyerTrn) : !/^0235:\d{10}$/.test(doc.buyerEndpoint ?? "")) errors.push(doc.buyerTrn ? "The buyer's TRN is not 15 digits starting 100" : "The buyer has no TRN and no Peppol address");
       if (errors.length) return { state: "rejected", http: 422, aspId: null, status: "refused", errors };
       return { state: "delivered", http: 200, aspId: `PRACTICE-${doc.docNo}`, status: "delivered (practice)", errors: [] };
     },

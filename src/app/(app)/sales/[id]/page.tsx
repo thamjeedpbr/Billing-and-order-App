@@ -22,7 +22,7 @@ import { fmtDateTime, fmtDate } from "@/lib/format";
 import { businessCountry } from "@/lib/countries";
 import { showPhone } from "@/lib/phone-core";
 import { taxWords } from "@/lib/tax-system";
-import { validTrn } from "@/lib/uae/pint-ae";
+import { einvScope } from "@/lib/uae/scope";
 import { einvoiceMetaOf, einvoiceOn, einvoiceSettings, ewbOn, supplyTypeOf } from "@/lib/services/einvoice";
 import { EinvoiceCard } from "@/components/sales/EinvoiceCard";
 import { AspButtons } from "@/components/sales/AspButtons";
@@ -90,8 +90,8 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
   const einvSet = einvoiceSettings(session.business!.settings);
   const einvB2b = sale.status === "final" && !!sale.customer && !sale.customer.isDefault && !!supplyTypeOf(sale.customer.gstType, sale.customer.taxNumber?.trim().toUpperCase() ?? null, Number(sale.taxAmount) !== 0);
   const showEinv = sale.status === "final" && can(session, "sale.einvoice") && ((einvoiceOn(session.business) && einvB2b) || ewbOn(session.business));
-  // UAE: a B2B bill (the buyer has a TRN) is an e-invoice — PINT AE XML for the business's service provider (ASP)
-  const pintAe = taxWords(session.business!).uae && sale.status === "final" && !sale.customer?.isDefault && validTrn(sale.customer?.taxNumber);
+  // UAE: a bill to a business (with or without a TRN, or abroad) is an e-invoice — PINT AE XML for the provider (lib/uae/scope.ts)
+  const pintAe = taxWords(session.business!).uae && sale.status === "final" && einvScope(sale.customer).send;
   const aspReady = pintAe ? await aspOn(session.business) : false;
   const canPrint = can(session, "sale.print"), canShare = can(session, "sale.share");
   const share = sale.status === "final" ? { publicId: sale.publicId, docNo: sale.docNo, customer: sale.customer?.displayName ?? null, mobile: sale.customer?.mobile ?? null, altMobile: sale.customer?.alternateNumber ?? null, total: sale.grandTotal, due } : null;

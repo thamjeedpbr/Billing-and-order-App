@@ -6,12 +6,14 @@ import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import type { Tx } from "./stock";
 import { emirateOf } from "@/lib/services/reports/vat";
-import { pintAeXml, validTrn, type AeCat, type AeLine } from "@/lib/uae/pint-ae";
+import { pintAeXml, type AeCat, type AeLine } from "@/lib/uae/pint-ae";
 import { uaeSettings } from "@/lib/uae/settings";
+import { einvScope, peppolIdOf } from "@/lib/uae/scope";
 
 /**
  * A UAE bill as PINT AE XML (docs/modules/tax-and-invoice-templates.md §UAE), for the business's Accredited Service
- * Provider. Only a UAE business's B2B bill — the buyer has a TRN — or its credit note; null otherwise.
+ * Provider. Only a bill in scope (lib/uae/scope.ts: a business — with or without a TRN — or a business abroad) or its
+ * credit note; null for consumers, the walk-in customer and the same VAT tax group.
  */
 const UNIT: Record<string, string> = { pcs: "C62", pc: "C62", nos: "C62", kg: "KGM", g: "GRM", gm: "GRM", l: "LTR", ltr: "LTR", ml: "MLT", m: "MTR", hr: "HUR", hour: "HUR", day: "DAY", box: "XBX", pack: "XPK" };
 
@@ -31,12 +33,15 @@ export async function pintAeOf(session: Session, documentId: number): Promise<{ 
 }
 
 /** The same, for a job or a transaction: the business row instead of the session. Also gives the buyer's TRN. */
-export async function pintAeOfTx(db: Tx, b: PintAeBusiness, documentId: number): Promise<{ filename: string; xml: string; docNo: string; kind: "invoice" | "credit"; buyerTrn: string } | null> {
+export async function pintAeOfTx(db: Tx, b: PintAeBusiness, documentId: number): Promise<{ filename: string; xml: string; docNo: string; kind: "invoice" | "credit"; buyerTrn: string; buyerEndpoint: string } | null> {
   const bid = b.id;
   const [d] = await db.select().from(s.documents).where(and(eq(s.documents.id, documentId), eq(s.documents.businessId, bid)));
   if (!d || !["sale", "sale_return"].includes(d.type) || d.status !== "final") return null;
-  const [c] = d.contactId ? await db.select({ name: s.contacts.displayName, taxNumber: s.contacts.taxNumber, gstType: s.contacts.gstType, isDefault: s.contacts.isDefault }).from(s.contacts).where(eq(s.contacts.id, d.contactId)) : [];
-  if (!c || c.isDefault || !validTrn(c.taxNumber)) return null;
+  const [c] = d.contactId ? await db.select({ name: s.contacts.displayName, taxNumber: s.contacts.taxNumber, gstType: s.contacts.gstType, isDefault: s.contacts.isDefault,
+    entityType: s.contacts.entityType, einvExcluded: s.contacts.einvExcluded }).from(s.contacts).where(eq(s.contacts.id, d.contactId)) : [];
+  const sc = einvScope(c);
+  if (!c || !sc.send) return null;
+  const exportSale = sc.kind === "export";
   const [addr] = await db.select().from(s.contactAddresses).where(eq(s.contactAddresses.contactId, d.contactId!)).orderBy(desc(s.contactAddresses.isDefaultBilling)).limit(1);
   const [loc] = d.locationId ? await db.select().from(s.locations).where(eq(s.locations.id, d.locationId)) : [];
   const rows = await db.execute<{ name: string; quantity: string; unit_price_exc: string; unit_tax: string; tax_rate: string; category: string | null; unit: string | null }>(sql`
@@ -61,10 +66,10 @@ export async function pintAeOfTx(db: Tx, b: PintAeBusiness, documentId: number):
     type: d.type === "sale_return" ? "credit" : "invoice",
     id: d.docNo ?? `D${d.id}`, issueDate: date(d.docDate), dueDate: d.dueDate ?? null,
     currency: b.currencyCode || "AED", billingRef,
-    flags: { exports: c.gstType === "export", freeZone: uaeSettings(b.settings).freeZone, marginScheme: uaeSettings(b.settings).marginScheme },
+    flags: { exports: exportSale, freeZone: uaeSettings(b.settings).freeZone, marginScheme: uaeSettings(b.settings).marginScheme },
     seller: { name: b.name, trn: b.taxNumber1, street: [loc?.addressLine1, loc?.addressLine2].filter(Boolean).join(", ") || null, city: loc?.city ?? null, emirate: emirateOf(loc?.state)?.name ?? loc?.state ?? null, postalZone: loc?.zipCode ?? null },
-    buyer: { name: c.name, trn: c.taxNumber, street: [addr?.line1, addr?.line2].filter(Boolean).join(", ") || null, city: addr?.city ?? null, emirate: emirateOf(addr?.state)?.name ?? addr?.state ?? null, postalZone: addr?.zipCode ?? null, country: c.gstType === "export" ? (addr?.country || "AE").slice(0, 2).toUpperCase() : "AE" },
+    buyer: { name: c.name, trn: sc.trn, endpoint: sc.endpoint, street: [addr?.line1, addr?.line2].filter(Boolean).join(", ") || null, city: addr?.city ?? null, emirate: emirateOf(addr?.state)?.name ?? addr?.state ?? null, postalZone: addr?.zipCode ?? null, country: exportSale ? (addr?.country || "AE").slice(0, 2).toUpperCase() : "AE" },
     lines,
   });
-  return { filename: `${(d.docNo ?? `D${d.id}`).replace(/[^\w.-]+/g, "_")}-pint-ae.xml`, xml, docNo: d.docNo ?? `D${d.id}`, kind: d.type === "sale_return" ? "credit" : "invoice", buyerTrn: c.taxNumber!.replace(/\s|-/g, "") };
+  return { filename: `${(d.docNo ?? `D${d.id}`).replace(/[^\w.-]+/g, "_")}-pint-ae.xml`, xml, docNo: d.docNo ?? `D${d.id}`, kind: d.type === "sale_return" ? "credit" : "invoice", buyerTrn: sc.trn ?? "", buyerEndpoint: peppolIdOf(sc) };
 }
