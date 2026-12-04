@@ -259,14 +259,18 @@ export type StatusOutcome = { exchange: "sent" | "delivered" | "refused" | "unkn
 
 Not on the MoF list (so not usable as UAE ASPs): Storecove, Sovos, Vertex, B2Brouter, Basware, Tradeshift.
 
-**Recommendation: build A-Cube first, Qvalia second, Flick third; everyone else through the generic adapter.**
+**Recommendation (revised after the survey of all 91, §6.6): first make the generic connector stronger (config-only
+for most API providers), then built-in adapters for A-Cube, Wafeq and Qvalia; Flick and DocFlow next.**
 - **A-Cube** takes the exact XML we build, answers with Schematron errors at once, has inbound and outbound webhooks and a
   free self-serve sandbox — we can build and test before any customer signs.
+- **Wafeq** (#86, found in the full survey): public docs, API key, webhooks, a validate call, idempotency, receiving,
+  self-serve sandbox keys and a *grant per taxpayer* model made for software serving many businesses. Takes its own JSON,
+  so it needs a mapping from our bill — real code, but the best SaaS fit after A-Cube.
 - **Qvalia** gives the multi-tenant partner model (create a customer, register its ID, look up buyers) and public
   prices — the best fit if we want to *resell* e-invoicing inside our plans rather than ask each shop to sign its own ASP
   contract (open question 5).
-- **Flick** reports Peppol and FTA status separately (fits our two-dimension status) and is in Dubai; add it when its
-  webhook and registration docs are confirmed.
+- **Flick** reports Peppol and FTA status separately (fits our two-dimension status) and is in Dubai; **DocFlow** (#14)
+  takes raw UBL at a public endpoint. Both fit the stronger generic connector; built-in adapters when a customer uses them.
 - Pagero (consent flow per customer, polling only) and ClearTax (no public API) stay on the generic adapter unless a
   customer brings them.
 
@@ -290,6 +294,53 @@ supplier by TRN → match open purchase order by supplier and items → **Make p
 pre-filled (nothing is booked or stocked until a person saves it — stock only through `receiveStock`). Unknown supplier →
 offer "Add supplier" from the invoice's party. Lines map to products by the supplier item code remembered from the last
 match. No automatic booking in the first version.
+
+### 6.6 All 91 accredited providers — are they the same, and can they be connected from Settings?
+
+Survey of the whole MoF list (91, page dated 03/12/2026), 2026-12-04: 1–2 searches per provider, vendor pages and
+directories — **not** confirmed with the providers. "Unknown" means nothing public was found, not that it doesn't exist.
+
+**Are they all alike?** Between each other, yes: every ASP speaks Peppol AS4 and PINT AE to every other ASP and reports
+TDDs to the FTA. **Towards us, no**: each has its own API. They differ on five things:
+
+| What differs | Range seen |
+|---|---|
+| What they take from us | our PINT AE XML as is (A-Cube, DocFlow, Qvalia, Flick, Azdan) · their own JSON that they turn into PINT AE (Wafeq, Complyance, Fonoa, Ravera, Orchida, Avalara) · their own UBL flavour (Pagero) · file upload / portal only |
+| How we sign in | API key in a header (most) · login call → short-lived token (A-Cube 24 h JWT, DocFlow JWT + refresh) · OAuth client credentials · OAuth consent by each customer (Pagero) |
+| How we learn the result | webhooks (A-Cube, Qvalia — not retried, Wafeq, Azdan — signed, Fonoa, Avalara) · polling only (Pagero, Orchida, DocFlow until recently) · FTA status as its own field (Flick) or not at all (A-Cube) |
+| Receiving supplier bills | API / webhook (A-Cube, Qvalia, Wafeq, Flick, Pagero, Ravera, ecosio) · not documented for most |
+| Registering the business on Peppol | API call (A-Cube legal entities, Qvalia partner API, Complyance `createCompany`) · done by hand at onboarding (most). Always after the business picks the ASP in EmaraTax |
+
+**The 91, by how they can be connected:**
+
+| Group | Providers (MoF #) | Can our app connect? |
+|---|---|---|
+| **A. Public developer API — 15** | A-Cube (61), DocFlow / Cloud Consulting (14), Qvalia (62), Flick (29), Azdan (6), Wafeq (86), Complyance (16), Fonoa (31), Ravera (63), ecosio (25), Avalara (5), Pagero (60), Orchida (57), Namiri / DigiTax (54), Cygnet (18, docs after sign-up) | **Yes.** Raw-UBL + API-key ones by Settings alone (today's generic form); login-token ones after the generic upgrade below; own-JSON ones need an adapter |
+| **B. API exists, documentation only after a contract — about 14** | ClearTax / Defmacro (21), Comarch (15), EDICOM (26), Covoro (17), Casim (11, runs on Tickstar), Taxilla (74), Fyient (32), Marmin (49), Taxlabs (76), BBIT Accqrate (8), HLB HAMT EVATRA (37), Microvista (52), Osmena / Aiverix (56), InvoiceQ (43) | **Probably.** Once the customer has the docs, try the generic form; an adapter if their format is their own JSON |
+| **C. ASP for their own software only — about 14** | SAP (66), Zoho (91), Tally (73), Azentio (7), Focus Softnet (30), PACT (59), New Age (55), KPI / Vantheon (46), Fincore / Chaturvedi (12), RTC Novatech (65, SAP add-on), Spendconsole (70), Tax Star (75, Xero / QBO / Odoo / Zoho connectors), Techventures (77) and Web Masters (87) (Dynamics partners) | **No** — they serve users of their own ERP. A shop that picked one of these can't send from our app (one ASP per business for sending and receiving) |
+| **D. Consultancies / resellers, usually on someone else's platform — about 31** | Deloitte (22), EY (28), BDO (9), Moore (53), UHY (79), Mac & Ross (48), KGRN (45, on Taxilla), Elite (27, on Complyance), Dariba (19, on RTC), Oxinus (58, EsalTech), KASA (44), GSS (36), Gaambit (34), Resilience (64), SNB (69), VATit (82), Abcore (1), Advintek (2), Bee Aura (10), Citytech (13), Dofort (23), Infinite IT (39), Information Dynamics (41), InvoiceNow (42), Skill Quotient (68), SunTec Xelerate (71), Suntech (72), TronStride (78), Veutel (83), Webtel (88), Zennovate (90) | **Case by case.** Ask which platform is behind them — if it is one we support (e.g. Elite → Complyance, KGRN → Taxilla), that adapter works with their keys; otherwise group B |
+| **E. Nothing public found — about 17** | AWS (3, likely its own billing), Ardentax (4), Data Hub Moro (20), DP World (24), Global Experts (35), Hamwi / Fatorly (38), Infocus (40), LightIdea (47), MARS (50), McBitss (51), Samsotech (67), Unified SSK (80), UTC (81), Victorian Fin (84), Vostok (85), Young Global (89) | **Unknown** — treat as group B if a customer brings one |
+
+(Group sizes are approximate; the survey is light.)
+
+**What works from Settings without code, today and after one upgrade:**
+
+| | Today's generic form | After the generic upgrade (part of U2) | Needs a built-in adapter (code) |
+|---|---|---|---|
+| Sign-in | API key, bearer, basic, OAuth client credentials | + **login call → token** (JSON body, token path, expiry; token kept sealed with its expiry) | OAuth consent per customer (Pagero) |
+| What we send | raw XML; XML or base64 inside one JSON field | + **JSON template** with placeholders (`{{xml}}`, `{{xml_base64}}`, `{{docNo}}`, `{{receiver}}`, `{{tin}}`, `{{kind}}`) + idempotency header | the provider's own invoice JSON (Wafeq, Complyance, Fonoa, Ravera, Orchida) — a mapping per provider |
+| Result | status word by dot path, poll by "Check status" | + separate **FTA-reported** field / words, automatic polling | webhooks (signature checks differ per provider) |
+| Receiving | — | + simple **inbox polling** (list path, document XML path) | webhook inbound, acknowledging |
+| Peppol registration, buyer lookup | — | — | per provider (A-Cube, Qvalia, Complyance APIs) |
+
+So: **most group-A providers that take our XML can be connected by the business owner (or our support) from Settings,
+for sending and status, with no code**. Wafeq-type providers (their own JSON), notifications by webhook, receiving and
+registration need code — one adapter file per provider, behind the interface in §6.2. A provider in group C can't be
+used with our app at all, which customers must know **before** they pick their ASP in EmaraTax.
+
+**What to tell UAE customers now (before 31 Mar 2027):** pick an ASP that offers an API for third-party software — ideally
+one we have built in — because the ASP you pick in EmaraTax is the one our app must talk to, for both sending and
+receiving. Settings › UAE e-invoicing will show "Built in", "Works with setup" and "Not supported" next to each name.
 
 ## 7. Data model (all tenant tables carry `business_id`; numbers `numeric(18,4)`)
 
@@ -342,10 +393,10 @@ Settings screens, with a one-line explanation.
 |---|---|---|
 | **U0 — accounts, no code** | Sign up to the A-Cube sandbox (free) and ask Qvalia and Flick for sandbox / partner terms; answer the open questions (§11) | Sandbox keys in hand; decision on reselling vs. each shop's own contract |
 | **U1 — a correct file** | U-C1…C13 and U-C15 in the builder; contact / product / document fields; pre-flight at bill save; Schematron in `pnpm test`; `sandbox` adapter | Our XML for every sample bill (discount, charges, exempt + zero-rated, export, non-AED, reverse charge, credit note with reason) passes PINT AE 1.0.4 Schematron |
-| **U2 — provider layer + A-Cube** | Adapter interface, generic adapter moved behind it, `uae_einv_*` tables + migration from `settings.uae.asp` / `meta.pintAe`, `uae_einv_send` / `_poll` jobs, webhook route, A-Cube adapter, Provider & setup + Sent bills tabs | `pnpm uae:sandbox acube` sends invoice + credit note, gets delivered status by webhook and poll |
-| **U3 — Qvalia + lookup + registration** | Qvalia adapter (partner API), participant lookup on customers, registration step, data-change notice (U-C16), 14-day deadline (U-C14) | Two built-in providers; customer form shows "can receive" |
+| **U2 — provider layer + A-Cube** | Adapter interface; generic connector moved behind it **and upgraded** (login → token, JSON template body, idempotency header, FTA-status field, automatic polling, simple inbox polling — §6.6); provider list with "Built in / Works with setup / Not supported"; `uae_einv_*` tables + migration from `settings.uae.asp` / `meta.pintAe`, `uae_einv_send` / `_poll` jobs, webhook route, A-Cube adapter, Provider & setup + Sent bills tabs | `pnpm uae:sandbox acube` sends invoice + credit note, gets delivered status by webhook and poll; a raw-UBL provider (e.g. DocFlow / Flick sandbox) works from Settings alone |
+| **U3 — Wafeq + Qvalia, lookup, registration** | Wafeq adapter (JSON mapping, grants), Qvalia adapter (partner API), participant lookup on customers, registration step, data-change notice (U-C16), 14-day deadline (U-C14) | Two built-in providers; customer form shows "can receive" |
 | **U4 — received bills** | Inbound pull / webhook, parser, supplier + PO matching, Make purchase | A sandbox inbound invoice becomes a purchase draft |
-| **U5 — monitoring** | Monitor tab, notifications, history, archive ZIP, admin platform view, Flick adapter | Same coverage as the ZATCA monitor (docs/36 §5) |
+| **U5 — monitoring** | Monitor tab, notifications, history, archive ZIP, admin platform view, Flick / DocFlow adapters when customers use them | Same coverage as the ZATCA monitor (docs/36 §5) |
 | Later | Self-billing, summary / continuous-supply flags, price-only credit note shared with ZATCA, B2C when the Minister decides | On request / when the rule changes |
 
 Timing: a customer with revenue ≥ AED 50M must be live on **1 Jan 2027** — U1 + U2 (A-Cube or generic) are needed
@@ -413,3 +464,10 @@ For the user:
    to the predefined `0235:9900000098` ("not subject") so the 14-business-day limit is met? The Guidelines define 98 for
    buyers not subject to e-invoicing; whether a not-yet-live buyer counts is to be confirmed with the first ASP. The mock-up
    asks the owner rather than doing it automatically.
+
+Provider survey sources (vendor pages, accessed 2026-12-04): Wafeq https://docs.wafeq.com/uae-einvoicing · DocFlow
+https://www.docflow.ae/api · Azdan https://www.azdan.com/uae-einvoice/docs/get-started · Fonoa https://docs.fonoa.com ·
+Ravera https://www.ravera.ae · ecosio https://connect.ecosio.com/ · Orchida (via NamaERP)
+https://docs.namasoft.com/en/modules/invoicing/uae-orchida-einvoice-guide.html · Cygnet
+https://www.cygnet.one/products/e-invoicing/uae-api-onboarding/ · Taxilla https://www.taxilla.com/eninvoice-uae · Zoho
+https://www.zoho.com/books/kb/e-invoicing/peppol-access-point.html · plus the provider pages listed in §10.
