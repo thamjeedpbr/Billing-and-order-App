@@ -17,6 +17,8 @@ const FILTERS = [
   { key: "problems", label: "Problems", test: problem },
 ] as const;
 const GROUP: Record<string, string> = { large: "≥ AED 50M · 1 Jan 2027", small: "< AED 50M · 1 Jul 2027", government: "Government · 1 Oct 2027" };
+/** numeric(18,4) price for show: at least 2 decimals, no trailing zeros past that (0.5000 → 0.50, 0.1250 → 0.125). */
+const aed = (v: string) => v.replace(/^(\d+\.\d\d\d*?)0+$/, "$1").replace(/^(\d+)$/, "$1.00");
 const BILLING: Record<string, string> = { included: "Bills included, extras charged", per_bill: "Charge every bill", none: "Not charged" };
 
 /** Super admin › E-invoicing (UAE) — docs/37 §12: every UAE company's choice, our provider accounts, the provider list. */
@@ -50,7 +52,7 @@ export default async function EinvoicingAdminPage({ searchParams }: { searchPara
                     <td>{problem(r) ? <Pill tone="redsoft">{!r.account ? "No keys yet" : r.account.status === "off" ? "Account off" : "Sign-in failing"}</Pill>
                       : r.account?.status === "connected" ? <Pill tone="blue">Working</Pill> : r.mode && r.mode !== "off" ? <Pill tone="grey">Not tried yet</Pill> : <span className="text-ink-soft">—</span>}
                       {r.account?.lastError && <Sub red>{r.account.lastError}</Sub>}</td>
-                    <td>{r.mode === "quikpair" ? <>{BILLING[r.billing ?? "included"]}{r.billing === "per_bill" && r.pricePerBill && <Sub>AED {r.pricePerBill} / bill</Sub>}{(r.billing ?? "included") === "included" && <Sub>{r.billsIncluded ?? 0} / {r.billsPer === "year" ? "year" : "month"} included{r.pricePerBill ? ` · AED ${r.pricePerBill} each extra` : ""}</Sub>}</> : r.mode === "own" ? <span className="text-ink-soft">Not billed by us</span> : <span className="text-ink-soft">—</span>}</td>
+                    <td>{r.mode === "quikpair" ? <>{BILLING[r.billing ?? "included"]}{r.billing === "per_bill" && r.pricePerBill && <Sub>AED {aed(r.pricePerBill)} / bill</Sub>}{(r.billing ?? "included") === "included" && <Sub>{r.billsIncluded ?? 0} / {r.billsPer === "year" ? "year" : "month"} included{r.pricePerBill ? ` · AED ${aed(r.pricePerBill)} each extra` : ""}</Sub>}</> : r.mode === "own" ? <span className="text-ink-soft">Not billed by us</span> : <span className="text-ink-soft">—</span>}</td>
                   </tr>
                 ))}</tbody>
               </table>
