@@ -30,6 +30,8 @@ export type FatooraResult = {
   clearedInvoice?: string;
   /** Network failure or a 5xx: try again later. */
   retry: boolean;
+  /** How long ZATCA took to answer (docs/36 M4). */
+  ms: number;
   raw: unknown;
 };
 
@@ -37,17 +39,20 @@ const msgs = (m?: Message[]) => (m ?? []).map((x) => [x.code, x.message].filter(
 const basic = (c: Csid) => `Basic ${btoa(`${c.token}:${c.secret}`)}`;
 
 async function call(env: ZatcaEnv, path: string, init: { body: unknown; csid?: Csid; headers?: Record<string, string>; method?: string }) {
+  const t0 = Date.now();
   try {
     const res = await fetch(`${FATOORA_BASE[env]}${path}`, {
       method: init.method ?? "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json", "Accept-Language": "en", "Accept-Version": "V2", ...(init.csid ? { Authorization: basic(init.csid) } : {}), ...init.headers },
       body: JSON.stringify(init.body),
+      // 303 from clearance = "clearance is switched off, report instead" — read it, don't follow it (docs/36 C5)
+      redirect: "manual",
     });
     const text = await res.text();
     let json: unknown = null; try { json = text ? JSON.parse(text) : null; } catch { json = { body: text.slice(0, 500) }; }
-    return { http: res.status, json: (json ?? {}) as Record<string, unknown> };
+    return { http: res.status, json: (json ?? {}) as Record<string, unknown>, ms: Date.now() - t0 };
   } catch (e) {
-    return { http: 0, json: { error: e instanceof Error ? e.message : String(e) } as Record<string, unknown> };
+    return { http: 0, json: { error: e instanceof Error ? e.message : String(e) } as Record<string, unknown>, ms: Date.now() - t0 };
   }
 }
 
@@ -70,7 +75,7 @@ export async function productionCsid(env: ZatcaEnv, compliance: Csid) {
   return csidOf(await call(env, "/production/csids", { body: { compliance_request_id: compliance.requestId }, csid: compliance }));
 }
 
-function result(r: { http: number; json: Record<string, unknown> }): FatooraResult {
+function result(r: { http: number; json: Record<string, unknown>; ms?: number }): FatooraResult {
   const j = r.json;
   const v = (j.validationResults ?? {}) as ValidationResults;
   const status = String(j.reportingStatus ?? j.clearanceStatus ?? v.status ?? (r.http ? "ERROR" : "UNREACHABLE"));
@@ -79,7 +84,7 @@ function result(r: { http: number; json: Record<string, unknown> }): FatooraResu
   return {
     ok: r.http === 200 || r.http === 202, http: r.http, status, warnings: msgs(v.warningMessages), errors,
     clearedInvoice: typeof j.clearedInvoice === "string" ? j.clearedInvoice : undefined,
-    retry: r.http === 0 || r.http === 429 || r.http >= 500, raw: j,
+    retry: r.http === 0 || r.http === 429 || r.http >= 500, raw: j, ms: r.ms ?? 0,
   };
 }
 
@@ -94,6 +99,9 @@ export async function complianceCheck(env: ZatcaEnv, compliance: Csid, xml: stri
 export async function reportInvoice(env: ZatcaEnv, production: Csid, xml: string, hash: string, uuid: string) {
   return result(await call(env, "/invoices/reporting/single", { body: body(xml, hash, uuid), csid: production, headers: { "Clearance-Status": "0" } }));
 }
+
+/** HTTP 303 from clearance: ZATCA has switched clearance off — the standard invoice is reported instead. */
+export const CLEARANCE_OFF = 303;
 
 /** A standard invoice / note: clear it — ZATCA stamps it and returns the cleared XML for the buyer. */
 export async function clearInvoice(env: ZatcaEnv, production: Csid, xml: string, hash: string, uuid: string) {

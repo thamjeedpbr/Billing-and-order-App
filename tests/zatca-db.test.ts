@@ -75,6 +75,8 @@ run("ZATCA Phase 2 over saved bills", () => {
         const contact = async (name: string, taxNumber: string | null) => Number((await tx.execute<{ id: number }>(sql`insert into contacts (business_id, kind, display_name, mobile, tax_number, gst_type) values (${bid}, 'customer', ${name}, '500000002', ${taxNumber}, 'unregistered') returning id`))[0]!.id);
         const walkIn = await contact("Walk-in Riyadh", null);
         const b2b = await contact("Jeddah Traders", "311111111100003");
+        // a B2B buyer needs a national address (docs/36 C2), or the bill is stopped before it is saved
+        await tx.execute(sql`insert into contact_addresses (contact_id, label, line_1, building_no, district, city, zip_code, is_default_billing) values (${b2b}, 'Billing', 'Tahlia St', '5678', 'Al Andalus', 'Jeddah', '23326', true)`);
         const sell = (contactId: number, qty: number) => saveSaleTx(tx as Tx, session, saleSchema.parse({
           id: null, status: "final", subType: "invoice", contactId, locationId: L, docDate: null,
           lines: [{ variationId: V, quantity: qty, unitPrice: 115, priceMode: "inclusive", taxCategoryId: Number(vat15!.id) }], payments: [{ paymentMethodId: Number(cash!.id), accountId: null, amount: 115 * qty }] }));

@@ -98,8 +98,8 @@ declare
   t text;
   local_only text[] := array['sync_meta', 'sync_changes', 'sync_inbox', 'sync_conflicts', 'sync_aliases', 'sync_peers', 'permissions', 'plans', 'subscriptions', 'subscription_payments',
     'tenant_databases', 'login_directory', 'devices', 'activation_keys', 'licences', 'jobs', 'number_sequences',
-    'print_jobs', 'print_agents', 'scale_jobs', 'auth_audit', 'stock_levels', 'countries', 'ai_connections', 'ai_tool_calls', 'ai_write_claims', 'oauth_clients', 'oauth_codes', 'store_api_keys', 'store_api_errors', 'ecom_customer_sessions', 'ecom_otp_requests', 'ecom_payment_accounts', 'ecom_online_payments', 'platform_settings',
-    'log_databases', 'log_outbox', 'security_attempts', 'database_sizes', 'zatca_units', 'zatca_documents',
+    'print_jobs', 'print_agents', 'scale_jobs', 'auth_audit', 'stock_levels', 'countries', 'deduction_starter_rules', 'ai_connections', 'ai_tool_calls', 'ai_write_claims', 'oauth_clients', 'oauth_codes', 'store_api_keys', 'store_api_errors', 'ecom_customer_sessions', 'ecom_otp_requests', 'ecom_payment_accounts', 'ecom_online_payments', 'platform_settings',
+    'log_databases', 'log_outbox', 'security_attempts', 'database_sizes', 'zatca_units', 'zatca_documents', 'zatca_attempts', 'zatca_versions',
     'wa_channels', 'wa_conversations', 'wa_messages'];
 begin
   for t in select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -115,6 +115,11 @@ begin
     if not exists (select 1 from pg_trigger where tgname = 'sync_capture' and tgrelid = format('public.%I', t)::regclass) then
       execute format('create trigger sync_capture after insert or update or delete on public.%I for each row execute function sync_capture()', t);
     end if;
+  end loop;
+  -- a table moved to the list above later (deduction_starter_rules) stops logging changes; its uid column stays, unused
+  for t in select c.relname from pg_trigger g join pg_class c on c.oid = g.tgrelid join pg_namespace n on n.oid = c.relnamespace
+           where n.nspname = 'public' and g.tgname = 'sync_capture' and c.relname = any (local_only) loop
+    execute format('drop trigger sync_capture on public.%I', t);
   end loop;
 end $$;
 

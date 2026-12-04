@@ -8,7 +8,7 @@ import { MoreMenu } from "@/components/ui/RowMenu";
 import { toast } from "@/components/ui/toast";
 import { fmtDateTime, money } from "@/lib/format";
 import { useTimeZone } from "@/components/phone/CountryContext";
-import { zatcaSendNowAction, zatcaSignMissingAction } from "./actions";
+import { zatcaResignAction, zatcaSendNowAction, zatcaSignMissingAction } from "./actions";
 
 export type BillRowView = {
   sale_id: number; document_id: number; doc_no: string | null; doc_date: string; customer: string | null; shop: string | null; unit: string | null; icv: number | null;
@@ -37,6 +37,7 @@ export function ZatcaBills({ initial, loadMore, empty, sym, detailHref }: { sym:
   const [pending, start] = useTransition();
   const href = (r: BillRowView) => (r.status === "not_signed" ? `/sales/${r.sale_id}` : detailHref.replace("__ID__", String(r.document_id)));
   const send = useSend(() => router.refresh());
+  const resign = useResign(() => router.refresh());
   const signMissing = () => start(async () => { const x = await zatcaSignMissingAction({}); if (x.ok) toast(`Signed ${x.data.signed} of ${x.data.of}`); else toast(x.error.message, "error"); router.refresh(); });
 
   const cols: Col<BillRowView>[] = [
@@ -52,6 +53,7 @@ export function ZatcaBills({ initial, loadMore, empty, sym, detailHref }: { sym:
     { key: "act", label: "", mobile: "actions", render: (r) => r.status === "not_signed" ? null : (
       <MoreMenu items={[
         ...(WAITING.includes(r.status) ? [{ label: "Send now", icon: "upload", onClick: () => send.run(r.document_id) }] : []),
+        ...(r.status === "rejected" ? [{ label: "Fix and sign again", icon: "upload", onClick: () => resign.run(r.document_id) }] : []),
         { label: "Details", icon: "eye", href: href(r) },
         { label: "Open the bill", icon: "invoice", href: `/sales/${r.sale_id}` },
         { label: "XML sent to ZATCA", icon: "download", href: `/api/zatca/${r.document_id}?v=own` },
@@ -87,4 +89,27 @@ export function SendNowButton({ documentId }: { documentId: number }) {
   const router = useRouter();
   const send = useSend(() => router.refresh());
   return <Button onClick={() => send.run(documentId)} disabled={send.pending}>{send.pending ? "Sending…" : "Send now"}</Button>;
+}
+
+/**
+ * "Fix and sign again" (docs/36 C1): checks the details first (the message says what is still missing), then signs the
+ * bill as a new entry in its device's chain and sends it.
+ */
+function useResign(after: () => void) {
+  const [pending, start] = useTransition();
+  const run = (id: number) => start(async () => {
+    const x = await zatcaResignAction({ documentId: id });
+    if (!x.ok) { toast(x.error.message, "error"); return; }
+    const st = x.data.status;
+    toast(st ? `Signed again — ZATCA: ${STATUS_LABEL[st] ?? st}${x.data.http ? ` (HTTP ${x.data.http})` : ""}` : "Signed again", st && ["reported", "cleared", "warning"].includes(st) ? "success" : "error");
+    after();
+  });
+  return { run, pending };
+}
+
+/** The side panel's "Fix and sign again". */
+export function ResignButton({ documentId }: { documentId: number }) {
+  const router = useRouter();
+  const r = useResign(() => router.refresh());
+  return <Button onClick={() => r.run(documentId)} disabled={r.pending}>{r.pending ? "Signing…" : "Fix and sign again"}</Button>;
 }

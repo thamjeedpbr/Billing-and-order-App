@@ -16,7 +16,7 @@ export type ZatcaDocType = "invoice" | "credit" | "debit";
 /** S standard rated · Z zero rated · E exempt · O out of scope */
 export type VatCat = "S" | "Z" | "E" | "O";
 
-export type ZatcaAddress = { street: string; building: string; district: string; city: string; postalZone: string; country?: string; additional?: string };
+export type ZatcaAddress = { street: string; building: string; district: string; city: string; postalZone: string; country?: string; additional?: string; /** the national address's 4-digit additional number (cbc:PlotIdentification) */ plot?: string };
 export type ZatcaParty = { name: string; vatNumber?: string | null; crn?: string | null; otherId?: { scheme: string; value: string } | null; address?: ZatcaAddress | null };
 
 export type ZatcaLine = {
@@ -60,6 +60,10 @@ export type ZatcaInvoice = {
   lines: ZatcaLine[];
   /** Document-level charges (shipping, other charges), net of VAT, in the category of the supply they follow (fit.ts). */
   charges?: Array<{ reason: string; /** UNTDID 7161 (BR-KSA-19): SAA shipping and handling, ZZZ other */ reasonCode?: string; net: Decimal.Value; cat: VatCat; rate: Decimal.Value; code?: string | null; exemptionReason?: string | null }>;
+  /** Export invoice (standard only): InvoiceTypeCode name position 5 = 1 ("0100100") — docs/36 C4. */
+  export?: boolean;
+  /** SAR per one unit of `currency` when the bill isn't in SAR: the SAR TaxTotal is converted (BR-KSA-68, docs/36 C6). */
+  sarRate?: Decimal.Value | null;
   /** What the buyer pays (the bill's grand total, after round-off); the difference is PayableRoundingAmount (BT-114). */
   payable?: Decimal.Value | null;
 };
@@ -168,6 +172,7 @@ function address(a: ZatcaAddress) {
     txt("cbc:StreetName", a.street),
     a.additional ? txt("cbc:AdditionalStreetName", a.additional) : null,
     txt("cbc:BuildingNumber", a.building),
+    a.plot ? txt("cbc:PlotIdentification", a.plot) : null,
     txt("cbc:CitySubdivisionName", a.district),
     txt("cbc:CityName", a.city),
     txt("cbc:PostalZone", a.postalZone),
@@ -195,7 +200,9 @@ export const EXT_SLOT = "<!--ext-->";
 export function invoiceXml(inv: ZatcaInvoice): string {
   const cur = inv.currency;
   const t = totals(inv);
-  const name = `${inv.kind === "standard" ? "01" : "02"}00000`;
+  // KSA-2: 01 standard / 02 simplified, then third party, nominal, export, summary, self-billed
+  const name = `${inv.kind === "standard" ? "01" : "02"}00${inv.kind === "standard" && inv.export ? "1" : "0"}00`;
+  const sarTax = cur === "SAR" || inv.sarRate == null ? t.tax : t.tax.times(inv.sarRate);
   const lines = inv.lines.map((l, i) => el("cac:InvoiceLine", null,
     txt("cbc:ID", i + 1),
     txt("cbc:InvoicedQuantity", D(l.quantity).toFixed(6), { unitCode: l.unitCode || "PCE" }),
@@ -232,7 +239,7 @@ export function invoiceXml(inv: ZatcaInvoice): string {
     el("cac:PaymentMeans", null, txt("cbc:PaymentMeansCode", inv.paymentCode || "10"), inv.type !== "invoice" ? txt("cbc:InstructionNote", inv.reason || "Return of goods") : null),
     ...charges,
     // the VAT total in the tax currency (SAR) on its own, then the breakdown (BR-KSA-EN16931-08)
-    el("cac:TaxTotal", null, amt("cbc:TaxAmount", t.tax, "SAR")),
+    el("cac:TaxTotal", null, amt("cbc:TaxAmount", sarTax, "SAR")),
     el("cac:TaxTotal", null, amt("cbc:TaxAmount", t.tax, cur), ...subtotals),
     el("cac:LegalMonetaryTotal", null,
       amt("cbc:LineExtensionAmount", t.lineExtension, cur), amt("cbc:TaxExclusiveAmount", t.taxExclusive, cur), amt("cbc:TaxInclusiveAmount", t.taxInclusive, cur),
