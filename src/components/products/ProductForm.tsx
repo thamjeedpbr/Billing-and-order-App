@@ -211,7 +211,7 @@ function Editor({ id, initial, opts, barcode, onAddAnother }: { id: number | nul
           </SideSection>
           <section className="flex flex-col gap-3 p-3">
             <span className="text-[14px] font-semibold text-ink">How it looks on the counter</span>
-            <CounterTile name={name} price={core.sellPriceInc} unit={unitName} note={!single ? `${vars.length} ${vars.length === 1 ? "cut or size" : "cuts or sizes"}` : weight ? "Weighed" : "Per piece"} />
+            <CounterTile sym={opts.sym} name={name} price={core.sellPriceInc} unit={unitName} note={!single ? `${vars.length} ${vars.length === 1 ? "cut or size" : "cuts or sizes"}` : weight ? "Weighed" : "Per piece"} />
             {weight && (
               <div className="rounded-lg bg-zebra p-3.5 text-[14px] leading-snug text-ink-soft">
                 <b className="mb-1 block text-ink">Weighed items</b>
@@ -403,14 +403,14 @@ function Suffix({ text, children }: { text: string; children: ReactNode }) {
   return <span className="relative block">{children}<span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[13px] text-ink-soft">{text}</span></span>;
 }
 /** Live preview of the product's tile on the counter screen, from the controlled name, price and unit. */
-function CounterTile({ name, price, unit, note }: { name: string; price: string; unit: string; note: string }) {
+function CounterTile({ sym, name, price, unit, note }: { sym: string; name: string; price: string; unit: string; note: string }) {
   const n = Number(price);
-  const shown = price !== "" && Number.isFinite(n) ? n.toLocaleString("en-IN", { maximumFractionDigits: 2 }) : "0";
+  const shown = price !== "" && Number.isFinite(n) ? n.toLocaleString(sym === "₹" ? "en-IN" : "en-US", { maximumFractionDigits: 2 }) : "0";
   return (
     <div className="w-[190px] rounded-lg border border-line border-t-[5px] border-t-accent bg-white px-3 py-2.5 shadow-sm">
       <b className="block min-h-[20px] truncate text-[14.5px] font-semibold text-ink">{name || "Product name"}</b>
       <div className="mt-1 flex items-baseline justify-between gap-2">
-        <b className="text-[16px] font-semibold tabular-nums text-ink">₹{shown}<small className="text-[12px] font-normal text-ink-soft"> per {unit}</small></b>
+        <b className="text-[16px] font-semibold tabular-nums text-ink">{sym}{shown}<small className="text-[12px] font-normal text-ink-soft"> per {unit}</small></b>
         <small className="shrink-0 text-[12px] text-ink-soft">{note}</small>
       </div>
     </div>

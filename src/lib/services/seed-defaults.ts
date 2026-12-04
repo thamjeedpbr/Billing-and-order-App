@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
-import { taxSystemOf, vatPresetOf, type TaxSystem, type VatPreset } from "@/lib/tax-system";
+import { taxWords, taxSystemOf, vatPresetOf, type TaxSystem, type VatPreset } from "@/lib/tax-system";
 
 /**
  * Master-data defaults for a new business (idempotent). Called by scripts/seed.ts and by business onboarding.
@@ -18,7 +18,10 @@ export async function seedBusinessDefaults(db: Db, businessId: number) {
     { code: "credit", name: "Credit (pay later)", kind: "credit", allowedInPurchase: false, sortOrder: 6 },
     { code: "other", name: "Other", kind: "other", sortOrder: 9 },
   ];
-  for (const m of methods) {
+  // UPI is India's: a company elsewhere starts without it (it can add one in Settings › Payment methods)
+  const biz = await db.query.businesses.findFirst({ where: eq(s.businesses.id, businessId) });
+  const india = taxWords(biz).country === "IN";
+  for (const m of methods.filter((m) => india || m.code !== "upi")) {
     const exists = await db.query.paymentMethods.findFirst({ where: and(eq(s.paymentMethods.businessId, businessId), eq(s.paymentMethods.code, m.code)) });
     if (!exists) await db.insert(s.paymentMethods).values({ businessId, isSystem: true, ...m });
   }
