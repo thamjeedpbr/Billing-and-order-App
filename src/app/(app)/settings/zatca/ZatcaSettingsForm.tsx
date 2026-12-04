@@ -1,25 +1,20 @@
 "use client";
 import { useState, useTransition } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Alert, Badge, Button, Card, Checkbox, Field, Input, Select } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { fmtDate } from "@/lib/format";
 import { useTimeZone } from "@/components/phone/CountryContext";
 import type { ZatcaSettings, ZatcaShopAddress } from "@/lib/services/zatca";
-import { saveShopZatcaAddressAction, saveZatcaSettingsAction, zatcaOnboardAction, zatcaRetryAction, zatcaSignMissingAction } from "./actions";
+import { saveShopZatcaAddressAction, saveZatcaSettingsAction, zatcaOnboardAction } from "./actions";
 
 type Unit = { id: number; locationId: number | null; shop: string | null; env: string; status: string; commonName: string; serialNumber: string; orgUnit: string; icv: number; certExpiresAt: string | null; lastError: string | null };
 type Shop = { id: number; name: string; code: string | null; address: ZatcaShopAddress };
 type Overview = {
   units: Unit[];
   shops: Shop[];
-  counts: Record<string, number>;
-  recent: Array<{ document_id: number; doc_no: string | null; shop: string | null; unit: string | null; kind: string; doc_type: string; icv: number; status: string; errors: string[] | null; warnings: string[] | null; submitted_at: string | null }>;
-  missing: number;
 };
 
-const TONE: Record<string, "green" | "amber" | "red" | "neutral"> = { reported: "green", cleared: "green", warning: "amber", pending: "neutral", rejected: "red", error: "red" };
 const ENV_LABEL: Record<string, string> = { sandbox: "Developer sandbox (test)", simulation: "Simulation (Fatoora test portal)", production: "Production (live)" };
 const DAY = 86_400_000;
 const daysLeft = (iso: string | null) => (iso ? Math.floor((new Date(iso).getTime() - Date.now()) / DAY) : null);
@@ -36,7 +31,8 @@ const egsFor = (shop: Shop | null) => {
  * Settings › ZATCA: the business's seller details, Phase 2 on/off, one EGS unit per shop (or one for the whole business),
  * each shop's national address, and what happened to the latest bills (reported / cleared / rejected, retry).
  */
-export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, overview }: { settings: ZatcaSettings; problemsFor: Record<string, string[]>; vatNumber: string; overview: Overview }) {
+/** `section`: "seller" = the seller card (and the Phase 2 switch); "devices" = set up a unit, the units, shop addresses. */
+export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, overview, section }: { settings: ZatcaSettings; problemsFor: Record<string, string[]>; vatNumber: string; overview: Overview; section: "seller" | "devices" }) {
   const router = useRouter();
   const [f, setF] = useState(settings);
   const [errors, setErrors] = useState<Record<string, string[]>>({});
@@ -68,21 +64,19 @@ export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, overview }
     if (!r.ok) { setErrors(r.error.fieldErrors ?? {}); toast(r.error.message, "error"); return; }
     setErrors({}); setEditing(null); toast("Shop address saved"); router.refresh();
   });
-  const retry = () => start(async () => { const r = await zatcaRetryAction({}); if (r.ok) toast(`${r.data.queued} bill(s) queued again`); router.refresh(); });
-  const signMissing = () => start(async () => { const r = await zatcaSignMissingAction({}); if (r.ok) toast(`Signed ${r.data.signed} of ${r.data.of}`); else toast(r.error.message, "error"); router.refresh(); });
   const ed = (k: keyof ZatcaShopAddress) => (e: { target: { value: string } }) => editing && setEditing({ ...editing, a: { ...editing.a, [k]: e.target.value } });
 
   return (
     <div className="grid items-start gap-3 lg:grid-cols-2">
-      {expiring.length > 0 && (
+      {section === "devices" && expiring.length > 0 && (
         <div className="lg:col-span-2"><Alert>
           {expiring.map((u) => { const d = daysLeft(u.certExpiresAt)!; return <div key={u.id}>The certificate of <b>{u.shop ?? "the whole business"}</b> ({u.commonName}) {d < 0 ? "has run out" : `runs out in ${d} day${d === 1 ? "" : "s"}`} ({day(u.certExpiresAt)}). Set it up again below with a new OTP.</div>; })}
         </Alert></div>
       )}
 
-      <Card className="flex flex-col gap-3">
+      {section === "seller" && <Card className="flex flex-col gap-3">
         <h2 className="font-bold">Seller details on the invoice</h2>
-        <div className="text-[12px] text-ink-soft">VAT number: <b>{vatNumber || "—"}</b> (Settings › Business). The address must be the national address: 4-digit building number, 5-digit postal code. Shops without an address of their own (below) use this one.</div>
+        <div className="text-[12px] text-ink-soft">VAT number: <b>{vatNumber || "—"}</b> (Settings › Business). The address must be the national address: 4-digit building number, 5-digit postal code. Shops without an address of their own (Devices &amp; setup › Shop addresses) use this one.</div>
         {(problemsFor[""] ?? []).length > 0 && <Alert tone="info">Still needed: {problemsFor[""]!.join(", ")}.</Alert>}
         <Field label="Commercial registration (CRN)" error={errors.crn}><Input value={f.crn} onChange={set("crn")} inputMode="numeric" maxLength={10} /></Field>
         <div className="grid grid-cols-3 gap-3">
@@ -98,11 +92,12 @@ export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, overview }
           <Field label="Additional number (optional)"><Input value={f.additional} onChange={set("additional")} /></Field>
           <Field label="Industry"><Input value={f.industry} onChange={set("industry")} /></Field>
         </div>
-        <Checkbox label="Phase 2 — sign every bill and send it to ZATCA (needs a unit set up below)" checked={f.phase2} onChange={(e) => setF({ ...f, phase2: e.target.checked })} />
+        <Checkbox label="Phase 2 — sign every bill and send it to ZATCA (needs a unit set up under Devices & setup)" checked={f.phase2} onChange={(e) => setF({ ...f, phase2: e.target.checked })} />
         <div><Button onClick={save} disabled={pending}>Save</Button></div>
-      </Card>
+      </Card>}
 
-      <Card className="flex flex-col gap-3">
+      {section === "devices" && <>
+      <Card className="flex flex-col gap-3 lg:col-span-2">
         <h2 className="font-bold">Set up a unit (EGS) with ZATCA</h2>
         <div className="text-[12px] text-ink-soft">Each shop can have its own unit, with its own certificate, invoice counter and address. A shop without one signs on the unit for the whole business. In the Fatoora portal (fatoora.zatca.gov.sa) choose <i>Onboard new solution unit / device</i> to get a 6-digit OTP for each one. Test with <b>Simulation</b> first.</div>
         <Field label="For"><Select value={where} onChange={(e) => pick(e.target.value)}>
@@ -132,7 +127,7 @@ export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, overview }
                 <td className="font-medium">{u.shop ?? "Whole business"}</td>
                 <td>{u.commonName} <span className="text-ink-soft">· {u.serialNumber}</span></td>
                 <td>{ENV_LABEL[u.env] ?? u.env}</td>
-                <td><Badge tone={u.status === "active" ? "green" : "red"}>{u.status}</Badge></td>
+                <td><Badge tone={u.status === "active" ? "blue" : "red"}>{u.status}</Badge></td>
                 <td>{u.icv}</td>
                 <td>{day(u.certExpiresAt)}{d != null && d <= 30 && <> <Badge tone="red">{d < 0 ? "ran out" : `${d} days left`}</Badge></>}</td>
                 <td className="max-w-[360px] text-[11.5px]">{u.lastError || "—"}</td>
@@ -177,31 +172,7 @@ export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, overview }
           </div>
         )}
       </Card>
-
-      <Card className="flex flex-col gap-2 lg:col-span-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="mr-auto font-bold">Bills sent to ZATCA</h2>
-          {Object.entries(overview.counts).map(([k, n]) => <Badge key={k} tone={TONE[k] ?? "neutral"}>{k}: {n}</Badge>)}
-          {overview.missing > 0 && <Button variant="secondary" onClick={signMissing} disabled={pending}>Sign {overview.missing} missing</Button>}
-          <Button variant="secondary" onClick={retry} disabled={pending}>Retry pending / rejected</Button>
-        </div>
-        <table className="w-full text-[12.5px]">
-          <thead><tr className="text-left text-ink-soft"><th>Bill</th><th>Shop</th><th>Kind</th><th>Unit · ICV</th><th>Status</th><th>ZATCA says</th></tr></thead>
-          <tbody>
-            {overview.recent.map((r) => (
-              <tr key={r.document_id} className="border-t border-line-soft align-top">
-                <td><Link className="text-brand" href={`/sales/${r.document_id}`}>{r.doc_no ?? r.document_id}</Link></td>
-                <td>{r.shop ?? "—"}</td>
-                <td>{r.kind === "standard" ? "B2B (cleared)" : "B2C (reported)"} · {r.doc_type}</td>
-                <td>{r.unit ?? "—"} · {r.icv}</td>
-                <td><Badge tone={TONE[r.status] ?? "neutral"}>{r.status}</Badge></td>
-                <td className="max-w-[520px] text-[11.5px]">{[...(r.errors ?? []), ...(r.warnings ?? [])].join(" · ") || "—"}</td>
-              </tr>
-            ))}
-            {!overview.recent.length && <tr><td colSpan={6} className="py-3 text-ink-soft">No signed bills yet.</td></tr>}
-          </tbody>
-        </table>
-      </Card>
+      </>}
     </div>
   );
 }

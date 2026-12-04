@@ -1,13 +1,14 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
 import { taxWords } from "@/lib/tax-system";
-import { saveShopZatcaAddress, zatcaOnboard, zatcaRetry, zatcaSignMissing } from "@/lib/services/zatca";
-import type { Session } from "@/lib/auth/session";
+import { saveShopZatcaAddress, zatcaOnboard, zatcaRetry, zatcaSignMissing, zatcaSubmitOne } from "@/lib/services/zatca";
+import { cleanBillFilter, listZatcaBills, zatcaChainCheck, billRowView } from "@/lib/services/zatca-monitor";
+import { requirePermission, type Session } from "@/lib/auth/session";
 
 /** Settings › ZATCA (Saudi Arabia only): seller details, Phase 2 on/off, onboarding, retry — services/zatca.ts. */
 function saudiOnly(session: Session) {
@@ -89,4 +90,53 @@ export const saveShopZatcaAddressAction = action({
     revalidatePath("/settings/zatca");
     return { ok: true };
   },
+});
+
+/** Settings › ZATCA › Bills: the next page of the list (filters as in the URL). */
+export async function zatcaBillsPage(f: Record<string, unknown>, page: number) {
+  const session = await requirePermission("settings.business");
+  saudiOnly(session);
+  const r = await listZatcaBills(session.business!.id, session.business!.timeZone || "Asia/Riyadh", cleanBillFilter(f ?? {}), Math.max(1, Math.floor(Number(page) || 1)));
+  return { rows: r.rows.map(billRowView), total: r.total };
+}
+
+const docId = z.object({ documentId: z.coerce.number().int().positive() });
+const unitId = z.object({ unitId: z.coerce.number().int().positive() });
+
+/** Send one waiting bill to ZATCA now, instead of waiting for the next run. */
+export const zatcaSendNowAction = action({
+  schema: docId, permission: "settings.business",
+  run: async ({ documentId }, session) => {
+    saudiOnly(session);
+    const r = await zatcaSubmitOne(documentId, session.business!.id);
+    revalidatePath("/settings/zatca");
+    return r.result as { status?: string; http?: number; skipped?: string; error?: string };
+  },
+});
+
+/** Send every waiting bill of one device now (oldest first, at most 50 a click). */
+export const zatcaSendUnitAction = action({
+  schema: unitId, permission: "settings.business",
+  run: async ({ unitId }, session) => {
+    saudiOnly(session);
+    const db = await getDb();
+    const rows = await db.select({ id: s.zatcaDocuments.documentId }).from(s.zatcaDocuments)
+      .where(and(eq(s.zatcaDocuments.businessId, session.business!.id), eq(s.zatcaDocuments.unitId, unitId), inArray(s.zatcaDocuments.status, ["pending", "error"])))
+      .orderBy(s.zatcaDocuments.icv).limit(50);
+    let accepted = 0, failed = 0;
+    for (const r of rows) {
+      const x = await zatcaSubmitOne(r.id, session.business!.id);
+      const st = (x.result as { status?: string }).status;
+      if (st && ["reported", "cleared", "warning"].includes(st)) accepted++; else failed++;
+      if (x.retry) break; // the link is down: stop hammering ZATCA, the job retries later
+    }
+    revalidatePath("/settings/zatca");
+    return { sent: accepted + failed, accepted, failed };
+  },
+});
+
+/** Check a device's counter and hash chain. */
+export const zatcaChainCheckAction = action({
+  schema: unitId, permission: "settings.business",
+  run: async ({ unitId }, session) => { saudiOnly(session); return zatcaChainCheck(session.business!.id, unitId); },
 });

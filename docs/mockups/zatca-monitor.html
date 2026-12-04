@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>ZATCA monitor — mock-up</title>
+<style>
+:root{--chrome:#0B3D91;--money:#1A5FE0;--money-soft:#E8F0FD;--stop:#C62828;--stop-soft:#FBEAEA;--ink:#121C2E;--soft:#5A6B85;--floor:#EEF3FA;--paper:#fff;--rule:#D5DEEA;--rule-soft:#E6ECF5;--well:#F4F7FC}
+*{box-sizing:border-box}body{margin:0;font:13px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;color:var(--ink);background:var(--floor)}
+.top{background:var(--chrome);color:#fff;height:44px;display:flex;align-items:center;gap:18px;padding:0 14px;font-weight:600}.top span{opacity:.75;font-weight:400}
+.wrap{padding:12px 16px;max-width:1360px;margin:0 auto}
+h1{font-size:18px;margin:4px 0 2px}.sub{color:var(--soft);margin-bottom:10px}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--rule);margin-bottom:12px}.tabs a{padding:8px 14px;color:var(--soft);text-decoration:none;border-bottom:2px solid transparent}.tabs a.on{color:var(--money);border-color:var(--money);font-weight:600}
+.card{background:var(--paper);border:1px solid var(--rule);border-radius:8px;padding:12px;margin-bottom:12px}
+.card h2{font-size:14px;margin:0 0 8px;display:flex;align-items:center;gap:8px}.card h2 .r{margin-left:auto;display:flex;gap:6px}
+.alert{background:var(--stop-soft);border:1px solid #F0C9C9;color:#7A1A1A;border-radius:8px;padding:10px 12px;margin-bottom:12px}.alert b{color:var(--stop)}.alert ul{margin:6px 0 0 18px;padding:0}.alert li{margin:2px 0}.alert a{color:var(--money)}
+.ok{background:var(--money-soft);border:1px solid #C9DAF7;color:var(--chrome);border-radius:8px;padding:10px 12px;margin-bottom:12px}
+.tiles{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-bottom:12px}
+.tile{background:var(--paper);border:1px solid var(--rule);border-radius:8px;padding:10px}.tile .n{font-size:22px;font-weight:700}.tile .l{color:var(--soft);font-size:12px}.tile.red .n{color:var(--stop)}.tile.blue .n{color:var(--money)}
+.seg{display:inline-flex;border:1px solid var(--rule);border-radius:6px;overflow:hidden}.seg b,.seg span{padding:4px 10px;font-size:12px}.seg b{background:var(--money);color:#fff}
+table{width:100%;border-collapse:collapse}th{text-align:left;font-weight:500;color:var(--soft);font-size:12px;padding:6px;border-bottom:1px solid var(--rule);background:var(--well);position:sticky;top:0}td{padding:6px;border-bottom:1px solid var(--rule-soft);vertical-align:top}td.r,th.r{text-align:right}
+.pill{display:inline-block;border-radius:999px;padding:1px 9px;font-size:11.5px;font-weight:600;white-space:nowrap}.p-ok{background:var(--money);color:#fff}.p-wait{background:var(--money-soft);color:var(--chrome)}.p-bad{background:var(--stop);color:#fff}.p-warn{background:#fff;color:var(--stop);border:1px solid var(--stop)}.p-off{background:var(--well);color:var(--soft);border:1px solid var(--rule)}
+.btn{display:inline-block;height:30px;line-height:28px;padding:0 10px;border:1px solid var(--rule);border-radius:6px;background:#fff;color:var(--ink);font-size:12px;white-space:nowrap}.btn.pri{background:var(--money);border-color:var(--money);color:#fff}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;background:var(--money)}.dot.bad{background:var(--stop)}.dot.off{background:#AAB6C8}
+.muted{color:var(--soft);font-size:11.5px}.small{font-size:11.5px}
+.bar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px}.search{height:32px;border:1px solid var(--rule);border-radius:6px;padding:0 10px;width:260px}
+.chip{padding:4px 10px;border:1px solid var(--rule);border-radius:999px;font-size:12px;background:#fff}.chip.on{background:var(--money);color:#fff;border-color:var(--money)}
+.split{display:grid;grid-template-columns:1fr 360px;gap:12px}
+.panel{background:#fff;border:1px solid var(--rule);border-radius:8px;padding:12px}.panel h3{margin:0 0 6px;font-size:14px}.kv{display:grid;grid-template-columns:120px 1fr;gap:4px 8px;font-size:12px;margin:8px 0}.kv div:nth-child(odd){color:var(--soft)}
+.msg{border-left:3px solid var(--stop);background:var(--stop-soft);padding:6px 8px;margin:6px 0;font-size:12px}.msg b{display:block}.fix{border-left:3px solid var(--money);background:var(--money-soft);padding:6px 8px;margin:6px 0;font-size:12px}
+.label{font-size:11px;font-weight:700;color:var(--chrome);background:#FFF6D6;border:1px dashed #C9A400;border-radius:4px;padding:1px 6px;margin-left:6px}
+section{margin-bottom:28px}
+</style></head><body>
+<div class="top">Quikpair ERP <span>Sales · Purchases · Stock · Reports · Settings</span></div>
+<div class="wrap">
+
+<h1>ZATCA e-invoicing</h1>
+<div class="sub">Every bill signed, sent and accepted by ZATCA — by shop and by device.</div>
+<div class="tabs"><a class="on">Monitor</a><a>Bills</a><a>Devices &amp; setup</a><a>Seller details</a></div>
+
+<!-- ================= TAB 1: MONITOR ================= -->
+<section>
+<div class="alert"><b>3 things need attention</b>
+<ul>
+<li><b>2 bills rejected</b> by ZATCA (Olaya: INV-2412, CN-0031) — they are not valid tax invoices until corrected. <a>See why</a></li>
+<li><b>Jeddah counter 2 can't reach ZATCA</b> since 09:12 — certificate refused (401). 4 bills waiting. <a>Open device</a></li>
+<li><b>1 B2C bill waiting 19 h</b> — ZATCA's limit is 24 h after the sale. <a>Send now</a></li>
+<li>Jeddah's certificate runs out in <b>21 days</b> (25 Dec 2026). <a>Renew</a></li>
+</ul></div>
+
+<div class="bar"><div class="seg"><b>Today</b><span>Yesterday</span><span>This month</span><span>Custom</span></div><span class="muted">Updated 08:41 · refreshes every minute</span></div>
+<div class="tiles">
+ <div class="tile blue"><div class="n">412</div><div class="l">Bills signed</div></div>
+ <div class="tile blue"><div class="n">403</div><div class="l">Accepted by ZATCA<br><span class="muted">371 reported · 32 cleared</span></div></div>
+ <div class="tile"><div class="n">6</div><div class="l">Waiting to send<br><span class="muted">oldest 19 h</span></div></div>
+ <div class="tile red"><div class="n">2</div><div class="l">Rejected</div></div>
+ <div class="tile"><div class="n">14</div><div class="l">Accepted with warnings</div></div>
+ <div class="tile"><div class="n">0</div><div class="l">Not signed</div></div>
+</div>
+
+<div class="card"><h2>Devices (EGS units) <span class="muted">— each signs its own chain of bills</span><span class="r"><span class="btn">Send all waiting</span><span class="btn pri">+ Add device</span></span></h2>
+<table><thead><tr><th>Shop</th><th>Device</th><th>Mode</th><th>Connection</th><th class="r">Today</th><th class="r">All time</th><th class="r">Waiting</th><th class="r">Rejected</th><th>Last bill</th><th>Certificate</th><th></th></tr></thead><tbody>
+<tr><td><b>Riyadh — Olaya</b></td><td>POS-OLY-1<div class="muted">1-Quikpair|2-POS|3-OLY-1</div></td><td><span class="pill p-ok">Live</span></td><td><span class="dot"></span>Working<div class="muted">last accepted 2 min ago</div></td><td class="r">231</td><td class="r">18,402</td><td class="r">1</td><td class="r" style="color:var(--stop);font-weight:700">2</td><td class="small">INV-2431 · 08:39</td><td class="small">until 14 Mar 2031</td><td><span class="btn">⋯</span></td></tr>
+<tr><td><b>Riyadh — Olaya</b></td><td>POS-OLY-2</td><td><span class="pill p-ok">Live</span></td><td><span class="dot"></span>Working<div class="muted">last accepted 6 min ago</div></td><td class="r">118</td><td class="r">9,880</td><td class="r">0</td><td class="r">0</td><td class="small">INV-2429 · 08:35</td><td class="small">until 14 Mar 2031</td><td><span class="btn">⋯</span></td></tr>
+<tr style="background:var(--stop-soft)"><td><b>Jeddah</b></td><td>POS-JED-2</td><td><span class="pill p-ok">Live</span></td><td><span class="dot bad"></span><b style="color:var(--stop)">Failing</b><div class="muted">401 certificate refused · since 09:12 yesterday</div></td><td class="r">63</td><td class="r">4,117</td><td class="r" style="font-weight:700">4</td><td class="r">0</td><td class="small">J-0911 · 08:20</td><td class="small" style="color:var(--stop)">21 days left</td><td><span class="btn">⋯</span></td></tr>
+<tr><td><b>Dammam</b> <span class="muted">(no own device)</span></td><td>Whole business · POS-1</td><td><span class="pill p-wait">Simulation</span></td><td><span class="dot off"></span>Test only<div class="muted">bills here are not legal yet</div></td><td class="r">0</td><td class="r">12</td><td class="r">0</td><td class="r">0</td><td class="small">—</td><td class="small">until 02 Dec 2031</td><td><span class="btn">⋯</span></td></tr>
+</tbody></table>
+<div class="muted" style="margin-top:6px">⋯ menu: Send waiting now · Check chain (counter has no gaps, hashes link) · Renew certificate · Set up again · Retire device · Download certificate</div>
+</div>
+
+<div class="card"><h2>Common ZATCA problems this month</h2>
+<table><thead><tr><th>ZATCA says</th><th class="r">Bills</th><th>What it means / what to do</th></tr></thead><tbody>
+<tr><td>BR-KSA-63 buyer address</td><td class="r">2</td><td>B2B customer has no full national address — add it on the customer, then make a credit note and bill again.</td></tr>
+<tr><td>401 Unauthorized</td><td class="r">4</td><td>The device's certificate was refused — renew it with a new OTP from the Fatoora portal.</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ================= TAB 2: BILLS ================= -->
+<h1 style="margin-top:30px">Bills <span class="label">tab 2</span></h1>
+<div class="tabs"><a>Monitor</a><a class="on">Bills</a><a>Devices &amp; setup</a><a>Seller details</a></div>
+<section class="split">
+<div>
+<div class="bar"><input class="search" placeholder="Bill no., customer, UUID"><div class="seg"><span>Today</span><b>This week</b><span>Month</span><span>Custom</span></div><span class="btn">More filters ▾</span><span class="muted">Shop: all · Device: all · B2B/B2C: all · Invoice/credit note: all</span><span class="btn" style="margin-left:auto">Export CSV</span></div>
+<div class="bar"><span class="chip on">All 2,811</span><span class="chip">Waiting 6</span><span class="chip">Accepted 2,789</span><span class="chip">Warnings 14</span><span class="chip">Rejected 2</span><span class="chip">B2B awaiting clearance 1</span><span class="chip">Not signed 0</span></div>
+<div class="card" style="padding:0"><table><thead><tr><th>Date</th><th>Bill</th><th>Customer</th><th>Shop · device · counter</th><th>Kind</th><th class="r">Amount</th><th class="r">VAT</th><th>Status</th><th>ZATCA says</th><th></th></tr></thead><tbody>
+<tr style="background:var(--money-soft)"><td class="small">04 Dec 08:12</td><td><a style="color:var(--money)">INV-2412</a></td><td>Al Noor Trading</td><td class="small">Olaya · POS-OLY-1 · #18,377</td><td class="small">B2B invoice</td><td class="r">4,600.00</td><td class="r">600.00</td><td><span class="pill p-bad">Rejected</span></td><td class="small">BR-KSA-63: buyer district missing</td><td><span class="btn">⋯</span></td></tr>
+<tr><td class="small">04 Dec 08:39</td><td>INV-2431</td><td class="muted">Walk-in</td><td class="small">Olaya · POS-OLY-1 · #18,402</td><td class="small">B2C invoice</td><td class="r">115.00</td><td class="r">15.00</td><td><span class="pill p-ok">Reported</span></td><td class="small">—</td><td><span class="btn">⋯</span></td></tr>
+<tr><td class="small">04 Dec 08:35</td><td>INV-2430</td><td>Gulf Mobiles LLC</td><td class="small">Olaya · POS-OLY-2 · #9,880</td><td class="small">B2B invoice</td><td class="r">2,300.00</td><td class="r">300.00</td><td><span class="pill p-ok">Cleared</span></td><td class="small">—</td><td><span class="btn">⋯</span></td></tr>
+<tr><td class="small">04 Dec 08:20</td><td>J-0911</td><td class="muted">Walk-in</td><td class="small">Jeddah · POS-JED-2 · #4,117</td><td class="small">B2C invoice</td><td class="r">57.50</td><td class="r">7.50</td><td><span class="pill p-wait">Waiting · try 6</span></td><td class="small">401 certificate refused</td><td><span class="btn">⋯</span></td></tr>
+<tr><td class="small">03 Dec 13:40</td><td>INV-2310</td><td class="muted">Walk-in</td><td class="small">Olaya · POS-OLY-1 · #18,101</td><td class="small">B2C invoice</td><td class="r">23.00</td><td class="r">3.00</td><td><span class="pill p-wait">Waiting 19 h</span></td><td class="small">ZATCA unreachable (503)</td><td><span class="btn">⋯</span></td></tr>
+<tr><td class="small">03 Dec 12:05</td><td>CN-0031</td><td>Ahmed S.</td><td class="small">Olaya · POS-OLY-1 · #18,088</td><td class="small">B2C credit note</td><td class="r">−46.00</td><td class="r">−6.00</td><td><span class="pill p-bad">Rejected</span></td><td class="small">BR-KSA-56: original invoice missing</td><td><span class="btn">⋯</span></td></tr>
+<tr><td class="small">03 Dec 11:50</td><td>INV-2301</td><td class="muted">Walk-in</td><td class="small">Olaya · POS-OLY-2 · #9,761</td><td class="small">B2C invoice</td><td class="r">10.00</td><td class="r">1.30</td><td><span class="pill p-warn">Warning</span></td><td class="small">(sample warning text from ZATCA)</td><td><span class="btn">⋯</span></td></tr>
+</tbody></table></div>
+<div class="muted">⋯ menu: Send now · Details · Download XML (ours) · Download cleared XML (B2B) · Print · Make credit note</div>
+</div>
+
+<div class="panel"><h3>INV-2412 · Rejected <span class="pill p-bad">Not a valid tax invoice</span></h3>
+<div class="kv"><div>Customer</div><div>Al Noor Trading · VAT 300456789100003</div><div>Kind</div><div>Standard (B2B) — must be cleared before handing over</div><div>Device</div><div>POS-OLY-1 · counter #18,377</div><div>UUID</div><div class="small">8e6000cf-1a98-4174-b3e7-b5d5954bc10d</div><div>Invoice hash</div><div class="small">oRtv5YelD32v…7wE=</div><div>Sent</div><div>04 Dec 08:12 · 1 try · HTTP 400</div></div>
+<div class="msg"><b>BR-KSA-63 (error)</b>Buyer address: district (CitySubdivisionName) is required for a Saudi buyer.</div>
+<div class="fix"><b>What to do</b>1. Add the district to Al Noor Trading's address. 2. Bill again as a new invoice — a rejected invoice was never valid, so no credit note is needed. The rejected one stays in the chain, as ZATCA expects.</div>
+<div style="display:flex;gap:6px;flex-wrap:wrap"><span class="btn pri">Open customer</span><span class="btn">Bill again</span><span class="btn">Download XML</span><span class="btn">ZATCA's full answer</span></div>
+</div>
+</section>
+
+<!-- ================= TAB 3: DEVICES & SETUP ================= -->
+<h1 style="margin-top:30px">Devices &amp; setup <span class="label">tab 3</span></h1>
+<div class="tabs"><a>Monitor</a><a>Bills</a><a class="on">Devices &amp; setup</a><a>Seller details</a></div>
+<section class="split">
+<div class="card"><h2>Add a device (EGS unit)</h2>
+<div class="kv" style="grid-template-columns:150px 1fr">
+<div>Shop</div><div><b>Riyadh — Olaya</b> ▾</div>
+<div>Signs for</div><div>⦿ This shop's counters together (one chain, recommended)<br>○ One counter only: <b>Counter 2</b> ▾ <span class="muted">— for an offline desktop till that signs on its own</span></div>
+<div>Mode</div><div>Simulation (test first) ▾</div>
+<div>OTP</div><div>______ <span class="muted">Fatoora portal › Onboard new solution unit · valid 1 h</span></div>
+<div>Device name / serial</div><div>POS-OLY-3 · 1-Quikpair|2-POS|3-OLY-3</div>
+<div>Issues</div><div>B2B and B2C ▾</div>
+</div><span class="btn pri">Set up with ZATCA</span></div>
+<div class="panel"><h3>Go-live checklist — Olaya</h3>
+<div class="small">✔ VAT number valid (3…3)<br>✔ CR number 10 digits<br>✔ National address (4-digit building, 5-digit postal code)<br>✔ Simulation device passed ZATCA's 6 test invoices<br>✔ 20 test bills accepted in simulation<br>✘ <b style="color:var(--stop)">Live device not set up</b><br>✘ B2B customers missing address: <b>3</b> <a style="color:var(--money)">list</a></div></div>
+</section>
+
+</div></body></html>

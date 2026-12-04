@@ -8,7 +8,8 @@ import { AppError } from "@/lib/errors";
 import { taxWords } from "@/lib/tax-system";
 import { validSaudiVat } from "@/lib/zatca/qr";
 import { FIRST_PIH, VATEX, type VatCat, type ZatcaInvoice, type ZatcaLine, type ZatcaAddress } from "@/lib/zatca/ubl";
-import { signInvoice } from "@/lib/zatca/sign";
+import { qrOfXml, signInvoice } from "@/lib/zatca/sign";
+import { fitBill } from "@/lib/zatca/fit";
 import { buildCsr, keyFromHex, keyToHex, newPrivateKey, readCertificate, type EgsInfo, type ZatcaEnv } from "@/lib/zatca/csr";
 import { clearInvoice, complianceCheck, complianceCsid, productionCsid, reportInvoice, type Csid } from "@/lib/zatca/api";
 import { logEvent } from "@/lib/db/log";
@@ -100,18 +101,25 @@ export async function zatcaInvoiceOf(tx: Tx, businessId: number, documentId: num
   const abroad = c?.gstType === "export";
   const buyerVat = c && !c.isDefault && validSaudiVat(c.taxNumber) ? c.taxNumber!.trim() : null;
   const kind = buyerVat ? "standard" : "simplified";
-  const rows = await tx.execute<{ name: string; quantity: string; unit_price_exc: string; unit_tax: string; tax_rate: string; category: string | null; unit: string | null }>(sql`
+  const rows = await tx.execute<{ name: string; quantity: string; unit_price_exc: string; unit_tax: string; line_total: string; tax_rate: string; category: string | null; unit: string | null }>(sql`
     select coalesce(nullif(dl.description, ''), p.name || case when v.name is not null and v.name <> 'DEFAULT' then ' - ' || v.name else '' end) as name,
-           dl.quantity::text, dl.unit_price_exc::text, dl.unit_tax::text, coalesce(dl.tax_rate, 0)::text as tax_rate, tc.name as category, u.short_name as unit
+           dl.quantity::text, dl.unit_price_exc::text, dl.unit_tax::text, dl.line_total::text, coalesce(dl.tax_rate, 0)::text as tax_rate, tc.name as category, u.short_name as unit
       from document_lines dl join products p on p.id = dl.product_id left join variations v on v.id = dl.variation_id
       left join tax_categories tc on tc.id = dl.tax_category_id left join units u on u.id = coalesce(dl.unit_id, p.unit_id)
      where dl.document_id = ${documentId} order by dl.line_no`);
-  // the bill discount is spread over the lines (net prices), as the totals on the bill
+  // What the buyer pays, fitted to ZATCA's arithmetic (zatca/fit.ts): each line's VAT-inclusive total less its share of
+  // the bill discount, shipping and other charges in the category of the main supply, round-off as payable rounding.
   const sub = new Decimal(d.subtotal);
   const factor = sub.gt(0) ? Decimal.max(Decimal.min(sub.minus(d.discountAmount).div(sub), 1), 0) : new Decimal(1);
-  const lines: ZatcaLine[] = rows.map((r) => {
-    const k = lineCategory({ unitTax: r.unit_tax, categoryName: r.category, buyerAbroad: abroad });
-    return { name: r.name, quantity: r.quantity, unitCode: unitCode(r.unit), price: new Decimal(r.unit_price_exc).times(factor), cat: k.cat, rate: k.cat === "S" ? r.tax_rate : 0, exemptionCode: k.code, exemptionReason: k.reason };
+  const cats = rows.map((r) => lineCategory({ unitTax: r.unit_tax, categoryName: r.category, buyerAbroad: abroad }));
+  const charges = [
+    { reason: "Shipping", reasonCode: "SAA", inc: d.shippingCharges },
+    ...((d.otherCharges ?? []) as Array<{ label?: string; amount?: string | number }>).map((c) => ({ reason: c.label || "Other charges", inc: c.amount ?? 0 })),
+  ];
+  const fit = fitBill(rows.map((r, i) => ({ inc: new Decimal(r.line_total).times(factor), cat: cats[i]!.cat, rate: cats[i]!.cat === "S" ? r.tax_rate : 0, code: cats[i]!.code, reason: cats[i]!.reason })), charges);
+  const lines: ZatcaLine[] = rows.map((r, i) => {
+    const k = cats[i]!;
+    return { name: r.name, quantity: r.quantity, unitCode: unitCode(r.unit), price: new Decimal(r.unit_price_exc).times(factor), net: fit.nets[i], cat: k.cat, rate: k.cat === "S" ? r.tax_rate : 0, exemptionCode: k.code, exemptionReason: k.reason };
   });
   const when = fmt(d.docDate, b!.timeZone || "Asia/Riyadh");
   let billingRef: ZatcaInvoice["billingRef"] = null;
@@ -134,6 +142,8 @@ export async function zatcaInvoiceOf(tx: Tx, businessId: number, documentId: num
     deliveryDate: kind === "standard" ? when.date : null,
     paymentCode: "10",
     lines,
+    charges: fit.charges,
+    payable: d.grandTotal,
   };
 }
 
@@ -183,6 +193,18 @@ export async function zatcaSignTx(tx: Tx, businessId: number, documentId: number
   }
 }
 
+/**
+ * What a signed bill prints (docs/modules/tax-and-invoice-templates.md §ZATCA › Printing): a simplified invoice its own
+ * QR straight away; a standard (B2B) invoice is valid only once ZATCA has cleared it, so it prints ZATCA's QR from the
+ * cleared XML and, until then, no QR and a line saying it is not yet a tax invoice.
+ */
+export function zatcaPrintable(z: { kind: string; qr: string; clearedXml: string | null; status: string } | null | undefined): { qr: string | null; pending: string | null } | null {
+  if (!z) return null;
+  if (z.kind !== "standard") return { qr: z.qr, pending: null };
+  if (z.clearedXml) return { qr: qrOfXml(z.clearedXml) ?? z.qr, pending: null };
+  return { qr: null, pending: z.status === "rejected" ? "Rejected by ZATCA — not a valid tax invoice" : "Awaiting ZATCA clearance — not yet a valid tax invoice" };
+}
+
 /** A bill ZATCA already has can't be changed or cancelled — it is corrected with a credit note (a return). */
 export async function assertNotWithZatca(tx: Tx, documentId: number) {
   const [z] = await tx.select({ status: s.zatcaDocuments.status }).from(s.zatcaDocuments).where(eq(s.zatcaDocuments.documentId, documentId));
@@ -202,27 +224,39 @@ export async function zatcaSubmitJob(job: JobRow): Promise<{ done: true; result?
   const raw = job as unknown as Record<string, unknown>;
   const documentId = Number((job.payload as { documentId?: number } | null)?.documentId);
   const attempts = Number(raw.attempts ?? 1), max = Number(raw.maxAttempts ?? raw.max_attempts ?? 10);
+  const r = await zatcaSubmitOne(documentId);
+  if (r.retry && attempts < max) throw new Error(r.message);
+  return { done: true, result: r.result };
+}
+
+/**
+ * Send one signed bill to ZATCA now (the job above, and "Send now" in Settings › ZATCA › Bills). `retry`: it failed
+ * for a reason worth trying again (network, ZATCA down, rate limit).
+ */
+export async function zatcaSubmitOne(documentId: number, businessId?: number): Promise<{ retry: boolean; message: string; result: unknown }> {
   const db = (await getDb()) as unknown as Tx;
-  const [z] = await db.select().from(s.zatcaDocuments).where(eq(s.zatcaDocuments.documentId, documentId));
-  if (!z) return { done: true, result: { skipped: "not signed" } };
-  if (["reported", "cleared", "warning"].includes(z.status)) return { done: true, result: { skipped: z.status } };
+  const [z] = await db.select().from(s.zatcaDocuments).where(and(eq(s.zatcaDocuments.documentId, documentId), ...(businessId ? [eq(s.zatcaDocuments.businessId, businessId)] : [])));
+  if (!z) return { retry: false, message: "not signed", result: { skipped: "not signed" } };
+  if (["reported", "cleared", "warning"].includes(z.status)) return { retry: false, message: z.status, result: { skipped: z.status } };
   const [unit] = await db.select().from(s.zatcaUnits).where(eq(s.zatcaUnits.id, z.unitId));
-  if (!unit?.productionToken) return { done: true, result: { error: "unit has no production CSID" } };
+  if (!unit?.productionToken) return { retry: false, message: "unit has no production CSID", result: { error: "unit has no production CSID" } };
   const csid: Csid = { token: unit.productionToken, secret: await unseal(unit.productionSecret) };
   const env = unit.env as ZatcaEnv;
   const r = z.kind === "standard" ? await clearInvoice(env, csid, z.xml, z.hash, z.uuid) : await reportInvoice(env, csid, z.xml, z.hash, z.uuid);
   const accepted = r.ok || r.http === 409; // 409: ZATCA already has it
   const status = accepted ? (r.warnings.length ? "warning" : z.kind === "standard" ? "cleared" : "reported") : r.retry ? "pending" : "rejected";
+  // a cleared standard invoice is ZATCA's: its XML (with ZATCA's stamp and QR) is the invoice the buyer gets
+  const clearedXml = r.clearedInvoice ? new TextDecoder().decode(Uint8Array.from(atob(r.clearedInvoice), (ch) => ch.charCodeAt(0))) : null;
+  const clearedQr = clearedXml ? qrOfXml(clearedXml) : null;
   await db.update(s.zatcaDocuments).set({
     status, attempts: z.attempts + 1, http: r.http, warnings: r.warnings, errors: r.errors, submittedAt: new Date(), updatedAt: new Date(),
-    ...(r.clearedInvoice ? { clearedXml: new TextDecoder().decode(Uint8Array.from(atob(r.clearedInvoice), (ch) => ch.charCodeAt(0))) } : {}),
+    ...(clearedXml ? { clearedXml } : {}), ...(clearedQr ? { qr: clearedQr } : {}),
   }).where(eq(s.zatcaDocuments.documentId, documentId));
-  if (!accepted && r.retry && attempts < max) throw new Error(`ZATCA ${r.http || "unreachable"}: ${r.errors.join("; ") || r.status}`);
-  return { done: true, result: { status, http: r.http } };
+  return { retry: !accepted && r.retry, message: `ZATCA ${r.http || "unreachable"}: ${r.errors.join("; ") || r.status}`, result: { status, http: r.http } };
 }
 
 /** A bill counts as "missing" once a unit that would sign it (its shop's, or the business-wide one) was active. */
-const MISSING_SQL = (businessId: number) => sql`
+export const MISSING_SQL = (businessId: number) => sql`
   d.business_id = ${businessId} and d.type in ('sale', 'sale_return') and d.status = 'final'
   and d.created_at >= coalesce((select min(u.created_at) from zatca_units u where u.business_id = ${businessId} and u.status = 'active'
                                    and (u.location_id is null or u.location_id = d.location_id)), 'infinity'::timestamptz)
