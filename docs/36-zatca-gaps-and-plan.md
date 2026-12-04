@@ -123,6 +123,26 @@ Send now, CSV), certificate warning on the dashboard.
      xml_archive` (period, shop, device, which, bills). `services/zatca-archive.ts`, route `/settings/zatca/archive`.
    - Not done: a Monitor reminder for a month whose archive was not downloaded (the button only).
 4. **Phase D — monitoring (M1–M7):** notifications, deadline timer, charts, response times, job health, admin monitor,
-   send history.
+   send history. *Done 2026-12-04* (mock-up `docs/mockups/zatca-phase-d.html`, `services/zatca-watch.ts`, migration
+   `0079_zatca_watch`). M7 (every send, `zatca_attempts`) and the stored answer time were built in Phase A. As built:
+   - *M1 notifications*: an hourly job `zatca_watch` (enqueued by `/api/cron` in every database) looks at each business
+     with a live (production) device and emails the business's system-role users and anyone with Settings › Business:
+     a rejected bill (per bill), B2C bills over 12 h (once a day), B2B not cleared over 1 h (once a day), bills not signed
+     (once a day), a device that can't reach ZATCA (per outage), a certificate at 30 / 7 days / run out. What was told is
+     kept in `zatca_notices` (business, key), so each problem is mailed once; nobody to tell → nothing recorded. In the
+     app: the dashboard notice now lists every red Monitor alert (not only the certificate). WhatsApp: not built — it
+     needs an approved Meta template per business.
+   - *M2*: waiting B2C bills show "21 h left" / "3 h late" (red under 6 h) on the Bills list and panel; the Monitor
+     counts "Due within 6 h" (with "past 24 h"). `lib/zatca/deadline.ts`.
+   - *M3*: "Bills per day" stacked bars (accepted / warnings / rejected / waiting) for the period, with ZATCA's average
+     answer time and the slowest day.
+   - *M4*: the device table's "Last 24 h" column — share of sends ZATCA answered (200–499 but 401 / 403 / 429) and
+     average answer time (24 h, else 7 days); red under 90 %.
+   - *M5*: "Sending queue" card — queued, oldest waiting, stuck (running > 10 min), given up (7 days), when the
+     background run (the `zatca_watch` tick) last ran. Red alerts when it hasn't run for 2 h on a live business, or when
+     jobs are stuck / given up.
+   - *M6*: Super admin › ZATCA (`/admin/zatca`, under Devices & connections): every business with a device, from the
+     control database and each own database, worst first — failing devices, waiting (oldest), past 24 h, rejected
+     (30 days), certificates ≤ 30 days, background run, given-up sends. Website only (Super admin is not in the desktop app).
 
 UI changes (Bills / Monitor / customer form / POS prompts) get a mock-up first, as before.

@@ -81,7 +81,7 @@ export type DeviceRow = Awaited<ReturnType<typeof zatcaDevices>>[number];
 export type ZatcaAlert = { tone: "red" | "blue"; text: string; href?: string; link?: string };
 
 /** What needs someone now, most urgent first. */
-export async function zatcaAlerts(businessId: number, settings: unknown, devices: DeviceRow[]): Promise<ZatcaAlert[]> {
+export async function zatcaAlerts(businessId: number, settings: unknown, devices: DeviceRow[], queue?: { stale: boolean; stuck: number; failed7: number; lastTick: Date | null }): Promise<ZatcaAlert[]> {
   const db = await getDb();
   const out: ZatcaAlert[] = [];
   const [c] = await db.execute<{ rejected: number; overdue: number; b2b: number }>(sql`
@@ -94,6 +94,10 @@ export async function zatcaAlerts(businessId: number, settings: unknown, devices
   if (c!.rejected) out.push({ tone: "red", text: `${c!.rejected} bill${c!.rejected === 1 ? "" : "s"} rejected by ZATCA in the last 30 days — not valid tax invoices until billed again.`, href: bills("rejected"), link: "See why" });
   if (c!.overdue) out.push({ tone: "red", text: `${c!.overdue} B2C bill${c!.overdue === 1 ? "" : "s"} waiting more than ${OVERDUE_HOURS} hours — ZATCA's limit is 24 hours after the sale.`, href: bills("waiting"), link: "Send now" });
   for (const d of devices.filter((x) => x.health === "failing")) out.push({ tone: "red", text: `${d.common_name} (${d.shop ?? "whole business"}) can't reach ZATCA${d.down_http ? ` — HTTP ${d.down_http}` : ""}${d.down_http === 401 ? ", certificate refused" : ""}. ${d.waiting} bill${d.waiting === 1 ? "" : "s"} waiting.`, href: "/settings/zatca?tab=monitor#devices", link: "Open device" });
+  // docs/36 M5: the background run that sends bills has stopped (only matters once a live device has bills to send)
+  const live = devices.some((d) => d.status === "active" && d.env === "production");
+  if (queue && live && queue.stale) out.push({ tone: "red", text: `Bills are not being sent: the background run ${queue.lastTick ? "has not run for over 2 hours" : "has not run yet"}. Contact support.`, href: "/settings/zatca#queue", link: "Sending queue" });
+  if (queue && live && (queue.stuck || queue.failed7)) out.push({ tone: "red", text: `The sending queue has ${[queue.stuck && `${queue.stuck} stuck`, queue.failed7 && `${queue.failed7} given up in the last 7 days`].filter(Boolean).join(" and ")} — use "Queue waiting and rejected bills again" or contact support.`, href: "/settings/zatca#queue", link: "Sending queue" });
   if (c!.b2b) out.push({ tone: "red", text: `${c!.b2b} B2B invoice${c!.b2b === 1 ? "" : "s"} not yet cleared — don't hand ${c!.b2b === 1 ? "it" : "them"} to the buyer until ZATCA clears ${c!.b2b === 1 ? "it" : "them"}.`, href: bills("b2b_waiting"), link: "Open" });
   if (miss?.n) out.push({ tone: "red", text: `${miss.n} bill${miss.n === 1 ? "" : "s"} made after a device was set up ${miss.n === 1 ? "is" : "are"} not signed.`, href: bills("not_signed"), link: "Sign them" });
   for (const d of devices.filter((x) => x.status === "active" && x.certDays != null && x.certDays <= CERT_WARN_DAYS)) out.push({ tone: "red", text: `The certificate of ${d.common_name} (${d.shop ?? "whole business"}) ${d.certDays! < 0 ? "has run out" : `runs out in ${d.certDays} day${d.certDays === 1 ? "" : "s"}`}.`, href: "/settings/zatca?tab=devices", link: "Renew" });

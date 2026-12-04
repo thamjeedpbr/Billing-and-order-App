@@ -16,6 +16,7 @@ import { ZatcaMonitor } from "./ZatcaMonitor";
 import { ResignButton, SendNowButton, StatusPill, ZatcaBills } from "./ZatcaBills";
 import { zatcaBillsPage } from "./actions";
 import { ArchiveButton } from "./ArchiveDialog";
+import { zatcaDeadline, zatcaDeviceLinks, zatcaQueueHealth, zatcaTrend } from "@/lib/services/zatca-watch";
 
 const TABS = ["monitor", "bills", "devices", "seller"] as const;
 type Tab = (typeof TABS)[number];
@@ -66,14 +67,17 @@ async function MonitorTab({ session, sp }: { session: Session; sp: SPRec }) {
 }
 
 async function Monitor({ businessId, settings, range, tz, label }: { businessId: number; settings: unknown; range: { from: string; to: string }; tz: string; label: string }) {
-  const [stats, devices, problems] = await Promise.all([zatcaStats(businessId, range, tz), zatcaDevices(businessId, range, tz), zatcaProblems(businessId, range, tz)]);
-  const alerts = await zatcaAlerts(businessId, settings, devices);
+  const [stats, devices, problems, deadline, trend, links, queue] = await Promise.all([zatcaStats(businessId, range, tz), zatcaDevices(businessId, range, tz), zatcaProblems(businessId, range, tz),
+    zatcaDeadline(businessId), zatcaTrend(businessId, range, tz), zatcaDeviceLinks(businessId), zatcaQueueHealth(businessId)]);
+  const alerts = await zatcaAlerts(businessId, settings, devices, queue);
   return (
-    <ZatcaMonitor alerts={alerts} stats={stats} problems={problems} rangeLabel={label}
+    <ZatcaMonitor alerts={alerts} stats={{ ...stats, ...deadline }} problems={problems} rangeLabel={label} trend={trend}
+      queue={{ ...queue, lastTick: iso(queue.lastTick) }}
       devices={devices.map((d) => ({
         id: d.id, shop: d.shop, env: d.env, status: d.status, common_name: d.common_name, serial_number: d.serial_number, icv: d.icv, certExpiresAt: iso(d.cert_expires_at), certDays: d.certDays,
         in_range: d.in_range, waiting: d.waiting, rejected: d.rejected, warnings: d.warnings, last_doc_no: d.last_doc_no, lastBillAt: iso(d.last_bill_at), lastOkAt: iso(d.last_ok_at),
         downSince: iso(d.down_since), down_http: d.down_http, down_msg: d.down_msg, health: d.health,
+        sends24: links.get(d.id)?.sends24 ?? 0, ok24: links.get(d.id)?.ok24 ?? 0, avgMs: links.get(d.id)?.avg_ms ?? links.get(d.id)?.avg_ms7 ?? null,
       }))} />
   );
 }
@@ -136,7 +140,7 @@ async function BillPanel({ businessId, tz, id, closeHref }: { businessId: number
   return (
     <SidePanel title={d.docNo ?? `Bill ${d.documentId}`} subtitle={kind} closeHref={closeHref}>
       <div className="flex flex-col gap-3 text-[13px]">
-        <div className="flex flex-wrap items-center gap-2"><StatusPill r={{ status: d.status, kind: d.kind, has_cleared: d.hasCleared, attempts: d.attempts }} />
+        <div className="flex flex-wrap items-center gap-2"><StatusPill r={{ status: d.status, kind: d.kind, has_cleared: d.hasCleared, attempts: d.attempts, signed_at: iso(d.createdAt) }} />
           {d.status === "rejected" && <b className="text-stop">Not a valid tax invoice</b>}</div>
         {d.kind === "standard" && !d.hasCleared && d.status !== "rejected" && <p className="rounded bg-brand-soft px-2.5 py-1.5 text-[12.5px]">Standard (B2B): don&apos;t hand it to the buyer until ZATCA clears it.</p>}
         <dl className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-1 text-[12.5px]">

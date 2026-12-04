@@ -1,0 +1,16 @@
+diff --git a/dist/cli/build/open-next/bundle-node-middleware.js b/dist/cli/build/open-next/bundle-node-middleware.js
+index 6cc1cb15b8b5cf8aaa8ef2c922bff499b35f9704..4cae13e6f7a50ed0ee94261be33ebc968725a037 100644
+--- a/dist/cli/build/open-next/bundle-node-middleware.js
++++ b/dist/cli/build/open-next/bundle-node-middleware.js
+@@ -192,6 +192,11 @@ export async function bundleNodeMiddleware(options) {
+         alias: {
+             // See `hasOpentelemetry` above.
+             ...(hasOpentelemetry ? {} : { "@opentelemetry/api": "next/dist/compiled/@opentelemetry/api" }),
++            // Patched (Billing app, see patches/): `next/server` in the middleware keeps a dynamic
++            // `import("next/dist/compiled/@vercel/og/index.edge.js")` that pulls @vercel/og and its `resvg.wasm`
++            // (~1.4 MiB) into the Worker; the middleware never renders images, so alias it to the throwing
++            // shim, as bundle-server.js does for the server when @vercel/og is not used.
++            "next/dist/compiled/@vercel/og/index.edge.js": path.join(path.dirname(new URL(import.meta.url).pathname), "../../templates/shims/throw.js"),
+         },
+         plugins: [
+             openNextResolvePlugin({

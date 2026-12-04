@@ -19,6 +19,7 @@ const MENU: Entry[] = [
     { href: "/admin/pcs", label: "PCs & keys", hint: "Desktop PCs and activation keys" },
     { href: "/admin/ai", label: "AI assistants", hint: "Assistants connected to businesses" },
     { href: "/admin/whatsapp", label: "WhatsApp", hint: "Numbers connected for businesses" },
+    { href: "/admin/zatca", label: "ZATCA", hint: "Saudi e-invoicing: devices, bills and certificates" },
     { href: "/admin/einvoicing", label: "E-invoicing (UAE)", hint: "Providers, our accounts, each UAE company's choice" },
     { href: "/admin/integrations", label: "Integrations", hint: "Payment, messaging and other services" },
   ] },

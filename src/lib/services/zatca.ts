@@ -481,7 +481,7 @@ export async function zatcaOverview(businessId: number) {
   return { units, shops: shops.map((l) => ({ id: l.id, name: l.name, code: l.code, address: shopAddress(l.zatcaAddress) })), counts: Object.fromEntries(counts.map((c) => [c.status, c.n])), recent, missing: missing?.n ?? 0 };
 }
 
-/** Units whose certificate runs out within CERT_WARN_DAYS (or already has): the dashboard and Settings › ZATCA warn. */
+/** Units whose certificate runs out within CERT_WARN_DAYS (or already has): Settings › ZATCA warns (the dashboard reads zatcaAlerts). */
 export async function zatcaExpiring(businessId: number) {
   const db = await getDb();
   return db.select({ id: s.zatcaUnits.id, commonName: s.zatcaUnits.commonName, shop: s.locations.name, certExpiresAt: s.zatcaUnits.certExpiresAt })

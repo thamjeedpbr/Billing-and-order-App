@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>ZATCA Phase D — monitoring</title>
+<style>
+body{font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif;background:#F4F7FC;color:#1B2A41;margin:0;padding:24px}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:22px 0 8px;color:#0B3D91}
+.card{background:#fff;border:1px solid #DCE4F0;border-radius:10px;padding:14px;margin-bottom:12px}
+.stats{display:grid;grid-template-columns:repeat(7,1fr);gap:8px}.stat{background:#fff;border:1px solid #DCE4F0;border-radius:8px;padding:8px}
+.stat b{display:block;font-size:18px}.stat small{color:#5B6B82}.red{color:#B42318}.blue{color:#0B5FD9}
+table{width:100%;border-collapse:collapse;font-size:12.5px}th{text-align:left;color:#5B6B82;font-weight:500}td,th{padding:5px 6px;border-top:1px solid #EEF2F8}
+.bar{display:flex;align-items:flex-end;gap:6px;height:120px;border-bottom:1px solid #DCE4F0}.col{width:26px;display:flex;flex-direction:column-reverse}
+.a{background:#0B5FD9}.w{background:#7FA8EE}.r{background:#B42318}.p{background:#C7D2E2}.leg span{display:inline-block;width:10px;height:10px;margin:0 4px 0 12px;border-radius:2px}
+.new{background:#0B5FD9;color:#fff;font-size:10px;border-radius:4px;padding:1px 5px;margin-left:6px}
+.pill{border-radius:10px;padding:1px 7px;font-size:11.5px;background:#E8F0FD;color:#0B3D91}.pill.r{background:#FDECEC;color:#B42318}
+.mail{font-family:ui-monospace,monospace;font-size:12.5px;white-space:pre-wrap;background:#fff;border:1px dashed #9DB4D8;padding:12px;border-radius:8px}
+.q{background:#E8F0FD;border-left:3px solid #0B5FD9;padding:8px 12px;margin:6px 0}
+</style></head><body>
+<h1>ZATCA Phase D — monitoring (docs/36 M1–M6)</h1>
+<p>M7 (every send of a bill) and the stored answer time were built in Phase A. Blue and white; red only for problems.</p>
+
+<h2>1 · Settings › ZATCA › Monitor</h2>
+<div class="stats">
+ <div class="stat"><small>Bills signed</small><b>412</b><small>This month</small></div>
+ <div class="stat"><small>Accepted</small><b class="blue">405</b></div>
+ <div class="stat"><small>Waiting to send</small><b>5</b><small>oldest 3 h</small></div>
+ <div class="stat"><small>Due within 6 h <span class="new">NEW</span></small><b class="red">2</b><small>B2C, 24 h limit</small></div>
+ <div class="stat"><small>Rejected</small><b>1</b></div><div class="stat"><small>Warnings</small><b>1</b></div><div class="stat"><small>Not signed</small><b>0</b></div>
+</div>
+<div class="card" style="margin-top:10px"><b>Bills per day <span class="new">NEW</span></b> <span class="leg"><span class="a"></span>accepted<span class="w"></span>warnings<span class="r"></span>rejected<span class="p"></span>waiting</span>
+ <div class="bar">
+  <div class="col"><div class="a" style="height:60px"></div><div class="w" style="height:4px"></div></div>
+  <div class="col"><div class="a" style="height:80px"></div></div>
+  <div class="col"><div class="a" style="height:70px"></div><div class="r" style="height:4px"></div></div>
+  <div class="col"><div class="a" style="height:90px"></div></div>
+  <div class="col"><div class="a" style="height:40px"></div><div class="p" style="height:10px"></div></div>
+ </div>
+ <small>ZATCA's answer time: average 0.8 s · slowest day 2.1 s</small></div>
+<div class="card"><b>Devices</b> — two new columns <span class="new">NEW</span>
+<table><tr><th>Shop</th><th>Device</th><th>Connection</th><th>Last 24 h</th><th>Answer time</th><th>Waiting</th></tr>
+<tr><td>Olaya shop</td><td>POS-1</td><td>● Working</td><td>100% · 48 sends</td><td>0.7 s avg</td><td>0</td></tr>
+<tr><td>Jeddah shop</td><td>POS-JED</td><td class="red">● Failing · HTTP 503</td><td class="red">60% · 10 sends</td><td>2.4 s avg</td><td>4</td></tr></table></div>
+<div class="card"><b>Sending queue</b> <span class="new">NEW</span>
+<table><tr><th>Queued</th><th>Oldest waiting</th><th>Stuck (running &gt; 10 min)</th><th>Gave up (7 days)</th><th>Background run</th></tr>
+<tr><td>5</td><td>12 min</td><td>0</td><td>0</td><td>last ran 3 min ago</td></tr></table>
+<p class="red" style="margin:6px 0 0">If the background run is more than 2 hours old: "Bills are not being sent — the background run has stopped. Contact support." (also an alert)</p></div>
+
+<h2>2 · Bills tab — the 24-hour clock on waiting B2C bills <span class="new">NEW</span></h2>
+<div class="card"><table><tr><th>Bill</th><th>Status</th></tr>
+<tr><td>INV-26-0412</td><td><span class="pill">Waiting · 21 h left</span></td></tr>
+<tr><td>INV-26-0398</td><td><span class="pill r">Waiting · 4 h left</span></td></tr>
+<tr><td>INV-26-0377</td><td><span class="pill r">Waiting · 3 h late</span></td></tr></table></div>
+
+<h2>3 · Notifications (M1)</h2>
+<div class="card">Dashboard: the ZATCA notice shows every red Monitor alert (rejected, overdue, failing device, B2B not cleared, not signed, certificate), not only the certificate. Owners and anyone with Settings › Business see it.</div>
+<div class="mail">To: owner@shop.sa — From the hourly background run, once per problem
+Subject: ZATCA: 1 bill rejected, POS-JED can't reach ZATCA — Riyadh Mobiles
+
+• INV-26-0377 was rejected by ZATCA (BR-KSA-63: buyer address). Not a valid tax invoice until billed again.
+• POS-JED (Jeddah shop) can't reach ZATCA since 09:10 — HTTP 503. 4 bills waiting.
+• 2 B2C bills are waiting more than 12 hours (limit 24 h).
+• The certificate of POS-1 runs out in 7 days.
+Open: https://…/settings/zatca</div>
+<p>Sent to the business's system-role users and anyone with Settings › Business who has an email. Each problem is mailed once (a rejected bill; an outage of a device; overdue bills once a day; a certificate at 30 and at 7 days). WhatsApp: not now — it needs an approved Meta template per business.</p>
+
+<h2>4 · Super admin › ZATCA (M6) <span class="new">NEW</span></h2>
+<div class="card"><table><tr><th>Business</th><th>Devices</th><th>Failing</th><th>Waiting (oldest)</th><th>Rejected 30 d</th><th>Certificates ≤ 30 d</th><th>Queue</th></tr>
+<tr><td>Riyadh Mobiles</td><td>2 live</td><td class="red">1</td><td>5 (3 h)</td><td>1</td><td>POS-1 · 7 d</td><td>last run 3 min ago</td></tr>
+<tr><td>Al-Noor Trading</td><td>1 live</td><td>0</td><td>0</td><td>0</td><td>—</td><td>last run 3 min ago</td></tr></table>
+<small>Every Saudi business with Phase 2 devices, worst first; filters: Needs attention / All. Read-only, links to "Log in as".</small></div>
+
+<div class="q">Defaults used (say if you want them different): email + dashboard only (no WhatsApp); the cut-off for "due soon" is 6 hours; the background run counts as stopped after 2 hours.</div>
+</body></html>
