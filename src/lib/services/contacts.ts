@@ -15,6 +15,7 @@ import { businessCountry } from "@/lib/countries";
 import { normalizePhone } from "@/lib/phone";
 import { nextContactCode } from "./contact-code";
 import { logEvent } from "@/lib/db/log";
+import { taxWords } from "@/lib/tax-system";
 
 export type ContactRow = typeof s.contacts.$inferSelect;
 
@@ -177,7 +178,7 @@ export async function listContacts(session: Session, q: ContactListQuery) {
 export async function exportContactsCsv(q: Omit<ContactListQuery, "page" | "pageSize">) {
   const session = await requirePermission(q.kind === "supplier" ? "contact.supplier.view_all" : "contact.customer.view_all");
   if (!can(session, "contact.export")) throw new ForbiddenError("contact.export");
-  const out: string[] = [["Code", "Name", "Type", "Business", "Mobile", "Email", "GSTIN", "Group", "Pay term", "Credit limit", "Opening", "Balance", "Overdue", "Last activity", "Status", "Added on"].join(",")];
+  const out: string[] = [["Code", "Name", "Type", "Business", "Mobile", "Email", taxWords(session.business).number, "Group", "Pay term", "Credit limit", "Opening", "Balance", "Overdue", "Last activity", "Status", "Added on"].join(",")];
   const esc = (v: unknown) => { const t = v == null ? "" : String(v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
   for (let page = 1; ; page++) {
     const r = await listContacts(session, { ...q, page, pageSize: 500 });
