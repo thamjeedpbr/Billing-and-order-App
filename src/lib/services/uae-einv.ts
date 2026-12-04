@@ -117,6 +117,6 @@ export async function testCompanyProvider(b: Biz) {
   const r = await einvRoute(b);
   if (r.kind !== "account") return { ok: false, message: r.kind === "off" ? r.reason : "No provider chosen by Quikpair yet" };
   const res = await (await connectorForAccount(r.account, r.provider)).test();
-  if (r.provider.adapter !== "sandbox") await noteAccountHealth(r.account.id, res.ok, res.ok ? null : res.message);
+  await noteAccountHealth(r.account.id, res.ok, res.ok ? null : res.message);
   return res;
 }

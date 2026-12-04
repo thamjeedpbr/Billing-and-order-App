@@ -69,7 +69,8 @@ export function ProviderCard({ v }: { v: V }) {
       <p className="mt-1 text-[13px] text-ink-soft">{v.mode === "quikpair"
         ? <>Nothing to set up: your bills to businesses and government {v.autoSend ? "are sent automatically when saved" : "are sent from the bill page"}.</>
         : <>Set up by Quikpair support. To change your provider or keys, ask support.</>}</p>
-      {v.registration !== "registered" && v.provider && <p className="mt-1 text-[13px]">One step only you can do: in <b>EmaraTax</b>, open <b>E-INVOICING</b> and choose <b>{v.provider.name}</b> as your service provider.</p>}
+      {v.provider?.support === "test" && <p className="mt-1 text-[13px]">This is the practice provider: nothing is sent anywhere. Use it to try the flow before your real provider is connected.</p>}
+      {v.registration !== "registered" && v.provider && v.provider.support !== "test" && <p className="mt-1 text-[13px]">One step only you can do: in <b>EmaraTax</b>, open <b>E-INVOICING</b> and choose <b>{v.provider.name}</b> as your service provider.</p>}
       {notes}
       {v.account && <div className="mt-3"><Button variant="secondary" disabled={pending} onClick={runTest}>Test connection</Button></div>}
     </Card>

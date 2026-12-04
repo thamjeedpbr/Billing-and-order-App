@@ -227,7 +227,7 @@ async function testAccount(id: number) {
   const [r] = await ctl.select({ a: s.einvAccounts, p: s.einvProviders }).from(s.einvAccounts).innerJoin(s.einvProviders, eq(s.einvProviders.id, s.einvAccounts.providerId)).where(eq(s.einvAccounts.id, id));
   if (!r) throw new AppError("No such account");
   const res = await (await connectorForAccount(r.a, r.p)).test();
-  if (r.p.adapter !== "sandbox") await noteAccountHealth(id, res.ok, res.ok ? null : res.message);
+  await noteAccountHealth(id, res.ok, res.ok ? null : res.message);
   return res;
 }
 
