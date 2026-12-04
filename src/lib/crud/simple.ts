@@ -30,6 +30,8 @@ export type ColumnDef = {
   sub?: string[];
   /** Yes/no field as a badge: `yes` when true, `no` when false (omit `no` to show nothing). */
   badge?: { yes: string; no?: string; yesTone?: BadgeTone; noTone?: BadgeTone };
+  /** Show this column only when true for the session (e.g. India-only GST columns). */
+  when?: (session: Session) => boolean;
 };
 
 export type SimpleCrudConfig = {
