@@ -80,6 +80,9 @@ export function ThermalHtml({ doc, s, which }: { doc: PrintDoc; s: TemplateSetti
   return html ? <div className="html" dangerouslySetInnerHTML={{ __html: html }} /> : null;
 }
 
+/** The company's footer HTML, or null when it has none. */
+export const customFooter = (doc: PrintDoc, s: TemplateSettings) => (customHtml(doc, s, "footer") ? <ThermalHtml doc={doc} s={s} which="footer" /> : null);
+
 /** The receipt's last lines: the company's footer HTML, else the footer text. */
 export function ThermalFooter({ doc, s }: { doc: PrintDoc; s: TemplateSettings }) {
   return customHtml(doc, s, "footer") ? <ThermalHtml doc={doc} s={s} which="footer" /> : <div className="c" style={{ whiteSpace: "pre-wrap" }}>{footerText(doc, s)}</div>;

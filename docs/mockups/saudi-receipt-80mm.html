@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Saudi receipt 80 mm — mock-up</title>
+<style>
+  :root { --ink: #111; --muted: #555; --line: #000; --page: #eef1f5; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1f2937; }
+  header.top { padding: 16px 20px 4px; }
+  header.top h1 { margin: 0 0 4px; font-size: 18px; }
+  header.top p { margin: 0; color: #4b5563; max-width: 900px; }
+  .row { display: flex; flex-wrap: wrap; gap: 28px; padding: 16px 20px 40px; align-items: flex-start; }
+  .col h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: #4b5563; margin: 0 0 8px; }
+  .notes { max-width: 340px; font-size: 13px; }
+  .notes li { margin-bottom: 6px; }
+
+  /* ---- the receipt: 80 mm paper, 72 mm print width ---- */
+  .rc { width: 302px; background: #fff; color: var(--ink); padding: 14px 12px 18px; box-shadow: 0 1px 4px rgba(0,0,0,.15);
+        font-family: "Noto Sans Arabic", "Segoe UI", Tahoma, "Geeza Pro", Arial, sans-serif; font-size: 12px; line-height: 1.35; }
+  .ar { direction: rtl; unicode-bidi: isolate; }
+  .num { font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; }
+  .c { text-align: center; }
+  .logo { width: 46px; height: 46px; border-radius: 50%; border: 2px solid #000; margin: 0 auto 6px; display: grid; place-items: center; font-weight: 800; font-size: 18px; }
+  .name-en { font-size: 15px; font-weight: 800; letter-spacing: .01em; }
+  .name-ar { font-size: 16px; font-weight: 800; }
+  .addr { font-size: 11px; color: var(--muted); margin-top: 3px; }
+  .ids { display: grid; grid-template-columns: auto 1fr auto; gap: 1px 6px; margin-top: 6px; font-size: 11.5px; }
+  .ids .v { text-align: center; font-weight: 700; }
+  .ids .a { text-align: right; }
+  .band { background: #000; color: #fff; text-align: center; font-weight: 800; padding: 5px 4px; margin: 9px 0 7px; font-size: 13px; }
+  .band .ar { display: block; font-size: 14px; }
+  .meta { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 6px; font-size: 11.5px; }
+  .meta .v { text-align: center; font-weight: 600; }
+  .meta .a { text-align: right; color: var(--muted); }
+  .meta .l { color: var(--muted); }
+  hr { border: 0; border-top: 1px dashed var(--line); margin: 7px 0; }
+  hr.solid { border-top: 1.5px solid var(--line); }
+  table.items { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  table.items th { font-weight: 700; padding: 0 0 3px; vertical-align: bottom; line-height: 1.15; border-bottom: 1.5px solid var(--line); }
+  table.items th .ar { display: block; font-weight: 600; font-size: 10.5px; }
+  table.items td { padding: 4px 0 3px; vertical-align: top; border-bottom: 1px dotted #999; }
+  table.items .r { text-align: right; }
+  table.items .q { text-align: center; width: 34px; }
+  table.items .p { width: 52px; }
+  table.items .t { width: 58px; }
+  .it-ar { display: block; font-size: 11.5px; text-align: right; }
+  .tot { display: grid; grid-template-columns: 1fr auto; gap: 0 6px; font-size: 12px; margin-top: 6px; }
+  .tot > div { padding: 2px 0; }
+  .tot .lab .ar { display: block; font-size: 11px; color: var(--muted); text-align: left; }
+  .tot .val { text-align: right; align-self: center; font-weight: 600; }
+  .grand { display: flex; justify-content: space-between; align-items: center; border: 2px solid #000; padding: 5px 7px; margin-top: 6px; font-weight: 800; }
+  .grand .lab { font-size: 12.5px; line-height: 1.2; }
+  .grand .lab .ar { display: block; font-size: 13px; }
+  .grand .val { font-size: 19px; }
+  .pay { display: grid; grid-template-columns: 1fr auto; font-size: 11.5px; gap: 1px 6px; }
+  .pay .ar { color: var(--muted); }
+  .qr { margin: 10px auto 4px; width: 132px; height: 132px; }
+  .qr svg { width: 100%; height: 100%; display: block; }
+  .small { font-size: 10.5px; color: var(--muted); }
+  .thanks { font-weight: 700; margin-top: 6px; }
+  .sar { font-size: .95em; margin-inline-end: 2px; }
+
+  /* ---- the current print (for comparison) ---- */
+  .old { width: 302px; background: #fff; padding: 12px; font: 12px/1.3 "Courier New", monospace; box-shadow: 0 1px 4px rgba(0,0,0,.15); color: #000; }
+  .old .bx { border: 1px solid #000; padding: 2px 4px; margin-top: -1px; }
+  .old .bx div:first-child { display: flex; justify-content: space-between; font-size: 10px; }
+  .old .bx div:last-child { text-align: right; font-size: 13px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Saudi simplified tax invoice — 80 mm receipt</h1>
+  <p>Mock-up with the real bill INV-26-0001 of Darb Al Ebil. Left: what prints today (<code>t80-saudi</code>). Right: the proposed layout. Nothing is built yet.</p>
+</header>
+
+<div class="row">
+  <div class="col">
+    <h2>Today</h2>
+    <div class="old">
+      <div style="text-align:center;font-weight:700;font-size:15px">Darb Al Ibl Establishment</div>
+      <div style="text-align:center">Darb Al Ebil</div>
+      <div style="text-align:center;font-size:11px">3123 طـريـق الـمـلـك فـهـد بـن عـبـدالـعـزيـز, درب الإبـل, درب الإبـل, 39994, Additional no. 6880</div>
+      <div style="text-align:center;font-weight:700;margin:4px 0">Simplified Tax Invoice<br>فاتورة ضريبية مبسطة</div>
+      <div class="bx"><div><span>VAT no.</span><span>الرقم الضريبي</span></div><div>311126798600003</div></div>
+      <div class="bx"><div><span>CR no.</span><span>السجل التجاري</span></div><div>7035817746</div></div>
+      <div class="bx"><div><span>Invoice no.</span><span>رقم الفاتورة</span></div><div>INV-26-0001</div></div>
+      <div class="bx"><div><span>Date</span><span>تاريخ الإصدار</span></div><div>05 Dec 2026, 05:29 pm</div></div>
+      <div class="bx"><div><span>Customer</span><span>المشتري</span></div><div>Thamjeed</div></div>
+      <div style="border-top:1px dashed #000;margin:6px 0"></div>
+      <div style="display:flex;justify-content:space-between;font-weight:700"><span>Item</span><span>Qty Rate Amt</span></div>
+      <div>|baby joy alcohol free &nbsp; 1 pcs 28.00 28.00</div>
+      <div style="padding-left:10px">بـشـرة حـسـاسـة غـيـر مـعـطـرة</div>
+      <div style="border-top:1px dashed #000;margin:6px 0"></div>
+      <div class="bx"><div><span>Items total</span></div><div>28.00</div></div>
+      <div class="bx"><div><span>Taxable value</span><span>الإجمالي قبل الضريبة</span></div><div>24.34</div></div>
+      <div class="bx"><div><span>Tax</span><span>إجمالي ضريبة القيمة المضافة</span></div><div>3.65</div></div>
+      <div class="bx" style="font-weight:700"><div><span>Grand total</span><span>الإجمالي شامل الضريبة</span></div><div>28.00</div></div>
+      <div style="border-top:1px dashed #000;margin:6px 0"></div>
+      <div style="display:flex;justify-content:space-between"><span>Cash</span><span>28.00</span></div>
+      <div style="text-align:center;margin-top:8px">[ QR ]</div>
+    </div>
+  </div>
+
+  <div class="col">
+    <h2>Proposed</h2>
+    <div class="rc">
+      <div class="logo">د</div>
+      <div class="c name-ar ar">مؤسسة درب الإبل</div>
+      <div class="c name-en">Darb Al Ibl Establishment</div>
+      <div class="c addr ar">٣١٢٣ طريق الملك فهد بن عبدالعزيز، درب الإبل ٣٩٩٩٤ — الرقم الإضافي ٦٨٨٠</div>
+
+      <div class="ids">
+        <span>VAT No.</span><span class="v num">311126798600003</span><span class="a ar">الرقم الضريبي</span>
+        <span>CR No.</span><span class="v num">7035817746</span><span class="a ar">السجل التجاري</span>
+      </div>
+
+      <div class="band">Simplified Tax Invoice<span class="ar">فاتورة ضريبية مبسطة</span></div>
+
+      <div class="meta">
+        <span class="l">Invoice No.</span><span class="v num">INV-26-0001</span><span class="a ar">رقم الفاتورة</span>
+        <span class="l">Date</span><span class="v num">05/12/2026 &nbsp;17:29</span><span class="a ar">التاريخ</span>
+        <span class="l">Cashier</span><span class="v">Sajeer</span><span class="a ar">الكاشير</span>
+        <span class="l">Customer</span><span class="v">Thamjeed</span><span class="a ar">العميل</span>
+        <span class="l">Phone</span><span class="v num">+91 95444 46002</span><span class="a ar">الجوال</span>
+      </div>
+
+      <hr class="solid">
+      <table class="items">
+        <thead><tr>
+          <th style="text-align:left">Item<span class="ar" style="text-align:left">الصنف</span></th>
+          <th class="q">Qty<span class="ar">الكمية</span></th>
+          <th class="r p">Price<span class="ar">السعر</span></th>
+          <th class="r t">Total<span class="ar">المجموع</span></th>
+        </tr></thead>
+        <tbody>
+          <tr>
+            <td>Baby Joy alcohol free<span class="it-ar ar">بشرة حساسة غير معطرة</span></td>
+            <td class="q num">1</td>
+            <td class="r num">28.00</td>
+            <td class="r num">28.00</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="small" style="margin-top:3px">Prices include VAT 15% · الأسعار شاملة ضريبة القيمة المضافة</div>
+
+      <div class="tot">
+        <div class="lab">Total excl. VAT<span class="ar">الإجمالي غير شامل الضريبة</span></div><div class="val num"><span class="sar">﷼</span>24.35</div>
+        <div class="lab">VAT 15%<span class="ar">ضريبة القيمة المضافة ١٥٪</span></div><div class="val num"><span class="sar">﷼</span>3.65</div>
+      </div>
+      <div class="grand">
+        <div class="lab">Total incl. VAT<span class="ar">الإجمالي شامل الضريبة</span></div>
+        <div class="val num"><span class="sar">﷼</span>28.00</div>
+      </div>
+
+      <hr>
+      <div class="pay">
+        <span>Cash <span class="ar">نقداً</span></span><span class="num">28.00</span>
+        <span>Change <span class="ar">الباقي</span></span><span class="num">0.00</span>
+      </div>
+
+      <div class="qr"><svg viewBox="0 0 21 21" shape-rendering="crispEdges"><rect width="21" height="21" fill="#fff"/><path d="M0 0h7v7H0zM14 0h7v7h-7zM0 14h7v7H0z"/><path d="M1 1h5v5H1zM15 1h5v5h-5zM1 15h5v5H1z" fill="#fff"/><path d="M2 2h3v3H2zM16 2h3v3h-3zM2 16h3v3H2zM9 1h1v2H9zM11 3h2v1h-2zM8 8h5v1H8zM9 10h3v3H9zM14 9h2v2h-2zM16 12h3v1h-3zM8 15h2v2H8zM12 14h1v4h-1zM14 16h4v1h-4zM17 18h3v2h-3z"/></svg></div>
+      <div class="c small">Scan with the ZATCA app to check this invoice</div>
+      <hr>
+      <div class="c thanks">Thank you for your visit<div class="ar">شكراً لزيارتكم</div></div>
+    </div>
+  </div>
+
+  <div class="col notes">
+    <h2>What changes</h2>
+    <ul>
+      <li><b>Font</b>: a proper Arabic-capable sans (Noto Sans Arabic / Segoe UI / Tahoma) instead of monospace, so Arabic letters join correctly.</li>
+      <li><b>Standard header</b> (Settings › Print templates › Header: <i>Standard</i>): filled in by itself from Business profile and Settings › ZATCA, with nothing to type in a custom HTML header. A company that wrote its own header keeps it until it switches to Standard.</li>
+      <li><b>Seller block</b>: optional logo, the name in Arabic and English, the national address on one short line, and VAT and CR numbers each on one line (English · number · Arabic), with no stack of boxes.</li>
+      <li><b>Title band</b>: "Simplified Tax Invoice / فاتورة ضريبية مبسطة" in a solid band, the way ZATCA receipts usually look.</li>
+      <li><b>Bill details</b>: invoice no., date and time, cashier and customer as compact three-column rows. The customer's phone prints on its own row when the bill has one (not for a walk-in customer).</li>
+      <li><b>Items</b>: bilingual column heads (الصنف · الكمية · السعر · المجموع), the Arabic name under the English one, numbers lined up, and no "|" at the start of names.</li>
+      <li><b>Totals</b>: total excl. VAT and VAT 15% with their Arabic labels, then a boxed <b>total incl. VAT</b>. The amounts add up: 24.35 + 3.65 = 28.00 (today it prints 24.34, a rounding bug that's already fixed on this branch).</li>
+      <li><b>Payment</b>: method and change, with Arabic.</li>
+      <li><b>QR</b>: larger and centred, with a one-line hint.</li>
+      <li><b>Footer</b>: thank-you text in both languages, editable in Settings › Print templates.</li>
+      <li>Still to fill in on the company: the <b>Arabic business name</b> and a <b>logo</b> (both optional; shown here as examples).</li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>

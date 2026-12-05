@@ -107,7 +107,7 @@ export async function toPrintDoc(session: Session, sale: Printable, as: PrintAs)
 
   // ---- seller: Saudi Arabia prints the national address the signed invoice carries (services/zatca.ts sellerAddressFor)
   const na = tw.zatca ? sellerAddressFor(zatcaSettings(b.settings), own[0]?.zatcaAddress) : null;
-  const national = na ? [na.building && na.street ? `${na.building} ${na.street}` : na.street, na.district, na.city, na.postalZone, na.additional && `Additional no. ${na.additional}`].filter(Boolean).join(", ") : "";
+  const national = na ? nationalLine(na) : "";
 
   // ---- lines
   const lines: Array<PrintLine & Partial<GstSplit>> = sale.lines.map((r) => {
@@ -121,7 +121,8 @@ export async function toPrintDoc(session: Session, sale: Printable, as: PrintAs)
     const discUnit = l.lineDiscountType === "percentage" ? before.mul(D(l.lineDiscountValue)).div(100) : l.lineDiscountType ? D(l.lineDiscountValue) : new Decimal(0);
     return {
       id: l.id,
-      name: `${r.productName}${r.variationName !== "DEFAULT" ? ` - ${r.variationName}` : ""}`,
+      // a stray "|" or space typed before the name does not print
+      name: `${r.productName.replace(/^[\s|]+/, "")}${r.variationName !== "DEFAULT" ? ` - ${r.variationName}` : ""}`,
       nameAr: ARABIC_COUNTRIES.has(tw.country) ? r.productNameAr ?? null : null,
       // purchases: the batch, and what has arrived of what was ordered
       note: [l.note, l.lotNumber && `Batch ${l.lotNumber}`, as.kind === "goods_received" && l.quantityReceived != null && !D(l.quantityReceived).eq(qty) && `Received ${D(l.quantityReceived).toString()} of ${qty.toString()}`].filter(Boolean).join("\n") || null,
@@ -141,7 +142,9 @@ export async function toPrintDoc(session: Session, sale: Printable, as: PrintAs)
   // A bill discount since 2026-10-14 also lowers the tax (documents.ts computeTotals): taxable value and tax charged
   // are the line sums × the share kept. 1 for bills without one, and for older bills.
   const realTax = sale.lines.reduce((a, r) => a.plus(D(r.l.quantity).mul(D(r.l.unitTax))), new Decimal(0));
-  const keep = realTax.gt(0.0001) ? Decimal.min(D(sale.taxAmount).div(realTax), 1) : new Decimal(1);
+  // only a real bill discount lowers it: the stored VAT is rounded to the halala (28.00 incl. → 3.65, not 3.6522), and
+  // reading that as a discount printed taxable 24.34 + VAT 3.65 = 27.99 on a 28.00 bill
+  const keep = D(sale.discountAmount).abs().gt(0.004) && realTax.gt(0.0001) ? Decimal.min(D(sale.taxAmount).div(realTax), 1) : new Decimal(1);
   const taxSummary = (used?.hasMargin ? used.otherTax : sale.taxBreakup ?? []).map((t) => ({ component: t.component, rate: Number(t.rate), amount: String(t.amount) }));
   let taxCharged = used?.hasMargin ? used.otherTax.reduce((a, c) => a.plus(D(c.amount)), new Decimal(0)) : D(sale.taxAmount);
   // Saudi Arabia: a signed bill prints the VAT the signed invoice (and its QR) carries, to the halala (zatca/fit.ts)
@@ -257,4 +260,19 @@ export function hsnRows(lines: Array<Pick<PrintLine, "hsn" | "taxRate" | "taxabl
     m.set(k, row);
   }
   return [...m.values()].map((r) => ({ hsn: r.hsn, rate: r.rate, taxable: s2(r.taxable), tax: s2(r.tax), ...gstSplit(r.tax, interState) }));
+}
+
+/**
+ * The Saudi national address on one line: an Arabic address reads with Arabic commas and "الرقم الإضافي", a district
+ * that is also the city prints once, and tatweel (ـ) typed to stretch letters is dropped.
+ */
+export function nationalLine(na: { building?: string | null; street?: string | null; district?: string | null; city?: string | null; postalZone?: string | null; additional?: string | null }): string {
+  const clean = (v?: string | null) => (v ?? "").replace(/\u0640/g, "").replace(/\s+/g, " ").trim();
+  const street = clean(na.street);
+  const parts = [na.building && street ? `${clean(na.building)} ${street}` : street, clean(na.district), clean(na.city), clean(na.postalZone)].filter(Boolean);
+  const out = parts.filter((p, i) => parts.indexOf(p) === i);
+  const ar = /[\u0600-\u06FF]/.test(out.join(""));
+  const extra = clean(na.additional);
+  if (extra) out.push(ar ? `الرقم الإضافي ${extra}` : `Additional no. ${extra}`);
+  return out.join(ar ? "، " : ", ");
 }
