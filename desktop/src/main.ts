@@ -197,6 +197,12 @@ function ipc() {
     syncNow();
     return true;
   });
+  // Settings › Sync (docs/18 §7i), on this PC's own app: run a sync now (this shell holds the sync token)
+  ipcMain.handle("desktop:sync-now", async (e) => {
+    if (config.mode !== "local" || !syncNow || !isAppUrl(e.sender.getURL())) return false;
+    syncNow();
+    return true;
+  });
   // a counter the shop PC turned off (its /hub-device screen): choose another setup
   ipcMain.handle("desktop:change-setup", async (e) => {
     if (config.mode !== "client" || !config.shopPc) return false;
@@ -419,7 +425,7 @@ async function startDirect(url: string) {
  * this shell holds the device token and says when. On the first start the business is downloaded before the app opens —
  * an empty PC must never offer to set up a new business of its own.
  */
-type SyncRun = { ok: boolean; phase?: "download" | "synced"; pulled?: number; error?: string; busy?: boolean; live?: Live | null } | null;
+type SyncRun = { ok: boolean; phase?: "download" | "synced"; pulled?: number; error?: string; busy?: boolean; live?: Live | null; more?: boolean } | null;
 async function startSync(url: string) {
   const lic = noLicence() ? null : await currentLicence(config.licencePublicKey);
   const token = lic?.setups?.some((x) => x === "hub_sync" || x === "per_pc") ? readToken() : null;
@@ -451,6 +457,8 @@ async function startSync(url: string) {
         again = false;
         const r = await once();
         lastRun = Date.now();
+        // more to download or send than one run could do (a big import on the website): carry straight on
+        if (r?.ok && r.more) again = true;
         if (r?.live !== undefined) live = r.live ?? null;
         const key = live ? `${live.url}|${live.topic}` : "";
         if (key !== liveKey) {
@@ -676,6 +684,7 @@ async function buildMenu() {
     // address + QR code for tablets, other PCs and the TV (Settings › Shop Wi-Fi)
     { label: "Address and QR code for other devices…", enabled: config.shareOnLan, click: () => { if (origin) void main?.loadURL(`${origin}/settings/shop-wifi`); } },
     // health, the devices on the Wi-Fi and network checks (docs/18 §7h)
+    { label: "Sync with the website…", click: () => { if (origin) void main?.loadURL(`${origin}/settings/sync`); } },
     { label: "Shop PC dashboard…", enabled: config.shareOnLan, click: () => { if (origin) void main?.loadURL(`${origin}/settings/shop-pc`); } },
     { type: "separator" },
     ...(directHost ? [

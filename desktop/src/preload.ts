@@ -51,6 +51,10 @@ contextBridge.exposeInMainWorld("desktop", {
     void ipcRenderer.invoke("desktop:update", "get").then((s) => { if (s) fn(s); });
   },
   updateAction: (what: "restart" | "later" | "hide") => ipcRenderer.invoke("desktop:update", what) as Promise<unknown>,
+  /** Settings › Sync on this PC (docs/18 §7i): run a sync now. */
+  sync: {
+    now: () => ipcRenderer.invoke("desktop:sync-now") as Promise<boolean>,
+  },
   /** A counter the shop PC turned off: back to the welcome screen. */
   changeSetup: () => ipcRenderer.invoke("desktop:change-setup") as Promise<boolean>,
   /** Print-agent screen only: the key that lets this PC print the website's kitchen tickets. */

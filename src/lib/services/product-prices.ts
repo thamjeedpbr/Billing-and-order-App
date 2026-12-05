@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import Decimal from "decimal.js";
+import { profitPercent } from "@/lib/profit";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
@@ -126,8 +127,7 @@ export const saveProductPrices = action({
       const f = new Decimal(1).plus(new Decimal(await nominalRate(tx, bid, p.taxCategoryId)).div(100));
       for (const v of input.variations) {
         const sellInc = new Decimal(v.sellPriceInc), sellExc = sellInc.div(f), purExc = new Decimal(byId.get(v.id)!.purchasePriceExc);
-        const profit = purExc.gt(0) ? sellExc.minus(purExc).div(purExc).mul(100) : new Decimal(0);
-        await tx.update(s.variations).set({ sellPriceInc: sellInc.toFixed(4), sellPriceExc: sellExc.toFixed(4), profitPercent: profit.toFixed(4), updatedAt: new Date() }).where(eq(s.variations.id, v.id));
+        await tx.update(s.variations).set({ sellPriceInc: sellInc.toFixed(4), sellPriceExc: sellExc.toFixed(4), profitPercent: profitPercent(sellExc, purExc), updatedAt: new Date() }).where(eq(s.variations.id, v.id));
         // only the groups shown in the sheet are replaced; prices of groups not on it (e.g. inactive ones) stay
         const shown = Object.keys(v.prices).map(Number);
         if (shown.length) await tx.delete(s.variationPrices).where(and(eq(s.variationPrices.variationId, v.id), inArray(s.variationPrices.priceGroupId, shown)));
@@ -148,8 +148,7 @@ export const saveProductPrices = action({
         for (const t of targets) {
           if (!rates.has(t.taxCategoryId)) rates.set(t.taxCategoryId, new Decimal(1).plus(new Decimal(await nominalRate(tx, bid, t.taxCategoryId)).div(100)));
           const sellInc = new Decimal(src.sellPriceInc), sellExc = sellInc.div(rates.get(t.taxCategoryId)!), purExc = new Decimal(t.purchasePriceExc);
-          const profit = purExc.gt(0) ? sellExc.minus(purExc).div(purExc).mul(100) : new Decimal(0);
-          await tx.update(s.variations).set({ sellPriceInc: sellInc.toFixed(4), sellPriceExc: sellExc.toFixed(4), profitPercent: profit.toFixed(4), updatedAt: new Date() }).where(eq(s.variations.id, t.id));
+          await tx.update(s.variations).set({ sellPriceInc: sellInc.toFixed(4), sellPriceExc: sellExc.toFixed(4), profitPercent: profitPercent(sellExc, purExc), updatedAt: new Date() }).where(eq(s.variations.id, t.id));
           const shown = Object.keys(src.prices).map(Number);
           if (shown.length) await tx.delete(s.variationPrices).where(and(eq(s.variationPrices.variationId, t.id), inArray(s.variationPrices.priceGroupId, shown)));
           const rows = Object.entries(src.prices).filter(([, price]) => price != null).map(([g, price]) => ({ variationId: t.id, priceGroupId: Number(g), priceType: "fixed", value: new Decimal(price!).toFixed(4) }));
