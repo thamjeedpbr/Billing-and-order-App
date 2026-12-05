@@ -29,12 +29,13 @@ const s2 = (v: Decimal) => v.toFixed(2);
 /**
  * A final sale as a PrintDoc. POS bills (and kitchen / token orders billed at the counter) are
  * `pos_bill`; invoices made in the table view are `sale_invoice`. Null when the sale doesn't exist, isn't the
- * user's to see, or isn't final (an open sales order prints its token slip instead). The maths is the A4 invoice's (docs/33 P0: same print as before): rates shown
+ * user's to see, or is neither final nor cancelled (an open sales order prints its token slip instead). The maths is the A4 invoice's (docs/33 P0: same print as before): rates shown
  * before tax and before discount, so Rate × Qty − Disc = Taxable value, + Tax = Amount.
  */
 export async function buildSalePrintDoc(session: Session, id: number): Promise<PrintDoc | null> {
   const sale = await getSale(session, id);
-  if (!sale || sale.status !== "final") return null;
+  // a cancelled bill prints too, stamped CANCELLED (a draft does not)
+  if (!sale || (sale.status !== "final" && sale.status !== "cancelled")) return null;
   const isPos = sale.subType === "pos" || !!sale.tokenNo || !!sale.orderType;
   // docs/36 Phase B: a debit note against a bill prints as a debit note (its own layout, "Debit Note / إشعار مدين"),
   // naming the bill it charges more on and why — as a credit note does (build/document.ts)
@@ -189,7 +190,7 @@ export async function toPrintDoc(session: Session, sale: Printable, as: PrintAs)
     number: sale.docNo ?? `#${sale.id}`,
     date: new Date(sale.docDate).toISOString(),
     dueDate: sale.dueDate ?? null,
-    refs: [...(as.refs ?? []), ...lessAdvance(sale.meta), ...(z2?.pending ? [{ label: "ZATCA", labelAr: "زاتكا", value: z2.pending }] : [])],
+    refs: [...(as.refs ?? []), ...lessAdvance(sale.meta), ...(z2?.pending && sale.status !== "cancelled" ? [{ label: "ZATCA", labelAr: "زاتكا", value: z2.pending }] : [])],
     reference: sale.referenceNo || null,
     tokenNo: sale.tokenNo ? String(sale.tokenNo) : null,
     orderType: sale.orderType ? sale.orderType.replace("_", " ") : null,
@@ -207,7 +208,7 @@ export async function toPrintDoc(session: Session, sale: Printable, as: PrintAs)
     interState,
     branch: sale.location?.name ?? null,
     preparedBy: sale.createdByName,
-    paymentStatus: as.noPayments ? null : due.gt(0.005) ? (D(sale.paidTotal).gt(0.005) ? "Partly paid" : "Unpaid") : "Paid",
+    paymentStatus: as.noPayments ? null : sale.status === "cancelled" ? "Cancelled" : due.gt(0.005) ? (D(sale.paidTotal).gt(0.005) ? "Partly paid" : "Unpaid") : "Paid",
     lines,
     totals: {
       itemCount: lines.length,
@@ -223,14 +224,16 @@ export async function toPrintDoc(session: Session, sale: Printable, as: PrintAs)
       roundOff: s2(D(sale.roundOff)), grand: s2(D(sale.grandTotal)), paid: s2(D(sale.paidTotal)), due: s2(Decimal.max(due, 0)),
     },
     taxSummary, hsnSummary,
-    payments: sale.payments.map((p) => ({ date: new Date(p.p.paidAt).toISOString(), method: p.method ?? "Payment", reference: p.p.referenceNo, amount: s2(D(p.amount)) })),
+    // a cancelled bill's payment and its refund cancel out: neither prints
+    payments: sale.status === "cancelled" ? [] : sale.payments.map((p) => ({ date: new Date(p.p.paidAt).toISOString(), method: p.method ?? "Payment", reference: p.p.referenceNo, amount: s2(D(p.amount)) })),
     words,
     wordsAr: ARABIC_WORDS_COUNTRIES.has(country.code) ? amountInWordsAr(sale.grandTotal, locale.currency) : null,
     notes: sale.notes || null,
     repairNote,
     marginNote: used?.hasMargin ? MARGIN_SCHEME_NOTE : null,
     irn,
-    qr: qrSvg && qrText ? { kind: zatcaText ? "zatca" : "irn", svg: qrSvg, text: qrText } : null,
+    // a cancelled bill is no tax invoice: no ZATCA / e-invoice QR on its copy
+    qr: sale.status !== "cancelled" && qrSvg && qrText ? { kind: zatcaText ? "zatca" : "irn", svg: qrSvg, text: qrText } : null,
     footer: typeof settings.footer === "string" ? settings.footer : null,
     source: { id: sale.id, locationId: sale.locationId ?? null, frozen: (sale.meta as Record<string, unknown> | null)?.print ?? null },
     flags: {

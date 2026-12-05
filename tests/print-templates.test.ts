@@ -151,6 +151,19 @@ describe("country templates", () => {
     const ind = html(createElement(TEMPLATES["t80.india"].Component, { doc: doc(IN, { kind: "pos_bill", totals: { ...doc(IN).totals, gst: { cgst: "7500.00", sgst: "7500.00", igst: "0.00" } } }), s: settingsOf("t80.india") }));
     for (const t of ["GSTIN: 29ABCDE1234F1Z5", "CGST", "SGST", "Tax Invoice"]) expect(ind).toContain(t);
   });
+  it("a cancelled bill: CANCELLED on the receipt (top and bottom, Arabic on the Saudi one) and the A4 stamp", () => {
+    const c = { kind: "pos_bill" as const, saudiKind: "simplified" as const, status: "cancelled" as const, qr: null, payments: [] };
+    const sa = html(createElement(TEMPLATES["t80.saudi"].Component, { doc: doc(SA, c), s: settingsOf("t80.saudi") }));
+    expect(sa.split("*** CANCELLED ***").length - 1).toBe(2);
+    expect(sa).toContain("ملغاة");
+    const std = html(createElement(T80Standard, { doc: doc(IN, { status: "cancelled" }), s: resolveSettings({}, null) }));
+    expect(std).toContain("*** CANCELLED ***");
+    expect(std).not.toContain("ملغاة");
+    const a4 = html(createElement(TEMPLATES["a4.saudi"].Component, { doc: doc(SA, { status: "cancelled", qr: null }), s: settingsOf("a4.saudi") }));
+    expect(a4).toContain("CANCELLED");
+    expect(a4).toContain("ملغاة");
+    expect(html(createElement(T80Standard, { doc: doc(IN), s: resolveSettings({}, null) }))).not.toContain("CANCELLED");
+  });
   it("t80.standard on 58 mm", () => {
     const s = resolveSettings({}, { style: { width: 58 } });
     expect(html(createElement(T80Standard, { doc: doc(IN), s }))).toContain("52mm");

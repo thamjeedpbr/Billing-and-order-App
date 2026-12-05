@@ -99,7 +99,7 @@ export const Label = ({ children }: { children: React.ReactNode }) => <div class
 
 export function CancelledStamp({ doc }: { doc: PrintDoc }) {
   if (doc.status !== "cancelled" && doc.status !== "draft") return null;
-  return <div className="pointer-events-none absolute inset-0 flex items-center justify-center"><span className="-rotate-[24deg] rounded-lg border-[6px] border-red-600/25 px-8 py-2 text-[72px] font-black tracking-widest text-red-600/20">{doc.status === "draft" ? "DRAFT" : "CANCELLED"}</span></div>;
+  return <div className="pointer-events-none absolute inset-0 flex items-center justify-center"><span className="-rotate-[24deg] rounded-lg border-[6px] border-red-600/25 px-8 py-2 text-[72px] font-black tracking-widest text-red-600/20">{doc.status === "draft" ? "DRAFT" : "CANCELLED"}{doc.status === "cancelled" && doc.tax.zatca && <span className="ar block text-center text-[56px]">ملغاة</span>}</span></div>;
 }
 
 /** True when the header is a letterhead image or the company's HTML: it runs across the page, the rest goes under it. */

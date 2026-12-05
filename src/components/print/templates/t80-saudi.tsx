@@ -77,7 +77,7 @@ export function T80Saudi({ doc, s, autoClose }: TemplateProps) {
       : r.label === "Tax" ? { en: rate != null ? `VAT ${rate}%` : "VAT", ar: rate != null ? `ضريبة القيمة المضافة ${rate}٪` : AR.totalVat }
         : { en: r.label, ar: r.ar ? AR[r.ar] : "" };
   return (
-    <ThermalSheet s={sq} autoClose={autoClose}>
+    <ThermalSheet s={sq} autoClose={autoClose} status={doc.status}>
       <style>{CSS}</style>
       <div className="sa80">
         <Sections s={s} order={T80_SAUDI_SECTIONS} required={T80_SAUDI_REQUIRED} parts={{
