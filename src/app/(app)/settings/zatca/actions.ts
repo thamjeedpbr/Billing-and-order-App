@@ -6,7 +6,7 @@ import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
 import { taxWords } from "@/lib/tax-system";
-import { saveShopZatcaAddress, zatcaOnboard, zatcaRenew, zatcaResign, zatcaRetry, zatcaSignMissing, zatcaSubmitOne } from "@/lib/services/zatca";
+import { saveShopZatcaAddress, zatcaOnboard, zatcaRenew, zatcaResign, zatcaResignTestBills, zatcaRetry, zatcaSignMissing, zatcaSubmitOne } from "@/lib/services/zatca";
 import { cleanBillFilter, listZatcaBills, zatcaChainCheck, billRowView } from "@/lib/services/zatca-monitor";
 import { requirePermission, type Session } from "@/lib/auth/session";
 import { cleanArchiveFilter, zatcaArchiveSummary } from "@/lib/services/zatca-archive";
@@ -89,6 +89,13 @@ export const zatcaSignMissingAction = action({
   schema: z.object({}),
   permission: "settings.business",
   run: async (_i, session) => { saudiOnly(session); const r = await zatcaSignMissing(session.business!.id, session.user.id); revalidatePath("/settings/zatca"); return r; },
+});
+
+/** Bills signed on a test device (sandbox / simulation) signed again on their shop's Production device (zatcaResignTestBills). */
+export const zatcaResignTestBillsAction = action({
+  schema: z.object({}),
+  permission: "settings.business",
+  run: async (_i, session) => { saudiOnly(session); const r = await zatcaResignTestBills(session.business!.id, session.user.id); revalidatePath("/settings/zatca"); return r; },
 });
 
 /** One shop's national address for ZATCA: it goes on that shop's unit (CSR) and invoices. Empty = the business address. */

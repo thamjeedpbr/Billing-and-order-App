@@ -5,7 +5,7 @@ import { getDb } from "@/lib/db/client";
 import { AppError } from "@/lib/errors";
 import { PAGE_SIZE } from "@/lib/list-params";
 import { FIRST_PIH } from "@/lib/zatca/ubl";
-import { CERT_WARN_DAYS, MISSING_SQL, zatcaSettings } from "./zatca";
+import { CERT_WARN_DAYS, MISSING_SQL, TEST_SIGNED_SQL, zatcaSettings } from "./zatca";
 
 /**
  * Settings › ZATCA › Monitor and Bills (docs/modules/tax-and-invoice-templates.md §ZATCA › Monitor): how many bills
@@ -105,6 +105,9 @@ export async function zatcaAlerts(businessId: number, settings: unknown, devices
   if (queue && live && (queue.stuck || queue.failed7)) out.push({ tone: "red", text: `The sending queue has ${[queue.stuck && `${queue.stuck} stuck`, queue.failed7 && `${queue.failed7} given up in the last 7 days`].filter(Boolean).join(" and ")} — use "Queue waiting and rejected bills again" or contact support.`, href: "/settings/zatca#queue", link: "Sending queue" });
   if (c!.b2b) out.push({ tone: "red", text: `${c!.b2b} B2B invoice${c!.b2b === 1 ? "" : "s"} not yet cleared — don't hand ${c!.b2b === 1 ? "it" : "them"} to the buyer until ZATCA clears ${c!.b2b === 1 ? "it" : "them"}.`, href: bills("b2b_waiting"), link: "Open" });
   if (miss?.n) out.push({ tone: "red", text: `${miss.n} bill${miss.n === 1 ? "" : "s"} made after a device was set up ${miss.n === 1 ? "is" : "are"} not signed.`, href: bills("not_signed"), link: "Sign them" });
+  // bills signed on a test device while the shop now signs on Production: not with the live ZATCA (zatcaResignTestBills)
+  const [ts] = await db.execute<{ n: number }>(sql`select count(*)::int as n from zatca_documents z join documents d on d.id = z.document_id where ${TEST_SIGNED_SQL(businessId)}`);
+  if (ts?.n) out.push({ tone: "red", text: `${ts.n} bill${ts.n === 1 ? " was" : "s were"} signed on a test device (sandbox / simulation) and ${ts.n === 1 ? "is" : "are"} not with the live ZATCA.`, href: "/settings/zatca?tab=devices#test-bills", link: "Sign again on Production" });
   for (const d of devices.filter((x) => x.status === "active" && x.certDays != null && x.certDays <= CERT_WARN_DAYS)) out.push({ tone: "red", text: `The certificate of ${d.common_name} (${d.shop ?? "whole business"}) ${d.certDays! < 0 ? "has run out" : `runs out in ${d.certDays} day${d.certDays === 1 ? "" : "s"}`}.`, href: "/settings/zatca?tab=devices", link: "Renew" });
   const z = zatcaSettings(settings);
   const active = devices.filter((d) => d.status === "active");

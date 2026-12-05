@@ -466,6 +466,68 @@ export async function zatcaResign(businessId: number, documentId: number, userId
   return { qr: signed.qr, ...(sent.result as { status?: string; http?: number }) };
 }
 
+/**
+ * Bills signed on a test device (developer sandbox / simulation) whose shop now signs on a Production device: ZATCA's
+ * live system never had them (aipos: "Delete testing invoices"). `z` = zatca_documents, `d` = its document. The signing
+ * unit is chosen as unitForShop does: the shop's own active unit, else the business-wide one.
+ */
+export const TEST_SIGNED_SQL = (businessId: number) => sql`
+  z.business_id = ${businessId}
+  and exists (select 1 from zatca_units tu where tu.id = z.unit_id and tu.env <> 'production')
+  and (select u.env from zatca_units u
+        where u.business_id = ${businessId} and u.status = 'active' and u.certificate is not null
+          and (u.location_id = d.location_id or u.location_id is null)
+        order by (u.location_id is null), u.id desc limit 1) = 'production'`;
+
+/** How many bills were signed on test devices: all of them, and those whose shop now has a Production device (Settings › ZATCA). */
+export async function zatcaTestSigned(businessId: number) {
+  const db = await getDb();
+  const [r] = await db.execute<{ total: number; ready: number }>(sql`
+    select count(*)::int as total, count(*) filter (where ${TEST_SIGNED_SQL(businessId)})::int as ready
+      from zatca_documents z join documents d on d.id = z.document_id
+     where z.business_id = ${businessId} and exists (select 1 from zatca_units tu where tu.id = z.unit_id and tu.env <> 'production')`);
+  return { total: r?.total ?? 0, ready: r?.ready ?? 0 };
+}
+
+/**
+ * "Sign again on Production": each bill signed on a test device is signed again, oldest first, on its shop's Production
+ * device (new UUID and counter in the live chain) and queued for ZATCA as usual. The test signature is kept in
+ * zatca_versions (the bill's history). A bill that can't be signed (missing buyer details, …) keeps its test signature
+ * and is counted as failed; the others go on.
+ */
+export async function zatcaResignTestBills(businessId: number, userId: number) {
+  const db = await getDb();
+  const rows = await db.execute<{ document_id: number }>(sql`
+    select z.document_id::int from zatca_documents z join documents d on d.id = z.document_id
+     where ${TEST_SIGNED_SQL(businessId)} order by d.created_at, d.id limit 200`);
+  let signed = 0; const failed: string[] = [];
+  for (const r of rows) {
+    try {
+      await db.transaction(async (t) => {
+        const tx = t as unknown as Tx;
+        const [z] = await tx.select({ z: s.zatcaDocuments, env: s.zatcaUnits.env }).from(s.zatcaDocuments).innerJoin(s.zatcaUnits, eq(s.zatcaUnits.id, s.zatcaDocuments.unitId))
+          .where(and(eq(s.zatcaDocuments.documentId, r.document_id), eq(s.zatcaDocuments.businessId, businessId))).for("update", { of: s.zatcaDocuments });
+        if (!z || z.env === "production") return;
+        const d = z.z;
+        await assertZatcaReady(tx, businessId, d.documentId);
+        await tx.insert(s.zatcaVersions).values({ businessId, documentId: d.documentId, unitId: d.unitId, kind: d.kind, docType: d.docType, uuid: d.uuid, icv: d.icv, pih: d.pih, hash: d.hash, xml: d.xml, status: d.status, http: d.http, errors: d.errors, warnings: d.warnings, signedAt: d.createdAt });
+        await tx.delete(s.zatcaDocuments).where(eq(s.zatcaDocuments.documentId, d.documentId));
+        await tx.execute(sql`delete from jobs where idempotency_key = ${`zatca:${d.documentId}`} and status in ('done', 'failed')`);
+        const out = await zatcaSignTx(tx, businessId, d.documentId, userId);
+        if (!out) throw new AppError("couldn't be signed — see the device's last problem");
+        const [after] = await tx.select({ env: s.zatcaUnits.env }).from(s.zatcaDocuments).innerJoin(s.zatcaUnits, eq(s.zatcaUnits.id, s.zatcaDocuments.unitId)).where(eq(s.zatcaDocuments.documentId, d.documentId));
+        if (after?.env !== "production") throw new AppError("its shop doesn't sign on a Production device");
+        await logEvent(tx, { businessId, userId, entity: "zatca", entityId: d.documentId, action: "resigned_production", changes: { testEnv: z.env, replacedIcv: d.icv, replacedUuid: d.uuid } });
+      });
+      signed++;
+    } catch (e) {
+      const [doc] = await db.select({ docNo: s.documents.docNo }).from(s.documents).where(eq(s.documents.id, r.document_id));
+      failed.push(`${doc?.docNo ?? r.document_id}: ${e instanceof AppError ? e.message : "couldn't be signed"}`);
+    }
+  }
+  return { signed, of: rows.length, failed };
+}
+
 /** A bill counts as "missing" once a unit that would sign it (its shop's, or the business-wide one) was active. */
 export const MISSING_SQL = (businessId: number) => sql`
   d.business_id = ${businessId} and d.type in ('sale', 'sale_return', 'advance') and d.status = 'final'
