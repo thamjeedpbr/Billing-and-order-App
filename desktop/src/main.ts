@@ -103,12 +103,26 @@ function createWindow() {
   watchAiPanel(main);
 }
 
-/** Web Serial for the scale (useScale.ts) on the app's own pages only; nothing else is granted. */
+/**
+ * On the app's own pages only: Web Serial for the scale (useScale.ts) and the camera for the Scan button
+ * (CameraScan.tsx) — video only, never the microphone. Nothing else is granted. Windows still needs Settings ›
+ * Privacy › Camera › "Let desktop apps access your camera"; macOS asks once (NSCameraUsageDescription).
+ */
 function permissions() {
   const s = session.defaultSession;
   const allowed = new Set(["serial", "clipboard-sanitized-write", "fullscreen"]);
-  s.setPermissionCheckHandler((_wc, permission, o) => allowed.has(permission) && isAppUrl(o));
-  s.setPermissionRequestHandler((wc, permission, cb) => cb(allowed.has(permission) && isAppUrl(wc.getURL())));
+  s.setPermissionCheckHandler((_wc, permission, o, details) => {
+    if (permission === "media") return details.mediaType === "video" && isAppUrl(o);
+    return allowed.has(permission) && isAppUrl(o);
+  });
+  s.setPermissionRequestHandler((wc, permission, cb, details) => {
+    const url = wc.getURL();
+    if (permission === "media") {
+      const types = "mediaTypes" in details ? details.mediaTypes ?? [] : [];
+      return cb(types.length > 0 && types.every((t) => t === "video") && isAppUrl(url));
+    }
+    cb(allowed.has(permission) && isAppUrl(url));
+  });
   s.setDevicePermissionHandler((d) => d.deviceType === "serial" && isAppUrl(d.origin));
   s.on("select-serial-port", (e, ports, _wc, cb) => {
     e.preventDefault();
