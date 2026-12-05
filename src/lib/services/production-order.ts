@@ -195,7 +195,8 @@ export async function planOrders(session: Session, planId: number): Promise<Orde
   if (!snap) return [];
   const variance = new Map((await planVariance(db, session, [planId])).map((v) => [v.key, v]));
   const sheets: OrderSheet[] = [];
-  for (const st of [...snap.steps].sort((a, b) => b.level - a.level || a.name.localeCompare(b.name))) {
+  const ordered = [...snap.steps].sort((a, b) => b.level - a.level || a.name.localeCompare(b.name));
+  for (const [i, st] of ordered.entries()) {
     const v = variance.get(st.key);
     const made = v?.productions.find((x) => x.status === "final") ?? v?.productions.find((x) => x.status === "draft");
     if (made) { const s = await productionOrder(session, made.id, db); if (s) { sheets.push(s); continue; } }
@@ -212,7 +213,7 @@ export async function planOrders(session: Session, planId: number): Promise<Orde
     const who = await forWhom(db, planId, st.key, D(st.quantity));
     const mixU = sameUnit(lines);
     sheets.push({
-      ref: `${p.plan_no} · ${st.kind === "semi" ? "make" : "step"}`, status: "planned", docId: null, planId, planNo: p.plan_no,
+      ref: `${p.plan_no} · step ${i + 1}`, status: "planned", docId: null, planId, planNo: p.plan_no,
       product: { name: st.name, code: codes.get(st.variationId) ?? "", unit: st.unit }, recipe: await recipeOf(db, bid, st.recipeId), multiplier: st.multiplier, batchNo: null,
       plannedDate: p.due_date ?? p.plan_date, startDate: null, completedAt: null, location: p.location,
       requiredQty: primary.quantity, producedQty: null, wastedQty: null, pack, lines,
