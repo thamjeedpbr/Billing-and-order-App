@@ -103,7 +103,7 @@ export function AspSettingsForm({ config, counts }: { config: AspConfig & { hasS
 
       <div className="flex flex-col gap-1">
         <Checkbox label="Send UAE B2B bills and credit notes to this ASP" checked={f.enabled} onChange={(e) => setF({ ...f, enabled: e.target.checked })} />
-        <Checkbox label="Send each one as soon as it is saved (otherwise use “Send to ASP” on the sale page)" checked={f.auto} onChange={(e) => setF({ ...f, auto: e.target.checked })} />
+        <Checkbox label="Send each one by itself, at the time set under “When bills are sent” (otherwise use “Send to ASP” on the sale page)" checked={f.auto} onChange={(e) => setF({ ...f, auto: e.target.checked })} />
       </div>
       {f.enabled && missing.length > 0 && <Alert tone="info">Still needed: {missing.join(", ")}.</Alert>}
       {test && <Alert tone={test.ok ? "success" : "error"}>{test.message}</Alert>}

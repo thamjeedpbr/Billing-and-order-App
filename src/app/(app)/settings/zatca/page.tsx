@@ -16,6 +16,8 @@ import { ZatcaMonitor } from "./ZatcaMonitor";
 import { ResignButton, SendNowButton, StatusPill, ZatcaBills } from "./ZatcaBills";
 import { zatcaBillsPage } from "./actions";
 import { ArchiveButton } from "./ArchiveDialog";
+import { SendScheduleCard } from "@/components/einv/SendScheduleCard";
+import { sendScheduleOf } from "@/lib/einv/send-schedule";
 import { zatcaDeadline, zatcaDeviceLinks, zatcaQueueHealth, zatcaTrend } from "@/lib/services/zatca-watch";
 
 const TABS = ["monitor", "bills", "devices", "seller"] as const;
@@ -72,7 +74,7 @@ async function Monitor({ businessId, settings, range, tz, label }: { businessId:
   const alerts = await zatcaAlerts(businessId, settings, devices, queue);
   return (
     <ZatcaMonitor alerts={alerts} stats={{ ...stats, ...deadline }} problems={problems} rangeLabel={label} allTime={!range.from && !range.to} trend={trend}
-      queue={{ ...queue, lastTick: iso(queue.lastTick) }}
+      queue={{ ...queue, lastTick: iso(queue.lastTick), nextAt: iso(queue.nextAt) }}
       devices={devices.map((d) => ({
         id: d.id, shop: d.shop, env: d.env, status: d.status, common_name: d.common_name, serial_number: d.serial_number, icv: d.icv, certExpiresAt: iso(d.cert_expires_at), certDays: d.certDays,
         in_range: d.in_range, waiting: d.waiting, rejected: d.rejected, warnings: d.warnings, last_doc_no: d.last_doc_no, lastBillAt: iso(d.last_bill_at), lastOkAt: iso(d.last_ok_at),
@@ -187,7 +189,7 @@ async function SetupTab({ session, section }: { session: Session; section: "devi
   const problemsFor: Record<string, string[]> = { "": sellerProblems(seller, z) };
   for (const l of view.shops) problemsFor[String(l.id)] = sellerProblems(seller, z, sellerAddressFor(z, l.address));
   return (
-    <ZatcaSettingsForm section={section} settings={z} problemsFor={problemsFor} vatNumber={b.taxNumber1 ?? ""} currency={b.currencyCode || "SAR"}
+    <ZatcaSettingsForm section={section} settings={z} aside={<SendScheduleCard kind="zatca" schedule={sendScheduleOf(b.settings, "zatca")} />} problemsFor={problemsFor} vatNumber={b.taxNumber1 ?? ""} currency={b.currencyCode || "SAR"}
       overview={{ units: view.units.map((u) => ({ ...u, certExpiresAt: iso(u.certExpiresAt) })), shops: view.shops }} />
   );
 }

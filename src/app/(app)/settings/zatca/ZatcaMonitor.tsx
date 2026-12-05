@@ -19,7 +19,7 @@ export type MonitorDevice = {
 };
 export type MonitorStats = { signed: number; reported: number; cleared: number; warning: number; pending: number; rejected: number; oldest_hours: number | null; notSigned: number; dueSoon: number; late: number };
 export type MonitorTrendDay = { day: string; accepted: number; warning: number; rejected: number; waiting: number; ms: number | null };
-export type MonitorQueue = { queued: number; oldestMinutes: number | null; stuck: number; failed7: number; lastTick: string | null; stale: boolean; agoMinutes: number | null };
+export type MonitorQueue = { queued: number; oldestMinutes: number | null; stuck: number; failed7: number; lastTick: string | null; stale: boolean; agoMinutes: number | null; scheduled: number; nextAt: string | null };
 export type MonitorAlert = { tone: "red" | "blue"; text: string; href?: string; link?: string };
 export type MonitorProblem = { code: string; message: string; bills: number; rejected: boolean; hint: string | null };
 
@@ -249,6 +249,8 @@ function QueueCard({ q, tz }: { q: MonitorQueue; tz: string }) {
         <div><dt className="text-[11.5px] text-ink-soft">Given up (7 days)</dt><dd className={q.failed7 ? "font-semibold text-stop" : ""}>{n(q.failed7)}</dd></div>
         <div><dt className="text-[11.5px] text-ink-soft">Background run</dt><dd className={q.stale ? "font-semibold text-stop" : ""}>last ran {when}</dd></div>
       </dl>
+      {/* docs/36 §7: B2C bills held for the business's send times — not late, not counted as waiting above */}
+      {q.scheduled > 0 && <div className="text-[12.5px]"><b>{n(q.scheduled)}</b> B2C bill{q.scheduled === 1 ? "" : "s"} waiting for the set send time — next at <b>{fmtDateTime(q.nextAt, tz)}</b>. <Link className="text-brand" href="/settings/zatca?tab=seller#send-times">Change the times</Link></div>}
     </Card>
   );
 }

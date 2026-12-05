@@ -146,3 +146,27 @@ Send now, CSV), certificate warning on the dashboard.
      (30 days), certificates ≤ 30 days, background run, given-up sends. Website only (Super admin is not in the desktop app).
 
 UI changes (Bills / Monitor / customer form / POS prompts) get a mock-up first, as before.
+
+## 7. Send times — straight away or at set times (asked 2026-12-05, built)
+
+Some shops want bills sent to ZATCA together at set times of the day (for example once at night) instead of one by one.
+Signing never needs the internet, so only the *sending* waits.
+
+- **Setting:** Settings › ZATCA › Seller details › *When bills are sent to ZATCA*: **Straight away** (default) or **At
+  set times of the day** (up to 6 times, shop time zone). Kept in `businesses.settings.zatca.sendSchedule`
+  (`{ mode, times }`), so it syncs to every PC and tablet. Logged (`zatca` / `send_schedule`). No migration, no new
+  permission (`settings.business`).
+- **Rule** (`lib/einv/send-schedule.ts` → `sendAt`): a **B2C** bill's `zatca_submit` job gets `run_after` = the next set
+  time, but **never more than 20 hours after the sale** (`LATEST_SEND_HOURS`) — ZATCA's limit is 24 h, 4 h are kept for
+  retries. **B2B** (standard, clearance) is always sent straight away: the buyer can't have it until it is cleared.
+- **Offline:** the job sits in the device's own database (each PC / tablet is its own EGS unit). A device that is off
+  or offline at the set time sends on its next cron run once it is back (desktop: every 5 min; Android: while the app
+  is open). Changing the schedule doesn't move bills already waiting.
+- **Send now** (Bills tab, device row, *Send again*) always sends straight away.
+- **Monitoring:** a bill only waiting for its time (job queued, never tried, `run_after` in the future —
+  `WAITING_FOR_ITS_TIME`) is not "waiting more than 12 hours" in the Monitor alert or the hourly watch email; once its
+  time has passed without a send it counts again. The Sending queue card shows "N B2C bills waiting for the set send
+  time — next at …". The 24-hour clock (h left / due within 6 h / late) is unchanged.
+- Tests: `tests/send-schedule.test.ts` (the rule, time zones, the 20 h cap), `tests/send-schedule-db.test.ts` (job held
+  until the time, no overdue alert while held, overdue once the time has passed).
+- Not yet: an Android background task (WorkManager) to send at the set time while the app is closed.

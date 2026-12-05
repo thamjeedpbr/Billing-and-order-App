@@ -66,6 +66,22 @@ class MainActivity : Activity() {
     private val ui = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("billing", Context.MODE_PRIVATE) }
 
+    /** This tablet's id + secret for shop PCs (docs/18 §7h): made once, kept in the app's own storage. */
+    private fun hubDeviceId(): String {
+        prefs.getString("hub_device", null)?.let { if (Regex("^[A-Za-z0-9]{16,40}\\.[A-Za-z0-9]{24,64}$").matches(it)) return it }
+        val abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        val rnd = java.security.SecureRandom()
+        val pick = { n: Int -> (1..n).map { abc[rnd.nextInt(abc.length)] }.joinToString("") }
+        val v = "${pick(20)}.${pick(32)}"
+        prefs.edit().putString("hub_device", v).apply()
+        return v
+    }
+
+    /** The name the shop PC lists this tablet under at first: the name set in Android's settings, else the model. */
+    private fun tabletName(): String =
+        (android.provider.Settings.Global.getString(contentResolver, "device_name")?.takeIf { it.isNotBlank() } ?: "${Build.MANUFACTURER} ${Build.MODEL}")
+            .replace(Regex("[^\\x20-\\x7e]"), "").take(40).ifBlank { "Tablet" }
+
     /** The origin of the page now showing — the bridge only answers the website / the shop PC in use. */
     @Volatile private var pageOrigin: String? = null
     /** The page now showing is one of the app's own (connect / offline screen) — only those may change the connection. */
@@ -105,7 +121,9 @@ class MainActivity : Activity() {
             domStorageEnabled = true
             mediaPlaybackRequiresUserGesture = false // the POS's tick / chime and the spoken total
             setSupportZoom(false)
-            userAgentString = "$userAgentString BillingOrdersTablet/${BuildConfig.VERSION_NAME}"
+            // the shop PC tells devices apart by this id (docs/18 §7h, Settings › Shop PC › Devices) — a WebView can't add a
+            // header to every request, but it sends its user agent on all of them
+            userAgentString = "$userAgentString BillingOrdersTablet/${BuildConfig.VERSION_NAME} BoDevice/${hubDeviceId()} BoName/${Uri.encode(tabletName())}"
         }
         web.addJavascriptInterface(Bridge(), "BillingAndroid")
         web.addJavascriptInterface(Connect(), "BillingConnect")

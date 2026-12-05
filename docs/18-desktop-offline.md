@@ -344,6 +344,41 @@ Where no rule can know what is right, nothing is changed silently: the case wait
 - **A bill made on another PC** (only the PC that made it may change it, §B3c). On the bill, **Cancel invoice** becomes "Ask PC S1 to cancel" (reason and what to do with the money, as for a normal cancel), and **Ask PC S1 to change it** takes a note of what should change. The request shows on every node; on the PC that made the bill someone **Cancels the bill** (the normal cancel runs there, as asked) or makes the change and marks it **Done** — or **Refuses**. The asker can **Withdraw**.
 - **Take over** (`sale.take_over`, dangerous): when that PC is lost, broken or off for long, the bill's ownership moves to this node (guard bypass `app.takeover`, owner column only; audit log), open requests close as taken over, and it is edited / cancelled here as usual. If the old PC was still billing offline and changes the bill before it hears of this, that change comes back as an edit to decide — it never overwrites.
 
+### 7h. Shop PC dashboard: health, devices, network (2026-12-05)
+On the shop PC (local or setup D, **Share on shop Wi-Fi** on): **Settings › Shop PC** (`/settings/shop-pc`, permission
+`settings.shop_pc`, desktop only; also **This PC › Shop PC dashboard…** in the app menu). Mock-up:
+`docs/mockups/shop-pc-dashboard.html`. Finding the shop PC is unchanged (§7d–7e: UDP "who's there?", the /24 scan, following a new address).
+- **Who a device is.** Each device brings an id + secret: the desktop app as a counter, or a website counter falling back to the
+  shop PC, sends `X-Bo-Device` (+ name, app version; `desktop/src/hub-device.ts`, kept encrypted in `hub-device.bin`); the
+  Android app puts `BoDevice/<id>.<secret> BoName/<name>` in its user agent (a WebView can't add a header to every request);
+  any other browser (TV, phone) gets the `bo_dev` cookie on its first visit (`src/lib/desktop/hub-id.ts`). The app ids
+  survive the shop PC moving to a new address; a browser's cookie belongs to the address, so a browser shows up as new then.
+- **The gate.** The Next proxy on a sharing shop PC checks every request from another address (`src/lib/desktop/hub-gate.ts`):
+  it asks `/api/hub/gate` (job secret; `gateDevice` in `src/lib/desktop/hub.ts`) and keeps each answer 5 s (2 s while
+  waiting / off), so a change reaches the device within seconds. The PC itself (loopback or its own address) is never
+  checked. The real address comes from `x-bo-peer`, stamped from the socket by the server's entry
+  (`scripts/desktop-entry.cjs`, copied to `desktop/server/app/entry.cjs`), which overwrites anything a device sends —
+  `x-forwarded-for` can't be trusted (Next only fills it when missing).
+- **Devices** (`hub_devices`, local to the shop PC — `LOCAL_TABLES`): a new device is **allowed automatically** (the default,
+  so existing shops keep working after the update) or **waits for approval** ("Ask me first"; `sync_meta` `hub.approval`).
+  A waiting / turned-off device sees `/hub-device` (code to match, reason, Check again, Change setup / Change connection)
+  for any page and a 403 for anything else; turning off also drops its `bo_session` cookie. The right id with the wrong
+  secret is refused as a copy. Owner actions (`services/hub.ts`): approve, refuse, turn off (reason), turn back on, rename,
+  remove. Turning off a browser only holds while "Ask me first" is on (otherwise clearing its cookies brings it back as new).
+- **Health:** CPU, memory, disk free, devices online (seen in 3 min), database size / connections, last backup, the PC's
+  and the app's uptime, last bill, cloud sync (last run, waiting, conflicts, **Sync now**); red notes only when action is
+  needed (sleep on, disk under 5 GB / 5 %, memory over 92 %, sync failing, conflicts, no backup in 2 days, a second shop PC,
+  devices waiting — `hubAlerts`, `src/lib/desktop/hub-checks.ts`). The shell posts `/api/hub/sample` every minute
+  (`hub_metrics`, kept 7 days); the chart shows 1 h / 24 h / 7 days. The page refreshes every 10 s.
+- **Network:** address + QR, and checks with the fix for each (`networkChecks`): sharing on, the port answering on each
+  Wi-Fi address (tried from the app server), firewall (Windows: a rule for the app on Private, **Fix it** adds one with
+  Windows' permission prompt; Mac: the application firewall), discovery answering, address from the router (DHCP → reserve
+  it, MAC to copy), Windows network type Private / Public, one shop PC on the Wi-Fi, guest Wi-Fi advice. The OS facts come
+  from the shell (`desktop/src/hub-probe.ts` → `<userData>/hub-status.json`, 15 s after start, every 5 min and on
+  **Check again**) — the app server can't run OS tools.
+- **Not done:** bills per device (bills don't record the device), requests per minute, "test from a device" (asking a
+  counter to call the shop PC) and per-device speed from the mock-up.
+
 ### 8. Logging in on a PC
 - Online: email + password, as today. The PC keeps a local session after that.
 - Offline: **username + PIN**. The PIN is stored only as a hash on the users table. It is set online (B / C) or on the hub (A), and synced. Permissions are the copy the node last synced.

@@ -2,7 +2,7 @@ import "server-only";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { CERT_WARN_DAYS, MISSING_SQL } from "./zatca";
-import { OVERDUE_HOURS, zatcaDevices, type Range } from "./zatca-monitor";
+import { OVERDUE_HOURS, WAITING_FOR_ITS_TIME, zatcaDevices, type Range } from "./zatca-monitor";
 
 /**
  * docs/36 Phase D — monitoring (mock-up docs/mockups/zatca-phase-d.html):
@@ -62,23 +62,27 @@ export async function zatcaDeviceLinks(businessId: number): Promise<Map<number, 
   return new Map(rows.map((r) => [r.unit_id, r]));
 }
 
-export type QueueHealth = { queued: number; oldestMinutes: number | null; stuck: number; failed7: number; lastTick: Date | null; stale: boolean; agoMinutes: number | null };
+export type QueueHealth = { queued: number; oldestMinutes: number | null; stuck: number; failed7: number; lastTick: Date | null; stale: boolean; agoMinutes: number | null;
+  /** waiting for the business's send time (Settings › ZATCA › When bills are sent), never tried yet */ scheduled: number; nextAt: Date | null };
 
 /** M5: the zatca_submit jobs and when the hourly background run last ran (its `zatca_watch` tick). */
 export async function zatcaQueueHealth(businessId: number): Promise<QueueHealth> {
   const db = await getDb();
-  const [q] = await db.execute<{ queued: number; oldest: number | null; stuck: number; failed7: number; tick: Date | null }>(sql`
+  const [q] = await db.execute<{ queued: number; oldest: number | null; stuck: number; failed7: number; tick: Date | null; scheduled: number; next_at: Date | string | null }>(sql`
     select count(*) filter (where j.status = 'queued')::int as queued,
            (extract(epoch from now() - min(j.run_after) filter (where j.status = 'queued' and j.run_after < now())) / 60)::float as oldest,
            count(*) filter (where j.status = 'running' and j.locked_at < now() - interval '10 minutes')::int as stuck,
            count(*) filter (where j.status = 'failed' and coalesce(j.finished_at, j.created_at) > now() - interval '7 days')::int as failed7,
-           (select max(t.created_at) from jobs t where t.kind = 'zatca_watch') as tick
+           (select max(t.created_at) from jobs t where t.kind = 'zatca_watch') as tick,
+           count(*) filter (where j.status = 'queued' and j.attempts = 0 and j.run_after > now())::int as scheduled,
+           min(j.run_after) filter (where j.status = 'queued' and j.attempts = 0 and j.run_after > now()) as next_at
       from jobs j where j.kind = 'zatca_submit' and j.business_id = ${businessId}`);
   const lastTick = q?.tick ? new Date(q.tick) : null;
   return {
     queued: q?.queued ?? 0, oldestMinutes: q?.oldest != null ? Math.max(0, Math.floor(q.oldest)) : null, stuck: q?.stuck ?? 0, failed7: q?.failed7 ?? 0,
     lastTick, stale: !lastTick || Date.now() - lastTick.getTime() > QUEUE_STALE_HOURS * 3_600_000,
     agoMinutes: lastTick ? Math.max(0, Math.round((Date.now() - lastTick.getTime()) / 60_000)) : null,
+    scheduled: q?.scheduled ?? 0, nextAt: q?.next_at ? new Date(q.next_at) : null,
   };
 }
 
@@ -98,7 +102,8 @@ export async function zatcaWatchItems(businessId: number, tz: string, now = new 
   for (const r of rejected) items.push({ key: `rejected:${r.document_id}:${r.uuid}`, severity: "red",
     text: `${r.doc_no ?? `Bill ${r.document_id}`} was rejected by ZATCA${r.msg ? ` (${r.msg.slice(0, 140)})` : ""}. It is not a valid tax invoice until billed again.` });
   const [c] = await db.execute<{ overdue: number; late: number; b2b: number }>(sql`
-    select count(*) filter (where z.kind = 'simplified' and z.status in ('pending', 'error') and z.created_at < now() - make_interval(hours => ${OVERDUE_HOURS}))::int as overdue,
+    select count(*) filter (where z.kind = 'simplified' and z.status in ('pending', 'error') and z.created_at < now() - make_interval(hours => ${OVERDUE_HOURS})
+             and not ${WAITING_FOR_ITS_TIME})::int as overdue,
            count(*) filter (where z.kind = 'simplified' and z.status in ('pending', 'error') and z.created_at < now() - make_interval(hours => ${REPORT_LIMIT_HOURS}))::int as late,
            count(*) filter (where z.kind = 'standard' and z.cleared_xml is null and z.status in ('pending', 'error') and z.created_at < now() - interval '1 hour')::int as b2b
       from zatca_documents z where z.business_id = ${businessId} and ${live}`);

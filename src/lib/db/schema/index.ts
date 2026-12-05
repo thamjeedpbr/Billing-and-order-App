@@ -27,3 +27,4 @@ export * from "./investments";
 export * from "./print";
 export * from "./scales";
 export * from "./einvoice";
+export * from "./hub";

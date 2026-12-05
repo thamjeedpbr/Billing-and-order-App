@@ -13,6 +13,7 @@ import { accountWithProvider, assignmentOf, connectorForAccount, einvRoute, note
 import { chargesNow, recordUsage } from "./uae-einv-charges";
 import { tenantById, withBusiness } from "@/lib/db/tenant";
 import type { Tx } from "./stock";
+import { sendAt, sendScheduleOf } from "@/lib/einv/send-schedule";
 
 /**
  * UAE: a final B2B bill / credit note goes as PINT AE XML to the business's Accredited Service Provider
@@ -34,7 +35,7 @@ export type AspMeta = {
 };
 export const aspMetaOf = (meta: unknown): AspMeta | null => ((meta as Record<string, unknown> | null)?.pintAe as AspMeta | undefined) ?? null;
 
-type Biz = { id?: number; countryId?: number | null; settings?: unknown } | null | undefined;
+type Biz = { id?: number; countryId?: number | null; settings?: unknown; timeZone?: string | null } | null | undefined;
 /** The business's own Settings set-up is complete and switched on (the "legacy" route). */
 export const legacyAspOn = (b: Biz) => {
   if (!b || !taxWords(b).uae) return false;
@@ -85,7 +86,9 @@ export async function queueAspTx(tx: Tx, business: Biz, documentId: number, opts
   if (m && ["sent", "delivered"].includes(m.status) && !opts.force) return false;
   const key = `asp:${documentId}`;
   await tx.execute(sql`delete from jobs where idempotency_key = ${key} and status in ('done', 'failed')`);
-  await tx.insert(s.jobs).values({ kind: ASP_JOB, class: "light", payload: { documentId }, businessId: business!.id!, priority: 2, maxAttempts: 10, idempotencyKey: key }).onConflictDoNothing();
+  // the business's send times (docs/37 §12.8) — not when someone pressed Send on the bill
+  const runAfter = opts.force ? null : sendAt(sendScheduleOf(business!.settings, "uae"), business!.timeZone);
+  await tx.insert(s.jobs).values({ kind: ASP_JOB, class: "light", payload: { documentId }, businessId: business!.id!, priority: 2, maxAttempts: 10, idempotencyKey: key, ...(runAfter ? { runAfter } : {}) }).onConflictDoNothing();
   await setMeta(tx, documentId, { ...(m ?? {}), status: "queued", at: new Date().toISOString() });
   return true;
 }

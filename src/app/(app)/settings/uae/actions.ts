@@ -10,6 +10,7 @@ import { seal } from "@/lib/db/secret-box";
 import { aspConfig, aspConfigProblems } from "@/lib/uae/asp";
 import { aspTest } from "@/lib/services/asp";
 import { saveCompanyProvider, testCompanyProvider } from "@/lib/services/uae-einv";
+import { saveSendSchedule, sendScheduleInput } from "@/lib/services/send-schedule";
 
 /** Settings › UAE VAT & e-invoicing (UAE only). */
 export const saveUaeSettingsAction = action({
@@ -110,4 +111,15 @@ export const testEinvProviderAction = action({
   schema: z.object({}),
   permission: "settings.business",
   run: async (_input, session) => testCompanyProvider(session.business),
+});
+
+/** When e-invoices go to the ASP: straight away, or at set times (docs/37 §12.8). "Send" on a bill always sends now. */
+export const saveUaeScheduleAction = action({
+  schema: sendScheduleInput, permission: "settings.business",
+  run: async (input, session) => {
+    if (!taxWords(session.business).uae) throw new AppError("These settings are for a business in the UAE (Settings › Business).");
+    const v = await saveSendSchedule(session.business!.id, session.user.id, "uae", input);
+    revalidatePath("/", "layout");
+    return v;
+  },
 });

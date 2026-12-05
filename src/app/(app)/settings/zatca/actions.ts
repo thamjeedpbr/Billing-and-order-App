@@ -10,6 +10,7 @@ import { saveShopZatcaAddress, zatcaOnboard, zatcaRenew, zatcaResign, zatcaRetry
 import { cleanBillFilter, listZatcaBills, zatcaChainCheck, billRowView } from "@/lib/services/zatca-monitor";
 import { requirePermission, type Session } from "@/lib/auth/session";
 import { cleanArchiveFilter, zatcaArchiveSummary } from "@/lib/services/zatca-archive";
+import { saveSendSchedule, sendScheduleInput } from "@/lib/services/send-schedule";
 
 /** Settings › ZATCA (Saudi Arabia only): seller details, Phase 2 on/off, onboarding, retry — services/zatca.ts. */
 function saudiOnly(session: Session) {
@@ -175,4 +176,15 @@ export const zatcaSendUnitAction = action({
 export const zatcaChainCheckAction = action({
   schema: unitId, permission: "settings.business",
   run: async ({ unitId }, session) => { saudiOnly(session); return zatcaChainCheck(session.business!.id, unitId); },
+});
+
+/** When B2C bills go to ZATCA: straight away, or at set times (docs/36 §7). B2B is always sent straight away. */
+export const saveZatcaScheduleAction = action({
+  schema: sendScheduleInput, permission: "settings.business",
+  run: async (input, session) => {
+    saudiOnly(session);
+    const v = await saveSendSchedule(session.business!.id, session.user.id, "zatca", input);
+    revalidatePath("/", "layout");
+    return v;
+  },
 });

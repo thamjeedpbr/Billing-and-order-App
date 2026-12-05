@@ -22,6 +22,17 @@ type DesktopBridge = {
   bluetooth?: BluetoothBridge;
   /** Windows / Mac app, newer versions: the AI chat panel beside the page (docs/26 › AI button, desktop/src/ai-panel.ts). */
   aiPanel?: AiPanelBridge;
+  /** Windows / Mac app, newer versions, on the shop PC itself: Settings › Shop PC (docs/18 §7h, desktop/src/hub-probe.ts). */
+  hub?: {
+    /** Run the PC checks again now (sleep, firewall, network, discovery); true once hub-status.json is rewritten. */
+    check: () => Promise<boolean>;
+    /** Windows: add the firewall rule that lets the Wi-Fi reach this app (Windows asks for permission). */
+    fixFirewall: () => Promise<{ ok: boolean; error?: string }>;
+    /** Sync with the website now. */
+    syncNow: () => Promise<boolean>;
+  };
+  /** Windows / Mac app, a counter the shop PC turned off: back to the welcome screen to choose another setup. */
+  changeSetup?: () => Promise<boolean>;
 };
 export type AiRect = { x: number; y: number; width: number; height: number };
 export type AiPanelBridge = {

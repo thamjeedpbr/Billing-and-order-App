@@ -39,6 +39,14 @@ contextBridge.exposeInMainWorld("desktop", {
   copy: (text: string) => ipcRenderer.invoke("desktop:copy", text) as Promise<boolean>,
   activate: (input: { method: "login"; email: string; password: string } | { method: "key"; key: string } | { method: "code"; code: string }) =>
     ipcRenderer.invoke("desktop:activate", input) as Promise<{ ok: boolean; error?: string; business?: string; nodeCode?: string }>,
+  /** Settings › Shop PC, on the shop PC itself (docs/18 §7h): run the PC checks again, add the firewall rule, sync now. */
+  hub: {
+    check: () => ipcRenderer.invoke("desktop:hub-check") as Promise<boolean>,
+    fixFirewall: () => ipcRenderer.invoke("desktop:hub-firewall") as Promise<{ ok: boolean; error?: string }>,
+    syncNow: () => ipcRenderer.invoke("desktop:hub-sync") as Promise<boolean>,
+  },
+  /** A counter the shop PC turned off: back to the welcome screen. */
+  changeSetup: () => ipcRenderer.invoke("desktop:change-setup") as Promise<boolean>,
   /** Print-agent screen only: the key that lets this PC print the website's kitchen tickets. */
   printAgent: (op: { op: "get" } | { op: "set"; key: string } | { op: "clear" }) => ipcRenderer.invoke("desktop:print-agent", op) as Promise<{ ok: boolean; error?: string; hasKey?: boolean; site?: string;
     status?: { state: string; message: string; printed: number; failed: number; lastAt: number | null } }>,

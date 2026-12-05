@@ -297,6 +297,10 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - encrypted files in the desktop Restore;
 - a real restore into a throw-away database (the Worker can't create one).
 
+## E-invoice send times (ZATCA + UAE), 2026-12-05 — docs/36 §7, docs/37 §12.8
+- Settings › ZATCA › Seller details and Settings › UAE: *When bills are sent* — straight away (default) or at set times of the day (up to 6, shop time zone), `settings.zatca|uae.sendSchedule`. The job's `run_after` is the next set time, capped at 20 h after the bill (ZATCA's 24 h B2C limit); ZATCA B2B and every manual Send go at once. Works offline: the job waits in the PC / tablet's own database and runs on its next cron after the time. Held bills don't raise the 12-hour alert; the Sending queue card shows them. No migration, no new permission.
+- Tests: `tests/send-schedule.test.ts`, `tests/send-schedule-db.test.ts` (throwaway database). Not yet: Android sending while the app is closed (WorkManager), a DB test for the held ASP job.
+
 ## ZATCA Phase D — monitoring, 2026-12-04 — docs/36 §6 Phase D, modules/tax-and-invoice-templates.md › Phase D
 - M1 hourly watch emails the owner once per ZATCA problem (`zatca_notices`, migration `0079_zatca_watch`) and the dashboard notice shows every red alert; M2 24-hour clock on waiting B2C bills and "Due within 6 h"; M3 bills-per-day chart with answer time; M4 per-device answered share and answer time; M5 sending queue card and "background run stopped" alert; M6 Super admin › ZATCA across every business. M7 was built in Phase A. No new permission. WhatsApp notices not built (needs a Meta template per business).
 - Tests: `tests/zatca-phase-d.test.ts`; full suite run. Browser-checked on a local database: Monitor (figures, chart, device column, queue card), Bills "h left", dashboard notice. Super admin › ZATCA is checked by the test only (Super admin is website-only; the local check runs as the desktop app). ZATCA plan (docs/36) done except L4 (needs the client's OTP) and D4 (on request).
@@ -518,3 +522,12 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Plan vs real life: a production from a plan links back to it. The edit form shows the planned qty per material and the planned production cost. The production page and the plan page show planned · actual · difference for output, wasted output, materials, production cost and cost per unit (`services/plan-variance.ts`). P&L agrees with Production profit once the production cost is an expense (`tests/plan-variance-pnl.test.ts`).
 - Desktop / tablet: plans sync like everything else; the plan's own JSON and step keys use uids so a plan approved on one node can be made on another (`tests/sync-planning.test.ts`). The desktop and Android builds must be rebuilt to carry migration 0085.
 - Not yet: planning board by day, capacity and lead times, holding raw-material batches.
+
+## Shop PC dashboard (desktop hub), 2026-12-05 — docs/18 §7h
+- Settings › Shop PC (desktop app only, permission `settings.shop_pc`; menu This PC › Shop PC dashboard…). Mock-up: docs/mockups/shop-pc-dashboard.html.
+- Health: CPU, memory, disk, app memory, database size and connections, uptimes, devices online, last bill; a chart for 1 h / 24 h / 7 days from one sample a minute (`hub_metrics`, kept 7 days); alerts (devices waiting, sleep on, disk low, memory high, cloud sync failing, no backup for 2 days, another shop PC on the Wi-Fi); cloud sync card with Sync now.
+- Devices: every counter PC, tablet and browser that used this PC, with who is signed in, address, app version and last seen. Approve / Refuse (when new devices must be approved), Turn off with a reason (signs it out and shows a "turned off" screen), Turn back on, Rename, Remove. Devices identify themselves with a secret id (desktop header, Android user agent, browser cookie); the shop PC keeps only its hash. The address comes from the socket (`x-bo-peer`, set by `desktop/server/app/entry.cjs`), never from `x-forwarded-for`.
+- Network: address with QR, checks with fixes (sharing, port reachable, Windows firewall with Fix it, discovery, changing address with Copy MAC, Public network, one shop PC, guest Wi-Fi), help for a counter that can't connect.
+- Tables `hub_devices`, `hub_metrics` (migration 0086) are local to each PC and never sync. The desktop and Android builds must be rebuilt to carry migration 0086 and the device id.
+- Tests: `tests/hub-dashboard.test.ts`.
+- Not yet: bills per device, requests per minute, test from a device, per-device speed.

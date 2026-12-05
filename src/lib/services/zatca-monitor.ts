@@ -19,6 +19,11 @@ export type BillTab = "all" | "waiting" | "accepted" | "warning" | "rejected" | 
 export const BILL_TABS: BillTab[] = ["all", "waiting", "accepted", "warning", "rejected", "b2b_waiting", "not_signed"];
 /** A simplified bill must reach ZATCA within 24 h of the sale; warn well before. */
 export const OVERDUE_HOURS = 12;
+/**
+ * A bill that is only waiting for the business's send time (docs/36 §7): its job is queued, not tried yet, and its
+ * time hasn't come. Not overdue — that time is never more than LATEST_SEND_HOURS after the sale. Needs `z` = zatca_documents.
+ */
+export const WAITING_FOR_ITS_TIME = sql`exists (select 1 from jobs w where w.idempotency_key = 'zatca:' || z.document_id and w.status = 'queued' and w.attempts = 0 and w.run_after > now())`;
 /** HTTP answers that mean the device can't talk to ZATCA (network, refused certificate, ZATCA down) — not a bad bill. */
 const LINK_DOWN = sql`(z.http is null or z.http = 0 or z.http in (401, 403, 429) or z.http >= 500)`;
 
@@ -86,7 +91,7 @@ export async function zatcaAlerts(businessId: number, settings: unknown, devices
   const out: ZatcaAlert[] = [];
   const [c] = await db.execute<{ rejected: number; overdue: number; b2b: number }>(sql`
     select count(*) filter (where z.status = 'rejected' and z.created_at > now() - interval '30 days')::int as rejected,
-           count(*) filter (where z.status in ('pending', 'error') and z.kind = 'simplified' and z.created_at < now() - make_interval(hours => ${OVERDUE_HOURS}))::int as overdue,
+           count(*) filter (where z.status in ('pending', 'error') and z.kind = 'simplified' and z.created_at < now() - make_interval(hours => ${OVERDUE_HOURS}) and not ${WAITING_FOR_ITS_TIME})::int as overdue,
            count(*) filter (where z.kind = 'standard' and z.cleared_xml is null and z.status in ('pending', 'error'))::int as b2b
       from zatca_documents z where z.business_id = ${businessId}`);
   const [miss] = await db.execute<{ n: number }>(sql`select count(*)::int as n from documents d where ${MISSING_SQL(businessId)}`);
