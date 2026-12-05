@@ -97,7 +97,9 @@ export async function toPrintDoc(session: Session, sale: Printable, as: PrintAs)
   // ---- QR: ZATCA (Saudi Arabia) or the IRP's signed QR (India e-invoice; a cancelled IRN no longer prints)
   // a signed bill prints what ZATCA has (services/zatca.ts zatcaPrintable): a B2B invoice only once cleared
   const z2 = taxDoc ? zatcaPrintable(signed[0]) : null;
-  const zatcaText = !taxDoc ? null : z2 ? z2.qr : (tw.zatca && b.taxNumber1 ? zatcaTlv({ seller: b.name, vatNumber: b.taxNumber1, time: new Date(sale.docDate), total: sale.grandTotal, vat: sale.taxAmount }) : null);
+  // Phase 1 QR: no Phase 2, a bill not signed yet, or a B2B bill still waiting for clearance
+  const phase1 = () => (tw.zatca && b.taxNumber1 ? zatcaTlv({ seller: b.name, vatNumber: b.taxNumber1, time: new Date(sale.docDate), total: sale.grandTotal, vat: sale.taxAmount }) : null);
+  const zatcaText = !taxDoc ? null : z2 ? (z2.qr ?? (z2.phase1 ? phase1() : null)) : phase1();
   const einv = tw.india && taxDoc ? einvoiceMetaOf(sale.meta) : null;
   const irn = einv?.status === "generated" && einv.irn ? { irn: einv.irn, ackNo: einv.ackNo ?? null, ackDate: einv.ackDate ?? null, ewbNo: einv.ewbNo ?? null, ewbValidTill: einv.ewbValidTill ?? null } : null;
   const qrText = zatcaText ?? (irn ? einv!.signedQr ?? null : null);

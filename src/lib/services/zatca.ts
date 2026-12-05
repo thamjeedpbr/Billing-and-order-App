@@ -365,15 +365,18 @@ export async function zatcaSignTx(tx: Tx, businessId: number, documentId: number
 /**
  * What a signed bill prints (docs/modules/tax-and-invoice-templates.md §ZATCA › Printing): a simplified invoice its own
  * QR straight away; a standard (B2B) invoice is valid only once ZATCA has cleared it, so it prints ZATCA's QR from the
- * cleared XML and, until then, no QR and a line saying it is not yet a tax invoice.
+ * cleared XML and, until then, the Phase 1 QR (`phase1`: the caller builds it) and a line saying it awaits clearance.
+ * A rejected one prints no QR.
  */
-export function zatcaPrintable(z: { kind: string; qr: string; clearedXml: string | null; status: string } | null | undefined): { qr: string | null; pending: string | null } | null {
+export function zatcaPrintable(z: { kind: string; qr: string; clearedXml: string | null; status: string } | null | undefined): { qr: string | null; pending: string | null; phase1?: true } | null {
   if (!z) return null;
   if (z.kind !== "standard") return { qr: z.qr, pending: null };
   if (z.clearedXml) return { qr: qrOfXml(z.clearedXml) ?? z.qr, pending: null };
   // clearance switched off by ZATCA (303): the standard invoice was reported, and its own QR is the valid one
   if (z.status === "reported" || z.status === "warning") return { qr: z.qr, pending: null };
-  return { qr: null, pending: z.status === "rejected" ? "Rejected by ZATCA — not a valid tax invoice" : "Awaiting ZATCA clearance — not yet a valid tax invoice" };
+  if (z.status === "rejected") return { qr: null, pending: "Rejected by ZATCA — not a valid tax invoice" };
+  // waiting for clearance (offline, queued): the Phase 1 QR prints until ZATCA's QR replaces it (asked 2026-12-05)
+  return { qr: null, pending: "Awaiting ZATCA clearance — Phase 1 QR until cleared", phase1: true };
 }
 
 /** A bill ZATCA already has can't be changed or cancelled — it is corrected with a credit note (a return). */

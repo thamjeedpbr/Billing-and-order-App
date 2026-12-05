@@ -1,18 +1,19 @@
 import { app, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, session, shell, type MenuItemConstructorOptions, type WebContents } from "electron";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { autoUpdater } from "electron-updater";
 import { loadConfig, saveConfig, type DesktopConfig, type ShopPc } from "./config";
 import { loadSecrets, type Secrets } from "./secrets";
-import { killPostgres, startPostgres, stopPostgres } from "./postgres";
-import { bootDatabase, bootDirectDatabase, freePort, startServer, stopServer, killServer, onServerCrash } from "./server";
+import { killPostgres, pgBin, startPostgres, stopPostgres } from "./postgres";
+import { bootDatabase, bootDirectDatabase, freePort, serverDir, startServer, stopServer, killServer, onServerCrash } from "./server";
 import { backupNow, defaultBackupDir, restoreFrom } from "./backup";
 import { listen, type Live } from "./realtime";
 import { agentStatus, clearAgentKey, collectOnce, KEY_FORMAT, readAgentKey, runLocalPrinting, saveAgentKey, startAgent } from "./print-agent";
 import { checkHost, cleanHosts, findHosts, hostOrigin, startFallback, type Fallback } from "./fallback";
 import { listBluetooth, writeBluetooth } from "./bluetooth";
 import { answerDiscovery, HUB_PORTS, lanAddresses, portFree } from "./lan-scan";
-import { checkNow, startUpdates, updateState } from "./updates";
+import { checkNow, closeUpdateWindow, startUpdates, updateState } from "./updates";
 import { aiPanel, hideAll as hideAiPanel, watchWindow as watchAiPanel, type AiOp } from "./ai-panel";
 import { sendDeviceId } from "./hub-device";
 import { fixFirewall, probeHub } from "./hub-probe";
@@ -44,7 +45,7 @@ const timers: NodeJS.Timeout[] = [];
 const STATIC = (f: string) => path.join(__dirname, "..", "static", f);
 const isOfflinePage = (url: string) => url.split("?")[0] === pathToFileURL(STATIC("offline.html")).href;
 const pcLabel = (h: { name: string; address: string; port: number }) => (h.name ? `${h.name} (${h.address})` : h.address) + (h.port !== 3017 ? `:${h.port}` : "");
-const isStaticPage = (url: string) => ["offline.html", "welcome.html", "starting.html", "activate.html", "print-agent.html"].some((f) => url.split("?")[0] === pathToFileURL(STATIC(f)).href);
+const isStaticPage = (url: string) => ["offline.html", "welcome.html", "starting.html", "activate.html", "print-agent.html", "update.html"].some((f) => url.split("?")[0] === pathToFileURL(STATIC(f)).href);
 // development only: run the local app without activating (never in an installed build)
 const noLicence = () => !app.isPackaged && process.env.DESKTOP_NO_LICENCE === "1";
 const isAppUrl = (url: string) => {
@@ -301,7 +302,29 @@ const load = (p: Promise<void>) => p.catch((err: unknown) => {
   throw err;
 });
 
+/**
+ * The files an install needs, one of which is missing while the installer is still writing them: the app opened in the
+ * middle of an update found no migrations ("Can't find meta/_journal.json") and a database with no time zones.
+ */
+function installMissing(): string | null {
+  if (!app.isPackaged) return null;
+  const need = [path.join(serverDir(), "boot.cjs"), path.join(serverDir(), "drizzle", "meta", "_journal.json"), path.join(serverDir(), "app", "server.js"),
+    path.join(path.dirname(pgBin("postgres")), "..", "share", "timezone"), pgBin("postgres")];
+  return need.find((f) => !existsSync(f)) ?? null;
+}
+
+/** Opened while an update installs: wait for it (up to 3 minutes) instead of starting from half-replaced files. */
+async function waitForInstall() {
+  for (let i = 0; i < 36 && installMissing(); i++) {
+    await load(main!.loadFile(STATIC("starting.html"), { query: { step: "An update is being installed…", detail: "The app starts when it is finished — usually within a minute." } }));
+    await new Promise((r) => setTimeout(r, 5_000));
+  }
+  const missing = installMissing();
+  if (missing) throw new Error(`This install is missing files (${missing}) — an update stopped half-way. Download the app again from the download page and install it over this one; the data on this PC stays.`);
+}
+
 async function startLocal() {
+  await waitForInstall();
   secrets ??= loadSecrets();
   directHost = null;
   // setup D (docs/24 §2): this PC works straight on the business's own database — nothing kept on this PC
@@ -715,14 +738,26 @@ async function buildMenu() {
       { label: `Version ${app.getVersion()}`, enabled: false },
       { label: "Open logs folder", click: () => void shell.openPath(path.join(app.getPath("userData"), "logs")) },
       ...(u.state === "ready" ? [{ label: `Restart to install version ${u.version}`, click: () => restartToUpdate() }] : []),
-      { label: u.state === "downloading" ? `Downloading version ${u.version}…` : "Check for updates", enabled: app.isPackaged, click: () => checkNow() },
+      { label: u.state === "downloading" ? `Downloading version ${u.version} — ${u.percent}%…` : "Check for updates", enabled: app.isPackaged, click: () => checkNow() },
     ] },
   ]));
 }
 
-/** Update ready (updates.ts): close cleanly — database first — then let the installer run. */
+/**
+ * Update ready (updates.ts): close cleanly — database first — then let the installer run. The window says what is
+ * happening until the app closes; the installer then shows its own progress and opens the app again (installer.nsh).
+ */
 let installing = false;
-function restartToUpdate() { installing = true; app.quit(); }
+function restartToUpdate() {
+  if (installing) return;
+  installing = true;
+  closeUpdateWindow();
+  const u = updateState();
+  const version = u.state === "ready" ? ` version ${u.version}` : " the update";
+  void main?.loadFile(STATIC("starting.html"), { query: { step: `Installing${version}…`, detail: "The app closes, the installer shows its progress, and the app opens again by itself in about a minute. Please don't open it in the meantime." } });
+  // let the screen show before the database stops
+  setTimeout(() => app.quit(), 800);
+}
 
 // One copy at a time: a second launch brings the open window forward (two copies would fight over the database).
 // development: DESKTOP_PROFILE=<name> runs with a separate data folder (its own database, licence and settings)
@@ -755,7 +790,8 @@ else {
     ipc();
     restartAgent();
     await start();
-    startUpdates({ window: () => main, changed: () => void buildMenu(), restart: restartToUpdate, downloadPage: `${config.appUrl.replace(/\/+$/, "")}/download` });
+    startUpdates({ window: () => main, changed: () => void buildMenu(), restart: restartToUpdate, downloadPage: `${config.appUrl.replace(/\/+$/, "")}/download`,
+      page: STATIC("update.html"), webPreferences });
     app.on("activate", () => { if (!main) { createWindow(); if (origin) void main!.loadURL(origin); } });
   });
   // the database is shut down cleanly before the app exits
@@ -767,8 +803,9 @@ else {
     void shutdown().finally(() => {
       clearTimeout(stuck);
       if (!installing) return app.exit(0);
-      // the database is down: now the installer may replace the app (it starts it again when done)
-      autoUpdater.quitAndInstall(true, true);
+      // the database is down: now the installer may replace the app. Not silent: its window shows the progress, and it
+      // starts the app again when done (build/installer.nsh)
+      autoUpdater.quitAndInstall(false, true);
       setTimeout(() => app.exit(0), 15_000);
     });
   });

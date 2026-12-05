@@ -268,6 +268,13 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
           res.applied++;
           progress = true;
         } catch (e) {
+          // a permission the website has and this app's version doesn't know yet (a module added since): the grant waits
+          // in the inbox and lands after this PC updates (boot seeds the new keys) — not dropped as a conflict
+          if (c.t === "role_permissions" && (e as { code?: string })?.code === "23503") {
+            res.waiting++;
+            await tx`insert into sync_inbox (tbl, uid, from_node, row) values (${c.t}, ${c.u}, ${c.from}, ${JSON.stringify(c.r)}::text::jsonb) on conflict (tbl, uid) do update set row = excluded.row, from_node = excluded.from_node, received_at = now()`;
+            continue;
+          }
           await conflict(c, e instanceof Error ? e.message : String(e));
         }
       }

@@ -146,6 +146,24 @@
         "3011"
       ],
       "port": 3011
+    },
+    {
+      "name": "arabic-local",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "APP_RUNTIME=desktop",
+        "APP_SECRET=arabic-local-7c2e9a41",
+        "DATABASE_URL=postgres://postgres@127.0.0.1:55491/billing_test",
+        "DATABASE_DIRECT_URL=postgres://postgres@127.0.0.1:55491/billing_test",
+        "NEXT_DIST_DIR=.next-arabic",
+        "pnpm",
+        "exec",
+        "next",
+        "dev",
+        "-p",
+        "3012"
+      ],
+      "port": 3012
     }
   ]
 }

@@ -197,6 +197,45 @@ then **D-core** (the old D1 runtime items: remote `getDb()` pool, LISTEN/NOTIFY 
 series, schema gate — ~4–5 days) ships plain D; then DO3–DO5 add D+. A business can move D → D+ (each PC downloads
 a copy, gets its series) or D+ → D (every PC fully synced first, then local copies retired).
 
+### 2.6 D+ hub-only first (owner, 2026-12-05)
+
+**Decision:** build D+ for **one data-holding PC per shop** (the hub) first. Counters, tablets and phones in the shop
+use the hub over the Wi-Fi. "Every PC keeps a copy" comes later, if a customer needs it.
+
+**What the code shows (2026-12-05):** a D business is already a tenant of our website (`tenant_databases.kind =
+cloud`); the website and the PCs share that one database. The sync engine runs against any business database:
+`syncPull` / `syncPush` (`services/sync.ts`) open it with `withBusiness`, and every tenant database is node `W`
+(`migrate.ts` → `ensureWebNode`). So **a hub that syncs through our website already lands in the business's own
+database**. Setup B, for a business in its own database, is D+ hub. The only thing missing is the PC talking to the
+database *directly*, which matters only if our website is down.
+
+So D+ hub is done in two stages:
+
+**Stage 1 — D+ hub through the website (~3–4 days).** Reuses B's sync unchanged.
+| Piece | Change |
+|---|---|
+| Setup key | `direct_offline` = "D+ · Own database + offline hub" in `SETUPS`, plan checkbox, company Setup box, Settings › Business card |
+| Own database only | `setCompanySetup` and activation refuse D+ unless the business is in its own database (`kind = cloud`) |
+| Which PC does what | new `devices.mode` (`direct` / `hub`), chosen at activation and in Super admin › business › Devices; the licence carries it. A `hub` PC never gets the direct login (`directDatabase` returns null for it), so it starts its local database, not `startDirect`. This also closes "a saved Setup D login always wins" (docs/17). |
+| Sync gate | `deviceForSync` and the desktop's `startSync` accept `direct_offline` like `hub_sync` |
+| One hub per shop | a second `hub` PC for the same location is refused at activation (the rule B describes but nothing enforces yet) |
+| Bill numbers | the hub has its own series (`S1`…), as in B. Plain-D PCs and the website keep the shared series |
+| Web billing for the hub's shop | as B: the website refuses stock-moving bills for that shop while its hub is online |
+| Tests | a hub on a business in its own database: offline bills, push on reconnect, pull of website edits |
+
+**Stage 2 — direct transport, no website in the path (~1½–2 weeks, only if wanted).** `DirectTransport` beside the HTTP
+`call` in `runSync`: pull / push / `sync_peers` against the business database over the PC's login. It also needs:
+- a local licence gate in place of `deviceForSync`;
+- a `LISTEN/NOTIFY` ping in place of Supabase Realtime;
+- a remote schema-version gate;
+- a check for a remote that went back in time (`logPosition` behind the stored cursor);
+- first sign-in by the remote's `password_hash`.
+
+DO4's "online-only edits" (§2.5) isn't needed: the website still edits users, roles and settings in the shared
+database.
+
+**Order:** Stage 1, try it on a real shop, then decide on Stage 2.
+
 ---
 
 ## 3. Android offline

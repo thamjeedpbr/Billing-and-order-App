@@ -61,3 +61,41 @@
   Pop $0
   Sleep 1000
 !macroend
+
+; Updates run with the installer's own window (updates.ts: quitAndInstall not silent), so the shop sees a progress bar
+; instead of nothing for a minute — a PC that showed nothing got the app opened again mid-install, from half-replaced
+; files. On an update: keep the install mode of the current install (no "for all users / only for me" question), and
+; at the end open the app by itself instead of waiting on the Finish page. A first install keeps the normal pages.
+!macro customInstallMode
+  ${if} ${isUpdated}
+    ${if} $installMode == "all"
+      StrCpy $isForceMachineInstall "1"
+    ${else}
+      StrCpy $isForceCurrentInstall "1"
+    ${endif}
+  ${endif}
+!macroend
+
+!macro customFinishPage
+  Function StartApp
+    ${if} ${isUpdated}
+      StrCpy $1 "--updated"
+    ${else}
+      StrCpy $1 ""
+    ${endif}
+    ${StdUtils.ExecShellAsUser} $0 "$launchLink" "open" "$1"
+  FunctionEnd
+
+  Function billingFinishPre
+    ${if} ${isUpdated}
+      HideWindow
+      Call StartApp
+      Abort
+    ${endif}
+  FunctionEnd
+
+  !define MUI_PAGE_CUSTOMFUNCTION_PRE billingFinishPre
+  !define MUI_FINISHPAGE_RUN
+  !define MUI_FINISHPAGE_RUN_FUNCTION "StartApp"
+  !insertmacro MUI_PAGE_FINISH
+!macroend

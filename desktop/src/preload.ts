@@ -45,6 +45,12 @@ contextBridge.exposeInMainWorld("desktop", {
     fixFirewall: () => ipcRenderer.invoke("desktop:hub-firewall") as Promise<{ ok: boolean; error?: string }>,
     syncNow: () => ipcRenderer.invoke("desktop:hub-sync") as Promise<boolean>,
   },
+  /** The update window only (static/update.html): the download / install state as it changes, and its buttons. */
+  onUpdateState: (fn: (s: unknown) => void) => {
+    ipcRenderer.on("desktop:update-state", (_e, s) => fn(s));
+    void ipcRenderer.invoke("desktop:update", "get").then((s) => { if (s) fn(s); });
+  },
+  updateAction: (what: "restart" | "later" | "hide") => ipcRenderer.invoke("desktop:update", what) as Promise<unknown>,
   /** Settings › Sync on this PC (docs/18 §7i): run a sync now. */
   sync: {
     now: () => ipcRenderer.invoke("desktop:sync-now") as Promise<boolean>,

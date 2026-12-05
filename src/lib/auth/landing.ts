@@ -3,9 +3,11 @@ import { can, type Session } from "./session";
 import { getDb } from "@/lib/db/client";
 import { sql } from "drizzle-orm";
 import { NAV_GROUPS, type NavItem } from "@/components/shell/nav";
+import { taxWords } from "@/lib/tax-system";
 
 /** May this user open a menu item: its permission (`a|b` = any of them; `x.*` = any key of that module) and its `also` permission. */
-export function canOpen(s: Session, i: Pick<NavItem, "perm" | "also">): boolean {
+export function canOpen(s: Session, i: Pick<NavItem, "perm" | "also" | "country">): boolean {
+  if (i.country && taxWords(s.business).country !== i.country) return false;
   const one = (p: string) => p.endsWith(".*") ? [...s.permissions].some((k) => k.startsWith(p.slice(0, -1)) && can(s, k)) : can(s, p);
   const ok = i.perm.split("|").some(one);
   return ok && (!i.also || can(s, i.also));
