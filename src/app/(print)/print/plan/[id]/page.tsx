@@ -4,6 +4,10 @@ import { getPlan } from "@/lib/services/planning";
 import { fmtDate, qty } from "@/lib/format";
 import { printShell } from "@/lib/print/shell";
 import { PrintShell } from "@/components/print/templates/shell";
+import { heading } from "@/components/print/blocks/common";
+import type { PrintDoc } from "@/lib/print/doc";
+import { planOrders } from "@/lib/services/production-order";
+import { ProductionOrderSheet } from "@/components/manufacturing/ProductionOrderSheet";
 
 const q = (v: string | null | undefined) => qty(Number(v ?? 0));
 
@@ -11,12 +15,28 @@ const q = (v: string | null | undefined) => qty(Number(v ?? 0));
  * Production plan floor sheet (modules/production-planning.md §Screens E): the steps in order with what each takes,
  * boxes to write what was really used and made. No prices — it goes to the floor. Auto-prints.
  */
-export default async function PlanPrint({ params }: { params: Promise<{ id: string }> }) {
+export default async function PlanPrint({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ as?: string }> }) {
   const session = await requireSession();
   if (!can(session, "mfg_planning.view")) throw new ForbiddenError("mfg_planning.view");
   const p = await getPlan(Number((await params).id), session);
   if (!p) notFound();
   const shell = await printShell(session, { kind: "goods_received", paper: "a4", locationId: p.location_id });
+  // ?as=orders — a Production order sheet for every step (made steps print their production's figures)
+  if ((await searchParams).as === "orders") {
+    const sheets = await planOrders(session, p.id);
+    const ar = !!heading(shell.head as PrintDoc, shell.s).ar;
+    return (
+      <PrintShell head={shell.head} s={shell.s} paper="a4" footer={false} title={{ en: "Production order", ar: ar ? "أمر تصنيع" : null }}
+        meta={[["Plan no.", <span key="n" className="font-mono">{p.plan_no}</span>], ["Steps", String(sheets.length)]]}>
+        {sheets.length === 0 && <p>This plan has no worked-out steps yet — approve it first.</p>}
+        {sheets.map((o, i) => (
+          <div key={i} style={i ? { breakBefore: "page", paddingTop: 8 } : undefined}>
+            {i > 0 && <div className="mb-2 flex justify-between border-b-2 border-[var(--accent)] pb-1 font-bold"><span>Production order{ar && " · أمر تصنيع"}</span><span className="font-mono">{o.ref}</span></div>}
+            <ProductionOrderSheet o={o} sym={shell.head.locale.symbol} ar={ar} tz={session.business!.timeZone} />
+          </div>))}
+      </PrintShell>
+    );
+  }
   const steps = [...p.steps].sort((a, b) => b.level - a.level || a.name.localeCompare(b.name));
   return (
     <PrintShell head={shell.head} s={shell.s} paper="a4" footer={false} title={{ en: "Production plan" }}

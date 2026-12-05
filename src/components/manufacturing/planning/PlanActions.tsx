@@ -26,7 +26,8 @@ export function PlanActions({ id, status, shortCount, open: hasOpenSteps, hasDra
     {live && can.convert && can.buy && shortCount > 0 && <Button variant="secondary" disabled={pending} onClick={() => setBuy(true)}>Buy shortages ({shortCount})</Button>}
     {status === "approved" && can.approve && <Button variant="ghost" disabled={pending} onClick={() => run(() => reopenPlan({ id }), "Plan back to draft")}>Reopen</Button>}
     {live && can.approve && <Button variant="ghost" disabled={pending} onClick={() => run(() => refreshPlan({ id }), "Numbers worked out again")}>Refresh numbers</Button>}
-    <LinkButton href={`/print/plan/${id}`} target="_blank" variant="ghost">Print</LinkButton>
+    <LinkButton href={`/print/plan/${id}`} target="_blank" variant="ghost">Print floor sheet</LinkButton>
+    {status !== "draft" && <LinkButton href={`/print/plan/${id}?as=orders`} target="_blank" variant="ghost">Print production orders</LinkButton>}
     {status === "in_production" && can.cancel && <Button variant="ghost" disabled={pending} onClick={() => setAsk("close")}>Close plan</Button>}
     {status !== "done" && status !== "cancelled" && status !== "draft" && can.cancel && <Button variant="ghost" className="!text-red-700" disabled={pending} onClick={() => setAsk("cancel")}>Cancel plan</Button>}
     {status === "draft" && can.delete && <Button variant="ghost" className="!text-red-700" disabled={pending} onClick={() => setAsk("delete")}>Delete</Button>}

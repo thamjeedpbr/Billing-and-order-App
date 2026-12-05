@@ -13,6 +13,7 @@ import { createPurchase } from "../src/lib/services/purchases";
 import { saveProduction, saveRecipe } from "../src/lib/services/manufacturing";
 import { closePlan, getPlan, makeFromPlan, savePlan } from "../src/lib/services/planning";
 import { planVariance, productionPlan } from "../src/lib/services/plan-variance";
+import { productionOrder, planOrders } from "../src/lib/services/production-order";
 import { productProductionCosting } from "../src/lib/services/product-costing";
 import { profitLoss } from "../src/lib/services/accounts-reports";
 import { PRODUCTION_COSTING_REPORTS } from "../src/lib/services/reports/production-costing";
@@ -95,6 +96,13 @@ run("plan vs real life, and P&L", () => {
         expect(num(before.step!.planned.materialCost)).toBeCloseTo(2000, 2);
         expect(num(before.step!.planned.productionCost)).toBeCloseTo(50, 2);
         expect(before.step!.actual).toBeNull();
+        // the printed Production order of the draft: the plan's figures, nothing used yet
+        const draftSheet = (await productionOrder(session, docId))!;
+        expect(draftSheet.status).toBe("draft");
+        expect(draftSheet.planNo).toBeTruthy();
+        expect([num(draftSheet.requiredQty), num(draftSheet.lines[0]!.plannedQty), draftSheet.lines[0]!.actualQty]).toEqual([12, 20, null]);
+        expect(num(draftSheet.cost!.total.planned)).toBeCloseTo(2050, 2);
+        expect(draftSheet.forStock).toBe(true);
 
         // real life: 22 copra used, 12 expected but 1 spilt → 11 made, labour ₹80 entered now as an expense
         ok(await saveProduction({ id: docId, status: "final", locationId: L, docDate: today, recipeId: rOil.id, batchMultiplier: 2, productionCostType: "fixed", productionCost: 80, recordCostExpense: true,
@@ -124,6 +132,17 @@ run("plan vs real life, and P&L", () => {
         ok(await closePlan({ id: plan.id }));
         p = (await getPlan(plan.id, session))!;
         expect(p.status).toBe("done");
+
+        // the printed sheet after finalising: planned and actual side by side
+        const sheet = (await productionOrder(session, docId))!;
+        expect(sheet.status).toBe("final");
+        const cl = sheet.lines.find((l) => l.name === "V-copra")!;
+        expect([num(cl.plannedQty), num(cl.actualQty), num(cl.actualCost)]).toEqual([20, 22, 2200]);
+        expect([num(sheet.producedQty), num(sheet.wastedQty), num(sheet.cost!.labour.actual), num(sheet.cost!.total.actual)]).toEqual([11, 1, 80, 2280]);
+        expect(num(sheet.cost!.perUnit.actual)).toBeCloseTo(2280 / 11, 3);
+        expect(sheet.mixing).toEqual({ unit: expect.any(String), planned: "20", actual: "22" });
+        const sheets = await planOrders(session, plan.id);
+        expect(sheets.map((x) => x.docId)).toEqual([docId]);
 
         // P&L after making: stock rose by the ₹80 production cost, the ₹80 expense took it straight back
         const afterMake = await since();
