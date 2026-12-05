@@ -130,6 +130,12 @@ export function PageHeader({ title, subtitle, actions, tabs, badge, desc }: { ti
             <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1"><h1 className="text-[22px] font-semibold tracking-tight text-ink">{title}</h1>{badge}</div>
             {desc && <p className="mt-0.5 max-w-[80ch] text-[13px] text-ink-soft max-sm:hidden">{desc}</p>}
           </div>
+        ) : tabs && subtitle ? (
+          // With tabs beside it the line is short: the subtitle goes under the title instead of squeezing the tabs.
+          <div className="min-w-0 @min-[62rem]:max-w-[50%]">
+            <div className="flex min-w-0 items-baseline gap-2"><SectionBack /><h1 className="shrink-0 text-[22px] font-semibold tracking-tight text-ink">{title}</h1>{badge}</div>
+            <p className="mt-0.5 text-[13px] leading-snug text-ink-soft max-sm:hidden">{subtitle}</p>
+          </div>
         ) : (
           <div className="flex min-w-0 items-baseline gap-2"><SectionBack /><h1 className="shrink-0 text-[22px] font-semibold tracking-tight text-ink">{title}</h1>{badge}{subtitle && <span className="min-w-0 truncate text-[13px] text-ink-soft">{subtitle}</span>}</div>
         )}
