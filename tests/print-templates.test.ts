@@ -111,6 +111,9 @@ describe("country templates", () => {
     expect(h).toContain("Walk-in customer");
     expect(h).not.toContain("الهاتف");
     expect(h).toContain("ZATCA e-invoice QR");
+    // VAT and its rate in one column
+    expect(h).toContain("15,000.00 (15%)");
+    expect(h).not.toContain("VAT %");
   });
   it("a4.saudi: the QR can't be switched off (ZATCA lock)", () => {
     const s = resolveSettings(TEMPLATES["a4.saudi"].defaults, { qr: { kind: "none" } }, TEMPLATES["a4.saudi"].locks);

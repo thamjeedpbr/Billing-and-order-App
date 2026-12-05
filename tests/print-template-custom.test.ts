@@ -122,7 +122,7 @@ describe("templates use it", () => {
     const h = render("a4.saudi", { layout: { hidden: ["qr", "party", "header"], hiddenColumns: ["tax", "taxable"] } }, doc(SA));
     expect(h).toContain("data-qr");
     expect(h).toContain("CUST-TAX-1");
-    expect(h).toContain("VAT %");
+    expect(h).toContain("VAT (rate)");
     expect(h).not.toContain("Deira, Dubai</div>");
   });
 
