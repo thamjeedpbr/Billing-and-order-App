@@ -1,7 +1,8 @@
 /**
  * `a4.saudi` — Saudi Arabia, boxed and bilingual (docs/33 §2): ZATCA tax / simplified invoice, credit and debit note.
- * Every field sits in a box with its English label, the value and its Arabic label; seller and buyer side by side
- * with VAT no., CR no. and national address; bilingual column headings; the QR box bottom-left.
+ * Standard header (English name and address, logo, Arabic name with the VAT and CR no.); every field in a box with
+ * its English label, the value and its Arabic label; seller and buyer side by side (the buyer's empty rows left off);
+ * bilingual column headings; the QR box bottom-left.
  * Locked for ZATCA (templates/index.ts): the buyer's VAT no., the QR, Arabic.
  */
 import type { PrintDoc } from "@/lib/print/doc";
@@ -80,19 +81,25 @@ export function A4Saudi(p: TemplateProps) {
               <img src={s.header.letterheadUrl} alt="" className="block max-h-[38mm] w-full object-contain" />
             )
           ) : (
-            <header className="grid grid-cols-[1fr_auto_1fr] items-center gap-4 border-b-2 border-[var(--accent)] pb-3">
+            // the standard header: English name, address and contact left, logo in the middle, Arabic name and the
+            // VAT / CR no. right — filled in from Business profile and Settings › ZATCA
+            <header className="grid grid-cols-[1fr_auto_1fr] items-start gap-4 border-b-2 border-[var(--accent)] pb-3">
               <div>
-                <div className="text-[1.6em] font-bold leading-tight">{n.en}</div>
+                <div className="text-[1.5em] font-bold leading-tight">{n.en}</div>
                 {sl.branch && <F s={s} k="seller.branch"><div className="font-medium">{sl.branch}</div></F>}
+                {sl.address && <F s={s} k="seller.address"><div className="muted" dir="auto" style={{ textAlign: "left" }}>{sl.address}</div></F>}
                 {s.header.lines.length > 0 && <F s={s} k="seller.lines">{s.header.lines.map((l, i) => <div key={i} className="muted">{l}</div>)}</F>}
                 {(sl.phone || sl.email) && <F s={s} k="seller.contact"><div className="muted">{[sl.phone, sl.email].filter(Boolean).join(" · ")}</div></F>}
               </div>
               {logo ? (
                 // eslint-disable-next-line @next/next/no-img-element -- print page: the logo is on any host
-                <img src={logo} alt="" className="h-16 w-16 object-contain" />
+                <img src={logo} alt="" className="h-20 w-20 object-contain" />
               ) : <div />}
               <div className="ar text-right">
-                <div className="text-[1.6em] font-bold leading-tight">{n.ar || n.en}</div>
+                {/* no Arabic name set: the English one is already on the left, not printed twice */}
+                {n.ar && <div className="text-[1.5em] font-bold leading-tight">{n.ar}</div>}
+                <div className="mt-1"><span className="muted">{AR.vat}: </span><span className="font-mono font-semibold" dir="ltr">{sl.taxNumber || "—"}</span></div>
+                {(sl.crn || sl.otherId) && <F s={s} k="seller.crNo"><div><span className="muted">{AR.crn}: </span><span className="font-mono font-semibold" dir="ltr">{sl.crn || sl.otherId}</span></div></F>}
               </div>
             </header>
           ),
@@ -123,12 +130,13 @@ export function A4Saudi(p: TemplateProps) {
                 ["CR no.", AR.crn, sl.crn || sl.otherId, true, "seller.crNo"],
                 ["Address", AR.address, sl.address],
               ]} />
-              <PartyBox s={s} title={doc.partyRole === "Bill to" ? "Buyer" : doc.partyRole} ar={AR.buyer} rows={[
+              {/* a row with nothing to say is left off (walk-in, no phone…); a standard (B2B) invoice keeps the buyer's VAT no. */}
+              <PartyBox s={s} title={doc.partyRole === "Bill to" ? "Buyer" : doc.partyRole} ar={AR.buyer} rows={([
                 ["Name", AR.name, c ? [c.name, c.company].filter(Boolean).join(" · ") : "Walk-in customer · عميل نقدي"],
                 ["VAT no.", AR.vat, c?.taxNumber, true],
                 ["Phone", AR.phone, c?.phone, false, "party.phone"],
                 ["Address", AR.address, c?.address, false, "party.address"],
-              ]} />
+              ] as Array<[string, string, string | null | undefined, boolean?, string?]>).filter(([en, , v]) => !!v || (en === "VAT no." && doc.saudiKind === "standard"))} />
             </div>
           ),
 
@@ -157,10 +165,11 @@ export function A4Saudi(p: TemplateProps) {
           ),
 
           qr: qr ? (
-            <div className="keep pt-2">
+            <div className="keep flex items-end gap-3 pt-2">
               <div className="box inline-block p-1.5">
                 <div className="[&>svg]:h-full [&>svg]:w-full" style={{ width: `${QR_MM[s.qr.size]}mm`, height: `${QR_MM[s.qr.size]}mm` }} dangerouslySetInnerHTML={{ __html: qr.svg }} />
               </div>
+              {qr.kind === "zatca" && <div className="muted max-w-[50mm] text-[0.85em] leading-tight">ZATCA e-invoice QR<div className="ar">رمز الفاتورة الإلكترونية</div></div>}
             </div>
           ) : null,
 

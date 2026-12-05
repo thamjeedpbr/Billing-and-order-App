@@ -49,7 +49,7 @@ Already in place and kept: `lib/zatca/qr.ts` (Phase 1 TLV), `services/zatca.ts` 
 | `a4.india` | India · GST tax invoice | A4 | GSTIN + state code, place of supply, HSN/SAC, CGST+SGST or IGST, HSN summary, IRN/ack, copy label (original / duplicate / triplicate), UPI or e-invoice QR |
 | `a4.minimal` | Minimal · letterhead | A4 | letterhead image; quotation, delivery note, payment receipt, agreements |
 | `t80.standard` | Standard 80 mm (also 58 mm) | 80 / 58 mm | every thermal print |
-| `t80.saudi` | Saudi 80 mm · boxed | 80 mm | simplified invoice / credit note, bilingual boxes, large QR |
+| `t80.saudi` | Saudi 80 mm · bilingual | 80 mm | simplified invoice / credit note: standard header (logo, Arabic + English name, national address on one line), VAT and CR no. as EN · number · AR rows, heading in a black band, bill details as rows (cashier; customer, with a phone row only when the bill has one), bilingual item table, total excl. VAT + VAT 15% + boxed total incl. VAT, large QR with its caption, bilingual thank-you (2026-12-05) |
 | `t80.india` | India GST 80 mm | 80 mm | HSN per line, CGST/SGST summary, UPI QR, "Bill of supply" switch |
 | `t80.kitchen` | Kitchen 80 mm | 80 mm | KOT (today's `renderKot`, restyled) |
 

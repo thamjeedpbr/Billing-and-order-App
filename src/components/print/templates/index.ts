@@ -42,7 +42,7 @@ export const TEMPLATES = {
   "a4.saudi": {
     name: "Saudi · boxed bilingual", description: "ZATCA tax and simplified invoice, credit and debit note; every field boxed in English and Arabic.", paper: "a4", country: "SA",
     kinds: [...SALES_TAX, "quotation"],
-    defaults: { style: { language: "bilingual" }, totals: { words: "both" }, party: { nationalAddress: true }, layout: { join: ["totals"], stack: ["notes"] } },
+    defaults: { style: { language: "bilingual" }, totals: { words: "both" }, party: { nationalAddress: true }, qr: { size: "large" }, layout: { join: ["totals"], stack: ["notes"] } },
     locks: [
       { key: "party.showTaxNo", value: true, reason: "ZATCA: a tax invoice shows the buyer's VAT number" },
       { key: "header.showTaxNo", value: true, reason: "ZATCA: the seller's VAT number is on every invoice" },
@@ -74,8 +74,8 @@ export const TEMPLATES = {
   "a4.minimal": { name: "Minimal · letterhead", description: "Your letterhead and light lines, for quotations, delivery notes and receipts.", paper: "a4", kinds: COMMERCIAL_KINDS, defaults: { columns: { taxPerLine: false }, totals: { taxSummary: false }, layout: BOTTOM_LAYOUT }, locks: [], sections: A4_MINIMAL_SECTIONS, Component: A4Minimal },
   "t80.standard": { name: "Standard 80 / 58 mm", description: "The counter bill; QR bottom-centre. Pick 58 mm under Style.", paper: "thermal", kinds: COMMERCIAL_KINDS, defaults: { style: { font: "mono" } }, locks: [], sections: T80_STANDARD_SECTIONS, Component: T80Standard },
   "t80.saudi": {
-    name: "Saudi 80 mm · boxed", description: "Simplified tax invoice / credit note, bilingual boxes, large QR.", paper: "thermal", country: "SA",
-    kinds: SALES_TAX, defaults: { style: { language: "bilingual", font: "mono" } }, sections: T80_SAUDI_SECTIONS, required: T80_SAUDI_REQUIRED,
+    name: "Saudi 80 mm · bilingual", description: "Simplified tax invoice / credit note: standard header with VAT and CR no., English and Arabic rows, boxed total, large QR.", paper: "thermal", country: "SA",
+    kinds: SALES_TAX, defaults: { style: { language: "bilingual", font: "sans" } }, sections: T80_SAUDI_SECTIONS, required: T80_SAUDI_REQUIRED,
     locks: [{ key: "qr.kind", value: "auto", reason: "ZATCA: the QR is required on every simplified invoice" }],
     Component: T80Saudi,
   },

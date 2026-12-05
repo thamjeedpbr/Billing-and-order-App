@@ -104,6 +104,14 @@ describe("country templates", () => {
     expect(h).toContain("Simplified Tax Invoice");
     expect(h).toContain("فاتورة ضريبية مبسطة");
   });
+  it("a4.saudi: header with the VAT no., no Arabic name printed twice, walk-in buyer without empty rows", () => {
+    const h = html(createElement(TEMPLATES["a4.saudi"].Component, { doc: doc(SA, { saudiKind: "simplified", customer: null }), s: settingsOf("a4.saudi") }));
+    // the header once (no Arabic name set, so not repeated on the right) and the seller box
+    expect(h.split(">Shop<").length - 1).toBe(2);
+    expect(h).toContain("Walk-in customer");
+    expect(h).not.toContain("الهاتف");
+    expect(h).toContain("ZATCA e-invoice QR");
+  });
   it("a4.saudi: the QR can't be switched off (ZATCA lock)", () => {
     const s = resolveSettings(TEMPLATES["a4.saudi"].defaults, { qr: { kind: "none" } }, TEMPLATES["a4.saudi"].locks);
     expect(s.qr.kind).toBe("auto");
@@ -131,7 +139,12 @@ describe("country templates", () => {
   });
   it("t80.saudi: boxed bilingual with the QR; t80.india: GSTIN and CGST / SGST", () => {
     const sa = html(createElement(TEMPLATES["t80.saudi"].Component, { doc: doc(SA, { kind: "pos_bill", saudiKind: "simplified" }), s: settingsOf("t80.saudi") }));
-    for (const t of ["Simplified Tax Invoice", "فاتورة ضريبية مبسطة", "الرقم الضريبي", "data-qr"]) expect(sa).toContain(t);
+    for (const t of ["Simplified Tax Invoice", "فاتورة ضريبية مبسطة", "الرقم الضريبي", "data-qr", "Total excl. VAT", "VAT 15%", "Total incl. VAT", "Cashier", "Asha", "Thank you for your visit"]) expect(sa).toContain(t);
+    // no phone on the bill: no phone row; "Items total" equals the grand total, so it is left off
+    expect(sa).not.toContain("الجوال");
+    expect(sa).not.toContain("Items total");
+    const withPhone = html(createElement(TEMPLATES["t80.saudi"].Component, { doc: doc(SA, { kind: "pos_bill", saudiKind: "simplified", customer: { name: "Acme", phone: "+966 50 000 0000" } }), s: settingsOf("t80.saudi") }));
+    for (const t of ["الجوال", "+966 50 000 0000"]) expect(withPhone).toContain(t);
     const ind = html(createElement(TEMPLATES["t80.india"].Component, { doc: doc(IN, { kind: "pos_bill", totals: { ...doc(IN).totals, gst: { cgst: "7500.00", sgst: "7500.00", igst: "0.00" } } }), s: settingsOf("t80.india") }));
     for (const t of ["GSTIN: 29ABCDE1234F1Z5", "CGST", "SGST", "Tax Invoice"]) expect(ind).toContain(t);
   });
