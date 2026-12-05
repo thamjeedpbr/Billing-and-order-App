@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import Decimal from "decimal.js";
 import * as s from "@/lib/db/schema";
@@ -180,9 +180,19 @@ export async function createPurchaseReturnTx(tx: Tx, session: Session, input: z.
   const share = new Decimal(doc.subtotal).gt(0) ? new Decimal(doc.discountAmount).div(doc.subtotal) : new Decimal(0);
   const totals = computeTotals(computed, { discountType: "fixed", discountValue: share.mul(computed.reduce((a, l) => a.plus(l.lineTotal), new Decimal(0))).toDecimalPlaces(2).toString(), discountReducesTax: taxDiscountFactor(doc, lines).lt(0.99995) });
   const ret = await insertDocument(tx, session, { type: "purchase_return", status: "final", docType: "purchase_return", header: { locationId: doc.locationId, contactId: doc.contactId, parentId: doc.id, docDate: at, referenceNo: input.referenceNo, notes: input.notes, finalisedAt: at }, lines: computed, totals });
+  // a non-stock line (custom / service item) was billed but never entered stock (receivePurchaseTx): nothing to take out
+  const managed = new Set((await tx.select({ id: s.products.id }).from(s.products)
+    .where(and(inArray(s.products.id, [...new Set(stockOps.map((o) => o.line.productId))]), eq(s.products.manageStock, true)))).map((p) => p.id));
   for (const [i, op] of stockOps.entries()) {
+    if (!managed.has(op.line.productId)) {
+      await tx.update(s.documentLines).set({ sourceLineId: op.line.id }).where(eq(s.documentLines.id, ret.lineIds[i]!));
+      await tx.update(s.documentLines).set({ quantityReturned: sql`${s.documentLines.quantityReturned} + ${op.qty.toString()}` }).where(eq(s.documentLines.id, op.line.id));
+      continue;
+    }
     // A line received in parts has one layer per receipt — the return may draw on all of them.
     const layers = await tx.select({ id: s.stockLayers.id }).from(s.stockLayers).where(and(eq(s.stockLayers.sourceLineId, op.line.id), eq(s.stockLayers.businessId, bid))).orderBy(s.stockLayers.id);
+    // a stock line whose batches are gone (never a plain FIFO pick from other purchases' batches)
+    if (!layers.length) throw new AppError(`Line ${op.line.lineNo}: no batch from this purchase is left to return`, undefined, "STOCK");
     const layer = layers.length === 1 ? layers[0] : undefined;
     await tx.update(s.documentLines).set({ sourceLineId: op.line.id, layerId: layer?.id ?? null }).where(eq(s.documentLines.id, ret.lineIds[i]!));
     await issueStock(tx, { businessId: bid, locationId: doc.locationId!, variationId: op.line.variationId, productId: op.line.productId, type: "purchase_return", qty: op.qty.toString(), layerIds: layers.map((l) => l.id), documentId: ret.id, documentLineId: ret.lineIds[i]!, movedAt: at, createdBy: session.user.id, serials: op.serials });

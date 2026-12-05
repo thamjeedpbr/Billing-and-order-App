@@ -149,7 +149,9 @@ export const changePurchaseStatus = action({
       }
       if (to === "cancelled" && new Decimal(doc.paidTotal).gt(0)) throw new AppError("Remove the payments before cancelling");
       // the first receipt moved doc_date to the receipt date (receivePurchaseTx); undoing it puts the order date back
-      const { orderedOn, ...meta } = doc.meta as { orderedOn?: string } & Record<string, unknown>;
+      // meta as rebillPurchase left it (its money held back from a short receipt may have come back onto the bill)
+      const [fresh] = await tx.select({ meta: s.documents.meta }).from(s.documents).where(eq(s.documents.id, id));
+      const { orderedOn, ...meta } = (fresh?.meta ?? doc.meta) as { orderedOn?: string } & Record<string, unknown>;
       await tx.update(s.documents).set({ status: to, finalisedAt: null, cancelledAt: to === "cancelled" ? new Date() : null, cancelledReason: reason, meta: { ...meta, receipts: [] }, updatedAt: new Date(),
         ...(orderedOn ? { docDate: new Date(orderedOn) } : {}) }).where(eq(s.documents.id, id));
       await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "purchase", entityId: id, action: to === "cancelled" ? "cancelled" : "reverted_to_ordered", changes: { reason } });
@@ -231,8 +233,11 @@ export const deletePayment = action({
   run: async ({ paymentId, reason }, session) => {
     const db = await getDb(); const bid = session.business!.id;
     return db.transaction(async (tx) => {
-      const p = await tx.query.payments.findFirst({ where: and(eq(s.payments.id, paymentId), eq(s.payments.businessId, bid), isNull(s.payments.deletedAt)) });
+      // row locks: two removes of the same payment, or a remove racing a new payment on the bill, run one after the other
+      const [p] = await tx.select().from(s.payments).where(and(eq(s.payments.id, paymentId), eq(s.payments.businessId, bid), isNull(s.payments.deletedAt))).for("update");
       if (!p) throw new AppError("Payment not found");
+      await tx.select({ id: s.documents.id }).from(s.documents)
+        .where(sql`${s.documents.id} in (select document_id from payment_allocations where payment_id = ${paymentId})`).orderBy(s.documents.id).for("update");
       await assertOpenPeriod(tx, bid, p.paidAt);
       // a payment entered on a receipt / payment voucher (Money window, Pay supplier) is undone with its voucher, which
       // keeps the voucher's total and number honest
@@ -250,8 +255,13 @@ export const deletePayment = action({
       // the supplier's advance again — the payment itself (and the cash / bank book) stays.
       const fromWallet: number[] = [];
       for (const a of allocs) if ((await walletPaymentIds(tx, a.documentId)).has(paymentId)) fromWallet.push(a.documentId);
+      // money a short receipt held back from a bill (purchase-post.ts settleOverpayment) is no longer that bill's to take back
+      await tx.execute(sql`update documents set meta = jsonb_set(meta, '{heldBack}', coalesce((select jsonb_agg(e) from jsonb_array_elements(meta->'heldBack') e where (e->>'paymentId')::bigint <> ${paymentId}), '[]'::jsonb))
+        where business_id = ${bid} and type = 'purchase' and meta->'heldBack' @> ${JSON.stringify([{ paymentId }])}::jsonb`);
       const usedHere = (await tx.select({ n: sql<string>`coalesce(sum(amount), 0)` }).from(s.paymentAllocations).where(eq(s.paymentAllocations.paymentId, paymentId)))[0]?.n ?? "0";
-      if (fromWallet.length || new Decimal(p.amount).minus(p.openingAmount).minus(usedHere).gt(0.004)) {
+      // Part of it settled the supplier's opening balance: only the purchase part comes off (to the wallet) — deleting
+      // the payment would silently make the opening balance owed again.
+      if (fromWallet.length || new Decimal(p.openingAmount).gt(0.004) || new Decimal(p.amount).minus(p.openingAmount).minus(usedHere).gt(0.004)) {
         await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.paymentId, paymentId));
         for (const d of fromWallet) await tx.execute(sql`update documents set meta = jsonb_set(meta, '{walletPaid}', coalesce((select jsonb_agg(e) from jsonb_array_elements(meta->'walletPaid') e where (e->>'paymentId')::bigint <> ${paymentId}), '[]'::jsonb)) where id = ${d}`);
         for (const a of allocs) { await refreshPaid(tx, a.documentId); revalidatePath(`/purchases/${a.documentId}`); }

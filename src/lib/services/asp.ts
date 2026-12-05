@@ -111,8 +111,13 @@ export async function aspSendJob(job: JobRow, f: typeof fetch = fetch): Promise<
   const documentId = Number((job.payload as { documentId?: number } | null)?.documentId);
   const attempts = Number(raw.attempts ?? 1), max = Number(raw.maxAttempts ?? raw.max_attempts ?? 10);
   const db = (await getDb()) as unknown as Tx;
-  const [d] = await db.select({ businessId: s.documents.businessId, meta: s.documents.meta }).from(s.documents).where(eq(s.documents.id, documentId));
+  const [d] = await db.select({ businessId: s.documents.businessId, meta: s.documents.meta, status: s.documents.status }).from(s.documents).where(eq(s.documents.id, documentId));
   if (!d) return { done: true, result: { skipped: "no bill" } };
+  // cancelled (or edited into a revision) while it waited for its send time: never sent — the bill reads "not sent", not rejected
+  if (d.status !== "final") {
+    await db.update(s.documents).set({ meta: sql`${s.documents.meta} - 'pintAe'`, updatedAt: new Date() }).where(eq(s.documents.id, documentId));
+    return { done: true, result: { skipped: d.status } };
+  }
   const m = aspMetaOf(d.meta);
   if (m && ["sent", "delivered"].includes(m.status)) return { done: true, result: { skipped: m.status } };
   const [b] = await db.select().from(s.businesses).where(eq(s.businesses.id, d.businessId));
