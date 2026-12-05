@@ -28,7 +28,10 @@ const today = () => new Date().toISOString().slice(0, 10);
  * Production order editor. Pick a recipe (lines pre-filled and scaled by the batch multiplier) or leave it empty and
  * add inputs/outputs directly (ad-hoc production — repacking, cutting, one-off batches).
  */
-export function ProductionForm({ opts, initial, preset }: { opts: Opts; initial?: Prod | null; preset?: RecipeLines | null }) {
+/** A draft made from a production plan: the step's planned figures, shown beside what is typed (modules/production-planning.md §Plan vs real life). */
+export type FromPlan = { planId: number; planNo: string; name: string; unit: string; qty: string; productionCost: string | null; materials: Record<number, string> };
+
+export function ProductionForm({ opts, initial, preset, fromPlan }: { opts: Opts; initial?: Prod | null; preset?: RecipeLines | null; fromPlan?: FromPlan | null }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [err, setErr] = useState<{ message: string; fieldErrors?: Record<string, string[]> } | null>(null);
@@ -130,7 +133,7 @@ export function ProductionForm({ opts, initial, preset }: { opts: Opts; initial?
             </Field>
             {recipeId && <Field label="Batch multiplier" hint="2 = twice the recipe quantities"><Input value={mult} onChange={(e) => { setMult(e.target.value); const m = Number(e.target.value); if (m > 0) rescale(m); }} inputMode="decimal" className="text-right font-semibold" /></Field>}
             <div className="grid grid-cols-[1fr_110px] gap-2">
-              <Field label="Production cost"><Input value={pc} onChange={(e) => setPc(e.target.value)} inputMode="decimal" className="text-right" /></Field>
+              <Field label="Production cost" hint={fromPlan?.productionCost != null ? `Plan: ${num2(fromPlan.productionCost)} in all — type what it really cost` : undefined}><Input value={pc} onChange={(e) => setPc(e.target.value)} inputMode="decimal" className="text-right" /></Field>
               <Field label="Type"><Select value={pcType} onChange={(e) => setPcType(e.target.value as typeof pcType)}><option value="fixed">Fixed</option><option value="percentage">% of inputs</option><option value="per_unit">Per unit</option></Select></Field>
             </div>
             {Number(pc) > 0 && (
@@ -168,6 +171,10 @@ export function ProductionForm({ opts, initial, preset }: { opts: Opts; initial?
         </>}
         footer={<div className="grid grid-cols-6 gap-2"><LinkButton href="/manufacturing/productions" variant="secondary" hotkey="Esc" data-hotkey="cancel" className="col-span-2">Cancel</LinkButton><Button type="button" variant="secondary" disabled={pending || !ready} onClick={() => submit("draft")} className="col-span-2">Save draft</Button>{opts.canFinalise && <Button type="submit" variant="money" disabled={pending || !ready || (!opts.allowNegative && shortages.length > 0)} title={!opts.allowNegative && shortages.length > 0 ? "Inputs are short — receive them first, save as draft, or allow negative inputs in Settings → Business → Manufacturing" : undefined} hotkey="Ctrl+S" className="col-span-2">{pending ? "Saving…" : "Finalise"}</Button>}</div>}>
         {err && <div className="mb-3"><Alert>{err.message}</Alert></div>}
+        {fromPlan && <div className="mb-3 rounded-md border border-[#c9d9f8] bg-brand-soft px-3 py-2 text-[12.5px]">
+          From plan <a href={`/manufacturing/plans/${fromPlan.planId}`} className="font-semibold text-brand hover:underline">{fromPlan.planNo}</a>: make <b>{qty(Number(fromPlan.qty))} {fromPlan.unit} {fromPlan.name}</b>.
+          <span className="text-ink-soft"> Type what really happened — material used, extra material, wasted output, production cost. The plan keeps its figures; the plan page and the Plan variance report show the difference.</span>
+        </div>}
 
         <h2 className="mb-1 text-[12px] font-semibold uppercase tracking-wider text-ink-soft">Outputs — finished goods going into stock</h2>
         <div className="mb-2"><ProductPicker onPick={addOut} priceKind="sale" placeholder="Add output product…" autoFocus={!recipeId} /></div>
@@ -197,13 +204,14 @@ export function ProductionForm({ opts, initial, preset }: { opts: Opts; initial?
         <div className="mb-2"><ProductPicker onPick={addIng} placeholder="Add raw material…" /></div>
         <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
           <table className="dt">
-            <thead><tr><th className="w-8 num">#</th><th>Material</th><th className="w-28 num">Qty to consume</th><th className="w-28 num">In stock</th><th>Note</th><th className="w-8" /></tr></thead>
+            <thead><tr><th className="w-8 num">#</th><th>Material</th>{fromPlan && <th className="w-24 num">Planned</th>}<th className="w-28 num">Qty to consume</th><th className="w-28 num">In stock</th><th>Note</th><th className="w-8" /></tr></thead>
             <tbody>
-              {ings.length === 0 && <tr><td colSpan={6} className="py-6 text-center text-ink-soft">Add the materials this batch uses.</td></tr>}
+              {ings.length === 0 && <tr><td colSpan={fromPlan ? 7 : 6} className="py-6 text-center text-ink-soft">Add the materials this batch uses.</td></tr>}
               {ings.map((g, i) => { const have = stock[g.variationId]; const short = have != null && Number(g.quantity || 0) > have; return (
                 <tr key={g.key} className={short ? "bg-red-50/60" : ""}>
                   <td className="num text-ink-soft">{i + 1}</td>
                   <td><div className="font-medium">{g.name}</div><div className="text-[11px] text-ink-soft">{g.unit}</div></td>
+                  {fromPlan && (() => { const p = fromPlan.materials[g.variationId]; const d = p == null ? null : Number(g.quantity || 0) - Number(p); return <td className="num text-ink-soft">{p == null ? <span className="text-[11px] text-accent-2">not in plan</span> : <>{qty(Number(p))}{d != null && Math.abs(d) > 0.00005 && <div className={`text-[10.5px] ${d > 0 ? "text-red-700" : "text-accent"}`}>{d > 0 ? "+" : "−"}{qty(Math.abs(d))}</div>}</>}</td>; })()}
                   <td><Input value={g.quantity} onChange={(e) => setI(g.key, { quantity: e.target.value })} className={`${num} font-semibold`} inputMode="decimal" onFocus={(e) => e.target.select()} /></td>
                   <td className={`num ${short ? "font-semibold text-red-700" : "text-ink-soft"}`}>{have == null ? "…" : `${qty(have)} ${g.unit}`}</td>
                   <td><Input value={g.note} onChange={(e) => setI(g.key, { note: e.target.value })} className="!h-[28px]" /></td>

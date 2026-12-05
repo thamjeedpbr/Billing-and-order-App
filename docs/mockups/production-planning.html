@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Production planning — mock-up</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+  /* Same tokens as the app (globals.css): blue and white only, red for warnings. */
+  :root {
+    --brand: #0B3D91; --brand-2: #124AA6; --brand-soft: #E8F0FD; --accent: #1A5FE0;
+    --stop: #C62828; --stop-soft: #FBEAEA;
+    --ink: #121C2E; --ink-soft: #5B6882; --ink-3: #7A869C;
+    --bg: #EEF3FA; --panel: #FFFFFF; --line: #D5DEEA; --line-soft: #E6ECF5; --zebra: #F4F7FC;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 36px 20px 80px; background: #d8e0ec; font-family: "IBM Plex Sans", system-ui, sans-serif; color: var(--ink); font-size: 14px; line-height: 1.4; font-feature-settings: "tnum"; -webkit-font-smoothing: antialiased; }
+  h1, h2, h3, p, ul { margin: 0; }
+  .wrap { max-width: 1280px; margin: 0 auto; }
+  .intro h1 { font-size: 28px; font-weight: 600; letter-spacing: -.01em; }
+  .intro p { max-width: 80ch; color: var(--ink-soft); margin-top: 6px; font-size: 16px; }
+  .flow { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; padding: 0; list-style: none; }
+  .flow li { background: var(--panel); border-radius: 10px; padding: 9px 14px; font-weight: 600; font-size: 14.5px; }
+  .flow li span { font-weight: 400; color: var(--ink-soft); }
+  .caption { margin: 44px 0 12px; font-weight: 600; color: #22304a; font-size: 19px; }
+  .caption small { display: block; font-weight: 400; color: var(--ink-soft); margin-top: 2px; font-size: 14.5px; max-width: 90ch; }
+
+  /* desktop window */
+  .win { background: var(--bg); border-radius: 10px; overflow: hidden; box-shadow: 0 16px 48px rgba(16,24,40,.25); }
+  .top { background: var(--brand); color: #fff; height: 46px; display: flex; align-items: center; gap: 18px; padding: 0 14px; font-size: 14px; }
+  .top .burger { font-size: 18px; opacity: .9; }
+  .top .logo { font-weight: 700; }
+  .top nav { display: flex; gap: 4px; }
+  .top nav a { padding: 6px 10px; border-radius: 6px; color: #dbe6fb; text-decoration: none; }
+  .top nav a.on { background: rgba(255,255,255,.16); color: #fff; font-weight: 600; }
+  .top .sp { flex: 1; }
+  .top .act { background: rgba(255,255,255,.14); padding: 6px 12px; border-radius: 6px; font-weight: 600; }
+  .body { padding: 14px 16px 16px; }
+  .ph { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .ph h2 { font-size: 20px; font-weight: 600; }
+  .ph .crumb { color: var(--ink-soft); font-size: 13px; }
+  .ph .sp { flex: 1; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--line); background: #fff; font: inherit; font-weight: 500; color: var(--ink); white-space: nowrap; }
+  .btn.pri { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.dark { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 600; }
+  .btn.red { color: var(--stop); border-color: #efc4c4; }
+  .btn.sm { height: 28px; padding: 0 9px; font-size: 13px; }
+  .btn .k { font-size: 11px; opacity: .7; }
+
+  .toolbar { display: flex; gap: 8px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 8px 8px 0 0; padding: 8px 10px; }
+  .search { flex: 0 0 280px; height: 34px; border: 1px solid var(--line); border-radius: 7px; padding: 0 10px; display: flex; align-items: center; color: var(--ink-3); }
+  .tabs { display: flex; gap: 2px; margin-left: 6px; }
+  .tabs span { padding: 6px 11px; border-radius: 6px; color: var(--ink-soft); font-weight: 500; }
+  .tabs span.on { background: var(--brand-soft); color: var(--brand); font-weight: 600; }
+  .tabs span b { font-weight: 600; margin-left: 4px; }
+
+  table { width: 100%; border-collapse: collapse; background: var(--panel); }
+  th { text-align: left; font-weight: 600; color: var(--ink-soft); font-size: 12.5px; padding: 7px 10px; border-bottom: 1px solid var(--line); background: #F8FAFD; white-space: nowrap; }
+  td { padding: 7px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+  tr:nth-child(even) td { background: var(--zebra); }
+  .num { text-align: right; white-space: nowrap; }
+  .grid { border: 1px solid var(--line); border-top: 0; border-radius: 0 0 8px 8px; overflow: hidden; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .card > h3 { font-size: 14.5px; font-weight: 600; padding: 9px 12px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 8px; }
+  .card > h3 .sp { flex: 1; }
+  .card > h3 small { font-weight: 400; color: var(--ink-soft); }
+  .card table { background: none; }
+  .muted { color: var(--ink-soft); }
+  .small { font-size: 12.5px; }
+  .red { color: var(--stop); font-weight: 600; }
+  .blue { color: var(--accent); font-weight: 600; }
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--brand-soft); color: var(--brand); white-space: nowrap; }
+  .pill.solid { background: var(--brand); color: #fff; }
+  .pill.acc { background: var(--accent); color: #fff; }
+  .pill.redp { background: var(--stop-soft); color: var(--stop); }
+  .pill.grey { background: #E9EDF3; color: var(--ink-soft); }
+  .chip { display: inline-block; padding: 1px 7px; border-radius: 5px; font-size: 11.5px; font-weight: 500; background: #EEF2F8; color: var(--ink-soft); border: 1px solid var(--line-soft); }
+  .bar { height: 7px; background: #E3E9F2; border-radius: 4px; overflow: hidden; width: 110px; display: inline-block; vertical-align: middle; }
+  .bar i { display: block; height: 100%; background: var(--accent); }
+  .inp { display: inline-flex; white-space: nowrap; align-items: center; height: 30px; border: 1px solid var(--line); border-radius: 6px; padding: 0 8px; background: #fff; min-width: 70px; }
+  .inp.wide { min-width: 180px; }
+  .inp.r { justify-content: flex-end; }
+
+  .editor { display: grid; grid-template-columns: 1fr 300px; gap: 12px; }
+  .stack { display: flex; flex-direction: column; gap: 12px; }
+  .side { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 11px; }
+  .side label { font-size: 12.5px; color: var(--ink-soft); display: block; margin-bottom: 3px; }
+  .side .inp { width: 100%; }
+  .tog { display: flex; align-items: flex-start; gap: 8px; }
+  .tog i { flex: 0 0 32px; height: 18px; border-radius: 9px; background: var(--accent); position: relative; margin-top: 1px; }
+  .tog i::after { content: ""; position: absolute; right: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; }
+  .tog i.off { background: #C9D3E1; }
+  .tog i.off::after { right: auto; left: 2px; }
+  .tog span small { display: block; color: var(--ink-soft); font-size: 12px; }
+  .costbox { border-top: 1px solid var(--line); padding-top: 10px; }
+  .costbox div { display: flex; justify-content: space-between; padding: 2px 0; }
+  .footer { display: flex; gap: 8px; justify-content: flex-end; align-items: center; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .footer .sp { flex: 1; color: var(--ink-soft); }
+  .addrow { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 10px; border-top: 1px solid var(--line-soft); }
+
+  .steps { list-style: none; margin: 0; padding: 0; }
+  .steps li { display: flex; gap: 10px; align-items: flex-start; padding: 9px 12px; border-bottom: 1px solid var(--line-soft); }
+  .steps li:last-child { border-bottom: 0; }
+  .steps .n { flex: 0 0 24px; height: 24px; border-radius: 50%; background: var(--brand-soft); color: var(--brand); font-weight: 700; display: grid; place-items: center; font-size: 12.5px; }
+  .steps .sub { padding-left: 36px; }
+  .steps .t { flex: 1; }
+  .steps .t b { font-weight: 600; }
+
+  .rh { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+  .rh h2 { font-size: 20px; font-weight: 600; }
+  .rh .meta { color: var(--ink-soft); display: flex; gap: 16px; }
+  .rh .sp { flex: 1; }
+  .rtabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+  .rtabs span { padding: 8px 14px; color: var(--ink-soft); font-weight: 500; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .rtabs span.on { color: var(--brand); border-color: var(--brand); font-weight: 600; }
+  .two { display: grid; grid-template-columns: 1.1fr 1fr; gap: 12px; }
+  .toast { margin: 0 16px 16px auto; background: var(--ink); color: #fff; border-radius: 10px; padding: 12px 14px; width: 520px; box-shadow: 0 10px 30px rgba(0,0,0,.3); font-size: 13.5px; }
+  .toast b { display: block; margin-bottom: 4px; }
+  .toast a { color: #9cc0ff; }
+
+  .shade { position: relative; }
+  .shade::after { content: ""; position: absolute; inset: 0; background: rgba(18,28,46,.42); }
+  .modal { position: absolute; z-index: 2; left: 50%; top: 40px; transform: translateX(-50%); width: 640px; background: #fff; border-radius: 12px; box-shadow: 0 20px 60px rgba(0,0,0,.35); overflow: hidden; }
+  .modal .mh { display: flex; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); font-weight: 600; font-size: 16px; }
+  .modal .mh .sp { flex: 1; }
+  .modal .mb { padding: 14px 16px; }
+  .modal .mf { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
+  .opt { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: flex; gap: 12px; align-items: center; margin-top: 8px; }
+  .opt.on { border-color: var(--accent); background: #F5F8FF; }
+  .opt .t { flex: 1; }
+  .opt .big { font-size: 18px; font-weight: 700; color: var(--brand); }
+
+  .note { margin-top: 10px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; font-size: 13.5px; color: var(--ink-soft); }
+  .note div { background: rgba(255,255,255,.6); border-radius: 8px; padding: 10px 12px; }
+  .note b { color: var(--ink); }
+  .settings { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px; }
+  .mod { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: flex; gap: 10px; background: #fff; }
+  .mod.dim { opacity: .55; background: #F6F8FB; }
+  .mod .t { flex: 1; }
+  .mod .t b { display: block; }
+  .mod .t span { color: var(--ink-soft); font-size: 12.5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="intro">
+  <h1>Production planning</h1>
+  <p>Say what you want to make and by when. The plan uses your recipes to work out every raw material, checks stock, and turns what is short into draft purchase orders and draft productions, in the right order. Spec: docs/modules/production-planning.md.</p>
+  <ul class="flow">
+    <li>1 · What to make <span>by hand, sales orders, low stock, sales</span></li>
+    <li>2 · Materials needed <span>in stock, held, on order, short</span></li>
+    <li>3 · Approve <span>materials held for this plan</span></li>
+    <li>4 · Buy / Make <span>draft POs + draft productions</span></li>
+    <li>5 · Follow <span>made vs planned, done by itself</span></li>
+  </ul>
+</div>
+
+<!-- A. Module switch -->
+<p class="caption">A · Settings › Modules
+  <small>Production planning sits under Manufacturing and can only be switched on when Manufacturing is on. Switching Manufacturing off switches planning off too.</small></p>
+<div class="win">
+  <div class="top"><span class="burger">☰</span><span class="logo">Quikpair ERP</span><nav><a>Home</a><a>Sales</a><a>Purchases</a><a>Stock</a><a>Manufacturing</a><a>Reports</a><a class="on">Settings</a></nav><span class="sp"></span><span class="act">Actions</span></div>
+  <div class="body" style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+    <div class="card"><h3>Manufacturing on <span class="sp"></span></h3>
+      <div class="settings" style="grid-template-columns:1fr">
+        <div class="mod"><div class="t"><b>Manufacturing</b><span>Recipes / BOM, production orders</span></div><div class="tog"><i></i></div></div>
+        <div class="mod" style="margin-left:22px"><div class="t"><b>Production planning</b><span>Plan what to make, work out raw materials, buy and make the shortages</span></div><div class="tog"><i></i></div></div>
+      </div>
+    </div>
+    <div class="card"><h3>Manufacturing off <span class="sp"></span></h3>
+      <div class="settings" style="grid-template-columns:1fr">
+        <div class="mod"><div class="t"><b>Manufacturing</b><span>Recipes / BOM, production orders</span></div><div class="tog"><i class="off"></i></div></div>
+        <div class="mod dim" style="margin-left:22px"><div class="t"><b>Production planning</b><span>Needs Manufacturing — switch it on first</span></div><div class="tog"><i class="off"></i></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- B. Plans list -->
+<p class="caption">B · Manufacturing › Plans
+  <small>One list of plans. Red when something is short or the plan is late. Menu: Manufacturing › Recipes · Productions · <b>Plans</b>.</small></p>
+<div class="win">
+  <div class="top"><span class="burger">☰</span><span class="logo">Quikpair ERP</span><nav><a>Home</a><a>Sales</a><a>Purchases</a><a>Stock</a><a class="on">Manufacturing</a><a>Reports</a><a>Settings</a></nav><span class="sp"></span><span class="act">Actions</span></div>
+  <div class="body">
+    <div class="ph"><h2>Plans</h2><span class="sp"></span><button class="btn">What can I make?</button><button class="btn pri">+ New plan <span class="k">F2</span></button></div>
+    <div class="toolbar"><div class="search">Search plan no, product…</div>
+      <div class="tabs"><span class="on">Open <b>4</b></span><span>Done</span><span>Cancelled</span><span>All</span></div>
+      <span style="flex:1"></span><button class="btn sm">Location: Main unit</button><button class="btn sm">Due: this week</button><button class="btn sm">More filters</button></div>
+    <div class="grid"><table>
+      <tr><th>Plan no</th><th>Date</th><th>Due</th><th>What to make</th><th>Progress</th><th class="num">Short</th><th class="num">Est. cost</th><th>Status</th></tr>
+      <tr><td class="blue">PLN-26-0014</td><td>05 Dec</td><td style="white-space:nowrap">12 Dec</td><td>Coconut oil 120 L <span class="muted">+1</span></td><td><span class="bar"><i style="width:0%"></i></span> <span class="muted small">0 %</span></td><td class="num red">3 items</td><td class="num">31,840.00</td><td><span class="pill">Approved</span></td></tr>
+      <tr><td class="blue">PLN-26-0013</td><td>03 Dec</td><td>08 Dec</td><td>Banana chips 250 g 200 packs</td><td><span class="bar"><i style="width:55%"></i></span> <span class="muted small">55 %</span></td><td class="num">—</td><td class="num">9,420.00</td><td><span class="pill acc">In production</span></td></tr>
+      <tr><td class="blue">PLN-26-0012</td><td>28 Nov</td><td class="red">02 Dec</td><td>Coconut oil 300 L</td><td><span class="bar"><i style="width:80%"></i></span> <span class="muted small">80 %</span></td><td class="num">—</td><td class="num">78,100.00</td><td><span class="pill redp">Late 3 days</span></td></tr>
+      <tr><td class="blue">PLN-26-0015</td><td>05 Dec</td><td>15 Dec</td><td>Copra 500 kg</td><td class="muted small">not approved</td><td class="num red">1 item</td><td class="num">22,500.00</td><td><span class="pill grey">Draft</span></td></tr>
+    </table></div>
+  </div>
+</div>
+
+<!-- C. Editor -->
+<p class="caption">C · New plan — numbers work out as you type
+  <small>Two things to make: 120 L coconut oil (typed in) and 80 packs of banana chips (picked from sales order SO-26-0142). Coconut oil needs copra; there is only 40 kg, so the plan adds a step to make 160 kg of copra from dried coconut first.</small></p>
+<div class="win">
+  <div class="top"><span class="burger">☰</span><span class="logo">Quikpair ERP</span><nav><a>Home</a><a>Sales</a><a>Purchases</a><a>Stock</a><a class="on">Manufacturing</a><a>Reports</a><a>Settings</a></nav><span class="sp"></span><span class="act">Actions</span></div>
+  <div class="body">
+    <div class="ph"><span class="crumb">Plans ›</span><h2>New plan</h2><span class="pill grey">Draft</span></div>
+    <div class="editor">
+      <div class="stack">
+        <div class="card"><h3>What to make <span class="sp"></span></h3>
+          <table>
+            <tr><th>Product</th><th>Recipe</th><th class="num">Qty</th><th>Unit</th><th>Due</th><th>From</th><th class="num">Batches</th><th></th></tr>
+            <tr><td><span class="inp wide">Coconut oil (loose)</span></td><td><span class="inp wide">Copra → coconut oil (100 kg) <span class="muted small">&nbsp;default</span></span></td><td class="num"><span class="inp r">120</span></td><td>L</td><td style="white-space:nowrap">12 Dec</td><td><span class="chip">By hand</span></td><td class="num">2 × <span class="muted small">(60 L each)</span></td><td class="muted">✕</td></tr>
+            <tr><td><span class="inp wide">Banana chips 250 g</span></td><td><span class="inp wide">Banana chips (40 packs)</span></td><td class="num"><span class="inp r">80</span></td><td>pcs</td><td style="white-space:nowrap">10 Dec</td><td><span class="chip">SO-26-0142 · Hotel Grand</span></td><td class="num">2 ×</td><td class="muted">✕</td></tr>
+          </table>
+          <div class="addrow"><button class="btn sm">+ Add product</button><button class="btn sm">From sales orders</button><button class="btn sm">Low stock</button><button class="btn sm">From sales</button><button class="btn sm">What can I make?</button></div>
+        </div>
+
+        <div class="card"><h3>Materials needed <small>at Main unit · for all steps below</small><span class="sp"></span><span class="pill redp">3 short</span></h3>
+          <table>
+            <tr><th>Material</th><th class="num">Needed</th><th class="num">In stock</th><th class="num">Held by other plans</th><th class="num">On order</th><th class="num">Short</th><th class="num">Est. cost</th></tr>
+            <tr><td>Dried coconut <span class="muted small">for step 1</span></td><td class="num">640 pcs</td><td class="num">300</td><td class="num">50 <span class="muted small">PLN-0013</span></td><td class="num">200 <span class="muted small">PO-0091</span></td><td class="num red">190 pcs</td><td class="num">16,000.00</td></tr>
+            <tr><td>Raw banana <span class="muted small">incl. 5 % waste</span></td><td class="num">31.5 kg</td><td class="num">12</td><td class="num">—</td><td class="num">—</td><td class="num red">19.5 kg</td><td class="num">1,260.00</td></tr>
+            <tr><td>Pouch 250 g</td><td class="num">80 pcs</td><td class="num">50</td><td class="num">—</td><td class="num">—</td><td class="num red">30 pcs</td><td class="num">240.00</td></tr>
+            <tr><td>Palm oil</td><td class="num">6 L</td><td class="num">20</td><td class="num">—</td><td class="num">—</td><td class="num muted">—</td><td class="num">780.00</td></tr>
+            <tr><td>Salt</td><td class="num">0.4 kg</td><td class="num">5</td><td class="num">—</td><td class="num">—</td><td class="num muted">—</td><td class="num">8.00</td></tr>
+            <tr><td>Copra <span class="chip">semi-finished</span></td><td class="num">200 kg</td><td class="num">40</td><td class="num">—</td><td class="num">—</td><td class="num blue">make 160 kg</td><td class="num">—</td></tr>
+          </table>
+        </div>
+
+        <div class="card"><h3>Steps <small>in the order they must be made</small><span class="sp"></span></h3>
+          <ul class="steps">
+            <li><span class="n">1</span><div class="t"><b>Make 160 kg copra</b> — Dried coconut → copra (100 kg) × 1.6<br><span class="muted small">Also makes 96 kg husk · needs 640 dried coconut</span></div><span class="pill redp">Short</span></li>
+            <li class="sub"><span class="n">2</span><div class="t"><b>Make 120 L coconut oil</b> — Copra → coconut oil (100 kg) × 2<br><span class="muted small">After step 1 · also makes 70 kg oil cake · needs 200 kg copra</span></div><span class="pill grey">Waits for 1</span></li>
+            <li><span class="n">3</span><div class="t"><b>Make 80 banana chips 250 g</b> — Banana chips (40 packs) × 2<br><span class="muted small">For SO-26-0142 · needs raw banana, palm oil, salt, pouches</span></div><span class="pill redp">Short</span></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="side">
+        <div><label>Plan no</label><span class="inp">PLN-26-0014 <span class="muted small">&nbsp;on save</span></span></div>
+        <div><label>Location</label><span class="inp">Main unit</span></div>
+        <div><label>Plan date · Due by</label><div style="display:flex;gap:6px"><span class="inp">05 Dec 2026</span><span class="inp">12 Dec 2026</span></div></div>
+        <div class="tog"><i></i><span>Make semi-finished items<small>Copra is short, so add a step to make it</small></span></div>
+        <div class="tog"><i class="off"></i><span>Whole batches only<small>Off: 1.6 batches. On: round up to 2</small></span></div>
+        <div><label>Notes</label><span class="inp" style="height:54px;align-items:flex-start;padding-top:6px">Hotel order first</span></div>
+        <div class="costbox">
+          <div><span class="muted">Materials</span><b>31,040.00</b></div>
+          <div><span class="muted">Production cost</span><b>800.00</b></div>
+          <div><span>Est. cost</span><b>31,840.00</b></div>
+          <div class="small muted"><span>Coconut oil per L</span><span>214.30</span></div>
+          <div class="small muted"><span>Banana chips per pack</span><span>28.60</span></div>
+          <div class="small muted" style="margin-top:4px">Costs show only with "See recipe costs".</div>
+        </div>
+      </div>
+    </div>
+    <div class="footer"><span class="sp">Nothing is held or bought until you approve.</span><button class="btn">Cancel <span class="k">Esc</span></button><button class="btn">Save draft <span class="k">Ctrl+S</span></button><button class="btn pri">Approve</button></div>
+  </div>
+</div>
+<div class="note">
+  <div><b>Held by other plans</b> — PLN-0013 is approved and still needs 50 dried coconut, so this plan can't count them. Held is a count only; the counter can still sell or use the stock.</div>
+  <div><b>On order</b> — open purchase orders due by the plan date. PO-0091 brings 200 dried coconut on 09 Dec.</div>
+  <div><b>Semi-finished</b> — copra has its own recipe. 40 kg is in stock, so only 160 kg is made. With the toggle off, copra shows as short instead.</div>
+</div>
+
+<!-- D. What can I make -->
+<p class="caption">D · What can I make?
+  <small>The other way round: start from a raw material you have. Each recipe that uses it says how much it can make, and which other material runs out first.</small></p>
+<div class="win shade" style="height:470px">
+  <div class="top"><span class="burger">☰</span><span class="logo">Quikpair ERP</span><nav><a>Home</a><a>Sales</a><a>Purchases</a><a>Stock</a><a class="on">Manufacturing</a><a>Reports</a><a>Settings</a></nav><span class="sp"></span><span class="act">Actions</span></div>
+  <div class="body"><div class="ph"><h2>Plans</h2></div></div>
+  <div class="modal">
+    <div class="mh">What can I make?<span class="sp"></span><span class="muted">✕</span></div>
+    <div class="mb">
+      <div style="display:flex;gap:8px;align-items:center"><span class="inp wide">Copra</span><span class="inp r">100</span><span>kg</span><span class="muted small">&nbsp;· 40 kg in stock at Main unit</span></div>
+      <div class="opt on"><div class="t"><b>Copra → coconut oil (100 kg)</b><br><span class="muted small">Everything else is in stock</span></div><div class="num"><div class="big">60 L oil</div><span class="muted small">+ 35 kg oil cake</span></div></div>
+      <div class="opt"><div class="t"><b>Copra → coconut oil (500 kg, expeller)</b><br><span class="red small">Filter cloth runs out first — enough for 70 kg copra</span></div><div class="num"><div class="big">43.4 L oil</div><span class="muted small">+ 24.5 kg oil cake</span></div></div>
+      <div class="opt"><div class="t"><b>Coconut burfi (5 kg)</b><br><span class="muted small">Uses 2 kg copra per batch · sugar enough for 12 batches</span></div><div class="num"><div class="big">60 kg</div><span class="muted small">12 batches</span></div></div>
+    </div>
+    <div class="mf"><button class="btn">Close</button><button class="btn pri">Add 60 L coconut oil to plan</button></div>
+  </div>
+</div>
+
+<!-- E. Plan page -->
+<p class="caption">E · Plan page right after Approve, Buy shortages and Make
+  <small>Buy makes one draft purchase order per supplier (the supplier you last bought from). Make makes draft productions, copra first. The operator still weighs and finalises each production as today; the plan follows by itself.</small></p>
+<div class="win" style="position:relative">
+  <div class="top"><span class="burger">☰</span><span class="logo">Quikpair ERP</span><nav><a>Home</a><a>Sales</a><a>Purchases</a><a>Stock</a><a class="on">Manufacturing</a><a>Reports</a><a>Settings</a></nav><span class="sp"></span><span class="act">Actions</span></div>
+  <div class="body">
+    <div class="rh"><div><h2>PLN-26-0014</h2><div class="meta"><span>Main unit</span><span>Due 12 Dec</span><span>Approved by Owner, 05 Dec 11:20</span></div></div><span class="pill">Approved</span><span class="sp"></span>
+      <button class="btn">Print</button><button class="btn">Refresh numbers</button><button class="btn dark">Buy shortages</button><button class="btn pri">Make</button><button class="btn red">Cancel plan</button></div>
+    <div class="rtabs"><span class="on">Overview</span><span>Steps <b>3</b></span><span>Purchases <b>3</b></span><span>Activity</span></div>
+    <div class="two">
+      <div class="card"><h3>What to make<span class="sp"></span></h3>
+        <table>
+          <tr><th>Product</th><th class="num">Planned</th><th class="num">Made</th><th class="num">Left</th><th>Progress</th><th>Production</th></tr>
+          <tr><td class="muted">Copra <span class="chip">step 1</span></td><td class="num">160 kg</td><td class="num">0</td><td class="num">160 kg</td><td><span class="bar"><i style="width:0"></i></span></td><td class="small"><span class="blue">PRD-0230</span> <span class="pill grey">Draft</span></td></tr>
+          <tr><td>Coconut oil (loose) <span class="chip">step 2</span></td><td class="num">120 L</td><td class="num">0</td><td class="num">120 L</td><td><span class="bar"><i style="width:0"></i></span></td><td class="small"><span class="blue">PRD-0231</span> <span class="pill grey">Draft</span></td></tr>
+          <tr><td>Banana chips 250 g <span class="chip">step 3</span><br><span class="chip">SO-26-0142</span></td><td class="num">80</td><td class="num">0</td><td class="num">80</td><td><span class="bar"><i style="width:0"></i></span></td><td class="small"><span class="blue">PRD-0232</span> <span class="pill grey">Draft</span> <span class="pill">Ready to make</span></td></tr>
+        </table>
+      </div>
+      <div class="card"><h3>Materials <small>held for this plan</small><span class="sp"></span></h3>
+        <table>
+          <tr><th>Material</th><th class="num">Still needed</th><th class="num">Free stock</th><th class="num">On order</th><th class="num">Short</th></tr>
+          <tr><td>Dried coconut</td><td class="num">640</td><td class="num">250</td><td class="num">390 <span class="muted small">PO-0091, 0093</span></td><td class="num muted">—</td></tr>
+          <tr><td>Raw banana</td><td class="num">31.5 kg</td><td class="num">12</td><td class="num">19.5 <span class="muted small">PO-0094</span></td><td class="num muted">—</td></tr>
+          <tr><td>Pouch 250 g</td><td class="num">80</td><td class="num">50</td><td class="num">30 <span class="muted small">PO-0095</span></td><td class="num muted">—</td></tr>
+          <tr><td>Palm oil</td><td class="num">6 L</td><td class="num">20</td><td class="num">—</td><td class="num muted">—</td></tr>
+          <tr><td>Salt</td><td class="num">0.4 kg</td><td class="num">5</td><td class="num">—</td><td class="num muted">—</td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="toast"><b>Buy: 3 draft purchase orders</b>Kerala Coconut Traders — 190 dried coconut<br>Fresh Farms — 19.5 kg raw banana<br>No supplier yet — 30 pouch 250 g · <a>choose</a><br><br><b>Make: 3 draft productions</b>PRD-0230 copra · PRD-0231 oil (after 0230) · PRD-0232 banana chips</div>
+</div>
+<div class="note">
+  <div><b>Made</b> — the good qty of finalised productions linked to the plan. The first finalise moves the plan to In production; when every line is made it becomes Done by itself. "Close plan" ends it early.</div>
+  <div><b>Still needed</b> — what the steps not yet finalised need; that is what stays held. If a batch uses more than the recipe and stock runs short, the row turns red and Buy shortages buys only the gap.</div>
+  <div><b>Make twice</b> — adds nothing: each step already has its production. Cancel plan offers to cancel the draft POs and productions it made; finalised ones stay.</div>
+</div>
+
+</div>
+</body>
+</html>

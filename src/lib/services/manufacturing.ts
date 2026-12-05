@@ -18,6 +18,7 @@ import { assertOpenPeriod } from "./period-lock";
 import { createExpenseTx } from "./expense-post";
 import { logEvent } from "@/lib/db/log";
 import { assertMyLocation, inMyLocations, myLocationsWhere } from "@/lib/auth/locations";
+import { syncPlanProgress } from "./planning-data";
 
 const D = (v: string | number | Decimal | null | undefined) => new Decimal(v ?? 0);
 const s4 = (v: Decimal) => v.toDecimalPlaces(4).toString();
@@ -796,6 +797,8 @@ export const saveProduction = action({
         changes: { docNo, recipe: recipe?.name ?? null, multiplier: input.batchMultiplier, ...(wentNegative.length ? { wentNegative } : {}), ...(noOutput.length ? { noOutput } : {}), ...(costExpenseNo ? { costExpenseNo } : {}) },
       });
 
+      // a production made from a plan moves the plan along (modules/production-planning.md §Following the plan)
+      if (input.status === "final") await syncPlanProgress(tx, bid, docId!, session.user.id);
       revalidatePath("/manufacturing/productions");
       revalidatePath("/inventory/stock");
       if (costExpenseNo) revalidatePath("/expenses");
@@ -858,6 +861,8 @@ export const cancelProduction = action({
         action: "cancelled",
         changes: { reason },
       });
+
+      await syncPlanProgress(tx, bid, id, session.user.id);
 
       revalidatePath("/manufacturing/productions");
       revalidatePath("/inventory/stock");

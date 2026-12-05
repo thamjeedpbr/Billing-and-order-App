@@ -132,6 +132,17 @@ export function BusinessForm({ b }: { b: Record<string, unknown> }) {
         </Field>
         <h2 className="mt-2 font-bold">Manufacturing / cutting</h2>
         <Checkbox name="mfg_allow_negative" label={"Allow production when an input is short — the input goes negative and the next purchase fills the gap (otherwise finalise is blocked with 'short by X')"} defaultChecked={typeof mfg.allow_negative === "boolean" ? mfg.allow_negative : pos.allow_overselling !== false} />
+        {(b.enabledModules as Record<string, boolean> | undefined)?.mfg_planning && (() => { const pl = (mfg.planning as Record<string, unknown> | undefined) ?? {}; return <>
+          <h3 className="mt-1 text-[13px] font-semibold">Production planning</h3>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="'From sales' looks back" hint="days of sales averaged"><Input name="plan_forecast_days" type="number" min={1} max={365} defaultValue={String(pl.forecastDays ?? 28)} /></Field>
+            <Field label="…and plans enough for" hint="days of stock"><Input name="plan_cover_days" type="number" min={1} max={120} defaultValue={String(pl.coverDays ?? 7)} /></Field>
+          </div>
+          <Checkbox name="plan_semi" label="Make semi-finished items: a short ingredient that has its own recipe gets a step to make it first (each plan can change it)" defaultChecked={pl.makeSemiFinished !== false} />
+          <Checkbox name="plan_whole" label="Whole batches only: 1.6 batches becomes 2 (each plan can change it)" defaultChecked={pl.wholeBatches === true} />
+          <Checkbox name="plan_on_order" label="Count open purchase orders due by the plan date as coming in" defaultChecked={pl.countOnOrder !== false} />
+          <Checkbox name="plan_round" label="Buy shortages rounds up to the product's reorder quantity" defaultChecked={pl.roundToOrderQty === true} />
+        </>; })()}
         <h2 className="mt-2 font-bold">Payments</h2>
         <Checkbox name="pay_opening_first" label="Customer / supplier payments clear the opening balance first, then the oldest invoices / bills (off: invoices first) — can be switched on each payment" defaultChecked={payments.opening_first !== false} />
         <h2 className="mt-2 font-bold">Purchases</h2>

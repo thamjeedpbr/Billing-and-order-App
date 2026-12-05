@@ -1638,6 +1638,43 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "ALTER TABLE \"documents\" ADD COLUMN \"charges_tax\" numeric(18, 4) DEFAULT '0' NOT NULL;",
    "ALTER TABLE \"documents\" ADD COLUMN \"charges_tax_rate\" numeric(18, 4) DEFAULT '0' NOT NULL;"
   ]
+ },
+ {
+  "tag": "0084_non_india_no_upi",
+  "when": 1796391751554,
+  "hash": "3ec590cfe113fa470e3dcbed8aece8cafdc718a48859312b8b9a4a3119b2ef12",
+  "statements": [
+   "-- UPI is an Indian payment rail: companies outside India were seeded with a \"UPI\" method anyway, so it showed on\n-- their bills and payment sheets. Switch the seeded one off there (kept, not deleted: old payments still point at it;\n-- a company can switch it back on in Settings › Payment methods).\nUPDATE payment_methods pm\n   SET is_active = false\n  FROM businesses b\n  JOIN countries c ON c.id = b.country_id\n WHERE pm.business_id = b.id\n   AND pm.code = 'upi'\n   AND pm.is_system\n   AND pm.is_active\n   AND c.code <> 'IN';"
+  ]
+ },
+ {
+  "tag": "0085_production_planning",
+  "when": 1796458454956,
+  "hash": "e492de130c0f3c9f6f84b2279cac65d6fb756cfbe726c0b7fe20cb286839438e",
+  "statements": [
+   "CREATE TABLE \"production_plan_links\" (\n\t\"plan_id\" bigint NOT NULL,\n\t\"document_id\" bigint NOT NULL,\n\t\"kind\" text NOT NULL,\n\t\"step_key\" text,\n\tCONSTRAINT \"production_plan_links_plan_id_document_id_pk\" PRIMARY KEY(\"plan_id\",\"document_id\")\n);",
+   "CREATE TABLE \"production_plan_target_links\" (\n\t\"target_id\" bigint NOT NULL,\n\t\"document_line_id\" bigint NOT NULL,\n\t\"quantity\" numeric(18, 4) NOT NULL,\n\tCONSTRAINT \"production_plan_target_links_target_id_document_line_id_pk\" PRIMARY KEY(\"target_id\",\"document_line_id\")\n);",
+   "CREATE TABLE \"production_plan_targets\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"production_plan_targets_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"plan_id\" bigint NOT NULL,\n\t\"business_id\" bigint NOT NULL,\n\t\"product_id\" bigint NOT NULL,\n\t\"variation_id\" bigint NOT NULL,\n\t\"recipe_id\" bigint,\n\t\"quantity\" numeric(18, 4) NOT NULL,\n\t\"due_date\" date,\n\t\"source\" text DEFAULT 'manual' NOT NULL,\n\t\"sort_order\" integer DEFAULT 0 NOT NULL\n);",
+   "CREATE TABLE \"production_plans\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"production_plans_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"location_id\" bigint NOT NULL,\n\t\"plan_no\" text NOT NULL,\n\t\"plan_date\" date NOT NULL,\n\t\"due_date\" date,\n\t\"status\" text DEFAULT 'draft' NOT NULL,\n\t\"whole_batches\" boolean DEFAULT false NOT NULL,\n\t\"make_semi_finished\" boolean DEFAULT true NOT NULL,\n\t\"notes\" text,\n\t\"snapshot\" jsonb,\n\t\"approved_by\" bigint,\n\t\"approved_at\" timestamp with time zone,\n\t\"closed_at\" timestamp with time zone,\n\t\"created_by\" bigint,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone,\n\t\"deleted_at\" timestamp with time zone\n);",
+   "ALTER TABLE \"production_plan_links\" ADD CONSTRAINT \"production_plan_links_plan_id_production_plans_id_fk\" FOREIGN KEY (\"plan_id\") REFERENCES \"public\".\"production_plans\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+   "ALTER TABLE \"production_plan_links\" ADD CONSTRAINT \"production_plan_links_document_id_documents_id_fk\" FOREIGN KEY (\"document_id\") REFERENCES \"public\".\"documents\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+   "ALTER TABLE \"production_plan_target_links\" ADD CONSTRAINT \"production_plan_target_links_target_id_production_plan_targets_id_fk\" FOREIGN KEY (\"target_id\") REFERENCES \"public\".\"production_plan_targets\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+   "ALTER TABLE \"production_plan_target_links\" ADD CONSTRAINT \"production_plan_target_links_document_line_id_document_lines_id_fk\" FOREIGN KEY (\"document_line_id\") REFERENCES \"public\".\"document_lines\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+   "ALTER TABLE \"production_plan_targets\" ADD CONSTRAINT \"production_plan_targets_plan_id_production_plans_id_fk\" FOREIGN KEY (\"plan_id\") REFERENCES \"public\".\"production_plans\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+   "ALTER TABLE \"production_plan_targets\" ADD CONSTRAINT \"production_plan_targets_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"production_plan_targets\" ADD CONSTRAINT \"production_plan_targets_product_id_products_id_fk\" FOREIGN KEY (\"product_id\") REFERENCES \"public\".\"products\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"production_plan_targets\" ADD CONSTRAINT \"production_plan_targets_variation_id_variations_id_fk\" FOREIGN KEY (\"variation_id\") REFERENCES \"public\".\"variations\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"production_plan_targets\" ADD CONSTRAINT \"production_plan_targets_recipe_id_recipes_id_fk\" FOREIGN KEY (\"recipe_id\") REFERENCES \"public\".\"recipes\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"production_plans\" ADD CONSTRAINT \"production_plans_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"production_plans\" ADD CONSTRAINT \"production_plans_location_id_locations_id_fk\" FOREIGN KEY (\"location_id\") REFERENCES \"public\".\"locations\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"production_plans\" ADD CONSTRAINT \"production_plans_approved_by_users_id_fk\" FOREIGN KEY (\"approved_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"production_plans\" ADD CONSTRAINT \"production_plans_created_by_users_id_fk\" FOREIGN KEY (\"created_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE INDEX \"production_plan_links_doc_idx\" ON \"production_plan_links\" USING btree (\"document_id\");",
+   "CREATE INDEX \"production_plan_targets_plan_idx\" ON \"production_plan_targets\" USING btree (\"plan_id\");",
+   "CREATE UNIQUE INDEX \"production_plans_no_uq\" ON \"production_plans\" USING btree (\"business_id\",\"plan_no\");",
+   "CREATE INDEX \"production_plans_list_idx\" ON \"production_plans\" USING btree (\"business_id\",\"status\",\"plan_date\");",
+   "CREATE INDEX \"production_plans_open_idx\" ON \"production_plans\" USING btree (\"business_id\",\"location_id\") WHERE status in ('approved', 'in_production') and deleted_at is null;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

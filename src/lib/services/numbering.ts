@@ -14,6 +14,8 @@ const DEFAULT_SEQUENCES: Record<string, { prefix: string; pattern: string; seqPa
   stock_adjustment: { prefix: "ADJ-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
   stock_transfer: { prefix: "TR-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
   production: { prefix: "PR-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+  // modules/production-planning.md
+  production_plan: { prefix: "PLN-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
   receipt_voucher: { prefix: "RV-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
   journal: { prefix: "JV-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
   payment_voucher: { prefix: "PV-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },

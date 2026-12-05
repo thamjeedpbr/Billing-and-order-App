@@ -170,6 +170,6 @@ alter type stock_move_type add value 'production_out';
 1b. **Multi-output recipes in v1** (coconut oil + oil cake) with cost allocation by manual %, by sale value, or primary-only; actual yields per output; yield report.
 2. **Stock check before finalising** with a clear "short by X" list, and one-click "Create purchase order for shortages".
 4. **Multi-level BOM**: an ingredient can itself have a recipe → "produce sub-assemblies first" prompt — v2.
-5. **Production planning**: make-to-order from sales orders is v1 (sales-orders.md); a planning board that batches many orders + low-stock replenishment into a daily production schedule — v2.
+5. **Production planning**: optional module `mfg_planning` (needs Manufacturing) — plans from typed targets, sales orders, low stock or sales; works out raw materials through every recipe level, nets stock / other plans / purchase orders, and makes draft POs and productions. Spec: [production-planning.md](production-planning.md). A day-by-day planning board is v2.
 6. Printable **batch sheet** with instructions, lot number, and QR for traceability (lot → which ingredients' lots were used, via `stock_layer_allocations`).
 6. Recipe **versioning** (keep old costs on old productions) — store recipe snapshot in `documents.meta.recipe_snapshot`.

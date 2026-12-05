@@ -5,6 +5,7 @@ import { getProduct, productFormOptions } from "@/lib/services/products";
 import { Badge, Card, Keyed, KeyLine, LinkButton, RecordHeader } from "@/components/ui";
 import { ProductSalesPanel } from "@/components/products/ProductSalesPanel";
 import { ProductSerials } from "@/components/products/ProductSerials";
+import { ProductProductionPanel } from "@/components/products/ProductProductionPanel";
 import { num2, fmtDateTime } from "@/lib/format";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
@@ -72,6 +73,7 @@ export default async function ProductDetail({ params }: { params: Promise<{ id: 
         </Card>
         {p.enableSerialNumbers && <ProductSerials session={session} productId={p.id} variations={p.variations} />}
         {can(session, "report.sales_items") && <ProductSalesPanel productId={p.id} sym={sym} unit={unit} />}
+        {can(session, "manufacturing.production.view_all") && <ProductProductionPanel session={session} productId={p.id} sym={sym} />}
         <Card>
           <h2 className="mb-3 font-bold">Details</h2>
           <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">

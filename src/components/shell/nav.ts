@@ -119,6 +119,7 @@ export const NAV_GROUPS: NavGroup[] = [
   { title: "Manufacturing", items: [
     { href: "/manufacturing/productions", label: "Productions", perm: "manufacturing.production.view_all", icon: "adjust" },
     { href: "/manufacturing/recipes", label: "Recipes (BOM)", perm: "manufacturing.recipe.view", icon: "box" },
+    { href: "/manufacturing/plans", label: "Production plans", perm: "mfg_planning.view", icon: "calendar" },
   ]},
   { title: "Accounts", items: [
     { href: "/money/receive", label: "Receive payment", perm: "payment.create", icon: "cash" },
