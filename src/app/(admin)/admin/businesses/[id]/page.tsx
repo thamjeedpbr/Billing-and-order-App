@@ -165,7 +165,7 @@ export default async function BusinessAdminPage({ params, searchParams }: { para
             </Box>
             {sub && plan && <CompanyPrice subscriptionId={sub.id} plan={{ name: plan.name, price: plan.price, period: plan.period }} custom={{ price: sub.customPrice, period: sub.customPeriod, note: sub.priceNote }} />}
             <CompanyModules businessId={b.id} planName={sub && plan ? plan.name : null} planModules={plan?.features.modules ?? null} overrides={sub?.moduleOverrides ?? {}} />
-            <CompanySetup businessId={b.id} planName={sub && plan ? plan.name : null} planSetups={plan?.setups ?? []} overrides={sub?.moduleOverrides ?? {}} current={((b.settings ?? {}) as { setup?: string }).setup ?? null} />
+            <CompanySetup businessId={b.id} planName={sub && plan ? plan.name : null} planSetups={plan?.setups ?? []} overrides={sub?.moduleOverrides ?? {}} pcs={lic.devices} offlineOnly={offline} />
             <Box title="Payments">
               {d.payments.length === 0 ? <Empty>No payments recorded.</Empty> : (
                 <div className="max-lg:overflow-x-auto">

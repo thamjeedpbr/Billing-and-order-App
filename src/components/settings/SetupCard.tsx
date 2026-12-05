@@ -1,9 +1,8 @@
 import { Badge, Card } from "@/components/ui";
 
 /**
- * Settings › Business › Setup (docs/18 §0): how this business holds its data. Read-only: it follows from the plan and
- * the PCs — a desktop install is A, or B / C once its plan includes cloud sync (it then syncs by itself); the hosted
- * app is "Cloud".
+ * Settings › Business › Setup (docs/18 §0): how this business holds its data. Read-only: it follows from the PCs
+ * (lib/platform/running-setup.ts) — on the website from the PCs that sync with it, on a PC from whether it syncs.
  */
 export type SetupMode = "cloud" | "offline_hub" | "hub_sync" | "per_pc";
 const MODES: Array<{ key: SetupMode; title: string; body: string; ready: boolean }> = [
@@ -28,7 +27,7 @@ export function SetupCard({ current, nodeCode }: { current: SetupMode; nodeCode:
           </div>
         ))}
       </div>
-      <p className="text-[11.5px] text-ink-soft">B and C come with a plan that includes cloud sync: each activated PC then downloads the business and keeps itself in step with the website. Moving a business that started offline (A) onto the website is done by us from its backup.</p>
+      <p className="text-[11.5px] text-ink-soft">This follows from your PCs. To move to B or C: we switch on cloud sync for your business, then install the desktop app on the shop PC, choose &ldquo;This PC&rdquo; and activate it — it downloads the business and keeps in step with the website (B when it is shared on the shop Wi-Fi, C when every PC keeps its own copy). Moving a business that started offline (A) onto the website is done by us from its backup.</p>
     </Card>
   );
 }

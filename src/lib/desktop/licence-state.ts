@@ -82,3 +82,11 @@ async function licenceSeen(issuedAt: number, now = Date.now()) {
   if (latest! > now) latest = Math.max(issuedAt, now);
   await saveClock(now);
 }
+
+/** This PC's own verified licence, or null (no file, not ours, development). For the first-run guard (setup page). */
+export async function desktopLicencePayload() {
+  const file = process.env.DESKTOP_LICENCE_FILE;
+  if (!file) return null;
+  const p = await verifyLicence(await readFile(file, "utf8").catch(() => null), process.env.LICENCE_PUBLIC_KEY);
+  return p && p.machine === process.env.DESKTOP_MACHINE_HASH ? p : null;
+}

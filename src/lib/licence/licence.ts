@@ -15,6 +15,7 @@ export type LicencePayload = {
   node: string | null;         // bill-series code of this PC (S1, S2 …)
   plan: string;
   setups: string[];
+  cloud?: boolean;             // the business lives on the website (not offline-only): a PC never starts a business of its own
   features: { modules?: string[]; maxUsers?: number | null; maxLocations?: number | null };
   status: LicenceStatus;
   issuedAt: string;
