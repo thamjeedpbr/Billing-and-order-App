@@ -1640,8 +1640,16 @@ export const MIGRATIONS: EmbeddedMigration[] = [
   ]
  },
  {
-  "tag": "0084_production_planning",
-  "when": 1796454109778,
+  "tag": "0084_non_india_no_upi",
+  "when": 1796391751554,
+  "hash": "3ec590cfe113fa470e3dcbed8aece8cafdc718a48859312b8b9a4a3119b2ef12",
+  "statements": [
+   "-- UPI is an Indian payment rail: companies outside India were seeded with a \"UPI\" method anyway, so it showed on\n-- their bills and payment sheets. Switch the seeded one off there (kept, not deleted: old payments still point at it;\n-- a company can switch it back on in Settings › Payment methods).\nUPDATE payment_methods pm\n   SET is_active = false\n  FROM businesses b\n  JOIN countries c ON c.id = b.country_id\n WHERE pm.business_id = b.id\n   AND pm.code = 'upi'\n   AND pm.is_system\n   AND pm.is_active\n   AND c.code <> 'IN';"
+  ]
+ },
+ {
+  "tag": "0085_production_planning",
+  "when": 1796458454956,
   "hash": "e492de130c0f3c9f6f84b2279cac65d6fb756cfbe726c0b7fe20cb286839438e",
   "statements": [
    "CREATE TABLE \"production_plan_links\" (\n\t\"plan_id\" bigint NOT NULL,\n\t\"document_id\" bigint NOT NULL,\n\t\"kind\" text NOT NULL,\n\t\"step_key\" text,\n\tCONSTRAINT \"production_plan_links_plan_id_document_id_pk\" PRIMARY KEY(\"plan_id\",\"document_id\")\n);",
