@@ -9,6 +9,7 @@ import { NAV_GROUPS, QUICK_NEW } from "@/components/shell/nav";
 import { isDesktop } from "@/lib/runtime";
 import type { SubInfo } from "@/lib/platform/subscription";
 import { DesktopHosts } from "@/components/shell/DesktopHosts";
+import { NewVersionNotice } from "@/components/shell/NewVersionNotice";
 import { offlineHosts } from "@/lib/offline-hosts";
 import { canOpen, homeLabel, landingPath } from "@/lib/auth/landing";
 import { CountryProvider } from "@/components/phone/CountryContext";
@@ -94,6 +95,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       )}
       {hosts && <DesktopHosts business={bu?.uid ?? ""} name={s.business.name} hosts={hosts} />}
       {children}
+      <NewVersionNotice />
     </AppShell>
     </CountryProvider>
     </WhatsappUnreadProvider>

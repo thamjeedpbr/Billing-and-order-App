@@ -6,6 +6,7 @@ import { adminCounts } from "@/lib/services/platform-overview";
 import { isDesktop } from "@/lib/runtime";
 import { ToastHost } from "@/components/ui/toast";
 import { AdminNav } from "@/components/admin/AdminNav";
+import { NewVersionNotice } from "@/components/shell/NewVersionNotice";
 
 /** Super admin area (docs/19 §9): the platform's own screens — dashboard, businesses, plans, payments, PCs. Website only. */
 async function signOut() { "use server"; await clearImpersonation(); await (await supabaseServer()).auth.signOut(); redirect("/login"); }
@@ -48,6 +49,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       </header>
       {/* window scroll: table headings pin under the 52px top band */}
       <main className="mx-auto w-full max-w-[1440px] flex-1 p-3 [--pin-h:52px] sm:p-5">{children}</main>
+      <NewVersionNotice />
       <ToastHost />
     </div>
   );

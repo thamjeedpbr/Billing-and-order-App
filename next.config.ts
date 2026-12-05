@@ -1,3 +1,4 @@
+import { execSync } from "node:child_process";
 import type { NextConfig } from "next";
 import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
 
@@ -10,8 +11,17 @@ const desktop = process.env.BUILD_TARGET === "desktop";
 // VPS (deploy/vps): the same self-contained server, run by systemd behind nginx.
 const standalone = desktop || process.env.BUILD_TARGET === "node";
 
+// Which build this is (the commit it was built from), baked into the server and the browser code alike: an open
+// screen compares it with /api/version and offers "Reload" once a newer website is out. "dev" turns that off.
+function buildId(): string {
+  if (process.env.GITHUB_SHA) return process.env.GITHUB_SHA.slice(0, 12);
+  if (process.env.NODE_ENV === "development") return "dev";
+  try { return execSync("git rev-parse --short=12 HEAD", { stdio: ["ignore", "pipe", "ignore"] }).toString().trim() || "dev"; } catch { return "dev"; }
+}
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  env: { NEXT_PUBLIC_BUILD_ID: buildId() },
   // the VPS self-update (deploy/vps/update-runner.mjs) builds on a small shared server: the type check needs ~12 GB, so it
   // runs before pushing (and in CI's check job), not there
   ...(process.env.SKIP_TYPECHECK === "1" ? { typescript: { ignoreBuildErrors: true } } : {}),
