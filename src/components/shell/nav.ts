@@ -1,7 +1,8 @@
 /** Menu tree shared by the menu bar and the sidebar. `soon` = designed but not built yet (shown disabled). */
 /** `also`: a second permission the screen needs too (the item shows only with both). */
 /** `badge`: a live count shown beside the item (components/whatsapp/UnreadBadge). */
-export type NavItem = { href: string; label: string; perm: string; also?: string; icon: string; hotkey?: string; soon?: boolean; badge?: "whatsapp" };
+/** `country`: only for a business in this country (ISO code, tax-system.ts `taxWords().country`). */
+export type NavItem = { href: string; label: string; perm: string; also?: string; icon: string; hotkey?: string; soon?: boolean; badge?: "whatsapp"; country?: string };
 export type NavGroup = { title: string; items: NavItem[] };
 
 export const NAV_GROUPS: NavGroup[] = [
@@ -139,6 +140,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/settings/modules", label: "Modules", perm: "settings.modules", icon: "apps" },
     { href: "/settings/locations", label: "Locations", perm: "settings.locations", icon: "pin" },
     { href: "/settings/taxes", label: "Taxes", perm: "settings.taxes", icon: "percent" },
+    { href: "/settings/zatca", label: "ZATCA", perm: "settings.business", icon: "invoice", country: "SA" },
     { href: "/settings/users", label: "Staff", perm: "user.view", icon: "user" },
     { href: "/settings/roles", label: "Roles", perm: "role.view", icon: "shield" },
     { href: "/settings/ai", label: "AI assistants", perm: "ai.connect", icon: "sparkles" },

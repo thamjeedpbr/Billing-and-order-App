@@ -82,7 +82,8 @@ describe("ZATCA amounts match the bill (fit.ts)", () => {
 describe("B2B invoices print ZATCA's QR only once cleared", () => {
   it("simplified prints at once; standard waits for clearance", () => {
     expect(zatcaPrintable({ kind: "simplified", qr: "OWN", clearedXml: null, status: "pending" })).toEqual({ qr: "OWN", pending: null });
-    expect(zatcaPrintable({ kind: "standard", qr: "OWN", clearedXml: null, status: "pending" })!.qr).toBeNull();
+    expect(zatcaPrintable({ kind: "standard", qr: "OWN", clearedXml: null, status: "pending" })).toMatchObject({ qr: null, phase1: true, pending: expect.stringMatching(/Awaiting/) });
+    expect(zatcaPrintable({ kind: "standard", qr: "OWN", clearedXml: null, status: "rejected" })!.phase1).toBeUndefined();
     expect(zatcaPrintable({ kind: "standard", qr: "OWN", clearedXml: null, status: "rejected" })!.pending).toMatch(/Rejected/);
     const cleared = `<Invoice><cac:AdditionalDocumentReference><cbc:ID>QR</cbc:ID><cac:Attachment><cbc:EmbeddedDocumentBinaryObject mimeCode="text/plain">ZATCAQR==</cbc:EmbeddedDocumentBinaryObject></cac:Attachment></cac:AdditionalDocumentReference></Invoice>`;
     expect(zatcaPrintable({ kind: "standard", qr: "OWN", clearedXml: cleared, status: "cleared" })).toEqual({ qr: "ZATCAQR==", pending: null });

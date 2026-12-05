@@ -41,9 +41,10 @@ export async function saleReceiptText(tx: Tx, businessId: number, saleId: number
   const tw = taxWords(b);
   const [zrow] = tw.zatca ? await tx.select({ kind: s.zatcaDocuments.kind, qr: s.zatcaDocuments.qr, xml: s.zatcaDocuments.xml, clearedXml: s.zatcaDocuments.clearedXml, status: s.zatcaDocuments.status }).from(s.zatcaDocuments).where(eq(s.zatcaDocuments.documentId, d.id)) : [];
   const z = zatcaPrintable(zrow);
-  // a signed bill: its own VAT (as in its QR, zatca/fit.ts); a B2B one prints ZATCA's QR once cleared, none before
+  // a signed bill: its own VAT (as in its QR, zatca/fit.ts); a B2B one prints ZATCA's QR once cleared, the Phase 1 QR before
   const st = zrow ? xmlTotals(zrow.clearedXml ?? zrow.xml) : null;
-  const zatca = z ? z.qr : (tw.zatca && b?.taxNumber1 ? zatcaTlv({ seller: b.name, vatNumber: b.taxNumber1, time: d.docDate, total: d.grandTotal, vat: d.taxAmount }) : null);
+  const phase1 = () => (tw.zatca && b?.taxNumber1 ? zatcaTlv({ seller: b.name, vatNumber: b.taxNumber1, time: d.docDate, total: d.grandTotal, vat: d.taxAmount }) : null);
+  const zatca = z ? (z.qr ?? (z.phase1 ? phase1() : null)) : phase1();
   const footer = ((b?.settings as Record<string, unknown> | null)?.receipt as Record<string, unknown> | undefined)?.footer;
   return renderBill({
     businessName: b?.name ?? "", locationName: loc ? [loc.name, loc.city].filter(Boolean).join(", ") : "", address: loc?.mobile ?? "",
