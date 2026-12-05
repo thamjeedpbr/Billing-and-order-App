@@ -7,6 +7,8 @@ import { AdminDevices } from "@/components/admin/AdminDevices";
 import { OfflineActivation } from "@/components/admin/OfflineActivation";
 import { SubscriptionActions } from "@/components/admin/SubscriptionActions";
 import { CompanyModules } from "@/components/admin/CompanyModules";
+import { CompanySetup } from "@/components/admin/CompanySetup";
+import { allowedSetups } from "@/lib/platform/constants";
 import { CompanyPrice } from "@/components/admin/CompanyPrice";
 import { companyPrice } from "@/lib/platform/subscription";
 import { TenantActions } from "@/components/admin/TenantActions";
@@ -53,6 +55,8 @@ export default async function BusinessAdminPage({ params, searchParams }: { para
   const uae = countryById(b.countryId)?.code === "AE";
   if (tab === "einvoicing" && !uae) notFound();
   const kind = tenant?.kind ?? "main";
+  // the plan's setups with this company's own changes (Plan tab › Setup)
+  const setups = plan ? allowedSetups(plan.setups, sub?.moduleOverrides) : [];
   const offline = kind === "offline";
   const activePcs = lic.devices.filter((x) => !x.revokedAt).length;
   const owner = d.users.find((u) => u.isOwner);
@@ -161,6 +165,7 @@ export default async function BusinessAdminPage({ params, searchParams }: { para
             </Box>
             {sub && plan && <CompanyPrice subscriptionId={sub.id} plan={{ name: plan.name, price: plan.price, period: plan.period }} custom={{ price: sub.customPrice, period: sub.customPeriod, note: sub.priceNote }} />}
             <CompanyModules businessId={b.id} planName={sub && plan ? plan.name : null} planModules={plan?.features.modules ?? null} overrides={sub?.moduleOverrides ?? {}} />
+            <CompanySetup businessId={b.id} planName={sub && plan ? plan.name : null} planSetups={plan?.setups ?? []} overrides={sub?.moduleOverrides ?? {}} current={((b.settings ?? {}) as { setup?: string }).setup ?? null} />
             <Box title="Payments">
               {d.payments.length === 0 ? <Empty>No payments recorded.</Empty> : (
                 <div className="max-lg:overflow-x-auto">
@@ -206,10 +211,10 @@ export default async function BusinessAdminPage({ params, searchParams }: { para
               <LogDatabaseSection owner={b.id} />
             </Suspense>
           )}
-          {(tenant?.kind === "cloud" || plan?.setups.includes("direct")) && (
+          {(tenant?.kind === "cloud" || setups.includes("direct")) && (
             <Box title="Setup D · PCs straight on the database" pad>
               {tenant?.kind === "cloud"
-                ? <DirectDatabaseLogin businessId={b.id} host={tenant.deviceHost ?? null} planHasD={!!plan?.setups.includes("direct")} />
+                ? <DirectDatabaseLogin businessId={b.id} host={tenant.deviceHost ?? null} planHasD={setups.includes("direct")} />
                 : <p className="pt-3 text-[13px] text-ink-soft">The plan includes setup D, but the business has no database of its own yet — move it to its own database first.</p>}
             </Box>
           )}
