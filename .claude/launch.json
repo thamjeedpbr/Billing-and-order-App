@@ -146,6 +146,25 @@
         "3011"
       ],
       "port": 3011
+    },
+    {
+      "name": "sendtimes-local",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "APP_RUNTIME=desktop",
+        "APP_SECRET=sendtimes-local-7a3e19c40b2d6f85",
+        "JOB_RUNNER_SECRET=sendtimes-runner-4c8e2a17",
+        "DATABASE_URL=postgres://postgres@127.0.0.1:55447/billing_ui",
+        "DATABASE_DIRECT_URL=postgres://postgres@127.0.0.1:55447/billing_ui",
+        "NEXT_DIST_DIR=.next-sendtimes",
+        "pnpm",
+        "exec",
+        "next",
+        "dev",
+        "-p",
+        "3012"
+      ],
+      "port": 3012
     }
   ]
 }

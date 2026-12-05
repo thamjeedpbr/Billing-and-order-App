@@ -28,6 +28,7 @@ export default async function ProductionView({ params }: { params: Promise<{ id:
         actions={<>
           {d.status === "draft" && can(session, "manufacturing.production.update") && <LinkButton href={`/manufacturing/productions/${d.id}/edit`} variant="primary" hotkey="F2" data-hotkey="new">Edit / finalise</LinkButton>}
           {d.status === "final" && meta.recipeId && can(session, "manufacturing.production.create") && <LinkButton href={`/manufacturing/productions/new?recipe=${meta.recipeId}`}>Produce again</LinkButton>}
+          <LinkButton href={`/print/production/${d.id}`} target="_blank" variant="ghost">Print production order</LinkButton>
           <ProductionActions id={d.id} status={d.status} canCancel={can(session, "manufacturing.production.cancel")} />
         </>} />
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_320px]">
