@@ -14,14 +14,21 @@ import { QR_MM, customHtml, qrOf } from "./common";
 export const thermalCss = (s: TemplateSettings) => `.receipt { font-family: ${FONTS[s.style.font]}; } .receipt .html img { max-width: 100%; } @media print { @page { size: ${s.style.width}mm auto; margin: ${s.style.width === 58 ? 2 : 3}mm; } body { background: #fff; } .no-print { display: none } } .receipt table { width: 100%; border-collapse: collapse } .receipt td { padding: 1px 0; vertical-align: top } .r { text-align: right } .c { text-align: center } .b { font-weight: 700 } hr { border: 0; border-top: 1px dashed #000; margin: 4px 0 } .receipt .ar { direction: rtl; font-family: "Noto Naskh Arabic", "Geeza Pro", Arial, sans-serif } .receipt .bx { border: 1px solid #000; padding: 2px 4px; margin-top: -1px }
 ${scopedCss(s.style.css)}`;
 
-export function ThermalSheet({ s, autoClose, children }: { s: TemplateSettings; autoClose?: boolean; children: React.ReactNode }) {
+/** "CANCELLED" across the receipt, top and bottom (thermal paper prints no grey watermark); Arabic too unless English-only. */
+function CancelledBanner({ s }: { s: TemplateSettings }) {
+  return <div className="c b" style={{ border: "2px solid #000", padding: "3px 0", margin: "4px 0", fontSize: 16, letterSpacing: 2 }}>*** CANCELLED ***{s.style.language !== "en" && <div className="ar" style={{ letterSpacing: 0 }}>ملغاة</div>}</div>;
+}
+
+export function ThermalSheet({ s, autoClose, status, children }: { s: TemplateSettings; autoClose?: boolean; status?: PrintDoc["status"]; children: React.ReactNode }) {
   const w = s.style.width === 58 ? "52mm" : "72mm";
   const size = s.style.width === 58 ? "text-[10.5px]" : "text-[12px]";
   return (
     <div className="tpl">
       <div className={`receipt mx-auto bg-white p-3 ${size} leading-tight text-black`} style={{ width: w }}>
         <style>{thermalCss(s)}</style>
+        {status === "cancelled" && <CancelledBanner s={s} />}
         {children}
+        {status === "cancelled" && <CancelledBanner s={s} />}
         <ReceiptAutoPrint autoClose={autoClose} />
       </div>
     </div>

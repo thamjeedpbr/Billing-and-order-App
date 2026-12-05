@@ -95,6 +95,8 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
   const aspReady = pintAe ? await aspOn(session.business) : false;
   const canPrint = can(session, "sale.print"), canShare = can(session, "sale.share");
   const share = sale.status === "final" ? { publicId: sale.publicId, docNo: sale.docNo, customer: sale.customer?.displayName ?? null, mobile: sale.customer?.mobile ?? null, altMobile: sale.customer?.alternateNumber ?? null, total: sale.grandTotal, due } : null;
+  // a cancelled bill prints too, stamped CANCELLED (print/build/sale.ts); it is not shared or sent to a network printer
+  const printable = !!share || sale.status === "cancelled";
   const canReturn = sale.status === "final" && can(session, "sale.return.create") && sale.subType !== "debit";
   // docs/36 Phase B: with ZATCA Phase 2, a signed bill's price is changed by a credit / debit note (no stock moves)
   const isDebit = sale.subType === "debit";
@@ -137,7 +139,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
           </Link>
           <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-white/85">{sale.docNo ?? `Draft #${sale.id}`}</span>
           <ActionsSheet title={sale.docNo ?? `Draft #${sale.id}`}>
-            {share && canPrint && <PrintButton id={sale.id} format={defaultPrintFormat(sale)} />}
+            {printable && canPrint && <PrintButton id={sale.id} format={defaultPrintFormat(sale)} />}
             {otherActions}
           </ActionsSheet>
         </div>
@@ -151,13 +153,13 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
       <RecordHeader backHref="/sales" title={sale.docNo ?? `Draft #${sale.id}`} meta={<>{sale.customer && !sale.customer.isDefault ? <Link href={`/contacts/${sale.contactId}`} className="text-brand hover:underline">{sale.customer.displayName}</Link> : sale.customer?.displayName ?? "Walk-in customer"} · {sale.location?.name} · {fmtDateTime(sale.docDate)}</>}
         pills={<>{status}<Badge tone={sale.subType === "pos" ? "blue" : "neutral"}>{sale.subType === "pos" ? "Counter sale" : "Bill"}</Badge>{sale.status === "final" && (sale.subType === "pos" || sale.subType === "invoice") && <FeedbackSlot session={session} source="sale" sourceId={sale.id} mobile={sale.customer?.mobile} customer={sale.customer?.displayName} walkIn={!sale.customer || sale.customer.isDefault} />}</>}
         actions={<>
-          {share && canPrint && <Keyed k="P" label="print"><PrintButton id={sale.id} format={defaultPrintFormat(sale)} /></Keyed>}
+          {printable && canPrint && <Keyed k="P" label="print"><PrintButton id={sale.id} format={defaultPrintFormat(sale)} /></Keyed>}
           {share && canPrint && sale.status === "final" && <LinkButton variant="ghost" href={`/print/doc/delivery/${sale.id}`} target="_blank" title="Items and quantities, no prices — for the driver and the customer to sign">Delivery note</LinkButton>}
           {share && canPrint && <NetworkPrintButton id={sale.id} printers={printers.map((p) => ({ id: Number(p.id), name: p.name }))} />}
           {share && canShare && <Keyed k="S" label="share on WhatsApp"><ShareInvoiceButton inv={share} sym={sym} businessName={session.business!.name} /></Keyed>}
           {otherActions}
         </>} />
-        <KeyLine keys={[share && canPrint && ["P", "print"], share && canShare && ["S", "share"], sale.status === "final" && can(session, "sale.add_payment") && due > 0.005 && ["F8", "receive payment"], canReturn && ["R", "return items"], (canEdit || (sale.status === "draft" && can(session, "sale.create"))) && ["E", "edit"], ["Esc", "back to the list"]]} />
+        <KeyLine keys={[printable && canPrint && ["P", "print"], share && canShare && ["S", "share"], sale.status === "final" && can(session, "sale.add_payment") && due > 0.005 && ["F8", "receive payment"], canReturn && ["R", "return items"], (canEdit || (sale.status === "draft" && can(session, "sale.create"))) && ["E", "edit"], ["Esc", "back to the list"]]} />
       </div>
       {merge?.mergedInto && (
         <div className="mb-3 rounded-md border border-[#c9d9f8] bg-brand-soft px-3 py-2 text-[13px] text-accent-2">
