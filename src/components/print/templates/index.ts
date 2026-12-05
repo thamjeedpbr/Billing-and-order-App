@@ -42,7 +42,7 @@ export const TEMPLATES = {
   "a4.saudi": {
     name: "Saudi · boxed bilingual", description: "ZATCA tax and simplified invoice, credit and debit note; every field boxed in English and Arabic.", paper: "a4", country: "SA",
     kinds: [...SALES_TAX, "quotation"],
-    defaults: { style: { language: "bilingual" }, totals: { words: "both" }, party: { nationalAddress: true }, qr: { size: "large" }, layout: { join: ["totals"], stack: ["notes"] } },
+    defaults: { style: { language: "bilingual" }, totals: { words: "both" }, party: { nationalAddress: true }, qr: { size: "large" }, layout: { join: ["qr", "totals"], stack: ["notes"] } },
     locks: [
       { key: "party.showTaxNo", value: true, reason: "ZATCA: a tax invoice shows the buyer's VAT number" },
       { key: "header.showTaxNo", value: true, reason: "ZATCA: the seller's VAT number is on every invoice" },
