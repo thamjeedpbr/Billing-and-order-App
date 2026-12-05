@@ -17,7 +17,15 @@ const BASE = "/settings/ai";
 export const dynamic = "force-dynamic";
 export default async function AiAssistantsPage({ searchParams }: { searchParams: SP }) {
   const session = await requireSession();
-  if (isDesktop()) return <div><PageHeader title="AI assistants" /><Alert tone="info">Connect AI assistants from the website: Settings › AI assistants.</Alert></div>;
+  if (isDesktop()) {
+    // the connections are made and kept on the website; the AI button here then opens the chat beside the app
+    const site = process.env.DESKTOP_APP_URL;
+    return (
+      <div className="flex flex-col gap-3"><PageHeader title="AI assistants" />
+        <Alert tone="info">Connect an AI assistant once on the website: Settings › AI assistants{site ? <> — <a href={`${site.replace(/\/$/, "")}/settings/ai`} target="_blank" rel="noreferrer" className="font-medium underline">open it</a></> : ""}. Then the AI button at the top opens it beside the app.</Alert>
+      </div>
+    );
+  }
   // say why instead of a bare "not allowed": the module is off (an owner can switch it on), or the role lacks ai.connect
   if (!can(session, "ai.connect")) return (
     <div className="flex flex-col gap-3"><PageHeader title="AI assistants" />

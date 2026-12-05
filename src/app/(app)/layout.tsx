@@ -6,7 +6,7 @@ import { getDb, schema } from "@/lib/db/client";
 import { eq, and } from "drizzle-orm";
 import { AppShell } from "@/components/shell/AppShell";
 import { NAV_GROUPS, QUICK_NEW } from "@/components/shell/nav";
-import { isDesktop } from "@/lib/runtime";
+import { desktopReachesWebsite, isDesktop } from "@/lib/runtime";
 import type { SubInfo } from "@/lib/platform/subscription";
 import { DesktopHosts } from "@/components/shell/DesktopHosts";
 import { NewVersionNotice } from "@/components/shell/NewVersionNotice";
@@ -84,7 +84,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <CountryProvider country={businessCountry(s.business)} timeZone={s.business?.timeZone} tax={taxWords(s.business)}
       currency={s.business ? { currencyCode: s.business.currencyCode, currencySymbol: s.business.currencySymbol, currencyPlacement: s.business.currencyPlacement } : null}>
     <AppShell nav={nav} quickNew={quickNew} business={s.business?.name ?? "Billing App"} location={loc?.name ?? "No location"} user={`${s.user.firstName} ${s.user.lastName ?? ""}`.trim()} roles={roleRows.map((r) => r.name).join(", ") || "—"} signOut={signOut} notice={planNotice(s.sub)} home={home}
-      ai={can(s, "ai.connect") && !s.impersonatedBy && !isDesktop()} clock={can(s, "hrm.attendance.clock") && !s.impersonatedBy} myHr={can(s, "hrm.self") && !s.impersonatedBy}>
+      ai={can(s, "ai.connect") && !s.impersonatedBy && (!isDesktop() || desktopReachesWebsite())} clock={can(s, "hrm.attendance.clock") && !s.impersonatedBy} myHr={can(s, "hrm.self") && !s.impersonatedBy}>
       {s.impersonatedBy && (
         <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-[#c9d9f8] bg-brand-soft px-3 py-2 text-[13px] text-accent-2">
           <span><b>Super admin view</b> — you are signed in as {`${s.user.firstName} ${s.user.lastName ?? ""}`.trim()} ({s.user.username}) of {s.business.name}. Everything you do is done as this user.</span>

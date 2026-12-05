@@ -59,7 +59,8 @@ function openChat(c: WebChat) {
   else openWindow(c);
 }
 
-/** The top band's button. Rendered only for a user with ai.connect (and the module on), on the website. */
+/** The top band's button. Rendered only for a user with ai.connect (and the module on), on the website and on a desktop
+ * app whose data reaches the website (desktopReachesWebsite). */
 export function AiButton() {
   const router = useRouter();
   const ai = useAi();
@@ -105,7 +106,7 @@ export function AiButton() {
               className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left hover:bg-sel focus:bg-brand-soft focus:outline-none">
               <ChatMark k={c.key} />
               <div className="min-w-0 flex-1"><b className="block text-[13.5px] font-semibold">{c.label}</b>
-                <small className="block text-[12px] text-ink-soft">{c.access === "write" ? "Read & write" : "Read only"}</small></div>
+                {c.access && <small className="block text-[12px] text-ink-soft">{c.access === "write" ? "Read & write" : "Read only"}</small>}</div>
               {i === 0 && <kbd className="kbd text-ink-soft">Enter</kbd>}
             </button>
           ))}
@@ -208,7 +209,7 @@ export function AiPanel({ off }: { off?: boolean }) {
             </select>
           </label>
         ) : <span className="flex items-center gap-2 text-[13.5px] font-semibold"><ChatMark k={chat.key} small />{chat.label}</span>}
-        <span className="truncate text-[12px] text-ink-soft" title={HINT}>with Quikpair ERP · {chat.access === "write" ? "Read & write" : "Read only"}</span>
+        <span className="truncate text-[12px] text-ink-soft" title={HINT}>with Quikpair ERP{chat.access ? ` · ${chat.access === "write" ? "Read & write" : "Read only"}` : ""}</span>
         <span className="ml-auto flex shrink-0 gap-0.5">
           <button onClick={() => void b.show({ key: chat.key, url: chat.url, reset: true, bounds: null })} className="rounded-md px-2 py-1 text-[13px] font-medium text-ink-soft hover:bg-sel">New chat</button>
           <button onClick={() => void b.external(chat.url)} className="rounded-md px-2 py-1 text-[13px] font-medium text-ink-soft hover:bg-sel">Open in browser</button>

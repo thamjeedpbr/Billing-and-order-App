@@ -109,7 +109,8 @@ export const makeAiReadOnly = sessionAction({
   },
 });
 
-export type WebChat = { key: WebChatKey; label: string; url: string; access: "read" | "write"; lastUsedAt: Date | null };
+/** access null: not known here (the desktop app — the connections are kept on the website). */
+export type WebChat = { key: WebChatKey; label: string; url: string; access: "read" | "write" | null; lastUsedAt: Date | null };
 
 /**
  * The top band's AI button (docs/26): the chat websites this user has connected to their own login and can still use —
@@ -119,6 +120,9 @@ export const myWebChats = action({
   schema: z.object({}),
   permission: "ai.connect",
   run: async (_input, session): Promise<WebChat[]> => {
+    // the desktop app has no record of the connections (they are made and kept on the website): offer every chat site;
+    // the one already connected there answers with the shop's data, the others ask to connect
+    if (isDesktop()) return (Object.keys(WEB_CHATS) as WebChatKey[]).map((key) => ({ key, label: WEB_CHATS[key].label, url: WEB_CHATS[key].url, access: null, lastUsedAt: null }));
     const db = await getControlDb();
     const rows = await db.select({ clientId: s.aiConnections.clientId, access: s.aiConnections.access, lastUsedAt: s.aiConnections.lastUsedAt, createdAt: s.aiConnections.createdAt, until: s.aiConnections.refreshExpiresAt })
       .from(s.aiConnections)
