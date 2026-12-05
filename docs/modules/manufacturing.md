@@ -65,6 +65,16 @@ Ingredient waste %: the qty consumed from stock = recipe qty × (1 + waste%/100)
 - **/manufacturing/report** — per product/date: produced qty & cost, sold qty & value from produced stock, remaining, gross profit of manufactured items; ingredient consumption report (which raw materials used, how much, cost) — new.
 - **Settings → Manufacturing** — ref no prefix / sequence, lock ingredient qty editing, auto-update finished product purchase price on finalise, default production cost type, allow producing without enough stock (blocked by default).
 
+## Production order print
+**Print production order** on a production (`/print/production/[id]`), and **Print production orders** on an approved plan (`/print/plan/[id]?as=orders`, one page per step, deepest first). The layout follows the paper order feed mills use (`components/manufacturing/ProductionOrderSheet.tsx`, data from `services/production-order.ts`):
+- Details: recipe (and when it was created), order / batch no., product, starting date, planned production date, quantity, and Production completed (date, produced, wasted, required).
+- Product strip: product ID (SKU), name, pack size and number of packs when the product has a second unit that is a pack of its base unit (Bag = 30 kg), mixing size (Σ materials when they share one unit), mixing number (batch multiplier), location.
+- Raw materials: Sr no., item code (SKU), name, then the columns the sheet knows. A plan step or draft has planned qty, cost per unit and total, a blank "Total qty used" column and spare blank rows to write in. A finalised production made without a plan has the qty used, its FIFO cost per unit and total. A finalised production from a plan has planned and actual side by side, with the difference.
+- Totals: raw materials, labour and production cost, total cost, cost per unit, cost per pack, selling price (needs `report.profit_loss`) and margin. Costs need `manufacturing.recipe.view_cost`; without it the sheet has a line to write the labour in instead.
+- By (who made it), For (the customers whose sales orders the plan step is for, "+ stock" when part goes to stock), Approval.
+- Arabic headings under the English ones when the company prints bilingual (Settings › Print templates), as in the sample; the company's header and logo come from its print settings.
+- Planned costs: the plan's estimate. For a draft with no plan: today's stock cost at the location. Actual: what the finalised production booked.
+
 ## Stock effects (on finalise, one DB transaction)
 1. For each ingredient line: `stock_movements` type `production_out` (−gross qty in base unit) + FIFO allocation → captures real cost.
 2. Batch cost = Σ allocation costs + production cost. When the production cost is recorded as an expense ("it is entered nowhere else"), that expense is marked `capitalised = true`: the cost sits in the output's stock value and reaches the P&L as cost of goods when sold, so the FIFO P&L does not count it again as an expense (review H9).
