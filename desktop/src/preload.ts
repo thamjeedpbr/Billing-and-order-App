@@ -45,6 +45,12 @@ contextBridge.exposeInMainWorld("desktop", {
     fixFirewall: () => ipcRenderer.invoke("desktop:hub-firewall") as Promise<{ ok: boolean; error?: string }>,
     syncNow: () => ipcRenderer.invoke("desktop:hub-sync") as Promise<boolean>,
   },
+  /** The update window only (static/update.html): the download / install state as it changes, and its buttons. */
+  onUpdateState: (fn: (s: unknown) => void) => {
+    ipcRenderer.on("desktop:update-state", (_e, s) => fn(s));
+    void ipcRenderer.invoke("desktop:update", "get").then((s) => { if (s) fn(s); });
+  },
+  updateAction: (what: "restart" | "later" | "hide") => ipcRenderer.invoke("desktop:update", what) as Promise<unknown>,
   /** A counter the shop PC turned off: back to the welcome screen. */
   changeSetup: () => ipcRenderer.invoke("desktop:change-setup") as Promise<boolean>,
   /** Print-agent screen only: the key that lets this PC print the website's kitchen tickets. */

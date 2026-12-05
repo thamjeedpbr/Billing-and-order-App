@@ -122,6 +122,18 @@ run("sync engine", () => {
       expect(syncOwnerMessage(syncOwnerOf(err)!)).toMatch(/made on the website/);
       await web`update documents set status = 'cancelled' where uid = ${doc!.uid}`; // its own node may
 
+      // 4c. a grant of a permission the website has and this PC's version doesn't know yet (a module added since):
+      // it waits in the inbox instead of being rejected, and lands once the PC knows the key (after its update)
+      await web`insert into permissions (key, module, action, label) values ('newmod.view', 'newmod', 'view', 'See new module')`;
+      await web`insert into role_permissions (role_id, permission_key) select id, 'newmod.view' from roles where business_id = ${biz!.id} order by id limit 1`;
+      const grant = await until(() => collect(web, biz!.id, back.next, (o) => o !== "S1"), (x) => x.changes.some((c) => c.t === "role_permissions"));
+      const rp = grant.changes.filter((c) => c.t === "role_permissions");
+      expect(await apply(pc, "W", rp, pcBid)).toMatchObject({ applied: 0, waiting: 1, conflicts: 0 });
+      expect(await count(pc, "sync_conflicts")).toBe(0);
+      await pc`insert into permissions (key, module, action, label) values ('newmod.view', 'newmod', 'view', 'See new module')`; // the update's boot
+      expect(await apply(pc, "W", [], pcBid)).toMatchObject({ applied: 1, waiting: 0 });
+      expect(await count(pc, "role_permissions", `permission_key = 'newmod.view'`)).toBe(1);
+
       // 5. a forged row aimed at the other business is refused: it can't point there, and can't overwrite its rows
       const [otherBiz] = await web<{ uid: string }[]>`select uid::text from businesses where id = ${other!.id}`;
       const [otherContact] = await web<{ uid: string }[]>`select uid::text from contacts where business_id = ${other!.id} limit 1`;
