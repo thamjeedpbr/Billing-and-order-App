@@ -366,9 +366,22 @@ async function startLocal() {
   };
   timers.push(setTimeout(maybeBackup, 60_000));
   timers.push(setInterval(maybeBackup, 6 * 3600_000));
-  // licence: renew now and every 6 hours whenever the website can be reached (the app server re-reads the file)
+  // licence: renew now and every 6 hours whenever the website can be reached (the app server re-reads the file).
+  // Cloud sync switched on or off for the business (Super admin › Plan › Setup) takes effect here: the app restarts once
+  // so sync starts (and downloads) or stops — no one has to close and open it (docs/18 §0 "Changing setup").
   if (!noLicence()) {
-    const renewNow = () => void renewLicence(config.appUrl).catch(() => {});
+    const syncOn = async () => !!(await currentLicence(config.licencePublicKey))?.setups?.some((x) => x === "hub_sync" || x === "per_pc");
+    const wasOn = await syncOn();
+    let asked = false;
+    const renewNow = () => void renewLicence(config.appUrl).then(async () => {
+      const on = await syncOn();
+      if (on === wasOn || asked) return;
+      asked = true; // once per start; "Later" takes effect when the app is next opened
+      const r = await dialog.showMessageBox({ type: "info", buttons: ["Restart now", "Later"], defaultId: 0, cancelId: 1,
+        message: on ? "Cloud sync is now on for this business" : "Cloud sync is now off for this business",
+        detail: on ? "The app restarts once to start syncing with the website. Finish the bill on screen first." : "The app restarts once and then keeps working on this PC alone. Finish the bill on screen first." });
+      if (r.response === 0) await restartLocal();
+    }).catch(() => {});
     renewNow();
     timers.push(setInterval(renewNow, 6 * 3600_000));
   }

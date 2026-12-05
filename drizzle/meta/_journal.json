@@ -624,6 +624,13 @@
       "when": 1796477586282,
       "tag": "0088_product_name_ar",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1796478760187,
+      "tag": "0089_device_sync_report",
+      "breakpoints": true
     }
   ]
 }

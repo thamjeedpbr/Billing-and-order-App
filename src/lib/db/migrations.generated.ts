@@ -1707,6 +1707,17 @@ export const MIGRATIONS: EmbeddedMigration[] = [
   "statements": [
    "ALTER TABLE \"products\" ADD COLUMN \"name_ar\" text;"
   ]
+ },
+ {
+  "tag": "0089_device_sync_report",
+  "when": 1796478760187,
+  "hash": "e9d45565cf969ad9af1c7d7b3804849867e104e8fd659329aed71340418dca8e",
+  "statements": [
+   "ALTER TABLE \"devices\" ADD COLUMN \"sync_at\" timestamp with time zone;",
+   "ALTER TABLE \"devices\" ADD COLUMN \"sync_pending\" boolean;",
+   "ALTER TABLE \"devices\" ADD COLUMN \"sync_report_at\" timestamp with time zone;",
+   "ALTER TABLE \"devices\" ADD COLUMN \"is_hub\" boolean;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

@@ -10,11 +10,11 @@ import { syncStatus } from "@/lib/sync/client";
 import { OfflineHostsCard } from "@/components/settings/OfflineHostsCard";
 import { offlineHosts } from "@/lib/offline-hosts";
 import { lanUrls } from "@/lib/desktop/lan";
+import { runningSetup } from "@/lib/platform/running-setup";
 
 export default async function BusinessSettings() {
   const s = await requirePermission("settings.business");
   const b = s.business!;
-  const settings = (b.settings ?? {}) as { setup?: SetupMode };
   // a PC: its sync node and, once it has synced with the website, the sync status (docs/18 §B3)
   const pc = isDesktop() ? await (async () => {
     const sql = (await getDb()).$client;
@@ -23,7 +23,12 @@ export default async function BusinessSettings() {
     return { node: await nodeOf(sql), ...st, conflicts };
   })() : null;
   const syncing = !!pc?.last;
-  const setup: SetupMode = settings.setup ?? (isDirectDesktop() ? "direct" : pc ? (syncing ? "hub_sync" : "offline_hub") : "cloud");
+  // docs/18 §0: what the business runs follows from its PCs. On the website: the PCs that sync with it (control
+  // database). On a PC: setup D works on the business's own database; syncing → B (shared on the Wi-Fi) or C; not
+  // syncing → A.
+  const setup: SetupMode = isDirectDesktop() ? "direct" : pc
+    ? (syncing ? (process.env.HOSTNAME === "0.0.0.0" ? "hub_sync" : "per_pc") : "offline_hub")
+    : runningSetup(await (await import("@/lib/services/licensing")).devicesOf(b.id).catch(() => []), false);
   // the shop PC counters fall back to (docs/18 §7d): the business's global id lets a counter check it reached the right PC
   const [uid] = await (await getDb()).$client<{ uid: string }[]>`select uid::text as uid from businesses where id = ${b.id}`;
   const thisPc = (await lanUrls()).map((u) => new URL(u)).map((u) => ({ address: u.hostname, port: Number(u.port) }));

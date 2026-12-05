@@ -6,10 +6,22 @@ import { activeCountries, countryLabel, DEFAULT_COUNTRY } from "@/lib/countries"
 // per request: the desktop app checks its own database for first-run setup before anything else
 export const dynamic = "force-dynamic";
 
+/**
+ * docs/18 §0 "Changing setup": a PC activated for a business that lives on the website never starts a business of its
+ * own — that would be a separate copy the website never sees. It downloads the website's business instead, which needs
+ * cloud sync (B or C) allowed for the company. Old licences don't say, and keep the old behaviour.
+ */
+async function cloudBusiness() {
+  const p = await (await import("@/lib/desktop/licence-state")).desktopLicencePayload();
+  if (!p?.cloud) return null;
+  return { business: p.business, sync: p.setups.some((x) => x === "hub_sync" || x === "per_pc") };
+}
+
 /** Desktop app, first run: create the business on this PC (docs/18 §0 setup A). Not reachable on the hosted app. */
 async function setUp(formData: FormData) {
   "use server";
   if (!isDesktop()) notFound();
+  if (await cloudBusiness()) redirect("/setup");
   const { createLocalBusiness, setupSchema } = await import("@/lib/desktop/setup");
   const raw = Object.fromEntries(["businessName", "shopName", "countryId", "state", "stateCode", "gstin", "firstName", "email", "username", "password", "pin"].map((k) => [k, String(formData.get(k) ?? "").trim() || undefined]));
   const parsed = setupSchema.safeParse({ ...raw, gstin: raw.gstin ?? null });
@@ -27,6 +39,18 @@ export default async function SetupPage({ searchParams }: { searchParams: Promis
   if (!isDesktop()) notFound();
   if (!(await (await import("@/lib/desktop/login")).desktopNeedsSetup())) redirect("/login");
   const { error } = await searchParams;
+  const cloud = await cloudBusiness();
+  if (cloud) return (
+    <main className="flex min-h-screen items-center justify-center bg-app p-6">
+      <div className="w-full max-w-[520px] rounded-lg border border-line bg-white p-6 shadow-[var(--shadow)]">
+        <h1 className="text-[20px] font-semibold tracking-tight">{cloud.business} is on the website</h1>
+        {cloud.sync
+          ? <p className="mt-2 text-[13px] text-ink-soft">This PC hasn&apos;t finished downloading the business yet. Check the internet, then close and open the app again: it carries on where it stopped.</p>
+          : <p className="mt-2 text-[13px] text-ink-soft">This PC can only work on it with cloud sync, and it isn&apos;t switched on for this business yet. Ask us to allow <b>B · Hub + cloud sync</b> (or C), then close and open the app again — it downloads the business by itself.</p>}
+        <p className="mt-3 text-[12px] text-ink-soft">To use the website on this PC meanwhile: File › Change setup › the website.</p>
+      </div>
+    </main>
+  );
   return (
     <main className="flex min-h-screen items-center justify-center bg-app p-6">
       <form action={setUp} className="w-full max-w-[560px] rounded-lg border border-line bg-white p-6 shadow-[var(--shadow)]">

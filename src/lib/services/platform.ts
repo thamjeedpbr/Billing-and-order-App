@@ -12,7 +12,8 @@ import { IMPERSONATE_COOKIE, impersonationToken, realAuthUserId, requireSuperAdm
 import { isDesktop } from "@/lib/runtime";
 import { companyPrice, extendPeriod, subscriptionState } from "@/lib/platform/subscription";
 import { addToDirectory, changeTenantAddress, checkDatabase, checkDeviceLogin, checkSameBusiness, createBusinessInDatabase, markTenant, migrateTenant, recordTenant, seedCompany, setDeviceAddress } from "./tenants";
-import { CURRENT_SETUPS, OPTIONAL_MODULES, SETUPS, SETUP_LABELS, allowedSetups } from "@/lib/platform/constants";
+import { OPTIONAL_MODULES, SETUPS, allowedSetups } from "@/lib/platform/constants";
+import { sendState, syncingPcs } from "@/lib/platform/running-setup";
 import { SHOP_TYPE_KEYS } from "@/lib/modules/shop-types";
 import { allowedModules, isModuleKey, normaliseEnabled, withRequired, type ModuleOverrides } from "@/lib/modules/registry";
 import { companyLimit } from "@/lib/platform/deployment";
@@ -225,42 +226,43 @@ export const setCompanyModules = superAction({
 });
 
 /**
- * docs/18 §0, docs/19 §13: the setups one company may use, and the one it runs now. Like modules, the allowed list
- * starts from the plan and only the difference is stored (subscriptions.module_overrides.setupsAdd / setupsRemove), so a
- * later change to the plan still reaches it. The current setup is businesses.settings.setup (Settings › Business ›
- * Setup); it must be one the company is allowed.
+ * docs/18 §0 "Changing setup", docs/19 §13: the setups one company may use. Like modules, the list starts from the plan
+ * and only the difference is stored (subscriptions.module_overrides.setupsAdd / setupsRemove), so a later change to the
+ * plan still reaches it. What the company *runs* isn't set here: it follows from its PCs (runningSetup).
+ *
+ * Taking cloud sync (B and C) away while a PC still holds bills the website hasn't got would strand them on that PC,
+ * so it is refused until every syncing PC has said it sent everything — or the super admin confirms (`force`) after
+ * checking the PCs by hand (a PC on an older app never says). Taking the desktop app away from PCs in use: the same.
  */
 export const setCompanySetup = superAction({
-  schema: z.object({ businessId: z.coerce.number().int(), setups: z.array(z.enum(SETUPS)).min(1, "Allow at least one setup"), current: z.enum(CURRENT_SETUPS) }),
-  run: async ({ businessId, setups, current }, session) => {
+  schema: z.object({ businessId: z.coerce.number().int(), setups: z.array(z.enum(SETUPS)).min(1, "Allow at least one setup"), force: z.boolean().default(false) }),
+  run: async ({ businessId, setups, force }, session) => {
     const db = await getControlDb();
     const [row] = await db.select({ sub: s.subscriptions, plan: s.plans }).from(s.subscriptions).innerJoin(s.plans, eq(s.plans.id, s.subscriptions.planId)).where(eq(s.subscriptions.businessId, businessId));
     if (!row) throw new AppError("Put the company on a plan first");
-    if (!setups.includes(current)) throw new AppError(`Allow "${SETUP_LABELS[current]}" too, or pick another current setup`, "current");
     const chosen = new Set<string>(setups);
     const overrides: ModuleOverrides = {
       ...(row.sub.moduleOverrides ?? {}),
       setupsAdd: SETUPS.filter((k) => chosen.has(k) && !row.plan.setups.includes(k)),
       setupsRemove: row.plan.setups.filter((k) => !chosen.has(k)),
     };
-    const [biz] = await db.select({ settings: s.businesses.settings }).from(s.businesses).where(eq(s.businesses.id, businessId));
-    if (!biz) throw new AppError("Business not found");
-    const before = ((biz.settings ?? {}) as { setup?: string }).setup ?? "cloud";
-    const [tenant] = await db.select({ kind: s.tenantDatabases.kind }).from(s.tenantDatabases).where(eq(s.tenantDatabases.businessId, businessId));
-    // setup D runs the PCs on the business's own database: it must have one (Data tab › Move to its own database)
-    if (current === "direct" && tenant?.kind !== "cloud") throw new AppError("Setup D needs the business in its own database first — move it on the Data tab", "current");
+    const before = allowedSetups(row.plan.setups, row.sub.moduleOverrides), after = allowedSetups(row.plan.setups, overrides);
+    const sync = (l: string[]) => l.some((k) => k === "hub_sync" || k === "per_pc");
+    const desktop = (l: string[]) => l.some((k) => k !== "cloud");
+    const { devicesOf } = await import("./licensing");
+    const pcs = (await devicesOf(businessId)).filter((d) => !d.revokedAt);
+    const label = (d: (typeof pcs)[number]) => `${d.name ?? "PC"}${d.nodeCode ? ` (${d.nodeCode})` : ""}`;
+    if (sync(before) && !sync(after)) {
+      const notSent = syncingPcs(pcs).filter((d) => sendState(d) !== "sent");
+      if (notSent.length && !force) throw new AppError(`Cloud sync can't be taken away yet: ${notSent.map((d) => `${label(d)} ${sendState(d) === "waiting" ? "still has bills to send" : "hasn't said it sent everything"}`).join("; ")}. Let those PCs sync first, or confirm you checked them.`, "force");
+    }
+    if (desktop(before) && !desktop(after) && pcs.length && !force) throw new AppError(`${pcs.length} PC${pcs.length === 1 ? " uses" : "s use"} the desktop app for this business (${pcs.map(label).join(", ")}): without a desktop setup they turn read-only at their next licence check. Remove them on the Devices tab first, or confirm.`, "force");
     await db.transaction(async (tx) => {
       await tx.update(s.subscriptions).set({ moduleOverrides: overrides, updatedAt: new Date() }).where(eq(s.subscriptions.id, row.sub.id));
-      await tx.update(s.businesses).set({ settings: sql`coalesce(${s.businesses.settings}, '{}'::jsonb) || ${JSON.stringify({ setup: current })}::jsonb`, updatedAt: new Date() }).where(eq(s.businesses.id, businessId));
-      await logPlatform(tx, { businessId, userId: session.user.id, entity: "subscription", entityId: row.sub.id, action: "setup_changed", changes: { allowed: allowedSetups(row.plan.setups, overrides), setupsAdd: overrides.setupsAdd, setupsRemove: overrides.setupsRemove, setup: before === current ? undefined : { from: before, to: current } } });
-    });
-    // the business's own database holds the row Settings › Business reads; an offline-only company keeps it on its PCs
-    if (tenant && tenant.kind !== "offline") await withBusiness(businessId, async () => {
-      const data = await getDb();
-      await data.update(s.businesses).set({ settings: sql`coalesce(${s.businesses.settings}, '{}'::jsonb) || ${JSON.stringify({ setup: current })}::jsonb`, updatedAt: new Date() }).where(eq(s.businesses.id, businessId));
+      await logPlatform(tx, { businessId, userId: session.user.id, entity: "subscription", entityId: row.sub.id, action: "setup_changed", changes: { from: before, to: after, setupsAdd: overrides.setupsAdd, setupsRemove: overrides.setupsRemove, ...(force ? { confirmed: true } : {}) } });
     });
     revalidatePath("/admin", "layout");
-    return { allowed: allowedSetups(row.plan.setups, overrides), current };
+    return { allowed: after };
   },
 });
 
