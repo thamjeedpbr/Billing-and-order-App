@@ -9,7 +9,7 @@ import { linker, num, str, type SPRec } from "@/lib/list-params";
 import { fmtDateTime } from "@/lib/format";
 import { AppError } from "@/lib/errors";
 import { RANGE_LABELS, resolveRange } from "@/lib/reports/range";
-import { sellerAddressFor, sellerProblems, zatcaOverview, zatcaSettings } from "@/lib/services/zatca";
+import { sellerAddressFor, sellerProblems, zatcaOverview, zatcaSettings, zatcaTestSigned } from "@/lib/services/zatca";
 import { billRowView, BILL_TABS, cleanBillFilter, listZatcaBills, zatcaBillDetail, zatcaAlerts, zatcaBillCounts, zatcaDevices, zatcaProblems, zatcaStats, type BillFilter, type BillTab } from "@/lib/services/zatca-monitor";
 import { ZatcaSettingsForm } from "./ZatcaSettingsForm";
 import { ZatcaMonitor } from "./ZatcaMonitor";
@@ -183,13 +183,13 @@ async function BillPanel({ businessId, tz, id, closeHref }: { businessId: number
 async function SetupTab({ session, section }: { session: Session; section: "devices" | "seller" }) {
   const b = session.business!;
   const z = zatcaSettings(b.settings);
-  const view = await zatcaOverview(b.id);
+  const [view, testSigned] = await Promise.all([zatcaOverview(b.id), zatcaTestSigned(b.id)]);
   const seller = { name: b.name, taxNumber1: b.taxNumber1 ?? null };
   // what is still missing before a unit can be set up: for the whole business ("") and for each shop (its own address, else the business's)
   const problemsFor: Record<string, string[]> = { "": sellerProblems(seller, z) };
   for (const l of view.shops) problemsFor[String(l.id)] = sellerProblems(seller, z, sellerAddressFor(z, l.address));
   return (
     <ZatcaSettingsForm section={section} settings={z} aside={<SendScheduleCard kind="zatca" schedule={sendScheduleOf(b.settings, "zatca")} />} problemsFor={problemsFor} vatNumber={b.taxNumber1 ?? ""} currency={b.currencyCode || "SAR"}
-      overview={{ units: view.units.map((u) => ({ ...u, certExpiresAt: iso(u.certExpiresAt) })), shops: view.shops }} />
+      overview={{ units: view.units.map((u) => ({ ...u, certExpiresAt: iso(u.certExpiresAt) })), shops: view.shops, testSigned }} />
   );
 }

@@ -170,3 +170,25 @@ Signing never needs the internet, so only the *sending* waits.
 - Tests: `tests/send-schedule.test.ts` (the rule, time zones, the 20 h cap), `tests/send-schedule-db.test.ts` (job held
   until the time, no overdue alert while held, overdue once the time has passed).
 - Not yet: an Android background task (WorkManager) to send at the set time while the app is closed.
+
+## 8. Bills signed on a test device — "Sign again on Production" (asked 2026-12-05, built)
+
+Compared with the aipos ZATCA module, which has *Delete testing invoices* (it drops the ZATCA records of bills sent to
+the developer portal / simulation, so they sync again in core mode). Here a bill signed on a **Developer sandbox** or
+**Simulation** device stayed signed with the test certificate after a Production device was set up: never in ZATCA's
+live system, not picked up by "Sign missing bills", and locked against edits.
+
+- **Which bills** (`services/zatca.ts TEST_SIGNED_SQL`): signed on a unit whose env isn't `production`, in a shop that
+  now signs on a Production unit (chosen as `unitForShop` does: the shop's own active unit, else the business-wide one).
+  A shop that still signs on its own test device is left alone. `zatcaTestSigned` counts all test-signed bills and the
+  ones ready.
+- **Sign again on Production** (`zatcaResignTestBills`, Settings › ZATCA › Devices & setup, card at the top): oldest
+  first (200 a press), each in its own transaction — the pre-flight check, the test signature moved to `zatca_versions`
+  (the bill's history), signed on the Production device (new UUID, next counter in the live chain) and queued for ZATCA
+  under the send times. A bill that fails (missing buyer details, …) keeps its test signature and is listed in the
+  message; the rest go on. Logged `zatca / resigned_production`.
+- **Monitor**: a red alert "N bills were signed on a test device …" linking to the button. Before a Production device
+  exists the Devices card says to set one up first.
+- Not done: unlocking test-signed bills for edit / cancel (editing doesn't re-sign, so the bill would drop out of
+  ZATCA); a bill printed while on a test device carries the test QR until it is signed again.
+- Tests: `tests/zatca-test-bills.test.ts`.

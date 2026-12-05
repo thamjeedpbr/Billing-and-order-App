@@ -7,13 +7,15 @@ import { toast } from "@/components/ui/toast";
 import { fmtDate } from "@/lib/format";
 import { useTimeZone } from "@/components/phone/CountryContext";
 import type { ZatcaSettings, ZatcaShopAddress } from "@/lib/services/zatca";
-import { saveShopZatcaAddressAction, saveZatcaSettingsAction, zatcaOnboardAction, zatcaRenewAction } from "./actions";
+import { saveShopZatcaAddressAction, saveZatcaSettingsAction, zatcaOnboardAction, zatcaRenewAction, zatcaResignTestBillsAction } from "./actions";
 
 type Unit = { id: number; locationId: number | null; shop: string | null; env: string; status: string; commonName: string; serialNumber: string; orgUnit: string; icv: number; certExpiresAt: string | null; lastError: string | null };
 type Shop = { id: number; name: string; code: string | null; address: ZatcaShopAddress };
 type Overview = {
   units: Unit[];
   shops: Shop[];
+  /** bills signed on a test device: all, and those whose shop now signs on Production (services/zatca.ts zatcaTestSigned) */
+  testSigned?: { total: number; ready: number };
 };
 
 const ENV_LABEL: Record<string, string> = { sandbox: "Developer sandbox (test)", simulation: "Simulation (Fatoora test portal)", production: "Production (live)" };
@@ -66,6 +68,13 @@ export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, overview, 
     if (!r.ok) { setErrors(r.error.fieldErrors ?? {}); toast(r.error.message, "error"); return; }
     setErrors({}); setEditing(null); toast("Shop address saved"); router.refresh();
   });
+  const resignTest = () => start(async () => {
+    const r = await zatcaResignTestBillsAction({});
+    if (!r.ok) { toast(r.error.message, "error"); return; }
+    const { signed, of, failed } = r.data;
+    toast(`Signed ${signed} of ${of} on Production${failed.length ? ` — not signed: ${failed.slice(0, 3).join("; ")}${failed.length > 3 ? ` and ${failed.length - 3} more` : ""}` : ""}`, failed.length ? "error" : undefined);
+    router.refresh();
+  });
   const ed = (k: keyof ZatcaShopAddress) => (e: { target: { value: string } }) => editing && setEditing({ ...editing, a: { ...editing.a, [k]: e.target.value } });
 
   return (
@@ -75,6 +84,16 @@ export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, overview, 
           {expiring.map((u) => { const d = daysLeft(u.certExpiresAt)!; return <div key={u.id}>The certificate of <b>{u.shop ?? "the whole business"}</b> ({u.commonName}) {d < 0 ? "has run out" : `runs out in ${d} day${d === 1 ? "" : "s"}`} ({day(u.certExpiresAt)}). Press <b>Renew certificate</b> on its row with an OTP from the Fatoora portal — the device keeps its counter and chain.</div>; })}
         </Alert></div>
       )}
+
+      {section === "devices" && (overview.testSigned?.total ?? 0) > 0 && (() => { const ts = overview.testSigned!; return (
+        <div id="test-bills" className="lg:col-span-2"><Alert tone={ts.ready ? undefined : "info"}>
+          <div><b>{ts.total} bill{ts.total === 1 ? " was" : "s were"} signed on a test device</b> (developer sandbox or simulation). ZATCA&apos;s live system doesn&apos;t have {ts.total === 1 ? "it" : "them"}, so {ts.total === 1 ? "it isn't a valid tax invoice" : "they aren't valid tax invoices"} yet.</div>
+          {ts.ready > 0
+            ? <div className="mt-2 flex flex-wrap items-center gap-2"><span>{ts.ready} can be signed again now on {ts.ready === ts.total ? "their" : "its"} shop&apos;s Production device, oldest first, and sent to ZATCA. The test signature stays in each bill&apos;s history.</span><Button onClick={resignTest} disabled={pending}>Sign again on Production</Button></div>
+            : <div className="mt-1">Set up a <b>Production</b> device below, then sign them again here.</div>}
+          {ts.ready > 0 && ts.ready < ts.total && <div className="mt-1 text-[12px]">{ts.total - ts.ready} more {ts.total - ts.ready === 1 ? "is" : "are"} from shops that still sign on a test device.</div>}
+        </Alert></div>
+      ); })()}
 
       {section === "seller" && <Card className="flex flex-col gap-3">
         <h2 className="font-bold">Seller details on the invoice</h2>
