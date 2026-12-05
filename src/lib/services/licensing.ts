@@ -61,7 +61,7 @@ async function issue(device: typeof s.devices.$inferSelect, forced?: LicenceStat
   const [lic] = await db.insert(s.licences).values({ deviceId: device.id, payload: {}, renewBy: new Date(renewBy), graceUntil: new Date(graceUntil) }).returning({ id: s.licences.id });
   const payload: LicencePayload = {
     v: 1, lid: lic!.id, bid: business.id, business: business.name, did: device.id, machine: device.machineHash, node: device.nodeCode,
-    plan: plan.name, setups, features: st.features, status,
+    plan: plan.name, setups, features: st.features, status, cloud: tenant?.kind !== "offline",
     issuedAt: new Date(now).toISOString(), renewBy: new Date(renewBy).toISOString(), graceUntil: new Date(graceUntil).toISOString(),
     updatesUntil: sub.updatesUntil?.toISOString() ?? null,
   };
@@ -178,7 +178,8 @@ export async function renewLicence(token: string, info: { appVersion: string | n
 
 export async function devicesOf(businessId: number) {
   const db = await getControlDb();
-  return db.select({ id: s.devices.id, name: s.devices.name, nodeCode: s.devices.nodeCode, platform: s.devices.platform, appVersion: s.devices.appVersion, activatedVia: s.devices.activatedVia, lastSeenAt: s.devices.lastSeenAt, revokedAt: s.devices.revokedAt, createdAt: s.devices.createdAt })
+  return db.select({ id: s.devices.id, name: s.devices.name, nodeCode: s.devices.nodeCode, platform: s.devices.platform, appVersion: s.devices.appVersion, activatedVia: s.devices.activatedVia, lastSeenAt: s.devices.lastSeenAt, revokedAt: s.devices.revokedAt, createdAt: s.devices.createdAt,
+    syncAt: s.devices.syncAt, syncPending: s.devices.syncPending, syncReportAt: s.devices.syncReportAt, isHub: s.devices.isHub })
     .from(s.devices).where(eq(s.devices.businessId, businessId)).orderBy(desc(s.devices.createdAt));
 }
 
@@ -221,8 +222,20 @@ export async function deviceForSync(token: string) {
   if (!d.nodeCode) throw new AppError("This PC has no bill series yet — activate it again");
   const { plan, setups, st } = await standing(d.businessId);
   if (!setups.some((x) => x === "hub_sync" || x === "per_pc")) throw new AppError(`The ${plan.name} plan doesn't include cloud sync for this business`);
-  await db.update(s.devices).set({ lastSeenAt: new Date() }).where(eq(s.devices.id, d.id));
+  // sync_at: this PC holds a copy of the business (docs/18 §0) — works for every app version
+  await db.update(s.devices).set({ lastSeenAt: new Date(), syncAt: new Date() }).where(eq(s.devices.id, d.id));
   return { device: d, canWrite: !st.readOnly && st.state !== "suspended" && st.state !== "cancelled" };
+}
+
+/**
+ * The end of a PC's sync run (docs/18 §0 "Changing setup"): whether bills are still waiting to go up, and whether it
+ * shares on the shop Wi-Fi. Lets the super admin see that every PC has sent everything before cloud sync is taken away.
+ */
+export async function recordSyncReport(token: string, report: { pending: boolean; hub: boolean }) {
+  const { device } = await deviceForSync(token);
+  const db = await getControlDb();
+  await db.update(s.devices).set({ syncPending: report.pending, isHub: report.hub, syncReportAt: new Date() }).where(eq(s.devices.id, device.id));
+  return { ok: true };
 }
 
 /**

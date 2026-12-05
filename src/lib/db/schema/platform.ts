@@ -164,6 +164,12 @@ export const devices = pgTable("devices", {
   platform: text("platform"),
   activatedVia: text("activated_via").notNull(),      // login | key | offline
   lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+  // cloud sync (docs/18 §0 "Changing setup"): when it last synced, and what the PC said at the end of its last run —
+  // whether bills were still waiting to go up and whether it shares on the shop Wi-Fi (hub). Null = never said (older app)
+  syncAt: timestamp("sync_at", { withTimezone: true }),
+  syncPending: boolean("sync_pending"),
+  syncReportAt: timestamp("sync_report_at", { withTimezone: true }),
+  isHub: boolean("is_hub"),
   revokedAt: timestamp("revoked_at", { withTimezone: true }),
   ...timestamps,
 }, (t) => [

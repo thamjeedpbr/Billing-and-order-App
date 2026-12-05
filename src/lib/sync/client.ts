@@ -86,6 +86,9 @@ export async function runSync(sql: Sql, opts: { appUrl: string; token: string; b
       st.push = page.next; more = page.more;
       await save();
     }
+    // 4. tell the website what is still waiting here and whether this is the shop PC, so nobody takes cloud sync away
+    // while bills sit on this PC (docs/18 §0 "Changing setup"). Best effort: an older website simply ignores it.
+    if (!st.snap) await call(opts.appUrl, "/api/sync/pull", opts.token, { report: { pending: await pendingLocal(sql), hub: process.env.HOSTNAME === "0.0.0.0" } }).catch(() => {});
   } catch (e) {
     out.ok = false;
     out.error = e instanceof AppError ? e.message : "Sync failed — will try again";
