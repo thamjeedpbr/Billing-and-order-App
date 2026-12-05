@@ -218,8 +218,8 @@ function Items({ doc, f, s }: { doc: PrintDoc; f: PrintFormat; s: TemplateProps[
     { key: "rate", th: <Th en="Unit price" ar={AR.unitPrice} r />, thClass: "r", tdClass: "r", td: (r) => f.n2(r.rateExc) },
     ...(disc ? [{ key: "discount", th: <Th en="Discount" ar={AR.discount} r />, thClass: "r", tdClass: "r", td: (r) => (Number(r.discExc) > 0.004 ? f.n2(r.discExc) : "—") } satisfies Col] : []),
     { key: "taxable", th: <Th en="Taxable" ar="الخاضع للضريبة" r />, thClass: "r", tdClass: "r", td: (r) => f.n2(r.taxable) },
-    { key: "tax", th: <Th en="VAT %" ar={AR.taxRate} r />, thClass: "r", tdClass: "r", td: (r) => `${r.taxRate}%` },
-    { key: "tax", th: <Th en="VAT" ar={AR.taxAmount} r />, thClass: "r", tdClass: "r", td: (r) => f.n2(r.tax) },
+    // one column: the VAT with its rate in brackets, "3.65 (15%)"
+    { key: "tax", th: <Th en="VAT (rate)" ar={`${AR.taxAmount} (${AR.taxRate})`} r />, thClass: "r", tdClass: "r whitespace-nowrap", td: (r) => `${f.n2(r.tax)} (${r.taxRate}%)` },
     { key: "amount", th: <Th en="Total incl. VAT" ar="المجموع شامل الضريبة" r />, thClass: "r", tdClass: "r font-semibold", td: (r) => f.n2(r.amount) },
   ];
   // ZATCA: the VAT columns stay on a tax invoice whatever the company hides
