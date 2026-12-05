@@ -603,6 +603,13 @@
       "when": 1796458454956,
       "tag": "0085_production_planning",
       "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1796463557143,
+      "tag": "0086_hub_dashboard",
+      "breakpoints": true
     }
   ]
 }

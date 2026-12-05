@@ -517,3 +517,12 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Plan vs real life: a production from a plan links back to it. The edit form shows the planned qty per material and the planned production cost. The production page and the plan page show planned · actual · difference for output, wasted output, materials, production cost and cost per unit (`services/plan-variance.ts`). P&L agrees with Production profit once the production cost is an expense (`tests/plan-variance-pnl.test.ts`).
 - Desktop / tablet: plans sync like everything else; the plan's own JSON and step keys use uids so a plan approved on one node can be made on another (`tests/sync-planning.test.ts`). The desktop and Android builds must be rebuilt to carry migration 0085.
 - Not yet: planning board by day, capacity and lead times, holding raw-material batches.
+
+## Shop PC dashboard (desktop hub), 2026-12-05 — docs/18 §7h
+- Settings › Shop PC (desktop app only, permission `settings.shop_pc`; menu This PC › Shop PC dashboard…). Mock-up: docs/mockups/shop-pc-dashboard.html.
+- Health: CPU, memory, disk, app memory, database size and connections, uptimes, devices online, last bill; a chart for 1 h / 24 h / 7 days from one sample a minute (`hub_metrics`, kept 7 days); alerts (devices waiting, sleep on, disk low, memory high, cloud sync failing, no backup for 2 days, another shop PC on the Wi-Fi); cloud sync card with Sync now.
+- Devices: every counter PC, tablet and browser that used this PC, with who is signed in, address, app version and last seen. Approve / Refuse (when new devices must be approved), Turn off with a reason (signs it out and shows a "turned off" screen), Turn back on, Rename, Remove. Devices identify themselves with a secret id (desktop header, Android user agent, browser cookie); the shop PC keeps only its hash. The address comes from the socket (`x-bo-peer`, set by `desktop/server/app/entry.cjs`), never from `x-forwarded-for`.
+- Network: address with QR, checks with fixes (sharing, port reachable, Windows firewall with Fix it, discovery, changing address with Copy MAC, Public network, one shop PC, guest Wi-Fi), help for a counter that can't connect.
+- Tables `hub_devices`, `hub_metrics` (migration 0086) are local to each PC and never sync. The desktop and Android builds must be rebuilt to carry migration 0086 and the device id.
+- Tests: `tests/hub-dashboard.test.ts`.
+- Not yet: bills per device, requests per minute, test from a device, per-device speed.

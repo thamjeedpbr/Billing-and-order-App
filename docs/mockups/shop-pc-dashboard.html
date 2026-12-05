@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock-up — Shop PC dashboard (host health, devices, network)</title>
+<style>
+  :root {
+    --chrome: #0B3D91; --chrome-2: #124AA6; --money: #1A5FE0; --money-2: #124AA6; --money-soft: #E8F0FD;
+    --stop: #C62828; --stop-soft: #FBEAEA;
+    --ink: #121C2E; --ink-2: #4B5872; --ink-3: #7A869C;
+    --floor: #EEF3FA; --paper: #FFFFFF; --rule: #D5DEEA; --rule-soft: #E6ECF5; --well: #F4F7FC;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #d8e0ec; font-family: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); font-size: 14px; line-height: 1.4; font-feature-settings: "tnum"; }
+  h1, h2, h3, p { margin: 0; }
+  .intro { max-width: 1280px; margin: 28px auto 8px; color: #2f3b4f; }
+  .intro h1 { font-size: 22px; }
+  .intro p { margin-top: 6px; max-width: 900px; }
+  .caption { max-width: 1280px; margin: 34px auto 10px; font-weight: 600; color: #2f3b4f; }
+  .caption small { display: block; font-weight: 400; color: #5b6676; margin-top: 2px; }
+  .screen { width: 1280px; min-height: 800px; margin: 0 auto 30px; background: var(--floor); display: flex; flex-direction: column; box-shadow: 0 10px 30px rgba(11,61,145,.18); }
+
+  .top { height: 48px; background: var(--chrome); color: #fff; display: flex; align-items: center; padding: 0 16px; gap: 14px; }
+  .top .logo { font-weight: 700; }
+  .top nav { display: flex; gap: 2px; }
+  .top nav a { padding: 14px 12px; color: rgba(255,255,255,.8); font-weight: 500; }
+  .top nav a.on { color: #fff; box-shadow: inset 0 -3px 0 #fff; }
+  .top .sp { flex: 1; }
+  .top .act { border: 1px solid rgba(255,255,255,.3); border-radius: 8px; padding: 6px 12px; }
+
+  .work { padding: 14px 20px; flex: 1; display: flex; flex-direction: column; gap: 12px; }
+  .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+  .crumb { font-size: 12.5px; color: var(--ink-3); }
+  h1.t { font-size: 22px; font-weight: 600; }
+  .lede { color: var(--ink-2); font-size: 13px; margin-top: 2px; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 8px; font-weight: 600; font-size: 13.5px; border: 1px solid transparent; white-space: nowrap; cursor: default; }
+  .btn.p { background: var(--chrome); color: #fff; }
+  .btn.m { background: var(--money); color: #fff; }
+  .btn.s { background: var(--paper); border-color: var(--rule); color: var(--ink); }
+  .btn.r { background: var(--paper); border-color: #e7b5b5; color: var(--stop); }
+  .btn.rr { background: var(--stop); color: #fff; }
+  .btn.sm { height: 28px; padding: 0 9px; font-size: 12.5px; border-radius: 6px; }
+
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--rule); }
+  .tabs a { padding: 8px 14px; font-weight: 600; color: var(--ink-2); border-bottom: 3px solid transparent; margin-bottom: -1px; }
+  .tabs a.on { color: var(--money-2); border-color: var(--money); }
+  .tabs a .n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--stop); color: #fff; font-size: 11px; margin-left: 4px; }
+
+  .card { background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; padding: 12px 14px; }
+  .card h2 { font-size: 15px; font-weight: 600; }
+  .card .sub { color: var(--ink-3); font-size: 12.5px; }
+  .row { display: flex; gap: 12px; }
+  .grow { flex: 1; min-width: 0; }
+
+  .status { display: flex; align-items: center; gap: 14px; background: var(--paper); border: 1px solid var(--rule); border-left: 5px solid var(--money); border-radius: 10px; padding: 12px 14px; }
+  .status .big { font-size: 17px; font-weight: 600; }
+  .status .meta { color: var(--ink-2); font-size: 13px; }
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .pill.ok { background: var(--money); color: #fff; }
+  .pill.soft { background: var(--money-soft); color: var(--money-2); }
+  .pill.off { background: #E3E8F0; color: var(--ink-2); }
+  .pill.bad { background: var(--stop); color: #fff; }
+  .pill.wait { background: var(--stop-soft); color: var(--stop); }
+
+  .kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
+  .kpi { background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; padding: 10px 12px; }
+  .kpi .l { font-size: 12.5px; color: var(--ink-2); }
+  .kpi .v { font-size: 22px; font-weight: 600; margin-top: 2px; }
+  .kpi .v small { font-size: 13px; color: var(--ink-3); font-weight: 500; }
+  .kpi .bar { height: 6px; background: var(--rule-soft); border-radius: 3px; margin-top: 8px; overflow: hidden; }
+  .kpi .bar i { display: block; height: 100%; background: var(--money); }
+  .kpi.warn { border-color: #e7b5b5; }
+  .kpi.warn .bar i { background: var(--stop); }
+  .kpi.warn .v { color: var(--stop); }
+  .kpi .f { font-size: 12px; color: var(--ink-3); margin-top: 4px; }
+
+  .alerts { display: flex; flex-direction: column; gap: 6px; }
+  .alert { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 8px; background: var(--stop-soft); color: #7a1c1c; font-size: 13px; }
+  .alert b { color: var(--stop); }
+  .alert .sp { flex: 1; }
+  .alert.info { background: var(--money-soft); color: var(--money-2); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-weight: 600; color: var(--ink-2); font-size: 12.5px; padding: 7px 10px; border-bottom: 1px solid var(--rule); background: var(--well); }
+  td { padding: 8px 10px; border-bottom: 1px solid var(--rule-soft); vertical-align: middle; }
+  td.num, th.num { text-align: right; }
+  tr.blocked td { color: var(--ink-3); }
+  tr.pending td { background: #FFF8F8; }
+  .dev { display: flex; align-items: center; gap: 9px; }
+  .dev .ic { width: 30px; height: 30px; border-radius: 7px; background: var(--well); display: grid; place-items: center; font-size: 15px; flex: none; }
+  .dev b { display: block; font-weight: 600; }
+  .dev span { font-size: 12px; color: var(--ink-3); }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--money); }
+  .dot.off { background: #B5C0D0; }
+  .dot.bad { background: var(--stop); }
+  .acts { display: flex; gap: 6px; justify-content: flex-end; }
+
+  .toolbar { display: flex; gap: 8px; align-items: center; }
+  .search { height: 34px; width: 260px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); padding: 0 10px; display: flex; align-items: center; color: var(--ink-3); }
+  .seg { display: flex; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; background: var(--paper); }
+  .seg a { padding: 7px 12px; font-weight: 600; color: var(--ink-2); font-size: 13px; border-right: 1px solid var(--rule); }
+  .seg a:last-child { border-right: 0; }
+  .seg a.on { background: var(--money-soft); color: var(--money-2); }
+
+  .check { display: flex; align-items: flex-start; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--rule-soft); }
+  .check:last-child { border-bottom: 0; }
+  .check .mk { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-size: 13px; font-weight: 700; flex: none; background: var(--money); }
+  .check.bad .mk { background: var(--stop); }
+  .check.na .mk { background: #B5C0D0; }
+  .check > div > b { display: block; }
+  .check .d { font-size: 12.5px; color: var(--ink-2); }
+  .check .fix { margin-top: 5px; font-size: 12.5px; background: var(--stop-soft); color: #7a1c1c; padding: 6px 9px; border-radius: 6px; }
+  .check .r { margin-left: auto; }
+
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  .addr { font-size: 22px; font-weight: 700; }
+  .qr { width: 132px; height: 132px; flex: none; background:
+      repeating-linear-gradient(90deg, #000 0 6px, #fff 6px 12px), repeating-linear-gradient(0deg, #000 0 6px, #fff 6px 12px);
+      background-blend-mode: difference; border: 8px solid #fff; outline: 1px solid var(--rule); border-radius: 4px; }
+
+  svg.chart { width: 100%; height: 150px; display: block; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--ink-2); }
+  .legend i { display: inline-block; width: 12px; height: 3px; vertical-align: middle; margin-right: 5px; border-radius: 2px; }
+  .kv { display: grid; grid-template-columns: 150px 1fr; gap: 5px 10px; font-size: 13px; }
+  .kv dt { color: var(--ink-2); } .kv dd { margin: 0; font-weight: 500; }
+
+  .modal-bg { position: relative; }
+  .modal-bg::after { content: ""; position: absolute; inset: 0; background: rgba(18,28,46,.38); }
+  .modal { position: absolute; z-index: 2; left: 50%; top: 130px; transform: translateX(-50%); width: 460px; background: var(--paper); border-radius: 12px; box-shadow: 0 30px 60px rgba(0,0,0,.3); }
+  .modal .h { padding: 14px 16px; border-bottom: 1px solid var(--rule-soft); font-weight: 600; font-size: 16px; }
+  .modal .b { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; font-size: 13.5px; }
+  .modal .f { padding: 10px 16px 14px; display: flex; justify-content: flex-end; gap: 8px; }
+  .field label { display: block; font-size: 12.5px; color: var(--ink-2); margin-bottom: 3px; }
+  .field .in { height: 34px; border: 1px solid var(--rule); border-radius: 8px; padding: 0 10px; display: flex; align-items: center; color: var(--ink-3); }
+  .tick { display: flex; gap: 8px; align-items: flex-start; }
+  .tick .bx { width: 16px; height: 16px; border-radius: 4px; background: var(--money); color: #fff; font-size: 11px; display: grid; place-items: center; flex: none; margin-top: 1px; }
+
+  .full { flex: 1; display: grid; place-items: center; background: var(--floor); }
+  .blk { width: 520px; background: var(--paper); border: 1px solid var(--rule); border-radius: 14px; padding: 28px; text-align: center; display: flex; flex-direction: column; gap: 10px; align-items: center; }
+  .blk .ico { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; font-size: 26px; background: var(--money-soft); color: var(--money); }
+  .blk.stop .ico { background: var(--stop-soft); color: var(--stop); }
+  .blk h2 { font-size: 20px; }
+  .blk p { color: var(--ink-2); }
+  .code { font-size: 30px; font-weight: 700; letter-spacing: .12em; color: var(--chrome); }
+  .twin { display: grid; grid-template-columns: 1fr 1fr; flex: 1; }
+  .twin > div { display: grid; place-items: center; border-right: 1px solid var(--rule); }
+  .shell { height: 30px; background: #E3E8F0; border-bottom: 1px solid var(--rule); font-size: 12px; color: var(--ink-2); display: flex; align-items: center; padding: 0 12px; gap: 6px; }
+  .note { max-width: 1280px; margin: 0 auto 10px; color: #3a4658; font-size: 13.5px; }
+  .note li { margin: 3px 0; }
+</style>
+</head>
+<body>
+
+<div class="intro">
+  <h1>Shop PC dashboard — mock-up</h1>
+  <p>A new page on the <b>shop PC only</b> (the desktop app in "This is the shop PC" mode, sharing on Wi-Fi): <b>Settings › Shop PC</b>, permission <code>settings.shop_pc</code>. Three tabs — <b>Health</b>, <b>Devices</b>, <b>Network</b>. Counters and tablets keep finding the shop PC by themselves (UDP broadcast + Wi-Fi scan, already built); what's new is that each one now gets an ID when it first joins, so the shop PC can list, approve, turn off and turn back on each device.</p>
+</div>
+
+<!-- ============ 1. HEALTH ============ -->
+<div class="caption">1 · Health — is this PC fit to run the shop?
+  <small>Refreshes every 10 s. Red only when something needs action. The chart keeps the last 24 h (one sample a minute, stored on this PC).</small></div>
+<div class="screen">
+  <div class="top"><span>☰</span><span class="logo">Quikpair ERP</span><nav><a>Home</a><a>Sales</a><a>Purchases</a><a>Stock</a><a>Reports</a><a class="on">Settings</a></nav><span class="sp"></span><span class="act">Actions</span></div>
+  <div class="work">
+    <div class="head">
+      <div><div class="crumb">Settings › Shop PC</div><h1 class="t">Shop PC</h1><div class="lede">This PC runs the shop's database. Counters, tablets and the TV work through it.</div></div>
+      <div class="row"><span class="btn s">Download report</span><span class="btn s">Restart app server</span></div>
+    </div>
+    <div class="tabs"><a class="on">Health</a><a>Devices <span class="n">1</span></a><a>Network</a></div>
+
+    <div class="status">
+      <span class="pill ok">Running</span>
+      <div class="grow"><div class="big">SHOP-PC-01 · 192.168.1.20:3017</div>
+        <div class="meta">Windows 11 · App 0.2.5 · Up 3 days 4 h · 6 devices online now · Last bill 2 min ago</div></div>
+      <div style="text-align:right"><div class="meta">Cloud sync</div><b>Up to date · 12 s ago</b></div>
+    </div>
+
+    <div class="alerts">
+      <div class="alert"><b>Sleep is on.</b> This PC goes to sleep after 30 min idle — every counter stops billing when it does. <span class="sp"></span><span class="btn sm r">How to turn it off</span></div>
+      <div class="alert"><b>Disk almost full.</b> 6.1 GB free of 256 GB. Backups stop below 2 GB. <span class="sp"></span><span class="btn sm r">What's using space</span></div>
+    </div>
+
+    <div class="kpis">
+      <div class="kpi"><div class="l">CPU</div><div class="v">18<small> %</small></div><div class="bar"><i style="width:18%"></i></div><div class="f">4 cores · peak 61% at 13:05</div></div>
+      <div class="kpi"><div class="l">Memory</div><div class="v">5.2<small> / 8 GB</small></div><div class="bar"><i style="width:65%"></i></div><div class="f">App 640 MB · DB 410 MB</div></div>
+      <div class="kpi warn"><div class="l">Disk free</div><div class="v">6.1<small> GB</small></div><div class="bar"><i style="width:97%"></i></div><div class="f">C: · 97% used</div></div>
+      <div class="kpi"><div class="l">Requests / min</div><div class="v">142</div><div class="bar"><i style="width:30%"></i></div><div class="f">Slowest page 0.8 s (Reports)</div></div>
+      <div class="kpi"><div class="l">Database</div><div class="v">1.4<small> GB</small></div><div class="bar"><i style="width:22%"></i></div><div class="f">9 connections of 40</div></div>
+      <div class="kpi"><div class="l">Last backup</div><div class="v">02:00</div><div class="bar"><i style="width:100%"></i></div><div class="f">Today · 212 MB · D:\Backups</div></div>
+    </div>
+
+    <div class="row">
+      <div class="card grow">
+        <div class="row" style="justify-content:space-between;align-items:center"><h2>Last 24 hours</h2>
+          <div class="row" style="align-items:center"><div class="legend"><span><i style="background:#1A5FE0"></i>CPU %</span><span><i style="background:#0B3D91"></i>Memory %</span><span><i style="background:#9BB6E8"></i>Devices online</span></div>
+          <div class="seg"><a>1 h</a><a class="on">24 h</a><a>7 days</a></div></div></div>
+        <svg class="chart" viewBox="0 0 800 150" preserveAspectRatio="none">
+          <g stroke="#E6ECF5"><line x1="0" y1="30" x2="800" y2="30"/><line x1="0" y1="75" x2="800" y2="75"/><line x1="0" y1="120" x2="800" y2="120"/></g>
+          <path d="M0 140 L120 140 L160 132 L200 110 L240 100 L300 98 L360 96 L420 104 L480 100 L540 96 L600 100 L660 112 L720 130 L800 140 L800 150 L0 150Z" fill="#E8F0FD"/>
+          <path d="M0 140 L120 140 L160 132 L200 110 L240 100 L300 98 L360 96 L420 104 L480 100 L540 96 L600 100 L660 112 L720 130 L800 140" fill="none" stroke="#9BB6E8" stroke-width="2"/>
+          <path d="M0 64 L100 62 L200 58 L300 54 L400 52 L500 50 L600 52 L700 54 L800 53" fill="none" stroke="#0B3D91" stroke-width="2"/>
+          <path d="M0 140 L120 138 L180 120 L220 104 L260 118 L300 96 L340 112 L380 90 L420 60 L440 100 L500 110 L560 96 L620 114 L680 124 L740 136 L800 138" fill="none" stroke="#1A5FE0" stroke-width="2"/>
+          <g fill="#7A869C" font-size="11"><text x="2" y="148">06:00</text><text x="190" y="148">10:00</text><text x="390" y="148">14:00</text><text x="590" y="148">18:00</text><text x="760" y="148">now</text></g>
+        </svg>
+      </div>
+      <div class="card" style="width:360px">
+        <h2>Cloud sync</h2>
+        <dl class="kv" style="margin-top:8px">
+          <dt>Internet</dt><dd><span class="dot"></span>Online · 38 ms</dd>
+          <dt>Waiting to upload</dt><dd>0 changes</dd>
+          <dt>Last upload</dt><dd>12 s ago</dd>
+          <dt>Last download</dt><dd>12 s ago</dd>
+          <dt>Conflicts</dt><dd>None</dd>
+          <dt>Bill series</dt><dd>S1 (this PC)</dd>
+        </dl>
+        <div class="row" style="margin-top:10px"><span class="btn s sm">Sync now</span><span class="btn s sm">Sync log</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 2. DEVICES ============ -->
+<div class="caption">2 · Devices — who is connected to this PC
+  <small>Every counter PC, tablet, phone and TV that has opened this PC. A new one waits for approval (if "Ask before a new device can bill" is on). Turned-off devices see a "turned off" screen and can't open any page.</small></div>
+<div class="screen">
+  <div class="top"><span>☰</span><span class="logo">Quikpair ERP</span><nav><a>Home</a><a>Sales</a><a>Purchases</a><a>Stock</a><a>Reports</a><a class="on">Settings</a></nav><span class="sp"></span><span class="act">Actions</span></div>
+  <div class="work">
+    <div class="head">
+      <div><div class="crumb">Settings › Shop PC</div><h1 class="t">Shop PC</h1><div class="lede">This PC runs the shop's database. Counters, tablets and the TV work through it.</div></div>
+      <div class="row"><span class="btn s">Download report</span><span class="btn s">Restart app server</span></div>
+    </div>
+    <div class="tabs"><a>Health</a><a class="on">Devices <span class="n">1</span></a><a>Network</a></div>
+
+    <div class="alert info"><b>New devices:</b>&nbsp;Ask before a new device can bill <span class="sp"></span><span class="seg"><a class="on">Ask me</a><a>Allow automatically</a></span></div>
+
+    <div class="toolbar">
+      <div class="search">Search name, IP, user…</div>
+      <div class="seg"><a class="on">All 8</a><a>Online 6</a><a>Waiting 1</a><a>Turned off 1</a></div>
+      <span style="flex:1"></span>
+      <span class="btn s">Find devices on Wi-Fi</span>
+    </div>
+
+    <div class="card" style="padding:0;overflow:hidden">
+      <table>
+        <thead><tr><th>Device</th><th>Status</th><th>Address</th><th>Signed in</th><th class="num">Bills today</th><th>App</th><th>First joined</th><th class="num"></th></tr></thead>
+        <tbody>
+          <tr class="pending"><td><div class="dev"><span class="ic">🖥</span><div><b>COUNTER-3</b><span>Windows PC · counter</span></div></div></td>
+            <td><span class="pill wait">Waiting for approval</span></td><td class="mono">192.168.1.47</td><td>—</td><td class="num">—</td><td>0.2.5</td><td>Just now</td>
+            <td><div class="acts"><span class="btn sm m">Approve</span><span class="btn sm r">Refuse</span></div></td></tr>
+          <tr><td><div class="dev"><span class="ic">🖥</span><div><b>Counter 1</b><span>Windows PC · counter</span></div></div></td>
+            <td><span class="dot"></span>Online</td><td class="mono">192.168.1.31</td><td>Ravi (cashier)</td><td class="num">84</td><td>0.2.5</td><td>2 Nov 2026</td>
+            <td><div class="acts"><span class="btn sm s">Rename</span><span class="btn sm r">Turn off</span></div></td></tr>
+          <tr><td><div class="dev"><span class="ic">🖥</span><div><b>Counter 2</b><span>Windows PC · counter</span></div></div></td>
+            <td><span class="dot"></span>Online</td><td class="mono">192.168.1.32</td><td>Meera (cashier)</td><td class="num">61</td><td>0.2.4 <span class="pill wait">update</span></td><td>2 Nov 2026</td>
+            <td><div class="acts"><span class="btn sm s">Rename</span><span class="btn sm r">Turn off</span></div></td></tr>
+          <tr><td><div class="dev"><span class="ic">📱</span><div><b>Waiter tablet A</b><span>Android app · tablet</span></div></div></td>
+            <td><span class="dot"></span>Online</td><td class="mono">192.168.1.52</td><td>Arun (waiter)</td><td class="num">37</td><td>1.8.0</td><td>10 Nov 2026</td>
+            <td><div class="acts"><span class="btn sm s">Rename</span><span class="btn sm r">Turn off</span></div></td></tr>
+          <tr><td><div class="dev"><span class="ic">📱</span><div><b>Waiter tablet B</b><span>Android app · tablet</span></div></div></td>
+            <td><span class="dot off"></span>Last seen 25 min ago</td><td class="mono">192.168.1.53</td><td>—</td><td class="num">12</td><td>1.8.0</td><td>10 Nov 2026</td>
+            <td><div class="acts"><span class="btn sm s">Rename</span><span class="btn sm r">Turn off</span></div></td></tr>
+          <tr><td><div class="dev"><span class="ic">📺</span><div><b>Kitchen TV</b><span>Browser · display screen</span></div></div></td>
+            <td><span class="dot"></span>Online</td><td class="mono">192.168.1.60</td><td>Screen link</td><td class="num">—</td><td>Chrome</td><td>12 Nov 2026</td>
+            <td><div class="acts"><span class="btn sm s">Rename</span><span class="btn sm r">Turn off</span></div></td></tr>
+          <tr><td><div class="dev"><span class="ic">🌐</span><div><b>Owner's phone</b><span>Browser (Chrome, Android)</span></div></div></td>
+            <td><span class="dot"></span>Online</td><td class="mono">192.168.1.71</td><td>Fathima (owner)</td><td class="num">—</td><td>Chrome</td><td>Today</td>
+            <td><div class="acts"><span class="btn sm s">Rename</span><span class="btn sm r">Turn off</span></div></td></tr>
+          <tr class="blocked"><td><div class="dev"><span class="ic">🖥</span><div><b>Old counter</b><span>Windows PC · counter</span></div></div></td>
+            <td><span class="pill off">Turned off</span></td><td class="mono">192.168.1.33</td><td>—</td><td class="num">—</td><td>0.2.1</td><td>14 Oct 2026</td>
+            <td><div class="acts"><span class="btn sm m">Turn back on</span><span class="btn sm s">Remove</span></div></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="lede">Turned off by Fathima on 28 Nov 2026 · "Replaced by Counter 2". Bills it already made stay in the books.</div>
+  </div>
+</div>
+
+<!-- ============ 2b. TURN OFF MODAL ============ -->
+<div class="caption">2b · Turn off a device
+  <small>Takes effect at once: the device's next click shows the "turned off" screen and anyone signed in on it is signed out. A bill half-typed on it is kept as parked, not lost.</small></div>
+<div class="screen modal-bg" style="min-height:520px">
+  <div class="top"><span>☰</span><span class="logo">Quikpair ERP</span><nav><a>Home</a><a>Sales</a><a>Purchases</a><a>Stock</a><a>Reports</a><a class="on">Settings</a></nav><span class="sp"></span><span class="act">Actions</span></div>
+  <div class="work"><div class="crumb">Settings › Shop PC</div><h1 class="t">Shop PC</h1></div>
+  <div class="modal">
+    <div class="h">Turn off Counter 2?</div>
+    <div class="b">
+      <p>Counter 2 (192.168.1.32) can't open this PC until you turn it back on. Meera is signed in there now and will be signed out.</p>
+      <div class="field"><label>Reason (shown on the device and in the log)</label><div class="in">e.g. Counter replaced, lost tablet…</div></div>
+      <div class="tick"><span class="bx">✓</span><span>Also forget its ID — it must be approved again as a new device</span></div>
+    </div>
+    <div class="f"><span class="btn s">Cancel</span><span class="btn rr">Turn off</span></div>
+  </div>
+</div>
+
+<!-- ============ 3. NETWORK ============ -->
+<div class="caption">3 · Network — why can't a counter find this PC?
+  <small>Checks run when the tab opens and on "Check again". Each failed check says the fix in plain words. "Test from a device" asks a chosen counter to call this PC and report what it saw.</small></div>
+<div class="screen">
+  <div class="top"><span>☰</span><span class="logo">Quikpair ERP</span><nav><a>Home</a><a>Sales</a><a>Purchases</a><a>Stock</a><a>Reports</a><a class="on">Settings</a></nav><span class="sp"></span><span class="act">Actions</span></div>
+  <div class="work">
+    <div class="head">
+      <div><div class="crumb">Settings › Shop PC</div><h1 class="t">Shop PC</h1><div class="lede">This PC runs the shop's database. Counters, tablets and the TV work through it.</div></div>
+      <div class="row"><span class="btn s">Download report</span><span class="btn s">Restart app server</span></div>
+    </div>
+    <div class="tabs"><a>Health</a><a>Devices <span class="n">1</span></a><a class="on">Network</a></div>
+
+    <div class="row">
+      <div class="grow" style="display:flex;flex-direction:column;gap:12px">
+        <div class="card row" style="align-items:center">
+          <div class="qr"></div>
+          <div class="grow">
+            <div class="sub">Other devices open this address (or scan) — they also find it on their own</div>
+            <div class="addr mono">http://192.168.1.20:3017</div>
+            <dl class="kv" style="margin-top:8px">
+              <dt>PC name</dt><dd>SHOP-PC-01</dd>
+              <dt>Network</dt><dd>Wi-Fi "Spice-Shop" · 192.168.1.0/24 · router 192.168.1.1</dd>
+              <dt>Other addresses</dt><dd class="mono">10.0.0.5 (cable)</dd>
+              <dt>Port</dt><dd>3017 <span class="sub">· spares 3018, 3019 if it's taken</span></dd>
+            </dl>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:6px"><span class="btn s sm">Copy address</span><span class="btn s sm">Print QR</span></div>
+        </div>
+
+        <div class="card">
+          <div class="row" style="justify-content:space-between;align-items:center"><h2>Checks</h2><div class="row"><span class="btn s sm">Test from a device…</span><span class="btn p sm">Check again</span></div></div>
+          <div class="check"><span class="mk">✓</span><div><b>Sharing on shop Wi-Fi is on</b><div class="d">The app server listens on all of this PC's networks.</div></div></div>
+          <div class="check"><span class="mk">✓</span><div><b>Port 3017 is open</b><div class="d">Reached from this PC's own Wi-Fi address in 3 ms.</div></div></div>
+          <div class="check bad"><span class="mk">!</span><div class="grow"><b>Windows Firewall may block other devices</b><div class="d">No "Allow" rule for Billing &amp; Orders on Private networks.</div>
+            <div class="fix">Click <b>Fix it</b> (Windows asks for permission once), or: Windows Security › Firewall › Allow an app › tick "Billing &amp; Orders" for <b>Private</b>.</div></div><span class="r btn sm rr">Fix it</span></div>
+          <div class="check"><span class="mk">✓</span><div><b>Discovery is answering</b><div class="d">Counters and tablets asking "who's there?" on UDP 3017 get this PC's name and port.</div></div></div>
+          <div class="check bad"><span class="mk">!</span><div class="grow"><b>The address can change</b><div class="d">The router hands this address out for 24 h. Counters follow it on their own, but the TV and phones with the link don't.</div>
+            <div class="fix">In the router (http://192.168.1.1) find <b>DHCP reservation</b> / <b>static lease</b> and reserve <b>192.168.1.20</b> for this PC (MAC <span class="mono">A4:5E:60:1B:22:9C</span>).</div></div><span class="r btn sm s">Copy MAC</span></div>
+          <div class="check"><span class="mk">✓</span><div><b>Network type is Private</b><div class="d">Windows treats "Spice-Shop" as a private network, so devices can see each other.</div></div></div>
+          <div class="check"><span class="mk">✓</span><div><b>Only one shop PC on this Wi-Fi</b><div class="d">No other PC holding this business answered.</div></div></div>
+          <div class="check na"><span class="mk">–</span><div><b>Guest Wi-Fi</b><div class="d">Can't tell from here. If devices are on a guest network they usually can't reach each other — put them on the main Wi-Fi.</div></div></div>
+        </div>
+      </div>
+
+      <div style="width:340px;display:flex;flex-direction:column;gap:12px">
+        <div class="card">
+          <h2>Test from a device</h2>
+          <div class="sub" style="margin:4px 0 8px">Last run 13:42 from Counter 2</div>
+          <dl class="kv" style="grid-template-columns:130px 1fr">
+            <dt>Found by</dt><dd>Broadcast (0.4 s)</dd>
+            <dt>Opened page</dt><dd>Yes · 42 ms</dd>
+            <dt>Same business</dt><dd>Yes</dd>
+            <dt>Live updates</dt><dd>Yes</dd>
+            <dt>Wi-Fi signal</dt><dd>Good (−58 dBm)</dd>
+          </dl>
+        </div>
+        <div class="card">
+          <h2>Help for a counter that can't connect</h2>
+          <ol style="margin:8px 0 0;padding-left:18px;font-size:13px;color:var(--ink-2)">
+            <li>Same Wi-Fi as this PC? (not the guest one)</li>
+            <li>This PC on and the app open?</li>
+            <li>On the counter: <b>File › Find shop PC</b>.</li>
+            <li>Still nothing: type <span class="mono">192.168.1.20</span> on the counter's welcome screen.</li>
+            <li>Fix any red check on the left.</li>
+          </ol>
+          <div style="margin-top:10px"><span class="btn s sm">Print this help</span></div>
+        </div>
+        <div class="card">
+          <h2>Speed to this PC</h2>
+          <table style="margin-top:6px"><tbody>
+            <tr><td>Counter 1</td><td class="num">4 ms</td></tr>
+            <tr><td>Counter 2</td><td class="num">6 ms</td></tr>
+            <tr><td>Waiter tablet A</td><td class="num">18 ms</td></tr>
+            <tr><td>Kitchen TV</td><td class="num" style="color:var(--stop)">220 ms · weak Wi-Fi</td></tr>
+          </tbody></table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 4. COUNTER SIDE ============ -->
+<div class="caption">4 · What the counter sees
+  <small>Left: a new counter that found the shop PC by itself and waits for approval (the code matches the one on the shop PC's Devices tab). Right: a counter that was turned off.</small></div>
+<div class="screen" style="min-height:560px">
+  <div class="twin">
+    <div style="display:flex;flex-direction:column;place-items:stretch">
+      <div class="shell">Billing &amp; Orders — COUNTER-3</div>
+      <div class="full"><div class="blk">
+        <div class="ico">⏳</div>
+        <h2>Waiting for the shop PC to approve</h2>
+        <p>Found <b>SHOP-PC-01</b> (192.168.1.20) on this Wi-Fi. Ask the owner to approve this counter on the shop PC: Settings › Shop PC › Devices.</p>
+        <div class="code">K7-42</div>
+        <p style="font-size:12.5px">Check the same code shows there.</p>
+        <span class="btn s">Use another shop PC</span>
+      </div></div>
+    </div>
+    <div style="display:flex;flex-direction:column;place-items:stretch;border-right:0">
+      <div class="shell">Billing &amp; Orders — Counter 2</div>
+      <div class="full"><div class="blk stop">
+        <div class="ico">⛔</div>
+        <h2>This counter was turned off</h2>
+        <p>The shop PC (SHOP-PC-01) turned this counter off on 5 Dec 2026, 14:10.<br>Reason: <b>Counter replaced</b></p>
+        <p style="font-size:12.5px">Your parked bills are kept. Ask the owner to turn it back on.</p>
+        <div class="row"><span class="btn s">Check again</span><span class="btn s">Change setup</span></div>
+      </div></div>
+    </div>
+  </div>
+</div>
+
+<div class="caption">Notes on how it works</div>
+<ul class="note">
+  <li><b>Auto-find stays as built</b> — UDP "who's there?" + scan of the /24 + follow the shop PC when its address changes (docs/18 §7d–7e).</li>
+  <li><b>Device ID:</b> the desktop app and the Android app make an ID + secret on first join and send them on every request to the shop PC; browsers (TV, phones) get a long-lived cookie. The shop PC keeps the list in its own database (never synced to the cloud).</li>
+  <li><b>Turn off / back on:</b> the shop PC checks the ID on every request; a turned-off ID gets the "turned off" screen, its sessions end. Turning back on needs no new approval unless "forget its ID" was ticked.</li>
+  <li><b>Health numbers</b> come from the shop PC itself (CPU, memory, disk, uptime, sleep setting) and its database (size, connections, sync queue, last backup) — sampled each minute, 7 days kept.</li>
+  <li><b>Remote view (later):</b> the same Health + Devices could be sent with each sync so the owner sees them on the website too.</li>
+</ul>
+
+</body>
+</html>

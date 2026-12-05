@@ -67,6 +67,8 @@ cpSync(standalone, path.join(out, "app"), { recursive: true, dereference: true, 
 flattenModules(path.join(standalone, "node_modules"), path.join(out, "app", "node_modules"));
 cpSync(path.join(root, ".next", "static"), path.join(out, "app", ".next", "static"), { recursive: true });
 if (existsSync(path.join(root, "public"))) cpSync(path.join(root, "public"), path.join(out, "app", "public"), { recursive: true });
+// the entry the desktop shell starts: records each request's real address, then runs server.js (docs/18 §7h)
+cpSync(path.join(root, "scripts", "desktop-entry.cjs"), path.join(out, "app", "entry.cjs"));
 // the bundle must hold no links, and the server must load from it (it is what each installer carries)
 const links = [];
 const findLinks = (d) => { for (const n of readdirSync(d)) { const p = path.join(d, n); const st = lstatSync(p); if (st.isSymbolicLink()) links.push(p); else if (st.isDirectory()) findLinks(p); } };

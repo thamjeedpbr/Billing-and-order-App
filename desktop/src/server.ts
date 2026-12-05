@@ -1,6 +1,6 @@
 import { app } from "electron";
 import { spawn, type ChildProcess } from "node:child_process";
-import { createWriteStream, mkdirSync } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
 
@@ -66,7 +66,9 @@ let crashed: ((code: number | null) => void) | null = null;
 export function onServerCrash(fn: (code: number | null) => void) { crashed = fn; }
 
 export async function startServer(e: ServerEnv): Promise<string> {
-  const started = child = node(path.join(serverDir(), "app", "server.js"), [], {
+  // entry.cjs stamps each request with its real address, then runs server.js (docs/18 §7h); older bundles have none
+  const entry = path.join(serverDir(), "app", "entry.cjs");
+  const started = child = node(existsSync(entry) ? entry : path.join(serverDir(), "app", "server.js"), [], {
     NODE_ENV: "production", APP_RUNTIME: "desktop", PORT: String(e.port), HOSTNAME: e.host,
     DATABASE_URL: e.databaseUrl, APP_SECRET: e.appSecret, JOB_RUNNER_SECRET: e.jobSecret,
     DESKTOP_DATA_DIR: app.getPath("userData"), NEXT_TELEMETRY_DISABLED: "1",

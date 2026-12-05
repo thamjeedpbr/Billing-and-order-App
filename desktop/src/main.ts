@@ -14,6 +14,8 @@ import { listBluetooth, writeBluetooth } from "./bluetooth";
 import { answerDiscovery, HUB_PORTS, lanAddresses, portFree } from "./lan-scan";
 import { checkNow, startUpdates, updateState } from "./updates";
 import { aiPanel, hideAll as hideAiPanel, watchWindow as watchAiPanel, type AiOp } from "./ai-panel";
+import { sendDeviceId } from "./hub-device";
+import { fixFirewall, probeHub } from "./hub-probe";
 import { activate as activateLicence, activateWithCode, currentLicence, licenceFile, machineHash, pcCode, readDirect, readToken, renew as renewLicence } from "./licence";
 
 /**
@@ -176,6 +178,31 @@ function ipc() {
     const ports = Array.isArray(v?.ports) ? v.ports.map(Number).filter((p) => Number.isInteger(p) && p > 0 && p < 65536).slice(0, 5) : [];
     return findHosts(typeof v?.business === "string" ? v.business : null, ports);
   });
+  // Settings › Shop PC (docs/18 §7h) — this PC's own pages only, while it is the shop PC
+  const onHubPage = (url: string) => config.mode === "local" && config.shareOnLan && !!hubUrl && isAppUrl(url);
+  ipcMain.handle("desktop:hub-check", async (e) => {
+    if (!onHubPage(e.sender.getURL())) return false;
+    await probeNow();
+    return true;
+  });
+  ipcMain.handle("desktop:hub-firewall", async (e) => {
+    if (!onHubPage(e.sender.getURL())) return { ok: false, error: "Not allowed" };
+    const r = await fixFirewall();
+    await probeNow();
+    return r;
+  });
+  ipcMain.handle("desktop:hub-sync", async (e) => {
+    if (!onHubPage(e.sender.getURL()) || !syncNow) return false;
+    syncNow();
+    return true;
+  });
+  // a counter the shop PC turned off (its /hub-device screen): choose another setup
+  ipcMain.handle("desktop:change-setup", async (e) => {
+    if (config.mode !== "client" || !config.shopPc) return false;
+    try { const u = new URL(e.sender.getURL()); if (u.origin !== hostOrigin(config.shopPc) || u.pathname !== "/hub-device") return false; } catch { return false; }
+    config.mode = null; saveConfig(config); await shutdown(); origin = ""; await start();
+    return true;
+  });
   // offline activation: the PC code to send us (the activation screen only)
   // the "could not start" screen: try again, open the logs, or stop everything
   ipcMain.handle("desktop:starting", async (e, what: unknown) => {
@@ -298,6 +325,7 @@ async function startLocal() {
   if (config.shareOnLan) {
     stopDiscovery = answerDiscovery(() => (config.shareOnLan && appPort ? { port: appPort } : null));
     timers.push(setTimeout(() => void warnSecondHost().catch(() => {}), 20_000));
+    watchHub(url);
   }
   await startSync(url);
   // kitchen tickets of this PC's orders → its network printers (kitchen-orders.md §3)
@@ -338,7 +366,7 @@ async function startDirect(url: string) {
   const licence = { file: licenceFile(), publicKey: config.licencePublicKey, machine: await machineHash() };
   const u = await startServer({ databaseUrl: url, appSecret: secrets!.appSecret, jobSecret: secrets!.jobSecret, host: config.shareOnLan ? "0.0.0.0" : "127.0.0.1", port: appPort, licence, appUrl: config.appUrl, direct: true, deviceToken: readToken() });
   origin = new URL(u).origin;
-  if (config.shareOnLan) stopDiscovery = answerDiscovery(() => (config.shareOnLan && appPort ? { port: appPort } : null));
+  if (config.shareOnLan) { stopDiscovery = answerDiscovery(() => (config.shareOnLan && appPort ? { port: appPort } : null)); watchHub(u); }
   timers.push(runLocalPrinting(u, secrets!.jobSecret));
   await load(main!.loadURL(u));
   // licence renewal also brings a changed database login: then the app server restarts on the new one
@@ -401,9 +429,32 @@ async function startSync(url: string) {
   timers.push(setInterval(() => void pending(), 3_000));
   timers.push(setInterval(() => { if (Date.now() - lastRun >= (liveUp ? 5 * 60_000 : 60_000)) void sync(); }, 15_000));
   stopListening = () => { unlisten?.(); unlisten = null; };
+  syncNow = () => void sync();
   void sync();
 }
 let stopListening: () => void = () => {};
+let syncNow: (() => void) | null = null;
+
+/**
+ * The shop PC's dashboard (Settings › Shop PC, docs/18 §7h): a health sample every minute (the app server stores it),
+ * and the OS checks (sleep, firewall, network, discovery) 15 s after start and every 5 minutes, into hub-status.json.
+ */
+let probing: Promise<void> | null = null;
+function probeNow(): Promise<void> {
+  probing ??= (async () => {
+    const me = await checkHost({ address: "127.0.0.1", port: appPort }, null).catch(() => null);
+    await probeHub({ port: appPort, sharing: config.shareOnLan, business: me?.ok ? me.business : null, lastBackupAt: directHost ? null : config.lastBackupAt,
+      backupDir: directHost ? null : config.backupDir ?? defaultBackupDir() });
+  })().catch((err) => console.error("hub probe failed", err)).finally(() => { probing = null; });
+  return probing;
+}
+let hubUrl = "";
+function watchHub(url: string) {
+  hubUrl = url;
+  const sample = () => void fetch(`${url}/api/hub/sample`, { method: "POST", headers: { Authorization: `Bearer ${secrets!.jobSecret}` } }).catch(() => {});
+  timers.push(setTimeout(sample, 5_000), setInterval(sample, 60_000));
+  timers.push(setTimeout(() => void probeNow(), 15_000), setInterval(() => void probeNow(), 5 * 60_000));
+}
 
 /**
  * Counter of a shop PC ("client"), while the PC's page can't be loaded: ask it again every 5 s; when it doesn't answer at
@@ -497,7 +548,7 @@ async function start() {
   await buildMenu();
 }
 
-function stopTimers() { timers.forEach(clearInterval); timers.length = 0; if (clientRetry) clearTimeout(clientRetry); clientRetry = null; stopListening(); fallback?.stop(); fallback = null; stopDiscovery(); stopDiscovery = () => {}; }
+function stopTimers() { timers.forEach(clearInterval); timers.length = 0; syncNow = null; hubUrl = ""; if (clientRetry) clearTimeout(clientRetry); clientRetry = null; stopListening(); fallback?.stop(); fallback = null; stopDiscovery(); stopDiscovery = () => {}; }
 
 async function shutdown() {
   stopTimers();
@@ -588,6 +639,8 @@ async function buildMenu() {
     } },
     // address + QR code for tablets, other PCs and the TV (Settings › Shop Wi-Fi)
     { label: "Address and QR code for other devices…", enabled: config.shareOnLan, click: () => { if (origin) void main?.loadURL(`${origin}/settings/shop-wifi`); } },
+    // health, the devices on the Wi-Fi and network checks (docs/18 §7h)
+    { label: "Shop PC dashboard…", enabled: config.shareOnLan, click: () => { if (origin) void main?.loadURL(`${origin}/settings/shop-pc`); } },
     { type: "separator" },
     ...(directHost ? [
       { label: `Works on your database: ${directHost}`, enabled: false },
@@ -670,6 +723,13 @@ else {
   app.whenReady().then(async () => {
     config = loadConfig();
     permissions();
+    // this PC's id on every request to a shop PC: as its counter, or a website counter falling back to it (docs/18 §7h)
+    sendDeviceId((url) => {
+      try {
+        const o = new URL(url).origin;
+        return (config.mode === "client" && !!config.shopPc && o === hostOrigin(config.shopPc)) || (config.mode === "remote" && fallback?.origin() === o);
+      } catch { return false; }
+    });
     ipc();
     restartAgent();
     await start();
