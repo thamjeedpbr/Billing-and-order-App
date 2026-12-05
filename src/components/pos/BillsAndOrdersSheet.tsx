@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Badge, Button } from "@/components/ui";
 import { Icon } from "@/components/shell/icons";
@@ -10,6 +10,29 @@ import type { Parked, Pending } from "./types";
 import { PhoneText } from "@/components/phone/PhoneText";
 import { displayTimeZone } from "@/lib/format";
 import { OnlineTag } from "@/components/documents/ListCells";
+
+/** Past what was loaded, a search asks the server too (a short pause, the latest answer wins). `rows` are the finds for `q`. */
+function useServerFind<T>(q: string, on: boolean, find?: (q: string) => Promise<T[]>) {
+  const [found, setFound] = useState<{ q: string; rows: T[] } | null>(null);
+  const seq = useRef(0);
+  const ask = !!find && on && q.length >= 2;
+  useEffect(() => {
+    const n = ++seq.current;
+    if (!ask) return;
+    const h = setTimeout(() => {
+      find!(q).then((rows) => rows, () => [] as T[]).then((rows) => { if (seq.current === n) setFound({ q, rows }); });
+    }, 300);
+    return () => clearTimeout(h);
+  }, [q, ask, find]);
+  return { rows: found?.q === q ? found.rows : null, looking: ask && found?.q !== q };
+}
+
+/** Local matches first, then the server's finds once each. */
+function withFound<T extends { id: number }>(local: T[], found: T[] | null) {
+  if (!found) return local;
+  const ids = new Set(local.map((r) => r.id));
+  return [...local, ...found.filter((r) => !ids.has(r.id))];
+}
 
 /** The drawer behind the "kept for later" and "Orders" chips on the top band: two tabs, a quick search, one card per bill / order. */
 export function BillsAndOrdersSheet({
@@ -30,6 +53,8 @@ export function BillsAndOrdersSheet({
   onCreditOrder,
   onCancelOrder,
   onDeliverOrder,
+  onSearchOrders,
+  onSearchParked,
 }: {
   activeTab: "parked" | "orders";
   onTabChange: (tab: "parked" | "orders") => void;
@@ -48,23 +73,35 @@ export function BillsAndOrdersSheet({
   onCreditOrder: (o: Pending[number]) => void;
   onCancelOrder: (o: Pending[number]) => void;
   onDeliverOrder: (o: Pending[number]) => void;
+  /** asks the server for open orders matching a search, past the ones loaded */
+  onSearchOrders?: (q: string) => Promise<Pending>;
+  /** the same for bills kept for later */
+  onSearchParked?: (q: string) => Promise<Parked>;
 }) {
   const [search, setSearch] = useState("");
   const q = search.trim().toLowerCase();
+  // the panel loads the most urgent open orders; past that it says how many more there are (sales-orders.ts pendingOrders)
+  const openTotal = Math.max(orders[0]?.openTotal ?? 0, orders.length);
+  const left = openTotal - orders.length;
 
+  const parkedTotal = Math.max(parked[0]?.total ?? 0, parked.length);
+  const parkedLeft = parkedTotal - parked.length;
+  const parkedFind = useServerFind(q, parkedLeft > 0, onSearchParked);
   const filteredParked = useMemo(() => {
     if (!q) return parked;
-    return parked.filter((p) => {
+    return withFound(parked.filter((p) => {
       const name = (p.customer ?? "").toLowerCase();
       const idStr = String(p.id);
       const items = (p.itemsSummary ?? "").toLowerCase();
       return name.includes(q) || idStr.includes(q) || items.includes(q);
-    });
-  }, [parked, q]);
+    }), parkedFind.rows);
+  }, [parked, q, parkedFind.rows]);
 
+  const ordersFind = useServerFind(q, left > 0, onSearchOrders);
+  const lookingUp = ordersFind.looking;
   const filteredOrders = useMemo(() => {
     if (!q) return orders;
-    return orders.filter((o) => {
+    const local = orders.filter((o) => {
       const name = (o.customer ?? "").toLowerCase();
       const mob = (o.mobile ?? "").toLowerCase();
       const token = (o.tokenNo ?? "").toLowerCase();
@@ -80,7 +117,8 @@ export function BillsAndOrdersSheet({
         items.includes(q)
       );
     });
-  }, [orders, q]);
+    return withFound(local, ordersFind.rows);
+  }, [orders, q, ordersFind.rows]);
 
   const tab = (key: "parked" | "orders", label: string, n: number) => (
     <button
@@ -111,14 +149,14 @@ export function BillsAndOrdersSheet({
 
   return (
     <Sheet
-      title={activeTab === "parked" ? `Kept for later (${parked.length})` : `Orders (${orders.length})`}
+      title={activeTab === "parked" ? `Kept for later (${parkedTotal})` : `Orders (${openTotal})`}
       onClose={onClose}
       width="w-[640px]"
     >
       <div className="mb-3 flex items-center justify-between gap-2 border-b border-line pb-3">
         <div className="inline-flex h-[38px] items-center rounded-lg border border-line bg-white p-[3px]">
-          {tab("parked", "Kept for later", parked.length)}
-          {tab("orders", "Orders", orders.length)}
+          {tab("parked", "Kept for later", parkedTotal)}
+          {tab("orders", "Orders", openTotal)}
         </div>
         <div className="relative max-w-[220px] flex-1">
           <input
@@ -142,7 +180,7 @@ export function BillsAndOrdersSheet({
         <>
           {filteredParked.length === 0 ? (
             <div className="py-12 text-center text-ink-soft">
-              <div className="mb-1 text-[17px] font-semibold text-ink">{search ? "Nothing matches" : "Nothing kept for later"}</div>
+              <div className="mb-1 text-[17px] font-semibold text-ink">{search ? (parkedFind.looking ? "Searching all kept bills…" : "Nothing matches") : "Nothing kept for later"}</div>
               <p className="text-[14px]">
                 {search
                   ? "Try another name or item."
@@ -151,6 +189,7 @@ export function BillsAndOrdersSheet({
             </div>
           ) : (
             <div className="max-h-[68vh] space-y-3 overflow-y-auto pr-1">
+              {parkedFind.looking && <p className="text-[13px] text-ink-soft">Searching all kept bills…</p>}
               {filteredParked.map((p) => {
                 const timeStr = p.createdAt
                   ? new Date(p.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: displayTimeZone() })
@@ -218,6 +257,11 @@ export function BillsAndOrdersSheet({
               })}
             </div>
           )}
+          {parkedLeft > 0 && !q && (
+            <p className="mt-3 border-t border-line-soft pt-2.5 text-[13.5px] text-ink-soft">
+              Showing the newest {parked.length} of {parkedTotal} kept bills. Search to find an older one.
+            </p>
+          )}
         </>
       )}
 
@@ -226,7 +270,7 @@ export function BillsAndOrdersSheet({
         <>
           {filteredOrders.length === 0 ? (
             <div className="py-12 text-center text-ink-soft">
-              <div className="mb-1 text-[17px] font-semibold text-ink">{search ? "Nothing matches" : "No orders waiting"}</div>
+              <div className="mb-1 text-[17px] font-semibold text-ink">{search ? (lookingUp ? "Searching all open orders…" : "Nothing matches") : "No orders waiting"}</div>
               <p className="text-[14px]">
                 {search
                   ? "Try another name, token or item."
@@ -235,6 +279,7 @@ export function BillsAndOrdersSheet({
             </div>
           ) : (
             <div className="max-h-[68vh] space-y-3 overflow-y-auto pr-1">
+              {lookingUp && <p className="text-[13px] text-ink-soft">Searching all open orders…</p>}
               {filteredOrders.map((o) => {
                 const isReady = o.status === "ready" || o.kitchenStatus === "ready";
                 const isCooking = o.kitchenStatus === "preparing";
@@ -316,6 +361,12 @@ export function BillsAndOrdersSheet({
                 );
               })}
             </div>
+          )}
+          {left > 0 && (
+            <p className="mt-3 border-t border-line-soft pt-2.5 text-[13.5px] text-ink-soft">
+              Showing {orders.length} of {openTotal} open orders — ready and promised ones first.{" "}
+              <Link href="/sales/orders" className="font-medium text-accent hover:underline">The other {left} are on the Orders list</Link>.
+            </p>
           )}
         </>
       )}

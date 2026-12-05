@@ -27,10 +27,13 @@ function partyWhere(session: Session, kind: PartyKind): SQL {
   return and(...conds)!;
 }
 
-/** Name, mobile or code contains the term; a run of 3+ digits also matches the mobile with its spaces / + / - ignored. */
-function matchTerm(q: string): SQL | undefined {
+/**
+ * Name, mobile or code contains the term (% and _ typed are plain characters); a run of 3+ digits also matches the
+ * mobile with its spaces / + / - ignored. Shared with the POS customer search (sales.ts searchCustomersAction).
+ */
+export function matchTerm(q: string): SQL | undefined {
   const t = q.trim(); if (!t) return undefined;
-  const c = s.contacts; const like = `%${t}%`; const d = digits(t);
+  const c = s.contacts; const like = `%${t.replace(/[\\%_]/g, (x) => `\\${x}`)}%`; const d = digits(t);
   return or(ilike(c.displayName, like), ilike(c.mobile, like), ilike(c.code, like),
     d.length >= 3 ? sql`regexp_replace(coalesce(${c.mobile}, ''), '\\D', '', 'g') like ${`%${d}%`}` : undefined)!;
 }

@@ -2,6 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { itemName } from "@/lib/format";
 import { createSalesOrder } from "./sales-orders";
+import { matchTerm } from "./party-options";
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import Decimal from "decimal.js";
@@ -508,12 +509,13 @@ export async function posItemsAction(locationId: number, by: { q?: string; categ
 }
 export async function searchCustomersAction(q: string) {
   const session = await requirePermission("contact.customer.view_all"); const db = await getDb(); const bid = session.business!.id;
-  const term = `%${q.trim()}%`;
   // one round trip: the account balance is a correlated subquery (customerBalanceSql — same as the statement)
   return db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile, code: s.contacts.code, isDefault: s.contacts.isDefault, priceGroupId: s.contacts.priceGroupId, customerGroupId: s.contacts.customerGroupId, creditLimit: s.contacts.creditLimit, groupPriceGroupId: s.customerGroups.priceGroupId, groupDiscount: s.customerGroups.discountPercent,
     due: sql<string>`case when ${s.contacts.isDefault} then '0' else round(${customerBalanceSql(s.contacts.id)}, 2)::text end` })
     .from(s.contacts).leftJoin(s.customerGroups, eq(s.customerGroups.id, s.contacts.customerGroupId))
-    .where(and(eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt), eq(s.contacts.isActive, true), or(eq(s.contacts.kind, "customer"), eq(s.contacts.kind, "both")), q.trim() ? or(ilike(s.contacts.displayName, term), ilike(s.contacts.mobile, term), ilike(s.contacts.code, term))! : undefined))
+    .where(and(eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt), eq(s.contacts.isActive, true), or(eq(s.contacts.kind, "customer"), eq(s.contacts.kind, "both")),
+      // name, mobile or code; a mobile typed with spaces or without the country code still finds it (party-options matchTerm)
+      matchTerm(q)))
     .orderBy(desc(s.contacts.isDefault), s.contacts.displayName).limit(12);
 }
 export async function quickAddCustomerAction(input: { name: string; mobile: string; creditLimit?: number | null }) {
@@ -531,9 +533,14 @@ export async function quickAddCustomerAction(input: { name: string; mobile: stri
     shipping: { sameAsBilling: "on" },
   });
 }
-export async function parkedSales(session: Session, locationId: number) {
+/** Bills kept for later the POS loads at once (newest first); `total` says how many there are in all, and a search looks past them. */
+const PARKED_CAP = 30;
+
+export async function parkedSales(session: Session, locationId: number, q?: string) {
   assertServerSession(session);
   const db = await getDb();
+  const t = q?.trim().slice(0, 60);
+  const like = t ? `%${t.replace(/[\\%_]/g, (x) => `\\${x}`)}%` : "";
   return db.select({
     id: s.documents.id,
     contactId: s.documents.contactId,
@@ -544,14 +551,21 @@ export async function parkedSales(session: Session, locationId: number) {
     source: s.documents.source,
     lines: sql<number>`(select count(*) from document_lines dl where dl.document_id = ${s.documents.id})`,
     itemsSummary: sql<string>`(select string_agg(concat(coalesce(nullif(dl.description, ''), p.name), ' (', dl.quantity, ')'), ', ') from document_lines dl join products p on p.id = dl.product_id where dl.document_id = ${s.documents.id})`,
+    // every kept bill at the location, not only the ones loaded (a window count runs before the limit)
+    total: sql<number>`(count(*) over ())::int`,
   })
     .from(s.documents).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId))
-    .where(and(eq(s.documents.businessId, session.business!.id), eq(s.documents.type, "sale"), eq(s.documents.status, "draft"), eq(s.documents.locationId, locationId), sql`coalesce(${s.documents.subType}, '') not in ('repair', 'rental')`)).orderBy(desc(s.documents.id)).limit(30);
+    .where(and(eq(s.documents.businessId, session.business!.id), eq(s.documents.type, "sale"), eq(s.documents.status, "draft"), eq(s.documents.locationId, locationId), sql`coalesce(${s.documents.subType}, '') not in ('repair', 'rental')`,
+      // a search: bill no., customer name or mobile, item names (`%` and `_` literal)
+      t ? or(sql`${s.documents.id}::text = ${t}`, ilike(s.contacts.displayName, like), ilike(s.contacts.mobile, like),
+        t.replace(/\D/g, "").length >= 3 ? sql`regexp_replace(coalesce(${s.contacts.mobile}, ''), '\\D', '', 'g') like ${`%${t.replace(/\D/g, "")}%`}` : undefined,
+        sql`exists (select 1 from document_lines dl join products p on p.id = dl.product_id where dl.document_id = ${s.documents.id} and (p.name ilike ${like} or dl.description ilike ${like}))`) : undefined))
+    .orderBy(desc(s.documents.id)).limit(PARKED_CAP);
 }
 
-export async function getParkedSalesAction(locationId: number) {
+export async function getParkedSalesAction(locationId: number, q?: string) {
   const session = await requirePermission("pos.access", { locationId });
-  return parkedSales(session, locationId);
+  return parkedSales(session, locationId, typeof q === "string" ? q : undefined);
 }
 export async function loadDraftAction(id: number) {
   const session = await requirePermission("sale.create");

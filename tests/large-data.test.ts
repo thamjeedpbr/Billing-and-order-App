@@ -2,7 +2,7 @@ import "../src/lib/env/load";
 import { describe, it, expect, vi } from "vitest";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import * as schema from "../src/lib/db/schema";
 import { PERMISSIONS } from "../src/lib/auth/permissions";
 import type { Session } from "../src/lib/auth/session";
@@ -15,6 +15,14 @@ import { contactLedger } from "../src/lib/services/ledger";
 import { rentalItems } from "../src/lib/services/rental-queries";
 import { paymentAccountStatement } from "../src/lib/services/account-statement";
 import { localDay } from "../src/lib/dates";
+import { listExpenses } from "../src/lib/services/expenses";
+import { contactStatementPage, contactStatementRows } from "../src/lib/services/list-actions";
+import { parkedSales, searchCustomersAction } from "../src/lib/services/sales";
+import { openPartRequests } from "../src/lib/services/repair-extras";
+import { recentVideos } from "../src/lib/services/video";
+import { findLaneCustomers } from "../src/lib/services/lanes";
+import { listChats, readChat } from "../src/lib/services/whatsapp-inbox";
+import { pendingOrders } from "../src/lib/services/sales-orders";
 
 /**
  * Screens that must keep working when a business has a lot of data: the trial balance rolls small contact ledgers up
@@ -95,6 +103,17 @@ run("large data: accounts reports, ledger paging, party search", () => {
         const allTime = await contactLedger(tx, who, "customer");
         expect((await contactLedger(tx, who, "customer", { page: { last: 1 } })).closing).toBe(allTime.closing);
 
+        // the contact page's statement (list-actions): pages of 100 from the latest back, the CSV gets the whole period
+        const busyId = people[1]!.id;
+        await tx.insert(schema.documents).values(Array.from({ length: 150 }, (_, i) => ({ ...doc(2000 + i, `2033-05-${String((i % 28) + 1).padStart(2, "0")}T1${i % 10}:00:00Z`, 3 + i), contactId: busyId })));
+        const whole = await contactStatementRows(busyId, "customer", range);
+        const [cp1, cp2] = [await contactStatementPage(busyId, "customer", range, 1), await contactStatementPage(busyId, "customer", range, 2)];
+        expect([whole.length, cp1.total, cp1.rows.length, cp2.rows.length]).toEqual([150, 150, 100, 50]);
+        expect([...cp2.rows, ...cp1.rows]).toEqual(whole);
+        expect((await contactStatementPage(busyId, "customer", { ...range, items: true }, 1)).rows.every((r) => Array.isArray(r.lines))).toBe(true);
+        expect(await contactStatementPage(busyId + 10_000_000, "customer", range, 1)).toEqual({ rows: [], total: 0 }); // not this business's
+        await tx.delete(schema.documents).where(and(eq(schema.documents.contactId, busyId), sql`${schema.documents.docNo} like ${`LD${stamp}-2%`}`));
+
         // statement modal: 120 more bills for another customer in the same window → pages of 100
         const busy = people[1]!.id;
         await tx.insert(schema.documents).values(Array.from({ length: 120 }, (_, i) => ({ ...doc(1000 + i, `2033-05-${String((i % 28) + 1).padStart(2, "0")}T0${i % 10}:00:00Z`, 10 + i), contactId: busy })));
@@ -148,6 +167,14 @@ run("large data: accounts reports, ledger paging, party search", () => {
         expect(eAll.rows.at(-1)!.balance).toBe(e1.closing);
         expect(e2.totalDebit).toBe(eAll.totalDebit);
 
+        // the expense list's From / To are local days too: an expense at 23:30 UTC on 31 May is on 1 June in India
+        const lateExp = new Date("2033-05-31T23:30:00Z");
+        const [le] = await tx.insert(schema.documents).values({ ...doc(9000, lateExp.toISOString(), 77), type: "expense", contactId: null, expenseCategoryId: cat!.id }).returning({ id: schema.documents.id });
+        const localJune = localDay(lateExp, business.timeZone || "Asia/Kolkata") >= "2033-06-01";
+        const ids = async (from: string, to: string) => (await listExpenses(session, { categoryId: cat!.id, from, to, page: 1 })).rows.map((r) => r.d.id);
+        expect((await ids("2033-06-01", "2033-06-01")).includes(le!.id)).toBe(localJune);
+        expect((await ids("2033-05-31", "2033-05-31")).includes(le!.id)).toBe(!localJune);
+
         // party search: found by name and by the mobile's digits whatever the spacing, never capped by a preload
         const byName = await partyOptions(session, "customer", { q: `${tag} 129` });
         expect(byName.map((c) => c.id)).toContain(people[128]!.id);
@@ -166,6 +193,102 @@ run("large data: accounts reports, ledger paging, party search", () => {
         expect(rp.map((r) => r.rows.length)).toEqual([30, 30, 10]);
         expect(rp[0]!.total).toBe(70);
         expect(new Set(rp.flatMap((r) => r.rows.map((x) => x.id))).size).toBe(70);
+
+        // POS orders panel: at most 100 open orders load, each carrying how many are open in all
+        const before = (await pendingOrders(session, loc!.id))[0]?.openTotal ?? 0;
+        await tx.insert(schema.documents).values(Array.from({ length: 105 }, (_, i) => ({ publicId: `po${stamp}${i}`, businessId: bid, locationId: loc!.id, type: "sales_order", status: "confirmed", docDate: new Date(), createdBy: admin.id, docNo: `PO${stamp}-${i}`, grandTotal: "10" })));
+        const open = await pendingOrders(session, loc!.id);
+        expect(open.length).toBe(100);
+        expect(open.every((o) => o.openTotal === before + 105)).toBe(true);
+
+        // POS customer search: a mobile stored with spaces is found by its digits, with or without the country code;
+        // `%` and `_` are literal, not wildcards
+        const d7 = String(stamp).slice(-7);
+        const [spaced] = await tx.insert(schema.contacts).values({ businessId: bid, kind: "customer", displayName: `${tag} 100% club`, mobile: `+1 555 ${d7.slice(0, 3)} ${d7.slice(3)}` }).returning({ id: schema.contacts.id });
+        const custIds = async (q: string) => (await searchCustomersAction(q)).map((c) => c.id);
+        expect(await custIds(`555${d7}`)).toContain(spaced!.id);
+        expect(await custIds(`1555${d7}`)).toContain(spaced!.id);
+        expect(await custIds(`${d7.slice(0, 3)} ${d7.slice(3)}`)).toContain(spaced!.id);
+        expect(await custIds(`${tag} 100%`)).toContain(spaced!.id);
+        expect(await custIds(`${tag} 1_0`)).not.toContain(spaced!.id);
+
+        // POS orders search on the server: finds an order the panel did not load, by bill no., customer mobile or item
+        const [far] = await tx.insert(schema.documents).values({ publicId: `pof${stamp}`, businessId: bid, locationId: loc!.id, type: "sales_order", status: "confirmed", docDate: new Date(), createdBy: admin.id, docNo: `PF${stamp}`, grandTotal: "10", contactId: spaced!.id }).returning({ id: schema.documents.id });
+        const posProducts = await tx.insert(schema.products).values({ businessId: bid, name: `${tag} pos 0000`, sku: `${tag}P0`, unitId: unit!.id }).returning({ id: schema.products.id });
+        const posVars = await tx.insert(schema.variations).values({ businessId: bid, productId: posProducts[0]!.id, sku: `${tag}V0`, sellPriceInc: "10" }).returning({ id: schema.variations.id });
+        await tx.insert(schema.documentLines).values({ documentId: far!.id, lineNo: 1, productId: posProducts[0]!.id, variationId: posVars[0]!.id, quantity: "1", unitPriceExc: "10", lineTotal: "10" });
+        const farIds = async (q: string) => (await pendingOrders(session, loc!.id, q)).map((o) => o.id);
+        expect(await farIds(`PF${stamp}`)).toEqual([far!.id]);
+        expect(await farIds(`555 ${d7}`)).toEqual([far!.id]);
+        expect(await farIds(`${tag} pos 0000`)).toContain(far!.id);
+        expect(await farIds(`PO${stamp}-10_`)).toEqual([]);
+
+        // POS bills kept for later: the newest 30 load, each carrying how many are kept in all; a search finds an older one
+        const parkedBefore = (await parkedSales(session, loc!.id))[0]?.total ?? 0;
+        const kept = await tx.insert(schema.documents).values(Array.from({ length: 33 }, (_, i) => ({ publicId: `pk${stamp}${i}`, businessId: bid, locationId: loc!.id, type: "sale", status: "draft", docDate: new Date(), createdBy: admin.id, grandTotal: "10", contactId: i === 0 ? spaced!.id : null }))).returning({ id: schema.documents.id });
+        const parkedNow = await parkedSales(session, loc!.id);
+        expect(parkedNow.length).toBe(30);
+        expect(parkedNow.every((p) => p.total === parkedBefore + 33)).toBe(true);
+        expect(parkedNow.some((p) => p.id === kept[0]!.id)).toBe(false); // the oldest is past the 30
+        expect((await parkedSales(session, loc!.id, `${tag} 100%`)).map((p) => p.id)).toEqual([kept[0]!.id]);
+        expect((await parkedSales(session, loc!.id, `555${d7}`)).map((p) => p.id)).toEqual([kept[0]!.id]);
+
+        // Parts to order: the list stops at its cap; the count and the shopping list cover every open part
+        const [job] = await tx.insert(schema.repairJobs).values({ businessId: bid, locationId: loc!.id, jobNo: `RJ${stamp}`, contactId: spaced!.id, publicToken: `rj${stamp}`, createdBy: admin.id }).returning({ id: schema.repairJobs.id });
+        const rs = { ...session, business: { ...business, enabledModules: { ...(business.enabledModules ?? {}), repair: true } } } as Session;
+        const partsBefore = await openPartRequests(tx, rs, 1_000_000);
+        await tx.insert(schema.repairPartRequests).values(Array.from({ length: 7 }, (_, i) => ({ businessId: bid, jobId: job!.id, name: `${tag} screen`, quantity: 2, requestedBy: admin.id, status: i < 6 ? "requested" as const : "ordered" as const })));
+        const cut = await openPartRequests(tx, rs, 3);
+        expect(cut.rows.length).toBe(3);
+        expect(cut.total).toBe(partsBefore.total + 7);
+        expect(cut.shopping.find((x) => x.name === `${tag} screen`)?.qty).toBe(12); // six still to order, two each
+        expect((await openPartRequests(tx, session, 3)).total).toBe(0); // without the repair module nothing shows
+
+        // Video evidence list: only the kinds of record the user may open are read, before the page cut —
+        // with used devices off, 50 newer phone videos no longer push the repair videos off page 1
+        const vids = await tx.insert(schema.videoEvidence).values([
+          { businessId: bid, entity: "repair_job" as const, entityId: job!.id, stage: "intake", title: `${tag} repair`, provider: "storage" as const, recordedAt: new Date(Date.now() - 60_000) },
+          ...Array.from({ length: 50 }, (_, i) => ({ businessId: bid, entity: "used_device" as const, entityId: 900000 + i, stage: "buy", title: `${tag} phone ${i}`, provider: "storage" as const, recordedAt: new Date() })),
+        ]).returning({ id: schema.videoEvidence.id });
+        const page1 = await recentVideos(tx, rs, 1);
+        expect(page1.some((v) => v.id === vids[0]!.id)).toBe(true);
+        expect(page1.some((v) => v.entity === "used_device")).toBe(false);
+
+        // Lane stops: the customer search matches a spaced mobile by its digits; `%` and `_` are literal
+        const ls = { ...session, business: { ...business, enabledModules: { ...(business.enabledModules ?? {}), lanes: true } } } as Session;
+        h.session = ls;
+        const laneIds = async (search: string) => { const r = await findLaneCustomers({ search, exclude: [] }); return r.ok ? r.data.map((c) => c.id) : [`error ${JSON.stringify(r)}`]; };
+        expect(await laneIds(`555${d7}`)).toContain(spaced!.id);
+        expect(await laneIds(`${tag} 100%`)).toContain(spaced!.id);
+        expect(await laneIds(`${tag} 1_0`)).not.toContain(spaced!.id);
+        h.session = session;
+
+        // WhatsApp inbox: paging one chat at a time reaches every chat, including ones that share a last-message time
+        // to the microsecond and ones with no message yet
+        const [ch] = await tx.execute<{ id: number }>(sql`insert into wa_channels (public_id, business_id, provider, credentials_sealed) values (${`wc${stamp}`}, ${bid}, 'meta', 'x') returning id`);
+        const same = "2026-11-30 10:00:00.123456+00";
+        const chats = await tx.execute<{ id: number }>(sql`insert into wa_conversations (business_id, channel_id, wa_id, name, last_message_at) values
+          (${bid}, ${ch!.id}, ${`91${d7}1`}, ${`${tag} chat a`}, ${same}::timestamptz), (${bid}, ${ch!.id}, ${`91${d7}2`}, ${`${tag} chat b`}, ${same}::timestamptz),
+          (${bid}, ${ch!.id}, ${`91${d7}3`}, ${`${tag} chat c`}, ${"2026-11-30 10:00:00.123999+00"}::timestamptz), (${bid}, ${ch!.id}, ${`91${d7}4`}, ${`${tag} chat d`}, null) returning id`);
+        const seenChats: number[] = []; let chatCursor: string | null = null;
+        for (let i = 0; i < 10; i++) {
+          const pg: Awaited<ReturnType<typeof listChats>> = await listChats(session, { q: `${tag} chat`, before: chatCursor, limit: 1 });
+          seenChats.push(...pg.rows.map((r) => r.id)); chatCursor = pg.next; if (!chatCursor) break;
+        }
+        expect(seenChats.sort()).toEqual(chats.map((c) => Number(c.id)).sort());
+        expect((await listChats(session, { q: `${tag} chat_` })).rows).toEqual([]); // `_` is literal
+
+        // chat history: a message that arrived late with an earlier sent time is shown once when paging back
+        const conv = Number(chats[0]!.id);
+        await tx.execute(sql`insert into wa_messages (business_id, conversation_id, direction, source, type, body, sent_at) values
+          (${bid}, ${conv}, 'in', 'customer', 'text', 'm1', now() - interval '3 minutes'), (${bid}, ${conv}, 'in', 'customer', 'text', 'm3', now() - interval '1 minute'),
+          (${bid}, ${conv}, 'in', 'customer', 'text', 'm2', now() - interval '2 minutes')`);
+        const bodies: string[] = []; let older: number | null = null;
+        for (let i = 0; i < 5; i++) {
+          const r: Awaited<ReturnType<typeof readChat>> = await readChat(session, conv, { before: older, limit: 1 });
+          bodies.unshift(...r.messages.map((x) => String(x.body))); if (!r.more) break; older = r.messages[0]!.id;
+        }
+        expect(bodies).toEqual(["m1", "m2", "m3"]);
 
         throw ROLLBACK;
       });

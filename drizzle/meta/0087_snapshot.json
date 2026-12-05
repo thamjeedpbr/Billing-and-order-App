@@ -1,5 +1,5 @@
 {
-  "id": "a3a4f6c4-ca50-4916-8701-27d045f9541e",
+  "id": "cd65a79a-692a-4c43-9b56-1905338ff0b3",
   "prevId": "8b411fd8-183a-4719-84cf-b53233b926d2",
   "version": "7",
   "dialect": "postgresql",
@@ -4692,12 +4692,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "name_ar": {
-          "name": "name_ar",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "type": {
           "name": "type",
           "type": "text",
@@ -5546,6 +5540,72 @@
           ],
           "isUnique": true,
           "where": "deleted_at is null and barcode is not null and barcode <> ''",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "variations_sku_lower_idx": {
+          "name": "variations_sku_lower_idx",
+          "columns": [
+            {
+              "expression": "business_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "lower(\"sku\")",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "deleted_at is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "variations_sku_stripped_idx": {
+          "name": "variations_sku_stripped_idx",
+          "columns": [
+            {
+              "expression": "business_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "lower(regexp_replace(coalesce(\"sku\", ''), '^0+(?=.)', ''))",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "deleted_at is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "variations_barcode_stripped_idx": {
+          "name": "variations_barcode_stripped_idx",
+          "columns": [
+            {
+              "expression": "business_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "lower(regexp_replace(coalesce(\"barcode\", ''), '^0+(?=.)', ''))",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "deleted_at is null",
           "concurrently": false,
           "method": "btree",
           "with": {}

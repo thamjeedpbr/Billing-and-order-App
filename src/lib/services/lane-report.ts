@@ -51,10 +51,11 @@ export async function visibleReportLanes(session: Session) {
  * @param laneIds  the lanes in scope — already narrowed to what the caller may see. Empty returns empty figures
  *                 rather than falling through to "every lane in the business".
  * @param userIds  empty = every rep.
+ * @param collectionRows  how many of the latest payments `collections` lists (the summary counts them all).
  */
 export async function laneReport(
   session: Session,
-  { laneIds, from, to, userIds = [] }: { laneIds: number[]; from: string; to: string; userIds?: number[] },
+  { laneIds, from, to, userIds = [], collectionRows = MAX_COLLECTION_ROWS }: { laneIds: number[]; from: string; to: string; userIds?: number[]; collectionRows?: number },
 ): Promise<LaneReport> {
   assertServerSession(session);
   const empty: LaneReport = {
@@ -242,7 +243,7 @@ export async function laneReport(
     left join payment_accounts pa on pa.id = p.account_id
     where ${payWhere}
     order by p.paid_at desc, p.id desc
-    limit ${MAX_COLLECTION_ROWS}`);
+    limit ${collectionRows}`);
 
   return {
     summary: {

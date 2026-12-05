@@ -188,7 +188,12 @@ export async function listPayments(ctx: StoreCtx, req: Request) {
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const KIND: Record<string, string> = { sale: "bill", sale_return: "return", payment: "payment", refund: "refund", journal: "adjustment" };
 
-/** GET /me/statement?from=&to= — the statement (Customers › Statement's figures), last 3 months unless asked. */
+const STATEMENT_PAGE = 100;
+/**
+ * GET /me/statement?from=&to=&page= — the statement (Customers › Statement's figures), last 3 months unless asked.
+ * 100 entries a page, page 1 = the latest; within a page oldest first with the running balance. Opening, closing,
+ * billed and paid are the whole period's; `hasMore` = older entries on the next page.
+ */
 export async function getStatement(ctx: StoreCtx, req: Request) {
   gate(ctx, "statement");
   const me = await requireCustomer(ctx, req);
@@ -200,13 +205,17 @@ export async function getStatement(ctx: StoreCtx, req: Request) {
   if (!DAY_RE.test(from)) throw new StoreApiError(400, "BAD_PARAMETER", "from is a day like 2026-09-01.", "from");
   if (!DAY_RE.test(to) || to < from) throw new StoreApiError(400, "BAD_PARAMETER", "to is a day like 2026-11-30, not before from.", "to");
   const db = await getDb();
-  const l = await contactLedger(db, me.contactId, "customer", { from, to });
+  const page = pageOf(ctx);
+  const l = await contactLedger(db, me.contactId, "customer", { from, to, page: { page, size: STATEMENT_PAGE } });
   const dp = ctx.business.currencyPrecision;
   const m = (v: string) => (v ? money(v, dp) : null);
   return {
     from, to,
     opening: money(l.opening, dp),
     closing: money(l.closing, dp),
+    billed: money(l.debit, dp),
+    paid: money(l.credit, dp),
+    page, pageSize: STATEMENT_PAGE, total: l.total, hasMore: page * STATEMENT_PAGE < l.total,
     rows: l.rows.map((r) => ({
       at: r.at,
       kind: KIND[r.kind] ?? "adjustment",

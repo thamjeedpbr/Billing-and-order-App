@@ -38,6 +38,13 @@ export type ReportResult = {
   note?: string;
   /** Rows were capped by the query. */
   truncated?: boolean;
+  /** When capped: how many rows the whole window has (set by runReport). */
+  count?: number;
+  /**
+   * When capped: the narrow copy of every row (`capRows`' `all`). runReport sums the numeric columns over it for the
+   * totals row, counts it, and drops it — it never reaches the page.
+   */
+  whole?: Row[];
 };
 
 export type FilterOption = { value: string; label: string; /** second line in a searchable picker (a phone number); searched too */ hint?: string; /** shown on the right in a searchable picker, not searched (money with us) */ aside?: string };
@@ -62,6 +69,8 @@ export type ReportFilters = {
   view: string;
   /** Free-text search of the current view (trimmed, "" when none). */
   q: string;
+  /** Rows to return instead of the report's own screen cap (the CSV export asks for EXPORT_MAX). Never from the URL. */
+  rowCap?: number;
 };
 
 export type ReportGroup = "sales" | "purchases" | "stock" | "contacts" | "payments" | "tax" | "profit" | "expenses" | "manufacturing" | "kitchen" | "lanes" | "repair" | "used" | "rental" | "investments" | "staff" | "activity";

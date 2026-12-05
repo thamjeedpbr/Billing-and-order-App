@@ -145,6 +145,7 @@ There is one engine for all of them. A **node** is anything holding a copy of th
   - Anything → A: allowed only for a single shop, and the cloud copy then stops updating.
 - **The setting and its enforcement:**
   - The setup is stored as `businesses.settings.setup` (`cloud | offline_hub | hub_sync | per_pc`), plus a `sync_nodes` row per node with its role (`hub | pc | cloud`) and location.
+  - Which setups a company may use comes from its plan's "Setups allowed". **Super admin › business › Plan › Setup** adds or removes setups for one company (stored as the difference in `subscriptions.module_overrides.setupsAdd / setupsRemove`, like modules) and sets the setup it runs now (`businesses.settings.setup`, in the control and the business's own database). Activation, licences and cloud sync use that list (`allowedSetups`, `services/licensing.ts`).
   - In A and B, a second data-holding PC can't be registered for a shop that already has a hub.
   - In B, the cloud refuses stock-moving bills for a hub's shop while that hub is online and reachable; the web bills normally when the hub is unreachable.
 

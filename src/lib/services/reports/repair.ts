@@ -3,7 +3,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { can, type Session } from "@/lib/auth/session";
 import type { ReportDef, ReportFilters, ReportResult, Row } from "@/lib/reports/types";
-import { window, locScope, n2 } from "@/lib/reports/sql";
+import { window, locScope, n2, capRows } from "@/lib/reports/sql";
 import { repairSettings, statusLabels, REPAIR_OPEN, REPAIR_STATUS_LABEL } from "@/lib/services/repair-settings";
 
 /**
@@ -84,9 +84,8 @@ async function jobsSummary(session: Session, f: ReportFilters): Promise<ReportRe
 
 // ---------------------------------------------------------------- repair profit
 async function repairProfit(session: Session, f: ReportFilters): Promise<ReportResult> {
-  const db = await getDb();
   const showCost = can(session, "repair.view_part_cost");
-  const rows = await db.execute<Row>(sql`
+  const { rows, all, truncated, whole } = await capRows(f, sql`
     select j.job_no, '/repairs/' || j.id as _href, j.delivered_at::text as delivered, c.display_name as customer, ${TECH} as technician,
            trim(coalesce(j.brand, '') || ' ' || coalesce(j.model, '')) as device,
            bm.labour::text as labour, bm.parts::text as parts, bm.cost::text as cost, (bm.labour + bm.parts - bm.cost)::text as profit,
@@ -95,9 +94,8 @@ async function repairProfit(session: Session, f: ReportFilters): Promise<ReportR
       join documents d on d.id = j.sale_document_id and d.status = 'final'
       ${BILL_MONEY}
      where ${scope(session, f)} and j.status = 'delivered' and ${window(f, "j.delivered_at")}
-     order by j.delivered_at desc limit ${MAX + 1}`);
-  const truncated = rows.length > MAX; if (truncated) rows.length = MAX;
-  const sum = (k: string) => rows.reduce((a, r) => a + Number(r[k] ?? 0), 0);
+     order by j.delivered_at desc`, MAX, ["labour", "parts", "cost", "profit"]);
+  const sum = (k: string) => all.reduce((a, r) => a + Number(r[k] ?? 0), 0);
   const rev = sum("labour") + sum("parts"), profit = sum("profit");
   return {
     columns: [
@@ -106,9 +104,9 @@ async function repairProfit(session: Session, f: ReportFilters): Promise<ReportR
       ...(showCost ? [{ key: "cost", label: "Part cost", kind: "money" as const }, { key: "profit", label: "Profit", kind: "money" as const }, { key: "margin", label: "Margin %", kind: "pct" as const, noTotal: true }] : []),
     ],
     rows: showCost ? [...rows] : rows.map(({ cost: _c, profit: _p, margin: _m, ...r }) => r),
-    truncated,
+    truncated, whole,
     kpis: [
-      { label: "Jobs delivered", value: String(rows.length), kind: "int" },
+      { label: "Jobs delivered", value: String(all.length), kind: "int" },
       { label: "Labour", value: sum("labour").toFixed(2), kind: "money", tone: "blue" },
       { label: "Parts billed", value: sum("parts").toFixed(2), kind: "money" },
       ...(showCost ? [{ label: "Profit", value: profit.toFixed(2), kind: "money" as const, tone: (profit >= 0 ? "green" : "red") as "green" | "red", hint: rev > 0 ? `${((profit * 100) / rev).toFixed(1)}% margin` : undefined }] : []),
@@ -320,20 +318,19 @@ async function warrantyClaims(session: Session, f: ReportFilters): Promise<Repor
       rows: showCost ? [...rows] : rows.map(({ cost: _c, ...r }) => r), kpis, note: `${note} A repair that came back is counted for the technician of the first job.` };
   }
   const labels = statusLabels(repairSettings(session.business!.settings));
-  const rows = await db.execute<Row>(sql`
+  const { rows, truncated, whole } = await capRows(f, sql`
     select j.job_no, '/repairs/' || j.id as _href, j.created_at::text as received, c.display_name as customer, trim(coalesce(j.brand, '') || ' ' || coalesce(j.model, '')) as device,
            case when j.warranty_kind = 'product' then 'Phone we sold' else 'Repair came back' end as claim, o.job_no as first_job, ${TECH} as technician, j.status,
            coalesce(x.labour_free, 0)::text as labour_free, coalesce(x.cost, 0)::text as cost, coalesce(x.billed, 0)::text as billed
       from repair_jobs j join contacts c on c.id = j.contact_id left join repair_jobs o on o.id = j.reopened_from_job_id left join users u on u.id = j.technician_id
       left join lateral (select sum(l.cost) filter (where l.is_stock or l.is_outside) as cost, sum(l.billed) as billed, sum(greatest(l.list_value - l.billed, 0)) filter (where not l.is_stock and not l.is_outside) as labour_free
                            from (${CLAIM_LINES}) l where l.document_id = j.sale_document_id) x on true
-     where ${where} order by j.created_at desc limit ${MAX + 1}`);
-  const truncated = rows.length > MAX; if (truncated) rows.length = MAX;
+     where ${where} order by j.created_at desc`, MAX, ["labour_free", "cost", "billed"]);
   return {
     columns: [{ key: "job_no", label: "Job", href: "_href" }, { key: "received", label: "Came in", kind: "datetime" }, { key: "customer", label: "Customer" }, { key: "device", label: "Device" }, { key: "claim", label: "Claim" },
       { key: "first_job", label: "First job" }, { key: "technician", label: "Technician" }, { key: "status", label: "Status" }, { key: "labour_free", label: "Labour given free", kind: "money" },
       ...(showCost ? [{ key: "cost", label: "Parts at cost", kind: "money" as const }] : []), { key: "billed", label: "Billed", kind: "money" }],
-    rows: rows.map((r) => { const o: Row = { ...r, status: labels[String(r.status)] ?? r.status }; if (!showCost) delete o.cost; return o; }), truncated, kpis, note,
+    rows: rows.map((r) => { const o: Row = { ...r, status: labels[String(r.status)] ?? r.status }; if (!showCost) delete o.cost; return o; }), truncated, whole, kpis, note,
   };
 }
 

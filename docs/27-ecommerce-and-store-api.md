@@ -407,7 +407,7 @@ Rules:
 
 API (signed in only, `Authorization: Bearer`): `GET /me/account` (the To pay card), `GET /me/bills?status=due&page=`,
 `GET /me/bills/{id}` (the bill's `publicId` as id, with `printUrl` and `payByUpi`), `GET /me/payments?page=`,
-`GET /me/statement?from=&to=` (rows + opening / closing). `GET /orders` and `GET /orders/{id}` gain `bill`
+`GET /me/statement?from=&to=&page=` (rows + opening / closing / billed / paid; 100 rows a page, page 1 = the latest, `hasMore` = older ones). `GET /orders` and `GET /orders/{id}` gain `bill`
 (`{ id, number, total, paid, due }`) for the signed-in owner only. No migration.
 
 Mock-up: `docs/mockups/customer-account.html`.

@@ -8,6 +8,7 @@ import { AppError } from "@/lib/errors";
 import { signLicence, type LicencePayload, type LicenceStatus } from "@/lib/licence/licence";
 import { subscriptionState } from "@/lib/platform/subscription";
 import { logPlatform } from "@/lib/db/log";
+import { allowedSetups } from "@/lib/platform/constants";
 
 /**
  * Desktop activation and licences (docs/19 §4–6). A PC activates once — the business's admin signs in, or types an
@@ -34,16 +35,18 @@ async function standing(businessId: number) {
   if (!b || !b.isActive) throw new AppError("This business isn't active");
   const [row] = await db.select({ sub: s.subscriptions, plan: s.plans }).from(s.subscriptions).innerJoin(s.plans, eq(s.plans.id, s.subscriptions.planId)).where(eq(s.subscriptions.businessId, businessId));
   if (!row) throw new AppError("No plan is set for this business yet — ask us to set one up for the desktop app");
-  if (!row.plan.setups.some((x) => DESKTOP_SETUPS.includes(x))) throw new AppError(`The ${row.plan.name} plan doesn't include the desktop app`);
+  // the plan's setups with this company's own changes (Super admin › business › Plan › Setup)
+  const setups = allowedSetups(row.plan.setups, row.sub.moduleOverrides);
+  if (!setups.some((x) => DESKTOP_SETUPS.includes(x))) throw new AppError(`The ${row.plan.name} plan doesn't include the desktop app for this business`);
   const st = subscriptionState({ status: row.sub.status, periodEnd: row.sub.periodEnd, moduleOverrides: row.sub.moduleOverrides }, { name: row.plan.name, graceDays: row.plan.graceDays, features: row.plan.features });
-  return { business: b, sub: row.sub, plan: row.plan, st };
+  return { business: b, sub: row.sub, plan: row.plan, setups, st };
 }
 
 /** Sign a licence for a device from its business's current standing (and record it). */
 async function issue(device: typeof s.devices.$inferSelect, forced?: LicenceStatus): Promise<string> {
   const key = process.env.LICENCE_PRIVATE_KEY;
   if (!key) throw new AppError("Licensing isn't set up on the server yet (LICENCE_PRIVATE_KEY)");
-  const { business, sub, plan, st } = await standing(device.businessId);
+  const { business, sub, plan, setups, st } = await standing(device.businessId);
   const now = Date.now();
   const status: LicenceStatus = forced ?? (st.state === "suspended" || st.state === "cancelled" ? "suspended" : st.readOnly ? "expired" : "active");
   // renew within the plan's check-in days (offline: its offline period), never past the paid period; then grace days
@@ -58,7 +61,7 @@ async function issue(device: typeof s.devices.$inferSelect, forced?: LicenceStat
   const [lic] = await db.insert(s.licences).values({ deviceId: device.id, payload: {}, renewBy: new Date(renewBy), graceUntil: new Date(graceUntil) }).returning({ id: s.licences.id });
   const payload: LicencePayload = {
     v: 1, lid: lic!.id, bid: business.id, business: business.name, did: device.id, machine: device.machineHash, node: device.nodeCode,
-    plan: plan.name, setups: plan.setups, features: st.features, status,
+    plan: plan.name, setups, features: st.features, status,
     issuedAt: new Date(now).toISOString(), renewBy: new Date(renewBy).toISOString(), graceUntil: new Date(graceUntil).toISOString(),
     updatesUntil: sub.updatesUntil?.toISOString() ?? null,
   };
@@ -85,9 +88,9 @@ async function activate(businessId: number, via: "login" | "key" | "offline", pc
   if (!/^[0-9a-f]{64}$/.test(pc.machineHash)) throw new AppError("Unrecognised computer id");
   // check before anything is recorded: a key's use must not be spent on an activation that can't get its licence
   if (!process.env.LICENCE_PRIVATE_KEY) throw new AppError("Licensing isn't set up on the server yet (LICENCE_PRIVATE_KEY)");
-  const { sub, plan, st } = await standing(businessId);
+  const { sub, plan, setups, st } = await standing(businessId);
   if (st.readOnly) throw new AppError(st.state === "expired" ? "The plan has ended — renew it to activate a PC" : `The account is ${st.state}`);
-  await directDatabase(businessId, plan.setups); // a D-only business without its PCs' login can't activate yet — before anything is recorded
+  await directDatabase(businessId, setups); // a D-only business without its PCs' login can't activate yet — before anything is recorded
   const db = await getControlDb();
   const token = randomToken();
   return db.transaction(async (tx) => {
@@ -115,7 +118,7 @@ async function activate(businessId: number, via: "login" | "key" | "offline", pc
   }).then(async (device) => {
     try {
       const st = await standing(businessId);
-      return { token, licence: await issue(device), nodeCode: device.nodeCode, business: st.business.name, db: await directDatabase(businessId, st.plan.setups) };
+      return { token, licence: await issue(device), nodeCode: device.nodeCode, business: st.business.name, db: await directDatabase(businessId, st.setups) };
     } catch (err) {
       // the licence couldn't be signed: give the key its use back so the shop can simply try again
       if (keyId) await db.update(s.activationKeys).set({ uses: sql`greatest(${s.activationKeys.uses} - 1, 0)`, updatedAt: new Date() }).where(eq(s.activationKeys.id, keyId)).catch(() => {});
@@ -167,7 +170,7 @@ export async function renewLicence(token: string, info: { appVersion: string | n
   await db.update(s.devices).set({ lastSeenAt: new Date(), appVersion: info.appVersion ?? d.appVersion }).where(eq(s.devices.id, d.id));
   const licence = await issue(d, d.revokedAt ? "revoked" : undefined);
   // setup D: the current login, so a changed password reaches every PC (never to a blocked PC)
-  const direct = d.revokedAt ? null : await directDatabase(d.businessId, (await standing(d.businessId)).plan.setups).catch(() => null);
+  const direct = d.revokedAt ? null : await directDatabase(d.businessId, (await standing(d.businessId)).setups).catch(() => null);
   return { licence, db: direct };
 }
 
@@ -216,8 +219,8 @@ export async function deviceForSync(token: string) {
   if (!d) throw new AppError("This PC isn't registered — activate it again");
   if (d.revokedAt) throw new AppError("This PC was blocked from the business — it can't sync");
   if (!d.nodeCode) throw new AppError("This PC has no bill series yet — activate it again");
-  const { plan, st } = await standing(d.businessId);
-  if (!plan.setups.some((x) => x === "hub_sync" || x === "per_pc")) throw new AppError(`The ${plan.name} plan doesn't include cloud sync`);
+  const { plan, setups, st } = await standing(d.businessId);
+  if (!setups.some((x) => x === "hub_sync" || x === "per_pc")) throw new AppError(`The ${plan.name} plan doesn't include cloud sync for this business`);
   await db.update(s.devices).set({ lastSeenAt: new Date() }).where(eq(s.devices.id, d.id));
   return { device: d, canWrite: !st.readOnly && st.state !== "suspended" && st.state !== "cancelled" };
 }

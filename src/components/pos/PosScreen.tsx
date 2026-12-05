@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Decimal from "decimal.js";
-import { saveSale, loadDraftAction, deleteDraftAction, posItemsAction } from "@/lib/services/sales";
+import { saveSale, loadDraftAction, deleteDraftAction, posItemsAction, getParkedSalesAction } from "@/lib/services/sales";
 import { createSalesOrder, invoiceFromOrder, getPendingOrdersAction, cancelOrder, deliverOrder } from "@/lib/services/sales-orders";
 import { useBillChoice } from "@/components/sales-orders/BillChoice";
 import { Badge, Kbd, Select } from "@/components/ui";
@@ -164,6 +164,10 @@ export function PosScreen({
     }).catch(() => toast("Could not add the phone — scan its IMEI", "error"));
   }, [initialSerial, locationId, catalog.items, addSerial]);
   const { parkedList, ordersList, refreshParked, refreshOrders, refreshAll, setOrdersOverride } = useOrdersLive({ locationId, parked, pendingOrders, liveTopic, sym });
+  const searchOrders = useCallback((q: string) => getPendingOrdersAction(locationId, q), [locationId]);
+  const searchParked = useCallback((q: string) => getParkedSalesAction(locationId, q), [locationId]);
+  // every kept bill at the location, not only the newest ones loaded (sales.ts parkedSales)
+  const parkedTotal = Math.max(parkedList[0]?.total ?? 0, parkedList.length);
 
   /** Collect-balance sheet: `deliver` = opened from "Complete order" (hand over once paid), `force` = kitchen not finished. */
   const [settle, setSettle] = useState<{ order: Pending[number]; deliver: boolean; force: boolean } | null>(null);
@@ -1041,7 +1045,7 @@ export function PosScreen({
         laterLabel={laterLabel}
         isKitchenCart={isKitchenCart}
         busy={busy}
-        parkedCount={parkedList.length}
+        parkedCount={parkedTotal}
         customer={customer}
         onPark={() => void handleParkClick()}
         onSend={() => void handleSubmit("final", [], undefined, "advance_order")}
@@ -1065,7 +1069,7 @@ export function PosScreen({
       <KitchenPrintAlert channel={liveTopic} locationId={locationId} />
       {uiMode === "simple" ? (
         <SimplePos
-          uiLocked={uiLocked}
+              uiLocked={uiLocked}
           screens={screens}
           sym={sym}
           locationName={locationName}
@@ -1187,7 +1191,7 @@ export function PosScreen({
               title="Bills kept for later (F6)"
             >
               <Icon name="pause" className="h-4 w-4" />
-              <span className="tabular-nums">{parkedList.length}</span>
+              <span className="tabular-nums">{parkedTotal}</span>
               <span className="hidden md:inline">kept for later</span>
             </button>
           )}
@@ -1201,7 +1205,7 @@ export function PosScreen({
             title="Orders waiting at the station or to be handed over"
           >
             <Icon name="tv" className="h-4 w-4" />
-            Orders <b className="tabular-nums">{ordersList.length}</b>
+            Orders <b className="tabular-nums">{Math.max(ordersList[0]?.openTotal ?? 0, ordersList.length)}</b>
           </button>
           {!uiLocked && (
             <button type="button" onClick={() => { setDeviceUiMode("simple"); router.refresh(); }} className={`${chip} hidden text-white/80 lg:inline-flex`} title="Big tiles, one button per step — for touch / new staff (docs/22)">
@@ -1452,6 +1456,8 @@ export function PosScreen({
           onCreditOrder={(o) => void handleCreditOrder(o)}
           onCancelOrder={(o) => void handleCancelOrder(o)}
           onDeliverOrder={(o) => void handleDeliverOrder(o)}
+          onSearchOrders={searchOrders}
+          onSearchParked={searchParked}
         />
       )}
       {custOpen && (

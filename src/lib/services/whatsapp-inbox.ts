@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, ilike, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { getControlDb, getDb, schema as s } from "@/lib/db/client";
 import { AppError } from "@/lib/errors";
 import { can, type Session } from "@/lib/auth/session";
@@ -181,18 +181,31 @@ export async function listChats(session: Session, o: { filter?: InboxFilter; q?:
   const q = o.q?.trim();
   if (q) {
     const digits = q.replace(/\D/g, "");
-    conds.push(or(ilike(c.name, `%${q}%`), ilike(s.contacts.displayName, `%${q}%`), digits.length >= 3 ? sql`${c.waId} like ${`%${digits}%`}` : undefined));
+    const like = `%${q.replace(/[\\%_]/g, (x) => `\\${x}`)}%`; // `%` and `_` typed are literal
+    conds.push(or(ilike(c.name, like), ilike(s.contacts.displayName, like), digits.length >= 3 ? sql`${c.waId} like ${`%${digits}%`}` : undefined));
   }
-  if (o.before) conds.push(lt(c.lastMessageAt, new Date(o.before)));
-  const rows = await db.select({ c, contactName: s.contacts.displayName, first: s.users.firstName, last: s.users.lastName })
+  // Pages go by (last message time, id) at full precision, chats with no message yet last: a cursor of the time
+  // alone (to the millisecond) skipped chats that shared it and never reached the ones without a time.
+  const at = sql`coalesce(${c.lastMessageAt}, '-infinity'::timestamptz)`;
+  const cur = parseChatCursor(o.before);
+  if (cur) conds.push(sql`(${at}, ${c.id}) < (${cur.at}::timestamptz, ${cur.id}::bigint)`);
+  const rows = await db.select({ c, contactName: s.contacts.displayName, first: s.users.firstName, last: s.users.lastName, cursorAt: sql<string>`${at}::text` })
     .from(c).leftJoin(s.contacts, eq(s.contacts.id, c.contactId)).leftJoin(s.users, eq(s.users.id, c.assignedUserId))
-    .where(and(...conds)).orderBy(sql`${c.lastMessageAt} desc nulls last`, desc(c.id)).limit(limit + 1);
+    .where(and(...conds)).orderBy(sql`${at} desc`, desc(c.id)).limit(limit + 1);
   const now = Date.now();
   const out = rows.slice(0, limit).map((r) => ({
     ...r.c, contactName: r.contactName, assignedName: r.first ? `${r.first} ${r.last ?? ""}`.trim() : null,
     windowOpen: Boolean(r.c.lastInboundAt && now - r.c.lastInboundAt.getTime() < WINDOW_MS),
   }));
-  return { rows: out, next: rows.length > limit ? out.at(-1)?.lastMessageAt?.toISOString() ?? null : null };
+  const lastRow = rows[limit - 1];
+  return { rows: out, next: rows.length > limit && lastRow ? `${lastRow.cursorAt}|${lastRow.c.id}` : null };
+}
+
+/** `listChats` cursor: "<timestamptz as Postgres prints it, or -infinity>|<id>". */
+function parseChatCursor(v: string | null | undefined): { at: string; id: number } | null {
+  const m = v?.match(/^(-infinity|\d{4}-\d\d-\d\d[ T][\d:.]+(?:[+-]\d\d(?::?\d\d)?)?)\|(\d+)$/);
+  if (!m) return null;
+  return { at: m[1]!, id: Number(m[2]) };
 }
 
 /** One chat's messages, newest last; `before` pages back. Opening it marks it read. */
@@ -201,7 +214,10 @@ export async function readChat(session: Session, id: number, o: { before?: numbe
   const db = await getDb();
   const limit = Math.min(o.limit ?? 60, 200);
   const m = s.waMessages;
-  const rows = await db.select().from(m).where(and(eq(m.conversationId, conv.id), o.before ? lt(m.id, o.before) : undefined)).orderBy(desc(m.sentAt), desc(m.id)).limit(limit + 1);
+  // older than the message `before` in the order shown (sent time, then id): paging by id alone skipped or repeated a
+  // message that arrived late with an earlier sent time
+  const older = o.before ? sql`(${m.sentAt}, ${m.id}) < (select b.sent_at, b.id from wa_messages b where b.id = ${o.before} and b.conversation_id = ${conv.id})` : undefined;
+  const rows = await db.select().from(m).where(and(eq(m.conversationId, conv.id), older)).orderBy(desc(m.sentAt), desc(m.id)).limit(limit + 1);
   if (conv.unread > 0 && !o.before) {
     await db.update(s.waConversations).set({ unread: 0 }).where(eq(s.waConversations.id, conv.id));
     // blue ticks for the customer; best effort

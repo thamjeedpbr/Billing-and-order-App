@@ -10,7 +10,7 @@ import { fmt } from "@/components/documents/money";
 import { fmtDate } from "@/lib/format";
 import { useTimeZone } from "@/components/phone/CountryContext";
 import { TypeAheadCell } from "@/components/grid/TypeAheadCell";
-import { LedgerTable } from "@/components/contacts/LedgerPanel";
+import { LedgerTable, MoreBar } from "@/components/contacts/LedgerPanel";
 import { StatementExport } from "@/components/contacts/ContactActions";
 import { downloadCsv } from "@/components/contacts/ContactListActions";
 import { partyStatement, searchStatementParties, type PartyStatement, type StatementOption } from "@/lib/services/money";
@@ -161,12 +161,3 @@ export function StatementModal({ onClose, sym = "₹" }: { onClose: () => void; 
 }
 
 /** "Showing 100 of 2,440 · Load 100 more" under a statement that came a page at a time. */
-function MoreBar({ shown, total, busy, onMore, older }: { shown: number; total: number; busy: boolean; onMore: () => void; older?: boolean }) {
-  if (shown >= total) return null;
-  return (
-    <div className="mt-1.5 flex items-center justify-center gap-3 text-[12.5px] text-ink-soft">
-      <span>Showing {shown.toLocaleString("en-IN")} of {total.toLocaleString("en-IN")} entries{older ? ", latest first" : ""}</span>
-      <Button type="button" variant="secondary" disabled={busy} onClick={onMore}>{busy ? "Loading…" : `Load ${Math.min(100, total - shown)} ${older ? "older" : "more"}`}</Button>
-    </div>
-  );
-}

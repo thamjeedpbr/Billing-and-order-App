@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import Decimal from "decimal.js";
 import type { Db } from "@/lib/db/client";
 
@@ -139,6 +139,36 @@ export async function receiveStock(tx: Tx, m: Common & { type: Extract<MoveType,
   await bumpLevel(tx, m, qty);
   await selfCheck(tx, m.businessId, [m]);
   return Number(rows[0]!.id);
+}
+
+/**
+ * Stock IN for many lines at once (product import's opening stock): the same movement, batch and level as
+ * receiveStock, a few statements per call instead of ~6 per line. Only for items with no stock yet at the location
+ * (no level row, nothing sold ahead of the batch) and their own stock; anything else goes through receiveStock one by one.
+ */
+export async function receiveNewStock(tx: Tx, moves: Array<Common & { type: "opening" | "purchase" | "adjustment_in"; qty: string | number; unitCost: string | number }>) {
+  if (!moves.length) return;
+  for (const m of moves) {
+    if (D(m.qty).lte(0)) throw new AppError("Quantity must be positive");
+    if (D(m.unitCost).lt(0)) throw new AppError("Cost cannot be negative");
+  }
+  const vids = [...new Set(moves.map((m) => m.variationId))];
+  const pairs = new Set(moves.map((m) => `${m.variationId}:${m.locationId}`));
+  const busy = await tx.execute<{ v: number }>(sql`select v.id::int as v from variations v where v.id in ${vids} and v.base_variation_id is not null and not v.own_stock
+    union select l.variation_id::int from stock_levels l where l.variation_id in ${vids}`);
+  if (busy.length || pairs.size !== moves.length) {
+    for (const m of moves) await receiveStock(tx, m);
+    return;
+  }
+  const vals = (f: (m: (typeof moves)[number]) => SQL) => sql.join(moves.map(f), sql`, `);
+  await tx.execute(sql`insert into stock_movements (business_id, location_id, variation_id, product_id, type, quantity, unit_cost, document_id, document_line_id, moved_at, created_by)
+    values ${vals((m) => sql`(${m.businessId}, ${m.locationId}, ${m.variationId}, ${m.productId}, ${m.type}, ${s4(D(m.qty))}, ${s4(D(m.unitCost))}, ${m.documentId}, ${m.documentLineId}, ${ts(m.movedAt)}, ${m.createdBy})`)}`);
+  await tx.execute(sql`insert into stock_layers (business_id, location_id, variation_id, product_id, source_line_id, source_document_id, received_at, unit_cost, qty_in, qty_remaining)
+    values ${vals((m) => sql`(${m.businessId}, ${m.locationId}, ${m.variationId}, ${m.productId}, ${m.documentLineId}, ${m.documentId}, ${ts(m.movedAt)}, ${s4(D(m.unitCost))}, ${s4(D(m.qty))}, ${s4(D(m.qty))})`)}`);
+  await tx.execute(sql`insert into stock_levels (variation_id, location_id, product_id, qty_on_hand, updated_at)
+    values ${vals((m) => sql`(${m.variationId}, ${m.locationId}, ${m.productId}, ${s4(D(m.qty))}, now())`)}
+    on conflict (variation_id, location_id) do update set qty_on_hand = stock_levels.qty_on_hand + excluded.qty_on_hand, updated_at = now()`);
+  await selfCheck(tx, moves[0]!.businessId, moves);
 }
 
 /**

@@ -3,7 +3,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import type { ReportDef, ReportFilters, ReportResult, Row } from "@/lib/reports/types";
-import { window, localDay, locScope, pick, optionRows, n2 } from "@/lib/reports/sql";
+import { window, localDay, locScope, pick, optionRows, n2, capRows } from "@/lib/reports/sql";
 
 /**
  * Kitchen & order reports (modules/reports.md §Kitchen, modules/kitchen-orders.md). Every send creates a
@@ -65,12 +65,11 @@ async function kitchenPerformance(session: Session, f: ReportFilters): Promise<R
   const db = await getDb();
   const g = pick(f.params.groupBy, GROUP_KEYS, "station");
   const G = groupExprs(g, f);
-  const rows = await db.execute<Row>(sql`
+  const { rows, truncated, whole } = await capRows(f, sql`
     select ${G.key}::text as gkey, ${G.name} as name, ${G.href} as _href, ${MEASURES}
     ${LINE_JOINS}
     where ${lineWhere(session, f)}
-    group by 1, 2, 3 order by ${g === "hour" ? sql`min(${G.key})` : g === "day" ? sql`gkey desc` : sql`lines desc`} limit ${MAX + 1}`);
-  const truncated = rows.length > MAX; if (truncated) rows.length = MAX;
+    group by 1, 2, 3 order by ${g === "hour" ? sql`min(${G.key})` : g === "day" ? sql`gkey desc` : sql`lines desc`}`, MAX, ["tickets", "lines", "late", "voided"]);
   const [k] = await db.execute<Row>(sql`select ${MEASURES} ${LINE_JOINS} where ${lineWhere(session, f)}`);
   const lines = Number(k?.lines ?? 0), late = Number(k?.late ?? 0);
   return {
@@ -81,7 +80,7 @@ async function kitchenPerformance(session: Session, f: ReportFilters): Promise<R
       { key: "avg_start", label: "Avg min to start", kind: "qty", noTotal: true },
       { key: "late", label: "Late lines", kind: "int" }, { key: "voided", label: "Voided", kind: "int" },
     ],
-    rows, truncated,
+    rows, truncated, whole,
     kpis: [
       { label: "Tickets", value: String(k?.tickets ?? 0), kind: "int" },
       { label: "Lines", value: String(lines), kind: "int" },

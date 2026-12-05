@@ -488,7 +488,25 @@ export const deliverOrder = action({
 /** Item count + "Name (qty), …" for an order in one pass over its lines. */
 const ITEMS = sql<{ n: number; s: string | null }>`(select json_build_object('n', count(*), 's', string_agg(concat(coalesce(nullif(dl.description, ''), p.name || case when v.name <> 'DEFAULT' then ' - ' || v.name else '' end), ' (', dl.quantity, ')'), ', ' order by dl.line_no)) from document_lines dl join products p on p.id = dl.product_id join variations v on v.id = dl.variation_id where dl.document_id = ${s.documents.id})`;
 
-export async function pendingOrders(session: Session, locationId: number) {
+/** Open orders the POS panel loads at once; past it the panel says how many it left out (`openTotal`). */
+const POS_ORDERS_CAP = 100;
+
+/** What the POS orders search matches on the server, past the loaded ones: bill / token no., customer name or mobile
+ *  (digits, spaces or not), item names. `%` and `_` are literal. */
+function orderMatch(q: string) {
+  const t = q.trim().slice(0, 60);
+  if (!t) return undefined;
+  const like = `%${t.replace(/[\\%_]/g, (x) => `\\${x}`)}%`;
+  const d = t.replace(/\D/g, "");
+  return or(
+    ilike(s.documents.docNo, like), ilike(s.documents.tokenNo, like), ilike(s.contacts.displayName, like), ilike(s.contacts.mobile, like),
+    d.length >= 3 ? sql`regexp_replace(coalesce(${s.contacts.mobile}, ''), '\\D', '', 'g') like ${`%${d}%`}` : undefined,
+    sql`exists (select 1 from document_lines dl join products p on p.id = dl.product_id
+      where dl.document_id = ${s.documents.id} and (p.name ilike ${like} or dl.description ilike ${like}))`,
+  );
+}
+
+export async function pendingOrders(session: Session, locationId: number, q?: string) {
   assertServerSession(session);
   const db = await getDb();
   const rows = await db.select({
@@ -511,6 +529,8 @@ export async function pendingOrders(session: Session, locationId: number) {
     createdAt: s.documents.createdAt,
     items: ITEMS,
     online: sql<boolean>`${ONLINE}`, // placed on the shop front (docs/27)
+    // every open order at the location, not only the ones loaded (a window count runs before the limit)
+    openTotal: sql<number>`(count(*) over ())::int`,
     // An open item at a station that has no screen (printer only): the counter must type the weight from the slip.
     noScreen: sql<boolean>`exists (select 1 from kitchen_tickets kt join kitchen_stations ks on ks.id = kt.station_id
       where kt.document_id = ${s.documents.id} and kt.status in ('sent', 'preparing') and not ks.has_display)`,
@@ -522,7 +542,8 @@ export async function pendingOrders(session: Session, locationId: number) {
     eq(s.documents.locationId, locationId),
     KITCHEN_OR_ORDER,
     sql`(${DELIVERED}) is not true`,
-    sql`${s.documents.status} not in ('cancelled', 'draft')`
+    sql`${s.documents.status} not in ('cancelled', 'draft')`,
+    q ? orderMatch(q) : undefined
   ))
   .orderBy(
     sql`case when ${s.documents.status} = 'ready' or ${s.documents.kitchenStatus} = 'ready' then 0
@@ -531,14 +552,14 @@ export async function pendingOrders(session: Session, locationId: number) {
     asc(s.documents.promisedAt),
     desc(s.documents.id)
   )
-  .limit(50);
+  .limit(POS_ORDERS_CAP);
   return rows.map(({ items, ...r }) => ({ ...r, lines: Number(items?.n ?? 0), itemsSummary: items?.s ?? null }));
 }
 
-export async function getPendingOrdersAction(locationId: number) {
+export async function getPendingOrdersAction(locationId: number, q?: string) {
   const session = await requirePermission("pos.access");
   if (!can(session, "location.access_all") && !session.locationIds.includes(Number(locationId))) return [];
-  return pendingOrders(session, Number(locationId));
+  return pendingOrders(session, Number(locationId), typeof q === "string" ? q : undefined);
 }
 
 export async function listKitchenStations(session: Session, locationId: number) {

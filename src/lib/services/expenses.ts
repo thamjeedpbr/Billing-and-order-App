@@ -1,6 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { and, desc, eq, ilike, inArray, isNull, or, sql, gte, lte } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
@@ -183,8 +183,11 @@ export async function listExpenses(session: Session, q: { search?: string; categ
   if (q.status === "due") conds.push(and(sql`${s.documents.paymentStatus} <> 'paid'`, eq(s.documents.status, "final"))!);
   else if (q.status === "paid") conds.push(and(eq(s.documents.paymentStatus, "paid"), eq(s.documents.status, "final"))!);
   else if (q.status === "cancelled") conds.push(eq(s.documents.status, "cancelled"));
-  if (q.from) conds.push(gte(s.documents.docDate, new Date(q.from)));
-  if (q.to) conds.push(lte(s.documents.docDate, new Date(q.to + "T23:59:59")));
+  // From / To are local calendar days on the business clock (docs/06 §18), not UTC days
+  const day = sql`(${s.documents.docDate} at time zone ${session.business!.timeZone ?? "Asia/Kolkata"})::date`;
+  const DAY = /^\d{4}-\d{2}-\d{2}$/;
+  if (q.from && DAY.test(q.from)) conds.push(sql`${day} >= ${q.from}::date`);
+  if (q.to && DAY.test(q.to)) conds.push(sql`${day} <= ${q.to}::date`);
   if (q.search) conds.push(or(ilike(s.documents.docNo, `%${q.search}%`), ilike(s.documents.referenceNo, `%${q.search}%`), ilike(s.documents.notes, `%${q.search}%`), ilike(s.expenseCategories.name, `%${q.search}%`), sql`exists (select 1 from contacts sc where sc.id = ${s.documents.contactId} and sc.display_name ilike ${`%${q.search}%`})`)!);
   const where = and(...conds);
   const rows = await db.select({ d: s.documents, category: s.expenseCategories.name, location: s.locations.name, contact: s.contacts.displayName, contactMobile: s.contacts.mobile, by: s.users.firstName, forUser: sql<string | null>`(select first_name || coalesce(' ' || last_name, '') from users u where u.id = ${s.documents.expenseForUserId})`, contactKind: s.contacts.kind })

@@ -186,11 +186,12 @@ export function storeOpenApi(base: string) {
       "/me/statement": {
         get: {
           operationId: "getStatement", summary: "The customer's statement for a period: opening, bills, returns, payments, running balance, closing",
-          description: "The same figures as the shop's own statement. Without `from` / `to`: from the 1st of the month two months back to today (the store's time zone).",
+          description: "The same figures as the shop's own statement. Without `from` / `to`: from the 1st of the month two months back to today (the store's time zone). 100 entries a page: page 1 is the latest 100, page 2 the 100 before them…; within a page the rows run oldest first with the balance after each. `opening`, `closing`, `billed` and `paid` are always the whole period's.",
           security: signedIn,
           parameters: [
             { name: "from", in: "query", schema: { type: "string", format: "date" } },
             { name: "to", in: "query", schema: { type: "string", format: "date" } },
+            { ...pageParam, description: "1 = the latest 100 entries; higher pages go back in time" },
           ],
           responses: ok("Statement", "The statement"),
         },
@@ -515,9 +516,12 @@ export function storeOpenApi(base: string) {
           } } },
           page: { type: "integer" }, hasMore: { type: "boolean" },
         } },
-        Statement: { type: "object", required: ["from", "to", "opening", "closing", "rows"], properties: {
+        Statement: { type: "object", required: ["from", "to", "opening", "closing", "billed", "paid", "page", "pageSize", "total", "hasMore", "rows"], properties: {
           from: { type: "string", format: "date" }, to: { type: "string", format: "date" },
           opening: { type: "string", description: "Balance before `from`: positive = the customer owes the shop" }, closing: { type: "string" },
+          billed: { type: "string", description: "Bills in the period, all pages" }, paid: { type: "string", description: "Payments and returns in the period, all pages" },
+          page: { type: "integer" }, pageSize: { type: "integer" }, total: { type: "integer", description: "Entries in the period" },
+          hasMore: { type: "boolean", description: "Older entries are on the next page" },
           rows: { type: "array", items: { type: "object", required: ["at", "kind", "balance"], properties: {
             at: { type: "string", format: "date-time" }, kind: { type: "string", enum: ["bill", "return", "payment", "refund", "adjustment"] },
             ref: nullable({ type: "string" }), method: nullable({ type: "string" }), billed: nullable(money), paid: nullable(money), balance: { type: "string" },
