@@ -24,6 +24,8 @@ export const MODULE_REGISTRY = [
   { key: "scales", label: "Weighing scales (label scales)", desc: "Fresh items on the label scales: scale codes, export file, send prices to the scales over the network" },
   { key: "delivery", label: "Delivery", desc: "Delivery orders, zones, riders, COD" },
   { key: "manufacturing", label: "Manufacturing", desc: "Recipes / BOM, production orders" },
+  // modules/production-planning.md — plans what to make, works out raw materials, buys and makes the shortages
+  { key: "mfg_planning", label: "Production planning", desc: "Plan what to make, work out raw materials, buy and make the shortages", requires: ["manufacturing"] },
   { key: "lanes", label: "Lanes (van sales)", desc: "Routes, trips, field collection" },
   // split off lanes: its permission keys stay `lanes.reports.*` (PERMISSION_SUBMODULES below maps them here)
   { key: "lane_reports", label: "Lane reports", desc: "Sales, collections and stops per lane and rep", requires: ["lanes"] },

@@ -1,10 +1,11 @@
-import { pgTable, text, boolean, integer, numeric, uniqueIndex, index } from "drizzle-orm/pg-core";
+import { pgTable, text, boolean, integer, numeric, uniqueIndex, index, date, jsonb, timestamp, primaryKey } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { id, fk, timestamps, softDelete, money, qty, pct } from "./_shared";
-import { businesses } from "./tenant";
+import { businesses, locations } from "./tenant";
 import { users } from "./auth";
 import { products, variations } from "./products";
 import { units } from "./master";
+import { documents, documentLines } from "./documents";
 
 const notDeleted = sql`deleted_at is null`;
 
@@ -68,3 +69,59 @@ export const recipeIngredients = pgTable("recipe_ingredients", {
   index("recipe_ingredients_variation_idx").on(t.variationId),
   index("recipe_ingredients_recipe_idx").on(t.recipeId),
 ]);
+
+// ---------- modules/production-planning.md — optional module `mfg_planning` (needs manufacturing) ----------
+// A plan moves no stock and no money: it works out what to make and what that needs, then creates draft purchases
+// and draft productions (linked in production_plan_links). What an open plan "holds" is computed, never stored.
+export const productionPlans = pgTable("production_plans", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  locationId: fk("location_id").notNull().references(() => locations.id),
+  planNo: text("plan_no").notNull(),
+  planDate: date("plan_date").notNull(),
+  dueDate: date("due_date"),
+  status: text("status").notNull().default("draft"),               // draft | approved | in_production | done | cancelled
+  wholeBatches: boolean("whole_batches").notNull().default(false),
+  makeSemiFinished: boolean("make_semi_finished").notNull().default(true),
+  notes: text("notes"),
+  /** planning-calc output frozen on Approve (steps + materials) — later recipe edits don't change an approved plan */
+  snapshot: jsonb("snapshot").$type<Record<string, unknown>>(),
+  approvedBy: fk("approved_by").references(() => users.id),
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
+  closedAt: timestamp("closed_at", { withTimezone: true }),
+  createdBy: fk("created_by").references(() => users.id),
+  ...timestamps,
+  ...softDelete,
+}, (t) => [
+  uniqueIndex("production_plans_no_uq").on(t.businessId, t.planNo),
+  index("production_plans_list_idx").on(t.businessId, t.status, t.planDate),
+  index("production_plans_open_idx").on(t.businessId, t.locationId).where(sql`status in ('approved', 'in_production') and deleted_at is null`),
+]);
+
+export const productionPlanTargets = pgTable("production_plan_targets", {
+  id: id(),
+  planId: fk("plan_id").notNull().references(() => productionPlans.id, { onDelete: "cascade" }),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  productId: fk("product_id").notNull().references(() => products.id),
+  variationId: fk("variation_id").notNull().references(() => variations.id),
+  recipeId: fk("recipe_id").references(() => recipes.id),
+  quantity: numeric("quantity", qty).notNull(),                     // in the product's base unit
+  dueDate: date("due_date"),
+  source: text("source").notNull().default("manual"),             // manual | sales_order | low_stock | forecast | what_can_i_make
+  sortOrder: integer("sort_order").notNull().default(0),
+}, (t) => [index("production_plan_targets_plan_idx").on(t.planId)]);
+
+/** target ← the sales-order lines it covers */
+export const productionPlanTargetLinks = pgTable("production_plan_target_links", {
+  targetId: fk("target_id").notNull().references(() => productionPlanTargets.id, { onDelete: "cascade" }),
+  documentLineId: fk("document_line_id").notNull().references(() => documentLines.id, { onDelete: "cascade" }),
+  quantity: numeric("quantity", qty).notNull(),
+}, (t) => [primaryKey({ columns: [t.targetId, t.documentLineId] })]);
+
+/** the purchases and productions a plan made (Buy shortages / Make) */
+export const productionPlanLinks = pgTable("production_plan_links", {
+  planId: fk("plan_id").notNull().references(() => productionPlans.id, { onDelete: "cascade" }),
+  documentId: fk("document_id").notNull().references(() => documents.id, { onDelete: "cascade" }),
+  kind: text("kind").notNull(),                                     // production | purchase
+  stepKey: text("step_key"),                                        // productions: which step of the plan
+}, (t) => [primaryKey({ columns: [t.planId, t.documentId] }), index("production_plan_links_doc_idx").on(t.documentId)]);

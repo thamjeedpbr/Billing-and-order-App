@@ -6,6 +6,8 @@ import { Badge, Card, LinkButton, RecordHeader } from "@/components/ui";
 import { ProductionActions } from "@/components/manufacturing/ProductionActions";
 import { fmt } from "@/components/documents/money";
 import { fmtDate, fmtDateTime, num2, qty } from "@/lib/format";
+import { productionPlan } from "@/lib/services/plan-variance";
+import { StepVariance } from "@/components/manufacturing/planning/StepVariance";
 
 const TONE: Record<string, "neutral" | "green" | "amber" | "red" | "blue"> = { final: "green", draft: "neutral", cancelled: "red" };
 
@@ -14,6 +16,7 @@ export default async function ProductionView({ params }: { params: Promise<{ id:
   const { id } = await params;
   const d = await getProduction(Number(id), session);
   if (!d) notFound();
+  const plan = await productionPlan(session, d.id);
   const sym = session.business!.currencySymbol; const showCost = can(session, "manufacturing.recipe.view_cost");
   const meta = d.meta as { recipeId?: number | null; recipeName?: string | null; batchMultiplier?: number; productionCost?: number; productionCostType?: string };
   const ingCost = d.ingredients.reduce((a, l) => a + Number(l.lineTotal ?? 0), 0);
@@ -29,6 +32,11 @@ export default async function ProductionView({ params }: { params: Promise<{ id:
         </>} />
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="flex min-w-0 flex-col gap-3">
+          {plan?.step && <div>
+            <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-soft">Plan vs actual{plan.step.productions.length > 1 && " — every production of this step together"}</div>
+            <StepVariance s={plan.step} sym={sym} title={<span>From plan <Link href={`/manufacturing/plans/${plan.planId}`} className="font-semibold text-brand hover:underline">{plan.planNo}</Link> · <b>{plan.step.kind === "semi" ? "make" : ""} {qty(Number(plan.step.planned.qty))} {plan.step.unit} {plan.step.name}</b></span>} />
+            {d.status === "draft" && <p className="mt-1 text-[11.5px] text-ink-soft">Change what really happened in Edit — the material used, wasted output, the production cost — then finalise. The plan keeps what it planned; this table shows the difference.</p>}
+          </div>}
           <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
             <div className="border-b border-line-soft bg-zebra px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-soft">Outputs</div>
             <table className="dt">
@@ -67,6 +75,7 @@ export default async function ProductionView({ params }: { params: Promise<{ id:
             <dt className="font-semibold">Total</dt><dd className="text-right font-semibold tabular-nums">{d.status !== "draft" ? fmt(d.grandTotal, sym) : "—"}</dd>
           </dl>{d.status === "draft" && <p className="mt-1 text-[11.5px] text-ink-soft">Costs are computed when the batch is finalised.</p>}</Card>}
           <Card><h2>Details</h2><dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12.5px]">
+            {plan && <><dt className="text-ink-soft">Plan</dt><dd><Link href={`/manufacturing/plans/${plan.planId}`} className="text-brand hover:underline">{plan.planNo}</Link></dd></>}
             <dt className="text-ink-soft">By</dt><dd>{d.createdByName}</dd><dt className="text-ink-soft">Created</dt><dd>{fmtDateTime(d.createdAt)}</dd>
             {d.finalisedAt && <><dt className="text-ink-soft">Finalised</dt><dd>{fmtDateTime(d.finalisedAt)}</dd></>}
             {d.cancelledAt && <><dt className="text-ink-soft">Cancelled</dt><dd>{fmtDateTime(d.cancelledAt)}{d.cancelledReason && ` — ${d.cancelledReason}`}</dd></>}
