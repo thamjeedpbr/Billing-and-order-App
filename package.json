@@ -26,7 +26,6 @@
     "gl:probe": "tsx --tsconfig tsconfig.probe.json scripts/gl-probe.ts",
     "cf:build": "opennextjs-cloudflare build",
     "cf:preview": "opennextjs-cloudflare preview",
-    "cf:deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
     "cf:typegen": "wrangler types",
     "cron:deploy": "wrangler deploy --config workers/cron/wrangler.jsonc",
     "cron:tail": "wrangler tail --config workers/cron/wrangler.jsonc",
