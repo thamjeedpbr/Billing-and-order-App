@@ -48,7 +48,7 @@ const SOURCES: Record<LookupSource, Def> = {
       select ${STOCK_SOURCE_COLS} from ${STOCK_SOURCE_FROM}
       where v.business_id = ${session.business!.id} and v.deleted_at is null and p.deleted_at is null and p.manage_stock and p.stock_from_variation_id is null
         ${p.exceptProductId ? sql`and p.id <> ${Number(p.exceptProductId)}` : sql``}
-        ${q ? sql`and (p.name ilike ${like(q)} or p.sku ilike ${like(q)} or v.sku ilike ${like(q)} or v.name ilike ${like(q)})` : sql``}
+        ${q ? sql`and (p.name ilike ${like(q)} or p.name_ar ilike ${like(q)} or p.sku ilike ${like(q)} or v.sku ilike ${like(q)} or v.name ilike ${like(q)})` : sql``}
       order by p.name, v.id limit ${limit} offset ${offset}`,
     byId: (session, id) => sql`select ${STOCK_SOURCE_COLS} from ${STOCK_SOURCE_FROM} where v.business_id = ${session.business!.id} and v.id = ${id}`,
   },

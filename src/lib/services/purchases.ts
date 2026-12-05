@@ -388,7 +388,7 @@ export async function searchVariations(session: Session, q: string, limit = 15) 
   assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const term = `%${q.trim()}%`;
-  return variationPickQuery(db, bid, q.trim() ? or(ilike(s.products.name, term), sql`(${s.variations.name} <> 'DEFAULT' and ${s.variations.name} ilike ${term})`, ilike(s.variations.sku, term), eq(s.variations.barcode, q.trim())) : undefined)
+  return variationPickQuery(db, bid, q.trim() ? or(ilike(s.products.name, term), ilike(s.products.nameAr, term), sql`(${s.variations.name} <> 'DEFAULT' and ${s.variations.name} ilike ${term})`, ilike(s.variations.sku, term), eq(s.variations.barcode, q.trim())) : undefined)
     // a scan lands on its item first: the exact barcode, then the exact SKU (any letter case), then by name
     .orderBy(sql`case when ${s.variations.barcode} = ${q.trim()} then 0 when lower(${s.variations.sku}) = lower(${q.trim()}) then 1 else 2 end`, s.products.name, sql`${s.variations.baseVariationId} is not null`, s.variations.id).limit(limit);
 }

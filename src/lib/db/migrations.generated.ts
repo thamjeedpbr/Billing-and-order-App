@@ -1689,6 +1689,14 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "CREATE INDEX \"hub_devices_seen_idx\" ON \"hub_devices\" USING btree (\"business_id\",\"last_seen_at\");",
    "CREATE INDEX \"hub_metrics_at_idx\" ON \"hub_metrics\" USING btree (\"business_id\",\"at\");"
   ]
+ },
+ {
+  "tag": "0087_product_name_ar",
+  "when": 1796474038024,
+  "hash": "4f640529e1bd6e77a74999037a9b6212b4d650625c61d32c2de74f3e962ba21f",
+  "statements": [
+   "ALTER TABLE \"products\" ADD COLUMN \"name_ar\" text;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

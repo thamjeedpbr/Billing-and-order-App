@@ -264,6 +264,7 @@ function ItemCell({ r, serial }: { r: PrintDoc["lines"][number]; serial: boolean
   return (
     <>
       <div className="font-medium">{r.name}</div>
+      {r.nameAr && <div className="font-medium" dir="rtl" lang="ar">{r.nameAr}</div>}
       {r.note && <div className="muted whitespace-pre-wrap text-[0.9em]">{r.note}</div>}
       {r.usedNote && <div className="muted text-[0.9em]">{r.usedNote}</div>}
       {serial && r.serials && <div className="muted break-all font-mono text-[0.9em]">{r.serials}</div>}

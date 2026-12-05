@@ -218,7 +218,7 @@ export async function searchLabelVariations(session: Session, q: string) {
   const t = q.trim();
   if (t.length < 1) return [];
   const like = `%${t}%`;
-  const found = await rows(session, sql`(p.name ilike ${like} or v.sku ilike ${like} or v.barcode = ${t} or (v.name <> 'DEFAULT' and v.name ilike ${like}))`, 60);
+  const found = await rows(session, sql`(p.name ilike ${like} or p.name_ar ilike ${like} or v.sku ilike ${like} or v.barcode = ${t} or (v.name <> 'DEFAULT' and v.name ilike ${like}))`, 60);
   const rank = (r: LabelRow) => (r.hasBarcode && r.code === t ? 0 : (r.sku ?? "").toLowerCase() === t.toLowerCase() ? 1 : 2);
   return found.map((r, i) => ({ r, i })).sort((a, b) => rank(a.r) - rank(b.r) || a.i - b.i).map((x) => x.r).slice(0, 20);
 }

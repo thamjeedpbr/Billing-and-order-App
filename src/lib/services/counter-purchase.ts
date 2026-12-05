@@ -57,7 +57,7 @@ export async function counterPurchaseItems(q: string, supplierId?: number | null
   const lastPrice = new Map(hist.map((h) => [h.variationId, h.price]));
   const order = new Map(hist.map((h, i) => [h.variationId, i]));
 
-  const match = has ? or(ilike(s.products.name, term), sql`(${s.variations.name} <> 'DEFAULT' and ${s.variations.name} ilike ${term})`, ilike(s.variations.sku, term), eq(s.variations.barcode, q.trim())) : undefined;
+  const match = has ? or(ilike(s.products.name, term), ilike(s.products.nameAr, term), sql`(${s.variations.name} <> 'DEFAULT' and ${s.variations.name} ilike ${term})`, ilike(s.variations.sku, term), eq(s.variations.barcode, q.trim())) : undefined;
   const cat = opts.categoryId ? sql`(${s.products.categoryId} = ${opts.categoryId} or ${s.products.categoryId} in (select id from categories where parent_id = ${opts.categoryId} and business_id = ${bid}))` : undefined;
   const locationId = opts.locationId && (can(session, "location.access_all") || session.locationIds.includes(opts.locationId)) ? opts.locationId : null;
   const stock = locationId ? sql<string | null>`(select sl.qty_on_hand::text from stock_levels sl where sl.variation_id = ${s.variations.id} and sl.location_id = ${locationId})` : sql<string | null>`null`;

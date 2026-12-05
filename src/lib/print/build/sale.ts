@@ -15,7 +15,7 @@ import { einvoiceMetaOf } from "@/lib/services/einvoice";
 import { businessCountry } from "@/lib/countries";
 import { showPhone } from "@/lib/phone-core";
 import { serialNote } from "@/lib/serials";
-import { taxWords } from "@/lib/tax-system";
+import { ARABIC_COUNTRIES, taxWords } from "@/lib/tax-system";
 import { displayTimeZone } from "@/lib/format";
 import { zatcaTlv } from "@/lib/zatca";
 import { validSaudiVat } from "@/lib/zatca/qr";
@@ -120,6 +120,7 @@ export async function toPrintDoc(session: Session, sale: Printable, as: PrintAs)
     return {
       id: l.id,
       name: `${r.productName}${r.variationName !== "DEFAULT" ? ` - ${r.variationName}` : ""}`,
+      nameAr: ARABIC_COUNTRIES.has(tw.country) ? r.productNameAr ?? null : null,
       // purchases: the batch, and what has arrived of what was ordered
       note: [l.note, l.lotNumber && `Batch ${l.lotNumber}`, as.kind === "goods_received" && l.quantityReceived != null && !D(l.quantityReceived).eq(qty) && `Received ${D(l.quantityReceived).toString()} of ${qty.toString()}`].filter(Boolean).join("\n") || null,
       sku: r.sku, hsn: r.hsn,

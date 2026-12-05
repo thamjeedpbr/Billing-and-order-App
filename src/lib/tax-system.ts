@@ -38,6 +38,9 @@ export type VatPreset = {
   /** Seed reverse-charge purchase categories (imported goods / services, the buyer accounts for the VAT) — the UAE's VAT 201 boxes 3, 6 and 10. */
   reverseCharge?: boolean;
 };
+/** Countries whose bills are read in Arabic: products get an Arabic name (form, import), printed under the name. */
+export const ARABIC_COUNTRIES = new Set(["SA", "AE", "BH", "OM", "QA", "KW", "EG", "JO", "LB", "IQ", "YE", "SY", "LY", "TN", "DZ", "MA", "SD", "PS"]);
+
 export const VAT_PRESETS: Record<string, VatPreset> = {
   AE: { tax: "VAT", standard: 5, numberLabel: "TRN", invoiceTitle: "Tax Invoice", returnName: "VAT 201", reverseCharge: true },
   SA: { tax: "VAT", standard: 15, numberLabel: "VAT no.", invoiceTitle: "Tax Invoice · فاتورة ضريبية", returnName: "VAT return", zatca: true },

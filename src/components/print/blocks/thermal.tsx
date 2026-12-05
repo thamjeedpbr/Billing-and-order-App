@@ -61,6 +61,7 @@ export function ThermalLines({ doc, s }: { doc: PrintDoc; s: TemplateSettings })
           {cols.map((k) => k === "item" ? (
             <td key={k} style={w.item ? undefined : { width: "44%" }}>
               {r.name}
+              {r.nameAr && <div dir="rtl" lang="ar">{r.nameAr}</div>}
               {s.columns.hsn && doc.tax.india && r.hsn && <div style={small}>HSN {r.hsn} · {r.taxRate}%</div>}
               {r.note && <div style={{ ...small, whiteSpace: "pre-wrap" }}>{r.note}</div>}
               {r.usedNote && <div style={small}>{r.usedNote}</div>}

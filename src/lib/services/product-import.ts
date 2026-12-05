@@ -46,7 +46,7 @@ export type RowCheck = {
   data?: Resolved;
 };
 type Resolved = {
-  name: string; sku: string | null; barcode: string | null; unitId: number | null; categoryId: number | null; categoryNew: string | null; brandId: number | null; brandNew: string | null;
+  name: string; nameAr: string | null; sku: string | null; barcode: string | null; unitId: number | null; categoryId: number | null; categoryNew: string | null; brandId: number | null; brandNew: string | null;
   taxCategoryId: number | null; taxSet: boolean; hsn: string | null; purchase: string | null; selling: string | null; alertQty: string | null; manageStock: boolean | null; openingQty: string | null; description: string | null;
   updateVariationId: number | null; updateProductId: number | null;
 };
@@ -93,6 +93,8 @@ export function checkImportRows(rows: ProductImportRow[], L: Lookups, opts: Impo
     const update = !!existing && opts.updateExisting;
     if (!name && !update) errors.push("Name is missing");
     if (name.length > 200) errors.push("Name is longer than 200 characters");
+    const nameAr = (r.name_ar ?? "").trim();
+    if (nameAr.length > 200) errors.push("Name in Arabic is longer than 200 characters");
     if (sku) {
       const dup = seenSku.get(key(sku)); if (dup) errors.push(`SKU ${sku} is also on row ${dup}`); else seenSku.set(key(sku), row);
       if (existing && !opts.updateExisting) errors.push(`SKU ${sku} is already used by another product (tick "update existing by SKU" to update it)`);
@@ -127,7 +129,7 @@ export function checkImportRows(rows: ProductImportRow[], L: Lookups, opts: Impo
     return {
       row, name: name || (existing ? `(SKU ${sku})` : ""), sku, action, errors, warnings,
       data: errors.length ? undefined : {
-        name, sku: sku || null, barcode: barcode || null, unitId, categoryId, categoryNew, brandId, brandNew, taxCategoryId, taxSet, hsn: blank(r.hsn) ? null : r.hsn!.trim(),
+        name, nameAr: nameAr || null, sku: sku || null, barcode: barcode || null, unitId, categoryId, categoryNew, brandId, brandNew, taxCategoryId, taxSet, hsn: blank(r.hsn) ? null : r.hsn!.trim(),
         purchase, selling, alertQty, manageStock, openingQty: update ? null : openingQty, description: blank(r.description) ? null : r.description!.trim(),
         updateVariationId: update ? existing!.variationId : null, updateProductId: update ? existing!.productId : null,
       },
@@ -219,7 +221,7 @@ export async function importProducts(tx: Tx, session: Session, rows: ProductImpo
       if (!sku) { do { sku = `${prefix}${String(++seq).padStart(5, "0")}`; } while ((await tx.execute(sql`select 1 from variations where business_id = ${bid} and sku = ${sku} and deleted_at is null`)).length); }
       const rate = await nominalRate(tx, bid, d.taxCategoryId, rateCache);
       const [p] = await tx.insert(s.products).values({
-        businessId: bid, name: d.name, type: "single", sku, unitId: d.unitId!, categoryId: d.categoryId, brandId: d.brandId, taxCategoryId: d.taxCategoryId, hsnCode: d.hsn,
+        businessId: bid, name: d.name, nameAr: d.nameAr, type: "single", sku, unitId: d.unitId!, categoryId: d.categoryId, brandId: d.brandId, taxCategoryId: d.taxCategoryId, hsnCode: d.hsn,
         manageStock: d.manageStock ?? true, alertQuantity: d.alertQty, description: d.description, createdBy: session.user.id,
       }).returning({ id: s.products.id });
       const [v] = await tx.insert(s.variations).values({ businessId: bid, productId: p!.id, name: "DEFAULT", sku, barcode: d.barcode, ...prices(d.purchase ?? "0", d.selling ?? "0", rate) }).returning({ id: s.variations.id });
@@ -229,6 +231,7 @@ export async function importProducts(tx: Tx, session: Session, rows: ProductImpo
       const pid = d.updateProductId!, vid = d.updateVariationId!;
       const set: Partial<typeof s.products.$inferInsert> = { updatedAt: new Date() };
       if (d.name) set.name = d.name;
+      if (d.nameAr) set.nameAr = d.nameAr;
       if (d.unitId) set.unitId = d.unitId;
       if (d.categoryId) set.categoryId = d.categoryId;
       if (d.brandId) set.brandId = d.brandId;

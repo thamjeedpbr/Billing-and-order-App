@@ -38,7 +38,7 @@ export default async function ProductDetail({ params }: { params: Promise<{ id: 
   const canEdit = can(session, "product.update"), canHistory = !!stockVar && can(session, "stock.history"), canLabel = can(session, "product.print_labels");
   return (
     <div>
-      <RecordHeader backHref="/products" title={p.name} code={p.sku ?? undefined} meta={<>{opts.units.find((u) => u.id === p.unitId)?.shortName ?? ""}{p.type === "variable" ? " · variable" : ""}</>}
+      <RecordHeader backHref="/products" title={p.name} code={p.sku ?? undefined} meta={<>{p.nameAr && <span dir="rtl" lang="ar">{p.nameAr} · </span>}{opts.units.find((u) => u.id === p.unitId)?.shortName ?? ""}{p.type === "variable" ? " · variable" : ""}</>}
         pills={<>{p.requiresProcessing && <Badge tone="amber">{p.processingType}</Badge>}{p.soldByWeight && <Badge tone="blue">by weight</Badge>}{p.isActive ? <Badge tone="green">active</Badge> : <Badge tone="red">inactive</Badge>}</>}
         actions={<>{canEdit && <Keyed k="E" label="edit"><LinkButton href={`/products/${p.id}/edit`} variant="primary" hotkey="F2" data-hotkey="new">Edit</LinkButton></Keyed>}{canHistory && <Keyed k="H" label="stock history"><LinkButton variant="ghost" href={`/inventory/history?variation=${stockVar}`}>Stock history</LinkButton></Keyed>}{canLabel && <Keyed k="L" label="print a label"><LinkButton variant="ghost" href={`/products/labels?p=${p.id}`}>Print label</LinkButton></Keyed>}</>} />
       <KeyLine keys={[canEdit && ["E", "edit"], canHistory && ["H", "stock history"], canLabel && ["L", "label"], ["Esc", "back to the list"]]} />

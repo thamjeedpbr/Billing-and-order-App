@@ -155,7 +155,7 @@ export function useCart({
     const t = q.trim().toLowerCase();
     const shown = catalog.items.filter(
       // a search looks through everything, not just the Featured tab
-      (i) => (cat == null || (cat === "featured" ? !!t || i.isFeatured : i.categoryId === cat)) && (!t || itemName(i.name, i.variation).toLowerCase().includes(t) || i.sku.toLowerCase().includes(t) || i.barcode === q.trim())
+      (i) => (cat == null || (cat === "featured" ? !!t || i.isFeatured : i.categoryId === cat)) && (!t || itemName(i.name, i.variation).toLowerCase().includes(t) || !!i.nameAr?.toLowerCase().includes(t) || i.sku.toLowerCase().includes(t) || i.barcode === q.trim())
     );
     if (!groupVariants) return shown;
     // grouped: a variant rides on its core item's tile; it gets a tile of its own only when the search found it but not its core ("alpha")
@@ -292,7 +292,8 @@ export function useCart({
     if (typeof scanned === "string") { setQ(code); return; }
     // the name search; the list above also matches part of a SKU, but Enter only takes a name match
     const lc = code.toLowerCase();
-    const pick = items.find((i) => itemName(i.name, i.variation).toLowerCase().includes(lc)) ?? found.find((i) => itemName(i.name, i.variation).toLowerCase().includes(lc));
+    const byName = (i: Item) => itemName(i.name, i.variation).toLowerCase().includes(lc) || !!i.nameAr?.toLowerCase().includes(lc);
+    const pick = items.find(byName) ?? found.find(byName);
     if (pick) {
       add(pick);
       setQ("");
