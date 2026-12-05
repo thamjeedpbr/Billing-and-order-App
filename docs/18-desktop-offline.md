@@ -385,6 +385,29 @@ On the shop PC (local or setup D, **Share on shop Wi-Fi** on): **Settings › Sh
 - **Not done:** bills per device (bills don't record the device), requests per minute, "test from a device" (asking a
   counter to call the shop PC) and per-device speed from the mock-up.
 
+### 7i. Settings › Sync on a PC, and uploads that can't be starved (2026-12-05)
+
+**The bug.** A PC that had to download a lot (a 6,000-product import made on the website, ~12,000 changes) spent each
+whole 45-second run downloading, so step 3 (upload) never ran: the website's changes reached the PC, but bills made on
+the PC never reached the website. Now download may use at most 60% of a run, upload always sends at least one batch,
+and a run that stops with more to do reports `more` and the shell starts the next run straight away instead of waiting
+for the timer (`src/lib/sync/client.ts`, `desktop/src/main.ts`).
+
+**The screen** (`/settings/sync`, desktop app only, permission `settings.business`; also *This PC › Sync with the
+website…*). Read from the PC's own database, so it works offline (`src/lib/sync/report.ts`):
+- **Status**: last run, what it sent and received, its error; *Sync now* asks the shell (`desktop:sync-now`, which holds
+  the sync token) to run at once.
+- **Waiting to send**: changes made here after the upload cursor, by kind, with the bills among them; and a warning
+  when changes are held back by a database transaction on this PC that never finished (`collect()` only sends what is
+  older than the oldest open transaction), with when it started.
+- **Held back or refused**: rows that came in but wait for a record this PC doesn't have yet (`sync_inbox`, with what
+  each waits for — e.g. a bill item waiting for its product's variant), a *Try again now* button, and rows refused
+  (`sync_conflicts`). A bill that shows with 0 items on the PC is this case.
+- **Sent / Received** per day over the last 7 days.
+
+Also: a variation's profit % is held at ±999.9999 (`src/lib/profit.ts`) — `profit_percent` is numeric(7,4), and an item
+bought for 1 and sold for 50 used to fail the whole product import.
+
 ### 8. Logging in on a PC
 - Online: email + password, as today. The PC keeps a local session after that.
 - Offline: **username + PIN**. The PIN is stored only as a hash on the users table. It is set online (B / C) or on the hub (A), and synced. Permissions are the copy the node last synced.

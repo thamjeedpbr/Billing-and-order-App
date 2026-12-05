@@ -2,6 +2,7 @@ import "server-only";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import Decimal from "decimal.js";
+import { profitPercent } from "@/lib/profit";
 import { ulid } from "ulid";
 import * as s from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
@@ -186,7 +187,7 @@ function prices(purchaseExc: string, sellInc: string, rate: number) {
   const f = new Decimal(1).plus(new Decimal(rate).div(100));
   const sell = new Decimal(sellInc), pur = new Decimal(purchaseExc);
   const sellExc = sell.div(f);
-  return { purchasePriceExc: pur.toFixed(4), purchasePriceInc: pur.mul(f).toFixed(4), sellPriceExc: sellExc.toFixed(4), sellPriceInc: sell.toFixed(4), profitPercent: (pur.gt(0) ? sellExc.minus(pur).div(pur).mul(100) : new Decimal(0)).toFixed(4) };
+  return { purchasePriceExc: pur.toFixed(4), purchasePriceInc: pur.mul(f).toFixed(4), sellPriceExc: sellExc.toFixed(4), sellPriceInc: sell.toFixed(4), profitPercent: profitPercent(sellExc, pur) };
 }
 
 /**

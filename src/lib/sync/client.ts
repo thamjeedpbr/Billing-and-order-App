@@ -21,7 +21,7 @@ export const rememberDeviceToken = (token: string) => { deviceToken = token; };
 export const currentDeviceToken = () => deviceToken ?? (process.env.DESKTOP_DEVICE_TOKEN || null);
 
 export type SyncLive = { url: string; key: string; topic: string };
-export type SyncStatus = { ok: boolean; phase: "download" | "synced"; pulled: number; pushed: number; waiting: number; conflicts: number; error?: string; at: string; live?: SyncLive | null };
+export type SyncStatus = { ok: boolean; phase: "download" | "synced"; pulled: number; pushed: number; waiting: number; conflicts: number; error?: string; at: string; live?: SyncLive | null; more?: boolean };
 
 async function getMeta<T>(sql: Sql, key: string): Promise<T | undefined> {
   const [r] = await sql<{ v: string }[]>`select value as v from sync_meta where key = ${key}`;
@@ -43,7 +43,11 @@ async function call<T>(appUrl: string, path: string, token: string, body: unknow
 }
 
 export async function runSync(sql: Sql, opts: { appUrl: string; token: string; budgetMs?: number }): Promise<SyncStatus> {
-  const until = Date.now() + (opts.budgetMs ?? 45_000);
+  const budget = opts.budgetMs ?? 45_000;
+  const until = Date.now() + budget;
+  // downloading may use at most 60% of a run: a big change on the website (thousands of products imported) must never
+  // keep this PC's own bills from going up — they did wait behind a 6,000-product import (2026-12-05)
+  const pullUntil = Date.now() + budget * 0.6;
   const st: State = (await getMeta<State>(sql, "sync.state")) ?? {};
   const out: SyncStatus = { ok: true, phase: "synced", pulled: 0, pushed: 0, waiting: 0, conflicts: 0, at: new Date().toISOString() };
   const save = () => setMeta(sql, "sync.state", st);
@@ -68,16 +72,17 @@ export async function runSync(sql: Sql, opts: { appUrl: string; token: string; b
     }
     if (st.snap || bid == null) return out; // download continues next run
     // 2. the website's changes
-    for (let more = true; more && Date.now() < until; ) {
+    for (let more = true; more && Date.now() < pullUntil; ) {
       const page = await call<{ changes: Change[]; cursor: Cursor; more: boolean; live?: SyncLive | null }>(opts.appUrl, "/api/sync/pull", opts.token, { cursor: st.pull });
       if (page.live !== undefined) out.live = page.live;
       // the website has what this PC pushed up to st.push: a row changed here after that was edited apart (sync_reviews)
       if (page.changes.length) { const r = await apply(sql, WEB_NODE, page.changes, bid, { seen: st.push ?? START }); out.pulled += r.applied; out.waiting = r.waiting; out.conflicts += r.conflicts; }
       st.pull = page.cursor; more = page.more;
       await save();
+      if (more) out.more = true; else delete out.more;
     }
-    // 3. this PC's changes
-    for (let more = true; more && Date.now() < until; ) {
+    // 3. this PC's changes — at least one page every run, however long the download took
+    for (let more = true, first = true; more && (first || Date.now() < until); first = false) {
       const page = await collect(sql, bid, st.push ?? START, (origin) => origin === null, 300);
       if (page.changes.length) {
         const r = await call<{ applied: number; waiting: number; conflicts: number }>(opts.appUrl, "/api/sync/push", opts.token, { changes: page.changes });
@@ -85,6 +90,7 @@ export async function runSync(sql: Sql, opts: { appUrl: string; token: string; b
       }
       st.push = page.next; more = page.more;
       await save();
+      if (more) out.more = true;
     }
     // 4. tell the website what is still waiting here and whether this is the shop PC, so nobody takes cloud sync away
     // while bills sit on this PC (docs/18 §0 "Changing setup"). Best effort: an older website simply ignores it.

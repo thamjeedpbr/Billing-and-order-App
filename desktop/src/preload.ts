@@ -45,6 +45,10 @@ contextBridge.exposeInMainWorld("desktop", {
     fixFirewall: () => ipcRenderer.invoke("desktop:hub-firewall") as Promise<{ ok: boolean; error?: string }>,
     syncNow: () => ipcRenderer.invoke("desktop:hub-sync") as Promise<boolean>,
   },
+  /** Settings › Sync on this PC (docs/18 §7i): run a sync now. */
+  sync: {
+    now: () => ipcRenderer.invoke("desktop:sync-now") as Promise<boolean>,
+  },
   /** A counter the shop PC turned off: back to the welcome screen. */
   changeSetup: () => ipcRenderer.invoke("desktop:change-setup") as Promise<boolean>,
   /** Print-agent screen only: the key that lets this PC print the website's kitchen tickets. */

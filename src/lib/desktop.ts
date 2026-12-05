@@ -31,6 +31,11 @@ type DesktopBridge = {
     /** Sync with the website now. */
     syncNow: () => Promise<boolean>;
   };
+  /** Windows / Mac app on this PC's own data, newer versions: Settings › Sync (docs/18 §7i). */
+  sync?: {
+    /** Run a sync with the website now; false where this PC doesn't sync. */
+    now: () => Promise<boolean>;
+  };
   /** Windows / Mac app, a counter the shop PC turned off: back to the welcome screen to choose another setup. */
   changeSetup?: () => Promise<boolean>;
 };

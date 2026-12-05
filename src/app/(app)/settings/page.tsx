@@ -64,6 +64,7 @@ const GROUPS: Array<{ title: string; icon: string; items: Item[] }> = [
   { title: "PCs & data", icon: "download", items: [
     { href: "/settings/desktop", label: "Desktop app", perm: "settings.business", desc: "Download for Windows / Mac — works offline" },
     { href: "/settings/devices", label: "Devices", perm: "settings.devices", desc: "Activated desktop PCs — remove a lost or replaced one" },
+    { href: "/settings/sync", label: "Sync", perm: "settings.business", desc: "Is everything made on this PC on the website? What is waiting, sent, received or held back", desktop: true },
     { href: "/settings/shop-wifi", label: "Shop Wi-Fi", perm: "settings.business", desc: "Open this PC on tablets, other PCs and the TV — address and QR code", desktop: true },
     { href: "/settings/shop-pc", label: "Shop PC", perm: "settings.shop_pc", desc: "This PC's health, the devices on its Wi-Fi (approve, turn off, turn back on) and network checks", desktop: true },
     { href: "/settings/backups", label: "Backups", perm: "settings.backup", desc: "A copy of all your data every night — how long to keep them, download", cloud: true },

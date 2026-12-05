@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import Decimal from "decimal.js";
+import { profitPercent } from "@/lib/profit";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { can, ForbiddenError, requirePermission, UnauthenticatedError, type Session, assertServerSession } from "@/lib/auth/session";
@@ -42,8 +43,7 @@ function derivePrices(v: VariationInput, rate: number) {
   const f = new Decimal(1).plus(new Decimal(rate).div(100));
   const sellInc = new Decimal(v.sellPriceInc), purExc = new Decimal(v.purchasePriceExc);
   const sellExc = sellInc.div(f), purInc = purExc.mul(f);
-  const profit = purExc.gt(0) ? sellExc.minus(purExc).div(purExc).mul(100) : new Decimal(0);
-  return { purchasePriceExc: purExc.toFixed(4), purchasePriceInc: purInc.toFixed(4), sellPriceExc: sellExc.toFixed(4), sellPriceInc: sellInc.toFixed(4), profitPercent: profit.toFixed(4) };
+  return { purchasePriceExc: purExc.toFixed(4), purchasePriceInc: purInc.toFixed(4), sellPriceExc: sellExc.toFixed(4), sellPriceInc: sellInc.toFixed(4), profitPercent: profitPercent(sellExc, purExc) };
 }
 
 function toRow(i: ProductInput) {
