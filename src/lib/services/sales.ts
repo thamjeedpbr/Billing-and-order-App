@@ -432,6 +432,8 @@ export async function getSale(session: Session, id: number) {
     db.select({
       l: s.documentLines,
       productName: sql<string>`coalesce(nullif(${s.documentLines.description}, ''), ${s.products.name})`,
+      // the Arabic name prints only while the line still carries the product's own name (the counter saves it as the line text), not a typed-over one
+      productNameAr: sql<string | null>`case when starts_with(lower(coalesce(nullif(btrim(${s.documentLines.description}), ''), ${s.products.name})), lower(${s.products.name})) then ${s.products.nameAr} end`,
       variationName: sql<string>`case when ${s.documentLines.description} is not null and ${s.documentLines.description} <> '' then 'DEFAULT' else ${s.variations.name} end`,
       sku: s.variations.sku,
       unit: s.units.shortName,
@@ -453,7 +455,7 @@ const POS_PRELOAD = 2000;
 /** Sellable items for the POS, in the shape the counter works with (by name, each core item before its variants). */
 async function posItems(session: Session, locationId: number, where: SQL | undefined, limit: number) {
   const db = await getDb(); const bid = session.business!.id;
-  const items = await db.select({ variationId: s.variations.id, productId: s.products.id, name: s.products.name, variation: s.variations.name, sku: s.variations.sku, barcode: s.variations.barcode, plu: s.variations.scalePlu, unit: s.units.shortName, categoryId: s.products.categoryId, image: s.products.imageUrl,
+  const items = await db.select({ variationId: s.variations.id, productId: s.products.id, name: s.products.name, nameAr: s.products.nameAr, variation: s.variations.name, sku: s.variations.sku, barcode: s.variations.barcode, plu: s.variations.scalePlu, unit: s.units.shortName, categoryId: s.products.categoryId, image: s.products.imageUrl,
       sellPriceInc: s.variations.sellPriceInc, taxCategoryId: s.products.taxCategoryId, taxRate: s.taxCategories.nominalRate, taxMode: s.products.taxMode, soldByWeight: s.products.soldByWeight, requiresProcessing: s.products.requiresProcessing, serialised: s.products.enableSerialNumbers, manageStock: sql<boolean>`(${s.products.manageStock} or ${s.products.stockFromVariationId} is not null)`, trackBatches: s.products.trackBatches,
       groupPrices: sql<Record<string, string> | null>`(select json_object_agg(vp.price_group_id, case when vp.price_type = 'percentage' then round(${s.variations.sellPriceInc} * (1 - vp.value / 100), 2) else vp.value end) from variation_prices vp where vp.variation_id = ${s.variations.id})`,
       // product variants (modules/products.md §Variants): grouped under their core item on the POS; one sharing the core's stock shows it
@@ -499,7 +501,7 @@ export async function posItemsAction(locationId: number, by: { q?: string; categ
   const label = q ? parseScaleBarcode(q, scaleBarcodeOf(session.business!.settings as Record<string, unknown> | null)) : null;
   const code = label ? label.itemCode.replace(/^0+(?=.)/, "").toLowerCase() : null;
   const where = q
-    ? or(ilike(s.products.name, term), ilike(s.variations.name, term), ilike(s.variations.sku, term), eq(s.variations.barcode, q), sql`lower(${s.variations.sku}) = lower(${q})`,
+    ? or(ilike(s.products.name, term), ilike(s.products.nameAr, term), ilike(s.variations.name, term), ilike(s.variations.sku, term), eq(s.variations.barcode, q), sql`lower(${s.variations.sku}) = lower(${q})`,
         ...(code ? [eq(s.variations.scalePlu, code), sql`lower(regexp_replace(${s.variations.sku}, '^0+(?=.)', '')) = ${code}`] : []))
     : by.categoryId ? eq(s.products.categoryId, Number(by.categoryId)) : undefined;
   if (!where) return [];

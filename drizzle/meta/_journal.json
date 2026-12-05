@@ -617,6 +617,13 @@
       "when": 1796476272269,
       "tag": "0087_variation_scan_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1796477586282,
+      "tag": "0088_product_name_ar",
+      "breakpoints": true
     }
   ]
 }

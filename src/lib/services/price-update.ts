@@ -55,7 +55,7 @@ const GROUP_PRICE = sql`case when vp.price_type = 'percentage' then round(v.sell
 function listWhere(bid: number, q: PriceListQuery): SQL {
   const c: SQL[] = [sql`p.business_id = ${bid}`, sql`p.deleted_at is null`, sql`v.deleted_at is null`, OWN_PRICED];
   const term = q.search?.trim();
-  if (term) { const like = `%${term}%`; c.push(sql`(p.name ilike ${like} or v.sku ilike ${like} or v.barcode ilike ${like} or (v.name <> 'DEFAULT' and v.name ilike ${like}))`); }
+  if (term) { const like = `%${term}%`; c.push(sql`(p.name ilike ${like} or p.name_ar ilike ${like} or v.sku ilike ${like} or v.barcode ilike ${like} or (v.name <> 'DEFAULT' and v.name ilike ${like}))`); }
   if (q.categoryId) c.push(sql`p.category_id = ${q.categoryId}`);
   if (q.brandId) c.push(sql`p.brand_id = ${q.brandId}`);
   if (q.status !== "all") c.push(sql`p.is_active = ${q.status !== "inactive"}`);

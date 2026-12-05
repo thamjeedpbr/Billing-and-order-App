@@ -142,7 +142,9 @@ export async function zatcaInvoiceOf(tx: Tx, businessId: number, documentId: num
   const kind = who.kind;
   const country = abroad ? await countryCode(tx, addr?.country) : "SA";
   const rows = await tx.execute<{ name: string; quantity: string; unit_price_exc: string; unit_tax: string; line_total: string; tax_rate: string; category: string | null; unit: string | null }>(sql`
-    select coalesce(nullif(dl.description, ''), p.name || case when v.name is not null and v.name <> 'DEFAULT' then ' - ' || v.name else '' end) as name,
+    -- the item's Arabic name rides along ("Basmati Rice 5kg / أرز بسمتي") when the product has one and the line keeps the product's name
+    select coalesce(nullif(dl.description, ''), p.name || case when v.name is not null and v.name <> 'DEFAULT' then ' - ' || v.name else '' end)
+      || case when starts_with(lower(coalesce(nullif(btrim(dl.description), ''), p.name)), lower(p.name)) then coalesce(' / ' || nullif(btrim(p.name_ar), ''), '') else '' end as name,
            dl.quantity::text, dl.unit_price_exc::text, dl.unit_tax::text, dl.line_total::text, coalesce(dl.tax_rate, 0)::text as tax_rate, tc.name as category, u.short_name as unit
       from document_lines dl join products p on p.id = dl.product_id left join variations v on v.id = dl.variation_id
       left join tax_categories tc on tc.id = dl.tax_category_id left join units u on u.id = coalesce(dl.unit_id, p.unit_id)

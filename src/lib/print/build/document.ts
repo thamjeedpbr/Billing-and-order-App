@@ -80,6 +80,8 @@ async function loadPrintable(session: Session, id: number, types: string[], view
     db.select({
       l: s.documentLines,
       productName: sql<string>`coalesce(nullif(${s.documentLines.description}, ''), ${s.products.name})`,
+      // the Arabic name prints only while the line still carries the product's own name (the counter saves it as the line text), not a typed-over one
+      productNameAr: sql<string | null>`case when starts_with(lower(coalesce(nullif(btrim(${s.documentLines.description}), ''), ${s.products.name})), lower(${s.products.name})) then ${s.products.nameAr} end`,
       variationName: sql<string>`case when ${s.documentLines.description} is not null and ${s.documentLines.description} <> '' then 'DEFAULT' else ${s.variations.name} end`,
       sku: s.variations.sku, unit: s.units.shortName, hsn: s.products.hsnCode, serialised: s.products.enableSerialNumbers,
     }).from(s.documentLines).innerJoin(s.products, eq(s.products.id, s.documentLines.productId)).innerJoin(s.variations, eq(s.variations.id, s.documentLines.variationId)).leftJoin(s.units, eq(s.units.id, s.products.unitId))

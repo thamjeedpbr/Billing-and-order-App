@@ -46,7 +46,7 @@ export type RowCheck = {
   data?: Resolved;
 };
 type Resolved = {
-  name: string; sku: string | null; barcode: string | null; unitId: number | null; categoryId: number | null; categoryNew: string | null; brandId: number | null; brandNew: string | null;
+  name: string; nameAr: string | null; sku: string | null; barcode: string | null; unitId: number | null; categoryId: number | null; categoryNew: string | null; brandId: number | null; brandNew: string | null;
   taxCategoryId: number | null; taxSet: boolean; hsn: string | null; purchase: string | null; selling: string | null; alertQty: string | null; manageStock: boolean | null; openingQty: string | null; description: string | null;
   updateVariationId: number | null; updateProductId: number | null;
 };
@@ -93,6 +93,8 @@ export function checkImportRows(rows: ProductImportRow[], L: Lookups, opts: Impo
     const update = !!existing && opts.updateExisting;
     if (!name && !update) errors.push("Name is missing");
     if (name.length > 200) errors.push("Name is longer than 200 characters");
+    const nameAr = (r.name_ar ?? "").trim();
+    if (nameAr.length > 200) errors.push("Name in Arabic is longer than 200 characters");
     if (sku) {
       const dup = seenSku.get(key(sku)); if (dup) errors.push(`SKU ${sku} is also on row ${dup}`); else seenSku.set(key(sku), row);
       if (existing && !opts.updateExisting) errors.push(`SKU ${sku} is already used by another product (tick "update existing by SKU" to update it)`);
@@ -127,7 +129,7 @@ export function checkImportRows(rows: ProductImportRow[], L: Lookups, opts: Impo
     return {
       row, name: name || (existing ? `(SKU ${sku})` : ""), sku, action, errors, warnings,
       data: errors.length ? undefined : {
-        name, sku: sku || null, barcode: barcode || null, unitId, categoryId, categoryNew, brandId, brandNew, taxCategoryId, taxSet, hsn: blank(r.hsn) ? null : r.hsn!.trim(),
+        name, nameAr: nameAr || null, sku: sku || null, barcode: barcode || null, unitId, categoryId, categoryNew, brandId, brandNew, taxCategoryId, taxSet, hsn: blank(r.hsn) ? null : r.hsn!.trim(),
         purchase, selling, alertQty, manageStock, openingQty: update ? null : openingQty, description: blank(r.description) ? null : r.description!.trim(),
         updateVariationId: update ? existing!.variationId : null, updateProductId: update ? existing!.productId : null,
       },
@@ -236,7 +238,7 @@ export async function importProducts(tx: Tx, session: Session, rows: ProductImpo
 
   for (const part of chunks(creates, IMPORT_CHUNK)) {
     const made = await tx.insert(s.products).values(part.map(({ data: d }) => ({
-      businessId: bid, name: d!.name, type: "single" as const, sku: d!.sku!, unitId: d!.unitId!, categoryId: d!.categoryId, brandId: d!.brandId, taxCategoryId: d!.taxCategoryId, hsnCode: d!.hsn,
+      businessId: bid, name: d!.name, nameAr: d!.nameAr, type: "single" as const, sku: d!.sku!, unitId: d!.unitId!, categoryId: d!.categoryId, brandId: d!.brandId, taxCategoryId: d!.taxCategoryId, hsnCode: d!.hsn,
       manageStock: d!.manageStock ?? true, alertQuantity: d!.alertQty, description: d!.description, createdBy: session.user.id,
     }))).returning({ id: s.products.id, sku: s.products.sku });
     const pidOf = new Map(made.map((m) => [m.sku, m.id]));
@@ -266,12 +268,12 @@ export async function importProducts(tx: Tx, session: Session, rows: ProductImpo
     for (const c of updates) { const t = cur.get(c.data!.updateVariationId!)?.tax; if (t) await nominalRate(tx, bid, t, rateCache); }
     for (const part of chunks(updates, IMPORT_CHUNK)) {
       // one statement per table: a blank cell keeps the column (coalesce); tax is set when its cell was filled (`tax_set`)
-      const prod = part.map(({ data: d }) => sql`(${d!.updateProductId}::bigint, ${d!.name || null}::text, ${d!.unitId}::bigint, ${d!.categoryId}::bigint, ${d!.brandId}::bigint,
+      const prod = part.map(({ data: d }) => sql`(${d!.updateProductId}::bigint, ${d!.name || null}::text, ${d!.nameAr || null}::text, ${d!.unitId}::bigint, ${d!.categoryId}::bigint, ${d!.brandId}::bigint,
         ${d!.taxSet}::boolean, ${d!.taxCategoryId}::bigint, ${d!.hsn || null}::text, ${d!.alertQty || null}::numeric, ${d!.description || null}::text, ${d!.manageStock}::boolean)`);
-      await tx.execute(sql`update products p set name = coalesce(x.name, p.name), unit_id = coalesce(x.unit_id, p.unit_id), category_id = coalesce(x.category_id, p.category_id),
+      await tx.execute(sql`update products p set name = coalesce(x.name, p.name), name_ar = coalesce(x.name_ar, p.name_ar), unit_id = coalesce(x.unit_id, p.unit_id), category_id = coalesce(x.category_id, p.category_id),
           brand_id = coalesce(x.brand_id, p.brand_id), tax_category_id = case when x.tax_set then x.tax_category_id else p.tax_category_id end, hsn_code = coalesce(x.hsn, p.hsn_code),
           alert_quantity = coalesce(x.alert_qty, p.alert_quantity), description = coalesce(x.description, p.description), manage_stock = coalesce(x.manage_stock, p.manage_stock), updated_at = now()
-        from (values ${sql.join(prod, sql`, `)}) as x(id, name, unit_id, category_id, brand_id, tax_set, tax_category_id, hsn, alert_qty, description, manage_stock)
+        from (values ${sql.join(prod, sql`, `)}) as x(id, name, name_ar, unit_id, category_id, brand_id, tax_set, tax_category_id, hsn, alert_qty, description, manage_stock)
         where p.id = x.id and p.business_id = ${bid}`);
       const vari = part.map(({ data: d }) => {
         const was = cur.get(d!.updateVariationId!)!;

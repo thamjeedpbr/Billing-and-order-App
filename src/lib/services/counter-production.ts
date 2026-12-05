@@ -76,7 +76,7 @@ export async function counterMakeItems(q: string, side: "in" | "out", locationId
   const order = new Map(recent.map((r, i) => [r.variationId!, i]));
 
   const stockable = side === "out" ? eq(s.products.manageStock, true) : or(eq(s.products.manageStock, true), sql`${s.products.stockFromVariationId} is not null`);
-  const match = has ? or(ilike(s.products.name, term), sql`(${s.variations.name} <> 'DEFAULT' and ${s.variations.name} ilike ${term})`, ilike(s.variations.sku, term), eq(s.variations.barcode, q.trim())) : undefined;
+  const match = has ? or(ilike(s.products.name, term), ilike(s.products.nameAr, term), sql`(${s.variations.name} <> 'DEFAULT' and ${s.variations.name} ilike ${term})`, ilike(s.variations.sku, term), eq(s.variations.barcode, q.trim())) : undefined;
   const load = (extra: ReturnType<typeof and> | undefined, limit: number) => db.select({ variationId: s.variations.id, product: s.products.name, variation: s.variations.name, unit: s.units.shortName })
     .from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId)).leftJoin(s.units, eq(s.units.id, s.products.unitId))
     .where(and(eq(s.variations.businessId, bid), isNull(s.variations.deletedAt), isNull(s.products.deletedAt), eq(s.products.isActive, true), stockable, match, extra))

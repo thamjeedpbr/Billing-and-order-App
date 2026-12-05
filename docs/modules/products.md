@@ -16,6 +16,7 @@ Reference: `ProductController`, `products`, `variations`, `product_variations`, 
 - **/products/discounts** — see pricing.md.
 - **/products/labels** — choose products/variations → qty per label → template (sheet/roll) → fields to print (name, price, SKU barcode, packing date) → PDF.
 - **/products/import** — CSV wizard: upload / paste → match columns → check every row → import the good rows. One row = one single product (variants and combos are added from /products/new). Sample CSV and a column guide on the page. Full field guide: §Import below.
+- **Name in Arabic** (`products.name_ar`, migration 0088): a box under Product name, shown when the business is in an Arabic-speaking country (`ARABIC_COUNTRIES`, lib/tax-system.ts) or the product already has one. Printed under the name on A4 and 80 mm bills there (only while the bill line keeps the product's name — a typed-over line name prints alone), added to the ZATCA line name as "Name / الاسم", shown on the product page, and matched by every product search (product list, POS — on screen and on the server —, purchases, price update, labels, counter purchase / production, lookups). Import column `name_ar`. Network (ESC/POS text) receipts don't print it yet.
 - **Quick add** — from POS/purchase line: name, unit, price, tax → creates single product with default variation.
 
 ## Variants
@@ -32,7 +33,7 @@ A single product can carry **variants**: types of the same item that staff need 
 `variations.is_featured` — star (★) the main item or any variant on the product form. The POS shows a **★ Featured** tab before All and opens on it when anything is featured; a search always looks through every item. In grouped mode a featured main item shows its variants as chips; a featured variant whose main item isn't featured gets its own tile.
 
 ## Identity on the POS
-Every product/variation shows **name + SKU** (and barcode) on tiles and in search; POS search matches name, SKU, barcode and the weighing-scale barcode; SKU is printed on labels, KOTs and bills (setting).
+Every product/variation shows **name + SKU** (and barcode) on tiles and in search; POS search matches name, Arabic name, SKU, barcode and the weighing-scale barcode; SKU is printed on labels, KOTs and bills (setting).
 
 ## Processing (kitchen / cutting) flag — the DB column
 ```sql
@@ -146,6 +147,7 @@ create table product_serial_events (      -- append-only history
 | Column (header) | Also matched | Required | What it is for | How to fill it | Blank on a new product |
 |---|---|---|---|---|---|
 | `name` | product, item, product name | **Yes** | Name shown when billing, on bills and labels | Text, ≤ 200 characters | Row rejected |
+| `name_ar` | name in arabic, arabic name, product name arabic, arabic | No | The name in Arabic: printed under the name on bills in Arabic-speaking countries, sent to ZATCA as "Name / الاسم", found by search | Text, ≤ 200 characters; on update a blank cell keeps the old one | None |
 | `sku` | code, item code | No | Own item code; search, labels, and the key for *update by SKU* | Unique in the file and the shop (case-insensitive) | Auto: SKU prefix + sequence, e.g. `P00042` |
 | `barcode` | ean, upc | No | Pack barcode for scanning on POS / sales / purchases | Unique in the file and the shop. Format the column as Text in Excel to keep leading zeros | No barcode |
 | `unit` | uom | **Yes** | How the item is counted (pcs, kg…) | Name or short name of an existing unit (Products › Units). Never created | Row rejected |

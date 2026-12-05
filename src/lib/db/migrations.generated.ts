@@ -1699,6 +1699,14 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "CREATE INDEX \"variations_sku_stripped_idx\" ON \"variations\" USING btree (\"business_id\",lower(regexp_replace(coalesce(\"sku\", ''), '^0+(?=.)', ''))) WHERE deleted_at is null;",
    "CREATE INDEX \"variations_barcode_stripped_idx\" ON \"variations\" USING btree (\"business_id\",lower(regexp_replace(coalesce(\"barcode\", ''), '^0+(?=.)', ''))) WHERE deleted_at is null;"
   ]
+ },
+ {
+  "tag": "0088_product_name_ar",
+  "when": 1796477586282,
+  "hash": "4f640529e1bd6e77a74999037a9b6212b4d650625c61d32c2de74f3e962ba21f",
+  "statements": [
+   "ALTER TABLE \"products\" ADD COLUMN \"name_ar\" text;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

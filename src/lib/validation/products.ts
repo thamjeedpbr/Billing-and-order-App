@@ -24,6 +24,8 @@ export const variationInputSchema = z.object({
 
 export const productSchema = z.object({
   name: z.string().trim().min(1, "Required"),
+  /** the name in Arabic (bilingual bills, search); blank = none */
+  nameAr: z.preprocess((v) => (v == null || String(v).trim() === "" ? null : String(v).trim().slice(0, 200)), z.string().nullable()).default(null),
   type: z.enum(["single", "variable"]).default("single"),
   sku: optStr,
   unitId: z.coerce.number().int().positive("Unit is required"),

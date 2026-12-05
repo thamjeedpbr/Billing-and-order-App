@@ -193,6 +193,7 @@ function Items({ doc, f, s }: { doc: PrintDoc; f: PrintFormat; s: TemplateProps[
     { key: "no", th: <Th en="#" ar="م" />, tdClass: "muted", td: (_r, i) => i + 1 },
     { key: "item", th: <Th en="Description" ar="الوصف" />, td: (r) => (<>
       <div className="font-medium">{r.name}</div>
+      {r.nameAr && <div className="font-medium" dir="rtl" lang="ar">{r.nameAr}</div>}
       {r.note && <div className="muted whitespace-pre-wrap text-[0.9em]">{r.note}</div>}
       {r.usedNote && <div className="muted text-[0.9em]">{r.usedNote}</div>}
       {r.serials && <div className="muted break-all font-mono text-[0.9em]">{r.serials}</div>}

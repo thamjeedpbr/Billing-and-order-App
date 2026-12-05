@@ -1,22 +1,22 @@
 /** Product CSV import columns (modules/products.md §Import). Pure: the wizard and services/product-import.ts read it. */
-export const IMPORT_COLUMNS = ["name", "sku", "barcode", "unit", "category", "brand", "tax", "hsn", "purchase_price", "selling_price", "alert_qty", "manage_stock", "opening_qty", "description"] as const;
+export const IMPORT_COLUMNS = ["name", "name_ar", "sku", "barcode", "unit", "category", "brand", "tax", "hsn", "purchase_price", "selling_price", "alert_qty", "manage_stock", "opening_qty", "description"] as const;
 export type ImportColumn = (typeof IMPORT_COLUMNS)[number];
 export type ProductImportRow = Partial<Record<ImportColumn, string>>;
 export const IMPORT_COLUMN_LABEL: Record<ImportColumn, string> = {
-  name: "Name *", sku: "SKU", barcode: "Barcode", unit: "Unit *", category: "Category", brand: "Brand", tax: "Tax", hsn: "HSN",
+  name: "Name *", name_ar: "Name in Arabic", sku: "SKU", barcode: "Barcode", unit: "Unit *", category: "Category", brand: "Brand", tax: "Tax", hsn: "HSN",
   purchase_price: "Purchase price (exc tax)", selling_price: "Selling price (inc tax)", alert_qty: "Alert qty", manage_stock: "Track stock (yes/no)", opening_qty: "Opening qty", description: "Description",
 };
 /** The downloadable sample (header + two rows). */
 export const SAMPLE_ROWS: string[][] = [
   [...IMPORT_COLUMNS],
-  ["Basmati Rice 5kg", "RICE-5KG", "8901234567890", "pcs", "Grocery", "India Gate", "GST 5%", "1006", "380", "450", "5", "yes", "20", "Long grain"],
-  ["Phone screen fitting", "SRV-SCREEN", "", "pcs", "Services", "", "", "", "0", "300", "", "no", "", "Labour"],
+  ["Basmati Rice 5kg", "أرز بسمتي 5 كغ", "RICE-5KG", "8901234567890", "pcs", "Grocery", "India Gate", "GST 5%", "1006", "380", "450", "5", "yes", "20", "Long grain"],
+  ["Phone screen fitting", "", "SRV-SCREEN", "", "pcs", "Services", "", "", "", "0", "300", "", "no", "", "Labour"],
 ];
 
 
 /** Other header names the wizard matches to each column automatically (case-insensitive). */
 export const IMPORT_ALIASES: Record<ImportColumn, string[]> = {
-  name: ["name", "product", "item", "product name"], sku: ["sku", "code", "item code"], barcode: ["barcode", "ean", "upc"], unit: ["unit", "uom"],
+  name: ["name", "product", "item", "product name"], name_ar: ["name_ar", "name in arabic", "arabic name", "name arabic", "product name arabic", "productnamearabic", "arabic"], sku: ["sku", "code", "item code"], barcode: ["barcode", "ean", "upc"], unit: ["unit", "uom"],
   category: ["category"], brand: ["brand", "make"], tax: ["tax", "gst", "tax rate", "tax category"], hsn: ["hsn", "sac"],
   purchase_price: ["purchase price", "purchase_price", "cost", "cost price", "cost_price"], selling_price: ["selling price", "selling_price", "price", "mrp", "sale price", "sell price"],
   alert_qty: ["alert qty", "alert_qty", "minimum stock", "minimum_stock_level", "reorder"], manage_stock: ["manage_stock", "track stock", "stock tracked", "manage stock"],
@@ -31,6 +31,7 @@ export const IMPORT_ALIASES: Record<ImportColumn, string[]> = {
 export type ImportColumnDoc = { required: "yes" | "no"; what: string; format: string; example: string; blank: string; update: string };
 export const IMPORT_COLUMN_DOCS: Record<ImportColumn, ImportColumnDoc> = {
   name: { required: "yes", what: "The product name staff see when billing and that prints on bills and labels.", format: "Text, up to 200 characters.", example: "Basmati Rice 5kg", blank: "Row is rejected (Name is missing).", update: "Blank keeps the current name." },
+  name_ar: { required: "no", what: "The product name in Arabic. Bilingual bills print it under the name, and search finds it.", format: "Text, up to 200 characters.", example: "أرز بسمتي 5 كغ", blank: "No Arabic name.", update: "Blank keeps the current Arabic name." },
   sku: { required: "no", what: "Your own item code. Used to search, on labels, and to find the product again when you update by SKU.", format: "Text. Must be unique — in the file and in the shop (capital and small letters count as the same).", example: "RICE-5KG", blank: "A code is made for you from the shop's SKU prefix (e.g. P00042).", update: "Tells the import which product to update." },
   barcode: { required: "no", what: "The barcode printed on the pack, so the scanner finds the item on POS, sales and purchases.", format: "Text or digits (EAN / UPC / any code). Must be unique in the file and in the shop. Keep leading zeros — format the column as Text in Excel.", example: "8901234567890", blank: "No barcode; search by name or SKU.", update: "Blank keeps the current barcode." },
   unit: { required: "yes", what: "How the item is counted and sold (pieces, kg, litre…).", format: "The name or short name of a unit that already exists under Products › Units.", example: "pcs", blank: "Row is rejected (Unit is missing).", update: "Blank keeps the current unit." },

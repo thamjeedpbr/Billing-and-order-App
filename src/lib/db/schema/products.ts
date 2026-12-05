@@ -25,6 +25,7 @@ export const products = pgTable("products", {
   id: id(),
   businessId: fk("business_id").notNull().references(() => businesses.id),
   name: text("name").notNull(),
+  nameAr: text("name_ar"),                             // the name in Arabic: printed under the name on bilingual bills, searched too
   type: text("type").notNull().default("single"),      // single | variable | combo
   sku: text("sku").notNull(),
   barcodeType: text("barcode_type").notNull().default("C128"),

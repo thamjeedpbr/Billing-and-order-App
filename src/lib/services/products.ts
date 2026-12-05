@@ -49,7 +49,7 @@ function derivePrices(v: VariationInput, rate: number) {
 function toRow(i: ProductInput) {
   const n = (v: number | null) => (v == null ? null : String(v));
   return {
-    name: i.name, type: i.type, unitId: i.unitId, orderUnit: i.orderUnit, brandId: i.brandId, categoryId: i.categoryId, subCategoryId: i.subCategoryId,
+    name: i.name, nameAr: i.nameAr, type: i.type, unitId: i.unitId, orderUnit: i.orderUnit, brandId: i.brandId, categoryId: i.categoryId, subCategoryId: i.subCategoryId,
     taxCategoryId: i.taxCategoryId, taxMode: i.taxMode, hsnCode: i.hsnCode, barcodeType: i.barcodeType,
     // stock comes from another product → this one keeps none of its own
     manageStock: i.stockFromVariationId ? false : i.manageStock, stockFromVariationId: i.stockFromVariationId, stockFromFactor: String(i.stockFromVariationId ? i.stockFromFactor : 1), alertQuantity: n(i.alertQuantity),
@@ -248,7 +248,7 @@ export async function listProducts(session: Session, q: { search?: string; page?
   const db = await getDb();
   const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 25;
   const conds = [eq(s.products.businessId, session.business!.id), isNull(s.products.deletedAt)];
-  if (q.search) conds.push(or(ilike(s.products.name, `%${q.search}%`), ilike(s.products.sku, `%${q.search}%`), ilike(s.products.hsnCode, `%${q.search}%`))!);
+  if (q.search) conds.push(or(ilike(s.products.name, `%${q.search}%`), ilike(s.products.nameAr, `%${q.search}%`), ilike(s.products.sku, `%${q.search}%`), ilike(s.products.hsnCode, `%${q.search}%`))!);
   if (q.categoryId) conds.push(eq(s.products.categoryId, q.categoryId));
   if (q.status && q.status !== "all") conds.push(eq(s.products.isActive, q.status === "active"));
   if (q.flag === "kitchen") conds.push(eq(s.products.requiresProcessing, true));

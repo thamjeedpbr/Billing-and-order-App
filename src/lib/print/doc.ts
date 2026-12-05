@@ -46,6 +46,8 @@ export type PrintSeller = PrintParty & {
 export type PrintLine = {
   id: number;
   name: string;
+  /** the product's Arabic name, printed under the name (Arabic-speaking countries only) */
+  nameAr?: string | null;
   note?: string | null;
   sku?: string | null;
   hsn?: string | null;
