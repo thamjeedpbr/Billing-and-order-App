@@ -409,7 +409,7 @@ create table variations (
   attribute_values jsonb not null default '{}',       -- {"Size":"XL","Colour":"Red"}
   purchase_price_exc numeric(18,4) not null default 0,   -- default_purchase_price
   purchase_price_inc numeric(18,4) not null default 0,   -- dpp_inc_tax
-  profit_percent     numeric(7,4)  not null default 0,
+  profit_percent     numeric(18,4) not null default 0,  -- derived from the prices; any size (0090)
   sell_price_exc     numeric(18,4) not null default 0,   -- default_sell_price
   sell_price_inc     numeric(18,4) not null default 0,   -- sell_price_inc_tax
   combo_items        jsonb,                              -- for type='combo': [{variation_id, qty}]

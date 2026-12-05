@@ -112,7 +112,8 @@ export const variations = pgTable("variations", {
   attributeValues: jsonb("attribute_values").notNull().default(sql`'{}'::jsonb`).$type<Record<string, string>>(),
   purchasePriceExc: numeric("purchase_price_exc", money).notNull().default("0"),
   purchasePriceInc: numeric("purchase_price_inc", money).notNull().default("0"),
-  profitPercent: numeric("profit_percent", pct).notNull().default("0"),
+  // derived from the prices, so it can be any size (cost 0.30, price 999 = 285,000 %): money-sized, not pct (max 999.9999)
+  profitPercent: numeric("profit_percent", money).notNull().default("0"),
   sellPriceExc: numeric("sell_price_exc", money).notNull().default("0"),
   sellPriceInc: numeric("sell_price_inc", money).notNull().default("0"),
   // A variant of the product's core item (e.g. "Broiler" → "Alpha", "Shawai"): sold as "Broiler - Alpha". By default it
