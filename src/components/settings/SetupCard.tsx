@@ -5,12 +5,13 @@ import { Badge, Card } from "@/components/ui";
  * the PCs — a desktop install is A, or B / C once its plan includes cloud sync (it then syncs by itself); the hosted
  * app is "Cloud".
  */
-export type SetupMode = "cloud" | "offline_hub" | "hub_sync" | "per_pc";
+export type SetupMode = "cloud" | "offline_hub" | "hub_sync" | "per_pc" | "direct";
 const MODES: Array<{ key: SetupMode; title: string; body: string; ready: boolean }> = [
   { key: "cloud", title: "Cloud", body: "Everything on the website. Every counter needs the internet.", ready: true },
   { key: "offline_hub", title: "A · Offline hub", body: "One PC in the shop holds the data — no internet needed. Other PCs, tablets and phones open the hub over the shop Wi-Fi.", ready: true },
   { key: "hub_sync", title: "B · Hub + cloud sync", body: "Like A, and the hub syncs with the website whenever the internet is up. The shop keeps billing when it is down.", ready: true },
   { key: "per_pc", title: "C · Every PC + cloud sync", body: "Every PC has its own copy and keeps billing alone; bills are saved on that PC and sync when the internet is back.", ready: true },
+  { key: "direct", title: "D · Direct to own database", body: "Every PC works straight on the business's own database, shared with the website — nothing to sync. Needs the internet.", ready: true },
 ];
 
 export function SetupCard({ current, nodeCode }: { current: SetupMode; nodeCode: string | null }) {

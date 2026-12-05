@@ -246,13 +246,15 @@ export const setCompanySetup = superAction({
     const [biz] = await db.select({ settings: s.businesses.settings }).from(s.businesses).where(eq(s.businesses.id, businessId));
     if (!biz) throw new AppError("Business not found");
     const before = ((biz.settings ?? {}) as { setup?: string }).setup ?? "cloud";
+    const [tenant] = await db.select({ kind: s.tenantDatabases.kind }).from(s.tenantDatabases).where(eq(s.tenantDatabases.businessId, businessId));
+    // setup D runs the PCs on the business's own database: it must have one (Data tab › Move to its own database)
+    if (current === "direct" && tenant?.kind !== "cloud") throw new AppError("Setup D needs the business in its own database first — move it on the Data tab", "current");
     await db.transaction(async (tx) => {
       await tx.update(s.subscriptions).set({ moduleOverrides: overrides, updatedAt: new Date() }).where(eq(s.subscriptions.id, row.sub.id));
       await tx.update(s.businesses).set({ settings: sql`coalesce(${s.businesses.settings}, '{}'::jsonb) || ${JSON.stringify({ setup: current })}::jsonb`, updatedAt: new Date() }).where(eq(s.businesses.id, businessId));
       await logPlatform(tx, { businessId, userId: session.user.id, entity: "subscription", entityId: row.sub.id, action: "setup_changed", changes: { allowed: allowedSetups(row.plan.setups, overrides), setupsAdd: overrides.setupsAdd, setupsRemove: overrides.setupsRemove, setup: before === current ? undefined : { from: before, to: current } } });
     });
     // the business's own database holds the row Settings › Business reads; an offline-only company keeps it on its PCs
-    const [tenant] = await db.select({ kind: s.tenantDatabases.kind }).from(s.tenantDatabases).where(eq(s.tenantDatabases.businessId, businessId));
     if (tenant && tenant.kind !== "offline") await withBusiness(businessId, async () => {
       const data = await getDb();
       await data.update(s.businesses).set({ settings: sql`coalesce(${s.businesses.settings}, '{}'::jsonb) || ${JSON.stringify({ setup: current })}::jsonb`, updatedAt: new Date() }).where(eq(s.businesses.id, businessId));

@@ -3,7 +3,7 @@ import { PageHeader } from "@/components/ui";
 import { BusinessForm } from "./BusinessForm";
 import { SetupCard, type SetupMode } from "@/components/settings/SetupCard";
 import { SyncCard, type SyncConflict } from "@/components/settings/SyncCard";
-import { getDb } from "@/lib/db/client";
+import { getDb, isDirectDesktop } from "@/lib/db/client";
 import { isDesktop } from "@/lib/runtime";
 import { nodeOf } from "@/lib/sync/node";
 import { syncStatus } from "@/lib/sync/client";
@@ -23,7 +23,7 @@ export default async function BusinessSettings() {
     return { node: await nodeOf(sql), ...st, conflicts };
   })() : null;
   const syncing = !!pc?.last;
-  const setup: SetupMode = settings.setup ?? (pc ? (syncing ? "hub_sync" : "offline_hub") : "cloud");
+  const setup: SetupMode = settings.setup ?? (isDirectDesktop() ? "direct" : pc ? (syncing ? "hub_sync" : "offline_hub") : "cloud");
   // the shop PC counters fall back to (docs/18 §7d): the business's global id lets a counter check it reached the right PC
   const [uid] = await (await getDb()).$client<{ uid: string }[]>`select uid::text as uid from businesses where id = ${b.id}`;
   const thisPc = (await lanUrls()).map((u) => new URL(u)).map((u) => ({ address: u.hostname, port: Number(u.port) }));

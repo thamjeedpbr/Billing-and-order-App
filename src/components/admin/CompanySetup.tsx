@@ -81,7 +81,7 @@ export function CompanySetup({ businessId, planName, planSetups, overrides, curr
         <Button type="button" variant="secondary" disabled={busy || SETUPS.every((k) => on.has(k) === planSetups.includes(k))} onClick={() => setOn(new Set(planSetups))}>Same as plan</Button>
       </div>
       <p className="border-t border-line-soft px-3.5 py-2.5 text-[12px] text-ink-soft">
-        &ldquo;Running now&rdquo; is what the company sees in Settings › Business › Setup. For B or C the shop PC still has to be activated with &ldquo;Connect to my cloud business&rdquo; (Devices tab) — this doesn&apos;t move any data.
+        &ldquo;Running now&rdquo; is what the company sees in Settings › Business › Setup. For B or C the shop PC still has to be activated with &ldquo;Connect to my cloud business&rdquo; (Devices tab); for D the business must be in its own database and the PCs&apos; login set (Data tab) — this doesn&apos;t move any data.
       </p>
     </Box>
   );
