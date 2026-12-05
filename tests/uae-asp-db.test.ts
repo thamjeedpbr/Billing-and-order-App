@@ -87,6 +87,16 @@ run("UAE ASP over saved bills", () => {
         // a bill the ASP has is fixed
         await expect(cancelSaleTx(tx as Tx, session, b2b.id, null, "refund")).rejects.toThrow(/ASP/);
 
+        // a bill cancelled while it waits for its send time: never sent, and it reads "not sent" — not "rejected"
+        const early = await sell(await contact("Fujairah Foods", "100765432100003"));
+        expect((await meta(early.id))?.status).toBe("queued");
+        await cancelSaleTx(tx as Tx, session, early.id, "Wrong customer", "refund");
+        const [jobE] = await tx.execute<{ id: number }>(sql`select id from jobs where kind = ${ASP_JOB} and business_id = ${bid} and payload->>'documentId' = ${String(early.id)}`);
+        const sentBefore = calls.length;
+        expect(await aspSendJob({ id: jobE!.id, payload: { documentId: early.id }, attempts: 1, maxAttempts: 10 } as never, fakeAsp(202, {}))).toMatchObject({ result: { skipped: "cancelled" } });
+        expect(calls.length).toBe(sentBefore);
+        expect(await meta(early.id)).toBeNull();
+
         // status: delivered
         expect(await aspRefresh(bid, b2b.id, fakeAsp(200, { data: { id: "D-42", status: "Delivered" } }))).toMatchObject({ status: "delivered", aspId: "D-42" });
         expect(calls[calls.length - 1]!.url).toBe("https://asp.test/v1/documents/D-42");

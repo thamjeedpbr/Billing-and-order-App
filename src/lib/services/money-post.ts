@@ -244,6 +244,13 @@ export async function cancelMoneyVoucherTx(tx: Tx, session: Session, id: number,
       where pa.payment_id in (${sql.join(pids.map((x) => sql`${x}`), sql`, `)})
         and exists (select 1 from jsonb_array_elements(coalesce(d.meta->'walletPaid', '[]'::jsonb)) e where (e->>'paymentId')::bigint = pa.payment_id)`);
     if (used.length) throw new AppError(`An advance on ${v.docNo} was already used on ${used.map((u) => u.doc_no ?? `#${u.id}`).join(", ")} — take it off that bill first`);
+    // A bill / expense this voucher paid was cancelled and the money already handed back by a mirror refund
+    // (payment-reverse.ts). Deleting the original now would leave that refund standing on its own: money out that never
+    // came in. The voucher and its refund both stand — nothing is left to cancel.
+    const refunded = await tx.execute<{ doc_no: string | null; id: number | null }>(sql`select distinct d.doc_no, d.id from payments r
+      left join payment_allocations pa on pa.payment_id = r.id left join documents d on d.id = pa.document_id
+      where r.refund_of_payment_id in (${sql.join(pids.map((x) => sql`${x}`), sql`, `)}) and r.deleted_at is null`);
+    if (refunded.length) throw new AppError(`Money on ${v.docNo} was already refunded when ${refunded.map((u) => u.doc_no ?? (u.id ? `#${u.id}` : "a bill")).join(", ")} was cancelled — the voucher can't be cancelled again`);
     const allocs = await tx.select({ documentId: s.paymentAllocations.documentId, type: s.documents.type, meta: s.documents.meta }).from(s.paymentAllocations)
       .innerJoin(s.documents, eq(s.documents.id, s.paymentAllocations.documentId)).where(inArray(s.paymentAllocations.paymentId, pids));
     await tx.delete(s.paymentAllocations).where(inArray(s.paymentAllocations.paymentId, pids));

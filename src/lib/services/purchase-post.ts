@@ -136,6 +136,10 @@ export async function receivePurchaseTx(tx: Tx, session: Session, input: z.infer
   // share of each line's price the bill discount leaves (percentage, or a fixed amount over the ordered value)
   const billDisc = doc.discountType === "percentage" ? new Decimal(doc.discountValue).div(100) : orderedSubtotal.gt(0) ? new Decimal(doc.discountValue).div(orderedSubtotal) : new Decimal(0);
   const keep = Decimal.max(new Decimal(1).minus(billDisc), 0);
+  // shipping / other charges are spread by value over the order — or over what came in, when more came than was ordered,
+  // so the batches never carry more of the charges than the bill has
+  const receivedSubtotal = lines.reduce((a, r) => a.plus(new Decimal(r.l.unitPriceInc).mul(new Decimal(r.l.quantityReceived ?? 0).plus(input.lines.find((x) => x.lineId === r.l.id)?.quantity ?? 0))), new Decimal(0));
+  const chargeBase = Decimal.max(orderedSubtotal, receivedSubtotal);
   for (const row of lines) {
     const l = row.l; const inp = input.lines.find((x) => x.lineId === l.id);
     const already = new Decimal(l.quantityReceived ?? 0); const ordered = new Decimal(l.quantityOrdered ?? l.quantity);
@@ -153,7 +157,7 @@ export async function receivePurchaseTx(tx: Tx, session: Session, input: z.infer
     // landed cost share of shipping/other charges by value
     // (by the ordered value: once a receipt bills only what came in, lineTotal / subtotal follow the received quantities)
     const extra = new Decimal(doc.shippingCharges).plus(doc.otherCharges.reduce((a, c) => a.plus(c.amount), new Decimal(0)));
-    const share = extra.gt(0) && orderedSubtotal.gt(0) ? extra.mul(l.unitPriceInc).div(orderedSubtotal) : new Decimal(0);
+    const share = extra.gt(0) && chargeBase.gt(0) ? extra.mul(l.unitPriceInc).div(chargeBase) : new Decimal(0);
     const total = already.plus(now);
     if (total.gt(ordered.mul(1.5))) throw new AppError(`Line ${l.lineNo}: received more than 150% of ordered`);
     // a non-stock line (custom / service item) is billed but never enters stock, and its placeholder product's prices stay put
@@ -235,7 +239,50 @@ export async function rebillPurchase(tx: Tx, id: number, to: "received" | "order
     { discountType: doc.discountType as "fixed" | "percentage" | null, discountValue: discount.toString(), shippingCharges: doc.shippingCharges, otherCharges: doc.otherCharges, discountReducesTax: reducesTax });
   for (const l of billed) await tx.update(s.documentLines).set({ quantity: l.qty.toString(), quantityOrdered: l.ordered.toString(), lineTotal: l.lineTotal.toDecimalPlaces(4).toString(), taxBreakup: l.taxBreakup }).where(eq(s.documentLines.id, l.id));
   await tx.update(s.documents).set({ ...totals, discountValue: fixed ? doc.discountValue : totals.discountValue, updatedAt: new Date() }).where(eq(s.documents.id, id));
+  await settleOverpayment(tx, id);
   await refreshPaid(tx, id);
+}
+
+/**
+ * Paid ahead, then billed less (fewer goods came in than were ordered): the money set against the purchase above its
+ * new total goes back to the supplier's wallet (our advance with them) — newest payment first — and is remembered in
+ * `meta.heldBack`. A later receipt (or a revert to ordered) that raises the bill again takes it back first, as far as
+ * the payment is still free. An investors' payment (investment_deals) is never trimmed: it goes with its deal.
+ */
+async function settleOverpayment(tx: Tx, id: number) {
+  const [doc] = await tx.execute<{ total: string; held: Array<{ paymentId: number; amount: string }> | null }>(sql`
+    select grand_total as total, meta->'heldBack' as held from documents where id = ${id}`);
+  if (!doc) return;
+  const D = (v: Decimal.Value | null | undefined) => new Decimal(v ?? 0);
+  // 1. what was held back before comes back onto the bill (capped by what each payment still has free)
+  for (const h of doc.held ?? []) {
+    const [p] = await tx.execute<{ free: string }>(sql`select p.amount - p.opening_amount - coalesce((select sum(amount) from payment_allocations where payment_id = p.id), 0) as free
+      from payments p where p.id = ${h.paymentId} and p.deleted_at is null for update`);
+    const add = Decimal.min(D(h.amount), D(p?.free));
+    if (add.gt(0.00005)) await tx.execute(sql`insert into payment_allocations (payment_id, document_id, amount) values (${h.paymentId}, ${id}, ${add.toFixed(4)})
+      on conflict (payment_id, document_id) do update set amount = payment_allocations.amount + excluded.amount`);
+  }
+  // 2. anything now above the bill (money and credit notes set against it, as refreshPaid counts them) goes back
+  const [st] = await tx.execute<{ paid: string }>(sql`select
+    coalesce((select sum(amount) from payment_allocations where document_id = ${id}), 0)
+    + coalesce((select sum((r.meta->>'creditApplied')::numeric) from documents r where r.parent_id = ${id} and r.type = 'purchase_return' and r.status = 'final'), 0) as paid`);
+  let excess = D(st?.paid).minus(doc.total);
+  const held: Array<{ paymentId: number; amount: string }> = [];
+  if (excess.gt(0.004)) {
+    const allocs = await tx.execute<{ payment_id: number; amount: string }>(sql`
+      select pa.payment_id, pa.amount from payment_allocations pa join payments p on p.id = pa.payment_id
+       where pa.document_id = ${id} and not exists (select 1 from investment_deals d where d.payment_id = p.id and d.status <> 'cancelled')
+       order by p.paid_at desc, p.id desc for update of pa`);
+    for (const a of allocs) {
+      if (excess.lte(0.004)) break;
+      const take = Decimal.min(excess, D(a.amount));
+      if (take.gte(D(a.amount).minus(0.00005))) await tx.execute(sql`delete from payment_allocations where payment_id = ${a.payment_id} and document_id = ${id}`);
+      else await tx.execute(sql`update payment_allocations set amount = amount - ${take.toFixed(4)} where payment_id = ${a.payment_id} and document_id = ${id}`);
+      held.push({ paymentId: Number(a.payment_id), amount: take.toFixed(4) });
+      excess = excess.minus(take);
+    }
+  }
+  if (held.length || doc.held?.length) await tx.execute(sql`update documents set meta = case when ${held.length > 0} then meta || jsonb_build_object('heldBack', ${JSON.stringify(held)}::jsonb) else meta - 'heldBack' end where id = ${id}`);
 }
 
 /** One payment against the (row-locked) purchase; `doc` is re-read by the caller between lines so `due` stays true. */
