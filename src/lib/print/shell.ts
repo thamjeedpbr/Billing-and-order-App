@@ -5,7 +5,7 @@ import { publicShop } from "@/lib/services/public-docs";
 import { resolvePrint } from "@/lib/services/print-templates";
 import { zatcaSettings } from "@/lib/services/zatca";
 import { businessCountry } from "@/lib/countries";
-import { showPhone } from "@/lib/phone-core";
+import { printPhone } from "@/lib/phone";
 import { taxWords } from "@/lib/tax-system";
 import { displayTimeZone } from "@/lib/format";
 import type { DocKind, Paper, PrintDoc } from "./doc";
@@ -33,10 +33,10 @@ export async function printShell(session: Session, o: { kind: DocKind; paper: Pa
     locale: { currency: (b.currencyCode || country.currencyCode || "INR").toUpperCase(), symbol: b.currencySymbol || country.currencySymbol, placement: b.currencyPlacement === "after" ? "after" : "before", timeZone: b.timeZone || displayTimeZone() },
     seller: {
       name: b.name, logoUrl: b.logoUrl, branch: shop?.name && shop.name !== b.name ? shop.name : null, address: shop?.address || null,
-      phone: shop?.mobile ? showPhone(shop.mobile, country) : null, email: shop?.email ?? null,
+      phone: shop?.mobile ? printPhone(shop.mobile, country) : null, email: shop?.email ?? null,
       taxLabel: b.taxLabel1 || tw.number, taxNumber: b.taxNumber1 || null, crn: z?.crn || null,
       otherIdLabel: b.taxNumber2 ? b.taxLabel2 || "Reg. no." : null, otherId: b.taxNumber2 || null,
-      thermalLine: shop ? [shop.name, shop.mobile ? showPhone(shop.mobile, country) : null].filter(Boolean).join(" · ") : null,
+      thermalLine: shop ? [shop.name, shop.mobile ? printPhone(shop.mobile, country) : null].filter(Boolean).join(" · ") : null,
     },
     flags: { showHsn: false, showDisc: false, showTax: false },
   };

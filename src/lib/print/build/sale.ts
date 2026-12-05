@@ -13,7 +13,7 @@ import { sellerAddressFor, zatcaPrintable, zatcaSettings } from "@/lib/services/
 import { xmlTotals } from "@/lib/zatca/sign";
 import { einvoiceMetaOf } from "@/lib/services/einvoice";
 import { businessCountry } from "@/lib/countries";
-import { showPhone } from "@/lib/phone-core";
+import { printPhone } from "@/lib/phone";
 import { serialNote } from "@/lib/serials";
 import { ARABIC_COUNTRIES, taxWords } from "@/lib/tax-system";
 import { displayTimeZone } from "@/lib/format";
@@ -82,7 +82,7 @@ export async function toPrintDoc(session: Session, sale: Printable, as: PrintAs)
     placement: b.currencyPlacement === "after" ? "after" : "before",
     timeZone: b.timeZone || displayTimeZone(),
   };
-  const phone = (v: string | null | undefined) => (v ? showPhone(v, country) : null);
+  const phone = (v: string | null | undefined) => (v ? printPhone(v, country) : null);
 
   const [used, repairNote, shop, addr, own, signed] = await Promise.all([
     usedInvoiceInfo(db, b.id, sale.id),
