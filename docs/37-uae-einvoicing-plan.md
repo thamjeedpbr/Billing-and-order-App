@@ -615,6 +615,17 @@ volume (the only public reseller price); market AED 0.15–2 a bill; providers m
   Peppol ID (always `9900000099`).
 - Tests: `tests/uae-scope.test.ts`, `tests/uae-asp-db.test.ts`.
 
+### 12.8 Send times (2026-12-05) — straight away or at set times
+
+- Settings › UAE VAT & e-invoicing › *When bills are sent to your provider*: **Straight away** (default) or **At set
+  times of the day** (up to 6, shop time zone), in `businesses.settings.uae.sendSchedule` — same card and rule as ZATCA
+  (docs/36 §7, `lib/einv/send-schedule.ts`, `components/einv/SendScheduleCard.tsx`).
+- `queueAspTx` gives the `asp_send` job `run_after` = the next set time, never more than 20 hours after the bill (the
+  FTA's reporting timeline is not published yet; the cap can follow it). **Send** on a bill and releasing bills held
+  for the bill limit (`force`) always send straight away.
+- No migration, no new permission (`settings.business`). Logged (`uae_einv` / `send_schedule`).
+- Not yet: a DB test of the held `asp_send` job (the rule itself is covered by `tests/send-schedule.test.ts`).
+
 ## 10. Sources (accessed 2026-12-04 unless noted)
 
 Official — Ministry of Finance (mof.gov.ae):

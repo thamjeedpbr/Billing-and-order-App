@@ -1,5 +1,5 @@
 "use client";
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Badge, Button, Card, Checkbox, Field, Input, Select } from "@/components/ui";
 import { Modal } from "@/components/ui/Modal";
@@ -33,7 +33,7 @@ const egsFor = (shop: Shop | null) => {
  * each shop's national address, and what happened to the latest bills (reported / cleared / rejected, retry).
  */
 /** `section`: "seller" = the seller card (and the Phase 2 switch); "devices" = set up a unit, the units, shop addresses. */
-export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, overview, section, currency = "SAR" }: { settings: ZatcaSettings; problemsFor: Record<string, string[]>; vatNumber: string; overview: Overview; section: "seller" | "devices"; currency?: string }) {
+export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, overview, section, currency = "SAR", aside }: { settings: ZatcaSettings; problemsFor: Record<string, string[]>; vatNumber: string; overview: Overview; section: "seller" | "devices"; currency?: string; /** next to the seller card: when bills are sent */ aside?: ReactNode }) {
   const router = useRouter();
   const [f, setF] = useState(settings);
   const [errors, setErrors] = useState<Record<string, string[]>>({});
@@ -99,6 +99,7 @@ export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, overview, 
         <Checkbox label="Phase 2 — sign every bill and send it to ZATCA (needs a unit set up under Devices & setup)" checked={f.phase2} onChange={(e) => setF({ ...f, phase2: e.target.checked })} />
         <div><Button onClick={save} disabled={pending}>Save</Button></div>
       </Card>}
+      {section === "seller" && aside}
 
       {section === "devices" && <>
       <Card className="flex flex-col gap-3 lg:col-span-2">

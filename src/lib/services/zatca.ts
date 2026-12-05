@@ -14,6 +14,7 @@ import { buildCsr, keyFromHex, keyToHex, newPrivateKey, readCertificate, type Eg
 import { CLEARANCE_OFF, clearInvoice, complianceCheck, complianceCsid, productionCsid, renewProductionCsid, reportInvoice, type Csid, type FatooraResult } from "@/lib/zatca/api";
 import { logEvent } from "@/lib/db/log";
 import { PREFLIGHT_PREFIX } from "@/lib/zatca/preflight-text";
+import { sendAt, sendScheduleOf } from "@/lib/einv/send-schedule";
 import type { Tx } from "./stock";
 
 /**
@@ -317,6 +318,12 @@ export async function unitForShop(tx: Tx, businessId: number, locationId: number
   return unit ?? null;
 }
 
+/** When a B2C bill signed now is sent: null = straight away (Settings › ZATCA › When bills are sent). */
+async function zatcaSendAt(tx: Tx, businessId: number, now = new Date()) {
+  const [b] = await tx.select({ settings: s.businesses.settings, timeZone: s.businesses.timeZone }).from(s.businesses).where(eq(s.businesses.id, businessId));
+  return b ? sendAt(sendScheduleOf(b.settings, "zatca"), b.timeZone, now) : null;
+}
+
 /**
  * Sign a final sale / sale return into the unit's chain, inside the document's transaction, and queue its submission.
  * Never fails the bill: a problem (no active unit, bad seller details) is written to the unit and the audit log, and
@@ -340,7 +347,9 @@ export async function zatcaSignTx(tx: Tx, businessId: number, documentId: number
         const kept = inv.prepaid.map((p) => ({ id: p.id, taxable: new Decimal(p.taxable).toFixed(2), tax: new Decimal(p.tax).toFixed(2), rate: new Decimal(p.rate).toFixed(4), cat: p.cat }));
         await sp.update(s.documents).set({ meta: sql`coalesce(${s.documents.meta}, '{}'::jsonb) || ${JSON.stringify({ zatcaPrepaid: kept })}::jsonb` }).where(eq(s.documents.id, documentId));
       }
-      await sp.insert(s.jobs).values({ kind: ZATCA_JOB, class: "light", payload: { documentId }, businessId, priority: inv.kind === "standard" ? 1 : 3, maxAttempts: 10, idempotencyKey: `zatca:${documentId}` }).onConflictDoNothing();
+      // a B2C bill waits for the business's send times (docs/36 §7); B2B needs clearance before the buyer has it: always now
+      const runAfter = inv.kind === "simplified" ? await zatcaSendAt(sp, businessId) : null;
+      await sp.insert(s.jobs).values({ kind: ZATCA_JOB, class: "light", payload: { documentId }, businessId, priority: inv.kind === "standard" ? 1 : 3, maxAttempts: 10, idempotencyKey: `zatca:${documentId}`, ...(runAfter ? { runAfter } : {}) }).onConflictDoNothing();
       return { qr: signed.qr };
     });
   } catch (e) {

@@ -297,6 +297,10 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - encrypted files in the desktop Restore;
 - a real restore into a throw-away database (the Worker can't create one).
 
+## E-invoice send times (ZATCA + UAE), 2026-12-05 — docs/36 §7, docs/37 §12.8
+- Settings › ZATCA › Seller details and Settings › UAE: *When bills are sent* — straight away (default) or at set times of the day (up to 6, shop time zone), `settings.zatca|uae.sendSchedule`. The job's `run_after` is the next set time, capped at 20 h after the bill (ZATCA's 24 h B2C limit); ZATCA B2B and every manual Send go at once. Works offline: the job waits in the PC / tablet's own database and runs on its next cron after the time. Held bills don't raise the 12-hour alert; the Sending queue card shows them. No migration, no new permission.
+- Tests: `tests/send-schedule.test.ts`, `tests/send-schedule-db.test.ts` (throwaway database). Not yet: Android sending while the app is closed (WorkManager), a DB test for the held ASP job.
+
 ## ZATCA Phase D — monitoring, 2026-12-04 — docs/36 §6 Phase D, modules/tax-and-invoice-templates.md › Phase D
 - M1 hourly watch emails the owner once per ZATCA problem (`zatca_notices`, migration `0079_zatca_watch`) and the dashboard notice shows every red alert; M2 24-hour clock on waiting B2C bills and "Due within 6 h"; M3 bills-per-day chart with answer time; M4 per-device answered share and answer time; M5 sending queue card and "background run stopped" alert; M6 Super admin › ZATCA across every business. M7 was built in Phase A. No new permission. WhatsApp notices not built (needs a Meta template per business).
 - Tests: `tests/zatca-phase-d.test.ts`; full suite run. Browser-checked on a local database: Monitor (figures, chart, device column, queue card), Bills "h left", dashboard notice. Super admin › ZATCA is checked by the test only (Super admin is website-only; the local check runs as the desktop app). ZATCA plan (docs/36) done except L4 (needs the client's OTP) and D4 (on request).
