@@ -12,7 +12,7 @@ import { IMPERSONATE_COOKIE, impersonationToken, realAuthUserId, requireSuperAdm
 import { isDesktop } from "@/lib/runtime";
 import { companyPrice, extendPeriod, subscriptionState } from "@/lib/platform/subscription";
 import { addToDirectory, changeTenantAddress, checkDatabase, checkDeviceLogin, checkSameBusiness, createBusinessInDatabase, markTenant, migrateTenant, recordTenant, seedCompany, setDeviceAddress } from "./tenants";
-import { OPTIONAL_MODULES, SETUPS } from "@/lib/platform/constants";
+import { CURRENT_SETUPS, OPTIONAL_MODULES, SETUPS, SETUP_LABELS, allowedSetups } from "@/lib/platform/constants";
 import { SHOP_TYPE_KEYS } from "@/lib/modules/shop-types";
 import { allowedModules, isModuleKey, normaliseEnabled, withRequired, type ModuleOverrides } from "@/lib/modules/registry";
 import { companyLimit } from "@/lib/platform/deployment";
@@ -200,9 +200,12 @@ export const setCompanyModules = superAction({
     const chosen = new Set(modules.flatMap((m) => withRequired(m)));
     const inPlan: readonly string[] = row.plan.features.modules ?? OPTIONAL_MODULES;
     const overrides: ModuleOverrides = { add: [...chosen].filter((m) => !inPlan.includes(m)), remove: inPlan.filter((m) => isModuleKey(m) && !chosen.has(m)) };
+    // the same column keeps the company's setup changes (setCompanySetup): keep them
+    const { setupsAdd, setupsRemove } = row.sub.moduleOverrides ?? {};
+    const stored: ModuleOverrides = { ...overrides, ...(setupsAdd ? { setupsAdd } : {}), ...(setupsRemove ? { setupsRemove } : {}) };
     const before = new Set(allowedModules(row.plan.features.modules ?? null, row.sub.moduleOverrides) ?? OPTIONAL_MODULES);
     await db.transaction(async (tx) => {
-      await tx.update(s.subscriptions).set({ moduleOverrides: overrides, updatedAt: new Date() }).where(eq(s.subscriptions.id, row.sub.id));
+      await tx.update(s.subscriptions).set({ moduleOverrides: stored, updatedAt: new Date() }).where(eq(s.subscriptions.id, row.sub.id));
       await logPlatform(tx, { businessId, userId: session.user.id, entity: "subscription", entityId: row.sub.id, action: "modules_changed", changes: { ...overrides } });
     });
     const given = [...chosen].filter((m) => !before.has(m));
@@ -218,6 +221,44 @@ export const setCompanyModules = superAction({
     }
     revalidatePath("/admin", "layout");
     return { added: overrides.add!.length, removed: overrides.remove!.length };
+  },
+});
+
+/**
+ * docs/18 §0, docs/19 §13: the setups one company may use, and the one it runs now. Like modules, the allowed list
+ * starts from the plan and only the difference is stored (subscriptions.module_overrides.setupsAdd / setupsRemove), so a
+ * later change to the plan still reaches it. The current setup is businesses.settings.setup (Settings › Business ›
+ * Setup); it must be one the company is allowed.
+ */
+export const setCompanySetup = superAction({
+  schema: z.object({ businessId: z.coerce.number().int(), setups: z.array(z.enum(SETUPS)).min(1, "Allow at least one setup"), current: z.enum(CURRENT_SETUPS) }),
+  run: async ({ businessId, setups, current }, session) => {
+    const db = await getControlDb();
+    const [row] = await db.select({ sub: s.subscriptions, plan: s.plans }).from(s.subscriptions).innerJoin(s.plans, eq(s.plans.id, s.subscriptions.planId)).where(eq(s.subscriptions.businessId, businessId));
+    if (!row) throw new AppError("Put the company on a plan first");
+    if (!setups.includes(current)) throw new AppError(`Allow "${SETUP_LABELS[current]}" too, or pick another current setup`, "current");
+    const chosen = new Set<string>(setups);
+    const overrides: ModuleOverrides = {
+      ...(row.sub.moduleOverrides ?? {}),
+      setupsAdd: SETUPS.filter((k) => chosen.has(k) && !row.plan.setups.includes(k)),
+      setupsRemove: row.plan.setups.filter((k) => !chosen.has(k)),
+    };
+    const [biz] = await db.select({ settings: s.businesses.settings }).from(s.businesses).where(eq(s.businesses.id, businessId));
+    if (!biz) throw new AppError("Business not found");
+    const before = ((biz.settings ?? {}) as { setup?: string }).setup ?? "cloud";
+    await db.transaction(async (tx) => {
+      await tx.update(s.subscriptions).set({ moduleOverrides: overrides, updatedAt: new Date() }).where(eq(s.subscriptions.id, row.sub.id));
+      await tx.update(s.businesses).set({ settings: sql`coalesce(${s.businesses.settings}, '{}'::jsonb) || ${JSON.stringify({ setup: current })}::jsonb`, updatedAt: new Date() }).where(eq(s.businesses.id, businessId));
+      await logPlatform(tx, { businessId, userId: session.user.id, entity: "subscription", entityId: row.sub.id, action: "setup_changed", changes: { allowed: allowedSetups(row.plan.setups, overrides), setupsAdd: overrides.setupsAdd, setupsRemove: overrides.setupsRemove, setup: before === current ? undefined : { from: before, to: current } } });
+    });
+    // the business's own database holds the row Settings › Business reads; an offline-only company keeps it on its PCs
+    const [tenant] = await db.select({ kind: s.tenantDatabases.kind }).from(s.tenantDatabases).where(eq(s.tenantDatabases.businessId, businessId));
+    if (tenant && tenant.kind !== "offline") await withBusiness(businessId, async () => {
+      const data = await getDb();
+      await data.update(s.businesses).set({ settings: sql`coalesce(${s.businesses.settings}, '{}'::jsonb) || ${JSON.stringify({ setup: current })}::jsonb`, updatedAt: new Date() }).where(eq(s.businesses.id, businessId));
+    });
+    revalidatePath("/admin", "layout");
+    return { allowed: allowedSetups(row.plan.setups, overrides), current };
   },
 });
 
