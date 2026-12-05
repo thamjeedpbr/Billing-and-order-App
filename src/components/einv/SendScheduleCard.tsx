@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Card, Input } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
@@ -34,7 +34,7 @@ export function SendScheduleCard({ kind, schedule }: { kind: ScheduleKey; schedu
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const draft: SendSchedule = { mode, times: times.filter(Boolean) };
-  const example = useMemo(() => sendAt(draft, tz, new Date()), [mode, times.join(), tz]); // eslint-disable-line react-hooks/exhaustive-deps
+  const example = sendAt(draft, tz, new Date()); // cheap: a few date sums per render
 
   const setAt = (i: number, v: string) => setTimes(times.map((x, j) => (j === i ? v : x)));
   const save = () => start(async () => {

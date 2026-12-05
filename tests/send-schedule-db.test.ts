@@ -49,9 +49,8 @@ run("ZATCA send times", () => {
         // other businesses in the test database are left out of the watch
         await tx.execute(sql`update zatca_units set env = 'simulation' where business_id <> ${bid}`);
         const key = newPrivateKey();
-        const [unit] = await tx.insert(schema.zatcaUnits).values({ businessId: bid, env: "production", commonName: "POS-S", serialNumber: "1-Q|2-POS|3-S", orgUnit: "Main", privateKey: await seal(keyToHex(key)),
-          productionToken: "dG9rZW4=", productionSecret: await seal("s3cret"), certificate: testCertificate(key), certExpiresAt: new Date(Date.now() + 5 * 86_400_000), status: "active", lastHash: FIRST_PIH }).returning();
-        const U = unit!.id;
+        await tx.insert(schema.zatcaUnits).values({ businessId: bid, env: "production", commonName: "POS-S", serialNumber: "1-Q|2-POS|3-S", orgUnit: "Main", privateKey: await seal(keyToHex(key)),
+          productionToken: "dG9rZW4=", productionSecret: await seal("s3cret"), certificate: testCertificate(key), certExpiresAt: new Date(Date.now() + 5 * 86_400_000), status: "active", lastHash: FIRST_PIH });
         const [loc] = await tx.execute<{ id: number }>(sql`select id from locations where business_id = ${bid} and deleted_at is null order by id limit 1`);
         const L = Number(loc!.id);
         const userRow = (await tx.query.users.findFirst({ where: (u, { eq }) => eq(u.businessId, bid) }))!;
