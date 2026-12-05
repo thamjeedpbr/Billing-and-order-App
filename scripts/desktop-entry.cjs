@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- plain CommonJS entry, run by node as is */
 // The desktop app server's entry (docs/18 §7h), copied next to Next's standalone server.js by `pnpm build:desktop`.
 // The shop PC must know which address a request really came from (is it this PC itself, or a device on the Wi-Fi?).
 // Next fills x-forwarded-for from the socket only when a request doesn't bring its own, so anyone on the Wi-Fi could
