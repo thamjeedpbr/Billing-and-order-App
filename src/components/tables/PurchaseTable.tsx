@@ -1,14 +1,12 @@
 "use client";
-import { useState, useTransition, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { PurchasePaySheet } from "@/components/purchases/PaymentForm";
-import { changePurchaseStatus } from "@/lib/services/purchases";
+import { CancelPurchaseDialog } from "@/components/purchases/CancelPurchaseDialog";
 import type { PaymentAccountOption, PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
 import { Badge, Button, LinkButton } from "@/components/ui";
 import { Icon } from "@/components/shell/icons";
-import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { MoreMenu, type MenuItem } from "@/components/ui/RowMenu";
-import { toast } from "@/components/ui/toast";
 import { InfiniteTable, type Col, type Page } from "@/components/ui/InfiniteTable";
 import { fmt } from "@/components/documents/money";
 import { DocCell, PartyCell } from "@/components/documents/ListCells";
@@ -40,16 +38,7 @@ export function PurchaseTable({ initial, loadMore, sort, sortLink, sym, can, pay
   const tz = useTimeZone();
   const [payRow, setPayRow] = useState<Row | null>(null);
   const [cancelRow, setCancelRow] = useState<Row | null>(null);
-  const [cancelling, startCancel] = useTransition();
   const router = useRouter();
-  const cancel = () => startCancel(async () => {
-    const r = cancelRow; if (!r) return;
-    try {
-      const res = await changePurchaseStatus({ id: r.id, to: "cancelled", reason: null });
-      if (!res.ok) return toast(res.error.message, "error");
-      setCancelRow(null); toast("Purchase cancelled"); router.refresh();
-    } catch { toast("Could not reach the server. Check the connection and try again.", "error"); }
-  });
   const menu = (r: Row): MenuItem[] => {
     const ordered = r.status === "ordered", received = r.status === "received" || r.status === "partially_received";
     return [
@@ -94,8 +83,7 @@ export function PurchaseTable({ initial, loadMore, sort, sortLink, sym, can, pay
       <PurchasePaySheet id={payRow.id} docNo={payRow.docNo} supplier={payRow.supplier} supplierId={payRow.contactId} due={dueOf(payRow)} methods={payment.methods} accounts={payment.accounts} sym={sym}
         onClose={() => setPayRow(null)} onDone={() => { setPayRow(null); router.refresh(); }} />
     )}
-    <ConfirmDialog open={!!cancelRow} title="Cancel purchase" confirmLabel="Cancel purchase" pending={cancelling} onCancel={() => setCancelRow(null)} onConfirm={cancel}
-      message={cancelRow ? `Cancel ${cancelRow.docNo ?? `purchase #${cancelRow.id}`}${cancelRow.supplier ? ` from ${cancelRow.supplier}` : ""}? Nothing has been received yet. Any payment on it has to be removed first.` : ""} />
+    {cancelRow && <CancelPurchaseDialog id={cancelRow.id} sym={sym} onClose={() => setCancelRow(null)} onDone={() => { setCancelRow(null); router.refresh(); }} />}
   </>);
 }
 

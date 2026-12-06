@@ -60,7 +60,7 @@ export default async function PurchaseView({ params, searchParams }: { params: P
           {canReturn && <Keyed k="B" label="send back to the supplier"><LinkButton href={`/purchases/${p.id}/return`}>Return to supplier</LinkButton></Keyed>}
           <Keyed k="P" label="print"><LinkButton variant="ghost" href={`/print/doc/purchase/${p.id}`} target="_blank">{p.status === "ordered" ? "Print PO" : "Print"}</LinkButton></Keyed>
           {canLabels && <Keyed k="L" label="print labels"><LinkButton variant="ghost" href={`/products/labels?doc=${p.id}`} title="Barcode labels for what was received, with this purchase's batches">Print labels</LinkButton></Keyed>}
-          {can(session, "purchase.update_status") && <PurchaseStatusActions id={p.id} status={p.status} canCancel={can(session, "purchase.delete")} />}
+          {can(session, "purchase.update_status") && <PurchaseStatusActions id={p.id} status={p.status} canCancel={can(session, "purchase.delete")} sym={sym} />}
         </>} />
       <KeyLine keys={[canReceive && ["R", "receive"], canEdit && ["E", "edit"], p.status !== "cancelled" && due > 0.005 && (can(session, "purchase.add_payment") && can(session, "payment.pay_supplier")) && ["F8", "pay"], canReturn && ["B", "send back"], ["P", "print"], canLabels && ["L", "labels"], ["Esc", "back to the list"]]} />
       {justReceived && (p.status === "received" || p.status === "partially_received") && can(session, "product.print_labels") && (

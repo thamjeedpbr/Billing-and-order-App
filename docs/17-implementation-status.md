@@ -532,3 +532,9 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Tables `hub_devices`, `hub_metrics` (migration 0086) are local to each PC and never sync. The desktop and Android builds must be rebuilt to carry migration 0086 and the device id.
 - Tests: `tests/hub-dashboard.test.ts`.
 - Not yet: bills per device, requests per minute, test from a device, per-device speed.
+
+## Cancelling paid purchases; e-way bill lock, 2026-12-06 — modules/purchases.md
+- Cancel purchase (detail page and the list's ··· menu) opens a dialog: what happens to the money paid on it — the supplier pays it back (refund payment), use it for their other open purchases, or keep it as advance with them. Was "Remove the payments before cancelling". `releaseDocumentPayments` / `applyUnallocated` (sale-post.ts) now take the document type.
+- Refused while the purchase has an open return or a live investment deal.
+- India: a bill with a live e-way bill can't be cancelled or edited until the e-way bill is cancelled (`assertNotWithZatca`, alongside the IRN, ZATCA and UAE ASP locks). Signed / sent / IRN bills still take only a return (credit note).
+- Tests: `tests/purchase-cancel-money.test.ts`.
