@@ -117,6 +117,14 @@ export async function createSaleReturnTx(tx: Tx, session: Session, input: z.infe
     await returnStock(tx, { businessId: bid, locationId: sale.locationId!, variationId: target.variationId, productId: target.productId, soldLineId: op.line.id, qty: op.qty.mul(target.factor).toDecimalPlaces(4).toString(), fallbackCost: fallback, documentId: ret.id, documentLineId: ret.lineIds[i]!, movedAt: at, createdBy: session.user.id, serials: op.serials });
     if (op.serials?.length) await tx.update(s.documentLines).set({ serialNumbers: op.serials.map(normaliseSerial) }).where(eq(s.documentLines.id, ret.lineIds[i]!));
   }
+  // A walk-in has no account to hold credit (as on cancelling a walk-in bill): whatever the note is worth beyond what is
+  // still owed on the bill must be handed back now, or the credit would sit on the shared walk-in for any later customer.
+  if (!input.refundNow) {
+    const [c] = sale.contactId ? await tx.select({ isDefault: s.contacts.isDefault }).from(s.contacts).where(eq(s.contacts.id, sale.contactId)) : [];
+    const due = Decimal.max(new Decimal(sale.grandTotal).minus(sale.paidTotal), 0);
+    if ((!c || c.isDefault) && new Decimal(totals.grandTotal).gt(due.plus(0.005)))
+      throw new AppError(`A walk-in customer has no account to keep credit — tick "Refund now" and hand the money back${due.gt(0.005) ? ` (only ${due.toFixed(2)} can come off what is still owed)` : ""}`, "refundNow");
+  }
   if (input.refundNow) {
     if (!input.paymentMethodId) throw new AppError("Pick how the refund was given", "paymentMethodId");
     if (!can(session, "sale.return.refund_cash")) throw new AppError("You need permission: sale.return.refund_cash");

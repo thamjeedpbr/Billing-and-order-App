@@ -4,6 +4,7 @@ import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import type { ReportDef, ReportFilters, ReportResult, Row } from "@/lib/reports/types";
 import { window, localDay, locScope, pick, optionRows, userName, n2, capRows } from "@/lib/reports/sql";
+import { DISC_EXC } from "./profit";
 
 /**
  * Sales reports (modules/reports.md §Sales). Every figure comes from final documents; returns are netted where a
@@ -54,6 +55,21 @@ const LINE_JOINS = sql`
   left join contacts c on c.id = d.contact_id
   left join locations l on l.id = d.location_id
   left join users u on u.id = d.created_by`;
+
+/**
+ * The bill-level discount (an invoice / credit-note discount, never folded into line prices — documents.ts) shared out
+ * over the bill's lines by their value before tax, so item-wise figures add up to the bills and to the profit & loss
+ * (reports/profit.ts DISC_EXC). Join after LINE_JOINS; `bd` is null on a bill with no discount.
+ *  - DISC_EXC_LINE: the line's share of the discount before tax (what comes off revenue)
+ *  - DISC_GROSS_LINE: its share of the whole discount (what comes off the line's total; the difference is tax not charged)
+ */
+const BILL_DISC = (session: Session, f: ReportFilters, withReturns: boolean) => sql`
+  left join (select d.id, ${DISC_EXC} as exc, d.discount_amount as gross,
+      (select sum(x.quantity * x.unit_price_exc) from document_lines x where x.document_id = d.id) as base
+    from documents d where ${docWhere(session, f, withReturns)} and d.discount_amount > 0) bd on bd.id = d.id`;
+const SHARE = sql`coalesce(dl.quantity * dl.unit_price_exc / nullif(bd.base, 0), 0)`;
+const DISC_EXC_LINE = sql`(coalesce(bd.exc, 0) * ${SHARE})`;
+const DISC_GROSS_LINE = sql`(coalesce(bd.gross, 0) * ${SHARE})`;
 
 const MAX = 2000;
 
@@ -165,11 +181,12 @@ async function salesByItem(session: Session, f: ReportFilters): Promise<ReportRe
     select ${G.key}::text as gkey, ${G.name} as name, ${G.href} as _href,
       count(distinct d.id)::int as invoices,
       sum(${SIGN} * dl.quantity * dl.unit_multiplier) as qty,
-      sum(${SIGN} * ${LINE_DISCOUNT}) as discount,
-      sum(${SIGN} * dl.quantity * dl.unit_price_exc) as revenue_exc,
-      sum(${SIGN} * dl.quantity * dl.unit_tax) as tax,
-      sum(${SIGN} * dl.line_total) as total
+      sum(${SIGN} * (${LINE_DISCOUNT} + ${DISC_GROSS_LINE})) as discount,
+      sum(${SIGN} * (dl.quantity * dl.unit_price_exc - ${DISC_EXC_LINE})) as revenue_exc,
+      sum(${SIGN} * (dl.quantity * dl.unit_tax - (${DISC_GROSS_LINE} - ${DISC_EXC_LINE}))) as tax,
+      sum(${SIGN} * (dl.line_total - ${DISC_GROSS_LINE})) as total
     ${LINE_JOINS}
+    ${BILL_DISC(session, f, net)}
     where ${docWhere(session, f, net)} ${cat ? sql`and p.category_id = ${cat}` : sql``}
     group by 1, 2, 3 order by total desc`, MAX, ["invoices", "qty", "revenue_exc", "discount", "tax", "total"]);
   return {
@@ -183,7 +200,7 @@ async function salesByItem(session: Session, f: ReportFilters): Promise<ReportRe
       { label: "Net of tax", value: n2(all.reduce((a, r) => a + Number(r.revenue_exc), 0)) },
       { label: "Total", value: n2(all.reduce((a, r) => a + Number(r.total), 0)) },
     ],
-    note: net ? "Returns are netted off (a credit note reduces the qty and value of its items)." : "Sales only — returns are not deducted.",
+    note: (net ? "Returns are netted off (a credit note reduces the qty and value of its items)." : "Sales only — returns are not deducted.") + " A bill-level discount is shared over the bill's items by their value, so the figures add up to the bills.",
   };
 }
 
@@ -195,9 +212,10 @@ async function salesProfit(session: Session, f: ReportFilters): Promise<ReportRe
     select ${G.key}::text as gkey, ${G.name} as name, ${G.href} as _href,
       count(distinct d.id)::int as invoices,
       sum(${SIGN} * dl.quantity * dl.unit_multiplier) as qty,
-      sum(${SIGN} * dl.quantity * dl.unit_price_exc) as revenue,
+      sum(${SIGN} * (dl.quantity * dl.unit_price_exc - ${DISC_EXC_LINE})) as revenue,
       sum(coalesce((select sum(-m.quantity * coalesce(m.unit_cost, 0)) from stock_movements m where m.document_line_id = dl.id and m.type in ('sale', 'sale_return')), 0)) as cogs
     ${LINE_JOINS}
+    ${BILL_DISC(session, f, true)}
     where ${docWhere(session, f, true)}
     group by 1, 2, 3 order by revenue desc`, MAX, ["invoices", "qty", "revenue", "cogs"]);
   for (const r of rows) { const rev = Number(r.revenue), cogs = Number(r.cogs); r.profit = n2(rev - cogs); r.margin = rev ? ((rev - cogs) / rev) * 100 : null; }
@@ -214,7 +232,7 @@ async function salesProfit(session: Session, f: ReportFilters): Promise<ReportRe
       { label: "Gross profit", value: n2(rev - cogs), tone: rev - cogs >= 0 ? "green" : "red" },
       { label: "Margin", value: String(rev ? ((rev - cogs) / rev) * 100 : 0), kind: "pct" },
     ],
-    note: "Cost of goods is the FIFO cost frozen when each unit left stock (returns restore it). Items that do not track stock carry no cost, so their whole revenue shows as profit.",
+    note: "Revenue is before tax and after discounts — a bill-level discount is shared over the bill's items by their value, as the profit & loss deducts it. Cost of goods is the FIFO cost frozen when each unit left stock (returns restore it). Items that do not track stock carry no cost, so their whole revenue shows as profit.",
   };
 }
 
@@ -228,8 +246,9 @@ async function trending(session: Session, f: ReportFilters): Promise<ReportResul
     select p.id::text as gkey, p.name as name, '/products/' || p.id as _href, cat.name as category, b.name as brand,
       count(distinct d.id)::int as invoices,
       sum(${SIGN} * dl.quantity * dl.unit_multiplier) as qty,
-      sum(${SIGN} * dl.line_total) as total
+      sum(${SIGN} * (dl.line_total - ${DISC_GROSS_LINE})) as total
     ${LINE_JOINS}
+    ${BILL_DISC(session, f, true)}
     where ${docWhere(session, f, true)} ${cat ? sql`and p.category_id = ${cat}` : sql``} ${brand ? sql`and p.brand_id = ${brand}` : sql``}
     group by 1, 2, 3, 4, 5 order by ${by === "qty" ? sql`qty` : sql`total`} desc limit ${top}`);
   return {
@@ -266,20 +285,24 @@ async function salesReps(session: Session, f: ReportFilters): Promise<ReportResu
         sum(case when d.type = 'sale' then d.grand_total else 0 end) as sales, sum(case when d.type = 'sale_return' then d.grand_total else 0 end) as returns
       from documents d where ${docWhere(session, f, true)} group by 1),
     got as (
-      select p.created_by as user_id, count(*)::int as payments, sum(p.amount) as collected from payments p
-      where p.business_id = ${bid} and p.deleted_at is null and p.direction = 'in' and not p.is_refund and not p.is_change_return
+      -- money handed back (a credit note's refund, a cancelled bill's mirror refund, payment-reverse.ts) comes off
+      select p.created_by as user_id, count(*) filter (where p.direction = 'in' and not p.is_refund)::int as payments,
+        sum(case when p.direction = 'in' and not p.is_refund then p.amount else 0 end) as taken,
+        sum(case when p.direction = 'out' and p.is_refund then p.amount else 0 end) as refunded from payments p
+      where p.business_id = ${bid} and p.deleted_at is null and not p.is_change_return
+        and ((p.direction = 'in' and not p.is_refund) or (p.direction = 'out' and p.is_refund))
         and ${window(f, "p.paid_at")} and ${locScope(session, f, "p.location_id")} group by 1),
     spent as (
       select coalesce(d.expense_for_user_id, d.created_by) as user_id, sum(d.grand_total) as expenses from documents d
       where d.business_id = ${bid} and d.type = 'expense' and d.status = 'final' and ${window(f, "d.doc_date")} and ${locScope(session, f, "d.location_id")} group by 1)
     select ${userName("u")} as name, coalesce(sold.invoices, 0)::int as invoices, coalesce(sold.sales, 0) as sales, coalesce(sold.returns, 0) as returns,
-      coalesce(sold.sales, 0) - coalesce(sold.returns, 0) as net, coalesce(got.payments, 0)::int as payments, coalesce(got.collected, 0) as collected, coalesce(spent.expenses, 0) as expenses
+      coalesce(sold.sales, 0) - coalesce(sold.returns, 0) as net, coalesce(got.payments, 0)::int as payments, coalesce(got.taken, 0) as taken, coalesce(got.refunded, 0) as refunded, coalesce(got.taken, 0) - coalesce(got.refunded, 0) as collected, coalesce(spent.expenses, 0) as expenses
     from users u
     left join sold on sold.user_id = u.id left join got on got.user_id = u.id left join spent on spent.user_id = u.id
     where u.business_id = ${bid} and u.deleted_at is null and (sold.user_id is not null or got.user_id is not null or spent.user_id is not null)
     order by net desc`);
   return {
-    columns: [{ key: "name", label: "User" }, { key: "invoices", label: "Invoices", kind: "int" }, { key: "sales", label: "Sales", kind: "money" }, { key: "returns", label: "Returns", kind: "money" }, { key: "net", label: "Net sales", kind: "money" }, { key: "payments", label: "Payments", kind: "int" }, { key: "collected", label: "Collected", kind: "money" }, { key: "expenses", label: "Expenses", kind: "money" }],
+    columns: [{ key: "name", label: "User" }, { key: "invoices", label: "Invoices", kind: "int" }, { key: "sales", label: "Sales", kind: "money" }, { key: "returns", label: "Returns", kind: "money" }, { key: "net", label: "Net sales", kind: "money" }, { key: "payments", label: "Payments", kind: "int" }, { key: "taken", label: "Taken", kind: "money" }, { key: "refunded", label: "Refunded", kind: "money" }, { key: "collected", label: "Collected (net)", kind: "money" }, { key: "expenses", label: "Expenses", kind: "money" }],
     rows,
     note: "Sales are credited to who raised the invoice; collections to who took the money (often a different person, on a later day).",
   };
@@ -318,21 +341,23 @@ async function dailySales(session: Session, f: ReportFilters): Promise<ReportRes
         sum(case when d.type = 'sale_return' then d.grand_total else 0 end) as returns
       from documents d where ${docWhere(session, f, true)} group by 1),
     p as (
-      select ${localDay(f, "p.paid_at")} as day, sum(case when p.direction = 'in' and not p.is_refund and not p.is_change_return then p.amount else 0 end) as collected
+      select ${localDay(f, "p.paid_at")} as day, sum(case when p.direction = 'in' and not p.is_refund and not p.is_change_return then p.amount else 0 end) as taken,
+        -- refunds (a credit note's, a cancelled bill's mirror — payment-reverse.ts) come off what was collected
+        sum(case when p.direction = 'out' and p.is_refund and not p.is_change_return then p.amount else 0 end) as refunded
       from payments p join contacts c on c.id = p.contact_id
       where p.business_id = ${bid} and p.deleted_at is null and c.kind in ('customer', 'both') and ${window(f, "p.paid_at")} and ${locScope(session, f, "p.location_id")} group by 1)
     select coalesce(s.day, p.day) as day, coalesce(s.invoices, 0)::int as invoices, coalesce(s.gross, 0) as gross, coalesce(s.discount, 0) as discount, coalesce(s.tax, 0) as tax,
-      coalesce(s.sales, 0) as sales, coalesce(s.returns, 0) as returns, coalesce(s.sales, 0) - coalesce(s.returns, 0) as net, coalesce(p.collected, 0) as collected
+      coalesce(s.sales, 0) as sales, coalesce(s.returns, 0) as returns, coalesce(s.sales, 0) - coalesce(s.returns, 0) as net, coalesce(p.taken, 0) as taken, coalesce(p.refunded, 0) as refunded, coalesce(p.taken, 0) - coalesce(p.refunded, 0) as collected
     from s full outer join p on p.day = s.day order by 1 desc`);
   return {
-    columns: [{ key: "day", label: "Day", kind: "date" }, { key: "invoices", label: "Invoices", kind: "int" }, { key: "gross", label: "Gross", kind: "money" }, { key: "discount", label: "Discount", kind: "money" }, { key: "tax", label: "Tax", kind: "money" }, { key: "sales", label: "Sales", kind: "money" }, { key: "returns", label: "Returns", kind: "money" }, { key: "net", label: "Net", kind: "money" }, { key: "collected", label: "Collected", kind: "money" }],
+    columns: [{ key: "day", label: "Day", kind: "date" }, { key: "invoices", label: "Invoices", kind: "int" }, { key: "gross", label: "Gross", kind: "money" }, { key: "discount", label: "Discount", kind: "money" }, { key: "tax", label: "Tax", kind: "money" }, { key: "sales", label: "Sales", kind: "money" }, { key: "returns", label: "Returns", kind: "money" }, { key: "net", label: "Net", kind: "money" }, { key: "taken", label: "Taken", kind: "money" }, { key: "refunded", label: "Refunded", kind: "money" }, { key: "collected", label: "Collected (net)", kind: "money" }],
     rows,
     kpis: [
       { label: "Invoices", value: String(rows.reduce((a, r) => a + Number(r.invoices), 0)), kind: "int" },
       { label: "Net sales", value: n2(rows.reduce((a, r) => a + Number(r.net), 0)) },
       { label: "Collected", value: n2(rows.reduce((a, r) => a + Number(r.collected), 0)), tone: "green" },
     ],
-    note: "Collected = every customer payment taken that day, including dues from earlier invoices and advances.",
+    note: "Taken = every customer payment taken that day, including dues from earlier invoices and advances; Refunded = money handed back that day (credit-note refunds, cancelled bills); Collected (net) = taken − refunded.",
   };
 }
 

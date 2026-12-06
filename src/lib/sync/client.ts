@@ -52,6 +52,7 @@ export async function runSync(sql: Sql, opts: { appUrl: string; token: string; b
   const out: SyncStatus = { ok: true, phase: "synced", pulled: 0, pushed: 0, waiting: 0, conflicts: 0, at: new Date().toISOString() };
   const save = () => setMeta(sql, "sync.state", st);
   const [b] = await sql<{ id: string }[]>`select id::text from businesses order by id limit 1`;
+  let behind: string | undefined;
   let bid: number | null = b ? Number(b.id) : null;
   try {
     // 1. first download
@@ -73,7 +74,8 @@ export async function runSync(sql: Sql, opts: { appUrl: string; token: string; b
     if (st.snap || bid == null) return out; // download continues next run
     // 2. the website's changes
     for (let more = true; more && Date.now() < pullUntil; ) {
-      const page = await call<{ changes: Change[]; cursor: Cursor; more: boolean; live?: SyncLive | null }>(opts.appUrl, "/api/sync/pull", opts.token, { cursor: st.pull });
+      const page = await call<{ changes: Change[]; cursor: Cursor; more: boolean; live?: SyncLive | null; behind?: string }>(opts.appUrl, "/api/sync/pull", opts.token, { cursor: st.pull });
+      if (page.behind) { behind = page.behind; break; } // missed changes (lib/sync/prune.ts): still upload below
       if (page.live !== undefined) out.live = page.live;
       // the website has what this PC pushed up to st.push: a row changed here after that was edited apart (sync_reviews)
       if (page.changes.length) { const r = await apply(sql, WEB_NODE, page.changes, bid, { seen: st.push ?? START }); out.pulled += r.applied; out.waiting = r.waiting; out.conflicts += r.conflicts; }
@@ -95,6 +97,7 @@ export async function runSync(sql: Sql, opts: { appUrl: string; token: string; b
     // 4. tell the website what is still waiting here and whether this is the shop PC, so nobody takes cloud sync away
     // while bills sit on this PC (docs/18 §0 "Changing setup"). Best effort: an older website simply ignores it.
     if (!st.snap) await call(opts.appUrl, "/api/sync/pull", opts.token, { report: { pending: await pendingLocal(sql), hub: process.env.HOSTNAME === "0.0.0.0" } }).catch(() => {});
+    if (behind) { out.ok = false; out.error = behind; }
   } catch (e) {
     out.ok = false;
     out.error = e instanceof AppError ? e.message : "Sync failed — will try again";

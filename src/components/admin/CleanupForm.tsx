@@ -13,7 +13,7 @@ export function CleanupForm({ businessId, rows }: { businessId: number; rows: Cl
   const router = useRouter();
   const { ask, confirmDialog } = useConfirm();
   // ticked by default: everything with rows except the unfinished carts (someone may still want one)
-  const [on, setOn] = useState<Set<CleanupKey>>(() => new Set(rows.filter((r) => r.rows > 0 && r.key !== "drafts").map((r) => r.key)));
+  const [on, setOn] = useState<Set<CleanupKey>>(() => new Set(rows.filter((r) => r.rows > 0 && r.key !== "drafts" && r.key !== "wa_messages").map((r) => r.key)));
   const [busy, setBusy] = useState(false);
   const picked = useMemo(() => rows.filter((r) => on.has(r.key) && r.rows > 0), [rows, on]);
   const bytes = picked.reduce((a, r) => a + r.bytes, 0);

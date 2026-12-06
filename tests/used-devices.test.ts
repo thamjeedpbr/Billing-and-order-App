@@ -308,7 +308,7 @@ run("used devices", () => {
       expect(row).toMatchObject({ saleValue: "12000.00", purchaseValue: "10000.00", margin: "2000.00", taxable: "2000.00", tax: "360.00" });
 
       // buyer return: the credit note carries the same tax; the margin report nets to zero
-      const cn = await createSaleReturnTx(tx, f.session, saleReturnSchema.parse({ saleId: inv.id, docDate: f.today, lines: [{ lineId: Number(l.id), quantity: 1, serials: [t.imei] }] }));
+      const cn = await createSaleReturnTx(tx, f.session, saleReturnSchema.parse({ saleId: inv.id, docDate: f.today, refundNow: true, paymentMethodId: f.cash, lines: [{ lineId: Number(l.id), quantity: 1, serials: [t.imei] }] }));
       const rl = await one<{ unit_tax: string; unit_price_exc: string; taxable: string }>(tx, sql`select unit_tax, unit_price_exc, dl.quantity * (dl.unit_price_exc - ${UNTAXED}) as taxable from document_lines dl where document_id = ${cn.id}`);
       expect(Number(rl.taxable)).toBe(2000); // the credit note takes back the same taxable value
       expect([Number(rl.unit_tax), Number(rl.unit_price_exc)]).toEqual([360, 12000]);

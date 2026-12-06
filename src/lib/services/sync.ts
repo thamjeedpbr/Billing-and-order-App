@@ -5,6 +5,7 @@ import { AppError } from "@/lib/errors";
 import { apply, collect, logPosition, snapshot, SNAP_START, type Change, type Cursor, type SnapPos } from "@/lib/sync/engine";
 import { deviceForSync } from "./licensing";
 import { notifySync, syncLive } from "@/lib/sync/notify";
+import { isBehind, PEER_DAYS, prunedUpTo } from "@/lib/sync/prune";
 
 /**
  * The website's side of cloud sync (docs/18 §B3b), called by a PC with its device token (/api/sync/pull, /push):
@@ -31,9 +32,18 @@ export async function syncPull(token: string, req: PullRequest) {
     // the log position is taken before the first page: whatever changes during the copy comes in the changes after it
     const start = req.snap.i === 0 && req.snap.after === SNAP_START.after ? await logPosition(sql) : undefined;
     const page = await snapshot(sql, bid, req.snap, PAGE);
+    // the PC reads from `start` once the copy is done: hold the log from there (lib/sync/prune.ts), however long it takes
+    if (start) await sql`insert into sync_peers (node, x, s) values (${device.nodeCode!}, ${start.x}, ${start.s})
+      on conflict (node) do update set x = excluded.x, s = excluded.s, at = now()`;
     return { node: device.nodeCode!, changes: page.changes, snap: page.next, start };
   }
   const node = device.nodeCode!;
+  // not heard from for so long that the changes after its cursor were trimmed: say so, never skip them silently. It
+  // gets nothing more from here; its own uploads still go up.
+  if (isBehind(req.cursor ?? { x: "0", s: "0" }, await prunedUpTo(sql))) {
+    return { node, changes: [], cursor: req.cursor ?? { x: "0", s: "0" }, more: false, live: null,
+      behind: `This PC was not synced for more than ${PEER_DAYS} days and has missed changes from the website. Its own bills still upload — ask us to set this PC up again so it catches up.` };
+  }
   const page = await collect(sql, bid, req.cursor ?? { x: "0", s: "0" }, (origin) => origin !== node, PAGE);
   // how far this PC has read: an edit it sends later of a row changed after this was made apart (sync_reviews)
   await sql`insert into sync_peers (node, x, s) values (${node}, ${page.next.x}, ${page.next.s})

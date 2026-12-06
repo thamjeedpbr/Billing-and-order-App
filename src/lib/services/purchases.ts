@@ -11,7 +11,7 @@ import type { ActionResult } from "@/lib/validation/common";
 import { insertLines, parseLinesForm, refreshPaid } from "./documents";
 import { dealSchema, liveDealOf, payWithInvestorsTx } from "./investment-deals";
 import { spendWallet, walletBalance, walletPaymentIds } from "./customer-balance";
-import { assertOpenPeriod } from "./period-lock";
+import { assertOpenPeriod, assertRegistersOpen } from "./period-lock";
 import { createPurchaseReturnTx, purchaseReturnSchema } from "./return-post";
 import { parseSerialList } from "@/lib/serials";
 import { variationPickQuery } from "./variation-pick";
@@ -260,6 +260,8 @@ export const deletePayment = action({
         await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "payment", entityId: paymentId, action: "back_to_wallet", changes: { purchases: allocs.map((a) => a.documentId), reason } });
         return { ok: true, backToWallet: true };
       }
+      // the payment itself goes: never out from under a register whose drawer was already counted
+      await assertRegistersOpen(tx, bid, [paymentId]);
       await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.paymentId, paymentId));
       await tx.update(s.payments).set({ deletedAt: new Date() }).where(eq(s.payments.id, paymentId));
       for (const a of allocs) { await refreshPaid(tx, a.documentId); revalidatePath(`/purchases/${a.documentId}`); }

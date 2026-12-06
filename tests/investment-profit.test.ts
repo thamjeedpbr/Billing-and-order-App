@@ -74,7 +74,7 @@ run("investments: profit when the stock sells, and settlement", () => {
         // the stock has gone out: the deal can't be undone any more
         expect(await refused(tx as never, () => undoDealTx(tx, session, { id: deal.id, reason: null }))).toMatch(/already sold/);
         const [sl] = await tx.execute<{ id: number }>(sql`select id from document_lines where document_id = ${s1.id}`);
-        await createSaleReturnTx(tx, session, saleReturnSchema.parse({ saleId: s1.id, docDate: today, lines: [{ lineId: Number(sl!.id), quantity: 100 }] }));
+        await createSaleReturnTx(tx, session, saleReturnSchema.parse({ saleId: s1.id, docDate: today, refundNow: true, paymentMethodId: CASH, lines: [{ lineId: Number(sl!.id), quantity: 100 }] }));
         const m1 = await money();
         expect(m1).toMatchObject({ unitsSold: "300", sales: "12000.00", cost: "9000.00", profit: "3000.00", owner: "2200.00" });
         // A: 3,000 × (20,000 ÷ 30,000) × 40% = 800

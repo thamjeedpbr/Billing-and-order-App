@@ -5,6 +5,7 @@ import { getDb } from "@/lib/db/client";
 import { can, type Session } from "@/lib/auth/session";
 import { localDate, resolveRange } from "@/lib/reports/range";
 import { window, locScope } from "@/lib/reports/sql";
+import { COGS_AT, COGS_FROM, COGS_LIVE, DISC_EXC } from "./reports/profit";
 import { num, type SPRec } from "@/lib/list-params";
 import type { RangeKey, ReportFilters } from "@/lib/reports/types";
 
@@ -78,9 +79,9 @@ function grossProfit(s: Session, f: ReportFilters) {
   const SIGN = sql`(case when d.type = 'sale_return' then -1 else 1 end)`;
   return sql`(
     (select coalesce(sum(${SIGN} * dl.quantity * dl.unit_price_exc), 0) from document_lines dl join documents d on d.id = dl.document_id where ${docs})
-    - (select coalesce(sum(${SIGN} * d.discount_amount + (case when d.meta->>'moneyOnly' = 'true' then d.subtotal else 0 end)), 0) from documents d where ${docs})
-    - (select coalesce(sum(-m.quantity * coalesce(m.unit_cost, 0)), 0) from stock_movements m
-        where m.business_id = ${bidOf(s)} and m.type in ('sale', 'sale_return') and ${window(f, "m.moved_at")} and ${locScope(s, f, "m.location_id")}))`;
+    - (select coalesce(sum(${SIGN} * ${DISC_EXC} + (case when d.meta->>'moneyOnly' = 'true' then d.subtotal else 0 end)), 0) from documents d where ${docs})
+    - (select coalesce(sum(-m.quantity * coalesce(m.unit_cost, 0)), 0) from ${COGS_FROM}
+        where m.business_id = ${bidOf(s)} and m.type in ('sale', 'sale_return') and ${COGS_LIVE} and ${window(f, COGS_AT)} and ${locScope(s, f, "m.location_id")}))`;
 }
 
 /** The stock ledger's value in scope — the same figure as the books and the stock report (stock-value.ts, review H10). */

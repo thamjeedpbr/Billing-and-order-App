@@ -34,6 +34,7 @@ async function run() {
     if (control) await enqueue("db_size_check", {}, { idempotencyKey: `db_size_check:${new Date().toISOString().slice(0, 10)}` }); // sizes and log trims (docs/29 §5a)
     if (control) await (await import("@/lib/services/backups")).queueNightlyBackup(); // tonight's backups (docs/12 §6c)
     await enqueue("store_prune", {}, { idempotencyKey: `store_prune:${new Date().toISOString().slice(0, 10)}` });
+    await enqueue("db_housekeep", {}, { idempotencyKey: `db_housekeep:${new Date().toISOString().slice(0, 10)}` }); // synced changes, finished jobs (docs/29 §5a)
     await enqueue("stock_drift_check", {}, { idempotencyKey: `stock_drift_check:${new Date().toISOString().slice(0, 10)}` });
     await enqueue("rental_daily", {}, { idempotencyKey: `rental_daily:${new Date().toISOString().slice(0, 13)}` }); // hourly
     await enqueue("zatca_watch", {}, { idempotencyKey: `zatca_watch:${new Date().toISOString().slice(0, 13)}` }); // hourly: ZATCA problems to the owner (docs/36 M1)
