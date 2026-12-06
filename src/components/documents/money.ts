@@ -20,7 +20,13 @@ export function totalsMath(lines: EditLine[], h: { discountType: string; discoun
   return { subtotal, tax, discount, other, grand };
 }
 import { money } from "@/lib/format";
+import { plainSigns } from "@/lib/currency-signs";
 /** An amount with the business's currency symbol (lib/format.ts money): pass `sym` only to show another one. */
 export const fmt = (v: Decimal | string | number, sym?: string) => money(D(v as string).toNumber(), sym);
+/**
+ * The same for text the system draws, not the page — dropdown lists (<option>), hover tooltips (title): our font
+ * can't reach those, so the new riyal / dirham signs go as SAR / AED there (lib/currency-signs.ts).
+ */
+export const fmtPlain = (v: Decimal | string | number, sym?: string) => plainSigns(fmt(v, sym));
 /** Local "now" for datetime-local inputs. */
 export const nowLocal = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };

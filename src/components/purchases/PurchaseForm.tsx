@@ -20,6 +20,7 @@ import { fmt, totalsMath, type EditLine } from "@/components/documents/money";
 import { heldInFor, InvestorStakes, MoneyFrom, stakesReady, stakesTotal, useInvestCandidates, type StakeRow } from "@/components/investments/PayWithInvestors";
 import type { InvestCandidate } from "@/lib/services/investment-deals";
 import type { PaymentAccountOption, PaymentMethodOption } from "@/lib/payments/account-fit";
+import { plainSigns } from "@/lib/currency-signs";
 
 type Opt = { id: number; name: string };
 type Supplier = Opt & { mobile?: string | null };
@@ -224,7 +225,7 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, methods =
               <div className="flex items-center justify-between gap-2 text-[14px]">
                 <span className="text-ink-soft">Discount{t.discount.gt(0) && <span className="ml-1.5 tabular-nums text-accent">-{fmt(t.discount, sym)}</span>}</span>
                 <span className="flex items-center gap-1">
-                  <Select name="discountType" value={discountType} onChange={(e) => setDiscountType(e.target.value)} className="!h-[34px] !w-[64px] !px-1.5 text-[13px]" aria-label="Discount type"><option value="">None</option><option value="percentage">%</option><option value="fixed">{sym}</option></Select>
+                  <Select name="discountType" value={discountType} onChange={(e) => setDiscountType(e.target.value)} className="!h-[34px] !w-[64px] !px-1.5 text-[13px]" aria-label="Discount type"><option value="">None</option><option value="percentage">%</option><option value="fixed">{plainSigns(sym)}</option></Select>
                   <Input name="discountValue" value={discountValue} onChange={(e) => setDiscountValue(e.target.value)} className={`${num} !w-[88px]`} inputMode="decimal" aria-label="Discount" />
                 </span>
               </div>
