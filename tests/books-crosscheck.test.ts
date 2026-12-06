@@ -12,6 +12,9 @@ import type { ReportFilters, Row } from "../src/lib/reports/types";
 import { REPORTS } from "../src/lib/reports/registry";
 import type { ReportResult } from "../src/lib/reports/types";
 import { ledgerBalances } from "../src/lib/services/gl";
+import { balanceSheet, trialBalance } from "../src/lib/services/accounts-reports";
+import { paymentAccountStatement } from "../src/lib/services/account-statement";
+import { expectBooks } from "./support/contact-check";
 import type { Tx } from "../src/lib/services/stock";
 import { createPurchaseTx, headerSchema } from "../src/lib/services/purchase-post";
 import { saveSaleTx, cancelSaleTx, saleSchema } from "../src/lib/services/sale-post";
@@ -217,6 +220,15 @@ run("books cross-check", () => {
     const dr = lb.reduce((a, r) => a.plus(r.debit), new Decimal(0)), cr = lb.reduce((a, r) => a.plus(r.credit), new Decimal(0));
     expect(dr.minus(cr).abs().toNumber()).toBeLessThan(0.01);
     dump("ledger", lb.map((r) => `${r.key} ${r.closing.toFixed(2)}`).join(" | "));
+    // the accounts reports built on it: trial balance and Balance Sheet balance, every entry posts balanced to a known
+    // ledger, and each payment account's statement closes at its ledger balance
+    expect((await trialBalance(session, {})).difference).toBe("0.00");
+    expect((await balanceSheet(session, today)).difference).toBe("0.00");
+    await expectBooks(db, [bid]);
+    for (const a of await db.execute<{ id: number }>(sql`select id::int from payment_accounts where business_id = ${bid} and deleted_at is null`)) {
+      const st = await paymentAccountStatement(session, Number(a.id));
+      expect(Number(st.closing), `account ${a.id}`).toBeCloseTo(Number(lb.find((r) => r.key === `account:${a.id}`)?.closing ?? 0), 2);
+    }
 
     // receivables / payables
     const docs = await db.execute<{ id: number; type: string; status: string; g: string; p: string; ps: string }>(sql`select id::int, type, status, grand_total::text g, paid_total::text p, payment_status ps from documents where contact_id in (${cust!.id}, ${sup!.id}) order by id`);
