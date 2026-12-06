@@ -538,3 +538,12 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Refused while the purchase has an open return or a live investment deal.
 - India: a bill with a live e-way bill can't be cancelled or edited until the e-way bill is cancelled (`assertNotWithZatca`, alongside the IRN, ZATCA and UAE ASP locks). Signed / sent / IRN bills still take only a return (credit note).
 - Tests: `tests/purchase-cancel-money.test.ts`.
+
+## Profit & loss by module, 2026-12-06 — docs/mockups/pl-by-module.html
+- Profit & loss has two tabs: Statement (as before) and By module — Shop sales, Repairs, Used phones, Rentals (only the modules switched on; a switched-off module's figures stay in Shop sales). Income, cost of goods, gross profit, own costs, shared costs, net profit and margin per module; the modules' net profits add up to the statement's (`services/reports/profit-modules.ts`).
+- A bill line's module: repair / rental bills by their kind (a credit note follows its bill), used phones by `products.is_used`, the rest Shop sales. Bill discount, round-off and charges are shared over the bill's lines by value. Outside repair parts go with their line.
+- Own costs: the pay of people whose HR profile says "Counts under" a module (`staff_profiles.pl_module`, migration 0090) — everything entered for them, and the business share of their payroll deductions spread by person; lost / damaged rental units under Rentals; other stock losses under Shop sales.
+- Shared costs (other expenses, whole-business staff): split by share of income (default), gross profit, fixed percentages or not at all — the "Split shared costs by" select, the default and percentages saved in `businesses.settings.plModules` (Shared costs panel, needs settings.business).
+- A module opens a side panel (bottom sheet on a phone): how its net profit is worked out, then Bills / Staff / Shared costs tabs and a link to its reports (`ReportDef.panel`, `?m=`; generic, any report can have one). Staff amounts need the pay details permission.
+- Tests: `tests/books-crosscheck.test.ts` (opt-in, `BOOKS_CROSSCHECK=1`): modules sum to the statement under every split rule; the Repairs panel matches its row.
+- Not yet: expense categories tagged to a module; van sales / kitchen as their own lines (they are in Shop sales); a by-module print layout (Print gives the table).

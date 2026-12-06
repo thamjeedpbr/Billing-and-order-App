@@ -76,11 +76,13 @@ export function Key({ href, icon, label, hint, go, n }: { href: string; icon: Re
  * Right-side slide-over for a create / edit form, driven by the URL (`?new=1` / `?edit=`): closing is a link back to
  * `closeHref`, so the backdrop, ✕ and Esc (via data-hotkey="cancel") all work without client state.
  */
-export function SidePanel({ title, subtitle, closeHref, children }: { title: string; subtitle?: string; closeHref: string; children: ReactNode }) {
+export function SidePanel({ title, subtitle, closeHref, children, sheet }: { title: string; subtitle?: string; closeHref: string; children: ReactNode; /** wider, and a bottom sheet on a phone (a report's detail) */ sheet?: boolean }) {
   return (
     <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true" aria-label={title}>
       <Link href={closeHref} scroll={false} aria-label="Close" tabIndex={-1} className="absolute inset-0 animate-[fade-in_.16s_ease-out] bg-slate-900/25 backdrop-blur-[1px]" />
-      <aside className="absolute inset-y-0 right-0 flex w-[440px] max-w-[94vw] animate-[slide-in_.2s_cubic-bezier(.2,.8,.2,1)] flex-col bg-white shadow-2xl">
+      <aside className={cx("absolute inset-y-0 right-0 flex max-w-[94vw] animate-[slide-in_.2s_cubic-bezier(.2,.8,.2,1)] flex-col bg-white shadow-2xl",
+        sheet ? "w-[500px] max-sm:inset-x-0 max-sm:top-auto max-sm:max-h-[88dvh] max-sm:w-full max-sm:max-w-none max-sm:animate-[sheet-up_.18s_ease-out] max-sm:rounded-t-[18px]" : "w-[440px]")}>
+        {sheet && <div className="mx-auto mt-2 h-[5px] w-10 shrink-0 rounded-full bg-line sm:hidden" aria-hidden />}
         <header className="flex items-start justify-between gap-3 border-b border-line-soft px-5 pt-4 pb-3">
           <div className="min-w-0">
             <h2 className="truncate text-[16px] font-semibold tracking-tight text-ink">{title}</h2>

@@ -1718,6 +1718,14 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "ALTER TABLE \"devices\" ADD COLUMN \"sync_report_at\" timestamp with time zone;",
    "ALTER TABLE \"devices\" ADD COLUMN \"is_hub\" boolean;"
   ]
+ },
+ {
+  "tag": "0090_staff_pl_module",
+  "when": 1796527553333,
+  "hash": "9b9488b097bad9965d53a102f4530b8b4ba722945216a46bf32244b1946fcf01",
+  "statements": [
+   "ALTER TABLE \"staff_profiles\" ADD COLUMN \"pl_module\" text;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

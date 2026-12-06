@@ -25,7 +25,7 @@ const isNum = (c: Column) => c.num || ["money", "qty", "int", "pct"].includes(c.
  * The one grid every report renders into: sortable headers (URL-driven), numeric columns right-aligned, a sticky
  * totals row. Rows are plain data; links come from a sibling field named by `column.href`.
  */
-export function ReportTable({ result, sym, sort, sortHref, print }: { result: ReportResult; sym: string; sort?: string; sortHref?: (s: string) => string; print?: boolean }) {
+export function ReportTable({ result, sym, sort, sortHref, panelHref, print }: { result: ReportResult; sym: string; sort?: string; sortHref?: (s: string) => string; panelHref?: (key: string) => string; print?: boolean }) {
   const { rows } = result;
   const totals = result.totals === null ? null : result.totals ?? sumRows(result.columns, rows);
   // Screen: detail columns ride under the column they describe (lib/reports/fold.ts). Print keeps every column.
@@ -44,9 +44,11 @@ export function ReportTable({ result, sym, sort, sortHref, print }: { result: Re
           <tr>
             {columns.map((c) => {
               const text = cell(c, r[c.key], sym);
-              const href = c.href ? r[c.href] : null;
+              // a panel cell opens the report's side panel (?m=<key>); otherwise a plain link
+              const panel = c.panel && panelHref && !print && r[c.panel] != null ? panelHref(String(r[c.panel])) : null;
+              const href = panel ?? (c.href ? r[c.href] : null);
               const tone = print ? null : statusTone(c, r[c.key]);
-              const main = tone ? <Badge tone={tone}>{text.replace(/_/g, " ")}</Badge> : href && !print ? <Link href={String(href)} className={`text-brand hover:underline ${c.sub.length ? "font-semibold" : ""}`}>{text}</Link> : c.sub.length ? <span className="font-medium">{text}</span> : text;
+              const main = tone ? <Badge tone={tone}>{text.replace(/_/g, " ")}</Badge> : href && !print ? <Link href={String(href)} scroll={panel ? false : undefined} className={`text-brand hover:underline ${c.sub.length || panel ? "font-semibold" : ""}`}>{text}{panel && <span aria-hidden className="ml-1 text-ink-soft">›</span>}</Link> : c.sub.length ? <span className="font-medium">{text}</span> : text;
               const sub = c.sub.map((x) => r[x.key] == null || r[x.key] === "" ? null : cell(x, r[x.key], sym)).filter(Boolean).join(" · ");
               return <td key={c.key} className={isNum(c) ? "num whitespace-nowrap tabular-nums" : c.kind === "mono" ? "whitespace-nowrap font-mono text-[11.5px]" : c.kind === "date" || c.kind === "datetime" ? "whitespace-nowrap tabular-nums" : undefined}>{main}{sub && <div className="whitespace-nowrap font-sans text-[11px] font-normal tabular-nums text-ink-soft">{sub}</div>}</td>;
             })}
@@ -68,7 +70,7 @@ const TONE = { neutral: "text-ink", green: "text-accent", amber: "text-ink", red
  * The report sheet (docs/mockups/report-view.html): totals band, the note, the table and the row count in one white
  * panel, so a report's figures read as one thing. The totals band replaces the separate KPI cards on screen.
  */
-export function ReportSheet({ result, sym, sort, sortHref }: { result: ReportResult; sym: string; sort?: string; sortHref?: (s: string) => string }) {
+export function ReportSheet({ result, sym, sort, sortHref, panelHref }: { result: ReportResult; sym: string; sort?: string; sortHref?: (s: string) => string; panelHref?: (key: string) => string }) {
   const kpis = result.kpis ?? [];
   const shownOf = result.truncated && result.count ? `${result.rows.length} of ${result.count}` : "";
   const note = [result.note, !result.truncated ? "" : shownOf
@@ -93,7 +95,7 @@ export function ReportSheet({ result, sym, sort, sortHref }: { result: ReportRes
         </p>
       )}
       <div className="overflow-auto">
-        <ReportTable result={result} sym={sym} sort={sort} sortHref={sortHref} />
+        <ReportTable result={result} sym={sym} sort={sort} sortHref={sortHref} panelHref={panelHref} />
       </div>
       <div className="flex justify-between gap-3 border-t border-line-soft px-3.5 py-1.5 text-[12px] text-ink-soft">
         <span className="max-lg:hidden">Press <span className="kbd">?</span> for every key on this page</span>
