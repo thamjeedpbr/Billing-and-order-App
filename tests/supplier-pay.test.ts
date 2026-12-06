@@ -1,4 +1,5 @@
 import "../src/lib/env/load";
+import { expectContactBooks } from "./support/contact-check";
 import { describe, it, expect } from "vitest";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -81,6 +82,7 @@ run("supplier payments against the database", () => {
         await tx.execute(sql`delete from role_permissions where role_id = ${accRole} and permission_key = 'payment.pay_supplier'`);
         await seedPermissionRegistry(tx as never);
         expect(await has(accRole)).toBe(false);
+        await expectContactBooks(tx);
         throw ROLLBACK;
       });
     } catch (e) {

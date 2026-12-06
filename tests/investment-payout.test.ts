@@ -1,4 +1,5 @@
 import "../src/lib/env/load";
+import { expectContactBooks } from "./support/contact-check";
 import { describe, it, expect, vi } from "vitest";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -87,6 +88,7 @@ run("investments: settle and pay out", () => {
         // B: capital locked again (ready for the next deal), the profit free in the wallet
         expect(Number(await walletBalance(tx, B.contactId))).toBe(500);
         expect(Number(await spendableWallet(tx, B.contactId))).toBe(100);
+        await expectContactBooks(tx);
         throw ROLLBACK;
       }).catch((e) => { if (e !== ROLLBACK) throw e; });
     } finally { await client.end(); }

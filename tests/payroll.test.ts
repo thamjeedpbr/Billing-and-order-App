@@ -1,4 +1,5 @@
 import "../src/lib/env/load";
+import { expectContactBooks } from "./support/contact-check";
 import { describe, it, expect } from "vitest";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -148,6 +149,7 @@ run("payroll against the database", () => {
         const cover = al.find((x) => x.kind === "cover");
         expect(cover?.daysLeft).toBe(10);
         expect(cover?.detail).toBe("Bupa · P-77");
+        await expectContactBooks(tx);
         throw ROLLBACK;
       });
     } catch (e) { if (e !== ROLLBACK) throw e; } finally { await client.end(); }
@@ -192,6 +194,7 @@ run("payroll against the database", () => {
         // the rest of June is still payable
         const rest = await paySalaryDueTx(T, session, { userId: sam!.id, periodFrom: "2032-06-11", periodTo: "2032-06-20", units: null, advance: null, paymentMethodId: cash!.id, accountId: null, paidOn: "2032-06-20", locationId: null, referenceNo: null });
         expect(rest.paid).toBe("1000.00");
+        await expectContactBooks(tx);
         throw ROLLBACK;
       });
     } catch (e) { if (e !== ROLLBACK) throw e; } finally { await client.end(); }

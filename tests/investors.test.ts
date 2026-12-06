@@ -1,4 +1,5 @@
 import "../src/lib/env/load";
+import { expectContactBooks } from "./support/contact-check";
 import { describe, it, expect, vi } from "vitest";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -110,6 +111,7 @@ run("investors: lock wallet money", () => {
 
         const entries = await tx.execute<{ kind: string }>(sql`select kind from investor_entries where investor_id = ${id} order by id`);
         expect(entries.map((e) => e.kind)).toEqual(["lock", "unlock", "unlock", "lock", "unlock"]);
+        await expectContactBooks(tx);
         throw ROLLBACK;
       });
     } catch (e) {

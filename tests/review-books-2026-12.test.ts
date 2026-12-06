@@ -1,4 +1,5 @@
 import "../src/lib/env/load";
+import { expectContactBooks } from "./support/contact-check";
 import { describe, it, expect } from "vitest";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -100,6 +101,7 @@ run("books review: cost dating, walk-in returns, closed registers", () => {
         await tx.execute(sql`update cash_registers set status = 'open', closed_at = null where id = ${reg!.id}`);
         await cancelMoneyVoucherTx(tx, session, vo.id, "test");
 
+        await expectContactBooks(tx);
         throw ROLLBACK;
       });
     } catch (e) { if (e !== ROLLBACK) throw e; }

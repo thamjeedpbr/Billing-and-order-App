@@ -1,4 +1,5 @@
 import "../src/lib/env/load";
+import { expectContactBooks } from "./support/contact-check";
 import { describe, it, expect } from "vitest";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -120,6 +121,7 @@ run("accounts: returns, cancels, receipts and the period lock keep the ledger ba
         await cancelSaleTx(tx, session, due.id, null, "advance");
         await expectBalanced();
 
+        await expectContactBooks(tx);
         throw ROLLBACK;
       });
     } catch (e) {

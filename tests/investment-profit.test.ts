@@ -1,4 +1,5 @@
 import "../src/lib/env/load";
+import { expectContactBooks } from "./support/contact-check";
 import { describe, it, expect, vi } from "vitest";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -108,6 +109,7 @@ run("investments: profit when the stock sells, and settlement", () => {
         expect(await refused(tx as never, () => settleDealTx(tx, session, { id: deal.id, paidAt: today }))).toMatch(/already settled/);
         const kinds = await tx.execute<{ kind: string }>(sql`select kind from investor_entries where investor_id = ${A} order by id`);
         expect(kinds.map((k) => k.kind)).toEqual(["lock", "invest", "capital_return", "profit"]);
+        await expectContactBooks(tx);
         throw ROLLBACK;
       });
     } catch (e) {
@@ -152,6 +154,7 @@ run("investments: profit when the stock sells, and settlement", () => {
         expect(Number(await spendableWallet(tx, Number(c!.id)))).toBe(100);
         const [n] = await tx.execute<{ n: number }>(sql`select count(*)::int as n from documents where type = 'expense' and (meta->>'investmentDealId')::bigint = ${deal.id}`);
         expect(n!.n).toBe(0);
+        await expectContactBooks(tx);
         throw ROLLBACK;
       });
     } catch (e) {

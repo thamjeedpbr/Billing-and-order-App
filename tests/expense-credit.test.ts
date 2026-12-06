@@ -1,4 +1,5 @@
 import "../src/lib/env/load";
+import { expectContactBooks } from "./support/contact-check";
 import { describe, it, expect } from "vitest";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -94,6 +95,7 @@ run("expense on credit", () => {
         expect((await docOf(s1.id)).payment_status).toBe("due");
         expect(Number((await contactLedger(tx, S, "supplier")).closing)).toBe(0);
 
+        await expectContactBooks(tx);
         throw ROLLBACK;
       });
     } catch (e) {
