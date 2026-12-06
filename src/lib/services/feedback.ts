@@ -14,6 +14,7 @@ import { waEventOn, waRecipient, whatsappSettings } from "./whatsapp-settings";
 import { businessCountry } from "@/lib/countries";
 import { myLocationsSql } from "@/lib/auth/locations";
 import { publicLinkOrigin } from "@/lib/public-origin";
+import { linkBusiness } from "@/lib/db/tenant";
 
 /**
  * Feedback (docs/30 §3, optional module `feedback`). A request is one `feedback` row per record (repair job, rental,
@@ -57,7 +58,7 @@ export async function requestFeedbackTx(tx: Tx, biz: Biz, source: FeedbackSource
   const settings = feedbackSettings(biz.settings as Record<string, unknown>);
   const [row] = await tx.insert(s.feedback).values({
     businessId: biz.id, locationId: sub.locationId, source, sourceId, subject: sub.subject, contactId: sub.contactId, staffUserId: sub.staffUserId,
-    token: `${biz.id}-${newPublicToken()}`, requestedBy: by, channel, questions: askedQuestions(settings, source),
+    token: `${await linkBusiness(tx, biz.id)}-${newPublicToken()}`, requestedBy: by, channel, questions: askedQuestions(settings, source),
   }).onConflictDoNothing().returning({ id: s.feedback.id, token: s.feedback.token });
   if (row) return { id: row.id, token: row.token, created: true };
   const [again] = await tx.select({ id: s.feedback.id, token: s.feedback.token }).from(s.feedback).where(and(eq(s.feedback.businessId, biz.id), eq(s.feedback.source, source), eq(s.feedback.sourceId, sourceId)));
