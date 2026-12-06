@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chatLink, googleBlockedPage, inside, isGoogleRejected, isHttps, isOAuthStart } from "../desktop/src/ai-hosts";
+import { chatLink, googleBlockedPage, inside, isGoogleRejected, isHttps, isOAuthStart, loadFailedPage, safeUrl } from "../desktop/src/ai-hosts";
 
 describe("desktop AI panel: pages kept inside the panel", () => {
   it("keeps the chat sites and their sign-in pages", () => {
@@ -63,5 +63,18 @@ describe("desktop AI panel: pages kept inside the panel", () => {
     expect(chatLink("claude", "https://user:pw@claude.ai/")).toBeNull();
     expect(chatLink("claude", "some text, no link")).toBeNull();
     expect(chatLink("unknown", "https://claude.ai/")).toBeNull();
+  });
+
+  it("logs addresses without sign-in tokens", () => {
+    expect(safeUrl("https://claude.ai/magic-link?x=1#SECRET")).toBe("https://claude.ai/magic-link");
+    expect(safeUrl("https://auth.openai.com/cb?code=SECRET")).toBe("https://auth.openai.com/cb");
+    expect(safeUrl("data:text/html,hello")).toBe("(panel page)");
+    expect(safeUrl("nope")).toBe("(not a web address)");
+  });
+  it("the load-failed page names the chat, the reason (escaped) and reloads the chat", () => {
+    const page = decodeURIComponent(loadFailedPage("claude", "https://claude.ai/new", "<b>bad</b> (-105)"));
+    expect(page).toContain("Claude didn't load");
+    expect(page).toContain("&lt;b&gt;bad&lt;/b&gt;");
+    expect(page).toContain('href="https://claude.ai/new"');
   });
 });

@@ -85,3 +85,23 @@ export function chatLink(key: string, text: string): string | null {
     return u.protocol === "https:" && !u.username && !u.password && (CHAT_DOMAINS[key] ?? []).some((d) => under(u.hostname, d)) ? u.href : null;
   } catch { return null; }
 }
+
+/** A web address for the panel's log: site and path only. The query and #fragment are dropped (sign-in tokens live there). */
+export const safeUrl = (url: string) => {
+  try { const u = new URL(url); return u.protocol === "data:" ? "(panel page)" : `${u.protocol}//${u.host}${u.pathname}`; } catch { return "(not a web address)"; }
+};
+
+/** The page the panel shows when the chat site didn't load or its page stopped, instead of a white box. */
+export function loadFailedPage(key: string, back: string, reason: string): string {
+  const name = LABEL[key] ?? "The chat";
+  const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] ?? c);
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(name)} didn't load</title><style>
+    body{font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:#1d2433;margin:0;padding:28px 24px;max-width:520px}
+    h1{font-size:17px;margin:0 0 10px}p{margin:6px 0}.soft{color:#5b6478}
+    a.btn{display:inline-block;margin-top:14px;background:#1f5eff;color:#fff;border-radius:8px;padding:8px 14px;text-decoration:none;font-weight:600}
+  </style></head><body><h1>${esc(name)} didn't load</h1>
+  <p>Check the internet connection, then press <b>Reload</b>.</p>
+  <p class="soft">Reason: ${esc(reason)}. If it keeps happening, send ai-panel.log from Help › Open logs folder.</p>
+  <a class="btn" href="${esc(back)}">Reload</a></body></html>`;
+  return "data:text/html;charset=utf-8," + encodeURIComponent(html);
+}
