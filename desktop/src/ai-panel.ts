@@ -1,5 +1,5 @@
 import { BrowserWindow, WebContentsView, session, shell, systemPreferences, type Session } from "electron";
-import { googleBlockedPage, inside, isGoogleRejected, isHttps } from "./ai-hosts";
+import { googleBlockedPage, inside, isGoogleRejected, isHttps, isOAuthStart } from "./ai-hosts";
 
 /**
  * The AI panel (docs/26 › AI button): the real ChatGPT / Claude / … website beside the app's page. ChatGPT, Claude and
@@ -31,6 +31,11 @@ const views = new Map<string, WebContentsView>();
 let bounds: Rect | null = null;
 let shownKey: string | null = null;
 let chatSession: Session | null = null;
+/** The app's own website host(s), kept in the panel too (ai-hosts.ts › inside). */
+let site: string[] = [];
+export function setWebsite(appUrl: string) { try { site = [new URL(appUrl).hostname]; } catch { site = []; } }
+/** Stays in the panel: a chat site, a sign-in page, the app's website, or the start of an OAuth sign-in. */
+const keep = (url: string) => inside(url, site) || isOAuthStart(url);
 
 /** The panel's session: a browser like Chrome to the chat sites (Google's sign-in refuses anything that looks embedded). */
 function chats(): Session {
@@ -72,7 +77,7 @@ function guard(wc: Electron.WebContents, win: BrowserWindow, key: string, popup 
   wc.on("did-navigate-in-page", (_e, url, isMainFrame) => { if (isMainFrame) rejected(url); });
   // sign-in pop-ups (Google, Apple, Microsoft) stay in the panel's session; anything else opens in the user's browser
   wc.setWindowOpenHandler(({ url }) => {
-    if (inside(url) || (popup && isHttps(url)) || url === "about:blank") {
+    if (keep(url) || (popup && isHttps(url)) || url === "about:blank") {
       return { action: "allow", overrideBrowserWindowOptions: { parent: win, width: 520, height: 720, autoHideMenuBar: true, title: "Sign in",
         webPreferences: { session: chats(), sandbox: true, contextIsolation: true, nodeIntegration: false } } };
     }
@@ -82,7 +87,7 @@ function guard(wc: Electron.WebContents, win: BrowserWindow, key: string, popup 
   // a pop-up is a sign-in window: it may visit whatever its sign-in needs (same walled-off session, no preload)
   wc.on("did-create-window", (child) => guard(child.webContents, win, key, true));
   wc.on("will-navigate", (e, url) => {
-    if (inside(url) || (popup && isHttps(url))) return;
+    if (keep(url) || (popup && isHttps(url))) return;
     e.preventDefault();
     if (/^https?:/.test(url)) void shell.openExternal(url);
   });

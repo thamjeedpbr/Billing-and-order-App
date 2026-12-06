@@ -14,7 +14,7 @@ import { checkHost, cleanHosts, findHosts, hostOrigin, startFallback, type Fallb
 import { listBluetooth, writeBluetooth } from "./bluetooth";
 import { answerDiscovery, HUB_PORTS, lanAddresses, portFree } from "./lan-scan";
 import { checkNow, closeUpdateWindow, startUpdates, updateState } from "./updates";
-import { aiPanel, hideAll as hideAiPanel, watchWindow as watchAiPanel, type AiOp } from "./ai-panel";
+import { aiPanel, hideAll as hideAiPanel, setWebsite as setAiWebsite, watchWindow as watchAiPanel, type AiOp } from "./ai-panel";
 import { sendDeviceId } from "./hub-device";
 import { fixFirewall, probeHub } from "./hub-probe";
 import { activate as activateLicence, activateWithCode, currentLicence, licenceFile, machineHash, pcCode, readDirect, readToken, renew as renewLicence } from "./licence";
@@ -100,6 +100,7 @@ function createWindow() {
   // the shop PC fallback: a counter in use never jumps back to the website mid-bill; a note on the shop PC's pages
   main.webContents.on("before-input-event", () => fallback?.input());
   main.webContents.on("did-finish-load", () => fallback?.pageLoaded());
+  setAiWebsite(config.appUrl);
   watchAiPanel(main);
 }
 
