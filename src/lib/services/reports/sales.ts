@@ -213,7 +213,9 @@ async function salesProfit(session: Session, f: ReportFilters): Promise<ReportRe
       count(distinct d.id)::int as invoices,
       sum(${SIGN} * dl.quantity * dl.unit_multiplier) as qty,
       sum(${SIGN} * (dl.quantity * dl.unit_price_exc - ${DISC_EXC_LINE})) as revenue,
-      sum(coalesce((select sum(-m.quantity * coalesce(m.unit_cost, 0)) from stock_movements m where m.document_line_id = dl.id and m.type in ('sale', 'sale_return')), 0)) as cogs
+      sum(coalesce((select sum(-m.quantity * coalesce(m.unit_cost, 0)) from stock_movements m where m.document_line_id = dl.id and m.type in ('sale', 'sale_return')), 0)
+        -- a repair job's outside part (bought from another shop, no stock): what the shop paid for it (reports/profit.ts OUTSIDE_COST)
+        + case when d.type = 'sale' then coalesce((select dl.quantity * rc.unit_cost from repair_line_costs rc where rc.document_line_id = dl.id), 0) else 0 end) as cogs
     ${LINE_JOINS}
     ${BILL_DISC(session, f, true)}
     where ${docWhere(session, f, true)}
@@ -232,7 +234,7 @@ async function salesProfit(session: Session, f: ReportFilters): Promise<ReportRe
       { label: "Gross profit", value: n2(rev - cogs), tone: rev - cogs >= 0 ? "green" : "red" },
       { label: "Margin", value: String(rev ? ((rev - cogs) / rev) * 100 : 0), kind: "pct" },
     ],
-    note: "Revenue is before tax and after discounts — a bill-level discount is shared over the bill's items by their value, as the profit & loss deducts it. Cost of goods is the FIFO cost frozen when each unit left stock (returns restore it). Items that do not track stock carry no cost, so their whole revenue shows as profit.",
+    note: "Revenue is before tax and after discounts — a bill-level discount is shared over the bill's items by their value, as the profit & loss deducts it. Cost of goods is the FIFO cost frozen when each unit left stock (returns restore it), plus what the shop paid for the outside parts on repair bills. Items that do not track stock carry no cost, so their whole revenue shows as profit.",
   };
 }
 
