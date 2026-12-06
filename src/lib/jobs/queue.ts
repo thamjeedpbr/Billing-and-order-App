@@ -21,6 +21,9 @@ export const JOB_REGISTRY: Record<string, { class: JobClass; handler: (job: type
   // docs/29 §5a: every database's size against its limit; log databases (and log lines in main databases) trimmed — control only
   db_size_check: { class: "light", handler: async () => ({ done: true, result: await (await import("@/lib/services/db-size")).checkDatabaseSizes() }) },
   store_prune: { class: "light", handler: async () => ({ done: true, result: await (await import("@/lib/store/prune")).pruneStore() }) },
+  // docs/29 §5a + docs/18 §B3a: synced changes every reader has, resolved sync conflicts, finished jobs / print / scale
+  // sends and store API errors — every database (a PC's too, from its desktop shell)
+  db_housekeep: { class: "light", handler: async () => ({ done: true, result: await dbHousekeep() }) },
   // WhatsApp Cloud API auto-messages (services/whatsapp.ts): queued inside the record's transaction, retried with back-off
   // docs/30 §4: video uploads that never finished are marked failed (daily)
   video_housekeep: { class: "light", handler: async () => ({ done: true, result: await (await import("@/lib/services/video")).videoHousekeep(await getDb()) }) },
@@ -173,4 +176,10 @@ export async function runLightJobs(worker = "cf-cron", limit = 5) {
     }
   }
   return claimed.length;
+}
+
+async function dbHousekeep() {
+  const sync = await (await import("@/lib/sync/prune")).pruneSync((await getDb()).$client);
+  const cleanup = await (await import("@/lib/services/db-cleanup")).nightlyCleanup();
+  return { sync, cleanup };
 }
