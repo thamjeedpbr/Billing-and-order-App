@@ -94,11 +94,14 @@ export const desktop = (): DesktopBridge | undefined => {
  * with the system dialog only when none is chosen; on the Android app it is Android's print screen; in a browser it is
  * the usual print dialog.
  */
-export function printPage(kind: "receipt" | "document" = "document"): Promise<{ ok: boolean; error?: string }> {
+export async function printPage(kind: "receipt" | "document" = "document"): Promise<{ ok: boolean; error?: string }> {
+  // web fonts first — the new riyal / dirham signs come from our own font (lib/currency-signs.ts), fetched only once
+  // the page shows one; a silent desktop print right after the page opens would otherwise print an empty box
+  await Promise.race([document.fonts?.ready, new Promise((r) => setTimeout(r, 3000))]).catch(() => undefined);
   const d = desktop();
   if (d) return d.print(kind).catch((e: unknown) => ({ ok: false, error: String(e) }));
   window.print();
-  return Promise.resolve({ ok: true });
+  return { ok: true };
 }
 
 /** The Windows / Mac app: a page it opens gets its own window, which can print silently and close itself. */

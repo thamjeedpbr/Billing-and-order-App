@@ -6,6 +6,7 @@ import { toast } from "@/components/ui/toast";
 import { digitsOnly, showPhone, waLink, waNumber } from "@/lib/phone-core";
 import { useBusinessCountry } from "./CountryContext";
 import { PhoneInput } from "./PhoneInput";
+import { plainSigns } from "@/lib/currency-signs";
 
 /**
  * Sending a message to a customer / supplier over WhatsApp (docs/06 §17 "Sending"), the same everywhere — invoices,
@@ -82,10 +83,10 @@ export function WhatsAppSendModal({ title, to, message, onClose, onSent, optOut,
   const digits = waNumber(phone, country);
   const send = (via: "whatsapp" | "sms") => {
     if (via === "whatsapp") openWhatsApp(phone, country, text);
-    else window.location.href = `sms:${digits ? `+${digits}` : ""}?&body=${encodeURIComponent(text)}`;
+    else window.location.href = `sms:${digits ? `+${digits}` : ""}?&body=${encodeURIComponent(plainSigns(text))}`;
     onSent?.(via); onClose();
   };
-  const copy = async () => { await navigator.clipboard.writeText(text); toast("Message copied"); };
+  const copy = async () => { await navigator.clipboard.writeText(plainSigns(text)); toast("Message copied"); };
   return (
     <Modal title={title} onClose={onClose} width={width ?? "w-[520px]"}>
       <div className="flex flex-col gap-3">

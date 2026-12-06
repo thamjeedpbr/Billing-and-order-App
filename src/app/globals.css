@@ -41,8 +41,8 @@
   --color-stop: var(--stop);
   --color-stop-soft: var(--stop-soft);
   /* fonts ship with the app (@fontsource, imported in app/layout.tsx): no download from Google at build time */
-  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-sans: "Quikpair Currency", "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Quikpair Currency", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
   --font-brand: "Poppins", "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif; /* the Quikpair wordmark only */
 }
 
@@ -155,3 +155,7 @@ main :is(.overflow-auto, .overflow-x-auto, .overflow-y-auto, .overflow-scroll, .
   .report-grid tfoot td:first-child { background: var(--color-zebra); }
   .report-grid thead th:first-child { z-index: 3; background: #fff; }
 }
+
+/* The new Saudi riyal ⃁ and UAE dirham signs (Unicode 17 / 18) drawn by our own tiny font, so phones and PCs whose fonts
+   don't have them yet still show the sign. unicode-range: fetched only on a page that has one (lib/currency-signs.ts). */
+@font-face { font-family: "Quikpair Currency"; src: url("./fonts/currency-signs.woff2") format("woff2"); font-display: swap; unicode-range: U+20C1, U+20C3; }

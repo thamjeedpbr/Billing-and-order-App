@@ -15,10 +15,11 @@ export type BlockProps = { doc: PrintDoc; f: PrintFormat; s: TemplateSettings };
 
 /** Base CSS of an A4 page: paper size, the items grid, numbers right-aligned; `--accent` from the template's style. */
 export const FONTS: Record<TemplateSettings["style"]["font"], string> = {
-  sans: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif',
-  serif: 'Georgia, "Times New Roman", Times, serif',
-  mono: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
-  condensed: '"Arial Narrow", "Roboto Condensed", "Helvetica Neue", Arial, sans-serif',
+  // "Quikpair Currency" first: it only draws the new riyal / dirham signs (lib/currency-signs.ts), the rest falls through
+  sans: '"Quikpair Currency", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif',
+  serif: '"Quikpair Currency", Georgia, "Times New Roman", Times, serif',
+  mono: '"Quikpair Currency", ui-monospace, "SF Mono", Menlo, Consolas, monospace',
+  condensed: '"Quikpair Currency", "Arial Narrow", "Roboto Condensed", "Helvetica Neue", Arial, sans-serif',
 };
 
 /**
@@ -41,7 +42,7 @@ export function a4Css(s: TemplateSettings) {
   .a4 .r { text-align: right !important; font-variant-numeric: tabular-nums; }
   .a4 .c { text-align: center !important; }
   .a4 .muted { color: var(--muted); }
-  .a4 .ar { font-family: "Noto Naskh Arabic", "Geeza Pro", "Arial", sans-serif; direction: rtl; }
+  .a4 .ar { font-family: "Quikpair Currency", "Noto Naskh Arabic", "Geeza Pro", "Arial", sans-serif; direction: rtl; }
   .a4 .keep { break-inside: avoid; }
   .a4 .html img { max-width: 100%; }
 ${scopedCss(st.css)}

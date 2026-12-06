@@ -265,6 +265,8 @@ describe("text-mode receipt on PrintDoc (P5)", () => {
   it("toAscii spells currency signs as the code and drops other scripts", () => {
     expect(toAscii("₹ 1,200 · paid", "INR")).toBe("INR 1,200 - paid");
     expect(toAscii("فاتورة Bill")).toBe("Bill");
+    expect(toAscii("\u20c1 1,200", "SAR")).toBe("SAR 1,200");
+    expect(toAscii("﷼ 50", "SAR")).toBe("SAR 50");
   });
   it("a sample document renders on every thermal template", () => {
     for (const k of ["t80.standard", "t80.saudi", "t80.india"] as const) {

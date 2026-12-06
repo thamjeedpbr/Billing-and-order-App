@@ -12,10 +12,10 @@ export type SheetItem = LabelItem | PlacedLabel;
 export function Label({ item, t, ctx }: { item: SheetItem; t: LabelTemplate; ctx: LabelContext }) {
   const els = isPlacedLabel(item) ? item.els : layoutLabel(item, t, ctx).els;
   return (
-    <div className="label relative overflow-hidden bg-white text-black" style={{ width: `${t.labelWMm}mm`, height: `${t.labelHMm}mm`, fontFamily: "Arial, Helvetica, sans-serif" }}>
+    <div className="label relative overflow-hidden bg-white text-black" style={{ width: `${t.labelWMm}mm`, height: `${t.labelHMm}mm`, fontFamily: '"Quikpair Currency", Arial, Helvetica, sans-serif' }}>
       {els.map((e, i) => e.kind === "text" ? (
         <div key={i} style={{ position: "absolute", left: `${e.xMm}mm`, top: `${e.yMm}mm`, width: `${e.wMm}mm`, height: `${e.hMm * 1.15}mm`, fontSize: `${e.hMm}mm`, lineHeight: 1.15, fontWeight: e.bold ? 700 : 400,
-          fontFamily: e.mono ? "ui-monospace, Menlo, Consolas, monospace" : undefined, letterSpacing: e.mono ? "0.04em" : undefined, textAlign: e.align ?? "center", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{e.text}</div>
+          fontFamily: e.mono ? '"Quikpair Currency", ui-monospace, Menlo, Consolas, monospace' : undefined, letterSpacing: e.mono ? "0.04em" : undefined, textAlign: e.align ?? "center", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{e.text}</div>
       ) : (
         <div key={i} style={{ position: "absolute", left: `${e.xMm}mm`, top: `${e.yMm}mm`, width: `${e.wMm}mm`, height: `${e.hMm}mm`, lineHeight: 0 }}
           dangerouslySetInnerHTML={{ __html: barcodeSvg(e, { width: e.wMm, height: e.hMm }) }} />

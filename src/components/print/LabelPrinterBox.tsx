@@ -6,7 +6,7 @@ import type { LabelEl } from "@/lib/labels";
 import type { ActionResult } from "@/lib/validation/common";
 import type { GlyphWire } from "@/lib/print/bitmap";
 import { labelPayloadBytes } from "@/lib/print/label";
-import { renderGlyphs } from "@/lib/print/glyph-render";
+import { loadGlyphFonts, renderGlyphs } from "@/lib/print/glyph-render";
 import {
   BAUD_RATES, NO_LOCAL_PRINT, chooseDevice, forgetDevice, localPrintSupported, savedDevice, serialSupported, usbSupported, writeToDevice, type SavedDevice,
 } from "@/lib/print/local-device";
@@ -89,6 +89,7 @@ export function LabelPrinterBox({ printers, blocked, texts, send }: { printers: 
   const skipped = (n: number) => setNote(n ? `${n} line${n === 1 ? " was" : "s were"} left out: this browser could not draw ${n === 1 ? "it" : "them"} for the label printer. Use Print (browser) for the full label.` : null);
 
   const run = async (download: boolean) => {
+    await loadGlyphFonts(texts());
     const r = await send({ printerId: printer.id, glyphs: glyphs(), download });
     if (!r.ok) { toast(r.error.fieldErrors ? Object.values(r.error.fieldErrors)[0]?.[0] ?? r.error.message : r.error.message, "error"); return null; }
     skipped(r.data.skippedLines);

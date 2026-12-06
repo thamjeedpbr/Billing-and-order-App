@@ -10,6 +10,7 @@ import { firstNumber, openWhatsApp, RecipientField } from "@/components/phone/Wh
 import { SHARE_DEFAULTS, fillTemplate, type ShareKind, type ShareTemplates } from "@/lib/share-templates";
 import { shareTemplatesAction } from "@/app/(app)/settings/share-messages/actions";
 import { saveBlob } from "@/lib/download";
+import { plainSigns } from "@/lib/currency-signs";
 
 /** Templates read once per page load (they change rarely; a reload picks up an edit). */
 let cachedTemplates: ShareTemplates | null = null;
@@ -58,7 +59,7 @@ export function ShareInvoiceModal({ inv, sym, businessName, onClose }: { inv: Sh
       const blob = await invoicePdf(data);
       const file = new File([blob], `${(inv.docNo ?? "invoice").replace(/[^\w-]+/g, "-")}.pdf`, { type: "application/pdf" });
       if (navigator.canShare?.({ files: [file] })) {
-        try { await navigator.share({ files: [file], title: `Invoice ${inv.docNo ?? ""}`, text }); } catch { /* closed the sheet */ }
+        try { await navigator.share({ files: [file], title: `Invoice ${inv.docNo ?? ""}`, text: plainSigns(text) }); } catch { /* closed the sheet */ }
       } else {
         saveBlob(file, file.name);
         toast("PDF downloaded — attach it in WhatsApp");
@@ -67,7 +68,7 @@ export function ShareInvoiceModal({ inv, sym, businessName, onClose }: { inv: Sh
   };
   const share = async () => {
     if (!navigator.share) return void copy();
-    try { await navigator.share({ title: `Invoice ${inv.docNo ?? ""}`, text, url }); } catch { /* closed the sheet */ }
+    try { await navigator.share({ title: `Invoice ${inv.docNo ?? ""}`, text: plainSigns(text), url }); } catch { /* closed the sheet */ }
   };
   return (
     <Modal title={`Share invoice ${inv.docNo ?? ""}`} onClose={onClose}>

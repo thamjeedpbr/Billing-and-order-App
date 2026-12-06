@@ -1,0 +1,34 @@
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { hasNewSign, plainSigns } from "@/lib/currency-signs";
+import { toAscii } from "@/lib/print/text";
+import { waLink } from "@/lib/phone-core";
+
+describe("new riyal / dirham signs (docs/06 §19)", () => {
+  it("plainSigns spells the signs as their codes, with tidy spacing", () => {
+    expect(plainSigns("Total ⃁1,234.50")).toBe("Total SAR 1,234.50");
+    expect(plainSigns("Total 1,234.50 ⃃")).toBe("Total 1,234.50 AED");
+    expect(plainSigns("(⃁5.00)")).toBe("(SAR 5.00)");
+    expect(plainSigns("Due ⃃ 99.00.\nThanks")).toBe("Due AED 99.00.\nThanks");
+  });
+  it("other symbols are left alone", () => {
+    expect(plainSigns("₹1,200 · ﷼ 50 · د.إ 9")).toBe("₹1,200 · ﷼ 50 · د.إ 9");
+    expect(hasNewSign("₹1,200")).toBe(false);
+    expect(hasNewSign("⃃ 1")).toBe(true);
+  });
+  it("WhatsApp links carry the code, not the sign", () => {
+    const url = waLink("501234567", { dialCode: "966", phoneValidation: null } as never, "Bill ⃁100.00");
+    expect(decodeURIComponent(url.split("text=")[1]!)).toBe("Bill SAR 100.00");
+  });
+  it("text-mode thermal receipts print the code for both signs", () => {
+    expect(toAscii("⃃ 1,200", "AED")).toBe("AED 1,200");
+    expect(toAscii("⃁ 1,200", "SAR")).toBe("SAR 1,200");
+  });
+  it("our font is bundled and holds both glyphs", () => {
+    const css = readFileSync("src/app/globals.css", "utf8");
+    expect(css).toMatch(/font-family: "Quikpair Currency"; src: url\("\.\/fonts\/currency-signs\.woff2"\)/);
+    expect(css).toContain("unicode-range: U+20C1, U+20C3");
+    const font = readFileSync("src/app/fonts/currency-signs.woff2");
+    expect(font.subarray(0, 4).toString("latin1")).toBe("wOF2");
+  });
+});
