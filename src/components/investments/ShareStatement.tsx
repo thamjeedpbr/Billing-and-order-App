@@ -5,6 +5,7 @@ import { Button } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { WhatsAppSendModal } from "@/components/phone/WhatsAppSend";
 import { ensureInvestorLink } from "@/lib/services/investor-actions";
+import { usePublicOrigin } from "@/components/phone/CountryContext";
 
 /**
  * modules/investments.md Phase 5 — the investor's read-only investment statement link (`/iv/<token>`): copy it, send it
@@ -13,7 +14,8 @@ import { ensureInvestorLink } from "@/lib/services/investor-actions";
 export function ShareStatementButton({ id, name, mobile, token, businessName }: { id: number; name: string; mobile: string | null; token: string | null; businessName: string }) {
   const [pending, start] = useTransition(); const [t, setT] = useState(token); const router = useRouter();
   const [send, setSend] = useState<string | null>(null);
-  const link = (tok: string) => `${window.location.origin}/iv/${tok}`;
+  const origin = usePublicOrigin();
+  const link = (tok: string) => `${origin}/iv/${tok}`;
   const get = (rotate = false) => new Promise<string>((res) => start(async () => {
     const r = await ensureInvestorLink({ id, rotate });
     if (!r.ok) { toast(r.error.message, "error"); return res(""); }

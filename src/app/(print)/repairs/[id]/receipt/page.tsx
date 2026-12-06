@@ -14,6 +14,7 @@ const RC_CSS = `.rc td { padding: 2px 4px; vertical-align: top } .rc { width: 10
 import { deviceName } from "@/components/repairs/status";
 import { businessCountry } from "@/lib/countries";
 import { showPhone } from "@/lib/phone-core";
+import { publicLinkOrigin } from "@/lib/public-origin";
 
 /**
  * Delivery receipt / warranty card (modules/repair.md §Warranty): what was done, the parts fitted (with serials, when
@@ -37,7 +38,8 @@ export default async function RepairReceipt({ params, searchParams }: { params: 
   const shop = await publicShop(b.id, { locationId: first.job.locationId });
   const rs = repairSettings(b.settings);
   const h = await headers();
-  const origin = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host") ?? ""}`;
+  // the website, also when printed on a shop PC (lib/public-origin.ts)
+  const origin = publicLinkOrigin() ?? `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host") ?? ""}`;
   const thermal = format === "80";
   const shell = await printShell(session, { kind: "repair_receipt", paper: thermal ? "thermal" : "a4", locationId: first.job.locationId });
   const qr = await QRCode.toString(`${origin}/t/${first.job.publicToken}`, { type: "svg", margin: 1, errorCorrectionLevel: "M" });

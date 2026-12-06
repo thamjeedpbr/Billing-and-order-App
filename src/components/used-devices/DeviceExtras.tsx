@@ -9,6 +9,7 @@ import { fmt } from "@/components/documents/money";
 import { WhatsAppSendModal, type SendTo } from "@/components/phone/WhatsAppSend";
 import { fillTemplate, SHARE_DEFAULTS } from "@/lib/share-templates";
 import { reverseUsedReturn, setSellerIdVerified, usedShareTemplates } from "@/app/(app)/used-devices/actions";
+import { usePublicOrigin } from "@/components/phone/CountryContext";
 
 /** "Reverse" on a return in the phone's Returns panel: cancels the credit / debit note (asks for a reason). */
 export function ReverseReturnButton({ serialId, returnId, docNo, kind }: { serialId: number; returnId: number; docNo: string | null; kind: "buyer" | "seller" }) {
@@ -97,11 +98,11 @@ type Who = "buyer" | "seller" | "customer";
  * The texts start from Settings › Share messages.
  */
 export function SendMenu({ info, sym }: { info: ShareInfo; sym: string }) {
-  const [who, setWho] = useState<Who | null>(null);
+  const [who, setWho] = useState<Who | null>(null); const origin = usePublicOrigin();
   const [menu, setMenu] = useState(false);
   const [tpl, setTpl] = useState<{ usedBought: string; usedSold: string }>({ usedBought: SHARE_DEFAULTS.usedBought, usedSold: SHARE_DEFAULTS.usedSold });
   useEffect(() => { void usedShareTemplates({}).then((r) => { if (r.ok) setTpl(r.data); }); }, []);
-  const link = (id: string) => `${typeof window !== "undefined" ? window.location.origin : ""}/i/${id}`;
+  const link = (id: string) => `${origin}/i/${id}`;
   const choices: Array<{ who: Who; label: string }> = [
     ...(info.buyer ? [{ who: "buyer" as const, label: "To the buyer (bill link)" }] : []),
     ...(info.seller ? [{ who: "seller" as const, label: "To the seller (buy slip link)" }] : []),
