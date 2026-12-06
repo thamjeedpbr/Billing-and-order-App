@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld("desktop", {
     show: (v: { key: string; url: string; bounds: { x: number; y: number; width: number; height: number } | null; reset?: boolean }) => ipcRenderer.invoke("desktop:ai-panel", { op: "show", ...v }) as Promise<boolean>,
     hide: () => ipcRenderer.invoke("desktop:ai-panel", { op: "hide" }) as Promise<boolean>,
     external: (url: string) => ipcRenderer.invoke("desktop:ai-panel", { op: "external", url }) as Promise<boolean>,
+    /** Open the sign-in link the user copied (from the chat site's email) in that chat's panel. */
+    pasteLink: (v: { key: string; url: string }) => ipcRenderer.invoke("desktop:ai-panel", { op: "paste", ...v }) as Promise<{ ok: true } | { ok: false; error: "no-link" | "not-shown" }>,
   },
   /** The website only: the company's shop PC list, kept so this counter can switch to it offline (docs/18 §7d). */
   rememberHosts: (v: unknown) => ipcRenderer.invoke("desktop:remember-hosts", v) as Promise<boolean>,

@@ -66,3 +66,22 @@ export function googleBlockedPage(key: string, back: string): string {
   ${steps}${key === "gemini" ? "" : `<a class="btn" href="${back}">Back to sign in</a>`}</body></html>`;
   return "data:text/html;charset=utf-8," + encodeURIComponent(html);
 }
+
+/** Each chat site's own domains: a sign-in link pasted for that chat must be on one of them. */
+const CHAT_DOMAINS: Record<string, string[]> = {
+  chatgpt: ["chatgpt.com", "openai.com"], claude: ["claude.ai", "claude.com", "anthropic.com"], gemini: ["gemini.google.com", "google.com"],
+  perplexity: ["perplexity.ai"], mistral: ["mistral.ai"],
+};
+
+/**
+ * A sign-in link copied from the email a chat site sent (Claude's "click the link sent to …"): the https address
+ * on that chat's own domains, or null. Only the link itself is taken: surrounding text and spaces are dropped.
+ */
+export function chatLink(key: string, text: string): string | null {
+  const m = /https:\/\/[^\s<>"']+/.exec(text.trim());
+  if (!m) return null;
+  try {
+    const u = new URL(m[0]);
+    return u.protocol === "https:" && !u.username && !u.password && (CHAT_DOMAINS[key] ?? []).some((d) => under(u.hostname, d)) ? u.href : null;
+  } catch { return null; }
+}

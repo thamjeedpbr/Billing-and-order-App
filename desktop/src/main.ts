@@ -155,7 +155,7 @@ function ipc() {
   ipcMain.handle("desktop:ai-panel", async (e, op: AiOp) => {
     if (!main || e.sender !== main.webContents || !isAppUrl(e.sender.getURL()) || !op || typeof op !== "object") return false;
     if (op.op === "show" && op.bounds && !["x", "y", "width", "height"].every((k) => Number.isFinite((op.bounds as Record<string, unknown>)[k]))) return false;
-    try { return aiPanel(main, op); } catch { hideAiPanel(); return false; }
+    try { return await aiPanel(main, op); } catch { hideAiPanel(); return false; }
   });
   // window.desktop.print(kind): silently to the chosen printer, or the system dialog when none is set for that kind
   ipcMain.handle("desktop:print", async (e, kind: "receipt" | "document") => {
