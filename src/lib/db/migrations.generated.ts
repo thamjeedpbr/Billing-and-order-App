@@ -1718,6 +1718,15 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "ALTER TABLE \"devices\" ADD COLUMN \"sync_report_at\" timestamp with time zone;",
    "ALTER TABLE \"devices\" ADD COLUMN \"is_hub\" boolean;"
   ]
+ },
+ {
+  "tag": "0090_profit_percent_range",
+  "when": 1796480823886,
+  "hash": "958a3c050372db9b91d887eb5dc8febc3477aaf85455361ad0578efa5c36fe4b",
+  "statements": [
+   "ALTER TABLE \"variations\" ALTER COLUMN \"profit_percent\" SET DATA TYPE numeric(18, 4);",
+   "ALTER TABLE \"variations\" ALTER COLUMN \"profit_percent\" SET DEFAULT '0';"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [
