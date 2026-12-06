@@ -15,11 +15,23 @@ const under = (host: string, d: string) => host === d || host.endsWith("." + d);
 /** google.co.in, google.com.sa, google.ae, google.de … (google.com itself is in INSIDE) */
 const GOOGLE_COUNTRY = /(^|\.)google\.(com?\.)?[a-z]{2}$/;
 
-/** A chat site or a sign-in page it sends you to: stays in the panel. */
-export const inside = (url: string) => {
+/**
+ * A chat site or a sign-in page it sends you to: stays in the panel. `site` = the app's own website hosts
+ * (erp.quikpair.com): a chat site connecting to Quikpair (its Connectors setting) opens Quikpair's sign-in and
+ * "Allow" pages, which must finish in the panel or the chat never learns it was connected.
+ */
+export const inside = (url: string, site: readonly string[] = []) => {
   try {
     const u = new URL(url);
-    return u.protocol === "https:" && (INSIDE.some((d) => under(u.hostname, d)) || GOOGLE_COUNTRY.test(u.hostname));
+    return u.protocol === "https:" && (INSIDE.some((d) => under(u.hostname, d)) || GOOGLE_COUNTRY.test(u.hostname) || site.includes(u.hostname));
+  } catch { return false; }
+};
+
+/** The first page of an OAuth sign-in (a chat site connecting to another app): it has to come back to the chat. */
+export const isOAuthStart = (url: string) => {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && u.searchParams.has("client_id") && (u.searchParams.has("redirect_uri") || u.searchParams.has("response_type"));
   } catch { return false; }
 };
 

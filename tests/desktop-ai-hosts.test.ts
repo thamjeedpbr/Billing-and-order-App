@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { googleBlockedPage, inside, isGoogleRejected, isHttps } from "../desktop/src/ai-hosts";
+import { googleBlockedPage, inside, isGoogleRejected, isHttps, isOAuthStart } from "../desktop/src/ai-hosts";
 
 describe("desktop AI panel: pages kept inside the panel", () => {
   it("keeps the chat sites and their sign-in pages", () => {
@@ -39,5 +39,17 @@ describe("desktop AI panel: pages kept inside the panel", () => {
     const gem = decodeURIComponent(googleBlockedPage("gemini", "https://gemini.google.com/app"));
     expect(gem).toContain("Open in browser");
     expect(gem).not.toContain("Back to sign in");
+  });
+
+  it("keeps the app's own website (connecting Quikpair from a chat site) when it is given", () => {
+    expect(inside("https://erp.quikpair.com/login")).toBe(false);
+    expect(inside("https://erp.quikpair.com/login", ["erp.quikpair.com"])).toBe(true);
+    expect(inside("https://evil.erp.quikpair.com.io/", ["erp.quikpair.com"])).toBe(false);
+  });
+  it("spots the first page of an OAuth sign-in", () => {
+    expect(isOAuthStart("https://erp.quikpair.com/oauth/authorize?client_id=a&redirect_uri=https%3A%2F%2Fclaude.ai%2Fcb&response_type=code")).toBe(true);
+    expect(isOAuthStart("https://x.io/authorize?client_id=a&response_type=code")).toBe(true);
+    expect(isOAuthStart("https://example.com/?client_id=a")).toBe(false);
+    expect(isOAuthStart("http://x.io/authorize?client_id=a&redirect_uri=b")).toBe(false);
   });
 });
