@@ -29,6 +29,6 @@ describe("new riyal / dirham signs (docs/06 §19)", () => {
     expect(css).toMatch(/font-family: "Quikpair Currency"; src: url\("\.\/fonts\/currency-signs\.woff2"\)/);
     expect(css).toContain("unicode-range: U+20C1, U+20C3");
     const font = readFileSync("src/app/fonts/currency-signs.woff2");
-    expect(font.subarray(0, 4).toString("latin1")).toBe("wOF2");
+    expect(String.fromCharCode(...font.subarray(0, 4))).toBe("wOF2");
   });
 });
