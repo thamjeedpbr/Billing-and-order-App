@@ -243,17 +243,43 @@ export async function productFormAction(id: number | null, _prev: ActionResult<{
 }
 
 // ---------- queries ----------
+type ProductFilter = { search?: string; categoryId?: number; status?: "active" | "inactive" | "all"; flag?: "kitchen" | "weight" };
+/** The product list's filter: search, category (-1 = no category), active/inactive, kitchen/weighed. */
+function productWhere(session: Session, q: ProductFilter) {
+  const conds = [eq(s.products.businessId, session.business!.id), isNull(s.products.deletedAt)];
+  if (q.search) conds.push(or(ilike(s.products.name, `%${q.search}%`), ilike(s.products.nameAr, `%${q.search}%`), ilike(s.products.sku, `%${q.search}%`), ilike(s.products.hsnCode, `%${q.search}%`))!);
+  if (q.categoryId === -1) conds.push(isNull(s.products.categoryId));
+  else if (q.categoryId) conds.push(eq(s.products.categoryId, q.categoryId));
+  if (q.status && q.status !== "all") conds.push(eq(s.products.isActive, q.status === "active"));
+  if (q.flag === "kitchen") conds.push(eq(s.products.requiresProcessing, true));
+  if (q.flag === "weight") conds.push(eq(s.products.soldByWeight, true));
+  return and(...conds);
+}
+
+/**
+ * Products per category under the list's other filters (search, status, flag — not the category itself), for the
+ * category picker and the count in the header. Every category of the business is listed, empty ones with 0;
+ * `id: null` = products without a category.
+ */
+export async function productCategoryCounts(session: Session, q: Omit<ProductFilter, "categoryId">) {
+  assertServerSession(session);
+  const db = await getDb();
+  const bid = session.business!.id;
+  const [cats, counts] = await Promise.all([
+    db.select({ id: s.categories.id, name: s.categories.name }).from(s.categories).where(and(eq(s.categories.businessId, bid), isNull(s.categories.deletedAt))).orderBy(s.categories.sortOrder, s.categories.name),
+    db.select({ id: s.products.categoryId, n: sql<number>`count(*)::int` }).from(s.products).where(productWhere(session, q)).groupBy(s.products.categoryId),
+  ]);
+  const byId = new Map(counts.map((c) => [c.id, Number(c.n)]));
+  const none = byId.get(null) ?? 0;
+  const total = counts.reduce((a, c) => a + Number(c.n), 0);
+  return { total, categories: cats.map((c) => ({ id: c.id, name: c.name, n: byId.get(c.id) ?? 0 })), uncategorized: none };
+}
+
 export async function listProducts(session: Session, q: { search?: string; page?: number; pageSize?: number; categoryId?: number; status?: "active" | "inactive" | "all"; flag?: "kitchen" | "weight"; sort?: string }) {
   assertServerSession(session);
   const db = await getDb();
   const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 25;
-  const conds = [eq(s.products.businessId, session.business!.id), isNull(s.products.deletedAt)];
-  if (q.search) conds.push(or(ilike(s.products.name, `%${q.search}%`), ilike(s.products.nameAr, `%${q.search}%`), ilike(s.products.sku, `%${q.search}%`), ilike(s.products.hsnCode, `%${q.search}%`))!);
-  if (q.categoryId) conds.push(eq(s.products.categoryId, q.categoryId));
-  if (q.status && q.status !== "all") conds.push(eq(s.products.isActive, q.status === "active"));
-  if (q.flag === "kitchen") conds.push(eq(s.products.requiresProcessing, true));
-  if (q.flag === "weight") conds.push(eq(s.products.soldByWeight, true));
-  const where = and(...conds);
+  const where = productWhere(session, q);
   const locs = can(session, "location.access_all") ? sql`true` : sql`sl.location_id in ${session.locationIds.length ? session.locationIds : [-1]}`;
   const rows = await db.select({
     id: s.products.id, name: s.products.name, sku: s.products.sku, type: s.products.type, isActive: s.products.isActive, requiresProcessing: s.products.requiresProcessing, soldByWeight: s.products.soldByWeight,
