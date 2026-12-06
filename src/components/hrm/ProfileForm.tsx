@@ -16,9 +16,11 @@ const STATUSES = Object.keys(STATUS_LABELS) as StaffStatus[];
 const LEAVING = new Set<string>(["resigned", "terminated", "absconded"]);
 
 /** docs/32 §3 — the HR side of a person: job, dates, status, personal, emergency contact, bank (with hrm.pay_details). */
-export function ProfileForm({ userId, name, profile, designation, department, defaultLocationId, designations, departments, locations, countries, payDetails }: {
+export function ProfileForm({ userId, name, profile, designation, department, defaultLocationId, designations, departments, locations, countries, payDetails, plModules = [] }: {
   userId: number; name: string; profile: Profile; designation: string | null; department: string | null; defaultLocationId: number | null;
   designations: Opt[]; departments: Opt[]; locations: Opt[]; countries: Array<{ code: string; name: string }>; payDetails: boolean;
+  /** the modules switched on (Profit & loss › By module); the choice shows when there is more than the shop */
+  plModules?: Array<{ value: string; label: string }>;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -75,6 +77,13 @@ export function ProfileForm({ userId, name, profile, designation, department, de
               <Field label="Works at" error={fe("locationId")}><Select name="locationId" defaultValue={v("locationId") || (defaultLocationId ? String(defaultLocationId) : "")}><option value="">—</option>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>
               <Field label="Joined on" error={fe("joinedOn")}><Input type="date" name="joinedOn" defaultValue={v("joinedOn")} /></Field>
             </div>
+            {plModules.length > 1 && (
+              <div className="grid grid-cols-3 gap-3 max-sm:grid-cols-1">
+                <Field label="Counts under" hint="Profit & loss by module: their pay is a cost of this module" error={fe("plModule")}>
+                  <Select name="plModule" defaultValue={v("plModule")}><option value="">Whole business (shared)</option>{plModules.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}</Select>
+                </Field>
+              </div>
+            )}
             <div className="grid grid-cols-3 gap-3 max-sm:grid-cols-1">
               <Field label="Probation ends" hint="Alert 30 days before" error={fe("probationEndsOn")}><Input type="date" name="probationEndsOn" defaultValue={v("probationEndsOn")} /></Field>
               <Field label="Contract ends" hint="Alert 30 days before" error={fe("contractEndsOn")}><Input type="date" name="contractEndsOn" defaultValue={v("contractEndsOn")} /></Field>

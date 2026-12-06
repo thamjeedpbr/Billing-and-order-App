@@ -631,6 +631,13 @@
       "when": 1796478760187,
       "tag": "0089_device_sync_report",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1796527553333,
+      "tag": "0090_staff_pl_module",
+      "breakpoints": true
     }
   ]
 }

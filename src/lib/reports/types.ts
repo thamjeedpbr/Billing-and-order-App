@@ -23,6 +23,8 @@ export type Column = {
   group?: boolean;
   /** With `group`: the heading row is a tinted band (a deal over its items), not plain bold text. */
   band?: boolean;
+  /** Row field holding a panel key: the cell opens the report's side panel (`ReportDef.panel`, `?m=<key>`). */
+  panel?: string;
 };
 export type Cell = string | number | null | undefined;
 export type Row = Record<string, Cell>;
@@ -45,6 +47,21 @@ export type ReportResult = {
    * totals row, counts it, and drops it — it never reaches the page.
    */
   whole?: Row[];
+};
+
+/**
+ * A report's side panel (a bottom sheet on a phone), opened by a row (`Column.panel`) as `?m=<key>` on the report's URL:
+ * figures, an optional worked-out sum ("how its net profit is worked out"), then tabs of small tables.
+ */
+export type ReportPanel = {
+  title: string; subtitle?: string;
+  kpis?: Kpi[];
+  /** the sum, line by line: `less` lines (amount as a positive figure) are taken off, `total` lines are results */
+  steps?: Array<{ label: string; amount: string; less?: boolean; total?: boolean }>;
+  tabs: Array<{ label: string; result: ReportResult }>;
+  links?: Array<{ label: string; href: string }>;
+  /** the profit-by-module split setting (shared costs panel), for users who may change business settings */
+  settings?: { kind: "pl-split"; split: string; fixed: Record<string, number | undefined>; modules: Array<{ value: string; label: string }> };
 };
 
 export type FilterOption = { value: string; label: string; /** second line in a searchable picker (a phone number); searched too */ hint?: string; /** shown on the right in a searchable picker, not searched (money with us) */ aside?: string };
@@ -105,6 +122,8 @@ export type ReportDef = {
   /** External page instead of the generic runner (the lane report keeps its own tabs). */
   href?: string;
   run?: (session: Session, f: ReportFilters) => Promise<ReportResult>;
+  /** The side panel a row opens (`Column.panel`); null = no such panel. Same filters as `run`. */
+  panel?: (session: Session, f: ReportFilters, key: string) => Promise<ReportPanel | null>;
   /** Page subtitle instead of the date window (an undated report that picks its own period, e.g. a GST return). */
   subtitle?: (f: ReportFilters) => string;
   /** A file other than the CSV, built from the same filters: a button on the page, served by `/reports/<slug>/download`. Needs `report.export`. */

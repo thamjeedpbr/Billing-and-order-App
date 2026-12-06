@@ -6,6 +6,8 @@ import type { Session } from "@/lib/auth/session";
 import type { ReportDef, ReportFilters, ReportResult, Row } from "@/lib/reports/types";
 import { window, localDay, locScope, n2 } from "@/lib/reports/sql";
 import { inTransitValue } from "@/lib/services/stock-value";
+import { plSplitSettings, PL_SPLIT_LABELS, PL_SPLIT_RULES } from "@/lib/pl-modules";
+import { profitByModule, profitModulePanel } from "./profit-modules";
 
 /**
  * Profit reports (modules/reports.md §Profit, docs/06 §4). Revenue is Σ qty × unit_price_exc on final documents (net
@@ -18,22 +20,22 @@ import { inTransitValue } from "@/lib/services/stock-value";
 const bidOf = (s: Session) => s.business!.id;
 
 const BILLED = sql`('received', 'partially_received')`;
-const FINAL = sql`('final')`;
+export const FINAL = sql`('final')`;
 
 /** Documents of one type / status set inside the window and the user's locations (alias `d`). */
-const docsOf = (session: Session, f: ReportFilters, type: string, statuses: SQL) =>
+export const docsOf = (session: Session, f: ReportFilters, type: string, statuses: SQL) =>
   sql`d.business_id = ${bidOf(session)} and d.type = ${type} and d.status in ${statuses} and ${window(f, "d.doc_date")} and ${locScope(session, f, "d.location_id")}${type === "expense" ? CAPITALISED : sql``}`;
 /** A refurbish paid in cash (used-devices.ts) is an expense whose cost went into the phone's stock cost — counted in cost of goods, not again here. */
 const CAPITALISED = sql` and coalesce(d.meta->>'capitalised', '') <> 'true'`;
 /** Stock movements (alias `m`) in the user's locations, with a bound expression. */
-const movesOf = (session: Session, f: ReportFilters, bound: SQL) =>
+export const movesOf = (session: Session, f: ReportFilters, bound: SQL) =>
   sql`m.business_id = ${bidOf(session)} and ${bound} and ${locScope(session, f, "m.location_id")}`;
 
-const LINE_EXC = sql`dl.quantity * dl.unit_price_exc`;
+export const LINE_EXC = sql`dl.quantity * dl.unit_price_exc`;
 const OTHER_CHARGES = sql`coalesce((select sum((o->>'amount')::numeric) from jsonb_array_elements(case when jsonb_typeof(d.other_charges) = 'array' then d.other_charges else '[]'::jsonb end) o), 0)`;
 /** Money-only credit / debit notes (settle-post.ts moneyReturnTx) have no lines — their subtotal is the whole amount, before tax. */
 /** Cost of a finalised batch's output that came out with no good units: nothing entered stock, so the cost is a loss (alias `dl` on `d`). */
-const DEAD_OUTPUT_COST = sql`(case when dl.is_output and dl.quantity = 0 then dl.line_total else 0 end)`;
+export const DEAD_OUTPUT_COST = sql`(case when dl.is_output and dl.quantity = 0 then dl.line_total else 0 end)`;
 const MONEY_ONLY = sql`d.meta->>'moneyOnly' = 'true'`;
 /** Delivery, packing, shipping and other charges billed on a sale (alias `d`): income, as the accounts P&L books them. */
 export const SALE_CHARGES = sql`(d.shipping_charges + d.delivery_charge + d.packing_charge + ${OTHER_CHARGES})`;
@@ -43,7 +45,7 @@ export const SALE_CHARGES = sql`(d.shipping_charges + d.delivery_charge + d.pack
  * reports count it. `docs` filters the sale documents (alias `d`).
  */
 export const OUTSIDE_COST = (docs: SQL) => sql`(select coalesce(sum(dl.quantity * rc.unit_cost), 0) from repair_line_costs rc join document_lines dl on dl.id = rc.document_line_id join documents d on d.id = dl.document_id where d.type = 'sale' and ${docs})`;
-const MONEY_ONLY_AMOUNT = sql`(case when ${MONEY_ONLY} then d.subtotal else 0 end)`;
+export const MONEY_ONLY_AMOUNT = sql`(case when ${MONEY_ONLY} then d.subtotal else 0 end)`;
 /** The taxable part of a bill discount: a discount that also lowered the tax (documents.ts computeTotals) is net of it. */
 export const DISC_EXC = sql`(d.discount_amount - case when d.discount_amount > 0 then greatest(coalesce((select sum(x.quantity * x.unit_tax) from document_lines x where x.document_id = d.id), 0) - (d.tax_amount - d.charges_tax), 0) else 0 end)`;
 /**
@@ -57,7 +59,7 @@ export const COGS_FROM = sql`stock_movements m left join document_lines cl on cl
 export const COGS_AT = "coalesce(cd.doc_date, m.moved_at)";
 export const COGS_LIVE = sql`coalesce(cd.status, '') not in ('cancelled', 'superseded')`;
 /** Received transfers' movements (alias `m` joined to `d`): their value sums to minus what was sent and not received (review M10). */
-const TRANSFER_LOSS = (session: Session, f: ReportFilters) => sql`d.business_id = ${bidOf(session)} and d.type = 'stock_transfer' and d.status in ('received', 'partially_received')
+export const TRANSFER_LOSS = (session: Session, f: ReportFilters) => sql`d.business_id = ${bidOf(session)} and d.type = 'stock_transfer' and d.status in ('received', 'partially_received')
   and d.meta->>'carriedLayers' = 'true' and ${window(f, "d.finalised_at")} and ${locScope(session, f, "d.location_id")}`;
 
 // ---------------------------------------------------------------- profit & loss statement
@@ -211,7 +213,11 @@ async function profitByDay(session: Session, f: ReportFilters): Promise<ReportRe
 }
 
 export const PROFIT_REPORTS: ReportDef[] = [
-  { slug: "profit-loss", title: "Profit & loss", group: "profit", description: "Opening and closing stock, purchases, sales, returns, cost of goods, expenses and stock losses down to net profit.", perm: "report.profit_loss", defaultRange: "this_month",
-    links: [{ label: "Profit by item", href: "/reports/sales-profit" }, { label: "Expenses", href: "/reports/expenses" }], run: profitLoss },
+  { slug: "profit-loss", title: "Profit & loss", group: "profit", description: "Opening and closing stock, purchases, sales, returns, cost of goods, expenses and stock losses down to net profit — as a statement or by module.", perm: "report.profit_loss", defaultRange: "this_month",
+    links: [{ label: "Profit by item", href: "/reports/sales-profit" }, { label: "Expenses", href: "/reports/expenses" }],
+    views: [{ value: "statement", label: "Statement", hint: "Stock, trading and overheads down to net profit" }, { value: "module", label: "By module", hint: "Income, costs and net profit of each line of business" }],
+    params: async (s) => [{ key: "split", label: "Split shared costs by", views: ["module"], default: plSplitSettings(s.business).split, options: PL_SPLIT_RULES.map((r) => ({ value: r, label: PL_SPLIT_LABELS[r] })) }],
+    run: (s, f) => (f.view === "module" ? profitByModule(s, f) : profitLoss(s, f)),
+    panel: profitModulePanel },
   { slug: "profit-by-day", title: "Profit by day", group: "profit", description: "One row per day: invoices, net sales, cost of goods, gross profit and margin, expenses and net profit.", perm: "report.profit_loss", defaultRange: "month", run: profitByDay },
 ];

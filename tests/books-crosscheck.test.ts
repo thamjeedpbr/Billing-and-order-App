@@ -19,6 +19,8 @@ import { createSaleReturnTx, saleReturnSchema, createPurchaseReturnTx, purchaseR
 import { deletePayment } from "../src/lib/services/purchases";
 import { dashKpis } from "../src/lib/services/dashboard";
 import { rebuildDerived } from "../src/lib/sync/derived";
+import { createExpenseTx } from "../src/lib/services/expense-post";
+import { profitModulePanel } from "../src/lib/services/reports/profit-modules";
 
 /**
  * Books cross-check (2026-12-06): a real day of trade — two purchases at two prices, a sale across both batches, a
@@ -50,7 +52,7 @@ run("books cross-check", () => {
     const [nl] = await db.execute<{ id: number }>(sql`insert into locations (business_id, name) values (${bid}, ${"Run " + Math.random().toString(36).slice(2, 7)}) returning id::int`);
     void loc;
     const L = Number(nl!.id), CASH = Number(cash!.id);
-    const session = { user: { ...userRow, defaultLocationId: L, maxSalesDiscountPercent: null }, business: { ...business, transactionEditDays: 30, booksLockedUntil: null, enabledModules: { ...(business.enabledModules ?? {}), repair: true },
+    const session = { user: { ...userRow, defaultLocationId: L, maxSalesDiscountPercent: null }, business: { ...business, transactionEditDays: 30, booksLockedUntil: null, enabledModules: { ...(business.enabledModules ?? {}), repair: true, used_devices: true, rental: false },
       settings: { ...((business.settings ?? {}) as object), pos: { ...(((business.settings ?? {}) as { pos?: object }).pos ?? {}), round_to_whole: true } } },
       permissions: new Set(PERMISSIONS.map((p) => p.key)), denied: new Set<string>(), locationIds: [L] } as unknown as Session;
     h.session = session;
@@ -100,12 +102,25 @@ run("books cross-check", () => {
     const [r5] = await db.execute<{ ro: string; g: string }>(sql`select round_off::text ro, grand_total::text g from documents where id = ${s5.id}`);
     expect([Number(r5!.ro), Number(r5!.g)]).toEqual([0.4, 200]);
     // a repair bill of 500 with an outside part the shop bought for 300 (no stock)
-    const s6 = await svc(500);
+    const s6 = await svc(500, { subType: "repair" });
     const [job] = await db.execute<{ id: number }>(sql`insert into repair_jobs (business_id, location_id, job_no, contact_id, public_token, created_by) values (${bid}, ${L}, ${"J-" + tag}, ${cust!.id}, ${"t" + tag + Math.random()}, ${userRow.id}) returning id::int`);
     await db.execute(sql`insert into repair_line_costs (document_line_id, business_id, job_id, unit_cost) values (${await lineOf(s6.id)}, ${bid}, ${job!.id}, 300)`);
 
+    // a used phone sold for 1000 (no stock tracked here, so no cost); staff pay 1000 counted under Repairs; rent 500 (shared)
+    const [up] = await db.execute<{ id: number }>(sql`insert into products (business_id, name, sku, unit_id, manage_stock, is_used) values (${bid}, ${"Used-" + tag}, ${"USED-" + tag}, ${unit!.id}, false, true) returning id::int`);
+    const [uv] = await db.execute<{ id: number }>(sql`insert into variations (business_id, product_id, sku) values (${bid}, ${up!.id}, ${"USED-" + tag}) returning id::int`);
+    await tx((t) => saveSaleTx(t, session, saleSchema.parse({ id: null, status: "final", subType: "invoice", contactId: Number(cust!.id), locationId: L, docDate: today,
+      lines: [{ variationId: Number(uv!.id), quantity: 1, unitPrice: 1000, priceMode: "inclusive" }], payments: [] })));
+    await db.execute(sql`insert into staff_profiles (user_id, business_id, pl_module) values (${userRow.id}, ${bid}, 'repair') on conflict (user_id) do update set pl_module = 'repair'`);
+    const [cat] = await db.execute<{ id: number }>(sql`select id::int from expense_categories where business_id = ${bid} order by id limit 1`);
+    const expense = (amount: number, forUser: number | null) => tx((t) => createExpenseTx(t, session, { expenseCategoryId: Number(cat!.id), locationId: L, docDate: today, amount, taxAmount: 0, contactId: null,
+      expenseForUserId: forUser, referenceNo: null, notes: "cross-check", payNow: true, paymentMethodId: CASH, accountId: null, paymentRef: null } as never));
+    await expense(1000, Number(userRow.id));
+    await expense(500, null);
+
     // ── expected ─────────────────────────────────────────────────────────────────────────────────────────────────
-    const netSales = 12 * 150 - 2 * 150 + 150 + 150 + 149.6 + 0.4 + 500;     // s1 − return + s2 + s4 + s5 (with its round-off) + s6
+    const netSales = 12 * 150 - 2 * 150 + 150 + 150 + 149.6 + 0.4 + 500 + 1000;     // s1 − return + s2 + s4 + s5 (with its round-off) + s6 + the used phone
+    const expenses = 1500;
     const charges = 50, outside = 300;
     void s2;
     const [mv] = await db.execute<{ cogs: string; onhand: string; layers: string; lqty: string; pret: string; levels: string }>(sql`select
@@ -135,7 +150,7 @@ run("books cross-check", () => {
       try { const ps = r.params ? await r.params(session) : []; params = Object.fromEntries(ps.filter((x) => x.default).map((x) => [x.key, x.default!])); } catch (e) { failures.push(`${r.slug} params: ${(e as Error).message}`); }
       for (const view of views) {
         try { out.set(`${r.slug}${view ? ":" + view : ""}`, await r.run(session, f(params, view))); }
-        catch (e) { failures.push(`${r.slug}${view ? ":" + view : ""}: ${(e as Error).message.split("\n")[0]}`); }
+        catch (e) { failures.push(`${r.slug}${view ? ":" + view : ""}: ${(e as Error).message.split("\n")[0]} ${String((e as { cause?: Error }).cause?.message ?? "")}`); }
       }
     }
     dump(`reports run: ${out.size}, failed: ${failures.length}`);
@@ -145,11 +160,11 @@ run("books cross-check", () => {
     const sum = (rows: Row[], key: string) => rows.reduce((a, r) => a + Number(r[key] ?? 0), 0);
 
     // P&L
-    expect(kpi("profit-loss", "Net sales")).toBeCloseTo(netSales, 2);
+    expect(kpi("profit-loss:statement", "Net sales")).toBeCloseTo(netSales, 2);
     const gross = netSales + charges - cogs - outside;
-    expect(kpi("profit-loss", "Gross profit")).toBeCloseTo(gross, 2);
-    expect(kpi("profit-loss", "Net profit")).toBeCloseTo(gross, 2);
-    const plRow = (item: string) => Number(out.get("profit-loss")!.rows.find((r) => r.item === item)!.amount);
+    expect(kpi("profit-loss:statement", "Gross profit")).toBeCloseTo(gross, 2);
+    expect(kpi("profit-loss:statement", "Net profit")).toBeCloseTo(gross - expenses, 2);
+    const plRow = (item: string) => Number(out.get("profit-loss:statement")!.rows.find((r) => r.item === item)!.amount);
     expect(plRow("Outside parts bought for repair jobs")).toBeCloseTo(outside, 2);
     expect(plRow("Delivery & other charges collected")).toBeCloseTo(charges, 2);
     expect(plRow("Round-off")).toBeCloseTo(0.4, 2);
@@ -159,14 +174,42 @@ run("books cross-check", () => {
     expect(sum(byDay.rows, "charges")).toBeCloseTo(charges, 2);
     expect(sum(byDay.rows, "cogs")).toBeCloseTo(cogs + outside, 2);
     expect(sum(byDay.rows, "gross_profit")).toBeCloseTo(gross, 2);
-    expect(sum(byDay.rows, "net_profit")).toBeCloseTo(gross, 2);
+    expect(sum(byDay.rows, "net_profit")).toBeCloseTo(gross - expenses, 2);
+    // P&L by module: the modules add up to the statement, line by line (split by income, the default)
+    const byMod = out.get("profit-loss:module")!;
+    const modRow = (label: string) => byMod.rows.find((r) => r.module === label)!;
+    expect(byMod.rows.map((r) => r.module)).toEqual(["Shop sales", "Repairs", "Used phones"]);
+    expect(sum(byMod.rows, "income")).toBeCloseTo(netSales + charges, 2);
+    expect(sum(byMod.rows, "gross_profit")).toBeCloseTo(gross, 2);
+    expect(sum(byMod.rows, "net_profit")).toBeCloseTo(gross - expenses, 2);
+    expect(Number(byMod.totals!.net_profit)).toBeCloseTo(gross - expenses, 2);
+    expect(Number(modRow("Repairs").income)).toBeCloseTo(500, 2);
+    expect(Number(modRow("Repairs").cogs)).toBeCloseTo(outside, 2);
+    expect(Number(modRow("Repairs").own_costs)).toBeCloseTo(1000, 2);     // the person counted under Repairs
+    expect(Number(modRow("Used phones").income)).toBeCloseTo(1000, 2);
+    expect(Number(modRow("Shop sales").own_costs)).toBeCloseTo(0, 2);
+    expect(sum(byMod.rows, "shared_costs")).toBeCloseTo(500, 2);          // the rent, split by income
+    expect(Number(modRow("Used phones").shared_costs)).toBeCloseTo(500 * 1000 / (netSales + charges), 2);
+    // other split rules keep the total; "don't split" puts the shared costs on their own line
+    for (const split of ["gross", "none", "fixed"]) {
+      const r = (await REPORTS.find((x) => x.slug === "profit-loss")!.run!(session, f({ split }, "module")));
+      expect(sum(r.rows, "net_profit")).toBeCloseTo(gross - expenses, 2);
+      if (split === "none") expect(r.rows.at(-1)!.shared_costs).toBe("500.00");
+    }
+    // the Repairs panel: the same sum, and its one bill
+    const panel = (await profitModulePanel(session, f({}, "module"), "repair"))!;
+    expect(Number(panel.steps!.at(-1)!.amount)).toBeCloseTo(Number(modRow("Repairs").net_profit), 2);
+    const bills = panel.tabs.find((x) => x.label === "Bills")!.result.rows;
+    expect(bills.map((b) => [Number(b.income), Number(b.cost)])).toEqual([[500, 300]]);
+    expect(await profitModulePanel(session, f({}, "module"), "rental")).toBeNull();   // switched off
+    dump("by module", byMod.rows);
     // profit by item: the same cost of goods (it shows line revenue, before charges and round-off)
     expect(kpi("sales-profit", "Cost of goods")).toBeCloseTo(cogs + outside, 1);
     expect(kpi("sales-profit", "Revenue (exc tax)")).toBeCloseTo(netSales - 0.4, 2);
     // dashboard's gross-profit tile = the P&L's
     const dk = await dashKpis(session, { ...f(), from: today.slice(0, 8) + "01" }, { sales: false, purchases: false, expenses: false, profit: true, receivable: false, payable: false, stockValue: false } as never);
     expect(Number(dk.profit)).toBeCloseTo(gross, 2);
-    dump("P&L", { netSales, cogs, gross: netSales - cogs, pl: out.get("profit-loss")!.kpis, salesProfitKpis: out.get("sales-profit")?.kpis ?? [...out.keys()].filter((k) => k.startsWith("sales-profit")) });
+    dump("P&L", { netSales, cogs, gross: netSales - cogs, pl: out.get("profit-loss:statement")!.kpis, salesProfitKpis: out.get("sales-profit")?.kpis ?? [...out.keys()].filter((k) => k.startsWith("sales-profit")) });
     dump("stock", { stock: out.get("stock")!.rows.filter((r) => String(r.sku ?? r.item ?? r.product ?? "").includes(tag) || Object.values(r).some((x) => String(x).includes(tag))), value: out.get("stock-value")!.rows, valueKpis: out.get("stock-value")!.kpis });
 
     // ledger: debits = credits
