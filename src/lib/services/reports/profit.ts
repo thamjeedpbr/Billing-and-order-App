@@ -35,6 +35,14 @@ const OTHER_CHARGES = sql`coalesce((select sum((o->>'amount')::numeric) from jso
 /** Cost of a finalised batch's output that came out with no good units: nothing entered stock, so the cost is a loss (alias `dl` on `d`). */
 const DEAD_OUTPUT_COST = sql`(case when dl.is_output and dl.quantity = 0 then dl.line_total else 0 end)`;
 const MONEY_ONLY = sql`d.meta->>'moneyOnly' = 'true'`;
+/** Delivery, packing, shipping and other charges billed on a sale (alias `d`): income, as the accounts P&L books them. */
+export const SALE_CHARGES = sql`(d.shipping_charges + d.delivery_charge + d.packing_charge + ${OTHER_CHARGES})`;
+/**
+ * Repair outside parts (repair.ts kind "outside"): bought from another shop for a job, so no stock moves and the stock
+ * ledger has no cost for them — what the shop paid (repair_line_costs) is cost of goods on the bill's day, as the repair
+ * reports count it. `docs` filters the sale documents (alias `d`).
+ */
+export const OUTSIDE_COST = (docs: SQL) => sql`(select coalesce(sum(dl.quantity * rc.unit_cost), 0) from repair_line_costs rc join document_lines dl on dl.id = rc.document_line_id join documents d on d.id = dl.document_id where d.type = 'sale' and ${docs})`;
 const MONEY_ONLY_AMOUNT = sql`(case when ${MONEY_ONLY} then d.subtotal else 0 end)`;
 /** The taxable part of a bill discount: a discount that also lowered the tax (documents.ts computeTotals) is net of it. */
 export const DISC_EXC = sql`(d.discount_amount - case when d.discount_amount > 0 then greatest(coalesce((select sum(x.quantity * x.unit_tax) from document_lines x where x.document_id = d.id), 0) - (d.tax_amount - d.charges_tax), 0) else 0 end)`;
@@ -81,8 +89,9 @@ async function profitLoss(session: Session, f: ReportFilters): Promise<ReportRes
       ${lineSum("sale", FINAL)} as sales,
       ${lineSum("sale_return", FINAL)} + ${docSum(MONEY_ONLY_AMOUNT, "sale_return", FINAL)} as sales_returns,
       ${docSum(DISC_EXC, "sale", FINAL)} - ${docSum(DISC_EXC, "sale_return", FINAL)} as discounts,
-      ${docSum(sql`d.shipping_charges + d.delivery_charge + d.packing_charge + ${OTHER_CHARGES}`, "sale", FINAL)} - ${docSum(sql`d.shipping_charges + d.delivery_charge + d.packing_charge + ${OTHER_CHARGES}`, "sale_return", FINAL)} as sale_charges,
+      ${docSum(SALE_CHARGES, "sale", FINAL)} - ${docSum(SALE_CHARGES, "sale_return", FINAL)} as sale_charges,
       (select coalesce(sum(-${STOCK_VALUE}), 0) from ${COGS_FROM} where m.type in ('sale', 'sale_return') and ${COGS_LIVE} and ${movesOf(session, f, window(f, COGS_AT))}) as cogs,
+      ${OUTSIDE_COST(docsOf(session, f, "sale", FINAL))} as outside_parts,
       ${docSum(sql`d.grand_total - d.tax_amount`, "expense", FINAL)} as expenses,
       ${moveSum(sql`-${STOCK_VALUE}`, sql`('adjustment_out', 'adjustment_in')`, window(f, "m.moved_at"))} as adjustments,
       (select coalesce(sum(-(m.quantity * coalesce(m.unit_cost, 0))), 0) from stock_movements m join documents d on d.id = m.document_id where ${TRANSFER_LOSS(session, f)}) as transfer_losses,
@@ -92,7 +101,9 @@ async function profitLoss(session: Session, f: ReportFilters): Promise<ReportRes
   const netPurchases = v("purchases").plus(v("purchase_charges")).minus(v("purchase_discounts")).plus(v("purchase_round_off")).minus(v("purchase_returns"));
   const netSales = v("sales").minus(v("sales_returns")).minus(v("discounts")).plus(v("sale_round_off"));
   // delivery / packing / other charges billed on invoices are income too (the accounts P&L books them to "Charges collected")
-  const grossProfit = netSales.plus(v("sale_charges")).minus(v("cogs"));
+  const grossProfit = netSales.plus(v("sale_charges")).minus(v("cogs")).minus(v("outside_parts"));
+  // the repair line shows where repairs are on (or the period has some); its cost is in gross profit either way
+  const showOutside = !!session.business?.enabledModules?.repair || !v("outside_parts").isZero();
   // an adjustment's "amount recovered" is a note on it, not money in the books (review M12): what was actually received is
   // entered as Money in, which the accounts P&L shows as other income — so it is not netted off the loss here
   const stockLosses = v("adjustments");
@@ -117,6 +128,7 @@ async function profitLoss(session: Session, f: ReportFilters): Promise<ReportRes
     { item: "Net sales", amount: netSales.toFixed(2) },
     { item: "Delivery & other charges collected", amount: v("sale_charges").toFixed(2) },
     { item: "Cost of goods sold", amount: v("cogs").toFixed(2), _href: "/reports/sales-profit" },
+    ...(showOutside ? [{ item: "Outside parts bought for repair jobs", amount: v("outside_parts").toFixed(2), _href: "/reports/repair-parts-used" }] : []),
     { item: "Gross profit", amount: grossProfit.toFixed(2) },
     { item: "OVERHEADS", amount: null },
     { item: "Expenses", amount: v("expenses").toFixed(2), _href: "/reports/expenses" },
@@ -136,7 +148,8 @@ async function profitLoss(session: Session, f: ReportFilters): Promise<ReportRes
     ],
     note: "A management view on FIFO cost of goods sold; the books (with journals, other incomes and capital entries) are in Accounts › Profit & Loss. All figures before tax — expenses exclude the input tax on them. Sales, returns and purchases are line values net of line discounts; the invoice-level discount is deducted once here, net of the tax it saved (since 2026-10-14 a bill discount also lowers the GST charged). Returns include money-only credit / debit notes (a rate difference or short delivery, no items). "
       + "Opening and closing stock and cost of goods sold are the FIFO cost frozen on the stock ledger (opening = everything moved before the window, closing = before its end; opening is 0 for all time); cost of goods is dated by its bill, so a bill cancelled or edited later takes its cost with it; items that do not track stock have no cost, so their sales show as pure profit. "
-      + "Gross profit = net sales − cost of goods sold; net profit = gross profit − expenses − stock losses − stock lost in transfer − production losses (the cost of a batch whose outputs all came out with no good units).",
+      + "Outside parts bought from another shop for a repair job move no stock, so what the shop paid for them (entered on the job) is counted with cost of goods on the bill's day — don't also enter it as an expense. "
+      + "Gross profit = net sales + charges collected − cost of goods sold; net profit = gross profit − expenses − stock losses − stock lost in transfer − production losses (the cost of a batch whose outputs all came out with no good units).",
   };
 }
 
@@ -147,29 +160,34 @@ async function profitByDay(session: Session, f: ReportFilters): Promise<ReportRe
   const SIGN = sql`(case when d.type = 'sale_return' then -1 else 1 end)`;
   const rows = await db.execute<Row>(sql`
     with x as (
-      select ${localDay(f, "d.doc_date")} as day, count(distinct d.id) filter (where d.type = 'sale')::int as invoices, sum(${SIGN} * ${LINE_EXC}) as sales, 0::numeric as discount, 0::numeric as cogs, 0::numeric as expenses, 0::numeric as losses
+      select ${localDay(f, "d.doc_date")} as day, count(distinct d.id) filter (where d.type = 'sale')::int as invoices, sum(${SIGN} * ${LINE_EXC}) as sales, 0::numeric as discount, 0::numeric as charges, 0::numeric as cogs, 0::numeric as expenses, 0::numeric as losses
       from document_lines dl join documents d on d.id = dl.document_id where (${sales}) or (${returns}) group by 1
       union all
-      select ${localDay(f, "d.doc_date")}, 0, 0, sum(${SIGN} * ${DISC_EXC} + ${MONEY_ONLY_AMOUNT}), 0, 0, 0
+      -- as in the profit & loss statement: the bill discount and money-only credit notes come off net sales, the
+      -- round-off goes on; delivery / packing / shipping / other charges collected are added to gross profit
+      select ${localDay(f, "d.doc_date")}, 0, 0, sum(${SIGN} * (${DISC_EXC} - d.round_off) + ${MONEY_ONLY_AMOUNT}), sum(${SIGN} * ${SALE_CHARGES}), 0, 0, 0
       from documents d where (${sales}) or (${returns}) group by 1
       union all
-      select ${localDay(f, COGS_AT)}, 0, 0, 0, sum(-m.quantity * coalesce(m.unit_cost, 0)), 0, 0
+      select ${localDay(f, "d.doc_date")}, 0, 0, 0, 0, sum(dl.quantity * rc.unit_cost), 0, 0
+      from repair_line_costs rc join document_lines dl on dl.id = rc.document_line_id join documents d on d.id = dl.document_id where ${sales} group by 1
+      union all
+      select ${localDay(f, COGS_AT)}, 0, 0, 0, 0, sum(-m.quantity * coalesce(m.unit_cost, 0)), 0, 0
       from ${COGS_FROM} where m.type in ('sale', 'sale_return') and ${COGS_LIVE} and ${movesOf(session, f, window(f, COGS_AT))} group by 1
       union all
-      select ${localDay(f, "d.doc_date")}, 0, 0, 0, 0, sum(d.grand_total - d.tax_amount), 0
+      select ${localDay(f, "d.doc_date")}, 0, 0, 0, 0, 0, sum(d.grand_total - d.tax_amount), 0
       from documents d where ${docsOf(session, f, "expense", FINAL)} group by 1
       union all
-      select ${localDay(f, "m.moved_at")}, 0, 0, 0, 0, 0, sum(-m.quantity * coalesce(m.unit_cost, 0))
+      select ${localDay(f, "m.moved_at")}, 0, 0, 0, 0, 0, 0, sum(-m.quantity * coalesce(m.unit_cost, 0))
       from stock_movements m where m.type in ('adjustment_out', 'adjustment_in') and ${movesOf(session, f, window(f, "m.moved_at"))} group by 1
       union all
-      select ${localDay(f, "d.finalised_at")}, 0, 0, 0, 0, 0, sum(-m.quantity * coalesce(m.unit_cost, 0))
+      select ${localDay(f, "d.finalised_at")}, 0, 0, 0, 0, 0, 0, sum(-m.quantity * coalesce(m.unit_cost, 0))
       from stock_movements m join documents d on d.id = m.document_id
       where ${TRANSFER_LOSS(session, f)} group by 1
       union all
-      select ${localDay(f, "d.doc_date")}, 0, 0, 0, 0, 0, sum(${DEAD_OUTPUT_COST})
+      select ${localDay(f, "d.doc_date")}, 0, 0, 0, 0, 0, 0, sum(${DEAD_OUTPUT_COST})
       from document_lines dl join documents d on d.id = dl.document_id where ${docsOf(session, f, "production", FINAL)} group by 1)
-    select day, sum(invoices)::int as invoices, sum(sales - discount) as net_sales, sum(cogs) as cogs, sum(sales - discount - cogs) as gross_profit,
-      sum(expenses) as expenses, sum(losses) as losses, sum(sales - discount - cogs - expenses - losses) as net_profit
+    select day, sum(invoices)::int as invoices, sum(sales - discount) as net_sales, sum(charges) as charges, sum(cogs) as cogs, sum(sales - discount + charges - cogs) as gross_profit,
+      sum(expenses) as expenses, sum(losses) as losses, sum(sales - discount + charges - cogs - expenses - losses) as net_profit
     from x group by day order by day desc`);
   for (const r of rows) { const s = Number(r.net_sales); r.margin = s ? (Number(r.gross_profit) / s) * 100 : null; }
   const sum = (k: string) => rows.reduce((a, r) => a + Number(r[k] ?? 0), 0);
@@ -177,18 +195,18 @@ async function profitByDay(session: Session, f: ReportFilters): Promise<ReportRe
   return {
     columns: [
       { key: "day", label: "Day", kind: "date" }, { key: "invoices", label: "Invoices", kind: "int" }, { key: "net_sales", label: "Net sales", kind: "money" },
-      { key: "cogs", label: "Cost of goods", kind: "money" }, { key: "gross_profit", label: "Gross profit", kind: "money" }, { key: "margin", label: "Margin", kind: "pct", noTotal: true },
+      { key: "charges", label: "Charges collected", kind: "money" }, { key: "cogs", label: "Cost of goods", kind: "money" }, { key: "gross_profit", label: "Gross profit", kind: "money" }, { key: "margin", label: "Margin", kind: "pct", noTotal: true },
       { key: "expenses", label: "Expenses", kind: "money" }, { key: "losses", label: "Stock losses", kind: "money" }, { key: "net_profit", label: "Net profit", kind: "money" },
     ],
     rows,
-    totals: { invoices: String(sum("invoices")), net_sales: n2(netSales), cogs: n2(sum("cogs")), gross_profit: n2(gross), margin: netSales ? (gross / netSales) * 100 : null, expenses: n2(sum("expenses")), losses: n2(sum("losses")), net_profit: n2(net) },
+    totals: { invoices: String(sum("invoices")), net_sales: n2(netSales), charges: n2(sum("charges")), cogs: n2(sum("cogs")), gross_profit: n2(gross), margin: netSales ? (gross / netSales) * 100 : null, expenses: n2(sum("expenses")), losses: n2(sum("losses")), net_profit: n2(net) },
     kpis: [
       { label: "Net sales", value: n2(netSales) },
       { label: "Gross profit", value: n2(gross), tone: gross >= 0 ? "green" : "red" },
       { label: "Net profit", value: n2(net), tone: net >= 0 ? "green" : "red" },
       { label: "Gross margin", value: String(netSales ? (gross / netSales) * 100 : 0), kind: "pct" },
     ],
-    note: "Per local day. Net sales = line values before tax, credit notes and invoice discounts deducted; cost of goods is the FIFO cost of the bills dated that day (a bill cancelled or edited later moves its cost with it); expenses are final expenses dated that day. Stock losses = adjustments, stock lost in transfer and the cost of batches with no good output, on the day they happened, so the totals match the profit & loss statement.",
+    note: "Per local day. Net sales = line values before tax, credit notes and invoice discounts deducted; the round-off is in net sales, and delivery / packing / shipping / other charges billed are added to gross profit; cost of goods is the FIFO cost of the bills dated that day (a bill cancelled or edited later moves its cost with it) plus the outside parts bought for repair jobs; expenses are final expenses dated that day. Stock losses = adjustments, stock lost in transfer and the cost of batches with no good output, on the day they happened, so the totals match the profit & loss statement.",
   };
 }
 
