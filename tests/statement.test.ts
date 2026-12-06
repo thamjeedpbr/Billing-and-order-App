@@ -1,4 +1,5 @@
 import "../src/lib/env/load";
+import { expectContactBooks } from "./support/contact-check";
 import { describe, it, expect } from "vitest";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -76,6 +77,7 @@ run("statement: period, order and item wise", () => {
         const sup = await contactLedger(tx, C, "supplier", { from, items: true });
         expect(sup.rows.filter((r) => r.kind === "purchase")[0]!.lines).toHaveLength(1);
 
+        await expectContactBooks(tx);
         throw ROLLBACK;
       });
     } catch (e) { if (e !== ROLLBACK) throw e; }
