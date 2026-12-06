@@ -5,7 +5,7 @@ import { ulid } from "ulid";
 import * as s from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
 import { logEvent } from "@/lib/db/log";
-import { publicToken } from "@/lib/db/tenant";
+import { linkBusiness, publicToken } from "@/lib/db/tenant";
 import { getDb } from "@/lib/db/client";
 import { assertAccountsMine } from "@/lib/auth/locations";
 import { action } from "@/lib/actions";
@@ -155,7 +155,7 @@ export const ensureInvestorLink = action({
     if (!inv) throw new AppError("Investor not found");
     let token = inv.token;
     if (!token || rotate) {
-      token = publicToken(bid, ulid().toLowerCase());
+      token = publicToken(await linkBusiness(db, bid), ulid().toLowerCase());
       await db.update(s.investors).set({ publicToken: token, updatedAt: new Date() }).where(eq(s.investors.id, id));
       await logEvent(db, { businessId: bid, userId: session.user.id, entity: "investor", entityId: id, action: rotate ? "statement_link_rotated" : "statement_link_made" });
     }

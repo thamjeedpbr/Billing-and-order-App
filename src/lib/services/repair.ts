@@ -25,6 +25,7 @@ import { logEvent as auditLog } from "@/lib/db/log";
 import { autoFeedbackTx } from "./feedback";
 import { agentModeOf } from "@/lib/commission-rules";
 import { moneyAmount } from "@/lib/money-input";
+import { linkBusiness } from "@/lib/db/tenant";
 
 /**
  * Repair jobs (modules/repair.md, docs/25 M1). Not a "use server" file: every write takes the caller's transaction and
@@ -485,7 +486,7 @@ type NewJob = Omit<typeof s.repairJobs.$inferInsert, "businessId" | "jobNo" | "p
 async function insertJob(tx: Tx, session: Session, v: NewJob, jobNo?: string) {
   const bid = session.business!.id;
   const no = jobNo ?? await nextNumber(tx as never, { businessId: bid, locationId: v.locationId, docType: "repair", fyStartMonth: session.business!.fyStartMonth ?? 4 });
-  const [job] = await tx.insert(s.repairJobs).values({ ...v, businessId: bid, jobNo: no, publicToken: `${bid}-${newPublicToken()}`, createdBy: session.user.id }).returning();
+  const [job] = await tx.insert(s.repairJobs).values({ ...v, businessId: bid, jobNo: no, publicToken: `${await linkBusiness(tx, bid)}-${newPublicToken()}`, createdBy: session.user.id }).returning();
   await tx.insert(s.repairStatusEvents).values({ businessId: bid, jobId: job!.id, fromStatus: null, toStatus: job!.status, note: null, userId: session.user.id, at: v.createdAt ?? new Date() });
   await waRepairStatus(tx, session.business!, job!.id, job!.status); // WhatsApp auto-message (off by default)
   if (job!.estimate != null && Number(job!.estimate) > 0) await waRepairEvent(tx, session.business!, job!.id, "repair_estimate");
@@ -1377,7 +1378,7 @@ export async function logMessage(tx: Tx, session: Session, input: { jobId: numbe
 
 export async function rotateToken(tx: Tx, session: Session, input: { jobId: number }) {
   const job = await loadJob(tx, session, input.jobId);
-  const token = `${job.businessId}-${newPublicToken()}`;
+  const token = `${await linkBusiness(tx, job.businessId)}-${newPublicToken()}`;
   await tx.update(s.repairJobs).set({ publicToken: token, updatedAt: new Date() }).where(eq(s.repairJobs.id, job.id));
   await auditLog(tx, { businessId: job.businessId, userId: session.user.id, entity: "repair_job", entityId: job.id, action: "token_rotated", changes: {} });
   return { token };

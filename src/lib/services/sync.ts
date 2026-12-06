@@ -35,13 +35,13 @@ export async function syncPull(token: string, req: PullRequest) {
     // the PC reads from `start` once the copy is done: hold the log from there (lib/sync/prune.ts), however long it takes
     if (start) await sql`insert into sync_peers (node, x, s) values (${device.nodeCode!}, ${start.x}, ${start.s})
       on conflict (node) do update set x = excluded.x, s = excluded.s, at = now()`;
-    return { node: device.nodeCode!, changes: page.changes, snap: page.next, start };
+    return { node: device.nodeCode!, business: bid, changes: page.changes, snap: page.next, start };
   }
   const node = device.nodeCode!;
   // not heard from for so long that the changes after its cursor were trimmed: say so, never skip them silently. It
   // gets nothing more from here; its own uploads still go up.
   if (isBehind(req.cursor ?? { x: "0", s: "0" }, await prunedUpTo(sql))) {
-    return { node, changes: [], cursor: req.cursor ?? { x: "0", s: "0" }, more: false, live: null,
+    return { node, business: bid, changes: [], cursor: req.cursor ?? { x: "0", s: "0" }, more: false, live: null,
       behind: `This PC was not synced for more than ${PEER_DAYS} days and has missed changes from the website. Its own bills still upload — ask us to set this PC up again so it catches up.` };
   }
   const page = await collect(sql, bid, req.cursor ?? { x: "0", s: "0" }, (origin) => origin !== node, PAGE);
@@ -49,7 +49,8 @@ export async function syncPull(token: string, req: PullRequest) {
   await sql`insert into sync_peers (node, x, s) values (${node}, ${page.next.x}, ${page.next.s})
     on conflict (node) do update set x = excluded.x, s = excluded.s, at = now()`;
   // where to listen for "something changed" (near-instant sync); null when the site has no Realtime configured
-  return { node, changes: page.changes, cursor: page.next, more: page.more, live: await syncLive(bid) };
+  // `business`: the website's number of this business — the PC starts its customer links with it (lib/sync/link-business.ts)
+  return { node, business: bid, changes: page.changes, cursor: page.next, more: page.more, live: await syncLive(bid) };
 }
 
 export async function syncPush(token: string, changes: Change[]) {
