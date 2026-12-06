@@ -115,7 +115,7 @@ run("serials parity", () => {
       const { V } = await f.product([a, b, c]);
       const inv = await saveSaleTx(tx, f.session, f.sale(V, 2, [a, b]));
       const [line] = await tx.execute<{ id: number }>(sql`select id::int from document_lines where document_id = ${inv.id}`);
-      const ret = (qty: number, serials?: string[]) => createSaleReturnTx(tx, f.session, saleReturnSchema.parse({ saleId: inv.id, docDate: f.today, lines: [{ lineId: line!.id, quantity: qty, serials }] }));
+      const ret = (qty: number, serials?: string[]) => createSaleReturnTx(tx, f.session, saleReturnSchema.parse({ saleId: inv.id, docDate: f.today, refundNow: true, paymentMethodId: f.cash, lines: [{ lineId: line!.id, quantity: qty, serials }] }));
       await expect(ret(1)).rejects.toThrow(/pick which unit/);
       await expect(ret(1, [c])).rejects.toThrow(/was not sold on this line/);
       await expect(ret(2, [a])).rejects.toThrow(/must match/);

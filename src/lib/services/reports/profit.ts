@@ -37,7 +37,17 @@ const DEAD_OUTPUT_COST = sql`(case when dl.is_output and dl.quantity = 0 then dl
 const MONEY_ONLY = sql`d.meta->>'moneyOnly' = 'true'`;
 const MONEY_ONLY_AMOUNT = sql`(case when ${MONEY_ONLY} then d.subtotal else 0 end)`;
 /** The taxable part of a bill discount: a discount that also lowered the tax (documents.ts computeTotals) is net of it. */
-const DISC_EXC = sql`(d.discount_amount - case when d.discount_amount > 0 then greatest(coalesce((select sum(x.quantity * x.unit_tax) from document_lines x where x.document_id = d.id), 0) - (d.tax_amount - d.charges_tax), 0) else 0 end)`;
+export const DISC_EXC = sql`(d.discount_amount - case when d.discount_amount > 0 then greatest(coalesce((select sum(x.quantity * x.unit_tax) from document_lines x where x.document_id = d.id), 0) - (d.tax_amount - d.charges_tax), 0) else 0 end)`;
+/**
+ * Cost of goods sold (alias `m` on stock_movements, `cd` its line's document): dated by the bill it belongs to, like the
+ * bill's revenue, never by when the movement was written. Cancelling or editing an old bill writes its opposite movements
+ * today (stock.ts reverseDocumentStock) — dated by the movement, the old period would keep the cost of a bill it no longer
+ * counts (or count an edited bill's cost twice) and today would show the reversal as negative cost. A cancelled bill and
+ * an edit's revision record (lines moved off the bill) carry no cost at all, as they carry no revenue.
+ */
+export const COGS_FROM = sql`stock_movements m left join document_lines cl on cl.id = m.document_line_id left join documents cd on cd.id = cl.document_id`;
+export const COGS_AT = "coalesce(cd.doc_date, m.moved_at)";
+export const COGS_LIVE = sql`coalesce(cd.status, '') not in ('cancelled', 'superseded')`;
 /** Received transfers' movements (alias `m` joined to `d`): their value sums to minus what was sent and not received (review M10). */
 const TRANSFER_LOSS = (session: Session, f: ReportFilters) => sql`d.business_id = ${bidOf(session)} and d.type = 'stock_transfer' and d.status in ('received', 'partially_received')
   and d.meta->>'carriedLayers' = 'true' and ${window(f, "d.finalised_at")} and ${locScope(session, f, "d.location_id")}`;
@@ -72,7 +82,7 @@ async function profitLoss(session: Session, f: ReportFilters): Promise<ReportRes
       ${lineSum("sale_return", FINAL)} + ${docSum(MONEY_ONLY_AMOUNT, "sale_return", FINAL)} as sales_returns,
       ${docSum(DISC_EXC, "sale", FINAL)} - ${docSum(DISC_EXC, "sale_return", FINAL)} as discounts,
       ${docSum(sql`d.shipping_charges + d.delivery_charge + d.packing_charge + ${OTHER_CHARGES}`, "sale", FINAL)} - ${docSum(sql`d.shipping_charges + d.delivery_charge + d.packing_charge + ${OTHER_CHARGES}`, "sale_return", FINAL)} as sale_charges,
-      ${moveSum(sql`-${STOCK_VALUE}`, sql`('sale', 'sale_return')`, window(f, "m.moved_at"))} as cogs,
+      (select coalesce(sum(-${STOCK_VALUE}), 0) from ${COGS_FROM} where m.type in ('sale', 'sale_return') and ${COGS_LIVE} and ${movesOf(session, f, window(f, COGS_AT))}) as cogs,
       ${docSum(sql`d.grand_total - d.tax_amount`, "expense", FINAL)} as expenses,
       ${moveSum(sql`-${STOCK_VALUE}`, sql`('adjustment_out', 'adjustment_in')`, window(f, "m.moved_at"))} as adjustments,
       (select coalesce(sum(-(m.quantity * coalesce(m.unit_cost, 0))), 0) from stock_movements m join documents d on d.id = m.document_id where ${TRANSFER_LOSS(session, f)}) as transfer_losses,
@@ -125,7 +135,7 @@ async function profitLoss(session: Session, f: ReportFilters): Promise<ReportRes
       { label: "Net margin", value: String(margin), kind: "pct" },
     ],
     note: "A management view on FIFO cost of goods sold; the books (with journals, other incomes and capital entries) are in Accounts › Profit & Loss. All figures before tax — expenses exclude the input tax on them. Sales, returns and purchases are line values net of line discounts; the invoice-level discount is deducted once here, net of the tax it saved (since 2026-10-14 a bill discount also lowers the GST charged). Returns include money-only credit / debit notes (a rate difference or short delivery, no items). "
-      + "Opening and closing stock and cost of goods sold are the FIFO cost frozen on the stock ledger (opening = everything moved before the window, closing = before its end; opening is 0 for all time); items that do not track stock have no cost, so their sales show as pure profit. "
+      + "Opening and closing stock and cost of goods sold are the FIFO cost frozen on the stock ledger (opening = everything moved before the window, closing = before its end; opening is 0 for all time); cost of goods is dated by its bill, so a bill cancelled or edited later takes its cost with it; items that do not track stock have no cost, so their sales show as pure profit. "
       + "Gross profit = net sales − cost of goods sold; net profit = gross profit − expenses − stock losses − stock lost in transfer − production losses (the cost of a batch whose outputs all came out with no good units).",
   };
 }
@@ -143,8 +153,8 @@ async function profitByDay(session: Session, f: ReportFilters): Promise<ReportRe
       select ${localDay(f, "d.doc_date")}, 0, 0, sum(${SIGN} * ${DISC_EXC} + ${MONEY_ONLY_AMOUNT}), 0, 0, 0
       from documents d where (${sales}) or (${returns}) group by 1
       union all
-      select ${localDay(f, "m.moved_at")}, 0, 0, 0, sum(-m.quantity * coalesce(m.unit_cost, 0)), 0, 0
-      from stock_movements m where m.type in ('sale', 'sale_return') and ${movesOf(session, f, window(f, "m.moved_at"))} group by 1
+      select ${localDay(f, COGS_AT)}, 0, 0, 0, sum(-m.quantity * coalesce(m.unit_cost, 0)), 0, 0
+      from ${COGS_FROM} where m.type in ('sale', 'sale_return') and ${COGS_LIVE} and ${movesOf(session, f, window(f, COGS_AT))} group by 1
       union all
       select ${localDay(f, "d.doc_date")}, 0, 0, 0, 0, sum(d.grand_total - d.tax_amount), 0
       from documents d where ${docsOf(session, f, "expense", FINAL)} group by 1
@@ -178,7 +188,7 @@ async function profitByDay(session: Session, f: ReportFilters): Promise<ReportRe
       { label: "Net profit", value: n2(net), tone: net >= 0 ? "green" : "red" },
       { label: "Gross margin", value: String(netSales ? (gross / netSales) * 100 : 0), kind: "pct" },
     ],
-    note: "Per local day. Net sales = line values before tax, credit notes and invoice discounts deducted; cost of goods is the FIFO cost on that day's stock movements; expenses are final expenses dated that day. Stock losses = adjustments, stock lost in transfer and the cost of batches with no good output, on the day they happened, so the totals match the profit & loss statement.",
+    note: "Per local day. Net sales = line values before tax, credit notes and invoice discounts deducted; cost of goods is the FIFO cost of the bills dated that day (a bill cancelled or edited later moves its cost with it); expenses are final expenses dated that day. Stock losses = adjustments, stock lost in transfer and the cost of batches with no good output, on the day they happened, so the totals match the profit & loss statement.",
   };
 }
 

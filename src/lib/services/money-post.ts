@@ -12,7 +12,7 @@ import { paymentMethodsFor } from "./sale-post";
 import { refundContactTx, settleContactTx } from "./settle-post";
 import { createExpenseTx, docDateOf } from "./expense-post";
 import type { Tx } from "./stock";
-import { assertOpenPeriod } from "./period-lock";
+import { assertOpenPeriod, assertRegistersOpen } from "./period-lock";
 import { refundVoidedAdvancesTx } from "./advance-post";
 import { logEvent } from "@/lib/db/log";
 import { assertAccountsMine } from "@/lib/auth/locations";
@@ -238,6 +238,7 @@ export async function cancelMoneyVoucherTx(tx: Tx, session: Session, id: number,
   const pays = await tx.select({ id: s.payments.id }).from(s.payments).where(and(eq(s.payments.voucherId, id), isNull(s.payments.deletedAt)));
   const pids = pays.map((p) => p.id);
   if (pids.length) {
+    await assertRegistersOpen(tx, bid, pids); // a closed register's count stays as it was made
     // an advance from this voucher that a later invoice already used (customer wallet, documents.meta.walletPaid) would
     // silently reopen that invoice — it has to be reversed there first
     const used = await tx.execute<{ doc_no: string | null; id: number }>(sql`select distinct d.doc_no, d.id from payment_allocations pa join documents d on d.id = pa.document_id

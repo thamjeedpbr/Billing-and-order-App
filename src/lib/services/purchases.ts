@@ -12,7 +12,7 @@ import { insertLines, parseLinesForm, refreshPaid } from "./documents";
 import { reverseDocumentStock } from "./stock";
 import { dealSchema, liveDealOf, payWithInvestorsTx } from "./investment-deals";
 import { spendWallet, walletBalance, walletPaymentIds } from "./customer-balance";
-import { assertOpenPeriod } from "./period-lock";
+import { assertOpenPeriod, assertRegistersOpen } from "./period-lock";
 import { createPurchaseReturnTx, purchaseReturnSchema } from "./return-post";
 import { parseSerialList } from "@/lib/serials";
 import { variationPickQuery } from "./variation-pick";
@@ -140,6 +140,10 @@ export const changePurchaseStatus = action({
       if (!doc || !inMyLocations(session, doc.locationId)) throw new AppError("Purchase not found");
       if (doc.status === "cancelled") throw new AppError("Already cancelled");
       if (doc.status === "received" || doc.status === "partially_received") await assertOpenPeriod(tx, bid, doc.docDate);
+      // a debit note still stands on it (a service / custom line moves no stock, so the batch check below can't catch it):
+      // the purchase would leave the books while the note's credit with the supplier stayed
+      const [ret] = await tx.select({ docNo: s.documents.docNo }).from(s.documents).where(and(eq(s.documents.parentId, id), eq(s.documents.businessId, bid), eq(s.documents.type, "purchase_return"), sql`${s.documents.status} <> 'cancelled'`)).limit(1);
+      if (ret) throw new AppError(`This purchase has a debit note (${ret.docNo ?? "return"}) — cancel it first`);
       if (to === "cancelled" && !can(session, "purchase.delete")) throw new AppError("You need permission: purchase.delete");
       if ((doc.status === "received" || doc.status === "partially_received")) {
         if (!can(session, "purchase.revert_receipt")) throw new AppError("You need permission: purchase.revert_receipt");
@@ -268,6 +272,8 @@ export const deletePayment = action({
         await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "payment", entityId: paymentId, action: "back_to_wallet", changes: { purchases: allocs.map((a) => a.documentId), reason } });
         return { ok: true, backToWallet: true };
       }
+      // the payment itself goes: never out from under a register whose drawer was already counted
+      await assertRegistersOpen(tx, bid, [paymentId]);
       await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.paymentId, paymentId));
       await tx.update(s.payments).set({ deletedAt: new Date() }).where(eq(s.payments.id, paymentId));
       for (const a of allocs) { await refreshPaid(tx, a.documentId); revalidatePath(`/purchases/${a.documentId}`); }
