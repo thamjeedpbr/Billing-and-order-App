@@ -44,7 +44,7 @@ export default async function ShopWifiPage() {
           <Card className="flex flex-col gap-1.5 text-[13px]">
             <h2 className="font-bold">So it keeps working</h2>
             <ul className="list-disc pl-5">
-              <li><b>Windows:</b> when Windows Firewall asks the first time, click <b>Allow</b> with <b>Private networks</b> ticked. Missed it? Windows Security › Firewall › Allow an app › tick “Billing &amp; Orders” for Private.</li>
+              <li><b>Windows:</b> when Windows Firewall asks the first time, click <b>Allow</b> with <b>Private networks</b> ticked. Missed it? Windows Security › Firewall › Allow an app › tick “Quikpair ERP” (or “Billing &amp; Orders” on older versions) for Private.</li>
               <li><b>Keep the address fixed:</b> in the Wi-Fi router, reserve this address for this PC (“DHCP reservation” / “static lease”) — otherwise it can change after a router restart and the TV and tablets lose the link.</li>
               <li><b>Keep this PC on:</b> turn off sleep (Windows Settings › System › Power › Sleep: Never). If it is off, the other devices can&apos;t bill.</li>
               <li>All devices on the <b>same Wi-Fi</b> — a guest network usually blocks devices from seeing each other.</li>

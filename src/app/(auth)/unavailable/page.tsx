@@ -7,7 +7,7 @@ import { ConnectionSwitch } from "@/components/shell/ConnectionSwitch";
  */
 export const dynamic = "force-dynamic";
 const TEXT: Record<string, { title: string; body: string }> = {
-  offline_only: { title: "This business runs on its own PCs", body: "Its data is kept on the shop's desktop app, not online. Open the Billing & Orders app on the shop's computer — on a tablet, tap Change below and pick the shop PC." },
+  offline_only: { title: "This business runs on its own PCs", body: "Its data is kept on the shop's desktop app, not online. Open the Quikpair ERP app on the shop's computer — on a tablet, tap Change below and pick the shop PC." },
   setting_up: { title: "Your business is being set up", body: "This takes a minute. Try again shortly." },
   updating: { title: "Being updated", body: "We're bringing your business to the new version. This usually takes a minute — try again shortly." },
   failed: { title: "Your business isn't available", body: "Setting up its database didn't finish. We've been told — please contact us." },

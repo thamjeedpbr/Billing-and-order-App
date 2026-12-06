@@ -1,6 +1,6 @@
 # electron-builder: Windows (NSIS installer) and macOS (dmg per chip) — docs/18-desktop-offline.md §Releasing.
 appId: com.quikpair.billing
-productName: Billing & Orders
+productName: Quikpair ERP
 # Publisher in Windows "Installed apps" and the .exe's company name come from package.json "author" (Quikpair).
 # Not win.publisherName: that makes auto-update demand a code-signing certificate in that name, which we don't have yet.
 copyright: © 2026 Quikpair, a product of ATSCOM Technology Experts LLP
@@ -20,7 +20,7 @@ extraResources:
 asarUnpack:
   - node_modules/@embedded-postgres/**
 # file names on the download storage: one per version, so old releases stay downloadable
-artifactName: Billing-and-Orders-${version}-${os}-${arch}.${ext}
+artifactName: Quikpair-ERP-${version}-${os}-${arch}.${ext}
 mac:
   category: public.app-category.business
   target:
@@ -43,6 +43,10 @@ mac:
   extendInfo:
     NSCameraUsageDescription: The camera reads barcodes and QR codes when you press Scan.
 win:
+  # The app was "Billing & Orders" until 0.2.39. The program file keeps that name: an update installs into the same
+  # folder (InstallLocation), so the path the Shop Wi-Fi firewall rule allows stays the same and counters keep
+  # connecting. Shortcuts, Installed apps and the window all say Quikpair ERP. Data folder: desktop/src/app-paths.ts.
+  executableName: Billing & Orders
   files:
     - "!node_modules/@embedded-postgres/darwin-arm64/**"
     - "!node_modules/@embedded-postgres/darwin-x64/**"
@@ -51,7 +55,7 @@ win:
       arch: [x64]
   # Code signing: WIN_CSC_LINK / WIN_CSC_KEY_PASSWORD (an EV or OV certificate), or Azure Trusted Signing.
 nsis:
-  artifactName: Billing-and-Orders-Setup-${version}.${ext}
+  artifactName: Quikpair-ERP-Setup-${version}.${ext}
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true

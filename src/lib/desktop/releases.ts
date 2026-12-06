@@ -6,7 +6,7 @@ import "server-only";
  * from. The Settings › Desktop app page reads the newest release (GitHub API, falling back to its update feeds
  * latest.yml / latest-mac.yml), so the buttons always give the newest version.
  * With DESKTOP_DOWNLOAD_URL set, the R2 copy's `desktop.json` manifest is read instead.
- * The Android tablet app (docs/23) is in the same release, as `Billing-and-Orders-<v>.apk`.
+ * The Android tablet app (docs/23) is in the same release, as `Quikpair-ERP-<v>.apk` (`Billing-and-Orders-<v>.apk` up to 0.2.38).
  */
 export type DesktopRelease = {
   version: string; date: string; notes: string | null; signed: { windows: boolean; mac: boolean };
