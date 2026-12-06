@@ -54,7 +54,7 @@ export function networkChecks(v: {
   else if (probe.firewall === "missing" || probe.firewall === "blocked") out.push({
     key: "firewall", ok: false, title: probe.firewall === "blocked" ? "The firewall blocks other devices" : "The firewall may block other devices",
     detail: win ? (probe.firewall === "blocked" ? "A Windows Firewall rule blocks this app on private networks." : "No Windows Firewall rule allows this app on private networks.") : "The Mac's firewall blocks this app.",
-    fix: win ? "Click Fix it (Windows asks for permission once), or: Windows Security › Firewall › Allow an app › tick “Quikpair ERP” (or “Billing & Orders” on older versions) for Private." : "System Settings › Network › Firewall › Options: allow “Billing & Orders”.",
+    fix: win ? "Click Fix it (Windows asks for permission once), or: Windows Security › Firewall › Allow an app › tick “Quikpair ERP” for Private." : "System Settings › Network › Firewall › Options: allow “Billing & Orders”.",
     action: probe.firewallFixable ? "firewall" : undefined,
   });
   else out.push({ key: "firewall", ok: null, title: "Firewall: couldn't tell", detail: "If counters can't connect, allow “Quikpair ERP” through the firewall for private networks." });

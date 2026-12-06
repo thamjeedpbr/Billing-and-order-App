@@ -1,5 +1,3 @@
-// first: keeps the data folder of the app's old name (app-paths.ts)
-import { DATA_FOLDER } from "./app-paths";
 import { app, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, session, shell, type MenuItemConstructorOptions, type WebContents } from "electron";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -778,7 +776,7 @@ function restartToUpdate() {
 // One copy at a time: a second launch brings the open window forward (two copies would fight over the database).
 // development: DESKTOP_PROFILE=<name> runs with a separate data folder (its own database, licence and settings)
 if (!app.isPackaged && process.env.DESKTOP_PROFILE && /^[a-z0-9-]{1,20}$/.test(process.env.DESKTOP_PROFILE)) {
-  app.setPath("userData", path.join(app.getPath("appData"), `${DATA_FOLDER}-${process.env.DESKTOP_PROFILE}`));
+  app.setPath("userData", path.join(app.getPath("appData"), `${app.getName()}-${process.env.DESKTOP_PROFILE}`));
 }
 // the shop PCs a counter may fall back to are plain http on the Wi-Fi: treat them as secure so the scale (Web Serial)
 // works there too. Read at start, before Electron is ready — an address added later takes effect on the next start.

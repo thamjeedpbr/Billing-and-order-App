@@ -43,10 +43,6 @@ mac:
   extendInfo:
     NSCameraUsageDescription: The camera reads barcodes and QR codes when you press Scan.
 win:
-  # The app was "Billing & Orders" until 0.2.39. The program file keeps that name: an update installs into the same
-  # folder (InstallLocation), so the path the Shop Wi-Fi firewall rule allows stays the same and counters keep
-  # connecting. Shortcuts, Installed apps and the window all say Quikpair ERP. Data folder: desktop/src/app-paths.ts.
-  executableName: Billing & Orders
   files:
     - "!node_modules/@embedded-postgres/darwin-arm64/**"
     - "!node_modules/@embedded-postgres/darwin-x64/**"
