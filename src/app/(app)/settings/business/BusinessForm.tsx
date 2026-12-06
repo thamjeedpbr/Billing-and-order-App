@@ -30,7 +30,13 @@ function vatLabel(countryId: number) {
 }
 
 /** Symbols a business can pick for its currency (the field still takes any text). */
-const SYMBOLS: Record<string, string[]> = { SAR: ["﷼", "SAR", "\u20c1"], AED: ["د.إ", "AED"], INR: ["₹", "Rs."] };
+const SYMBOLS: Record<string, string[]> = { SAR: ["﷼", "SAR", "\u20c1"], AED: ["د.إ", "AED", "\u20c3"], INR: ["₹", "Rs."] };
+/** Under the Symbol field: the new signs show in the app and on printed bills everywhere (our own font); messages
+ *  sent to customers spell them as the code (lib/currency-signs.ts). */
+const SYMBOL_HINT: Record<string, string> = {
+  SAR: "﷼, SAR or the new riyal sign \u20c1 — shown on screen and on printed bills on every device; WhatsApp / SMS messages say SAR",
+  AED: "د.إ, AED or the new dirham sign \u20c3 — shown on screen and on printed bills on every device; WhatsApp / SMS messages say AED",
+};
 export function BusinessForm({ b }: { b: Record<string, unknown> }) {
   const [state, formAction, pending] = useActionState(saveBusinessForm, null);
   // the tax systems on offer follow the country picked: GST only for India, VAT for every other country
@@ -68,7 +74,7 @@ export function BusinessForm({ b }: { b: Record<string, unknown> }) {
         </div>
         <div className="grid grid-cols-3 gap-3">
           <Field label="Currency code"><Input name="currencyCode" defaultValue={v("currencyCode")} maxLength={3} /></Field>
-          <Field label="Symbol" hint={v("currencyCode") === "SAR" ? "﷼, SAR or the new riyal sign \u20c1 (shows only on phones and PCs updated since late 2025)" : undefined}>
+          <Field label="Symbol" hint={SYMBOL_HINT[v("currencyCode")]}>
             <Input name="currencySymbol" defaultValue={v("currencySymbol")} list="currency-symbols" />
             <datalist id="currency-symbols">{(SYMBOLS[v("currencyCode")] ?? []).map((x) => <option key={x} value={x} />)}</datalist>
           </Field>

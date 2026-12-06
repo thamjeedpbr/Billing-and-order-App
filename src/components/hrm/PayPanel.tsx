@@ -12,6 +12,7 @@ import { useTimeZone } from "@/components/phone/CountryContext";
 import { BASIS_LABELS, BASIS_NAMES, CYCLE_LABELS } from "@/lib/hrm-labels";
 import type { PayBasis, PayCycle, DayRule, BenefitKind } from "@/lib/db/schema";
 import type { FeeOptions } from "./PapersPanel";
+import { plainSigns } from "@/lib/currency-signs";
 
 export type PayRowView = {
   id: number; effectiveFrom: string; basis: PayBasis; rate: string; payCycle: PayCycle; hoursPerDay: string; dayRule: DayRule;
@@ -75,7 +76,7 @@ export function PayPanel({ userId, name, mobile, today, sym, history, items, ben
   const whatsapp = (p: PayslipView) => {
     const text = `Payslip — ${name}\n${fmtDate(p.periodFrom, tz)} – ${fmtDate(p.periodTo, tz)} (${p.runNo})\nGross: ${m(p.gross)}\nNet pay: ${m(p.net)}`;
     const to = (mobile ?? "").replace(/\D/g, "");
-    return `https://wa.me/${to}?text=${encodeURIComponent(text)}`;
+    return `https://wa.me/${to}?text=${encodeURIComponent(plainSigns(text))}`;
   };
   const sub = "flex items-center justify-between gap-2 border-t border-line-soft bg-well px-3 py-1.5 text-[12.5px] font-semibold text-ink-soft";
 

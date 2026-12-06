@@ -51,7 +51,7 @@ export default async function JobSticker({ params, searchParams }: { params: Pro
   return (
     <div className="bg-white text-black">
       <style>{`@media print { @page { size: ${w}mm ${h}mm; margin: 0; } body { background: #fff; } .no-print { display: none } }
-        .stk { width: ${w}mm; height: ${h}mm; padding: 1.5mm; box-sizing: border-box; display: flex; gap: 1.5mm; overflow: hidden; page-break-after: always; break-after: page; font-family: Arial, sans-serif; }
+        .stk { width: ${w}mm; height: ${h}mm; padding: 1.5mm; box-sizing: border-box; display: flex; gap: 1.5mm; overflow: hidden; page-break-after: always; break-after: page; font-family: "Quikpair Currency", Arial, sans-serif; }
         .stk svg { width: ${qr}mm; height: ${qr}mm; }`}</style>
       {jobs.map((j, i) => (
         <div key={j.job.id} className="stk">

@@ -11,7 +11,7 @@ import { ColumnHead, FieldSlot } from "@/components/print/arrange";
 import { FONTS } from "./a4";
 import { QR_MM, customHtml, qrOf } from "./common";
 
-export const thermalCss = (s: TemplateSettings) => `.receipt { font-family: ${FONTS[s.style.font]}; } .receipt .html img { max-width: 100%; } @media print { @page { size: ${s.style.width}mm auto; margin: ${s.style.width === 58 ? 2 : 3}mm; } body { background: #fff; } .no-print { display: none } } .receipt table { width: 100%; border-collapse: collapse } .receipt td { padding: 1px 0; vertical-align: top } .r { text-align: right } .c { text-align: center } .b { font-weight: 700 } hr { border: 0; border-top: 1px dashed #000; margin: 4px 0 } .receipt .ar { direction: rtl; font-family: "Noto Naskh Arabic", "Geeza Pro", Arial, sans-serif } .receipt .bx { border: 1px solid #000; padding: 2px 4px; margin-top: -1px }
+export const thermalCss = (s: TemplateSettings) => `.receipt { font-family: ${FONTS[s.style.font]}; } .receipt .html img { max-width: 100%; } @media print { @page { size: ${s.style.width}mm auto; margin: ${s.style.width === 58 ? 2 : 3}mm; } body { background: #fff; } .no-print { display: none } } .receipt table { width: 100%; border-collapse: collapse } .receipt td { padding: 1px 0; vertical-align: top } .r { text-align: right } .c { text-align: center } .b { font-weight: 700 } hr { border: 0; border-top: 1px dashed #000; margin: 4px 0 } .receipt .ar { direction: rtl; font-family: "Quikpair Currency", "Noto Naskh Arabic", "Geeza Pro", Arial, sans-serif } .receipt .bx { border: 1px solid #000; padding: 2px 4px; margin-top: -1px }
 ${scopedCss(s.style.css)}`;
 
 /** "CANCELLED" across the receipt, top and bottom (thermal paper prints no grey watermark); Arabic too unless English-only. */

@@ -7,7 +7,16 @@ import { glyphKey, glyphToWire, packBits, type GlyphWire } from "./bitmap";
  * the server embeds them as TSPL BITMAP / ZPL ^GFA. The text is drawn the way the preview draws it (lib/labels.ts
  * layout; components/products/LabelSheet.tsx): font size = the line's height, line box 1.15×, centred unless left.
  */
-const FONT = `Arial, Helvetica, "Noto Sans", "Noto Sans Malayalam", "Noto Sans Devanagari", "Noto Sans Arabic", "Nirmala UI", sans-serif`;
+const FONT = `"Quikpair Currency", Arial, Helvetica, "Noto Sans", "Noto Sans Malayalam", "Noto Sans Devanagari", "Noto Sans Arabic", "Nirmala UI", sans-serif`;
+/**
+ * The new riyal / dirham signs come from our own font, which the browser fetches only once a page uses them
+ * (unicode-range): load it before drawing, or the canvas draws an empty box. Call before renderGlyphs().
+ */
+export async function loadGlyphFonts(els: LabelEl[]) {
+  if (typeof document === "undefined" || !document.fonts) return;
+  if (!els.some((e) => e.kind === "text" && /[\u20c1\u20c3]/.test(e.text))) return;
+  await document.fonts.load('16px "Quikpair Currency"', "\u20c1\u20c3").catch(() => undefined);
+}
 const plain = (s: string) => /^[\x20-\x7e]*$/.test(s);
 
 export function renderGlyphs(els: LabelEl[], dpi: number): GlyphWire[] {
