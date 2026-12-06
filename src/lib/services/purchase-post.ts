@@ -9,7 +9,9 @@ import { computeLine, computeTotals, insertDocument, refreshPaid, taxContextFor,
 import { receiveStock, type Tx } from "./stock";
 import { normaliseSerial, serialsField } from "@/lib/serials";
 import { openRegisterFor } from "./register";
-import { getOrCreateCustomProduct, paymentMethodsFor } from "./sale-post";
+import { getOrCreateCustomProduct, paymentMethodsFor, releaseDocumentPayments } from "./sale-post";
+import { reverseDocumentStock } from "./stock";
+import { liveDealOf } from "./investment-deals";
 import { syncVariantPrices } from "./variants";
 import { fyRange, normBillNo, supplierBillRule } from "@/lib/supplier-bill";
 import { atLocalDate } from "@/lib/dates";
@@ -399,4 +401,47 @@ export async function quickPurchaseTx(tx: Tx, session: Session, input: QuickPurc
     await payPurchaseTx(tx, session, doc.id, { amount: total.toNumber(), paymentMethodId: input.paymentMethodId, accountId: input.accountId, referenceNo: input.referenceNo, paidAt: input.docDate, note: null, registerId: reg?.id ?? null });
   }
   return { id: doc.id, docNo: doc.docNo ?? "", total: total.toFixed(2), paid: input.paymentMethodId != null, items: input.lines.length };
+}
+
+/** Cancelling a purchase / undoing its receipt (Purchases › Revert receipt / Cancel purchase). */
+export const purchaseStatusSchema = z.object({ id: z.coerce.number().int(), to: z.enum(["ordered", "cancelled"]), reason: z.string().trim().nullable().default(null),
+  // cancelling a paid purchase: the money comes back from the supplier, stays as their advance, or pays their other bills
+  money: z.enum(["refund", "advance", "apply"]).default("refund") });
+
+/**
+ * received → ordered (undo receipt) or → cancelled, inside the caller's transaction. Received stock is reversed (blocked
+ * if a batch is used); a purchase with an open return is refused. Cancelling a paid purchase releases its payments as
+ * `money` says (releaseDocumentPayments): refund (mirror payment, the supplier pays it back), advance (their wallet),
+ * or apply (their other received purchases, oldest first).
+ */
+export async function changePurchaseStatusTx(tx: Tx, session: Session, { id, to, reason, money }: z.infer<typeof purchaseStatusSchema>) {
+  const bid = session.business!.id;
+  const doc = (await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "purchase"))).for("update"))[0];
+  if (!doc || !inMyLocations(session, doc.locationId)) throw new AppError("Purchase not found");
+  if (doc.status === "cancelled") throw new AppError("Already cancelled");
+  if (doc.status === "received" || doc.status === "partially_received") await assertOpenPeriod(tx, bid, doc.docDate);
+  if (to === "cancelled" && !can(session, "purchase.delete")) throw new AppError("You need permission: purchase.delete");
+  const [ret] = await tx.select({ docNo: s.documents.docNo }).from(s.documents).where(and(eq(s.documents.parentId, id), eq(s.documents.type, "purchase_return"), sql`${s.documents.status} <> 'cancelled'`)).limit(1);
+  if (ret) throw new AppError(`This purchase has a return (${ret.docNo}) — cancel the return first`, undefined, "CONFLICT");
+  if (to === "cancelled" && new Decimal(doc.paidTotal).gt(0)) {
+    const deal = await liveDealOf(tx, id);
+    if (deal) throw new AppError(`Investors paid part of this purchase (${deal.dealNo}) — use Undo investment first`, undefined, "CONFLICT");
+  }
+  if ((doc.status === "received" || doc.status === "partially_received")) {
+    if (!can(session, "purchase.revert_receipt")) throw new AppError("You need permission: purchase.revert_receipt");
+    await reverseDocumentStock(tx, id, { businessId: bid, createdBy: session.user.id });
+    await tx.update(s.documentLines).set({ quantityReceived: null }).where(eq(s.documentLines.documentId, id));
+    await rebillPurchase(tx, id, "ordered"); // back to the ordered quantities and totals (H1)
+  }
+  // whatever is still allocated after the rebill (money held back from a short receipt may be back on it) is released
+  const released = to === "cancelled" ? await releaseDocumentPayments(tx, { id, contactId: doc.contactId, type: "purchase" }, money, false, session) : null;
+  if (released) await refreshPaid(tx, id);
+  // the first receipt moved doc_date to the receipt date (receivePurchaseTx); undoing it puts the order date back
+  // meta as rebillPurchase left it (its money held back from a short receipt may have come back onto the bill)
+  const [fresh] = await tx.select({ meta: s.documents.meta }).from(s.documents).where(eq(s.documents.id, id));
+  const { orderedOn, ...meta } = (fresh?.meta ?? doc.meta) as { orderedOn?: string } & Record<string, unknown>;
+  await tx.update(s.documents).set({ status: to, finalisedAt: null, cancelledAt: to === "cancelled" ? new Date() : null, cancelledReason: reason, meta: { ...meta, receipts: [] }, updatedAt: new Date(),
+    ...(orderedOn ? { docDate: new Date(orderedOn) } : {}) }).where(eq(s.documents.id, id));
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "purchase", entityId: id, action: to === "cancelled" ? "cancelled" : "reverted_to_ordered", changes: { reason, ...(released && new Decimal(released.applied).plus(released.kept).plus(released.refunded).gt(0) ? { money, ...released } : {}) } });
+  return { id, status: to };
 }

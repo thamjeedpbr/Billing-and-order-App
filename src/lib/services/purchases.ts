@@ -9,7 +9,6 @@ import { action, AppError } from "@/lib/actions";
 import { can, getSession, type Session, assertServerSession } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
 import { insertLines, parseLinesForm, refreshPaid } from "./documents";
-import { reverseDocumentStock } from "./stock";
 import { dealSchema, liveDealOf, payWithInvestorsTx } from "./investment-deals";
 import { spendWallet, walletBalance, walletPaymentIds } from "./customer-balance";
 import { assertOpenPeriod, assertRegistersOpen } from "./period-lock";
@@ -17,7 +16,7 @@ import { createPurchaseReturnTx, purchaseReturnSchema } from "./return-post";
 import { parseSerialList } from "@/lib/serials";
 import { variationPickQuery } from "./variation-pick";
 import { resolveLineScan, type LineScan } from "./line-scan";
-import { assertSupplierBill, buildPurchase, createPurchaseTx, headerSchema, inMyLocations, payPurchaseTx, rebillPurchase, receivePurchaseTx, receiveSchema, type SavedPurchase } from "./purchase-post";
+import { assertSupplierBill, buildPurchase, changePurchaseStatusTx, purchaseStatusSchema, createPurchaseTx, headerSchema, inMyLocations, payPurchaseTx, receivePurchaseTx, receiveSchema, type SavedPurchase } from "./purchase-post";
 import { logEvent } from "@/lib/db/log";
 import { spendWalletOnOpenBillsTx } from "./wallet-settle";
 import { moneyAmount } from "@/lib/money-input";
@@ -132,36 +131,12 @@ export async function receiveFormAction(id: number, _prev: ActionResult<{ id: nu
 
 /** received → ordered (undo receipt) or → cancelled. Blocked if any received batch is consumed. */
 export const changePurchaseStatus = action({
-  schema: z.object({ id: z.coerce.number().int(), to: z.enum(["ordered", "cancelled"]), reason: z.string().trim().nullable().default(null) }), permission: "purchase.update_status",
-  run: async ({ id, to, reason }, session) => {
-    const db = await getDb(); const bid = session.business!.id;
-    return db.transaction(async (tx) => {
-      const doc = (await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "purchase"))).for("update"))[0];
-      if (!doc || !inMyLocations(session, doc.locationId)) throw new AppError("Purchase not found");
-      if (doc.status === "cancelled") throw new AppError("Already cancelled");
-      if (doc.status === "received" || doc.status === "partially_received") await assertOpenPeriod(tx, bid, doc.docDate);
-      // a debit note still stands on it (a service / custom line moves no stock, so the batch check below can't catch it):
-      // the purchase would leave the books while the note's credit with the supplier stayed
-      const [ret] = await tx.select({ docNo: s.documents.docNo }).from(s.documents).where(and(eq(s.documents.parentId, id), eq(s.documents.businessId, bid), eq(s.documents.type, "purchase_return"), sql`${s.documents.status} <> 'cancelled'`)).limit(1);
-      if (ret) throw new AppError(`This purchase has a debit note (${ret.docNo ?? "return"}) — cancel it first`);
-      if (to === "cancelled" && !can(session, "purchase.delete")) throw new AppError("You need permission: purchase.delete");
-      if ((doc.status === "received" || doc.status === "partially_received")) {
-        if (!can(session, "purchase.revert_receipt")) throw new AppError("You need permission: purchase.revert_receipt");
-        await reverseDocumentStock(tx, id, { businessId: bid, createdBy: session.user.id });
-        await tx.update(s.documentLines).set({ quantityReceived: null }).where(eq(s.documentLines.documentId, id));
-        await rebillPurchase(tx, id, "ordered"); // back to the ordered quantities and totals (H1)
-      }
-      if (to === "cancelled" && new Decimal(doc.paidTotal).gt(0)) throw new AppError("Remove the payments before cancelling");
-      // the first receipt moved doc_date to the receipt date (receivePurchaseTx); undoing it puts the order date back
-      // meta as rebillPurchase left it (its money held back from a short receipt may have come back onto the bill)
-      const [fresh] = await tx.select({ meta: s.documents.meta }).from(s.documents).where(eq(s.documents.id, id));
-      const { orderedOn, ...meta } = (fresh?.meta ?? doc.meta) as { orderedOn?: string } & Record<string, unknown>;
-      await tx.update(s.documents).set({ status: to, finalisedAt: null, cancelledAt: to === "cancelled" ? new Date() : null, cancelledReason: reason, meta: { ...meta, receipts: [] }, updatedAt: new Date(),
-        ...(orderedOn ? { docDate: new Date(orderedOn) } : {}) }).where(eq(s.documents.id, id));
-      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "purchase", entityId: id, action: to === "cancelled" ? "cancelled" : "reverted_to_ordered", changes: { reason } });
-      revalidatePath("/purchases"); revalidatePath(`/purchases/${id}`); revalidatePath("/inventory/stock");
-      return { id, status: to };
-    });
+  schema: purchaseStatusSchema, permission: "purchase.update_status",
+  run: async (input, session) => {
+    const db = await getDb();
+    const r = await db.transaction((tx) => changePurchaseStatusTx(tx, session, input));
+    revalidatePath("/purchases"); revalidatePath(`/purchases/${input.id}`); revalidatePath("/inventory/stock");
+    return r;
   },
 });
 
@@ -221,6 +196,19 @@ export const payOpenPurchasesFromWallet = action({
     return r;
   },
 });
+
+/** For the Cancel purchase dialog: what was paid on it, the supplier, and what else we still owe them. */
+export async function purchaseCancelInfo(id: number) {
+  const session = await getSession();
+  if (!session?.business || !can(session, "purchase.update_status") || !can(session, "purchase.delete")) return null;
+  const db = await getDb(); const bid = session.business.id;
+  const [d] = await db.select({ docNo: s.documents.docNo, status: s.documents.status, locationId: s.documents.locationId, paidTotal: s.documents.paidTotal, contactId: s.documents.contactId, supplier: s.contacts.displayName })
+    .from(s.documents).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "purchase")));
+  if (!d || !inMyLocations(session, d.locationId)) return null;
+  const [o] = d.contactId ? await db.select({ due: sql<string>`coalesce(sum(grand_total - paid_total), 0)` }).from(s.documents)
+    .where(and(eq(s.documents.businessId, bid), eq(s.documents.contactId, d.contactId), eq(s.documents.type, "purchase"), inArray(s.documents.status, ["received", "partially_received"]), sql`${s.documents.id} <> ${id}`, sql`grand_total - paid_total > 0.005`)) : [{ due: "0" }];
+  return { docNo: d.docNo ?? `#${id}`, status: d.status, paid: String(d.paidTotal), supplier: d.supplier, hasSupplier: !!d.contactId, otherDue: String(o?.due ?? 0) };
+}
 
 /** A supplier's wallet (money we paid them ahead) for the pay sheet. */
 export async function supplierWallet(contactId: number): Promise<string> {
