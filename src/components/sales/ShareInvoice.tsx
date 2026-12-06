@@ -5,7 +5,7 @@ import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { invoicePdfData } from "@/lib/services/sales";
-import { useBusinessCountry } from "@/components/phone/CountryContext";
+import { useBusinessCountry, usePublicOrigin } from "@/components/phone/CountryContext";
 import { firstNumber, openWhatsApp, RecipientField } from "@/components/phone/WhatsAppSend";
 import { SHARE_DEFAULTS, fillTemplate, type ShareKind, type ShareTemplates } from "@/lib/share-templates";
 import { shareTemplatesAction } from "@/app/(app)/settings/share-messages/actions";
@@ -23,7 +23,7 @@ export type ShareInvoiceInfo = { publicId: string; docNo: string | null; custome
  * The message is editable; nothing is sent by the server — WhatsApp opens with the text for the cashier to send.
  */
 export function ShareInvoiceModal({ inv, sym, businessName, onClose }: { inv: ShareInvoiceInfo; sym: string; businessName: string; onClose: () => void }) {
-  const url = `${typeof window !== "undefined" ? window.location.origin : ""}/i/${inv.publicId}`;
+  const url = `${usePublicOrigin()}/i/${inv.publicId}`;
   const country = useBusinessCountry();
   const to = [{ label: "Mobile", value: inv.mobile }, { label: "Alternate", value: inv.altMobile }];
   const walkIn = !firstNumber(to);

@@ -194,6 +194,20 @@ async function migrationUrl(t: typeof s.tenantDatabases.$inferSelect) {
   return open(sealed);
 }
 
+/**
+ * Customer links carry their business (`<id>-…`, lib/db/tenant.ts publicToken): that is how a link finds a business with
+ * its own database. Rows saved before that — or in the control database before a move — get the prefix here, in the
+ * business's own database only (in the control database an old link without it still opens, so those rows stay). Shared
+ * invoices / used-phone buy slips (web-store orders keep their ids: the store app holds them), rental quotes, investor
+ * statements; statements of contacts match either form (ledger.ts contactByToken), repair / feedback links always had it.
+ */
+export async function prefixPublicLinks(q: postgres.Sql | postgres.TransactionSql) {
+  await q`update documents set public_id = business_id::text || '-' || public_id
+    where public_id !~ '^[0-9]+-' and (type = 'sale' or (type = 'purchase' and sub_type = 'used_buy')) and source is distinct from 'web'`;
+  await q`update rental_orders set public_token = business_id::text || '-' || public_token where public_token !~ '^[0-9]+-'`;
+  await q`update investors set public_token = business_id::text || '-' || public_token where public_token is not null and public_token !~ '^[0-9]+-'`;
+}
+
 /** Bring one business's database to this version (§4). Marks it ready, or needs_attention with the error. */
 export async function migrateTenant(businessId: number): Promise<{ ok: boolean; version: number; error?: string }> {
   const db = await getControlDb();
@@ -203,6 +217,7 @@ export async function migrateTenant(businessId: number): Promise<{ ok: boolean; 
   try {
     const { version } = await migrateDatabase(client);
     await seedPermissionRegistry(drizzle(client, { schema, casing: "snake_case" }) as never);
+    await prefixPublicLinks(client);
     await markTenant(businessId, "ready", version, null);
     return { ok: true, version };
   } catch (e) {

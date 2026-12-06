@@ -11,7 +11,7 @@ import { Badge, Button, Field, Input } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { fmt, fmtPlain } from "@/components/documents/money";
 import { fmtDate } from "@/lib/format";
-import { useTimeZone } from "@/components/phone/CountryContext";
+import { useTimeZone, usePublicOrigin } from "@/components/phone/CountryContext";
 import { WhatsAppSendModal } from "@/components/phone/WhatsAppSend";
 
 const HREF: Record<string, string> = { sale: "/sales/", sale_return: "/sales/", purchase: "/purchases/", purchase_return: "/purchases/" };
@@ -176,10 +176,12 @@ export function ContactPaySheet({ contactId, name, kind, due, methods, accounts,
 }
 
 export function ShareStatement({ contactId, name, mobile, alternate, token, due, sym, businessName }: { contactId: number; name: string; mobile: string | null; alternate?: string | null; token: string | null; due: string; sym: string; businessName: string }) {
-  const [pending, start] = useTransition(); const [t, setT] = useState(token); const router = useRouter();
+  const [pending, start] = useTransition(); // a token saved before links carried their business (`<id>-…`): ask the server, which hands back the full one
+  const [t, setT] = useState(token && /^\d+-/.test(token) ? token : null); const router = useRouter();
   const [send, setSend] = useState<string | null>(null); // the link, while the WhatsApp dialog is open
-  const url = t ? `${typeof window !== "undefined" ? window.location.origin : ""}/s/${t}` : null;
-  const get = (rotate = false) => new Promise<string>((res) => start(async () => { const r = await ensurePublicToken({ contactId, rotate }); if (r.ok) { setT(r.data.token); res(`${window.location.origin}/s/${r.data.token}`); router.refresh(); } else { toast(r.error.message, "error"); res(""); } }));
+  const origin = usePublicOrigin();
+  const url = t ? `${origin}/s/${t}` : null;
+  const get = (rotate = false) => new Promise<string>((res) => start(async () => { const r = await ensurePublicToken({ contactId, rotate }); if (r.ok) { setT(r.data.token); res(`${origin}/s/${r.data.token}`); router.refresh(); } else { toast(r.error.message, "error"); res(""); } }));
   const text = (u: string) => (`Dear ${name}, your statement from ${businessName}${Number(due) > 0 ? ` — balance due ${sym}${Number(due).toFixed(2)}` : ""}: ${u}`);
   return (
     <div className="flex flex-wrap gap-1.5">

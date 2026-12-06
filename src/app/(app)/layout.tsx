@@ -13,6 +13,7 @@ import { NewVersionNotice } from "@/components/shell/NewVersionNotice";
 import { offlineHosts } from "@/lib/offline-hosts";
 import { canOpen, homeLabel, landingPath } from "@/lib/auth/landing";
 import { CountryProvider } from "@/components/phone/CountryContext";
+import { publicLinkOrigin } from "@/lib/public-origin";
 import { taxWords } from "@/lib/tax-system";
 import { fmtTime } from "@/lib/format";
 import { businessCountry } from "@/lib/countries";
@@ -81,7 +82,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     ? await Promise.all([unreadChats(s).catch(() => 0), liveTopic(0, "whatsapp")]) : null;
   return (
     <WhatsappUnreadProvider topic={wa?.[1] ?? null} initial={wa?.[0] ?? 0}>
-    <CountryProvider country={businessCountry(s.business)} timeZone={s.business?.timeZone} tax={taxWords(s.business)}
+    <CountryProvider country={businessCountry(s.business)} timeZone={s.business?.timeZone} tax={taxWords(s.business)} publicOrigin={publicLinkOrigin()}
       currency={s.business ? { currencyCode: s.business.currencyCode, currencySymbol: s.business.currencySymbol, currencyPlacement: s.business.currencyPlacement } : null}>
     <AppShell nav={nav} quickNew={quickNew} business={s.business?.name ?? "Billing App"} location={loc?.name ?? "No location"} user={`${s.user.firstName} ${s.user.lastName ?? ""}`.trim()} roles={roleRows.map((r) => r.name).join(", ") || "—"} signOut={signOut} notice={planNotice(s.sub)} home={home}
       ai={can(s, "ai.connect") && !s.impersonatedBy && (!isDesktop() || desktopReachesWebsite())} clock={can(s, "hrm.attendance.clock") && !s.impersonatedBy} myHr={can(s, "hrm.self") && !s.impersonatedBy}>

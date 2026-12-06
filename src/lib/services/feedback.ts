@@ -13,6 +13,7 @@ import { askedQuestions, DELAY_MS, feedbackSettings, needsFollowUp, type Feedbac
 import { waEventOn, waRecipient, whatsappSettings } from "./whatsapp-settings";
 import { businessCountry } from "@/lib/countries";
 import { myLocationsSql } from "@/lib/auth/locations";
+import { publicLinkOrigin } from "@/lib/public-origin";
 
 /**
  * Feedback (docs/30 §3, optional module `feedback`). A request is one `feedback` row per record (repair job, rental,
@@ -97,7 +98,7 @@ async function queueWhatsapp(tx: Tx, biz: Biz, settings: FeedbackSettings, sourc
   const w = whatsappSettings(bs);
   const to = waRecipient(sub.mobile, businessCountry(biz as never), w.countryCode);
   if (!to) return;
-  const base = w.linkBase || (process.env.APP_URL ?? "").replace(/\/+$/, "");
+  const base = w.linkBase || (publicLinkOrigin() ?? "");
   const runAfter = new Date(Date.now() + DELAY_MS[settings.sources[source].delay]);
   await tx.insert(s.jobs).values({
     kind: "whatsapp_send", class: "light", businessId: biz.id, priority: 5, maxAttempts: 5, runAfter, idempotencyKey: `wa:${biz.id}:feedback:${id}`,

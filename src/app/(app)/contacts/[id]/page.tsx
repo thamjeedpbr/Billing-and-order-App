@@ -29,6 +29,8 @@ import { CustomerRepairs } from "@/components/repairs/CustomerRepairs";
 import { CustomerRentals } from "@/components/rentals/CustomerRentals";
 import { ContactIdCard } from "@/components/rentals/ContactIdCard";
 import { contactIdOf } from "@/lib/services/rental-desk";
+import { publicLinkOrigin } from "@/lib/public-origin";
+import { linkToken } from "@/lib/db/tenant";
 
 type Tab = "statement" | "sales" | "purchases" | "payments" | "wallet" | "investment" | "returns" | "stock" | "notes";
 
@@ -69,7 +71,7 @@ export default async function ContactDetail({ params, searchParams }: { params: 
   const now = new Date().getTime(); // server component: rendered once per request
   const overdue = oldest ? (now - new Date(oldest.docDate).getTime()) / 86400000 > overdueDays(c.payTermNumber, c.payTermUnit) : false;
   const creditUsed = c.creditLimit && Number(c.creditLimit) > 0 ? Math.min(100, Math.max(0, (closing / Number(c.creditLimit)) * 100)) : null;
-  const statementUrl = c.publicToken ? `${process.env.APP_URL ?? ""}/s/${c.publicToken}` : null;
+  const statementUrl = c.publicToken ? `${publicLinkOrigin() ?? ""}/s/${linkToken(c.businessId, c.publicToken)}` : null;
   // each tab lists everyone's documents / money of this contact: shown only with the matching "view all" key
   const seeDocs = can(session, side === "customer" ? "sale.view_all" : "purchase.view_all");
   const seeReturns = can(session, side === "customer" ? "sale.return.view" : "purchase.return.view");
@@ -164,7 +166,7 @@ export default async function ContactDetail({ params, searchParams }: { params: 
         </div>
 
         <div className="flex flex-col gap-3 print:hidden">
-          {can(session, "contact.share_statement") && !c.isDefault && <Card><h2 id="share">Share statement</h2><p className="mb-2 text-[12px] text-ink-soft">A read-only link the {side} can open any time — no login needed. Shows their statement and current balance.</p><ShareStatement contactId={c.id} name={c.displayName} mobile={c.mobile} alternate={c.alternateNumber} token={c.publicToken} due={String(closing)} sym={sym} businessName={session.business!.name} /></Card>}
+          {can(session, "contact.share_statement") && !c.isDefault && <Card><h2 id="share">Share statement</h2><p className="mb-2 text-[12px] text-ink-soft">A read-only link the {side} can open any time — no login needed. Shows their statement and current balance.</p><ShareStatement contactId={c.id} name={c.displayName} mobile={c.mobile} alternate={c.alternateNumber} token={c.publicToken ? linkToken(c.businessId, c.publicToken) : null} due={String(closing)} sym={sym} businessName={session.business!.name} /></Card>}
           {investor && (
             <Card>
               <h2>Investor</h2>
