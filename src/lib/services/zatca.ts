@@ -384,10 +384,12 @@ export async function assertNotWithZatca(tx: Tx, documentId: number) {
   const [z] = await tx.select({ status: s.zatcaDocuments.status }).from(s.zatcaDocuments).where(eq(s.zatcaDocuments.documentId, documentId));
   if (z) throw new AppError("This bill is signed for ZATCA, so it can't be edited or cancelled — make a return (credit note) for it and bill again.");
   // India: a bill with a live IRN is fixed too — cancel the IRN on the portal first (within 24 h), or make a credit note
-  const [d] = await tx.select({ irn: sql<string | null>`${s.documents.meta}->'einvoice'->>'status'`, asp: sql<string | null>`${s.documents.meta}->'pintAe'->>'status'` }).from(s.documents).where(eq(s.documents.id, documentId));
+  const [d] = await tx.select({ irn: sql<string | null>`${s.documents.meta}->'einvoice'->>'status'`, ewb: sql<string | null>`${s.documents.meta}->'einvoice'->>'ewbNo'`, asp: sql<string | null>`${s.documents.meta}->'pintAe'->>'status'` }).from(s.documents).where(eq(s.documents.id, documentId));
   // UAE: a bill the ASP already has (sent / delivered) is corrected with a credit note too
   if (d?.asp === "sent" || d?.asp === "delivered") throw new AppError("This bill was sent to your ASP as a UAE e-invoice, so it can't be edited or cancelled — make a return (credit note) for it.");
   if (d?.irn === "generated") throw new AppError("This bill has an IRN (GST e-invoice), so it can't be edited or cancelled — cancel the IRN first (within 24 hours) or make a credit note.");
+  // India: a live e-way bill travels with the goods — cancel it on the portal first (within 24 h), then here
+  if (d?.ewb) throw new AppError(`This bill has an e-way bill (${d.ewb}), so it can't be edited or cancelled — cancel the e-way bill first (within 24 hours) or make a credit note.`);
 }
 
 type JobRow = typeof s.jobs.$inferSelect;

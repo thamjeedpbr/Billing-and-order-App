@@ -744,21 +744,21 @@ export type ReleaseMode = "refund" | "advance" | "apply";
  * come from documents and payments, not allocations; `apply` does the same, then sets the freed money against their
  * other open invoices oldest-first. A walk-in has no account, so only a refund is possible.
  */
-export async function releaseDocumentPayments(tx: Tx, doc: { id: number; contactId: number | null }, mode: ReleaseMode, walkIn: boolean, session: Session) {
+export async function releaseDocumentPayments(tx: Tx, doc: { id: number; contactId: number | null; type?: "sale" | "purchase" }, mode: ReleaseMode, walkIn: boolean, session: Session) {
   const paid = await tx.select({ amount: sql<string>`coalesce(sum(${s.paymentAllocations.amount}), 0)` }).from(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, doc.id));
   const total = new Decimal(paid[0]?.amount ?? 0);
   if (mode === "refund" || total.lte(0.005)) return { refunded: await voidDocumentPayments(tx, doc.id, session), applied: "0.00", kept: "0.00" };
-  if (walkIn || !doc.contactId) throw new AppError("A walk-in customer has no account — the money can only be refunded");
+  if (walkIn || !doc.contactId) throw new AppError(doc.type === "purchase" ? "This purchase has no supplier — the money can only be refunded" : "A walk-in customer has no account — the money can only be refunded");
   const freed = await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, doc.id)).returning({ paymentId: s.paymentAllocations.paymentId });
-  const applied = mode === "apply" ? await applyUnallocated(tx, doc.contactId, [...new Set(freed.map((f) => f.paymentId))], doc.id) : new Decimal(0);
+  const applied = mode === "apply" ? await applyUnallocated(tx, doc.contactId, [...new Set(freed.map((f) => f.paymentId))], doc.id, doc.type ?? "sale") : new Decimal(0);
   return { refunded: 0, applied: applied.toFixed(2), kept: total.minus(applied).toFixed(2) };
 }
 
-/** Set whatever is unallocated on these payments against the customer's open final invoices, oldest first. */
-async function applyUnallocated(tx: Tx, contactId: number, paymentIds: number[], excludeDocId: number) {
+/** Set whatever is unallocated on these payments against the contact's open billed documents (sales: final; purchases: received), oldest first. */
+async function applyUnallocated(tx: Tx, contactId: number, paymentIds: number[], excludeDocId: number, type: "sale" | "purchase" = "sale") {
   if (!paymentIds.length) return new Decimal(0);
   const docs = await tx.select({ id: s.documents.id, grandTotal: s.documents.grandTotal, paidTotal: s.documents.paidTotal }).from(s.documents)
-    .where(and(eq(s.documents.contactId, contactId), eq(s.documents.type, "sale"), eq(s.documents.status, "final"), sql`${s.documents.id} <> ${excludeDocId}`, sql`${s.documents.grandTotal} - ${s.documents.paidTotal} > 0.005`))
+    .where(and(eq(s.documents.contactId, contactId), eq(s.documents.type, type), type === "sale" ? eq(s.documents.status, "final") : inArray(s.documents.status, ["received", "partially_received"]), sql`${s.documents.id} <> ${excludeDocId}`, sql`${s.documents.grandTotal} - ${s.documents.paidTotal} > 0.005`))
     .orderBy(s.documents.docDate, s.documents.id).for("update");
   const open = new Map(docs.map((d) => [d.id, new Decimal(d.grandTotal).minus(d.paidTotal)]));
   let applied = new Decimal(0); const touched = new Set<number>();
