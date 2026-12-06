@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { googleBlockedPage, inside, isGoogleRejected, isHttps, isOAuthStart } from "../desktop/src/ai-hosts";
+import { chatLink, googleBlockedPage, inside, isGoogleRejected, isHttps, isOAuthStart } from "../desktop/src/ai-hosts";
 
 describe("desktop AI panel: pages kept inside the panel", () => {
   it("keeps the chat sites and their sign-in pages", () => {
@@ -51,5 +51,17 @@ describe("desktop AI panel: pages kept inside the panel", () => {
     expect(isOAuthStart("https://x.io/authorize?client_id=a&response_type=code")).toBe(true);
     expect(isOAuthStart("https://example.com/?client_id=a")).toBe(false);
     expect(isOAuthStart("http://x.io/authorize?client_id=a&redirect_uri=b")).toBe(false);
+  });
+
+  it("takes a copied sign-in link only for that chat's own site", () => {
+    expect(chatLink("claude", "https://claude.ai/magic-link#abc123")).toBe("https://claude.ai/magic-link#abc123");
+    expect(chatLink("claude", "  Click here: https://claude.ai/magic-link#abc \n thanks")).toBe("https://claude.ai/magic-link#abc");
+    expect(chatLink("chatgpt", "https://auth.openai.com/log-in?code=1")).toBe("https://auth.openai.com/log-in?code=1");
+    expect(chatLink("claude", "https://chatgpt.com/x")).toBeNull();
+    expect(chatLink("claude", "https://claude.ai.evil.io/magic-link")).toBeNull();
+    expect(chatLink("claude", "http://claude.ai/magic-link")).toBeNull();
+    expect(chatLink("claude", "https://user:pw@claude.ai/")).toBeNull();
+    expect(chatLink("claude", "some text, no link")).toBeNull();
+    expect(chatLink("unknown", "https://claude.ai/")).toBeNull();
   });
 });

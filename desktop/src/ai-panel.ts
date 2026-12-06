@@ -1,5 +1,5 @@
-import { BrowserWindow, WebContentsView, session, shell, systemPreferences, type Session } from "electron";
-import { googleBlockedPage, inside, isGoogleRejected, isHttps, isOAuthStart } from "./ai-hosts";
+import { BrowserWindow, WebContentsView, clipboard, session, shell, systemPreferences, type Session } from "electron";
+import { chatLink, googleBlockedPage, inside, isGoogleRejected, isHttps, isOAuthStart } from "./ai-hosts";
 
 /**
  * The AI panel (docs/26 › AI button): the real ChatGPT / Claude / … website beside the app's page. ChatGPT, Claude and
@@ -25,7 +25,9 @@ const START: Record<string, string> = {
 export const isChatStart = (key: unknown, url: unknown) => typeof key === "string" && typeof url === "string" && START[key] === url;
 
 export type Rect = { x: number; y: number; width: number; height: number };
-export type AiOp = { op: "show"; key: string; url: string; bounds: Rect | null; reset?: boolean } | { op: "hide" } | { op: "external"; url: string };
+export type AiOp = { op: "show"; key: string; url: string; bounds: Rect | null; reset?: boolean } | { op: "hide" } | { op: "external"; url: string }
+  | { op: "paste"; key: string; url: string };
+export type PasteResult = { ok: true } | { ok: false; error: "no-link" | "not-shown" };
 
 const views = new Map<string, WebContentsView>();
 let bounds: Rect | null = null;
@@ -117,8 +119,23 @@ export function hideAll() {
   for (const v of views.values()) if (!v.webContents.isDestroyed()) v.setVisible(false);
 }
 
-export function aiPanel(win: BrowserWindow, op: AiOp): boolean {
+/**
+ * "Paste sign-in link": the link the user copied from the chat site's email opens in that chat's panel, so the
+ * sign-in lands here and not in the browser their mail program would open. Read from the clipboard here, on the
+ * click, and only a link on that chat's own domains is used; nothing of the clipboard goes back to the page.
+ */
+export async function pasteLink(win: BrowserWindow, op: { key: string; url: string }): Promise<PasteResult> {
+  if (!isChatStart(op.key, op.url)) return { ok: false, error: "not-shown" };
+  const link = chatLink(op.key, await clipboard.readText());
+  if (!link) return { ok: false, error: "no-link" };
+  const v = view(win, op.key, op.url);
+  void v.webContents.loadURL(link);
+  return { ok: true };
+}
+
+export function aiPanel(win: BrowserWindow, op: AiOp): boolean | Promise<PasteResult> {
   if (op.op === "hide") { hideAll(); return true; }
+  if (op.op === "paste") return pasteLink(win, op);
   if (op.op === "external") {
     if (!Object.values(START).includes(op.url)) return false;
     void shell.openExternal(op.url);

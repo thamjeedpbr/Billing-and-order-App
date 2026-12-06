@@ -212,6 +212,8 @@ export function AiPanel({ off }: { off?: boolean }) {
         <span className="truncate text-[12px] text-ink-soft" title={HINT}>with Quikpair ERP{chat.access ? ` · ${chat.access === "write" ? "Read & write" : "Read only"}` : ""}</span>
         <span className="ml-auto flex shrink-0 gap-0.5">
           <button onClick={() => void b.show({ key: chat.key, url: chat.url, reset: true, bounds: null })} className="rounded-md px-2 py-1 text-[13px] font-medium text-ink-soft hover:bg-sel">New chat</button>
+          {b.pasteLink && <button onClick={() => void pasteLink(chat)} title={`Signing in with email? Right-click the link in ${chat.label}'s email, choose Copy link, then press this: you're signed in here, not in your browser.`}
+            className="rounded-md px-2 py-1 text-[13px] font-medium text-ink-soft hover:bg-sel">Paste sign-in link</button>}
           <button onClick={() => void b.external(chat.url)} className="rounded-md px-2 py-1 text-[13px] font-medium text-ink-soft hover:bg-sel">Open in browser</button>
           <button onClick={() => set({ hidden: true })} className="rounded-md px-2 py-1 text-[13px] font-semibold text-brand hover:bg-sel">Hide ›</button>
         </span>
@@ -221,6 +223,20 @@ export function AiPanel({ off }: { off?: boolean }) {
       </div>
     </aside>
   );
+}
+
+/**
+ * "Paste sign-in link" (desktop app): a chat site that signs in by email (Claude's "click the link sent to …") sends a
+ * link, and clicking it in the mail opens the user's browser, so the sign-in lands there. Copying the link and pressing
+ * this opens it in the panel instead. The app reads the copied link itself and takes only one on that chat's site.
+ */
+async function pasteLink(chat: WebChat) {
+  const r = await bridge()?.pasteLink?.({ key: chat.key, url: chat.url });
+  if (!r) return;
+  if (r.ok) { toast(`Opening the sign-in link in ${chat.label}…`); return; }
+  toast(r.error === "no-link"
+    ? `No ${chat.label} link copied. In ${chat.label}'s email, right-click the sign-in link, choose Copy link, then press Paste sign-in link again.`
+    : `Open ${chat.label} in the panel first.`, "error");
 }
 
 /** Drag the panel's left edge: from 340 px to half the window. */
