@@ -184,7 +184,7 @@ The installer carries the website address and the licence public key inside it, 
    ```
 2. Optional name: in `desktop/electron-builder.yml` set `productName: Rahman ERP` (also not committed).
    **Required:** in the same file replace the `publish:` block with `- provider: generic` / `url: https://downloads.invalid`
-   (also not committed). Otherwise their PCs auto-update to the public Billing & Orders releases (docs/18 §Releasing).
+   (also not committed). Otherwise their PCs auto-update to the public Quikpair ERP releases (docs/18 §Releasing).
 3. Build (needs ~6 GB free disk; check `df -h /System/Volumes/Data`):
    ```bash
    NODE_OPTIONS=--max-old-space-size=12288 pnpm build:desktop

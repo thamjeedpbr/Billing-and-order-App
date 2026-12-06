@@ -117,7 +117,7 @@ which is fine for trying on a tablet (Play won't take that bundle).
 ## Releasing (same release as the desktop app)
 `.github/workflows/desktop-release.yml` has an `android` job. The same `desktop-v*` / `v*` tag builds the APK with that
 version (`versionCode` = major·10000 + minor·100 + patch) and attaches it to the same release of the public releases
-repo as `Billing-and-Orders-<v>.apk`. With R2 set up it also goes into `desktop.json`.
+repo as `Quikpair-ERP-<v>.apk` (`Billing-and-Orders-<v>.apk` up to 0.2.38). With R2 set up it also goes into `desktop.json`.
 - **Download page:** `/download` shows Windows, Mac and **Android tablet**, with the visitor's own system first.
   `/download/android` always gives the newest APK, and Settings › Desktop app has the button too.
 - **Signing (do this once, keep the key forever):**
