@@ -39,9 +39,10 @@ mac:
   notarize: true
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
-  # macOS asks "Allow camera?" once, with this text, when Scan is first pressed
+  # macOS asks "Allow camera?" / "Allow microphone?" once, with this text, the first time each is used
   extendInfo:
     NSCameraUsageDescription: The camera reads barcodes and QR codes when you press Scan.
+    NSMicrophoneUsageDescription: The microphone is used for voice chat in the AI panel (ChatGPT, Claude, Gemini).
 win:
   files:
     - "!node_modules/@embedded-postgres/darwin-arm64/**"

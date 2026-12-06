@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inside, isHttps } from "../desktop/src/ai-hosts";
+import { googleBlockedPage, inside, isGoogleRejected, isHttps } from "../desktop/src/ai-hosts";
 
 describe("desktop AI panel: pages kept inside the panel", () => {
   it("keeps the chat sites and their sign-in pages", () => {
@@ -24,5 +24,20 @@ describe("desktop AI panel: pages kept inside the panel", () => {
     expect(isHttps("https://x.io/")).toBe(true);
     expect(isHttps("http://x.io/")).toBe(false);
     expect(isHttps("file:///etc/passwd")).toBe(false);
+  });
+
+  it("spots Google's 'This browser or app may not be secure' page", () => {
+    expect(isGoogleRejected("https://accounts.google.com/v3/signin/rejected?app_domain=x")).toBe(true);
+    expect(isGoogleRejected("https://accounts.google.com/signin/rejected")).toBe(true);
+    expect(isGoogleRejected("https://accounts.google.com/v3/signin/identifier")).toBe(false);
+    expect(isGoogleRejected("https://evil.io/v3/signin/rejected")).toBe(false);
+  });
+  it("the replacement page sends ChatGPT / Claude users to email sign-in, Gemini users to the browser", () => {
+    const chat = decodeURIComponent(googleBlockedPage("chatgpt", "https://chatgpt.com/"));
+    expect(chat).toContain("Continue with email");
+    expect(chat).toContain('href="https://chatgpt.com/"');
+    const gem = decodeURIComponent(googleBlockedPage("gemini", "https://gemini.google.com/app"));
+    expect(gem).toContain("Open in browser");
+    expect(gem).not.toContain("Back to sign in");
   });
 });
