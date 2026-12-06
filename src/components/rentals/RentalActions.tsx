@@ -6,13 +6,14 @@ import { addRentalItem, adjustRental, cancelOptions, cancelRental, collectRental
 import { Alert, Button, Checkbox, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
 import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
-import { fmt } from "@/components/documents/money";
+import { fmt, fmtPlain } from "@/components/documents/money";
 import { fmtDateTime } from "@/lib/format";
 import { useTimeZone } from "@/components/phone/CountryContext";
 import { fromLocalInput, toLocalInput } from "./util";
 import { SignaturePad, saveSignature, type PadHandle } from "@/components/shared/Signature";
 import { AccountPick, type MethodLite } from "@/components/payments/AccountPick";
 import type { PaymentAccountOption } from "@/components/payments/CollectPaymentModal";
+import { plainSigns } from "@/lib/currency-signs";
 
 type Method = MethodLite;
 /** the business's money accounts, for "Into account" under every money row (AccountPick) */
@@ -155,7 +156,7 @@ function TakeMoney({ r, can, methods, sym, pending, onClose, onSubmit }: { r: Ac
   return (
     <Modal title={`Take money — ${r.rentNo}`} onClose={onClose}>
       <form onSubmit={(e) => { e.preventDefault(); const x = money(amt, m, a); if (x) onSubmit({ id: r.id, kind, money: x }); }} className="flex flex-col gap-3">
-        <Field label="What is it"><Select value={kind} onChange={(e) => setKind(e.target.value as "deposit" | "advance")}>{can.depositCollect && <option value="deposit">Deposit — held, refundable (held now {fmt(r.money.held, sym)})</option>}<option value="advance">Advance — towards the bill</option></Select></Field>
+        <Field label="What is it"><Select value={kind} onChange={(e) => setKind(e.target.value as "deposit" | "advance")}>{can.depositCollect && <option value="deposit">Deposit — held, refundable (held now {fmtPlain(r.money.held, sym)})</option>}<option value="advance">Advance — towards the bill</option></Select></Field>
         <MoneyRow label="Amount" amount={amt} method={m} onAmount={setAmt} onMethod={setM} methods={methods} account={a} onAccount={setA} />
         <Footer onClose={onClose} pending={pending} label="Record" disabled={!D(amt).gt(0)} />
       </form>
@@ -230,7 +231,7 @@ function DiscountRow({ sym, type, value, onType, onValue }: { sym: string; type:
   return (
     <div className="grid grid-cols-[1fr_90px] gap-2">
       <Input inputMode="decimal" value={value} onChange={(e) => onValue(e.target.value)} placeholder="0" aria-label="Discount" />
-      <Select value={type} onChange={(e) => onType(e.target.value as "fixed" | "percentage")} aria-label="Discount type"><option value="fixed">{sym}</option><option value="percentage">%</option></Select>
+      <Select value={type} onChange={(e) => onType(e.target.value as "fixed" | "percentage")} aria-label="Discount type"><option value="fixed">{plainSigns(sym)}</option><option value="percentage">%</option></Select>
     </div>
   );
 }

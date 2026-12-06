@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Badge } from "@/components/ui";
 import { InfiniteTable, type Col, type Page } from "@/components/ui/InfiniteTable";
 import { RowActions } from "@/components/ui/RowActions";
-import { fmt } from "@/components/documents/money";
+import { fmt, fmtPlain } from "@/components/documents/money";
 import type { stockPage } from "@/lib/services/list-actions";
 import { fmtDateShort, qty as qtyF } from "@/lib/format";
 import { useTimeZone } from "@/components/phone/CountryContext";
@@ -49,7 +49,7 @@ export function StockTable({ initial, loadMore, sym, showValue, canAdjust, canHi
       const sale = Number(r.qty) * Number(r.sellPriceInc);
       if (!showValue) return <span className="tabular-nums">{fmt(sale, sym)}</span>;
       const avg = Number(r.layerQty) > 0 ? Number(r.costValue) / Number(r.layerQty) : 0;
-      return <span className="whitespace-nowrap font-semibold tabular-nums" title={`${avg ? `Average cost ${fmt(avg, sym)} · ` : ""}At sale price ${fmt(sale, sym)}`}>{fmt(r.costValue, sym)}</span>;
+      return <span className="whitespace-nowrap font-semibold tabular-nums" title={`${avg ? `Average cost ${fmtPlain(avg, sym)} · ` : ""}At sale price ${fmtPlain(sale, sym)}`}>{fmt(r.costValue, sym)}</span>;
     } },
     { key: "exp", label: "Nearest expiry", render: (r) => {
       if (!r.nearestExpiry) return <span className="text-ink-soft">—</span>;

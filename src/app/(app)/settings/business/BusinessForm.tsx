@@ -7,6 +7,7 @@ import { SALE_COLUMNS, saleUiSettings, type DiscountKind } from "@/lib/sale-sett
 import { supplierBillRule } from "@/lib/supplier-bill";
 import { activeCountries, countryById, countryDefaults, countryLabel, DEFAULT_COUNTRY } from "@/lib/countries";
 import { allowedTaxSystems, defaultTaxLabel, defaultTaxSystem, TAX_SYSTEMS, taxSystemOf, VAT_PRESETS } from "@/lib/tax-system";
+import { plainSigns } from "@/lib/currency-signs";
 
 /**
  * docs/03 §2a: picking a country fills currency and time zone below as defaults (still editable before Save).
@@ -183,7 +184,7 @@ function DiscountField({ name, label, hint, value, sym }: { name: string; label:
   return (
     <Field label={label} hint={hint}>
       <Select name={name} defaultValue={value}>
-        <option value="fixed">Fixed amount ({sym})</option>
+        <option value="fixed">Fixed amount ({plainSigns(sym)})</option>
         <option value="percentage">Percentage (%)</option>
         <option value="">None — pick each time</option>
       </Select>

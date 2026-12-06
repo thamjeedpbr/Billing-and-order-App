@@ -11,6 +11,7 @@ import { getAccountsForMethod, type PaymentAccountOption, type PaymentMethodOpti
 import { payCommissionAction, recalculateCommissionsAction, saveAgentModeAction, saveCommissionRuleAction, stopCommissionRuleAction } from "@/app/(app)/commissions/actions";
 import { AGENT_MODES, AGENT_MODE_LABEL, COMMISSION_BASES_FOR, COMMISSION_BASIS_LABEL as BASIS_LABEL, COMMISSION_MODULE_LABEL as MODULE_LABEL, type AgentMode, type CommissionBasis, type CommissionModule } from "@/lib/commission-rules";
 import type { EntryRow } from "@/lib/services/commissions";
+import { plainSigns } from "@/lib/currency-signs";
 
 /** Staff commissions screens (modules/commissions.md): payout sheet, rules editor, ledger grid. */
 const today = () => new Date().toLocaleDateString("en-CA");
@@ -99,7 +100,7 @@ function RuleModal({ staff, modules, sym, onClose }: { staff: Array<{ id: number
           </Field>
           <Field label="Rate"><div className="flex gap-1.5">
             <Input type="number" min="0" step="any" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="0" />
-            <Select value={rateType} onChange={(e) => setRateType(e.target.value as "percentage" | "fixed")} className="!w-36"><option value="percentage">%</option><option value="fixed">{sym} per bill</option></Select>
+            <Select value={rateType} onChange={(e) => setRateType(e.target.value as "percentage" | "fixed")} className="!w-36"><option value="percentage">%</option><option value="fixed">{plainSigns(sym)} per bill</option></Select>
           </div></Field>
         </div>
         {module === "sale" && <div><Checkbox label="Only used / second-hand items" checked={usedOnly} onChange={(e) => setUsedOnly(e.target.checked)} />

@@ -9,7 +9,7 @@ import { CollectPaymentModal, type PaymentAccountOption, type PaymentMethodOptio
 import type { LedgerRow } from "@/lib/services/ledger";
 import { Badge, Button, Field, Input } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
-import { fmt } from "@/components/documents/money";
+import { fmt, fmtPlain } from "@/components/documents/money";
 import { fmtDate } from "@/lib/format";
 import { useTimeZone } from "@/components/phone/CountryContext";
 import { WhatsAppSendModal } from "@/components/phone/WhatsAppSend";
@@ -202,7 +202,7 @@ export function MoneyBackActions({ contactId, name, side, held, methods, account
   const router = useRouter();
   const done = () => { setOpen(null); router.refresh(); };
   return (<>
-    <Button variant="secondary" onClick={() => setOpen("refund")} title={held > 0.005 ? `${fmt(held, sym)} held for them` : "Nothing held for them yet"}>
+    <Button variant="secondary" onClick={() => setOpen("refund")} title={held > 0.005 ? `${fmtPlain(held, sym)} held for them` : "Nothing held for them yet"}>
       {side === "customer" ? "Refund / pay back" : "Refund from supplier"}
     </Button>
     <Button variant="secondary" onClick={() => setOpen("return")}>{side === "customer" ? "Credit note (money)" : "Debit note (money)"}</Button>

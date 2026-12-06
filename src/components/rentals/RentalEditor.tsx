@@ -7,10 +7,11 @@ import type { RentableItem } from "@/lib/services/rental-queries";
 import { Alert, Badge, Button, Checkbox, EmptyState, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
 import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
 import { toast } from "@/components/ui/toast";
-import { fmt } from "@/components/documents/money";
+import { fmt, fmtPlain } from "@/components/documents/money";
 import { fromLocalInput, preset, toLocalInput } from "./util";
 import { PhoneInput } from "@/components/phone/PhoneInput";
 import { PhoneText } from "@/components/phone/PhoneText";
+import { plainSigns } from "@/lib/currency-signs";
 
 type Customer = { id: number; name: string; mobile: string | null };
 type RateOpt = { tier: string; hours: number; price: string };
@@ -179,7 +180,7 @@ export function RentalEditor({ fleets, sym, canEditPrice, initial, addonDefs = [
           {canEditPrice && <SideSection title="Discount">
             <div className="grid grid-cols-[1fr_110px] gap-2">
               <Input inputMode="decimal" value={discountValue} onChange={(e) => setDiscountValue(e.target.value)} placeholder="0" aria-label="Discount" />
-              <Select value={discountType} onChange={(e) => setDiscountType(e.target.value as "fixed" | "percentage")} aria-label="Discount type"><option value="fixed">{sym}</option><option value="percentage">%</option></Select>
+              <Select value={discountType} onChange={(e) => setDiscountType(e.target.value as "fixed" | "percentage")} aria-label="Discount type"><option value="fixed">{plainSigns(sym)}</option><option value="percentage">%</option></Select>
             </div>
           </SideSection>}
           {agents.length > 0 && <SideSection title="Commission">
@@ -238,7 +239,7 @@ export function RentalEditor({ fleets, sym, canEditPrice, initial, addonDefs = [
                       set(i, { force: v, manual: v === "manual" && !l.manual.length ? seed : l.manual });
                     }} className="!h-[30px]" aria-label="Charge as">
                       <option value="">Cheapest mix</option>
-                      {l.rates.map((r) => <option key={`${r.tier}:${r.hours}`} value={`${r.tier}:${r.hours}`}>Only {tierName(r).toLowerCase()} ({fmt(r.price, sym)})</option>)}
+                      {l.rates.map((r) => <option key={`${r.tier}:${r.hours}`} value={`${r.tier}:${r.hours}`}>Only {tierName(r).toLowerCase()} ({fmtPlain(r.price, sym)})</option>)}
                       <option value="manual">Type the breakdown…</option>
                     </Select>
                     {l.force === "manual" && <ManualRows rows={l.manual} rates={l.rates} sym={sym} onChange={(m) => set(i, { manual: m })} />}
@@ -301,7 +302,7 @@ function AddonPicker({ defs, items, picked, setPicked, quoted, canTypePrice, sym
       <div className="flex gap-1">
         <Select value={sel} onChange={(e) => setSel(e.target.value)} className="!h-[30px] flex-1" aria-label="Pick an add-on">
           <option value="">Pick an add-on…</option>
-          {offer.map((d) => <option key={d.id} value={d.id}>{d.name}{d.product ? ` (with ${d.product})` : ""} — {d.pricing === "free" ? "free" : d.pricing === "flat" ? fmt(d.flatPrice ?? 0, sym) : "per tier"}</option>)}
+          {offer.map((d) => <option key={d.id} value={d.id}>{d.name}{d.product ? ` (with ${d.product})` : ""} — {d.pricing === "free" ? "free" : d.pricing === "flat" ? fmtPlain(d.flatPrice ?? 0, sym) : "per tier"}</option>)}
           {canTypePrice && <option value="custom">Something else (type the price)…</option>}
         </Select>
         <Button type="button" variant="secondary" disabled={!sel} onClick={() => {

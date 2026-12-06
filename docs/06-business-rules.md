@@ -230,3 +230,6 @@ for each output o (primary + by-products):
   - **Text that leaves the app** (wa.me / SMS links, Copy, the share sheet, WhatsApp template parameters) goes
     through `plainSigns()`: ⃁ → "SAR", U+20C3 → "AED".
   - **Plain-ASCII output** (jsPDF, text-mode thermal receipts) prints the currency code (`asciiMoney`, `toAscii`).
+  - **What the system draws, not the page** — dropdown lists (`<option>`) and hover tooltips (`title`) use the phone's
+    or Mac's own fonts, so amounts there use `fmtPlain()` / `plainSigns(sym)` (SAR / AED). Everything else on screen
+    — tables, forms, POS, totals, inputs, toasts, charts — is page text and gets our font.

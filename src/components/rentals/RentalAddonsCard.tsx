@@ -5,7 +5,7 @@ import { addRentalAddon, removeRentalAddon } from "@/app/(app)/rentals/actions";
 import { Badge, Button, Field, Input, Select } from "@/components/ui";
 import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
-import { fmt } from "@/components/documents/money";
+import { fmt, fmtPlain } from "@/components/documents/money";
 
 type Line = { id: number; name: string; pricing: string; productId: number | null; unitPrice: string; qty: string; amount: string; qtyReturned: string | null; returnCondition: string | null; charge: string };
 type Def = { id: number; name: string; productId: number | null; product: string | null; pricing: string; flatPrice: string | null; tierPrices: Record<string, number> };
@@ -38,7 +38,7 @@ export function RentalAddonsCard({ rentalId, lines, defs, items, editable, canTy
       {open && <Modal title="Add an add-on" onClose={() => setOpen(false)}>
         <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); submit(); }}>
           <Field label="Add-on"><Select value={addonId} onChange={(e) => setAddonId(e.target.value === "custom" ? "custom" : Number(e.target.value))}>
-            {offer.map((d) => <option key={d.id} value={d.id}>{d.name}{d.product ? ` (with ${d.product})` : ""} — {d.pricing === "free" ? "free" : d.pricing === "flat" ? fmt(d.flatPrice ?? 0, sym) : "per tier"}</option>)}
+            {offer.map((d) => <option key={d.id} value={d.id}>{d.name}{d.product ? ` (with ${d.product})` : ""} — {d.pricing === "free" ? "free" : d.pricing === "flat" ? fmtPlain(d.flatPrice ?? 0, sym) : "per tier"}</option>)}
             {canTypePrice && <option value="custom">Something else (type the price)…</option>}
           </Select></Field>
           {addonId === "custom" && <div className="grid grid-cols-2 gap-2"><Field label="Name" required><Input value={name} onChange={(e) => setName(e.target.value)} /></Field><Field label={`Price (${sym})`} required><Input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" /></Field></div>}
