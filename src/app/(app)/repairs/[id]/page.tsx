@@ -27,6 +27,7 @@ import { displayTimeZone } from "@/lib/format";
 import { jobTimes, jobPartRequests } from "@/lib/services/repair-extras";
 import { repairUsers } from "@/lib/services/repair";
 import { TimeLogCard, PartsToOrderCard, PickupCard } from "@/components/repairs/JobExtrasCards";
+import { publicLinkOrigin } from "@/lib/public-origin";
 
 /** One repair job (modules/repair.md §2): header, next moves, parts & labour, money, timeline. */
 const when = (v: string | Date | null) => (v ? new Date(v).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: displayTimeZone() }) : "—");
@@ -49,7 +50,7 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
   ]);
   const settings = repairSettings(session.business!.settings);
   const L = statusLabels(settings);
-  const msg = { templates: settings.messages, labels: L, shop: shop?.name ?? session.business!.name, shopPhone: shop?.mobile ?? "", sym: session.business!.currencySymbol, auto: autoRepairPrompts(session.business!.settings),
+  const msg = { origin: publicLinkOrigin(), templates: settings.messages, labels: L, shop: shop?.name ?? session.business!.name, shopPhone: shop?.mobile ?? "", sym: session.business!.currencySymbol, auto: autoRepairPrompts(session.business!.settings),
     batchDevices: v.batch.length ? [job, ...v.batch].map((b) => `${deviceName(b)} (${b.jobNo})`) : undefined };
   const sym = session.business!.currencySymbol;
   const open = isOpenStatus(job.status);

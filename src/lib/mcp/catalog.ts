@@ -20,6 +20,10 @@ import { REPORTS } from "@/lib/reports/registry";
 import { readFilters, runReport } from "@/lib/reports/run";
 import { redactFor } from "./redact";
 import { OPTIONS_ENTRY } from "./options";
+import { taxWords } from "@/lib/tax-system";
+import { AppError } from "@/lib/errors";
+import { BILL_TABS, billRowView, listZatcaBills, zatcaAlerts, zatcaBillDetail, zatcaDevices, zatcaStats } from "@/lib/services/zatca-monitor";
+import { zatcaDeadline, zatcaQueueHealth } from "@/lib/services/zatca-watch";
 import { PREVIEWS, WRITES } from "./writes";
 
 /**
@@ -37,6 +41,8 @@ export type CatalogEntry = {
   kind: "read" | "write";
   /** Optional module that must be switched on. */
   module?: string;
+  /** Only for some businesses (a country add-on): the reason it is off, else null. */
+  when?: (session: Session) => string | null;
   /** Any one of these lets the user call it (checked with `can()`: role ∩ modules ∩ plan, deny overrides). */
   permission: string[];
   description: string;
@@ -62,6 +68,11 @@ function paged(r: { rows: unknown[]; total: number }, p: number) {
   const more = r.total > p * PAGE_SIZE;
   return { page: p, per_page: PAGE_SIZE, total: r.total, rows: r.rows, ...(more ? { next_page: p + 1 } : {}) };
 }
+
+const saudiOnly = (s: Session) => (taxWords(s.business).zatca ? null : "ZATCA e-invoicing is only for businesses in Saudi Arabia.");
+const ENV_WORD: Record<string, string> = { production: "live", simulation: "simulation (test)", sandbox: "developer sandbox (test)" };
+const STATUS_WORD: Record<string, string> = { pending: "waiting to be sent", error: "waiting — last send failed, will retry", reported: "accepted (reported)", cleared: "accepted (cleared)",
+  warning: "accepted with warnings", rejected: "rejected — not a valid tax invoice", not_signed: "not signed" };
 
 const entry = <S extends z.ZodObject>(e: Omit<CatalogEntry, "input" | "run"> & { input: S; run: (session: Session, input: z.output<S>) => Promise<unknown> }) => e as unknown as CatalogEntry;
 
@@ -262,6 +273,63 @@ export const CATALOG: CatalogEntry[] = [
     input: z.object({}),
     run: async (s) => myHr(s),
   }),
+  // Saudi Arabia — ZATCA e-invoicing status, read only: the same figures as Settings › ZATCA (Monitor, Bills). ZATCA has
+  // no "look up a bill" API; what it answered when each bill was sent is stored, and that is what these return.
+  entry({
+    name: "zatca.status", kind: "read", when: saudiOnly, permission: ["zatca.view"],
+    description: "ZATCA e-invoicing at a glance: each device (shop, environment live / simulation / test, health, certificate expiry, bills waiting or rejected, last accepted send), counts of bills signed / reported / cleared / with warnings / waiting / rejected for the period, B2C bills close to the 24-hour limit, the send queue, and what needs action now. Default period today.",
+    input: z.object({ from: DAY.optional(), to: DAY.optional() }),
+    run: async (s, q) => {
+      const b = s.business!, tz = b.timeZone || "Asia/Riyadh";
+      const today = new Date().toLocaleDateString("en-CA", { timeZone: tz });
+      const range = { from: q.from ?? (q.to ? "" : today), to: q.to ?? (q.from ? "" : today) };
+      const [stats, devices, deadline, queue] = await Promise.all([zatcaStats(b.id, range, tz), zatcaDevices(b.id, range, tz), zatcaDeadline(b.id), zatcaQueueHealth(b.id)]);
+      const alerts = await zatcaAlerts(b.id, b.settings, devices, queue);
+      return {
+        period: range, bills: stats, deadline, queue,
+        needs_action: alerts.map((a) => a.text),
+        devices: devices.map((d) => ({ device: d.common_name, shop: d.shop ?? "Whole business", environment: ENV_WORD[d.env] ?? d.env, status: d.status, health: d.health,
+          counter: d.icv, certificate_until: d.cert_expires_at, certificate_days_left: d.certDays, bills_in_period: d.in_range, waiting: d.waiting, rejected: d.rejected,
+          warnings_in_period: d.warnings, last_bill: d.last_doc_no, last_bill_at: d.last_bill_at, last_accepted_at: d.last_ok_at,
+          ...(d.down_since ? { failing_since: d.down_since, failing_http: d.down_http, failing_message: d.down_msg } : {}) })),
+      };
+    },
+  }),
+  entry({
+    name: "zatca.bills", kind: "read", when: saudiOnly, permission: ["zatca.view"],
+    description: "Bills signed for ZATCA, newest first, with ZATCA's status and its error / warning messages. status: waiting (not sent yet), accepted, warning (accepted with warnings), rejected (not a valid tax invoice — fix and sign again), b2b_waiting (B2B not cleared yet: don't hand it to the buyer), not_signed (should have been signed and wasn't). Search finds a bill number, customer or UUID.",
+    input: z.object({ status: z.enum(BILL_TABS).default("all"), search, from: DAY.optional().describe("Bill date from"), to: DAY.optional(), kind: z.enum(["standard", "simplified"]).optional().describe("standard = B2B, simplified = B2C"),
+      type: z.enum(["invoice", "credit", "debit", "advance"]).optional(), page }),
+    run: async (s, q) => {
+      const b = s.business!;
+      const f = { status: q.status, q: q.search ?? "", from: q.from ?? "", to: q.to ?? "", loc: null, unit: null, kind: q.kind ?? "", type: q.type ?? "" } as const;
+      const r = await listZatcaBills(b.id, b.timeZone || "Asia/Riyadh", f, q.page);
+      return paged({ total: r.total, rows: r.rows.map(billRowView).map(({ sale_id: _s, bill_href: _h, ...x }) => ({ ...x, status_label: STATUS_WORD[x.status] ?? x.status })) }, q.page);
+    },
+  }),
+  entry({
+    name: "zatca.bill", kind: "read", when: saudiOnly, permission: ["zatca.view"],
+    description: "One bill's ZATCA record: status, device and counter, UUID, hashes, when it was sent and how many tries, ZATCA's messages with what to do about each, and the history of signings and sends. Give document_id (from zatca.bills) or bill_no.",
+    input: z.object({ document_id: id.optional(), bill_no: z.string().trim().min(1).max(40).optional() }),
+    run: async (s, q) => {
+      const b = s.business!;
+      let docId = q.document_id;
+      if (!docId && q.bill_no) {
+        const r = await listZatcaBills(b.id, b.timeZone || "Asia/Riyadh", { status: "all", q: q.bill_no, from: "", to: "", loc: null, unit: null, kind: "", type: "" }, 1);
+        docId = r.rows.find((x) => x.doc_no?.toLowerCase() === q.bill_no!.toLowerCase())?.document_id;
+      }
+      if (!docId) return { error: "Give document_id or bill_no of a bill signed for ZATCA (find it with zatca.bills)." };
+      try {
+        const d = await zatcaBillDetail(b.id, docId);
+        return { document_id: d.documentId, bill_no: d.docNo, kind: d.kind === "standard" ? "B2B (standard)" : "B2C (simplified)", document: d.docType, status: d.status, status_label: STATUS_WORD[d.status] ?? d.status,
+          device: d.unit, environment: ENV_WORD[d.env] ?? d.env, counter: d.icv, uuid: d.uuid, invoice_hash: d.hash, previous_hash: d.pih,
+          signed_at: d.createdAt, sent_at: d.submittedAt, tries: d.attempts, http: d.http, cleared_by_zatca: d.hasCleared, messages: d.messages, history: d.history };
+      } catch (e) {
+        if (e instanceof AppError) return { error: e.message };
+        throw e;
+      }
+    },
+  }),
   OPTIONS_ENTRY,
   ...PREVIEWS,
   ...WRITES,
@@ -282,8 +350,10 @@ export type Access = "read" | "write";
  * May this user, on this connection, run this entry? null = yes, else the reason in words the model can pass on.
  * Order: module, connection access, permission.
  */
-export function gate(session: Session, access: Access, e: Pick<CatalogEntry, "kind" | "module" | "permission">): string | null {
+export function gate(session: Session, access: Access, e: Pick<CatalogEntry, "kind" | "module" | "permission" | "when">): string | null {
   if (e.module && !session.business?.enabledModules?.[e.module]) return `The ${e.module.replace(/_/g, " ")} module is switched off for this business.`;
+  const off = e.when?.(session);
+  if (off) return off;
   if (e.kind === "write" && access !== "write") return "This connection is read only. To make changes, reconnect the assistant and choose Read & write.";
   if (!e.permission.some((p) => can(session, p))) {
     return `Your role lacks the permission ${e.permission.join(" or ")}. An admin can grant it in Settings › Roles. Don't look for another way to do this.`;

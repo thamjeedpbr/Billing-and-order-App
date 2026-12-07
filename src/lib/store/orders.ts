@@ -3,7 +3,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import Decimal from "decimal.js";
 import { ulid } from "ulid";
 import { getDb, schema as s } from "@/lib/db/client";
-import { PUBLIC_TOKEN_RE } from "@/lib/db/tenant";
+import { PUBLIC_TOKEN_RE, publicToken } from "@/lib/db/tenant";
 import { businessCountry } from "@/lib/countries";
 import { normalizePhone } from "@/lib/phone";
 import { sha256Hex } from "@/lib/mcp/tokens";
@@ -292,7 +292,7 @@ export async function placeOrder(ctx: StoreCtx, req: Request) {
         // a new customer from what the guest typed; not "linked" to the store until they verify a code
         const [row] = await tx.insert(s.contacts).values({
           businessId: ctx.businessId, kind: "customer", entityType: "individual", firstName: guest!.name, displayName: guest!.name, mobile: guest!.phone,
-          email: guest!.email, code: await nextContactCode(tx, ctx.businessId, "customer"), publicToken: ulid().toLowerCase(), ecomTest: test,
+          email: guest!.email, code: await nextContactCode(tx, ctx.businessId, "customer"), publicToken: publicToken(ctx.businessId, ulid().toLowerCase()), ecomTest: test,
         }).returning({ id: s.contacts.id });
         contactId = row!.id;
         await logEvent(tx, { businessId: ctx.businessId, userId: null, entity: "contact", entityId: contactId, action: "created_online", changes: { channel: ctx.key.channel, test, guest: true } });

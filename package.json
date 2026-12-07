@@ -38,6 +38,7 @@
     "licence:keygen": "node scripts/licence-keygen.mjs",
     "brand:icons": "tsx scripts/make-brand-icons.ts",
     "demo:fill": "tsx --tsconfig tsconfig.probe.json scripts/demo-business.ts",
+    "products:dedupe": "tsx --tsconfig tsconfig.probe.json scripts/merge-duplicate-products.ts",
     "zatca:sandbox": "tsx --tsconfig tsconfig.probe.json scripts/zatca-sandbox.ts"
   },
   "dependencies": {

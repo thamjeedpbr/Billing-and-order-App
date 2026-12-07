@@ -538,3 +538,6 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Refused while the purchase has an open return or a live investment deal.
 - India: a bill with a live e-way bill can't be cancelled or edited until the e-way bill is cancelled (`assertNotWithZatca`, alongside the IRN, ZATCA and UAE ASP locks). Signed / sent / IRN bills still take only a return (credit note).
 - Tests: `tests/purchase-cancel-money.test.ts`.
+
+## Supermarket thermal receipt, 2026-12-07 — docs/34
+- `t80.market-india` / `t80.market-saudi` / `t80.market-uae` (`templates/t80-market.tsx`): numbered lines with code, qty × price, tax %, HSN; tax table by rate (`PrintDoc.rateSummary`, `build/sale.ts rateRows`); payments side by side. The price column is named by the template's Rate label (MRP by default, JRP or any name). Not yet: a separate MRP price on products and the "You have saved" line.

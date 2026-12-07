@@ -3,6 +3,7 @@
  * Same contract as the A4 blocks: a PrintDoc + the template's settings, no maths.
  */
 import type { PrintDoc } from "@/lib/print/doc";
+import { fmtPts } from "@/lib/loyalty-config";
 import type { PrintFormat } from "@/lib/print/format";
 import { fieldShown, orderColumns, type TemplateSettings } from "@/lib/print/settings";
 import { scopedCss } from "@/lib/print/html";
@@ -96,11 +97,21 @@ export function ThermalFooter({ doc, s }: { doc: PrintDoc; s: TemplateSettings }
 }
 
 export function ThermalPayments({ doc, f, s }: { doc: PrintDoc; f: PrintFormat; s: TemplateSettings }) {
-  if (!s.totals.showPaidAndDue) return null;
+  const pts = <LoyaltyLine doc={doc} />;
+  if (!s.totals.showPaidAndDue) return pts;
   return (
-    <table><tbody>
-      {doc.payments.map((p, i) => <tr key={i}><td>{p.method}</td><td className="r">{f.money(p.amount)}</td></tr>)}
-      {Number(doc.totals.due) > 0.005 && fieldShown(s, "totals.due") && <tr><td className="b"><FieldSlot k="totals.due" inline>Balance due</FieldSlot></td><td className="r b">{f.money(doc.totals.due)}</td></tr>}
-    </tbody></table>
+    <>
+      <table><tbody>
+        {doc.payments.map((p, i) => <tr key={i}><td>{p.method}</td><td className="r">{f.money(p.amount)}</td></tr>)}
+        {Number(doc.totals.due) > 0.005 && fieldShown(s, "totals.due") && <tr><td className="b"><FieldSlot k="totals.due" inline>Balance due</FieldSlot></td><td className="r b">{f.money(doc.totals.due)}</td></tr>}
+      </tbody></table>
+      {pts}
+    </>
   );
+}
+
+/** modules/loyalty.md §10: "You earned 12 points · balance 1,252" under the payments (Settings › Loyalty › Print points on the bill). */
+export function LoyaltyLine({ doc }: { doc: PrintDoc }) {
+  if (!doc.loyalty) return null;
+  return <div className="c" style={{ marginTop: 4 }}>You earned <b>{fmtPts(doc.loyalty.earned)}</b> points · balance <b>{fmtPts(doc.loyalty.balance)}</b></div>;
 }

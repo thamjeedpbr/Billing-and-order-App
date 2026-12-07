@@ -67,13 +67,16 @@ export function ConflictsView({ groups, issues, oversold, reviews, canMergeProdu
           <p className="mb-2 text-[12px] text-ink-soft">Pick the one to keep and merge the others into it — stock, prices and history move to it, the others are removed. Old bills keep their lines as they were.</p>
           <ul className="flex flex-col gap-3">
             {groups.map((g) => <DupCard key={g.key} g={g} busy={busy} canMerge={g.kind === "product" ? canMergeProducts : canMergeCustomers}
-              onMerge={async (keep) => {
+              onMerge={async (keep, purge) => {
                 const others = g.items.filter((i) => i.id !== keep.id);
                 const what = g.kind === "product" ? "product" : "customer";
-                if (!(await ask({ title: `Merge into "${keep.name}"?`, message: `${others.map((o) => `"${o.name}"`).join(", ")} will be folded into "${keep.name}" and removed. ${g.kind === "product" ? "Their stock moves to it on a stock adjustment." : "Their bills, payments and balance move to it."} This can't be undone.`, confirmLabel: `Merge ${what}s` }))) return;
+                const message = purge
+                  ? `${others.map((o) => `"${o.name}"`).join(", ")} will be folded into "${keep.name}" and deleted for good. Their prices and bill lines move to "${keep.name}"; their barcodes are deleted with them. One with stock history is hidden instead (its stock moves on a stock adjustment). This can't be undone.`
+                  : `${others.map((o) => `"${o.name}"`).join(", ")} will be folded into "${keep.name}" and removed. ${g.kind === "product" ? "Their stock moves to it on a stock adjustment." : "Their bills, payments and balance move to it."} This can't be undone.`;
+                if (!(await ask({ title: purge ? `Merge into "${keep.name}" and delete the others?` : `Merge into "${keep.name}"?`, message, confirmLabel: purge ? "Merge and delete" : `Merge ${what}s` }))) return;
                 run(async () => {
                   for (const o of others) {
-                    const r = await (g.kind === "product" ? mergeProducts : mergeCustomers)({ intoId: keep.id, fromId: o.id });
+                    const r = g.kind === "product" ? await mergeProducts({ intoId: keep.id, fromId: o.id, purge }) : await mergeCustomers({ intoId: keep.id, fromId: o.id });
                     if (!r.ok) return r;
                   }
                   return { ok: true, data: null };
@@ -144,7 +147,7 @@ export function ConflictsView({ groups, issues, oversold, reviews, canMergeProdu
   );
 }
 
-function DupCard({ g, busy, canMerge, onMerge, onDismiss }: { g: DupGroup; busy: boolean; canMerge: boolean; onMerge: (keep: DupGroup["items"][number]) => void; onDismiss: () => void }) {
+function DupCard({ g, busy, canMerge, onMerge, onDismiss }: { g: DupGroup; busy: boolean; canMerge: boolean; onMerge: (keep: DupGroup["items"][number], purge: boolean) => void; onDismiss: () => void }) {
   const [keep, setKeep] = useState(g.items[0]!.id);
   return (
     <li className="rounded-md border border-line p-2">
@@ -160,7 +163,8 @@ function DupCard({ g, busy, canMerge, onMerge, onDismiss }: { g: DupGroup; busy:
         ))}
       </ul>
       <div className="mt-2 flex gap-2">
-        {canMerge && <Button disabled={busy} onClick={() => onMerge(g.items.find((i) => i.id === keep)!)}>Merge into the one kept</Button>}
+        {canMerge && <Button disabled={busy} onClick={() => onMerge(g.items.find((i) => i.id === keep)!, false)}>Merge into the one kept</Button>}
+        {canMerge && g.kind === "product" && <Button variant="secondary" disabled={busy} onClick={() => onMerge(g.items.find((i) => i.id === keep)!, true)}>Merge and delete the others</Button>}
         <Button variant="secondary" disabled={busy} onClick={onDismiss}>Not duplicates</Button>
       </div>
     </li>

@@ -1,6 +1,7 @@
 import "server-only";
 import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { ulid } from "ulid";
+import { publicToken } from "@/lib/db/tenant";
 import { getControlDb, getDb, schema as s } from "@/lib/db/client";
 import { businessCountry } from "@/lib/countries";
 import { normalizePhone } from "@/lib/phone";
@@ -154,7 +155,7 @@ export async function verifyOtp(ctx: StoreCtx, req: Request) {
       if (again === "blocked") throw new StoreApiError(403, "CUSTOMER_BLOCKED", "This number can't sign in to the store. The customer should call the shop.");
       const [row] = await tx.insert(s.contacts).values({
         businessId: ctx.businessId, kind: "customer", entityType: "individual", firstName: name, displayName: name!, mobile: phone,
-        code: await nextContactCode(tx, ctx.businessId, "customer"), publicToken: ulid().toLowerCase(),
+        code: await nextContactCode(tx, ctx.businessId, "customer"), publicToken: publicToken(ctx.businessId, ulid().toLowerCase()),
         ecomLinkedAt: new Date(), ecomLastLoginAt: new Date(), ecomTest: test,
       }).returning({ id: s.contacts.id });
       contactId = row!.id; isNew = true;

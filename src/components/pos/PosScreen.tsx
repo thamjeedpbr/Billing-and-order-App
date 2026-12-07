@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PointsTag } from "@/components/loyalty/PointsTag";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Decimal from "decimal.js";
@@ -599,6 +600,8 @@ export function PosScreen({
       groupPriceGroupId: null,
       groupDiscount: null,
       due: "0",
+      points: null,
+      pointsMin: null,
     };
     await finalizeCreditParked(p, dummyCust);
   };
@@ -783,6 +786,8 @@ export function PosScreen({
       groupPriceGroupId: null,
       groupDiscount: null,
       due: "0",
+      points: null,
+      pointsMin: null,
     };
     await finalizeCreditOrder(o, dummyCust);
   };
@@ -897,7 +902,7 @@ export function PosScreen({
           )}
           <span className="min-w-0 flex-1">
             <b className="block truncate text-[14px] font-semibold">{customer?.name ?? "Walk-in customer"}</b>
-            <span className="block truncate text-[13px] text-ink-soft">{customer ? <><PhoneText value={customer.mobile} />{Number(customer.due) > 0.005 ? ` · owes ${fmt(customer.due, sym)}` : Number(customer.due) < -0.005 ? ` · advance ${fmt(Math.abs(Number(customer.due)), sym)}` : ""}</> : "Tap to add a name or phone number"}</span>
+            <span className="block truncate text-[13px] text-ink-soft">{customer ? <><PhoneText value={customer.mobile} />{Number(customer.due) > 0.005 ? ` · owes ${fmt(customer.due, sym)}` : Number(customer.due) < -0.005 ? ` · advance ${fmt(Math.abs(Number(customer.due)), sym)}` : ""}<PointsTag points={customer.points} min={customer.pointsMin} /></> : "Tap to add a name or phone number"}</span>
           </span>
           <span className="text-[14px] font-semibold text-accent">Change</span>
           <Kbd>F4</Kbd>

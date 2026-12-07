@@ -11,7 +11,7 @@ import { F, Sections, totalRows } from "@/components/print/blocks/a4";
 import { ColumnHead, FieldSlot } from "@/components/print/arrange";
 import { fieldShown, orderColumns, type TemplateSettings } from "@/lib/print/settings";
 import { ZATCA_TOTALS } from "./a4-saudi";
-import { ThermalHtml, ThermalQr, ThermalSheet, customFooter } from "@/components/print/blocks/thermal";
+import { LoyaltyLine, ThermalHtml, ThermalQr, ThermalSheet, customFooter } from "@/components/print/blocks/thermal";
 import type { TemplateProps } from "./page";
 
 export const T80_SAUDI_SECTIONS = ["header", "title", "details", "token", "items", "totals", "payments", "notes", "qr", "footer"] as const;
@@ -143,7 +143,7 @@ export function T80Saudi({ doc, s, autoClose }: TemplateProps) {
               )}
             </div>
           </>) : null,
-          notes: doc.repairNote ? <><hr /><div className="c b">{doc.repairNote}</div></> : null,
+          notes: doc.repairNote || doc.loyalty ? <><hr />{doc.repairNote && <div className="c b">{doc.repairNote}</div>}<LoyaltyLine doc={doc} /></> : null,
           qr: (<>
             <ThermalQr doc={doc} s={sq} />
             {doc.qr?.kind === "zatca" && s.qr.kind !== "none" && <div className="c small">ZATCA e-invoice QR · <span className="ar">رمز الفاتورة الإلكترونية</span></div>}

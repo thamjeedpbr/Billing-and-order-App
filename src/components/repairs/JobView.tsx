@@ -18,6 +18,7 @@ import { SignatureModal } from "@/components/shared/Signature";
 import { displayTimeZone } from "@/lib/format";
 import { warrantyDaysText, warrantyStateText } from "@/lib/services/repair-settings";
 import { PaymentHistory, RefundModal, StatusModal, WarrantyStepModal, shopToday, warrantyPayload, type DeliverExtrasValue, type WarrantyValue } from "./JobWarranty";
+import { usePublicOrigin } from "@/components/phone/CountryContext";
 
 type Perms = Record<"changeStatus" | "assign" | "addParts" | "removeParts" | "editPrice" | "viewCost" | "viewLock" | "approve" | "deliver" | "cancel" | "reopen" | "print" | "share" | "advance" | "credit" | "update" | "delete" | "discount" | "backdate" | "editWarranty" | "refund" | "photo", boolean>;
 /** Settings › Repair bits the job screen needs: the default warranty and the saved warranty terms. */
@@ -418,12 +419,12 @@ function Row({ k, v }: { k: string; v: string }) { return <div className="flex j
 
 /** Technician, lock, tracking link and WhatsApp. */
 export function JobExtras({ v, perms, msg }: { v: RepairJobView; perms: Perms; msg: MessageCtx }) {
-  const { job } = v; const { run, pending } = useRun();
+  const { job } = v; const { run, pending } = useRun(); const origin = usePublicOrigin();
   const [lock, setLock] = useState<string | null>(null);
   const [say, setSay] = useState(false);
   const open = isOpenStatus(job.status);
   // built when clicked: the page's own address (the server can't know which host the customer should use)
-  const linkNow = () => `${window.location.origin}/t/${job.publicToken}`;
+  const linkNow = () => `${origin}/t/${job.publicToken}`;
   return (
     <Card className="flex flex-col gap-2 text-[14px]">
       <Field label="Technician">

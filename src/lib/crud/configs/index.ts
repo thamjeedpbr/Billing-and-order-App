@@ -1,5 +1,7 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
+import { createElement } from "react";
+import Link from "next/link";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import * as s from "@/lib/db/schema";
 import { getDb } from "@/lib/db/client";
@@ -58,7 +60,17 @@ export const categories = simple({
     { name: "description", label: "Description", type: "textarea" },
   ],
   schema: z.object({ name: z.string().trim().min(1), code: z.string().trim().nullable(), parentId: nullableInt, requiresProcessing: z.boolean(), processingType: z.preprocess((v) => (v === "" ? null : v), z.string().nullable()), sortOrder: z.preprocess((v) => (v === "" ? 0 : v), z.coerce.number().int()), description: z.string().nullable() }),
-  columns: [{ key: "name", label: "Category", sub: ["code"] }, { key: "requiresProcessing", label: "Kitchen", badge: { yes: "✂ goes to kitchen", yesTone: "amber" } }, { key: "sortOrder", label: "Order", align: "right" }],
+  columns: [{ key: "name", label: "Category", sub: ["code"] }, { key: "productCount", label: "Products", align: "right", render: (r) => {
+    // active products in the category → its product list; inactive ones noted beside
+    const n = Number(r.productCount ?? 0), off = Number(r.inactiveCount ?? 0);
+    return createElement("span", { className: "whitespace-nowrap" },
+      createElement(Link, { href: `/products?category=${r.id}`, prefetch: false, className: "font-semibold text-brand hover:underline" }, n.toLocaleString()),
+      off ? createElement("span", { className: "ml-1.5 text-[12px] text-ink-soft" }, `+${off} inactive`) : null);
+  } }, { key: "requiresProcessing", label: "Kitchen", badge: { yes: "✂ goes to kitchen", yesTone: "amber" } }, { key: "sortOrder", label: "Order", align: "right" }],
+  extraColumns: {
+    productCount: sql`(select count(*)::int from products p where p.category_id = categories.id and p.business_id = categories.business_id and p.deleted_at is null and p.is_active)`,
+    inactiveCount: sql`(select count(*)::int from products p where p.category_id = categories.id and p.business_id = categories.business_id and p.deleted_at is null and not p.is_active)`,
+  },
   searchColumns: [s.categories.name, s.categories.code], orderBy: { column: s.categories.sortOrder },
 });
 

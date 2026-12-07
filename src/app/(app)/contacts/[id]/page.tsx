@@ -29,8 +29,13 @@ import { CustomerRepairs } from "@/components/repairs/CustomerRepairs";
 import { CustomerRentals } from "@/components/rentals/CustomerRentals";
 import { ContactIdCard } from "@/components/rentals/ContactIdCard";
 import { contactIdOf } from "@/lib/services/rental-desk";
+import { publicLinkOrigin } from "@/lib/public-origin";
+import { linkToken } from "@/lib/db/tenant";
+import { LoyaltyTab } from "@/components/loyalty/LoyaltyTab";
+import { loyaltyBalance } from "@/lib/services/loyalty";
+import { fmtPts } from "@/lib/loyalty-config";
 
-type Tab = "statement" | "sales" | "purchases" | "payments" | "wallet" | "investment" | "returns" | "stock" | "notes";
+type Tab = "statement" | "sales" | "purchases" | "payments" | "wallet" | "loyalty" | "investment" | "returns" | "stock" | "notes";
 
 /** modules/contacts.md — contact page: header with balance & credit, actions, tabs. `?as=` picks the side for "both". */
 export default async function ContactDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
@@ -69,18 +74,22 @@ export default async function ContactDetail({ params, searchParams }: { params: 
   const now = new Date().getTime(); // server component: rendered once per request
   const overdue = oldest ? (now - new Date(oldest.docDate).getTime()) / 86400000 > overdueDays(c.payTermNumber, c.payTermUnit) : false;
   const creditUsed = c.creditLimit && Number(c.creditLimit) > 0 ? Math.min(100, Math.max(0, (closing / Number(c.creditLimit)) * 100)) : null;
-  const statementUrl = c.publicToken ? `${process.env.APP_URL ?? ""}/s/${c.publicToken}` : null;
+  const statementUrl = c.publicToken ? `${publicLinkOrigin() ?? ""}/s/${linkToken(c.businessId, c.publicToken)}` : null;
   // each tab lists everyone's documents / money of this contact: shown only with the matching "view all" key
   const seeDocs = can(session, side === "customer" ? "sale.view_all" : "purchase.view_all");
   const seeReturns = can(session, side === "customer" ? "sale.return.view" : "purchase.return.view");
   const seePayments = can(session, "payment.view_all");
   const seeWallet = can(session, "contact.wallet_view") || canLedger;
   const seeStock = can(session, "product.view_purchase_price") && can(session, "stock.view");
+  const seeLoyalty = side === "customer" && !c.isDefault && can(session, "loyalty.view");
+  const points = seeLoyalty ? (await loyaltyBalance(db, session.business!.id, c.id)).toString() : null;
   const tabs: Array<{ value: Tab; label: string }> = [
     { value: "statement", label: "Statement" },
     ...(!seeDocs ? [] : side === "customer" ? [{ value: "sales" as Tab, label: `Sales (${ins.docs})` }] : [{ value: "purchases" as Tab, label: `Purchases (${ins.docs})` }]),
     ...(seePayments ? [{ value: "payments" as Tab, label: "Payments" }] : []),
     ...(!c.isDefault && seeWallet ? [{ value: "wallet" as Tab, label: `Wallet${wallet > 0.005 ? ` (${fmt(wallet, sym)})` : ""}` }] : []),
+    // modules/loyalty.md §10: the customer's points (the module gates loyalty.view)
+    ...(seeLoyalty ? [{ value: "loyalty" as Tab, label: `Loyalty${points != null && Number(points) !== 0 ? ` (${fmtPts(points)} pts)` : ""}` }] : []),
     ...(investor?.active ? [{ value: "investment" as Tab, label: "Investment" }] : []),
     ...(seeReturns ? [{ value: "returns" as Tab, label: "Returns" }] : []),
     ...(side === "supplier" && seeStock ? [{ value: "stock" as Tab, label: "Stock" }] : []),
@@ -158,13 +167,14 @@ export default async function ContactDetail({ params, searchParams }: { params: 
           {tab === "payments" && <PaymentsTable session={session} contactId={c.id} sym={sym} side={side} />}
           {tab === "wallet" && !c.isDefault && <WalletPanel canEdit={can(session, "payment.update")} side={side} contactId={c.id} name={c.displayName} balance={wallet} locked={side === "customer" ? Number(await walletLocked(db, c.id)) : 0} entries={await walletHistory(session, c.id, side)}
             methods={o.methods} accounts={o.accounts} sym={sym} canTopUp={canPayDues(session, side === "supplier" ? "out" : "in")} canWithdraw={can(session, "payment.refund")} vat={side === "customer" ? await advanceVatOptions(session) : null} />}
+          {tab === "loyalty" && seeLoyalty && <LoyaltyTab session={session} contactId={c.id} name={c.displayName} member={Boolean(c.loyaltyMember)} />}
           {tab === "investment" && investor?.active && <InvestmentTab session={session} investorId={investor.id} />}
           {tab === "stock" && <StockTable session={session} contactId={c.id} sym={sym} />}
           {tab === "notes" && <Card><h2>Notes</h2>{c.notes ? <p className="whitespace-pre-wrap text-[13px]">{c.notes}</p> : <p className="text-[12.5px] text-ink-soft">No notes. Add them from Edit.</p>}<p className="mt-3 text-[11.5px] text-ink-soft">Document attachments (ID proof, agreements) need file storage, which is not set up yet.</p></Card>}
         </div>
 
         <div className="flex flex-col gap-3 print:hidden">
-          {can(session, "contact.share_statement") && !c.isDefault && <Card><h2 id="share">Share statement</h2><p className="mb-2 text-[12px] text-ink-soft">A read-only link the {side} can open any time — no login needed. Shows their statement and current balance.</p><ShareStatement contactId={c.id} name={c.displayName} mobile={c.mobile} alternate={c.alternateNumber} token={c.publicToken} due={String(closing)} sym={sym} businessName={session.business!.name} /></Card>}
+          {can(session, "contact.share_statement") && !c.isDefault && <Card><h2 id="share">Share statement</h2><p className="mb-2 text-[12px] text-ink-soft">A read-only link the {side} can open any time — no login needed. Shows their statement and current balance.</p><ShareStatement contactId={c.id} name={c.displayName} mobile={c.mobile} alternate={c.alternateNumber} token={c.publicToken ? linkToken(c.businessId, c.publicToken) : null} due={String(closing)} sym={sym} businessName={session.business!.name} /></Card>}
           {investor && (
             <Card>
               <h2>Investor</h2>

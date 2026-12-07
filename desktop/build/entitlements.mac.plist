@@ -8,8 +8,10 @@
   <!-- the weighing scale (Web Serial) and USB receipt printers -->
   <key>com.apple.security.device.serial</key><true/>
   <key>com.apple.security.device.usb</key><true/>
-  <!-- the camera for the Scan button (barcodes / QR); video only, no microphone -->
+  <!-- the camera for the Scan button (barcodes / QR) -->
   <key>com.apple.security.device.camera</key><true/>
+  <!-- the microphone, for voice chat in the AI panel only (ai-panel.ts grants it to the chat sites, never the app's pages) -->
+  <key>com.apple.security.device.audio-input</key><true/>
   <key>com.apple.security.network.client</key><true/>
 </dict>
 </plist>

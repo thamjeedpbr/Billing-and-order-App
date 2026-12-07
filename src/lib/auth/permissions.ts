@@ -54,6 +54,10 @@ export const PERMISSIONS: PermissionDef[] = [
     ["share", { label: "Show a video to the customer (tracking page)" }], ["delete", { dangerous: true, label: "Delete a video" }], "settings"]),
   // modules/commissions.md — prefix = the optional module key, so enabled_modules.commissions gates them
   ...def("commissions", ["view_own", "view_all", "rules.manage", "payout", "report", "recalculate"]),
+  // modules/loyalty.md §10 — prefix = the module key, so enabled_modules.loyalty gates them
+  ...def("loyalty", [["view", { label: "See customers' points and their history" }], ["redeem", { label: "Let customers pay with points" }],
+    ["adjust", { label: "Add or deduct points by hand" }], ["transfer", { label: "Move points to the customer's wallet" }],
+    ["settings", { label: "Loyalty rates and category rules" }], ["reports", { label: "Loyalty reports" }]]),
   // modules/investments.md §Permissions — split so each part can be given on its own; only Admin has them by default
   ...def("investments", [
     ["view", { label: "See investors and their money" }],
@@ -117,6 +121,8 @@ export const PERMISSIONS: PermissionDef[] = [
   ...def("settings", ["business", "locations", "taxes", "numbering", "templates", "messages", "custom_fields", "modules", "labels", "payment_methods", "notifications", "whatsapp_api", ["backup", { dangerous: true, label: "Backups: download a copy of all the business's data; how long copies are kept" }], "import_export", "jobs.view", "jobs.retry", "audit_log.view", "approval_rules", "devices", "conflicts", ["storage", { dangerous: true, label: "Connect the business's own file storage (S3, R2…)" }],
     ["print_templates", { label: "Print templates: see them and choose which prints each document" }], ["print_templates.edit", { label: "Print templates: customise, save versions, reset" }],
     ["shop_pc", { label: "Shop PC: its health, the devices on its Wi-Fi (approve, turn off, turn back on) and network checks" }]]),
+  // Saudi Arabia: see ZATCA e-invoicing status (devices, what ZATCA said about each bill) — read only, for the API / AI assistant
+  ...def("zatca", [["view", { label: "ZATCA: see devices and each bill's ZATCA status (Saudi Arabia)" }]]),
   ...def("user", ["view", "create", "update", ["delete", { dangerous: true }], "deactivate", ["sign_out", { label: "Sign users out of every device" }], "reset_password", "assign_roles", "assign_locations", "assign_price_groups", "set_overrides", "set_commission", ["impersonate", { dangerous: true }]]),
   ...def("role", ["view", "create", "update", ["delete", { dangerous: true }], "clone"]),
 ];
@@ -143,10 +149,12 @@ export const PERMISSION_GRANTS_ON_ADD: Record<string, { from: string; exceptRole
   "purchase.attach_bill": { from: "purchase.create", exceptRoles: [] },
   // 2026-11-29 (docs/32 H4): My HR shows only the person's own data — every existing role gets it ("*" = every role)
   "hrm.self": { from: "*", exceptRoles: [] },
+  // 2026-12-07: whoever could open Settings › ZATCA can read its status through the API / an AI assistant
+  "zatca.view": { from: "settings.business", exceptRoles: [] },
 };
 
 /** Module gate: a permission is effective only when its module is enabled for the business. Core modules are always on. */
-export const CORE_MODULES = new Set(["dashboard", "location", "contact", "product", "serial", "pricing", "purchase", "sale", "sales_order", "pos", "cash_register", "payment", "account", "stock", "expense", "report", "settings", "user", "role"]);
+export const CORE_MODULES = new Set(["dashboard", "location", "contact", "product", "serial", "pricing", "purchase", "sale", "sales_order", "pos", "cash_register", "payment", "account", "stock", "expense", "report", "settings", "user", "role", "zatca"]);
 /** The optional modules live in one registry (lib/modules/registry.ts); re-exported here for existing imports. */
 export { OPTIONAL_MODULES } from "@/lib/modules/registry";
 
@@ -171,7 +179,7 @@ const BASE_ROLES: Record<string, (k: string) => boolean> = {
      "used_devices.view", "used_devices.buy", "used_devices.edit",
      "feedback.ask", "video_evidence.view", "video_evidence.record", "repair.pickup_drop",
      "rental.view_own", "rental.create", "rental.confirm", "rental.handover", "rental.take_back", "rental.extend", "rental.deposit_collect", "rental.bill", "rental.calendar",
-     "commissions.view_own", "hrm.attendance.clock"].includes(k),
+     "commissions.view_own", "hrm.attendance.clock", "loyalty.view", "loyalty.redeem"].includes(k),
   // modules/repair.md: sees only the jobs assigned to them
   Technician: (k) => ["repair.view_assigned_only", "repair.change_status", "repair.add_parts", "repair.remove_parts", "repair.view_lock", "repair.print", "repair.board", "repair.report.own", "repair.qc", "repair.time_log", "feedback.view", "video_evidence.view", "video_evidence.record", "commissions.view_own", "product.view", "dashboard.view"].includes(k),
   Cutter: (k) => ["hrm.attendance.clock", "kitchen.kds.access", "kitchen.kds.void", "kitchen.edit_quantity", "kitchen.use_scale", "kitchen.manual_weight", "kitchen.call_token", "kitchen.orders.view"].includes(k),

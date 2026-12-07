@@ -1,4 +1,5 @@
-import { BrowserWindow, WebContentsView, session, shell, type Session } from "electron";
+import { BrowserWindow, WebContentsView, session, shell, systemPreferences, type Session } from "electron";
+import { googleBlockedPage, inside, isGoogleRejected, isHttps } from "./ai-hosts";
 
 /**
  * The AI panel (docs/26 › AI button): the real ChatGPT / Claude / … website beside the app's page. ChatGPT, Claude and
@@ -8,7 +9,9 @@ import { BrowserWindow, WebContentsView, session, shell, type Session } from "el
  * - One view per chat site, all in one saved session ("persist:ai-chat"): the user signs in once and stays signed in;
  *   the app's own session (and its cookies) is never shared with the chat sites.
  * - The view has no preload and no `window.desktop`; it is sandboxed like any website.
- * - Only the chat sites and their sign-in pages open inside it; any other link opens in the user's browser.
+ * - Only the chat sites and their sign-in pages open inside it; any other link opens in the user's browser. A sign-in
+ *   pop-up, and a server redirect, may go to any https page: sending a sign-in hop to the user's browser signs them in
+ *   there and never back here (ai-hosts.ts).
  */
 
 /** Must match WEB_CHATS in src/lib/mcp/oauth-rules.ts: the only pages the page may ask us to open. */
@@ -18,16 +21,6 @@ const START: Record<string, string> = {
   gemini: "https://gemini.google.com/app",
   perplexity: "https://www.perplexity.ai/",
   mistral: "https://chat.mistral.ai/chat",
-};
-/** Sites that may load in the panel or in its sign-in pop-ups: the chat sites, and the sign-in pages they send you to. */
-const INSIDE = [
-  "chatgpt.com", "openai.com", "oaistatic.com", "oaiusercontent.com", "claude.ai", "claude.com", "anthropic.com",
-  "gemini.google.com", "google.com", "gstatic.com", "googleusercontent.com", "perplexity.ai", "mistral.ai",
-  "apple.com", "microsoftonline.com", "live.com", "microsoft.com", "auth0.com", "clerk.com", "workos.com",
-];
-const under = (host: string, d: string) => host === d || host.endsWith("." + d);
-const inside = (url: string) => {
-  try { const u = new URL(url); return u.protocol === "https:" && INSIDE.some((d) => under(u.hostname, d)); } catch { return false; }
 };
 export const isChatStart = (key: unknown, url: unknown) => typeof key === "string" && typeof url === "string" && START[key] === url;
 
@@ -45,30 +38,56 @@ function chats(): Session {
   const s = session.fromPartition("persist:ai-chat");
   const os = process.platform === "darwin" ? "Macintosh; Intel Mac OS X 10_15_7" : process.platform === "win32" ? "Windows NT 10.0; Win64; x64" : "X11; Linux x86_64";
   s.setUserAgent(`Mozilla/5.0 (${os}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome} Safari/537.36`);
-  // copy buttons work; the microphone, camera, location, notifications… are not granted to the chat sites
+  // copy buttons and the microphone (voice chat) work; the camera, location, notifications… are not granted.
+  // Windows also needs Settings › Privacy › Microphone › "Let desktop apps access your microphone"; macOS asks once.
   const allowed = new Set(["clipboard-sanitized-write", "fullscreen"]);
-  s.setPermissionCheckHandler((_wc, permission, origin) => allowed.has(permission) && inside(origin));
-  s.setPermissionRequestHandler((wc, permission, cb) => cb(allowed.has(permission) && inside(wc.getURL())));
+  s.setPermissionCheckHandler((_wc, permission, origin, details) => {
+    if (permission === "media") return details.mediaType === "audio" && inside(origin);
+    return allowed.has(permission) && inside(origin);
+  });
+  s.setPermissionRequestHandler((wc, permission, cb, details) => {
+    const url = "requestingUrl" in details && details.requestingUrl ? details.requestingUrl : wc.getURL();
+    if (permission === "media") {
+      const types = "mediaTypes" in details ? details.mediaTypes ?? [] : [];
+      if (!(types.length > 0 && types.every((t) => t === "audio") && inside(url))) return cb(false);
+      if (process.platform !== "darwin") return cb(true);
+      void systemPreferences.askForMediaAccess("microphone").then(cb, () => cb(false));
+      return;
+    }
+    cb(allowed.has(permission) && inside(url));
+  });
   return (chatSession = s);
 }
 
-function guard(wc: Electron.WebContents, win: BrowserWindow) {
+function guard(wc: Electron.WebContents, win: BrowserWindow, key: string, popup = false) {
+  // Google refused its sign-in (an embedded browser): show the panel's own page on what to do instead
+  const rejected = (url: string) => {
+    if (!isGoogleRejected(url)) return;
+    const v = views.get(key);
+    if (popup) wc.close();
+    if (v && !v.webContents.isDestroyed()) void v.webContents.loadURL(googleBlockedPage(key, START[key] ?? "about:blank"));
+  };
+  // Google opens its refusal either as a new page or in-page (its sign-in is a single-page app)
+  wc.on("did-navigate", (_e, url) => rejected(url));
+  wc.on("did-navigate-in-page", (_e, url, isMainFrame) => { if (isMainFrame) rejected(url); });
   // sign-in pop-ups (Google, Apple, Microsoft) stay in the panel's session; anything else opens in the user's browser
   wc.setWindowOpenHandler(({ url }) => {
-    if (inside(url)) {
+    if (inside(url) || (popup && isHttps(url)) || url === "about:blank") {
       return { action: "allow", overrideBrowserWindowOptions: { parent: win, width: 520, height: 720, autoHideMenuBar: true, title: "Sign in",
         webPreferences: { session: chats(), sandbox: true, contextIsolation: true, nodeIntegration: false } } };
     }
     if (/^https?:|^mailto:/.test(url)) void shell.openExternal(url);
     return { action: "deny" };
   });
-  wc.on("did-create-window", (child) => guard(child.webContents, win));
+  // a pop-up is a sign-in window: it may visit whatever its sign-in needs (same walled-off session, no preload)
+  wc.on("did-create-window", (child) => guard(child.webContents, win, key, true));
   wc.on("will-navigate", (e, url) => {
-    if (inside(url)) return;
+    if (inside(url) || (popup && isHttps(url))) return;
     e.preventDefault();
     if (/^https?:/.test(url)) void shell.openExternal(url);
   });
-  wc.on("will-redirect", (e, url) => { if (!inside(url)) e.preventDefault(); });
+  // the server sends these, not the user: a hop of a sign-in we let start
+  wc.on("will-redirect", (e, url) => { if (!isHttps(url)) e.preventDefault(); });
 }
 
 function view(win: BrowserWindow, key: string, url: string): WebContentsView {
@@ -76,8 +95,8 @@ function view(win: BrowserWindow, key: string, url: string): WebContentsView {
   if (v && !v.webContents.isDestroyed()) return v;
   v = new WebContentsView({ webPreferences: { session: chats(), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true } });
   v.setBackgroundColor("#ffffff");
-  guard(v.webContents, win);
   views.set(key, v);
+  guard(v.webContents, win, key);
   void v.webContents.loadURL(url);
   return v;
 }

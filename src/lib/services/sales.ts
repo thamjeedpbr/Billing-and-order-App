@@ -10,6 +10,7 @@ import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
 import { can, getSession, requirePermission, type Session, assertServerSession } from "@/lib/auth/session";
+import { loyaltySettings } from "@/lib/loyalty-config";
 import type { ActionResult } from "@/lib/validation/common";
 import { parseLinesForm, refreshPaid, storedPriceMode } from "./documents";
 import { parseSerialList } from "@/lib/serials";
@@ -509,14 +510,19 @@ export async function posItemsAction(locationId: number, by: { q?: string; categ
 }
 export async function searchCustomersAction(q: string) {
   const session = await requirePermission("contact.customer.view_all"); const db = await getDb(); const bid = session.business!.id;
+  // modules/loyalty.md §6: the customer's points (null when the module is off), and whether they reached the redeem minimum
+  const loyaltyOn = can(session, "loyalty.view");
+  const minRedeem = loyaltySettings(session.business!.settings as Record<string, unknown>).minRedeem;
+  const points = loyaltyOn ? sql<string | null>`case when ${s.contacts.isDefault} then null else (select coalesce(sum(le.points), 0)::text from loyalty_entries le where le.business_id = ${bid} and le.contact_id = ${s.contacts.id}) end` : sql<string | null>`null`;
   // one round trip: the account balance is a correlated subquery (customerBalanceSql — same as the statement)
-  return db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile, code: s.contacts.code, isDefault: s.contacts.isDefault, priceGroupId: s.contacts.priceGroupId, customerGroupId: s.contacts.customerGroupId, creditLimit: s.contacts.creditLimit, groupPriceGroupId: s.customerGroups.priceGroupId, groupDiscount: s.customerGroups.discountPercent,
-    due: sql<string>`case when ${s.contacts.isDefault} then '0' else round(${customerBalanceSql(s.contacts.id)}, 2)::text end` })
+  const rows = await db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile, code: s.contacts.code, isDefault: s.contacts.isDefault, priceGroupId: s.contacts.priceGroupId, customerGroupId: s.contacts.customerGroupId, creditLimit: s.contacts.creditLimit, groupPriceGroupId: s.customerGroups.priceGroupId, groupDiscount: s.customerGroups.discountPercent,
+    due: sql<string>`case when ${s.contacts.isDefault} then '0' else round(${customerBalanceSql(s.contacts.id)}, 2)::text end`, points })
     .from(s.contacts).leftJoin(s.customerGroups, eq(s.customerGroups.id, s.contacts.customerGroupId))
     .where(and(eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt), eq(s.contacts.isActive, true), or(eq(s.contacts.kind, "customer"), eq(s.contacts.kind, "both")),
       // name, mobile or code; a mobile typed with spaces or without the country code still finds it (party-options matchTerm)
       matchTerm(q)))
     .orderBy(desc(s.contacts.isDefault), s.contacts.displayName).limit(12);
+  return rows.map((r) => ({ ...r, pointsMin: r.points == null ? null : minRedeem }));
 }
 export async function quickAddCustomerAction(input: { name: string; mobile: string; creditLimit?: number | null }) {
   const { createContact } = await import("./contacts");

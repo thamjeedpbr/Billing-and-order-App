@@ -5,7 +5,7 @@ import { RowActions, type RowAction } from "@/components/ui/RowActions";
 import { Badge } from "@/components/ui";
 import { fmt } from "@/components/documents/money";
 import { fmtDateTime } from "@/lib/format";
-import { useTimeZone } from "@/components/phone/CountryContext";
+import { useTimeZone, usePublicOrigin } from "@/components/phone/CountryContext";
 import type { RentalRow } from "@/lib/services/rental-queries";
 import { STATUS_LABEL, STATUS_TONE } from "./util";
 import { PhoneText } from "@/components/phone/PhoneText";
@@ -18,7 +18,7 @@ export type RentalRowPerms = { update: boolean; money: boolean; cancel: boolean;
 const msgKind = (r: RentalRow): RentalMsgKind => r.status === "draft" ? "quote" : r.status === "confirmed" ? "pickup" : r.status === "out" ? (r.overdue ? "overdue" : "due_tomorrow") : "closed";
 
 export function RentalTable({ initial, loadMore, sym, empty, perms, shop }: { initial: Page<RentalRow>; loadMore: (page: number) => Promise<{ rows: RentalRow[]; total: number }>; sym: string; empty: ReactNode; perms?: RentalRowPerms; shop?: string }) {
-  const tz = useTimeZone();
+  const tz = useTimeZone(); const origin = usePublicOrigin();
   const [wa, setWa] = useState<RentalRow | null>(null);
   const actions = (r: RentalRow): RowAction[] => {
     const a: RowAction[] = [{ kind: "link", icon: "eye", title: "Open", href: `/rentals/${r.id}` }];
@@ -41,7 +41,7 @@ export function RentalTable({ initial, loadMore, sym, empty, perms, shop }: { in
   return <>
     <InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} rowHref={(r) => `/rentals/${r.id}`} empty={empty} rowClassName={(r) => (r.overdue ? "bg-red-50/40" : undefined)} />
     {wa && <WhatsAppSendModal title={`${MSG_LABEL[msgKind(wa)]} — ${wa.customer}`} to={[{ label: "Mobile", value: wa.mobile }, { label: "Alternate", value: wa.altMobile }]}
-      message={rentalMessage(msgKind(wa), { rentNo: wa.rentNo, customer: wa.customer, shop: shop ?? "", startAt: wa.startAt, endAt: wa.endAt, total: fmt(wa.total, sym), link: `${window.location.origin}/r/${wa.token}`, timeZone: tz })}
+      message={rentalMessage(msgKind(wa), { rentNo: wa.rentNo, customer: wa.customer, shop: shop ?? "", startAt: wa.startAt, endAt: wa.endAt, total: fmt(wa.total, sym), link: `${origin}/r/${wa.token}`, timeZone: tz })}
       onClose={() => setWa(null)} />}
   </>;
 }

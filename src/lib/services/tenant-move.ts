@@ -8,7 +8,7 @@ import { migrateDatabase } from "@/lib/db/migrate";
 import { AppError } from "@/lib/errors";
 import { VIA_PARENT } from "@/lib/db/scope";
 import { seedPermissionRegistry } from "./provision";
-import { addToDirectory, changeTenantAddress, checkDatabase, markTenant, recordTenant, tlsFor } from "./tenants";
+import { addToDirectory, changeTenantAddress, checkDatabase, markTenant, prefixPublicLinks, recordTenant, tlsFor } from "./tenants";
 import { open } from "@/lib/db/secret-box";
 import { logPlatform } from "@/lib/db/log";
 
@@ -109,6 +109,8 @@ export async function moveBusiness(bid: number, url: string, directUrl: string |
       // identity columns continue after the copied ids
       const ids = await tx<{ t: string; c: string }[]>`select table_name as t, column_name as c from information_schema.columns where table_schema = 'public' and is_identity = 'YES'`;
       for (const { t, c } of ids) await tx.unsafe(`select setval(pg_get_serial_sequence('${q(t)}', '${c}'), coalesce((select max(${q(c)}) from ${q(t)}), 0) + 1, false)`);
+      // links shared before the move had no business in them: from here they must, to find this database
+      await prefixPublicLinks(tx);
       // check before anything points at it
       for (const t of plan) {
         const [{ n }] = await tx.unsafe<{ n: number }[]>(`select count(*)::int as n from ${q(t.table)}`) as unknown as [{ n: number }];

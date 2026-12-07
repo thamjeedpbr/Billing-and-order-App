@@ -17,6 +17,9 @@ import { printPhone } from "@/lib/phone";
 import { serialNote } from "@/lib/serials";
 import { ARABIC_COUNTRIES, taxWords } from "@/lib/tax-system";
 import { displayTimeZone } from "@/lib/format";
+import { billLoyalty } from "@/lib/services/loyalty";
+import { loyaltySettings } from "@/lib/loyalty-config";
+import { can } from "@/lib/auth/session";
 import { zatcaTlv } from "@/lib/zatca";
 import { validSaudiVat } from "@/lib/zatca/qr";
 import { stateCode, stateLabel } from "@/lib/gst/states";
@@ -165,6 +168,7 @@ export async function toPrintDoc(session: Session, sale: Printable, as: PrintAs)
   const interState = tw.india && (taxSummary.some((t) => /igst/i.test(t.component)) || (!!buyerState && !!shopState && buyerState !== shopState));
   if (tw.india) for (const l of lines) Object.assign(l, gstSplit(D(l.tax), interState));
   const hsnSummary = tw.india ? hsnRows(lines, interState) : [];
+  const rateSummary = rateRows(lines, keep, tw.india ? interState : null, taxableCharged && !used?.hasMargin ? { taxable: taxableCharged, tax: taxCharged } : null);
   const billingAddress = a ? [a.line1, a.line2, a.landmark, [a.city, a.state].filter(Boolean).join(", "), a.zipCode].filter(Boolean).join(", ") || null : null;
   const c = sale.customer;
   const words = amountInWords(sale.grandTotal, locale.currency);
@@ -223,12 +227,13 @@ export async function toPrintDoc(session: Session, sale: Printable, as: PrintAs)
       otherCharges: (sale.otherCharges ?? []).filter((x) => Number(x.amount)).map((x) => ({ label: x.label || "Other charges", amount: s2(D(x.amount)) })),
       roundOff: s2(D(sale.roundOff)), grand: s2(D(sale.grandTotal)), paid: s2(D(sale.paidTotal)), due: s2(Decimal.max(due, 0)),
     },
-    taxSummary, hsnSummary,
+    taxSummary, hsnSummary, rateSummary,
     // a cancelled bill's payment and its refund cancel out: neither prints
     payments: sale.status === "cancelled" ? [] : sale.payments.map((p) => ({ date: new Date(p.p.paidAt).toISOString(), method: p.method ?? "Payment", reference: p.p.referenceNo, amount: s2(D(p.amount)) })),
     words,
     wordsAr: ARABIC_WORDS_COUNTRIES.has(country.code) ? amountInWordsAr(sale.grandTotal, locale.currency) : null,
     notes: sale.notes || null,
+    loyalty: as.kind === "sale_invoice" || as.kind === "pos_bill" || as.kind === "repair_receipt" ? await printLoyalty(session, db, sale) : null,
     repairNote,
     marginNote: used?.hasMargin ? MARGIN_SCHEME_NOTE : null,
     irn,
@@ -266,6 +271,27 @@ export function hsnRows(lines: Array<Pick<PrintLine, "hsn" | "taxRate" | "taxabl
 }
 
 /**
+ * Taxable value and tax per rate (0% too; margin-scheme lines left out), each × `keep`, the share a bill discount
+ * leaves. One rate and the signed totals known (Saudi Arabia): the row is those, to the halala. `interState` null =
+ * not India (no GST split).
+ */
+export function rateRows(lines: Array<Pick<PrintLine, "taxRate" | "taxable" | "tax" | "margin">>, keep: Decimal, interState: boolean | null, exact: { taxable: Decimal; tax: Decimal } | null): NonNullable<PrintDoc["rateSummary"]> {
+  const m = new Map<number, { taxable: Decimal; tax: Decimal }>();
+  for (const l of lines) {
+    if (l.margin) continue;
+    const row = m.get(l.taxRate) ?? { taxable: new Decimal(0), tax: new Decimal(0) };
+    row.taxable = row.taxable.plus(l.taxable); row.tax = row.tax.plus(l.tax);
+    m.set(l.taxRate, row);
+  }
+  const rows = [...m.entries()].sort((a, b) => a[0] - b[0]);
+  return rows.map(([rate, r]) => {
+    const taxable = exact && rows.length === 1 ? exact.taxable : r.taxable.mul(keep);
+    const tax = (exact && rows.length === 1 ? exact.tax : r.tax.mul(keep)).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+    return { rate, taxable: s2(taxable), tax: s2(tax), ...(interState == null ? {} : gstSplit(tax, interState)) };
+  });
+}
+
+/**
  * The Saudi national address on one line: an Arabic address reads with Arabic commas and "الرقم الإضافي", a district
  * that is also the city prints once, and tatweel (ـ) typed to stretch letters is dropped.
  */
@@ -278,4 +304,12 @@ export function nationalLine(na: { building?: string | null; street?: string | n
   const extra = clean(na.additional);
   if (extra) out.push(ar ? `الرقم الإضافي ${extra}` : `Additional no. ${extra}`);
   return out.join(ar ? "، " : ", ");
+}
+
+/** modules/loyalty.md §10: "You earned 12 points · balance 1,252" — a final bill with points, when the business prints them. */
+async function printLoyalty(session: Session, db: Awaited<ReturnType<typeof getDb>>, sale: { id: number; status: string }) {
+  if (sale.status !== "final" || !can(session, "loyalty.view")) return null;
+  if (!loyaltySettings(session.business!.settings as Record<string, unknown>).printOnBill) return null;
+  const r = await billLoyalty(db, session.business!.id, sale.id);
+  return r && Number(r.earned) > 0 ? r : null;
 }

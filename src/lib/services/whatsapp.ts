@@ -13,6 +13,7 @@ import { repairSettings, statusLabels } from "./repair-settings";
 import { WA_EVENTS, WA_EVENT_LABEL, waEventOn, waRecipient, whatsappSettings, type WaEvent, type WhatsappSettings } from "./whatsapp-settings";
 import { logEvent } from "@/lib/db/log";
 import { plainSigns } from "@/lib/currency-signs";
+import { publicLinkOrigin } from "@/lib/public-origin";
 
 /**
  * WhatsApp Cloud API auto-messages (docs/25, docs/12). An event (job received, ready, …) enqueues one `whatsapp_send`
@@ -68,7 +69,7 @@ async function enqueueTx(tx: Tx, businessId: number, payload: WaPayload, key: st
 // the new riyal / dirham signs go as SAR / AED: the customer's phone may not draw them yet (lib/currency-signs.ts)
 const money = (biz: Biz, v: Decimal.Value) => plainSigns(`${biz.currencySymbol ?? ""}${new Decimal(v).toFixed(2)}`);
 const dateTime = (biz: Biz, d: Date) => new Intl.DateTimeFormat("en-IN", { timeZone: biz.timeZone || "Asia/Kolkata", day: "2-digit", month: "short", hour: "numeric", minute: "2-digit" }).format(d);
-const linkBase = (w: WhatsappSettings) => w.linkBase || (process.env.APP_URL ?? "").replace(/\/+$/, "");
+const linkBase = (w: WhatsappSettings) => w.linkBase || (publicLinkOrigin() ?? "");
 
 /** Repair status → its auto event. Any other open status (diagnosing, back to received) uses the general update. */
 const REPAIR_STATUS_EVENT: Record<string, WaEvent> = {

@@ -17,6 +17,7 @@ import { listAttachments } from "@/lib/services/attachments";
 import { latestSignatures } from "@/lib/signatures";
 import { businessCountry } from "@/lib/countries";
 import { showPhone } from "@/lib/phone-core";
+import { publicLinkOrigin } from "@/lib/public-origin";
 
 /**
  * Job card (modules/repair.md §2 Print): one card per batch — every device of the batch the user may see — with the
@@ -36,7 +37,8 @@ export default async function JobCard({ params, searchParams }: { params: Promis
   const shop = await publicShop(b.id, { locationId: first.job.locationId });
   const settings = repairSettings(b.settings);
   const h = await headers();
-  const origin = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host") ?? ""}`;
+  // the website, also when printed on a shop PC (lib/public-origin.ts)
+  const origin = publicLinkOrigin() ?? `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host") ?? ""}`;
   const thermal = format === "80";
   const shell = await printShell(session, { kind: "repair_job_card", paper: thermal ? "thermal" : "a4", locationId: first.job.locationId });
   const qr = first.job.isInternal ? null : await QRCode.toString(`${origin}/t/${first.job.publicToken}`, { type: "svg", margin: 1, errorCorrectionLevel: "M" });

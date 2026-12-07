@@ -135,4 +135,9 @@ export async function screenLinkHint(businessId: number): Promise<string> {
  */
 export const publicToken = (businessId: number, id: string) => `${businessId}-${id}`;
 export const businessOfPublicToken = (token: string): number | null => { const m = /^(\d+)-/.exec(token); return m ? Number(m[1]) : null; };
+/** A stored token as a link carries it: `<businessId>-…`. Older rows were saved without the prefix (a link without it
+ * opens the control database only, so it never reaches a business with its own database). */
+export const linkToken = (businessId: number, token: string) => (/^\d+-/.test(token) ? token : publicToken(businessId, token));
+/** A link's token split for the lookup: the row holds either the whole token or, if saved before prefixes, the rest. */
+export const tokenParts = (token: string): { businessId: number | null; rest: string } => { const bid = businessOfPublicToken(token); return { businessId: bid, rest: bid == null ? token : token.slice(String(bid).length + 1) }; };
 export const PUBLIC_TOKEN_RE = /^(\d+-)?[0-9a-z]{20,32}$/i;

@@ -131,7 +131,7 @@ export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, overview, 
         {problems.length > 0 && <Alert tone="info">Still needed{where ? ` for ${shopOf(where)?.name}` : ""}: {problems.join(", ")}.</Alert>}
         <div className="grid grid-cols-2 gap-3">
           <Field label="Environment"><Select value={egs.env} onChange={(e) => setEgs({ ...egs, env: e.target.value as typeof egs.env })}>{Object.entries(ENV_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
-          <Field label="OTP" error={errors.otp} hint={egs.env === "sandbox" ? "Sandbox: 123345" : "From the Fatoora portal, valid 1 hour"}><Input value={egs.otp} onChange={(e) => setEgs({ ...egs, otp: e.target.value })} inputMode="numeric" maxLength={6} /></Field>
+          <Field label="OTP" error={errors.otp} hint={egs.env === "sandbox" ? "Sandbox: 123345 — developers only: its sample certificate is not your VAT number, so your bills are rejected" : egs.env === "simulation" ? "From the Fatoora Simulation portal, valid 1 hour" : "From the live Fatoora portal, valid 1 hour"}><Input value={egs.otp} onChange={(e) => setEgs({ ...egs, otp: e.target.value })} inputMode="numeric" maxLength={6} /></Field>
           <Field label="Device name" error={errors.commonName}><Input value={egs.commonName} onChange={(e) => setEgs({ ...egs, commonName: e.target.value })} /></Field>
           <Field label="Branch name" error={errors.orgUnit}><Input value={egs.orgUnit} onChange={(e) => setEgs({ ...egs, orgUnit: e.target.value })} /></Field>
           <Field label="Serial" error={errors.serialNumber} hint="1-solution|2-model|3-serial"><Input value={egs.serialNumber} onChange={(e) => setEgs({ ...egs, serialNumber: e.target.value })} /></Field>

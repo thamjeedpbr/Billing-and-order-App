@@ -12,6 +12,8 @@ import { firstNumber, openWhatsApp, RecipientField } from "@/components/phone/Wh
 import { displayTimeZone } from "@/lib/format";
 
 export type MessageCtx = { templates: Record<RepairMessageEvent, string>; labels: Record<string, string>; shop: string; shopPhone: string; sym: string; batchDevices?: string[];
+  /** where customer links point (lib/public-origin.ts); null = this address */
+  origin?: string | null;
   /** prompts the WhatsApp auto-messages already send (Settings › Messaging): not offered after the action */
   auto?: string[] };
 
@@ -27,7 +29,7 @@ export function jobMessage(v: RepairJobView, ctx: MessageCtx, event: RepairMessa
   return renderRepairMessage(ctx.templates[event], {
     customer: v.customer?.name ?? "", job_no: job.jobNo, device, status: (ctx.labels[job.status] ?? job.status).toLowerCase(),
     total: fmt(money.total, ctx.sym), due: fmt(money.due, ctx.sym), estimate: money.estimate != null ? fmt(money.estimate, ctx.sym) : "",
-    promised: dateText(job.promisedAt), track_link: `${window.location.origin}/t/${job.publicToken}`, shop: ctx.shop, shop_phone: ctx.shopPhone,
+    promised: dateText(job.promisedAt), track_link: `${ctx.origin ?? window.location.origin}/t/${job.publicToken}`, shop: ctx.shop, shop_phone: ctx.shopPhone,
     warranty: job.warrantyUntil ?? "", warranty_until: job.warrantyUntil ?? "", warranty_note: job.warrantyNote ?? "", hasDue: Number(money.due) > 0.005,
   });
 }
