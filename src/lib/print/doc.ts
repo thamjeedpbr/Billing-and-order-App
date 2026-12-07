@@ -149,6 +149,8 @@ export type PrintDoc = {
   /** taxable value and tax per rate, 0% included, after a bill discount (the supermarket receipt's tax table); India adds the GST split */
   rateSummary?: Array<{ rate: number; taxable: string; tax: string } & Partial<GstSplit>>;
   payments: Array<{ date: string; method: string; reference?: string | null; amount: string }>;
+  /** modules/loyalty.md §10: points this bill earned (net of returns) and the customer's balance now — printed when Settings › Loyalty says so */
+  loyalty?: { earned: string; balance: string } | null;
   words: string;
   /** Arabic tafqit — Arabic-speaking countries */
   wordsAr?: string | null;

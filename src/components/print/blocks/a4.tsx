@@ -4,6 +4,7 @@
  * format with lib/print/format.ts and do no maths; country rules come from blocks/common.ts. Server components.
  */
 import type { PrintDoc } from "@/lib/print/doc";
+import { fmtPts } from "@/lib/loyalty-config";
 import type { PrintFormat } from "@/lib/print/format";
 import { Fragment, type ReactNode } from "react";
 import { fieldShown, orderColumns, orderKeys, orderSections, sectionGrid, type ColumnKey, type SectionKey, type TemplateSettings } from "@/lib/print/settings";
@@ -362,9 +363,12 @@ export const BOTTOM_SECTIONS = ["words", "taxes", "payments", "notes", "totals"]
 export const BOTTOM_LAYOUT = { join: ["totals"], stack: ["taxes", "payments", "notes"] };
 
 export function NotesBlock({ doc, className = "" }: { doc: PrintDoc; className?: string }) {
-  if (!doc.notes && !doc.repairNote) return null;
+  // modules/loyalty.md §10: the points line rides with the notes, so every A4 template prints it
+  const pts = doc.loyalty ? <div className="mt-1">You earned <b>{fmtPts(doc.loyalty.earned)}</b> loyalty points on this bill · balance <b>{fmtPts(doc.loyalty.balance)}</b> points</div> : null;
+  if (!doc.notes && !doc.repairNote) return pts ? <div className={className}>{pts}</div> : null;
   return (
     <div className={className}>
+      {pts}
       <Label>Notes</Label>
       {doc.repairNote && <div className="font-semibold">{doc.repairNote}</div>}
       {doc.notes && !(doc.repairNote && doc.repairNote.startsWith(doc.notes)) && <div className="whitespace-pre-wrap">{doc.notes}</div>}

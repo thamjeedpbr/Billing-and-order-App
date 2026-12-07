@@ -17,6 +17,9 @@ import { printPhone } from "@/lib/phone";
 import { serialNote } from "@/lib/serials";
 import { ARABIC_COUNTRIES, taxWords } from "@/lib/tax-system";
 import { displayTimeZone } from "@/lib/format";
+import { billLoyalty } from "@/lib/services/loyalty";
+import { loyaltySettings } from "@/lib/loyalty-config";
+import { can } from "@/lib/auth/session";
 import { zatcaTlv } from "@/lib/zatca";
 import { validSaudiVat } from "@/lib/zatca/qr";
 import { stateCode, stateLabel } from "@/lib/gst/states";
@@ -230,6 +233,7 @@ export async function toPrintDoc(session: Session, sale: Printable, as: PrintAs)
     words,
     wordsAr: ARABIC_WORDS_COUNTRIES.has(country.code) ? amountInWordsAr(sale.grandTotal, locale.currency) : null,
     notes: sale.notes || null,
+    loyalty: as.kind === "sale_invoice" || as.kind === "pos_bill" || as.kind === "repair_receipt" ? await printLoyalty(session, db, sale) : null,
     repairNote,
     marginNote: used?.hasMargin ? MARGIN_SCHEME_NOTE : null,
     irn,
@@ -300,4 +304,12 @@ export function nationalLine(na: { building?: string | null; street?: string | n
   const extra = clean(na.additional);
   if (extra) out.push(ar ? `الرقم الإضافي ${extra}` : `Additional no. ${extra}`);
   return out.join(ar ? "، " : ", ");
+}
+
+/** modules/loyalty.md §10: "You earned 12 points · balance 1,252" — a final bill with points, when the business prints them. */
+async function printLoyalty(session: Session, db: Awaited<ReturnType<typeof getDb>>, sale: { id: number; status: string }) {
+  if (sale.status !== "final" || !can(session, "loyalty.view")) return null;
+  if (!loyaltySettings(session.business!.settings as Record<string, unknown>).printOnBill) return null;
+  const r = await billLoyalty(db, session.business!.id, sale.id);
+  return r && Number(r.earned) > 0 ? r : null;
 }

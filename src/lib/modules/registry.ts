@@ -45,6 +45,8 @@ export const MODULE_REGISTRY = [
   // docs/32 — Staff & payroll: HR profile, papers with expiry (iqama, passport, visa…), reminders; pay and payroll later (H2)
   { key: "hrm", label: "Staff & HR", desc: "Staff profiles, photos and papers with expiry dates, reminders and alerts" },
   // modules/investments.md — investors' money in the wallet, locked for investments; deals and profit shares later
+  // modules/loyalty.md — customers earn points on bills (base rate + category rules), spend them, move them to the wallet
+  { key: "loyalty", label: "Loyalty points", desc: "Customers earn points on what they buy and spend them on bills or move them to their wallet" },
   { key: "investments", label: "Investments", desc: "Investors put money in, it funds purchases, they get a share of the profit" },
   { key: "whatsapp", label: "WhatsApp", desc: "Chats, automatic bill and receipt messages, bot, orders from chat", adminOnly: true },
 ] as const satisfies readonly ModuleDef[];

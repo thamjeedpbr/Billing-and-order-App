@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { PointsTag } from "@/components/loyalty/PointsTag";
 import { searchCustomersAction, quickAddCustomerAction } from "@/lib/services/sales";
 import { Badge, Button, Input } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
@@ -80,6 +81,7 @@ export function CustomerSheet({
               </span>
               {Number(c.due) > 0.005 && <span className="text-[13px] font-semibold tabular-nums text-accent-2">owes {fmt(c.due, sym)}</span>}
               {Number(c.due) < -0.005 && <span className="text-[13px] tabular-nums text-ink-soft">advance {fmt(Math.abs(Number(c.due)), sym)}</span>}
+              {c.points != null && Number(c.points) !== 0 && <span className="text-[12.5px] tabular-nums text-accent"><PointsTag points={c.points} min={c.pointsMin} bare /></span>}
             </button>
           </li>
         ))}
@@ -140,6 +142,8 @@ export function CustomerSheet({
               groupPriceGroupId: null,
               groupDiscount: null,
               due: "0",
+              points: null,
+              pointsMin: null,
             };
             onPick(c);
             toast(`Customer "${trimmedName}" created and selected`);

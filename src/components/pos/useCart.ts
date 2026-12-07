@@ -390,7 +390,7 @@ export function useCart({
       }))
     );
     // The bill's own customer (never the previous cart's, never "whoever is in the first 12 of the list").
-    setCustomer(d.customer ? { ...d.customer, due: "0", groupPriceGroupId: null, groupDiscount: null } : null);
+    setCustomer(d.customer ? { ...d.customer, due: "0", groupPriceGroupId: null, groupDiscount: null, points: null, pointsMin: null } : null);
   };
 
   return {
