@@ -645,6 +645,13 @@
       "when": 1796633832252,
       "tag": "0091_loyalty",
       "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1796658900073,
+      "tag": "0092_zatca_unit_seller",
+      "breakpoints": true
     }
   ]
 }

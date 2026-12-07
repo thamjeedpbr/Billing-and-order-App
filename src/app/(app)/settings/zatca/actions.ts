@@ -54,10 +54,23 @@ export const zatcaOnboardAction = action({
     invoiceTypes: z.enum(["1100", "1000", "0100"]).default("1100"),
     /** the shop this unit signs for; empty = the whole business (every shop without its own unit) */
     locationId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().positive().nullable()).default(null),
+    // the company and branch this device signs as (kept on the device: its CSR and every bill it signs)
+    sellerName: z.string().trim().min(1, "The legal name the VAT number is registered under").max(127),
+    vatNumber: z.string().trim().regex(/^3\d{13}3$/, "15 digits, starting and ending with 3"),
+    crn: z.string().trim().regex(/^(\d{10})?$/, "10 digits").default(""),
+    industry: z.string().trim().max(64).default(""),
+    street: z.string().trim().min(1, "Street").max(127),
+    building: z.string().trim().regex(/^\d{4}$/, "4 digits"),
+    district: z.string().trim().min(1, "District").max(127),
+    city: z.string().trim().min(1, "City").max(127),
+    postalZone: z.string().trim().regex(/^\d{5}$/, "5 digits"),
+    additional: z.string().trim().regex(/^(\d{4})?$/, "4 digits").default(""),
   }),
   permission: "settings.business",
-  run: async (input, session) => {
+  run: async (i, session) => {
     saudiOnly(session);
+    const input = { env: i.env, otp: i.otp, commonName: i.commonName, serialNumber: i.serialNumber, orgUnit: i.orgUnit, invoiceTypes: i.invoiceTypes, locationId: i.locationId,
+      seller: { name: i.sellerName, vatNumber: i.vatNumber, crn: i.crn, industry: i.industry, address: { street: i.street, building: i.building, district: i.district, city: i.city, postalZone: i.postalZone, additional: i.additional } } };
     const r = await zatcaOnboard(session.business!.id, session.user.id, input);
     revalidatePath("/settings/zatca");
     return r;
