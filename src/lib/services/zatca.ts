@@ -673,6 +673,12 @@ export function complianceSamples(base: Omit<ZatcaInvoice, "kind" | "type" | "id
  * production CSID. Network calls run outside any transaction; the unit row is written once at the end, retiring only
  * the earlier unit of the same shop (or the earlier business-wide unit) — other shops keep signing.
  */
+/** Encrypting stored secrets needs DB_CRED_KEY (a server secret; each desktop install has its own). */
+export async function assertCanKeepKeys() {
+  try { if ((await open(await seal("check"))) === "check") return; } catch { /* below */ }
+  throw new AppError("This install can't store a device's keys (its encryption key is missing). Update the app and restart it, then set the device up again. Nothing was sent to ZATCA.", "otp");
+}
+
 export async function zatcaOnboard(businessId: number, userId: number, input: OnboardInput) {
   const db = await getDb();
   const [b] = await db.select({ timeZone: s.businesses.timeZone, currencyCode: s.businesses.currencyCode }).from(s.businesses).where(eq(s.businesses.id, businessId));
@@ -684,6 +690,8 @@ export async function zatcaOnboard(businessId: number, userId: number, input: On
   const me: UnitSeller = { name: input.seller.name.trim(), vatNumber: input.seller.vatNumber.trim(), crn: input.seller.crn.trim(), industry: input.seller.industry.trim() || "Retail", address: shopAddress(input.seller.address) };
   const bad = Object.entries(unitSellerProblems(me));
   if (bad.length) throw new AppError(`Check the device's details: ${bad.map(([k, m]) => `${k} — ${m}`).join("; ")}`, bad[0]![0]);
+  // the device's key and secrets are stored encrypted: check that works before ZATCA registers the device and takes the OTP
+  await assertCanKeepKeys();
   const a = me.address;
   const vat = me.vatNumber;
   const key = newPrivateKey();

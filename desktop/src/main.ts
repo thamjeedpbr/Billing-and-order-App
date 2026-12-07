@@ -363,7 +363,7 @@ async function startLocal() {
   void main!.loadFile(STATIC("starting.html"), { query: { step: "Starting the app…" } });
   appPort = config.shareOnLan ? await hubPort() : await freePort();
   const licence = noLicence() ? undefined : { file: licenceFile(), publicKey: config.licencePublicKey, machine: await machineHash() };
-  const url = await startServer({ databaseUrl, appSecret: secrets.appSecret, jobSecret: secrets.jobSecret, host: config.shareOnLan ? "0.0.0.0" : "127.0.0.1", port: appPort, licence, appUrl: config.appUrl, deviceToken: noLicence() ? null : readToken() });
+  const url = await startServer({ databaseUrl, appSecret: secrets.appSecret, jobSecret: secrets.jobSecret, credKey: secrets.credKey, host: config.shareOnLan ? "0.0.0.0" : "127.0.0.1", port: appPort, licence, appUrl: config.appUrl, deviceToken: noLicence() ? null : readToken() });
   origin = new URL(url).origin;
   // tablets and counters on the Wi-Fi find this PC by asking (lan-scan.ts) — no address to type
   if (config.shareOnLan) {
@@ -421,7 +421,7 @@ async function startDirect(url: string) {
   void main!.loadFile(STATIC("starting.html"), { query: { step: "Starting the app…" } });
   appPort = config.shareOnLan ? await hubPort() : await freePort();
   const licence = { file: licenceFile(), publicKey: config.licencePublicKey, machine: await machineHash() };
-  const u = await startServer({ databaseUrl: url, appSecret: secrets!.appSecret, jobSecret: secrets!.jobSecret, host: config.shareOnLan ? "0.0.0.0" : "127.0.0.1", port: appPort, licence, appUrl: config.appUrl, direct: true, deviceToken: readToken() });
+  const u = await startServer({ databaseUrl: url, appSecret: secrets!.appSecret, jobSecret: secrets!.jobSecret, credKey: secrets!.credKey, host: config.shareOnLan ? "0.0.0.0" : "127.0.0.1", port: appPort, licence, appUrl: config.appUrl, direct: true, deviceToken: readToken() });
   origin = new URL(u).origin;
   if (config.shareOnLan) { stopDiscovery = answerDiscovery(() => (config.shareOnLan && appPort ? { port: appPort } : null)); watchHub(u); }
   timers.push(runLocalPrinting(u, secrets!.jobSecret));
