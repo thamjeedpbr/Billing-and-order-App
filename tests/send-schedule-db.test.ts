@@ -13,7 +13,7 @@ import { seal } from "../src/lib/db/secret-box";
 import { countryByCode } from "../src/lib/countries";
 import { newPrivateKey, keyToHex } from "../src/lib/zatca/csr";
 import { FIRST_PIH } from "../src/lib/zatca/ubl";
-import { LATEST_SEND_HOURS } from "../src/lib/einv/send-schedule";
+import { LATEST_SEND_HOURS, sendScheduleOf } from "../src/lib/einv/send-schedule";
 import { testCertificate } from "./zatca-fixtures";
 
 const h = vi.hoisted(() => ({ tx: null as unknown }));
@@ -61,8 +61,8 @@ run("ZATCA send times", () => {
         const session = { user: { ...userRow, maxSalesDiscountPercent: null, defaultLocationId: L }, business: { ...business, transactionEditDays: 30 }, permissions: new Set(PERMISSIONS.map((p) => p.key)), denied: new Set<string>(), locationIds: [L] } as unknown as Session;
         const [p] = await tx.execute<{ id: number }>(sql`insert into products (business_id, name, sku, unit_id, manage_stock, tax_category_id) values (${bid}, 'Item S', 'T-ZS-1', ${pcs!.id}, false, ${V15}) returning id`);
         const [v] = await tx.execute<{ id: number }>(sql`insert into variations (business_id, product_id, sku, sell_price_inc) values (${bid}, ${p!.id}, 'T-ZS-1', 115) returning id`);
-        const sell = async () => (await tx.transaction(async (x) => saveSaleTx(x as Tx, session, saleSchema.parse({
-          id: null, status: "final", subType: "invoice", contactId: null, locationId: L, docDate: null,
+        const sell = async (contactId: number | null = null) => (await tx.transaction(async (x) => saveSaleTx(x as Tx, session, saleSchema.parse({
+          id: null, status: "final", subType: "invoice", contactId, locationId: L, docDate: null,
           lines: [{ variationId: Number(v!.id), quantity: 1, unitPrice: 115, priceMode: "inclusive", taxCategoryId: V15 }],
           payments: [{ paymentMethodId: Number(cash!.id), amount: 115 }] })))).id;
         const job = async (doc: number) => (await tx.execute<{ run_after: Date; attempts: number }>(sql`select run_after, attempts from jobs where idempotency_key = ${`zatca:${doc}`}`))[0]!;
@@ -96,6 +96,26 @@ run("ZATCA send times", () => {
         // its time came and went without a send (PC was off, line down after a try): overdue again
         await tx.execute(sql`update jobs set run_after = now() - interval '1 minute' where idempotency_key = ${`zatca:${held}`}`);
         expect((await w.zatcaWatchItems(bid, "Asia/Riyadh")).some((i) => i.key.startsWith("overdue:"))).toBe(true);
+
+        // B2B: straight away while only B2C bills wait …
+        const [acme] = await tx.execute<{ id: number }>(sql`insert into contacts (business_id, kind, entity_type, display_name, mobile, gst_type, tax_number) values (${bid}, 'customer', 'business', 'Acme Trading', '500000078', 'unregistered', '300000000000003') returning id`);
+        await tx.execute(sql`insert into contact_addresses (contact_id, label, line_1, building_no, district, city, zip_code, is_default_billing) values (${acme!.id}, 'Billing', 'Tahlia St', '5678', 'Al Andalus', 'Jeddah', '23326', true)`);
+        const b2bNow = await sell(Number(acme!.id));
+        expect((await tx.execute<{ kind: string }>(sql`select kind from zatca_documents where document_id = ${b2bNow}`))[0]!.kind).toBe("standard");
+        expect(new Date((await job(b2bNow)).run_after).getTime()).toBeLessThanOrEqual(Date.now() + 1000);
+        // … and at the set times once the business chooses so, without the "not cleared" alert while it waits
+        expect(sendScheduleOf(saved.settings, "zatca").b2b).toBe("instant");
+        await saveSendSchedule(bid, userRow.id, "zatca", { mode: "instant", times: [hhmm], b2b: "scheduled" });
+        const saved2 = (await tx.select().from(schema.businesses).where(sql`id = ${bid}`))[0]!;
+        expect(sendScheduleOf(saved2.settings, "zatca")).toEqual({ mode: "instant", times: [hhmm], b2b: "scheduled" });
+        session.business = { ...session.business!, settings: saved2.settings };
+        await tx.execute(sql`update zatca_documents set status = 'cleared' where document_id = ${b2bNow}`);
+        const b2bHeld = await sell(Number(acme!.id));
+        expect(new Date((await job(b2bHeld)).run_after).getTime()).toBeGreaterThan(Date.now() + 100 * 60_000);
+        const b2cNow = await sell();
+        expect(new Date((await job(b2cNow)).run_after).getTime()).toBeLessThanOrEqual(Date.now() + 1000);
+        await tx.execute(sql`update zatca_documents set created_at = now() - interval '2 hours' where document_id = ${b2bHeld}`);
+        expect((await w.zatcaWatchItems(bid, "Asia/Riyadh")).some((i) => i.key.startsWith("b2b:"))).toBe(false);
         throw ROLLBACK;
       });
     } catch (e) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LATEST_SEND_HOURS, scheduleWords, sendAt, sendScheduleOf } from "@/lib/einv/send-schedule";
+import { LATEST_SEND_HOURS, scheduleOfKind, scheduleWords, sendAt, sendScheduleOf } from "@/lib/einv/send-schedule";
 
 // docs/36 §7, docs/37 §12.8 — when ZATCA / ASP sends happen
 const RIYADH = "Asia/Riyadh"; // UTC+3, no summer time
@@ -7,15 +7,30 @@ const at = (iso: string) => new Date(iso);
 
 describe("sendScheduleOf", () => {
   it("is straight away when nothing or something broken is stored", () => {
-    expect(sendScheduleOf({}, "zatca")).toEqual({ mode: "instant", times: [] });
+    expect(sendScheduleOf({}, "zatca")).toEqual({ mode: "instant", times: [], b2b: "instant" });
     expect(sendScheduleOf(null, "uae")).toEqual({ mode: "instant", times: [] });
     expect(sendScheduleOf({ zatca: { sendSchedule: { mode: "scheduled", times: [] } } }, "zatca").mode).toBe("instant");
     expect(sendScheduleOf({ zatca: { sendSchedule: { mode: "scheduled", times: ["25:00", 7] } } }, "zatca").mode).toBe("instant");
   });
   it("keeps valid times once, in order, under its own key", () => {
     const st = { zatca: { phase2: true, sendSchedule: { mode: "scheduled", times: ["23:00", "09:30", "23:00", "bad"] } }, uae: {} };
-    expect(sendScheduleOf(st, "zatca")).toEqual({ mode: "scheduled", times: ["09:30", "23:00"] });
+    expect(sendScheduleOf(st, "zatca")).toEqual({ mode: "scheduled", times: ["09:30", "23:00"], b2b: "instant" });
     expect(sendScheduleOf(st, "uae").mode).toBe("instant");
+  });
+});
+
+describe("B2B and B2C on their own", () => {
+  it("B2B goes straight away unless chosen, and can wait while B2C goes now", () => {
+    const both = sendScheduleOf({ zatca: { sendSchedule: { mode: "scheduled", times: ["23:00"], b2b: "scheduled" } } }, "zatca");
+    expect([scheduleOfKind(both, "standard").mode, scheduleOfKind(both, "simplified").mode]).toEqual(["scheduled", "scheduled"]);
+    const b2cOnly = sendScheduleOf({ zatca: { sendSchedule: { mode: "scheduled", times: ["23:00"] } } }, "zatca");
+    expect([scheduleOfKind(b2cOnly, "standard").mode, scheduleOfKind(b2cOnly, "simplified").mode]).toEqual(["instant", "scheduled"]);
+    const b2bOnly = sendScheduleOf({ zatca: { sendSchedule: { mode: "instant", times: ["23:00"], b2b: "scheduled" } } }, "zatca");
+    expect(sendAt(scheduleOfKind(b2bOnly, "standard"), RIYADH, at("2026-12-05T06:00:00Z"))?.toISOString()).toBe("2026-12-05T20:00:00.000Z");
+    expect(sendAt(scheduleOfKind(b2bOnly, "simplified"), RIYADH, at("2026-12-05T06:00:00Z"))).toBeNull();
+    // no times: everything straight away; the UAE has no B2B choice
+    expect(sendScheduleOf({ zatca: { sendSchedule: { mode: "instant", times: [], b2b: "scheduled" } } }, "zatca").b2b).toBe("instant");
+    expect(sendScheduleOf({ uae: { sendSchedule: { mode: "scheduled", times: ["23:00"], b2b: "scheduled" } } }, "uae")).toEqual({ mode: "scheduled", times: ["23:00"] });
   });
 });
 

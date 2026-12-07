@@ -92,7 +92,7 @@ export async function zatcaAlerts(businessId: number, settings: unknown, devices
   const [c] = await db.execute<{ rejected: number; overdue: number; b2b: number }>(sql`
     select count(*) filter (where z.status = 'rejected' and z.created_at > now() - interval '30 days')::int as rejected,
            count(*) filter (where z.status in ('pending', 'error') and z.kind = 'simplified' and z.created_at < now() - make_interval(hours => ${OVERDUE_HOURS}) and not ${WAITING_FOR_ITS_TIME})::int as overdue,
-           count(*) filter (where z.kind = 'standard' and z.cleared_xml is null and z.status in ('pending', 'error'))::int as b2b
+           count(*) filter (where z.kind = 'standard' and z.cleared_xml is null and z.status in ('pending', 'error') and not ${WAITING_FOR_ITS_TIME})::int as b2b
       from zatca_documents z where z.business_id = ${businessId}`);
   const [miss] = await db.execute<{ n: number }>(sql`select count(*)::int as n from documents d where ${MISSING_SQL(businessId)}`);
   const bills = (tab: BillTab) => `/settings/zatca?tab=bills&status=${tab}`;
