@@ -76,6 +76,45 @@ export function sellerProblems(b: { name: string; taxNumber1: string | null }, z
   return out;
 }
 
+/**
+ * The company and branch a device signs as (`zatca_units.seller`, like aipos's per-branch ZATCA details): typed when the
+ * device is set up, on its CSR and on every invoice it signs — so two branches can carry their own CR number, legal
+ * name or even VAT number, and nothing changes when Settings › Business changes.
+ */
+export type UnitSeller = { name: string; vatNumber: string; crn: string; industry: string; address: ZatcaShopAddress };
+export function unitSellerOf(v: unknown): UnitSeller | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  const str = (k: string) => (typeof o[k] === "string" ? (o[k] as string).trim() : "");
+  if (!str("name") || !str("vatNumber")) return null;
+  return { name: str("name"), vatNumber: str("vatNumber"), crn: str("crn"), industry: str("industry"), address: shopAddress(o.address) };
+}
+/** What is wrong with a device's details before it can be set up (field → message, for the form). */
+export function unitSellerProblems(v: UnitSeller): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!v.name) out.sellerName = "The legal name the VAT number is registered under";
+  else if (v.name.length > 127) out.sellerName = "At most 127 characters";
+  if (!validSaudiVat(v.vatNumber)) out.vatNumber = "15 digits, starting and ending with 3";
+  if (v.crn && !/^\d{10}$/.test(v.crn)) out.crn = "10 digits";
+  const a = v.address;
+  if (!a.street) out.street = "Street";
+  if (!/^\d{4}$/.test(a.building)) out.building = "4 digits";
+  if (!a.district) out.district = "District";
+  if (!a.city) out.city = "City";
+  if (!/^\d{5}$/.test(a.postalZone)) out.postalZone = "5 digits";
+  if (a.additional && !/^\d{4}$/.test(a.additional)) out.additional = "4 digits";
+  return out;
+}
+/**
+ * The seller of a device's bills: the device's own details when it was set up with them, else (a device set up before
+ * 2026-12-07) the business's name and VAT number with the shop's / business's ZATCA address and CRN.
+ */
+export function sellerOfUnit(own: UnitSeller | null, b: { name: string; taxNumber1: string | null }, z: ZatcaSettings, shopAddr: unknown): UnitSeller {
+  if (own) return own;
+  return { name: b.name, vatNumber: (b.taxNumber1 ?? "").trim(), crn: z.crn, industry: z.industry, address: sellerAddressFor(z, shopAddr) };
+}
+const egsAddress = (a: ZatcaShopAddress) => [a.street, a.building, a.district, a.city, a.postalZone].filter(Boolean).join(", ");
+
 const UNIT_CODE: Record<string, string> = { pcs: "PCE", pc: "PCE", nos: "PCE", kg: "KGM", g: "GRM", gm: "GRM", l: "LTR", ltr: "LTR", ml: "MLT", m: "MTR", cm: "CMT", box: "XBX", pack: "XPK", dozen: "DZN", hr: "HUR", hour: "HUR", day: "DAY" };
 const unitCode = (u: string | null) => UNIT_CODE[(u ?? "").trim().toLowerCase()] ?? "PCE";
 
@@ -139,7 +178,7 @@ async function signedParentOf(tx: Tx, d: { type: string; subType: string | null;
 }
 
 /** The ZATCA invoice of a final sale / sale return (pure read). */
-export async function zatcaInvoiceOf(tx: Tx, businessId: number, documentId: number, chain: { icv: number; pih: string; unitTypes?: string }): Promise<ZatcaInvoice> {
+export async function zatcaInvoiceOf(tx: Tx, businessId: number, documentId: number, chain: { icv: number; pih: string; unitTypes?: string; /** the signing device's own company / branch details */ seller?: UnitSeller | null }): Promise<ZatcaInvoice> {
   const [d] = await tx.select().from(s.documents).where(and(eq(s.documents.id, documentId), eq(s.documents.businessId, businessId)));
   if (!d || !["sale", "sale_return", "advance"].includes(d.type)) throw new AppError("Only sales, sale returns and advance invoices go to ZATCA");
   const [b] = await tx.select({ name: s.businesses.name, taxNumber1: s.businesses.taxNumber1, settings: s.businesses.settings, timeZone: s.businesses.timeZone, currencyCode: s.businesses.currencyCode }).from(s.businesses).where(eq(s.businesses.id, businessId));
@@ -185,7 +224,9 @@ export async function zatcaInvoiceOf(tx: Tx, businessId: number, documentId: num
   }
   // KSA-5 on a credit / debit note is the original supply date (ZATCA data dictionary): the bill's date, not the note's
   const supplyDate = billingRef?.issueDate ?? when.date;
-  const a = sellerAddressFor(z, loc?.zatcaAddress);
+  // the device's own company / branch details (set up with them), else the business and the shop's address
+  const me = sellerOfUnit(chain.seller ?? null, b!, z, loc?.zatcaAddress);
+  const a = me.address;
   // a 4-digit "additional" is the national address's additional number (PlotIdentification); anything else is address line 2
   const plot = /^\d{4}$/.test(a.additional) ? a.additional : undefined;
   const address: ZatcaAddress = { street: a.street, building: a.building, district: a.district, city: a.city, postalZone: a.postalZone, additional: plot ? undefined : a.additional || undefined, plot };
@@ -194,7 +235,7 @@ export async function zatcaInvoiceOf(tx: Tx, businessId: number, documentId: num
     id: d.docNo ?? `D${d.id}`, uuid: crypto.randomUUID(), issueDate: when.date, issueTime: when.time,
     currency: b!.currencyCode || "SAR", icv: chain.icv, pih: chain.pih, billingRef,
     reason: d.type === "sale_return" ? (d.notes || "Return of goods") : debit ? (d.notes || "Price correction") : advanceRefund ? (d.notes || "Advance given back") : null,
-    seller: { name: b!.name, vatNumber: (b!.taxNumber1 ?? "").trim(), crn: z.crn || null, address },
+    seller: { name: me.name, vatNumber: me.vatNumber, crn: me.crn || null, address },
     buyer: c && !c.isDefault ? {
       name: c.name, vatNumber: who.vat, otherId: who.otherId,
       // the customer's national address as saved (the pre-flight check stops a B2B bill without one — docs/36 C2)
@@ -355,7 +396,7 @@ export async function zatcaSignTx(tx: Tx, businessId: number, documentId: number
   try {
     return await (tx as unknown as { transaction: <T>(f: (sp: Tx) => Promise<T>) => Promise<T> }).transaction(async (sp) => {
       const key = keyFromHex(await open(unit.privateKey));
-      const inv = await zatcaInvoiceOf(sp, businessId, documentId, { icv: unit.icv + 1, pih: unit.lastHash ?? FIRST_PIH, unitTypes: unit.invoiceTypes });
+      const inv = await zatcaInvoiceOf(sp, businessId, documentId, { icv: unit.icv + 1, pih: unit.lastHash ?? FIRST_PIH, unitTypes: unit.invoiceTypes, seller: unitSellerOf(unit.seller) });
       const signed = signInvoice(inv, key, unit.certificate!, new Date());
       await sp.insert(s.zatcaDocuments).values({ documentId, businessId, unitId: unit.id, kind: inv.kind, docType: inv.type, uuid: inv.uuid, icv: inv.icv, pih: inv.pih, hash: signed.hash, qr: signed.qr, xml: signed.xml });
       await sp.update(s.zatcaUnits).set({ icv: inv.icv, lastHash: signed.hash, lastError: null, updatedAt: new Date() }).where(eq(s.zatcaUnits.id, unit.id));
@@ -549,6 +590,9 @@ export async function zatcaResignTestBills(businessId: number, userId: number) {
 /** A bill counts as "missing" once a unit that would sign it (its shop's, or the business-wide one) was active. */
 export const MISSING_SQL = (businessId: number) => sql`
   d.business_id = ${businessId} and d.type in ('sale', 'sale_return', 'advance') and d.status = 'final'
+  -- only bills made here: a PC is its own device and signs its own bills; their ZATCA records stay on that PC (not
+  -- synced), so here they would always look unsigned and "Sign missing bills" would sign them a second time
+  and coalesce(d.origin_node, 'W') in (coalesce(sync_node(), 'W'), 'L')
   and coalesce(d.meta->>'moneyOnly', '') <> 'true'  -- old money-only notes (no bill, no VAT) are not tax documents
   and d.created_at >= coalesce((select min(u.created_at) from zatca_units u where u.business_id = ${businessId} and u.status = 'active'
                                    and (u.location_id is null or u.location_id = d.location_id)), 'infinity'::timestamptz)
@@ -560,7 +604,7 @@ export const CERT_WARN_DAYS = 30;
 /** The units in use (one per shop that has its own, plus the business-wide one), the shops, and the latest bills — Settings › ZATCA. */
 export async function zatcaOverview(businessId: number) {
   const db = await getDb();
-  const units = await db.select({ id: s.zatcaUnits.id, locationId: s.zatcaUnits.locationId, shop: s.locations.name, env: s.zatcaUnits.env, status: s.zatcaUnits.status, commonName: s.zatcaUnits.commonName, serialNumber: s.zatcaUnits.serialNumber, orgUnit: s.zatcaUnits.orgUnit, icv: s.zatcaUnits.icv, certExpiresAt: s.zatcaUnits.certExpiresAt, lastError: s.zatcaUnits.lastError, updatedAt: s.zatcaUnits.updatedAt })
+  const units = await db.select({ id: s.zatcaUnits.id, locationId: s.zatcaUnits.locationId, shop: s.locations.name, env: s.zatcaUnits.env, status: s.zatcaUnits.status, commonName: s.zatcaUnits.commonName, serialNumber: s.zatcaUnits.serialNumber, orgUnit: s.zatcaUnits.orgUnit, icv: s.zatcaUnits.icv, certExpiresAt: s.zatcaUnits.certExpiresAt, lastError: s.zatcaUnits.lastError, updatedAt: s.zatcaUnits.updatedAt, seller: s.zatcaUnits.seller })
     .from(s.zatcaUnits).leftJoin(s.locations, eq(s.locations.id, s.zatcaUnits.locationId))
     .where(and(eq(s.zatcaUnits.businessId, businessId), sql`${s.zatcaUnits.status} <> 'retired'`))
     .orderBy(sql`${s.zatcaUnits.locationId} is not null`, s.locations.name, desc(s.zatcaUnits.id));
@@ -572,7 +616,7 @@ export async function zatcaOverview(businessId: number) {
       from zatca_documents z join documents d on d.id = z.document_id left join locations l on l.id = d.location_id join zatca_units u on u.id = z.unit_id
      where z.business_id = ${businessId} order by (z.status in ('rejected', 'error', 'pending')) desc, z.created_at desc limit 30`);
   const [missing] = await db.execute<{ n: number }>(sql`select count(*)::int as n from documents d where ${MISSING_SQL(businessId)}`);
-  return { units, shops: shops.map((l) => ({ id: l.id, name: l.name, code: l.code, address: shopAddress(l.zatcaAddress) })), counts: Object.fromEntries(counts.map((c) => [c.status, c.n])), recent, missing: missing?.n ?? 0 };
+  return { units: units.map((u) => ({ ...u, seller: unitSellerOf(u.seller) })), shops: shops.map((l) => ({ id: l.id, name: l.name, code: l.code, address: shopAddress(l.zatcaAddress) })), counts: Object.fromEntries(counts.map((c) => [c.status, c.n])), recent, missing: missing?.n ?? 0 };
 }
 
 /** Units whose certificate runs out within CERT_WARN_DAYS (or already has): Settings › ZATCA warns (the dashboard reads zatcaAlerts). */
@@ -604,7 +648,8 @@ export async function zatcaRetry(businessId: number) {
   return rows.length;
 }
 
-export type OnboardInput = { env: ZatcaEnv; otp: string; commonName: string; serialNumber: string; orgUnit: string; invoiceTypes: string; /** the shop this unit signs for; null = the whole business */ locationId: number | null };
+export type OnboardInput = { env: ZatcaEnv; otp: string; commonName: string; serialNumber: string; orgUnit: string; invoiceTypes: string; /** the shop this unit signs for; null = the whole business */ locationId: number | null;
+  /** the company and branch this device signs as (Settings › ZATCA › Set up a unit) */ seller: UnitSeller };
 
 /** The compliance samples ZATCA checks before it issues a production CSID: each kind the unit will issue × invoice / credit / debit. */
 export function complianceSamples(base: Omit<ZatcaInvoice, "kind" | "type" | "id" | "uuid" | "icv" | "pih" | "lines" | "billingRef" | "reason" | "buyer" | "deliveryDate">, invoiceTypes: string) {
@@ -630,25 +675,25 @@ export function complianceSamples(base: Omit<ZatcaInvoice, "kind" | "type" | "id
  */
 export async function zatcaOnboard(businessId: number, userId: number, input: OnboardInput) {
   const db = await getDb();
-  const [b] = await db.select({ name: s.businesses.name, taxNumber1: s.businesses.taxNumber1, settings: s.businesses.settings, timeZone: s.businesses.timeZone, currencyCode: s.businesses.currencyCode }).from(s.businesses).where(eq(s.businesses.id, businessId));
-  const z = zatcaSettings(b!.settings);
-  let shop: { zatcaAddress: unknown } | undefined;
+  const [b] = await db.select({ timeZone: s.businesses.timeZone, currencyCode: s.businesses.currencyCode }).from(s.businesses).where(eq(s.businesses.id, businessId));
   if (input.locationId != null) {
-    [shop] = await db.select({ zatcaAddress: s.locations.zatcaAddress }).from(s.locations).where(and(eq(s.locations.id, input.locationId), eq(s.locations.businessId, businessId), isNull(s.locations.deletedAt)));
+    const [shop] = await db.select({ id: s.locations.id }).from(s.locations).where(and(eq(s.locations.id, input.locationId), eq(s.locations.businessId, businessId), isNull(s.locations.deletedAt)));
     if (!shop) throw new AppError("Shop not found", "locationId");
   }
-  const a = sellerAddressFor(z, shop?.zatcaAddress);
-  const problems = sellerProblems(b!, z, a);
-  if (problems.length) throw new AppError(`Fill in first: ${problems.join(", ")}.`);
-  const vat = b!.taxNumber1!.trim();
+  // the company and branch as typed on the device form — kept on the device, used for its CSR and every bill it signs
+  const me: UnitSeller = { name: input.seller.name.trim(), vatNumber: input.seller.vatNumber.trim(), crn: input.seller.crn.trim(), industry: input.seller.industry.trim() || "Retail", address: shopAddress(input.seller.address) };
+  const bad = Object.entries(unitSellerProblems(me));
+  if (bad.length) throw new AppError(`Check the device's details: ${bad.map(([k, m]) => `${k} — ${m}`).join("; ")}`, bad[0]![0]);
+  const a = me.address;
+  const vat = me.vatNumber;
   const key = newPrivateKey();
-  const egs: EgsInfo = { commonName: input.commonName, serialNumber: input.serialNumber, orgUnit: input.orgUnit, org: b!.name, vatNumber: vat, invoiceTypes: input.invoiceTypes, address: [a.street, a.building, a.district, a.city, a.postalZone].filter(Boolean).join(", "), industry: z.industry || "Retail" };
+  const egs: EgsInfo = { commonName: input.commonName, serialNumber: input.serialNumber, orgUnit: input.orgUnit, org: me.name, vatNumber: vat, invoiceTypes: input.invoiceTypes, address: egsAddress(a), industry: me.industry };
   const csr = buildCsr(key, egs, input.env);
   const compliance = await complianceCsid(input.env, csr.forApi, input.otp.trim());
   if ("error" in compliance) throw new AppError(compliance.error, "otp");
   const cert = readCertificate(compliance.token);
   const now = fmt(new Date(), b!.timeZone || "Asia/Riyadh");
-  const base = { issueDate: now.date, issueTime: now.time, currency: b!.currencyCode || "SAR", seller: { name: b!.name, vatNumber: vat, crn: z.crn || null, address: { street: a.street, building: a.building, district: a.district, city: a.city, postalZone: a.postalZone } }, paymentCode: "10" };
+  const base = { issueDate: now.date, issueTime: now.time, currency: b!.currencyCode || "SAR", seller: { name: me.name, vatNumber: vat, crn: me.crn || null, address: { street: a.street, building: a.building, district: a.district, city: a.city, postalZone: a.postalZone } }, paymentCode: "10" };
   let pih = FIRST_PIH; let icv = 0; const failures: string[] = [];
   for (const sample of complianceSamples(base, input.invoiceTypes)) {
     const signed = signInvoice({ ...sample, icv: ++icv, pih }, key, cert.base64, new Date());
@@ -663,12 +708,12 @@ export async function zatcaOnboard(businessId: number, userId: number, input: On
   await db.transaction(async (tx) => {
     await retireUnitsTx(tx as unknown as Tx, businessId, input.locationId);
     await tx.insert(s.zatcaUnits).values({
-      businessId, locationId: input.locationId, env: input.env, commonName: input.commonName, serialNumber: input.serialNumber, orgUnit: input.orgUnit, invoiceTypes: input.invoiceTypes,
+      businessId, locationId: input.locationId, env: input.env, commonName: input.commonName, serialNumber: input.serialNumber, orgUnit: input.orgUnit, invoiceTypes: input.invoiceTypes, seller: me,
       privateKey: await seal(keyToHex(key)), csr: csr.pem, complianceRequestId: compliance.requestId ?? null, complianceToken: compliance.token, complianceSecret: await seal(compliance.secret),
       productionToken: production.token, productionSecret: await seal(production.secret), certificate: pcert.base64, certExpiresAt: pcert.notAfter,
       status: "active", icv: 0, lastHash: FIRST_PIH,
     });
-    await logEvent(tx, { businessId, userId, entity: "zatca", entityId: businessId, action: "onboarded", changes: { env: input.env, commonName: input.commonName, locationId: input.locationId, certExpiresAt: pcert.notAfter } });
+    await logEvent(tx, { businessId, userId, entity: "zatca", entityId: businessId, action: "onboarded", changes: { env: input.env, commonName: input.commonName, locationId: input.locationId, certExpiresAt: pcert.notAfter, seller: { name: me.name, vatNumber: me.vatNumber, crn: me.crn } } });
   });
   return { env: input.env, certExpiresAt: pcert.notAfter };
 }
@@ -687,12 +732,14 @@ export async function zatcaRenew(businessId: number, userId: number, input: { un
   const z = zatcaSettings(b!.settings);
   let shop: { zatcaAddress: unknown } | undefined;
   if (u.locationId != null) [shop] = await db.select({ zatcaAddress: s.locations.zatcaAddress }).from(s.locations).where(eq(s.locations.id, u.locationId));
-  const a = sellerAddressFor(z, shop?.zatcaAddress);
-  const problems = sellerProblems(b!, z, a);
-  if (problems.length) throw new AppError(`Fill in first: ${problems.join(", ")}.`);
+  // the device renews as the company it was set up as (its own details), else — an older device — as the business
+  const own = unitSellerOf(u.seller);
+  const me = sellerOfUnit(own, b!, z, shop?.zatcaAddress);
+  if (!own) { const problems = sellerProblems(b!, z, me.address); if (problems.length) throw new AppError(`Fill in first: ${problems.join(", ")}.`); }
+  const a = me.address;
   const key = newPrivateKey();
-  const egs: EgsInfo = { commonName: u.commonName, serialNumber: u.serialNumber, orgUnit: u.orgUnit, org: b!.name, vatNumber: b!.taxNumber1!.trim(), invoiceTypes: u.invoiceTypes,
-    address: [a.street, a.building, a.district, a.city, a.postalZone].filter(Boolean).join(", "), industry: z.industry || "Retail" };
+  const egs: EgsInfo = { commonName: u.commonName, serialNumber: u.serialNumber, orgUnit: u.orgUnit, org: me.name, vatNumber: me.vatNumber, invoiceTypes: u.invoiceTypes,
+    address: egsAddress(a), industry: me.industry || "Retail" };
   const env = u.env as ZatcaEnv;
   const csr = buildCsr(key, egs, env);
   const otp = input.otp.trim();

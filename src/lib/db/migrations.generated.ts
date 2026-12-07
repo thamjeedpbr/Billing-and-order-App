@@ -1746,6 +1746,14 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "CREATE INDEX \"loyalty_entries_source_idx\" ON \"loyalty_entries\" USING btree (\"business_id\",\"source_type\",\"source_id\");",
    "CREATE INDEX \"loyalty_rules_business_idx\" ON \"loyalty_rules\" USING btree (\"business_id\",\"is_active\");"
   ]
+ },
+ {
+  "tag": "0092_zatca_unit_seller",
+  "when": 1796658900073,
+  "hash": "528b814e1b35acb93a3d9eda52820535ddd3d5288990adf075a3746a0e458879",
+  "statements": [
+   "ALTER TABLE \"zatca_units\" ADD COLUMN \"seller\" jsonb;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

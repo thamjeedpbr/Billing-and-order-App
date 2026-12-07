@@ -332,6 +332,7 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Each shop can have its own ZATCA unit (certificate, invoice counter, hash chain) and its own national address; a shop without a unit signs on the business-wide one. Migration `0061_zatca_per_branch` (`zatca_units.location_id`, `locations.zatca_address`).
 - Settings › ZATCA: set up for the whole business or a shop, one row per unit with certificate expiry, shop addresses, the shop on each submitted bill. Certificate warning 30 days ahead there and on the dashboard. The A4 bill prints the address the signed invoice carries.
 - Tests: `tests/zatca-branches.test.ts`; `pnpm zatca:sandbox` now also sets up a second branch unit and reports a bill on it — accepted by ZATCA's developer sandbox. Not yet tried in a browser or on the simulation portal.
+- 2026-12-07: each ZATCA device carries its own company and branch details (legal name, VAT, CRN, industry, national address), typed on the device setup form and used for its CSR and every invoice it signs (migration 0092, `zatca_units.seller`). The website no longer counts or signs bills made on a PC (`origin_node`). Tests: `tests/zatca-branches.test.ts`. Not yet tried against the simulation portal.
 
 ## WhatsApp module W1, 2026-11-28 — docs/31 §B9
 
