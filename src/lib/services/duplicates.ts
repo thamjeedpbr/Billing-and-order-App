@@ -93,12 +93,12 @@ export async function oversold(tx: Tx, businessId: number) {
 // ---------- merging ----------
 
 /** Synced tables (and their column) that point at `target` — foreign keys plus the references without one. */
-async function refsTo(tx: Tx, target: string): Promise<Array<{ table: string; col: string }>> {
+async function refsTo(tx: Tx, target: string, all = false): Promise<Array<{ table: string; col: string }>> {
   const fks = await tx.execute<{ t: string; c: string }>(sql`
     select cl.relname as t, a.attname as c from pg_constraint k join pg_class cl on cl.oid = k.conrelid join pg_class rc on rc.oid = k.confrelid
     join pg_attribute a on a.attrelid = k.conrelid and a.attnum = k.conkey[1]
     where k.contype = 'f' and array_length(k.conkey, 1) = 1 and rc.relname = ${target}
-      and exists (select 1 from pg_trigger g where g.tgrelid = k.conrelid and g.tgname = 'sync_capture')`);
+      and (${all} or exists (select 1 from pg_trigger g where g.tgrelid = k.conrelid and g.tgname = 'sync_capture'))`);
   const out = fks.map((f) => ({ table: f.t, col: f.c }));
   for (const [t, cols] of Object.entries(EXTRA_REFS)) for (const [c, ref] of Object.entries(cols)) if (ref === target && !out.some((o) => o.table === t && o.col === c)) out.push({ table: t, col: c });
   return out;
@@ -114,9 +114,10 @@ async function repoint(tx: Tx, table: string, col: string, from: number, to: num
   try {
     await tx.transaction((sp) => sp.execute(sql.raw(`update ${qi(table)} set ${qi(col)} = ${Math.trunc(to)} where ${qi(col)} = ${Math.trunc(from)}`)));
   } catch {
-    const rows = await tx.execute<{ uid: string }>(sql.raw(`select uid::text as uid from ${qi(table)} where ${qi(col)} = ${Math.trunc(from)}`));
+    // row by row (by its physical row id: local-only tables have no uid)
+    const rows = await tx.execute<{ r: string }>(sql.raw(`select ctid::text as r from ${qi(table)} where ${qi(col)} = ${Math.trunc(from)}`));
     for (const r of rows) {
-      try { await tx.transaction((sp) => sp.execute(sql`update ${sql.raw(qi(table))} set ${sql.raw(qi(col))} = ${to} where uid = ${r.uid}::uuid`)); }
+      try { await tx.transaction((sp) => sp.execute(sql`update ${sql.raw(qi(table))} set ${sql.raw(qi(col))} = ${to} where ctid = ${r.r}::tid`)); }
       catch { /* keeps pointing at the merged record */ }
     }
   }
@@ -133,7 +134,7 @@ type Var = { id: number; name: string; own: boolean };
  * stock sold below zero moves as such), prices / recipes / racks / … are re-pointed, and the merged product is
  * soft-deleted. Bills and stock history keep pointing at it (its name still prints on old bills).
  */
-export async function mergeProductsTx(tx: Tx, c: Ctx, intoId: number, fromId: number) {
+export async function mergeProductsTx(tx: Tx, c: Ctx, intoId: number, fromId: number, opts: { purge?: boolean } = {}) {
   if (intoId === fromId) throw new AppError("Pick two different products");
   const ps = await tx.execute<{ id: number; name: string; manage_stock: boolean }>(sql`
     select id, name, manage_stock from products where id in (${intoId}, ${fromId}) and business_id = ${c.businessId} and deleted_at is null for update`);
@@ -150,6 +151,9 @@ export async function mergeProductsTx(tx: Tx, c: Ctx, intoId: number, fromId: nu
     pairs.push([b, a]);
   }
 
+  // "merge and delete" only for a product with no stock history: the stock ledger is append-only (docs/03 §6), so a
+  // product with movements can't lose them — that one is merged and hidden, as without purge
+  const purge = !!opts.purge && !(await tx.execute(sql`select 1 from stock_movements where product_id = ${fromId} limit 1`)).length;
   const at = new Date();
   if (from.manage_stock) {
     const docs = new Map<number, { id: number; n: number }>();
@@ -211,10 +215,43 @@ export async function mergeProductsTx(tx: Tx, c: Ctx, intoId: number, fromId: nu
   const varRefs = (await refsTo(tx, "variations")).filter((r) => !PRODUCT_HISTORY.has(r.table));
   for (const [b, a] of pairs) for (const r of varRefs) await repoint(tx, r.table, r.col, b.id, a.id);
 
+  if (purge) {
+    await purgeMerged(tx, fromId, intoId, pairs);
+    await logEvent(tx, { businessId: c.businessId, userId: c.userId, entity: "product", entityId: fromId, action: "merged_deleted", changes: { into: intoId, intoName: into.name, name: from.name } });
+    return { intoId, deleted: true };
+  }
   await tx.execute(sql`update variations set deleted_at = now(), is_active = false where product_id = ${fromId} and deleted_at is null`);
   await tx.execute(sql`update products set deleted_at = now(), is_active = false, updated_at = now() where id = ${fromId}`);
   await logEvent(tx, { businessId: c.businessId, userId: c.userId, entity: "product", entityId: fromId, action: "merged", changes: { into: intoId, intoName: into.name, name: from.name } });
-  return { intoId };
+  return { intoId, deleted: false };
+}
+
+/**
+ * "Merge and delete" (a product with no stock history): after the merge above, the history too (bill lines, batches,
+ * kitchen lines) moves to the kept product, so its bills and stock card show everything, and then the merged product and its
+ * variations are deleted for good. What still names them only because the kept one already has its own (a price for
+ * that price group, a stock row at that location — moved above, now zero) goes with them. Deletes sync like any row.
+ */
+async function purgeMerged(tx: Tx, fromId: number, intoId: number, pairs: Array<[Var, Var]>) {
+  const history = (r: { table: string }) => PRODUCT_HISTORY.has(r.table) && r.table !== "audit_logs" && r.table !== "variations";
+  // every reference, synced or local-only (stock levels, batches): a row left naming the product would block the delete
+  const pRefs = (await refsTo(tx, "products", true)).filter((r) => r.table !== "products");
+  const vRefs = (await refsTo(tx, "variations", true)).filter((r) => r.table !== "audit_logs");
+  for (const r of pRefs.filter(history)) await repoint(tx, r.table, r.col, fromId, intoId);
+  for (const [b, a] of pairs) for (const r of vRefs.filter(history)) await repoint(tx, r.table, r.col, b.id, a.id);
+  const fromVars = (await tx.execute<{ id: number }>(sql`select id from variations where product_id = ${fromId}`)).map((v) => Math.trunc(Number(v.id)));
+  // the rest moves too; what can't (unique clash: the kept one has its own price / stock row …) is deleted — never
+  // history: a history row that couldn't move makes the final delete fail, and the whole merge rolls back
+  for (const r of pRefs.filter((x) => !history(x) && x.table !== "variations")) {
+    await repoint(tx, r.table, r.col, fromId, intoId);
+    await tx.execute(sql.raw(`delete from ${qi(r.table)} where ${qi(r.col)} = ${Math.trunc(fromId)}`));
+  }
+  for (const r of vRefs.filter((x) => !history(x) && x.table !== "variations")) {
+    for (const [b, a] of pairs) await repoint(tx, r.table, r.col, b.id, a.id);
+    if (fromVars.length) await tx.execute(sql.raw(`delete from ${qi(r.table)} where ${qi(r.col)} in (${fromVars.join(",")})`));
+  }
+  await tx.execute(sql`delete from variations where product_id = ${fromId}`);
+  await tx.execute(sql`delete from products where id = ${fromId}`);
 }
 
 /**
