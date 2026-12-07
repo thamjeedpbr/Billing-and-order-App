@@ -13,6 +13,7 @@ import { sellerAddressFor, sellerProblems, zatcaOverview, zatcaSettings, zatcaTe
 import { billRowView, BILL_TABS, cleanBillFilter, listZatcaBills, zatcaBillDetail, zatcaAlerts, zatcaBillCounts, zatcaDevices, zatcaProblems, zatcaStats, type BillFilter, type BillTab } from "@/lib/services/zatca-monitor";
 import { ZatcaSettingsForm } from "./ZatcaSettingsForm";
 import { ZatcaMonitor } from "./ZatcaMonitor";
+import { ZatcaGuide } from "./ZatcaGuide";
 import { ResignButton, SendNowButton, StatusPill, ZatcaBills } from "./ZatcaBills";
 import { zatcaBillsPage } from "./actions";
 import { ArchiveButton } from "./ArchiveDialog";
@@ -20,9 +21,9 @@ import { SendScheduleCard } from "@/components/einv/SendScheduleCard";
 import { sendScheduleOf } from "@/lib/einv/send-schedule";
 import { zatcaDeadline, zatcaDeviceLinks, zatcaQueueHealth, zatcaTrend } from "@/lib/services/zatca-watch";
 
-const TABS = ["monitor", "bills", "devices", "seller"] as const;
+const TABS = ["monitor", "bills", "devices", "seller", "guide"] as const;
 type Tab = (typeof TABS)[number];
-const TAB_LABEL: Record<Tab, string> = { monitor: "Monitor", bills: "Bills", devices: "Devices & setup", seller: "Seller details" };
+const TAB_LABEL: Record<Tab, string> = { monitor: "Monitor", bills: "Bills", devices: "Devices & setup", seller: "Seller details", guide: "Guide" };
 const BILL_LABEL: Record<BillTab, string> = { all: "All", waiting: "Waiting", accepted: "Accepted", warning: "Warnings", rejected: "Rejected", b2b_waiting: "B2B not cleared", not_signed: "Not signed" };
 const PERIODS = ["today", "yesterday", "week", "this_month", "month", "all"] as const;
 const iso = (d: Date | string | null) => (d == null ? null : new Date(d).toISOString());
@@ -41,6 +42,7 @@ export default async function ZatcaSettingsPage({ searchParams }: { searchParams
       {tab === "monitor" && <MonitorTab session={session} sp={sp} />}
       {tab === "bills" && <BillsTab session={session} sp={sp} />}
       {(tab === "devices" || tab === "seller") && <SetupTab session={session} section={tab} />}
+      {tab === "guide" && <GuideTab session={session} />}
     </div>
   );
 }
@@ -192,4 +194,12 @@ async function SetupTab({ session, section }: { session: Session; section: "devi
     <ZatcaSettingsForm section={section} settings={z} aside={<SendScheduleCard kind="zatca" schedule={sendScheduleOf(b.settings, "zatca")} />} problemsFor={problemsFor} vatNumber={b.taxNumber1 ?? ""} currency={b.currencyCode || "SAR"}
       overview={{ units: view.units.map((u) => ({ ...u, certExpiresAt: iso(u.certExpiresAt) })), shops: view.shops, testSigned }} />
   );
+}
+
+async function GuideTab({ session }: { session: Session }) {
+  const b = session.business!;
+  const z = zatcaSettings(b.settings);
+  const view = await zatcaOverview(b.id);
+  return <ZatcaGuide sellerMissing={sellerProblems({ name: b.name, taxNumber1: b.taxNumber1 ?? null }, z)} phase2={!!z.phase2}
+    units={view.units.map((u) => ({ env: u.env, status: u.status, shop: u.shop, commonName: u.commonName }))} />;
 }

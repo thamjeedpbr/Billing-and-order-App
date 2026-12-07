@@ -297,6 +297,18 @@ describe("report redaction and the kitchen token", () => {
   });
 });
 
+describe("ZATCA status (Saudi Arabia only)", () => {
+  it("is offered only to a Saudi business, read only, behind zatca.view", () => {
+    const z = CATALOG.filter((e) => e.name.startsWith("zatca."));
+    expect(z.map((e) => e.name).sort()).toEqual(["zatca.bill", "zatca.bills", "zatca.status"]);
+    for (const e of z) {
+      expect(e.kind).toBe("read");
+      expect(e.permission).toEqual(["zatca.view"]);
+      expect(gate(fakeSession(["zatca.view"]), "read", e)).toMatch(/only for businesses in Saudi Arabia/);
+    }
+  });
+});
+
 describe("tool annotations", () => {
   it("every tool states its three hints and an object schema; each action is its own tool, changes destructive", async () => {
     const { buildServer } = await import("../src/lib/mcp/tools");
@@ -312,7 +324,7 @@ describe("tool annotations", () => {
         for (const k of ["readOnlyHint", "destructiveHint", "openWorldHint"] as const) expect(typeof t.annotations?.[k], `${t.name}.${k}`).toBe("boolean");
       }
       expect(names).not.toContain("call_action");
-      const allowed = CATALOG.filter((e) => !isForbiddenEntry(e) && (access === "write" || e.kind === "read"));
+      const allowed = CATALOG.filter((e) => !isForbiddenEntry(e) && !gate(s, access, e));
       for (const e of allowed) {
         const t = tools.find((x) => x.name === e.name.replace(/\./g, "_"));
         expect(t, e.name).toBeDefined();

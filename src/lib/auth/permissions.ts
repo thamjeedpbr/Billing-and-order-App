@@ -121,6 +121,8 @@ export const PERMISSIONS: PermissionDef[] = [
   ...def("settings", ["business", "locations", "taxes", "numbering", "templates", "messages", "custom_fields", "modules", "labels", "payment_methods", "notifications", "whatsapp_api", ["backup", { dangerous: true, label: "Backups: download a copy of all the business's data; how long copies are kept" }], "import_export", "jobs.view", "jobs.retry", "audit_log.view", "approval_rules", "devices", "conflicts", ["storage", { dangerous: true, label: "Connect the business's own file storage (S3, R2…)" }],
     ["print_templates", { label: "Print templates: see them and choose which prints each document" }], ["print_templates.edit", { label: "Print templates: customise, save versions, reset" }],
     ["shop_pc", { label: "Shop PC: its health, the devices on its Wi-Fi (approve, turn off, turn back on) and network checks" }]]),
+  // Saudi Arabia: see ZATCA e-invoicing status (devices, what ZATCA said about each bill) — read only, for the API / AI assistant
+  ...def("zatca", [["view", { label: "ZATCA: see devices and each bill's ZATCA status (Saudi Arabia)" }]]),
   ...def("user", ["view", "create", "update", ["delete", { dangerous: true }], "deactivate", ["sign_out", { label: "Sign users out of every device" }], "reset_password", "assign_roles", "assign_locations", "assign_price_groups", "set_overrides", "set_commission", ["impersonate", { dangerous: true }]]),
   ...def("role", ["view", "create", "update", ["delete", { dangerous: true }], "clone"]),
 ];
@@ -147,10 +149,12 @@ export const PERMISSION_GRANTS_ON_ADD: Record<string, { from: string; exceptRole
   "purchase.attach_bill": { from: "purchase.create", exceptRoles: [] },
   // 2026-11-29 (docs/32 H4): My HR shows only the person's own data — every existing role gets it ("*" = every role)
   "hrm.self": { from: "*", exceptRoles: [] },
+  // 2026-12-07: whoever could open Settings › ZATCA can read its status through the API / an AI assistant
+  "zatca.view": { from: "settings.business", exceptRoles: [] },
 };
 
 /** Module gate: a permission is effective only when its module is enabled for the business. Core modules are always on. */
-export const CORE_MODULES = new Set(["dashboard", "location", "contact", "product", "serial", "pricing", "purchase", "sale", "sales_order", "pos", "cash_register", "payment", "account", "stock", "expense", "report", "settings", "user", "role"]);
+export const CORE_MODULES = new Set(["dashboard", "location", "contact", "product", "serial", "pricing", "purchase", "sale", "sales_order", "pos", "cash_register", "payment", "account", "stock", "expense", "report", "settings", "user", "role", "zatca"]);
 /** The optional modules live in one registry (lib/modules/registry.ts); re-exported here for existing imports. */
 export { OPTIONAL_MODULES } from "@/lib/modules/registry";
 
