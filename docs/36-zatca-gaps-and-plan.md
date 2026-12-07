@@ -26,6 +26,8 @@ So what is built is correct. The gaps below are features ZATCA defines that the 
 | C6 | **Non-SAR bills**: the SAR TaxTotal repeats the foreign amount. | BR-KSA-68: tax total in SAR at the exchange rate. | Wrong for USD / AED bills | Exchange rate on the bill → SAR TaxTotal converted. |
 | C7 | **Payment means** is always 10 (cash). | BT-81 should say how it was paid (10 cash, 48 card, 30 / 42 transfer, 1 other / credit). | Always cash | Map from the bill's payment methods. |
 | C8 | **Education / healthcare to citizens** (VATEX-SA-EDU / HEA) need the buyer's national ID. | BR-KSA-49. | Not checked | Ask for the national ID when such a line is billed. |
+| C10 | **A note's B2B / B2C kind came from the customer's record at the time of the note**, so a note against a B2B bill became B2C if the VAT number was removed since (and the other way round). | E-Invoicing Detailed Guideline §4.3: "The type of credit/debit note follows the type of invoice that they are issued against"; the buyer is the bill's. | ✅ Fixed 2026-12-07 | A credit note (return, price-only), debit note or advance refund takes the kind, export flag and buyer VAT / other ID from its bill's signed XML (`lib/zatca/parent.ts`); the customer's record decides only when ZATCA never had the bill. A device that can't issue the bill's kind refuses the note before it is saved. |
+| C11 | **KSA-5 (supply date) on a standard note was the note's date.** | Data dictionary: on a credit / debit note KSA-5 "acts as the original supply date". | ✅ Fixed 2026-12-07 | A standard note's ActualDeliveryDate is its bill's date. |
 
 ## 3. Gaps — document types ZATCA has and the app can't issue
 
