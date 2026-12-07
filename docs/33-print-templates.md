@@ -51,6 +51,7 @@ Already in place and kept: `lib/zatca/qr.ts` (Phase 1 TLV), `services/zatca.ts` 
 | `t80.standard` | Standard 80 mm (also 58 mm) | 80 / 58 mm | every thermal print |
 | `t80.saudi` | Saudi 80 mm · bilingual | 80 mm | simplified invoice / credit note: standard header (logo, Arabic + English name, national address on one line), VAT and CR no. as EN · number · AR rows, heading in a black band, bill details as rows (cashier; customer, with a phone row only when the bill has one), bilingual item table, total excl. VAT + VAT 15% + boxed total incl. VAT, large QR with its caption, bilingual thank-you (2026-12-05) |
 | `t80.india` | India GST 80 mm | 80 mm | HSN per line, CGST/SGST summary, UPI QR, "Bill of supply" switch |
+| `t80.market-india` / `-saudi` / `-uae` | Supermarket 80 mm (IN / SA / AE) | 80 / 58 mm | Numbered lines (code · qty unit × MRP · tax % · amount, HSN), net / discount / round off, big total + words, payments side by side, tax table by rate, served by · items · qty, terms. Price name from Labels › Rate (MRP by default; JRP, Price…). Added 2026-12-07 (docs/34) |
 | `t80.kitchen` | Kitchen 80 mm | 80 mm | KOT (today's `renderKot`, restyled) |
 
 **Every template uses the same six blocks:** header · title · details strip · parties · items · footer (words, notes, totals, **QR**, signature). The QR spot is fixed: bottom-left on A4, bottom-centre on thermal. Its kind is set per document: ZATCA on Saudi tax documents, IRN or UPI in India, a tracking link on repair documents, none on others.

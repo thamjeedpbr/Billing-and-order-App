@@ -26,6 +26,7 @@ export function sampleDoc(tax: TaxWords, locale: PrintLocale, seller: { name: st
     totals: { itemCount: 2, qty: "3", subtotal: t(grand), discount: "0.00", discountLabel: "Discount", lineTaxable: "1450.00", lineTax: t(tax1 + tax2), lineDisc: "50.00", lineAmount: t(grand), afterDiscount: false, taxableCharged: "1450.00", taxCharged: t(tax1 + tax2), marginTotal: "0.00", shipping: "0.00", otherCharges: [], roundOff: "0.00", grand: t(grand), paid: t(grand), due: "0.00", gst: india ? { cgst: t((tax1 + tax2) / 2), sgst: t((tax1 + tax2) / 2), igst: "0.00" } : null },
     taxSummary: rate ? (india ? [{ component: "CGST", rate: rate / 2, amount: t((tax1 + tax2) / 2) }, { component: "SGST", rate: rate / 2, amount: t((tax1 + tax2) / 2) }] : [{ component: tax.tax, rate, amount: t(tax1 + tax2) }]) : [],
     hsnSummary: india ? [{ hsn: "8517", rate, taxable: "1000.00", tax: t(tax1), ...split(tax1) } as PrintDoc["hsnSummary"][number], { hsn: "8473", rate, taxable: "450.00", tax: t(tax2), ...split(tax2) } as PrintDoc["hsnSummary"][number]] : [],
+    rateSummary: [{ rate, taxable: "1450.00", tax: t(tax1 + tax2), ...split(tax1 + tax2) }],
     payments: [{ date: new Date().toISOString(), method: "Cash", amount: t(grand) }],
     words: "Sample amount in words", wordsAr: tax.zatca || tax.country === "AE" ? "فقط مبلغ تجريبي لا غير" : null,
     notes: null, repairNote: null, marginNote: null, irn: null,

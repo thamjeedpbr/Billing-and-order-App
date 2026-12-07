@@ -71,4 +71,6 @@ does not need to be in the design as fixed text — it comes from the template s
 
 | Key | Paper | Country | Added | Notes |
 |---|---|---|---|---|
-| — | | | | |
+| `t80.market-india` | thermal | IN | 2026-12-07 | Supermarket receipt (from a Kerala hypermarket bill); GST table by rate from `PrintDoc.rateSummary`; price column named by Labels › Rate, "MRP" by default |
+| `t80.market-saudi` | thermal | SA | 2026-12-07 | Same layout, bilingual, VAT / CR no., ZATCA QR locked on |
+| `t80.market-uae` | thermal | AE | 2026-12-07 | Same layout, bilingual, TRN locked on |

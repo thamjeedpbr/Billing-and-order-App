@@ -146,6 +146,8 @@ export type PrintDoc = {
   taxSummary: Array<{ component: string; rate: number; amount: string }>;
   /** India: per HSN and rate */
   hsnSummary: Array<{ hsn: string; rate: number; taxable: string; tax: string } & GstSplit>;
+  /** taxable value and tax per rate, 0% included, after a bill discount (the supermarket receipt's tax table); India adds the GST split */
+  rateSummary?: Array<{ rate: number; taxable: string; tax: string } & Partial<GstSplit>>;
   payments: Array<{ date: string; method: string; reference?: string | null; amount: string }>;
   words: string;
   /** Arabic tafqit — Arabic-speaking countries */

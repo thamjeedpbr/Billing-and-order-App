@@ -140,6 +140,25 @@ describe("country templates", () => {
     const h = html(createElement(TEMPLATES["a4.india"].Component, { doc: doc(IN, { flags: { showHsn: false, showDisc: false, showTax: false } }), s: settingsOf("a4.india") }));
     expect(h).toContain("Bill of Supply");
   });
+  it("t80.market: numbered lines, MRP (or the shop's own price name), GST / VAT table by rate, payments side by side", () => {
+    const lines = [
+      { id: 1, name: "Onion", sku: "585124", hsn: "07031010", qty: "1.18", unit: "kgs", rateExc: "46.00", discExc: "0.00", taxable: "54.05", taxRate: 0, tax: "0.00", amount: "54.05", rateInc: "46.00", margin: false },
+      { id: 2, name: "Detergent 4kg", sku: "715361", hsn: "34025000", qty: "1", unit: "pcs", rateExc: "296.61", discExc: "0.00", taxable: "296.61", taxRate: 18, tax: "53.39", amount: "350.00", rateInc: "350.00", margin: false },
+    ];
+    const rateSummary = [{ rate: 0, taxable: "54.05", tax: "0.00", cgst: "0.00", sgst: "0.00", igst: "0.00" }, { rate: 18, taxable: "296.61", tax: "53.39", cgst: "26.70", sgst: "26.69", igst: "0.00" }];
+    const d = doc(IN, { kind: "pos_bill", lines, rateSummary, payments: [{ date: "2026-12-01T05:12:00Z", method: "Card", amount: "404.05" }] });
+    const ind = html(createElement(TEMPLATES["t80.market-india"].Component, { doc: d, s: settingsOf("t80.market-india") }));
+    for (const t of ["TAX INVOICE", "Inv No", "Onion", "585124", "KGS", "× 46.00", "HSN: 07031010", "Qty × MRP", "GST%", "CGST", "SGST", "26.70", "Invoice Total", "Rupees One Lakh", "Card", "Served by", "Total Items"]) expect(ind).toContain(t);
+    expect(ind).not.toContain("الرقم الضريبي");
+    // the shop renames the price: JRP
+    const jrp = html(createElement(TEMPLATES["t80.market-india"].Component, { doc: d, s: resolveSettings(TEMPLATES["t80.market-india"].defaults, { labels: { rate: "JRP" } }, TEMPLATES["t80.market-india"].locks) }));
+    expect(jrp).toContain("Qty × JRP");
+    expect(jrp).not.toContain("MRP");
+    const sa = html(createElement(TEMPLATES["t80.market-saudi"].Component, { doc: doc(SA, { kind: "pos_bill", saudiKind: "simplified", rateSummary: [{ rate: 15, taxable: "100000.00", tax: "15000.00" }] }), s: settingsOf("t80.market-saudi") }));
+    for (const t of ["SIMPLIFIED TAX INVOICE", "فاتورة ضريبية مبسطة", "VAT%", "Total VAT", "data-qr", "الإجمالي شامل الضريبة"]) expect(sa).toContain(t);
+    expect(sa).not.toContain("CGST");
+  });
+
   it("t80.saudi: boxed bilingual with the QR; t80.india: GSTIN and CGST / SGST", () => {
     const sa = html(createElement(TEMPLATES["t80.saudi"].Component, { doc: doc(SA, { kind: "pos_bill", saudiKind: "simplified" }), s: settingsOf("t80.saudi") }));
     for (const t of ["Simplified Tax Invoice", "فاتورة ضريبية مبسطة", "الرقم الضريبي", "data-qr", "Total excl. VAT", "VAT 15%", "Total incl. VAT", "Cashier", "Asha", "Thank you for your visit"]) expect(sa).toContain(t);
