@@ -185,7 +185,7 @@ export const zatcaChainCheckAction = action({
   run: async ({ unitId }, session) => { saudiOnly(session); return zatcaChainCheck(session.business!.id, unitId); },
 });
 
-/** When B2C bills go to ZATCA: straight away, or at set times (docs/36 §7). B2B is always sent straight away. */
+/** When bills go to ZATCA: B2C and B2B each straight away or at the set times (docs/36 §7). */
 export const saveZatcaScheduleAction = action({
   schema: sendScheduleInput, permission: "settings.business",
   run: async (input, session) => {

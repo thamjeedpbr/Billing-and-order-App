@@ -10,11 +10,12 @@ import { validSaudiVat } from "@/lib/zatca/qr";
 import { FIRST_PIH, VATEX, type VatCat, type ZatcaInvoice, type ZatcaLine, type ZatcaAddress } from "@/lib/zatca/ubl";
 import { qrOfXml, signInvoice } from "@/lib/zatca/sign";
 import { fitBill } from "@/lib/zatca/fit";
+import { noteWho, signedFacts } from "@/lib/zatca/parent";
 import { buildCsr, keyFromHex, keyToHex, newPrivateKey, readCertificate, type EgsInfo, type ZatcaEnv } from "@/lib/zatca/csr";
 import { CLEARANCE_OFF, clearInvoice, complianceCheck, complianceCsid, productionCsid, renewProductionCsid, reportInvoice, type Csid, type FatooraResult } from "@/lib/zatca/api";
 import { logEvent } from "@/lib/db/log";
 import { PREFLIGHT_PREFIX } from "@/lib/zatca/preflight-text";
-import { sendAt, sendScheduleOf } from "@/lib/einv/send-schedule";
+import { scheduleOfKind, sendAt, sendScheduleOf } from "@/lib/einv/send-schedule";
 import type { Tx } from "./stock";
 
 /**
@@ -129,6 +130,14 @@ const fmt = (d: Date, tz: string) => {
   return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}:${p.second}` };
 };
 
+/** What the bill a note corrects was signed as (credit / debit notes, advance refunds); null for a bill, or a bill ZATCA never had. */
+async function signedParentOf(tx: Tx, d: { type: string; subType: string | null; parentId: number | null }) {
+  const note = d.type === "sale_return" || (d.type === "sale" && d.subType === "debit") || (d.type === "advance" && d.subType === "refund");
+  if (!note || !d.parentId) return null;
+  const [p] = await tx.select({ xml: s.zatcaDocuments.xml }).from(s.zatcaDocuments).where(eq(s.zatcaDocuments.documentId, d.parentId));
+  return signedFacts(p?.xml);
+}
+
 /** The ZATCA invoice of a final sale / sale return (pure read). */
 export async function zatcaInvoiceOf(tx: Tx, businessId: number, documentId: number, chain: { icv: number; pih: string; unitTypes?: string }): Promise<ZatcaInvoice> {
   const [d] = await tx.select().from(s.documents).where(and(eq(s.documents.id, documentId), eq(s.documents.businessId, businessId)));
@@ -137,8 +146,10 @@ export async function zatcaInvoiceOf(tx: Tx, businessId: number, documentId: num
   const z = zatcaSettings(b!.settings);
   const [loc] = d.locationId ? await tx.select({ zatcaAddress: s.locations.zatcaAddress }).from(s.locations).where(eq(s.locations.id, d.locationId)) : [];
   const { c, addr } = await buyerOf(tx, d.contactId);
-  const abroad = c?.gstType === "export";
-  const who = buyerKind(c, chain.unitTypes);
+  // a credit / debit note is the kind its bill was signed as, to the same buyer IDs (docs/36 C10)
+  const who = noteWho(buyerKind(c, chain.unitTypes), await signedParentOf(tx, d), chain.unitTypes);
+  if (who.blocked) throw new AppError(`This note can't be signed: ${who.blocked}`);
+  const abroad = who.kind === "standard" ? who.export : c?.gstType === "export";
   const kind = who.kind;
   const country = abroad ? await countryCode(tx, addr?.country) : "SA";
   const rows = await tx.execute<{ name: string; quantity: string; unit_price_exc: string; unit_tax: string; line_total: string; tax_rate: string; category: string | null; unit: string | null }>(sql`
@@ -172,6 +183,8 @@ export async function zatcaInvoiceOf(tx: Tx, businessId: number, documentId: num
     const [p] = await tx.select({ docNo: s.documents.docNo, docDate: s.documents.docDate }).from(s.documents).where(eq(s.documents.id, d.parentId));
     if (p) billingRef = { id: p.docNo ?? String(d.parentId), issueDate: fmt(p.docDate, b!.timeZone || "Asia/Riyadh").date };
   }
+  // KSA-5 on a credit / debit note is the original supply date (ZATCA data dictionary): the bill's date, not the note's
+  const supplyDate = billingRef?.issueDate ?? when.date;
   const a = sellerAddressFor(z, loc?.zatcaAddress);
   // a 4-digit "additional" is the national address's additional number (PlotIdentification); anything else is address line 2
   const plot = /^\d{4}$/.test(a.additional) ? a.additional : undefined;
@@ -187,7 +200,7 @@ export async function zatcaInvoiceOf(tx: Tx, businessId: number, documentId: num
       // the customer's national address as saved (the pre-flight check stops a B2B bill without one — docs/36 C2)
       address: addr ? buyerAddress(addr, country) : null,
     } : null,
-    deliveryDate: kind === "standard" ? when.date : null,
+    deliveryDate: kind === "standard" ? supplyDate : null,
     export: who.export,
     sarRate: (b!.currencyCode || "SAR") !== "SAR" && Number(z.sarRate) > 0 ? z.sarRate : null,
     paymentCode: await paymentCodeOf(tx, documentId),
@@ -268,15 +281,17 @@ async function paymentCodeOf(tx: Tx, documentId: number) {
  * Empty when Phase 2 isn't signing this shop's bills.
  */
 export async function zatcaPreflight(tx: Tx, businessId: number, documentId: number): Promise<{ customer: string | null; contactId: number | null; problems: string[] }> {
-  const [d] = await tx.select({ contactId: s.documents.contactId, locationId: s.documents.locationId }).from(s.documents).where(and(eq(s.documents.id, documentId), eq(s.documents.businessId, businessId)));
+  const [d] = await tx.select({ contactId: s.documents.contactId, locationId: s.documents.locationId, type: s.documents.type, subType: s.documents.subType, parentId: s.documents.parentId }).from(s.documents).where(and(eq(s.documents.id, documentId), eq(s.documents.businessId, businessId)));
   if (!d) return { customer: null, contactId: null, problems: [] };
   const [unit] = await tx.select({ invoiceTypes: s.zatcaUnits.invoiceTypes }).from(s.zatcaUnits)
     .where(and(eq(s.zatcaUnits.businessId, businessId), eq(s.zatcaUnits.status, "active"), d.locationId == null ? isNull(s.zatcaUnits.locationId) : or(eq(s.zatcaUnits.locationId, d.locationId), isNull(s.zatcaUnits.locationId))))
     .orderBy(sql`${s.zatcaUnits.locationId} is null`, desc(s.zatcaUnits.id)).limit(1);
   if (!unit) return { customer: null, contactId: null, problems: [] };
   const { c, addr } = await buyerOf(tx, d.contactId);
-  const who = buyerKind(c, unit.invoiceTypes);
+  const parent = await signedParentOf(tx, d);
+  const who = noteWho(buyerKind(c, unit.invoiceTypes), parent, unit.invoiceTypes);
   const problems: string[] = [];
+  if (who.blocked) return { customer: c && !c.isDefault ? c.name : null, contactId: c && !c.isDefault ? d.contactId : null, problems: [who.blocked] };
   if (who.kind === "standard" && !who.export) {
     const a = addr ? buyerAddress(addr, "SA") : null;
     problems.push(...(a ? addressProblems({ street: a.street, building: a.building, district: a.district, city: a.city, postalZone: a.postalZone, additional: "" }) : ["street", "building number (4 digits)", "district", "city", "postal code (5 digits)"]));
@@ -320,10 +335,10 @@ export async function unitForShop(tx: Tx, businessId: number, locationId: number
   return unit ?? null;
 }
 
-/** When a B2C bill signed now is sent: null = straight away (Settings › ZATCA › When bills are sent). */
-async function zatcaSendAt(tx: Tx, businessId: number, now = new Date()) {
+/** When a bill of this kind signed now is sent: null = straight away (Settings › ZATCA › When bills are sent). */
+async function zatcaSendAt(tx: Tx, businessId: number, kind: "standard" | "simplified", now = new Date()) {
   const [b] = await tx.select({ settings: s.businesses.settings, timeZone: s.businesses.timeZone }).from(s.businesses).where(eq(s.businesses.id, businessId));
-  return b ? sendAt(sendScheduleOf(b.settings, "zatca"), b.timeZone, now) : null;
+  return b ? sendAt(scheduleOfKind(sendScheduleOf(b.settings, "zatca"), kind), b.timeZone, now) : null;
 }
 
 /**
@@ -349,8 +364,9 @@ export async function zatcaSignTx(tx: Tx, businessId: number, documentId: number
         const kept = inv.prepaid.map((p) => ({ id: p.id, taxable: new Decimal(p.taxable).toFixed(2), tax: new Decimal(p.tax).toFixed(2), rate: new Decimal(p.rate).toFixed(4), cat: p.cat }));
         await sp.update(s.documents).set({ meta: sql`coalesce(${s.documents.meta}, '{}'::jsonb) || ${JSON.stringify({ zatcaPrepaid: kept })}::jsonb` }).where(eq(s.documents.id, documentId));
       }
-      // a B2C bill waits for the business's send times (docs/36 §7); B2B needs clearance before the buyer has it: always now
-      const runAfter = inv.kind === "simplified" ? await zatcaSendAt(sp, businessId) : null;
+      // each kind waits for the business's send times when it has them (docs/36 §7); B2B goes now unless the business chose
+      // otherwise — the buyer can't have a B2B invoice until ZATCA clears it
+      const runAfter = await zatcaSendAt(sp, businessId, inv.kind);
       await sp.insert(s.jobs).values({ kind: ZATCA_JOB, class: "light", payload: { documentId }, businessId, priority: inv.kind === "standard" ? 1 : 3, maxAttempts: 10, idempotencyKey: `zatca:${documentId}`, ...(runAfter ? { runAfter } : {}) }).onConflictDoNothing();
       return { qr: signed.qr };
     });
