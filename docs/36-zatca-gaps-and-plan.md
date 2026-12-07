@@ -160,17 +160,22 @@ Signing never needs the internet, so only the *sending* waits.
   permission (`settings.business`).
 - **Rule** (`lib/einv/send-schedule.ts` → `sendAt`): a **B2C** bill's `zatca_submit` job gets `run_after` = the next set
   time, but **never more than 20 hours after the sale** (`LATEST_SEND_HOURS`) — ZATCA's limit is 24 h, 4 h are kept for
-  retries. **B2B** (standard, clearance) is always sent straight away: the buyer can't have it until it is cleared.
+  retries. **B2B** (standard, clearance) has its own choice (asked 2026-12-07): **Straight away** (default, recommended)
+  or **At the set times** — so a shop can run B2B now + B2C at set times, both at set times, or B2B at set times + B2C
+  now. Kept as `sendSchedule.b2b` (`"instant" | "scheduled"`); `scheduleOfKind()` picks each bill's schedule. ZATCA has
+  no 24-hour rule for B2B — clearance comes before the buyer may have the invoice — so while a B2B invoice waits it
+  prints as *awaiting clearance*, and the settings card warns about that when the option is picked.
 - **Offline:** the job sits in the device's own database (each PC / tablet is its own EGS unit). A device that is off
   or offline at the set time sends on its next cron run once it is back (desktop: every 5 min; Android: while the app
   is open). Changing the schedule doesn't move bills already waiting.
 - **Send now** (Bills tab, device row, *Send again*) always sends straight away.
 - **Monitoring:** a bill only waiting for its time (job queued, never tried, `run_after` in the future —
   `WAITING_FOR_ITS_TIME`) is not "waiting more than 12 hours" in the Monitor alert or the hourly watch email; once its
-  time has passed without a send it counts again. The Sending queue card shows "N B2C bills waiting for the set send
+  time has passed without a send it counts again. The same goes for the "B2B not cleared yet" alert and watch email. The Sending queue card shows "N B2C bills waiting for the set send
   time — next at …". The 24-hour clock (h left / due within 6 h / late) is unchanged.
 - Tests: `tests/send-schedule.test.ts` (the rule, time zones, the 20 h cap), `tests/send-schedule-db.test.ts` (job held
-  until the time, no overdue alert while held, overdue once the time has passed).
+  until the time, no overdue alert while held, overdue once the time has passed; B2B now while B2C waits, then B2B
+  held at the set times with no "not cleared" alert while it waits).
 - Not yet: an Android background task (WorkManager) to send at the set time while the app is closed.
 
 ## 8. Bills signed on a test device — "Sign again on Production" (asked 2026-12-05, built)
