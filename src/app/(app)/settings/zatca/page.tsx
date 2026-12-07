@@ -37,7 +37,7 @@ export default async function ZatcaSettingsPage({ searchParams }: { searchParams
   const tab: Tab = (TABS as readonly string[]).includes(str(sp, "tab")) ? (str(sp, "tab") as Tab) : "monitor";
   return (
     <div>
-      <PageHeader title="ZATCA e-invoicing" subtitle="Saudi Arabia — Phase 1 QR on every bill; Phase 2 signs each bill and reports (B2C) or clears (B2B) it with ZATCA."
+      <PageHeader title="ZATCA e-invoicing" subtitle="Phase 1 QR on every bill · Phase 2 reports B2C, clears B2B"
         tabs={<LinkTabs label="ZATCA" value={tab} href={(v) => (v === "monitor" ? "/settings/zatca" : `/settings/zatca?tab=${v}`)} tabs={TABS.map((t) => ({ value: t, label: TAB_LABEL[t] }))} />} />
       {tab === "monitor" && <MonitorTab session={session} sp={sp} />}
       {tab === "bills" && <BillsTab session={session} sp={sp} />}
