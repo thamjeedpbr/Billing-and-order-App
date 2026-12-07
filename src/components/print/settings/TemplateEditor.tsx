@@ -30,7 +30,7 @@ const KIND_LABEL: Partial<Record<DocKind, string>> = {
   sale_invoice: "Sales invoice", pos_bill: "POS bill", credit_note: "Credit note", debit_note: "Debit note", advance_invoice: "Advance invoice", quotation: "Quotation", sales_order: "Sales order",
   delivery_note: "Delivery note", purchase_order: "Purchase order", goods_received: "Goods received", purchase_return: "Purchase return",
 };
-const LABELS: Array<[string, string]> = [["number", "Invoice no."], ["date", "Date"], ["due", "Due date"], ["reference", "Reference"], ["item", "Item"], ["qty", "Qty"], ["rate", "Rate"], ["grand", "Grand total"], ["words", "Amount in words"]];
+const LABELS: Array<[string, string]> = [["number", "Invoice no."], ["date", "Date"], ["due", "Due date"], ["reference", "Reference"], ["item", "Item"], ["qty", "Qty"], ["rate", "Rate / price name (MRP, JRP…)"], ["grand", "Grand total"], ["words", "Amount in words"]];
 
 /** A key the template's country fixes: greyed, with the reason. */
 function Locked({ why, children }: { why?: string; children: ReactNode }) {

@@ -547,3 +547,6 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - A module opens a side panel (bottom sheet on a phone): how its net profit is worked out, then Bills / Staff / Shared costs tabs and a link to its reports (`ReportDef.panel`, `?m=`; generic, any report can have one). Staff amounts need the pay details permission.
 - Tests: `tests/books-crosscheck.test.ts` (opt-in, `BOOKS_CROSSCHECK=1`): modules sum to the statement under every split rule; the Repairs panel matches its row.
 - Not yet: expense categories tagged to a module; van sales / kitchen as their own lines (they are in Shop sales); a by-module print layout (Print gives the table).
+
+## Supermarket thermal receipt, 2026-12-07 — docs/34
+- `t80.market-india` / `t80.market-saudi` / `t80.market-uae` (`templates/t80-market.tsx`): numbered lines with code, qty × price, tax %, HSN; tax table by rate (`PrintDoc.rateSummary`, `build/sale.ts rateRows`); payments side by side. The price column is named by the template's Rate label (MRP by default, JRP or any name). No separate MRP field: the sale price (and price groups) is the price; a "You have saved" line would need a list price, left out for now.

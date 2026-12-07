@@ -15,6 +15,7 @@ import { A4Minimal, A4_MINIMAL_SECTIONS } from "./a4-minimal";
 import { T80Standard, T80_STANDARD_SECTIONS } from "./t80-standard";
 import { T80Saudi, T80_SAUDI_REQUIRED, T80_SAUDI_SECTIONS } from "./t80-saudi";
 import { T80India, T80_INDIA_SECTIONS } from "./t80-india";
+import { T80Market, T80_MARKET_AE_REQUIRED, T80_MARKET_IN_REQUIRED, T80_MARKET_SA_REQUIRED, T80_MARKET_SECTIONS } from "./t80-market";
 import { BOTTOM_LAYOUT } from "@/components/print/blocks/a4";
 
 /** Kinds that carry lines and totals (invoices, notes, orders) — the templates here print these. */
@@ -84,6 +85,28 @@ export const TEMPLATES = {
     kinds: COMMERCIAL_KINDS, defaults: { style: { font: "mono" } }, locks: [{ key: "columns.hsn", value: true, reason: "GST: HSN / SAC on a tax invoice" }],
     sections: T80_INDIA_SECTIONS, required: ["title"],
     Component: T80India,
+  },
+  // the supermarket receipt (docs/34): one layout, three countries' defaults and locks
+  "t80.market-india": {
+    name: "India · supermarket 80 mm", description: "Numbered lines with code, qty × MRP, GST % and HSN; GST table by rate (CGST / SGST); payments side by side.", paper: "thermal", country: "IN",
+    kinds: COMMERCIAL_KINDS, defaults: { style: { font: "sans" }, columns: { sku: true } },
+    locks: [{ key: "columns.hsn", value: true, reason: "GST: HSN / SAC on a tax invoice" }],
+    sections: T80_MARKET_SECTIONS, required: T80_MARKET_IN_REQUIRED,
+    Component: T80Market,
+  },
+  "t80.market-saudi": {
+    name: "Saudi · supermarket 80 mm", description: "The supermarket layout in English and Arabic: VAT and CR no., VAT table by rate, ZATCA QR.", paper: "thermal", country: "SA",
+    kinds: SALES_TAX, defaults: { style: { language: "bilingual", font: "sans" }, columns: { sku: true }, qr: { size: "large" } },
+    locks: [{ key: "qr.kind", value: "auto", reason: "ZATCA: the QR is required on every simplified invoice" }],
+    sections: T80_MARKET_SECTIONS, required: T80_MARKET_SA_REQUIRED,
+    Component: T80Market,
+  },
+  "t80.market-uae": {
+    name: "UAE · supermarket 80 mm", description: "The supermarket layout with the TRN, VAT 5% per line and a VAT table; English and Arabic.", paper: "thermal", country: "AE",
+    kinds: COMMERCIAL_KINDS, defaults: { style: { language: "bilingual", font: "sans" }, columns: { sku: true } },
+    locks: [{ key: "header.showTaxNo", value: true, reason: "FTA: a tax invoice shows the supplier's TRN" }],
+    sections: T80_MARKET_SECTIONS, required: T80_MARKET_AE_REQUIRED,
+    Component: T80Market,
   },
 } as const satisfies Record<string, TemplateDef>;
 
