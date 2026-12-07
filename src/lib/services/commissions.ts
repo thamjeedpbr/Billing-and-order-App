@@ -12,6 +12,7 @@ import { localDay } from "@/lib/dates";
 import { createExpenseTx } from "./expense-post";
 import type { Tx } from "./stock";
 import { logEvent } from "@/lib/db/log";
+import { syncDocumentLoyalty } from "./loyalty";
 
 /**
  * Staff commissions (modules/commissions.md). Not a "use server" file: the posting services call
@@ -146,6 +147,8 @@ const bizOf = (session: Session): Biz => ({ id: session.business!.id, enabledMod
  * posting transaction after the bill, a return on it, an edit or a cancellation is written. Cheap when the module is off.
  */
 export async function syncDocumentCommissions(tx: Tx, session: Session, docId: number) {
+  // every sale path calls this after a bill changes: the customer's loyalty points follow the same changes
+  await syncDocumentLoyalty(tx, session.business!.id, docId);
   return syncCore(tx, bizOf(session), docId, false);
 }
 
@@ -156,6 +159,8 @@ export async function syncDocumentCommissions(tx: Tx, session: Session, docId: n
 export async function syncPaidCommissions(tx: Tx, docId: number) {
   const [d] = await tx.execute<{ business_id: number; type: string }>(sql`select business_id::int, type from documents where id = ${docId}`);
   if (!d || d.type !== "sale") return { changed: 0 };
+  // loyalty "earn when the bill is fully paid" follows the money too
+  await syncDocumentLoyalty(tx, Number(d.business_id), docId);
   const [b] = await tx.execute<{ has: boolean; enabled_modules: Record<string, unknown> | null; time_zone: string | null }>(sql`
     select exists (select 1 from commission_rules where business_id = ${d.business_id} and basis = 'order_paid') as has, enabled_modules, time_zone from businesses where id = ${d.business_id}`);
   if (!b?.has) return { changed: 0 };

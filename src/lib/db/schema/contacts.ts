@@ -33,6 +33,8 @@ export const contacts = pgTable("contacts", {
   openingBalanceType: text("opening_balance_type").notNull().default("receivable"),
   openingDate: date("opening_date"),
   isDefault: boolean("is_default").notNull().default(false),  // walk-in customer
+  /** modules/loyalty.md: enrolled in the loyalty programme (counts only when Settings › Loyalty says "members only") */
+  loyaltyMember: boolean("loyalty_member").notNull().default(false),
   isActive: boolean("is_active").notNull().default(true),
   whatsappOptOut: boolean("whatsapp_opt_out").notNull().default(false),
   publicToken: text("public_token").unique(),

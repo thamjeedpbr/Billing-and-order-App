@@ -54,6 +54,10 @@ export const PERMISSIONS: PermissionDef[] = [
     ["share", { label: "Show a video to the customer (tracking page)" }], ["delete", { dangerous: true, label: "Delete a video" }], "settings"]),
   // modules/commissions.md — prefix = the optional module key, so enabled_modules.commissions gates them
   ...def("commissions", ["view_own", "view_all", "rules.manage", "payout", "report", "recalculate"]),
+  // modules/loyalty.md §10 — prefix = the module key, so enabled_modules.loyalty gates them
+  ...def("loyalty", [["view", { label: "See customers' points and their history" }], ["redeem", { label: "Let customers pay with points" }],
+    ["adjust", { label: "Add or deduct points by hand" }], ["transfer", { label: "Move points to the customer's wallet" }],
+    ["settings", { label: "Loyalty rates and category rules" }], ["reports", { label: "Loyalty reports" }]]),
   // modules/investments.md §Permissions — split so each part can be given on its own; only Admin has them by default
   ...def("investments", [
     ["view", { label: "See investors and their money" }],
@@ -171,7 +175,7 @@ const BASE_ROLES: Record<string, (k: string) => boolean> = {
      "used_devices.view", "used_devices.buy", "used_devices.edit",
      "feedback.ask", "video_evidence.view", "video_evidence.record", "repair.pickup_drop",
      "rental.view_own", "rental.create", "rental.confirm", "rental.handover", "rental.take_back", "rental.extend", "rental.deposit_collect", "rental.bill", "rental.calendar",
-     "commissions.view_own", "hrm.attendance.clock"].includes(k),
+     "commissions.view_own", "hrm.attendance.clock", "loyalty.view", "loyalty.redeem"].includes(k),
   // modules/repair.md: sees only the jobs assigned to them
   Technician: (k) => ["repair.view_assigned_only", "repair.change_status", "repair.add_parts", "repair.remove_parts", "repair.view_lock", "repair.print", "repair.board", "repair.report.own", "repair.qc", "repair.time_log", "feedback.view", "video_evidence.view", "video_evidence.record", "commissions.view_own", "product.view", "dashboard.view"].includes(k),
   Cutter: (k) => ["hrm.attendance.clock", "kitchen.kds.access", "kitchen.kds.void", "kitchen.edit_quantity", "kitchen.use_scale", "kitchen.manual_weight", "kitchen.call_token", "kitchen.orders.view"].includes(k),

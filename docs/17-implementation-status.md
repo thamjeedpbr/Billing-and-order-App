@@ -550,3 +550,8 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 
 ## Supermarket thermal receipt, 2026-12-07 — docs/34
 - `t80.market-india` / `t80.market-saudi` / `t80.market-uae` (`templates/t80-market.tsx`): numbered lines with code, qty × price, tax %, HSN; tax table by rate (`PrintDoc.rateSummary`, `build/sale.ts rateRows`); payments side by side. The price column is named by the template's Rate label (MRP by default, JRP or any name). No separate MRP field: the sale price (and price groups) is the price; a "You have saved" line would need a list price, left out for now.
+
+## Loyalty points — L1, 2026-12-07 — modules/loyalty.md
+- Optional module `loyalty` (migration 0091: `loyalty_rules`, `loyalty_entries`, `contacts.loyalty_member`). Settings › Loyalty points (rate per amount, count before / after tax, earn when billed or paid, rounding, minimum bill, channels, everyone / members, point value, minimum to redeem, steps, max share of a bill, print on bill); category / sub-category rules (replace or extra, dates). Points start from the first save of the settings (no backfill).
+- Earning engine `syncDocumentLoyalty` (sync-to-target, rates frozen on the bill) runs wherever commissions sync: bill save / edit / cancel, returns, notes, merge, repair delivery, rentals, payments (refreshPaid). Customer page Loyalty tab (history, add / deduct with a reason, membership), points on the POS customer chip and picker, "You earned N points" on thermal / A4 / Saudi receipts. Keys `loyalty.*` (run `pnpm db:seed`). Tests: `tests/loyalty.test.ts`.
+- Not yet (L2–L5): paying with points (POS multi-pay) and its books entry (Loyalty rewards expense), move to wallet, reports, Store API, expiry.

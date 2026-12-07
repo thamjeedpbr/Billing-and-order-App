@@ -1726,6 +1726,26 @@ export const MIGRATIONS: EmbeddedMigration[] = [
   "statements": [
    "ALTER TABLE \"staff_profiles\" ADD COLUMN \"pl_module\" text;"
   ]
+ },
+ {
+  "tag": "0091_loyalty",
+  "when": 1796633832252,
+  "hash": "1caf5c31feacaaeeac4c0e2dcdba8d48bf73024555b10a55b499b630f1eaae6b",
+  "statements": [
+   "CREATE TABLE \"loyalty_entries\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"loyalty_entries_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"contact_id\" bigint NOT NULL,\n\t\"kind\" text NOT NULL,\n\t\"points\" numeric(18, 4) NOT NULL,\n\t\"value\" numeric(18, 4),\n\t\"source_type\" text,\n\t\"source_id\" bigint,\n\t\"base_amount\" numeric(18, 4),\n\t\"rate_snapshot\" jsonb,\n\t\"entry_date\" date NOT NULL,\n\t\"note\" text,\n\t\"created_by\" bigint,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\tCONSTRAINT \"loyalty_entries_kind_chk\" CHECK (kind in ('earn','redeem','to_wallet','adjust','expire'))\n);",
+   "CREATE TABLE \"loyalty_rules\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"loyalty_rules_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"category_id\" bigint NOT NULL,\n\t\"sub_category_id\" bigint,\n\t\"earn_points\" numeric(18, 4) NOT NULL,\n\t\"earn_per\" numeric(18, 4) NOT NULL,\n\t\"mode\" text DEFAULT 'replace' NOT NULL,\n\t\"valid_from\" date,\n\t\"valid_to\" date,\n\t\"is_active\" boolean DEFAULT true NOT NULL,\n\t\"created_by\" bigint,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"deactivated_at\" timestamp with time zone,\n\tCONSTRAINT \"loyalty_rules_mode_chk\" CHECK (mode in ('replace','extra')),\n\tCONSTRAINT \"loyalty_rules_rate_chk\" CHECK (earn_points >= 0 and earn_per > 0),\n\tCONSTRAINT \"loyalty_rules_dates_chk\" CHECK (valid_from is null or valid_to is null or valid_from <= valid_to)\n);",
+   "ALTER TABLE \"contacts\" ADD COLUMN \"loyalty_member\" boolean DEFAULT false NOT NULL;",
+   "ALTER TABLE \"loyalty_entries\" ADD CONSTRAINT \"loyalty_entries_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"loyalty_entries\" ADD CONSTRAINT \"loyalty_entries_contact_id_contacts_id_fk\" FOREIGN KEY (\"contact_id\") REFERENCES \"public\".\"contacts\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"loyalty_entries\" ADD CONSTRAINT \"loyalty_entries_created_by_users_id_fk\" FOREIGN KEY (\"created_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"loyalty_rules\" ADD CONSTRAINT \"loyalty_rules_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"loyalty_rules\" ADD CONSTRAINT \"loyalty_rules_category_id_categories_id_fk\" FOREIGN KEY (\"category_id\") REFERENCES \"public\".\"categories\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"loyalty_rules\" ADD CONSTRAINT \"loyalty_rules_sub_category_id_categories_id_fk\" FOREIGN KEY (\"sub_category_id\") REFERENCES \"public\".\"categories\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"loyalty_rules\" ADD CONSTRAINT \"loyalty_rules_created_by_users_id_fk\" FOREIGN KEY (\"created_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE INDEX \"loyalty_entries_contact_idx\" ON \"loyalty_entries\" USING btree (\"business_id\",\"contact_id\",\"entry_date\");",
+   "CREATE INDEX \"loyalty_entries_source_idx\" ON \"loyalty_entries\" USING btree (\"business_id\",\"source_type\",\"source_id\");",
+   "CREATE INDEX \"loyalty_rules_business_idx\" ON \"loyalty_rules\" USING btree (\"business_id\",\"is_active\");"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [
