@@ -28,7 +28,7 @@ export const rememberDeviceToken = (token: string) => { deviceToken = token; };
 export const currentDeviceToken = () => deviceToken ?? (process.env.DESKTOP_DEVICE_TOKEN || null);
 
 export type SyncLive = { url: string; key: string; topic: string };
-export type SyncStatus = { ok: boolean; phase: "download" | "synced"; pulled: number; pushed: number; waiting: number; conflicts: number; error?: string; at: string; live?: SyncLive | null; more?: boolean };
+export type SyncStatus = { ok: boolean; phase: "download" | "synced"; pulled: number; pushed: number; waiting: number; conflicts: number; /** changes from this PC the website refused (listed on its Settings › Conflicts) */ refused?: number; error?: string; at: string; live?: SyncLive | null; more?: boolean };
 
 async function getMeta<T>(sql: Sql, key: string): Promise<T | undefined> {
   const [r] = await sql<{ v: string }[]>`select value as v from sync_meta where key = ${key}`;
@@ -99,6 +99,7 @@ export async function runSync(sql: Sql, opts: { appUrl: string; token: string; b
       if (page.changes.length) {
         const r = await call<{ applied: number; waiting: number; conflicts: number }>(opts.appUrl, "/api/sync/push", opts.token, { changes: page.changes });
         out.pushed += r.applied;
+        if (r.conflicts) out.refused = (out.refused ?? 0) + r.conflicts;
       }
       st.push = page.next; more = page.more;
       await save();

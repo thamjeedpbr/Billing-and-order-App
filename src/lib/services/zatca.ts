@@ -438,6 +438,9 @@ export function zatcaPrintable(z: { kind: string; qr: string; clearedXml: string
   if (!z) return null;
   if (z.kind !== "standard") return { qr: z.qr, pending: null };
   if (z.clearedXml) return { qr: qrOfXml(z.clearedXml) ?? z.qr, pending: null };
+  // cleared, but ZATCA's copy didn't come back (it answered 409 "already cleared" to a second send): the bill is
+  // cleared, so it prints its own signed QR rather than waiting for a copy that will never come
+  if (z.status === "cleared") return { qr: z.qr, pending: null };
   // clearance switched off by ZATCA (303): the standard invoice was reported, and its own QR is the valid one
   if (z.status === "reported" || z.status === "warning") return { qr: z.qr, pending: null };
   if (z.status === "rejected") return { qr: null, pending: "Rejected by ZATCA — not a valid tax invoice" };
@@ -462,15 +465,24 @@ type JobRow = typeof s.jobs.$inferSelect;
 const unseal = async (v: string | null) => (v ? open(v) : "");
 
 /** The `zatca_submit` job: report (simplified) or clear (standard) one signed bill; network trouble retries. */
-export async function zatcaSubmitJob(job: JobRow): Promise<{ done: true; result?: unknown }> {
+export async function zatcaSubmitJob(job: JobRow): Promise<{ done: true; result?: unknown } | { done: false; progress: Record<string, unknown> }> {
   const raw = job as unknown as Record<string, unknown>;
   const documentId = Number((job.payload as { documentId?: number } | null)?.documentId);
   const attempts = Number(raw.attempts ?? 1), max = Number(raw.maxAttempts ?? raw.max_attempts ?? 10);
   const r = await zatcaSubmitOne(documentId);
   // 429: too many calls at once — the runner also holds back the rest of its ZATCA jobs this run (zatca/pace.ts)
   if (r.retry && attempts < max) throw (r.result as { http?: number }).http === 429 ? new ZatcaRateLimited(r.message) : new Error(r.message);
+  // out of quick tries and still worth sending (ZATCA down overnight, a certificate being renewed): never give up on a
+  // signed bill — it is tried again every hour until ZATCA takes it (it has to be reported within 24 hours)
+  if (r.retry) {
+    await (await getDb()).execute(sql`update jobs set run_after = now() + interval '1 hour', attempts = greatest(max_attempts - 1, 0), last_error = ${r.message} where id = ${job.id}`);
+    return { done: false, progress: { waiting: r.message } };
+  }
   return { done: true, result: r.result };
 }
+
+/** 401 / 403 from ZATCA: the device's certificate (CSID) is refused — expired or revoked. Nothing is wrong with the bill. */
+const AUTH_REFUSED = new Set([401, 403]);
 
 /**
  * Send one signed bill to ZATCA now (the job above, and "Send now" in Settings › ZATCA › Bills). `retry`: it failed
@@ -494,7 +506,12 @@ export async function zatcaSubmitOne(documentId: number, businessId?: number): P
     r = await reportInvoice(env, csid, z.xml, z.hash, z.uuid);
   }
   const accepted = r.ok || r.http === 409; // 409: ZATCA already has it
-  const status = accepted ? (r.warnings.length ? "warning" : mode === "clearance" ? "cleared" : "reported") : r.retry ? "pending" : "rejected";
+  // a refused certificate is the device's problem, not the bill's: the bill waits (pending) and is sent again once the
+  // certificate is renewed; the unit shows why (Settings › ZATCA, dashboard)
+  const authRefused = !accepted && AUTH_REFUSED.has(r.http);
+  if (authRefused) await db.update(s.zatcaUnits).set({ lastError: `ZATCA refused this device's certificate (HTTP ${r.http}) — renew it in Settings › ZATCA. Bills wait and are sent once it is renewed.`, updatedAt: new Date() }).where(eq(s.zatcaUnits.id, unit.id));
+  const retry = r.retry || authRefused;
+  const status = accepted ? (r.warnings.length ? "warning" : mode === "clearance" ? "cleared" : "reported") : retry ? "pending" : "rejected";
   // a cleared standard invoice is ZATCA's: its XML (with ZATCA's stamp and QR) is the invoice the buyer gets
   const clearedXml = r.clearedInvoice ? new TextDecoder().decode(Uint8Array.from(atob(r.clearedInvoice), (ch) => ch.charCodeAt(0))) : null;
   const clearedQr = clearedXml ? qrOfXml(clearedXml) : null;
@@ -505,7 +522,7 @@ export async function zatcaSubmitOne(documentId: number, businessId?: number): P
     ...(z.node ? { cloudChangedAt: new Date() } : {}),
   }).where(eq(s.zatcaDocuments.documentId, documentId));
   await recordAttempt(db, z, mode, r, status);
-  return { retry: !accepted && r.retry, message: `ZATCA ${r.http || "unreachable"}: ${r.errors.join("; ") || r.status}`, result: { status, http: r.http } };
+  return { retry: !accepted && retry, message: `ZATCA ${r.http || "unreachable"}: ${r.errors.join("; ") || r.status}`, result: { status, http: r.http } };
 }
 
 async function recordAttempt(db: Tx, z: { businessId: number; documentId: number; uuid: string }, mode: string, r: FatooraResult, status: string) {

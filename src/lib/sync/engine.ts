@@ -3,7 +3,7 @@ import { scopeOf } from "@/lib/db/scope";
 import { CLASHES, renamed, uniqueClash } from "./clash";
 import { rebuildDerived } from "./derived";
 import { REVIEWED, REVIEW_SKIP, same } from "./review-rules";
-import { APPEND_ONLY, KEY_COLUMNS, KEY_TABLES, readMeta, type SyncMeta, type TableMeta } from "./meta";
+import { APPEND_ONLY, KEEP_COLUMNS, KEY_COLUMNS, KEY_TABLES, readMeta, type SyncMeta, type TableMeta } from "./meta";
 
 /**
  * The sync engine (docs/18 §B3b) — the same code on the website and on a PC; it only needs a database.
@@ -188,6 +188,7 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
 
     const pairs: Array<[string, string]> = [];
     const docs = new Set<string>();
+    const layers = new Set<string>();
     let pending = [...all.values()].filter((c) => c.r).sort((a, b) => order.get(a.t)! - order.get(b.t)!);
     const inBatch = new Set(pending.map((c) => `${c.t}:${c.u}`));
     const deferred = new Set<string>(); // rows put back once for a unique clash (below)
@@ -200,6 +201,9 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
       const later: typeof pending = [];
       for (const c of pending) {
         const m = meta.tables.get(c.t)!;
+        // every link travels as a uid: a raw number would point at whatever row has that id here, in any business
+        const bad = rawRef(m, c.r!);
+        if (bad) { await conflict(c, `${bad} is not sent as a uid`); continue; }
         const local = resolve(m, c.r!, (t, u) => idCache.get(`${t}:${u}`));
         if (local === "wait") {
           // its parent is in this batch but not applied yet → next pass; otherwise it waits for a later batch
@@ -209,6 +213,9 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
         }
         const aliased = aliases.get(`${c.t}:${c.u}`);
         if (aliased) local.uid = aliased; // the same thing as a row here: the change lands on that row
+        // a row with its own business_id always lands in this business (one left out would be nobody's — a user with
+        // no business reads as platform staff)
+        if (res.businessId != null && m.columns.includes("business_id")) local.business_id = String(res.businessId);
         await originFor(c.from);
         // `seen` is how far this batch's sender has read — it says nothing about a waiting row another node sent
         if (opts.seen && c.from === from && REVIEWED[c.t] && res.businessId != null && await editedApart(tx, m, from, opts.seen, c, local, res.businessId)) {
@@ -217,7 +224,8 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
           continue;
         }
         const cols = m.columns.filter((col) => col in local);
-        const set = cols.filter((col) => col !== "uid").map((col) => `${qi(col)} = excluded.${qi(col)}`).join(", ");
+        const keep = KEEP_COLUMNS[c.t] ?? [];
+        const set = cols.filter((col) => col !== "uid").map((col) => keep.includes(col) ? `${qi(col)} = coalesce(${qi(c.t)}.${qi(col)}, excluded.${qi(col)})` : `${qi(col)} = excluded.${qi(col)}`).join(", ");
         const hasId = m.notNull.has("id");
         const stmt = `insert into ${qi(c.t)} (${cols.map(qi).join(", ")}) select ${cols.map(qi).join(", ")} from jsonb_populate_record(null::${qi(c.t)}, $1::text::jsonb)
           on conflict (uid) do ${APPEND_ONLY.has(c.t) || !set ? "nothing" : `update set ${set}`}
@@ -227,7 +235,13 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
             // a uid that exists here outside this business is never overwritten
             const [o] = await tx.unsafe<{ out: boolean }[]>(`select exists (select 1 from ${qi(c.t)} where uid = $1::uuid) and not exists (select 1 from ${qi(c.t)} where uid = $1::uuid and ${scope(c.t)}) as out`, [String(local.uid)]);
             if (o?.out) { await conflict(c, "belongs to another business"); continue; }
+            // the business row itself: only this one, never a new business
+            if (c.t === "businesses" && String(local.uid) !== (await businessUid(tx, res.businessId))) { await conflict(c, "belongs to another business"); continue; }
           }
+          // a bill ZATCA has (signed here) is fixed: a received change to what it says is refused (made apart, it is
+          // corrected with a credit note — docs/36). Money recorded against it still lands.
+          const locked = await zatcaLocked(tx, c.t, local);
+          if (locked) { await conflict(c, locked); continue; }
           let out: { id: string }[];
           try {
             out = await tx.savepoint((sp) => sp.unsafe<{ id: string }[]>(stmt, [JSON.stringify(local)]));
@@ -252,13 +266,15 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
             const col = clash.rename;
             const was = String(local[col] ?? "");
             const [here] = await tx.unsafe<Row[]>(`select ${qi(col)} as v from ${qi(c.t)} where uid = $1::uuid`, [String(local.uid)]);
-            local[col] = here && here.v != null && here.v !== was ? here.v : renamed(was, c.from);
+            local[col] = here && here.v != null && here.v !== was ? here.v : "clear" in clash && clash.clear ? null : renamed(was, c.from);
             out = await tx.savepoint((sp) => sp.unsafe<{ id: string }[]>(stmt, [JSON.stringify(local)]));
-            if (!here) await conflict(c, `${col === "sku" ? "SKU" : "Code"} "${was}" of "${label(c.r!)}" is already used here — saved as "${local[col]}"`, "renamed");
+            if (!here) await conflict(c, `${clash.label} "${was}" of "${label(c.r!)}" is already used here — ${local[col] == null ? "saved without it" : `saved as "${local[col]}"`}`, "renamed");
           }
           // what the derived numbers depend on (rebuilt below)
           if (c.t === "stock_movements") pairs.push([String(local.variation_id), String(local.location_id)]);
           if (c.t === "payment_allocations" && local.document_id != null) docs.add(String(local.document_id));
+          if (c.t === "stock_layer_allocations" && local.layer_id != null) layers.add(String(local.layer_id));
+          if (c.t === "stock_layers" && out[0]) layers.add(out[0].id);
           if (c.t === "documents" && out[0]) { docs.add(out[0].id); if (local.parent_id != null) docs.add(String(local.parent_id)); }
           if (out[0] && hasId) {
             idCache.set(`${c.t}:${c.u}`, out[0].id);
@@ -293,14 +309,16 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
         res.applied++;
         continue;
       }
+      if ((c.t === "documents" || c.t === "document_lines") && await zatcaSignedRow(tx, c.t, c.u)) { await conflict(c, ZATCA_LOCKED); continue; }
       try {
         const gone = await tx.savepoint((sp) => sp.unsafe<Row[]>(`delete from ${qi(c.t)} where uid = $1::uuid and ${scope(c.t)} returning *`, [c.u]));
         if (c.t === "payment_allocations" && gone[0]?.document_id != null) docs.add(String(gone[0].document_id));
+        if (c.t === "stock_layer_allocations" && gone[0]?.layer_id != null) layers.add(String(gone[0].layer_id));
         res.applied++;
       } catch (e) { await conflict(c, e instanceof Error ? e.message : String(e)); }
     }
     await originFor(from);
-    if (res.businessId != null) await rebuildDerived(tx, res.businessId, pairs, [...docs]);
+    if (res.businessId != null) await rebuildDerived(tx, res.businessId, pairs, [...docs], [...layers]);
     return res;
   });
 }
@@ -350,7 +368,7 @@ export async function localValues(tx: Q, table: string, wire: Row, bid: number):
 }
 
 /** What a row is called, for the Conflicts list. */
-const label = (r: Row) => String(r.name ?? r.short_name ?? r.code ?? r.sku ?? r.uid ?? "");
+const label = (r: Row) => String(r.name ?? r.short_name ?? r.code ?? r.sku ?? r.username ?? r.uid ?? "");
 
 /**
  * The row here that a received row clashed with on unique index `index` (lib/sync/clash.ts `merge`): rows inside the
@@ -362,6 +380,59 @@ async function sameRow(tx: TransactionSql, table: string, index: string, match: 
     `select t.uid::text as uid, t.id::text as id from (select * from ${qi(table)} where (${ix?.pred ?? "true"}) and ${scope}) t
        cross join jsonb_populate_record(null::${qi(table)}, $1::text::jsonb) r where t.uid <> r.uid and ${match} limit 1`, [JSON.stringify(local)]);
   return row ?? null;
+}
+
+const ZATCA_LOCKED = "This bill is signed for ZATCA here, so it can't be changed — make a return (credit note) for it";
+/** What may not change on a signed bill / its lines (everything else — paid total, returned quantities, notes — may). */
+const LOCKED_DOC = ["type", "status", "doc_no", "doc_date", "contact_id", "location_id", "subtotal", "discount_amount", "tax_amount", "shipping_charges", "other_charges", "round_off", "grand_total"];
+const LOCKED_LINE = ["variation_id", "quantity", "unit_price_exc", "unit_price_inc", "tax_rate", "unit_tax", "line_total"];
+const hasZatca = new WeakMap<object, Promise<boolean>>();
+
+/** Does this database sign bills for ZATCA (has the table)? */
+function zatcaHere(tx: TransactionSql): Promise<boolean> {
+  let p = hasZatca.get(tx);
+  if (!p) { p = tx<{ x: boolean }[]>`select to_regclass('public.zatca_documents') is not null as x`.then((r) => !!r[0]?.x); hasZatca.set(tx, p); }
+  return p;
+}
+
+/** Is the bill (or the bill of the line) with this uid signed for ZATCA here? */
+async function zatcaSignedRow(tx: TransactionSql, table: string, uid: string): Promise<boolean> {
+  if (!(await zatcaHere(tx))) return false;
+  const doc = table === "documents" ? `select id from documents where uid = $1::uuid` : `select document_id from document_lines where uid = $1::uuid`;
+  const [r] = await tx.unsafe<{ x: boolean }[]>(`select exists (select 1 from zatca_documents where document_id in (${doc})) as x`, [uid]);
+  return !!r?.x;
+}
+
+/** A received bill / line that would change a bill signed for ZATCA here: why it is refused, else null. */
+async function zatcaLocked(tx: TransactionSql, table: string, local: Row): Promise<string | null> {
+  if ((table !== "documents" && table !== "document_lines") || !(await zatcaHere(tx))) return null;
+  const cols = table === "documents" ? LOCKED_DOC : LOCKED_LINE;
+  const [signed] = table === "documents"
+    ? await tx.unsafe<{ x: boolean }[]>(`select exists (select 1 from zatca_documents where document_id in (select id from documents where uid = $1::uuid)) as x`, [String(local.uid)])
+    : await tx.unsafe<{ x: boolean }[]>(`select exists (select 1 from zatca_documents where document_id = $1::bigint) as x`, [local.document_id == null ? null : String(local.document_id)]);
+  if (!signed?.x) return null;
+  const [here] = await tx.unsafe<{ j: string }[]>(`select ${rowJson}::text as j from ${qi(table)} t where uid = $1::uuid`, [String(local.uid)]);
+  if (!here) return ZATCA_LOCKED; // a new line on a signed bill
+  const now = JSON.parse(here.j) as Row;
+  const num = (v: unknown) => (typeof v === "string" && /^-?\d+(\.\d+)?$/.test(v) ? v.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "") : v);
+  return cols.some((c) => c in local && !same(num(now[c]), num(local[c]))) ? ZATCA_LOCKED : null;
+}
+
+/** The uid of business `bid` here. */
+async function businessUid(tx: TransactionSql, bid: number): Promise<string | null> {
+  const [b] = await tx<{ u: string }[]>`select uid::text as u from businesses where id = ${bid}`;
+  return b?.u ?? null;
+}
+
+/** A link column of a received row that holds something other than a uid (a raw id), if any. */
+function rawRef(m: TableMeta, r: Row): string | null {
+  for (const ref of m.refs) if (!ref.local && r[ref.col] != null && typeof r[ref.col] !== "string") return ref.col;
+  for (const ref of m.refs) if (!ref.local && typeof r[ref.col] === "string" && !UUID.test(r[ref.col] as string)) return ref.col;
+  for (const c of KEY_COLUMNS[m.name] ?? []) {
+    const k = typeof r[c] === "string" ? /^([a-z_]+):(\d+)/.exec(r[c] as string) : null;
+    if (k && KEY_TABLES[k[1]!]) return c;
+  }
+  return null;
 }
 
 /** The (table, uid) pairs a received row points at. */

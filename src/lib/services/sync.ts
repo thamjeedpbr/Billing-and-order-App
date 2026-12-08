@@ -18,6 +18,12 @@ const PAGE = 1000;
 /** Uploads are applied row by row (each checked inside the business), so they come in smaller pages. */
 export const PUSH_PAGE = 300;
 
+/**
+ * A PC's row in sync_peers. Node codes are per business (every company has its own "S1"), and one database can hold
+ * many businesses, so the key carries the business.
+ */
+const peerKey = (businessId: number, node: string) => `${businessId}:${node}`;
+
 async function businessSql(businessId: number) {
   const t = await tenantById(businessId);
   if (t?.kind === "offline") throw new AppError("This business is set up offline-only — it has no cloud database to sync with");
@@ -40,7 +46,7 @@ export async function syncPull(token: string, req: PullRequest) {
     const start = req.snap.i === 0 && req.snap.after === SNAP_START.after ? await logPosition(sql) : undefined;
     const page = await snapshot(sql, bid, req.snap, PAGE);
     // the PC reads from `start` once the copy is done: hold the log from there (lib/sync/prune.ts), however long it takes
-    if (start) await sql`insert into sync_peers (node, x, s) values (${device.nodeCode!}, ${start.x}, ${start.s})
+    if (start) await sql`insert into sync_peers (node, x, s) values (${peerKey(bid, device.nodeCode!)}, ${start.x}, ${start.s})
       on conflict (node) do update set x = excluded.x, s = excluded.s, at = now()`;
     return { node: device.nodeCode!, business: bid, changes: page.changes, snap: page.next, start };
   }
@@ -53,7 +59,7 @@ export async function syncPull(token: string, req: PullRequest) {
   }
   const page = await collect(sql, bid, req.cursor ?? { x: "0", s: "0" }, (origin) => origin !== node, PAGE);
   // how far this PC has read: an edit it sends later of a row changed after this was made apart (sync_reviews)
-  await sql`insert into sync_peers (node, x, s) values (${node}, ${page.next.x}, ${page.next.s})
+  await sql`insert into sync_peers (node, x, s) values (${peerKey(bid, node)}, ${page.next.x}, ${page.next.s})
     on conflict (node) do update set x = excluded.x, s = excluded.s, at = now()`;
   // where to listen for "something changed" (near-instant sync); null when the site has no Realtime configured
   // `business`: the website's number of this business — the PC starts its customer links with it (lib/sync/link-business.ts)
@@ -65,7 +71,7 @@ export async function syncPush(token: string, changes: Change[]) {
   if (!canWrite) throw new AppError("The plan has ended — this PC can't upload until it is renewed");
   if (changes.length > PUSH_PAGE) throw new AppError(`Send at most ${PUSH_PAGE} changes at a time`);
   const sql = await businessSql(device.businessId);
-  const [peer] = await sql<{ x: string; s: string }[]>`select x, s from sync_peers where node = ${device.nodeCode!}`;
+  const [peer] = await sql<{ x: string; s: string }[]>`select x, s from sync_peers where node = ${peerKey(device.businessId, device.nodeCode!)}`;
   const r = await apply(sql, device.nodeCode!, changes, device.businessId, { seen: peer });
   // the company's other PCs pull this at once (this PC hears it too; its pull then simply finds nothing new)
   if (r.applied) await notifySync(device.businessId);

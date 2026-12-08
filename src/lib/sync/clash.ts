@@ -6,9 +6,10 @@
  *   that row: `t` = a row here, `r` = the received row (jsonb_populate_record of this table).
  * - rename: a SKU / customer code is only a label. The received row is applied with the code made unique here
  *   ("0005" → "0005-S2", the same every time it arrives) and listed on Conflicts to give it a proper code. Two products
- *   that are really one show as duplicates there too (Merge).
+ *   that are really one show as duplicates there too (Merge). A barcode or a username taken twice the same way.
+ * - rename + clear: a scale PLU can't carry a suffix (the scale reads digits), so the received one is saved without it.
  */
-export type Clash = { table: string; merge: string } | { table: string; rename: string };
+export type Clash = { table: string; merge: string } | { table: string; rename: string; label: string; clear?: true };
 
 export const CLASHES: Record<string, Clash> = {
   categories_name_uq: { table: "categories", merge: "coalesce(t.parent_id, 0) = coalesce(r.parent_id, 0) and t.name = r.name" },
@@ -30,9 +31,12 @@ export const CLASHES: Record<string, Clash> = {
   // docs/27: one listing per category / product — the same listing made on two nodes is one
   ecom_category_listings_uq: { table: "ecom_category_listings", merge: "t.category_id = r.category_id" },
   ecom_product_listings_uq: { table: "ecom_product_listings", merge: "t.product_id = r.product_id" },
-  products_sku_uq: { table: "products", rename: "sku" },
-  variations_sku_uq: { table: "variations", rename: "sku" },
-  contacts_code_uq: { table: "contacts", rename: "code" },
+  products_sku_uq: { table: "products", rename: "sku", label: "SKU" },
+  variations_sku_uq: { table: "variations", rename: "sku", label: "SKU" },
+  contacts_code_uq: { table: "contacts", rename: "code", label: "Code" },
+  variations_barcode_uq: { table: "variations", rename: "barcode", label: "Barcode" },
+  variations_scale_plu_uq: { table: "variations", rename: "scale_plu", label: "Scale PLU", clear: true },
+  users_username_uq: { table: "users", rename: "username", label: "Username" },
 };
 
 /** The postgres error of a unique rule broken: the index's name, else null. */
