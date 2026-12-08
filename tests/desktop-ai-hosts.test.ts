@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { googleBlockedPage, inside, isGoogleRejected, isHttps } from "../desktop/src/ai-hosts";
+import { chatLink, googleBlockedPage, inside, isGoogleRejected, isHttps, isOAuthStart, loadFailedPage, safeUrl } from "../desktop/src/ai-hosts";
 
 describe("desktop AI panel: pages kept inside the panel", () => {
   it("keeps the chat sites and their sign-in pages", () => {
@@ -39,5 +39,42 @@ describe("desktop AI panel: pages kept inside the panel", () => {
     const gem = decodeURIComponent(googleBlockedPage("gemini", "https://gemini.google.com/app"));
     expect(gem).toContain("Open in browser");
     expect(gem).not.toContain("Back to sign in");
+  });
+
+  it("keeps the app's own website (connecting Quikpair from a chat site) when it is given", () => {
+    expect(inside("https://erp.quikpair.com/login")).toBe(false);
+    expect(inside("https://erp.quikpair.com/login", ["erp.quikpair.com"])).toBe(true);
+    expect(inside("https://evil.erp.quikpair.com.io/", ["erp.quikpair.com"])).toBe(false);
+  });
+  it("spots the first page of an OAuth sign-in", () => {
+    expect(isOAuthStart("https://erp.quikpair.com/oauth/authorize?client_id=a&redirect_uri=https%3A%2F%2Fclaude.ai%2Fcb&response_type=code")).toBe(true);
+    expect(isOAuthStart("https://x.io/authorize?client_id=a&response_type=code")).toBe(true);
+    expect(isOAuthStart("https://example.com/?client_id=a")).toBe(false);
+    expect(isOAuthStart("http://x.io/authorize?client_id=a&redirect_uri=b")).toBe(false);
+  });
+
+  it("takes a copied sign-in link only for that chat's own site", () => {
+    expect(chatLink("claude", "https://claude.ai/magic-link#abc123")).toBe("https://claude.ai/magic-link#abc123");
+    expect(chatLink("claude", "  Click here: https://claude.ai/magic-link#abc \n thanks")).toBe("https://claude.ai/magic-link#abc");
+    expect(chatLink("chatgpt", "https://auth.openai.com/log-in?code=1")).toBe("https://auth.openai.com/log-in?code=1");
+    expect(chatLink("claude", "https://chatgpt.com/x")).toBeNull();
+    expect(chatLink("claude", "https://claude.ai.evil.io/magic-link")).toBeNull();
+    expect(chatLink("claude", "http://claude.ai/magic-link")).toBeNull();
+    expect(chatLink("claude", "https://user:pw@claude.ai/")).toBeNull();
+    expect(chatLink("claude", "some text, no link")).toBeNull();
+    expect(chatLink("unknown", "https://claude.ai/")).toBeNull();
+  });
+
+  it("logs addresses without sign-in tokens", () => {
+    expect(safeUrl("https://claude.ai/magic-link?x=1#SECRET")).toBe("https://claude.ai/magic-link");
+    expect(safeUrl("https://auth.openai.com/cb?code=SECRET")).toBe("https://auth.openai.com/cb");
+    expect(safeUrl("data:text/html,hello")).toBe("(panel page)");
+    expect(safeUrl("nope")).toBe("(not a web address)");
+  });
+  it("the load-failed page names the chat, the reason (escaped) and reloads the chat", () => {
+    const page = decodeURIComponent(loadFailedPage("claude", "https://claude.ai/new", "<b>bad</b> (-105)"));
+    expect(page).toContain("Claude didn't load");
+    expect(page).toContain("&lt;b&gt;bad&lt;/b&gt;");
+    expect(page).toContain('href="https://claude.ai/new"');
   });
 });

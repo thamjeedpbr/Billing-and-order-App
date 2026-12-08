@@ -20,7 +20,7 @@ name: Desktop release
 # Optional, R2 download storage:
 #   R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET   — an R2 API token with write access to the bucket
 #   DESKTOP_DOWNLOAD_URL                                               — the bucket's public address, e.g. https://downloads.quikpair.com
-# Android tablet app (android/, docs/23): built in the same release as Billing-and-Orders-<v>.apk. Sign it with one
+# Android tablet app (android/, docs/23): built in the same release as Quikpair-ERP-<v>.apk. Sign it with one
 # key forever — tablets refuse an update signed with another (without these the APK is signed with a throwaway key):
 #   ANDROID_KEYSTORE_BASE64 (base64 of the .jks), ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
 #   vars.APP_URL — the website the tablet app opens (default https://erp.quikpair.com)
@@ -277,7 +277,7 @@ jobs:
           fi
           # direct = the APK on the download page (offers its own updates); play = the bundle for Google Play (Play updates it)
           gradle -p android --no-daemon assembleDirectRelease bundlePlayRelease -PappVersion="${{ steps.v.outputs.version }}" -PappUrl="$APP_URL"
-          mkdir -p out play && cp android/app/build/outputs/apk/direct/release/app-direct-release.apk "out/Billing-and-Orders-${{ steps.v.outputs.version }}.apk"
+          mkdir -p out play && cp android/app/build/outputs/apk/direct/release/app-direct-release.apk "out/Quikpair-ERP-${{ steps.v.outputs.version }}.apk"
           cp android/app/build/outputs/bundle/playRelease/app-play-release.aab "play/Quikpair-ERP-${{ steps.v.outputs.version }}.aab"
           rm -f "$RUNNER_TEMP/release.jks"
       - uses: actions/upload-artifact@v4
@@ -405,7 +405,7 @@ jobs:
           if [ -z "$NOTES" ] && [ "${GITHUB_REF_TYPE}" = "tag" ]; then git fetch --tags --force >/dev/null 2>&1; NOTES=$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME"); fi
           PREV="$(git describe --tags --abbrev=0 --match 'desktop-v*' --match 'v[0-9]*' HEAD^ 2>/dev/null || true)"
           {
-            echo "## Billing & Orders $V"
+            echo "## Quikpair ERP $V"
             echo
             echo "**Windows:** the setup \`.exe\` · **Mac:** the \`.dmg\` · **Android tablet:** the \`.apk\`. Not code-signed yet: see the README for the first open."
             echo
@@ -423,7 +423,7 @@ jobs:
             gh release edit "v$VERSION" -R "$RELEASES_REPO" --notes-file notes.md --latest
             gh release upload "v$VERSION" -R "$RELEASES_REPO" --clobber dist/*
           else
-            gh release create "v$VERSION" -R "$RELEASES_REPO" --target main --title "Billing & Orders $VERSION" --notes-file notes.md --latest dist/*
+            gh release create "v$VERSION" -R "$RELEASES_REPO" --target main --title "Quikpair ERP $VERSION" --notes-file notes.md --latest dist/*
           fi
 
   # Once the release is out, this run's own artifacts go at once rather than waiting out their retention. Kept when

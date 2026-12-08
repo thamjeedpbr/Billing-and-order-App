@@ -10,6 +10,7 @@ import { Keyed, LinkButton, PageHeader, StatsSkeleton, TableSkeleton } from "@/c
 import { ReportToolbar, ReportViewTabs } from "@/components/reports/ReportToolbar";
 import { ReportSheet } from "@/components/reports/ReportTable";
 import { ReportPdfButton } from "@/components/reports/ReportPdfButton";
+import { ReportPanelView } from "@/components/reports/ReportPanelView";
 import { fmtDate } from "@/lib/format";
 import { linker, type SPRec } from "@/lib/list-params";
 
@@ -40,6 +41,9 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
   const period = report.subtitle ? report.subtitle(f) : !dated ? "As of now" : f.range === "custom" ? `${f.from ? fmtDate(f.from) : "…"} – ${f.to ? fmtDate(f.to) : "…"}` : f.range === "all" ? "All time" : f.from === f.to ? `${RANGE_LABELS[f.range]}, ${fmtDate(f.from)}` : `${RANGE_LABELS[f.range]}, ${fmtDate(f.from)} – ${fmtDate(f.to)}`;
   const canExport = can(session, "report.export");
   const q = qs ? `?${qs}` : "";
+  // a row's side panel (ReportDef.panel): `?m=<key>`, closed by the same URL without it
+  const m = report.panel && typeof sp.m === "string" ? sp.m.slice(0, 40) : "";
+  const panelHref = report.panel ? (key: string) => href({ m: key }) : undefined;
 
   // docs/mockups/report-view.html: header (back, title + period, actions with their keys) → tabs → filters → one sheet
   return (
@@ -56,14 +60,21 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
       {report.views && <ReportViewTabs views={report.views} value={f.view} href={href} />}
       <ReportToolbar report={report} f={f} locations={locations} params={paramDefs} href={href} />
       <Suspense key={qs} fallback={<><StatsSkeleton n={4} /><TableSkeleton cols={8} /></>}>
-        <Body session={session} report={report} f={f} sortHref={(s) => href({ sort: s })} />
+        <Body session={session} report={report} f={f} sortHref={(s) => href({ sort: s })} panelHref={panelHref} />
       </Suspense>
+      {m && <Suspense key={`${qs}|${m}`} fallback={null}><Panel session={session} report={report} f={f} m={m} closeHref={href({})} /></Suspense>}
     </div>
   );
 }
 
-async function Body({ session, report, f, sortHref }: { session: Session; report: ReportDef; f: ReportFilters; sortHref: (s: string) => string }) {
+async function Body({ session, report, f, sortHref, panelHref }: { session: Session; report: ReportDef; f: ReportFilters; sortHref: (s: string) => string; panelHref?: (key: string) => string }) {
   const result = await runReport(session, report, f);
   const sym = session.business!.currencySymbol;
-  return <ReportSheet result={result} sym={sym} sort={f.sort} sortHref={sortHref} />;
+  return <ReportSheet result={result} sym={sym} sort={f.sort} sortHref={sortHref} panelHref={panelHref} />;
+}
+
+async function Panel({ session, report, f, m, closeHref }: { session: Session; report: ReportDef; f: ReportFilters; m: string; closeHref: string }) {
+  const panel = await report.panel!(session, f, m);
+  if (!panel) return null;
+  return <ReportPanelView panel={panel} sym={session.business!.currencySymbol} closeHref={closeHref} />;
 }

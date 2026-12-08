@@ -37,7 +37,7 @@ export default async function ZatcaSettingsPage({ searchParams }: { searchParams
   const tab: Tab = (TABS as readonly string[]).includes(str(sp, "tab")) ? (str(sp, "tab") as Tab) : "monitor";
   return (
     <div>
-      <PageHeader title="ZATCA e-invoicing" subtitle="Saudi Arabia — Phase 1 QR on every bill; Phase 2 signs each bill and reports (B2C) or clears (B2B) it with ZATCA."
+      <PageHeader title="ZATCA e-invoicing" subtitle="Phase 1 QR on every bill · Phase 2 reports B2C, clears B2B"
         tabs={<LinkTabs label="ZATCA" value={tab} href={(v) => (v === "monitor" ? "/settings/zatca" : `/settings/zatca?tab=${v}`)} tabs={TABS.map((t) => ({ value: t, label: TAB_LABEL[t] }))} />} />
       {tab === "monitor" && <MonitorTab session={session} sp={sp} />}
       {tab === "bills" && <BillsTab session={session} sp={sp} />}
@@ -198,7 +198,7 @@ async function SetupTab({ session, section }: { session: Session; section: "devi
   const problemsFor: Record<string, string[]> = { "": sellerProblems(seller, z) };
   for (const l of view.shops) problemsFor[String(l.id)] = sellerProblems(seller, z, sellerAddressFor(z, l.address));
   return (
-    <ZatcaSettingsForm section={section} settings={z} aside={<SendScheduleCard kind="zatca" schedule={sendScheduleOf(b.settings, "zatca")} />} problemsFor={problemsFor} vatNumber={b.taxNumber1 ?? ""} currency={b.currencyCode || "SAR"}
+    <ZatcaSettingsForm section={section} settings={z} aside={<SendScheduleCard kind="zatca" schedule={sendScheduleOf(b.settings, "zatca")} />} problemsFor={problemsFor} vatNumber={b.taxNumber1 ?? ""} businessName={b.name} currency={b.currencyCode || "SAR"}
       overview={{ units: view.units.map((u) => ({ ...u, certExpiresAt: iso(u.certExpiresAt) })), shops: view.shops, testSigned,
         pcUnits: view.pcUnits.map((u) => ({ id: u.id, shop: u.shop, env: u.env, status: u.status, commonName: u.commonName, icv: u.icv, certExpiresAt: iso(u.certExpiresAt), pc: pcLabel(u.node, u.nodeName)!, copiedAt: iso(u.updatedAt) })) }} />
   );

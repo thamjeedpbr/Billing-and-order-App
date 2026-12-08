@@ -2,6 +2,7 @@ import type { Sql } from "postgres";
 import { AppError } from "@/lib/errors";
 import { apply, collect, START, SNAP_START, type Change, type Cursor, type SnapPos } from "./engine";
 import { WEB_NODE } from "./node";
+import { adoptWebBusiness } from "./link-business";
 import { zatcaUp } from "./zatca-up";
 
 /**
@@ -68,10 +69,11 @@ export async function runSync(sql: Sql, opts: { appUrl: string; token: string; b
     }
     while (st.snap && Date.now() < until) {
       out.phase = "download";
-      const page = await call<{ changes: Change[]; snap: SnapPos | null; start?: Cursor }>(opts.appUrl, "/api/sync/pull", opts.token, { snap: st.snap });
+      const page = await call<{ changes: Change[]; snap: SnapPos | null; start?: Cursor; business?: number }>(opts.appUrl, "/api/sync/pull", opts.token, { snap: st.snap });
       if (page.start) st.start = page.start;
       const r = await apply(sql, WEB_NODE, page.changes, bid);
       bid = r.businessId;
+      await adoptWebBusiness(sql, page.business);
       out.pulled += r.applied; out.waiting = r.waiting; out.conflicts += r.conflicts;
       if (page.snap) st.snap = page.snap;
       else { delete st.snap; st.pull = st.start ?? START; delete st.start; st.refreshed = REFRESH; out.phase = "synced"; }
@@ -80,7 +82,9 @@ export async function runSync(sql: Sql, opts: { appUrl: string; token: string; b
     if (st.snap || bid == null) return out; // download continues next run
     // 2. the website's changes
     for (let more = true; more && Date.now() < pullUntil; ) {
-      const page = await call<{ changes: Change[]; cursor: Cursor; more: boolean; live?: SyncLive | null; behind?: string }>(opts.appUrl, "/api/sync/pull", opts.token, { cursor: st.pull });
+      const page = await call<{ changes: Change[]; cursor: Cursor; more: boolean; live?: SyncLive | null; behind?: string; business?: number }>(opts.appUrl, "/api/sync/pull", opts.token, { cursor: st.pull });
+      // the website's number of this business: customer links made here start with it (before this PC's upload below)
+      await adoptWebBusiness(sql, page.business);
       if (page.behind) { behind = page.behind; break; } // missed changes (lib/sync/prune.ts): still upload below
       if (page.live !== undefined) out.live = page.live;
       // the website has what this PC pushed up to st.push: a row changed here after that was edited apart (sync_reviews)

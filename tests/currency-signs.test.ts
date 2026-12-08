@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { hasNewSign, plainSigns } from "@/lib/currency-signs";
 import { toAscii } from "@/lib/print/text";
 import { waLink } from "@/lib/phone-core";
+import { fmt, fmtPlain } from "@/components/documents/money";
 
 describe("new riyal / dirham signs (docs/06 §19)", () => {
   it("plainSigns spells the signs as their codes, with tidy spacing", () => {
@@ -19,6 +20,12 @@ describe("new riyal / dirham signs (docs/06 §19)", () => {
   it("WhatsApp links carry the code, not the sign", () => {
     const url = waLink("501234567", { dialCode: "966", phoneValidation: null } as never, "Bill ⃁100.00");
     expect(decodeURIComponent(url.split("text=")[1]!)).toBe("Bill SAR 100.00");
+  });
+  it("dropdowns and tooltips get the code; the page keeps the sign", () => {
+    expect(fmt(5, "\u20c3")).toBe("\u20c35.00");
+    expect(fmtPlain(5, "\u20c3")).toBe("AED 5.00");
+    expect(fmtPlain(5, "\u20c1")).toBe("SAR 5.00");
+    expect(fmtPlain(5, "₹")).toBe("₹5.00");
   });
   it("text-mode thermal receipts print the code for both signs", () => {
     expect(toAscii("⃃ 1,200", "AED")).toBe("AED 1,200");

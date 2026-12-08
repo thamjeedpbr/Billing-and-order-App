@@ -13,6 +13,7 @@ import { F, Sections } from "@/components/print/blocks/a4";
 import { FieldSlot } from "@/components/print/arrange";
 import { fieldShown, type TemplateSettings } from "@/lib/print/settings";
 import { ThermalFooter, ThermalHtml, ThermalQr, ThermalSheet } from "@/components/print/blocks/thermal";
+import { ARABIC_COUNTRIES } from "@/lib/tax-system";
 import type { TemplateProps } from "./page";
 
 export const T80_MARKET_SECTIONS = ["header", "title", "details", "token", "items", "totals", "words", "payments", "taxes", "summary", "notes", "terms", "qr", "footer"] as const;
@@ -29,11 +30,12 @@ const CSS = `
   .mk .ttl { text-align: center; font-weight: 800; font-size: 1.15em; letter-spacing: 1px; border-top: 1.5px solid #000; border-bottom: 1.5px solid #000; padding: 2px 0; margin-top: 4px; }
   .mk .ttl .ar { display: block; letter-spacing: 0; font-size: .9em; }
   .mk .kv { display: flex; justify-content: space-between; gap: 6px; }
-  .mk .kv > span:last-child { text-align: right; }
+  .mk .kv > :last-child { text-align: right; white-space: nowrap; }
+  .mk .kv .ar { font-size: .85em; color: #333; }
   .mk .sm { font-size: .86em; }
   .mk .mut { color: #333; }
   .mk table.it td { padding: 0; }
-  .mk table.it thead td { font-weight: 700; border-bottom: 1px solid #000; padding-bottom: 2px; vertical-align: bottom; }
+  .mk table.it thead td { white-space: nowrap; font-weight: 700; border-bottom: 1px solid #000; padding-bottom: 2px; vertical-align: bottom; }
   .mk table.it thead .ar { display: block; font-weight: 600; font-size: .85em; }
   .mk table.it .sl { width: 4.5mm; }
   .mk table.it td.r { padding-left: 6px; white-space: nowrap; }
@@ -68,10 +70,12 @@ export function T80Market({ doc, s, autoClose }: TemplateProps) {
   const f = printFormat(doc.locale, s.dateFormat);
   const sl = doc.seller;
   const t = doc.totals;
-  // Arabic beside the English: a bilingual template, and always on a Saudi tax document (ZATCA)
-  const bi = s.style.language !== "en" || doc.tax.zatca;
-  const h = heading(doc, bi ? { ...s, style: { ...s.style, language: "bilingual" } } : s);
-  const n = sellerNames(doc, bi ? { ...s, style: { ...s.style, language: "bilingual" } } : s);
+  // Arabic beside the English: always on a Saudi tax document (ZATCA); else a bilingual template in an Arabic-speaking
+  // country (an Indian shop that picks the Saudi layout gets it in English only)
+  const bi = doc.tax.zatca || (s.style.language !== "en" && ARABIC_COUNTRIES.has(doc.tax.country));
+  const sl2 = { ...s, style: { ...s.style, language: bi ? ("bilingual" as const) : ("en" as const) } };
+  const h = heading(doc, sl2);
+  const n = sellerNames(doc, sl2);
   const india = doc.tax.india;
   const igst = india && !!doc.interState;
   const tx = doc.tax.tax; // "GST" / "VAT"
@@ -100,8 +104,8 @@ export function T80Market({ doc, s, autoClose }: TemplateProps) {
           </>),
           title: <div className="ttl">{h.en.toUpperCase()}{h.ar && <span className="ar">{h.ar}</span>}</div>,
           details: (<div style={{ marginTop: 3 }}>
-            <div className="kv"><span>{label(s, "number", doc.kind === "pos_bill" || doc.kind === "sale_invoice" ? "Inv No" : numberLabelOf(doc.kind))}: <b className="num">{doc.number}</b></span><span className="num">{f.day(doc.date)}  {f.time(doc.date)}</span></div>
-            {bi && <div className="kv sm mut"><span className="ar">{AR.number}</span><span className="ar">التاريخ والوقت</span></div>}
+            <div className="kv"><span>{label(s, "number", doc.kind === "pos_bill" || doc.kind === "sale_invoice" ? "Inv No" : numberLabelOf(doc.kind))}{bi && <span className="ar"> {AR.number}</span>}</span><b className="num">{doc.number}</b></div>
+            <div className="kv"><span>{label(s, "date", "Date")}{bi && <span className="ar"> التاريخ</span>}</span><span className="num">{f.day(doc.date)}  {f.time(doc.date)}</span></div>
             {fieldShown(s, "meta.refs") && doc.refs.map((r) => <div key={r.label} className="kv"><span>{r.label}</span><span className="num">{r.value}</span></div>)}
             {c && fieldShown(s, "details.customer") && <div><FieldSlot k="details.customer" inline>Party</FieldSlot>: <b>{[c.name, c.company].filter(Boolean).join(" · ")}</b>{bi && <span className="ar mut"> العميل</span>}</div>}
             {c?.phone && fieldShown(s, "party.phone") && <div className="num">Ph: {c.phone}</div>}
@@ -191,7 +195,7 @@ function Lines({ doc, s, bi }: { doc: PrintDoc; s: TemplateSettings; bi: boolean
   return (
     <table className="it"><thead><tr>
       <td className="sl">#</td>
-      <td><Bi en={<>Description{!noPrices && <span className="mut" style={{ fontWeight: 400 }}> · Qty × {priceName}</span>}</>} ar={AR.item} bi={bi} /></td>
+      <td><Bi en="Description" ar={AR.item} bi={bi} />{!noPrices && <span className="mut" style={{ display: "block", fontWeight: 400, whiteSpace: "nowrap" }}>Qty × {priceName}</span>}</td>
       {!noPrices && <td className="r"><Bi en={`${doc.tax.tax}%`} ar="الضريبة" bi={bi} /></td>}
       <td className="r"><Bi en={noPrices ? "Qty" : "Amount"} ar={noPrices ? AR.qty : AR.total} bi={bi} /></td>
     </tr></thead><tbody>

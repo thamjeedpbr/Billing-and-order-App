@@ -15,6 +15,7 @@ import { ensureEosDefaults, listSettlements } from "@/lib/services/settlement";
 import { AlertList, AddReminderButton } from "@/components/hrm/Reminders";
 import { Attachments } from "@/components/shared/Attachments";
 import { countryByCode } from "@/lib/countries";
+import { isPlModule, plModulesOn, PL_MODULE_LABELS } from "@/lib/pl-modules";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import { EMPLOYMENT_LABELS, STATUS_LABELS, STATUS_TONE } from "@/lib/hrm-labels";
 
@@ -103,6 +104,7 @@ export default async function StaffMemberPage({ params }: { params: Promise<{ id
               {row("Mobile", u.mobile && <a href={`tel:${u.mobile}`} className="tabular-nums text-brand">{u.mobile}</a>)}
               {row("Department", st.department)}
               {row("Works at", st.location)}
+              {plModulesOn(session.business?.enabledModules).length > 1 && row("Counts under", isPlModule(p?.plModule) && plModulesOn(session.business?.enabledModules).includes(p.plModule) ? PL_MODULE_LABELS[p.plModule] : "Whole business")}
               {row("Joined", d(p?.joinedOn))}
               {row("Probation ends", d(p?.probationEndsOn))}
               {row("Contract ends", d(p?.contractEndsOn))}

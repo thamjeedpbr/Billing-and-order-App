@@ -41,6 +41,8 @@ const schema = z.object({
     // modules/production-planning.md §Settings
     planning: z.object({ forecastDays: z.coerce.number().int().min(1).max(365), coverDays: z.coerce.number().int().min(1).max(120), roundToOrderQty: z.boolean(), countOnOrder: z.boolean(), wholeBatches: z.boolean(), makeSemiFinished: z.boolean() }).optional() }),
   payments: z.object({ opening_first: z.boolean() }),
+  // lib/print/preview-pref.ts: print pages show the document and print on a tap (each device can change it on the page)
+  print: z.object({ preview: z.boolean() }),
   purchases: z.object({ supplier_bill: z.object({ required: z.boolean(), unique: z.boolean() }) }),
   sales: z.object({
     columns: z.object({ unit_price: z.boolean(), tax_mode: z.boolean(), discount: z.boolean(), tax: z.boolean() }),
@@ -52,9 +54,9 @@ export const saveBusiness = action({
   schema, permission: "settings.business",
   run: async (input, session) => {
     const db = await getDb();
-    const { pos, manufacturing, payments, purchases, sales, taxSystem, ...rest } = input;
+    const { pos, manufacturing, payments, print, purchases, sales, taxSystem, ...rest } = input;
     const cur = (session.business!.settings as Record<string, unknown>) ?? {};
-    const settings = { ...cur, pos: { ...((cur.pos as Record<string, unknown>) ?? {}), ...pos }, manufacturing: { ...((cur.manufacturing as Record<string, unknown>) ?? {}), ...manufacturing }, payments: { ...((cur.payments as Record<string, unknown>) ?? {}), ...payments }, purchases: { ...((cur.purchases as Record<string, unknown>) ?? {}), ...purchases }, sales: { ...((cur.sales as Record<string, unknown>) ?? {}), ...sales }, tax: { ...((cur.tax as Record<string, unknown>) ?? {}), system: taxSystem } };
+    const settings = { ...cur, pos: { ...((cur.pos as Record<string, unknown>) ?? {}), ...pos }, manufacturing: { ...((cur.manufacturing as Record<string, unknown>) ?? {}), ...manufacturing }, payments: { ...((cur.payments as Record<string, unknown>) ?? {}), ...payments }, print: { ...((cur.print as Record<string, unknown>) ?? {}), ...print }, purchases: { ...((cur.purchases as Record<string, unknown>) ?? {}), ...purchases }, sales: { ...((cur.sales as Record<string, unknown>) ?? {}), ...sales }, tax: { ...((cur.tax as Record<string, unknown>) ?? {}), system: taxSystem } };
     const wasSystem = taxSystemOf(session.business);
     const country = countryById(rest.countryId)!;
     if (!allowedTaxSystems(country).includes(taxSystem)) throw new AppError(country.code === "IN" ? "A business in India uses GST (or No tax) — VAT is for other countries." : "GST is India's tax — pick VAT or No tax for this country.", "taxSystem");
@@ -80,6 +82,7 @@ export async function saveBusinessForm(_prev: ActionResult<{ ok: boolean }> | nu
     ...(fd.has("plan_forecast_days") ? { planning: { forecastDays: fd.get("plan_forecast_days") || 28, coverDays: fd.get("plan_cover_days") || 7, roundToOrderQty: fd.get("plan_round") === "on",
       countOnOrder: fd.get("plan_on_order") === "on", wholeBatches: fd.get("plan_whole") === "on", makeSemiFinished: fd.get("plan_semi") === "on" } } : {}) };
   o.payments = { opening_first: fd.get("pay_opening_first") === "on" };
+  o.print = { preview: fd.get("print_preview") === "on" };
   o.purchases = { supplier_bill: { required: fd.get("pur_bill_required") === "on", unique: fd.get("pur_bill_unique") === "on" } };
   o.sales = {
     columns: Object.fromEntries(SALE_COLUMNS.map((c) => [c.key, fd.get(`salecol_${c.key}`) === "on"])),

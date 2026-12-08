@@ -1,0 +1,1 @@
+ALTER TABLE "zatca_units" ADD COLUMN "seller" jsonb;

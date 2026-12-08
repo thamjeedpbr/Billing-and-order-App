@@ -53,7 +53,9 @@ export const bootDatabase = (databaseUrl: string, nodeCode: string) => runBoot(d
 /** Setup D: check the shared database's version (and update it if this app is newer and allowed) — never changes it for this PC. */
 export const bootDirectDatabase = (databaseUrl: string) => runBoot(databaseUrl, ["direct"], {}, 5 * 60_000);
 
-export type ServerEnv = { databaseUrl: string; appSecret: string; jobSecret: string; host: string; port: number; appUrl?: string;
+export type ServerEnv = { databaseUrl: string; appSecret: string; jobSecret: string;
+  /** DB_CRED_KEY: encrypts a ZATCA device's private key and CSID secrets in this PC's database (secrets.ts) */
+  credKey: string; host: string; port: number; appUrl?: string;
   /** setup D: the database is the business's own, shared with its other PCs and the website (docs/24 §2) */
   direct?: boolean;
   /** this PC's device token: the app server shows it to the website for a user's first sign-in here (lib/desktop/login.ts) */
@@ -70,7 +72,7 @@ export async function startServer(e: ServerEnv): Promise<string> {
   const entry = path.join(serverDir(), "app", "entry.cjs");
   const started = child = node(existsSync(entry) ? entry : path.join(serverDir(), "app", "server.js"), [], {
     NODE_ENV: "production", APP_RUNTIME: "desktop", PORT: String(e.port), HOSTNAME: e.host,
-    DATABASE_URL: e.databaseUrl, APP_SECRET: e.appSecret, JOB_RUNNER_SECRET: e.jobSecret,
+    DATABASE_URL: e.databaseUrl, APP_SECRET: e.appSecret, JOB_RUNNER_SECRET: e.jobSecret, DB_CRED_KEY: e.credKey,
     DESKTOP_DATA_DIR: app.getPath("userData"), NEXT_TELEMETRY_DISABLED: "1",
     // the website (cloud sync, docs/18 §B3): a synced PC checks a website user's first sign-in there
     ...(e.appUrl ? { DESKTOP_APP_URL: e.appUrl } : {}),

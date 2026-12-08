@@ -1,4 +1,5 @@
 import "../src/lib/env/load";
+import { expectContactBooks } from "./support/contact-check";
 import { describe, it, expect } from "vitest";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -91,6 +92,7 @@ run("merge invoices: lines, stock and money move without changing totals", () =>
         expect(Number((await tx.execute<{ s: string }>(sql`select coalesce(sum(quantity), 0) s from stock_movements where variation_id = ${v!.id} and location_id = ${L}`))[0]!.s)).toBe(20);
         expect(await balance()).toBe(-1500);                  // the 1500 paid stays as advance
 
+        await expectContactBooks(tx);
         throw ROLLBACK;
       });
     } catch (e) {

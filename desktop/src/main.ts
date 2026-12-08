@@ -14,7 +14,7 @@ import { checkHost, cleanHosts, findHosts, hostOrigin, startFallback, type Fallb
 import { listBluetooth, writeBluetooth } from "./bluetooth";
 import { answerDiscovery, HUB_PORTS, lanAddresses, portFree } from "./lan-scan";
 import { checkNow, closeUpdateWindow, startUpdates, updateState } from "./updates";
-import { aiPanel, hideAll as hideAiPanel, watchWindow as watchAiPanel, type AiOp } from "./ai-panel";
+import { aiPanel, hideAll as hideAiPanel, setWebsite as setAiWebsite, watchWindow as watchAiPanel, type AiOp } from "./ai-panel";
 import { sendDeviceId } from "./hub-device";
 import { fixFirewall, probeHub } from "./hub-probe";
 import { activate as activateLicence, activateWithCode, currentLicence, licenceFile, machineHash, pcCode, readDirect, readToken, renew as renewLicence } from "./licence";
@@ -100,6 +100,7 @@ function createWindow() {
   // the shop PC fallback: a counter in use never jumps back to the website mid-bill; a note on the shop PC's pages
   main.webContents.on("before-input-event", () => fallback?.input());
   main.webContents.on("did-finish-load", () => fallback?.pageLoaded());
+  setAiWebsite(config.appUrl);
   watchAiPanel(main);
 }
 
@@ -154,7 +155,7 @@ function ipc() {
   ipcMain.handle("desktop:ai-panel", async (e, op: AiOp) => {
     if (!main || e.sender !== main.webContents || !isAppUrl(e.sender.getURL()) || !op || typeof op !== "object") return false;
     if (op.op === "show" && op.bounds && !["x", "y", "width", "height"].every((k) => Number.isFinite((op.bounds as Record<string, unknown>)[k]))) return false;
-    try { return aiPanel(main, op); } catch { hideAiPanel(); return false; }
+    try { return await aiPanel(main, op); } catch { hideAiPanel(); return false; }
   });
   // window.desktop.print(kind): silently to the chosen printer, or the system dialog when none is set for that kind
   ipcMain.handle("desktop:print", async (e, kind: "receipt" | "document") => {
@@ -362,7 +363,7 @@ async function startLocal() {
   void main!.loadFile(STATIC("starting.html"), { query: { step: "Starting the app…" } });
   appPort = config.shareOnLan ? await hubPort() : await freePort();
   const licence = noLicence() ? undefined : { file: licenceFile(), publicKey: config.licencePublicKey, machine: await machineHash() };
-  const url = await startServer({ databaseUrl, appSecret: secrets.appSecret, jobSecret: secrets.jobSecret, host: config.shareOnLan ? "0.0.0.0" : "127.0.0.1", port: appPort, licence, appUrl: config.appUrl, deviceToken: noLicence() ? null : readToken() });
+  const url = await startServer({ databaseUrl, appSecret: secrets.appSecret, jobSecret: secrets.jobSecret, credKey: secrets.credKey, host: config.shareOnLan ? "0.0.0.0" : "127.0.0.1", port: appPort, licence, appUrl: config.appUrl, deviceToken: noLicence() ? null : readToken() });
   origin = new URL(url).origin;
   // tablets and counters on the Wi-Fi find this PC by asking (lan-scan.ts) — no address to type
   if (config.shareOnLan) {
@@ -420,7 +421,7 @@ async function startDirect(url: string) {
   void main!.loadFile(STATIC("starting.html"), { query: { step: "Starting the app…" } });
   appPort = config.shareOnLan ? await hubPort() : await freePort();
   const licence = { file: licenceFile(), publicKey: config.licencePublicKey, machine: await machineHash() };
-  const u = await startServer({ databaseUrl: url, appSecret: secrets!.appSecret, jobSecret: secrets!.jobSecret, host: config.shareOnLan ? "0.0.0.0" : "127.0.0.1", port: appPort, licence, appUrl: config.appUrl, direct: true, deviceToken: readToken() });
+  const u = await startServer({ databaseUrl: url, appSecret: secrets!.appSecret, jobSecret: secrets!.jobSecret, credKey: secrets!.credKey, host: config.shareOnLan ? "0.0.0.0" : "127.0.0.1", port: appPort, licence, appUrl: config.appUrl, direct: true, deviceToken: readToken() });
   origin = new URL(u).origin;
   if (config.shareOnLan) { stopDiscovery = answerDiscovery(() => (config.shareOnLan && appPort ? { port: appPort } : null)); watchHub(u); }
   timers.push(runLocalPrinting(u, secrets!.jobSecret));

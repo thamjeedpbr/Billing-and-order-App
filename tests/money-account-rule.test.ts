@@ -1,4 +1,5 @@
 import "../src/lib/env/load";
+import { expectContactBooks } from "./support/contact-check";
 import { describe, it, expect } from "vitest";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -23,7 +24,8 @@ async function inRollback(fn: (tx: Tx) => Promise<void>) {
   const client = postgres(url!, { prepare: false, max: 1 });
   const db = drizzle(client, { schema, casing: "snake_case" });
   try {
-    await db.transaction(async (tx) => { await fn(tx); throw ROLLBACK; }).catch((e) => { if (e !== ROLLBACK) throw e; });
+    await db.transaction(async (tx) => { await fn(tx); await expectContactBooks(tx);
+    throw ROLLBACK; }).catch((e) => { if (e !== ROLLBACK) throw e; });
   } finally { await client.end(); }
 }
 

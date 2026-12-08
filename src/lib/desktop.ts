@@ -44,6 +44,11 @@ export type AiPanelBridge = {
   /** Show that chat website laid over `bounds` (CSS pixels of the page; null = where it was). `reset` = start a new chat. */
   show: (v: { key: string; url: string; bounds: AiRect | null; reset?: boolean }) => Promise<boolean>;
   hide: () => Promise<boolean>;
+  /**
+   * Newer desktop apps: open the sign-in link the user copied from the chat site's email in that chat's panel, so
+   * the sign-in finishes in the app, not in the browser their mail opens. The app reads the clipboard itself.
+   */
+  pasteLink?: (v: { key: string; url: string }) => Promise<{ ok: true } | { ok: false; error: "no-link" | "not-shown" }>;
   /** Open the chat's own website in the system browser. */
   external: (url: string) => Promise<boolean>;
 };

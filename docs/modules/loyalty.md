@@ -88,15 +88,14 @@ create table loyalty_entries (            -- the points ledger: append-only, sig
   source_type text,                                      -- document | payment | manual | job
   source_id bigint,
   rate_snapshot jsonb,                                   -- the rules used (earn) — later rule changes never rewrite history
-  expires_on date,                                       -- earn rows only, when expiry is on
-  remaining numeric(18,4),                               -- earn rows only: points not yet spent / expired (FIFO lots)
+  base_amount numeric(18,4),                             -- earn rows: the amount the points were counted on
   entry_date date not null,
   note text,
   created_by bigint references users(id), created_at timestamptz not null default now()
 );
 create index loyalty_entries_contact_idx on loyalty_entries (business_id, contact_id, entry_date);
 create index loyalty_entries_source_idx on loyalty_entries (source_type, source_id);
-create index loyalty_entries_lots_idx on loyalty_entries (contact_id, expires_on) where kind = 'earn' and remaining > 0;
+-- Built in L1 (migration 0091). Expiry lots (expires_on / remaining) come with L5.
 
 alter table contacts add column loyalty_member boolean not null default false;
 ```
@@ -268,7 +267,7 @@ All under the existing customer sign-in (`Authorization: Bearer`, WhatsApp code)
 
 | Phase | What |
 |---|---|
-| L1 | Module, settings, category rules, ledger, earning engine on all sale paths, customer Loyalty tab, add / deduct, POS display, bill print fields, permissions, tests |
+| L1 ✅ built 2026-12-07 | Module, settings, category rules, ledger, earning engine on all sale paths, customer Loyalty tab, add / deduct, POS display, bill print fields, permissions, tests |
 | L2 | Points tender on POS / sale screen / Android, cancel / return / refund paths, books (Loyalty rewards ledger) |
 | L3 | Move to wallet (staff), reports, dashboard liability |
 | L4 | Store API (§8) incl. held points on orders, self-service to wallet, openapi + developer pack |

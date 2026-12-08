@@ -1,6 +1,6 @@
 {
-  "id": "0d7e29a6-2ce9-4a88-9d5b-087d8b14fcd6",
-  "prevId": "f1a2d1ab-d22e-4297-b799-aba333ed602e",
+  "id": "1ad60600-707f-47a1-aa0d-9d078060b331",
+  "prevId": "9a33d872-adc1-4fbf-9db7-b2210dcc153a",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -22400,24 +22400,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "node": {
-          "name": "node",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "remote_id": {
-          "name": "remote_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "up_at": {
-          "name": "up_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -22459,34 +22441,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "zatca_attempts_remote_uq": {
-          "name": "zatca_attempts_remote_uq",
-          "columns": [
-            {
-              "expression": "business_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "node",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "remote_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "remote_id is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -22636,36 +22590,6 @@
         },
         "submitted_at": {
           "name": "submitted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "node": {
-          "name": "node",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "send_after": {
-          "name": "send_after",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cloud_changed_at": {
-          "name": "cloud_changed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "node_told_at": {
-          "name": "node_told_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "up_at": {
-          "name": "up_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -23005,24 +22929,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "node": {
-          "name": "node",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "node_name": {
-          "name": "node_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "remote_id": {
-          "name": "remote_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -23076,34 +22982,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "zatca_units_remote_uq": {
-          "name": "zatca_units_remote_uq",
-          "columns": [
-            {
-              "expression": "business_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "node",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "remote_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "node is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -23260,12 +23138,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "up_at": {
-          "name": "up_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -28759,6 +28631,12 @@
         },
         "notes": {
           "name": "notes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pl_module": {
+          "name": "pl_module",
           "type": "text",
           "primaryKey": false,
           "notNull": false

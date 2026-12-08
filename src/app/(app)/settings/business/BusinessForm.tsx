@@ -7,6 +7,8 @@ import { SALE_COLUMNS, saleUiSettings, type DiscountKind } from "@/lib/sale-sett
 import { supplierBillRule } from "@/lib/supplier-bill";
 import { activeCountries, countryById, countryDefaults, countryLabel, DEFAULT_COUNTRY } from "@/lib/countries";
 import { allowedTaxSystems, defaultTaxLabel, defaultTaxSystem, TAX_SYSTEMS, taxSystemOf, VAT_PRESETS } from "@/lib/tax-system";
+import { plainSigns } from "@/lib/currency-signs";
+import { businessPrintPreview } from "@/lib/print/preview-pref";
 
 /**
  * docs/03 §2a: picking a country fills currency and time zone below as defaults (still editable before Save).
@@ -130,6 +132,7 @@ export function BusinessForm({ b }: { b: Record<string, unknown> }) {
         <Checkbox name="pos_require_serial" label="Require serial / IMEI when selling tracked products — a bill of a serial-tracked item must name the unit(s) sold" defaultChecked={pos.require_serial === true} />
         <Checkbox name="pos_require_register" label="Cash register must be open before billing" defaultChecked={pos.require_register === true} />
         <Checkbox name="pos_print_preview" label="Show print preview — after each bill the receipt is shown first and prints on a tap on Print (off: it prints straight away). A counter can change this for itself under MORE." defaultChecked={pos.print_preview === true} />
+        <Checkbox name="print_preview" label="Show print preview for other prints — invoices, quotations, statements, labels and reports open first and print on a tap on Print (off: they print straight away). Each computer can change this for itself on the print page." defaultChecked={businessPrintPreview(b.settings)} />
         <Checkbox name="pos_round_to_whole" label="Round POS totals to the whole rupee" defaultChecked={pos.round_to_whole === true} />
         <Field label="Sell screen" hint="Simple: big tiles, one button per step, plain words (docs/22). Each tablet can switch under More on the sell screen.">
           <Select name="pos_ui_mode" defaultValue={pos.ui_mode === "simple" ? "simple" : "classic"}><option value="classic">Classic (dense, keyboard hotkeys)</option><option value="simple">Simple (touch, for new or older staff)</option></Select>
@@ -184,7 +187,7 @@ function DiscountField({ name, label, hint, value, sym }: { name: string; label:
   return (
     <Field label={label} hint={hint}>
       <Select name={name} defaultValue={value}>
-        <option value="fixed">Fixed amount ({sym})</option>
+        <option value="fixed">Fixed amount ({plainSigns(sym)})</option>
         <option value="percentage">Percentage (%)</option>
         <option value="">None — pick each time</option>
       </Select>

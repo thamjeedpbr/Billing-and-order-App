@@ -21,6 +21,7 @@ import { autoFeedbackTx } from "./feedback";
 import { logEvent } from "@/lib/db/log";
 import { inMyLocations } from "@/lib/auth/locations";
 import { moneyAmount } from "@/lib/money-input";
+import { linkBusiness } from "@/lib/db/tenant";
 
 /**
  * Rental (modules/rental.md, docs/25 M3) — transaction functions. Each takes the caller's transaction and the session;
@@ -625,7 +626,7 @@ export async function saveRentalTx(tx: Tx, session: Session, input: SaveRentalIn
   } else {
     if (!can(session, "rental.create")) throw new AppError("You need permission: rental.create");
     const rentNo = await nextNumber(tx as never, { businessId: bid, locationId: input.locationId, docType: "rental", fyStartMonth: session.business!.fyStartMonth ?? 4, timeZone: session.business!.timeZone });
-    [r] = await tx.insert(s.rentalOrders).values({ businessId: bid, rentNo, status: "draft", publicToken: `${bid}-${newPublicToken()}`, createdBy: session.user.id, ...header }).returning() as [Rental];
+    [r] = await tx.insert(s.rentalOrders).values({ businessId: bid, rentNo, status: "draft", publicToken: `${await linkBusiness(tx, bid)}-${newPublicToken()}`, createdBy: session.user.id, ...header }).returning() as [Rental];
   }
   await tx.insert(s.rentalLines).values(priced.map((l) => ({
     businessId: bid, rentalId: r.id, productId: l.productId, qty: l.qty.toFixed(4), serialId: l.serialId, startAt: l.startAt, endAt: l.endAt,
@@ -1223,7 +1224,7 @@ export async function deleteDraftRentalTx(tx: Tx, session: Session, id: number) 
 
 export async function rotateTokenTx(tx: Tx, session: Session, id: number) {
   const r = await lockRental(tx, session, id);
-  const token = `${r.businessId}-${newPublicToken()}`;
+  const token = `${await linkBusiness(tx, r.businessId)}-${newPublicToken()}`;
   await tx.update(s.rentalOrders).set({ publicToken: token, updatedAt: new Date() }).where(eq(s.rentalOrders.id, r.id));
   await event(tx, session, r.id, "link_changed");
   return { token };

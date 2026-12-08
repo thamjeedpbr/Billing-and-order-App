@@ -157,6 +157,10 @@ describe("country templates", () => {
     const sa = html(createElement(TEMPLATES["t80.market-saudi"].Component, { doc: doc(SA, { kind: "pos_bill", saudiKind: "simplified", rateSummary: [{ rate: 15, taxable: "100000.00", tax: "15000.00" }] }), s: settingsOf("t80.market-saudi") }));
     for (const t of ["SIMPLIFIED TAX INVOICE", "فاتورة ضريبية مبسطة", "VAT%", "Total VAT", "data-qr", "الإجمالي شامل الضريبة"]) expect(sa).toContain(t);
     expect(sa).not.toContain("CGST");
+    // the Saudi layout picked by an Indian shop: English only, number and date on their own rows
+    const inSa = html(createElement(TEMPLATES["t80.market-saudi"].Component, { doc: d, s: settingsOf("t80.market-saudi") }));
+    for (const t of ["TAX INVOICE", "Inv No", "Date", "GST%"]) expect(inSa).toContain(t);
+    for (const t of ["فاتورة", "رقم الفاتورة", "الصنف"]) expect(inSa).not.toContain(t);
   });
 
   it("t80.saudi: boxed bilingual with the QR; t80.india: GSTIN and CGST / SGST", () => {

@@ -232,11 +232,10 @@ bills as "not signed" — **Sign them** signed them a second time and sent a sec
   Renew there); Devices & setup — "Units on your PCs" (read-only); the bill page's ZATCA card says which PC signed it.
   Alerts, the owner's hourly email, Super admin › ZATCA, the print QR and credit notes (`lib/zatca/parent.ts`) read the
   copies like their own rows. Each PC still shows only its own devices and bills.
-- **Desktop key** (`lib/db/secret-box.ts`): the desktop app had no `DB_CRED_KEY`, so setting up a device on a PC failed
-  when sealing its key. A PC (setups A–C) now seals with a key made from its own `APP_SECRET` (OS keychain). Setup D
-  writes to the website's database and gets none — set its devices up on the website.
+- **Desktop key**: the desktop app had no `DB_CRED_KEY`, so setting up a device on a PC failed when sealing its key.
+  Each install now makes its own key once and keeps it with its other secrets (`desktop/src/secrets.ts` `credKey`).
 - Refused on the website for a PC's device or bill: Fix and sign again, Renew, set up again, Sign again on Production.
-- Migration `0091_zatca_cloud_copy`. Tests: `tests/sync-zatca.test.ts` (PC and website databases: up, not signed twice,
+- Migration `0093_zatca_cloud_copy`. Tests: `tests/sync-zatca.test.ts` (PC and website databases: up, not signed twice,
   overdue send with the PC's login, answer down, acknowledged).
 - Not done: a PC told to sign again (a rejected bill) from the website — it is fixed on the PC; the website's copy of a
   PC device's chain is checked "as sent up so far".

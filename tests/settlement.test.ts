@@ -1,4 +1,5 @@
 import "../src/lib/env/load";
+import { expectContactBooks } from "./support/contact-check";
 import { describe, it, expect } from "vitest";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -104,6 +105,7 @@ run("final settlement against the database", () => {
         // the report lists active staff only (Suresh has left)
         const rep = await eosOwedIn(T, session, "2031-12-31");
         expect(rep.rows.some((r) => r.userId === u!.id)).toBe(false);
+        await expectContactBooks(tx);
         throw ROLLBACK;
       });
     } catch (e) { if (e !== ROLLBACK) throw e; } finally { await client.end(); }

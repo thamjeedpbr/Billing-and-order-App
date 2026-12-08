@@ -1,4 +1,5 @@
 import "../src/lib/env/load";
+import { expectContactBooks } from "./support/contact-check";
 import { describe, it, expect, vi } from "vitest";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -130,6 +131,7 @@ run("investments portal", () => {
 
         // two investor profiles can't become one
         expect(await refused(tx as never, () => mergeCustomersTx(tx, { businessId: business.id, userId: Number(user.id), fyStartMonth: 4 }, A.contactId, B.contactId))).toMatch(/Both customers are investors/);
+        await expectContactBooks(tx);
         throw ROLLBACK;
       });
     } catch (e) {

@@ -1,4 +1,5 @@
 import "../src/lib/env/load";
+import { expectContactBooks } from "./support/contact-check";
 import { describe, it, expect } from "vitest";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -111,6 +112,7 @@ run("cash register: counted once", () => {
         expect(sus!.n).toBe(0);
         await balanced();
 
+        await expectContactBooks(tx);
         throw ROLLBACK;
       });
     } catch (e) { if (e !== ROLLBACK) throw e; }

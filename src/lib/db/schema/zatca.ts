@@ -25,6 +25,12 @@ export const zatcaUnits = pgTable("zatca_units", {
   serialNumber: text("serial_number").notNull(),              // 1-<solution>|2-<model>|3-<serial>
   orgUnit: text("org_unit").notNull(),
   invoiceTypes: text("invoice_types").notNull().default("1100"),
+  /**
+   * The company and branch this device signs as, typed when it was set up (Settings › ZATCA › Set up a unit): legal
+   * name, VAT number, CRN, industry, national address. On its CSR and on every invoice it signs. Null on units set up
+   * before 2026-12-07: those sign as the business (Settings › Business) and the shop's / business's ZATCA address.
+   */
+  seller: jsonb("seller").$type<{ name: string; vatNumber: string; crn: string; industry: string; address: { street: string; building: string; district: string; city: string; postalZone: string; additional: string } }>(),
   privateKey: text("private_key").notNull(),                  // sealed (secret-box), hex secp256k1 key
   csr: text("csr"),
   complianceRequestId: text("compliance_request_id"),

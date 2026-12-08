@@ -1,4 +1,5 @@
 import "../src/lib/env/load";
+import { expectContactBooks } from "./support/contact-check";
 import { describe, it, expect } from "vitest";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -109,6 +110,7 @@ run("billed sale: edit and cancel keep stock and money in sync", () => {
         expect(await balance()).toBe(before); // bill (−150) and payment (+150) both gone
         expect(await level()).toBe(8);
 
+        await expectContactBooks(tx);
         throw ROLLBACK;
       });
     } catch (e) {
@@ -243,6 +245,7 @@ run("billed sale: edit and cancel keep stock and money in sync", () => {
         expect(payContact.map((r) => Number(r.c))).toEqual([C]);
         // a named customer's bill still can't change customer
         await refuses(() => saveSaleTx(tx, session, sale(3, { id: w.id, contactId: W })), /customer of a billed invoice/);
+        await expectContactBooks(tx);
         throw ROLLBACK;
       });
     } catch (e) {

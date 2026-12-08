@@ -11,7 +11,7 @@ import { contactSchema, type ContactInput } from "@/lib/validation/contacts";
 import { saveAddresses } from "./contact-addresses";
 import type { ActionResult } from "@/lib/validation/common";
 import { ulid } from "ulid";
-import { publicToken } from "@/lib/db/tenant";
+import { linkBusiness, publicToken } from "@/lib/db/tenant";
 import { businessCountry } from "@/lib/countries";
 import { normalizePhone } from "@/lib/phone";
 import { nextContactCode } from "./contact-code";
@@ -69,7 +69,7 @@ const createContactAs = (permission: string) => action({
     await assertGroups(db, bid, input);
     const id = await db.transaction(async (tx) => {
       const [row] = await tx.insert(s.contacts).values({
-        ...toRow(input), businessId: bid, code: input.code || (await nextCode(tx, bid, input.kind)), displayName: displayName(input), publicToken: publicToken(bid, ulid().toLowerCase()), createdBy: session.user.id,
+        ...toRow(input), businessId: bid, code: input.code || (await nextCode(tx, bid, input.kind)), displayName: displayName(input), publicToken: publicToken(await linkBusiness(tx, bid), ulid().toLowerCase()), createdBy: session.user.id,
       }).returning({ id: s.contacts.id });
       await saveAddresses(tx, row!.id, input);
       await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "contact", entityId: row!.id, action: "created" });
@@ -287,7 +287,7 @@ export async function importContacts(kind: "customer" | "supplier", rows: Import
     try {
       const input = parsed.data;
       const id = await db.transaction(async (tx) => {
-        const [row] = await tx.insert(s.contacts).values({ ...toRow(input), businessId: bid, code: input.code || (await nextCode(tx, bid, input.kind)), displayName: displayName(input), publicToken: publicToken(bid, ulid().toLowerCase()), createdBy: session.user.id }).returning({ id: s.contacts.id });
+        const [row] = await tx.insert(s.contacts).values({ ...toRow(input), businessId: bid, code: input.code || (await nextCode(tx, bid, input.kind)), displayName: displayName(input), publicToken: publicToken(await linkBusiness(tx, bid), ulid().toLowerCase()), createdBy: session.user.id }).returning({ id: s.contacts.id });
         await saveAddresses(tx, row!.id, input);
         await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "contact", entityId: row!.id, action: "imported" });
         return row!.id;

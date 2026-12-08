@@ -1720,8 +1720,16 @@ export const MIGRATIONS: EmbeddedMigration[] = [
   ]
  },
  {
-  "tag": "0090_loyalty",
-  "when": 1796632557674,
+  "tag": "0090_staff_pl_module",
+  "when": 1796527553333,
+  "hash": "9b9488b097bad9965d53a102f4530b8b4ba722945216a46bf32244b1946fcf01",
+  "statements": [
+   "ALTER TABLE \"staff_profiles\" ADD COLUMN \"pl_module\" text;"
+  ]
+ },
+ {
+  "tag": "0091_loyalty",
+  "when": 1796633832252,
   "hash": "1caf5c31feacaaeeac4c0e2dcdba8d48bf73024555b10a55b499b630f1eaae6b",
   "statements": [
    "CREATE TABLE \"loyalty_entries\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"loyalty_entries_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"contact_id\" bigint NOT NULL,\n\t\"kind\" text NOT NULL,\n\t\"points\" numeric(18, 4) NOT NULL,\n\t\"value\" numeric(18, 4),\n\t\"source_type\" text,\n\t\"source_id\" bigint,\n\t\"base_amount\" numeric(18, 4),\n\t\"rate_snapshot\" jsonb,\n\t\"entry_date\" date NOT NULL,\n\t\"note\" text,\n\t\"created_by\" bigint,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\tCONSTRAINT \"loyalty_entries_kind_chk\" CHECK (kind in ('earn','redeem','to_wallet','adjust','expire'))\n);",
@@ -1740,8 +1748,16 @@ export const MIGRATIONS: EmbeddedMigration[] = [
   ]
  },
  {
-  "tag": "0091_zatca_cloud_copy",
-  "when": 1796707258879,
+  "tag": "0092_zatca_unit_seller",
+  "when": 1796658900073,
+  "hash": "528b814e1b35acb93a3d9eda52820535ddd3d5288990adf075a3746a0e458879",
+  "statements": [
+   "ALTER TABLE \"zatca_units\" ADD COLUMN \"seller\" jsonb;"
+  ]
+ },
+ {
+  "tag": "0093_zatca_cloud_copy",
+  "when": 1796711363068,
   "hash": "38afb0bedae8f2b7d804f08e63df58ecdd8376bc4a7e3f2fbd0d3362236dd369",
   "statements": [
    "ALTER TABLE \"zatca_attempts\" ADD COLUMN \"node\" text;",

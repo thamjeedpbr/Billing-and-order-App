@@ -1,4 +1,5 @@
 import "../src/lib/env/load";
+import { expectContactBooks } from "./support/contact-check";
 import { describe, it, expect } from "vitest";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -85,6 +86,7 @@ run("running bill: add an order to the customer's bill from today", () => {
         const next = await saveSaleTx(tx, session, saleSchema.parse({ status: "final", subType: "invoice", contactId: Number(cust!.id), locationId: L, lines: [{ variationId: Number(v!.id), quantity: 1, unitPrice: 100, priceMode: "inclusive" }], payments: [] }));
         expect(seq(next.docNo)).toBe(seq(a.docNo) + 1);
 
+        await expectContactBooks(tx);
         throw ROLLBACK;
       });
     } catch (e) { if (e !== ROLLBACK) throw e; }

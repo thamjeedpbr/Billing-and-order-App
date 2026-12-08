@@ -2,7 +2,7 @@ import "server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { cache } from "react";
 import { cookies, headers } from "next/headers";
-import { eq } from "drizzle-orm";
+import { eq, sql, type SQL } from "drizzle-orm";
 import { getControlDb } from "./client";
 import * as s from "./schema";
 import { open } from "./secret-box";
@@ -134,6 +134,17 @@ export async function screenLinkHint(businessId: number): Promise<string> {
  * opens the right database without a login (docs/20 §2). Older links have no prefix and live in the control database.
  */
 export const publicToken = (businessId: number, id: string) => `${businessId}-${id}`;
+/**
+ * The number a NEW customer link starts with: the business's own, except on a shop PC that syncs, which numbers its
+ * rows itself (its business is usually 1) — there the website's number, learned from sync (lib/sync/link-business.ts).
+ * `q`: the transaction or database the token is saved with.
+ */
+export async function linkBusiness(q: { execute: (query: SQL) => PromiseLike<unknown> }, businessId: number): Promise<number> {
+  if (process.env.APP_RUNTIME !== "desktop") return businessId;
+  const rows = (await q.execute(sql`select value as v from sync_meta where key = 'web_business'`)) as unknown as Array<{ v: string }>;
+  const n = rows[0] ? Number(JSON.parse(rows[0].v)) : NaN;
+  return Number.isInteger(n) && n > 0 ? n : businessId;
+}
 export const businessOfPublicToken = (token: string): number | null => { const m = /^(\d+)-/.exec(token); return m ? Number(m[1]) : null; };
 /** A stored token as a link carries it: `<businessId>-…`. Older rows were saved without the prefix (a link without it
  * opens the control database only, so it never reaches a business with its own database). */

@@ -6,10 +6,10 @@ import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
 import { fmtDate } from "@/lib/format";
 import { useTimeZone } from "@/components/phone/CountryContext";
-import type { ZatcaSettings, ZatcaShopAddress } from "@/lib/services/zatca";
+import type { UnitSeller, ZatcaSettings, ZatcaShopAddress } from "@/lib/services/zatca";
 import { saveShopZatcaAddressAction, saveZatcaSettingsAction, zatcaOnboardAction, zatcaRenewAction, zatcaResignTestBillsAction } from "./actions";
 
-type Unit = { id: number; locationId: number | null; shop: string | null; env: string; status: string; commonName: string; serialNumber: string; orgUnit: string; icv: number; certExpiresAt: string | null; lastError: string | null };
+type Unit = { id: number; locationId: number | null; shop: string | null; env: string; status: string; commonName: string; serialNumber: string; orgUnit: string; icv: number; certExpiresAt: string | null; lastError: string | null; seller: UnitSeller | null };
 type Shop = { id: number; name: string; code: string | null; address: ZatcaShopAddress };
 type Overview = {
   units: Unit[];
@@ -26,6 +26,10 @@ const daysLeft = (iso: string | null) => (iso ? Math.floor((new Date(iso).getTim
 const EMPTY: ZatcaShopAddress = { street: "", building: "", district: "", city: "", postalZone: "", additional: "" };
 const oneLine = (a: ZatcaShopAddress) => [a.building && a.street ? `${a.building} ${a.street}` : a.street, a.district, a.city, a.postalZone].filter(Boolean).join(", ");
 
+/** A national address ZATCA takes (BR-KSA-37 / 66 / 67) — the full check is on the server. */
+const complete = (a: ZatcaShopAddress) => !!(a.street && /^\d{4}$/.test(a.building) && a.district && a.city && /^\d{5}$/.test(a.postalZone));
+type SellerForm = { sellerName: string; vatNumber: string; crn: string; industry: string } & ZatcaShopAddress;
+
 /** Defaults for a new unit: named after the shop, serial ending in its code. */
 const egsFor = (shop: Shop | null) => {
   const tag = shop ? (shop.code || String(shop.id)).replace(/[|\s]+/g, "-") : "0001";
@@ -37,24 +41,36 @@ const egsFor = (shop: Shop | null) => {
  * each shop's national address, and what happened to the latest bills (reported / cleared / rejected, retry).
  */
 /** `section`: "seller" = the seller card (and the Phase 2 switch); "devices" = set up a unit, the units, shop addresses. */
-export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, overview, section, currency = "SAR", aside }: { settings: ZatcaSettings; problemsFor: Record<string, string[]>; vatNumber: string; overview: Overview; section: "seller" | "devices"; currency?: string; /** next to the seller card: when bills are sent */ aside?: ReactNode }) {
+export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, businessName = "", overview, section, currency = "SAR", aside }: { settings: ZatcaSettings; problemsFor: Record<string, string[]>; vatNumber: string; businessName?: string; overview: Overview; section: "seller" | "devices"; currency?: string; /** next to the seller card: when bills are sent */ aside?: ReactNode }) {
   const router = useRouter();
   const [f, setF] = useState(settings);
   const [errors, setErrors] = useState<Record<string, string[]>>({});
   const [where, setWhere] = useState("");
   const shopOf = (id: string) => overview.shops.find((x) => String(x.id) === id) ?? null;
-  const [egs, setEgs] = useState({ env: "simulation" as "sandbox" | "simulation" | "production", otp: "", invoiceTypes: "1100" as "1100" | "1000" | "0100", ...egsFor(null) });
+  /**
+   * The company and branch a new device signs as (kept on the device, like aipos's per-branch ZATCA details): what that
+   * shop's current device was set up with, else the business's name and VAT number, the ZATCA CRN / industry and the
+   * shop's national address (or the business's).
+   */
+  const sellerFor = (id: string): SellerForm => {
+    const own = overview.units.find((u) => (id ? String(u.locationId) === id : u.locationId == null) && u.seller)?.seller;
+    if (own) return { sellerName: own.name, vatNumber: own.vatNumber, crn: own.crn, industry: own.industry, ...EMPTY, ...own.address };
+    const shop = id ? overview.shops.find((x) => String(x.id) === id)?.address : undefined;
+    const biz: ZatcaShopAddress = { street: settings.street, building: settings.building, district: settings.district, city: settings.city, postalZone: settings.postalZone, additional: settings.additional };
+    return { sellerName: businessName, vatNumber, crn: settings.crn, industry: settings.industry || "Retail", ...(shop && complete(shop) ? shop : biz) };
+  };
+  const [egs, setEgs] = useState({ env: "simulation" as "sandbox" | "simulation" | "production", otp: "", invoiceTypes: "1100" as "1100" | "1000" | "0100", ...egsFor(null), ...sellerFor("") });
+  const sv = (k: keyof SellerForm) => (e: { target: { value: string } }) => setEgs({ ...egs, [k]: e.target.value });
   const [editing, setEditing] = useState<{ id: number; a: ZatcaShopAddress } | null>(null);
   const [renewing, setRenewing] = useState<Unit | null>(null);
   const [pending, start] = useTransition();
   const set = (k: keyof ZatcaSettings) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const unitHere = overview.units.find((u) => (where ? String(u.locationId) === where : u.locationId == null));
-  const problems = problemsFor[where] ?? [];
   const expiring = overview.units.filter((u) => u.status === "active" && (daysLeft(u.certExpiresAt) ?? 99) <= 30);
   const tz = useTimeZone();
   const day = (iso: string | null) => fmtDate(iso, tz);
 
-  const pick = (id: string) => { setWhere(id); setEgs({ ...egs, otp: "", ...egsFor(shopOf(id)) }); };
+  const pick = (id: string) => { setWhere(id); setErrors({}); setEgs({ ...egs, otp: "", ...egsFor(shopOf(id)), ...sellerFor(id) }); };
   const save = () => start(async () => {
     const r = await saveZatcaSettingsAction(f);
     if (!r.ok) { setErrors(r.error.fieldErrors ?? {}); toast(r.error.message, "error"); return; }
@@ -130,7 +146,6 @@ export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, overview, 
           <option value="">The whole business (shops without their own)</option>
           {overview.shops.map((l) => <option key={l.id} value={l.id}>{l.name}{overview.units.some((u) => u.locationId === l.id) ? " · has its own unit" : ""}</option>)}
         </Select></Field>
-        {problems.length > 0 && <Alert tone="info">Still needed{where ? ` for ${shopOf(where)?.name}` : ""}: {problems.join(", ")}.</Alert>}
         <div className="grid grid-cols-2 gap-3">
           <Field label="Environment"><Select value={egs.env} onChange={(e) => setEgs({ ...egs, env: e.target.value as typeof egs.env })}>{Object.entries(ENV_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
           <Field label="OTP" error={errors.otp} hint={egs.env === "sandbox" ? "Sandbox: 123345 — developers only: its sample certificate is not your VAT number, so your bills are rejected" : egs.env === "simulation" ? "From the Fatoora Simulation portal, valid 1 hour" : "From the live Fatoora portal, valid 1 hour"}><Input value={egs.otp} onChange={(e) => setEgs({ ...egs, otp: e.target.value })} inputMode="numeric" maxLength={6} /></Field>
@@ -139,19 +154,38 @@ export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, overview, 
           <Field label="Serial" error={errors.serialNumber} hint="1-solution|2-model|3-serial"><Input value={egs.serialNumber} onChange={(e) => setEgs({ ...egs, serialNumber: e.target.value })} /></Field>
           <Field label="Issues"><Select value={egs.invoiceTypes} onChange={(e) => setEgs({ ...egs, invoiceTypes: e.target.value as typeof egs.invoiceTypes })}><option value="1100">B2B and B2C (standard + simplified)</option><option value="0100">B2C only (simplified)</option><option value="1000">B2B only (standard)</option></Select></Field>
         </div>
-        <div><Button onClick={onboard} disabled={pending || problems.length > 0}>{unitHere ? "Set up again" : "Set up with ZATCA"}</Button></div>
+        <div className="mt-1 border-t border-line-soft pt-3">
+          <div className="font-medium">Company and branch on this device</div>
+          <div className="text-[12px] text-ink-soft">What ZATCA registers this device under and what every bill it signs shows as the seller. Filled in from {unitHere?.seller ? "this shop's current device" : "Settings › Business and the shop's address"} — change anything that is different for this branch. The legal name and VAT number go into the device&apos;s certificate: changing them later means setting the device up again.</div>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="col-span-2"><Field label="Legal name (as registered for VAT)" error={errors.sellerName}><Input value={egs.sellerName} onChange={sv("sellerName")} maxLength={127} /></Field></div>
+          <Field label="VAT number" error={errors.vatNumber}><Input value={egs.vatNumber} onChange={sv("vatNumber")} inputMode="numeric" maxLength={15} /></Field>
+          <Field label="Commercial registration (CRN)" error={errors.crn} hint="This branch's CR number, 10 digits"><Input value={egs.crn} onChange={sv("crn")} inputMode="numeric" maxLength={10} /></Field>
+          <Field label="Industry" error={errors.industry}><Input value={egs.industry} onChange={sv("industry")} placeholder="Retail" /></Field>
+        </div>
+        <div className="grid grid-cols-3 gap-3">
+          <div className="col-span-2"><Field label="Street" error={errors.street}><Input value={egs.street} onChange={sv("street")} /></Field></div>
+          <Field label="Building no." error={errors.building}><Input value={egs.building} onChange={sv("building")} inputMode="numeric" maxLength={4} /></Field>
+          <Field label="District" error={errors.district}><Input value={egs.district} onChange={sv("district")} /></Field>
+          <Field label="City" error={errors.city}><Input value={egs.city} onChange={sv("city")} /></Field>
+          <Field label="Postal code" error={errors.postalZone}><Input value={egs.postalZone} onChange={sv("postalZone")} inputMode="numeric" maxLength={5} /></Field>
+          <Field label="Additional number (optional)" error={errors.additional}><Input value={egs.additional} onChange={sv("additional")} inputMode="numeric" maxLength={4} /></Field>
+        </div>
+        <div><Button onClick={onboard} disabled={pending}>{unitHere ? "Set up again" : "Set up with ZATCA"}</Button></div>
         <div className="text-[11.5px] text-ink-soft">This makes a key on this server, asks ZATCA for a compliance certificate, sends ZATCA its test invoices, then gets the production certificate. Setting up again starts a new unit with a new chain for this shop only; other shops keep signing.</div>
       </Card>
 
       <Card className="flex flex-col gap-2 lg:col-span-2">
         <h2 className="font-bold">Units</h2>
         <table className="w-full text-[12.5px]">
-          <thead><tr className="text-left text-ink-soft"><th>Signs for</th><th>Device</th><th>Environment</th><th>Status</th><th>Bills signed</th><th>Certificate until</th><th>Last problem</th><th /></tr></thead>
+          <thead><tr className="text-left text-ink-soft"><th>Signs for</th><th>Device</th><th>Company</th><th>Environment</th><th>Status</th><th>Bills signed</th><th>Certificate until</th><th>Last problem</th><th /></tr></thead>
           <tbody>
             {overview.units.map((u) => { const d = daysLeft(u.certExpiresAt); return (
               <tr key={u.id} className="border-t border-line-soft align-top">
                 <td className="font-medium">{u.shop ?? "Whole business"}</td>
                 <td>{u.commonName} <span className="text-ink-soft">· {u.serialNumber}</span></td>
+                <td className="text-[12px]">{u.seller ? <>{u.seller.name}<div className="text-ink-soft">VAT {u.seller.vatNumber}{u.seller.crn ? ` · CR ${u.seller.crn}` : ""}</div></> : <span className="text-ink-soft">Business details</span>}</td>
                 <td>{ENV_LABEL[u.env] ?? u.env}</td>
                 <td><Badge tone={u.status === "active" ? "blue" : "red"}>{u.status}</Badge></td>
                 <td>{u.icv}</td>
@@ -160,7 +194,7 @@ export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, overview, 
                 <td className="whitespace-nowrap text-right">{u.status === "active" && <Button variant={d != null && d <= 30 ? "primary" : "secondary"} className="!h-7 !px-2 !text-[12px]" onClick={() => setRenewing(u)}>Renew certificate</Button>}</td>
               </tr>
             ); })}
-            {!overview.units.length && <tr><td colSpan={8} className="py-3 text-ink-soft">No unit yet. Set one up above, for the whole business or for each shop.</td></tr>}
+            {!overview.units.length && <tr><td colSpan={9} className="py-3 text-ink-soft">No unit yet. Set one up above, for the whole business or for each shop.</td></tr>}
           </tbody>
         </table>
         <div className="text-[11.5px] text-ink-soft">Renew keeps the device, its counter and its chain. &ldquo;Set up again&rdquo; is for a new or broken device — it starts a new chain from counter 1.</div>
@@ -191,7 +225,7 @@ export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, overview, 
 
       <Card className="flex flex-col gap-2 lg:col-span-2">
         <h2 className="font-bold">Shop addresses</h2>
-        <div className="text-[12px] text-ink-soft">The national address printed on each shop&apos;s invoices and sent to ZATCA. Leave a shop empty to use the business address. Change it before setting up that shop&apos;s unit: the address goes on its certificate request.</div>
+        <div className="text-[12px] text-ink-soft">Each shop&apos;s national address, used to fill in a new device for that shop (a device keeps the address it was set up with), and on the bills of devices set up before devices had their own details. Leave a shop empty to use the business address.</div>
         <table className="w-full text-[12.5px]">
           <thead><tr className="text-left text-ink-soft"><th>Shop</th><th>National address</th><th /></tr></thead>
           <tbody>

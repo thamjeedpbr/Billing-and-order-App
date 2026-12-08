@@ -5,7 +5,7 @@ import { getDb } from "@/lib/db/client";
 import { can, type Session } from "@/lib/auth/session";
 import { localDate, resolveRange } from "@/lib/reports/range";
 import { window, locScope } from "@/lib/reports/sql";
-import { COGS_AT, COGS_FROM, COGS_LIVE, DISC_EXC } from "./reports/profit";
+import { COGS_AT, COGS_FROM, COGS_LIVE, DISC_EXC, OUTSIDE_COST, SALE_CHARGES } from "./reports/profit";
 import { num, type SPRec } from "@/lib/list-params";
 import type { RangeKey, ReportFilters } from "@/lib/reports/types";
 
@@ -14,7 +14,7 @@ import type { RangeKey, ReportFilters } from "@/lib/reports/types";
  * documents, same statuses, same local-midnight windows and location scope), so a tile and its "view report" link
  * always agree: sales = final sales − final sale returns; receivable / payable = what is still open on final invoices
  * / received bills (ageing reports); stock value = open FIFO batches, else level × purchase price (stock value report);
- * gross profit = net sales exc tax − invoice discounts − money-only credit notes − FIFO cost of goods (profit by day).
+ * gross profit = net sales exc tax − invoice discounts − money-only credit notes + round-off + charges collected − FIFO cost of goods − repair outside parts (the profit & loss gross profit).
  */
 
 type Row = Record<string, string | number | null>;
@@ -79,7 +79,8 @@ function grossProfit(s: Session, f: ReportFilters) {
   const SIGN = sql`(case when d.type = 'sale_return' then -1 else 1 end)`;
   return sql`(
     (select coalesce(sum(${SIGN} * dl.quantity * dl.unit_price_exc), 0) from document_lines dl join documents d on d.id = dl.document_id where ${docs})
-    - (select coalesce(sum(${SIGN} * ${DISC_EXC} + (case when d.meta->>'moneyOnly' = 'true' then d.subtotal else 0 end)), 0) from documents d where ${docs})
+    - (select coalesce(sum(${SIGN} * (${DISC_EXC} - d.round_off - ${SALE_CHARGES}) + (case when d.meta->>'moneyOnly' = 'true' then d.subtotal else 0 end)), 0) from documents d where ${docs})
+    - ${OUTSIDE_COST(sql`d.status = 'final' and d.business_id = ${bidOf(s)} and ${window(f, "d.doc_date")} and ${locScope(s, f, "d.location_id")}`)}
     - (select coalesce(sum(-m.quantity * coalesce(m.unit_cost, 0)), 0) from ${COGS_FROM}
         where m.business_id = ${bidOf(s)} and m.type in ('sale', 'sale_return') and ${COGS_LIVE} and ${window(f, COGS_AT)} and ${locScope(s, f, "m.location_id")}))`;
 }

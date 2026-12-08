@@ -13,7 +13,7 @@ import type { Tx } from "./stock";
 import { publicShop } from "./public-docs";
 import { stampVoucherTx } from "./money-post";
 import { localDay } from "@/lib/dates";
-import { linkToken, publicToken, tokenParts } from "@/lib/db/tenant";
+import { linkBusiness, linkToken, publicToken, tokenParts } from "@/lib/db/tenant";
 import { paymentOnSideSql } from "./contact-side";
 import { spendableWallet } from "./customer-balance";
 import { openBillsDueTx, settleContactSplitTx, splitSchema } from "./wallet-settle";
@@ -313,8 +313,8 @@ export const ensurePublicToken = action({
     const c = await db.query.contacts.findFirst({ where: and(eq(s.contacts.id, contactId), eq(s.contacts.businessId, session.business!.id)) });
     if (!c) throw new AppError("Contact not found");
     let token = c.publicToken;
-    if (!token || rotate) { token = publicToken(session.business!.id, ulid().toLowerCase()); await db.update(s.contacts).set({ publicToken: token }).where(eq(s.contacts.id, contactId)); }
-    token = linkToken(session.business!.id, token); // an older token, saved without its business: the link adds it
+    if (!token || rotate) { token = publicToken(await linkBusiness(db, session.business!.id), ulid().toLowerCase()); await db.update(s.contacts).set({ publicToken: token }).where(eq(s.contacts.id, contactId)); }
+    token = linkToken(await linkBusiness(db, session.business!.id), token); // an older token, saved without its business: the link adds it
     revalidatePath(`/contacts/${contactId}`);
     return { token, url: `${publicLinkOrigin() ?? ""}/s/${token}` };
   },

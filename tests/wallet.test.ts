@@ -1,4 +1,5 @@
 import "../src/lib/env/load";
+import { expectContactBooks } from "./support/contact-check";
 import { describe, it, expect } from "vitest";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -91,6 +92,7 @@ run("wallet: pay bills from a customer's advance", () => {
         // wallet use never changes the account balance: bills 1300 − money in 1300 + refund out 150 = they owe 150
         expect(await balance()).toBe(150);
 
+        await expectContactBooks(tx);
         throw ROLLBACK;
       });
     } catch (e) { if (e !== ROLLBACK) throw e; }
@@ -168,6 +170,7 @@ run("wallet: suppliers, and cancelling never deletes an advance", () => {
         expect(Number(rev!.amount)).toBe(200); expect(Number(rev!.allocated)).toBe(200);
         expect(Number(await walletBalance(tx, C))).toBe(before);
 
+        await expectContactBooks(tx);
         throw ROLLBACK;
       });
     } catch (e) { if (e !== ROLLBACK) throw e; }
@@ -203,6 +206,7 @@ run("wallet: correcting the latest entry", () => {
         expect(h.at(-1)).toMatchObject({ kind: "withdraw", amount: "-300.00", balance: "700.00", paymentId: withdrawal, note: "Wallet withdrawal — T-edit · fixed" });
         await expect(edit(withdrawal, 1500, "withdraw")).rejects.toThrow(/did not have/);  // more than the wallet held
 
+        await expectContactBooks(tx);
         throw ROLLBACK;
       });
     } catch (e) { if (e !== ROLLBACK) throw e; }
@@ -265,6 +269,7 @@ run("wallet: Receive payment / Pay supplier uses the wallet on open bills", () =
         expect(await paid(pur)).toBe(800);
         expect(Number(await walletBalance(tx, S, "supplier"))).toBe(0);
 
+        await expectContactBooks(tx);
         throw ROLLBACK;
       });
     } catch (e) { if (e !== ROLLBACK) throw e; }
