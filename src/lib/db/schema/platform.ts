@@ -95,6 +95,8 @@ export const tenantDatabases = pgTable("tenant_databases", {
   // provisioning | ready | failed | needs_attention (a migration failed)
   status: text("status").notNull().default("provisioning"),
   schemaVersion: integer("schema_version").notNull().default(0),
+  // lib/db/migrate.ts CUSTOM_SQL_HASH of the custom SQL last applied (null = before this was kept): a change re-runs it
+  customSqlHash: text("custom_sql_hash"),
   lastError: text("last_error"),
   ...timestamps,
 });

@@ -1808,6 +1808,14 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "ALTER TABLE \"pc_backup_places\" ADD COLUMN \"quota_limit\" bigint;",
    "ALTER TABLE \"pc_backup_settings\" ADD COLUMN \"gdrive_pending\" text;"
   ]
+ },
+ {
+  "tag": "0096_motionless_supernaut",
+  "when": 1796746987422,
+  "hash": "33425e11ed6e4f77e8d2917a614d3d8569c895bef7a16d6a415bab2decd53876",
+  "statements": [
+   "ALTER TABLE \"tenant_databases\" ADD COLUMN \"custom_sql_hash\" text;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [
