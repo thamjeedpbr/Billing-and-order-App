@@ -31,6 +31,7 @@ import { aspMetaOf, aspOn } from "@/lib/services/asp";
 import { lineBatchesUsed } from "@/lib/services/stock";
 import { notesOfBill, noteSheet } from "@/lib/services/notes-post";
 import { zatcaPhase2On } from "@/lib/services/zatca";
+import { pcLabel } from "@/lib/zatca/labels";
 import { BillNotes } from "@/components/sales/BillNotes";
 
 /** What happened to a credit note's value: money handed back, set against this invoice, or left as the customer's credit. */
@@ -79,8 +80,8 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
     : [];
   // Saudi Arabia, ZATCA Phase 2: the bill was signed and sent — a signed bill is never edited or cancelled, only returned
   const zatca = taxWords(session.business!).zatca
-    ? await (await getDb()).select({ id: s.zatcaDocuments.documentId, kind: s.zatcaDocuments.kind, status: s.zatcaDocuments.status, icv: s.zatcaDocuments.icv, uuid: s.zatcaDocuments.uuid, errors: s.zatcaDocuments.errors, warnings: s.zatcaDocuments.warnings, docNo: s.documents.docNo })
-        .from(s.zatcaDocuments).innerJoin(s.documents, eq(s.documents.id, s.zatcaDocuments.documentId))
+    ? await (await getDb()).select({ id: s.zatcaDocuments.documentId, kind: s.zatcaDocuments.kind, status: s.zatcaDocuments.status, icv: s.zatcaDocuments.icv, uuid: s.zatcaDocuments.uuid, errors: s.zatcaDocuments.errors, warnings: s.zatcaDocuments.warnings, docNo: s.documents.docNo, node: s.zatcaUnits.node, nodeName: s.zatcaUnits.nodeName })
+        .from(s.zatcaDocuments).innerJoin(s.documents, eq(s.documents.id, s.zatcaDocuments.documentId)).innerJoin(s.zatcaUnits, eq(s.zatcaUnits.id, s.zatcaDocuments.unitId))
         .where(and(eq(s.zatcaDocuments.businessId, session.business!.id), sql`(${s.zatcaDocuments.documentId} = ${sale.id} or ${s.documents.parentId} = ${sale.id})`)).orderBy(s.zatcaDocuments.icv)
     : [];
   // India: an e-invoice with an IRN is never edited or cancelled here — the IRN is cancelled on the portal first (24 h), or a credit note is made
@@ -242,6 +243,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
             <li key={z.id} className="flex flex-wrap items-center gap-2 py-1.5">
               <span className="font-mono font-semibold">{z.docNo}</span>
               <span className="text-ink-soft">{z.kind === "standard" ? "B2B · cleared" : "B2C · reported"} · #{z.icv}</span>
+              {z.node && <span className="font-semibold text-brand">signed on {pcLabel(z.node, z.nodeName)}</span>}
               <Badge tone={z.status === "reported" || z.status === "cleared" ? "green" : z.status === "warning" ? "amber" : z.status === "pending" ? "neutral" : "red"}>{z.status}</Badge>
               <a href={`/api/zatca/${z.id}`} className="ml-auto text-brand hover:underline">XML</a>
               {!!(z.errors?.length || z.warnings?.length) && <div className="w-full text-[11.5px] text-ink-soft">{[...(z.errors ?? []), ...(z.warnings ?? [])].join(" · ")}</div>}

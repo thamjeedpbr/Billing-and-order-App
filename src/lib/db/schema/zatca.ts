@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { pgTable, text, integer, jsonb, uuid, timestamp, bigint, uniqueIndex, index } from "drizzle-orm/pg-core";
 import { id, fk, timestamps } from "./_shared";
 import { businesses, locations } from "./tenant";
@@ -7,6 +8,10 @@ import { documents } from "./documents";
  * Saudi Arabia — ZATCA e-invoicing Phase 2 (docs/modules/tax-and-invoice-templates.md §ZATCA). Both tables are local
  * to each database (not synced, like number_sequences): an EGS unit's invoice counter and hash chain belong to the
  * machine that signs, so a PC working offline is its own EGS unit.
+ *
+ * Cloud copy (docs/36 §9): a PC sends its units (without the private key), signed bills, versions and sends up to the
+ * website, which keeps them here with `node` = that PC (S1, S2…). On the website `node` null = signed here; on a PC,
+ * an attempt with `node` "W" is a send the website made for one of this PC's bills. Only rows with `node` null sign.
  */
 
 /** The EGS unit (e-invoice generation solution) ZATCA knows this install by: its key, its CSIDs, and its chain. */
@@ -39,8 +44,15 @@ export const zatcaUnits = pgTable("zatca_units", {
   icv: bigint("icv", { mode: "number" }).notNull().default(0), // last invoice counter value used
   lastHash: text("last_hash"),                                // the last signed invoice's hash (next PIH)
   lastError: text("last_error"),
+  /** website only: the PC this unit is on (a copy — it never signs here); null = this database's own unit */
+  node: text("node"),
+  /** the PC's name as it was registered */
+  nodeName: text("node_name"),
+  /** the unit's id on that PC */
+  remoteId: bigint("remote_id", { mode: "number" }),
   ...timestamps,
-}, (t) => [index("zatca_units_business_idx").on(t.businessId, t.status), index("zatca_units_location_idx").on(t.locationId, t.status)]);
+}, (t) => [index("zatca_units_business_idx").on(t.businessId, t.status), index("zatca_units_location_idx").on(t.locationId, t.status),
+  uniqueIndex("zatca_units_remote_uq").on(t.businessId, t.node, t.remoteId).where(sql`node is not null`)]);
 
 /** One signed invoice / credit note and what ZATCA said about it. */
 export const zatcaDocuments = pgTable("zatca_documents", {
@@ -62,6 +74,15 @@ export const zatcaDocuments = pgTable("zatca_documents", {
   errors: jsonb("errors").$type<string[]>(),
   clearedXml: text("cleared_xml"),
   submittedAt: timestamp("submitted_at", { withTimezone: true }),
+  /** website only: the PC that signed it (null = signed here) */
+  node: text("node"),
+  /** website only: when the PC would send it (its send times); the website sends it once it is overdue */
+  sendAfter: timestamp("send_after", { withTimezone: true }),
+  /** website only: when the website last sent it for the PC, and when the PC took that answer */
+  cloudChangedAt: timestamp("cloud_changed_at", { withTimezone: true }),
+  nodeToldAt: timestamp("node_told_at", { withTimezone: true }),
+  /** PC only: the `updated_at` this row had when the website last took it (null = never sent up) */
+  upAt: timestamp("up_at", { withTimezone: true }),
   ...timestamps,
 }, (t) => [
   uniqueIndex("zatca_documents_unit_icv_uq").on(t.unitId, t.icv),
@@ -85,7 +106,14 @@ export const zatcaAttempts = pgTable("zatca_attempts", {
   warnings: jsonb("warnings").$type<string[]>(),
   errors: jsonb("errors").$type<string[]>(),
   at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
-}, (t) => [index("zatca_attempts_document_idx").on(t.documentId, t.at), index("zatca_attempts_business_idx").on(t.businessId, t.at)]);
+  /** who sent it, when not this database: on the website the PC (S1…), on a PC "W" (the website sent it) */
+  node: text("node"),
+  /** website only: the attempt's id on the PC */
+  remoteId: bigint("remote_id", { mode: "number" }),
+  /** PC only: when the website took it (null = not sent up yet) */
+  upAt: timestamp("up_at", { withTimezone: true }),
+}, (t) => [index("zatca_attempts_document_idx").on(t.documentId, t.at), index("zatca_attempts_business_idx").on(t.businessId, t.at),
+  uniqueIndex("zatca_attempts_remote_uq").on(t.businessId, t.node, t.remoteId).where(sql`remote_id is not null`)]);
 
 /**
  * A signed version of a bill that was replaced by "Fix and sign again" (docs/36 C1). It stays in the device's chain
@@ -109,6 +137,8 @@ export const zatcaVersions = pgTable("zatca_versions", {
   warnings: jsonb("warnings").$type<string[]>(),
   signedAt: timestamp("signed_at", { withTimezone: true }).notNull(),
   replacedAt: timestamp("replaced_at", { withTimezone: true }).notNull().defaultNow(),
+  /** PC only: when the website took it (null = not sent up yet) */
+  upAt: timestamp("up_at", { withTimezone: true }),
 }, (t) => [index("zatca_versions_document_idx").on(t.documentId), uniqueIndex("zatca_versions_unit_icv_uq").on(t.unitId, t.icv)]);
 
 /**
