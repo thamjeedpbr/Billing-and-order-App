@@ -1,0 +1,1 @@
+ALTER TABLE "tenant_databases" ADD COLUMN "custom_sql_hash" text;

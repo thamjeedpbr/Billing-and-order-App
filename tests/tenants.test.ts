@@ -22,7 +22,7 @@ run("database per business", () => {
     process.env.DB_CRED_KEY = Buffer.from("0123456789abcdef0123456789abcdef").toString("base64");
     try {
       const { migrateDatabase, schemaVersion, SCHEMA_VERSION } = await import("../src/lib/db/migrate");
-      const { checkDatabase, createBusinessInDatabase, recordTenant, markTenant } = await import("../src/lib/services/tenants");
+      const { checkDatabase, createBusinessInDatabase, recordTenant, markTenant, tenantsToMigrate, migrateTenant } = await import("../src/lib/services/tenants");
       const { seal, open } = await import("../src/lib/db/secret-box");
       const { withBusiness } = await import("../src/lib/db/tenant");
       const { getDb, getControlDb } = await import("../src/lib/db/client");
@@ -58,6 +58,14 @@ run("database per business", () => {
         expect(version).toBe(SCHEMA_VERSION);
         await markTenant(b.id, "ready", version, null);
       }
+      // up to date: nothing to migrate. Custom SQL changed since a database last ran it (the sync rules' local tables
+      // — no new numbered migration): that database is migrated again, and then it is up to date
+      expect((await tenantsToMigrate()).map((t) => t.businessId)).toEqual([]);
+      await control.update(s.tenantDatabases).set({ customSqlHash: "older" }).where((await import("drizzle-orm")).eq(s.tenantDatabases.businessId, ba!.id));
+      expect((await tenantsToMigrate()).map((t) => t.businessId)).toEqual([ba!.id]);
+      expect((await migrateTenant(ba!.id)).ok).toBe(true);
+      expect(await tenantsToMigrate()).toEqual([]);
+
       // creating the same business again is a no-op; the database now holds a business, so another is refused
       await createBusinessInDatabase(dbUrl(names.a), { businessId: ba!.id, name: "Shop A", shopName: "Main", state: "Kerala", stateCode: "32", owner: { authUserId: crypto.randomUUID(), name: "Owner", email: "x@test.local" } });
       expect((await checkDatabase(dbUrl(names.a), 999_999)).ok).toBe(false);

@@ -10,6 +10,17 @@ import { ensureWebNode } from "../sync/node";
  */
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
+/**
+ * A fingerprint of the custom SQL. It can change without a new numbered migration (a table added to the sync rules'
+ * local list, a function rewritten), so a business's own database is brought up to date when either changes
+ * (services/tenants.ts tenantsToMigrate) — not only when the migration count grows.
+ */
+export const CUSTOM_SQL_HASH = (() => {
+  let h = 0x811c9dc5;
+  for (const c of CUSTOM_SQL) for (const ch of `${c.name}\n${c.sql}\n`) { h ^= ch.charCodeAt(0); h = Math.imul(h, 0x01000193) >>> 0; }
+  return `${CUSTOM_SQL.length}:${h.toString(16)}`;
+})();
+
 export async function migrateDatabase(sql: Sql): Promise<{ applied: number; version: number }> {
   let applied = 0;
   await sql.begin(async (tx) => {

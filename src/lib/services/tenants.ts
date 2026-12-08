@@ -4,7 +4,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import { and, eq, sql } from "drizzle-orm";
 import { getControlDb, type Db } from "@/lib/db/client";
 import * as schema from "@/lib/db/schema";
-import { migrateDatabase, schemaVersion, SCHEMA_VERSION } from "@/lib/db/migrate";
+import { CUSTOM_SQL_HASH, migrateDatabase, schemaVersion, SCHEMA_VERSION } from "@/lib/db/migrate";
 import { maskUrl, open, seal } from "@/lib/db/secret-box";
 import { AppError } from "@/lib/errors";
 import { applyShopType, provisionBusiness, seedPermissionRegistry } from "./provision";
@@ -184,7 +184,8 @@ export async function recordTenant(businessId: number, kind: "cloud" | "offline"
 
 export async function markTenant(businessId: number, status: "ready" | "failed" | "needs_attention", version: number | null, error: string | null) {
   const db = await getControlDb();
-  await db.update(s.tenantDatabases).set({ status, ...(version != null ? { schemaVersion: version } : {}), lastError: error, updatedAt: new Date() }).where(eq(s.tenantDatabases.businessId, businessId));
+  // a database brought up to `version` also has this build's custom SQL (migrateDatabase runs it every time)
+  await db.update(s.tenantDatabases).set({ status, ...(version != null ? { schemaVersion: version, customSqlHash: CUSTOM_SQL_HASH } : {}), lastError: error, updatedAt: new Date() }).where(eq(s.tenantDatabases.businessId, businessId));
 }
 
 /** The address migrations use: the direct one when given (poolers can't always run DDL), else the normal one. */
@@ -229,11 +230,14 @@ export async function migrateTenant(businessId: number): Promise<{ ok: boolean; 
   }
 }
 
-/** Every cloud business behind this version — run after each deploy (scripts/migrate-tenants.ts, CI). */
+/**
+ * Every cloud business behind this version — run after each deploy (scripts/migrate-tenants.ts, CI): fewer migrations,
+ * or custom SQL that changed since it last ran there (the sync rules' local tables, functions — no new migration needed).
+ */
 export async function tenantsToMigrate() {
   const db = await getControlDb();
   return db.select({ businessId: s.tenantDatabases.businessId, version: s.tenantDatabases.schemaVersion, status: s.tenantDatabases.status })
-    .from(s.tenantDatabases).where(and(eq(s.tenantDatabases.kind, "cloud"), sql`(${s.tenantDatabases.schemaVersion} < ${SCHEMA_VERSION} or ${s.tenantDatabases.status} = 'needs_attention')`));
+    .from(s.tenantDatabases).where(and(eq(s.tenantDatabases.kind, "cloud"), sql`(${s.tenantDatabases.schemaVersion} < ${SCHEMA_VERSION} or ${s.tenantDatabases.customSqlHash} is distinct from ${CUSTOM_SQL_HASH} or ${s.tenantDatabases.status} = 'needs_attention')`));
 }
 
 /** Cloud businesses whose database can be used now — the cron job runner works through them. */
