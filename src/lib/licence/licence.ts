@@ -22,6 +22,7 @@ export type LicencePayload = {
   renewBy: string;             // renew (online) before this …
   graceUntil: string;          // … and it keeps working with a warning until this; then read-only
   updatesUntil: string | null; // one-time plans: new versions until this
+  paidUntil?: string | null;    // the paid period ends (null = no end); for the PC's Sync result and Companies window
 };
 
 const b64u = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");

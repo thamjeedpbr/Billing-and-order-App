@@ -5,6 +5,8 @@
  *                            (functions, stock ledger guards, RLS) and the permission registry. Idempotent.
  *   boot.cjs backup <file>   a consistent snapshot of every table (one read-only REPEATABLE READ transaction, COPY),
  *                            gzipped. The bundled PostgreSQL has no pg_dump, so this is the backup format.
+ *   boot.cjs createdb <name> make a company's own database in this PC's PostgreSQL if it isn't there (docs/39;
+ *                            DATABASE_URL is the server's "postgres" database). Only co_c<digits>.
  *   boot.cjs restore <file>  replace all data with a backup's (schema first brought up to date; triggers and foreign
  *                            keys held off while loading; identity sequences moved past the restored ids).
  * Env: DATABASE_URL (the local Postgres), DESKTOP_MIGRATIONS_DIR (the bundled drizzle/ folder), DESKTOP_NODE (this
@@ -139,9 +141,20 @@ export async function restore(url: string, file: string, dir = migrationsDir()) 
   await sql.end();
 }
 
+/** docs/39: a company's own database (co_c<digits>) beside the first company's "postgres". Idempotent. */
+export async function createCompanyDb(url: string, name: string) {
+  if (!/^co_c[0-9]{1,6}$/.test(name)) throw new Error(`not a company database name: ${name}`);
+  const sql = postgres(url, { max: 1, onnotice: () => {}, connect_timeout: 20 });
+  try {
+    const [has] = await sql<{ ok: boolean }[]>`select exists(select 1 from pg_database where datname = ${name}) as ok`;
+    if (!has?.ok) await sql.unsafe(`create database "${name}" template template0 encoding 'UTF8' lc_collate 'C' lc_ctype 'C'`);
+  } finally { await sql.end({ timeout: 5 }); }
+}
+
 if (typeof require !== "undefined" && require.main === module) {
   const [cmd, file] = process.argv.slice(2);
   const url = process.env.DATABASE_URL!;
-  const job = cmd === "backup" && file ? backup(url, file) : cmd === "restore" && file ? restore(url, file) : cmd === "direct" ? bootDirect(url) : bootSchema(url);
+  const job = cmd === "backup" && file ? backup(url, file) : cmd === "restore" && file ? restore(url, file) : cmd === "direct" ? bootDirect(url)
+    : cmd === "createdb" && file ? createCompanyDb(url, file) : bootSchema(url);
   job.then(() => { console.log(`desktop-boot: ${cmd ?? "schema"} done`); }).catch((e) => { console.error(`desktop-boot ${cmd ?? "schema"} failed:`, e); process.exit(1); });
 }

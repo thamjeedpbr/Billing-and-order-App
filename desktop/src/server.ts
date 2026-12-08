@@ -1,4 +1,5 @@
 import { app } from "electron";
+import { dataDir } from "./companies";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createWriteStream, existsSync, mkdirSync } from "node:fs";
 import net from "node:net";
@@ -50,6 +51,9 @@ export function runBoot(databaseUrl: string, args: string[] = [], env: Record<st
 /** Bring the local database up to date and set its sync node (the licence series). The first start builds every table. */
 export const bootDatabase = (databaseUrl: string, nodeCode: string) => runBoot(databaseUrl, [], { DESKTOP_NODE: nodeCode }, 10 * 60_000);
 
+/** docs/39: make a company's own database (co_c<digits>) on this PC's PostgreSQL if it isn't there yet. */
+export const createCompanyDatabase = (serverUrl: string, name: string) => runBoot(serverUrl, ["createdb", name], {}, 60_000);
+
 /** Setup D: check the shared database's version (and update it if this app is newer and allowed) — never changes it for this PC. */
 export const bootDirectDatabase = (databaseUrl: string) => runBoot(databaseUrl, ["direct"], {}, 5 * 60_000);
 
@@ -61,7 +65,9 @@ export type ServerEnv = { databaseUrl: string; appSecret: string; jobSecret: str
   /** this PC's device token: the app server shows it to the website for a user's first sign-in here (lib/desktop/login.ts) */
   deviceToken?: string | null;
   /** the licence the app server enforces (docs/19 §6); absent only in development with DESKTOP_NO_LICENCE */
-  licence?: { file: string; publicKey: string; machine: string } };
+  licence?: { file: string; publicKey: string; machine: string };
+  /** the Google OAuth client for backups to Google Drive (config.ts gdriveClient; docs/38 §5c) */
+  gdrive?: { id: string; secret: string } | null };
 let child: ChildProcess | null = null;
 let crashed: ((code: number | null) => void) | null = null;
 /** Called when the running app server exits without stopServer() / killServer() having asked it to. */
@@ -73,11 +79,12 @@ export async function startServer(e: ServerEnv): Promise<string> {
   const started = child = node(existsSync(entry) ? entry : path.join(serverDir(), "app", "server.js"), [], {
     NODE_ENV: "production", APP_RUNTIME: "desktop", PORT: String(e.port), HOSTNAME: e.host,
     DATABASE_URL: e.databaseUrl, APP_SECRET: e.appSecret, JOB_RUNNER_SECRET: e.jobSecret, DB_CRED_KEY: e.credKey,
-    DESKTOP_DATA_DIR: app.getPath("userData"), NEXT_TELEMETRY_DISABLED: "1",
+    DESKTOP_DATA_DIR: dataDir(), NEXT_TELEMETRY_DISABLED: "1", // the open company's folder: its files, licence clock, hub status (docs/39)
     // the website (cloud sync, docs/18 §B3): a synced PC checks a website user's first sign-in there
     ...(e.appUrl ? { DESKTOP_APP_URL: e.appUrl } : {}),
     ...(e.direct ? { DESKTOP_SETUP: "direct" } : {}),
     ...(e.deviceToken ? { DESKTOP_DEVICE_TOKEN: e.deviceToken } : {}),
+    ...(e.gdrive ? { GDRIVE_CLIENT_ID: e.gdrive.id, GDRIVE_CLIENT_SECRET: e.gdrive.secret } : {}),
     ...(e.licence ? { DESKTOP_LICENCE_FILE: e.licence.file, LICENCE_PUBLIC_KEY: e.licence.publicKey, DESKTOP_MACHINE_HASH: e.licence.machine } : {}),
   }, "server.log");
   const url = `http://127.0.0.1:${e.port}`;

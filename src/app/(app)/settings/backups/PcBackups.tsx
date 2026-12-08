@@ -10,8 +10,10 @@ import { fmtBytes } from "@/lib/format-bytes";
 import { fmtDateTime } from "@/lib/format";
 import { STORAGE_PRESETS } from "@/lib/files/presets";
 import { KEEP_DAYS_CHOICES, KEEP_MONTHLY_CHOICES } from "@/lib/desktop/pc-backup-rules";
-import type { CopyView, FileView, PlaceKind, PlaceView } from "@/lib/services/pc-backup";
-import { removePcBackupPlace, retryPcBackup, savePcBackupPlace, savePcBackupTimes, setPcBackupPassphrase, testPcBackupPlace } from "./pc-actions";
+import type { CopyView, FileView, GdriveSignIn, PlaceKind, PlaceView } from "@/lib/services/pc-backup";
+import {
+  cancelPcGdrive, pcGdriveState, removePcBackupPlace, retryPcBackup, savePcBackupPlace, savePcBackupTimes, setPcBackupPassphrase, startPcGdrive, testPcBackupPlace,
+} from "./pc-actions";
 
 /** Settings › Backups on a shop PC (docs/38, mock-up docs/mockups/desktop-backup.html). */
 export type PcBackupView = {
@@ -19,13 +21,17 @@ export type PcBackupView = {
   next: Date | null; lastAt: Date | null; offPcAt: Date | null; places: PlaceView[]; files: FileView[];
   /** the server's time of reading (render stays pure) */
   at: number;
+  /** this build can sign in to Google Drive (docs/38 §5c) */
+  gdrive: boolean;
 };
 
 const TIMES = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
 const keepLabel = (d: number) => (d === 7 ? "1 week" : d === 14 ? "2 weeks" : d === 365 ? "1 year" : d % 30 === 0 ? `${d / 30} month${d > 30 ? "s" : ""}` : `${d} days`);
 const monthlyLabel = (m: number) => (m === 0 ? "None" : m % 12 === 0 ? `${m / 12} year${m > 12 ? "s" : ""}` : `${m} months`);
 const KIND_LABEL: Record<string, string> = { daily: "Every day", manual: "By hand", quit: "On closing", restore: "Before a restore" };
-const ICON: Record<PlaceKind, string> = { supabase: "⚡", s3: "☁", folder: "📁" };
+const ICON: Record<PlaceKind, string> = { gdrive: "△", supabase: "⚡", s3: "☁", folder: "📁" };
+const space = (d: { used: number | null; limit: number | null }) => (d.used == null ? "" : d.limit ? `${fmtBytes(d.used)} of ${fmtBytes(d.limit)} used` : `${fmtBytes(d.used)} used`);
+const signInAgain = (p: PlaceView) => p.kind === "gdrive" && p.state === "failed" && /sign in/i.test(p.lastError ?? "");
 
 /** The desktop shell's backup bridge, asked when used (older apps lack it). */
 const bridgeOf = () => desktop()?.backup;
@@ -108,7 +114,7 @@ export function PcBackups({ view, canEdit }: { view: PcBackupView; canEdit: bool
                 {dir && <span className="mt-1 block text-[12px]"><button type="button" className="text-accent" onClick={() => void bridgeOf()?.folder("open")}>Open</button>{canEdit && <> · <button type="button" className="text-accent" onClick={() => void bridgeOf()?.folder("change").then(setDir)}>Change folder</button></>}</span>}</>} />
             {view.places.map((p) => (
               <PlaceRow key={p.id} icon={ICON[p.kind]} title={<>{p.label}{p.slot === 2 && <span className="ml-1.5"><Badge>second copy</Badge></span>}</>} detail={p.detail}
-                sub={`Keep ${keepLabel(p.keepDays)}${p.keepMonthly ? ` + ${monthlyLabel(p.keepMonthly)} monthly` : ""}${view.locked ? " · 🔒 locked" : ""}`}
+                sub={`Keep ${keepLabel(p.keepDays)}${p.keepMonthly ? ` + ${monthlyLabel(p.keepMonthly)} monthly` : ""}${view.locked ? " · 🔒 locked" : ""}${p.drive && space(p.drive) ? ` · Drive ${space(p.drive)}` : ""}`}
                 right={<>
                   {p.state === "failed" ? <Badge tone="red">Failed</Badge> : p.state === "waiting" ? <Badge tone="amber">Waiting for internet</Badge> : p.lastOkAt ? <Badge tone="green">Copied {at(p.lastOkAt)}</Badge> : <Badge>Nothing yet</Badge>}
                   <span className="mt-1 block text-[12px] text-ink-soft">
@@ -117,6 +123,7 @@ export function PcBackups({ view, canEdit }: { view: PcBackupView; canEdit: bool
                     {canEdit && <><button type="button" className="text-accent" onClick={() => setEditing({ slot: p.slot, place: p })}>Edit</button> · <button type="button" className="text-stop" onClick={() => void remove(p.slot)}>Remove</button></>}
                   </span>
                   {p.state === "failed" && p.lastError && <span className="mt-1 block max-w-[260px] text-[12px] text-stop">{p.lastError}</span>}
+                  {canEdit && signInAgain(p) && <span className="mt-1 block"><Button type="button" variant="secondary" onClick={() => setEditing({ slot: p.slot, place: p })}>Sign in again</Button></span>}
                 </>} />
             ))}
           </Card>
@@ -146,7 +153,7 @@ export function PcBackups({ view, canEdit }: { view: PcBackupView; canEdit: bool
         </div>
       </div>
 
-      {editing && <PlaceModal slot={editing.slot} place={editing.place} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); router.refresh(); }} />}
+      {editing && <PlaceModal slot={editing.slot} place={editing.place} gdrive={view.gdrive} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); router.refresh(); }} />}
       {shown && <ShownOnce passphrase={shown} onClose={() => setShown(null)} />}
     </div>
   );
@@ -266,11 +273,12 @@ type Form = {
   keepDays: number; keepMonthly: number;
 };
 
-function PlaceModal({ slot, place, onClose, onSaved }: { slot: number; place: PlaceView | null; onClose: () => void; onSaved: () => void }) {
+function PlaceModal({ slot, place, gdrive, onClose, onSaved }: { slot: number; place: PlaceView | null; gdrive: boolean; onClose: () => void; onSaved: () => void }) {
   const f0 = place?.form;
   const [step, setStep] = useState<1 | 2>(place ? 2 : 1);
+  const [g, setG] = useState<GdriveSignIn>({ state: "none" }); // a Google sign-in under way
   const [f, setF] = useState<Form>({
-    kind: place?.kind ?? "supabase", preset: f0?.preset ?? "r2", endpoint: f0?.endpoint ?? "", projectUrl: f0?.projectUrl ?? "", region: f0?.region ?? "", bucket: f0?.bucket ?? (place ? "" : "backups"),
+    kind: place?.kind ?? (gdrive ? "gdrive" : "supabase"), preset: f0?.preset ?? "r2", endpoint: f0?.endpoint ?? "", projectUrl: f0?.projectUrl ?? "", region: f0?.region ?? "", bucket: f0?.bucket ?? (place ? "" : "backups"),
     prefix: f0?.prefix ?? "", accessKeyId: f0?.accessKeyId ?? "", secret: "", pathStyle: f0?.pathStyle ?? true, folderPath: f0?.folderPath ?? "",
     keepDays: place?.keepDays ?? 30, keepMonthly: place?.keepMonthly ?? 12,
   });
@@ -279,6 +287,24 @@ function PlaceModal({ slot, place, onClose, onSaved }: { slot: number; place: Pl
   const set = (p: Partial<Form>) => { setF((x) => ({ ...x, ...p })); setResult(null); };
   const preset = STORAGE_PRESETS.find((p) => p.key === f.preset);
   const input = () => ({ slot, ...f, secret: f.secret || null });
+  const signedIn = g.state === "done" && g.slot === slot;
+  const close = () => { if (g.state !== "none") void cancelPcGdrive({}); onClose(); };
+  // while the browser is at Google: ask every 2 s how it went
+  useEffect(() => {
+    if (g.state !== "waiting") return;
+    const t = setInterval(() => {
+      void pcGdriveState({}).then((r) => { if (r.ok && r.data.state !== "waiting") { setG(r.data); setResult(r.data.state === "error" ? { ok: false, text: r.data.error } : null); } });
+    }, 2000);
+    return () => clearInterval(t);
+  }, [g.state]);
+  const signIn = async () => {
+    setBusy("google"); setResult(null);
+    const r = await startPcGdrive({ slot, hint: place?.drive?.account || null });
+    setBusy(null);
+    if (!r.ok) { setResult({ ok: false, text: r.error.message }); return; }
+    setG({ state: "waiting", slot });
+    window.open(r.data.url, "_blank", "noopener"); // the desktop app opens it in the PC's own browser
+  };
   const test = async () => {
     setBusy("test");
     const r = await testPcBackupPlace(input());
@@ -290,9 +316,11 @@ function PlaceModal({ slot, place, onClose, onSaved }: { slot: number; place: Pl
     const r = await savePcBackupPlace(input());
     setBusy(null);
     if (!r.ok) { setResult({ ok: false, text: r.error.message }); return; }
+    setG({ state: "none" });
     toast("Saved — the newest backup is being copied there"); onSaved();
   };
-  const kinds: Array<{ k: PlaceKind; title: string; text: string }> = [
+  const kinds: Array<{ k: PlaceKind; title: string; text: string; off?: string }> = [
+    { k: "gdrive", title: "Google Drive", text: "Sign in with Google. The app sees only the files it makes — nothing else in your Drive.", off: gdrive ? undefined : "Not in this copy of the app — update it" },
     { k: "supabase", title: "Supabase", text: "Your own Supabase project — the backup file goes into a private Storage bucket" },
     { k: "s3", title: "S3-compatible store", text: "Cloudflare R2, AWS S3, Backblaze B2, Wasabi, DigitalOcean Spaces, MinIO" },
     { k: "folder", title: "Folder", text: "A USB drive, a network folder, or a Google Drive / OneDrive / Dropbox folder on this PC" },
@@ -310,14 +338,33 @@ function PlaceModal({ slot, place, onClose, onSaved }: { slot: number; place: Pl
     </div>
   );
   return (
-    <Modal title={<span className="flex w-full justify-between">{place ? `Edit — ${place.label}` : "Add a place for backups"}<span className="font-normal text-ink-soft">{step} of 2</span></span>} onClose={onClose} width="w-[560px]">
+    <Modal title={<span className="flex w-full justify-between">{place ? `Edit — ${place.label}` : "Add a place for backups"}<span className="font-normal text-ink-soft">{step} of 2</span></span>} onClose={close} width="w-[560px]">
       <div className="flex flex-col gap-2.5 p-4 text-[13.5px]">
         {step === 1 ? kinds.map((k) => (
-          <button key={k.k} type="button" onClick={() => set({ kind: k.k })} className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 text-left ${f.kind === k.k ? "border-accent bg-accent/10 ring-1 ring-accent" : "border-line"}`}>
+          <button key={k.k} type="button" disabled={!!k.off} onClick={() => set({ kind: k.k })} className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 text-left disabled:opacity-50 ${f.kind === k.k ? "border-accent bg-accent/10 ring-1 ring-accent" : "border-line"}`}>
             <span className="grid h-9 w-9 flex-none place-items-center rounded-md border border-line bg-white text-[17px]">{ICON[k.k]}</span>
-            <span><b className="block">{k.title}</b><span className="text-[12.5px] text-ink-soft">{k.text}</span></span>
+            <span><b className="block">{k.title}</b><span className="text-[12.5px] text-ink-soft">{k.off ?? k.text}</span></span>
           </button>
-        )) : f.kind === "folder" ? (<>
+        )) : f.kind === "gdrive" ? (<>
+          {signedIn || place?.drive ? (
+            <div className="flex flex-col gap-1.5 rounded-md border border-line px-3 py-2.5">
+              {signedIn && <div className="flex flex-wrap gap-x-4 text-[12.5px] text-accent"><span>✓ Signed in</span><span>✓ Folder made</span><span>✓ Test file saved and read back</span></div>}
+              <div className="grid grid-cols-[80px_1fr] gap-y-1 text-[13px]">
+                <span className="text-ink-soft">Account</span><b>{signedIn ? g.email : place?.drive?.account}</b>
+                <span className="text-ink-soft">Folder</span><span>My Drive › {(signedIn ? g.folder : place?.drive?.folder ?? "").replace(" / ", " › ")}</span>
+                {(signedIn || place?.drive?.used != null) && <><span className="text-ink-soft">Space</span><span>{signedIn ? space(g) : space(place!.drive!)}</span></>}
+              </div>
+              <div><Button type="button" variant="secondary" disabled={!!busy || g.state === "waiting"} onClick={() => void signIn()}>{place || signedIn ? "Sign in again" : "Sign in with Google"}</Button></div>
+            </div>
+          ) : (
+            <div className="flex flex-col items-start gap-2 rounded-md border border-line px-3 py-3">
+              <Button type="button" disabled={!!busy || g.state === "waiting"} onClick={() => void signIn()}>{g.state === "waiting" ? "Waiting for Google…" : "Sign in with Google"}</Button>
+              <p className="text-[12.5px] text-ink-soft">{g.state === "waiting" ? <>Finish in the browser window that opened, then come back here. <button type="button" className="text-accent" onClick={() => void signIn()}>Open it again</button></> : <>Your browser opens Google&apos;s own page — no password is typed into this app. Come back here when Google says you can close the window.</>}</p>
+            </div>
+          )}
+          {keep}
+          <p className="rounded-md bg-app px-2.5 py-2 text-[12.5px] text-ink-soft">Copies go to <b>My Drive › Quikpair backups</b>. The app can see only the files it makes there. Turn on <b>Lock copies with a passphrase</b> too — anyone who opens this Drive could otherwise read your sales.</p>
+        </>) : f.kind === "folder" ? (<>
           <Field label="Folder">
             <div className="flex gap-2"><Input className="flex-1" value={f.folderPath} onChange={(e) => set({ folderPath: e.target.value })} placeholder="D:\Backups" />
               <Button type="button" variant="secondary" onClick={() => { const b = bridgeOf(); if (b) void b.folder("pick").then((d) => d && set({ folderPath: d })); else toast(OLD_APP, "error"); }}>Choose…</Button></div>
@@ -350,11 +397,11 @@ function PlaceModal({ slot, place, onClose, onSaved }: { slot: number; place: Pl
         {result && <div className={`rounded-md px-3 py-2 text-[13px] ${result.ok ? "bg-accent/10 text-accent" : "bg-stop/10 text-stop"}`}>{result.ok ? "✓ " : ""}{result.text}</div>}
       </div>
       <div className="flex items-center gap-2 border-t border-line px-4 py-3">
-        {step === 2 && <Button type="button" variant="secondary" disabled={!!busy} onClick={() => void test()}>{busy === "test" ? "Testing…" : "Test"}</Button>}
+        {step === 2 && (f.kind !== "gdrive" || signedIn || place?.kind === "gdrive") && <Button type="button" variant="secondary" disabled={!!busy} onClick={() => void test()}>{busy === "test" ? "Testing…" : "Test"}</Button>}
         <span className="flex-1" />
-        {step === 2 && !place && <Button type="button" variant="secondary" onClick={() => { setStep(1); setResult(null); }}>Back</Button>}
+        {step === 2 && !place && <Button type="button" variant="secondary" onClick={() => { if (g.state !== "none") { void cancelPcGdrive({}); setG({ state: "none" }); } setStep(1); setResult(null); }}>Back</Button>}
         {step === 1 ? <Button type="button" onClick={() => setStep(2)}>Next</Button>
-          : <Button type="button" disabled={!!busy} onClick={() => void save()}>{busy === "save" ? "Saving…" : "Save"}</Button>}
+          : <Button type="button" disabled={!!busy || (f.kind === "gdrive" && !signedIn && place?.kind !== "gdrive")} onClick={() => void save()}>{busy === "save" ? "Saving…" : f.kind === "gdrive" && !place ? "Save and copy the newest backup" : "Save"}</Button>}
       </div>
     </Modal>
   );

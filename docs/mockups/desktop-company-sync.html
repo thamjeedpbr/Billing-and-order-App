@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock-up — Company checked with Quikpair, Sync company details (docs/39 §12 V1)</title>
+<style>
+  :root {
+    --chrome: #0B3D91; --chrome-2: #124AA6; --money: #1A5FE0; --money-2: #124AA6; --money-soft: #E8F0FD;
+    --stop: #C62828; --stop-soft: #FBEAEA;
+    --ink: #121C2E; --ink-2: #4B5872; --ink-3: #7A869C;
+    --floor: #EEF3FA; --paper: #FFFFFF; --rule: #D5DEEA; --rule-soft: #E6ECF5; --well: #F4F7FC;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #d8e0ec; font-family: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); font-size: 14px; line-height: 1.4; font-feature-settings: "tnum"; }
+  h1, h2, h3, p { margin: 0; }
+  .intro { max-width: 1280px; margin: 28px auto 8px; color: #2f3b4f; }
+  .intro h1 { font-size: 22px; }
+  .intro p { margin-top: 6px; max-width: 920px; }
+  .caption { max-width: 1280px; margin: 34px auto 10px; font-weight: 600; color: #2f3b4f; }
+  .caption small { display: block; font-weight: 400; color: #5b6676; margin-top: 2px; }
+  .screen { width: 1280px; min-height: 760px; margin: 0 auto 30px; background: var(--floor); display: flex; flex-direction: column; box-shadow: 0 10px 30px rgba(11,61,145,.18); position: relative; }
+
+  .top { height: 48px; background: var(--chrome); color: #fff; display: flex; align-items: center; padding: 0 16px; gap: 14px; }
+  .top .logo { font-weight: 700; }
+  .top nav { display: flex; gap: 2px; }
+  .top nav a { padding: 14px 12px; color: rgba(255,255,255,.8); font-weight: 500; }
+  .top nav a.on { color: #fff; box-shadow: inset 0 -3px 0 #fff; }
+  .top .sp { flex: 1; }
+  .top .chip { font-size: 12.5px; background: rgba(255,255,255,.14); border-radius: 999px; padding: 4px 10px; }
+  .top .act { border: 1px solid rgba(255,255,255,.3); border-radius: 8px; padding: 6px 12px; }
+
+  .work { padding: 14px 20px; flex: 1; display: flex; flex-direction: column; gap: 12px; }
+  .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+  .crumb { font-size: 12.5px; color: var(--ink-3); }
+  h1.t { font-size: 22px; font-weight: 600; }
+  .lede { color: var(--ink-2); font-size: 13px; margin-top: 2px; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 8px; font-weight: 600; font-size: 13.5px; border: 1px solid transparent; white-space: nowrap; cursor: default; }
+  .btn.p { background: var(--chrome); color: #fff; }
+  .btn.m { background: var(--money); color: #fff; }
+  .btn.s { background: var(--paper); border-color: var(--rule); color: var(--ink); }
+  .btn.r { background: var(--paper); border-color: #e7b5b5; color: var(--stop); }
+  .btn.sm { height: 28px; padding: 0 9px; font-size: 12.5px; border-radius: 6px; }
+
+  .card { background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; padding: 12px 14px; }
+  .card h2 { font-size: 15px; font-weight: 600; }
+  .card .sub { color: var(--ink-3); font-size: 12.5px; }
+  .card .ch { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+  .row { display: flex; gap: 12px; }
+  .grow { flex: 1; min-width: 0; }
+
+  .status { display: flex; align-items: center; gap: 14px; background: var(--paper); border: 1px solid var(--rule); border-left: 5px solid var(--money); border-radius: 10px; padding: 12px 14px; }
+  .status.bad { border-left-color: var(--stop); }
+  .status .big { font-size: 17px; font-weight: 600; }
+  .status .meta { color: var(--ink-2); font-size: 13px; }
+  .status .sp { flex: 1; }
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .pill.ok { background: var(--money); color: #fff; }
+  .pill.soft { background: var(--money-soft); color: var(--money-2); }
+  .pill.off { background: #E3E8F0; color: var(--ink-2); }
+  .pill.bad { background: var(--stop); color: #fff; }
+  .pill.wait { background: var(--stop-soft); color: var(--stop); }
+
+  .alert { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 8px; background: var(--stop-soft); color: #7a1c1c; font-size: 13px; }
+  .alert b { color: var(--stop); }
+  .alert .sp { flex: 1; }
+  .alert.info { background: var(--money-soft); color: var(--money-2); }
+  .alert.info b { color: var(--money-2); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-weight: 600; color: var(--ink-2); font-size: 12.5px; padding: 7px 10px; border-bottom: 1px solid var(--rule); background: var(--well); }
+  td { padding: 8px 10px; border-bottom: 1px solid var(--rule-soft); vertical-align: middle; }
+  td.num, th.num { text-align: right; }
+  .acts { display: flex; gap: 6px; justify-content: flex-end; }
+
+  .dest { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--rule-soft); }
+  .dest:last-of-type { border-bottom: 0; }
+  .dest .ic { width: 38px; height: 38px; border-radius: 9px; background: var(--well); display: grid; place-items: center; font-size: 18px; flex: none; border: 1px solid var(--rule-soft); }
+  .dest b { display: block; font-weight: 600; }
+  .dest .d { font-size: 12.5px; color: var(--ink-2); }
+  .dest .k { font-size: 12px; color: var(--ink-3); }
+  .dest .st { text-align: right; min-width: 190px; }
+  .dest .st .k { display: block; margin-top: 2px; }
+
+  .field { display: flex; flex-direction: column; gap: 3px; }
+  .field label { font-size: 12.5px; color: var(--ink-2); }
+  .in { height: 34px; border: 1px solid var(--rule); border-radius: 8px; padding: 0 10px; display: flex; align-items: center; background: var(--paper); color: var(--ink); font-size: 13.5px; }
+  .in.ph { color: var(--ink-3); }
+  .in.sel::after { content: "▾"; margin-left: auto; color: var(--ink-3); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+  .tick { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; }
+  .tick .bx { width: 16px; height: 16px; border-radius: 4px; background: var(--money); color: #fff; font-size: 11px; display: grid; place-items: center; flex: none; margin-top: 2px; }
+  .tick .bx.no { background: var(--paper); border: 1px solid var(--rule); }
+  .tick small { display: block; color: var(--ink-3); font-size: 12px; }
+  .note { font-size: 12.5px; color: var(--ink-2); background: var(--well); border-radius: 8px; padding: 8px 10px; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  .pass { font-size: 20px; letter-spacing: 1px; font-weight: 600; background: var(--well); border: 1px dashed var(--rule); border-radius: 8px; padding: 10px 12px; text-align: center; }
+
+  .modal-bg::after { content: ""; position: absolute; inset: 0; background: rgba(18,28,46,.38); z-index: 1; }
+  .modal { position: absolute; z-index: 2; left: 50%; top: 110px; transform: translateX(-50%); width: 560px; background: var(--paper); border-radius: 12px; box-shadow: 0 30px 60px rgba(0,0,0,.3); }
+  .modal .h { padding: 14px 16px; border-bottom: 1px solid var(--rule-soft); font-weight: 600; font-size: 16px; display: flex; justify-content: space-between; }
+  .modal .h span { color: var(--ink-3); font-weight: 400; }
+  .modal .b { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; font-size: 13.5px; }
+  .modal .f { padding: 10px 16px 14px; display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--rule-soft); }
+  .choice { display: flex; gap: 12px; align-items: center; border: 1px solid var(--rule); border-radius: 10px; padding: 10px 12px; }
+  .choice.on { border-color: var(--money); background: var(--money-soft); box-shadow: inset 0 0 0 1px var(--money); }
+  .choice .ic { width: 36px; height: 36px; border-radius: 8px; background: var(--paper); border: 1px solid var(--rule-soft); display: grid; place-items: center; font-size: 18px; flex: none; }
+  .choice b { display: block; }
+  .choice span { font-size: 12.5px; color: var(--ink-2); }
+  .steps { display: flex; gap: 6px; font-size: 12px; color: var(--ink-3); }
+  .steps i { font-style: normal; padding: 2px 8px; border-radius: 999px; background: var(--well); }
+  .steps i.on { background: var(--money); color: #fff; }
+
+  .full { flex: 1; display: grid; place-items: center; background: var(--floor); }
+  .blk { width: 640px; background: var(--paper); border: 1px solid var(--rule); border-radius: 14px; padding: 24px; display: flex; flex-direction: column; gap: 12px; }
+  .blk h2 { font-size: 19px; }
+  .side { width: 300px; flex: none; display: flex; flex-direction: column; gap: 12px; }
+  .kv { display: grid; grid-template-columns: 120px 1fr; gap: 5px 10px; font-size: 13px; }
+  .kv dt { color: var(--ink-2); } .kv dd { margin: 0; font-weight: 500; }
+  .tile { background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; padding: 10px 12px; }
+  .tile .l { font-size: 12.5px; color: var(--ink-2); }
+  .tile .v { font-size: 20px; font-weight: 600; margin-top: 2px; }
+  .tile .f { font-size: 12px; color: var(--ink-3); margin-top: 3px; }
+  .tile.warn { border-color: #e7b5b5; } .tile.warn .v { color: var(--stop); }
+</style>
+<style>
+  .win { width: 1280px; margin: 0 auto 30px; box-shadow: 0 10px 30px rgba(11,61,145,.18); background: var(--floor); position: relative; }
+  .titlebar { height: 30px; background: #e9edf3; border-bottom: 1px solid var(--rule); display: flex; align-items: center; padding: 0 10px; gap: 14px; font-size: 12.5px; color: var(--ink-2); }
+  .titlebar .dots { display: flex; gap: 6px; } .titlebar .dots i { width: 11px; height: 11px; border-radius: 50%; background: #cfd6e1; display: block; }
+  .titlebar .mi { padding: 3px 8px; border-radius: 5px; } .titlebar .mi.on { background: var(--chrome); color: #fff; }
+  .menu { position: absolute; z-index: 3; background: var(--paper); border: 1px solid var(--rule); border-radius: 8px; box-shadow: 0 14px 30px rgba(0,0,0,.18); padding: 5px 0; min-width: 270px; font-size: 13px; }
+  .menu div { padding: 6px 14px; display: flex; gap: 10px; align-items: center; } .menu div .k { margin-left: auto; color: var(--ink-3); font-size: 12px; }
+  .menu div.on { background: var(--money-soft); } .menu hr { border: 0; border-top: 1px solid var(--rule-soft); margin: 4px 0; }
+  .menu .t { width: 14px; color: var(--money); font-weight: 700; }
+  .co { display: flex; align-items: center; gap: 14px; border: 1px solid var(--rule); border-radius: 12px; padding: 12px 14px; background: var(--paper); }
+  .co.open { border-color: var(--money); box-shadow: inset 0 0 0 1px var(--money); }
+  .co .av { width: 44px; height: 44px; border-radius: 10px; background: var(--chrome); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 18px; flex: none; }
+  .co .av.b { background: #2f7a5a; } .co .av.c { background: #7a5a2f; }
+  .co .nm { font-weight: 600; font-size: 15px; } .co .ds { font-size: 12.5px; color: var(--ink-2); margin-top: 2px; }
+  .co .mt { display: flex; gap: 14px; font-size: 12px; color: var(--ink-3); margin-top: 4px; flex-wrap: wrap; }
+  .co .rt { display: flex; gap: 8px; align-items: center; }
+  .prog { display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+  .prog div { display: flex; gap: 10px; align-items: center; } .prog .ok { color: var(--money); font-weight: 700; width: 16px; } .prog .now { color: var(--ink-3); width: 16px; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--rule); } .tabs span { padding: 7px 12px; font-size: 13px; color: var(--ink-2); } .tabs span.on { color: var(--chrome); box-shadow: inset 0 -2px 0 var(--chrome); font-weight: 600; }
+  .tablet { width: 820px; height: 560px; margin: 0 auto 30px; border-radius: 26px; background: #1c2433; padding: 18px; box-shadow: 0 10px 30px rgba(11,61,145,.18); }
+  .tablet .scr { width: 100%; height: 100%; border-radius: 12px; background: var(--floor); display: grid; place-items: center; }
+</style>
+<style>
+  .dlg { position: absolute; z-index: 2; left: 50%; top: 120px; transform: translateX(-50%); width: 470px; background: #f4f5f7; border-radius: 12px; box-shadow: 0 30px 60px rgba(0,0,0,.32); padding: 18px 18px 14px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+  .dlg .ic { width: 44px; height: 44px; border-radius: 10px; display: grid; place-items: center; font-size: 22px; background: var(--money-soft); }
+  .dlg .ic.bad { background: var(--stop-soft); }
+  .dlg h3 { font-size: 14.5px; }
+  .dlg .chg { background: var(--paper); border: 1px solid var(--rule); border-radius: 8px; padding: 8px 10px; display: grid; grid-template-columns: 110px 1fr; gap: 4px 10px; font-size: 12.5px; }
+  .dlg .chg dt { color: var(--ink-2); } .dlg .chg dd { margin: 0; } .dlg .chg s { color: var(--ink-3); }
+  .dlg .bt { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+  .dlg .bt span { text-align: center; padding: 6px; border-radius: 7px; background: var(--paper); border: 1px solid var(--rule); font-weight: 500; }
+  .dlg .bt span.d { background: var(--money); color: #fff; border-color: var(--money); }
+  .four { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; width: 1280px; margin: 0 auto 30px; }
+  .four .cell { position: relative; height: 470px; background: #c9d2df; border-radius: 10px; overflow: hidden; }
+  .four .cell .dlg { top: 26px; }
+  .four .lbl { position: absolute; left: 12px; bottom: 10px; font-size: 12.5px; color: #2f3b4f; font-weight: 600; }
+  .chk { font-size: 12px; color: var(--ink-3); }
+  .chk b { color: var(--ink-2); font-weight: 600; }
+  .chk.bad b { color: var(--stop); }
+</style>
+</head>
+<body>
+<div class="intro">
+  <h1>Company checked with Quikpair · Sync company details — mock-up (V1)</h1>
+  <p>Plan: <b>docs/39 §12</b>. We create every company in Super admin first; the PC is verified online once (or with our offline code). Then the app checks the company with our server <b>at every start and every hour</b> while online, and <b>Company › Sync company details</b> checks now. Plan, modules, validity, block and setup changes made in Super admin reach the PC that way. Without internet the PC keeps working until its renew-by date, then the grace days, then read-only (as today). Screens: 1 The Company menu · 2 Sync results · 3 Companies window with each company's state · 4 What the app shows after a change.</p>
+</div>
+
+<div class="caption">1 · Company menu — new item "Sync company details"
+  <small>Under the list of companies. Checks the open company with Quikpair now. The same check runs by itself at start and every hour while online; the menu shows when it last ran.</small></div>
+<div class="win">
+  <div class="titlebar"><span class="dots"><i></i><i></i><i></i></span><span class="mi">File</span><span class="mi">View</span><span class="mi on">Company</span><span class="mi">This PC</span><span class="mi">Printers</span><span class="mi">Help</span><span class="sp" style="flex:1"></span><span>Quikpair ERP — Al Noor Grocery</span></div>
+  <div class="screen" style="box-shadow:none;margin:0;min-height:430px">
+    <div class="top"><span class="logo">Quikpair</span><nav><a class="on">Home</a><a>Sales</a><a>Purchases</a><a>Inventory</a><a>Accounts</a><a>Reports</a><a>Settings</a></nav><span class="sp"></span><span class="chip">Al Noor Grocery</span><span class="act">Actions</span></div>
+    <div class="work"><div class="head"><div><div class="crumb">Home</div><h1 class="t">Good evening</h1></div></div>
+      <div class="row"><div class="tile grow"><div class="l">Sales today</div><div class="v">SAR 8,420.00</div></div><div class="tile grow"><div class="l">Bills</div><div class="v">142</div></div><div class="tile grow"><div class="l">Cash in drawer</div><div class="v">SAR 3,110.00</div></div></div></div>
+    <div class="menu" style="left:120px;top:30px;min-width:320px">
+      <div><span class="t">✓</span>Al Noor Grocery</div>
+      <div><span class="t"></span>Darb Al Ebil Trading</div>
+      <hr>
+      <div class="on"><span class="t"></span>Sync company details<span class="k">Checked 12 min ago</span></div>
+      <hr>
+      <div><span class="t"></span>Companies…<span class="k">Ctrl+Shift+O</span></div>
+      <div><span class="t"></span>Add a company…</div>
+      <div><span class="t"></span>When the app starts<span class="k">▸</span></div>
+    </div>
+  </div>
+</div>
+
+<div class="caption">2 · Sync results (a small dialog over the app)
+  <small>a) nothing changed · b) changes from Super admin, applied straight away · c) no internet · d) the company is suspended or ended — read-only, everything still viewable and exportable.</small></div>
+<div class="four">
+  <div class="cell"><div class="dlg"><div class="ic">✓</div><h3>Al Noor Grocery is up to date</h3>
+    <dl class="chg"><dt>Plan</dt><dd>Shop Pro</dd><dt>Valid until</dt><dd>31 Dec 2027</dd><dt>Setup</dt><dd>This PC keeps the data (A)</dd><dt>PCs</dt><dd>2 of 3 used</dd></dl>
+    <div class="chk">Checked with Quikpair just now. It checks by itself every hour while online.</div>
+    <div class="bt"><span class="d">OK</span></div></div><div class="lbl">a · Up to date</div></div>
+  <div class="cell"><div class="dlg"><div class="ic">↻</div><h3>Company details updated</h3>
+    <dl class="chg"><dt>Plan</dt><dd><s>Shop</s> → Shop Pro</dd><dt>Modules</dt><dd>+ Kitchen, + Delivery</dd><dt>Valid until</dt><dd><s>31 Dec 2026</s> → 31 Dec 2027</dd><dt>Users</dt><dd><s>3</s> → 10</dd></dl>
+    <div class="chk">Already in use — no restart needed.</div>
+    <div class="bt"><span class="d">OK</span></div></div><div class="lbl">b · Changes applied</div></div>
+  <div class="cell"><div class="dlg"><div class="ic bad">⚠</div><h3>Can't reach Quikpair</h3>
+    <div>This PC isn't online. Al Noor Grocery keeps working normally.</div>
+    <dl class="chg"><dt>Last checked</dt><dd>Yesterday 18:02</dd><dt>Check by</dt><dd>7 Jan 2027 — then 15 days' grace</dd></dl>
+    <div class="bt"><span class="d">Try again</span><span>Close</span></div></div><div class="lbl">c · No internet</div></div>
+  <div class="cell"><div class="dlg"><div class="ic bad">!</div><h3>Al Noor Grocery is read-only</h3>
+    <div>Quikpair has <b>suspended</b> this company's plan. New bills, payments and changes are off. Everything can still be viewed, printed, exported and backed up.</div>
+    <dl class="chg"><dt>Reason</dt><dd>Payment due since 1 Dec 2026</dd><dt>Contact</dt><dd>Quikpair support</dd></dl>
+    <div class="bt"><span class="d">OK</span></div></div><div class="lbl">d · Suspended / ended</div></div>
+</div>
+
+<div class="caption">3 · Companies window — each company's state with Quikpair
+  <small>A line per company: plan, valid until, and when it was last checked. The open company has <b>Sync now</b>. Companies that aren't open are checked when they're opened.</small></div>
+<div class="win">
+  <div class="titlebar"><span class="dots"><i></i><i></i><i></i></span><span class="sp" style="flex:1"></span><span>Companies on this PC</span></div>
+  <div class="screen" style="box-shadow:none;margin:0;min-height:520px">
+    <div class="work" style="max-width:920px;margin:0 auto;width:100%">
+      <div class="head"><div><h1 class="t">Companies on this PC</h1><div class="lede">Each company has its own data, licence, users and backups. One is open at a time.</div></div><span class="btn m">+ Add a company</span></div>
+      <div class="co open"><div class="av">A</div><div class="grow"><div class="nm">Al Noor Grocery <span class="pill ok">Open now</span></div>
+        <div class="mt"><span>Shop Pro · valid until 31 Dec 2027</span><span class="chk">Checked with Quikpair <b>12 min ago</b></span></div></div>
+        <div class="rt"><span class="btn s sm">↻ Sync now</span><span class="btn s sm">Rename</span></div></div>
+      <div class="co"><div class="av b">D</div><div class="grow"><div class="nm">Darb Al Ebil Trading</div>
+        <div class="mt"><span>Shop · valid until 30 Jun 2027</span><span class="chk">Checked <b>yesterday 18:02</b></span><span>Opened yesterday</span></div></div>
+        <div class="rt"><span class="btn p sm">Open</span><span class="btn s sm">Rename</span></div></div>
+      <div class="co"><div class="av c">G</div><div class="grow"><div class="nm">Green Valley Repairs <span class="pill bad">Read-only</span></div>
+        <div class="mt"><span style="color:var(--stop)">Plan ended 1 Dec 2026</span><span class="chk bad">Checked <b>3 days ago</b></span><span>Opened 3 days ago</span></div></div>
+        <div class="rt"><span class="btn p sm">Open</span><span class="btn s sm">Rename</span></div></div>
+      <div class="note">Companies are created and changed by Quikpair (Super admin). To add one, you need its activation key or the business account — and the internet once.</div>
+    </div>
+  </div>
+</div>
+
+<div class="caption">4 · After a change that needs a restart (setup changed in Super admin)
+  <small>Plan, modules, validity and users apply at once. A setup change — e.g. fully local → cloud sync — asks once to restart, as today for cloud sync on / off. Fully local → cloud sync also uploads this PC's data as the first sync (V3).</small></div>
+<div class="win">
+  <div class="titlebar"><span class="dots"><i></i><i></i><i></i></span><span class="mi">File</span><span class="mi">View</span><span class="mi">Company</span><span class="mi">This PC</span><span class="mi">Printers</span><span class="mi">Help</span><span class="sp" style="flex:1"></span><span>Quikpair ERP — Al Noor Grocery</span></div>
+  <div class="screen modal-bg" style="box-shadow:none;margin:0;min-height:430px">
+    <div class="top"><span class="logo">Quikpair</span><nav><a class="on">Home</a><a>Sales</a><a>Purchases</a><a>Inventory</a></nav><span class="sp"></span><span class="chip">Al Noor Grocery</span><span class="act">Actions</span></div>
+    <div class="dlg"><div class="ic">↻</div><h3>Cloud sync is now on for Al Noor Grocery</h3>
+      <div>Quikpair changed this company's setup: <b>This PC keeps the data → Shop PC + cloud sync</b>. The app restarts once and starts syncing with the website. Finish the bill on screen first.</div>
+      <div class="bt"><span class="d">Restart now</span><span>Later</span></div></div>
+  </div>
+</div>
+</body>
+</html>

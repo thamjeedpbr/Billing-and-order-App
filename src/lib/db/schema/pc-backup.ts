@@ -3,7 +3,7 @@ import { id, fk, timestamps } from "./_shared";
 import { businesses } from "./tenant";
 
 /**
- * docs/38 — a shop PC's backups copied off the PC (Supabase, an S3-compatible store, a folder). All four tables live only
+ * docs/38 — a shop PC's backups copied off the PC (Google Drive, Supabase, an S3-compatible store, a folder). All four tables live only
  * on the PC's own database (LOCAL_TABLES, never synced): the places hold sealed keys of that PC, and the files are on
  * its disk. The website's own backups are backup_settings / backup_targets / backup_runs (docs/31).
  */
@@ -16,6 +16,8 @@ export const pcBackupSettings = pgTable("pc_backup_settings", {
   onQuit: boolean("on_quit").notNull().default(false),     // also when the app is closed (at most once an hour)
   passphraseSealed: text("passphrase_sealed"),             // null = copies are not locked (secret-box, this PC's key)
   passphraseSetAt: timestamp("passphrase_set_at", { withTimezone: true }),
+  /** a Google Drive sign-in under way (sealed JSON: state, PKCE verifier, then the result) — services/pc-backup.ts */
+  gdrivePending: text("gdrive_pending"),
   updatedBy: integer("updated_by"),
   ...timestamps,
 });
@@ -25,16 +27,21 @@ export const pcBackupPlaces = pgTable("pc_backup_places", {
   id: id(),
   businessId: fk("business_id").notNull().references(() => businesses.id),
   slot: integer("slot").notNull(),                         // 1 | 2
-  kind: text("kind").notNull().$type<"supabase" | "s3" | "folder">(),
+  kind: text("kind").notNull().$type<"supabase" | "s3" | "folder" | "gdrive">(),
   preset: text("preset"),                                  // lib/files/presets.ts key (s3; 'supabase' for Supabase)
   endpoint: text("endpoint"),
   region: text("region"),
   bucket: text("bucket"),
   prefix: text("prefix"),                                  // folder inside the bucket
   accessKeyId: text("access_key_id"),
-  secretSealed: text("secret_sealed"),
+  secretSealed: text("secret_sealed"),                     // s3 / supabase: the secret key; gdrive: the refresh token
   pathStyle: boolean("path_style").notNull().default(true),
   folderPath: text("folder_path"),                         // kind 'folder'
+  gdriveAccount: text("gdrive_account"),                   // kind 'gdrive': the Google account (email)
+  gdriveFolderId: text("gdrive_folder_id"),                // the app's folder "Quikpair backups / <business>"
+  gdriveFolderName: text("gdrive_folder_name"),
+  quotaUsed: bigint("quota_used", { mode: "number" }),      // the account's space, read after each copy
+  quotaLimit: bigint("quota_limit", { mode: "number" }),
   keepDays: integer("keep_days").notNull().default(30),
   keepMonthly: integer("keep_monthly").notNull().default(12),
   lastOkAt: timestamp("last_ok_at", { withTimezone: true }),

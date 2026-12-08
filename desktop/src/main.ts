@@ -3,10 +3,11 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { autoUpdater } from "electron-updater";
-import { loadConfig, saveConfig, type DesktopConfig, type ShopPc } from "./config";
+import { gdriveClient, loadConfig, saveConfig, type DesktopConfig, type ShopPc } from "./config";
 import { loadSecrets, type Secrets } from "./secrets";
-import { killPostgres, pgBin, startPostgres, stopPostgres } from "./postgres";
-import { bootDatabase, bootDirectDatabase, freePort, serverDir, startServer, stopServer, killServer, onServerCrash } from "./server";
+import { companyDatabaseUrl, killPostgres, pgBin, startPostgres, stopPostgres } from "./postgres";
+import { bootDatabase, bootDirectDatabase, createCompanyDatabase, freePort, serverDir, startServer, stopServer, killServer, onServerCrash } from "./server";
+import { addCompany, companies, current, dbName, describe, dropIfNotSetUp, noteStanding, registry, rename as renameCompany, setAskAtStart, setCurrent, twin } from "./companies";
 import { backupNow, defaultBackupDir, restoreFrom } from "./backup";
 import { listen, type Live } from "./realtime";
 import { agentStatus, clearAgentKey, collectOnce, KEY_FORMAT, readAgentKey, runLocalPrinting, saveAgentKey, startAgent } from "./print-agent";
@@ -17,7 +18,8 @@ import { checkNow, closeUpdateWindow, startUpdates, updateState } from "./update
 import { aiPanel, hideAll as hideAiPanel, setWebsite as setAiWebsite, watchWindow as watchAiPanel, type AiOp } from "./ai-panel";
 import { sendDeviceId } from "./hub-device";
 import { fixFirewall, probeHub } from "./hub-probe";
-import { activate as activateLicence, activateWithCode, currentLicence, licenceFile, machineHash, pcCode, readDirect, readToken, renew as renewLicence } from "./licence";
+import { activate as activateLicence, activateWithCode, check as checkWithQuikpair, currentLicence, licenceFile, machineHash, pcCode, readDirect, readToken, renew as renewLicence, type CheckResult } from "./licence";
+import { ago, changesBetween, fmtDay, standingOf } from "./company-check-core";
 
 /**
  * Desktop app (docs/18-desktop-offline.md).
@@ -29,6 +31,9 @@ import { activate as activateLicence, activateWithCode, currentLicence, licenceF
  *   this window; found again by its business if the router gives it a new address.
  * First launch asks which (static/welcome.html), after looking for a shop PC already on the Wi-Fi. Pages get no Node —
  * only window.desktop from preload.ts.
+ *
+ * More than one company on this PC (docs/39): each has its own database, licence, secrets and settings (companies.ts);
+ * one is open at a time; the Company menu (and static/companies.html) switches, adds and lists them.
  */
 
 let config: DesktopConfig;
@@ -68,7 +73,7 @@ async function reportBackup(file: string, kind: "daily" | "manual" | "quit" | "r
 }
 const isOfflinePage = (url: string) => url.split("?")[0] === pathToFileURL(STATIC("offline.html")).href;
 const pcLabel = (h: { name: string; address: string; port: number }) => (h.name ? `${h.name} (${h.address})` : h.address) + (h.port !== 3017 ? `:${h.port}` : "");
-const isStaticPage = (url: string) => ["offline.html", "welcome.html", "starting.html", "activate.html", "print-agent.html", "update.html"].some((f) => url.split("?")[0] === pathToFileURL(STATIC(f)).href);
+const isStaticPage = (url: string) => ["offline.html", "welcome.html", "starting.html", "activate.html", "print-agent.html", "update.html", "companies.html"].some((f) => url.split("?")[0] === pathToFileURL(STATIC(f)).href);
 // development only: run the local app without activating (never in an installed build)
 const noLicence = () => !app.isPackaged && process.env.DESKTOP_NO_LICENCE === "1";
 const isAppUrl = (url: string) => {
@@ -120,11 +125,19 @@ function createWindow() {
   main.once("ready-to-show", () => main?.show());
   main.maximize();
   main.on("closed", () => { main = null; });
+  // the window says which company is open (docs/39); a page's own <title> doesn't replace it
+  main.on("page-title-updated", (e) => { e.preventDefault(); setTitle(); });
+  setTitle();
   // the shop PC fallback: a counter in use never jumps back to the website mid-bill; a note on the shop PC's pages
   main.webContents.on("before-input-event", () => fallback?.input());
   main.webContents.on("did-finish-load", () => fallback?.pageLoaded());
   setAiWebsite(config.appUrl);
   watchAiPanel(main);
+}
+
+function setTitle() {
+  if (!main) return;
+  main.setTitle(companies().length > 1 || current().bid ? `Quikpair ERP — ${current().name}` : "Quikpair ERP");
 }
 
 /**
@@ -284,6 +297,19 @@ function ipc() {
     return true;
   });
   ipcMain.handle("desktop:pc-code", async (e) => (isStaticPage(e.sender.getURL()) ? pcCode() : null));
+  // the Companies window / the "Which company?" start screen (static/companies.html, docs/39)
+  ipcMain.handle("desktop:companies", async (e, op: { op: "list" } | { op: "open"; id: string } | { op: "add" } | { op: "sync" } | { op: "ask"; on: boolean } | { op: "rename"; id: string; name: string }) => {
+    if (!isStaticPage(e.sender.getURL()) || !op || typeof op !== "object") return null;
+    if (op.op === "open" && typeof op.id === "string") {
+      // the start screen: nothing is open yet
+      if (!origin && !databaseUrl && !switching) { if (op.id !== current().id) { setCurrent(op.id); config = loadConfig(); restartAgent(); } else setCurrent(op.id); closeCompaniesWindow(); void start(); }
+      else void switchCompany(op.id);
+    } else if (op.op === "add") void addNewCompany();
+    else if (op.op === "sync") await syncCompanyDetails(companiesWin ?? undefined);
+    else if (op.op === "ask") { setAskAtStart(!!op.on); void buildMenu(); }
+    else if (op.op === "rename" && typeof op.id === "string" && typeof op.name === "string") { renameCompany(op.id, op.name); setTitle(); void buildMenu(); }
+    return companiesView();
+  });
   // "Copy PC code" etc. on the app's own screens: a file:// page isn't an app URL, so the page's own clipboard is refused
   ipcMain.handle("desktop:copy", async (e, text: unknown) => {
     if (!isStaticPage(e.sender.getURL()) || typeof text !== "string" || !text || text.length > 8000) return false;
@@ -330,7 +356,8 @@ function ipc() {
     // "code": offline activation — the code we sent back for this PC's PC code (docs/19 §4.3)
     const r = input.method === "code" ? await activateWithCode(String(input.code ?? ""), config.licencePublicKey) : await activateLicence(config.appUrl, input);
     // let the screen say "activated" first; a renewal from the menu goes back to the running app (it re-reads the licence)
-    if (r.ok) setTimeout(() => void (databaseUrl && origin ? main!.loadURL(origin) : start()), 800);
+    // a company added again that is already on this PC (docs/39): open that one instead
+    if (r.ok) setTimeout(() => void openTwinIfAny().then((opened) => { if (!opened) void (databaseUrl && origin ? main!.loadURL(origin) : start()); }), 800);
     return r.ok ? { ok: true, business: r.business, nodeCode: r.nodeCode } : r;
   });
 }
@@ -404,7 +431,11 @@ async function startLocal() {
   if (direct) return startDirect(direct);
   await load(main!.loadFile(STATIC("starting.html"), { query: { step: "Starting the database…" } }));
   pgPort = await freePort();
-  databaseUrl = await startPostgres(pgPort, secrets.dbPassword);
+  const server = await startPostgres(pgPort, secrets.dbPassword);
+  // the first company is in the "postgres" database; each one added since has its own (docs/39)
+  const db = dbName();
+  if (db !== "postgres") await createCompanyDatabase(server, db);
+  databaseUrl = db === "postgres" ? server : companyDatabaseUrl(server, db);
   void main!.loadFile(STATIC("starting.html"), { query: { step: "Updating the database…" } });
   // this PC's sync node is its licence series (S1, S2…; docs/18 §B3a); "L" until it has one (development)
   const node = noLicence() ? null : (await currentLicence(config.licencePublicKey))?.node ?? null;
@@ -412,7 +443,7 @@ async function startLocal() {
   void main!.loadFile(STATIC("starting.html"), { query: { step: "Starting the app…" } });
   appPort = config.shareOnLan ? await hubPort() : await freePort();
   const licence = noLicence() ? undefined : { file: licenceFile(), publicKey: config.licencePublicKey, machine: await machineHash() };
-  const url = await startServer({ databaseUrl, appSecret: secrets.appSecret, jobSecret: secrets.jobSecret, credKey: secrets.credKey, host: config.shareOnLan ? "0.0.0.0" : "127.0.0.1", port: appPort, licence, appUrl: config.appUrl, deviceToken: noLicence() ? null : readToken() });
+  const url = await startServer({ databaseUrl, appSecret: secrets.appSecret, jobSecret: secrets.jobSecret, credKey: secrets.credKey, host: config.shareOnLan ? "0.0.0.0" : "127.0.0.1", port: appPort, licence, appUrl: config.appUrl, deviceToken: noLicence() ? null : readToken(), gdrive: gdriveClient() });
   origin = new URL(url).origin;
   // tablets and counters on the Wi-Fi find this PC by asking (lan-scan.ts) — no address to type
   if (config.shareOnLan) {
@@ -448,7 +479,8 @@ async function startLocal() {
     const syncOn = async () => !!(await currentLicence(config.licencePublicKey))?.setups?.some((x) => x === "hub_sync" || x === "per_pc");
     const wasOn = await syncOn();
     let asked = false;
-    const renewNow = () => void renewLicence(config.appUrl).then(async () => {
+    // docs/39 §12: the company check (start, every hour while online, Company › Sync company details)
+    onChecked = async () => {
       const on = await syncOn();
       if (on === wasOn || asked) return;
       asked = true; // once per start; "Later" takes effect when the app is next opened
@@ -456,9 +488,8 @@ async function startLocal() {
         message: on ? "Cloud sync is now on for this business" : "Cloud sync is now off for this business",
         detail: on ? "The app restarts once to start syncing with the website. Finish the bill on screen first." : "The app restarts once and then keeps working on this PC alone. Finish the bill on screen first." });
       if (r.response === 0) await restartLocal();
-    }).catch(() => {});
-    renewNow();
-    timers.push(setInterval(renewNow, 6 * 3600_000));
+    };
+    scheduleChecks();
   }
 }
 
@@ -481,13 +512,12 @@ async function startDirect(url: string) {
   if (config.shareOnLan) { stopDiscovery = answerDiscovery(() => (config.shareOnLan && appPort ? { port: appPort } : null)); watchHub(u); }
   timers.push(runLocalPrinting(u, secrets!.jobSecret));
   await load(main!.loadURL(u));
-  // licence renewal also brings a changed database login: then the app server restarts on the new one
-  const renewNow = () => void renewLicence(config.appUrl).then(() => {
+  // the company check (docs/39 §12) also brings a changed database login: then the app server restarts on the new one
+  onChecked = () => {
     const now = readDirect();
     if (now && now !== url) void restartLocal().catch((err) => dialog.showErrorBox("Could not restart", err instanceof Error ? err.message : String(err)));
-  }).catch(() => {});
-  renewNow();
-  timers.push(setInterval(renewNow, 6 * 3600_000));
+  };
+  if (!noLicence()) scheduleChecks();
 }
 
 /**
@@ -631,8 +661,10 @@ async function warnSecondHost() {
 
 async function start() {
   if (!main) createWindow();
+  setCurrent(current().id); // "Opened …" in the Companies window
   try {
     if (config.mode === "remote") {
+      if (!current().bid) describe({ name: `Website — ${new URL(config.appUrl).host}` });
       origin = new URL(config.appUrl).origin;
       fallback ??= startFallback({
         appUrl: config.appUrl, hosts: () => config.offlineHosts, window: () => main,
@@ -643,6 +675,7 @@ async function start() {
       await main!.loadURL(config.appUrl).catch(() => { /* did-fail-load shows the offline screen / the shop PC */ });
     }
     else if (config.mode === "client" && config.shopPc) {
+      if (!current().bid) describe({ name: `Counter of ${pcLabel(config.shopPc)}` });
       origin = hostOrigin(config.shopPc);
       await main!.loadURL(origin).catch(() => { /* did-fail-load: the offline screen, and the shop PC is looked for */ });
     }
@@ -650,7 +683,10 @@ async function start() {
       // a PC must be activated before it runs the business here (docs/19 §4)
       if (!noLicence()) {
         if (!config.licencePublicKey) throw new Error("This build has no licence key (app.json licencePublicKey) — it can't be activated");
-        if (!(await currentLicence(config.licencePublicKey))) { await main!.loadFile(STATIC("activate.html"), { query: { site: new URL(config.appUrl).host } }); await buildMenu(); return; }
+        const lic = await currentLicence(config.licencePublicKey);
+        if (!lic) { await main!.loadFile(STATIC("activate.html"), { query: { site: new URL(config.appUrl).host } }); await buildMenu(); return; }
+        describe({ name: lic.business, bid: lic.bid }); // the list shows the business by its name (docs/39)
+        noteStanding(standingOf(lic), false); // plan, valid until, read-only — for the Companies window (docs/39 §12)
       }
       await startLocal();
     }
@@ -659,10 +695,188 @@ async function start() {
     const msg = err instanceof Error ? err.message : String(err);
     void main?.loadFile(STATIC("starting.html"), { query: { error: msg } });
   }
+  setTitle();
   await buildMenu();
 }
 
-function stopTimers() { timers.forEach(clearInterval); timers.length = 0; syncNow = null; hubUrl = ""; if (clientRetry) clearTimeout(clientRetry); clientRetry = null; stopListening(); fallback?.stop(); fallback = null; stopDiscovery(); stopDiscovery = () => {}; }
+// ───────────────────────────── companies on this PC (docs/39) ─────────────────────────────
+
+let switching = false;
+/** Is the open company set up (chosen how this PC works for it, and activated when it keeps its data here)? */
+async function setUp(): Promise<boolean> {
+  if (!config.mode) return false;
+  if (config.mode !== "local" || noLicence()) return true;
+  return !!(await currentLicence(config.licencePublicKey)) || !!readDirect();
+}
+
+/** Everything that belonged to the open company is let go (its server and database are already stopped). */
+function forgetOpenCompany() {
+  origin = ""; databaseUrl = ""; localUrl = ""; directHost = null; backupOnQuit = false; secrets = null; pgPort = 0; appPort = 0;
+}
+
+/**
+ * Close the open company and open another (docs/39 §5): devices on the Wi-Fi are warned, a backup is made first when
+ * the last one is over an hour old, then the other company starts as it would at the app's start.
+ */
+async function switchCompany(id: string, opts: { ask?: boolean } = {}) {
+  if (switching || id === current().id) return;
+  const from = current();
+  const to = companies().find((c) => c.id === id);
+  if (!to) return;
+  const running = config.mode === "local" && !!databaseUrl;
+  let backup = running && !directHost && Date.now() - (config.lastBackupAt ?? 0) > 3_600_000;
+  if (opts.ask !== false && running) {
+    const r = await dialog.showMessageBox(main!, { type: config.shareOnLan ? "warning" : "question", buttons: [`Open ${to.name}`, "Cancel"], defaultId: 0, cancelId: 1, noLink: true,
+      message: `Close ${from.name} and open ${to.name}?`,
+      detail: (config.shareOnLan ? `Counters and tablets using ${from.name} on the shop Wi-Fi can't use it until it is opened again here — finish their bills first.\n\n` : "")
+        + `Finish the bill on screen first. ${from.name} stays on this PC with all its data.`,
+      checkboxLabel: backup ? `Back up ${from.name} first` : undefined, checkboxChecked: backup });
+    if (r.response !== 0) return;
+    backup = backup && r.checkboxChecked;
+  }
+  switching = true;
+  try {
+    const wasSetUp = await setUp();
+    if (backup) {
+      await load(main!.loadFile(STATIC("starting.html"), { query: { step: `Backing up ${from.name}…` } }));
+      await makeBackup("quit").catch((err) => console.error("backup before switching failed", err));
+    }
+    await load(main!.loadFile(STATIC("starting.html"), { query: { step: `Closing ${from.name}…` } }));
+    await shutdown();
+    forgetOpenCompany();
+    dropIfNotSetUp(from.id, wasSetUp); // a company added and never set up isn't kept
+    setCurrent(id);
+    config = loadConfig();
+    restartAgent();
+    await load(main!.loadFile(STATIC("starting.html"), { query: { step: `Opening ${to.name}…` } }));
+  } finally { switching = false; }
+  closeCompaniesWindow();
+  await start();
+}
+
+/** Company › Add a company…: a new, empty company opens on the welcome screen (then activation and setup as usual). */
+async function addNewCompany() {
+  if (switching) return;
+  const running = config.mode === "local" && !!databaseUrl;
+  if (running) {
+    const r = await dialog.showMessageBox(main!, { type: "question", buttons: ["Add a company", "Cancel"], defaultId: 0, cancelId: 1, noLink: true,
+      message: "Add another company to this PC?",
+      detail: `${current().name} is closed first and stays on this PC with all its data. The new company gets its own data, licence, users and backups — you'll need its activation key (or its business account).` });
+    if (r.response !== 0) return;
+  }
+  const c = addCompany();
+  await switchCompany(c.id, { ask: false });
+}
+
+/** After activating a company that is already on this PC (the same business): open that one instead. */
+async function openTwinIfAny(): Promise<boolean> {
+  if (noLicence()) return false;
+  const lic = await currentLicence(config.licencePublicKey);
+  const t = lic ? twin(lic.bid) : null;
+  if (!t) return false;
+  await dialog.showMessageBox(main!, { type: "info", message: `${lic!.business} is already on this PC`, detail: "Its data, users and backups are there — it opens now." });
+  const added = current();
+  // the copy just made has no data of its own: forget it (its licence is the same PC's slot as the other's)
+  await switchCompany(t.id, { ask: false });
+  dropIfNotSetUp(added.id, false);
+  await buildMenu();
+  return true;
+}
+
+let companiesWin: BrowserWindow | null = null;
+/** Company › Companies…: the list in a window of its own (static/companies.html). */
+function openCompaniesWindow() {
+  if (companiesWin) { companiesWin.focus(); return; }
+  companiesWin = new BrowserWindow({ width: 760, height: 640, parent: main ?? undefined, title: "Companies on this PC", autoHideMenuBar: true, webPreferences: webPreferences() });
+  companiesWin.on("closed", () => { companiesWin = null; });
+  void companiesWin.loadFile(STATIC("companies.html"));
+}
+function closeCompaniesWindow() { companiesWin?.close(); companiesWin = null; }
+
+/** The list for the Companies window: what each is and how it is doing, from its own folder. */
+// ───────────────────────────── the company check with Quikpair (docs/39 §12, V1) ─────────────────────────────
+// At every start, every hour while online (every 5 minutes after a failed try, so it runs soon after the internet comes
+// back), and on Company › Sync company details. Changes made in Super admin — plan, modules, limits, validity, block,
+// setup — arrive in the licence; the app server reads it on every request, so they apply without a restart.
+let checkTimer: NodeJS.Timeout | null = null;
+let checkRun = 0;
+let syncing = false;
+let onChecked: ((r: CheckResult) => void | Promise<void>) | null = null;
+
+async function checkCompany(): Promise<CheckResult | null> {
+  if (noLicence() || config.mode !== "local" || !config.licencePublicKey) return null;
+  const r = await checkWithQuikpair(config.appUrl, config.licencePublicKey);
+  if (r.now) {
+    noteStanding(standingOf(r.now), r.online && !r.error);
+    if (current().bid == null || r.now.bid === current().bid) describe({ name: r.now.business, bid: r.now.bid }); // renamed in Super admin
+  }
+  if (r.renewed) { setTitle(); await onChecked?.(r); }
+  return r;
+}
+
+function scheduleChecks() {
+  const run = ++checkRun;
+  const tick = async () => {
+    const r = await checkCompany().catch(() => null);
+    if (run !== checkRun) return; // the company was closed meanwhile
+    checkTimer = setTimeout(() => void tick(), r?.online ? 3600_000 : 5 * 60_000);
+  };
+  void tick();
+}
+
+/** Company › Sync company details (and Sync now on the Companies window): check now and say what was found. */
+async function syncCompanyDetails(parent?: BrowserWindow) {
+  const win = parent ?? main;
+  if (!win || syncing) return;
+  const name = current().name;
+  const info = (message: string, detail: string, type: "info" | "warning" = "info") => dialog.showMessageBox(win, { type, message, detail, buttons: ["OK"], noLink: true });
+  if (config.mode === "remote") { await info(`${name} opens the website`, "Its details are always the website's own — there is nothing to sync on this PC."); return; }
+  if (config.mode === "client") { await info(`${name} is a counter of the shop PC`, "The shop PC checks the company with Quikpair. Use Sync company details there."); return; }
+  if (config.mode !== "local") { await info("Nothing to sync yet", "Choose how this PC is used first."); return; }
+  if (noLicence()) { await info("No licence in this run", "This development run has no licence (DESKTOP_NO_LICENCE) — there is nothing to check."); return; }
+  for (;;) {
+    syncing = true; void buildMenu();
+    let r: CheckResult | null;
+    try { r = await checkCompany(); } finally { syncing = false; void buildMenu(); }
+    const lic = r?.now ?? null;
+    if (!r || !lic) { await info(`${name} isn't activated on this PC`, "Activate it with its activation key or the business account.", "warning"); return; }
+    const st = standingOf(lic);
+    const summary = [`Plan: ${lic.plan}`, `Valid until: ${fmtDay(lic.paidUntil)}`, `Setup: ${st.setup}`, ...(r.pcs ? [`PCs: ${r.pcs.used} of ${r.pcs.allowed ?? "any number"} used`] : [])].join("\n");
+    if (!r.online) {
+      const b = await dialog.showMessageBox(win, { type: "warning", buttons: ["Try again", "Close"], defaultId: 0, cancelId: 1, noLink: true,
+        message: "Can't reach Quikpair",
+        detail: st.state === "valid"
+          ? `This PC isn't online. ${lic.business} keeps working normally.\n\nLast checked: ${ago(current().checkedAt)}\nCheck by: ${fmtDay(lic.renewBy)} — then it keeps working until ${fmtDay(lic.graceUntil)}, then read-only.`
+          : st.state === "grace"
+            ? `This PC isn't online. ${lic.business} works until ${fmtDay(lic.graceUntil)}, then becomes read-only — connect to the internet before then.\n\nLast checked: ${ago(current().checkedAt)}`
+            : `This PC isn't online, and ${lic.business} is read-only on its last licence. Connect to the internet and try again.\n\nLast checked: ${ago(current().checkedAt)}` });
+      if (b.response === 0) continue;
+      return;
+    }
+    if (r.error) { await info(`Quikpair couldn't check ${lic.business}`, `${r.error}\n\nIt keeps working on its licence until ${fmtDay(lic.graceUntil)}.`, "warning"); return; }
+    if (st.state === "read_only") {
+      const why = lic.status === "suspended" ? "Quikpair has suspended this company's plan." : lic.status === "revoked" ? "This PC has been removed from the company." : "The company's plan has ended.";
+      await info(`${lic.business} is read-only`, `${why} New bills, payments and changes are off. Everything can still be viewed, printed, exported and backed up.\n\nAsk Quikpair support to renew it, then use Sync company details again.`, "warning");
+      return;
+    }
+    const changed = changesBetween(r.was, lic);
+    if (changed.length) await info("Company details updated", `${changed.join("\n")}\n\n${summary}\n\nAlready in use — the next screen you open shows it.`);
+    else await info(`${lic.business} is up to date`, `${summary}\n\nChecked with Quikpair just now. It checks by itself every hour while online.`);
+    return;
+  }
+}
+
+async function companiesView() {
+  const r = registry();
+  return { askAtStart: r.askAtStart, current: r.current, opening: switching, companies: r.companies.map((c) => ({
+    id: c.id, name: c.name, legacy: !!c.legacy, lastOpenedAt: c.lastOpenedAt, addedAt: c.addedAt, open: c.id === r.current && !!(origin || databaseUrl),
+    // docs/39 §12: plan, valid until, read-only, and the last check with Quikpair
+    plan: c.standing?.plan ?? null, validUntil: c.standing ? fmtDay(c.standing.paidUntil) : null, state: c.standing?.state ?? null,
+    checked: c.standing ? ago(c.checkedAt) : null, canSync: c.id === r.current && config.mode === "local" && !noLicence() && !!c.standing,
+  })), syncing };
+}
+
+function stopTimers() { timers.forEach(clearInterval); timers.length = 0; checkRun++; if (checkTimer) clearTimeout(checkTimer); checkTimer = null; onChecked = null; syncNow = null; hubUrl = ""; if (clientRetry) clearTimeout(clientRetry); clientRetry = null; stopListening(); fallback?.stop(); fallback = null; stopDiscovery(); stopDiscovery = () => {}; }
 
 async function shutdown() {
   stopTimers();
@@ -796,6 +1010,21 @@ async function buildMenu() {
     ] },
     { role: "editMenu" },
     { label: "View", submenu: [{ role: "reload" }, { role: "forceReload" }, { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { type: "separator" }, { role: "togglefullscreen" }, ...(app.isPackaged ? [] : [{ role: "toggleDevTools" } as MenuItemConstructorOptions])] },
+    // docs/39: the companies on this PC — only here, in the desktop window's menu (never in the app's own screens)
+    { label: "Company", submenu: [
+      ...companies().map((c): MenuItemConstructorOptions => ({ label: c.name, type: "checkbox", checked: c.id === current().id, enabled: !switching,
+        click: (item) => { item.checked = c.id === current().id; void switchCompany(c.id); } })),
+      { type: "separator" },
+      { label: "Sync company details", enabled: !switching && !syncing, click: () => void syncCompanyDetails() },
+      { type: "separator" },
+      { label: "Companies…", accelerator: "CmdOrCtrl+Shift+O", click: () => openCompaniesWindow() },
+      { label: "Add a company…", enabled: !switching, click: () => void addNewCompany() },
+      { type: "separator" },
+      { label: "When the app starts", submenu: [
+        { label: "Open the last company", type: "radio", checked: !registry().askAtStart, click: () => { setAskAtStart(false); void buildMenu(); } },
+        { label: "Ask which company", type: "radio", checked: registry().askAtStart, click: () => { setAskAtStart(true); void buildMenu(); } },
+      ] },
+    ] },
     ...shop,
     { label: "Printers", submenu: [
       { label: "Receipt printer (80 mm)", submenu: pick("receiptPrinter") },
@@ -861,7 +1090,9 @@ else {
     });
     ipc();
     restartAgent();
-    await start();
+    // docs/39: "Ask which company" when the app starts (two or more companies on this PC)
+    if (registry().askAtStart && companies().length > 1) { createWindow(); await main!.loadFile(STATIC("companies.html"), { query: { start: "1" } }); await buildMenu(); }
+    else await start();
     startUpdates({ window: () => main, changed: () => void buildMenu(), restart: restartToUpdate, downloadPage: `${config.appUrl.replace(/\/+$/, "")}/download`,
       page: STATIC("update.html"), webPreferences });
     app.on("activate", () => { if (!main) { createWindow(); if (origin) void main!.loadURL(origin); } });

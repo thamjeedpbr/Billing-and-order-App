@@ -35,6 +35,12 @@ contextBridge.exposeInMainWorld("desktop", {
   useShopPc: (h: { address: string; port: number; name?: string }) => ipcRenderer.invoke("desktop:use-shop-pc", h) as Promise<{ ok: boolean; error?: string }>,
   /** "Could not start" screen only: try again, open the logs folder, or stop everything and quit. */
   starting: (what: "retry" | "logs" | "quit") => ipcRenderer.invoke("desktop:starting", what) as Promise<boolean>,
+  /** Companies window / "Which company?" start screen only (docs/39): the companies on this PC; open, add, rename, sync (§12). */
+  companies: (op: { op: "list" } | { op: "open"; id: string } | { op: "add" } | { op: "sync" } | { op: "ask"; on: boolean } | { op: "rename"; id: string; name: string }) =>
+    ipcRenderer.invoke("desktop:companies", op) as Promise<{ askAtStart: boolean; current: string; opening: boolean; syncing: boolean; companies: Array<{
+      id: string; name: string; legacy: boolean; lastOpenedAt: number | null; addedAt: number; open: boolean;
+      plan: string | null; validUntil: string | null; state: "valid" | "grace" | "read_only" | null; checked: string | null; canSync: boolean;
+    }> } | null>,
   /** Activation screen only: sign in or enter a key; the main process talks to the website. */
   pcCode: () => ipcRenderer.invoke("desktop:pc-code") as Promise<string | null>,
   /** The app's own screens only (activation, print agent): put text on the clipboard. */

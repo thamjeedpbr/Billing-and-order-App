@@ -1,6 +1,7 @@
 import { app } from "electron";
 import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import path from "node:path";
+import { dataDir } from "./companies";
 import { runBoot } from "./server";
 
 /**
@@ -8,7 +9,7 @@ import { runBoot } from "./server";
  * (the bundled PostgreSQL has no pg_dump) — to the chosen folder (app-data/backups by default); the newest 14 kept.
  * `boot.cjs restore` loads one back (File › Restore from backup).
  */
-export const defaultBackupDir = () => path.join(app.getPath("userData"), "backups");
+export const defaultBackupDir = () => path.join(dataDir(), "backups"); // the open company's (docs/39)
 const KEEP = 14;
 
 /** `keep`: a backup that must survive the clean-up — the one about to be restored (it may be the oldest of the 14). */

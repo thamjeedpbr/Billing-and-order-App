@@ -8,6 +8,7 @@ import { checkEndpoint } from "@/lib/files/config";
 import { checkBackupStore, folderOf, makePassphrase, presetLabel } from "@/lib/files/backup-store";
 import { encryptBackup, sha256Hex } from "@/lib/files/backup-format";
 import { STORAGE_PRESETS } from "@/lib/files/presets";
+import { authUrl, Drive, DriveError, exchangeCode, gdriveClient, pkce, revoke } from "@/lib/desktop/gdrive";
 import {
   backupDue, copiesToDelete, copyKey, isOffline, MAX_FAILED_TRIES, nextTimeAt, retryAfterMinutes, RUN_AT_RE, supabaseEndpoint, supabaseProjectUrl,
 } from "@/lib/desktop/pc-backup-rules";
@@ -15,7 +16,7 @@ import {
 /**
  * docs/38 — a shop PC's backups, copied off the PC. The desktop shell makes the file in the PC's backup folder
  * (desktop/src/backup.ts, as before) and tells the app server (`/api/hub/backup-made`); the server records it and copies
- * it to each place (Supabase, an S3-compatible store, a folder), locked with the passphrase when one is set. A copy that
+ * it to each place (Google Drive, Supabase, an S3-compatible store, a folder), locked with the passphrase when one is set. A copy that
  * can't reach its place waits and is tried again by the PC's cron (`/api/cron`, every 5 minutes); only the newest waiting
  * file goes when several piled up. Each place keeps its copies for keep-days, plus the first of each month for
  * keep-monthly months. Everything is in the PC's own database (LOCAL_TABLES).
@@ -23,8 +24,10 @@ import {
 
 type Db = Awaited<ReturnType<typeof getDb>>;
 type PlaceRow = typeof s.pcBackupPlaces.$inferSelect;
-export type PlaceKind = "supabase" | "s3" | "folder";
+export type PlaceKind = "gdrive" | "supabase" | "s3" | "folder";
 
+/** Reaching the place failed for now (no internet, the USB drive is out, Google is busy): the copy waits, not fails. */
+const WAIT_CODES = new Set(["ENOENT_PLACE", "EPLACE_BUSY"]);
 const cleanError = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/(X-Amz-[A-Za-z]+=)[^&\s]+/g, "$1…").slice(0, 300);
 
 async function timeZoneOf(db: Db, bid: number): Promise<string> {
@@ -48,38 +51,84 @@ export async function pcBusinessId(): Promise<number | null> {
 // ───────────────────────────── places ─────────────────────────────
 
 /** What a place does with a file: save it, delete it, check it can. */
-type PlaceIO = { put(key: string, data: Uint8Array): Promise<void>; del(key: string): Promise<void>; check(): Promise<void> };
+type PlaceIO = {
+  put(key: string, data: Uint8Array): Promise<void>; del(key: string): Promise<void>; check(): Promise<void>;
+  /** Google Drive: the account's space, read after copies went */
+  usage?(): Promise<{ used: number; limit: number | null }>;
+};
+type IoRow = Pick<PlaceRow, "kind" | "endpoint" | "region" | "bucket" | "prefix" | "accessKeyId" | "pathStyle" | "folderPath" | "secretSealed" | "gdriveFolderId"> & { id?: number };
+
+async function businessName(bid: number) {
+  const [b] = await (await getDb()).select({ name: s.businesses.name }).from(s.businesses).where(eq(s.businesses.id, bid));
+  return b?.name ?? "Shop";
+}
+
+const NO_CLIENT = "Google Drive isn't set up in this copy of the app — update the desktop app";
+const unseal = async (sealed: string | null, what: string) => {
+  if (!sealed) return "";
+  try { return await open(sealed); } catch { throw new Error(`This PC can't read the place's ${what} any more (restored from another PC?) — ${what === "Google sign-in" ? "sign in to Google Drive again" : "edit the place and enter it again"}`); }
+};
+
+/** Google Drive: the app's own folder; made again if someone deleted it (the place's row learns the new one). */
+function driveIO(bid: number, row: IoRow, refreshToken: string): PlaceIO {
+  const client = gdriveClient();
+  if (!client) throw new Error(NO_CLIENT);
+  const drive = new Drive(client, refreshToken);
+  let folder: string | null = null;
+  const folderId = async () => {
+    if (folder) return folder;
+    if (row.gdriveFolderId && (await drive.folderThere(row.gdriveFolderId))) return (folder = row.gdriveFolderId);
+    const f = await drive.ensureFolder(await businessName(bid));
+    if (row.id) await (await getDb()).update(s.pcBackupPlaces).set({ gdriveFolderId: f.id, gdriveFolderName: f.name }).where(eq(s.pcBackupPlaces.id, row.id));
+    return (folder = f.id);
+  };
+  return {
+    async put(key, data) { await drive.upload(await folderId(), key, data); },
+    async del(key) { const id = await folderId(); for (const f of await drive.idsOf(id, key)) await drive.remove(f); },
+    async check() {
+      const id = await folderId();
+      const name = `.quikpair-check-${Date.now()}`;
+      const body = crypto.getRandomValues(new Uint8Array(64));
+      const fileId = await drive.upload(id, name, body);
+      const back = await drive.download(fileId);
+      await drive.remove(fileId);
+      if (back.length !== body.length || back.some((b, i) => b !== body[i])) throw new Error("Google Drive gave back a different file — try again");
+    },
+    async usage() { const a = await drive.about(); return { used: a.used, limit: a.limit }; },
+  };
+}
 
 async function s3Of(row: Pick<PlaceRow, "endpoint" | "region" | "bucket" | "accessKeyId" | "pathStyle">, secret: string): Promise<S3Config> {
   return { endpoint: row.endpoint ?? "", region: row.region || "auto", bucket: row.bucket ?? "", accessKeyId: row.accessKeyId ?? "", secret, pathStyle: row.pathStyle };
 }
 
-async function ioOf(bid: number, row: Pick<PlaceRow, "kind" | "endpoint" | "region" | "bucket" | "prefix" | "accessKeyId" | "pathStyle" | "folderPath" | "secretSealed">, secret?: string): Promise<PlaceIO> {
+async function ioOf(bid: number, row: IoRow, secret?: string): Promise<PlaceIO> {
+  if (row.kind === "gdrive") return driveIO(bid, row, secret ?? (await unseal(row.secretSealed, "Google sign-in")));
   if (row.kind === "folder") {
     const fs = await import("node:fs/promises");
     const path = await import("node:path");
     const dir = row.folderPath ?? "";
     const there = async () => {
-      try { if ((await fs.stat(dir)).isDirectory()) return; } catch { /* below */ }
+      try { if ((await fs.stat(/*turbopackIgnore: true*/ dir)).isDirectory()) return; } catch { /* below */ }
       throw Object.assign(new Error(`The folder ${dir} isn't there — is the USB drive or network folder connected?`), { code: "ENOENT_PLACE" });
     };
     return {
       async put(key, data) {
         await there();
-        const file = path.join(dir, key);
-        await fs.writeFile(`${file}.part`, data);
-        await fs.rename(`${file}.part`, file);
+        const file = path.join(/*turbopackIgnore: true*/ dir, key);
+        await fs.writeFile(/*turbopackIgnore: true*/ `${file}.part`, data);
+        await fs.rename(/*turbopackIgnore: true*/ `${file}.part`, /*turbopackIgnore: true*/ file);
       },
-      async del(key) { await fs.rm(path.join(dir, key), { force: true }); },
+      async del(key) { await fs.rm(/*turbopackIgnore: true*/ path.join(dir, key), { force: true }); },
       async check() {
         await there();
-        const f = path.join(dir, `.quikpair-check-${Date.now()}`);
-        await fs.writeFile(f, "check");
-        await fs.rm(f, { force: true });
+        const f = path.join(/*turbopackIgnore: true*/ dir, `.quikpair-check-${Date.now()}`);
+        await fs.writeFile(/*turbopackIgnore: true*/ f, "check");
+        await fs.rm(/*turbopackIgnore: true*/ f, { force: true });
       },
     };
   }
-  const key = secret ?? (row.secretSealed ? await open(row.secretSealed).catch(() => { throw new Error("This PC can't read the place's secret any more (restored from another PC?) — edit the place and enter it again"); }) : "");
+  const key = secret ?? (await unseal(row.secretSealed, "secret"));
   const c = await s3Of(row as PlaceRow, key);
   const store = makeStore({ kind: "s3", ...c });
   const folder = folderOf(row.prefix);
@@ -91,10 +140,11 @@ async function ioOf(bid: number, row: Pick<PlaceRow, "kind" | "endpoint" | "regi
 }
 
 function placeLabel(p: Pick<PlaceRow, "kind" | "preset">) {
-  return p.kind === "supabase" ? "Supabase" : p.kind === "folder" ? "Folder" : presetLabel(p.preset);
+  return p.kind === "gdrive" ? "Google Drive" : p.kind === "supabase" ? "Supabase" : p.kind === "folder" ? "Folder" : presetLabel(p.preset);
 }
-function placeDetail(p: Pick<PlaceRow, "kind" | "endpoint" | "bucket" | "prefix" | "folderPath">) {
+function placeDetail(p: Pick<PlaceRow, "kind" | "endpoint" | "bucket" | "prefix" | "folderPath" | "gdriveAccount" | "gdriveFolderName">) {
   if (p.kind === "folder") return p.folderPath ?? "";
+  if (p.kind === "gdrive") return `${p.gdriveAccount ?? ""} · ${p.gdriveFolderName ?? ""}`;
   const host = p.kind === "supabase" ? supabaseProjectUrl(p.endpoint).replace(/^https:\/\//, "") : (() => { try { return new URL(p.endpoint ?? "").host; } catch { return p.endpoint ?? ""; } })();
   return `${host} · ${p.bucket}/${folderOf(p.prefix)}`;
 }
@@ -109,11 +159,23 @@ export type PlaceInput = {
 /** The place's row from what was typed (a blank secret keeps the saved one). Throws AppError on a field. */
 async function rowOf(bid: number, i: PlaceInput, existing: PlaceRow | undefined) {
   const t = (v: string | null | undefined) => (v ?? "").trim();
+  const blank = { preset: null, endpoint: null, region: null, bucket: null, prefix: null, accessKeyId: null, pathStyle: true, folderPath: null };
+  if (i.kind === "gdrive") {
+    const done = (await gdrivePending(bid))?.done;
+    if (done && done.slot === i.slot) {
+      return { kind: i.kind, ...blank, secretSealed: await seal(done.refreshToken), gdriveAccount: done.email, gdriveFolderId: done.folderId, gdriveFolderName: done.folderName, quotaUsed: done.used, quotaLimit: done.limit, _secret: done.refreshToken };
+    }
+    if (existing?.kind === "gdrive" && existing.secretSealed) {
+      return { kind: i.kind, ...blank, secretSealed: existing.secretSealed, gdriveAccount: existing.gdriveAccount, gdriveFolderId: existing.gdriveFolderId, gdriveFolderName: existing.gdriveFolderName, quotaUsed: existing.quotaUsed, quotaLimit: existing.quotaLimit, _secret: undefined };
+    }
+    throw new AppError("Sign in with Google first");
+  }
+  const noDrive = { gdriveAccount: null, gdriveFolderId: null, gdriveFolderName: null, quotaUsed: null, quotaLimit: null };
   if (i.kind === "folder") {
     const dir = t(i.folderPath);
     const path = await import("node:path");
     if (!dir || !path.isAbsolute(dir)) throw new AppError("Choose a folder", "folderPath");
-    return { kind: i.kind, folderPath: dir, preset: null, endpoint: null, region: null, bucket: null, prefix: null, accessKeyId: null, secretSealed: null, pathStyle: true };
+    return { kind: i.kind, ...blank, ...noDrive, folderPath: dir, secretSealed: null, _secret: undefined };
   }
   let endpoint: string, preset: string, pathStyle: boolean;
   if (i.kind === "supabase") {
@@ -133,7 +195,7 @@ async function rowOf(bid: number, i: PlaceInput, existing: PlaceRow | undefined)
   if (!secret && !existing?.secretSealed) throw new AppError("The secret", "secret");
   return {
     kind: i.kind, preset, endpoint, region: t(i.region) || "auto", bucket: t(i.bucket), prefix: t(i.prefix) || null, accessKeyId: t(i.accessKeyId),
-    secretSealed: secret ? await seal(secret) : existing!.secretSealed, pathStyle, folderPath: null,
+    secretSealed: secret ? await seal(secret) : existing!.secretSealed, pathStyle, folderPath: null, ...noDrive,
     _secret: secret || undefined,
   };
 }
@@ -154,8 +216,14 @@ export async function savePlace(bid: number, i: PlaceInput, userId: number) {
   const { _secret, ...row } = await rowOf(bid, i, existing?.kind === i.kind ? existing : undefined);
   try { await (await ioOf(bid, row, _secret)).check(); } catch (e) { throw new AppError(`Not saved — ${cleanError(e)}`); }
   const values = { ...row, keepDays: i.keepDays, keepMonthly: i.keepMonthly, lastError: null, updatedBy: userId, updatedAt: new Date() };
-  const changed = !existing || existing.kind !== row.kind || existing.endpoint !== row.endpoint || existing.bucket !== row.bucket || existing.prefix !== row.prefix || existing.folderPath !== row.folderPath;
-  if (existing && changed) await db.delete(s.pcBackupPlaces).where(eq(s.pcBackupPlaces.id, existing.id)); // a new place: its copies start over
+  const changed = !existing || existing.kind !== row.kind || existing.endpoint !== row.endpoint || existing.bucket !== row.bucket || existing.prefix !== row.prefix || existing.folderPath !== row.folderPath
+    || existing.gdriveAccount !== row.gdriveAccount || existing.gdriveFolderId !== row.gdriveFolderId;
+  if (existing && changed) {
+    if (existing.kind === "gdrive" && existing.secretSealed && existing.secretSealed !== row.secretSealed) await forgetGoogle(existing.secretSealed);
+    await db.delete(s.pcBackupPlaces).where(eq(s.pcBackupPlaces.id, existing.id)); // a new place: its copies start over
+  }
+  else if (existing?.kind === "gdrive" && existing.secretSealed && existing.secretSealed !== row.secretSealed) await forgetGoogle(existing.secretSealed); // signed in again: the old access goes
+  if (row.kind === "gdrive") await db.update(s.pcBackupSettings).set({ gdrivePending: null }).where(eq(s.pcBackupSettings.businessId, bid));
   const id = existing && !changed
     ? (await db.update(s.pcBackupPlaces).set(values).where(eq(s.pcBackupPlaces.id, existing.id)).returning({ id: s.pcBackupPlaces.id }))[0]!.id
     : (await db.insert(s.pcBackupPlaces).values({ businessId: bid, slot: i.slot, ...values }).returning({ id: s.pcBackupPlaces.id }))[0]!.id;
@@ -169,7 +237,103 @@ export async function savePlace(bid: number, i: PlaceInput, userId: number) {
 /** Remove a place. Its copies already made stay where they are. */
 export async function removePlace(bid: number, slot: number) {
   const db = await getDb();
+  const [p] = await db.select({ kind: s.pcBackupPlaces.kind, secretSealed: s.pcBackupPlaces.secretSealed }).from(s.pcBackupPlaces).where(and(eq(s.pcBackupPlaces.businessId, bid), eq(s.pcBackupPlaces.slot, slot)));
+  if (p?.kind === "gdrive" && p.secretSealed) await forgetGoogle(p.secretSealed); // Disconnect: this PC's access ends at Google too
   await db.delete(s.pcBackupPlaces).where(and(eq(s.pcBackupPlaces.businessId, bid), eq(s.pcBackupPlaces.slot, slot)));
+}
+
+// ───────────────────────────── Google Drive sign-in ─────────────────────────────
+
+/**
+ * A sign-in under way, sealed in pc_backup_settings.gdrive_pending: the state and PKCE verifier until Google sends the
+ * browser back, then what came of it (the refresh token, the account, the folder) until the place is saved.
+ */
+type GDone = { slot: number; refreshToken: string; email: string; folderId: string; folderName: string; used: number; limit: number | null };
+type GPending = { state: string; verifier: string; slot: number; redirectUri: string; exp: number; done?: GDone; error?: string };
+const SIGN_IN_MS = 15 * 60_000;
+
+async function gdrivePending(bid: number): Promise<GPending | null> {
+  const st = await settingsOf(await getDb(), bid);
+  if (!st?.gdrivePending) return null;
+  try { return JSON.parse(await open(st.gdrivePending)) as GPending; } catch { return null; }
+}
+async function setPending(bid: number, p: GPending | null) {
+  const v = { gdrivePending: p ? await seal(JSON.stringify(p)) : null, updatedAt: new Date() };
+  await (await getDb()).insert(s.pcBackupSettings).values({ businessId: bid, ...v }).onConflictDoUpdate({ target: s.pcBackupSettings.businessId, set: v });
+}
+async function forgetGoogle(sealed: string) {
+  const token = await open(sealed).catch(() => null);
+  if (token) await revoke(token);
+}
+
+/**
+ * Start signing in to Google Drive for a place: returns Google's page to open in the PC's browser. `origin` is how this
+ * page reached the app server — it must be the PC itself (Google sends the browser back to 127.0.0.1 on this PC).
+ */
+export async function startGdriveSignIn(bid: number, v: { slot: number; origin: string; hint?: string | null }) {
+  const client = gdriveClient();
+  if (!client) throw new AppError(NO_CLIENT);
+  if (v.slot !== 1 && v.slot !== 2) throw new AppError("At most two places");
+  let port: string;
+  try {
+    const u = new URL(v.origin);
+    if (!["127.0.0.1", "localhost", "[::1]"].includes(u.hostname) || u.protocol !== "http:") throw new Error();
+    port = u.port || "80";
+  } catch { throw new AppError("Sign in to Google from the shop PC itself (not from another device on the Wi-Fi)"); }
+  const old = await gdrivePending(bid);
+  if (old?.done) await revoke(old.done.refreshToken); // an earlier sign-in that was never saved
+  const p = await pkce();
+  const redirectUri = `http://127.0.0.1:${port}/api/hub/gdrive`;
+  await setPending(bid, { state: p.state, verifier: p.verifier, slot: v.slot, redirectUri, exp: Date.now() + SIGN_IN_MS });
+  return authUrl({ clientId: client.id, redirectUri, challenge: p.challenge, state: p.state, hint: v.hint });
+}
+
+/**
+ * Google sent the browser back (`/api/hub/gdrive?code=&state=`): take the code for a refresh token, make (or find) the
+ * folder, save and read back a test file. The result waits in the pending sign-in until the place is saved.
+ */
+export async function finishGdriveSignIn(bid: number, q: { state: string | null; code: string | null; error: string | null }): Promise<{ ok: boolean; message: string }> {
+  const p = await gdrivePending(bid);
+  if (!p || !q.state || q.state !== p.state || p.done || p.error) return { ok: false, message: "This sign-in link is old or was already used. Go back to the app and press Sign in with Google again." };
+  const fail = async (message: string) => { await setPending(bid, { ...p, error: message }); return { ok: false, message }; };
+  if (Date.now() > p.exp) return fail("The sign-in took too long. Go back to the app and press Sign in with Google again.");
+  if (q.error || !q.code) return fail(q.error === "access_denied" ? "Google Drive was not allowed. Go back to the app to try again or choose another place." : `Google said: ${q.error ?? "no code"}`);
+  const client = gdriveClient();
+  if (!client) return fail(NO_CLIENT);
+  try {
+    const t = await exchangeCode(client, { code: q.code, verifier: p.verifier, redirectUri: p.redirectUri });
+    const drive = new Drive(client, t.refreshToken, t.accessToken);
+    const who = await drive.about();
+    const folder = await drive.ensureFolder(await businessName(bid));
+    await driveIO(bid, { kind: "gdrive", gdriveFolderId: folder.id, endpoint: null, region: null, bucket: null, prefix: null, accessKeyId: null, pathStyle: true, folderPath: null, secretSealed: null }, t.refreshToken).check();
+    await setPending(bid, { ...p, done: { slot: p.slot, refreshToken: t.refreshToken, email: who.email, folderId: folder.id, folderName: folder.name, used: who.used, limit: who.limit } });
+    return { ok: true, message: `Signed in as ${who.email}. The folder "${folder.name}" is ready.` };
+  } catch (e) {
+    return fail(isOffline(e) ? "No internet — connect and try again." : cleanError(e));
+  }
+}
+
+export type GdriveSignIn =
+  | { state: "none" }
+  | { state: "waiting"; slot: number }
+  | { state: "error"; slot: number; error: string }
+  | { state: "done"; slot: number; email: string; folder: string; used: number; limit: number | null };
+
+/** For the Add a place window while the browser is at Google. */
+export async function gdriveSignInState(bid: number): Promise<GdriveSignIn> {
+  const p = await gdrivePending(bid);
+  if (!p) return { state: "none" };
+  if (p.done) return { state: "done", slot: p.slot, email: p.done.email, folder: p.done.folderName, used: p.done.used, limit: p.done.limit };
+  if (p.error) return { state: "error", slot: p.slot, error: p.error };
+  if (Date.now() > p.exp) return { state: "error", slot: p.slot, error: "The sign-in took too long — press Sign in with Google again" };
+  return { state: "waiting", slot: p.slot };
+}
+
+/** The window was closed without saving: forget the sign-in (and its access at Google). */
+export async function cancelGdriveSignIn(bid: number) {
+  const p = await gdrivePending(bid);
+  if (p?.done) await revoke(p.done.refreshToken);
+  if (p) await setPending(bid, null);
 }
 
 // ───────────────────────────── settings ─────────────────────────────
@@ -214,7 +378,7 @@ export async function backupPlan(bid: number, shellLast: Date | null, now = new 
 export async function recordBackupFile(bid: number, v: { path: string; kind: "daily" | "manual" | "quit" | "restore" }) {
   const fs = await import("node:fs/promises");
   const path = await import("node:path");
-  const data = new Uint8Array(await fs.readFile(v.path));
+  const data = new Uint8Array(await fs.readFile(/*turbopackIgnore: true*/ v.path));
   const db = await getDb();
   const [file] = await db.insert(s.pcBackupFiles).values({ businessId: bid, name: path.basename(v.path), path: v.path, bytes: data.length, sha256: await sha256Hex(data), kind: v.kind }).returning({ id: s.pcBackupFiles.id });
   if (v.kind === "restore") return { id: file!.id, copies: 0 };
@@ -259,7 +423,7 @@ export async function runUploads(bid: number, now = new Date()) {
   const fs = await import("node:fs/promises");
   const out = { ok: 0, waiting: 0, failed: 0 };
   for (const place of places) {
-    let io: PlaceIO | null = null;
+    let io: PlaceIO | null = null, copied = 0;
     for (let id = await claim(db, place.id, now); id; id = Date.now() - start < BUDGET_MS ? await claim(db, place.id, now) : null) {
       const [c] = await db.select({ copy: s.pcBackupCopies, file: s.pcBackupFiles }).from(s.pcBackupCopies).innerJoin(s.pcBackupFiles, eq(s.pcBackupFiles.id, s.pcBackupCopies.fileId)).where(eq(s.pcBackupCopies.id, id));
       if (!c) continue;
@@ -267,7 +431,7 @@ export async function runUploads(bid: number, now = new Date()) {
       try {
         if (passError) throw new Error(passError);
         let data: Uint8Array;
-        try { data = new Uint8Array(await fs.readFile(c.file.path)); } catch { throw new Error("The file isn't in this PC's backup folder any more (only the newest 14 are kept there)"); }
+        try { data = new Uint8Array(await fs.readFile(/*turbopackIgnore: true*/ c.file.path)); } catch { throw new Error("The file isn't in this PC's backup folder any more (only the newest 14 are kept there)"); }
         if ((await sha256Hex(data)) !== c.file.sha256) throw new Error("The file in the backup folder has changed since it was made — it isn't copied");
         const body = pass ? await encryptBackup(data, pass) : data;
         const key = copyKey(c.file.name, !!pass);
@@ -275,11 +439,11 @@ export async function runUploads(bid: number, now = new Date()) {
         await io.put(key, body);
         await db.update(s.pcBackupCopies).set({ status: "ok", offline: false, key, bytes: body.length, encrypted: !!pass, attempts, error: null, nextTryAt: null, doneAt: new Date() }).where(eq(s.pcBackupCopies.id, id));
         await db.update(s.pcBackupPlaces).set({ lastOkAt: new Date(), lastTryAt: new Date(), lastError: null }).where(eq(s.pcBackupPlaces.id, place.id));
-        out.ok++;
+        out.ok++; copied++;
       } catch (e) {
-        const offline = isOffline(e) || (e as { code?: string }).code === "ENOENT_PLACE";
+        const offline = isOffline(e) || WAIT_CODES.has((e as { code?: string }).code ?? "");
         const gone = /isn't in this PC's backup folder|has changed since/.test(cleanError(e));
-        const error = offline ? (place.kind === "folder" ? cleanError(e) : "No internet, or the place can't be reached right now") : cleanError(e);
+        const error = offline ? (place.kind === "folder" || e instanceof DriveError ? cleanError(e) : "No internet, or the place can't be reached right now") : cleanError(e);
         const stop = gone || (!offline && attempts >= MAX_FAILED_TRIES);
         await db.update(s.pcBackupCopies).set({
           status: offline ? "waiting" : "failed", offline, attempts, error,
@@ -291,6 +455,10 @@ export async function runUploads(bid: number, now = new Date()) {
       }
     }
     await prunePlace(db, place, tz).catch((e) => console.error("[pc-backup] prune", place.id, cleanError(e)));
+    if (copied && io?.usage) {
+      const u = await io.usage().catch(() => null);
+      if (u) await db.update(s.pcBackupPlaces).set({ quotaUsed: u.used, quotaLimit: u.limit }).where(eq(s.pcBackupPlaces.id, place.id));
+    }
   }
   return out;
 }
@@ -326,6 +494,8 @@ export type PlaceView = {
   id: number; slot: number; kind: PlaceKind; label: string; detail: string; keepDays: number; keepMonthly: number;
   lastOkAt: Date | null; lastTryAt: Date | null; lastError: string | null; state: "ok" | "waiting" | "failed" | "none"; pending: number; nextTryAt: Date | null;
   form: { preset: string | null; projectUrl: string | null; endpoint: string | null; region: string | null; bucket: string | null; prefix: string | null; accessKeyId: string | null; pathStyle: boolean; folderPath: string | null };
+  /** Google Drive: the account, the folder and the account's space */
+  drive: { account: string; folder: string; used: number | null; limit: number | null } | null;
 };
 export type FileView = { id: number; name: string; bytes: number; kind: string; madeAt: Date; onPc: boolean; copies: Record<number, CopyView> };
 
@@ -340,7 +510,7 @@ export async function backupView(bid: number) {
   const pend = places.length ? await db.select({ placeId: s.pcBackupCopies.placeId, n: sql<number>`count(*)::int`, next: sql<Date | null>`min(${s.pcBackupCopies.nextTryAt})` })
     .from(s.pcBackupCopies).where(and(inArray(s.pcBackupCopies.placeId, places.map((p) => p.id)), inArray(s.pcBackupCopies.status, ["waiting", "failed", "uploading"]))).groupBy(s.pcBackupCopies.placeId) : [];
   const fs = await import("node:fs/promises");
-  const onPc = await Promise.all(files.map((f) => fs.access(f.path).then(() => true, () => false)));
+  const onPc = await Promise.all(files.map((f) => fs.access(/*turbopackIgnore: true*/ f.path).then(() => true, () => false)));
   const placeViews: PlaceView[] = places.map((p) => {
     const pe = pend.find((x) => x.placeId === p.id);
     const anyFailed = copies.some((c) => c.placeId === p.id && c.status === "failed");
@@ -348,6 +518,7 @@ export async function backupView(bid: number) {
       id: p.id, slot: p.slot, kind: p.kind, label: placeLabel(p), detail: placeDetail(p), keepDays: p.keepDays, keepMonthly: p.keepMonthly,
       lastOkAt: p.lastOkAt, lastTryAt: p.lastTryAt, lastError: p.lastError, pending: pe?.n ?? 0, nextTryAt: pe?.next ? new Date(pe.next) : null,
       state: anyFailed ? "failed" : pe?.n ? "waiting" : p.lastOkAt ? "ok" : "none",
+      drive: p.kind === "gdrive" ? { account: p.gdriveAccount ?? "", folder: p.gdriveFolderName ?? "", used: p.quotaUsed, limit: p.quotaLimit } : null,
       form: { preset: p.preset, projectUrl: p.kind === "supabase" ? supabaseProjectUrl(p.endpoint) : null, endpoint: p.endpoint, region: p.region, bucket: p.bucket, prefix: p.prefix, accessKeyId: p.accessKeyId, pathStyle: p.pathStyle, folderPath: p.folderPath },
     };
   });
@@ -362,7 +533,7 @@ export async function backupView(bid: number) {
     timeZone: tz, runAt: st?.runAt ?? null, runAt2: st?.runAt2 ?? null, onQuit: !!st?.onQuit,
     locked: !!st?.passphraseSealed, passphraseSetAt: st?.passphraseSetAt ?? null,
     next: nextTimeAt(new Date(), times, tz), lastAt: lastFile?.madeAt ?? null, offPcAt,
-    places: placeViews, files: fileViews, at: Date.now(),
+    places: placeViews, files: fileViews, at: Date.now(), gdrive: !!gdriveClient(),
   };
 }
 

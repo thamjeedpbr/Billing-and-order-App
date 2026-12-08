@@ -130,7 +130,9 @@ pc_backup_copies    file × place: status waiting|uploading|ok|failed|skipped|de
 
 - All four are in `LOCAL_TABLES` (`lib/sync/node.ts`): a PC on setup B / C never sends its places or sealed secrets to
   the website, and never receives the website's.
-- DB2 (Google Drive) adds `gdrive` to `kind` with the account, folder id and sealed refresh token.
+- DB2 (migration `0095_pc_backup_gdrive`) adds kind `gdrive`: `gdrive_account`, `gdrive_folder_id`, `gdrive_folder_name`,
+  `quota_used` / `quota_limit`; the refresh token is sealed in `secret_sealed`. A sign-in under way is sealed in
+  `pc_backup_settings.gdrive_pending` (state + PKCE verifier, then the result until the place is saved).
 
 ## 7. ZATCA device keys and restoring on a new PC
 
@@ -166,7 +168,7 @@ PC has a different key, so after a restore it couldn't sign with that device.
 | Phase | What | Notes |
 |---|---|---|
 | **DB1** ✅ built 2026-12-08 (§12) | Settings › Backups on the PC: set times, This PC folder, **Supabase**, **S3** and **Folder** destinations, upload jobs with retry, passphrase, list with per-place status, dashboard tile + alert | Reuses `backup-store`, `backup-format`, `pruneBackups`. Tests: job waits while offline then uploads; only newest waiting file goes; prune per destination; set time + missed time on start. |
-| **DB2** | **Google Drive**: loopback OAuth + PKCE, `drive.file`, resumable upload, quota / revoked handling | Google Cloud project + OAuth consent screen (brand verification) before release. |
+| **DB2** ✅ built 2026-12-08 (§13) | **Google Drive**: loopback OAuth + PKCE, `drive.file`, resumable upload, quota / revoked handling | Google Cloud project + OAuth consent screen (brand verification) before release. |
 | **DB3** | **Restore from the cloud** (Google Drive, Supabase, S3) on the same PC and on a new PC's first start; encrypted restore; `credKey` inside locked backups (§7) | Test: restore on a fresh install keeps signing with the ZATCA device. |
 | DB4 (later) | OneDrive / Dropbox as direct destinations; optionally a **Supabase database** copy (§11 q4) | Only if shops ask; the *Folder* type covers OneDrive / Dropbox today. |
 
@@ -207,3 +209,35 @@ docs/17 is updated with each phase.
 - **Not yet**: who pressed Back up now isn't recorded; the red line on Home for a place failing 24 h; Google Drive (DB2);
   restore from a place and opening locked files on restore (DB3). The desktop app must be rebuilt to carry migration
   0094 and the new shell.
+
+## 13. As built — DB2, Google Drive (2026-12-08)
+
+- **Sign-in** (`services/pc-backup.ts startGdriveSignIn / finishGdriveSignIn`, `lib/desktop/gdrive.ts`): *Sign in with
+  Google* asks the app server for Google's page (PKCE S256, one-time state, `access_type=offline`, `prompt=consent`,
+  scope `drive.file` only) and opens it in the PC's own browser. Google sends the browser back to
+  `http://127.0.0.1:<port>/api/hub/gdrive` — the PC's own app server, so no separate listener in the shell. Only taken
+  from the PC itself (the page's host and the socket address must be loopback; a counter on the Wi-Fi is told to sign in
+  on the shop PC). The route swaps the code for a refresh token, reads the account and its space, finds or makes
+  **My Drive › Quikpair backups › <business>** (folders tagged in `appProperties`, so signing in again finds them), saves,
+  reads back and deletes a test file, and keeps the result until *Save*. The Add a place window asks every 2 s how it
+  went; closing it forgets the sign-in and revokes it at Google.
+- **Uploads**: resumable, in 8 MB pieces; a piece that drops is asked about (`bytes */N`) and continued from where
+  Google has it (4 tries per piece, then the copy waits like no internet). A copy with the same name is replaced.
+  Google busy (5xx / 429) → *waiting*; Drive full → *failed*, "free some space"; access removed / expired → *failed*,
+  **Sign in again** on the place. A deleted folder is made again. The account's space is read after each copy
+  ("Drive 1.2 GB of 15 GB used"). Old copies are deleted by name in the folder (keep days + monthly, as the others).
+- **Disconnect** (Remove) and signing in as someone else revoke the old access at Google; copies already in Drive stay.
+- **OAuth client**: an installed-app ("Desktop app") client of ours, shipped in `desktop/app.json` as
+  `googleDrive: { clientId, clientSecret }` (or `DESKTOP_GDRIVE_CLIENT_ID` / `_SECRET` while developing) and handed to the
+  app server as `GDRIVE_CLIENT_ID` / `GDRIVE_CLIENT_SECRET`. A build without it shows Google Drive greyed out. A
+  dedicated server (docs/21) can ship its own client the same way (§11 q3).
+- **Before release**: make the client in Google Cloud (APIs › Credentials › OAuth client ID › Desktop app; enable the
+  Google Drive API), set the OAuth consent screen (app name, logo, privacy policy, scope `drive.file`) and submit it for
+  brand verification; until then only test users listed there can sign in. Put the ID and secret into `desktop/app.json`
+  and rebuild.
+- **Tests**: `tests/pc-backup-gdrive.test.ts` (a fake Google behind `fetch`: PKCE, a forged / reused state, LAN refused,
+  resumable upload with a dropped piece, folder made again, busy / full / revoked, sign in again keeps the place, cancel,
+  Disconnect revokes).
+- **Not yet**: restore from Google Drive (DB3); an upload cut off by closing the app starts again from the beginning
+  (the session address isn't kept between runs).
+
