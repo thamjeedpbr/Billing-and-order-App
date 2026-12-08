@@ -1,9 +1,11 @@
 import { app } from "electron";
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
+import { dataDir, printers, savePrinters } from "./companies";
 
 /**
- * Per-install settings in the user's app-data folder (config.json).
+ * Per-company settings (config.json in the open company's folder, docs/39) — the printers belong to the PC and are kept
+ * with the list of companies (companies.ts).
  * - mode: "local" = this PC runs the app and its own database (setup A, docs/18 §0) — the shop PC (host) when it
  *   shares on Wi-Fi; "client" = a counter of another shop PC on the Wi-Fi (shopPc), nothing kept here; "remote" = the
  *   website (B1); null = not chosen yet (the welcome screen asks, and looks for a shop PC already running).
@@ -36,16 +38,32 @@ export type DesktopConfig = {
   licencePublicKey: string;
 };
 
-const file = () => path.join(app.getPath("userData"), "config.json");
+const file = () => path.join(dataDir(), "config.json");
 
-const shipped = (): { appUrl?: string; licencePublicKey?: string } => {
+const shipped = (): { appUrl?: string; licencePublicKey?: string; googleDrive?: { clientId?: string; clientSecret?: string } } => {
   try { return JSON.parse(readFileSync(path.join(app.getAppPath(), "app.json"), "utf8")); } catch { return {}; }
 };
 function shippedUrl(): string {
   return process.env.DESKTOP_APP_URL || shipped().appUrl || "https://erp.quikpair.com";
 }
 
+/**
+ * The Google OAuth client (installed app) for backups to Google Drive (docs/38 §5c): app.json `googleDrive`, or
+ * DESKTOP_GDRIVE_CLIENT_ID / _SECRET while developing. null = this build can't offer Google Drive.
+ */
+export function gdriveClient(): { id: string; secret: string } | null {
+  const g = shipped().googleDrive;
+  const id = process.env.DESKTOP_GDRIVE_CLIENT_ID || g?.clientId || "";
+  return id ? { id, secret: process.env.DESKTOP_GDRIVE_CLIENT_SECRET || g?.clientSecret || "" } : null;
+}
+
 export function loadConfig(): DesktopConfig {
+  const c = readConfig();
+  const p = printers();
+  return { ...c, receiptPrinter: p.receiptPrinter !== undefined ? p.receiptPrinter ?? null : c.receiptPrinter, documentPrinter: p.documentPrinter !== undefined ? p.documentPrinter ?? null : c.documentPrinter };
+}
+
+function readConfig(): DesktopConfig {
   const base: DesktopConfig = { mode: null, appUrl: shippedUrl(), shareOnLan: false, lanPort: 3017, backupDir: null, lastBackupAt: null, receiptPrinter: null, documentPrinter: null, offlineHosts: null, shopPc: null, secondHostSeen: null,
     licencePublicKey: process.env.DESKTOP_LICENCE_PUBLIC_KEY || shipped().licencePublicKey || "" };
   try {
@@ -60,6 +78,7 @@ export function loadConfig(): DesktopConfig {
 }
 
 export function saveConfig(c: DesktopConfig) {
+  savePrinters({ receiptPrinter: c.receiptPrinter, documentPrinter: c.documentPrinter });
   mkdirSync(path.dirname(file()), { recursive: true });
   const { appUrl: _notSaved, licencePublicKey: _builtIn, ...rest } = c;
   writeFileSync(file(), JSON.stringify(rest, null, 2));

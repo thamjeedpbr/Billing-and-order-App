@@ -42,10 +42,10 @@ async function standing(businessId: number) {
   return { business: b, sub: row.sub, plan: row.plan, setups, st };
 }
 
-/** Sign a licence for a device from its business's current standing (and record it). */
-async function issue(device: typeof s.devices.$inferSelect, forced?: LicenceStatus): Promise<string> {
-  const key = process.env.LICENCE_PRIVATE_KEY;
-  if (!key) throw new AppError("Licensing isn't set up on the server yet (LICENCE_PRIVATE_KEY)");
+type Draft = { body: Omit<LicencePayload, "lid" | "issuedAt" | "renewBy" | "graceUntil">; renewBy: number; graceUntil: number; days: number };
+
+/** What a licence for this device would say today (without its id and dates of issue). */
+async function draft(device: typeof s.devices.$inferSelect, forced?: LicenceStatus): Promise<Draft> {
   const { business, sub, plan, setups, st } = await standing(device.businessId);
   const now = Date.now();
   const status: LicenceStatus = forced ?? (st.state === "suspended" || st.state === "cancelled" ? "suspended" : st.readOnly ? "expired" : "active");
@@ -57,17 +57,43 @@ async function issue(device: typeof s.devices.$inferSelect, forced?: LicenceStat
   const days = device.activatedVia === "offline" || tenant?.kind === "offline" ? plan.offlineLicenceDays : plan.checkinDays;
   const renewBy = status === "active" ? Math.min(now + days * DAY, Math.max(periodEnd, now)) : now;
   const graceUntil = status === "active" ? renewBy + plan.graceDays * DAY : now;
-  const db = await getControlDb();
-  const [lic] = await db.insert(s.licences).values({ deviceId: device.id, payload: {}, renewBy: new Date(renewBy), graceUntil: new Date(graceUntil) }).returning({ id: s.licences.id });
-  const payload: LicencePayload = {
-    v: 1, lid: lic!.id, bid: business.id, business: business.name, did: device.id, machine: device.machineHash, node: device.nodeCode,
-    plan: plan.name, setups, features: st.features, status, cloud: tenant?.kind !== "offline",
-    issuedAt: new Date(now).toISOString(), renewBy: new Date(renewBy).toISOString(), graceUntil: new Date(graceUntil).toISOString(),
-    updatesUntil: sub.updatesUntil?.toISOString() ?? null,
+  return {
+    body: {
+      v: 1, bid: business.id, business: business.name, did: device.id, machine: device.machineHash, node: device.nodeCode,
+      plan: plan.name, setups, features: st.features, status, cloud: tenant?.kind !== "offline",
+      updatesUntil: sub.updatesUntil?.toISOString() ?? null, paidUntil: sub.periodEnd?.toISOString() ?? null,
+    },
+    renewBy, graceUntil, days,
   };
+}
+
+/** Sign a licence from a draft (and record it). */
+async function sign(d: Draft): Promise<string> {
+  const key = process.env.LICENCE_PRIVATE_KEY;
+  if (!key) throw new AppError("Licensing isn't set up on the server yet (LICENCE_PRIVATE_KEY)");
+  const db = await getControlDb();
+  const [lic] = await db.insert(s.licences).values({ deviceId: d.body.did, payload: {}, renewBy: new Date(d.renewBy), graceUntil: new Date(d.graceUntil) }).returning({ id: s.licences.id });
+  const payload: LicencePayload = { ...d.body, lid: lic!.id, issuedAt: new Date().toISOString(), renewBy: new Date(d.renewBy).toISOString(), graceUntil: new Date(d.graceUntil).toISOString() };
   await db.update(s.licences).set({ payload }).where(eq(s.licences.id, lic!.id));
   return signLicence(payload, key);
 }
+
+/** Sign a licence for a device from its business's current standing (and record it). */
+async function issue(device: typeof s.devices.$inferSelect, forced?: LicenceStatus): Promise<string> {
+  if (!process.env.LICENCE_PRIVATE_KEY) throw new AppError("Licensing isn't set up on the server yet (LICENCE_PRIVATE_KEY)");
+  return sign(await draft(device, forced));
+}
+
+/** The fields that matter to the PC, in a fixed order (dates of issue and renewal left out). */
+const sameTerms = (a: Record<string, unknown>, b: Record<string, unknown>) => {
+  const k = ["bid", "business", "node", "plan", "setups", "cloud", "features", "status", "updatesUntil", "paidUntil"];
+  const pick = (o: Record<string, unknown>) => JSON.stringify(k.map((x) => {
+    const v = o[x] ?? null;
+    if (x === "features" && v && typeof v === "object") { const f = v as Record<string, unknown>; return Object.keys(f).sort().map((y) => [y, Array.isArray(f[y]) ? [...(f[y] as unknown[])].sort() : f[y] ?? null]); }
+    return Array.isArray(v) ? [...v].sort() : v;
+  }));
+  return pick(a) === pick(b);
+};
 
 /**
  * Setup D (docs/24 §2.2): the database login a PC of this business works on, when its plan has setup D and the super
@@ -172,6 +198,29 @@ export async function renewLicence(token: string, info: { appVersion: string | n
   // setup D: the current login, so a changed password reaches every PC (never to a blocked PC)
   const direct = d.revokedAt ? null : await directDatabase(d.businessId, (await standing(d.businessId)).setups).catch(() => null);
   return { licence, db: direct };
+}
+
+/**
+ * The desktop app's company check (docs/39 §12, V1): at every start, every hour while online, and on Company › Sync
+ * company details. The PC says which licence it holds (`lid`); a new one is signed only when anything that matters
+ * changed in Super admin (plan, modules, limits, setups, status, paid period, name) or half its renewal period has gone —
+ * so the hourly check costs one small request and no new licence row. Also returns the PC count for the Sync result.
+ */
+export async function checkLicence(token: string, info: { appVersion: string | null; lid: number | null }) {
+  const db = await getControlDb();
+  const [d] = await db.select().from(s.devices).where(eq(s.devices.tokenHash, await sha256(token)));
+  if (!d) throw new AppError("This PC isn't registered — activate it again");
+  await db.update(s.devices).set({ lastSeenAt: new Date(), appVersion: info.appVersion ?? d.appVersion }).where(eq(s.devices.id, d.id));
+  const want = await draft(d, d.revokedAt ? "revoked" : undefined);
+  const [held] = info.lid ? await db.select({ payload: s.licences.payload, renewBy: s.licences.renewBy }).from(s.licences).where(and(eq(s.licences.id, info.lid), eq(s.licences.deviceId, d.id))) : [];
+  const fresh = !!held && sameTerms(held.payload, want.body as Record<string, unknown>)
+    && (want.body.status !== "active" || held.renewBy.getTime() - Date.now() > (want.days * DAY) / 2);
+  const licence = fresh ? null : await sign(want);
+  const direct = d.revokedAt ? null : await directDatabase(d.businessId, want.body.setups).catch(() => null);
+  const { sub, plan } = await standing(d.businessId);
+  const [c] = await db.select({ n: sql<number>`count(*)::int` }).from(s.devices).where(and(eq(s.devices.businessId, d.businessId), isNull(s.devices.revokedAt)));
+  const allowed = Math.min(sub.devicesAllowed, plan.maxDevices ?? Infinity);
+  return { licence, db: direct, pcs: { used: c?.n ?? 0, allowed: Number.isFinite(allowed) ? allowed : null } };
 }
 
 // ---------- management (Super admin / Settings › Devices) ----------

@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock-up — More than one company on one PC (docs/39)</title>
+<style>
+  :root {
+    --chrome: #0B3D91; --chrome-2: #124AA6; --money: #1A5FE0; --money-2: #124AA6; --money-soft: #E8F0FD;
+    --stop: #C62828; --stop-soft: #FBEAEA;
+    --ink: #121C2E; --ink-2: #4B5872; --ink-3: #7A869C;
+    --floor: #EEF3FA; --paper: #FFFFFF; --rule: #D5DEEA; --rule-soft: #E6ECF5; --well: #F4F7FC;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #d8e0ec; font-family: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); font-size: 14px; line-height: 1.4; font-feature-settings: "tnum"; }
+  h1, h2, h3, p { margin: 0; }
+  .intro { max-width: 1280px; margin: 28px auto 8px; color: #2f3b4f; }
+  .intro h1 { font-size: 22px; }
+  .intro p { margin-top: 6px; max-width: 920px; }
+  .caption { max-width: 1280px; margin: 34px auto 10px; font-weight: 600; color: #2f3b4f; }
+  .caption small { display: block; font-weight: 400; color: #5b6676; margin-top: 2px; }
+  .screen { width: 1280px; min-height: 760px; margin: 0 auto 30px; background: var(--floor); display: flex; flex-direction: column; box-shadow: 0 10px 30px rgba(11,61,145,.18); position: relative; }
+
+  .top { height: 48px; background: var(--chrome); color: #fff; display: flex; align-items: center; padding: 0 16px; gap: 14px; }
+  .top .logo { font-weight: 700; }
+  .top nav { display: flex; gap: 2px; }
+  .top nav a { padding: 14px 12px; color: rgba(255,255,255,.8); font-weight: 500; }
+  .top nav a.on { color: #fff; box-shadow: inset 0 -3px 0 #fff; }
+  .top .sp { flex: 1; }
+  .top .chip { font-size: 12.5px; background: rgba(255,255,255,.14); border-radius: 999px; padding: 4px 10px; }
+  .top .act { border: 1px solid rgba(255,255,255,.3); border-radius: 8px; padding: 6px 12px; }
+
+  .work { padding: 14px 20px; flex: 1; display: flex; flex-direction: column; gap: 12px; }
+  .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+  .crumb { font-size: 12.5px; color: var(--ink-3); }
+  h1.t { font-size: 22px; font-weight: 600; }
+  .lede { color: var(--ink-2); font-size: 13px; margin-top: 2px; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 8px; font-weight: 600; font-size: 13.5px; border: 1px solid transparent; white-space: nowrap; cursor: default; }
+  .btn.p { background: var(--chrome); color: #fff; }
+  .btn.m { background: var(--money); color: #fff; }
+  .btn.s { background: var(--paper); border-color: var(--rule); color: var(--ink); }
+  .btn.r { background: var(--paper); border-color: #e7b5b5; color: var(--stop); }
+  .btn.sm { height: 28px; padding: 0 9px; font-size: 12.5px; border-radius: 6px; }
+
+  .card { background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; padding: 12px 14px; }
+  .card h2 { font-size: 15px; font-weight: 600; }
+  .card .sub { color: var(--ink-3); font-size: 12.5px; }
+  .card .ch { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+  .row { display: flex; gap: 12px; }
+  .grow { flex: 1; min-width: 0; }
+
+  .status { display: flex; align-items: center; gap: 14px; background: var(--paper); border: 1px solid var(--rule); border-left: 5px solid var(--money); border-radius: 10px; padding: 12px 14px; }
+  .status.bad { border-left-color: var(--stop); }
+  .status .big { font-size: 17px; font-weight: 600; }
+  .status .meta { color: var(--ink-2); font-size: 13px; }
+  .status .sp { flex: 1; }
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .pill.ok { background: var(--money); color: #fff; }
+  .pill.soft { background: var(--money-soft); color: var(--money-2); }
+  .pill.off { background: #E3E8F0; color: var(--ink-2); }
+  .pill.bad { background: var(--stop); color: #fff; }
+  .pill.wait { background: var(--stop-soft); color: var(--stop); }
+
+  .alert { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 8px; background: var(--stop-soft); color: #7a1c1c; font-size: 13px; }
+  .alert b { color: var(--stop); }
+  .alert .sp { flex: 1; }
+  .alert.info { background: var(--money-soft); color: var(--money-2); }
+  .alert.info b { color: var(--money-2); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-weight: 600; color: var(--ink-2); font-size: 12.5px; padding: 7px 10px; border-bottom: 1px solid var(--rule); background: var(--well); }
+  td { padding: 8px 10px; border-bottom: 1px solid var(--rule-soft); vertical-align: middle; }
+  td.num, th.num { text-align: right; }
+  .acts { display: flex; gap: 6px; justify-content: flex-end; }
+
+  .dest { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--rule-soft); }
+  .dest:last-of-type { border-bottom: 0; }
+  .dest .ic { width: 38px; height: 38px; border-radius: 9px; background: var(--well); display: grid; place-items: center; font-size: 18px; flex: none; border: 1px solid var(--rule-soft); }
+  .dest b { display: block; font-weight: 600; }
+  .dest .d { font-size: 12.5px; color: var(--ink-2); }
+  .dest .k { font-size: 12px; color: var(--ink-3); }
+  .dest .st { text-align: right; min-width: 190px; }
+  .dest .st .k { display: block; margin-top: 2px; }
+
+  .field { display: flex; flex-direction: column; gap: 3px; }
+  .field label { font-size: 12.5px; color: var(--ink-2); }
+  .in { height: 34px; border: 1px solid var(--rule); border-radius: 8px; padding: 0 10px; display: flex; align-items: center; background: var(--paper); color: var(--ink); font-size: 13.5px; }
+  .in.ph { color: var(--ink-3); }
+  .in.sel::after { content: "▾"; margin-left: auto; color: var(--ink-3); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+  .tick { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; }
+  .tick .bx { width: 16px; height: 16px; border-radius: 4px; background: var(--money); color: #fff; font-size: 11px; display: grid; place-items: center; flex: none; margin-top: 2px; }
+  .tick .bx.no { background: var(--paper); border: 1px solid var(--rule); }
+  .tick small { display: block; color: var(--ink-3); font-size: 12px; }
+  .note { font-size: 12.5px; color: var(--ink-2); background: var(--well); border-radius: 8px; padding: 8px 10px; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  .pass { font-size: 20px; letter-spacing: 1px; font-weight: 600; background: var(--well); border: 1px dashed var(--rule); border-radius: 8px; padding: 10px 12px; text-align: center; }
+
+  .modal-bg::after { content: ""; position: absolute; inset: 0; background: rgba(18,28,46,.38); z-index: 1; }
+  .modal { position: absolute; z-index: 2; left: 50%; top: 110px; transform: translateX(-50%); width: 560px; background: var(--paper); border-radius: 12px; box-shadow: 0 30px 60px rgba(0,0,0,.3); }
+  .modal .h { padding: 14px 16px; border-bottom: 1px solid var(--rule-soft); font-weight: 600; font-size: 16px; display: flex; justify-content: space-between; }
+  .modal .h span { color: var(--ink-3); font-weight: 400; }
+  .modal .b { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; font-size: 13.5px; }
+  .modal .f { padding: 10px 16px 14px; display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--rule-soft); }
+  .choice { display: flex; gap: 12px; align-items: center; border: 1px solid var(--rule); border-radius: 10px; padding: 10px 12px; }
+  .choice.on { border-color: var(--money); background: var(--money-soft); box-shadow: inset 0 0 0 1px var(--money); }
+  .choice .ic { width: 36px; height: 36px; border-radius: 8px; background: var(--paper); border: 1px solid var(--rule-soft); display: grid; place-items: center; font-size: 18px; flex: none; }
+  .choice b { display: block; }
+  .choice span { font-size: 12.5px; color: var(--ink-2); }
+  .steps { display: flex; gap: 6px; font-size: 12px; color: var(--ink-3); }
+  .steps i { font-style: normal; padding: 2px 8px; border-radius: 999px; background: var(--well); }
+  .steps i.on { background: var(--money); color: #fff; }
+
+  .full { flex: 1; display: grid; place-items: center; background: var(--floor); }
+  .blk { width: 640px; background: var(--paper); border: 1px solid var(--rule); border-radius: 14px; padding: 24px; display: flex; flex-direction: column; gap: 12px; }
+  .blk h2 { font-size: 19px; }
+  .side { width: 300px; flex: none; display: flex; flex-direction: column; gap: 12px; }
+  .kv { display: grid; grid-template-columns: 120px 1fr; gap: 5px 10px; font-size: 13px; }
+  .kv dt { color: var(--ink-2); } .kv dd { margin: 0; font-weight: 500; }
+  .tile { background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; padding: 10px 12px; }
+  .tile .l { font-size: 12.5px; color: var(--ink-2); }
+  .tile .v { font-size: 20px; font-weight: 600; margin-top: 2px; }
+  .tile .f { font-size: 12px; color: var(--ink-3); margin-top: 3px; }
+  .tile.warn { border-color: #e7b5b5; } .tile.warn .v { color: var(--stop); }
+</style>
+<style>
+  .win { width: 1280px; margin: 0 auto 30px; box-shadow: 0 10px 30px rgba(11,61,145,.18); background: var(--floor); position: relative; }
+  .titlebar { height: 30px; background: #e9edf3; border-bottom: 1px solid var(--rule); display: flex; align-items: center; padding: 0 10px; gap: 14px; font-size: 12.5px; color: var(--ink-2); }
+  .titlebar .dots { display: flex; gap: 6px; } .titlebar .dots i { width: 11px; height: 11px; border-radius: 50%; background: #cfd6e1; display: block; }
+  .titlebar .mi { padding: 3px 8px; border-radius: 5px; } .titlebar .mi.on { background: var(--chrome); color: #fff; }
+  .menu { position: absolute; z-index: 3; background: var(--paper); border: 1px solid var(--rule); border-radius: 8px; box-shadow: 0 14px 30px rgba(0,0,0,.18); padding: 5px 0; min-width: 270px; font-size: 13px; }
+  .menu div { padding: 6px 14px; display: flex; gap: 10px; align-items: center; } .menu div .k { margin-left: auto; color: var(--ink-3); font-size: 12px; }
+  .menu div.on { background: var(--money-soft); } .menu hr { border: 0; border-top: 1px solid var(--rule-soft); margin: 4px 0; }
+  .menu .t { width: 14px; color: var(--money); font-weight: 700; }
+  .co { display: flex; align-items: center; gap: 14px; border: 1px solid var(--rule); border-radius: 12px; padding: 12px 14px; background: var(--paper); }
+  .co.open { border-color: var(--money); box-shadow: inset 0 0 0 1px var(--money); }
+  .co .av { width: 44px; height: 44px; border-radius: 10px; background: var(--chrome); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 18px; flex: none; }
+  .co .av.b { background: #2f7a5a; } .co .av.c { background: #7a5a2f; }
+  .co .nm { font-weight: 600; font-size: 15px; } .co .ds { font-size: 12.5px; color: var(--ink-2); margin-top: 2px; }
+  .co .mt { display: flex; gap: 14px; font-size: 12px; color: var(--ink-3); margin-top: 4px; flex-wrap: wrap; }
+  .co .rt { display: flex; gap: 8px; align-items: center; }
+  .prog { display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+  .prog div { display: flex; gap: 10px; align-items: center; } .prog .ok { color: var(--money); font-weight: 700; width: 16px; } .prog .now { color: var(--ink-3); width: 16px; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--rule); } .tabs span { padding: 7px 12px; font-size: 13px; color: var(--ink-2); } .tabs span.on { color: var(--chrome); box-shadow: inset 0 -2px 0 var(--chrome); font-weight: 600; }
+  .tablet { width: 820px; height: 560px; margin: 0 auto 30px; border-radius: 26px; background: #1c2433; padding: 18px; box-shadow: 0 10px 30px rgba(11,61,145,.18); }
+  .tablet .scr { width: 100%; height: 100%; border-radius: 12px; background: var(--floor); display: grid; place-items: center; }
+</style>
+</head>
+<body>
+
+<div class="intro">
+  <h1>More than one company on one PC — mock-up</h1>
+  <p>Plan: <b>docs/39-desktop-companies.md</b>. Today one desktop install holds one company, and reinstalling keeps it. With this, a PC holds several companies, each with its own database, licence, secrets, backups and sign-in. One is open at a time. Switching is only in the desktop app, from a new <b>Company</b> menu in the window's menu bar — nothing is added to the web app's screens or top bar. Screens: 1 Companies window · 2 The Company menu · 3 Add a company (activation key) · 4 Add a company (setup and start) · 5 Switching — devices on the Wi-Fi · 6 Switching progress · 7 Remove from this PC · 8 A counter when the shop PC switched · 9 Start-up "Which company?"</p>
+</div>
+
+<div class="caption">1 · Companies window (Company › Companies…, Ctrl+Shift+O)
+  <small>A desktop window of its own, like the welcome and activation screens — not a page of the app. Every company on this PC, kept apart. Open switches to it; ⋯ has Remove from this PC, Show its backup folder, Rename on this PC.</small></div>
+<div class="win">
+  <div class="titlebar"><span class="dots"><i></i><i></i><i></i></span><span class="mi">File</span><span class="mi">View</span><span class="mi">Company</span><span class="mi">This PC</span><span class="mi">Printers</span><span class="mi">Help</span><span class="sp" style="flex:1"></span><span>Quikpair — Companies</span></div>
+  <div class="screen" style="box-shadow:none;margin:0;min-height:700px">
+        <div class="work" style="max-width:920px;margin:0 auto;width:100%">
+      <div class="head"><div><h1 class="t">Companies on this PC</h1><div class="lede">Each company has its own data, licence, users and backups. One is open at a time.</div></div>
+        <span class="btn m">+ Add a company</span></div>
+      
+      <div class="co open"><div class="av">A</div><div class="grow"><div class="nm">Al Noor Grocery <span class="pill ok">Open now</span></div><div class="ds">🇸🇦 Saudi Arabia · This PC keeps the data · shared on the shop Wi-Fi</div>
+        <div class="mt"><span>Licence active until 31 Dec 2027</span><span>Last backup today 20:00 · copied to Google Drive</span><span>412 MB</span><span>Opened now</span></div></div>
+        <div class="rt"><span class="btn s sm">⋯</span></div></div>
+      <div class="co"><div class="av b">D</div><div class="grow"><div class="nm">Darb Al Ebil Trading</div><div class="ds">🇸🇦 Saudi Arabia · This PC keeps the data · ZATCA device on this PC</div>
+        <div class="mt"><span>Licence active until 30 Jun 2027</span><span>Last backup yesterday 21:14</span><span>96 MB</span><span>Opened yesterday 18:02</span></div></div>
+        <div class="rt"><span class="btn p sm">Open</span><span class="btn s sm">⋯</span></div></div>
+      <div class="co"><div class="av c">G</div><div class="grow"><div class="nm">Green Valley Repairs</div><div class="ds">🇦🇪 UAE · Sync with the website</div>
+        <div class="mt"><span style="color:var(--stop)">Renew by 12 Dec 2026 — connect to the internet</span><span>Last synced 3 days ago</span><span>58 MB</span><span>Opened 3 days ago</span></div></div>
+        <div class="rt"><span class="btn p sm">Open</span><span class="btn s sm">⋯</span></div></div>
+      <div class="card" style="display:flex;gap:24px;align-items:center">
+        <div class="grow"><b>When the app starts</b><div class="sub">Which company opens first</div></div>
+        <div class="tick"><span class="bx">●</span>Open the last company</div>
+        <div class="tick"><span class="bx no"></span>Ask which company</div>
+      </div>
+      <div class="note">Need this PC for another company only? Add it here, then remove the old one (⋯ › Remove from this PC). You don't need to uninstall: uninstalling keeps the data on the PC.</div>
+    </div>
+  </div>
+</div>
+
+<div class="caption">2 · The Company menu in the desktop window's menu bar
+  <small>Beside File, View, This PC, Printers and Help. The companies with a tick on the open one — one click switches. The window title names the open company. The web app itself has no switcher.</small></div>
+<div class="win">
+  <div class="titlebar"><span class="dots"><i></i><i></i><i></i></span><span class="mi">File</span><span class="mi">View</span><span class="mi on">Company</span><span class="mi">This PC</span><span class="mi">Printers</span><span class="mi">Help</span><span class="sp" style="flex:1"></span><span>Quikpair — Al Noor Grocery</span></div>
+  <div class="screen" style="box-shadow:none;margin:0;min-height:560px">
+    <div class="top"><span class="logo">Quikpair</span><nav><a>Home</a><a>Sales</a><a>Purchases</a><a>Inventory</a><a>Accounts</a><a>Reports</a><a class="on">Settings</a></nav><span class="sp"></span><span class="chip">Al Noor Grocery</span><span class="act">Actions</span></div>
+    <div class="work"><div class="head"><div><div class="crumb">Home</div><h1 class="t">Good evening</h1></div></div>
+      <div class="row"><div class="tile grow"><div class="l">Sales today</div><div class="v">SAR 8,420.00</div></div><div class="tile grow"><div class="l">Bills</div><div class="v">142</div></div><div class="tile grow"><div class="l">Cash in drawer</div><div class="v">SAR 3,110.00</div></div></div></div>
+    <div class="menu" style="left:120px;top:30px">
+      <div><span class="t">✓</span>Al Noor Grocery</div>
+      <div class="on"><span class="t"></span>Darb Al Ebil Trading</div>
+      <div><span class="t"></span>Green Valley Repairs</div>
+      <hr>
+      <div><span class="t"></span>Companies…<span class="k">Ctrl+Shift+O</span></div>
+      <div><span class="t"></span>Add a company…</div>
+      <div><span class="t"></span>Remove a company from this PC…</div>
+      <hr>
+      <div><span class="t"></span>When the app starts<span class="k">▸</span></div>
+    </div>
+    <div class="menu" style="left:392px;top:263px;min-width:220px">
+      <div><span class="t">✓</span>Open the last company</div>
+      <div><span class="t"></span>Ask which company</div>
+    </div>
+  </div>
+</div>
+
+<div class="caption">3 · Add a company — 1 Activate
+  <small>The same three ways as the first start (docs/19 §4). The website checks that company's subscription has a free PC slot. Adding a company that is already here opens it instead.</small></div>
+<div class="win"><div class="screen" style="box-shadow:none;margin:0;min-height:600px">
+  <div class="full"><div class="blk">
+    <div class="steps"><i class="on">1 Activate</i><i>2 How this PC works</i><i>3 Start</i></div>
+    <h2>Add a company to this PC</h2>
+    <div class="tabs"><span>Sign in with the business account</span><span class="on">Activation key</span><span>No internet (offline code)</span></div>
+    <div class="field"><label>Activation key — from the company's owner or from Quikpair support</label><div class="in mono">QP-7K4M-2XQ9-HB3T-8WPL</div></div>
+    <div class="alert info"><b>✓ Darb Al Ebil Trading</b> · Saudi Arabia · plan Retail Pro · 1 of 3 PCs free</div>
+    <div class="note">Al Noor Grocery stays on this PC with all its data. The two companies never see each other's data, users or backups.</div>
+    <div style="display:flex;justify-content:flex-end;gap:8px"><span class="btn s">Cancel</span><span class="btn p">Activate</span></div>
+  </div></div>
+</div></div>
+
+<div class="caption">4 · Add a company — 2 How this PC works · 3 Start
+  <small>The same choices as the welcome screen. New data starts the first-run setup; a backup brings an existing company's data onto this PC.</small></div>
+<div class="win"><div class="screen" style="box-shadow:none;margin:0;min-height:640px">
+  <div class="full"><div class="blk">
+    <div class="steps"><i>1 Activate ✓</i><i class="on">2 How this PC works</i><i class="on">3 Start</i></div>
+    <h2>Darb Al Ebil Trading on this PC</h2>
+    <div class="choice on"><div class="ic">🖥</div><div><b>This PC keeps the data</b><span>Works without internet. Other counters and tablets can use it over the shop Wi-Fi.</span></div></div>
+    <div class="choice"><div class="ic">⇅</div><div><b>Keep it in step with the website</b><span>The data is on this PC and on erp.quikpair.com.</span></div></div>
+    <div class="choice"><div class="ic">⌁</div><div><b>Counter of a shop PC on the Wi-Fi</b><span>Nothing kept here; the shop PC has the data.</span></div></div>
+    <div style="border-top:1px solid var(--rule-soft);padding-top:10px;display:flex;flex-direction:column;gap:8px">
+      <b>Start with</b>
+      <div class="tick"><span class="bx">●</span><div>New data<small>Set up the business, its country and the first user.</small></div></div>
+      <div class="tick"><span class="bx no"></span><div>A backup of this company<small>A backup file (.backup.gz / .locked) from its old PC or a USB drive.</small></div></div>
+    </div>
+    <div class="note">Al Noor Grocery is closed first (backed up if its last backup is over an hour old), then Darb Al Ebil Trading opens.</div>
+    <div style="display:flex;justify-content:flex-end;gap:8px"><span class="btn s">Back</span><span class="btn p">Add and open</span></div>
+  </div></div>
+</div></div>
+
+<div class="caption">5 · Switching — devices on the Wi-Fi
+  <small>Only when counters or tablets are using the open company through this PC (Shop PC dashboard). They never see the other company's data.</small></div>
+<div class="win"><div class="titlebar"><span class="dots"><i></i><i></i><i></i></span><span class="mi">File</span><span class="mi">View</span><span class="mi">Company</span><span class="mi">This PC</span><span class="mi">Printers</span><span class="mi">Help</span><span class="sp" style="flex:1"></span><span>Quikpair — Companies</span></div><div class="screen modal-bg" style="box-shadow:none;margin:0;min-height:520px">
+  <div class="work" style="max-width:920px;margin:0 auto;width:100%"><div class="head"><div><h1 class="t">Companies on this PC</h1></div></div></div>
+  <div class="modal">
+    <div class="h">Open Darb Al Ebil Trading?</div>
+    <div class="b">
+      <div class="alert"><span><b>3 devices</b> are using Al Noor Grocery on the shop Wi-Fi: Counter 2, Kitchen tablet, Counter 3.</span></div>
+      <p>They will show <b>"The shop PC has another company open"</b> until Al Noor Grocery is opened again. Their parked sales are kept.</p>
+      <div class="tick"><span class="bx">✓</span><div>Back up Al Noor Grocery first<small>Last backup 2 h ago</small></div></div>
+    </div>
+    <div class="f"><span class="btn s">Cancel</span><span class="btn p">Switch anyway</span></div>
+  </div>
+</div></div>
+
+<div class="caption">6 · Switching
+  <small>About 10–20 seconds. Then the other company's sign-in page — its own users.</small></div>
+<div class="win"><div class="screen" style="box-shadow:none;margin:0;min-height:480px">
+  <div class="full"><div class="blk" style="width:520px">
+    <h2>Opening Darb Al Ebil Trading…</h2>
+    <div class="prog">
+      <div><span class="ok">✓</span>Backed up Al Noor Grocery</div>
+      <div><span class="ok">✓</span>Closed Al Noor Grocery</div>
+      <div><span class="ok">✓</span>Checked Darb Al Ebil Trading's licence — active until 30 Jun 2027</div>
+      <div><span class="now">◌</span>Starting the app…</div>
+    </div>
+  </div></div>
+</div></div>
+
+<div class="caption">7 · Remove from this PC (⋯ on a company that isn't open)
+  <small>A backup first, then type the name. Frees its PC slot at the website (or the next time this PC is online). The last company can be removed too — the app then shows the welcome screen, so there's no need to uninstall.</small></div>
+<div class="win"><div class="titlebar"><span class="dots"><i></i><i></i><i></i></span><span class="mi">File</span><span class="mi">View</span><span class="mi">Company</span><span class="mi">This PC</span><span class="mi">Printers</span><span class="mi">Help</span><span class="sp" style="flex:1"></span><span>Quikpair — Companies</span></div><div class="screen modal-bg" style="box-shadow:none;margin:0;min-height:600px">
+  <div class="work" style="max-width:920px;margin:0 auto;width:100%"><div class="head"><div><h1 class="t">Companies on this PC</h1></div></div></div>
+  <div class="modal" style="width:600px">
+    <div class="h">Remove Green Valley Repairs from this PC</div>
+    <div class="b">
+      <p>Its data, licence, settings and backups on this PC are deleted. <b>This can't be undone on this PC.</b></p>
+      <div class="card" style="display:flex;gap:10px;align-items:center"><div class="grow"><b>1 · A backup first</b><div class="sub">Newest copy off this PC: none — save one now</div></div><span class="btn s sm">Save a backup to…</span></div>
+      <div class="alert info"><b>✓ Saved</b>&nbsp;E:\Backups\green-valley-2026-12-08.backup.gz (58 MB)</div>
+      <div class="field"><label>2 · Type the company's name to confirm</label><div class="in">Green Valley Repairs</div></div>
+      <div class="tick"><span class="bx no"></span><div>Keep its backups folder on this PC</div></div>
+      <div class="tick"><span class="bx">✓</span><div>Free its PC slot<small>Done now at erp.quikpair.com, or the next time this PC is online</small></div></div>
+    </div>
+    <div class="f"><span class="btn s">Cancel</span><span class="btn r">Remove from this PC</span></div>
+  </div>
+</div></div>
+
+<div class="caption">8 · A counter or tablet when the shop PC switched
+  <small>Counters are bound to their shop PC's company; they never open another company's data.</small></div>
+<div class="tablet"><div class="scr"><div class="blk" style="width:520px;text-align:center;align-items:center">
+  <div style="font-size:40px">🖥</div>
+  <h2>The shop PC has another company open</h2>
+  <p style="color:var(--ink-2)">This counter works for <b>Al Noor Grocery</b>. The shop PC is now on another company. When Al Noor Grocery is opened there again, this screen goes back by itself.</p>
+  <div style="display:flex;gap:8px"><span class="btn p">Wait</span><span class="btn s">Choose another setup</span></div>
+</div></div></div>
+
+<div class="caption">9 · At start — "Ask which company" (when chosen on screen 1)</div>
+<div class="win"><div class="screen" style="box-shadow:none;margin:0;min-height:560px">
+  <div class="full"><div class="blk" style="width:700px">
+    <h2>Which company?</h2>
+    
+      <div class="co"><div class="av">A</div><div class="grow"><div class="nm">Al Noor Grocery </div><div class="ds">🇸🇦 Saudi Arabia · This PC keeps the data · shared on the shop Wi-Fi</div>
+        <div class="mt"><span>Licence active until 31 Dec 2027</span><span>Last backup today 20:00 · copied to Google Drive</span><span>412 MB</span><span>Opened yesterday 22:10</span></div></div>
+        <div class="rt"><span class="btn p sm">Open</span></div></div>
+      <div class="co"><div class="av b">D</div><div class="grow"><div class="nm">Darb Al Ebil Trading</div><div class="ds">🇸🇦 Saudi Arabia · This PC keeps the data · ZATCA device on this PC</div>
+        <div class="mt"><span>Licence active until 30 Jun 2027</span><span>Last backup yesterday 21:14</span><span>96 MB</span><span>Opened yesterday 18:02</span></div></div>
+        <div class="rt"><span class="btn p sm">Open</span></div></div>
+      <div class="co"><div class="av c">G</div><div class="grow"><div class="nm">Green Valley Repairs</div><div class="ds">🇦🇪 UAE · Sync with the website</div>
+        <div class="mt"><span style="color:var(--stop)">Renew by 12 Dec 2026 — connect to the internet</span><span>Last synced 3 days ago</span><span>58 MB</span><span>Opened 3 days ago</span></div></div>
+        <div class="rt"><span class="btn p sm">Open</span></div></div>
+    <div style="display:flex;justify-content:space-between"><span class="btn s">+ Add a company</span><div class="tick"><span class="bx">✓</span>Ask every time</div></div>
+  </div></div>
+</div></div>
+
+</body>
+</html>

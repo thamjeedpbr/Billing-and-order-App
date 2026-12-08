@@ -1795,6 +1795,19 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "CREATE INDEX \"pc_backup_files_made_idx\" ON \"pc_backup_files\" USING btree (\"business_id\",\"made_at\");",
    "CREATE UNIQUE INDEX \"pc_backup_places_slot_uq\" ON \"pc_backup_places\" USING btree (\"business_id\",\"slot\");"
   ]
+ },
+ {
+  "tag": "0095_pc_backup_gdrive",
+  "when": 1796728758092,
+  "hash": "53edd5dd665fb0c70399928b1052fcef30515ab12f054f2321f6d0284deeace4",
+  "statements": [
+   "ALTER TABLE \"pc_backup_places\" ADD COLUMN \"gdrive_account\" text;",
+   "ALTER TABLE \"pc_backup_places\" ADD COLUMN \"gdrive_folder_id\" text;",
+   "ALTER TABLE \"pc_backup_places\" ADD COLUMN \"gdrive_folder_name\" text;",
+   "ALTER TABLE \"pc_backup_places\" ADD COLUMN \"quota_used\" bigint;",
+   "ALTER TABLE \"pc_backup_places\" ADD COLUMN \"quota_limit\" bigint;",
+   "ALTER TABLE \"pc_backup_settings\" ADD COLUMN \"gdrive_pending\" text;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

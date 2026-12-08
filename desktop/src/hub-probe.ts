@@ -1,4 +1,5 @@
 import { app } from "electron";
+import { dataDir } from "./companies";
 import { execFile } from "node:child_process";
 import dgram from "node:dgram";
 import { writeFileSync } from "node:fs";
@@ -107,7 +108,7 @@ export async function probeHub(p: ProbeInput): Promise<void> {
     discovery: p.sharing && lan ? await answersDiscovery(lan.address) : null,
     otherHubs, lastBackupAt: p.lastBackupAt, backupDir: p.backupDir, sharing: p.sharing, port: p.sharing ? p.port : null,
   };
-  writeFileSync(path.join(app.getPath("userData"), "hub-status.json"), JSON.stringify(status));
+  writeFileSync(path.join(dataDir(), "hub-status.json"), JSON.stringify(status)); // read by the open company's app server
 }
 
 /** Windows: allow this app in from private networks. Windows asks the user for permission (UAC). */

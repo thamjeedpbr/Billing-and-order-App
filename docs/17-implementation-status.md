@@ -566,3 +566,23 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Tests: `tests/pc-backup-rules.test.ts`, `tests/pc-backup.test.ts`.
 - Not yet: Google Drive (DB2), restore from a place / locked restore (DB3), red line on Home for a failing place.
 
+## Offline PC backups — DB2 (Google Drive), 2026-12-08 — docs/38 §13
+- Add a place › **Google Drive** on the desktop app: Sign in with Google in the PC's browser (PKCE, scope `drive.file` only; Google returns to `/api/hub/gdrive` on the PC itself), folder **My Drive › Quikpair backups › <business>**, test file, account and space shown before Save.
+- Resumable uploads in 8 MB pieces that continue after a dropped line; Google busy → waits; Drive full / access removed → failed with the reason and Sign in again; deleted folder made again; space shown on the place. Remove revokes the access at Google.
+- Migration 0095 (`pc_backup_places` Drive columns, `pc_backup_settings.gdrive_pending`). OAuth client from `desktop/app.json` `googleDrive` — not set yet: needs our Google Cloud Desktop-app client and consent-screen verification before release; until then Google Drive shows greyed out.
+- Tests: `tests/pc-backup-gdrive.test.ts`.
+- Not yet: restore from Google Drive / Supabase / S3 (DB3).
+
+## More than one company on one desktop PC — CO1, 2026-12-08 — docs/39 §11
+- Desktop app only: a **Company** menu in the window's menu bar (the companies with a tick, Companies…, Add a company…, When the app starts ▸ last / ask) and a Companies window (`static/companies.html`; also the "Which company?" screen at start). Nothing changes in the web app.
+- Each company has its own folder (`companies/<id>/`: licence, device token, secrets incl. ZATCA key seal, settings, backups, print-agent key, files) and database (`co_<id>`) in the PC's one PostgreSQL; an existing install is company #1 with nothing moved.
+- Switching backs up first (last backup > 1 h), warns about counters on the shop Wi-Fi, then opens the other company through the normal start. Adding opens the welcome → activation (its own key) → setup; a business already on the PC opens that company instead.
+- Tests: `tests/desktop-companies.test.ts`. Desktop app must be rebuilt (new `boot.cjs createdb`).
+- Not yet (CO2): remove a company from this PC, counters' "another company open" screen.
+
+
+## Company checked with Quikpair — V1, 2026-12-08 — docs/39 §12.5
+- The desktop app checks the open company with us at every start and every hour while online (5 minutes after a failed try), instead of a 6-hourly renewal: `POST /api/licence/check` signs a new licence only when something changed in Super admin (plan, modules, limits, validity, status, setups, name), so the hourly check adds no licence rows. Licences now carry `paidUntil`.
+- **Company › Sync company details** and **Sync now** on the Companies window: check now; dialogs for up to date / what changed / no internet (Try again) / read-only / refused. The Companies window shows plan, valid until, read-only and the last check for every company.
+- Tests: `tests/desktop-company-check.test.ts`. Needs the website deployed (the app falls back to the old renewal while it isn't) and a desktop release.
+- Next: V2 (company details from Super admin, "Confirm and start", read-only on the PC), V3 (fully local → cloud sync by itself).

@@ -190,7 +190,7 @@ L2's device registration is the same step as sync registration (docs/18 B3b), so
   - The machine id is hashed: macOS IOPlatformUUID, Windows MachineGuid.
   - The device token is kept encrypted with the OS keychain; the licence in `licence.txt`.
   - Local mode refuses to start without a licence for this PC and shows `static/activate.html` (sign-in / key).
-  - It renews at start and every 6 h.
+  - It renews at start and every 6 h. **Since 2026-12-08 (docs/39 §12):** it checks at start and every hour while online (`/api/licence/check`), and on Company › Sync company details; a new licence is signed only when something changed.
   - The local server reads the licence (`src/lib/desktop/licence-state.ts`): valid → normal, grace → amber banner, ended / blocked / other PC / forged / missing → read-only.
   - Development: `DESKTOP_NO_LICENCE=1` (unpackaged only).
 - **Screens:**
