@@ -1,5 +1,5 @@
 "use client";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useSyncExternalStore } from "react";
 import { isDesktopApp, printPage } from "@/lib/desktop";
 /**
  * `kind`: an 80 mm receipt or the A4 invoice — the desktop app sends each to its own printer.
@@ -10,15 +10,15 @@ import { isDesktopApp, printPage } from "@/lib/desktop";
 const InPreview = createContext(false);
 export const PrintPreview = ({ children }: { children: React.ReactNode }) => <InPreview.Provider value>{children}</InPreview.Provider>;
 
+const noSubscribe = () => () => {};
+const previewWait = (): null | "window" | "frame" =>
+  new URLSearchParams(window.location.search).get("preview") !== "1" ? null : window.parent !== window ? "frame" : "window";
+
 export function ReceiptAutoPrint({ kind = "receipt", autoClose = false, auto = true }: { kind?: "receipt" | "document"; autoClose?: boolean; /** false: only the Print again button */ auto?: boolean }) {
   const preview = useContext(InPreview);
   // `?preview=1` (POS "Show print preview"): show the receipt and wait for a tap on Print; inside the browser's preview
   // panel (a frame on the counter, pos/receipt-print.ts) the panel has the buttons, so none here
-  const [wait, setWait] = useState<null | "window" | "frame">(null);
-  useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("preview") !== "1") return;
-    setWait(window.parent !== window ? "frame" : "window");
-  }, []);
+  const wait = useSyncExternalStore(noSubscribe, previewWait, () => null);
   useEffect(() => {
     if (preview || !auto || new URLSearchParams(window.location.search).get("preview") === "1") return;
     const t = setTimeout(() => void printPage(kind).then((r) => { if (autoClose && r.ok && isDesktopApp()) window.close(); }), 300);
