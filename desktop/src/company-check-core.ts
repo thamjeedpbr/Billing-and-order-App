@@ -12,6 +12,13 @@ export type LicenceTerms = {
   renewBy: string;
   graceUntil: string;
   paidUntil?: string | null;
+  /** V2 (docs/39 §12.6): an offline company's registered details, from Super admin */
+  company?: CompanyTerms | null;
+};
+
+export type CompanyTerms = {
+  v: number; name: string; country: string; taxNumber: string | null; shopType: string; shopName: string;
+  address: string | null; phone: string | null; state: string | null; stateCode: string | null; ownerName: string; ownerEmail: string;
 };
 
 export type Standing = {
@@ -77,6 +84,18 @@ export function changesBetween(was: LicenceTerms | null, now: LicenceTerms): str
   if ((was.features?.maxLocations ?? null) !== (now.features?.maxLocations ?? null)) out.push(`Shops: ${limit(was.features?.maxLocations)} → ${limit(now.features?.maxLocations)}`);
   // an older licence doesn't carry the paid period: its first appearance isn't a change
   if (was.paidUntil !== undefined && (was.paidUntil ?? null) !== (now.paidUntil ?? null)) out.push(`Valid until: ${day(was.paidUntil)} → ${day(now.paidUntil)}`);
+  // V2: the registered details (the name is already above). A first copy of them isn't a change.
+  const cw = was.company, cn = now.company;
+  if (cw && cn && cw.v !== cn.v) {
+    const show = (v: string | null) => v || "—";
+    const pairs: Array<[string, string | null, string | null]> = [
+      [cn.country === "IN" ? "GSTIN" : "Tax number", cw.taxNumber, cn.taxNumber], ["Shop", cw.shopName, cn.shopName],
+      ["Shop address", cw.address, cn.address], ["Phone", cw.phone, cn.phone],
+      ["State", cw.state && `${cw.state}${cw.stateCode ? ` (${cw.stateCode})` : ""}`, cn.state && `${cn.state}${cn.stateCode ? ` (${cn.stateCode})` : ""}`],
+      ["Owner", `${cw.ownerName} · ${cw.ownerEmail}`, `${cn.ownerName} · ${cn.ownerEmail}`],
+    ];
+    for (const [label, a, b] of pairs) if ((a ?? null) !== (b ?? null)) out.push(`${label}: ${show(a)} → ${show(b)}`);
+  }
   return out;
 }
 

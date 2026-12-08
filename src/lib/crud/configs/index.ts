@@ -1,4 +1,5 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
+import { LOCKED_SHOP_FIELDS } from "@/lib/platform/company-details";
 import { z } from "zod";
 import { createElement } from "react";
 import Link from "next/link";
@@ -208,9 +209,16 @@ export const locations = simple({
   },
   permissions: { view: "settings.locations", create: "settings.locations", update: "settings.locations", delete: "settings.locations" },
   // the shop's mobile is stored like every other number: with its country code (docs/06 §17)
-  beforeSave: (input, session) => {
+  beforeSave: (input, session, id) => {
     const m = normalizePhone(input.mobile as string | null, businessCountry(session.business));
     if (!m.ok) throw new AppError(m.message, "mobile");
+    // docs/39 §12.6 (V2): the shop registered in Super admin keeps Quikpair's name, address, phone and state
+    const reg = (session.business?.settings as { registeredLocationId?: number } | null)?.registeredLocationId;
+    if (id != null && reg === id) {
+      const kept: Record<string, unknown> = { ...input, mobile: m.value };
+      for (const k of LOCKED_SHOP_FIELDS) delete kept[k];
+      return kept;
+    }
     return { ...input, mobile: m.value };
   },
   fields: [

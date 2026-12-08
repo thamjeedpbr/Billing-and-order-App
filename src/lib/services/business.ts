@@ -57,6 +57,12 @@ export const saveBusiness = action({
     const { pos, manufacturing, payments, print, purchases, sales, taxSystem, ...rest } = input;
     const cur = (session.business!.settings as Record<string, unknown>) ?? {};
     const settings = { ...cur, pos: { ...((cur.pos as Record<string, unknown>) ?? {}), ...pos }, manufacturing: { ...((cur.manufacturing as Record<string, unknown>) ?? {}), ...manufacturing }, payments: { ...((cur.payments as Record<string, unknown>) ?? {}), ...payments }, print: { ...((cur.print as Record<string, unknown>) ?? {}), ...print }, purchases: { ...((cur.purchases as Record<string, unknown>) ?? {}), ...purchases }, sales: { ...((cur.sales as Record<string, unknown>) ?? {}), ...sales }, tax: { ...((cur.tax as Record<string, unknown>) ?? {}), system: taxSystem } };
+    // docs/39 §12.6 (V2): a PC whose company is registered in Super admin keeps Quikpair's name, country and tax number
+    if (typeof cur.registeredV === "number") {
+      const b = session.business!;
+      if (rest.name !== b.name || rest.countryId !== b.countryId || (rest.taxNumber1 || null) !== (b.taxNumber1 || null))
+        throw new AppError("The business name, country and tax number are set by Quikpair — ask us to change them. Company › Sync company details brings the change here.", "name");
+    }
     const wasSystem = taxSystemOf(session.business);
     const country = countryById(rest.countryId)!;
     if (!allowedTaxSystems(country).includes(taxSystem)) throw new AppError(country.code === "IN" ? "A business in India uses GST (or No tax) — VAT is for other countries." : "GST is India's tax — pick VAT or No tax for this country.", "taxSystem");

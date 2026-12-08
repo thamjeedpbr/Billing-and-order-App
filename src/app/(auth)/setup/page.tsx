@@ -1,7 +1,10 @@
 import { notFound, redirect } from "next/navigation";
 import { isDesktop } from "@/lib/runtime";
 import { Alert, Button, Field, Input, Select } from "@/components/ui";
-import { activeCountries, countryLabel, DEFAULT_COUNTRY } from "@/lib/countries";
+import { activeCountries, countryByCode, countryLabel, DEFAULT_COUNTRY } from "@/lib/countries";
+import { taxWords } from "@/lib/tax-system";
+import { showPhone } from "@/lib/phone-core";
+import { fmtDateShort } from "@/lib/format";
 
 // per request: the desktop app checks its own database for first-run setup before anything else
 export const dynamic = "force-dynamic";
@@ -17,11 +20,45 @@ async function cloudBusiness() {
   return { business: p.business, sync: p.setups.some((x) => x === "hub_sync" || x === "per_pc") };
 }
 
+/** docs/39 §12.6 (V2): an offline company registered in Super admin — its details come in the licence. */
+async function registeredCompany() {
+  const p = await (await import("@/lib/desktop/licence-state")).desktopLicencePayload();
+  return p && !p.cloud && p.company ? { company: p.company, plan: p.plan, paidUntil: p.paidUntil ?? null } : null;
+}
+
+/** "Confirm and start": the business from Quikpair's details; the owner picks only their sign-in on this PC. */
+async function confirmAndStart(formData: FormData) {
+  "use server";
+  if (!isDesktop()) notFound();
+  const r = await registeredCompany();
+  if (!r) redirect("/setup");
+  const c = r.company;
+  const { createBusinessOnPc } = await import("@/lib/desktop/setup");
+  const { z } = await import("zod");
+  const parsed = z.object({
+    username: z.string().trim().toLowerCase().min(2, "At least 2 characters").regex(/^[a-z0-9._-]+$/, "Letters, numbers, . _ - only"),
+    password: z.string().min(8, "At least 8 characters"),
+    pin: z.string().regex(/^\d{4,8}$/, "4 to 8 digits"),
+  }).safeParse(Object.fromEntries(["username", "password", "pin"].map((k) => [k, String(formData.get(k) ?? "")])));
+  if (!parsed.success) {
+    const i = parsed.error.issues[0]!;
+    redirect(`/setup?error=${encodeURIComponent(`${String(i.path[0] ?? "")}: ${i.message}`)}`);
+  }
+  if (parsed.data.password !== String(formData.get("password2") ?? "")) redirect(`/setup?error=${encodeURIComponent("The two passwords don't match")}`);
+  const country = countryByCode(c.country) ?? DEFAULT_COUNTRY;
+  try {
+    await createBusinessOnPc({ ...parsed.data, businessName: c.name, shopName: c.shopName, countryId: country.id, state: c.state, stateCode: c.stateCode,
+      taxNumber: c.taxNumber, shopType: c.shopType, address: c.address, phone: c.phone, firstName: c.ownerName, email: c.ownerEmail, registeredV: c.v });
+  } catch (e) { console.error(e); redirect(`/setup?error=${encodeURIComponent("Could not set up — is this PC already set up?")}`); }
+  redirect("/");
+}
+
 /** Desktop app, first run: create the business on this PC (docs/18 §0 setup A). Not reachable on the hosted app. */
 async function setUp(formData: FormData) {
   "use server";
   if (!isDesktop()) notFound();
   if (await cloudBusiness()) redirect("/setup");
+  if (await registeredCompany()) redirect("/setup");
   const { createLocalBusiness, setupSchema } = await import("@/lib/desktop/setup");
   const raw = Object.fromEntries(["businessName", "shopName", "countryId", "state", "stateCode", "gstin", "firstName", "email", "username", "password", "pin"].map((k) => [k, String(formData.get(k) ?? "").trim() || undefined]));
   const parsed = setupSchema.safeParse({ ...raw, gstin: raw.gstin ?? null });
@@ -51,6 +88,40 @@ export default async function SetupPage({ searchParams }: { searchParams: Promis
       </div>
     </main>
   );
+  const reg = await registeredCompany();
+  if (reg) {
+    const c = reg.company;
+    const country = countryByCode(c.country) ?? DEFAULT_COUNTRY;
+    const taxLabel = taxWords({ countryId: country.id }).number;
+    const row = (label: string, value: React.ReactNode) => (
+      <div className="flex gap-3 border-b border-line py-1.5 last:border-0"><dt className="w-[92px] shrink-0 text-ink-soft">{label}</dt><dd className="min-w-0">{value || "—"}</dd></div>
+    );
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-app p-6">
+        <form action={confirmAndStart} className="w-full max-w-[560px] rounded-lg border border-line bg-white p-6 shadow-[var(--shadow)]">
+          <h1 className="text-[22px] font-semibold tracking-tight">Confirm your company</h1>
+          <p className="mb-4 text-[12.5px] text-ink-soft">These details are from your Quikpair account. If anything is wrong, ask us to correct it — this PC takes the correction by itself.</p>
+          {error && <div className="mb-3"><Alert>{error}</Alert></div>}
+          <dl className="rounded-lg border border-line bg-zebra px-3 text-[13.5px]">
+            {row("Business", <b>{c.name}</b>)}
+            {row("Country", countryLabel(country))}
+            {row(taxLabel, c.taxNumber && <span className="font-mono">{c.taxNumber}</span>)}
+            {row("Shop", [c.shopName, c.state ? `${c.state}${c.stateCode ? ` (${c.stateCode})` : ""}` : null].filter(Boolean).join(" · "))}
+            {row("Address", [c.address, c.phone && showPhone(c.phone, country)].filter(Boolean).join(" · "))}
+            {row("Plan", `${reg.plan}${reg.paidUntil ? ` · valid until ${fmtDateShort(reg.paidUntil)}` : ""}`)}
+          </dl>
+          <h2 className="mb-2 mt-5 text-[12px] font-semibold uppercase tracking-wide text-ink-soft">Your sign-in on this PC — {c.ownerName}</h2>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Sign-in name" required><Input name="username" required autoCapitalize="none" defaultValue="owner" autoFocus /></Field>
+            <Field label="PIN" required hint="4–8 digits, for quick sign-in"><Input name="pin" type="password" inputMode="numeric" required pattern="[0-9]{4,8}" /></Field>
+            <Field label="Password" required hint="At least 8 characters"><Input name="password" type="password" required minLength={8} autoComplete="new-password" /></Field>
+            <Field label="Password again" required><Input name="password2" type="password" required minLength={8} autoComplete="new-password" /></Field>
+          </div>
+          <Button type="submit" className="mt-5 !h-9 w-full">Confirm and start</Button>
+        </form>
+      </main>
+    );
+  }
   return (
     <main className="flex min-h-screen items-center justify-center bg-app p-6">
       <form action={setUp} className="w-full max-w-[560px] rounded-lg border border-line bg-white p-6 shadow-[var(--shadow)]">

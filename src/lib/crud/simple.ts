@@ -51,7 +51,7 @@ export type SimpleCrudConfig = {
   /** rows this user may see and change at all (e.g. accounts of their own shops); undefined = every row of the business */
   scope?: (session: Session) => SQL | undefined;
   /** hook to transform validated input before insert/update (e.g. derive display names) */
-  beforeSave?: (input: Record<string, unknown>, session: Session) => Record<string, unknown>;
+  beforeSave?: (input: Record<string, unknown>, session: Session, id?: number) => Record<string, unknown>;
   rowActions?: (row: Record<string, unknown>, session: Session) => ReactNode;
   /** Computed values for the grid only (e.g. an account's current balance), selected next to the table's own columns. */
   extraColumns?: Record<string, SQL>;
@@ -146,7 +146,7 @@ export async function updateSimple(cfg: SimpleCrudConfig, id: number, raw: unkno
     await assertRefs(cfg, session, parsed.data);
     if (parsed.data.parentId != null && Number(parsed.data.parentId) === id) throw new RefError("parentId", "parent");
     const db = await getDb();
-    const values = { ...(cfg.beforeSave ? cfg.beforeSave(parsed.data, session) : parsed.data), updatedAt: new Date() };
+    const values = { ...(cfg.beforeSave ? cfg.beforeSave(parsed.data, session, id) : parsed.data), updatedAt: new Date() };
     const where = and(eq(cfg.table.id, id), eq(cfg.table.businessId, session.business!.id), cfg.scope?.(session));
     if (cfg.scope && !(await db.select({ id: cfg.table.id }).from(cfg.table).where(where).limit(1))[0]) throw new GuardError("Not found");
     await db.update(cfg.table).set(values as never).where(where);

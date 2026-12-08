@@ -33,26 +33,42 @@ export type SetupInput = z.infer<typeof setupSchema>;
 /** This PC's node code (docs/18 §3): setup A's hub is S1; registering with the cloud later keeps it. */
 export const FIRST_NODE = "S1";
 
-export async function createLocalBusiness(input: SetupInput) {
+/** What a new business on this PC is made from: the setup form (setup A) or the details registered in Super admin (V2). */
+export type NewLocalBusiness = {
+  businessName: string; shopName: string; countryId: number; state: string | null; stateCode: string | null; taxNumber: string | null;
+  firstName: string; email: string; username: string; password: string; pin: string;
+  shopType?: string; address?: string | null; phone?: string | null;
+  /** docs/39 §12.6: the registered details' version this PC was built from (then read-only here) */
+  registeredV?: number;
+};
+
+export const createLocalBusiness = (input: SetupInput) => createBusinessOnPc({ ...input, taxNumber: input.gstin });
+
+export async function createBusinessOnPc(input: NewLocalBusiness) {
   if (!(await desktopNeedsSetup())) throw new Error("This PC is already set up");
   const db = await getDb();
   const [passwordHash, pinHash] = await Promise.all([hashSecret(input.password), hashSecret(input.pin)]);
   const authUserId = crypto.randomUUID();
   const country = countryById(input.countryId) ?? DEFAULT_COUNTRY;
   const india = country.code === "IN";
+  const registered = input.registeredV != null;
   await db.transaction(async (tx) => {
     const [b] = await tx.insert(s.businesses).values({
-      name: input.businessName, ...newBusinessFields(country), taxNumber1: input.gstin,
+      name: input.businessName, ...newBusinessFields(country), taxNumber1: input.taxNumber, ...(input.shopType ? { shopType: input.shopType } : {}),
       enabledModules: { kitchen: true, printer: true, delivery: true, manufacturing: false, lanes: false, commissions: false },
       settings: { setup: "offline_hub", node: { code: FIRST_NODE }, pos: { allow_overselling: true } },
     }).returning();
-    const [loc] = await tx.insert(s.locations).values({ businessId: b!.id, code: input.shopName.replace(/[^A-Za-z0-9]/g, "").slice(0, 4).toUpperCase() || "SHOP", name: input.shopName, state: india ? input.state : null, stateCode: india ? input.stateCode : null, country: country.code }).returning();
+    const [loc] = await tx.insert(s.locations).values({ businessId: b!.id, code: input.shopName.replace(/[^A-Za-z0-9]/g, "").slice(0, 4).toUpperCase() || "SHOP", name: input.shopName,
+      addressLine1: input.address ?? null, mobile: input.phone ?? null, state: india ? input.state : null, stateCode: india ? input.stateCode : null, country: country.code }).returning();
+    if (registered) {
+      await tx.update(s.businesses).set({ settings: { ...(b!.settings as Record<string, unknown>), registeredV: input.registeredV, registeredLocationId: loc!.id } }).where(eq(s.businesses.id, b!.id));
+    }
     await provisionBusiness(tx as never, b!.id, { nodeCode: FIRST_NODE });
     const [u] = await tx.insert(s.users).values({ authUserId, businessId: b!.id, username: input.username, email: input.email, firstName: input.firstName, defaultLocationId: loc!.id, passwordHash, servicePinHash: pinHash }).returning();
     const admin = await tx.query.roles.findFirst({ where: (r, { and, eq: e }) => and(e(r.businessId, b!.id), e(r.isSystem, true)) });
     await tx.insert(s.userRoles).values({ userId: u!.id, roleId: admin!.id });
     await tx.insert(s.userLocations).values({ userId: u!.id, locationId: loc!.id });
-    await logEvent(tx, { businessId: b!.id, userId: u!.id, entity: "business", entityId: b!.id, action: "created", changes: { setup: "offline_hub", node: FIRST_NODE } });
+    await logEvent(tx, { businessId: b!.id, userId: u!.id, entity: "business", entityId: b!.id, action: "created", changes: { setup: "offline_hub", node: FIRST_NODE, ...(registered ? { registeredV: input.registeredV } : {}) } });
   });
   (await cookies()).set(SESSION_COOKIE, await issueSessionToken(authUserId), { httpOnly: true, sameSite: "lax", path: "/", maxAge: SESSION_HOURS * 3600 });
   await db.update(s.users).set({ lastLoginAt: new Date() }).where(eq(s.users.authUserId, authUserId));

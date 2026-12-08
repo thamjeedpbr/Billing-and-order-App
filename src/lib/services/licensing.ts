@@ -9,6 +9,8 @@ import { signLicence, type LicencePayload, type LicenceStatus } from "@/lib/lice
 import { subscriptionState } from "@/lib/platform/subscription";
 import { logPlatform } from "@/lib/db/log";
 import { allowedSetups } from "@/lib/platform/constants";
+import { companyDetailsOf } from "@/lib/platform/company-details";
+import { countryById, DEFAULT_COUNTRY } from "@/lib/countries";
 
 /**
  * Desktop activation and licences (docs/19 §4–6). A PC activates once — the business's admin signs in, or types an
@@ -31,7 +33,7 @@ const normaliseKey = (k: string) => k.trim().toUpperCase().replace(/\s+/g, "");
 /** The business's plan and subscription, and whether a desktop PC may run on it now. */
 async function standing(businessId: number) {
   const db = await getControlDb();
-  const [b] = await db.select({ id: s.businesses.id, name: s.businesses.name, isActive: s.businesses.isActive }).from(s.businesses).where(eq(s.businesses.id, businessId));
+  const [b] = await db.select({ id: s.businesses.id, name: s.businesses.name, isActive: s.businesses.isActive, countryId: s.businesses.countryId, taxNumber1: s.businesses.taxNumber1, shopType: s.businesses.shopType, settings: s.businesses.settings }).from(s.businesses).where(eq(s.businesses.id, businessId));
   if (!b || !b.isActive) throw new AppError("This business isn't active");
   const [row] = await db.select({ sub: s.subscriptions, plan: s.plans }).from(s.subscriptions).innerJoin(s.plans, eq(s.plans.id, s.subscriptions.planId)).where(eq(s.subscriptions.businessId, businessId));
   if (!row) throw new AppError("No plan is set for this business yet — ask us to set one up for the desktop app");
@@ -62,6 +64,8 @@ async function draft(device: typeof s.devices.$inferSelect, forced?: LicenceStat
       v: 1, bid: business.id, business: business.name, did: device.id, machine: device.machineHash, node: device.nodeCode,
       plan: plan.name, setups, features: st.features, status, cloud: tenant?.kind !== "offline",
       updatesUntil: sub.updatesUntil?.toISOString() ?? null, paidUntil: sub.periodEnd?.toISOString() ?? null,
+      // an offline company's registered details (docs/39 §12.6): the PC builds and keeps its business from them
+      ...(tenant?.kind === "offline" ? { company: companyDetailsOf(business, (countryById(business.countryId) ?? DEFAULT_COUNTRY).code) } : {}),
     },
     renewBy, graceUntil, days,
   };
@@ -84,14 +88,20 @@ async function issue(device: typeof s.devices.$inferSelect, forced?: LicenceStat
   return sign(await draft(device, forced));
 }
 
-/** The fields that matter to the PC, in a fixed order (dates of issue and renewal left out). */
+/**
+ * The fields that matter to the PC, compared in a fixed form (dates of issue and renewal left out). The licence held is
+ * read back from jsonb, which reorders object keys: objects are compared with sorted keys, lists of plain values sorted,
+ * and a missing value is the same as null (also inside objects).
+ */
+const canon = (v: unknown): unknown => {
+  if (v == null) return null;
+  if (Array.isArray(v)) { const a = v.map(canon); return a.every((x) => typeof x !== "object" || x === null) ? [...a].sort() : a; }
+  if (typeof v === "object") { const o = v as Record<string, unknown>; return Object.keys(o).filter((k) => o[k] != null).sort().map((k) => [k, canon(o[k])]); }
+  return v;
+};
 const sameTerms = (a: Record<string, unknown>, b: Record<string, unknown>) => {
-  const k = ["bid", "business", "node", "plan", "setups", "cloud", "features", "status", "updatesUntil", "paidUntil"];
-  const pick = (o: Record<string, unknown>) => JSON.stringify(k.map((x) => {
-    const v = o[x] ?? null;
-    if (x === "features" && v && typeof v === "object") { const f = v as Record<string, unknown>; return Object.keys(f).sort().map((y) => [y, Array.isArray(f[y]) ? [...(f[y] as unknown[])].sort() : f[y] ?? null]); }
-    return Array.isArray(v) ? [...v].sort() : v;
-  }));
+  const k = ["bid", "business", "node", "plan", "setups", "cloud", "features", "status", "updatesUntil", "paidUntil", "company"];
+  const pick = (o: Record<string, unknown>) => JSON.stringify(k.map((x) => canon(o[x])));
   return pick(a) === pick(b);
 };
 

@@ -146,3 +146,17 @@ run("company check — the website", () => {
     }
   }, 120_000);
 });
+
+describe("company details in the Sync result (V2)", () => {
+  it("lists the registered details that changed, not their first copy", async () => {
+    const { changesBetween } = await import("../desktop/src/company-check-core");
+    const base = { business: "Gamma Stores", plan: "Desk", status: "active", renewBy: "2027-01-01", graceUntil: "2027-01-15" };
+    const c1 = { v: 1, name: "Gamma Stores", country: "IN", taxNumber: "32ABCDE1234F1Z4", shopType: "general", shopName: "Gamma Main", address: "12 MG Road",
+      phone: "+919847012345", state: "Kerala", stateCode: "32", ownerName: "Anil", ownerEmail: "anil@example.com" };
+    expect(changesBetween({ ...base }, { ...base, company: c1 })).toEqual([]);
+    const c2 = { ...c1, v: 2, name: "Gamma Stores LLC", taxNumber: "32ABCDE1234F1Z5", address: "14 MG Road" };
+    expect(changesBetween({ ...base, company: c1 }, { ...base, business: "Gamma Stores LLC", company: c2 })).toEqual([
+      "Name: Gamma Stores → Gamma Stores LLC", "GSTIN: 32ABCDE1234F1Z4 → 32ABCDE1234F1Z5", "Shop address: 12 MG Road → 14 MG Road",
+    ]);
+  });
+});
