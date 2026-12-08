@@ -11,8 +11,9 @@ export const defaultPrintFormat = (sale: { subType?: string | null; tokenNo?: nu
  * `autoClose`: the window was not asked for by a tap on Print (the counter prints after each bill), so it closes itself
  * once the receipt has gone to the printer. Returns false when the window was blocked (a pop-up blocker).
  */
-export function openSalePrint(id: number, format: SalePrintFormat, force = false, autoClose = false): boolean {
-  const q = [force ? `format=${format}` : "", autoClose ? "auto=1" : ""].filter(Boolean).join("&");
+export function openSalePrint(id: number, format: SalePrintFormat, force = false, autoClose = false, preview = false): boolean {
+  // `preview`: the receipt is shown and waits for a tap on Print (POS "Show print preview")
+  const q = [force ? `format=${format}` : "", autoClose ? "auto=1" : "", preview ? "preview=1" : ""].filter(Boolean).join("&");
   const url = `/print/doc/sale/${id}${q ? `?${q}` : ""}`;
   return window.open(url, "_blank", format === "a4" ? "width=940,height=1000" : "width=420,height=700") != null;
 }

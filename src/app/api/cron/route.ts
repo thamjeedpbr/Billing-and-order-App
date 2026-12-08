@@ -38,6 +38,8 @@ async function run() {
     await enqueue("stock_drift_check", {}, { idempotencyKey: `stock_drift_check:${new Date().toISOString().slice(0, 10)}` });
     await enqueue("rental_daily", {}, { idempotencyKey: `rental_daily:${new Date().toISOString().slice(0, 13)}` }); // hourly
     await enqueue("zatca_watch", {}, { idempotencyKey: `zatca_watch:${new Date().toISOString().slice(0, 13)}` }); // hourly: ZATCA problems to the owner (docs/36 M1)
+    // every tick: a PC's ZATCA bill still waiting an hour after it was due is sent from here with that PC's login (docs/36 §9)
+    await (await import("@/lib/services/zatca-remote")).queueOverduePcBills().catch((e) => console.error("zatca pc bills:", e instanceof Error ? e.message : e));
     await enqueue("repair_daily", {}, { idempotencyKey: `repair_daily:${new Date().toISOString().slice(0, 10)}` }); // daily: warranty-ending reminders
     await enqueue("hrm_daily", {}, { idempotencyKey: `hrm_daily:${new Date().toISOString().slice(0, 10)}` }); // daily: staff papers and dates (docs/32 §6)
     await enqueue("video_housekeep", {}, { idempotencyKey: `video_housekeep:${new Date().toISOString().slice(0, 10)}` }); // daily: stalled video uploads (docs/30 §4)

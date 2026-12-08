@@ -199,3 +199,43 @@ live system, not picked up by "Sign missing bills", and locked against edits.
 - Not done: unlocking test-signed bills for edit / cancel (editing doesn't re-sign, so the bill would drop out of
   ZATCA); a bill printed while on a test device carries the test QR until it is signed again.
 - Tests: `tests/zatca-test-bills.test.ts`.
+
+## 9. PCs and the website — every PC's bills seen in the cloud, sent from there when a PC is offline (asked 2026-12-08, built)
+
+Before: each PC was its own EGS unit and every ZATCA table was local to it (sync `LOCAL_TABLES`). The website saw a PC's
+bills but nothing about their ZATCA side (status, errors, device, QR); a reprint there carried the Phase 1 QR; a bill
+whose PC stayed offline never reached ZATCA; and a website (or another PC) with its own device counted every other PC's
+bills as "not signed" — **Sign them** signed them a second time and sent a second invoice for the same sale.
+
+- **Only own bills sign** (`services/zatca.ts OWN_NODE_SQL`): a bill signs only on the node that made it
+  (`documents.origin_node` = `sync_node()`, the placeholder `L`, or empty = before sync). `MISSING_SQL` (the "not signed"
+  count, tab and button), `zatcaSignTx`, `unitForShop`, `TEST_SIGNED_SQL`, retiring units and renewing use this
+  database's own units only (`zatca_units.node is null`).
+- **Up** (`lib/sync/zatca-up.ts`, end of each sync run after the bills themselves): the PC's units — details, counter,
+  last hash, certificate and the **production login (token + secret)**, never the private key — then its signed bills
+  (XML, hash, QR, status, ZATCA's messages, cleared XML, its send time), replaced versions and sends, to
+  `POST /api/sync/zatca` (device token; `services/zatca-remote.ts syncZatca`). The website keeps them in the same tables
+  with `node` = the PC (S1…) and `node_name`; rows refer to bills and shops by `uid`. What went up is marked `up_at`
+  (a row's version is `coalesce(updated_at, created_at)`); a row whose bill hasn't reached the website yet waits for the
+  next run. A website without the endpoint (older version) is ignored — the bills' own sync never fails for it.
+- **Sent from the website when overdue** (`queueOverduePcBills`, every cron tick): a PC's bill still waiting
+  `CLOUD_SEND_AFTER_MINUTES` (60) after it was signed or after its send time goes to the ordinary `zatca_submit` job,
+  which sends **the same signed XML with that PC's login**. ZATCA can't get two invoices: a second send of the same UUID
+  answers 409, taken as accepted. *Send now* / *Send N waiting now* on the website send a PC's bill at once.
+- **Down**: the answer (status, messages, cleared XML + ZATCA's QR, the website's sends) comes back with the PC's next
+  run (`applyAnswer`): taken only for the same UUID and never over an answer the PC already has; the PC's own queued
+  send job is closed; the website's sends show in the bill's history (`zatca_attempts.node = 'W'`, never sent back up).
+  The PC acknowledges; until then a stale "waiting" from the PC never undoes the website's answer (`storeDoc`).
+- **Screens on the website**: Bills tab — "Signed on" filter (everywhere / this website / each PC), the PC under
+  "Shop · device · counter", the PCs' devices in the Device filter and the XML archive, CSV column; bill panel — "Signed
+  on PC …" and why Fix and sign again is on that PC; Monitor — each PC device with "on PC … · copied <time>" (no
+  Renew there); Devices & setup — "Units on your PCs" (read-only); the bill page's ZATCA card says which PC signed it.
+  Alerts, the owner's hourly email, Super admin › ZATCA, the print QR and credit notes (`lib/zatca/parent.ts`) read the
+  copies like their own rows. Each PC still shows only its own devices and bills.
+- **Desktop key**: the desktop app had no `DB_CRED_KEY`, so setting up a device on a PC failed when sealing its key.
+  Each install now makes its own key once and keeps it with its other secrets (`desktop/src/secrets.ts` `credKey`).
+- Refused on the website for a PC's device or bill: Fix and sign again, Renew, set up again, Sign again on Production.
+- Migration `0093_zatca_cloud_copy`. Tests: `tests/sync-zatca.test.ts` (PC and website databases: up, not signed twice,
+  overdue send with the PC's login, answer down, acknowledged).
+- Not done: a PC told to sign again (a rejected bill) from the website — it is fixed on the PC; the website's copy of a
+  PC device's chain is checked "as sent up so far".

@@ -5,6 +5,7 @@ import { getDb } from "@/lib/db/client";
 import { AppError } from "@/lib/errors";
 import { PAGE_SIZE } from "@/lib/list-params";
 import { FIRST_PIH } from "@/lib/zatca/ubl";
+import { pcLabel } from "@/lib/zatca/labels";
 import { CERT_WARN_DAYS, MISSING_SQL, TEST_SIGNED_SQL, zatcaSettings } from "./zatca";
 
 /**
@@ -53,8 +54,10 @@ export async function zatcaDevices(businessId: number, r: Range, tz: string) {
     id: number; location_id: number | null; shop: string | null; env: string; status: string; common_name: string; serial_number: string; icv: number;
     cert_expires_at: Date | null; last_error: string | null; in_range: number; waiting: number; rejected: number; warnings: number;
     last_doc_no: string | null; last_bill_at: Date | null; last_ok_at: Date | null; down_since: Date | null; down_http: number | null; down_msg: string | null;
+    node: string | null; node_name: string | null; copied_at: Date | null;
   }>(sql`
     select u.id::int, u.location_id::int, l.name as shop, u.env, u.status, u.common_name, u.serial_number, u.icv::int, u.cert_expires_at, u.last_error,
+           u.node, u.node_name, case when u.node is not null then u.updated_at end as copied_at,
            (select count(*) from zatca_documents z where z.unit_id = u.id and ${inRange(r, tz)})::int as in_range,
            (select count(*) from zatca_documents z where z.unit_id = u.id and z.status in ('pending', 'error'))::int as waiting,
            (select count(*) from zatca_documents z where z.unit_id = u.id and z.status = 'rejected')::int as rejected,
@@ -74,7 +77,7 @@ export async function zatcaDevices(businessId: number, r: Range, tz: string) {
       ) down on true
      where u.business_id = ${businessId}
        and (u.status <> 'retired' or exists (select 1 from zatca_documents z where z.unit_id = u.id and z.status in ('pending', 'error', 'rejected')))
-     order by u.status = 'retired', u.location_id is not null, l.name, u.id desc`);
+     order by u.status = 'retired', u.node is not null, u.node, u.location_id is not null, l.name, u.id desc`);
   return rows.map((u) => {
     const health: DeviceHealth = u.status === "retired" ? "retired" : u.down_since ? "failing" : u.env !== "production" ? "test" : u.last_ok_at ? "working" : "unused";
     const certDays = u.cert_expires_at ? Math.floor((new Date(u.cert_expires_at).getTime() - Date.now()) / 86_400_000) : null;
@@ -168,7 +171,9 @@ export function hintFor(code: string, message: string) {
   return null;
 }
 
-export type BillFilter = { status: BillTab; q: string; from: string; to: string; loc: number | null; unit: number | null; kind: "" | "standard" | "simplified"; type: "" | "invoice" | "credit" | "debit" | "advance" };
+export type BillFilter = { status: BillTab; q: string; from: string; to: string; loc: number | null; unit: number | null; kind: "" | "standard" | "simplified"; type: "" | "invoice" | "credit" | "debit" | "advance";
+  /** docs/36 §9 — where it was signed: "" all, "here" this database's own devices, else a PC's node code (S1…) */
+  node?: string };
 export type BillRow = {
   /** the sale whose page shows this bill (a credit note shows on its sale's page) */
   sale_id: number;
@@ -177,6 +182,8 @@ export type BillRow = {
   document_id: number; doc_no: string | null; doc_date: Date; customer: string | null; shop: string | null; unit: string | null; icv: number | null;
   kind: string | null; doc_type: string; grand_total: string; tax_amount: string; status: string; attempts: number; http: number | null;
   errors: string[] | null; warnings: string[] | null; signed_at: Date | null; submitted_at: Date | null; has_cleared: boolean;
+  /** the PC that signed it (website only; null = signed here) */
+  node: string | null; node_name: string | null;
 };
 
 export function cleanBillFilter(f: Record<string, unknown>): BillFilter {
@@ -188,6 +195,7 @@ export function cleanBillFilter(f: Record<string, unknown>): BillFilter {
     q: s1("q").slice(0, 80), from: date("from"), to: date("to"), loc: n("loc"), unit: n("unit"),
     kind: s1("kind") === "standard" || s1("kind") === "simplified" ? (s1("kind") as BillFilter["kind"]) : "",
     type: ["invoice", "credit", "debit", "advance"].includes(s1("type")) ? (s1("type") as BillFilter["type"]) : "",
+    node: s1("node") === "here" || /^[A-Z][A-Z0-9]{0,7}$/.test(s1("node")) ? s1("node") : "",
   };
 }
 
@@ -213,24 +221,25 @@ export async function listZatcaBills(businessId: number, tz: string, f: BillFilt
     and ${inRange({ from: f.from, to: f.to }, tz, sql`d.doc_date`)}`;
   const offset = (Math.max(1, page) - 1) * size;
   if (f.status === "not_signed") {
-    const where = sql`${MISSING_SQL(businessId)} ${common}`;
+    const where = sql`${MISSING_SQL(businessId)} ${common} ${f.node && f.node !== "here" ? sql`and false` : sql``}`;
     const rows = await db.execute<BillRow>(sql`
       select (case when d.type = 'sale_return' then coalesce(d.parent_id, d.id) else d.id end)::int as sale_id, case when d.type = 'advance' then '/print/doc/advance/' || d.id else '/sales/' || (case when d.type = 'sale_return' then coalesce(d.parent_id, d.id) else d.id end) end as bill_href, d.id::int as document_id, d.doc_no, d.doc_date, case when c.is_default then null else c.display_name end as customer, l.name as shop,
              null as unit, null::int as icv, null as kind, case when d.type = 'sale_return' or d.sub_type = 'refund' then 'credit' when d.type = 'advance' then 'advance' else 'invoice' end as doc_type,
              d.grand_total::text, d.tax_amount::text, 'not_signed' as status, 0 as attempts, null::int as http, null::jsonb as errors, null::jsonb as warnings,
-             null::timestamptz as signed_at, null::timestamptz as submitted_at, false as has_cleared
+             null::timestamptz as signed_at, null::timestamptz as submitted_at, false as has_cleared, null as node, null as node_name
         from documents d left join contacts c on c.id = d.contact_id left join locations l on l.id = d.location_id
        where ${where} order by d.doc_date desc, d.id desc limit ${size} offset ${offset}`);
     const [t] = await db.execute<{ n: number }>(sql`select count(*)::int as n from documents d left join contacts c on c.id = d.contact_id where ${where}`);
     return { rows: [...rows], total: t?.n ?? 0, page, pageSize: size };
   }
   const where = sql`z.business_id = ${businessId} and ${statusSql(f.status)} ${common}
-    ${f.unit ? sql`and z.unit_id = ${f.unit}` : sql``} ${f.kind ? sql`and z.kind = ${f.kind}` : sql``}`;
+    ${f.unit ? sql`and z.unit_id = ${f.unit}` : sql``} ${f.kind ? sql`and z.kind = ${f.kind}` : sql``}
+    ${f.node === "here" ? sql`and z.node is null` : f.node ? sql`and z.node = ${f.node}` : sql``}`;
   const from = sql`from zatca_documents z join documents d on d.id = z.document_id left join contacts c on c.id = d.contact_id left join locations l on l.id = d.location_id join zatca_units u on u.id = z.unit_id`;
   const rows = await db.execute<BillRow>(sql`
     select (case when d.type = 'sale_return' then coalesce(d.parent_id, d.id) else d.id end)::int as sale_id, case when d.type = 'advance' then '/print/doc/advance/' || d.id else '/sales/' || (case when d.type = 'sale_return' then coalesce(d.parent_id, d.id) else d.id end) end as bill_href, z.document_id::int, d.doc_no, d.doc_date, case when c.is_default then null else c.display_name end as customer, l.name as shop, u.common_name as unit, z.icv::int,
            z.kind, z.doc_type, d.grand_total::text, d.tax_amount::text, z.status, z.attempts, z.http, z.errors, z.warnings, z.created_at as signed_at, z.submitted_at,
-           (z.cleared_xml is not null) as has_cleared
+           (z.cleared_xml is not null) as has_cleared, u.node, u.node_name
       ${from} where ${where} order by z.created_at desc, z.document_id desc limit ${size} offset ${offset}`);
   const [t] = await db.execute<{ n: number }>(sql`select count(*)::int as n ${from} where ${where}`);
   return { rows: [...rows], total: t?.n ?? 0, page, pageSize: size };
@@ -250,7 +259,7 @@ export async function zatcaBillDetail(businessId: number, documentId: number) {
     documentId: s.zatcaDocuments.documentId, kind: s.zatcaDocuments.kind, docType: s.zatcaDocuments.docType, uuid: s.zatcaDocuments.uuid, icv: s.zatcaDocuments.icv,
     pih: s.zatcaDocuments.pih, hash: s.zatcaDocuments.hash, status: s.zatcaDocuments.status, attempts: s.zatcaDocuments.attempts, http: s.zatcaDocuments.http,
     errors: s.zatcaDocuments.errors, warnings: s.zatcaDocuments.warnings, submittedAt: s.zatcaDocuments.submittedAt, createdAt: s.zatcaDocuments.createdAt,
-    hasCleared: sql<boolean>`${s.zatcaDocuments.clearedXml} is not null`, unit: s.zatcaUnits.commonName, env: s.zatcaUnits.env, docNo: s.documents.docNo, docTypeRaw: s.documents.type, parentId: s.documents.parentId, contactId: s.documents.contactId,
+    hasCleared: sql<boolean>`${s.zatcaDocuments.clearedXml} is not null`, unit: s.zatcaUnits.commonName, env: s.zatcaUnits.env, node: s.zatcaUnits.node, nodeName: s.zatcaUnits.nodeName, docNo: s.documents.docNo, docTypeRaw: s.documents.type, parentId: s.documents.parentId, contactId: s.documents.contactId,
   }).from(s.zatcaDocuments).innerJoin(s.zatcaUnits, eq(s.zatcaUnits.id, s.zatcaDocuments.unitId)).innerJoin(s.documents, eq(s.documents.id, s.zatcaDocuments.documentId))
     .where(and(eq(s.zatcaDocuments.documentId, documentId), eq(s.zatcaDocuments.businessId, businessId)));
   if (!z) throw new AppError("This bill is not signed for ZATCA");
@@ -279,8 +288,10 @@ export async function zatcaBillDetail(businessId: number, documentId: number) {
  */
 export async function zatcaChainCheck(businessId: number, unitId: number) {
   const db = await getDb();
-  const [u] = await db.select({ id: s.zatcaUnits.id, icv: s.zatcaUnits.icv, lastHash: s.zatcaUnits.lastHash, name: s.zatcaUnits.commonName }).from(s.zatcaUnits).where(and(eq(s.zatcaUnits.id, unitId), eq(s.zatcaUnits.businessId, businessId)));
+  const [u] = await db.select({ id: s.zatcaUnits.id, icv: s.zatcaUnits.icv, lastHash: s.zatcaUnits.lastHash, name: s.zatcaUnits.commonName, node: s.zatcaUnits.node, nodeName: s.zatcaUnits.nodeName }).from(s.zatcaUnits).where(and(eq(s.zatcaUnits.id, unitId), eq(s.zatcaUnits.businessId, businessId)));
   if (!u) throw new AppError("Device not found");
+  // a PC's device (docs/36 §9) is checked on the copy that PC has sent so far — bills it hasn't sent yet show as gaps
+  if (u.node) u.name = `${u.name} on ${pcLabel(u.node, u.nodeName)} — as sent up so far`;
   // a bill signed again (docs/36 C1) left its rejected version in the chain: zatca_versions is read with the live bills
   const rows = await db.execute<{ icv: number; pih: string; hash: string; doc_no: string | null }>(sql`
     select x.icv::int, x.pih, x.hash, d.doc_no from (

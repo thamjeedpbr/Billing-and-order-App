@@ -6,6 +6,7 @@ import { apply, collect, logPosition, snapshot, SNAP_START, type Change, type Cu
 import { deviceForSync } from "./licensing";
 import { notifySync, syncLive } from "@/lib/sync/notify";
 import { isBehind, PEER_DAYS, prunedUpTo } from "@/lib/sync/prune";
+import { readMeta } from "@/lib/sync/meta";
 
 /**
  * The website's side of cloud sync (docs/18 §B3b), called by a PC with its device token (/api/sync/pull, /push):
@@ -23,11 +24,17 @@ async function businessSql(businessId: number) {
   return withBusiness(businessId, async () => (await getDb()).$client);
 }
 
-export type PullRequest = { snap?: SnapPos; cursor?: Cursor };
+export type PullRequest = { snap?: SnapPos; cursor?: Cursor; refresh?: "businesses" };
 export async function syncPull(token: string, req: PullRequest) {
   const { device } = await deviceForSync(token);
   const sql = await businessSql(device.businessId);
   const bid = device.businessId;
+  // the business row alone, as it is now: a PC downloaded before a field travelled (country_id) takes it again
+  if (req.refresh === "businesses") {
+    const meta = await readMeta(sql);
+    const page = await snapshot(sql, bid, SNAP_START, 10, { ...meta, order: ["businesses"] });
+    return { node: device.nodeCode!, business: bid, changes: page.changes, refresh: "businesses" };
+  }
   if (req.snap) {
     // the log position is taken before the first page: whatever changes during the copy comes in the changes after it
     const start = req.snap.i === 0 && req.snap.after === SNAP_START.after ? await logPosition(sql) : undefined;

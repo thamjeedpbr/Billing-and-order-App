@@ -9,6 +9,8 @@ export const dynamic = "force-dynamic";
 const body = z.object({
   snap: z.object({ i: z.number().int().min(0), after: z.string().uuid() }).optional(),
   cursor: z.object({ x: z.string().regex(/^\d{1,20}$/), s: z.string().regex(/^\d{1,19}$/) }).optional(),
+  // the business row again (a PC downloaded before its country travelled — lib/sync/client.ts REFRESH)
+  refresh: z.literal("businesses").optional(),
   // the end of a run: what the PC still has to send, and whether it is the shop PC (docs/18 §0 "Changing setup")
   report: z.object({ pending: z.boolean(), hub: z.boolean() }).optional(),
 });
@@ -19,6 +21,6 @@ export async function POST(req: Request) {
   const b = body.safeParse(await req.json().catch(() => null));
   if (!b.success) return Response.json({ ok: false, error: "Bad request" }, { status: 400 });
   const report = b.data.report;
-  if (report && !b.data.snap && !b.data.cursor) return json(() => recordSyncReport(token, report));
+  if (report && !b.data.snap && !b.data.cursor && !b.data.refresh) return json(() => recordSyncReport(token, report));
   return json(() => syncPull(token, b.data));
 }

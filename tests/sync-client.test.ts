@@ -50,7 +50,8 @@ run("PC sync runs", () => {
         await seedPermissionRegistry(drizzle(x, { schema: s, casing: "snake_case" }) as never);
       }
       // the business on the website, with a product in stock
-      const [biz] = await db.insert(s.businesses).values({ name: "Cloud Shop" }).returning();
+      const [ae] = await web<{ id: number }[]>`select id::int as id from countries where code = 'AE'`;
+      const [biz] = await db.insert(s.businesses).values({ name: "Cloud Shop", countryId: ae!.id, currencyCode: "AED", timeZone: "Asia/Dubai" }).returning();
       await provisionBusiness(db as never, biz!.id);
       const [loc] = await db.insert(s.locations).values({ businessId: biz!.id, name: "Counter" }).returning();
       const [owner] = await db.insert(s.users).values({ authUserId: crypto.randomUUID(), businessId: biz!.id, username: "owner", firstName: "O" }).returning();
@@ -111,6 +112,18 @@ run("PC sync runs", () => {
       r = await until(() => runSync(pc, opts), (x) => x.pulled > 0 || !x.ok);
       expect(r).toMatchObject({ ok: true, pulled: 1, pushed: 0 });
       expect((await pc`select name from products where id = ${pv!.product_id}`)[0]!.name).toBe("Rice 1 kg bag");
+
+      // 3b. the business's country reaches the PC; a PC downloaded before it travelled (no country, no refresh recorded)
+      // takes the business row once more on its next run — and only once
+      const country = async () => (await pc<{ c: number | null }[]>`select country_id::int as c from businesses`)[0]!.c;
+      expect(await country()).toBe(ae!.id);
+      await pc.begin(async (tx) => { await tx`select set_config('app.sync_origin', 'W', true)`; await tx`update businesses set country_id = null`; });
+      await pc`update sync_meta set value = (value::jsonb - 'refreshed')::text where key = 'sync.state'`;
+      r = await runSync(pc, opts);
+      expect(r).toMatchObject({ ok: true, pushed: 0 });
+      expect(await country()).toBe(ae!.id);
+      expect(JSON.parse((await pc<{ v: string }[]>`select value as v from sync_meta where key = 'sync.state'`)[0]!.v).refreshed).toBe(1);
+      expect((await runSync(pc, opts)).pulled).toBe(0);
 
       // 4. a PC that already has its own business is not mixed in
       await pc2`insert into businesses (name) values ('Offline Shop')`;

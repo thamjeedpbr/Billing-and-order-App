@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, or, sql, type SQL } from "drizzle-orm";
 import Decimal from "decimal.js";
 import * as s from "@/lib/db/schema";
 import { getDb } from "@/lib/db/client";
@@ -15,6 +15,7 @@ import { buildCsr, keyFromHex, keyToHex, newPrivateKey, readCertificate, type Eg
 import { CLEARANCE_OFF, clearInvoice, complianceCheck, complianceCsid, productionCsid, renewProductionCsid, reportInvoice, type Csid, type FatooraResult } from "@/lib/zatca/api";
 import { logEvent } from "@/lib/db/log";
 import { PREFLIGHT_PREFIX } from "@/lib/zatca/preflight-text";
+import { ZatcaRateLimited } from "@/lib/zatca/pace";
 import { scheduleOfKind, sendAt, sendScheduleOf } from "@/lib/einv/send-schedule";
 import type { Tx } from "./stock";
 
@@ -33,6 +34,12 @@ import type { Tx } from "./stock";
  *     national address (`locations.zatca_address`) goes on its CSR and invoices; an empty one falls back to the business's.
  */
 export const ZATCA_JOB = "zatca_submit";
+
+/**
+ * A document this database made: origin_node is this node, the unlicensed placeholder "L", or empty (made before sync
+ * existed). Only those are signed here — a bill synced in from another PC was signed on that PC (docs/36 §9).
+ */
+export const OWN_NODE_SQL = (col: SQL) => sql<boolean>`(coalesce(${col}, sync_node(), 'W') in (coalesce(sync_node(), 'W'), 'L'))`;
 
 export type ZatcaSettings = {
   phase2: boolean;
@@ -370,7 +377,7 @@ export function zatcaPhase2On(b: { countryId?: number | null; settings?: unknown
  */
 export async function unitForShop(tx: Tx, businessId: number, locationId: number | null) {
   const [unit] = await tx.select().from(s.zatcaUnits)
-    .where(and(eq(s.zatcaUnits.businessId, businessId), eq(s.zatcaUnits.status, "active"),
+    .where(and(eq(s.zatcaUnits.businessId, businessId), eq(s.zatcaUnits.status, "active"), isNull(s.zatcaUnits.node),
       locationId == null ? isNull(s.zatcaUnits.locationId) : or(eq(s.zatcaUnits.locationId, locationId), isNull(s.zatcaUnits.locationId))))
     .orderBy(sql`${s.zatcaUnits.locationId} is null`, desc(s.zatcaUnits.id)).limit(1).for("update");
   return unit ?? null;
@@ -388,7 +395,9 @@ async function zatcaSendAt(tx: Tx, businessId: number, kind: "standard" | "simpl
  * Settings › ZATCA shows it — the bill can be signed later with "Sign missing bills".
  */
 export async function zatcaSignTx(tx: Tx, businessId: number, documentId: number, userId?: number): Promise<{ qr: string } | null> {
-  const [doc] = await tx.select({ locationId: s.documents.locationId }).from(s.documents).where(and(eq(s.documents.id, documentId), eq(s.documents.businessId, businessId)));
+  const [doc] = await tx.select({ locationId: s.documents.locationId, own: OWN_NODE_SQL(sql.raw(`"documents"."origin_node"`)) }).from(s.documents).where(and(eq(s.documents.id, documentId), eq(s.documents.businessId, businessId)));
+  // a bill made on another PC (or on the website, seen from a PC) is signed where it was made — never twice (docs/36 §9)
+  if (doc && !doc.own) return null;
   const unit = await unitForShop(tx, businessId, doc?.locationId ?? null);
   if (!unit || !unit.certificate) return null;
   const [done] = await tx.select({ qr: s.zatcaDocuments.qr }).from(s.zatcaDocuments).where(eq(s.zatcaDocuments.documentId, documentId));
@@ -458,7 +467,8 @@ export async function zatcaSubmitJob(job: JobRow): Promise<{ done: true; result?
   const documentId = Number((job.payload as { documentId?: number } | null)?.documentId);
   const attempts = Number(raw.attempts ?? 1), max = Number(raw.maxAttempts ?? raw.max_attempts ?? 10);
   const r = await zatcaSubmitOne(documentId);
-  if (r.retry && attempts < max) throw new Error(r.message);
+  // 429: too many calls at once — the runner also holds back the rest of its ZATCA jobs this run (zatca/pace.ts)
+  if (r.retry && attempts < max) throw (r.result as { http?: number }).http === 429 ? new ZatcaRateLimited(r.message) : new Error(r.message);
   return { done: true, result: r.result };
 }
 
@@ -491,6 +501,8 @@ export async function zatcaSubmitOne(documentId: number, businessId?: number): P
   await db.update(s.zatcaDocuments).set({
     status, attempts: z.attempts + 1, http: r.http, warnings: r.warnings, errors: r.errors, submittedAt: new Date(), updatedAt: new Date(),
     ...(clearedXml ? { clearedXml } : {}), ...(clearedQr ? { qr: clearedQr } : {}),
+    // a PC's bill sent from the website: the answer goes back to that PC on its next sync (services/zatca-remote.ts)
+    ...(z.node ? { cloudChangedAt: new Date() } : {}),
   }).where(eq(s.zatcaDocuments.documentId, documentId));
   await recordAttempt(db, z, mode, r, status);
   return { retry: !accepted && r.retry, message: `ZATCA ${r.http || "unreachable"}: ${r.errors.join("; ") || r.status}`, result: { status, http: r.http } };
@@ -511,6 +523,7 @@ export async function zatcaResign(businessId: number, documentId: number, userId
     const tx = t as unknown as Tx;
     const [z] = await tx.select().from(s.zatcaDocuments).where(and(eq(s.zatcaDocuments.documentId, documentId), eq(s.zatcaDocuments.businessId, businessId))).for("update");
     if (!z) throw new AppError("This bill isn't signed for ZATCA — use \"Sign unsigned bills\".");
+    if (z.node) throw new AppError(`This bill was signed on PC ${z.node} — fix it and sign it again on that PC.`);
     if (z.status !== "rejected") throw new AppError("Only a bill ZATCA rejected is signed again.");
     await assertZatcaReady(tx, businessId, documentId);
     await tx.insert(s.zatcaVersions).values({ businessId, documentId, unitId: z.unitId, kind: z.kind, docType: z.docType, uuid: z.uuid, icv: z.icv, pih: z.pih, hash: z.hash, xml: z.xml, status: z.status, http: z.http, errors: z.errors, warnings: z.warnings, signedAt: z.createdAt });
@@ -532,9 +545,9 @@ export async function zatcaResign(businessId: number, documentId: number, userId
  */
 export const TEST_SIGNED_SQL = (businessId: number) => sql`
   z.business_id = ${businessId}
-  and exists (select 1 from zatca_units tu where tu.id = z.unit_id and tu.env <> 'production')
+  and exists (select 1 from zatca_units tu where tu.id = z.unit_id and tu.env <> 'production' and tu.node is null)
   and (select u.env from zatca_units u
-        where u.business_id = ${businessId} and u.status = 'active' and u.certificate is not null
+        where u.business_id = ${businessId} and u.status = 'active' and u.certificate is not null and u.node is null
           and (u.location_id = d.location_id or u.location_id is null)
         order by (u.location_id is null), u.id desc limit 1) = 'production'`;
 
@@ -544,7 +557,7 @@ export async function zatcaTestSigned(businessId: number) {
   const [r] = await db.execute<{ total: number; ready: number }>(sql`
     select count(*)::int as total, count(*) filter (where ${TEST_SIGNED_SQL(businessId)})::int as ready
       from zatca_documents z join documents d on d.id = z.document_id
-     where z.business_id = ${businessId} and exists (select 1 from zatca_units tu where tu.id = z.unit_id and tu.env <> 'production')`);
+     where z.business_id = ${businessId} and exists (select 1 from zatca_units tu where tu.id = z.unit_id and tu.env <> 'production' and tu.node is null)`);
   return { total: r?.total ?? 0, ready: r?.ready ?? 0 };
 }
 
@@ -594,7 +607,8 @@ export const MISSING_SQL = (businessId: number) => sql`
   -- synced), so here they would always look unsigned and "Sign missing bills" would sign them a second time
   and coalesce(d.origin_node, 'W') in (coalesce(sync_node(), 'W'), 'L')
   and coalesce(d.meta->>'moneyOnly', '') <> 'true'  -- old money-only notes (no bill, no VAT) are not tax documents
-  and d.created_at >= coalesce((select min(u.created_at) from zatca_units u where u.business_id = ${businessId} and u.status = 'active'
+  and ${OWN_NODE_SQL(sql`d.origin_node`)}  -- another PC's bill is signed there (docs/36 §9), never here
+  and d.created_at >= coalesce((select min(u.created_at) from zatca_units u where u.business_id = ${businessId} and u.status = 'active' and u.node is null
                                    and (u.location_id is null or u.location_id = d.location_id)), 'infinity'::timestamptz)
   and not exists (select 1 from zatca_documents z where z.document_id = d.id)`;
 
@@ -604,10 +618,13 @@ export const CERT_WARN_DAYS = 30;
 /** The units in use (one per shop that has its own, plus the business-wide one), the shops, and the latest bills — Settings › ZATCA. */
 export async function zatcaOverview(businessId: number) {
   const db = await getDb();
-  const units = await db.select({ id: s.zatcaUnits.id, locationId: s.zatcaUnits.locationId, shop: s.locations.name, env: s.zatcaUnits.env, status: s.zatcaUnits.status, commonName: s.zatcaUnits.commonName, serialNumber: s.zatcaUnits.serialNumber, orgUnit: s.zatcaUnits.orgUnit, icv: s.zatcaUnits.icv, certExpiresAt: s.zatcaUnits.certExpiresAt, lastError: s.zatcaUnits.lastError, updatedAt: s.zatcaUnits.updatedAt, seller: s.zatcaUnits.seller })
+  const all = await db.select({ id: s.zatcaUnits.id, locationId: s.zatcaUnits.locationId, shop: s.locations.name, env: s.zatcaUnits.env, status: s.zatcaUnits.status, commonName: s.zatcaUnits.commonName, serialNumber: s.zatcaUnits.serialNumber, orgUnit: s.zatcaUnits.orgUnit, icv: s.zatcaUnits.icv, certExpiresAt: s.zatcaUnits.certExpiresAt, lastError: s.zatcaUnits.lastError, updatedAt: s.zatcaUnits.updatedAt, node: s.zatcaUnits.node, nodeName: s.zatcaUnits.nodeName, seller: s.zatcaUnits.seller })
     .from(s.zatcaUnits).leftJoin(s.locations, eq(s.locations.id, s.zatcaUnits.locationId))
     .where(and(eq(s.zatcaUnits.businessId, businessId), sql`${s.zatcaUnits.status} <> 'retired'`))
-    .orderBy(sql`${s.zatcaUnits.locationId} is not null`, s.locations.name, desc(s.zatcaUnits.id));
+    .orderBy(sql`${s.zatcaUnits.node} is not null`, s.zatcaUnits.node, sql`${s.zatcaUnits.locationId} is not null`, s.locations.name, desc(s.zatcaUnits.id));
+  // the units that sign here (set up / renew on this screen), and — on the website — the PCs' units, shown read-only
+  const units = all.filter((u) => !u.node);
+  const pcUnits = all.filter((u) => !!u.node);
   const shops = await db.select({ id: s.locations.id, name: s.locations.name, code: s.locations.code, zatcaAddress: s.locations.zatcaAddress }).from(s.locations)
     .where(and(eq(s.locations.businessId, businessId), isNull(s.locations.deletedAt), eq(s.locations.isActive, true), eq(s.locations.isRentalFleet, false))).orderBy(s.locations.name);
   const counts = await db.execute<{ status: string; n: number }>(sql`select status, count(*)::int as n from zatca_documents where business_id = ${businessId} group by 1`);
@@ -616,7 +633,8 @@ export async function zatcaOverview(businessId: number) {
       from zatca_documents z join documents d on d.id = z.document_id left join locations l on l.id = d.location_id join zatca_units u on u.id = z.unit_id
      where z.business_id = ${businessId} order by (z.status in ('rejected', 'error', 'pending')) desc, z.created_at desc limit 30`);
   const [missing] = await db.execute<{ n: number }>(sql`select count(*)::int as n from documents d where ${MISSING_SQL(businessId)}`);
-  return { units: units.map((u) => ({ ...u, seller: unitSellerOf(u.seller) })), shops: shops.map((l) => ({ id: l.id, name: l.name, code: l.code, address: shopAddress(l.zatcaAddress) })), counts: Object.fromEntries(counts.map((c) => [c.status, c.n])), recent, missing: missing?.n ?? 0 };
+  const withSeller = (list: typeof all) => list.map((u) => ({ ...u, seller: unitSellerOf(u.seller) }));
+  return { units: withSeller(units), pcUnits: withSeller(pcUnits), shops: shops.map((l) => ({ id: l.id, name: l.name, code: l.code, address: shopAddress(l.zatcaAddress) })), counts: Object.fromEntries(counts.map((c) => [c.status, c.n])), recent, missing: missing?.n ?? 0 };
 }
 
 /** Units whose certificate runs out within CERT_WARN_DAYS (or already has): Settings › ZATCA warns (the dashboard reads zatcaAlerts). */
@@ -640,7 +658,7 @@ export async function zatcaSignMissing(businessId: number, userId: number) {
 /** Queue every pending / failed submission again. */
 export async function zatcaRetry(businessId: number) {
   const db = await getDb();
-  const rows = await db.execute<{ document_id: number }>(sql`select document_id::int from zatca_documents where business_id = ${businessId} and status in ('pending', 'error', 'rejected')`);
+  const rows = await db.execute<{ document_id: number }>(sql`select document_id::int from zatca_documents where business_id = ${businessId} and (status in ('pending', 'error') or (status = 'rejected' and node is null))`);
   for (const r of rows) {
     await db.execute(sql`delete from jobs where idempotency_key = ${`zatca:${r.document_id}`} and status in ('done', 'failed')`);
     await db.insert(s.jobs).values({ kind: ZATCA_JOB, class: "light", payload: { documentId: r.document_id }, businessId, priority: 2, maxAttempts: 10, idempotencyKey: `zatca:${r.document_id}` }).onConflictDoNothing();
@@ -735,6 +753,7 @@ export async function zatcaOnboard(businessId: number, userId: number, input: On
 export async function zatcaRenew(businessId: number, userId: number, input: { unitId: number; otp: string }) {
   const db = await getDb();
   const [u] = await db.select().from(s.zatcaUnits).where(and(eq(s.zatcaUnits.id, input.unitId), eq(s.zatcaUnits.businessId, businessId), eq(s.zatcaUnits.status, "active")));
+  if (u?.node) throw new AppError(`This device is on PC ${u.nodeName ? `${u.nodeName} (${u.node})` : u.node} — renew its certificate on that PC.`);
   if (!u || !u.productionToken || !u.productionSecret) throw new AppError("Device not found, or not set up yet — set it up instead");
   const [b] = await db.select({ name: s.businesses.name, taxNumber1: s.businesses.taxNumber1, settings: s.businesses.settings }).from(s.businesses).where(eq(s.businesses.id, businessId));
   const z = zatcaSettings(b!.settings);
@@ -768,7 +787,7 @@ export async function zatcaRenew(businessId: number, userId: number, input: { un
 /** Retire the units of one shop (or the business-wide ones: null) — never another shop's. */
 export async function retireUnitsTx(tx: Tx, businessId: number, locationId: number | null) {
   await tx.update(s.zatcaUnits).set({ status: "retired", updatedAt: new Date() })
-    .where(and(eq(s.zatcaUnits.businessId, businessId), sql`${s.zatcaUnits.status} <> 'retired'`, locationId == null ? isNull(s.zatcaUnits.locationId) : eq(s.zatcaUnits.locationId, locationId)));
+    .where(and(eq(s.zatcaUnits.businessId, businessId), sql`${s.zatcaUnits.status} <> 'retired'`, isNull(s.zatcaUnits.node), locationId == null ? isNull(s.zatcaUnits.locationId) : eq(s.zatcaUnits.locationId, locationId)));
 }
 
 /** Save one shop's national address for ZATCA (empty = use the business's). */

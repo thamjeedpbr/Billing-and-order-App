@@ -1,9 +1,9 @@
 "use client";
-import { useEffect } from "react";
 import type { LabelEl } from "@/lib/labels";
 import type { LabelUse } from "@/lib/label-kinds";
 import { printPage } from "@/lib/desktop";
 import { printUseLabelsAction } from "@/app/(app)/products/labels/actions";
+import { PreviewSwitch, useAutoPrint, usePrintWait } from "./auto-print";
 import { LabelPrinterBox, type LabelPrinterOption, type LabelSend } from "./LabelPrinterBox";
 
 /**
@@ -17,7 +17,9 @@ export function UseLabelTools({ use, id, qty, one, t, templates, current, keep, 
   templates: Array<{ id: number; name: string; media: string }>; current: number | null; keep: Record<string, string | null>;
   printers: LabelPrinterOption[]; els: LabelEl[]; warnings: string[]; autoPrint: boolean; copies: boolean;
 }) {
-  useEffect(() => { if (!autoPrint) return; const h = setTimeout(() => printPage(), 400); return () => clearTimeout(h); }, [autoPrint]);
+  // prints once loaded, unless "Show print preview" is on (then Print below)
+  useAutoPrint(autoPrint, () => void printPage(), 400);
+  const { wait, choosable } = usePrintWait();
   const href = (over: Record<string, string | null>) => { const u = new URLSearchParams(); for (const [k, v] of Object.entries({ ...keep, ...over })) if (v) u.set(k, v); const s = u.toString(); return s ? `?${s}` : "?"; };
   const send: LabelSend = ({ printerId, glyphs, download }) => printUseLabelsAction({ use, id, qty, one, t, printerId, glyphs, download });
   const blocked = templates.find((x) => x.id === current)?.media === "roll" ? null : "A label printer needs a roll template — pick one above.";
@@ -38,9 +40,10 @@ export function UseLabelTools({ use, id, qty, one, t, templates, current, keep, 
       )}
       {warnings.length > 0 && <ul className="rounded border border-amber-300 bg-amber-50 px-3 py-1.5 text-amber-900">{warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
       <div className="flex justify-center gap-2">
-        <button type="button" onClick={() => printPage()} className="rounded border border-line bg-white px-3 py-1">Print</button>
+        <button type="button" autoFocus={wait === "window"} onClick={() => printPage()} className={wait === "window" ? "rounded bg-[#2563eb] px-4 py-1 font-semibold text-white" : "rounded border border-line bg-white px-3 py-1"}>Print</button>
         <button type="button" onClick={() => window.close()} className="rounded border border-line bg-white px-3 py-1">Close</button>
       </div>
+      {choosable && autoPrint && <PreviewSwitch />}
       {printers.length > 0 && <div className="bg-white"><LabelPrinterBox printers={printers} blocked={blocked} texts={() => els} send={send} /></div>}
     </div>
   );

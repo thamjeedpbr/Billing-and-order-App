@@ -36,6 +36,13 @@ export const KEY_TABLES: Record<string, string> = { contact: "contacts", account
 /** Columns that stay on their node: a PC's own copy of a password hash (set at its first online sign-in). */
 export const LOCAL_COLUMNS: Record<string, string[]> = { users: ["password_hash"] };
 
+/**
+ * Reference tables that stay on each node but hold the same rows with the same ids everywhere (filled by migration):
+ * a column pointing at one travels as its plain id. Without this a business's country_id was dropped on the way to a
+ * PC (countries is local), and the PC showed the business as Indian.
+ */
+export const SAME_ID_TABLES = new Set(["countries"]);
+
 /** Facts that are never changed once written (the stock ledger): received copies are inserted, never updated. */
 export const APPEND_ONLY = new Set(["stock_movements"]);
 
@@ -67,7 +74,7 @@ export async function readMeta(sql: Q): Promise<SyncMeta> {
   }
   for (const m of tables.values()) {
     const refs = new Map<string, string>();
-    for (const f of fks) if (f.t === m.name) refs.set(f.c, f.ref);
+    for (const f of fks) if (f.t === m.name && !SAME_ID_TABLES.has(f.ref)) refs.set(f.c, f.ref);
     for (const [c, ref] of Object.entries(EXTRA_REFS[m.name] ?? {})) if (m.columns.includes(c)) refs.set(c, ref);
     if (m.columns.includes("business_id")) refs.set("business_id", "businesses");
     m.refs = [...refs].map(([col, table]) => ({ col, table, local: LOCAL.has(table) || !tables.has(table) }));

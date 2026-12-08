@@ -1,5 +1,5 @@
 "use client";
-import { zatcaDocLabel } from "@/lib/zatca/labels";
+import { pcLabel, zatcaDocLabel } from "@/lib/zatca/labels";
 import { useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -13,7 +13,7 @@ import { DUE_SOON_HOURS, hoursLeft, leftWords } from "@/lib/zatca/deadline";
 import { zatcaResignAction, zatcaSendNowAction, zatcaSignMissingAction } from "./actions";
 
 export type BillRowView = {
-  sale_id: number; bill_href: string; document_id: number; doc_no: string | null; doc_date: string; customer: string | null; shop: string | null; unit: string | null; icv: number | null;
+  sale_id: number; bill_href: string; document_id: number; doc_no: string | null; doc_date: string; customer: string | null; shop: string | null; unit: string | null; icv: number | null; node: string | null; node_name: string | null;
   kind: string | null; doc_type: string; grand_total: string; tax_amount: string; status: string; attempts: number; http: number | null;
   errors: string[] | null; warnings: string[] | null; signed_at: string | null; submitted_at: string | null; has_cleared: boolean;
 };
@@ -50,7 +50,7 @@ export function ZatcaBills({ initial, loadMore, empty, sym, detailHref }: { sym:
     { key: "date", label: "Date", mobile: "sub", render: (r) => <span className="whitespace-nowrap text-[12.5px]">{fmtDateTime(r.doc_date, tz)}</span> },
     { key: "bill", label: "Bill", mobile: "title", render: (r) => <Link href={href(r)} scroll={false} className="whitespace-nowrap font-medium text-brand hover:underline">{r.doc_no ?? r.document_id}</Link> },
     { key: "customer", label: "Customer", mobile: "sub", render: (r) => r.customer ?? <span className="text-ink-soft">Walk-in</span> },
-    { key: "where", label: "Shop · device · counter", render: (r) => <span className="text-[12px]">{[r.shop, r.unit, r.icv != null ? `#${r.icv}` : null].filter(Boolean).join(" · ") || "—"}</span> },
+    { key: "where", label: "Shop · device · counter", render: (r) => <span className="text-[12px]">{[r.shop, r.unit, r.icv != null ? `#${r.icv}` : null].filter(Boolean).join(" · ") || "—"}{r.node && <span className="block font-semibold text-brand">{pcLabel(r.node, r.node_name)}</span>}</span> },
     { key: "kind", label: "Kind", render: (r) => <span className="text-[12px]">{r.kind ? (r.kind === "standard" ? "B2B" : "B2C") : ""} {zatcaDocLabel(r.doc_type)}</span> },
     { key: "amount", label: "Amount", mobile: "value", align: "right", render: (r) => <span className="tabular-nums">{money(r.grand_total, sym)}</span> },
     { key: "vat", label: "VAT", align: "right", render: (r) => <span className="tabular-nums">{money(r.tax_amount, sym)}</span> },
@@ -59,7 +59,7 @@ export function ZatcaBills({ initial, loadMore, empty, sym, detailHref }: { sym:
     { key: "act", label: "", mobile: "actions", render: (r) => r.status === "not_signed" ? null : (
       <MoreMenu items={[
         ...(WAITING.includes(r.status) ? [{ label: "Send now", icon: "upload", onClick: () => send.run(r.document_id) }] : []),
-        ...(r.status === "rejected" ? [{ label: "Fix and sign again", icon: "upload", onClick: () => resign.run(r.document_id) }] : []),
+        ...(r.status === "rejected" && !r.node ? [{ label: "Fix and sign again", icon: "upload", onClick: () => resign.run(r.document_id) }] : []),
         { label: "Details", icon: "eye", href: href(r) },
         { label: "Open the bill", icon: "invoice", href: r.bill_href },
         { label: "XML sent to ZATCA", icon: "download", href: `/api/zatca/${r.document_id}?v=own` },

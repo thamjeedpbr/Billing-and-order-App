@@ -32,7 +32,7 @@ export function SimpleMore({
   onMoney: (s: MoneySheet) => void;
   screens: Screen[];
   prefs: DevicePrefs;
-  pref: (name: "lang" | "textSize" | "sound" | "speak" | "print" | "practice", value: string) => void;
+  pref: (name: "lang" | "textSize" | "sound" | "speak" | "print" | "preview" | "practice", value: string) => void;
   practice: boolean;
   uiLocked: boolean;
   onClassic: () => void;
@@ -158,6 +158,12 @@ export function SimpleMore({
                 <div className={`${row} active:bg-white`}>
                   <span className="min-w-0 flex-1"><span className="block text-[16px] font-semibold">{t("Print the receipt")}</span><span className="block text-[13.5px] text-ink-soft">{t("After each bill the receipt prints by itself")}</span></span>
                   {toggle(prefs.print, () => pref("print", prefs.print ? "0" : "1"), t("Print the receipt"))}
+                </div>
+              )}
+              {canAutoPrint && prefs.print && (
+                <div className={`${row} active:bg-white`}>
+                  <span className="min-w-0 flex-1"><span className="block text-[16px] font-semibold">{t("Show print preview")}</span><span className="block text-[13.5px] text-ink-soft">{t("See the receipt first, then tap Print. Off: it prints straight away")}</span></span>
+                  {toggle(prefs.preview, () => pref("preview", prefs.preview ? "0" : "1"), t("Show print preview"))}
                 </div>
               )}
               <div className={`${row} active:bg-white`}>

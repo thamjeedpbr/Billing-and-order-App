@@ -1,6 +1,7 @@
 "use client";
-import { createContext, useContext, useEffect } from "react";
+import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { isDesktopApp, printPage } from "@/lib/desktop";
+import { setPrintPreviewPref } from "@/lib/print/preview-pref";
 /**
  * `kind`: an 80 mm receipt or the A4 invoice — the desktop app sends each to its own printer.
  * `autoClose` (`?auto=1`, the counter printing after a bill): in the desktop app the window closes itself once the
@@ -10,13 +11,68 @@ import { isDesktopApp, printPage } from "@/lib/desktop";
 const InPreview = createContext(false);
 export const PrintPreview = ({ children }: { children: React.ReactNode }) => <InPreview.Provider value>{children}</InPreview.Provider>;
 
+/** "Show print preview" for print pages (lib/print/preview-pref.ts), resolved by the (print) layout. */
+const PreviewDefault = createContext(false);
+export const PrintPreviewDefault = ({ on, children }: { on: boolean; children: React.ReactNode }) => <PreviewDefault.Provider value={on}>{children}</PreviewDefault.Provider>;
+
+/**
+ * How this page was opened:
+ *  - `?preview=1` (the POS's "Show print preview"): wait — in a frame on the counter the panel around it has the buttons;
+ *  - `?preview=0`, `?auto=1` (the counter after a bill) or a hidden frame: print now, the general setting does not apply;
+ *  - else a print page opened from a Print button: the general setting decides.
+ */
+type Opened = "ssr" | "frame-wait" | "window-wait" | "now" | "button";
+const noSubscribe = () => () => {};
+const opened = (): Opened => {
+  const q = new URLSearchParams(window.location.search);
+  const framed = window.parent !== window;
+  if (q.get("preview") === "1") return framed ? "frame-wait" : "window-wait";
+  if (q.get("preview") === "0" || q.get("auto") === "1" || framed) return "now";
+  return "button";
+};
+
+/** For every self-printing page: `ready` once on the client; `wait` = show the page and print on a tap. */
+export function usePrintWait(): { ready: boolean; wait: null | "window" | "frame"; /** opened from a Print button, so the device switch applies */ choosable: boolean } {
+  const o = useSyncExternalStore(noSubscribe, opened, () => "ssr" as const);
+  const general = useContext(PreviewDefault);
+  const wait = o === "frame-wait" ? "frame" : o === "window-wait" || (o === "button" && general) ? "window" : null;
+  return { ready: o !== "ssr", wait, choosable: o === "button" };
+}
+
+/** "Show preview first on this device" — kept for this device; takes effect on the next print. */
+export function PreviewSwitch({ className = "" }: { className?: string }) {
+  const [on, setOn] = useState(useContext(PreviewDefault));
+  return (
+    <label className={`no-print flex cursor-pointer items-center justify-center gap-1.5 text-[12px] text-ink-soft ${className}`} title="On: each print shows the page first and prints on a tap on Print. Off: it prints straight away.">
+      <input type="checkbox" checked={on} onChange={(e) => { setOn(e.target.checked); setPrintPreviewPref(e.target.checked); }} className="h-3.5 w-3.5 accent-accent" />
+      Show print preview on this device
+    </label>
+  );
+}
+
+/** Prints the page once it has loaded, unless "Show print preview" is on. */
+export function useAutoPrint(enabled: boolean, go: () => void, delay = 300) {
+  const { ready, wait } = usePrintWait();
+  useEffect(() => {
+    if (!enabled || !ready || wait) return;
+    const t = setTimeout(go, delay);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `go` is a fresh closure each render; run once per state
+  }, [enabled, ready, wait, delay]);
+}
+
+/** The Print / Close bar of a page waiting for a tap (Print has the focus, so Enter prints). */
+export function WaitBar({ go }: { go: () => void }) {
+  return <div className="no-print mt-3 flex justify-center gap-2 text-[14px]"><button autoFocus onClick={go} className="rounded bg-[#2563eb] px-5 py-1.5 font-semibold text-white">Print</button><button onClick={() => window.close()} className="rounded border px-4 py-1.5">Close</button></div>;
+}
+
 export function ReceiptAutoPrint({ kind = "receipt", autoClose = false, auto = true }: { kind?: "receipt" | "document"; autoClose?: boolean; /** false: only the Print again button */ auto?: boolean }) {
   const preview = useContext(InPreview);
-  useEffect(() => {
-    if (preview || !auto) return;
-    const t = setTimeout(() => void printPage(kind).then((r) => { if (autoClose && r.ok && isDesktopApp()) window.close(); }), 300);
-    return () => clearTimeout(t);
-  }, [kind, autoClose, preview, auto]);
-  if (preview) return null;
-  return <div className="no-print mt-3 flex justify-center gap-2 text-[12px]"><button onClick={() => printPage(kind)} className="rounded border px-3 py-1">Print again</button><button onClick={() => window.close()} className="rounded border px-3 py-1">Close</button></div>;
+  const { wait, choosable } = usePrintWait();
+  const go = () => void printPage(kind).then((r) => { if (autoClose && r.ok && isDesktopApp()) window.close(); });
+  useAutoPrint(!preview && auto, go);
+  if (preview || wait === "frame") return null;
+  const sw = choosable && <PreviewSwitch className="mt-1.5" />;
+  if (wait === "window") return <><WaitBar go={go} />{sw}</>;
+  return <><div className="no-print mt-3 flex justify-center gap-2 text-[12px]"><button onClick={() => printPage(kind)} className="rounded border px-3 py-1">Print again</button><button onClick={() => window.close()} className="rounded border px-3 py-1">Close</button></div>{sw}</>;
 }

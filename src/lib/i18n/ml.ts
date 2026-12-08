@@ -397,6 +397,8 @@ export const ml: Record<string, string> = {
   "🖨 Print": "🖨 പ്രിന്റ്",
   "Print the receipt": "രസീത് പ്രിന്റ് ചെയ്യുക",
   "After each bill the receipt prints by itself": "ഓരോ ബില്ലിനു ശേഷവും രസീത് തനിയെ പ്രിന്റ് ആകും",
+  "Show print preview": "പ്രിന്റിന് മുമ്പ് രസീത് കാണുക",
+  "See the receipt first, then tap Print. Off: it prints straight away": "ആദ്യം രസീത് കാണുക, പിന്നെ Print അമർത്തുക. ഓഫ് ആണെങ്കിൽ നേരിട്ട് പ്രിന്റ് ആകും",
   "Ask the manager to open the cash register": "ക്യാഷ് രജിസ്റ്റർ തുറക്കാൻ മാനേജരോട് പറയുക",
   "Needed before you can take money": "പണം വാങ്ങുന്നതിന് മുമ്പ് ഇത് വേണം",
   "Open the cash register first": "ആദ്യം ക്യാഷ് രജിസ്റ്റർ തുറക്കുക",

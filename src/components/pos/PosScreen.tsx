@@ -209,7 +209,7 @@ export function PosScreen({
   /** The receipt prints by itself after a bill, unless this device has that switched off or cannot do it (Android app). */
   const canAutoPrint = useCanAutoPrint();
   const printsReceipt = canAutoPrint && prefs.print;
-  const autoPrint = (id: number) => { if (printsReceipt && !practice && can.print !== false) printReceipt(id, tr("The receipt window did not open. Tap Print on the next screen.")); };
+  const autoPrint = (id: number) => { if (printsReceipt && !practice && can.print !== false) printReceipt(id, tr("The receipt window did not open. Tap Print on the next screen."), prefs.preview, () => searchRef.current?.focus()); };
 
   const submitCart = async (
     status: "draft" | "final",
@@ -1125,7 +1125,8 @@ export function PosScreen({
         <>
       {/* Top band: Home · search / scan · register, kept bills, orders */}
       <header className="flex h-[52px] shrink-0 items-center gap-2.5 bg-brand px-3 text-white sm:gap-4 sm:px-5">
-        <ScreensMenu screens={screens} locationName={locationName} print={prefs.print} onPrint={canAutoPrint ? (on) => { setDevicePref("print", on ? "1" : "0"); router.refresh(); } : undefined} />
+        <ScreensMenu screens={screens} locationName={locationName} print={prefs.print} onPrint={canAutoPrint ? (on) => { setDevicePref("print", on ? "1" : "0"); router.refresh(); } : undefined}
+          preview={prefs.preview} onPreview={(on) => { setDevicePref("preview", on ? "1" : "0"); router.refresh(); }} />
         <div className="relative min-w-0 flex-1 sm:max-w-[520px]">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="pointer-events-none absolute left-3 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-white/75">
             <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M11 8v8M15 8v8" />
