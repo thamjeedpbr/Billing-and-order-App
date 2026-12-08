@@ -652,6 +652,13 @@
       "when": 1796658900073,
       "tag": "0092_zatca_unit_seller",
       "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1796708915481,
+      "tag": "0093_zatca_cloud_copy",
+      "breakpoints": true
     }
   ]
 }

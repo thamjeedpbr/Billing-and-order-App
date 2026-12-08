@@ -16,6 +16,8 @@ type Overview = {
   shops: Shop[];
   /** bills signed on a test device: all, and those whose shop now signs on Production (services/zatca.ts zatcaTestSigned) */
   testSigned?: { total: number; ready: number };
+  /** docs/36 §9 — on the website: the units on the business's PCs, as each PC sent them up (set up and renewed on the PC) */
+  pcUnits?: Array<{ id: number; shop: string | null; env: string; status: string; commonName: string; icv: number; certExpiresAt: string | null; pc: string; copiedAt: string | null }>;
 };
 
 const ENV_LABEL: Record<string, string> = { sandbox: "Developer sandbox (test)", simulation: "Simulation (Fatoora test portal)", production: "Production (live)" };
@@ -198,6 +200,28 @@ export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, businessNa
         <div className="text-[11.5px] text-ink-soft">Renew keeps the device, its counter and its chain. &ldquo;Set up again&rdquo; is for a new or broken device — it starts a new chain from counter 1.</div>
         {renewing && <RenewModal unit={renewing} day={day} onClose={() => setRenewing(null)} onDone={() => { setRenewing(null); router.refresh(); }} />}
       </Card>
+
+      {!!overview.pcUnits?.length && <Card className="flex flex-col gap-2 lg:col-span-2">
+        <h2 className="font-bold">Units on your PCs</h2>
+        <div className="text-[12px] text-ink-soft">Each PC signs its own bills with its own unit, also offline. Its bills, ZATCA&apos;s answers and its certificate are copied here when it syncs. Set up or renew these on the PC itself.</div>
+        <table className="w-full text-[12.5px]">
+          <thead><tr className="text-left text-ink-soft"><th>PC</th><th>Signs for</th><th>Device</th><th>Environment</th><th>Status</th><th>Bills signed</th><th>Certificate until</th><th>Last copied</th></tr></thead>
+          <tbody>
+            {overview.pcUnits.map((u) => { const d = daysLeft(u.certExpiresAt); return (
+              <tr key={u.id} className="border-t border-line-soft align-top">
+                <td className="font-semibold text-brand">{u.pc}</td>
+                <td>{u.shop ?? "Whole business"}</td>
+                <td>{u.commonName}</td>
+                <td>{ENV_LABEL[u.env] ?? u.env}</td>
+                <td><Badge tone={u.status === "active" ? "blue" : "red"}>{u.status}</Badge></td>
+                <td>{u.icv}</td>
+                <td>{day(u.certExpiresAt)}{d != null && d <= 30 && <> <Badge tone="red">{d < 0 ? "ran out" : `${d} days left`}</Badge></>}</td>
+                <td>{day(u.copiedAt)}</td>
+              </tr>
+            ); })}
+          </tbody>
+        </table>
+      </Card>}
 
       <Card className="flex flex-col gap-2 lg:col-span-2">
         <h2 className="font-bold">Shop addresses</h2>

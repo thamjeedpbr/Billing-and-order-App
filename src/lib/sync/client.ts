@@ -3,6 +3,7 @@ import { AppError } from "@/lib/errors";
 import { apply, collect, START, SNAP_START, type Change, type Cursor, type SnapPos } from "./engine";
 import { WEB_NODE } from "./node";
 import { adoptWebBusiness } from "./link-business";
+import { zatcaUp } from "./zatca-up";
 
 /**
  * A PC's side of cloud sync (docs/18 §B3b), run by its local app server every minute or so (/api/sync/run, called by
@@ -98,6 +99,9 @@ export async function runSync(sql: Sql, opts: { appUrl: string; token: string; b
       await save();
       if (more) out.more = true;
     }
+    // 3b. ZATCA (docs/36 §9): this PC's signed bills up to the website, the answers it got for them down. Best effort —
+    // a website without /api/sync/zatca yet, or a problem here, never fails the sync of the bills themselves.
+    if (!st.snap) await zatcaUp(sql, (path, body) => call(opts.appUrl, path, opts.token, body), until).catch((e) => console.error("zatca up:", e instanceof Error ? e.message : e));
     // 4. tell the website what is still waiting here and whether this is the shop PC, so nobody takes cloud sync away
     // while bills sit on this PC (docs/18 §0 "Changing setup"). Best effort: an older website simply ignores it.
     if (!st.snap) await call(opts.appUrl, "/api/sync/pull", opts.token, { report: { pending: await pendingLocal(sql), hub: process.env.HOSTNAME === "0.0.0.0" } }).catch(() => {});
