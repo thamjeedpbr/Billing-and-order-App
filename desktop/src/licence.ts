@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { dataDir } from "./companies";
+import type { CompanyTerms } from "./company-check-core";
 
 /**
  * This PC's licence (docs/19 §4–6). Activation happens once against the website (/api/licence/activate) — by the
@@ -75,6 +76,7 @@ export type Licence = {
   lid?: number; bid: number; business: string; machine: string; node: string | null; plan: string; setups?: string[];
   features?: { modules?: string[]; maxUsers?: number | null; maxLocations?: number | null };
   cloud?: boolean; status: string; renewBy: string; graceUntil: string; updatesUntil: string | null; paidUntil?: string | null;
+  company?: CompanyTerms | null;
 };
 const unb64u = (s: string) => Uint8Array.from(Buffer.from(s.replace(/-/g, "+").replace(/_/g, "/"), "base64"));
 

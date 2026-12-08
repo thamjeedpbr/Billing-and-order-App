@@ -53,15 +53,20 @@ export function BusinessForm({ b }: { b: Record<string, unknown> }) {
   const mfg = ((b.settings as Record<string, unknown> | undefined)?.manufacturing as Record<string, unknown> | undefined) ?? {};
   const billRule = supplierBillRule(b.settings);
   const payments = ((b.settings as Record<string, unknown> | undefined)?.payments as Record<string, unknown> | undefined) ?? {};
+  // docs/39 §12.6 (V2): on a PC whose company is registered in Super admin, these come from Quikpair
+  const locked = typeof (b.settings as Record<string, unknown> | undefined)?.registeredV === "number";
+  const lockHint = locked ? "🔒 Set by Quikpair" : undefined;
   return (
     <form onSubmit={keepFields(formAction)} data-hotkey-form className="grid items-start gap-3 lg:grid-cols-2">
       <Card className="flex flex-col gap-3">
         <h2 className="font-bold">Identity</h2>
         {state?.ok && <Alert tone="success">Saved.</Alert>}
         {err && <Alert>{err.message}</Alert>}
-        <Field label="Business name" required error={err?.fieldErrors?.name}><Input name="name" defaultValue={v("name")} /></Field>
+        {locked && <Alert tone="info">🔒 Set by Quikpair. The name, country and tax number come from your Quikpair account — ask us to change them. Company › Sync company details brings a change here.</Alert>}
+        <Field label="Business name" required hint={lockHint} error={err?.fieldErrors?.name}><Input name="name" defaultValue={v("name")} readOnly={locked} className={locked ? "bg-zebra" : undefined} /></Field>
         <Field label="Country" hint="Sets the currency, time zone and mobile number format (+code and digits) — change the currency or time zone below if you need to" error={err?.fieldErrors?.countryId}>
-          <Select name="countryId" defaultValue={v("countryId") || String(DEFAULT_COUNTRY.id)} onChange={(e) => { setCountryId(Number(e.target.value)); fillFromCountry(e); }}>
+          {locked && <input type="hidden" name="countryId" value={v("countryId")} />}
+          <Select name={locked ? undefined : "countryId"} disabled={locked} defaultValue={v("countryId") || String(DEFAULT_COUNTRY.id)} onChange={(e) => { setCountryId(Number(e.target.value)); fillFromCountry(e); }}>
             {activeCountries(Number(b.countryId) || null).map((c) => <option key={c.id} value={c.id}>{countryLabel(c)}</option>)}
           </Select>
         </Field>
@@ -72,7 +77,7 @@ export function BusinessForm({ b }: { b: Record<string, unknown> }) {
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Tax label" hint="GSTIN, TRN, VAT no. — printed before the number"><Input name="taxLabel1" defaultValue={v("taxLabel1")} /></Field>
-          <Field label="Tax number"><Input name="taxNumber1" defaultValue={v("taxNumber1")} /></Field>
+          <Field label="Tax number" hint={lockHint}><Input name="taxNumber1" defaultValue={v("taxNumber1")} readOnly={locked} className={locked ? "bg-zebra" : undefined} /></Field>
         </div>
         <div className="grid grid-cols-3 gap-3">
           <Field label="Currency code"><Input name="currencyCode" defaultValue={v("currencyCode")} maxLength={3} /></Field>

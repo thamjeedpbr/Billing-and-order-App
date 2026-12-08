@@ -20,6 +20,8 @@ import { companyLimit } from "@/lib/platform/deployment";
 import { cookies, headers } from "next/headers";
 import { countryById, DEFAULT_COUNTRY, newBusinessFields } from "@/lib/countries";
 import { logPlatform } from "@/lib/db/log";
+import { companyDetailsSchema } from "@/lib/platform/company-details";
+import { detailsOnPcs, saveCompanyDetailsIn } from "./company-details";
 
 /**
  * Super admin (docs/19): plans, businesses and their subscriptions, payments recorded by hand. Platform-wide — these
@@ -356,7 +358,9 @@ export const createBusinessAdmin = superAction({
     try {
       id = await db.transaction(async (tx) => {
         // the control database's record: name, subdomain, setup — the business's own rows live in its database
-        const [b] = await tx.insert(s.businesses).values({ name: input.businessName, subdomain: input.subdomain, ...newBusinessFields(country), shopType: input.shopType, settings: { setup: input.dataSetup === "offline" ? "offline_hub" : "cloud" } }).returning();
+        // an offline company's registered details (docs/39 §12.6): its PCs build the business from them ("Confirm and start")
+        const registered = input.dataSetup === "offline" ? { v: 1, shopName: input.shopName, address: null, phone: null, state: input.state || null, stateCode: input.stateCode || null, ownerName: input.ownerName, ownerEmail: input.ownerEmail } : undefined;
+        const [b] = await tx.insert(s.businesses).values({ name: input.businessName, subdomain: input.subdomain, ...newBusinessFields(country), shopType: input.shopType, settings: { setup: input.dataSetup === "offline" ? "offline_hub" : "cloud", ...(registered ? { registered } : {}) } }).returning();
         if (plan) {
           // trial when asked and the plan has one; otherwise paid until today — the first payment extends it
           const trial = input.trial && plan.trialDays > 0;
@@ -398,6 +402,25 @@ export const createBusinessAdmin = superAction({
     }
   },
 });
+
+/** Super admin › business › Company details › Edit (docs/39 §12.6): an offline company's details, sent to its PCs. */
+export const saveCompanyDetails = superAction({
+  schema: companyDetailsSchema,
+  run: async (input, session) => {
+    if (isDesktop()) throw new AppError("Company details are kept on the website");
+    const db = await getControlDb();
+    const r = await db.transaction((tx) => saveCompanyDetailsIn(tx as never, input, session.user.id));
+    revalidatePath("/admin", "layout");
+    return r;
+  },
+});
+
+/** Super admin › business › Overview › Company details: which details version each of an offline company's PCs has. */
+export async function companyDetailsPcs(businessId: number) {
+  await requireSuperAdmin();
+  const rows = await detailsOnPcs(await getControlDb() as never, businessId);
+  return rows.map((r) => ({ ...r, lastSeen: r.lastSeen ? r.lastSeen.toISOString() : null }));
+}
 
 /** Bring one business's own database up to this version now (Super admin › business › Update database). */
 export const runTenantMigration = superAction({

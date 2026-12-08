@@ -310,3 +310,63 @@ Mock-ups for the Sync result, the Companies window state and "Confirm and start"
   - suspended → read-only dialog and the app's read-only banner (and a newly allowed module in the menu);
   - no internet → *Try again* → "Status: Suspended → Active";
   - a restart picked up a suspension by itself.
+
+### 12.6 V2 design — company details from Super admin (2026-12-08)
+**Which companies:** offline-only companies (setup A, "Offline (PCs)" in Super admin). A cloud company's PCs already
+download its data (B / C), and setup D works on its own database: for those, details stay where they are edited
+today (the website's Settings › Business).
+
+**What Super admin holds** — the **registered details**:
+- on the control record: business name, country, tax label / number 1 and 2;
+- in `businesses.settings.registered`: first shop name, address, phone, GST state / state code (India), owner name and
+  email, and **`v`**, the details version, raised on every change.
+- Today New business already asks for most of these; the shop name and state were thrown away for offline companies.
+  They are kept from now on.
+- **Super admin › business › Overview › Company details** shows them with **Edit** (a modal). The country can't
+  change once a PC has activated: the PC's currency, taxes and bills depend on it. The card also says which version
+  each PC holds ("Sent to 2 of 2 PCs").
+
+**How the PC gets them:** inside the signed licence (`company`: the fields above + `v`). So they come at activation, at
+every check and on Sync, and a change in Super admin makes the next check sign a new licence (V1). The PC reports the
+version it has applied (`detailsV` in the check), so Super admin shows what reached which PC.
+
+**First start — "Confirm and start"** (`/setup` when the licence has `company`):
+- The details are shown, not typed: name, country, tax number, shop, address, phone.
+- The owner sets only their **sign-in name, password and PIN** on this PC. The email is the registered one.
+- The business is created from the licence (with its shop type), and the setup form is gone for these companies. A
+  wrong detail: "Ask Quikpair to correct it" — and Sync brings the correction.
+
+**Later changes:** the app server applies a newer `company.v` to the local business when it reads the licence (name,
+tax label / number, the registered shop's name, address, phone, state). It applies them once, on the next request
+after the licence changes, and records the version applied in `settings.registeredV`. The Sync result lists them
+("GSTIN: … → …").
+
+**Read-only on the PC:** Settings › Business shows name, country and tax label / number as read-only, with "Set by
+Quikpair — ask us to change it". Settings › Shops does the same for the registered shop's name, address, phone and
+state. The server refuses changes to those fields too. Everything else (currency format, POS options, other shops)
+stays editable.
+
+### 12.7 As built — V2 (2026-12-08)
+- **Super admin:** `src/lib/platform/company-details.ts` (the shape, `companyDetailsOf`, the Edit schema) and
+  `src/lib/services/company-details.ts` (`saveCompanyDetailsIn`: offline companies only; the country is locked once a PC
+  has activated; the phone is normalised for the country; `v` + 1; logged `company_details_saved`). New business saves
+  `settings.registered` (v 1) for an offline company. The **Company details** box (`components/admin/CompanyDetails.tsx`)
+  sits on the Overview of offline companies, with Edit and a "On its PCs" list.
+- **Which version a PC holds** is read from its newest licence (`payload->'company'->>'v'`), not reported by the PC as
+  planned: a PC gets a licence only after it checked in, so it is the same thing without a new field in the check.
+  The tax label is not part of the details (only the number); the label follows the country as today.
+- **Licence:** `company` is in the payload for offline companies and in `sameTerms`; the comparison is canonical
+  (sorted keys, nulls dropped) because jsonb gives the stored payload back with its keys reordered.
+- **PC:** `/setup` shows **Confirm your company** when the licence carries `company` (not cloud): the details read-only,
+  and only sign-in name, password and PIN to type; `createBusinessOnPc` builds the business from them and records
+  `settings.registeredV` and `registeredLocationId`. The plain setup form refuses such a PC.
+  `lib/desktop/company-details.ts` `applyCompanyDetails` runs when the licence file changes (licence-state): a newer
+  `v` updates the business name and tax number and the registered shop's name, address, phone and state (India); the
+  same or an older `v` does nothing. A business set up by hand before V2 takes its first shop as the registered one.
+- **Read-only:** Settings › Business shows name, country and tax number locked with "Set by Quikpair", and
+  `saveBusiness` refuses a change to them. Settings › Shops: the registered shop's name, address, mobile and state are
+  kept as they are on save (`beforeSave` now gets the row id) — the form doesn't mark them yet.
+- **Sync result** lists the changed details (`GSTIN: … → …`, Shop, Shop address, Phone, State, Owner); the first copy
+  of them on an older licence isn't a change.
+- Tests: `tests/company-details.test.ts` (licence carries the details, no reissue when unchanged, a change reissues,
+  the country lock, the PC applies newer versions only) and `tests/desktop-company-check.test.ts`.

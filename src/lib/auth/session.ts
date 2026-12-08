@@ -154,6 +154,9 @@ export const getSession = cache(async (): Promise<Session | null> => {
   const authUserId = await currentAuthUserId();
   if (!authUserId) return null;
   const authUser = { id: authUserId };
+  // the desktop app: its licence decides the plan (docs/19 §6). Read first: a new licence can carry new company
+  // details (docs/39 §12.6) that are applied as it is read, and this request should already show them.
+  const desktopSub = isDesktop() ? await (await import("@/lib/desktop/licence-state")).desktopLicenceSub() : null;
   const db = await getDb();
   const rows = await db.execute<{ user: Session["user"]; business: Session["business"]; roles: Array<{ roleId: number; isSystem: boolean; homeScreen: string | null; posUiMode: string | null }>; perms: string[]; overrides: Array<{ key: string; effect: string }>; locs: number[];
     sub: { status: string; period_end: string | null; module_overrides: ModuleOverrides | null } | null; plan: { name: string; grace_days: number; features: SubInfo["features"] } | null }>(sql`
@@ -203,7 +206,7 @@ export const getSession = cache(async (): Promise<Session | null> => {
     throw new TenantUnavailableError("disabled", business.id);
   }
   // the desktop app: its licence decides (docs/19 §6); the website: the subscription
-  const sub = (isDesktop() ? await (await import("@/lib/desktop/licence-state")).desktopLicenceSub() : null)
+  const sub = desktopSub
     ?? subscriptionState(subRow ? { status: subRow.status, periodEnd: subRow.period_end, moduleOverrides: subRow.module_overrides } : null, planRow ? { name: planRow.name, graceDays: planRow.grace_days, features: planRow.features ?? {} } : null);
   if (business) business.enabledModules = planModules(business.enabledModules ?? {}, sub.features);
   if (sub.readOnly) perms = new Set([...perms].filter(keepWhenReadOnly));

@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
-import { getBusinessAdmin, licensingOf, listPlans } from "@/lib/services/platform";
+import { companyDetailsPcs, getBusinessAdmin, licensingOf, listPlans } from "@/lib/services/platform";
+import { CompanyDetails } from "@/components/admin/CompanyDetails";
+import { companyDetailsOf } from "@/lib/platform/company-details";
 import { describeActivity, listActivity } from "@/lib/services/platform-overview";
 import { AdminDevices } from "@/components/admin/AdminDevices";
 import { OfflineActivation } from "@/components/admin/OfflineActivation";
@@ -25,7 +27,7 @@ import { WhatsappTab } from "@/components/admin/WhatsappTab";
 import { adminWhatsappView } from "@/lib/services/whatsapp-admin";
 import { EinvoicingTab } from "@/components/admin/EinvoicingTab";
 import { adminEinvBusinessView } from "@/lib/services/uae-einv-admin";
-import { countryById } from "@/lib/countries";
+import { activeCountries, countryById, countryLabel, DEFAULT_COUNTRY } from "@/lib/countries";
 import { taxWords } from "@/lib/tax-system";
 import { adminStorageBackupView, platformStoreLabel } from "@/lib/services/storage-backup-admin";
 import { SCHEMA_VERSION } from "@/lib/db/migrate";
@@ -130,6 +132,9 @@ export default async function BusinessAdminPage({ params, searchParams }: { para
             </Box>
           </div>
           <div className="flex flex-col gap-3.5">
+            {offline && <CompanyDetails businessId={b.id} details={companyDetailsOf(b, (countryById(b.countryId) ?? DEFAULT_COUNTRY).code)} countryId={b.countryId ?? null}
+              countries={activeCountries(b.countryId).map((c) => ({ id: c.id, code: c.code, dialCode: c.dialCode, label: countryLabel(c) }))} taxLabel={taxWords(b).number}
+              pcs={tab === "overview" ? await companyDetailsPcs(b.id) : []} />}
             <Box title="Owner" pad>
               {owner ? (
                 <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-[13.5px]">

@@ -586,3 +586,9 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - **Company › Sync company details** and **Sync now** on the Companies window: check now; dialogs for up to date / what changed / no internet (Try again) / read-only / refused. The Companies window shows plan, valid until, read-only and the last check for every company.
 - Tests: `tests/desktop-company-check.test.ts`. Needs the website deployed (the app falls back to the old renewal while it isn't) and a desktop release.
 - Next: V2 (company details from Super admin, "Confirm and start", read-only on the PC), V3 (fully local → cloud sync by itself).
+
+## Company details from Super admin — V2, 2026-12-08 — docs/39 §12.7
+- Offline companies: Super admin › business › Overview › **Company details** (name, country, tax number, first shop, address, phone, owner) with Edit; each save raises a version that travels in the PCs' licences. The box shows which version each PC has.
+- The PC's first start becomes **Confirm and start** (details shown, only sign-in name, password and PIN typed); later versions are applied by themselves at the next check or Company › Sync company details, and listed in the Sync result.
+- On the PC the business name, country and tax number (and the registered shop's name, address, phone and state) are read-only.
+- Tests: `tests/company-details.test.ts`. Needs the website and a desktop release.

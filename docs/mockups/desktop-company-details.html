@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock-up — Company details from Super admin (docs/39 §12.6 V2)</title>
+<style>
+  :root {
+    --chrome: #0B3D91; --chrome-2: #124AA6; --money: #1A5FE0; --money-2: #124AA6; --money-soft: #E8F0FD;
+    --stop: #C62828; --stop-soft: #FBEAEA;
+    --ink: #121C2E; --ink-2: #4B5872; --ink-3: #7A869C;
+    --floor: #EEF3FA; --paper: #FFFFFF; --rule: #D5DEEA; --rule-soft: #E6ECF5; --well: #F4F7FC;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #d8e0ec; font-family: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); font-size: 14px; line-height: 1.4; font-feature-settings: "tnum"; }
+  h1, h2, h3, p { margin: 0; }
+  .intro { max-width: 1280px; margin: 28px auto 8px; color: #2f3b4f; }
+  .intro h1 { font-size: 22px; }
+  .intro p { margin-top: 6px; max-width: 920px; }
+  .caption { max-width: 1280px; margin: 34px auto 10px; font-weight: 600; color: #2f3b4f; }
+  .caption small { display: block; font-weight: 400; color: #5b6676; margin-top: 2px; }
+  .screen { width: 1280px; min-height: 760px; margin: 0 auto 30px; background: var(--floor); display: flex; flex-direction: column; box-shadow: 0 10px 30px rgba(11,61,145,.18); position: relative; }
+
+  .top { height: 48px; background: var(--chrome); color: #fff; display: flex; align-items: center; padding: 0 16px; gap: 14px; }
+  .top .logo { font-weight: 700; }
+  .top nav { display: flex; gap: 2px; }
+  .top nav a { padding: 14px 12px; color: rgba(255,255,255,.8); font-weight: 500; }
+  .top nav a.on { color: #fff; box-shadow: inset 0 -3px 0 #fff; }
+  .top .sp { flex: 1; }
+  .top .chip { font-size: 12.5px; background: rgba(255,255,255,.14); border-radius: 999px; padding: 4px 10px; }
+  .top .act { border: 1px solid rgba(255,255,255,.3); border-radius: 8px; padding: 6px 12px; }
+
+  .work { padding: 14px 20px; flex: 1; display: flex; flex-direction: column; gap: 12px; }
+  .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+  .crumb { font-size: 12.5px; color: var(--ink-3); }
+  h1.t { font-size: 22px; font-weight: 600; }
+  .lede { color: var(--ink-2); font-size: 13px; margin-top: 2px; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 8px; font-weight: 600; font-size: 13.5px; border: 1px solid transparent; white-space: nowrap; cursor: default; }
+  .btn.p { background: var(--chrome); color: #fff; }
+  .btn.m { background: var(--money); color: #fff; }
+  .btn.s { background: var(--paper); border-color: var(--rule); color: var(--ink); }
+  .btn.r { background: var(--paper); border-color: #e7b5b5; color: var(--stop); }
+  .btn.sm { height: 28px; padding: 0 9px; font-size: 12.5px; border-radius: 6px; }
+
+  .card { background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; padding: 12px 14px; }
+  .card h2 { font-size: 15px; font-weight: 600; }
+  .card .sub { color: var(--ink-3); font-size: 12.5px; }
+  .card .ch { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+  .row { display: flex; gap: 12px; }
+  .grow { flex: 1; min-width: 0; }
+
+  .status { display: flex; align-items: center; gap: 14px; background: var(--paper); border: 1px solid var(--rule); border-left: 5px solid var(--money); border-radius: 10px; padding: 12px 14px; }
+  .status.bad { border-left-color: var(--stop); }
+  .status .big { font-size: 17px; font-weight: 600; }
+  .status .meta { color: var(--ink-2); font-size: 13px; }
+  .status .sp { flex: 1; }
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .pill.ok { background: var(--money); color: #fff; }
+  .pill.soft { background: var(--money-soft); color: var(--money-2); }
+  .pill.off { background: #E3E8F0; color: var(--ink-2); }
+  .pill.bad { background: var(--stop); color: #fff; }
+  .pill.wait { background: var(--stop-soft); color: var(--stop); }
+
+  .alert { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 8px; background: var(--stop-soft); color: #7a1c1c; font-size: 13px; }
+  .alert b { color: var(--stop); }
+  .alert .sp { flex: 1; }
+  .alert.info { background: var(--money-soft); color: var(--money-2); }
+  .alert.info b { color: var(--money-2); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-weight: 600; color: var(--ink-2); font-size: 12.5px; padding: 7px 10px; border-bottom: 1px solid var(--rule); background: var(--well); }
+  td { padding: 8px 10px; border-bottom: 1px solid var(--rule-soft); vertical-align: middle; }
+  td.num, th.num { text-align: right; }
+  .acts { display: flex; gap: 6px; justify-content: flex-end; }
+
+  .dest { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--rule-soft); }
+  .dest:last-of-type { border-bottom: 0; }
+  .dest .ic { width: 38px; height: 38px; border-radius: 9px; background: var(--well); display: grid; place-items: center; font-size: 18px; flex: none; border: 1px solid var(--rule-soft); }
+  .dest b { display: block; font-weight: 600; }
+  .dest .d { font-size: 12.5px; color: var(--ink-2); }
+  .dest .k { font-size: 12px; color: var(--ink-3); }
+  .dest .st { text-align: right; min-width: 190px; }
+  .dest .st .k { display: block; margin-top: 2px; }
+
+  .field { display: flex; flex-direction: column; gap: 3px; }
+  .field label { font-size: 12.5px; color: var(--ink-2); }
+  .in { height: 34px; border: 1px solid var(--rule); border-radius: 8px; padding: 0 10px; display: flex; align-items: center; background: var(--paper); color: var(--ink); font-size: 13.5px; }
+  .in.ph { color: var(--ink-3); }
+  .in.sel::after { content: "▾"; margin-left: auto; color: var(--ink-3); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+  .tick { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; }
+  .tick .bx { width: 16px; height: 16px; border-radius: 4px; background: var(--money); color: #fff; font-size: 11px; display: grid; place-items: center; flex: none; margin-top: 2px; }
+  .tick .bx.no { background: var(--paper); border: 1px solid var(--rule); }
+  .tick small { display: block; color: var(--ink-3); font-size: 12px; }
+  .note { font-size: 12.5px; color: var(--ink-2); background: var(--well); border-radius: 8px; padding: 8px 10px; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  .pass { font-size: 20px; letter-spacing: 1px; font-weight: 600; background: var(--well); border: 1px dashed var(--rule); border-radius: 8px; padding: 10px 12px; text-align: center; }
+
+  .modal-bg::after { content: ""; position: absolute; inset: 0; background: rgba(18,28,46,.38); z-index: 1; }
+  .modal { position: absolute; z-index: 2; left: 50%; top: 110px; transform: translateX(-50%); width: 560px; background: var(--paper); border-radius: 12px; box-shadow: 0 30px 60px rgba(0,0,0,.3); }
+  .modal .h { padding: 14px 16px; border-bottom: 1px solid var(--rule-soft); font-weight: 600; font-size: 16px; display: flex; justify-content: space-between; }
+  .modal .h span { color: var(--ink-3); font-weight: 400; }
+  .modal .b { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; font-size: 13.5px; }
+  .modal .f { padding: 10px 16px 14px; display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--rule-soft); }
+  .choice { display: flex; gap: 12px; align-items: center; border: 1px solid var(--rule); border-radius: 10px; padding: 10px 12px; }
+  .choice.on { border-color: var(--money); background: var(--money-soft); box-shadow: inset 0 0 0 1px var(--money); }
+  .choice .ic { width: 36px; height: 36px; border-radius: 8px; background: var(--paper); border: 1px solid var(--rule-soft); display: grid; place-items: center; font-size: 18px; flex: none; }
+  .choice b { display: block; }
+  .choice span { font-size: 12.5px; color: var(--ink-2); }
+  .steps { display: flex; gap: 6px; font-size: 12px; color: var(--ink-3); }
+  .steps i { font-style: normal; padding: 2px 8px; border-radius: 999px; background: var(--well); }
+  .steps i.on { background: var(--money); color: #fff; }
+
+  .full { flex: 1; display: grid; place-items: center; background: var(--floor); }
+  .blk { width: 640px; background: var(--paper); border: 1px solid var(--rule); border-radius: 14px; padding: 24px; display: flex; flex-direction: column; gap: 12px; }
+  .blk h2 { font-size: 19px; }
+  .side { width: 300px; flex: none; display: flex; flex-direction: column; gap: 12px; }
+  .kv { display: grid; grid-template-columns: 120px 1fr; gap: 5px 10px; font-size: 13px; }
+  .kv dt { color: var(--ink-2); } .kv dd { margin: 0; font-weight: 500; }
+  .tile { background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; padding: 10px 12px; }
+  .tile .l { font-size: 12.5px; color: var(--ink-2); }
+  .tile .v { font-size: 20px; font-weight: 600; margin-top: 2px; }
+  .tile .f { font-size: 12px; color: var(--ink-3); margin-top: 3px; }
+  .tile.warn { border-color: #e7b5b5; } .tile.warn .v { color: var(--stop); }
+</style>
+<style>
+  .win { width: 1280px; margin: 0 auto 30px; box-shadow: 0 10px 30px rgba(11,61,145,.18); background: var(--floor); position: relative; }
+  .titlebar { height: 30px; background: #e9edf3; border-bottom: 1px solid var(--rule); display: flex; align-items: center; padding: 0 10px; gap: 14px; font-size: 12.5px; color: var(--ink-2); }
+  .titlebar .dots { display: flex; gap: 6px; } .titlebar .dots i { width: 11px; height: 11px; border-radius: 50%; background: #cfd6e1; display: block; }
+  .titlebar .mi { padding: 3px 8px; border-radius: 5px; } .titlebar .mi.on { background: var(--chrome); color: #fff; }
+  .menu { position: absolute; z-index: 3; background: var(--paper); border: 1px solid var(--rule); border-radius: 8px; box-shadow: 0 14px 30px rgba(0,0,0,.18); padding: 5px 0; min-width: 270px; font-size: 13px; }
+  .menu div { padding: 6px 14px; display: flex; gap: 10px; align-items: center; } .menu div .k { margin-left: auto; color: var(--ink-3); font-size: 12px; }
+  .menu div.on { background: var(--money-soft); } .menu hr { border: 0; border-top: 1px solid var(--rule-soft); margin: 4px 0; }
+  .menu .t { width: 14px; color: var(--money); font-weight: 700; }
+  .co { display: flex; align-items: center; gap: 14px; border: 1px solid var(--rule); border-radius: 12px; padding: 12px 14px; background: var(--paper); }
+  .co.open { border-color: var(--money); box-shadow: inset 0 0 0 1px var(--money); }
+  .co .av { width: 44px; height: 44px; border-radius: 10px; background: var(--chrome); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 18px; flex: none; }
+  .co .av.b { background: #2f7a5a; } .co .av.c { background: #7a5a2f; }
+  .co .nm { font-weight: 600; font-size: 15px; } .co .ds { font-size: 12.5px; color: var(--ink-2); margin-top: 2px; }
+  .co .mt { display: flex; gap: 14px; font-size: 12px; color: var(--ink-3); margin-top: 4px; flex-wrap: wrap; }
+  .co .rt { display: flex; gap: 8px; align-items: center; }
+  .prog { display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+  .prog div { display: flex; gap: 10px; align-items: center; } .prog .ok { color: var(--money); font-weight: 700; width: 16px; } .prog .now { color: var(--ink-3); width: 16px; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--rule); } .tabs span { padding: 7px 12px; font-size: 13px; color: var(--ink-2); } .tabs span.on { color: var(--chrome); box-shadow: inset 0 -2px 0 var(--chrome); font-weight: 600; }
+  .tablet { width: 820px; height: 560px; margin: 0 auto 30px; border-radius: 26px; background: #1c2433; padding: 18px; box-shadow: 0 10px 30px rgba(11,61,145,.18); }
+  .tablet .scr { width: 100%; height: 100%; border-radius: 12px; background: var(--floor); display: grid; place-items: center; }
+</style>
+<style>
+  .dlg { position: absolute; z-index: 2; left: 50%; top: 120px; transform: translateX(-50%); width: 470px; background: #f4f5f7; border-radius: 12px; box-shadow: 0 30px 60px rgba(0,0,0,.32); padding: 18px 18px 14px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+  .dlg .ic { width: 44px; height: 44px; border-radius: 10px; display: grid; place-items: center; font-size: 22px; background: var(--money-soft); }
+  .dlg .ic.bad { background: var(--stop-soft); }
+  .dlg h3 { font-size: 14.5px; }
+  .dlg .chg { background: var(--paper); border: 1px solid var(--rule); border-radius: 8px; padding: 8px 10px; display: grid; grid-template-columns: 110px 1fr; gap: 4px 10px; font-size: 12.5px; }
+  .dlg .chg dt { color: var(--ink-2); } .dlg .chg dd { margin: 0; } .dlg .chg s { color: var(--ink-3); }
+  .dlg .bt { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+  .dlg .bt span { text-align: center; padding: 6px; border-radius: 7px; background: var(--paper); border: 1px solid var(--rule); font-weight: 500; }
+  .dlg .bt span.d { background: var(--money); color: #fff; border-color: var(--money); }
+  .four { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; width: 1280px; margin: 0 auto 30px; }
+  .four .cell { position: relative; height: 470px; background: #c9d2df; border-radius: 10px; overflow: hidden; }
+  .four .cell .dlg { top: 26px; }
+  .four .lbl { position: absolute; left: 12px; bottom: 10px; font-size: 12.5px; color: #2f3b4f; font-weight: 600; }
+  .chk { font-size: 12px; color: var(--ink-3); }
+  .chk b { color: var(--ink-2); font-weight: 600; }
+  .chk.bad b { color: var(--stop); }
+</style>
+<style>
+  .ro { height: 34px; border: 1px solid var(--rule-soft); border-radius: 8px; padding: 0 10px; display: flex; align-items: center; background: var(--well); color: var(--ink); font-size: 13.5px; gap: 8px; }
+  .ro .lk { margin-left: auto; color: var(--ink-3); font-size: 12px; }
+  .lockbar { display: flex; gap: 10px; align-items: center; background: var(--money-soft); color: var(--money-2); border-radius: 8px; padding: 8px 12px; font-size: 13px; }
+  .lockbar .sp { flex: 1; }
+  .adm-top { height: 48px; background: var(--chrome); color: #fff; display: flex; align-items: center; padding: 0 16px; gap: 14px; }
+  .tabs2 { display: flex; gap: 2px; border-bottom: 1px solid var(--rule); margin-top: 8px; } .tabs2 span { padding: 8px 12px; font-size: 13px; color: var(--ink-2); } .tabs2 span.on { color: var(--chrome); box-shadow: inset 0 -2px 0 var(--chrome); font-weight: 600; }
+  .pcrow { display: flex; justify-content: space-between; font-size: 12.5px; padding: 5px 0; border-top: 1px solid var(--rule-soft); }
+</style>
+</head>
+<body>
+<div class="intro">
+  <h1>Company details from Super admin — mock-up (V2)</h1>
+  <p>Plan: <b>docs/39 §12.6</b>. For offline-only companies (setup A) the company's details — name, country, tax number, first shop, address, phone, owner — are kept in <b>Super admin</b>. The PC gets them inside its signed licence at activation, at every check and on Sync. First start becomes <b>Confirm and start</b>: nothing to type except the owner's sign-in, password and PIN. On the PC those details are read-only; a change in Super admin reaches every PC. Screens: 1 Super admin › business › Company details · 2 Edit company details · 3 The PC's first start: Confirm and start · 4 Settings › Business on the PC · 5 Sync result after a change.</p>
+</div>
+
+<div class="caption">1 · Super admin › Businesses › Gamma Stores › Overview — new "Company details" box
+  <small>Only for offline companies (their data is on their PCs). Shows the registered details, the version, and which PCs have it.</small></div>
+<div class="screen" style="min-height:560px">
+  <div class="adm-top"><span class="logo" style="font-weight:700">Quikpair · Super admin</span><span class="sp" style="flex:1"></span><span class="chip" style="font-size:12.5px;background:rgba(255,255,255,.14);border-radius:999px;padding:4px 10px">Super admin</span></div>
+  <div class="work">
+    <div class="card" style="padding-bottom:0">
+      <div class="crumb">‹ Businesses</div>
+      <div style="display:flex;gap:10px;align-items:center;margin-top:4px"><h1 class="t">Gamma Stores LLC</h1><span class="pill ok">Active</span><span class="pill off">Offline (PCs)</span></div>
+      <div class="lede">#7 · since 8 Dec 2026 · GSTIN 32ABCDE1234F1Z5</div>
+      <div class="tabs2"><span class="on">Overview</span><span>Plan &amp; payments</span><span>Data</span><span>PCs &amp; keys 2</span><span>Activity</span></div>
+    </div>
+    <div class="row">
+      <div class="card grow">
+        <div class="ch"><h2>Company details <span class="sub">· sent to its PCs</span></h2><span class="btn s sm">Edit</span></div>
+        <dl class="kv" style="grid-template-columns:150px 1fr">
+          <dt>Business name</dt><dd>Gamma Stores LLC</dd>
+          <dt>Country</dt><dd>🇮🇳 India · ₹ · Asia/Kolkata</dd>
+          <dt>GSTIN</dt><dd>32ABCDE1234F1Z5</dd>
+          <dt>First shop</dt><dd>Gamma Main · Kerala (32)</dd>
+          <dt>Address</dt><dd>12 MG Road, Kochi 682016</dd>
+          <dt>Phone</dt><dd>+91 98470 12345</dd>
+          <dt>Owner</dt><dd>Anil Kumar · anil@gammastores.in</dd>
+        </dl>
+      </div>
+      <div class="side">
+        <div class="card"><div class="ch"><h2>On its PCs</h2><span class="pill soft">Version 4</span></div>
+          <div class="pcrow"><span>S1 · SHOP-PC</span><span><span class="pill ok">Version 4</span></span></div>
+          <div class="pcrow"><span>S2 · OFFICE-LAPTOP</span><span class="pill wait">Version 3 · last seen 2 days ago</span></div>
+          <div class="note" style="margin-top:8px">A PC takes a change at its next check (every hour while online) or on Company › Sync company details.</div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="caption">2 · Edit company details (modal)
+  <small>Saving raises the version; every PC of the company gets it at its next check. The country is locked once a PC has activated (currency, taxes and bills depend on it).</small></div>
+<div class="screen modal-bg" style="min-height:640px">
+  <div class="adm-top"><span class="logo" style="font-weight:700">Quikpair · Super admin</span></div>
+  <div class="modal" style="width:640px;top:40px">
+    <div class="h">Company details <span>Gamma Stores LLC · version 4</span></div>
+    <div class="b">
+      <div class="field"><label>Business name</label><div class="in">Gamma Stores LLC</div></div>
+      <div class="grid2">
+        <div class="field"><label>Country</label><div class="ro">🇮🇳 India<span class="lk">🔒 a PC is activated</span></div></div>
+        <div class="field"><label>Tax label · number</label><div class="in">GSTIN · 32ABCDE1234F1Z5</div></div>
+      </div>
+      <div class="grid2">
+        <div class="field"><label>First shop name</label><div class="in">Gamma Main</div></div>
+        <div class="field"><label>Phone</label><div class="in">+91 98470 12345</div></div>
+      </div>
+      <div class="field"><label>Address</label><div class="in">12 MG Road, Kochi 682016</div></div>
+      <div class="grid2">
+        <div class="field"><label>State</label><div class="in">Kerala</div></div>
+        <div class="field"><label>State code</label><div class="in">32</div></div>
+      </div>
+      <div class="grid2">
+        <div class="field"><label>Owner name</label><div class="in">Anil Kumar</div></div>
+        <div class="field"><label>Owner email</label><div class="in">anil@gammastores.in</div></div>
+      </div>
+      <div class="note">Its PCs take this at their next check — every hour while online, or Company › Sync company details.</div>
+    </div>
+    <div class="f"><span class="btn s">Cancel</span><span class="btn m">Save — send to its PCs</span></div>
+  </div>
+</div>
+
+<div class="caption">3 · The PC's first start after activation — "Confirm and start"
+  <small>Replaces the setup form for these companies. The details come from Quikpair; the owner chooses only how they sign in on this PC.</small></div>
+<div class="win">
+  <div class="titlebar"><span class="dots"><i></i><i></i><i></i></span><span class="sp" style="flex:1"></span><span>Quikpair ERP — Gamma Stores LLC</span></div>
+  <div class="screen" style="box-shadow:none;margin:0;min-height:640px">
+    <div class="full">
+      <div class="blk">
+        <div class="steps"><i>1 Activate</i><i class="on">2 Confirm and start</i></div>
+        <h2>Confirm your company</h2>
+        <div class="lede">These details are from your Quikpair account. If anything is wrong, ask us to correct it — this PC takes the correction by itself.</div>
+        <dl class="kv" style="grid-template-columns:130px 1fr;background:var(--well);border-radius:8px;padding:10px 12px">
+          <dt>Business</dt><dd>Gamma Stores LLC</dd>
+          <dt>Country</dt><dd>🇮🇳 India · ₹</dd>
+          <dt>GSTIN</dt><dd>32ABCDE1234F1Z5</dd>
+          <dt>Shop</dt><dd>Gamma Main · Kerala (32)</dd>
+          <dt>Address</dt><dd>12 MG Road, Kochi 682016 · +91 98470 12345</dd>
+          <dt>Plan</dt><dd>Shop Pro · valid until 31 Dec 2027</dd>
+        </dl>
+        <h3 style="font-size:14px;margin-top:4px">Your sign-in on this PC — Anil Kumar</h3>
+        <div class="grid3">
+          <div class="field"><label>Sign-in name</label><div class="in">anil</div></div>
+          <div class="field"><label>Password</label><div class="in ph">••••••••</div></div>
+          <div class="field"><label>PIN (4–8 digits)</label><div class="in ph">••••</div></div>
+        </div>
+        <div style="display:flex;justify-content:flex-end"><span class="btn m">Confirm and start</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="caption">4 · Settings › Business on the PC
+  <small>The registered fields are read-only, with a note. Everything else (currency format, POS options, columns…) stays editable as today. Settings › Shops does the same for the registered shop.</small></div>
+<div class="win">
+  <div class="titlebar"><span class="dots"><i></i><i></i><i></i></span><span class="mi">File</span><span class="mi">View</span><span class="mi">Company</span><span class="sp" style="flex:1"></span><span>Quikpair ERP — Gamma Stores LLC</span></div>
+  <div class="screen" style="box-shadow:none;margin:0;min-height:560px">
+    <div class="top"><span class="logo">Quikpair</span><nav><a>Home</a><a>Sales</a><a>Purchases</a><a>Inventory</a><a>Accounts</a><a>Reports</a><a class="on">Settings</a></nav><span class="sp"></span><span class="chip">Gamma Stores LLC</span><span class="act">Actions</span></div>
+    <div class="work" style="max-width:900px">
+      <div><div class="crumb">Settings</div><h1 class="t">Business</h1></div>
+      <div class="lockbar"><span>🔒</span><span><b>Set by Quikpair.</b> The name, country and tax number come from your Quikpair account — ask us to change them.</span><span class="sp"></span><span class="btn s sm">Sync company details</span></div>
+      <div class="card" style="display:flex;flex-direction:column;gap:10px">
+        <div class="field"><label>Business name</label><div class="ro">Gamma Stores LLC<span class="lk">🔒 Set by Quikpair</span></div></div>
+        <div class="grid2">
+          <div class="field"><label>Country</label><div class="ro">🇮🇳 India<span class="lk">🔒</span></div></div>
+          <div class="field"><label>Tax label · number</label><div class="ro">GSTIN · 32ABCDE1234F1Z5<span class="lk">🔒</span></div></div>
+        </div>
+        <div class="grid3">
+          <div class="field"><label>Currency code</label><div class="in">INR</div></div>
+          <div class="field"><label>Symbol</label><div class="in">₹</div></div>
+          <div class="field"><label>Money decimals</label><div class="in">2</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="caption">5 · Sync result after Super admin changed the details
+  <small>The same dialog as V1, with the detail lines. The change is already in the app: bills printed from now show the new name and number.</small></div>
+<div class="four" style="grid-template-columns:1fr">
+  <div class="cell" style="height:380px"><div class="dlg"><div class="ic">↻</div><h3>Company details updated</h3>
+    <dl class="chg"><dt>Name</dt><dd><s>Gamma Stores</s> → Gamma Stores LLC</dd><dt>GSTIN</dt><dd><s>32ABCDE1234F1Z4</s> → 32ABCDE1234F1Z5</dd><dt>Shop address</dt><dd>12 MG Road, Kochi 682016</dd></dl>
+    <div class="chk">New bills and prints use them from now.</div>
+    <div class="bt"><span class="d">OK</span></div></div></div>
+</div>
+</body>
+</html>
