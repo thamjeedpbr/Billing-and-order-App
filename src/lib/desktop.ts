@@ -36,6 +36,14 @@ type DesktopBridge = {
     /** Run a sync with the website now; false where this PC doesn't sync. */
     now: () => Promise<boolean>;
   };
+  /** Windows / Mac app on this PC's own data (setups A–C), newer versions: Settings › Backups (docs/38). */
+  backup?: {
+    now: () => Promise<{ ok: boolean; file?: string; error?: string }>;
+    /** Restore from a file (the app asks which, and saves the current data first). */
+    restore: () => Promise<boolean>;
+    /** get: this PC's backup folder · open: show it · change: choose another · pick: choose a folder to copy backups to. */
+    folder: (op: "get" | "open" | "change" | "pick") => Promise<string | null>;
+  };
   /** Windows / Mac app, a counter the shop PC turned off: back to the welcome screen to choose another setup. */
   changeSetup?: () => Promise<boolean>;
 };

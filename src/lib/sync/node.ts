@@ -14,6 +14,8 @@ export const LOCAL_TABLES = [
   "wa_channels", "wa_conversations", "wa_messages",
   // docs/37 §12: UAE e-invoicing providers, our accounts (sealed keys) and each company's choice — website control DB only
   "einv_providers", "einv_accounts", "einv_assignments", "einv_usage", "einv_payments",
+  // docs/38: a PC's backup places (its own sealed keys) and the files / copies on its disk
+  "pc_backup_settings", "pc_backup_places", "pc_backup_files", "pc_backup_copies",
   // docs/18 §7h: the shop PC's own devices list and health samples
   "hub_devices", "hub_metrics",
 ] as const;

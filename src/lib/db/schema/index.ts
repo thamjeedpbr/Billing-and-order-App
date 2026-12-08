@@ -29,3 +29,4 @@ export * from "./scales";
 export * from "./einvoice";
 export * from "./hub";
 export * from "./loyalty";
+export * from "./pc-backup";

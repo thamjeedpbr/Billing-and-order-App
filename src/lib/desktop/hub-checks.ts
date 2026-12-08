@@ -11,7 +11,10 @@ export type SyncInfo = { on: boolean; ok: boolean | null; at: string | null; wai
 const GB = 1024 ** 3;
 export const DISK_LOW_BYTES = 5 * GB;
 
-export function hubAlerts(n: HubNow, probe: HubProbe | null, sync: SyncInfo, waitingDevices: number, now = Date.now()): HubAlert[] {
+/** docs/38: the places off this PC that backups are copied to, and when a copy last reached one. */
+export type OffPcInfo = { places: number; lastOkAt: number | null };
+
+export function hubAlerts(n: HubNow, probe: HubProbe | null, sync: SyncInfo, waitingDevices: number, now = Date.now(), offPc: OffPcInfo | null = null): HubAlert[] {
   const out: HubAlert[] = [];
   if (waitingDevices > 0) out.push({ tone: "info", title: `${waitingDevices} new device${waitingDevices > 1 ? "s" : ""} waiting.`, text: "Approve or refuse on the Devices tab.", tab: "devices" });
   if (probe?.sleepMinutes) out.push({ tone: "error", title: "Sleep is on.", text: `This PC goes to sleep after ${probe.sleepMinutes} min with nobody using it — every counter stops billing while it sleeps. Set sleep to Never (Windows Settings › System › Power).` });
@@ -24,6 +27,8 @@ export function hubAlerts(n: HubNow, probe: HubProbe | null, sync: SyncInfo, wai
   if (probe && probe.backupDir != null) {
     const age = probe.lastBackupAt ? now - probe.lastBackupAt : Infinity;
     if (age > 48 * 3600_000) out.push({ tone: "error", title: probe.lastBackupAt ? "No backup for 2 days." : "No backup yet.", text: "This PC backs up every day while the app is open. Use This PC › Back up now, and keep the app open." });
+    // a copy off this PC (docs/38): a broken or stolen PC takes the backups in its own folder with it
+    else if (offPc?.places && (!offPc.lastOkAt || now - offPc.lastOkAt > 48 * 3600_000)) out.push({ tone: "error", title: "No copy has left this PC in 2 days.", text: "Settings › Backups shows why — no internet, or a place that refuses the copy." });
   }
   if (probe && probe.otherHubs.length) out.push({ tone: "error", title: "Another shop PC of this business is on this Wi-Fi.", text: `${probe.otherHubs.map((h) => h.name || h.address).join(", ")} — bills split over two PCs. Make one of them a counter (File › Change setup).`, tab: "network" });
   return out;

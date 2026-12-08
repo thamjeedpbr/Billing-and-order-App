@@ -110,7 +110,8 @@ function s3Store(c: S3Config): Store {
     label: "S3-compatible storage",
     async put(bucket, key, body, contentType) {
       const data = body instanceof Blob ? await body.arrayBuffer() : body;
-      const res = await aws.fetch(url(bucket, key), { method: "PUT", body: data as BodyInit, headers: { "content-type": contentType }, signal: AbortSignal.timeout(TIMEOUT) });
+      // a big file (a PC's backup, docs/38) on a slow line: 30 s plus 1 s for every 25 KB
+      const res = await aws.fetch(url(bucket, key), { method: "PUT", body: data as BodyInit, headers: { "content-type": contentType }, signal: AbortSignal.timeout(TIMEOUT + Math.ceil(data.byteLength / 25)) });
       if (!res.ok) throw await fail("upload", res);
     },
     async sign(bucket, key, seconds, download) {

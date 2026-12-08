@@ -51,7 +51,9 @@
     ".next-arabic/types/**/*.ts",
     ".next-arabic/dev/types/**/*.ts",
     ".next-loyalty/types/**/*.ts",
-    ".next-loyalty/dev/types/**/*.ts"
+    ".next-loyalty/dev/types/**/*.ts",
+    ".next-backup/types/**/*.ts",
+    ".next-backup/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

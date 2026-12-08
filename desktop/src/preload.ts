@@ -53,6 +53,13 @@ contextBridge.exposeInMainWorld("desktop", {
     void ipcRenderer.invoke("desktop:update", "get").then((s) => { if (s) fn(s); });
   },
   updateAction: (what: "restart" | "later" | "hide") => ipcRenderer.invoke("desktop:update", what) as Promise<unknown>,
+  /** Settings › Backups on this PC (docs/38): back up now, restore (the file dialog), this PC's backup folder, and a
+   *  folder to copy backups to. */
+  backup: {
+    now: () => ipcRenderer.invoke("desktop:backup-now") as Promise<{ ok: boolean; file?: string; error?: string }>,
+    restore: () => ipcRenderer.invoke("desktop:backup-restore") as Promise<boolean>,
+    folder: (op: "get" | "open" | "change" | "pick") => ipcRenderer.invoke("desktop:backup-folder", op) as Promise<string | null>,
+  },
   /** Settings › Sync on this PC (docs/18 §7i): run a sync now. */
   sync: {
     now: () => ipcRenderer.invoke("desktop:sync-now") as Promise<boolean>,

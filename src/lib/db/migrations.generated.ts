@@ -1775,6 +1775,26 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "CREATE UNIQUE INDEX \"zatca_attempts_remote_uq\" ON \"zatca_attempts\" USING btree (\"business_id\",\"node\",\"remote_id\") WHERE remote_id is not null;",
    "CREATE UNIQUE INDEX \"zatca_units_remote_uq\" ON \"zatca_units\" USING btree (\"business_id\",\"node\",\"remote_id\") WHERE node is not null;"
   ]
+ },
+ {
+  "tag": "0094_pc_backup",
+  "when": 1796726758403,
+  "hash": "bb1d010e329be378bec763060b90914426d7ea0327ca7db257c15edef5df6c32",
+  "statements": [
+   "CREATE TABLE \"pc_backup_copies\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"pc_backup_copies_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"file_id\" bigint NOT NULL,\n\t\"place_id\" bigint NOT NULL,\n\t\"status\" text NOT NULL,\n\t\"offline\" boolean DEFAULT false NOT NULL,\n\t\"key\" text,\n\t\"bytes\" bigint,\n\t\"encrypted\" boolean DEFAULT false NOT NULL,\n\t\"attempts\" integer DEFAULT 0 NOT NULL,\n\t\"next_try_at\" timestamp with time zone,\n\t\"error\" text,\n\t\"started_at\" timestamp with time zone,\n\t\"done_at\" timestamp with time zone,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "CREATE TABLE \"pc_backup_files\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"pc_backup_files_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"name\" text NOT NULL,\n\t\"path\" text NOT NULL,\n\t\"bytes\" bigint NOT NULL,\n\t\"sha256\" text NOT NULL,\n\t\"kind\" text NOT NULL,\n\t\"made_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "CREATE TABLE \"pc_backup_places\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"pc_backup_places_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"slot\" integer NOT NULL,\n\t\"kind\" text NOT NULL,\n\t\"preset\" text,\n\t\"endpoint\" text,\n\t\"region\" text,\n\t\"bucket\" text,\n\t\"prefix\" text,\n\t\"access_key_id\" text,\n\t\"secret_sealed\" text,\n\t\"path_style\" boolean DEFAULT true NOT NULL,\n\t\"folder_path\" text,\n\t\"keep_days\" integer DEFAULT 30 NOT NULL,\n\t\"keep_monthly\" integer DEFAULT 12 NOT NULL,\n\t\"last_ok_at\" timestamp with time zone,\n\t\"last_try_at\" timestamp with time zone,\n\t\"last_error\" text,\n\t\"updated_by\" integer,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
+   "CREATE TABLE \"pc_backup_settings\" (\n\t\"business_id\" bigint PRIMARY KEY NOT NULL,\n\t\"run_at\" text,\n\t\"run_at_2\" text,\n\t\"on_quit\" boolean DEFAULT false NOT NULL,\n\t\"passphrase_sealed\" text,\n\t\"passphrase_set_at\" timestamp with time zone,\n\t\"updated_by\" integer,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
+   "ALTER TABLE \"pc_backup_copies\" ADD CONSTRAINT \"pc_backup_copies_file_id_pc_backup_files_id_fk\" FOREIGN KEY (\"file_id\") REFERENCES \"public\".\"pc_backup_files\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+   "ALTER TABLE \"pc_backup_copies\" ADD CONSTRAINT \"pc_backup_copies_place_id_pc_backup_places_id_fk\" FOREIGN KEY (\"place_id\") REFERENCES \"public\".\"pc_backup_places\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+   "ALTER TABLE \"pc_backup_files\" ADD CONSTRAINT \"pc_backup_files_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"pc_backup_places\" ADD CONSTRAINT \"pc_backup_places_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"pc_backup_settings\" ADD CONSTRAINT \"pc_backup_settings_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE INDEX \"pc_backup_copies_place_idx\" ON \"pc_backup_copies\" USING btree (\"place_id\",\"status\");",
+   "CREATE INDEX \"pc_backup_copies_file_idx\" ON \"pc_backup_copies\" USING btree (\"file_id\");",
+   "CREATE INDEX \"pc_backup_files_made_idx\" ON \"pc_backup_files\" USING btree (\"business_id\",\"made_at\");",
+   "CREATE UNIQUE INDEX \"pc_backup_places_slot_uq\" ON \"pc_backup_places\" USING btree (\"business_id\",\"slot\");"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

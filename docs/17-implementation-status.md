@@ -557,3 +557,12 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Optional module `loyalty` (migration 0091: `loyalty_rules`, `loyalty_entries`, `contacts.loyalty_member`). Settings › Loyalty points (rate per amount, count before / after tax, earn when billed or paid, rounding, minimum bill, channels, everyone / members, point value, minimum to redeem, steps, max share of a bill, print on bill); category / sub-category rules (replace or extra, dates). Points start from the first save of the settings (no backfill).
 - Earning engine `syncDocumentLoyalty` (sync-to-target, rates frozen on the bill) runs wherever commissions sync: bill save / edit / cancel, returns, notes, merge, repair delivery, rentals, payments (refreshPaid). Customer page Loyalty tab (history, add / deduct with a reason, membership), points on the POS customer chip and picker, "You earned N points" on thermal / A4 / Saudi receipts. Keys `loyalty.*` (run `pnpm db:seed`). Tests: `tests/loyalty.test.ts`.
 - Not yet (L2–L5): paying with points (POS multi-pay) and its books entry (Loyalty rewards expense), move to wallet, reports, Store API, expiry.
+
+## Offline PC backups — DB1, 2026-12-08 — docs/38
+- Settings › Backups on the desktop app (setups A–C): backup times (two a day or any time), back up before closing, This PC folder (open / change), up to two places off the PC — **Supabase** Storage, **S3**-compatible, or a **Folder** (USB drive, NAS, OneDrive / Dropbox folder) — each with Test, keep days and monthly copies. Mock-up: docs/mockups/desktop-backup.html.
+- Copies wait while offline and go when the network is back (5 → 60 min retries); refused uploads retry hourly; only the newest waiting backup goes; per-place prune. Optional passphrase locks every off-PC copy (shown once).
+- The shell asks the PC's server when a backup is due (`/api/hub/backup`) and reports each file; uploads run there and in the cron tick. Shop PC dashboard: "off this PC" on the backup tile, alert when nothing left the PC in 2 days.
+- Tables `pc_backup_settings`, `pc_backup_places`, `pc_backup_files`, `pc_backup_copies` (migration 0094) are local to each PC and never sync. Desktop must be rebuilt.
+- Tests: `tests/pc-backup-rules.test.ts`, `tests/pc-backup.test.ts`.
+- Not yet: Google Drive (DB2), restore from a place / locked restore (DB3), red line on Home for a failing place.
+

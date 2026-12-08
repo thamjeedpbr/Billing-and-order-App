@@ -38,11 +38,34 @@ let origin = "";          // the app's origin: the website, or this PC's own ser
 let pgPort = 0, appPort = 0, databaseUrl = "";
 let directHost: string | null = null; // setup D: the business database this PC works on (host only, for the menu)
 let quitting = false;
+let localUrl = "";        // this PC's own app server on setups A–C (backups report to it, docs/38); "" on setup D / remote
+let backupOnQuit = false; // Settings › Backups: also back up when the app is closed
+let backingUp: Promise<string> | null = null;
 let stopDiscovery = () => {};
 let fallback: Fallback | null = null;  // remote mode: website ⇄ shop PC
 const timers: NodeJS.Timeout[] = [];
 
 const STATIC = (f: string) => path.join(__dirname, "..", "static", f);
+
+/**
+ * Make a backup in this PC's backup folder, then tell the app server, which copies it to the places off this PC
+ * (Settings › Backups, docs/38). One at a time: a second ask while one runs gets the same file.
+ */
+function makeBackup(kind: "daily" | "manual" | "quit"): Promise<string> {
+  backingUp ??= (async () => {
+    const file = await backupNow(config.backupDir ?? defaultBackupDir(), databaseUrl);
+    config.lastBackupAt = Date.now(); saveConfig(config); void buildMenu();
+    await reportBackup(file, kind);
+    return file;
+  })().finally(() => { backingUp = null; });
+  return backingUp;
+}
+/** Tell the app server about a backup file (it records it; a restore's safety copy stays on the PC). Never throws. */
+async function reportBackup(file: string, kind: "daily" | "manual" | "quit" | "restore") {
+  if (!localUrl || !secrets) return;
+  await fetch(`${localUrl}/api/hub/backup`, { method: "POST", headers: { Authorization: `Bearer ${secrets.jobSecret}`, "Content-Type": "application/json" }, body: JSON.stringify({ path: file, kind }) })
+    .catch((err) => console.error("backup report failed", err));
+}
 const isOfflinePage = (url: string) => url.split("?")[0] === pathToFileURL(STATIC("offline.html")).href;
 const pcLabel = (h: { name: string; address: string; port: number }) => (h.name ? `${h.name} (${h.address})` : h.address) + (h.port !== 3017 ? `:${h.port}` : "");
 const isStaticPage = (url: string) => ["offline.html", "welcome.html", "starting.html", "activate.html", "print-agent.html", "update.html"].some((f) => url.split("?")[0] === pathToFileURL(STATIC(f)).href);
@@ -218,6 +241,32 @@ function ipc() {
     syncNow();
     return true;
   });
+  // Settings › Backups on this PC (docs/38): back up now, restore, the PC's backup folder, a folder to copy to
+  const onBackupPage = (url: string) => config.mode === "local" && !!localUrl && isAppUrl(url);
+  ipcMain.handle("desktop:backup-now", async (e) => {
+    if (!onBackupPage(e.sender.getURL())) return { ok: false, error: "Not allowed" };
+    try { return { ok: true, file: await makeBackup("manual") }; } catch (err) { return { ok: false, error: err instanceof Error ? err.message : String(err) }; }
+  });
+  ipcMain.handle("desktop:backup-restore", async (e) => {
+    if (!onBackupPage(e.sender.getURL())) return false;
+    void restoreFlow();
+    return true;
+  });
+  ipcMain.handle("desktop:backup-folder", async (e, op: unknown) => {
+    if (!onBackupPage(e.sender.getURL())) return null;
+    const dir = config.backupDir ?? defaultBackupDir();
+    if (op === "open") { void shell.openPath(dir); return dir; }
+    if (op === "change") {
+      const r = await dialog.showOpenDialog(main!, { properties: ["openDirectory", "createDirectory"], defaultPath: dir });
+      if (!r.canceled && r.filePaths[0]) { config.backupDir = r.filePaths[0]; saveConfig(config); void buildMenu(); }
+      return config.backupDir ?? defaultBackupDir();
+    }
+    if (op === "pick") { // a folder to copy backups to (USB drive, network folder, a Google Drive folder…)
+      const r = await dialog.showOpenDialog(main!, { title: "Choose a folder for backup copies", properties: ["openDirectory", "createDirectory"] });
+      return r.canceled ? null : r.filePaths[0] ?? null;
+    }
+    return dir;
+  });
   // a counter the shop PC turned off (its /hub-device screen): choose another setup
   ipcMain.handle("desktop:change-setup", async (e) => {
     if (config.mode !== "client" || !config.shopPc) return false;
@@ -378,15 +427,20 @@ async function startLocal() {
   // the light job runner (stock drift check …) — what the cloud's cron worker does online
   const cron = () => void fetch(`${url}/api/cron`, { method: "POST", headers: { Authorization: `Bearer ${secrets!.jobSecret}` } }).catch(() => {});
   timers.push(setInterval(cron, 5 * 60_000));
-  // daily backup: at start when the last one is older than 20 h, then checked every 6 h
-  const maybeBackup = () => {
-    if (config.lastBackupAt && Date.now() - config.lastBackupAt < 20 * 3600_000) return;
-    backupNow(config.backupDir ?? defaultBackupDir(), databaseUrl)
-      .then(() => { config.lastBackupAt = Date.now(); saveConfig(config); void buildMenu(); })
-      .catch((err) => console.error("backup failed", err));
-  };
-  timers.push(setTimeout(maybeBackup, 60_000));
-  timers.push(setInterval(maybeBackup, 6 * 3600_000));
+  // backups (docs/38): the app server says when one is due — the set times of Settings › Backups (a time missed while
+  // the PC was off: as soon as it starts), or once a day when none is set. Asked a minute after start, then every 2 min.
+  localUrl = url;
+  const backupTick = () => void fetch(`${url}/api/hub/backup?last=${config.lastBackupAt ?? 0}`, { headers: { Authorization: `Bearer ${secrets!.jobSecret}` } })
+    .then(async (r) => {
+      const plan = r.ok ? await r.json() as { due: boolean; onQuit: boolean } : null;
+      if (plan) backupOnQuit = plan.onQuit;
+      // the server can't tell (still starting?): the old rule, once a day
+      const due = plan ? plan.due : !config.lastBackupAt || Date.now() - config.lastBackupAt >= 20 * 3600_000;
+      if (due) await makeBackup("daily");
+    })
+    .catch((err) => console.error("backup failed", err));
+  timers.push(setTimeout(backupTick, 60_000));
+  timers.push(setInterval(backupTick, 2 * 60_000));
   // licence: renew now and every 6 hours whenever the website can be reached (the app server re-reads the file).
   // Cloud sync switched on or off for the business (Super admin › Plan › Setup) takes effect here: the app restarts once
   // so sync starts (and downloads) or stops — no one has to close and open it (docs/18 §0 "Changing setup").
@@ -415,6 +469,7 @@ async function startLocal() {
  */
 async function startDirect(url: string) {
   directHost = new URL(url).host;
+  localUrl = ""; backupOnQuit = false;
   await load(main!.loadFile(STATIC("starting.html"), { query: { step: "Connecting to your business's database…" } }));
   await bootDirectDatabase(url);
   databaseUrl = url;
@@ -659,6 +714,7 @@ async function restoreFlow() {
   try {
     const safety = await backupNow(config.backupDir ?? defaultBackupDir(), databaseUrl, file);
     config.lastBackupAt = Date.now(); saveConfig(config);
+    await reportBackup(safety, "restore");
     stopTimers(); // no scheduled backup or job may run while the tables are being replaced
     await stopServer();
     void main?.loadFile(STATIC("starting.html"), { query: { step: "Restoring the backup…" } });
@@ -710,9 +766,10 @@ async function buildMenu() {
     ] as MenuItemConstructorOptions[] : localBackupItems()),
   ] }] : [];
   function localBackupItems(): MenuItemConstructorOptions[] { return [
-    { label: "Back up now", click: () => void backupNow(config.backupDir ?? defaultBackupDir(), databaseUrl)
-      .then((f) => { config.lastBackupAt = Date.now(); saveConfig(config); void buildMenu(); void dialog.showMessageBox({ type: "info", message: "Backup saved", detail: f }); })
+    { label: "Back up now", click: () => void makeBackup("manual")
+      .then((f) => void dialog.showMessageBox({ type: "info", message: "Backup saved", detail: `${f}\n\nCopies to the places in Settings › Backups go up in the background.` }))
       .catch((err) => dialog.showErrorBox("Backup failed", err instanceof Error ? err.message : String(err))) },
+    { label: "Backup settings…", click: () => { if (origin) void main?.loadURL(`${origin}/settings/backups`); } },
     { label: "Choose backup folder…", click: async () => {
       const r = await dialog.showOpenDialog({ properties: ["openDirectory", "createDirectory"], defaultPath: config.backupDir ?? defaultBackupDir() });
       if (!r.canceled && r.filePaths[0]) { config.backupDir = r.filePaths[0]; saveConfig(config); void buildMenu(); }
@@ -813,9 +870,12 @@ else {
   app.on("before-quit", (e) => {
     if (quitting) return;
     e.preventDefault(); quitting = true;
-    // a clean stop that takes longer than a minute is stuck: stop hard
-    const stuck = setTimeout(() => void forceQuit(), 60_000);
-    void shutdown().finally(() => {
+    // Settings › Backups › "also back up when the app is closed" (docs/38): at most once an hour, never while updating
+    const quitBackup = !installing && backupOnQuit && !!localUrl && Date.now() - (config.lastBackupAt ?? 0) > 3_600_000;
+    if (quitBackup) void main?.loadFile(STATIC("starting.html"), { query: { step: "Backing up before closing…" } });
+    // a clean stop that takes longer than a minute (five with the backup) is stuck: stop hard
+    const stuck = setTimeout(() => void forceQuit(), quitBackup ? 5 * 60_000 : 60_000);
+    void (quitBackup ? makeBackup("quit").then(() => {}, (err) => console.error("backup on close failed", err)) : Promise.resolve()).then(() => shutdown()).finally(() => {
       clearTimeout(stuck);
       if (!installing) return app.exit(0);
       // the database is down: now the installer may replace the app. Not silent: its window shows the progress, and it

@@ -3,13 +3,27 @@ import { Alert, Card, PageHeader } from "@/components/ui";
 import { BusinessBackups } from "@/components/files/BackupPanels";
 import { isDesktop } from "@/lib/runtime";
 import { businessBackupView } from "@/lib/services/backup-admin";
+import { PcBackups } from "./PcBackups";
 
 export const dynamic = "force-dynamic";
 
-/** Settings › Backups (docs/12 §6c): nightly copies of the business's data, how long they're kept, download. Website only. */
+/**
+ * Settings › Backups. Website (docs/12 §6c): nightly copies of the business's data, how long they're kept, download.
+ * Desktop app on its own data (setups A–C, docs/38): this PC's backups, the set times, and the places off this PC.
+ */
 export default async function BackupsPage() {
-  await requirePermission("settings.backup");
-  if (isDesktop()) return <div><PageHeader title="Backups" /><Alert tone="info">This PC backs itself up: use Backups in the desktop app&apos;s menu. Website backups are in Settings › Backups on the website.</Alert></div>;
+  const session = await requirePermission("settings.backup");
+  if (isDesktop()) {
+    if (process.env.DESKTOP_SETUP === "direct") return <div><PageHeader title="Backups" /><Alert tone="info">This PC works on your business&apos;s own database: its provider keeps the backups.</Alert></div>;
+    const { backupView } = await import("@/lib/services/pc-backup");
+    const view = await backupView(session.business!.id);
+    return (
+      <div className="flex flex-col gap-3">
+        <PageHeader title="Backups" subtitle="A copy of all this shop's data, every day — on this PC and in the places you choose" />
+        <PcBackups view={view} canEdit={!session.sub?.readOnly} />
+      </div>
+    );
+  }
   const v = await businessBackupView();
   return (
     <div className="flex flex-col gap-3">
