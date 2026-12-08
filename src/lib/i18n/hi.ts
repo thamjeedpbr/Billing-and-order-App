@@ -397,6 +397,8 @@ export const hi: Record<string, string> = {
   "🖨 Print": "🖨 प्रिंट",
   "Print the receipt": "रसीद प्रिंट करें",
   "After each bill the receipt prints by itself": "हर बिल के बाद रसीद अपने आप प्रिंट होती है",
+  "Show print preview": "प्रिंट से पहले रसीद देखें",
+  "See the receipt first, then tap Print. Off: it prints straight away": "पहले रसीद देखें, फिर Print दबाएँ। बंद होने पर सीधे प्रिंट होती है",
   "Ask the manager to open the cash register": "मैनेजर से कैश रजिस्टर खोलने को कहें",
   "Needed before you can take money": "पैसे लेने से पहले ज़रूरी है",
   "Open the cash register first": "पहले कैश रजिस्टर खोलें",

@@ -43,7 +43,9 @@ run("sync engine", () => {
       await seedPermissionRegistry(db as never);
       const { drizzle } = await import("drizzle-orm/postgres-js");
       await seedPermissionRegistry(drizzle(pc, { schema: s, casing: "snake_case" }) as never); // the desktop boot does this
-      const [biz] = await db.insert(s.businesses).values({ name: "Synced Shop" }).returning();
+      // a Saudi business: its country must reach the PC (countries stays local, same ids everywhere)
+      const [sa] = await web<{ id: number }[]>`select id::int as id from countries where code = 'SA'`;
+      const [biz] = await db.insert(s.businesses).values({ name: "Synced Shop", countryId: sa!.id, currencyCode: "SAR", timeZone: "Asia/Riyadh" }).returning();
       const [other] = await db.insert(s.businesses).values({ name: "Someone Else" }).returning();
       for (const b of [biz!, other!]) {
         await provisionBusiness(db as never, b.id);
@@ -67,6 +69,7 @@ run("sync engine", () => {
       expect(await count(pc, "sync_inbox")).toBe(0);
       expect(await pc`select tbl, error from sync_conflicts`).toEqual([]);
       expect(await count(pc, "businesses")).toBe(1); // only this business
+      expect(await pc`select country_id::int as c, currency_code as cur, time_zone as tz from businesses`).toEqual([{ c: sa!.id, cur: "SAR", tz: "Asia/Riyadh" }]);
       for (const t of ["contacts", "payment_methods", "roles", "role_permissions", "locations", "users", "units"]) {
         const scope = t === "role_permissions" ? `role_id in (select id from roles where business_id = ${biz!.id})` : `business_id = ${biz!.id}`;
         expect({ t, n: await count(pc, t) }).toEqual({ t, n: await count(web, t, scope) });

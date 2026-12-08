@@ -1738,6 +1738,27 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "CREATE INDEX \"loyalty_entries_source_idx\" ON \"loyalty_entries\" USING btree (\"business_id\",\"source_type\",\"source_id\");",
    "CREATE INDEX \"loyalty_rules_business_idx\" ON \"loyalty_rules\" USING btree (\"business_id\",\"is_active\");"
   ]
+ },
+ {
+  "tag": "0091_zatca_cloud_copy",
+  "when": 1796707258879,
+  "hash": "38afb0bedae8f2b7d804f08e63df58ecdd8376bc4a7e3f2fbd0d3362236dd369",
+  "statements": [
+   "ALTER TABLE \"zatca_attempts\" ADD COLUMN \"node\" text;",
+   "ALTER TABLE \"zatca_attempts\" ADD COLUMN \"remote_id\" bigint;",
+   "ALTER TABLE \"zatca_attempts\" ADD COLUMN \"up_at\" timestamp with time zone;",
+   "ALTER TABLE \"zatca_documents\" ADD COLUMN \"node\" text;",
+   "ALTER TABLE \"zatca_documents\" ADD COLUMN \"send_after\" timestamp with time zone;",
+   "ALTER TABLE \"zatca_documents\" ADD COLUMN \"cloud_changed_at\" timestamp with time zone;",
+   "ALTER TABLE \"zatca_documents\" ADD COLUMN \"node_told_at\" timestamp with time zone;",
+   "ALTER TABLE \"zatca_documents\" ADD COLUMN \"up_at\" timestamp with time zone;",
+   "ALTER TABLE \"zatca_units\" ADD COLUMN \"node\" text;",
+   "ALTER TABLE \"zatca_units\" ADD COLUMN \"node_name\" text;",
+   "ALTER TABLE \"zatca_units\" ADD COLUMN \"remote_id\" bigint;",
+   "ALTER TABLE \"zatca_versions\" ADD COLUMN \"up_at\" timestamp with time zone;",
+   "CREATE UNIQUE INDEX \"zatca_attempts_remote_uq\" ON \"zatca_attempts\" USING btree (\"business_id\",\"node\",\"remote_id\") WHERE remote_id is not null;",
+   "CREATE UNIQUE INDEX \"zatca_units_remote_uq\" ON \"zatca_units\" USING btree (\"business_id\",\"node\",\"remote_id\") WHERE node is not null;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

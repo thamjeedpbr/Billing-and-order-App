@@ -8,6 +8,13 @@ const unb64u = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(
 
 async function key(): Promise<CryptoKey> {
   const raw = process.env.DB_CRED_KEY;
+  // The desktop app has no DB_CRED_KEY: its own database (setups A–C) seals with a key made from the install's own
+  // APP_SECRET (kept in the OS keychain, desktop/src/secrets.ts) — e.g. the PC's ZATCA device key (docs/36 §9). Setup D
+  // writes to the website's database, whose sealed values the website must open, so it gets no key of its own.
+  if (!raw && process.env.APP_RUNTIME === "desktop" && process.env.DESKTOP_SETUP !== "direct" && process.env.APP_SECRET) {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`secret-box:${process.env.APP_SECRET}`));
+    return crypto.subtle.importKey("raw", digest, "AES-GCM", false, ["encrypt", "decrypt"]);
+  }
   if (!raw) throw new Error("DB_CRED_KEY is not configured");
   const bytes = Uint8Array.from(atob(raw), (c) => c.charCodeAt(0));
   if (bytes.length !== 32) throw new Error("DB_CRED_KEY must be 32 bytes (base64)");

@@ -3,6 +3,7 @@ import { getDb, schema } from "@/lib/db/client";
 import { stockDrift } from "@/lib/services/stock";
 import { documentTotalsDrift } from "@/lib/services/doc-check";
 import { logEvent } from "@/lib/db/log";
+import { ZatcaPacer } from "@/lib/zatca/pace";
 
 // docs/12 — producer API. Detects a Cloudflare Queue binding when present (paid tier); otherwise inserts into `jobs`.
 export type JobClass = "light" | "heavy";
@@ -162,14 +163,22 @@ export async function runLightJobs(worker = "cf-cron", limit = 5) {
   // sending; a WhatsApp message cut off between Meta's yes and our 'done' goes out a second time)
   await db.execute(sql`select release_stuck_jobs()`).catch((e) => console.error("release_stuck_jobs", e instanceof Error ? e.message : e));
   const claimed = await db.execute<typeof schema.jobs.$inferSelect>(sql`select * from claim_jobs('light', ${worker}, ${limit}, 120)`);
+  // ZATCA sends: one at a time with a pause; after a 429 the rest wait for the next run, their attempt not counted
+  const zatca = new ZatcaPacer();
   for (const job of claimed) {
     const def = JOB_REGISTRY[job.kind];
+    if (job.kind === "zatca_submit" && !(await zatca.next())) {
+      await db.execute(sql`update jobs set status='queued', attempts = greatest(attempts - 1, 0), run_after = now() + interval '1 minute',
+        locked_at=null, locked_by=null where id=${job.id}`);
+      continue;
+    }
     try {
       if (!def) throw new Error(`unknown job kind ${job.kind}`);
       const out = await def.handler(job);
       if (out.done) await db.execute(sql`update jobs set status='done', result=${JSON.stringify(out.result ?? null)}::jsonb, finished_at=now() where id=${job.id}`);
       else await db.execute(sql`update jobs set status='queued', progress=${JSON.stringify(out.progress)}::jsonb, locked_at=null, locked_by=null where id=${job.id}`);
     } catch (e) {
+      zatca.saw(e);
       const msg = e instanceof Error ? e.message : String(e);
       await db.execute(sql`update jobs set status = case when attempts >= max_attempts then 'failed' else 'queued' end,
         run_after = now() + (interval '30 seconds' * power(2, attempts)), last_error=${msg}, locked_at=null, locked_by=null where id=${job.id}`);

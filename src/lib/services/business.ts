@@ -36,7 +36,7 @@ const schema = z.object({
   skuPrefix: z.string().trim().nullable(),
   enableProductExpiry: z.preprocess((v) => v === "on" || v === true, z.boolean()),
   transactionEditDays: z.coerce.number().int().min(0),
-  pos: z.object({ allow_overselling: z.boolean(), require_register: z.boolean(), require_serial: z.boolean().default(false), round_to_whole: z.boolean(), ui_mode: z.enum(["classic", "simple"]), language: z.enum(["en", "ml", "hi"]) }),
+  pos: z.object({ allow_overselling: z.boolean(), require_register: z.boolean(), require_serial: z.boolean().default(false), round_to_whole: z.boolean(), print_preview: z.boolean().default(false), ui_mode: z.enum(["classic", "simple"]), language: z.enum(["en", "ml", "hi"]) }),
   manufacturing: z.object({ allow_negative: z.boolean(),
     // modules/production-planning.md §Settings
     planning: z.object({ forecastDays: z.coerce.number().int().min(1).max(365), coverDays: z.coerce.number().int().min(1).max(120), roundToOrderQty: z.boolean(), countOnOrder: z.boolean(), wholeBatches: z.boolean(), makeSemiFinished: z.boolean() }).optional() }),
@@ -75,7 +75,7 @@ export const saveBusiness = action({
 export async function saveBusinessForm(_prev: ActionResult<{ ok: boolean }> | null, fd: FormData) {
   const o = Object.fromEntries(fd.entries()) as Record<string, unknown>;
   o.taxSystem = fd.get("taxSystem") || "gst";
-  o.pos = { allow_overselling: fd.get("pos_allow_overselling") === "on", require_register: fd.get("pos_require_register") === "on", require_serial: fd.get("pos_require_serial") === "on", round_to_whole: fd.get("pos_round_to_whole") === "on", ui_mode: fd.get("pos_ui_mode") === "simple" ? "simple" : "classic", language: (["ml", "hi"].includes(String(fd.get("pos_language"))) ? String(fd.get("pos_language")) : "en") as "en" | "ml" | "hi" };
+  o.pos = { allow_overselling: fd.get("pos_allow_overselling") === "on", require_register: fd.get("pos_require_register") === "on", require_serial: fd.get("pos_require_serial") === "on", round_to_whole: fd.get("pos_round_to_whole") === "on", print_preview: fd.get("pos_print_preview") === "on", ui_mode: fd.get("pos_ui_mode") === "simple" ? "simple" : "classic", language: (["ml", "hi"].includes(String(fd.get("pos_language"))) ? String(fd.get("pos_language")) : "en") as "en" | "ml" | "hi" };
   o.manufacturing = { allow_negative: fd.get("mfg_allow_negative") === "on",
     ...(fd.has("plan_forecast_days") ? { planning: { forecastDays: fd.get("plan_forecast_days") || 28, coverDays: fd.get("plan_cover_days") || 7, roundToOrderQty: fd.get("plan_round") === "on",
       countOnOrder: fd.get("plan_on_order") === "on", wholeBatches: fd.get("plan_whole") === "on", makeSemiFinished: fd.get("plan_semi") === "on" } } : {}) };

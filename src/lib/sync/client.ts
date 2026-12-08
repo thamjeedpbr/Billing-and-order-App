@@ -2,6 +2,7 @@ import type { Sql } from "postgres";
 import { AppError } from "@/lib/errors";
 import { apply, collect, START, SNAP_START, type Change, type Cursor, type SnapPos } from "./engine";
 import { WEB_NODE } from "./node";
+import { zatcaUp } from "./zatca-up";
 
 /**
  * A PC's side of cloud sync (docs/18 §B3b), run by its local app server every minute or so (/api/sync/run, called by
@@ -9,7 +10,12 @@ import { WEB_NODE } from "./node";
  * run: pull the website's changes, push this PC's. Where it got to is kept in sync_meta, so a run cut short by a lost
  * connection simply carries on next time; applying a page twice is harmless (upserts by uid).
  */
-type State = { snap?: SnapPos; start?: Cursor; pull?: Cursor; push?: Cursor };
+type State = { snap?: SnapPos; start?: Cursor; pull?: Cursor; push?: Cursor; refreshed?: number };
+/**
+ * Bump when a business field starts to travel that PCs downloaded before did not get: each PC then takes the business
+ * row once more. 1: country_id (was dropped — countries is local — so the PC showed every business as Indian).
+ */
+const REFRESH = 1;
 /** Where the website pings this PC when something changed (near-instant sync, lib/sync/notify.ts). */
 /**
  * This PC's device token, for the website's password check at a user's first sign-in here (lib/desktop/login.ts). In
@@ -68,7 +74,7 @@ export async function runSync(sql: Sql, opts: { appUrl: string; token: string; b
       bid = r.businessId;
       out.pulled += r.applied; out.waiting = r.waiting; out.conflicts += r.conflicts;
       if (page.snap) st.snap = page.snap;
-      else { delete st.snap; st.pull = st.start ?? START; delete st.start; out.phase = "synced"; }
+      else { delete st.snap; st.pull = st.start ?? START; delete st.start; st.refreshed = REFRESH; out.phase = "synced"; }
       await save();
     }
     if (st.snap || bid == null) return out; // download continues next run
@@ -94,6 +100,21 @@ export async function runSync(sql: Sql, opts: { appUrl: string; token: string; b
       await save();
       if (more) out.more = true;
     }
+    // 3a. once per REFRESH: the business row again, now that this PC's own edits of it are up. An older website ignores
+    // `refresh` and answers a normal pull from `cursor` (just pulled: next to nothing); that answer is not used and this
+    // is tried again next run.
+    if ((st.refreshed ?? 0) < REFRESH && !out.more && !behind) {
+      const page = await call<{ changes: Change[]; refresh?: string }>(opts.appUrl, "/api/sync/pull", opts.token, { refresh: "businesses", cursor: st.pull });
+      if (page.refresh === "businesses") {
+        const r = await apply(sql, WEB_NODE, page.changes.filter((c) => c.t === "businesses"), bid, { seen: st.push ?? START });
+        out.pulled += r.applied;
+        st.refreshed = REFRESH;
+        await save();
+      }
+    }
+    // 3b. ZATCA (docs/36 §9): this PC's signed bills up to the website, the answers it got for them down. Best effort —
+    // a website without /api/sync/zatca yet, or a problem here, never fails the sync of the bills themselves.
+    if (!st.snap) await zatcaUp(sql, (path, body) => call(opts.appUrl, path, opts.token, body), until).catch((e) => console.error("zatca up:", e instanceof Error ? e.message : e));
     // 4. tell the website what is still waiting here and whether this is the shop PC, so nobody takes cloud sync away
     // while bills sit on this PC (docs/18 §0 "Changing setup"). Best effort: an older website simply ignores it.
     if (!st.snap) await call(opts.appUrl, "/api/sync/pull", opts.token, { report: { pending: await pendingLocal(sql), hub: process.env.HOSTNAME === "0.0.0.0" } }).catch(() => {});

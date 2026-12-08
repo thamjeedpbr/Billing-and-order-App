@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { zatcaDocLabel } from "@/lib/zatca/labels";
+import { pcLabel, zatcaDocLabel } from "@/lib/zatca/labels";
 import { notFound } from "next/navigation";
 import { requirePermission, type Session } from "@/lib/auth/session";
 import Link from "next/link";
@@ -80,7 +80,7 @@ async function Monitor({ businessId, settings, range, tz, label }: { businessId:
       devices={devices.map((d) => ({
         id: d.id, shop: d.shop, env: d.env, status: d.status, common_name: d.common_name, serial_number: d.serial_number, icv: d.icv, certExpiresAt: iso(d.cert_expires_at), certDays: d.certDays,
         in_range: d.in_range, waiting: d.waiting, rejected: d.rejected, warnings: d.warnings, last_doc_no: d.last_doc_no, lastBillAt: iso(d.last_bill_at), lastOkAt: iso(d.last_ok_at),
-        downSince: iso(d.down_since), down_http: d.down_http, down_msg: d.down_msg, health: d.health,
+        downSince: iso(d.down_since), down_http: d.down_http, down_msg: d.down_msg, health: d.health, pc: pcLabel(d.node, d.node_name), copiedAt: iso(d.copied_at),
         sends24: links.get(d.id)?.sends24 ?? 0, ok24: links.get(d.id)?.ok24 ?? 0, avgMs: links.get(d.id)?.avg_ms ?? links.get(d.id)?.avg_ms7 ?? null,
       }))} />
   );
@@ -91,11 +91,14 @@ async function BillsTab({ session, sp }: { session: Session; sp: SPRec }) {
   const tz = b.timeZone || "Asia/Riyadh";
   const f = cleanBillFilter(sp);
   const bill = num(sp, "bill");
-  const cur = { tab: "bills", status: f.status, q: f.q, from: f.from, to: f.to, loc: f.loc, unit: f.unit, kind: f.kind, type: f.type };
+  const cur = { tab: "bills", status: f.status, q: f.q, from: f.from, to: f.to, loc: f.loc, unit: f.unit, kind: f.kind, type: f.type, node: f.node };
   const link = linker("/settings/zatca", cur, { status: "all" });
   const [counts, view] = await Promise.all([zatcaBillCounts(b.id, tz, f), zatcaOverview(b.id)]);
   const exportHref = linker("/settings/zatca/export", { ...cur, tab: null }, { status: "all" })();
-  const filtered = !!(f.from || f.to || f.loc || f.unit || f.kind || f.type);
+  const filtered = !!(f.from || f.to || f.loc || f.unit || f.kind || f.type || f.node);
+  // docs/36 §9: on the website, the PCs' devices too — each named with its PC
+  const devices = [...view.units, ...view.pcUnits].map((u) => ({ id: u.id, name: [u.commonName, u.shop, pcLabel(u.node, u.nodeName)].filter(Boolean).join(" · ") }));
+  const pcs = [...new Map(view.pcUnits.map((u) => [u.node!, pcLabel(u.node, u.nodeName)!])).entries()];
   return (
     <>
       <Toolbar>
@@ -104,7 +107,7 @@ async function BillsTab({ session, sp }: { session: Session; sp: SPRec }) {
           <LinkTabs label="ZATCA status" value={f.status} href={(v) => link({ status: v })} tabs={BILL_TABS.map((t) => ({ value: t, label: BILL_LABEL[t], count: t === "all" ? undefined : counts[t] }))} />
         </div>
         <LinkButton href={exportHref} variant="ghost">Export CSV</LinkButton>
-        <ArchiveButton shops={view.shops.map((l) => ({ id: l.id, name: l.name }))} units={view.units.map((u) => ({ id: u.id, name: `${u.commonName}${u.shop ? ` · ${u.shop}` : ""}` }))} from={f.from} to={f.to} />
+        <ArchiveButton shops={view.shops.map((l) => ({ id: l.id, name: l.name }))} units={devices} from={f.from} to={f.to} />
       </Toolbar>
       <details className="mb-2 rounded-md border border-line bg-white px-3 py-1.5 text-[12.5px]" open={filtered}>
         <summary className="cursor-pointer select-none font-semibold text-ink-soft">Filters</summary>
@@ -114,7 +117,8 @@ async function BillsTab({ session, sp }: { session: Session; sp: SPRec }) {
           <label className="flex flex-col gap-0.5"><span className="text-[11px] text-ink-soft">Bill date from</span><Input type="date" name="from" defaultValue={f.from} className="w-36" /></label>
           <label className="flex flex-col gap-0.5"><span className="text-[11px] text-ink-soft">to</span><Input type="date" name="to" defaultValue={f.to} className="w-36" /></label>
           {view.shops.length > 1 && <label className="flex flex-col gap-0.5"><span className="text-[11px] text-ink-soft">Shop</span><Select name="loc" defaultValue={f.loc ?? ""} className="w-36"><option value="">All</option>{view.shops.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></label>}
-          {view.units.length > 1 && <label className="flex flex-col gap-0.5"><span className="text-[11px] text-ink-soft">Device</span><Select name="unit" defaultValue={f.unit ?? ""} className="w-40"><option value="">All</option>{view.units.map((u) => <option key={u.id} value={u.id}>{u.commonName}{u.shop ? ` · ${u.shop}` : ""}</option>)}</Select></label>}
+          {pcs.length > 0 && <label className="flex flex-col gap-0.5"><span className="text-[11px] text-ink-soft">Signed on</span><Select name="node" defaultValue={f.node ?? ""} className="w-44"><option value="">Everywhere</option><option value="here">This website</option>{pcs.map(([code, name]) => <option key={code} value={code}>{name}</option>)}</Select></label>}
+          {devices.length > 1 && <label className="flex flex-col gap-0.5"><span className="text-[11px] text-ink-soft">Device</span><Select name="unit" defaultValue={f.unit ?? ""} className="w-48"><option value="">All</option>{devices.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select></label>}
           <label className="flex flex-col gap-0.5"><span className="text-[11px] text-ink-soft">Kind</span><Select name="kind" defaultValue={f.kind} className="w-32"><option value="">B2B and B2C</option><option value="standard">B2B (standard)</option><option value="simplified">B2C (simplified)</option></Select></label>
           <label className="flex flex-col gap-0.5"><span className="text-[11px] text-ink-soft">Document</span><Select name="type" defaultValue={f.type} className="w-32"><option value="">All</option><option value="invoice">Invoices</option><option value="credit">Credit notes</option><option value="debit">Debit notes</option><option value="advance">Advance invoices</option></Select></label>
           <Button type="submit" variant="secondary">Apply</Button>
@@ -149,6 +153,7 @@ async function BillPanel({ businessId, tz, id, closeHref }: { businessId: number
         {d.kind === "standard" && !d.hasCleared && d.status !== "rejected" && <p className="rounded bg-brand-soft px-2.5 py-1.5 text-[12.5px]">Standard (B2B): don&apos;t hand it to the buyer until ZATCA clears it.</p>}
         <dl className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-1 text-[12.5px]">
           {row("Device", `${d.unit} · counter #${d.icv}${d.env !== "production" ? ` · ${d.env} (test)` : ""}`)}
+          {d.node && row("Signed on", <b className="text-brand">{pcLabel(d.node, d.nodeName)}</b>)}
           {row("Signed", fmtDateTime(d.createdAt, tz))}
           {row("Sent", d.submittedAt ? `${fmtDateTime(d.submittedAt, tz)} · ${d.attempts} tr${d.attempts === 1 ? "y" : "ies"}${d.http ? ` · HTTP ${d.http}` : ""}` : "not yet")}
           {row("UUID", d.uuid, true)}
@@ -162,10 +167,12 @@ async function BillPanel({ businessId, tz, id, closeHref }: { businessId: number
             {m.hint && <div className="mt-1 text-[12.5px]"><b>What to do:</b> {m.hint}</div>}
           </div>
         ))}
-        {d.status === "rejected" && <p className="rounded bg-zebra px-2.5 py-1.5 text-[12.5px]">A rejected invoice was never valid, so no credit note is needed: fix the cause (often the customer&apos;s details or Seller details), then <b>Fix and sign again</b> — it checks the details first, signs the same bill as a new entry in the device&apos;s chain and sends it. The rejected version stays in the history below.</p>}
+        {d.node && (d.status === "pending" || d.status === "error") && <p className="rounded bg-brand-soft px-2.5 py-1.5 text-[12.5px]">Signed on {pcLabel(d.node, d.nodeName)}. That PC sends it when it is online; if it still waits an hour after it was due, this website sends the same signed bill with that PC&apos;s login. <b>Send now</b> sends it from here straight away.</p>}
+        {d.node && d.status === "rejected" && <p className="rounded bg-zebra px-2.5 py-1.5 text-[12.5px]">Signed on {pcLabel(d.node, d.nodeName)}: fix the cause, then <b>Fix and sign again</b> on that PC — only the PC that signed a bill can sign it again.</p>}
+        {d.status === "rejected" && !d.node && <p className="rounded bg-zebra px-2.5 py-1.5 text-[12.5px]">A rejected invoice was never valid, so no credit note is needed: fix the cause (often the customer&apos;s details or Seller details), then <b>Fix and sign again</b> — it checks the details first, signs the same bill as a new entry in the device&apos;s chain and sends it. The rejected version stays in the history below.</p>}
         <div className="flex flex-wrap gap-2">
           {(d.status === "pending" || d.status === "error") && <SendNowButton documentId={d.documentId} />}
-          {d.status === "rejected" && <ResignButton documentId={d.documentId} />}
+          {d.status === "rejected" && !d.node && <ResignButton documentId={d.documentId} />}
           {d.status === "rejected" && d.contactId && <Link href={`/contacts/${d.contactId}/edit`} className={BTN} target="_blank">Edit customer</Link>}
           <Link href={d.saleHref} className={BTN}>Open the bill</Link>
           <a href={`/api/zatca/${d.documentId}?v=own`} className={BTN}>XML sent</a>
@@ -192,7 +199,8 @@ async function SetupTab({ session, section }: { session: Session; section: "devi
   for (const l of view.shops) problemsFor[String(l.id)] = sellerProblems(seller, z, sellerAddressFor(z, l.address));
   return (
     <ZatcaSettingsForm section={section} settings={z} aside={<SendScheduleCard kind="zatca" schedule={sendScheduleOf(b.settings, "zatca")} />} problemsFor={problemsFor} vatNumber={b.taxNumber1 ?? ""} currency={b.currencyCode || "SAR"}
-      overview={{ units: view.units.map((u) => ({ ...u, certExpiresAt: iso(u.certExpiresAt) })), shops: view.shops, testSigned }} />
+      overview={{ units: view.units.map((u) => ({ ...u, certExpiresAt: iso(u.certExpiresAt) })), shops: view.shops, testSigned,
+        pcUnits: view.pcUnits.map((u) => ({ id: u.id, shop: u.shop, env: u.env, status: u.status, commonName: u.commonName, icv: u.icv, certExpiresAt: iso(u.certExpiresAt), pc: pcLabel(u.node, u.nodeName)!, copiedAt: iso(u.updatedAt) })) }} />
   );
 }
 

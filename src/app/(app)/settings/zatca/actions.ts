@@ -6,6 +6,7 @@ import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
 import { taxWords } from "@/lib/tax-system";
+import { ZatcaPacer } from "@/lib/zatca/pace";
 import { saveShopZatcaAddress, zatcaOnboard, zatcaRenew, zatcaResign, zatcaResignTestBills, zatcaRetry, zatcaSignMissing, zatcaSubmitOne } from "@/lib/services/zatca";
 import { cleanBillFilter, listZatcaBills, zatcaChainCheck, billRowView } from "@/lib/services/zatca-monitor";
 import { requirePermission, type Session } from "@/lib/auth/session";
@@ -158,7 +159,7 @@ export const zatcaResignAction = action({
   },
 });
 
-/** Send every waiting bill of one device now (oldest first, at most 50 a click). */
+/** Send every waiting bill of one device now (oldest first, at most 30 a click: about a second apart, so the click answers within a minute). */
 export const zatcaSendUnitAction = action({
   schema: unitId, permission: "settings.business",
   run: async ({ unitId }, session) => {
@@ -166,9 +167,11 @@ export const zatcaSendUnitAction = action({
     const db = await getDb();
     const rows = await db.select({ id: s.zatcaDocuments.documentId }).from(s.zatcaDocuments)
       .where(and(eq(s.zatcaDocuments.businessId, session.business!.id), eq(s.zatcaDocuments.unitId, unitId), inArray(s.zatcaDocuments.status, ["pending", "error"])))
-      .orderBy(s.zatcaDocuments.icv).limit(50);
+      .orderBy(s.zatcaDocuments.icv).limit(30);
     let accepted = 0, failed = 0;
+    const pace = new ZatcaPacer(); // a pause between bills: a burst gets HTTP 429 from ZATCA
     for (const r of rows) {
+      await pace.next();
       const x = await zatcaSubmitOne(r.id, session.business!.id);
       const st = (x.result as { status?: string }).status;
       if (st && ["reported", "cleared", "warning"].includes(st)) accepted++; else failed++;
