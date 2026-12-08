@@ -3,9 +3,17 @@ import type { TransactionSql } from "postgres";
 /**
  * Derived numbers are never taken from another node — each database rebuilds them from the synced facts (docs/18
  * §B3c): stock on hand = Σ stock movements (the ledger, docs/03 §6), a bill's paid total = Σ its allocations + return
- * credit (same rule as refreshPaid in services/documents.ts — keep the two in step).
+ * credit (same rule as refreshPaid in services/documents.ts — keep the two in step); what is left in a batch (FIFO
+ * layer) = what came in − Σ what its allocations took and didn't hand back (services/stock.ts keeps the same rule). A
+ * batch sold from on two nodes at once would otherwise keep only the last node's figure.
  */
-export async function rebuildDerived(tx: TransactionSql, bid: number, pairs: Array<[string, string]>, docs: string[]) {
+export async function rebuildDerived(tx: TransactionSql, bid: number, pairs: Array<[string, string]>, docs: string[], layers: string[] = []) {
+  if (layers.length) {
+    await tx`
+      with t as (select l.id, greatest(l.qty_in - coalesce((select sum(a.quantity - a.qty_returned) from stock_layer_allocations a where a.layer_id = l.id), 0), 0) as rem
+                 from stock_layers l where l.id = any(${layers}::bigint[]) and l.business_id = ${bid})
+      update stock_layers l set qty_remaining = t.rem from t where l.id = t.id and l.qty_remaining <> t.rem`;
+  }
   if (pairs.length) {
     const v = pairs.map((p) => p[0]), l = pairs.map((p) => p[1]);
     await tx`

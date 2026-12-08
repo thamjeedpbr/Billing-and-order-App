@@ -33,8 +33,14 @@ export const KEY_COLUMNS: Record<string, string[]> = { payments: ["ledger_key"],
 /** The table behind each ledger-key kind that carries a row id. */
 export const KEY_TABLES: Record<string, string> = { contact: "contacts", account: "payment_accounts", ledger: "ledgers", staff: "users", expense: "expense_categories" };
 
-/** Columns that stay on their node: a PC's own copy of a password hash (set at its first online sign-in). */
-export const LOCAL_COLUMNS: Record<string, string[]> = { users: ["password_hash"] };
+/**
+ * Columns that stay on their node: a PC's own copy of a password hash (set at its first online sign-in), and the super
+ * admin flag — platform rights are given on the website only, never by a received row.
+ */
+export const LOCAL_COLUMNS: Record<string, string[]> = { users: ["password_hash", "is_super_admin"] };
+
+/** Columns a received row can fill in but never change once set here: a user's sign-in identity. */
+export const KEEP_COLUMNS: Record<string, string[]> = { users: ["auth_user_id"] };
 
 /**
  * Reference tables that stay on each node but hold the same rows with the same ids everywhere (filled by migration):

@@ -111,6 +111,11 @@ export async function restore(url: string, file: string, dir = migrationsDir()) 
     await tx.unsafe("set local session_replication_role = replica"); // no FK checks / ledger guards while loading
     const tables = await tablesOf(tx);
     const current = await columnsOf(tx);
+    // ZATCA (docs/36): each device's counter and hash chain only move forward — ZATCA already has every bill signed
+    // after this backup was made. Their heads are kept and put back over the backup's older ones below.
+    const heads = tables.includes("zatca_units")
+      ? await tx<{ id: string; serial: string; icv: string; hash: string | null }[]>`select id::text, serial_number as serial, icv::text, last_hash as hash from zatca_units`
+      : [];
     await tx.unsafe(`truncate ${tables.map((t) => `"${t}"`).join(", ")} restart identity cascade`);
     // keep: positions of the backup's fields that still exist (null = all of them, in order)
     let cur: { t: string; w: import("node:stream").Writable; done: Promise<void>; keep: number[] | null } | null = null;
@@ -134,6 +139,7 @@ export async function restore(url: string, file: string, dir = migrationsDir()) 
       const row = cur.keep ? ((f) => cur!.keep!.map((i) => f[i]).join("\t"))(line.split("\t")) : line;
       if (cur.w && !cur.w.write(row + "\n")) await new Promise((res) => cur!.w.once("drain", res));
     }
+    for (const h of heads) await tx`update zatca_units set icv = ${h.icv}::bigint, last_hash = ${h.hash} where id = ${h.id}::bigint and serial_number = ${h.serial} and icv < ${h.icv}::bigint`;
     // identity columns continue after the highest restored id
     const ids = await tx<{ t: string; c: string }[]>`select table_name as t, column_name as c from information_schema.columns where table_schema = 'public' and is_identity = 'YES'`;
     for (const { t, c } of ids) await tx.unsafe(`select setval(pg_get_serial_sequence('"${t}"', '${c}'), coalesce((select max("${c}") from "${t}"), 0) + 1, false)`);

@@ -153,6 +153,15 @@ run("ZATCA Phase 2 over saved bills", () => {
         reply = () => new Response("down", { status: 503 });
         await expect(zatcaSubmitJob(job(retId))).rejects.toThrow();
         expect((await zdoc(retId)).status).toBe("pending");
+        // out of quick tries: not given up — it waits an hour and tries again (the bill stays pending)
+        expect(await zatcaSubmitJob({ ...(job(retId) as object), attempts: 10 } as never)).toMatchObject({ done: false });
+        expect((await zdoc(retId)).status).toBe("pending");
+        // an expired / revoked certificate (401): the bill is not "rejected" — it waits, and the unit says why
+        reply = () => new Response("{}", { status: 401 });
+        await expect(zatcaSubmitJob(job(retId))).rejects.toThrow();
+        expect((await zdoc(retId)).status).toBe("pending");
+        const [u401] = await tx.execute<{ e: string }>(sql`select last_error as e from zatca_units where business_id = ${bid} and status = 'active'`);
+        expect(u401!.e).toMatch(/certificate/);
 
         // 5. Phase 2 off: bills keep the Phase 1 QR only
         const off = { ...session, business: { ...session.business!, settings: { ...(business.settings as object), zatca: { ...zatca, phase2: false } } } } as Session;
