@@ -43,6 +43,12 @@ async function run() {
     await enqueue("repair_daily", {}, { idempotencyKey: `repair_daily:${new Date().toISOString().slice(0, 10)}` }); // daily: warranty-ending reminders
     await enqueue("hrm_daily", {}, { idempotencyKey: `hrm_daily:${new Date().toISOString().slice(0, 10)}` }); // daily: staff papers and dates (docs/32 §6)
     await enqueue("video_housekeep", {}, { idempotencyKey: `video_housekeep:${new Date().toISOString().slice(0, 10)}` }); // daily: stalled video uploads (docs/30 §4)
+    // a shop PC's backups waiting to be copied off the PC (docs/38) — not on setup D (no backups of its own there)
+    if (control && (await import("@/lib/runtime")).isDesktop() && process.env.DESKTOP_SETUP !== "direct") {
+      const pb = await import("@/lib/services/pc-backup");
+      const bid = await pb.pcBusinessId();
+      if (bid) await pb.runUploads(bid).catch((e) => console.error("pc backup:", e instanceof Error ? e.message : e));
+    }
     const jobs = await runLightJobs();
     // log lines that waited for an unreachable log database (docs/29 §3)
     const db = await getDb();
