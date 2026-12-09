@@ -17,6 +17,9 @@ function save() { writeRegistry(base(), registry()); }
 export const current = (): Company => { const r = registry(); return r.companies.find((c) => c.id === r.current) ?? r.companies[0]!; };
 /** The open company's own folder. */
 export const dataDir = () => companyDir(base(), current());
+/** Any company's own folder, and its database (the company just closed is backed up after the next one opens). */
+export const folderOf = (c: Company) => companyDir(base(), c);
+export const dbOf = (c: Company) => companyDb(c);
 /** The open company's database in this PC's PostgreSQL. */
 export const dbName = () => companyDb(current());
 export const companies = () => registry().companies;

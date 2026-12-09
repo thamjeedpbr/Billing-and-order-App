@@ -29,6 +29,9 @@ export type DesktopConfig = {
   lanPort: number;
   backupDir: string | null;
   lastBackupAt: number | null;
+  /** Backups made while this company was closed (after a switch, docs/39 §5): told to its app server — which copies them
+   *  to the Backups places off this PC (docs/38) — when the company is next opened. */
+  pendingReports: Array<{ path: string; kind: "daily" | "manual" | "quit" }>;
   /** Receipts (80 mm) go here silently; null = ask every time. */
   receiptPrinter: string | null;
   /** A4 invoices, statements and reports; null = ask every time. */
@@ -38,7 +41,7 @@ export type DesktopConfig = {
   licencePublicKey: string;
 };
 
-const file = () => path.join(dataDir(), "config.json");
+const file = (dir = dataDir()) => path.join(dir, "config.json");
 
 const shipped = (): { appUrl?: string; licencePublicKey?: string; googleDrive?: { clientId?: string; clientSecret?: string } } => {
   try { return JSON.parse(readFileSync(path.join(app.getAppPath(), "app.json"), "utf8")); } catch { return {}; }
@@ -64,7 +67,7 @@ export function loadConfig(): DesktopConfig {
 }
 
 function readConfig(): DesktopConfig {
-  const base: DesktopConfig = { mode: null, appUrl: shippedUrl(), shareOnLan: false, lanPort: 3017, backupDir: null, lastBackupAt: null, receiptPrinter: null, documentPrinter: null, offlineHosts: null, shopPc: null, secondHostSeen: null,
+  const base: DesktopConfig = { mode: null, appUrl: shippedUrl(), shareOnLan: false, lanPort: 3017, backupDir: null, lastBackupAt: null, pendingReports: [], receiptPrinter: null, documentPrinter: null, offlineHosts: null, shopPc: null, secondHostSeen: null,
     licencePublicKey: process.env.DESKTOP_LICENCE_PUBLIC_KEY || shipped().licencePublicKey || "" };
   try {
     if (existsSync(file())) {
@@ -82,4 +85,16 @@ export function saveConfig(c: DesktopConfig) {
   mkdirSync(path.dirname(file()), { recursive: true });
   const { appUrl: _notSaved, licencePublicKey: _builtIn, ...rest } = c;
   writeFileSync(file(), JSON.stringify(rest, null, 2));
+}
+
+/**
+ * Another company's saved settings (docs/39 §5: the company just closed, backed up in the background): read, and change
+ * only the given fields — its other settings stay as it saved them.
+ */
+export function readConfigIn(dir: string): Partial<DesktopConfig> {
+  try { return existsSync(file(dir)) ? JSON.parse(readFileSync(file(dir), "utf8")) as Partial<DesktopConfig> : {}; } catch { return {}; }
+}
+export function patchConfigIn(dir: string, patch: (c: Partial<DesktopConfig>) => Partial<DesktopConfig>) {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(file(dir), JSON.stringify({ ...readConfigIn(dir), ...patch(readConfigIn(dir)) }, null, 2));
 }
