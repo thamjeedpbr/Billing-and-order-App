@@ -1,6 +1,7 @@
 import type { Sql, TransactionSql } from "postgres";
 import { scopeOf } from "@/lib/db/scope";
 import { CLASHES, renamed, uniqueClash } from "./clash";
+import { retryLater } from "./transient";
 import { rebuildDerived } from "./derived";
 import { REVIEWED, REVIEW_SKIP, same } from "./review-rules";
 import { APPEND_ONLY, KEEP_COLUMNS, KEY_COLUMNS, KEY_TABLES, readMeta, type SyncMeta, type TableMeta } from "./meta";
@@ -144,6 +145,14 @@ export type ApplyOptions = { seen?: Cursor };
  * business row in the batch becomes it). One transaction; the changes are logged with origin `from`, so they are not
  * sent back to it.
  */
+/** A temporary database error fails the whole apply (rolled back, sent again later) instead of becoming a conflict. */
+function giveUpIfTransient(e: unknown) {
+  const again = retryLater(e);
+  if (!again) return;
+  console.error("sync apply: retry later —", e instanceof Error ? e.message : e);
+  throw again;
+}
+
 export async function apply(sql: Sql, from: string, incoming: Change[], bid: number | null, opts: ApplyOptions = {}): Promise<ApplyResult> {
   return sql.begin(async (tx) => {
     await tx`select set_config('app.sync_origin', ${from}, true)`;
@@ -300,6 +309,9 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
             await tx`insert into sync_inbox (tbl, uid, from_node, row, business_id) values (${c.t}, ${c.u}, ${c.from}, ${JSON.stringify(c.r)}::text::jsonb, ${inboxBid(c)}) on conflict (tbl, uid) do update set row = excluded.row, from_node = excluded.from_node, business_id = excluded.business_id, received_at = now()`;
             continue;
           }
+          // the database can't save anything right now (full, read-only, timed out…): fail the whole batch so it is sent
+          // again, never record the change as rejected (the sender would move past it and it would never arrive)
+          giveUpIfTransient(e);
           await conflict(c, e instanceof Error ? e.message : String(e));
         }
       }
@@ -324,7 +336,7 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
         if (c.t === "payment_allocations" && gone[0]?.document_id != null) docs.add(String(gone[0].document_id));
         if (c.t === "stock_layer_allocations" && gone[0]?.layer_id != null) layers.add(String(gone[0].layer_id));
         res.applied++;
-      } catch (e) { await conflict(c, e instanceof Error ? e.message : String(e)); }
+      } catch (e) { giveUpIfTransient(e); await conflict(c, e instanceof Error ? e.message : String(e)); }
     }
     await originFor(from);
     if (res.businessId != null) await rebuildDerived(tx, res.businessId, pairs, [...docs], [...layers]);
