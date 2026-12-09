@@ -12,12 +12,16 @@ import { runBoot } from "./server";
 export const defaultBackupDir = () => path.join(dataDir(), "backups"); // the open company's (docs/39)
 const KEEP = 14;
 
-/** `keep`: a backup that must survive the clean-up — the one about to be restored (it may be the oldest of the 14). */
-export async function backupNow(dir: string, databaseUrl: string, keep?: string): Promise<string> {
+/**
+ * `keep`: a backup that must survive the clean-up — the one about to be restored (it may be the oldest of the 14).
+ * `onProgress`: an estimated 0–99 % while the tables are copied (the boot script's `progress <pct>` lines).
+ */
+export async function backupNow(dir: string, databaseUrl: string, keep?: string, onProgress?: (pct: number) => void): Promise<string> {
   mkdirSync(dir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:T]/g, "-").slice(0, 16);
   const file = path.join(dir, `billing-${stamp}.backup.gz`);
-  try { await runBoot(databaseUrl, ["backup", file]); }
+  const onLine = onProgress && ((l: string) => { const m = /^progress (\d+)$/.exec(l.trim()); if (m) onProgress(Number(m[1])); });
+  try { await runBoot(databaseUrl, ["backup", file], {}, undefined, onLine); }
   catch (e) { rmSync(`${file}.part`, { force: true }); throw e; } // a failed backup leaves nothing behind
   const kept = keep ? path.resolve(keep) : null;
   const old = readdirSync(dir).filter((f) => /^billing-.*\.backup\.gz$/.test(f)).sort().reverse().slice(KEEP);

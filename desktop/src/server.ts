@@ -33,9 +33,10 @@ function node(script: string, args: string[], env: Record<string, string>, log: 
 }
 
 /** boot.cjs: no args = bring the schema up to date; `backup <file>` / `restore <file>` (scripts/desktop-boot.ts). */
-export function runBoot(databaseUrl: string, args: string[] = [], env: Record<string, string> = {}, timeoutMs?: number): Promise<void> {
+export function runBoot(databaseUrl: string, args: string[] = [], env: Record<string, string> = {}, timeoutMs?: number, onLine?: (line: string) => void): Promise<void> {
   return new Promise((resolve, reject) => {
     const c = node(path.join(serverDir(), "boot.cjs"), args, { DATABASE_URL: databaseUrl, DESKTOP_MIGRATIONS_DIR: path.join(serverDir(), "drizzle"), ...env }, "boot.log");
+    if (onLine) { let rest = ""; c.stdout?.on("data", (b: Buffer) => { const lines = (rest + b.toString()).split("\n"); rest = lines.pop() ?? ""; for (const l of lines) onLine(l); }); }
     // a step that never ends shows an error instead of a spinner for ever
     const timer = timeoutMs ? setTimeout(() => { c.kill(); reject(new Error(`${args[0] ?? "database setup"} did not finish within ${Math.round(timeoutMs / 60_000)} min — see logs/boot.log`)); }, timeoutMs) : null;
     c.once("exit", (code) => {

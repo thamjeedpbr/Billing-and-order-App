@@ -87,10 +87,26 @@ export async function backup(url: string, file: string) {
     const columns = await columnsOf(tx);
     const [m] = await tx<{ n: number }[]>`select count(*)::int as n from drizzle.__drizzle_migrations`;
     await write(JSON.stringify({ format: FORMAT, at: new Date().toISOString(), migrations: m?.n ?? 0, tables, columns }) + "\n");
+    // progress for the app's "Backing up…" screen: rows copied against Postgres's row estimate, as `progress <pct>`
+    // lines on stdout (desktop/src/backup.ts). An estimate only — never shows 100 before the file is complete.
+    const est = await tx<{ t: string; n: number }[]>`select c.relname as t, greatest(c.reltuples, 0)::float8 as n from pg_class c
+      where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')`;
+    const rowsOf = new Map(est.map((r) => [r.t, Number(r.n)]));
+    const total = Math.max(1, tables.reduce((a, t) => a + (rowsOf.get(t) ?? 0) + 1, 0));
+    let done = 0, shown = -1;
+    const tick = () => { const pct = Math.min(99, Math.floor((done / total) * 100)); if (pct !== shown) { shown = pct; console.log(`progress ${pct}`); } };
+    tick();
     for (const t of tables) {
       await write(`\\TABLE ${t}\n`);
       const stream = await tx.unsafe(`copy ${q(t)} (${(columns[t] ?? []).map(q).join(", ")}) to stdout`).readable();
-      for await (const chunk of stream) await write(chunk.toString());
+      const cap = done + (rowsOf.get(t) ?? 0); // a table bigger than its estimate doesn't push past its share
+      for await (const chunk of stream) {
+        const text = chunk.toString();
+        await write(text);
+        let n = 0; for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1)) n++;
+        done = Math.min(cap, done + n); tick();
+      }
+      done = cap + 1; tick();
       await write("\\.\n");
     }
   });
