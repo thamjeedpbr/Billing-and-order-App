@@ -185,11 +185,13 @@ export const warranties = simple({
 
 export const locations = simple({
   key: "locations", title: "Locations", singular: "location", table: s.locations,
-  beforeCreate: async (session) => {
+  // the plan's shop limit, counted inside the insert's transaction one create at a time per business (two at once
+  // would otherwise both pass)
+  guardInsert: async (tx, session) => {
     const max = session.sub?.features.maxLocations;
     if (!max) return;
-    const db = await getDb();
-    const [c] = await db.select({ n: sql<number>`count(*)::int` }).from(s.locations).where(and(eq(s.locations.businessId, session.business!.id), isNull(s.locations.deletedAt)));
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('plan_shops'), ${session.business!.id}::int)`);
+    const [c] = await tx.select({ n: sql<number>`count(*)::int` }).from(s.locations).where(and(eq(s.locations.businessId, session.business!.id), isNull(s.locations.deletedAt)));
     if (Number(c?.n ?? 0) >= max) throw limitReached(`Your plan allows ${max} shop${max === 1 ? "" : "s"} — ask us to upgrade the plan`);
   },
   // a shop still in use can't be deleted: its stock, open bills / transfers and staff would be stranded (and the plan

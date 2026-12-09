@@ -108,6 +108,31 @@ run("sync guards", () => {
       expect((await web<{ b: string }[]>`select barcode as b from variations where uid = ${v2}`)[0]?.b).toBe("8901-S1");
       expect((await web<{ n: string }[]>`select username as n from users where uid = ${u2}`)[0]?.n).toBe("owner-S1");
       expect(await web`select 1 from sync_inbox`).toHaveLength(0);
+
+      // 8. a bill the PC made, paid on the website meanwhile, then cancelled on the PC: the owner's cancel lands (no
+      //    review), the payment fields stay the website's
+      const [pcDoc] = await web<{ id: number; u: string }[]>`insert into documents (public_id, business_id, location_id, type, status, doc_no, doc_date, created_by, grand_total, paid_total, origin_node)
+        values (${crypto.randomUUID()}, ${biz!.id}, ${loc!.id}, 'sale', 'final', 'S1-9', now(), ${owner!.id}, 50, 0, 'S1') returning id::int, uid::text as u`;
+      const seen = await (await import("../src/lib/sync/engine")).logPosition(web);
+      await web`update documents set paid_total = 50, payment_status = 'paid' where id = ${pcDoc!.id}`; // paid here, after the PC last read
+      const [d8] = await web<{ p: string; at: string }[]>`select public_id::text as p, doc_date::text as at from documents where id = ${pcDoc!.id}`;
+      const r8 = await apply(web, "S1", [{ t: "documents", u: pcDoc!.u, r: { uid: pcDoc!.u, public_id: d8!.p, doc_date: d8!.at, business_id: bizUid, location_id: await uidOf("locations", loc!.id), created_by: ownerUid, type: "sale", status: "cancelled", doc_no: "S1-9", grand_total: "50", origin_node: "S1" } }], biz!.id, { seen });
+      expect(r8.reviews).toBe(0);
+      expect((await web<{ st: string }[]>`select status as st from documents where id = ${pcDoc!.id}`)[0]?.st).toBe("cancelled");
+
+      // 9. a deleted row of another business never goes to this business's PC
+      const { collect, START } = await import("../src/lib/sync/engine");
+      const [gone] = await web<{ u: string }[]>`insert into brands (business_id, name) values (${other!.id}, 'Gone brand') returning uid::text as u`;
+      await web`delete from brands where uid = ${gone!.u}`;
+      const pulled = await collect(web, biz!.id, START, () => true, 100000);
+      expect(pulled.changes.some((c) => c.u === gone!.u)).toBe(false);
+
+      // 10. a waiting row belongs to its business: another business's upload neither retries nor removes it
+      const orphan = crypto.randomUUID(), missing = crypto.randomUUID();
+      await push([{ t: "user_roles", u: orphan, r: { uid: orphan, user_id: missing, role_id: missing } }]);
+      expect((await web<{ b: number }[]>`select business_id::int as b from sync_inbox where uid = ${orphan}`)[0]?.b).toBe(biz!.id);
+      await apply(web, "S1", [], other!.id);
+      expect(await web`select 1 from sync_inbox where uid = ${orphan}`).toHaveLength(1);
     } finally {
       await web.end();
       const { closeDb } = await import("../src/lib/db/client").then((m) => m as unknown as { closeDb?: () => Promise<void> });

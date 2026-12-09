@@ -14,7 +14,12 @@ import type { VatCat } from "./ubl";
  * they take the category of the bill's largest category and the VAT inside them is shown. Round-off goes to
  * PayableRoundingAmount (ubl.ts).
  */
-export type FitItem = { inc: Decimal.Value; cat: VatCat; rate: Decimal.Value; code?: string | null; reason?: string | null };
+/**
+ * `supply`: which supply the line belongs to when the principal one is picked — the bill's own grouping
+ * (services/documents.ts computeTotals: a taxed rate, or each untaxed tax category on its own), so the charges carry
+ * the same VAT in the XML as in the books. Without it the XML category is used.
+ */
+export type FitItem = { inc: Decimal.Value; cat: VatCat; rate: Decimal.Value; code?: string | null; reason?: string | null; supply?: string };
 export type FitCharge = { reason: string; reasonCode?: string; inc: Decimal.Value };
 export type FittedCharge = { reason: string; reasonCode?: string; net: Decimal; cat: VatCat; rate: Decimal; code?: string | null; exemptionReason?: string | null };
 
@@ -36,8 +41,12 @@ export function fitBill(items: FitItem[], charges: FitCharge[]): { nets: Decimal
   const key = (i: FitItem) => `${i.cat}|${D(i.rate).toFixed(2)}|${i.code ?? ""}`;
   const groups = new Map<string, { idx: number[]; sum: Decimal }>();
   items.forEach((it, i) => { const g = groups.get(key(it)) ?? { idx: [], sum: D(0) }; g.idx.push(i); g.sum = g.sum.plus(it.inc); groups.set(key(it), g); });
-  // the principal supply: the category with the largest value takes the charges
-  const principal = [...groups.entries()].sort((a, b) => b[1].sum.cmp(a[1].sum))[0];
+  // the principal supply: the one with the largest value takes the charges (picked as the bill picks it, then mapped to
+  // the XML category its lines are in)
+  const supplies = new Map<string, { first: number; sum: Decimal }>();
+  items.forEach((it, i) => { const k = it.supply ?? key(it); const g = supplies.get(k) ?? { first: i, sum: D(0) }; g.sum = g.sum.plus(it.inc); supplies.set(k, g); });
+  const top = [...supplies.values()].sort((a, b) => b.sum.cmp(a.sum))[0];
+  const principal = top ? [key(items[top.first]!)] : undefined;
   const live = charges.filter((c) => D(c.inc).gt(0));
   const nets: Decimal[] = items.map(() => D(0));
   const fitted: FittedCharge[] = [];
