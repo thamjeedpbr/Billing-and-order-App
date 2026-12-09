@@ -12,7 +12,7 @@ import { qrOfXml, signInvoice } from "@/lib/zatca/sign";
 import { fitBill } from "@/lib/zatca/fit";
 import { noteWho, signedFacts } from "@/lib/zatca/parent";
 import { buildCsr, keyFromHex, keyToHex, newPrivateKey, readCertificate, type EgsInfo, type ZatcaEnv } from "@/lib/zatca/csr";
-import { CLEARANCE_OFF, clearInvoice, complianceCheck, complianceCsid, productionCsid, renewProductionCsid, reportInvoice, type Csid, type FatooraResult } from "@/lib/zatca/api";
+import { CLEARANCE_OFF, clearInvoice, complianceCheck, complianceCsid, productionCsid, renewProductionCsid, reportInvoice, sandboxVatProblem, type Csid, type FatooraResult } from "@/lib/zatca/api";
 import { logEvent } from "@/lib/db/log";
 import { PREFLIGHT_PREFIX } from "@/lib/zatca/preflight-text";
 import { ZatcaRateLimited } from "@/lib/zatca/pace";
@@ -727,6 +727,8 @@ export async function zatcaOnboard(businessId: number, userId: number, input: On
   const me: UnitSeller = { name: input.seller.name.trim(), vatNumber: input.seller.vatNumber.trim(), crn: input.seller.crn.trim(), industry: input.seller.industry.trim() || "Retail", address: shopAddress(input.seller.address) };
   const bad = Object.entries(unitSellerProblems(me));
   if (bad.length) throw new AppError(`Check the device's details: ${bad.map(([k, m]) => `${k} — ${m}`).join("; ")}`, bad[0]![0]);
+  const sandboxVat = sandboxVatProblem(input.env, me.vatNumber);
+  if (sandboxVat) throw new AppError(sandboxVat, "vatNumber");
   // the device's key and secrets are stored encrypted: check that works before ZATCA registers the device and takes the OTP
   await assertCanKeepKeys();
   const a = me.address;
