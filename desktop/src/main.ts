@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, session, shell, type MenuItemConstructorOptions, type WebContents } from "electron";
+import { app, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, session, shell, systemPreferences, type MenuItemConstructorOptions, type WebContents } from "electron";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -141,13 +141,15 @@ function setTitle() {
 }
 
 /**
- * On the app's own pages only: Web Serial for the scale (useScale.ts) and the camera for the Scan button
- * (CameraScan.tsx) — video only, never the microphone. Nothing else is granted. Windows still needs Settings ›
- * Privacy › Camera › "Let desktop apps access your camera"; macOS asks once (NSCameraUsageDescription).
+ * On the app's own pages only: Web Serial (the scale, useScale.ts; a label printer on a COM port) and WebUSB (a label
+ * printer on "USB on this computer", lib/print/local-device.ts), and the camera for the Scan button (CameraScan.tsx) —
+ * video only, never the microphone. Nothing else is granted, and nothing at all to other pages. Windows still needs
+ * Settings › Privacy › Camera › "Let desktop apps access your camera"; macOS asks once (NSCameraUsageDescription), here
+ * on the first Scan.
  */
 function permissions() {
   const s = session.defaultSession;
-  const allowed = new Set(["serial", "clipboard-sanitized-write", "fullscreen"]);
+  const allowed = new Set(["serial", "usb", "clipboard-sanitized-write", "fullscreen"]);
   s.setPermissionCheckHandler((_wc, permission, o, details) => {
     if (permission === "media") return details.mediaType === "video" && isAppUrl(o);
     return allowed.has(permission) && isAppUrl(o);
@@ -156,17 +158,32 @@ function permissions() {
     const url = wc.getURL();
     if (permission === "media") {
       const types = "mediaTypes" in details ? details.mediaTypes ?? [] : [];
-      return cb(types.length > 0 && types.every((t) => t === "video") && isAppUrl(url));
+      if (!(types.length > 0 && types.every((t) => t === "video") && isAppUrl(url))) return cb(false);
+      if (process.platform !== "darwin") return cb(true);
+      // macOS: ask for the camera now, so the system prompt shows and a refusal is the user's, not a silent no.
+      void systemPreferences.askForMediaAccess("camera").then(cb, () => cb(false));
+      return;
     }
     cb(allowed.has(permission) && isAppUrl(url));
   });
-  s.setDevicePermissionHandler((d) => d.deviceType === "serial" && isAppUrl(d.origin));
-  s.on("select-serial-port", (e, ports, _wc, cb) => {
+  s.setDevicePermissionHandler((d) => (d.deviceType === "serial" || d.deviceType === "usb") && isAppUrl(d.origin));
+  /** One device → that one; several → ask; none or Cancel → "" (the page sees the picker cancelled). */
+  const pick = (labels: string[], ids: string[], cb: (id: string) => void) => {
+    if (ids.length <= 1) return cb(ids[0] ?? "");
+    void dialog.showMessageBox({ type: "question", message: "Which port is the device on?", buttons: [...labels, "Cancel"], cancelId: labels.length })
+      .then(({ response }) => cb(ids[response] ?? ""));
+  };
+  s.on("select-serial-port", (e, ports, wc, cb) => {
     e.preventDefault();
-    if (ports.length <= 1) return cb(ports[0]?.portId ?? "");
-    const labels = ports.map((p) => p.displayName || p.portName || p.portId);
-    void dialog.showMessageBox({ type: "question", message: "Which port is the scale on?", buttons: [...labels, "Cancel"], cancelId: labels.length })
-      .then(({ response }) => cb(ports[response]?.portId ?? ""));
+    if (!isAppUrl(wc.getURL())) return cb("");
+    pick(ports.map((p) => p.displayName || p.portName || p.portId), ports.map((p) => p.portId), cb);
+  });
+  s.on("select-usb-device", (e, details, cb) => {
+    e.preventDefault();
+    if (!isAppUrl(details.frame?.url ?? "")) return cb();
+    const devices = details.deviceList;
+    pick(devices.map((d) => [d.manufacturerName, d.productName].filter(Boolean).join(" ") || `USB ${d.vendorId.toString(16)}:${d.productId.toString(16)}`),
+      devices.map((d) => d.deviceId), (id) => (id ? cb(id) : cb()));
   });
 }
 
