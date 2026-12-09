@@ -47,6 +47,14 @@ describe("ZATCA amounts match the bill (fit.ts)", () => {
     expect(xml).toContain("<cbc:ChargeTotalAmount currencyID=\"SAR\">20.00</cbc:ChargeTotalAmount>");
   });
 
+  it("the charges take the principal supply as the bill picks it (each zero-rated category on its own)", () => {
+    // standard 100, zero-rated A 60, zero-rated B 60: the bill (computeTotals) charges VAT on shipping — so does the XML
+    const items = [{ inc: "100", cat: "S" as const, rate: 15, supply: "15.00" }, { inc: "60", cat: "Z" as const, rate: 0, code: "VATEX-SA-35", supply: "0|7" }, { inc: "60", cat: "Z" as const, rate: 0, code: "VATEX-SA-35", supply: "0|8" }];
+    expect(fitBill(items, [{ reason: "Shipping", inc: "23" }]).charges[0]).toMatchObject({ cat: "S" });
+    // without the bill's grouping the XML category decides (the two zero-rated lines are one category of 120)
+    expect(fitBill(items.map(({ supply: _s, ...i }) => i), [{ reason: "Shipping", inc: "23" }]).charges[0]).toMatchObject({ cat: "Z" });
+  });
+
   it("round-off goes to PayableRoundingAmount and the payable is the grand total", () => {
     const f = fitBill([{ inc: "14.6000", cat: "S", rate: 15 }], []);
     const inv = base([{ name: "a", quantity: 2, price: "6.3478", net: f.nets[0], cat: "S", rate: 15 }], { payable: "15.00" });

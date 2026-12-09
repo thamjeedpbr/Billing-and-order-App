@@ -26,6 +26,11 @@ create table if not exists sync_inbox (
   tbl text not null, uid uuid not null, from_node text not null, row jsonb, received_at timestamptz not null default now(),
   primary key (tbl, uid)
 );
+-- the business a waiting row belongs to (a database can hold many): each business's upload retries only its own
+-- rows, under that business's lock (lib/sync/engine.ts apply). Null = waiting from before this was kept.
+alter table sync_inbox add column if not exists business_id bigint;
+-- the business of a deleted row (rows with their own business_id): a business's pull never gets another's deletes
+alter table sync_changes add column if not exists bid bigint;
 -- rows that could not be applied (same mobile / number made on two PCs offline, …): Settings › Sync lists them
 create table if not exists sync_conflicts (
   id bigint generated always as identity primary key,
@@ -80,7 +85,7 @@ create or replace function sync_capture() returns trigger language plpgsql as $$
 declare o text := nullif(current_setting('app.sync_origin', true), '');
 begin
   if tg_op = 'DELETE' then
-    insert into sync_changes (tbl, uid, op, origin) values (tg_table_name, old.uid, 'd', o);
+    insert into sync_changes (tbl, uid, op, origin, bid) values (tg_table_name, old.uid, 'd', o, (to_jsonb(old) ->> 'business_id')::bigint);
   elsif tg_op = 'INSERT' then
     insert into sync_changes (tbl, uid, op, origin) values (tg_table_name, new.uid, 'i', o);
   elsif new is distinct from old then

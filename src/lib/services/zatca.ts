@@ -198,11 +198,11 @@ export async function zatcaInvoiceOf(tx: Tx, businessId: number, documentId: num
   const abroad = who.kind === "standard" ? who.export : c?.gstType === "export";
   const kind = who.kind;
   const country = abroad ? await countryCode(tx, addr?.country) : "SA";
-  const rows = await tx.execute<{ name: string; quantity: string; unit_price_exc: string; unit_tax: string; line_total: string; tax_rate: string; category: string | null; unit: string | null }>(sql`
+  const rows = await tx.execute<{ name: string; quantity: string; unit_price_exc: string; unit_tax: string; line_total: string; tax_rate: string; category: string | null; category_id: string | null; unit: string | null }>(sql`
     -- the item's Arabic name rides along ("Basmati Rice 5kg / أرز بسمتي") when the product has one and the line keeps the product's name
     select coalesce(nullif(dl.description, ''), p.name || case when v.name is not null and v.name <> 'DEFAULT' then ' - ' || v.name else '' end)
       || case when starts_with(lower(coalesce(nullif(btrim(dl.description), ''), p.name)), lower(p.name)) then coalesce(' / ' || nullif(btrim(p.name_ar), ''), '') else '' end as name,
-           dl.quantity::text, dl.unit_price_exc::text, dl.unit_tax::text, dl.line_total::text, coalesce(dl.tax_rate, 0)::text as tax_rate, tc.name as category, u.short_name as unit
+           dl.quantity::text, dl.unit_price_exc::text, dl.unit_tax::text, dl.line_total::text, coalesce(dl.tax_rate, 0)::text as tax_rate, tc.name as category, dl.tax_category_id::text as category_id, u.short_name as unit
       from document_lines dl join products p on p.id = dl.product_id left join variations v on v.id = dl.variation_id
       left join tax_categories tc on tc.id = dl.tax_category_id left join units u on u.id = coalesce(dl.unit_id, p.unit_id)
      where dl.document_id = ${documentId} order by dl.line_no`);
@@ -215,7 +215,9 @@ export async function zatcaInvoiceOf(tx: Tx, businessId: number, documentId: num
     { reason: "Shipping", reasonCode: "SAA", inc: d.shippingCharges },
     ...((d.otherCharges ?? []) as Array<{ label?: string; amount?: string | number }>).map((c) => ({ reason: c.label || "Other charges", inc: c.amount ?? 0 })),
   ];
-  const fit = fitBill(rows.map((r, i) => ({ inc: new Decimal(r.line_total).times(factor), cat: cats[i]!.cat, rate: cats[i]!.cat === "S" ? r.tax_rate : 0, code: cats[i]!.code, reason: cats[i]!.reason })), charges);
+  // the principal supply is picked as the bill picks it (computeTotals: a taxed rate, or each untaxed category alone)
+  const supply = (r: (typeof rows)[number]) => (new Decimal(r.unit_tax).gt(0) ? new Decimal(r.tax_rate).toFixed(2) : `0|${r.category_id ?? ""}`);
+  const fit = fitBill(rows.map((r, i) => ({ inc: new Decimal(r.line_total).times(factor), cat: cats[i]!.cat, rate: cats[i]!.cat === "S" ? r.tax_rate : 0, code: cats[i]!.code, reason: cats[i]!.reason, supply: supply(r) })), charges);
   const lines: ZatcaLine[] = rows.map((r, i) => {
     const k = cats[i]!;
     return { name: r.name, quantity: r.quantity, unitCode: unitCode(r.unit), price: new Decimal(r.unit_price_exc).times(factor), net: fit.nets[i], cat: k.cat, rate: k.cat === "S" ? r.tax_rate : 0, exemptionCode: k.code, exemptionReason: k.reason };
@@ -675,7 +677,7 @@ export async function zatcaSignMissing(businessId: number, userId: number) {
 /** Queue every pending / failed submission again. */
 export async function zatcaRetry(businessId: number) {
   const db = await getDb();
-  const rows = await db.execute<{ document_id: number }>(sql`select document_id::int from zatca_documents where business_id = ${businessId} and (status in ('pending', 'error') or (status = 'rejected' and node is null))`);
+  const rows = await db.execute<{ document_id: number }>(sql`select document_id::int from zatca_documents where business_id = ${businessId} and status in ('pending', 'error')`); // a rejected bill sent again unchanged is only rejected again: "Fix and sign again"
   for (const r of rows) {
     await db.execute(sql`delete from jobs where idempotency_key = ${`zatca:${r.document_id}`} and status in ('done', 'failed')`);
     await db.insert(s.jobs).values({ kind: ZATCA_JOB, class: "light", payload: { documentId: r.document_id }, businessId, priority: 2, maxAttempts: 10, idempotencyKey: `zatca:${r.document_id}` }).onConflictDoNothing();

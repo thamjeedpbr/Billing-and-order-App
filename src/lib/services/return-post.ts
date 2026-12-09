@@ -90,7 +90,10 @@ export async function createSaleReturnTx(tx: Tx, session: Session, input: z.infe
   // a restocking fee is a smaller credit (taken like a discount on the note, tax included): the shop keeps it as sales income
   const fee = new Decimal(input.restockingFee).toDecimalPlaces(2);
   if (fee.gt(gross.minus(billShare).plus(0.005))) throw new AppError(`The restocking fee can't be more than the return value (${gross.minus(billShare).toFixed(2)})`, "restockingFee");
-  const totals = computeTotals(computed, { discountType: "fixed", discountValue: billShare.plus(fee).toString(), discountReducesTax: fee.gt(0) || taxDiscountFactor(sale, lines).lt(0.99995) });
+  // a ZATCA credit note can only carry VAT on what is refunded (ZATCA recomputes VAT from the taxable amount): a return
+  // of a bill from before the bill discount lowered its VAT (2026-10-14) takes the discount off its VAT too, so the books
+  // and the signed note agree
+  const totals = computeTotals(computed, { discountType: "fixed", discountValue: billShare.plus(fee).toString(), discountReducesTax: fee.gt(0) || zatcaPhase2On(session.business) || taxDiscountFactor(sale, lines).lt(0.99995) });
   const ret = await insertDocument(tx, session, { type: "sale_return", status: "final", docType: "sale_return", header: { locationId: sale.locationId, contactId: sale.contactId, parentId: sale.id, docDate: at, notes: input.notes, finalisedAt: at, ...(fee.gt(0) ? { meta: { restockingFee: fee.toFixed(2) } } : {}) }, lines: computed, totals });
   for (const [i, op] of ops.entries()) {
     await tx.update(s.documentLines).set({ sourceLineId: op.line.id }).where(eq(s.documentLines.id, ret.lineIds[i]!));

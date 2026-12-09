@@ -318,8 +318,8 @@ export async function retrySyncIssue(tx: Tx, businessId: number, id: number) {
   const [c] = await tx.execute<{ kind: string }>(sql`select kind from sync_conflicts c where id = ${id} and resolved_at is null and ${ofBusiness(businessId)}`);
   if (!c) throw new AppError("Already dealt with — refresh the list");
   if (c.kind === "rejected") {
-    await tx.execute(sql`insert into sync_inbox (tbl, uid, from_node, row) select tbl, uid, from_node, row from sync_conflicts where id = ${id} and row is not null
-      on conflict (tbl, uid) do update set row = excluded.row, received_at = now()`);
+    await tx.execute(sql`insert into sync_inbox (tbl, uid, from_node, row, business_id) select tbl, uid, from_node, row, ${businessId} from sync_conflicts where id = ${id} and row is not null
+      on conflict (tbl, uid) do update set row = excluded.row, business_id = excluded.business_id, received_at = now()`);
   }
   await tx.execute(sql`update sync_conflicts set resolved_at = now() where id = ${id}`);
 }

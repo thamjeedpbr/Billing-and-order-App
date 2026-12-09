@@ -46,6 +46,8 @@ export type SimpleCrudConfig = {
   orderBy?: { column: PgColumn; dir?: "asc" | "desc" };
   /** checked before a new record is created (plan limits, docs/19); throw `limitReached(message)` to refuse */
   beforeCreate?: (session: Session) => Promise<void>;
+  /** Checked again inside the insert's transaction (a plan limit: two creates at once must not both pass). */
+  guardInsert?: (tx: SimpleTx, session: Session) => Promise<void>;
   /** checked before a record is deleted (still in use somewhere); throw `limitReached(message)` to refuse */
   beforeDelete?: (id: number, session: Session) => Promise<void>;
   /** rows this user may see and change at all (e.g. accounts of their own shops); undefined = every row of the business */
@@ -117,6 +119,7 @@ async function assertRefs(cfg: SimpleCrudConfig, session: Session, data: Record<
     if (!(await f.options(session)).some((o) => o.value === String(v))) throw new RefError(f.name, f.label);
   }
 }
+export type SimpleTx = Parameters<Parameters<Awaited<ReturnType<typeof getDb>>["transaction"]>[0]>[0];
 class GuardError extends Error {}
 /** A refusal shown to the user as is (a plan limit …). */
 export const limitReached = (message: string) => new GuardError(message);
@@ -132,10 +135,13 @@ export async function createSimple(cfg: SimpleCrudConfig, raw: unknown): Promise
     await assertRefs(cfg, session, parsed.data);
     const db = await getDb();
     const values = { ...(cfg.beforeSave ? cfg.beforeSave(parsed.data, session) : parsed.data), businessId: session.business!.id };
-    const [row] = await db.insert(cfg.table).values(values as never).returning({ id: cfg.table.id });
-    const id = Number((row as { id: unknown }).id);
-    await logEvent(db, { businessId: session.business!.id, userId: session.user.id, entity: cfg.key, entityId: id, action: "created", changes: redact(values) });
-    return { id };
+    return db.transaction(async (tx) => {
+      if (cfg.guardInsert) await cfg.guardInsert(tx, session);
+      const [row] = await tx.insert(cfg.table).values(values as never).returning({ id: cfg.table.id });
+      const id = Number((row as { id: unknown }).id);
+      await logEvent(tx, { businessId: session.business!.id, userId: session.user.id, entity: cfg.key, entityId: id, action: "created", changes: redact(values) });
+      return { id };
+    });
   });
 }
 
