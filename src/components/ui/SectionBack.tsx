@@ -11,10 +11,13 @@ const FROM_SETTINGS = ["/products/units", "/products/brands", "/products/categor
  * report (`/reports/<slug>`) back to the Reports list (Esc too). A link, not history back — a report's filters are in the URL,
  * so the browser's Back would step through each filter change first.
  */
-export function SectionBack() {
+export type BackTo = { href: string; label: string };
+
+/** `back` (from the page, which knows the session) wins over the path rules; `null` shows none. */
+export function SectionBack({ back }: { back?: BackTo | null }) {
   const path = usePathname();
   const under = (p: string) => path === p || path.startsWith(`${p}/`);
-  const to = path.startsWith("/settings/") || FROM_SETTINGS.some(under) ? { href: "/settings", label: "Settings", esc: false }
+  const to = back !== undefined ? (back && { ...back, esc: path.startsWith("/reports/") }) : path.startsWith("/settings/") || FROM_SETTINGS.some(under) ? { href: "/settings", label: "Settings", esc: false }
     : /^\/reports\/[^/]+$/.test(path) ? { href: "/reports", label: "Reports", esc: true }
     // HR settings (paper / benefit / leave types, holidays, end of service) are reached from the Staff page
     : under("/staff/settings") ? { href: "/staff", label: "Staff", esc: false } : null;

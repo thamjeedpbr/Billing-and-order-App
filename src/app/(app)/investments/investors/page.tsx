@@ -21,6 +21,7 @@ export default async function InvestorsPage({ searchParams }: { searchParams: SP
   return (
     <div>
       <PageHeader title="Investors" desc="Money investors keep with you, and how much of it is locked for investments"
+        back={can(session, "investments.dashboard") ? { href: "/investments", label: "Investments" } : undefined}
         actions={can(session, "investments.manage") ? <AddInvestorButton /> : undefined} />
       <Suspense fallback={<StatsSkeleton n={4} slim />}><Totals session={session} sym={sym} /></Suspense>
       <Toolbar>
@@ -42,9 +43,9 @@ async function Totals({ session, sym }: { session: Session; sym: string }) {
   return (
     <div className={`mb-2 grid grid-cols-4 gap-2 ${STAT_STRIP}`}>
       <Stat slim label="In wallets" value={fmt(t.wallet, sym)} hint={`${t.count} active investor${t.count === 1 ? "" : "s"}`} />
-      <Stat slim label="Locked for investments" value={fmt(t.locked, sym)} hint="not spent on their own bills" tone="blue" />
-      <Stat slim label="In deals" value={fmt(t.invested, sym)} hint="paid for stock, comes back when it sells" />
-      <Stat slim label="Free to spend" value={fmt(t.free, sym)} hint="they may use it at the shop" />
+      <Stat slim label="Locked" value={fmt(t.locked, sym)} hint="not for their own bills" tone="blue" />
+      <Stat slim label="In deals" value={fmt(t.invested, sym)} hint="back when sold" />
+      <Stat slim label="Free to spend" value={fmt(t.free, sym)} hint="at the shop" />
     </div>
   );
 }

@@ -49,6 +49,8 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
   return (
     <div>
       <PageHeader title={report.title} desc={report.description}
+        // investment reports are opened from Investments (its menu and dashboard): back goes there when they may open it
+        back={report.group === "investments" && can(session, "investments.dashboard") ? { href: "/investments", label: "Investments" } : undefined}
         badge={<span className={`whitespace-nowrap rounded-md px-2 py-0.5 text-[13.5px] font-medium ${dated ? "bg-brand-soft text-brand" : "bg-[#e9edf3] text-ink-soft"}`}>{period}</span>}
         actions={<>
           <Keyed k="P" label="print"><LinkButton href={`/print/reports/${slug}${q}`} target="_blank" prefetch={false} hotkey="P">Print</LinkButton></Keyed>
