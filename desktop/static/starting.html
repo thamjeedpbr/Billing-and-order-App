@@ -19,12 +19,18 @@
     .err .actions { display: flex; }
     button { font: inherit; padding: 8px 16px; border-radius: 8px; border: 1px solid rgba(127,127,127,.35); background: transparent; color: var(--ink); cursor: pointer; }
     button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+    .bar { display: none; height: 8px; margin: 16px 0 6px; border-radius: 4px; background: rgba(127,127,127,.2); overflow: hidden; }
+    .bar > div { height: 100%; width: 0; background: var(--brand); transition: width .3s; }
+    .pct { display: none; font-size: 13px; font-variant-numeric: tabular-nums; }
+    .has-bar .bar, .has-bar .pct { display: block; }
   </style>
 </head>
 <body>
   <div class="card" id="card">
     <div class="spin" id="spin"></div>
     <h1 id="title">Starting…</h1>
+    <div class="bar"><div id="bar"></div></div>
+    <p class="pct" id="pct"></p>
     <p id="detail"></p>
     <div class="actions">
       <button class="primary" data-a="retry">Try again</button>
@@ -45,6 +51,13 @@
       document.getElementById("title").textContent = q.get("step") || "Starting…";
       document.getElementById("detail").textContent = q.get("detail") || "First start takes a little longer.";
     }
+    // a step with a percentage (the backup): the app calls progress(n) as it goes
+    window.progress = (n) => {
+      document.getElementById("card").classList.add("has-bar");
+      document.getElementById("bar").style.width = n + "%";
+      document.getElementById("pct").textContent = n >= 100 ? "Done" : n + "% done";
+    };
+    if (!err && q.get("progress") != null) window.progress(Number(q.get("progress")) || 0);
   </script>
 </body>
 </html>

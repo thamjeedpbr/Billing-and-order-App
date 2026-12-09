@@ -58,12 +58,22 @@ const STATIC = (f: string) => path.join(__dirname, "..", "static", f);
  */
 function makeBackup(kind: "daily" | "manual" | "quit"): Promise<string> {
   backingUp ??= (async () => {
-    const file = await backupNow(config.backupDir ?? defaultBackupDir(), databaseUrl);
+    const file = await backupNow(config.backupDir ?? defaultBackupDir(), databaseUrl, undefined, (pct) => { lastBackupPct = pct; backupWatcher?.(pct); });
     config.lastBackupAt = Date.now(); saveConfig(config); void buildMenu();
     await reportBackup(file, kind);
     return file;
   })().finally(() => { backingUp = null; });
   return backingUp;
+}
+let lastBackupPct = 0;
+let backupWatcher: ((pct: number) => void) | null = null;
+/** The "Backing up…" screen (static/starting.html): show `step`, then the backup's percentage as it goes. */
+async function backupWithProgress(step: string, kind: "manual" | "quit"): Promise<string> {
+  await load(main!.loadFile(STATIC("starting.html"), { query: { step, detail: "Keep the app open — a big company can take a few minutes.", progress: "0" } }));
+  const show = (pct: number) => void main?.webContents.executeJavaScript(`window.progress?.(${Math.max(0, Math.min(100, Math.round(pct)))})`).catch(() => {});
+  backupWatcher = show;
+  if (backingUp) show(lastBackupPct); // one already running (the daily one): carry on from where it is
+  try { const file = await makeBackup(kind); show(100); return file; } finally { backupWatcher = null; }
 }
 /** Tell the app server about a backup file (it records it; a restore's safety copy stays on the PC). Never throws. */
 async function reportBackup(file: string, kind: "daily" | "manual" | "quit" | "restore") {
@@ -754,10 +764,7 @@ async function switchCompany(id: string, opts: { ask?: boolean } = {}) {
   switching = true;
   try {
     const wasSetUp = await setUp();
-    if (backup) {
-      await load(main!.loadFile(STATIC("starting.html"), { query: { step: `Backing up ${from.name}…` } }));
-      await makeBackup("quit").catch((err) => console.error("backup before switching failed", err));
-    }
+    if (backup) await backupWithProgress(`Backing up ${from.name}…`, "quit").catch((err) => console.error("backup before switching failed", err));
     await load(main!.loadFile(STATIC("starting.html"), { query: { step: `Closing ${from.name}…` } }));
     await shutdown();
     forgetOpenCompany();
@@ -1120,10 +1127,9 @@ else {
     e.preventDefault(); quitting = true;
     // Settings › Backups › "also back up when the app is closed" (docs/38): at most once an hour, never while updating
     const quitBackup = !installing && backupOnQuit && !!localUrl && Date.now() - (config.lastBackupAt ?? 0) > 3_600_000;
-    if (quitBackup) void main?.loadFile(STATIC("starting.html"), { query: { step: "Backing up before closing…" } });
     // a clean stop that takes longer than a minute (five with the backup) is stuck: stop hard
     const stuck = setTimeout(() => void forceQuit(), quitBackup ? 5 * 60_000 : 60_000);
-    void (quitBackup ? makeBackup("quit").then(() => {}, (err) => console.error("backup on close failed", err)) : Promise.resolve()).then(() => shutdown()).finally(() => {
+    void (quitBackup ? (main ? backupWithProgress("Backing up before closing…", "quit") : makeBackup("quit")).then(() => {}, (err) => console.error("backup on close failed", err)) : Promise.resolve()).then(() => shutdown()).finally(() => {
       clearTimeout(stuck);
       if (!installing) return app.exit(0);
       // the database is down: now the installer may replace the app. Not silent: its window shows the progress, and it
