@@ -66,6 +66,21 @@ Electron main runs `boot.cjs backup` at the set time into the PC folder (`backup
 is written it calls the local app server: `POST /api/hub/backup-made { file, size, sha256, kind }` (job-runner secret,
 like `/api/hub/sample`).
 
+**While it runs** (desktop 2026-12-09): a backup made in the background — the daily / set-time one, *Back up now*, or
+the company just closed after a switch (docs/39 §5) — shows how far it has got without stopping anyone: a small strip
+over the window's bottom-left corner (*Backing up Al Noor Grocery… 42%*, `desktop/src/backup-strip.ts`), the window
+title, the taskbar / Dock progress and the top of the **Company** menu. *Backup of … done* goes after a few seconds;
+*Backup of … failed — why* stays until closed (× on the strip, or *Company › Hide the backup message*). Two backups never
+run at once: one waits for the other. Closing the app (and switching company, restarting the app server) waits for a
+backup still running on the **Backing up…** screen — the database can't stop under it (at most 30 minutes, then the
+normal stop goes on).
+
+**The company closed by a switch** is backed up into **its own** backup folder (its `config.json` `backupDir`, else
+`companies/<id>/backups`) and its own `lastBackupAt`. Its app server isn't running, so the file can't be reported to
+`/api/hub/backup` (and copied off the PC) now: it is remembered in its `config.json` (`pendingReports`, newest 14) and
+reported as soon as that company is opened again — then its copies to Google Drive / Supabase / S3 / a folder go up as
+for any other backup. Until then that one file is on this PC only.
+
 ### 5b. Copying it off the PC (new) — a job per destination
 - The app server writes a `backup_runs` row (`target = 'local'`) and **enqueues** one `backup_upload` job per off-PC
   destination (`enqueue()`, jobs table — the normal light-job path; the PC's cron hits `/api/cron` every few minutes).

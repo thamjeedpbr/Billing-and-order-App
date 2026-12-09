@@ -3,12 +3,14 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { autoUpdater } from "electron-updater";
-import { gdriveClient, loadConfig, saveConfig, type DesktopConfig, type ShopPc } from "./config";
+import { gdriveClient, loadConfig, patchConfigIn, readConfigIn, saveConfig, type DesktopConfig, type ShopPc } from "./config";
 import { loadSecrets, type Secrets } from "./secrets";
 import { companyDatabaseUrl, killPostgres, pgBin, startPostgres, stopPostgres } from "./postgres";
 import { bootDatabase, bootDirectDatabase, createCompanyDatabase, freePort, serverDir, startServer, stopServer, killServer, onServerCrash } from "./server";
-import { addCompany, companies, current, dbName, describe, dropIfNotSetUp, noteStanding, registry, rename as renameCompany, setAskAtStart, setCurrent, twin } from "./companies";
+import { addCompany, companies, current, dbName, dbOf, describe, dropIfNotSetUp, folderOf, noteStanding, registry, rename as renameCompany, setAskAtStart, setCurrent, twin } from "./companies";
 import { backupNow, defaultBackupDir, restoreFrom } from "./backup";
+import { showStrip } from "./backup-strip";
+import type { Company } from "./companies-core";
 import { listen, type Live } from "./realtime";
 import { agentStatus, clearAgentKey, collectOnce, KEY_FORMAT, readAgentKey, runLocalPrinting, saveAgentKey, startAgent } from "./print-agent";
 import { checkHost, cleanHosts, findHosts, hostOrigin, startFallback, type Fallback } from "./fallback";
@@ -41,6 +43,7 @@ let secrets: Secrets | null = null;
 let main: BrowserWindow | null = null;
 let origin = "";          // the app's origin: the website, or this PC's own server
 let pgPort = 0, appPort = 0, databaseUrl = "";
+let pgServer = "";        // this PC's PostgreSQL (its "postgres" database) while it runs — every company's database is on it
 let directHost: string | null = null; // setup D: the business database this PC works on (host only, for the menu)
 let quitting = false;
 let localUrl = "";        // this PC's own app server on setups A–C (backups report to it, docs/38); "" on setup D / remote
@@ -54,26 +57,110 @@ const STATIC = (f: string) => path.join(__dirname, "..", "static", f);
 
 /**
  * Make a backup in this PC's backup folder, then tell the app server, which copies it to the places off this PC
- * (Settings › Backups, docs/38). One at a time: a second ask while one runs gets the same file.
+ * (Settings › Backups, docs/38). One at a time: a second ask while one runs gets the same file. A backup of the company
+ * closed just before (docs/39 §5) finishes first — never two at once.
  */
 function makeBackup(kind: "daily" | "manual" | "quit"): Promise<string> {
   backingUp ??= (async () => {
-    const file = await backupNow(config.backupDir ?? defaultBackupDir(), databaseUrl, undefined, (pct) => { lastBackupPct = pct; backupWatcher?.(pct); });
-    config.lastBackupAt = Date.now(); saveConfig(config); void buildMenu();
-    await reportBackup(file, kind);
-    return file;
+    await closedBackup?.done;
+    const name = current().name;
+    setBackupStatus({ name, pct: 0, state: "running" });
+    try {
+      const file = await backupNow(config.backupDir ?? defaultBackupDir(), databaseUrl, undefined, (pct) => setBackupStatus({ name, pct, state: "running" }));
+      config.lastBackupAt = Date.now(); saveConfig(config); void buildMenu();
+      setBackupStatus({ name, pct: 100, state: "done" });
+      await reportBackup(file, kind);
+      return file;
+    } catch (err) {
+      setBackupStatus({ name, pct: 0, state: "failed", error: errText(err) });
+      throw err;
+    }
   })().finally(() => { backingUp = null; });
   return backingUp;
 }
-let lastBackupPct = 0;
-let backupWatcher: ((pct: number) => void) | null = null;
+const errText = (err: unknown) => (err instanceof Error ? err.message : String(err)).split("\n")[0]!.slice(0, 200);
+
+/**
+ * A backup running while the window works on (the daily one, Back up now, the company just closed): the strip over the
+ * window's corner (backup-strip.ts), the window title, the taskbar / Dock progress and the Company menu say how far it
+ * has got. "Done" goes after a few seconds; "failed" stays until closed (×, or the Company menu).
+ */
+type BackupStatus = { name: string; pct: number; state: "running" | "done" | "failed"; error?: string };
+let backupStatus: BackupStatus | null = null;
+let statusTimer: NodeJS.Timeout | null = null;
+let statusMenuKey = "";
+let onBackupScreen = false;              // the "Backing up…" screen shows the percentage itself: no strip over it
+let screenWatcher: ((pct: number) => void) | null = null;
+const statusText = (s: BackupStatus) => s.state === "running" ? `Backing up ${s.name}… ${s.pct}%` : s.state === "done" ? `Backup of ${s.name} done` : `Backup of ${s.name} failed — ${s.error ?? "see the logs"}`;
+function setBackupStatus(s: BackupStatus | null) {
+  if (s) s = { ...s, pct: Math.max(0, Math.min(100, Math.round(s.pct))) };
+  backupStatus = s;
+  if (statusTimer) { clearTimeout(statusTimer); statusTimer = null; }
+  if (s?.state === "done") statusTimer = setTimeout(() => { if (backupStatus === s) setBackupStatus(null); }, 6_000);
+  if (s?.state === "running") screenWatcher?.(s.pct);
+  showStrip(main, s && !onBackupScreen ? { text: statusText(s), pct: s.pct, tone: s.state } : null, () => setBackupStatus(null));
+  if (main && !main.isDestroyed()) main.setProgressBar(s?.state === "running" ? Math.max(0.01, s.pct / 100) : -1);
+  setTitle();
+  // the menu is rebuilt on a change of state and every 10 %, not on every step
+  const key = s ? `${s.name}|${s.state}|${s.state === "running" ? Math.floor(s.pct / 10) : ""}` : "";
+  if (key !== statusMenuKey) { statusMenuKey = key; void buildMenu(); }
+}
+
 /** The "Backing up…" screen (static/starting.html): show `step`, then the backup's percentage as it goes. */
-async function backupWithProgress(step: string, kind: "manual" | "quit"): Promise<string> {
-  await load(main!.loadFile(STATIC("starting.html"), { query: { step, detail: "Keep the app open — a big company can take a few minutes.", progress: "0" } }));
-  const show = (pct: number) => void main?.webContents.executeJavaScript(`window.progress?.(${Math.max(0, Math.min(100, Math.round(pct)))})`).catch(() => {});
-  backupWatcher = show;
-  if (backingUp) show(lastBackupPct); // one already running (the daily one): carry on from where it is
-  try { const file = await makeBackup(kind); show(100); return file; } finally { backupWatcher = null; }
+function backupWithProgress(step: string, kind: "manual" | "quit"): Promise<string> {
+  return onScreen(step, async () => { const f = await makeBackup(kind); screenWatcher?.(100); return f; });
+}
+
+/** Show the "Backing up…" screen while `work` runs, following the backup's percentage. */
+async function onScreen<T>(step: string, work: () => Promise<T>): Promise<T> {
+  if (main) await load(main.loadFile(STATIC("starting.html"), { query: { step, detail: "Keep the app open — a big company can take a few minutes.", progress: String(backupStatus?.state === "running" ? backupStatus.pct : 0) } }));
+  const show = (pct: number) => void main?.webContents.executeJavaScript(`window.progress?.(${pct})`).catch(() => {});
+  onBackupScreen = true; screenWatcher = show; setBackupStatus(backupStatus);
+  try { return await work(); } finally { onBackupScreen = false; screenWatcher = null; setBackupStatus(backupStatus); }
+}
+
+/**
+ * docs/39 §5: the company just closed is backed up after the next one has opened, on the same PostgreSQL (every
+ * company's database is on this PC's one server; the closed one has nothing writing to it). Into its own backup folder,
+ * and its own config.json gets the time. Its app server isn't running, so the copy to its Backups places off this PC
+ * (docs/38) can't be made now: the file is remembered (`pendingReports`) and told to its app server when it is next
+ * opened. A failure is logged and shown, and blocks nothing.
+ */
+let closedBackup: { id: string; name: string; done: Promise<void> } | null = null;
+function backupClosedCompany(c: Company, opened: string) {
+  if (!pgServer) {
+    setBackupStatus({ name: c.name, pct: 0, state: "failed", error: `not done: ${opened} didn't open a database on this PC — use This PC › Back up now when ${c.name} is open` });
+    return;
+  }
+  const folder = folderOf(c);
+  const dir = readConfigIn(folder).backupDir ?? path.join(folder, "backups");
+  const url = companyDatabaseUrl(pgServer, dbOf(c));
+  const done = (async () => {
+    await backingUp?.catch(() => {}); // the open company's own backup first, if one is running
+    setBackupStatus({ name: c.name, pct: 0, state: "running" });
+    try {
+      const file = await backupNow(dir, url, undefined, (pct) => setBackupStatus({ name: c.name, pct, state: "running" }));
+      patchConfigIn(folder, (saved) => ({ lastBackupAt: Date.now(), pendingReports: [...(saved.pendingReports ?? []), { path: file, kind: "quit" as const }].slice(-14) }));
+      setBackupStatus({ name: c.name, pct: 100, state: "done" });
+    } catch (err) {
+      console.error(`backup of ${c.name} (closed) failed`, err);
+      setBackupStatus({ name: c.name, pct: 0, state: "failed", error: errText(err) });
+    }
+  })().finally(() => { closedBackup = null; void buildMenu(); });
+  closedBackup = { id: c.id, name: c.name, done };
+}
+
+/**
+ * Before PostgreSQL stops (a switch, a restart, closing the app): a backup still running finishes first — stopping the
+ * database would break it. With `step`, the "Backing up…" screen shows how far it has got.
+ */
+async function waitForBackups(step?: (name: string) => string) {
+  for (;;) {
+    const run = closedBackup ? { name: closedBackup.name, done: closedBackup.done } : backingUp ? { name: current().name, done: backingUp.then(() => {}, () => {}) } : null;
+    if (!run) return;
+    if (step && main) await onScreen(step(run.name), () => run.done);
+    else await run.done;
+  }
 }
 /** Tell the app server about a backup file (it records it; a restore's safety copy stays on the PC). Never throws. */
 async function reportBackup(file: string, kind: "daily" | "manual" | "quit" | "restore") {
@@ -146,8 +233,10 @@ function createWindow() {
 }
 
 function setTitle() {
-  if (!main) return;
-  main.setTitle(companies().length > 1 || current().bid ? `Quikpair ERP — ${current().name}` : "Quikpair ERP");
+  if (!main || main.isDestroyed()) return;
+  const t = companies().length > 1 || current().bid ? `Quikpair ERP — ${current().name}` : "Quikpair ERP";
+  // a backup in the background says how far it has got there too (the strip, the Company menu)
+  main.setTitle(backupStatus?.state === "running" ? `${t} — ${statusText(backupStatus)}` : t);
 }
 
 /**
@@ -459,6 +548,7 @@ async function startLocal() {
   await load(main!.loadFile(STATIC("starting.html"), { query: { step: "Starting the database…" } }));
   pgPort = await freePort();
   const server = await startPostgres(pgPort, secrets.dbPassword);
+  pgServer = server;
   // the first company is in the "postgres" database; each one added since has its own (docs/39)
   const db = dbName();
   if (db !== "postgres") await createCompanyDatabase(server, db);
@@ -472,6 +562,8 @@ async function startLocal() {
   const licence = noLicence() ? undefined : { file: licenceFile(), publicKey: config.licencePublicKey, machine: await machineHash() };
   const url = await startServer({ databaseUrl, appSecret: secrets.appSecret, jobSecret: secrets.jobSecret, credKey: secrets.credKey, host: config.shareOnLan ? "0.0.0.0" : "127.0.0.1", port: appPort, licence, appUrl: config.appUrl, deviceToken: noLicence() ? null : readToken(), gdrive: gdriveClient() });
   origin = new URL(url).origin;
+  // the company closed just before (a switch, docs/39 §5): its backup starts now, while this one finishes opening
+  const next = afterOpen; afterOpen = null; next?.();
   // tablets and counters on the Wi-Fi find this PC by asking (lan-scan.ts) — no address to type
   if (config.shareOnLan) {
     stopDiscovery = answerDiscovery(() => (config.shareOnLan && appPort ? { port: appPort } : null));
@@ -488,6 +580,12 @@ async function startLocal() {
   // backups (docs/38): the app server says when one is due — the set times of Settings › Backups (a time missed while
   // the PC was off: as soon as it starts), or once a day when none is set. Asked a minute after start, then every 2 min.
   localUrl = url;
+  // backups made while this company was closed: now its app server copies them off this PC (docs/38)
+  if (config.pendingReports?.length) {
+    const list = config.pendingReports;
+    config.pendingReports = []; saveConfig(config);
+    void (async () => { for (const r of list) if (existsSync(r.path)) await reportBackup(r.path, r.kind); })();
+  }
   const backupTick = () => void fetch(`${url}/api/hub/backup?last=${config.lastBackupAt ?? 0}`, { headers: { Authorization: `Bearer ${secrets!.jobSecret}` } })
     .then(async (r) => {
       const plan = r.ok ? await r.json() as { due: boolean; onQuit: boolean } : null;
@@ -738,12 +836,20 @@ async function setUp(): Promise<boolean> {
 
 /** Everything that belonged to the open company is let go (its server and database are already stopped). */
 function forgetOpenCompany() {
-  origin = ""; databaseUrl = ""; localUrl = ""; directHost = null; backupOnQuit = false; secrets = null; pgPort = 0; appPort = 0;
+  origin = ""; databaseUrl = ""; pgServer = ""; localUrl = ""; directHost = null; backupOnQuit = false; secrets = null; pgPort = 0; appPort = 0;
 }
 
+/** Set by a switch: back up the company just closed once the next one's database runs (startLocal). */
+let afterOpen: (() => void) | null = null;
+/** Will this company run its database on this PC when opened (its saved setup)? */
+const runsHere = (c: Company) => readConfigIn(folderOf(c)).mode === "local" && process.env.DESKTOP_MODE !== "remote";
+
 /**
- * Close the open company and open another (docs/39 §5): devices on the Wi-Fi are warned, a backup is made first when
- * the last one is over an hour old, then the other company starts as it would at the app's start.
+ * Close the open company and open another (docs/39 §5): devices on the Wi-Fi are warned, then the other company starts
+ * as it would at the app's start. A plain switch offers *Back up … * when the last backup is over an hour old: it runs in
+ * the background once the other company is open (backupClosedCompany) — before closing only when that company doesn't
+ * run a database here. Adding a company (`ask: false`) backs nothing up: the new company has a database of its own and
+ * never touches the old one's; its daily backup goes on as usual. A backup still running is finished first.
  */
 async function switchCompany(id: string, opts: { ask?: boolean } = {}) {
   if (switching || id === current().id) return;
@@ -751,20 +857,23 @@ async function switchCompany(id: string, opts: { ask?: boolean } = {}) {
   const to = companies().find((c) => c.id === id);
   if (!to) return;
   const running = config.mode === "local" && !!databaseUrl;
-  let backup = running && !directHost && Date.now() - (config.lastBackupAt ?? 0) > 3_600_000;
+  let backup = opts.ask !== false && running && !directHost && Date.now() - (config.lastBackupAt ?? 0) > 3_600_000;
+  const later = runsHere(to);
   if (opts.ask !== false && running) {
     const r = await dialog.showMessageBox(main!, { type: config.shareOnLan ? "warning" : "question", buttons: [`Open ${to.name}`, "Cancel"], defaultId: 0, cancelId: 1, noLink: true,
       message: `Close ${from.name} and open ${to.name}?`,
       detail: (config.shareOnLan ? `Counters and tablets using ${from.name} on the shop Wi-Fi can't use it until it is opened again here — finish their bills first.\n\n` : "")
         + `Finish the bill on screen first. ${from.name} stays on this PC with all its data.`,
-      checkboxLabel: backup ? `Back up ${from.name} first` : undefined, checkboxChecked: backup });
+      checkboxLabel: backup ? (later ? `Back up ${from.name} (in the background, once ${to.name} is open)` : `Back up ${from.name} first`) : undefined, checkboxChecked: backup });
     if (r.response !== 0) return;
     backup = backup && r.checkboxChecked;
   }
-  switching = true;
+  switching = true; void buildMenu();
   try {
+    // a backup still running (the daily one, or of a company closed before) — or of the very company being opened
+    await waitForBackups((name) => `Finishing the backup of ${name}…`);
     const wasSetUp = await setUp();
-    if (backup) await backupWithProgress(`Backing up ${from.name}…`, "quit").catch((err) => console.error("backup before switching failed", err));
+    if (backup && !later) await backupWithProgress(`Backing up ${from.name}…`, "quit").catch((err) => console.error("backup before switching failed", err));
     await load(main!.loadFile(STATIC("starting.html"), { query: { step: `Closing ${from.name}…` } }));
     await shutdown();
     forgetOpenCompany();
@@ -775,7 +884,10 @@ async function switchCompany(id: string, opts: { ask?: boolean } = {}) {
     await load(main!.loadFile(STATIC("starting.html"), { query: { step: `Opening ${to.name}…` } }));
   } finally { switching = false; }
   closeCompaniesWindow();
+  if (backup && later) afterOpen = () => backupClosedCompany(from, to.name);
   await start();
+  // the other company didn't get as far as its database (not activated yet, could not start…): say so now
+  if (afterOpen) { const next = afterOpen; afterOpen = null; next(); }
 }
 
 /** Company › Add a company…: a new, empty company opens on the welcome screen (then activation and setup as usual). */
@@ -904,6 +1016,7 @@ function stopTimers() { timers.forEach(clearInterval); timers.length = 0; checkR
 
 async function shutdown() {
   stopTimers();
+  await waitForBackups(); // stopping the database would break a backup still running
   await stopServer();
   await stopPostgres();
 }
@@ -1036,6 +1149,12 @@ async function buildMenu() {
     { label: "View", submenu: [{ role: "reload" }, { role: "forceReload" }, { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { type: "separator" }, { role: "togglefullscreen" }, ...(app.isPackaged ? [] : [{ role: "toggleDevTools" } as MenuItemConstructorOptions])] },
     // docs/39: the companies on this PC — only here, in the desktop window's menu (never in the app's own screens)
     { label: "Company", submenu: [
+      // a backup in the background (docs/39 §5, docs/38): how far it has got, or why it failed
+      ...(backupStatus ? [
+        { label: statusText(backupStatus), enabled: false },
+        ...(backupStatus.state === "failed" ? [{ label: "Hide the backup message", click: () => setBackupStatus(null) }] : []),
+        { type: "separator" },
+      ] as MenuItemConstructorOptions[] : []),
       ...companies().map((c): MenuItemConstructorOptions => ({ label: c.name, type: "checkbox", checked: c.id === current().id, enabled: !switching,
         click: (item) => { item.checked = c.id === current().id; void switchCompany(c.id); } })),
       { type: "separator" },
@@ -1125,18 +1244,28 @@ else {
   app.on("before-quit", (e) => {
     if (quitting) return;
     e.preventDefault(); quitting = true;
-    // Settings › Backups › "also back up when the app is closed" (docs/38): at most once an hour, never while updating
-    const quitBackup = !installing && backupOnQuit && !!localUrl && Date.now() - (config.lastBackupAt ?? 0) > 3_600_000;
-    // a clean stop that takes longer than a minute (five with the backup) is stuck: stop hard
-    const stuck = setTimeout(() => void forceQuit(), quitBackup ? 5 * 60_000 : 60_000);
-    void (quitBackup ? (main ? backupWithProgress("Backing up before closing…", "quit") : makeBackup("quit")).then(() => {}, (err) => console.error("backup on close failed", err)) : Promise.resolve()).then(() => shutdown()).finally(() => {
-      clearTimeout(stuck);
-      if (!installing) return app.exit(0);
-      // the database is down: now the installer may replace the app. Not silent: its window shows the progress, and it
-      // starts the app again when done (build/installer.nsh)
-      autoUpdater.quitAndInstall(false, true);
-      setTimeout(() => app.exit(0), 15_000);
-    });
+    void (async () => {
+      // a backup running in the background (of a company closed before, or the daily one) finishes first, on the
+      // "Backing up…" screen — the database can't stop under it. Half an hour at most, then the stop below goes on.
+      await Promise.race([waitForBackups((name) => `Finishing the backup of ${name} before closing…`).catch(() => {}), new Promise((r) => setTimeout(r, 30 * 60_000))]);
+      // Settings › Backups › "also back up when the app is closed" (docs/38): at most once an hour, never while updating
+      const quitBackup = !installing && backupOnQuit && !!localUrl && Date.now() - (config.lastBackupAt ?? 0) > 3_600_000;
+      // a clean stop that takes longer than a minute (five with the backup) is stuck: stop hard
+      const stuck = setTimeout(() => void forceQuit(), quitBackup ? 5 * 60_000 : 60_000);
+      try {
+        if (quitBackup) await (main ? backupWithProgress("Backing up before closing…", "quit") : makeBackup("quit")).catch((err) => console.error("backup on close failed", err));
+        await shutdown().catch((err) => console.error("stop on close failed", err));
+      } finally {
+        clearTimeout(stuck);
+        if (!installing) app.exit(0);
+        else {
+          // the database is down: now the installer may replace the app. Not silent: its window shows the progress, and
+          // it starts the app again when done (build/installer.nsh)
+          autoUpdater.quitAndInstall(false, true);
+          setTimeout(() => app.exit(0), 15_000);
+        }
+      }
+    })();
   });
   app.on("window-all-closed", () => { if (process.platform !== "darwin" || config.mode === "local") app.quit(); });
 }

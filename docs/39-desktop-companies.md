@@ -87,7 +87,9 @@ opened. The open one is marked **Open now**.
 3. **Start** — new data (first-run setup: business, country, user), or **Restore a backup** (a file today; Google Drive /
    Supabase / S3 after docs/38 DB3).
 
-The company opens when it is ready; the one that was open was closed first (§5).
+The company opens when it is ready; the one that was open was closed first (§5). **No backup is made on adding** (since
+2026-12-09): the new company gets a database of its own (`co_<id>`) beside the old one and never touches its data, so
+there is nothing to protect — the old company's daily / set-time backups go on as usual whenever it is open.
 
 ### 4c. The Company menu (menu bar of the desktop window)
 
@@ -115,7 +117,18 @@ File  View  Company  This PC  Printers  Help
    / **Cancel**.
 2. Unsent work: parked sales stay (they are in the database). Sync queue / ZATCA queue wait and go when the company is
    opened again.
-3. **Back up before switching** if the last backup is over an hour old (same as *Back up when closing*, docs/38).
+3. **Back up the company being closed — in the background** (since 2026-12-09). When its last backup is over an hour
+   old the question offers *Back up Al Noor Grocery (in the background, once Darb Al Ebil is open)*, ticked. Nobody
+   waits for it: the other company opens first, then the closed one is copied from the same PostgreSQL (every company's
+   database is on this PC's one server; nothing writes to the closed one) into its own backup folder, with its own
+   *last backup* time. Its percentage shows in the window (strip, title, taskbar, Company menu — docs/38 §5a);
+   *done* goes by itself, *failed — why* stays until closed and blocks nothing. The copy off the PC (docs/38) follows
+   when that company is next opened (its app server isn't running before then). When the other company doesn't run a
+   database on this PC (website / counter setup) the box reads *Back up … first* and it is done before closing, on the
+   **Backing up…** screen, as before.
+   - Switching (again), restarting the app server, or closing the app while it runs: it finishes first, on the
+     **Backing up…** screen — switching back to that very company waits for it the same way.
+   - Adding a company never backs up (§4b).
 4. Stop the sync, the hub, the app server; switch database; start the app server with the other company's secrets,
    licence and settings; its licence is checked as at start (an expired one goes to its renew screen, the others are
    untouched).
@@ -192,8 +205,9 @@ setup* — they never mix data.
 - **Companies window** (`static/companies.html`): the list with *Open*, *Rename* (a label on this PC), *+ Add a
   company*, the start choice; with `?start=1` it is the **Which company?** screen at start.
 - **Switching** (`main.ts switchCompany`): asks first while a company runs here (warns about counters on the Wi-Fi when
-  shared; *Back up … first* ticked when the last backup is over an hour old), backs up, stops the app server and
-  PostgreSQL, opens the other company through the normal start (its licence check, sync, hub, backups). A company that
+  shared; *Back up …* ticked when the last backup is over an hour old), stops the app server and PostgreSQL, opens the
+  other company through the normal start (its licence check, sync, hub, backups), then backs the closed one up in the
+  background (`backupClosedCompany`; before closing only when the other one has no database here — §5). A company that
   was added and never set up is forgotten when you switch away from it.
 - **Adding**: a new empty company opens on the welcome screen → activation (its key / sign-in / offline code) → setup,
   as on a first start. When the activation turns out to be a business already on this PC, that company opens instead and
