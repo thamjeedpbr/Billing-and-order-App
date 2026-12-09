@@ -23,6 +23,7 @@ export function CartLines({
   listPriceOf,
   highlightVariationId = null,
   batchAt = null,
+  onDetails,
 }: {
   lines: Line[];
   /** Pending kitchen orders (shown as a hint on the empty cart). */
@@ -41,6 +42,8 @@ export function CartLines({
   highlightVariationId?: number | null;
   /** the bill's location when the cashier may pick the batch (sale.choose_batch) */
   batchAt?: number | null;
+  /** Scan to add: a product just made from its barcode offers "+ Add details" (its price, tax…) — null = not one */
+  onDetails?: (l: Line) => (() => void) | null;
 }) {
   const rate = (l: Line) => `${fmt(l.unitPrice, sym).replace(/\.00$/, "")} per ${l.unit}`;
   return (
@@ -65,6 +68,7 @@ export function CartLines({
                     <div className="flex items-center gap-1.5 text-[15px] font-semibold leading-tight">
                       <span className="line-clamp-2">{l.name}</span>
                       {l.requiresProcessing && <Badge tone="blue">Cutting</Badge>}
+                      {(() => { const open = onDetails?.(l); return open && <button type="button" onClick={open} className="shrink-0 rounded border border-brand/40 px-1.5 text-[11.5px] font-medium text-brand hover:bg-brand-soft" title="New product from its barcode — add its price, tax… (optional)">+ Add details</button>; })()}
                     </div>
                     {batchAt && !l.serial && l.variationId > 0 && <div className="-mx-2"><SaleBatchPick variationId={l.variationId} locationId={batchAt} value={l.layerId ? String(l.layerId) : ""} qty={String(l.quantity)} sym={sym} onChange={(v) => setLine(l.key, { layerId: v ? Number(v) : null })} /></div>}
                     {l.serial && <div className="text-[12px] text-ink-soft">IMEI <span className="font-mono">{l.serial}</span>{l.warrantyUntil ? ` · warranty to ${new Date(l.warrantyUntil).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: displayTimeZone() })}` : ""}</div>}

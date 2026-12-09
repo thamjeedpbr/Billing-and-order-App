@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import Decimal from "decimal.js";
+import { z } from "zod";
 import { profitPercent } from "@/lib/profit";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
@@ -190,6 +191,66 @@ export async function updateProduct(id: number, raw: unknown): Promise<ActionRes
     });
     revalidatePath("/products"); revalidatePath(`/products/${id}`); if (stockAdded) { revalidatePath("/inventory/stock"); revalidatePath("/inventory/batches"); revalidatePath("/investments"); }
     return { ok: true, data: { id, ...(stockAdded ? { stockAdded } : {}) } };
+  } catch (e) { return dbError(e); }
+}
+
+/**
+ * The line's "Add details" window (modules/products.md §Scan to add): the few fields of a single product that a scan
+ * made in the background — name, unit, brand, category, tax, cost and selling price. Variable products: use the form.
+ */
+const quickDetailsSchema = z.object({
+  productId: z.coerce.number().int().positive(),
+  name: z.string().trim().min(1, "Required").max(255),
+  unitId: z.coerce.number().int().positive("Choose a unit"),
+  brandId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().positive().nullable()),
+  brandName: z.preprocess((v) => (v === "" || v == null ? null : String(v).trim().slice(0, 80)), z.string().nullable()),
+  categoryId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().positive().nullable()),
+  subCategoryId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().positive().nullable()),
+  taxCategoryId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().positive().nullable()),
+  cost: z.preprocess((v) => (v === "" || v == null ? 0 : v), z.coerce.number().min(0, "Can't be below 0")),
+  price: z.preprocess((v) => (v === "" || v == null ? 0 : v), z.coerce.number().min(0, "Can't be below 0")),
+});
+
+export async function quickProductDetails(productId: number): Promise<ActionResult<{ id: number; name: string; unitId: number | null; brandId: number | null; categoryId: number | null; subCategoryId: number | null; taxCategoryId: number | null; cost: string; price: string; barcode: string | null; imageUrl: string | null }>> {
+  try {
+    const session = await requirePermission("product.update");
+    const db = await getDb(); const bid = session.business!.id;
+    const [r] = await db.select({ id: s.products.id, type: s.products.type, name: s.products.name, unitId: s.products.unitId, brandId: s.products.brandId, categoryId: s.products.categoryId, subCategoryId: s.products.subCategoryId,
+      taxCategoryId: s.products.taxCategoryId, imageUrl: s.products.imageUrl, cost: s.variations.purchasePriceExc, price: s.variations.sellPriceInc, barcode: s.variations.barcode })
+      .from(s.products).innerJoin(s.variations, and(eq(s.variations.productId, s.products.id), isNull(s.variations.deletedAt), isNull(s.variations.baseVariationId)))
+      .where(and(eq(s.products.id, Number(productId)), eq(s.products.businessId, bid), isNull(s.products.deletedAt))).orderBy(asc(s.variations.id)).limit(1);
+    if (!r) return { ok: false, error: { code: "NOT_FOUND", message: "Product not found" } };
+    if (r.type !== "single") return { ok: false, error: { code: "CONFLICT", message: "This product has sizes / variations — open it in Products to change it." } };
+    return { ok: true, data: { id: r.id, name: r.name, unitId: r.unitId, brandId: r.brandId, categoryId: r.categoryId, subCategoryId: r.subCategoryId, taxCategoryId: r.taxCategoryId, barcode: r.barcode, imageUrl: r.imageUrl, cost: can(session, "product.view_purchase_price") ? String(Number(r.cost ?? 0)) : "", price: String(Number(r.price ?? 0)) } };
+  } catch (e) { return dbError(e); }
+}
+
+export async function saveQuickProduct(raw: unknown): Promise<ActionResult<{ id: number }>> {
+  const parsed = quickDetailsSchema.safeParse(raw); if (!parsed.success) return fail(parsed.error);
+  try {
+    const session = await requirePermission("product.update");
+    const db = await getDb(); const bid = session.business!.id; const i = parsed.data;
+    const [p] = await db.select({ id: s.products.id, type: s.products.type }).from(s.products).where(and(eq(s.products.id, i.productId), eq(s.products.businessId, bid), isNull(s.products.deletedAt))).limit(1);
+    if (!p) return { ok: false, error: { code: "NOT_FOUND", message: "Product not found" } };
+    if (p.type !== "single") return { ok: false, error: { code: "CONFLICT", message: "This product has sizes / variations — open it in Products to change it." } };
+    const rate = await nominalRate(bid, i.taxCategoryId);
+    await db.transaction(async (tx) => {
+      const b = await resolveBrand(tx, session, { brandId: i.brandId, brandName: i.brandName } as ProductInput);
+      await assertRefs(tx, bid, { unitId: i.unitId, brandId: b.brandId, categoryId: i.categoryId, subCategoryId: i.subCategoryId, taxCategoryId: i.taxCategoryId, processingStationId: null, stockFromVariationId: null, variations: [] } as unknown as ProductInput, i.productId);
+      await tx.update(s.products).set({ name: i.name, unitId: i.unitId, brandId: b.brandId, categoryId: i.categoryId, subCategoryId: i.subCategoryId, taxCategoryId: i.taxCategoryId, updatedAt: new Date() })
+        .where(and(eq(s.products.id, i.productId), eq(s.products.businessId, bid)));
+      const [core] = await tx.select({ id: s.variations.id, cost: s.variations.purchasePriceExc }).from(s.variations)
+        .where(and(eq(s.variations.productId, i.productId), isNull(s.variations.deletedAt), isNull(s.variations.baseVariationId))).orderBy(asc(s.variations.id)).limit(1);
+      if (core) {
+        // without product.view_purchase_price the window has no cost box: the stored cost stays
+        const cost = can(session, "product.view_purchase_price") ? i.cost : Number(core.cost ?? 0);
+        await tx.update(s.variations).set({ ...derivePrices({ purchasePriceExc: cost, sellPriceInc: i.price } as VariationInput, rate), updatedAt: new Date() }).where(eq(s.variations.id, core.id));
+        await syncVariantPrices(tx, [i.productId]);
+      }
+      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "product", entityId: i.productId, action: "updated" });
+    });
+    revalidatePath("/products"); revalidatePath(`/products/${i.productId}`);
+    return { ok: true, data: { id: i.productId } };
   } catch (e) { return dbError(e); }
 }
 

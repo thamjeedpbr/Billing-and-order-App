@@ -54,6 +54,7 @@ export function useCart({
   onSerialRefused,
   onPickUnit,
   fetchItems,
+  addUnknown,
 }: {
   catalog: Catalog;
   stations: Stations;
@@ -79,6 +80,11 @@ export function useCart({
   onPickUnit?: (item: Item, qty: number) => void;
   /** The page carried only part of a big catalogue (`catalog.more`): search / scan / a category asks the server for the rest. */
   fetchItems?: (by: { q?: string; categoryId?: number }) => Promise<Item[]>;
+  /**
+   * Scan to add (modules/products.md): a barcode no item has — PosScreen makes the product (or opens the New product
+   * window) and hands back the new item for the cart; null = nothing to add now.
+   */
+  addUnknown?: (code: string) => Promise<Item | null>;
 }) {
   // ----- items found on the server (a business with more items than the page carries) -----
   const [extra, setExtra] = useState<Item[]>([]);
@@ -95,6 +101,8 @@ export function useCart({
     if (found.length) setExtra((ex) => { const have = new Set(ex.map((i) => i.variationId)); const add = found.filter((i) => !have.has(i.variationId)); return add.length ? [...ex, ...add] : ex; });
     return found;
   }, [baseCatalog.more, fetchItems]);
+  /** An item made or changed at the counter (Scan to add / Add details): it joins the list, replacing its old copy. */
+  const upsertItem = useCallback((it: Item) => setExtra((ex) => [...ex.filter((i) => i.variationId !== it.variationId), it]), []);
   const [lines, setLines] = useState<Line[]>([]);
   /** Travels with every attempt to post this cart, so a retry after a lost answer returns the bill already made. */
   const cartKey = useRef(newCartKey());
@@ -288,6 +296,13 @@ export function useCart({
       }
       if (r && !r.ok) { onSerialRefused?.(r.message); return; }
     }
+    // a product barcode no item has: Scan to add makes it a product and puts it in the cart
+    if (addUnknown && /^\d{8,14}$/.test(code)) {
+      setQ("");
+      const it = await addUnknown(code);
+      if (it) { upsertItem(it); add(it); }
+      return;
+    }
     // a camera code that is not a barcode / SKU / IMEI: put it in the search box so the list shows what matches
     if (typeof scanned === "string") { setQ(code); return; }
     // the name search; the list above also matches part of a SKU, but Enter only takes a name match
@@ -400,7 +415,7 @@ export function useCart({
     orderType, setOrderType, promisedMins, setPromisedMins, later, setLater, stationId, setStationId,
     mobilePane, setMobilePane,
     isFuture, isKitchenCart, laterAt, now, laterLabel,
-    catalog, variantsOf, items, priceOf, add, takeOne, addSerial, setLine, variantChoices, switchVariant, listPriceOf, commitPrice, onSearchEnter, lastAddedId,
+    catalog, variantsOf, items, priceOf, add, upsertItem, takeOne, addSerial, setLine, variantChoices, switchVariant, listPriceOf, commitPrice, onSearchEnter, lastAddedId,
     sub, tax, disc, total,
     clear, applyDraft, cartKey,
   };

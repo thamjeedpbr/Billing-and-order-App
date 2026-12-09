@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { classifyCode, lookupGtin, LookupUnavailable, matchCategory, nameWithSize, parseOpenFacts, parseUpcItemDb } from "../src/lib/barcode/lookup";
+import { classifyCode, lookupGtin, LookupUnavailable, matchCategory, nameWithSize, parseOpenFacts, parseUpcItemDb, pieceUnit } from "../src/lib/barcode/lookup";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
@@ -60,5 +60,14 @@ describe("matchCategory", () => {
     expect(matchCategory(cats, ["Beverages", "Carbonated drinks", "sodas"])).toEqual({ categoryId: 1, subCategoryId: 2 });
     expect(matchCategory(cats, ["Electronics", "Cell Phones", "Smartphones"])).toEqual({ categoryId: 3, subCategoryId: 4 });
     expect(matchCategory(cats, ["Toys"])).toEqual({ categoryId: null, subCategoryId: null });
+  });
+});
+
+describe("pieceUnit (Scan to add: the unit a product made from a scan is sold in)", () => {
+  it("finds pcs / piece / nos / each, else the only unit, else none", () => {
+    expect(pieceUnit([{ name: "Kilogram", shortName: "kg" }, { name: "Pieces", shortName: "Pc(s)" }, { name: "Piece", shortName: "pcs" }])?.shortName).toBe("Pc(s)");
+    expect(pieceUnit([{ name: "Nos", shortName: "N" }, { name: "Litre", shortName: "l" }])?.name).toBe("Nos");
+    expect(pieceUnit([{ name: "Box", shortName: "bx" }])?.name).toBe("Box");
+    expect(pieceUnit([{ name: "Kilogram", shortName: "kg" }, { name: "Litre", shortName: "l" }])).toBeUndefined();
   });
 });

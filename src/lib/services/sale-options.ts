@@ -97,6 +97,8 @@ export async function saleFormOptions(session: Session, opts: { contactIds?: Arr
       discount: can(session, "pos.discount") || can(session, "sale.edit_discount"),
       date: can(session, "sale.edit_date"),
       batch: can(session, "sale.choose_batch"),
+      /** a scanned barcode no item has is made a product in the background (modules/products.md §Scan to add) */
+      addProduct: can(session, "product.create"),
     },
   };
 }

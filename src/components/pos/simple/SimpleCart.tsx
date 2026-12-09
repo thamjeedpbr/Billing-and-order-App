@@ -29,6 +29,7 @@ export function SimpleCart({
   onSend,
   onPark,
   onStartAgain,
+  onDetails,
   keptCount = 0,
   onKept,
   registerClosed = false,
@@ -55,6 +56,8 @@ export function SimpleCart({
   onSend: () => void;
   onPark: () => void;
   onStartAgain: () => void;
+  /** Scan to add: a product just made from its barcode offers "+ Add details" (its price, tax…) — null = not one */
+  onDetails?: (l: Line) => (() => void) | null;
   /** Bills kept for later on this counter; the chip opens them. */
   keptCount?: number;
   onKept?: () => void;
@@ -126,6 +129,7 @@ export function SimpleCart({
                       <span className="w-[68px] text-right text-[16px] font-bold tabular-nums">{fmt(lineMath(r.line).total, sym)}</span>
                     </span>
                   )}
+                  {(() => { const open = onDetails?.(r.line); return open && <button type="button" onClick={open} className="my-3 shrink-0 self-center rounded-lg border border-brand/40 px-2.5 py-2 text-[14px] font-semibold text-brand active:bg-brand-soft">{t("+ Add details")}</button>; })()}
                   <button type="button" onClick={() => onRemove(r.line)} aria-label={t("Remove {name}", { name: r.line.name })} className={`flex w-14 shrink-0 items-center justify-center text-[22px] text-ink-soft active:bg-stop-soft active:text-stop ${onStep ? "max-md:hidden" : ""}`}>✕</button>
                 </li>
               )
