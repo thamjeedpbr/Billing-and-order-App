@@ -513,4 +513,9 @@ export const ml: Record<string, string> = {
   "{n} in stock": "{n} സ്റ്റോക്കിൽ",
   "{n} not paid · oldest settled first": "{n} ബാക്കി · പഴയത് ആദ്യം തീരും",
   "Owed from before — no open bills": "മുമ്പത്തെ ബാക്കി — തുറന്ന ബില്ലുകളില്ല",
+  // Scan to add (modules/products.md)
+  "+ Add details": "+ വിവരങ്ങൾ ചേർക്കുക",
+  "Product updated": "സാധനം പുതുക്കി",
+  "Couldn't add {code} — scan it again": "{code} ചേർക്കാനായില്ല — വീണ്ടും സ്കാൻ ചെയ്യുക",
+  "Added {name} as a new product — tap + Add details to set its price": "{name} പുതിയ സാധനമായി ചേർത്തു — വില ഇടാൻ + വിവരങ്ങൾ ചേർക്കുക അമർത്തുക",
 };

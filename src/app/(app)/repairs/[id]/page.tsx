@@ -64,6 +64,7 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
     advance: can(session, "repair.create"), credit: can(session, "sale.credit_sale"), update: can(session, "repair.update"), delete: can(session, "repair.delete"),
     discount: can(session, "repair.discount"), backdate: can(session, "repair.backdate"), editWarranty: can(session, "repair.edit_warranty"), refund: can(session, "payment.refund"),
     photo: ["repair.create", "repair.update", "repair.change_status"].some((k) => can(session, k)),
+    addProduct: can(session, "product.create"), // a part's barcode no item has: Scan to add (modules/products.md)
   };
   const canPhoto = perms.photo;
   const warranty = { days: settings.warrantyDays, terms: settings.warrantyTerms };

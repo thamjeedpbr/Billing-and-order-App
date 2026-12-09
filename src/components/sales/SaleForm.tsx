@@ -86,7 +86,7 @@ export function SaleForm({
   perms = { price: true, discount: true, date: true, batch: false },
 }: {
   /** what this user may change: line rates, discounts, the bill date (the server checks the same keys) */
-  perms?: { price: boolean; discount: boolean; date: boolean; batch?: boolean };
+  perms?: { price: boolean; discount: boolean; date: boolean; batch?: boolean; /** product.create: Scan to add */ addProduct?: boolean };
   initial: SaleInitial | null;
   customers: CustomerOption[];
   locations: Opt[];
@@ -790,7 +790,7 @@ export function SaleForm({
           contactId={contactId && !isWalkIn ? Number(contactId) : null}
           priceGroups={priceGroups} makeLine={makeLine} makeCustom={makeCustom} autoFocus={!id}
           locationId={locationId ? Number(locationId) : null} priceGroupId={priceGroup ? Number(priceGroup) : null}
-          chooseBatch={!!perms.batch} batchDocId={editFinal ? id : null}
+          chooseBatch={!!perms.batch} batchDocId={editFinal ? id : null} canAddProduct={!!perms.addProduct}
         />
         </div>
       </EditorLayout>

@@ -77,6 +77,7 @@ export function SimplePos({
   onSend,
   onPark,
   onStartAgain,
+  onDetails,
   onCollectOrder,
   onDeliverOrder,
   onCancelOrder,
@@ -132,6 +133,8 @@ export function SimplePos({
   onSend: () => void;
   onPark: () => void;
   onStartAgain: () => void;
+  /** Scan to add: "+ Add details" on a cart line (SimpleCart) */
+  onDetails?: (l: Line) => (() => void) | null;
   /** Collect the balance for an order (opens the collect sheet). */
   onCollectOrder: (o: Pending[number]) => void;
   /** Hand over an order that is already billed. */
@@ -330,6 +333,7 @@ export function SimplePos({
               onSend={onSend}
               onPark={onPark}
               onStartAgain={() => setClearing(true)}
+              onDetails={onDetails}
               keptCount={keptTotal}
               onKept={() => setKeptOpen(true)}
               registerClosed={registerClosed}

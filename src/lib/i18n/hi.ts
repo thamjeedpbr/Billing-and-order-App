@@ -513,4 +513,9 @@ export const hi: Record<string, string> = {
   "{n} in stock": "{n} स्टॉक में",
   "{n} not paid · oldest settled first": "{n} बाकी · पुराना पहले चुकेगा",
   "Owed from before — no open bills": "पहले का बकाया — कोई खुला बिल नहीं",
+  // Scan to add (modules/products.md)
+  "+ Add details": "+ विवरण जोड़ें",
+  "Product updated": "सामान अपडेट हुआ",
+  "Couldn't add {code} — scan it again": "{code} नहीं जुड़ा — फिर से स्कैन करें",
+  "Added {name} as a new product — tap + Add details to set its price": "{name} नया सामान बना — दाम डालने के लिए + विवरण जोड़ें दबाएँ",
 };

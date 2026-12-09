@@ -19,8 +19,11 @@ import { displayTimeZone } from "@/lib/format";
 import { warrantyDaysText, warrantyStateText } from "@/lib/services/repair-settings";
 import { PaymentHistory, RefundModal, StatusModal, WarrantyStepModal, shopToday, warrantyPayload, type DeliverExtrasValue, type WarrantyValue } from "./JobWarranty";
 import { usePublicOrigin } from "@/components/phone/CountryContext";
+import { CameraScan } from "@/components/shared/CameraScan";
+import { QuickProductModal } from "@/components/products/QuickProductModal";
+import { addScannedProductAction } from "@/lib/services/barcode-lookup";
 
-type Perms = Record<"changeStatus" | "assign" | "addParts" | "removeParts" | "editPrice" | "viewCost" | "viewLock" | "approve" | "deliver" | "cancel" | "reopen" | "print" | "share" | "advance" | "credit" | "update" | "delete" | "discount" | "backdate" | "editWarranty" | "refund" | "photo", boolean>;
+type Perms = Record<"changeStatus" | "assign" | "addParts" | "removeParts" | "editPrice" | "viewCost" | "viewLock" | "approve" | "deliver" | "cancel" | "reopen" | "print" | "share" | "advance" | "credit" | "update" | "delete" | "discount" | "backdate" | "editWarranty" | "refund" | "photo", boolean> & { addProduct?: boolean };
 /** Settings › Repair bits the job screen needs: the default warranty and the saved warranty terms. */
 export type WarrantyCfg = { days: number; terms: string[] };
 type DiscType = "fixed" | "percentage" | null;
@@ -327,6 +330,39 @@ function AddLineModal({ v, kind, perms, sym, onClose }: { v: RepairJobView; kind
   const [wDays, setWDays] = useState("");
   const [disc, setDisc] = useState<{ type: "fixed" | "percentage"; value: string }>({ type: "fixed", value: "" });
   const [err, setErr] = useState<string | null>(null);
+  // Scan to add (modules/products.md): a part's maker barcode no item has → made a product now, picked; details later
+  const [scanned, setScanned] = useState<{ productId: number; code: string } | null>(null);
+  const [newCode, setNewCode] = useState<string | null>(null);
+  const [details, setDetails] = useState(false);
+  const [looking, setLooking] = useState(false);
+  const isBarcode = (c: string) => /^\d{8,14}$/.test(c.trim());
+  const canScanAdd = kind === "part" && !!perms.addProduct;
+  const pickByCode = async (code: string, fresh: { productId: number; code: string } | null) => {
+    const r = await searchPartsAction(code, job.locationId);
+    const h = r[0];
+    if (!h) { toast(`Couldn't find ${code} — search it again`, "error"); return; }
+    setPick(h); setScanned(fresh); setPrice(job.isWarranty || !(Number(h.price) > 0) ? "" : String(Number(h.price)));
+  };
+  const addFromBarcode = async (raw: string) => {
+    const code = raw.trim(); if (looking) return;
+    setLooking(true);
+    try {
+      const r = await addScannedProductAction({ code });
+      if (!r.ok) { toast(r.error.message, "error"); return; }
+      if (r.data.status === "manual") { setNewCode(code); return; }
+      await pickByCode(code, r.data.status === "added" ? { productId: r.data.productId, code } : null);
+      if (r.data.status === "added") toast("Added as a new product — type its price");
+    } finally { setLooking(false); }
+  };
+  // a scan (scanner Enter or camera): the part with that barcode, else Scan to add
+  const onScan = async (raw: string) => {
+    const code = raw.trim(); if (!code) return;
+    const r = await searchPartsAction(code, job.locationId);
+    const exact = r.length === 1 ? r[0] : undefined;
+    if (exact) { setPick(exact); setPrice(job.isWarranty ? "" : String(Number(exact.price))); return; }
+    if (canScanAdd && isBarcode(code) && !r.length) { await addFromBarcode(code); return; }
+    setQ(code);
+  };
   useEffect(() => {
     if (freeText) return;
     const t = setTimeout(() => void searchPartsAction(q, job.locationId).then((r) => setHits(kind === "labour" ? r.filter((x) => !x.manageStock) : r)), 200);
@@ -346,7 +382,12 @@ function AddLineModal({ v, kind, perms, sym, onClose }: { v: RepairJobView; kind
       <div className="flex flex-col gap-3">
         {kind === "labour" && <div className="grid grid-cols-2 gap-2"><Choice on={freeText} onClick={() => { setFreeText(true); setPick(null); }}>Type the work</Choice><Choice on={!freeText} onClick={() => setFreeText(false)}>Pick a service</Choice></div>}
         {!freeText && !pick && <>
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={kind === "part" ? "Search the part — name, SKU or barcode" : "Search a service product"} autoFocus />
+          <div className="flex gap-2">
+            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={kind === "part" ? "Search the part — name, SKU or scan a barcode" : "Search a service product"} autoFocus className="flex-1"
+              onKeyDown={(e) => { if (e.key === "Enter" && kind === "part" && q.trim()) { e.preventDefault(); void onScan(q); } }} />
+            {kind === "part" && <CameraScan label="" title="Scan the part's barcode with the camera" onScan={(c) => void onScan(c)} className="!h-[36px]" />}
+          </div>
+          {looking && <p className="text-[13px] text-ink-soft">Looking up {q.trim() || "the barcode"}…</p>}
           <div className="max-h-64 overflow-auto rounded-md border border-line">
             {hits.map((h) => (
               <button key={h.variationId} type="button" onClick={() => { setPick(h); setPrice(job.isWarranty ? "" : String(Number(h.price))); }} className="flex w-full items-center gap-2 border-b border-line-soft px-3 py-2 text-left text-[14px] last:border-0 hover:bg-sel">
@@ -356,9 +397,10 @@ function AddLineModal({ v, kind, perms, sym, onClose }: { v: RepairJobView; kind
               </button>
             ))}
             {!hits.length && <p className="px-3 py-2 text-[13px] text-ink-soft">Nothing found.</p>}
+            {!hits.length && canScanAdd && isBarcode(q) && <button type="button" disabled={looking} onClick={() => void addFromBarcode(q)} className="w-full border-t border-line-soft px-3 py-2 text-left text-[14px] font-medium text-brand hover:bg-sel">+ Add new product with barcode {q.trim()} <span className="text-[12px] font-normal text-ink-soft">looks it up · details later</span></button>}
           </div>
         </>}
-        {pick && <div className="flex items-center gap-2 rounded-md bg-zebra px-3 py-2 text-[14px]"><b className="min-w-0 flex-1">{pick.name}</b>{perms.viewCost && pick.cost != null && <span className="text-[12.5px] text-ink-soft">cost {fmt(pick.cost, sym)}</span>}<Button variant="ghost" className="!h-7" onClick={() => setPick(null)}>Change</Button></div>}
+        {pick && <div className="flex items-center gap-2 rounded-md bg-zebra px-3 py-2 text-[14px]"><b className="min-w-0 flex-1">{pick.name}</b>{perms.viewCost && pick.cost != null && <span className="text-[12.5px] text-ink-soft">cost {fmt(pick.cost, sym)}</span>}{scanned && <Button variant="ghost" className="!h-7 !text-brand" onClick={() => setDetails(true)} title="New product from its barcode — add its price, cost, tax… (optional)">+ Add details</Button>}<Button variant="ghost" className="!h-7" onClick={() => { setPick(null); setScanned(null); }}>Change</Button></div>}
         {kind === "outside" && <p className="text-[12.5px] text-ink-soft">A part bought from another shop for this job. It is billed like labour — no stock moves — and its cost counts in the repair profit.</p>}
         {freeText && <Field label={kind === "outside" ? "Part name" : "Work done"} required><Input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder={kind === "outside" ? "Speaker module (bought from market)" : "Display fitting charge"} autoFocus /></Field>}
         {pick?.serialised && kind === "part" && <Field label="IMEI / serial of the part" required><Input value={serial} onChange={(e) => setSerial(e.target.value)} className="font-mono" /></Field>}
@@ -375,6 +417,9 @@ function AddLineModal({ v, kind, perms, sym, onClose }: { v: RepairJobView; kind
         {err && <Alert>{err}</Alert>}
         <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>Back</Button><Button disabled={pending || (!pick && !freeText) || (kind === "outside" && (!desc.trim() || price === "" || cost === ""))} onClick={save}>{pending ? "Adding…" : "Add"}</Button></div>
       </div>
+      {newCode && <QuickProductModal code={newCode} kind="sale" onClose={() => setNewCode(null)} onSaved={(r) => { const c = newCode; setNewCode(null); void pickByCode(c, null).then(() => { if (Number(r.price) > 0 && !job.isWarranty) setPrice(r.price); }); }} />}
+      {details && scanned && <QuickProductModal productId={scanned.productId} kind="sale" prefill={{ price }} onClose={() => setDetails(false)}
+        onSaved={(r) => { setDetails(false); toast("Product updated"); void pickByCode(scanned.code, scanned).then(() => { if (!job.isWarranty && Number(r.price) > 0) setPrice(r.price); }); }} />}
     </Modal>
   );
 }

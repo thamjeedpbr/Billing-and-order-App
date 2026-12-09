@@ -7,6 +7,7 @@ import { CameraScan } from "@/components/shared/CameraScan";
 import { QuickProductModal } from "@/components/products/QuickProductModal";
 import { toast } from "@/components/ui/toast";
 import { lastRatesAction, type PastRate } from "@/lib/services/line-rates";
+import { addScannedProductAction } from "@/lib/services/barcode-lookup";
 import { Badge } from "@/components/ui";
 import { fmt, lineMath, totalsMath, type EditLine } from "@/components/documents/money";
 import type { PickedVariation } from "@/components/documents/ProductPicker";
@@ -32,7 +33,7 @@ export type LineGridCols = { unitPrice: boolean; taxMode: boolean; discount: boo
 type Col = "item" | "qty" | "rate" | "mode" | "dtype" | "dval" | "tax" | "sell";
 
 export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId, priceGroups = [], makeLine, makeCustom, autoFocus, error, locationId = null, priceGroupId = null, lockPrice = false, canAddProduct = false, chooseBatch = false, batchDocId = null }: {
-  /** purchase + product.create: a scanned barcode no item has offers "Add new product" (QuickProductModal) */
+  /** product.create: a scanned barcode no item has is made a product in the background and added (Scan to add) */
   /** sale: show "Select batch" when the item has more than one batch (sale.choose_batch) */ chooseBatch?: boolean; canAddProduct?: boolean;
   /** sale: the billed invoice being edited — what it holds counts as available in Select batch */ batchDocId?: number | null;
   /** the rate shows but can't be typed over (no edit-price permission) */
@@ -54,8 +55,9 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
 }) {
   const [pickFor, setPickFor] = useState<string | null>(null);
   const [newCode, setNewCode] = useState<string | null>(null);
+  const [detailsFor, setDetailsFor] = useState<string | null>(null);
   // a product barcode (digits only, EAN-8 … GTIN-14 long) that no item has: add the product from it
-  const offerNew = kind === "purchase" && canAddProduct;
+  const offerNew = canAddProduct;
   const looksLikeBarcode = (q: string) => /^\d{8,14}$/.test(q.trim());
   const picking = pickFor ? lines.find((l) => l.key === pickFor) ?? null : null;
   const order: Col[] = ["item", "qty", ...(cols.unitPrice ? (["rate"] as Col[]) : []), ...(cols.taxMode ? (["mode"] as Col[]) : []),
@@ -104,14 +106,47 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
     return true;
   };
   const scanOpts = { kind, locationId, priceGroupId };
+  // Scan to add (modules/products.md): the lists know the code → the product is made in the background and its line
+  // added at once ("Add details" on the line, if wanted); they don't → the details window opens to make it by hand
+  const adding = useRef(new Set<string>());
+  const addFromBarcode = async (raw: string) => {
+    const code = raw.trim();
+    if (adding.current.has(code)) return;
+    adding.current.add(code);
+    try {
+      const r = await addScannedProductAction({ code });
+      if (!r.ok) { toast(r.error.message, "error"); return; }
+      if (r.data.status === "manual") { setNewCode(code); return; }
+      const hit = await scanLineAction(code, scanOpts).catch(() => null);
+      if (!hit || !("variation" in hit)) { toast(`Couldn't add ${code} — scan it again`, "error"); return; }
+      const line = makeLine(hit.variation);
+      addAt(r.data.status === "added" ? { ...line, scanned: { productId: r.data.productId, code } } : line);
+      if (r.data.status === "added") toast(`Added ${line.name} as a new product — type its ${kind === "sale" ? "rate" : "cost"}`);
+    } finally { adding.current.delete(code); }
+  };
+  const detailsLine = detailsFor ? lines.find((l) => l.key === detailsFor) ?? null : null;
+  // "Add details" saved: the line takes the product's new name, unit, tax and prices (a rate already typed stays)
+  const refreshScanned = async (key: string, saved: { cost: string; price: string }) => {
+    const l = lines.find((x) => x.key === key); if (!l?.scanned) return;
+    const hit = await scanLineAction(l.scanned.code, scanOpts).catch(() => null);
+    if (!hit || !("variation" in hit)) return;
+    const fresh = makeLine(hit.variation);
+    const rate = kind === "sale" ? saved.price : saved.cost;
+    setLines((ls) => ls.map((x) => (x.key !== key ? x : { ...fresh, key: x.key, quantity: x.quantity, note: x.note, scanned: x.scanned, discountType: x.discountType, discountValue: x.discountValue,
+      unitPrice: Number(x.unitPrice) > 0 && !(Number(rate) > 0) ? x.unitPrice : fresh.unitPrice,
+      ...(kind === "purchase" ? { sellPriceInc: Number(saved.price) > 0 ? saved.price : x.sellPriceInc } : {}) })));
+  };
   // only codes go to the server first: one word with a digit (a barcode, SKU, scale label, IMEI); names pick at once
-  const onEnterText = (text: string) => (/^\S{3,}$/.test(text) && /\d/.test(text) ? scanLineAction(text, scanOpts).then(applyScan) : null);
+  // …and a barcode no item has goes straight to Scan to add (a fast scanner's Enter beats the search list)
+  const onEnterText = (text: string) => (/^\S{3,}$/.test(text) && /\d/.test(text)
+    ? scanLineAction(text, scanOpts).then((r) => applyScan(r) || (offerNew && looksLikeBarcode(text) ? (void addFromBarcode(text), true) : false))
+    : null);
   const onCamera = async (code: string) => {
     const hit = applyScan(await scanLineAction(code, scanOpts).catch(() => null));
     if (hit) return;
     const [first] = await search(code).then((g) => g[0]?.options ?? []).catch(() => []);
     if (first) addAt(makeLine(first));
-    else if (offerNew && looksLikeBarcode(code)) setNewCode(code.trim());
+    else if (offerNew && looksLikeBarcode(code)) void addFromBarcode(code);
     else toast(`No item has the code ${code}`, "error");
   };
   const replaceAt = (i: number, v: PickedVariation) => {
@@ -192,7 +227,8 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
                         {kind === "purchase" && l.noStock && !custom && <span title="This product doesn't track stock: receiving it adds nothing to stock. Turn on Track stock on the product first."><Badge tone="amber">no stock</Badge></span>}
                       </span>
                     </div>
-                    <LineNote value={l.note} onChange={(v) => set(l.key, { note: v })} meta={custom ? "No stock" : [l.sku, l.unit].filter(Boolean).join(" · ")} />
+                    <LineNote value={l.note} onChange={(v) => set(l.key, { note: v })} meta={custom ? "No stock" : [l.sku, l.unit].filter(Boolean).join(" · ")}
+                      extra={l.scanned && <button type="button" tabIndex={-1} onClick={() => setDetailsFor(l.key)} className="shrink-0 rounded border border-brand/40 px-1.5 text-[10.5px] font-medium text-brand hover:bg-brand-soft" title="New product from its barcode — add its price, cost, tax… (optional)">+ Add details</button>} />
                     {kind === "sale" && chooseBatch && !custom && !l.serialised && locationId && (
                       <SaleBatchPick variationId={l.variationId} locationId={locationId} value={l.layerId ?? ""} qty={l.quantity} sym={sym} onChange={(v) => set(l.key, { layerId: v })}
                         docId={batchDocId} split={l.batches} onSplit={(picks, total) => set(l.key, { batches: picks, quantity: total })} />
@@ -259,7 +295,7 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
                       onEnterText={onEnterText}
                       extras={(q) => (q ? [
                         // first, so a scanner's Enter on an unknown barcode opens it (TypeAheadCell takes the first extra row)
-                        ...(offerNew && looksLikeBarcode(q) ? [{ label: `Add new product with barcode ${q}`, hint: "looks it up · add the price", onSelect: (c: string) => setNewCode(c) }] : []),
+                        ...(offerNew && looksLikeBarcode(q) ? [{ label: `Add new product with barcode ${q}`, hint: "looks it up · details later", onSelect: (c: string) => void addFromBarcode(c) }] : []),
                         { label: `Add "${q}" as a custom item`, hint: "no stock · type its rate", onSelect: (name: string) => addAt(makeCustom(name)) },
                       ] : [])}
                     />
@@ -281,7 +317,12 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
         </table>
       </div>
       <p className="mt-1.5 text-[11.5px] text-ink-soft"><span className="kbd">Enter</span> next cell · <span className="kbd">↑</span><span className="kbd">↓</span> rows · <span className="kbd">Ctrl+Del</span> remove line · <span className="kbd">Ctrl+D</span> copy line · on Rate, <span className="kbd">↓</span> picks a price group or an earlier rate</p>
-      {newCode && <QuickProductModal code={newCode} onClose={() => setNewCode(null)} onCreated={(v) => { setNewCode(null); addAt(makeLine(v)); }} />}
+      {newCode && <QuickProductModal code={newCode} kind={kind} onClose={() => setNewCode(null)} onCreated={(v) => { setNewCode(null); addAt(makeLine(v)); }} />}
+      {detailsLine?.scanned && (
+        <QuickProductModal productId={detailsLine.scanned.productId} kind={kind} onClose={() => setDetailsFor(null)}
+          prefill={kind === "sale" ? { price: detailsLine.unitPrice } : { cost: detailsLine.unitPrice, price: detailsLine.sellPriceInc }}
+          onSaved={(r) => { const k = detailsLine.key; setDetailsFor(null); toast("Product updated"); void refreshScanned(k, r); }} />
+      )}
       {picking && locationId && (
         <UnitPicker title={`Which unit? · ${picking.name}`} need={0} picked={picking.serials ?? []}
           exclude={lines.filter((x) => x.key !== picking.key).flatMap((x) => x.serials ?? [])}
@@ -372,11 +413,12 @@ function RateCell({ line, kind, sym, priceGroups, cell, cellProps, label, rates,
 }
 
 /** SKU · unit under the item, and the line description (printed under the item on the bill) behind "+ Description". */
-function LineNote({ value, onChange, meta }: { value: string; onChange: (v: string) => void; meta: string }) {
+function LineNote({ value, onChange, meta, extra }: { value: string; onChange: (v: string) => void; meta: string; extra?: ReactNode }) {
   const [open, setOpen] = useState(!!value);
   return (
     <div className="flex items-start gap-2 px-2 pb-1">
       {meta && <span className="shrink-0 font-mono text-[10.5px] text-ink-soft">{meta}</span>}
+      {extra}
       {!open ? (
         <button type="button" tabIndex={-1} onClick={() => setOpen(true)} className="text-[10.5px] font-medium text-brand hover:underline">+ Description</button>
       ) : (

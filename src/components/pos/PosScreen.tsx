@@ -28,6 +28,8 @@ import { DoneSheet } from "./DoneSheet";
 import { BillsAndOrdersSheet } from "./BillsAndOrdersSheet";
 import { useCart } from "./useCart";
 import { CameraScan } from "@/components/shared/CameraScan";
+import { QuickProductModal } from "@/components/products/QuickProductModal";
+import { addScannedProductAction } from "@/lib/services/barcode-lookup";
 import { useOrdersLive } from "./useOrdersLive";
 import { PosCatalog } from "./PosCatalog";
 import { CartLines } from "./CartLines";
@@ -43,6 +45,7 @@ import { ReceiptPrintProvider, printReceipt, useCanAutoPrint } from "./receipt-p
 import { D, saleHandOver, handOver, addDays, ymd } from "./types";
 import type { Catalog, Item, Parked, Pending, Stations, Customer, Pay, Done } from "./types";
 import { PhoneText } from "@/components/phone/PhoneText";
+import { itemName } from "@/lib/format";
 
 export function PosScreen({
   catalog: pageCatalog,
@@ -137,6 +140,27 @@ export function PosScreen({
   const onRestoreCart = useCallback((n: number) => toast(translate(prefs.lang, n === 1 ? "Your cart is back: 1 item" : "Your cart is back: {n} items", { n }), "info"), [prefs.lang]);
   // a big catalogue (posCatalog `more`): search / scan / a category finds the rest on the server
   const fetchItems = useCallback((by: { q?: string; categoryId?: number }) => posItemsAction(locationId, by), [locationId]);
+  // Scan to add (modules/products.md): a barcode no item has is made a product in the background and goes in the cart;
+  // its line offers "+ Add details" (price, tax…). The lists don't know it → the New product window opens instead.
+  const [newCode, setNewCode] = useState<string | null>(null);
+  /** variationId → the product a scan made here (and its barcode), for "+ Add details" on its cart line */
+  const [scannedNew, setScannedNew] = useState<Map<number, { productId: number; code: string }>>(() => new Map());
+  const [detailsFor, setDetailsFor] = useState<{ variationId: number; productId: number; code: string; price: number } | null>(null);
+  const itemByCode = useCallback(async (code: string) => (await posItemsAction(locationId, { q: code }).catch(() => [] as Item[])).find((i) => i.barcode === code) ?? null, [locationId]);
+  const canScanAdd = can.addProduct === true && !practice;
+  const addUnknown = useCallback(async (code: string): Promise<Item | null> => {
+    const r = await addScannedProductAction({ code });
+    if (!r.ok) { toast(r.error.message, "error"); return null; }
+    const d = r.data;
+    if (d.status === "manual") { setNewCode(code); return null; }
+    const it = await itemByCode(code);
+    if (!it) { toast(translate(prefs.lang, "Couldn't add {code} — scan it again", { code }), "error"); return null; }
+    if (d.status === "added") {
+      setScannedNew((m) => new Map(m).set(it.variationId, { productId: d.productId, code }));
+      toast(translate(prefs.lang, "Added {name} as a new product — tap + Add details to set its price", { name: it.name }));
+    }
+    return it;
+  }, [itemByCode, prefs.lang]);
   const {
     lines, setLines, customer, setCustomer, priceGroupId, setPriceGroupId, draftId, draftOrigin,
     discountType, setDiscountType, discountValue, setDiscountValue, priceEdit, setPriceEdit,
@@ -144,13 +168,23 @@ export function PosScreen({
     orderType, setOrderType, promisedMins, setPromisedMins, later, setLater, stationId, setStationId,
     mobilePane, setMobilePane,
     isFuture, isKitchenCart, laterAt, now, laterLabel,
-    catalog, variantsOf, items, priceOf, add, takeOne, addSerial, setLine, variantChoices, switchVariant, listPriceOf, commitPrice, onSearchEnter, lastAddedId,
+    catalog, variantsOf, items, priceOf, add, upsertItem, takeOne, addSerial, setLine, variantChoices, switchVariant, listPriceOf, commitPrice, onSearchEnter, lastAddedId,
     sub, tax, disc, total,
     clear, applyDraft, cartKey,
   } = useCart({ catalog: pageCatalog, fetchItems, stations, initialCustomer, defaultPriceGroupId, roundToWhole, defaultBillDiscount, onAdd, onClear: onClearCart,
     // the cart is kept on this device (per location) so a reload or another screen does not lose it; a practice cart is not
     storageKey: practice ? null : `pos.cart.${locationId}`, skipRestore: !!initialDraftId, onRestore: onRestoreCart,
-    lookupSerial: (code) => findSerialForSale(code, locationId), onSerialRefused: (m) => toast(m, "error"), onPickUnit });
+    lookupSerial: (code) => findSerialForSale(code, locationId), onSerialRefused: (m) => toast(m, "error"), onPickUnit,
+    addUnknown: canScanAdd ? addUnknown : undefined });
+  const openDetails = (l: { variationId: number; unitPrice: number }) => { const n = scannedNew.get(l.variationId); if (n) setDetailsFor({ variationId: l.variationId, ...n, price: l.unitPrice }); };
+  /** "Add details" saved: the item's new name, tax and price reach the list and its cart lines (a typed-over rate stays if no price was set). */
+  const refreshScanned = async (code: string) => {
+    const it = await itemByCode(code);
+    if (!it) return;
+    upsertItem(it);
+    const price = priceOf(it);
+    setLines((ls) => ls.map((l) => (l.variationId !== it.variationId || l.serial ? l : { ...l, name: itemName(it.name, it.variation), sku: it.sku, unit: it.unit ?? l.unit, taxCategoryId: it.taxCategoryId, taxRate: it.taxRate, unitPrice: price > 0 ? price : l.unitPrice })));
+  };
   // Sell on POS from a used phone's page: its IMEI goes into the cart once, on open
   const serialDone = useRef(false);
   useEffect(() => {
@@ -980,6 +1014,7 @@ export function PosScreen({
         listPriceOf={listPriceOf}
         highlightVariationId={lastAddedId}
         batchAt={can.chooseBatch && !practice ? locationId : null}
+        onDetails={(l) => (scannedNew.has(l.variationId) && !l.serial ? () => openDetails(l) : null)}
       />
 
       {/* Empty cart: the orders waiting and the bills kept for later, one tap away */}
@@ -1116,6 +1151,7 @@ export function PosScreen({
           practice={practice}
           canWeigh={can.confirmWeight === true}
           onStartAgain={clear} // SimplePos asks first, with its own red / green sheet
+          onDetails={(l) => (scannedNew.has(l.variationId) && !l.serial ? () => openDetails(l) : null)}
           onCollectOrder={realOnly((o) => (isBilled(o.type, o.status) ? void handleDeliverOrder(o) : handlePayOrder(o)))}
           onDeliverOrder={realOnly((o) => void handleDeliverOrder(o))}
           onCancelOrder={realOnly((o, reason) => void handleCancelOrder(o, reason))}
@@ -1547,6 +1583,17 @@ export function PosScreen({
           onPick={(units) => { const it = unitPick.item; setUnitPick(null); for (const u of units) addSerial(it, u.serialNumber, null, { price: u.price, label: u.label }); searchRef.current?.focus(); }}
           onSkip={requireSerial ? undefined : () => { const { item, qty } = unitPick; setUnitPick(null); setLines((ls) => [...ls, { key: `${item.variationId}-${Date.now()}`, variationId: item.variationId, name: item.variation && item.variation !== "DEFAULT" ? `${item.name} - ${item.variation}` : item.name, sku: item.sku, unit: item.unit ?? "", quantity: qty, unitPrice: priceOf(item), discountType: "", discountValue: 0, taxCategoryId: item.taxCategoryId, taxRate: item.taxRate, soldByWeight: !!item.soldByWeight, requiresProcessing: !!item.requiresProcessing, note: "" }]); }}
           onClose={() => { setUnitPick(null); searchRef.current?.focus(); }} />
+      )}
+      {/* Scan to add: the lists don't know the barcode → make the product by hand, then it goes in the cart */}
+      {newCode && (
+        <QuickProductModal code={newCode} kind="sale" onClose={() => { setNewCode(null); searchRef.current?.focus(); }}
+          onSaved={() => { const code = newCode; setNewCode(null); searchRef.current?.focus();
+            void itemByCode(code).then((it) => { if (it) { upsertItem(it); add(it); } else toast(translate(prefs.lang, "Couldn't add {code} — scan it again", { code }), "error"); }); }} />
+      )}
+      {detailsFor && (
+        <QuickProductModal productId={detailsFor.productId} kind="sale" prefill={detailsFor.price > 0 ? { price: String(detailsFor.price) } : undefined}
+          onClose={() => { setDetailsFor(null); searchRef.current?.focus(); }}
+          onSaved={() => { const code = detailsFor.code; setDetailsFor(null); toast(translate(prefs.lang, "Product updated")); searchRef.current?.focus(); void refreshScanned(code); }} />
       )}
       {confirmDialog}
       {/* last, so it opens above the payment window that sent the bill */}
