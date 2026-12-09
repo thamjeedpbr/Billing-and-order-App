@@ -29,10 +29,12 @@ In B2 the local server talks only to its **local** database. In B3, sync authent
   - The web app calls `printPage(kind)` (`src/lib/desktop.ts`). In the desktop app that goes through `window.desktop.print`, straight to the chosen printer. In a browser it is `window.print()`.
   - Auto-print receipts (`/print/sales/[id]`) therefore print with no dialog.
 - **Weighing scale.** Web Serial is granted to the app's own origin only. One port is picked automatically; with several, the app asks which.
+- **Label printer on "USB on this computer".** WebUSB and Web Serial are granted to the app's own origin only (`permissions()` in `desktop/src/main.ts`), so `lib/print/local-device.ts` works as in Chrome / Edge. One device is picked automatically; with several, the app asks which ("Which port is the device on?" — the same question for a scale on a COM port). The Mac build already carries the `com.apple.security.device.usb` entitlement.
+- **Camera (Scan button).** Video only, never the microphone, on the app's own pages. macOS asks once (`systemPreferences.askForMediaAccess("camera")` on the first Scan, NSCameraUsageDescription); Windows needs Settings › Privacy › Camera › "Let desktop apps access your camera". When it is refused, `CameraScan.tsx` names that setting for the PC's system instead of "allow the camera for this site".
 - **Offline screen.** If the server can't be reached, `static/offline.html` appears and returns to the same page when the connection is back. Billing itself still needs the internet until B2.
 - **Single window.** One instance at a time. External links open in the default browser, and nothing navigates the window off the app's origin.
 - **Auto-update.** Published builds check `DESKTOP_UPDATE_URL` (`electron-builder.yml` → `publish`).
-- **Security.** `contextIsolation` + `sandbox`, no Node in pages, and the preload exposes only `window.desktop`. Permissions are limited to serial, clipboard write and fullscreen, for the app's origin.
+- **Security.** `contextIsolation` + `sandbox`, no Node in pages, and the preload exposes only `window.desktop`. Permissions are limited to serial, USB, the camera (video only), clipboard write and fullscreen, for the app's origin; other pages get none.
 
 ### Running and building
 `desktop/` is its own package, so Electron is not installed by the web app's `pnpm install` or by its CI.
