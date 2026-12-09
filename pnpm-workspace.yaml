@@ -3,3 +3,4 @@ ignoredBuiltDependencies:
   - unrs-resolver
 patchedDependencies:
   '@opennextjs/cloudflare@1.20.6': patches/@opennextjs__cloudflare@1.20.6.patch
+  postgres@3.4.9: patches/postgres@3.4.9.patch

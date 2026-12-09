@@ -11,7 +11,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildCsr, newPrivateKey, readCertificate, spki } from "@/lib/zatca/csr";
-import { complianceCsid, complianceCheck, productionCsid, renewProductionCsid, reportInvoice, clearInvoice, SANDBOX_OTP, type FatooraResult } from "@/lib/zatca/api";
+import { complianceCsid, complianceCheck, productionCsid, renewProductionCsid, reportInvoice, clearInvoice, SANDBOX_OTP, SANDBOX_VAT, type FatooraResult } from "@/lib/zatca/api";
 import { signInvoice } from "@/lib/zatca/sign";
 import { FIRST_PIH, type ZatcaInvoice, type ZatcaLine } from "@/lib/zatca/ubl";
 import { complianceSamples, lineCategory } from "@/lib/services/zatca";
@@ -20,7 +20,7 @@ import { b64 } from "@/lib/zatca/der";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 
 const OUT = process.argv[2] ?? mkdtempSync(join(tmpdir(), "zatca-sandbox-"));
-const VAT = "399999999900003"; // ZATCA's sample VAT number
+const VAT = SANDBOX_VAT; // ZATCA's sample VAT number — the only one the developer portal accepts
 const seller = { name: "Test Mobiles Co", vatNumber: VAT, crn: "1010010000", address: { street: "King Fahd Road", building: "1234", district: "Al Olaya", city: "Riyadh", postalZone: "12345" } };
 const abroad = { street: "Sheikh Zayed Rd", building: "0000", district: "Trade Centre", city: "Dubai", postalZone: "00000", country: "AE" };
 let failed = 0;

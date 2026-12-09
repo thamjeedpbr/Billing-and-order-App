@@ -5,6 +5,7 @@ import { Alert, Badge, Button, Card, Checkbox, Field, Input, Select } from "@/co
 import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
 import { fmtDate } from "@/lib/format";
+import { SANDBOX_VAT } from "@/lib/zatca/api";
 import { useTimeZone } from "@/components/phone/CountryContext";
 import type { UnitSeller, ZatcaSettings, ZatcaShopAddress } from "@/lib/services/zatca";
 import { saveShopZatcaAddressAction, saveZatcaSettingsAction, zatcaOnboardAction, zatcaRenewAction, zatcaResignTestBillsAction } from "./actions";
@@ -148,7 +149,7 @@ export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, businessNa
         </Select></Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Environment"><Select value={egs.env} onChange={(e) => setEgs({ ...egs, env: e.target.value as typeof egs.env })}>{Object.entries(ENV_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
-          <Field label="OTP" error={errors.otp} hint={egs.env === "sandbox" ? "Sandbox: 123345 — developers only: its sample certificate is not your VAT number, so your bills are rejected" : egs.env === "simulation" ? "From the Fatoora Simulation portal, valid 1 hour" : "From the live Fatoora portal, valid 1 hour"}><Input value={egs.otp} onChange={(e) => setEgs({ ...egs, otp: e.target.value })} inputMode="numeric" maxLength={6} /></Field>
+          <Field label="OTP" error={errors.otp} hint={egs.env === "sandbox" ? "Sandbox: 123345 — developers only: works only with ZATCA's sample VAT number, so its bills are never real tax invoices" : egs.env === "simulation" ? "From the Fatoora Simulation portal, valid 1 hour" : "From the live Fatoora portal, valid 1 hour"}><Input value={egs.otp} onChange={(e) => setEgs({ ...egs, otp: e.target.value })} inputMode="numeric" maxLength={6} /></Field>
           <Field label="Device name" error={errors.commonName}><Input value={egs.commonName} onChange={(e) => setEgs({ ...egs, commonName: e.target.value })} /></Field>
           <Field label="Branch name" error={errors.orgUnit}><Input value={egs.orgUnit} onChange={(e) => setEgs({ ...egs, orgUnit: e.target.value })} /></Field>
           <Field label="Serial" error={errors.serialNumber} hint="1-solution|2-model|3-serial"><Input value={egs.serialNumber} onChange={(e) => setEgs({ ...egs, serialNumber: e.target.value })} /></Field>
@@ -160,7 +161,7 @@ export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, businessNa
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div className="col-span-2"><Field label="Legal name (as registered for VAT)" error={errors.sellerName}><Input value={egs.sellerName} onChange={sv("sellerName")} maxLength={127} /></Field></div>
-          <Field label="VAT number" error={errors.vatNumber}><Input value={egs.vatNumber} onChange={sv("vatNumber")} inputMode="numeric" maxLength={15} /></Field>
+          <Field label="VAT number" error={errors.vatNumber} hint={egs.env === "sandbox" ? `Sandbox only accepts ZATCA's sample ${SANDBOX_VAT} — for your own, choose Simulation` : undefined}><Input value={egs.vatNumber} onChange={sv("vatNumber")} inputMode="numeric" maxLength={15} /></Field>
           <Field label="Commercial registration (CRN)" error={errors.crn} hint="This branch's CR number, 10 digits"><Input value={egs.crn} onChange={sv("crn")} inputMode="numeric" maxLength={10} /></Field>
           <Field label="Industry" error={errors.industry}><Input value={egs.industry} onChange={sv("industry")} placeholder="Retail" /></Field>
         </div>
