@@ -15,6 +15,7 @@ import { listen, type Live } from "./realtime";
 import { agentStatus, clearAgentKey, collectOnce, KEY_FORMAT, readAgentKey, runLocalPrinting, saveAgentKey, startAgent } from "./print-agent";
 import { checkHost, cleanHosts, findHosts, hostOrigin, startFallback, type Fallback } from "./fallback";
 import { listBluetooth, writeBluetooth } from "./bluetooth";
+import { cleanChoice, isKind, missingPrinter, printerState, printError, testPageHtml, type PrinterKind } from "./printers-core";
 import { answerDiscovery, HUB_PORTS, lanAddresses, portFree } from "./lan-scan";
 import { checkNow, closeUpdateWindow, startUpdates, updateState } from "./updates";
 import { aiPanel, hideAll as hideAiPanel, setWebsite as setAiWebsite, watchWindow as watchAiPanel, type AiOp } from "./ai-panel";
@@ -302,6 +303,22 @@ function openPrintAgent() {
   void agentWin.loadFile(STATIC("print-agent.html"));
 }
 
+/** Print a window's page: silently to `chosen`, or with the system dialog when it is null. */
+function printContents(wc: WebContents, kind: PrinterKind, chosen: string | null): Promise<{ ok: boolean; error?: string }> {
+  return new Promise((resolve) => {
+    wc.print({ silent: !!chosen, deviceName: chosen ?? undefined, printBackground: true, margins: kind === "receipt" ? { marginType: "none" } : undefined },
+      (ok, error) => resolve(ok ? { ok } : { ok, error: printError(chosen, error) }));
+  });
+}
+/** The test page, from a hidden window of its own. */
+async function testPrint(kind: PrinterKind, chosen: string | null): Promise<{ ok: boolean; error?: string }> {
+  const w = new BrowserWindow({ show: false, width: 420, height: 400, webPreferences: { sandbox: true, javascript: false } });
+  try {
+    await w.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(testPageHtml(kind, chosen ?? "Printer picked in the dialog"))}`);
+    return await printContents(w.webContents, kind, chosen);
+  } catch (err) { return { ok: false, error: errText(err) }; } finally { w.destroy(); }
+}
+
 function ipc() {
   // window.desktop.aiPanel (docs/26 › AI button): the chat website beside the app's own page, main window only
   ipcMain.handle("desktop:ai-panel", async (e, op: AiOp) => {
@@ -310,13 +327,30 @@ function ipc() {
     try { return await aiPanel(main, op); } catch { hideAiPanel(); return false; }
   });
   // window.desktop.print(kind): silently to the chosen printer, or the system dialog when none is set for that kind
-  ipcMain.handle("desktop:print", async (e, kind: "receipt" | "document") => {
+  // (`ask`: the dialog this once, after the chosen printer failed)
+  ipcMain.handle("desktop:print", async (e, kind: PrinterKind, o?: { ask?: boolean }) => {
     if (!isAppUrl(e.sender.getURL())) return { ok: false, error: "Not allowed" };
-    const deviceName = kind === "receipt" ? config.receiptPrinter : config.documentPrinter;
-    return new Promise<{ ok: boolean; error?: string }>((resolve) => {
-      e.sender.print({ silent: !!deviceName, deviceName: deviceName ?? undefined, printBackground: true, margins: kind === "receipt" ? { marginType: "none" } : undefined },
-        (ok, error) => resolve(ok ? { ok } : { ok, error: error || "Print cancelled" }));
-    });
+    const chosen = o?.ask ? null : kind === "receipt" ? config.receiptPrinter : config.documentPrinter;
+    const missing = chosen ? missingPrinter(chosen, await e.sender.getPrintersAsync().catch(() => [])) : null;
+    return missing ? { ok: false, error: missing } : printContents(e.sender, kind, chosen);
+  });
+  // window.desktop.printers ("Printer for this counter"): the same choice as the Printers menu, for every company on this PC
+  ipcMain.handle("desktop:printers", async (e, op: { op: "list" } | { op: "set"; kind: unknown; name: unknown } | { op: "test"; kind: unknown }) => {
+    if (!isAppUrl(e.sender.getURL()) || !op || typeof op !== "object") return null;
+    const installed = await e.sender.getPrintersAsync().catch(() => []);
+    if (op.op === "test") {
+      if (!isKind(op.kind)) return { ok: false, error: "Not allowed" };
+      const chosen = op.kind === "receipt" ? config.receiptPrinter : config.documentPrinter;
+      const missing = missingPrinter(chosen, installed);
+      return missing ? { ok: false, error: missing } : testPrint(op.kind, chosen);
+    }
+    if (op.op === "set") {
+      const name = cleanChoice(op.name, installed);
+      if (!isKind(op.kind) || name === undefined) return null;
+      config[op.kind === "receipt" ? "receiptPrinter" : "documentPrinter"] = name;
+      saveConfig(config); void buildMenu();
+    }
+    return printerState({ receipt: config.receiptPrinter, document: config.documentPrinter }, installed);
   });
   // the website (Settings › Business, every page) hands over the company's shop PC list — only the website itself may
   ipcMain.handle("desktop:remember-hosts", async (e, v: unknown) => {

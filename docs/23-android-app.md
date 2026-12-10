@@ -72,7 +72,8 @@ itself: one code base. Only the small shell in `android/` is Android code.
 - **The shop PC is trusted by its answer on the Wi-Fi** (`/api/health` with the business's id, plain http): someone on
   the shop's Wi-Fi could answer in its place while the website is down. Keep the shop Wi-Fi closed to customers.
 - **Scale:** no Web Serial in Android's WebView, so the weighing scale's cable doesn't work. Type the weight instead.
-- **Printing:** receipts go through Android's print screen, not silently. Kitchen tickets print to network printers
+- **Printing:** receipts go through Android's print screen, not silently, unless a network printer is chosen under
+  MORE › Printer for this counter (kitchen-orders.md §3a). Kitchen tickets print to network printers
   (from the server, a shop PC, or "This tablet" itself) and to **Bluetooth printers** paired with the tablet: set the
   printer to Bluetooth in Settings › Printers, then on the tablet "Use on this device" picks it from the paired devices
   (or 🖨 on the station screen). The app then prints that printer's tickets while it is open — Bluetooth Classic serial

@@ -6,6 +6,7 @@ import { AppError } from "@/lib/errors";
 import { can, type Session } from "@/lib/auth/session";
 import type { Tx } from "./stock";
 import { enqueueJob, renderBill } from "./print";
+import { picturePayload, type Band } from "@/lib/print/picture";
 import { MARGIN_SCHEME_NOTE, usedInvoiceInfo } from "./used-devices";
 import { serialNote } from "@/lib/serials";
 import { taxWords } from "@/lib/tax-system";
@@ -81,8 +82,8 @@ export async function saleReceiptFromDoc(session: Session, saleId: number, locat
   return renderPrintDocText(doc, r.settings, chars || (r.settings.style.width === 58 ? 32 : 48));
 }
 
-/** Queue a final sale's receipt on a network printer of its shop (print job kind "bill"). */
-export async function queueSaleReceiptTx(tx: Tx, session: Session, input: { id: number; printerId: number }) {
+/** Queue a final sale's receipt on a network printer of its shop (print job kind "bill"): as text, or the `picture` the counter drew (lib/print/picture.ts). */
+export async function queueSaleReceiptTx(tx: Tx, session: Session, input: { id: number; printerId: number; picture?: Band[] }) {
   const bid = session.business!.id;
   const [d] = await tx.select({ id: s.documents.id, status: s.documents.status, locationId: s.documents.locationId, createdBy: s.documents.createdBy }).from(s.documents)
     .where(and(eq(s.documents.id, input.id), eq(s.documents.businessId, bid), eq(s.documents.type, "sale")));
@@ -95,6 +96,12 @@ export async function queueSaleReceiptTx(tx: Tx, session: Session, input: { id: 
   if (p.connection === "browser") throw new AppError("That printer prints from the browser — use Print receipt", "printerId");
   // label printers (TSPL / ZPL, or USB on one computer) can't take a receipt: the job would sit unprinted
   if (p.profile === "tspl" || p.profile === "zpl" || p.connection === "usb_local") throw new AppError("That is a label printer — pick a receipt printer", "printerId");
+  if (input.picture) {
+    if (p.profile !== "escpos") throw new AppError("That printer can't print pictures — pick another", "printerId");
+    if (p.locationId != null && d.locationId != null && p.locationId !== d.locationId) throw new AppError("That printer belongs to another shop", "printerId");
+    const jobId = await enqueueJob(tx, { businessId: bid, locationId: (p.locationId ?? d.locationId)!, printerId: p.id, kind: "bill", payload: picturePayload(input.picture), previewText: "Receipt (picture)", refTable: "documents", refId: d.id });
+    return { jobId };
+  }
   // the company's thermal template (Settings › Print templates) on the PrintDoc, as the browser receipt; the plain
   // text receipt only when the document can't be built
   const text = (await saleReceiptFromDoc(session, d.id, d.locationId, p.chars)) ?? await saleReceiptText(tx, bid, d.id);

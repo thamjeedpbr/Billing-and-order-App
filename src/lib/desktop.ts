@@ -5,7 +5,11 @@
  */
 export type HostCheck = { ok: true; ms: number; hub: boolean; pc: string | null } | { ok: false; error: string };
 type DesktopBridge = {
-  isDesktop: true; platform: string; print: (kind: "receipt" | "document") => Promise<{ ok: boolean; error?: string }>;
+  isDesktop: true; platform: string;
+  /** `ask`: the system's print dialog this once, whatever printer is chosen (newer desktop apps — those with `printers`). */
+  print: (kind: "receipt" | "document", o?: { ask?: boolean }) => Promise<{ ok: boolean; error?: string }>;
+  /** Windows / Mac app, newer versions: "Printer for this counter" — the same choice as the app's Printers menu. */
+  printers?: PrintersBridge;
   /** The company's shop PC list, handed to the shell while online so it knows where to go offline (docs/18 §7d). Older apps lack it. */
   rememberHosts?: (v: { business: string; name: string; enabled: boolean; hosts: Array<{ name: string; address: string; port: number }> }) => Promise<boolean>;
   /** Can this PC reach that shop PC right now, and does it hold this business? (Settings › Business) */
@@ -46,6 +50,14 @@ type DesktopBridge = {
   };
   /** Windows / Mac app, a counter the shop PC turned off: back to the welcome screen to choose another setup. */
   changeSetup?: () => Promise<boolean>;
+};
+/** `receipt` / `document`: the chosen printer's name, null = ask every time. */
+export type DesktopPrinters = { receipt: string | null; document: string | null; printers: Array<{ name: string; label: string }> };
+export type PrintersBridge = {
+  list: () => Promise<DesktopPrinters | null>;
+  /** null when the app refused (the printer is not on this PC). */
+  set: (kind: "receipt" | "document", name: string | null) => Promise<DesktopPrinters | null>;
+  test: (kind: "receipt" | "document") => Promise<{ ok: boolean; error?: string }>;
 };
 export type AiRect = { x: number; y: number; width: number; height: number };
 export type AiPanelBridge = {
@@ -107,12 +119,12 @@ export const desktop = (): DesktopBridge | undefined => {
  * with the system dialog only when none is chosen; on the Android app it is Android's print screen; in a browser it is
  * the usual print dialog.
  */
-export async function printPage(kind: "receipt" | "document" = "document"): Promise<{ ok: boolean; error?: string }> {
+export async function printPage(kind: "receipt" | "document" = "document", o?: { ask?: boolean }): Promise<{ ok: boolean; error?: string }> {
   // web fonts first — the new riyal / dirham signs come from our own font (lib/currency-signs.ts), fetched only once
   // the page shows one; a silent desktop print right after the page opens would otherwise print an empty box
   await Promise.race([document.fonts?.ready, new Promise((r) => setTimeout(r, 3000))]).catch(() => undefined);
   const d = desktop();
-  if (d) return d.print(kind).catch((e: unknown) => ({ ok: false, error: String(e) }));
+  if (d) return d.print(kind, o).catch((e: unknown) => ({ ok: false, error: String(e) }));
   window.print();
   return { ok: true };
 }

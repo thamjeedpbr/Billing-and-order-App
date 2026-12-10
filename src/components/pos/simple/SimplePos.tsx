@@ -21,7 +21,7 @@ import { SimpleMore } from "./SimpleMore";
 import { Sheet } from "../Sheet";
 import { Icon } from "@/components/shell/icons";
 import { toast } from "@/components/ui/toast";
-import { useCanAutoPrint } from "../receipt-print";
+import { useCanAutoPrint, useCounterPrinter } from "../receipt-print";
 import type { Catalog, Customer, Item, Line, Parked, Pending } from "../types";
 
 export type SimpleTab = "orders" | "sell" | "more";
@@ -39,6 +39,8 @@ const UNDO_MS = 6000;
  */
 export function SimplePos({
   uiLocked = false,
+  printerLabel,
+  onPrinter,
   screens = [],
   sym,
   locationName,
@@ -88,6 +90,9 @@ export function SimplePos({
 }: {
   /** The user's POS screen is set for them (Settings › Users): no "use the classic screen" here. */
   uiLocked?: boolean;
+  /** "Printer for this counter" under More (PosScreen owns the panel). */
+  printerLabel?: string;
+  onPrinter?: () => void;
   /** Other screens this user may open, under MORE; each has "Back to POS". */
   screens?: Array<{ href: string; label: string; icon: string; group: string }>;
   sym: string;
@@ -173,7 +178,7 @@ export function SimplePos({
   const [weighOrder, setWeighOrder] = useState<Pending[number] | null>(null); // ORDERS → Weigh: the counter confirms the kitchen weights
   const [clearing, setClearing] = useState(false); // "Start again?" — a big red / green pair, not a text dialog (docs/22 §4.5)
   const [closedReport, setClosedReport] = useState<number | null>(null); // the day report shown right after closing the register
-  const canAutoPrint = useCanAutoPrint(); // not the Android app: the switch would do nothing there
+  const canAutoPrint = useCanAutoPrint(useCounterPrinter()); // not the Android app: the switch would do nothing there
   const openRegister = () => (canRegister.open ? setRegisterSheet(true) : toast(t("Ask the manager to open the cash register"), "error"));
   const closeGuide = () => { setDevicePref("guide", "1"); setGuide(false); };
   const startPractice = () => { setDevicePref("guide", "1"); setDevicePref("practice", "1"); setGuide(false); router.refresh(); };
@@ -348,7 +353,7 @@ export function SimplePos({
         {tab === "more" && (
           <SimpleMore sym={sym} locationId={locationId} locationName={locationName} register={register} canRegister={canRegister} onRegister={() => setRegisterSheet(true)}
             canMoney={canMoney} onMoney={setMoneySheet} screens={screens} prefs={prefs} pref={pref} practice={practice} uiLocked={uiLocked}
-            onClassic={switchToClassic} canAutoPrint={canAutoPrint} onGuide={() => setGuide(true)} sheetOpen={moneySheet !== null} />
+            onClassic={switchToClassic} canAutoPrint={canAutoPrint} onGuide={() => setGuide(true)} sheetOpen={moneySheet !== null} printerLabel={printerLabel} onPrinter={onPrinter} />
         )}
       </div>
       <nav className="grid shrink-0 grid-cols-3 border-t-2 border-line bg-white">
