@@ -185,11 +185,11 @@ function Thread({ chat, name, now, tz, can, me, staff, assignedName, onBack, onC
 
   return (
     <div className="flex min-h-0 flex-col bg-app">
-      <div className="flex items-center gap-2.5 border-b border-line bg-white px-3 py-2">
-        <button onClick={onBack} className="md:hidden" aria-label="Back to chats">‹</button>
+      <div className="flex items-center gap-2.5 border-b border-line bg-white px-3 py-2 max-sm:flex-wrap max-sm:gap-y-2">
+        <button onClick={onBack} className="-my-1 px-1.5 text-[22px] leading-none md:hidden" aria-label="Back to chats">‹</button>
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-soft font-bold text-brand">{initial(name)}</span>
-        <div className="min-w-0"><b className="block truncate">{name}</b><span className="block truncate text-[12px] text-ink-soft">{showPhone(`+${conv.waId}`, country)}{conv.name && conv.name !== name ? ` · ${conv.name}` : ""}</span></div>
-        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+        <div className="min-w-0 max-sm:flex-1"><b className="block truncate">{name}</b><span className="block truncate text-[12px] text-ink-soft">{showPhone(`+${conv.waId}`, country)}{conv.name && conv.name !== name ? ` · ${conv.name}` : ""}</span></div>
+        <div className="ml-auto flex shrink-0 items-center gap-1.5 max-sm:w-full max-sm:[&>:first-child]:mr-auto">
           {left > 0 ? <span className="rounded bg-brand-soft px-2 py-0.5 text-[12px] text-accent-2">Free replies for {hours(left)}</span>
             : <span className="rounded bg-[#eef0f3] px-2 py-0.5 text-[12px] text-ink-soft">{conv.lastInboundAt ? `Closed ${hours(-left)} ago` : "Closed"}</span>}
           <div className="relative">

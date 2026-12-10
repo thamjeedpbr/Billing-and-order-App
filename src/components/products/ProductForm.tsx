@@ -18,6 +18,8 @@ import { ARABIC_COUNTRIES } from "@/lib/tax-system";
 type Opts = Awaited<ReturnType<typeof import("@/lib/services/products").productFormOptions>> & { /** edit: received purchases that never went into stock (tracking was off) */ pastReceipts?: { purchases: number; qty: string } };
 type Initial = (Record<string, unknown> & { variations?: Array<Record<string, unknown>> }) | null;
 type Var = { id: number | null; name: string; sku: string; attributeValues: Record<string, string>; purchasePriceExc: string; sellPriceInc: string; barcode: string; groupPrices: Record<string, string>; ownPrice: boolean; ownStock: boolean; isFeatured: boolean };
+/** a stored price as a person types it: "8900.0000" → "8900", "12.5000" → "12.5" */
+const plain = (v: unknown) => String(v ?? "").replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
 const blankVar = (): Var => ({ id: null, name: "", sku: "", attributeValues: {}, purchasePriceExc: "", sellPriceInc: "", barcode: "", groupPrices: {}, ownPrice: true, ownStock: true, isFeatured: false });
 /** A new variant of a single product follows the core item's price and stock until switched to its own. */
 const blankVariant = (): Var => ({ ...blankVar(), ownPrice: false, ownStock: false });
@@ -114,7 +116,7 @@ function Editor({ id, initial, opts, barcode, onAddAnother }: { id: number | nul
   const [attrName, setAttrName] = useState<string>(initial?.variations?.[0] && Object.keys((initial.variations[0].attributeValues as Record<string, string>) ?? {})[0] || opts.attrs[0]?.name || "Size");
   const [vars, setVars] = useState<Var[]>(() => initial?.variations?.length ? initial.variations.map((x) => ({
     id: Number(x.id), name: String(x.name ?? ""), sku: String(x.sku ?? ""), attributeValues: (x.attributeValues as Record<string, string>) ?? {},
-    purchasePriceExc: String(x.purchasePriceExc ?? ""), sellPriceInc: String(x.sellPriceInc ?? ""), barcode: String(x.barcode ?? ""), groupPrices: (x.groupPrices as Record<string, string>) ?? {},
+    purchasePriceExc: plain(x.purchasePriceExc), sellPriceInc: plain(x.sellPriceInc), barcode: String(x.barcode ?? ""), groupPrices: Object.fromEntries(Object.entries((x.groupPrices as Record<string, string>) ?? {}).map(([k, p]) => [k, plain(p)])),
     ownPrice: x.ownPrice !== false, ownStock: x.ownStock !== false, isFeatured: x.isFeatured === true,
   })) : [blankVar()]);
   // More options opens by itself when an existing product uses any of what it hides (SKU is auto, so it does not count).

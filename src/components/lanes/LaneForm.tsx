@@ -180,7 +180,7 @@ export function LaneForm({ initial, staff, locations, priceGroups, canAssignReps
 
           <div className="overflow-hidden rounded-md border border-line bg-white">
             <div className="flex items-center gap-2 border-b border-line-soft bg-zebra px-3 py-1.5">
-              <span className="text-[12px] font-semibold text-ink-soft">Stops ({stops.length}) — drag the grip to set the driving order</span>
+              <span className="text-[12px] font-semibold text-ink-soft">Stops ({stops.length})<span className="max-sm:hidden"> — drag the grip to set the driving order</span></span>
               <span className="flex-1" />
               {pinned >= 3 && <Button type="button" variant="secondary" onClick={optimise} disabled={optimising}>{optimising ? "Working out the route…" : "Optimise order"}</Button>}
               <Button type="button" variant="secondary" onClick={() => setPicker(true)}>Add shops</Button>
@@ -197,7 +197,7 @@ export function LaneForm({ initial, staff, locations, priceGroups, canAssignReps
                       {...drag.rowProps(i)}
                       className={drag.dragging === s.contactId ? "opacity-40" : drag.over === s.contactId ? "bg-brand-soft" : undefined}
                     >
-                      <td className="text-ink-soft"><span {...drag.handleProps(i)} className="inline-flex cursor-grab active:cursor-grabbing"><GripIcon /></span></td>
+                      <td className="text-ink-soft max-sm:!hidden"><span {...drag.handleProps(i)} className="inline-flex cursor-grab active:cursor-grabbing"><GripIcon /></span></td>
                       <td className="num text-ink-soft">{i + 1}</td>
                       <td><span className="font-medium">{s.name}</span>{s.mobile && <span className="ml-1.5 text-[11.5px] text-ink-soft"><PhoneText value={s.mobile} /></span>}</td>
                       <td className={`num max-sm:hidden ${Number(s.due) > 0.005 ? "font-semibold text-red-700" : "text-ink-soft"}`}>{Number(s.due) > 0.005 ? fmt(s.due, sym) : "—"}</td>

@@ -161,6 +161,8 @@ main :is(.overflow-auto, .overflow-x-auto, .overflow-y-auto, .overflow-scroll, .
 @media (max-width: 639px) {
   .kbd { display: none; } /* key hints (F2, Ctrl+S, Esc) mean nothing on a phone */
   .phone-form :is(.grid-cols-3, .grid-cols-4, .grid-cols-5, .grid-cols-6) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* three short choices (Customer · Supplier · Both) stay on one line */
+  .phone-form .grid-cols-3[role="group"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .phone-form :is(.col-span-2, .col-span-3, .col-span-4, .col-span-5, .col-span-6) { grid-column: 1 / -1; }
   .phone-form label:has(> [role="radiogroup"]) { grid-column: 1 / -1; } /* choice buttons need the whole row */
   /* a page with its own blue bar (ui/PhoneBar, EditorLayout) takes the place of the app's top band */
@@ -198,7 +200,7 @@ main :is(.overflow-auto, .overflow-x-auto, .overflow-y-auto, .overflow-scroll, .
   .dt[data-cards] > * > tr > td[data-cell="full"] { text-align: left; }
   .dt[data-cards] > * > tr > td[data-cell="line"]::before { content: attr(data-th); float: left; margin-right: 14px; font-family: var(--font-sans); font-size: 13px; font-weight: 400; color: var(--ink-soft); }
   .dt[data-cards] > * > tr > td[data-cell="line"] > .flex { justify-content: flex-end; }
-  .dt[data-cards] > * > tr > td[data-cell="line"] > :is(input, select) { width: 55% !important; display: inline-block; }
+  .dt[data-cards] > * > tr > td[data-cell="line"] > :is(input:not([type="checkbox"], [type="radio"]), select) { width: 55% !important; display: inline-block; }
   .dt[data-cards] > * > tr > td[data-cell="line"] > .truncate { white-space: normal; max-width: none; }
   /* a row's buttons: equal boxes in one line, as on the lists' cards (CardRow) */
   .dt[data-cards] > * > tr > td[data-cell="acts"] { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; padding-top: 6px !important; }

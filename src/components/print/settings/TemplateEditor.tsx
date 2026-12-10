@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Checkbox, Field, Input, Select, Textarea } from "@/components/ui";
 import { EditorLayout, SideMore } from "@/components/ui/EditorLayout";
@@ -52,6 +52,12 @@ export function TemplateEditor({ id, baseKey, name: name0, version, settings, ve
   const [o, setO] = useState<TemplateOverrides>(settings);
   const [kind, setKind] = useState<DocKind>(def.kinds.includes(sample.kind) ? sample.kind : def.kinds[0]!);
   const [zoom, setZoom] = useState(def.paper === "a4" ? 0.7 : 1);
+  // The whole width of an A4 page shows on a phone at 40%.
+  useEffect(() => {
+    if (def.paper !== "a4" || !window.matchMedia("(max-width: 639px)").matches) return;
+    const f = requestAnimationFrame(() => setZoom(0.4));
+    return () => cancelAnimationFrame(f);
+  }, [def.paper]);
   const s = useMemo(() => resolveSettings(def.defaults, o, def.locks), [def, o]);
   const locked = (key: string) => def.locks.find((l) => l.key === key)?.reason;
   const dirty = name !== name0 || JSON.stringify(o) !== JSON.stringify(settings);
@@ -149,12 +155,12 @@ export function TemplateEditor({ id, baseKey, name: name0, version, settings, ve
     <EditorLayout backHref="/settings/print-templates?tab=library" title={name || "Template"} subtitle={`Based on ${def.name} · version ${version}`} hints={[["Ctrl+S", "Save"], ["Esc", "Back"]]}
       actions={(
         <div className="flex items-center gap-2">
-          <Select aria-label="Preview as" value={kind} onChange={(e) => setKind(e.target.value as DocKind)} className="w-44">
+          <Select aria-label="Preview as" value={kind} onChange={(e) => setKind(e.target.value as DocKind)} className="w-44 max-sm:!w-28">
             {def.kinds.map((k) => <option key={k} value={k}>{KIND_LABEL[k] ?? k}</option>)}
           </Select>
           {isA4 && (
-            <Select aria-label="Zoom" value={zoom} onChange={(e) => setZoom(Number(e.target.value))} className="w-24">
-              {[0.5, 0.6, 0.7, 0.85, 1].map((z) => <option key={z} value={z}>{Math.round(z * 100)}%</option>)}
+            <Select aria-label="Zoom" value={zoom} onChange={(e) => setZoom(Number(e.target.value))} className="w-24 max-sm:!w-[84px]">
+              {[0.4, 0.5, 0.6, 0.7, 0.85, 1].map((z) => <option key={z} value={z}>{Math.round(z * 100)}%</option>)}
             </Select>
           )}
         </div>
@@ -348,8 +354,8 @@ export function TemplateEditor({ id, baseKey, name: name0, version, settings, ve
         </div>
       )}>
       <div className="bg-[#e5e7eb]">
-        <p className="px-4 pt-3 text-center text-[12.5px] text-ink-soft">Drag a part of the page onto another: its left or right edge = a new column beside it; its top or bottom half = above / below it (in the same column when it sits beside others). Pull the edge between columns, or the right edge of a table heading, for width. Point at a part for ⇤ ↔ ⇥ and Hide, at a field for its red −. All come back under Layout.</p>
-        <div className="flex justify-center overflow-auto p-4">
+        <p className="px-4 pt-3 text-center max-sm:hidden text-[12.5px] text-ink-soft">Drag a part of the page onto another: its left or right edge = a new column beside it; its top or bottom half = above / below it (in the same column when it sits beside others). Pull the edge between columns, or the right edge of a table heading, for width. Point at a part for ⇤ ↔ ⇥ and Hide, at a field for its red −. All come back under Layout.</p>
+        <div className="flex [justify-content:safe_center] overflow-auto p-4">
           <div style={isA4 ? { zoom } : undefined} className={isA4 ? "" : "bg-white p-2 shadow"}>
             <PrintPreview><ArrangeProvider value={arrange}><Component doc={doc} s={s} /></ArrangeProvider></PrintPreview>
           </div>
