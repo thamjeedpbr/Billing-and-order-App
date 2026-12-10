@@ -20,7 +20,7 @@ export function HoldsEditor({ units, holds }: { units: Unit[]; holds: Hold[] }) 
   const [serialId, setSerialId] = useState(units[0]?.id ?? 0);
   const [from, setFrom] = useState(toLocalInput(new Date())); const [to, setTo] = useState(""); const [reason, setReason] = useState("");
   return (<>
-    <div className="mb-2 flex justify-end"><Button variant="primary" disabled={!units.length} onClick={() => setOpen(true)} hotkey="F2" data-hotkey="new">New hold</Button></div>
+    <div className="mb-2 flex justify-end max-sm:[&>button]:!h-12 max-sm:[&>button]:w-full max-sm:[&>button]:!rounded-xl"><Button variant="primary" disabled={!units.length} onClick={() => setOpen(true)} hotkey="F2" data-hotkey="new">New hold</Button></div>
     {!holds.length ? <EmptyState title="No units on hold" hint="Put a unit on hold while it is cleaned or repaired." /> : (
       <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
         <table className="dt">

@@ -18,6 +18,8 @@ import { PhotoPicker } from "./PhotoPicker";
 import { shrinkImage } from "./shrink";
 import { PhoneInput } from "@/components/phone/PhoneInput";
 import { displayTimeZone } from "@/lib/format";
+import { localDay } from "@/lib/dates";
+import { useTimeZone } from "@/components/phone/CountryContext";
 
 type Opt = { id: number; name: string };
 type Errors = Record<string, string[]>;
@@ -147,13 +149,14 @@ export function BuyForm({ settings, locations, defaultLocationId, sym, methods, 
   }, []);
 
 
+  const tz = useTimeZone(); const today = localDay(new Date(), tz); const [docDate, setDocDate] = useState(today);
   const err = (k: string) => errors[k];
   const save = () => start(async () => {
     setErrors({}); setFormError(null);
     if (dt.requireWipe && !wiped) { setErrors({ wiped: ["Tick it once the data is wiped"] }); setFormError("Wipe the data and remove the seller's accounts first, then tick it"); return; }
     if (settings.idRequired && !idPhotos.length && !reuseId) { setErrors({ idPhoto: ["Take a photo of the seller's ID proof"] }); setFormError("Take a photo of the seller's ID proof (Settings › Used devices requires it)"); return; }
     const r = await buyDevice({
-      locationId, imei: n, imei2: (dt.extraIdLabel && imei2) || null, notAPhone, deviceType: dt.key, specs, wiped, stolenChecked: dt.stolenCheck && stolenChecked,
+      locationId, docDate, imei: n, imei2: (dt.extraIdLabel && imei2) || null, notAPhone, deviceType: dt.key, specs, wiped, stolenChecked: dt.stolenCheck && stolenChecked,
       brand, model, storage: has("storage") ? storage : null, ram: has("ram") ? ram : null, colour: has("colour") ? colour : null, batteryHealth: has("battery") ? battery : null,
       included, condition: answers, grade, remarks,
       seller: { contactId: sellerId, name, mobile, address: address || null }, idProofType: idType, idProofNumber: idNumber, declaration, idVerified,
@@ -329,6 +332,7 @@ export function BuyForm({ settings, locations, defaultLocationId, sym, methods, 
               </div>
             )}
             {dt.included.length > 0 && <div className="flex flex-col gap-1"><span className="text-[13.5px] font-medium text-ink-soft">Came with</span><IncludedChips items={dt.included} value={included} onChange={setIncluded} /></div>}
+            <Field label="Bought on" error={err("docDate")}><Input type="date" value={docDate} max={today} onChange={(e) => setDocDate(e.target.value)} className="!w-60" /></Field>
             {locations.length > 1 && (
               <Field label="Shop" error={err("locationId")}><Select value={locationId ?? ""} onChange={(e) => setLocationId(e.target.value ? Number(e.target.value) : null)} className="!w-60">{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>
             )}

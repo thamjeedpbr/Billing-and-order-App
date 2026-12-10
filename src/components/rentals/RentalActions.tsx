@@ -115,7 +115,7 @@ function MoneyRow({ label, amount, method, onAmount, onMethod, methods, account,
 function AccountRow({ methods, methodId, value, onChange, label }: { methods: Method[]; methodId: number; value: number | null; onChange: (v: number | null) => void; label?: string }) {
   return <AccountPick methods={methods} accounts={useContext(Accounts)} methodId={methodId} value={value} onChange={onChange} label={label} />;
 }
-const money = (amount: string, method: number, account: number | null) => (D(amount).gt(0) ? { paymentMethodId: method, accountId: account, amount: Number(D(amount).toFixed(2)), referenceNo: null } : null);
+const money = (amount: string, method: number, account: number | null, ref = "") => (D(amount).gt(0) ? { paymentMethodId: method, accountId: account, amount: Number(D(amount).toFixed(2)), referenceNo: ref.trim() || null } : null);
 const Footer = ({ onClose, pending, label, disabled, variant = "money" }: { onClose: () => void; pending: boolean; label: string; disabled?: boolean; variant?: "money" | "danger" | "primary" }) => (
   <div className="mt-3 flex justify-end gap-2"><Button type="button" variant="secondary" onClick={onClose}>Back</Button><Button type="submit" variant={variant} disabled={pending || disabled}>{pending ? "Saving…" : label}</Button></div>
 );
@@ -144,6 +144,7 @@ function HandOver({ r, can, methods, sym, pending, onClose, onSubmit }: { r: Act
         <MoneyRow label="Advance (goes to the customer's wallet, used at settle)" amount={adv} method={advM} onAmount={setAdv} onMethod={setAdvM} methods={methods} account={advA} onAccount={setAdvA} />
         <Field label="Handover note"><Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Condition, accessories given…" /></Field>
         <div className="flex flex-col gap-1"><span className="text-[13.5px] font-medium text-ink-soft">Customer signature</span><SignaturePad ref={pad} height={140} /></div>
+        {(D(dep).gt(0) || D(adv).gt(0)) && <div className="flex items-baseline justify-between rounded-md bg-brand-soft px-3 py-2"><span className="font-semibold">Take from the customer now</span><span className="text-[18px] font-semibold tabular-nums">{fmt((can.depositCollect ? D(dep) : D(0)).plus(D(adv)).toFixed(2), sym)}</span></div>}
         <Footer onClose={onClose} pending={pending || signing} label="Hand over" />
       </form>
     </Modal>
@@ -152,12 +153,17 @@ function HandOver({ r, can, methods, sym, pending, onClose, onSubmit }: { r: Act
 
 function TakeMoney({ r, can, methods, sym, pending, onClose, onSubmit }: { r: ActionRental; can: ActionPerms; methods: Method[]; sym: string; pending: boolean; onClose: () => void; onSubmit: (v: { id: number; kind: "deposit" | "advance"; money: NonNullable<ReturnType<typeof money>> }) => void }) {
   const [kind, setKind] = useState<"deposit" | "advance">(can.depositCollect ? "deposit" : "advance");
-  const [amt, setAmt] = useState(""); const [m, setM] = useState(methods[0]?.id ?? 0); const [a, setA] = useState<number | null>(null);
+  // what is still owed of each is filled in; staff change it when the customer gives something else
+  const owed = { deposit: Decimal.max(D(r.depositRequired).minus(r.money.held), 0), advance: r.money.due != null ? D(r.money.due) : Decimal.max(D(r.money.total).minus(r.money.advanceLeft), 0) };
+  const start = (k: "deposit" | "advance") => (owed[k].gt(0) ? owed[k].toFixed(2) : "");
+  const [amt, setAmt] = useState(() => start(kind)); const [m, setM] = useState(methods[0]?.id ?? 0); const [a, setA] = useState<number | null>(null); const [ref, setRef] = useState("");
+  const cash = methods.find((x) => x.id === m)?.kind === "cash";
   return (
     <Modal title={`Take money — ${r.rentNo}`} onClose={onClose}>
-      <form onSubmit={(e) => { e.preventDefault(); const x = money(amt, m, a); if (x) onSubmit({ id: r.id, kind, money: x }); }} className="flex flex-col gap-3">
-        <Field label="What is it"><Select value={kind} onChange={(e) => setKind(e.target.value as "deposit" | "advance")}>{can.depositCollect && <option value="deposit">Deposit — held, refundable (held now {fmtPlain(r.money.held, sym)})</option>}<option value="advance">Advance — towards the bill</option></Select></Field>
-        <MoneyRow label="Amount" amount={amt} method={m} onAmount={setAmt} onMethod={setM} methods={methods} account={a} onAccount={setA} />
+      <form onSubmit={(e) => { e.preventDefault(); const x = money(amt, m, a, cash ? "" : ref); if (x) onSubmit({ id: r.id, kind, money: x }); }} className="flex flex-col gap-3">
+        <Field label="What is it"><Select value={kind} onChange={(e) => { const k = e.target.value as "deposit" | "advance"; setKind(k); setAmt(start(k)); }}>{can.depositCollect && <option value="deposit">Deposit — held, refundable (held now {fmtPlain(r.money.held, sym)})</option>}<option value="advance">Advance — towards the bill</option></Select></Field>
+        <MoneyRow label="Amount" amount={amt} method={m} onAmount={setAmt} onMethod={setM} methods={methods} account={a} onAccount={setA} hint={owed[kind].gt(0) ? `${fmt(owed[kind].toFixed(2), sym)} still to take` : undefined} />
+        {!cash && <Field label="Reference (optional)"><Input value={ref} onChange={(e) => setRef(e.target.value)} placeholder="UPI / card ref" maxLength={80} /></Field>}
         <Footer onClose={onClose} pending={pending} label="Record" disabled={!D(amt).gt(0)} />
       </form>
     </Modal>

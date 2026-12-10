@@ -27,7 +27,8 @@ export function MonthCalendar({ days, bars, locationId, canCreate }: { days: Mon
   const next = (d: string) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); };
   return (
     <>
-      <div className="overflow-hidden rounded-md border border-line bg-white shadow-[var(--shadow)]">
+      <PhoneMonth days={days} on={on} within={within} openBar={setBar} tz={tz} newHref={canCreate ? (d) => prefillHref({ start: `${d}T09:00`, end: `${next(d)}T09:00`, locationId }) : null} />
+      <div className="overflow-hidden rounded-md border border-line bg-white shadow-[var(--shadow)] max-sm:hidden">
         <div className="grid grid-cols-7 border-b border-line bg-zebra text-center text-[11px] font-semibold uppercase tracking-wider text-ink-soft">{WEEK.map((w) => <div key={w} className="py-1">{w}</div>)}</div>
         <div className="grid grid-cols-7">{days.map((d) => {
           const list = on(d);
@@ -64,6 +65,37 @@ export function MonthCalendar({ days, bars, locationId, canCreate }: { days: Mon
         <LinkButton href={`/rentals/${bar.rentalId}`} variant="primary" className="mt-3 w-full">Open the rental</LinkButton>
       </Drawer>}
     </>
+  );
+}
+
+/** Phones: a small month with a dot per item, and the tapped day's bookings listed under it. */
+function PhoneMonth({ days, on, within, openBar, tz, newHref }: { days: MonthDay[]; on: (d: MonthDay) => MonthBar[]; within: (iso: string, d: MonthDay) => boolean; openBar: (b: MonthBar) => void; tz: string; newHref: ((day: string) => string) | null }) {
+  const [at, setAt] = useState<string | null>(null);
+  const d = days.find((x) => x.day === at) ?? days.find((x) => x.today && x.inMonth) ?? days.find((x) => x.inMonth && on(x).length > 0) ?? days.find((x) => x.inMonth)!;
+  const list = on(d); const rank = (b: MonthBar) => (within(b.startAt, d) ? 0 : within(b.endAt, d) ? 1 : 2);
+  return (
+    <div className="flex flex-col gap-3 sm:hidden">
+      <div className="overflow-hidden rounded-2xl border border-line bg-white p-2">
+        <div className="grid grid-cols-7 text-center text-[12px] font-medium text-ink-soft">{WEEK.map((w) => <div key={w} className="py-1">{w[0]}</div>)}</div>
+        <div className="grid grid-cols-7">{days.map((x) => {
+          const mine = on(x), sel = x.day === d.day, late = mine.some((b) => b.overdue);
+          return (
+            <button key={x.day} type="button" onClick={() => setAt(x.day)} aria-pressed={sel} aria-label={`${Number(x.day.slice(8))}, ${mine.length} booking${mine.length === 1 ? "" : "s"}`} className={`flex h-[50px] flex-col items-center justify-start gap-1 rounded-xl pt-1.5 text-[15px] ${sel ? "bg-accent font-semibold text-white" : x.today ? "font-bold text-accent" : x.inMonth ? "text-ink" : "text-ink-soft/50"}`}>
+              {Number(x.day.slice(8))}
+              <span className="flex h-1.5 gap-0.5">{late && <i className="h-1.5 w-1.5 rounded-full bg-stop ring-1 ring-white" />}{[...new Set(mine.map((b) => b.productId))].slice(0, late ? 2 : 3).map((p) => <i key={p} className="h-1.5 w-1.5 rounded-full" style={{ background: sel ? "#fff" : productColour(p) }} />)}</span>
+            </button>
+          );
+        })}</div>
+      </div>
+      <div className="flex items-center justify-between gap-2"><h2 className="text-[16px] font-semibold">{new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "short", timeZone: tz }).format(new Date(d.from + 12 * 3600000))}</h2>{newHref && <LinkButton href={newHref(d.day)} variant="primary">New rental</LinkButton>}</div>
+      {list.length === 0 && <p className="rounded-2xl border border-dashed border-line bg-white py-7 text-center text-[14px] text-ink-soft">Nothing booked on this day.</p>}
+      <ul className="flex flex-col gap-2">{[...list].sort((a, b) => rank(a) - rank(b) || a.startAt.localeCompare(b.startAt)).map((b) => (
+        <li key={b.id}><button type="button" onClick={() => openBar(b)} className="flex w-full items-center gap-3 rounded-2xl border border-line bg-white px-3 py-2.5 text-left active:bg-zebra">
+          <i className="h-9 w-1.5 shrink-0 rounded-full" style={{ background: productColour(b.productId) }} />
+          <span className="min-w-0 flex-1"><b className="block truncate text-[15px] font-semibold">{b.product}{b.qty !== 1 && !b.serial ? ` × ${b.qty}` : ""}</b><span className="block truncate text-[13px] text-ink-soft">{b.customer}{b.serial ? ` · ${b.serial}` : ""} · {b.rentNo}</span></span>
+          <span className={`shrink-0 text-right text-[13px] ${b.overdue ? "font-semibold text-stop" : "text-ink-soft"}`}>{b.overdue ? "Overdue" : rank(b) === 0 ? <>Goes out<br /><b className="text-ink">{fmtTime(b.startAt, tz)}</b></> : rank(b) === 1 ? <>{b.status === "returned" ? "Came back" : "Due back"}<br /><b className="text-ink">{fmtTime(b.endAt, tz)}</b></> : "All day"}</span>
+        </button></li>))}</ul>
+    </div>
   );
 }
 

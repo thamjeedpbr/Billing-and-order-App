@@ -8,6 +8,7 @@ import { counterAddExpenseHead, counterBalance, counterCreditParties, counterPay
 import { payExpense } from "@/lib/services/expenses";
 import { quickAddCustomerAction } from "@/lib/services/sales";
 import { Alert, Button, Card, Choice, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
+import { PhoneBar } from "@/components/ui/PhoneBar";
 import { Icon } from "@/components/shell/icons";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
@@ -265,7 +266,8 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
   // a plain function, not a component: a component declared here would be a new one on every render and remount the form
   const frame = (children: React.ReactNode) => win ? <div className="w-full">{children}</div> : (
     <div className={`mx-auto w-full ${receive ? "max-w-[520px]" : "max-w-[600px]"} lg:max-w-[1180px]`}>
-      <div className="mb-3 flex items-center gap-2">
+      <div className="-mx-3 -mt-3 mb-3 sm:hidden"><PhoneBar back="/dashboard" title={title} right={<Link href={many} className="rounded-lg bg-white/15 px-2.5 py-2 text-[13.5px] font-semibold text-white">Many at once</Link>} /></div>
+      <div className="mb-3 flex items-center gap-2 max-sm:hidden">
         <Link href="/dashboard" data-hotkey="cancel" className="-ml-1 rounded-md p-1 text-ink-soft hover:bg-sel hover:text-ink" title="Back (Esc)" aria-label="Back"><Icon name="back" className="h-[18px] w-[18px]" /></Link>
         <h1 className="text-[22px] font-semibold tracking-tight">{title}</h1>
         <span className="flex-1" />

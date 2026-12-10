@@ -401,6 +401,40 @@ export async function searchVariationsAction(q: string) {
   const rows = await searchVariations(session, q);
   return access === "costs" ? rows : rows.map((r) => ({ ...r, purchasePriceExc: "0", stockFromRate: null }));
 }
+/** Phones' "Add items" list (docs/24 §4): products to tap, by category and search, 40 at a time, with what is in stock in the user's shops. */
+export async function browseVariationsAction(opts: { q?: string; categoryId?: number | null; page?: number; locationId?: number | null }) {
+  const { requireSession } = await import("@/lib/auth/session");
+  const session = await requireSession();
+  const access = lineSearchAccess(session);
+  if (!access) return { rows: [], more: false };
+  const db = await getDb(); const bid = session.business!.id;
+  const q = String(opts?.q ?? "").trim().slice(0, 100), cat = Number(opts?.categoryId) || 0, loc = Number(opts?.locationId) || 0, page = Math.max(1, Math.min(500, Number(opts?.page) || 1)), size = 40;
+  const term = `%${q}%`;
+  const found = await variationPickQuery(db, bid, and(
+    q ? or(ilike(s.products.name, term), ilike(s.products.nameAr, term), sql`(${s.variations.name} <> 'DEFAULT' and ${s.variations.name} ilike ${term})`, ilike(s.variations.sku, term), eq(s.variations.barcode, q)) : undefined,
+    cat ? sql`${s.products.categoryId} in (select id from categories where business_id = ${bid} and (id = ${cat} or parent_id = ${cat}))` : undefined,
+  )).orderBy(s.products.name, s.variations.id).limit(size + 1).offset((page - 1) * size);
+  const rows = found.slice(0, size);
+  const ids = rows.map((r) => r.variationId);
+  const mine = can(session, "location.access_all") ? null : session.locationIds;
+  const locs = loc && (!mine || mine.includes(loc)) ? [loc] : mine;
+  const stock = ids.length && (!locs || locs.length) ? await db.select({ id: s.stockLevels.variationId, qty: sql<string>`sum(${s.stockLevels.qtyOnHand})` }).from(s.stockLevels)
+    .innerJoin(s.locations, and(eq(s.locations.id, s.stockLevels.locationId), eq(s.locations.businessId, bid)))
+    .where(and(inArray(s.stockLevels.variationId, ids), locs ? inArray(s.stockLevels.locationId, locs) : undefined)).groupBy(s.stockLevels.variationId) : [];
+  const onHand = new Map(stock.map((x) => [x.id, x.qty]));
+  return { more: found.length > size, rows: rows.map((r) => ({ ...r, ...(access === "costs" ? {} : { purchasePriceExc: "0", stockFromRate: null }), onHand: r.manageStock ? onHand.get(r.variationId) ?? "0" : null })) };
+}
+/** The category chips over that list: top categories that have products. */
+export async function browseCategoriesAction(): Promise<Array<{ id: number; name: string }>> {
+  const { requireSession } = await import("@/lib/auth/session");
+  const session = await requireSession();
+  if (!lineSearchAccess(session)) return [];
+  const db = await getDb(); const bid = session.business!.id;
+  return db.select({ id: s.categories.id, name: s.categories.name }).from(s.categories)
+    .where(and(eq(s.categories.businessId, bid), isNull(s.categories.parentId), isNull(s.categories.deletedAt),
+      sql`exists (select 1 from products p join categories c on c.id = p.category_id where p.business_id = ${bid} and p.deleted_at is null and p.is_active and (c.id = ${s.categories.id} or c.parent_id = ${s.categories.id}))`))
+    .orderBy(s.categories.sortOrder, s.categories.name).limit(40);
+}
 /**
  * Enter / camera scan in a sale or purchase line grid (modules/products.md §Scanning): the same order as the POS —
  * exact barcode, exact SKU, weighing-scale label (with its quantity), then (sale) an IMEI / serial at `locationId`.

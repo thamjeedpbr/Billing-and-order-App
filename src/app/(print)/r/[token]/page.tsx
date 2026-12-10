@@ -59,8 +59,14 @@ async function QuotePage({ token }: { token: string }) {
             {Number(t.extras) > 0 && <div className="flex justify-between"><span className="text-[#6b7280]">Late fees &amp; charges</span><span className="tabular-nums">{fmt(t.extras, sym)}</span></div>}
             {Number(t.tax) > 0 && <div className="flex justify-between"><span className="text-[#6b7280]">Tax</span><span className="tabular-nums">{fmt(t.tax, sym)}</span></div>}
             <div className="mt-1 flex justify-between border-t border-[#e5e7eb] pt-1 text-[16px] font-semibold"><span>Total</span><span className="tabular-nums">{fmt(total, sym)}</span></div>
-            {Number(r.depositRequired) > 0 && <div className="mt-1 flex justify-between text-[13.5px]"><span className="text-[#6b7280]">Refundable deposit</span><span className="tabular-nums">{fmt(r.depositRequired, sym)}</span></div>}
+            {!quote && <>
+              <div className="flex justify-between"><span className="text-[#6b7280]">Paid</span><span className="tabular-nums">{fmt(r.paid, sym)}</span></div>
+              <div className="flex justify-between font-semibold"><span>{Number(r.balance) > 0.005 ? "To pay" : "Nothing more to pay"}</span>{Number(r.balance) > 0.005 && <span className="tabular-nums">{fmt(r.balance, sym)}</span>}</div>
+              {Number(r.depositHeld) > 0.005 && <div className="mt-1 flex justify-between text-[13.5px]"><span className="text-[#6b7280]">Deposit we hold for you</span><span className="tabular-nums">{fmt(r.depositHeld, sym)}</span></div>}
+            </>}
+            {Number(r.depositRequired) > 0 && (quote || Number(r.depositHeld) <= 0.005) && r.status !== "closed" && r.status !== "returned" && <div className="mt-1 flex justify-between text-[13.5px]"><span className="text-[#6b7280]">Refundable deposit</span><span className="tabular-nums">{fmt(r.depositRequired, sym)}</span></div>}
           </div>
+          {r.status === "out" && phone && <a href={`https://wa.me/${phone}?text=${encodeURIComponent(`Hello, I want to keep rental ${r.rentNo} longer. It is due back on ${dt.format(new Date(r.endAt))}. Please tell me the price until: `)}`} className="rounded-xl bg-[#1f45d1] px-4 py-3 text-center font-semibold text-white">Ask to keep it longer</a>}
           {r.canAccept && <AcceptQuote token={token} />}
           {r.acceptedAt && <p className="rounded-xl bg-[#e8f7ee] px-4 py-3 text-[14px] text-[#166534]">Accepted by {r.acceptedName} on {dt.format(new Date(r.acceptedAt))}.{quote ? " The shop will confirm your booking." : ""}</p>}
           {quote && !r.canAccept && !r.acceptedAt && <p className="text-[13px] text-[#6b7280]">This quote&apos;s start time has passed — please ask the shop for a new one.</p>}

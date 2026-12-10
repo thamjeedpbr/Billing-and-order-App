@@ -46,7 +46,13 @@ export function CustomerPicker({ customers, value, onChange, onAdded, name = "co
 }) {
   const w = WORDS[party];
   // open straight away on a brand-new bill with no customer yet
-  const [open, setOpen] = useState(() => !!autoOpen && !locked && !customers.some((c) => String(c.id) === value));
+  const [open, setOpen] = useState(false);
+  // not on phones: it would pop the keyboard up over a form the user has not seen yet
+  useEffect(() => {
+    if (!autoOpen || locked || customers.some((c) => String(c.id) === value) || !window.matchMedia("(min-width: 640px)").matches) return;
+    const t = setTimeout(() => setOpen(true), 0); return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [q, setQ] = useState("");
   const [hi, setHi] = useState(0);
   const [adding, setAdding] = useState<null | { name: string; mobile: string }>(null);

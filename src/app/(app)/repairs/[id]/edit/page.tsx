@@ -24,7 +24,7 @@ export default async function EditRepairJobPage({ params }: { params: Promise<{ 
     <EditJobForm
       job={{
         id: job.id, jobNo: job.jobNo, contactId: job.contactId, isInternal: job.isInternal, imei: job.imei ?? "", imei2: job.imei2 ?? "", brand: job.brand ?? "", model: job.model ?? "", colour: job.colour ?? "",
-        problems: job.problems, description: job.description ?? "", accessoriesIn: job.accessoriesIn, risks: job.risks, condition: job.condition ?? {}, missingItems: job.missingItems, priority: job.priority,
+        problems: job.problems, description: job.description ?? "", accessoriesIn: job.accessoriesIn, risks: job.risks, condition: job.condition ?? {}, deviceType: job.deviceType, itemDetails: job.itemDetails ?? {}, missingItems: job.missingItems, priority: job.priority,
         lockType: job.lockType as "none" | "pin" | "password" | "pattern", hasLock: job.hasLock, estimate: job.estimate != null ? String(Number(job.estimate)) : "", promisedAt: local,
         technicianId: job.technicianId, notes: job.notes ?? "", advanceTaken: Number(v.money.advanceTaken) > 0,
         waUpdates: job.waUpdates, intakeWarranty: job.intakeWarranty, intakeWarrantyNote: job.intakeWarrantyNote ?? "", intakeWarrantyUntil: job.intakeWarrantyUntil ?? "",

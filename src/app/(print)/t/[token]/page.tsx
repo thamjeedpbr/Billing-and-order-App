@@ -56,7 +56,7 @@ async function TrackPage({ token }: { token: string }) {
         {t.status === "ready" && <div className="bg-[#e8f0ff] px-5 py-3 text-[15px] font-semibold text-[#1e3a8a]">Your device is ready — please collect it{Number(t.due) > 0.005 ? ` (${fmt(t.due, sym)} to pay)` : ""}.</div>}
         <div className="flex flex-col gap-4 p-5 text-[14.5px]">
           {closed ? (
-            <p className="font-semibold">{t.statusLabel}{t.status === "returned_unrepaired" ? " — please collect your device" : ""}</p>
+            <p className="font-semibold">{t.statusLabel}{t.status === "returned_unrepaired" ? " — please collect it" : ""}</p>
           ) : (
             <div>
               <div className="mb-2 font-semibold">{t.statusLabel}</div>
@@ -79,6 +79,13 @@ async function TrackPage({ token }: { token: string }) {
               {t.partWarranties.map((p) => <div key={p.name + p.until} className="flex justify-between gap-2"><span>{p.name}</span><span className={p.until >= t.today ? "" : "text-[#6b7280]"}>till {fmtDay(p.until)}</span></div>)}
               {t.afterTerms && <p className="mt-1 whitespace-pre-line text-[12px] text-[#6b7280]">{t.afterTerms}</p>}
               {phone && (live || partLive) && <a href={`https://wa.me/${phone}?text=${encodeURIComponent(`Hello, I want to claim the repair warranty for job ${t.jobNo} (${t.device}).`)}`} className="mt-2 inline-block rounded-lg bg-[#1f45d1] px-3 py-1.5 font-semibold text-white">Claim warranty</a>}
+            </div>
+          )}
+          {t.feedbackToken && <a href={`/f/${t.feedbackToken}`} className="rounded-xl bg-[#1f45d1] px-4 py-3 text-center font-semibold text-white">★ Tell us how we did</a>}
+          {t.batch.length > 0 && (
+            <div className="rounded-xl border border-[#e5e7eb] p-3">
+              <div className="mb-1 font-semibold">Your other items</div>
+              {t.batch.map((b) => <a key={b.jobNo} href={`/t/${b.token}`} className="flex items-center justify-between gap-2 border-t border-[#f0f1f3] py-2 first-of-type:border-t-0"><span className="min-w-0"><span className="block truncate font-medium">{b.device}</span><span className="text-[12px] text-[#6b7280]">{b.jobNo}</span></span><span className="shrink-0 text-[13px] font-semibold text-[#1f45d1]">{b.statusLabel} ›</span></a>)}
             </div>
           )}
           {videos.length > 0 && <CustomerVideos videos={videos} />}

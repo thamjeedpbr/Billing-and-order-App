@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import type { RepairJobView } from "@/lib/services/repair";
 import { isOpenStatus, messageEventFor, type RepairMessageEvent } from "@/lib/services/repair-settings";
 import {
@@ -14,6 +14,7 @@ import { fmt } from "@/components/documents/money";
 import { CollectPaymentModal, type PaymentAccountOption, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
 import { AccountPick } from "@/components/payments/AccountPick";
 import { MessageModal, type MessageCtx } from "./JobMessages";
+import { SalePaySheet } from "@/components/sales/SaleActions";
 import { SignatureModal } from "@/components/shared/Signature";
 import { displayTimeZone } from "@/lib/format";
 import { warrantyDaysText, warrantyStateText } from "@/lib/services/repair-settings";
@@ -23,7 +24,7 @@ import { CameraScan } from "@/components/shared/CameraScan";
 import { QuickProductModal } from "@/components/products/QuickProductModal";
 import { addScannedProductAction } from "@/lib/services/barcode-lookup";
 
-type Perms = Record<"changeStatus" | "assign" | "addParts" | "removeParts" | "editPrice" | "viewCost" | "viewLock" | "approve" | "deliver" | "cancel" | "reopen" | "print" | "share" | "advance" | "credit" | "update" | "delete" | "discount" | "backdate" | "editWarranty" | "refund" | "photo", boolean> & { addProduct?: boolean };
+type Perms = Record<"changeStatus" | "assign" | "addParts" | "removeParts" | "editPrice" | "viewCost" | "viewLock" | "approve" | "deliver" | "cancel" | "reopen" | "print" | "share" | "advance" | "credit" | "update" | "delete" | "discount" | "backdate" | "editWarranty" | "refund" | "photo", boolean> & { addProduct?: boolean; /** money on a delivered job's bill */ collect?: boolean };
 /** Settings › Repair bits the job screen needs: the default warranty and the saved warranty terms. */
 export type WarrantyCfg = { days: number; terms: string[] };
 type DiscType = "fixed" | "percentage" | null;
@@ -52,11 +53,15 @@ export function JobActions({ v, perms, sym, methods, accounts, inspectionCharge,
   const [signed, setSigned] = useState(false);
   const { job } = v; const { run, pending } = useRun(); const router = useRouter();
   const L = msg.labels;
+  // opened from the list's row: ?do=deliver / ?do=whatsapp starts with that dialog
+  const todo = useSearchParams().get("do");
   // a status move opens a short dialog (note, photos, at Ready: when and fixed or not); Enter confirms
   const [moving, setMoving] = useState<string | null>(null);
-  const [modal, setModal] = useState<null | "deliver" | "cancel" | "reopen" | "delete">(null);
+  const [modal, setModal] = useState<null | "deliver" | "cancel" | "reopen" | "delete">(todo === "deliver" && isOpenStatus(job.status) && perms.deliver ? "deliver" : null);
   // after Ready / Deliver / Close the matching WhatsApp message is offered straight away
-  const [say, setSay] = useState<RepairMessageEvent | null>(null);
+  const [say, setSay] = useState<RepairMessageEvent | null>(todo === "whatsapp" && perms.share && !job.isInternal ? messageEventFor(job.status) : null);
+  /** the status just given, until the page has it (the message names the new one) */
+  const [said, setSaid] = useState<string | null>(null);
   const offer = (ev: RepairMessageEvent) => { if (perms.share && !job.isInternal && !msg.auto?.includes(ev)) setSay(ev); };
   const open = isOpenStatus(job.status);
   const idx = ORDER.indexOf(job.status);
@@ -86,8 +91,9 @@ export function JobActions({ v, perms, sym, methods, accounts, inspectionCharge,
     {modal === "cancel" && <CancelModal v={v} sym={sym} methods={methods} accounts={accounts} inspectionCharge={inspectionCharge} onClose={() => setModal(null)} onDone={() => offer("cancelled")} />}
     {modal === "reopen" && <ReopenModal v={v} problems={problems} canAssign={perms.assign} onClose={() => setModal(null)} />}
     {modal === "delete" && <DeleteModal v={v} onClose={() => setModal(null)} />}
-    {moving && <StatusModal v={v} to={moving} label={(moving === "ready" ? L.ready : L[moving]) ?? moving} canBackdate={perms.backdate} canPhoto={perms.photo} onClose={() => setMoving(null)} onDone={() => { if (moving === "ready") offer("ready"); }} />}
-    {say && <MessageModal v={v} ctx={msg} initial={say} onClose={() => setSay(null)} />}
+    {moving && <StatusModal v={v} to={moving} label={(moving === "ready" ? L.ready : L[moving]) ?? moving} canBackdate={perms.backdate} canPhoto={perms.photo}
+      canSay={perms.share && !job.isInternal} canPrint={perms.print} onClose={() => setMoving(null)} onDone={(then) => { if (then === "whatsapp") { setSaid(moving); setSay(moving === "diagnosing" ? "general" : messageEventFor(moving)); } else if (moving === "ready") offer("ready"); }} />}
+    {say && <MessageModal v={said ? { ...v, job: { ...job, status: said as typeof job.status } } : v} ctx={msg} initial={say} onClose={() => { setSay(null); setSaid(null); }} />}
   </>);
 }
 
@@ -271,9 +277,9 @@ export function JobLines({ v, perms, sym }: { v: RepairJobView; perms: Perms; sy
   };
   return (
     <Card>
-      <div className="mb-2 flex items-center gap-2">
-        <h2 className="text-[15px] font-semibold">Parts &amp; labour</h2>
-        <span className="flex-1" />
+      <div className="mb-2 flex items-center gap-2 max-sm:flex-wrap">
+        <h2 className="text-[15px] font-semibold max-sm:w-full">Parts &amp; labour</h2>
+        <span className="flex-1 max-sm:hidden" />
         {open && perms.addParts && <><Button variant="secondary" onClick={() => setAdding("part")}>+ Part</Button><Button variant="secondary" onClick={() => setAdding("outside")} title="A part bought from another shop for this job — no stock">+ Outside part</Button><Button variant="secondary" onClick={() => setAdding("labour")}>+ Labour</Button></>}
       </div>
       {v.lines.length === 0 ? <p className="text-[13.5px] text-ink-soft">No parts or labour yet.{open && perms.addParts ? " Add what is used — stock leaves when the job is delivered." : ""}</p> : (
@@ -428,6 +434,7 @@ function AddLineModal({ v, kind, perms, sym, onClose }: { v: RepairJobView; kind
 export function MoneyPanel({ v, perms, sym, methods, accounts }: { v: RepairJobView; perms: Perms; sym: string; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[] }) {
   const { job, money } = v; const { run, pending } = useRun();
   const [taking, setTaking] = useState(false);
+  const [paying, setPaying] = useState(false);
   const [discounting, setDiscounting] = useState(false);
   const [refunding, setRefunding] = useState(false);
   const router = useRouter();
@@ -450,6 +457,8 @@ export function MoneyPanel({ v, perms, sym, methods, accounts }: { v: RepairJobV
       {job.approvedAt && <p className="text-[12px] text-ink-soft">Customer approved on {new Date(job.approvedAt).toLocaleDateString("en-IN", { timeZone: displayTimeZone() })}{job.approvedBy ? "" : " (on the tracking link)"}</p>}
       {open && !job.isInternal && perms.advance && <Button variant="secondary" disabled={pending} onClick={() => setTaking(true)} className="mt-1">Take advance</Button>}
       {open && !job.isInternal && perms.discount && <Button variant="ghost" onClick={() => setDiscounting(true)}>{Number(job.discountValue) > 0 ? "Change discount" : "Discount"}</Button>}
+      {final && !job.isInternal && perms.collect && v.bill && Number(money.due) > 0.005 && <Button variant="money" onClick={() => setPaying(true)} className="mt-1">Take payment</Button>}
+      {paying && v.bill && <SalePaySheet id={v.bill.id} docNo={v.bill.docNo} due={Number(money.due)} methods={methods} accounts={accounts} sym={sym} customer={v.customer ? { id: v.customer.id, name: v.customer.name, mobile: v.customer.mobile } : null} onClose={() => setPaying(false)} onDone={() => { setPaying(false); router.refresh(); }} />}
       {!job.isInternal && perms.refund && Number(money.refundable) > 0.005 && <Button variant="ghost" className="!text-red-700" onClick={() => setRefunding(true)}>Refund…</Button>}
       <PaymentHistory v={v} sym={sym} />
       {refunding && <RefundModal v={v} sym={sym} methods={methods} accounts={accounts} onClose={() => setRefunding(false)} />}

@@ -59,7 +59,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
           {report.download && !report.pdf && canExport && <Keyed k="D" label={report.download.label.toLowerCase()}><LinkButton href={`/reports/${slug}/download${q}`} prefetch={false} hotkey="D">{report.download.label}</LinkButton></Keyed>}
           {report.links?.filter((l) => linkOk(session, l)).map((l) => <LinkButton key={l.href} href={l.href}>{l.label}</LinkButton>)}
         </>} />
-      {report.views && <ReportViewTabs views={report.views} value={f.view} href={href} />}
+      {report.views && <ReportViewTabs views={report.views} value={f.view} href={href} inFilters={dated || (!report.noLocation && locations.length > 1) || paramDefs.some((p) => !p.views || p.views.includes(f.view))} />}
       <ReportToolbar report={report} f={f} locations={locations} params={paramDefs} href={href} />
       <Suspense key={qs} fallback={<><StatsSkeleton n={4} /><TableSkeleton cols={8} /></>}>
         <Body session={session} report={report} f={f} sortHref={(s) => href({ sort: s })} panelHref={panelHref} />

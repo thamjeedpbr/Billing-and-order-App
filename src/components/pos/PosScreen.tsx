@@ -1160,7 +1160,7 @@ export function PosScreen({
       ) : (
         <>
       {/* Top band: Home · search / scan · register, kept bills, orders */}
-      <header className="flex h-[52px] shrink-0 items-center gap-2.5 bg-brand px-3 text-white sm:gap-4 sm:px-5">
+      <header className="flex shrink-0 items-center gap-2.5 bg-brand px-3 text-white max-sm:flex-wrap max-sm:gap-y-2 max-sm:py-2 sm:h-[52px] sm:gap-4 sm:px-5">
         <ScreensMenu screens={screens} locationName={locationName} print={prefs.print} onPrint={canAutoPrint ? (on) => { setDevicePref("print", on ? "1" : "0"); router.refresh(); } : undefined}
           preview={prefs.preview} onPreview={(on) => { setDevicePref("preview", on ? "1" : "0"); router.refresh(); }} />
         <div className="relative min-w-0 flex-1 sm:max-w-[520px]">
@@ -1181,33 +1181,33 @@ export function PosScreen({
             placeholder="Search or scan a product"
             title="Search or scan a product — Enter adds the first match"
             aria-label="Search or scan a product"
-            className="h-10 w-full rounded-lg border border-white/20 bg-white/10 pl-10 pr-11 text-[15px] text-white placeholder:text-white/75 focus:border-white/50 focus:bg-white/15 focus:outline-none"
+            className="h-10 w-full rounded-lg border border-white/20 bg-white/10 pl-10 pr-11 max-sm:h-11 max-sm:pr-3 max-sm:text-[16px] text-[15px] text-white placeholder:text-white/75 focus:border-white/50 focus:bg-white/15 focus:outline-none"
           />
-          <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-white [&>.kbd]:opacity-100"><Kbd>F3</Kbd></span>
+          <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-white max-sm:hidden [&>.kbd]:opacity-100"><Kbd>F3</Kbd></span>
         </div>
         <CameraScan label="" title="Scan a barcode with the camera" onScan={(code) => void onSearchEnter(code)}
           className="!h-10 !w-10 shrink-0 justify-center !border-white/25 !bg-white/10 !text-white hover:!bg-white/20" />
         {draftId && (
-          <Link href={`/sales/${draftId}/edit`} className={`${chip} hidden lg:inline-flex`} title="This cart is a kept bill — open it in the detailed bill screen">
+          <Link href={`/sales/${draftId}/edit`} className={`${chip} hidden lg:inline-flex max-sm:!hidden`} title="This cart is a kept bill — open it in the detailed bill screen">
             <Icon name="pause" className="h-4 w-4" />
             {draftOrigin === "invoice" ? "Kept from the office" : "Kept bill"} #{draftId} ↗
           </Link>
         )}
-        <span className="flex-1" />
+        <span className="flex-1 max-sm:hidden" />
         {/* shop-type counters (docs/25 M4): take a phone in for repair, buy a used phone, start a rental — only when the module is on and allowed */}
         {screens.filter((x) => x.href === "/repairs/new" || x.href === "/used-devices/buy" || x.href === "/rentals/new").map((x) => (
-          <Link key={x.href} href={x.href} className={`${chip} hidden xl:inline-flex`} title={x.label}>
+          <Link key={x.href} href={x.href} className={`${chip} hidden xl:inline-flex max-sm:!hidden`} title={x.label}>
             <Icon name={x.icon} className="h-4 w-4" />
             {x.href === "/repairs/new" ? "New job" : x.href === "/used-devices/buy" ? "Buy device" : "New rental"}
           </Link>
         ))}
         {/* docs/30 §5 trade-in: buy the customer's old device from this counter (the seller is the bill's customer) */}
         {customer && !customer.isDefault && customer.mobile && screens.some((x) => x.href === "/used-devices/buy") && (
-          <Link href={`/used-devices/buy?mobile=${encodeURIComponent(customer.mobile)}&back=pos`} className={`${chip} hidden xl:inline-flex`} title={`Buy ${customer.name ?? "the customer"}'s old device (trade-in)`}>
+          <Link href={`/used-devices/buy?mobile=${encodeURIComponent(customer.mobile)}&back=pos`} className={`${chip} hidden xl:inline-flex max-sm:!hidden`} title={`Buy ${customer.name ?? "the customer"}'s old device (trade-in)`}>
             <Icon name="cash" className="h-4 w-4" />Trade-in
           </Link>
         )}
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2 max-sm:w-full max-sm:[&>*]:flex-1 max-sm:[&>*]:justify-center">
           <a href="/register" className={chip} title={register ? `Register #${register.id} · ${register.sales} bills · drawer ${fmt(register.cash, sym)}` : "Cash register"}>
             <span className={`h-2 w-2 rounded-full ${register ? "bg-[#8FB8FF]" : "bg-stop"}`} />
             {register ? (
@@ -1250,7 +1250,7 @@ export function PosScreen({
             Orders <b className="tabular-nums">{Math.max(ordersList[0]?.openTotal ?? 0, ordersList.length)}</b>
           </button>
           {!uiLocked && (
-            <button type="button" onClick={() => { setDeviceUiMode("simple"); router.refresh(); }} className={`${chip} hidden text-white/80 lg:inline-flex`} title="Big tiles, one button per step — for touch / new staff (docs/22)">
+            <button type="button" onClick={() => { setDeviceUiMode("simple"); router.refresh(); }} className={`${chip} hidden text-white/80 lg:inline-flex max-sm:!hidden`} title="Big tiles, one button per step — for touch / new staff (docs/22)">
               Simple screen
             </button>
           )}

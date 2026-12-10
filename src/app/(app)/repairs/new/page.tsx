@@ -1,5 +1,5 @@
 import { can, requirePermission } from "@/lib/auth/session";
-import { repairAgents, repairDeviceTypes, repairFormOptions } from "@/lib/services/repair-options";
+import { repairAgents, repairFormOptions } from "@/lib/services/repair-options";
 import { repairSettings } from "@/lib/services/repair-settings";
 import { NewJobForm } from "@/components/repairs/NewJobForm";
 import { deviceSuggestions } from "@/lib/services/repair";
@@ -15,7 +15,7 @@ export default async function NewRepairPage() {
       defaultLocationId={opts.defaultLocationId} settings={settings} sym={session.business!.currencySymbol}
       canAssign={can(session, "repair.assign_technician")} defaultTechnicianId={can(session, "repair.view_assigned_only") ? session.user.id : null}
       canPrint={can(session, "repair.print")} canBackdate={can(session, "repair.backdate")} canLearnChips={can(session, "repair.settings")} suggestions={suggestions}
-      deviceTypes={repairDeviceTypes(session)} agents={agents}
+      agents={agents}
     />
   );
 }

@@ -5,7 +5,7 @@ import { Icon } from "@/components/shell/icons";
 import { ProductPricesModal } from "@/components/products/ProductPricesModal";
 import { Badge } from "@/components/ui";
 import { InfiniteTable, type Col, type Page } from "@/components/ui/InfiniteTable";
-import { RowActions } from "@/components/ui/RowActions";
+import { CardRow, RowActions } from "@/components/ui/RowActions";
 import type { productsPage } from "@/lib/services/list-actions";
 import { fmt } from "@/components/documents/money";
 import { qty } from "@/lib/format";
@@ -59,8 +59,34 @@ export function ProductTable({ initial, loadMore, sort, sortLink, sym, empty, ca
       ...(canEdit ? [{ kind: "link", icon: "pencil", title: "Edit", href: `/products/${r.id}/edit`, rowKey: "e" } as const] : []),
     ]} /> },
   ];
+  const card = (r: Row) => (
+    <div className="flex cursor-pointer flex-col gap-2.5 rounded-2xl border border-line bg-white px-3.5 py-3 shadow-[var(--shadow)]">
+      <div className="flex items-start gap-3">
+        {r.imageUrl
+          // eslint-disable-next-line @next/next/no-img-element -- product image on an arbitrary host (as PublicShop)
+          ? <img src={r.imageUrl} alt="" loading="lazy" className="h-14 w-14 shrink-0 rounded-xl border border-line-soft object-cover" />
+          : <span className="grid h-14 w-14 shrink-0 place-items-center rounded-xl bg-brand-soft text-[20px] font-semibold text-accent" aria-hidden>{r.name.slice(0, 1).toUpperCase()}</span>}
+        <div className="min-w-0 flex-1">
+          <div className="line-clamp-2 text-[15.5px] font-semibold leading-snug text-ink">{r.name}</div>
+          <div className="mt-0.5 truncate text-[13px] text-ink-soft">{[r.sku, r.category].filter(Boolean).join(" · ")}</div>
+          {r.type === "variable" && <div className="text-[13px] text-ink-soft">{Number(r.variationCount)} variations</div>}
+        </div>
+        <div className="shrink-0 text-right tabular-nums">
+          <div className="text-[17px] font-bold tracking-tight text-ink">{r.sellPrice ? fmt(r.sellPrice, sym) : "—"}</div>
+          {r.sellPrice && r.unit && <div className="text-[12.5px] text-ink-soft">per {r.unit}</div>}
+        </div>
+      </div>
+      <div className="-mt-0.5 flex flex-wrap items-center gap-1.5"><StockCell r={r} />{r.requiresProcessing && <Badge tone="amber">kitchen</Badge>}{r.soldByWeight && <Badge tone="blue">by weight</Badge>}{!r.isActive && <Badge tone="red">inactive</Badge>}</div>
+      <CardRow items={[
+        { kind: "link", icon: "eye", title: "View", href: `/products/${r.id}` },
+        ...(canEdit ? [{ kind: "link", icon: "pencil", title: "Edit", href: `/products/${r.id}/edit` } as const, { kind: "button", icon: "tag", title: "Edit prices", short: "Price", onClick: () => setPriced(r) } as const] : []),
+        { kind: "link", icon: "stock", title: "Stock", href: `/inventory/stock?q=${encodeURIComponent(r.sku ?? r.name)}` },
+        ...(canLabels ? [{ kind: "link", icon: "print", title: "Print labels", short: "Label", href: `/products/labels?p=${r.id}` } as const] : []),
+      ]} />
+    </div>
+  );
   return (<>
-    <InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} rowHref={(r) => `/products/${r.id}`} sort={sort} sortLink={sortLink} empty={empty} selected={(r) => picked.has(r.id)}
+    <InfiniteTable mobileCard={card} columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} rowHref={(r) => `/products/${r.id}`} sort={sort} sortLink={sortLink} empty={empty} selected={(r) => picked.has(r.id)}
       keys={{ hints: [...(canEdit ? [["P", "prices"], ["E", "edit"]] as Array<[string, string]> : []), ...(canLabels ? [["Space", "tick for labels"] as [string, string]] : [])] }} />
     {picked.size > 0 && (
       <div className="fixed bottom-9 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-xl border border-line bg-white py-2 pr-2 pl-4 shadow-[0_12px_32px_rgba(16,24,40,.22)]">

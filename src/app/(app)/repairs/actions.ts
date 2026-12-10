@@ -148,6 +148,12 @@ export const saveRepairSettingsAction = action({
     // docs/30 §2
     missingItems: z.array(z.string()).max(40).optional(),
     typeChips: z.record(z.string(), z.object({ problems: z.array(z.string()).max(40).optional(), accessories: z.array(z.string()).max(40).optional() })).optional(),
+    itemTypes: z.array(z.object({
+      key: z.string().max(40), label: z.string().trim().min(1, "Give each item type a name").max(40), icon: z.string().max(8), on: z.boolean(), idLabel: z.string().max(40), idHint: z.string().max(40), id2Label: z.string().max(40).nullable(),
+      brandHint: z.string().max(40), modelHint: z.string().max(40), lock: z.boolean(),
+      fields: z.array(z.object({ key: z.string().max(40), label: z.string().max(40), kind: z.enum(["text", "number", "pick"]), choices: z.array(z.string().max(80)).max(40).optional(), unit: z.string().max(12).optional() })).max(10),
+      problems: z.array(z.string()).max(40).optional(), accessories: z.array(z.string()).max(40).optional(), missing: z.array(z.string()).max(40).optional(), conditions: z.array(z.string()).max(40).optional(), risks: z.array(z.string()).max(40).optional(), qc: z.array(z.string()).max(40).optional(),
+    })).max(40).refine((t) => t.some((x) => x.on), { message: "Keep at least one item type on" }).optional(),
     priority: z.object({ normalHours: z.coerce.number().min(0).max(2400), urgentHours: z.coerce.number().min(0).max(2400), expressHours: z.coerce.number().min(0).max(2400), expressCharge: z.coerce.number().min(0) }).optional(),
     qc: z.object({ on: z.boolean(), required: z.boolean(), secondUser: z.boolean(), items: z.array(z.string().max(80)).max(40) }).optional(),
   }),
@@ -167,6 +173,11 @@ export async function searchPartsAction(q: string, locationId: number) {
 }
 
 /** New job: is this IMEI one we sold (product + warranty), and has it been in before? */
+/** What the picked customer brought in before (New job). */
+export async function customerItemsAction(contactId: number) {
+  const session = await requirePermission("repair.create");
+  return Number.isInteger(contactId) && contactId > 0 ? R.customerItems(session, contactId) : [];
+}
 export async function imeiInfoAction(imei: string) {
   const session = await requirePermission("repair.create");
   return R.imeiInfo(session, String(imei ?? ""));

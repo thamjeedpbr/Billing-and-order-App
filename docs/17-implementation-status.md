@@ -593,3 +593,9 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - The PC's first start becomes **Confirm and start** (details shown, only sign-in name, password and PIN typed); later versions are applied by themselves at the next check or Company › Sync company details, and listed in the Sync result.
 - On the PC the business name, country and tax number (and the registered shop's name, address, phone and state) are read-only.
 - Tests: `tests/company-details.test.ts`. Needs the website and a desktop release.
+
+## Phone view like Quikpair, video evidence, missing features — 2026-12-10
+- Phone screens of every module follow the owner's other app (docs/24 §4.6). Desktop unchanged.
+- Video evidence rebuilt: recording carries on across pages, survives a reload, uploads resume (docs/modules/video-evidence.md). Before this, recording failed on the website because the microphone was blocked by a header.
+- Repairs for any item (migration **0097**, `repair_jobs.item_details`); repair, rental, used-device, product, purchase and return additions are listed at the end of each module's doc. Purchases: **Send to supplier** (order as a WhatsApp message). Returns lists: print the credit / debit note.
+- Before release: run the database updates; change nginx on the VPS for videos over 25 MB (`deploy/vps/nginx-billing.conf`).

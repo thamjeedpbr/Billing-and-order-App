@@ -2,6 +2,8 @@
  * Settings › Repair (modules/repair.md §11), kept in `businesses.settings.repair` (jsonb). Pure: no database, no
  * "server-only" — the screens read the same shape. Every field falls back to the defaults below.
  */
+import { cleanItemTypes, defaultItemTypes, itemTypeOf, type RepairItemType } from "./repair-items";
+
 export type RepairSettings = {
   /** "What's wrong" chips on New job */
   problems: string[];
@@ -46,6 +48,8 @@ export type RepairSettings = {
   missingItems: string[];
   /** per device type (used-devices device type keys): its own problem / accessory chips; missing = the lists above */
   typeChips: Record<string, { problems?: string[]; accessories?: string[] }>;
+  /** what the shop repairs: phones, cars, appliances… each with its own fields and lists (repair-items.ts) */
+  itemTypes: RepairItemType[];
   /** promised time for each priority, in hours from intake (0 = staff pick it); express adds a charge line suggestion */
   priority: { normalHours: number; urgentHours: number; expressHours: number; expressCharge: number };
   /** QC checklist before Ready: the technician ticks it; `secondUser` = someone else must sign it off */
@@ -84,7 +88,7 @@ export const REPAIR_DEFAULTS: RepairSettings = {
   warrantyDays: 30,
   overrunPct: 10,
   inspectionCharge: 0,
-  cardTerms: "Devices not collected within 30 days of the promised date are not our responsibility. We are not responsible for data loss. Please bring this job card when you collect the device.",
+  cardTerms: "Items not collected within 30 days of the promised date are not our responsibility. We are not responsible for data loss. Please bring this job card when you collect it.",
   afterTerms: "Repair warranty covers the same fault and the parts fitted. Physical or water damage is not covered.",
   statusLabels: {},
   warrantyLabour: "free",
@@ -104,6 +108,7 @@ export const REPAIR_DEFAULTS: RepairSettings = {
     watch: { problems: ["Display", "Battery", "Strap", "Not pairing", "Water damage", "Other"], accessories: ["Charger", "Strap", "Box"] },
     tv: { problems: ["No picture", "No sound", "Lines on screen", "Remote", "Board", "Other"], accessories: ["Remote", "Stand", "Power cable"] },
   },
+  itemTypes: defaultItemTypes(null, {}),
   priority: { normalHours: 0, urgentHours: 24, expressHours: 4, expressCharge: 0 },
   qc: { on: false, required: false, secondUser: false, items: ["Powers on", "Display and touch", "Charging", "Calls and mic", "Speaker", "Cameras", "Wi-Fi / Bluetooth", "Buttons", "Face / fingerprint"] },
 };
@@ -143,6 +148,7 @@ export function repairSettings(settings: Record<string, unknown> | null | undefi
     signatureAtDelivery: r.signatureAtDelivery === true,
     missingItems: list(r.missingItems, d.missingItems),
     typeChips: typeChips(r.typeChips, d.typeChips),
+    itemTypes: cleanItemTypes(r.itemTypes) ?? defaultItemTypes(((settings ?? {}) as { used_devices?: { deviceTypes?: unknown } }).used_devices?.deviceTypes, typeChips(r.typeChips, {})),
     priority: (() => { const p = (r.priority ?? {}) as Record<string, unknown>; return {
       normalHours: Math.round(num(p.normalHours, d.priority.normalHours, 2400)), urgentHours: Math.round(num(p.urgentHours, d.priority.urgentHours, 2400)),
       expressHours: Math.round(num(p.expressHours, d.priority.expressHours, 2400)), expressCharge: num(p.expressCharge, d.priority.expressCharge, 1e7) }; })(),
@@ -161,10 +167,13 @@ function typeChips(v: unknown, d: RepairSettings["typeChips"]): RepairSettings["
   return out;
 }
 
-/** The problem / accessory chips for a device type: its own when set, else the shop's main lists. */
+/** The lists for an item type: its own when it has them, else the shop's main ones. */
 export function chipsFor(s: RepairSettings, deviceType: string | null | undefined) {
-  const t = (deviceType && s.typeChips[deviceType]) || {};
-  return { problems: t.problems?.length ? t.problems : s.problems, accessories: t.accessories?.length ? t.accessories : s.accessories };
+  const t = itemTypeOf(s.itemTypes, deviceType);
+  return {
+    type: t, problems: t.problems?.length ? t.problems : s.problems, accessories: t.accessories ?? s.accessories, missing: t.missing ?? s.missingItems,
+    risks: t.risks ?? s.risks, conditions: t.conditions ?? s.conditions, qc: t.qc?.length ? t.qc : s.qc.items,
+  };
 }
 
 /** The promised time a priority gives (null = staff pick it). */

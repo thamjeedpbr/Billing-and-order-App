@@ -327,7 +327,7 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, methods =
         <div data-step="2" className="contents">
         <LineGrid kind="purchase" lines={lines} setLines={setLines} sym={sym} taxCats={taxCats}
           cols={{ unitPrice: true, taxMode: moreCols, discount: moreCols, tax: taxCats.length > 0, sellInc: moreCols }}
-          contactId={supplierId ? Number(supplierId) : null} makeLine={makeLine} makeCustom={makeCustom} autoFocus={!!id} canAddProduct={canAddProduct} />
+          contactId={supplierId ? Number(supplierId) : null} makeLine={makeLine} makeCustom={makeCustom} autoFocus={!!id} phoneStart={isNew} canAddProduct={canAddProduct} />
         </div>
       </EditorLayout>
     </form>

@@ -12,6 +12,8 @@ import { fmt } from "@/components/documents/money";
 import { presetRange } from "@/lib/dates";
 import { linker, str, PAGE_SIZE } from "@/lib/list-params";
 
+const STATUS_OPTS = [{ value: "all", label: "All bills" }, { value: "draft", label: "Drafts" }, { value: "cancelled", label: "Cancelled", tone: "red" as const }];
+
 /**
  * URL params: q · status (all|draft|cancelled) · payment (all|paid|due|partial) · sort · view (orders|items) ·
  * range (all|yesterday|today|week|month|custom) · from / to (YYYY-MM-DD, used when range is custom or all) · more (1 = extra filters open).
@@ -53,7 +55,7 @@ export default async function SalesPage({ searchParams }: { searchParams: SP }) 
         }
       />
       <Suspense fallback={<StatsSkeleton n={4} slim />}><Kpis session={session} link={link} /></Suspense>
-      <Toolbar>
+      <Toolbar filters={moreOpen ? null : <Segmented value={status} href={(v) => link({ status: v })} options={STATUS_OPTS} />}>
         <form className="flex flex-wrap items-center gap-2">
           <SearchBox defaultValue={q} placeholder={view === "items" ? "Bill number, customer name or product" : "Bill number, customer name or phone"} className="w-80"
             hidden={{ status: status !== "all" ? status : undefined, payment: payment !== "all" ? payment : undefined, view: view !== "orders" ? view : undefined, range: activeRange !== "all" ? activeRange : undefined, more: more ? "1" : undefined }} />
@@ -78,7 +80,7 @@ export default async function SalesPage({ searchParams }: { searchParams: SP }) 
         {moreOpen && (
           <div className="flex w-full flex-wrap items-center gap-2">
             <span className="text-[13.5px] text-ink-soft">Show</span>
-            <Segmented value={status} href={(v) => link({ status: v, more: "1" })} options={[{ value: "all", label: "All bills" }, { value: "draft", label: "Drafts" }, { value: "cancelled", label: "Cancelled", tone: "red" }]} />
+            <Segmented value={status} href={(v) => link({ status: v, more: "1" })} options={STATUS_OPTS} />
           </div>
         )}
         {/* the tabs draw at once; their bill counts follow (order-wise view only: item-wise rows are lines, not bills) */}

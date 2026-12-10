@@ -8,6 +8,7 @@ import { contactDocuments, contactInsights, contactPayments, supplierStock, over
 import { paymentSheetOptions } from "@/lib/services/purchase-options";
 import { getDb } from "@/lib/db/client";
 import { Badge, Button, Card, Input, Keyed, KeyLine, LinkButton, RecordHeader, Segmented, Stat, STAT_STRIP } from "@/components/ui";
+import { FilterSheet, type SheetItem } from "@/components/ui/phone";
 import { MoneyBackActions, PagedLedger, SettleForm, ShareStatement } from "@/components/contacts/LedgerPanel";
 import { contactStatementPage, contactStatementRows } from "@/lib/services/list-actions";
 import { WalletCard } from "@/components/contacts/WalletCard";
@@ -100,6 +101,13 @@ export default async function ContactDetail({ params, searchParams }: { params: 
   const canEdit = can(session, side === "supplier" ? "contact.supplier.update" : "contact.customer.update");
   const canNewSale = side === "customer" && can(session, "pos.access") && !c.isDefault, canNewPurchase = side === "supplier" && can(session, "purchase.create");
   const canSettle = canPayDues(session, side === "supplier" ? "out" : "in") && !c.isDefault, canRemind = side === "customer" && can(session, "contact.send_reminder") && !c.isDefault && closing > 0.005; // the button only shows while something is due
+  // phones: the statement's choices as one filter bar (docs/24 §4)
+  const phoneFilters: SheetItem[] = [
+    { k: "links", label: "Show", value: view, options: [{ value: "summary", label: "Bill wise", href: link({ view: "summary" }) }, { value: "items", label: "Item wise", href: link({ view: "items" }) }] },
+    { k: "links", label: "Period", value: lastMonth ? "month" : all ? "all" : "custom", options: [{ value: "month", label: "Last month", href: link({ from: "", to: "", p: "" }) }, { value: "all", label: "All time", href: link({ from: "", to: "", p: "all" }) }] },
+    { k: "field", label: "From", node: <Input type="date" name="from" defaultValue={from} aria-label="From" /> },
+    { k: "field", label: "To", node: <Input type="date" name="to" defaultValue={to} aria-label="To" /> },
+  ];
   return (
     <div>
       <AutoOpen when={str(sp, "pay") === "1"} selector="[data-settle-open]" />
@@ -134,8 +142,8 @@ export default async function ContactDetail({ params, searchParams }: { params: 
         ) : <Stat label="Avg. days to pay" value={ins.avgDaysToPay != null ? `${ins.avgDaysToPay}` : "—"} hint={c.payTermNumber ? `terms: ${c.payTermNumber} ${c.payTermUnit}` : "no pay terms set"} tone={ins.avgDaysToPay != null && ins.avgDaysToPay > overdueDays(c.payTermNumber, c.payTermUnit) ? "amber" : "neutral"} />}
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-[1fr_320px]">
-        <div className="flex flex-col gap-3">
+      <div className="grid gap-3 max-lg:grid-cols-[minmax(0,1fr)] lg:grid-cols-[1fr_320px]">
+        <div className="flex min-w-0 flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <Segmented value={tab} href={(v) => link({ tab: v })} options={tabs} />
             {c.kind === "both" && <Segmented value={side} href={(v) => link({ as: v, tab: "statement" })} options={[{ value: "customer", label: "As customer" }, { value: "supplier", label: "As supplier" }]} />}
@@ -144,8 +152,9 @@ export default async function ContactDetail({ params, searchParams }: { params: 
                 loadRows={ledger.rows.length < ledger.total ? contactStatementRows.bind(null, c.id, side, { from, to, items: view === "items" }) : undefined} />
             </>}
           </div>
-          {tab === "statement" && ledger && (
-            <div className="flex flex-wrap items-center gap-2 print:hidden">
+          {tab === "statement" && ledger && (<>
+            <div className="print:hidden sm:hidden"><FilterSheet items={phoneFilters} bar={`${lastMonth ? "Last month" : all ? "All time" : [from ? fmtDate(from) : "Start", to ? fmtDate(to) : "today"].join(" – ")} · ${view === "items" ? "Item wise" : "Bill wise"}`} /></div>
+            <div className="flex flex-wrap items-center gap-2 max-sm:hidden print:hidden">
               <Segmented value={view} href={(v) => link({ view: v })} options={[{ value: "summary", label: "Bill wise" }, { value: "items", label: "Item wise" }]} />
               <form key={`${from}|${to}`} className="ml-auto flex flex-wrap items-center gap-1.5">
                 <input type="hidden" name="as" value={side} /><input type="hidden" name="tab" value="statement" />{view === "items" && <input type="hidden" name="view" value="items" />}
@@ -153,7 +162,7 @@ export default async function ContactDetail({ params, searchParams }: { params: 
               </form>
               <Segmented value={lastMonth ? "month" : all ? "all" : "custom"} href={(v) => link({ from: "", to: "", p: v === "all" ? "all" : "" })} options={[{ value: "month", label: "Last month" }, { value: "all", label: "All time" }]} />
             </div>
-          )}
+          </>)}
 
           {tab === "statement" && (ledger ? <>
             {(from || to) && <p className="text-[12px] text-ink-soft">{lastMonth ? "Showing the last month. " : ""}Everything before {from ? fmtDate(from) : "the start"} is folded into the opening balance{to ? "" : "; the closing balance is the full balance"}.</p>}

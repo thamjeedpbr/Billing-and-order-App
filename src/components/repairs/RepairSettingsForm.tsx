@@ -6,6 +6,7 @@ import { REPAIR_DEFAULTS, REPAIR_STATUS_LABEL, REPAIR_MESSAGE_EVENTS, REPAIR_MES
 import { Alert, Button, Checkbox, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
 import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
 import { toast } from "@/components/ui/toast";
+import { ItemTypesEditor } from "./ItemTypesEditor";
 
 /** One chip / question per line — simple to edit, reorder and paste. */
 const lines = (v: string) => v.split("\n").map((x) => x.trim()).filter(Boolean);
@@ -37,7 +38,7 @@ export function RepairSettingsForm({ initial, sym }: { initial: RepairSettings; 
             <Field label="Labour"><Select value={v.warrantyLabour} onChange={(e) => setV({ ...v, warrantyLabour: e.target.value as RepairSettings["warrantyLabour"] })}><option value="free">Free (0)</option><option value="normal">Normal price</option></Select></Field>
             <Field label="Parts"><Select value={v.warrantyParts} onChange={(e) => setV({ ...v, warrantyParts: e.target.value as RepairSettings["warrantyParts"] })}><option value="cost">At cost</option><option value="free">Free (0)</option><option value="normal">Normal price</option></Select></Field>
           </SideSection>
-          <SideSection title="Phone warranty claims" hint="A phone we sold, still under its product warranty">
+          <SideSection title="Product warranty claims" hint="An item we sold, still under its product warranty">
             <Field label="Labour"><Select value={v.productWarrantyLabour} onChange={(e) => setV({ ...v, productWarrantyLabour: e.target.value as RepairSettings["productWarrantyLabour"] })}><option value="free">Free (0)</option><option value="normal">Normal price</option></Select></Field>
             <Field label="Parts"><Select value={v.productWarrantyParts} onChange={(e) => setV({ ...v, productWarrantyParts: e.target.value as RepairSettings["productWarrantyParts"] })}><option value="cost">At cost</option><option value="free">Free (0)</option><option value="normal">Normal price</option></Select></Field>
           </SideSection>
@@ -64,7 +65,7 @@ export function RepairSettingsForm({ initial, sym }: { initial: RepairSettings; 
           <SideSection title="Signature">
             <Checkbox label="Customer must sign at delivery" checked={v.signatureAtDelivery} onChange={(e) => setV({ ...v, signatureAtDelivery: e.target.checked })} />
           </SideSection>
-          <SideSection title="Device sticker">
+          <SideSection title="Item sticker">
             <Field label="Label size (mm)"><Select value={v.stickerSize} onChange={(e) => setV({ ...v, stickerSize: e.target.value })}>{STICKER_SIZES.map((z) => <option key={z} value={z}>{z.replace("x", " × ")}</option>)}</Select></Field>
           </SideSection>
           <SideSection title="Defaults"><Button type="button" variant="ghost" onClick={reset}>Put back the default lists</Button></SideSection>
@@ -73,6 +74,8 @@ export function RepairSettingsForm({ initial, sym }: { initial: RepairSettings; 
           {err && <Alert>{err}</Alert>}
           <div className="grid grid-cols-5 gap-2"><LinkButton href="/repairs" variant="secondary" hotkey="Esc" data-hotkey="cancel" className="col-span-2">Back</LinkButton><Button type="submit" disabled={pending} hotkey="Ctrl+S" className="col-span-3">{pending ? "Saving…" : "Save"}</Button></div>
         </div>}>
+        <ItemTypesEditor types={v.itemTypes} onChange={(itemTypes) => setV({ ...v, itemTypes })} />
+        <p className="mb-2 text-[12.5px] text-ink-soft">The main lists below are for phones and any kind of item without its own list.</p>
         <div className="grid gap-3 md:grid-cols-2">
           <Field label="Problem chips (one per line)"><Textarea rows={9} value={v.problems} onChange={(e) => setV({ ...v, problems: e.target.value })} /></Field>
           <Field label="Accessory chips (one per line)"><Textarea rows={9} value={v.accessories} onChange={(e) => setV({ ...v, accessories: e.target.value })} /></Field>

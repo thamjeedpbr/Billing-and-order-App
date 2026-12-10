@@ -6,6 +6,8 @@ import { CancelPurchaseDialog } from "@/components/purchases/CancelPurchaseDialo
 import type { PaymentAccountOption, PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
 import { Badge, Button, LinkButton } from "@/components/ui";
 import { Icon } from "@/components/shell/icons";
+import { PhoneCard } from "@/components/ui/PhoneCard";
+import type { RowAction } from "@/components/ui/RowActions";
 import { MoreMenu, type MenuItem } from "@/components/ui/RowMenu";
 import { InfiniteTable, type Col, type Page } from "@/components/ui/InfiniteTable";
 import { fmt } from "@/components/documents/money";
@@ -75,8 +77,23 @@ export function PurchaseTable({ initial, loadMore, sort, sortLink, sym, can, pay
       );
     } },
   ];
+  const card = (r: Row) => {
+    const ordered = r.status === "ordered", open = ordered || r.status === "partially_received", received = r.status === "received" || r.status === "partially_received";
+    const owed = r.status === "cancelled" ? 0 : dueOf(r), st = STOCK[r.status] ?? { label: r.status, tone: "neutral" as const };
+    const acts: RowAction[] = [
+      { kind: "link", icon: "eye", title: "View", href: `/purchases/${r.id}` },
+      ...(open && can.receive ? [{ kind: "link", icon: "check", title: "Receive stock", short: "Receive", href: `/purchases/${r.id}/receive` } as const] : []),
+      ...(owed > 0.005 && can.pay && payment ? [{ kind: "button", icon: "coins", title: "Pay", tone: "green", onClick: () => setPayRow(r) } as const] : []),
+      ...(ordered && can.edit ? [{ kind: "link", icon: "pencil", title: "Edit", href: `/purchases/${r.id}/edit` } as const] : []),
+      ...(received && r.returnable && can.ret ? [{ kind: "link", icon: "returns", title: "Return to supplier", short: "Return", href: `/purchases/${r.id}/return` } as const] : []),
+      ...(ordered && can.cancel ? [{ kind: "button", icon: "ban", title: "Cancel purchase", short: "Cancel", tone: "red", onClick: () => setCancelRow(r) } as const] : []),
+    ];
+    return <PhoneCard name={r.supplier ?? "No supplier"} no={<>{r.docNo ?? `#${r.id}`} · {fmtDate(r.docDate, tz)}</>} amount={fmt(r.grandTotal, sym)} struck={r.status === "cancelled"}
+      due={owed > 0.005 ? `Due ${fmt(owed, sym)}` : undefined} lines={[r.expectedAt && open ? `Expected ${fmtDate(r.expectedAt, tz)}` : null]}
+      pills={<>{r.status !== "cancelled" && <Badge tone={st.tone}>{st.label}</Badge>}<PaymentStatus r={r} sym={sym} short /></>} acts={acts} />;
+  };
   return (<>
-    <InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} rowHref={(r) => `/purchases/${r.id}`} sort={sort} sortLink={sortLink} empty={empty}
+    <InfiniteTable mobileCard={card} columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} rowHref={(r) => `/purchases/${r.id}`} sort={sort} sortLink={sortLink} empty={empty}
       keys={{ hints: [...(can.receive ? [["R", "receive stock"] as [string, string]] : []), ...(can.pay && payment ? [["P", "pay"] as [string, string]] : [])] }} />
     {/* outside the table: a click inside a row opens the purchase */}
     {payRow && payment && (

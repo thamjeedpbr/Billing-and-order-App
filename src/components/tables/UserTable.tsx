@@ -31,9 +31,9 @@ export function UserTable({ initial, loadMore, sort, sortLink, selfId, canUpdate
               {!r.allowLogin && <Badge tone="neutral">no sign-in</Badge>}
             </div>
             <div className="truncate text-[11.5px] text-ink-soft">
-              {r.allowLogin && <span className="font-mono">@{r.username} · </span>}
+              {r.allowLogin && <span className="font-mono">@{r.username}{(phone || r.email) && " · "}</span>}
               {phone && <><a href={`tel:${phone}`} className="tabular-nums hover:text-brand">{phone}</a></>}
-              {r.email && <> · {r.email}</>}
+              {r.email && <>{phone && " · "}{r.email}</>}
             </div>
           </div>
         </div>);

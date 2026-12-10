@@ -90,16 +90,18 @@ export function ReportSheet({ result, sym, sort, sortHref, panelHref }: { result
         </div>
       )}
       {note && (
-        <p className="flex items-start gap-2 border-b border-line-soft bg-zebra px-3.5 py-2 text-[12.5px] text-ink-soft">
+<>
+        <details className="border-b border-line-soft bg-zebra px-3.5 py-2 text-[13px] text-ink-soft sm:hidden"><summary className="cursor-pointer font-medium text-ink">How this is counted{result.truncated ? " · first rows only" : ""}</summary><p className="mt-1.5 leading-relaxed">{note}</p></details>
+        <p className="flex items-start gap-2 border-b border-line-soft bg-zebra px-3.5 py-2 text-[12.5px] text-ink-soft max-sm:hidden">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="mt-0.5 h-3.5 w-3.5 shrink-0"><circle cx="12" cy="12" r="9" /><path strokeLinecap="round" d="M12 11v5M12 8h.01" /></svg>{note}
-        </p>
+        </p></>
       )}
       <div className="overflow-auto">
         <ReportTable result={result} sym={sym} sort={sort} sortHref={sortHref} panelHref={panelHref} />
       </div>
       <div className="flex justify-between gap-3 border-t border-line-soft px-3.5 py-1.5 text-[12px] text-ink-soft">
         <span className="max-lg:hidden">Press <span className="kbd">?</span> for every key on this page</span>
-        <span className="sm:hidden">{result.columns.length > 3 ? "Swipe the table sideways — the first column stays put" : ""}</span>
+        <span className="sm:hidden"></span>
         <span className="ml-auto">{shownOf || result.rows.length} row{!shownOf && result.rows.length === 1 ? "" : "s"}</span>
       </div>
     </div>
@@ -111,7 +113,7 @@ export function KpiRow({ kpis, sym }: { kpis: ReportResult["kpis"]; sym: string 
   if (!kpis?.length) return null;
   const tone = { neutral: "text-ink", green: "text-accent", amber: "text-accent-2", red: "text-red-700", blue: "text-brand-2" };
   return (
-    <div className={`mb-3 grid gap-2 ${STAT_STRIP}`} style={{ gridTemplateColumns: `repeat(auto-fit, minmax(150px, 1fr))` }}>
+    <div className={`report-strip mb-3 grid gap-2 ${STAT_STRIP}`} style={{ gridTemplateColumns: `repeat(auto-fit, minmax(150px, 1fr))` }}>
       {kpis.map((k) => (
         <div key={k.label} className="rounded-[10px] border border-line bg-white px-3 py-2">
           <div className="truncate text-[12px] font-medium text-ink-soft" title={k.label}>{k.label}</div>

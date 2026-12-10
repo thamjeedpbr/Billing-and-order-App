@@ -58,8 +58,14 @@ export async function youtubeCreds(biz: Pick<Biz, "settings">, v: VideoSettings 
   return { client: { clientId: p["youtube.client_id"], clientSecret: p["youtube.client_secret"] }, refreshToken: p["youtube.refresh_token"], channelId: p["youtube.channel_id"], channel: "platform" };
 }
 
+/** Videos sent in the last 24 hours against the day's limit. */
+export async function sentToday(db: Tx, bid: number, provider: "youtube" | "storage") {
+  const [r] = await db.execute<{ n: number }>(sql`select count(*)::int as n from video_evidence where business_id = ${bid} and provider = ${provider} and status <> 'failed' and recorded_at > now() - interval '24 hours'`);
+  return Number(r?.n ?? 0);
+}
+
 /** Longest video and uploads a day (the platform's limits apply to its channel; a shop's own channel only its own maximum). */
-async function limits(v: VideoSettings, channel: "own" | "platform" | "storage") {
+export async function limits(v: VideoSettings, channel: "own" | "platform" | "storage") {
   const p = await platformSettings(["video.max_minutes", "video.uploads_per_day"]);
   const platformMax = Math.max(1, Number(p["video.max_minutes"]) || 5);
   return { maxMinutes: channel === "platform" ? Math.min(v.maxMinutes, platformMax) : v.maxMinutes, perDay: channel === "platform" ? Math.max(1, Number(p["video.uploads_per_day"]) || 20) : 200 };
@@ -78,6 +84,8 @@ export const startSchema = z.object({
   entity: z.enum(VIDEO_ENTITIES), entityId: z.coerce.number().int().positive(),
   stage: z.string().regex(/^[a-z_]{1,20}$/), size: z.coerce.number().int().positive(), contentType: z.string().regex(/^video\/[a-z0-9.+-]+(;.*)?$/i, "Not a video"),
   durationSec: z.coerce.number().int().min(0).max(4 * 3600).nullable().default(null), showCustomer: z.boolean().optional(), note: z.string().trim().max(300).default(""),
+  /** the row of an earlier try of the same recording: used again instead of a second one */
+  retryOf: z.coerce.number().int().positive().nullable().default(null),
 });
 
 /** Make the video row and, for YouTube, the upload session the browser sends the file to. */
@@ -93,18 +101,22 @@ export async function startUpload(tx: Tx, session: Session, input: z.infer<typeo
   const lim = await limits(v, creds?.channel ?? "storage");
   if (input.durationSec != null && input.durationSec > lim.maxMinutes * 60 + 5) throw new AppError(`A video can be at most ${lim.maxMinutes} minutes`);
   if (provider === "storage" && input.size > v.storageMaxMb * 1024 * 1024) throw new AppError(`The video is larger than ${v.storageMaxMb} MB — record a shorter one`);
-  const [today] = await tx.execute<{ n: number }>(sql`select count(*)::int as n from video_evidence where business_id = ${biz.id} and provider = ${provider} and status <> 'failed' and recorded_at > now() - interval '24 hours'`);
-  if (Number(today?.n ?? 0) >= lim.perDay) throw new AppError(`The limit of ${lim.perDay} videos a day is reached — try again tomorrow`);
+  if (await sentToday(tx, biz.id, provider) >= lim.perDay) throw new AppError(`The limit of ${lim.perDay} videos a day is reached — try again tomorrow`);
   const subject = await recordTitle(tx, biz.id, input.entity, input.entityId);
   const title = `${subject} — ${stageLabel(input.entity, input.stage)}`;
-  const [row] = await tx.insert(s.videoEvidence).values({
+  const old = input.retryOf ? await mine(tx, session, input.retryOf).catch(() => null) : null;
+  // the first try did arrive, only its answer was lost
+  if (old?.status === "ready") return { id: old.id, provider: old.provider, uploadUrl: null, already: true };
+  const again = old && old.entity === input.entity && old.entityId === input.entityId ? old : null;
+  const [row] = again ? await tx.update(s.videoEvidence).set({ provider, channel: creds?.channel ?? null, contentType: input.contentType.split(";")[0]!, sizeBytes: input.size, status: "uploading", error: null, updatedAt: new Date() })
+    .where(eq(s.videoEvidence.id, again.id)).returning({ id: s.videoEvidence.id }) : await tx.insert(s.videoEvidence).values({
     businessId: biz.id, entity: input.entity, entityId: input.entityId, stage: input.stage, title, provider, channel: creds?.channel ?? null,
     contentType: input.contentType.split(";")[0]!, sizeBytes: input.size, durationSec: input.durationSec, showCustomer: input.showCustomer ?? v.showCustomerDefault, recordedBy: session.user.id,
   }).returning({ id: s.videoEvidence.id });
-  if (!creds) return { id: row!.id, provider: "storage" as const, uploadUrl: null };
+  if (!creds) return { id: row!.id, provider: "storage" as const, uploadUrl: null, already: false };
   const token = await accessToken(creds.client, creds.refreshToken);
   const uploadUrl = await startResumable(token, { title: `${biz.name} · ${title}`, description: `Video evidence recorded by ${biz.name}${input.note ? ` — ${input.note}` : ""}.`, size: input.size, contentType: input.contentType.split(";")[0]!, origin });
-  return { id: row!.id, provider: "youtube" as const, uploadUrl };
+  return { id: row!.id, provider: "youtube" as const, uploadUrl, already: false };
 }
 
 async function mine(tx: Tx, session: Session, id: number) {
@@ -118,11 +130,12 @@ async function mine(tx: Tx, session: Session, id: number) {
 /** After the browser's PUT: YouTube's id, checked on the channel we uploaded to. */
 export async function finishUpload(tx: Tx, session: Session, input: { id: number; youtubeId: string | null; error?: string | null }) {
   const r = await mine(tx, session, input.id);
-  if (r.provider !== "youtube" || r.status !== "uploading") return { status: r.status };
+  if (r.status !== "uploading" && r.status !== "failed") return { status: r.status };
   if (!input.youtubeId) {
     await tx.update(s.videoEvidence).set({ status: "failed", error: (input.error ?? "Upload did not finish").slice(0, 300), updatedAt: new Date() }).where(eq(s.videoEvidence.id, r.id));
     return { status: "failed" as const };
   }
+  if (r.provider !== "youtube") return { status: r.status };
   const creds = await youtubeCreds(session.business!);
   if (!creds) throw new AppError("YouTube is not connected any more");
   const token = await accessToken(creds.client, creds.refreshToken);
@@ -136,7 +149,7 @@ export async function finishUpload(tx: Tx, session: Session, input: { id: number
 /** The file-store fallback: the file comes through the server (size-capped). */
 export async function storeUpload(tx: Tx, session: Session, id: number, file: File) {
   const r = await mine(tx, session, id);
-  if (r.provider !== "storage" || r.status !== "uploading") throw new AppError("This video is already saved");
+  if (r.provider !== "storage" || r.status === "ready") throw new AppError("This video is already saved");
   const v = videoSettings(session.business!.settings as Record<string, unknown>);
   if (!file.size || file.size > v.storageMaxMb * 1024 * 1024) throw new AppError(`The video is larger than ${v.storageMaxMb} MB`);
   if (!/^video\//.test(file.type)) throw new AppError("Not a video");
@@ -148,7 +161,7 @@ export async function storeUpload(tx: Tx, session: Session, id: number, file: Fi
   return { status: "ready" as const };
 }
 
-export type VideoView = { id: number; stage: string; stageLabel: string; title: string; provider: "youtube" | "storage"; youtubeId: string | null; url: string | null; status: string; showCustomer: boolean; durationSec: number | null; recordedAt: string; by: string | null; error: string | null };
+export type VideoView = { id: number; stage: string; stageLabel: string; title: string; /** a name staff gave it, else "" */ name: string; provider: "youtube" | "storage"; youtubeId: string | null; url: string | null; status: string; showCustomer: boolean; durationSec: number | null; recordedAt: string; by: string | null; error: string | null };
 
 export async function listVideos(db: Tx, session: Session, entity: VideoEntity, entityId: number): Promise<VideoView[]> {
   assertRecordAccess(session, entity);
@@ -157,10 +170,11 @@ export async function listVideos(db: Tx, session: Session, entity: VideoEntity, 
   return Promise.all(rows.map((r) => view(r)));
 }
 
+const nameOf = (title: string, stage: string) => { const n = title.split(" — ").slice(1).join(" — "); return n === stage ? "" : n; };
 async function view(r: Record<string, unknown>): Promise<VideoView> {
   const entity = r.entity as VideoEntity;
   return {
-    id: Number(r.id), stage: String(r.stage), stageLabel: stageLabel(entity, String(r.stage)), title: String(r.title), provider: r.provider as "youtube" | "storage",
+    id: Number(r.id), stage: String(r.stage), stageLabel: stageLabel(entity, String(r.stage)), title: String(r.title), name: nameOf(String(r.title), stageLabel(entity, String(r.stage))), provider: r.provider as "youtube" | "storage",
     youtubeId: (r.youtube_id as string | null) ?? null, url: r.storage_key ? await signedUrl("attachments", String(r.storage_key)).catch(() => null) : null,
     status: String(r.status), showCustomer: !!r.show_customer, durationSec: r.duration_sec == null ? null : Number(r.duration_sec),
     recordedAt: new Date(String(r.recorded_at)).toISOString(), by: (r.by_name as string | null) ?? null, error: (r.error as string | null) ?? null,
@@ -180,6 +194,15 @@ export async function setShowCustomer(tx: Tx, session: Session, id: number, show
   const r = await mine(tx, session, id);
   await tx.update(s.videoEvidence).set({ showCustomer: show, updatedAt: new Date() }).where(eq(s.videoEvidence.id, r.id));
   return { show };
+}
+
+/** The name staff and the customer see beside the stage ("Scratch on the back"); the title on YouTube stays. */
+export async function renameVideo(tx: Tx, session: Session, id: number, name: string) {
+  const r = await mine(tx, session, id);
+  const base = r.title.split(" — ")[0]!;
+  const n = name.trim().replace(/ — /g, " - ").slice(0, 80);
+  await tx.update(s.videoEvidence).set({ title: `${base} — ${n || stageLabel(r.entity, r.stage)}`, updatedAt: new Date() }).where(eq(s.videoEvidence.id, r.id));
+  return { id: r.id };
 }
 
 /** Delete: off YouTube / out of the file store, the row kept as "deleted" (the record's history still says a video was made). */

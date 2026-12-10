@@ -187,3 +187,7 @@ Prices: the purchase price inc tax, the selling price exc tax and the profit % a
 | Track stock must be yes or no | yes / no |
 | Pick the location for opening stock | Choose *Opening stock at* |
 | Opening qty on a product that does not track stock | Clear the qty or set track stock to yes |
+
+## Phone and list additions (2026-12-10)
+- List: **Low stock / Out of stock** filter (`?stock=low|out`), camera scan beside the search (`shared/ScanSearch.tsx`), search also finds a size's own code.
+- Product page: **Adjust stock**, lowest and highest price sold, latest 10 bills.

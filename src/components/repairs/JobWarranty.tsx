@@ -146,15 +146,17 @@ export function WarrantyBox({ v, terms, canEdit, canPrint }: { v: RepairJobView;
 }
 
 /** Change status: a note, photos, and at Ready the real time (repair.backdate) and whether the fault is fixed. Enter confirms. */
-export function StatusModal({ v, to, label, canBackdate, canPhoto, onClose, onDone }: { v: RepairJobView | { job: { id: number; jobNo: string } }; to: string; label: string; canBackdate: boolean; canPhoto: boolean; onClose: () => void; onDone?: () => void }) {
+export function StatusModal({ v, to, label, canBackdate, canPhoto, canSay = false, canPrint = false, onClose, onDone }: { v: RepairJobView | { job: { id: number; jobNo: string } }; to: string; label: string; canBackdate: boolean; canPhoto: boolean; onClose: () => void; /** offer "Save & WhatsApp" */ canSay?: boolean; /** offer "Save & print card" */ canPrint?: boolean; onDone?: (then?: "whatsapp" | "card") => void }) {
   const { job } = v; const router = useRouter(); const [pending, start] = useTransition(); const [err, setErr] = useState<string | null>(null);
   const [note, setNote] = useState(""); const [at, setAt] = useState(""); const [resolved, setResolved] = useState(true);
   const ready = to === "ready";
-  const save = () => start(async () => {
+  const save = (then?: "whatsapp" | "card") => start(async () => {
     setErr(null);
     const r = await changeStatusAction({ jobId: job.id, to: to as never, note: note.trim() || null, at: ready && at ? at : null, ...(ready ? { resolved } : {}) });
     if (!r.ok) { setErr(r.error.message); return; }
-    toast(`Now: ${label}`); onClose(); onDone?.(); router.refresh();
+    toast(`Now: ${label}`);
+    if (then === "card") window.open(`/repairs/${job.id}/card`, "_blank", "noopener");
+    onClose(); onDone?.(then); router.refresh();
   });
   return (
     <Modal title={`${job.jobNo} → ${label}`} onClose={onClose}>
@@ -164,7 +166,12 @@ export function StatusModal({ v, to, label, canBackdate, canPhoto, onClose, onDo
         {ready && canBackdate && <Field label="Ready earlier?" hint="Leave empty for now"><Input type="datetime-local" value={at} max={new Date().toISOString().slice(0, 16)} onChange={(e) => setAt(e.target.value)} /></Field>}
         {canPhoto && <Attachments entity="repair_job" entityId={job.id} initial={[]} kinds={ready ? ["after", "photo"] : ["photo", "before", "after"]} title="Add photos" compact />}
         {err && <Alert>{err}</Alert>}
-        <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={onClose}>Back</Button><Button type="submit" disabled={pending} autoFocus>{pending ? "Saving…" : label}</Button></div>
+        <div className="flex flex-wrap justify-end gap-2 max-sm:grid max-sm:grid-cols-2">
+          <Button type="button" variant="secondary" onClick={onClose}>Back</Button>
+          {canPrint && <Button type="button" variant="secondary" disabled={pending} onClick={() => save("card")}>Save &amp; print card</Button>}
+          {canSay && <Button type="button" variant="secondary" disabled={pending} onClick={() => save("whatsapp")}>Save &amp; WhatsApp</Button>}
+          <Button type="submit" disabled={pending} autoFocus>{pending ? "Saving…" : label}</Button>
+        </div>
       </form>
     </Modal>
   );

@@ -3,28 +3,37 @@ import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { deleteJobAction, jobMovesAction, takeAdvanceAction } from "@/app/(app)/repairs/actions";
 import { MoreMenu, type MenuItem } from "@/components/ui/RowMenu";
-import { Alert, Button, Field, Input, Select } from "@/components/ui";
+import { Alert, Badge, Button, Field, Input, Select } from "@/components/ui";
+import { PhoneCard } from "@/components/ui/PhoneCard";
+import type { RowAction } from "@/components/ui/RowActions";
+import { SalePaySheet } from "@/components/sales/SaleActions";
+import { RepairStatusPill } from "./status";
 import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
 import { CollectPaymentModal, type PaymentAccountOption, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
 import { StatusModal } from "./JobWarranty";
 
-type Row = { id: number; jobNo: string; status: string; customer: string; isInternal: boolean; open: boolean; deletable: boolean };
-export type RowMenuPerms = { advance: boolean; changeStatus: boolean; print: boolean; update: boolean; delete: boolean; backdate: boolean; photo: boolean };
+type Row = { id: number; jobNo: string; status: string; customer: string; isInternal: boolean; open: boolean; deletable: boolean; contactId: number; mobile: string;
+  /** what the customer still owes on the delivered job's bill */ bill: { id: number; no: string | null; due: number } | null };
+export type RowMenuPerms = { advance: boolean; changeStatus: boolean; print: boolean; update: boolean; delete: boolean; backdate: boolean; photo: boolean; /** money on a delivered job's bill (sale.add_payment) */ collect: boolean; deliver: boolean; share: boolean };
+type Props = { r: Row; perms: RowMenuPerms; labels: Record<string, string>; sym: string; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[] };
 
-/** The repairs list row menu: Open, Take advance, Change status, Job card, Edit, Delete — each only with its permission. */
-export function RepairRowMenu({ r, perms, labels, sym, methods, accounts }: { r: Row; perms: RowMenuPerms; labels: Record<string, string>; sym: string; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[] }) {
+/** A job's row actions, most used first, and the dialogs they open — each only with its permission. */
+function useRepairActions({ r, perms, labels, sym, methods, accounts }: Props) {
   const router = useRouter(); const [pending, start] = useTransition();
-  const [modal, setModal] = useState<null | "advance" | "status" | "delete">(null);
-  const items: MenuItem[] = [{ label: "Open", icon: "eye", href: `/repairs/${r.id}` }];
-  if (r.open && !r.isInternal && perms.advance) items.push({ label: "Take advance", icon: "cash", onClick: () => setModal("advance") });
-  if (r.open && perms.changeStatus) items.push({ label: "Change status", icon: "adjust", onClick: () => setModal("status") });
-  if (perms.print) items.push({ label: "Job card", icon: "print", onClick: () => window.open(`/repairs/${r.id}/card`, "_blank", "noopener") });
-  if (!r.open && !r.isInternal && perms.print && r.status === "delivered") items.push({ label: "Delivery receipt", icon: "receipt", onClick: () => window.open(`/repairs/${r.id}/receipt`, "_blank", "noopener") });
-  if (r.open && perms.update) items.push({ label: "Edit", icon: "pencil", href: `/repairs/${r.id}/edit` });
-  if (r.deletable && perms.delete) items.push({ label: "Delete", icon: "trash", danger: true, onClick: () => setModal("delete") });
-  return (<>
-    <MoreMenu items={items} />
+  const [modal, setModal] = useState<null | "advance" | "pay" | "status" | "delete">(null);
+  const open = (path: string) => window.open(`/repairs/${r.id}/${path}`, "_blank", "noopener");
+  const items: RowAction[] = [{ kind: "link", icon: "eye", title: "Open", short: "View", href: `/repairs/${r.id}` }];
+  if (r.bill && r.bill.due > 0.005 && perms.collect) items.push({ kind: "button", icon: "coins", title: "Take payment", short: "Pay", tone: "green", onClick: () => setModal("pay") });
+  else if (r.open && !r.isInternal && perms.advance) items.push({ kind: "button", icon: "coins", title: "Take advance", short: "Pay", tone: "green", onClick: () => setModal("advance") });
+  if (r.open && perms.changeStatus) items.push({ kind: "button", icon: "adjust", title: "Change status", short: "Status", onClick: () => setModal("status") });
+  if (r.open && perms.update) items.push({ kind: "link", icon: "pencil", title: "Edit", href: `/repairs/${r.id}/edit` });
+  if (r.open && perms.deliver && !r.isInternal && r.status !== "waiting_approval") items.push({ kind: "link", icon: "check", title: "Deliver", href: `/repairs/${r.id}?do=deliver` });
+  if (perms.share && !r.isInternal && r.mobile) items.push({ kind: "link", icon: "whatsapp", title: "WhatsApp", href: `/repairs/${r.id}?do=whatsapp` });
+  if (perms.print) items.push({ kind: "button", icon: "print", title: "Job card", onClick: () => open("card") }, { kind: "button", icon: "tag", title: "Sticker", onClick: () => open("sticker") });
+  if (!r.open && !r.isInternal && perms.print && r.status === "delivered") items.push({ kind: "button", icon: "receipt", title: "Delivery receipt", short: "Receipt", onClick: () => open("receipt") });
+  if (r.deletable && perms.delete) items.push({ kind: "button", icon: "trash", title: "Delete", tone: "red", onClick: () => setModal("delete") });
+  const modals = (<>
     {modal === "advance" && <CollectPaymentModal title={`Advance — ${r.jobNo}`} subtitle={r.customer} total="0.00" openAmount="Advance" sym={sym} methods={methods} accounts={accounts} canCredit={false} allowPartial allowAdvance busy={pending} confirmLabel="Take advance"
       onClose={() => setModal(null)}
       onConfirm={(pays) => start(async () => {
@@ -32,14 +41,35 @@ export function RepairRowMenu({ r, perms, labels, sym, methods, accounts }: { r:
         if (!res.ok) { toast(res.error.message, "error"); return; }
         toast("Advance taken"); setModal(null); router.refresh();
       })} />}
+    {modal === "pay" && r.bill && <SalePaySheet id={r.bill.id} docNo={r.bill.no} due={r.bill.due} methods={methods} accounts={accounts} sym={sym} customer={{ id: r.contactId, name: r.customer, mobile: r.mobile }} onClose={() => setModal(null)} onDone={() => { setModal(null); router.refresh(); }} />}
     {modal === "status" && <PickStatus r={r} labels={labels} perms={perms} onClose={() => setModal(null)} />}
     {modal === "delete" && <DeleteRow r={r} onClose={() => setModal(null)} />}
+  </>);
+  return { items, modals };
+}
+
+/** The repairs list row's "···" menu. */
+export function RepairRowMenu(p: Props) {
+  const { items, modals } = useRepairActions(p);
+  return <><MoreMenu items={items.flatMap((a): MenuItem[] => a.kind === "link" ? [{ label: a.title, icon: a.icon, href: a.href }] : a.kind === "button" ? [{ label: a.title, icon: a.icon, onClick: a.onClick, danger: a.tone === "red" }] : [])} />{modals}</>;
+}
+
+/** Phones: a job as a card (docs/24 §4) with View · Pay · Status · Edit · More on one line. */
+export function RepairCard({ r, ...p }: Omit<Props, "r"> & { r: Row & { device: string; imei: string | null; batchNo: string | null; problems: string; date: string; promised: string | null; overdue: boolean; technician: string | null; total: string | null; due: string | null; warranty: string | null; notResolved: boolean } }) {
+  const { items, modals } = useRepairActions({ r, ...p });
+  return (<>
+    <PhoneCard name={r.customer} no={<><span className="font-semibold text-accent">{r.jobNo}</span> · {r.date}</>} amount={r.total} due={r.due ? `Due ${r.due}` : undefined}
+      lines={[r.device, r.imei ? <span key="i" className="font-mono text-[13px]">{r.imei}</span> : null, r.promised ? <span key="p" className={r.overdue ? "font-semibold text-stop" : ""}>Promised {r.promised}</span> : null, r.technician ? `With ${r.technician}` : null]}
+      note={r.problems || undefined}
+      pills={<><RepairStatusPill status={r.status} labels={p.labels} />{r.batchNo && <Badge>batch {r.batchNo}</Badge>}{r.warranty && <Badge tone="blue">{r.warranty}</Badge>}{r.isInternal && <Badge>Refurbish</Badge>}{r.notResolved && <Badge tone="red">Not resolved</Badge>}</>}
+      acts={items} />
+    {modals}
   </>);
 }
 
 /** Change status from the list: where the job may go (same map as the job page), then the usual status dialog. */
 function PickStatus({ r, labels, perms, onClose }: { r: Row; labels: Record<string, string>; perms: RowMenuPerms; onClose: () => void }) {
-  const [next, setNext] = useState<string[] | null>(null); const [to, setTo] = useState(""); const [go, setGo] = useState(false); const [err, setErr] = useState<string | null>(null);
+  const router = useRouter(); const [next, setNext] = useState<string[] | null>(null); const [to, setTo] = useState(""); const [go, setGo] = useState(false); const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     void jobMovesAction({ jobId: r.id }).then((res) => {
@@ -49,7 +79,8 @@ function PickStatus({ r, labels, perms, onClose }: { r: Row; labels: Record<stri
     });
     return () => { live = false; };
   }, [r.id]);
-  if (go && to) return <StatusModal v={{ job: { id: r.id, jobNo: r.jobNo } }} to={to} label={labels[to] ?? to} canBackdate={perms.backdate} canPhoto={perms.photo} onClose={onClose} />;
+  if (go && to) return <StatusModal v={{ job: { id: r.id, jobNo: r.jobNo } }} to={to} label={labels[to] ?? to} canBackdate={perms.backdate} canPhoto={perms.photo} canPrint={perms.print} canSay={perms.share && !r.isInternal} onClose={onClose}
+    onDone={(then) => { if (then === "whatsapp") router.push(`/repairs/${r.id}?do=whatsapp`); }} />;
   return (
     <Modal title={`Change status — ${r.jobNo}`} onClose={onClose}>
       <form className="flex flex-col gap-3 text-[14px]" onSubmit={(e) => { e.preventDefault(); if (to) setGo(true); }}>
