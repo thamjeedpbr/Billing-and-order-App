@@ -1,6 +1,6 @@
 "use client";
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
-import { isDesktopApp, printPage } from "@/lib/desktop";
+import { desktop, isDesktopApp, printPage } from "@/lib/desktop";
 import { setPrintPreviewPref } from "@/lib/print/preview-pref";
 /**
  * `kind`: an 80 mm receipt or the A4 invoice — the desktop app sends each to its own printer.
@@ -69,10 +69,22 @@ export function WaitBar({ go }: { go: () => void }) {
 export function ReceiptAutoPrint({ kind = "receipt", autoClose = false, auto = true }: { kind?: "receipt" | "document"; autoClose?: boolean; /** false: only the Print again button */ auto?: boolean }) {
   const preview = useContext(InPreview);
   const { wait, choosable } = usePrintWait();
-  const go = () => void printPage(kind).then((r) => { if (autoClose && r.ok && isDesktopApp()) window.close(); });
+  const [error, setError] = useState<string | null>(null);
+  const print = (o?: { ask?: boolean }) => void printPage(kind, o).then((r) => {
+    setError(r.ok || /cancel/i.test(r.error ?? "") ? null : r.error ?? "The receipt did not print.");
+    if (autoClose && r.ok && isDesktopApp()) window.close();
+  });
+  const go = () => print();
   useAutoPrint(!preview && auto, go);
   if (preview || wait === "frame") return null;
   const sw = choosable && <PreviewSwitch className="mt-1.5" />;
-  if (wait === "window") return <><WaitBar go={go} />{sw}</>;
-  return <><div className="no-print mt-3 flex justify-center gap-2 text-[12px]"><button onClick={() => printPage(kind)} className="rounded border px-3 py-1">Print again</button><button onClick={() => window.close()} className="rounded border px-3 py-1">Close</button></div>{sw}</>;
+  // the desktop app printed to its chosen printer and that failed: say why, and offer the system dialog (newer apps)
+  const failed = error && (
+    <div role="alert" className="no-print mt-3 rounded border border-red-300 bg-red-50 p-2 text-center text-[12.5px] text-red-800">
+      <b>Not printed.</b> {error}
+      {!!desktop()?.printers && <button onClick={() => print({ ask: true })} className="mx-auto mt-1.5 block rounded border border-red-300 bg-white px-3 py-1">Print on another printer</button>}
+    </div>
+  );
+  if (wait === "window") return <>{failed}<WaitBar go={go} />{sw}</>;
+  return <>{failed}<div className="no-print mt-3 flex justify-center gap-2 text-[12px]"><button onClick={go} className="rounded border px-3 py-1">Print again</button><button onClick={() => window.close()} className="rounded border px-3 py-1">Close</button></div>{sw}</>;
 }

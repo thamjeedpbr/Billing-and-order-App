@@ -41,7 +41,8 @@ import { setDeviceUiMode, type PosUiMode } from "./ui-mode";
 import { resolvePrefs, setDevicePref, TEXT_ZOOM, type DevicePrefs } from "./device-prefs";
 import { I18nProvider, LANGS, translate } from "@/lib/i18n";
 import { playTick, setSoundPrefs } from "@/lib/pos-sounds";
-import { ReceiptPrintProvider, printReceipt, useCanAutoPrint } from "./receipt-print";
+import { CounterPrinterProvider, ReceiptPrintProvider, printReceipt, useCanAutoPrint } from "./receipt-print";
+import { CounterPrinterModal, NotPrintedAlert, useCounterPrinterLabel, type CounterPrinterProps } from "./CounterPrinter";
 import { D, saleHandOver, handOver, addDays, ymd } from "./types";
 import type { Catalog, Item, Parked, Pending, Stations, Customer, Pay, Done } from "./types";
 import { PhoneText } from "@/components/phone/PhoneText";
@@ -71,7 +72,10 @@ export function PosScreen({
   screens = [],
   agents = [],
   prefs = resolvePrefs(() => undefined, null, null, uiMode === "simple"),
+  counterPrinter,
 }: {
+  /** "Printer for this counter": the network printers to pick from and the one chosen on this device. */
+  counterPrinter: CounterPrinterProps;
   /** Language, text size, sounds, spoken total for this device (docs/22 §4.5). */
   prefs?: DevicePrefs;
   /** Classic (dense) or Simple (touch, docs/22) sell screen — Settings → Business, per-device override under More. */
@@ -241,9 +245,11 @@ export function PosScreen({
     setPayOpen(true);
   };
   /** The receipt prints by itself after a bill, unless this device has that switched off or cannot do it (Android app). */
-  const canAutoPrint = useCanAutoPrint();
+  const canAutoPrint = useCanAutoPrint(counterPrinter.chosen);
+  const [printerOpen, setPrinterOpen] = useState(false);
+  const printerLabel = useCounterPrinterLabel(counterPrinter.chosen);
   const printsReceipt = canAutoPrint && prefs.print;
-  const autoPrint = (id: number) => { if (printsReceipt && !practice && can.print !== false) printReceipt(id, tr("The receipt window did not open. Tap Print on the next screen."), prefs.preview, () => searchRef.current?.focus()); };
+  const autoPrint = (id: number) => { if (printsReceipt && !practice && can.print !== false) printReceipt(id, tr("The receipt window did not open. Tap Print on the next screen."), { preview: prefs.preview, printer: counterPrinter.chosen, onClose: () => searchRef.current?.focus() }); };
 
   const submitCart = async (
     status: "draft" | "final",
@@ -869,7 +875,7 @@ export function PosScreen({
     const onKey = async (e: KeyboardEvent) => {
       // A guard is itself a <dialog>, so the cart hotkeys stay off while one is open.
       // …and while a quick window (Receive / Make payment, Add expense) is open over the counter: its keys are its own
-      if (document.querySelector("dialog[open]") || document.querySelector("[data-hotkey-scope]")) return;
+      if (document.querySelector("dialog[open]") || document.querySelector("[data-hotkey-scope], [data-modal-top]")) return;
       // One sheet at a time: while any sheet is up (or a bill is posting) the cart hotkeys are off.
       const sheetOpen = payOpen || custOpen || settleOrder != null || settleParked != null || drawerOpen || done != null || creditFlow != null || variantSheet != null;
       if ((sheetOpen || busy) && ["F9", "F4", "F6", "Escape"].includes(e.key)) { if (e.key !== "Escape") e.preventDefault(); return; }
@@ -1104,12 +1110,17 @@ export function PosScreen({
   return (
     <I18nProvider lang={prefs.lang}>
     <ReceiptPrintProvider value={printsReceipt}>
+    <CounterPrinterProvider value={counterPrinter.chosen}>
+    <NotPrintedAlert />
+    {printerOpen && <CounterPrinterModal {...counterPrinter} onClose={() => setPrinterOpen(false)} />}
     <div className="-m-3 flex h-[calc(100%+1.5rem)] min-h-0 flex-col sm:-m-4 sm:h-[calc(100%+2rem)]" style={uiMode === "simple" && prefs.textSize !== "normal" ? { zoom: TEXT_ZOOM[prefs.textSize] } : undefined}>
       {billChoice.dialog}
       <KitchenPrintAlert channel={liveTopic} locationId={locationId} />
       {uiMode === "simple" ? (
         <SimplePos
               uiLocked={uiLocked}
+              printerLabel={printerLabel}
+              onPrinter={can.print !== false ? () => setPrinterOpen(true) : undefined}
           screens={screens}
           sym={sym}
           locationName={locationName}
@@ -1162,7 +1173,8 @@ export function PosScreen({
       {/* Top band: Home · search / scan · register, kept bills, orders */}
       <header className="flex shrink-0 items-center gap-2.5 bg-brand px-3 text-white max-sm:flex-wrap max-sm:gap-y-2 max-sm:py-2 sm:h-[52px] sm:gap-4 sm:px-5">
         <ScreensMenu screens={screens} locationName={locationName} print={prefs.print} onPrint={canAutoPrint ? (on) => { setDevicePref("print", on ? "1" : "0"); router.refresh(); } : undefined}
-          preview={prefs.preview} onPreview={(on) => { setDevicePref("preview", on ? "1" : "0"); router.refresh(); }} />
+          preview={prefs.preview} onPreview={(on) => { setDevicePref("preview", on ? "1" : "0"); router.refresh(); }}
+          printerLabel={printerLabel} onPrinter={can.print !== false ? () => setPrinterOpen(true) : undefined} />
         <div className="relative min-w-0 flex-1 sm:max-w-[520px]">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="pointer-events-none absolute left-3 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-white/75">
             <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M11 8v8M15 8v8" />
@@ -1599,6 +1611,7 @@ export function PosScreen({
       {/* last, so it opens above the payment window that sent the bill */}
       {zatcaFix && <ZatcaFixModal message={zatcaFix} contactId={customer?.id ?? null} onWalkIn={() => { setCustomer(null); setZatcaFix(null); }} onClose={() => setZatcaFix(null)} />}
     </div>
+    </CounterPrinterProvider>
     </ReceiptPrintProvider>
     </I18nProvider>
   );

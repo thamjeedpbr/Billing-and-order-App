@@ -1,0 +1,61 @@
+/**
+ * "Printer for this counter": where a bill's receipt goes on this device. Pure — the POS (components/pos) does the
+ * printing. The desktop app keeps its own choice (window.desktop.printers); a browser or tablet keeps the network
+ * printer's id in the `pos_printer` cookie, with the company it belongs to (ids repeat between companies).
+ */
+export type CounterPrinter = { id: number; name: string; paperWidthMm: number };
+
+export const printerCookie = (businessId: number, printerId: number | null) => (printerId ? `${businessId}-${printerId}` : "");
+/** The printer chosen on this device, if it is this company's and still set up. `gone`: chosen here, but no longer there. */
+export function chosenPrinter(cookie: string | undefined, businessId: number, printers: CounterPrinter[]): { printer: CounterPrinter | null; gone: boolean } {
+  const m = /^(\d+)-(\d+)$/.exec(cookie ?? "");
+  if (!m || Number(m[1]) !== businessId) return { printer: null, gone: false };
+  const printer = printers.find((p) => p.id === Number(m[2])) ?? null;
+  return { printer, gone: !printer };
+}
+
+/**
+ * - `desktop`: the app's own window, straight to the printer chosen in the app;
+ * - `network`: a picture to the network printer chosen on this device;
+ * - `dialog`: the browser's print dialog;
+ * - `none`: the Android app with no printer chosen (its one screen would leave the counter).
+ */
+export type ReceiptRoute = "desktop" | "network" | "dialog" | "none";
+export function receiptRoute(v: { desktopApp: boolean; androidApp: boolean; printer: CounterPrinter | null }): ReceiptRoute {
+  if (v.desktopApp) return "desktop";
+  if (v.printer) return "network";
+  return v.androidApp ? "none" : "dialog";
+}
+
+export type JobState = { status: string; error: string | null };
+/** `maybe`: the shop PC had it when we stopped waiting, so it may still come out of the printer. */
+export type JobResult = { ok: true } | { ok: false; reason: string; maybe: boolean };
+
+const QUEUE_WAIT = 20_000, SENT_WAIT = 45_000, STEP = 1_000;
+export const NOT_COLLECTED = "No computer at the shop picked it up. Check that the Quikpair app is open on the shop PC.";
+export const NOT_ANSWERING = "The printer is not answering. Check that it is switched on and connected.";
+/** What the counter reads: send.ts names the address and port, which help in Settings › Printers but not here. */
+const plain = (error: string) => (/^Printer \S+:\d+ /.test(error) ? NOT_ANSWERING : error);
+/**
+ * Follow a receipt until it has printed. When it fails, or nobody collects it, it is taken back first — so trying
+ * again, or printing another way, never gives two copies. A lost connection while asking counts as waiting.
+ */
+export async function followJob(io: { status: () => Promise<JobState | null>; cancel: () => Promise<JobState | null>; wait: (ms: number) => Promise<void> }): Promise<JobResult> {
+  let reason: string | null = null;
+  for (let waited = 0; waited < SENT_WAIT; waited += STEP) {
+    await io.wait(STEP);
+    const s = await io.status().catch(() => null);
+    if (!s) continue;
+    if (s.status === "printed") return { ok: true };
+    if (s.status === "cancelled") return { ok: false, reason: reason ?? "The receipt was cancelled.", maybe: false };
+    if (s.error) reason = plain(s.error);
+    if (s.status === "failed" || (s.status === "queued" && waited >= QUEUE_WAIT)) {
+      const c = await io.cancel().catch(() => null);
+      if (c?.status === "cancelled") return { ok: false, reason: reason ?? NOT_COLLECTED, maybe: false };
+      if (c?.status === "printed") return { ok: true };
+    }
+  }
+  const last = await io.cancel().catch(() => null);
+  if (last?.status === "printed") return { ok: true };
+  return { ok: false, reason: reason ?? NOT_COLLECTED, maybe: last?.status !== "cancelled" };
+}

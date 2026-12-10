@@ -107,8 +107,24 @@ Scope here is **only** the order → kitchen → ready → served loop with auto
     station's tablet, the counter PC). It prints only while the app is open on that device.
 - **This tablet** (docs/24 §3.3f) now also prints its network printers' tickets itself (`tablet/host.ts` runs
   `/api/print/run` every 2 s, as the desktop shell does).
-- **Not yet:** USB printers (use a network printer), Malayalam / ₹ on raw tickets (code page), auto-print of the customer
-  bill to a counter printer, station reassignment slips, Bluetooth Low Energy-only printers (BLE, no serial port).
+- **Not yet:** USB printers (use a network printer), Malayalam / ₹ on raw tickets (code page), station reassignment slips, Bluetooth Low Energy-only printers (BLE, no serial port).
+
+### 3a. Printer for this counter (POS receipts, 2026-12-10)
+Each POS counter remembers where its receipts go. Set it at POS › Screens › **Printer for this counter** (Simple: MORE) or Settings › Printers, with Test print.
+
+| Counter | Where the receipt goes | Remembered in |
+|---|---|---|
+| Desktop app | a printer installed on that PC (USB or network), no dialog — docs/18 "Silent printing" | the app, per PC |
+| Browser or Android tablet | a **network** printer from Settings › Printers, through the shop PC | cookie `pos_printer` = `<business>-<printer>` |
+| Nothing chosen | the browser's print dialog, as before (the Android app does not print by itself) | — |
+
+- **How a browser counter prints:** the browser draws the receipt page as a picture (docs/33 "Raster mode"), `sendReceiptPicture` puts it in `print_jobs`, and the shop PC's app or print agent sends it like a kitchen ticket. So the Quikpair app must be open on the shop PC. Routing is in `src/lib/print/counter.ts`.
+- **When it fails:** the counter follows the job. Printer off, or no PC collects it in 20 seconds: the job is taken back first, then **Receipt not printed** offers Try again and Print here instead (the dialog). So a second copy can't come out, except when the PC already had the job; the message then says to look at the printer first. The bill is always saved.
+- A printed picture is emptied from `print_jobs` at once (each is about 150 KB).
+- If the browser can't draw the page, the print dialog opens. Arabic is never sent as text.
+- Star and "text" printers are not offered (they can't take the picture), nor Bluetooth ones yet.
+- **USB printer on a browser counter:** use the desktop app. Workaround without it: make the printer the PC's default and start Chrome or Edge with `--kiosk-printing`; every print then goes to the default printer with no dialog and no error message. WebUSB was not built: Windows' own printer driver holds the printer, so it would need replacing on each PC.
+- Tests: `tests/counter-printer.test.ts`.
 
 ### 4. Kitchen Display (KDS)
 - A URL per station (`/kds/[stationId]`, device-login with a PIN, no full user account needed) showing live tickets as cards: token/table, elapsed time (colour escalation at configurable minutes, e.g. amber 10, red 20), items with qty/notes/modifiers, "ADDED"/"VOID" markers.

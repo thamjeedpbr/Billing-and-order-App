@@ -4,6 +4,7 @@ import { Button } from "@/components/ui";
 import { fmt } from "@/components/documents/money";
 import { useConfirm } from "@/components/ui/useConfirm";
 import { Sheet } from "./Sheet";
+import { printAgain, useCounterPrinter } from "./receipt-print";
 import type { Done } from "./types";
 
 export function DoneSheet({
@@ -22,9 +23,11 @@ export function DoneSheet({
   const [completing, setCompleting] = useState(false);
   const [delivering, setDelivering] = useState(false);
   const { ask, confirmDialog } = useConfirm();
+  const printer = useCounterPrinter();
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
+      if (document.querySelector("[data-modal-top]")) return; // "Receipt not printed" is open over it: read that first
       if (e.key === "Escape") {
         e.preventDefault();
         onNew();
@@ -111,7 +114,7 @@ export function DoneSheet({
       )}
 
       <div className="mt-3 grid grid-cols-3 gap-2">
-        <Button variant="secondary" onClick={() => window.open(`/print/doc/sale/${done.id}`, "_blank", "width=420,height=700")}>
+        <Button variant="secondary" onClick={() => printAgain(done.id, printer)}>
           Print
         </Button>
         <Button

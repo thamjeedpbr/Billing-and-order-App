@@ -599,3 +599,9 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Video evidence rebuilt: recording carries on across pages, survives a reload, uploads resume (docs/modules/video-evidence.md). Before this, recording failed on the website because the microphone was blocked by a header.
 - Repairs for any item (migration **0097**, `repair_jobs.item_details`); repair, rental, used-device, product, purchase and return additions are listed at the end of each module's doc. Purchases: **Send to supplier** (order as a WhatsApp message). Returns lists: print the credit / debit note.
 - Before release: run the database updates; change nginx on the VPS for videos over 25 MB (`deploy/vps/nginx-billing.conf`).
+
+## Printer for each counter — 2026-12-10
+- Every POS counter chooses its receipt printer and keeps it on that device: the desktop app lists the PC's printers (receipts and A4), a browser or tablet picks a network printer. Test print, a clear message when it fails, the print dialog as before when nothing is chosen (docs/modules/kitchen-orders.md §3a, docs/18 "Silent printing").
+- Arabic and the ZATCA QR go to network printers as a picture of the receipt page (docs/33 "Raster mode"). No database change.
+- Checked with a pretend network printer: the received picture joins up and its QR reads back. **Not yet checked on a real thermal printer** — print one real bill before release. The Hindi and Malayalam words need a speaker's check.
+- Needs the website, and a desktop release for the PC's printer list (older versions keep the Printers menu).

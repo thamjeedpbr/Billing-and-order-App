@@ -147,6 +147,7 @@ New keys in `lib/auth/permissions.ts`, seeded by `pnpm db:seed`: `settings.print
 - **Thermal on network / Bluetooth printers:**
   - **Text mode:** `renderBill` is rebuilt on `PrintDoc` + TemplateSettings (same headings, footer, QR, chars per line from the printer: 48 for 80 mm, 32 for 58 mm). Latin script only.
   - **Raster mode** for Arabic and other scripts the printer font can't print: the browser that takes the bill draws the thermal template to a canvas at the printer's dpi, packs it to 1-bit (`bitmap.ts`, as `glyph-render.ts` does for labels), and queues it as an ESC/POS `GS v 0` image job. The desktop app and the print agent do the same from the HTML.
+    - **Built 2026-12-10 for the POS receipt to a network printer** (`lib/print/receipt-picture.ts`): the thermal page itself is drawn (its own CSS and fonts), 576 dots wide on 80 mm and 384 on 58 mm, black or white with no grey (only the logo is dotted), in bands of 512 rows. So Arabic, the ZATCA QR and every template setting print as on the page. Not yet: Bluetooth printers, and the automatic network receipt printed without a browser (still text).
   - New printer field `printers.paper_width` (58 | 80) and `printers.mode` (`text` | `raster`). Saudi businesses default to `raster`.
 
 ## 6. Settings screens (Settings → Print templates)

@@ -9,7 +9,8 @@ export type TextSize = "normal" | "large" | "xl";
 export type DevicePrefs = { lang: Lang; textSize: TextSize; sound: boolean; speak: boolean; /** Practice mode: the whole sell flow runs but nothing is saved (docs/22 §4.5). */ practice: boolean; /** The first-use walkthrough was seen on this device. */ guideSeen: boolean;
   /** After each bill the receipt opens and prints by itself. On unless switched off here (a counter with no printer). */ print: boolean;
   /** Show the receipt first and print on a tap (off: it goes straight to the printer). A choice made on this device wins; else the business's Settings › POS `print_preview`. */ preview: boolean };
-export const PREF_COOKIES = { lang: "pos_lang", textSize: "pos_text", sound: "pos_sound", speak: "pos_speak", practice: "pos_practice", guide: "pos_guide", print: "pos_print", preview: "pos_preview" } as const;
+export const PREF_COOKIES = { lang: "pos_lang", textSize: "pos_text", sound: "pos_sound", speak: "pos_speak", practice: "pos_practice", guide: "pos_guide", print: "pos_print", preview: "pos_preview",
+  /** The network printer of this counter: `<business>-<printer>` (lib/print/counter.ts), read by the page itself. */ printer: "pos_printer" } as const;
 /** CSS zoom per text size: Large bumps 16 → 18 px body and 72 → 81 px buttons; Extra large ≈ 20 px body. */
 export const TEXT_ZOOM: Record<TextSize, number> = { normal: 1, large: 1.15, xl: 1.3 };
 
