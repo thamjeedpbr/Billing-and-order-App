@@ -236,3 +236,22 @@ describe("arrange: rows, columns, alignment, widths, single fields", () => {
     expect(sa).toMatch(/>Tax</);
   });
 });
+
+describe("thermal print darkness", () => {
+  const thermal = (Object.keys(TEMPLATES) as TemplateKey[]).filter((k) => TEMPLATES[k].paper === "thermal");
+
+  it.each(thermal)("%s prints no grey: a thermal head turns it into scattered dots", (key) => {
+    expect(render(key, {}, doc(key.includes("saudi") ? SA : AE))).not.toMatch(/#(?!000\b|fff\b)[0-9a-f]{3}\b(?=[;\s}])/i);
+  });
+
+  it("is dark unless the company picks another", () => {
+    expect(render("t80.saudi", {}, doc(SA))).toContain("font-weight: 600 }");
+    expect(render("t80.saudi", { style: { darkness: "normal" } }, doc(SA))).not.toContain(".receipt { font-weight");
+    expect(render("t80.saudi", { style: { darkness: "extra" } }, doc(SA))).toContain("-webkit-text-stroke");
+  });
+
+  it("follows the text size", () => {
+    expect(render("t80.standard", {})).toContain("font-size:12px");
+    expect(render("t80.standard", { style: { density: "large" } })).toContain("font-size:13.5px");
+  });
+});

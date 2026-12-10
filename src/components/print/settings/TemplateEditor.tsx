@@ -291,7 +291,7 @@ export function TemplateEditor({ id, baseKey, name: name0, version, settings, ve
             </Field>
           </SideMore>
 
-          <SideMore title="Style" summary={`${s.style.accent} · ${s.style.font} · ${s.style.density}${isA4 ? "" : ` · ${s.style.width} mm`}${s.style.css ? " · own CSS" : ""}`}>
+          <SideMore title="Style" summary={`${s.style.accent} · ${s.style.font} · ${s.style.density}${isA4 ? "" : ` · ${s.style.width} mm · ${s.style.darkness}`}${s.style.css ? " · own CSS" : ""}`}>
             {isA4 && (<>
               <Colour label="Main colour" hint="Heading, lines under the header, grand total" value={s.style.accent} onChange={(v) => set("style", "accent", v)} />
               <Colour label="Text" value={s.style.ink} onChange={(v) => set("style", "ink", v)} />
@@ -323,6 +323,13 @@ export function TemplateEditor({ id, baseKey, name: name0, version, settings, ve
               <Field label="Paper width">
                 <Select value={s.style.width} onChange={(e) => set("style", "width", Number(e.target.value) === 58 ? 58 : 80)}>
                   <option value={80}>80 mm</option><option value={58}>58 mm</option>
+                </Select>
+              </Field>
+            )}
+            {!isA4 && (
+              <Field label="Print darkness" hint="Thicker text for receipts that print faint. If Extra dark is still faint, raise Density / Darkness in the printer's own settings on this computer.">
+                <Select value={s.style.darkness} onChange={(e) => set("style", "darkness", e.target.value as TemplateSettings["style"]["darkness"])}>
+                  <option value="normal">Normal</option><option value="dark">Dark (recommended)</option><option value="extra">Extra dark</option>
                 </Select>
               </Field>
             )}

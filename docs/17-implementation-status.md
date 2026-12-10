@@ -599,3 +599,8 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Video evidence rebuilt: recording carries on across pages, survives a reload, uploads resume (docs/modules/video-evidence.md). Before this, recording failed on the website because the microphone was blocked by a header.
 - Repairs for any item (migration **0097**, `repair_jobs.item_details`); repair, rental, used-device, product, purchase and return additions are listed at the end of each module's doc. Purchases: **Send to supplier** (order as a WhatsApp message). Returns lists: print the credit / debit note.
 - Before release: run the database updates; change nginx on the VPS for videos over 25 MB (`deploy/vps/nginx-billing.conf`).
+
+## Receipts print dark and clear — 2026-12-10
+- 80 / 58 mm receipts use pure black only: the grey labels (`#333`) came out as scattered dots on thermal printers. Tests keep grey out of the thermal templates.
+- Settings › Print templates › Style has **Print darkness** (`style.darkness`: Normal, Dark, Extra dark; Dark unless changed). It makes the text thicker; the printer's own heat is set in its driver. **Text size** now works on receipts too (it only changed A4 before).
+- Checked on simulated 203 dpi output, not yet on a real printer.
