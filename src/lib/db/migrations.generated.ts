@@ -1816,6 +1816,14 @@ export const MIGRATIONS: EmbeddedMigration[] = [
   "statements": [
    "ALTER TABLE \"tenant_databases\" ADD COLUMN \"custom_sql_hash\" text;"
   ]
+ },
+ {
+  "tag": "0097_mature_lady_bullseye",
+  "when": 1796881133987,
+  "hash": "fb9846b54f491bd29bbc8d803f188fed231e560d1cbbac9b1322c370516f8c67",
+  "statements": [
+   "ALTER TABLE \"repair_jobs\" ADD COLUMN \"item_details\" jsonb DEFAULT '{}'::jsonb NOT NULL;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

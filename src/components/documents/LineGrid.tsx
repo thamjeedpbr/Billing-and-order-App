@@ -10,6 +10,7 @@ import { lastRatesAction, type PastRate } from "@/lib/services/line-rates";
 import { addScannedProductAction } from "@/lib/services/barcode-lookup";
 import { Badge } from "@/components/ui";
 import { fmt, lineMath, totalsMath, type EditLine } from "@/components/documents/money";
+import { PhoneLines } from "@/components/documents/PhoneLines";
 import type { PickedVariation } from "@/components/documents/ProductPicker";
 import { TypeAheadCell } from "@/components/grid/TypeAheadCell";
 import { gridCell, useGridNav } from "@/components/grid/useGridNav";
@@ -32,7 +33,8 @@ import { SaleBatchPick } from "@/components/inventory/SaleBatchPick";
 export type LineGridCols = { unitPrice: boolean; taxMode: boolean; discount: boolean; tax: boolean; sellInc?: boolean };
 type Col = "item" | "qty" | "rate" | "mode" | "dtype" | "dval" | "tax" | "sell";
 
-export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId, priceGroups = [], makeLine, makeCustom, autoFocus, error, locationId = null, priceGroupId = null, lockPrice = false, canAddProduct = false, chooseBatch = false, batchDocId = null }: {
+export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId, priceGroups = [], makeLine, makeCustom, autoFocus, error, locationId = null, priceGroupId = null, lockPrice = false, canAddProduct = false, chooseBatch = false, batchDocId = null, phoneStart = false }: {
+  /** phones: a new bill opens on the product list */ phoneStart?: boolean;
   /** product.create: a scanned barcode no item has is made a product in the background and added (Scan to add) */
   /** sale: show "Select batch" when the item has more than one batch (sale.choose_batch) */ chooseBatch?: boolean; canAddProduct?: boolean;
   /** sale: the billed invoice being edited — what it holds counts as available in Select batch */ batchDocId?: number | null;
@@ -53,6 +55,7 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
   /** sale: the bill's price group — a price-embedded scale label is divided by its price */
   priceGroupId?: number | null;
 }) {
+  const tz = useTimeZone();
   const [pickFor, setPickFor] = useState<string | null>(null);
   const [newCode, setNewCode] = useState<string | null>(null);
   const [detailsFor, setDetailsFor] = useState<string | null>(null);
@@ -167,6 +170,15 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
     lastRatesAction(contactId, variationId, kind).then((r) => setRates((m) => ({ ...m, [k]: r })), () => setRates((m) => ({ ...m, [k]: [] })));
   };
 
+  /** phones: a line's price list, then this party's earlier rates (asked for when its details open) */
+  const phonePrices = (l: EditLine) => {
+    const k = `${contactId}:${l.variationId}`, past = rates[k];
+    return [
+      ...Object.entries(l.groupPrices ?? {}).filter(([, v]) => v != null && v !== "").map(([g, v]) => ({ label: g === "" ? (kind === "sale" ? "Default price" : "Product cost") : priceGroups.find((x) => String(x.id) === g)?.name ?? "Price group", rate: String(Number(v)) })),
+      ...(Array.isArray(past) ? past.slice(0, 5).map((p) => ({ label: fmtDate(p.date, tz), rate: p.rate })) : []),
+    ];
+  };
+
   const t = totalsMath(lines, { discountType: "", discountValue: "0", shippingCharges: "0", other: [] });
   const cell = "h-[30px] w-full rounded-none border-0 bg-transparent px-2 text-[13px] focus:bg-white focus:outline focus:outline-2 focus:outline-brand/50";
   const num = `${cell} text-right tabular-nums`;
@@ -174,7 +186,15 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
   return (
     <div>
       {error}
-      <div className="overflow-x-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
+      <PhoneLines kind={kind} lines={lines} cols={cols} taxCats={taxCats} sym={sym} lockPrice={lockPrice} startOpen={phoneStart && lines.length === 0} locationId={locationId}
+        set={set} remove={(k) => setLines((ls) => ls.filter((x) => x.key !== k))} makeLine={makeLine} makeCustom={makeCustom} add={addAt} onCode={onCamera} onPickUnit={setPickFor}
+        priceOf={(v) => makeLine(v).unitPrice} prices={phonePrices} onDetails={(l) => loadRates(l.variationId)}
+        extra={(l) => (<>
+          {l.scanned && <button type="button" onClick={() => setDetailsFor(l.key)} className="mt-1 h-9 rounded-lg border border-line px-3 text-[13.5px] font-semibold text-accent-2">+ Add product details</button>}
+          {kind === "sale" && chooseBatch && l.variationId > 0 && !l.serialised && locationId && <SaleBatchPick variationId={l.variationId} locationId={locationId} value={l.layerId ?? ""} qty={l.quantity} sym={sym} onChange={(v) => set(l.key, { layerId: v })} docId={batchDocId} split={l.batches} onSplit={(picks, total) => set(l.key, { batches: picks, quantity: total })} />}
+          {kind === "sale" && l.serialised && <button type="button" onClick={() => setPickFor(l.key)} disabled={!locationId} className={`mt-1 block w-full truncate rounded-[10px] border px-3 py-2 text-left text-[13.5px] ${(l.serials?.length ?? 0) === Number(l.quantity) && l.serials?.length ? "border-line text-ink-soft" : "border-accent bg-brand-soft font-semibold text-accent-2"}`}>{l.serials?.length ? serialNote(l.serials) : "Pick the IMEI / serial"}{(l.serials?.length ?? 0) !== Number(l.quantity) ? ` (${l.serials?.length ?? 0} of ${l.quantity})` : ""}</button>}
+        </>)} />
+      <div className="max-sm:hidden overflow-x-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
         <table ref={table} onKeyDown={grid.onKeyDown} className="dt min-w-[760px] [&_td]:!p-0 [&_td]:align-middle">
           <thead><tr>
             <th className="w-8 num">#</th>
@@ -316,7 +336,7 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
           )}
         </table>
       </div>
-      <p className="mt-1.5 text-[11.5px] text-ink-soft"><span className="kbd">Enter</span> next cell · <span className="kbd">↑</span><span className="kbd">↓</span> rows · <span className="kbd">Ctrl+Del</span> remove line · <span className="kbd">Ctrl+D</span> copy line · on Rate, <span className="kbd">↓</span> picks a price group or an earlier rate</p>
+      <p className="mt-1.5 text-[11.5px] text-ink-soft max-sm:hidden"><span className="kbd">Enter</span> next cell · <span className="kbd">↑</span><span className="kbd">↓</span> rows · <span className="kbd">Ctrl+Del</span> remove line · <span className="kbd">Ctrl+D</span> copy line · on Rate, <span className="kbd">↓</span> picks a price group or an earlier rate</p>
       {newCode && <QuickProductModal code={newCode} kind={kind} onClose={() => setNewCode(null)} onCreated={(v) => { setNewCode(null); addAt(makeLine(v)); }} />}
       {detailsLine?.scanned && (
         <QuickProductModal productId={detailsLine.scanned.productId} kind={kind} onClose={() => setDetailsFor(null)}

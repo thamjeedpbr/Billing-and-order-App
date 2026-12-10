@@ -22,8 +22,30 @@ const LABEL: Record<string, string> = { sale: "Invoice", sale_return: "Credit no
 export function LedgerTable({ rows, opening, sym, kind, items = false, openingLabel = "Opening balance" }: { rows: LedgerRow[]; opening: string; sym: string; kind: "customer" | "supplier"; items?: boolean; openingLabel?: string }) {
   const tz = useTimeZone();
   const span = items ? 9 : 6; // columns before Balance
-  return (
-    <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
+  return (<>
+    {/* phones: one line per entry — what and when on the left, the amount and the balance after it on the right */}
+    <ul className="divide-y divide-line-soft overflow-hidden rounded-2xl border border-line bg-white sm:hidden">
+      {rows.length === 0 && <li className="px-4 py-6 text-center text-[14px] text-ink-soft">No transactions in this period.</li>}
+      {[...rows].reverse().map((r, i) => {
+        const href = r.docId && (r.kind === "sale" || r.kind === "purchase") ? `${HREF[r.kind]}${r.docId}` : null;
+        const body = (<>
+          <div className="flex items-start gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-[15px] font-semibold text-ink">{LABEL[r.kind] ?? r.kind}{r.ref ? <span className="font-normal text-ink-soft"> · {r.ref}</span> : null}</div>
+              <div className="mt-0.5 text-[13px] text-ink-soft">{[fmtDate(r.at, tz), r.account ?? r.method, r.note].filter(Boolean).join(" · ")}</div>
+            </div>
+            <div className="shrink-0 text-right tabular-nums">
+              <div className={`text-[15.5px] font-bold ${r.credit ? "text-accent" : "text-ink"}`}>{r.credit ? `− ${fmt(r.credit, sym)}` : r.debit ? `+ ${fmt(r.debit, sym)}` : ""}</div>
+              <div className="mt-0.5 text-[12.5px] text-ink-soft">Balance {fmt(r.balance, sym)}</div>
+            </div>
+          </div>
+          {items && !!r.lines?.length && <div className="mt-2 flex flex-col gap-1 rounded-lg bg-zebra px-2.5 py-2 text-[13px]">{r.lines.map((l, j) => <div key={j} className="flex justify-between gap-3"><span className="min-w-0">{l.name} <span className="text-ink-soft">{Number(l.qty)}{l.unit ? ` ${l.unit}` : ""} × {fmt(l.rate, sym)}</span></span><span className="shrink-0 tabular-nums">{fmt(l.amount, sym)}</span></div>)}</div>}
+        </>);
+        return <li key={i}>{href ? <Link prefetch={false} href={href} className="block px-3.5 py-3 active:bg-zebra">{body}</Link> : <div className="px-3.5 py-3">{body}</div>}</li>;
+      })}
+      <li className="flex justify-between gap-3 bg-zebra px-3.5 py-2.5 text-[14px]"><span className="text-ink-soft">{openingLabel}</span><span className="font-semibold tabular-nums">{fmt(opening, sym)}</span></li>
+    </ul>
+    <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)] max-sm:hidden">
       <table className="dt">
         <thead><tr><th>Date</th><th>Type</th><th>Reference</th><th>{items ? "Item / details" : "Details"}</th>
           {items && <><th className="num">Qty</th><th className="num">Rate</th><th className="num">Amount</th></>}
@@ -57,7 +79,7 @@ export function LedgerTable({ rows, opening, sym, kind, items = false, openingLa
         </tbody>
       </table>
     </div>
-  );
+  </>);
 }
 
 /** "Showing 100 of 2,440 entries · Load 100 older": under a statement that loads a page at a time. */

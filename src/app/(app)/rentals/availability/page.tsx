@@ -37,7 +37,7 @@ export default async function RentalAvailabilityPage({ searchParams }: { searchP
   const dow = new Date(`${today}T00:00:00Z`).getUTCDay();
   const sat = addDays(today, (6 - dow + 7) % 7);
   const presets = [
-    { label: "Today", from: localInput(now, tz), to: `${today}T20:00` }, { label: "Tomorrow", from: `${addDays(today, 1)}T09:00`, to: `${addDays(today, 1)}T20:00` },
+    { label: "Today", from: localInput(now, tz), to: `${localInput(now, tz) < `${today}T20:00` ? today : addDays(today, 1)}T20:00` }, { label: "Tomorrow", from: `${addDays(today, 1)}T09:00`, to: `${addDays(today, 1)}T20:00` },
     { label: "Weekend", from: `${sat}T09:00`, to: `${addDays(sat, 1)}T20:00` }, { label: "Next 7 days", from: localInput(now, tz), to: `${addDays(today, 7)}T${localInput(now, tz).slice(11)}` },
   ];
   const header = <PageHeader title="Rental availability" subtitle="What is free to rent for a time range — booked, on hold (maintenance or damaged) and free, item by item." actions={<><LinkButton href="/rentals/calendar">Calendar</LinkButton><LinkButton href="/rentals">Rentals</LinkButton></>} />;
@@ -54,7 +54,7 @@ export default async function RentalAvailabilityPage({ searchParams }: { searchP
           <label className="flex items-center gap-1 text-[12.5px] text-ink-soft">From <Input type="datetime-local" name="from" defaultValue={fromIn} className="!h-[30px] w-52" /></label>
           <label className="flex items-center gap-1 text-[12.5px] text-ink-soft">To <Input type="datetime-local" name="to" defaultValue={toIn} className="!h-[30px] w-52" /></label>
           {o.fleets.length > 1 ? <select name="loc" defaultValue={loc} className="h-[30px] rounded-md border border-line px-2 text-[13px]" aria-label="Fleet">{o.fleets.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select> : <input type="hidden" name="loc" value={loc} />}
-          <Input name="q" defaultValue={q} placeholder="Name, SKU or barcode" className="!h-[30px] w-48" />
+          <Input name="q" defaultValue={q} placeholder="Name, SKU or barcode" className="!h-[30px] w-48" data-hotkey="search" />
           <Button type="submit" className="!h-[30px]">Show</Button>
         </form>
         <div className="flex flex-wrap gap-1">{presets.map((p) => <LinkButton key={p.label} href={`/rentals/availability?from=${encodeURIComponent(p.from)}&to=${encodeURIComponent(p.to)}&loc=${loc}${q ? `&q=${encodeURIComponent(q)}` : ""}`} variant={p.from === fromIn && p.to === toIn ? "primary" : "ghost"} className="!h-[28px] !px-2 !text-[12px]">{p.label}</LinkButton>)}</div>

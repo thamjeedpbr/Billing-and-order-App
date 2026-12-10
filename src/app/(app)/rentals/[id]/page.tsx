@@ -80,7 +80,7 @@ export default async function RentalView({ params, searchParams }: { params: Pro
         <div className="flex flex-col gap-3">
           <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
             <table className="dt">
-              <thead><tr><th>Item</th><th className="num">Qty</th><th>Unit</th><th>Period</th><th className="num">Rent</th><th className="num">Insurance</th><th className="num">Late / damage</th><th className="num">Deposit</th></tr></thead>
+              <thead><tr><th>Item</th><th className="num">Qty</th><th>Unit</th><th>Period</th><th className="num fig">Rent</th><th className="num">Insurance</th><th className="num">Late / damage</th><th className="num">Deposit</th></tr></thead>
               <tbody>{r.lines.map((l) => (
                 <tr key={l.id}>
                   <td><Link href={`/products/${l.product_id}`} className="font-medium text-brand hover:underline">{l.name}</Link>{l.price_override && <div className="text-[11px] text-ink-soft">price changed: {l.override_reason}</div>}

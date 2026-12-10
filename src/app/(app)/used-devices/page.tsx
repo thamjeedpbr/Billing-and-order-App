@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { requirePermission, can, type Session } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
-import { Button, EmptyState, LinkButton, LinkTabs, PageHeader, Select, TableSkeleton, Toolbar } from "@/components/ui";
+import { Button, EmptyState, LinkButton, LinkTabs, PageHeader, Select, TableSkeleton, Toolbar, ToolbarSearch } from "@/components/ui";
 import { Icon } from "@/components/shell/icons";
 import type { SP } from "@/components/crud/SimpleCrudPage";
 import { linker, num, str } from "@/lib/list-params";
@@ -18,7 +18,7 @@ import { paymentOptions } from "@/lib/services/purchase-options";
  * part / paid. URL: type · tab · q · brand · grade · days · min · max · loc · sellerPay · buyerPay (an old `due=1` = seller
  * still due).
  */
-const LABEL: Record<Tab, string> = { in_stock: "In stock", not_listed: "Not listed", in_repair: "In repair", sold: "Sold", returned: "Returned / cancelled" };
+const LABEL: Record<Tab, string> = { in_stock: "In stock", not_listed: "Not listed", in_repair: "In repair", sold: "Sold", returned: "Returned / cancelled", all: "All" };
 
 export default async function UsedDevicesPage({ searchParams }: { searchParams: SP }) {
   const session = await requirePermission("used_devices.view");
@@ -53,12 +53,12 @@ export default async function UsedDevicesPage({ searchParams }: { searchParams: 
         <form className="flex flex-wrap items-center gap-1.5">
           {tab !== "in_stock" && <input type="hidden" name="tab" value={tab} />}
           {f.type && <input type="hidden" name="type" value={f.type} />}
-          <UsedSearch defaultValue={q} />
+          <ToolbarSearch><UsedSearch defaultValue={q} /></ToolbarSearch>
           <Select name="brand" defaultValue={f.brand ?? ""} className={sel}><option value="">Any brand</option>{opts.brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select>
           <Select name="grade" defaultValue={f.grade ?? ""} className={sel}><option value="">Any grade</option>{grades.map((g) => <option key={g.grade} value={g.grade}>{g.grade} · {g.label}</option>)}</Select>
           <Select name="days" defaultValue={f.days ?? ""} className={sel}><option value="">Any age</option>{[15, 30, 60, 90].map((d) => <option key={d} value={d}>{d}+ days in stock</option>)}</Select>
           <input name="min" type="number" min={0} step="any" defaultValue={f.priceMin ?? ""} placeholder="Price from" className="h-[30px] w-24 rounded border border-line bg-white px-2 text-[13px] focus:border-brand focus:outline-none" />
-          <input name="max" type="number" min={0} step="any" defaultValue={f.priceMax ?? ""} placeholder="to" className="h-[30px] w-20 rounded border border-line bg-white px-2 text-[13px] focus:border-brand focus:outline-none" />
+          <input name="max" type="number" min={0} step="any" defaultValue={f.priceMax ?? ""} placeholder="Price to" className="h-[30px] w-20 rounded border border-line bg-white px-2 text-[13px] focus:border-brand focus:outline-none" />
           {opts.locations.length > 1 && <Select name="loc" defaultValue={f.loc ?? ""} className={sel}><option value="">All shops</option>{opts.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select>}
           {seeSeller && <Select name="sellerPay" defaultValue={f.sellerPay ?? ""} className={sel} aria-label="Seller payment"><option value="">Seller: any</option><option value="unpaid">Seller unpaid</option><option value="part">Seller part paid</option><option value="paid">Seller paid</option>{f.sellerPay === "due" && <option value="due">Seller still due</option>}</Select>}
           <Select name="buyerPay" defaultValue={f.buyerPay ?? ""} className={sel} aria-label="Buyer payment"><option value="">Buyer: any</option><option value="owes">Buyer owes</option><option value="part">Buyer part paid</option><option value="paid">Buyer paid</option></Select>
@@ -83,7 +83,7 @@ async function Grid({ session, f, filtered, types }: { session: Session; f: Devi
   return (
     <UsedDeviceTable initial={list} types={types} loadMore={usedDevicesPage.bind(null, { ...f })} sym={session.business!.currencySymbol}
       can={{ seller: can(session, "used_devices.view_seller"), cost: can(session, "used_devices.view_buy_price"), paySeller: can(session, "used_devices.buy"), collect: canCollect, edit: can(session, "used_devices.edit"), slip: can(session, "used_devices.view_seller") || can(session, "used_devices.buy") }}
-      showBuyer={tab === "sold" || !!f.buyerPay}
+      showBuyer={tab === "sold" || tab === "all" || !!f.buyerPay}
       sellerMethods={(pay?.methods ?? []).filter((m) => m.kind !== "credit" && m.allowedInPurchase !== false)} sellerAccounts={pay?.accounts ?? []}
       payment={canCollect && pay ? pay : undefined}
       empty={<EmptyState title={q ? "Nothing matches" : tab === "in_stock" ? "No used devices in stock" : `Nothing in “${LABEL[tab]}”`} hint={q ? "Check the IMEI / serial or clear the search and filters." : "Press F2 to buy a device from a customer."} />} />

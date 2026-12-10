@@ -144,18 +144,86 @@ main :is(.overflow-auto, .overflow-x-auto, .overflow-y-auto, .overflow-scroll, .
 .restoring { animation: from-dock .32s cubic-bezier(.2,.8,.2,1); transform-origin: center; }
 @media (prefers-reduced-motion: reduce) { .minimising, .restoring { animation-duration: 1ms !important; } }
 
+/* Phone filter sheet: every field full width, whatever the toolbar sized it to (in the base layer, so !important beats the fields' own "!w-36"). */
+@layer base {
+  @media (max-width: 639px) {
+    .phone-filters .pf-field > * { display: block !important; width: 100% !important; max-width: none !important; }
+    .phone-filters .pf-field :is(select, input:not([type="checkbox"]), [role="combobox"]) { width: 100% !important; max-width: none !important; height: 48px !important; border-radius: 12px !important; font-size: 16px !important; }
+  }
+}
+/* A phone list keeps only search + filter above its cards: its totals are for wider screens (a report keeps its own). In the base layer for the same reason. */
+@layer base {
+  @media (max-width: 639px) {
+    main:has(.tb-list) .stat-strip:not(.report-strip) { display: none !important; }
+  }
+}
 /* Phone forms (EditorLayout / Modal bodies): 3+ column field grids become two columns; wide spans take the row. */
 @media (max-width: 639px) {
   .kbd { display: none; } /* key hints (F2, Ctrl+S, Esc) mean nothing on a phone */
   .phone-form :is(.grid-cols-3, .grid-cols-4, .grid-cols-5, .grid-cols-6) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .phone-form :is(.col-span-2, .col-span-3, .col-span-4, .col-span-5, .col-span-6) { grid-column: 1 / -1; }
   .phone-form label:has(> [role="radiogroup"]) { grid-column: 1 / -1; } /* choice buttons need the whole row */
+  /* a page with its own blue bar (ui/PhoneBar, EditorLayout) takes the place of the app's top band */
+  .app-shell:has(main [data-phone-bar]) > [data-shell-header] { display: none; }
+  .phone-ph > [data-phone-bar] { margin: 0 calc(var(--spacing) * -3); }
+  .phone-tabs:not(:empty) { margin-top: 10px; }
+  /* a list: only search + filter button above the cards; its totals and header tabs are for wider screens (tabs go in the sheet) */
+  .phone-ph:has(~ .tb-list) .phone-tabs { display: none !important; }
+  /* settings typed one per line, message texts: as tall as what is in them */
+  main textarea { field-sizing: content; min-height: 76px; max-height: 60dvh; }
+  /* a toolbar's search box alone beside the filter button; the rest of its form is in the filter sheet */
+  .tb-search form { display: flex; width: 100%; flex-wrap: nowrap; }
+  .tb-search form > :not(:has([data-hotkey="search"])):not([data-hotkey="search"]) { display: none !important; }
+  .tb-search :has(> [data-hotkey="search"]) { width: 100%; flex: 1 1 auto; }
+  .tb-search input[data-hotkey="search"] { width: 100%; max-width: none; height: 48px; border: 0; border-radius: 12px; background: var(--color-app); font-size: 16px; }
+  /* a phone card's buttons: one line of equal soft-blue words; solid = take money, red = remove or cancel */
+  .card-acts { display: flex; width: 100%; gap: 7px; border-top: 1px solid var(--line-soft); padding-top: 10px; }
+  .card-acts > :is(a, button) { display: flex; flex: 1 1 0; min-width: 0; height: 36px; align-items: center; justify-content: center; overflow: hidden; border-radius: 9px; background: var(--brand-soft); color: var(--accent-2); font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+  .card-acts > [data-tone="red"] { background: var(--stop-soft); color: var(--stop); }
+  .card-acts > [data-tone="green"] { background: var(--accent); color: #fff; }
+  .card-foot:empty { display: none; }
+  /* loose links and buttons under a card: one line of equal boxes, like the row buttons */
+  .card-foot:has(> :is(a, button)) { display: flex; gap: 6px; border-top: 1px solid var(--line-soft); padding-top: 10px; }
+  .card-foot > :is(a, button) { display: flex !important; flex: 1 1 0; align-items: center; justify-content: center; min-width: 0; height: 38px !important; padding: 0 6px !important; border: 0 !important; border-radius: 9px; background: var(--brand-soft); color: var(--accent-2); font-size: 13.5px !important; font-weight: 600; white-space: nowrap; }
+  /* plain tables as cards (ui/PhoneTables marks the cells) */
+  .dt[data-cards], .dt[data-cards] > :is(tbody, tfoot) { display: block; width: 100%; min-width: 0; }
+  .dt[data-cards] > thead { display: none; }
+  .dt[data-cards] > :is(tbody, tfoot) > tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 4px; padding: 11px 12px; border-bottom: 1px solid var(--line); }
+  .dt[data-cards] > :last-child > tr:last-child { border-bottom: 0; }
+  .dt[data-cards] > :is(tbody, tfoot) > tr > td { display: block; position: static; grid-column: 1 / -1; width: auto !important; max-width: none !important; min-width: 0; padding: 0 !important; border: 0 !important; background: none !important; box-shadow: none !important; text-align: right; font-size: 14px; white-space: normal; overflow-wrap: anywhere; }
+  .dt[data-cards] > * > tr > td[data-cell="none"] { display: none; }
+  .dt[data-cards] > * > tr > td[data-cell="title"] { grid-column: 1; grid-row: 1; text-align: left; font-size: 15px; font-weight: 600; color: var(--ink); }
+  .dt[data-cards] > * > tr > td[data-cell="title"]:last-child { grid-column: 1 / -1; }
+  .dt[data-cards] > * > tr > td[data-cell="figure"] { grid-column: 2; grid-row: 1; font-size: 15.5px; font-weight: 700; white-space: nowrap; }
+  .dt[data-cards] > * > tr > td[data-cell="full"] { text-align: left; }
+  .dt[data-cards] > * > tr > td[data-cell="line"]::before { content: attr(data-th); float: left; margin-right: 14px; font-family: var(--font-sans); font-size: 13px; font-weight: 400; color: var(--ink-soft); }
+  .dt[data-cards] > * > tr > td[data-cell="line"] > .flex { justify-content: flex-end; }
+  .dt[data-cards] > * > tr > td[data-cell="line"] > :is(input, select) { width: 55% !important; display: inline-block; }
+  .dt[data-cards] > * > tr > td[data-cell="line"] > .truncate { white-space: normal; max-width: none; }
+  /* a row's buttons: equal boxes in one line, as on the lists' cards (CardRow) */
+  .dt[data-cards] > * > tr > td[data-cell="acts"] { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; padding-top: 6px !important; }
+  .dt[data-cards] td[data-cell="acts"] :is(div, span, form):has(> :is(a, button, div, span, form) ):not(:is(a, button) *) { display: flex !important; flex: 1 1 0; width: 100%; gap: 6px; justify-content: flex-end; }
+  .dt[data-cards] td[data-cell="acts"] :is(a, button):not([role="switch"]) { display: flex !important; flex: 1 1 0; align-items: center; justify-content: center; min-width: 0; min-height: 38px; padding: 0 8px; border-radius: 9px; font-size: 13.5px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+  .dt[data-cards] td[data-cell="acts"] :is(a, button):not([role="switch"], [class*=" bg-"], [class^="bg-"]) { border: 0; background: var(--brand-soft); color: var(--accent-2); }
+  .dt[data-cards] td[data-cell="acts"] button[data-rm] { font-size: 0 !important; background: var(--stop-soft) !important; color: var(--stop) !important; }
+  .dt[data-cards] td[data-cell="acts"] button[data-rm]::after { content: "Remove"; font-size: 13.5px; }
+  .dt[data-cards] td[data-cell="acts"] :is(a, button):not([role="switch"], [class*=" bg-"], [class^="bg-"]):is([class*="text-stop"], [class*="text-red"]) { background: var(--stop-soft); color: var(--stop); }
+  /* boxes to type in: the grid's borderless cells get their frame back */
+  .dt[data-cards] td > :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select), .dt[data-cards] td > div > :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select) { height: 42px !important; border: 1px solid var(--line) !important; border-radius: 10px !important; background: #fff !important; padding: 0 10px !important; font-size: 16px !important; }
+  .dt[data-cards] td[data-cell="title"] > input { width: 100% !important; }
+  .dt[data-cards] > tfoot { position: static !important; background: var(--color-zebra); border-top: 2px solid var(--line); }
   /* report tables: the first column stays put while the rest scrolls sideways */
-  .report-grid :is(th, td):first-child { position: sticky; left: 0; z-index: 1; background: #fff; box-shadow: 1px 0 0 var(--color-line); max-width: 42vw; }
-  .report-grid tfoot td:first-child { background: var(--color-zebra); }
+  .report-grid:not([data-cards]) :is(th, td):first-child { position: sticky; left: 0; z-index: 1; background: #fff; box-shadow: 1px 0 0 var(--color-line); max-width: 42vw; }
+  .report-grid:not([data-cards]) tfoot td:first-child { background: var(--color-zebra); }
   .report-grid thead th:first-child { z-index: 3; background: #fff; }
 }
 
 /* The new Saudi riyal ⃁ and UAE dirham signs (Unicode 17 / 18) drawn by our own tiny font, so phones and PCs whose fonts
    don't have them yet still show the sign. unicode-range: fetched only on a page that has one (lib/currency-signs.ts). */
 @font-face { font-family: "Quikpair Currency"; src: url("./fonts/currency-signs.woff2") format("woff2"); font-display: swap; unicode-range: U+20C1, U+20C3; }
+
+/* Phones: a sheet opened from a button in a sticky bar lives inside that bar's layer, so the bottom menu would cover
+   its Save button. The bar moves above everything while the sheet is open. */
+@media (max-width: 639px) {
+  [class*="sticky"]:has([aria-modal="true"]), [class*="fixed"]:has([aria-modal="true"]) { z-index: 160 !important; }
+}

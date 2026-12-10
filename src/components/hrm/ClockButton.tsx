@@ -9,7 +9,7 @@ import { fmtTime } from "@/lib/format";
  * docs/32 H3 — the top bar's Clock in / out, for staff who sign in (hrm.attendance.clock). Never required: a day
  * nobody clocked still counts as worked. Clocking puts the times and hours on today in Attendance.
  */
-export function ClockButton() {
+export function ClockButton({ phone }: { /** in the phone menu (the top bar shows it from 768 px) */ phone?: boolean }) {
   const tz = useTimeZone();
   const [st, setSt] = useState<{ inAt: string | null; outAt: string | null } | null>(null);
   const [pending, start] = useTransition();
@@ -26,7 +26,7 @@ export function ClockButton() {
   const title = isIn ? `In since ${fmtTime(st.inAt, tz)}` : st.outAt ? `Today: ${fmtTime(st.inAt, tz)} – ${fmtTime(st.outAt, tz)}` : "Clock in for today";
   return (
     <button type="button" onClick={go} disabled={pending} title={title}
-      className={`my-[7px] hidden items-center gap-1.5 rounded-lg border px-2.5 text-[13.5px] font-semibold transition-colors md:flex ${isIn ? "border-white bg-white text-brand hover:bg-white/90" : "border-white/20 bg-white/10 text-white hover:bg-white/20"}`}>
+      className={`my-[7px] ${phone ? "flex h-10" : "hidden md:flex"} items-center gap-1.5 rounded-lg border px-2.5 text-[13.5px] font-semibold transition-colors ${isIn ? "border-white bg-white text-brand hover:bg-white/90" : "border-white/20 bg-white/10 text-white hover:bg-white/20"}`}>
       <span aria-hidden>⏱</span>{label}{isIn && st.inAt && <span className="font-normal opacity-75">· {fmtTime(st.inAt, tz)}</span>}
     </button>
   );

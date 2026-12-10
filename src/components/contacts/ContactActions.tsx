@@ -64,14 +64,14 @@ export function StatementExport({ contactId, from, to, items, rows, opening, clo
     } catch { toast("Could not create the PDF", "error"); } finally { setMaking(false); }
   };
   return (
-    <div className="ml-auto flex gap-1.5 print:hidden">
-      <Button variant="primary" disabled={making} onClick={() => void pdf()} title="The period shown, first entry on top">{making ? "Preparing…" : "⬇ Download PDF"}</Button>
+    <div className="ml-auto flex gap-1.5 print:hidden max-sm:w-full max-sm:[&>*]:flex-1 max-sm:[&>*]:!px-2">
+      <Button variant="primary" disabled={making} onClick={() => void pdf()} title="The period shown, first entry on top">{making ? "Preparing…" : <>⬇ <span className="max-sm:hidden">Download </span>PDF</>}</Button>
       <Button variant="ghost" onClick={async () => { const all = loadRows ? await loadRows().catch(() => null) : rows; if (!all) { toast("Could not export", "error"); return; } downloadCsv(`${file}.csv`,
         ["Date", "Type", "Reference", "Details", "Qty", "Rate", kind === "customer" ? "Billed" : "Bill", kind === "customer" ? "Received" : "Paid", "Balance"],
         [["", "Opening balance", "", "", "", "", "", "", opening],
           ...all.flatMap((r) => [[fmtDate(r.at, tz), LABEL[r.kind] ?? r.kind, r.ref, r.method ?? r.note, "", "", r.debit, r.credit, r.balance],
             ...(r.lines ?? []).map((l) => ["", "Item", r.ref, l.name, `${Number(l.qty)}${l.unit ? ` ${l.unit}` : ""}`, l.rate, l.amount, "", ""])]),
-          ["", "Closing balance", "", "", "", "", "", "", closing]]); }}>Export CSV</Button>
+          ["", "Closing balance", "", "", "", "", "", "", closing]]); }}><span className="max-sm:hidden">Export </span>CSV</Button>
       <Button variant="ghost" onClick={() => printPage()}>Print</Button>
     </div>
   );

@@ -3,14 +3,15 @@ import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { RepairJobView } from "@/lib/services/repair";
-import { isOpenStatus, REPAIR_OPEN } from "@/lib/services/repair-settings";
-import { addDeviceToBatchAction, batchCandidatesAction, batchStatusAction, deliverBatchAction, linkJobToBatchAction, removeFromBatchAction } from "@/app/(app)/repairs/actions";
+import { chipsFor, isOpenStatus, REPAIR_OPEN, type RepairSettings } from "@/lib/services/repair-settings";
+import { addDeviceToBatchAction, batchCandidatesAction, batchStatusAction, deliverBatchAction, linkJobToBatchAction, removeFromBatchAction, takeAdvanceAction } from "@/app/(app)/repairs/actions";
 import { Alert, Button, Card, Choice, Field, Input, Select } from "@/components/ui";
 import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { CollectPaymentModal, type PaymentAccountOption, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
 import { ChipPicker } from "./IntakeBits";
+import { ItemFields, ItemTypePicker } from "./ItemFields";
 import { WarrantyStepModal, warrantyPayload, type DeliverExtrasValue, type WarrantyValue } from "./JobWarranty";
 
 type Perms = { changeStatus: boolean; deliver: boolean; update: boolean; create: boolean; credit: boolean; backdate?: boolean };
@@ -20,12 +21,12 @@ type Perms = { changeStatus: boolean; deliver: boolean; update: boolean; create:
  * and the batch actions — Apply a status to all, Add a device, Link an open job, Remove this job, Deliver whole batch.
  * A job in no batch shows only Add a device / Link a job (which make it a batch).
  */
-export function BatchPanel({ v, perms, sym, labels, problems, methods, accounts, warranty }: {
-  v: RepairJobView; perms: Perms; sym: string; labels: Record<string, string>; problems: string[]; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; warranty: { days: number; terms: string[] };
+export function BatchPanel({ v, perms, sym, labels, settings, methods, accounts, warranty }: {
+  v: RepairJobView; perms: Perms; sym: string; labels: Record<string, string>; settings: RepairSettings; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; warranty: { days: number; terms: string[] };
 }) {
   const { job } = v; const b = v.batchMoney;
   const router = useRouter(); const [pending, start] = useTransition();
-  const [modal, setModal] = useState<null | "status" | "add" | "link" | "remove" | "deliver">(null);
+  const [modal, setModal] = useState<null | "status" | "add" | "link" | "remove" | "deliver" | "pay">(null);
   // Deliver whole batch: the warranty first (the same for every job delivered), then the money; one receipt covers the batch
   const [bw, setBw] = useState<{ w: WarrantyValue; x: DeliverExtrasValue } | null>(null);
   const delivered = (r: { delivered: Array<{ jobNo: string }> }, x: DeliverExtrasValue | undefined) => {
@@ -34,6 +35,8 @@ export function BatchPanel({ v, perms, sym, labels, problems, methods, accounts,
     setModal(null); setBw(null); router.refresh();
   };
   const open = isOpenStatus(job.status);
+  // money taken now is the batch's shared advance; a delivered job's own due is taken on its bill
+  const openDue = b ? Math.max(b.jobs.filter((j) => !j.final).reduce((a, j) => a + Number(j.pending), 0) - Number(b.advanceLeft), 0) : 0;
   if (job.isInternal) return null;
   if (!b && !(open && (perms.create || perms.update))) return null;
   return (
@@ -41,7 +44,7 @@ export function BatchPanel({ v, perms, sym, labels, problems, methods, accounts,
       <div className="flex items-center gap-2">
         <h2 className="text-[15px] font-semibold">{b ? `Batch ${b.batchNo}` : "Batch"}</h2>
         <span className="flex-1" />
-        {b && <span className="text-[12.5px] text-ink-soft">{b.jobs.length} devices</span>}
+        {b && <span className="text-[12.5px] text-ink-soft">{b.jobs.length} items</span>}
       </div>
       {b ? (<>
         <table className="dt text-[13px]">
@@ -63,20 +66,28 @@ export function BatchPanel({ v, perms, sym, labels, problems, methods, accounts,
         <div className="flex items-baseline justify-between border-t border-line-soft pt-1.5"><span className="font-semibold">Pending</span><span className="text-[17px] font-semibold tabular-nums">{fmt(b.pending, sym)}</span></div>
         <div className="flex flex-wrap gap-1.5">
           {open && perms.changeStatus && <Button variant="secondary" onClick={() => setModal("status")}>Apply to all…</Button>}
+          {open && perms.create && <Button variant="secondary" onClick={() => setModal("pay")}>Take money</Button>}
           {perms.deliver && b.readyCount > 0 && <Button variant="money" onClick={() => setModal("deliver")}>Deliver whole batch ({b.readyCount})</Button>}
-          {open && perms.create && <Button variant="ghost" onClick={() => setModal("add")}>+ Device</Button>}
+          {open && perms.create && <Button variant="ghost" onClick={() => setModal("add")}>+ Item</Button>}
           {open && perms.update && <Button variant="ghost" onClick={() => setModal("link")}>Link a job</Button>}
           {open && perms.update && <Button variant="ghost" className="!text-red-700" disabled={pending} onClick={() => setModal("remove")}>Remove this job</Button>}
         </div>
       </>) : (
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[12.5px] text-ink-soft">More devices from this customer?</span>
-          {perms.create && <Button variant="ghost" onClick={() => setModal("add")}>+ Device</Button>}
+          <span className="text-[12.5px] text-ink-soft">More items from this customer?</span>
+          {perms.create && <Button variant="ghost" onClick={() => setModal("add")}>+ Item</Button>}
           {perms.update && <Button variant="ghost" onClick={() => setModal("link")}>Link a job</Button>}
         </div>
       )}
+      {modal === "pay" && b && <CollectPaymentModal title={`Money for batch ${b.batchNo}`} subtitle={openDue > 0.005 ? `${fmt(openDue, sym)} to pay on ${b.jobs.filter((j) => !j.final).length} open jobs` : v.customer?.name} total={openDue.toFixed(2)} openAmount={openDue > 0.005 ? undefined : "Advance"}
+        sym={sym} methods={methods} accounts={accounts} canCredit={false} allowPartial allowAdvance busy={pending} confirmLabel="Take money" onClose={() => setModal(null)}
+        onConfirm={(pays) => start(async () => {
+          const r = await takeAdvanceAction({ jobId: job.id, payments: pays.filter((p) => Number(p.amount) > 0 && p.paymentMethodId).map((p) => ({ paymentMethodId: p.paymentMethodId, accountId: p.accountId, amount: Number(p.amount), referenceNo: p.referenceNo || null, tendered: null })) });
+          if (!r.ok) { toast(r.error.message, "error"); return; }
+          toast("Money taken for the batch"); setModal(null); router.refresh();
+        })} />}
       {modal === "status" && <StatusAllModal v={v} labels={labels} canBackdate={!!perms.backdate} onClose={() => setModal(null)} />}
-      {modal === "add" && <AddDeviceModal v={v} problems={problems} onClose={() => setModal(null)} />}
+      {modal === "add" && <AddDeviceModal v={v} settings={settings} onClose={() => setModal(null)} />}
       {modal === "link" && <LinkModal v={v} onClose={() => setModal(null)} />}
       {modal === "remove" && <RemoveModal v={v} sym={sym} onClose={() => setModal(null)} />}
       {modal === "deliver" && b && !bw && <WarrantyStepModal title={`Deliver batch ${b.batchNo} — warranty`} terms={warranty.terms} defaultDays={warranty.days} canBackdate={false} hasBill={false} printOnly
@@ -122,15 +133,15 @@ function StatusAllModal({ v, labels, canBackdate, onClose }: { v: RepairJobView;
     <Modal title={`Apply to all in batch ${v.job.batchNo}`} onClose={onClose}>
       <form className="flex flex-col gap-3 text-[14px]" onSubmit={(e) => { e.preventDefault(); if (!res) apply(); else onClose(); }}>
         {!res ? (<>
-          <Field label="Move every device to"><Select value={to} onChange={(e) => setTo(e.target.value)}>{REPAIR_OPEN.filter((s) => s !== "waiting_approval").map((s) => <option key={s} value={s}>{labels[s] ?? s}</option>)}</Select></Field>
+          <Field label="Move every item to"><Select value={to} onChange={(e) => setTo(e.target.value)}>{REPAIR_OPEN.filter((s) => s !== "waiting_approval").map((s) => <option key={s} value={s}>{labels[s] ?? s}</option>)}</Select></Field>
           {to === "ready" && <div className="grid grid-cols-2 gap-1.5"><Choice on={resolved} onClick={() => setResolved(true)}>Issue fixed</Choice><Choice on={!resolved} onClick={() => setResolved(false)}>Not fixed</Choice></div>}
           <Field label="Note (optional)"><Input value={note} onChange={(e) => setNote(e.target.value)} /></Field>
           {to === "ready" && canBackdate && <Field label="Ready earlier?" hint="Leave empty for now"><Input type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} /></Field>}
-          <p className="text-[12.5px] text-ink-soft">Devices that can&apos;t make this move (closed, already there) are left as they are and listed.</p>
+          <p className="text-[12.5px] text-ink-soft">Items that can&apos;t make this move (closed, already there) are left as they are and listed.</p>
           {err && <Alert>{err}</Alert>}
           <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={onClose}>Back</Button><Button type="submit" disabled={pending} autoFocus>{pending ? "Saving…" : "Apply to all"}</Button></div>
         </>) : (<>
-          <p>{res.moved.length ? `Moved: ${res.moved.map((m) => m.jobNo).join(", ")}` : "No device moved."}</p>
+          <p>{res.moved.length ? `Moved: ${res.moved.map((m) => m.jobNo).join(", ")}` : "No item moved."}</p>
           {res.skipped.length > 0 && <div><div className="font-semibold">Skipped</div><ul className="list-disc pl-5 text-[13.5px]">{res.skipped.map((s) => <li key={s.jobNo}>{s.jobNo} — {s.reason}</li>)}</ul></div>}
           <div className="flex justify-end"><Button type="submit" autoFocus>Done</Button></div>
         </>)}
@@ -139,9 +150,10 @@ function StatusAllModal({ v, labels, canBackdate, onClose }: { v: RepairJobView;
   );
 }
 
-function AddDeviceModal({ v, problems, onClose }: { v: RepairJobView; problems: string[]; onClose: () => void }) {
+function AddDeviceModal({ v, settings, onClose }: { v: RepairJobView; settings: RepairSettings; onClose: () => void }) {
   const router = useRouter(); const [pending, start] = useTransition();
-  const [d, setD] = useState({ imei: "", brand: "", model: "", colour: "", problems: [] as string[], description: "", estimate: "" });
+  const [d, setD] = useState({ deviceType: v.job.deviceType, imei: "", imei2: "", brand: "", model: "", colour: "", itemDetails: {} as Record<string, string>, problems: [] as string[], description: "", estimate: "" });
+  const L = chipsFor(settings, d.deviceType);
   const [err, setErr] = useState<string | null>(null);
   const save = () => start(async () => {
     setErr(null);
@@ -151,22 +163,18 @@ function AddDeviceModal({ v, problems, onClose }: { v: RepairJobView; problems: 
     onClose(); router.refresh();
   });
   return (
-    <Modal title={v.job.batchNo ? `Add a device to batch ${v.job.batchNo}` : `Add a device with ${v.job.jobNo}`} onClose={onClose} width="w-[620px]">
+    <Modal title={v.job.batchNo ? `Add an item to batch ${v.job.batchNo}` : `Add an item with ${v.job.jobNo}`} onClose={onClose} width="w-[620px]">
       <div className="flex flex-col gap-3">
         <p className="text-[12.5px] text-ink-soft">Same customer, shop, technician and promised time. Open the new job afterwards for photos, lock and the rest.</p>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          <Field label="IMEI / serial"><Input value={d.imei} onChange={(e) => setD({ ...d, imei: e.target.value })} className="font-mono" autoFocus /></Field>
-          <Field label="Brand"><Input value={d.brand} onChange={(e) => setD({ ...d, brand: e.target.value })} /></Field>
-          <Field label="Model"><Input value={d.model} onChange={(e) => setD({ ...d, model: e.target.value })} /></Field>
-          <Field label="Colour"><Input value={d.colour} onChange={(e) => setD({ ...d, colour: e.target.value })} /></Field>
-        </div>
-        <ChipPicker label="What's wrong" options={problems} value={d.problems} onChange={(p) => setD({ ...d, problems: p })} />
+        <ItemTypePicker types={settings.itemTypes.filter((t) => t.on || t.key === d.deviceType)} value={d.deviceType} onChange={(deviceType) => setD({ ...d, deviceType, itemDetails: {}, problems: [] })} />
+        <ItemFields type={L.type} v={d} set={(p) => setD((x) => ({ ...x, ...p }))} autoFocus />
+        <ChipPicker label="What's wrong" options={L.problems} value={d.problems} onChange={(p) => setD({ ...d, problems: p })} />
         <div className="grid grid-cols-[1fr_160px] gap-3">
           <Field label="Description"><Input value={d.description} onChange={(e) => setD({ ...d, description: e.target.value })} /></Field>
           <Field label="Estimate"><Input type="number" min="0" step="any" value={d.estimate} onChange={(e) => setD({ ...d, estimate: e.target.value })} /></Field>
         </div>
         {err && <Alert>{err}</Alert>}
-        <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>Back</Button><Button disabled={pending} onClick={save}>{pending ? "Saving…" : "Add device"}</Button></div>
+        <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>Back</Button><Button disabled={pending} onClick={save}>{pending ? "Saving…" : "Add item"}</Button></div>
       </div>
     </Modal>
   );

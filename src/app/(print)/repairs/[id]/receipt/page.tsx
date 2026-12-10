@@ -11,6 +11,7 @@ import { printShell } from "@/lib/print/shell";
 import { PrintShell } from "@/components/print/templates/shell";
 
 const RC_CSS = `.rc td { padding: 2px 4px; vertical-align: top } .rc { width: 100%; border-collapse: collapse } .rc th { text-align: left; border-bottom: 1px solid #000; padding: 2px 4px }`;
+import { itemFacts, itemTypeOf } from "@/lib/services/repair-items";
 import { deviceName } from "@/components/repairs/status";
 import { businessCountry } from "@/lib/countries";
 import { showPhone } from "@/lib/phone-core";
@@ -63,7 +64,7 @@ export default async function RepairReceipt({ params, searchParams }: { params: 
         return (
           <div key={j.job.id} className="mt-2 border border-black p-2" style={{ breakInside: "avoid" }}>
             <div className="flex justify-between gap-2 font-bold"><span>{j.job.jobNo}</span><span>{deviceName(j.job)}</span></div>
-            {j.job.imei && <div>IMEI <span className="font-mono">{j.job.imei}{j.job.imei2 ? ` / ${j.job.imei2}` : ""}</span></div>}
+            {itemFacts(itemTypeOf(rs.itemTypes, j.job.deviceType), j.job).map((x) => <div key={x.label}>{x.label}: <span className={x.code ? "font-mono" : ""}>{x.value}</span></div>)}
             <div>Problem: {j.job.problems.join(", ") || "—"}</div>
             <table className="rc mt-1">
               <thead><tr><th>{rs.receiptShowParts ? "Work done / parts" : "Work done"}</th><th className="w-12 text-right">Qty</th><th className="w-24 text-right">Amount</th></tr></thead>
@@ -103,7 +104,7 @@ export default async function RepairReceipt({ params, searchParams }: { params: 
         {rs.afterTerms && <p className="mt-1 whitespace-pre-line text-[11.5px]">{rs.afterTerms}</p>}
       </div>
       <div className={thermal ? "mx-auto mt-2 w-28 text-center" : "mt-3 flex items-end justify-between gap-4"}>
-        {!thermal && <div className="text-[11.5px]">Keep this receipt — show it with the device for a warranty claim.</div>}
+        {!thermal && <div className="text-[11.5px]">Keep this receipt — show it with the item for a warranty claim.</div>}
         <div className={thermal ? "" : "w-28 shrink-0 text-center"}>
           {/* the SVG comes from the qrcode library on our server */}
           <div dangerouslySetInnerHTML={{ __html: qr }} />

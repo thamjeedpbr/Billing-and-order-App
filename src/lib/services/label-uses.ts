@@ -1,4 +1,5 @@
 import "server-only";
+import { DEFAULT_ITEM_TYPES } from "./repair-items";
 import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import { layoutContent, type PlacedLabel, type SavedLabelTemplate } from "@/lib/labels";
@@ -40,7 +41,7 @@ export async function usedTagLabels(session: Session, serialId: number, qty: num
   return out;
 }
 
-const deviceName = (j: { brand: string | null; model: string | null; colour?: string | null }) => [j.brand, j.model].filter(Boolean).join(" ") + (j.colour ? ` - ${j.colour}` : "") || "Device";
+const deviceName = (j: { brand: string | null; model: string | null; colour?: string | null; deviceType?: string | null }) => [j.brand, j.model].filter(Boolean).join(" ") + (j.colour ? ` - ${j.colour}` : "") || DEFAULT_ITEM_TYPES.find((t) => t.key === j.deviceType)?.label || "Item";
 
 /** A repair job's sticker — one per device of its batch (`one` = just this job). Null when the job isn't there. */
 export async function repairStickerLabels(session: Session, jobId: number, one: boolean, t?: string | null) {

@@ -5,7 +5,6 @@ import * as s from "@/lib/db/schema";
 import type { Session } from "@/lib/auth/session";
 import { partyOptions } from "./party-options";
 import { repairUsers } from "./repair";
-import { usedDeviceSettings } from "./used-devices-config";
 import { agentModeOf } from "@/lib/commission-rules";
 import { myAccountsWhere } from "@/lib/auth/locations";
 
@@ -52,7 +51,3 @@ export async function repairAgents(session: Session) {
     .where(and(eq(s.users.businessId, session.business!.id), isNull(s.users.deletedAt), eq(s.users.isActive, true))).orderBy(s.users.firstName);
   return rows.filter((u) => mode !== "dedicated_agents" || u.agent).map((u) => ({ id: u.id, name: `${u.first} ${u.last ?? ""}`.trim() }));
 }
-
-/** Device types for a repair job: the used-devices types that are shown (docs/30 §1–2). */
-export const repairDeviceTypes = (session: Session) => usedDeviceSettings(session.business!.settings).deviceTypes.filter((t) => !t.hidden).map((t) => ({ key: t.key, label: t.label, icon: t.icon }));
-

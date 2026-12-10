@@ -1,4 +1,6 @@
 "use client";
+import { createPortal } from "react-dom";
+import { Icon } from "@/components/shell/icons";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { searchCustomersAction, quickAddCustomerAction } from "@/lib/services/sales";
@@ -123,6 +125,13 @@ export function RentalEditor({ fleets, sym, canEditPrice, initial, addonDefs = [
     });
   };
 
+  const [picking, setPicking] = useState(false);
+  /** phones: "−" in the Add items list — one less of a bulk item, or the last unit taken off */
+  const less = (id: number) => setLines((ls) => {
+    const i = ls.findLastIndex((l) => l.productId === id); if (i < 0) return ls;
+    return ls[i]!.tracking === "bulk" && Number(ls[i]!.qty) > 1 ? ls.map((l, j) => (j === i ? { ...l, qty: String(Number(l.qty) - 1) } : l)) : ls.filter((_, j) => j !== i);
+  });
+
   const submit = (confirm: boolean) => start$(async () => {
     setErr(null);
     if (!customer) { setErr("Pick a customer"); return; }
@@ -209,8 +218,10 @@ export function RentalEditor({ fleets, sym, canEditPrice, initial, addonDefs = [
         </div>}>
         {err && <div className="mb-3"><Alert>{err}</Alert></div>}
         {quoteErr && lines.length > 0 && <div className="mb-3"><Alert tone="info">{quoteErr}</Alert></div>}
-        <ItemSearch locationId={locationId} start={startIso} end={endIso} excludeRentalId={initial?.id ?? null} onPick={add} sym={sym} />
-        <div className="mt-3 overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
+        <div className="max-sm:hidden"><ItemSearch locationId={locationId} start={startIso} end={endIso} excludeRentalId={initial?.id ?? null} onPick={add} sym={sym} /></div>
+        <button type="button" onClick={() => setPicking(true)} className="flex h-[52px] w-full items-center justify-center gap-2 rounded-xl border border-dashed border-accent bg-white text-[16px] font-semibold text-accent-2 active:bg-brand-soft sm:hidden"><Icon name="plus" className="h-5 w-5" />{lines.length ? "Add more items" : "Add items to rent"}</button>
+        {picking && <PhonePicker locationId={locationId} start={startIso} end={endIso} excludeRentalId={initial?.id ?? null} sym={sym} lines={lines} total={quote?.totals.rent ?? null} onPick={add} onLess={less} onClose={() => setPicking(false)} />}
+        <div className={`mt-3 overflow-auto${lines.length ? "" : " max-sm:hidden"} rounded-md border border-line bg-white shadow-[var(--shadow)]`}>
           <table className="dt">
             <thead><tr><th>Item</th><th className="w-24 num">Qty</th><th className="w-44">Unit</th><th>Period</th><th className="w-20">Insure</th><th className="w-28 num">Deposit</th>{canEditPrice && <th className="w-40">Price change</th>}<th className="w-28 num">Rent</th><th className="w-8" /></tr></thead>
             <tbody>
@@ -245,7 +256,7 @@ export function RentalEditor({ fleets, sym, canEditPrice, initial, addonDefs = [
                     {l.force === "manual" && <ManualRows rows={l.manual} rates={l.rates} sym={sym} onChange={(m) => set(i, { manual: m })} />}
                     <Input value={l.priceOverride} onChange={(e) => set(i, { priceOverride: e.target.value })} placeholder="or type the rent" inputMode="decimal" className="mt-1 !h-[30px] text-right tabular-nums" aria-label="Rent override" />{l.priceOverride !== "" && <Input value={l.overrideReason} onChange={(e) => set(i, { overrideReason: e.target.value })} placeholder="why?" className="mt-1 !h-[30px]" />}</td>}
                   <td className="num font-semibold">{q(i) ? fmt(q(i)!.rent, sym) : "…"}{q(i) && q(i)!.rent !== q(i)!.autoRent && <div className="text-[11px] font-normal text-ink-soft line-through">{fmt(q(i)!.autoRent, sym)}</div>}</td>
-                  <td><button type="button" className="rounded px-1.5 text-ink-soft hover:bg-red-50 hover:text-red-700" onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))} aria-label="Remove">✕</button></td>
+                  <td><button type="button" className="rounded px-1.5 text-ink-soft hover:bg-red-50 hover:text-red-700" onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))} aria-label="Remove"><span className="max-sm:hidden">✕</span><span className="sm:hidden">Remove</span></button></td>
                 </tr>
               ))}
             </tbody>
@@ -358,6 +369,52 @@ function CustomerPicker({ value, onChange }: { value: Customer | null; onChange:
       <button type="button" className="self-start text-[12.5px] text-accent hover:underline" onClick={() => { setAdding(true); setName(/^\d+$/.test(q.trim()) ? "" : q); setMobile(/^\d+$/.test(q.trim()) ? q.trim() : ""); }}>+ New customer</button>
     </div>
   );
+}
+
+/** Phones: the items for rent as a full-screen list with "+" (docs/24 §4), like a bill's Add items. */
+function PhonePicker({ locationId, start, end, excludeRentalId, sym, lines, total, onPick, onLess, onClose }: { locationId: number; start: string; end: string; excludeRentalId: number | null; sym: string; lines: Line[]; total: string | number | null; onPick: (it: RentableItem) => void; onLess: (productId: number) => void; onClose: () => void }) {
+  const [q, setQ] = useState("");
+  const [rows, setRows] = useState<RentableItem[] | null>(null);
+  useEffect(() => {
+    if (!start || !end || !locationId) return;
+    let on = true;
+    const t = setTimeout(async () => { const r = await searchRentable({ q, locationId, start, end, excludeRentalId }).catch(() => null); if (on) setRows(r?.ok ? r.data : []); }, q ? 250 : 0);
+    return () => { on = false; clearTimeout(t); };
+  }, [q, locationId, start, end, excludeRentalId]);
+  useEffect(() => { const was = document.body.style.overflow; document.body.style.overflow = "hidden"; return () => { document.body.style.overflow = was; }; }, []);
+  const count = lines.reduce((a, l) => a + Number(l.qty || 0), 0);
+  return createPortal(
+    <div role="dialog" aria-modal="true" aria-label="Items to rent" className="fixed inset-0 z-[130] flex flex-col bg-app text-ink sm:hidden">
+      <header className="flex h-14 shrink-0 items-center gap-2 bg-brand px-2 text-white">
+        <button type="button" onClick={onClose} aria-label="Back to the rental" className="grid h-10 w-9 place-items-center"><Icon name="back" className="h-6 w-6" /></button>
+        <span className="flex-1 text-[18px] font-semibold">Items to rent</span>
+      </header>
+      <div className="shrink-0 p-3 pb-2.5"><div className="rounded-2xl border border-line bg-white p-2 shadow-[var(--shadow)]"><label className="relative block"><Icon name="search" className="pointer-events-none absolute left-3.5 top-3.5 h-5 w-5 text-ink-soft" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }} enterKeyHint="search" autoComplete="off" placeholder="Name, SKU or barcode" aria-label="Find an item to rent" className="h-12 w-full rounded-xl bg-app pl-11 pr-3 text-[16px] outline-none focus:ring-2 focus:ring-accent/30" /></label></div></div>
+      <ul className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 pb-3">
+        {!rows && <li className="py-10 text-center text-[14px] text-ink-soft">{start && end ? "Loading…" : "Pick the dates first."}</li>}
+        {rows?.length === 0 && <li className="py-10 text-center text-[14px] text-ink-soft">No rentable items match. Set items up in Rental items &amp; rates.</li>}
+        {rows?.map((it) => {
+          const n = lines.filter((l) => l.productId === it.id).reduce((a, l) => a + Number(l.qty || 0), 0), free = Number(it.free);
+          const key = "grid h-11 w-11 place-items-center text-[22px] font-medium text-accent-2 active:bg-brand-soft disabled:opacity-35";
+          return (
+            <li key={it.id} className={`flex items-center gap-2.5 rounded-xl border bg-white px-3 py-2.5 ${n ? "border-accent" : "border-line"}`}>
+              <div className="min-w-0 flex-1">
+                <div className="line-clamp-2 text-[15px] font-semibold leading-snug">{it.name}</div>
+                <div className="text-[13px] text-ink-soft">{it.rates.map((r) => `${tierName(r)} ${fmt(r.price, sym)}`).join(" · ") || "No rate set"}</div>
+                <div className={`text-[12.5px] font-medium ${free > 0 ? "text-ink-soft" : "text-stop"}`}>{free} of {Number(it.total)} free on these dates</div>
+              </div>
+              {n > 0
+                ? <div className="flex h-11 shrink-0 items-center overflow-hidden rounded-[10px] border border-line"><button type="button" className={key} onClick={() => onLess(it.id)} aria-label={`Less ${it.name}`}>−</button><b className="min-w-7 text-center text-[16px] tabular-nums">{n}</b><button type="button" className={key} disabled={n >= free} onClick={() => onPick(it)} aria-label={`More ${it.name}`}>+</button></div>
+                : <button type="button" disabled={free <= 0} onClick={() => onPick(it)} aria-label={`Add ${it.name}`} className="grid h-11 w-11 shrink-0 place-items-center rounded-[10px] bg-accent text-white active:bg-accent-2 disabled:opacity-35"><Icon name="plus" className="h-5 w-5" /></button>}
+            </li>
+          );
+        })}
+      </ul>
+      <footer className="shrink-0 border-t border-line bg-white p-3 pb-[max(.75rem,env(safe-area-inset-bottom))]">
+        <button type="button" onClick={onClose} className="flex h-[50px] w-full items-center justify-between rounded-xl bg-accent px-4 text-[16px] font-semibold text-white active:bg-accent-2"><span>{count ? `${count} item${count === 1 ? "" : "s"}${total != null ? ` · ${fmt(total, sym)}` : ""}` : "Nothing added yet"}</span><span>{count ? "Continue" : "Close"}</span></button>
+      </footer>
+    </div>, document.body);
 }
 
 function ItemSearch({ locationId, start, end, excludeRentalId, onPick, sym }: { locationId: number; start: string; end: string; excludeRentalId: number | null; onPick: (it: RentableItem) => void; sym: string }) {

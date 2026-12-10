@@ -3,6 +3,8 @@ import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { InfiniteTable, type Col, type Page } from "@/components/ui/InfiniteTable";
+import { PhoneCard } from "@/components/ui/PhoneCard";
+import type { RowAction } from "@/components/ui/RowActions";
 import { MoreMenu, type MenuItem } from "@/components/ui/RowMenu";
 import { Badge } from "@/components/ui";
 import { fmt } from "@/components/documents/money";
@@ -70,13 +72,30 @@ export function UsedDeviceTable({ initial, types = [], loadMore, sym, can, showB
     { key: "grade", label: "Grade", mobile: "hide", render: (r) => (r.grade ? <Badge tone={r.grade === "D" ? "red" : r.grade === "A" ? "green" : "neutral"}>{r.grade}</Badge> : "—") },
     { key: "days", label: "Days", align: "right", mobile: "hide", render: (r) => <span className={r.days > 60 && r.status === "in_stock" ? "font-semibold text-stop" : ""}>{r.days}</span> },
     ...(can.cost ? [{ key: "cost", label: "Cost", align: "right" as const, mobile: "hide" as const, render: (r: DeviceListRow) => (r.cost != null ? fmt(r.cost, sym) : "—") }] : []),
-    { key: "asking", label: "Asking", align: "right", mobile: "value", render: (r) => (r.askingPrice != null ? <b>{fmt(r.askingPrice, sym)}</b> : "—") },
+    { key: "asking", label: "Asking", align: "right", mobile: "value", render: (r) => r.sale ? <span className="leading-tight"><b>{fmt(r.sale.price, sym)}</b><span className="block text-[11.5px] text-ink-soft">sold</span></span> : (r.askingPrice != null ? <b>{fmt(r.askingPrice, sym)}</b> : "—") },
     { key: "status", label: "Status", mobile: "badge", render: (r) => { const p = STATUS_PILL[r.status] ?? { label: r.status, tone: "neutral" as const }; return <span className="flex gap-1"><Badge tone={p.tone}>{p.label}</Badge>{r.status === "in_stock" && !r.listed && <Badge tone="amber">Not listed</Badge>}</span>; } },
     { key: "act", label: "", className: "act w-12 !py-0.5 text-right", mobile: "hide", render: (r) => <MoreMenu items={menu(r)} /> },
   ];
+  const card = (r: DeviceListRow) => {
+    const t = deviceTypeOf({ deviceTypes: types }, r.deviceType), p = STATUS_PILL[r.status] ?? { label: r.status, tone: "neutral" as const };
+    const toSeller = can.paySeller && !r.buyCancelled && sellerDue(r) > 0.005, fromBuyer = can.collect && payment && r.sale && buyerDue(r) > 0.005;
+    const acts: RowAction[] = [
+      { kind: "link", icon: "eye", title: "View", href: `/used-devices/${r.serialId}` },
+      ...(fromBuyer ? [{ kind: "button", icon: "wallet", title: `Collect ${fmt(buyerDue(r), sym)} from buyer`, short: "Collect", tone: "green", onClick: () => setCollectRow(r) } as const] : []),
+      ...(toSeller ? [{ kind: "button", icon: "cash", title: `Pay seller ${fmt(sellerDue(r), sym)}`, short: "Pay", tone: "green", onClick: () => setPayRow(r) } as const] : []),
+      { kind: "button", icon: "tag", title: "Price tag", short: "Sticker", onClick: () => open(`/used-devices/print/tag/${r.serialId}`) },
+      ...(can.edit ? [{ kind: "link", icon: "pencil", title: "Edit details", short: "Edit", href: `/used-devices/${r.serialId}?do=edit` } as const] : []),
+      ...(can.slip ? [{ kind: "button", icon: "print", title: "Buy slip", short: "Slip", onClick: () => open(`/used-devices/print/slip/${r.serialId}`) } as const] : []),
+    ];
+    return <PhoneCard name={[r.brand, r.model].filter(Boolean).join(" ") || "—"} no={<>{r.docNo ?? "—"} · {fmtDate(r.boughtAt, tz)}</>} amount={r.sale ? fmt(r.sale.price, sym) : r.askingPrice != null ? fmt(r.askingPrice, sym) : undefined}
+      due={toSeller ? `Owe seller ${fmt(sellerDue(r), sym)}` : fromBuyer ? `Buyer owes ${fmt(buyerDue(r), sym)}` : undefined}
+      lines={[types.length ? specLine(t, r, r.specs) : r.colour, <span key="i" className="font-mono text-[13px]">{r.imei}</span>, can.cost && r.cost != null ? `Cost ${fmt(r.cost, sym)}` : null,
+        can.seller && r.seller ? `Seller: ${r.seller.name}` : null, r.sale && r.askingPrice != null ? `Asked ${fmt(r.askingPrice, sym)}` : null, r.sale ? `Buyer: ${r.sale.walkIn ? "Walk-in customer" : r.sale.name ?? "—"}` : null]}
+      pills={<><Badge tone={p.tone}>{p.label}</Badge>{r.status === "in_stock" && !r.listed && <Badge tone="amber">Not listed</Badge>}{r.grade && <Badge tone={r.grade === "D" ? "red" : "neutral"}>Grade {r.grade}</Badge>}{r.status === "in_stock" && <span className={`text-[13px] ${r.days > 60 ? "font-semibold text-stop" : "text-ink-soft"}`}>{r.days} day{r.days === 1 ? "" : "s"}</span>}</>} acts={acts} />;
+  };
   return (
     <>
-      <InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.serialId} rowHref={(r) => `/used-devices/${r.serialId}`} empty={empty} />
+      <InfiniteTable mobileCard={card} columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.serialId} rowHref={(r) => `/used-devices/${r.serialId}`} empty={empty} />
       {payRow && <PaySellerModal serialId={payRow.serialId} due={sellerDue(payRow)} total={payRow.buy?.total} sym={sym} methods={sellerMethods} accounts={sellerAccounts} onClose={() => setPayRow(null)} />}
       {collectRow?.sale && payment && (
         <SalePaySheet id={collectRow.sale.docId} docNo={collectRow.sale.docNo} due={buyerDue(collectRow)} methods={payment.methods} accounts={payment.accounts} sym={sym}

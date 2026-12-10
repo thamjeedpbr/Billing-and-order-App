@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import { z } from "zod";
 import { getDb } from "@/lib/db/client";
 import { action, AppError } from "@/lib/actions";
-import { deleteVideo, finishUpload, saveVideoSettingsTx, setShowCustomer, startSchema, startUpload, saveVideo, listVideos } from "@/lib/services/video";
+import { deleteVideo, finishUpload, saveVideoSettingsTx, setShowCustomer, renameVideo, startSchema, startUpload, saveVideo, listVideos } from "@/lib/services/video";
 import { VIDEO_ENTITIES } from "@/lib/db/schema/video";
 import { VIDEO_CHANNELS, videoSettings } from "@/lib/services/video-config";
 import { logEvent } from "@/lib/db/log";
@@ -35,6 +35,11 @@ export const videosOf = action({
 export const setVideoShow = action({
   schema: z.object({ id: z.coerce.number().int().positive(), show: z.boolean() }), permission: "video_evidence.view",
   run: async ({ id, show }, session) => { const db = await getDb(); return db.transaction((tx) => setShowCustomer(tx, session, id, show)); },
+});
+
+export const nameVideo = action({
+  schema: z.object({ id: z.coerce.number().int().positive(), name: z.string().trim().max(80).default("") }), permission: "video_evidence.record",
+  run: async ({ id, name }, session) => { const db = await getDb(); return db.transaction((tx) => renameVideo(tx, session, id, name)); },
 });
 
 export const removeVideo = action({

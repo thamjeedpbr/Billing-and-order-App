@@ -3,12 +3,13 @@ import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { updateJobAction } from "@/app/(app)/repairs/actions";
 import type { CustomerOption } from "@/lib/services/sale-options";
-import type { RepairSettings } from "@/lib/services/repair-settings";
+import { chipsFor, type RepairSettings } from "@/lib/services/repair-settings";
 import { Alert, Button, Checkbox, Choice, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
 import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
 import { CustomerPicker } from "@/components/sales/CustomerPicker";
 import { toast } from "@/components/ui/toast";
 import { PatternLock } from "./IntakeBits";
+import { ItemFields, ItemTypePicker } from "./ItemFields";
 
 type LockType = "none" | "pin" | "password" | "pattern";
 export type EditJob = {
@@ -16,7 +17,7 @@ export type EditJob = {
   problems: string[]; description: string; accessoriesIn: string[]; risks: string[]; condition: Record<string, boolean | null>;
   lockType: LockType; hasLock: boolean; estimate: string; promisedAt: string; technicianId: number | null; notes: string; advanceTaken: boolean;
   waUpdates: boolean; intakeWarranty: boolean; intakeWarrantyNote: string; intakeWarrantyUntil: string;
-  /** docs/30 §2 */ missingItems: string[]; priority: "normal" | "urgent" | "express";
+  /** docs/30 §2 */ deviceType: string; itemDetails: Record<string, string>; missingItems: string[]; priority: "normal" | "urgent" | "express";
 };
 const LOCKS = [["none", "None"], ["pin", "PIN"], ["password", "Password"], ["pattern", "Pattern"]] as const;
 const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
@@ -34,6 +35,8 @@ export function EditJobForm({ job, customers: initialCustomers, users, settings,
   const [error, setError] = useState<string | null>(null);
   const set = (patch: Partial<typeof d>) => setD((x) => ({ ...x, ...patch }));
   const back = `/repairs/${job.id}`;
+  const L = chipsFor(settings, d.deviceType);
+  const types = settings.itemTypes.filter((t) => t.on || t.key === d.deviceType);
 
   const submit = (e: FormEvent) => {
     e.preventDefault(); setError(null);
@@ -42,7 +45,7 @@ export function EditJobForm({ job, customers: initialCustomers, users, settings,
         jobId: job.id, imei: d.imei, imei2: d.imei2, brand: d.brand, model: d.model, colour: d.colour, problems: d.problems, description: d.description,
         accessoriesIn: d.accessoriesIn, risks: d.risks, condition: d.condition, estimate: d.estimate, promisedAt: d.promisedAt, notes: d.notes,
         lockType: d.lockType, lockSecret: d.lockType === "none" ? null : d.lockSecret, keepLock: true,
-        missingItems: d.missingItems, priority: d.priority,
+        deviceType: d.deviceType, itemDetails: d.itemDetails, missingItems: d.missingItems, priority: d.priority,
         waUpdates: d.waUpdates, intakeWarranty: d.intakeWarranty, intakeWarrantyNote: d.intakeWarrantyNote, intakeWarrantyUntil: d.intakeWarrantyUntil,
         ...(Number(d.contactId) !== job.contactId ? { contactId: Number(d.contactId) } : {}),
         ...(canAssign ? { technicianId: d.technicianId || null } : {}),
@@ -54,7 +57,7 @@ export function EditJobForm({ job, customers: initialCustomers, users, settings,
 
   return (
     <form onSubmit={submit} data-hotkey-form className="contents">
-      <EditorLayout backHref={back} title={`Edit ${job.jobNo}`} subtitle="Device, problem, estimate and promised time" hints={[["Ctrl+S", "Save"], ["Esc", "Back"]]}
+      <EditorLayout backHref={back} title={`Edit ${job.jobNo}`} subtitle="Item, problem, estimate and promised time" hints={[["Ctrl+S", "Save"], ["Esc", "Back"]]}
         side={<>
           {!job.isInternal && (
             <SideSection title="Customer" hint={job.advanceTaken ? "An advance was taken — the customer stays" : undefined}>
@@ -82,24 +85,19 @@ export function EditJobForm({ job, customers: initialCustomers, users, settings,
           </div>
         </div>}>
         <section className="gbox flex flex-col gap-3">
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-            <Field label="IMEI / serial"><Input value={d.imei} onChange={(e) => set({ imei: e.target.value })} className="font-mono" /></Field>
-            <Field label="IMEI 2"><Input value={d.imei2} onChange={(e) => set({ imei2: e.target.value })} className="font-mono" /></Field>
-            <Field label="Brand"><Input value={d.brand} onChange={(e) => set({ brand: e.target.value })} /></Field>
-            <Field label="Model"><Input value={d.model} onChange={(e) => set({ model: e.target.value })} /></Field>
-            <Field label="Colour"><Input value={d.colour} onChange={(e) => set({ colour: e.target.value })} /></Field>
-          </div>
-          <Chips label="What's wrong" options={[...new Set([...settings.problems, ...d.problems])]} value={d.problems} onToggle={(v) => set({ problems: toggle(d.problems, v) })} />
+          <ItemTypePicker types={types} value={d.deviceType} onChange={(deviceType) => set({ deviceType })} />
+          <ItemFields type={L.type} v={d} set={set} />
+          <Chips label="What's wrong" options={[...new Set([...L.problems, ...d.problems])]} value={d.problems} onToggle={(v) => set({ problems: toggle(d.problems, v) })} />
           <Field label="Description"><Textarea rows={2} value={d.description} onChange={(e) => set({ description: e.target.value })} /></Field>
-          <Chips label="Handed in with" options={[...new Set([...settings.accessories, ...d.accessoriesIn])]} value={d.accessoriesIn} onToggle={(v) => set({ accessoriesIn: toggle(d.accessoriesIn, v) })} />
-          <Chips label="Not handed in" options={[...new Set([...settings.missingItems, ...d.missingItems])]} value={d.missingItems} onToggle={(v) => set({ missingItems: toggle(d.missingItems, v) })} />
+          <Chips label="Handed in with" options={[...new Set([...L.accessories, ...d.accessoriesIn])]} value={d.accessoriesIn} onToggle={(v) => set({ accessoriesIn: toggle(d.accessoriesIn, v) })} />
+          <Chips label="Not handed in" options={[...new Set([...L.missing, ...d.missingItems])]} value={d.missingItems} onToggle={(v) => set({ missingItems: toggle(d.missingItems, v) })} />
           <Chips label="Priority" options={["Normal", "Urgent", "Express"]} value={[d.priority[0]!.toUpperCase() + d.priority.slice(1)]} onToggle={(v) => set({ priority: v.toLowerCase() as typeof d.priority })} />
-          <Chips label="Customer accepts" options={[...new Set([...settings.risks, ...d.risks])]} value={d.risks} onToggle={(v) => set({ risks: toggle(d.risks, v) })} />
-          {settings.conditions.length > 0 && (
+          <Chips label="Customer accepts" options={[...new Set([...L.risks, ...d.risks])]} value={d.risks} onToggle={(v) => set({ risks: toggle(d.risks, v) })} />
+          {L.conditions.length + Object.keys(d.condition).length > 0 && (
             <div className="flex flex-col gap-1.5">
               <span className="text-[13.5px] font-medium text-ink-soft">Condition</span>
               <div className="grid gap-1.5 sm:grid-cols-2">
-                {[...new Set([...settings.conditions, ...Object.keys(d.condition)])].map((q) => (
+                {[...new Set([...L.conditions, ...Object.keys(d.condition)])].map((q) => (
                   <div key={q} className="flex items-center gap-2 text-[14px]">
                     <span className="min-w-0 flex-1">{q}</span>
                     {([[true, "Yes"], [false, "No"]] as const).map(([v, l]) => <Choice key={l} on={d.condition[q] === v} onClick={() => set({ condition: { ...d.condition, [q]: d.condition[q] === v ? null : v } })} className="w-14">{l}</Choice>)}
@@ -109,7 +107,7 @@ export function EditJobForm({ job, customers: initialCustomers, users, settings,
             </div>
           )}
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <Field label="Lock"><div className="flex gap-1">{LOCKS.map(([v, l]) => <Choice key={v} on={d.lockType === v} onClick={() => set({ lockType: v })} className="flex-1">{l}</Choice>)}</div></Field>
+            {(L.type.lock || job.hasLock) && <Field label="Screen lock"><div className="flex gap-1">{LOCKS.map(([v, l]) => <Choice key={v} on={d.lockType === v} onClick={() => set({ lockType: v })} className="flex-1">{l}</Choice>)}</div></Field>}
             {d.lockType === "pattern" && <div className="flex flex-col gap-1"><span className="text-[13.5px] font-medium text-ink-soft">{job.hasLock ? "Pattern — leave empty to keep the saved one" : "Pattern — saved encrypted, never printed"}</span><PatternLock value={d.lockSecret} onChange={(v) => set({ lockSecret: v })} /></div>}
             {d.lockType !== "none" && d.lockType !== "pattern" && <Field label={d.lockType === "pin" ? "PIN" : "Password"} hint={job.hasLock ? "Leave blank to keep the saved one" : "Saved encrypted — never printed"}>
               <Input value={d.lockSecret} onChange={(e) => set({ lockSecret: e.target.value })} autoComplete="off" placeholder={job.hasLock ? "••••" : ""} />

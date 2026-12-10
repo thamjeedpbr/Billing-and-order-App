@@ -5,7 +5,7 @@ import { Card } from "@/components/ui";
 import { useTimeZone } from "@/components/phone/CountryContext";
 import { productSalesAction } from "@/app/(app)/products/sales-actions";
 import type { ProductSalesStats } from "@/lib/services/product-sales";
-import { num2, qty as fq } from "@/lib/format";
+import { fmtDate, num2, qty as fq } from "@/lib/format";
 
 const PERIODS = [{ v: 30, l: "30 days" }, { v: 90, l: "90 days" }, { v: 365, l: "12 months" }] as const;
 const today = (tz: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date());
@@ -37,7 +37,7 @@ export function ProductSalesPanel({ productId, sym, unit }: { productId: number;
           <Tile label="Qty sold" value={`${fq(data.qty)} ${unit}`} hint={`${data.bills} bill${data.bills === 1 ? "" : "s"}${Number(data.returned) > 0 ? ` · ${fq(data.returned)} returned` : ""}`} />
           <Tile label="Revenue (before tax)" value={m(data.revenue)} />
           <Tile label="Profit" value={m(data.profit)} hint={data.margin != null ? `${data.margin}% margin` : data.profit == null ? "needs cost permission" : undefined} tone={data.profit != null && Number(data.profit) < 0 ? "red" : undefined} />
-          <Tile label="Average price" value={data.avgPrice ? `${sym}${num2(data.avgPrice)}` : "—"} hint="per unit, before tax" />
+          <Tile label="Average price" value={data.avgPrice ? `${sym}${num2(data.avgPrice)}` : "—"} hint={data.lowPrice && data.highPrice && data.lowPrice !== data.highPrice ? `sold from ${sym}${num2(data.lowPrice)} to ${sym}${num2(data.highPrice)}, with tax` : "per unit, before tax"} />
         </div>
         <div className="mt-3 grid gap-3 md:grid-cols-[1fr_260px]">
           <div>
@@ -58,6 +58,15 @@ export function ProductSalesPanel({ productId, sym, unit }: { productId: number;
             )}
           </div>
         </div>
+        {data.recent.length > 0 && (
+          <div className="mt-3">
+            <div className="mb-1 text-[11.5px] font-semibold text-ink-soft">Latest bills</div>
+            <ul className="divide-y divide-line-soft text-[12.5px]">{data.recent.map((r, i) => <li key={`${r.id}-${i}`} className="flex flex-wrap items-baseline gap-x-2 py-1">
+              <Link href={`/sales/${r.id}`} className="font-mono text-brand hover:underline">{r.docNo ?? `#${r.id}`}</Link><span className="text-ink-soft">{fmtDate(r.at, tz)}</span><span className="min-w-0 flex-1 truncate">{r.customer}</span>
+              <span className="tabular-nums">{r.isReturn ? "returned " : ""}{fq(r.qty)} {unit} × {sym}{num2(r.price)}</span>
+            </li>)}</ul>
+          </div>
+        )}
       </>)}
     </Card>
   );

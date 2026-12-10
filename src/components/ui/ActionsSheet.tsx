@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 /**
  * Phones: the ⋯ button of a record and the sheet it opens, holding the record's other actions (docs/mockups/phone.html,
@@ -18,7 +19,7 @@ export function ActionsSheet({ title, children, className }: { title: ReactNode;
       className={className ?? "grid h-11 w-11 place-items-center rounded-lg text-white active:bg-white/15"}>
       <svg viewBox="0 0 24 24" fill="currentColor" className="h-6 w-6"><circle cx="12" cy="5" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="12" cy="19" r="1.7" /></svg>
     </button>
-    {open && (
+    {open && createPortal(
       <div className="fixed inset-0 z-[140] flex items-end bg-title/40" onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(false); }} role="dialog" aria-modal="true">
         <div className="max-h-[85dvh] w-full overflow-auto rounded-t-[18px] bg-white text-ink pb-[max(1rem,env(safe-area-inset-bottom))] animate-[sheet-up_.18s_ease-out]">
           <div className="mx-auto mt-2 h-[5px] w-10 rounded-full bg-line" aria-hidden />
@@ -31,7 +32,6 @@ export function ActionsSheet({ title, children, className }: { title: ReactNode;
             {children}
           </div>
         </div>
-      </div>
-    )}
+      </div>, document.body)}
   </>);
 }

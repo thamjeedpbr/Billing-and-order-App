@@ -6,7 +6,7 @@ import { Modal } from "@/components/ui/Modal";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
-import { CORE_SPECS, deviceTypeOf, questionsFor, type UsedDeviceSettings } from "@/lib/services/used-devices-config";
+import { CORE_SPECS, ID_TYPES, deviceTypeOf, questionsFor, type UsedDeviceSettings } from "@/lib/services/used-devices-config";
 import { addRefurbishCost, buyerReturn, cancelBuy, editBuyPrice, returnToSeller, sendToRepair, setListed, updateDetails } from "@/app/(app)/used-devices/actions";
 import { PaySellerModal } from "./PaySellerModal";
 import { AccountPick, type MethodLite } from "@/components/payments/AccountPick";
@@ -21,6 +21,8 @@ type Dev = {
   batteryHealth: number | null; included: string[]; condition: Record<string, boolean | null>; grade: string | null; remarks: string | null;
   askingPrice: string | null; minPrice: string | null; marginScheme: boolean; buyPrice: string | null; refurbishCost: string | null; paidTotal: string; grandTotal: string;
   purchaseCancelled: boolean; title: string; imei: string; needsIdProof: boolean;
+  /** the seller's ID written on the buy — only for staff who may see the seller */
+  sellerId?: { type: string | null; number: string | null; address: string | null } | null;
   /** the bill it was sold on, for "Buyer return" */
   sale: { docNo: string | null; price: string; walkIn: boolean } | null;
 };
@@ -57,6 +59,7 @@ export function DeviceActions({ device: d, settings, sym, methods, accounts = []
   const [problems, setProblems] = useState(""); const [desc, setDesc] = useState("");
   const [price, setPrice] = useState(d.buyPrice ?? "");
   const [reason, setReason] = useState(""); const [methodId, setMethodId] = useState<number | null>(methods[0]?.id ?? null); const [accountId, setAccountId] = useState<number | null>(null);
+  const [sid, setSid] = useState(() => (d.sellerId ? { type: d.sellerId.type ?? "", number: d.sellerId.number ?? "", address: d.sellerId.address ?? "" } : null));
   const dt = deviceTypeOf(settings, d.deviceType);
   const hasSpec = (k: string) => dt.key === "phone" || dt.specs.some((x) => x.key === k);
   const extraSpecs = dt.specs.filter((x) => !(CORE_SPECS as readonly string[]).includes(x.key));
@@ -185,7 +188,7 @@ export function DeviceActions({ device: d, settings, sym, methods, accounts = []
         <Modal title="Edit details" onClose={close} width="w-[860px]">
           <form className="flex flex-col gap-3" onSubmit={(e) => {
             e.preventDefault();
-            run(() => updateDetails({ serialId: d.serialId, specs: specVals, imei2: f.imei2 || null, model: f.model, storage: f.storage, ram: f.ram, colour: f.colour, batteryHealth: f.battery, included, condition: answers, grade, remarks: f.remarks, askingPrice: f.asking, minPrice: f.min, marginScheme: f.marginScheme }) as Promise<Res>, "Saved");
+            run(() => updateDetails({ serialId: d.serialId, specs: specVals, imei2: f.imei2 || null, model: f.model, storage: f.storage, ram: f.ram, colour: f.colour, batteryHealth: f.battery, included, condition: answers, grade, remarks: f.remarks, askingPrice: f.asking, minPrice: f.min, marginScheme: f.marginScheme, sellerId: sid ? { type: sid.type || null, number: sid.number || null, address: sid.address || null } : undefined }) as Promise<Res>, "Saved");
           }}>
             {msg && <Alert>{msg}</Alert>}
             <div className="grid gap-3 md:grid-cols-4">
@@ -203,6 +206,12 @@ export function DeviceActions({ device: d, settings, sym, methods, accounts = []
             <Checkbox label="Margin scheme" checked={f.marginScheme} disabled={d.status === "sold"} onChange={(e) => setF({ ...f, marginScheme: e.target.checked })} />
             <ConditionChecklist questions={questionsFor(settings, dt)} grades={settings.grades} answers={answers} onAnswers={setAnswers} grade={grade} onGrade={setGrade} />
             <Field label="Remarks"><Textarea rows={2} value={f.remarks} onChange={(e) => setF({ ...f, remarks: e.target.value })} /></Field>
+            {sid && <fieldset className="grid gap-3 border-t border-line-soft pt-3 md:grid-cols-4">
+              <legend className="sr-only">Seller&apos;s ID</legend>
+              <Field label="Seller's ID proof"><Select value={sid.type} onChange={(e) => setSid({ ...sid, type: e.target.value })}><option value="">None</option>{[...new Set([...ID_TYPES, ...(sid.type ? [sid.type] : [])])].map((t) => <option key={t}>{t}</option>)}</Select></Field>
+              <Field label="ID number" error={errors["sellerId.number"]}><Input value={sid.number} onChange={(e) => setSid({ ...sid, number: e.target.value })} autoComplete="off" /></Field>
+              <div className="md:col-span-2"><Field label="Seller's address"><Input value={sid.address} onChange={(e) => setSid({ ...sid, address: e.target.value })} /></Field></div>
+            </fieldset>}
             <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={close}>Cancel</Button><Button type="submit" disabled={pending}>{pending ? "Saving…" : "Save"}</Button></div>
           </form>
         </Modal>

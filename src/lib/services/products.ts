@@ -304,14 +304,22 @@ export async function productFormAction(id: number | null, _prev: ActionResult<{
 }
 
 // ---------- queries ----------
-type ProductFilter = { search?: string; categoryId?: number; status?: "active" | "inactive" | "all"; flag?: "kitchen" | "weight" };
+type ProductFilter = { search?: string; categoryId?: number; status?: "active" | "inactive" | "all"; flag?: "kitchen" | "weight"; /** nothing left · at or under its alert quantity */ stock?: "out" | "low" };
 /** The product list's filter: search, category (-1 = no category), active/inactive, kitchen/weighed. */
 function productWhere(session: Session, q: ProductFilter) {
   const conds = [eq(s.products.businessId, session.business!.id), isNull(s.products.deletedAt)];
-  if (q.search) conds.push(or(ilike(s.products.name, `%${q.search}%`), ilike(s.products.nameAr, `%${q.search}%`), ilike(s.products.sku, `%${q.search}%`), ilike(s.products.hsnCode, `%${q.search}%`))!);
+  if (q.search) conds.push(or(ilike(s.products.name, `%${q.search}%`), ilike(s.products.nameAr, `%${q.search}%`), ilike(s.products.sku, `%${q.search}%`), ilike(s.products.hsnCode, `%${q.search}%`),
+    // a size's or a pack's own code (what a scanned barcode gives)
+    sql`exists (select 1 from variations v where v.product_id = ${s.products.id} and v.deleted_at is null and v.sku ilike ${`%${q.search}%`})`)!);
   if (q.categoryId === -1) conds.push(isNull(s.products.categoryId));
   else if (q.categoryId) conds.push(eq(s.products.categoryId, q.categoryId));
   if (q.status && q.status !== "all") conds.push(eq(s.products.isActive, q.status === "active"));
+  if (q.stock === "out" || q.stock === "low") {
+    const locs = can(session, "location.access_all") ? sql`true` : sql`sl.location_id in ${session.locationIds.length ? session.locationIds : [-1]}`;
+    const left = sql`(select coalesce(sum(sl.qty_on_hand), 0) from stock_levels sl join variations v on v.id = sl.variation_id where v.product_id = ${s.products.id} and v.deleted_at is null and ${locs})`;
+    conds.push(eq(s.products.manageStock, true), isNull(s.products.stockFromVariationId));
+    conds.push(q.stock === "out" ? sql`${left} <= 0` : sql`${s.products.alertQuantity} > 0 and ${left} > 0 and ${left} <= ${s.products.alertQuantity}`);
+  }
   if (q.flag === "kitchen") conds.push(eq(s.products.requiresProcessing, true));
   if (q.flag === "weight") conds.push(eq(s.products.soldByWeight, true));
   return and(...conds);
@@ -336,7 +344,7 @@ export async function productCategoryCounts(session: Session, q: Omit<ProductFil
   return { total, categories: cats.map((c) => ({ id: c.id, name: c.name, n: byId.get(c.id) ?? 0 })), uncategorized: none };
 }
 
-export async function listProducts(session: Session, q: { search?: string; page?: number; pageSize?: number; categoryId?: number; status?: "active" | "inactive" | "all"; flag?: "kitchen" | "weight"; sort?: string }) {
+export async function listProducts(session: Session, q: { search?: string; page?: number; pageSize?: number; categoryId?: number; status?: "active" | "inactive" | "all"; flag?: "kitchen" | "weight"; stock?: "out" | "low"; sort?: string }) {
   assertServerSession(session);
   const db = await getDb();
   const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 25;

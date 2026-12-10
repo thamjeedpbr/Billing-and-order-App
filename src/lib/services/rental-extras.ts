@@ -13,6 +13,7 @@ import { assertBulkFree, assertUnitFree, overlapping, pickFreeUnit } from "./ren
 import { coverLabel, quoteLine } from "./rental-pricing";
 import {
   TIER_HOURS, addonRowFor, addonsOf, event, linesOf, lockRental, buildBill, previewTotals, priceLines, products, ratesFor, rentTax, rentalSettings, stampAgent, syncBill, totalsOf, type Rental,
+  moneyOf,
 } from "./rental";
 import { serviceProduct } from "./shop-common";
 import { PERMISSION_KEYS } from "@/lib/auth/permissions";
@@ -466,6 +467,7 @@ export type PublicRental = {
   lines: Array<{ name: string; qty: string; label: string; rent: string; insurance: string; deposit: string; insuranceTerms: string | null }>;
   addons: Array<{ name: string; qty: string; amount: string }>;
   totals: ReturnType<typeof totalsOf> & { tax: string }; billTotal: string | null; billed: string; depositRequired: string;
+  /** money received towards the total (bills and advance), what is left to pay, deposit held now */ paid: string; balance: string; depositHeld: string;
   terms: string; insuranceTerms: string; graceMinutes: number; acceptedAt: string | null; acceptedName: string | null; canAccept: boolean;
 };
 
@@ -493,7 +495,13 @@ export async function publicRentalTx(db: Tx, token: string): Promise<PublicRenta
   }
   const [ib] = await db.execute<{ t: string }>(sql`select coalesce(sum(amount), 0)::text t from rental_interim_bills where rental_id = ${r.id}`);
   const cfg = rentalSettings(b?.settings);
+  const m = await moneyOf(db, r.businessId, r);
+  const final = m.bill?.status === "final";
+  const [ibPaid] = await db.execute<{ t: string }>(sql`select coalesce(sum(d.paid_total), 0)::text t from rental_interim_bills ib join documents d on d.id = ib.document_id where ib.rental_id = ${r.id} and d.status = 'final'`);
+  const whole = billTotal != null && r.status !== "draft" ? new Decimal(billTotal).plus(ib?.t ?? 0) : new Decimal(totals.total);
+  const paid = new Decimal(ibPaid?.t ?? 0).plus(final ? m.bill!.paid : m.advanceLeft);
   return {
+    paid: paid.toFixed(2), balance: Decimal.max(whole.minus(paid), 0).toFixed(2), depositHeld: m.held,
     businessId: r.businessId, businessName: b?.name ?? "", currencySymbol: b?.sym ?? "₹", timeZone: b?.tz ?? "Asia/Kolkata", countryId: b?.countryId ?? null, locationId: r.locationId,
     rentNo: r.rentNo, status: r.status, customer: (c?.name ?? "").split(/\s+/)[0] ?? "", startAt: r.startAt.toISOString(), endAt: r.endAt.toISOString(),
     lines: lines.map((l) => ({ name: prods.get(l.productId)?.name ?? "Item", qty: new Decimal(l.qty).toString(), label: coverLabel(l.pricingBreakdown), rent: new Decimal(l.rentAmount).toFixed(2), insurance: new Decimal(l.insuranceAmount).toFixed(2), deposit: new Decimal(l.depositAmount).toFixed(2), insuranceTerms: l.insurance && !r.insuranceTerms ? l.insuranceTerms ?? null : null })),

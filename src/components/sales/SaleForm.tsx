@@ -424,7 +424,7 @@ export function SaleForm({
             <LinkButton
               href={id ? `/pos?draftId=${id}` : "/pos"}
               variant="secondary"
-              className="!h-[34px] !text-[13px]"
+              className="!h-[34px] !text-[13px] max-sm:!hidden"
               title={id ? "Switch to POS and continue editing this bill" : "Switch to POS mode"}
             >
               <Icon name="pos" className="h-4 w-4" />
@@ -788,7 +788,7 @@ export function SaleForm({
           kind="sale" lines={lines} setLines={setLines} sym={sym} taxCats={taxCats}
           cols={{ unitPrice: col.unit_price, taxMode: col.tax_mode, discount: col.discount && perms.discount, tax: col.tax }} lockPrice={!perms.price}
           contactId={contactId && !isWalkIn ? Number(contactId) : null}
-          priceGroups={priceGroups} makeLine={makeLine} makeCustom={makeCustom} autoFocus={!id}
+          priceGroups={priceGroups} makeLine={makeLine} makeCustom={makeCustom} autoFocus={!id} phoneStart={!id}
           locationId={locationId ? Number(locationId) : null} priceGroupId={priceGroup ? Number(priceGroup) : null}
           chooseBatch={!!perms.batch} batchDocId={editFinal ? id : null} canAddProduct={!!perms.addProduct}
         />

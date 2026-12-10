@@ -30,7 +30,7 @@ export function ReportToolbar({ report, f, locations, params, href }: {
   const any = custom || f.locationId || f.q || Object.keys(f.params).some((k) => f.params[k] !== shown.find((p) => p.key === k)?.default);
   if (!dated && !locs && !view?.search && !shown.length) return null;
   return (
-    <Toolbar>
+    <Toolbar filters={views.length > 1 ? <Segmented label="Show" value={f.view} href={(v) => href({ view: v === views[0]!.value ? null : v, sort: null, q: null })} options={views.map((v) => ({ value: v.value, label: v.label }))} /> : null}>
       {dated && (
         <Segmented value={f.range} href={(v) => (v === "custom" ? href({ range: null, from: f.from, to: f.to }) : href({ range: v, from: null, to: null }))}
           options={[...(report.ranges ?? PRESETS).map((k) => ({ value: k, label: RANGE_LABELS[k] })), { value: "custom", label: "Pick dates" }]} />
@@ -50,7 +50,7 @@ export function ReportToolbar({ report, f, locations, params, href }: {
           </Select>
         )}
         {shown.map((p) => p.search ? (
-          <SearchPick key={p.key} name={p.key} label={p.label} placeholder={p.any ?? `Search ${p.label.toLowerCase()}`} options={p.options} value={f.params[p.key] ?? ""} />
+          <SearchPick key={p.key} name={p.key} label={p.label} aria-label={p.label} placeholder={p.any ?? `Search ${p.label.toLowerCase()}`} options={p.options} value={f.params[p.key] ?? ""} />
         ) : (
           <Select key={p.key} name={p.key} defaultValue={f.params[p.key] ?? ""} className="!w-44" aria-label={p.label}>
             {p.any !== undefined && <option value="">{p.any}</option>}
@@ -68,10 +68,10 @@ export function ReportToolbar({ report, f, locations, params, href }: {
  * Tabs of a multi-view report (invoice-wise / item-wise …): underline tabs, keys 1–9. Switching keeps the window,
  * location and filters but drops the sort, since the columns differ between views. The hint is the tab's tooltip.
  */
-export function ReportViewTabs({ views, value, href }: { views: ReportView[]; value: string; href: (patch: Record<string, string | null>) => string }) {
+export function ReportViewTabs({ views, value, href, inFilters = false }: { views: ReportView[]; value: string; /** phones: the tabs are a choice in the filter sheet instead */ inFilters?: boolean; href: (patch: Record<string, string | null>) => string }) {
   if (views.length < 2) return null;
   return (
-    <nav className="-mt-1 mb-1 flex gap-0.5 overflow-x-auto border-b border-line" aria-label="Report view">
+    <nav className={`${inFilters ? "max-sm:hidden " : ""}-mt-1 mb-1 flex gap-0.5 overflow-x-auto border-b border-line`} aria-label="Report view">
       {views.map((v, i) => {
         const on = v.value === value;
         const tab = (

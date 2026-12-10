@@ -330,3 +330,9 @@ create table repair_settings_lists (               -- chips and checklist, per b
 - Tenant isolation: a job id or product id from another business is refused.
 - `view_assigned_only`: lists and the job page hide other technicians' jobs.
 - The tracking page by token shows no lock and no notes. An unknown token returns 404.
+
+## Any item, and Quikpair parity round 5 (2026-12-10)
+- A job is for **any item**, not only phones: item types (Settings › Repair) choose which boxes the form asks (registration no., kilometres, fuel level …), kept in `repair_jobs.item_details` (migration 0097; `services/repair-items.ts`, `ItemFields.tsx`, tests `repair-items.test.ts`).
+- Several items in one go: each can have its own promised date and technician. The batch box has **Take money** for all its jobs.
+- Status window: **Save & WhatsApp** and **Save & print card**. List filter **Paid or not** (`?pay=unpaid|part|paid`).
+- Tracking page: the customer's other items of the same batch, and "Tell us how we did" once delivered.

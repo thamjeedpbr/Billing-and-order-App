@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { can, requireSession } from "@/lib/auth/session";
 import { getJob, repairScope } from "@/lib/services/repair";
 import { repairPayOptions } from "@/lib/services/repair-options";
-import { repairSettings, isOpenStatus, statusLabels } from "@/lib/services/repair-settings";
+import { chipsFor, repairSettings, isOpenStatus, statusLabels } from "@/lib/services/repair-settings";
 import { autoRepairPrompts } from "@/lib/services/whatsapp-settings";
 import { listAttachments } from "@/lib/services/attachments";
 import { publicShop } from "@/lib/services/public-docs";
@@ -21,12 +21,12 @@ import { PhoneText } from "@/components/phone/PhoneText";
 import { FeedbackSlot } from "@/components/feedback/FeedbackSlot";
 import { QcCard } from "@/components/repairs/QcCard";
 import { PRIORITY_LABEL, qcDone } from "@/lib/services/repair-settings";
-import { usedDeviceSettings } from "@/lib/services/used-devices-config";
 import { VideoSlot } from "@/components/video/VideoSlot";
 import { displayTimeZone } from "@/lib/format";
 import { jobTimes, jobPartRequests } from "@/lib/services/repair-extras";
 import { repairUsers } from "@/lib/services/repair";
 import { TimeLogCard, PartsToOrderCard, PickupCard } from "@/components/repairs/JobExtrasCards";
+import { itemFacts } from "@/lib/services/repair-items";
 import { publicLinkOrigin } from "@/lib/public-origin";
 
 /** One repair job (modules/repair.md §2): header, next moves, parts & labour, money, timeline. */
@@ -54,7 +54,7 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
     batchDevices: v.batch.length ? [job, ...v.batch].map((b) => `${deviceName(b)} (${b.jobNo})`) : undefined };
   const sym = session.business!.currencySymbol;
   const open = isOpenStatus(job.status);
-  const dtype = usedDeviceSettings(session.business!.settings).deviceTypes.find((t) => t.key === job.deviceType);
+  const lists = chipsFor(settings, job.deviceType), item = lists.type;
   const overdue = open && job.status !== "ready" && job.promisedAt && new Date(job.promisedAt) < new Date();
   const productWarranty = v.serial?.status === "sold" && v.serial.warrantyUntil ? v.serial.warrantyUntil : null;
   const perms = {
@@ -62,7 +62,7 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
     editPrice: can(session, "repair.edit_price"), viewCost: can(session, "repair.view_part_cost"), viewLock: can(session, "repair.view_lock"), approve: can(session, "repair.approve_estimate"),
     deliver: can(session, "repair.deliver"), cancel: can(session, "repair.cancel"), reopen: can(session, "repair.reopen"), print: can(session, "repair.print"), share: can(session, "repair.share"),
     advance: can(session, "repair.create"), credit: can(session, "sale.credit_sale"), update: can(session, "repair.update"), delete: can(session, "repair.delete"),
-    discount: can(session, "repair.discount"), backdate: can(session, "repair.backdate"), editWarranty: can(session, "repair.edit_warranty"), refund: can(session, "payment.refund"),
+    discount: can(session, "repair.discount"), backdate: can(session, "repair.backdate"), editWarranty: can(session, "repair.edit_warranty"), refund: can(session, "payment.refund"), collect: can(session, "sale.add_payment"),
     photo: ["repair.create", "repair.update", "repair.change_status"].some((k) => can(session, k)),
     addProduct: can(session, "product.create"), // a part's barcode no item has: Scan to add (modules/products.md)
   };
@@ -81,23 +81,23 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
           {job.isInternal && <Badge tone="neutral">Refurbish</Badge>}
           {job.isWarranty && <Badge tone="blue">Warranty job</Badge>}
           {job.intakeWarranty && <Badge tone="blue">Under warranty{job.intakeWarrantyUntil ? ` till ${job.intakeWarrantyUntil}` : ""}</Badge>}
-          {productWarranty && <Badge tone={productWarranty >= new Date().toISOString().slice(0, 10) ? "blue" : "neutral"}>Phone warranty till {productWarranty}</Badge>}
+          {productWarranty && <Badge tone={productWarranty >= new Date().toISOString().slice(0, 10) ? "blue" : "neutral"}>Product warranty till {productWarranty}</Badge>}
         </>}
-        actions={<JobActions v={v} perms={perms} sym={sym} methods={pay.methods} accounts={pay.accounts} inspectionCharge={settings.inspectionCharge} msg={msg} problems={settings.problems} warranty={warranty}
+        actions={<JobActions v={v} perms={perms} sym={sym} methods={pay.methods} accounts={pay.accounts} inspectionCharge={settings.inspectionCharge} msg={msg} problems={lists.problems} warranty={warranty}
           signDelivery={!job.isInternal && settings.signatureAtDelivery && !latestSignatures(photos).delivery} />}
       />
       <div className="grid gap-3 lg:grid-cols-[1fr_340px]">
         <div className="flex min-w-0 flex-col gap-3">
           <Card className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <Fact k="Customer" v={v.customer ? <>{v.customer.name}{job.isInternal ? <div className="text-[12.5px] font-normal text-ink-soft">Own phone (refurbish)</div> : <div className="text-[12.5px] font-normal text-ink-soft">
+            <Fact k="Customer" v={v.customer ? <>{v.customer.name}{job.isInternal ? <div className="text-[12.5px] font-normal text-ink-soft">Own stock (refurbish)</div> : <div className="text-[12.5px] font-normal text-ink-soft">
               {v.customer.businessName && <div>{v.customer.businessName}</div>}
               {v.customer.mobile && <div><PhoneText value={v.customer.mobile} /></div>}
               {v.customer.altMobile && <div>Alt: <PhoneText value={v.customer.altMobile} /></div>}
               {v.customer.address && <div className="line-clamp-2">{v.customer.address}</div>}
               {can(session, "contact.customer.update") && <Link href={`/contacts/${v.customer.id}/edit`} className="text-accent hover:underline">Edit customer</Link>}
             </div>}</> : "—"} />
-            <Fact k="Device" v={<>{dtype && dtype.key !== "phone" ? <span className="mr-1" title={dtype.label}>{dtype.icon}</span> : null}{deviceName(job)}{v.productName && v.productName !== job.model ? <div className="text-[12.5px] font-normal text-ink-soft">{v.productName}</div> : null}</>} />
-            <Fact k="IMEI" v={<span className="font-mono">{job.imei ?? "—"}{job.imei2 ? <div className="text-[12.5px] font-normal text-ink-soft">{job.imei2}</div> : null}</span>} />
+            <Fact k={item.label} v={<>{item.key !== "phone" ? <span className="mr-1" aria-hidden>{item.icon}</span> : null}{deviceName(job)}{v.productName && v.productName !== job.model ? <div className="text-[12.5px] font-normal text-ink-soft">{v.productName}</div> : null}</>} />
+            {itemFacts(item, job).map((f) => <Fact key={f.label} k={f.label} v={f.code ? <span className="break-all font-mono">{f.value}</span> : f.value} />)}
             <Fact k="Promised" v={<span className={overdue ? "text-stop" : ""}>{when(job.promisedAt)}{overdue ? " · overdue" : ""}</span>} />
             <Fact k="Technician" v={v.technicianName ?? "Nobody yet"} />
             <Fact k="Received" v={<>{when(job.createdAt)}<div className="text-[12.5px] font-normal text-ink-soft">by {v.createdByName ?? "—"}</div></>} />
@@ -125,7 +125,7 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
           </Card>
           <JobLines v={v} perms={perms} sym={sym} />
           {!job.isInternal && <VideoSlot session={session} entity="repair_job" entityId={job.id} subject={`${job.jobNo} · ${deviceName(job)}`} defaultStage={job.status === "received" ? "intake" : job.status === "ready" ? "delivery" : "work"} />}
-          {settings.qc.on && !job.isInternal && <QcCard jobId={job.id} items={settings.qc.items} qc={job.qc ?? {}} open={open} secondUser={settings.qc.secondUser} required={settings.qc.required}
+          {settings.qc.on && !job.isInternal && <QcCard jobId={job.id} items={lists.qc} qc={job.qc ?? {}} open={open} secondUser={settings.qc.secondUser} required={settings.qc.required}
             names={v.qcNames} me={session.user.id} canTick={can(session, "repair.qc") || can(session, "repair.change_status")} canSign={can(session, "repair.qc_sign_off")} />}
           <PartsToOrderCard jobId={job.id} open={open} canAsk={perms.addParts} parts={parts} />
           <TimeLogCard jobId={job.id} open={open} canLog={can(session, "repair.time_log")} times={times} />
@@ -150,7 +150,7 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
         <div className="flex flex-col gap-3">
           <MoneyPanel v={v} perms={perms} sym={sym} methods={pay.methods} accounts={pay.accounts} />
           <WarrantyBox v={v} terms={settings.warrantyTerms} canEdit={perms.editWarranty} canPrint={perms.print} />
-          <BatchPanel v={v} sym={sym} labels={L} problems={settings.problems} methods={pay.methods} accounts={pay.accounts}
+          <BatchPanel v={v} sym={sym} labels={L} settings={settings} methods={pay.methods} accounts={pay.accounts}
             perms={{ changeStatus: perms.changeStatus, deliver: perms.deliver, update: perms.update, create: perms.advance, credit: perms.credit, backdate: perms.backdate }} warranty={warranty} />
           <JobExtras v={v} perms={perms} msg={msg} />
           {!job.isInternal && <SignaturesCard entity="repair_job" entityId={job.id} items={photos} moments={["intake", "delivery"]} canSign={canPhoto || perms.deliver} />}

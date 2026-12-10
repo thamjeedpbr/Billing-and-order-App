@@ -74,8 +74,10 @@ export const repairJobs = pgTable("repair_jobs", {
   /** was the fault fixed? null until the job is ready / closed; false = needs follow-up */
   isResolved: boolean("is_resolved"),
   // ── docs/30 §2 (round 4) ──
-  /** used-devices device type key (phone, laptop, tv…): picks the chips and the QC list */
+  /** item type key (phone, laptop, vehicle, appliance…): picks the fields, the chips and the QC list */
   deviceType: text("device_type").notNull().default("phone"),
+  /** the item type's extra fields: kilometres, fuel level, engine no. … (Settings › Repair › Items; lib/services/repair-items.ts) */
+  itemDetails: jsonb("item_details").$type<Record<string, string>>().notNull().default(sql`'{}'::jsonb`),
   /** what the customer did not hand in (back cover, SIM tray…) — printed on the job card */
   missingItems: text("missing_items").array().notNull().default(sql`'{}'::text[]`),
   priority: text("priority").notNull().default("normal").$type<"normal" | "urgent" | "express">(),

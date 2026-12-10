@@ -18,13 +18,13 @@ export function EditorLayout({ backHref, title, subtitle, hints, side, footer, c
   const root = useRef<HTMLDivElement>(null);
   return (
     <div ref={root} className={`-m-3 flex h-[calc(100%+1.5rem)] min-h-0 flex-col max-sm:overflow-auto sm:-m-4 sm:h-[calc(100%+2rem)] ${restored ? "restoring" : ""}`}>
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line bg-white px-3 max-sm:sticky max-sm:top-0 max-sm:z-10">
-        <Link href={backHref} data-hotkey="cancel" className="-ml-1 rounded-md p-1 text-ink-soft hover:bg-sel hover:text-ink" title="Back (Esc)">
-          <Icon name="back" className="h-[18px] w-[18px]" />
+      <header data-phone-bar="" className="flex h-12 shrink-0 items-center gap-3 border-b border-line bg-white px-3 max-sm:sticky max-sm:top-0 max-sm:z-20 max-sm:h-14 max-sm:gap-2 max-sm:border-0 max-sm:bg-brand max-sm:px-2 max-sm:text-white">
+        <Link href={backHref} data-hotkey="cancel" className="-ml-1 rounded-md p-1 text-ink-soft hover:bg-sel hover:text-ink max-sm:ml-0 max-sm:p-2 max-sm:!text-white max-sm:hover:bg-transparent" title="Back (Esc)">
+          <Icon name="back" className="h-[18px] w-[18px] max-sm:h-6 max-sm:w-6" />
         </Link>
-        <div className="min-w-0"><h1 className="truncate text-[17px] font-semibold leading-tight tracking-tight">{title}</h1>{subtitle && <p className="text-[12.5px] leading-tight text-ink-soft max-sm:hidden">{subtitle}</p>}</div>
+        <div className="min-w-0"><h1 className="truncate text-[17px] font-semibold leading-tight tracking-tight">{title}</h1>{subtitle && <p className="truncate text-[12.5px] leading-tight text-ink-soft max-sm:text-white/75">{subtitle}</p>}</div>
         <span className="flex-1" />
-        {actions && <div className="flex items-center gap-2">{actions}</div>}
+        {actions && <div className="flex items-center gap-2 max-sm:text-ink max-sm:[&_:is(a,button)]:!h-10">{actions}</div>}
         {onMinimise && (
           <button type="button" onClick={() => onMinimise(root.current)} data-hotkey="minimise" title="Keep this open in the dock and go somewhere else (Alt+M)" aria-label="Minimise" className="flex h-[34px] items-center gap-1.5 rounded-lg border border-line bg-white px-2.5 text-[13.5px] font-medium text-ink-soft hover:border-accent hover:text-ink">
             <Icon name="minimise" className="h-4 w-4" /><span className="max-sm:hidden">Minimise</span>

@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import Decimal from "decimal.js";
 import * as s from "@/lib/db/schema";
@@ -18,6 +18,7 @@ import { newPublicToken, serviceProduct, ownShopContact, takeMoney } from "./sho
 import { jobAdvance, JOB_REFUNDS_SQL } from "./repair-money";
 import { refundContactTx, moneyReturnTx } from "./settle-post";
 import { repairSettings, statusLabels, isOpenStatus, REPAIR_OPEN, LOCK_TYPES, warrantyDaysOf, PRIORITIES, promisedFor, qcDone, type RepairSettings } from "./repair-settings";
+import { cleanDetails, itemTypeOf } from "./repair-items";
 import { waRepairStatus, waRepairEvent } from "./whatsapp";
 import { syncDocumentCommissions } from "./commissions";
 import { hasSignature } from "./attachments";
@@ -68,6 +69,7 @@ const discType = z.preprocess((v) => (v === "" || v === "none" ? null : v), z.en
 const discValue = z.preprocess((v) => (v === "" || v == null ? 0 : v), z.coerce.number().min(0, "Discount can't be below 0"));
 const optDate = z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? null : v), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date").nullable()).default(null);
 
+const detailsSchema = z.record(z.string().max(40), z.union([z.string().max(200), z.number()]).nullable());
 export const deviceSchema = z.object({
   imei: optText(40), imei2: optText(40), brand: optText(80), model: optText(120), colour: optText(40),
   productId: optInt.default(null),
@@ -86,8 +88,12 @@ export const deviceSchema = z.object({
   cameBackFromJobId: optInt.default(null), keepLock: z.boolean().default(false),
   // docs/30 §2 (round 4)
   deviceType: z.string().regex(/^[a-z0-9_]{1,40}$/).default("phone"),
+  /** the item type's extra fields (kilometres, fuel level…); only the type's own are kept */
+  itemDetails: detailsSchema.default({}),
   missingItems: chips,
   priority: z.enum(PRIORITIES).default("normal"),
+  /** several items handed in together: this one has its own promised time / technician (empty = the form's) */
+  promisedAt: optText(40), technicianId: optInt.default(null),
 });
 export type DeviceInput = z.infer<typeof deviceSchema>;
 
@@ -98,7 +104,7 @@ export const createJobsSchema = z.object({
   locationId: optInt.default(null),
   technicianId: optInt.default(null),
   promisedAt: optText(40),
-  devices: z.array(deviceSchema).min(1, "Add a device").max(20),
+  devices: z.array(deviceSchema).min(1, "Add an item").max(20),
   advance: moneyLinesSchema,
   /** backdated intake (repair.backdate): when the device really came in */
   receivedAt: optText(40),
@@ -128,7 +134,7 @@ export const updateJobSchema = z.object({
   waUpdates: z.boolean().optional(),
   intakeWarranty: z.boolean().optional(), intakeWarrantyNote: maybeText(300),
   intakeWarrantyUntil: z.preprocess((v) => (v === "" ? null : v), z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable()).optional(),
-  deviceType: z.string().regex(/^[a-z0-9_]{1,40}$/).optional(), missingItems: maybeChips, priority: z.enum(PRIORITIES).optional(),
+  deviceType: z.string().regex(/^[a-z0-9_]{1,40}$/).optional(), itemDetails: detailsSchema.optional(), missingItems: maybeChips, priority: z.enum(PRIORITIES).optional(),
   commissionAgentId: z.preprocess((v) => (v === "" ? null : v), z.coerce.number().int().nullable()).optional(),
 });
 
@@ -431,8 +437,8 @@ export async function warrantyCase(tx: Tx, businessId: number, day: string, o: {
 }
 /** One plain line for the screens: which warranty applies. */
 export function warrantyCaseText(c: WarrantyCase | null): string {
-  if (!c) return "No warranty of ours on this device — the job is billed normally.";
-  if (c.kind === "product") return `We sold this phone (${c.productName}) — under product warranty till ${c.until}.`;
+  if (!c) return "No warranty of ours on this item — the job is billed normally.";
+  if (c.kind === "product") return `We sold this item (${c.productName}) — under product warranty till ${c.until}.`;
   return c.jobCovered ? `We repaired it on job ${c.jobNo} — repair warranty runs till ${c.until}.`
     : `We repaired it on job ${c.jobNo} — part warranty still runs: ${c.parts.map((p) => `${p.name} till ${p.until}`).join(", ")}.`;
 }
@@ -510,8 +516,8 @@ export async function createJobs(tx: Tx, session: Session, input: CreateJobsInpu
   const locationId = await resolveLocation(tx, session, input.locationId);
   // technician defaults to the user when they are a technician (they only see their own jobs)
   const technicianId = input.technicianId ?? (can(session, "repair.view_assigned_only") ? session.user.id : null);
-  if (input.technicianId != null && input.technicianId !== session.user.id && !can(session, "repair.assign_technician")) throw new AppError("You need permission: repair.assign_technician", "technicianId");
-  await assertTechnician(tx, session, technicianId);
+  if ([input.technicianId, ...input.devices.map((d) => d.technicianId)].some((t) => t != null && t !== session.user.id) && !can(session, "repair.assign_technician")) throw new AppError("You need permission: repair.assign_technician", "technicianId");
+  for (const t of new Set([technicianId, ...input.devices.map((d) => d.technicianId)])) await assertTechnician(tx, session, t);
   const createdAt = receivedAt(session, input.receivedAt);
   const rs = repairSettings(session.business!.settings);
   // typed promised time wins; else the priority's (Settings › Repair › Priority) — the most urgent device of the batch
@@ -536,10 +542,10 @@ export async function createJobs(tx: Tx, session: Session, input: CreateJobsInpu
       imei: d.imei ? normaliseSerial(d.imei) : null, imei2: d.imei2 ? normaliseSerial(d.imei2) : null, brand: d.brand, model: d.model, colour: d.colour,
       problems: d.problems, description: d.description, accessoriesIn: d.accessoriesIn, risks: d.risks, condition: d.condition,
       ...lock,
-      estimate: money4(d.estimate), promisedAt, technicianId, notes: d.notes, status: "received",
+      estimate: money4(d.estimate), promisedAt: d.promisedAt ? atLocalDate(d.promisedAt, session.business!.timeZone) : promisedAt, technicianId: d.technicianId ?? technicianId, notes: d.notes, status: "received",
       waUpdates: d.waUpdates, ...intakeWarranty(d),
       isWarranty: !!wc, warrantyKind: wc?.kind ?? null, reopenedFromJobId: backFrom,
-      deviceType: d.deviceType, missingItems: d.missingItems, priority: d.priority, commissionAgentId,
+      deviceType: d.deviceType, itemDetails: cleanDetails(itemTypeOf(rs.itemTypes, d.deviceType), d.itemDetails), missingItems: d.missingItems, priority: d.priority, commissionAgentId,
       ...(createdAt ? { createdAt, updatedAt: createdAt } : {}),
     }, jobNo);
     if (wc) await tx.insert(s.repairStatusEvents).values({ businessId: bid, jobId: job.id, fromStatus: "received", toStatus: "received", note: `Warranty job — ${warrantyCaseText(wc)}`, userId: session.user.id, at: createdAt ?? new Date() });
@@ -558,7 +564,7 @@ export async function createJobs(tx: Tx, session: Session, input: CreateJobsInpu
 function receivedAt(session: Session, v: string | null | undefined): Date | null {
   if (!v) return null;
   const at = atLocalDate(v, session.business!.timeZone);
-  if (Number.isNaN(at.getTime())) throw new AppError("Pick the date the device came in", "receivedAt");
+  if (Number.isNaN(at.getTime())) throw new AppError("Pick the date the item came in", "receivedAt");
   if (Math.abs(at.getTime() - Date.now()) < 5 * 60_000) return null; // "now" — nothing to backdate
   if (!can(session, "repair.backdate")) throw new AppError("You need permission: repair.backdate", "receivedAt");
   if (at.getTime() > Date.now()) throw new AppError("The intake date can't be in the future", "receivedAt");
@@ -575,25 +581,33 @@ function intakeWarranty(d: { intakeWarranty?: boolean; intakeWarrantyNote?: stri
  * Chips typed at intake (problems, accessories, risks) that Settings › Repair doesn't list yet join the list, so they
  * are offered next time — only with repair.settings; otherwise they stay on the job alone.
  */
-async function learnChips(tx: Tx, session: Session, devices: Array<Pick<DeviceInput, "problems" | "accessoriesIn" | "risks">>) {
+async function learnChips(tx: Tx, session: Session, devices: Array<Pick<DeviceInput, "deviceType" | "problems" | "accessoriesIn" | "risks">>) {
   if (!can(session, "repair.settings")) return [] as string[];
   const bid = session.business!.id;
-  const fresh = (list: string[], typed: string[]) => { const have = new Set(list.map((x) => x.toLowerCase())); const out: string[] = []; for (const t of typed) if (!have.has(t.toLowerCase())) { have.add(t.toLowerCase()); out.push(t); } return out; };
-  // nothing new against the settings this request already has: no need to lock the business row
-  const known = repairSettings(session.business!.settings);
-  if (!fresh(known.problems, devices.flatMap((d) => d.problems)).length && !fresh(known.accessories, devices.flatMap((d) => d.accessoriesIn)).length && !fresh(known.risks, devices.flatMap((d) => d.risks)).length) return [];
-  const [b] = await tx.select({ settings: s.businesses.settings }).from(s.businesses).where(eq(s.businesses.id, bid)).for("update");
-  const cur = repairSettings((b?.settings ?? null) as Record<string, unknown> | null);
-  const add = {
-    problems: fresh(cur.problems, devices.flatMap((d) => d.problems)),
-    accessories: fresh(cur.accessories, devices.flatMap((d) => d.accessoriesIn)),
-    risks: fresh(cur.risks, devices.flatMap((d) => d.risks)),
+  type Cur = ReturnType<typeof repairSettings>;
+  /** the settings with the new words put where they belong: the type's own list when it has one, else the main list */
+  const learn = (cur: Cur) => {
+    const value: Cur = { ...cur, itemTypes: cur.itemTypes.map((t) => ({ ...t })) }; const added: string[] = [];
+    const put = (key: "problems" | "accessories" | "risks", deviceType: string, typed: string[]) => {
+      const t = value.itemTypes.find((x) => x.key === deviceType); const own = t?.[key];
+      const at = own?.length || (own && key !== "problems") ? own : value[key];
+      const fresh = typed.filter((x, i) => typed.findIndex((y) => y.toLowerCase() === x.toLowerCase()) === i && !at.some((y) => y.toLowerCase() === x.toLowerCase()));
+      if (!fresh.length) return;
+      const next = [...at, ...fresh].slice(0, 40);
+      if (at === own) t![key] = next; else value[key] = next;
+      added.push(...fresh);
+    };
+    for (const d of devices) { put("problems", d.deviceType, d.problems); put("accessories", d.deviceType, d.accessoriesIn); put("risks", d.deviceType, d.risks); }
+    return { value, added };
   };
-  if (!add.problems.length && !add.accessories.length && !add.risks.length) return [];
-  const value = { ...cur, problems: [...cur.problems, ...add.problems].slice(0, 40), accessories: [...cur.accessories, ...add.accessories].slice(0, 40), risks: [...cur.risks, ...add.risks].slice(0, 40) };
+  // nothing new against the settings this request already has: no need to lock the business row
+  if (!learn(repairSettings(session.business!.settings)).added.length) return [];
+  const [b] = await tx.select({ settings: s.businesses.settings }).from(s.businesses).where(eq(s.businesses.id, bid)).for("update");
+  const { value, added } = learn(repairSettings((b?.settings ?? null) as Record<string, unknown> | null));
+  if (!added.length) return [];
   await tx.execute(sql`update businesses set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{repair}', ${JSON.stringify(value)}::jsonb), updated_at = now() where id = ${bid}`);
-  await auditLog(tx, { businessId: bid, userId: session.user.id, entity: "business", entityId: bid, action: "repair_settings", changes: { learnedChips: add } });
-  return [...add.problems, ...add.accessories, ...add.risks];
+  await auditLog(tx, { businessId: bid, userId: session.user.id, entity: "business", entityId: bid, action: "repair_settings", changes: { learnedChips: added } });
+  return added;
 }
 
 /** A refurbish job for a used phone in stock (modules/used-devices.md): booked to "Own shop", the phone goes in repair. */
@@ -625,8 +639,8 @@ async function setSerialStatus(tx: Tx, session: Session, serialId: number, to: "
 // ───────────────────────────── edit ─────────────────────────────
 const FIELD_LABEL: Record<string, string> = {
   brand: "brand", model: "model", colour: "colour", productId: "product", problems: "problem", description: "description", accessoriesIn: "accessories", risks: "risks", condition: "condition",
-  notes: "staff note", imei: "IMEI", imei2: "IMEI 2", estimate: "estimate", promisedAt: "promised date", lockType: "lock", contactId: "customer", technicianId: "technician",
-  waUpdates: "WhatsApp updates", deviceType: "device type", missingItems: "not handed in", priority: "priority", commissionAgentId: "commission agent", intakeWarranty: "warranty", intakeWarrantyNote: "warranty note", intakeWarrantyUntil: "warranty expiry",
+  notes: "staff note", imei: "item number", imei2: "second number", estimate: "estimate", promisedAt: "promised date", lockType: "lock", contactId: "customer", technicianId: "technician",
+  waUpdates: "WhatsApp updates", deviceType: "kind of item", itemDetails: "item details", missingItems: "not handed in", priority: "priority", commissionAgentId: "commission agent", intakeWarranty: "warranty", intakeWarrantyNote: "warranty note", intakeWarrantyUntil: "warranty expiry",
 };
 export async function updateJob(tx: Tx, session: Session, input: z.infer<typeof updateJobSchema>) {
   const job = await loadJob(tx, session, input.jobId);
@@ -635,6 +649,7 @@ export async function updateJob(tx: Tx, session: Session, input: z.infer<typeof 
   const set: Partial<typeof s.repairJobs.$inferInsert> = { updatedAt: new Date() };
   const keys = ["brand", "model", "colour", "productId", "problems", "description", "accessoriesIn", "risks", "condition", "notes", "deviceType", "missingItems"] as const;
   for (const k of keys) if (input[k] !== undefined) (set as Record<string, unknown>)[k] = input[k];
+  if (input.itemDetails !== undefined) set.itemDetails = cleanDetails(itemTypeOf(repairSettings(session.business!.settings).itemTypes, input.deviceType ?? job.deviceType), input.itemDetails);
   if (input.imei !== undefined) set.imei = input.imei ? normaliseSerial(input.imei) : null;
   if (input.imei2 !== undefined) set.imei2 = input.imei2 ? normaliseSerial(input.imei2) : null;
   if (input.estimate !== undefined) set.estimate = money4(input.estimate);
@@ -690,7 +705,7 @@ export async function updateJob(tx: Tx, session: Session, input: z.infer<typeof 
 export async function changeStatus(tx: Tx, session: Session, input: { jobId: number; to: RepairStatus; note?: string | null; at?: string | null; resolved?: boolean }) {
   const job = await loadJob(tx, session, input.jobId);
   assertOpen(job);
-  if (!isOpenStatus(input.to)) throw new AppError(input.to === "delivered" ? "Use Deliver to hand the device over and bill it" : "Use Cancel / Return unrepaired to close the job", undefined, "CONFLICT");
+  if (!isOpenStatus(input.to)) throw new AppError(input.to === "delivered" ? "Use Deliver to hand the item over and bill it" : "Use Cancel / Return unrepaired to close the job", undefined, "CONFLICT");
   if (input.to === job.status) return { status: job.status };
   assertMove(job.status, input.to);
   // Ready: when it was really ready (repair.backdate) and whether the fault is fixed; moving back from Ready clears both
@@ -1155,7 +1170,7 @@ export async function reopen(tx: Tx, session: Session, input: { jobId: number; p
   const technicianId = input.technicianId !== undefined && can(session, "repair.assign_technician") ? input.technicianId : job.technicianId;
   await assertTechnician(tx, session, technicianId);
   const fresh = await insertJob(tx, session, {
-    locationId: job.locationId, contactId: job.contactId, isInternal: false, productId: job.productId, serialId: job.serialId, imei: job.imei, imei2: job.imei2, brand: job.brand, model: job.model, colour: job.colour,
+    locationId: job.locationId, contactId: job.contactId, isInternal: false, productId: job.productId, serialId: job.serialId, imei: job.imei, imei2: job.imei2, brand: job.brand, model: job.model, colour: job.colour, deviceType: job.deviceType, itemDetails: job.itemDetails,
     problems: input.problems?.length ? input.problems : job.problems, description: (input.description ? `${input.description} (came back — ${job.jobNo})` : `Came back — ${job.jobNo}`) + partOnly,
     accessoriesIn: [], risks: [], condition: {}, lockType: job.lockType, lockSecret: job.lockSecret,
     promisedAt: input.promisedAt ? atLocalDate(input.promisedAt, session.business!.timeZone) : null,
@@ -1233,9 +1248,10 @@ export async function addDeviceToBatch(tx: Tx, session: Session, input: z.infer<
     problems: d.problems, description: d.description, accessoriesIn: d.accessoriesIn, risks: d.risks, condition: d.condition,
     lockType: d.lockSecret ? d.lockType : "none", lockSecret: await sealLock(d.lockType, d.lockSecret),
     estimate: money4(d.estimate), promisedAt: job.promisedAt, technicianId: job.technicianId, notes: d.notes, status: "received", waUpdates: d.waUpdates, ...intakeWarranty(d),
+    deviceType: d.deviceType, itemDetails: cleanDetails(itemTypeOf(repairSettings(session.business!.settings).itemTypes, d.deviceType), d.itemDetails), missingItems: d.missingItems, priority: d.priority,
   });
   await learnChips(tx, session, [d]);
-  await logEvent(tx, session, job, null, `Device added to batch ${batchNo}: ${fresh.jobNo}`);
+  await logEvent(tx, session, job, null, `Item added to batch ${batchNo}: ${fresh.jobNo}`);
   await auditLog(tx, { businessId: bid, userId: session.user.id, entity: "repair_job", entityId: fresh.id, action: "created", changes: { jobNo: fresh.jobNo, batchNo, addedTo: job.jobNo } });
   return { id: fresh.id, jobNo: fresh.jobNo, batchNo };
 }
@@ -1318,7 +1334,7 @@ async function batchMoney(tx: Tx, session: Session, job: Pick<Job, "businessId" 
   const jobs = rows.filter((r) => canSeeJob(session, { locationId: r.location_id, technicianId: r.technician_id, createdBy: r.created_by })).map((r) => {
     const total = new Decimal(r.total), paid = new Decimal(r.paid);
     const counts = r.status !== "cancelled" && r.status !== "returned_unrepaired";
-    return { id: r.id, jobNo: r.job_no, status: r.status, device: [r.brand, r.model].filter(Boolean).join(" ") || "Device", total: total.toFixed(2), paid: paid.toFixed(2),
+    return { id: r.id, jobNo: r.job_no, status: r.status, device: [r.brand, r.model].filter(Boolean).join(" ") || "Item", total: total.toFixed(2), paid: paid.toFixed(2),
       pending: (counts ? Decimal.max(total.minus(paid), 0) : new Decimal(0)).toFixed(2), final: r.doc_status === "final", ready: r.status === "ready" && !r.is_internal };
   });
   const sum = (k: "total" | "paid" | "pending") => jobs.reduce((a, j) => a.plus(j[k]), new Decimal(0));
@@ -1343,7 +1359,7 @@ export async function batchCandidates(session: Session, jobId: number) {
   const rows = await db.select({ id: s.repairJobs.id, jobNo: s.repairJobs.jobNo, brand: s.repairJobs.brand, model: s.repairJobs.model, status: s.repairJobs.status, locationId: s.repairJobs.locationId, technicianId: s.repairJobs.technicianId, createdBy: s.repairJobs.createdBy })
     .from(s.repairJobs).where(and(eq(s.repairJobs.businessId, job.businessId), eq(s.repairJobs.contactId, job.contactId), isNull(s.repairJobs.deletedAt), isNull(s.repairJobs.batchNo),
       eq(s.repairJobs.isInternal, false), sql`${s.repairJobs.id} <> ${job.id}`, sql`${s.repairJobs.status} in ${OPEN_SQL}`)).orderBy(desc(s.repairJobs.id)).limit(50);
-  return rows.filter((r) => canSeeJob(session, r)).map((r) => ({ id: r.id, jobNo: r.jobNo, device: [r.brand, r.model].filter(Boolean).join(" ") || "Device", status: r.status }));
+  return rows.filter((r) => canSeeJob(session, r)).map((r) => ({ id: r.id, jobNo: r.jobNo, device: [r.brand, r.model].filter(Boolean).join(" ") || "Item", status: r.status }));
 }
 
 /**
@@ -1425,10 +1441,11 @@ const ADV_LEFT = sql`greatest(coalesce((select sum(p.amount - p.opening_amount -
   - coalesce((select sum(x.from_advance) from ${JOB_REFUNDS_SQL(sql`j.id`, sql`j.business_id`)} x), 0), 0)`;
 const REFUNDED = sql`coalesce((select sum(x.amount) from ${JOB_REFUNDS_SQL(sql`j.id`, sql`j.business_id`)} x), 0)`;
 
-export type RepairListRow = { id: number; jobNo: string; batchNo: string | null; createdAt: string; status: RepairStatus; promisedAt: string | null; brand: string | null; model: string | null; imei: string | null; problems: string[];
+export type RepairListRow = { id: number; jobNo: string; batchNo: string | null; createdAt: string; status: RepairStatus; promisedAt: string | null; deviceType: string; brand: string | null; model: string | null; imei: string | null; problems: string[];
   isWarranty: boolean; isInternal: boolean; customer: string; mobile: string; technician: string | null; total: string; due: string; overdue: boolean;
   /** money received (on the final bill, else the advance taken) and what was given back */
-  paid: string; refunded: string; isResolved: boolean | null; warrantyUntil: string | null; warrantyKind: string | null; billFinal: boolean };
+  paid: string; refunded: string; isResolved: boolean | null; warrantyUntil: string | null; warrantyKind: string | null; billFinal: boolean;
+  /** the job's bill and customer, for "Take payment" on the row */ saleId: number | null; billNo: string | null; contactId: number };
 /** paid / part paid / due / refunded — how a job's money stands (list row, job page badge). */
 export function payState(r: { total: string | number; due: string | number; paid: string | number; refunded: string | number }): { key: "refunded" | "part_refunded" | "paid" | "part_paid" | "due" | "none"; label: string } {
   const total = Number(r.total), due = Number(r.due), paid = Number(r.paid), back = Number(r.refunded);
@@ -1450,12 +1467,15 @@ const locSql = (locationId: number | null | undefined) => (locationId ? sql`and 
 
 /** Due on a job: the final bill's balance, or the draft's total less the job's own unused advance. Needs `d` joined. */
 const DUE_SQL = sql`(case when d.status = 'final' then greatest(d.grand_total - d.paid_total, 0) else greatest(coalesce(d.grand_total, 0) - ${ADV_LEFT}, 0) end)`;
+/** money taken on the job: on its final bill, else its advances */
+const PAID_SQL = sql`(case when d.status = 'final' then coalesce((select sum(a.amount) from payment_allocations a where a.document_id = d.id), 0)
+                 else coalesce((select sum(p.amount) from payments p where p.business_id = j.business_id and p.ref_type = 'repair_job' and p.ref_id = j.id and p.purpose = 'payment' and p.direction = 'in' and not p.is_refund and p.deleted_at is null), 0) end)`;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export type RepairListFilters = { tech?: string; locationId?: number | null;
   /** claims = warranty jobs (came back / product claim) · active = delivered and still under warranty · ending = ends within 7 days · intake = the customer's own warranty; true = claims */
   warranty?: boolean | string;
-  from?: string; to?: string; due?: boolean; problem?: string; contactId?: number | null;
+  from?: string; to?: string; due?: boolean; /** unpaid = nothing taken · part = something taken, more due · paid = nothing more due */ pay?: string; problem?: string; contactId?: number | null; /** item type key */ item?: string;
   /** yes = marked resolved, no = marked not resolved */
   resolved?: string };
 function warrantySql(session: Session, w: boolean | string | undefined) {
@@ -1466,6 +1486,9 @@ function warrantySql(session: Session, w: boolean | string | undefined) {
   if (w === "intake") return sql`and j.intake_warranty`;
   return sql``;
 }
+const PAY_SQL: Record<string, SQL> = {
+  unpaid: sql`(${DUE_SQL} > 0.005 and ${PAID_SQL} <= 0.005)`, part: sql`(${DUE_SQL} > 0.005 and ${PAID_SQL} > 0.005)`, paid: sql`(coalesce(d.grand_total, 0) > 0.005 and ${DUE_SQL} <= 0.005)`,
+};
 /** The list's extra filters (all kept in the URL): received between from / to (shop days), payment due, a problem chip, customer, location. */
 function listFilterSql(session: Session, q: RepairListFilters) {
   const tz = session.business!.timeZone ?? "Asia/Kolkata";
@@ -1474,7 +1497,9 @@ function listFilterSql(session: Session, q: RepairListFilters) {
     ${q.from && DAY_RE.test(q.from) ? sql`and (j.created_at at time zone ${tz})::date >= ${q.from}::date` : sql``}
     ${q.to && DAY_RE.test(q.to) ? sql`and (j.created_at at time zone ${tz})::date <= ${q.to}::date` : sql``}
     ${q.due ? sql`and not j.is_internal and j.status not in ('cancelled','returned_unrepaired') and ${DUE_SQL} > 0.005` : sql``}
+    ${q.pay && PAY_SQL[q.pay] ? sql`and not j.is_internal and ${PAY_SQL[q.pay]}` : sql``}
     ${q.problem ? sql`and ${q.problem} = any(j.problems)` : sql``}
+    ${q.item ? sql`and j.device_type = ${q.item}` : sql``}
     ${q.contactId ? sql`and j.contact_id = ${q.contactId}` : sql``}`;
 }
 
@@ -1493,15 +1518,15 @@ export async function listJobs(session: Session, q: { tab?: string; q?: string; 
       count(*) filter (where ${tabSql("delivered")})::int as delivered, count(*) filter (where ${tabSql("cancelled")})::int as cancelled,
       count(*) filter (where ${tabSql("follow_up")})::int as follow_up ${base}`);
   const rows = await db.execute<RepairListRow>(sql`
-    select j.id::int as id, j.job_no as "jobNo", j.batch_no as "batchNo", j.created_at::text as "createdAt", j.status, j.promised_at::text as "promisedAt", j.brand, j.model, j.imei, j.problems,
+    select j.id::int as id, j.job_no as "jobNo", j.batch_no as "batchNo", j.created_at::text as "createdAt", j.status, j.promised_at::text as "promisedAt", j.device_type as "deviceType", j.brand, j.model, j.imei, j.problems,
            j.is_warranty as "isWarranty", j.is_internal as "isInternal", c.display_name as customer, c.mobile,
            nullif(trim(coalesce(u.first_name, '') || ' ' || coalesce(u.last_name, '')), '') as technician,
            coalesce(d.grand_total, 0)::text as total,
            ${DUE_SQL}::text as due,
            (j.status in ${OPEN_SQL} and j.status <> 'ready' and j.promised_at < now()) as overdue,
-           (case when d.status = 'final' then coalesce((select sum(a.amount) from payment_allocations a where a.document_id = d.id), 0)
-                 else coalesce((select sum(p.amount) from payments p where p.business_id = j.business_id and p.ref_type = 'repair_job' and p.ref_id = j.id and p.purpose = 'payment' and p.direction = 'in' and not p.is_refund and p.deleted_at is null), 0) end)::text as paid,
-           ${REFUNDED}::text as refunded, j.is_resolved as "isResolved", j.warranty_until::text as "warrantyUntil", j.warranty_kind as "warrantyKind", coalesce(d.status = 'final', false) as "billFinal"
+           ${PAID_SQL}::text as paid,
+           ${REFUNDED}::text as refunded, j.is_resolved as "isResolved", j.warranty_until::text as "warrantyUntil", j.warranty_kind as "warrantyKind", coalesce(d.status = 'final', false) as "billFinal",
+           d.id::int as "saleId", d.doc_no as "billNo", j.contact_id::int as "contactId"
       from repair_jobs j join contacts c on c.id = j.contact_id
       left join users u on u.id = j.technician_id
       left join documents d on d.id = j.sale_document_id
@@ -1633,6 +1658,23 @@ export async function searchParts(session: Session, q: string, locationId: numbe
   return rows.map((r) => ({ ...r, name: r.variation && r.variation !== "DEFAULT" ? `${r.name} - ${r.variation}` : r.name, cost: cost ? r.cost : null }));
 }
 
+/** What this customer brought in before, one line per item (newest first): New job offers them again. */
+export async function customerItems(session: Session, contactId: number) {
+  const bid = session.business!.id;
+  const rows = await (await getDb()).select({ id: s.repairJobs.id, deviceType: s.repairJobs.deviceType, imei: s.repairJobs.imei, imei2: s.repairJobs.imei2, brand: s.repairJobs.brand, model: s.repairJobs.model, colour: s.repairJobs.colour, itemDetails: s.repairJobs.itemDetails,
+    isInternal: s.repairJobs.isInternal, locationId: s.repairJobs.locationId, technicianId: s.repairJobs.technicianId, createdBy: s.repairJobs.createdBy })
+    .from(s.repairJobs).where(and(eq(s.repairJobs.businessId, bid), eq(s.repairJobs.contactId, contactId), eq(s.repairJobs.isInternal, false), isNull(s.repairJobs.deletedAt))).orderBy(desc(s.repairJobs.id)).limit(60);
+  const seen = new Set<string>(); const out = [];
+  for (const r of rows) {
+    const key = r.imei ?? `${r.deviceType}|${r.brand ?? ""}|${r.model ?? ""}|${r.colour ?? ""}`.toLowerCase();
+    if ((!r.imei && !r.brand && !r.model) || seen.has(key) || !canSeeJob(session, r)) continue;
+    seen.add(key);
+    out.push({ id: r.id, deviceType: r.deviceType, imei: r.imei ?? "", imei2: r.imei2 ?? "", brand: r.brand ?? "", model: r.model ?? "", colour: r.colour ?? "", itemDetails: r.itemDetails ?? {} });
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
 /** Whether an IMEI is one we sold (New job fills the product and shows the warranty badge), plus its recent jobs. */
 export async function imeiInfo(session: Session, imei: string) {
   const n = normaliseSerial(imei);
@@ -1641,7 +1683,7 @@ export async function imeiInfo(session: Session, imei: string) {
   const [ser] = await db.select({ id: s.productSerials.id, status: s.productSerials.status, warrantyUntil: s.productSerials.warrantyUntil, productId: s.productSerials.productId, productName: s.products.name, soldAt: s.productSerials.soldAt })
     .from(s.productSerials).innerJoin(s.products, eq(s.products.id, s.productSerials.productId))
     .where(and(eq(s.productSerials.businessId, bid), sql`(${s.productSerials.serialNumber} = ${n} or ${s.productSerials.serial2} = ${n})`)).limit(1);
-  const jobs = (await db.select({ id: s.repairJobs.id, jobNo: s.repairJobs.jobNo, status: s.repairJobs.status, warrantyUntil: s.repairJobs.warrantyUntil, deliveredAt: s.repairJobs.deliveredAt, problems: s.repairJobs.problems, brand: s.repairJobs.brand, model: s.repairJobs.model, colour: s.repairJobs.colour,
+  const jobs = (await db.select({ id: s.repairJobs.id, jobNo: s.repairJobs.jobNo, status: s.repairJobs.status, warrantyUntil: s.repairJobs.warrantyUntil, deliveredAt: s.repairJobs.deliveredAt, problems: s.repairJobs.problems, brand: s.repairJobs.brand, model: s.repairJobs.model, colour: s.repairJobs.colour, deviceType: s.repairJobs.deviceType, itemDetails: s.repairJobs.itemDetails, imei2: s.repairJobs.imei2,
     lockType: s.repairJobs.lockType, isInternal: s.repairJobs.isInternal, locationId: s.repairJobs.locationId, technicianId: s.repairJobs.technicianId, createdBy: s.repairJobs.createdBy })
     .from(s.repairJobs).where(and(eq(s.repairJobs.businessId, bid), isNull(s.repairJobs.deletedAt), sql`(${s.repairJobs.imei} = ${n} or ${s.repairJobs.imei2} = ${n})`)).orderBy(desc(s.repairJobs.id)).limit(5))
     .filter((j) => canSeeJob(session, j)).map(({ locationId: _l, technicianId: _t, createdBy: _c, ...j }) => ({ ...j, closed: !isOpenStatus(j.status) && !j.isInternal, hasLock: j.lockType !== "none" }));
@@ -1664,7 +1706,11 @@ export type TrackView = { jobNo: string; device: string; status: RepairStatus; p
   /** the shop's day now (for "N days left") */
   today: string;
   /** for the customer's videos (docs/30 §4) */
-  jobId: number; modules: Record<string, unknown> | null };
+  jobId: number; modules: Record<string, unknown> | null;
+  /** the customer's other items handed in together, each with its own link */
+  batch: Array<{ jobNo: string; device: string; statusLabel: string; token: string }>;
+  /** "How was it?" — the feedback link while it isn't answered */
+  feedbackToken: string | null };
 
 /**
  * What the customer's tracking link shows. Selected column by column on purpose: never the lock, notes, costs, the
@@ -1687,6 +1733,12 @@ export async function trackJobTx(db: Tx, token: string): Promise<TrackView | nul
   const final = r.doc_status === "final";
   const paid = final ? new Decimal(r.paid ?? 0) : Decimal.min(Decimal.max(new Decimal(r.adv_left), 0), total);
   const rs = repairSettings(r.settings);
+  // same batch and the same customer only; the link already shows this customer's job, so it may lead to the others
+  const mates = await db.execute<{ job_no: string; brand: string | null; model: string | null; status: RepairStatus; token: string }>(sql`
+    select m.job_no, m.brand, m.model, m.status, m.public_token as token from repair_jobs j join repair_jobs m on m.business_id = j.business_id and m.batch_no = j.batch_no and m.contact_id = j.contact_id and m.id <> j.id
+     where j.id = ${r.id} and j.business_id = ${r.business_id} and j.batch_no is not null and m.deleted_at is null and not m.is_internal and m.public_token is not null order by m.id limit 20`);
+  const [fb] = r.status === "delivered" && r.mods?.feedback ? await db.execute<{ token: string }>(sql`
+    select token from feedback where business_id = ${r.business_id} and source = 'repair' and source_id = ${r.id} and submitted_at is null limit 1`) : [];
   // part warranties only once delivered (their last day is set at delivery); names only — never costs or serials
   const parts = r.status === "delivered" ? await db.execute<{ name: string; until: string }>(sql`
     select coalesce(dl.description, p.name) as name, w.warranty_until::text as until
@@ -1695,13 +1747,14 @@ export async function trackJobTx(db: Tx, token: string): Promise<TrackView | nul
   return {
     warrantyCover: r.status === "delivered" ? r.warranty_note : null, partWarranties: [...parts], afterTerms: rs.afterTerms, isResolved: r.is_resolved,
     today: localDay(new Date(), r.time_zone ?? "Asia/Kolkata"),
-    jobNo: r.job_no, device: [r.brand, r.model, r.colour].filter(Boolean).join(" · ") || "Device", status: r.status, promisedAt: r.promised_at, readyAt: r.ready_at, deliveredAt: r.delivered_at, createdAt: r.created_at, warrantyUntil: r.warranty_until,
+    jobNo: r.job_no, device: [r.brand, r.model, r.colour].filter(Boolean).join(" · ") || "Item", status: r.status, promisedAt: r.promised_at, readyAt: r.ready_at, deliveredAt: r.delivered_at, createdAt: r.created_at, warrantyUntil: r.warranty_until,
     total: total.toFixed(2), paid: paid.toFixed(2), due: Decimal.max(total.minus(paid), 0).toFixed(2),
     discount: Decimal.max(new Decimal(r.discount ?? 0).plus(Decimal.max(new Decimal(r.line_discount ?? 0), 0)), 0).toFixed(2),
     gross: total.plus(Decimal.max(new Decimal(r.discount ?? 0).plus(Decimal.max(new Decimal(r.line_discount ?? 0), 0)), 0)).toFixed(2),
     estimate: r.estimate != null ? new Decimal(r.estimate).toFixed(2) : null,
     statusLabel: statusLabels(repairSettings(r.settings))[r.status] ?? r.status,
-    jobId: Number(r.id), modules: r.mods,
+    jobId: Number(r.id), modules: r.mods, feedbackToken: fb?.token ?? null,
+    batch: mates.map((m) => ({ jobNo: m.job_no, device: [m.brand, m.model].filter(Boolean).join(" ") || "Item", statusLabel: statusLabels(rs)[m.status] ?? m.status, token: m.token })),
     businessId: Number(r.business_id), locationId: Number(r.location_id), businessName: r.business_name, currencySymbol: r.currency_symbol ?? "₹", timeZone: r.time_zone ?? "Asia/Kolkata", countryId: r.country_id ?? null,
   };
 }

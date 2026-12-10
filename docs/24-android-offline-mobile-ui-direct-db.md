@@ -580,6 +580,14 @@ changes are responsive CSS / layout in the same web app — one code base for br
   swipe-to-remove; the "Token ready" note and Orders tab count; "pay this bill" quick amount and WhatsApp receipt
   switch on Receive money; a report chart and Share (PDF / Excel) button.
 
+### 4.6 Phone screens redone after Quikpair (2026-12-10)
+Same structure as the owner's other app, in our blue; 640 px and wider is unchanged.
+- **Header** (`ui/PhoneBar.tsx`): the page's name, not the shop's; back arrow on detail pages; + for the page's main action; ⋮ for the rest.
+- **Lists**: a search box and one filter button. Everything else — tabs, status, dates, sort, switches — is inside the filter sheet (`ui/phone.tsx` `FilterSheet`; `Toolbar` fills it by itself). A dot shows that a filter is on.
+- **Cards** (`ui/PhoneCard.tsx`): name, number, amount, what is due, then up to five equal buttons in one row; the rest under More.
+- **Plain tables** (`ui/PhoneTables.tsx`) turn into cards by themselves; `dt-plain` opts out.
+- **Sheets**: a window opened from a sticky bar is lifted above the bottom menu (`globals.css`).
+
 ---
 
 ## 5. Plans, setup and expiry — the super admin flow

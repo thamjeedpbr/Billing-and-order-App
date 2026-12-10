@@ -221,3 +221,7 @@ create table used_device_questions (
 Settings › Used devices › Device types (`settings.used_devices.deviceTypes`, normalised by `cleanDeviceTypes` in `services/used-devices-config.ts`; Phone always kept, hidden types stay for old rows). Each type: name, icon, main number (IMEI — 15 digits, checked — or any serial), its label and an optional second number, spec boxes (text / pick one / number with unit; storage, RAM, colour and battery map to the old columns, the rest go to `used_device_details.specs`), its own condition checklist or the main one, "came with" chips, the product word ("Used laptop – Dell"), an asking margin, and "before you pay" checks: data wiped and accounts removed (required to save), checked it isn't reported stolen (both stamped in `used_device_details.checks`). Buy asks for the type first; lists, slips, the register and reports show the type and its spec line. A type in use can't be removed or re-keyed.
 
 **Trade-in from the POS:** with a customer picked, the "Trade-in" chip opens Buy with their mobile filled in and returns to the POS after saving. The buy is its own purchase (pays the customer); setting it off against the bill is later (docs/30 §6).
+
+## Quikpair parity (2026-12-10)
+- **Bought on** date on the buy form (never in the future). An **All** tab; sold devices show what they sold for.
+- Edit details also corrects the seller's ID type, number and address (needs `used_devices.view_seller`): the buy slip and the buy register follow, and the change is in the activity log.

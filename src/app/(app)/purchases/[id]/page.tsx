@@ -8,10 +8,11 @@ import { Badge, Card, Keyed, KeyLine, LinkButton, RecordHeader } from "@/compone
 import { PurchasePaymentForm, DeletePaymentButton } from "@/components/purchases/PaymentForm";
 import { PurchaseStatusActions } from "@/components/purchases/StatusActions";
 import { fmt } from "@/components/documents/money";
-import { fmtDateTime, fmtDate } from "@/lib/format";
+import { fmtDateTime, fmtDate, qty as fq } from "@/lib/format";
 import { CancelReturnButton } from "@/components/returns/CancelReturnButton";
 import { getDb } from "@/lib/db/client";
 import { listPurchaseBills } from "@/lib/services/attachments";
+import { SendOrderButton } from "@/components/purchases/SendOrder";
 import { SupplierBills } from "@/components/purchases/SupplierBills";
 import { dealMoney, purchaseDeals } from "@/lib/services/investment-deals";
 import { PayWithInvestorsButton, SettleDealButton, UndoInvestmentButton } from "@/components/investments/PayWithInvestors";
@@ -59,6 +60,8 @@ export default async function PurchaseView({ params, searchParams }: { params: P
           {canEdit && <Keyed k="E" label="edit"><LinkButton href={`/purchases/${p.id}/edit`}>Edit</LinkButton></Keyed>}
           {canReturn && <Keyed k="B" label="send back to the supplier"><LinkButton href={`/purchases/${p.id}/return`}>Return to supplier</LinkButton></Keyed>}
           <Keyed k="P" label="print"><LinkButton variant="ghost" href={`/print/doc/purchase/${p.id}`} target="_blank">{p.status === "ordered" ? "Print PO" : "Print"}</LinkButton></Keyed>
+          {open && p.supplier && <SendOrderButton docNo={p.docNo} supplier={p.supplier.displayName} shop={session.business!.name} mobile={p.supplier.mobile} altMobile={p.supplier.alternateNumber}
+            items={p.lines.map((r) => ({ name: `${r.productName}${r.variationName && r.variationName !== "DEFAULT" ? ` - ${r.variationName}` : ""}`, qty: `${fq(r.l.quantity)} ${r.unit ?? ""}`.trim() }))} />}
           {canLabels && <Keyed k="L" label="print labels"><LinkButton variant="ghost" href={`/products/labels?doc=${p.id}`} title="Barcode labels for what was received, with this purchase's batches">Print labels</LinkButton></Keyed>}
           {can(session, "purchase.update_status") && <PurchaseStatusActions id={p.id} status={p.status} canCancel={can(session, "purchase.delete")} sym={sym} />}
         </>} />

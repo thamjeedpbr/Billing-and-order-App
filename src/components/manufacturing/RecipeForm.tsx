@@ -102,7 +102,7 @@ export function RecipeForm({ initial, duplicate, sym, canSeeCost, canSave = true
           <table className="dt">
             <thead><tr><th className="w-8 num">#</th><th>Product</th><th className="w-28 num">Batch qty</th><th className="w-24 num">Cost share %</th><th className="w-20 text-center">Primary</th><th className="w-40 text-center">Default recipe for product</th><th className="w-8" /></tr></thead>
             <tbody>
-              {outs.length === 0 && <tr><td colSpan={7} className="py-6 text-center text-ink-soft">Search a product above and press <Kbd>Enter</Kbd>. First one becomes the primary output.</td></tr>}
+              {outs.length === 0 && <tr><td colSpan={7} className="py-6 text-center text-ink-soft">Search a product above<span className="max-sm:hidden"> and press <Kbd>Enter</Kbd></span>. First one becomes the primary output.</td></tr>}
               {outs.map((o, i) => (
                 <tr key={o.key}>
                   <td className="num text-ink-soft">{i + 1}</td>

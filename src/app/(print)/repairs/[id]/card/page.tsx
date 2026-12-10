@@ -11,6 +11,7 @@ import { printShell } from "@/lib/print/shell";
 import { PrintShell } from "@/components/print/templates/shell";
 
 const JC_CSS = `.jc td { padding: 2px 4px; vertical-align: top } .jc { width: 100%; border-collapse: collapse }`;
+import { itemFacts, itemTypeOf } from "@/lib/services/repair-items";
 import { deviceName } from "@/components/repairs/status";
 import { getDb } from "@/lib/db/client";
 import { listAttachments } from "@/lib/services/attachments";
@@ -63,7 +64,7 @@ export default async function JobCard({ params, searchParams }: { params: Promis
         <div key={j.job.id} className="mt-2 border border-black p-2" style={{ breakInside: "avoid" }}>
           <div className="flex justify-between font-bold"><span>{j.job.jobNo}</span><span>{deviceName(j.job)}</span></div>
           <table className="jc"><tbody>
-            {j.job.imei && <tr><td className="w-28">IMEI</td><td className="font-mono">{j.job.imei}{j.job.imei2 ? ` / ${j.job.imei2}` : ""}</td></tr>}
+            {itemFacts(itemTypeOf(settings.itemTypes, j.job.deviceType), j.job).map((x) => <tr key={x.label}><td className="w-28">{x.label}</td><td className={x.code ? "font-mono" : ""}>{x.value}</td></tr>)}
             <tr><td>Problem</td><td>{j.job.problems.join(", ") || "—"}{j.job.description ? ` — ${j.job.description}` : ""}</td></tr>
             {j.job.accessoriesIn.length > 0 && <tr><td>Handed in with</td><td>{j.job.accessoriesIn.join(", ")}</td></tr>}
             {j.job.missingItems?.length > 0 && <tr><td>Not handed in</td><td><b>{j.job.missingItems.join(", ")}</b></td></tr>}
@@ -123,7 +124,7 @@ export default async function JobCard({ params, searchParams }: { params: Promis
               <div>Received {fmtDateTime(first.job.createdAt)}{first.job.promisedAt ? ` · Promised ${fmtDateTime(first.job.promisedAt)}` : ""}</div>
               <div>{c?.name}</div>
               {(estimate > 0 || advance > 0) && <div>{estimate > 0 ? `Estimate ${fmt(estimate, sym)}` : ""}{estimate > 0 && advance > 0 ? " · " : ""}{advance > 0 ? `Advance paid ${fmt(advance, sym)}` : ""}</div>}
-              <div className="mt-1 text-[10.5px]">Bring this slip when you collect the device.</div>
+              <div className="mt-1 text-[10.5px]">Bring this slip when you collect it.</div>
             </div>
             {qr && <div className="w-20 shrink-0 text-center"><div dangerouslySetInnerHTML={{ __html: qr }} /><div className="text-[9px]">Track</div></div>}
           </div>

@@ -39,7 +39,8 @@ const nextConfig: NextConfig = {
       { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
       // the desktop server is plain http on 127.0.0.1 / the shop LAN: HSTS there would lock tablets out
       ...(desktop ? [] : [{ key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" }]),
-      { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=()" },
+      // the microphone only for our own pages: a video-evidence recording has sound (docs/30 §4)
+      { key: "Permissions-Policy", value: "camera=(self), microphone=(self), geolocation=()" },
     ];
     return [
       { source: "/:path*", headers: base },
@@ -54,6 +55,8 @@ const nextConfig: NextConfig = {
     staleTimes: { dynamic: 60, static: 300 },
     // photos and ID proofs on repair jobs / used phones / rentals are uploaded through a server action (attachment-actions.ts)
     serverActions: { bodySizeLimit: "6mb" },
+    // video evidence kept in the file store goes through a route (up to 90 MB): src/proxy.ts would cut it at Next's 10 MB
+    proxyClientMaxBodySize: "95mb",
   },
   // Keep the Cloudflare Worker under the free-tier 3 MiB gzip limit (docs/11 §2.1): drop Next's OG-image engine
   // (resvg/yoga wasm, unused — we render PDFs elsewhere), the "experimental" duplicate runtimes and the pages-router runtime.

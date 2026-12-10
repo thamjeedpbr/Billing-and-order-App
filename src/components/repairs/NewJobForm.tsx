@@ -1,8 +1,8 @@
 "use client";
 import Link from "next/link";
-import { useRef, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { createJobsAction, imeiInfoAction } from "@/app/(app)/repairs/actions";
+import { createJobsAction, customerItemsAction, imeiInfoAction } from "@/app/(app)/repairs/actions";
 import { uploadAttachmentAction } from "@/lib/attachment-actions";
 import type { CustomerOption } from "@/lib/services/sale-options";
 import { chipsFor, PRIORITIES, PRIORITY_LABEL, type RepairPriority, type RepairSettings } from "@/lib/services/repair-settings";
@@ -15,7 +15,7 @@ import { fmt } from "@/components/documents/money";
 import { SignaturePad, saveSignature, type PadHandle } from "@/components/shared/Signature";
 import { displayTimeZone } from "@/lib/format";
 import { ChipPicker, PatternLock } from "./IntakeBits";
-import { CameraScan } from "@/components/shared/CameraScan";
+import { ItemFields, ItemTypePicker } from "./ItemFields";
 
 type ImeiInfo = Awaited<ReturnType<typeof imeiInfoAction>>;
 type Device = {
@@ -26,8 +26,11 @@ type Device = {
   /** the one warranty check: treat as a warranty job when it applies; "came back" from an earlier closed job (lock kept) */
   warrantyClaim: boolean; cameBackFromJobId: number | null; cameBackFromJobNo: string; keepLock: boolean;
   /** docs/30 §2 */
-  deviceType: string; missingItems: string[]; priority: RepairPriority;
+  deviceType: string; itemDetails: Record<string, string>; missingItems: string[]; priority: RepairPriority; promisedAt: string; technicianId: string;
 };
+type PastItem = Awaited<ReturnType<typeof customerItemsAction>>[number];
+/** the kind of item taken in last on this browser: a garage opens on Car, a phone shop on Phone */
+const LAST_ITEM = "repair-item-type";
 
 /** Phone photos are 3–12 MB: shrink to 1600 px JPEG before upload (same as the shared Attachments box). */
 async function shrink(file: File): Promise<File> {
@@ -43,22 +46,22 @@ async function shrink(file: File): Promise<File> {
   } catch { return file; }
 }
 let seq = 1;
-const blank = (): Device => ({ key: seq++, imei: "", imei2: "", brand: "", model: "", colour: "", productId: null, problems: [], description: "", accessoriesIn: [], risks: [], condition: {}, lockType: "none", lockSecret: "", estimate: "", notes: "", info: null, photos: [], intakeWarranty: false, intakeWarrantyNote: "", intakeWarrantyUntil: "", warrantyClaim: true, cameBackFromJobId: null, cameBackFromJobNo: "", keepLock: false, deviceType: "phone", missingItems: [], priority: "normal" });
+const blank = (deviceType: string): Device => ({ key: seq++, promisedAt: "", technicianId: "", imei: "", imei2: "", brand: "", model: "", colour: "", productId: null, problems: [], description: "", accessoriesIn: [], risks: [], condition: {}, lockType: "none", lockSecret: "", estimate: "", notes: "", info: null, photos: [], intakeWarranty: false, intakeWarrantyNote: "", intakeWarrantyUntil: "", warrantyClaim: true, cameBackFromJobId: null, cameBackFromJobNo: "", keepLock: false, deviceType, itemDetails: {}, missingItems: [], priority: "normal" });
 const LOCKS = [["none", "None"], ["pin", "PIN"], ["password", "Password"], ["pattern", "Pattern"]] as const;
 
 /**
- * New job (modules/repair.md §1): customer, one card per device (IMEI lookup → our sale + warranty, problems,
+ * New job (modules/repair.md §1): customer, one card per item — a phone, a car, a fridge… The kind of item decides its
+ * fields and lists (repair-items.ts). Its number is looked up (our sale + warranty, earlier jobs); then problems,
  * accessories, risks, condition checklist, lock, estimate), promised time, technician and an advance.
  * Ctrl+S saves, Esc goes back. "+ Another device" puts several devices in one batch.
  */
-export function NewJobForm({ customers: initialCustomers, locations, users, methods, accounts, defaultLocationId, settings, sym, canAssign, defaultTechnicianId, canPrint, canBackdate = false, canLearnChips = false, suggestions, deviceTypes = [], agents = [] }: {
+export function NewJobForm({ customers: initialCustomers, locations, users, methods, accounts, defaultLocationId, settings, sym, canAssign, defaultTechnicianId, canPrint, canBackdate = false, canLearnChips = false, suggestions, agents = [] }: {
   customers: CustomerOption[]; locations: Array<{ id: number; name: string }>; users: Array<{ id: number; name: string }>;
   methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; defaultLocationId: number | null; settings: RepairSettings; sym: string;
   canAssign: boolean; defaultTechnicianId: number | null; canPrint: boolean;
   /** repair.backdate: the intake date can be set in the past */ canBackdate?: boolean;
   /** repair.settings: typed chips join the settings lists */ canLearnChips?: boolean;
   /** brands and models typed on earlier jobs (datalist) */ suggestions?: { brands: string[]; models: Array<{ brand: string; model: string }> };
-  /** used-devices device types (key, label, icon) — the chips change with the type */ deviceTypes?: Array<{ key: string; label: string; icon: string }>;
   /** staff who can earn commission on the job (commissions module on, agent mode not "logged in user") */ agents?: Array<{ id: number; name: string }>;
 }) {
   const router = useRouter();
@@ -70,7 +73,32 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
   const [receivedAt, setReceivedAt] = useState("");
   const [waUpdates, setWaUpdates] = useState(true);
   const [agentId, setAgentId] = useState("");
-  const [devices, setDevices] = useState<Device[]>([blank()]);
+  const types = settings.itemTypes.filter((t) => t.on);
+  const [devices, setDevices] = useState<Device[]>(() => [blank(types[0]!.key)]);
+  useEffect(() => {
+    let last: string | null = null; try { last = localStorage.getItem(LAST_ITEM); } catch { /* private mode */ }
+    if (!last || !types.some((t) => t.key === last)) return;
+    const t = setTimeout(() => setDevices((ds) => (ds.length === 1 && !ds[0]!.imei && !ds[0]!.brand && !ds[0]!.problems.length ? [{ ...ds[0]!, deviceType: last! }] : ds)), 0);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // what the picked customer brought in before: one tap fills the item
+  const [past, setPast] = useState<{ contactId: string; items: PastItem[] }>({ contactId: "", items: [] });
+  useEffect(() => {
+    if (!contactId) return;
+    let on = true;
+    customerItemsAction(Number(contactId)).then((items) => on && setPast({ contactId, items }), () => undefined);
+    return () => { on = false; };
+  }, [contactId]);
+  const pastItems = past.contactId === contactId ? past.items : [];
+  /** another kind of item: its own fields and lists start clean, what was typed about the item stays */
+  const setType = (d: Device, key: string) => {
+    if (key === d.deviceType) return;
+    try { localStorage.setItem(LAST_ITEM, key); } catch { /* private mode */ }
+    const keep = (xs: string[], list: string[]) => xs.filter((x) => list.includes(x)); const L = chipsFor(settings, key);
+    set(d.key, { deviceType: key, itemDetails: {}, problems: keep(d.problems, L.problems), accessoriesIn: keep(d.accessoriesIn, L.accessories), missingItems: keep(d.missingItems, L.missing), risks: keep(d.risks, L.risks),
+      condition: Object.fromEntries(Object.entries(d.condition).filter(([q]) => L.conditions.includes(q))), ...(L.type.lock ? {} : { lockType: "none" as const, lockSecret: "" }) });
+  };
   const money = methods.filter((m) => m.kind !== "credit" && m.code !== "credit");
   const [adv, setAdv] = useState({ amount: "", methodId: String(money[0]?.id ?? ""), accountId: "", ref: "" });
   const [error, setError] = useState<string | null>(null);
@@ -83,9 +111,19 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
   const methodAccounts = method ? getAccountsForMethod(method, accounts) : [];
 
   const lookup = async (d: Device) => {
-    if (d.imei.replace(/\D/g, "").length < 6) { set(d.key, { info: null }); return; }
+    if (d.imei.replace(/[^a-z0-9]/gi, "").length < 5) { set(d.key, { info: null }); return; }
     const info = await imeiInfoAction(d.imei);
-    set(d.key, { info, ...(info?.sold && !d.productId ? { productId: info.sold.productId, model: d.model || info.sold.productName } : {}) });
+    // an item we know: fill what is still empty from its last job, or from our own sale
+    const j = info?.jobs[0];
+    setDevices((ds) => ds.map((x) => x.key !== d.key ? x : { ...x, info,
+      ...(j && !x.brand && !x.model ? { deviceType: types.some((t) => t.key === j.deviceType) ? j.deviceType : x.deviceType, brand: j.brand ?? "", model: j.model ?? "", colour: x.colour || (j.colour ?? ""), imei2: x.imei2 || (j.imei2 ?? ""), itemDetails: { ...still(j.deviceType, j.itemDetails), ...x.itemDetails } } : {}),
+      ...(info?.sold && !x.productId ? { productId: info.sold.productId, ...(j ? {} : { model: x.model || info.sold.productName }) } : {}) }));
+  };
+  /** of an earlier job's details, those that don't change from visit to visit (the engine no., not the kilometres) */
+  const still = (key: string, v: Record<string, string> | null) => Object.fromEntries(chipsFor(settings, key).type.fields.filter((f) => v?.[f.key] && f.kind !== "number" && f.key !== "fuel_level").map((f) => [f.key, v![f.key]!]));
+  const fillFrom = (d: Device, p: PastItem) => {
+    const next = { ...d, deviceType: types.some((t) => t.key === p.deviceType) ? p.deviceType : d.deviceType, imei: p.imei, imei2: p.imei2, brand: p.brand, model: p.model, colour: p.colour, itemDetails: still(p.deviceType, p.itemDetails) };
+    set(d.key, next); if (p.imei) void lookup(next);
   };
 
   const submit = (e: FormEvent) => {
@@ -95,10 +133,10 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
     start(async () => {
       const r = await createJobsAction({
         contactId: Number(contactId), locationId: locationId || null, technicianId: technicianId || null, promisedAt: promisedAt || null, receivedAt: receivedAt || null, commissionAgentId: agentId || null,
-        devices: devices.map((d) => ({ imei: d.imei, imei2: d.imei2, brand: d.brand, model: d.model, colour: d.colour, productId: d.productId, problems: d.problems, description: d.description, accessoriesIn: d.accessoriesIn, risks: d.risks, condition: d.condition,
+        devices: devices.map((d) => ({ itemDetails: d.itemDetails, imei: d.imei, imei2: d.imei2, brand: d.brand, model: d.model, colour: d.colour, productId: d.productId, problems: d.problems, description: d.description, accessoriesIn: d.accessoriesIn, risks: d.risks, condition: d.condition,
           lockType: d.lockType, lockSecret: d.lockType === "none" ? null : d.lockSecret, estimate: d.estimate || null, notes: d.notes, waUpdates,
           intakeWarranty: d.intakeWarranty, intakeWarrantyNote: d.intakeWarranty ? d.intakeWarrantyNote : null, intakeWarrantyUntil: d.intakeWarranty ? d.intakeWarrantyUntil : null,
-          warrantyClaim: d.warrantyClaim, cameBackFromJobId: d.cameBackFromJobId, keepLock: d.keepLock, deviceType: d.deviceType, missingItems: d.missingItems, priority: d.priority })),
+          warrantyClaim: d.warrantyClaim, cameBackFromJobId: d.cameBackFromJobId, keepLock: d.keepLock, deviceType: d.deviceType, missingItems: d.missingItems, priority: d.priority, ...(devices.length > 1 ? { promisedAt: d.promisedAt || null, technicianId: d.technicianId || null } : {}) })),
         advance: amount > 0 ? [{ paymentMethodId: Number(adv.methodId), accountId: adv.accountId ? Number(adv.accountId) : null, amount, referenceNo: adv.ref || null, tendered: null }] : [],
       });
       if (!r.ok) { setError(r.error.message + (r.error.fieldErrors ? ` (${Object.keys(r.error.fieldErrors).join(", ")})` : "")); return; }
@@ -125,15 +163,15 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
   const totalEstimate = devices.reduce((a, d) => a + Number(d.estimate || 0), 0);
   return (
     <form onSubmit={submit} data-hotkey-form className="contents">
-      <EditorLayout backHref="/repairs" title="New repair job" subtitle={devices.length > 1 ? `${devices.length} devices in one batch` : "Take a device in"} hints={[["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
+      <EditorLayout backHref="/repairs" title="New repair job" subtitle={devices.length > 1 ? `${devices.length} items in one batch` : "Take an item in"} hints={[["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
         side={<>
-          <SideSection title="Customer">
+          <div className="max-sm:hidden"><SideSection title="Customer">
             <CustomerPicker searchKind="repair" customers={customers} value={contactId} onChange={(id) => setContactId(id)} onAdded={(c) => setCustomers((cs) => [c, ...cs])} sym={sym} autoOpen />
-          </SideSection>
+          </SideSection></div>
           <SideSection title="When and who">
             {locations.length > 1 && <Field label="Shop"><Select value={locationId} onChange={(e) => setLocationId(e.target.value)}>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>}
             <Field label="Promised date and time" hint={!promisedAt && devices.some((d) => d.priority !== "normal") ? "Empty = from the priority (Settings › Repair)" : undefined}><Input type="datetime-local" value={promisedAt} onChange={(e) => setPromisedAt(e.target.value)} /></Field>
-            {canBackdate && <Field label="Received on" hint="Leave empty for now — set it only for a device that came in earlier"><Input type="datetime-local" value={receivedAt} onChange={(e) => setReceivedAt(e.target.value)} /></Field>}
+            {canBackdate && <Field label="Received on" hint="Leave empty for now — set it only for an item that came in earlier"><Input type="datetime-local" value={receivedAt} onChange={(e) => setReceivedAt(e.target.value)} /></Field>}
             <Field label="Technician">
               <Select value={technicianId} onChange={(e) => setTechnicianId(e.target.value)} disabled={!canAssign}>
                 <option value="">— nobody yet —</option>
@@ -170,29 +208,36 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
           {canPrint && <Button type="submit" variant="secondary" disabled={pending} onClick={() => setPrintAfter(true)}>Save &amp; print job card</Button>}
         </div>}>
         <div className="flex flex-col gap-3">
-          {devices.map((d, i) => (
+          {/* phones: who it belongs to comes first (the side panel sits under the item there) */}
+          <section className="gbox flex flex-col gap-2 sm:hidden"><h2 className="text-[15px] font-semibold">Customer</h2>
+            <CustomerPicker searchKind="repair" customers={customers} value={contactId} onChange={(id) => setContactId(id)} onAdded={(c) => setCustomers((cs) => [c, ...cs])} sym={sym} />
+          </section>
+          {devices.map((d, i) => { const L = chipsFor(settings, d.deviceType); return (
             <section key={d.key} className="gbox flex flex-col gap-3">
               <div className="flex items-center gap-2">
-                <h2 className="text-[15px] font-semibold">Device {devices.length > 1 ? i + 1 : ""}</h2>
+                <h2 className="text-[15px] font-semibold">{devices.length > 1 ? `Item ${i + 1}` : "What came in?"}</h2>
                 {d.info?.sold && <Badge tone={d.info.sold.inWarranty ? "blue" : "neutral"}>{d.info.sold.inWarranty ? `Warranty till ${d.info.sold.warrantyUntil}` : "Sold by us — warranty over"}</Badge>}
                 <span className="flex-1" />
                 {devices.length > 1 && <Button type="button" variant="ghost" onClick={() => setDevices((ds) => ds.filter((x) => x.key !== d.key))}>Remove</Button>}
               </div>
+              {pastItems.length > 0 && !d.imei && !d.brand && !d.model && (
+                <div className="flex flex-col gap-1.5 rounded-[10px] bg-brand-soft p-2.5">
+                  <span className="text-[13px] font-medium text-accent-2">Brought in before — tap to fill</span>
+                  <div className="flex flex-wrap gap-1.5">{pastItems.map((p) => { const t = chipsFor(settings, p.deviceType).type; return <Choice key={p.id} on={false} onClick={() => fillFrom(d, p)}>{t.icon} {[p.brand, p.model].filter(Boolean).join(" ") || t.label}{p.imei && <span className="font-mono text-[12px] font-normal text-ink-soft">{p.imei}</span>}</Choice>; })}</div>
+                </div>
+              )}
+              <ItemTypePicker types={types} value={d.deviceType} onChange={(key) => setType(d, key)} />
               <div className="flex flex-wrap items-center gap-1.5">
-                {deviceTypes.length > 1 && deviceTypes.map((t) => <Choice key={t.key} on={d.deviceType === t.key} onClick={() => set(d.key, { deviceType: t.key })}>{t.icon} {t.label}</Choice>)}
-                <span className="flex-1" />
-                <span className="text-[12.5px] text-ink-soft">Priority</span>
+                <span className="w-full text-[13.5px] font-medium text-ink-soft sm:w-auto">Priority</span>
                 {PRIORITIES.map((p) => <Choice key={p} on={d.priority === p} onClick={() => set(d.key, { priority: p })}>{PRIORITY_LABEL[p]}</Choice>)}
               </div>
+              {devices.length > 1 && <div className="grid grid-cols-2 gap-3">
+                <Field label="Promised (this item)"><Input type="datetime-local" value={d.promisedAt} onChange={(e) => set(d.key, { promisedAt: e.target.value })} /></Field>
+                {canAssign && <Field label="Technician (this item)"><Select value={d.technicianId} onChange={(e) => set(d.key, { technicianId: e.target.value })}><option value="">Same as the others</option>{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select></Field>}
+              </div>}
               {d.priority === "express" && settings.priority.expressCharge > 0 && <p className="text-[12.5px] text-ink-soft">Express charge {fmt(settings.priority.expressCharge, sym)} — add it as a labour line on the job.</p>}
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-                <Field label="IMEI / serial"><div className="flex gap-1"><Input value={d.imei} onChange={(e) => set(d.key, { imei: e.target.value })} onBlur={() => void lookup(d)} placeholder="Scan or *#06#" className="font-mono" autoFocus={i === 0} /><CameraScan label="" onScan={(v) => { set(d.key, { imei: v }); void lookup({ ...d, imei: v }); }} /></div></Field>
-                <Field label="Brand"><Input value={d.brand} onChange={(e) => set(d.key, { brand: e.target.value })} placeholder="Samsung" list="repair-brands" autoComplete="off" /></Field>
-                <Field label="Model"><Input value={d.model} onChange={(e) => set(d.key, { model: e.target.value })} placeholder="Galaxy A15" list={`repair-models-${d.key}`} autoComplete="off" /></Field>
-                <datalist id={`repair-models-${d.key}`}>{[...new Set((suggestions?.models ?? []).filter((m) => !d.brand || !m.brand || m.brand.toLowerCase() === d.brand.trim().toLowerCase()).map((m) => m.model))].slice(0, 80).map((m) => <option key={m} value={m} />)}</datalist>
-                <Field label="Colour"><Input value={d.colour} onChange={(e) => set(d.key, { colour: e.target.value })} /></Field>
-              </div>
-              {d.info?.sold && <p className="text-[12.5px] text-ink-soft">We sold this unit: <b className="text-ink">{d.info.sold.productName}</b>{d.info.sold.soldAt ? ` on ${new Date(d.info.sold.soldAt).toLocaleDateString("en-IN", { timeZone: displayTimeZone() })}` : ""}.</p>}
+              <ItemFields type={L.type} v={d} set={(p) => set(d.key, p)} onId={(id) => void lookup({ ...d, imei: id })} suggestions={suggestions} autoFocus={i === 0} />
+              {d.info?.sold && <p className="text-[12.5px] text-ink-soft">We sold this item: <b className="text-ink">{d.info.sold.productName}</b>{d.info.sold.soldAt ? ` on ${new Date(d.info.sold.soldAt).toLocaleDateString("en-IN", { timeZone: displayTimeZone() })}` : ""}.</p>}
               {d.info && (
                 <div className={`flex flex-wrap items-center gap-2 rounded-md px-3 py-2 text-[13px] ${d.info.warranty ? "bg-brand-soft text-accent-2" : "bg-zebra text-ink-soft"}`}>
                   <span className="min-w-0 flex-1 font-medium">{d.info.warrantyText}</span>
@@ -208,22 +253,22 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
                       <span>{[j.brand, j.model].filter(Boolean).join(" ")}{j.problems.length ? ` · ${j.problems.join(", ")}` : ""}{j.inWarranty ? " · under repair warranty" : ""}</span>
                       {j.closed && (d.cameBackFromJobId === j.id
                         ? <Button type="button" variant="ghost" className="!h-7" onClick={() => set(d.key, { cameBackFromJobId: null, cameBackFromJobNo: "", keepLock: false })}>✓ Came back — undo</Button>
-                        : <Button type="button" variant="secondary" className="!h-7" onClick={() => set(d.key, { cameBackFromJobId: j.id, cameBackFromJobNo: j.jobNo, keepLock: j.hasLock, brand: d.brand || j.brand || "", model: d.model || j.model || "", colour: d.colour || j.colour || "", problems: d.problems.length ? d.problems : j.problems })}>Came back</Button>)}
+                        : <Button type="button" variant="secondary" className="!h-7" onClick={() => set(d.key, { cameBackFromJobId: j.id, cameBackFromJobNo: j.jobNo, keepLock: j.hasLock, deviceType: types.some((t) => t.key === j.deviceType) ? j.deviceType : d.deviceType, brand: d.brand || j.brand || "", model: d.model || j.model || "", colour: d.colour || j.colour || "", problems: d.problems.length ? d.problems : j.problems })}>Came back</Button>)}
                     </div>
                   ))}
-                  {d.cameBackFromJobId && <span className="text-ink">Linked to {d.cameBackFromJobNo} — device, problems{d.keepLock ? " and lock" : ""} copied.</span>}
+                  {d.cameBackFromJobId && <span className="text-ink">Linked to {d.cameBackFromJobNo} — item, problems{d.keepLock ? " and lock" : ""} copied.</span>}
                 </div>
               )}
-              <ChipPicker label="What's wrong" options={chipsFor(settings, d.deviceType).problems} value={d.problems} onChange={(v) => set(d.key, { problems: v })} canLearn={canLearnChips} />
+              <ChipPicker label="What's wrong" options={L.problems} value={d.problems} onChange={(v) => set(d.key, { problems: v })} canLearn={canLearnChips} />
               <Field label="Description"><Textarea rows={2} value={d.description} onChange={(e) => set(d.key, { description: e.target.value })} placeholder="What the customer says" /></Field>
-              <ChipPicker label="Handed in with" options={chipsFor(settings, d.deviceType).accessories} value={d.accessoriesIn} onChange={(v) => set(d.key, { accessoriesIn: v })} canLearn={canLearnChips} />
-              <ChipPicker label="Not handed in (customer kept)" options={settings.missingItems} value={d.missingItems} onChange={(v) => set(d.key, { missingItems: v })} canLearn={false} />
-              <ChipPicker label="Customer accepts" options={settings.risks} value={d.risks} onChange={(v) => set(d.key, { risks: v })} canLearn={canLearnChips} />
-              {settings.conditions.length > 0 && (
+              <ChipPicker label="Handed in with" options={L.accessories} value={d.accessoriesIn} onChange={(v) => set(d.key, { accessoriesIn: v })} canLearn={canLearnChips} />
+              <ChipPicker label="Not handed in (customer kept)" options={L.missing} value={d.missingItems} onChange={(v) => set(d.key, { missingItems: v })} canLearn={false} />
+              <ChipPicker label="Customer accepts" options={L.risks} value={d.risks} onChange={(v) => set(d.key, { risks: v })} canLearn={canLearnChips} />
+              {L.conditions.length > 0 && (
                 <div className="flex flex-col gap-1.5">
                   <span className="text-[13.5px] font-medium text-ink-soft">Condition</span>
                   <div className="grid gap-1.5 sm:grid-cols-2">
-                    {settings.conditions.map((q) => (
+                    {L.conditions.map((q) => (
                       <div key={q} className="flex items-center gap-2 text-[14px]">
                         <span className="min-w-0 flex-1">{q}</span>
                         {([[true, "Yes"], [false, "No"]] as const).map(([v, l]) => <Choice key={l} on={d.condition[q] === v} onClick={() => set(d.key, { condition: { ...d.condition, [q]: d.condition[q] === v ? null : v } })} className="w-14">{l}</Choice>)}
@@ -234,9 +279,9 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
               )}
               <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
                 {d.cameBackFromJobId && d.keepLock && d.lockType === "none" && <p className="text-[12.5px] text-ink-soft md:col-span-3">The lock from {d.cameBackFromJobNo} is kept. <button type="button" className="text-accent hover:underline" onClick={() => set(d.key, { keepLock: false })}>Don&apos;t keep it</button></p>}
-                <Field label="Lock">
+                {L.type.lock && <Field label="Screen lock">
                   <div className="flex gap-1">{LOCKS.map(([v, l]) => <Choice key={v} on={d.lockType === v} onClick={() => set(d.key, { lockType: v })} className="flex-1">{l}</Choice>)}</div>
-                </Field>
+                </Field>}
                 {d.lockType === "pattern" && <div className="flex flex-col gap-1"><span className="text-[13.5px] font-medium text-ink-soft">Pattern — saved encrypted, never printed</span><PatternLock value={d.lockSecret} onChange={(v) => set(d.key, { lockSecret: v })} /></div>}
                 {d.lockType !== "none" && d.lockType !== "pattern" && <Field label={d.lockType === "pin" ? "PIN" : "Password"} hint="Saved encrypted — never printed">
                   <Input value={d.lockSecret} onChange={(e) => set(d.key, { lockSecret: e.target.value })} autoComplete="off" />
@@ -263,9 +308,8 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
                 {!d.photos.length && <span className="text-[12px] text-ink-soft">Saved on the job after Save</span>}
               </div>
             </section>
-          ))}
-          <Button type="button" variant="secondary" onClick={() => setDevices((ds) => [...ds, blank()])} className="self-start">+ Another device</Button>
-          <datalist id="repair-brands">{(suggestions?.brands ?? []).map((b) => <option key={b} value={b} />)}</datalist>
+          ); })}
+          <Button type="button" variant="secondary" onClick={() => setDevices((ds) => [...ds, blank(ds[ds.length - 1]!.deviceType)])} className="self-start max-sm:self-stretch">+ Another item</Button>
         </div>
       </EditorLayout>
     </form>

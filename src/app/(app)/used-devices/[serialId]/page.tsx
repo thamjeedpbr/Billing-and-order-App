@@ -73,7 +73,7 @@ export default async function DevicePage({ params, searchParams }: { params: Pro
         </>}
         actions={<DeviceActions
           device={{ serialId: d.serialId, deviceType: d.deviceType, specs: d.specs, status: d.status, listed: d.listed, imei2: d.imei2, model: d.model, storage: d.storage, ram: d.ram, colour: d.colour, batteryHealth: d.batteryHealth, included: d.included, condition: d.condition, grade: d.grade, remarks: d.remarks, askingPrice: d.askingPrice, minPrice: d.minPrice, marginScheme: d.marginScheme, buyPrice: d.money?.buyPrice ?? null, refurbishCost: d.money?.refurbishCost ?? null, paidTotal: d.paidTotal, grandTotal: d.grandTotal,
-            purchaseCancelled: d.purchaseStatus === "cancelled", title, imei: d.imei, needsIdProof,
+            purchaseCancelled: d.purchaseStatus === "cancelled", title, imei: d.imei, needsIdProof, sellerId: d.seller ? { type: d.seller.idProofType, number: d.seller.idProofNumber, address: d.seller.address } : null,
             sale: d.sale ? { docNo: d.sale.docNo, price: d.sale.price, walkIn: d.sale.walkIn } : null }}
           settings={settings} sym={sym}
           methods={pay.methods.filter((m) => m.kind !== "credit")} accounts={pay.accounts}

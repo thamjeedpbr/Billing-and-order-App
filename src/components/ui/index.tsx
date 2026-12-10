@@ -1,8 +1,12 @@
 import Link from "next/link";
-import type { ComponentProps, ReactNode } from "react";
+import { Children, Fragment, Suspense, isValidElement, type ComponentProps, type ReactElement, type ReactNode } from "react";
 import { Pinned } from "./Pinned";
 import { SectionBack, type BackTo } from "./SectionBack";
 import { ChoiceSelect } from "./ChoiceSelect";
+import { ActionsSheet } from "./ActionsSheet";
+import { FilterSheet, PhoneNew, type SheetItem } from "./phone";
+import { PhoneBar } from "./PhoneBar";
+import { PhonePageBar } from "./PhonePageBar";
 
 // Shared primitives: 38px controls, 8px radius, blue and white, keyboard hints. Tailwind only.
 const cx = (...c: Array<string | false | undefined | null>) => c.filter(Boolean).join(" ");
@@ -115,42 +119,125 @@ export function Badge({ children, tone = "neutral" }: { children: ReactNode; ton
   return <span className={cx("inline-flex h-6 items-center whitespace-nowrap rounded-md px-2.5 text-[13px] font-semibold", t)}>{children}</span>;
 }
 
+type El = ReactElement<Record<string, unknown> & { children?: ReactNode }>;
+/** The elements of a node, with fragments opened up (server components included: only props are read). */
+function flat(n: ReactNode): El[] {
+  return Children.toArray(n).filter((c): c is El => isValidElement(c)).flatMap((c) => (c.type === Fragment ? flat(c.props.children) : [c]));
+}
+const within = (n: ReactNode, hit: (e: El) => boolean): boolean => flat(n).some((e) => hit(e) || within(e.props.children, hit));
+
+/** A list's buttons on a phone: its "new" button as the round +, the others in the ⋯ sheet. */
+function phoneActions(actions: ReactNode) {
+  const all = flat(actions);
+  const main = all.find((a) => a.props["data-hotkey"] === "new" && typeof a.props.href === "string") ?? all.find((a) => a.props.variant === "primary" && typeof a.props.href === "string");
+  const rest = all.filter((a) => a !== main);
+  return (<>
+    {main && <PhoneNew href={String(main.props.href)} label="New" />}
+    {rest.length > 0 && <ActionsSheet title="More" className="grid h-10 w-9 place-items-center rounded-lg text-white active:bg-white/15">{rest}</ActionsSheet>}
+  </>);
+}
+
 /** Page header: title on the left, actions on the right. Pinned to the top of the page while the grid scrolls. */
 /** `tabs` sit between the title and the actions (their own full-width row on narrow screens). */
 /**
  * List / report page header. `badge` sits beside the title (a report's period); `desc` is one line under it. With
  * `desc` the back link gets its own line above the title (the report layout, docs/mockups/report-view.html).
  */
-export function PageHeader({ title, subtitle, actions, tabs, badge, desc, back }: { title: string; subtitle?: string; actions?: ReactNode; tabs?: ReactNode; badge?: ReactNode; desc?: ReactNode; /** overrides the section back link (see SectionBack) */ back?: BackTo | null }) {
+export function PageHeader({ title, subtitle, actions, tabs, badge, desc, back, phoneBar = true }: { title: string; subtitle?: string; actions?: ReactNode; tabs?: ReactNode; badge?: ReactNode; desc?: ReactNode; /** overrides the section back link (see SectionBack) */ back?: BackTo | null; /** false = keep the app's own top band on phones (Home) */ phoneBar?: boolean }) {
+  const hide = phoneBar ? "max-sm:hidden" : undefined; // the phone bar shows these there
   return (
     // Container query: inline only when the header itself is wide enough (a side form narrows it, not the window).
-    <Pinned slot="ph" className="@container sticky -top-3 z-20 -mx-3 -mt-3 mb-2 bg-app px-3 pt-3 pb-2 sm:-top-4 sm:-mx-4 sm:-mt-4 sm:px-4 sm:pt-4">
-      {desc !== undefined && <div className="-mt-1 mb-0.5 flex"><SectionBack back={back} /></div>}
+    <Pinned slot="ph" className={cx("@container sticky -top-3 z-20 -mx-3 -mt-3 mb-2 bg-app px-3 pt-3 pb-2 sm:-top-4 sm:-mx-4 sm:-mt-4 sm:px-4 sm:pt-4", phoneBar && "phone-ph max-sm:mb-0 max-sm:pt-0 max-sm:pb-2.5")}>
+      {phoneBar && <PhonePageBar title={title} sub={badge ?? undefined} back={back} right={phoneActions(actions)} />}
+      {desc !== undefined && <div className={cx("-mt-1 mb-0.5 flex", phoneBar && "max-sm:hidden")}><SectionBack back={back} /></div>}
       <div className={cx("flex flex-wrap justify-between gap-2", desc !== undefined ? "items-start" : "items-center")}>
         {desc !== undefined ? (
-          <div className="min-w-0 flex-1">
+          <div className={cx("min-w-0 flex-1", hide)}>
             <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1"><h1 className="text-[22px] font-semibold tracking-tight text-ink">{title}</h1>{badge}</div>
             {desc && <p className="mt-0.5 max-w-[80ch] text-[13px] text-ink-soft max-sm:hidden">{desc}</p>}
           </div>
         ) : tabs && subtitle ? (
           // With tabs beside it the line is short: the subtitle goes under the title instead of squeezing the tabs.
-          <div className="min-w-0 @min-[62rem]:max-w-[50%]">
+          <div className={cx("min-w-0 @min-[62rem]:max-w-[50%]", hide)}>
             <div className="flex min-w-0 items-baseline gap-2"><SectionBack back={back} /><h1 className="shrink-0 text-[22px] font-semibold tracking-tight text-ink">{title}</h1>{badge}</div>
             <p className="mt-0.5 text-[13px] leading-snug text-ink-soft max-sm:hidden">{subtitle}</p>
           </div>
         ) : (
-          <div className="flex min-w-0 items-baseline gap-2"><SectionBack back={back} /><h1 className="shrink-0 text-[22px] font-semibold tracking-tight text-ink">{title}</h1>{badge}{subtitle && <span className="min-w-0 truncate text-[13px] text-ink-soft">{subtitle}</span>}</div>
+          <div className={cx("flex min-w-0 items-baseline gap-2", hide)}><SectionBack back={back} /><h1 className="shrink-0 text-[22px] font-semibold tracking-tight text-ink">{title}</h1>{badge}{subtitle && <span className="min-w-0 truncate text-[13px] text-ink-soft">{subtitle}</span>}</div>
         )}
         {/* inline, the tabs keep their width (never a cut-off tab): the buttons wrap to the next line instead */}
-        {tabs && <div className="order-last w-full min-w-0 overflow-x-auto @min-[62rem]:order-none @min-[62rem]:flex @min-[62rem]:w-auto @min-[62rem]:flex-auto @min-[62rem]:shrink-0 @min-[62rem]:justify-center">{tabs}</div>}
+        {tabs && <div className="phone-tabs order-last w-full min-w-0 overflow-x-auto @min-[62rem]:order-none @min-[62rem]:flex @min-[62rem]:w-auto @min-[62rem]:flex-auto @min-[62rem]:shrink-0 @min-[62rem]:justify-center">{tabs}</div>}
         {/* phones: the buttons get their own row and scroll sideways instead of pushing the page wider */}
-        <div className="flex gap-2 max-sm:-mx-3 max-sm:w-[calc(100%+1.5rem)] max-sm:overflow-x-auto max-sm:px-3 max-sm:pb-0.5 max-sm:[&>*]:shrink-0">{actions}</div>
+        <div className={cx("flex gap-2", hide ?? "max-sm:-mx-3 max-sm:w-[calc(100%+1.5rem)] max-sm:overflow-x-auto max-sm:px-3 max-sm:pb-0.5 max-sm:[&>*]:shrink-0")}>{actions}</div>
       </div>
     </Pinned>
   );
 }
-/** Filters row, pinned under the page header while a long grid scrolls. */
-export function Toolbar({ children }: { children: ReactNode }) { return <Pinned slot="tb" className="sticky top-[var(--ph-h,0px)] z-10 -mx-3 mb-2 flex flex-wrap items-center gap-2 bg-app px-3 pb-2 sm:-mx-4 sm:px-4">{children}</Pinned>; }
+/** Marks a toolbar's search when it isn't a plain SearchBox, so phones keep it beside the filter button. */
+export function ToolbarSearch({ children }: { children: ReactNode }) { return <>{children}</>; }
+const isSearchBox = (e: El) => e.type === SearchBox || e.type === ToolbarSearch || e.props["data-hotkey"] === "search";
+/** The words of a node ("More filters", an <option>), without its icons. */
+const words = (n: ReactNode): string => (typeof n === "string" || typeof n === "number" ? String(n) : Array.isArray(n) ? n.map(words).join("") : isValidElement(n) ? words((n as El).props.children) : "");
+/** A label's own words, without the options of the field inside it. */
+const labelWords = (n: ReactNode): string => (Array.isArray(n) ? n.map(labelWords).join("") : isValidElement(n) ? ((n as El).props.name || (n as El).type === "select" || (n as El).type === "option" ? "" : labelWords((n as El).props.children)) : words(n));
+/** What a filter is called in the phone sheet when the toolbar doesn't say: by its URL param. */
+const PARAM_LABEL: Record<string, string> = { status: "Status", state: "Status", tab: "Status", payment: "Payment", pay: "Payment", range: "Period", view: "Show", flag: "Type", type: "Type", loc: "Shop", locationId: "Shop", cat: "Category", category: "Category", brand: "Brand", grade: "Grade", days: "Days in stock", min: "Price from", max: "Price up to", from: "Date from", to: "Date to", date: "Date", due: "Due", group: "Group", user: "Staff", tech: "Technician", stars: "Stars", exp: "Expiry", filter: "Stock", login: "Sign-in", papers: "Papers", designation: "Designation", when: "When", open: "Refund", kind: "Type", show: "Show", sellerPay: "Seller payment", buyerPay: "Buyer payment" };
+const paramLabel = (k: string | undefined) => (k ? PARAM_LABEL[k] ?? (k.charAt(0).toUpperCase() + k.slice(1)).replace(/_/g, " ") : "Show");
+function linksItem(label: string | undefined, value: string, opts: Array<{ value: string; label: string; count?: number }>, href: (v: string) => string): SheetItem {
+  const options = opts.map((o) => ({ value: o.value, label: o.count != null ? `${o.label} (${o.count})` : o.label, href: href(o.value) }));
+  const q = options.slice(0, 2).map((o) => new URLSearchParams(o.href.split("?")[1] ?? ""));
+  const key = q.length === 2 ? [...new Set([...q[0]!.keys(), ...q[1]!.keys()])].find((k) => q[0]!.get(k) !== q[1]!.get(k)) : undefined;
+  return { k: "links", label: label ?? paramLabel(key), value, options };
+}
+/** Everything in a toolbar that filters, as the rows of the phone's filter sheet. */
+function sheetItems(node: ReactNode, inForm = false, label?: string): SheetItem[] {
+  return flat(node).flatMap((e): SheetItem[] => {
+    const p = e.props as Record<string, unknown> & { children?: ReactNode };
+    if (e.type === SearchBox || e.type === ToolbarSearch || p["data-hotkey"] === "search" || p.type === "hidden" || p.type === "submit") return [];
+    if (e.type === Segmented) { const s = p as unknown as ComponentProps<typeof Segmented>; return [linksItem(s.label, s.value, s.options, s.href)]; }
+    if (e.type === LinkTabs) { const t = p as unknown as ComponentProps<typeof LinkTabs>; return [linksItem(t.label, t.value, t.tabs, t.href)]; }
+    if (e.type === Suspense) return sheetItems(p.fallback as ReactNode, inForm);
+    if (e.type === LinkButton || (typeof p.href === "string" && typeof e.type !== "string")) {
+      const text = words(p.children).trim();
+      return !text || /^(clear|reset|find)$/i.test(text) || p["aria-expanded"] !== undefined ? [] : [{ k: "link", label: text, href: String(p.href), on: p.variant === "primary" }];
+    }
+    if (e.type === Button || e.type === "button") return [];
+    const name = typeof p.name === "string" ? p.name : undefined;
+    if (name) return [{ k: "field", label: (p["aria-label"] as string | undefined) ?? label ?? paramLabel(name), node: e }];
+    if (e.type === "label") { // its own words are the label: "From <input>"
+      const inner = sheetItems(p.children, inForm, labelWords(p.children).trim().replace(/^to$/i, "To") || undefined);
+      const text = labelWords(p.children).trim();
+      return inner.length === 1 && flat(p.children).some((c) => c.props.type === "checkbox") ? [{ k: "field", node: <label className="flex h-12 items-center justify-between rounded-xl border border-line px-3 text-[15.5px] font-medium">{text}{(inner[0] as { node: ReactNode }).node}</label> }] : inner;
+    }
+    if (p.children !== undefined) return sheetItems(p.children, inForm || e.type === "form");
+    // a component of its own (a picker, a technician list): it goes in as it is
+    return typeof e.type === "string" ? [] : typeof p["aria-label"] === "string" ? [{ k: "field", label: p["aria-label"], node: e }] : [{ k: "node", node: e }];
+  });
+}
+/**
+ * Filters row, pinned under the page header while a long grid scrolls. Phones (Quikpair's lists, docs/24 §4): only the
+ * search box and a filter button; every filter — status tabs, periods, dates, pickers — is in the sheet it opens.
+ * `filters` = extra phone-only filters, for a page that keeps some outside the toolbar.
+ */
+export function Toolbar({ children, filters }: { children: ReactNode; filters?: ReactNode }) {
+  const kids = flat(children);
+  const search = kids.map((k) => isSearchBox(k) || within(k, isSearchBox));
+  // the list's main choices (status, period) first, then the fields, then on/off switches
+  const rank = { links: 0, node: 1, field: 1, link: 2 };
+  const items = [...sheetItems(children), ...sheetItems(filters)].sort((a, b) => rank[a.k] - rank[b.k]);
+  const hasSearch = search.includes(true);
+  // no search box: a row of one choice, or arrows / links to move about (calendars), stays as it is
+  const pack = hasSearch || (items.length > 1 && !items.some((i) => i.k === "link"));
+  const chosen = items.flatMap((i) => (i.k === "links" ? i.options.filter((o) => o.value === i.value).map((o) => o.label) : [])).join(" · ");
+  return (
+    <Pinned slot="tb" className={cx("sticky top-[var(--ph-h,0px)] z-10 -mx-3 mb-2 flex flex-wrap items-center gap-2 bg-app px-3 pb-2 sm:-mx-4 sm:px-4", hasSearch && "tb-list max-sm:mb-0.5 max-sm:pb-2.5")}>
+      <div className={cx("sm:contents", hasSearch ? "flex w-full items-center gap-2 rounded-2xl border border-line bg-white p-2 shadow-[var(--shadow)]" : "flex w-full flex-wrap items-center gap-2")}>
+        {kids.map((k, i) => <div key={k.key ?? i} className={cx("sm:contents", search[i] ? "tb-search min-w-0 flex-1" : pack ? "hidden" : "min-w-0 max-w-full")}>{k}</div>)}
+        {pack && items.length > 0 && <FilterSheet items={items} bar={hasSearch ? undefined : chosen || "Filters"} />}
+      </div>
+    </Pinned>
+  );
+}
 
 export function EmptyState({ title, hint, action }: { title: string; hint?: string; action?: ReactNode }) {
   return <div className="rounded-[10px] border border-dashed border-line bg-white p-10 text-center"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.4} className="mx-auto mb-3 h-10 w-10 text-[#c7ccd4]"><path strokeLinecap="round" strokeLinejoin="round" d="M20.25 7.5l-.625 10.632a2.25 2.25 0 01-2.247 2.118H6.622a2.25 2.25 0 01-2.247-2.118L3.75 7.5M10 11.25h4M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z" /></svg><p className="font-semibold text-ink">{title}</p>{hint && <p className="mt-1 text-[12px] text-ink-soft">{hint}</p>}{action && <div className="mt-3 flex justify-center">{action}</div>}</div>;
@@ -173,8 +260,8 @@ export function Pager({ page, pages, href }: { page: number; pages: number; href
 export function SearchBox({ name = "q", defaultValue, placeholder, className, hidden }: { name?: string; defaultValue?: string; placeholder?: string; className?: string; hidden?: Record<string, string | undefined> }) {
   return (
     <div className={cx("relative", className)}>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-soft"><path strokeLinecap="round" strokeLinejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" /></svg>
-      <input name={name} defaultValue={defaultValue} placeholder={placeholder} data-hotkey="search" className={cx(CTRL, "pl-8 pr-10")} />
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-soft max-sm:left-3 max-sm:h-5 max-sm:w-5"><path strokeLinecap="round" strokeLinejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" /></svg>
+      <input name={name} defaultValue={defaultValue} placeholder={placeholder} data-hotkey="search" enterKeyHint="search" className={cx(CTRL, "pl-8 pr-10 max-sm:rounded-xl max-sm:pl-10 max-sm:pr-3")} />
       <span className="kbd pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-ink-soft">F3</span>
       {hidden && Object.entries(hidden).map(([k, v]) => v ? <input key={k} type="hidden" name={k} value={v} /> : null)}
     </div>
@@ -182,14 +269,14 @@ export function SearchBox({ name = "q", defaultValue, placeholder, className, hi
 }
 
 /** Segmented quick filter (Quikpair-style) driven by URL search params. */
-export function Segmented({ options, value, href }: { options: Array<{ value: string; label: string; tone?: "green" | "red" | "amber" | "blue"; className?: string }>; value: string; href: (v: string) => string }) {
+export function Segmented({ options, value, href, label }: { /** its name in the phone filter sheet (else from its URL param) */ label?: string; options: Array<{ value: string; label: string; tone?: "green" | "red" | "amber" | "blue"; className?: string }>; value: string; href: (v: string) => string }) {
   // Blue and white: the chosen option is a filled blue pill; a red tone is kept only for "not paid"-type options.
   const tone = { green: "bg-accent text-white", red: "bg-stop text-white", amber: "bg-brand-2 text-white", blue: "bg-brand text-white" };
   return (
     // phones: scrolls inside itself rather than widening the page
-    <div className="inline-flex h-[38px] max-w-full items-center overflow-x-auto rounded-lg border border-line bg-white p-[3px]">
+    <div aria-label={label} role={label ? "group" : undefined} className="inline-flex h-[38px] max-w-full items-center overflow-x-auto rounded-lg border border-line bg-white p-[3px]">
       {options.map((o) => (
-        <Link key={o.value} href={href(o.value)} className={cx("shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-[13.5px] font-medium", o.className, value === o.value ? (o.tone ? tone[o.tone] : "bg-brand text-white") : "text-ink-soft hover:text-ink")}>{o.label}</Link>
+        <Link key={o.value} href={href(o.value)} aria-current={value === o.value ? "page" : undefined} className={cx("shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-[13.5px] font-medium", o.className, value === o.value ? (o.tone ? tone[o.tone] : "bg-brand text-white") : "text-ink-soft hover:text-ink")}>{o.label}</Link>
       ))}
     </div>
   );
@@ -198,10 +285,10 @@ export function Segmented({ options, value, href }: { options: Array<{ value: st
 /** A row of underlined tabs driven by the URL (All / Paid / Not paid / Part paid under a list's toolbar). */
 export function LinkTabs({ tabs, value, href, label }: { tabs: Array<{ value: string; label: string; count?: number }>; value: string; href: (v: string) => string; label: string }) {
   return (
-    <nav aria-label={label} className="flex w-full gap-1 overflow-x-auto border-b border-line text-[14px]">
+    <nav aria-label={label} className="flex w-full gap-1 overflow-x-auto border-b border-line text-[14px] max-sm:-mx-3 max-sm:w-[calc(100%+1.5rem)] max-sm:gap-2 max-sm:border-0 max-sm:px-3 max-sm:[scrollbar-width:none]">
       {tabs.map((t) => (
         <Link key={t.value} href={href(t.value)} aria-current={value === t.value ? "page" : undefined}
-          className={cx("-mb-px shrink-0 border-b-2 px-2.5 py-1.5", value === t.value ? "border-[var(--brand)] font-semibold text-ink" : "border-transparent font-medium text-ink-soft hover:text-ink")}>
+          className={cx("-mb-px shrink-0 border-b-2 px-2.5 py-1.5 max-sm:mb-0 max-sm:flex max-sm:h-9 max-sm:items-center max-sm:rounded-full max-sm:border max-sm:px-3.5 max-sm:py-0", value === t.value ? "border-[var(--brand)] font-semibold text-ink max-sm:bg-brand max-sm:text-white" : "border-transparent font-medium text-ink-soft hover:text-ink max-sm:border-line max-sm:bg-white")}>
           {t.label}
           {t.count != null && <span className={cx("ml-1.5 rounded-full px-1.5 text-[12px] tabular-nums", value === t.value ? "bg-brand-soft text-brand" : "bg-zebra text-ink-soft")}>{t.count.toLocaleString("en-IN")}</span>}
         </Link>
@@ -227,8 +314,9 @@ export function KeyLine({ keys }: { keys: Array<[string, string] | false | null 
 /** Desktop document/record header: back · title · meta · status pills · action toolbar (Quikpair DocumentTitleBar pattern). */
 export function RecordHeader({ backHref, title, code, meta, pills, actions }: { backHref: string; title: ReactNode; code?: string; meta?: ReactNode; pills?: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="mb-3 rounded-[10px] border border-line bg-white">
-      <div className="flex h-12 items-center gap-3 border-b border-line-soft px-3">
+    <div className="mb-3 rounded-[10px] border border-line bg-white max-sm:sticky max-sm:-top-3 max-sm:z-20 max-sm:-mx-3 max-sm:-mt-3 max-sm:rounded-none max-sm:border-0 max-sm:border-b">
+      <PhoneBar back={backHref} title={title} sub={code || meta ? <>{code}{code && meta ? " · " : null}{meta}</> : undefined} right={pills && <span className="flex max-w-[42vw] gap-1 overflow-x-auto [scrollbar-width:none] [&>*]:shrink-0">{pills}</span>} />
+      <div className="flex h-12 max-sm:hidden items-center gap-3 border-b border-line-soft px-3">
         <Link href={backHref} data-hotkey="cancel" className="-ml-1 rounded-md p-1 text-ink-soft hover:bg-sel hover:text-ink" title="Back (Esc)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-4 w-4"><path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" /></svg></Link>
         {/* a long title keeps at least a third of a phone's width; the pills scroll sideways rather than squeeze it to nothing */}
         <h1 className="min-w-[34%] truncate text-[18px] font-semibold tracking-tight text-ink">{title}</h1>
@@ -238,7 +326,7 @@ export function RecordHeader({ backHref, title, code, meta, pills, actions }: { 
         <span className="flex min-w-0 gap-1 overflow-x-auto [&>*]:shrink-0">{pills}</span>
       </div>
       {/* phones: the action buttons scroll sideways in one row instead of wrapping into a tall block */}
-      {actions && <div className="flex items-center gap-1.5 rounded-b-[10px] bg-zebra px-2 py-2 max-sm:overflow-x-auto max-sm:[&>*]:shrink-0">{actions}</div>}
+      {actions && <div className="flex items-center gap-1.5 rounded-b-[10px] bg-zebra px-2 py-2 max-sm:overflow-x-auto max-sm:rounded-none max-sm:bg-white max-sm:px-3 max-sm:[scrollbar-width:none] max-sm:[&>*]:shrink-0">{actions}</div>}
     </div>
   );
 }
@@ -260,7 +348,7 @@ export function Stat({ label, value, hint, href, tone = "neutral", slim }: { lab
 }
 
 /** Classes for a row of `Stat` tiles: a grid on bigger screens, one row that scrolls sideways on phones (docs/24 §4). */
-export const STAT_STRIP = "max-sm:-mx-3 max-sm:flex max-sm:overflow-x-auto max-sm:px-3 max-sm:pb-1 max-sm:[&>*]:min-w-[132px] max-sm:[&>*]:shrink-0";
+export const STAT_STRIP = "stat-strip max-sm:!grid max-sm:!grid-cols-2 max-sm:!gap-2 max-sm:[&>*]:min-w-0";
 
 /** Sortable column header. `sort` is the current "col" or "-col"; href builds the link for the next state. */
 export function SortTh({ col, label, sort, href, className }: { col: string; label: string; sort: string; href: (s: string) => string; className?: string }) {

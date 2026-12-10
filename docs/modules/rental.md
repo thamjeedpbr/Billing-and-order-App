@@ -376,3 +376,9 @@ create table serial_holds (                          -- maintenance; also used b
 - **Dashboard widget**: Today / Tomorrow switch for pickups and returns.
 - Small: Call link on the rental header, delete a quote with no bill or money (`rental.delete`), "Bill as half day" after the "Today 8–8" preset when an item has a half-day rate (no price permission needed, ≤ 12 h).
 - Schema: `contacts.id_*`, `rental_orders.commission_agent_id`, `rental_orders.insurance_terms`, `commission_rules.used_only` — needs a migration. Run `pnpm db:seed` for `rental.refund`.
+
+## Quikpair parity, round 3 (2026-12-10)
+- **Take money**: the deposit (or rent) still owed is filled in; a reference box for anything but cash. **Hand over** shows the total to take now.
+- **List**: "Delete quote" on a draft (`rental.delete`; refused once money or a bill exists).
+- **Customer page** `/r/[token]`: paid, still to pay, deposit held; while the items are out, "Ask to keep it longer" opens WhatsApp to the shop.
+- Not built: undo of one wrong payment (use Refund), automatic WhatsApp for confirmed / deposit refunded, quiet hours, suggesting the last agent.
