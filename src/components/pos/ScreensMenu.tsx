@@ -9,11 +9,13 @@ type Screen = { href: string; label: string; icon: string; group: string };
  * Classic POS top band, left: "Screens" — every other screen this user may open (their roles decide), grouped as in
  * the menu, and Sign out. Each of those screens has "Back to POS" in its top band (AppShell).
  */
-export function ScreensMenu({ screens, locationName, print, onPrint, preview, onPreview }: { screens: Screen[]; locationName: string;
+export function ScreensMenu({ screens, locationName, print, onPrint, preview, onPreview, printerLabel, onPrinter }: { screens: Screen[]; locationName: string;
   /** "Print the receipt after each bill" on this device, and its switch. */
   print?: boolean; onPrint?: (on: boolean) => void;
   /** …and whether the receipt is shown first (print on a tap) or goes straight to the printer. */
-  preview?: boolean; onPreview?: (on: boolean) => void }) {
+  preview?: boolean; onPreview?: (on: boolean) => void;
+  /** "Printer for this counter": which one now, and the panel to change it. */
+  printerLabel?: string; onPrinter?: () => void }) {
   const ref = useRef<HTMLDetailsElement>(null);
   // close when clicking anywhere else
   useEffect(() => {
@@ -49,6 +51,12 @@ export function ScreensMenu({ screens, locationName, print, onPrint, preview, on
             <input type="checkbox" checked={!!preview} onChange={(e) => onPreview(e.target.checked)} className="mt-0.5 h-4 w-4 accent-accent" />
             <span className="leading-tight">Show print preview<span className="block text-[12.5px] text-ink-soft">See the receipt first, then Print. Off: prints straight away</span></span>
           </label>
+        )}
+        {onPrinter && (
+          <button type="button" onClick={() => { if (ref.current) ref.current.open = false; onPrinter(); }} className="flex w-full items-start gap-2 border-t border-line-soft px-3 py-2 text-left text-[14px] hover:bg-sel">
+            <Icon name="print" className="mt-0.5 h-4 w-4 shrink-0 text-ink-soft" />
+            <span className="min-w-0 leading-tight">Printer for this counter<span className="block truncate text-[12.5px] text-ink-soft">{printerLabel}</span></span>
+          </button>
         )}
         <div className="border-t border-line-soft py-1">
           <a href="/logout" className="flex items-center gap-2 px-3 py-1.5 text-[14px] font-semibold hover:bg-sel">Sign out</a>

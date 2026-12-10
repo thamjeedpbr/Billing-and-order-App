@@ -8,7 +8,13 @@ contextBridge.exposeInMainWorld("desktop", {
   isDesktop: true,
   platform: process.platform,
   /** Print the current page: silently to the chosen receipt / document printer, or with the dialog when none is set. */
-  print: (kind: "receipt" | "document") => ipcRenderer.invoke("desktop:print", kind) as Promise<{ ok: boolean; error?: string }>,
+  print: (kind: "receipt" | "document", o?: { ask?: boolean }) => ipcRenderer.invoke("desktop:print", kind, o) as Promise<{ ok: boolean; error?: string }>,
+  /** "Printer for this counter": the printers installed on this PC, the ones chosen for receipts and A4, and a test page. */
+  printers: {
+    list: () => ipcRenderer.invoke("desktop:printers", { op: "list" }) as Promise<unknown>,
+    set: (kind: "receipt" | "document", name: string | null) => ipcRenderer.invoke("desktop:printers", { op: "set", kind, name }) as Promise<unknown>,
+    test: (kind: "receipt" | "document") => ipcRenderer.invoke("desktop:printers", { op: "test", kind }) as Promise<{ ok: boolean; error?: string }>,
+  },
   /** Bluetooth printers paired with this PC (kitchen-orders.md §3): their ports, and one ticket's bytes (base64) to one. */
   bluetooth: {
     list: () => ipcRenderer.invoke("desktop:bt-list") as Promise<{ ok: true; devices: Array<{ id: string; name: string }> } | { ok: false; error: string }>,

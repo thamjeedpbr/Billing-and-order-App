@@ -26,7 +26,7 @@ Sequences per doc type/location: prefix, pattern, padding, start, reset period; 
 Unlimited admin-editable Liquid/HTML templates per document type and output (A4/A5/thermal/label/ESC-POS), built-ins to duplicate, settings toggles, live preview, versions with rollback, assignment per location × doc type × output. See modules/tax-and-invoice-templates.md Part 2.
 
 ## Devices
-**Token queue screens** (scope by station/order type, TTL, announce/TTS languages, names on/off, ticker), **POS terminals** (counter name, default station, receipt printer, scale, customer display on/off + PIN + idle media + UPI QR + rating prompt), printers, print agents, **weighing scales** (connection type, protocol profile, port settings, unit, decimals, station/counter assignment, test screen with raw frames), weighing-barcode format (aipos `weighing_scale_setting`), customer displays.
+**Token queue screens** (scope by station/order type, TTL, announce/TTS languages, names on/off, ticker), **POS terminals** (counter name, default station, receipt printer (built: "Printer for this counter", docs/modules/kitchen-orders.md §3a), scale, customer display on/off + PIN + idle media + UPI QR + rating prompt), printers, print agents, **weighing scales** (connection type, protocol profile, port settings, unit, decimals, station/counter assignment, test screen with raw frames), weighing-barcode format (aipos `weighing_scale_setting`), customer displays.
 
 ## Payment methods & accounts
 See modules/payments.md — business-defined payment methods (cash/UPI/card/cheque/custom), account types, accounts, default account per location per method.

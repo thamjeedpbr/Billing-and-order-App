@@ -18,7 +18,7 @@ type Today = { received: string; paid: string; expenses: string };
  * switches in one card. On a phone the other screens open as a page of their own.
  */
 export function SimpleMore({
-  sym, locationId, locationName, register, canRegister, onRegister, canMoney, onMoney, screens, prefs, pref, practice, uiLocked, onClassic, canAutoPrint, onGuide, sheetOpen = false,
+  sym, locationId, locationName, register, canRegister, onRegister, canMoney, onMoney, screens, prefs, pref, practice, uiLocked, onClassic, canAutoPrint, onGuide, sheetOpen = false, printerLabel, onPrinter,
 }: {
   /** a money / stock sheet is open over this tab: today's totals load again when it closes */
   sheetOpen?: boolean;
@@ -37,6 +37,9 @@ export function SimpleMore({
   uiLocked: boolean;
   onClassic: () => void;
   canAutoPrint: boolean;
+  /** "Printer for this counter": which one now, and the panel to change it. */
+  printerLabel?: string;
+  onPrinter?: () => void;
   onGuide: () => void;
 }) {
   const t = useT();
@@ -165,6 +168,12 @@ export function SimpleMore({
                   <span className="min-w-0 flex-1"><span className="block text-[16px] font-semibold">{t("Show print preview")}</span><span className="block text-[13.5px] text-ink-soft">{t("See the receipt first, then tap Print. Off: it prints straight away")}</span></span>
                   {toggle(prefs.preview, () => pref("preview", prefs.preview ? "0" : "1"), t("Show print preview"))}
                 </div>
+              )}
+              {onPrinter && (
+                <button type="button" onClick={onPrinter} className={row}>
+                  <span className="min-w-0 flex-1"><span className="block text-[16px] font-semibold">{t("Printer for this counter")}</span><span className="block truncate text-[13.5px] text-ink-soft">{printerLabel}</span></span>
+                  <Icon name="chevron" className="h-5 w-5 shrink-0 -rotate-90 text-ink-soft" />
+                </button>
               )}
               <div className={`${row} active:bg-white`}>
                 <span className="min-w-0 flex-1"><span className="block text-[16px] font-semibold">{t("Practice mode")}</span><span className="block text-[13.5px] text-ink-soft">{t("Try selling without saving anything — no bills, no stock, no money")}</span></span>

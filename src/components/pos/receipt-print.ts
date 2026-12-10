@@ -3,6 +3,10 @@ import { createContext, useContext, useSyncExternalStore } from "react";
 import { toast } from "@/components/ui/toast";
 import { isAndroidApp, isDesktopApp } from "@/lib/desktop";
 import { openSalePrint } from "@/lib/print-sale";
+import { receiptRoute, type CounterPrinter } from "@/lib/print/counter";
+import type { Band } from "@/lib/print/picture";
+import { drawReceipt } from "@/lib/print/receipt-picture";
+import { printPicture } from "./counter-print";
 
 /**
  * "Print the receipt" on this device (device-prefs `print`, on unless switched off): after a bill is made at the
@@ -12,41 +16,108 @@ const ReceiptPrintContext = createContext(true);
 export const ReceiptPrintProvider = ReceiptPrintContext.Provider;
 export const useReceiptPrint = () => useContext(ReceiptPrintContext);
 
+/** The network printer chosen for this counter (device-prefs `printer`), null = none. */
+const CounterPrinterContext = createContext<CounterPrinter | null>(null);
+export const CounterPrinterProvider = CounterPrinterContext.Provider;
+export const useCounterPrinter = () => useContext(CounterPrinterContext);
+
 const never = () => () => {};
 /**
  * Can this device print a receipt without leaving the counter? Not the Android app: it has one screen, so opening the
- * receipt would replace the "give back" screen. There the receipt stays a tap on Print, and nothing promises more.
+ * receipt would replace the "give back" screen. There the receipt stays a tap on Print, and nothing promises more —
+ * unless a network printer is chosen for this counter: that needs no window.
  */
-export const useCanAutoPrint = () => useSyncExternalStore(never, () => !isAndroidApp(), () => true);
+export const useCanAutoPrint = (printer: CounterPrinter | null) => useSyncExternalStore(never, () => !!printer || !isAndroidApp(), () => true);
 
 const FRAME_ID = "receipt-print-frame";
 const OVERLAY_ID = "receipt-preview";
 /**
- * Print the bill's receipt (print/doc/sale/[id], which prints itself on load) without taking the cashier off the counter:
+ * Print the bill's receipt (print/doc/sale/[id], which prints itself on load) without taking the cashier off the counter
+ * (lib/print/counter.ts receiptRoute):
  * - the desktop app: its own window, straight to the receipt printer, and it closes itself;
+ * - a network printer chosen for this counter: drawn here as a picture and sent to it, no window and no dialog;
  * - a browser: a hidden frame on this page, so there is no extra window and nothing for a pop-up blocker to stop.
  * `preview` (device-prefs `preview`, "Show print preview"): the receipt is shown first and prints on a tap on Print —
  * in the desktop app its window waits (`?preview=1`), in a browser it opens over the counter in a panel.
  */
-export function printReceipt(id: number, blockedMessage: string, preview = false, onClose?: () => void) {
-  if (isAndroidApp()) return;
-  if (isDesktopApp()) { if (!openSalePrint(id, "receipt", false, true, preview)) toast(blockedMessage, "info"); return; }
+export function printReceipt(id: number, blockedMessage: string, o: { preview?: boolean; printer?: CounterPrinter | null; onClose?: () => void } = {}) {
+  const printer = o.printer ?? null;
+  const route = receiptRoute({ desktopApp: isDesktopApp(), androidApp: isAndroidApp(), printer });
+  if (route === "none") return;
+  if (route === "desktop") { if (!openSalePrint(id, "receipt", false, true, o.preview)) toast(blockedMessage, "info"); return; }
   document.getElementById(FRAME_ID)?.remove();
-  if (preview) return showPreview(id, onClose);
-  const f = document.createElement("iframe");
+  if (o.preview) return showPreview(id, route === "network" ? printer : null, o.onClose);
+  if (route === "network") return void sendToPrinter(id, printer!);
+  printInFrame(id);
+}
+
+/** Print on a tap on the "done" screen: this counter's printer when one is chosen, else the receipt in its own window. */
+export function printAgain(id: number, printer: CounterPrinter | null) {
+  if (receiptRoute({ desktopApp: isDesktopApp(), androidApp: isAndroidApp(), printer }) === "network") { toast(`Sent to ${printer!.name}`); return void sendToPrinter(id, printer!); }
+  window.open(`/print/doc/sale/${id}`, "_blank", "width=420,height=700");
+}
+
+/** The browser's print dialog, from a hidden frame. */
+function printInFrame(id: number) {
+  document.getElementById(FRAME_ID)?.remove();
+  const f = hiddenFrame(`/print/doc/sale/${id}`);
   f.id = FRAME_ID;
+  f.style.width = f.style.height = "0";
+  document.body.appendChild(f);
+  setTimeout(() => f.remove(), 120_000); // long after the print dialog is done with it
+}
+function hiddenFrame(src: string) {
+  const f = document.createElement("iframe");
   f.title = "Receipt";
   f.setAttribute("aria-hidden", "true");
   f.tabIndex = -1;
-  f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
-  f.src = `/print/doc/sale/${id}`;
-  document.body.appendChild(f);
-  setTimeout(() => f.remove(), 120_000); // long after the print dialog is done with it
+  f.style.cssText = "position:fixed;right:0;bottom:0;border:0";
+  f.src = src;
+  return f;
+}
+
+// ---- the network printer ----
+/** A receipt that did not print, with what is needed to try again (CounterPrinter.tsx NotPrintedAlert shows it). */
+export type NotPrinted = { id: number; printer: string; reason: string; maybe: boolean; retry: () => void };
+let current: NotPrinted | null = null;
+const listeners = new Set<() => void>();
+const setNotPrinted = (v: NotPrinted | null) => { current = v; listeners.forEach((f) => f()); };
+export const notPrinted = () => current;
+export const subscribeNotPrinted = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
+export const closeNotPrinted = () => setNotPrinted(null);
+export const retryNotPrinted = () => { const c = current; setNotPrinted(null); c?.retry(); };
+export const printHereInstead = () => { const c = current; setNotPrinted(null); if (c) printInFrame(c.id); };
+
+async function deliver(id: number, printer: CounterPrinter, picture: Band[]) {
+  const r = await printPicture(id, printer, picture);
+  if (!r.ok) setNotPrinted({ id, printer: printer.name, reason: r.reason, maybe: r.maybe, retry: () => void deliver(id, printer, picture) });
+}
+/** It can't be drawn here (an old browser, a very long bill): the print dialog — never a receipt with "?" for Arabic. */
+const CANT_DRAW = "This receipt can't be drawn for the network printer here.";
+function cantDraw(id: number, printer: CounterPrinter, e: unknown) {
+  console.error("receipt picture", e);
+  if (isAndroidApp()) setNotPrinted({ id, printer: printer.name, reason: CANT_DRAW, maybe: false, retry: () => void sendToPrinter(id, printer) });
+  else printInFrame(id);
+}
+async function sendToPrinter(id: number, printer: CounterPrinter) {
+  // off the screen but with a real size: the receipt is measured in it. `?preview=1`: the page must not print itself
+  const f = hiddenFrame(`/print/doc/sale/${id}?preview=1`);
+  f.style.cssText = "position:fixed;left:-2000px;top:0;width:900px;height:1200px;border:0";
+  let picture: Band[];
+  try {
+    await new Promise<void>((ok, no) => {
+      const t = setTimeout(() => no(new Error("The receipt took too long to open")), 20_000);
+      f.onload = () => { clearTimeout(t); ok(); };
+      document.body.appendChild(f);
+    });
+    picture = await drawReceipt(f.contentDocument!, printer.paperWidthMm);
+  } catch (e) { return cantDraw(id, printer, e); } finally { f.remove(); }
+  await deliver(id, printer, picture);
 }
 
 /** Browser preview: the receipt in a panel over the counter, with Print (Enter) and Close (Esc). Built by hand — it is
  * opened from a plain function after the bill is saved, not from a component. */
-function showPreview(id: number, onClose?: () => void) {
+function showPreview(id: number, printer: CounterPrinter | null, onClose?: () => void) {
   document.getElementById(OVERLAY_ID)?.remove();
   const back = document.createElement("div");
   back.id = OVERLAY_ID;
@@ -77,7 +148,16 @@ function showPreview(id: number, onClose?: () => void) {
   back.appendChild(panel);
   // `onClose`: back to the counter's search box, so the next scan goes in at once
   const done = () => { document.removeEventListener("keydown", onKey, true); back.remove(); onClose?.(); };
-  const doPrint = () => { const w = frame.contentWindow; if (!w || print.disabled) return; w.addEventListener("afterprint", done, { once: true }); w.focus(); w.print(); };
+  const doPrint = () => {
+    const w = frame.contentWindow;
+    if (!w || print.disabled) return;
+    if (printer) {
+      print.disabled = true; // one tap, one receipt
+      void drawReceipt(frame.contentDocument!, printer.paperWidthMm).then((picture) => { done(); return deliver(id, printer, picture); }, (e) => { done(); cantDraw(id, printer, e); });
+      return;
+    }
+    w.addEventListener("afterprint", done, { once: true }); w.focus(); w.print();
+  };
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(); }
     else if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); doPrint(); }

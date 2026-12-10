@@ -1,0 +1,149 @@
+"use client";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { useRouter } from "next/navigation";
+import { Button, Select } from "@/components/ui";
+import { Modal } from "@/components/ui/Modal";
+import { desktop, isAndroidApp, isDesktopApp, type DesktopPrinters } from "@/lib/desktop";
+import { useT } from "@/lib/i18n";
+import { printerCookie, type CounterPrinter } from "@/lib/print/counter";
+import { setDevicePref } from "./device-prefs";
+import { testOnCounterPrinter } from "./counter-print";
+import { closeNotPrinted, notPrinted, printHereInstead, retryNotPrinted, subscribeNotPrinted } from "./receipt-print";
+
+/**
+ * "Printer for this counter" (docs/33 P5): where this device prints. POS › Screens, More on the Simple screen, and
+ * Settings › Printers show the same panel.
+ * - the desktop app: the printers installed on the computer, one for receipts and one for A4 (window.desktop.printers);
+ * - a browser or tablet: the shop's network receipt printers (Settings › Printers), kept in this browser.
+ */
+export type CounterPrinterProps = { businessId: number; printers: CounterPrinter[]; chosen: CounterPrinter | null; gone: boolean };
+type Note = { ok: boolean; text: string } | null;
+const never = () => () => {};
+/** How this device prints; "browser" until the page runs in it. */
+const deviceKind = () => (isDesktopApp() ? (desktop()?.printers ? "desktop" : "old-desktop") : isAndroidApp() ? "android" : "browser");
+const useDeviceKind = () => useSyncExternalStore(never, deviceKind, () => "browser" as const);
+
+const NoteLine = ({ note }: { note: Note }) => (note ? <p role="status" className={`mt-1 text-[12.5px] ${note.ok ? "text-emerald-700" : "text-red-700"}`}>{note.text}</p> : null);
+
+export function CounterPrinterPanel(p: CounterPrinterProps) {
+  const t = useT();
+  const kind = useDeviceKind();
+  if (kind === "old-desktop") return <p className="text-[13.5px] text-ink-soft">{t("Choose the printers in this app's Printers menu at the top. Update the app to choose them here.")}</p>;
+  return kind === "desktop" ? <DesktopPanel /> : <BrowserPanel {...p} android={kind === "android"} />;
+}
+
+function DesktopPanel() {
+  const t = useT();
+  const [s, setS] = useState<DesktopPrinters | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [note, setNote] = useState<Record<string, Note>>({});
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    desktop()!.printers!.list().then((v) => { if (live) { setS(v); setFailed(!v); } }).catch(() => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, []);
+  if (failed) return <p className="text-[13.5px] text-red-700">{t("This computer's printers could not be listed. Close this and open it again.")}</p>;
+  if (!s) return <p className="text-[13.5px] text-ink-soft">{t("Looking for printers…")}</p>;
+  const say = (k: string, n: Note) => setNote((x) => ({ ...x, [k]: n }));
+  const choose = async (k: "receipt" | "document", name: string | null) => {
+    const v = await desktop()!.printers!.set(k, name).catch(() => null);
+    if (v) { setS(v); say(k, null); } else say(k, { ok: false, text: t("That printer could not be chosen. Try again.") });
+  };
+  const test = async (k: "receipt" | "document") => {
+    setBusy(true); say(k, null);
+    const r = await desktop()!.printers!.test(k).catch((e: unknown) => ({ ok: false, error: String(e) }));
+    say(k, r.ok ? { ok: true, text: t("Test page sent") } : { ok: false, text: r.error ?? t("The test page did not print") });
+    setBusy(false);
+  };
+  const row = (k: "receipt" | "document", label: string) => {
+    const missing = s[k] && !s.printers.some((x) => x.name === s[k]);
+    return (
+      <div className="mt-3">
+        <label className="mb-1 block text-[13px] font-semibold" htmlFor={`printer-${k}`}>{label}</label>
+        <div className="flex gap-2">
+          <Select id={`printer-${k}`} className="min-w-0 flex-1" value={s[k] ?? ""} onChange={(e) => void choose(k, e.target.value || null)}>
+            <option value="">{t("Ask every time")}</option>
+            {missing && <option value={s[k]!}>{t("{name} (not on this computer)", { name: s[k]! })}</option>}
+            {s.printers.map((x) => <option key={x.name} value={x.name}>{x.label}</option>)}
+          </Select>
+          <Button type="button" variant="secondary" disabled={busy} onClick={() => void test(k)}>{t("Test print")}</Button>
+        </div>
+        <NoteLine note={note[k] ?? null} />
+      </div>
+    );
+  };
+  return (
+    <div>
+      <p className="text-[13px] text-ink-soft">{t("Saved on this computer only.")}</p>
+      {row("receipt", t("Receipts (80 mm)"))}
+      {row("document", t("A4 invoices and reports"))}
+    </div>
+  );
+}
+
+function BrowserPanel({ businessId, printers, chosen, gone, android }: CounterPrinterProps & { android: boolean }) {
+  const t = useT();
+  const router = useRouter();
+  const [id, setId] = useState(chosen?.id ?? 0);
+  const [note, setNote] = useState<Note>(null);
+  const [busy, setBusy] = useState(false);
+  const ask = android ? t("None: tap Print for each bill") : t("Ask every time (print dialog)");
+  const test = async () => {
+    const p = printers.find((x) => x.id === id);
+    if (!p) return;
+    setBusy(true); setNote({ ok: true, text: t("Sending…") });
+    const r = await testOnCounterPrinter(p);
+    setNote(r.ok ? { ok: true, text: t("Printed") } : { ok: false, text: t(r.reason) });
+    setBusy(false);
+  };
+  return (
+    <div>
+      <p className="text-[13px] text-ink-soft">{android ? t("Saved on this tablet only.") : t("Saved in this browser only.")}</p>
+      {gone && !id && <p className="mt-2 text-[13px] text-red-700">{t("The printer chosen here is no longer set up. Choose another.")}</p>}
+      <label className="mb-1 mt-3 block text-[13px] font-semibold" htmlFor="counter-printer">{t("Receipts (80 mm)")}</label>
+      <div className="flex gap-2">
+        <Select id="counter-printer" className="min-w-0 flex-1" value={id} onChange={(e) => { const v = Number(e.target.value); setId(v); setNote(null); setDevicePref("printer", printerCookie(businessId, v || null)); router.refresh(); }}>
+          <option value={0}>{ask}</option>
+          {printers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </Select>
+        {id > 0 && <Button type="button" variant="secondary" disabled={busy} onClick={() => void test()}>{t("Test print")}</Button>}
+      </div>
+      <NoteLine note={note} />
+      <p className="mt-3 text-[12.5px] text-ink-soft">{printers.length
+        ? t("The shop PC prints it, so the Quikpair app must be open there.")
+        : t("No network receipt printer is set up. Add one in Settings › Printers with its IP address.")}{!android && ` ${t("For a USB printer, use the Quikpair app on this computer.")}`}</p>
+    </div>
+  );
+}
+
+export function CounterPrinterModal({ onClose, ...p }: CounterPrinterProps & { onClose: () => void }) {
+  const t = useT();
+  return <Modal title={t("Printer for this counter")} onClose={onClose} top><CounterPrinterPanel {...p} /></Modal>;
+}
+
+/** The line that opens the panel says which printer it is now. */
+export function useCounterPrinterLabel(chosen: CounterPrinter | null): string {
+  const t = useT();
+  const kind = useDeviceKind();
+  return kind === "desktop" || kind === "old-desktop" ? t("Receipts and A4 on this computer") : chosen?.name ?? t("Not chosen");
+}
+
+/** "Receipt not printed": over the counter, when the network printer did not print a bill's receipt. */
+export function NotPrintedAlert() {
+  const t = useT();
+  const f = useSyncExternalStore(subscribeNotPrinted, notPrinted, () => null);
+  if (!f) return null;
+  return (
+    // it arrives a few seconds after the bill, so over whatever is open by then: the done sheets are z-210
+    <div className="relative z-[230]"><Modal title={t("Receipt not printed")} onClose={closeNotPrinted} width="w-[420px]" top>
+      <p className="text-[14px]"><b>{t("The bill is saved.")}</b> {t(f.reason)}</p>
+      <p className="mt-1 text-[13px] text-ink-soft">{f.printer}</p>
+      {f.maybe && <p className="mt-2 text-[13.5px] text-red-700">{t("It may still come out. Look at the printer before you print again.")}</p>}
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Button type="button" className="h-11 flex-1" onClick={retryNotPrinted}>{t("Try again")}</Button>
+        {!isAndroidApp() && <Button type="button" variant="secondary" className="h-11 flex-1" onClick={printHereInstead}>{t("Print here instead")}</Button>}
+      </div>
+    </Modal></div>
+  );
+}
