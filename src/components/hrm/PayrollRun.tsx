@@ -229,7 +229,7 @@ export function RunGrid({ runId, status, lines, totals, sym, canEdit, canApprove
           {draft
             ? <span className="text-[13px] text-ink-soft">Posts <b className="text-ink">{sym}{num2(Number(totals.gross) - Number(totals.deductions) + Number(totals.statutory))}</b> of salary expense{hasEmployer && <> + <b className="text-ink">{sym}{num2(totals.employer)}</b> business share</>}{Number(totals.statutory) + Number(totals.employer) > 0 && <> · <b className="text-ink">{sym}{num2(Number(totals.statutory) + Number(totals.employer))}</b> owed to the government</>} · <b className="text-ink">{sym}{num2(totals.advance)}</b> set off from advances</span>
             : <span className="text-[13px] text-ink-soft">{Number(totals.owed) > 0.005 ? <>Still to pay <b className="text-ink">{sym}{num2(totals.owed)}</b> to {toPay.length} {toPay.length === 1 ? "person" : "people"}</> : "Everyone is paid"}</span>}
-          <span className="ml-auto flex gap-2">
+          <span className="ml-auto flex gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-2 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
             {(draft ? canEdit : canApprove) && <Button variant="secondary" onClick={cancel} disabled={pending}>Cancel run</Button>}
             {edit && <Button variant="secondary" onClick={refresh} disabled={pending}>Work out again</Button>}
             {draft && canApprove && <Button onClick={approve} disabled={pending || !lines.length}>Approve — post the salaries</Button>}

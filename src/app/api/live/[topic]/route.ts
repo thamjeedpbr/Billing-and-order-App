@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request, { params }: { params: Promise<{ topic: string }> }) {
   if (!isDesktop()) return new Response("not found", { status: 404 });
   const { topic } = await params;
-  if (!/^(orders|repairs)-\d+-[0-9a-f]{32}$/.test(topic)) return new Response("bad topic", { status: 400 });
+  if (!/^(orders|repairs|whatsapp)-\d+-[0-9a-f]{32}$/.test(topic)) return new Response("bad topic", { status: 400 });
   const shared = await import("@/lib/desktop/bus");
   if (process.env.DESKTOP_SETUP === "direct") shared.listenShared(); // setup D: other PCs' pings arrive through the database
   const bus = shared.liveBus();

@@ -83,17 +83,17 @@ export function AccountStatementView({
             </Badge>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <form className="flex items-center gap-1.5" method="GET">
-            <label className="flex items-center gap-1 text-[12px] text-ink-soft">
+        <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
+          <form className="flex items-center gap-1.5 max-sm:grid max-sm:w-full max-sm:grid-cols-2" method="GET">
+            <label className="flex items-center gap-1 text-[12px] text-ink-soft max-sm:flex-col max-sm:items-stretch">
               From
-              <Input type="date" name="from" defaultValue={from || ""} className="!h-8 !w-36 text-[12px]" />
+              <Input type="date" name="from" defaultValue={from || ""} className="!h-8 !w-36 text-[12px] max-sm:!h-11 max-sm:!w-full" />
             </label>
-            <label className="flex items-center gap-1 text-[12px] text-ink-soft">
+            <label className="flex items-center gap-1 text-[12px] text-ink-soft max-sm:flex-col max-sm:items-stretch">
               To
-              <Input type="date" name="to" defaultValue={to || ""} className="!h-8 !w-36 text-[12px]" />
+              <Input type="date" name="to" defaultValue={to || ""} className="!h-8 !w-36 text-[12px] max-sm:!h-11 max-sm:!w-full" />
             </label>
-            <Button type="submit" variant="secondary" className="!h-8 text-[12px]">
+            <Button type="submit" variant="secondary" className="!h-8 text-[12px] max-sm:!h-10 max-sm:last:col-span-2">
               Filter
             </Button>
             {(from || to) && (
