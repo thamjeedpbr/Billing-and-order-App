@@ -24,22 +24,23 @@ const CSS = `
   .sa80 .rows .v { text-align: center; font-weight: 700; overflow-wrap: anywhere; }
   .sa80 .rows .l, .sa80 .rows .a { white-space: nowrap; font-size: .92em; }
   .sa80 .nw { white-space: nowrap; }
+  .sa80.w58 .rows .l, .sa80.w58 .rows .a { white-space: normal; }
   .sa80 .rows .a { text-align: right; }
-  .sa80 .rows .l, .sa80 .rows .a { color: #333; }
   .sa80 .band { background: #000; color: #fff; text-align: center; font-weight: 800; padding: 4px; margin: 6px 0; font-size: 1.08em; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .sa80 .band .ar { display: block; }
   .sa80 hr.solid { border-top: 1.5px solid #000; }
   .sa80 table.it th { font-weight: 700; padding: 0 0 2px; vertical-align: bottom; line-height: 1.15; border-bottom: 1.5px solid #000; }
   .sa80 table.it th .ar { display: block; font-weight: 600; font-size: .9em; }
   .sa80 table.it th.l, .sa80 table.it th.l .ar { text-align: left; }
-  .sa80 table.it td { padding: 3px 0 2px; border-bottom: 1px dotted #888; }
+  .sa80 table.it td { padding: 3px 0 2px; border-bottom: 1px dotted #000; }
   .sa80 table.it .q { text-align: center; }
+  .sa80 table.it td.r { padding-left: 4px; }
   .sa80 .tot { display: grid; grid-template-columns: 1fr auto; gap: 1px 6px; margin-top: 5px; align-items: center; }
-  .sa80 .tot .ar { display: block; font-size: .9em; color: #333; text-align: left; }
+  .sa80 .tot .ar { display: block; font-size: .9em; text-align: left; }
   .sa80 .grand { display: flex; justify-content: space-between; align-items: center; border: 2px solid #000; padding: 4px 6px; margin-top: 5px; font-weight: 800; }
   .sa80 .grand .ar { display: block; text-align: left; }
   .sa80 .grand .val { font-size: 1.5em; }
-  .sa80 .small { font-size: .88em; color: #333; }
+  .sa80 .small { font-size: .88em; }
 `;
 
 /** EN label · value · AR label on one row; `k`: the company may take it off (FIELD_LABEL), none = always printed. */
@@ -79,7 +80,7 @@ export function T80Saudi({ doc, s, autoClose }: TemplateProps) {
   return (
     <ThermalSheet s={sq} autoClose={autoClose} status={doc.status}>
       <style>{CSS}</style>
-      <div className="sa80">
+      <div className={`sa80 ${s.style.width === 58 ? "w58" : ""}`}>
         <Sections s={s} order={T80_SAUDI_SECTIONS} required={T80_SAUDI_REQUIRED} parts={{
           // the standard header, filled in from Business profile and Settings › ZATCA; or the company's own HTML
           header: s.header.mode === "html" && s.header.html ? <ThermalHtml doc={doc} s={s} which="header" /> : (<>

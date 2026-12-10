@@ -31,16 +31,15 @@ const CSS = `
   .mk .ttl .ar { display: block; letter-spacing: 0; font-size: .9em; }
   .mk .kv { display: flex; justify-content: space-between; gap: 6px; }
   .mk .kv > :last-child { text-align: right; white-space: nowrap; }
-  .mk .kv .ar { font-size: .85em; color: #333; }
+  .mk .kv .ar { font-size: .85em; }
   .mk .sm { font-size: .86em; }
-  .mk .mut { color: #333; }
   .mk table.it td { padding: 0; }
   .mk table.it thead td { white-space: nowrap; font-weight: 700; border-bottom: 1px solid #000; padding-bottom: 2px; vertical-align: bottom; }
   .mk table.it thead .ar { display: block; font-weight: 600; font-size: .85em; }
   .mk table.it .sl { width: 4.5mm; }
   .mk table.it td.r { padding-left: 6px; white-space: nowrap; }
   .mk table.it tr.nm td { padding-top: 3px; }
-  .mk table.it tr.end td { border-bottom: 1px dotted #888; padding-bottom: 2px; }
+  .mk table.it tr.end td { border-bottom: 1px dotted #000; padding-bottom: 2px; }
   .mk .grand { display: flex; justify-content: space-between; align-items: baseline; font-weight: 800; font-size: 1.35em; margin-top: 3px; }
   .mk .grand .ar { display: block; font-size: .65em; font-weight: 600; }
   .mk .pay { display: flex; text-align: center; }
@@ -63,7 +62,7 @@ function Bi({ en, ar, bi }: { en: React.ReactNode; ar?: string | null; bi: boole
 /** A label · value row of the totals the company may take off (`k`), or that always prints. */
 function Row({ s, k, en, ar, bi, value, b }: { s: TemplateSettings; k?: string; en: string; ar?: string; bi: boolean; value: string; b?: boolean }) {
   if (k && !fieldShown(s, k)) return null;
-  return <div className={`kv ${b ? "b" : ""}`}><span><FieldSlot k={k} inline>{en}</FieldSlot>{bi && ar && <span className="ar mut"> {ar}</span>}</span><span className="num">{value}</span></div>;
+  return <div className={`kv ${b ? "b" : ""}`}><span><FieldSlot k={k} inline>{en}</FieldSlot>{bi && ar && <span className="ar"> {ar}</span>}</span><span className="num">{value}</span></div>;
 }
 
 export function T80Market({ doc, s, autoClose }: TemplateProps) {
@@ -107,7 +106,7 @@ export function T80Market({ doc, s, autoClose }: TemplateProps) {
             <div className="kv"><span>{label(s, "number", doc.kind === "pos_bill" || doc.kind === "sale_invoice" ? "Inv No" : numberLabelOf(doc.kind))}{bi && <span className="ar"> {AR.number}</span>}</span><b className="num">{doc.number}</b></div>
             <div className="kv"><span>{label(s, "date", "Date")}{bi && <span className="ar"> التاريخ</span>}</span><span className="num">{f.day(doc.date)}  {f.time(doc.date)}</span></div>
             {fieldShown(s, "meta.refs") && doc.refs.map((r) => <div key={r.label} className="kv"><span>{r.label}</span><span className="num">{r.value}</span></div>)}
-            {c && fieldShown(s, "details.customer") && <div><FieldSlot k="details.customer" inline>Party</FieldSlot>: <b>{[c.name, c.company].filter(Boolean).join(" · ")}</b>{bi && <span className="ar mut"> العميل</span>}</div>}
+            {c && fieldShown(s, "details.customer") && <div><FieldSlot k="details.customer" inline>Party</FieldSlot>: <b>{[c.name, c.company].filter(Boolean).join(" · ")}</b>{bi && <span className="ar"> العميل</span>}</div>}
             {c?.phone && fieldShown(s, "party.phone") && <div className="num">Ph: {c.phone}</div>}
             {c?.taxNumber && fieldShown(s, "party.taxNo", doc.tax.zatca && doc.saudiKind === "standard") && <div className="num">{c.taxLabel || doc.tax.number}: {c.taxNumber}</div>}
             {doc.placeOfSupply && fieldShown(s, "meta.placeOfSupply") && <div>Place of supply: {doc.placeOfSupply}</div>}
@@ -195,7 +194,7 @@ function Lines({ doc, s, bi }: { doc: PrintDoc; s: TemplateSettings; bi: boolean
   return (
     <table className="it"><thead><tr>
       <td className="sl">#</td>
-      <td><Bi en="Description" ar={AR.item} bi={bi} />{!noPrices && <span className="mut" style={{ display: "block", fontWeight: 400, whiteSpace: "nowrap" }}>Qty × {priceName}</span>}</td>
+      <td><Bi en="Description" ar={AR.item} bi={bi} />{!noPrices && <span style={{ display: "block", fontWeight: 600, whiteSpace: "nowrap" }}>Qty × {priceName}</span>}</td>
       {!noPrices && <td className="r"><Bi en={`${doc.tax.tax}%`} ar="الضريبة" bi={bi} /></td>}
       <td className="r"><Bi en={noPrices ? "Qty" : "Amount"} ar={noPrices ? AR.qty : AR.total} bi={bi} /></td>
     </tr></thead><tbody>
@@ -217,7 +216,7 @@ function Lines({ doc, s, bi }: { doc: PrintDoc; s: TemplateSettings; bi: boolean
                 <td className="r b num">{f.n2(r.amount)}</td>
               </>}
           </tr>,
-          subs.length ? <tr key={`${r.id}s`} className="end"><td /><td colSpan={noPrices ? 2 : 3} className="sm mut" style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{subs.join(" · ")}</td></tr> : null,
+          subs.length ? <tr key={`${r.id}s`} className="end"><td /><td colSpan={noPrices ? 2 : 3} className="sm" style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{subs.join(" · ")}</td></tr> : null,
         ];
       })}
     </tbody></table>

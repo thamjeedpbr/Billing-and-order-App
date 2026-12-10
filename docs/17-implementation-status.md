@@ -600,6 +600,11 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Repairs for any item (migration **0097**, `repair_jobs.item_details`); repair, rental, used-device, product, purchase and return additions are listed at the end of each module's doc. Purchases: **Send to supplier** (order as a WhatsApp message). Returns lists: print the credit / debit note.
 - Before release: run the database updates; change nginx on the VPS for videos over 25 MB (`deploy/vps/nginx-billing.conf`).
 
+## Receipts print dark and clear — 2026-12-10
+- 80 / 58 mm receipts use pure black only: the grey labels (`#333`) came out as scattered dots on thermal printers. Tests keep grey out of the thermal templates.
+- Settings › Print templates › Style has **Print darkness** (`style.darkness`: Normal, Dark, Extra dark; Dark unless changed). It makes the text thicker; the printer's own heat is set in its driver. **Text size** now works on receipts too (it only changed A4 before).
+- Checked on simulated 203 dpi output, not yet on a real printer.
+
 ## Printer for each counter — 2026-12-10
 - Every POS counter chooses its receipt printer and keeps it on that device: the desktop app lists the PC's printers (receipts and A4), a browser or tablet picks a network printer. Test print, a clear message when it fails, the print dialog as before when nothing is chosen (docs/modules/kitchen-orders.md §3a, docs/18 "Silent printing").
 - Arabic and the ZATCA QR go to network printers as a picture of the receipt page (docs/33 "Raster mode"). No database change.

@@ -9,7 +9,7 @@ templates and changes its header, headings, footer, colour and so on without cod
 Say "add a new print template" and give:
 
 1. **The design** — a photo, PDF, screenshot or sample invoice. Mark anything that must match exactly.
-2. **Paper** — A4, or thermal 80 / 58 mm.
+2. **Paper** — A4, or thermal 80 / 58 mm. Thermal: only `#000` and `#fff` (a thermal head prints grey as dots); check 58 mm with Print darkness on Dark.
 3. **Country** — if it is for one country (Saudi Arabia, UAE, India, …), and any rules it must follow (e.g. "buyer's VAT no. always shown", "QR always on").
 4. **Documents** — which ones it prints: sales invoice, POS bill, credit note, quotation, sales order, delivery note, purchase order / GRN, purchase return.
 5. **Name** — how it shows in the Library (e.g. "Qatar · bilingual"), and whether it should be the **default** for that country.

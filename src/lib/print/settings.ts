@@ -63,6 +63,8 @@ export const templateSettingsSchema = z.object({
     language: z.enum(["en", "ar", "bilingual"]),
     /** thermal paper width */
     width: z.union([z.literal(80), z.literal(58)]),
+    /** thermal paper: how thick the text prints (blocks/thermal.tsx INK). A receipt printer has no grey, thin strokes come out broken */
+    darkness: z.enum(["normal", "dark", "extra"]),
     /** the company's own CSS, cleaned and scoped to the page (lib/print/html.ts scopedCss) */
     css: text(20_000).optional(),
   }),
@@ -110,7 +112,7 @@ export const BASE_SETTINGS: TemplateSettings = {
   totals: { words: "both", taxSummary: true, showPaidAndDue: true },
   footer: { signature: true, stamp: false },
   qr: { kind: "auto", size: "normal" },
-  style: { accent: "#0B3D91", ink: "#111827", muted: "#6b7280", line: "#9ca3af", headBg: "#f3f4f6", font: "sans", margin: 12, density: "normal", language: "en", width: 80 },
+  style: { accent: "#0B3D91", ink: "#111827", muted: "#6b7280", line: "#9ca3af", headBg: "#f3f4f6", font: "sans", margin: 12, density: "normal", language: "en", width: 80, darkness: "dark" },
   layout: { order: [], hidden: [], columns: [], hiddenColumns: [], align: {}, join: [], stack: [], widths: {}, hiddenFields: [] },
 };
 
