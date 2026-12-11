@@ -6,6 +6,7 @@ import { resolvePrint } from "@/lib/services/print-templates";
 import { buildPrintDoc, isPrintSlug, needsSalePrint } from "@/lib/print/build/document";
 import type { Paper } from "@/lib/print/doc";
 import { templateDef } from "@/components/print/templates";
+import { businessDarkness } from "@/lib/print/settings";
 import { T80Token } from "@/components/print/templates/t80-token";
 
 /** India: what each copy of a tax invoice says (Rule 48 CGST Rules). */
@@ -35,7 +36,7 @@ export default async function PrintDocPage({ params, searchParams }: { params: P
     // not billed yet: an open counter / kitchen order prints its token slip
     const order = await getSalesOrder(session, Number(id));
     if (!order) notFound();
-    return <T80Token order={order} businessName={b.name} timeZone={b.timeZone} autoClose={autoClose} />;
+    return <T80Token order={order} businessName={b.name} timeZone={b.timeZone} darkness={businessDarkness(b.settings)} autoClose={autoClose} />;
   }
   const paper: Paper = forced ?? (doc.kind === "pos_bill" ? "thermal" : "a4");
   const r = await resolvePrint(await getDb(), b, {

@@ -603,6 +603,7 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 ## Receipts print dark and clear — 2026-12-10
 - 80 / 58 mm receipts use pure black only: the grey labels (`#333`) came out as scattered dots on thermal printers. Tests keep grey out of the thermal templates.
 - Settings › Print templates › Style has **Print darkness** (`style.darkness`: Normal, Dark, Extra dark; Dark unless changed). It makes the text thicker; the printer's own heat is set in its driver. **Text size** now works on receipts too (it only changed A4 before).
+- Settings › Printers has **Print darkness** for the whole shop (`businesses.settings.print.darkness`, `saveReceiptDarkness`, permission `printer.manage`): every 80 / 58 mm receipt and token follows it, reprints of old bills too. A template prints differently only if it has a darkness of its own; the Printers page names those.
 - Checked on simulated 203 dpi output, not yet on a real printer.
 
 ## Printer for each counter — 2026-12-10
