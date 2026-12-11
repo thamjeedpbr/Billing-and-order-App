@@ -6,7 +6,7 @@ export type PosUiMode = "simple" | "classic";
 export const HOME_SCREEN_LABELS: Record<HomeScreen, { label: string; hint: string; perm: string | null }> = {
   auto: { label: "Automatic", hint: "Dashboard if they may see it, else the screen they use (kitchen display, queue screen, POS)", perm: null },
   dashboard: { label: "Dashboard", hint: "The office screens", perm: "dashboard.view" },
-  pos: { label: "POS (sell screen)", hint: "Straight to selling; other screens they may open are under MORE / Screens", perm: "pos.access" },
+  pos: { label: "POS (sell screen)", hint: "Straight to selling; other screens they may open are under MORE / Screens. On phones: New bill", perm: "pos.access" },
   kds: { label: "Kitchen display", hint: "Their kitchen station's screen, with Sign out on it", perm: "kitchen.kds.access" },
   queue: { label: "Queue screen", hint: "The token board of their default location", perm: "kitchen.queue_screen.access" },
 };

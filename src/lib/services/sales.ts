@@ -245,6 +245,7 @@ export async function saleFormAction(
     id: id ?? null,
     status,
     subType: "invoice" as const,
+    atCounter: fd.get("atCounter") === "1",
     contactId,
     locationId,
     priceGroupId,

@@ -47,6 +47,9 @@
 }
 
 html { font-size: 14px; }
+/* The app scrolls inside itself. The page behind it must not: on a phone 100vh is taller than what shows beside the
+   address bar, and scrolling past the end of a list slid the whole app up over an empty grey strip. */
+html:has(.app-shell), html:has(.app-shell) > body { height: 100dvh; min-height: 0; overflow: hidden; }
 body { background: var(--bg); color: var(--ink); font-family: var(--font-sans); font-feature-settings: "tnum"; }
 * { scrollbar-width: thin; scrollbar-color: #c3cede transparent; }
 ::selection { background: var(--sel); }
@@ -159,6 +162,7 @@ main :is(.overflow-auto, .overflow-x-auto, .overflow-y-auto, .overflow-scroll, .
 }
 /* Phone forms (EditorLayout / Modal bodies): 3+ column field grids become two columns; wide spans take the row. */
 @media (max-width: 639px) {
+  [data-phone="hide"] { display: none !important; } /* the POS: phones sell on New bill (lib/phone-sale.ts) */
   .kbd { display: none; } /* key hints (F2, Ctrl+S, Esc) mean nothing on a phone */
   .phone-form :is(.grid-cols-3, .grid-cols-4, .grid-cols-5, .grid-cols-6) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* three short choices (Customer · Supplier · Both) stay on one line */

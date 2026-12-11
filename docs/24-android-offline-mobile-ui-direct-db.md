@@ -588,6 +588,14 @@ Same structure as the owner's other app, in our blue; 640 px and wider is unchan
 - **Plain tables** (`ui/PhoneTables.tsx`) turn into cards by themselves; `dt-plain` opts out.
 - **Sheets**: a window opened from a sticky bar is lifted above the bottom menu (`globals.css`).
 
+### 4.7 No POS on phones (2026-12-11)
+A phone sells on **New bill** (`/sales/new`) only. Tablets and desktop keep the POS.
+- Links to the POS stay `/pos…` in the code; on a phone `lib/phone-sale.ts` opens the same customer, kept bill or device on the bill screen. The `/pos` page itself does the same, so a cashier whose start screen is the POS lands on New bill.
+- Hide a POS button on phones with `data-phone="hide"`; `data-phone="new"` marks the page's + there.
+- Staff with `pos.access` but not `sale.create` (orders only) keep the POS on a phone: they have no other way to sell.
+- Money taken on New bill on a phone goes to the biller's open cash register, and "Cash register must be open before billing" holds for counter staff there. On desktop New bill stays outside the register, as before.
+- The app fills exactly the visible height (`dvh`) and the page behind it does not scroll (`globals.css`); `100vh` showed a grey strip under the app when the address bar was visible.
+
 ---
 
 ## 5. Plans, setup and expiry — the super admin flow

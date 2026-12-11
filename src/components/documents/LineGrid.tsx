@@ -1,5 +1,5 @@
 "use client";
-import { useLayoutEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import { scanLineAction, searchVariationsAction } from "@/lib/services/purchases";
 import type { LineScan } from "@/lib/services/line-scan";
@@ -33,7 +33,7 @@ import { SaleBatchPick } from "@/components/inventory/SaleBatchPick";
 export type LineGridCols = { unitPrice: boolean; taxMode: boolean; discount: boolean; tax: boolean; sellInc?: boolean };
 type Col = "item" | "qty" | "rate" | "mode" | "dtype" | "dval" | "tax" | "sell";
 
-export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId, priceGroups = [], makeLine, makeCustom, autoFocus, error, locationId = null, priceGroupId = null, lockPrice = false, canAddProduct = false, chooseBatch = false, batchDocId = null, phoneStart = false }: {
+export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId, priceGroups = [], makeLine, makeCustom, autoFocus, error, locationId = null, priceGroupId = null, lockPrice = false, canAddProduct = false, chooseBatch = false, batchDocId = null, phoneStart = false, scanFirst = null }: {
   /** phones: a new bill opens on the product list */ phoneStart?: boolean;
   /** product.create: a scanned barcode no item has is made a product in the background and added (Scan to add) */
   /** sale: show "Select batch" when the item has more than one batch (sale.choose_batch) */ chooseBatch?: boolean; canAddProduct?: boolean;
@@ -50,6 +50,8 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
   makeCustom: (name: string) => EditLine;
   autoFocus?: boolean;
   error?: ReactNode;
+  /** a code put on the bill as it opens */
+  scanFirst?: string | null;
   /** sale: the bill's shop — the "Which unit?" picker lists serial-tracked units in stock there */
   locationId?: number | null;
   /** sale: the bill's price group — a price-embedded scale label is divided by its price */
@@ -152,6 +154,10 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
     else if (offerNew && looksLikeBarcode(code)) void addFromBarcode(code);
     else toast(`No item has the code ${code}`, "error");
   };
+  // a device opened from its own page (Sell, on phones) goes on the bill once
+  const firstDone = useRef(false);
+  const scanStart = useEffectEvent(() => { if (scanFirst && !firstDone.current) { firstDone.current = true; void onCamera(scanFirst); } });
+  useEffect(() => { scanStart(); }, []);
   const replaceAt = (i: number, v: PickedVariation) => {
     const key = lines[i]?.key;
     setLines((ls) => ls.map((x, j) => (j === i ? { ...makeLine(v), key: x.key, quantity: x.quantity, note: x.note } : x)));

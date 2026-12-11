@@ -47,7 +47,7 @@ export default async function SalesPage({ searchParams }: { searchParams: SP }) 
               </LinkButton>
             )}
             {can(session, "pos.access") && (
-              <LinkButton href="/pos" variant="money">
+              <LinkButton href="/pos" variant="money" {...(can(session, "sale.create") ? { "data-phone": "hide" } : {})}>
                 Sell at counter
               </LinkButton>
             )}
@@ -124,5 +124,5 @@ async function Grid({ session, params, sort, sortLink, q }: { session: Session; 
   const [list, payment] = await Promise.all([listSales(session, { ...params, page: 1, pageSize: PAGE_SIZE }), can(session, "sale.add_payment") ? paymentOptions(session) : undefined]);
   return <SaleTable initial={list} loadMore={salesPage.bind(null, params)} sort={sort} sortLink={sortLink} sym={session.business!.currencySymbol} businessName={session.business!.name} payment={payment}
     can={{ print: can(session, "sale.print"), share: can(session, "sale.share"), pay: can(session, "sale.add_payment"), edit: can(session, "sale.update") || can(session, "sale.create"), editFinal: can(session, "sale.update"), ret: can(session, "sale.return.create"), deleteDraft: can(session, "sale.create"), cancel: can(session, "sale.cancel"), merge: can(session, "sale.merge") }}
-    empty={<EmptyState title={q ? "No matches" : "No bills yet"} hint="Make one with New bill, or sell at the counter." action={can(session, "pos.access") ? <LinkButton href="/pos" variant="money">Sell at counter</LinkButton> : undefined} />} />;
+    empty={<EmptyState title={q ? "No matches" : "No bills yet"} hint="Make one with New bill, or sell at the counter." action={can(session, "pos.access") ? <LinkButton href="/pos" variant="money" {...(can(session, "sale.create") ? { "data-phone": "hide" } : {})}>Sell at counter</LinkButton> : undefined} />} />;
 }
