@@ -7,9 +7,10 @@ import type { Session } from "@/lib/auth/session";
 import type { Tx } from "./stock";
 import type { DocKind, Paper } from "@/lib/print/doc";
 import { sanitizeCss, sanitizeHtml } from "@/lib/print/html";
-import { resolveSettings, templateOverridesSchema, type Lock, type TemplateOverrides, type TemplateSettings } from "@/lib/print/settings";
+import { businessDarkness, resolveSettings, templateOverridesSchema, type Darkness, type Lock, type TemplateOverrides, type TemplateSettings } from "@/lib/print/settings";
 import { COMMERCIAL_KINDS, TEMPLATES, countryPack, isTemplateKey, templateDef, usable, type TemplateKey } from "@/components/print/templates";
 import { taxWords } from "@/lib/tax-system";
+import { logEvent } from "@/lib/db/log";
 
 /**
  * Print templates (docs/33 §4): which template prints a document, the company's own copies with their versions, and
@@ -60,16 +61,18 @@ async function templateAt(db: Db, businessId: number, templateId: number, versio
   return { key: t.baseKey as TemplateKey, overrides: t.settings, version: t.version, deleted: !!t.deletedAt };
 }
 
-const settingsOf = (key: TemplateKey, overrides: TemplateOverrides | null, heading?: { en: string; ar?: string } | null, kind?: DocKind) => {
+const settingsWith = (darkness: Darkness) => (key: TemplateKey, overrides: TemplateOverrides | null, heading?: { en: string; ar?: string } | null, kind?: DocKind) => {
   const def = templateDef(key);
   const o: TemplateOverrides = { ...(overrides ?? {}) };
   if (heading?.en && kind) o.headings = { ...(o.headings ?? {}), [kind]: heading };
-  return resolveSettings(def.defaults, o, def.locks);
+  return resolveSettings(def.defaults, o, def.locks, darkness);
 };
 
 /** The template a document prints with. `frozen`: documents.meta.print; `preview`: ?template= / ?tid= from the settings screen. */
 export async function resolvePrint(db: Db, b: { id: number; countryId?: number | null; taxLabel1?: string | null; settings?: unknown }, opts: { locationId: number | null; kind: DocKind; paper: Paper; frozen?: unknown; preview?: { key?: string | null; templateId?: number | null } }): Promise<Resolved> {
   const { kind, paper } = opts;
+  // not frozen with the bill: it is about the printer, so an old bill reprints as dark as a new one
+  const settingsOf = settingsWith(businessDarkness(b.settings));
   if (opts.preview?.templateId) {
     const t = await templateAt(db, b.id, opts.preview.templateId);
     if (t) { const key = usable(t.key, kind, paper); return { key, settings: settingsOf(key, key === t.key ? t.overrides : null), templateId: opts.preview.templateId, version: t.version, copies: 1, source: "preview" }; }
@@ -186,6 +189,13 @@ export async function saveAssignment(tx: Tx, session: Session, input: z.infer<ty
   if (cur) await tx.update(s.printAssignments).set(values).where(eq(s.printAssignments.id, cur.id));
   else await tx.insert(s.printAssignments).values({ businessId: bid, locationId: input.locationId, docKind: input.docKind, paper: input.paper, ...values });
   return { cleared: false };
+}
+
+/** Settings › Printers › Print darkness: every 80 / 58 mm receipt of the business, unless its template has its own. */
+export async function saveReceiptDarkness(tx: Tx, session: Session, darkness: Darkness) {
+  const bid = session.business!.id;
+  await tx.execute(sql`update businesses set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{print}', coalesce(settings->'print', '{}'::jsonb) || ${JSON.stringify({ darkness })}::jsonb), updated_at = now() where id = ${bid}`);
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "print_settings", entityId: bid, action: "darkness", changes: { darkness } });
 }
 
 /** Fill the business's rows from its country pack (docs/33 §4.4); rows the company set stay. */

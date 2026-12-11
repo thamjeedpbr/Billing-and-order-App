@@ -6,15 +6,15 @@ import type { getSalesOrder } from "@/lib/services/sales-orders";
 import { fmtDateTime, money } from "@/lib/format";
 import { ReceiptAutoPrint } from "@/components/print/auto-print";
 import { thermalCss } from "@/components/print/blocks/thermal";
-import { BASE_SETTINGS } from "@/lib/print/settings";
+import { BASE_SETTINGS, type Darkness } from "@/lib/print/settings";
 
 type Order = NonNullable<Awaited<ReturnType<typeof getSalesOrder>>>;
 
-export function T80Token({ order, businessName, timeZone, autoClose = false }: { order: Order; businessName: string; timeZone: string; autoClose?: boolean }) {
+export function T80Token({ order, businessName, timeZone, darkness = "dark", autoClose = false }: { order: Order; businessName: string; timeZone: string; darkness?: Darkness; autoClose?: boolean }) {
   const due = Number(order.grandTotal) - Number(order.paidTotal);
   return (
     <div className="receipt mx-auto bg-white p-3 font-mono text-[12px] leading-tight text-black" style={{ width: "72mm" }}>
-      <style>{thermalCss({ ...BASE_SETTINGS, style: { ...BASE_SETTINGS.style, font: "mono" } })}</style>
+      <style>{thermalCss({ ...BASE_SETTINGS, style: { ...BASE_SETTINGS.style, font: "mono", darkness } })}</style>
       <div className="c b" style={{ fontSize: 15 }}>{businessName}</div>
       {order.location && <div className="c">{order.location.name}</div>}
       <hr />

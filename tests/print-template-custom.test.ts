@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { SalePrintDoc } from "@/lib/print/doc";
 import type { TaxWords } from "@/lib/tax-system";
 import { fillPlaceholders, sanitizeCss, sanitizeHtml, scopedCss } from "@/lib/print/html";
-import { arrangeMove, arrangeOwnRow, fieldShown, orderColumns, orderKeys, orderSections, resolveSettings, sectionGrid, toGrid, type TemplateOverrides } from "@/lib/print/settings";
+import { arrangeMove, arrangeOwnRow, businessDarkness, fieldShown, orderColumns, orderKeys, orderSections, resolveSettings, sectionGrid, toGrid, type TemplateOverrides } from "@/lib/print/settings";
 import { ArrangeProvider } from "@/components/print/arrange";
 import { TEMPLATES, type TemplateKey } from "@/components/print/templates";
 import { PrintShell } from "@/components/print/templates/shell";
@@ -248,6 +248,14 @@ describe("thermal print darkness", () => {
     expect(render("t80.saudi", {}, doc(SA))).toContain("font-weight: 600 }");
     expect(render("t80.saudi", { style: { darkness: "normal" } }, doc(SA))).not.toContain(".receipt { font-weight");
     expect(render("t80.saudi", { style: { darkness: "extra" } }, doc(SA))).toContain("-webkit-text-stroke");
+  });
+
+  it("takes the shop's choice, and a template's own wins over it", () => {
+    const def = TEMPLATES["t80.saudi"];
+    expect(resolveSettings(def.defaults, {}, def.locks, "extra").style.darkness).toBe("extra");
+    expect(resolveSettings(def.defaults, { style: { darkness: "normal" } }, def.locks, "extra").style.darkness).toBe("normal");
+    expect(businessDarkness({ print: { preview: true, darkness: "extra" } })).toBe("extra");
+    for (const bad of [null, {}, { print: { darkness: "black" } }]) expect(businessDarkness(bad)).toBe("dark");
   });
 
   it("follows the text size", () => {
