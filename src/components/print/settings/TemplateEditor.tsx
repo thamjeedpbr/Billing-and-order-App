@@ -8,7 +8,7 @@ import { useConfirm } from "@/components/ui/useConfirm";
 import { PrintPreview } from "@/components/print/auto-print";
 import { templateDef, type TemplateKey } from "@/components/print/templates";
 import type { DocKind, PrintDoc } from "@/lib/print/doc";
-import { COLUMN_KEYS, COLUMN_LABEL, FIELD_FLAG, FIELD_LABEL, SECTION_LABEL, arrangeMove, arrangeOwnRow, orderKeys, resolveSettings, toGrid, type ColumnKey, type SectionKey, type TemplateOverrides, type TemplateSettings } from "@/lib/print/settings";
+import { COLUMN_KEYS, COLUMN_LABEL, DARKNESS, DARKNESS_LABEL, FIELD_FLAG, FIELD_LABEL, SECTION_LABEL, arrangeMove, arrangeOwnRow, orderKeys, resolveSettings, toGrid, type ColumnKey, type Darkness, type SectionKey, type TemplateOverrides, type TemplateSettings } from "@/lib/print/settings";
 import { PLACEHOLDERS } from "@/lib/print/html";
 import { SortList, moveItem } from "./SortList";
 import { ArrangeProvider, moveKey, type Align, type Drop } from "@/components/print/arrange";
@@ -41,8 +41,8 @@ function Locked({ why, children }: { why?: string; children: ReactNode }) {
  * Settings › Print templates › a company template: the settings on the right, the template drawn live on a sample
  * (the latest bill, or a made-up one) in the middle. Save keeps a new version; locked keys show greyed with the reason.
  */
-export function TemplateEditor({ id, baseKey, name: name0, version, settings, versions, sample, tz }: {
-  id: number; baseKey: TemplateKey; name: string; version: number; settings: TemplateOverrides; versions: Version[]; sample: PrintDoc; tz: string;
+export function TemplateEditor({ id, baseKey, name: name0, version, settings, versions, sample, tz, shopDarkness }: {
+  id: number; baseKey: TemplateKey; name: string; version: number; settings: TemplateOverrides; versions: Version[]; sample: PrintDoc; tz: string; /** Settings › Printers: what prints when the template has no darkness of its own */ shopDarkness: Darkness;
 }) {
   const router = useRouter();
   const [busy, start] = useTransition();
@@ -58,12 +58,18 @@ export function TemplateEditor({ id, baseKey, name: name0, version, settings, ve
     const f = requestAnimationFrame(() => setZoom(0.4));
     return () => cancelAnimationFrame(f);
   }, [def.paper]);
-  const s = useMemo(() => resolveSettings(def.defaults, o, def.locks), [def, o]);
+  const s = useMemo(() => resolveSettings(def.defaults, o, def.locks, shopDarkness), [def, o, shopDarkness]);
   const locked = (key: string) => def.locks.find((l) => l.key === key)?.reason;
   const dirty = name !== name0 || JSON.stringify(o) !== JSON.stringify(settings);
 
   const set = <S extends Sec, K extends keyof TemplateSettings[S]>(sec: S, key: K, value: TemplateSettings[S][K]) =>
     setO((p) => ({ ...p, [sec]: { ...(p[sec] as object | undefined), [key]: value } }));
+  // "" = no darkness of its own: the shop's (Settings › Printers)
+  const setDarkness = (v: string) => setO((p) => {
+    const { darkness: _own, ...style } = p.style ?? {};
+    void _own;
+    return { ...p, style: v ? { ...style, darkness: v as Darkness } : style };
+  });
   const setHeading = (k: DocKind, part: "en" | "ar", v: string) => setO((p) => {
     const cur = { en: s.headings[k]?.en ?? "", ar: s.headings[k]?.ar ?? "", ...(p.headings?.[k] ?? {}) };
     const next = { ...cur, [part]: v };
@@ -291,7 +297,7 @@ export function TemplateEditor({ id, baseKey, name: name0, version, settings, ve
             </Field>
           </SideMore>
 
-          <SideMore title="Style" summary={`${s.style.accent} · ${s.style.font} · ${s.style.density}${isA4 ? "" : ` · ${s.style.width} mm · ${s.style.darkness}`}${s.style.css ? " · own CSS" : ""}`}>
+          <SideMore title="Style" summary={`${s.style.accent} · ${s.style.font} · ${s.style.density}${isA4 ? "" : ` · ${s.style.width} mm · ${DARKNESS_LABEL[s.style.darkness]}`}${s.style.css ? " · own CSS" : ""}`}>
             {isA4 && (<>
               <Colour label="Main colour" hint="Heading, lines under the header, grand total" value={s.style.accent} onChange={(v) => set("style", "accent", v)} />
               <Colour label="Text" value={s.style.ink} onChange={(v) => set("style", "ink", v)} />
@@ -327,9 +333,10 @@ export function TemplateEditor({ id, baseKey, name: name0, version, settings, ve
               </Field>
             )}
             {!isA4 && (
-              <Field label="Print darkness" hint="Thicker text for receipts that print faint. If Extra dark is still faint, raise Density / Darkness in the printer's own settings on this computer.">
-                <Select value={s.style.darkness} onChange={(e) => set("style", "darkness", e.target.value as TemplateSettings["style"]["darkness"])}>
-                  <option value="normal">Normal</option><option value="dark">Dark (recommended)</option><option value="extra">Extra dark</option>
+              <Field label="Print darkness" hint="Set it for every receipt under Settings › Printers. Pick one here only if this template needs its own.">
+                <Select value={o.style?.darkness ?? ""} onChange={(e) => setDarkness(e.target.value)}>
+                  <option value="">{`Same as Settings › Printers (${DARKNESS_LABEL[shopDarkness]})`}</option>
+                  {DARKNESS.map((d) => <option key={d} value={d}>{DARKNESS_LABEL[d]}</option>)}
                 </Select>
               </Field>
             )}
