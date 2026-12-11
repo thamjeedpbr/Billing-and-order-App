@@ -116,7 +116,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
     {sale.status === "draft" && (
       <>
         {can(session, "sale.create") && <Keyed k="E" label="edit in detail"><LinkButton href={`/sales/${sale.id}/edit`}>Edit in detail</LinkButton></Keyed>}
-        {can(session, "pos.access") && <LinkButton href={`/pos?draftId=${sale.id}`} variant="primary">Edit at the counter</LinkButton>}
+        {can(session, "pos.access") && <LinkButton href={`/pos?draftId=${sale.id}`} variant="primary" {...(can(session, "sale.create") ? { "data-phone": "hide" } : {})}>Edit at the counter</LinkButton>}
       </>
     )}
     {sale.status === "final" && !isDebit && can(session, "sale.merge") && !sale.customer?.isDefault && <MergeInvoicesButton id={sale.id} sym={sym} />}

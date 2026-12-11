@@ -67,12 +67,12 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
         actions={
           <>
             {can(session, "pos.access") && (
-              <LinkButton href="/pos" variant="primary" hotkey="F2" data-hotkey="new">
+              <LinkButton href="/pos" variant="primary" hotkey="F2" data-hotkey="new" {...(can(session, "sale.create") ? { "data-phone": "hide" } : {})}>
                 Take Order (POS)
               </LinkButton>
             )}
             {can(session, "sales_order.create") && (
-              <LinkButton href="/sales/new?order=1">Take Order (table view)</LinkButton>
+              <LinkButton href="/sales/new?order=1" data-phone="new">Take Order (table view)</LinkButton>
             )}
           </>
         }
@@ -185,7 +185,7 @@ async function OrdersGrid({ session, params }: { session: Session; params: Param
     <EmptyState
       title={params.search ? "No orders found" : params.status === "active" ? "Nothing pending — every order is delivered" : "No orders here"}
       hint={params.when === "tomorrow" || params.when === "upcoming" || params.date ? "No orders booked for this day yet." : "Take a new order from POS or the table view."}
-      action={can(session, "pos.access") ? <LinkButton href="/pos" variant="primary">Open POS</LinkButton> : undefined}
+      action={can(session, "pos.access") ? <LinkButton href="/pos" variant="primary" {...(can(session, "sale.create") ? { "data-phone": "hide" } : {})}>Open POS</LinkButton> : undefined}
     />
   );
   return <SalesOrdersTable initial={list} loadMore={salesOrdersPage.bind(null, params)} sym={session.business!.currencySymbol} canDeliver={can(session, "kitchen.orders.mark_served")} canInvoice={can(session, "sales_order.create_invoice") && can(session, "sale.create")} empty={empty} />;

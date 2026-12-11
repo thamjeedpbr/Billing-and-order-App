@@ -72,8 +72,8 @@ export function Choice({ on, onClick, children, title, tall, disabled, className
 /** Group box (fieldset look). Put an <h2> as the first child for a captioned header. */
 export function Card({ children, className }: { children: ReactNode; className?: string }) { return <div className={cx("gbox", className)}>{children}</div>; }
 /** Row of large "start something" keys (Home). The first one can be `go` (filled blue). */
-export function Key({ href, icon, label, hint, go, n }: { href: string; icon: ReactNode; label: string; hint?: string; go?: boolean; /** its number key (Home), shown on desktop */ n?: number }) {
-  return <Link href={href} title={n ? `${label} (${n})` : undefined} className={cx("flex h-[52px] items-center gap-3 rounded-[10px] border px-4", go ? "border-accent bg-accent text-white" : "border-line bg-white text-ink hover:border-accent")}><span className={cx("shrink-0 [&>svg]:h-5 [&>svg]:w-5", go ? "text-white" : "text-brand")}>{icon}</span><span className="min-w-0 flex-1 leading-tight"><b className="block truncate text-[15px] font-semibold">{label}</b>{hint && <span className={cx("block truncate text-[13px]", go ? "text-white/80" : "text-ink-soft")}>{hint}</span>}</span>{n != null && <span className="kbd shrink-0 max-lg:hidden">{n}</span>}</Link>;
+export function Key({ href, icon, label, hint, go, n, phone }: { /** on phones: not there, or the main key across the row */ phone?: "hide" | "first"; href: string; icon: ReactNode; label: string; hint?: string; go?: boolean; /** its number key (Home), shown on desktop */ n?: number }) {
+  return <Link href={href} data-phone={phone} title={n ? `${label} (${n})` : undefined} className={cx(phone === "first" && "max-sm:order-first max-sm:col-span-2 max-sm:!border-accent max-sm:!bg-accent max-sm:!text-white max-sm:[&_*]:!text-white", "flex h-[52px] items-center gap-3 rounded-[10px] border px-4", go ? "border-accent bg-accent text-white" : "border-line bg-white text-ink hover:border-accent")}><span className={cx("shrink-0 [&>svg]:h-5 [&>svg]:w-5", go ? "text-white" : "text-brand")}>{icon}</span><span className="min-w-0 flex-1 leading-tight"><b className="block truncate text-[15px] font-semibold">{label}</b>{hint && <span className={cx("block truncate text-[13px]", go ? "text-white/80" : "text-ink-soft")}>{hint}</span>}</span>{n != null && <span className="kbd shrink-0 max-lg:hidden">{n}</span>}</Link>;
 }
 
 /**
@@ -128,8 +128,9 @@ const within = (n: ReactNode, hit: (e: El) => boolean): boolean => flat(n).some(
 
 /** A list's buttons on a phone: its "new" button as the round +, the others in the ⋯ sheet. */
 function phoneActions(actions: ReactNode) {
-  const all = flat(actions);
-  const main = all.find((a) => a.props["data-hotkey"] === "new" && typeof a.props.href === "string") ?? all.find((a) => a.props.variant === "primary" && typeof a.props.href === "string");
+  // data-phone: "hide" = not on phones (the POS), "new" = the + there when the page's own new button is hidden
+  const all = flat(actions).filter((a) => a.props["data-phone"] !== "hide");
+  const main = all.find((a) => a.props["data-hotkey"] === "new" && typeof a.props.href === "string") ?? all.find((a) => a.props["data-phone"] === "new") ?? all.find((a) => a.props.variant === "primary" && typeof a.props.href === "string");
   const rest = all.filter((a) => a !== main);
   return (<>
     {main && <PhoneNew href={String(main.props.href)} label="New" />}

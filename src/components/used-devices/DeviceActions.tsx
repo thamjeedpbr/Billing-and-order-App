@@ -91,7 +91,7 @@ export function DeviceActions({ device: d, settings, sym, methods, accounts = []
   });
   return (
     <>
-      {can.sell && inStock && d.listed && <LinkButton href={`/pos?imei=${encodeURIComponent(d.imei)}`} variant="primary" title="Open the POS with this device in the cart">Sell on POS</LinkButton>}
+      {can.sell && inStock && d.listed && <LinkButton href={`/pos?imei=${encodeURIComponent(d.imei)}`} variant="primary" title="Open the POS with this device in the cart">Sell<span className="max-sm:hidden">&nbsp;on POS</span></LinkButton>}
       {can.refurbish && unsold && <Button variant="secondary" onClick={() => setOpen("refurbish")}>Add refurbish cost</Button>}
       {can.refurbish && can.repair && inStock && <Button variant="secondary" onClick={() => setOpen("repair")}>Send to repair</Button>}
       {can.edit && inStock && <Button variant="secondary" disabled={pending} title={!d.listed && d.needsIdProof ? "Save the seller's ID-proof photo first" : undefined} onClick={() => run(() => setListed({ serialId: d.serialId, listed: !d.listed }) as Promise<Res>, d.listed ? "Taken off sale" : "Listed for sale")}>{d.listed ? "Unlist" : "List for sale"}</Button>}

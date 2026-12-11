@@ -67,6 +67,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const anyTile = a.kpis && Object.values(a.tiles).some(Boolean);
   // The six most-used actions as big keys; everything else is one tap away in the Actions panel.
   const keys = QUICK_NEW.filter((x) => x.home && !x.soon && can(s, x.perm) && (!x.also || can(s, x.also))).slice(0, 6);
+  // phones have no POS: New bill takes its place as the first, full-width key (lib/phone-sale.ts)
+  const phoneBill = can(s, "sale.create") && keys.some((x) => x.href === "/pos");
   const screens = can(s, "sales_order.view_all");
   const location = f.locationId ? locations.find((l) => l.id === f.locationId)?.name : null;
   const first = s.user.firstName?.trim() || s.user.username || "there";
@@ -76,7 +78,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       <PageHeader phoneBar={false} title={`${greeting(s.business?.timeZone)}, ${first}`} subtitle={`${fmtDate(new Date())}, ${location ?? s.business?.name}`} />
       {keys.length > 0 && (
         <nav aria-label="Start" className={`mb-3 grid gap-2 grid-cols-2 sm:grid-cols-3 ${keys.length >= 6 ? "xl:grid-cols-6" : "xl:grid-cols-4"}`}>
-          {keys.map((x, i) => <Keyed key={x.href} k={String(i + 1)} label={x.label.toLowerCase()}><Key href={x.href} icon={<Icon name={x.icon} />} label={x.label} hint={x.desc} go={i === 0} n={i + 1} /></Keyed>)}
+          {keys.map((x, i) => <Keyed key={x.href} k={String(i + 1)} label={x.label.toLowerCase()}><Key href={x.href} icon={<Icon name={x.icon} />} label={x.label} hint={x.desc} go={i === 0} n={i + 1} phone={phoneBill ? (x.href === "/pos" ? "hide" : x.href === "/sales/new" ? "first" : undefined) : undefined} /></Keyed>)}
         </nav>
       )}
       {keys.length > 0 && <KeyLine keys={[[`1–${keys.length}`, "the start keys above"]]} />}

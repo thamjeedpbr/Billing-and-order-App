@@ -611,3 +611,8 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Arabic and the ZATCA QR go to network printers as a picture of the receipt page (docs/33 "Raster mode"). No database change.
 - Checked with a pretend network printer: the received picture joins up and its QR reads back. **Not yet checked on a real thermal printer** — print one real bill before release. The Hindi and Malayalam words need a speaker's check.
 - Needs the website, and a desktop release for the PC's printer list (older versions keep the Printers menu).
+
+## No POS on phones — 2026-12-11
+- Phones and the phone app sell on New bill only; every POS link opens the same thing there. Desktop and tablets unchanged (docs/24 §4.7). No database change.
+- Cash taken on a phone's New bill counts in the open cash register. The grey strip under the app on phones is gone.
+- Checked at phone, tablet and desktop size on a test database. Not yet checked on a real phone.

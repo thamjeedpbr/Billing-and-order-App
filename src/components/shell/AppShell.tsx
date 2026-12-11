@@ -5,6 +5,7 @@ import { Suspense, useEffect, useEffectEvent, useLayoutEffect, useRef, useState 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { NavGroup, QUICK_NEW } from "./nav";
+import { onPhone, phoneSaleHref } from "@/lib/phone-sale";
 import { Icon } from "./icons";
 import { ConnectionSwitch } from "./ConnectionSwitch";
 import { VideoDock } from "@/components/video/VideoDock";
@@ -21,7 +22,7 @@ import { AiButton, AiPanel } from "./AiAssistant";
 import { UnreadBadge } from "@/components/whatsapp/UnreadBadge";
 
 type Quick = (typeof QUICK_NEW)[number];
-type Props = { nav: NavGroup[]; quickNew: Quick[]; business: string; location: string; user: string; roles: string; signOut: () => Promise<void>; children: React.ReactNode; /** business:user when this user may record videos (docs/30 §4) */ video?: string | null;
+type Props = { /** phones sell on New bill, never on the POS (lib/phone-sale.ts) */ phoneBill?: boolean; nav: NavGroup[]; quickNew: Quick[]; business: string; location: string; user: string; roles: string; signOut: () => Promise<void>; children: React.ReactNode; /** business:user when this user may record videos (docs/30 §4) */ video?: string | null;
   /** plan standing (docs/19 §6): trial ending, past due, read-only */
   notice?: { tone: "info" | "warn" | "error"; text: string } | null;
   /** The logo's link, and the user's own full-screen place (POS / kitchen) to go back to — Settings › Users › Start screen. */
@@ -62,7 +63,7 @@ const isDesktop = () => window.matchMedia("(min-width: 1024px)").matches;
 export const POS_RETURN = "pos_return";
 
 /** App frame: blue top band (☰ · business · menus · Actions · user) → [sidebar | work area] → dock of minimised screens. */
-export function AppShell({ nav, quickNew, business, location, user, roles, signOut, children, notice, home, ai, clock, myHr, video }: Props) {
+export function AppShell({ phoneBill = false, nav, quickNew, business, location, user, roles, signOut, children, notice, home, ai, clock, myHr, video }: Props) {
   // what the Alt+R / Alt+P / Alt+X / F4 keys may open for this user (the Actions list is already filtered by permission)
   const quickHrefs = quickNew.map((q) => q.href);
   const path = usePathname();
@@ -94,6 +95,19 @@ export function AppShell({ nav, quickNew, business, location, user, roles, signO
   const closeIfOverlay = () => { if (!isDesktop()) setSidebar(false); };
   // The counter screen is full-bleed: it has its own blue band with Home, search and the register chips.
   const bare = path.startsWith("/pos");
+  // Phones have no POS: any link to it opens the same thing on the bill screen. On capture, before the link's own click.
+  const router = useRouter();
+  useEffect(() => {
+    if (!phoneBill) return;
+    const onClick = (e: MouseEvent) => {
+      const a = (e.target as Element | null)?.closest?.<HTMLAnchorElement>('a[href="/pos"], a[href^="/pos?"]');
+      if (!a || a.target === "_blank" || !onPhone()) return;
+      e.preventDefault();
+      router.push(phoneSaleHref(new URL(a.href).searchParams));
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, [phoneBill, router]);
   // A screen opened from the POS (More › Other screens) keeps a "Back to POS" bar until the user goes back or closes it.
   const [fromPos, setFromPos] = useState(false);
   useEffect(() => {
@@ -104,13 +118,13 @@ export function AppShell({ nav, quickNew, business, location, user, roles, signO
   }, [bare, path]);
   const dropPosReturn = () => { try { sessionStorage.removeItem(POS_RETURN); } catch { /* ignore */ } setFromPos(false); };
   return (
-    <div className="app-shell flex h-screen flex-col overflow-hidden max-sm:h-dvh">
+    <div className="app-shell relative flex h-dvh flex-col overflow-hidden">
       {!bare && <Header nav={nav} quickNew={quickNew} current={current} business={business} location={location} user={user} roles={roles} signOut={signOut} home={home} ai={ai} clock={clock} myHr={myHr}
         sidebarOpen={sidebar} onToggleSidebar={toggleSidebar} />}
       {/* phones: the bar names the page, not the shop. Most pages bring their own (title, back, +); this one is for the rest (docs/24 §4) */}
       {!bare && <div data-shell-header="" className="relative z-20 shrink-0 sm:hidden"><PhoneBar title={pageName(nav, current, path)} right={ai ? <AiButton /> : undefined} /></div>}
       {!bare && fromPos && (
-        <div className="flex h-11 shrink-0 items-center gap-2 border-b border-[#c9d9f8] bg-brand-soft px-2 sm:px-3">
+        <div data-phone={phoneBill ? "hide" : undefined} className="flex h-11 shrink-0 items-center gap-2 border-b border-[#c9d9f8] bg-brand-soft px-2 sm:px-3">
           <Link href="/pos" className="flex h-9 items-center gap-1.5 rounded-lg bg-brand px-3.5 text-[14.5px] font-semibold text-white active:opacity-90">
             <Icon name="back" className="h-4 w-4" />Back to POS
           </Link>
@@ -121,7 +135,7 @@ export function AppShell({ nav, quickNew, business, location, user, roles, signO
       <div className="relative flex min-h-0 flex-1">
         {sidebar && !bare && (
           <div className="flex max-lg:absolute max-lg:inset-y-0 max-lg:left-0 max-lg:z-40 max-lg:shadow-xl" onClick={(e) => { if ((e.target as HTMLElement).closest("a")) closeIfOverlay(); }}>
-            <Sidebar nav={nav} current={current} autoFocus={focusSearch} onNavigate={closeIfOverlay} who={{ business, location, user }} phone={{ signOut, myHr, clock, back: home?.back ?? null }} />
+            <Sidebar nav={nav} current={current} autoFocus={focusSearch} onNavigate={closeIfOverlay} who={{ business, location, user }} phone={{ signOut, myHr, clock, back: phoneBill && home?.back?.href === "/pos" ? null : home?.back ?? null, bill: phoneBill }} />
           </div>
         )}
         {sidebar && !bare && <button aria-label="Close menu" className="absolute inset-0 z-30 bg-black/20 lg:hidden" onClick={() => setSidebar(false)} />}
@@ -133,9 +147,9 @@ export function AppShell({ nav, quickNew, business, location, user, roles, signO
         </main>
         {ai && <AiPanel off={bare} />}
       </div>
-      {!bare && <BottomTabs nav={nav} current={current} home={home?.href ?? "/dashboard"} menuOpen={sidebar} onMenu={toggleSidebar} onNew={quickNew.length ? () => { setSidebar(false); setPhoneNew(true); } : undefined} />}
+      {!bare && <BottomTabs phoneBill={phoneBill} nav={nav} current={current} home={home?.href ?? "/dashboard"} menuOpen={sidebar} onMenu={toggleSidebar} onNew={quickNew.length ? () => { setSidebar(false); setPhoneNew(true); } : undefined} />}
       <PhoneTables />
-      {phoneNew && <NewPanel items={quickNew} onClose={() => setPhoneNew(false)} />}
+      {phoneNew && <NewPanel items={phoneBill ? quickNew.filter((q) => q.href !== "/pos") : quickNew} onClose={() => setPhoneNew(false)} />}
       <QuickWindows allowed={quickHrefs} />
       <Dock />
       {video && <VideoDock scope={video} />}
@@ -333,7 +347,7 @@ function Header({ nav, quickNew, current, business, location, user, roles, signO
   );
 }
 
-function Sidebar({ nav, current, autoFocus, onNavigate, who, phone }: { /** phones have no top band: what sits there on a PC is at the end of this menu */ phone: { signOut: () => Promise<void>; myHr?: boolean; clock?: boolean; back: { href: string; label: string } | null }; nav: NavGroup[]; current: string | null; autoFocus: boolean; onNavigate: () => void; who: { business: string; location: string; user: string } }) {
+function Sidebar({ nav, current, autoFocus, onNavigate, who, phone }: { /** phones have no top band: what sits there on a PC is at the end of this menu */ phone: { /** no POS on phones */ bill?: boolean; signOut: () => Promise<void>; myHr?: boolean; clock?: boolean; back: { href: string; label: string } | null }; nav: NavGroup[]; current: string | null; autoFocus: boolean; onNavigate: () => void; who: { business: string; location: string; user: string } }) {
   const router = useRouter();
   // Lazy init from localStorage after mount to avoid hydration mismatch (server renders all groups open).
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
@@ -412,7 +426,7 @@ function Sidebar({ nav, current, autoFocus, onNavigate, who, phone }: { /** phon
                 const hit = term ? ++n === active : false;
                 return i.soon
                   ? <div key={i.href} className="flex h-8 items-center gap-2.5 rounded-md px-2 text-[#a1a7b0] max-sm:h-11" title="Coming soon"><Icon name={i.icon} className="h-[17px] w-[17px]" />{i.label}</div>
-                  : <Link key={i.href} href={i.href} onClick={() => setQ("")} aria-current={here ? "page" : undefined}
+                  : <Link key={i.href} href={i.href} data-phone={phone.bill && i.href === "/pos" ? "hide" : undefined} onClick={() => setQ("")} aria-current={here ? "page" : undefined}
                       className={`flex h-8 items-center gap-2.5 rounded-md px-2 font-medium max-sm:h-11 ${here ? "bg-brand-soft font-semibold text-accent-2 shadow-[inset_3px_0_0_var(--color-accent)]" : hit ? "bg-sel text-accent-2 ring-1 ring-accent/30" : "text-ink hover:bg-zebra"}`}>
                       <Icon name={i.icon} className={`h-[17px] w-[17px] ${here || hit ? "text-accent" : "text-ink-soft"}`} /><Highlight text={i.label} term={term} />{i.badge && <UnreadBadge />}
                     </Link>;
@@ -451,9 +465,9 @@ const TAB_PLACES: Array<{ href: string; label: string; icon: string }> = [
  * Phones only (< 640 px): New (every action, in a sheet), the three places this user works in most, and More (= the ☰
  * drawer with everything else). Home is the logo in the blue bar (docs/24 §4).
  */
-function BottomTabs({ nav, current, home, menuOpen, onMenu, onNew }: { nav: NavGroup[]; current: string | null; home: string; menuOpen: boolean; onMenu: () => void; onNew?: () => void }) {
+function BottomTabs({ phoneBill, nav, current, home, menuOpen, onMenu, onNew }: { phoneBill: boolean; nav: NavGroup[]; current: string | null; home: string; menuOpen: boolean; onMenu: () => void; onNew?: () => void }) {
   const has = (href: string) => nav.some((g) => g.items.some((i) => i.href === href && !i.soon));
-  const tabs = TAB_PLACES.filter((t) => has(t.href)).slice(0, 3);
+  const tabs = TAB_PLACES.filter((t) => has(t.href)).slice(0, 3).map((t) => (phoneBill && t.href === "/pos" ? { ...t, href: "/sales/new" } : t));
   const tab = "flex h-[58px] flex-1 flex-col items-center justify-center gap-0.5 text-[11.5px] font-medium";
   return (
     <nav aria-label="Main" className="relative z-40 flex shrink-0 border-t border-line bg-white pb-[env(safe-area-inset-bottom)] sm:hidden">

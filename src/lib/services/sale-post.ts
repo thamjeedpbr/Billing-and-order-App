@@ -85,6 +85,8 @@ export const saleSchema = z.object({
   fromOrder: z.object({ id: z.number().int(), tokenNo: z.string().nullable(), kitchenStatus: z.string().nullable() }).nullable().default(null),
   /** POS "Pay & complete": the customer takes the order now — billed and delivered, no kitchen ticket. */
   deliverNow: z.boolean().default(false),
+  /** New bill on a phone, where there is no POS: its money goes to the biller's open register, if they have one */
+  atCounter: z.boolean().default(false),
   /** Van sales (modules/lanes-field-sales.md): the round and run this bill was raised on, and where the rep stood. */
   laneId: optInt,
   tripId: optInt,
@@ -503,8 +505,10 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opt
   // Counter money (POS sale or an order billed at the counter) belongs to the cashier's open register.
   const final = input.status === "final";
   const counter = input.subType === "pos" || input.fromOrder != null;
-  const reg = final && counter ? await openRegisterFor(tx, session.user.id) : null;
-  if (final && counter && !reg && posSetting(session, "require_register") === true) throw new AppError("Open your cash register before billing", undefined, "CONFLICT");
+  const reg = final && (counter || input.atCounter) ? await openRegisterFor(tx, session.user.id) : null;
+  // "Register must be open" holds on a phone too when counter staff take money there (they used to do it on the POS).
+  const needsRegister = counter || (input.atCounter && input.payments.length > 0 && can(session, "pos.access"));
+  if (final && needsRegister && !reg && posSetting(session, "require_register") === true) throw new AppError("Open your cash register before billing", undefined, "CONFLICT");
   const registerId = reg?.id ?? null;
   const delivered = final && input.deliverNow ? { deliveryStatus: "delivered", deliveredAt: at } : {};
 

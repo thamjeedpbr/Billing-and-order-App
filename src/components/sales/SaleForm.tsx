@@ -1,7 +1,8 @@
 "use client";
 import { positionIfAllowed } from "@/lib/geo";
 import { keepFields } from "@/lib/keep-form";
-import { useActionState, useCallback, useEffect, useMemo, useState } from "react";
+import { useActionState, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { onPhone } from "@/lib/phone-sale";
 import { itemName } from "@/lib/format";
 import type { SaleUiSettings } from "@/lib/sale-settings";
 import Decimal from "decimal.js";
@@ -27,6 +28,7 @@ import { customerWallet } from "@/lib/services/sales";
 import { openSalePrint } from "@/lib/print-sale";
 import { useNow } from "@/components/ui/useNow";
 
+const noSubscribe = () => () => {};
 type Opt = { id: number; name: string };
 export type SaleInitial = {
   id: number;
@@ -79,6 +81,7 @@ export function SaleForm({
   sym,
   lane = null,
   prefillContactId = null,
+  scanFirst = null,
   editFinal = null,
   ui,
   startAsOrder = false,
@@ -99,6 +102,8 @@ export function SaleForm({
   sym: string;
   lane?: LaneStamp | null;
   prefillContactId?: number | null;
+  /** an IMEI / serial put on the bill as it opens (a used device's Sell, on phones) */
+  scanFirst?: string | null;
   /**
    * Editing an already-billed invoice: same number, stock re-posted, payments kept (any excess becomes the customer's
    * advance). No payment section; customer and location are locked because the payments belong to them.
@@ -127,6 +132,7 @@ export function SaleForm({
   const [orderTime, setOrderTime] = useState("10:00");
   const [orderType, setOrderType] = useState<OrderType>("takeaway");
   const orderAt = new Date(`${orderDate}T${orderTime || "10:00"}`);
+  const phone = useSyncExternalStore(noSubscribe, onPhone, () => false);
   const now = useNow(); // render stays pure: the clock is state, refreshed every minute
   const orderPast = asOrder && orderAt.getTime() < now - 15 * 60000;
   // columns chosen in Settings → Sale screen; a custom item has no list price, so its price column always shows
@@ -396,6 +402,8 @@ export function SaleForm({
       </>}
       <input type="hidden" name="payAmount" value={editFinal ? String(collectNow) : submitStatus === "final" ? String(actualPayAmount) : "0"} />
       {editFinal && <input type="hidden" name="editFinal" value="1" />}
+      {/* phones have no POS: cash taken here belongs to the cashier's open register, as it does at the counter */}
+      {phone && <input type="hidden" name="atCounter" value="1" />}
       {asOrder && <>
         <input type="hidden" name="asOrder" value="1" />
         <input type="hidden" name="promisedAt" value={Number.isNaN(orderAt.getTime()) ? "" : orderAt.toISOString()} />
@@ -788,7 +796,7 @@ export function SaleForm({
           kind="sale" lines={lines} setLines={setLines} sym={sym} taxCats={taxCats}
           cols={{ unitPrice: col.unit_price, taxMode: col.tax_mode, discount: col.discount && perms.discount, tax: col.tax }} lockPrice={!perms.price}
           contactId={contactId && !isWalkIn ? Number(contactId) : null}
-          priceGroups={priceGroups} makeLine={makeLine} makeCustom={makeCustom} autoFocus={!id} phoneStart={!id}
+          priceGroups={priceGroups} makeLine={makeLine} makeCustom={makeCustom} autoFocus={!id} phoneStart={!id && !scanFirst} scanFirst={scanFirst}
           locationId={locationId ? Number(locationId) : null} priceGroupId={priceGroup ? Number(priceGroup) : null}
           chooseBatch={!!perms.batch} batchDocId={editFinal ? id : null} canAddProduct={!!perms.addProduct}
         />
