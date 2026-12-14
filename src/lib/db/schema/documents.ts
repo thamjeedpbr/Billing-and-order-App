@@ -83,6 +83,8 @@ export const documents = pgTable("documents", {
 }, (t) => [
   uniqueIndex("documents_docno_uq").on(t.businessId, t.type, t.docNo).where(sql`doc_no is not null`),
   index("documents_list_idx").on(t.businessId, t.type, t.status, t.docDate),
+  // list screens: newest first (order by id desc), status only filtered out — the index above would sort every row
+  index("documents_list_id_idx").on(t.businessId, t.type, t.id),
   index("documents_contact_idx").on(t.contactId, t.docDate),
   index("documents_trip_idx").on(t.tripId).where(sql`trip_id is not null`),
   index("documents_location_idx").on(t.locationId, t.docDate),
@@ -141,6 +143,7 @@ export const documentLines = pgTable("document_lines", {
 }, (t) => [
   uniqueIndex("document_lines_no_uq").on(t.documentId, t.lineNo),
   index("document_lines_variation_idx").on(t.variationId),
+  index("document_lines_product_idx").on(t.productId),
   index("document_lines_document_idx").on(t.documentId),
 ]);
 
@@ -159,7 +162,14 @@ export const stockMovements = pgTable("stock_movements", {
   movedAt: timestamp("moved_at", { withTimezone: true }).notNull(),
   createdBy: fk("created_by").references(() => users.id),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-}, (t) => [index("stock_movements_var_loc_idx").on(t.variationId, t.locationId, t.movedAt), index("stock_movements_doc_idx").on(t.documentId)]);
+}, (t) => [
+  index("stock_movements_var_loc_idx").on(t.variationId, t.locationId, t.movedAt),
+  index("stock_movements_doc_idx").on(t.documentId),
+  // cost of a bill line (profit reports, commissions, product sales panel, reverseDocumentStock)
+  index("stock_movements_line_idx").on(t.documentLineId).where(sql`document_line_id is not null`),
+  // a business's ledger by date: dashboard stock value, stock reports, P&L
+  index("stock_movements_biz_idx").on(t.businessId, t.movedAt),
+]);
 
 export const stockLevels = pgTable("stock_levels", {
   variationId: fk("variation_id").notNull().references(() => variations.id, { onDelete: "cascade" }),
@@ -188,6 +198,9 @@ export const stockLayers = pgTable("stock_layers", {
   index("stock_layers_lot_idx").on(t.variationId, t.locationId, t.lotNumber),
   index("stock_layers_fifo_idx").on(t.variationId, t.locationId, t.receivedAt).where(sql`qty_remaining > 0`),
   index("stock_layers_expiry_idx").on(t.expiryDate).where(sql`qty_remaining > 0 and expiry_date is not null`),
+  // reverseDocumentStock: a purchase's layers when it is cancelled or edited
+  index("stock_layers_source_doc_idx").on(t.sourceDocumentId).where(sql`source_document_id is not null`),
+  index("stock_layers_source_line_idx").on(t.sourceLineId).where(sql`source_line_id is not null`),
   check("stock_layers_remaining_chk", sql`qty_remaining >= 0`),
 ]);
 
@@ -304,6 +317,9 @@ export const payments = pgTable("payments", {
 }, (t) => [
   index("payments_advance_doc_idx").on(t.advanceDocId).where(sql`advance_doc_id is not null`),
   index("payments_contact_idx").on(t.contactId, t.paidAt),
+  // payment reports, dashboard revenue, account statements and balances
+  index("payments_biz_paid_idx").on(t.businessId, t.paidAt),
+  index("payments_account_idx").on(t.accountId, t.paidAt).where(sql`account_id is not null`),
   index("payments_voucher_idx").on(t.voucherId).where(sql`voucher_id is not null`),
   index("payments_transfer_idx").on(t.transferId).where(sql`transfer_id is not null`),
   index("payments_trip_idx").on(t.tripId).where(sql`trip_id is not null`),

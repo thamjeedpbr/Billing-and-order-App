@@ -1,6 +1,6 @@
 import "server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { cache } from "react";
+import { forgetRequestCache, requestCache } from "@/lib/request-cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createServerClient } from "@supabase/ssr";
@@ -75,7 +75,7 @@ export const withPrincipal = <T>(p: Principal, fn: () => Promise<T>) => principa
 export const currentPrincipal = (): Principal | null => principalStore.getStore() ?? null;
 
 /** The login that actually signed in: the Supabase Auth user online, the desktop's signed session cookie in the app. */
-export const realAuthUserId = cache(async (): Promise<string | null> => {
+export const realAuthUserId = requestCache(async (): Promise<string | null> => {
   const principal = currentPrincipal();
   if (principal) return isDesktop() ? null : principal.authUserId;
   if (isDesktop()) {
@@ -92,7 +92,7 @@ export const realAuthUserId = cache(async (): Promise<string | null> => {
  * which a token refresh keeps — else `iat`. Compared with `users.signed_out_at` ("Sign out everywhere"). Website only:
  * null on the desktop, for an AI assistant (its own connection decides) or without a sign-in.
  */
-export const realSignedInAt = cache(async (): Promise<number | null> => {
+export const realSignedInAt = requestCache(async (): Promise<number | null> => {
   if (isDesktop() || currentPrincipal() || !(await realAuthUserId())) return null;
   const { data: { session } } = await (await supabaseServer()).auth.getSession();
   return session?.access_token ? signedInAt(session.access_token) : null;
@@ -113,7 +113,7 @@ export async function impersonationToken(targetAuthUserId: string, realId: strin
   return { value: `${body}.${await sign("impersonate", body)}`, until };
 }
 
-export const impersonation = cache(async (): Promise<Impersonation | null> => {
+export const impersonation = requestCache(async (): Promise<Impersonation | null> => {
   if (isDesktop() || currentPrincipal()) return null;
   const raw = (await cookies()).get(IMPERSONATE_COOKIE)?.value;
   if (!raw) return null;
@@ -129,6 +129,7 @@ export const impersonation = cache(async (): Promise<Impersonation | null> => {
 /** Drop the "Log in as" cookie in this browser (sign out, a new sign-in). */
 export async function clearImpersonation() {
   try { (await cookies()).delete(IMPERSONATE_COOKIE); } catch { /* RSC render: read-only */ }
+  forgetRequestCache();
 }
 
 /** "Back to Super admin": end "Log in as", logged against the business looked at. Returns where to go next. */
@@ -148,9 +149,9 @@ export async function endImpersonation(businessId: number | null): Promise<strin
  * The login this request acts as: the impersonated user while a super admin uses "Log in as", else the real login.
  * Cached per request — the database routing (lib/db/tenant.ts) and getSession both ask.
  */
-export const currentAuthUserId = cache(async (): Promise<string | null> => (await impersonation())?.targetAuthUserId ?? realAuthUserId());
+export const currentAuthUserId = requestCache(async (): Promise<string | null> => (await impersonation())?.targetAuthUserId ?? realAuthUserId());
 
-export const getSession = cache(async (): Promise<Session | null> => {
+export const getSession = requestCache(async (): Promise<Session | null> => {
   const authUserId = await currentAuthUserId();
   if (!authUserId) return null;
   const authUser = { id: authUserId };

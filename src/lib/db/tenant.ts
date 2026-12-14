@@ -1,6 +1,6 @@
 import "server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { cache } from "react";
+import { requestCache } from "@/lib/request-cache";
 import { cookies, headers } from "next/headers";
 import { eq, sql, type SQL } from "drizzle-orm";
 import { getControlDb } from "./client";
@@ -26,7 +26,7 @@ const scope = new AsyncLocalStorage<{ businessId: number | null }>();
 export const withBusiness = <T>(businessId: number | null, fn: () => Promise<T>) => scope.run({ businessId }, fn);
 
 /** A tenant row by business id; null = the business lives in the control database. One lookup per request. */
-export const tenantById = cache(async (businessId: number): Promise<Tenant | null> => {
+export const tenantById = requestCache(async (businessId: number): Promise<Tenant | null> => {
   const db = await getControlDb();
   const [t] = await db.select().from(s.tenantDatabases).where(eq(s.tenantDatabases.businessId, businessId));
   if (!t) return null;
@@ -53,7 +53,7 @@ export function subdomainOf(host: string | null | undefined): string | null {
 }
 
 /** The business a subdomain opens — null when the host is the shared address or unknown. */
-export const businessForHost = cache(async (): Promise<{ id: number; name: string; logoUrl: string | null } | null> => {
+export const businessForHost = requestCache(async (): Promise<{ id: number; name: string; logoUrl: string | null } | null> => {
   let host: string | null = null;
   try { host = (await headers()).get("host"); } catch { return null; } // outside a request
   const sub = subdomainOf(host);
@@ -75,7 +75,7 @@ export async function readHint(value: string | null | undefined): Promise<number
 }
 
 /** The business this request belongs to, by host, login or hint (see above). Cached per request. */
-export const requestBusinessId = cache(async (): Promise<number | null> => {
+export const requestBusinessId = requestCache(async (): Promise<number | null> => {
   const host = await businessForHost();
   if (host) return host.id;
   const { currentAuthUserId, impersonation } = await import("@/lib/auth/session");

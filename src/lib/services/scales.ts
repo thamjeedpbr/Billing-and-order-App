@@ -5,7 +5,7 @@ import { getDb } from "@/lib/db/client";
 import { AppError } from "@/lib/errors";
 import { assertServerSession, type Session } from "@/lib/auth/session";
 import { logEvent } from "@/lib/db/log";
-import { scaleBarcodeOf } from "@/lib/barcode/scan";
+import { scaleBarcodeOf } from "@/lib/barcode/scan-settings";
 import type { ScaleJobPayload } from "@/lib/db/schema";
 import type { Tx } from "./stock";
 import { fingerprint, itemsForScale, nextFreePlus, normalisePlu, pendingChanges, scaleItemName, snapshotOf, type ScaleItem } from "@/lib/scales/items";

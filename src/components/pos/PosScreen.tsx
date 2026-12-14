@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PointsTag } from "@/components/loyalty/PointsTag";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -39,7 +39,7 @@ import { SimplePaySheet } from "./simple/SimplePaySheet";
 import { SimpleDone } from "./simple/SimpleDone";
 import { setDeviceUiMode, type PosUiMode } from "./ui-mode";
 import { resolvePrefs, setDevicePref, TEXT_ZOOM, type DevicePrefs } from "./device-prefs";
-import { I18nProvider, LANGS, translate } from "@/lib/i18n";
+import { I18nProvider, LANGS, registerDict, translate } from "@/lib/i18n";
 import { playTick, setSoundPrefs } from "@/lib/pos-sounds";
 import { CounterPrinterProvider, ReceiptPrintProvider, printReceipt, useCanAutoPrint } from "./receipt-print";
 import { CounterPrinterModal, NotPrintedAlert, useCounterPrinterLabel, type CounterPrinterProps } from "./CounterPrinter";
@@ -72,12 +72,15 @@ export function PosScreen({
   screens = [],
   agents = [],
   prefs = resolvePrefs(() => undefined, null, null, uiMode === "simple"),
+  dict = null,
   counterPrinter,
 }: {
   /** "Printer for this counter": the network printers to pick from and the one chosen on this device. */
   counterPrinter: CounterPrinterProps;
   /** Language, text size, sounds, spoken total for this device (docs/22 §4.5). */
   prefs?: DevicePrefs;
+  /** The words of prefs.lang (i18n/dicts.ts): only the language shown is sent to the browser */
+  dict?: Record<string, string> | null;
   /** Classic (dense) or Simple (touch, docs/22) sell screen — Settings → Business, per-device override under More. */
   uiMode?: PosUiMode;
   /** The user's POS screen is set for them (Settings › Users): no switching between Simple and Classic here. */
@@ -137,6 +140,7 @@ export function PosScreen({
    * reaches the server — no bill, no stock, no money. The change is worked out from what was "given".
    */
   const practice = uiMode === "simple" && prefs.practice;
+  registerDict(prefs.lang, dict); // before anything below translates (same words on the server and in the browser)
   const tr = (text: string) => translate(prefs.lang, text);
   /** "Which unit?" for a serial-tracked item added without its IMEI (docs/25 M0 polish). */
   const [unitPick, setUnitPick] = useState<{ item: Item; qty: number } | null>(null);
@@ -904,8 +908,11 @@ export function PosScreen({
   }, [lines.length, payOpen, custOpen, settleOrder, settleParked, drawerOpen, done, creditFlow, variantSheet, busy, uiMode]);
 
   // variation id → qty in the cart, so the tile shows a ring and a qty pill
-  const inCart = new Map<number, { qty: number; unit: string }>();
-  for (const l of lines) { const cur = inCart.get(l.variationId); inCart.set(l.variationId, { qty: +((cur?.qty ?? 0) + l.quantity).toFixed(3), unit: l.unit }); }
+  const inCart = useMemo(() => {
+    const m = new Map<number, { qty: number; unit: string }>();
+    for (const l of lines) { const cur = m.get(l.variationId); m.set(l.variationId, { qty: +((cur?.qty ?? 0) + l.quantity).toFixed(3), unit: l.unit }); }
+    return m;
+  }, [lines]);
 
   const mainCatalog = (
     <PosCatalog

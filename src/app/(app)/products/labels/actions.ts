@@ -5,7 +5,7 @@ import { getDb } from "@/lib/db/client";
 import { action, sessionAction } from "@/lib/actions";
 import { can, ForbiddenError } from "@/lib/auth/session";
 import { labelRunItemSchema, labelTemplateSchema, MAX_RUN_ITEMS } from "@/lib/labels";
-import { scaleBarcodeSchema } from "@/lib/barcode/scan";
+import { scaleBarcodeSchema } from "@/lib/barcode/scan-settings";
 import { glyphWireSchema, MAX_GLYPHS } from "@/lib/print/bitmap";
 import { labelUsesSchema } from "@/lib/label-kinds";
 import { AppError } from "@/lib/errors";

@@ -52,7 +52,10 @@ export const saveSale = action({
       return saveSaleTx(tx, session, { ...input, advancePaid: 0, fromOrder: null });
     });
     if (res.tokenNo) await notifyLocation(input.locationId); // kitchen sale: stations, board and queue refresh
-    revalidatePath("/sales"); revalidatePath("/pos"); revalidatePath("/inventory/stock");
+    // Not from the POS: any revalidatePath makes Next re-render the calling page inside this response, and the POS
+    // (its 2,000-item catalog) would be drawn before the cashier sees "done" — then again by its own router.refresh().
+    // The POS refreshes itself after a bill; that also clears the browser's cached /sales and /inventory pages.
+    if (input.subType !== "pos") { revalidatePath("/sales"); revalidatePath("/pos"); revalidatePath("/inventory/stock"); }
     return res;
   },
 });
@@ -453,7 +456,8 @@ export async function getSale(session: Session, id: number) {
 
 /** Everything the POS needs in one go: sellable products with prices/stock at the location, categories, methods, customers count. */
 /** How many items the POS page carries up front; a business with more is searched on the server (posItemsAction). */
-const POS_PRELOAD = 2000;
+// 500: a big catalog was ~1 MB of page data on every POS load; items past it are a search or scan away (posItemsAction)
+const POS_PRELOAD = 500;
 /** Sellable items for the POS, in the shape the counter works with (by name, each core item before its variants). */
 async function posItems(session: Session, locationId: number, where: SQL | undefined, limit: number) {
   const db = await getDb(); const bid = session.business!.id;
@@ -488,7 +492,7 @@ export async function posCatalog(session: Session, locationId: number) {
   }
   return { items: shown, more, categories, methods, accounts, priceGroups,
     // how a weighing scale's labels are read (Settings › Labels; lib/barcode/scan.ts)
-    scaleBarcode: (await import("@/lib/barcode/scan")).scaleBarcodeOf(session.business!.settings as Record<string, unknown> | null) };
+    scaleBarcode: (await import("@/lib/barcode/scan-settings")).scaleBarcodeOf(session.business!.settings as Record<string, unknown> | null) };
 }
 /**
  * Items beyond the ones the POS page carried (a business with more than POS_PRELOAD): a name / SKU search, an exact
@@ -499,9 +503,16 @@ export async function posItemsAction(locationId: number, by: { q?: string; categ
   const q = (by.q ?? "").trim().slice(0, 80);
   const term = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
   // a scale label (docs/35): its item code names the scale code / SKU — the counter's resolveScan makes the exact pick
-  const { parseScaleBarcode, scaleBarcodeOf } = await import("@/lib/barcode/scan");
+  const { parseScaleBarcode } = await import("@/lib/barcode/scan");
+  const { scaleBarcodeOf } = await import("@/lib/barcode/scan-settings");
   const label = q ? parseScaleBarcode(q, scaleBarcodeOf(session.business!.settings as Record<string, unknown> | null)) : null;
   const code = label ? label.itemCode.replace(/^0+(?=.)/, "").toLowerCase() : null;
+  // a scan (a code: no spaces, has a digit): try the exact barcode / SKU first — both indexed — before the name search,
+  // whose ORed ILIKEs can't use an index and read every item
+  if (q && !label && /^\S+$/.test(q) && /\d/.test(q)) {
+    const exact = await posItems(session, locationId, or(eq(s.variations.barcode, q), sql`lower(${s.variations.sku}) = lower(${q})`), 300);
+    if (exact.length) return exact;
+  }
   const where = q
     ? or(ilike(s.products.name, term), ilike(s.products.nameAr, term), ilike(s.variations.name, term), ilike(s.variations.sku, term), eq(s.variations.barcode, q), sql`lower(${s.variations.sku}) = lower(${q})`,
         ...(code ? [eq(s.variations.scalePlu, code), sql`lower(regexp_replace(${s.variations.sku}, '^0+(?=.)', '')) = ${code}`] : []))

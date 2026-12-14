@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { memo, useMemo } from "react";
 import { fmt } from "@/components/documents/money";
 import { itemName } from "@/lib/format";
 import type { Catalog, Item } from "./types";
@@ -12,7 +13,8 @@ export const TILE_COLOURS = ["#0B3D91", "#1A5FE0", "#5B8DEF", "#9DBCF5", "#CFE0F
 export const tilePrice = (v: number, sym: string) => fmt(v, sym).replace(/\.00$/, "");
 
 /** Left pane of the Classic POS: category chips and the product tiles (the search / scan box lives in the top band). */
-export function PosCatalog({
+// memo: the grid redraws only when what it shows changes — not on every key press in the search box or cart field
+export const PosCatalog = memo(function PosCatalog({
   mobilePane,
   items,
   draftId,
@@ -53,8 +55,9 @@ export function PosCatalog({
   const { shown, hasMore, sentinelRef } = useGrowingList(items);
   const hold = useHoldRepeat();
   const topCats = catalog.categories.filter((c) => !c.parentId);
+  const catIndex = useMemo(() => new Map(catalog.categories.map((c, k) => [c.id, k])), [catalog.categories]);
   const colourOf = (categoryId: number | null) => {
-    const idx = categoryId == null ? -1 : catalog.categories.findIndex((c) => c.id === categoryId);
+    const idx = categoryId == null ? -1 : catIndex.get(categoryId) ?? -1;
     return TILE_COLOURS[(idx < 0 ? TILE_COLOURS.length - 1 : idx) % TILE_COLOURS.length];
   };
   const chip = (on: boolean) =>
@@ -171,4 +174,4 @@ export function PosCatalog({
       </div>
     </section>
   );
-}
+});

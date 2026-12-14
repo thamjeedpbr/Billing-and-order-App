@@ -1824,6 +1824,21 @@ export const MIGRATIONS: EmbeddedMigration[] = [
   "statements": [
    "ALTER TABLE \"repair_jobs\" ADD COLUMN \"item_details\" jsonb DEFAULT '{}'::jsonb NOT NULL;"
   ]
+ },
+ {
+  "tag": "0098_hesitant_zodiak",
+  "when": 1797225348850,
+  "hash": "63c5d31b94b272c3c54fceb901110a3f952e885fb3a685dd5101c9453afd5bb3",
+  "statements": [
+   "CREATE INDEX \"document_lines_product_idx\" ON \"document_lines\" USING btree (\"product_id\");",
+   "CREATE INDEX \"documents_list_id_idx\" ON \"documents\" USING btree (\"business_id\",\"type\",\"id\");",
+   "CREATE INDEX \"payments_biz_paid_idx\" ON \"payments\" USING btree (\"business_id\",\"paid_at\");",
+   "CREATE INDEX \"payments_account_idx\" ON \"payments\" USING btree (\"account_id\",\"paid_at\") WHERE account_id is not null;",
+   "CREATE INDEX \"stock_layers_source_doc_idx\" ON \"stock_layers\" USING btree (\"source_document_id\") WHERE source_document_id is not null;",
+   "CREATE INDEX \"stock_layers_source_line_idx\" ON \"stock_layers\" USING btree (\"source_line_id\") WHERE source_line_id is not null;",
+   "CREATE INDEX \"stock_movements_line_idx\" ON \"stock_movements\" USING btree (\"document_line_id\") WHERE document_line_id is not null;",
+   "CREATE INDEX \"stock_movements_biz_idx\" ON \"stock_movements\" USING btree (\"business_id\",\"moved_at\");"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

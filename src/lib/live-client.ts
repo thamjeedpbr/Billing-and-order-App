@@ -1,19 +1,23 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { createClient, type RealtimeChannel, type SupabaseClient } from "@supabase/supabase-js";
+import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 import type { LiveChannel } from "@/lib/live";
 
 // One realtime connection per tab (browser-only object; no auth session needed for broadcast pings).
-let client: { url: string; sb: SupabaseClient } | null = null;
-function rt(url: string, key: string) {
+// supabase-js (~250 KB) is loaded only when a screen first joins a channel: the app shell mounts a live hook on every
+// page, and most pages never open one.
+let client: { url: string; sb: Promise<SupabaseClient> } | null = null;
+function rt(url: string, key: string): Promise<SupabaseClient> {
   if (client?.url !== url) {
-    client = { url, sb: createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } }) };
+    const c = { url, sb: import("@supabase/supabase-js").then(({ createClient }) => createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } })) };
+    c.sb.catch(() => { if (client === c) client = null; }); // a failed chunk load: the next join tries again
+    client = c;
   }
   return client.sb;
 }
 
 type LiveEvent = "changed" | "resync" | "down" | "up";
-type Entry = { channel: RealtimeChannel; listeners: Set<(e: LiveEvent) => void>; up: boolean; everUp: boolean; closing?: ReturnType<typeof setTimeout> };
+type Entry = { channel: RealtimeChannel | null; listeners: Set<(e: LiveEvent) => void>; up: boolean; everUp: boolean; closing?: ReturnType<typeof setTimeout> };
 
 /**
  * One subscription per topic, shared by every component on the page and kept across React remounts
@@ -53,23 +57,26 @@ function join(url: string, key: string, topic: string, listener: (e: LiveEvent) 
     clearTimeout(entry.closing);
     entry.closing = undefined;
   } else {
-    const created: Entry = { channel: null as unknown as RealtimeChannel, listeners: new Set(), up: false, everUp: false };
+    const created: Entry = { channel: null, listeners: new Set(), up: false, everUp: false };
     const emit = (e: LiveEvent) => created.listeners.forEach((l) => l(e));
-    created.channel = rt(url, key).channel(topic)
-      .on("broadcast", { event: "changed" }, () => emit("changed"))
-      .subscribe((status, err) => {
-        if (topics.get(topic) !== created) return; // torn down
-        if (process.env.NODE_ENV !== "production") console.info(`[live] ${topic.split("-").slice(0, 2).join("-")}: ${status}`, err ?? "");
-        if (status === "SUBSCRIBED") {
-          const reconnect = created.everUp;
-          created.up = created.everUp = true;
-          emit("up");
-          if (reconnect) emit("resync"); // data may have changed while we were offline
-        } else if (created.up || !created.everUp) {
-          created.up = false;
-          emit("down");
-        }
-      });
+    void rt(url, key).then((sb) => {
+      if (topics.get(topic) !== created) return; // torn down while supabase-js was loading
+      created.channel = sb.channel(topic)
+        .on("broadcast", { event: "changed" }, () => emit("changed"))
+        .subscribe((status, err) => {
+          if (topics.get(topic) !== created) return; // torn down
+          if (process.env.NODE_ENV !== "production") console.info(`[live] ${topic.split("-").slice(0, 2).join("-")}: ${status}`, err ?? "");
+          if (status === "SUBSCRIBED") {
+            const reconnect = created.everUp;
+            created.up = created.everUp = true;
+            emit("up");
+            if (reconnect) emit("resync"); // data may have changed while we were offline
+          } else if (created.up || !created.everUp) {
+            created.up = false;
+            emit("down");
+          }
+        });
+    }, () => { if (topics.get(topic) === created && !created.everUp) emit("down"); }); // couldn't load: the safety poll goes fast
     topics.set(topic, created);
     entry = created;
   }
@@ -83,7 +90,8 @@ function join(url: string, key: string, topic: string, listener: (e: LiveEvent) 
     e.closing = setTimeout(() => {
       if (e.listeners.size || topics.get(topic) !== e) return;
       topics.delete(topic);
-      void rt(url, key).removeChannel(e.channel);
+      const ch = e.channel;
+      if (ch) void rt(url, key).then((sb) => sb.removeChannel(ch));
     }, 2000);
   };
 }
