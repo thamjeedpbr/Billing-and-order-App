@@ -68,7 +68,8 @@ export function InfiniteTable<T>({ columns, initial, loadMore, rowKey, rowHref, 
       const r = await loadMore(page + 1);
       // Offset paging on a live list can hand back a row we already show (a new row pushed it down a page): skip it.
       setRows((x) => { const seen = new Set(x.map(rowKey)); return [...x, ...r.rows.filter((row) => !seen.has(rowKey(row)))]; });
-      setTotal(r.rows.length ? r.total : rows.length); setPage((p) => p + 1); // an empty page = the end, even if the count moved
+      // an empty page = the end, even if the count moved; -1 = a later page that wasn't counted again (noCount)
+      setTotal((t) => (r.rows.length ? (r.total >= 0 ? r.total : t) : rows.length)); setPage((p) => p + 1);
     }
     catch (e) { setError((e as Error).message || "Could not load more"); }
     finally { busy.current = false; setLoading(false); }

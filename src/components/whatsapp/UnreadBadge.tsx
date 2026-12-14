@@ -2,7 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { useLiveUpdates } from "@/lib/live-client";
 import type { LiveChannel } from "@/lib/live";
-import { whatsappUnread } from "@/lib/services/whatsapp-actions";
+import { poll } from "@/lib/poll";
 
 /**
  * docs/31 §B4 — the unread count beside "WhatsApp" in the menus. One count for the whole shell (top bar, menus and the
@@ -13,7 +13,7 @@ export const WA_UNREAD_EVENT = "wa:unread";
 
 export function WhatsappUnreadProvider({ topic, initial, children }: { topic: LiveChannel | null; initial: number; children: React.ReactNode }) {
   const [n, setN] = useState(initial);
-  const load = useCallback(async () => { const r = await whatsappUnread({}); if (r.ok) setN(r.data.count); }, []);
+  const load = useCallback(async () => { const r = await poll<{ count: number }>("whatsapp").catch(() => null); if (r) setN(r.count); }, []);
   useLiveUpdates(topic, () => void load());
   useEffect(() => {
     const on = () => void load();

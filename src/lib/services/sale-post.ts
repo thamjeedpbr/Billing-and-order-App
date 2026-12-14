@@ -356,10 +356,15 @@ async function postStock(tx: Tx, session: Session, docId: number, lineIds: numbe
     where id = ${docId} and (${split.length > 0} or meta ? 'batchSplit')`);
   // overselling is allowed, but the person billing should hear that stock is now short (shown after the save)
   const warnings: string[] = [];
-  for (const key of belowZero) {
-    const [vid, ...rest] = key.split(":");
-    const [lv] = await tx.select({ q: s.stockLevels.qtyOnHand }).from(s.stockLevels).where(and(eq(s.stockLevels.variationId, Number(vid)), eq(s.stockLevels.locationId, input.locationId)));
-    if (lv && new Decimal(lv.q).lt(0)) warnings.push(`${rest.join(":")}: stock is now ${new Decimal(lv.q).toDecimalPlaces(4).toString()}`);
+  if (!belowZero.size) return warnings;
+  // one read for every line's item (the bill-number row is still locked while this transaction runs)
+  const keys = [...belowZero].map((key) => { const [vid, ...rest] = key.split(":"); return { vid: Number(vid), name: rest.join(":") }; });
+  const levels = await tx.select({ v: s.stockLevels.variationId, q: s.stockLevels.qtyOnHand }).from(s.stockLevels)
+    .where(and(inArray(s.stockLevels.variationId, keys.map((k) => k.vid)), eq(s.stockLevels.locationId, input.locationId)));
+  const qtyOf = new Map(levels.map((lv) => [Number(lv.v), lv.q]));
+  for (const k of keys) {
+    const q = qtyOf.get(k.vid);
+    if (q != null && new Decimal(q).lt(0)) warnings.push(`${k.name}: stock is now ${new Decimal(q).toDecimalPlaces(4).toString()}`);
   }
   return warnings;
 }

@@ -65,8 +65,10 @@ const id = z.coerce.number().int().positive();
 
 /** A page of rows with how many there are, so the model knows when a list was cut short. */
 function paged(r: { rows: unknown[]; total: number }, p: number) {
-  const more = r.total > p * PAGE_SIZE;
-  return { page: p, per_page: PAGE_SIZE, total: r.total, rows: r.rows, ...(more ? { next_page: p + 1 } : {}) };
+  // page 2 on of the big lists isn't counted again (total -1, list-actions.ts noCount): a full page means there may be more
+  const counted = r.total >= 0;
+  const more = counted ? r.total > p * PAGE_SIZE : r.rows.length >= PAGE_SIZE;
+  return { page: p, per_page: PAGE_SIZE, ...(counted ? { total: r.total } : {}), rows: r.rows, ...(more ? { next_page: p + 1 } : {}) };
 }
 
 const saudiOnly = (s: Session) => (taxWords(s.business).zatca ? null : "ZATCA e-invoicing is only for businesses in Saudi Arabia.");

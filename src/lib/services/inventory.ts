@@ -50,7 +50,7 @@ async function addLine(tx: Tx, documentId: number, lineNo: number, variationId: 
 // ---------- stock view ----------
 /** Stock at cost (a purchase-price figure): the same rule the Stock screen uses to show the value. */
 const stockValueVisible = (session: Session) => can(session, "product.view_purchase_price") || can(session, "stock.opening.view_value");
-export async function stockReport(session: Session, q: { search?: string; locationId?: number | null; filter?: "all" | "low" | "out" | "instock"; page?: number; pageSize?: number; categoryId?: number }) {
+export async function stockReport(session: Session, q: { search?: string; locationId?: number | null; filter?: "all" | "low" | "out" | "instock"; page?: number; pageSize?: number; categoryId?: number; noCount?: boolean }) {
   assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 50;
@@ -73,7 +73,8 @@ export async function stockReport(session: Session, q: { search?: string; locati
   }).from(s.stockLevels).innerJoin(s.variations, eq(s.variations.id, s.stockLevels.variationId)).innerJoin(s.products, eq(s.products.id, s.stockLevels.productId))
     .innerJoin(s.locations, eq(s.locations.id, s.stockLevels.locationId)).leftJoin(s.units, eq(s.units.id, s.products.unitId)).leftJoin(s.categories, eq(s.categories.id, s.products.categoryId)).where(where);
   const rows = await base.orderBy(s.products.name, s.variations.id, s.locations.id).limit(pageSize).offset((page - 1) * pageSize);
-  const tot = await db.select({ n: sql<number>`count(*)`, qty: sql<string>`coalesce(sum(${s.stockLevels.qtyOnHand}), 0)`, value: sql<string>`coalesce(sum((select sum(qty_remaining * unit_cost) from stock_layers sl where sl.variation_id = ${s.variations.id} and sl.location_id = ${s.stockLevels.locationId} and qty_remaining > 0)), 0)`, sale: sql<string>`coalesce(sum(${s.stockLevels.qtyOnHand} * ${s.variations.sellPriceInc}), 0)` })
+  // the totals and count (a stock_layers sum per row) only for page 1: a later scroll page keeps them
+  const tot = q.noCount ? [{ n: -1, qty: "0", value: "0", sale: "0" }] : await db.select({ n: sql<number>`count(*)`, qty: sql<string>`coalesce(sum(${s.stockLevels.qtyOnHand}), 0)`, value: sql<string>`coalesce(sum((select sum(qty_remaining * unit_cost) from stock_layers sl where sl.variation_id = ${s.variations.id} and sl.location_id = ${s.stockLevels.locationId} and qty_remaining > 0)), 0)`, sale: sql<string>`coalesce(sum(${s.stockLevels.qtyOnHand} * ${s.variations.sellPriceInc}), 0)` })
     .from(s.stockLevels).innerJoin(s.variations, eq(s.variations.id, s.stockLevels.variationId)).innerJoin(s.products, eq(s.products.id, s.stockLevels.productId)).where(where);
   // stock at cost is the purchase price: it leaves the server only for users who may see it
   if (!stockValueVisible(session)) return { rows: rows.map((r) => ({ ...r, costValue: "0" })), total: Number(tot[0]?.n ?? 0), page, pageSize, totals: { qty: tot[0]!.qty, value: "0", sale: tot[0]!.sale } };

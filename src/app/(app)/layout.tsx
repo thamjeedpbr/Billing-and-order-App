@@ -66,20 +66,23 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // a platform user with no business of their own works in the super admin area (docs/19 §9)
   if (!s.business) redirect(s.user.isSuperAdmin ? "/admin" : "/login");
   const db = await getDb();
-  const loc = s.user.defaultLocationId ? await db.query.locations.findFirst({ where: and(eq(schema.locations.id, s.user.defaultLocationId), eq(schema.locations.businessId, s.business!.id)) }) : null;
-  const roleRows = await db.select({ name: schema.roles.name }).from(schema.userRoles).innerJoin(schema.roles, eq(schema.roles.id, schema.userRoles.roleId)).where(eq(schema.userRoles.userId, s.user.id));
   const nav = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => canOpen(s, i)) })).filter((g) => g.items.length);
   const quickNew = QUICK_NEW.filter((q) => can(s, q.perm) && (!q.also || can(s, q.also)));
-  // a POS / kitchen user's own screen: every other screen offers a way back to it (Settings › Users › Start screen)
-  const landing = await landingPath(s);
-  const homeName = homeLabel(landing);
-  const home = { href: can(s, "dashboard.view") ? "/dashboard" : landing, back: homeName ? { href: landing, label: homeName } : null };
   // the website: the shop PC a desktop counter falls back to offline (docs/18 §7d); the global id only when there is one
   const hosts = isDesktop() ? null : offlineHosts(s.business.settings);
-  const [bu] = hosts?.enabled ? await db.$client<{ uid: string }[]>`select uid::text as uid from businesses where id = ${s.business.id}` : [];
   // the unread count beside "WhatsApp" (docs/31 §B4): only for those who see the inbox
-  const wa = can(s, "whatsapp.inbox.view") && !isDesktop()
-    ? await Promise.all([unreadChats(s).catch(() => 0), liveTopic(0, "whatsapp")]) : null;
+  const waOn = can(s, "whatsapp.inbox.view") && !isDesktop();
+  // independent lookups at once: this layout renders on every full load and every router.refresh()
+  const [loc, roleRows, landing, bu, wa] = await Promise.all([
+    s.user.defaultLocationId ? db.query.locations.findFirst({ where: and(eq(schema.locations.id, s.user.defaultLocationId), eq(schema.locations.businessId, s.business!.id)) }) : null,
+    db.select({ name: schema.roles.name }).from(schema.userRoles).innerJoin(schema.roles, eq(schema.roles.id, schema.userRoles.roleId)).where(eq(schema.userRoles.userId, s.user.id)),
+    // a POS / kitchen user's own screen: every other screen offers a way back to it (Settings › Users › Start screen)
+    landingPath(s),
+    hosts?.enabled ? db.$client<{ uid: string }[]>`select uid::text as uid from businesses where id = ${s.business.id}`.then((r) => r[0]) : undefined,
+    waOn ? Promise.all([unreadChats(s).catch(() => 0), liveTopic(0, "whatsapp")]) : null,
+  ]);
+  const homeName = homeLabel(landing);
+  const home = { href: can(s, "dashboard.view") ? "/dashboard" : landing, back: homeName ? { href: landing, label: homeName } : null };
   return (
     <WhatsappUnreadProvider topic={wa?.[1] ?? null} initial={wa?.[0] ?? 0}>
     <CountryProvider country={businessCountry(s.business)} timeZone={s.business?.timeZone} tax={taxWords(s.business)} publicOrigin={publicLinkOrigin()}

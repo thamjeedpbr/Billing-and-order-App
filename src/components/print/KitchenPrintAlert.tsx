@@ -2,7 +2,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useLiveUpdates } from "@/lib/live-client";
 import type { LiveChannel } from "@/lib/live";
-import { kitchenPrintProblems, settleKitchenPrint } from "@/lib/services/print-actions";
+import { settleKitchenPrint } from "@/lib/services/print-actions";
+import { poll } from "@/lib/poll";
 
 type Problem = { id: number; kind: string; printer: string; error: string | null; at: Date | string; token: string | null; status: string };
 
@@ -13,8 +14,8 @@ type Problem = { id: number; kind: string; printer: string; error: string | null
 export function KitchenPrintAlert({ channel, locationId }: { channel: LiveChannel | null; locationId: number }) {
   const [rows, setRows] = useState<Problem[]>([]);
   const load = useCallback(async () => {
-    const r = await kitchenPrintProblems({ locationId }).catch(() => null);
-    if (r?.ok) setRows(r.data as Problem[]);
+    const r = await poll<Problem[]>("kitchen-print", { locationId }).catch(() => null); // a GET: never holds up a Bill
+    if (r) setRows(r);
   }, [locationId]);
   useEffect(() => {
     // first look on mount (the state is set after the server answers, not synchronously)

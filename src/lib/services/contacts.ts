@@ -156,7 +156,7 @@ export async function contactFormAction(id: number | null, _prev: ActionResult<{
 
 // ---------- queries (not actions) ----------
 export type ContactListQuery = { kind?: "customer" | "supplier"; search?: string; page?: number; pageSize?: number; status?: "active" | "inactive" | "all"; sort?: string; groupId?: number | null; due?: "any" | "due" | "overdue" | "credit" | "none" };
-export async function listContacts(session: Session, q: ContactListQuery) {
+export async function listContacts(session: Session, q: ContactListQuery & { noCount?: boolean }) {
   assertServerSession(session);
   const db = await getDb();
   const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 25;
@@ -178,7 +178,7 @@ export async function listContacts(session: Session, q: ContactListQuery) {
   const rows = await db.select({ c: s.contacts, balance: b.balance, oldestOpen: b.oldestOpen, lastActivity: b.lastActivity, group: s.customerGroups.name })
     .from(s.contacts).leftJoin(s.customerGroups, eq(s.customerGroups.id, s.contacts.customerGroupId))
     .where(where).orderBy(q.sort?.startsWith("-") || !q.sort ? desc(col) : asc(col), desc(s.contacts.id) /* tiebreak: stable pages */).limit(pageSize).offset((page - 1) * pageSize);
-  const cnt = await db.select({ n: sql<number>`count(*)` }).from(s.contacts).where(where);
+  const cnt = q.noCount ? [{ n: -1 }] : await db.select({ n: sql<number>`count(*)` }).from(s.contacts).where(where);
   const today = Date.now();
   return {
     rows: rows.map((r) => ({ ...r.c, balance: r.balance, group: r.group, lastActivity: r.lastActivity,
