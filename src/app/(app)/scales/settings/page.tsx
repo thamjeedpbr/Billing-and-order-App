@@ -1,7 +1,7 @@
 import { requirePermission } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
 import { sql } from "drizzle-orm";
-import { scaleBarcodeOf } from "@/lib/barcode/scan";
+import { scaleBarcodeOf } from "@/lib/barcode/scan-settings";
 import { scaleModuleOf } from "@/lib/scales/types";
 import { PageHeader } from "@/components/ui";
 import { ScalesTabs } from "@/components/scales/ScalesTabs";

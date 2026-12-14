@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import Decimal from "decimal.js";
 import type { loadDraftAction } from "@/lib/services/sales";
 import { useNow } from "@/components/ui/useNow";
@@ -135,7 +135,7 @@ export function useCart({
   const [groupVariants, setGroupVariantsState] = useState(true);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- reads the device preference once on mount (pre-dates the split)
   useEffect(() => { try { if (localStorage.getItem("pos.variants") === "separate") setGroupVariantsState(false); } catch {} }, []);
-  const setGroupVariants = (v: boolean) => { setGroupVariantsState(v); try { localStorage.setItem("pos.variants", v ? "grouped" : "separate"); } catch {} };
+  const setGroupVariants = useCallback((v: boolean) => { setGroupVariantsState(v); try { localStorage.setItem("pos.variants", v ? "grouped" : "separate"); } catch {} }, []);
   // Kitchen & Order Mode state
   const [orderType, setOrderType] = useState<OrderType>(null);
   const [promisedMins, setPromisedMins] = useState<number>(10);
@@ -159,17 +159,23 @@ export function useCart({
     for (const i of catalog.items) if (i.baseVariationId) m.set(i.baseVariationId, [...(m.get(i.baseVariationId) ?? []), i]);
     return m;
   }, [catalog.items]);
-  const items = useMemo(() => {
-    const t = q.trim().toLowerCase();
+  // each item's lower-case name / Arabic name / SKU, built once per catalogue rather than on every key press
+  // ("\0" between them: a search term never spans two)
+  const searchKey = useMemo(() => new Map(catalog.items.map((i) => [i, `${itemName(i.name, i.variation)}\0${i.nameAr ?? ""}\0${i.sku}`.toLowerCase()])), [catalog.items]);
+  const visible = useCallback((raw: string) => {
+    const t = raw.trim().toLowerCase();
     const shown = catalog.items.filter(
       // a search looks through everything, not just the Featured tab
-      (i) => (cat == null || (cat === "featured" ? !!t || i.isFeatured : i.categoryId === cat)) && (!t || itemName(i.name, i.variation).toLowerCase().includes(t) || !!i.nameAr?.toLowerCase().includes(t) || i.sku.toLowerCase().includes(t) || i.barcode === q.trim())
+      (i) => (cat == null || (cat === "featured" ? !!t || i.isFeatured : i.categoryId === cat)) && (!t || !!searchKey.get(i)?.includes(t) || i.barcode === raw.trim())
     );
     if (!groupVariants) return shown;
     // grouped: a variant rides on its core item's tile; it gets a tile of its own only when the search found it but not its core ("alpha")
     const ids = new Set(shown.map((i) => i.variationId));
     return shown.filter((i) => !i.baseVariationId || !ids.has(i.baseVariationId));
-  }, [catalog.items, cat, q, groupVariants]);
+  }, [catalog.items, searchKey, cat, groupVariants]);
+  // the grid follows the search box a beat behind on a slow tablet: typing (or a scanner's burst) stays responsive
+  const shownQ = useDeferredValue(q);
+  const items = useMemo(() => visible(shownQ), [visible, shownQ]);
 
   const priceOf = useCallback((i: Item, pg: number | null = priceGroupId) => Number((pg != null && i.groupPrices[String(pg)]) || i.sellPriceInc), [priceGroupId]);
 
@@ -220,7 +226,7 @@ export function useCart({
   /** Hold a tile: one fewer of that item (the line added last), the line goes at 0. Returns whether any is left to take off. */
   const linesRef = useRef(lines);
   useEffect(() => { linesRef.current = lines; }, [lines]);
-  const takeOne = (variationIds: readonly number[]) => {
+  const takeOne = useCallback((variationIds: readonly number[]) => {
     const ls = linesRef.current;
     let idx = -1;
     for (let k = ls.length - 1; k >= 0; k--) if (variationIds.includes(ls[k]!.variationId)) { idx = k; break; }
@@ -230,7 +236,7 @@ export function useCart({
     linesRef.current = next;
     setLines(next);
     return next.some((l) => variationIds.includes(l.variationId));
-  };
+  }, []);
   const setLine = (k: string, p: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === k ? { ...l, ...p } : l)));
   /** The core item and its variants a cart line can switch between (none → the item has no variants). */
   const variantChoices = (variationId: number) => {
@@ -308,7 +314,7 @@ export function useCart({
     // the name search; the list above also matches part of a SKU, but Enter only takes a name match
     const lc = code.toLowerCase();
     const byName = (i: Item) => itemName(i.name, i.variation).toLowerCase().includes(lc) || !!i.nameAr?.toLowerCase().includes(lc);
-    const pick = items.find(byName) ?? found.find(byName);
+    const pick = visible(code).find(byName) ?? found.find(byName); // what the box says now, not the grid a beat behind
     if (pick) {
       add(pick);
       setQ("");
@@ -350,14 +356,30 @@ export function useCart({
     /* eslint-enable react-hooks/set-state-in-effect */
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount
   }, []);
+  // Kept a moment after the last change, not on every key press (a big cart is a big synchronous write); a page being
+  // closed or hidden writes at once.
+  const pendingSave = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (!restored || !storageKey) return;
-    try {
-      if (!lines.length && draftId == null) { localStorage.removeItem(storageKey); return; }
-      const c: SavedCart = { v: 1, at: Date.now(), cartKey: cartKey.current, lines, customer, priceGroupId, draftId, draftOrigin, discountType, discountValue, orderType, promisedMins, later, stationId };
-      localStorage.setItem(storageKey, JSON.stringify(c));
-    } catch { /* storage full or blocked: the cart simply is not kept */ }
+    const save = () => {
+      pendingSave.current = null;
+      try {
+        if (!lines.length && draftId == null) { localStorage.removeItem(storageKey); return; }
+        const c: SavedCart = { v: 1, at: Date.now(), cartKey: cartKey.current, lines, customer, priceGroupId, draftId, draftOrigin, discountType, discountValue, orderType, promisedMins, later, stationId };
+        localStorage.setItem(storageKey, JSON.stringify(c));
+      } catch { /* storage full or blocked: the cart simply is not kept */ }
+    };
+    pendingSave.current = save;
+    const t = setTimeout(save, 300);
+    return () => clearTimeout(t);
   }, [restored, storageKey, lines, customer, priceGroupId, draftId, draftOrigin, discountType, discountValue, orderType, promisedMins, later, stationId]);
+  useEffect(() => {
+    const flush = () => pendingSave.current?.();
+    const onHide = () => { if (document.visibilityState === "hidden") flush(); };
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", onHide);
+    return () => { flush(); window.removeEventListener("pagehide", flush); document.removeEventListener("visibilitychange", onHide); };
+  }, []);
 
   const clear = useCallback(() => {
     cartKey.current = newCartKey(); // a new cart is a new bill: never answered with the last one

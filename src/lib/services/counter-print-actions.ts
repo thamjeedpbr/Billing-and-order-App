@@ -4,7 +4,7 @@ import { z } from "zod";
 import { action } from "@/lib/actions";
 import { getDb } from "@/lib/db/client";
 import { notifyLocation } from "@/lib/live";
-import { pictureSchema } from "@/lib/print/picture";
+import { pictureSchema } from "@/lib/print/picture-schema";
 
 /** Receipts from a browser or tablet counter to its network printer (docs/33 P5, components/pos/counter-print.ts). */
 const id = z.coerce.number().int().positive();

@@ -11,7 +11,8 @@ import {
 } from "@/lib/labels";
 import { isBarcodeType } from "@/lib/barcode";
 import { instoreEan13 } from "@/lib/barcode/ean";
-import { scaleBarcodeSchema, type ScaleBarcode } from "@/lib/barcode/scan";
+import { scaleBarcodeSchema } from "@/lib/barcode/scan-settings";
+import type { ScaleBarcode } from "@/lib/barcode/scan";
 import { buildThermalJob, calibrateLabels, encodeLabels, isLabelProfile, labelPayloadForQueue, thermalSym, type LabelPrinter, type ThermalItem } from "@/lib/print/label";
 import { glyphMap, type GlyphWire } from "@/lib/print/bitmap";
 import { LABEL_USES, labelUsesSchema, type LabelUses } from "@/lib/label-kinds";

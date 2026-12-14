@@ -146,8 +146,8 @@ export const createSalesOrder = action({
       return { id: d.id, docNo: d.docNo, tokenNo, change };
     });
     await notifyLocation(input.locationId);
-    revalidatePath("/sales/orders");
-    revalidatePath("/pos");
+    // no revalidatePath: only the POS sends orders, and it refreshes itself after (see saveSale); the orders board and
+    // kitchen screens follow notifyLocation's live ping
     return res;
   }
 });

@@ -1,5 +1,4 @@
-import { z } from "zod";
-import { fromBase64, packBits, toBase64, widthBytes } from "./bitmap";
+import { packBits, toBase64 } from "./bitmap";
 
 /**
  * A receipt as a picture for a network thermal printer (docs/33 P5 raster): the counter's browser draws the shop's own
@@ -14,14 +13,8 @@ export const MAX_ROWS = 12_000;
 /** Dots across the printable width at 203 dpi: 72 mm on an 80 mm printer, 48 mm on a 58 mm one. */
 export const pictureDots = (paperWidthMm: number) => (paperWidthMm >= 72 ? 576 : 384);
 
-export const bandSchema = z.object({
-  w: z.number().int().min(8).max(832),
-  h: z.number().int().min(1).max(BAND_ROWS),
-  /** base64 of the packed rows (bitmap.ts), 1 = black */
-  data: z.string().min(4).max(80_000).regex(/^[A-Za-z0-9+/]+={0,2}$/),
-}).refine((b) => { try { return fromBase64(b.data).length === widthBytes(b.w) * b.h; } catch { return false; } }, { message: "Bad picture size", path: ["data"] });
-export const pictureSchema = z.array(bandSchema).min(1).max(Math.ceil(MAX_ROWS / BAND_ROWS));
-export type Band = z.infer<typeof bandSchema>;
+/** One band of the picture. Checked on the server by picture-schema.ts (kept apart so the browser doesn't load Zod). */
+export type Band = { w: number; h: number; data: string };
 
 /** The print job's payload: one picture line a band. */
 export const picturePayload = (bands: Band[]) => bands.map((b) => `@@IMG:${b.w}:${b.h}:${b.data}`).join("\n");

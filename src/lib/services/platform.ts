@@ -1,5 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
+import { forgetRequestCache } from "@/lib/request-cache";
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import Decimal from "decimal.js";
@@ -629,6 +630,7 @@ export const impersonateUser = superAction({
     if (!realId) throw new AppError("Sign in again");
     const t = await impersonationToken(user.authUserId, realId);
     (await cookies()).set(IMPERSONATE_COOKIE, t.value, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", expires: t.until });
+    forgetRequestCache(); // the rest of this call acts as the user being looked at
     await audit(businessId, session.user.id, "user", userId, "impersonate_start", { until: t.until.toISOString() });
     return { ok: true };
   },
