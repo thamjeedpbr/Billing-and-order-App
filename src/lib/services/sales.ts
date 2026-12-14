@@ -378,7 +378,7 @@ export async function salePaymentCounts(session: Session, q: SaleListQuery) {
   return out;
 }
 
-export async function listSales(session: Session, q: SaleListQuery) {
+export async function listSales(session: Session, q: SaleListQuery & { noCount?: boolean }) {
   assertServerSession(session);
   const db = await getDb(); const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 30;
   const where = saleListWhere(session, q);
@@ -397,14 +397,15 @@ export async function listSales(session: Session, q: SaleListQuery) {
       and not exists (select 1 from documents rr where rr.parent_id = ${s.documents.id} and rr.type = 'sale_return' and rr.status <> 'cancelled'))` })
     .from(s.documents).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).leftJoin(s.locations, eq(s.locations.id, s.documents.locationId)).leftJoin(s.users, eq(s.users.id, s.documents.createdBy))
     .where(where).orderBy(q.sort?.startsWith("-") || !q.sort ? desc(col) : asc(col), desc(s.documents.id) /* tiebreak: stable pages */).limit(pageSize).offset((page - 1) * pageSize);
-  const cnt = await db.select({ n: sql<number>`count(*)` }).from(s.documents).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).where(where);
+  // a later scroll page keeps the total page 1 counted (noCount: -1)
+  const cnt = q.noCount ? [{ n: -1 }] : await db.select({ n: sql<number>`count(*)` }).from(s.documents).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).where(where);
   return { rows, total: Number(cnt[0]?.n ?? 0), page, pageSize };
 }
 /**
  * Item-wise view of the sales list: one row per invoice line, same filters as listSales. Lines of one invoice stay
  * together (invoice order, then line no.); `first` marks an invoice's first line so the grid prints its header once.
  */
-export async function listSaleLines(session: Session, q: SaleListQuery) {
+export async function listSaleLines(session: Session, q: SaleListQuery & { noCount?: boolean }) {
   assertServerSession(session);
   const db = await getDb(); const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 30;
   const where = saleListWhere(session, q, true);
@@ -422,7 +423,7 @@ export async function listSaleLines(session: Session, q: SaleListQuery) {
     .leftJoin(s.units, eq(s.units.id, s.products.unitId)).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId));
   const [rows, cnt] = await Promise.all([
     from().where(where).orderBy(q.sort?.startsWith("-") || !q.sort ? desc(col) : asc(col), desc(s.documents.id), asc(s.documentLines.lineNo)).limit(pageSize).offset((page - 1) * pageSize),
-    db.select({ n: sql<number>`count(*)` }).from(s.documentLines).innerJoin(s.documents, eq(s.documents.id, s.documentLines.documentId))
+    q.noCount ? [{ n: -1 }] : db.select({ n: sql<number>`count(*)` }).from(s.documentLines).innerJoin(s.documents, eq(s.documents.id, s.documentLines.documentId))
       .innerJoin(s.products, eq(s.products.id, s.documentLines.productId)).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).where(where),
   ]);
   return { rows, total: Number(cnt[0]?.n ?? 0), page, pageSize };

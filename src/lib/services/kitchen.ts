@@ -137,16 +137,16 @@ export async function sendToKitchen(tx: Tx, documentId: number, businessId: numb
     `);
     ticketIds.push(ticket!.id);
 
-    for (const l of stLines) {
+    // all of the station's lines in two statements, not two per line (the order is still locked while this runs)
+    if (stLines.length) {
       await tx.execute(sql`
         insert into kitchen_ticket_lines (ticket_id, document_line_id, station_id, status, quantity)
-        values (${ticket!.id}, ${l.id}, ${stationId}, 'sent', ${l.quantity})
+        values ${sql.join(stLines.map((l) => sql`(${ticket!.id}, ${l.id}, ${stationId}, 'sent', ${l.quantity})`), sql`, `)}
       `);
-
-      // Store the ordered quantity on the document line if not yet set
+      // Store the ordered quantity on the document lines if not yet set
       await tx.execute(sql`
         update document_lines set ordered_quantity = coalesce(ordered_quantity, quantity)
-        where id = ${l.id}
+        where id in (${sql.join(stLines.map((l) => sql`${l.id}`), sql`, `)})
       `);
     }
 

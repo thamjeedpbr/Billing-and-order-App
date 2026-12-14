@@ -344,7 +344,7 @@ export async function productCategoryCounts(session: Session, q: Omit<ProductFil
   return { total, categories: cats.map((c) => ({ id: c.id, name: c.name, n: byId.get(c.id) ?? 0 })), uncategorized: none };
 }
 
-export async function listProducts(session: Session, q: { search?: string; page?: number; pageSize?: number; categoryId?: number; status?: "active" | "inactive" | "all"; flag?: "kitchen" | "weight"; stock?: "out" | "low"; sort?: string }) {
+export async function listProducts(session: Session, q: { search?: string; page?: number; pageSize?: number; categoryId?: number; status?: "active" | "inactive" | "all"; flag?: "kitchen" | "weight"; stock?: "out" | "low"; sort?: string; noCount?: boolean }) {
   assertServerSession(session);
   const db = await getDb();
   const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 25;
@@ -369,7 +369,7 @@ export async function listProducts(session: Session, q: { search?: string; page?
     .leftJoin(s.units, eq(s.units.id, s.products.unitId)).leftJoin(s.categories, eq(s.categories.id, s.products.categoryId))
     .leftJoin(s.brands, eq(s.brands.id, s.products.brandId)).leftJoin(s.taxCategories, eq(s.taxCategories.id, s.products.taxCategoryId))
     .where(where).orderBy((q.sort?.startsWith("-") || !q.sort ? desc : asc)(({ name: s.products.name, sku: s.products.sku, category: s.categories.name, id: s.products.id } as Record<string, PgColumn>)[(q.sort ?? "-id").replace(/^-/, "")] ?? s.products.id), desc(s.products.id)).limit(pageSize).offset((page - 1) * pageSize);
-  const cnt = await db.select({ n: sql<number>`count(*)` }).from(s.products).where(where);
+  const cnt = q.noCount ? [{ n: -1 }] : await db.select({ n: sql<number>`count(*)` }).from(s.products).where(where);
   return { rows, total: Number(cnt[0]?.n ?? 0), page, pageSize };
 }
 
