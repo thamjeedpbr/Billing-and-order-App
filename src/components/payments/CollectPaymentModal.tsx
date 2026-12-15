@@ -9,6 +9,8 @@ import { Button, Input } from "@/components/ui";
 import { fmt, nowLocal } from "@/components/documents/money";
 import { useReceiptPrint } from "@/components/pos/receipt-print";
 import { displayTimeZone } from "@/lib/format";
+import type { SplitLine } from "@/lib/payments/multi-pay";
+import { methodIcon, MultiPay, PayTheRest } from "./MultiPay";
 
 const D = (v: string | number | null | undefined | Decimal) => {
   if (v instanceof Decimal) return v;
@@ -81,11 +83,11 @@ export interface CollectPaymentModalProps {
   wallet?: boolean | "customer" | "supplier";
   /** The most the wallet may cover here (a contact payment: only open bills can take wallet money). */
   walletCap?: string | number;
-  /** No fixed amount (a wallet top-up): the banner shows what is typed in the lanes under this label. Pass total "0". */
+  /** No fixed amount (a wallet top-up): the banner shows what is typed under this label. Pass total "0". */
   openAmount?: string;
   /** Editing a recorded payment: the sheet opens with its method, account, amount, reference, date and note. */
   initial?: { paymentMethodId: number; accountId: number | null; amount: string; referenceNo: string | null; paidAt: string; note: string | null };
-  /** One payment only — no splitting across methods (an edit changes that one payment). */
+  /** One payment only — no Multi-pay (an edit changes that one payment). */
   single?: boolean;
 }
 
@@ -127,7 +129,7 @@ export function CollectPaymentModal({
     const d = new Date(initial.paidAt); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16);
   });
   const billStr = typeof total === "number" ? total.toFixed(2) : String(total);
-  // Wallet (customer advances): what it covers comes off the bill; the lanes below are for the rest.
+  // Wallet (customer advances): what it covers comes off the bill; the payment below is for the rest.
   const [walletAvail, setWalletAvail] = useState<Decimal | null>(null);
   const [useWallet, setUseWallet] = useState(false);
   const [walletAmt, setWalletAmt] = useState("");
@@ -140,8 +142,6 @@ export function CollectPaymentModal({
     const m = methods.find((x) => x.id === mid);
     return m?.kind === "credit" || m?.code === "credit";
   };
-
-  const creditMethod = methods.find((m) => m.kind === "credit" || m.code === "credit");
 
   const getAccId = (mid: number) => {
     const m = methods.find((x) => x.id === mid);
@@ -164,48 +164,28 @@ export function CollectPaymentModal({
     });
   }, [methods, accounts, canCredit]);
 
-  const [pays, setPays] = useState<PaymentLineItem[]>([
-    initial
-      ? { key: "1", paymentMethodId: initial.paymentMethodId, accountId: initial.accountId, amount: initial.amount, tendered: "", referenceNo: initial.referenceNo ?? "" }
-      : {
-      key: "1",
-      paymentMethodId: cashId,
-      accountId: getAccId(cashId),
-      amount: totalStr,
-      tendered: "",
-      referenceNo: "",
-    },
-  ]);
+  // One way of paying here; several at once are entered in the Multi-pay window
+  const [lane, setLane] = useState<PaymentLineItem>(() => (initial
+    ? { key: "1", paymentMethodId: initial.paymentMethodId, accountId: initial.accountId, amount: initial.amount, tendered: "", referenceNo: initial.referenceNo ?? "" }
+    : { key: "1", paymentMethodId: cashId, accountId: getAccId(cashId), amount: totalStr, tendered: "", referenceNo: "" }));
+  const [multi, setMulti] = useState<SplitLine[] | null>(null);
+  const set = (p: Partial<PaymentLineItem>) => setLane((x) => ({ ...x, ...p }));
+  const laneMethod = methods.find((x) => x.id === lane.paymentMethodId);
+  const laneCredit = isCreditMethod(lane.paymentMethodId);
 
-  const paidMoney = pays
-    .filter((p) => !isCreditMethod(p.paymentMethodId))
-    .reduce((a, p) => a.plus(D(p.amount)), new Decimal(0));
-
-  const creditInLanes = pays
-    .filter((p) => isCreditMethod(p.paymentMethodId))
-    .reduce((a, p) => a.plus(D(p.amount)), new Decimal(0));
-
-  // The remaining due amount to be allocated
-  const remainingDue = Decimal.max(D(totalStr).minus(paidMoney).minus(creditInLanes), 0);
-
-  // Total credit amount going to customer ledger
-  const totalCredit = creditInLanes.plus(remainingDue);
+  const paidMoney = laneCredit ? new Decimal(0) : D(lane.amount);
+  // what is not paid now: on a bill it goes on the customer's account
+  const totalCredit = laneCredit ? D(lane.amount) : Decimal.max(D(totalStr).minus(paidMoney), 0);
   const advance = allowAdvance ? Decimal.max(paidMoney.minus(D(totalStr)), 0) : new Decimal(0);
   // A bill must be covered (money or credit); a dues collection only needs some money.
   const blocked = busy || (allowPartial ? paidMoney.plus(walletUse).lte(0.005) : totalCredit.gt(0.005) && !(customer && !customer.isDefault && canCredit));
 
-  const cash = pays.find((p) => p.paymentMethodId === cashId);
-  const change =
-    cash && D(cash.tendered).gt(D(cash.amount))
-      ? D(cash.tendered).minus(D(cash.amount))
-      : new Decimal(0);
-
-  const set = (k: string, p: Partial<PaymentLineItem>) =>
-    setPays((ps) => ps.map((x) => (x.key === k ? { ...x, ...p } : x)));
+  const isCash = lane.paymentMethodId === cashId;
+  const change = isCash && D(lane.tendered).gt(D(lane.amount)) ? D(lane.tendered).minus(D(lane.amount)) : new Decimal(0);
 
   const ref = useRef<HTMLInputElement>(null);
 
-  // Load the wallet once per customer; use it by default (min of wallet and bill), cash lane takes the rest.
+  // Load the wallet once per customer; use it by default (min of wallet and bill), the payment takes the rest.
   const custId = walletOn ? Number(customer!.id) : null;
   useEffect(() => {
     if (!custId) return;
@@ -217,107 +197,73 @@ export function CollectPaymentModal({
         const use = Decimal.min(avail, D(billStr));
         setWalletAmt(use.toFixed(2)); setUseWallet(true);
         const rest = D(billStr).minus(use).toFixed(2);
-        setPays((ps) => (ps.length === 1 ? [{ ...ps[0]!, amount: rest }] : ps));
+        setLane((x) => ({ ...x, amount: rest }));
       }
     }).catch(() => {});
     return () => { live = false; };
   }, [custId, billStr, walletSide, walletCap]);
-  /** Wallet ticked / amount changed: a single lane follows what is left to pay. */
+  /** Wallet ticked / amount changed: the payment follows what is left to pay. */
   const setWallet = (on: boolean, amt: string) => {
     setUseWallet(on); setWalletAmt(amt);
     const use = on && walletAvail ? Decimal.max(Decimal.min(D(amt), walletAvail, D(billStr)), 0) : new Decimal(0);
-    setPays((ps) => (ps.length === 1 && !isCreditMethod(ps[0]!.paymentMethodId) ? [{ ...ps[0]!, amount: D(billStr).minus(use).toFixed(2) }] : ps));
+    setLane((x) => (isCreditMethod(x.paymentMethodId) ? x : { ...x, amount: D(billStr).minus(use).toFixed(2) }));
+  };
+
+  // ---- several ways at once ----
+  const moneyMethods = visibleMethods.filter((m) => !isCreditMethod(m.id));
+  const canMulti = !single && moneyMethods.length > 1 && (!!openAmount || allowAdvance || D(totalStr).gt(0.005));
+  // cash typed for less than the amount counts as what was really handed over
+  const typed = isCash && D(lane.tendered).gt(0) && D(lane.tendered).lt(D(lane.amount)) ? D(lane.tendered) : paidMoney;
+  const left = canMulti && !openAmount && typed.gt(0) ? Decimal.max(D(totalStr).minus(typed), 0) : new Decimal(0);
+  /** Open Multi-pay with what is already typed here; `restWith` = this method takes what is left. */
+  const openMulti = (restWith?: number) => {
+    const line = (id: number, accountId: number | null, amount: Decimal, referenceNo = ""): SplitLine => ({ paymentMethodId: id, accountId, amount: amount.toFixed(2), tendered: "", referenceNo });
+    const kept = !laneCredit && typed.gt(0) && (openAmount || typed.lt(D(totalStr))) ? [line(lane.paymentMethodId, lane.accountId, typed, lane.referenceNo)] : [];
+    setMulti(restWith != null ? [...kept, line(restWith, getAccId(restWith), left)] : kept);
   };
 
   const one = (methodId: number) => {
-    if (isCreditMethod(methodId)) {
-      if (!customer || customer.isDefault) {
-        if (onRequestCustomer) {
-          onRequestCustomer();
-          return;
-        }
-      }
-      setPays([
-        {
-          key: "1",
-          paymentMethodId: methodId,
-          accountId: null,
-          amount: totalStr,
-          tendered: "",
-          referenceNo: "",
-        },
-      ]);
-    } else {
-      setPays([
-        {
-          key: "1",
-          paymentMethodId: methodId,
-          accountId: getAccId(methodId),
-          amount: openAmount ? pays[0]?.amount ?? totalStr : totalStr, // no fixed amount: keep what was typed
-          tendered: "",
-          referenceNo: "",
-        },
-      ]);
-    }
+    const credit = isCreditMethod(methodId);
+    if (credit && (!customer || customer.isDefault) && onRequestCustomer) { onRequestCustomer(); return; }
+    // "Cash 100", then UPI: the second way takes the balance of the bill
+    if (!credit && !allowPartial && left.gt(0.005) && methodId !== lane.paymentMethodId) { openMulti(methodId); return; }
+    // no fixed amount: keep what was typed
+    setLane({ key: "1", paymentMethodId: methodId, accountId: credit ? null : getAccId(methodId), amount: !credit && openAmount ? lane.amount : totalStr, tendered: "", referenceNo: "" });
   };
 
-  // Add a new payment lane with remaining amount prefilled and next method selected automatically
-  const addLane = () => {
-    const usedMethodIds = new Set(pays.map((p) => p.paymentMethodId));
-    const nonCredit = visibleMethods.filter((m) => m.kind !== "credit");
-    let nextMethod = nonCredit.find((m) => !usedMethodIds.has(m.id));
-    if (!nextMethod) {
-      const lastMid = pays[pays.length - 1]?.paymentMethodId;
-      nextMethod = nonCredit.find((m) => m.id !== lastMid) ?? nonCredit[0] ?? methods[0];
-    }
-    const nextMid = nextMethod?.id ?? cashId;
-    const rem = remainingDue.gt(0) ? remainingDue.toFixed(2) : "0.00";
-
-    setPays((ps) => [
-      ...ps,
-      {
-        key: String(Date.now()),
-        paymentMethodId: nextMid,
-        accountId: getAccId(nextMid),
-        amount: rem,
-        tendered: "",
-        referenceNo: "",
-      },
-    ]);
+  const submit = (payments: PaymentLineItem[], complete: boolean) => {
+    const meta = { paidAt: dated && paidAtLocal ? new Date(paidAtLocal).toISOString() : new Date().toISOString(), note: withNote && note.trim() ? note.trim() : null, wallet: walletUse.toNumber() };
+    if (complete && onConfirmComplete) onConfirmComplete(payments, meta);
+    else onConfirm(payments, meta);
   };
+  const submitMulti = (complete: boolean) => (lines: SplitLine[]) => submit(lines.map((l, i) => ({ ...l, key: String(i + 1) })), complete);
 
   const handleConfirm = (complete = false) => {
     if (busy) return;
-    // on a sheet that takes part of the amount (dues, wallet withdraw) what is left is not credit — only a credit lane is
-    if ((allowPartial ? creditInLanes : totalCredit).gt(0.005) && (!customer || customer.isDefault)) {
+    // on a sheet that takes part of the amount (dues, wallet withdraw) what is left is not credit — only the credit method is
+    if ((allowPartial ? laneCredit && totalCredit.gt(0.005) : totalCredit.gt(0.005)) && (!customer || customer.isDefault)) {
       if (onRequestCustomer) onRequestCustomer({ complete });
       return;
     }
     // Only actual monetary payments are submitted
-    let monetaryPays = pays.filter(
-      (p) => !isCreditMethod(p.paymentMethodId) && D(p.amount).gt(0)
-    );
+    let pay = laneCredit || D(lane.amount).lte(0) ? null : lane;
     // The server caps what it records at the bill total, so an over-entry would silently disappear from the books.
     const over = paidMoney.minus(D(totalStr));
-    if (over.gt(0.005) && !allowAdvance) {
-      const cashLane = monetaryPays.find((p) => p.paymentMethodId === cashId);
+    if (over.gt(0.005) && !allowAdvance && !openAmount) {
       // Cash typed as "amount" instead of "tendered": keep the bill amount, show the rest as change.
-      if (cashLane && !paying && D(cashLane.amount).gt(over)) {
-        const kept = D(cashLane.amount).minus(over);
-        const tendered = Decimal.max(D(cashLane.tendered), D(cashLane.amount));
-        monetaryPays = monetaryPays.map((p) => (p === cashLane ? { ...p, amount: kept.toFixed(2), tendered: tendered.toFixed(2) } : p));
-        set(cashLane.key, { amount: kept.toFixed(2), tendered: tendered.toFixed(2) });
+      if (pay && isCash && !paying && D(pay.amount).gt(over)) {
+        const kept = D(pay.amount).minus(over);
+        const tendered = Decimal.max(D(pay.tendered), D(pay.amount));
+        pay = { ...pay, amount: kept.toFixed(2), tendered: tendered.toFixed(2) };
+        setLane(pay);
         toast(`Change to give back: ${tendered.minus(kept).toFixed(2)}`, "info");
       } else {
-        toast(`The payments add up to ${over.toFixed(2)} more than ${paying ? "what is due" : "the bill"} — fix the amounts first`, "error");
+        toast(`The amount is ${over.toFixed(2)} more than ${paying ? "what is due" : "the bill"}. Fix it first.`, "error");
         return;
       }
     }
-    const shortCash = monetaryPays.find((p) => p.paymentMethodId === cashId && D(p.tendered).gt(0) && D(p.tendered).lt(D(p.amount)));
-    if (shortCash) { toast(`Cash received (${D(shortCash.tendered).toFixed(2)}) is less than the cash amount (${D(shortCash.amount).toFixed(2)})`, "error"); return; }
-    const meta = { paidAt: dated && paidAtLocal ? new Date(paidAtLocal).toISOString() : new Date().toISOString(), note: withNote && note.trim() ? note.trim() : null, wallet: walletUse.toNumber() };
-    if (complete && onConfirmComplete) onConfirmComplete(monetaryPays, meta);
-    else onConfirm(monetaryPays, meta);
+    if (pay && isCash && D(pay.tendered).gt(0) && D(pay.tendered).lt(D(pay.amount))) { toast(`Cash received (${D(pay.tendered).toFixed(2)}) is less than the cash amount (${D(pay.amount).toFixed(2)})`, "error"); return; }
+    submit(pay ? [pay] : [], complete);
   };
 
   const handleConfirmRef = useRef(handleConfirm);
@@ -327,6 +273,7 @@ export function CollectPaymentModal({
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
+      if (document.querySelector("[data-modal-top]")) return; // Multi-pay is open over it
       if (e.key === "Escape") {
         e.stopImmediatePropagation();
         onClose();
@@ -344,10 +291,6 @@ export function CollectPaymentModal({
   }, [onClose]);
 
   const quick = [100, 200, 500, 1000, 2000].filter((v) => v >= Number(totalStr) || v === 2000);
-  // One way of paying (the usual case): method tiles + one amount + cash given / reference. Split: one row per method.
-  const lane = pays.length === 1 ? pays[0]! : null;
-  const laneMethod = lane ? methods.find((x) => x.id === lane.paymentMethodId) : undefined;
-  const laneCredit = lane ? isCreditMethod(lane.paymentMethodId) : false;
   const named = !!customer && !customer.isDefault;
   const due = D(customer?.due ?? 0);
   const [editDate, setEditDate] = useState(false);
@@ -361,10 +304,6 @@ export function CollectPaymentModal({
     const today = todayStr === d.toDateString();
     return `${today ? "Today" : d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: displayTimeZone() })}, ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", timeZone: displayTimeZone() })}`;
   })();
-  const markRestCredit = () => {
-    if (!creditMethod) return;
-    setPays((ps) => [...ps, { key: String(Date.now()), paymentMethodId: creditMethod.id, accountId: null, amount: remainingDue.toFixed(2), tendered: "", referenceNo: "" }]);
-  };
   const ctl = "h-[38px] w-full rounded-lg border border-line bg-white px-2.5 text-[15px] !outline-none focus:border-accent focus:ring-2 focus:ring-accent/20";
 
   // what the summary line says on the right
@@ -439,10 +378,8 @@ export function CollectPaymentModal({
             </div>
           )}
 
-          {lane ? (
-            <>
               <div className="mb-1.5 text-[13px] font-medium text-ink-soft">{paying ? "How was it paid?" : "How is it paid?"}</div>
-              <div className={`mb-3 grid gap-1.5 ${visibleMethods.length <= 3 ? "grid-cols-3" : "grid-cols-4"} max-sm:grid-cols-3 max-sm:gap-2`}>
+              <div className={`mb-3 grid gap-1.5 ${visibleMethods.length + (canMulti ? 1 : 0) <= 3 ? "grid-cols-3" : "grid-cols-4"} max-sm:grid-cols-3 max-sm:gap-2`}>
                 {visibleMethods.map((m) => {
                   const on = lane.paymentMethodId === m.id;
                   return (
@@ -453,6 +390,12 @@ export function CollectPaymentModal({
                     </button>
                   );
                 })}
+                {canMulti && (
+                  <button type="button" onClick={() => openMulti()} className="flex h-[54px] flex-col items-center justify-center gap-0.5 rounded-lg border border-dashed border-accent bg-white px-1 text-[14px] font-semibold leading-tight text-accent transition hover:bg-brand-soft max-sm:h-16">
+                    <span aria-hidden className="text-[18px] leading-none">➗</span>
+                    <span className="max-w-full truncate">Multi-pay</span>
+                  </button>
+                )}
               </div>
 
               {!laneCredit && (
@@ -462,7 +405,7 @@ export function CollectPaymentModal({
                       {openAmount ?? (paying ? "Amount paid" : "Amount")}
                       <span className="mt-1 flex h-[46px] items-center gap-1.5 rounded-lg border-2 border-accent bg-white px-2.5 shadow-[0_0_0_3px_rgba(26,95,224,.12)]">
                         <span className="text-[16px] font-medium text-ink-soft">{sym}</span>
-                        <input value={lane.amount} onChange={(e) => set(lane.key, { amount: e.target.value.replace(/[^0-9.]/g, "") })} inputMode="decimal" aria-label="Amount"
+                        <input value={lane.amount} onChange={(e) => set({ amount: e.target.value.replace(/[^0-9.]/g, "") })} inputMode="decimal" aria-label="Amount"
                           autoFocus={!!openAmount || laneMethod?.kind !== "cash" || paying} onFocus={(e) => e.target.select()}
                           className="min-w-0 flex-1 bg-transparent text-[22px] font-bold tabular-nums text-ink !outline-none" />
                       </span>
@@ -472,14 +415,14 @@ export function CollectPaymentModal({
                         Cash given <span className="font-normal">(optional)</span>
                         <span className="mt-1 flex h-[46px] items-center gap-1.5 rounded-lg border border-line bg-white px-2.5 focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20">
                           <span className="text-[16px] font-medium text-ink-soft">{sym}</span>
-                          <input ref={ref} value={lane.tendered} onChange={(e) => set(lane.key, { tendered: e.target.value.replace(/[^0-9.]/g, "") })} inputMode="decimal" placeholder="exact" aria-label="Cash given"
+                          <input ref={ref} value={lane.tendered} onChange={(e) => set({ tendered: e.target.value.replace(/[^0-9.]/g, "") })} inputMode="decimal" placeholder="exact" aria-label="Cash given"
                             autoFocus={!openAmount} onFocus={(e) => e.target.select()} className="min-w-0 flex-1 bg-transparent text-[22px] font-bold tabular-nums text-ink !outline-none placeholder:text-[16px] placeholder:font-normal placeholder:text-ink-soft/70" />
                         </span>
                       </label>
                     ) : (
                       <label className="block text-[13px] font-medium text-ink-soft">
                         {refLabel(laneMethod)} <span className="font-normal">(optional)</span>
-                        <input value={lane.referenceNo} onChange={(e) => set(lane.key, { referenceNo: e.target.value })} placeholder={laneMethod?.kind === "upi" ? "e.g. 4302 1188 7710" : "Ref"}
+                        <input value={lane.referenceNo} onChange={(e) => set({ referenceNo: e.target.value })} placeholder={laneMethod?.kind === "upi" ? "e.g. 4302 1188 7710" : "Ref"}
                           className={`${ctl} mt-1 !h-[46px]`} />
                       </label>
                     )}
@@ -487,67 +430,23 @@ export function CollectPaymentModal({
                   {laneMethod?.kind === "cash" && !paying && !openAmount && (
                     <div className="mb-2 flex flex-wrap gap-1.5">
                       {quick.map((v) => (
-                        <button key={v} type="button" onClick={() => set(lane.key, { tendered: String(v) })} className="h-[30px] rounded-full border border-line bg-white px-3 text-[13px] font-semibold tabular-nums hover:border-accent/60">{sym}{v}</button>
+                        <button key={v} type="button" onClick={() => set({ tendered: String(v) })} className="h-[30px] rounded-full border border-line bg-white px-3 text-[13px] font-semibold tabular-nums hover:border-accent/60">{sym}{v}</button>
                       ))}
-                      <button type="button" onClick={() => set(lane.key, { tendered: lane.amount })} className="h-[30px] rounded-full border border-line bg-white px-3 text-[13px] font-semibold hover:border-accent/60">Exact</button>
+                      <button type="button" onClick={() => set({ tendered: lane.amount })} className="h-[30px] rounded-full border border-line bg-white px-3 text-[13px] font-semibold hover:border-accent/60">Exact</button>
                     </div>
                   )}
+                  {left.gt(0.005) && <PayTheRest left={left} sym={sym} methods={moneyMethods.filter((m) => m.id !== lane.paymentMethodId)} onPick={openMulti} />}
                 </>
               )}
-            </>
-          ) : (
-            <>
-              <div className="mb-1.5 text-[13px] font-medium text-ink-soft">{paying ? "Paid with" : "Paid with"}</div>
-              <div className="mb-2 rounded-lg border border-line">
-                {pays.map((p, laneIdx) => {
-                  const isLaneCredit = isCreditMethod(p.paymentMethodId);
-                  const m = methods.find((x) => x.id === p.paymentMethodId);
-                  const list = accountsFor(m);
-                  return (
-                    <div key={p.key} className={`grid grid-cols-[1.15fr_1fr_1fr_1fr_28px] items-center gap-2 border-b border-line-soft px-2.5 py-2 last:border-b-0 max-sm:grid-cols-2 ${isLaneCredit ? "bg-brand-soft/60" : ""}`}>
-                      <select value={p.paymentMethodId} aria-label="Method"
-                        onChange={(e) => { const mid = Number(e.target.value); set(p.key, { paymentMethodId: mid, accountId: isCreditMethod(mid) ? null : getAccId(mid) }); }}
-                        className={`${ctl} !h-[34px] font-semibold`}>
-                        {visibleMethods.map((x) => <option key={x.id} value={x.id}>{methodIcon(x)} {x.name}</option>)}
-                      </select>
-                      {isLaneCredit ? (
-                        <span className="truncate text-[13px] font-medium text-accent-2">{named ? `${customer!.name}'s account` : "Customer account"}</span>
-                      ) : list.length > 1 ? (
-                        <select value={p.accountId ?? ""} aria-label="Account" onChange={(e) => set(p.key, { accountId: e.target.value ? Number(e.target.value) : null })} className={`${ctl} !h-[34px] text-[13px]`}>
-                          {list.map((acc) => <option key={acc.id} value={acc.id}>{acc.name}</option>)}
-                        </select>
-                      ) : (
-                        <span className="truncate text-[13px] text-ink-soft">{accountName(p.accountId, m)}</span>
-                      )}
-                      <span className="flex h-[34px] items-center gap-1 rounded-lg border border-line bg-white px-2 focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20">
-                        <span className="text-[13px] text-ink-soft">{sym}</span>
-                        <input value={p.amount} onChange={(e) => set(p.key, { amount: e.target.value.replace(/[^0-9.]/g, "") })} inputMode="decimal" aria-label="Amount"
-                          autoFocus={!!openAmount && laneIdx === 0} onFocus={(e) => e.target.select()} className="min-w-0 flex-1 bg-transparent text-right text-[15px] font-semibold tabular-nums !outline-none" />
-                      </span>
-                      {isLaneCredit ? (
-                        <input value={p.referenceNo} onChange={(e) => set(p.key, { referenceNo: e.target.value })} placeholder="Note" aria-label="Credit note" className={`${ctl} !h-[34px] text-[13px]`} />
-                      ) : m?.kind === "cash" && !paying ? (
-                        <input value={p.tendered} onChange={(e) => set(p.key, { tendered: e.target.value.replace(/[^0-9.]/g, "") })} inputMode="decimal" placeholder="Given" aria-label="Cash given" onFocus={(e) => e.target.select()} className={`${ctl} !h-[34px] text-right tabular-nums text-[13px]`} />
-                      ) : (
-                        <input value={p.referenceNo} onChange={(e) => set(p.key, { referenceNo: e.target.value })} placeholder={m?.kind === "upi" ? "UTR" : "Ref"} aria-label={refLabel(m)} className={`${ctl} !h-[34px] text-[13px]`} />
-                      )}
-                      <button type="button" title="Remove" aria-label="Remove this method" onClick={() => setPays((ps) => ps.filter((x) => x.key !== p.key))}
-                        className="grid h-7 w-7 place-items-center rounded-md text-ink-soft hover:bg-stop-soft hover:text-stop">✕</button>
-                    </div>
-                  );
-                })}
-              </div>
-            </>
-          )}
 
-          {/* where the money goes, when, and splitting */}
+          {/* where the money goes, and when */}
           <div className="mb-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[13px] text-ink-soft">
             <span className="flex min-w-0 flex-wrap items-center gap-x-1.5">
-              {lane && !laneCredit && (() => {
+              {!laneCredit && (() => {
                 const list = accountsFor(laneMethod);
                 return list.length > 1 ? (
                   <label className="flex items-center gap-1.5">Into
-                    <select value={lane.accountId ?? ""} aria-label="Account" onChange={(e) => set(lane.key, { accountId: e.target.value ? Number(e.target.value) : null })}
+                    <select value={lane.accountId ?? ""} aria-label="Account" onChange={(e) => set({ accountId: e.target.value ? Number(e.target.value) : null })}
                       className="h-7 rounded-md border border-line bg-white px-1.5 text-[13px] font-semibold text-ink !outline-none focus:border-accent">
                       {list.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                     </select>
@@ -555,24 +454,14 @@ export function CollectPaymentModal({
                 ) : <span>Into <b className="font-semibold text-ink">{accountName(lane.accountId, laneMethod)}</b></span>;
               })()}
               {dated && (editDate ? (
-                <label className="flex items-center gap-1.5">{lane && !laneCredit ? "·" : ""} {paying ? "Paid on" : "Received on"}
+                <label className="flex items-center gap-1.5">{!laneCredit ? "·" : ""} {paying ? "Paid on" : "Received on"}
                   <input type="datetime-local" value={paidAtLocal} onChange={(e) => setPaidAtLocal(e.target.value)} className="h-7 rounded-md border border-line px-1.5 text-[13px] text-ink !outline-none focus:border-accent" />
                 </label>
               ) : (
-                <span>{lane && !laneCredit ? "· " : ""}{whenLabel} <button type="button" onClick={() => setEditDate(true)} className="font-semibold text-accent hover:underline">Change</button></span>
+                <span>{!laneCredit ? "· " : ""}{whenLabel} <button type="button" onClick={() => setEditDate(true)} className="font-semibold text-accent hover:underline">Change</button></span>
               ))}
             </span>
-            {!single && !laneCredit && (
-              <button type="button" onClick={addLane} className="font-semibold text-accent hover:underline">{lane ? "+ Split between methods" : "+ Add another method"}</button>
-            )}
           </div>
-
-          {/* something left on a bill: keep it on the customer's account */}
-          {remainingDue.gt(0.005) && canCredit && creditMethod && !allowPartial && !laneCredit && named && (
-            <button type="button" onClick={markRestCredit} className="mb-2.5 text-[13px] font-semibold text-accent hover:underline">
-              Keep the rest {fmt(remainingDue, sym)} on credit
-            </button>
-          )}
 
           {!allowPartial && totalCredit.gt(0.005) && named && (
             <div className="mb-2.5 rounded-lg bg-brand-soft px-3 py-2 text-[13.5px] text-accent-2">
@@ -625,12 +514,11 @@ export function CollectPaymentModal({
           </div>
         </div>
       </div>
+      {multi && (
+        <MultiPay total={totalStr} sym={sym} methods={moneyMethods} accounts={accounts} paying={paying} start={multi} open={!!openAmount} allowAdvance={allowAdvance}
+          rest={allowPartial ? "due" : named && canCredit ? "credit" : "none"} restName={customer?.name} busy={busy} error={error}
+          onClose={() => setMulti(null)} onConfirm={submitMulti(false)} onComplete={onConfirmComplete ? submitMulti(true) : undefined} completeLabel={completeLabel} />
+      )}
     </div>
   );
-}
-
-/** A picture for each method tile on phones. */
-function methodIcon(m: PaymentMethodOption) {
-  const k = `${m.kind} ${m.name}`.toLowerCase();
-  return k.includes("cash") ? "💵" : k.includes("upi") || k.includes("gpay") || k.includes("phonepe") ? "📱" : k.includes("card") ? "💳" : k.includes("credit") ? "📒" : k.includes("cheque") ? "🧾" : "🏦";
 }

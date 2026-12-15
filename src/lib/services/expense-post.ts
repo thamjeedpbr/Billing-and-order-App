@@ -9,6 +9,7 @@ import { can, type Session } from "@/lib/auth/session";
 import { nextNumber } from "./numbering";
 import { refreshPaid } from "./documents";
 import { paymentMethodsFor } from "./sale-post";
+import { payLinesOf, type SplitPay } from "@/lib/payments/split";
 import { openRegisterFor } from "./register";
 import type { Tx } from "./stock";
 import { atLocalDate } from "@/lib/dates";
@@ -21,6 +22,8 @@ export type ExpenseInput = {
   expenseCategoryId: number; locationId: number; docDate: string; amount: Decimal.Value; taxAmount: Decimal.Value;
   contactId: number | null; expenseForUserId: number | null; referenceNo: string | null; notes: string | null;
   payNow: boolean; paymentMethodId: number | null; accountId: number | null; paymentRef: string | null;
+  /** Multi-pay: paid with several methods, adding up to the total (then paymentMethodId / accountId / paymentRef are not used). */
+  split?: SplitPay[] | null;
   meta?: Record<string, unknown>;
 };
 
@@ -56,33 +59,36 @@ export function expenseTaxBreakup(business: Parameters<typeof taxSystemOf>[0], a
   return [{ component: code, rate: a.gt(0) ? t.div(a).mul(100).toDecimalPlaces(2).toNumber() : 0, amount: t.toFixed(4) }];
 }
 
-/** Create an expense document (+ pay it on the spot when payNow). Returns the payment id when paid. */
+/** Create an expense document (+ pay it on the spot when payNow). Returns the payment ids when paid (several with a split). */
 export async function createExpenseTx(tx: Tx, session: Session, input: ExpenseInput, opts: { authorisedBy?: "investments.settle" } = {}) {
   const bid = session.business!.id;
-  if (input.payNow && !input.paymentMethodId) throw new AppError("Pick how it was paid", "paymentMethodId");
+  if (input.payNow && !input.paymentMethodId && !input.split?.length) throw new AppError("Pick how it was paid", "paymentMethodId");
   // settling an investment deal books its profit share itself: the settle permission is the authority there
   if (input.payNow && !opts.authorisedBy && !can(session, "expense.pay")) throw new AppError("You need permission: expense.pay");
   await assertOwned(tx, session, input);
-  const [method] = input.payNow ? await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId!, accountId: input.accountId, amount: 1, referenceNo: null, tendered: null }]) : [];
-  if (method?.kind === "credit") throw new AppError("Pick how it was paid", "paymentMethodId");
+  const total = new Decimal(input.amount).plus(input.taxAmount).toDecimalPlaces(2);
+  const pays = input.payNow ? payLinesOf(input.split, total, { paymentMethodId: input.paymentMethodId!, accountId: input.accountId, referenceNo: input.paymentRef }) : [];
+  const methods = await paymentMethodsFor(tx, bid, pays.map((p) => ({ ...p, amount: 1, tendered: null })));
+  if (methods.some((m) => m.kind === "credit")) throw new AppError("Pick how it was paid", "paymentMethodId");
   // cash taken out of the drawer belongs to the cashier's open register (day-close variance)
   const reg = input.payNow ? await openRegisterFor(tx, session.user.id) : null;
   const at = docDateOf(input.docDate, new Date(), session.business!.timeZone);
   await assertOpenPeriod(tx, bid, at); // nothing new in a closed period (Lock books)
-  const total = new Decimal(input.amount).plus(input.taxAmount).toDecimalPlaces(2);
   const docNo = await nextNumber(tx as never, { businessId: bid, locationId: input.locationId, docType: "expense", fyStartMonth: session.business!.fyStartMonth ?? 4 });
   const [d] = await tx.insert(s.documents).values({ publicId: ulid(), businessId: bid, type: "expense", status: "final", docNo, locationId: input.locationId, contactId: input.contactId, expenseCategoryId: input.expenseCategoryId, expenseForUserId: input.expenseForUserId, docDate: at, referenceNo: input.referenceNo, notes: input.notes,
     subtotal: total.toString(), taxAmount: new Decimal(input.taxAmount).toDecimalPlaces(2).toString(), taxBreakup: expenseTaxBreakup(session.business, input.amount, input.taxAmount), grandTotal: total.toString(), createdBy: session.user.id, finalisedAt: at, meta: input.meta ?? {} }).returning({ id: s.documents.id });
-  let paymentId: number | null = null;
+  const paymentIds: number[] = [];
   if (input.payNow) {
-    await assertAccountsMine(tx, session, [input.accountId]);
-    const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: input.locationId, contactId: input.contactId, direction: "out", paymentMethodId: input.paymentMethodId!, accountId: input.accountId ?? method?.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null, amount: total.toString(), paidAt: at, referenceNo: input.paymentRef, createdBy: session.user.id }).returning({ id: s.payments.id });
-    await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: d!.id, amount: total.toString() });
+    await assertAccountsMine(tx, session, pays.map((p) => p.accountId));
+    for (const l of pays) {
+      const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: input.locationId, contactId: input.contactId, direction: "out", paymentMethodId: l.paymentMethodId, accountId: l.accountId ?? methods.find((m) => m.id === l.paymentMethodId)?.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null, amount: String(l.amount), paidAt: at, referenceNo: l.referenceNo, createdBy: session.user.id }).returning({ id: s.payments.id });
+      await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: d!.id, amount: String(l.amount) });
+      paymentIds.push(p!.id);
+    }
     await refreshPaid(tx, d!.id);
-    paymentId = p!.id;
   }
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "expense", entityId: d!.id, action: "created", changes: { docNo, total: total.toString(), paid: input.payNow } });
-  return { id: d!.id, docNo, paymentId };
+  return { id: d!.id, docNo, paymentId: paymentIds[0] ?? null, paymentIds };
 }
 
 /** A month marked paid on an expense must not be paid already — by a payroll run or another salary expense. */

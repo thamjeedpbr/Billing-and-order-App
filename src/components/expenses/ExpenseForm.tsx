@@ -1,4 +1,5 @@
 "use client";
+import { MultiPayField, splitProblem, type SplitLine } from "@/components/payments/MultiPay";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { expenseFormAction, expenseUpdateFormAction } from "@/lib/services/expenses";
@@ -26,7 +27,7 @@ export type ExpenseInitial = { id: number; docNo: string | null; expenseCategory
 
 /** Dock snapshot: controlled state plus the plain inputs read from the form by name (see formFields.ts). */
 const PLAIN_FIELDS = ["locationId", "docDate", "referenceNo", "notes", "paymentRef"] as const;
-export type ExpenseDockState = { amount: string; tax: string; payNow: boolean; categoryId: string; methodId: string; accountId: string; contact: LookupOption | null; forUser: LookupOption | null; fields: Record<string, string> };
+export type ExpenseDockState = { amount: string; tax: string; payNow: boolean; categoryId: string; methodId: string; accountId: string; split?: SplitLine[] | null; contact: LookupOption | null; forUser: LookupOption | null; fields: Record<string, string> };
 
 /** A kind of expense; `favourite` ones are the buttons, the rest sit under More kinds. */
 type Kind = Opt & { favourite?: boolean };
@@ -110,6 +111,7 @@ function ExpenseFormInner({ initial, categories, locations, methods, accounts, d
   const payMethods = methods.filter((m) => m.kind !== "credit");
   const [methodId, setMethodId] = useState(() => (payMethods[0] ? String(payMethods[0].id) : ""));
   const [accountId, setAccountId] = useState(() => (payMethods[0]?.defaultAccountId ? String(payMethods[0].defaultAccountId) : ""));
+  const [split, setSplit] = useState<SplitLine[] | null>(null); // Multi-pay
   const pickMethod = (m: Method) => { setMethodId(String(m.id)); setAccountId(m.defaultAccountId ? String(m.defaultAccountId) : ""); };
   const topMethods = payMethods.slice(0, 3), restMethods = payMethods.slice(3);
   const methodName = payMethods.find((m) => String(m.id) === methodId)?.name ?? null;
@@ -148,13 +150,13 @@ function ExpenseFormInner({ initial, categories, locations, methods, accounts, d
   const min = useMinimisable<ExpenseDockState>({
     title: "Expense", icon: "expense", off: !!win,
     subtitle: () => `${kindName ?? "Nothing picked yet"}, ${fmt(total, sym)}`,
-    getState: () => ({ amount, tax, payNow, categoryId, methodId, accountId, contact, forUser, fields: readFields(form.current, PLAIN_FIELDS) }),
+    getState: () => ({ amount, tax, payNow, categoryId, methodId, accountId, split, contact, forUser, fields: readFields(form.current, PLAIN_FIELDS) }),
     applyState: (s) => {
-      setAmount(s.amount); setTax(s.tax); setPayNow(s.payNow); setCategoryId(s.categoryId ?? ""); setMethodId(s.methodId ?? methodId); setAccountId(s.accountId ?? accountId); setContact(s.contact); setForUser(s.forUser);
+      setAmount(s.amount); setTax(s.tax); setPayNow(s.payNow); setCategoryId(s.categoryId ?? ""); setMethodId(s.methodId ?? methodId); setAccountId(s.accountId ?? accountId); setSplit(s.split ?? null); setContact(s.contact); setForUser(s.forUser);
       writeFields(form.current, s.fields); pendingFields.current = s.fields;
     },
   });
-  const canSave = !pending && total > 0 && !!categoryId;
+  const canSave = !pending && total > 0 && !!categoryId && !(payNow && splitProblem(split, total, sym));
   const dirty = !!(amount || tax || categoryId || contact || forUser);
   const winState = win?.onState;
   const winLine = `${kindName ?? "Nothing picked yet"}, ${fmt(total, sym)}`;
@@ -168,6 +170,7 @@ function ExpenseFormInner({ initial, categories, locations, methods, accounts, d
       {!editing && payNow && <input type="hidden" name="payNow" value="on" />}
       {!editing && payNow && <input type="hidden" name="paymentMethodId" value={methodId} />}
       {!editing && payNow && <input type="hidden" name="accountId" value={accountId} />}
+      {!editing && payNow && split && <input type="hidden" name="paySplit" value={JSON.stringify(split)} />}
       {!editing && salaryMonth && <input type="hidden" name="salaryMonth" value={salaryMonth} />}
       <Shell backHref={back} title={editing ? `Edit expense${initial.docNo ? ` ${initial.docNo}` : ""}` : "Add expense"} subtitle={editing ? undefined : "Salaries, travel, rent, food and more"} hints={[["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
         onMinimise={min.minimise} restored={min.restored}
@@ -175,7 +178,7 @@ function ExpenseFormInner({ initial, categories, locations, methods, accounts, d
           <SideSection title="Expense summary">
             <div className="flex items-center justify-between text-[14px]"><span className="text-ink-soft">For</span><span className="truncate pl-3 font-semibold">{kindName ?? "Not picked yet"}</span></div>
             {Number(tax || 0) > 0 && <div className="flex items-center justify-between text-[14px]"><span className="text-ink-soft">Tax on it</span><span className="font-semibold tabular-nums">{fmt(Number(tax), sym)}</span></div>}
-            {!editing && payNow && methodName && <div className="flex items-center justify-between text-[14px]"><span className="text-ink-soft">Paid by</span><span className="font-semibold">{methodName}</span></div>}
+            {!editing && payNow && methodName && <div className="flex items-center justify-between text-[14px]"><span className="text-ink-soft">Paid by</span><span className="font-semibold">{split ? "Multi-pay" : methodName}</span></div>}
             <div className="mt-1 rounded-[10px] border border-accent/25 bg-brand-soft px-4 py-3">
               <div className="text-[13px] text-ink-soft">{editing ? "Expense total" : payNow ? "Paid now" : "Not paid yet"}</div>
               <div className="text-[28px] font-semibold leading-tight tracking-tight tabular-nums text-brand">{fmt(total, sym)}</div>
@@ -198,7 +201,7 @@ function ExpenseFormInner({ initial, categories, locations, methods, accounts, d
                 <AsyncSelect source="users" name="expenseForUserId" value={forUser} onChange={setForUser} placeholder="Nobody" searchPlaceholder="Staff name" aria-label="Staff member it was for" />
               </Field>
             )}
-            {!editing && payNow && accounts.length > 0 && (
+            {!editing && payNow && !split && accounts.length > 0 && (
               <div className="grid grid-cols-2 gap-2">
                 <Field label="Paid from"><Select value={accountId} onChange={(e) => setAccountId(e.target.value)} aria-label="Account it was paid from"><option value="">Usual account</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>
                 <Field label="Payment reference"><Input name="paymentRef" placeholder="UTR or cheque no." /></Field>
@@ -291,7 +294,7 @@ function ExpenseFormInner({ initial, categories, locations, methods, accounts, d
           {!editing && payNow && payMethods.length > 0 && (
             <section>
               <h3 className={H}>How was it paid?</h3>
-              <div className={`grid gap-2 ${restMethods.length ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"}`} role="group" aria-label="How it was paid">
+              {!split && <div className={`mb-2 grid gap-2 ${restMethods.length ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"}`} role="group" aria-label="How it was paid">
                 {topMethods.map((m) => <Choice key={m.id} on={methodId === String(m.id)} onClick={() => pickMethod(m)} className="!h-10"><span className="truncate">{m.name}</span></Choice>)}
                 {restMethods.length > 0 && (
                   <Select value={topMethods.some((m) => String(m.id) === methodId) ? "" : methodId} onChange={(e) => { const m = restMethods.find((x) => String(x.id) === e.target.value); if (m) pickMethod(m); }} aria-label="Another way it was paid"
@@ -300,7 +303,9 @@ function ExpenseFormInner({ initial, categories, locations, methods, accounts, d
                     {restMethods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
                   </Select>
                 )}
-              </div>
+              </div>}
+              <MultiPayField split={split} total={total.toFixed(2)} sym={sym} methods={payMethods} accounts={accounts} paying
+                onSplit={(l, sum) => { setSplit(l); if (l && total <= 0) setAmount(sum.replace(/\.00$/, "")); }} />
               {fe.paymentMethodId && <p className="mt-1 text-[13px] text-stop">{fe.paymentMethodId.join(", ")}</p>}
             </section>
           )}

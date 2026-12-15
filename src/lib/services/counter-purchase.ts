@@ -11,6 +11,7 @@ import type { ActionResult } from "@/lib/validation/common";
 import { localDate } from "@/lib/reports/range";
 import { quickPurchaseTx, supplierItemHistory } from "./purchase-post";
 import { balanceSql } from "./contact-insights";
+import { splitField } from "@/lib/payments/split";
 
 /**
  * Simple POS › More › Buy stock: one supplier, a few items (qty × price paid), Pay now or On credit — done.
@@ -98,13 +99,15 @@ const schema = z.object({
   /** null = on credit (unpaid: the supplier's balance goes up). */
   paymentMethodId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable()).default(null),
   accountId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable()).default(null),
+  /** Multi-pay: several methods adding up to the bill, in place of `paymentMethodId` */
+  split: splitField,
 });
 
 export const counterPurchase = action({
   schema, permission: "purchase.create",
   run: async (input, session) => {
     if (!can(session, "purchase.receive")) throw new AppError("You need permission: purchase.receive");
-    if (input.paymentMethodId != null && !(can(session, "purchase.add_payment") && can(session, "payment.pay_supplier"))) throw new AppError("You need permission: purchase.add_payment");
+    if ((input.paymentMethodId != null || input.split) && !(can(session, "purchase.add_payment") && can(session, "payment.pay_supplier"))) throw new AppError("You need permission: purchase.add_payment");
     const db = await getDb();
     const today = localDate(session.business!.timeZone ?? "Asia/Kolkata");
     const res = await db.transaction((tx) => quickPurchaseTx(tx, session, { ...input, docDate: today }));

@@ -1,4 +1,5 @@
 "use client";
+import { MultiPayField, splitProblem, type SplitLine } from "@/components/payments/MultiPay";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Decimal from "decimal.js";
@@ -99,6 +100,8 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, catego
     const rank = (m: PaymentMethodOption) => ({ cash: 0, upi: 1, card: 2 } as Record<string, number>)[m.kind] ?? 9;
     return [...visible].sort((a, b) => rank(a) - rank(b));
   }, [visible]);
+  const [split, setSplit] = useState<SplitLine[] | null>(null); // Multi-pay
+  const pickMethod = (id: number) => { setMethodId(id); setSplit(null); };
   const [methodId, setMethodId] = useState<number>(ordered[0]?.id ?? CREDIT);
   const credit = methodId === CREDIT;
   const method = visible.find((m) => m.id === methodId) ?? null;
@@ -194,22 +197,24 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, catego
     if (!supplier) return setView("supplier");
     if (!lines.length) return toast(t("Add at least one item"), "error");
     if (!credit && !method) return toast(t("Pick how"), "error");
+    const wrong = splitProblem(split, total, sym, { t });
+    if (wrong) return toast(wrong, "error");
     start(async () => {
       const r = await counterPurchase({
         contactId: supplier.id, locationId, referenceNo: billNo.trim() || null,
         lines: lines.map((l) => ({ variationId: l.variationId, quantity: l.qty, price: l.price || "0" })),
-        paymentMethodId: credit ? null : method!.id, accountId: credit ? null : accountFor(method!),
+        split: credit ? null : split, paymentMethodId: credit ? null : method!.id, accountId: credit ? null : accountFor(method!),
       });
       if (!r.ok) return toast(r.error.message, "error");
       if (bills.length) {
         const up = await uploadBills(r.data.id, bills);
         if (up.failed) toast(t("Purchase saved, but the bill did not upload: {why}. Add it on the purchase page.", { why: up.error ?? "" }), "error");
       }
-      setDone({ docNo: r.data.docNo, total: r.data.total, items: r.data.items, paid: credit ? null : t(method!.name), name: supplier.name });
+      setDone({ docNo: r.data.docNo, total: r.data.total, items: r.data.items, paid: credit ? null : split ? split.map((l) => t(ordered.find((m) => m.id === l.paymentMethodId)?.name ?? "")).join(" + ") : t(method!.name), name: supplier.name });
       router.refresh();
     });
   };
-  const again = () => { setDone(null); setSupplier(null); setLines([]); setBillNo(""); setBills([]); setView("supplier"); };
+  const again = () => { setSplit(null); setDone(null); setSupplier(null); setLines([]); setBillNo(""); setBills([]); setView("supplier"); };
   const big = "h-14 w-full rounded-[12px] text-[18px] font-bold active:scale-[.99] disabled:active:scale-100";
   const modal = newCode && <QuickProductModal code={newCode} onClose={() => setNewCode(null)} onCreated={fromNewProduct} />;
 
@@ -356,12 +361,13 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, catego
         {canAttachBill && <BillPicker value={bills} onChange={setBills} large />}
         <div>
           <div className="mb-1.5 text-[14px] font-semibold text-ink-soft">{t("How")}</div>
-          <MethodButtons methods={ordered} value={methodId} onChange={setMethodId} extra={
-            <button type="button" onClick={() => setMethodId(CREDIT)} aria-pressed={credit}
+          <MethodButtons methods={ordered} value={split ? null : methodId} onChange={pickMethod} extra={
+            <button type="button" onClick={() => pickMethod(CREDIT)} aria-pressed={credit}
               className={`h-12 truncate rounded-[10px] px-2 text-[16px] font-semibold ${credit ? "border-2 border-brand bg-brand-soft text-brand" : "border border-line bg-white text-ink"}`}>
               {t("On credit")}
             </button>
           } />
+          {!credit && total.gt(0) && <div className="mt-2"><MultiPayField simple split={split} onSplit={(l) => setSplit(l)} total={total.toFixed(2)} sym={sym} methods={ordered} accounts={accounts} paying /></div>}
           {credit && <p className="mt-1.5 px-1 text-[13px] text-ink-soft">{t("Not paid now — added to what you owe them")}</p>}
         </div>
       </PanelSheet>

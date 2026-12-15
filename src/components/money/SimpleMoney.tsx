@@ -1,11 +1,12 @@
 "use client";
+import { MultiPayField, splitProblem, type SplitLine } from "@/components/payments/MultiPay";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Decimal from "decimal.js";
 import { counterAddExpenseHead, counterBalance, counterCreditParties, counterPayment, counterTransfer, duesParties, moneyToday, openBillsOf, payFinder,
   type CounterCreditParty, type DuesParty, type MoneyToday, type OpenBill, type PayFinder, type PayScope } from "@/lib/services/counter-money";
-import { payExpense } from "@/lib/services/expenses";
+import { payExpense, payExpenseSplit } from "@/lib/services/expenses";
 import { quickAddCustomerAction } from "@/lib/services/sales";
 import { Alert, Button, Card, Choice, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
 import { PhoneBar } from "@/components/ui/PhoneBar";
@@ -128,6 +129,7 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
   const methodAccounts = method ? getAccountsForMethod(method, accounts) : [];
   const [accountId, setAccountId] = useState("");
   const account = accountId && methodAccounts.some((a) => String(a.id) === accountId) ? Number(accountId) : method?.defaultAccountId ?? methodAccounts[0]?.id ?? null;
+  const [split, setSplit] = useState<SplitLine[] | null>(null); // Multi-pay
   const [note, setNote] = useState("");
   const [referenceNo, setReferenceNo] = useState("");
   const [more, setMore] = useState(false);
@@ -178,7 +180,7 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
 
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ docNo: string; amount: string; line: string; contactId: number | null } | null>(null);
-  const clearMoney = () => { setText(""); setTouched(false); setNote(""); setReferenceNo(""); setError(null); setStaffMode("salary"); setPayee(null); setPayeeQ(""); setMore(false); };
+  const clearMoney = () => { setSplit(null); setText(""); setTouched(false); setNote(""); setReferenceNo(""); setError(null); setStaffMode("salary"); setPayee(null); setPayeeQ(""); setMore(false); };
   /** Back to the start of the chosen tile (the tiles stay, so the next payment is one tap). */
   const reset = () => { setDone(null); setParty(null); setHead(null); setQ(""); setFromId(""); setToId(""); setNewHead(null); clearMoney(); };
   const choose = (p: Purpose) => { setDone(null); setPurpose(purpose === p ? null : p); setParty(null); setHead(null); setQ(""); setNewHead(null); setAllHeads(false); clearMoney(); };
@@ -204,7 +206,7 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
           setDone({ docNo: r.data.docNo, amount: r.data.total, line: `Moved from ${name(fromId)} to ${name(toId)}`, contactId: null });
         } else if (!party && head) {
           if (!method) return setError("Pick how it was paid.");
-          const r = await counterPayment({ clientKey: moneyKey.current, direction: "out", partyKind: "expense", partyId: head.id, amount: amount.toFixed(2), paymentMethodId: method.id, accountId: account, locationId, note: note || null, referenceNo: referenceNo || null,
+          const r = await counterPayment({ clientKey: moneyKey.current, direction: "out", partyKind: "expense", partyId: head.id, amount: amount.toFixed(2), split, paymentMethodId: method.id, accountId: account, locationId, note: note || null, referenceNo: referenceNo || null,
             payeeKind: payee?.kind ?? null, payeeId: payee?.id ?? null });
           if (!r.ok) return setError(r.error.message);
           moneyKey.current = crypto.randomUUID();
@@ -212,14 +214,14 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
         } else if (party?.kind === "unpaid") {
           if (!method) return setError("Pick how it was paid.");
           if (owed && amount.gt(owed.plus(0.005))) return setError(`Only ${fmt(owed, sym)} is left to pay on this expense.`);
-          const r = await payExpense({ id: party.id, amount: amount.toFixed(2), paymentMethodId: method.id, accountId: account, referenceNo: referenceNo || null, paidAt: today ?? "" });
+          const r = split ? await payExpenseSplit({ id: party.id, lines: split, paidAt: today ?? "" }) : await payExpense({ id: party.id, amount: amount.toFixed(2), paymentMethodId: method.id, accountId: account, referenceNo: referenceNo || null, paidAt: today ?? "" });
           if (!r.ok) return setError(r.error.message);
           setDone({ docNo: party.docNo ?? `#${party.id}`, amount: amount.toFixed(2), line: `Paid ${party.name}`, contactId: null });
         } else {
           if (!party) return setError(receive ? "Pick who paid." : "Pick who you are paying.");
           if (!method) return setError("Pick how it was paid.");
           if (party.kind === "refund" && owed && amount.gt(owed.plus(0.005))) return setError(owed.gt(0.005) ? `Only ${fmt(owed, sym)} is held for them. You can't give back more.` : "No advance is held for them.");
-          const r = await counterPayment({ clientKey: moneyKey.current, direction, partyKind: party.kind === "staff" ? "staff" : "contact", partyId: party.id, staffMode: party.kind === "staff" ? staffMode : null, amount: amount.toFixed(2), paymentMethodId: method.id, accountId: account, locationId, note: note || null, referenceNo: referenceNo || null });
+          const r = await counterPayment({ clientKey: moneyKey.current, direction, partyKind: party.kind === "staff" ? "staff" : "contact", partyId: party.id, staffMode: party.kind === "staff" ? staffMode : null, amount: amount.toFixed(2), split, paymentMethodId: method.id, accountId: account, locationId, note: note || null, referenceNo: referenceNo || null });
           if (!r.ok) return setError(r.error.message);
           moneyKey.current = crypto.randomUUID();
           setDone({ docNo: r.data.docNo, amount: r.data.total, line: receive ? `Received from ${party.name}` : party.kind === "refund" ? `Given back to ${party.name}` : `Paid to ${party.name}`, contactId: party.kind === "staff" ? null : party.id });
@@ -370,7 +372,8 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
         <span className={ask}>{receive ? "How did they pay?" : "Paid from"}</span>
         {visible.length === 0 ? <p className="text-[13.5px] text-stop">No way of paying is set up. Add one under Settings, Payment methods.</p> : (
           // up to four ways as buttons; with more, three and "Another way…" in the fourth place, so it stays one row (as on Add expense)
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-label="How it was paid">
+          <div className="grid gap-2">
+          {!split && <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-label="How it was paid">
             {visible.slice(0, visible.length > 4 ? 3 : 4).map((m) => <Choice key={m.id} on={method?.id === m.id} onClick={() => { setMethodId(m.id); setAccountId(""); }} className="!h-10"><span className="truncate">{m.name}</span></Choice>)}
             {visible.length > 4 && (
               <Select value={visible.slice(0, 3).some((m) => m.id === method?.id) ? "" : String(method?.id ?? "")} onChange={(e) => { if (e.target.value) { setMethodId(Number(e.target.value)); setAccountId(""); } }} aria-label="Another way it was paid"
@@ -379,6 +382,9 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
                 {visible.slice(3).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
               </Select>
             )}
+          </div>}
+          <MultiPayField split={split} total={amount.toFixed(2)} sym={sym} methods={visible} accounts={accounts} paying={!receive}
+            onSplit={(l, sum) => { setSplit(l); if (l && amount.lte(0)) setAmount(sum.replace(/\.00$/, "")); }} />
           </div>
         )}
       </div>
@@ -394,12 +400,12 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
         <button type="button" onClick={() => setMore((v) => !v)} aria-expanded={more} className="flex w-full items-center justify-between gap-2 text-left text-[14px] font-semibold max-sm:min-h-11">
           <span>More options</span><Icon name="chevron" className={`h-4 w-4 shrink-0 text-ink-soft transition-transform ${more ? "rotate-180" : ""}`} />
         </button>
-        {!more && <p className="truncate text-[12.5px] text-ink-soft">Today{locationName ? `, ${locationName}` : ""}, {receive ? "into" : "from"} {methodAccounts.find((a) => a.id === account)?.name ?? accounts.find((a) => a.id === account)?.name ?? "the usual account"}{o.payeePicker ? (payee ? `, to ${payee.name}` : ", paid to") : ""}, reference number{party?.kind === "unpaid" ? "" : ", note"}</p>}
+        {!more && <p className="truncate text-[12.5px] text-ink-soft">Today{locationName ? `, ${locationName}` : ""}, {split ? "several ways of paying" : <>{receive ? "into" : "from"} {methodAccounts.find((a) => a.id === account)?.name ?? accounts.find((a) => a.id === account)?.name ?? "the usual account"}</>}{o.payeePicker ? (payee ? `, to ${payee.name}` : ", paid to") : ""}, reference number{party?.kind === "unpaid" ? "" : ", note"}</p>}
         {more && (
           <div className="mt-2 grid gap-2">
             <div className="grid grid-cols-2 gap-2">
-              {methodAccounts.length > 0 && <Field label={receive ? "Into account" : "From account"}><Select value={String(account ?? "")} onChange={(e) => setAccountId(e.target.value)}>{methodAccounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>}
-              <Field label="Reference number"><Input value={referenceNo} onChange={(e) => setReferenceNo(e.target.value)} placeholder="UTR, cheque or slip no." /></Field>
+              {!split && methodAccounts.length > 0 && <Field label={receive ? "Into account" : "From account"}><Select value={String(account ?? "")} onChange={(e) => setAccountId(e.target.value)}>{methodAccounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>}
+              {!split && <Field label="Reference number"><Input value={referenceNo} onChange={(e) => setReferenceNo(e.target.value)} placeholder="UTR, cheque or slip no." /></Field>}
             </div>
             {o.payeePicker && (
               <Field label="Paid to (optional)">
@@ -428,7 +434,7 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
 
       {tooMuch && <Alert>{tooMuch}</Alert>}
       {error && !tooMuch && <Alert>{error}</Alert>}
-      <Button type="button" variant="money" data-hotkey="save" disabled={pending || amount.lte(0.005) || !method || !!tooMuch} onClick={save} className="!h-[52px] w-full !text-[17px]">
+      <Button type="button" variant="money" data-hotkey="save" disabled={pending || amount.lte(0.005) || !method || !!tooMuch || !!splitProblem(split, amount, sym)} onClick={save} className="!h-[52px] w-full !text-[17px]">
         {pending ? "Saving" : amount.gt(0.005) ? `${o.button}, ${fmt(amount, sym)}` : o.button}
       </Button>
     </>

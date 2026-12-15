@@ -93,7 +93,7 @@ Not a redesign of the existing screen. A **second layout** for the same cart sta
    │   ✅  DONE & PRINT                        │
    └─────────────────────────────────────────┘
 ```
-- Account selection, split payments and cheque go under *Other* (owner can hide entirely). Words: "Cash given", "Change", "Done" — never "Tendered", "Account", "Finalise".
+- Account selection and cheque go under *Other* (owner can hide entirely). Paying in several ways is **➗ Multi-pay** beside it, or cash short of the total and then another method (2026-12-15, modules/payments.md §3c). Words: "Cash given", "Change", "Done" — never "Tendered", "Account", "Finalise".
 - After Done: full-screen **green tick + "Change ₹370" + token number in 64 px**, auto-closes in 4 s or on tap, so the helper can read the change amount to the customer.
 
 ### 4.4 ORDERS screen

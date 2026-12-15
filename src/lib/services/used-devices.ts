@@ -1,7 +1,8 @@
 import "server-only";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import Decimal from "decimal.js";
+import { payLinesOf, splitField } from "@/lib/payments/split";
 import * as s from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
 import { can, type Session } from "@/lib/auth/session";
@@ -75,7 +76,9 @@ export const buySchema = z.object({
   /** staff checked the seller's ID proof at the counter ("ID verified" on the contact) */
   idVerified: z.boolean().default(false),
   price: z.coerce.number({ message: "Enter the price paid" }).positive("Enter the price paid"),
-  pay: z.object({ amount: z.coerce.number().min(0).default(0), paymentMethodId: optInt, accountId: optInt, referenceNo: optStr.optional(), note: optStr.optional() }).nullable().default(null),
+  pay: z.object({ amount: z.coerce.number().min(0).default(0), paymentMethodId: optInt, accountId: optInt, referenceNo: optStr.optional(), note: optStr.optional(),
+    /** Multi-pay: several methods adding up to `amount`, in place of `paymentMethodId` */
+    split: splitField.optional() }).nullable().default(null),
   listed: z.boolean().default(true),
   marginScheme: z.boolean().default(false),
 });
@@ -102,7 +105,9 @@ export const returnSchema = z.object({
   restockingFee: z.preprocess((v) => (v === "" || v == null ? 0 : v), z.coerce.number().min(0, "Cannot be negative")).default(0),
   condition: z.preprocess((v) => (v === "" || v == null ? null : v), z.enum(["good", "damaged", "not_as_described"]).nullable()).default(null),
 });
-export const paySellerSchema = z.object({ serialId: z.coerce.number().int(), amount: moneyAmount("Enter the amount"), paymentMethodId: z.coerce.number({ message: "Pick how the seller was paid" }).int(), accountId: optInt, referenceNo: optStr });
+export const paySellerSchema = z.object({ serialId: z.coerce.number().int(), amount: moneyAmount("Enter the amount"), paymentMethodId: z.coerce.number({ message: "Pick how the seller was paid" }).int(), accountId: optInt, referenceNo: optStr,
+  /** Multi-pay: several methods adding up to `amount`, in place of `paymentMethodId` */
+  split: splitField.optional() });
 export const editPriceSchema = z.object({ serialId: z.coerce.number().int(), price: z.coerce.number().positive("Enter the price paid") });
 
 // ───────────────────────────── helpers ─────────────────────────────
@@ -256,7 +261,7 @@ export function cleanSpecs(t: DeviceType, raw: Record<string, string | number>):
 }
 
 export async function buyDeviceTx(tx: Tx, session: Session, input: BuyInput): Promise<BuyResult> {
-  if (input.pay && input.pay.amount > 0) await requireAccounts(tx, session.business!.id, [input.pay]);
+  if (input.pay && input.pay.amount > 0) await requireAccounts(tx, session.business!.id, input.pay.split?.length ? input.pay.split : [input.pay]);
   const bid = session.business!.id;
   const settings = settingsOf(session);
   if (!session.locationIds.includes(input.locationId) && !can(session, "location.access_all")) throw new AppError("No access to this shop", "locationId");
@@ -330,11 +335,13 @@ export async function buyDeviceTx(tx: Tx, session: Session, input: BuyInput): Pr
 
   const amount = Decimal.min(D(input.pay?.amount), D(totals.grandTotal)).toDecimalPlaces(2);
   if (amount.gt(0)) {
-    if (!input.pay?.paymentMethodId) throw new AppError("Pick how the seller was paid", "pay.paymentMethodId");
-    const [pm] = await tx.select({ ok: s.paymentMethods.allowedInPurchase }).from(s.paymentMethods).where(and(eq(s.paymentMethods.id, input.pay.paymentMethodId), eq(s.paymentMethods.businessId, bid)));
-    if (pm && !pm.ok) throw new AppError("This payment method isn't used for paying suppliers — pick another", "pay.paymentMethodId");
+    const pay = input.pay!;
+    if (!pay.paymentMethodId && !pay.split?.length) throw new AppError("Pick how the seller was paid", "pay.paymentMethodId");
+    const pays = payLinesOf(pay.split, amount, { paymentMethodId: pay.paymentMethodId!, accountId: pay.accountId, referenceNo: pay.referenceNo ?? null });
+    const pms = await tx.select({ ok: s.paymentMethods.allowedInPurchase }).from(s.paymentMethods).where(and(inArray(s.paymentMethods.id, pays.map((p) => p.paymentMethodId)), eq(s.paymentMethods.businessId, bid)));
+    if (pms.some((m) => !m.ok)) throw new AppError("This payment method isn't used for paying suppliers — pick another", "pay.paymentMethodId");
     const reg = await openRegisterFor(tx, session.user.id);
-    await payPurchaseTx(tx, session, doc.id, { amount: amount.toNumber(), paymentMethodId: input.pay.paymentMethodId, accountId: input.pay.accountId, referenceNo: input.pay.referenceNo ?? null, paidAt: docDate, note: [`Used ${dt.label.toLowerCase()} ${chk.number}`, input.pay.note].filter(Boolean).join(" — "), registerId: reg?.id ?? null }, { counterBuy: true });
+    for (const l of pays) await payPurchaseTx(tx, session, doc.id, { ...l, paidAt: docDate, note: [`Used ${dt.label.toLowerCase()} ${chk.number}`, pay.note].filter(Boolean).join(" — "), registerId: reg?.id ?? null }, { counterBuy: true });
   }
   // the seller's ID on their contact too (rentals and later buys read it there) — only when the contact has none yet
   if (input.idProofNumber) await tx.execute(sql`update contacts set id_type = ${ID_TYPE_CODE[input.idProofType ?? ""] ?? "other"}, id_number = ${input.idProofNumber}, updated_at = now() where id = ${seller.id} and business_id = ${bid} and coalesce(id_number, '') = ''`);
@@ -479,7 +486,7 @@ export async function returnToSellerTx(tx: Tx, session: Session, input: z.infer<
 
 /** Pay the seller what is still due on the buy (bought "pay later"). */
 export async function paySellerTx(tx: Tx, session: Session, input: z.infer<typeof paySellerSchema>) {
-  await requireAccounts(tx, session.business!.id, [input]);
+  await requireAccounts(tx, session.business!.id, input.split?.length ? input.split : [input]);
   const bid = session.business!.id;
   const d = await lockDevice(tx, session, input.serialId);
   const [doc] = await tx.select({ grandTotal: s.documents.grandTotal, paidTotal: s.documents.paidTotal, status: s.documents.status }).from(s.documents).where(and(eq(s.documents.id, d.purchase_document_id), eq(s.documents.businessId, bid)));
@@ -487,11 +494,12 @@ export async function paySellerTx(tx: Tx, session: Session, input: z.infer<typeo
   const due = D(doc.grandTotal).minus(doc.paidTotal);
   if (due.lte(0.005)) throw new AppError("The seller is already paid in full");
   const amount = Decimal.min(D(input.amount), due).toDecimalPlaces(2);
-  const [pm] = await tx.select({ ok: s.paymentMethods.allowedInPurchase, kind: s.paymentMethods.kind }).from(s.paymentMethods).where(and(eq(s.paymentMethods.id, input.paymentMethodId), eq(s.paymentMethods.businessId, bid)));
-  if (!pm || pm.kind === "credit") throw new AppError("Pick how the seller was paid", "paymentMethodId");
-  if (!pm.ok) throw new AppError("This payment method isn't used for paying suppliers — pick another", "paymentMethodId");
+  const pays = payLinesOf(input.split, amount, { paymentMethodId: input.paymentMethodId, accountId: input.accountId, referenceNo: input.referenceNo });
+  const pms = await tx.select({ id: s.paymentMethods.id, ok: s.paymentMethods.allowedInPurchase, kind: s.paymentMethods.kind }).from(s.paymentMethods).where(and(inArray(s.paymentMethods.id, pays.map((p) => p.paymentMethodId)), eq(s.paymentMethods.businessId, bid)));
+  if (pays.some((p) => { const m = pms.find((x) => x.id === p.paymentMethodId); return !m || m.kind === "credit"; })) throw new AppError("Pick how the seller was paid", "paymentMethodId");
+  if (pms.some((m) => !m.ok)) throw new AppError("This payment method isn't used for paying suppliers — pick another", "paymentMethodId");
   const reg = await openRegisterFor(tx, session.user.id);
-  await payPurchaseTx(tx, session, d.purchase_document_id, { amount: amount.toNumber(), paymentMethodId: input.paymentMethodId, accountId: input.accountId, referenceNo: input.referenceNo, paidAt: localDay(new Date(), session.business!.timeZone), note: `Used device ${d.serial_number}`, registerId: reg?.id ?? null }, { counterBuy: true });
+  for (const l of pays) await payPurchaseTx(tx, session, d.purchase_document_id, { ...l, paidAt: localDay(new Date(), session.business!.timeZone), note: `Used device ${d.serial_number}`, registerId: reg?.id ?? null }, { counterBuy: true });
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "used_device", entityId: d.serial_id, action: "seller_paid", changes: { amount: amount.toFixed(2) } });
   return { serialId: d.serial_id, paid: amount.toFixed(2), due: due.minus(amount).toFixed(2) };
 }

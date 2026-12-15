@@ -165,11 +165,11 @@ export async function laneCollectOptions(session: Session) {
   assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const [methods, accounts] = await Promise.all([
-    db.select({ id: s.paymentMethods.id, name: s.paymentMethods.name, kind: s.paymentMethods.kind, defaultAccountId: s.paymentMethods.defaultAccountId })
+    db.select({ id: s.paymentMethods.id, name: s.paymentMethods.name, kind: s.paymentMethods.kind, defaultAccountId: s.paymentMethods.defaultAccountId, accountTypeId: s.paymentMethods.accountTypeId })
       .from(s.paymentMethods)
       .where(and(eq(s.paymentMethods.businessId, bid), isNull(s.paymentMethods.deletedAt), eq(s.paymentMethods.isActive, true), sql`${s.paymentMethods.kind} <> 'credit'`))
       .orderBy(asc(s.paymentMethods.sortOrder), asc(s.paymentMethods.name)),
-    db.select({ id: s.paymentAccounts.id, name: s.paymentAccounts.name })
+    db.select({ id: s.paymentAccounts.id, name: s.paymentAccounts.name, accountTypeId: s.paymentAccounts.accountTypeId })
       .from(s.paymentAccounts)
       .where(and(eq(s.paymentAccounts.businessId, bid), myAccountsWhere(session), isNull(s.paymentAccounts.deletedAt), eq(s.paymentAccounts.isClosed, false)))
       .orderBy(asc(s.paymentAccounts.name)),

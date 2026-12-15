@@ -1,4 +1,5 @@
 "use client";
+import { MultiPayField, splitProblem, type SplitLine } from "@/components/payments/MultiPay";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Decimal from "decimal.js";
@@ -91,6 +92,8 @@ export function SimpleMoneySheet({ direction, sym, locationId, methods, accounts
     const rank = (m: PaymentMethodOption) => ({ cash: 0, upi: 1, card: 2 } as Record<string, number>)[m.kind] ?? 9;
     return [...visible].sort((a, b) => rank(a) - rank(b));
   }, [visible]);
+  const [split, setSplit] = useState<SplitLine[] | null>(null); // Multi-pay
+  const pickMethod = (id: number) => { setMethodId(id); setSplit(null); };
   const [methodId, setMethodId] = useState<number | null>(ordered[0]?.id ?? null);
   const method = visible.find((m) => m.id === methodId) ?? null;
   const accountFor = (m: PaymentMethodOption) => m.defaultAccountId ?? getAccountsForMethod(m, accounts)[0]?.id ?? null;
@@ -106,15 +109,17 @@ export function SimpleMoneySheet({ direction, sym, locationId, methods, accounts
     if (!party) return;
     if (amount.lte(0.005)) return toast(t("Enter the amount"), "error");
     if (!method) return toast(t("Pick how"), "error");
+    const wrong = splitProblem(split, amount, sym, { t });
+    if (wrong) return toast(wrong, "error");
     start(async () => {
-      const r = await counterPayment({ clientKey: moneyKey.current, direction, partyKind: party.kind, partyId: party.id, staffMode: party.kind === "staff" ? staffMode : null, amount: amount.toFixed(2), paymentMethodId: method.id, accountId: accountFor(method), locationId, note: null });
+      const r = await counterPayment({ clientKey: moneyKey.current, direction, partyKind: party.kind, partyId: party.id, staffMode: party.kind === "staff" ? staffMode : null, amount: amount.toFixed(2), split, paymentMethodId: method.id, accountId: accountFor(method), locationId, note: null });
       if (!r.ok) return toast(r.error.message, "error");
       moneyKey.current = crypto.randomUUID();
       setDone({ docNo: r.data.docNo, amount: r.data.total, name: party.name });
       router.refresh();
     });
   };
-  const back = () => { setParty(null); setText(""); setStaffMode("salary"); };
+  const back = () => { setSplit(null); setParty(null); setText(""); setStaffMode("salary"); };
   const again = () => { setDone(null); back(); setQ(""); };
 
   const startAdding = () => {
@@ -283,7 +288,9 @@ export function SimpleMoneySheet({ direction, sym, locationId, methods, accounts
       <Keypad onKey={key} />
       <div>
         <div className="mb-1.5 text-[14px] font-semibold text-ink-soft">{t("How")}</div>
-        <MethodButtons methods={ordered} value={methodId} onChange={setMethodId} />
+        <MethodButtons methods={ordered} value={split ? null : methodId} onChange={pickMethod} />
+        <div className="mt-2"><MultiPayField simple split={split} total={amount.toFixed(2)} sym={sym} methods={ordered} accounts={accounts} paying={!receive}
+          onSplit={(l, sum) => { setSplit(l); if (l && amount.lte(0)) setAmount(new Decimal(sum)); }} /></div>
       </div>
     </PanelSheet>
   );

@@ -18,6 +18,7 @@ import { logEvent } from "@/lib/db/log";
 import { assertAccountsMine } from "@/lib/auth/locations";
 import { openRegisterFor } from "./register";
 import { moneyAmount } from "@/lib/money-input";
+import { splitField } from "@/lib/payments/split";
 
 /**
  * Money window (modules/payments.md §Money window) — one receipt (RV) or payment (PV) voucher holds many rows; each row
@@ -40,6 +41,8 @@ export const voucherRowSchema = z.object({
   referenceNo: z.string().trim().nullable().default(null), narration: z.string().trim().max(300).nullable().default(null),
   /** Expense rows only (optional, as on the expense form): who it was paid to (any contact) / which staff member it was for. */
   payeeContactId: optInt.optional(), forUserId: optInt.optional(),
+  /** Expense and salary rows: Multi-pay — one expense paid with several methods, adding up to `amount`. */
+  split: splitField.optional(),
 });
 export const voucherSchema = z.object({
   direction: z.enum(["in", "out"]),
@@ -150,9 +153,9 @@ async function postRow(tx: Tx, session: Session, v: { id: number; direction: "in
     }
     const res = await createExpenseTx(tx, session, {
       expenseCategoryId: categoryId, locationId: v.locationId, docDate: paidAt, amount: r.amount, taxAmount: 0, contactId: r.partyKind === "expense" ? r.payeeContactId ?? null : null, expenseForUserId: forUser,
-      referenceNo: null, notes: r.narration, payNow: true, paymentMethodId: r.paymentMethodId, accountId: r.accountId, paymentRef: r.referenceNo, meta: { voucherId: v.id },
+      referenceNo: null, notes: r.narration, payNow: true, paymentMethodId: r.paymentMethodId, accountId: r.accountId, paymentRef: r.referenceNo, split: r.split, meta: { voucherId: v.id },
     });
-    return res.paymentId ? [res.paymentId] : [];
+    return res.paymentIds;
   }
   if (r.partyKind === "ledger") {
     // capital brought in, drawings, a loan taken / repaid, other income…: money against a chart ledger (no contact)

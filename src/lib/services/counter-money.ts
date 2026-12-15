@@ -14,6 +14,7 @@ import { heldForContact } from "./settle-post";
 import { createCreditExpenseTx } from "./expense-credit";
 import { balanceSql } from "./contact-insights";
 import { moneyAmount } from "@/lib/money-input";
+import { payLinesOf, splitField } from "@/lib/payments/split";
 
 /**
  * The counter's Receive money / Pay money sheet (Simple POS › More): one person, one amount, one way of paying.
@@ -116,6 +117,8 @@ const counterSchema = z.object({
   amount: moneyAmount("Enter the amount", "Enter the amount"),
   paymentMethodId: z.coerce.number({ message: "Pick how" }).int().positive("Pick how"),
   accountId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable()).default(null),
+  /** Multi-pay: several methods adding up to `amount`, in place of the one above */
+  split: splitField,
   locationId: z.coerce.number().int().positive(),
   note: z.string().trim().max(300).nullable().default(null),
   /** UTR, cheque or slip number (the office Receive / Make payment screens). */
@@ -125,7 +128,10 @@ const counterSchema = z.object({
   payeeId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().positive().nullable()).default(null),
 });
 
-/** Post it: a one-row receipt / payment voucher dated today on the business clock. */
+/**
+ * Post it: a receipt / payment voucher dated today on the business clock. One row — or, paid with several methods, a row
+ * per method (an expense or a salary stays one row, so it is one expense with several payments).
+ */
 export const counterPayment = action({
   schema: counterSchema, permission: "payment.create",
   run: async (input, session) => {
@@ -138,14 +144,16 @@ export const counterPayment = action({
     const mode = refund ? "refund" : input.partyKind === "contact" ? "dues" : input.partyKind === "expense" ? "expense" : input.staffMode === "advance" ? "staff_advance" : "salary";
     const narration = input.staffMode === "wage" ? ["Daily wage", input.note].filter(Boolean).join(" · ") : input.note;
     const today = localDate(session.business!.timeZone ?? "Asia/Kolkata");
+    const pays = payLinesOf(input.split, input.amount, { paymentMethodId: input.paymentMethodId, accountId: input.accountId, referenceNo: input.referenceNo });
+    const whole = mode === "expense" || mode === "salary";
     const res = await db.transaction((tx) => postMoneyVoucherTx(tx, session, {
       direction: input.direction, date: today, locationId: input.locationId, note: null, clientKey: input.clientKey,
-      rows: [{ partyKind: input.partyKind, partyId: input.partyId, mode, amount: input.amount, paymentMethodId: input.paymentMethodId, accountId: input.accountId, referenceNo: input.referenceNo, narration,
+      rows: (whole ? [{ ...pays[0]!, amount: input.amount, split: input.split }] : pays).map((p) => ({ ...p, partyKind: input.partyKind, partyId: input.partyId, mode, narration,
         payeeContactId: input.partyKind === "expense" && input.payeeKind === "contact" ? input.payeeId : null,
-        forUserId: input.partyKind === "expense" && input.payeeKind === "staff" ? input.payeeId : null }],
+        forUserId: input.partyKind === "expense" && input.payeeKind === "staff" ? input.payeeId : null })),
     })).catch((e) => {
-      // one row only: drop the Money window's "Row 1: " prefix
-      if (e instanceof AppError) throw new AppError(e.message.replace(/^Row 1: /, ""), "amount");
+      // one entry here: drop the Money window's "Row 1: " prefix
+      if (e instanceof AppError) throw new AppError(e.message.replace(/^Row \d+: /, ""), "amount");
       throw e;
     });
     revalidatePath("/money"); revalidatePath("/expenses"); revalidatePath("/contacts", "layout"); revalidatePath("/register");
