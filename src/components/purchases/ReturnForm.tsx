@@ -8,10 +8,13 @@ import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { ReturnUnits } from "@/components/inventory/ReturnUnits";
+import { returnValue } from "@/lib/return-value";
 
 type Opt = { id: number; name: string };
 export type ReturnLine = { lineId: number; lineNo: number; name: string; sku: string; unit: string; lot: string | null; received: string; returned: string; unitPriceInc: string; /** serials received on the line, still in stock */ units?: string[] };
-export function PurchaseReturnForm({ purchaseId, docNo, supplier, lines: init, methods, accounts, sym }: { purchaseId: number; docNo: string; supplier: string; lines: ReturnLine[]; methods: Opt[]; accounts: Opt[]; sym: string }) {
+export function PurchaseReturnForm({ purchaseId, docNo, supplier, bill, lines: init, methods, accounts, sym }: { purchaseId: number; docNo: string; supplier: string; lines: ReturnLine[]; methods: Opt[]; accounts: Opt[]; sym: string;
+  /** the purchase's items total and bill-level discount: a return gives up its share of that discount (as the server posts it) */
+  bill: { subtotal: string; discountAmount: string } }) {
   const [state, formAction, pending] = useActionState(purchaseReturnFormAction.bind(null, purchaseId), null);
   const router = useRouter();
   useEffect(() => { if (state?.ok) { toast(`Return ${state.data.docNo ?? ""} posted — stock removed`); router.push(`/purchases/${purchaseId}`); } }, [state, router, purchaseId]);
@@ -20,7 +23,9 @@ export function PurchaseReturnForm({ purchaseId, docNo, supplier, lines: init, m
   const [lines, setLines] = useState(init.map((l) => ({ ...l, qty: "", note: "", serials: [] as string[] })));
   const [refund, setRefund] = useState(false);
   const set = (i: number, p: Partial<(typeof lines)[number]>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...p } : l)));
-  const total = lines.reduce((a, l) => a + Number(l.qty || 0) * Number(l.unitPriceInc), 0);
+  // what the debit note will be worth: the items less their share of the purchase discount, rounded as the server does
+  const rv = returnValue(bill, lines);
+  const total = rv.value.toNumber(), discShare = rv.billShare.toNumber();
   return (
     <form onSubmit={keepFields(formAction)} data-hotkey-form className="contents">
       <EditorLayout backHref={`/purchases/${purchaseId}`} title={`Return to supplier — ${docNo}`} subtitle={supplier} hints={[["Ctrl+S", "Post"], ["Esc", "Cancel"]]}
@@ -31,7 +36,7 @@ export function PurchaseReturnForm({ purchaseId, docNo, supplier, lines: init, m
             {refund ? <><Field label="Received via" required><Select name="paymentMethodId" required>{methods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field><Field label="Into account"><Select name="accountId"><option value="">—</option>{accounts.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field></> : <p className="text-[12px] text-ink-soft">Otherwise the debit note reduces what you owe this supplier.</p>}
           </SideSection>
         </>}
-        footer={<div className="flex flex-col gap-2"><div className="flex items-end justify-between"><span className="text-[12.5px] font-semibold text-ink-soft">Return value (inc. tax)</span><span className="text-[24px] font-semibold leading-none tabular-nums text-brand-2">{fmt(total, sym)}</span></div>
+        footer={<div className="flex flex-col gap-2">{discShare > 0.005 && <div className="flex flex-col gap-0.5 text-[12.5px] text-ink-soft"><div className="flex justify-between"><span>Items</span><span className="tabular-nums">{fmt(rv.gross, sym)}</span></div><div className="flex justify-between"><span>Share of the purchase discount</span><span className="tabular-nums text-accent">−{fmt(discShare, sym)}</span></div></div>}<div className="flex items-end justify-between"><span className="text-[12.5px] font-semibold text-ink-soft">Return value (inc. tax)</span><span className="text-[24px] font-semibold leading-none tabular-nums text-brand-2">{fmt(total, sym)}</span></div>
           <div className="grid grid-cols-5 gap-2"><LinkButton href={`/purchases/${purchaseId}`} variant="secondary" hotkey="Esc" data-hotkey="cancel" className="col-span-2">Cancel</LinkButton><Button type="submit" disabled={pending || total <= 0} hotkey="Ctrl+S" className="col-span-3">{pending ? "Posting…" : "Post return"}</Button></div></div>}>
         {err && <div className="mb-3"><Alert>{err.message}</Alert></div>}
         <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">

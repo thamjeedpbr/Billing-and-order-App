@@ -8,6 +8,7 @@ import { Badge, Card, Keyed, KeyLine, LinkButton, RecordHeader } from "@/compone
 import { PurchasePaymentForm, DeletePaymentButton } from "@/components/purchases/PaymentForm";
 import { PurchaseStatusActions } from "@/components/purchases/StatusActions";
 import { fmt } from "@/components/documents/money";
+import { billMoney } from "@/lib/return-value";
 import { fmtDateTime, fmtDate, qty as fq } from "@/lib/format";
 import { CancelReturnButton } from "@/components/returns/CancelReturnButton";
 import { getDb } from "@/lib/db/client";
@@ -21,6 +22,18 @@ const STATUS_TONE: Record<string, "neutral" | "green" | "amber" | "red" | "blue"
 /** The stock and payment states in the shop's words, as on the Purchases list. */
 const STATUS_WORD: Record<string, string> = { ordered: "Not here yet", partially_received: "Part received", received: "Received", cancelled: "Cancelled" };
 const PAY_WORD: Record<string, string> = { paid: "Paid", partial: "Part paid", due: "Not paid" };
+
+/** What happened to a debit note's value: money the supplier paid back, set against this purchase, or left as our credit with them. */
+function returnSummary(r: { grandTotal: string; paidTotal: string; meta: unknown }, sym: string) {
+  const applied = Number((r.meta as { creditApplied?: string } | null)?.creditApplied ?? 0);
+  const refunded = Math.max(Number(r.paidTotal) - applied, 0);
+  const open = Math.max(Number(r.grandTotal) - applied - refunded, 0);
+  const parts: string[] = [];
+  if (refunded > 0.005) parts.push(`${fmt(refunded, sym)} refunded`);
+  if (applied > 0.005) parts.push(`${fmt(applied, sym)} off this purchase`);
+  if (open > 0.005) parts.push(`${fmt(open, sym)} kept as supplier credit`);
+  return parts.length ? ` · ${parts.join(" · ")}` : "";
+}
 
 export default async function PurchaseView({ params, searchParams }: { params: Promise<{ id: string }>; searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
   const { id } = await params;
@@ -41,8 +54,10 @@ export default async function PurchaseView({ params, searchParams }: { params: P
   const liveDeal = deals.find((d) => d.status !== "cancelled");
   const dealM = liveDeal ? await dealMoney(await getDb(), session, liveDeal.id) : null;
   const sold = dealM ? Number(dealM.unitsSold) > 0 : false;
-  const returned = returns.reduce((a, r) => a + Number(r.d.grandTotal), 0);
-  const sym = o.sym; const due = Number(p.grandTotal) - Number(p.paidTotal) - returned;
+  // paidTotal already counts debit notes set against this purchase (refreshPaid): split them out so "Paid" is only money
+  // and the return is not taken off twice
+  const { credited, returnedElsewhere, moneyPaid, due } = billMoney(p, returns.map((r) => r.d));
+  const sym = o.sym;
   const open = p.status === "ordered" || p.status === "partially_received";
   const canReceive = open && can(session, "purchase.receive"), canEdit = p.status === "ordered" && can(session, "purchase.update");
   const canReturn = (p.status === "received" || p.status === "partially_received") && can(session, "purchase.return.create");
@@ -92,7 +107,7 @@ export default async function PurchaseView({ params, searchParams }: { params: P
             </table>
           </div>
           {receipts.length > 0 && <Card><h2>Receipts</h2><ul className="text-[12.5px]">{receipts.map((r, i) => <li key={i} className="flex gap-3 py-1"><span className="tabular-nums text-ink-soft">{fmtDateTime(r.at)}</span><span>{r.lines.length} line(s): {r.lines.map((l) => `${l.quantity}${l.lotNumber ? ` (${l.lotNumber})` : ""}`).join(", ")}</span></li>)}</ul></Card>}
-          {returns.length > 0 && <Card><h2>Returns</h2><ul className="text-[12.5px]">{returns.map((r) => <li key={r.d.id} className="flex gap-3 py-1"><span className="font-mono font-semibold">{r.d.docNo}</span><span className="tabular-nums text-ink-soft">{fmtDate(r.d.docDate)}</span><span className="flex-1">{Number(r.lines)} line(s){r.d.referenceNo ? ` · CN ${r.d.referenceNo}` : ""}{r.d.paymentStatus === "paid" ? " · refunded" : ""}</span><span className="font-semibold tabular-nums">{fmt(r.d.grandTotal, sym)}</span><a href={`/print/doc/purchase_return/${r.d.id}`} target="_blank" rel="noreferrer" className="text-brand hover:underline">Print</a>{can(session, "purchase.return.delete") && <CancelReturnButton id={r.d.id} docNo={r.d.docNo} kind="purchase_return" />}</li>)}</ul></Card>}
+          {returns.length > 0 && <Card><h2>Returns</h2><ul className="text-[12.5px]">{returns.map((r) => <li key={r.d.id} className="flex gap-3 py-1"><span className="font-mono font-semibold">{r.d.docNo}</span><span className="tabular-nums text-ink-soft">{fmtDate(r.d.docDate)}</span><span className="flex-1">{Number(r.lines)} line(s){r.d.referenceNo ? ` · CN ${r.d.referenceNo}` : ""}{returnSummary(r.d, sym)}</span><span className="font-semibold tabular-nums">{fmt(r.d.grandTotal, sym)}</span><a href={`/print/doc/purchase_return/${r.d.id}`} target="_blank" rel="noreferrer" className="text-brand hover:underline">Print</a>{can(session, "purchase.return.delete") && <CancelReturnButton id={r.d.id} docNo={r.d.docNo} kind="purchase_return" />}</li>)}</ul></Card>}
           {p.notes && <Card><h2>Notes</h2><p className="text-[13px] whitespace-pre-wrap">{p.notes}</p></Card>}
         </div>
         <div className="flex flex-col gap-3">
@@ -106,8 +121,9 @@ export default async function PurchaseView({ params, searchParams }: { params: P
               {Number(p.shippingCharges) > 0 && <><dt className="text-ink-soft">Shipping</dt><dd className="text-right tabular-nums">{fmt(p.shippingCharges, sym)}</dd></>}
               {p.otherCharges.map((c, i) => <Fragment key={i}><dt className="text-ink-soft">{c.label}</dt><dd className="text-right tabular-nums">{fmt(c.amount, sym)}</dd></Fragment>)}
               <dt className="border-t border-line-soft pt-1 font-semibold">Purchase total</dt><dd className="border-t border-line-soft pt-1 text-right font-semibold tabular-nums">{fmt(p.grandTotal, sym)}</dd>
-              {returned > 0 && <><dt className="text-ink-soft">Returned (debit notes)</dt><dd className="text-right tabular-nums text-accent">−{fmt(returned, sym)}</dd></>}
-              <dt className="text-ink-soft">Paid</dt><dd className="text-right tabular-nums">{fmt(p.paidTotal, sym)}</dd>
+              {credited > 0.005 && <><dt className="text-ink-soft">Return credited</dt><dd className="text-right tabular-nums text-accent">−{fmt(credited, sym)}</dd></>}
+              {returnedElsewhere > 0.005 && <><dt className="pl-3 text-[11.5px] text-ink-soft">Returned, refunded or kept as credit</dt><dd className="text-right text-[11.5px] tabular-nums text-ink-soft">{fmt(returnedElsewhere, sym)}</dd></>}
+              <dt className="text-ink-soft">Paid</dt><dd className="text-right tabular-nums">{fmt(moneyPaid, sym)}</dd>
             </dl>
             <div className="flex items-end justify-between border-t border-line bg-zebra px-3 py-2"><span className="text-[12.5px] font-semibold text-ink-soft">{p.status === "cancelled" ? "Cancelled · nothing to pay" : due > 0.005 ? "Still to pay the supplier" : "Fully paid · nothing due"}</span><span className={`text-[22px] font-semibold leading-none tabular-nums ${p.status !== "cancelled" && due > 0.005 ? "text-accent-2" : "text-ink-soft"}`}>{fmt(p.status === "cancelled" ? 0 : Math.max(due, 0), sym)}</span></div>
             {p.status !== "cancelled" && (can(session, "purchase.add_payment") && can(session, "payment.pay_supplier")) && <div className="p-3"><div className="flex flex-wrap gap-2"><PurchasePaymentForm id={p.id} docNo={p.docNo} supplier={p.supplier?.displayName} supplierId={p.contactId} due={due} methods={o.methods} accounts={o.accounts} sym={sym} />
