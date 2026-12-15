@@ -120,6 +120,23 @@ describe("country templates", () => {
     expect(s.qr.kind).toBe("auto");
     expect(html(createElement(TEMPLATES["a4.saudi"].Component, { doc: doc(SA), s }))).toContain("data-qr");
   });
+  it("a4.saudi-grid: ruled e-invoice — bilingual labels, VAT per line, payments and totals, the bank · QR · address box, ZATCA's UUID", () => {
+    const K = "a4.saudi-grid" as const;
+    const d = doc(SA, { zatcaUuid: "a37539e7-3340-4244-a7ae-d288539eb49e", seller: { ...doc(SA).seller, address: "King Fahad Rd, Riyadh" } });
+    const h = html(createElement(TEMPLATES[K].Component, { doc: d, s: resolveSettings(TEMPLATES[K].defaults, { footer: { bank: "SNB IBAN SA45" } }, TEMPLATES[K].locks) }));
+    for (const t of ["Tax Invoice", "فاتورة ضريبية", "Seller", "المشتري", "CUST-TAX-1", "Unit price (excl. VAT)", "VAT amount", "15%", "Payment details", "Totals in SAR", "Subtotal (excl. VAT)", "Total taxable amount", "Total (incl. VAT)", "a37539e7-3340", "Bank account details", "SNB IBAN SA45", "data-qr", "no signature required"]) expect(h).toContain(t);
+    // not signed for ZATCA yet: no UUID row, and not called an electronic invoice; no bank details, the QR alone
+    const plain = html(createElement(TEMPLATES[K].Component, { doc: doc(SA), s: settingsOf(K) }));
+    expect(plain).toContain("data-qr");
+    for (const t of ["UUID", "no signature required", "Bank account details"]) expect(plain).not.toContain(t);
+  });
+  it("a4.saudi-grid-ar: the same in Arabic alone, right to left; the QR and the language are locked", () => {
+    const K = "a4.saudi-grid-ar" as const;
+    const s = resolveSettings(TEMPLATES[K].defaults, { qr: { kind: "none" }, style: { language: "en" } }, TEMPLATES[K].locks);
+    const h = html(createElement(TEMPLATES[K].Component, { doc: doc(SA, { lines: [{ ...doc(SA).lines[0]!, nameAr: "هاتف" }] }), s }));
+    for (const t of ['dir="rtl"', "فاتورة ضريبية", "البائع", "هاتف", "تفاصيل الدفع", "فقط مائة", "data-qr"]) expect(h).toContain(t);
+    for (const t of ["Tax Invoice", "Seller", "Payment details", "Unit price", "Saudi Riyals", ">Phone<"]) expect(h).not.toContain(t);
+  });
   it("a4.uae: supplier and customer TRN, VAT total in AED", () => {
     const h = html(createElement(TEMPLATES["a4.uae"].Component, { doc: aeDoc(), s: settingsOf("a4.uae") }));
     expect(h).toContain("Supplier TRN");

@@ -61,6 +61,47 @@ export const A4_SAUDI_REQUIRED = ["title", "details", "party", "qr"] as const;
 /** ZATCA: the taxable value and the VAT total always print */
 export const ZATCA_TOTALS = ["totals.taxable", "totals.tax"] as const;
 
+/** Header: English name left, logo middle, Arabic name right; or the company's letterhead / HTML. Also on a4-saudi-grid. */
+export function SaudiHeader({ doc, s }: { doc: PrintDoc; s: TemplateSettings }) {
+  const n = sellerNames(doc, s);
+  const sl = doc.seller;
+  const logo = s.header.logoUrl || sl.logoUrl;
+  const crn = sl.crn || sl.otherId;
+  // an Arabic national address sits on the Arabic side of the header
+  const arAddress = /[\u0600-\u06FF]/.test(sl.address ?? "");
+  return wideHeader(doc, s) ? (
+    s.header.mode === "html" ? <HtmlBlock doc={doc} s={s} which="header" /> : (
+      // eslint-disable-next-line @next/next/no-img-element -- print page: the company's letterhead
+      <img src={s.header.letterheadUrl} alt="" className="block max-h-[38mm] w-full object-contain" />
+    )
+  ) : (
+    // the standard header, mirrored: English left (name, address, VAT / CR no., contact), logo in the middle,
+    // Arabic right (name, address, الرقم الضريبي / السجل التجاري) — from Business profile and Settings › ZATCA
+    <header className="grid grid-cols-[1fr_auto_1fr] items-center gap-5 border-b-2 border-[var(--accent)] pb-3">
+      <div className="space-y-0.5">
+        <div className="text-[1.5em] font-bold leading-tight">{n.en}</div>
+        {sl.branch && <F s={s} k="seller.branch"><div className="font-medium">{sl.branch}</div></F>}
+        {sl.address && !arAddress && <F s={s} k="seller.address"><div className="muted">{sl.address}</div></F>}
+        {s.header.lines.length > 0 && <F s={s} k="seller.lines">{s.header.lines.map((l, i) => <div key={i} className="muted">{l}</div>)}</F>}
+        <div><span className="muted">VAT No.: </span><span className="font-mono font-semibold">{sl.taxNumber || "—"}</span></div>
+        {crn && <F s={s} k="seller.crNo"><div><span className="muted">CR No.: </span><span className="font-mono font-semibold">{crn}</span></div></F>}
+        {(sl.phone || sl.email) && <F s={s} k="seller.contact"><div className="muted">{[sl.phone && `Tel: ${sl.phone}`, sl.email].filter(Boolean).join(" · ")}</div></F>}
+      </div>
+      {logo ? (
+        // eslint-disable-next-line @next/next/no-img-element -- print page: the logo is on any host
+        <img src={logo} alt="" className="h-24 w-24 object-contain" />
+      ) : <div />}
+      <div className="ar space-y-0.5 text-right">
+        {/* no Arabic name set: the English one is on the left, not printed twice */}
+        {n.ar && <div className="text-[1.5em] font-bold leading-tight">{n.ar}</div>}
+        {sl.address && arAddress && <F s={s} k="seller.address"><div className="muted">{sl.address}</div></F>}
+        <div><span className="muted">{AR.vat}: </span><span className="font-mono font-semibold" dir="ltr">{sl.taxNumber || "—"}</span></div>
+        {crn && <F s={s} k="seller.crNo"><div><span className="muted">{AR.crn}: </span><span className="font-mono font-semibold" dir="ltr">{crn}</span></div></F>}
+      </div>
+    </header>
+  );
+}
+
 export function A4Saudi(p: TemplateProps) {
   const { doc, s } = p;
   const f = printFormat(doc.locale, s.dateFormat);
@@ -70,46 +111,11 @@ export function A4Saudi(p: TemplateProps) {
   const qr = qrOf(doc, s);
   const w = wordsOf(doc, s);
   const sl = doc.seller;
-  const logo = s.header.logoUrl || sl.logoUrl;
-  const crn = sl.crn || sl.otherId;
-  // an Arabic national address sits on the Arabic side of the header
-  const arAddress = /[\u0600-\u06FF]/.test(sl.address ?? "");
   return (
     <A4Sheet {...p} extraCss={CSS}>
       <div className="sa space-y-3">
         <Sections s={s} order={A4_SAUDI_SECTIONS} required={A4_SAUDI_REQUIRED} parts={{
-          // header: English name left, logo middle, Arabic name right; or the company's letterhead / HTML
-          header: wideHeader(doc, s) ? (
-            s.header.mode === "html" ? <HtmlBlock doc={doc} s={s} which="header" /> : (
-              // eslint-disable-next-line @next/next/no-img-element -- print page: the company's letterhead
-              <img src={s.header.letterheadUrl} alt="" className="block max-h-[38mm] w-full object-contain" />
-            )
-          ) : (
-            // the standard header, mirrored: English left (name, address, VAT / CR no., contact), logo in the middle,
-            // Arabic right (name, address, الرقم الضريبي / السجل التجاري) — from Business profile and Settings › ZATCA
-            <header className="grid grid-cols-[1fr_auto_1fr] items-center gap-5 border-b-2 border-[var(--accent)] pb-3">
-              <div className="space-y-0.5">
-                <div className="text-[1.5em] font-bold leading-tight">{n.en}</div>
-                {sl.branch && <F s={s} k="seller.branch"><div className="font-medium">{sl.branch}</div></F>}
-                {sl.address && !arAddress && <F s={s} k="seller.address"><div className="muted">{sl.address}</div></F>}
-                {s.header.lines.length > 0 && <F s={s} k="seller.lines">{s.header.lines.map((l, i) => <div key={i} className="muted">{l}</div>)}</F>}
-                <div><span className="muted">VAT No.: </span><span className="font-mono font-semibold">{sl.taxNumber || "—"}</span></div>
-                {crn && <F s={s} k="seller.crNo"><div><span className="muted">CR No.: </span><span className="font-mono font-semibold">{crn}</span></div></F>}
-                {(sl.phone || sl.email) && <F s={s} k="seller.contact"><div className="muted">{[sl.phone && `Tel: ${sl.phone}`, sl.email].filter(Boolean).join(" · ")}</div></F>}
-              </div>
-              {logo ? (
-                // eslint-disable-next-line @next/next/no-img-element -- print page: the logo is on any host
-                <img src={logo} alt="" className="h-24 w-24 object-contain" />
-              ) : <div />}
-              <div className="ar space-y-0.5 text-right">
-                {/* no Arabic name set: the English one is on the left, not printed twice */}
-                {n.ar && <div className="text-[1.5em] font-bold leading-tight">{n.ar}</div>}
-                {sl.address && arAddress && <F s={s} k="seller.address"><div className="muted">{sl.address}</div></F>}
-                <div><span className="muted">{AR.vat}: </span><span className="font-mono font-semibold" dir="ltr">{sl.taxNumber || "—"}</span></div>
-                {crn && <F s={s} k="seller.crNo"><div><span className="muted">{AR.crn}: </span><span className="font-mono font-semibold" dir="ltr">{crn}</span></div></F>}
-              </div>
-            </header>
-          ),
+          header: <SaudiHeader doc={doc} s={s} />,
 
           title: (
             <div className="flex items-center justify-between rounded-sm bg-[var(--accent)] px-3 py-1.5 text-white">

@@ -12,11 +12,13 @@ import { SalePayForm, CancelSaleButton, PrintButton, PrintIconButton, NetworkPri
 import { ActionsSheet } from "@/components/ui/ActionsSheet";
 import { defaultPrintFormat } from "@/lib/print-sale";
 import { ShareInvoiceButton } from "@/components/sales/ShareInvoice";
+import { EinvoicePdfButton } from "@/components/sales/EinvoicePdf";
+import { zatcaPdfReady } from "@/lib/zatca/labels";
 import { CancelReturnButton } from "@/components/returns/CancelReturnButton";
 import { MergeInvoicesButton } from "@/components/sales/MergeInvoices";
 import { OtherPcBill } from "@/components/sales/OtherPcBill";
 import { billOwner } from "@/lib/services/reviews";
-import { finalEditable } from "@/lib/sale-rules";
+import { finalEditable, inEditWindow } from "@/lib/sale-rules";
 import { fmt } from "@/components/documents/money";
 import { fmtDateTime, fmtDate } from "@/lib/format";
 import { businessCountry } from "@/lib/countries";
@@ -120,7 +122,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
       </>
     )}
     {sale.status === "final" && !isDebit && can(session, "sale.merge") && !sale.customer?.isDefault && <MergeInvoicesButton id={sale.id} sym={sym} />}
-    {sale.status !== "cancelled" && !signed && can(session, "sale.cancel") && <CancelSaleButton id={sale.id} sym={sym} owner={owner} />}
+    {sale.status !== "cancelled" && !signed && can(session, "sale.cancel") && (sale.status !== "final" || inEditWindow(sale.finalisedAt ?? sale.docDate, session.business!.transactionEditDays ?? 30)) && <CancelSaleButton id={sale.id} sym={sym} owner={owner} />}
   </>);
   const status = sale.status === "cancelled" ? <Badge tone="red">{merge?.mergedInto ? "cancelled — merged" : "cancelled"}</Badge> : sale.status === "draft" ? <Badge>draft</Badge> : <Badge tone={payTone}>{sale.paymentStatus}</Badge>;
   const phone = sale.customer?.mobile && sale.customer.mobile !== "0000000000" ? sale.customer.mobile : null;
@@ -245,7 +247,10 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
               <span className="text-ink-soft">{z.kind === "standard" ? "B2B · cleared" : "B2C · reported"} · #{z.icv}</span>
               {z.node && <span className="font-semibold text-brand">signed on {pcLabel(z.node, z.nodeName)}</span>}
               <Badge tone={z.status === "reported" || z.status === "cleared" ? "green" : z.status === "warning" ? "amber" : z.status === "pending" ? "neutral" : "red"}>{z.status}</Badge>
-              <a href={`/api/zatca/${z.id}`} className="ml-auto text-brand hover:underline">XML</a>
+              <span className="ml-auto flex gap-3">
+                {canPrint && <EinvoicePdfButton id={z.id} ready={zatcaPdfReady(z)} />}
+                <a href={`/api/zatca/${z.id}`} className="text-brand hover:underline">XML</a>
+              </span>
               {!!(z.errors?.length || z.warnings?.length) && <div className="w-full text-[11.5px] text-ink-soft">{[...(z.errors ?? []), ...(z.warnings ?? [])].join(" · ")}</div>}
             </li>))}
             {/* an advance this bill deducted (ZATCA prepayment, services/zatca.ts) */}

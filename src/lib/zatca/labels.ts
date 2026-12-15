@@ -6,3 +6,6 @@ export const zatcaDocLabel = (t: string | null | undefined) => (t === "credit" ?
  * Null for this database's own device.
  */
 export const pcLabel = (node: string | null | undefined, nodeName?: string | null) => (node ? `PC ${nodeName ? `${nodeName} (${node})` : node}` : null);
+
+/** Can the e-invoice PDF be made (services/zatca-pdf.ts einvoiceXml)? A B2B bill only once ZATCA has it, a B2C bill once signed. */
+export const zatcaPdfReady = (z: { kind: string | null; status: string }) => z.status !== "rejected" && z.status !== "not_signed" && (z.kind !== "standard" || (z.status !== "pending" && z.status !== "error"));

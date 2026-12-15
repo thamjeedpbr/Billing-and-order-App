@@ -18,9 +18,10 @@ const IN_COPIES = ["Original for recipient", "Duplicate for transporter", "Tripl
  * template (branch → business → country pack; the version frozen on the bill), the template lays it out.
  *  - `?paper=a4|thermal` forces a paper (`?format=a4|receipt`, the old route's, still works);
  *  - `?template=a4.saudi` / `?tid=12` previews a built-in / a company template (Settings › Print templates);
+ *  - `?copies=1` prints one copy whatever the company's choice (the e-invoice PDF, services/zatca-pdf.ts);
  *  - `?auto=1` (the counter printing after a bill): the desktop app closes the window once the receipt printed.
  */
-export default async function PrintDocPage({ params, searchParams }: { params: Promise<{ kind: string; id: string }>; searchParams: Promise<{ paper?: string; format?: string; auto?: string; template?: string; tid?: string }> }) {
+export default async function PrintDocPage({ params, searchParams }: { params: Promise<{ kind: string; id: string }>; searchParams: Promise<{ paper?: string; format?: string; auto?: string; template?: string; tid?: string; copies?: string }> }) {
   const { kind, id } = await params;
   const sp = await searchParams;
   if (!isPrintSlug(kind) || !/^\d+$/.test(id)) notFound();
@@ -44,7 +45,7 @@ export default async function PrintDocPage({ params, searchParams }: { params: P
     preview: { key: sp.template ?? null, templateId: sp.tid && /^\d+$/.test(sp.tid) ? Number(sp.tid) : null },
   });
   const { Component } = templateDef(r.key);
-  const copies = paper === "a4" ? r.copies : 1;
+  const copies = paper === "a4" && sp.copies !== "1" ? r.copies : 1;
   const label = (i: number) => (copies < 2 ? null : doc.tax.india ? IN_COPIES[i] ?? `Copy ${i + 1}` : i === 0 ? "Original" : `Copy ${i + 1}`);
   return (
     <>

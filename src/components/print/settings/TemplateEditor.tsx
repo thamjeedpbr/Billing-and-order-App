@@ -84,12 +84,13 @@ export function TemplateEditor({ id, baseKey, name: name0, version, settings, ve
   const sections = orderKeys<SectionKey>(def.sections, s.layout.order);
   const grid = toGrid<string>(sections, s.layout.join, s.layout.stack);
   const sectionItems = sections.map((k) => ({ key: k, label: SECTION_LABEL[k], shown: !s.layout.hidden.includes(k), fixed: def.required?.includes(k) ? "Always printed: the country needs it on this document" : undefined }));
-  const ownColumns: readonly ColumnKey[] = def.paper === "thermal" ? ["item", "qty", "rate", "amount"] : baseKey === "a4.saudi" ? COLUMN_KEYS.filter((k) => k !== "sku" && k !== "hsn") : COLUMN_KEYS;
+  const saudiGrid = baseKey === "a4.saudi-grid" || baseKey === "a4.saudi-grid-ar";
+  const ownColumns: readonly ColumnKey[] = def.paper === "thermal" ? ["item", "qty", "rate", "amount"] : baseKey === "a4.saudi" ? COLUMN_KEYS.filter((k) => k !== "sku" && k !== "hsn") : saudiGrid ? COLUMN_KEYS.filter((k) => k !== "hsn") : COLUMN_KEYS;
   const columns = inOrder<ColumnKey>(ownColumns, s.layout.columns);
   const columnItems = columns.map((k) => {
     const sw = COLUMN_SWITCH[k];
     const lock = sw ? locked(`columns.${sw}`) : undefined;
-    const zatca = baseKey === "a4.saudi" && (k === "tax" || k === "taxable") ? "ZATCA: VAT columns on a tax invoice" : undefined;
+    const zatca = (baseKey === "a4.saudi" || saudiGrid) && (k === "tax" || k === "taxable") ? "ZATCA: VAT columns on a tax invoice" : undefined;
     return {
       key: k, label: COLUMN_LABEL[k],
       shown: sw ? Boolean(s.columns[sw]) : !s.layout.hiddenColumns.includes(k),
@@ -320,11 +321,13 @@ export function TemplateEditor({ id, baseKey, name: name0, version, settings, ve
                 <option value="compact">Compact</option><option value="normal">Normal</option><option value="large">Large</option>
               </Select>
             </Field>
-            <Field label="Language">
-              <Select value={s.style.language} onChange={(e) => set("style", "language", e.target.value as TemplateSettings["style"]["language"])}>
-                <option value="en">English</option><option value="bilingual">English and Arabic</option><option value="ar">Arabic</option>
-              </Select>
-            </Field>
+            <Locked why={locked("style.language")}>
+              <Field label="Language">
+                <Select value={s.style.language} disabled={!!locked("style.language")} onChange={(e) => set("style", "language", e.target.value as TemplateSettings["style"]["language"])}>
+                  <option value="en">English</option><option value="bilingual">English and Arabic</option><option value="ar">Arabic</option>
+                </Select>
+              </Field>
+            </Locked>
             {!isA4 && (
               <Field label="Paper width">
                 <Select value={s.style.width} onChange={(e) => set("style", "width", Number(e.target.value) === 58 ? 58 : 80)}>

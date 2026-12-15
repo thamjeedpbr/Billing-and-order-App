@@ -95,7 +95,7 @@ export async function toPrintDoc(session: Session, sale: Printable, as: PrintAs)
     sale.contactId ? db.select().from(s.contactAddresses).where(eq(s.contactAddresses.contactId, sale.contactId)).orderBy(desc(s.contactAddresses.isDefaultBilling), s.contactAddresses.id).limit(1) : Promise.resolve([]),
     tw.zatca && sale.locationId ? db.select({ zatcaAddress: s.locations.zatcaAddress }).from(s.locations).where(eq(s.locations.id, sale.locationId)) : Promise.resolve([]),
     // Saudi Arabia: Phase 2 QR (hash, signature, key) once the bill is signed (services/zatca.ts), else Phase 1 (lib/zatca/qr.ts)
-    tw.zatca ? db.select({ kind: s.zatcaDocuments.kind, qr: s.zatcaDocuments.qr, xml: s.zatcaDocuments.xml, clearedXml: s.zatcaDocuments.clearedXml, status: s.zatcaDocuments.status }).from(s.zatcaDocuments).where(eq(s.zatcaDocuments.documentId, sale.id)) : Promise.resolve([]),
+    tw.zatca ? db.select({ kind: s.zatcaDocuments.kind, uuid: s.zatcaDocuments.uuid, qr: s.zatcaDocuments.qr, xml: s.zatcaDocuments.xml, clearedXml: s.zatcaDocuments.clearedXml, status: s.zatcaDocuments.status }).from(s.zatcaDocuments).where(eq(s.zatcaDocuments.documentId, sale.id)) : Promise.resolve([]),
   ]);
 
   // ---- QR: ZATCA (Saudi Arabia) or the IRP's signed QR (India e-invoice; a cancelled IRN no longer prints)
@@ -237,6 +237,7 @@ export async function toPrintDoc(session: Session, sale: Printable, as: PrintAs)
     repairNote,
     marginNote: used?.hasMargin ? MARGIN_SCHEME_NOTE : null,
     irn,
+    zatcaUuid: z2 && !z2.pending && sale.status !== "cancelled" ? signed[0]!.uuid : null,
     // a cancelled bill is no tax invoice: no ZATCA / e-invoice QR on its copy
     qr: sale.status !== "cancelled" && qrSvg && qrText ? { kind: zatcaText ? "zatca" : "irn", svg: qrSvg, text: qrText } : null,
     footer: typeof settings.footer === "string" ? settings.footer : null,

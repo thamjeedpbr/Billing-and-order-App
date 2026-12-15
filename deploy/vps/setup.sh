@@ -76,6 +76,9 @@ install -m 0644 "$HERE/billing-update.path" /etc/systemd/system/billing-update.p
 systemctl daemon-reload
 systemctl enable --now billing-update.path >/dev/null
 
+echo "==> Chrome for the e-invoice PDF (Saudi bills)"
+bash "$HERE/install-chrome.sh" || echo "    not set up — everything else works; run deploy/vps/install-chrome.sh again later"
+
 echo "==> nginx site ($DOMAIN)"
 if [ -d /etc/nginx/sites-available ]; then
   SITE=/etc/nginx/sites-available/billing

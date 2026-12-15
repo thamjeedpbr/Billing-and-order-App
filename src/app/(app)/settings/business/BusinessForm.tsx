@@ -131,7 +131,7 @@ export function BusinessForm({ b }: { b: Record<string, unknown> }) {
         <Field label="Costing method"><Select name="costingMethod" defaultValue={v("costingMethod")}><option value="fifo">FIFO (first in, first out)</option><option value="avco">Weighted average</option></Select></Field>
         <Field label="SKU prefix"><Input name="skuPrefix" defaultValue={v("skuPrefix")} placeholder="P" /></Field>
         <Checkbox name="enableProductExpiry" label="Track product expiry" defaultChecked={Boolean(b.enableProductExpiry)} />
-        <Field label="Allow editing finalised sales for (days)"><Input type="number" name="transactionEditDays" defaultValue={v("transactionEditDays")} /></Field>
+        <Field label="Edit / delete bills for (days)" hint="Billed sales and received purchases can be edited or deleted (cancelled) for this many days after billing. 0 = never. Bills sent to ZATCA, an IRN / e-way bill or a UAE e-invoice provider can't be edited or deleted at all — make a return."><Input type="number" min={0} name="transactionEditDays" defaultValue={v("transactionEditDays")} /></Field>
         <h2 className="mt-2 font-bold">POS &amp; billing</h2>
         <Checkbox name="pos_allow_overselling" label="Allow negative stock billing — sell even when stock shows 0; the next purchase/production fills the gap" defaultChecked={pos.allow_overselling !== false} />
         <Checkbox name="pos_require_serial" label="Require serial / IMEI when selling tracked products — a bill of a serial-tracked item must name the unit(s) sold" defaultChecked={pos.require_serial === true} />

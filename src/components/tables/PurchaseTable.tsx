@@ -17,7 +17,7 @@ import { fmtDate } from "@/lib/format";
 import { useTimeZone } from "@/components/phone/CountryContext";
 
 type Row = Awaited<ReturnType<typeof purchasesPage>>["rows"][number];
-type Can = { edit: boolean; pay: boolean; receive: boolean; ret: boolean; cancel: boolean };
+type Can = { edit: boolean; pay: boolean; receive: boolean; ret: boolean; cancel: boolean; /** purchase.revert_receipt: deleting a purchase whose stock is in takes it back out */ revert?: boolean };
 
 const SM = "!h-8 !px-2.5 !text-[13px]";
 /** The row key shown on the button of the row the cursor is on (InfiniteTable keys). */
@@ -41,13 +41,15 @@ export function PurchaseTable({ initial, loadMore, sort, sortLink, sym, can, pay
   const [payRow, setPayRow] = useState<Row | null>(null);
   const [cancelRow, setCancelRow] = useState<Row | null>(null);
   const router = useRouter();
+  // a received purchase is edited by taking its stock out and in again: that needs revert + receive as well
+  const canEditRow = (r: Row) => can.edit && (r.status === "ordered" || (can.revert !== false && can.receive));
   const menu = (r: Row): MenuItem[] => {
-    const ordered = r.status === "ordered", received = r.status === "received" || r.status === "partially_received";
+    const received = r.status === "received" || r.status === "partially_received";
     return [
       { label: "Open", icon: "eye", href: `/purchases/${r.id}` },
-      ...(ordered && can.edit ? [{ label: "Edit purchase", icon: "pencil", href: `/purchases/${r.id}/edit` }] : []),
+      ...(r.editable && canEditRow(r) ? [{ label: "Edit purchase", icon: "pencil", href: `/purchases/${r.id}/edit` }] : []),
       ...(received && r.returnable && can.ret ? [{ label: "Return to supplier", icon: "returns", href: `/purchases/${r.id}/return` }] : []),
-      ...(ordered && can.cancel ? [{ label: "Cancel purchase", icon: "ban", danger: true, onClick: () => setCancelRow(r) }] : []),
+      ...(r.cancellable && can.cancel && (r.status === "ordered" || can.revert !== false) ? [{ label: "Delete purchase", icon: "trash", danger: true, onClick: () => setCancelRow(r) }] : []),
     ];
   };
   const cols: Col<Row>[] = [
@@ -72,6 +74,9 @@ export function PurchaseTable({ initial, loadMore, sort, sortLink, sym, can, pay
         <span className="row-acts inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
           {open && can.receive && <LinkButton href={`/purchases/${r.id}/receive`} variant="money" className={SM} data-row-key="r"><Icon name="check" className="h-4 w-4" />Receive stock<K k="R" /></LinkButton>}
           {r.status !== "cancelled" && dueOf(r) > 0.005 && can.pay && payment && <Button type="button" variant={open && can.receive ? "secondary" : "money"} className={SM} data-row-key="p" onClick={() => setPayRow(r)}><Icon name="coins" className="h-4 w-4" />Pay<K k="P" /></Button>}
+          {r.editable && canEditRow(r) && <LinkButton href={`/purchases/${r.id}/edit`} variant="secondary" className={SM} title="Edit purchase" aria-label={`Edit purchase ${r.docNo ?? r.id}`}><Icon name="pencil" className="h-4 w-4" /></LinkButton>}
+          {/* once stock is in: only inside Settings › Business "Edit / delete bills for (days)" */}
+          {r.cancellable && can.cancel && (r.status === "ordered" || can.revert !== false) && <Button type="button" variant="secondary" className={`${SM} !text-red-700`} onClick={() => setCancelRow(r)} title="Delete purchase — received stock comes out; the number stays, marked cancelled" aria-label={`Delete purchase ${r.docNo ?? r.id}`}><Icon name="trash" className="h-4 w-4" /></Button>}
           <MoreMenu items={menu(r)} />
         </span>
       );
@@ -84,9 +89,9 @@ export function PurchaseTable({ initial, loadMore, sort, sortLink, sym, can, pay
       { kind: "link", icon: "eye", title: "View", href: `/purchases/${r.id}` },
       ...(open && can.receive ? [{ kind: "link", icon: "check", title: "Receive stock", short: "Receive", href: `/purchases/${r.id}/receive` } as const] : []),
       ...(owed > 0.005 && can.pay && payment ? [{ kind: "button", icon: "coins", title: "Pay", tone: "green", onClick: () => setPayRow(r) } as const] : []),
-      ...(ordered && can.edit ? [{ kind: "link", icon: "pencil", title: "Edit", href: `/purchases/${r.id}/edit` } as const] : []),
+      ...(r.editable && canEditRow(r) ? [{ kind: "link", icon: "pencil", title: "Edit", href: `/purchases/${r.id}/edit` } as const] : []),
       ...(received && r.returnable && can.ret ? [{ kind: "link", icon: "returns", title: "Return to supplier", short: "Return", href: `/purchases/${r.id}/return` } as const] : []),
-      ...(ordered && can.cancel ? [{ kind: "button", icon: "ban", title: "Cancel purchase", short: "Cancel", tone: "red", onClick: () => setCancelRow(r) } as const] : []),
+      ...(r.cancellable && can.cancel && (r.status === "ordered" || can.revert !== false) ? [{ kind: "button", icon: "trash", title: "Delete purchase", short: "Delete", tone: "red", onClick: () => setCancelRow(r) } as const] : []),
     ];
     return <PhoneCard name={r.supplier ?? "No supplier"} no={<>{r.docNo ?? `#${r.id}`} · {fmtDate(r.docDate, tz)}</>} amount={fmt(r.grandTotal, sym)} struck={r.status === "cancelled"}
       due={owed > 0.005 ? `Due ${fmt(owed, sym)}` : undefined} lines={[r.expectedAt && open ? `Expected ${fmtDate(r.expectedAt, tz)}` : null]}

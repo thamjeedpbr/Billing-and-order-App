@@ -34,7 +34,7 @@ export function a4Css(s: TemplateSettings) {
   return `
   .a4 { --accent: ${st.accent}; --ink: ${st.ink}; --muted: ${st.muted}; --line: ${st.line}; --line-soft: color-mix(in srgb, ${st.line} 45%, #fff); --head: ${st.headBg};
     width: 210mm; min-height: 297mm; padding: ${st.margin}mm ${st.margin}mm ${st.margin + 2}mm; box-sizing: border-box; font-size: ${d.font}px; color: var(--ink); font-family: ${FONTS[st.font]}; }
-  @media print { @page { size: A4 portrait; margin: 0; } body { background: #fff !important; } .no-print { display: none !important; } .a4 { margin: 0; box-shadow: none !important; } }
+  @media print { @page { size: A4 portrait; margin: 0; } body { background: #fff !important; } .no-print { display: none !important; } .a4 { margin: 0; box-shadow: none !important; } div:has(> .a4, > .tpl > .a4) { min-height: 0; padding: 0; background: #fff; } }
   .a4 table { width: 100%; border-collapse: collapse; }
   .a4 .items th { background: var(--head); font-weight: 600; font-size: ${d.font - 1}px; text-transform: uppercase; letter-spacing: .03em; color: color-mix(in srgb, var(--ink) 80%, #fff); padding: ${d.pad}px 6px; border-bottom: 1px solid var(--line-soft); text-align: left; }
   .a4 .items td { padding: ${d.pad}px 6px; border-bottom: 1px solid color-mix(in srgb, var(--line) 25%, #fff); vertical-align: top; }
@@ -362,14 +362,14 @@ export function bottomParts(b: BlockProps, totals?: ReactNode) {
 export const BOTTOM_SECTIONS = ["words", "taxes", "payments", "notes", "totals"] as const;
 export const BOTTOM_LAYOUT = { join: ["totals"], stack: ["taxes", "payments", "notes"] };
 
-export function NotesBlock({ doc, className = "" }: { doc: PrintDoc; className?: string }) {
+export function NotesBlock({ doc, className = "", title = "Notes" }: { doc: PrintDoc; className?: string; title?: ReactNode }) {
   // modules/loyalty.md §10: the points line rides with the notes, so every A4 template prints it
   const pts = doc.loyalty ? <div className="mt-1">You earned <b>{fmtPts(doc.loyalty.earned)}</b> loyalty points on this bill · balance <b>{fmtPts(doc.loyalty.balance)}</b> points</div> : null;
   if (!doc.notes && !doc.repairNote) return pts ? <div className={className}>{pts}</div> : null;
   return (
     <div className={className}>
       {pts}
-      <Label>Notes</Label>
+      <Label>{title}</Label>
       {doc.repairNote && <div className="font-semibold">{doc.repairNote}</div>}
       {doc.notes && !(doc.repairNote && doc.repairNote.startsWith(doc.notes)) && <div className="whitespace-pre-wrap">{doc.notes}</div>}
     </div>

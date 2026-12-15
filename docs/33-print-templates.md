@@ -45,6 +45,7 @@ Already in place and kept: `lib/zatca/qr.ts` (Phase 1 TLV), `services/zatca.ts` 
 |---|---|---|---|
 | `a4.standard` | Standard (**default**) | A4 / A5 | any country, every document |
 | `a4.saudi` | Saudi · boxed bilingual | A4 | ZATCA tax / simplified invoice, credit and debit note. Every field boxed with EN label · value · AR label, seller and buyer national address, bilingual column headings, QR box bottom-left |
+| `a4.saudi-grid` / `a4.saudi-grid-ar` | Saudi · ruled e-invoice (EN + AR / Arabic alone) | A4 | Black and grey grid: heading in the middle, details (ZATCA UUID once signed), Seller \| Buyer, unit price · discount · taxable · VAT % · VAT · total per line, payments beside totals, and a bank · QR · address box at the foot (bank details from Footer › Bank). Added 2026-12-15 (docs/34) |
 | `a4.uae` | UAE · FTA tax invoice | A4 | supplier + customer TRN, VAT 5 % per line, AED, tax credit note, proforma |
 | `a4.india` | India · GST tax invoice | A4 | GSTIN + state code, place of supply, HSN/SAC, CGST+SGST or IGST, HSN summary, IRN/ack, copy label (original / duplicate / triplicate), UPI or e-invoice QR |
 | `a4.minimal` | Minimal · letterhead | A4 | letterhead image; quotation, delivery note, payment receipt, agreements |

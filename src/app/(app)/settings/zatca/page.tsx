@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { pcLabel, zatcaDocLabel } from "@/lib/zatca/labels";
+import { pcLabel, zatcaDocLabel, zatcaPdfReady } from "@/lib/zatca/labels";
 import { notFound } from "next/navigation";
 import { requirePermission, type Session } from "@/lib/auth/session";
 import Link from "next/link";
@@ -16,6 +16,7 @@ import { ZatcaMonitor } from "./ZatcaMonitor";
 import { ZatcaGuide } from "./ZatcaGuide";
 import { ResignButton, SendNowButton, StatusPill, ZatcaBills } from "./ZatcaBills";
 import { zatcaBillsPage } from "./actions";
+import { EinvoicePdfButton } from "@/components/sales/EinvoicePdf";
 import { ArchiveButton } from "./ArchiveDialog";
 import { SendScheduleCard } from "@/components/einv/SendScheduleCard";
 import { sendScheduleOf } from "@/lib/einv/send-schedule";
@@ -175,6 +176,7 @@ async function BillPanel({ businessId, tz, id, closeHref }: { businessId: number
           {d.status === "rejected" && !d.node && <ResignButton documentId={d.documentId} />}
           {d.status === "rejected" && d.contactId && <Link href={`/contacts/${d.contactId}/edit`} className={BTN} target="_blank">Edit customer</Link>}
           <Link href={d.saleHref} className={BTN}>Open the bill</Link>
+          {zatcaPdfReady(d) && <EinvoicePdfButton id={d.documentId} ready className={BTN} />}
           <a href={`/api/zatca/${d.documentId}?v=own`} className={BTN}>XML sent</a>
           {d.hasCleared && <a href={`/api/zatca/${d.documentId}`} className={BTN}>Cleared XML</a>}
         </div>
