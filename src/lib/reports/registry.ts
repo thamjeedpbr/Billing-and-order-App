@@ -21,10 +21,11 @@ import { USED_DEVICE_REPORTS } from "@/lib/services/reports/used-devices";
 import { RENTAL_REPORTS } from "@/lib/services/reports/rental";
 import { STAFF_REPORTS } from "@/lib/services/reports/staff";
 import { INVESTMENT_REPORTS } from "@/lib/services/reports/investments";
+import { Z_REPORTS } from "@/lib/services/reports/z-report";
 
 /** Every report, in menu order. All of them render on `/reports/<slug>`; `href` would point a hub entry at another page. */
 export const REPORTS: ReportDef[] = [
-  ...SALES_REPORTS, ...PERF.sales, ...PURCHASE_REPORTS, ...PERF.purchases, ...STOCK_REPORTS, ...CONTACT_REPORTS, ...PERF.contacts, ...PAYMENT_REPORTS, ...TAX_REPORTS, ...GSTR_REPORTS, ...VAT_REPORTS, ...PROFIT_REPORTS,
+  ...SALES_REPORTS, ...PERF.sales, ...PURCHASE_REPORTS, ...PERF.purchases, ...STOCK_REPORTS, ...CONTACT_REPORTS, ...PERF.contacts, ...PAYMENT_REPORTS, ...TAX_REPORTS, ...GSTR_REPORTS, ...VAT_REPORTS, ...PROFIT_REPORTS, ...Z_REPORTS,
   ...EXPENSE_REPORTS, ...PERF.expenses, ...COMMISSION_REPORTS, ...MANUFACTURING_REPORTS, ...PRODUCTION_COSTING_REPORTS, ...KITCHEN_REPORTS,
   ...LANE_REPORTS, ...REPAIR_REPORTS, ...USED_DEVICE_REPORTS, ...RENTAL_REPORTS, ...INVESTMENT_REPORTS, ...STAFF_REPORTS,
   ...ACTIVITY_REPORTS,

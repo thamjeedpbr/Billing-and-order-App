@@ -3,7 +3,9 @@ import { sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import type { ReportDef, ReportFilters, ReportResult, Row } from "@/lib/reports/types";
-import { window, locScope, pick, userName, n2, optionRows, capRows } from "@/lib/reports/sql";
+import { window, locScope, pick, userName, n2, optionRows, capRows, inList } from "@/lib/reports/sql";
+import { lastMonths } from "@/lib/reports/periods";
+import { localDate } from "@/lib/reports/range";
 
 /**
  * Purchase reports (modules/reports.md §Purchases). A purchase "counts" once stock has come in — status received or
@@ -267,6 +269,167 @@ async function purchaseSale(session: Session, f: ReportFilters): Promise<ReportR
   };
 }
 
+// ---------------------------------------------------------------- product purchase vs sale, month by month
+const PS_MONTHS = ["1", "3", "6", "12"] as const;
+const PS_GROUPS = ["supplier", "category", "brand"] as const;
+const psMonths = (f: ReportFilters) => lastMonths(localDate(f.tz), Number(pick(f.params.months, PS_MONTHS, "3")));
+
+/**
+ * One row per product bought or sold in the last N months, under its supplier / category / brand: stock on hand now,
+ * then the quantity bought and sold in each month. Quantities are in base units and net of returns, dated by the bill
+ * they belong to (a purchase counts what was received; returns come off the month of the original bill).
+ */
+async function productPurchaseSale(session: Session, f: ReportFilters): Promise<ReportResult> {
+  const db = await getDb(); const bid = bidOf(session);
+  const months = psMonths(f);
+  const span: ReportFilters = { ...f, from: months[0]!.from, to: months[months.length - 1]!.to };
+  const g = pick(f.params.groupBy, PS_GROUPS, "supplier");
+  const cat = Number(f.params.category) || null;
+  const ym = sql`to_char(d.doc_date at time zone ${f.tz}, 'YYYY-MM')`;
+  const scope = sql`d.business_id = ${bid} and ${window(span, "d.doc_date")} and ${locScope(session, f, "d.location_id")}`;
+  const moves = await db.execute<{ product_id: number; ym: string; bought: string; sold: string }>(sql`
+    select x.product_id, x.ym, sum(x.bought) as bought, sum(x.sold) as sold from (
+      select dl.product_id, ${ym} as ym, (coalesce(dl.quantity_received, 0) - dl.quantity_returned) * dl.unit_multiplier as bought, 0 as sold
+        from document_lines dl join documents d on d.id = dl.document_id where d.type = 'purchase' and d.status in ${BILLED} and ${scope}
+      union all
+      select dl.product_id, ${ym}, 0, (dl.quantity - dl.quantity_returned) * dl.unit_multiplier
+        from document_lines dl join documents d on d.id = dl.document_id where d.type = 'sale' and d.status = 'final' and ${scope}
+    ) x join products p on p.id = x.product_id
+    where p.business_id = ${bid} ${cat ? sql`and p.category_id = ${cat}` : sql``}
+    group by 1, 2`);
+  const ids = [...new Set(moves.map((m) => Number(m.product_id)))];
+  const info = ids.length ? await db.execute<{ id: number; name: string; sku: string | null; grp: string; stock: string }>(sql`
+    select p.id, p.name, p.sku,
+      ${g === "category" ? sql`coalesce(cat.name, 'Uncategorised')` : g === "brand" ? sql`coalesce(b.name, 'No brand')` : sql`coalesce(sup.name, 'No supplier')`} as grp,
+      coalesce((select sum(sl.qty_on_hand) from stock_levels sl where sl.product_id = p.id and ${locScope(session, f, "sl.location_id")}), 0) as stock
+    from products p
+    left join categories cat on cat.id = p.category_id
+    left join brands b on b.id = p.brand_id
+    left join lateral (select c.display_name as name from documents d join document_lines dl on dl.document_id = d.id join contacts c on c.id = d.contact_id
+      where dl.product_id = p.id and d.business_id = ${bid} and d.type = 'purchase' and d.status in ${BILLED}
+      order by d.doc_date desc, d.id desc limit 1) sup on ${g === "supplier" ? sql`true` : sql`false`}
+    where p.business_id = ${bid} and p.id in ${inList(ids)}`) : [];
+  const byProduct = new Map<number, Row>();
+  for (const p of info) {
+    const row: Row = { grp: p.grp, product: p.name, _href: `/products/${p.id}`, sku: p.sku, stock: Number(p.stock), bought: 0, sold: 0 };
+    for (const m of months) { row[`b_${m.key}`] = 0; row[`s_${m.key}`] = 0; }
+    byProduct.set(Number(p.id), row);
+  }
+  for (const m of moves) {
+    const row = byProduct.get(Number(m.product_id)); if (!row) continue;
+    const b = Number(m.bought), s = Number(m.sold);
+    row[`b_${m.ym}`] = Number(row[`b_${m.ym}`] ?? 0) + b; row[`s_${m.ym}`] = Number(row[`s_${m.ym}`] ?? 0) + s;
+    row.bought = Number(row.bought) + b; row.sold = Number(row.sold) + s;
+  }
+  const rows = [...byProduct.values()].sort((a, b) => String(a.grp).localeCompare(String(b.grp)) || String(a.product).localeCompare(String(b.product)));
+  const bought = rows.reduce((a, r) => a + Number(r.bought), 0), sold = rows.reduce((a, r) => a + Number(r.sold), 0);
+  const groupLabel = g === "category" ? "Category" : g === "brand" ? "Brand" : "Supplier";
+  return {
+    columns: [
+      { key: "grp", label: groupLabel, group: true }, { key: "product", label: "Product", href: "_href" }, { key: "sku", label: "SKU", kind: "mono" },
+      { key: "stock", label: "Stock now", kind: "qty" },
+      ...months.flatMap((m) => [{ key: `b_${m.key}`, label: `${m.label} bought`, kind: "qty" as const }, { key: `s_${m.key}`, label: `${m.label} sold`, kind: "qty" as const }]),
+      { key: "bought", label: "Total bought", kind: "qty" }, { key: "sold", label: "Total sold", kind: "qty" },
+    ],
+    rows,
+    kpis: [
+      { label: "Products", value: String(rows.length), kind: "int" },
+      { label: "Bought", value: String(bought), kind: "qty" },
+      { label: "Sold", value: String(sold), kind: "qty" },
+      { label: "Sold vs bought", value: bought ? String(Math.round((sold / bought) * 1000) / 10) : "0", kind: "pct" },
+    ],
+    note: `Products bought or sold from ${months[0]!.label} to ${months[months.length - 1]!.label}, month by month. Quantities are in base units and net of returns; bought = received on received and partially received purchases, sold = final invoices. `
+      + (g === "supplier" ? "Each product sits under the supplier it was last bought from; its sales count there whoever supplied the stock. " : "")
+      + "Stock now is today's stock on hand in the chosen locations.",
+  };
+}
+
+/** Suppliers for a type-to-search picker. */
+async function supplierOptions(session: Session) {
+  const db = await getDb();
+  const rows = await db.execute<{ id: number; name: string }>(sql`
+    select id, display_name as name from contacts where business_id = ${bidOf(session)} and kind in ('supplier', 'both') and deleted_at is null order by lower(display_name)`);
+  return rows.map((r) => ({ value: String(r.id), label: r.name }));
+}
+
+// ---------------------------------------------------------------- items report: each stock lot to where it went
+const SOURCE_LABEL = sql`case pd.type when 'purchase' then 'Purchase' when 'opening_stock' then 'Opening stock' when 'stock_transfer' then 'Transfer in'
+  when 'stock_adjustment' then 'Adjustment in' when 'production' then 'Production' when 'sale_return' then 'Sales return' else initcap(replace(coalesce(pd.type, 'stock'), '_', ' ')) end`;
+const OUT_LABEL = sql`case cd.type when 'sale' then 'Sale' when 'purchase_return' then 'Purchase return' when 'stock_adjustment' then 'Adjustment out'
+  when 'stock_transfer' then 'Transfer out' when 'production' then 'Used in production' else initcap(replace(cd.type, '_', ' ')) end`;
+const DOC_HREF = (a: string) => sql.raw(`case ${a}.type when 'sale' then '/sales/' || ${a}.id when 'purchase' then '/purchases/' || ${a}.id end`);
+
+/**
+ * One row per stock lot taken by a bill (stock_layer_allocations): the item, which purchase it came in on (supplier,
+ * cost, lot), and where it went (the sale and customer, or a return / adjustment / transfer), with the selling price
+ * and the profit on that piece. Quantities are in base units, less what came back on a return.
+ */
+async function itemsReport(session: Session, f: ReportFilters): Promise<ReportResult> {
+  const by = pick(f.params.dateOf, ["sale", "purchase"] as const, "sale");
+  const supplier = Number(f.params.supplier) || null;
+  const out = pick(f.params.out, ["sale", "all"] as const, "sale");
+  const q = f.q ? `%${f.q}%` : "";
+  const QTY = sql`(a.quantity - a.qty_returned)`;
+  const PRICE = sql`(cl.unit_price_inc / nullif(cl.unit_multiplier, 0))`;
+  const { rows, all, truncated, whole } = await capRows(f, sql`
+    select p.name || case when v.name = 'DEFAULT' then '' else ' - ' || v.name end as item, '/products/' || p.id as _phref,
+      coalesce(v.sku, p.sku) as sku, coalesce(sl.lot_number, pl.lot_number) as lot,
+      sl.received_at as bought_at, ${SOURCE_LABEL} as source, coalesce(pd.doc_no, case when pd.id is not null then '#' || pd.id end) as purchase, ${DOC_HREF("pd")} as _pdhref,
+      sc.display_name as supplier, '/contacts/' || sc.id as _schref, a.unit_cost as unit_cost,
+      cd.doc_date as out_at, ${OUT_LABEL} as went_to, coalesce(cd.doc_no, '#' || cd.id) as bill, ${DOC_HREF("cd")} as _cdhref,
+      case when cd.type = 'sale' then coalesce(cc.display_name, 'Walk-in') else cc.display_name end as customer, '/contacts/' || cc.id as _cchref,
+      l.name as location, ${QTY} as qty, un.short_name as unit,
+      case when cd.type = 'sale' then ${PRICE} end as price,
+      case when cd.type = 'sale' then ${QTY} * ${PRICE} end as amount,
+      ${QTY} * a.unit_cost as cost,
+      case when cd.type = 'sale' then ${QTY} * (cl.unit_price_exc / nullif(cl.unit_multiplier, 0) - a.unit_cost) end as profit,
+      cl.note as note, cd.id as out_id
+    from stock_layer_allocations a
+    join stock_layers sl on sl.id = a.layer_id
+    join document_lines cl on cl.id = a.document_line_id
+    join documents cd on cd.id = cl.document_id
+    join products p on p.id = sl.product_id
+    join variations v on v.id = sl.variation_id
+    left join units un on un.id = p.unit_id
+    left join document_lines pl on pl.id = sl.source_line_id
+    left join documents pd on pd.id = sl.source_document_id
+    left join contacts sc on sc.id = pd.contact_id and pd.type = 'purchase'
+    left join contacts cc on cc.id = cd.contact_id
+    left join locations l on l.id = sl.location_id
+    where sl.business_id = ${bidOf(session)} and ${locScope(session, f, "sl.location_id")}
+      and cd.status not in ('cancelled', 'superseded', 'draft') and cd.type <> 'sale_revision' and ${QTY} > 0
+      and ${by === "sale" ? window(f, "cd.doc_date") : window(f, "sl.received_at")}
+      ${out === "sale" ? sql`and cd.type = 'sale'` : sql``}
+      ${supplier ? sql`and pd.type = 'purchase' and pd.contact_id = ${supplier}` : sql``}
+      ${q ? sql`and (p.name ilike ${q} or v.name ilike ${q} or v.sku ilike ${q} or p.sku ilike ${q} or sl.lot_number ilike ${q} or cd.doc_no ilike ${q} or pd.doc_no ilike ${q})` : sql``}
+    order by cd.doc_date desc, cd.id desc, sl.received_at`, LINE_MAX, ["qty", "amount", "cost", "profit", "out_id"]);
+  const sum = (k: string) => all.reduce((a, r) => a + Number(r[k] ?? 0), 0);
+  const amount = sum("amount"), profit = sum("profit");
+  return {
+    columns: [
+      { key: "item", label: "Item", href: "_phref" }, { key: "sku", label: "SKU", kind: "mono" }, { key: "lot", label: "Lot", kind: "mono" },
+      { key: "bought_at", label: "Bought on", kind: "date" }, { key: "source", label: "Came in by" }, { key: "purchase", label: "Purchase", kind: "mono", href: "_pdhref" },
+      { key: "supplier", label: "Supplier", href: "_schref" }, { key: "unit_cost", label: "Unit cost", kind: "money", noTotal: true },
+      { key: "out_at", label: "Sold on", kind: "date" }, { key: "went_to", label: "Went out by" }, { key: "bill", label: "Bill", kind: "mono", href: "_cdhref" },
+      { key: "customer", label: "Customer", href: "_cchref" }, { key: "location", label: "Location" },
+      { key: "qty", label: "Qty", kind: "qty" }, { key: "unit", label: "Unit" },
+      { key: "price", label: "Selling price", kind: "money", noTotal: true }, { key: "amount", label: "Amount", kind: "money" },
+      { key: "cost", label: "Cost", kind: "money" }, { key: "profit", label: "Profit", kind: "money" }, { key: "note", label: "Note" },
+    ],
+    rows, truncated, whole,
+    kpis: [
+      { label: "Bills", value: String(new Set(all.map((r) => r.out_id)).size), kind: "int" },
+      { label: "Qty", value: String(sum("qty")), kind: "qty" },
+      { label: "Sold for", value: n2(amount) },
+      { label: "Cost", value: n2(sum("cost")) },
+      { label: "Profit", value: n2(profit), tone: profit >= 0 ? "green" : "red" },
+    ],
+    note: `Each lot of stock taken by a ${out === "sale" ? "sale" : "sale, return, adjustment, transfer or production"} ${by === "sale" ? "in the window" : "that came in during the window"}, with the purchase it came from. `
+      + "Unit cost is the FIFO cost frozen on the lot (before tax, shipping landed in); selling price is per base unit including tax; profit = qty × (price before tax − unit cost). "
+      + "Stock moved in from another shop shows the transfer, not the original purchase. Items that do not track stock have no lots, so they are not listed.",
+  };
+}
+
 const groupParam = (keys: readonly GroupKey[], d: GroupKey) => ({ key: "groupBy", label: "Group by", options: groupOptions(keys), default: d });
 
 export const PURCHASE_REPORTS: ReportDef[] = [
@@ -284,5 +447,20 @@ export const PURCHASE_REPORTS: ReportDef[] = [
   { slug: "purchase-items", title: "Purchase by item", group: "purchases", description: "Quantity ordered and received and cost, grouped by product, variation, category, brand, supplier, purchase, location or day.", perm: "report.purchases", defaultRange: "month",
     params: async () => [groupParam(GROUP_KEYS, "product")], run: purchaseByItem },
   { slug: "purchase-returns", title: "Purchase returns", group: "purchases", description: "Goods sent back to suppliers in the window with the purchase they were raised against.", perm: "report.purchases", defaultRange: "month", run: purchaseReturns },
+  { slug: "product-purchase-sale", title: "Product purchase vs sale", group: "purchases", description: "Per product, month by month: quantity bought and sold over the last 1, 3, 6 or 12 months, with stock on hand now, grouped by supplier, category or brand.",
+    perm: "report.purchases", dated: false, subtitle: (f) => { const m = psMonths(f); return m.length === 1 ? m[0]!.label : `${m[0]!.label} – ${m[m.length - 1]!.label}`; },
+    params: async (s) => [
+      { key: "months", label: "Months", options: PS_MONTHS.map((v) => ({ value: v, label: v === "1" ? "This month" : `Last ${v} months` })), default: "3" },
+      { key: "groupBy", label: "Group by", options: [{ value: "supplier", label: "Supplier" }, { value: "category", label: "Category" }, { value: "brand", label: "Brand" }], default: "supplier" },
+      { key: "category", label: "Category", options: await optionRows(s, "categories"), any: "All categories" },
+    ], run: productPurchaseSale },
+  { slug: "items-report", title: "Items report", group: "purchases", description: "Every lot of stock from the purchase it came in on to the bill it went out on: supplier, cost, customer, selling price and profit.",
+    perm: "report.purchases", defaultRange: "month",
+    views: [{ value: "all", label: "Items", hint: "Purchase → sale, lot by lot", search: "Search item, SKU, lot or bill" }],
+    params: async (s) => [
+      { key: "dateOf", label: "Dates are", options: [{ value: "sale", label: "Sold in the window" }, { value: "purchase", label: "Bought in the window" }], default: "sale" },
+      { key: "out", label: "Went out by", options: [{ value: "sale", label: "Sales only" }, { value: "all", label: "Any (returns, adjustments, transfers)" }], default: "sale" },
+      { key: "supplier", label: "Supplier", options: await supplierOptions(s), any: "All suppliers", search: true },
+    ], run: itemsReport },
   { slug: "purchase-sale", title: "Purchase & sale", group: "purchases", description: "Purchases, sales, returns and dues side by side, with the net difference.", perm: "report.purchases", defaultRange: "month", run: purchaseSale },
 ];

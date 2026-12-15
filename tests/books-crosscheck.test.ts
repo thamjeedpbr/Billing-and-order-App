@@ -206,6 +206,23 @@ run("books cross-check", () => {
     expect(bills.map((b) => [Number(b.income), Number(b.cost)])).toEqual([[500, 300]]);
     expect(await profitModulePanel(session, f({}, "module"), "rental")).toBeNull();   // switched off
     dump("by module", byMod.rows);
+    // Z report: net sales, net purchases and expenses are the P&L's; sales in hand = net sales + charges − net purchases − expenses
+    const zRow = (item: string) => Number(out.get("z-report")!.rows.find((r) => r.item === item)!.amount);
+    expect(zRow("Net sales")).toBeCloseTo(netSales, 2);
+    expect(zRow("Net purchases")).toBeCloseTo(plRow("Net purchases"), 2);
+    expect(zRow("Expenses")).toBeCloseTo(expenses, 2);
+    expect(zRow("Delivery & other charges")).toBeCloseTo(charges, 2);
+    expect(zRow("Sales in hand")).toBeCloseTo(netSales + charges - plRow("Net purchases") - expenses, 2);
+    // items report: the stocked item's lots went out on s1 (12, 2 back), s2 and s4 (s3 was cancelled) — their cost is the FIFO cost of goods
+    const items = out.get("items-report:all")!.rows.filter((r) => String(r.item).includes(tag));
+    expect(sum(items, "qty")).toBeCloseTo(12 - 2 + 1 + 1, 4);
+    expect(sum(items, "cost")).toBeCloseTo(cogs, 2);
+    expect(sum(items, "amount")).toBeCloseTo((12 - 2 + 1 + 1) * 150, 2);
+    expect(new Set(items.map((r) => r.supplier))).toEqual(new Set([`Sup ${tag}`]));
+    // product purchase vs sale: this month's received purchases less the debit note, sales less the credit note, and stock now
+    const ps = out.get("product-purchase-sale")!.rows.find((r) => String(r.product) === `X-${tag}`)!;
+    expect([Number(ps.bought), Number(ps.sold), Number(ps.stock)]).toEqual([10 + 5 - 1, 12 - 2 + 1 + 1, Number(mv!.onhand)]);
+    expect(ps.grp).toBe(`Sup ${tag}`);
     // profit by item: the same cost of goods (it shows line revenue, before charges and round-off)
     expect(kpi("sales-profit", "Cost of goods")).toBeCloseTo(cogs + outside, 1);
     expect(kpi("sales-profit", "Revenue (exc tax)")).toBeCloseTo(netSales - 0.4, 2);
