@@ -1,7 +1,7 @@
 "use client";
 import { positionIfAllowed } from "@/lib/geo";
 import { keepFields } from "@/lib/keep-form";
-import { useActionState, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useActionState, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { onPhone } from "@/lib/phone-sale";
 import { itemName } from "@/lib/format";
 import type { SaleUiSettings } from "@/lib/sale-settings";
@@ -18,12 +18,8 @@ import { LineGrid } from "@/components/documents/LineGrid";
 import { fmt, totalsMath, type EditLine } from "@/components/documents/money";
 import type { CustomerOption } from "@/lib/services/sale-options";
 import { CustomerPicker } from "./CustomerPicker";
-import {
-  CollectPaymentModal,
-  type PaymentMethodOption,
-  type PaymentAccountOption,
-  type PaymentLineItem,
-} from "@/components/payments/CollectPaymentModal";
+import type { PaymentMethodOption, PaymentAccountOption } from "@/components/payments/CollectPaymentModal";
+import { MultiPayField, splitProblem, type SplitLine } from "@/components/payments/MultiPay";
 import { customerWallet } from "@/lib/services/sales";
 import { openSalePrint } from "@/lib/print-sale";
 import { useNow } from "@/components/ui/useNow";
@@ -63,7 +59,7 @@ export type SaleDockState = {
   contactId: string;
   discountType: string; discountValue: string; shipping: string; other: Charge[];
   payMode: PayMode; payMethodId: string; payAccountId: string; customPayAmount: string; payReferenceNo: string;
-  multiPayments: PaymentLineItem[]; useWallet: boolean; tendered: string;
+  multiPayments: SplitLine[]; useWallet: boolean; tendered: string;
   notes: string; referenceNo: string; locationId: string; docDate: string; priceGroup: string;
   showCharges: boolean; showMore: boolean;
 };
@@ -171,8 +167,7 @@ export function SaleForm({
   const [payAccountId, setPayAccountId] = useState<string>(accounts[0]?.id ? String(accounts[0].id) : "");
   const [customPayAmount, setCustomPayAmount] = useState<string>("");
   const [payReferenceNo, setPayReferenceNo] = useState<string>("");
-  const [multiPayments, setMultiPayments] = useState<PaymentLineItem[]>([]);
-  const [payModalOpen, setPayModalOpen] = useState(false);
+  const [multiPayments, setMultiPayments] = useState<SplitLine[]>([]);
   // cash counted at the counter: screen-only, works out the change to give back (not posted)
   const [tendered, setTendered] = useState("");
 
@@ -200,19 +195,7 @@ export function SaleForm({
   // editing a billed invoice: only a walk-in bill may move onto a customer's account
   const lockCustomer = !!editFinal && !editFinal.walkIn;
 
-  const isCreditMethod = useCallback(
-    (methodId: number) => {
-      const m = methods.find((x) => x.id === methodId);
-      return m?.kind === "credit" || m?.code === "credit";
-    },
-    [methods]
-  );
-
-  const multiPaidSum = useMemo(() => {
-    return multiPayments
-      .filter((p) => !isCreditMethod(p.paymentMethodId))
-      .reduce((sum, p) => sum + Number(p.amount || 0), 0);
-  }, [multiPayments, isCreditMethod]);
+  const multiPaidSum = useMemo(() => multiPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0), [multiPayments]);
 
   const walletUse = useWallet && walletAvail > 0.005 ? Math.min(walletAvail, grandTotalNumber) : 0;
   const payableNumber = Math.max(0, grandTotalNumber - walletUse); // what money / credit must cover
@@ -236,7 +219,7 @@ export function SaleForm({
   // editing a billed invoice: the extra over what was paid can be collected right here
   const [collectText, setCollectText] = useState<string | null>(null); // null = collect the whole extra
   const extraDue = editFinal ? Math.max(0, Math.round((grandTotalNumber - Number(editFinal.paid)) * 100) / 100) : 0;
-  const collectNow = editFinal ? Math.min(extraDue, Math.max(0, Number(collectText ?? extraDue) || 0)) : 0;
+  const collectNow = editFinal ? payMode === "multi" ? Math.min(extraDue, multiPaidSum) : Math.min(extraDue, Math.max(0, Number(collectText ?? extraDue) || 0)) : 0;
   const leftDue = Math.max(0, extraDue - collectNow);
   const editBlocked = !!editFinal && isWalkIn && leftDue > 0.005;
 
@@ -343,7 +326,7 @@ export function SaleForm({
     applyState: (s) => {
       setLines(s.lines); setAsOrder(canOrder && s.asOrder); setOrderDate(s.orderDate); setOrderTime(s.orderTime); setOrderType(s.orderType);
       setContactId(s.contactId); setDiscountType(s.discountType); setDiscountValue(s.discountValue); setShipping(s.shipping); setOther(s.other);
-      setPayMode(s.payMode); setPayMethodId(s.payMethodId); setPayAccountId(s.payAccountId); setCustomPayAmount(s.customPayAmount);
+      setPayMode(s.payMode === "multi" && !s.multiPayments.length ? "full" : s.payMode); setPayMethodId(s.payMethodId); setPayAccountId(s.payAccountId); setCustomPayAmount(s.customPayAmount);
       setPayReferenceNo(s.payReferenceNo); setMultiPayments(s.multiPayments); setUseWallet(s.useWallet); setTendered(s.tendered);
       setNotes(s.notes); setReferenceNo(s.referenceNo); setLocationId(s.locationId); setDocDate(s.docDate); setPriceGroup(s.priceGroup);
       setShowCharges(s.showCharges || Number(s.shipping) !== 0 || s.other.length > 0); setShowMore(s.showMore);
@@ -360,7 +343,11 @@ export function SaleForm({
   const priceGroupName = priceGroups.find((g) => String(g.id) === priceGroup)?.name ?? null;
   const locationName = locations.find((l) => String(l.id) === locationId)?.name ?? null;
   const moreOpen = showMore || !!err?.fieldErrors?.locationId;
-  const primaryDisabled = pending || !lines.length || (asOrder ? orderPast : dueAmount > 0 && isWalkIn);
+  // the amounts were entered for the total as it was then: the bill may have changed since
+  const splitWrong = payMode === "multi" ? splitProblem(multiPayments, editFinal ? extraDue : payableNumber, sym, { part: asOrder || !isWalkIn }) : null;
+  // cash typed in that does not cover the bill: the rest has to be paid another way (or go on account with Part now)
+  const cashShort = !editFinal && payMode === "full" && isCash && Number(tendered || 0) > 0 && Number(tendered) < actualPayAmount - 0.005;
+  const primaryDisabled = pending || !lines.length || !!splitWrong || cashShort || (asOrder ? orderPast : dueAmount > 0 && isWalkIn);
   const topMethods = payMethods.slice(0, 3), restMethods = payMethods.slice(3);
   const pickMethod = (v: string) => {
     setPayMethodId(v);
@@ -412,7 +399,7 @@ export function SaleForm({
       <input type="hidden" name="paymentMethodId" value={payMethodId} />
       <input type="hidden" name="payAccountId" value={payAccountId} />
       <input type="hidden" name="payReferenceNo" value={payReferenceNo} />
-      <input type="hidden" name="paymentsJson" value={!editFinal && payMode === "multi" && multiPayments.length > 0 ? JSON.stringify(multiPayments) : ""} />
+      <input type="hidden" name="paymentsJson" value={payMode === "multi" && multiPayments.length > 0 ? JSON.stringify(multiPayments) : ""} />
       <input type="hidden" name="walletAmount" value={!editFinal && submitStatus === "final" && !asOrder ? String(walletUse) : "0"} />
 
       <EditorLayout
@@ -531,9 +518,9 @@ export function SaleForm({
                   </label>
                 )}
                 <div className="grid grid-cols-3 gap-2">
-                  <Choice on={payMode === "full"} onClick={() => choosePay("full")}>{asOrder ? "Full advance" : "Paid now"}</Choice>
+                  <Choice on={payMode === "full" || (payMode === "multi" && dueAmount <= 0.005)} onClick={() => choosePay("full")}>{asOrder ? "Full advance" : "Paid now"}</Choice>
                   <Choice on={payMode === "credit"} onClick={() => choosePay("credit")}>{asOrder ? "No advance" : "Pay later"}</Choice>
-                  <Choice on={payMode === "custom"} onClick={() => choosePay("custom")}>{asOrder ? "Part advance" : "Part now"}</Choice>
+                  <Choice on={payMode === "custom" || (payMode === "multi" && dueAmount > 0.005)} onClick={() => choosePay("custom")}>{asOrder ? "Part advance" : "Part now"}</Choice>
                 </div>
 
                 {(payMode === "full" || payMode === "custom") && payMethods.length > 0 && (
@@ -583,6 +570,16 @@ export function SaleForm({
                   </div>
                 )}
 
+                {payMode !== "credit" && (payableNumber > 0.005 || payMode === "multi") && (
+                  <MultiPayField
+                    split={payMode === "multi" ? multiPayments : null} onSplit={(l) => { setMultiPayments(l ?? []); setPayMode(l ? "multi" : "full"); }}
+                    total={payableNumber.toFixed(2)} sym={sym} methods={payMethods} accounts={accounts}
+                    part={asOrder || !isWalkIn} partLabel={asOrder ? "due" : "credit"} partName={selectedCustomer?.name}
+                    typed={payMode === "custom" ? { methodId: Number(payMethodId), accountId: Number(payAccountId) || null, amount: customPayAmount } : isCash ? { methodId: Number(payMethodId), accountId: Number(payAccountId) || null, amount: tendered } : null}
+                    askRest={payMode === "full"}
+                  />
+                )}
+
                 {payMode === "credit" && (
                   <div className={`rounded-lg px-3 py-2 text-[13.5px] ${!asOrder && isWalkIn ? "bg-stop-soft text-stop" : "bg-zebra text-ink-soft"}`}>
                     {asOrder
@@ -591,40 +588,6 @@ export function SaleForm({
                       ? "A walk-in customer cannot pay later. Pick or add a customer above."
                       : <>{walletUse > 0 ? <>After {fmt(walletUse, sym)} from the wallet, <b className="text-ink">{fmt(payableNumber, sym)}</b></> : <>The whole <b className="text-ink">{fmt(grandTotalNumber, sym)}</b></>} goes on <b className="text-ink">{selectedCustomer?.name}</b>&apos;s account to be paid later.</>}
                   </div>
-                )}
-
-                {payMode === "multi" && (
-                  multiPayments.length === 0 ? (
-                    <div className="rounded-lg border border-dashed border-line px-3 py-3 text-center text-[13.5px] text-ink-soft">
-                      No split set yet.{" "}
-                      <button type="button" onClick={() => setPayModalOpen(true)} className="font-semibold text-accent hover:underline">Set the split</button>
-                    </div>
-                  ) : (
-                    <div className="flex flex-col gap-1 rounded-lg border border-accent bg-brand-soft px-3 py-2 text-[14px]">
-                      <div className="flex items-center justify-between font-semibold text-accent-2">
-                        <span>Split across {multiPayments.length} methods</span>
-                        <button type="button" onClick={() => setPayModalOpen(true)} className="text-[13px] font-semibold text-accent hover:underline">Edit</button>
-                      </div>
-                      {multiPayments.map((p, idx) => {
-                        const isCred = isCreditMethod(p.paymentMethodId);
-                        const m = methods.find((m) => m.id === p.paymentMethodId);
-                        return (
-                          <div key={idx} className="flex items-center justify-between">
-                            <span>{isCred ? "Pay later" : m?.name ?? "Payment"}</span>
-                            <span className="font-semibold tabular-nums">{fmt(p.amount, sym)}</span>
-                          </div>
-                        );
-                      })}
-                      <div className="flex items-center justify-between border-t border-[#c9d9f8] pt-1 text-[13px] text-ink-soft">
-                        <span>Collected now</span><span className="font-semibold tabular-nums text-ink">{fmt(actualPayAmount, sym)}</span>
-                      </div>
-                      {dueAmount > 0 && (
-                        <div className="flex items-center justify-between text-[13px] text-ink-soft">
-                          <span>Still owed</span><span className="font-semibold tabular-nums text-accent">{fmt(dueAmount, sym)}</span>
-                        </div>
-                      )}
-                    </div>
-                  )
                 )}
 
                 {(payMode === "full" || payMode === "custom") && (
@@ -642,11 +605,6 @@ export function SaleForm({
                   </div>
                 )}
 
-                {payMode !== "multi" && (
-                  <button type="button" onClick={() => { setPayMode("multi"); setPayModalOpen(true); }} className="self-start text-[13.5px] font-semibold text-accent hover:underline">
-                    Split across methods
-                  </button>
-                )}
               </SideSection>
             )}
 
@@ -709,7 +667,7 @@ export function SaleForm({
                   <span className="font-semibold text-ink">Collect now</span>
                   <span className="text-ink-soft">extra <b className="tabular-nums text-ink">{fmt(extraDue, sym)}</b></span>
                 </div>
-                <div className="grid grid-cols-[1fr_1fr_96px] gap-1.5">
+                {payMode !== "multi" && <div className="mb-1.5 grid grid-cols-[1fr_1fr_96px] gap-1.5">
                   <Select value={payMethodId} onChange={(e) => setPayMethodId(e.target.value)} className="!h-[34px] text-[13px]" aria-label="Payment method">
                     {methods.filter((m) => m.kind !== "credit").map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
                   </Select>
@@ -717,7 +675,10 @@ export function SaleForm({
                     {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                   </Select>
                   <Input value={collectText ?? String(extraDue)} onChange={(e) => setCollectText(e.target.value.replace(/[^0-9.]/g, ""))} onFocus={(e) => e.target.select()} inputMode="decimal" aria-label="Amount collected now" className="!h-[34px] text-right text-[13.5px] font-semibold tabular-nums" />
-                </div>
+                </div>}
+                <MultiPayField split={payMode === "multi" ? multiPayments : null} onSplit={(l) => { setMultiPayments(l ?? []); setPayMode(l ? "multi" : "full"); }}
+                  total={extraDue.toFixed(2)} sym={sym} methods={payMethods} accounts={accounts} part={!isWalkIn} partLabel="credit" partName={selectedCustomer?.name}
+                  typed={{ methodId: Number(payMethodId), accountId: Number(payAccountId) || null, amount: collectText ?? "" }} />
               </div>
             )}
             <div className={`rounded-lg border px-3 py-2 text-[13px] leading-snug ${editBlocked ? "border-[#f3c6c6] bg-stop-soft text-stop" : "border-line bg-zebra text-ink-soft"}`}>
@@ -802,32 +763,6 @@ export function SaleForm({
         />
         </div>
       </EditorLayout>
-      {payModalOpen && (
-        <CollectPaymentModal
-          title={`Split the payment, ${id ? `kept bill ${id}` : "new bill"}`}
-          total={payableNumber.toFixed(2)}
-          subtitle={walletUse > 0 ? `Bill ${fmt(grandTotalNumber, sym)}, ${fmt(walletUse, sym)} from the wallet` : undefined}
-          sym={sym}
-          methods={methods}
-          accounts={accounts}
-          customer={selectedCustomer}
-          canCredit={!isWalkIn}
-          confirmLabel="Use this split"
-          onClose={() => setPayModalOpen(false)}
-          onConfirm={(pays: PaymentLineItem[]) => {
-            setMultiPayments(pays);
-            setPayMode("multi");
-            setPayModalOpen(false);
-            const paid = pays
-              .filter((p) => !isCreditMethod(p.paymentMethodId))
-              .reduce((sum, p) => sum + Number(p.amount || 0), 0);
-            const cred = pays
-              .filter((p) => isCreditMethod(p.paymentMethodId))
-              .reduce((sum, p) => sum + Number(p.amount || 0), 0);
-            toast(`Split set: ${fmt(paid, sym)} collected${cred > 0 ? `, ${fmt(cred, sym)} to pay later` : ""}`);
-          }}
-        />
-      )}
     </form>
   );
 }

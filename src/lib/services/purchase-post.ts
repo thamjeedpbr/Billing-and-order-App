@@ -11,6 +11,7 @@ import { editWindowMessage, inEditWindow } from "@/lib/sale-rules";
 import { receiveStock, type Tx } from "./stock";
 import { normaliseSerial, serialsField } from "@/lib/serials";
 import { openRegisterFor } from "./register";
+import { payLinesOf, type SplitPay } from "@/lib/payments/split";
 import { getOrCreateCustomProduct, paymentMethodsFor, releaseDocumentPayments } from "./sale-post";
 import { reverseDocumentStock } from "./stock";
 import { liveDealOf } from "./investment-deals";
@@ -322,10 +323,10 @@ export type SavedPurchase = { id: number; docNo: string | null; /** stock came i
  * - `receiveNow` ("Yes, it is here"): every line received in full, so stock goes up on this one save. Lines that need a
  *   batch number or an expiry date cannot be received without them: the purchase is then left as ordered and
  *   `needsDetails` sends the user to the receive screen to type them.
- * - `pay.amount` (Paid now / Part now): one payment to the supplier, never more than the bill; the rest stays on
- *   their account.
+ * - `pay.amount` (Paid now / Part now): one payment to the supplier, or one per method with `pay.split` (Multi-pay,
+ *   adding up to it), never more than the bill; the rest stays on their account.
  */
-export async function createPurchaseTx(tx: Tx, session: Session, input: z.infer<typeof headerSchema>, pay: { amount: number; paymentMethodId: number | null; accountId: number | null; referenceNo: string | null }): Promise<SavedPurchase> {
+export async function createPurchaseTx(tx: Tx, session: Session, input: z.infer<typeof headerSchema>, pay: { amount: number; paymentMethodId: number | null; accountId: number | null; referenceNo: string | null; split?: SplitPay[] | null }): Promise<SavedPurchase> {
   const { lines, totals, header } = await buildPurchase(tx, session, input);
   const doc = await insertDocument(tx, session, { type: "purchase", status: "ordered", docType: "purchase", header, lines, totals });
   await logEvent(tx, { businessId: session.business!.id, userId: session.user.id, entity: "purchase", entityId: doc.id, action: "created", changes: { docNo: doc.docNo, grandTotal: totals.grandTotal } });
@@ -340,7 +341,9 @@ export async function createPurchaseTx(tx: Tx, session: Session, input: z.infer<
     }
   }
   const amount = Decimal.min(new Decimal(pay.amount || 0), new Decimal(totals.grandTotal)).toDecimalPlaces(2);
-  if (amount.gt(0) && pay.paymentMethodId) await payPurchaseTx(tx, session, doc.id, { amount: amount.toNumber(), paymentMethodId: pay.paymentMethodId, accountId: pay.accountId, referenceNo: pay.referenceNo, paidAt: input.docDate, note: null });
+  if (amount.gt(0) && (pay.paymentMethodId || pay.split?.length)) {
+    for (const l of payLinesOf(pay.split, amount, { paymentMethodId: pay.paymentMethodId!, accountId: pay.accountId, referenceNo: pay.referenceNo })) await payPurchaseTx(tx, session, doc.id, { ...l, paidAt: input.docDate, note: null });
+  }
   return { id: doc.id, docNo: doc.docNo, received, needsDetails };
 }
 
@@ -353,6 +356,8 @@ export type QuickPurchaseInput = {
   contactId: number; locationId: number; docDate: string; referenceNo: string | null;
   lines: Array<{ variationId: number; quantity: number; price: number }>;
   paymentMethodId: number | null; accountId: number | null;
+  /** Multi-pay: several methods adding up to the bill, in place of `paymentMethodId` */
+  split?: SplitPay[] | null;
 };
 /**
  * What a supplier sold us before (Buy stock lists these first): variation → last price paid per unit (tax included),
@@ -396,13 +401,15 @@ export async function quickPurchaseTx(tx: Tx, session: Session, input: QuickPurc
     lines: saved.map((l) => ({ lineId: l.id, quantity: Number(l.quantity), unitCost: null, lotNumber: null, mfgDate: null, expiryDate: null, updateSellPrice: null })),
   });
   const total = new Decimal(totals.grandTotal).toDecimalPlaces(2);
-  if (input.paymentMethodId != null && total.gt(0)) {
-    const [pm] = await tx.select({ ok: s.paymentMethods.allowedInPurchase }).from(s.paymentMethods).where(and(eq(s.paymentMethods.id, input.paymentMethodId), eq(s.paymentMethods.businessId, bid)));
-    if (pm && !pm.ok) throw new AppError("This payment method isn't used for supplier payments — pick another", "paymentMethodId");
+  const paid = input.paymentMethodId != null || !!input.split?.length;
+  if (paid && total.gt(0)) {
+    const pays = payLinesOf(input.split, total, { paymentMethodId: input.paymentMethodId!, accountId: input.accountId, referenceNo: null });
+    const pms = await tx.select({ ok: s.paymentMethods.allowedInPurchase }).from(s.paymentMethods).where(and(inArray(s.paymentMethods.id, pays.map((p) => p.paymentMethodId)), eq(s.paymentMethods.businessId, bid)));
+    if (pms.some((m) => !m.ok)) throw new AppError("This payment method isn't used for supplier payments — pick another", "paymentMethodId");
     const reg = await openRegisterFor(tx, session.user.id);
-    await payPurchaseTx(tx, session, doc.id, { amount: total.toNumber(), paymentMethodId: input.paymentMethodId, accountId: input.accountId, referenceNo: input.referenceNo, paidAt: input.docDate, note: null, registerId: reg?.id ?? null });
+    for (const l of pays) await payPurchaseTx(tx, session, doc.id, { ...l, referenceNo: l.referenceNo ?? input.referenceNo, paidAt: input.docDate, note: null, registerId: reg?.id ?? null });
   }
-  return { id: doc.id, docNo: doc.docNo ?? "", total: total.toFixed(2), paid: input.paymentMethodId != null, items: input.lines.length };
+  return { id: doc.id, docNo: doc.docNo ?? "", total: total.toFixed(2), paid, items: input.lines.length };
 }
 
 /** Cancelling a purchase / undoing its receipt (Purchases › Revert receipt / Cancel purchase). */

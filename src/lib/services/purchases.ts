@@ -1,4 +1,5 @@
 "use server";
+import { splitField } from "@/lib/payments/split";
 import { revalidatePath } from "next/cache";
 import { and, desc, eq, ilike, inArray, isNull, or, sql, asc } from "drizzle-orm";
 import { z } from "zod";
@@ -52,6 +53,8 @@ const payOnSave = {
   paymentMethodId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable()).default(null),
   payAccountId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable()).default(null),
   payReferenceNo: z.string().trim().nullable().default(null),
+  /** Multi-pay: JSON from the form — several methods adding up to `payAmount`, in place of `paymentMethodId` */
+  paySplit: splitField,
   /** JSON from the form: Pay with investors on this save (the deal's fields less the purchase and the date) */
   invest: z.preprocess((v) => { if (v === "" || v == null) return null; if (typeof v !== "string") return v; try { return JSON.parse(v); } catch { return v; } },
     dealSchema.omit({ purchaseId: true, paidAt: true }).nullable()).default(null),
@@ -59,10 +62,10 @@ const payOnSave = {
 
 export const createPurchase = action({
   schema: headerSchema.extend(payOnSave), permission: "purchase.create",
-  run: async ({ payAmount, paymentMethodId, payAccountId, payReferenceNo, invest, ...input }, session): Promise<SavedPurchase> => {
+  run: async ({ payAmount, paymentMethodId, payAccountId, payReferenceNo, paySplit, invest, ...input }, session): Promise<SavedPurchase> => {
     if (input.receiveNow && !can(session, "purchase.receive")) throw new AppError("You are not allowed to bring stock in. Choose \"Not yet, it is coming\" and ask someone who can receive it.");
     if (payAmount > 0 && !(can(session, "purchase.add_payment") && can(session, "payment.pay_supplier"))) throw new AppError("You are not allowed to pay suppliers. Choose Pay later.");
-    if (payAmount > 0 && !paymentMethodId) throw new AppError("Pick how it was paid", "paymentMethodId");
+    if (payAmount > 0 && !paymentMethodId && !paySplit) throw new AppError("Pick how it was paid", "paymentMethodId");
     if (invest) {
       // the module, the investments right and paying suppliers (the deal pays the supplier) — the same rule as on a saved purchase
       if (!can(session, "investments.invest") || !(can(session, "purchase.add_payment") && can(session, "payment.pay_supplier"))) throw new AppError("You are not allowed to pay with investors' money. Choose another way of paying.");
@@ -70,7 +73,7 @@ export const createPurchase = action({
     }
     const db = await getDb();
     const saved = await db.transaction(async (tx) => {
-      const p = await createPurchaseTx(tx, session, input, { amount: payAmount, paymentMethodId, accountId: payAccountId, referenceNo: payReferenceNo });
+      const p = await createPurchaseTx(tx, session, input, { amount: payAmount, paymentMethodId, accountId: payAccountId, referenceNo: payReferenceNo, split: paySplit });
       if (!invest) return p;
       const deal = await payWithInvestorsTx(tx, session, { ...invest, purchaseId: p.id, paidAt: input.docDate });
       return { ...p, dealNo: deal.dealNo };
@@ -106,7 +109,7 @@ export async function purchaseFormAction(id: number | null, _prev: ActionResult<
     receiveNow: fd.get("receiveNow") === "on",
   };
   const res: ActionResult<SavedPurchase> = id ? await updatePurchase({ ...input, id })
-    : await createPurchase({ ...input, payAmount: fd.get("payAmount"), paymentMethodId: fd.get("paymentMethodId") || null, payAccountId: fd.get("payAccountId") || null, payReferenceNo: fd.get("payReferenceNo") || null, invest: fd.get("invest") || null });
+    : await createPurchase({ ...input, payAmount: fd.get("payAmount"), paymentMethodId: fd.get("paymentMethodId") || null, payAccountId: fd.get("payAccountId") || null, payReferenceNo: fd.get("payReferenceNo") || null, paySplit: fd.get("paySplit"), invest: fd.get("invest") || null });
   if (res.ok) { revalidatePath("/purchases"); revalidatePath(`/purchases/${res.data.id}`); if (res.data.received) { revalidatePath("/inventory", "layout"); revalidatePath("/contacts", "layout"); } }
   return res;
 }

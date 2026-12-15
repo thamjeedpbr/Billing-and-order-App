@@ -105,6 +105,26 @@ All rows of a save are **one voucher** (`money_vouchers`, numbers `RV-{fy}-{seq}
 - **Esc / ✕** closes; when something is typed it asks first ("Close without saving"; Minimise keeps it). Clicking outside minimises when something is typed, else closes.
 - **Keys:** Alt+R Receive payment · Alt+P Make payment · Alt+X Add expense (from any page, when the user may use them) · Alt+M minimise · Ctrl+S save · F3 search · in Make/Receive payment: type to search, ↓/Enter to pick, type the amount, Enter saves. While a window is open the global keys (and the POS's F-keys and Esc) act inside it, Tab stays inside it. Alt, not Ctrl+M: the desktop app's Window menu minimises the whole program with Ctrl+M on Windows.
 
+## 3c. Multi-pay — one bill, several ways of paying (built 2026-12-15)
+
+Mock-up: `docs/mockups/multi-pay.html`. Two ways in, the same window (`components/payments/MultiPay.tsx`):
+
+1. **Type less, tap another method.** ₹1,000 bill, Cash, 100 → "₹900 left. Pay the rest with UPI / Card …" (or just tap UPI): the window opens with Cash 100 and UPI 900 filled in.
+2. **➗ Multi-pay** beside the methods: every method in one list with an amount box, **+ Balance** puts what is left on that method, one button.
+
+Rules (`lib/payments/multi-pay.ts`, shown and posted from the same sums):
+- The amounts must cover the total. The rest may stay open only where it can be owed: a named customer's bill (goes on their account), a document's dues, a purchase.
+- More than the total is refused, except cash from a customer (change to give back: the cash payment is net, the cash handed over is kept in `tendered` on bills) and a contact's dues (kept as an advance).
+- Credit is never a row. Each method's usual account is picked; office screens can change it and add a reference.
+- No amount typed yet: what is entered in the window becomes the amount.
+- New bill: cash received that does not cover the bill blocks Save until the rest is paid another way (Part now still puts it on account).
+
+Screens: Classic POS and every Collect / Pay window (`CollectPaymentModal`), Simple POS pay sheet, Receive / Pay money, Add expense, Buy stock; New bill and "Collect now" on an edited bill; Purchases; Add expense; Receive / Make payment; rental settle and interim bill; repair advance; used devices (buy, pay the seller); lanes and rounds. Forms use `MultiPayField` (button → window → list with Edit / Remove).
+
+Posting: the form sends `split` (`paySplit` on form posts) and the service makes one payment per method with `payLinesOf()` (`lib/payments/split.ts`), in the same transaction, refusing amounts that do not add up. A purchase or an expense stays one document. At the counter a contact's money is one voucher with a row per method; an expense or salary is one row with several payments (`postRow`), and cancelling the voucher takes them all back.
+
+One method only, as before: refunds and returns, rental deposits and advances, salary runs (Payroll, Salary due), commission payouts, investors, transfers between accounts. Tests: `tests/multi-pay.test.ts`, `tests/multi-pay-db.test.ts`, `tests/used-devices.test.ts`.
+
 ## 4. Cash register
 Open (opening cash) → all POS payments by `is_cash` methods tagged to the register → close: expected per method vs counted (denominations), variance, note; expenses paid from drawer subtract; **register report** per user/date (totals by method, refunds, expenses, opening/closing) — reference `register-report`, `cash_register_transactions` (we derive from `payments.cash_register_id` instead of a separate table).
 

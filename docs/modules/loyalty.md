@@ -136,7 +136,7 @@ of the total is paid with points.
   (`docs/modules/accounting.md` "the other side of a payment").
 - **Points is one more payment method in the existing multi-pay** (`components/payments/CollectPaymentModal.tsx`):
   a **Points** button next to Cash / UPI / Card in "How is it paid?", and a **Points** row in the split ("Paid with")
-  next to the others — e.g. Points ₹1,000 + Cash ₹500 + UPI ₹2,450. Same on the sale screen (SaleForm "Split across
+  next to the others — e.g. Points ₹1,000 + Cash ₹500 + UPI ₹2,450. Same on the sale screen (SaleForm "Multi-pay", was "Split across
   methods"), the POS, the tablet and Android.
 - **Shown only when the customer can redeem**: module on, a named customer (not walk-in), balance ≥ "Points needed
   before they can redeem", and the counter online. Otherwise there is no Points button or row at all; the customer's

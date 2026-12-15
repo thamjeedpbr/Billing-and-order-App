@@ -6,6 +6,8 @@ import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { useT } from "@/lib/i18n";
 import { getAccountsForMethod, type CollectPaymentModalProps, type PaymentLineItem, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
+import { MultiPay, PayTheRest } from "@/components/payments/MultiPay";
+import type { SplitLine } from "@/lib/payments/multi-pay";
 import { Sheet } from "../Sheet";
 import { useReceiptPrint } from "../receipt-print";
 import { D } from "../types";
@@ -17,7 +19,8 @@ const ICON: Record<string, string> = { cash: "💵", upi: "📱", card: "💳", 
 /**
  * Simple POS pay sheet (docs/22 §4.3): three big method tiles (the rest under Other), "Cash given" with note chips and
  * a keypad, the change in large type, one DONE button. Same props and the same payments array as CollectPaymentModal,
- * so PosScreen posts exactly what it posts for the Classic screen. One method per bill — splits stay on Classic.
+ * so PosScreen posts exactly what it posts for the Classic screen. Several ways at once: the Multi-pay window, opened by its
+ * button, or by tapping another way after less cash than the bill is typed (that way then takes the balance).
  */
 export function SimplePaySheet({
   title,
@@ -93,6 +96,20 @@ export function SimplePaySheet({
     if (complete && onConfirmComplete) onConfirmComplete(p, { wallet: walletUse.toNumber() });
     else onConfirm(p, meta());
   };
+  // ---- several ways at once ----
+  const [multi, setMulti] = useState<SplitLine[] | null>(null);
+  const canMulti = visible.length > 1 && toCollect.gt(0.005);
+  const left = canMulti && short && given?.gt(0) ? toCollect.minus(given) : null;
+  /** Open Multi-pay; after a short cash amount, `restWith` takes the balance. */
+  const openMulti = (restWith?: PaymentMethodOption) => {
+    const line = (m: PaymentMethodOption, v: Decimal): SplitLine => ({ paymentMethodId: m.id, accountId: accountFor(m), amount: v.toFixed(2), tendered: "", referenceNo: "" });
+    setMulti([...(left && method ? [line(method, given!)] : []), ...(left && restWith ? [line(restWith, left)] : [])]);
+  };
+  const submitMulti = (complete: boolean) => (lines: SplitLine[]) => {
+    const p = lines.map((l, i) => ({ ...l, key: String(i + 1) }));
+    if (complete && onConfirmComplete) onConfirmComplete(p, { wallet: walletUse.toNumber() });
+    else onConfirm(p, meta());
+  };
   const credit = () => {
     if (busy) return;
     if (!named) return onRequestCustomer?.();
@@ -100,7 +117,7 @@ export function SimplePaySheet({
   };
 
   const tile = (m: PaymentMethodOption) => (
-    <button key={m.id} type="button" onClick={() => { setMethodId(m.id); setText(""); }} className={`h-16 rounded-2xl text-[18px] font-bold transition active:scale-95 max-sm:h-14 max-sm:text-[16px] ${methodId === m.id ? "bg-brand text-white shadow" : "bg-white text-ink ring-1 ring-line"}`}>
+    <button key={m.id} type="button" onClick={() => { if (left && m.id !== methodId) return openMulti(m); setMethodId(m.id); setText(""); }} className={`h-16 rounded-2xl text-[18px] font-bold transition active:scale-95 max-sm:h-14 max-sm:text-[16px] ${methodId === m.id ? "bg-brand text-white shadow" : "bg-white text-ink ring-1 ring-line"}`}>
       {label(m)}
     </button>
   );
@@ -119,13 +136,11 @@ export function SimplePaySheet({
         </button>
       )}
       <div className="mb-2 grid grid-cols-3 gap-2">{main.map(tile)}</div>
-      {other.length > 0 && (
-        <div className="mb-2">
-          {!showOther ? (
-            <button type="button" onClick={() => setShowOther(true)} className="h-11 w-full rounded-xl text-[15px] font-semibold text-ink-soft ring-1 ring-line active:bg-zebra">{t("Other ways to pay ▾")}</button>
-          ) : (
-            <div className="grid grid-cols-3 gap-2">{other.map(tile)}</div>
-          )}
+      {showOther && other.length > 0 && <div className="mb-2 grid grid-cols-3 gap-2">{other.map(tile)}</div>}
+      {(canMulti || (other.length > 0 && !showOther)) && (
+        <div className="mb-2 flex gap-2">
+          {other.length > 0 && !showOther && <button type="button" onClick={() => setShowOther(true)} className="h-12 min-w-0 flex-1 truncate rounded-xl px-2 text-[15px] font-semibold text-ink-soft ring-1 ring-line active:bg-zebra">{t("Other ways to pay ▾")}</button>}
+          {canMulti && <button type="button" onClick={() => openMulti()} className="h-12 min-w-0 flex-1 truncate rounded-xl border border-dashed border-accent bg-white px-2 text-[16px] font-bold text-accent active:bg-brand-soft"><span aria-hidden>➗</span> {t("Multi-pay")}</button>}
         </div>
       )}
 
@@ -157,7 +172,8 @@ export function SimplePaySheet({
           <span className="text-[36px] font-black tabular-nums leading-none">{fmt(change.toFixed(2), sym)}</span>
         </div>
       )}
-      {short && <p className="mt-2 text-center text-[15px] font-semibold text-stop">{t("Cash given is less than the bill")}</p>}
+      {left && <div className="mt-3"><PayTheRest simple left={left} sym={sym} methods={ordered.filter((m) => m.id !== methodId)} onPick={(id) => openMulti(visible.find((m) => m.id === id))} /></div>}
+      {short && !left && <p className="mt-2 text-center text-[15px] font-semibold text-stop">{t("Cash given is less than the bill")}</p>}
       {error && !busy && <p role="alert" className="mt-3 rounded-2xl border-2 border-stop bg-stop-soft px-4 py-3 text-center text-[17px] font-bold text-stop">{error}</p>}
 
       {/* phones: the main button stays in view at the bottom of the sheet while the rest scrolls */}
@@ -175,6 +191,10 @@ export function SimplePaySheet({
         </button>
       )}
       <button type="button" onClick={onClose} className="mt-2 h-12 w-full rounded-xl text-[16px] font-semibold text-ink-soft active:bg-zebra">{t("← Back")}</button>
+      {multi && (
+        <MultiPay simple total={toCollect.toFixed(2)} sym={sym} methods={ordered} accounts={accounts} start={multi} rest={allowPartial ? "due" : named && canCredit ? "credit" : "none"} restName={customer?.name}
+          busy={busy} error={error} onClose={() => setMulti(null)} onConfirm={submitMulti(false)} onComplete={onConfirmComplete ? submitMulti(true) : undefined} completeLabel={t("✓ Pay & hand over now")} />
+      )}
     </Sheet>
   );
 }

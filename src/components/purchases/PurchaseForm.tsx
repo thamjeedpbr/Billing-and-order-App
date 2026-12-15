@@ -1,4 +1,6 @@
 "use client";
+import { MultiPayField, splitProblem, type SplitLine } from "@/components/payments/MultiPay";
+import { splitTotal } from "@/lib/payments/multi-pay";
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { checkSupplierBillAction, purchaseFormAction } from "@/lib/services/purchases";
@@ -32,7 +34,7 @@ export type PurchaseInitial = { id: number; contactId: number | null; locationId
 
 /** Dock snapshot: the controlled state, plus the plain inputs read from the form by name (see formFields.ts). */
 const PLAIN_FIELDS = ["referenceNo", "locationId", "docDate", "expectedAt", "notes"] as const;
-export type PurchaseDockState = { lines: EditLine[]; supplierId: string; arrived: boolean; payMode: PayMode; payMethodId: string; payAccountId: string; customPayAmount: string; discountType: string; discountValue: string; shipping: string; other: Charge[]; showCharges: boolean; fields: Record<string, string> };
+export type PurchaseDockState = { lines: EditLine[]; supplierId: string; arrived: boolean; payMode: PayMode; payMethodId: string; payAccountId: string; customPayAmount: string; split?: SplitLine[] | null; discountType: string; discountValue: string; shipping: string; other: Charge[]; showCharges: boolean; fields: Record<string, string> };
 
 const MORE_COLS_KEY = "purchase.moreColumns";
 
@@ -142,6 +144,8 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, methods =
   const [payMethodId, setPayMethodId] = useState(() => (payMethods[0] ? String(payMethods[0].id) : ""));
   const [payAccountId, setPayAccountId] = useState(() => (payMethods[0]?.defaultAccountId ? String(payMethods[0].defaultAccountId) : ""));
   const [customPayAmount, setCustomPayAmount] = useState("");
+  const [split, setSplit] = useState<SplitLine[] | null>(null); // Multi-pay
+  const choosePay = (m: PayMode) => { setPayMode(m); setSplit(null); };
   const pickMethod = (v: string) => { setPayMethodId(v); const m = payMethods.find((x) => String(x.id) === v); setPayAccountId(m?.defaultAccountId ? String(m.defaultAccountId) : ""); };
   const topMethods = payMethods.slice(0, 3), restMethods = payMethods.slice(3);
   // ---- investors' money (Pay with investors on this save) ----
@@ -163,7 +167,7 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, methods =
     stakes: invRows.map((r) => ({ investorId: r.investorId, amount: r.amount, sharePct: r.sharePct })),
     rest: restNow && invRest > 0.005 ? { amount: invRest, paymentMethodId: restFrom.m, accountId: restFrom.a } : null,
   }) : "";
-  const payNow = !offerPay || payMode === "credit" || payMode === "investors" ? 0 : payMode === "full" ? grand : Math.max(0, Math.min(Number(customPayAmount || 0), grand));
+  const payNow = !offerPay || payMode === "credit" || payMode === "investors" ? 0 : split ? Math.min(splitTotal(split).toNumber(), grand) : payMode === "full" ? grand : Math.max(0, Math.min(Number(customPayAmount || 0), grand));
   const left = investing ? (restNow ? 0 : invRest) : Math.max(0, Math.round((grand - payNow) * 100) / 100);
   const owedAfter = supplier ? Number(supplier.due) + left : left;
 
@@ -171,9 +175,9 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, methods =
   const min = useMinimisable<PurchaseDockState>({
     title: id ? "Edit purchase" : "Buy stock", icon: "truck",
     subtitle: () => `${supplier?.name ?? "No supplier yet"}, ${lines.length} item${lines.length === 1 ? "" : "s"}, ${fmt(t.grand, sym)}`,
-    getState: () => ({ lines, supplierId, arrived, payMode, payMethodId, payAccountId, customPayAmount, discountType, discountValue, shipping, other, showCharges, fields: readFields(form.current, PLAIN_FIELDS) }),
+    getState: () => ({ lines, supplierId, arrived, payMode, payMethodId, payAccountId, customPayAmount, split, discountType, discountValue, shipping, other, showCharges, fields: readFields(form.current, PLAIN_FIELDS) }),
     applyState: (s) => {
-      setLines(s.lines); setSupplierId(s.supplierId); setArrived(isNew && canReceive && (s.arrived ?? true)); setPayMode(s.payMode ?? "credit"); if (s.payMethodId) setPayMethodId(s.payMethodId); setPayAccountId(s.payAccountId ?? ""); setCustomPayAmount(s.customPayAmount ?? "");
+      setLines(s.lines); setSupplierId(s.supplierId); setArrived(isNew && canReceive && (s.arrived ?? true)); setPayMode(s.payMode ?? "credit"); if (s.payMethodId) setPayMethodId(s.payMethodId); setPayAccountId(s.payAccountId ?? ""); setCustomPayAmount(s.customPayAmount ?? ""); setSplit(s.split ?? null);
       setDiscountType(s.discountType); setDiscountValue(s.discountValue); setShipping(s.shipping); setOther(s.other); setShowCharges(!!s.showCharges || Number(s.discountValue) > 0 || Number(s.shipping) > 0 || s.other.length > 0);
       writeFields(form.current, s.fields);
     },
@@ -182,12 +186,12 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, methods =
   const steps = [
     { label: "Supplier", done: supplierId !== "" },
     { label: "Items", done: lines.length > 0 },
-    { label: "Payment", done: lines.length > 0 && supplierId !== "" && (payMode !== "custom" || customPayAmount !== "") },
+    { label: "Payment", done: lines.length > 0 && supplierId !== "" && (payMode !== "custom" || !!split || customPayAmount !== "") },
   ];
   const num = "!h-[34px] !px-2 text-right tabular-nums";
   const locationName = locations.find((l) => l.id === (initial?.locationId ?? defaultLocationId))?.name ?? locations[0]?.name ?? null;
   const moreBad = !!(fe.locationId || fe.docDate);
-  const canSave = !pending && !uploading && lines.length > 0 && supplierId !== "" && invReady;
+  const canSave = !pending && !uploading && lines.length > 0 && supplierId !== "" && invReady && !splitProblem(split, grand, sym, { part: true });
   const saveLabel = uploading ? "Uploading the bill…" : !isNew ? "Save changes"
     : pending ? "Saving"
     : investing ? (restNow && invRest > 0.005 ? `Save, pay ${fmt(invTotal + invRest, sym)} (investors ${fmt(invTotal, sym)})` : `Save purchase, investors pay ${fmt(invTotal, sym)}`)
@@ -201,6 +205,7 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, methods =
       <input type="hidden" name="payAmount" value={isNew ? String(payNow) : "0"} />
       <input type="hidden" name="paymentMethodId" value={payNow > 0 ? payMethodId : ""} />
       <input type="hidden" name="payAccountId" value={payNow > 0 ? payAccountId : ""} />
+      <input type="hidden" name="paySplit" value={payNow > 0 && split ? JSON.stringify(split) : ""} />
       <input type="hidden" name="invest" value={investJson} />
       <EditorLayout backHref={id ? `/purchases/${id}` : "/purchases"} title={id ? "Edit purchase" : "Buy stock"}
         subtitle={id ? (received ? "Stock is in. Saving takes it out and brings it in again with these items, quantities and prices, on the purchase date, with the same batches." : "Not received yet. Stock comes in when you receive it.") : undefined}
@@ -270,14 +275,14 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, methods =
           {offerPay && (
             <SideSection title="How are you paying?" step={3}>
               <div className={`grid gap-2 ${canInvest ? "grid-cols-2" : "grid-cols-3"}`}>
-                <Choice on={payMode === "full"} onClick={() => setPayMode("full")}>Paid now</Choice>
-                <Choice on={payMode === "credit"} onClick={() => setPayMode("credit")}>Pay later</Choice>
-                <Choice on={payMode === "custom"} onClick={() => setPayMode("custom")}>Part now</Choice>
-                {canInvest && <Choice on={payMode === "investors"} onClick={() => setPayMode("investors")}>Investor</Choice>}
+                <Choice on={split ? left <= 0.005 : payMode === "full"} onClick={() => choosePay("full")}>Paid now</Choice>
+                <Choice on={payMode === "credit"} onClick={() => choosePay("credit")}>Pay later</Choice>
+                <Choice on={split ? left > 0.005 : payMode === "custom"} onClick={() => choosePay("custom")}>Part now</Choice>
+                {canInvest && <Choice on={payMode === "investors"} onClick={() => choosePay("investors")}>Investor</Choice>}
               </div>
               {investing && <InvestorsPay cands={cands} setCands={setCands} rows={invRows} setRows={setInvRows} from={invFrom} setFrom={setInvFrom} restNow={restNow} setRestNow={setRestNow} restFrom={restFrom} setRestFrom={setRestFrom}
                 grand={grand} total={invTotal} over={invOver} rest={invRest} supplierName={supplier?.name ?? null} methods={payMethods as PaymentMethodOption[]} accounts={accounts as PaymentAccountOption[]} sym={sym} />}
-              {payMode !== "credit" && payMode !== "investors" && (
+              {payMode !== "credit" && payMode !== "investors" && !split && (
                 <div className="grid grid-cols-3 gap-2" role="group" aria-label="Paid by">
                   {topMethods.map((m) => <Choice key={m.id} on={payMethodId === String(m.id)} onClick={() => pickMethod(String(m.id))}><span className="truncate">{m.name}</span></Choice>)}
                   {restMethods.length > 0 && (
@@ -289,7 +294,12 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, methods =
                   )}
                 </div>
               )}
-              {payMode === "custom" && (
+              {payMode !== "credit" && payMode !== "investors" && (grand > 0.005 || split) && (
+                <MultiPayField split={split} onSplit={(l) => setSplit(l)} total={grand.toFixed(2)} sym={sym} methods={payMethods} accounts={accounts as PaymentAccountOption[]} paying part
+                  typed={payMode === "custom" ? { methodId: Number(payMethodId), accountId: Number(payAccountId) || null, amount: customPayAmount } : null} />
+              )}
+              {split && left > 0.005 && <div className="flex items-center justify-between rounded-lg bg-zebra px-3 py-2 text-[14px]"><span>Still to pay</span><b className="tabular-nums text-accent">{fmt(left, sym)}</b></div>}
+              {payMode === "custom" && !split && (
                 <div className="flex flex-col gap-1.5 rounded-lg bg-zebra px-3 py-2 text-[14px]">
                   <div className="flex items-center justify-between gap-2">
                     <span>Paid now</span>
@@ -299,7 +309,7 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, methods =
                 </div>
               )}
               {payMode === "credit" && <p className="rounded-lg bg-zebra px-3 py-2 text-[13.5px] text-ink-soft">Nothing is paid now. {supplier ? <>The whole <b className="text-ink">{fmt(grand, sym)}</b> goes on <b className="text-ink">{supplier.name}</b>&apos;s account.</> : "The whole amount goes on the supplier's account."}</p>}
-              {payMode !== "credit" && payMode !== "investors" && accounts.length > 0 && (
+              {payMode !== "credit" && payMode !== "investors" && !split && accounts.length > 0 && (
                 <div className="grid grid-cols-2 gap-2">
                   <Field label="Paid from"><Select value={payAccountId} onChange={(e) => setPayAccountId(e.target.value)} aria-label="Account it is paid from"><option value="">Usual account</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>
                   <Field label="Payment reference"><Input name="payReferenceNo" placeholder="UTR or cheque no." /></Field>

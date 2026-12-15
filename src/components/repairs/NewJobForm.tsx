@@ -1,4 +1,6 @@
 "use client";
+import { MultiPayField, splitProblem, type SplitLine } from "@/components/payments/MultiPay";
+import { asPayments } from "@/lib/payments/multi-pay";
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -100,6 +102,7 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
       condition: Object.fromEntries(Object.entries(d.condition).filter(([q]) => L.conditions.includes(q))), ...(L.type.lock ? {} : { lockType: "none" as const, lockSecret: "" }) });
   };
   const money = methods.filter((m) => m.kind !== "credit" && m.code !== "credit");
+  const [split, setSplit] = useState<SplitLine[] | null>(null); // Multi-pay
   const [adv, setAdv] = useState({ amount: "", methodId: String(money[0]?.id ?? ""), accountId: "", ref: "" });
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -126,6 +129,7 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
     set(d.key, next); if (p.imei) void lookup(next);
   };
 
+  const advWrong = !!splitProblem(split, Number(adv.amount) || 0, sym);
   const submit = (e: FormEvent) => {
     e.preventDefault(); setError(null);
     if (!contactId) { setError("Pick the customer"); return; }
@@ -137,7 +141,7 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
           lockType: d.lockType, lockSecret: d.lockType === "none" ? null : d.lockSecret, estimate: d.estimate || null, notes: d.notes, waUpdates,
           intakeWarranty: d.intakeWarranty, intakeWarrantyNote: d.intakeWarranty ? d.intakeWarrantyNote : null, intakeWarrantyUntil: d.intakeWarranty ? d.intakeWarrantyUntil : null,
           warrantyClaim: d.warrantyClaim, cameBackFromJobId: d.cameBackFromJobId, keepLock: d.keepLock, deviceType: d.deviceType, missingItems: d.missingItems, priority: d.priority, ...(devices.length > 1 ? { promisedAt: d.promisedAt || null, technicianId: d.technicianId || null } : {}) })),
-        advance: amount > 0 ? [{ paymentMethodId: Number(adv.methodId), accountId: adv.accountId ? Number(adv.accountId) : null, amount, referenceNo: adv.ref || null, tendered: null }] : [],
+        advance: split ? asPayments(split) : amount > 0 ? [{ paymentMethodId: Number(adv.methodId), accountId: adv.accountId ? Number(adv.accountId) : null, amount, referenceNo: adv.ref || null, tendered: null }] : [],
       });
       if (!r.ok) { setError(r.error.message + (r.error.fieldErrors ? ` (${Object.keys(r.error.fieldErrors).join(", ")})` : "")); return; }
       toast(r.data.jobNos.length > 1 ? `Jobs ${r.data.jobNos.join(", ")} saved` : `Job ${r.data.jobNos[0]} saved`);
@@ -191,7 +195,9 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
           </SideSection>
           <SideSection title="Advance" hint={totalEstimate > 0 ? `Estimate ${fmt(totalEstimate, sym)}` : undefined}>
             <Field label="Amount"><Input type="number" step="any" min="0" value={adv.amount} onChange={(e) => setAdv({ ...adv, amount: e.target.value })} placeholder="0" /></Field>
-            {Number(adv.amount) > 0 && <>
+            <MultiPayField split={split} total={String(Number(adv.amount) || 0)} sym={sym} methods={money} accounts={accounts}
+              onSplit={(l, sum) => { setSplit(l); if (l && !(Number(adv.amount) > 0)) setAdv({ ...adv, amount: sum }); }} />
+            {!split && Number(adv.amount) > 0 && <>
               <div className="flex flex-wrap gap-1.5">{money.map((m) => <Choice key={m.id} on={String(m.id) === adv.methodId} onClick={() => setAdv({ ...adv, methodId: String(m.id), accountId: "" })}>{m.name}</Choice>)}</div>
               {methodAccounts.length > 1 && <Field label="Into account"><Select value={adv.accountId} onChange={(e) => setAdv({ ...adv, accountId: e.target.value })}><option value="">Default</option>{methodAccounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>}
               {method && method.kind !== "cash" && <Field label="Reference"><Input value={adv.ref} onChange={(e) => setAdv({ ...adv, ref: e.target.value })} placeholder="UPI / card ref" /></Field>}
@@ -203,9 +209,9 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
           {error && <Alert>{error}</Alert>}
           <div className="grid grid-cols-5 gap-2">
             <LinkButton href="/repairs" variant="secondary" hotkey="Esc" data-hotkey="cancel" className="col-span-2">Cancel</LinkButton>
-            <Button type="submit" disabled={pending} hotkey="Ctrl+S" onClick={() => setPrintAfter(false)} className="col-span-3">{pending ? "Saving…" : devices.length > 1 ? `Save ${devices.length} jobs` : "Save job"}</Button>
+            <Button type="submit" disabled={pending || advWrong} hotkey="Ctrl+S" onClick={() => setPrintAfter(false)} className="col-span-3">{pending ? "Saving…" : devices.length > 1 ? `Save ${devices.length} jobs` : "Save job"}</Button>
           </div>
-          {canPrint && <Button type="submit" variant="secondary" disabled={pending} onClick={() => setPrintAfter(true)}>Save &amp; print job card</Button>}
+          {canPrint && <Button type="submit" variant="secondary" disabled={pending || advWrong} onClick={() => setPrintAfter(true)}>Save &amp; print job card</Button>}
         </div>}>
         <div className="flex flex-col gap-3">
           {/* phones: who it belongs to comes first (the side panel sits under the item there) */}

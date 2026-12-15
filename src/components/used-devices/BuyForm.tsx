@@ -1,4 +1,6 @@
 "use client";
+import type { PaymentAccountOption } from "@/lib/payments/account-fit";
+import { MultiPayField, splitProblem, type MultiPayMethod, type SplitLine } from "@/components/payments/MultiPay";
 import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -35,7 +37,7 @@ type ModelOpt = { type: string; brand: string; model: string };
 
 /** Buy a device of any type (modules/used-devices.md §1, docs/30 §1). Ctrl+S saves; Esc goes back. One save, one transaction on the server. */
 export function BuyForm({ settings, locations, defaultLocationId, sym, methods, accounts, brands, models = [], canSeeSeller, initialMobile = "", back = null }: {
-  settings: UsedDeviceSettings; locations: Opt[]; defaultLocationId: number | null; sym: string; methods: Opt[]; accounts: Opt[]; brands: string[]; models?: ModelOpt[]; canSeeSeller: boolean;
+  settings: UsedDeviceSettings; locations: Opt[]; defaultLocationId: number | null; sym: string; methods: MultiPayMethod[]; accounts: PaymentAccountOption[]; brands: string[]; models?: ModelOpt[]; canSeeSeller: boolean;
   /** trade-in from the POS (docs/30 §5): the seller is the bill's customer, and Save goes back to the counter */ initialMobile?: string; back?: "pos" | null;
 }) {
   const router = useRouter();
@@ -64,6 +66,7 @@ export function BuyForm({ settings, locations, defaultLocationId, sym, methods, 
   const [listed, setListed] = useState(true); const [marginScheme, setMarginScheme] = useState(settings.marginSchemeDefault);
   const [photos, setPhotos] = useState<File[]>([]); const [idPhotos, setIdPhotos] = useState<File[]>([]);
   const [hintRes, setHint] = useState<PriceHint | null>(null);
+  const [split, setSplit] = useState<SplitLine[] | null>(null); // Multi-pay
   const [payRef, setPayRef] = useState(""); const [payNote, setPayNote] = useState("");
   const [idVerified, setIdVerified] = useState(false);
   // ID-proof images we already hold for a picked seller: reuse the newest, or take a new photo ("Update ID proof")
@@ -151,8 +154,11 @@ export function BuyForm({ settings, locations, defaultLocationId, sym, methods, 
 
   const tz = useTimeZone(); const today = localDay(new Date(), tz); const [docDate, setDocDate] = useState(today);
   const err = (k: string) => errors[k];
+  const payTotal = payAmount === "" ? Number(price) || 0 : Number(payAmount) || 0;
   const save = () => start(async () => {
     setErrors({}); setFormError(null);
+    const wrong = payNow ? splitProblem(split, payTotal, sym) : null;
+    if (wrong) { setFormError(wrong); return; }
     if (dt.requireWipe && !wiped) { setErrors({ wiped: ["Tick it once the data is wiped"] }); setFormError("Wipe the data and remove the seller's accounts first, then tick it"); return; }
     if (settings.idRequired && !idPhotos.length && !reuseId) { setErrors({ idPhoto: ["Take a photo of the seller's ID proof"] }); setFormError("Take a photo of the seller's ID proof (Settings › Used devices requires it)"); return; }
     const r = await buyDevice({
@@ -161,7 +167,7 @@ export function BuyForm({ settings, locations, defaultLocationId, sym, methods, 
       included, condition: answers, grade, remarks,
       seller: { contactId: sellerId, name, mobile, address: address || null }, idProofType: idType, idProofNumber: idNumber, declaration, idVerified,
       price, askingPrice: askingShown, minPrice: minShown, listed, marginScheme,
-      pay: payNow ? { amount: payAmount === "" ? Number(price) || 0 : Number(payAmount), paymentMethodId: methodId, accountId, referenceNo: payRef || null, note: payNote || null } : null,
+      pay: payNow ? { amount: payTotal, split, paymentMethodId: methodId, accountId, referenceNo: payRef || null, note: payNote || null } : null,
     });
     if (!r.ok) { setErrors(r.error.fieldErrors ?? {}); setFormError(r.error.message); toast(r.error.message, "error"); return; }
     toast(`Bought · ${r.data.docNo ?? ""}`);
@@ -262,12 +268,13 @@ export function BuyForm({ settings, locations, defaultLocationId, sym, methods, 
               <Choice on={!payNow} onClick={() => setPayNow(false)}>Pay later</Choice>
             </div>
             {payNow ? <>
-              <div className="flex flex-wrap gap-1.5">{methods.map((m) => <Choice key={m.id} on={methodId === m.id} onClick={() => setMethodId(m.id)} className="px-3">{m.name}</Choice>)}</div>
+              {!split && <div className="flex flex-wrap gap-1.5">{methods.map((m) => <Choice key={m.id} on={methodId === m.id} onClick={() => setMethodId(m.id)} className="px-3">{m.name}</Choice>)}</div>}
+              {payTotal > 0 && <MultiPayField split={split} onSplit={(l) => setSplit(l)} total={payTotal.toFixed(2)} sym={sym} methods={methods} accounts={accounts} paying />}
               {err("pay.paymentMethodId") && <p className="text-[12.5px] text-stop">{err("pay.paymentMethodId")!.join(", ")}</p>}
               <div className="grid grid-cols-2 gap-2">
                 <Field label="Amount" hint="Blank = all of it"><Input type="number" step="any" min={0} value={payAmount} placeholder={price || "0"} onChange={(e) => setPayAmount(e.target.value)} /></Field>
-                <Field label="Account"><Select value={accountId ?? ""} onChange={(e) => setAccountId(e.target.value ? Number(e.target.value) : null)}><option value="">Default</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>
-                <Field label="Reference"><Input value={payRef} onChange={(e) => setPayRef(e.target.value)} placeholder="UPI ref / cheque no." autoComplete="off" /></Field>
+                {!split && <Field label="Account"><Select value={accountId ?? ""} onChange={(e) => setAccountId(e.target.value ? Number(e.target.value) : null)}><option value="">Default</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>}
+                {!split && <Field label="Reference"><Input value={payRef} onChange={(e) => setPayRef(e.target.value)} placeholder="UPI ref / cheque no." autoComplete="off" /></Field>}
                 <Field label="Note"><Input value={payNote} onChange={(e) => setPayNote(e.target.value)} placeholder="Advance, balance on Monday…" /></Field>
               </div>
             </> : <p className="text-[12.5px] text-ink-soft">The amount stays due to the seller (Purchases › supplier dues).</p>}

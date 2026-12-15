@@ -1,4 +1,5 @@
 "use client";
+import { MultiPayField, splitProblem, type SplitLine } from "@/components/payments/MultiPay";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Decimal from "decimal.js";
@@ -66,6 +67,8 @@ export function SimpleExpenseSheet({ sym, locationId, methods, accounts, canAddH
     const rank = (m: PaymentMethodOption) => ({ cash: 0, upi: 1, card: 2 } as Record<string, number>)[m.kind] ?? 9;
     return [...visible].sort((a, b) => rank(a) - rank(b));
   }, [visible]);
+  const [split, setSplit] = useState<SplitLine[] | null>(null); // Multi-pay
+  const pickMethod = (id: number) => { setMethodId(id); setSplit(null); };
   const [methodId, setMethodId] = useState<number>(ordered[0]?.id ?? CREDIT);
   const credit = methodId === CREDIT;
   const method = visible.find((m) => m.id === methodId) ?? null;
@@ -163,8 +166,10 @@ export function SimpleExpenseSheet({ sym, locationId, methods, accounts, canAddH
       return;
     }
     if (!method) return toast(t("Pick how"), "error");
+    const wrong = splitProblem(split, amount, sym, { t });
+    if (wrong) return toast(wrong, "error");
     start(async () => {
-      const r = await counterPayment({ clientKey: moneyKey.current, direction: "out", partyKind: "expense", partyId: head.id, staffMode: null, amount: amount.toFixed(2), paymentMethodId: method.id, accountId: accountFor(method), locationId, note: note.trim() || null,
+      const r = await counterPayment({ clientKey: moneyKey.current, direction: "out", partyKind: "expense", partyId: head.id, staffMode: null, amount: amount.toFixed(2), split, paymentMethodId: method.id, accountId: accountFor(method), locationId, note: note.trim() || null,
         payeeKind: party?.kind ?? null, payeeId: party?.id ?? null });
       if (!r.ok) return toast(r.error.message, "error");
       moneyKey.current = crypto.randomUUID();
@@ -174,7 +179,7 @@ export function SimpleExpenseSheet({ sym, locationId, methods, accounts, canAddH
     });
   };
 
-  const again = () => { setDone(null); setHead(null); setText(""); setNote(""); setQ(""); setParty(null); setMethodId(ordered[0]?.id ?? CREDIT); };
+  const again = () => { setSplit(null); setDone(null); setHead(null); setText(""); setNote(""); setQ(""); setParty(null); setMethodId(ordered[0]?.id ?? CREDIT); };
   const big = "h-14 w-full rounded-[12px] text-[18px] font-bold active:scale-[.99] disabled:active:scale-100";
 
   if (done) {
@@ -326,12 +331,14 @@ export function SimpleExpenseSheet({ sym, locationId, methods, accounts, canAddH
       <input value={note} onChange={(e) => setNote(e.target.value.slice(0, 300))} placeholder={t("Note (optional) — e.g. tea for staff")} className="h-11 w-full rounded-[10px] border border-line px-3 text-[16px] outline-none focus:border-accent" />
       <div>
         <div className="mb-1.5 text-[14px] font-semibold text-ink-soft">{t("How")}</div>
-        <MethodButtons methods={ordered} value={methodId} onChange={setMethodId} extra={
-          <button type="button" onClick={() => setMethodId(CREDIT)} aria-pressed={credit}
+        <MethodButtons methods={ordered} value={split ? null : methodId} onChange={pickMethod} extra={
+          <button type="button" onClick={() => pickMethod(CREDIT)} aria-pressed={credit}
             className={`h-12 truncate rounded-[10px] px-2 text-[16px] font-semibold ${credit ? "border-2 border-brand bg-brand-soft text-brand" : "border border-line bg-white text-ink"}`}>
             {t("On credit")}
           </button>
         } />
+        {!credit && <div className="mt-2"><MultiPayField simple split={split} total={amount.toFixed(2)} sym={sym} methods={ordered} accounts={accounts} paying
+          onSplit={(l, sum) => { setSplit(l); if (l && amount.lte(0)) setText(sum.replace(/\.00$/, "")); }} /></div>}
         {credit && <p className="mt-1.5 px-1 text-[13px] text-ink-soft">{t("Nothing leaves the drawer — it goes on the person's account")}</p>}
       </div>
     </PanelSheet>

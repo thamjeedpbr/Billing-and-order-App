@@ -20,8 +20,8 @@ export default async function BuyDevicePage({ searchParams }: { searchParams: Pr
     <BuyForm
       settings={usedDeviceSettings(session.business!.settings)}
       locations={locations} defaultLocationId={defaultLocationId} sym={sym}
-      methods={methods.filter((m) => m.kind !== "credit" && m.allowedInPurchase !== false).map((m) => ({ id: m.id, name: m.name }))}
-      accounts={accounts.map((a) => ({ id: a.id, name: a.name }))}
+      methods={methods.filter((m) => m.kind !== "credit" && m.allowedInPurchase !== false).map((m) => ({ id: m.id, name: m.name, kind: m.kind, defaultAccountId: m.defaultAccountId, accountTypeId: m.accountTypeId }))}
+      accounts={accounts.map((a) => ({ id: a.id, name: a.name, accountTypeId: a.accountTypeId }))}
       brands={brands.map((b) => b.name)} models={models}
       canSeeSeller={can(session, "used_devices.view_seller")}
       initialMobile={typeof sp.mobile === "string" ? sp.mobile.slice(0, 20) : ""} back={sp.back === "pos" ? "pos" : null}

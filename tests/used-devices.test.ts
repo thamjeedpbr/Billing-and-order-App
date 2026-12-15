@@ -417,6 +417,22 @@ run("used devices", () => {
     });
   });
 
+  it("the seller paid with two methods (Multi-pay), on the buy and later", async () => {
+    await inRollback(async (tx) => {
+      const f = await fixture(tx);
+      const bid = f.session.business!.id;
+      const acc = Number((await one<{ id: number }>(tx, sql`insert into payment_accounts (business_id, name) values (${bid}, 'T-Split bank') returning id`)).id);
+      const upi = Number((await one<{ id: number }>(tx, sql`insert into payment_methods (business_id, name, code, kind, default_account_id) values (${bid}, 'T-Split UPI', 't_split_upi', 'upi', ${acc}) returning id`)).id);
+      const line = (paymentMethodId: number, amount: number) => ({ paymentMethodId, accountId: null, amount, referenceNo: null });
+      const b = await buyDeviceTx(tx, f.session, f.buy({ pay: { amount: 4000, split: [line(f.cash, 1000), line(upi, 3000)] } }));
+      const pays = async () => (await tx.execute<{ a: string }>(sql`select p.amount a from payments p join payment_allocations x on x.payment_id = p.id where x.document_id = ${b.purchaseId} order by p.id`)).map((r) => Number(r.a));
+      expect(await pays()).toEqual([1000, 3000]);
+      const r = await paySellerTx(tx, f.session, { serialId: b.serialId, amount: 6000, paymentMethodId: f.cash, accountId: null, referenceNo: null, split: [line(f.cash, 2000), line(upi, 4000)] });
+      expect(r).toMatchObject({ paid: "6000.00", due: "0.00" });
+      expect(await pays()).toEqual([1000, 3000, 2000, 4000]);
+    });
+  });
+
   it("pay the seller later; price hint and reports", async () => {
     await inRollback(async (tx) => {
       const f = await fixture(tx);

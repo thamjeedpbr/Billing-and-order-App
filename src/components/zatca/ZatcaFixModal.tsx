@@ -14,7 +14,7 @@ export function ZatcaFixModal({ message, contactId, onWalkIn, onClose }: { messa
   // "street, building number (4 digits), district" — split on commas outside brackets
   const items = cut > 0 ? body.slice(cut + 2).replace(/\.$/, "").split(/,\s(?![^(]*\))/).filter(Boolean) : [];
   return (
-    <Modal title={PREFLIGHT_PREFIX} onClose={onClose} width="w-[480px]">
+    <Modal title={PREFLIGHT_PREFIX} onClose={onClose} width="w-[480px]" top>
       <p className="mb-2 text-[14px]">{items.length ? `${lead}:` : body}</p>
       {items.length > 0 && <ul className="mb-3 ml-5 list-disc text-[14px]">{items.map((x) => <li key={x}>{x}</li>)}</ul>}
       <div className="flex flex-wrap gap-2">
