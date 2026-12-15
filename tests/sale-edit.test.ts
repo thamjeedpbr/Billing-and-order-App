@@ -211,7 +211,7 @@ run("billed sale: edit and cancel keep stock and money in sync", () => {
         await tx.execute(sql`update contacts set credit_limit = null where id = ${C}`);
         // outside the edit window
         await tx.execute(sql`update documents set finalised_at = now() - interval '40 days' where id = ${a.id}`);
-        await refuses(() => saveSaleTx(tx, session, sale(7, { id: a.id })), /edited for 30 days/);
+        await refuses(() => saveSaleTx(tx, session, sale(7, { id: a.id })), /edited or deleted for 30 days/);
         await tx.execute(sql`update documents set finalised_at = now() where id = ${a.id}`);
         // an active return blocks editing
         await tx.execute(sql`insert into documents (public_id, business_id, location_id, contact_id, type, status, parent_id, doc_date, created_by) values (${"t" + Math.random()}, ${business.id}, ${L}, ${C}, 'sale_return', 'final', ${a.id}, now(), ${user.id})`);

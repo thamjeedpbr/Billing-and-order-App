@@ -41,7 +41,7 @@ const MORE_COLS_KEY = "purchase.moreColumns";
  * and how it is paid, then one button. A new purchase can bring the stock in and record the payment on the same save
  * (services/purchases.ts createPurchase); an edited one is still "ordered", so it only changes the order itself.
  */
-export function PurchaseForm({ initial, suppliers, locations, taxCats, methods = [], accounts = [], defaultLocationId, sym, billRule, canReceive = false, canPay = false, canAddProduct = false, canAttachBill = false, canInvest = false }: {
+export function PurchaseForm({ initial, suppliers, locations, taxCats, methods = [], accounts = [], defaultLocationId, sym, billRule, canReceive = false, canPay = false, canAddProduct = false, canAttachBill = false, canInvest = false, received = false }: {
   /** investments.invest + purchase.add_payment, module on: offer Investors as a way of paying */
   canInvest?: boolean;
   /** purchase.attach_bill: photos / PDF of the supplier's bill, uploaded once the purchase is saved */
@@ -53,6 +53,8 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, methods =
   canReceive?: boolean;
   /** purchase.add_payment: may pay the supplier while saving */
   canPay?: boolean;
+  /** editing a purchase whose stock is already in: saving takes it out and brings it in again (editReceivedPurchaseTx) */
+  received?: boolean;
 }) {
   const id = initial?.id ?? null;
   const isNew = !id;
@@ -201,7 +203,7 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, methods =
       <input type="hidden" name="payAccountId" value={payNow > 0 ? payAccountId : ""} />
       <input type="hidden" name="invest" value={investJson} />
       <EditorLayout backHref={id ? `/purchases/${id}` : "/purchases"} title={id ? "Edit purchase" : "Buy stock"}
-        subtitle={id ? "Not received yet. Stock comes in when you receive it." : undefined}
+        subtitle={id ? (received ? "Stock is in. Saving takes it out and brings it in again with these items, quantities and prices, on the purchase date, with the same batches." : "Not received yet. Stock comes in when you receive it.") : undefined}
         hints={[["F3", "Find item"], ["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
         onMinimise={min.minimise} restored={min.restored}
         actions={isNew ? <Steps steps={steps} /> : undefined}

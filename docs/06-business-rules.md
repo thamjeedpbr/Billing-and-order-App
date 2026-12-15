@@ -78,7 +78,7 @@ One `purchase` document: `ordered` (PO, no stock) → **receive/approve** → `r
 - `quotation` (`sub_type quotation` → `proforma`) → **Convert to invoice** creates a new `sale` with `parent_id`; quotation marked `final`.
 - Suspended sale = draft with `meta.suspended = true` (shown in POS side sheet).
 - Credit limit: on finalising with unpaid balance, if `contact.credit_limit` set and `customer_due + this_due > credit_limit` → error `CREDIT_LIMIT` (override with permission `sale.credit_override`).
-- Editing a final sale allowed within `transaction_edit_days` unless returns exist against it.
+- Editing a final sale allowed within `transaction_edit_days` unless returns exist against it; deleting (cancelling) it and undoing / cancelling a received purchase use the same window. **Edit / delete window (2026-12-15):** Settings › Business "Edit / delete bills for (days)" (`transaction_edit_days`, 0 = off) limits editing *and* deleting (cancelling) a billed sale and undoing the receipt of / cancelling a received purchase — checked in `cancelSale`, `editFinalSaleTx` and `changePurchaseStatus` (`lib/sale-rules.ts inEditWindow`); drafts and purchase orders not yet received are not limited. A bill sent to a tax portal (ZATCA signed, IRN / e-way bill, UAE ASP sent/delivered) never shows Edit / Delete (`services/edit-window.ts portalLockedSql`, server: `assertNotWithZatca`). The sales and purchases lists show Edit / Delete as row buttons when allowed.
 
 ## 7. Payments & status
 ```

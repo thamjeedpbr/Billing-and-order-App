@@ -4,6 +4,7 @@ import { z } from "zod";
 import Decimal from "decimal.js";
 import * as s from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
+import { editWindowMessage, inEditWindow } from "@/lib/sale-rules";
 import { can, type Session } from "@/lib/auth/session";
 import { chargesTaxedFor, computeLine, computeTotals, findByClientKey, insertDocument, insertLines, refreshPaid, taxContextFor, type LineInput } from "./documents";
 import { issueStock, lotsForLine, reverseDocumentStock, stockTargetsFor, type Tx } from "./stock";
@@ -804,8 +805,7 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
   await assertNotWithZatca(tx, d.id);
   if (!can(session, "sale.view_all") && d.createdBy !== session.user.id) throw new AppError("Invoice not found");
   const days = session.business!.transactionEditDays ?? 30;
-  const age = (Date.now() - new Date(d.finalisedAt ?? d.docDate).getTime()) / 86400000;
-  if (days <= 0 || age > days) throw new AppError(days <= 0 ? "Editing billed invoices is turned off (Settings → Business)" : `Billed invoices can be edited for ${days} days — this one is older. Use a return instead.`, undefined, "CONFLICT");
+  if (!inEditWindow(d.finalisedAt ?? d.docDate, days)) throw new AppError(editWindowMessage(days, "invoice"), undefined, "CONFLICT");
   const ret = await tx.select({ n: sql<number>`count(*)` }).from(s.documents).where(and(eq(s.documents.parentId, d.id), eq(s.documents.type, "sale_return"), sql`${s.documents.status} <> 'cancelled'`));
   if (Number(ret[0]?.n) > 0) throw new AppError("This invoice has returns — edit is not possible. Cancel the return first, or return more items.", undefined, "CONFLICT");
   if (d.isKitchenOrder || d.tokenNo || d.parentId) throw new AppError("Kitchen bills can't be edited — cancel and bill again", undefined, "CONFLICT");

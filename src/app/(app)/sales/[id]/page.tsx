@@ -16,7 +16,7 @@ import { CancelReturnButton } from "@/components/returns/CancelReturnButton";
 import { MergeInvoicesButton } from "@/components/sales/MergeInvoices";
 import { OtherPcBill } from "@/components/sales/OtherPcBill";
 import { billOwner } from "@/lib/services/reviews";
-import { finalEditable } from "@/lib/sale-rules";
+import { finalEditable, inEditWindow } from "@/lib/sale-rules";
 import { fmt } from "@/components/documents/money";
 import { fmtDateTime, fmtDate } from "@/lib/format";
 import { businessCountry } from "@/lib/countries";
@@ -120,7 +120,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
       </>
     )}
     {sale.status === "final" && !isDebit && can(session, "sale.merge") && !sale.customer?.isDefault && <MergeInvoicesButton id={sale.id} sym={sym} />}
-    {sale.status !== "cancelled" && !signed && can(session, "sale.cancel") && <CancelSaleButton id={sale.id} sym={sym} owner={owner} />}
+    {sale.status !== "cancelled" && !signed && can(session, "sale.cancel") && (sale.status !== "final" || inEditWindow(sale.finalisedAt ?? sale.docDate, session.business!.transactionEditDays ?? 30)) && <CancelSaleButton id={sale.id} sym={sym} owner={owner} />}
   </>);
   const status = sale.status === "cancelled" ? <Badge tone="red">{merge?.mergedInto ? "cancelled — merged" : "cancelled"}</Badge> : sale.status === "draft" ? <Badge>draft</Badge> : <Badge tone={payTone}>{sale.paymentStatus}</Badge>;
   const phone = sale.customer?.mobile && sale.customer.mobile !== "0000000000" ? sale.customer.mobile : null;
