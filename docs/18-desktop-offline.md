@@ -76,7 +76,7 @@ cd desktop && DESKTOP_APP_URL=http://localhost:3000 pnpm start
   Cloudflare Workers Builds deploys every push to `main` by itself: for website-on-tags-only, set `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` in GitHub and turn off Workers Builds' automatic deploys in the Cloudflare dashboard.
 - **Publishing a desktop release** (`.github/workflows/desktop-release.yml`, on `desktop-v*` / `v*`):
   - GitHub builds the server (`pnpm build:desktop`, with the secret scan), then the `.exe` on Windows and the `.dmg` on macOS.
-  - The `public-release` job creates release `v<v>` in the releases repo (`vars.RELEASES_REPO` overrides the repo) with the tag's notes and the commits since the previous `desktop-v*` / `v*` tag. Re-running a version replaces its files.
+  - The `public-release` job creates release `v<v>` in the releases repo (`vars.RELEASES_REPO` overrides the repo) with the tag's notes and the commits since the previous `desktop-v*` / `v*` tag. Re-running a version replaces its files. `desktop/check-release.sh` stops the job before publishing when a file is missing; then use **Re-run all jobs**, not "Re-run failed jobs".
 - **Secret the workflow needs:** `RELEASES_TOKEN`, a classic token with `public_repo` (or a fine-grained token from the releases repo's owner with Contents read/write). Without it the build runs and the files are under the run's Artifacts, but nothing is published.
 - **Optional R2 copy:** with `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `DESKTOP_DOWNLOAD_URL` set, the files also go to R2 with `desktop.json`; with `DESKTOP_DOWNLOAD_URL` in `wrangler.jsonc` vars, the download page reads that instead of GitHub.
 - **Signing**, optional, picked up when present:
