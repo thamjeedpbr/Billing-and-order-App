@@ -59,6 +59,22 @@ run("product counts per category", () => {
       expect((await listProducts(session, { status: "active", categoryId: Number(phones) })).total).toBe(2);
       expect((await listProducts(session, { status: "active", categoryId: -1 })).rows.map((r) => r.name)).toEqual(["Loose"]);
 
+      // the search box finds a product by its maker's barcode (what a scan types), and not a deleted variation's
+      await q`insert into variations (business_id, product_id, name, sku, barcode, deleted_at)
+        select business_id, id, 'DEFAULT', sku, case name when 'Pixel' then '8901719134845' else '5000159407236' end, case name when 'Pixel' then null else now() end
+        from products where business_id = ${bid} and name in ('Pixel', 'Case')`;
+      const found = async (search: string) => (await listProducts(session, { status: "active", search })).rows.map((r) => r.name);
+      expect(await found("8901719134845")).toEqual(["Pixel"]);
+      expect(await found("5000159407236")).toEqual([]);
+      // and so does Inventory › Stock
+      const { stockReport } = await import("../src/lib/services/inventory");
+      const [loc] = await q<{ id: string }[]>`insert into locations (business_id, name, code) values (${bid}, 'Till', 'TILL') returning id::text`;
+      await q`insert into stock_levels (product_id, variation_id, location_id, qty_on_hand)
+        select product_id, id, ${loc!.id}, 3 from variations where business_id = ${bid} and deleted_at is null`;
+      const inStock = async (search: string) => (await stockReport(session, { search })).rows.map((r) => r.name);
+      expect(await inStock("8901719134845")).toEqual(["Pixel"]);
+      expect(await inStock("8901719134846")).toEqual([]);
+
       const grid = await listSimple(catCfg, session, {});
       const byName = Object.fromEntries(grid.rows.map((r) => [r.name, [r.productCount, r.inactiveCount]]));
       expect(byName).toEqual({ Phones: [2, 1], Cases: [1, 0], Empty: [0, 0] });

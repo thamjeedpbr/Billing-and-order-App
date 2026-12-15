@@ -309,8 +309,8 @@ type ProductFilter = { search?: string; categoryId?: number; status?: "active" |
 function productWhere(session: Session, q: ProductFilter) {
   const conds = [eq(s.products.businessId, session.business!.id), isNull(s.products.deletedAt)];
   if (q.search) conds.push(or(ilike(s.products.name, `%${q.search}%`), ilike(s.products.nameAr, `%${q.search}%`), ilike(s.products.sku, `%${q.search}%`), ilike(s.products.hsnCode, `%${q.search}%`),
-    // a size's or a pack's own code (what a scanned barcode gives)
-    sql`exists (select 1 from variations v where v.product_id = ${s.products.id} and v.deleted_at is null and v.sku ilike ${`%${q.search}%`})`)!);
+    // a size's or a pack's own code, or the maker's barcode (what a scan gives)
+    sql`exists (select 1 from variations v where v.product_id = ${s.products.id} and v.deleted_at is null and (v.sku ilike ${`%${q.search}%`} or v.barcode ilike ${`%${q.search.trim()}%`}))`)!);
   if (q.categoryId === -1) conds.push(isNull(s.products.categoryId));
   else if (q.categoryId) conds.push(eq(s.products.categoryId, q.categoryId));
   if (q.status && q.status !== "all") conds.push(eq(s.products.isActive, q.status === "active"));

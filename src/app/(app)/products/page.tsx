@@ -25,7 +25,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: SP 
       <PageHeader title="Products" tabs={<ProductTabs current="/products" />} actions={
         can(session, "product.create") && <LinkButton href="/products/new" variant="primary" hotkey="F2" data-hotkey="new">New product</LinkButton>} />
       <Toolbar>
-        <form className="flex gap-1.5"><ToolbarSearch><ScanSearch><SearchBox defaultValue={q} placeholder="Search name, SKU, HS code…" className="w-64" hidden={{ status: status !== "active" ? status : undefined, flag: flag || undefined, sort: sort !== "-id" ? sort : undefined }} /></ScanSearch></ToolbarSearch>
+        <form className="flex gap-1.5"><ToolbarSearch><ScanSearch><SearchBox defaultValue={q} placeholder="Search name, SKU, barcode…" className="w-64" hidden={{ status: status !== "active" ? status : undefined, flag: flag || undefined, sort: sort !== "-id" ? sort : undefined }} /></ScanSearch></ToolbarSearch>
           <Select name="category" defaultValue={category} className="!w-60" aria-label="Category">
             <option value="">All categories · {n(counts.total)}</option>
             {counts.categories.map((c) => <option key={c.id} value={c.id}>{c.name} · {n(c.n)}</option>)}
