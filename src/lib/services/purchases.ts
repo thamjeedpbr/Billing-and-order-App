@@ -6,17 +6,19 @@ import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
+import { editWindowMessage, inEditWindow } from "@/lib/sale-rules";
+import { editWindowSql } from "./edit-window";
 import { can, getSession, type Session, assertServerSession } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
-import { insertLines, parseLinesForm, refreshPaid } from "./documents";
-import { dealSchema, liveDealOf, payWithInvestorsTx } from "./investment-deals";
+import { parseLinesForm, refreshPaid } from "./documents";
+import { dealSchema, payWithInvestorsTx } from "./investment-deals";
 import { spendWallet, walletBalance, walletPaymentIds } from "./customer-balance";
 import { assertOpenPeriod, assertRegistersOpen } from "./period-lock";
 import { createPurchaseReturnTx, purchaseReturnSchema } from "./return-post";
 import { parseSerialList } from "@/lib/serials";
 import { variationPickQuery } from "./variation-pick";
 import { resolveLineScan, type LineScan } from "./line-scan";
-import { assertSupplierBill, buildPurchase, changePurchaseStatusTx, purchaseStatusSchema, createPurchaseTx, headerSchema, inMyLocations, payPurchaseTx, receivePurchaseTx, receiveSchema, type SavedPurchase } from "./purchase-post";
+import { assertSupplierBill, changePurchaseStatusTx, editReceivedPurchaseTx, rewriteOrderedPurchaseTx, purchaseStatusSchema, createPurchaseTx, headerSchema, inMyLocations, payPurchaseTx, receivePurchaseTx, receiveSchema, type SavedPurchase } from "./purchase-post";
 import { logEvent } from "@/lib/db/log";
 import { spendWalletOnOpenBillsTx } from "./wallet-settle";
 import { moneyAmount } from "@/lib/money-input";
@@ -85,14 +87,10 @@ export const updatePurchase = action({
     return db.transaction(async (tx) => {
       const doc = (await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, session.business!.id), eq(s.documents.type, "purchase"))).for("update"))[0];
       if (!doc || !inMyLocations(session, doc.locationId)) throw new AppError("Purchase not found");
-      if (doc.status !== "ordered") throw new AppError("Only purchases in 'ordered' status can be edited. Revert the receipt first.");
-      const { lines, totals, header } = await buildPurchase(tx, session, input, id);
-      const deal = await liveDealOf(tx, id);
-      if (deal && new Decimal(totals.grandTotal).lt(new Decimal(deal.investorTotal).minus(0.005))) throw new AppError(`Investors pay ${new Decimal(deal.investorTotal).toFixed(2)} of this purchase (${deal.dealNo}) — the total can't go below that. Undo the investment first.`);
-      await tx.update(s.documents).set({ ...header, ...totals, updatedAt: new Date() }).where(eq(s.documents.id, id));
-      await tx.delete(s.documentLines).where(eq(s.documentLines.documentId, id));
-      await insertLines(tx, session.business!.id, id, lines);
-      await refreshPaid(tx, id);
+      // fully received: stock out, rewrite, stock in again — one step (purchase-post.ts editReceivedPurchaseTx)
+      if (doc.status === "received") return editReceivedPurchaseTx(tx, session, doc, input);
+      if (doc.status !== "ordered") throw new AppError(doc.status === "partially_received" ? "Part-received purchases can't be edited. Revert the receipt first, or receive the rest." : "A cancelled purchase can't be edited.");
+      const totals = await rewriteOrderedPurchaseTx(tx, session, id, input);
       await logEvent(tx, { businessId: session.business!.id, userId: session.user.id, entity: "purchase", entityId: id, action: "updated", changes: { grandTotal: totals.grandTotal } });
       return { id, docNo: doc.docNo };
     });
@@ -134,7 +132,14 @@ export const changePurchaseStatus = action({
   schema: purchaseStatusSchema, permission: "purchase.update_status",
   run: async (input, session) => {
     const db = await getDb();
-    const r = await db.transaction((tx) => changePurchaseStatusTx(tx, session, input));
+    const r = await db.transaction(async (tx) => {
+      // Settings › Business "Edit / delete bills for (days)": once stock is in, undoing the receipt or cancelling only inside the window
+      const [cur] = await tx.select({ status: s.documents.status, finalisedAt: s.documents.finalisedAt, docDate: s.documents.docDate }).from(s.documents)
+        .where(and(eq(s.documents.id, input.id), eq(s.documents.businessId, session.business!.id), eq(s.documents.type, "purchase")));
+      const days = session.business!.transactionEditDays ?? 30;
+      if (cur && (cur.status === "received" || cur.status === "partially_received") && !inEditWindow(cur.finalisedAt ?? cur.docDate, days)) throw new AppError(editWindowMessage(days, "purchase"), undefined, "CONFLICT");
+      return changePurchaseStatusTx(tx, session, input);
+    });
     revalidatePath("/purchases"); revalidatePath(`/purchases/${input.id}`); revalidatePath("/inventory/stock");
     return r;
   },
@@ -315,12 +320,19 @@ export async function listPurchases(session: Session, q: PurchaseListQuery & { n
   const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 25;
   const where = purchaseListWhere(session, q);
   const col = purchaseSortCol(q.sort);
+  const inWindow = editWindowSql(session.business!.transactionEditDays ?? 30);
+  const noReturn = sql`not exists (select 1 from documents rr where rr.parent_id = ${s.documents.id} and rr.type = 'purchase_return' and rr.status <> 'cancelled')`;
   const rows = await db.select({
     id: s.documents.id, docNo: s.documents.docNo, referenceNo: s.documents.referenceNo, docDate: s.documents.docDate, expectedAt: s.documents.expectedAt, status: s.documents.status, paymentStatus: s.documents.paymentStatus,
     grandTotal: s.documents.grandTotal, paidTotal: s.documents.paidTotal, supplier: s.contacts.displayName, supplierMobile: s.contacts.mobile, location: s.locations.name, contactId: s.documents.contactId,
     // received goods not yet sent back (drives the list's Return action)
     returnable: sql<boolean>`exists (select 1 from document_lines rl where rl.document_id = ${s.documents.id} and coalesce(rl.quantity_received, 0) > rl.quantity_returned)`,
     lineCount: sql<number>`(select count(*) from document_lines dl where dl.document_id = ${s.documents.id})`,
+    // Delete (cancel) on the list: an order not yet in any time; once stock is in, only inside the edit window and with no open return (changePurchaseStatus re-checks)
+    // Edit on the list: an order any time; a fully received purchase inside the edit window with none of its stock used and no open return (editReceivedPurchaseTx re-checks)
+    editable: sql<boolean>`(${s.documents.status} = 'ordered' or (${s.documents.status} = 'received' and ${inWindow} and ${noReturn}
+      and not exists (select 1 from stock_layers sl where sl.source_document_id = ${s.documents.id} and sl.qty_remaining < sl.qty_in)))`,
+    cancellable: sql<boolean>`(${s.documents.status} = 'ordered' or (${s.documents.status} in ('received', 'partially_received') and ${inWindow} and ${noReturn}))`,
   }).from(s.documents).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).leftJoin(s.locations, eq(s.locations.id, s.documents.locationId))
     .where(where).orderBy(q.sort?.startsWith("-") || !q.sort ? desc(col) : asc(col), desc(s.documents.id) /* tiebreak: stable pages */).limit(pageSize).offset((page - 1) * pageSize);
   const cnt = q.noCount ? [{ n: -1 }] : await db.select({ n: sql<number>`count(*)` }).from(s.documents).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).where(where);

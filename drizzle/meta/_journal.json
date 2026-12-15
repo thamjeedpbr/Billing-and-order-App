@@ -694,6 +694,13 @@
       "when": 1797225348850,
       "tag": "0098_hesitant_zodiak",
       "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1797298369142,
+      "tag": "0099_purchase_revision",
+      "breakpoints": true
     }
   ]
 }

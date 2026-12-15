@@ -73,7 +73,7 @@ create table customer_feedback (
 
 ## Rules
 - Finalise assigns number from sequence, writes stock out + FIFO allocations, payments & allocations, computes payment status, due date.
-- Edit window `transaction_edit_days`; blocked if returns exist.
+- Edit and delete (cancel) window `transaction_edit_days` (Settings › Business "Edit / delete bills for", 0 = off); blocked if returns exist, and never once the bill is with ZATCA / has an IRN or e-way bill / was sent to the UAE ASP (make a return).
 - Cancel: reverses stock and unallocates payments (payments stay as unapplied credit, or deleted with permission).
 - Commission agent: `sale.commission_agent_id`, % from user; report only.
 - Round-off rule from settings (none / nearest 1 / nearest 0.5).

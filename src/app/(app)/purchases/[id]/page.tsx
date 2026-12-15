@@ -2,6 +2,8 @@ import Link from "next/link";
 import { Fragment } from "react";
 import { notFound } from "next/navigation";
 import { requirePermission, can } from "@/lib/auth/session";
+import { inEditWindow } from "@/lib/sale-rules";
+import { purchaseEditable } from "@/lib/services/edit-window";
 import { getPurchase, purchaseReturns } from "@/lib/services/purchases";
 import { paymentSheetOptions } from "@/lib/services/purchase-options";
 import { Badge, Card, Keyed, KeyLine, LinkButton, RecordHeader } from "@/components/ui";
@@ -44,7 +46,7 @@ export default async function PurchaseView({ params, searchParams }: { params: P
   const returned = returns.reduce((a, r) => a + Number(r.d.grandTotal), 0);
   const sym = o.sym; const due = Number(p.grandTotal) - Number(p.paidTotal) - returned;
   const open = p.status === "ordered" || p.status === "partially_received";
-  const canReceive = open && can(session, "purchase.receive"), canEdit = p.status === "ordered" && can(session, "purchase.update");
+  const canReceive = open && can(session, "purchase.receive"), canEdit = can(session, "purchase.update") && (p.status === "ordered" || (can(session, "purchase.revert_receipt") && can(session, "purchase.receive") && await purchaseEditable(await getDb(), session, p)));
   const canReturn = (p.status === "received" || p.status === "partially_received") && can(session, "purchase.return.create");
   const canLabels = (p.status === "received" || p.status === "partially_received") && can(session, "product.print_labels");
   // columns no line uses stay off the grid
@@ -63,7 +65,7 @@ export default async function PurchaseView({ params, searchParams }: { params: P
           {open && p.supplier && <SendOrderButton docNo={p.docNo} supplier={p.supplier.displayName} shop={session.business!.name} mobile={p.supplier.mobile} altMobile={p.supplier.alternateNumber}
             items={p.lines.map((r) => ({ name: `${r.productName}${r.variationName && r.variationName !== "DEFAULT" ? ` - ${r.variationName}` : ""}`, qty: `${fq(r.l.quantity)} ${r.unit ?? ""}`.trim() }))} />}
           {canLabels && <Keyed k="L" label="print labels"><LinkButton variant="ghost" href={`/products/labels?doc=${p.id}`} title="Barcode labels for what was received, with this purchase's batches">Print labels</LinkButton></Keyed>}
-          {can(session, "purchase.update_status") && <PurchaseStatusActions id={p.id} status={p.status} canCancel={can(session, "purchase.delete")} sym={sym} />}
+          {can(session, "purchase.update_status") && (p.status === "ordered" || inEditWindow(p.finalisedAt ?? p.docDate, session.business!.transactionEditDays ?? 30)) && <PurchaseStatusActions id={p.id} status={p.status} canCancel={can(session, "purchase.delete") && (p.status === "ordered" || can(session, "purchase.revert_receipt"))} sym={sym} />}
         </>} />
       <KeyLine keys={[canReceive && ["R", "receive"], canEdit && ["E", "edit"], p.status !== "cancelled" && due > 0.005 && (can(session, "purchase.add_payment") && can(session, "payment.pay_supplier")) && ["F8", "pay"], canReturn && ["B", "send back"], ["P", "print"], canLabels && ["L", "labels"], ["Esc", "back to the list"]]} />
       {justReceived && (p.status === "received" || p.status === "partially_received") && can(session, "product.print_labels") && (

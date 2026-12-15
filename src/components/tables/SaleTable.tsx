@@ -66,7 +66,7 @@ export function SaleTable({ initial, loadMore, sort, sortLink, sym, businessName
       ...(draft && can.edit ? [{ label: "Edit draft", icon: "pencil", href: `/sales/${r.id}/edit` }] : []),
       ...(final && r.editable && can.editFinal ? [{ label: "Edit bill", icon: "pencil", href: `/sales/${r.id}/edit` }] : []),
       ...(final && r.returnable && can.ret ? [{ label: "Return items", icon: "returns", href: `/sales/${r.id}/return` }] : []),
-      ...(final && can.cancel ? [{ label: "Cancel bill", icon: "ban", danger: true, onClick: () => setCancelRow(r) }] : []),
+      ...(final && r.cancellable && can.cancel ? [{ label: "Delete bill", icon: "trash", danger: true, onClick: () => setCancelRow(r) }] : []),
       ...(draft && can.deleteDraft ? [{ label: "Delete draft", icon: "trash", danger: true, onClick: () => setDeleteRow(r) }] : []),
     ];
   };
@@ -90,6 +90,9 @@ export function SaleTable({ initial, loadMore, sort, sortLink, sym, businessName
           {final && can.share !== false && <Button type="button" variant="secondary" className={SM} data-row-key="w" onClick={() => setShareRow(r)}><Icon name="whatsapp" className="h-4 w-4" />WhatsApp<K k="W" /></Button>}
           {final && due(r) > 0.005 && can.pay && payment && <Button type="button" variant="money" className={SM} data-row-key="t" onClick={() => setPayRow(r)}><Icon name="coins" className="h-4 w-4" />Take payment<K k="T" /></Button>}
           {draft && can.edit && <LinkButton href={`/sales/${r.id}/edit`} variant="secondary" className={SM} data-row-key="e"><Icon name="pencil" className="h-4 w-4" />Continue<K k="E" /></LinkButton>}
+          {/* billed: Edit / Delete only inside Settings › Business "Edit / delete bills for (days)" and never once sent to ZATCA / IRN / the ASP */}
+          {final && r.editable && can.editFinal && <LinkButton href={`/sales/${r.id}/edit`} variant="secondary" className={SM} title="Edit bill" aria-label={`Edit bill ${r.docNo ?? r.id}`}><Icon name="pencil" className="h-4 w-4" /></LinkButton>}
+          {final && r.cancellable && can.cancel && <Button type="button" variant="secondary" className={`${SM} !text-red-700`} onClick={() => setCancelRow(r)} title="Delete bill — stock goes back; the number stays, marked cancelled" aria-label={`Delete bill ${r.docNo ?? r.id}`}><Icon name="trash" className="h-4 w-4" /></Button>}
           <MoreMenu items={menu(r)} />
         </span>
       );
@@ -105,8 +108,10 @@ export function SaleTable({ initial, loadMore, sort, sortLink, sym, businessName
       ...(final && can.share !== false ? [{ kind: "button", icon: "whatsapp", title: "WhatsApp", onClick: () => setShareRow(r) } as const] : []),
       ...(final && can.print !== false ? [{ kind: "button", icon: "print", title: "Print", onClick: () => openSalePrint(r.id, r.subType === "pos" ? "receipt" : "a4") } as const] : []),
       ...(final && r.returnable && can.ret ? [{ kind: "link", icon: "returns", title: "Return items", short: "Return", href: `/sales/${r.id}/return` } as const] : []),
+      ...(final && r.editable && can.editFinal ? [{ kind: "link", icon: "pencil", title: "Edit bill", short: "Edit", href: `/sales/${r.id}/edit` } as const] : []),
+      ...(final && r.cancellable && can.cancel ? [{ kind: "button", icon: "trash", title: "Delete bill", short: "Delete", tone: "red", onClick: () => setCancelRow(r) } as const] : []),
     ];
-    const used = new Set(["Open", "Edit draft", "Delete draft", "Return items"]);
+    const used = new Set(["Open", "Edit draft", "Delete draft", "Return items", "Edit bill", "Delete bill"]);
     return <PhoneCard name={r.walkIn || !r.customer ? "Walk-in customer" : r.customer} no={<>{r.docNo ?? `Draft #${r.id}`} · {fmtDateTime(r.docDate, tz)}</>}
       amount={fmt(r.grandTotal, sym)} struck={r.status === "cancelled"} due={owed > 0.005 ? `Due ${fmt(owed, sym)}` : undefined}
       pills={<><PaymentStatus r={r} sym={sym} short />{r.lineCount != null && <span className="text-[13px] text-ink-soft">{Number(r.lineCount)} item{Number(r.lineCount) === 1 ? "" : "s"}</span>}</>}

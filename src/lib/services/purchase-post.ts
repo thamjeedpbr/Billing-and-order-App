@@ -2,10 +2,12 @@ import "server-only";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import Decimal from "decimal.js";
+import { ulid } from "ulid";
 import * as s from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
 import { can, type Session } from "@/lib/auth/session";
-import { computeLine, computeTotals, insertDocument, refreshPaid, taxContextFor, type LineInput } from "./documents";
+import { computeLine, computeTotals, insertDocument, insertLines, refreshPaid, taxContextFor, type LineInput } from "./documents";
+import { editWindowMessage, inEditWindow } from "@/lib/sale-rules";
 import { receiveStock, type Tx } from "./stock";
 import { normaliseSerial, serialsField } from "@/lib/serials";
 import { openRegisterFor } from "./register";
@@ -444,4 +446,75 @@ export async function changePurchaseStatusTx(tx: Tx, session: Session, { id, to,
     ...(orderedOn ? { docDate: new Date(orderedOn) } : {}) }).where(eq(s.documents.id, id));
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "purchase", entityId: id, action: to === "cancelled" ? "cancelled" : "reverted_to_ordered", changes: { reason, ...(released && new Decimal(released.applied).plus(released.kept).plus(released.refunded).gt(0) ? { money, ...released } : {}) } });
   return { id, status: to };
+}
+
+/**
+ * Rewrite a purchase that is not in stock (status `ordered`) from the form: header, totals and lines. Investors' money on
+ * it sets a floor under the total. The caller holds the document row lock.
+ */
+export async function rewriteOrderedPurchaseTx(tx: Tx, session: Session, id: number, input: z.infer<typeof headerSchema>) {
+  const { lines, totals, header } = await buildPurchase(tx, session, input, id);
+  const deal = await liveDealOf(tx, id);
+  if (deal && new Decimal(totals.grandTotal).lt(new Decimal(deal.investorTotal).minus(0.005))) throw new AppError(`Investors pay ${new Decimal(deal.investorTotal).toFixed(2)} of this purchase (${deal.dealNo}) — the total can't go below that. Undo the investment first.`);
+  // Lines the stock ledger points at (a receipt, even one reverted since) are never deleted: they move to a
+  // purchase_revision record (drizzle/0099), like an edited sale's (sale_revision). Lines no ledger row names just go.
+  const [refd] = await tx.execute<{ yes: boolean }>(sql`select exists (select 1 from stock_movements where document_line_id in (select id from document_lines where document_id = ${id}))
+    or exists (select 1 from stock_layers where source_line_id in (select id from document_lines where document_id = ${id})) as yes`);
+  if (refd?.yes) {
+    const [d] = await tx.select().from(s.documents).where(eq(s.documents.id, id));
+    const [rev] = await tx.insert(s.documents).values({
+      publicId: ulid(), businessId: d!.businessId, locationId: d!.locationId, contactId: d!.contactId, type: "purchase_revision", status: "superseded", parentId: id,
+      docDate: d!.docDate, subtotal: d!.subtotal, taxAmount: d!.taxAmount, discountAmount: d!.discountAmount, grandTotal: d!.grandTotal, createdBy: session.user.id,
+      meta: { revisionOf: id, docNo: d!.docNo, editedAt: new Date().toISOString() },
+    }).returning({ id: s.documents.id });
+    await tx.update(s.documentLines).set({ documentId: rev!.id }).where(eq(s.documentLines.documentId, id));
+  } else await tx.delete(s.documentLines).where(eq(s.documentLines.documentId, id));
+  await tx.update(s.documents).set({ ...header, ...totals, updatedAt: new Date() }).where(eq(s.documents.id, id));
+  await insertLines(tx, session.business!.id, id, lines);
+  await refreshPaid(tx, id);
+  return totals;
+}
+
+/**
+ * Edit a fully received purchase in one step (docs/modules/purchases.md "Edit a received purchase"): its stock comes out
+ * (changePurchaseStatusTx → ordered), the form's header and lines are written, and every line is received again on the
+ * form's date with the batch / expiry / serials its item had before. Allowed inside Settings › Business "Edit / delete
+ * bills for (days)", while none of its stock is used (sold, moved, returned), with no open return or investors' money,
+ * and not below what was already paid. Needs purchase.update + purchase.revert_receipt + purchase.receive.
+ */
+export async function editReceivedPurchaseTx(tx: Tx, session: Session, doc: typeof s.documents.$inferSelect, input: z.infer<typeof headerSchema>) {
+  const bid = session.business!.id, id = doc.id;
+  if (!can(session, "purchase.revert_receipt") || !can(session, "purchase.receive")) throw new AppError("Editing a received purchase takes its stock out and in again — you need permission to revert and receive purchases");
+  const days = session.business!.transactionEditDays ?? 30;
+  if (!inEditWindow(doc.finalisedAt ?? doc.docDate, days)) throw new AppError(editWindowMessage(days, "purchase"), undefined, "CONFLICT");
+  const deal = await liveDealOf(tx, id);
+  if (deal) throw new AppError(`Investors paid part of this purchase (${deal.dealNo}) — use Undo investment first`, undefined, "CONFLICT");
+  const used = await tx.execute<{ n: number }>(sql`select count(*)::int as n from stock_layers where source_document_id = ${id} and qty_remaining < qty_in`);
+  if (Number(used[0]?.n) > 0) throw new AppError("Some of this stock is already sold or used, so the purchase can't be edited. Make a return to the supplier, or a new purchase for the difference.", undefined, "CONFLICT");
+  // what each item came in as, to receive it again the same way
+  const before = await tx.select({ variationId: s.documentLines.variationId, quantity: s.documentLines.quantity, lotNumber: s.documentLines.lotNumber, mfgDate: s.documentLines.mfgDate, expiryDate: s.documentLines.expiryDate, serials: s.documentLines.serialNumbers })
+    .from(s.documentLines).where(eq(s.documentLines.documentId, id)).orderBy(s.documentLines.lineNo);
+  const orderedOn = (doc.meta as { orderedOn?: string }).orderedOn ?? null;
+
+  await changePurchaseStatusTx(tx, session, purchaseStatusSchema.parse({ id, to: "ordered", reason: "Edited after receipt" }));
+  await rewriteOrderedPurchaseTx(tx, session, id, input);
+
+  const now = await tx.select({ id: s.documentLines.id, lineNo: s.documentLines.lineNo, variationId: s.documentLines.variationId, quantity: s.documentLines.quantity, name: s.products.name, trackBatches: s.products.trackBatches, trackExpiry: s.products.trackExpiry })
+    .from(s.documentLines).innerJoin(s.products, eq(s.products.id, s.documentLines.productId)).where(eq(s.documentLines.documentId, id)).orderBy(s.documentLines.lineNo);
+  const left = [...before];
+  const lines = now.map((l) => {
+    const k = left.findIndex((b) => b.variationId === l.variationId);
+    const was = k >= 0 ? left.splice(k, 1)[0]! : null;
+    if (!was && (l.trackBatches || l.trackExpiry)) throw new AppError(`${l.name} is new on this purchase and needs a batch / expiry. Save the purchase without it, then add it as a new purchase.`, "lines");
+    // serial-tracked units come back with their numbers while the quantity is unchanged
+    const serials = was?.serials?.length && new Decimal(was.quantity).eq(l.quantity) ? was.serials : undefined;
+    return { lineId: l.id, quantity: Number(l.quantity), unitCost: null, lotNumber: was?.lotNumber ?? null, mfgDate: was?.mfgDate ? String(was.mfgDate).slice(0, 10) : null, expiryDate: was?.expiryDate ? String(was.expiryDate).slice(0, 10) : null, updateSellPrice: null, serials };
+  });
+  await receivePurchaseTx(tx, session, receiveSchema.parse({ id, receivedAt: input.docDate, lines }));
+  // the order date stays the one the purchase was first ordered on
+  if (orderedOn) await tx.execute(sql`update documents set meta = jsonb_set(meta, '{orderedOn}', to_jsonb(${orderedOn}::text)) where id = ${id}`);
+  const [after] = await tx.select({ grandTotal: s.documents.grandTotal, paidTotal: s.documents.paidTotal }).from(s.documents).where(eq(s.documents.id, id));
+  if (after && new Decimal(after.paidTotal).gt(new Decimal(after.grandTotal).plus(0.005))) throw new AppError(`${new Decimal(after.paidTotal).toFixed(2)} is already paid to the supplier — the new total (${new Decimal(after.grandTotal).toFixed(2)}) can't be below that. Remove a payment first.`, undefined, "CONFLICT");
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "purchase", entityId: id, action: "edited_after_receipt", changes: { grandTotal: after?.grandTotal } });
+  return { id, docNo: doc.docNo };
 }

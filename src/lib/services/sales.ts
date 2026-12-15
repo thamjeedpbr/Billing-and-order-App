@@ -29,6 +29,8 @@ import { spendWalletOnOpenBillsTx } from "./wallet-settle";
 import { myLocationsWhere, assertAccountsMine, myAccountsWhere } from "@/lib/auth/locations";
 import { taxWords } from "@/lib/tax-system";
 import { moneyAmount } from "@/lib/money-input";
+import { editWindowMessage, inEditWindow } from "@/lib/sale-rules";
+import { editWindowSql, portalLockedSql } from "./edit-window";
 
 const optInt = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable());
 
@@ -67,8 +69,11 @@ export const cancelSale = action({
     const db = await getDb();
     const d = await db.transaction(async (tx) => {
       // the same visibility as opening the bill: someone else's billed sale needs sale.view_all
-      const [cur] = await tx.select({ locationId: s.documents.locationId, createdBy: s.documents.createdBy, status: s.documents.status }).from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, session.business!.id)));
+      const [cur] = await tx.select({ locationId: s.documents.locationId, createdBy: s.documents.createdBy, status: s.documents.status, finalisedAt: s.documents.finalisedAt, docDate: s.documents.docDate }).from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, session.business!.id)));
       if (cur && !canSeeSale(session, cur)) throw new AppError("Not found or already cancelled");
+      // Settings › Business "Edit / delete bills for (days)" — the same window as editing a billed invoice
+      const days = session.business!.transactionEditDays ?? 30;
+      if (cur?.status === "final" && !inEditWindow(cur.finalisedAt ?? cur.docDate, days)) throw new AppError(editWindowMessage(days, "invoice"), undefined, "CONFLICT");
       const d = await cancelSaleTx(tx, session, id, reason, money);
       // A cancelled kitchen sale must also leave the station screens.
       if (d.isKitchenOrder) await voidOrderTickets(tx, id, reason ?? "Sale cancelled", session.user.id);
@@ -383,6 +388,7 @@ export async function listSales(session: Session, q: SaleListQuery & { noCount?:
   const db = await getDb(); const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 30;
   const where = saleListWhere(session, q);
   const col = SALE_SORT[(q.sort ?? "-id").replace(/^-/, "") as keyof typeof SALE_SORT] ?? s.documents.id;
+  const inWindowSql = editWindowSql(session.business!.transactionEditDays ?? 30);
   const rows = await db.select({ id: s.documents.id, publicId: s.documents.publicId, docNo: s.documents.docNo, docDate: s.documents.docDate, status: s.documents.status, subType: s.documents.subType, source: s.documents.source, paymentStatus: s.documents.paymentStatus, grandTotal: s.documents.grandTotal, paidTotal: s.documents.paidTotal, customer: s.contacts.displayName, mobile: s.contacts.mobile, altMobile: s.contacts.alternateNumber, location: s.locations.name, by: s.users.firstName,
     laneId: s.documents.laneId,
     // for the list's merge tick boxes (the merge itself re-checks everything on the server)
@@ -393,7 +399,9 @@ export async function listSales(session: Session, q: SaleListQuery & { noCount?:
     returnable: sql<boolean>`exists (select 1 from document_lines rl where rl.document_id = ${s.documents.id} and rl.quantity > rl.quantity_returned)`,
     // a billed invoice that editFinalSaleTx would accept (edit window, no active returns, not a kitchen bill)
     editable: sql<boolean>`(${s.documents.status} = 'final' and not ${s.documents.isKitchenOrder} and ${s.documents.tokenNo} is null and ${s.documents.parentId} is null
-      and coalesce(${s.documents.finalisedAt}, ${s.documents.docDate}) > now() - make_interval(days => ${session.business!.transactionEditDays ?? 30})
+      and ${inWindowSql} and not ${portalLockedSql} and not exists (select 1 from documents rr where rr.parent_id = ${s.documents.id} and rr.type = 'sale_return' and rr.status <> 'cancelled'))`,
+    // Delete (cancel) on the list: billed, inside the edit window, not with ZATCA / an IRN / e-way bill / the UAE ASP, no active returns (cancelSale re-checks)
+    cancellable: sql<boolean>`(${s.documents.status} = 'final' and ${inWindowSql} and not ${portalLockedSql}
       and not exists (select 1 from documents rr where rr.parent_id = ${s.documents.id} and rr.type = 'sale_return' and rr.status <> 'cancelled'))` })
     .from(s.documents).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).leftJoin(s.locations, eq(s.locations.id, s.documents.locationId)).leftJoin(s.users, eq(s.users.id, s.documents.createdBy))
     .where(where).orderBy(q.sort?.startsWith("-") || !q.sort ? desc(col) : asc(col), desc(s.documents.id) /* tiebreak: stable pages */).limit(pageSize).offset((page - 1) * pageSize);
