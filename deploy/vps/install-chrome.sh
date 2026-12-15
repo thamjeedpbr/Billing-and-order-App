@@ -8,6 +8,7 @@ set -euo pipefail
 [ "$(id -u)" -eq 0 ] || { echo "run as root"; exit 1; }
 [ "$(uname -m)" = x86_64 ] || { echo "Google has no Chrome package for $(uname -m): install a Chromium and set PDF_CHROME=<path> in /etc/billing/billing.env"; exit 1; }
 CHROME=/opt/google/chrome/chrome
+export NEEDRESTART_SUSPEND=1 NEEDRESTART_MODE=l # a shared server: installing this must not restart anyone's services
 
 if [ ! -x "$CHROME" ]; then
   echo "==> Google Chrome"
