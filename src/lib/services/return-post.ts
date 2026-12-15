@@ -18,6 +18,7 @@ import { assertNotWithZatca, assertZatcaReady, zatcaPhase2On, zatcaSignTx } from
 import { queueAspTx } from "./asp";
 import { assertAccountsMine } from "@/lib/auth/locations";
 import { assertRefundCap } from "./refund-cap";
+import { returnValue } from "@/lib/return-value";
 
 /**
  * Credit notes (sale_return) and debit notes (purchase_return) against their invoice / purchase: create and cancel.
@@ -83,10 +84,8 @@ export async function createSaleReturnTx(tx: Tx, session: Session, input: z.infe
     ops.push({ line: l, qty, resalable: inp.resalable, serials: await checkReturnSerials(tx, session, { lineNo: l.lineNo, lineId: l.id, qty, serials: inp.serials, kind: "sale" }) });
   }
   if (!computed.length) throw new AppError("Enter a quantity on at least one line");
-  // proportional share of the invoice-level discount
-  const share = new Decimal(sale.subtotal).gt(0) ? new Decimal(sale.discountAmount).div(sale.subtotal) : new Decimal(0);
-  const gross = computed.reduce((a, l) => a.plus(l.lineTotal), new Decimal(0));
-  const billShare = share.mul(gross).toDecimalPlaces(2);
+  // proportional share of the invoice-level discount — the same sum the return form shows (lib/return-value.ts)
+  const { gross, billShare } = returnValue(sale, computed.map((l) => ({ qty: l.quantity, unitPriceInc: l.unitPriceInc })));
   // a restocking fee is a smaller credit (taken like a discount on the note, tax included): the shop keeps it as sales income
   const fee = new Decimal(input.restockingFee).toDecimalPlaces(2);
   if (fee.gt(gross.minus(billShare).plus(0.005))) throw new AppError(`The restocking fee can't be more than the return value (${gross.minus(billShare).toFixed(2)})`, "restockingFee");
@@ -187,9 +186,9 @@ export async function createPurchaseReturnTx(tx: Tx, session: Session, input: z.
     stockOps.push({ line: l, qty, serials: await checkReturnSerials(tx, session, { lineNo: l.lineNo, lineId: l.id, qty, serials: inp.serials, kind: "purchase" }) });
   }
   if (!computed.length) throw new AppError("Enter a quantity on at least one line");
-  // proportional share of the bill-level discount, as on a sales return
-  const share = new Decimal(doc.subtotal).gt(0) ? new Decimal(doc.discountAmount).div(doc.subtotal) : new Decimal(0);
-  const totals = computeTotals(computed, { discountType: "fixed", discountValue: share.mul(computed.reduce((a, l) => a.plus(l.lineTotal), new Decimal(0))).toDecimalPlaces(2).toString(), discountReducesTax: taxDiscountFactor(doc, lines).lt(0.99995) });
+  // proportional share of the bill-level discount, as on a sales return (lib/return-value.ts, also on the return form)
+  const { billShare } = returnValue(doc, computed.map((l) => ({ qty: l.quantity, unitPriceInc: l.unitPriceInc })));
+  const totals = computeTotals(computed, { discountType: "fixed", discountValue: billShare.toString(), discountReducesTax: taxDiscountFactor(doc, lines).lt(0.99995) });
   const ret = await insertDocument(tx, session, { type: "purchase_return", status: "final", docType: "purchase_return", header: { locationId: doc.locationId, contactId: doc.contactId, parentId: doc.id, docDate: at, referenceNo: input.referenceNo, notes: input.notes, finalisedAt: at }, lines: computed, totals });
   // a non-stock line (custom / service item) was billed but never entered stock (receivePurchaseTx): nothing to take out
   const managed = new Set((await tx.select({ id: s.products.id }).from(s.products)

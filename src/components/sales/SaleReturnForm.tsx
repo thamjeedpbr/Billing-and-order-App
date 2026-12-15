@@ -9,11 +9,14 @@ import { useConfirm } from "@/components/ui/useConfirm";
 import { fmt } from "@/components/documents/money";
 import { ReturnUnits } from "@/components/inventory/ReturnUnits";
 import { formDataOf, submitLater } from "@/lib/keep-form";
+import { returnValue } from "@/lib/return-value";
 
 type Opt = { id: number; name: string };
 type Method = Opt & { kind?: string | null; defaultAccountId?: number | null };
 export type RetLine = { lineId: number; lineNo: number; name: string; sku: string; unit: string; lot: string | null; sold: string; returned: string; unitPriceInc: string; /** serials sold on the line and not back yet */ units?: string[] };
-export function SaleReturnForm({ saleId, docNo, customer, lines: init, methods, accounts, sym, canRefund, paid = null }: { saleId: number; docNo: string; customer: string; lines: RetLine[]; methods: Method[]; accounts: Opt[]; sym: string; canRefund: boolean;
+export function SaleReturnForm({ saleId, docNo, customer, bill, lines: init, methods, accounts, sym, canRefund, paid = null }: { saleId: number; docNo: string; customer: string; lines: RetLine[]; methods: Method[]; accounts: Opt[]; sym: string; canRefund: boolean;
+  /** the bill's items total and bill-level discount: a return gives up its share of that discount (as the server posts it) */
+  bill: { subtotal: string; discountAmount: string };
   /** Money the customer actually paid on the bill (not credit notes set against it); null = not known, refund allowed. */
   paid?: number | null }) {
   const [state, formAction, pending] = useActionState(saleReturnFormAction.bind(null, saleId), null);
@@ -38,12 +41,15 @@ export function SaleReturnForm({ saleId, docNo, customer, lines: init, methods, 
     e.preventDefault();
     const fd = formDataOf(e);
     const items = returning.map((l) => `${Number(l.qty)} ${l.unit} ${l.name}${l.resalable ? "" : " (damaged)"}`).join("\n");
-    const money = refund ? `Refund ${fmt(total, sym)} in ${methodName}${accountName ? ` from ${accountName}` : ""} to ${customer || "the customer"}.` : `${fmt(total, sym)} is credited against the invoice / the customer's account — no money handed back.`;
+    const disc = discShare > 0.005 ? `Items ${fmt(rv.gross, sym)} less ${fmt(discShare, sym)} share of the bill discount.\n` : "";
+    const money = disc + (refund ? `Refund ${fmt(total, sym)} in ${methodName}${accountName ? ` from ${accountName}` : ""} to ${customer || "the customer"}.` : `${fmt(total, sym)} is credited against the invoice / the customer's account — no money handed back.`);
     void ask({ title: "Post this return?", message: `${items}\n\n${money}`, confirmLabel: refund ? "Post and refund" : "Post credit note", danger: refund })
       .then((ok) => { if (ok) submitLater(formAction, fd); });
   };
   const set = (i: number, p: Partial<(typeof lines)[number]>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...p } : l)));
-  const total = lines.reduce((a, l) => a + Number(l.qty || 0) * Number(l.unitPriceInc), 0);
+  // what the credit note will be worth: the items less their share of the bill discount, rounded as the server does
+  const rv = returnValue(bill, lines);
+  const total = rv.value.toNumber(), discShare = rv.billShare.toNumber();
   // a line can't take back more than is left on it; the server checks too, this just says so before Post
   const over = lines.filter((l) => Number(l.qty) > Number(l.sold) - Number(l.returned) + 1e-9);
   // nothing was paid → there is no money to hand back; the credit note reduces what they owe instead
@@ -64,7 +70,7 @@ export function SaleReturnForm({ saleId, docNo, customer, lines: init, methods, 
             {refund ? <><Field label="Refund via" required><Select name="paymentMethodId" required value={methodId} onChange={(e) => pickMethod(e.target.value)}>{moneyMethods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field><Field label="From account" hint="Where the money leaves from"><Select name="accountId" value={accountId} onChange={(e) => setAccountId(e.target.value)}><option value="">—</option>{accounts.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field></> : <p className="text-[12px] text-ink-soft">Otherwise the credit note reduces what the customer owes (or stays as credit on account).</p>}
           </SideSection>
         </>}
-        footer={<div className="flex flex-col gap-2"><div className="flex items-end justify-between"><span className="text-[12.5px] font-semibold text-ink-soft">Return value</span><span className="text-[24px] font-semibold leading-none tabular-nums text-brand-2">{fmt(total, sym)}</span></div>
+        footer={<div className="flex flex-col gap-2">{discShare > 0.005 && <div className="flex flex-col gap-0.5 text-[12.5px] text-ink-soft"><div className="flex justify-between"><span>Items</span><span className="tabular-nums">{fmt(rv.gross, sym)}</span></div><div className="flex justify-between"><span>Share of the bill discount</span><span className="tabular-nums text-accent">−{fmt(discShare, sym)}</span></div></div>}<div className="flex items-end justify-between"><span className="text-[12.5px] font-semibold text-ink-soft">Return value</span><span className="text-[24px] font-semibold leading-none tabular-nums text-brand-2">{fmt(total, sym)}</span></div>
           <div className="grid grid-cols-5 gap-2"><LinkButton href={`/sales/${saleId}`} variant="secondary" hotkey="Esc" data-hotkey="cancel" className="col-span-2">Cancel</LinkButton><Button type="submit" disabled={pending || total <= 0 || over.length > 0 || refundTooBig} hotkey="Ctrl+S" className="col-span-3">{pending ? "Posting…" : "Post return"}</Button></div></div>}>
         {err && <div className="mb-3"><Alert>{err.message}</Alert></div>}
         {over.length > 0 && <div className="mb-3"><Alert>{over.map((l) => `Line ${l.lineNo}: only ${Number(l.sold) - Number(l.returned)} ${l.unit} can be returned`.trim()).join(" · ")}</Alert></div>}
