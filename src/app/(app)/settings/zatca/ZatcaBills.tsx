@@ -1,5 +1,6 @@
 "use client";
-import { pcLabel, zatcaDocLabel } from "@/lib/zatca/labels";
+import { pcLabel, zatcaDocLabel, zatcaPdfReady } from "@/lib/zatca/labels";
+import { useEinvoicePdf } from "@/components/sales/EinvoicePdf";
 import { useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -43,6 +44,7 @@ export function ZatcaBills({ initial, loadMore, empty, sym, detailHref }: { sym:
   const [pending, start] = useTransition();
   const href = (r: BillRowView) => (r.status === "not_signed" ? r.bill_href : detailHref.replace("__ID__", String(r.document_id)));
   const send = useSend(() => router.refresh());
+  const pdf = useEinvoicePdf();
   const resign = useResign(() => router.refresh());
   const signMissing = () => start(async () => { const x = await zatcaSignMissingAction({}); if (x.ok) toast(`Signed ${x.data.signed} of ${x.data.of}`); else toast(x.error.message, "error"); router.refresh(); });
 
@@ -62,6 +64,7 @@ export function ZatcaBills({ initial, loadMore, empty, sym, detailHref }: { sym:
         ...(r.status === "rejected" && !r.node ? [{ label: "Fix and sign again", icon: "upload", onClick: () => resign.run(r.document_id) }] : []),
         { label: "Details", icon: "eye", href: href(r) },
         { label: "Open the bill", icon: "invoice", href: r.bill_href },
+        ...(zatcaPdfReady(r) ? [{ label: "E-invoice PDF (XML inside)", icon: "download", onClick: () => void pdf.download(r.document_id) }] : []),
         { label: "XML sent to ZATCA", icon: "download", href: `/api/zatca/${r.document_id}?v=own` },
         ...(r.has_cleared ? [{ label: "Cleared XML (ZATCA's)", icon: "download", href: `/api/zatca/${r.document_id}` }] : []),
       ]} />

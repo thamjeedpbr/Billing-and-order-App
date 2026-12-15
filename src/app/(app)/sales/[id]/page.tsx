@@ -12,6 +12,8 @@ import { SalePayForm, CancelSaleButton, PrintButton, PrintIconButton, NetworkPri
 import { ActionsSheet } from "@/components/ui/ActionsSheet";
 import { defaultPrintFormat } from "@/lib/print-sale";
 import { ShareInvoiceButton } from "@/components/sales/ShareInvoice";
+import { EinvoicePdfButton } from "@/components/sales/EinvoicePdf";
+import { zatcaPdfReady } from "@/lib/zatca/labels";
 import { CancelReturnButton } from "@/components/returns/CancelReturnButton";
 import { MergeInvoicesButton } from "@/components/sales/MergeInvoices";
 import { OtherPcBill } from "@/components/sales/OtherPcBill";
@@ -245,7 +247,10 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
               <span className="text-ink-soft">{z.kind === "standard" ? "B2B · cleared" : "B2C · reported"} · #{z.icv}</span>
               {z.node && <span className="font-semibold text-brand">signed on {pcLabel(z.node, z.nodeName)}</span>}
               <Badge tone={z.status === "reported" || z.status === "cleared" ? "green" : z.status === "warning" ? "amber" : z.status === "pending" ? "neutral" : "red"}>{z.status}</Badge>
-              <a href={`/api/zatca/${z.id}`} className="ml-auto text-brand hover:underline">XML</a>
+              <span className="ml-auto flex gap-3">
+                {canPrint && <EinvoicePdfButton id={z.id} ready={zatcaPdfReady(z)} />}
+                <a href={`/api/zatca/${z.id}`} className="text-brand hover:underline">XML</a>
+              </span>
               {!!(z.errors?.length || z.warnings?.length) && <div className="w-full text-[11.5px] text-ink-soft">{[...(z.errors ?? []), ...(z.warnings ?? [])].join(" · ")}</div>}
             </li>))}
             {/* an advance this bill deducted (ZATCA prepayment, services/zatca.ts) */}

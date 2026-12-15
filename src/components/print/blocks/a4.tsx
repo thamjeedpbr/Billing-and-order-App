@@ -34,7 +34,7 @@ export function a4Css(s: TemplateSettings) {
   return `
   .a4 { --accent: ${st.accent}; --ink: ${st.ink}; --muted: ${st.muted}; --line: ${st.line}; --line-soft: color-mix(in srgb, ${st.line} 45%, #fff); --head: ${st.headBg};
     width: 210mm; min-height: 297mm; padding: ${st.margin}mm ${st.margin}mm ${st.margin + 2}mm; box-sizing: border-box; font-size: ${d.font}px; color: var(--ink); font-family: ${FONTS[st.font]}; }
-  @media print { @page { size: A4 portrait; margin: 0; } body { background: #fff !important; } .no-print { display: none !important; } .a4 { margin: 0; box-shadow: none !important; } }
+  @media print { @page { size: A4 portrait; margin: 0; } body { background: #fff !important; } .no-print { display: none !important; } .a4 { margin: 0; box-shadow: none !important; } div:has(> .a4, > .tpl > .a4) { min-height: 0; padding: 0; background: #fff; } }
   .a4 table { width: 100%; border-collapse: collapse; }
   .a4 .items th { background: var(--head); font-weight: 600; font-size: ${d.font - 1}px; text-transform: uppercase; letter-spacing: .03em; color: color-mix(in srgb, var(--ink) 80%, #fff); padding: ${d.pad}px 6px; border-bottom: 1px solid var(--line-soft); text-align: left; }
   .a4 .items td { padding: ${d.pad}px 6px; border-bottom: 1px solid color-mix(in srgb, var(--line) 25%, #fff); vertical-align: top; }

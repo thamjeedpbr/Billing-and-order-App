@@ -620,3 +620,9 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 ## Saudi ruled e-invoice — 2026-12-15 — docs/34
 - Two A4 templates in Settings › Print templates: `a4.saudi-grid` (English and Arabic) and `a4.saudi-grid-ar` (Arabic alone), from the IKKXA POS invoice. Bank details typed under Footer print in the box beside the QR. `a4.saudi` stays the Saudi default.
 - A signed bill prints its ZATCA UUID on them (`PrintDoc.zatcaUuid`); a B2B bill only once cleared. No database change.
+
+## E-invoice PDF with the ZATCA XML inside — 2026-12-15 — docs/modules/tax-and-invoice-templates.md §E-invoice PDF
+- **E-invoice PDF** on a Saudi bill's ZATCA card and in Settings › ZATCA › Bills: the A4 print in the company's own template as PDF/A-3b with the signed XML attached (buyers such as Landmark accept only this from 10 April 2026). Invoices, credit / debit notes and advance invoices. No database change, no new permission (`sale.print`).
+- Needs Chrome on the server: **run `deploy/vps/install-chrome.sh` once on the VPS** (not done yet); until then the button says the server can't make PDFs.
+- Checked on a Mac with a test database: veraPDF 1.30 passes PDF/A-3b (two templates, a credit note, a page with a transparent logo), and the attached XML equals the stored one. Not checked: the VPS, a shop PC on Windows, the Android app, a bill really cleared by ZATCA.
+- Every A4 print: the page's on-screen padding no longer prints, so a one-page bill is one page (it came out with a blank second page).
