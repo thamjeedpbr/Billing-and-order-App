@@ -158,6 +158,8 @@ export type PrintDoc = {
   repairNote?: string | null;
   marginNote?: string | null;
   irn?: { irn: string; ackNo: string | null; ackDate: string | null; ewbNo: string | null; ewbValidTill: string | null } | null;
+  /** Saudi Arabia: the UUID ZATCA knows the bill by — only once it is signed and valid to hand over (a B2B bill: cleared) */
+  zatcaUuid?: string | null;
   qr: PrintQr | null;
   /** Settings › Receipt footer (thermal) */
   footer?: string | null;

@@ -9,6 +9,7 @@ import type { Lock, SectionKey, TemplateDefaults } from "@/lib/print/settings";
 import type { TemplateProps } from "./page";
 import { A4Standard, A4_STANDARD_SECTIONS } from "./a4-standard";
 import { A4Saudi, A4_SAUDI_REQUIRED, A4_SAUDI_SECTIONS } from "./a4-saudi";
+import { A4SaudiGrid, A4_SAUDI_GRID_REQUIRED, A4_SAUDI_GRID_SECTIONS } from "./a4-saudi-grid";
 import { A4Uae, A4_UAE_REQUIRED, A4_UAE_SECTIONS } from "./a4-uae";
 import { A4India, A4_INDIA_REQUIRED, A4_INDIA_SECTIONS } from "./a4-india";
 import { A4Minimal, A4_MINIMAL_SECTIONS } from "./a4-minimal";
@@ -38,6 +39,13 @@ export type TemplateDef = {
   Component: ComponentType<TemplateProps>;
 };
 
+/** The ruled e-invoice's look: black rules, grey label cells, payments beside the totals. */
+const SAUDI_GRID = {
+  dateFormat: "yyyy-mm-dd", columns: { sku: true }, footer: { signature: false }, qr: { size: "large" },
+  style: { accent: "#000000", ink: "#222222", muted: "#555555", line: "#999999", headBg: "#f2f2f2", margin: 8 },
+  layout: { join: ["totals"], widths: { "sec:payments": 43, "sec:totals": 57 } },
+} as const satisfies TemplateDefaults;
+
 export const TEMPLATES = {
   "a4.standard": { name: "Standard", description: "Clean A4 for any country and document; QR bottom-left.", paper: "a4", kinds: COMMERCIAL_KINDS, defaults: { layout: BOTTOM_LAYOUT }, locks: [], sections: A4_STANDARD_SECTIONS, Component: A4Standard },
   "a4.saudi": {
@@ -51,6 +59,31 @@ export const TEMPLATES = {
     ],
     sections: A4_SAUDI_SECTIONS, required: A4_SAUDI_REQUIRED,
     Component: A4Saudi,
+  },
+  // the plain ruled e-invoice (docs/34): one layout, English with Arabic or Arabic alone
+  "a4.saudi-grid": {
+    name: "Saudi · ruled e-invoice", description: "Black and grey grid in English and Arabic: unit price, discount, VAT % and VAT per line, payments beside totals, and a bank · QR · address box at the foot.", paper: "a4", country: "SA",
+    kinds: [...SALES_TAX, "quotation"], defaults: { ...SAUDI_GRID, totals: { words: "both" } },
+    locks: [
+      { key: "style.language", value: "bilingual", reason: "This template's language; ZATCA needs Arabic on every invoice" },
+      { key: "party.showTaxNo", value: true, reason: "ZATCA: a tax invoice shows the buyer's VAT number" },
+      { key: "header.showTaxNo", value: true, reason: "ZATCA: the seller's VAT number is on every invoice" },
+      { key: "qr.kind", value: "auto", reason: "ZATCA: the QR is required on every invoice and note" },
+    ],
+    sections: A4_SAUDI_GRID_SECTIONS, required: A4_SAUDI_GRID_REQUIRED,
+    Component: A4SaudiGrid,
+  },
+  "a4.saudi-grid-ar": {
+    name: "Saudi · ruled e-invoice, Arabic", description: "The ruled e-invoice in Arabic alone, right to left; items by their Arabic name.", paper: "a4", country: "SA",
+    kinds: [...SALES_TAX, "quotation"], defaults: { ...SAUDI_GRID, totals: { words: "ar" } },
+    locks: [
+      { key: "style.language", value: "ar", reason: "This template's language; ZATCA needs Arabic on every invoice" },
+      { key: "party.showTaxNo", value: true, reason: "ZATCA: a tax invoice shows the buyer's VAT number" },
+      { key: "header.showTaxNo", value: true, reason: "ZATCA: the seller's VAT number is on every invoice" },
+      { key: "qr.kind", value: "auto", reason: "ZATCA: the QR is required on every invoice and note" },
+    ],
+    sections: A4_SAUDI_GRID_SECTIONS, required: A4_SAUDI_GRID_REQUIRED,
+    Component: A4SaudiGrid,
   },
   "a4.uae": {
     name: "UAE · FTA tax invoice", description: "Supplier and customer TRN up front, VAT per line, VAT total in AED.", paper: "a4", country: "AE",

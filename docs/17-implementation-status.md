@@ -616,3 +616,7 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Phones and the phone app sell on New bill only; every POS link opens the same thing there. Desktop and tablets unchanged (docs/24 §4.7). No database change.
 - Cash taken on a phone's New bill counts in the open cash register. The grey strip under the app on phones is gone.
 - Checked at phone, tablet and desktop size on a test database. Not yet checked on a real phone.
+
+## Saudi ruled e-invoice — 2026-12-15 — docs/34
+- Two A4 templates in Settings › Print templates: `a4.saudi-grid` (English and Arabic) and `a4.saudi-grid-ar` (Arabic alone), from the IKKXA POS invoice. Bank details typed under Footer print in the box beside the QR. `a4.saudi` stays the Saudi default.
+- A signed bill prints its ZATCA UUID on them (`PrintDoc.zatcaUuid`); a B2B bill only once cleared. No database change.

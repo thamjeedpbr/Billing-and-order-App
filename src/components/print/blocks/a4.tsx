@@ -362,14 +362,14 @@ export function bottomParts(b: BlockProps, totals?: ReactNode) {
 export const BOTTOM_SECTIONS = ["words", "taxes", "payments", "notes", "totals"] as const;
 export const BOTTOM_LAYOUT = { join: ["totals"], stack: ["taxes", "payments", "notes"] };
 
-export function NotesBlock({ doc, className = "" }: { doc: PrintDoc; className?: string }) {
+export function NotesBlock({ doc, className = "", title = "Notes" }: { doc: PrintDoc; className?: string; title?: ReactNode }) {
   // modules/loyalty.md §10: the points line rides with the notes, so every A4 template prints it
   const pts = doc.loyalty ? <div className="mt-1">You earned <b>{fmtPts(doc.loyalty.earned)}</b> loyalty points on this bill · balance <b>{fmtPts(doc.loyalty.balance)}</b> points</div> : null;
   if (!doc.notes && !doc.repairNote) return pts ? <div className={className}>{pts}</div> : null;
   return (
     <div className={className}>
       {pts}
-      <Label>Notes</Label>
+      <Label>{title}</Label>
       {doc.repairNote && <div className="font-semibold">{doc.repairNote}</div>}
       {doc.notes && !(doc.repairNote && doc.repairNote.startsWith(doc.notes)) && <div className="whitespace-pre-wrap">{doc.notes}</div>}
     </div>
