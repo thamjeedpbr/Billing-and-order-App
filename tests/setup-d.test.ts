@@ -74,6 +74,16 @@ run("setup D — PCs straight on the business database", () => {
     expect(await checkDeviceLogin(pcsUrl, businessId + 999)).toMatchObject({ ok: false, error: expect.stringMatching(/doesn't hold this business/) });
   });
 
+  it("the PCs' login saves, until the business moves to its shop PC (docs/40)", async () => {
+    const pcs = postgres(pcsUrl, { prepare: false, max: 1, onnotice: () => {} });
+    const add = () => pcs`insert into contacts (business_id, kind, display_name, mobile) values (${businessId}, 'customer', 'D', '9999999999')`;
+    try {
+      await add();
+      await owner`insert into sync_closed (business_id) values (${businessId})`;
+      await expect(add()).rejects.toThrow("BUSINESS_CLOSED");
+    } finally { await owner`delete from sync_closed`; await pcs.end(); }
+  });
+
   it("a PC starts on a database at its own version without changing it", async () => {
     process.exitCode = 0;
     const before = (await owner`select count(*)::int n from drizzle.__drizzle_migrations`)[0]!.n;

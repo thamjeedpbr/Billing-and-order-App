@@ -6,13 +6,18 @@
 export type SyncPc = {
   id: number; name: string | null; nodeCode: string | null; revokedAt: Date | null;
   syncAt: Date | null; syncPending: boolean | null; syncReportAt: Date | null; isHub: boolean | null;
+  lastSeenAt?: Date | null; counterAt?: Date | null;
 };
 export type RunningSetup = "cloud" | "offline_hub" | "hub_sync" | "per_pc";
+
+/** It became a counter of the shop PC (docs/40 §5). Heard from again since = someone set it up to work by itself again. */
+export const isCounter = (d: Pick<SyncPc, "lastSeenAt" | "syncAt" | "counterAt">): boolean =>
+  !!d.counterAt && [d.lastSeenAt, d.syncAt].every((t) => !t || new Date(t) <= new Date(d.counterAt!));
 
 /** A PC that has synced with the website in the last 30 days and isn't blocked: it holds a copy of the business. */
 const SYNC_WINDOW = 30 * 86400_000;
 export const syncingPcs = <T extends SyncPc>(pcs: T[], now = Date.now()): T[] =>
-  pcs.filter((d) => !d.revokedAt && d.syncAt && now - new Date(d.syncAt).getTime() < SYNC_WINDOW);
+  pcs.filter((d) => !d.revokedAt && !isCounter(d) && d.syncAt && now - new Date(d.syncAt).getTime() < SYNC_WINDOW);
 
 /**
  * Cloud: no PC syncs (an offline-only business: A). B: the syncing PCs are shop PCs (hubs). C: some syncing PC isn't a

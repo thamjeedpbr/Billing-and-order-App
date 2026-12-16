@@ -1,5 +1,5 @@
 import "server-only";
-import { eq, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { dbAt, getControlDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { open } from "@/lib/db/secret-box";
@@ -7,8 +7,9 @@ import { open } from "@/lib/db/secret-box";
 /**
  * Nightly keep-alive (docs/12 §4): one `select 1` on every database the platform uses — the control database, every
  * business's own cloud database and every log database — so a free Supabase project never pauses for being idle.
- * Status doesn't matter (a database being set up or needing attention still counts as idle to Supabase); offline
- * (shop PC) databases are skipped, they aren't reachable from here. Each address is pinged once, and one failing never
+ * Status doesn't matter (a database being set up or needing attention still counts as idle to Supabase); a
+ * business that keeps its data on its shop PC has no address here and is skipped, except one that moved there (docs/40):
+ * its old cloud copy is kept, so it is pinged too. Each address is pinged once, and one failing never
  * stops the rest. Called from /api/cron/keepalive by the billing-keepalive timer (deploy/vps).
  */
 export type PingResult = { name: string; host: string | null; ok: boolean; ms: number; error?: string };
@@ -32,7 +33,7 @@ export async function pingAllDatabases(): Promise<{ ok: boolean; pinged: number;
 
   const targets: Array<{ name: string; host: string | null; sealed: string }> = [];
   const tenants = await control.select({ businessId: s.tenantDatabases.businessId, urlSealed: s.tenantDatabases.urlSealed, host: s.tenantDatabases.host })
-    .from(s.tenantDatabases).where(eq(s.tenantDatabases.kind, "cloud"));
+    .from(s.tenantDatabases);
   for (const t of tenants) if (t.urlSealed) targets.push({ name: `business ${t.businessId}`, host: t.host, sealed: t.urlSealed });
   const logs = await control.select({ businessId: s.logDatabases.businessId, urlSealed: s.logDatabases.urlSealed, host: s.logDatabases.host }).from(s.logDatabases);
   for (const l of logs) targets.push({ name: l.businessId === 0 ? "platform logs" : `logs of business ${l.businessId}`, host: l.host, sealed: l.urlSealed });

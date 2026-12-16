@@ -5,6 +5,8 @@ returns setof jobs language sql as $$
   with picked as (
     select id from jobs
     where status = 'queued' and class = p_class and run_after <= now()
+      -- a business moving / moved to its shop PC (docs/40): nothing of it runs here, not even what only sends
+      and not exists (select 1 from sync_closed c where c.business_id = jobs.business_id)
     order by priority, run_after
     for update skip locked
     limit p_limit

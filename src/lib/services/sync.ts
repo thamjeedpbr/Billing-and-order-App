@@ -1,9 +1,14 @@
 import "server-only";
-import { getDb } from "@/lib/db/client";
+import { eq } from "drizzle-orm";
+import { getControlDb, getDb } from "@/lib/db/client";
 import { tenantById, withBusiness } from "@/lib/db/tenant";
 import { AppError } from "@/lib/errors";
-import { apply, collect, logPosition, snapshot, SNAP_START, type Change, type Cursor, type SnapPos } from "@/lib/sync/engine";
-import { deviceForSync } from "./licensing";
+import { apply, collect, logPosition, snapshot, SNAP_START, START, type Change, type Cursor, type SnapPos } from "@/lib/sync/engine";
+import { deviceForSync, recordSyncReport } from "./licensing";
+import * as s from "@/lib/db/schema";
+import { countRecords, countsWanted, type PcCheck, type PcReport } from "@/lib/sync/pc-check";
+import { differences } from "@/lib/platform/offline-check";
+import { offlineMoveOf } from "./offline-move-state";
 import { notifySync, syncLive } from "@/lib/sync/notify";
 import { isBehind, PEER_DAYS, prunedUpTo } from "@/lib/sync/prune";
 import { readMeta } from "@/lib/sync/meta";
@@ -19,6 +24,19 @@ const PAGE = 1000;
 export const PUSH_PAGE = 300;
 
 /**
+ * A company on its way back online (docs/40 §6): only the PC chosen for it may sync, and only with data of its own — an
+ * empty PC would download the old copy, and the two would then agree without anything made since.
+ */
+async function returningFor(device: { id: number; businessId: number }, snap = false) {
+  const m = await offlineMoveOf(device.businessId);
+  if (m?.state !== "returning") return null;
+  if (m.returnDeviceId !== device.id) throw new AppError("Another PC is bringing this business back online. This PC can't sync now.");
+  if (snap) throw new AppError("This PC has no data of this business. Restore the shop PC's latest backup on it first.");
+  if (!m.returnFrom) throw new AppError("The website is getting ready. This PC tries again by itself.");
+  return m;
+}
+
+/**
  * A PC's row in sync_peers. Node codes are per business (every company has its own "S1"), and one database can hold
  * many businesses, so the key carries the business.
  */
@@ -27,12 +45,13 @@ const peerKey = (businessId: number, node: string) => `${businessId}:${node}`;
 async function businessSql(businessId: number) {
   const t = await tenantById(businessId);
   if (t?.kind === "offline") throw new AppError("This business is set up offline-only — it has no cloud database to sync with");
-  return withBusiness(businessId, async () => (await getDb()).$client);
+  return withBusiness(businessId, async () => (await getDb()).$client, { moving: true }); // its PCs sync to the end of a move
 }
 
 export type PullRequest = { snap?: SnapPos; cursor?: Cursor; refresh?: "businesses" };
 export async function syncPull(token: string, req: PullRequest) {
   const { device } = await deviceForSync(token);
+  const back = await returningFor(device, !!req.snap);
   const sql = await businessSql(device.businessId);
   const bid = device.businessId;
   // the business row alone, as it is now: a PC downloaded before a field travelled (country_id) takes it again
@@ -51,6 +70,14 @@ export async function syncPull(token: string, req: PullRequest) {
     return { node: device.nodeCode!, business: bid, changes: page.changes, snap: page.next, start };
   }
   const node = device.nodeCode!;
+  // back after a time offline: the website was closed all along, so a PC that had read up to the closing missed nothing,
+  // even if the log was trimmed since. It goes on from here; what the platform noted on the business row meanwhile is
+  // skipped, because the PC's own settings are the newer ones.
+  if (back?.readAt && back.returnFrom && !isBehind(req.cursor ?? START, back.readAt) && isBehind(req.cursor ?? START, back.returnFrom)) {
+    await sql`insert into sync_peers (node, x, s) values (${peerKey(bid, node)}, ${back.returnFrom.x}, ${back.returnFrom.s})
+      on conflict (node) do update set x = excluded.x, s = excluded.s, at = now()`;
+    return { node, business: bid, changes: [], cursor: back.returnFrom, more: true, live: await syncLive(bid) };
+  }
   // not heard from for so long that the changes after its cursor were trimmed: say so, never skip them silently. It
   // gets nothing more from here; its own uploads still go up.
   if (isBehind(req.cursor ?? { x: "0", s: "0" }, await prunedUpTo(sql))) {
@@ -69,6 +96,7 @@ export async function syncPull(token: string, req: PullRequest) {
 export async function syncPush(token: string, changes: Change[]) {
   const { device, canWrite } = await deviceForSync(token);
   if (!canWrite) throw new AppError("The plan has ended — this PC can't upload until it is renewed");
+  await returningFor(device);
   if (changes.length > PUSH_PAGE) throw new AppError(`Send at most ${PUSH_PAGE} changes at a time`);
   const sql = await businessSql(device.businessId);
   const [peer] = await sql<{ x: string; s: string }[]>`select x, s from sync_peers where node = ${peerKey(device.businessId, device.nodeCode!)}`;
@@ -76,4 +104,22 @@ export async function syncPush(token: string, changes: Change[]) {
   // the company's other PCs pull this at once (this PC hears it too; its pull then simply finds nothing new)
   if (r.applied) await notifySync(device.businessId);
   return { applied: r.applied, waiting: r.waiting, conflicts: r.conflicts };
+}
+
+/**
+ * The end of a PC's sync run: what waits there, and its fuller report for Super admin › Move to offline (docs/40 §4.3).
+ * When the PC sends its counts, this business's records are counted here at the same moment and both are kept. `count`
+ * asks a PC for them: only after the super admin pressed Check, because counting reads whole tables.
+ */
+export async function syncReported(token: string, report: { pending: boolean; hub: boolean; detail?: PcReport }) {
+  const { device } = await recordSyncReport(token, report);
+  if (!report.detail) return { count: false };
+  const { counts, ...now } = report.detail;
+  const kept: PcCheck = { ...now, counted: device.syncDetail?.counted };
+  if (counts && !report.pending) kept.counted = { at: new Date().toISOString(), pc: counts, web: await countRecords(await businessSql(device.businessId), device.businessId) };
+  await (await getControlDb()).update(s.devices).set({ syncDetail: kept }).where(eq(s.devices.id, device.id));
+  if (countsWanted(device.checkWantedAt, kept)) return { count: true };
+  // a bill made during the count makes the two differ: while the business is moving, count again in the next run
+  // instead of waiting for someone to press Check now
+  return { count: differences(kept).length > 0 && ["closing", "returning"].includes((await offlineMoveOf(device.businessId))?.state ?? "") };
 }

@@ -84,6 +84,14 @@ $$;
 create or replace function sync_capture() returns trigger language plpgsql as $$
 declare o text := nullif(current_setting('app.sync_origin', true), '');
 begin
+  -- docs/40 §4.2: this business is moving (or has moved) to its shop PC. Only that PC's sync may still change its data
+  -- here; whatever else tries (an old tab, a background job, a web order) is refused, so nothing is left behind.
+  -- The business row itself stays open: the platform keeps its name and plan details there.
+  if o is null and tg_table_name <> 'businesses' and exists (select 1 from sync_closed)
+     and coalesce(current_setting('app.sync_apply', true), '') <> 'on'
+     and exists (select 1 from sync_closed c where c.business_id = (to_jsonb(case when tg_op = 'DELETE' then old else new end) ->> 'business_id')::bigint) then
+    raise exception 'BUSINESS_CLOSED';
+  end if;
   if tg_op = 'DELETE' then
     insert into sync_changes (tbl, uid, op, origin, bid) values (tg_table_name, old.uid, 'd', o, (to_jsonb(old) ->> 'business_id')::bigint);
   elsif tg_op = 'INSERT' then
@@ -107,7 +115,7 @@ declare
     'log_databases', 'log_outbox', 'security_attempts', 'database_sizes', 'zatca_units', 'zatca_documents', 'zatca_attempts', 'zatca_versions', 'zatca_notices',
     'wa_channels', 'wa_conversations', 'wa_messages', 'einv_providers', 'einv_accounts', 'einv_assignments', 'einv_usage', 'einv_payments',
     'pc_backup_settings', 'pc_backup_places', 'pc_backup_files', 'pc_backup_copies', 'hub_devices', 'hub_metrics',
-    'storage_configs', 'backup_settings', 'backup_targets', 'backup_runs'];
+    'storage_configs', 'backup_settings', 'backup_targets', 'backup_runs', 'offline_moves', 'sync_closed'];
 begin
   for t in select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
            where n.nspname = 'public' and c.relkind = 'r' and c.relname <> all (local_only) order by 1 loop

@@ -99,6 +99,7 @@ export const moveToBiggerDatabase = superAction({
   schema: z.object({ businessId: z.coerce.number().int().min(1), databaseUrl: z.string().trim().min(10, "Paste the PostgreSQL address"), directUrl: z.string().trim().nullable().default(null) }),
   run: async ({ businessId, databaseUrl, directUrl }) => {
     web();
+    await (await import("./offline-move-state")).refuseWhileMoving(businessId);
     const { moveToNewDatabase } = await import("./tenant-move");
     const r = await moveToNewDatabase(businessId, databaseUrl, directUrl || null);
     revalidatePath("/admin", "layout");

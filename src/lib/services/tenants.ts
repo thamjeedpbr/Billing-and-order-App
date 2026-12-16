@@ -218,7 +218,10 @@ export async function migrateTenant(businessId: number): Promise<{ ok: boolean; 
   try {
     const { version } = await migrateDatabase(client);
     await seedPermissionRegistry(drizzle(client, { schema, casing: "snake_case" }) as never);
-    await prefixPublicLinks(client);
+    await client.begin(async (tx) => {
+      await tx`select set_config('app.sync_apply', 'on', true)`; // also while the business is closed here (docs/40)
+      await prefixPublicLinks(tx);
+    });
     await markTenant(businessId, "ready", version, null);
     return { ok: true, version };
   } catch (e) {

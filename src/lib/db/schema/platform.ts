@@ -5,6 +5,7 @@ import { businesses } from "./tenant";
 import { users } from "./auth";
 import { countries } from "./countries";
 import type { ModuleOverrides } from "../../modules/registry";
+import type { PcCheck } from "../../sync/pc-check";
 
 // docs/19 — platform (SaaS) tables, managed by the super admin. Plans are global; a subscription belongs to one business.
 
@@ -172,6 +173,16 @@ export const devices = pgTable("devices", {
   syncPending: boolean("sync_pending"),
   syncReportAt: timestamp("sync_report_at", { withTimezone: true }),
   isHub: boolean("is_hub"),
+  // docs/40 phase M1: the fuller report (lib/sync/pc-check.ts) — null = an app too old to send it — and when the super
+  // admin last asked this PC to count its records against the website's
+  syncDetail: jsonb("sync_detail").$type<PcCheck>(),
+  checkWantedAt: timestamp("check_wanted_at", { withTimezone: true }),
+  // docs/40 §5: what this PC was asked to become. "hub" = a setup D PC that keeps the data from now on (stays set: such a
+  // PC never gets the cloud database's login again). counter_of = the shop PC it should work on; counter_at = it does
+  workAs: text("work_as").$type<"hub">(),
+  workAsAt: timestamp("work_as_at", { withTimezone: true }),
+  counterOf: fk("counter_of"),
+  counterAt: timestamp("counter_at", { withTimezone: true }),
   revokedAt: timestamp("revoked_at", { withTimezone: true }),
   ...timestamps,
 }, (t) => [
@@ -299,3 +310,37 @@ export const backupTargets = pgTable("backup_targets", {
   updatedBy: integer("updated_by"),
   ...timestamps,
 }, (t) => [primaryKey({ columns: [t.businessId, t.slot] })]);
+
+// docs/40 §4 — a company moved from cloud + hub to one shop PC working alone. One open move per business. Control
+// database only: `closing` = its website is closed while the PC takes the rest; `finished` = its data is on that PC;
+// `returning` = going back online (§6): the website is still closed while the PC sends what it made; `returned` = open again.
+export const offlineMoves = pgTable("offline_moves", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  deviceId: fk("device_id").notNull().references(() => devices.id),   // the PC that keeps the data
+  state: text("state").notNull().$type<"closing" | "finished" | "cancelled" | "returning" | "returned">(),
+  fromKind: text("from_kind").notNull().$type<"shared" | "cloud">(),  // where its data was: our shared database, or its own
+  setupsBefore: jsonb("setups_before").$type<{ setupsAdd?: string[]; setupsRemove?: string[] }>(),
+  closedAt: timestamp("closed_at", { withTimezone: true }),           // null = the closing itself did not complete
+  // transactions of its database older than this may have started before it closed (pg_snapshot_xmax, as text)
+  closedXid: text("closed_xid"),
+  backupBefore: text("backup_before"),                                // the PC's newest backup when the website closed
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+  startedBy: integer("started_by"),
+  endedBy: integer("ended_by"),                                       // who finished or cancelled it
+  // the last change the website made before closing: a PC that has read this far missed nothing while it was away
+  readAt: jsonb("read_at").$type<{ x: string; s: string }>(),
+  returnDeviceId: fk("return_device_id").references(() => devices.id), // the PC that brings the data back (may be a replacement)
+  returnAt: timestamp("return_at", { withTimezone: true }),
+  returnFrom: jsonb("return_from").$type<{ x: string; s: string }>(),  // where that PC goes on reading; null = not ready to sync yet
+  returnedAt: timestamp("returned_at", { withTimezone: true }),
+  returnedBy: integer("returned_by"),
+  ...timestamps,
+}, (t) => [uniqueIndex("offline_moves_open_uq").on(t.businessId).where(sql`state = 'closing'`), index("offline_moves_business_idx").on(t.businessId)]);
+
+// docs/40 §4.2 — businesses whose data in THIS database may no longer be changed, except by their own PCs' sync
+// (drizzle/custom/0004_sync.sql sync_capture refuses it, claim_jobs skips their jobs). Empty on a PC.
+export const syncClosed = pgTable("sync_closed", {
+  businessId: fk("business_id").primaryKey(),       // no FK: also in a business's own database
+  at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+});

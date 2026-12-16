@@ -21,7 +21,8 @@ import { checkNow, closeUpdateWindow, startUpdates, updateState } from "./update
 import { aiPanel, hideAll as hideAiPanel, setWebsite as setAiWebsite, watchWindow as watchAiPanel, type AiOp } from "./ai-panel";
 import { sendDeviceId } from "./hub-device";
 import { fixFirewall, probeHub } from "./hub-probe";
-import { activate as activateLicence, activateWithCode, check as checkWithQuikpair, currentLicence, licenceFile, machineHash, pcCode, readDirect, readToken, renew as renewLicence, type CheckResult } from "./licence";
+import { activate as activateLicence, activateWithCode, check as checkWithQuikpair, currentLicence, licenceFile, machineHash, pcCode, readDirect, readToken, renew as renewLicence, reportCounter, saveDirect, type CheckResult } from "./licence";
+import { becomeCounter } from "./counter-core";
 import { ago, changesBetween, fmtDay, standingOf } from "./company-check-core";
 
 /**
@@ -571,6 +572,14 @@ async function startLocal() {
   // setup D (docs/24 §2): this PC works straight on the business's own database — nothing kept on this PC
   let direct = noLicence() ? null : readDirect();
   const lic = noLicence() ? null : await currentLicence(config.licencePublicKey);
+  // it was asked to become the shop PC (docs/40 §5): it downloads the business and keeps it here from now on. The cloud
+  // login stays until that is done, so Super admin can still take it back
+  const moving = !!direct && lic?.workAs === "hub" && !!readToken() && !!lic.setups?.some((x) => x === "hub_sync" || x === "per_pc");
+  if (moving) {
+    direct = null;
+    if (!config.shareOnLan) { config.shareOnLan = true; saveConfig(config); }
+  }
+  const share = config.shareOnLan && !moving; // nobody on the Wi-Fi may bill on a copy that is still being downloaded
   if (!direct && lic?.setups?.includes("direct")) {
     // activated by code, or the login was set after activation: the renewal brings it
     await load(main!.loadFile(STATIC("starting.html"), { query: { step: "Getting your business's database login…" } }));
@@ -592,17 +601,23 @@ async function startLocal() {
   const node = noLicence() ? null : (await currentLicence(config.licencePublicKey))?.node ?? null;
   await bootDatabase(databaseUrl, node ?? "L");
   void main!.loadFile(STATIC("starting.html"), { query: { step: "Starting the app…" } });
-  appPort = config.shareOnLan ? await hubPort() : await freePort();
+  appPort = share ? await hubPort() : await freePort();
   const licence = noLicence() ? undefined : { file: licenceFile(), publicKey: config.licencePublicKey, machine: await machineHash() };
-  const url = await startServer({ databaseUrl, appSecret: secrets.appSecret, jobSecret: secrets.jobSecret, credKey: secrets.credKey, host: config.shareOnLan ? "0.0.0.0" : "127.0.0.1", port: appPort, licence, appUrl: config.appUrl, deviceToken: noLicence() ? null : readToken(), gdrive: gdriveClient() });
+  const url = await startServer({ databaseUrl, appSecret: secrets.appSecret, jobSecret: secrets.jobSecret, credKey: secrets.credKey, host: share ? "0.0.0.0" : "127.0.0.1", port: appPort, licence, appUrl: config.appUrl, deviceToken: noLicence() ? null : readToken(), gdrive: gdriveClient() });
   origin = new URL(url).origin;
   // the company closed just before (a switch, docs/39 §5): its backup starts now, while this one finishes opening
   const next = afterOpen; afterOpen = null; next?.();
   // tablets and counters on the Wi-Fi find this PC by asking (lan-scan.ts) — no address to type
-  if (config.shareOnLan) {
+  if (share) {
     stopDiscovery = answerDiscovery(() => (config.shareOnLan && appPort ? { port: appPort } : null));
     timers.push(setTimeout(() => void warnSecondHost().catch(() => {}), 20_000));
     watchHub(url);
+  }
+  if (moving) {
+    // everything is here (or it was taken back): start once more, now as the shop PC (or on the cloud database)
+    await downloadAsShopPc(url);
+    await shutdown();
+    return startLocal();
   }
   await startSync(url);
   // kitchen tickets of this PC's orders → its network printers (kitchen-orders.md §3)
@@ -672,7 +687,17 @@ async function startDirect(url: string) {
   timers.push(runLocalPrinting(u, secrets!.jobSecret));
   await load(main!.loadURL(u));
   // the company check (docs/39 §12) also brings a changed database login: then the app server restarts on the new one
-  onChecked = () => {
+  let asked = false;
+  onChecked = async (r) => {
+    if (r.now?.workAs === "hub") {
+      if (asked) return;
+      asked = true;
+      const b = await dialog.showMessageBox({ type: "info", buttons: ["Restart now", "Later"], defaultId: 0, cancelId: 1, noLink: true,
+        message: "This PC becomes the shop PC",
+        detail: "The business is downloaded to this PC and kept here. The app opens again when that is done, which can take several minutes. Finish the bill on screen first. Other PCs can go on billing meanwhile.\n\nLater: it happens when the app is next opened." });
+      if (b.response === 0) await restartLocal().catch((err) => dialog.showErrorBox("Could not restart", err instanceof Error ? err.message : String(err)));
+      return;
+    }
     const now = readDirect();
     if (now && now !== url) void restartLocal().catch((err) => dialog.showErrorBox("Could not restart", err instanceof Error ? err.message : String(err)));
   };
@@ -685,16 +710,18 @@ async function startDirect(url: string) {
  * an empty PC must never offer to set up a new business of its own.
  */
 type SyncRun = { ok: boolean; phase?: "download" | "synced"; pulled?: number; error?: string; busy?: boolean; live?: Live | null; more?: boolean } | null;
+const syncOnce = (url: string, token: string, budgetMs?: number): Promise<SyncRun> => fetch(`${url}/api/sync/run`, {
+  method: "POST", headers: { Authorization: `Bearer ${secrets!.jobSecret}`, "Content-Type": "application/json" },
+  body: JSON.stringify({ appUrl: config.appUrl, token, budgetMs }),
+}).then((r) => r.json() as Promise<SyncRun>).catch(() => null);
 async function startSync(url: string) {
   const lic = noLicence() ? null : await currentLicence(config.licencePublicKey);
   const token = lic?.setups?.some((x) => x === "hub_sync" || x === "per_pc") ? readToken() : null;
   if (!token) return;
-  const once = (budgetMs?: number): Promise<SyncRun> => fetch(`${url}/api/sync/run`, {
-    method: "POST", headers: { Authorization: `Bearer ${secrets!.jobSecret}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ appUrl: config.appUrl, token, budgetMs }),
-  }).then((r) => r.json() as Promise<SyncRun>).catch(() => null);
+  const once = (budgetMs?: number) => syncOnce(url, token, budgetMs);
   let got = 0;
-  for (let r = await once(120_000); ; r = await once(120_000)) {
+  // short runs: a PC back online after months has much to send, and must open meanwhile (the rest goes on behind)
+  for (let r = await once(20_000); ; r = await once(20_000)) {
     got += r?.pulled ?? 0;
     if (r?.ok && r.phase === "download") { void main!.loadFile(STATIC("starting.html"), { query: { step: `Downloading your business… ${got.toLocaleString()} records` } }); continue; }
     if (r && !r.ok && r.phase === "download") {
@@ -709,10 +736,12 @@ async function startSync(url: string) {
   let running = false, again = false, live: Live | null = null, liveKey = "", liveUp = false, lastRun = Date.now();
   let unlisten: (() => void) | null = null;
   const sync = async () => {
+    if (syncPaused) return;
     if (running) { again = true; return; }
     running = true;
     try {
       do {
+        if (syncPaused) break;
         again = false;
         const r = await once();
         lastRun = Date.now();
@@ -733,7 +762,83 @@ async function startSync(url: string) {
   timers.push(setInterval(() => { if (Date.now() - lastRun >= (liveUp ? 5 * 60_000 : 60_000)) void sync(); }, 15_000));
   stopListening = () => { unlisten?.(); unlisten = null; };
   syncNow = () => void sync();
+  syncPaused = false;
   void sync();
+}
+
+/**
+ * A setup D PC on its way to being the shop PC (docs/40 §5): download the whole business, then let go of the cloud
+ * database's login. Quikpair is asked again at the end and while it fails: until then the change can be withdrawn.
+ */
+async function downloadAsShopPc(url: string) {
+  const token = readToken()!;
+  let got = 0;
+  for (;;) {
+    const r = await syncOnce(url, token, 20_000);
+    got += r?.pulled ?? 0;
+    const all = r?.ok === true && !r.busy && r.phase === "synced" && !r.more;
+    if (r && !r.ok) await load(main!.loadFile(STATIC("starting.html"), { query: { error: `This PC can't become the shop PC yet: ${r.error ?? "no answer"}. Retrying in 30 seconds. To go on without it, ask us to withdraw the change.` } }));
+    else void main!.loadFile(STATIC("starting.html"), { query: { step: `Downloading your business… ${got.toLocaleString()} records` } });
+    if (!all && r?.ok && !r.busy) continue;
+    const c = await checkWithQuikpair(config.appUrl, config.licencePublicKey).catch(() => null);
+    const sure = c?.online && !c.error;
+    if (sure && c.now && c.now.workAs !== "hub") return; // withdrawn: the login is still here
+    if (sure && all) { saveDirect(null); return; }
+    await new Promise((ok) => setTimeout(ok, 30_000));
+  }
+}
+/** This PC becomes a counter: that change runs the last syncs itself (changeToCounter). */
+let syncPaused = false;
+
+/**
+ * Super admin asked this PC to work on the shop PC from now on (docs/40 §5). Asked at each check with Quikpair until someone
+ * here agrees. Its own data stays on this PC, not used; File › Change setup brings it back.
+ */
+let changing = false;
+async function changeToCounter(to: { node: string; name: string | null }) {
+  if (changing || switching || config.mode !== "local" || !appPort || !main) return;
+  changing = true;
+  try {
+    const name = to.name ? `${to.name} (${to.node})` : to.node;
+    const b = await dialog.showMessageBox(main, { type: "info", buttons: ["Change now", "Later"], defaultId: 0, cancelId: 1, noLink: true,
+      message: `This PC becomes a counter of the shop PC ${name}`,
+      detail: "From now on this PC works on the shop PC over the shop Wi-Fi, so every bill is in one place. Finish the bill on screen first" +
+        (config.shareOnLan ? ", also on tablets that use this PC. Open them on the shop PC afterwards" : "") + ".\n\nLater: you are asked again within an hour." });
+    if (b.response !== 0) return;
+    const url = `http://127.0.0.1:${appPort}`, auth = { Authorization: `Bearer ${secrets!.jobSecret}`, "Content-Type": "application/json" };
+    const me = await checkHost({ address: "127.0.0.1", port: appPort }, null);
+    const business = me.ok ? me.business : null;
+    const findHub = async () => (business ? (await findHosts(business)).find((h) => h.hub && h.node === to.node) ?? null : null);
+    void main.loadFile(STATIC("starting.html"), { query: { step: "Changing to a counter of the shop PC…", detail: "The last bills are being sent." } });
+    syncPaused = true;
+    if (checkTimer) { clearTimeout(checkTimer); checkTimer = null; } // heard from after the change = a PC of its own again
+    checkRun++;
+    const r = await becomeCounter({
+      findHub,
+      copy: directHost ? null : {
+        close: async (closed) => (await fetch(`${url}/api/hub/close`, { method: "POST", headers: auth, body: JSON.stringify({ closed }) })).json() as Promise<{ ok: boolean; error?: string }>,
+        sync: () => syncOnce(url, readToken()!, 45_000),
+        pending: async () => ((await (await fetch(`${url}/api/sync/pending`, { headers: auth })).json()) as { pending?: boolean }).pending !== false,
+      },
+      report: () => reportCounter(config.appUrl),
+    });
+    if (!r.ok) {
+      syncPaused = false; scheduleChecksLater();
+      if (origin) void main.loadURL(origin);
+      await dialog.showMessageBox(main, { type: "warning", buttons: ["OK"], message: "This PC was not changed", detail: `${r.error}\n\nIt keeps working as before.` });
+      return;
+    }
+    config.mode = "client";
+    config.shopPc = { name: r.hub.name, address: r.hub.address, port: r.hub.port, business };
+    saveConfig(config);
+    saveDirect(null);
+    await shutdown(); origin = ""; syncPaused = false;
+    await start();
+  } catch (err) {
+    syncPaused = false;
+    dialog.showErrorBox("This PC could not change over", err instanceof Error ? err.message : String(err));
+    if (config.mode === "local") { scheduleChecksLater(); if (origin) void main?.loadURL(origin); }
+  } finally { changing = false; }
 }
 let stopListening: () => void = () => {};
 let syncNow: (() => void) | null = null;
@@ -981,23 +1086,25 @@ async function checkCompany(): Promise<CheckResult | null> {
     if (current().bid == null || r.now.bid === current().bid) describe({ name: r.now.business, bid: r.now.bid }); // renamed in Super admin
   }
   if (r.renewed) { setTitle(); await onChecked?.(r); }
+  if (r.counter) void changeToCounter(r.counter);
   return r;
 }
 
-function scheduleChecks() {
+const scheduleChecksLater = () => scheduleChecks(3600_000);
+function scheduleChecks(first = 0) {
   const run = ++checkRun;
   const tick = async () => {
     const r = await checkCompany().catch(() => null);
     if (run !== checkRun) return; // the company was closed meanwhile
     checkTimer = setTimeout(() => void tick(), r?.online ? 3600_000 : 5 * 60_000);
   };
-  void tick();
+  if (first) checkTimer = setTimeout(() => void tick(), first); else void tick();
 }
 
 /** Company › Sync company details (and Sync now on the Companies window): check now and say what was found. */
 async function syncCompanyDetails(parent?: BrowserWindow) {
   const win = parent ?? main;
-  if (!win || syncing) return;
+  if (!win || syncing || changing) return;
   const name = current().name;
   const info = (message: string, detail: string, type: "info" | "warning" = "info") => dialog.showMessageBox(win, { type, message, detail, buttons: ["OK"], noLink: true });
   if (config.mode === "remote") { await info(`${name} opens the website`, "Its details are always the website's own — there is nothing to sync on this PC."); return; }
@@ -1008,6 +1115,7 @@ async function syncCompanyDetails(parent?: BrowserWindow) {
     syncing = true; void buildMenu();
     let r: CheckResult | null;
     try { r = await checkCompany(); } finally { syncing = false; void buildMenu(); }
+    if (changing) return; // it is being asked to become a counter: that question is on the screen
     const lic = r?.now ?? null;
     if (!r || !lic) { await info(`${name} isn't activated on this PC`, "Activate it with its activation key or the business account.", "warning"); return; }
     const st = standingOf(lic);

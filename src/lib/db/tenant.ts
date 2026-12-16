@@ -2,7 +2,7 @@ import "server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { requestCache } from "@/lib/request-cache";
 import { cookies, headers } from "next/headers";
-import { eq, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { getControlDb } from "./client";
 import * as s from "./schema";
 import { open } from "./secret-box";
@@ -21,14 +21,24 @@ import { sign, verify } from "@/lib/auth/signing";
  */
 export type Tenant = { businessId: number; kind: "cloud" | "offline"; url: string | null; status: string; schemaVersion: number };
 
-const scope = new AsyncLocalStorage<{ businessId: number | null }>();
+const scope = new AsyncLocalStorage<{ businessId: number | null; moving?: boolean }>();
 /** Run `fn` against one business's database (null = the control database), whatever the request would pick. */
-export const withBusiness = <T>(businessId: number | null, fn: () => Promise<T>) => scope.run({ businessId }, fn);
+export const withBusiness = <T>(businessId: number | null, fn: () => Promise<T>, opts: { moving?: boolean } = {}) => scope.run({ businessId, ...opts }, fn);
+// `moving`: also while the business is closed for its move to a shop PC (docs/40) — its PCs' sync and the move itself
+
+/** A business's own database, and whether it is moving to its shop PC (docs/40). One lookup per request. */
+const standingOf = requestCache(async (businessId: number): Promise<{ row: typeof s.tenantDatabases.$inferSelect | null; moving: "closing" | "returning" | null }> => {
+  const db = await getControlDb();
+  const [r] = await db.select({ row: s.tenantDatabases, move: s.offlineMoves.state }).from(s.businesses)
+    .leftJoin(s.tenantDatabases, eq(s.tenantDatabases.businessId, s.businesses.id))
+    .leftJoin(s.offlineMoves, and(eq(s.offlineMoves.businessId, s.businesses.id), inArray(s.offlineMoves.state, ["closing", "returning"])))
+    .where(eq(s.businesses.id, businessId));
+  return { row: r?.row ?? null, moving: (r?.move as "closing" | "returning" | null | undefined) ?? null };
+});
 
 /** A tenant row by business id; null = the business lives in the control database. One lookup per request. */
 export const tenantById = requestCache(async (businessId: number): Promise<Tenant | null> => {
-  const db = await getControlDb();
-  const [t] = await db.select().from(s.tenantDatabases).where(eq(s.tenantDatabases.businessId, businessId));
+  const { row: t } = await standingOf(businessId);
   if (!t) return null;
   const sealed = t.urlSealed;
   let url: string | null = null;
@@ -99,8 +109,17 @@ export async function currentTenant(): Promise<Tenant | null> {
   return bid == null ? null : tenantById(bid);
 }
 
+/** Why this call's business can't be opened on the website now, or null. `tenant`: as currentTenant() gave it. */
+export async function unavailableNow(tenant: Tenant | null): Promise<TenantUnavailableError | null> {
+  const scoped = scope.getStore();
+  const bid = scoped ? scoped.businessId : await requestBusinessId();
+  const move = bid != null && !scoped?.moving ? (await standingOf(bid)).moving : null;
+  if (bid != null && move) return new TenantUnavailableError(move === "closing" ? "moving" : "returning", bid);
+  return tenant ? tenantReady(tenant) : null;
+}
+
 export class TenantUnavailableError extends Error {
-  constructor(public reason: "offline_only" | "setting_up" | "updating" | "failed" | "disabled", public businessId: number) { super(`business ${businessId}: ${reason}`); }
+  constructor(public reason: "offline_only" | "moving" | "returning" | "setting_up" | "updating" | "failed" | "disabled", public businessId: number) { super(`business ${businessId}: ${reason}`); }
 }
 
 /** A tenant whose database can be used now — or why not (shown by the app layout as a friendly screen). */

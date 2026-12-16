@@ -155,7 +155,8 @@ function giveUpIfTransient(e: unknown) {
 
 export async function apply(sql: Sql, from: string, incoming: Change[], bid: number | null, opts: ApplyOptions = {}): Promise<ApplyResult> {
   return sql.begin(async (tx) => {
-    await tx`select set_config('app.sync_origin', ${from}, true)`;
+    // sync_apply: what this writes as its own (a conflict to decide) is allowed while the business is closed here (docs/40)
+    await tx`select set_config('app.sync_origin', ${from}, true), set_config('app.sync_apply', 'on', true)`;
     // one apply at a time per business: two uploads at once (two PCs) would both retry the same waiting rows, and the
     // later one could put an older copy back over a newer one
     await tx`select pg_advisory_xact_lock(hashtext('sync_apply'), ${bid ?? 0}::int)`;
