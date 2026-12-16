@@ -9,8 +9,10 @@ import { signLicence, type LicencePayload, type LicenceStatus } from "@/lib/lice
 import { subscriptionState } from "@/lib/platform/subscription";
 import { logPlatform } from "@/lib/db/log";
 import { allowedSetups } from "@/lib/platform/constants";
+import { sendState, syncingPcs } from "@/lib/platform/running-setup";
 import { companyDetailsOf } from "@/lib/platform/company-details";
 import { countryById, DEFAULT_COUNTRY } from "@/lib/countries";
+import { offlineMoveOf, refuseWhileMoving } from "./offline-move-state";
 
 /**
  * Desktop activation and licences (docs/19 §4–6). A PC activates once — the business's admin signs in, or types an
@@ -44,12 +46,15 @@ async function standing(businessId: number) {
   return { business: b, sub: row.sub, plan: row.plan, setups, st };
 }
 
+/** A setup D PC that was asked to keep the data (docs/40 §5): it syncs, so it never works on the cloud database as well. */
+const worksAsHub = (device: typeof s.devices.$inferSelect, setups: string[]) => device.workAs === "hub" && setups.some((x) => x === "hub_sync" || x === "per_pc" || x === "offline_hub");
+
 type Draft = { body: Omit<LicencePayload, "lid" | "issuedAt" | "renewBy" | "graceUntil">; renewBy: number; graceUntil: number; days: number };
 
 /** What a licence for this device would say today (without its id and dates of issue). */
 async function draft(device: typeof s.devices.$inferSelect, forced?: LicenceStatus): Promise<Draft> {
   const { business, sub, plan, setups, st } = await standing(device.businessId);
-  const now = Date.now();
+  const now = Date.now(), hub = worksAsHub(device, setups);
   const status: LicenceStatus = forced ?? (st.state === "suspended" || st.state === "cancelled" ? "suspended" : st.readOnly ? "expired" : "active");
   // renew within the plan's check-in days (offline: its offline period), never past the paid period; then grace days
   const periodEnd = sub.periodEnd ? sub.periodEnd.getTime() : Infinity;
@@ -62,7 +67,7 @@ async function draft(device: typeof s.devices.$inferSelect, forced?: LicenceStat
   return {
     body: {
       v: 1, bid: business.id, business: business.name, did: device.id, machine: device.machineHash, node: device.nodeCode,
-      plan: plan.name, setups, features: st.features, status, cloud: tenant?.kind !== "offline",
+      plan: plan.name, setups: hub ? setups.filter((x) => x !== "direct") : setups, ...(hub ? { workAs: "hub" as const } : {}), features: st.features, status, cloud: tenant?.kind !== "offline",
       updatesUntil: sub.updatesUntil?.toISOString() ?? null, paidUntil: sub.periodEnd?.toISOString() ?? null,
       // an offline company's registered details (docs/39 §12.6): the PC builds and keeps its business from them
       ...(tenant?.kind === "offline" ? { company: companyDetailsOf(business, (countryById(business.countryId) ?? DEFAULT_COUNTRY).code) } : {}),
@@ -100,7 +105,7 @@ const canon = (v: unknown): unknown => {
   return v;
 };
 const sameTerms = (a: Record<string, unknown>, b: Record<string, unknown>) => {
-  const k = ["bid", "business", "node", "plan", "setups", "cloud", "features", "status", "updatesUntil", "paidUntil", "company"];
+  const k = ["bid", "business", "node", "plan", "setups", "cloud", "features", "status", "updatesUntil", "paidUntil", "company", "workAs"];
   const pick = (o: Record<string, unknown>) => JSON.stringify(k.map((x) => canon(o[x])));
   return pick(a) === pick(b);
 };
@@ -124,6 +129,7 @@ async function activate(businessId: number, via: "login" | "key" | "offline", pc
   if (!/^[0-9a-f]{64}$/.test(pc.machineHash)) throw new AppError("Unrecognised computer id");
   // check before anything is recorded: a key's use must not be spent on an activation that can't get its licence
   if (!process.env.LICENCE_PRIVATE_KEY) throw new AppError("Licensing isn't set up on the server yet (LICENCE_PRIVATE_KEY)");
+  await refuseWhileMoving(businessId);
   const { sub, plan, setups, st } = await standing(businessId);
   if (st.readOnly) throw new AppError(st.state === "expired" ? "The plan has ended — renew it to activate a PC" : `The account is ${st.state}`);
   await directDatabase(businessId, setups); // a D-only business without its PCs' login can't activate yet — before anything is recorded
@@ -154,7 +160,7 @@ async function activate(businessId: number, via: "login" | "key" | "offline", pc
   }).then(async (device) => {
     try {
       const st = await standing(businessId);
-      return { token, licence: await issue(device), nodeCode: device.nodeCode, business: st.business.name, db: await directDatabase(businessId, st.setups) };
+      return { token, licence: await issue(device), nodeCode: device.nodeCode, business: st.business.name, db: worksAsHub(device, st.setups) ? null : await directDatabase(businessId, st.setups) };
     } catch (err) {
       // the licence couldn't be signed: give the key its use back so the shop can simply try again
       if (keyId) await db.update(s.activationKeys).set({ uses: sql`greatest(${s.activationKeys.uses} - 1, 0)`, updatedAt: new Date() }).where(eq(s.activationKeys.id, keyId)).catch(() => {});
@@ -181,10 +187,13 @@ export async function activateWithLogin(email: string, password: string, pc: Act
           exists (select 1 from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = u.id and r.is_system) as admin
         from users u where u.auth_user_id = ${data.user.id} and u.deleted_at is null and u.is_active limit 1`);
       return u;
-    });
+    }, { moving: true });
     if (!admin?.business_id) throw new AppError("This login doesn't belong to a business");
     if (!admin.admin) throw new AppError("Only the business's admin can activate a PC");
     businessId = Number(admin.business_id);
+  } else if (await offlineMoveOf(dir!.businessId)) {
+    // moved from the cloud (docs/40): its directory still lists every user, so it can't tell who the owner is
+    throw new AppError("This business works on its shop PC. Ask us for an activation key.");
   }
   if (!businessId) throw new AppError("This login doesn't belong to a business");
   return activate(businessId, "login", pc);
@@ -206,7 +215,8 @@ export async function renewLicence(token: string, info: { appVersion: string | n
   await db.update(s.devices).set({ lastSeenAt: new Date(), appVersion: info.appVersion ?? d.appVersion }).where(eq(s.devices.id, d.id));
   const licence = await issue(d, d.revokedAt ? "revoked" : undefined);
   // setup D: the current login, so a changed password reaches every PC (never to a blocked PC)
-  const direct = d.revokedAt ? null : await directDatabase(d.businessId, (await standing(d.businessId)).setups).catch(() => null);
+  const { setups } = await standing(d.businessId);
+  const direct = d.revokedAt || worksAsHub(d, setups) ? null : await directDatabase(d.businessId, setups).catch(() => null);
   return { licence, db: direct };
 }
 
@@ -226,11 +236,30 @@ export async function checkLicence(token: string, info: { appVersion: string | n
   const fresh = !!held && sameTerms(held.payload, want.body as Record<string, unknown>)
     && (want.body.status !== "active" || held.renewBy.getTime() - Date.now() > (want.days * DAY) / 2);
   const licence = fresh ? null : await sign(want);
-  const direct = d.revokedAt ? null : await directDatabase(d.businessId, want.body.setups).catch(() => null);
+  const direct = d.revokedAt || want.body.workAs ? null : await directDatabase(d.businessId, want.body.setups).catch(() => null);
+  // asked to become a counter (docs/40 §5): which PC to look for on its Wi-Fi
+  const [hub] = d.counterOf != null && !d.counterAt && !d.revokedAt
+    ? await db.select({ node: s.devices.nodeCode, name: s.devices.name }).from(s.devices).where(and(eq(s.devices.id, d.counterOf), eq(s.devices.businessId, d.businessId), isNull(s.devices.revokedAt))) : [];
   const { sub, plan } = await standing(d.businessId);
   const [c] = await db.select({ n: sql<number>`count(*)::int` }).from(s.devices).where(and(eq(s.devices.businessId, d.businessId), isNull(s.devices.revokedAt)));
   const allowed = Math.min(sub.devicesAllowed, plan.maxDevices ?? Infinity);
-  return { licence, db: direct, pcs: { used: c?.n ?? 0, allowed: Number.isFinite(allowed) ? allowed : null } };
+  return { licence, db: direct, counter: hub?.node ? { node: hub.node, name: hub.name } : null, pcs: { used: c?.n ?? 0, allowed: Number.isFinite(allowed) ? allowed : null } };
+}
+
+/**
+ * A PC that was asked to work on the shop PC sent everything and changes over now (docs/40 §5). From here it is no longer
+ * a copy. It asks us nothing as a counter; heard from again, it counts as a PC of its own again (isCounter).
+ */
+export async function becameCounter(token: string) {
+  const db = await getControlDb();
+  const [d] = await db.select().from(s.devices).where(eq(s.devices.tokenHash, await sha256(token)));
+  if (!d || d.revokedAt) throw new AppError("This PC isn't registered");
+  if (d.counterOf == null || d.counterAt) throw new AppError("This PC is no longer asked to become a counter");
+  if (syncingPcs([d]).length && sendState(d) !== "sent") throw new AppError("This PC has not sent everything yet");
+  const now = new Date();
+  await db.update(s.devices).set({ counterAt: now, lastSeenAt: now, updatedAt: now }).where(eq(s.devices.id, d.id));
+  await logPlatform(db, { businessId: d.businessId, userId: null, entity: "device", entityId: d.id, action: "became_counter" });
+  return { ok: true as const };
 }
 
 // ---------- management (Super admin / Settings › Devices) ----------
@@ -238,7 +267,7 @@ export async function checkLicence(token: string, info: { appVersion: string | n
 export async function devicesOf(businessId: number) {
   const db = await getControlDb();
   return db.select({ id: s.devices.id, name: s.devices.name, nodeCode: s.devices.nodeCode, platform: s.devices.platform, appVersion: s.devices.appVersion, activatedVia: s.devices.activatedVia, lastSeenAt: s.devices.lastSeenAt, revokedAt: s.devices.revokedAt, createdAt: s.devices.createdAt,
-    syncAt: s.devices.syncAt, syncPending: s.devices.syncPending, syncReportAt: s.devices.syncReportAt, isHub: s.devices.isHub })
+    syncAt: s.devices.syncAt, syncPending: s.devices.syncPending, syncReportAt: s.devices.syncReportAt, isHub: s.devices.isHub, counterAt: s.devices.counterAt })
     .from(s.devices).where(eq(s.devices.businessId, businessId)).orderBy(desc(s.devices.createdAt));
 }
 
@@ -294,7 +323,7 @@ export async function recordSyncReport(token: string, report: { pending: boolean
   const { device } = await deviceForSync(token);
   const db = await getControlDb();
   await db.update(s.devices).set({ syncPending: report.pending, isHub: report.hub, syncReportAt: new Date() }).where(eq(s.devices.id, device.id));
-  return { ok: true };
+  return { ok: true, device };
 }
 
 /**

@@ -2,7 +2,7 @@ import type { ZodType } from "zod";
 import { unstable_rethrow } from "next/navigation";
 import { requirePermission, requireSession, requireSuperAdmin, ForbiddenError, ReadOnlyError, READ_ONLY_MESSAGE, UnauthenticatedError, type Session } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
-import { AppError, syncOwnerMessage, syncOwnerOf } from "@/lib/errors";
+import { businessClosed, CLOSED_MESSAGE, AppError, syncOwnerMessage, syncOwnerOf } from "@/lib/errors";
 import { withRequestCache } from "@/lib/request-cache";
 export { AppError };
 
@@ -59,7 +59,8 @@ function guarded<I, O>(schema: ZodType<I>, auth: () => Promise<Session>, run: (i
       if (e instanceof ReadOnlyError) return { ok: false, error: { code: "FORBIDDEN", message: READ_ONLY_MESSAGE } };
       if (e instanceof ForbiddenError) return { ok: false, error: { code: "FORBIDDEN", message: `You need permission: ${e.permission}` } };
       const { TenantUnavailableError } = await import("@/lib/db/tenant");
-      if (e instanceof TenantUnavailableError) return { ok: false, error: { code: "FORBIDDEN", message: e.reason === "disabled" ? "This business is switched off — contact us to turn it back on." : "Your business isn't available right now — try again shortly." } };
+      if (e instanceof TenantUnavailableError) return { ok: false, error: { code: "FORBIDDEN", message: e.reason === "disabled" ? "This business is switched off — contact us to turn it back on." : e.reason === "moving" || e.reason === "returning" || e.reason === "offline_only" ? CLOSED_MESSAGE : "Your business isn't available right now — try again shortly." } };
+      if (businessClosed(e)) return { ok: false, error: { code: "FORBIDDEN", message: CLOSED_MESSAGE } };
       if (e instanceof AppError) return { ok: false, error: e.field ? { code: "VALIDATION", message: e.message, fieldErrors: { [e.field]: [e.message] } } : { code: (e.code as "STOCK" | "ZATCA" | undefined) ?? "CONFLICT", message: e.message } };
       const owner = syncOwnerOf(e);
       if (owner) return { ok: false, error: { code: "CONFLICT", message: syncOwnerMessage(owner) } };

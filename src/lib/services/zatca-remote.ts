@@ -60,7 +60,7 @@ export async function syncZatca(token: string, body: Body): Promise<ZatcaUpAnswe
         where d.id = z.document_id and d.uid = ${a.u}::uuid and d.business_id = ${bid} and z.node = ${node} and z.cloud_changed_at <= ${at}::timestamptz`);
     }
     return { stored, results: await resultsFor(db, bid, node) };
-  });
+  }, { moving: true });
 }
 
 /** Upsert the PC's units (by its own ids) and return its id → this database's id. */

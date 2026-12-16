@@ -24,6 +24,7 @@ export const CUSTOM_SQL_HASH = (() => {
 export async function migrateDatabase(sql: Sql): Promise<{ applied: number; version: number }> {
   let applied = 0;
   await sql.begin(async (tx) => {
+    await tx.unsafe(`select set_config('app.sync_apply', 'on', true)`); // a business closed here (docs/40) never stops an upgrade
     await tx.unsafe(`create schema if not exists "drizzle"`);
     await tx.unsafe(`create table if not exists "drizzle"."__drizzle_migrations" (id serial primary key, hash text not null, created_at bigint)`);
     const [last] = await tx.unsafe<{ created_at: string }[]>(`select created_at from "drizzle"."__drizzle_migrations" order by created_at desc limit 1`);

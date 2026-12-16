@@ -1,10 +1,11 @@
 import "../src/lib/env/load";
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import postgres from "postgres";
 import { bootSchema, backup, restore } from "../scripts/desktop-boot";
+import { collect } from "../src/lib/sync/engine";
 
 /**
  * Desktop backup / restore round trip (scripts/desktop-boot.ts) on a throwaway database of its own — restore replaces
@@ -56,7 +57,23 @@ run("desktop backup and restore", () => {
       const sql4 = postgres(dbUrl, { prepare: false, max: 1, onnotice: () => {} });
       expect((await sql4`select display_name, zz_new from contacts`)[0]).toEqual({ display_name: "Tab\tand 'quote' \\ back", zz_new: "fresh" });
       expect((await sql4`select count(*)::int n from users`)[0]?.n).toBe(before!.u);
+      // the backup of another PC (its PostgreSQL had counted much further): sent changes stay sent, unsent ones and
+      // everything made here afterwards still go up to the website
+      const [edge] = await sql4`select seq::text as s from sync_changes order by seq desc limit 1`;
+      await sql4`update contacts set display_name = 'not sent yet'`;
+      await sql4`update sync_changes set xid = (xid::text::bigint + 9000000000)::text::xid8`;
+      const [top] = await sql4`select xid::text as x from sync_changes where seq = ${edge!.s}::bigint`;
+      await sql4`insert into sync_meta (key, value) values ('sync.state', ${JSON.stringify({ pull: { x: "7", s: "7" }, push: { x: top!.x, s: edge!.s } })}) on conflict (key) do update set value = excluded.value`;
       await sql4.end();
+      const file3 = path.join(dir, "other-pc.dump.gz");
+      await backup(dbUrl, file3); await restore(dbUrl, file3);
+      const sql5 = postgres(dbUrl, { prepare: false, max: 1, onnotice: () => {} });
+      await sql5`update users set first_name = 'After' where id = ${u1!.id}`;
+      const st = JSON.parse((await sql5`select value as v from sync_meta where key = 'sync.state'`)[0]!.v as string) as { pull: unknown; push: { x: string; s: string } };
+      expect(st.pull).toEqual({ x: "7", s: "7" });
+      // (a change is read once every older transaction on the server has ended: other tests run beside this one)
+      await vi.waitFor(async () => expect((await collect(sql5, Number(b!.id), st.push, (o) => o === null)).changes.map((c) => c.t).sort()).toEqual(["contacts", "users"]), { timeout: 60_000, interval: 200 });
+      await sql5.end();
     } finally {
       rmSync(dir, { recursive: true, force: true });
       await admin.unsafe(`drop database if exists ${name} with (force)`);

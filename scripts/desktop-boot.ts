@@ -22,6 +22,7 @@ import { migrate } from "drizzle-orm/postgres-js/migrator";
 import * as schema from "../src/lib/db/schema";
 import { seedPermissionRegistry } from "../src/lib/services/provision";
 import { bootSchema, connect, migrationsDir } from "./boot-schema";
+import { rebaseLog } from "../src/lib/sync/rebase";
 
 export { bootSchema };
 const FORMAT = "billing-backup/1";
@@ -156,6 +157,7 @@ export async function restore(url: string, file: string, dir = migrationsDir()) 
       if (cur.w && !cur.w.write(row + "\n")) await new Promise((res) => cur!.w.once("drain", res));
     }
     for (const h of heads) await tx`update zatca_units set icv = ${h.icv}::bigint, last_hash = ${h.hash} where id = ${h.id}::bigint and serial_number = ${h.serial} and icv < ${h.icv}::bigint`;
+    await rebaseLog(tx); // the change log of another PostgreSQL (a replaced PC): what is made here must still go up
     // identity columns continue after the highest restored id
     const ids = await tx<{ t: string; c: string }[]>`select table_name as t, column_name as c from information_schema.columns where table_schema = 'public' and is_identity = 'YES'`;
     for (const { t, c } of ids) await tx.unsafe(`select setval(pg_get_serial_sequence('"${t}"', '${c}'), coalesce((select max("${c}") from "${t}"), 0) + 1, false)`);

@@ -701,6 +701,34 @@
       "when": 1797298369142,
       "tag": "0099_purchase_revision",
       "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1797412185757,
+      "tag": "0100_whole_wolverine",
+      "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1797413438749,
+      "tag": "0101_lush_dorian_gray",
+      "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1797415474969,
+      "tag": "0102_light_vanisher",
+      "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1797424157171,
+      "tag": "0103_square_ego",
+      "breakpoints": true
     }
   ]
 }

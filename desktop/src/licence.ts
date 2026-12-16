@@ -73,7 +73,7 @@ export function readToken(): string | null {
 
 // ---- verification (same format as src/lib/licence/licence.ts) ----
 export type Licence = {
-  lid?: number; bid: number; business: string; machine: string; node: string | null; plan: string; setups?: string[];
+  lid?: number; bid: number; business: string; machine: string; node: string | null; plan: string; setups?: string[]; workAs?: "hub";
   features?: { modules?: string[]; maxUsers?: number | null; maxLocations?: number | null };
   cloud?: boolean; status: string; renewBy: string; graceUntil: string; updatesUntil: string | null; paidUntil?: string | null;
   company?: CompanyTerms | null;
@@ -136,7 +136,9 @@ export async function renew(appUrl: string): Promise<boolean> {
  * Super admin (or renewal is due). A website without /api/licence/check yet: the renewal as before.
  * `online: false` = no answer (no internet); `error` = the website answered with a refusal (e.g. no plan).
  */
-export type CheckResult = { online: boolean; error?: string; was: Licence | null; now: Licence | null; renewed: boolean; pcs?: { used: number; allowed: number | null } };
+export type CheckResult = { online: boolean; error?: string; was: Licence | null; now: Licence | null; renewed: boolean; pcs?: { used: number; allowed: number | null };
+  /** docs/40 §5: Super admin asked this PC to become a counter of that shop PC */
+  counter?: { node: string; name: string | null } | null };
 export async function check(appUrl: string, publicKey: string): Promise<CheckResult> {
   const was = await currentLicence(publicKey);
   const token = readToken();
@@ -150,13 +152,19 @@ export async function check(appUrl: string, publicKey: string): Promise<CheckRes
     const now = await currentLicence(publicKey);
     return { online: ok, was, now, renewed: ok };
   }
-  const r = (await res.json().catch(() => null)) as { ok: true; licence: string | null; db?: string | null; pcs?: { used: number; allowed: number | null } } | { ok: false; error: string } | null;
+  const r = (await res.json().catch(() => null)) as { ok: true; licence: string | null; db?: string | null; counter?: { node: string; name: string | null } | null; pcs?: { used: number; allowed: number | null } } | { ok: false; error: string } | null;
   if (!r) return { online: false, was, now: was, renewed: false };
   if (!r.ok) return { online: true, error: r.error, was, now: was, renewed: false };
   if (r.licence) saveLicence(r.licence);
   // setup D: a changed database login reaches this PC here (an absent one is left as it is)
   if (r.db) { try { saveDirect(r.db); } catch { /* keeps the one it has */ } }
-  return { online: true, was, now: await currentLicence(publicKey), renewed: !!r.licence, pcs: r.pcs };
+  return { online: true, was, now: await currentLicence(publicKey), renewed: !!r.licence, pcs: r.pcs, counter: r.counter };
+}
+
+/** This PC sent everything and changes over to the shop PC now (docs/40 §5). */
+export async function reportCounter(appUrl: string): Promise<{ ok: boolean; error?: string }> {
+  const token = readToken();
+  return token ? call(appUrl, "/api/licence/counter", {}, token) : { ok: false, error: "This PC isn't activated" };
 }
 
 // ---- offline activation (docs/19 §4.3): no internet on this PC ----

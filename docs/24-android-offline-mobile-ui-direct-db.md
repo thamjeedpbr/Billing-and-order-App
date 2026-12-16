@@ -112,6 +112,7 @@ Where it differs from §2.2–§2.4, this is what runs:
 - **Live updates:** `LISTEN/NOTIFY` on channel `bo_live` (`lib/desktop/bus.ts`), one listening connection per PC.
 - **Passwords:** a password reset / change on the website clears that user's local hash in the business DB, so the
   PCs fall back to checking on the website (not the old password).
+- **From D to a shop PC:** Super admin › Move to offline makes one D PC the shop PC and the others its counters (docs/40 §13).
 - Tests: `tests/setup-d.test.ts` (login check; schema gate 0 / 3 / 4 on a throwaway database). Real-machine trial:
   `docs/setup/setup-d-trial.md`.
 

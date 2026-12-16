@@ -46,7 +46,9 @@ const CONTROL_ONLY = new Set(["permissions", "plans", "subscriptions", "subscrip
   // UAE e-invoicing providers (docs/37 §12): the provider list, our accounts with sealed keys, each company's choice
   "einv_providers", "einv_accounts", "einv_assignments", "einv_usage", "einv_payments",
   // docs/31 — the WhatsApp number connected by Super admin: the webhook finds the business through it (chats move with the business)
-  "wa_channels"]);
+  "wa_channels",
+  // docs/40 — moves to a shop PC are recorded by the platform; "closed here" belongs to a database, not to the business
+  "offline_moves", "sync_closed"]);
 
 export type TablePlan = { table: string; columns: string[]; where: string };
 

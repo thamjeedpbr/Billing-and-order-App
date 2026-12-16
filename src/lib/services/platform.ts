@@ -243,6 +243,9 @@ export const setCompanySetup = superAction({
     const db = await getControlDb();
     const [row] = await db.select({ sub: s.subscriptions, plan: s.plans }).from(s.subscriptions).innerJoin(s.plans, eq(s.plans.id, s.subscriptions.planId)).where(eq(s.subscriptions.businessId, businessId));
     if (!row) throw new AppError("Put the company on a plan first");
+    const move = await (await import("./offline-move-state")).offlineMoveOf(businessId);
+    await (await import("./offline-move-state")).refuseWhileMoving(businessId);
+    if (move && setups.some((k) => k !== "offline_hub")) throw new AppError("This business works on its shop PC. Use Go back online first: its data has to come back before other setups can be used.");
     const chosen = new Set<string>(setups);
     const overrides: ModuleOverrides = {
       ...(row.sub.moduleOverrides ?? {}),
@@ -441,6 +444,7 @@ export const moveBusinessToDatabase = superAction({
   schema: z.object({ businessId: z.coerce.number().int(), databaseUrl: z.string().trim().min(10, "Paste the PostgreSQL address"), directUrl: z.string().trim().nullable().default(null) }),
   run: async ({ businessId, databaseUrl, directUrl }, session) => {
     if (isDesktop()) throw new AppError("Moves run on the website");
+    await (await import("./offline-move-state")).refuseWhileMoving(businessId);
     const { moveBusiness } = await import("./tenant-move");
     const r = await moveBusiness(businessId, databaseUrl, directUrl);
     await logPlatform((await getControlDb()), { businessId, userId: session.user.id, entity: "tenant_database", entityId: businessId, action: "move_started_by", changes: { rows: r.rows } });
@@ -524,6 +528,7 @@ export const changeDatabaseAddress = superAction({
     const db = await getControlDb();
     const [t] = await db.select({ kind: s.tenantDatabases.kind, host: s.tenantDatabases.host }).from(s.tenantDatabases).where(eq(s.tenantDatabases.businessId, businessId));
     if (t?.kind !== "cloud") throw new AppError("Only a business with its own cloud database has an address to change");
+    await (await import("./offline-move-state")).refuseWhileMoving(businessId);
     const c = await checkSameBusiness(databaseUrl, businessId);
     if (!c.ok) throw new AppError(c.error, "databaseUrl");
     if (directUrl) {

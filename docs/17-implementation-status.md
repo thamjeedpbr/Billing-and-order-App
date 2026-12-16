@@ -626,3 +626,21 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Needs Chrome on the server: `deploy/vps/install-chrome.sh`, run on the VPS (189.72.188.241) on 2026-12-15. This PDF code was then run there under the app's own limits with two sample invoices: about 2 s each, Arabic correct, veraPDF passes.
 - Checked on a Mac with a test database: veraPDF 1.30 passes PDF/A-3b (two templates, a credit note, a page with a transparent logo), and the attached XML equals the stored one. Not checked: the released website, a shop PC on Windows, the Android app, a bill really cleared by ZATCA.
 - Every A4 print: the page's on-screen padding no longer prints, so a one-page bill is one page (it came out with a blank second page).
+
+## Companies with several PCs to offline (M4) — 2026-12-16 — docs/40 §13
+- Super admin › Move to offline lists the company's PCs. **Make it the shop PC** (setup D: the PC downloads the business and lets go of the cloud login) and **Make it a counter** (C and D: the PC sends everything, then works on the shop PC). The PC is asked at its next check and a person there confirms.
+- Migration 0103 (`devices.work_as`, `work_as_at`, `counter_of`, `counter_at`). Needs the website first, then the new desktop app on every PC of the company. Not tried on a real PC, not released.
+
+## Go back online (M3) — 2026-12-16 — docs/40 §12
+- A company moved to its shop PC can return: Super admin › business › Plan › Setup › **Go back online**. The chosen PC sends what it made while offline, both sides are compared, then the website opens. Migration 0102.
+- Also fixed: a PC restored from a backup could silently stop uploading new bills (`lib/sync/rebase.ts`); database updates no longer fail while a company is closed.
+- Not tried on a real PC. Release the website first, then the desktop app.
+
+## Move to offline (M2) — 2026-12-16 — docs/40 §11
+- The same page now moves the company: close the website, the PC takes the rest, finish or cancel. While closed, no page opens for that business and the database refuses every change that does not come from its PCs' sync; its background jobs wait. Finish needs a report, matching counts and a new backup made after closing, then leaves one shop PC, the offline setup and the old cloud copy kept.
+- Migration 0101 (`offline_moves`, `sync_closed`). Not tried on a real PC, not released. ZATCA and UAE e-invoicing companies are blocked.
+
+## Check for offline (move to offline, M1) — 2026-12-16 — docs/40 §10
+- Super admin › business › Plan › Setup › **Check for offline** lists what stops a company from leaving the cloud for one shop PC, and compares the PC's records with the website's. The page is called **Move to offline** since M2.
+- Migration 0100 (two columns on `devices`). Needs the website and then a desktop release: older apps show "too old to be checked".
+- Checked with two test databases and, for the page, sample data on a local server. **Not yet checked with a real shop PC.**

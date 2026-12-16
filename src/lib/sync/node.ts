@@ -20,6 +20,8 @@ export const LOCAL_TABLES = [
   "hub_devices", "hub_metrics",
   // docs/12 §6: the website's own file storage and backup settings for each business (sealed keys) — never on a PC
   "storage_configs", "backup_settings", "backup_targets", "backup_runs",
+  // docs/40: companies moved to their shop PC — kept by the website only
+  "offline_moves", "sync_closed",
 ] as const;
 
 /** The website's databases. A PC's node is its licence series ("S1"…); "L" before it has one (development). */

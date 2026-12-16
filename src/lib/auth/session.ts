@@ -160,13 +160,14 @@ export const getSession = requestCache(async (): Promise<Session | null> => {
   const desktopSub = isDesktop() ? await (await import("@/lib/desktop/licence-state")).desktopLicenceSub() : null;
   const db = await getDb();
   const rows = await db.execute<{ user: Session["user"]; business: Session["business"]; roles: Array<{ roleId: number; isSystem: boolean; homeScreen: string | null; posUiMode: string | null }>; perms: string[]; overrides: Array<{ key: string; effect: string }>; locs: number[];
-    sub: { status: string; period_end: string | null; module_overrides: ModuleOverrides | null } | null; plan: { name: string; grace_days: number; features: SubInfo["features"] } | null }>(sql`
+    move: string | null; sub: { status: string; period_end: string | null; module_overrides: ModuleOverrides | null } | null; plan: { name: string; grace_days: number; features: SubInfo["features"] } | null }>(sql`
     select row_to_json(u.*) as "user",
            (select row_to_json(b.*) from businesses b where b.id = u.business_id) as business,
            coalesce((select json_agg(json_build_object('roleId', r.id, 'isSystem', r.is_system, 'homeScreen', r.home_screen, 'posUiMode', r.pos_ui_mode) order by r.id) from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = u.id), '[]') as roles,
            coalesce((select json_agg(distinct rp.permission_key) from user_roles ur join role_permissions rp on rp.role_id = ur.role_id where ur.user_id = u.id), '[]') as perms,
            coalesce((select json_agg(json_build_object('key', o.permission_key, 'effect', o.effect)) from user_permission_overrides o where o.user_id = u.id), '[]') as overrides,
            coalesce((select json_agg(ul.location_id) from user_locations ul where ul.user_id = u.id), '[]') as locs,
+           (select m.state from offline_moves m where m.business_id = u.business_id and m.state in ('closing', 'finished', 'returning') order by m.id desc limit 1) as move,
            (select json_build_object('status', s.status, 'period_end', s.period_end, 'module_overrides', s.module_overrides) from subscriptions s where s.business_id = u.business_id) as sub,
            (select json_build_object('name', p.name, 'grace_days', p.grace_days, 'features', p.features) from subscriptions s join plans p on p.id = s.plan_id where s.business_id = u.business_id) as plan
     from users u where u.auth_user_id = ${authUser.id} and u.deleted_at is null limit 1`);
@@ -200,6 +201,13 @@ export const getSession = requestCache(async (): Promise<Session | null> => {
              (select json_build_object('name', p.name, 'grace_days', p.grace_days, 'features', p.features) from subscriptions s join plans p on p.id = s.plan_id where s.business_id = ${business.id}) as plan,
              (select b.is_active from businesses b where b.id = ${business.id}) as "on"`);
     subRow = x?.sub ?? null; planRow = x?.plan ?? null; businessOn = x?.on ?? true;
+  }
+  // moving, or moved, to its shop PC (docs/40): a business in the shared database is found through its user, not through
+  // the directory, so it is turned away here — also for "Log in as", but never a super admin who happens to belong to it
+  // (they must still reach Super admin to finish or cancel; the database refuses changes to that business anyway)
+  if (!isDesktop() && business && r.move && (imp || !user.isSuperAdmin)) {
+    const { TenantUnavailableError } = await import("@/lib/db/tenant");
+    throw new TenantUnavailableError(r.move === "closing" ? "moving" : r.move === "returning" ? "returning" : "offline_only", business.id);
   }
   // turned off in Super admin (the switch lives on the control database): nobody of it signs in — except "Log in as"
   if (!isDesktop() && business && !businessOn && !imp) {

@@ -50,6 +50,9 @@ export const JOB_REGISTRY: Record<string, { class: JobClass; handler: (job: type
   asp_send: { class: "light", handler: async (job) => (await import("@/lib/services/asp")).aspSendJob(job) },
 };
 
+/** The businesses the daily and hourly work is for: active, and not closed here for a move to their shop PC (docs/40). */
+const OPEN = sql`${schema.businesses.isActive} and not exists (select 1 from sync_closed c where c.business_id = ${schema.businesses.id})`;
+
 /**
  * Hourly (enqueued by /api/cron): rental maintenance holds that start put the unit under maintenance, holds that end put
  * it back in stock, and monthly rentals still out get their automatic interim bill (modules/rental.md). Only businesses
@@ -59,7 +62,7 @@ async function rentalDaily() {
   const { rentalDailyTx } = await import("@/lib/services/rental-extras");
   const db = await getDb();
   const done: Record<number, unknown> = {};
-  for (const b of await db.select({ id: schema.businesses.id, mods: schema.businesses.enabledModules, settings: schema.businesses.settings, currencySymbol: schema.businesses.currencySymbol, timeZone: schema.businesses.timeZone, countryId: schema.businesses.countryId }).from(schema.businesses).where(sql`${schema.businesses.isActive}`)) {
+  for (const b of await db.select({ id: schema.businesses.id, mods: schema.businesses.enabledModules, settings: schema.businesses.settings, currencySymbol: schema.businesses.currencySymbol, timeZone: schema.businesses.timeZone, countryId: schema.businesses.countryId }).from(schema.businesses).where(OPEN)) {
     if (!(b.mods as Record<string, boolean> | null)?.rental) continue;
     try { done[b.id] = await db.transaction((tx) => rentalDailyTx(tx, b.id)); } catch (e) { done[b.id] = { error: e instanceof Error ? e.message : String(e) }; }
     // due-back / overdue WhatsApp messages (only when switched on in Settings › Messaging)
@@ -75,7 +78,7 @@ async function rentalDaily() {
 async function repairDaily() {
   const db = await getDb();
   const done: Record<number, unknown> = {};
-  for (const b of await db.select({ id: schema.businesses.id, mods: schema.businesses.enabledModules, settings: schema.businesses.settings, currencySymbol: schema.businesses.currencySymbol, timeZone: schema.businesses.timeZone, countryId: schema.businesses.countryId }).from(schema.businesses).where(sql`${schema.businesses.isActive}`)) {
+  for (const b of await db.select({ id: schema.businesses.id, mods: schema.businesses.enabledModules, settings: schema.businesses.settings, currencySymbol: schema.businesses.currencySymbol, timeZone: schema.businesses.timeZone, countryId: schema.businesses.countryId }).from(schema.businesses).where(OPEN)) {
     if (!(b.mods as Record<string, boolean> | null)?.repair) continue;
     try { done[b.id] = await db.transaction(async (tx) => (await import("@/lib/services/whatsapp")).whatsappRepairWarrantyScan(tx, b)); } catch (e) { done[b.id] = { error: e instanceof Error ? e.message : String(e) }; }
   }
@@ -93,7 +96,7 @@ async function hrmDaily() {
   const { withBusiness } = await import("@/lib/db/tenant");
   const db = await getDb();
   const done: Record<number, unknown> = {};
-  for (const b of await db.select({ id: schema.businesses.id, name: schema.businesses.name, mods: schema.businesses.enabledModules, timeZone: schema.businesses.timeZone }).from(schema.businesses).where(sql`${schema.businesses.isActive}`)) {
+  for (const b of await db.select({ id: schema.businesses.id, name: schema.businesses.name, mods: schema.businesses.enabledModules, timeZone: schema.businesses.timeZone }).from(schema.businesses).where(OPEN)) {
     if (!(b.mods as Record<string, boolean> | null)?.hrm) continue;
     try {
       done[b.id] = await db.transaction(async (tx) => {
@@ -129,7 +132,7 @@ async function zatcaWatchRun() {
 async function stockDriftCheck() {
   const db = await getDb();
   const drift: Record<number, number> = {};
-  for (const b of await db.select({ id: schema.businesses.id }).from(schema.businesses).where(sql`${schema.businesses.isActive}`)) {
+  for (const b of await db.select({ id: schema.businesses.id }).from(schema.businesses).where(OPEN)) {
     // bills whose header figures don't add up (review M8) — same report-only rule
     const docs = await documentTotalsDrift(db, b.id);
     if (docs.length) {

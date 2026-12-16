@@ -4,6 +4,8 @@ import { apply, collect, START, SNAP_START, type Change, type Cursor, type SnapP
 import { WEB_NODE } from "./node";
 import { adoptWebBusiness } from "./link-business";
 import { zatcaUp } from "./zatca-up";
+import { countRecords, pcDetail } from "./pc-check";
+import { rebaseIfForeign } from "./rebase";
 
 /**
  * A PC's side of cloud sync (docs/18 §B3b), run by its local app server every minute or so (/api/sync/run, called by
@@ -55,11 +57,13 @@ export async function runSync(sql: Sql, opts: { appUrl: string; token: string; b
   // downloading may use at most 60% of a run: a big change on the website (thousands of products imported) must never
   // keep this PC's own bills from going up — they did wait behind a 6,000-product import (2026-12-05)
   const pullUntil = Date.now() + budget * 0.6;
-  const st: State = (await getMeta<State>(sql, "sync.state")) ?? {};
+  let st: State = (await getMeta<State>(sql, "sync.state")) ?? {};
+  if (await rebaseIfForeign(sql, st.push)) st = (await getMeta<State>(sql, "sync.state")) ?? {};
   const out: SyncStatus = { ok: true, phase: "synced", pulled: 0, pushed: 0, waiting: 0, conflicts: 0, at: new Date().toISOString() };
   const save = () => setMeta(sql, "sync.state", st);
   const [b] = await sql<{ id: string }[]>`select id::text from businesses order by id limit 1`;
   let behind: string | undefined;
+  let caughtUp = false; // this run read the website's changes to the end
   let bid: number | null = b ? Number(b.id) : null;
   try {
     // 1. first download
@@ -89,7 +93,7 @@ export async function runSync(sql: Sql, opts: { appUrl: string; token: string; b
       if (page.live !== undefined) out.live = page.live;
       // the website has what this PC pushed up to st.push: a row changed here after that was edited apart (sync_reviews)
       if (page.changes.length) { const r = await apply(sql, WEB_NODE, page.changes, bid, { seen: st.push ?? START }); out.pulled += r.applied; out.waiting = r.waiting; out.conflicts += r.conflicts; }
-      st.pull = page.cursor; more = page.more;
+      st.pull = page.cursor; more = page.more; caughtUp = !more;
       await save();
       if (more) out.more = true; else delete out.more;
     }
@@ -122,7 +126,7 @@ export async function runSync(sql: Sql, opts: { appUrl: string; token: string; b
     if (!st.snap) await zatcaUp(sql, (path, body) => call(opts.appUrl, path, opts.token, body), until).catch((e) => console.error("zatca up:", e instanceof Error ? e.message : e));
     // 4. tell the website what is still waiting here and whether this is the shop PC, so nobody takes cloud sync away
     // while bills sit on this PC (docs/18 §0 "Changing setup"). Best effort: an older website simply ignores it.
-    if (!st.snap) await call(opts.appUrl, "/api/sync/pull", opts.token, { report: { pending: await pendingLocal(sql), hub: process.env.HOSTNAME === "0.0.0.0" } }).catch(() => {});
+    if (!st.snap) await report(sql, opts, bid, caughtUp).catch(() => {});
     if (behind) { out.ok = false; out.error = behind; }
   } catch (e) {
     out.ok = false;
@@ -131,6 +135,23 @@ export async function runSync(sql: Sql, opts: { appUrl: string; token: string; b
   }
   await setMeta(sql, "sync.status", out);
   return out;
+}
+
+/**
+ * The end of a run. `detail` is what Super admin › Move to offline checks (docs/40 §3). The records are counted only when
+ * the website asks for it (`count`), and only with nothing waiting either way, so both sides hold the same records.
+ */
+async function report(sql: Sql, opts: { appUrl: string; token: string }, bid: number, caughtUp: boolean) {
+  const hub = process.env.HOSTNAME === "0.0.0.0";
+  const send = async (counts?: Awaited<ReturnType<typeof countRecords>>) => {
+    const pending = await pendingLocal(sql);
+    // the detail is extra: a problem reading it never keeps "still to send" from being told
+    const detail = await pcDetail(sql, bid, caughtUp).catch((e) => { console.error("sync report:", e instanceof Error ? e.message : e); return undefined; });
+    const r = await call<{ count?: boolean }>(opts.appUrl, "/api/sync/pull", opts.token, { report: { pending, hub, ...(detail ? { detail: { ...detail, ...(counts && !pending ? { counts } : {}) } } : {}) } });
+    return { count: r.count === true, pending };
+  };
+  const r = await send();
+  if (r.count && !r.pending && caughtUp) await send(await countRecords(sql, bid));
 }
 
 /** The last run's result and whether the first download is done — for Settings › Sync and the sync badge. */

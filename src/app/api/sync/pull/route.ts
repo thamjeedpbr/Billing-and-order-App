@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { syncPull } from "@/lib/services/sync";
-import { recordSyncReport } from "@/lib/services/licensing";
+import { syncPull, syncReported } from "@/lib/services/sync";
+import { pcCheckSchema } from "@/lib/sync/pc-check";
 import { json } from "@/lib/licence/http";
 import { isDesktop } from "@/lib/runtime";
 
@@ -12,7 +12,7 @@ const body = z.object({
   // the business row again (a PC downloaded before its country travelled — lib/sync/client.ts REFRESH)
   refresh: z.literal("businesses").optional(),
   // the end of a run: what the PC still has to send, and whether it is the shop PC (docs/18 §0 "Changing setup")
-  report: z.object({ pending: z.boolean(), hub: z.boolean() }).optional(),
+  report: z.object({ pending: z.boolean(), hub: z.boolean(), detail: pcCheckSchema.optional() }).optional(),
 });
 export async function POST(req: Request) {
   if (isDesktop()) return new Response("not found", { status: 404 });
@@ -21,6 +21,6 @@ export async function POST(req: Request) {
   const b = body.safeParse(await req.json().catch(() => null));
   if (!b.success) return Response.json({ ok: false, error: "Bad request" }, { status: 400 });
   const report = b.data.report;
-  if (report && !b.data.snap && !b.data.cursor && !b.data.refresh) return json(() => recordSyncReport(token, report));
+  if (report && !b.data.snap && !b.data.cursor && !b.data.refresh) return json(() => syncReported(token, report));
   return json(() => syncPull(token, b.data));
 }
