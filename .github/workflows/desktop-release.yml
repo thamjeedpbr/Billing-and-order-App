@@ -163,7 +163,14 @@ jobs:
           else
             node -e 'process.exit(require("./app.json").licencePublicKey ? 0 : 1)' || { echo "::error::no licence key: set the LICENCE_PUBLIC_KEY secret or app.json licencePublicKey"; exit 1; }
           fi
-          pnpm install --ignore-workspace --frozen-lockfile
+          # no side-effects cache: from a cached store pnpm turns the links PostgreSQL's install script makes in lib/ into
+          # full copies (the Mac app grew from 280 to 400 MB in 0.2.74)
+          pnpm install --ignore-workspace --frozen-lockfile --config.side-effects-cache=false
+          if [ "${{ matrix.target }}" = mac ]; then
+            for A in arm64 x64; do
+              [ -n "$(find "node_modules/@embedded-postgres/darwin-$A/native/lib/" -maxdepth 1 -type l)" ] || { echo "::error::PostgreSQL ($A): library links are missing, the app would carry full copies"; exit 1; }
+            done
+          fi
           npm version "${{ steps.v.outputs.version }}" --no-git-tag-version --allow-same-version
           pnpm build
 
@@ -418,6 +425,7 @@ jobs:
         if: steps.token.outputs.ok == 'true'
         run: |
           ls -la dist
+          bash desktop/check-release.sh dist "$VERSION"
           # publishing a version again replaces its files and notes
           if gh release view "v$VERSION" -R "$RELEASES_REPO" >/dev/null 2>&1; then
             gh release edit "v$VERSION" -R "$RELEASES_REPO" --notes-file notes.md --latest
@@ -427,7 +435,8 @@ jobs:
           fi
 
   # Once the release is out, this run's own artifacts go at once rather than waiting out their retention. Kept when
-  # something failed, so "Re-run failed jobs" can still pick them up.
+  # something failed. If a build failed, use "Re-run all jobs": a re-run of only the failed ones can publish without the
+  # files of the earlier attempt (desktop/check-release.sh stops that).
   cleanup:
     needs: [plan, play, manifest, public-release]
     if: ${{ always() && needs.public-release.result == 'success' && needs.manifest.result != 'failure' && needs.play.result != 'failure' }}

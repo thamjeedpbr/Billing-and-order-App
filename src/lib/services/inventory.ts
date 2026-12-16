@@ -59,7 +59,7 @@ export async function stockReport(session: Session, q: { search?: string; locati
   if (q.locationId) conds.push(eq(s.stockLevels.locationId, q.locationId));
   const lf = locFilter(session); if (lf) conds.push(lf);
   if (q.categoryId) conds.push(eq(s.products.categoryId, q.categoryId));
-  if (q.search) conds.push(or(ilike(s.products.name, `%${q.search}%`), ilike(s.variations.sku, `%${q.search}%`))!);
+  if (q.search) conds.push(or(ilike(s.products.name, `%${q.search}%`), ilike(s.variations.sku, `%${q.search}%`), ilike(s.variations.barcode, `%${q.search.trim()}%`))!);
   if (q.filter === "low") conds.push(sql`${s.stockLevels.qtyOnHand} > 0 and ${s.products.alertQuantity} is not null and ${s.stockLevels.qtyOnHand} <= ${s.products.alertQuantity}`);
   if (q.filter === "out") conds.push(sql`${s.stockLevels.qtyOnHand} <= 0`);
   if (q.filter === "instock") conds.push(sql`${s.stockLevels.qtyOnHand} > 0`);

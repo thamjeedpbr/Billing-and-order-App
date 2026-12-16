@@ -12,6 +12,6 @@ export default async function ReturnPage({ params }: { params: Promise<{ id: str
   if (!p) notFound();
   if (p.status !== "received" && p.status !== "partially_received") redirect(`/purchases/${p.id}`);
   const [o, units] = await Promise.all([paymentSheetOptions(session), returnableUnits(session, "purchase", p.lines.map((r) => r.l.id))]);
-  return <PurchaseReturnForm purchaseId={p.id} docNo={p.docNo ?? ""} supplier={p.supplier?.displayName ?? ""} methods={o.methods} accounts={o.accounts} sym={o.sym}
+  return <PurchaseReturnForm purchaseId={p.id} docNo={p.docNo ?? ""} supplier={p.supplier?.displayName ?? ""} bill={{ subtotal: p.subtotal, discountAmount: p.discountAmount }} methods={o.methods} accounts={o.accounts} sym={o.sym}
     lines={p.lines.filter((r) => Number(r.l.quantityReceived ?? 0) > 0).map((r) => ({ lineId: r.l.id, lineNo: r.l.lineNo, name: r.l.description || r.productName + (r.variationName !== "DEFAULT" ? ` - ${r.variationName}` : ""), sku: r.sku, unit: r.unit ?? "", lot: r.l.lotNumber, received: r.l.quantityReceived ?? "0", returned: r.l.quantityReturned, unitPriceInc: r.l.unitPriceInc, units: units[r.l.id] ?? [] }))} />;
 }

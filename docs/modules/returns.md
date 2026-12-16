@@ -14,6 +14,10 @@ Reference: `SellReturnController` (`addSellReturn`), `PurchaseReturnController`,
 - **Combined** (no parent): choose supplier, location, any products; cost = current FIFO layer cost; used for returning goods across many bills.
 - Debit note print.
 
+## Amounts on screen (2026-12-15)
+- **Return value = items less their share of the bill discount.** A credit note / debit note takes off the returned lines' proportional share of the bill-level discount (share = discount ÷ items total × returned value, rounded to the cent). The return forms show it under the lines (Items · Share of the bill discount · Return value) and in the confirm window, worked out by the same function the server posts with (`src/lib/return-value.ts returnValue`), so the cashier hands back exactly what the credit note says. The refund-too-big check uses that value too. Simple POS has no return screen of its own; it opens the same form.
+- **A note set against its bill is already in `paid_total`** (`applyReturnCredit` → `meta.creditApplied`, counted by `refreshPaid`). The invoice and purchase pages split it out (`billMoney`): *Return credited* (set against this bill), *Returned, refunded or kept as credit* (the rest), *Paid* = money only, and *Still to pay* = grand total − paid total (the return is never taken off a second time). The pay-supplier form and the pay-with-investors button get that same amount. A cancelled note drops its credit, so the bill is due again.
+
 ## Reports
 Sales return list, purchase return list, returns in Sales report totals, item-wise returns.
 
