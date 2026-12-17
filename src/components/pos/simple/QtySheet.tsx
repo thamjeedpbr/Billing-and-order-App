@@ -121,7 +121,7 @@ export function QtySheet({
           <span className={`shrink-0 text-[28px] font-black tabular-nums ${S}:text-[24px]`}>{fmt(amount, sym)}</span>
         </div>
         {/* Quantity and Price side by side */}
-        <div className={`grid gap-3 ${editPrice ? "grid-cols-2" : "grid-cols-1"}`}>
+        <div className={`grid gap-3 ${editPrice ? "grid-cols-2 max-sm:grid-cols-1 max-sm:gap-2" : "grid-cols-1"}`}>
           <div className="min-w-0">
             <label className="mb-1 flex h-5 items-center text-[14px] font-semibold text-ink-soft" htmlFor="qty-sheet-qty">{t("Quantity")}</label>
             <div className="flex items-stretch gap-1.5">
@@ -151,7 +151,7 @@ export function QtySheet({
                 <span className="truncate">{t("Price per {unit}", { unit: line.unit })}</span>
                 {changed && (
                   <span className="flex shrink-0 items-center gap-1.5">
-                    <s className="font-medium tabular-nums max-sm:hidden">{fmt(listPrice!, sym)}</s>
+                    <s className="font-medium tabular-nums">{fmt(listPrice!, sym)}</s>
                     <button type="button" onMouseDown={keep} onClick={() => { setPrice(String(listPrice)); focus("price"); }} className="rounded px-1 text-[13px] font-semibold text-accent hover:bg-brand-soft">{t("Reset")}</button>
                   </span>
                 )}
