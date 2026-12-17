@@ -4,7 +4,7 @@
  *   ⃁ U+20C1 SAUDI RIYAL SIGN  (Unicode 17, Sept 2025)
  *   ⃃ U+20C3 UAE DIRHAM SIGN   (Unicode 18, Sept 2026)
  * Inside the app and on printed pages our own font draws them (app/fonts/currency-signs.woff2, "Quikpair Currency",
- * built by scripts/build-currency-font.py). Text that leaves the app (WhatsApp, SMS, a copied message) can't carry
+ * built by scripts/build-currency-font.py; the riyal is SAMA's official outline). Text that leaves the app (WhatsApp, SMS, a copied message) can't carry
  * that font, so there the sign is spelled as its code: plainSigns().
  */
 export const RIYAL_SIGN = "⃁";
