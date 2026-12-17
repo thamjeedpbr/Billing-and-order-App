@@ -20,6 +20,7 @@ export function QtySheet({
   line,
   sym,
   canEditPrice = false,
+  startOnPrice = false,
   listPrice,
   onChange,
   onPrice,
@@ -30,6 +31,8 @@ export function QtySheet({
   sym: string;
   /** pos.edit_price / sale.edit_price: the price field can be changed (the server checks it again). */
   canEditPrice?: boolean;
+  /** Put the cursor in Price first (More › "When I tap an item, type the Price"). */
+  startOnPrice?: boolean;
   /** The price the line would carry untouched — shown struck through when the price was changed. */
   listPrice?: number;
   onChange: (qty: number) => void;
@@ -40,12 +43,13 @@ export function QtySheet({
   const t = useT();
   const [text, setText] = useState(String(line.quantity));
   const [priceText, setPriceText] = useState(String(line.unitPrice));
-  const [active, setActive] = useState<Field>("qty");
+  const editPrice = canEditPrice && !!onPrice;
+  const first: Field = startOnPrice && editPrice ? "price" : "qty";
+  const [active, setActive] = useState<Field>(first);
   // the first key after a field is picked replaces what is there (like a selected input)
   const fresh = useRef(true);
   const qtyRef = useRef<HTMLInputElement>(null);
   const priceRef = useRef<HTMLInputElement>(null);
-  const editPrice = canEditPrice && !!onPrice;
   // kg chips for anything weighed: the product flag, or a weight / volume unit
   const weight = line.soldByWeight || /^(kg|kgs|g|gm|gms|l|ltr|litre|liter)$/i.test(line.unit.trim());
   const step = weight ? 0.5 : 1;
@@ -101,86 +105,103 @@ export function QtySheet({
     } else if (f === "qty" && (e.key === "ArrowUp" || e.key === "+")) { e.preventDefault(); commit(qty + step); }
     else if (f === "qty" && (e.key === "ArrowDown" || e.key === "-")) { e.preventDefault(); commit(qty - step); }
   };
-  const box = (f: Field) =>
-    `min-w-0 flex-1 cursor-pointer rounded-xl border-2 bg-white text-center text-[32px] font-bold tabular-nums outline-none ${active === f ? "border-brand ring-4 ring-brand/15" : "border-line"}`;
+
+  // short screens (a 768 px-tall tablet, a browser with its toolbars): smaller keys so the sheet fits without scrolling
+  const S = "[@media(max-height:820px)]";
+  // keypad / ± / chips keep the focus in the field being typed into
+  const keep = (e: React.MouseEvent) => e.preventDefault();
+  const field = (f: Field) =>
+    `h-14 min-w-0 w-full cursor-pointer rounded-xl border-2 bg-white text-center text-[28px] font-bold tabular-nums outline-none ${S}:h-12 ${S}:text-[24px] ${active === f ? "border-brand ring-4 ring-brand/15" : "border-line"}`;
 
   return (
-    <Sheet title={line.name} onClose={done} width="w-[440px]" zIndex="z-[160]">
+    <Sheet title={line.name} onClose={done} width={editPrice ? "w-[560px]" : "w-[440px]"} zIndex="z-[160]">
       {/* data-hotkey-scope: the POS hotkeys (F9 pay…) stay off while a line is being changed */}
       <div data-hotkey-scope>
-        <div className="mb-3 flex items-center justify-between rounded-xl bg-zebra px-4 py-3">
-          <span className="text-[15px] text-ink-soft">
-            {fmt(price, sym)} / {line.unit}
-            {changed && <s className="ml-2 tabular-nums">{fmt(listPrice!, sym)}</s>}
+        {/* the line at a glance: price × quantity and the amount */}
+        <div className={`mb-3 flex items-center justify-between gap-3 rounded-xl bg-zebra px-4 py-2.5 ${S}:py-1.5`}>
+          <span className="min-w-0 truncate text-[15px] tabular-nums text-ink-soft">
+            {fmt(price, sym)} / {line.unit} × {qty} {line.unit}
           </span>
-          <span className="text-[26px] font-bold tabular-nums">{fmt(amount, sym)}</span>
+          <span className={`shrink-0 text-[28px] font-black tabular-nums ${S}:text-[24px]`}>{fmt(amount, sym)}</span>
+        </div>
+        {/* Quantity and Price side by side */}
+        <div className={`grid gap-3 ${editPrice ? "grid-cols-2 max-sm:grid-cols-1 max-sm:gap-2" : "grid-cols-1"}`}>
+          <div className="min-w-0">
+            <label className="mb-1 flex h-5 items-center text-[14px] font-semibold text-ink-soft" htmlFor="qty-sheet-qty">{t("Quantity")}</label>
+            <div className="flex items-stretch gap-1.5">
+              <button type="button" onMouseDown={keep} onClick={() => commit(qty - step)} aria-label={t("Less")} className={`h-14 w-12 shrink-0 rounded-xl border-2 border-line bg-white text-[28px] font-bold active:scale-95 ${S}:h-12`}>−</button>
+              <div className="relative min-w-0 flex-1">
+                <input
+                  id="qty-sheet-qty"
+                  ref={qtyRef}
+                  autoFocus={first === "qty"}
+                  value={text}
+                  onChange={(e) => { fresh.current = false; setQty(clean(e.target.value)); }}
+                  onFocus={(e) => { setActive("qty"); fresh.current = true; e.target.select(); }}
+                  onKeyDown={(e) => onKey("qty", e)}
+                  inputMode="none"
+                  autoComplete="off"
+                  placeholder="0"
+                  className={`${field("qty")} pr-9`}
+                />
+                <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[13px] font-medium text-ink-soft">{line.unit}</span>
+              </div>
+              <button type="button" onMouseDown={keep} onClick={() => commit(qty + step)} aria-label={t("More")} className={`h-14 w-12 shrink-0 rounded-xl border-2 border-line bg-white text-[28px] font-bold active:scale-95 ${S}:h-12`}>+</button>
+            </div>
+          </div>
+          {editPrice && (
+            <div className="min-w-0">
+              <label className="mb-1 flex h-5 items-center justify-between gap-2 text-[14px] font-semibold text-ink-soft" htmlFor="qty-sheet-price">
+                <span className="truncate">{t("Price per {unit}", { unit: line.unit })}</span>
+                {changed && (
+                  <span className="flex shrink-0 items-center gap-1.5">
+                    <s className="font-medium tabular-nums">{fmt(listPrice!, sym)}</s>
+                    <button type="button" onMouseDown={keep} onClick={() => { setPrice(String(listPrice)); focus("price"); }} className="rounded px-1 text-[13px] font-semibold text-accent hover:bg-brand-soft">{t("Reset")}</button>
+                  </span>
+                )}
+              </label>
+              <div className="relative">
+                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[17px] font-semibold text-ink-soft">{sym}</span>
+                <input
+                  id="qty-sheet-price"
+                  ref={priceRef}
+                  autoFocus={first === "price"}
+                  value={priceText}
+                  onChange={(e) => { fresh.current = false; setPrice(clean(e.target.value)); }}
+                  onFocus={(e) => { setActive("price"); fresh.current = true; e.target.select(); }}
+                  onKeyDown={(e) => onKey("price", e)}
+                  inputMode="none"
+                  autoComplete="off"
+                  placeholder={String(line.unitPrice)}
+                  className={`${field("price")} px-8`}
+                />
+              </div>
+            </div>
+          )}
         </div>
 
-        <label className="mb-1 block text-[14px] font-semibold text-ink-soft" htmlFor="qty-sheet-qty">{t("Quantity")}</label>
-        <div className="mb-3 flex items-stretch gap-2">
-          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => commit(qty - step)} aria-label={t("Less")} className="h-16 w-16 shrink-0 rounded-xl border-2 border-line bg-white text-[32px] font-bold active:scale-95">−</button>
-          <div className="relative flex min-w-0 flex-1">
-            <input
-              id="qty-sheet-qty"
-              ref={qtyRef}
-              autoFocus
-              value={text}
-              onChange={(e) => { fresh.current = false; setQty(clean(e.target.value)); }}
-              onFocus={(e) => { setActive("qty"); fresh.current = true; e.target.select(); }}
-              onKeyDown={(e) => onKey("qty", e)}
-              inputMode="none"
-              autoComplete="off"
-              placeholder="0"
-              className={`${box("qty")} h-16 pr-14`}
-            />
-            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[16px] font-medium text-ink-soft">{line.unit}</span>
-          </div>
-          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => commit(qty + step)} aria-label={t("More")} className="h-16 w-16 shrink-0 rounded-xl border-2 border-line bg-white text-[32px] font-bold active:scale-95">+</button>
-        </div>
-        <div className="mb-3 grid grid-cols-4 gap-2">
+        <div className="mt-3 flex items-center gap-2">
           {chips.map((c) => (
-            <button key={c} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => { commit(c); focus("qty"); }} className={`h-12 rounded-full text-[17px] font-semibold active:scale-95 ${qty === c ? "bg-brand text-white" : "bg-white ring-1 ring-line"}`}>
+            <button key={c} type="button" onMouseDown={keep} onClick={() => { commit(c); focus("qty"); }} className={`h-11 flex-1 rounded-full text-[16px] font-semibold active:scale-95 ${S}:h-10 ${qty === c ? "bg-brand text-white" : "bg-white ring-1 ring-line"}`}>
               {c === 0.5 ? "½" : c === 1.5 ? "1½" : c} {line.unit}
             </button>
           ))}
         </div>
 
-        {editPrice && (
-          <>
-            <label className="mb-1 block text-[14px] font-semibold text-ink-soft" htmlFor="qty-sheet-price">{t("Price per {unit}", { unit: line.unit })}</label>
-            <div className="relative mb-3 flex">
-              <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[18px] font-semibold text-ink-soft">{sym}</span>
-              <input
-                id="qty-sheet-price"
-                ref={priceRef}
-                value={priceText}
-                onChange={(e) => { fresh.current = false; setPrice(clean(e.target.value)); }}
-                onFocus={(e) => { setActive("price"); fresh.current = true; e.target.select(); }}
-                onKeyDown={(e) => onKey("price", e)}
-                inputMode="none"
-                autoComplete="off"
-                placeholder={String(line.unitPrice)}
-                className={`${box("price")} h-14 px-12 text-[28px]`}
-              />
-              {changed && (
-                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => { setPrice(String(listPrice)); focus("price"); }} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg px-2 py-1 text-[13px] font-semibold text-accent active:bg-brand-soft">
-                  {t("Reset")}
-                </button>
-              )}
-            </div>
-          </>
-        )}
-
-        <div className="grid grid-cols-3 gap-2">
+        <div className="mt-3 grid grid-cols-3 gap-2">
           {KEYS.map((k) => (
-            <button key={k} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => type(k)} aria-label={k === "⌫" ? t("Delete") : k} className="h-14 rounded-xl border border-line bg-white text-[24px] font-semibold tabular-nums active:bg-brand-soft">
+            <button key={k} type="button" onMouseDown={keep} onClick={() => type(k)} aria-label={k === "⌫" ? t("Delete") : k} className={`h-14 rounded-xl border border-line bg-white text-[24px] font-semibold tabular-nums active:bg-brand-soft ${S}:h-11 ${S}:text-[22px]`}>
               {k}
             </button>
           ))}
         </div>
-        <div className="mt-4 grid grid-cols-3 gap-2">
-          <button type="button" onClick={() => { onRemove(); onClose(); }} className="h-14 rounded-xl border-2 border-[#f3c6c6] bg-stop-soft text-[17px] font-bold text-stop active:scale-95">{t("🗑 Remove")}</button>
-          <button type="button" onClick={done} className="col-span-2 h-14 rounded-xl bg-brand text-[20px] font-bold text-white shadow active:scale-[.98]">{t("✓ Done")}</button>
+
+        {/* pinned to the bottom of the sheet: always in view, even when the screen is too short for the keypad */}
+        <div className="sticky bottom-0 -mx-4 -mb-4 mt-3 border-t border-line-soft bg-white px-4 pb-4 pt-3 max-sm:-mb-[max(1rem,env(safe-area-inset-bottom))] max-sm:pb-[max(1rem,env(safe-area-inset-bottom))]">
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => { onRemove(); onClose(); }} aria-label={t("🗑 Remove")} className="h-14 shrink-0 rounded-xl border-2 border-[#f3c6c6] bg-stop-soft px-4 text-[16px] font-bold text-stop active:scale-95">{t("🗑 Remove")}</button>
+            <button type="button" onClick={done} className="h-14 flex-1 rounded-xl bg-brand text-[20px] font-bold text-white shadow active:scale-[.98]">{t("✓ Done")}</button>
+          </div>
         </div>
       </div>
     </Sheet>
