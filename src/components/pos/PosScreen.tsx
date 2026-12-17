@@ -1146,6 +1146,8 @@ export function PosScreen({
           onSearchEnter={onSearchEnter}
           variantsOf={variantsOf}
           priceOf={priceOf}
+          canEditPrice={can.editPrice}
+          listPriceOf={listPriceOf}
           add={add}
           takeOne={takeOne}
           onPickVariant={setVariantSheet}

@@ -87,6 +87,8 @@ export function SimplePos({
   practice,
   canWeigh = false,
   registerClosed = false,
+  canEditPrice = false,
+  listPriceOf,
 }: {
   /** The user's POS screen is set for them (Settings › Users): no "use the classic screen" here. */
   uiLocked?: boolean;
@@ -116,6 +118,10 @@ export function SimplePos({
   onSearchEnter: (scanned?: string) => void;
   variantsOf: Map<number, Item[]>;
   priceOf: (i: Item) => number;
+  /** pos.edit_price: the line sheet can change the price too. */
+  canEditPrice?: boolean;
+  /** The price a line would carry untouched (useCart.listPriceOf), shown struck through after a change. */
+  listPriceOf?: (l: Line) => number;
   add: (i: Item, qty?: number) => void;
   /** Hold a tile in the cart: one fewer (useCart.takeOne). */
   takeOne: (variationIds: readonly number[]) => boolean;
@@ -404,7 +410,10 @@ export function SimplePos({
         <QtySheet
           line={editingLine}
           sym={sym}
+          canEditPrice={canEditPrice}
+          listPrice={listPriceOf?.(editingLine)}
           onChange={(qty) => setLine(editingLine.key, { qtyText: undefined, quantity: qty })}
+          onPrice={(unitPrice) => setLine(editingLine.key, { unitPrice })}
           onRemove={() => remove(editingLine)}
           onClose={() => setEditing(null)}
         />
