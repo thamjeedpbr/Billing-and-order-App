@@ -619,6 +619,7 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 
 ## Saudi ruled e-invoice — 2026-12-15 — docs/34
 - Two A4 templates in Settings › Print templates: `a4.saudi-grid` (English and Arabic) and `a4.saudi-grid-ar` (Arabic alone), from the IKKXA POS invoice. Bank details typed under Footer print in the box beside the QR. `a4.saudi` stays the Saudi default.
+- Thermal `t80.saudi-top` ("Saudi 80 mm · title on top"): the heading in English and Arabic on one line at the top, then name, address, VAT and CR no. (2026-12-17). Every Saudi template prints "Simplified Tax Invoice / فاتورة ضريبية مبسطة" on a cash sale and "Tax Invoice / فاتورة ضريبية" for a customer with a VAT no. (test). The template preview's sample is a cash sale on thermal. New Saudi businesses get the official riyal sign ⃁ (migration 0104).
 - A signed bill prints its ZATCA UUID on them (`PrintDoc.zatcaUuid`); a B2B bill only once cleared. No database change.
 
 ## E-invoice PDF with the ZATCA XML inside — 2026-12-15 — docs/modules/tax-and-invoice-templates.md §E-invoice PDF

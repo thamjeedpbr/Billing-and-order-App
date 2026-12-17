@@ -729,6 +729,13 @@
       "when": 1797424157171,
       "tag": "0103_square_ego",
       "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1797502089977,
+      "tag": "0104_saudi_riyal_official_sign",
+      "breakpoints": true
     }
   ]
 }

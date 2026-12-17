@@ -3,6 +3,11 @@
  * side. Standard header (logo, Arabic and English name, national address), VAT and CR no., the heading in a solid band,
  * bill details as EN · value · AR rows (the customer's phone only when the bill has one), bilingual item table, VAT
  * total and a boxed total incl. VAT, then payments, the ZATCA QR and the thank-you.
+ *
+ * `t80.saudi-top` — the same bill with the header as most Saudi shops print it (docs/34): the heading on one line at the
+ * top ("SIMPLIFIED TAX INVOICE - فاتورة ضريبية مبسطة"), then logo, names, national address and the VAT and CR no. as
+ * "VAT NO - … - الرقم الضريبي". Under the company's own HTML header (or with the header hidden) it falls back to the
+ * VAT / CR rows and the heading band, so ZATCA's fields always print.
  */
 import { printFormat } from "@/lib/print/format";
 import type { PrintDoc } from "@/lib/print/doc";
@@ -41,6 +46,11 @@ const CSS = `
   .sa80 .grand .ar { display: block; text-align: left; }
   .sa80 .grand .val { font-size: 1.5em; }
   .sa80 .small { font-size: .88em; }
+  .sa80 .top { text-align: center; font-weight: 700; text-transform: uppercase; white-space: nowrap; font-size: .95em; padding-bottom: 4px; margin-bottom: 6px; border-bottom: 1.5px solid #000; }
+  .sa80.w58 .top { white-space: normal; }
+  .sa80 .ids { text-align: center; margin-top: 4px; }
+  .sa80 .ids > div { white-space: nowrap; }
+  .sa80.w58 .ids > div { white-space: normal; }
 `;
 
 /** EN label · value · AR label on one row; `k`: the company may take it off (FIELD_LABEL), none = always printed. */
@@ -59,7 +69,10 @@ const oneRate = (doc: PrintDoc) => {
   return rates.size === 1 ? [...rates][0]! : null;
 };
 
-export function T80Saudi({ doc, s, autoClose }: TemplateProps) {
+export function T80Saudi(p: TemplateProps) { return <Saudi80 {...p} top={false} />; }
+export function T80SaudiTop(p: TemplateProps) { return <Saudi80 {...p} top />; }
+
+function Saudi80({ doc, s, autoClose, top }: TemplateProps & { top: boolean }) {
   const f = printFormat(doc.locale, s.dateFormat);
   const sl = doc.seller;
   const bi = { ...s, style: { ...s.style, language: "bilingual" as const } };
@@ -69,6 +82,13 @@ export function T80Saudi({ doc, s, autoClose }: TemplateProps) {
   const logo = s.header.logoUrl || sl.logoUrl;
   const rate = oneRate(doc);
   const c = doc.customer;
+  const ownHtml = s.header.mode === "html" && !!s.header.html;
+  // t80.saudi-top: the standard header carries the heading (top line) and the VAT / CR no.; else the Heading section prints them
+  const stdHeader = top && !ownHtml && !s.layout.hidden.includes("header");
+  const ids = (<>
+    <div className="num"><span>VAT NO - </span><b>{sl.taxNumber || "—"}</b> - <span className="ar">{AR.vat}</span></div>
+    {sl.crn && <F s={s} k="seller.crNo"><div className="num"><span>CR NO - </span><b>{sl.crn}</b> - <span className="ar">{AR.crn}</span></div></F>}
+  </>);
   const totals = totalRows(doc, f, s, ZATCA_TOTALS).filter((r) => !/^Paid|^Balance/.test(r.label));
   const grand = totals.find((r) => r.grand);
   // "Items total" says the same as the grand total on a bill with no discount or charges
@@ -83,7 +103,8 @@ export function T80Saudi({ doc, s, autoClose }: TemplateProps) {
       <div className={`sa80 ${s.style.width === 58 ? "w58" : ""}`}>
         <Sections s={s} order={T80_SAUDI_SECTIONS} required={T80_SAUDI_REQUIRED} parts={{
           // the standard header, filled in from Business profile and Settings › ZATCA; or the company's own HTML
-          header: s.header.mode === "html" && s.header.html ? <ThermalHtml doc={doc} s={s} which="header" /> : (<>
+          header: ownHtml ? <ThermalHtml doc={doc} s={s} which="header" /> : (<>
+            {stdHeader && <div className="top">{h.en}{h.ar && <> - <span className="ar">{h.ar}</span></>}</div>}
             {/* eslint-disable-next-line @next/next/no-img-element -- print page: the logo is on any host */}
             {logo && <img src={logo} alt="" style={{ display: "block", margin: "0 auto 4px", maxHeight: 56, maxWidth: "60%", objectFit: "contain" }} />}
             {n.ar && <div className="c b ar" style={{ fontSize: "1.3em" }}>{n.ar}</div>}
@@ -92,9 +113,10 @@ export function T80Saudi({ doc, s, autoClose }: TemplateProps) {
             {sl.address && <F s={s} k="seller.address"><div className="c small" dir="auto">{sl.address}</div></F>}
             {s.header.lines.length > 0 && <F s={s} k="seller.lines">{s.header.lines.map((l, i) => <div key={i} className="c small" dir="auto">{l}</div>)}</F>}
             {(sl.phone || sl.email) && <F s={s} k="seller.contact"><div className="c small num">{[sl.phone, sl.email].filter(Boolean).join(" · ")}</div></F>}
+            {stdHeader && <div className="ids">{ids}</div>}
           </>),
           // VAT and CR no. sit with the heading: ZATCA, they print even under the company's own header
-          title: (<>
+          title: stdHeader ? null : (<>
             <div className="rows" style={{ marginTop: 5 }}>
               <Row s={s} en="VAT No." ar={AR.vat} value={sl.taxNumber || "—"} num />
               {sl.crn && <Row s={s} en="CR No." ar={AR.crn} value={sl.crn} k="seller.crNo" num />}

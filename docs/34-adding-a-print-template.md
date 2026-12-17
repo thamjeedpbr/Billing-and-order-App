@@ -76,3 +76,4 @@ does not need to be in the design as fixed text — it comes from the template s
 | `t80.market-uae` | thermal | AE | 2026-12-07 | Same layout, bilingual, TRN locked on |
 | `a4.saudi-grid` | A4 | SA | 2026-12-15 | Plain ruled e-invoice (from the IKKXA POS ZATCA invoice), bilingual; `PrintDoc.zatcaUuid` once ZATCA has the bill; not a country default |
 | `a4.saudi-grid-ar` | A4 | SA | 2026-12-15 | Same layout in Arabic alone, right to left; language locked |
+| `t80.saudi-top` | thermal | SA | 2026-12-17 | `t80.saudi` with the heading on one line at the top (EN - AR) and VAT / CR no. as "VAT NO - … - الرقم الضريبي" lines under the address (from a Hafr Al Batin shop bill); same component (`T80SaudiTop`); not a country default |

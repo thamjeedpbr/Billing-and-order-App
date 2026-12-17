@@ -5,7 +5,7 @@ import type { SalePrintDoc } from "@/lib/print/doc";
 import type { TaxWords } from "@/lib/tax-system";
 import { printFormat } from "@/lib/print/format";
 import { resolveSettings } from "@/lib/print/settings";
-import { TEMPLATES, countryPack, type TemplateKey } from "@/components/print/templates";
+import { TEMPLATES, TEMPLATE_KEYS, countryPack, type TemplateDef, type TemplateKey } from "@/components/print/templates";
 import { A4Standard } from "@/components/print/templates/a4-standard";
 import { T80Standard } from "@/components/print/templates/t80-standard";
 
@@ -188,8 +188,36 @@ describe("country templates", () => {
     expect(sa).not.toContain("Items total");
     const withPhone = html(createElement(TEMPLATES["t80.saudi"].Component, { doc: doc(SA, { kind: "pos_bill", saudiKind: "simplified", customer: { name: "Acme", phone: "+966 50 000 0000" } }), s: settingsOf("t80.saudi") }));
     for (const t of ["الجوال", "+966 50 000 0000"]) expect(withPhone).toContain(t);
+    // t80.saudi keeps its heading band under the header
+    expect(sa).toContain('class="band"');
     const ind = html(createElement(TEMPLATES["t80.india"].Component, { doc: doc(IN, { kind: "pos_bill", totals: { ...doc(IN).totals, gst: { cgst: "7500.00", sgst: "7500.00", igst: "0.00" } } }), s: settingsOf("t80.india") }));
     for (const t of ["GSTIN: 29ABCDE1234F1Z5", "CGST", "SGST", "Tax Invoice"]) expect(ind).toContain(t);
+  });
+  it("t80.saudi-top: the heading on one line at the top, then the name, then VAT NO - … - الرقم الضريبي", () => {
+    const own = settingsOf("t80.saudi-top");
+    const sa = html(createElement(TEMPLATES["t80.saudi-top"].Component, { doc: doc(SA, { kind: "pos_bill", saudiKind: "simplified" }), s: own }));
+    const at = (t: string) => sa.indexOf(t);
+    expect(at("Simplified Tax Invoice")).toBeGreaterThan(-1);
+    expect(sa).toContain('Simplified Tax Invoice - <span class="ar">فاتورة ضريبية مبسطة</span>');
+    expect(at("Simplified Tax Invoice")).toBeLessThan(at(">Shop<"));
+    expect(at(">Shop<")).toBeLessThan(at("VAT NO - "));
+    expect(sa).toContain('300000000000003</b> - <span class="ar">الرقم الضريبي</span>');
+    expect(sa).not.toContain('class="band"');
+    // under the company's own HTML header the heading band and the VAT row stay (ZATCA)
+    const withHtml = html(createElement(TEMPLATES["t80.saudi-top"].Component, { doc: doc(SA, { kind: "pos_bill", saudiKind: "simplified" }), s: { ...own, header: { ...own.header, mode: "html", html: "<div>My shop</div>" } } }));
+    for (const t of ['class="band"', "Simplified Tax Invoice", "الرقم الضريبي", "300000000000003"]) expect(withHtml).toContain(t);
+  });
+  it("every Saudi template titles a cash sale Simplified Tax Invoice and a B2B one Tax Invoice (ZATCA)", () => {
+    const sa = TEMPLATE_KEYS.filter((k) => (TEMPLATES[k] as TemplateDef).country === "SA");
+    expect(sa.length).toBeGreaterThan(4);
+    for (const k of sa) {
+      const kind = TEMPLATES[k].paper === "thermal" ? "pos_bill" as const : "sale_invoice" as const;
+      const b2c = html(createElement(TEMPLATES[k].Component, { doc: doc(SA, { kind, saudiKind: "simplified" }), s: settingsOf(k) }));
+      expect(b2c, k).toContain("فاتورة ضريبية مبسطة");
+      const b2b = html(createElement(TEMPLATES[k].Component, { doc: doc(SA, { kind, saudiKind: "standard" }), s: settingsOf(k) }));
+      expect(b2b, k).toContain("فاتورة ضريبية");
+      expect(b2b, k).not.toContain("مبسطة");
+    }
   });
   it("a cancelled bill: CANCELLED on the receipt (top and bottom, Arabic on the Saudi one) and the A4 stamp", () => {
     const c = { kind: "pos_bill" as const, saudiKind: "simplified" as const, status: "cancelled" as const, qr: null, payments: [] };

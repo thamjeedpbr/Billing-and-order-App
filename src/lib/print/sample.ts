@@ -12,13 +12,15 @@ export function sampleDoc(tax: TaxWords, locale: PrintLocale, seller: { name: st
   const t = (n: number) => n.toFixed(2);
   const split = (x: number) => (india ? { cgst: t(x / 2), sgst: t(x / 2), igst: "0.00" } : {});
   const grand = 1000 + tax1 + 450 + tax2;
+  // Saudi: a counter bill (thermal) is the usual cash sale — a simplified tax invoice to a customer with no VAT no.
+  const simplified = tax.zatca && kind === "pos_bill";
   return {
     kind, status: "final", locale, tax,
     seller: { name: seller.name, logoUrl: seller.logoUrl ?? null, address: "Building 1, Main Street, City", phone: "+00 000 0000", email: "shop@example.com", taxLabel: tax.number, taxNumber: seller.taxNumber || "000000000000000", thermalLine: "Main branch", crn: tax.zatca ? "1010000000" : null, stateLabel: india ? "32-Kerala" : null },
     title: tax.invoiceTitle, number: "INV-0001", date: new Date().toISOString(), dueDate: null, reference: null, refs: kind === "credit_note" ? [{ label: "Original invoice", labelAr: "الفاتورة الأصلية", value: "INV-0000" }] : [],
-    customer: { name: "Sample Customer", company: "Sample Trading Co.", address: "Street 2, City", phone: "+00 000 1111", taxLabel: tax.number, taxNumber: tax.zatca ? "310000000000003" : india ? "32ABCDE1234F1Z5" : "100000000000003", stateLabel: india ? "32-Kerala" : null },
+    customer: { name: "Sample Customer", company: "Sample Trading Co.", address: "Street 2, City", phone: "+00 000 1111", taxLabel: tax.number, taxNumber: simplified ? null : tax.zatca ? "310000000000003" : india ? "32ABCDE1234F1Z5" : "100000000000003", stateLabel: india ? "32-Kerala" : null },
     partyRole: "Bill to", branch: "Main branch", preparedBy: "Staff", paymentStatus: "Paid",
-    saudiKind: tax.zatca ? "standard" : null, placeOfSupply: india ? "32-Kerala" : null, interState: false,
+    saudiKind: tax.zatca ? (simplified ? "simplified" : "standard") : null, placeOfSupply: india ? "32-Kerala" : null, interState: false,
     lines: [
       { id: 1, name: "Sample item A", sku: "A-100", hsn: india ? "8517" : null, qty: "2", unit: "pcs", rateExc: "500.00", discExc: "0.00", taxable: "1000.00", taxRate: rate, tax: t(tax1), amount: t(1000 + tax1), rateInc: t((1000 + tax1) / 2), margin: false, ...split(tax1) },
       { id: 2, name: "Sample item B", note: "Colour: blue", sku: "B-200", hsn: india ? "8473" : null, qty: "1", unit: "pcs", rateExc: "500.00", discExc: "50.00", discLabel: "10%", taxable: "450.00", taxRate: rate, tax: t(tax2), amount: t(450 + tax2), rateInc: t(450 + tax2), margin: false, ...split(tax2) },

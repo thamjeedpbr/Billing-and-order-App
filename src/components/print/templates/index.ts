@@ -14,7 +14,7 @@ import { A4Uae, A4_UAE_REQUIRED, A4_UAE_SECTIONS } from "./a4-uae";
 import { A4India, A4_INDIA_REQUIRED, A4_INDIA_SECTIONS } from "./a4-india";
 import { A4Minimal, A4_MINIMAL_SECTIONS } from "./a4-minimal";
 import { T80Standard, T80_STANDARD_SECTIONS } from "./t80-standard";
-import { T80Saudi, T80_SAUDI_REQUIRED, T80_SAUDI_SECTIONS } from "./t80-saudi";
+import { T80Saudi, T80SaudiTop, T80_SAUDI_REQUIRED, T80_SAUDI_SECTIONS } from "./t80-saudi";
 import { T80India, T80_INDIA_SECTIONS } from "./t80-india";
 import { T80Market, T80_MARKET_AE_REQUIRED, T80_MARKET_IN_REQUIRED, T80_MARKET_SA_REQUIRED, T80_MARKET_SECTIONS } from "./t80-market";
 import { BOTTOM_LAYOUT } from "@/components/print/blocks/a4";
@@ -112,6 +112,12 @@ export const TEMPLATES = {
     kinds: SALES_TAX, defaults: { style: { language: "bilingual", font: "sans" } }, sections: T80_SAUDI_SECTIONS, required: T80_SAUDI_REQUIRED,
     locks: [{ key: "qr.kind", value: "auto", reason: "ZATCA: the QR is required on every simplified invoice" }],
     Component: T80Saudi,
+  },
+  "t80.saudi-top": {
+    name: "Saudi 80 mm · title on top", description: "Simplified tax invoice / credit note with the heading in English and Arabic on one line at the top, then name, address, VAT and CR no. — as most Saudi shops print it.", paper: "thermal", country: "SA",
+    kinds: SALES_TAX, defaults: { style: { language: "bilingual", font: "sans" } }, sections: T80_SAUDI_SECTIONS, required: T80_SAUDI_REQUIRED,
+    locks: [{ key: "qr.kind", value: "auto", reason: "ZATCA: the QR is required on every simplified invoice" }],
+    Component: T80SaudiTop,
   },
   "t80.india": {
     name: "India GST 80 mm", description: "HSN per line, CGST / SGST summary, Bill of supply when no GST.", paper: "thermal", country: "IN",
