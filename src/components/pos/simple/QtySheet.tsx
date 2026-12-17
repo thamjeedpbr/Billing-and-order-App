@@ -20,6 +20,7 @@ export function QtySheet({
   line,
   sym,
   canEditPrice = false,
+  startOnPrice = false,
   listPrice,
   onChange,
   onPrice,
@@ -30,6 +31,8 @@ export function QtySheet({
   sym: string;
   /** pos.edit_price / sale.edit_price: the price field can be changed (the server checks it again). */
   canEditPrice?: boolean;
+  /** Put the cursor in Price first (More › "When I tap an item, type the Price"). */
+  startOnPrice?: boolean;
   /** The price the line would carry untouched — shown struck through when the price was changed. */
   listPrice?: number;
   onChange: (qty: number) => void;
@@ -40,12 +43,13 @@ export function QtySheet({
   const t = useT();
   const [text, setText] = useState(String(line.quantity));
   const [priceText, setPriceText] = useState(String(line.unitPrice));
-  const [active, setActive] = useState<Field>("qty");
+  const editPrice = canEditPrice && !!onPrice;
+  const first: Field = startOnPrice && editPrice ? "price" : "qty";
+  const [active, setActive] = useState<Field>(first);
   // the first key after a field is picked replaces what is there (like a selected input)
   const fresh = useRef(true);
   const qtyRef = useRef<HTMLInputElement>(null);
   const priceRef = useRef<HTMLInputElement>(null);
-  const editPrice = canEditPrice && !!onPrice;
   // kg chips for anything weighed: the product flag, or a weight / volume unit
   const weight = line.soldByWeight || /^(kg|kgs|g|gm|gms|l|ltr|litre|liter)$/i.test(line.unit.trim());
   const step = weight ? 0.5 : 1;
@@ -130,7 +134,7 @@ export function QtySheet({
                 <input
                   id="qty-sheet-qty"
                   ref={qtyRef}
-                  autoFocus
+                  autoFocus={first === "qty"}
                   value={text}
                   onChange={(e) => { fresh.current = false; setQty(clean(e.target.value)); }}
                   onFocus={(e) => { setActive("qty"); fresh.current = true; e.target.select(); }}
@@ -161,6 +165,7 @@ export function QtySheet({
                 <input
                   id="qty-sheet-price"
                   ref={priceRef}
+                  autoFocus={first === "price"}
                   value={priceText}
                   onChange={(e) => { fresh.current = false; setPrice(clean(e.target.value)); }}
                   onFocus={(e) => { setActive("price"); fresh.current = true; e.target.select(); }}

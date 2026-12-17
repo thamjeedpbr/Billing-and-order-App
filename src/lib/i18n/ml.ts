@@ -54,6 +54,9 @@ export const ml: Record<string, string> = {
   "More": "കൂട്ടുക",
   "Delete": "മായ്ക്കുക",
   "🗑 Remove": "🗑 മാറ്റുക",
+  "Price": "വില",
+  "When I tap an item, type the": "ഒരു സാധനം തൊടുമ്പോൾ ആദ്യം ടൈപ്പ് ചെയ്യേണ്ടത്",
+  "Where the cursor starts in the item sheet": "സാധനത്തിന്റെ ഷീറ്റിൽ കഴ്സർ എവിടെ തുടങ്ങണം",
   "Reset": "പഴയ വില",
   "✓ Done": "✓ ശരി",
   // pay sheet
