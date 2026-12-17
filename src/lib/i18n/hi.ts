@@ -54,6 +54,7 @@ export const hi: Record<string, string> = {
   "More": "ज़्यादा",
   "Delete": "मिटाएँ",
   "🗑 Remove": "🗑 हटाएँ",
+  "Reset": "पुराना दाम",
   "✓ Done": "✓ ठीक",
   // pay sheet
   "Collect payment": "पैसे लें",

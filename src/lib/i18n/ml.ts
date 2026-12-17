@@ -54,6 +54,7 @@ export const ml: Record<string, string> = {
   "More": "കൂട്ടുക",
   "Delete": "മായ്ക്കുക",
   "🗑 Remove": "🗑 മാറ്റുക",
+  "Reset": "പഴയ വില",
   "✓ Done": "✓ ശരി",
   // pay sheet
   "Collect payment": "പണം വാങ്ങുക",
