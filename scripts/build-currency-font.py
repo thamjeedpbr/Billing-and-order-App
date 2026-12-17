@@ -5,21 +5,28 @@ and printer page can draw them even when its own fonts can't (docs/06 §19, lib/
   U+20C1  SAUDI RIYAL SIGN   (Unicode 17.0, Sept 2025)
   U+20C3  UAE DIRHAM SIGN    (Unicode 18.0, Sept 2026)
 
-The shapes are drawn here from straight strokes and arcs after the central banks' published designs (SAMA, CBUAE):
-close enough to read as the sign, not a copy of the official artwork. Change the numbers below and run again:
+The riyal sign is the official artwork from the Saudi Central Bank (scripts/assets/saudi-riyal-sama.svg, from
+https://www.sama.gov.sa/en-US/Currency/SRS/Pages/Guideline.aspx), scaled to sit on the baseline. The dirham sign is
+drawn here from straight strokes and arcs after CBUAE's published design. Change the numbers below and run again:
 
   python3 -m venv /tmp/ft && /tmp/ft/bin/pip install fonttools brotli skia-pathops
   /tmp/ft/bin/python scripts/build-currency-font.py
 """
 import math
+import re
 from pathlib import Path
 
 from fontTools.fontBuilder import FontBuilder
+from fontTools.pens.cu2quPen import Cu2QuPen
+from fontTools.pens.transformPen import TransformPen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.svgLib.path import parse_path
 from fontTools.ttLib.removeOverlaps import removeOverlaps
 
 UPM, ASC, DESC, CAP = 1000, 900, -250, 720
-OUT = Path(__file__).resolve().parent.parent / "src" / "app" / "fonts" / "currency-signs.woff2"
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "src" / "app" / "fonts" / "currency-signs.woff2"
+RIYAL_SVG = ROOT / "scripts" / "assets" / "saudi-riyal-sama.svg"
 
 Pt = tuple[float, float]
 
@@ -60,15 +67,21 @@ def draw(contours: list[list[Pt]]):
 STEM = 92  # stroke width of the upright strokes
 BAR = 74   # stroke width of the cross bars
 
-# ⃁ Saudi riyal: two upright strokes (the left one ends in a hook curling left), crossed by two parallel bars rising
-# to the right.
-riyal = draw([
-    rect(470, 0, 470 + STEM, CAP),                       # right upright
-    rect(250, 175, 250 + STEM, CAP),                     # left upright, above its hook
-    thick_arc(250 + STEM / 2 - 130, 175, 130, STEM, 0, -90),  # the hook at its foot, curling left
-    slanted_bar(70, 720, 255, 0.26, BAR),                # lower bar
-    slanted_bar(70, 720, 255 + 175, 0.26, BAR),          # upper bar
-])
+def svg_glyph(path: Path, height: float, left: float):
+    """An SVG's <path>s as a TrueType glyph: `height` units tall on the baseline, `left` units in from the origin."""
+    svg = path.read_text()
+    _, _, _, vb_h = (float(v) for v in re.search(r'viewBox="([^"]+)"', svg).group(1).split())
+    k = height / vb_h
+    pen = TTGlyphPen(None)
+    # SVG runs y down: flip it (which also flips the winding, so turn the contours back round)
+    tp = TransformPen(Cu2QuPen(pen, max_err=1, reverse_direction=True), (k, 0, 0, -k, left, vb_h * k))
+    for d in re.findall(r'\sd="([^"]+)"', svg):
+        parse_path(d, tp)
+    return pen.glyph()
+
+
+# ⃁ Saudi riyal: SAMA's own drawing, a little taller than the capitals as in their guidelines.
+riyal = svg_glyph(RIYAL_SVG, height=760, left=60)
 
 # UAE dirham: a capital D crossed by two level bars that run out past both sides.
 D_X, R_OUT = 175, CAP / 2
