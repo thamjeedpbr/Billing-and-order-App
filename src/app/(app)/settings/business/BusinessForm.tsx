@@ -32,11 +32,11 @@ function vatLabel(countryId: number) {
 }
 
 /** Symbols a business can pick for its currency (the field still takes any text). */
-const SYMBOLS: Record<string, string[]> = { SAR: ["﷼", "SAR", "\u20c1"], AED: ["د.إ", "AED", "\u20c3"], INR: ["₹", "Rs."] };
+const SYMBOLS: Record<string, string[]> = { SAR: ["\u20c1", "SAR", "﷼"], AED: ["د.إ", "AED", "\u20c3"], INR: ["₹", "Rs."] };
 /** Under the Symbol field: the new signs show in the app and on printed bills everywhere (our own font); messages
  *  sent to customers spell them as the code (lib/currency-signs.ts). */
 const SYMBOL_HINT: Record<string, string> = {
-  SAR: "﷼, SAR or the new riyal sign \u20c1 — shown on screen and on printed bills on every device; WhatsApp / SMS messages say SAR",
+  SAR: "The official riyal sign \u20c1 (default), SAR or ﷼ — shown on screen and on printed bills on every device; WhatsApp / SMS messages say SAR",
   AED: "د.إ, AED or the new dirham sign \u20c3 — shown on screen and on printed bills on every device; WhatsApp / SMS messages say AED",
 };
 export function BusinessForm({ b }: { b: Record<string, unknown> }) {

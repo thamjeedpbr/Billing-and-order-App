@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { asciiMoney, displayCurrency, money, placeSymbol } from "@/lib/format";
+import { COUNTRIES } from "@/lib/countries-data";
 
 // amounts print with the business's currency symbol, on the side Settings › Business says (lib/format.ts)
 describe("currency symbol", () => {
@@ -17,6 +18,10 @@ describe("currency symbol", () => {
 
   it("the Saudi ﷼ sign is kept apart and spaced too", () => {
     expect(placeSymbol("100.00", "\ufdfc", "before")).toBe("\u2068\ufdfc\u2069\u00a0100.00");
+  });
+
+  it("a new Saudi business gets the official riyal sign ⃁ (U+20C1)", () => {
+    expect(COUNTRIES.find((c) => c.code === "SA")?.currencySymbol).toBe("⃁");
   });
 
   it("puts a space after a symbol of letters, none after a sign", () => {

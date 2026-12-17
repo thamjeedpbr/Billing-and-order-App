@@ -1895,6 +1895,16 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "ALTER TABLE \"devices\" ADD COLUMN \"counter_of\" bigint;",
    "ALTER TABLE \"devices\" ADD COLUMN \"counter_at\" timestamp with time zone;"
   ]
+ },
+ {
+  "tag": "0104_saudi_riyal_official_sign",
+  "when": 1797502089977,
+  "hash": "d24574e6b7d86a2dfa3eec044abd19c909a9a9f575ff34e70d2817e8c05f1d6e",
+  "statements": [
+   "select set_config('app.sync_apply', 'on', true);",
+   "-- Saudi riyal: the official SAMA sign ⃁ (U+20C1) instead of ﷼ (U+FDFC), in the country master\n-- (src/lib/countries-data.ts — keep the two in step) and for Saudi businesses still on an old default (﷼ or ر.س).\n-- A business that picked \"SAR\" or anything else keeps it. Our font draws ⃁ in the app and on printed bills; messages\n-- and plain-text receipts spell it SAR (docs/06 §19).\nUPDATE \"countries\" SET \"currency_symbol\" = '⃁' WHERE \"id\" = 51 AND \"currency_code\" = 'SAR';",
+   "UPDATE \"businesses\" SET \"currency_symbol\" = '⃁' WHERE \"currency_code\" = 'SAR' AND \"currency_symbol\" IN ('﷼', 'ر.س');"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [
