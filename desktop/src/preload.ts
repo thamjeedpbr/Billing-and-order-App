@@ -70,8 +70,12 @@ contextBridge.exposeInMainWorld("desktop", {
   backup: {
     now: () => ipcRenderer.invoke("desktop:backup-now") as Promise<{ ok: boolean; file?: string; error?: string }>,
     restore: () => ipcRenderer.invoke("desktop:backup-restore") as Promise<boolean>,
+    /** a copy the app server fetched from a place (docs/38 §14) */
+    restoreFile: (file: string) => ipcRenderer.invoke("desktop:backup-restore-file", file) as Promise<boolean>,
     folder: (op: "get" | "open" | "change" | "pick") => ipcRenderer.invoke("desktop:backup-folder", op) as Promise<string | null>,
   },
+  /** The "This backup is locked" window only (static/unlock.html). */
+  unlock: (op: { op: "info" } | { op: "open"; passphrase: string } | { op: "cancel" }) => ipcRenderer.invoke("desktop:unlock", op) as Promise<{ ok: boolean; name?: string; error?: string }>,
   /** Settings › Sync on this PC (docs/18 §7i): run a sync now. */
   sync: {
     now: () => ipcRenderer.invoke("desktop:sync-now") as Promise<boolean>,

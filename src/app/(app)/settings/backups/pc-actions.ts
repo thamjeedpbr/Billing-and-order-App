@@ -7,7 +7,7 @@ import { isDesktop } from "@/lib/runtime";
 import type { Session } from "@/lib/auth/session";
 import { KEEP_DAYS_CHOICES, KEEP_MONTHLY_CHOICES } from "@/lib/desktop/pc-backup-rules";
 import {
-  cancelGdriveSignIn, gdriveSignInState, removePlace, retryCopy, runUploads, savePlace, saveTimes, setPassphrase, startGdriveSignIn, testPlace, type PlaceInput,
+  cancelGdriveSignIn, fetchCopy, gdriveSignInState, removePlace, retryCopy, runUploads, savePlace, saveTimes, setPassphrase, startGdriveSignIn, testPlace, type PlaceInput,
 } from "@/lib/services/pc-backup";
 
 /** Settings › Backups on a shop PC (docs/38): set times, places off the PC, passphrase, try again. */
@@ -102,4 +102,11 @@ export const cancelPcGdrive = action({
   schema: z.object({}),
   permission: "settings.backup",
   run: async (_i, session) => { await cancelGdriveSignIn(pcBusiness(session)); return true; },
+});
+
+/** Fetch a copy back from its place; the desktop shell then restores the returned file (docs/38 §14). */
+export const fetchPcBackupCopy = action({
+  schema: z.object({ copyId: z.number().int().positive() }),
+  permission: "settings.backup",
+  run: async ({ copyId }, session) => ({ file: await fetchCopy(pcBusiness(session), copyId) }),
 });

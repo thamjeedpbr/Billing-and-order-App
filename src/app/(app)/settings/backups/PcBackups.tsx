@@ -12,7 +12,7 @@ import { STORAGE_PRESETS } from "@/lib/files/presets";
 import { KEEP_DAYS_CHOICES, KEEP_MONTHLY_CHOICES } from "@/lib/desktop/pc-backup-rules";
 import type { CopyView, FileView, GdriveSignIn, PlaceKind, PlaceView } from "@/lib/services/pc-backup";
 import {
-  cancelPcGdrive, pcGdriveState, removePcBackupPlace, retryPcBackup, savePcBackupPlace, savePcBackupTimes, setPcBackupPassphrase, startPcGdrive, testPcBackupPlace,
+  cancelPcGdrive, fetchPcBackupCopy, pcGdriveState, removePcBackupPlace, retryPcBackup, savePcBackupPlace, savePcBackupTimes, setPcBackupPassphrase, startPcGdrive, testPcBackupPlace,
 } from "./pc-actions";
 
 /** Settings › Backups on a shop PC (docs/38, mock-up docs/mockups/desktop-backup.html). */
@@ -43,6 +43,7 @@ export function PcBackups({ view, canEdit }: { view: PcBackupView; canEdit: bool
   const [dir, setDir] = useState<string | null>(null); // this PC's backup folder (from the shell; null in an older app)
   const [busy, setBusy] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ slot: number; place: PlaceView | null } | null>(null);
+  const [restoring, setRestoring] = useState(false);
   const [shown, setShown] = useState<string | null>(null); // a passphrase made just now, shown once
   useEffect(() => { void bridgeOf()?.folder("get").then(setDir); }, []);
 
@@ -66,7 +67,8 @@ export function PcBackups({ view, canEdit }: { view: PcBackupView; canEdit: bool
     router.refresh();
   };
   const remove = async (slot: number) => {
-    if (!confirm("Remove this place? Copies already there stay where they are.")) return;
+    const google = view.places.some((p) => p.slot === slot && p.kind === "gdrive");
+    if (!confirm("Remove this place? Copies already there stay where they are." + (google ? " If another PC copies to the same Google account, it may have to sign in to Google Drive again." : ""))) return;
     const r = await removePcBackupPlace({ slot });
     if (!r.ok) { toast(r.error.message, "error"); return; }
     router.refresh();
@@ -81,7 +83,7 @@ export function PcBackups({ view, canEdit }: { view: PcBackupView; canEdit: bool
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="secondary" onClick={() => { const b = bridgeOf(); if (b) void b.restore(); else toast(OLD_APP, "error"); }}>Restore…</Button>
+        <Button type="button" variant="secondary" onClick={() => setRestoring(true)}>Restore…</Button>
         <Button type="button" disabled={busy === "now"} onClick={() => void backUpNow()}>{busy === "now" ? "Backing up…" : "Back up now"}</Button>
       </div>
 
@@ -154,6 +156,7 @@ export function PcBackups({ view, canEdit }: { view: PcBackupView; canEdit: bool
       </div>
 
       {editing && <PlaceModal slot={editing.slot} place={editing.place} gdrive={view.gdrive} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); router.refresh(); }} />}
+      {restoring && <RestoreModal view={view} onClose={() => setRestoring(false)} />}
       {shown && <ShownOnce passphrase={shown} onClose={() => setShown(null)} />}
     </div>
   );
@@ -268,6 +271,51 @@ function ShownOnce({ passphrase, onClose }: { passphrase: string; onClose: () =>
   );
 }
 
+/** Restore from a file, or from a copy in one of the places: fetched here, then the app asks before replacing anything. */
+function RestoreModal({ view, onClose }: { view: PcBackupView; onClose: () => void }) {
+  const tz = useTimeZone();
+  const places = view.places.map((p) => ({ p, files: view.files.filter((f) => f.copies[p.id]?.status === "ok") }));
+  const [at, setAt] = useState(places[0]?.p.id ?? 0);
+  const [busy, setBusy] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const cur = places.find((x) => x.p.id === at);
+  const fromFile = () => { const b = bridgeOf(); if (!b) { setError(OLD_APP); return; } void b.restore(); onClose(); };
+  const fromPlace = async (copyId: number) => {
+    const b = bridgeOf();
+    if (!b?.restoreFile) { setError(OLD_APP); return; }
+    setBusy(copyId); setError(null);
+    const r = await fetchPcBackupCopy({ copyId });
+    const started = r.ok && (await b.restoreFile(r.data.file));
+    setBusy(null);
+    if (!r.ok) setError(r.error.message); else if (!started) setError("The app couldn't start the restore — try again"); else onClose();
+  };
+  return (
+    <Modal title="Restore a backup" onClose={onClose} width="w-[560px]">
+      <div className="flex flex-col gap-3 p-4 text-[13.5px]">
+        <p className="text-ink-soft">This puts the shop back as it was when the backup was made. The app saves today&apos;s data first, and asks before it replaces anything.</p>
+        {error && <p role="alert" className="rounded-md bg-stop/10 px-3 py-2 text-[13px] text-stop">{error}</p>}
+        <div className="flex items-center gap-3 rounded-lg border border-line px-3 py-2.5">
+          <span className="min-w-0 flex-1"><b className="block">From this PC or a USB drive</b><span className="text-[12.5px] text-ink-soft">Choose the backup file</span></span>
+          <Button type="button" variant="secondary" onClick={fromFile}>Choose the file…</Button>
+        </div>
+        {cur && <div className="flex flex-col gap-2 rounded-lg border border-line px-3 py-2.5">
+          {places.length > 1
+            ? <Field label="From"><Select value={at} onChange={(e) => setAt(Number(e.target.value))}>{places.map(({ p }) => <option key={p.id} value={p.id}>{p.label}</option>)}</Select></Field>
+            : <b>From {cur.p.label}</b>}
+          {!cur.files.length ? <p className="text-[12.5px] text-ink-soft">No copies there yet.</p> : (
+            <ul className="max-h-[260px] overflow-y-auto">
+              {cur.files.map((f) => { const c = f.copies[cur.p.id]!; return (
+                <li key={f.id} className="flex items-center gap-3 border-t border-line py-1.5">
+                  <span className="min-w-0 flex-1">{fmtDateTime(f.madeAt, tz)} <span className="text-ink-soft">· {fmtBytes(f.bytes)}{c.encrypted && " · 🔒 locked"}</span></span>
+                  <Button type="button" variant="secondary" disabled={busy != null} onClick={() => void fromPlace(c.id)}>{busy === c.id ? "Getting it…" : "Restore"}</Button>
+                </li>); })}
+            </ul>)}
+        </div>}
+      </div>
+    </Modal>
+  );
+}
+
 type Form = {
   kind: PlaceKind; preset: string; endpoint: string; projectUrl: string; region: string; bucket: string; prefix: string; accessKeyId: string; secret: string; pathStyle: boolean; folderPath: string;
   keepDays: number; keepMonthly: number;
@@ -320,7 +368,7 @@ function PlaceModal({ slot, place, gdrive, onClose, onSaved }: { slot: number; p
     toast("Saved — the newest backup is being copied there"); onSaved();
   };
   const kinds: Array<{ k: PlaceKind; title: string; text: string; off?: string }> = [
-    { k: "gdrive", title: "Google Drive", text: "Sign in with Google. The app sees only the files it makes — nothing else in your Drive.", off: gdrive ? undefined : "Not in this copy of the app — update it" },
+    { k: "gdrive", title: "Google Drive", text: "Sign in with Google. The app sees only the files it makes — nothing else in your Drive.", off: gdrive ? undefined : "Not ready on this PC yet. Use the app menu Company › Sync company details, then open this page again." },
     { k: "supabase", title: "Supabase", text: "Your own Supabase project — the backup file goes into a private Storage bucket" },
     { k: "s3", title: "S3-compatible store", text: "Cloudflare R2, AWS S3, Backblaze B2, Wasabi, DigitalOcean Spaces, MinIO" },
     { k: "folder", title: "Folder", text: "A USB drive, a network folder, or a Google Drive / OneDrive / Dropbox folder on this PC" },
@@ -358,8 +406,13 @@ function PlaceModal({ slot, place, gdrive, onClose, onSaved }: { slot: number; p
             </div>
           ) : (
             <div className="flex flex-col items-start gap-2 rounded-md border border-line px-3 py-3">
+              <ol className="ml-5 flex list-decimal flex-col gap-1 text-[13px]">
+                <li className={g.state === "waiting" ? "text-ink-soft" : "font-semibold"}>Press <b>Sign in with Google</b>. Your browser opens Google&apos;s own page.</li>
+                <li className={g.state === "waiting" ? "font-semibold" : "text-ink-soft"}>Choose your Google account and press <b>Continue</b> or <b>Allow</b>.</li>
+                <li className="text-ink-soft">Come back here and press <b>Save</b>.</li>
+              </ol>
               <Button type="button" disabled={!!busy || g.state === "waiting"} onClick={() => void signIn()}>{g.state === "waiting" ? "Waiting for Google…" : "Sign in with Google"}</Button>
-              <p className="text-[12.5px] text-ink-soft">{g.state === "waiting" ? <>Finish in the browser window that opened, then come back here. <button type="button" className="text-accent" onClick={() => void signIn()}>Open it again</button></> : <>Your browser opens Google&apos;s own page — no password is typed into this app. Come back here when Google says you can close the window.</>}</p>
+              <p className="text-[12.5px] text-ink-soft">{g.state === "waiting" ? <>Browser didn&apos;t open? <button type="button" className="text-accent" onClick={() => void signIn()}>Open it again</button></> : <>No password is typed into this app.</>}</p>
             </div>
           )}
           {keep}

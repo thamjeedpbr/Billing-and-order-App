@@ -45,6 +45,7 @@ export function runBoot(databaseUrl: string, args: string[] = [], env: Record<st
       else if (args[0] === "direct" && code === 3) reject(new Error("this app is older than your business's database — update it (Help › Check for updates, or the download page), then open it again"));
       else if (args[0] === "direct" && code === 1) reject(new Error("can't reach your business's database — check the internet connection, then Try again (details: logs/boot.log)"));
       else if (args[0] === "direct" && code === 4) reject(new Error("your business's database needs an update this PC can't do — ask us to update it (it takes a minute), then try again"));
+      else if (args[0] === "unlock" && code === 5) reject(new Error("Wrong passphrase, or the file is damaged"));
       else reject(new Error(`${args[0] ?? "database setup"} failed (code ${code}) — see logs/boot.log`));
     });
   });

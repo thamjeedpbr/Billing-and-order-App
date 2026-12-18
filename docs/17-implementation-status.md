@@ -559,6 +559,11 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Earning engine `syncDocumentLoyalty` (sync-to-target, rates frozen on the bill) runs wherever commissions sync: bill save / edit / cancel, returns, notes, merge, repair delivery, rentals, payments (refreshPaid). Customer page Loyalty tab (history, add / deduct with a reason, membership), points on the POS customer chip and picker, "You earned N points" on thermal / A4 / Saudi receipts. Keys `loyalty.*` (run `pnpm db:seed`). Tests: `tests/loyalty.test.ts`.
 - Not yet (L2–L5): paying with points (POS multi-pay) and its books entry (Loyalty rewards expense), move to wallet, reports, Store API, expiry.
 
+## Google Drive backups: set-up page and restore — 2026-12-17 — docs/38 §14
+- Super admin › Devices & connections › **Google Drive backups**: the steps, and our Google client. PCs get it with their hourly check, so no desktop release is needed for a change.
+- Restore from Google Drive and the other places, on the same PC or a new one; copies locked with a passphrase can now be opened.
+- Needs: the Google client made by us, then the website and one desktop release. **Not tried with a real Google account or in an installed desktop app.**
+
 ## Offline PC backups — DB1, 2026-12-08 — docs/38
 - Settings › Backups on the desktop app (setups A–C): backup times (two a day or any time), back up before closing, This PC folder (open / change), up to two places off the PC — **Supabase** Storage, **S3**-compatible, or a **Folder** (USB drive, NAS, OneDrive / Dropbox folder) — each with Test, keep days and monthly copies. Mock-up: docs/mockups/desktop-backup.html.
 - Copies wait while offline and go when the network is back (5 → 60 min retries); refused uploads retry hourly; only the newest waiting backup goes; per-place prune. Optional passphrase locks every off-PC copy (shown once).

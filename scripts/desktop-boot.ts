@@ -9,10 +9,12 @@
  *                            DATABASE_URL is the server's "postgres" database). Only co_c<digits>.
  *   boot.cjs restore <file>  replace all data with a backup's (schema first brought up to date; triggers and foreign
  *                            keys held off while loading; identity sequences moved past the restored ids).
+ *   boot.cjs unlock <file> <to>  open a backup locked with a passphrase (env BACKUP_PASSPHRASE; exit 5 = wrong one).
  * Env: DATABASE_URL (the local Postgres), DESKTOP_MIGRATIONS_DIR (the bundled drizzle/ folder), DESKTOP_NODE (this
  * PC's sync node — its licence series, docs/18 §B3a).
  */
 import { createReadStream, createWriteStream, readdirSync, readFileSync, renameSync } from "node:fs";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createGunzip, createGzip } from "node:zlib";
 import readline from "node:readline";
@@ -22,6 +24,7 @@ import { migrate } from "drizzle-orm/postgres-js/migrator";
 import * as schema from "../src/lib/db/schema";
 import { seedPermissionRegistry } from "../src/lib/services/provision";
 import { bootSchema, connect, migrationsDir } from "./boot-schema";
+import { decryptBackup } from "../src/lib/files/backup-format";
 import { rebaseLog } from "../src/lib/sync/rebase";
 
 export { bootSchema };
@@ -175,10 +178,17 @@ export async function createCompanyDb(url: string, name: string) {
   } finally { await sql.end({ timeout: 5 }); }
 }
 
+/** docs/38 §14: open a backup locked with a passphrase (backup-format.ts) into a plain .backup.gz beside it. */
+export async function unlock(file: string, to: string, passphrase: string) {
+  const plain = await decryptBackup(new Uint8Array(await readFile(file)), passphrase);
+  await writeFile(to, plain, { mode: 0o600 });
+}
+
 if (typeof require !== "undefined" && require.main === module) {
-  const [cmd, file] = process.argv.slice(2);
+  const [cmd, file, to] = process.argv.slice(2);
   const url = process.env.DATABASE_URL!;
-  const job = cmd === "backup" && file ? backup(url, file) : cmd === "restore" && file ? restore(url, file) : cmd === "direct" ? bootDirect(url)
+  const job = cmd === "backup" && file ? backup(url, file) : cmd === "unlock" && file && to ? unlock(file, to, process.env.BACKUP_PASSPHRASE ?? "")
+    : cmd === "restore" && file ? restore(url, file) : cmd === "direct" ? bootDirect(url)
     : cmd === "createdb" && file ? createCompanyDb(url, file) : bootSchema(url);
-  job.then(() => { console.log(`desktop-boot: ${cmd ?? "schema"} done`); }).catch((e) => { console.error(`desktop-boot ${cmd ?? "schema"} failed:`, e); process.exit(1); });
+  job.then(() => { console.log(`desktop-boot: ${cmd ?? "schema"} done`); }).catch((e) => { console.error(`desktop-boot ${cmd ?? "schema"} failed:`, e); process.exit(cmd === "unlock" && /Wrong passphrase/.test(String(e)) ? 5 : 1); });
 }

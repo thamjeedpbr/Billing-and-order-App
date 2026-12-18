@@ -8,7 +8,7 @@ import { loadSecrets, type Secrets } from "./secrets";
 import { companyDatabaseUrl, killPostgres, pgBin, startPostgres, stopPostgres } from "./postgres";
 import { bootDatabase, bootDirectDatabase, createCompanyDatabase, freePort, serverDir, startServer, stopServer, killServer, onServerCrash } from "./server";
 import { addCompany, companies, current, dbName, dbOf, describe, dropIfNotSetUp, folderOf, noteStanding, registry, rename as renameCompany, setAskAtStart, setCurrent, twin } from "./companies";
-import { backupNow, defaultBackupDir, restoreFrom } from "./backup";
+import { backupNow, clearRestoreDir, defaultBackupDir, isLocked, restoreDir, restoreFrom, unlockBackup } from "./backup";
 import { showStrip } from "./backup-strip";
 import type { Company } from "./companies-core";
 import { listen, type Live } from "./realtime";
@@ -172,7 +172,7 @@ async function reportBackup(file: string, kind: "daily" | "manual" | "quit" | "r
 }
 const isOfflinePage = (url: string) => url.split("?")[0] === pathToFileURL(STATIC("offline.html")).href;
 const pcLabel = (h: { name: string; address: string; port: number }) => (h.name ? `${h.name} (${h.address})` : h.address) + (h.port !== 3017 ? `:${h.port}` : "");
-const isStaticPage = (url: string) => ["offline.html", "welcome.html", "starting.html", "activate.html", "print-agent.html", "update.html", "companies.html"].some((f) => url.split("?")[0] === pathToFileURL(STATIC(f)).href);
+const isStaticPage = (url: string) => ["offline.html", "welcome.html", "starting.html", "activate.html", "print-agent.html", "update.html", "companies.html", "unlock.html"].some((f) => url.split("?")[0] === pathToFileURL(STATIC(f)).href);
 // development only: run the local app without activating (never in an installed build)
 const noLicence = () => !app.isPackaged && process.env.DESKTOP_NO_LICENCE === "1";
 const isAppUrl = (url: string) => {
@@ -415,6 +415,22 @@ function ipc() {
     if (!onBackupPage(e.sender.getURL())) return false;
     void restoreFlow();
     return true;
+  });
+  // a copy the app server fetched from Google Drive or another place: only from this company's own restore folder
+  ipcMain.handle("desktop:backup-restore-file", async (e, file: unknown) => {
+    if (!onBackupPage(e.sender.getURL()) || typeof file !== "string") return false;
+    if (path.dirname(path.resolve(file)) !== path.resolve(restoreDir()) || !existsSync(file) || restoring) return false;
+    void restoreFlow(file);
+    return true;
+  });
+  // the "This backup is locked" window only
+  ipcMain.handle("desktop:unlock", async (e, op: { op: "info" } | { op: "open"; passphrase: string } | { op: "cancel" }) => {
+    const u = unlocking;
+    if (!u || e.sender !== u.win.webContents || !op || typeof op !== "object") return { ok: false };
+    if (op.op === "info") return { ok: true, name: path.basename(u.file) };
+    if (op.op === "cancel") { u.done(null); return { ok: true }; }
+    if (op.op !== "open" || typeof op.passphrase !== "string" || !op.passphrase.trim() || op.passphrase.length > 200) return { ok: false, error: "Type the passphrase" };
+    try { u.done(await unlockBackup(u.file, op.passphrase.trim())); return { ok: true }; } catch (err) { return { ok: false, error: err instanceof Error ? err.message : String(err) }; }
   });
   ipcMain.handle("desktop:backup-folder", async (e, op: unknown) => {
     if (!onBackupPage(e.sender.getURL())) return null;
@@ -1198,26 +1214,52 @@ async function restartLocal() {
 }
 
 /** Replace this PC's data with a backup: a fresh backup of the current data is taken first, so it can be undone. */
-async function restoreFlow() {
-  const pick = await dialog.showOpenDialog({ title: "Choose a backup", defaultPath: config.backupDir ?? defaultBackupDir(), filters: [{ name: "Billing backup", extensions: ["gz"] }], properties: ["openFile"] });
-  const file = pick.filePaths[0];
-  if (pick.canceled || !file) return;
-  const ok = await dialog.showMessageBox({ type: "warning", buttons: ["Restore", "Cancel"], cancelId: 1, defaultId: 1, message: `Replace all data on this PC with ${path.basename(file)}?`, detail: "Everything entered after that backup is replaced. A backup of the current data is saved first." });
-  if (ok.response !== 0) return;
+// the "This backup is locked" window (static/unlock.html): it asks the passphrase until the file opens or it is closed
+let unlocking: { win: BrowserWindow; file: string; done: (opened: string | null) => void } | null = null;
+function askPassphrase(file: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    const win = new BrowserWindow({ width: 480, height: 330, parent: main ?? undefined, modal: true, resizable: false, title: "This backup is locked", autoHideMenuBar: true, webPreferences: webPreferences() });
+    let opened: string | null = null;
+    unlocking = { win, file, done: (f) => { opened = f; win.close(); } };
+    win.on("closed", () => { unlocking = null; resolve(opened); });
+    void win.loadFile(STATIC("unlock.html"));
+  });
+}
+
+let restoring = false;
+/**
+ * Replace this PC's data with a backup: `given` = a copy the app server fetched from a place (docs/38 §14), else the file
+ * dialog. A locked one asks its passphrase first. The current data is always backed up before.
+ */
+async function restoreFlow(given?: string) {
+  if (restoring) return;
+  restoring = true;
+  let stopped = false;
   try {
+    let file = given;
+    if (!file) {
+      const pick = await dialog.showOpenDialog({ title: "Choose a backup", defaultPath: config.backupDir ?? defaultBackupDir(), filters: [{ name: "Billing backup", extensions: ["gz", "locked"] }], properties: ["openFile"] });
+      file = pick.filePaths[0];
+      if (pick.canceled || !file) return;
+    }
+    const plain = isLocked(file) ? await askPassphrase(file) : file;
+    if (!plain) return;
+    const ok = await dialog.showMessageBox({ type: "warning", buttons: ["Restore", "Cancel"], cancelId: 1, defaultId: 1, message: `Replace all data on this PC with ${path.basename(file)}?`, detail: "Everything entered after that backup is replaced. A backup of the current data is saved first." });
+    if (ok.response !== 0) return;
     const safety = await backupNow(config.backupDir ?? defaultBackupDir(), databaseUrl, file);
     config.lastBackupAt = Date.now(); saveConfig(config);
     await reportBackup(safety, "restore");
     stopTimers(); // no scheduled backup or job may run while the tables are being replaced
+    stopped = true;
     await stopServer();
     void main?.loadFile(STATIC("starting.html"), { query: { step: "Restoring the backup…" } });
-    await restoreFrom(file, databaseUrl);
+    await restoreFrom(plain, databaseUrl);
     await restartLocal();
-    void dialog.showMessageBox({ type: "info", message: "Backup restored", detail: `The data before restoring was saved as ${path.basename(safety)}.` });
+    void dialog.showMessageBox({ type: "info", message: "Backup restored", detail: `Sign in as you did when the backup was made. The data before restoring was saved as ${path.basename(safety)}.` });
   } catch (err) {
     dialog.showErrorBox("Restore failed", err instanceof Error ? err.message : String(err));
-    await restartLocal().catch(() => {});
-  }
+    if (stopped) await restartLocal().catch(() => {});
+  } finally { restoring = false; clearRestoreDir(); }
 }
 
 async function buildMenu() {

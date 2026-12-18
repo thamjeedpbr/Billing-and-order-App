@@ -7,7 +7,8 @@ import { requireSuperAdmin } from "@/lib/auth/session";
 import { getControlDb, schema as s } from "@/lib/db/client";
 import { withBusiness } from "@/lib/db/tenant";
 import { seal } from "@/lib/db/secret-box";
-import { PLATFORM_SETTINGS, PLATFORM_SETTING_KEYS, storedPlatformSettings } from "@/lib/platform-settings";
+import { gdriveClientForPcs, PLATFORM_SETTINGS, PLATFORM_SETTING_KEYS, storedPlatformSettings } from "@/lib/platform-settings";
+import { knowsClient } from "@/lib/desktop/gdrive";
 import { sendOtpOnWhatsapp } from "@/lib/store/otp-sender";
 import { logPlatform } from "@/lib/db/log";
 import { isMailProvider, MAIL_PROVIDERS, sendMail } from "@/lib/mail/send";
@@ -58,6 +59,7 @@ export const savePlatformSettings = superAction({
       if ((d.key === "mail.from_email" || d.key === "mail.reply_to") && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) throw new AppError("An email address, like no-reply@quikpair.com", `values.${k}`);
       if (d.key === "whatsapp_otp.phone_number_id" && !/^\d{6,30}$/.test(v)) throw new AppError("The phone number ID is the long number Meta shows (digits only), not the phone number", `values.${k}`);
       if (d.key === "whatsapp_otp.language" && !/^[a-z]{2,3}(_[A-Z]{2})?$/.test(v)) throw new AppError("A language code like en or en_US", `values.${k}`);
+      if (d.key === "gdrive.client_id" && !/^[\w-]+\.apps\.googleusercontent\.com$/.test(v)) throw new AppError("The client ID ends in .apps.googleusercontent.com — copy it from Google Cloud", `values.${k}`);
       set.push({ key: k, value: d.secret ? `${await seal(v)}|${tailOf(v) ?? ""}` : v, isSecret: d.secret });
     }
     await withBusiness(null, async () => {
@@ -73,6 +75,7 @@ export const savePlatformSettings = superAction({
       });
     });
     revalidatePath("/admin/integrations");
+    revalidatePath("/admin/google-drive");
     return { saved: set.length, cleared: clear.length };
   },
 });
@@ -100,5 +103,18 @@ export const sendTestEmail = superAction({
     if (r.ok) return { sent: true, messageId: r.messageId };
     if (r.reason === "not_configured") throw new AppError("Fill in the API key and from email first, and save.");
     throw new AppError(`The mail service said: ${(r.error ?? r.reason).slice(0, 240)}`);
+  },
+});
+
+/** Super admin › Google Drive backups: does Google know the saved client? Nothing is signed in and nothing is sent to shops. */
+export const checkGdriveClient = superAction({
+  schema: z.object({}),
+  run: async () => {
+    const c = await gdriveClientForPcs();
+    if (!c) throw new AppError("Fill in the client ID and the client secret first, and save.");
+    const r = await knowsClient(c).catch(() => null);
+    if (r === null) throw new AppError("Google can't be reached right now — try again in a minute.");
+    if (!r.ok) throw new AppError(r.error);
+    return { ok: true };
   },
 });

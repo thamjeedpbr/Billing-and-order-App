@@ -1,4 +1,6 @@
 import "server-only";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 
 /**
  * docs/38 §5c — Google Drive for a shop PC's backups. OAuth for installed apps: the system browser signs in at Google,
@@ -6,8 +8,10 @@ import "server-only";
  * `drive.file` only: the app sees just the files and folders it made, nothing else in the shop's Drive. Uploads are
  * resumable: a chunk that fails is asked about and continued from where Google has it.
  *
- * The OAuth client is an installed-app client shipped in the desktop build (app.json `googleDrive`, or
- * DESKTOP_GDRIVE_CLIENT_ID / _SECRET while developing) and handed to the app server as GDRIVE_CLIENT_ID / _SECRET.
+ * The OAuth client is an installed-app client set in Super admin › Google Drive backups. A PC gets it with its company
+ * check and keeps it in its data folder (gdrive-client.json, desktop/src/licence.ts), read on every use so it works
+ * without a restart. Else the one shipped in the build (app.json `googleDrive`, or DESKTOP_GDRIVE_CLIENT_ID / _SECRET
+ * while developing), handed to the app server as GDRIVE_CLIENT_ID / _SECRET.
  * Its "secret" is not a secret by design (Google: installed apps can't keep one).
  */
 
@@ -26,6 +30,13 @@ export const CHUNK = 8 * 1024 * 1024;
 const PIECE_TRIES = 4;
 
 export function gdriveClient(): { id: string; secret: string } | null {
+  const dir = process.env.DESKTOP_DATA_DIR;
+  if (dir) {
+    try {
+      const c = JSON.parse(readFileSync(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ dir, "gdrive-client.json"), "utf8")) as { id?: unknown; secret?: unknown };
+      if (typeof c.id === "string" && c.id && typeof c.secret === "string") return { id: c.id, secret: c.secret };
+    } catch { /* none from Quikpair yet */ }
+  }
   const id = process.env.GDRIVE_CLIENT_ID?.trim();
   return id ? { id, secret: process.env.GDRIVE_CLIENT_SECRET?.trim() ?? "" } : null;
 }
@@ -64,9 +75,24 @@ async function tokenCall(body: Record<string, string>) {
   const r = await fetch(TOKEN, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(body).toString(), signal: AbortSignal.timeout(TIMEOUT) });
   const j = (await r.json().catch(() => ({}))) as { access_token?: string; refresh_token?: string; error?: string; error_description?: string; scope?: string };
   if (r.ok && j.access_token) return j;
-  if (j.error === "invalid_grant") throw new DriveError("Google access was removed or has expired — sign in to Google Drive again", "revoked", r.status);
+  // unauthorized_client: the sign-in was made with an earlier Google client of ours
+  if (j.error === "invalid_grant" || j.error === "unauthorized_client") throw new DriveError("Google access was removed or has expired — sign in to Google Drive again", "revoked", r.status);
   if (r.status >= 500 || r.status === 429) throw new DriveError("Google is busy — it tries again shortly", "busy", r.status);
   throw new DriveError(`Google refused the sign-in: ${j.error_description ?? j.error ?? r.status}`, "denied", r.status);
+}
+
+/**
+ * Is this client known to Google, with this secret? Asked with a made-up code: Google checks the client first
+ * (invalid_client), and only then the code (invalid_grant = the client is right).
+ */
+export async function knowsClient(c: { id: string; secret: string }): Promise<{ ok: true } | { ok: false; error: string }> {
+  const body = new URLSearchParams({ client_id: c.id, client_secret: c.secret, code: "quikpair-check", code_verifier: "q".repeat(43), redirect_uri: "http://127.0.0.1:3017/api/hub/gdrive", grant_type: "authorization_code" });
+  const r = await fetch(TOKEN, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: body.toString(), signal: AbortSignal.timeout(TIMEOUT) });
+  const j = (await r.json().catch(() => ({}))) as { error?: string; error_description?: string };
+  if (j.error === "invalid_grant") return { ok: true };
+  if (j.error === "invalid_client") return { ok: false, error: "Google doesn't know this client ID and secret together — copy both again from Google Cloud › Clients." };
+  if (j.error === "redirect_uri_mismatch") return { ok: false, error: "This client is of the wrong type. Make a new one with the type Desktop app." };
+  return { ok: false, error: `Google said: ${j.error_description ?? j.error ?? r.status}` };
 }
 
 /** The code Google sent back → a refresh token (kept, sealed) and an access token (an hour). */
@@ -152,6 +178,26 @@ export class Drive {
     const q = `name='${name.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}' and '${folderId}' in parents and trashed=false`;
     const r = await this.call(`${API}/files?${new URLSearchParams({ q, fields: "files(id)", spaces: "drive", pageSize: "20" })}`);
     return (((await r.json()) as { files?: Array<{ id: string }> }).files ?? []).map((f) => f.id);
+  }
+
+  /** Every shop's backups in this Drive that the app saved (restoring on a new PC, docs/38 §14), newest first. */
+  async backups() {
+    const list = async (q: string, fields: string) => {
+      const out: Array<{ id: string; name: string; size?: string; parents?: string[] }> = [];
+      let pageToken: string | undefined;
+      do {
+        const r = await this.call(`${API}/files?${new URLSearchParams({ q, fields: `nextPageToken,files(${fields})`, spaces: "drive", pageSize: "200", ...(pageToken ? { pageToken } : {}) })}`);
+        const j = (await r.json()) as { nextPageToken?: string; files?: typeof out };
+        out.push(...(j.files ?? [])); pageToken = j.nextPageToken;
+      } while (pageToken && out.length < 5000);
+      return out;
+    };
+    const shops = await list(`mimeType='${FOLDER}' and trashed=false and appProperties has { key='qp' and value='business' }`, "id,name");
+    const files = await list("trashed=false and appProperties has { key='qp' and value='backup' }", "id,name,size,parents");
+    return shops.map((f) => ({
+      id: f.id, name: f.name,
+      files: files.filter((x) => x.parents?.includes(f.id) && /^billing-.*\.backup\.gz/.test(x.name)).sort((a, b) => b.name.localeCompare(a.name)).map((x) => ({ id: x.id, name: x.name, bytes: Number(x.size ?? 0) })),
+    })).filter((f) => f.files.length);
   }
 
   async download(id: string) {

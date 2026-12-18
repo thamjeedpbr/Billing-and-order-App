@@ -104,6 +104,19 @@ run("company check — the website", () => {
 
       // a licence id the PC doesn't hold (or none): a fresh one
       expect((await lic.checkLicence(a.token, { appVersion: null, lid: null })).licence).toBeTruthy();
+      // backups to Google Drive (docs/38 §14): our client comes with the check; half filled in or cleared = none
+      const ask = async () => (await lic.checkLicence(a.token, { appVersion: null, lid: null })).gdrive;
+      const was = { id: process.env.GDRIVE_CLIENT_ID, secret: process.env.GDRIVE_CLIENT_SECRET };
+      try {
+        delete process.env.GDRIVE_CLIENT_ID; delete process.env.GDRIVE_CLIENT_SECRET;
+        expect(await ask()).toBeNull();
+        process.env.GDRIVE_CLIENT_ID = "t.apps.googleusercontent.com";
+        expect(await ask()).toBeNull();
+        process.env.GDRIVE_CLIENT_SECRET = "s";
+        expect(await ask()).toEqual({ id: "t.apps.googleusercontent.com", secret: "s" });
+      } finally {
+        for (const [k, v] of [["GDRIVE_CLIENT_ID", was.id], ["GDRIVE_CLIENT_SECRET", was.secret]] as const) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+      }
       expect((await lic.checkLicence(a.token, { appVersion: null, lid: 999999 })).licence).toBeTruthy();
 
       // Super admin changes the plan: the next check brings it

@@ -1,4 +1,5 @@
 import "server-only";
+import { gdriveClientForPcs } from "@/lib/platform-settings";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { createClient } from "@supabase/supabase-js";
 import { getControlDb, getDb } from "@/lib/db/client";
@@ -243,7 +244,9 @@ export async function checkLicence(token: string, info: { appVersion: string | n
   const { sub, plan } = await standing(d.businessId);
   const [c] = await db.select({ n: sql<number>`count(*)::int` }).from(s.devices).where(and(eq(s.devices.businessId, d.businessId), isNull(s.devices.revokedAt)));
   const allowed = Math.min(sub.devicesAllowed, plan.maxDevices ?? Infinity);
-  return { licence, db: direct, counter: hub?.node ? { node: hub.node, name: hub.name } : null, pcs: { used: c?.n ?? 0, allowed: Number.isFinite(allowed) ? allowed : null } };
+  // backups to Google Drive (docs/38 §14): our Google client, so a change in Super admin needs no new desktop release
+  const gdrive = d.revokedAt ? undefined : await gdriveClientForPcs();
+  return { licence, gdrive, db: direct, counter: hub?.node ? { node: hub.node, name: hub.name } : null, pcs: { used: c?.n ?? 0, allowed: Number.isFinite(allowed) ? allowed : null } };
 }
 
 /**
