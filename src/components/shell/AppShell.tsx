@@ -18,7 +18,7 @@ import { Dock } from "./Dock";
 import { QuickWindows } from "./QuickWindows";
 import { KeySheet } from "./KeySheet";
 import { BluetoothPrinting } from "@/components/print/BluetoothPrinting";
-import { AiButton, AiPanel } from "./AiAssistant";
+import { AiButton } from "./AiAssistant";
 import { UnreadBadge } from "@/components/whatsapp/UnreadBadge";
 
 type Quick = (typeof QUICK_NEW)[number];
@@ -145,7 +145,6 @@ export function AppShell({ phoneBill = false, nav, quickNew, business, location,
           )}
           {children}
         </main>
-        {ai && <AiPanel off={bare} />}
       </div>
       {!bare && <BottomTabs phoneBill={phoneBill} nav={nav} current={current} home={home?.href ?? "/dashboard"} menuOpen={sidebar} onMenu={toggleSidebar} onNew={quickNew.length ? () => { setSidebar(false); setPhoneNew(true); } : undefined} />}
       <PhoneTables />
