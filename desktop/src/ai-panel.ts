@@ -1,7 +1,8 @@
-import { app, BrowserWindow, WebContentsView, clipboard, session, shell, systemPreferences, type Session } from "electron";
+import { app, BrowserWindow, WebContentsView, clipboard, screen, session, shell, systemPreferences, type Session } from "electron";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { chatLink, googleBlockedPage, inside, isGoogleRejected, isHttps, isOAuthStart, loadFailedPage, safeUrl } from "./ai-hosts";
+import { appWindowArgs, canAppWindow, chatLink, googleBlockedPage, inside, isGoogleRejected, isHttps, isOAuthStart, loadFailedPage, safeUrl } from "./ai-hosts";
 
 /**
  * The AI panel (docs/26 › AI button): the real ChatGPT / Claude / … website beside the app's page. ChatGPT, Claude and
@@ -167,13 +168,35 @@ export async function pasteLink(win: BrowserWindow, op: { key: string; url: stri
   return { ok: true };
 }
 
-export function aiPanel(win: BrowserWindow, op: AiOp): boolean | Promise<PasteResult> {
+/**
+ * "Open in browser": the chat as a bare window (no tabs) on the right half of the screen in the user's own default
+ * browser when it is Chrome, Edge, Brave… — like the website's AI button does — so they stay signed in there. Any other
+ * default browser (Firefox, Safari) just opens the page.
+ */
+async function openInBrowser(url: string, win: BrowserWindow): Promise<boolean> {
+  try {
+    const info = await app.getApplicationInfoForProtocol("https://");
+    if (info.path && canAppWindow(info.name || info.path)) {
+      const args = appWindowArgs(url, screen.getDisplayMatching(win.getBounds()).workArea);
+      const child = process.platform === "darwin"
+        ? spawn("open", ["-na", info.path, "--args", ...args], { stdio: "ignore", detached: true })
+        : spawn(info.path, args, { stdio: "ignore", detached: true, windowsHide: true });
+      child.on("error", (e) => { plog("browser window failed", e.message); void shell.openExternal(url); });
+      child.unref();
+      plog("opened in", info.name || info.path, safeUrl(url));
+      return true;
+    }
+  } catch (e) { plog("default browser unknown", (e as Error).message); }
+  void shell.openExternal(url);
+  return true;
+}
+
+export function aiPanel(win: BrowserWindow, op: AiOp): boolean | Promise<PasteResult | boolean> {
   if (op.op === "hide") { hideAll(); return true; }
   if (op.op === "paste") return pasteLink(win, op);
   if (op.op === "external") {
     if (!Object.values(START).includes(op.url)) return false;
-    void shell.openExternal(op.url);
-    return true;
+    return openInBrowser(op.url, win);
   }
   if (!isChatStart(op.key, op.url)) return false;
   if (op.bounds) bounds = op.bounds;

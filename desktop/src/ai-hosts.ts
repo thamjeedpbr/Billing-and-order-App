@@ -105,3 +105,11 @@ export function loadFailedPage(key: string, back: string, reason: string): strin
   <a class="btn" href="${esc(back)}">Reload</a></body></html>`;
   return "data:text/html;charset=utf-8," + encodeURIComponent(html);
 }
+
+/** Browsers that can open a page as a bare app-style window (no tabs, no bookmarks): `--app=<url>`. */
+export const canAppWindow = (name: string) => /chrome|chromium|edge|brave|vivaldi|opera/i.test(name);
+/** The command-line flags that open `url` as a bare window on the right half of `area` (the screen's usable part). */
+export function appWindowArgs(url: string, area: { x: number; y: number; width: number; height: number }): string[] {
+  const w = Math.max(420, Math.round(area.width / 2));
+  return [`--app=${url}`, `--window-size=${w},${Math.round(area.height)}`, `--window-position=${Math.round(area.x + area.width - w)},${Math.round(area.y)}`];
+}
