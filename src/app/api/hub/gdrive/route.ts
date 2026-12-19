@@ -23,7 +23,8 @@ export async function GET(req: Request) {
   const u = new URL(req.url);
   const { finishGdriveSignIn, pcBusinessId } = await import("@/lib/services/pc-backup");
   const bid = await pcBusinessId();
-  if (!bid) return page(false, "This PC has no shop set up yet.");
-  const r = await finishGdriveSignIn(bid, { state: u.searchParams.get("state"), code: u.searchParams.get("code"), error: u.searchParams.get("error") });
+  const q = { state: u.searchParams.get("state"), code: u.searchParams.get("code"), error: u.searchParams.get("error") };
+  // no shop on this PC yet: the first screen's Restore a backup (docs/38 §14)
+  const r = bid ? await finishGdriveSignIn(bid, q) : await (await import("@/lib/services/pc-restore")).finishRestoreSignIn(q);
   return page(r.ok, r.message);
 }

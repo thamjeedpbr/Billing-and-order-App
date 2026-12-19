@@ -45,6 +45,8 @@ type DesktopBridge = {
     now: () => Promise<{ ok: boolean; file?: string; error?: string }>;
     /** Restore from a file (the app asks which, and saves the current data first). */
     restore: () => Promise<boolean>;
+    /** Restore a copy the app server fetched from a place (docs/38 §14); false = refused. Newer apps only. */
+    restoreFile?: (file: string) => Promise<boolean>;
     /** get: this PC's backup folder · open: show it · change: choose another · pick: choose a folder to copy backups to. */
     folder: (op: "get" | "open" | "change" | "pick") => Promise<string | null>;
   };

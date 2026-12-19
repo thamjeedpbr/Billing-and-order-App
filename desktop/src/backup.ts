@@ -1,5 +1,5 @@
 import { app } from "electron";
-import { mkdirSync, readdirSync, rmSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readdirSync, readSync, rmSync } from "node:fs";
 import path from "node:path";
 import { dataDir } from "./companies";
 import { runBoot } from "./server";
@@ -30,3 +30,20 @@ export async function backupNow(dir: string, databaseUrl: string, keep?: string,
 }
 
 export const restoreFrom = (file: string, databaseUrl: string) => runBoot(databaseUrl, ["restore", file]);
+
+/** Where a copy fetched to be restored waits, and where a locked one is opened (docs/38 §14); emptied afterwards. */
+export const restoreDir = () => path.join(dataDir(), "restore");
+export const clearRestoreDir = () => { try { rmSync(restoreDir(), { recursive: true, force: true }); } catch (e) { console.error("restore folder not emptied", e); } };
+
+/** Locked with a passphrase (src/lib/files/backup-format.ts)? */
+export function isLocked(file: string): boolean {
+  const fd = openSync(file, "r");
+  try { const b = Buffer.alloc(6); return readSync(fd, b, 0, 6, 0) === 6 && b.toString("latin1") === "QPBK1\n"; } finally { closeSync(fd); }
+}
+/** Open a locked backup into the restore folder. Throws "Wrong passphrase…". The passphrase is never on a command line. */
+export async function unlockBackup(file: string, passphrase: string): Promise<string> {
+  mkdirSync(restoreDir(), { recursive: true, mode: 0o700 });
+  const to = path.join(restoreDir(), "unlocked.backup.gz");
+  await runBoot("", ["unlock", file, to], { BACKUP_PASSPHRASE: passphrase });
+  return to;
+}

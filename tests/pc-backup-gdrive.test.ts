@@ -1,10 +1,11 @@
 import "../src/lib/env/load";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import postgres from "postgres";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { authUrl, CHUNK, Drive, pkce, rangeEnd } from "../src/lib/desktop/gdrive";
+import { gunzipSync, gzipSync } from "node:zlib";
+import { authUrl, CHUNK, Drive, gdriveClient, knowsClient, pkce, rangeEnd } from "../src/lib/desktop/gdrive";
 
 /**
  * docs/38 §5c (DB2) — Google Drive for a shop PC's backups, against a fake Google behind `fetch`: sign in (PKCE, the
@@ -17,7 +18,7 @@ vi.mock("next/cache", async (orig) => ({ ...(await orig<object>()), revalidatePa
 // ───────────── a fake Google ─────────────
 type GFile = { id: string; name: string; parents: string[]; folder: boolean; tag?: string; trashed: boolean; data: Uint8Array };
 const g = {
-  files: new Map<string, GFile>(), sessions: new Map<string, { name: string; parents: string[]; total: number; got: Uint8Array[]; bytes: number }>(),
+  files: new Map<string, GFile>(), sessions: new Map<string, { tag?: string; name: string; parents: string[]; total: number; got: Uint8Array[]; bytes: number }>(),
   challenge: "", codes: new Set(["good-code"]), refresh: new Set<string>(), revoked: new Set<string>(),
   mode: { full: false, busy: false, dropPieces: 0, offline: false }, n: 0, puts: 0,
 };
@@ -32,6 +33,7 @@ async function fakeGoogle(input: RequestInfo | URL, init?: RequestInit): Promise
   if (g.mode.offline) throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ENOTFOUND" } });
   if (u.host === "oauth2.googleapis.com" && u.pathname === "/token") {
     const p = new URLSearchParams(await req.text());
+    if (p.get("client_id") === "unknown.apps.googleusercontent.com") return json({ error: "invalid_client", error_description: "Unauthorized" }, 401);
     if (p.get("grant_type") === "authorization_code") {
       if (!g.codes.has(p.get("code")!) || (await s256(p.get("code_verifier")!)) !== g.challenge || !p.get("redirect_uri")?.startsWith("http://127.0.0.1:")) return json({ error: "invalid_grant" }, 400);
       g.codes.delete(p.get("code")!);
@@ -54,8 +56,8 @@ async function fakeGoogle(input: RequestInfo | URL, init?: RequestInit): Promise
       const tag = /value='([^']+)'/.exec(q)?.[1];
       const parent = /'([^']+)' in parents/.exec(q)?.[1];
       const name = q.includes("appProperties") ? undefined : qName(q);
-      const hits = [...g.files.values()].filter((f) => !f.trashed && (!tag || f.tag === tag) && (!parent || f.parents.includes(parent)) && (!name || f.name === name) && (q.includes("folder") ? f.folder : true));
-      return json({ files: hits.map((f) => ({ id: f.id, name: f.name })) });
+      const hits = [...g.files.values()].filter((f) => !f.trashed && (!tag || f.tag === tag) && (!parent || f.parents.includes(parent)) && (!name || f.name === name) && (q.includes("google-apps.folder") ? f.folder : true));
+      return json({ files: hits.map((f) => ({ id: f.id, name: f.name, parents: f.parents, size: String(f.data.length) })) });
     }
     if (u.pathname === "/drive/v3/files" && req.method === "POST") {
       const b = (await req.json()) as { name: string; parents?: string[]; appProperties?: { qp?: string } };
@@ -72,8 +74,8 @@ async function fakeGoogle(input: RequestInfo | URL, init?: RequestInit): Promise
     }
     if (u.pathname === "/upload/drive/v3/files" && u.searchParams.get("uploadType") === "resumable") {
       if (g.mode.full) return gErr(403, "storageQuotaExceeded");
-      const b = (await req.json()) as { name: string; parents: string[] };
-      const sid = `s${++g.n}`; g.sessions.set(sid, { name: b.name, parents: b.parents, total: Number(req.headers.get("x-upload-content-length")), got: [], bytes: 0 });
+      const b = (await req.json()) as { name: string; parents: string[]; appProperties?: { qp?: string } };
+      const sid = `s${++g.n}`; g.sessions.set(sid, { tag: b.appProperties?.qp, name: b.name, parents: b.parents, total: Number(req.headers.get("x-upload-content-length")), got: [], bytes: 0 });
       return json({}, 200, { location: `https://upload.fake/${sid}` });
     }
   }
@@ -90,7 +92,7 @@ async function fakeGoogle(input: RequestInfo | URL, init?: RequestInit): Promise
     sess.got.push(body); sess.bytes += body.length;
     if (sess.bytes < sess.total) return new Response(null, { status: 308, headers: has() });
     const data = new Uint8Array(sess.total); let o = 0; for (const c of sess.got) { data.set(c, o); o += c.length; }
-    const id = `f${++g.n}`; g.files.set(id, { id, name: sess.name, parents: sess.parents, folder: false, trashed: false, data });
+    const id = `f${++g.n}`; g.files.set(id, { id, name: sess.name, parents: sess.parents, tag: sess.tag, folder: false, trashed: false, data });
     return json({ id });
   }
   return new Response("unexpected " + req.url, { status: 599 });
@@ -108,6 +110,24 @@ describe("Google Drive pieces", () => {
     expect(u.searchParams.get("access_type")).toBe("offline");
     expect(rangeEnd("bytes=0-1048575")).toBe(1048576);
     expect(rangeEnd(null)).toBe(0);
+  });
+
+  it("takes the client Quikpair sent to this PC, on the next use; and checks one with Google", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "gd-"));
+    const was = { dir: process.env.DESKTOP_DATA_DIR, id: process.env.GDRIVE_CLIENT_ID };
+    try {
+      process.env.DESKTOP_DATA_DIR = dir; delete process.env.GDRIVE_CLIENT_ID;
+      expect(gdriveClient()).toBeNull();
+      writeFileSync(path.join(dir, "gdrive-client.json"), JSON.stringify({ id: "new.apps.googleusercontent.com", secret: "x" }));
+      expect(gdriveClient()).toEqual({ id: "new.apps.googleusercontent.com", secret: "x" });
+      vi.stubGlobal("fetch", fakeGoogle);
+      expect(await knowsClient({ id: "new.apps.googleusercontent.com", secret: "x" })).toEqual({ ok: true });
+      expect(await knowsClient({ id: "unknown.apps.googleusercontent.com", secret: "x" })).toMatchObject({ ok: false });
+    } finally {
+      if (was.dir) process.env.DESKTOP_DATA_DIR = was.dir; else delete process.env.DESKTOP_DATA_DIR;
+      if (was.id) process.env.GDRIVE_CLIENT_ID = was.id;
+      vi.unstubAllGlobals(); rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("uploads a big file in pieces and continues after a dropped piece", async () => {
@@ -163,7 +183,7 @@ run("a shop PC's backups to Google Drive", () => {
     const [b] = await db.insert(s.businesses).values({ name: "Al Noor Grocery", timeZone: "Asia/Riyadh" }).returning();
     const bid = b!.id;
     let n = 0;
-    const makeFile = (day: number) => { n++; const f = path.join(pcDir, `billing-2026-12-${String(day).padStart(2, "0")}-20-00.backup.gz`); writeFileSync(f, `backup ${n}`); return f; };
+    const makeFile = (day: number) => { n++; const f = path.join(pcDir, `billing-2026-12-${String(day).padStart(2, "0")}-20-00.backup.gz`); writeFileSync(f, gzipSync(`backup ${n}`)); return f; };
     const keep = { keepDays: 7, keepMonthly: 0 };
     const place = async () => (await db.select().from(s.pcBackupPlaces).where(eq(s.pcBackupPlaces.businessId, bid)))[0]!;
 
@@ -243,7 +263,7 @@ run("a shop PC's backups to Google Drive", () => {
     [c] = await db.select().from(s.pcBackupCopies).where(eq(s.pcBackupCopies.fileId, f6.id));
     expect(c).toMatchObject({ status: "failed", error: expect.stringMatching(/sign in to Google Drive again/) });
 
-    // ── sign in again (same account, same folder): the place stays, the old access is revoked, copies go again
+    // ── sign in again (same account, same folder): the place stays, copies go again
     g.codes.add("good-code");
     const again = new URL(await pb.startGdriveSignIn(bid, { slot: 1, origin: "http://localhost:3017" }));
     g.challenge = again.searchParams.get("code_challenge")!;
@@ -255,6 +275,55 @@ run("a shop PC's backups to Google Drive", () => {
     expect((await pb.runUploads(bid)).ok).toBe(1);
     expect(driveNames()).toContain("billing-2026-12-06-20-00.backup.gz");
 
+    // ── signing in again while the old access still works, then closing without saving or saving: nothing is revoked —
+    //    Google would end the account's other sign-ins too, and the place would stop copying
+    const revokedBefore = g.revoked.size;
+    for (const save of [false, true]) {
+      g.codes.add("good-code");
+      const u2 = new URL(await pb.startGdriveSignIn(bid, { slot: 1, origin: "http://127.0.0.1:3017" }));
+      g.challenge = u2.searchParams.get("code_challenge")!;
+      expect((await pb.finishGdriveSignIn(bid, { state: u2.searchParams.get("state"), code: "good-code", error: null })).ok).toBe(true);
+      if (save) await pb.savePlace(bid, { slot: 1, kind: "gdrive", keepDays: 30, keepMonthly: 12 }, 1); else await pb.cancelGdriveSignIn(bid);
+    }
+    expect(g.revoked.size).toBe(revokedBefore);
+
+    // ── restore: a copy comes back from Drive into the restore folder; a locked one stays locked until the shell opens it
+    process.env.DESKTOP_DATA_DIR = work;
+    const [okCopy] = await db.select().from(s.pcBackupCopies).where(eq(s.pcBackupCopies.fileId, f6.id));
+    const back = await pb.fetchCopy(bid, okCopy!.id);
+    expect(path.dirname(back)).toBe(path.join(work, "restore"));
+    expect(gunzipSync(readFileSync(back)).toString()).toBe("backup 6");
+    await expect(pb.fetchCopy(bid + 1, okCopy!.id)).rejects.toThrow(/isn't there/);
+    const pass = await pb.setPassphrase(bid, { on: true }, 1);
+    const f7 = await pb.recordBackupFile(bid, { path: makeFile(7), kind: "daily" });
+    await pb.runUploads(bid);
+    const [lockedCopy] = await db.select().from(s.pcBackupCopies).where(eq(s.pcBackupCopies.fileId, f7.id));
+    const locked = await pb.fetchCopy(bid, lockedCopy!.id);
+    expect(locked).toMatch(/\.locked$/);
+    const { unlock } = await import("../scripts/desktop-boot");
+    await expect(unlock(locked, path.join(work, "open.gz"), "wrong passphrase")).rejects.toThrow(/Wrong passphrase/);
+    await unlock(locked, path.join(work, "open.gz"), pass!);
+    expect(gunzipSync(readFileSync(path.join(work, "open.gz"))).toString()).toBe("backup 7");
+
+    // ── a new PC with no shop yet: sign in, see the shop's backups, fetch one
+    const pr = await import("../src/lib/services/pc-restore");
+    await expect(pr.restoreShops()).rejects.toThrow(/Sign in with Google first/);
+    await expect(pr.startRestoreSignIn("http://192.168.1.20:3017")).rejects.toThrow(/shop PC itself/);
+    g.codes.add("good-code");
+    const u3 = new URL(await pr.startRestoreSignIn("http://127.0.0.1:3017"));
+    g.challenge = u3.searchParams.get("code_challenge")!;
+    expect((await pr.finishRestoreSignIn({ state: "forged", code: "good-code", error: null })).ok).toBe(false);
+    expect((await pr.finishRestoreSignIn({ state: u3.searchParams.get("state"), code: "good-code", error: null })).ok).toBe(true);
+    expect((await pr.finishRestoreSignIn({ state: u3.searchParams.get("state"), code: "good-code", error: null })).ok).toBe(false); // used once
+    expect(pr.restoreSignInState()).toEqual({ state: "done", email: "owner@example.com" });
+    const shops = await pr.restoreShops();
+    expect(shops.map((x) => x.name)).toEqual(["Al Noor Grocery"]);
+    expect(shops[0]!.files[0]).toMatchObject({ name: "billing-2026-12-07-20-00.backup.gz.locked", locked: true, at: "2026-12-07T20:00:00.000Z" });
+    const six = shops[0]!.files.find((x) => x.name === "billing-2026-12-06-20-00.backup.gz")!;
+    expect(gunzipSync(readFileSync(await pr.fetchRestoreFile(six.id))).toString()).toBe("backup 6");
+    await expect(pr.fetchRestoreFile("someone-elses-file")).rejects.toThrow(/isn't in Google Drive/);
+    delete process.env.DESKTOP_DATA_DIR;
+
     // ── a sign-in the user cancelled at Google
     const c2 = new URL(await pb.startGdriveSignIn(bid, { slot: 1, origin: "http://127.0.0.1:3017" }));
     expect(await pb.finishGdriveSignIn(bid, { state: c2.searchParams.get("state"), code: null, error: "access_denied" })).toMatchObject({ ok: false, message: expect.stringMatching(/not allowed/) });
@@ -262,7 +331,8 @@ run("a shop PC's backups to Google Drive", () => {
     await pb.cancelGdriveSignIn(bid);
 
     // ── Disconnect: the place goes and its access is revoked at Google; the copies stay in Drive
-    const live = [...g.refresh].find((t) => !g.revoked.has(t))!;
+    const { open } = await import("../src/lib/db/secret-box");
+    const live = await open((await place()).secretSealed!);
     await pb.removePlace(bid, 1);
     expect(g.revoked.has(live)).toBe(true);
     expect(await place()).toBeUndefined();

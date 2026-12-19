@@ -8,7 +8,7 @@ import { Wordmark } from "@/components/brand/Logo";
 export const metadata = { title: "Privacy policy · Quikpair ERP", description: "How Quikpair ERP collects, uses and protects data" };
 
 const CONTACT = "adaminnovationsin@gmail.com";
-const UPDATED = "5 November 2026";
+const UPDATED = "17 December 2026";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -72,6 +72,18 @@ export default function PrivacyPage() {
             support it or to keep the service running, and such access is logged.</p>
           <p>We share data with others only when a business chooses to (for example by sending a bill or statement link on
             WhatsApp) or when the law requires it.</p>
+        </Section>
+
+        <Section title="Google Drive backups">
+          <p>A shop that uses the desktop app can choose to copy its backups to its own Google Drive. If it does, the app asks
+            Google for permission to see and change <b>only the files the app itself creates</b>; it can&apos;t see anything else in
+            that Drive.</p>
+          <p>The app uses this only to save, list, read back and delete its backup files, and to show the account&apos;s email address
+            and free space. The sign-in is kept encrypted on the shop&apos;s own PC and is not sent to us, and neither are the backup files.
+            The shop can end the access at any time by removing Google Drive in Settings › Backups, or in its Google account.</p>
+          <p>Our use of information received from Google APIs follows the{" "}
+            <a className="font-semibold text-brand underline" href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>,
+            including the Limited Use requirements.</p>
         </Section>
 
         <Section title="Security">

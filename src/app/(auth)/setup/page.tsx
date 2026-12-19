@@ -1,6 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { isDesktop } from "@/lib/runtime";
-import { Alert, Button, Field, Input, Select } from "@/components/ui";
+import { Alert, Button, Field, Input, LinkButton, Select } from "@/components/ui";
 import { activeCountries, countryByCode, countryLabel, DEFAULT_COUNTRY } from "@/lib/countries";
 import { taxWords } from "@/lib/tax-system";
 import { showPhone } from "@/lib/phone-core";
@@ -72,6 +72,16 @@ async function setUp(formData: FormData) {
   redirect("/");
 }
 
+/** A replaced PC: its data comes back from a backup instead of starting empty (docs/38 §14). */
+function RestoreLink() {
+  return (
+    <div className="mb-4 flex items-center gap-3 rounded-lg border border-line bg-zebra px-3 py-2.5 text-[13px]">
+      <span className="min-w-0 flex-1"><b className="block">Moving from another PC?</b><span className="text-ink-soft">Bring the shop back from a backup. Nothing to fill in below.</span></span>
+      <LinkButton href="/setup/restore" className="shrink-0">Restore a backup</LinkButton>
+    </div>
+  );
+}
+
 export default async function SetupPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   if (!isDesktop()) notFound();
   if (!(await (await import("@/lib/desktop/login")).desktopNeedsSetup())) redirect("/login");
@@ -99,6 +109,7 @@ export default async function SetupPage({ searchParams }: { searchParams: Promis
     return (
       <main className="flex min-h-screen items-center justify-center bg-app p-6">
         <form action={confirmAndStart} className="w-full max-w-[560px] rounded-lg border border-line bg-white p-6 shadow-[var(--shadow)]">
+          <RestoreLink />
           <h1 className="text-[22px] font-semibold tracking-tight">Confirm your company</h1>
           <p className="mb-4 text-[12.5px] text-ink-soft">These details are from your Quikpair account. If anything is wrong, ask us to correct it — this PC takes the correction by itself.</p>
           {error && <div className="mb-3"><Alert>{error}</Alert></div>}
@@ -125,6 +136,7 @@ export default async function SetupPage({ searchParams }: { searchParams: Promis
   return (
     <main className="flex min-h-screen items-center justify-center bg-app p-6">
       <form action={setUp} className="w-full max-w-[560px] rounded-lg border border-line bg-white p-6 shadow-[var(--shadow)]">
+        <RestoreLink />
         <h1 className="text-[22px] font-semibold tracking-tight">Set up this PC</h1>
         <p className="mb-5 text-[12.5px] text-ink-soft">Your business is kept on this computer, and works without internet. Other counters and tablets in the shop can use it over Wi-Fi.</p>
         {error && <div className="mb-3"><Alert>{error}</Alert></div>}

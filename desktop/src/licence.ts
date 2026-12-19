@@ -58,6 +58,22 @@ export async function machineHash(): Promise<string> {
   return createHash("sha256").update(`billing-and-orders:${id}`).digest("hex");
 }
 
+/**
+ * docs/38 §14: the Google client for backups to Google Drive, from Super admin. The app server reads it from the
+ * company's data folder on every use (src/lib/desktop/gdrive.ts). undefined = the website didn't say: keep what we have.
+ */
+function saveGdriveClient(folder: string, c: { id: string; secret: string } | null | undefined) {
+  if (c === undefined) return;
+  const f = path.join(folder, "gdrive-client.json");
+  try {
+    if (!c) { rmSync(f, { force: true }); return; }
+    const text = JSON.stringify({ id: c.id, secret: c.secret });
+    if (existsSync(f) && readFileSync(f, "utf8") === text) return;
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(f, text, { mode: 0o600 });
+  } catch (e) { console.error("gdrive client not saved", e); }
+}
+
 export function saveActivation(licence: string, token: string) {
   mkdirSync(dir(), { recursive: true });
   writeFileSync(licenceFile(), licence);
@@ -142,6 +158,7 @@ export type CheckResult = { online: boolean; error?: string; was: Licence | null
 export async function check(appUrl: string, publicKey: string): Promise<CheckResult> {
   const was = await currentLicence(publicKey);
   const token = readToken();
+  const folder = dir(); // this company's, also if another one is opened while the website answers
   if (!token) return { online: false, error: "This PC isn't activated", was, now: was, renewed: false };
   let res: Response;
   try {
@@ -152,10 +169,11 @@ export async function check(appUrl: string, publicKey: string): Promise<CheckRes
     const now = await currentLicence(publicKey);
     return { online: ok, was, now, renewed: ok };
   }
-  const r = (await res.json().catch(() => null)) as { ok: true; licence: string | null; db?: string | null; counter?: { node: string; name: string | null } | null; pcs?: { used: number; allowed: number | null } } | { ok: false; error: string } | null;
+  const r = (await res.json().catch(() => null)) as { ok: true; licence: string | null; gdrive?: { id: string; secret: string } | null; db?: string | null; counter?: { node: string; name: string | null } | null; pcs?: { used: number; allowed: number | null } } | { ok: false; error: string } | null;
   if (!r) return { online: false, was, now: was, renewed: false };
   if (!r.ok) return { online: true, error: r.error, was, now: was, renewed: false };
   if (r.licence) saveLicence(r.licence);
+  saveGdriveClient(folder, r.gdrive);
   // setup D: a changed database login reaches this PC here (an absent one is left as it is)
   if (r.db) { try { saveDirect(r.db); } catch { /* keeps the one it has */ } }
   return { online: true, was, now: await currentLicence(publicKey), renewed: !!r.licence, pcs: r.pcs, counter: r.counter };

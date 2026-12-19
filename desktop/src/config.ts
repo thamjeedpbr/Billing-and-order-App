@@ -52,7 +52,8 @@ function shippedUrl(): string {
 
 /**
  * The Google OAuth client (installed app) for backups to Google Drive (docs/38 §5c): app.json `googleDrive`, or
- * DESKTOP_GDRIVE_CLIENT_ID / _SECRET while developing. null = this build can't offer Google Drive.
+ * DESKTOP_GDRIVE_CLIENT_ID / _SECRET while developing. The one set in Super admin (gdrive-client.json, licence.ts) wins
+ * over this; with neither, Google Drive is greyed out.
  */
 export function gdriveClient(): { id: string; secret: string } | null {
   const g = shipped().googleDrive;

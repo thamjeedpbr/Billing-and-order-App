@@ -184,7 +184,7 @@ PC has a different key, so after a restore it couldn't sign with that device.
 |---|---|---|
 | **DB1** ✅ built 2026-12-08 (§12) | Settings › Backups on the PC: set times, This PC folder, **Supabase**, **S3** and **Folder** destinations, upload jobs with retry, passphrase, list with per-place status, dashboard tile + alert | Reuses `backup-store`, `backup-format`, `pruneBackups`. Tests: job waits while offline then uploads; only newest waiting file goes; prune per destination; set time + missed time on start. |
 | **DB2** ✅ built 2026-12-08 (§13) | **Google Drive**: loopback OAuth + PKCE, `drive.file`, resumable upload, quota / revoked handling | Google Cloud project + OAuth consent screen (brand verification) before release. |
-| **DB3** | **Restore from the cloud** (Google Drive, Supabase, S3) on the same PC and on a new PC's first start; encrypted restore; `credKey` inside locked backups (§7) | Test: restore on a fresh install keeps signing with the ZATCA device. |
+| **DB3** 🟡 part built 2026-12-17 (§14: Google Drive on both, S3 / Supabase / folder on the same PC, locked files; not the `credKey`) | **Restore from the cloud** (Google Drive, Supabase, S3) on the same PC and on a new PC's first start; encrypted restore; `credKey` inside locked backups (§7) | Test: restore on a fresh install keeps signing with the ZATCA device. |
 | DB4 (later) | OneDrive / Dropbox as direct destinations; optionally a **Supabase database** copy (§11 q4) | Only if shops ask; the *Folder* type covers OneDrive / Dropbox today. |
 
 docs/17 is updated with each phase.
@@ -256,3 +256,29 @@ docs/17 is updated with each phase.
 - **Not yet**: restore from Google Drive (DB3); an upload cut off by closing the app starts again from the beginning
   (the session address isn't kept between runs).
 
+## 14. As built — easier Google Drive set-up, and restoring (2026-12-17)
+
+- **Super admin › Google Drive backups** (`/admin/google-drive`, `components/admin/GdriveSetup.tsx`): the steps to make the
+  Google client, the shop's steps, common problems, and the client ID and secret (`platform_settings` `gdrive.client_id` /
+  `gdrive.client_secret`, the secret sealed; else `GDRIVE_CLIENT_ID` / `_SECRET` on the server). **Check with Google** sends
+  a made-up code: `invalid_grant` = Google knows the client, `invalid_client` = it doesn't.
+- **To the PCs:** `/api/licence/check` returns `gdrive: { id, secret }`, `null` (none, or only half filled in) or leaves it
+  out when it couldn't be read. The shell keeps it as `gdrive-client.json` in the company's data folder; the app server
+  reads it on every use, so no restart and **no desktop release for a change**. It wins over the one in `app.json`.
+- **Consent screen:** publish the app ("In production"). On *Testing* only listed users can sign in and their access ends
+  after 7 days. Use a Google Cloud project of its own, apart from the YouTube one. A new client ID means every connected
+  shop signs in again (`unauthorized_client` → "sign in again").
+- **Revoking:** Google ends all of an account's sign-ins to the app, not one token. So signing in again with the same
+  account, or closing the window without saving, no longer revokes; changing to another account and *Remove* do, unless
+  the other place uses the same account. Another PC on that account has to sign in again (the Remove question says so).
+- **Restore on the same PC:** Settings › Backups › **Restore…** = a file, or any copy in a place. `fetchCopy` puts it in the
+  company's data folder › `restore`; `desktop.backup.restoreFile` accepts files from that folder only, asks, backs up the
+  current data, restores, and empties the folder.
+- **Restore on a new PC:** first screen › **Restore a backup** (`/setup/restore`, `services/pc-restore.ts`): a file, or sign in
+  with Google and choose the shop and the backup. Only while the PC has no users, only from the PC itself, not for a
+  business of the website. The sign-in is in memory only. After it, staff sign in as before.
+- **Locked copies** open on restore: the shell asks the passphrase (`static/unlock.html`), `boot.cjs unlock` opens the file
+  (passphrase in the environment, never on the command line; exit 5 = wrong one).
+- **Not yet:** the ZATCA device key inside locked backups (§7: after a restore on a new PC set up the ZATCA device again);
+  picking a backup from Supabase / S3 on a new PC (download it and use *From a file*).
+- **Tests:** `tests/pc-backup-gdrive.test.ts`, `tests/desktop-company-check.test.ts`.
