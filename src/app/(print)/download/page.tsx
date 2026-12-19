@@ -9,7 +9,11 @@ import { Wordmark } from "@/components/brand/Logo";
  * public, the closed-test steps before that (playListed asks Play).
  */
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Download Quikpair ERP", description: "Quikpair ERP for Windows, Mac and Android tablets" };
+export const metadata = {
+  title: "Download Quikpair ERP for Windows, Mac and Android",
+  description: "Download Quikpair ERP: the offline-capable POS and ERP desktop app for Windows and Mac, plus the Android tablet app. Keeps billing when the internet drops.",
+  alternates: { canonical: "https://erp.quikpair.com/download" },
+};
 
 const mb = (n: number) => `${Math.round(n / 1048576)} MB`;
 const day = (iso: string) => new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric" }).format(new Date(iso));
