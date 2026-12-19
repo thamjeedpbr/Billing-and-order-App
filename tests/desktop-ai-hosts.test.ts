@@ -78,3 +78,16 @@ describe("desktop AI panel: pages kept inside the panel", () => {
     expect(page).toContain('href="https://claude.ai/new"');
   });
 });
+
+describe("app window for the AI chat", () => {
+  it("only Chromium-style browsers get a bare window", async () => {
+    const { canAppWindow } = await import("../desktop/src/ai-hosts");
+    for (const n of ["Google Chrome", "Microsoft Edge", "Brave Browser", "Chromium"]) expect(canAppWindow(n)).toBe(true);
+    for (const n of ["Firefox", "Safari"]) expect(canAppWindow(n)).toBe(false);
+  });
+  it("sits on the right half of the usable screen", async () => {
+    const { appWindowArgs } = await import("../desktop/src/ai-hosts");
+    expect(appWindowArgs("https://chatgpt.com/", { x: 0, y: 25, width: 2000, height: 1100 }))
+      .toEqual(["--app=https://chatgpt.com/", "--window-size=1000,1100", "--window-position=1000,25"]);
+  });
+});
