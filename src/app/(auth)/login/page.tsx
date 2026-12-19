@@ -6,6 +6,12 @@ import { Alert, Button, Field, Input } from "@/components/ui";
 import { ConnectionSwitch } from "@/components/shell/ConnectionSwitch";
 import { Wordmark } from "@/components/brand/Logo";
 
+export const metadata = {
+  title: "Sign in — Quikpair ERP",
+  description: "Sign in to Quikpair ERP: offline-capable POS, stock, purchases, accounts and GST for retail, wholesale, manufacturing and food shops.",
+  alternates: { canonical: "https://erp.quikpair.com/login" },
+};
+
 // per request: the desktop app checks its own database for first-run setup before anything else
 export const dynamic = "force-dynamic";
 
