@@ -30,6 +30,7 @@ import { EinvoiceCard } from "@/components/sales/EinvoiceCard";
 import { AspButtons } from "@/components/sales/AspButtons";
 import { FeedbackSlot } from "@/components/feedback/FeedbackSlot";
 import { aspMetaOf, aspOn } from "@/lib/services/asp";
+import { pintAeOf } from "@/lib/services/pint-ae";
 import { lineBatchesUsed } from "@/lib/services/stock";
 import { notesOfBill, noteSheet } from "@/lib/services/notes-post";
 import { zatcaPhase2On } from "@/lib/services/zatca";
@@ -96,6 +97,9 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
   // UAE: a bill to a business (with or without a TRN, or abroad) is an e-invoice — PINT AE XML for the provider (lib/uae/scope.ts)
   const pintAe = taxWords(session.business!).uae && sale.status === "final" && einvScope(sale.customer).send;
   const aspReady = pintAe ? await aspOn(session.business) : false;
+  // what a provider would refuse in a bill that hasn't gone yet (services/pint-ae.ts), as it stands now
+  const pintAeFix = new Map<number, string[]>();
+  if (pintAe) for (const x of [sale, ...sale.returns]) if (!aspLocked(x.meta)) pintAeFix.set(x.id, (await pintAeOf(session, x.id))?.problems ?? []);
   const canPrint = can(session, "sale.print"), canShare = can(session, "sale.share");
   const share = sale.status === "final" ? { publicId: sale.publicId, docNo: sale.docNo, customer: sale.customer?.displayName ?? null, mobile: sale.customer?.mobile ?? null, altMobile: sale.customer?.alternateNumber ?? null, total: sale.grandTotal, due } : null;
   // a cancelled bill prints too, stamped CANCELLED (print/build/sale.ts); it is not shared or sent to a network printer
@@ -267,13 +271,14 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
                 <li key={x.id} className="flex flex-col gap-1 py-1.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono font-semibold">{x.docNo}</span><span className="text-ink-soft">{x.id === sale.id ? "Tax invoice" : "Credit note"} · PINT AE</span>
-                    {m && <Badge tone={m.status === "delivered" ? "green" : m.status === "rejected" || m.status === "error" ? "red" : "amber"}>{m.status === "queued" ? "waiting to send" : m.status === "sent" ? "with the ASP" : m.status}</Badge>}
+                    {m && <Badge tone={m.status === "delivered" ? "green" : m.status === "rejected" || m.status === "error" || m.status === "fix" ? "red" : "amber"}>{m.status === "queued" ? "waiting to send" : m.status === "fix" ? "needs fixing" : m.status === "sent" ? "with the ASP" : m.status}</Badge>}
                     <span className="ml-auto flex gap-2">
                       {aspReady && can(session, "sale.einvoice") && <AspButtons id={x.id} status={m?.status ?? null} hasAspId={!!m?.aspId} />}
                       <a href={`/api/pint-ae/${x.id}`} className="text-brand hover:underline">XML</a>
                     </span>
                   </div>
-                  {!!m?.errors?.length && m.status !== "delivered" && <div className="text-[11.5px] text-ink-soft">{m.errors.join(" · ")}</div>}
+                  {!!pintAeFix.get(x.id)?.length && <div className="text-[12px]"><b>Fix before it can be sent:</b><ul className="list-disc pl-4">{pintAeFix.get(x.id)!.map((p) => <li key={p}>{p}</li>)}</ul></div>}
+                  {!!m?.errors?.length && m.status !== "delivered" && m.status !== "fix" && <div className="text-[11.5px] text-ink-soft">{m.errors.join(" · ")}</div>}
                   {m?.aspId && <div className="text-[11.5px] text-ink-soft">ASP id {m.aspId}{m.aspStatus ? ` · ${m.aspStatus}` : ""}</div>}
                 </li>
               );

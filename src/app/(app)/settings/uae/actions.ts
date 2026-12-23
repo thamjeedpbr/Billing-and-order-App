@@ -7,6 +7,7 @@ import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
 import { taxWords } from "@/lib/tax-system";
 import { seal } from "@/lib/db/secret-box";
+import { uaeIdProblem } from "@/lib/uae/legal-id";
 import { aspConfig, aspConfigProblems } from "@/lib/uae/asp";
 import { aspTest } from "@/lib/services/asp";
 import { saveCompanyProvider, testCompanyProvider } from "@/lib/services/uae-einv";
@@ -19,6 +20,13 @@ export const saveUaeSettingsAction = action({
     freeZone: z.boolean().default(false),
     marginScheme: z.boolean().default(false),
     aspName: z.string().trim().max(100).default(""),
+    legalIdType: z.enum(["TL", "EID", "PAS", "CD"]).default("TL"),
+    legalId: z.string().trim().max(50).default(""),
+    legalIdAuthority: z.string().trim().max(100).default(""),
+    aedRate: z.string().trim().refine((v) => !v || (/^\d+(\.\d{1,6})?$/.test(v) && Number(v) > 0), "Rate to AED: a number with up to 6 decimals").default(""),
+  }).superRefine((v, ctx) => {
+    const m = v.legalId ? uaeIdProblem({ type: v.legalIdType, id: v.legalId, authority: v.legalIdAuthority }) : null;
+    if (m) ctx.addIssue({ code: "custom", path: [m.field === "id" ? "legalId" : "legalIdAuthority"], message: m.message });
   }),
   permission: "settings.business",
   run: async (input, session) => {

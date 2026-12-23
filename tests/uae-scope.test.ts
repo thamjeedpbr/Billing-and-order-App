@@ -38,7 +38,7 @@ describe("UAE e-invoice scope", () => {
   });
 
   it("puts the predefined address in the file, and the practice provider takes it", async () => {
-    const xml = pintAeXml({ type: "invoice", id: "INV-1", issueDate: "2026-12-04", currency: "AED",
+    const xml = pintAeXml({ type: "invoice", id: "INV-1", uuid: "0b0c5a3e-8f1d-5c11-9a55-0242ac120002", issueDate: "2026-12-04", currency: "AED",
       seller: { name: "Seller", trn: "100223344500003" }, buyer: { name: "Small Shop", trn: null, endpoint: AE_NOT_SUBJECT },
       lines: [{ name: "Item", quantity: 1, unitCode: "C62", price: 100, cat: "S", rate: 5 }] });
     expect(xml).toMatch(/<cac:AccountingCustomerParty><cac:Party><cbc:EndpointID schemeID="0235">9900000098<\/cbc:EndpointID>/);

@@ -130,6 +130,7 @@ function toRow(i: ContactInput) {
     whatsappOptOut: i.whatsappOptOut, notes: i.notes,
     // only when the form sent them (Saudi businesses): others keep what is saved
     ...(i.buyerIdScheme !== undefined ? { buyerIdScheme: i.buyerIdScheme, buyerId: i.buyerIdScheme ? i.buyerId ?? null : null } : {}),
+    ...(i.buyerIdAuthority !== undefined ? { buyerIdAuthority: i.buyerIdScheme ? i.buyerIdAuthority : null } : {}),
     ...(i.einvExcluded !== undefined ? { einvExcluded: i.einvExcluded } : {}),
   };
 }

@@ -1905,6 +1905,14 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "-- Saudi riyal: the official SAMA sign ⃁ (U+20C1) instead of ﷼ (U+FDFC), in the country master\n-- (src/lib/countries-data.ts — keep the two in step) and for Saudi businesses still on an old default (﷼ or ر.س).\n-- A business that picked \"SAR\" or anything else keeps it. Our font draws ⃁ in the app and on printed bills; messages\n-- and plain-text receipts spell it SAR (docs/06 §19).\nUPDATE \"countries\" SET \"currency_symbol\" = '⃁' WHERE \"id\" = 51 AND \"currency_code\" = 'SAR';",
    "UPDATE \"businesses\" SET \"currency_symbol\" = '⃁' WHERE \"currency_code\" = 'SAR' AND \"currency_symbol\" IN ('﷼', 'ر.س');"
   ]
+ },
+ {
+  "tag": "0105_contact_id_authority",
+  "when": 1798004349528,
+  "hash": "ad55cf5c8ec0434b1995b2b7e687e6650df17656d6d79783cab3686874b30c2b",
+  "statements": [
+   "ALTER TABLE \"contacts\" ADD COLUMN \"buyer_id_authority\" text;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

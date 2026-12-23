@@ -53,7 +53,11 @@
     ".next-loyalty/types/**/*.ts",
     ".next-loyalty/dev/types/**/*.ts",
     ".next-backup/types/**/*.ts",
-    ".next-backup/dev/types/**/*.ts"
+    ".next-backup/dev/types/**/*.ts",
+    ".next-zreport/types/**/*.ts",
+    ".next-zreport/dev/types/**/*.ts",
+    ".next-pricedit/types/**/*.ts",
+    ".next-pricedit/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

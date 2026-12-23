@@ -642,6 +642,12 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Also fixed: a PC restored from a backup could silently stop uploading new bills (`lib/sync/rebase.ts`); database updates no longer fail while a company is closed.
 - Not tried on a real PC. Release the website first, then the desktop app.
 
+## UAE e-invoice file (U1) — 2026-12-23 — docs/37 §3
+- The PINT AE 1.0.4 file now carries shipping, other charges and round-off (it ends at the bill's own total), the credit note reason, trade licence or other ID, AED amounts per line, prices before and after discount, due date, real payment type, emirate codes and the export address.
+- **Check before sending** (`pintAeProblems`): the sale page lists what is missing and where to fix it; a bill with a problem is not sent and not counted (`meta.pintAe.status = 'fix'`). Saving a bill is never stopped by it.
+- New fields: Settings › UAE (business ID, rate to AED), customer form (business ID, emirate list, country when abroad). Migration 0105 (`contacts.buyer_id_authority`).
+- 19 made-up bills and 11 saved ones (test database) pass OpenPeppol's official Schematron with no finding (2026-12-23). **Not yet tried with a provider's test system.** Not released.
+
 ## Move to offline (M2) — 2026-12-16 — docs/40 §11
 - The same page now moves the company: close the website, the PC takes the rest, finish or cancel. While closed, no page opens for that business and the database refuses every change that does not come from its PCs' sync; its background jobs wait. Finish needs a report, matching counts and a new backup made after closing, then leaves one shop PC, the offline setup and the old cloud copy kept.
 - Migration 0101 (`offline_moves`, `sync_closed`). Not tried on a real PC, not released. ZATCA and UAE e-invoicing companies are blocked.

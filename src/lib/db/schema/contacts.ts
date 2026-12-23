@@ -47,6 +47,8 @@ export const contacts = pgTable("contacts", {
   // Saudi Arabia (ZATCA, docs/36 C3): the buyer's other ID on a tax invoice — scheme CRN | MOM | MLS | 700 | SAG | NAT | GCC | IQA | PAS | OTH
   buyerIdScheme: text("buyer_id_scheme"),
   buyerId: text("buyer_id"),
+  // UAE (docs/37 U1): the same two hold TL | EID | PAS | CD and its number; this is who issued the licence, or the passport's country (2 letters)
+  buyerIdAuthority: text("buyer_id_authority"),
   // UAE (docs/37 §1.4): in the seller's own VAT tax group — its bills are excluded from e-invoicing until 31 Dec 2028
   einvExcluded: boolean("einv_excluded").notNull().default(false),
   customFields: jsonb("custom_fields").notNull().default(sql`'{}'::jsonb`).$type<Record<string, unknown>>(),

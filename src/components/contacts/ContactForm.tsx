@@ -11,6 +11,8 @@ import { PhoneInput } from "@/components/phone/PhoneInput";
 import { useTaxWords } from "@/components/phone/CountryContext";
 import { LocationField } from "@/components/lanes/LocationPicker";
 import { einvScope } from "@/lib/uae/scope";
+import { EMIRATES, emirateOf } from "@/lib/uae/emirates";
+import { AE_ID_TYPES, authorityLabel } from "@/lib/uae/legal-id";
 
 type Opt = { value: string; label: string };
 type Addr = { label: string; line1?: string | null; line2?: string | null; buildingNo?: string | null; district?: string | null; additionalNo?: string | null; landmark?: string | null; city?: string | null; state?: string | null; stateCode?: string | null; country?: string | null; zipCode?: string | null; latitude?: string | null; longitude?: string | null } | null;
@@ -60,6 +62,7 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
   const uae = tw.uae;
   const [trn, setTrn] = useState(v("taxNumber"));
   const [gst, setGst] = useState(v("gstType") || (business ? "regular" : "unregistered"));
+  const [idType, setIdType] = useState(v("buyerIdScheme"));
   const pickEntity = (e: string) => { setEntityType(e); if (e === "business" && !id && gst === "unregistered" && !trn) setGst("regular"); };
   const scope = einvScope({ isDefault: Boolean(initial?.isDefault), entityType, taxNumber: trn, gstType: business ? gst : gst === "export" ? "export" : "unregistered", einvExcluded: false });
   // the form edits its own billing / shipping rows; addresses saved in the shop front (source online) aren't its to change
@@ -81,11 +84,11 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
     <EditorLayout backHref={backTo} title={id ? `Edit ${noun}` : `Add ${noun}`} subtitle={id ? v("displayName") || undefined : "Name and mobile number are enough. The rest can be added later."} hints={[["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
       side={<>
         <SideMore title="Address" summary={`Street, city, ${tw.india ? "PIN code" : tw.uae ? "emirate" : "postcode"}, map pin, delivery address`} defaultOpen={!!(billing?.line1 || billing?.city || pin)} forceOpen={bad("billing", "shipping")}>
-          <AddressFields prefix="billing" addr={billing} fe={fe} />
+          <AddressFields prefix="billing" addr={billing} fe={fe} abroad={gst === "export"} />
           <LocationField prefix="billing" initial={pin} />
           {fe["billing.latitude"] && <p className="text-[12.5px] text-red-700">{fe["billing.latitude"]}</p>}
           <Checkbox name="shipping.sameAsBilling" label="Deliver to the same address" checked={sameAsBilling} onChange={(e) => setSame(e.target.checked)} />
-          {!sameAsBilling && <><span className="text-[13.5px] font-semibold">Delivery address</span><AddressFields prefix="shipping" addr={shipping} fe={fe} /></>}
+          {!sameAsBilling && <><span className="text-[13.5px] font-semibold">Delivery address</span><AddressFields prefix="shipping" addr={shipping} fe={fe} abroad={gst === "export"} /></>}
         </SideMore>
         {!uae && <SideMore title={`${tw.tax} details`} summary={`${tw.tax} number, for tax invoices`} defaultOpen={!!(v("taxNumber") || v("buyerId"))} forceOpen={bad("taxNumber", "gstType", "buyerId", "buyerIdScheme")}>
           <Field label={tw.india ? "GST number (GSTIN)" : `${tw.tax} number (${tw.number})`} error={fe.taxNumber}><Input name="taxNumber" defaultValue={v("taxNumber")} placeholder={tw.india ? "32ABCDE1234F1Z5" : undefined} /></Field>
@@ -188,6 +191,14 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
                   <Input name="taxNumber" value={trn} onChange={(e) => setTrn(e.target.value)} inputMode="numeric" placeholder="100123456700003" />
                 </Field>
               </div>
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Business ID" error={fe.buyerIdScheme} hint={gst === "unregistered" ? "Needed for the e-invoice" : "For the e-invoice"}>
+                  <Select name="buyerIdScheme" value={idType} onChange={(e) => setIdType(e.target.value)}><option value="">None</option>{Object.entries(AE_ID_TYPES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>
+                </Field>
+                {idType && <Field label="Number" required error={fe.buyerId}><Input name="buyerId" defaultValue={v("buyerId")} /></Field>}
+                {authorityLabel(idType) ? <div className="col-span-2"><Field label={authorityLabel(idType)!} required error={fe.buyerIdAuthority} hint={idType === "PAS" ? "2 letters, e.g. IN" : "e.g. Dubai Economy and Tourism"}><Input name="buyerIdAuthority" defaultValue={v("buyerIdAuthority")} /></Field></div>
+                  : <input type="hidden" name="buyerIdAuthority" value="" />}
+              </div>
               <Checkbox name="einvExcluded" label="In our own VAT tax group (no e-invoice until 2029)" defaultChecked={Boolean(initial?.einvExcluded)} />
             </> : <>
               <input type="hidden" name="gstType" value={gst === "export" ? "export" : "unregistered"} />
@@ -207,9 +218,9 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
 /** ZATCA's buyer ID schemes (services/zatca.ts BUYER_ID_SCHEMES — that file is server-only). */
 const BUYER_IDS: Array<[string, string]> = [["CRN", "CR number"], ["NAT", "National ID"], ["IQA", "Iqama"], ["PAS", "Passport"], ["GCC", "GCC ID"], ["MOM", "MOMRAH licence"], ["MLS", "MHRSD licence"], ["700", "700 number"], ["SAG", "MISA licence"], ["OTH", "Other ID"]];
 
-function AddressFields({ prefix, addr, fe = {} }: { prefix: string; addr: Addr; fe?: Record<string, string[]> }) {
+function AddressFields({ prefix, addr, fe = {}, abroad = false }: { prefix: string; addr: Addr; fe?: Record<string, string[]>; abroad?: boolean }) {
   const g = (k: string) => (addr && (addr as Record<string, unknown>)[k] ? String((addr as Record<string, unknown>)[k]) : "");
-  const { india, zatca } = useTaxWords();
+  const { india, zatca, uae } = useTaxWords();
   if (zatca) return <SaudiAddressFields prefix={prefix} g={g} fe={fe} />;
   return (
     <div className="grid grid-cols-2 gap-2">
@@ -217,7 +228,12 @@ function AddressFields({ prefix, addr, fe = {} }: { prefix: string; addr: Addr; 
       <div className="col-span-2"><Field label="Area or landmark"><Input name={`${prefix}.line2`} defaultValue={g("line2")} /></Field></div>
       <Field label="City"><Input name={`${prefix}.city`} defaultValue={g("city")} /></Field>
       <Field label={india ? "PIN code" : "Postcode"}><Input name={`${prefix}.zipCode`} defaultValue={g("zipCode")} inputMode={india ? "numeric" : undefined} /></Field>
-      <Field label={india ? "State" : "State / emirate / region"}><Input name={`${prefix}.state`} defaultValue={g("state") || (india ? "Kerala" : "")} /></Field>
+      {/* UAE: an e-invoice needs one of the seven emirates, or abroad the region and country (docs/37 U1); a saved text that is no emirate stays to pick from */}
+      {uae && !abroad ? <Field label="Emirate"><Select name={`${prefix}.state`} defaultValue={emirateOf(g("state"))?.name ?? g("state")}>
+        <option value="">— choose —</option>{EMIRATES.map((e) => <option key={e.code} value={e.name}>{e.name}</option>)}{g("state") && !emirateOf(g("state")) && <option value={g("state")}>{g("state")}</option>}
+      </Select></Field>
+        : <Field label={india ? "State" : uae ? "State or region" : "State / emirate / region"}><Input name={`${prefix}.state`} defaultValue={g("state") || (india ? "Kerala" : "")} /></Field>}
+      {uae && (abroad ? <Field label="Country" hint="e.g. Oman or OM"><Input name={`${prefix}.country`} defaultValue={g("country")} /></Field> : <input type="hidden" name={`${prefix}.country`} value={g("country")} />)}
       {/* GST place of supply needs the state code; outside GST it is kept as it was, unseen */}
       {india ? <Field label="GST state code" hint="Kerala is 32"><Input name={`${prefix}.stateCode`} defaultValue={g("stateCode") || "32"} /></Field> : <input type="hidden" name={`${prefix}.stateCode`} value={g("stateCode")} />}
     </div>

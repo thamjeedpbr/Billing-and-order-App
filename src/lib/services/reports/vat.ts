@@ -8,6 +8,9 @@ import { locScope, window } from "@/lib/reports/sql";
 import { vatPresetOf } from "@/lib/tax-system";
 import { docWhere, KF, PURCHASE_DOCS, SALES_DOCS, UNTAXED } from "./tax";
 import { LINE_TAX_CLASS } from "../tax-class";
+import { EMIRATES, emirateOf } from "@/lib/uae/emirates";
+
+export { EMIRATES, emirateOf };
 
 /** Advance tax invoices and their credit notes (ZATCA, docs/36 §B2): VAT is due when an advance is received. */
 const ADVANCE_DOCS = sql`(d.type = 'advance' and d.status = 'final')`;
@@ -102,22 +105,6 @@ export function vatBoxes(rows: Agg[], expenses: { tax: string; net: string }, ta
   const due = outVat.minus(inVat);
   out.push({ box: "Net", label: due.gte(0) ? `${tax} payable for the period` : `${tax} refundable / carried forward`, net: "", vat: m2(due), strong: true });
   return out;
-}
-
-/** The seven emirates in VAT 201 order (box 1a–1g), with the spellings a location's State field may carry. */
-export const EMIRATES: Array<{ box: string; name: string; alias: RegExp }> = [
-  { box: "1a", name: "Abu Dhabi", alias: /^(abu\s*dhabi|auh|ad|abudhabi|al\s*ain)$/i },
-  { box: "1b", name: "Dubai", alias: /^(dubai|dxb|du)$/i },
-  { box: "1c", name: "Sharjah", alias: /^(sharjah|shj|sh)$/i },
-  { box: "1d", name: "Ajman", alias: /^(ajman|ajm|aj)$/i },
-  { box: "1e", name: "Umm Al Quwain", alias: /^(umm\s*al[\s-]*quwain|uaq|uq)$/i },
-  { box: "1f", name: "Ras Al Khaimah", alias: /^(ras\s*al[\s-]*khaimah|rak)$/i },
-  { box: "1g", name: "Fujairah", alias: /^((al[\s-]*)?fujairah|fuj|fu)$/i },
-];
-/** The emirate of a location's State text ("Dubai", "DXB", "Emirate of Sharjah"…), or null. */
-export function emirateOf(state: string | null | undefined): (typeof EMIRATES)[number] | null {
-  const s = (state ?? "").trim().replace(/^emirate\s+of\s+/i, "").replace(/\s+emirate$/i, "").trim();
-  return s ? EMIRATES.find((e) => e.alias.test(s)) ?? null : null;
 }
 
 /**

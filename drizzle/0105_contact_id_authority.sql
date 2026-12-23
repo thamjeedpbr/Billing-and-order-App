@@ -1,0 +1,1 @@
+ALTER TABLE "contacts" ADD COLUMN "buyer_id_authority" text;
