@@ -220,9 +220,10 @@ for each output o (primary + by-products):
 
 ## 19. Currency signs (`src/lib/format.ts`, `src/lib/currency-signs.ts`)
 - The symbol is the business's own (`businesses.currency_symbol`, filled from its country, editable in Settings ›
-  Business). Defaults: ₹ India, ﷼ Saudi Arabia, د.إ UAE. `placeSymbol` keeps an Arabic symbol on the right side of the digits.
-- The new signs — Saudi riyal **⃁ U+20C1** (Unicode 17, 2025) and UAE dirham **U+20C3** (Unicode 18, 2026) — are a
-  business's choice, not a default. Many devices can't draw them yet, so:
+  Business). Defaults: ₹ India, ⃁ Saudi Arabia (the official SAMA riyal sign, since migration 0104 — before
+  that ﷼), د.إ UAE. `placeSymbol` keeps an Arabic symbol on the right side of the digits.
+- The new signs — Saudi riyal **⃁ U+20C1** (Unicode 17, 2025; the Saudi default) and UAE dirham **U+20C3** (Unicode 18,
+  2026; a business's choice) — are missing from many devices' fonts, so:
   - **In the app and on printed pages** our own font draws them: `src/app/fonts/currency-signs.woff2` ("Quikpair
     Currency", only those two glyphs, `unicode-range` so it loads only where used), first in `--font-sans`, the print
     template fonts and label sheets. The riyal glyph is SAMA's official artwork (`scripts/assets/saudi-riyal-sama.svg`);
