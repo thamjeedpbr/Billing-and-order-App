@@ -46,7 +46,7 @@ export function AspSettingsForm({ config, counts }: { config: AspConfig & { hasS
         <h2 className="font-bold">Your ASP (Accredited Service Provider)</h2>
         {f.enabled && !missing.length ? <Badge tone="green">sending on</Badge> : <Badge>not sending</Badge>}
         <span className="ml-auto flex flex-wrap gap-1 text-[12px]">
-          {Object.entries(counts).map(([k, n]) => <Badge key={k} tone={k === "delivered" ? "green" : k === "rejected" || k === "error" ? "red" : k === "not sent" ? "neutral" : "amber"}>{n} {k}</Badge>)}
+          {Object.entries(counts).map(([k, n]) => <Badge key={k} tone={k === "delivered" ? "green" : k === "rejected" || k === "error" || k === "fix" ? "red" : k === "not sent" ? "neutral" : "amber"}>{n} {k === "fix" ? "needs fixing" : k}</Badge>)}
           {Object.keys(counts).length > 0 && <span className="text-ink-soft">B2B bills, last 90 days</span>}
         </span>
       </div>

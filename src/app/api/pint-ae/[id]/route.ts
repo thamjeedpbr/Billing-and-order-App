@@ -19,6 +19,6 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const saleId = d?.type === "sale" ? docId : d?.type === "sale_return" ? d.parentId : null;
   if (!saleId || !(await getSale(session, saleId))) return new Response("not found", { status: 404 });
   const out = await pintAeOf(session, docId);
-  if (!out) return new Response("Only a final bill to a customer with a UAE TRN is an e-invoice", { status: 404 });
+  if (!out) return new Response("Only a final bill to a business customer is an e-invoice", { status: 404 });
   return new Response(out.xml, { headers: { "Content-Type": "application/xml; charset=utf-8", "Content-Disposition": `attachment; filename="${out.filename}"`, "Cache-Control": "no-store" } });
 }

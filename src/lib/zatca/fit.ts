@@ -19,9 +19,9 @@ import type { VatCat } from "./ubl";
  * (services/documents.ts computeTotals: a taxed rate, or each untaxed tax category on its own), so the charges carry
  * the same VAT in the XML as in the books. Without it the XML category is used.
  */
-export type FitItem = { inc: Decimal.Value; cat: VatCat; rate: Decimal.Value; code?: string | null; reason?: string | null; supply?: string };
+export type FitItem<C extends string = VatCat> = { inc: Decimal.Value; cat: C; rate: Decimal.Value; code?: string | null; reason?: string | null; supply?: string };
 export type FitCharge = { reason: string; reasonCode?: string; inc: Decimal.Value };
-export type FittedCharge = { reason: string; reasonCode?: string; net: Decimal; cat: VatCat; rate: Decimal; code?: string | null; exemptionReason?: string | null };
+export type FittedCharge<C extends string = VatCat> = { reason: string; reasonCode?: string; net: Decimal; cat: C; rate: Decimal; code?: string | null; exemptionReason?: string | null };
 
 const D = (v: Decimal.Value) => new Decimal(v);
 const r2 = (d: Decimal) => d.toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
@@ -37,8 +37,9 @@ export function taxableFor(total: Decimal, rate: Decimal): Decimal {
   return x0;
 }
 
-export function fitBill(items: FitItem[], charges: FitCharge[]): { nets: Decimal[]; charges: FittedCharge[] } {
-  const key = (i: FitItem) => `${i.cat}|${D(i.rate).toFixed(2)}|${i.code ?? ""}`;
+/** Also the UAE's PINT AE (services/pint-ae.ts), whose categories are its own (`C`). */
+export function fitBill<C extends string = VatCat>(items: FitItem<C>[], charges: FitCharge[]): { nets: Decimal[]; charges: FittedCharge<C>[] } {
+  const key = (i: FitItem<C>) => `${i.cat}|${D(i.rate).toFixed(2)}|${i.code ?? ""}`;
   const groups = new Map<string, { idx: number[]; sum: Decimal }>();
   items.forEach((it, i) => { const g = groups.get(key(it)) ?? { idx: [], sum: D(0) }; g.idx.push(i); g.sum = g.sum.plus(it.inc); groups.set(key(it), g); });
   // the principal supply: the one with the largest value takes the charges (picked as the bill picks it, then mapped to
@@ -49,7 +50,7 @@ export function fitBill(items: FitItem[], charges: FitCharge[]): { nets: Decimal
   const principal = top ? [key(items[top.first]!)] : undefined;
   const live = charges.filter((c) => D(c.inc).gt(0));
   const nets: Decimal[] = items.map(() => D(0));
-  const fitted: FittedCharge[] = [];
+  const fitted: FittedCharge<C>[] = [];
   for (const [k, g] of groups) {
     const first = items[g.idx[0]!]!;
     const rate = D(first.rate);

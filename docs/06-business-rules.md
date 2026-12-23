@@ -225,7 +225,8 @@ for each output o (primary + by-products):
   business's choice, not a default. Many devices can't draw them yet, so:
   - **In the app and on printed pages** our own font draws them: `src/app/fonts/currency-signs.woff2` ("Quikpair
     Currency", only those two glyphs, `unicode-range` so it loads only where used), first in `--font-sans`, the print
-    template fonts and label sheets. Rebuild it with `scripts/build-currency-font.py`. Label-printer pictures call
+    template fonts and label sheets. The riyal glyph is SAMA's official artwork (`scripts/assets/saudi-riyal-sama.svg`);
+    the dirham is drawn in the script. Rebuild it with `scripts/build-currency-font.py`. Label-printer pictures call
     `loadGlyphFonts()` before drawing.
   - **Text that leaves the app** (wa.me / SMS links, Copy, the share sheet, WhatsApp template parameters) goes
     through `plainSigns()`: ⃁ → "SAR", U+20C3 → "AED".

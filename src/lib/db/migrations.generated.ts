@@ -1895,6 +1895,14 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "ALTER TABLE \"devices\" ADD COLUMN \"counter_of\" bigint;",
    "ALTER TABLE \"devices\" ADD COLUMN \"counter_at\" timestamp with time zone;"
   ]
+ },
+ {
+  "tag": "0104_lush_the_order",
+  "when": 1797999186153,
+  "hash": "ad55cf5c8ec0434b1995b2b7e687e6650df17656d6d79783cab3686874b30c2b",
+  "statements": [
+   "ALTER TABLE \"contacts\" ADD COLUMN \"buyer_id_authority\" text;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

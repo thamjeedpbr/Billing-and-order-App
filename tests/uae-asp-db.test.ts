@@ -40,7 +40,7 @@ run("UAE ASP over saved bills", () => {
         const asp = { enabled: true, auto: true, provider: "TronStride FZC", baseUrl: "https://asp.test/v1", sendPath: "/documents", statusPath: "/documents/{id}",
           authType: "api_key", apiKeyHeader: "X-API-Key", body: "json_base64", jsonField: "document", idPath: "data.id", statusField: "data.status", errorsPath: "errors", secretSealed: await seal("live-key") };
         await tx.execute(sql`update businesses set country_id = ${countryByCode("AE")!.id}, tax_number_1 = '100123456700003', time_zone = 'Asia/Dubai', currency_code = 'AED',
-          settings = coalesce(settings, '{}'::jsonb) || ${JSON.stringify({ tax: { system: "vat" }, uae: { asp } })}::jsonb where id = ${bid}`);
+          settings = coalesce(settings, '{}'::jsonb) || ${JSON.stringify({ tax: { system: "vat" }, uae: { asp, legalIdType: "TL", legalId: "CN-1234567", legalIdAuthority: "Dubai Economy and Tourism" } })}::jsonb where id = ${bid}`);
         await seedTaxPreset(tx as never, bid);
         const business = (await tx.select().from(schema.businesses).where(sql`id = ${bid}`))[0]!;
         expect(await aspOn(business)).toBe(true);
@@ -48,7 +48,7 @@ run("UAE ASP over saved bills", () => {
 
         const [loc] = await tx.execute<{ id: number }>(sql`select id from locations where business_id = ${bid} and deleted_at is null order by id limit 1`);
         const L = Number(loc!.id);
-        await tx.execute(sql`update locations set state = 'Dubai', city = 'Dubai' where id = ${L}`);
+        await tx.execute(sql`update locations set state = 'Dubai', city = 'Dubai', address_line_1 = 'Al Fahidi St 4' where id = ${L}`);
         const userRow = (await tx.query.users.findFirst({ where: (u, { eq }) => eq(u.businessId, bid) }))!;
         const [cash] = await tx.execute<{ id: number }>(sql`select id from payment_methods where business_id = ${bid} and kind = 'cash' and deleted_at is null limit 1`);
         const [pcs] = await tx.execute<{ id: number }>(sql`select id from units where business_id = ${bid} and short_name = 'pcs'`);
@@ -57,7 +57,8 @@ run("UAE ASP over saved bills", () => {
         await tx.execute(sql`update documents set status = 'cancelled' where business_id = ${bid} and type in ('sale', 'sale_return') and status <> 'cancelled'`);
         const [p] = await tx.execute<{ id: number }>(sql`insert into products (business_id, name, sku, unit_id, manage_stock, tax_category_id) values (${bid}, 'Tablet', 'T-ASP-1', ${pcs!.id}, false, ${vat5!.id}) returning id`);
         const [v] = await tx.execute<{ id: number }>(sql`insert into variations (business_id, product_id, sku, sell_price_inc) values (${bid}, ${p!.id}, 'T-ASP-1', 1050) returning id`);
-        const contact = async (name: string, trn: string | null) => Number((await tx.execute<{ id: number }>(sql`insert into contacts (business_id, kind, display_name, mobile, tax_number, gst_type) values (${bid}, 'customer', ${name}, '501234567', ${trn}, 'registered') returning id`))[0]!.id);
+        const address = (id: number) => tx.execute(sql`insert into contact_addresses (contact_id, label, line_1, city, state, is_default_billing) values (${id}, 'Billing', 'King Faisal St', 'Sharjah', 'Sharjah', true)`);
+        const contact = async (name: string, trn: string | null, withAddress = true) => { const id = Number((await tx.execute<{ id: number }>(sql`insert into contacts (business_id, kind, display_name, mobile, tax_number, gst_type) values (${bid}, 'customer', ${name}, '501234567', ${trn}, 'registered') returning id`))[0]!.id); if (withAddress) await address(id); return id; };
         const sell = (contactId: number) => saveSaleTx(tx as Tx, session, saleSchema.parse({ id: null, status: "final", subType: "invoice", contactId, locationId: L, docDate: null,
           lines: [{ variationId: Number(v!.id), quantity: 1, unitPrice: 1050, priceMode: "inclusive", taxCategoryId: Number(vat5!.id) }], payments: [{ paymentMethodId: Number(cash!.id), accountId: null, amount: 1050 }] }));
         const b2b = await sell(await contact("Sharjah Traders", "100765432100003"));
@@ -139,6 +140,16 @@ run("UAE ASP over saved bills", () => {
         // docs/37 §1.4: a business without a TRN is sent (predefined address); a consumer and the same tax group are not
         await tx.update(schema.einvAssignments).set({ billing: "none" }).where(sql`business_id = ${bid}`);
         const noTrn = Number((await tx.execute<{ id: number }>(sql`insert into contacts (business_id, kind, entity_type, display_name, business_name, mobile, gst_type) values (${bid}, 'customer', 'business', 'Corner Grocery', 'Corner Grocery', '501234568', 'unregistered') returning id`))[0]!.id);
+        // nothing to name them by: it is not sent, the bill says what to fix, and it goes once that is done
+        const unnamed = await sell(noTrn);
+        const [jobU] = await tx.execute<{ id: number }>(sql`select id from jobs where kind = ${ASP_JOB} and business_id = ${bid} and payload->>'documentId' = ${String(unnamed.id)}`);
+        const jobRow = { id: jobU!.id, payload: { documentId: unnamed.id }, attempts: 1, maxAttempts: 10 } as never, usedBefore = (await chargesNow(bid, "Asia/Dubai"))!.sent;
+        expect(await aspSendJob(jobRow, fakeAsp(500, {}))).toMatchObject({ result: { skipped: "needs fixing" } });
+        expect(await meta(unnamed.id)).toMatchObject({ status: "fix", errors: ["The customer's address, city, emirate", "The customer's trade licence or other ID number"] });
+        expect((await chargesNow(bid, "Asia/Dubai"))!.sent).toBe(usedBefore); // not counted
+        await address(noTrn);
+        await tx.execute(sql`update contacts set buyer_id_scheme = 'TL', buyer_id = 'SH-99', buyer_id_authority = 'Sharjah Economic Development' where id = ${noTrn}`);
+        expect(await aspSendJob(jobRow, fakeAsp(500, {}))).toMatchObject({ result: { state: "delivered" } });
         const small = await sell(noTrn);
         const [jobS] = await tx.execute<{ id: number }>(sql`select id from jobs where kind = ${ASP_JOB} and business_id = ${bid} and payload->>'documentId' = ${String(small.id)}`);
         expect(jobS).toBeTruthy();

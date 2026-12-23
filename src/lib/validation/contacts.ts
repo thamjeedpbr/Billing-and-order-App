@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AE_ID_TYPES, uaeIdProblem, type AeIdType } from "@/lib/uae/legal-id";
 
 const optStr = z.preprocess((v) => (v === "" || v == null ? null : String(v).trim()), z.string().nullable());
 const optInt = z.preprocess((v) => (v === "" || v == null ? null : Number(v)), z.number().int().nullable());
@@ -45,8 +46,10 @@ export const contactSchema = z.object({
   whatsappOptOut: z.preprocess((v) => v === "on" || v === true, z.boolean()),
   notes: optStr,
   // Saudi (ZATCA, docs/36 C3): the buyer's other ID on a tax invoice. Absent = not edited (imports, the AI connector).
-  buyerIdScheme: z.preprocess((v) => (v === "" ? null : v), z.enum(["CRN", "NAT", "IQA", "PAS", "GCC", "MOM", "MLS", "700", "SAG", "OTH"]).nullable().optional()),
+  buyerIdScheme: z.preprocess((v) => (v === "" ? null : v), z.enum(["CRN", "NAT", "IQA", "PAS", "GCC", "MOM", "MLS", "700", "SAG", "OTH", "TL", "EID", "CD"]).nullable().optional()),
   buyerId: optStr.optional(),
+  // UAE only (docs/37 U1): who issued the trade licence, or the passport's country
+  buyerIdAuthority: optStr.optional(),
   // UAE: same VAT tax group (no e-invoice). Absent = not edited (other countries, imports, the AI connector).
   einvExcluded: z.preprocess((v) => (v === undefined ? undefined : v === "on" || v === true), z.boolean().optional()),
   billing: addressSchema,
@@ -59,6 +62,11 @@ export const contactSchema = z.object({
   const idRule: Record<string, [RegExp, string]> = { CRN: [/^\d{10}$/, "CR number: 10 digits"], NAT: [/^1\d{9}$/, "National ID: 10 digits starting with 1"], IQA: [/^2\d{9}$/, "Iqama: 10 digits starting with 2"], "700": [/^7\d{9}$/, "700 number: 10 digits starting with 7"] };
   const r = c.buyerIdScheme && c.buyerId ? idRule[c.buyerIdScheme] : undefined;
   if (r && !r[0].test(c.buyerId!)) ctx.addIssue({ code: "custom", path: ["buyerId"], message: r[1] });
+  // the UAE form always sends the authority field; the Saudi one never does (both have a passport)
+  if (c.buyerIdAuthority !== undefined && c.buyerIdScheme && c.buyerId && c.buyerIdScheme in AE_ID_TYPES) {
+    const p = uaeIdProblem({ type: c.buyerIdScheme as AeIdType, id: c.buyerId, authority: c.buyerIdAuthority });
+    if (p) ctx.addIssue({ code: "custom", path: [p.field === "id" ? "buyerId" : "buyerIdAuthority"], message: p.message });
+  }
   if (c.taxNumber && !/^[0-9]{2}[A-Z0-9]{10}[0-9A-Z]{3}$/i.test(c.taxNumber)) ctx.addIssue({ code: "custom", path: ["taxNumber"], message: "GSTIN should be 15 characters, e.g. 32ABCDE1234F1Z5" });
 });
 export type ContactInput = z.infer<typeof contactSchema>;

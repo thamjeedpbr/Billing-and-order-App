@@ -11,13 +11,22 @@ export type UaeSettings = {
   aspName: string;
   /** Margin scheme (used goods) — PINT AE flag 3 on every bill. */
   marginScheme: boolean;
+  /** The seller's own registration on every e-invoice (IBT-030): what it is, its number, and who issued it (a passport: its country). */
+  legalIdType: "TL" | "EID" | "PAS" | "CD";
+  legalId: string;
+  legalIdAuthority: string;
+  /** AED per one unit of the business's currency, when it doesn't bill in AED; "" = not set. */
+  aedRate: string;
 };
+const str = (v: unknown) => (typeof v === "string" ? v : "");
 export function uaeSettings(settings: unknown): UaeSettings {
   const u = ((settings as Record<string, unknown> | null)?.uae ?? {}) as Record<string, unknown>;
   return {
     revenue: u.revenue === "50m+" || u.revenue === "government" ? u.revenue : "below",
     freeZone: u.freeZone === true, marginScheme: u.marginScheme === true,
-    aspName: typeof u.aspName === "string" ? u.aspName : "",
+    aspName: str(u.aspName),
+    legalIdType: u.legalIdType === "EID" || u.legalIdType === "PAS" || u.legalIdType === "CD" ? u.legalIdType : "TL",
+    legalId: str(u.legalId), legalIdAuthority: str(u.legalIdAuthority), aedRate: str(u.aedRate),
   };
 }
 /** The Decision 244/2025 dates for a revenue band: appoint an ASP by, e-invoicing mandatory from. */

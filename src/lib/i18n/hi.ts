@@ -54,6 +54,10 @@ export const hi: Record<string, string> = {
   "More": "ज़्यादा",
   "Delete": "मिटाएँ",
   "🗑 Remove": "🗑 हटाएँ",
+  "Price": "दाम",
+  "When I tap an item, type the": "किसी आइटम को छूने पर पहले लिखें",
+  "Where the cursor starts in the item sheet": "आइटम शीट में कर्सर कहाँ से शुरू हो",
+  "Reset": "पुराना दाम",
   "✓ Done": "✓ ठीक",
   // pay sheet
   "Collect payment": "पैसे लें",
