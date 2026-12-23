@@ -91,6 +91,50 @@ run("database per business", () => {
       const { tenantById } = await import("../src/lib/db/tenant");
       void tenantById; // (per-request cache — a fresh call below reads the new version)
       await expect(withBusiness(bb!.id, async () => getDb())).rejects.toMatchObject({ reason: "updating" });
+
+      // Supabase's Direct connection (IPv6 only) is refused before anything is opened; its pooler and other hosts aren't
+      const { checkSameBusiness, checkDeviceLogin, directAddressError } = await import("../src/lib/services/tenants");
+      const { checkLogDatabase } = await import("../src/lib/services/log-databases");
+      const directUrl = "postgres://postgres:pw@db.abcdefghijklmnopqrst.supabase.co:5432/postgres";
+      const refusal = { ok: false, error: expect.stringMatching(/Direct connection/) };
+      expect(await checkDatabase(directUrl)).toMatchObject(refusal);
+      expect(await checkSameBusiness(directUrl, ba!.id)).toMatchObject(refusal);
+      expect(await checkDeviceLogin(directUrl, ba!.id)).toMatchObject(refusal);
+      expect(await checkLogDatabase(directUrl, ba!.id)).toMatchObject(refusal);
+      expect(directAddressError("postgres://postgres.abc:pw@aws-1-ap-south-1.pooler.supabase.com:6543/postgres")).toBeNull();
+      expect(directAddressError(dbUrl(names.a))).toBeNull();
+      // a move opens one address only, but refuses either of them
+      const { moveBusiness } = await import("../src/lib/services/tenant-move");
+      const [bc] = await control.insert(s.businesses).values({ name: "Shop C" }).returning();
+      await expect(moveBusiness(bc!.id, directUrl, dbUrl(names.other))).rejects.toMatchObject({ field: "databaseUrl", message: expect.stringMatching(/Direct connection/) });
+      await expect(moveBusiness(bc!.id, dbUrl(names.other), directUrl)).rejects.toMatchObject({ field: "directUrl" });
+
+      // an update that can't connect changes nothing, so the business stays open on this version — but it is reported,
+      // stays on the list for the next run, and a newer build (one more migration) wouldn't open it
+      const { eq } = await import("drizzle-orm");
+      const rowA = async () => (await control.select().from(s.tenantDatabases).where(eq(s.tenantDatabases.businessId, ba!.id)))[0]!;
+      const updatesVia = async (to: string) => control.update(s.tenantDatabases).set({ directUrlSealed: await seal(to), customSqlHash: "older" }).where(eq(s.tenantDatabases.businessId, ba!.id));
+      await updatesVia("postgres://u:pw@127.0.0.1:1/none");
+      expect(await migrateTenant(ba!.id)).toMatchObject({ ok: false, version: SCHEMA_VERSION, error: expect.stringMatching(/Couldn't connect.*ECONNREFUSED/) });
+      expect(await rowA()).toMatchObject({ status: "ready", schemaVersion: SCHEMA_VERSION, lastError: expect.stringMatching(/Couldn't connect/) });
+      expect(await see(ba!.id)).toEqual([{ id: ba!.id, name: "Shop A" }]);
+      expect((await tenantsToMigrate()).map((t) => t.businessId)).toContain(ba!.id);
+      const { tenantReady } = await import("../src/lib/db/tenant");
+      expect(tenantReady({ businessId: ba!.id, kind: "cloud", url: null, status: "ready", schemaVersion: SCHEMA_VERSION - 1 })).toMatchObject({ reason: "updating" });
+
+      // an update that connects and then fails still closes the business
+      const clash = postgres(dbUrl(names.other), { max: 1, onnotice: () => {} });
+      await clash`create table businesses (id int)`;
+      await clash.end();
+      await updatesVia(dbUrl(names.other));
+      expect((await migrateTenant(ba!.id)).ok).toBe(false);
+      expect((await rowA()).status).toBe("needs_attention");
+      await expect(withBusiness(ba!.id, async () => getDb())).rejects.toMatchObject({ reason: "updating" });
+      // reached again: open, and the error is gone
+      await updatesVia(dbUrl(names.a));
+      expect((await migrateTenant(ba!.id)).ok).toBe(true);
+      expect(await rowA()).toMatchObject({ status: "ready", lastError: null });
+
       const verB = postgres(dbUrl(names.b), { max: 1, onnotice: () => {} });
       expect(await schemaVersion(verB)).toBe(SCHEMA_VERSION);
       await verB.end();

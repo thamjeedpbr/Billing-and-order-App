@@ -8,7 +8,7 @@ import * as s from "@/lib/db/schema";
 import { maskUrl, open, seal } from "@/lib/db/secret-box";
 import { LOG_SCHEMA_VERSION, logOwners, logSchemaVersion, migrateLogDatabase } from "@/lib/db/log-migrate";
 import { schemaVersion } from "@/lib/db/migrate";
-import { migrateTenant, tenantsToMigrate, tlsFor, type DbCheck } from "./tenants";
+import { directAddressError, migrateTenant, tenantsToMigrate, tlsFor, type DbCheck } from "./tenants";
 
 /**
  * Log databases (docs/29 §5): test an address, set one up for a business (or 0 = the platform), and bring them up to
@@ -21,6 +21,8 @@ export const errorText = (e: unknown, url: string) => (e instanceof Error ? e.me
 export async function checkLogDatabase(url: string, owner: number): Promise<DbCheck> {
   let host = "";
   try { host = new URL(url).host; } catch { return { ok: false, error: "That isn't a PostgreSQL address (postgres://user:password@host:5432/database)" }; }
+  const direct = directAddressError(url);
+  if (direct) return { ok: false, error: direct };
   const db = connect(url);
   try {
     const [v] = await db<{ num: number; version: string }[]>`select current_setting('server_version_num')::int as num, current_setting('server_version') as version`;

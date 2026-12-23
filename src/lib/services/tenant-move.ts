@@ -8,7 +8,7 @@ import { migrateDatabase } from "@/lib/db/migrate";
 import { AppError } from "@/lib/errors";
 import { VIA_PARENT } from "@/lib/db/scope";
 import { seedPermissionRegistry } from "./provision";
-import { addToDirectory, changeTenantAddress, checkDatabase, markTenant, prefixPublicLinks, recordTenant, tlsFor } from "./tenants";
+import { addToDirectory, changeTenantAddress, checkDatabase, directAddressError, markTenant, prefixPublicLinks, recordTenant, tlsFor } from "./tenants";
 import { open } from "@/lib/db/secret-box";
 import { logPlatform } from "@/lib/db/log";
 
@@ -68,6 +68,14 @@ export async function businessTables(sql: postgres.Sql, bid: number): Promise<Ta
   return plan;
 }
 
+/** Only one of the two addresses is opened for the move, so both are looked at here (services/tenants.ts). */
+function refuseDirectAddress(url: string, directUrl: string | null) {
+  const main = directAddressError(url);
+  if (main) throw new AppError(main, "databaseUrl");
+  const direct = directUrl ? directAddressError(directUrl) : null;
+  if (direct) throw new AppError(direct, "directUrl");
+}
+
 const q = (n: string) => `"${n.replace(/"/g, '""')}"`;
 
 /**
@@ -81,6 +89,7 @@ export async function moveBusiness(bid: number, url: string, directUrl: string |
   const [b] = await control.select({ id: s.businesses.id }).from(s.businesses).where(eq(s.businesses.id, bid));
   if (!b) throw new AppError("Business not found");
   if ((await control.select({ id: s.tenantDatabases.businessId }).from(s.tenantDatabases).where(eq(s.tenantDatabases.businessId, bid))).length) throw new AppError("This business already has its own database");
+  refuseDirectAddress(url, directUrl);
   const check = await checkDatabase(directUrl ?? url);
   if (!check.ok) throw new AppError(check.error, "databaseUrl");
   if (!check.fresh) throw new AppError("Use an empty database for the move", "databaseUrl");
@@ -148,6 +157,7 @@ export async function moveToNewDatabase(bid: number, url: string, directUrl: str
   if (t?.kind !== "cloud" || !t.urlSealed) throw new AppError("Only a business with its own cloud database — use Move to its own database first");
   if (t.status !== "ready") throw new AppError("Its database must be ready (up to date) first");
   if (t.deviceUrlSealed) throw new AppError("PCs work straight on this database (setup D). Remove their database login first, move, then give them a new one.");
+  refuseDirectAddress(url, directUrl);
   const check = await checkDatabase(directUrl ?? url);
   if (!check.ok) throw new AppError(check.error, "databaseUrl");
   if (!check.fresh) throw new AppError("Use an empty database for the move", "databaseUrl");

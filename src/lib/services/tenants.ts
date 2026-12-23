@@ -24,12 +24,26 @@ export function tlsFor(url: string): "require" | undefined {
   try { return ["localhost", "127.0.0.1", "::1"].includes(new URL(url).hostname) ? undefined : "require"; } catch { return undefined; }
 }
 
+/**
+ * Supabase's "Direct connection" (db.<project>.supabase.co) answers over IPv6 only: this server may reach it while the
+ * machine that runs the updates after a release can't. Refused wherever an address is saved; null = fine.
+ */
+export function directAddressError(url: string): string | null {
+  let host = "";
+  try { host = new URL(url).hostname; } catch { return null; } // the caller says it isn't an address
+  return /^db\.[a-z0-9]+\.supabase\.co$/i.test(host)
+    ? "This is Supabase's Direct connection, which updates can't always reach. In Supabase press Connect and copy the pooler address instead (Transaction pooler, port 6543; for Direct address the Session pooler, port 5432)."
+    : null;
+}
+
 export type DbCheck = { ok: true; version: string; fresh: boolean; host: string } | { ok: false; error: string };
 
 /** PostgreSQL ≥ 15, may create tables, and empty — or already ours with no business but `businessId` in it. */
 export async function checkDatabase(url: string, businessId?: number): Promise<DbCheck> {
   let host = "";
   try { host = new URL(url).host; } catch { return { ok: false, error: "That isn't a PostgreSQL address (postgres://user:password@host:5432/database)" }; }
+  const direct = directAddressError(url);
+  if (direct) return { ok: false, error: direct };
   const sql = connect(url);
   try {
     const [v] = await sql<{ num: number; version: string }[]>`select current_setting('server_version_num')::int as num, current_setting('server_version') as version`;
@@ -58,6 +72,8 @@ export async function checkDatabase(url: string, businessId?: number): Promise<D
 export async function checkSameBusiness(url: string, businessId: number): Promise<DbCheck> {
   let host = "";
   try { host = new URL(url).host; } catch { return { ok: false, error: "That isn't a PostgreSQL address (postgres://user:password@host:5432/database)" }; }
+  const direct = directAddressError(url);
+  if (direct) return { ok: false, error: direct };
   const sql = connect(url);
   try {
     const [v] = await sql<{ version: string }[]>`select current_setting('server_version') as version`;
@@ -84,6 +100,8 @@ export async function checkSameBusiness(url: string, businessId: number): Promis
  */
 export async function checkDeviceLogin(url: string, businessId: number): Promise<DbCheck> {
   try { new URL(url); } catch { return checkSameBusiness(url, businessId); }
+  const direct = directAddressError(url);
+  if (direct) return { ok: false, error: direct };
   const sql = connect(url);
   try {
     // asked first: without bypassrls, row security hides every business, which would read as "wrong database"
@@ -209,12 +227,27 @@ export async function prefixPublicLinks(q: postgres.Sql | postgres.TransactionSq
   await q`update investors set public_token = business_id::text || '-' || public_token where public_token is not null and public_token !~ '^[0-9]+-'`;
 }
 
-/** Bring one business's database to this version (§4). Marks it ready, or needs_attention with the error. */
+/** A connection error in words: a host with several addresses fails with an empty message and only a code. */
+const connectError = (e: unknown) => (e instanceof Error ? e.message || (e as { code?: string }).code || e.name : String(e));
+
+/**
+ * Bring one business's database to this version (§4). Marks it ready, or needs_attention with the error. When it can't
+ * even be connected to, nothing in it was changed: its status stays as it was, so the version that is live keeps
+ * opening it (a newer build still doesn't: tenantReady compares the schema version).
+ */
 export async function migrateTenant(businessId: number): Promise<{ ok: boolean; version: number; error?: string }> {
   const db = await getControlDb();
   const [t] = await db.select().from(s.tenantDatabases).where(and(eq(s.tenantDatabases.businessId, businessId), eq(s.tenantDatabases.kind, "cloud")));
   if (!t) throw new AppError("This business has no cloud database");
   const client = connect(await migrationUrl(t));
+  try {
+    await client`select 1`;
+  } catch (e) {
+    await client.end({ timeout: 5 }).catch(() => {});
+    const error = `Couldn't connect, so nothing was changed: ${connectError(e)}`.slice(0, 500);
+    await db.update(s.tenantDatabases).set({ lastError: error, updatedAt: new Date() }).where(eq(s.tenantDatabases.businessId, businessId));
+    return { ok: false, version: t.schemaVersion, error };
+  }
   try {
     const { version } = await migrateDatabase(client);
     await seedPermissionRegistry(drizzle(client, { schema, casing: "snake_case" }) as never);

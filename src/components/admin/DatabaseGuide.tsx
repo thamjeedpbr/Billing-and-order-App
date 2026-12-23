@@ -176,6 +176,7 @@ systemctl reload postgresql`}</Pre>
               <tr><td>That isn&apos;t a PostgreSQL address</td><td>It must start with <Code>postgres://</Code> or <Code>postgresql://</Code>. Check that a special character in the password is written in code form (section 6).</td></tr>
               <tr><td>Could not connect: password authentication failed</td><td>Wrong password, or for Supabase the login isn&apos;t <Code>postgres.&lt;project id&gt;</Code>. Reset the password in Supabase (Database settings) and paste again.</td></tr>
               <tr><td>Could not connect: … timeout / ECONNREFUSED</td><td>The server can&apos;t be reached. Own server: <Code>listen_addresses</Code>, the firewall rule and the <Code>pg_hba.conf</Code> line (section 3). Supabase: the project may still be starting, or is paused (Restore it in the dashboard).</td></tr>
+              <tr><td>This is Supabase&apos;s Direct connection</td><td>Copy the pooler addresses instead: Transaction pooler (port 6543), and Session pooler (port 5432) for <i>Direct address</i>.</td></tr>
               <tr><td>Could not connect: getaddrinfo ENOTFOUND</td><td>The host name is misspelt, or it&apos;s Supabase&apos;s Direct connection. Use the pooler addresses.</td></tr>
               <tr><td>Could not connect: no pg_hba.conf entry … SSL off</td><td>Own server without TLS. Switch on <Code>ssl = on</Code>, or add <Code>?sslmode=disable</Code> only for a server on a private network.</td></tr>
               <tr><td>PostgreSQL 15 or newer is needed</td><td>Upgrade the server, or use a new Supabase project (always new enough).</td></tr>
@@ -189,7 +190,7 @@ systemctl reload postgresql`}</Pre>
         <Section id="after" title="9. Later: backups, a new address, moving">
           <ul className="ml-5 flex list-disc flex-col gap-1">
             <li><b>New password or new server.</b> Use business › Data › <b>Change database address</b>. The new address must reach this business&apos;s own data; the data itself isn&apos;t touched.</li>
-            <li><b>New version of the app.</b> Every business database is updated on deploy. One that fails shows <i>needs attention</i>; press <b>Update database</b> on its page.</li>
+            <li><b>New version of the app.</b> Every business database is updated on deploy. One that fails shows <i>needs attention</i>; press <b>Update database</b> on its page. One that can&apos;t be reached stays open on the version that is live, with the error on its page.</li>
             <li><b>A copy of everything.</b> Use business › Data › <b>Export data</b>. The file restores in the desktop app.</li>
             <li><b>Moving a business between databases.</b> Today only from the main database into its own. For any other move, restore an Export, or <Code>pg_dump</Code> / <Code>pg_restore</Code> the database, then Change database address.</li>
           </ul>
