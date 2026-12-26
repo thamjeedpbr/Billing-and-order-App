@@ -16,6 +16,7 @@ import { inTransitValue } from "./stock-value";
  *   purchase        Cr party = grand · Cr Discount Received · Dr Input tax · Dr/Cr Round off · Dr Purchase (incl. freight)
  *   purchase return the mirror, to Purchase Return
  *   expense         Dr expense head (net) · Dr Input tax · Cr Expenses Payable (Cr the staff member when it is for one)
+ *   asset bought    an expense document with an asset ledger: Dr that Fixed Assets ledger (net) in place of the expense head
  *   capitalised exp a refurbish expense whose cost went into a used phone's stock cost (meta.capitalised, used-devices.ts)
  *                   posts like any expense: stock is periodic, and addCostToLayer writes a `revaluation` movement
  *                   pair, so the phone's higher closing stock value offsets it until the phone sells (a separate "capitalised" stock ledger counted it twice). The FIFO
@@ -34,7 +35,7 @@ export type GlRow = { at: string; key: string; amt: string; src: string; src_id:
 export function glSql(bid: number): SQL {
   return sql`(
   with d as (
-    select d.id, d.type, d.doc_no, d.doc_date as at, d.contact_id, d.expense_category_id, d.expense_for_user_id, d.notes,
+    select d.id, d.type, d.doc_no, d.doc_date as at, d.contact_id, d.expense_category_id, d.asset_ledger_id, d.expense_for_user_id, d.notes,
            d.grand_total as g, d.tax_amount as tx, d.round_off as ro,
            -- a bill discount that also lowered the tax (computeTotals) books only its taxable part as Discount: the tax
            -- part is simply tax not charged (Σ line tax − tax_amount). 0 for documents billed before, and for those without lines.
@@ -72,10 +73,10 @@ export function glSql(bid: number): SQL {
   union all
   select d.at, 'sys:round_off', -d.party_sign * d.ro, 'doc', d.id, d.doc_no, d.type from sign d where d.ro <> 0 and d.type <> 'expense'
   union all
-  -- the balancing figure: net sales / returns / purchases (purchase freight stays in Purchase) / expense head
+  -- the balancing figure: net sales / returns / purchases (purchase freight stays in Purchase) / expense head or asset
   select d.at,
          case d.type when 'sale' then 'sys:sales' when 'sale_return' then 'sys:sales_return' when 'purchase' then 'sys:purchase'
-                     when 'purchase_return' then 'sys:purchase_return' else coalesce('expense:' || d.expense_category_id, 'expense:none') end,
+                     when 'purchase_return' then 'sys:purchase_return' else coalesce('ledger:' || d.asset_ledger_id, 'expense:' || d.expense_category_id, 'expense:none') end,
          case when d.type = 'expense' then d.g - d.tx
               when d.type like 'sale%' then -d.party_sign * (d.g + d.disc - d.tx - d.chg - d.ro)
               else -d.party_sign * (d.g + d.disc - d.tx - d.ro) end,
@@ -226,7 +227,7 @@ export async function ledgerStatement(session: Session, key: string, range: { fr
   const opening = new Decimal(t?.op ?? 0), dr = new Decimal(t?.dr ?? 0), cr = new Decimal(t?.cr ?? 0);
   const lines: StatementLine[] = rows.filter((r) => r.at != null).map((r) => {
     const a = new Decimal(r.amt!); const bal = opening.plus(r.run!);
-    const what = r.src === "doc" ? DOC_LABEL[r.note ?? ""] ?? r.note : r.src === "pay" ? "Payment" : r.src === "jv" ? "Journal" : "Opening";
+    const what = r.src === "doc" ? r.note === "expense" && k.startsWith("ledger:") ? "Asset bought" : DOC_LABEL[r.note ?? ""] ?? r.note : r.src === "pay" ? "Payment" : r.src === "jv" ? "Journal" : "Opening";
     return { at: new Date(r.at!).toISOString(), src: r.src, srcId: r.src_id == null ? null : Number(r.src_id), docType: r.src === "doc" ? r.note : null, ref: r.ref,
       note: [what, r.party, r.src !== "doc" ? r.note : null].filter(Boolean).join(" · "), debit: a.gt(0) ? a.toFixed(2) : "", credit: a.lt(0) ? a.neg().toFixed(2) : "", balance: bal.toFixed(2) };
   });

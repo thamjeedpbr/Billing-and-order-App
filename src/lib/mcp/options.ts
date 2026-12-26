@@ -4,7 +4,7 @@ import { can, type Session } from "@/lib/auth/session";
 import { paymentOptions } from "@/lib/services/purchase-options";
 import { productFormOptions } from "@/lib/services/products";
 import { inventoryOptions } from "@/lib/services/inventory";
-import { expenseOptions } from "@/lib/services/expenses";
+import { assetOptions, expenseOptions } from "@/lib/services/expenses";
 import { contactFormOptions } from "@/lib/services/options";
 import { repairFormOptions } from "@/lib/services/repair-options";
 import { rentalOptions } from "@/lib/services/rental-queries";
@@ -30,6 +30,7 @@ const LISTS: Record<string, List> = {
   price_groups: { perms: [...PRODUCT, "contact.customer.create", "contact.customer.update"], load: product("priceGroups") },
   customer_groups: { perms: ["contact.customer.create", "contact.customer.update"], load: async (s) => (await contactFormOptions(s.business!.id)).customerGroups.map((g) => ({ id: Number(g.value), name: g.label })) },
   expense_categories: { perms: ["expense.create", "expense.update"], load: async (s) => (await expenseOptions(s)).categories },
+  fixed_assets: { perms: ["expense.create", "expense.update"], load: (s) => assetOptions(s) },
   stock_adjustment_reasons: { perms: ["stock.adjust.create"], load: async (s) => (await inventoryOptions(s)).reasons.map((r) => ({ id: r.id, name: r.name, direction: r.direction })) },
   technicians: { perms: ["repair.create", "repair.assign_technician"], module: "repair", load: async (s) => (await repairFormOptions(s)).users },
   rental_fleets: { perms: ["rental.create"], module: "rental", load: async (s) => (await rentalOptions(s)).fleets },

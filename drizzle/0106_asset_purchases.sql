@@ -1,0 +1,3 @@
+ALTER TABLE "documents" ADD COLUMN "asset_ledger_id" bigint;--> statement-breakpoint
+ALTER TABLE "documents" ADD CONSTRAINT "documents_asset_ledger_id_ledgers_id_fk" FOREIGN KEY ("asset_ledger_id") REFERENCES "public"."ledgers"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "documents_asset_ledger_idx" ON "documents" USING btree ("asset_ledger_id") WHERE asset_ledger_id is not null;

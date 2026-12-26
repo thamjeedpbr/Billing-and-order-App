@@ -743,6 +743,13 @@
       "when": 1798004349528,
       "tag": "0105_contact_id_authority",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1798258515409,
+      "tag": "0106_asset_purchases",
+      "breakpoints": true
     }
   ]
 }

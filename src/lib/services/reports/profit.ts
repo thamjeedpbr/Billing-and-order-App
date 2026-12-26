@@ -4,7 +4,7 @@ import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import type { ReportDef, ReportFilters, ReportResult, Row } from "@/lib/reports/types";
-import { window, localDay, locScope, n2 } from "@/lib/reports/sql";
+import { NOT_ASSET, window, localDay, locScope, n2 } from "@/lib/reports/sql";
 import { inTransitValue } from "@/lib/services/stock-value";
 import { plSplitSettings, PL_SPLIT_LABELS, PL_SPLIT_RULES } from "@/lib/pl-modules";
 import { profitByModule, profitModulePanel } from "./profit-modules";
@@ -24,7 +24,7 @@ export const FINAL = sql`('final')`;
 
 /** Documents of one type / status set inside the window and the user's locations (alias `d`). */
 export const docsOf = (session: Session, f: ReportFilters, type: string, statuses: SQL) =>
-  sql`d.business_id = ${bidOf(session)} and d.type = ${type} and d.status in ${statuses} and ${window(f, "d.doc_date")} and ${locScope(session, f, "d.location_id")}${type === "expense" ? CAPITALISED : sql``}`;
+  sql`d.business_id = ${bidOf(session)} and d.type = ${type} and d.status in ${statuses} and ${window(f, "d.doc_date")} and ${locScope(session, f, "d.location_id")}${type === "expense" ? sql`${CAPITALISED} and ${NOT_ASSET}` : sql``}`;
 /** A refurbish paid in cash (used-devices.ts) is an expense whose cost went into the phone's stock cost — counted in cost of goods, not again here. */
 const CAPITALISED = sql` and coalesce(d.meta->>'capitalised', '') <> 'true'`;
 /** Stock movements (alias `m`) in the user's locations, with a bound expression. */

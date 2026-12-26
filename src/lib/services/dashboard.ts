@@ -68,7 +68,7 @@ const netSales = (s: Session, f: ReportFilters) => sql`(select coalesce(sum(case
 const invoiceCount = (s: Session, f: ReportFilters) => sql`(select count(*)::int
   from documents d where d.business_id = ${bidOf(s)} and d.type = 'sale' and d.status = 'final' and ${window(f, "d.doc_date")} and ${locScope(s, f, "d.location_id")})`;
 const docTotal = (s: Session, f: ReportFilters, type: string, statuses: SQL) => sql`(select coalesce(sum(d.grand_total), 0)
-  from documents d where d.business_id = ${bidOf(s)} and d.type = ${type} and d.status in ${statuses} and ${window(f, "d.doc_date")} and ${locScope(s, f, "d.location_id")})`;
+  from documents d where d.business_id = ${bidOf(s)} and d.type = ${type} and d.asset_ledger_id is null and d.status in ${statuses} and ${window(f, "d.doc_date")} and ${locScope(s, f, "d.location_id")})`;
 const openTotal = (s: Session, f: ReportFilters, billed: SQL) => sql`(select coalesce(sum(d.grand_total - d.paid_total), 0)
   from documents d where d.business_id = ${bidOf(s)} and ${billed} and d.grand_total - d.paid_total > 0.005 and ${locScope(s, f, "d.location_id")})`;
 const CUST_BILLED = sql`d.type = 'sale' and d.status = 'final'`;

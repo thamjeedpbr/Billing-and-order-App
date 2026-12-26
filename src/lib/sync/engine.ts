@@ -39,6 +39,13 @@ async function rowsOf(sql: Q, meta: SyncMeta, table: string, uids: string[], bid
   return new Map(found.map((f, n) => [f.u, rows[n]!]));
 }
 
+/** The assets bought (documents with an asset ledger) that node `node` didn't make itself — for a PC that took them before it knew that column (client.ts REFRESH 2). */
+export async function assetsBought(sql: Q, bid: number, node: string): Promise<Change[]> {
+  const ids = await sql<{ u: string }[]>`select uid::text as u from documents where business_id = ${bid} and asset_ledger_id is not null and origin_node is distinct from ${node}`;
+  const rows = await rowsOf(sql, await readMeta(sql), "documents", ids.map((i) => i.u), bid);
+  return [...rows].map(([u, r]) => ({ t: "documents", u, r }));
+}
+
 /** Replace local ids with uids in a batch of rows of one table. */
 async function outbound(sql: Q, m: TableMeta, rows: Row[]): Promise<Row[]> {
   const want = new Map<string, Set<string>>(); // table → ids

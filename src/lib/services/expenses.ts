@@ -18,6 +18,7 @@ import { creditJournalOf } from "./expense-credit";
 import { cancelExpenseTx } from "./expense-cancel";
 import { atLocalDate, localDay } from "@/lib/dates";
 import { assertOpenPeriod } from "./period-lock";
+import { ensureDefaultLedgers } from "./accounts-reports";
 import { logEvent } from "@/lib/db/log";
 import { assertAccountsMine } from "@/lib/auth/locations";
 import { moneyAmount } from "@/lib/money-input";
@@ -30,7 +31,9 @@ const canSeeExpense = (session: Session, d: { createdBy: number; locationId: num
 /** modules/expenses.md — expense = document(type 'expense', status 'final') + optional payment on the spot. */
 const optInt = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable());
 const schema = z.object({
-  expenseCategoryId: z.coerce.number({ message: "Pick a category" }).int(),
+  expenseCategoryId: optInt.default(null), // needed unless it is an asset (expense-post.ts assertOwned)
+  /** Buying a shop asset: a ledger under Fixed Assets, in place of the category */
+  assetLedgerId: optInt.default(null),
   locationId: z.coerce.number({ message: "Pick a location" }).int(),
   docDate: z.string().min(1, "Required"),
   amount: moneyAmount("Amount must be > 0", "Enter the amount"),
@@ -59,7 +62,7 @@ export const createExpense = action({
   },
 });
 export async function expenseFormAction(_prev: ActionResult<{ id: number; docNo: string }> | null, fd: FormData): Promise<ActionResult<{ id: number; docNo: string }>> {
-  const res = await createExpense({ expenseCategoryId: fd.get("expenseCategoryId"), locationId: fd.get("locationId"), docDate: fd.get("docDate"), amount: fd.get("amount"), taxAmount: fd.get("taxAmount"), contactId: fd.get("contactId") || null, expenseForUserId: fd.get("expenseForUserId") || null,
+  const res = await createExpense({ expenseCategoryId: fd.get("expenseCategoryId") || null, assetLedgerId: fd.get("assetLedgerId") || null, locationId: fd.get("locationId"), docDate: fd.get("docDate"), amount: fd.get("amount"), taxAmount: fd.get("taxAmount"), contactId: fd.get("contactId") || null, expenseForUserId: fd.get("expenseForUserId") || null,
     referenceNo: fd.get("referenceNo") || null, notes: fd.get("notes") || null, payNow: fd.get("payNow") === "on", paymentMethodId: fd.get("paymentMethodId") || null, accountId: fd.get("accountId") || null, paymentRef: fd.get("paymentRef") || null, split: fd.get("payNow") === "on" ? fd.get("paySplit") : null, salaryMonth: fd.get("salaryMonth") || null });
   if (res.ok) revalidatePath("/expenses");
   return res;
@@ -83,6 +86,8 @@ export const updateExpense = action({
       if ((d.meta as { investmentDealId?: number } | null)?.investmentDealId) throw new AppError("This is an investor's profit share from a settled deal — it can't be edited");
       await assertOpenPeriod(tx, bid, d.docDate);
       await assertOpenPeriod(tx, bid, input.docDate);
+      // the two are kept apart in the reports and by staff ledgers, salaries and credit journals: one can't turn into the other
+      if ((d.assetLedgerId != null) !== (input.assetLedgerId != null)) throw new AppError(d.assetLedgerId != null ? "This is an asset — to make it an expense, cancel it and enter it again" : "This is an expense — to make it an asset, cancel it and enter it again");
       await assertOwned(tx, session, input);
       const total = new Decimal(input.amount).plus(input.taxAmount).toDecimalPlaces(2);
       // on credit to a contact (expense-credit.ts): its journal carries the amount to that contact — keep the two in step
@@ -94,15 +99,15 @@ export const updateExpense = action({
       if (total.lt(new Decimal(d.paidTotal).minus(0.005))) throw new AppError(`Total can't be less than what is already paid (${new Decimal(d.paidTotal).toFixed(2)})`, "amount");
       const at = input.docDate === localDay(d.docDate, session.business!.timeZone) ? d.docDate : docDateOf(input.docDate, d.docDate, session.business!.timeZone);
       if (creditJournalId != null) await tx.update(s.journals).set({ journalDate: at, locationId: input.locationId, updatedAt: new Date() }).where(and(eq(s.journals.id, creditJournalId), eq(s.journals.businessId, bid)));
-      await tx.update(s.documents).set({ locationId: input.locationId, contactId: input.contactId, expenseCategoryId: input.expenseCategoryId, expenseForUserId: input.expenseForUserId, docDate: at, finalisedAt: at,
+      await tx.update(s.documents).set({ locationId: input.locationId, contactId: input.contactId, expenseCategoryId: input.expenseCategoryId, assetLedgerId: input.assetLedgerId, expenseForUserId: input.expenseForUserId, docDate: at, finalisedAt: at,
         referenceNo: input.referenceNo, notes: input.notes, subtotal: total.toString(), taxAmount: String(input.taxAmount), taxBreakup: expenseTaxBreakup(session.business, input.amount, input.taxAmount), grandTotal: total.toString(), updatedAt: new Date() }).where(eq(s.documents.id, id));
       if (input.contactId !== d.contactId) {
         await tx.execute(sql`update payments set contact_id = ${input.contactId}, updated_at = now() where business_id = ${bid} and id in (select payment_id from payment_allocations where document_id = ${id})`);
       }
       await refreshPaid(tx, id);
       const changes: Record<string, unknown> = {};
-      const before = { total: new Decimal(d.grandTotal).toFixed(2), contactId: d.contactId, expenseForUserId: d.expenseForUserId, expenseCategoryId: d.expenseCategoryId, locationId: d.locationId, docDate: d.docDate.toISOString().slice(0, 10), referenceNo: d.referenceNo, notes: d.notes };
-      const after = { total: total.toFixed(2), contactId: input.contactId, expenseForUserId: input.expenseForUserId, expenseCategoryId: input.expenseCategoryId, locationId: input.locationId, docDate: at.toISOString().slice(0, 10), referenceNo: input.referenceNo, notes: input.notes };
+      const before = { total: new Decimal(d.grandTotal).toFixed(2), contactId: d.contactId, expenseForUserId: d.expenseForUserId, expenseCategoryId: d.expenseCategoryId, assetLedgerId: d.assetLedgerId, locationId: d.locationId, docDate: d.docDate.toISOString().slice(0, 10), referenceNo: d.referenceNo, notes: d.notes };
+      const after = { total: total.toFixed(2), contactId: input.contactId, expenseForUserId: input.expenseForUserId, expenseCategoryId: input.expenseCategoryId, assetLedgerId: input.assetLedgerId, locationId: input.locationId, docDate: at.toISOString().slice(0, 10), referenceNo: input.referenceNo, notes: input.notes };
       for (const k of Object.keys(after) as Array<keyof typeof after>) if (before[k] !== after[k]) changes[k] = { from: before[k], to: after[k] };
       await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "expense", entityId: id, action: "updated", changes });
       return { id, docNo: d.docNo ?? "" };
@@ -110,7 +115,7 @@ export const updateExpense = action({
   },
 });
 export async function expenseUpdateFormAction(id: number, _prev: ActionResult<{ id: number; docNo: string }> | null, fd: FormData): Promise<ActionResult<{ id: number; docNo: string }>> {
-  const res = await updateExpense({ id, expenseCategoryId: fd.get("expenseCategoryId"), locationId: fd.get("locationId"), docDate: fd.get("docDate"), amount: fd.get("amount"), taxAmount: fd.get("taxAmount"), contactId: fd.get("contactId") || null, expenseForUserId: fd.get("expenseForUserId") || null,
+  const res = await updateExpense({ id, expenseCategoryId: fd.get("expenseCategoryId") || null, assetLedgerId: fd.get("assetLedgerId") || null, locationId: fd.get("locationId"), docDate: fd.get("docDate"), amount: fd.get("amount"), taxAmount: fd.get("taxAmount"), contactId: fd.get("contactId") || null, expenseForUserId: fd.get("expenseForUserId") || null,
     referenceNo: fd.get("referenceNo") || null, notes: fd.get("notes") || null });
   if (res.ok) { revalidatePath("/expenses"); revalidatePath(`/expenses/${id}`); }
   return res;
@@ -185,19 +190,20 @@ export async function listExpenses(session: Session, q: { search?: string; categ
   if (q.userId) conds.push(sql`coalesce(${s.documents.expenseForUserId}, ${s.documents.createdBy}) = ${q.userId}`);
   if (q.status === "due") conds.push(and(sql`${s.documents.paymentStatus} <> 'paid'`, eq(s.documents.status, "final"))!);
   else if (q.status === "paid") conds.push(and(eq(s.documents.paymentStatus, "paid"), eq(s.documents.status, "final"))!);
+  else if (q.status === "asset") conds.push(sql`${s.documents.assetLedgerId} is not null`, eq(s.documents.status, "final"));
   else if (q.status === "cancelled") conds.push(eq(s.documents.status, "cancelled"));
   // From / To are local calendar days on the business clock (docs/06 §18), not UTC days
   const day = sql`(${s.documents.docDate} at time zone ${session.business!.timeZone ?? "Asia/Kolkata"})::date`;
   const DAY = /^\d{4}-\d{2}-\d{2}$/;
   if (q.from && DAY.test(q.from)) conds.push(sql`${day} >= ${q.from}::date`);
   if (q.to && DAY.test(q.to)) conds.push(sql`${day} <= ${q.to}::date`);
-  if (q.search) conds.push(or(ilike(s.documents.docNo, `%${q.search}%`), ilike(s.documents.referenceNo, `%${q.search}%`), ilike(s.documents.notes, `%${q.search}%`), ilike(s.expenseCategories.name, `%${q.search}%`), sql`exists (select 1 from contacts sc where sc.id = ${s.documents.contactId} and sc.display_name ilike ${`%${q.search}%`})`)!);
+  if (q.search) conds.push(or(ilike(s.documents.docNo, `%${q.search}%`), ilike(s.documents.referenceNo, `%${q.search}%`), ilike(s.documents.notes, `%${q.search}%`), ilike(s.expenseCategories.name, `%${q.search}%`), sql`exists (select 1 from ledgers al where al.id = ${s.documents.assetLedgerId} and al.name ilike ${`%${q.search}%`})`, sql`exists (select 1 from contacts sc where sc.id = ${s.documents.contactId} and sc.display_name ilike ${`%${q.search}%`})`)!);
   const where = and(...conds);
-  const rows = await db.select({ d: s.documents, category: s.expenseCategories.name, location: s.locations.name, contact: s.contacts.displayName, contactMobile: s.contacts.mobile, by: s.users.firstName, forUser: sql<string | null>`(select first_name || coalesce(' ' || last_name, '') from users u where u.id = ${s.documents.expenseForUserId})`, contactKind: s.contacts.kind })
+  const rows = await db.select({ d: s.documents, category: sql<string | null>`coalesce(${s.expenseCategories.name}, (select al.name from ledgers al where al.id = ${s.documents.assetLedgerId}))`, location: s.locations.name, contact: s.contacts.displayName, contactMobile: s.contacts.mobile, by: s.users.firstName, forUser: sql<string | null>`(select first_name || coalesce(' ' || last_name, '') from users u where u.id = ${s.documents.expenseForUserId})`, contactKind: s.contacts.kind })
     .from(s.documents).leftJoin(s.expenseCategories, eq(s.expenseCategories.id, s.documents.expenseCategoryId)).leftJoin(s.locations, eq(s.locations.id, s.documents.locationId)).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).leftJoin(s.users, eq(s.users.id, s.documents.createdBy))
     .where(where).orderBy(desc(s.documents.docDate), desc(s.documents.id)).limit(pageSize).offset((page - 1) * pageSize);
   const agg = await db.select({ n: sql<number>`count(*)`, total: sql<string>`coalesce(sum(grand_total) filter (where status = 'final'), 0)`, due: sql<string>`coalesce(sum(grand_total - paid_total) filter (where status = 'final'), 0)` }).from(s.documents).leftJoin(s.expenseCategories, eq(s.expenseCategories.id, s.documents.expenseCategoryId)).where(where);
-  const month = await db.select({ v: sql<string>`coalesce(sum(grand_total), 0)` }).from(s.documents).where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "expense"), eq(s.documents.status, "final"), can(session, "expense.view_all") ? undefined : eq(s.documents.createdBy, session.user.id), can(session, "location.access_all") ? undefined : inArray(s.documents.locationId, session.locationIds.length ? session.locationIds : [-1]), sql`doc_date >= date_trunc('month', now() at time zone ${session.business!.timeZone ?? "Asia/Kolkata"}) at time zone ${session.business!.timeZone ?? "Asia/Kolkata"}`));
+  const month = await db.select({ v: sql<string>`coalesce(sum(grand_total), 0)` }).from(s.documents).where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "expense"), isNull(s.documents.assetLedgerId), eq(s.documents.status, "final"), can(session, "expense.view_all") ? undefined : eq(s.documents.createdBy, session.user.id), can(session, "location.access_all") ? undefined : inArray(s.documents.locationId, session.locationIds.length ? session.locationIds : [-1]), sql`doc_date >= date_trunc('month', now() at time zone ${session.business!.timeZone ?? "Asia/Kolkata"}) at time zone ${session.business!.timeZone ?? "Asia/Kolkata"}`));
   return { rows, total: Number(agg[0]?.n ?? 0), page, pageSize, kpi: { total: agg[0]!.total, due: agg[0]!.due, month: month[0]!.v } };
 }
 export async function getExpense(session: Session, id: number) {
@@ -206,6 +212,7 @@ export async function getExpense(session: Session, id: number) {
   const d = await db.query.documents.findFirst({ where: and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "expense")) });
   if (!d || !canSeeExpense(session, d)) return null;
   const category = d.expenseCategoryId ? await db.query.expenseCategories.findFirst({ where: eq(s.expenseCategories.id, d.expenseCategoryId) }) : null;
+  const asset = d.assetLedgerId ? await db.query.ledgers.findFirst({ where: eq(s.ledgers.id, d.assetLedgerId) }) : null;
   const location = d.locationId ? await db.query.locations.findFirst({ where: eq(s.locations.id, d.locationId) }) : null;
   const contact = d.contactId ? await db.query.contacts.findFirst({ where: eq(s.contacts.id, d.contactId) }) : null;
   const pays = await db.select({ p: s.payments, method: s.paymentMethods.name, account: s.paymentAccounts.name, amount: s.paymentAllocations.amount })
@@ -213,7 +220,7 @@ export async function getExpense(session: Session, id: number) {
     .where(and(eq(s.paymentAllocations.documentId, id), isNull(s.payments.deletedAt)));
   const by = await db.query.users.findFirst({ where: eq(s.users.id, d.createdBy) });
   const forUser = d.expenseForUserId ? await db.query.users.findFirst({ where: eq(s.users.id, d.expenseForUserId) }) : null;
-  return { ...d, category, location, contact, payments: pays, createdByName: by ? `${by.firstName} ${by.lastName ?? ""}`.trim() : "", forUserName: forUser ? `${forUser.firstName} ${forUser.lastName ?? ""}`.trim() : null };
+  return { ...d, category, asset, location, contact, payments: pays, createdByName: by ? `${by.firstName} ${by.lastName ?? ""}`.trim() : "", forUserName: forUser ? `${forUser.firstName} ${forUser.lastName ?? ""}`.trim() : null };
 }
 export async function expenseOptions(session: Session) {
   assertServerSession(session);
@@ -222,4 +229,12 @@ export async function expenseOptions(session: Session) {
   const locs = await db.select({ id: s.locations.id, name: s.locations.name }).from(s.locations).where(and(eq(s.locations.businessId, bid), isNull(s.locations.deletedAt))).orderBy(s.locations.id);
   const { methods, accounts } = await paymentOptions(session); // with kind / default account, as the payment sheet needs
   return { categories, locations: can(session, "location.access_all") ? locs : locs.filter((l) => session.locationIds.includes(l.id)), methods, accounts, defaultLocationId: session.user.defaultLocationId ?? locs[0]?.id ?? null, sym: session.business!.currencySymbol };
+}
+
+/** The Fixed Assets ledgers an asset can be bought on, with the ledgers every business starts with put in place first. */
+export async function assetOptions(session: Session) {
+  assertServerSession(session);
+  await ensureDefaultLedgers(session);
+  const db = await getDb();
+  return db.select({ id: s.ledgers.id, name: s.ledgers.name }).from(s.ledgers).where(and(eq(s.ledgers.businessId, session.business!.id), isNull(s.ledgers.deletedAt), eq(s.ledgers.groupKey, "fixed_assets"))).orderBy(s.ledgers.name);
 }

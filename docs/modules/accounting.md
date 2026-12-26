@@ -12,6 +12,7 @@ The ledger is **computed in SQL** (`services/gl.ts` → `glSql` / `glView`) from
 | Purchase (received / part received) | **Purchase** (balancing, freight included) · Input tax · Round Off (±) | Supplier · Discount Received |
 | Purchase return | Supplier | Purchase Return · Input tax |
 | Expense (final) | Expense head (net) · Input tax (a tax amount with no breakup → "Input Tax") | Expenses Payable |
+| Asset bought (an expense with `asset_ledger_id`, expenses.md §Buying an asset) | Fixed Assets ledger (net) · Input tax | Expenses Payable |
 | Payment in / out | Cash / bank account ↔ the other side | |
 | Journal | as entered | as entered |
 | Opening balances (contacts, payment accounts, chart ledgers) | ledger | Opening Balance Difference |

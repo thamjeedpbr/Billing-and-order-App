@@ -10,7 +10,8 @@ const body = z.object({
   snap: z.object({ i: z.number().int().min(0), after: z.string().uuid() }).optional(),
   cursor: z.object({ x: z.string().regex(/^\d{1,20}$/), s: z.string().regex(/^\d{1,19}$/) }).optional(),
   // the business row again (a PC downloaded before its country travelled — lib/sync/client.ts REFRESH)
-  refresh: z.literal("businesses").optional(),
+  // or the assets bought (downloaded before a PC knew their asset ledger)
+  refresh: z.enum(["businesses", "assets"]).optional(),
   // the end of a run: what the PC still has to send, and whether it is the shop PC (docs/18 §0 "Changing setup")
   report: z.object({ pending: z.boolean(), hub: z.boolean(), detail: pcCheckSchema.optional() }).optional(),
 });

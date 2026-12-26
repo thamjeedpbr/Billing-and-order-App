@@ -85,6 +85,8 @@ export async function capRows(f: ReportFilters, base: SQL, max: number, keep: st
 }
 
 export const n2 = (v: Cell) => Number(v ?? 0).toFixed(2);
+/** Leaves out expense documents that bought a shop asset (Fixed Assets, not a cost). The tax reports keep them: their tax is claimed like any other. Alias `d`. */
+export const NOT_ASSET = sql`d.asset_ledger_id is null`;
 export const userName = (alias: string) => sql.raw(`${alias}.first_name || coalesce(' ' || ${alias}.last_name, '')`);
 
 /** Locations the user may pick from in the toolbar. */

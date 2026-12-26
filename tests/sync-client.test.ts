@@ -122,8 +122,30 @@ run("PC sync runs", () => {
       r = await runSync(pc, opts);
       expect(r).toMatchObject({ ok: true, pushed: 0 });
       expect(await country()).toBe(ae!.id);
-      expect(JSON.parse((await pc<{ v: string }[]>`select value as v from sync_meta where key = 'sync.state'`)[0]!.v).refreshed).toBe(1);
+      expect(JSON.parse((await pc<{ v: string }[]>`select value as v from sync_meta where key = 'sync.state'`)[0]!.v).refreshed).toBe(2);
       expect((await runSync(pc, opts)).pulled).toBe(0);
+
+      // 3c. an asset bought on the website reaches the PC on the PC's own ledger; a PC that took it before it knew the
+      // column (its app not updated yet) has it as a cost with no category, and gets it right once it is updated
+      const [led] = await web<{ id: string; uid: string }[]>`insert into ledgers (business_id, name, group_key) values (${biz!.id}, 'Computers', 'fixed_assets') returning id::text, uid::text`;
+      const [bought] = await web<{ uid: string }[]>`insert into documents (public_id, business_id, type, status, doc_no, doc_date, created_by, subtotal, tax_amount, grand_total, asset_ledger_id)
+        values (${`asset-${biz!.id}`}, ${biz!.id}, 'expense', 'final', 'EXP-A1', now(), ${owner!.id}, '59000', '9000', '59000', ${led!.id}) returning uid::text`;
+      const onPc = async () => (await pc<{ l: string | null; uid: string | null }[]>`select l.name as l, l.uid::text as uid from documents d left join ledgers l on l.id = d.asset_ledger_id where d.uid = ${bought!.uid}`)[0];
+      await until(async () => { r = await runSync(pc, opts); return onPc(); }, (x) => !!x || !r.ok);
+      expect(await onPc()).toEqual({ l: "Computers", uid: led!.uid });
+      await pc.begin(async (tx) => { await tx`select set_config('app.sync_origin', 'W', true)`; await tx`update documents set asset_ledger_id = null where uid = ${bought!.uid}`; });
+      await pc`update sync_meta set value = jsonb_set(value::jsonb, '{refreshed}', '1')::text where key = 'sync.state'`;
+      expect(await runSync(pc, opts)).toMatchObject({ ok: true, pulled: 1, pushed: 0, conflicts: 0 });
+      expect((await onPc())!.uid).toBe(led!.uid);
+      expect((await runSync(pc, opts)).pulled).toBe(0); // only once
+
+      // 3d. and one bought on the PC reaches the website on the website's ledger
+      const [pcLed] = await pc<{ id: string }[]>`select id::text from ledgers where uid = ${led!.uid}`;
+      const [pcBuy] = await pc<{ uid: string }[]>`insert into documents (public_id, business_id, type, status, doc_no, doc_date, created_by, subtotal, tax_amount, grand_total, asset_ledger_id)
+        values (${`asset-pc-${biz!.id}`}, ${pv!.bid}, 'expense', 'final', 'EXP-S1-A1', now(), ${pu!.id}, '100', '0', '100', ${pcLed!.id}) returning uid::text`;
+      r = await until(() => runSync(pc, opts), (x) => x.pushed > 0 || !x.ok);
+      expect(r.ok).toBe(true);
+      expect((await web`select asset_ledger_id::text as l from documents where uid = ${pcBuy!.uid}`)[0]!.l).toBe(led!.id);
 
       // 4. a PC that already has its own business is not mixed in
       await pc2`insert into businesses (name) values ('Offline Shop')`;

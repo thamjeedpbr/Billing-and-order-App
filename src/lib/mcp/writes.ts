@@ -189,7 +189,7 @@ async function expenseInput(s: Session, id: number) {
   return {
     // the business's own day, as updateExpense compares it: the UTC day differs for anything entered before 05:30 in
     // India, and the patch would then move the expense (and its journal) to the day before
-    expenseCategoryId: e.expenseCategoryId, locationId: e.locationId, docDate: localDay(e.docDate, s.business!.timeZone),
+    expenseCategoryId: e.expenseCategoryId, assetLedgerId: e.assetLedgerId, locationId: e.locationId, docDate: localDay(e.docDate, s.business!.timeZone),
     // decimal.js, never float maths on money
     amount: new Decimal(e.grandTotal).minus(e.taxAmount).toNumber(), taxAmount: new Decimal(e.taxAmount).toNumber(),
     contactId: e.contactId, expenseForUserId: e.expenseForUserId,
@@ -274,7 +274,7 @@ export const WRITES: CatalogEntry[] = [
 
   // expenses
   write({ name: "expenses.create", fn: createExpense as Fn, ref: id("id", "expense"),
-    description: "Record an expense: expenseCategoryId (options.list), locationId, docDate, amount (before tax), taxAmount. payNow is true by default and then needs paymentMethodId; set payNow false when it is owed (contactId = who to pay)." }),
+    description: "Record an expense: expenseCategoryId (options.list), locationId, docDate, amount (before tax), taxAmount. payNow is true by default and then needs paymentMethodId; set payNow false when it is owed (contactId = who to pay). Buying equipment the shop keeps (computer, furniture, vehicle): give assetLedgerId (options.list fixed_assets) instead of expenseCategoryId, and it goes to Fixed Assets, not to costs." }),
   patch({
     name: "expenses.update", permission: ["expense.update"], schema: actionMeta(updateExpense)!.schema, idKey: "id",
     description: "Change an expense's category, date, amount, reference or notes.", hide: ["payNow", "paymentMethodId", "accountId", "paymentRef"],

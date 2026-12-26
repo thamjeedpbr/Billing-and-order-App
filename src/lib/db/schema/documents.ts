@@ -6,6 +6,7 @@ import { contacts } from "./contacts";
 import { products, variations } from "./products";
 import { units, taxCategories, priceGroups, customerGroups, expenseCategories, paymentMethods, paymentAccounts } from "./master";
 import { users } from "./auth";
+import { ledgers } from "./accounts";
 
 export type OtherCharge = { label: string; amount: string };
 export type TaxComponentAmt = { component: string; rate: number; amount: string };
@@ -47,6 +48,8 @@ export const documents = pgTable("documents", {
   // misc
   expenseCategoryId: fk("expense_category_id").references(() => expenseCategories.id),
   expenseForUserId: fk("expense_for_user_id").references(() => users.id),
+  /** An expense document that bought a shop asset (modules/expenses.md §Buying an asset): the Fixed Assets ledger it adds to, in place of a category. */
+  assetLedgerId: fk("asset_ledger_id").references((): AnyPgColumn => ledgers.id),
   notes: text("notes"), staffNote: text("staff_note"), attachmentUrl: text("attachment_url"),
   customFields: jsonb("custom_fields").notNull().default(sql`'{}'::jsonb`).$type<Record<string, unknown>>(),
   meta: jsonb("meta").notNull().default(sql`'{}'::jsonb`).$type<Record<string, unknown>>(),
@@ -89,6 +92,7 @@ export const documents = pgTable("documents", {
   index("documents_trip_idx").on(t.tripId).where(sql`trip_id is not null`),
   index("documents_location_idx").on(t.locationId, t.docDate),
   index("documents_parent_idx").on(t.parentId),
+  index("documents_asset_ledger_idx").on(t.assetLedgerId).where(sql`asset_ledger_id is not null`),
   // supplier bill no. duplicate check (unique per supplier per FY is enforced in purchases.ts — FY varies per business)
   index("documents_supplier_ref_idx").on(t.businessId, t.contactId, sql`lower(trim(${t.referenceNo}))`).where(sql`type = 'purchase' and reference_no is not null`),
   // POS pending panel, orders board, queue display: open (undelivered) orders / kitchen sales per location.

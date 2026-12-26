@@ -99,7 +99,7 @@ describe("VAT return boxes", () => {
     expect(get("Exempt sales").net).toBe("40.00");
     expect(get("Total sales")).toMatchObject({ net: "1240.00", vat: "45.00" });
     expect(get("Standard-rated purchases at 5%")).toMatchObject({ net: "400.00", vat: "20.00" });
-    expect(get("Expenses with VAT")).toMatchObject({ net: "60.00", vat: "3.00" });
+    expect(get("Expenses and assets bought with VAT")).toMatchObject({ net: "60.00", vat: "3.00" });
     expect(get("Total purchases")).toMatchObject({ net: "520.00", vat: "23.00" });
     expect(get("VAT payable").vat).toBe("22.00");
   });

@@ -151,6 +151,7 @@ export async function ledgerInUse(tx: Tx, businessId: number, ledgerId: number) 
   const key = `ledger:${ledgerId}`;
   const [r] = await tx.execute<{ n: number }>(sql`select
     (select count(*) from journal_lines l join journals j on j.id = l.journal_id where j.business_id = ${businessId} and (l.dr_key = ${key} or l.cr_key = ${key}))
-    + (select count(*) from payments p where p.business_id = ${businessId} and p.ledger_key = ${key} and p.deleted_at is null) as n`);
+    + (select count(*) from payments p where p.business_id = ${businessId} and p.ledger_key = ${key} and p.deleted_at is null)
+    + (select count(*) from documents d where d.business_id = ${businessId} and d.asset_ledger_id = ${ledgerId}) as n`);
   return Number(r?.n ?? 0) > 0;
 }
