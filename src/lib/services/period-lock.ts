@@ -1,5 +1,6 @@
 import "server-only";
 import { and, eq, inArray } from "drizzle-orm";
+import Decimal from "decimal.js";
 import * as s from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
 import { localDay } from "@/lib/dates";
@@ -16,6 +17,20 @@ export async function assertOpenPeriod(tx: Tx, businessId: number, at: Date | st
   if (!b?.until) return;
   const day = typeof at === "string" && at.length === 10 ? at : localDay(new Date(at), b.tz);
   if (day <= b.until) throw new AppError(`Books are locked up to ${fmtDate(b.until)} — this entry is dated ${fmtDate(day)}. Unlock the period in Accounts to change it.`);
+}
+
+/** An opening balance as one signed figure: + owed to us / debit, − owed by us / credit. */
+export const signedOpening = (amount: string | number | null | undefined, credit = false) => new Decimal(amount || 0).mul(credit ? -1 : 1);
+
+/**
+ * Opening balances sit before every entry (gl.ts openingSql), so they are inside whatever period is locked: while the
+ * books are locked the opening balance of a customer, supplier, cash / bank account or chart ledger can't be changed,
+ * and a new one can't bring one in. `was` is 0 for a new record; saving the same figure again is fine.
+ */
+export async function assertOpeningOpen(tx: Tx, businessId: number, was: Decimal, now: Decimal) {
+  if (was.toDecimalPlaces(4).eq(now.toDecimalPlaces(4))) return; // stored as numeric(18,4)
+  const [b] = await tx.select({ until: s.businesses.booksLockedUntil }).from(s.businesses).where(eq(s.businesses.id, businessId));
+  if (b?.until) throw new AppError(`Books are locked up to ${fmtDate(b.until)}, so opening balances can't be changed. Unlock the period in Accounts to change this one.`, "openingBalance");
 }
 
 /**

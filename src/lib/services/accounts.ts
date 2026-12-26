@@ -7,8 +7,9 @@ import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
 import { can, requireSession } from "@/lib/auth/session";
-import { CUSTOM_GROUPS, SYS, contactKey, groupOf } from "@/lib/accounts/chart";
-import { SYS_NOT_IN_JOURNAL, cancelJournalTx, createJournalTx, journalSchema, knownTaxComponents, ledgerInUse } from "./journal-post";
+import { SYS, contactKey, groupOf } from "@/lib/accounts/chart";
+import { SYS_NOT_IN_JOURNAL, cancelJournalTx, createJournalTx, journalSchema, knownTaxComponents } from "./journal-post";
+import { deleteLedgerTx, ledgerSchema, saveLedgerTx } from "./chart-ledger-post";
 import { postSalariesTx, salaryPostSchema } from "./money-post";
 import { describeLedgers, ledgerStatement, type StatementLine } from "./gl";
 import { logEvent } from "@/lib/db/log";
@@ -95,46 +96,23 @@ export async function journalEntries(date: string): Promise<JournalEntry[]> {
 
 // ------------------------------------------------------------------ chart ledgers
 
-const ledgerSchema = z.object({
-  name: z.string().trim().min(1, "Enter a name").max(80),
-  groupKey: z.string().refine((g) => CUSTOM_GROUPS.some((x) => x.key === g), "Pick a group"),
-  openingBalance: z.preprocess((v) => (v === "" || v == null ? 0 : v), z.coerce.number().min(0, "Enter a positive amount; pick Dr / Cr")),
-  openingDc: z.enum(["dr", "cr"]).default("dr"),
-  note: z.string().trim().max(200).nullable().default(null),
-});
-
 export const saveLedger = action({
-  schema: ledgerSchema.extend({ id: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable()) }),
-  permission: "account.chart.manage",
-  run: async ({ id, ...input }, session) => {
-    const db = await getDb(); const bid = session.business!.id;
-    const dup = await db.select({ id: s.ledgers.id }).from(s.ledgers).where(and(eq(s.ledgers.businessId, bid), isNull(s.ledgers.deletedAt), sql`lower(${s.ledgers.name}) = lower(${input.name})`));
-    if (dup.some((d) => d.id !== id)) throw new AppError("A ledger with this name exists", "name");
-    const values = { name: input.name, groupKey: input.groupKey, openingBalance: new Decimal(input.openingBalance).toFixed(4), openingDc: input.openingDc, note: input.note };
-    let out: number;
-    if (id) {
-      const [l] = await db.update(s.ledgers).set({ ...values, updatedAt: new Date() }).where(and(eq(s.ledgers.id, id), eq(s.ledgers.businessId, bid), isNull(s.ledgers.deletedAt))).returning({ id: s.ledgers.id });
-      if (!l) throw new AppError("Ledger not found");
-      out = l.id;
-    } else {
-      const [l] = await db.insert(s.ledgers).values({ businessId: bid, ...values }).returning({ id: s.ledgers.id });
-      out = l!.id;
-    }
+  schema: ledgerSchema, permission: "account.chart.manage",
+  run: async (input, session) => {
+    const db = await getDb();
+    const res = await db.transaction((tx) => saveLedgerTx(tx, session, input));
     revalidatePath("/accounts", "layout");
-    return { id: out };
+    return res;
   },
 });
 
 export const deleteLedger = action({
   schema: z.object({ id: z.coerce.number().int() }), permission: "account.chart.manage",
   run: async ({ id }, session) => {
-    const db = await getDb(); const bid = session.business!.id;
-    return db.transaction(async (tx) => {
-      if (await ledgerInUse(tx, bid, id)) throw new AppError("This ledger has entries — it can't be deleted");
-      await tx.update(s.ledgers).set({ deletedAt: new Date() }).where(and(eq(s.ledgers.id, id), eq(s.ledgers.businessId, bid)));
-      revalidatePath("/accounts", "layout");
-      return { ok: true };
-    });
+    const db = await getDb();
+    await db.transaction((tx) => deleteLedgerTx(tx, session, id));
+    revalidatePath("/accounts", "layout");
+    return { ok: true };
   },
 });
 

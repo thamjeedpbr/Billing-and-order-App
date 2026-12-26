@@ -16,6 +16,7 @@ import { businessCountry } from "@/lib/countries";
 import { normalizePhone } from "@/lib/phone";
 import { nextContactCode } from "./contact-code";
 import { logEvent } from "@/lib/db/log";
+import { assertOpeningOpen, signedOpening } from "./period-lock";
 import { taxWords } from "@/lib/tax-system";
 import { uaeGstType, uaeTaxProblem } from "@/lib/uae/scope";
 
@@ -56,6 +57,8 @@ function mobileKey(raw: string, business: Session["business"]): string {
   return (n.ok && n.value ? n.value : String(raw ?? "")).replace(/\D/g, "");
 }
 
+const openingOf = (c: { openingBalance: string | number; openingBalanceType: string }) => signedOpening(c.openingBalance, c.openingBalanceType === "payable");
+
 function permFor(kind: string, op: "create" | "update") { return kind === "supplier" ? `contact.supplier.${op}` : `contact.customer.${op}`; }
 
 /** The permission follows the kind being created: supplier staff need only the supplier key, "both" needs both. */
@@ -68,6 +71,7 @@ const createContactAs = (permission: string) => action({
     const bid = session.business!.id;
     await assertGroups(db, bid, input);
     const id = await db.transaction(async (tx) => {
+      await assertOpeningOpen(tx, bid, signedOpening(0), openingOf(input));
       const [row] = await tx.insert(s.contacts).values({
         ...toRow(input), businessId: bid, code: input.code || (await nextCode(tx, bid, input.kind)), displayName: displayName(input), publicToken: publicToken(await linkBusiness(tx, bid), ulid().toLowerCase()), createdBy: session.user.id,
       }).returning({ id: s.contacts.id });
@@ -107,6 +111,8 @@ export async function updateContact(id: number, raw: unknown): Promise<ActionRes
     for (const k of new Set([cur.kind, input.kind])) for (const key of k === "both" ? ["contact.customer.update", "contact.supplier.update"] : [permFor(k, "update")]) if (!can(session, key)) return { ok: false, error: { code: "FORBIDDEN", message: `You need permission: ${key}` } };
     await assertGroups(db, bid, input);
     await db.transaction(async (tx) => {
+      const [was] = await tx.select({ openingBalance: s.contacts.openingBalance, openingBalanceType: s.contacts.openingBalanceType }).from(s.contacts).where(and(eq(s.contacts.id, id), eq(s.contacts.businessId, bid))).for("update");
+      await assertOpeningOpen(tx, bid, openingOf(was!), openingOf(input));
       await tx.update(s.contacts).set({ ...toRow(input), displayName: displayName(input), updatedAt: new Date() }).where(and(eq(s.contacts.id, id), eq(s.contacts.businessId, bid)));
       await saveAddresses(tx, id, input); // only after the business-scoped lookup above: addresses carry no business_id of their own
       await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "contact", entityId: id, action: "updated" });
@@ -288,6 +294,7 @@ export async function importContacts(kind: "customer" | "supplier", rows: Import
     try {
       const input = parsed.data;
       const id = await db.transaction(async (tx) => {
+        await assertOpeningOpen(tx, bid, signedOpening(0), openingOf(input));
         const [row] = await tx.insert(s.contacts).values({ ...toRow(input), businessId: bid, code: input.code || (await nextCode(tx, bid, input.kind)), displayName: displayName(input), publicToken: publicToken(await linkBusiness(tx, bid), ulid().toLowerCase()), createdBy: session.user.id }).returning({ id: s.contacts.id });
         await saveAddresses(tx, row!.id, input);
         await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "contact", entityId: row!.id, action: "imported" });
@@ -295,6 +302,7 @@ export async function importContacts(kind: "customer" | "supplier", rows: Import
       });
       results.push({ row: rowNo, ok: true, id, name: displayName(input) });
     } catch (e) {
+      if (e instanceof AppError) { results.push({ row: rowNo, ok: false, name: name || biz, error: e.message }); continue; }
       const msg = e instanceof Error ? `${e.message} ${e.cause instanceof Error ? e.cause.message : ""}` : "";
       results.push({ row: rowNo, ok: false, name: name || biz, error: /contacts_code|unique/i.test(msg) ? "Code already in use" : "Could not save this row" });
     }
