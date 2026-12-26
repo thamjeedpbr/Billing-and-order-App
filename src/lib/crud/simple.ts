@@ -47,7 +47,9 @@ export type SimpleCrudConfig = {
   /** checked before a new record is created (plan limits, docs/19); throw `limitReached(message)` to refuse */
   beforeCreate?: (session: Session) => Promise<void>;
   /** Checked again inside the insert's transaction (a plan limit: two creates at once must not both pass). */
-  guardInsert?: (tx: SimpleTx, session: Session) => Promise<void>;
+  guardInsert?: (tx: SimpleTx, session: Session, values: Record<string, unknown>) => Promise<void>;
+  /** Checked inside the update's transaction, before the row changes (e.g. an opening balance in locked books). */
+  guardUpdate?: (tx: SimpleTx, session: Session, id: number, values: Record<string, unknown>) => Promise<void>;
   /** checked before a record is deleted (still in use somewhere); throw `limitReached(message)` to refuse */
   beforeDelete?: (id: number, session: Session) => Promise<void>;
   /** rows this user may see and change at all (e.g. accounts of their own shops); undefined = every row of the business */
@@ -136,7 +138,7 @@ export async function createSimple(cfg: SimpleCrudConfig, raw: unknown): Promise
     const db = await getDb();
     const values = { ...(cfg.beforeSave ? cfg.beforeSave(parsed.data, session) : parsed.data), businessId: session.business!.id };
     return db.transaction(async (tx) => {
-      if (cfg.guardInsert) await cfg.guardInsert(tx, session);
+      if (cfg.guardInsert) await cfg.guardInsert(tx, session, values);
       const [row] = await tx.insert(cfg.table).values(values as never).returning({ id: cfg.table.id });
       const id = Number((row as { id: unknown }).id);
       await logEvent(tx, { businessId: session.business!.id, userId: session.user.id, entity: cfg.key, entityId: id, action: "created", changes: redact(values) });
@@ -155,9 +157,12 @@ export async function updateSimple(cfg: SimpleCrudConfig, id: number, raw: unkno
     const values = { ...(cfg.beforeSave ? cfg.beforeSave(parsed.data, session, id) : parsed.data), updatedAt: new Date() };
     const where = and(eq(cfg.table.id, id), eq(cfg.table.businessId, session.business!.id), cfg.scope?.(session));
     if (cfg.scope && !(await db.select({ id: cfg.table.id }).from(cfg.table).where(where).limit(1))[0]) throw new GuardError("Not found");
-    await db.update(cfg.table).set(values as never).where(where);
-    await logEvent(db, { businessId: session.business!.id, userId: session.user.id, entity: cfg.key, entityId: id, action: "updated", changes: redact(values) });
-    return { id };
+    return db.transaction(async (tx) => {
+      if (cfg.guardUpdate) await cfg.guardUpdate(tx, session, id, values);
+      await tx.update(cfg.table).set(values as never).where(where);
+      await logEvent(tx, { businessId: session.business!.id, userId: session.user.id, entity: cfg.key, entityId: id, action: "updated", changes: redact(values) });
+      return { id };
+    });
   });
 }
 

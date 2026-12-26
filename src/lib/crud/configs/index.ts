@@ -9,6 +9,7 @@ import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import { limitReached, schemaFromFields, type SimpleCrudConfig, type FieldDef } from "../simple";
 import { AppError } from "@/lib/errors";
+import { assertOpeningOpen, signedOpening } from "@/lib/services/period-lock";
 import { myAccountsWhere } from "@/lib/auth/locations";
 import { normalizePhone } from "@/lib/phone";
 import { businessCountry } from "@/lib/countries";
@@ -144,6 +145,12 @@ export const paymentAccounts = simple({
   permissions: { view: "account.view", create: "account.create", update: "account.update", delete: "account.close" },
   // a branch user sees and changes shared accounts and their own shops' (another branch's cash drawer isn't theirs)
   scope: (session) => myAccountsWhere(session),
+  // an opening balance is part of every closed period (period-lock.ts)
+  guardInsert: (tx, session, v) => assertOpeningOpen(tx, session.business!.id, signedOpening(0), signedOpening(v.openingBalance as number)),
+  guardUpdate: async (tx, session, id, v) => {
+    const [cur] = await tx.select({ opening: s.paymentAccounts.openingBalance }).from(s.paymentAccounts).where(and(eq(s.paymentAccounts.id, id), eq(s.paymentAccounts.businessId, session.business!.id))).for("update");
+    if (cur) await assertOpeningOpen(tx, session.business!.id, signedOpening(cur.opening), signedOpening(v.openingBalance as number));
+  },
   fields: [
     { name: "name", label: "Name", type: "text", required: true, placeholder: "SBI current account" },
     { name: "accountTypeId", label: "Type", type: "select", options: opts(s.accountTypes) },
