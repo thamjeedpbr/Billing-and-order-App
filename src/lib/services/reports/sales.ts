@@ -3,7 +3,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import type { ReportDef, ReportFilters, ReportResult, Row } from "@/lib/reports/types";
-import { window, localDay, locScope, pick, optionRows, userName, n2, capRows } from "@/lib/reports/sql";
+import { NOT_ASSET, window, localDay, locScope, pick, optionRows, userName, n2, capRows } from "@/lib/reports/sql";
 import { DISC_EXC } from "./profit";
 
 /**
@@ -296,7 +296,7 @@ async function salesReps(session: Session, f: ReportFilters): Promise<ReportResu
         and ${window(f, "p.paid_at")} and ${locScope(session, f, "p.location_id")} group by 1),
     spent as (
       select coalesce(d.expense_for_user_id, d.created_by) as user_id, sum(d.grand_total) as expenses from documents d
-      where d.business_id = ${bid} and d.type = 'expense' and d.status = 'final' and ${window(f, "d.doc_date")} and ${locScope(session, f, "d.location_id")} group by 1)
+      where d.business_id = ${bid} and d.type = 'expense' and d.status = 'final' and ${NOT_ASSET} and ${window(f, "d.doc_date")} and ${locScope(session, f, "d.location_id")} group by 1)
     select ${userName("u")} as name, coalesce(sold.invoices, 0)::int as invoices, coalesce(sold.sales, 0) as sales, coalesce(sold.returns, 0) as returns,
       coalesce(sold.sales, 0) - coalesce(sold.returns, 0) as net, coalesce(got.payments, 0)::int as payments, coalesce(got.taken, 0) as taken, coalesce(got.refunded, 0) as refunded, coalesce(got.taken, 0) - coalesce(got.refunded, 0) as collected, coalesce(spent.expenses, 0) as expenses
     from users u

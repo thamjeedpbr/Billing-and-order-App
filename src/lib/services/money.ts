@@ -211,10 +211,10 @@ export async function voucherEntries(direction: "in" | "out", date: string): Pro
     join payment_methods pm on pm.id = p.payment_method_id
     left join payment_accounts acc on acc.id = p.account_id
     left join contacts c on c.id = p.contact_id
-    left join lateral (select coalesce(trim(u.first_name || ' ' || coalesce(u.last_name, '')), ec.name) as party,
-                              case when d.expense_for_user_id is not null then ec.name else 'Expense' end as what, d.notes
+    left join lateral (select coalesce(trim(u.first_name || ' ' || coalesce(u.last_name, '')), ec.name, al.name) as party,
+                              case when d.expense_for_user_id is not null then ec.name when d.asset_ledger_id is not null then 'Asset' else 'Expense' end as what, d.notes
                          from payment_allocations pa join documents d on d.id = pa.document_id and d.type = 'expense'
-                         left join expense_categories ec on ec.id = d.expense_category_id left join users u on u.id = d.expense_for_user_id
+                         left join expense_categories ec on ec.id = d.expense_category_id left join users u on u.id = d.expense_for_user_id left join ledgers al on al.id = d.asset_ledger_id
                         where pa.payment_id = p.id limit 1) ed on true
     where v.business_id = ${bid} and v.direction = ${direction} and (v.voucher_date at time zone ${tz})::date = ${date}::date and ${own} and ${myLocationsSql(session, "v.location_id")}
       and (p.deleted_at is null or v.cancelled_at is not null)

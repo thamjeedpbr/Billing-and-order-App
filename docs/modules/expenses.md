@@ -18,6 +18,15 @@ Record money going out that is not a purchase of stock: rent, salaries, electric
 9. **On credit from the counter** — Simple POS › More › Add expense › **Credit**: nothing leaves the drawer; the expense goes on someone's account, like a credit sale. A supplier (or customer & supplier) is owed more and a customer owes less: the expense posts as usual (Cr Expenses Payable) plus a linked journal Dr Expenses Payable, Cr the contact (`meta.creditJournalId`), and counts as settled (`meta.onAccount` → `refreshPaid`) so it is never paid again from Expenses. A staff member gets an unpaid expense "for" them (Cr their staff ledger), cleared when they are paid; an advance they hold is set against it. Cancelling the expense cancels its journal; the journal can't be cancelled on its own, and the expense's amount / contact can't be edited (cancel and enter again). `services/expense-credit.ts`.
 10. **Reports** — Expense report by category / sub-category / location / month / user / payee; expense vs budget (v1.5: `expense_budgets` per category per month); expenses in P&L; input-tax report; rep expense total (lanes).
 
+## Buying an asset (2026-12-26)
+Expenses › **Buy an asset** (`/expenses/buy-asset`) records something the shop keeps and uses (computer, furniture, vehicle) with its GST / VAT in one entry. Goods for sale are entered in Purchases.
+- It is an `expense` document (EXP- number) with `documents.asset_ledger_id` (a ledger in the group Fixed Assets) in place of `expense_category_id`. Paying, unpaid, edit, cancel and Lock books work as for any expense; the permissions are the same (`expense.*`). "+ New asset type" adds a Fixed Assets ledger (`account.chart.manage`).
+- Books: Dr the asset (price before tax), Dr Input tax, Cr Expenses Payable. **Tax** is entered only when it can be claimed back; otherwise it is part of the price.
+- It is not a cost: left out of the profit reports, the expense reports, the dashboard's Expenses, "This month" and the staff activity report (`reports/sql.ts NOT_ASSET`). It stays **in** the tax reports (Tax report, GSTR-3B, VAT return), what is owed, payments and the register report.
+- An asset can't become an expense or the other way round: cancel it and enter it again. It can't be put on a staff member's account. A ledger that assets were bought on can't be deleted, and it stays under Fixed Assets while it holds one.
+- Sync: the asset ledger travels as its uid like any link. A shop PC on an app version before 0106 drops it (the asset shows there as a cost with no category); once updated, it takes the assets bought once more (`lib/sync/client.ts` REFRESH 2).
+- Not included: depreciation (enter it with a journal), a register of single assets with serial numbers, and selling an asset.
+
 ## Data model (uses existing tables)
 ```sql
 -- documents: type='expense', status final|draft|cancelled (+ 'submitted'|'approved'|'rejected' when approvals on),

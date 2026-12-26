@@ -99,7 +99,7 @@ export function vatBoxes(rows: Agg[], expenses: { tax: string; net: string }, ta
   out.push({ box: "Sales", label: `Total sales and output ${tax}`, net: m2(outNet), vat: m2(outVat), strong: true });
   for (const r of rates("in")) out.push({ box: "Purchases", label: `Standard-rated purchases at ${pct(r)}`, net: m2(sum((x) => x.side === "in" && x.cls === "std" && D(x.rate).eq(r), "taxable")), vat: m2(sum((x) => x.side === "in" && x.cls === "std" && D(x.rate).eq(r), "tax")) });
   out.push({ box: "Purchases", label: "Zero-rated and exempt purchases", net: m2(sum((x) => x.side === "in" && x.cls !== "std", "taxable")), vat: "0.00" });
-  out.push({ box: "Purchases", label: `Expenses with ${tax}`, net: m2(D(expenses.net)), vat: m2(D(expenses.tax)) });
+  out.push({ box: "Purchases", label: `Expenses and assets bought with ${tax}`, net: m2(D(expenses.net)), vat: m2(D(expenses.tax)) });
   const inNet = sum((x) => x.side === "in", "taxable").plus(D(expenses.net)), inVat = sum((x) => x.side === "in", "tax").plus(D(expenses.tax));
   out.push({ box: "Purchases", label: `Total purchases and recoverable ${tax}`, net: m2(inNet), vat: m2(inVat), strong: true });
   const due = outVat.minus(inVat);

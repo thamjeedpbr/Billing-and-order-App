@@ -642,6 +642,10 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Also fixed: a PC restored from a backup could silently stop uploading new bills (`lib/sync/rebase.ts`); database updates no longer fail while a company is closed.
 - Not tried on a real PC. Release the website first, then the desktop app.
 
+## Buying a shop asset with GST / VAT — 2026-12-26 — docs/modules/expenses.md §Buying an asset
+- Expenses › **Buy an asset**: the price goes to Fixed Assets, the tax to input tax, nothing to costs. Migration 0106 (one column on `documents`). Tests: `tests/asset-purchase.test.ts`.
+- **Not built:** depreciation on its own, an asset register, selling an asset.
+
 ## UAE e-invoice file (U1) — 2026-12-23 — docs/37 §3
 - The PINT AE 1.0.4 file now carries shipping, other charges and round-off (it ends at the bill's own total), the credit note reason, trade licence or other ID, AED amounts per line, prices before and after discount, due date, real payment type, emirate codes and the export address.
 - **Check before sending** (`pintAeProblems`): the sale page lists what is missing and where to fix it; a bill with a problem is not sent and not counted (`meta.pintAe.status = 'fix'`). Saving a bill is never stopped by it.

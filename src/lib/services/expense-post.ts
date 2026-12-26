@@ -1,6 +1,6 @@
 import "server-only";
 import { taxSystemOf, vatPresetOf } from "@/lib/tax-system";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import Decimal from "decimal.js";
 import { ulid } from "ulid";
 import * as s from "@/lib/db/schema";
@@ -19,15 +19,17 @@ import { assertAccountsMine } from "@/lib/auth/locations";
 
 /** Expense posting, kept out of the "use server" file so the Money window can post it inside its own voucher transaction. */
 export type ExpenseInput = {
-  expenseCategoryId: number; locationId: number; docDate: string; amount: Decimal.Value; taxAmount: Decimal.Value;
+  expenseCategoryId: number | null; locationId: number; docDate: string; amount: Decimal.Value; taxAmount: Decimal.Value;
   contactId: number | null; expenseForUserId: number | null; referenceNo: string | null; notes: string | null;
   payNow: boolean; paymentMethodId: number | null; accountId: number | null; paymentRef: string | null;
   /** Multi-pay: paid with several methods, adding up to the total (then paymentMethodId / accountId / paymentRef are not used). */
   split?: SplitPay[] | null;
   meta?: Record<string, unknown>;
+  /** Bought a shop asset: the Fixed Assets ledger it adds to, in place of a category (modules/expenses.md §Buying an asset). */
+  assetLedgerId?: number | null;
 };
 
-export type Owned = { locationId: number; expenseCategoryId: number; contactId: number | null; expenseForUserId: number | null };
+export type Owned = { locationId: number; expenseCategoryId: number | null; assetLedgerId?: number | null; contactId: number | null; expenseForUserId: number | null };
 /** Ids arrive from the client: each must be a row of this business (and a location the user may post to). */
 export async function assertOwned(tx: Tx, session: Session, input: Owned) {
   const bid = session.business!.id;
@@ -36,9 +38,19 @@ export async function assertOwned(tx: Tx, session: Session, input: Owned) {
     if (id != null && !(await tx.select({ id: table.id }).from(table).where(and(eq(table.id, id), eq(table.businessId, bid))))[0]) throw new AppError(`Pick a valid ${label}`, field);
   };
   await owned(s.locations, input.locationId, "location", "locationId");
+  if (input.assetLedgerId != null) await assertAsset(tx, bid, input);
+  else if (input.expenseCategoryId == null) throw new AppError("Pick a category", "expenseCategoryId");
   await owned(s.expenseCategories, input.expenseCategoryId, "category", "expenseCategoryId");
   await owned(s.contacts, input.contactId, "contact", "contactId");
   await owned(s.users, input.expenseForUserId, "user", "expenseForUserId");
+}
+/** An asset goes to a live Fixed Assets ledger, and only there: no category, and not on a staff member's ledger. */
+async function assertAsset(tx: Tx, businessId: number, input: Owned) {
+  // the row lock keeps the ledger from being deleted or moved to another group while this is saved
+  const [l] = await tx.select({ group: s.ledgers.groupKey }).from(s.ledgers).where(and(eq(s.ledgers.id, input.assetLedgerId!), eq(s.ledgers.businessId, businessId), isNull(s.ledgers.deletedAt))).for("share");
+  if (l?.group !== "fixed_assets") throw new AppError("Pick an asset from Fixed Assets", "assetLedgerId");
+  if (input.expenseCategoryId != null) throw new AppError("Pick an asset or an expense category, not both", "expenseCategoryId");
+  if (input.expenseForUserId != null) throw new AppError("An asset can't be put on a staff member's account", "expenseForUserId");
 }
 /** A date-only input keeps the current time of day so same-day expenses stay in entry order. */
 export function docDateOf(v: string, keepTimeOf: Date = new Date(), tz?: string | null) {
@@ -75,7 +87,7 @@ export async function createExpenseTx(tx: Tx, session: Session, input: ExpenseIn
   const at = docDateOf(input.docDate, new Date(), session.business!.timeZone);
   await assertOpenPeriod(tx, bid, at); // nothing new in a closed period (Lock books)
   const docNo = await nextNumber(tx as never, { businessId: bid, locationId: input.locationId, docType: "expense", fyStartMonth: session.business!.fyStartMonth ?? 4 });
-  const [d] = await tx.insert(s.documents).values({ publicId: ulid(), businessId: bid, type: "expense", status: "final", docNo, locationId: input.locationId, contactId: input.contactId, expenseCategoryId: input.expenseCategoryId, expenseForUserId: input.expenseForUserId, docDate: at, referenceNo: input.referenceNo, notes: input.notes,
+  const [d] = await tx.insert(s.documents).values({ publicId: ulid(), businessId: bid, type: "expense", status: "final", docNo, locationId: input.locationId, contactId: input.contactId, expenseCategoryId: input.expenseCategoryId, assetLedgerId: input.assetLedgerId ?? null, expenseForUserId: input.expenseForUserId, docDate: at, referenceNo: input.referenceNo, notes: input.notes,
     subtotal: total.toString(), taxAmount: new Decimal(input.taxAmount).toDecimalPlaces(2).toString(), taxBreakup: expenseTaxBreakup(session.business, input.amount, input.taxAmount), grandTotal: total.toString(), createdBy: session.user.id, finalisedAt: at, meta: input.meta ?? {} }).returning({ id: s.documents.id });
   const paymentIds: number[] = [];
   if (input.payNow) {

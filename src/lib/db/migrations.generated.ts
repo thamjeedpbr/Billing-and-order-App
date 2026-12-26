@@ -1913,6 +1913,16 @@ export const MIGRATIONS: EmbeddedMigration[] = [
   "statements": [
    "ALTER TABLE \"contacts\" ADD COLUMN \"buyer_id_authority\" text;"
   ]
+ },
+ {
+  "tag": "0106_asset_purchases",
+  "when": 1798258515409,
+  "hash": "26d091d43bfe5c6dc4ec56c21d9155c4c203bed23bdea693f9b6b90f8c55253a",
+  "statements": [
+   "ALTER TABLE \"documents\" ADD COLUMN \"asset_ledger_id\" bigint;",
+   "ALTER TABLE \"documents\" ADD CONSTRAINT \"documents_asset_ledger_id_ledgers_id_fk\" FOREIGN KEY (\"asset_ledger_id\") REFERENCES \"public\".\"ledgers\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE INDEX \"documents_asset_ledger_idx\" ON \"documents\" USING btree (\"asset_ledger_id\") WHERE asset_ledger_id is not null;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

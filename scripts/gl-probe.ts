@@ -62,7 +62,7 @@ async function main() {
   console.log(`Accounts checked: ${accs.length}, mismatches: ${badAcc}`);
 
   // every expense head: GL = Σ (total − tax) of final expenses in that head
-  const heads = await db.execute<{ id: number | null; v: string }>(sql`select expense_category_id as id, sum(grand_total - tax_amount)::text as v from documents where business_id = ${business.id} and type = 'expense' and status = 'final' group by 1`);
+  const heads = await db.execute<{ id: number | null; v: string }>(sql`select expense_category_id as id, sum(grand_total - tax_amount)::text as v from documents where business_id = ${business.id} and type = 'expense' and status = 'final' and asset_ledger_id is null group by 1`); // assets bought are on their Fixed Assets ledger
   let badHead = 0;
   for (const h of heads) { const gl = bals.find((b) => b.key === (h.id == null ? "expense:none" : `expense:${h.id}`))?.closing ?? new Decimal(0); if (!gl.minus(h.v).abs().lte(0.01)) { badHead++; console.log(`MISMATCH expense head ${h.id}: GL ${gl.toFixed(2)} vs ${h.v}`); } }
   console.log(`Expense heads checked: ${heads.length}, mismatches: ${badHead}`);

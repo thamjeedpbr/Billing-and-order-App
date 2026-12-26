@@ -182,7 +182,7 @@ export async function counterExpenseHeads(locationId: number): Promise<{ heads: 
       .where(and(eq(s.expenseCategories.businessId, bid), isNull(s.expenseCategories.deletedAt), eq(s.expenseCategories.isActive, true)))
       .orderBy(sql`${s.expenseCategories.isFavourite} desc`, sql`${used} desc`, s.expenseCategories.name).limit(60),
     db.select({ v: sql<string>`coalesce(sum(${s.documents.grandTotal}), 0)::text` }).from(s.documents)
-      .where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "expense"), sql`${s.documents.status} in ('final', 'approved')`,
+      .where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "expense"), isNull(s.documents.assetLedgerId), sql`${s.documents.status} in ('final', 'approved')`,
         eq(s.documents.locationId, locationId), sql`(${s.documents.docDate} at time zone ${tz})::date = ${today}::date`)),
   ]);
   return { heads: heads.map((h) => ({ ...h, used: Number(h.used ?? 0), today: h.today ?? "0" })), today: spent?.v ?? "0" };
@@ -395,7 +395,7 @@ export async function payFinder(q: string, scope: PayScope = "all"): Promise<Pay
   // saved as "not paid yet" (an expense put on someone's account is settled through that account, so it is left out);
   // own-only / branch-restricted staff see their own, as on the Expenses list
   const unpaid = (want("expense") || scope === "all") && can(session, "expense.pay")
-    ? db.select({ id: s.documents.id, docNo: s.documents.docNo, head: s.expenseCategories.name, date: s.documents.docDate, note: s.documents.notes,
+    ? db.select({ id: s.documents.id, docNo: s.documents.docNo, head: sql<string | null>`coalesce(${s.expenseCategories.name}, (select al.name from ledgers al where al.id = ${s.documents.assetLedgerId}))`, date: s.documents.docDate, note: s.documents.notes,
         due: sql<string>`(${s.documents.grandTotal} - ${s.documents.paidTotal})::numeric(18,2)::text`,
         to: sql<string | null>`coalesce(${s.contacts.displayName}, (select trim(u.first_name || ' ' || coalesce(u.last_name, '')) from users u where u.id = ${s.documents.expenseForUserId}))` })
       .from(s.documents).leftJoin(s.expenseCategories, eq(s.expenseCategories.id, s.documents.expenseCategoryId)).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId))
@@ -403,7 +403,7 @@ export async function payFinder(q: string, scope: PayScope = "all"): Promise<Pay
         sql`${s.documents.grandTotal} - ${s.documents.paidTotal} > 0.005`, sql`${s.documents.meta}->>'onCredit' is null`,
         can(session, "expense.view_all") ? undefined : eq(s.documents.createdBy, session.user.id),
         can(session, "location.access_all") ? undefined : inArray(s.documents.locationId, session.locationIds.length ? session.locationIds : [-1]),
-        has ? or(ilike(s.documents.docNo, term), ilike(s.documents.notes, term), ilike(s.documents.referenceNo, term), ilike(s.expenseCategories.name, term), ilike(s.contacts.displayName, term)) : undefined))
+        has ? or(ilike(s.documents.docNo, term), ilike(s.documents.notes, term), ilike(s.documents.referenceNo, term), ilike(s.expenseCategories.name, term), ilike(s.contacts.displayName, term), sql`exists (select 1 from ledgers al where al.id = ${s.documents.assetLedgerId} and al.name ilike ${term})`) : undefined))
       .orderBy(s.documents.docDate, s.documents.id).limit(n) : Promise.resolve([]);
 
   // the advance held for a customer: what heldForContact (settle-post.ts) gives back on a refund, for every customer at once
@@ -471,7 +471,8 @@ export async function moneyToday(direction: "in" | "out", locationId: number): P
     db.execute<{ id: number; label: string; amount: string; method: string | null; at: Date; voucher: string | null }>(sql`
       select p.id, p.amount::numeric(18,2)::text as amount, p.paid_at as at, m.name as method, v.doc_no as voucher,
              coalesce(c.display_name,
-               (select ec.name from payment_allocations a join documents d on d.id = a.document_id join expense_categories ec on ec.id = d.expense_category_id where a.payment_id = p.id limit 1),
+               (select coalesce(ec.name, al.name) from payment_allocations a join documents d on d.id = a.document_id left join expense_categories ec on ec.id = d.expense_category_id left join ledgers al on al.id = d.asset_ledger_id
+                 where a.payment_id = p.id and d.type = 'expense' limit 1),
                (select trim(u.first_name || ' ' || coalesce(u.last_name, '')) from users u where p.ledger_key = 'staff:' || u.id),
                nullif(p.note, ''), 'Payment') as label
         from payments p left join contacts c on c.id = p.contact_id left join payment_methods m on m.id = p.payment_method_id left join money_vouchers v on v.id = p.voucher_id

@@ -15,10 +15,12 @@ import { rebaseIfForeign } from "./rebase";
  */
 type State = { snap?: SnapPos; start?: Cursor; pull?: Cursor; push?: Cursor; refreshed?: number };
 /**
- * Bump when a business field starts to travel that PCs downloaded before did not get: each PC then takes the business
- * row once more. 1: country_id (was dropped — countries is local — so the PC showed every business as Indian).
+ * Bump when a field starts to travel that PCs downloaded before did not get: each PC then takes those rows once more.
+ * 1: the business row, for country_id (was dropped — countries is local — so the PC showed every business as Indian).
+ * 2: the assets bought, for documents.asset_ledger_id (0106): a PC not updated yet drops the column, and the asset would
+ *    stay there as a cost without a category.
  */
-const REFRESH = 1;
+const REFRESH = 2;
 /** Where the website pings this PC when something changed (near-instant sync, lib/sync/notify.ts). */
 /**
  * This PC's device token, for the website's password check at a user's first sign-in here (lib/desktop/login.ts). In
@@ -109,17 +111,18 @@ export async function runSync(sql: Sql, opts: { appUrl: string; token: string; b
       await save();
       if (more) out.more = true;
     }
-    // 3a. once per REFRESH: the business row again, now that this PC's own edits of it are up. An older website ignores
+    // 3a. once per REFRESH: those rows again, now that this PC's own edits of them are up. An older website ignores
     // `refresh` and answers a normal pull from `cursor` (just pulled: next to nothing); that answer is not used and this
     // is tried again next run.
-    if ((st.refreshed ?? 0) < REFRESH && !out.more && !behind) {
-      const page = await call<{ changes: Change[]; refresh?: string }>(opts.appUrl, "/api/sync/pull", opts.token, { refresh: "businesses", cursor: st.pull });
-      if (page.refresh === "businesses") {
-        const r = await apply(sql, WEB_NODE, page.changes.filter((c) => c.t === "businesses"), bid, { seen: st.push ?? START });
-        out.pulled += r.applied;
-        st.refreshed = REFRESH;
-        await save();
-      }
+    for (const [level, what, table] of [[1, "businesses", "businesses"], [2, "assets", "documents"]] as const) {
+      if ((st.refreshed ?? 0) >= level || out.more || behind) continue;
+      // a website that doesn't know `what` yet refuses the request: the bills are synced, so that is not a failed run
+      const page = await call<{ changes: Change[]; refresh?: string }>(opts.appUrl, "/api/sync/pull", opts.token, { refresh: what, cursor: st.pull }).catch((e) => { if (e instanceof AppError) return null; throw e; });
+      if (page?.refresh !== what) break;
+      const r = await apply(sql, WEB_NODE, page.changes.filter((c) => c.t === table), bid, { seen: st.push ?? START });
+      out.pulled += r.applied;
+      st.refreshed = level;
+      await save();
     }
     // 3b. ZATCA (docs/36 §9): this PC's signed bills up to the website, the answers it got for them down. Best effort —
     // a website without /api/sync/zatca yet, or a problem here, never fails the sync of the bills themselves.

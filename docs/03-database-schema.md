@@ -519,6 +519,7 @@ create table documents (                              -- reference: transactions
   -- misc
   commission_agent_id bigint references users(id),
   expense_category_id bigint references expense_categories(id),   -- type='expense'
+  asset_ledger_id bigint references ledgers(id),                  -- type='expense' that bought a shop asset: its Fixed Assets ledger, in place of a category
   expense_for_user_id bigint references users(id),
   exchange_rate  numeric(18,6) not null default 1,
   notes          text,                                -- printed on invoice

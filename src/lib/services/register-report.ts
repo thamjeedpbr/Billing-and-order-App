@@ -56,13 +56,14 @@ export async function registerReportData(db: Tx, bid: number, registerId: number
       select p.direction, p.amount::text, p.is_refund, p.is_change_return, p.note, pm.name as method, pm.is_cash,
              c.display_name as contact, lg.name as ledger,
              d.type as doc_type, d.doc_no, d.meta->>'registerId' as doc_register, d.notes as doc_notes,
-             ec.name as head, nullif(trim(concat_ws(' ', u.first_name, u.last_name)), '') as for_user
+             coalesce(ec.name, al.name) as head, nullif(trim(concat_ws(' ', u.first_name, u.last_name)), '') as for_user
         from payments p
         join payment_methods pm on pm.id = p.payment_method_id
         left join contacts c on c.id = p.contact_id
         left join ledgers lg on p.ledger_key = 'ledger:' || lg.id
         left join lateral (select d.* from payment_allocations a join documents d on d.id = a.document_id where a.payment_id = p.id order by a.amount desc limit 1) d on true
         left join expense_categories ec on ec.id = d.expense_category_id
+        left join ledgers al on al.id = d.asset_ledger_id
         left join users u on u.id = d.expense_for_user_id
        where p.cash_register_id = ${registerId} and p.business_id = ${bid} and p.deleted_at is null
        order by p.paid_at, p.id`),
