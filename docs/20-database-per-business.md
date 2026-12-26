@@ -72,9 +72,11 @@ The business shows **"Setting up…"** until it's ready. If a step fails, nothin
 ## 4. Updates (migrations)
 - A deploy migrates the **control database**, then **every business database**, one at a time, recording the schema version per business.
 - A business whose migration fails is marked **"needs attention"** in Super admin. The others carry on, and a retry button re-runs it.
+- A business whose database **can't be connected to** is not marked: nothing in it was changed, so it stays open on the version that is live. The error is kept (Super admin › Business › Data) and the run still ends as failed, so the new version isn't deployed until that database is reached. (2026-12-23: two businesses were closed for 40 minutes because GitHub's runner has no IPv6.)
 - The app refuses to open a business whose database is behind, with a "being updated" screen, so old and new code never meet.
 
 ## 5. Where the databases live — decided
+- **Supabase's Direct connection (`db.<project>.supabase.co`) is refused** wherever an address is saved (`directAddressError`, `services/tenants.ts`): it is IPv6 only and the release runner can't reach it. Use the pooler: port 6543 for the business, 5432 for updates. Addresses saved before keep working on the website.
 - **The super admin supplies a PostgreSQL address per business** (§3): Supabase or any other PostgreSQL. Isolation is complete; each business can be on a different server.
 - **Reaching it from the website:**
   - On Cloudflare Workers the app opens a TCP connection to the supplied host (Cloudflare sockets; any port except 25), using TLS.
