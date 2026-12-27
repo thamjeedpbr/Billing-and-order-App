@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { getControlDb, getDb } from "@/lib/db/client";
 import { tenantById, withBusiness } from "@/lib/db/tenant";
 import { AppError } from "@/lib/errors";
-import { apply, assetsBought, collect, logPosition, snapshot, SNAP_START, START, type Change, type Cursor, type SnapPos } from "@/lib/sync/engine";
+import { apply, assetsBought, collect, logPosition, snapshot, SNAP_START, START, wholeTables, type Change, type Cursor, type SnapPos } from "@/lib/sync/engine";
 import { deviceForSync, recordSyncReport } from "./licensing";
 import * as s from "@/lib/db/schema";
 import { countRecords, countsWanted, type PcCheck, type PcReport } from "@/lib/sync/pc-check";
@@ -48,7 +48,7 @@ async function businessSql(businessId: number) {
   return withBusiness(businessId, async () => (await getDb()).$client, { moving: true }); // its PCs sync to the end of a move
 }
 
-export type PullRequest = { snap?: SnapPos; cursor?: Cursor; refresh?: "businesses" | "assets" };
+export type PullRequest = { snap?: SnapPos; cursor?: Cursor; refresh?: "businesses" | "assets" | "depreciation" };
 export async function syncPull(token: string, req: PullRequest) {
   const { device } = await deviceForSync(token);
   const back = await returningFor(device, !!req.snap);
@@ -62,6 +62,8 @@ export async function syncPull(token: string, req: PullRequest) {
   }
   // the assets bought: a PC on a version before 0106 took them without their asset ledger
   if (req.refresh === "assets") return { node: device.nodeCode!, business: bid, changes: await assetsBought(sql, bid, device.nodeCode!), refresh: "assets" };
+  // the Fixed assets list and its depreciation: a PC on a version before 0107 had no tables for them
+  if (req.refresh === "depreciation") return { node: device.nodeCode!, business: bid, changes: await wholeTables(sql, bid, ["fixed_assets", "depreciation_entries"]), refresh: "depreciation" };
   if (req.snap) {
     // the log position is taken before the first page: whatever changes during the copy comes in the changes after it
     const start = req.snap.i === 0 && req.snap.after === SNAP_START.after ? await logPosition(sql) : undefined;

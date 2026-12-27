@@ -16,6 +16,8 @@ export const JOB_REGISTRY: Record<string, { class: JobClass; handler: (job: type
   repair_daily: { class: "light", handler: async () => ({ done: true, result: await repairDaily() }) },
   // docs/32 §6: papers / dates coming up for staff — one email per business to whoever gets HR reminders
   hrm_daily: { class: "light", handler: async () => ({ done: true, result: await hrmDaily() }) },
+  // modules/accounting.md §Fixed assets: every finished month of depreciation not posted yet
+  depreciation_daily: { class: "light", handler: async () => ({ done: true, result: await depreciationDaily() }) },
   // docs/26: old AI tool-call rows, used sign-in codes, AI apps that never signed in — control database only
   ai_prune: { class: "light", handler: async () => ({ done: true, result: await (await import("@/lib/mcp/prune")).pruneAi() }) },
   // docs/27 §6: old shop-front sign-in codes and signed-out customer sessions — the control database and each own database
@@ -109,6 +111,20 @@ async function hrmDaily() {
         return { alerts: d.alerts.length, sent: d.to.length };
       });
     } catch (e) { done[b.id] = { error: e instanceof Error ? e.message : String(e) }; }
+  }
+  return done;
+}
+
+/** Daily (enqueued by /api/cron): depreciation of the months that ended. One business failing never stops the rest. */
+async function depreciationDaily() {
+  const { postDepreciationTx } = await import("@/lib/services/fixed-assets");
+  const db = await getDb();
+  const done: Record<number, unknown> = {};
+  for (const b of await db.select({ id: schema.businesses.id }).from(schema.businesses).where(OPEN)) {
+    try { const r = await db.transaction((tx) => postDepreciationTx(tx, b.id)); if (r.months) done[b.id] = r; } catch (e) {
+      done[b.id] = { error: e instanceof Error ? e.message : String(e) };
+      console.error("depreciation", { businessId: b.id, error: e instanceof Error ? e.message : String(e) });
+    }
   }
   return done;
 }

@@ -18,6 +18,7 @@ import { creditJournalOf } from "./expense-credit";
 import { cancelExpenseTx } from "./expense-cancel";
 import { atLocalDate, localDay } from "@/lib/dates";
 import { assertOpenPeriod } from "./period-lock";
+import { assertPurchaseChange, followPurchasesTx, postDepreciationTx } from "./fixed-assets";
 import { ensureDefaultLedgers } from "./accounts-reports";
 import { logEvent } from "@/lib/db/log";
 import { assertAccountsMine } from "@/lib/auth/locations";
@@ -97,6 +98,7 @@ export const updateExpense = action({
         if (input.contactId !== d.contactId) throw new AppError("This expense is on credit to this contact — cancel it and enter it again for someone else", "contactId");
       }
       if (total.lt(new Decimal(d.paidTotal).minus(0.005))) throw new AppError(`Total can't be less than what is already paid (${new Decimal(d.paidTotal).toFixed(2)})`, "amount");
+      if (input.assetLedgerId != null) await assertPurchaseChange(tx, bid, id, { ledgerId: input.assetLedgerId, cost: total.minus(input.taxAmount), day: input.docDate.slice(0, 10) });
       const at = input.docDate === localDay(d.docDate, session.business!.timeZone) ? d.docDate : docDateOf(input.docDate, d.docDate, session.business!.timeZone);
       if (creditJournalId != null) await tx.update(s.journals).set({ journalDate: at, locationId: input.locationId, updatedAt: new Date() }).where(and(eq(s.journals.id, creditJournalId), eq(s.journals.businessId, bid)));
       await tx.update(s.documents).set({ locationId: input.locationId, contactId: input.contactId, expenseCategoryId: input.expenseCategoryId, assetLedgerId: input.assetLedgerId, expenseForUserId: input.expenseForUserId, docDate: at, finalisedAt: at,
@@ -104,6 +106,7 @@ export const updateExpense = action({
       if (input.contactId !== d.contactId) {
         await tx.execute(sql`update payments set contact_id = ${input.contactId}, updated_at = now() where business_id = ${bid} and id in (select payment_id from payment_allocations where document_id = ${id})`);
       }
+      if (input.assetLedgerId != null) { await followPurchasesTx(tx, bid, { documentId: id, add: false }); await postDepreciationTx(tx, bid); }
       await refreshPaid(tx, id);
       const changes: Record<string, unknown> = {};
       const before = { total: new Decimal(d.grandTotal).toFixed(2), contactId: d.contactId, expenseForUserId: d.expenseForUserId, expenseCategoryId: d.expenseCategoryId, assetLedgerId: d.assetLedgerId, locationId: d.locationId, docDate: d.docDate.toISOString().slice(0, 10), referenceNo: d.referenceNo, notes: d.notes };

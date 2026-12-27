@@ -644,7 +644,11 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 
 ## Buying a shop asset with GST / VAT — 2026-12-26 — docs/modules/expenses.md §Buying an asset
 - Expenses › **Buy an asset**: the price goes to Fixed Assets, the tax to input tax, nothing to costs. Migration 0106 (one column on `documents`). Tests: `tests/asset-purchase.test.ts`.
-- **Not built:** depreciation on its own, an asset register, selling an asset.
+- Depreciation and the asset list: next section.
+
+## Fixed assets and depreciation — 2026-12-26 — docs/modules/accounting.md §Fixed assets
+- Accounts › **Fixed assets**: list with value now, equal or reducing depreciation, posted monthly as a journal; older assets; locked months left out; one node posts. Migration 0107 (`fixed_assets`, `depreciation_entries`). Tests: `tests/depreciation.test.ts`, `tests/sync-client.test.ts` 3e.
+- **Not built:** selling or scrapping an asset, preset tax rates.
 
 ## UAE e-invoice file (U1) — 2026-12-23 — docs/37 §3
 - The PINT AE 1.0.4 file now carries shipping, other charges and round-off (it ends at the bill's own total), the credit note reason, trade licence or other ID, AED amounts per line, prices before and after discount, due date, real payment type, emirate codes and the export address.
