@@ -348,3 +348,13 @@ create table repair_settings_lists (               -- chips and checklist, per b
 - **Job page:** "Bought from …" under a stocked part, from the purchase behind its stock batch. Staff with `repair.view_part_cost` only, never on the tracking page, and only once the stock has left (at Deliver).
 - **Job page, batch and call:** a row of buttons at the top opens the other items of the same batch; the customer's numbers are call links.
 - **Job card papers:** `?format=` a4 (with the customer slip) · compact (one A4 page) · a5 (one A5 page) · 80. Settings › Repair › Job card picks the usual one (`cardFormat`). The one-page sizes shrink to fit, not below 60 %.
+
+## Repair CRM (2026-12-28)
+`/repairs/crm` (Repair menu, and a CRM button on the list): every delivered repair, to call the customer, send the feedback message and write down what they said. Mock-up: `docs/mockups/repair-crm.html`.
+- **Who:** `feedback.follow_up` and any view of repair jobs; the Feedback module must be on. Jobs are the ones the user may see (`repairScopeSql`: own branches, a technician only their own). Send message also needs `feedback.ask`.
+- **What is listed:** delivered jobs of the last 30 days, or the dates picked. Refurbish jobs and the walk-in customer are left out. An open call back stays listed whatever its age while no dates are picked.
+- **Tabs:** To contact (nobody messaged or got an answer yet) · Message sent · Call back · Feedback received · All delivered. Filters: search, technician, delivered dates.
+- **Write down the call:** *Answered* with stars and words goes on the job's feedback; at or below the low-rating setting it opens a call back. "Customer gave no rating" closes it. *No answer* is only logged, the customer stays where they were. *Call later* needs a day and moves them to Call back. Once there are stars (from the link or a call) staff can't change them, only log calls and settle the call back; the customer can still change them by the link for the days set in Settings › Feedback.
+- **Send message** marks the customer as asked, logs it and opens WhatsApp with the link. Not for customers without a mobile, who opted out, or who already answered.
+- No tables of its own: `feedback` + `feedback_follow_ups`, so Feedback shows the same ratings and call backs.
+- Code: `services/repair-crm.ts`, `app/(app)/repairs/crm`, `components/repairs/RepairCrm.tsx`. Tests: `tests/repair-crm.test.ts`.

@@ -668,3 +668,10 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Products › Brands and models: one list for products and repairs (migration **0107**, `brand_models`). The model list starts empty.
 - Settings › Repair › Brand and model on a job: type freely (default) or pick from the list only.
 - Tests: `tests/brand-models.test.ts`, `tests/suggest-match.test.ts`.
+
+## Repair CRM and Repair manager role — 2026-12-28
+- `/repairs/crm`: delivered repairs by how far their feedback is; call, send the message, write down the call, call back (modules/repair.md §Repair CRM). Needs the Feedback module. No migration.
+- Role **Repair manager**, and Settings › Roles › New role can start from a ready-made role, for businesses made before it.
+- Feedback: "call later" without stars shows under Call back; a low rating by the link after a call without a rating opens a call back; asking for feedback on a record marks it as asked even when the link was made on delivery.
+- Sync fix, found by the tests: the change log was read in text order ("1000" before "978"), so a page ending across such a number moved the cursor past rows that then never synced, without a warning. It is read in number order now (`lib/sync/engine.ts` `collect`). **PCs need the desktop release with it; rows already skipped are not sent again by this.**
+- Tests: `tests/repair-crm.test.ts`, `tests/permissions.test.ts`, `tests/sync-engine.test.ts`.

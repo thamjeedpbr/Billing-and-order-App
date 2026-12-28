@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import * as s from "@/lib/db/schema";
 import type { FeedbackSource } from "@/lib/db/schema/feedback";
@@ -52,7 +52,11 @@ export async function subjectOf(tx: Tx, businessId: number, source: FeedbackSour
 /** The request for a record: the existing one, or a new one. */
 export async function requestFeedbackTx(tx: Tx, biz: Biz, source: FeedbackSource, sourceId: number, by: number | null, channel: string | null) {
   const [have] = await tx.select({ id: s.feedback.id, token: s.feedback.token }).from(s.feedback).where(and(eq(s.feedback.businessId, biz.id), eq(s.feedback.source, source), eq(s.feedback.sourceId, sourceId)));
-  if (have) return { id: have.id, token: have.token, created: false };
+  if (have) {
+    // made earlier without sending (on delivery, or for a call): now it goes out
+    if (channel) await tx.update(s.feedback).set({ channel, updatedAt: new Date() }).where(and(eq(s.feedback.id, have.id), isNull(s.feedback.channel)));
+    return { id: have.id, token: have.token, created: false };
+  }
   const sub = await subjectOf(tx, biz.id, source, sourceId);
   if (!sub) throw new AppError("Nothing to ask feedback for");
   const settings = feedbackSettings(biz.settings as Record<string, unknown>);
@@ -173,7 +177,8 @@ export async function submitFeedbackTx(tx: Tx, token: string, input: z.infer<typ
     ...(f.submitted_at ? { editedAt: now } : { submittedAt: now, editUntil: new Date(now.getTime() + settings.editDays * 86400_000) }),
     updatedAt: now,
   }).where(eq(s.feedback.id, f.id));
-  if (f.follow_up === "none" && needsFollowUp(settings, input.rating)) {
+  // closed without an answer (would not rate on a call), then a low rating by the link: open it again
+  if ((f.follow_up === "none" || (f.follow_up === "closed" && !f.submitted_at)) && needsFollowUp(settings, input.rating)) {
     const due = new Date(now.getTime() + settings.lowRating.withinDays * 86400_000);
     const assign = settings.lowRating.assignTo ?? null;
     await tx.update(s.feedback).set({ followUp: "open", followUpUserId: assign, followUpDue: localDay(due, f.tz) }).where(eq(s.feedback.id, f.id));
@@ -216,12 +221,12 @@ export async function listFeedback(db: Tx, session: Session, f: FeedbackFilter, 
   const bid = session.business!.id;
   const like = `%${f.q.trim().replace(/[%_\\]/g, (m) => `\\${m}`)}%`;
   const where = sql`f.business_id = ${bid} ${scope(session)}
-    ${f.tab === "waiting" ? sql`and f.submitted_at is null` : sql`and f.submitted_at is not null`}
+    ${f.tab === "waiting" ? sql`and f.submitted_at is null and f.follow_up <> 'closed'` : f.tab === "follow_up" ? sql`` : sql`and f.submitted_at is not null`}
     ${f.tab === "follow_up" ? sql`and f.follow_up = 'open'` : sql``}
     ${(["repair", "rental", "used_device", "sale"] as string[]).includes(f.tab) ? sql`and f.source = ${f.tab}` : sql``}
     ${f.stars ? sql`and f.rating = ${f.stars}` : sql``} ${f.staff ? sql`and f.staff_user_id = ${f.staff}` : sql``}
     ${f.q.trim() ? sql`and (f.subject ilike ${like} or c.display_name ilike ${like} or c.mobile ilike ${like} or f.comment ilike ${like})` : sql``}
-    ${range(session, f, f.tab === "waiting" ? "f.requested_at" : "f.submitted_at")}`;
+    ${range(session, f, f.tab === "waiting" ? "f.requested_at" : f.tab === "follow_up" ? "coalesce(f.submitted_at, f.requested_at)" : "f.submitted_at")}`;
   const order = f.tab === "follow_up" ? sql`f.follow_up_due nulls last, f.submitted_at desc` : f.tab === "waiting" ? sql`f.requested_at desc` : sql`f.submitted_at desc`;
   const [rows, [cnt]] = await Promise.all([
     db.execute<Record<string, unknown>>(sql`select f.id::int as id, f.source, f.source_id::int as source_id, f.subject, c.display_name as customer, f.contact_id::int as contact_id,
@@ -254,7 +259,7 @@ export async function feedbackSummary(db: Tx, session: Session, f: Pick<Feedback
       round(100.0 * count(*) filter (where f.recommend ${range(session, f)}) / nullif(count(*) filter (where f.recommend is not null ${range(session, f)}), 0))::int as recommend,
       count(*) filter (where f.follow_up = 'open')::int as follow_open,
       ${sql.join([1, 2, 3, 4, 5].map((n) => sql`count(*) filter (where f.rating = ${n} ${range(session, f)})::int as ${sql.raw(`d${n}`)}`), sql`, `)},
-      count(*) filter (where f.submitted_at is not null)::int as t_all, count(*) filter (where f.submitted_at is null)::int as t_waiting,
+      count(*) filter (where f.submitted_at is not null)::int as t_all, count(*) filter (where f.submitted_at is null and f.follow_up <> 'closed')::int as t_waiting,
       ${sql.join((["repair", "rental", "used_device", "sale"] as const).map((x) => sql`count(*) filter (where f.submitted_at is not null and f.source = ${x})::int as ${sql.raw(`t_${x}`)}`), sql`, `)}
     from feedback f where ${where}`);
   const bySrc = await db.execute<{ source: FeedbackSource; n: number; avg: string | null }>(sql`select f.source, count(*)::int as n, round(avg(f.rating), 1)::text as avg
