@@ -39,11 +39,15 @@ received ─► diagnosing ─► waiting_approval ─► waiting_parts ─► i
    - **Customer:** F4 picks one, or adds a customer quickly with name and mobile.
    - **Device:**
      - Scan or type the IMEI or serial. If we sold that serial, it fills in the product, sale date and **warranty until** (from `product_serials.warranty_until`), with a "Warranty" badge.
-     - Otherwise staff choose a brand and model, or type them freely.
+     - Otherwise staff type a brand and model. Each is one field that suggests as you type, from the shared list (Products › Brands and models) and, when typing freely, from earlier jobs.
+     - Settings › Repair › "Brand and model on a job" (`settings.repair.brandModel`): **Type freely** (`free`, the default) or **Pick from the list only** (`list`). With `list` the server refuses other names (`jobBrandModel`, on New job, Edit and add to batch) and saves the list's spelling; empty is allowed, and an item known from an earlier job (same customer or same number) keeps its names. "+ Add" in the field needs `product.brands.manage`.
      - Colour, and an optional product from the catalogue.
-   - **Several devices:** "+ Another device" adds a row. All the devices then share one batch.
-   - **What's wrong:** problem chips. Seeded per shop type (Display, Battery, Charging port, Water damage, Software, Camera, Speaker/Mic, Back glass, Other) and editable in settings. A description box beside them.
-   - **Handed in with:** accessory chips (SIM tray, Cover, Charger, Memory card, Box). Also **risks** the customer accepts (data loss, display may not survive, already opened elsewhere).
+   - **Several items:** "+ Add another item" adds a card, "Copy this item" repeats the kind, make and fault (never the numbers, lock, photos or warranty). The open card is the one being worked on; the others fold to one line. All of them share one batch (20 at most).
+   - **Item card** (laid out like Quikpair's New Repair): kind; brand, model, number (scan), colour; what's wrong; description; "+ Additional information" folded, with how many are filled (the kind's own fields, second number, handed in with, not handed in, risks, lock, condition, priority, staff note); photos (choose files / take photo); warranty and estimated cost; technician and promised date.
+   - **Technician and date:** "Same for all items", or "Each item its own" (`devices[].technicianId`, `devices[].promisedAt`).
+   - **Side panel:** customer (F4), the items (click one to open it, "+ Add item" = F2), estimated total, shop, updates, signature, advance. Create stays off until a customer is picked.
+   - **What's wrong:** one field; its list opens on a click and narrows as you type; each pick is a tag in it, and anything else typed is kept. The list is seeded per shop type (Display, Battery, Charging port, Water damage, Software, Camera, Speaker/Mic, Back glass, Other) and editable in settings. A description box beside them.
+   - **Handed in with:** the same kind of field (SIM tray, Cover, Charger, Memory card, Box). Also **risks** the customer accepts (data loss, display may not survive, already opened elsewhere).
    - **Condition checklist:** a few yes/no questions from settings (screen cracked, back cracked, powers on, touch works).
    - **Lock:** none, PIN, password or pattern (3×3 grid). It is **stored encrypted** and shown only with `repair.view_lock`. It is never printed and never shown on the tracking page.
    - **Estimate, promised date and time, technician:** the technician defaults to the user if they have the Technician role, otherwise to nobody.
@@ -75,7 +79,8 @@ received ─► diagnosing ─► waiting_approval ─► waiting_parts ─► i
    - "Came back" on a delivered job (or an IMEI scan on New job finds a recent job) creates a new job linked to the old one, with "Warranty" ticked when the old job's `warranty_until` has not passed.
    - Labour on a warranty job defaults to 0, and parts default to cost or 0 (setting).
 6. **Repairs list** (PageHeader + Toolbar + InfiniteTable):
-   - **Tabs with counts:** In shop (all open statuses) · Waiting for parts · Ready · Overdue (promised date passed and not ready) · Delivered · Cancelled.
+   - **Tabs with counts:** All · In shop (all open statuses, the first view) · Waiting for parts · Ready · Overdue (promised date passed and not ready) · Delivered · Cancelled · Follow up. Payment tabs beside them: All · Due · Partial · Paid.
+   - **Search bar** with Scan and Filters (technician, dates, payment, warranty, resolved, item, problem, customer, shop). **Columns:** Job (date, status, marks) · Customer · Item (number, problems) · Technician (promised) · Amount (discount, due, paid) · actions.
    - **Filters:** technician, status, received or delivered date range, payment due, warranty, location.
    - **Search (F3):** job no, batch no, IMEI, customer name or mobile.
    - **Columns:** job no, date, customer, device, problem, technician, status, promised, total, due.
@@ -343,3 +348,13 @@ create table repair_settings_lists (               -- chips and checklist, per b
 - **Job page:** "Bought from …" under a stocked part, from the purchase behind its stock batch. Staff with `repair.view_part_cost` only, never on the tracking page, and only once the stock has left (at Deliver).
 - **Job page, batch and call:** a row of buttons at the top opens the other items of the same batch; the customer's numbers are call links.
 - **Job card papers:** `?format=` a4 (with the customer slip) · compact (one A4 page) · a5 (one A5 page) · 80. Settings › Repair › Job card picks the usual one (`cardFormat`). The one-page sizes shrink to fit, not below 60 %.
+
+## Repair CRM (2026-12-28)
+`/repairs/crm` (Repair menu, and a CRM button on the list): every delivered repair, to call the customer, send the feedback message and write down what they said. Mock-up: `docs/mockups/repair-crm.html`.
+- **Who:** `feedback.follow_up` and any view of repair jobs; the Feedback module must be on. Jobs are the ones the user may see (`repairScopeSql`: own branches, a technician only their own). Send message also needs `feedback.ask`.
+- **What is listed:** delivered jobs of the last 30 days, or the dates picked. Refurbish jobs and the walk-in customer are left out. An open call back stays listed whatever its age while no dates are picked.
+- **Tabs:** To contact (nobody messaged or got an answer yet) · Message sent · Call back · Feedback received · All delivered. Filters: search, technician, delivered dates.
+- **Write down the call:** *Answered* with stars and words goes on the job's feedback; at or below the low-rating setting it opens a call back. "Customer gave no rating" closes it. *No answer* is only logged, the customer stays where they were. *Call later* needs a day and moves them to Call back. Once there are stars (from the link or a call) staff can't change them, only log calls and settle the call back; the customer can still change them by the link for the days set in Settings › Feedback.
+- **Send message** marks the customer as asked, logs it and opens WhatsApp with the link. Not for customers without a mobile, who opted out, or who already answered.
+- No tables of its own: `feedback` + `feedback_follow_ups`, so Feedback shows the same ratings and call backs.
+- Code: `services/repair-crm.ts`, `app/(app)/repairs/crm`, `components/repairs/RepairCrm.tsx`. Tests: `tests/repair-crm.test.ts`.

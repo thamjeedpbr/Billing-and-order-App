@@ -133,7 +133,7 @@ run("production planning across sync", () => {
       expect(Number(donePc.targets[0]!.made)).toBe(120);
 
       // back to the website: productions, links and the plan's status
-      const out = await until(() => collect(pc, pcBid!, START, (o) => o === null), (x) => x.changes.some((c) => c.t === "production_plan_links"));
+      const out = await until(() => collect(pc, pcBid!, START, (o) => o === null, 10_000), (x) => x.changes.some((c) => c.t === "production_plan_links"));
       await apply(web, "S1", out.changes, biz!.id);
       expect(await web`select tbl, error from sync_conflicts`).toEqual([]);
       h.db = wdb; h.session = await sessionFor(wdb, biz!.id);

@@ -59,13 +59,13 @@ run("sync reviews", () => {
       let peer = await logPosition(web); // how far the PC has read the website (sync_peers)
       // one round as client.ts does it: pull (the website's changes, seen = what the PC pushed), then push
       const pullOnce = async (ready: (c: { t: string }[]) => boolean) => {
-        const page = await until(() => collect(web, bid, pull, (o) => o !== "S1"), (x) => ready(x.changes));
+        const page = await until(() => collect(web, bid, pull, (o) => o !== "S1", 10_000), (x) => ready(x.changes));
         const r = await apply(pc, "W", page.changes, pcBid, { seen: push });
         pull = page.next; peer = page.next;
         return r;
       };
       const pushOnce = async (ready: (c: { t: string }[]) => boolean) => {
-        const page = await until(() => collect(pc, pcBid!, push, (o) => o === null), (x) => ready(x.changes));
+        const page = await until(() => collect(pc, pcBid!, push, (o) => o === null, 10_000), (x) => ready(x.changes));
         const r = await apply(web, "S1", page.changes, bid, { seen: peer });
         push = page.next;
         return r;

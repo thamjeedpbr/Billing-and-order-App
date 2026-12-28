@@ -8,7 +8,7 @@ const TABS = [
   { href: "/products/categories", label: "Categories", perm: "product.view", icon: "orders" },
   { href: "/products/units", label: "Units", perm: "product.view", icon: "adjust" },
   { href: "/products/price-groups", label: "Price groups", perm: "pricing.price_groups.manage", icon: "tag" },
-  { href: "/products/brands", label: "Brands", perm: "product.view", icon: "shield" },
+  { href: "/products/brands", label: "Brands & models", perm: "product.view", icon: "shield" },
   { href: "/products/attributes", label: "Variations", perm: "product.view", icon: "transfer" },
   { href: "/products/warranties", label: "Warranties", perm: "product.view", icon: "check" },
 ] as const;

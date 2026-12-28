@@ -88,9 +88,11 @@ function parseKeyId(v: unknown): { kind: string; id: string; rest: string } | nu
 export async function collect(sql: Q, bid: number, from: Cursor, include: (origin: string | null) => boolean, limit = 1000, meta?: SyncMeta): Promise<{ changes: Change[]; next: Cursor; more: boolean }> {
   meta ??= await readMeta(sql);
   const [{ upto }] = (await sql`select pg_snapshot_xmin(pg_current_snapshot())::text as upto`) as unknown as [{ upto: string }];
+  // "l." matters: a bare `order by seq` means the text column of the same name ("1000" before "978"), and a page cut there
+  // moved the cursor past rows it had not read, which then never went out
   const log = await sql<{ tbl: string; uid: string; op: string; origin: string | null; xid: string; seq: string; bid: string | null }[]>`
-    select tbl, uid::text as uid, op, origin, xid::text as xid, seq::text as seq, bid::text as bid from sync_changes
-    where (xid, seq) > (${from.x}::xid8, ${from.s}::bigint) and xid < ${upto}::xid8 order by xid, seq limit ${limit}`;
+    select tbl, uid::text as uid, op, origin, l.xid::text as xid, l.seq::text as seq, bid::text as bid from sync_changes l
+    where (l.xid, l.seq) > (${from.x}::xid8, ${from.s}::bigint) and l.xid < ${upto}::xid8 order by l.xid, l.seq limit ${limit}`;
   const more = log.length === limit;
   const next = log.length ? { x: log.at(-1)!.xid, s: log.at(-1)!.seq } : from;
   // the last change of each row decides; rows of tables this version doesn't sync are skipped
