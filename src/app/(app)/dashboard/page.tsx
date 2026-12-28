@@ -9,11 +9,11 @@ import { taxWords } from "@/lib/tax-system";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireSession, can, type Session } from "@/lib/auth/session";
-import { landingPath } from "@/lib/auth/landing";
+import { canOpen, landingPath } from "@/lib/auth/landing";
 import { Button, Key, Keyed, KeyLine, PageHeader, Segmented, Select, StatsSkeleton, Toolbar } from "@/components/ui";
 import { displayTimeZone, fmtDate } from "@/lib/format";
 import { Icon } from "@/components/shell/icons";
-import { QUICK_NEW } from "@/components/shell/nav";
+import { homeKeys } from "@/lib/home-shortcuts";
 import { StatementButton } from "@/components/money/StatementModal";
 import { displayScreens } from "@/lib/services/screens";
 import { reportLocations } from "@/lib/reports/sql";
@@ -65,10 +65,12 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const href = linker("/dashboard", current, { range: "month" });
   const key = `${f.from}|${f.to}|${f.locationId ?? ""}`; // re-suspend the widgets when the filters change
   const anyTile = a.kpis && Object.values(a.tiles).some(Boolean);
-  // The six most-used actions as big keys; everything else is one tap away in the Actions panel.
-  const keys = QUICK_NEW.filter((x) => x.home && !x.soon && can(s, x.perm) && (!x.also || can(s, x.also))).slice(0, 6);
-  // phones have no POS: New bill takes its place as the first, full-width key (lib/phone-sale.ts)
+  // The business's own start keys (Settings › Home shortcuts), else the standard six; everything else is in the Actions panel.
+  const keys = homeKeys(s.business?.settings, (x) => canOpen(s, x));
+  // phones have no POS: New bill takes its place (lib/phone-sale.ts) — as the first, full-width key when selling comes first
   const phoneBill = can(s, "sale.create") && keys.some((x) => x.href === "/pos");
+  const hasBill = keys.some((x) => x.href === "/sales/new");
+  const phoneKey = (href: string) => !phoneBill ? undefined : href === "/pos" ? "hide" as const : href === "/sales/new" && keys[0]!.href === "/pos" ? "first" as const : undefined;
   const screens = can(s, "sales_order.view_all");
   const location = f.locationId ? locations.find((l) => l.id === f.locationId)?.name : null;
   const first = s.user.firstName?.trim() || s.user.username || "there";
@@ -77,8 +79,9 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     <div>
       <PageHeader phoneBar={false} title={`${greeting(s.business?.timeZone)}, ${first}`} subtitle={`${fmtDate(new Date())}, ${location ?? s.business?.name}`} />
       {keys.length > 0 && (
-        <nav aria-label="Start" className={`mb-3 grid gap-2 grid-cols-2 sm:grid-cols-3 ${keys.length >= 6 ? "xl:grid-cols-6" : "xl:grid-cols-4"}`}>
-          {keys.map((x, i) => <Keyed key={x.href} k={String(i + 1)} label={x.label.toLowerCase()}><Key href={x.href} icon={<Icon name={x.icon} />} label={x.label} hint={x.desc} go={i === 0} n={i + 1} phone={phoneBill ? (x.href === "/pos" ? "hide" : x.href === "/sales/new" ? "first" : undefined) : undefined} /></Keyed>)}
+        <nav aria-label="Start" className={`mb-3 grid gap-2 grid-cols-2 sm:grid-cols-3 ${keys.length === 5 || keys.length === 6 ? "xl:grid-cols-6" : "xl:grid-cols-4"}`}>
+          {keys.map((x, i) => <Keyed key={x.href} k={String(i + 1)} label={x.label.toLowerCase()}><Key href={x.href} icon={<Icon name={x.icon} />} label={x.label} hint={x.desc} go={i === 0} n={i + 1} phone={phoneKey(x.href)} /></Keyed>)}
+          {phoneBill && !hasBill && <div className="contents sm:hidden"><Key href="/sales/new" icon={<Icon name="invoice" />} label="New bill" hint="Make a bill" phone={keys[0]!.href === "/pos" ? "first" : undefined} /></div>}
         </nav>
       )}
       {keys.length > 0 && <KeyLine keys={[[`1–${keys.length}`, "the start keys above"]]} />}

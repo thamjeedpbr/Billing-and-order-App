@@ -14,6 +14,7 @@ const GROUPS: Array<{ title: string; icon: string; items: Item[] }> = [
   { title: "Business", icon: "building", items: [
     { href: "/settings/business", label: "Business profile", perm: "settings.business", desc: "Name, country, currency, tax number, financial year, costing" },
     { href: "/settings/modules", label: "Modules", perm: "settings.modules", desc: "Switch Kitchen, Lanes, Repair, Rental and the other modules on or off" },
+    { href: "/settings/home-shortcuts", label: "Home shortcuts", perm: "settings.business", desc: "The big buttons on Home: add repair job, rental and others, and set the order" },
     { href: "/settings/locations", label: "Locations", perm: "settings.locations", desc: "Shops, godowns, counters" },
     { href: "/settings/subscription", label: "Subscription", perm: "dashboard.view", desc: "Your plan, paid until, payments" },
   ]},
