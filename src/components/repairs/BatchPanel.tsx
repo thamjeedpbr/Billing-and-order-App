@@ -47,7 +47,7 @@ export function BatchPanel({ v, perms, sym, labels, settings, methods, accounts,
         {b && <span className="text-[12.5px] text-ink-soft">{b.jobs.length} items</span>}
       </div>
       {b ? (<>
-        <table className="dt text-[13px]">
+        <table className="dt text-[13px] [&_:is(th,td)]:!px-1.5">
           <thead><tr><th>Job</th><th className="num">Total</th><th className="num">Paid</th><th className="num">Pending</th></tr></thead>
           <tbody>
             {b.jobs.map((j) => (

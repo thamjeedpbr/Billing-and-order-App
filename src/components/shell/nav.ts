@@ -133,7 +133,10 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/payments/accounts", label: "Payment accounts", perm: "account.view", icon: "bank" },
     { href: "/expenses", label: "Expenses", perm: "expense.view_own", icon: "expense" },
   ]},
-  { title: "Reports", items: [{ href: "/reports", label: "All reports", perm: "report.*", icon: "chart" }] },
+  { title: "Reports", items: [
+    { href: "/reports/branches", label: "Branch reports", perm: "location.overview", icon: "building" },
+    { href: "/reports", label: "All reports", perm: "report.*", icon: "chart" },
+  ]},
   { title: "Settings", items: [
     { href: "/settings", label: "All settings", perm: "settings.business", icon: "cog" },
     { href: "/settings/business", label: "Business profile", perm: "settings.business", icon: "building" },

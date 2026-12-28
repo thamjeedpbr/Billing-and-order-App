@@ -24,7 +24,7 @@ export const users = pgTable("users", {
   isCommissionAgent: boolean("is_commission_agent").notNull().default(false),
   defaultLocationId: fk("default_location_id").references(() => locations.id),
   defaultStationId: fk("default_station_id"),
-  // where this user lands after sign-in (lib/auth/landing.ts): auto | dashboard | pos | kds | queue; null = as their role says
+  // where this user lands after sign-in (lib/auth/landing.ts): auto | dashboard | pos | kds | queue | repairs | repair_new; null = as their role says
   homeScreen: text("home_screen"),
   // this user's POS screen: simple | classic; null = as their role says, else the business's choice (Settings › Business)
   posUiMode: text("pos_ui_mode"),

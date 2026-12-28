@@ -22,7 +22,7 @@ const MAX = 2000;
 const today = (f: ReportFilters) => sql`(now() at time zone ${f.tz})::date`;
 
 /** Stock-holding variations of the business: not deleted, not a cut/prepared product that draws from another variation, not a variant selling from its core item's stock. */
-const OWN_STOCK = sql`p.deleted_at is null and v.deleted_at is null and p.stock_from_variation_id is null and (v.base_variation_id is null or v.own_stock)`;
+export const OWN_STOCK = sql`p.deleted_at is null and v.deleted_at is null and p.stock_from_variation_id is null and (v.base_variation_id is null or v.own_stock)`;
 
 /** Cost value of a variation × location: the stock ledger's FIFO value (stock-value.ts) — the figure the books use. */
 const COST_VALUE = sql`coalesce(lay.cost_value, 0)`;
@@ -399,9 +399,8 @@ async function stockAgeing(session: Session, f: ReportFilters): Promise<ReportRe
 }
 
 // ---------------------------------------------------------------- 9. low stock
-async function lowStock(session: Session, f: ReportFilters): Promise<ReportResult> {
-  const bid = bidOf(session);
-  const { rows, all, truncated, whole } = await capRows(f, sql`
+/** `base`: every stock-tracked product at every location in `scope` (on `pl.location_id`) with its stock and threshold. */
+export const LOW_STOCK_CTES = (bid: number, scope: SQL) => sql`
     with pl as (
       select x.product_id, x.location_id from product_locations x
       union
@@ -418,7 +417,9 @@ async function lowStock(session: Session, f: ReportFilters): Promise<ReportResul
       left join product_locations x on x.product_id = pl.product_id and x.location_id = pl.location_id
       left join lv on lv.product_id = pl.product_id and lv.location_id = pl.location_id
       where p.business_id = ${bid} and p.deleted_at is null and p.manage_stock and p.stock_from_variation_id is null and l.business_id = ${bid} and l.deleted_at is null
-        and ${locScope(session, f, "pl.location_id")})
+        and ${scope})`;
+async function lowStock(session: Session, f: ReportFilters): Promise<ReportResult> {
+  const { rows, all, truncated, whole } = await capRows(f, sql`${LOW_STOCK_CTES(bidOf(session), locScope(session, f, "pl.location_id"))}
     select product, '/products/' || product_id as _href, sku, location, qty_on_hand, threshold, reorder_qty, threshold - qty_on_hand as shortfall
     from base where threshold is not null and qty_on_hand <= threshold
     order by shortfall desc, product`, MAX, ["qty_on_hand", "reorder_qty", "shortfall"]);

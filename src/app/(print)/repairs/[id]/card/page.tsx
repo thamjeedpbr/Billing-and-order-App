@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
 import { headers } from "next/headers";
 import QRCode from "qrcode";
@@ -11,6 +12,15 @@ import { printShell } from "@/lib/print/shell";
 import { PrintShell } from "@/components/print/templates/shell";
 
 const JC_CSS = `.jc td { padding: 2px 4px; vertical-align: top } .jc { width: 100%; border-collapse: collapse }`;
+/** One-page card: tight lines, the facts side by side. A5 is the same card on the smaller sheet. */
+const compactCss = (a5: boolean) => `${JC_CSS}
+  .a4 { font-size: ${a5 ? 10 : 11.5}px; line-height: 1.25; padding: ${a5 ? "7mm" : "9mm 10mm"}; ${a5 ? "width: 148mm; min-height: 210mm;" : ""} }
+  .a4 header { padding-bottom: 4px } .a4 header + div { padding-top: 4px } .a4 .mt-6 { margin-top: 8px }
+  .jc td { padding: 1px 4px }
+  .jobs .jc tbody { display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px } .jobs .jc tr { display: flex } .jobs .jc td.w-28, .jobs .jc td:first-child { width: ${a5 ? 78 : 96}px; flex-shrink: 0; font-weight: 600 }
+  ${a5 ? "@media print { @page { size: A5 portrait; margin: 0; } }" : ""}`;
+import { FitOnePage } from "@/components/print/FitOnePage";
+import { CARD_FORMATS } from "@/lib/services/repair-settings";
 import { itemFacts, itemTypeOf } from "@/lib/services/repair-items";
 import { deviceName } from "@/components/repairs/status";
 import { getDb } from "@/lib/db/client";
@@ -22,13 +32,13 @@ import { publicLinkOrigin } from "@/lib/public-origin";
 
 /**
  * Job card (modules/repair.md §2 Print): one card per batch — every device of the batch the user may see — with the
- * tracking QR (made by our own qrcode library) and the job card terms. A4 by default, `?format=80` for the thermal
- * printer. Never prints the lock, costs or staff notes.
+ * tracking QR (made by our own qrcode library) and the job card terms. `?format=` a4 (full page with a tear-off slip) ·
+ * compact (one A4 page) · a5 (one A5 page) · 80 (thermal printer); without it the size in Repair settings. Never prints the lock, costs or staff notes.
  */
 export const metadata = { title: "Job card" };
 
 export default async function JobCard({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ format?: string }> }) {
-  const { id } = await params; const { format } = await searchParams;
+  const { id } = await params; const asked = (await searchParams).format;
   const session = await requirePermission("repair.print");
   const first = await getJob(session, Number(id));
   if (!first) notFound();
@@ -40,7 +50,8 @@ export default async function JobCard({ params, searchParams }: { params: Promis
   const h = await headers();
   // the website, also when printed on a shop PC (lib/public-origin.ts)
   const origin = publicLinkOrigin() ?? `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host") ?? ""}`;
-  const thermal = format === "80";
+  const format = CARD_FORMATS.find(([k]) => k === asked)?.[0] ?? settings.cardFormat;
+  const thermal = format === "80", a5 = format === "a5", compact = a5 || format === "compact";
   const shell = await printShell(session, { kind: "repair_job_card", paper: thermal ? "thermal" : "a4", locationId: first.job.locationId });
   const qr = first.job.isInternal ? null : await QRCode.toString(`${origin}/t/${first.job.publicToken}`, { type: "svg", margin: 1, errorCorrectionLevel: "M" });
   const advance = jobs.reduce((a, j) => a + Number(j.money.advanceTaken), 0);
@@ -51,17 +62,18 @@ export default async function JobCard({ params, searchParams }: { params: Promis
   // the customer's on-screen signatures (intake, and delivery once handed back)
   const sig = first.job.isInternal ? {} : latestSignatures(await listAttachments(await getDb(), b.id, "repair_job", first.job.id));
   return (
-    <PrintShell head={shell.head} s={shell.s} paper={thermal ? "thermal" : "a4"} extraCss={JC_CSS}
+    <PrintShell head={shell.head} s={shell.s} paper={thermal ? "thermal" : "a4"} extraCss={compact ? compactCss(a5) : JC_CSS}
       title={first.job.batchNo && jobs.length > 1 ? { en: "Batch job card" } : undefined}
       meta={[["Job no.", first.job.batchNo && jobs.length > 1 ? `Batch ${first.job.batchNo}` : first.job.jobNo], ["Received", fmtDateTime(first.job.createdAt)]]}
-      switchHref={{ href: `?format=${thermal ? "a4" : "80"}`, label: thermal ? "A4" : "80 mm" }}>
+      switchHref={CARD_FORMATS.filter(([k]) => k !== format).map(([k, label]) => ({ href: `?format=${k}`, label }))}>
+      <Fit mm={compact ? (a5 ? 210 : 297) : null}>
       <table className="jc"><tbody>
         <tr><td className="w-28 font-semibold">Customer</td><td>{c?.name}{c?.mobile && !first.job.isInternal ? ` · ${showPhone(c.mobile, businessCountry(session.business))}` : ""}</td></tr>
         {first.job.promisedAt && <tr><td className="font-semibold">Promised</td><td>{fmtDateTime(first.job.promisedAt)}</td></tr>}
         {first.technicianName && <tr><td className="font-semibold">Technician</td><td>{first.technicianName}</td></tr>}
       </tbody></table>
-      {jobs.map((j) => (
-        <div key={j.job.id} className="mt-2 border border-black p-2" style={{ breakInside: "avoid" }}>
+      <div className="jobs">{jobs.map((j) => (
+        <div key={j.job.id} className={compact ? "mt-1 border border-black px-1.5 py-1" : "mt-2 border border-black p-2"} style={{ breakInside: "avoid" }}>
           <div className="flex justify-between font-bold"><span>{j.job.jobNo}</span><span>{deviceName(j.job)}</span></div>
           <table className="jc"><tbody>
             {itemFacts(itemTypeOf(settings.itemTypes, j.job.deviceType), j.job).map((x) => <tr key={x.label}><td className="w-28">{x.label}</td><td className={x.code ? "font-mono" : ""}>{x.value}</td></tr>)}
@@ -80,7 +92,7 @@ export default async function JobCard({ params, searchParams }: { params: Promis
             {Number(j.money.total) > 0 && (Number(j.money.discount) > 0.005 || Number(j.money.lineDiscount) > 0.005) && <tr><td>Bill</td><td>{fmt(j.money.gross, sym)} − discount {fmt(Number(j.money.discount) + Number(j.money.lineDiscount), sym)} = <b>{fmt(j.money.total, sym)}</b></td></tr>}
           </tbody></table>
         </div>
-      ))}
+      ))}</div>
       <table className="jc mt-2"><tbody>
         {estimate > 0 && <tr><td className="font-semibold">Total estimate</td><td className="text-right">{fmt(estimate, sym)}</td></tr>}
         {discount > 0.005 && <tr><td className="font-semibold">Discount</td><td className="text-right">− {fmt(discount, sym)}</td></tr>}
@@ -113,7 +125,7 @@ export default async function JobCard({ params, searchParams }: { params: Promis
         </div>}
       </div>
       {/* A4: a tear-off slip for the customer — job no(s), device, promised time and advance — to bring at collection */}
-      {!thermal && !first.job.isInternal && (
+      {!thermal && !compact && !first.job.isInternal && (
         <div className="mt-5" style={{ breakInside: "avoid" }}>
           <div className="flex items-center gap-2 text-[10px] text-gray-500"><span>✂</span><span className="flex-1 border-t border-dashed border-gray-500" /><span>Customer copy — cut here</span></div>
           <div className="mt-2 flex items-start justify-between gap-4 rounded border border-black p-2">
@@ -130,6 +142,10 @@ export default async function JobCard({ params, searchParams }: { params: Promis
           </div>
         </div>
       )}
+      </Fit>
     </PrintShell>
   );
 }
+
+/** The one-page sizes shrink to fit; the full page and the roll take the length they need. */
+const Fit = ({ mm, children }: { mm: number | null; children: ReactNode }) => (mm ? <FitOnePage mm={mm}>{children}</FitOnePage> : <>{children}</>);

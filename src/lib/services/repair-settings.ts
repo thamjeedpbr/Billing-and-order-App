@@ -39,6 +39,8 @@ export type RepairSettings = {
   warrantyNudgeDays: number;
   /** WhatsApp click-to-chat text per event; {customer} {job_no} {device} {status} {total} {due} {estimate} {promised} {track_link} {shop} {shop_phone} {warranty_until} {warranty_note} */
   messages: Record<RepairMessageEvent, string>;
+  /** what "Job card" prints on (?format= on the page overrides it) */
+  cardFormat: CardFormat;
   /** sticker size on the label printer, mm */
   stickerSize: string;
   /** the customer must sign on screen before the device is handed back */
@@ -78,6 +80,9 @@ export const REPAIR_MESSAGE_DEFAULTS: Record<RepairMessageEvent, string> = {
   waiting_parts: "Hello {customer}, your {device} (job {job_no}) is waiting for a part. We will tell you when it arrives. Track it here: {track_link} — {shop}",
   general: "Hello {customer}, your {device} (job {job_no}) is now: {status}. Track it here: {track_link} — {shop}",
 };
+/** Job card papers: the full page with the customer slip, one tight page, the same on A5, and the receipt roll. */
+export const CARD_FORMATS = [["a4", "A4 with customer slip"], ["compact", "A4 one page"], ["a5", "A5 one page"], ["80", "80 mm roll"]] as const;
+export type CardFormat = (typeof CARD_FORMATS)[number][0];
 export const STICKER_SIZES = ["38x25", "50x25", "50x30", "58x40"] as const;
 
 export const REPAIR_DEFAULTS: RepairSettings = {
@@ -99,6 +104,7 @@ export const REPAIR_DEFAULTS: RepairSettings = {
   receiptShowParts: true,
   warrantyNudgeDays: 7,
   messages: { ...REPAIR_MESSAGE_DEFAULTS },
+  cardFormat: "a4",
   stickerSize: "50x25",
   signatureAtDelivery: false,
   missingItems: ["Back cover", "SIM tray", "Battery", "Stylus", "Memory card", "Charger", "Remote"],
@@ -144,6 +150,7 @@ export function repairSettings(settings: Record<string, unknown> | null | undefi
       const m = (r.messages as Record<string, unknown> | undefined)?.[e];
       return [e, typeof m === "string" && m.trim() ? m.slice(0, 1000) : REPAIR_MESSAGE_DEFAULTS[e]];
     })) as Record<RepairMessageEvent, string>,
+    cardFormat: CARD_FORMATS.find(([k]) => k === r.cardFormat)?.[0] ?? d.cardFormat,
     stickerSize: (STICKER_SIZES as readonly string[]).includes(String(r.stickerSize)) ? String(r.stickerSize) : d.stickerSize,
     signatureAtDelivery: r.signatureAtDelivery === true,
     missingItems: list(r.missingItems, d.missingItems),

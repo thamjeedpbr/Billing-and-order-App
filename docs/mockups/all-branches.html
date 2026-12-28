@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Branch reports mock-up</title>
+<style>
+  :root { --brand:#0B3D91; --accent:#1A5FE0; --soft:#E8F0FD; --stop:#C62828; --ink:#121C2E; --ink-2:#5B6882; --line:#D5DEEA; --line-soft:#E6ECF5; --zebra:#F4F7FC; --app:#F1F4F9; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#dfe5ee; color:var(--ink); font:14px/1.4 "IBM Plex Sans",system-ui,sans-serif; font-variant-numeric:tabular-nums; }
+  button, select { font:inherit; color:inherit; } button { cursor:pointer; }
+  button:focus-visible, select:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  .demo { display:flex; flex-wrap:wrap; gap:8px 10px; align-items:center; padding:10px 16px; background:#fff; border-bottom:1px solid var(--line); }
+  .demo b { margin-right:auto; } .demo span { color:var(--ink-2); font-size:13px; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:7px; background:#fff; overflow:hidden; }
+  .seg button { height:32px; padding:0 11px; border:0; border-right:1px solid var(--line-soft); background:none; font-size:13px; white-space:nowrap; } .seg button:last-child { border-right:0; }
+  .seg button[aria-pressed=true] { background:var(--brand); color:#fff; font-weight:600; }
+  .frame { max-width:1240px; margin:16px auto; background:var(--app); border:1px solid #c9d2df; border-radius:10px; overflow:hidden; }
+  .band { height:44px; background:var(--brand); color:#fff; display:flex; align-items:center; padding:0 14px; font-weight:600; }
+  .page { padding:14px 16px 18px; }
+  h1 { margin:0; font-size:22px; font-weight:600; display:flex; flex-wrap:wrap; gap:4px 10px; align-items:baseline; }
+  .tag { font-size:13px; font-weight:500; color:var(--brand); background:var(--soft); border-radius:6px; padding:1px 8px; }
+  .desc { margin:3px 0 0; color:var(--ink-2); font-size:13px; }
+  .tabs { position:relative; display:flex; gap:2px; margin-top:12px; border-bottom:1px solid var(--line); overflow-x:auto; }
+  .tabs button { border:0; background:none; padding:8px 11px 9px; border-bottom:2px solid transparent; color:var(--ink-2); font-weight:500; white-space:nowrap; }
+  .tabs button[aria-selected=true] { color:var(--brand); border-color:var(--brand); font-weight:600; }
+  .filters { display:flex; flex-wrap:wrap; gap:8px; padding:10px 0; } .field { height:32px; border:1px solid var(--line); border-radius:7px; background:#fff; padding:0 10px; font-size:13px; }
+  .btn { height:32px; border:1px solid var(--line); border-radius:7px; background:#fff; padding:0 11px; font-weight:600; font-size:13px; }
+  .box { background:#fff; border:1px solid var(--line); border-radius:10px; }
+  .kpis { display:grid; grid-template-columns:repeat(4,1fr); margin-bottom:10px; } .kpis div { padding:10px 14px; border-left:1px solid var(--line-soft); } .kpis div:first-child { border:0; }
+  .kpis span, small { display:block; color:var(--ink-2); font-size:12px; font-weight:400; } .kpis b { font-size:19px; }
+  .scroll { overflow-x:auto; } table { width:100%; border-collapse:collapse; } th { text-align:left; font-size:12px; font-weight:600; color:var(--ink-2); background:var(--zebra); white-space:nowrap; }
+  th, td { padding:8px 12px; border-bottom:1px solid var(--line-soft); } .n { text-align:right; white-space:nowrap; } tfoot td { font-weight:700; background:var(--zebra); border-bottom:0; } tbody tr:hover td { background:var(--soft); }
+  .link { border:0; background:none; padding:0; font-weight:600; color:var(--accent); text-align:left; } .bad { color:var(--stop); font-weight:600; }
+  .note { color:var(--ink-2); font-size:12.5px; margin:10px 2px 0; } .no { padding:36px 20px; text-align:center; } .no h2 { margin:0 0 4px; font-size:17px; } .no p { margin:0; color:var(--ink-2); }
+  .phone { max-width:390px; border-radius:18px; } .phone .page { padding:12px; } .phone .kpis { grid-template-columns:1fr 1fr; } .phone .kpis div { border-left:0; border-bottom:1px solid var(--line-soft); padding:8px 12px; } .phone .kpis b { font-size:17px; }
+  .phone .tabs { margin-top:0; } .phone .seg, .phone .field { width:100%; } .phone .seg button { flex:1; padding:0 4px; } .phone .seg button, .phone .field { height:38px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:16px; padding:12px 14px; margin-bottom:10px; } .card .h { display:flex; justify-content:space-between; gap:10px; font-size:16px; margin-bottom:6px; } .card .g { display:grid; grid-template-columns:1fr 1fr; gap:6px 14px; } .card .g b { font-size:14.5px; }
+  @media (max-width:760px) { .kpis { grid-template-columns:1fr 1fr; } .frame { margin:10px; } }
+</style>
+</head>
+<body>
+<div class="demo"><b>Mock-up: Branch reports (sample figures)</b><span>Signed in as</span><div class="seg" id="who"></div><div class="seg" id="view"></div></div>
+<div id="app"></div>
+<script>
+const NAMES = ["Kakkanad","Edappally","Aluva","Kaloor","Vyttila","Angamaly","Thrissur","Kottayam"], SIZE = [41,29,10,22,17,8,25,13];
+const M = 10000;
+// one row of made-up figures for each branch; every module reads the same row, so the tabs agree
+const ROWS = NAMES.map((name, i) => { const z = SIZE[i], sales = z*M+i*1370, ret = z*90, rec = z+18+i, income = Math.round(sales*.93), cogs = Math.round(income*.66), exp = 24000+z*1150, lab = z*2600;
+  const cash = Math.round(sales*.36), upi = Math.round(sales*.47), card = Math.round(sales*.1), prog = 2+z%9, wait = z%7, ready = 1+z%6, got = z%4+1;
+  return { name, bills:z*8+i, sales, ret, avg:Math.round(sales/(z*8+i)), rec, got, prog, wait, ready, del:rec-6, canc:z%3, late:z%5, lab, parts:z*3100, rprofit:lab+z*900, cash, upi, card, col:cash+upi+card, owe:sales-ret-cash-upi-card, income, cogs, gross:income-cogs, exp, net:income-cogs-exp,
+    pbills:z, pur:Math.round(cogs*1.08), paid:Math.round(cogs*.8), powe:Math.round(cogs*.28), rent:14000+z*200, wages:Math.round(exp*.45), other:exp-Math.round(exp*.45)-14000-z*200, items:z*46, stock:z*17800, low:z%8, bought:z%9+2, sold:z%8+1, uval:z*2900, uprofit:z*610, out:z%6+1, rover:z%3, rinc:z*820, dep:z*450 }; });
+const c = (k,l,o={}) => ({ k, l, ...o }), I = { int:true };
+const MOD = {
+  Summary:{ d:"The main figure of every module, branch by branch.", cols:[c("sales","Sales"),c("rec","Repairs received",I),c("ready","Repairs ready",I),c("col","Payment collected"),c("owe","Customers owe"),c("exp","Expenses"),c("net","Net profit")], k:["sales","rec","col","net"], href:"the branch's own dashboard" },
+  Sales:{ d:"Bills, returns and average bill.", cols:[c("bills","Bills",I),c("sales","Sales"),c("ret","Returns"),c("avg","Average bill",{noSum:true}),c("col","Collected"),c("owe","Customers owe")], k:["sales","bills","ret","owe"], href:"the Sales report" },
+  Repairs:{ d:"Jobs by status. Received and delivered are for the period, the rest is now.", cols:[c("rec","Received",I),c("got","Not started",I),c("prog","In progress",I),c("wait","Waiting for parts",I),c("ready","Ready",I),c("late","Overdue",{int:true,bad:true}),c("del","Delivered",I),c("canc","Cancelled",I),c("lab","Labour"),c("rprofit","Repair profit")], k:["rec","del","late","rprofit"], href:"the repair jobs list" },
+  Payments:{ d:"Money received from customers, less change and refunds.", cols:[c("cash","Cash"),c("upi","UPI"),c("card","Card"),c("col","Collected"),c("owe","Customers owe")], k:["col","cash","upi","owe"], href:"the Payments report" },
+  "Profit & loss":{ d:"The profit and loss of each branch.", cols:[c("income","Income"),c("cogs","Cost of goods"),c("gross","Gross profit"),c("exp","Expenses"),c("net","Net profit")], k:["income","gross","exp","net"], href:"the Profit & loss statement", loose:true },
+  Purchases:{ d:"Bought from suppliers.", cols:[c("pbills","Purchases",I),c("pur","Amount"),c("paid","Paid"),c("powe","We owe")], k:["pur","pbills","paid","powe"], href:"the Purchase report" },
+  Expenses:{ d:"Expenses by kind.", cols:[c("rent","Rent"),c("wages","Salaries"),c("other","Other"),c("exp","Total")], k:["exp","rent","wages","other"], href:"the Expense report" },
+  Stock:{ d:"What is on the shelf today.", cols:[c("items","Items in stock",I),c("stock","Stock value"),c("low","Low on stock",{int:true,bad:true})], k:["stock","items","low"], href:"the Stock report" },
+  "Used devices":{ d:"Second-hand devices bought and sold.", cols:[c("bought","Bought",I),c("sold","Sold",I),c("uval","Sold for"),c("uprofit","Profit")], k:["bought","sold","uval","uprofit"], href:"Used devices" },
+  Rental:{ d:"Items out on rent.", cols:[c("out","Out now",I),c("rover","Late to return",{int:true,bad:true}),c("rinc","Rent income"),c("dep","Deposits held")], k:["out","rover","rinc","dep"], href:"Rentals" },
+};
+const WHO = { all:"Main branch user, all 8", six:"Main branch user, given 6", staff:"Branch staff" };
+let who = "six", view = innerWidth < 600 ? "phone" : "desk", mod = "Repairs", per = "This month", one = "";
+const esc = s => s.replace("&","&amp;"), mine = () => (who === "all" ? ROWS : ROWS.slice(0,6)), shown = () => mine().filter(r => !one || r.name === one), sum = k => shown().reduce((a,r) => a + r[k], 0);
+const f = (v,col) => col.int ? String(v) : (v < 0 ? "−" : "") + "₹" + Math.abs(v).toLocaleString("en-IN"), tone = (v,col) => (col.bad && v > 0) || v < 0 ? "bad" : "";
+const seg = (list,on,key) => list.map(([k,l]) => `<button data-${key}="${k}" aria-pressed="${k===on}">${l}</button>`).join("");
+const tabs = () => `<div class="tabs" role="tablist">${Object.keys(MOD).map(k => `<button role="tab" data-mod="${esc(k)}" aria-selected="${k===mod}">${esc(k)}</button>`).join("")}</div>`;
+const pick = () => `<select class="field" id="one" aria-label="Branch"><option value="">All my branches (${mine().length})</option>${mine().map(r => `<option ${r.name===one?"selected":""}>${r.name}</option>`).join("")}</select>`;
+const LOOSE = { name:"Not tied to a branch", income:0, cogs:0, gross:0, exp:18000, net:-18000 };
+function body() {
+  const m = MOD[mod], ph = view === "phone", loose = m.loose && who === "all" && !one, rows = shown().concat(loose ? [LOOSE] : []), tot = k => rows.reduce((a,r) => a + r[k], 0), col = k => m.cols.find(x => x.k === k) || c(k,k);
+  const k = `<div class="box kpis">${m.k.map(x => `<div><span>${col(x).l}</span><b class="${tone(tot(x),col(x))}">${f(tot(x),col(x))}</b></div>`).join("")}</div>`;
+  if (ph) { const lead = m.cols[m.cols.length-1]; return k + rows.map(r => `<div class="card"><div class="h"><b>${r.name}</b><b class="${tone(r[lead.k],lead)}">${f(r[lead.k],lead)}<small style="text-align:right">${lead.l}</small></b></div><div class="g">${m.cols.slice(0,-1).map(x => `<div><small>${x.l}</small><b class="${tone(r[x.k],x)}">${f(r[x.k],x)}</b></div>`).join("")}</div></div>`).join(""); }
+  return k + `<div class="box scroll"><table><thead><tr><th>Branch</th>${m.cols.map(x => `<th class="n">${x.l}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr><td>${r===LOOSE?r.name:`<button class="link" title="Opens ${esc(m.href)} for ${r.name}">${r.name}</button>`}</td>${m.cols.map(x => `<td class="n ${tone(r[x.k],x)}">${f(r[x.k],x)}</td>`).join("")}</tr>`).join("")}</tbody><tfoot><tr><td>${who==="all"?"All branches":"Total of my branches"}</td>${m.cols.map(x => `<td class="n">${x.noSum?"":f(tot(x.k),x)}</td>`).join("")}</tr></tfoot></table></div>
+  <p class="note">Click a branch to open ${esc(m.href)} for that branch. A tab shows only when the module is on and this user has permission for it.</p>`;
+}
+function draw() {
+  who$.innerHTML = seg(Object.entries(WHO),who,"who"); view$.innerHTML = seg([["desk","Desktop"],["phone","Phone"]],view,"view");
+  const ph = view === "phone", pers = [["Today","Today"],["Last 7 days",ph?"7 days":"Last 7 days"],["This month","This month"],["This FY","This FY"]], left = document.querySelector(".tabs")?.scrollLeft ?? 0;
+  app.innerHTML = `<div class="frame ${ph?"phone":""}"><div class="band">${ph?"Branch reports":"Quikpair ERP"}</div><div class="page">` + (who === "staff" ? `<div class="box no"><h2>Not in this user's menu</h2><p>Branch staff work in their own branch and do not get Branch reports.</p></div>` :
+    `${ph?"":`<h1>Branch reports <span class="tag">${per}</span><span class="tag">${mine().length} branches</span></h1><p class="desc">${MOD[mod].d}</p>`}${tabs()}<div class="filters"><div class="seg">${seg(pers,per,"per")}${ph?"":"<button>Dates…</button>"}</div>${pick()}${ph?"":`<button class="btn" style="margin-left:auto">Print</button><button class="btn">Excel / CSV</button>`}</div>${body()}`) + `</div></div>`;
+  const t = document.querySelector(".tabs"), on = t?.querySelector("[aria-selected=true]"); if (t) { t.scrollLeft = left; if (on.offsetLeft < t.scrollLeft || on.offsetLeft + on.offsetWidth > t.scrollLeft + t.clientWidth) t.scrollLeft = on.offsetLeft - 40; }
+}
+const app = document.getElementById("app"), who$ = document.getElementById("who"), view$ = document.getElementById("view");
+document.addEventListener("click", e => { const t = e.target.closest("[data-who],[data-view],[data-mod],[data-per]"); if (!t) return; const d = t.dataset; if (d.who) { who = d.who; one = ""; } if (d.view) view = d.view; if (d.mod) mod = d.mod; if (d.per) per = d.per; draw(); });
+document.addEventListener("change", e => { if (e.target.id === "one") { one = e.target.value; draw(); } });
+draw();
+</script>
+</body>
+</html>

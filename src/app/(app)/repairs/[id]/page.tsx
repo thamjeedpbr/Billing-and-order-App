@@ -86,13 +86,21 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
         actions={<JobActions v={v} perms={perms} sym={sym} methods={pay.methods} accounts={pay.accounts} inspectionCharge={settings.inspectionCharge} msg={msg} problems={lists.problems} warranty={warranty}
           signDelivery={!job.isInternal && settings.signatureAtDelivery && !latestSignatures(photos).delivery} />}
       />
+      {v.batch.length > 0 && (
+        <nav aria-label={`Jobs in batch ${job.batchNo}`} className="flex items-center gap-1.5 overflow-x-auto text-[13px]">
+          <span className="shrink-0 text-ink-soft">Batch {job.batchNo}</span>
+          {[...v.batch, job].sort((a, b) => a.id - b.id).map((j) => j.id === job.id
+            ? <span key={j.id} aria-current="page" className="shrink-0 rounded-md bg-accent px-2.5 py-1 font-medium text-white">{j.jobNo} · {j.model || j.brand || "Item"}</span>
+            : <Link key={j.id} href={`/repairs/${j.id}`} className="shrink-0 rounded-md border border-line bg-white px-2.5 py-1 font-medium text-accent hover:bg-zebra">{j.jobNo} · {j.model || j.brand || "Item"}</Link>)}
+        </nav>
+      )}
       <div className="grid gap-3 lg:grid-cols-[1fr_340px]">
         <div className="flex min-w-0 flex-col gap-3">
           <Card className="grid grid-cols-2 gap-3 md:grid-cols-4">
             <Fact k="Customer" v={v.customer ? <>{v.customer.name}{job.isInternal ? <div className="text-[12.5px] font-normal text-ink-soft">Own stock (refurbish)</div> : <div className="text-[12.5px] font-normal text-ink-soft">
               {v.customer.businessName && <div>{v.customer.businessName}</div>}
-              {v.customer.mobile && <div><PhoneText value={v.customer.mobile} /></div>}
-              {v.customer.altMobile && <div>Alt: <PhoneText value={v.customer.altMobile} /></div>}
+              {v.customer.mobile && <div><a href={`tel:${v.customer.mobile}`} title="Call customer" className="tabular-nums text-accent hover:underline"><PhoneText value={v.customer.mobile} /></a></div>}
+              {v.customer.altMobile && <div>Alt: <a href={`tel:${v.customer.altMobile}`} title="Call customer" className="tabular-nums text-accent hover:underline"><PhoneText value={v.customer.altMobile} /></a></div>}
               {v.customer.address && <div className="line-clamp-2">{v.customer.address}</div>}
               {can(session, "contact.customer.update") && <Link href={`/contacts/${v.customer.id}/edit`} className="text-accent hover:underline">Edit customer</Link>}
             </div>}</> : "—"} />

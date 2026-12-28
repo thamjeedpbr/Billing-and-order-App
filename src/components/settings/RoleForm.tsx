@@ -8,7 +8,7 @@ import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
 import { toast } from "@/components/ui/toast";
 import { PermissionMatrix } from "./PermissionMatrix";
 import { CORE_MODULES, type PermissionDef } from "@/lib/auth/permissions";
-import { HOME_SCREENS, HOME_SCREEN_LABELS, type HomeScreen } from "@/lib/auth/landing-screens";
+import { homeScreensFor, HOME_SCREEN_LABELS, type HomeScreen } from "@/lib/auth/landing-screens";
 
 export function RoleForm({ id, initial, defs, modules }: { id: number | null; initial: { name: string; description: string | null; isDefaultForNewUsers: boolean; homeScreen: string; posUiMode: string | null; permissions: string[] } | null; defs: PermissionDef[]; modules: string[] }) {
   const [state, formAction, pending] = useActionState(roleFormAction.bind(null, id), null);
@@ -16,8 +16,8 @@ export function RoleForm({ id, initial, defs, modules }: { id: number | null; in
   useEffect(() => { if (state?.ok) { toast(id ? "Role updated" : "Role created"); router.push("/settings/roles"); } }, [state, router, id]);
   const err = state && !state.ok ? state.error : null;
   const [home, setHome] = useState<HomeScreen>((initial?.homeScreen as HomeScreen | undefined) ?? "auto");
-  // the kitchen screens only when the kitchen module is on
-  const screens = HOME_SCREENS.filter((h) => { const m = HOME_SCREEN_LABELS[h].perm?.split(".")[0]; return !m || CORE_MODULES.has(m) || modules.includes(m) || h === home; });
+  // the kitchen and repair screens only when their module is on
+  const screens = homeScreensFor((m) => CORE_MODULES.has(m) || modules.includes(m), home);
   useEffect(() => { if (err && err.code !== "VALIDATION") toast(err.message, "error"); }, [err]);
   return (
     <form onSubmit={keepFields(formAction)} data-hotkey-form className="contents">
@@ -34,7 +34,7 @@ export function RoleForm({ id, initial, defs, modules }: { id: number | null; in
                 {screens.map((h) => <option key={h} value={h}>{HOME_SCREEN_LABELS[h].label}</option>)}
               </Select>
             </Field>
-            {HOME_SCREEN_LABELS[home].perm && <p className="text-[11.5px] text-ink-soft">Tick <b>{HOME_SCREEN_LABELS[home].perm}</b> below too — without it they get the automatic screen.</p>}
+            {HOME_SCREEN_LABELS[home].perm && <p className="text-[11.5px] text-ink-soft">Tick <b>{HOME_SCREEN_LABELS[home].perm!.split("|").join(" or ")}</b> below too — without it they get the automatic screen.</p>}
             <Field label="POS screen" hint="Simple: big tiles, for touch and new staff. Once set, the switch on the POS is hidden.">
               <Select name="posUiMode" defaultValue={initial?.posUiMode ?? ""}>
                 <option value="">Business default (switchable per device)</option>
