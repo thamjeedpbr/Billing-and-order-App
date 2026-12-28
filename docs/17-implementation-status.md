@@ -686,3 +686,9 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - The customer's points and "Points on delivery" / "Points earned" on the repair job, points in the new-job customer list, a line on the delivery receipt, the repair number on the customer's Loyalty tab.
 - Sync fix: a points entry sent its bill's plain id, which is another bill (or none) in the other database, so the website could not find points earned on a shop PC and could give them again. It now travels as the bill's uid (`TYPED_REFS`). An entry from an older app arrives without a bill link instead of a wrong one. **PCs need the desktop release with it; entries already synced are not corrected.**
 - Tests: `tests/repair-loyalty.test.ts`, `tests/sync-loyalty.test.ts`.
+
+## Staff commission between a shop PC and the website — 2026-12-28 — docs/18 §7b
+- Sync fix, the same fault as loyalty points: a commission entry sent its bill's plain id, which is another bill (or none) in the other database. The website then gave the commission again when it worked the bill out, and a return there did not take the first one back. The bill now travels as its uid (`TYPED_REFS`).
+- Migration `0109_commission_source_optional`: `commission_entries.source_id` may be empty. An entry from an older app arrives without a bill link ("—" in the list and the report) instead of a wrong one or being refused. **PCs need the desktop release with it; entries already synced are not corrected.**
+- Not done: other columns that still travel as a plain id — `payments.ref_id`, `feedback.source_id`, `attachments` / `video_evidence` / `audit_logs.entity_id`, `repair_jobs.reopened_from_job_id`, `rental_bookings.swapped_to_booking_id`, `staff_documents.replaced_by_id`, `locations.invoice_scheme_id`, and the bill id in `documents.meta.mergedInto`.
+- Tests: `tests/sync-commissions.test.ts`.

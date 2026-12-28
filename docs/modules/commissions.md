@@ -49,7 +49,7 @@ create table commission_entries (
   user_id bigint not null references users(id),
   rule_id bigint not null references commission_rules(id),
   basis text not null, rate_type text not null, rate numeric(12,4) not null,   -- snapshot
-  source_type text not null, source_id bigint not null,   -- document | payment
+  source_type text not null, source_id bigint,   -- document | payment; empty only on an entry from a shop PC with an older app (sync, docs/18 §7b)
   base_amount numeric(18,4) not null, amount numeric(18,4) not null,          -- signed
   entry_date date not null,
   note text, created_at timestamptz not null default now()

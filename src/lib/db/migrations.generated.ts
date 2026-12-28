@@ -1958,6 +1958,14 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "CREATE INDEX \"fixed_assets_business_idx\" ON \"fixed_assets\" USING btree (\"business_id\");",
    "CREATE INDEX \"fixed_assets_ledger_idx\" ON \"fixed_assets\" USING btree (\"ledger_id\");"
   ]
+ },
+ {
+  "tag": "0109_commission_source_optional",
+  "when": 1798456492727,
+  "hash": "0502ccda70a0d8a82d58a08863b7c654d77ea3e292e61c5df0aac636fc547910",
+  "statements": [
+   "ALTER TABLE \"commission_entries\" ALTER COLUMN \"source_id\" DROP NOT NULL;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

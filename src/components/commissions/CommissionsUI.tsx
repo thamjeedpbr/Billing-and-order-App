@@ -123,11 +123,11 @@ export function StopRuleButton({ id }: { id: number }) {
 
 // ───────────────────────────── ledger ─────────────────────────────
 export function EntriesTable({ initial, loadMore, sym, showName, empty }: { initial: Page<EntryRow>; loadMore: (page: number) => Promise<{ rows: EntryRow[]; total: number }>; sym: string; showName: boolean; empty: React.ReactNode }) {
-  const src = (r: EntryRow) => (r.jobId ? `/repairs/${r.jobId}` : r.rentalId ? `/rentals/${r.rentalId}` : `/sales/${r.sourceId}`);
+  const src = (r: EntryRow) => (r.jobId ? `/repairs/${r.jobId}` : r.rentalId ? `/rentals/${r.rentalId}` : r.sourceId == null ? null : `/sales/${r.sourceId}`);
   const cols: Col<EntryRow>[] = [
     { key: "date", label: "Date", render: (r) => <span className="tabular-nums">{r.entryDate}</span> },
     ...(showName ? [{ key: "who", label: "Staff", render: (r: EntryRow) => <span className="font-medium">{r.name}</span> }] : []),
-    { key: "src", label: "Bill", render: (r) => <div className="min-w-0"><Link href={src(r)} className="font-semibold text-accent hover:underline">{r.docNo ?? `#${r.sourceId}`}</Link>{r.note && <div className="text-[11.5px] text-ink-soft">{r.note}</div>}</div> },
+    { key: "src", label: "Bill", render: (r) => { const to = src(r); return <div className="min-w-0">{to ? <Link href={to} className="font-semibold text-accent hover:underline">{r.docNo ?? `#${r.sourceId}`}</Link> : <span className="text-ink-soft">—</span>}{r.note && <div className="text-[11.5px] text-ink-soft">{r.note}</div>}</div>; } },
     { key: "rule", label: "Rule", render: (r) => <span className="text-ink-soft">{MODULE_LABEL[r.module as CommissionModule] ?? r.module} · {BASIS_LABEL[r.basis as CommissionBasis] ?? r.basis} · {r.rateType === "fixed" ? fmt(r.rate, sym) : `${Number(r.rate)}%`}</span> },
     { key: "base", label: "On", align: "right", render: (r) => <span className="tabular-nums text-ink-soft">{fmt(r.baseAmount, sym)}</span> },
     { key: "amt", label: "Commission", align: "right", render: (r) => <span className={`font-semibold tabular-nums ${Number(r.amount) < 0 ? "text-stop" : ""}`}>{fmt(r.amount, sym)}</span> },

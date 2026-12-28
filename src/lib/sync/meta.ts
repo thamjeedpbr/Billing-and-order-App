@@ -41,6 +41,7 @@ export const KEY_TABLES: Record<string, string> = { contact: "contacts", account
 export type TypedRef = { col: string; when: string; is: string; table: string; as: string };
 export const TYPED_REFS: Record<string, TypedRef> = {
   loyalty_entries: { col: "source_id", when: "source_type", is: "document", table: "documents", as: "source_uid" },
+  commission_entries: { col: "source_id", when: "source_type", is: "document", table: "documents", as: "source_uid" },
 };
 
 /**
