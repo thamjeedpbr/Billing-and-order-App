@@ -231,6 +231,16 @@ create table brands (
 );
 create unique index brands_name_uq on brands (business_id, name) where deleted_at is null;
 
+-- models of a brand, for repair jobs (migration 0107); jobs keep the names as text
+create table brand_models (
+  id bigint generated always as identity primary key,
+  business_id bigint not null references businesses(id),
+  brand_id bigint not null references brands(id),
+  name text not null,
+  created_at timestamptz not null default now(), updated_at timestamptz, deleted_at timestamptz
+);
+create unique index brand_models_name_uq on brand_models (brand_id, name) where deleted_at is null;
+
 create table categories (
   id bigint generated always as identity primary key,
   business_id bigint not null references businesses(id),

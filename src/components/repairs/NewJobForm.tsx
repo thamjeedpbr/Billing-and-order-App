@@ -2,7 +2,7 @@
 import { MultiPayField, splitProblem, type SplitLine } from "@/components/payments/MultiPay";
 import { asPayments } from "@/lib/payments/multi-pay";
 import Link from "next/link";
-import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { createJobsAction, customerItemsAction, imeiInfoAction } from "@/app/(app)/repairs/actions";
 import { uploadAttachmentAction } from "@/lib/attachment-actions";
@@ -16,8 +16,12 @@ import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { SignaturePad, saveSignature, type PadHandle } from "@/components/shared/Signature";
 import { displayTimeZone } from "@/lib/format";
-import { ChipPicker, PatternLock } from "./IntakeBits";
+import { Icon } from "@/components/shell/icons";
+import { PatternLock } from "./IntakeBits";
+import { SuggestTags } from "./SuggestFields";
 import { ItemFields, ItemTypePicker } from "./ItemFields";
+import { useCatalog } from "./BrandModelFields";
+import type { BrandCatalog } from "@/lib/services/repair";
 
 type ImeiInfo = Awaited<ReturnType<typeof imeiInfoAction>>;
 type Device = {
@@ -49,21 +53,34 @@ async function shrink(file: File): Promise<File> {
 }
 let seq = 1;
 const blank = (deviceType: string): Device => ({ key: seq++, promisedAt: "", technicianId: "", imei: "", imei2: "", brand: "", model: "", colour: "", productId: null, problems: [], description: "", accessoriesIn: [], risks: [], condition: {}, lockType: "none", lockSecret: "", estimate: "", notes: "", info: null, photos: [], intakeWarranty: false, intakeWarrantyNote: "", intakeWarrantyUntil: "", warrantyClaim: true, cameBackFromJobId: null, cameBackFromJobNo: "", keepLock: false, deviceType, itemDetails: {}, missingItems: [], priority: "normal" });
+/** the server's limit for one batch */
+const MAX_ITEMS = 20;
+/** "Copy this item": the same kind, make and fault; what belongs to one unit only (numbers, lock, photos, warranty) starts empty */
+const copyOf = (d: Device): Device => ({ ...blank(d.deviceType), brand: d.brand, model: d.model, colour: d.colour, problems: d.problems, description: d.description, accessoriesIn: d.accessoriesIn, missingItems: d.missingItems, risks: d.risks, estimate: d.estimate, notes: d.notes, priority: d.priority, promisedAt: d.promisedAt, technicianId: d.technicianId });
+/** how many of the "Additional information" of an item are filled in */
+const filled = (d: Device) => [d.imei2, ...Object.values(d.itemDetails), d.accessoriesIn.length, d.missingItems.length, d.risks.length, Object.values(d.condition).some((v) => v != null), d.lockType !== "none" || d.keepLock, d.notes, d.priority !== "normal"].filter(Boolean).length;
+/** a headed part of the item card, under a line */
+const Part = ({ icon, title, children }: { icon: string; title: string; children: ReactNode }) => (
+  <div className="-mx-4 flex flex-col gap-3 border-t border-line-soft px-4 pt-3"><h3 className="flex items-center gap-2 text-[15px] font-semibold"><Icon name={icon} className="h-[18px] w-[18px] text-accent" />{title}</h3>{children}</div>
+);
 const LOCKS = [["none", "None"], ["pin", "PIN"], ["password", "Password"], ["pattern", "Pattern"]] as const;
 
 /**
- * New job (modules/repair.md §1): customer, one card per item — a phone, a car, a fridge… The kind of item decides its
- * fields and lists (repair-items.ts). Its number is looked up (our sale + warranty, earlier jobs); then problems,
- * accessories, risks, condition checklist, lock, estimate), promised time, technician and an advance.
- * Ctrl+S saves, Esc goes back. "+ Another device" puts several devices in one batch.
+ * New job (modules/repair.md §1), laid out like Quikpair's New Repair: one card per item — a phone, a car, a fridge… —
+ * with what every job needs, "+ Additional information" folded, photos, warranty and pricing, and who does it by when.
+ * The kind of item decides its fields and lists (repair-items.ts). The side panel has the customer, the items and the
+ * estimated total. With several items (one batch) the one being worked on is open, the others fold to a line, and
+ * technician and date are the same for all or each item's own.
+ * Ctrl+S saves, Esc goes back, F2 adds an item, F4 picks the customer.
  */
-export function NewJobForm({ customers: initialCustomers, locations, users, methods, accounts, defaultLocationId, settings, sym, canAssign, defaultTechnicianId, canPrint, canBackdate = false, canLearnChips = false, suggestions, agents = [] }: {
+export function NewJobForm({ customers: initialCustomers, locations, users, methods, accounts, defaultLocationId, settings, sym, canAssign, defaultTechnicianId, canPrint, canBackdate = false, canLearnChips = false, suggestions, catalog: initialCatalog, agents = [] }: {
   customers: CustomerOption[]; locations: Array<{ id: number; name: string }>; users: Array<{ id: number; name: string }>;
   methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; defaultLocationId: number | null; settings: RepairSettings; sym: string;
   canAssign: boolean; defaultTechnicianId: number | null; canPrint: boolean;
   /** repair.backdate: the intake date can be set in the past */ canBackdate?: boolean;
   /** repair.settings: typed chips join the settings lists */ canLearnChips?: boolean;
-  /** brands and models typed on earlier jobs (datalist) */ suggestions?: { brands: string[]; models: Array<{ brand: string; model: string }> };
+  /** brands and models typed on earlier jobs */ suggestions?: { brands: string[]; models: Array<{ brand: string; model: string }> };
+  /** Products › Brands and models, and whether only it may be used */ catalog: BrandCatalog;
   /** staff who can earn commission on the job (commissions module on, agent mode not "logged in user") */ agents?: Array<{ id: number; name: string }>;
 }) {
   const router = useRouter();
@@ -77,6 +94,39 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
   const [agentId, setAgentId] = useState("");
   const types = settings.itemTypes.filter((t) => t.on);
   const [devices, setDevices] = useState<Device[]>(() => [blank(types[0]!.key)]);
+  const catalog = useCatalog(initialCatalog);
+  /** the item being worked on (null = all folded), and the items whose "More options" are out */
+  const [openKey, setOpenKey] = useState<number | null>(() => devices[0]!.key);
+  const [more, setMore] = useState<number[]>([]);
+  /** one technician and date for every item, or each item its own */
+  const [each, setEach] = useState(false);
+  const perItem = each && devices.length > 1;
+  const techOf = (d: Device) => (perItem ? d.technicianId : technicianId);
+  const techName = (id: string) => users.find((u) => String(u.id) === id)?.name;
+  const cards = useRef(new Map<number, HTMLElement>());
+  const show = (key: number) => { setOpenKey(key); setTimeout(() => cards.current.get(key)?.scrollIntoView({ block: "start", behavior: "smooth" }), 0); };
+  const add = (d: Device) => { setDevices((ds) => [...ds, d]); show(d.key); };
+  const addNew = () => { const last = devices[devices.length - 1]!; add({ ...blank(last.deviceType), technicianId: last.technicianId, promisedAt: last.promisedAt }); };
+  const remove = (key: number) => {
+    const at = devices.findIndex((x) => x.key === key), rest = devices.filter((x) => x.key !== key);
+    if (rest.length === 1 && each) { setTechnicianId(rest[0]!.technicianId); setPromisedAt(rest[0]!.promisedAt); setEach(false); }
+    setDevices(rest); setOpenKey((k) => (k === key || rest.length === 1 ? rest[Math.min(at, rest.length - 1)]!.key : k));
+  };
+  /** to "Each item": every item starts with the technician and date picked for all */
+  const splitTech = (on: boolean) => {
+    if (on && !each) setDevices((ds) => ds.map((d) => ({ ...d, technicianId, promisedAt })));
+    if (!on && each) { const d = devices.find((x) => x.key === openKey) ?? devices[0]!; setTechnicianId(d.technicianId); setPromisedAt(d.promisedAt); }
+    setEach(on);
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "F4" || e.altKey || document.querySelector("dialog[open], [aria-modal='true']")) return;
+      const b = [...document.querySelectorAll<HTMLElement>("[data-pick-customer] button")].find((x) => x.offsetParent);
+      if (b) { e.preventDefault(); b.click(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   useEffect(() => {
     let last: string | null = null; try { last = localStorage.getItem(LAST_ITEM); } catch { /* private mode */ }
     if (!last || !types.some((t) => t.key === last)) return;
@@ -120,7 +170,7 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
     const j = info?.jobs[0];
     setDevices((ds) => ds.map((x) => x.key !== d.key ? x : { ...x, info,
       ...(j && !x.brand && !x.model ? { deviceType: types.some((t) => t.key === j.deviceType) ? j.deviceType : x.deviceType, brand: j.brand ?? "", model: j.model ?? "", colour: x.colour || (j.colour ?? ""), imei2: x.imei2 || (j.imei2 ?? ""), itemDetails: { ...still(j.deviceType, j.itemDetails), ...x.itemDetails } } : {}),
-      ...(info?.sold && !x.productId ? { productId: info.sold.productId, ...(j ? {} : { model: x.model || info.sold.productName }) } : {}) }));
+      ...(info?.sold && !x.productId ? { productId: info.sold.productId, ...(j || catalog.only ? {} : { model: x.model || info.sold.productName }) } : {}) }));
   };
   /** of an earlier job's details, those that don't change from visit to visit (the engine no., not the kilometres) */
   const still = (key: string, v: Record<string, string> | null) => Object.fromEntries(chipsFor(settings, key).type.fields.filter((f) => v?.[f.key] && f.kind !== "number" && f.key !== "fuel_level").map((f) => [f.key, v![f.key]!]));
@@ -136,14 +186,19 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
     const amount = Number(adv.amount || 0);
     start(async () => {
       const r = await createJobsAction({
-        contactId: Number(contactId), locationId: locationId || null, technicianId: technicianId || null, promisedAt: promisedAt || null, receivedAt: receivedAt || null, commissionAgentId: agentId || null,
+        contactId: Number(contactId), locationId: locationId || null, technicianId: perItem ? null : technicianId || null, promisedAt: perItem ? null : promisedAt || null, receivedAt: receivedAt || null, commissionAgentId: agentId || null,
         devices: devices.map((d) => ({ itemDetails: d.itemDetails, imei: d.imei, imei2: d.imei2, brand: d.brand, model: d.model, colour: d.colour, productId: d.productId, problems: d.problems, description: d.description, accessoriesIn: d.accessoriesIn, risks: d.risks, condition: d.condition,
           lockType: d.lockType, lockSecret: d.lockType === "none" ? null : d.lockSecret, estimate: d.estimate || null, notes: d.notes, waUpdates,
           intakeWarranty: d.intakeWarranty, intakeWarrantyNote: d.intakeWarranty ? d.intakeWarrantyNote : null, intakeWarrantyUntil: d.intakeWarranty ? d.intakeWarrantyUntil : null,
-          warrantyClaim: d.warrantyClaim, cameBackFromJobId: d.cameBackFromJobId, keepLock: d.keepLock, deviceType: d.deviceType, missingItems: d.missingItems, priority: d.priority, ...(devices.length > 1 ? { promisedAt: d.promisedAt || null, technicianId: d.technicianId || null } : {}) })),
+          warrantyClaim: d.warrantyClaim, cameBackFromJobId: d.cameBackFromJobId, keepLock: d.keepLock, deviceType: d.deviceType, missingItems: d.missingItems, priority: d.priority, ...(perItem ? { promisedAt: d.promisedAt || null, technicianId: d.technicianId || null } : {}) })),
         advance: split ? asPayments(split) : amount > 0 ? [{ paymentMethodId: Number(adv.methodId), accountId: adv.accountId ? Number(adv.accountId) : null, amount, referenceNo: adv.ref || null, tendered: null }] : [],
       });
-      if (!r.ok) { setError(r.error.message + (r.error.fieldErrors ? ` (${Object.keys(r.error.fieldErrors).join(", ")})` : "")); return; }
+      if (!r.ok) {
+        const bad = Object.keys(r.error.fieldErrors ?? {});
+        const at = bad.map((k) => /^devices\.(\d+)\./.exec(k)?.[1]).find((x) => x != null);
+        if (at != null && devices[Number(at)]) show(devices[Number(at)]!.key); // show the item with the mistake
+        setError(r.error.message + (bad.length && r.error.message.startsWith("Please check") ? ` (${bad.join(", ")})` : "")); return;
+      }
       toast(r.data.jobNos.length > 1 ? `Jobs ${r.data.jobNos.join(", ")} saved` : `Job ${r.data.jobNos[0]} saved`);
       // "before" photos go up once the job exists (an upload failure never loses the job — add them again on the job page)
       let failed = 0;
@@ -164,25 +219,36 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
     });
   };
 
+  const nameOf = (d: Device) => [d.brand, d.model].map((x) => x.trim()).filter(Boolean).join(" ");
+  const full = devices.length >= MAX_ITEMS;
+  const picker = (
+    <div data-pick-customer className={contactId ? "" : "rounded-[10px] border-[1.5px] border-dashed border-line p-2.5 hover:border-accent"}>
+      <CustomerPicker searchKind="repair" customers={customers} value={contactId} onChange={(id) => setContactId(id)} onAdded={(c) => setCustomers((cs) => [c, ...cs])} sym={sym} />
+    </div>
+  );
   const totalEstimate = devices.reduce((a, d) => a + Number(d.estimate || 0), 0);
   return (
     <form onSubmit={submit} data-hotkey-form className="contents">
-      <EditorLayout backHref="/repairs" title="New repair job" subtitle={devices.length > 1 ? `${devices.length} items in one batch` : "Take an item in"} hints={[["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
+      <EditorLayout backHref="/repairs" title="New repair job" subtitle={`${devices.length} item${devices.length > 1 ? "s" : ""}`} hints={[["F2", "Add item"], ["F4", "Customer"], ["Ctrl+S", "Create"]]}
         side={<>
-          <div className="max-sm:hidden"><SideSection title="Customer">
-            <CustomerPicker searchKind="repair" customers={customers} value={contactId} onChange={(id) => setContactId(id)} onAdded={(c) => setCustomers((cs) => [c, ...cs])} sym={sym} autoOpen />
-          </SideSection></div>
-          <SideSection title="When and who">
-            {locations.length > 1 && <Field label="Shop"><Select value={locationId} onChange={(e) => setLocationId(e.target.value)}>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>}
-            <Field label="Promised date and time" hint={!promisedAt && devices.some((d) => d.priority !== "normal") ? "Empty = from the priority (Settings › Repair)" : undefined}><Input type="datetime-local" value={promisedAt} onChange={(e) => setPromisedAt(e.target.value)} /></Field>
-            {canBackdate && <Field label="Received on" hint="Leave empty for now — set it only for an item that came in earlier"><Input type="datetime-local" value={receivedAt} onChange={(e) => setReceivedAt(e.target.value)} /></Field>}
-            <Field label="Technician">
-              <Select value={technicianId} onChange={(e) => setTechnicianId(e.target.value)} disabled={!canAssign}>
-                <option value="">— nobody yet —</option>
-                {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-              </Select>
-            </Field>
-          </SideSection>
+          <div className="max-sm:hidden"><SideSection title="Customer" hint="F4">{picker}</SideSection></div>
+          <section className="flex flex-col gap-2 border-b border-line-soft p-3">
+            <div className="flex items-center justify-between"><span className="text-[14px] font-semibold text-ink">Items ({devices.length})</span>
+              <button type="button" data-hotkey="new" disabled={full} onClick={addNew} className="flex items-center gap-1 text-[13.5px] font-semibold text-accent hover:underline disabled:opacity-50 max-sm:min-h-11"><Icon name="plus" className="h-4 w-4" />Add item</button></div>
+            {devices.map((d, i) => { const on = devices.length > 1 && d.key === openKey; return (
+              <button key={d.key} type="button" onClick={() => show(d.key)} className={`flex items-start gap-2.5 rounded-lg border p-2.5 text-left hover:border-accent ${on ? "border-accent bg-brand-soft" : "border-line bg-zebra"}`}>
+                <i className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-brand-soft text-[12.5px] font-semibold not-italic text-accent-2">{i + 1}</i>
+                <span className="min-w-0 flex-1 leading-snug"><span className={`block truncate text-[14px] ${nameOf(d) ? "font-semibold text-ink" : "text-ink-soft"}`}>{nameOf(d) || "Brand and model not set"}</span>
+                  <span className="block truncate text-[12.5px] text-ink-soft">{[`${d.problems.length} problem${d.problems.length === 1 ? "" : "s"}`, techName(techOf(d))].filter(Boolean).join(" · ")}</span></span>
+                <span className="shrink-0 self-end text-[13.5px] font-semibold tabular-nums">{Number(d.estimate) > 0 ? fmt(Number(d.estimate), sym) : "—"}</span>
+              </button>
+            ); })}
+          </section>
+          <div className="flex items-center justify-between border-b border-line-soft p-3 text-[14px]"><span className="text-ink-soft">Estimated total</span><b className="text-[15px] tabular-nums">{fmt(totalEstimate, sym)}</b></div>
+          {(locations.length > 1 || canBackdate) && <SideSection title={locations.length > 1 ? "Shop" : "Received on"}>
+            {locations.length > 1 && <Select aria-label="Shop" value={locationId} onChange={(e) => setLocationId(e.target.value)}>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select>}
+            {canBackdate && <Field label={locations.length > 1 ? "Received on" : ""} hint="Leave empty for now"><Input type="datetime-local" aria-label="Received on" value={receivedAt} onChange={(e) => setReceivedAt(e.target.value)} /></Field>}
+          </SideSection>}
           {agents.length > 0 && <SideSection title="Commission">
             <Field label="Brought in by" hint="Earns the commission on this job"><Select value={agentId} onChange={(e) => setAgentId(e.target.value)}><option value="">— nobody —</option>{agents.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select></Field>
           </SideSection>}
@@ -193,7 +259,7 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
           <SideSection title="Customer signature" hint="Optional — printed on the job card">
             <SignaturePad ref={pad} height={120} />
           </SideSection>
-          <SideSection title="Advance" hint={totalEstimate > 0 ? `Estimate ${fmt(totalEstimate, sym)}` : undefined}>
+          <SideSection title="Advance">
             <Field label="Amount"><Input type="number" step="any" min="0" value={adv.amount} onChange={(e) => setAdv({ ...adv, amount: e.target.value })} placeholder="0" /></Field>
             <MultiPayField split={split} total={String(Number(adv.amount) || 0)} sym={sym} methods={money} accounts={accounts}
               onSplit={(l, sum) => { setSplit(l); if (l && !(Number(adv.amount) > 0)) setAdv({ ...adv, amount: sum }); }} />
@@ -209,23 +275,29 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
           {error && <Alert>{error}</Alert>}
           <div className="grid grid-cols-5 gap-2">
             <LinkButton href="/repairs" variant="secondary" hotkey="Esc" data-hotkey="cancel" className="col-span-2">Cancel</LinkButton>
-            <Button type="submit" disabled={pending || advWrong} hotkey="Ctrl+S" onClick={() => setPrintAfter(false)} className="col-span-3">{pending ? "Saving…" : devices.length > 1 ? `Save ${devices.length} jobs` : "Save job"}</Button>
+            <Button type="submit" disabled={pending || advWrong || !contactId} hotkey="Ctrl+S" onClick={() => setPrintAfter(false)} className="col-span-3">{pending ? "Saving…" : devices.length > 1 ? `Create ${devices.length} jobs` : "Create job"}</Button>
           </div>
-          {canPrint && <Button type="submit" variant="secondary" disabled={pending || advWrong} onClick={() => setPrintAfter(true)}>Save &amp; print job card</Button>}
+          {canPrint && <Button type="submit" variant="secondary" disabled={pending || advWrong || !contactId} onClick={() => setPrintAfter(true)}>Create &amp; print job card</Button>}
+          {!contactId && <p className="text-center text-[12.5px] text-ink-soft max-sm:hidden">Select a customer to continue.</p>}
         </div>}>
         <div className="flex flex-col gap-3">
           {/* phones: who it belongs to comes first (the side panel sits under the item there) */}
           <section className="gbox flex flex-col gap-2 sm:hidden"><h2 className="text-[15px] font-semibold">Customer</h2>
-            <CustomerPicker searchKind="repair" customers={customers} value={contactId} onChange={(id) => setContactId(id)} onAdded={(c) => setCustomers((cs) => [c, ...cs])} sym={sym} />
+            {picker}
           </section>
-          {devices.map((d, i) => { const L = chipsFor(settings, d.deviceType); return (
-            <section key={d.key} className="gbox flex flex-col gap-3">
-              <div className="flex items-center gap-2">
-                <h2 className="text-[15px] font-semibold">{devices.length > 1 ? `Item ${i + 1}` : "What came in?"}</h2>
-                {d.info?.sold && <Badge tone={d.info.sold.inWarranty ? "blue" : "neutral"}>{d.info.sold.inWarranty ? `Warranty till ${d.info.sold.warrantyUntil}` : "Sold by us — warranty over"}</Badge>}
-                <span className="flex-1" />
-                {devices.length > 1 && <Button type="button" variant="ghost" onClick={() => setDevices((ds) => ds.filter((x) => x.key !== d.key))}>Remove</Button>}
-              </div>
+          {devices.map((d, i) => { const L = chipsFor(settings, d.deviceType); const many = devices.length > 1, shown = !many || d.key === openKey, out = more.includes(d.key), n = filled(d);
+            const sub = [d.problems.join(", "), techName(techOf(d))].filter(Boolean).join(" · "); return (
+            <section key={d.key} ref={(el) => { if (el) cards.current.set(d.key, el); else cards.current.delete(d.key); }} className="gbox flex scroll-mt-3 flex-col gap-3 max-sm:scroll-mt-16">
+              {many ? (
+                <button type="button" aria-expanded={shown} onClick={() => setOpenKey(shown ? null : d.key)} className="-m-1 flex min-h-11 items-center gap-2.5 rounded-md p-1 text-left hover:bg-sel">
+                  <i className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[13px] font-semibold not-italic ${shown ? "bg-accent text-white" : "bg-brand-soft text-accent-2"}`}>{i + 1}</i>
+                  <span className="min-w-0 flex-1"><b className="block truncate text-[14.5px] font-semibold">{nameOf(d) || "New item"}</b><span className="block truncate text-[12.5px] text-ink-soft">{sub || L.type.label}</span></span>
+                  {Number(d.estimate) > 0 && <b className="shrink-0 text-[14px] tabular-nums">{fmt(Number(d.estimate), sym)}</b>}
+                  <Icon name="chevron" className={`h-4 w-4 shrink-0 text-ink-soft transition-transform ${shown ? "rotate-180" : ""}`} />
+                </button>
+              ) : <h2 className="text-[15px] font-semibold">Item 1</h2>}
+              {shown && <>
+              {d.info?.sold && <div><Badge tone={d.info.sold.inWarranty ? "blue" : "neutral"}>{d.info.sold.inWarranty ? `Warranty till ${d.info.sold.warrantyUntil}` : "Sold by us — warranty over"}</Badge></div>}
               {pastItems.length > 0 && !d.imei && !d.brand && !d.model && (
                 <div className="flex flex-col gap-1.5 rounded-[10px] bg-brand-soft p-2.5">
                   <span className="text-[13px] font-medium text-accent-2">Brought in before — tap to fill</span>
@@ -233,16 +305,7 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
                 </div>
               )}
               <ItemTypePicker types={types} value={d.deviceType} onChange={(key) => setType(d, key)} />
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="w-full text-[13.5px] font-medium text-ink-soft sm:w-auto">Priority</span>
-                {PRIORITIES.map((p) => <Choice key={p} on={d.priority === p} onClick={() => set(d.key, { priority: p })}>{PRIORITY_LABEL[p]}</Choice>)}
-              </div>
-              {devices.length > 1 && <div className="grid grid-cols-2 gap-3">
-                <Field label="Promised (this item)"><Input type="datetime-local" value={d.promisedAt} onChange={(e) => set(d.key, { promisedAt: e.target.value })} /></Field>
-                {canAssign && <Field label="Technician (this item)"><Select value={d.technicianId} onChange={(e) => set(d.key, { technicianId: e.target.value })}><option value="">Same as the others</option>{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select></Field>}
-              </div>}
-              {d.priority === "express" && settings.priority.expressCharge > 0 && <p className="text-[12.5px] text-ink-soft">Express charge {fmt(settings.priority.expressCharge, sym)} — add it as a labour line on the job.</p>}
-              <ItemFields type={L.type} v={d} set={(p) => set(d.key, p)} onId={(id) => void lookup({ ...d, imei: id })} suggestions={suggestions} autoFocus={i === 0} />
+              <ItemFields type={L.type} v={d} set={(p) => set(d.key, p)} onId={(id) => void lookup({ ...d, imei: id })} suggestions={suggestions} catalog={catalog} part="main" autoFocus={i === 0 && !many} />
               {d.info?.sold && <p className="text-[12.5px] text-ink-soft">We sold this item: <b className="text-ink">{d.info.sold.productName}</b>{d.info.sold.soldAt ? ` on ${new Date(d.info.sold.soldAt).toLocaleDateString("en-IN", { timeZone: displayTimeZone() })}` : ""}.</p>}
               {d.info && (
                 <div className={`flex flex-wrap items-center gap-2 rounded-md px-3 py-2 text-[13px] ${d.info.warranty ? "bg-brand-soft text-accent-2" : "bg-zebra text-ink-soft"}`}>
@@ -265,11 +328,25 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
                   {d.cameBackFromJobId && <span className="text-ink">Linked to {d.cameBackFromJobNo} — item, problems{d.keepLock ? " and lock" : ""} copied.</span>}
                 </div>
               )}
-              <ChipPicker label="What's wrong" options={L.problems} value={d.problems} onChange={(v) => set(d.key, { problems: v })} canLearn={canLearnChips} />
-              <Field label="Description"><Textarea rows={2} value={d.description} onChange={(e) => set(d.key, { description: e.target.value })} placeholder="What the customer says" /></Field>
-              <ChipPicker label="Handed in with" options={L.accessories} value={d.accessoriesIn} onChange={(v) => set(d.key, { accessoriesIn: v })} canLearn={canLearnChips} />
-              <ChipPicker label="Not handed in (customer kept)" options={L.missing} value={d.missingItems} onChange={(v) => set(d.key, { missingItems: v })} canLearn={false} />
-              <ChipPicker label="Customer accepts" options={L.risks} value={d.risks} onChange={(v) => set(d.key, { risks: v })} canLearn={canLearnChips} />
+              <SuggestTags label="What's wrong" options={L.problems} value={d.problems} onChange={(v) => set(d.key, { problems: v })} canLearn={canLearnChips} />
+              <Field label="Problem description"><Textarea rows={2} value={d.description} onChange={(e) => set(d.key, { description: e.target.value })} placeholder="What the customer says (optional)" /></Field>
+              <button type="button" aria-expanded={out} onClick={() => setMore((xs) => (out ? xs.filter((x) => x !== d.key) : [...xs, d.key]))} className="-mx-4 flex min-h-12 items-center gap-2 border-y border-line-soft px-4 text-left hover:bg-sel">
+                <Icon name="plus" className={`h-4 w-4 shrink-0 text-accent transition-transform ${out ? "rotate-45" : ""}`} />
+                <span className="shrink-0 text-[15px] font-semibold">Additional information</span>
+                {n > 0 && <Badge tone="blue">{n} filled</Badge>}
+                <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink-soft">{n || out ? "" : [...(L.type.fields.length ? ["details"] : []), "handed in with", "risks", ...(L.type.lock ? ["lock"] : []), ...(L.conditions.length ? ["condition"] : []), "priority", "note"].join(", ")}</span>
+                <Icon name="chevron" className={`h-4 w-4 shrink-0 text-ink-soft transition-transform ${out ? "rotate-180" : ""}`} />
+              </button>
+              {out && <>
+              <ItemFields type={L.type} v={d} set={(p) => set(d.key, p)} catalog={catalog} part="more" />
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="w-full text-[13.5px] font-medium text-ink-soft sm:w-auto">Priority</span>
+                {PRIORITIES.map((p) => <Choice key={p} on={d.priority === p} onClick={() => set(d.key, { priority: p })}>{PRIORITY_LABEL[p]}</Choice>)}
+              </div>
+              {d.priority === "express" && settings.priority.expressCharge > 0 && <p className="text-[12.5px] text-ink-soft">Express charge {fmt(settings.priority.expressCharge, sym)} — add it as a labour line on the job.</p>}
+              <SuggestTags label="Handed in with" options={L.accessories} value={d.accessoriesIn} onChange={(v) => set(d.key, { accessoriesIn: v })} canLearn={canLearnChips} />
+              <SuggestTags label="Not handed in (customer kept)" options={L.missing} value={d.missingItems} onChange={(v) => set(d.key, { missingItems: v })} canLearn={false} />
+              <SuggestTags label="Customer accepts" options={L.risks} value={d.risks} onChange={(v) => set(d.key, { risks: v })} canLearn={canLearnChips} />
               {L.conditions.length > 0 && (
                 <div className="flex flex-col gap-1.5">
                   <span className="text-[13.5px] font-medium text-ink-soft">Condition</span>
@@ -292,8 +369,25 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
                 {d.lockType !== "none" && d.lockType !== "pattern" && <Field label={d.lockType === "pin" ? "PIN" : "Password"} hint="Saved encrypted — never printed">
                   <Input value={d.lockSecret} onChange={(e) => set(d.key, { lockSecret: e.target.value })} autoComplete="off" />
                 </Field>}
-                <Field label="Estimate"><Input type="number" step="any" min="0" value={d.estimate} onChange={(e) => set(d.key, { estimate: e.target.value })} placeholder="0" /></Field>
               </div>
+              <Field label="Staff note (not shown to the customer)"><Input value={d.notes} onChange={(e) => set(d.key, { notes: e.target.value })} /></Field>
+              </>}
+              <div className="flex flex-col gap-2">
+                <span className="text-[13.5px] font-medium text-ink-soft">Photos <span className="font-normal">({d.photos.length}/10)</span></span>
+                <div className="grid grid-cols-2 gap-3 sm:gap-x-4">
+                  {([["Choose files", "From the gallery", "upload", false], ["Take photo", "Use the camera", "camera", true]] as const).map(([l, h, icon, cam]) => (
+                    <label key={l} className="flex cursor-pointer items-center justify-center gap-2.5 rounded-[10px] border-[1.5px] border-dashed border-line p-3 focus-within:border-accent hover:border-accent hover:bg-sel">
+                      {icon === "camera" ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} className="h-6 w-6 shrink-0 text-ink-soft" aria-hidden><path strokeLinecap="round" strokeLinejoin="round" d="M4 8h3l1.5-2.5h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z" /><circle cx="12" cy="13" r="3.2" /></svg> : <Icon name={icon} className="h-6 w-6 shrink-0 text-ink-soft" />}
+                      <span className="leading-tight"><span className="block text-[14px] font-medium">{l}</span><span className="block text-[12.5px] text-ink-soft">{h}</span></span>
+                      <input type="file" accept="image/*" {...(cam ? { capture: "environment" as const } : { multiple: true })} className="sr-only" onChange={(e) => { const fs = Array.from(e.target.files ?? []); e.target.value = ""; set(d.key, { photos: [...d.photos, ...fs].slice(0, 10) }); }} />
+                    </label>
+                  ))}
+                </div>
+                {d.photos.length > 0 && <div className="flex flex-wrap gap-1.5">{d.photos.map((p, k) => (
+                  <span key={k} className="flex h-8 items-center gap-1 rounded-md bg-zebra pl-2 text-[12.5px]">{p.name.slice(0, 18)}<button type="button" aria-label="Remove photo" className="h-8 w-8 text-stop" onClick={() => set(d.key, { photos: d.photos.filter((_, j) => j !== k) })}>✕</button></span>
+                ))}</div>}
+              </div>
+              <Part icon="shield" title="Warranty and pricing">
               <div className="flex flex-col gap-2">
                 <Checkbox label="Under warranty (customer's own — brand / shop warranty)" checked={d.intakeWarranty} onChange={(e) => set(d.key, { intakeWarranty: e.target.checked })} />
                 {d.intakeWarranty && <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_180px]">
@@ -301,21 +395,24 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
                   <Field label="Warranty till"><Input type="date" value={d.intakeWarrantyUntil} onChange={(e) => set(d.key, { intakeWarrantyUntil: e.target.value })} /></Field>
                 </div>}
               </div>
-              <Field label="Staff note (not shown to the customer)"><Input value={d.notes} onChange={(e) => set(d.key, { notes: e.target.value })} /></Field>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[13.5px] font-medium text-ink-soft">Photos (before)</span>
-                <label className="cursor-pointer rounded-md border border-line bg-white px-2.5 py-1 text-[13px] font-medium hover:bg-sel">
-                  Camera / file
-                  <input type="file" accept="image/*" capture="environment" multiple hidden onChange={(e) => { const fs = Array.from(e.target.files ?? []); e.target.value = ""; set(d.key, { photos: [...d.photos, ...fs].slice(0, 10) }); }} />
-                </label>
-                {d.photos.map((p, k) => (
-                  <span key={k} className="flex items-center gap-1 rounded bg-zebra px-1.5 py-0.5 text-[12px]">{p.name.slice(0, 18)}<button type="button" aria-label="Remove photo" className="text-red-700" onClick={() => set(d.key, { photos: d.photos.filter((_, j) => j !== k) })}>✕</button></span>
-                ))}
-                {!d.photos.length && <span className="text-[12px] text-ink-soft">Saved on the job after Save</span>}
-              </div>
+              <div className="grid grid-cols-2 gap-3 sm:gap-x-4"><Field label={`Estimated cost (${sym})`} hint="First estimate given to the customer"><Input type="number" step="any" min="0" value={d.estimate} onChange={(e) => set(d.key, { estimate: e.target.value })} placeholder="0" /></Field></div>
+              </Part>
+              <Part icon="clock" title="Technician and date">
+                {many && <div className="grid grid-cols-2 gap-1.5 sm:max-w-sm"><Choice on={!perItem} onClick={() => splitTech(false)}>Same for all items</Choice><Choice on={perItem} onClick={() => splitTech(true)}>Each item its own</Choice></div>}
+                <div className="grid gap-3 sm:grid-cols-2 sm:gap-x-4">
+                  <Field label="Assign to"><Select value={techOf(d)} onChange={(e) => (perItem ? set(d.key, { technicianId: e.target.value }) : setTechnicianId(e.target.value))} disabled={!canAssign}><option value="">Nobody yet</option>{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select></Field>
+                  <Field label="Promised date and time" hint={!(perItem ? d.promisedAt : promisedAt) && d.priority !== "normal" ? "Empty = from the priority (Settings › Repair)" : undefined}><Input type="datetime-local" value={perItem ? d.promisedAt : promisedAt} onChange={(e) => (perItem ? set(d.key, { promisedAt: e.target.value }) : setPromisedAt(e.target.value))} /></Field>
+                </div>
+              </Part>
+              {many && <div className="flex items-center justify-between">
+                <Button type="button" variant="ghost" disabled={devices.length >= MAX_ITEMS} onClick={() => add(copyOf(d))}>Copy this item</Button>
+                <Button type="button" variant="ghost" className="!text-stop" onClick={() => remove(d.key)}>Remove</Button>
+              </div>}
+              {!many && nameOf(d) && <Button type="button" variant="ghost" className="self-start" onClick={() => add(copyOf(d))}>Copy this item</Button>}
+              </>}
             </section>
           ); })}
-          <Button type="button" variant="secondary" onClick={() => setDevices((ds) => [...ds, blank(ds[ds.length - 1]!.deviceType)])} className="self-start max-sm:self-stretch">+ Another item</Button>
+          <button type="button" disabled={full} onClick={addNew} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-[10px] border-[1.5px] border-dashed border-accent text-[14.5px] font-semibold text-accent hover:bg-brand-soft disabled:border-line disabled:text-ink-soft">{full ? `${MAX_ITEMS} items is the most for one batch` : <><Icon name="plus" className="h-4 w-4" />Add another item</>}</button>
         </div>
       </EditorLayout>
     </form>

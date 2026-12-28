@@ -19,6 +19,7 @@ import { jobAdvance, JOB_REFUNDS_SQL } from "./repair-money";
 import { refundContactTx, moneyReturnTx } from "./settle-post";
 import { repairSettings, statusLabels, isOpenStatus, REPAIR_OPEN, LOCK_TYPES, warrantyDaysOf, PRIORITIES, promisedFor, qcDone, type RepairSettings } from "./repair-settings";
 import { cleanDetails, itemTypeOf } from "./repair-items";
+import { brandList, jobBrandModel } from "./brand-models";
 import { waRepairStatus, waRepairEvent } from "./whatsapp";
 import { syncDocumentCommissions } from "./commissions";
 import { hasSignature } from "./attachments";
@@ -526,7 +527,7 @@ export async function createJobs(tx: Tx, session: Session, input: CreateJobsInpu
   await assertCustomer(tx, session, input.contactId);
   const locationId = await resolveLocation(tx, session, input.locationId);
   // technician defaults to the user when they are a technician (they only see their own jobs)
-  const technicianId = input.technicianId ?? (can(session, "repair.view_assigned_only") ? session.user.id : null);
+  const technicianId = input.technicianId ?? (repairScope(session) === "assigned" ? session.user.id : null);
   if ([input.technicianId, ...input.devices.map((d) => d.technicianId)].some((t) => t != null && t !== session.user.id) && !can(session, "repair.assign_technician")) throw new AppError("You need permission: repair.assign_technician", "technicianId");
   for (const t of new Set([technicianId, ...input.devices.map((d) => d.technicianId)])) await assertTechnician(tx, session, t);
   const createdAt = receivedAt(session, input.receivedAt);
@@ -545,12 +546,13 @@ export async function createJobs(tx: Tx, session: Session, input: CreateJobsInpu
     const wc = d.warrantyClaim ? await warrantyCase(tx, bid, today(session), { imei: d.imei ?? from?.imei, fromJob: from }) : null;
     const backFrom = from?.id ?? (wc?.kind === "repair" ? wc.jobId : null);
     const lock = from && d.keepLock && !d.lockSecret ? { lockType: from.lockType, lockSecret: from.lockSecret } : { lockType: d.lockSecret ? d.lockType : "none", lockSecret: await sealLock(d.lockType, d.lockSecret) };
+    const named = await jobBrandModel(tx, session, { ...d, contactId: input.contactId }).catch((e) => { throw e instanceof AppError && input.devices.length > 1 ? new AppError(`Item ${i + 1}: ${e.message}`, `devices.${i}.${e.field ?? "brand"}`) : e; });
     const jobNo = await nextNumber(tx as never, { businessId: bid, locationId, docType: "repair", fyStartMonth: session.business!.fyStartMonth ?? 4 });
     if (i === 0 && input.devices.length > 1) batchNo = jobNo;
     const job = await insertJob(tx, session, {
       locationId, batchNo, contactId: input.contactId, isInternal: false,
       productId: d.productId ?? ours?.productId ?? null, serialId: ours?.id ?? null,
-      imei: d.imei ? normaliseSerial(d.imei) : null, imei2: d.imei2 ? normaliseSerial(d.imei2) : null, brand: d.brand, model: d.model, colour: d.colour,
+      imei: d.imei ? normaliseSerial(d.imei) : null, imei2: d.imei2 ? normaliseSerial(d.imei2) : null, brand: named.brand, model: named.model, colour: d.colour,
       problems: d.problems, description: d.description, accessoriesIn: d.accessoriesIn, risks: d.risks, condition: d.condition,
       ...lock,
       estimate: money4(d.estimate), promisedAt: d.promisedAt ? atLocalDate(d.promisedAt, session.business!.timeZone) : promisedAt, technicianId: d.technicianId ?? technicianId, notes: d.notes, status: "received",
@@ -633,7 +635,7 @@ export async function startInternalJob(tx: Tx, session: Session, input: { serial
   const [p] = await tx.select({ name: s.products.name }).from(s.products).where(eq(s.products.id, ser.productId));
   const job = await insertJob(tx, session, {
     locationId, contactId, isInternal: true, productId: ser.productId, serialId: ser.id, imei: ser.serialNumber, imei2: ser.serial2, model: p?.name ?? null,
-    problems: input.problems ?? [], description: input.description ?? null, technicianId: can(session, "repair.view_assigned_only") ? session.user.id : null, status: "received",
+    problems: input.problems ?? [], description: input.description ?? null, technicianId: repairScope(session) === "assigned" ? session.user.id : null, status: "received",
   });
   await setSerialStatus(tx, session, ser.id, "in_repair", `Refurbish job ${job.jobNo}`);
   return { id: job.id, jobNo: job.jobNo };
@@ -660,6 +662,9 @@ export async function updateJob(tx: Tx, session: Session, input: z.infer<typeof 
   const set: Partial<typeof s.repairJobs.$inferInsert> = { updatedAt: new Date() };
   const keys = ["brand", "model", "colour", "productId", "problems", "description", "accessoriesIn", "risks", "condition", "notes", "deviceType", "missingItems"] as const;
   for (const k of keys) if (input[k] !== undefined) (set as Record<string, unknown>)[k] = input[k];
+  // a new brand or model follows the "pick from the list" rule; the names the job already has stay as they are
+  const nb = input.brand !== undefined ? input.brand : job.brand, nm = input.model !== undefined ? input.model : job.model;
+  if (nb !== job.brand || nm !== job.model) Object.assign(set, await jobBrandModel(tx, session, { brand: nb, model: nm, imei: job.imei, contactId: job.contactId }));
   if (input.itemDetails !== undefined) set.itemDetails = cleanDetails(itemTypeOf(repairSettings(session.business!.settings).itemTypes, input.deviceType ?? job.deviceType), input.itemDetails);
   if (input.imei !== undefined) set.imei = input.imei ? normaliseSerial(input.imei) : null;
   if (input.imei2 !== undefined) set.imei2 = input.imei2 ? normaliseSerial(input.imei2) : null;
@@ -1250,12 +1255,13 @@ export async function addDeviceToBatch(tx: Tx, session: Session, input: z.infer<
   if (job.isInternal) throw new AppError("A refurbish job has no batch", undefined, "CONFLICT");
   const bid = session.business!.id; const d = input.device;
   await assertProduct(tx, session, d.productId);
+  const named = await jobBrandModel(tx, session, { ...d, contactId: job.contactId });
   const batchNo = await ensureBatch(tx, session, job);
   const ours = await soldSerial(tx, bid, d.imei);
   const fresh = await insertJob(tx, session, {
     locationId: job.locationId, batchNo, contactId: job.contactId, isInternal: false,
     productId: d.productId ?? ours?.productId ?? null, serialId: ours?.id ?? null,
-    imei: d.imei ? normaliseSerial(d.imei) : null, imei2: d.imei2 ? normaliseSerial(d.imei2) : null, brand: d.brand, model: d.model, colour: d.colour,
+    imei: d.imei ? normaliseSerial(d.imei) : null, imei2: d.imei2 ? normaliseSerial(d.imei2) : null, brand: named.brand, model: named.model, colour: d.colour,
     problems: d.problems, description: d.description, accessoriesIn: d.accessoriesIn, risks: d.risks, condition: d.condition,
     lockType: d.lockSecret ? d.lockType : "none", lockSecret: await sealLock(d.lockType, d.lockSecret),
     estimate: money4(d.estimate), promisedAt: job.promisedAt, technicianId: job.technicianId, notes: d.notes, status: "received", waUpdates: d.waUpdates, ...intakeWarranty(d),
@@ -1422,10 +1428,11 @@ export async function revealLock(tx: Tx, session: Session, input: { jobId: numbe
 }
 
 // ───────────────────────────── reads ─────────────────────────────
-export const REPAIR_TABS = ["open", "waiting_parts", "ready", "overdue", "delivered", "cancelled", "follow_up"] as const;
+export const REPAIR_TABS = ["all", "open", "waiting_parts", "ready", "overdue", "delivered", "cancelled", "follow_up"] as const;
 export type RepairTab = (typeof REPAIR_TABS)[number];
 const OPEN_SQL = sql.raw(`('${REPAIR_OPEN.join("','")}')`);
 const tabSql = (tab: RepairTab) => ({
+  all: sql`true`,
   open: sql`j.status in ${OPEN_SQL}`,
   waiting_parts: sql`j.status = 'waiting_parts'`,
   ready: sql`j.status = 'ready'`,
@@ -1525,7 +1532,7 @@ export async function listJobs(session: Session, q: { tab?: string; q?: string; 
   const size = q.pageSize ?? 50; const page = Math.max(1, q.page ?? 1);
   const filters = listFilterSql(session, q);
   const base = sql`from repair_jobs j join contacts c on c.id = j.contact_id left join documents d on d.id = j.sale_document_id where ${scopeSql(session)} ${search} ${filters}`;
-  const [counts] = await db.execute<Record<RepairTab, number>>(sql`select
+  const [counts] = await db.execute<Record<RepairTab, number>>(sql`select count(*)::int as "all",
       count(*) filter (where ${tabSql("open")})::int as open, count(*) filter (where ${tabSql("waiting_parts")})::int as waiting_parts,
       count(*) filter (where ${tabSql("ready")})::int as ready, count(*) filter (where ${tabSql("overdue")})::int as overdue,
       count(*) filter (where ${tabSql("delivered")})::int as delivered, count(*) filter (where ${tabSql("cancelled")})::int as cancelled,
@@ -1549,7 +1556,7 @@ export async function listJobs(session: Session, q: { tab?: string; q?: string; 
      order by ${tab === "delivered" || tab === "cancelled" ? sql`j.updated_at desc nulls last, j.id desc` : tab === "overdue" || tab === "ready" ? sql`j.promised_at nulls last, j.id` : sql`j.id desc`}
      limit ${size} offset ${(page - 1) * size}`);
   const total = Number(counts?.[tab] ?? 0);
-  return { tab, rows: [...rows], counts: counts ?? { open: 0, waiting_parts: 0, ready: 0, overdue: 0, delivered: 0, cancelled: 0, follow_up: 0 }, page, pages: Math.max(1, Math.ceil(total / size)) };
+  return { tab, rows: [...rows], counts: counts ?? { all: 0, open: 0, waiting_parts: 0, ready: 0, overdue: 0, delivered: 0, cancelled: 0, follow_up: 0 }, page, pages: Math.max(1, Math.ceil(total / size)) };
 }
 
 /** A customer's repair jobs, newest first (the contact page's small list). */
@@ -1806,6 +1813,12 @@ export async function repairBillNote(db: Tx, businessId: number, saleDocumentId:
 }
 /** 2026-11-13 → 13 Nov 2026 (a calendar day, no time zone involved). */
 export const fmtDay = (day: string) => { const [y, m, d] = day.split("-").map(Number) as [number, number, number]; return `${String(d).padStart(2, "0")} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][m - 1]} ${y}`; };
+
+/** What a job form needs for brand and model: the shared list, whether only it may be used, and who may add to it. */
+export async function brandCatalog(session: Session) {
+  return { only: repairSettings(session.business!.settings).brandModel === "list", canAdd: can(session, "product.brands.manage"), brands: await brandList(session) };
+}
+export type BrandCatalog = Awaited<ReturnType<typeof brandCatalog>>;
 
 /** Brands and models typed on earlier jobs, most used first (the New job suggestions). */
 export async function deviceSuggestions(session: Session) {

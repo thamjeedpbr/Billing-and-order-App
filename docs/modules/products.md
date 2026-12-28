@@ -11,7 +11,8 @@ Reference: `ProductController`, `products`, `variations`, `product_variations`, 
 - **/products/new** — sections: Basics (name, SKU auto from prefix + sequence, barcode type, unit, secondary unit, brand, category, sub-category, HSN, description, images drag-drop) · Stock (manage stock toggle, alert qty, expiry, serials, warranty, locations available, racks) · Tax & price (tax rate, inc/exc) · **Type**: Single (purchase price exc/inc, margin %, selling price exc/inc — 4 linked inputs, editing any recalculates the others live) / Variable (pick attribute set → tick values → grid of variations with SKU, prices, per-variation image) / Combo (search variations, qty). · Price groups (grid: variation × group, fixed or %). · Custom fields. Buttons: Save · Save & add opening stock (opens the location × batch grid — inventory.md §Opening stock) · Save & new.
 - **/products/[id]** — tabs: Overview · Variations & prices · Stock by location (with adjust shortcut) · Stock history (movements ledger with running qty) · Purchases · Sales · Activity.
 - **/products/attributes** — attribute sets (Size: S/M/L/XL).
-- **/products/brands**, **/products/categories** (tree, drag to reorder), **/products/units** (with sub-unit conversion), **/products/warranties**.
+- **/products/brands** (Brands and models): the brands and, for the picked one, its models (`brand_models`, `services/brand-models.ts`). One list for products and repair jobs, the same in every branch; view `product.view`, change `product.brands.manage`. Renaming or deleting a model leaves saved jobs as they are.
+- **/products/categories** (tree, drag to reorder), **/products/units** (with sub-unit conversion), **/products/warranties**.
 - **/products/price-groups** — see pricing.md.
 - **/products/discounts** — see pricing.md.
 - **/products/labels** — choose products/variations → qty per label → template (sheet/roll) → fields to print (name, price, SKU barcode, packing date) → PDF.

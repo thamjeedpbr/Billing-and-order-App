@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { can, requireSession } from "@/lib/auth/session";
-import { getJob, repairScope } from "@/lib/services/repair";
+import { brandCatalog, getJob, repairScope } from "@/lib/services/repair";
 import { repairPayOptions } from "@/lib/services/repair-options";
 import { chipsFor, repairSettings, isOpenStatus, statusLabels } from "@/lib/services/repair-settings";
 import { autoRepairPrompts } from "@/lib/services/whatsapp-settings";
@@ -40,8 +40,8 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
   if (!v) notFound();
   const { job } = v;
   const db = await getDb();
-  const [pay, photos, shop, times, parts, staff] = await Promise.all([
-    repairPayOptions(session),
+  const [catalog, pay, photos, shop, times, parts, staff] = await Promise.all([
+    brandCatalog(session), repairPayOptions(session),
     getDb().then((db) => listAttachments(db, session.business!.id, "repair_job", job.id)),
     publicShop(session.business!.id, { locationId: job.locationId }),
     jobTimes(db, session, job.id),
@@ -158,7 +158,7 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
         <div className="flex flex-col gap-3">
           <MoneyPanel v={v} perms={perms} sym={sym} methods={pay.methods} accounts={pay.accounts} />
           <WarrantyBox v={v} terms={settings.warrantyTerms} canEdit={perms.editWarranty} canPrint={perms.print} />
-          <BatchPanel v={v} sym={sym} labels={L} settings={settings} methods={pay.methods} accounts={pay.accounts}
+          <BatchPanel v={v} sym={sym} labels={L} settings={settings} catalog={catalog} methods={pay.methods} accounts={pay.accounts}
             perms={{ changeStatus: perms.changeStatus, deliver: perms.deliver, update: perms.update, create: perms.advance, credit: perms.credit, backdate: perms.backdate }} warranty={warranty} />
           <JobExtras v={v} perms={perms} msg={msg} />
           {!job.isInternal && <SignaturesCard entity="repair_job" entityId={job.id} items={photos} moments={["intake", "delivery"]} canSign={canPhoto || perms.deliver} />}

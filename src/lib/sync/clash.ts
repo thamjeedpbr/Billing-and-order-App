@@ -14,6 +14,7 @@ export type Clash = { table: string; merge: string } | { table: string; rename: 
 export const CLASHES: Record<string, Clash> = {
   categories_name_uq: { table: "categories", merge: "coalesce(t.parent_id, 0) = coalesce(r.parent_id, 0) and t.name = r.name" },
   brands_name_uq: { table: "brands", merge: "t.name = r.name" },
+  brand_models_name_uq: { table: "brand_models", merge: "t.brand_id = r.brand_id and t.name = r.name" },
   units_short_name_uq: { table: "units", merge: "t.short_name = r.short_name" },
   tax_categories_name_uq: { table: "tax_categories", merge: "t.name = r.name" },
   tax_components_code_uq: { table: "tax_components", merge: "t.code = r.code" },

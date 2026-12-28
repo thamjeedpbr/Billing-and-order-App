@@ -750,6 +750,13 @@
       "when": 1798258515409,
       "tag": "0106_asset_purchases",
       "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1798443283597,
+      "tag": "0107_brand_models",
+      "breakpoints": true
     }
   ]
 }
