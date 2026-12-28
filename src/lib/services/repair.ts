@@ -22,6 +22,7 @@ import { cleanDetails, itemTypeOf } from "./repair-items";
 import { brandList, jobBrandModel } from "./brand-models";
 import { waRepairStatus, waRepairEvent } from "./whatsapp";
 import { syncDocumentCommissions } from "./commissions";
+import { repairLoyalty } from "./loyalty";
 import { hasSignature } from "./attachments";
 import { logEvent as auditLog } from "@/lib/db/log";
 import { autoFeedbackTx } from "./feedback";
@@ -1644,6 +1645,8 @@ export async function getJob(session: Session, id: number) {
       /** money received on the job, what was given back, and what may still go back (refundJob) */
       received: back.received.toFixed(2), refunded: back.refunded.toFixed(2), refundable: back.refundable.toFixed(2) },
     payments: pays.map((p) => ({ id: p.id, kind: p.kind, amount: new Decimal(p.amount).toFixed(2), at: new Date(p.at).toISOString(), method: p.method, note: p.note, referenceNo: p.reference_no, user: userName(p.user_id) })),
+    /** the customer's loyalty points and what this job gives (null = module off, or may not see points) */
+    loyalty: await repairLoyalty(db, session, job),
     batchMoney: job.batchNo ? await batchMoney(db, session, job) : null,
     timeline: [
       ...events.map((e) => ({ kind: "event" as const, id: `e${e.id}`, at: e.at.toISOString(), from: e.from, to: e.to, note: e.note, user: userName(e.userId) })),

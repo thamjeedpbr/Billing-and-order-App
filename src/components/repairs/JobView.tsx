@@ -11,6 +11,7 @@ import { Alert, Button, Card, Choice, Field, Input, Select, Textarea } from "@/c
 import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
+import { fmtPts } from "@/lib/loyalty-config";
 import { CollectPaymentModal, type PaymentAccountOption, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
 import { AccountPick } from "@/components/payments/AccountPick";
 import { MessageModal, type MessageCtx } from "./JobMessages";
@@ -455,6 +456,8 @@ export function MoneyPanel({ v, perms, sym, methods, accounts }: { v: RepairJobV
       {final ? <Row k="Paid" v={fmt(money.paid, sym)} /> : <Row k="Advance" v={`${fmt(money.advanceLeft, sym)}${money.advanceTaken !== money.advanceLeft ? ` of ${fmt(money.advanceTaken, sym)}` : ""}`} />}
       {refunded > 0.005 && <Row k="Refunded" v={`− ${fmt(money.refunded, sym)}`} />}
       <div className="mt-1 flex items-baseline justify-between border-t border-line-soft pt-2"><span className="font-semibold">Due</span><span className={`text-[20px] font-semibold tabular-nums ${Number(money.due) > 0.005 ? "text-accent" : ""}`}>{fmt(money.due, sym)}</span></div>
+      {v.loyalty?.earned != null && <Row k="Points earned" v={fmtPts(v.loyalty.earned)} />}
+      {v.loyalty?.expected != null && v.lines.length > 0 && <Row k={v.loyalty.when === "paid" ? "Points when fully paid" : "Points on delivery"} v={`+${fmtPts(v.loyalty.expected)}`} />}
       {job.approvedAt && <p className="text-[12px] text-ink-soft">Customer approved on {new Date(job.approvedAt).toLocaleDateString("en-IN", { timeZone: displayTimeZone() })}{job.approvedBy ? "" : " (on the tracking link)"}</p>}
       {open && !job.isInternal && perms.advance && <Button variant="secondary" disabled={pending} onClick={() => setTaking(true)} className="mt-1">Take advance</Button>}
       {open && !job.isInternal && perms.discount && <Button variant="ghost" onClick={() => setDiscounting(true)}>{Number(job.discountValue) > 0 ? "Change discount" : "Discount"}</Button>}

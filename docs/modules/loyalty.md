@@ -1,6 +1,6 @@
 # Module — Customer loyalty points (plan, 2026-12-07)
 
-Status: **plan, not built.** Decisions in §11 settled 2026-12-07 (the recommended answers). Mock-up: `docs/mockups/loyalty.html`.
+Status: **L1 (earning) is built** (docs/17), with a rate for repairs since 2026-12-28 (§5a); L2–L5 are still a plan. Decisions in §11 settled 2026-12-07 (the recommended answers). Mock-up: `docs/mockups/loyalty.html`.
 
 Customers earn points on what they buy, see them on the bill, at the counter and in the online store, and spend them:
 on a bill, or by moving them into their wallet as money. Each business sets its own rates, and can give more (or no)
@@ -124,6 +124,22 @@ places that call `syncDocumentCommissions` today: `sale-post.ts` (save, cancel, 
   `remaining`; if those points were already spent the balance can go below zero (§11 Q3).
 - No backfill when the module is switched on: only bills made after that earn. Super admin / owner can run
   "Give points for past bills from <date>" once (same sync over the range), as commissions' "Recalculate period".
+
+## 5a. Points on repairs (2026-12-28)
+- A repair earns through its bill, by the same path as a sale, into the same balance. Settings › Loyalty points › Earning
+  › **Points on repairs**: *Same as sales* (default) or *Own rate* (N points for every amount of the repair bill). In
+  `businesses.settings.loyalty`: `repairRate`, `repairEarnPoints`, `repairEarnPer` (`baseRate()` in `lib/loyalty-config.ts`).
+- Everything else is shared with sales: before / after tax, rounding, minimum bill, billed or paid, who earns. The
+  "Repair" chip under Bills that earn still decides whether repairs earn at all.
+- Parts and labour both count, after the job's discount. A category rule applies to the parts of its category as on a
+  sale. An inspection charge is a repair bill and earns; a job cancelled without a charge has no bill and earns nothing.
+- Given at delivery (or when fully paid). The rate is frozen on the bill, so a new rate touches only new bills. A
+  refund, a returned part or a cancelled bill takes points back by the same recalculation, so nothing is given twice.
+- Shown (`loyalty.view`): the customer's points on the job and in the new-job customer list, "Points on delivery" /
+  "Points earned" in the job's money panel (`repairLoyalty()`), the delivery receipt (when points print on bills), and
+  the repair number beside the bill on the customer's Loyalty tab.
+- Sync: `loyalty_entries.source_id` is a bill's id without a foreign key; it travels as the bill's uid (docs/18,
+  `TYPED_REFS` in `lib/sync/meta.ts`).
 
 ## 6. Spending points on a bill
 

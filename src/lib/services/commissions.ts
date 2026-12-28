@@ -60,14 +60,14 @@ async function earnerOf(tx: Tx, bid: number, d: { id: number; subType: string | 
 }
 
 /** The bases of one bill net of its final returns (all before tax). */
-export async function documentBases(tx: Tx, bid: number, docId: number, opts: { usedOnly?: boolean } = {}) {
+export async function documentBases(tx: Tx, bid: number, docId: number, opts: { usedOnly?: boolean; /** count the bill itself while it is still a draft */ draft?: boolean } = {}) {
   // "used items only": the same sums over the lines of used (second-hand) products
   const used = opts.usedOnly ? sql`and exists (select 1 from products up where up.id = dl.product_id and up.is_used)` : sql``;
   const usedMove = opts.usedOnly ? sql`and exists (select 1 from products up where up.id = m.product_id and up.is_used)` : sql``;
   const [r] = await tx.execute<{ lines: string; all_lines: string; labour: string; disc: string; money_only: string; cogs: string; grand: string; paid: string; returned: string }>(sql`
     with d as (
       select id, case when type = 'sale_return' then -1 else 1 end as sign, discount_amount, tax_amount - charges_tax as tax_amount, subtotal, meta from documents
-       where business_id = ${bid} and status = 'final' and (id = ${docId} or (parent_id = ${docId} and type = 'sale_return'))
+       where business_id = ${bid} and ((status = 'final' and (id = ${docId} or (parent_id = ${docId} and type = 'sale_return'))) ${opts.draft ? sql`or id = ${docId}` : sql``})
     )
     select
       coalesce((select sum(d.sign * dl.quantity * dl.unit_price_exc) from document_lines dl join d on d.id = dl.document_id where true ${used}), 0)::text as lines,

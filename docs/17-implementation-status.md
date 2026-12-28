@@ -680,3 +680,9 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Feedback: "call later" without stars shows under Call back; a low rating by the link after a call without a rating opens a call back; asking for feedback on a record marks it as asked even when the link was made on delivery.
 - Sync fix, found by the tests: the change log was read in text order ("1000" before "978"), so a page ending across such a number moved the cursor past rows that then never synced, without a warning. It is read in number order now (`lib/sync/engine.ts` `collect`). **PCs need the desktop release with it; rows already skipped are not sent again by this.**
 - Tests: `tests/repair-crm.test.ts`, `tests/permissions.test.ts`, `tests/sync-engine.test.ts`.
+
+## Loyalty points on repairs — 2026-12-28 — modules/loyalty.md §5a
+- Settings › Loyalty points › Points on repairs: Same as sales (default, nothing changes) or an own rate. No migration (`businesses.settings.loyalty`).
+- The customer's points and "Points on delivery" / "Points earned" on the repair job, points in the new-job customer list, a line on the delivery receipt, the repair number on the customer's Loyalty tab.
+- Sync fix: a points entry sent its bill's plain id, which is another bill (or none) in the other database, so the website could not find points earned on a shop PC and could give them again. It now travels as the bill's uid (`TYPED_REFS`). An entry from an older app arrives without a bill link instead of a wrong one. **PCs need the desktop release with it; entries already synced are not corrected.**
+- Tests: `tests/repair-loyalty.test.ts`, `tests/sync-loyalty.test.ts`.
