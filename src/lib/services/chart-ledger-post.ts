@@ -58,6 +58,8 @@ export async function saveLedgerTx(tx: Tx, session: Session, { id, ...input }: L
     await assertGroupOpen(tx, bid, id, was);
     // assets bought on it are kept out of the expense reports; under another group the books and the reports would disagree
     const [bought] = await tx.select({ id: s.documents.id }).from(s.documents).where(and(eq(s.documents.businessId, bid), eq(s.documents.assetLedgerId, id), eq(s.documents.status, "final"))).limit(1);
+    const [listed] = await tx.select({ id: s.fixedAssets.id }).from(s.fixedAssets).where(and(eq(s.fixedAssets.businessId, bid), eq(s.fixedAssets.ledgerId, id), isNull(s.fixedAssets.deletedAt))).limit(1);
+    if (listed && !bought) throw new AppError("Assets in Accounts › Fixed assets are on this ledger, so it has to stay under Fixed Assets", "groupKey");
     if (bought) throw new AppError("Assets were bought on this ledger, so it has to stay under Fixed Assets", "groupKey");
   }
   await tx.update(s.ledgers).set({ ...values, updatedAt: new Date() }).where(and(eq(s.ledgers.id, id), eq(s.ledgers.businessId, bid)));

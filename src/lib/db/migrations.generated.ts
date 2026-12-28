@@ -1935,6 +1935,29 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "CREATE UNIQUE INDEX \"brand_models_name_uq\" ON \"brand_models\" USING btree (\"brand_id\",\"name\") WHERE deleted_at is null;",
    "CREATE INDEX \"brand_models_business_idx\" ON \"brand_models\" USING btree (\"business_id\");"
   ]
+ },
+ {
+  "tag": "0108_fixed_assets",
+  "when": 1798451370306,
+  "hash": "cb581760ba82982e1f9e78851158495068a2400e113dee110e3705b5710795c4",
+  "statements": [
+   "CREATE TABLE \"depreciation_entries\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"depreciation_entries_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"asset_id\" bigint NOT NULL,\n\t\"month\" date NOT NULL,\n\t\"amount\" numeric(18, 4) NOT NULL,\n\t\"journal_id\" bigint NOT NULL,\n\t\"reversal_journal_id\" bigint,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone,\n\tCONSTRAINT \"depreciation_entries_amount_chk\" CHECK (amount > 0)\n);",
+   "CREATE TABLE \"fixed_assets\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"fixed_assets_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"document_id\" bigint,\n\t\"ledger_id\" bigint NOT NULL,\n\t\"name\" text NOT NULL,\n\t\"cost\" numeric(18, 4) NOT NULL,\n\t\"in_use_from\" date NOT NULL,\n\t\"method\" text,\n\t\"life_years\" numeric(7, 2),\n\t\"yearly_rate\" numeric(7, 4),\n\t\"scrap_value\" numeric(18, 4) DEFAULT '0' NOT NULL,\n\t\"opening_depreciation\" numeric(18, 4) DEFAULT '0' NOT NULL,\n\t\"opening_upto\" date,\n\t\"created_by\" bigint NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone,\n\t\"deleted_at\" timestamp with time zone,\n\tCONSTRAINT \"fixed_assets_method_chk\" CHECK (method is null or method = 'none' or (method = 'straight' and life_years > 0) or (method = 'reducing' and yearly_rate > 0 and yearly_rate <= 100)),\n\tCONSTRAINT \"fixed_assets_amounts_chk\" CHECK (cost > 0 and scrap_value >= 0 and opening_depreciation >= 0)\n);",
+   "ALTER TABLE \"depreciation_entries\" ADD CONSTRAINT \"depreciation_entries_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"depreciation_entries\" ADD CONSTRAINT \"depreciation_entries_asset_id_fixed_assets_id_fk\" FOREIGN KEY (\"asset_id\") REFERENCES \"public\".\"fixed_assets\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"depreciation_entries\" ADD CONSTRAINT \"depreciation_entries_journal_id_journals_id_fk\" FOREIGN KEY (\"journal_id\") REFERENCES \"public\".\"journals\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"depreciation_entries\" ADD CONSTRAINT \"depreciation_entries_reversal_journal_id_journals_id_fk\" FOREIGN KEY (\"reversal_journal_id\") REFERENCES \"public\".\"journals\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"fixed_assets\" ADD CONSTRAINT \"fixed_assets_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"fixed_assets\" ADD CONSTRAINT \"fixed_assets_document_id_documents_id_fk\" FOREIGN KEY (\"document_id\") REFERENCES \"public\".\"documents\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"fixed_assets\" ADD CONSTRAINT \"fixed_assets_ledger_id_ledgers_id_fk\" FOREIGN KEY (\"ledger_id\") REFERENCES \"public\".\"ledgers\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"fixed_assets\" ADD CONSTRAINT \"fixed_assets_created_by_users_id_fk\" FOREIGN KEY (\"created_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE UNIQUE INDEX \"depreciation_entries_month_uq\" ON \"depreciation_entries\" USING btree (\"asset_id\",\"month\") WHERE reversal_journal_id is null;",
+   "CREATE INDEX \"depreciation_entries_business_idx\" ON \"depreciation_entries\" USING btree (\"business_id\");",
+   "CREATE INDEX \"depreciation_entries_journal_idx\" ON \"depreciation_entries\" USING btree (\"journal_id\");",
+   "CREATE UNIQUE INDEX \"fixed_assets_document_uq\" ON \"fixed_assets\" USING btree (\"document_id\");",
+   "CREATE INDEX \"fixed_assets_business_idx\" ON \"fixed_assets\" USING btree (\"business_id\");",
+   "CREATE INDEX \"fixed_assets_ledger_idx\" ON \"fixed_assets\" USING btree (\"ledger_id\");"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

@@ -122,7 +122,7 @@ run("PC sync runs", () => {
       r = await runSync(pc, opts);
       expect(r).toMatchObject({ ok: true, pushed: 0 });
       expect(await country()).toBe(ae!.id);
-      expect(JSON.parse((await pc<{ v: string }[]>`select value as v from sync_meta where key = 'sync.state'`)[0]!.v).refreshed).toBe(2);
+      expect(JSON.parse((await pc<{ v: string }[]>`select value as v from sync_meta where key = 'sync.state'`)[0]!.v).refreshed).toBe(3);
       expect((await runSync(pc, opts)).pulled).toBe(0);
 
       // 3c. an asset bought on the website reaches the PC on the PC's own ledger; a PC that took it before it knew the
@@ -146,6 +146,24 @@ run("PC sync runs", () => {
       r = await until(() => runSync(pc, opts), (x) => x.pushed > 0 || !x.ok);
       expect(r.ok).toBe(true);
       expect((await web`select asset_ledger_id::text as l from documents where uid = ${pcBuy!.uid}`)[0]!.l).toBe(led!.id);
+
+      // 3e. an asset and its depreciation, posted on the website, reach the PC; a PC that had no tables for them yet
+      // (its app not updated) gets them once it is updated — and only once
+      const [fa] = await web<{ id: string; uid: string }[]>`insert into fixed_assets (business_id, ledger_id, name, cost, in_use_from, method, life_years, created_by)
+        values (${biz!.id}, ${led!.id}, 'Till computer', '50000', '2026-04-01', 'straight', 5, ${owner!.id}) returning id::text, uid::text`;
+      const [jv] = await web<{ id: string }[]>`insert into journals (business_id, doc_no, journal_date, total, created_by) values (${biz!.id}, 'JV-DEP-1', now(), '833.33', ${owner!.id}) returning id::text`;
+      await web`insert into journal_lines (journal_id, line_no, dr_key, cr_key, amount) values (${jv!.id}, 1, 'sys:depreciation', ${`ledger:${led!.id}`}, '833.33')`;
+      await web`insert into depreciation_entries (business_id, asset_id, month, amount, journal_id) values (${biz!.id}, ${fa!.id}, '2026-04-01', '833.33', ${jv!.id})`;
+      const assetOnPc = async () => (await pc<{ name: string; l: string; amount: string; cr: boolean }[]>`select f.name, l.uid::text as l, e.amount::float::text as amount, jl.cr_key = 'ledger:' || l.id as cr from fixed_assets f
+        join ledgers l on l.id = f.ledger_id join depreciation_entries e on e.asset_id = f.id join journal_lines jl on jl.journal_id = e.journal_id where f.uid = ${fa!.uid}`)[0];
+      await until(async () => { r = await runSync(pc, opts); return assetOnPc(); }, (x) => !!x || !r.ok);
+      const there = { name: "Till computer", l: led!.uid, amount: "833.33", cr: true };
+      expect(await assetOnPc()).toEqual(there);
+      await pc.begin(async (tx) => { await tx`select set_config('app.sync_origin', 'W', true)`; await tx`delete from depreciation_entries`; await tx`delete from fixed_assets`; });
+      await pc`update sync_meta set value = jsonb_set(value::jsonb, '{refreshed}', '2')::text where key = 'sync.state'`;
+      expect(await runSync(pc, opts)).toMatchObject({ ok: true, pulled: 2, conflicts: 0 });
+      expect(await assetOnPc()).toEqual(there);
+      expect((await runSync(pc, opts)).pulled).toBe(0);
 
       // 4. a PC that already has its own business is not mixed in
       await pc2`insert into businesses (name) values ('Offline Shop')`;

@@ -757,6 +757,13 @@
       "when": 1798443283597,
       "tag": "0107_brand_models",
       "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "7",
+      "when": 1798451370306,
+      "tag": "0108_fixed_assets",
+      "breakpoints": true
     }
   ]
 }

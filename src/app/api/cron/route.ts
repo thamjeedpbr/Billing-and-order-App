@@ -42,6 +42,7 @@ async function run() {
     await (await import("@/lib/services/zatca-remote")).queueOverduePcBills().catch((e) => console.error("zatca pc bills:", e instanceof Error ? e.message : e));
     await enqueue("repair_daily", {}, { idempotencyKey: `repair_daily:${new Date().toISOString().slice(0, 10)}` }); // daily: warranty-ending reminders
     await enqueue("hrm_daily", {}, { idempotencyKey: `hrm_daily:${new Date().toISOString().slice(0, 10)}` }); // daily: staff papers and dates (docs/32 §6)
+    await enqueue("depreciation_daily", {}, { idempotencyKey: `depreciation_daily:${new Date().toISOString().slice(0, 10)}` }); // daily: last month's depreciation (modules/accounting.md)
     await enqueue("video_housekeep", {}, { idempotencyKey: `video_housekeep:${new Date().toISOString().slice(0, 10)}` }); // daily: stalled video uploads (docs/30 §4)
     // a shop PC's backups waiting to be copied off the PC (docs/38) — not on setup D (no backups of its own there)
     if (control && (await import("@/lib/runtime")).isDesktop() && process.env.DESKTOP_SETUP !== "direct") {

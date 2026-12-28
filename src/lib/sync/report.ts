@@ -15,7 +15,7 @@ type State = { pull?: Cursor; push?: Cursor; snap?: unknown };
 export const SYNC_LABELS: Record<string, string> = {
   documents: "Bills and other documents", document_lines: "Bill items", payments: "Payments", contacts: "Customers and suppliers",
   products: "Products", variations: "Product prices and variants", stock_movements: "Stock movements", stock_layers: "Stock batches",
-  journal_lines: "Account entries", users: "Users", categories: "Categories", locations: "Shops", expense_categories: "Expense categories",
+  journal_lines: "Account entries", fixed_assets: "Fixed assets", depreciation_entries: "Depreciation", users: "Users", categories: "Categories", locations: "Shops", expense_categories: "Expense categories",
   cash_sessions: "Cash drawer sessions", audit_logs: "Activity log", businesses: "Business settings", price_groups: "Price groups",
 };
 export const syncLabel = (t: string) => SYNC_LABELS[t] ?? t.replace(/_/g, " ");

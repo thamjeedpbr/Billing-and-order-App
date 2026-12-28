@@ -56,6 +56,8 @@ export const SYS: Record<string, { name: string; group: string }> = {
   round_off: { name: "Round Off", group: "indirect_exp" },
   // counted cash at register close minus what the drawer should hold (register.ts) — a shortage is a debit, an excess a credit
   cash_short_excess: { name: "Cash Short / Excess", group: "indirect_exp" },
+  // posted by the app at each month's end (services/fixed-assets.ts); a journal may name it too
+  depreciation: { name: "Depreciation", group: "indirect_exp" },
   expenses_payable: { name: "Expenses Payable", group: "provisions" },
   // refundable deposits taken (rental): the shop holds them for the customer until refunded or set against a bill
   deposits_held: { name: "Customer Deposits Held", group: "provisions" },

@@ -46,6 +46,15 @@ export async function assetsBought(sql: Q, bid: number, node: string): Promise<C
   return [...rows].map(([u, r]) => ({ t: "documents", u, r }));
 }
 
+/** Every row of the given tables: for a PC whose older app didn't have them yet and dropped what it was sent. */
+export async function wholeTables(sql: Q, bid: number, tables: string[]): Promise<Change[]> {
+  const meta = await readMeta(sql);
+  const only = { ...meta, order: meta.order.filter((t) => tables.includes(t)) };
+  const out: Change[] = [];
+  for (let pos: SnapPos | null = SNAP_START; pos; ) { const page: { changes: Change[]; next: SnapPos | null } = await snapshot(sql, bid, pos, 1000, only); out.push(...page.changes); pos = page.next; }
+  return out;
+}
+
 /** Replace local ids with uids in a batch of rows of one table. */
 async function outbound(sql: Q, m: TableMeta, rows: Row[]): Promise<Row[]> {
   const want = new Map<string, Set<string>>(); // table → ids

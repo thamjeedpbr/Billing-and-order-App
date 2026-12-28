@@ -15,6 +15,7 @@ import type { Tx } from "./stock";
 import { atLocalDate } from "@/lib/dates";
 import { assertOpenPeriod } from "./period-lock";
 import { logEvent } from "@/lib/db/log";
+import { followPurchasesTx } from "./fixed-assets";
 import { assertAccountsMine } from "@/lib/auth/locations";
 
 /** Expense posting, kept out of the "use server" file so the Money window can post it inside its own voucher transaction. */
@@ -99,6 +100,7 @@ export async function createExpenseTx(tx: Tx, session: Session, input: ExpenseIn
     }
     await refreshPaid(tx, d!.id);
   }
+  if (input.assetLedgerId != null) await followPurchasesTx(tx, bid, { documentId: d!.id, add: true }); // on the Fixed assets list
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "expense", entityId: d!.id, action: "created", changes: { docNo, total: total.toString(), paid: input.payNow } });
   return { id: d!.id, docNo, paymentId: paymentIds[0] ?? null, paymentIds };
 }

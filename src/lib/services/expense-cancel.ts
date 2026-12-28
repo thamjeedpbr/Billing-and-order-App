@@ -9,6 +9,7 @@ import type { Tx } from "./stock";
 import { creditJournalOf } from "./expense-credit";
 import { cancelJournalTx } from "./journal-post";
 import { assertOpenPeriod } from "./period-lock";
+import { followPurchasesTx, postDepreciationTx } from "./fixed-assets";
 import { reversePaymentsTx } from "./payment-reverse";
 
 /**
@@ -40,5 +41,8 @@ export async function cancelExpenseTx(tx: Tx, session: Session, d: { id: number;
     if (j && !j.cancelledAt) await cancelJournalTx(tx, session, creditJournalId, { byExpense: true });
   }
   await tx.update(s.documents).set({ status: "cancelled", cancelledAt: new Date(), paidTotal: "0", paymentStatus: "due" }).where(eq(s.documents.id, id));
+  // an asset: off the Fixed assets list, and its depreciation taken back
+  const [asset] = await tx.select({ id: s.fixedAssets.id }).from(s.fixedAssets).where(and(eq(s.fixedAssets.businessId, bid), eq(s.fixedAssets.documentId, id)));
+  if (asset) { await followPurchasesTx(tx, bid, { documentId: id, add: false }); await postDepreciationTx(tx, bid); }
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "expense", entityId: id, action: "cancelled" });
 }

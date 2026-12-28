@@ -25,7 +25,8 @@ Expenses › **Buy an asset** (`/expenses/buy-asset`) records something the shop
 - It is not a cost: left out of the profit reports, the expense reports, the dashboard's Expenses, "This month" and the staff activity report (`reports/sql.ts NOT_ASSET`). It stays **in** the tax reports (Tax report, GSTR-3B, VAT return), what is owed, payments and the register report.
 - An asset can't become an expense or the other way round: cancel it and enter it again. It can't be put on a staff member's account. A ledger that assets were bought on can't be deleted, and it stays under Fixed Assets while it holds one.
 - Sync: the asset ledger travels as its uid like any link. A shop PC on an app version before 0106 drops it (the asset shows there as a cost with no category); once updated, it takes the assets bought once more (`lib/sync/client.ts` REFRESH 2).
-- Not included: depreciation (enter it with a journal), a register of single assets with serial numbers, and selling an asset.
+- A purchase is listed under Accounts › **Fixed assets** by itself, where the owner sets its depreciation (modules/accounting.md §Fixed assets). Its name there is the first line of the note, else the asset type. A later change of the price carries over; the type and a price below what is charged already are refused once depreciation is posted. Cancelling takes the asset off the list and its depreciation back.
+- Not included: serial numbers of single assets, and selling or scrapping an asset.
 
 ## Data model (uses existing tables)
 ```sql
