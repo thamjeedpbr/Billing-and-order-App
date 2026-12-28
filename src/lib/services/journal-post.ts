@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import Decimal from "decimal.js";
 import * as s from "@/lib/db/schema";
@@ -118,14 +118,21 @@ export async function createJournalTx(tx: Tx, session: Session, input: JournalIn
   }
   assertTaxDirection(input.rows);
   await assertLedgerKeys(tx, bid, input.rows.flatMap((r) => [r.drKey, r.crKey]));
-  const at = docDateOf(input.date, new Date(), session.business!.timeZone);
+  return insertJournalTx(tx, { businessId: bid, userId: session.user.id, date: input.date, tz: session.business!.timeZone, fyStartMonth: session.business!.fyStartMonth ?? 4, locationId: input.locationId, narration: input.narration, rows: input.rows });
+}
+
+/** Number and save a journal whose rows are already checked (createJournalTx, and the app's own depreciation). */
+export async function insertJournalTx(tx: Tx, input: { businessId: number; userId: number; date: string; tz: string; fyStartMonth: number; locationId: number | null; narration: string | null;
+  rows: Array<{ drKey: string; crKey: string; amount: Decimal.Value; narration: string | null }> }) {
+  const bid = input.businessId;
+  const at = docDateOf(input.date, new Date(), input.tz);
   await assertOpenPeriod(tx, bid, at);
   const total = input.rows.reduce((a, r) => a.plus(r.amount), new Decimal(0)).toDecimalPlaces(2);
-  const docNo = await nextUniqueNumber(tx as never, { businessId: bid, docType: "journal", at, timeZone: session.business!.timeZone, fyStartMonth: session.business!.fyStartMonth ?? 4 },
+  const docNo = await nextUniqueNumber(tx as never, { businessId: bid, docType: "journal", at, timeZone: input.tz, fyStartMonth: input.fyStartMonth },
     async (n) => (await tx.select({ id: s.journals.id }).from(s.journals).where(and(eq(s.journals.businessId, bid), eq(s.journals.docNo, n))).limit(1)).length > 0);
-  const [j] = await tx.insert(s.journals).values({ businessId: bid, locationId: input.locationId, docNo, journalDate: at, narration: input.narration, total: total.toFixed(4), createdBy: session.user.id }).returning({ id: s.journals.id });
+  const [j] = await tx.insert(s.journals).values({ businessId: bid, locationId: input.locationId, docNo, journalDate: at, narration: input.narration, total: total.toFixed(4), createdBy: input.userId }).returning({ id: s.journals.id });
   await tx.insert(s.journalLines).values(input.rows.map((r, i) => ({ journalId: j!.id, lineNo: i + 1, drKey: r.drKey, crKey: r.crKey, amount: new Decimal(r.amount).toFixed(4), narration: r.narration })));
-  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "journal", entityId: j!.id, action: "created", changes: { docNo, rows: input.rows.length, total: total.toFixed(2) } });
+  await logEvent(tx, { businessId: bid, userId: input.userId, entity: "journal", entityId: j!.id, action: "created", changes: { docNo, rows: input.rows.length, total: total.toFixed(2) } });
   return { id: j!.id, docNo, total: total.toFixed(2) };
 }
 
@@ -139,6 +146,8 @@ export async function cancelJournalTx(tx: Tx, session: Session, id: number, opts
     const [exp] = await tx.select({ docNo: s.documents.docNo }).from(s.documents)
       .where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "expense"), sql`${s.documents.status} <> 'cancelled'`, sql`(${s.documents.meta}->>'creditJournalId')::bigint = ${id}`));
     if (exp) throw new AppError(`This journal puts expense ${exp.docNo ?? ""} on credit — cancel that expense instead`);
+    const [dep] = await tx.select({ id: s.depreciationEntries.id }).from(s.depreciationEntries).where(or(eq(s.depreciationEntries.journalId, id), eq(s.depreciationEntries.reversalJournalId, id))).limit(1);
+    if (dep) throw new AppError("The app posted this depreciation. Change the asset in Accounts › Fixed assets instead.");
   }
   await assertOpenPeriod(tx, bid, j.journalDate);
   await tx.update(s.journals).set({ cancelledAt: new Date(), updatedAt: new Date() }).where(eq(s.journals.id, id));
@@ -152,6 +161,7 @@ export async function ledgerInUse(tx: Tx, businessId: number, ledgerId: number) 
   const [r] = await tx.execute<{ n: number }>(sql`select
     (select count(*) from journal_lines l join journals j on j.id = l.journal_id where j.business_id = ${businessId} and (l.dr_key = ${key} or l.cr_key = ${key}))
     + (select count(*) from payments p where p.business_id = ${businessId} and p.ledger_key = ${key} and p.deleted_at is null)
-    + (select count(*) from documents d where d.business_id = ${businessId} and d.asset_ledger_id = ${ledgerId}) as n`);
+    + (select count(*) from documents d where d.business_id = ${businessId} and d.asset_ledger_id = ${ledgerId})
+    + (select count(*) from fixed_assets f where f.business_id = ${businessId} and f.ledger_id = ${ledgerId}) as n`);
   return Number(r?.n ?? 0) > 0;
 }
