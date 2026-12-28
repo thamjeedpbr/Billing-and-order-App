@@ -16,7 +16,7 @@ async function run(session: Session, f: ReportFilters): Promise<ReportResult> {
   if (f.view === "entries") {
     const r = await listCommissionEntries(session, { ...q, page: 1, pageSize: MAX });
     const rows: Row[] = r.rows.map((e) => ({
-      date: e.entryDate, staff: e.name, bill: e.docNo ?? `#${e.sourceId}`, _href: e.jobId ? `/repairs/${e.jobId}` : e.rentalId ? `/rentals/${e.rentalId}` : `/sales/${e.sourceId}`,
+      date: e.entryDate, staff: e.name, bill: e.docNo ?? (e.sourceId == null ? "—" : `#${e.sourceId}`), _href: e.jobId ? `/repairs/${e.jobId}` : e.rentalId ? `/rentals/${e.rentalId}` : e.sourceId == null ? null : `/sales/${e.sourceId}`,
       module: COMMISSION_MODULE_LABEL[e.module as CommissionModule] ?? e.module, basis: COMMISSION_BASIS_LABEL[e.basis as CommissionBasis] ?? e.basis,
       rate: e.rateType === "fixed" ? `${Number(e.rate).toFixed(2)} per bill` : `${Number(e.rate)}%`, base: e.baseAmount, amount: e.amount, note: e.note ?? "",
     }));
