@@ -5,7 +5,7 @@
  */
 export const REVIEWED: Record<string, string[]> = {
   products: [], variations: [], variation_prices: [], contacts: [], contact_addresses: [],
-  categories: [], brands: [], units: [], price_groups: [], customer_groups: [], tax_categories: [], tax_components: [], payment_methods: [],
+  categories: [], brands: [], brand_models: [], units: [], price_groups: [], customer_groups: [], tax_categories: [], tax_components: [], payment_methods: [],
   documents: ["paid_total", "payment_status", "meta", "finalised_at"],
 };
 export const REVIEW_SKIP = ["uid", "origin_node", "created_at", "updated_at"];

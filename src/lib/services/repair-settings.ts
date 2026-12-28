@@ -52,6 +52,8 @@ export type RepairSettings = {
   typeChips: Record<string, { problems?: string[]; accessories?: string[] }>;
   /** what the shop repairs: phones, cars, appliances… each with its own fields and lists (repair-items.ts) */
   itemTypes: RepairItemType[];
+  /** brand and model on a job: typed freely, or only picked from Products › Brands and models */
+  brandModel: "free" | "list";
   /** promised time for each priority, in hours from intake (0 = staff pick it); express adds a charge line suggestion */
   priority: { normalHours: number; urgentHours: number; expressHours: number; expressCharge: number };
   /** QC checklist before Ready: the technician ticks it; `secondUser` = someone else must sign it off */
@@ -115,6 +117,7 @@ export const REPAIR_DEFAULTS: RepairSettings = {
     tv: { problems: ["No picture", "No sound", "Lines on screen", "Remote", "Board", "Other"], accessories: ["Remote", "Stand", "Power cable"] },
   },
   itemTypes: defaultItemTypes(null, {}),
+  brandModel: "free",
   priority: { normalHours: 0, urgentHours: 24, expressHours: 4, expressCharge: 0 },
   qc: { on: false, required: false, secondUser: false, items: ["Powers on", "Display and touch", "Charging", "Calls and mic", "Speaker", "Cameras", "Wi-Fi / Bluetooth", "Buttons", "Face / fingerprint"] },
 };
@@ -156,6 +159,7 @@ export function repairSettings(settings: Record<string, unknown> | null | undefi
     missingItems: list(r.missingItems, d.missingItems),
     typeChips: typeChips(r.typeChips, d.typeChips),
     itemTypes: cleanItemTypes(r.itemTypes) ?? defaultItemTypes(((settings ?? {}) as { used_devices?: { deviceTypes?: unknown } }).used_devices?.deviceTypes, typeChips(r.typeChips, {})),
+    brandModel: r.brandModel === "list" ? "list" : "free",
     priority: (() => { const p = (r.priority ?? {}) as Record<string, unknown>; return {
       normalHours: Math.round(num(p.normalHours, d.priority.normalHours, 2400)), urgentHours: Math.round(num(p.urgentHours, d.priority.urgentHours, 2400)),
       expressHours: Math.round(num(p.expressHours, d.priority.expressHours, 2400)), expressCharge: num(p.expressCharge, d.priority.expressCharge, 1e7) }; })(),

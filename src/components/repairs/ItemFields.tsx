@@ -1,8 +1,9 @@
 "use client";
-import { useId, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Field, Input, Select } from "@/components/ui";
 import { CameraScan } from "@/components/shared/CameraScan";
 import type { RepairItemType } from "@/lib/services/repair-items";
+import { BrandModelFields, type Catalog } from "./BrandModelFields";
 
 export type ItemValues = { deviceType: string; imei: string; imei2: string; brand: string; model: string; colour: string; itemDetails: Record<string, string> };
 
@@ -25,32 +26,29 @@ export function ItemTypePicker({ types, value, onChange }: { types: RepairItemTy
   );
 }
 
-/** The item's number(s), brand, model, colour and its type's own fields. */
-export function ItemFields({ type: t, v, set, onId, suggestions, autoFocus = false }: {
-  type: RepairItemType; v: ItemValues; set: (p: Partial<ItemValues>) => void;
+/** `part`: "main" = brand, model, number and colour (New job); "more" = second number and the type's own fields; left out = all. */
+export function ItemFields({ type: t, v, set, onId, suggestions, catalog, part, autoFocus = false }: {
+  type: RepairItemType; v: ItemValues; set: (p: Partial<ItemValues>) => void; catalog: Catalog; part?: "main" | "more";
   /** the main number was typed or scanned: look the item up */ onId?: (id: string) => void;
   suggestions?: { brands: string[]; models: Array<{ brand: string; model: string }> }; autoFocus?: boolean;
 }): ReactNode {
-  const uid = useId();
-  const models = [...new Set((suggestions?.models ?? []).filter((m) => !v.brand || !m.brand || m.brand.toLowerCase() === v.brand.trim().toLowerCase()).map((m) => m.model))].slice(0, 80);
-  return (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-      <div className="max-sm:col-span-2"><Field label={t.idLabel}><div className="flex gap-1.5"><Input value={v.imei} onChange={(e) => set({ imei: e.target.value })} onBlur={() => onId?.(v.imei)} placeholder={t.idHint} className="min-w-0 flex-1 font-mono" maxLength={40} autoFocus={autoFocus} autoComplete="off" /><CameraScan label="" className="!h-auto !w-11 shrink-0 self-stretch" onScan={(x) => { set({ imei: x }); onId?.(x); }} /></div></Field></div>
-      <Field label="Brand"><Input value={v.brand} onChange={(e) => set({ brand: e.target.value })} placeholder={t.brandHint} list={`${uid}b`} autoComplete="off" /></Field>
-      <Field label="Model"><Input value={v.model} onChange={(e) => set({ model: e.target.value })} placeholder={t.modelHint} list={`${uid}m`} autoComplete="off" /></Field>
-      <Field label="Colour"><Input value={v.colour} onChange={(e) => set({ colour: e.target.value })} /></Field>
-      {(t.id2Label || v.imei2) && <Field label={t.id2Label ?? "Second no."}><Input value={v.imei2} onChange={(e) => set({ imei2: e.target.value })} className="font-mono" maxLength={40} autoComplete="off" /></Field>}
-      {t.fields.map((f) => {
-        const val = v.itemDetails[f.key] ?? "", put = (x: string) => set({ itemDetails: { ...v.itemDetails, [f.key]: x } });
-        return (
-          <Field key={f.key} label={f.unit && f.unit.toLowerCase() !== f.label.toLowerCase() ? `${f.label} (${f.unit})` : f.label}>
-            {f.kind === "pick" ? <Select value={val} onChange={(e) => put(e.target.value)}><option value="">—</option>{[...(f.choices ?? []), ...(val && !f.choices?.includes(val) ? [val] : [])].map((c) => <option key={c} value={c}>{c}</option>)}</Select>
-              : <Input value={val} onChange={(e) => put(f.kind === "number" ? e.target.value.replace(/[^0-9.]/g, "") : e.target.value)} inputMode={f.kind === "number" ? "decimal" : undefined} maxLength={120} autoComplete="off" />}
-          </Field>
-        );
-      })}
-      <datalist id={`${uid}b`}>{(suggestions?.brands ?? []).map((b) => <option key={b} value={b} />)}</datalist>
-      <datalist id={`${uid}m`}>{models.map((m) => <option key={m} value={m} />)}</datalist>
-    </div>
-  );
+  const number = <div className="max-sm:col-span-2"><Field label={t.idLabel}><div className="flex gap-1.5"><Input value={v.imei} onChange={(e) => set({ imei: e.target.value })} onBlur={() => onId?.(v.imei)} placeholder={t.idHint} className="min-w-0 flex-1 font-mono" maxLength={40} autoFocus={autoFocus && part !== "main"} autoComplete="off" /><CameraScan label="" className="!h-auto !w-11 shrink-0 self-stretch" onScan={(x) => { set({ imei: x }); onId?.(x); }} /></div></Field></div>;
+  const names = <BrandModelFields brand={v.brand} model={v.model} set={set} catalog={catalog} typed={suggestions} brandHint={t.brandHint} modelHint={t.modelHint} autoFocus={autoFocus && part === "main"} />;
+  const colour = <div className={part === "main" ? "max-sm:col-span-2" : undefined}><Field label="Colour"><Input value={v.colour} onChange={(e) => set({ colour: e.target.value })} maxLength={40} /></Field></div>;
+  const more = <>
+    {part !== "more" && colour}
+    {(t.id2Label || v.imei2) && <Field label={t.id2Label ?? "Second no."}><Input value={v.imei2} onChange={(e) => set({ imei2: e.target.value })} className="font-mono" maxLength={40} autoComplete="off" /></Field>}
+    {t.fields.map((f) => {
+      const val = v.itemDetails[f.key] ?? "", put = (x: string) => set({ itemDetails: { ...v.itemDetails, [f.key]: x } });
+      return (
+        <Field key={f.key} label={f.unit && f.unit.toLowerCase() !== f.label.toLowerCase() ? `${f.label} (${f.unit})` : f.label}>
+          {f.kind === "pick" ? <Select value={val} onChange={(e) => put(e.target.value)}><option value="">—</option>{[...(f.choices ?? []), ...(val && !f.choices?.includes(val) ? [val] : [])].map((c) => <option key={c} value={c}>{c}</option>)}</Select>
+            : <Input value={val} onChange={(e) => put(f.kind === "number" ? e.target.value.replace(/[^0-9.]/g, "") : e.target.value)} inputMode={f.kind === "number" ? "decimal" : undefined} maxLength={120} autoComplete="off" />}
+        </Field>
+      );
+    })}
+  </>;
+  if (part === "main") return <div className="grid grid-cols-2 gap-3 sm:gap-x-4">{names}{number}{colour}</div>;
+  if (part === "more" && !t.fields.length && !t.id2Label && !v.imei2) return null;
+  return <div className="grid grid-cols-2 gap-3 md:grid-cols-4">{part !== "more" && <>{number}{names}</>}{more}</div>;
 }

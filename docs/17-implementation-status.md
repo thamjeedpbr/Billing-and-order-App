@@ -661,3 +661,10 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Super admin › business › Plan › Setup › **Check for offline** lists what stops a company from leaving the cloud for one shop PC, and compares the PC's records with the website's. The page is called **Move to offline** since M2.
 - Migration 0100 (two columns on `devices`). Needs the website and then a desktop release: older apps show "too old to be checked".
 - Checked with two test databases and, for the page, sample data on a local server. **Not yet checked with a real shop PC.**
+
+## New repair job page, brands and models — 2026-12-28
+- New job and the Repairs list are laid out like Quikpair's, in this app's blue. New job: item cards with "+ Additional information", copy an item, technician and date the same for all or each item's own, items and estimated total in the side panel, F2 / F4. Brand and Model suggest as you type; What's wrong opens its list on a click (`components/repairs/SuggestFields.tsx`).
+- Repairs list: "All" tab, payment tabs, one search bar with Scan and Filters, six columns.
+- Products › Brands and models: one list for products and repairs (migration **0107**, `brand_models`). The model list starts empty.
+- Settings › Repair › Brand and model on a job: type freely (default) or pick from the list only.
+- Tests: `tests/brand-models.test.ts`, `tests/suggest-match.test.ts`.

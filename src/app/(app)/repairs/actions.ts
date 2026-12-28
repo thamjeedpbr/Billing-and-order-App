@@ -145,6 +145,7 @@ export const saveRepairSettingsAction = action({
     messages: z.record(z.string(), z.string().max(1000)).default({}),
     stickerSize: z.enum(STICKER_SIZES).default("50x25"), cardFormat: z.enum(["a4", "compact", "a5", "80"]).default("a4"),
     signatureAtDelivery: z.boolean().default(false),
+    brandModel: z.enum(["free", "list"]).default("free"),
     // docs/30 §2
     missingItems: z.array(z.string()).max(40).optional(),
     typeChips: z.record(z.string(), z.object({ problems: z.array(z.string()).max(40).optional(), accessories: z.array(z.string()).max(40).optional() })).optional(),

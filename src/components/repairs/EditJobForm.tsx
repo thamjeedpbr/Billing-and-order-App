@@ -10,6 +10,9 @@ import { CustomerPicker } from "@/components/sales/CustomerPicker";
 import { toast } from "@/components/ui/toast";
 import { PatternLock } from "./IntakeBits";
 import { ItemFields, ItemTypePicker } from "./ItemFields";
+import { useCatalog } from "./BrandModelFields";
+import { SuggestTags } from "./SuggestFields";
+import type { BrandCatalog } from "@/lib/services/repair";
 
 type LockType = "none" | "pin" | "password" | "pattern";
 export type EditJob = {
@@ -26,12 +29,13 @@ const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x
  * Edit job (EditorLayout): the same blocks as New job for one device. The saved lock is never sent to the browser —
  * leave the secret blank to keep it. The customer can change only before any advance was taken.
  */
-export function EditJobForm({ job, customers: initialCustomers, users, settings, sym, canAssign }: {
-  job: EditJob; customers: CustomerOption[]; users: Array<{ id: number; name: string }>; settings: RepairSettings; sym: string; canAssign: boolean;
+export function EditJobForm({ job, customers: initialCustomers, users, settings, sym, canAssign, catalog: initialCatalog }: {
+  job: EditJob; customers: CustomerOption[]; users: Array<{ id: number; name: string }>; settings: RepairSettings; sym: string; canAssign: boolean; catalog: BrandCatalog;
 }) {
   const router = useRouter(); const [pending, start] = useTransition();
   const [customers, setCustomers] = useState(initialCustomers);
   const [d, setD] = useState({ ...job, contactId: String(job.contactId), technicianId: String(job.technicianId ?? ""), lockSecret: "" });
+  const catalog = useCatalog(initialCatalog);
   const [error, setError] = useState<string | null>(null);
   const set = (patch: Partial<typeof d>) => setD((x) => ({ ...x, ...patch }));
   const back = `/repairs/${job.id}`;
@@ -86,8 +90,8 @@ export function EditJobForm({ job, customers: initialCustomers, users, settings,
         </div>}>
         <section className="gbox flex flex-col gap-3">
           <ItemTypePicker types={types} value={d.deviceType} onChange={(deviceType) => set({ deviceType })} />
-          <ItemFields type={L.type} v={d} set={set} />
-          <Chips label="What's wrong" options={[...new Set([...L.problems, ...d.problems])]} value={d.problems} onToggle={(v) => set({ problems: toggle(d.problems, v) })} />
+          <ItemFields type={L.type} v={d} set={set} catalog={catalog} />
+          <SuggestTags label="What's wrong" options={[...new Set([...L.problems, ...job.problems])]} value={d.problems} onChange={(v) => set({ problems: v })} />
           <Field label="Description"><Textarea rows={2} value={d.description} onChange={(e) => set({ description: e.target.value })} /></Field>
           <Chips label="Handed in with" options={[...new Set([...L.accessories, ...d.accessoriesIn])]} value={d.accessoriesIn} onToggle={(v) => set({ accessoriesIn: toggle(d.accessoriesIn, v) })} />
           <Chips label="Not handed in" options={[...new Set([...L.missing, ...d.missingItems])]} value={d.missingItems} onToggle={(v) => set({ missingItems: toggle(d.missingItems, v) })} />
