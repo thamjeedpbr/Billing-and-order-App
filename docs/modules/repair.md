@@ -349,6 +349,11 @@ create table repair_settings_lists (               -- chips and checklist, per b
 - **Job page, batch and call:** a row of buttons at the top opens the other items of the same batch; the customer's numbers are call links.
 - **Job card papers:** `?format=` a4 (with the customer slip) · compact (one A4 page) · a5 (one A5 page) · 80. Settings › Repair › Job card picks the usual one (`cardFormat`). The one-page sizes shrink to fit, not below 60 %.
 
+## Loyalty points (2026-12-28)
+With the Loyalty module on, a repair bill earns points at delivery, at the sales rate or at the repair rate set in
+Settings › Loyalty points › Points on repairs. The job shows the customer's points and what the delivery gives; the
+delivery receipt prints what was earned. Rules: modules/loyalty.md §5a. Tests: `tests/repair-loyalty.test.ts`.
+
 ## Repair CRM (2026-12-28)
 `/repairs/crm` (Repair menu, and a CRM button on the list): every delivered repair, to call the customer, send the feedback message and write down what they said. Mock-up: `docs/mockups/repair-crm.html`.
 - **Who:** `feedback.follow_up` and any view of repair jobs; the Feedback module must be on. Jobs are the ones the user may see (`repairScopeSql`: own branches, a technician only their own). Send message also needs `feedback.ask`.

@@ -52,7 +52,7 @@ export async function LoyaltyTab({ session, contactId, name, member }: { session
                   <tr key={h.id} className="border-t border-line-soft">
                     <td className="whitespace-nowrap px-3 py-2">{fmtDate(h.date, tz)}</td>
                     <td className="px-3 py-2"><span className={`rounded-full px-2 py-0.5 text-[12px] font-semibold ${label.cls}`}>{label.label}</span></td>
-                    <td className="px-3 py-2">{h.docId ? <Link href={`/sales/${h.docId}`} className="text-accent hover:underline">{h.docNo ?? `#${h.docId}`}</Link> : h.by ? <span className="text-ink-soft">by {h.by}</span> : null}</td>
+                    <td className="px-3 py-2">{h.docId ? <><Link href={`/sales/${h.docId}`} className="text-accent hover:underline">{h.docNo ?? `#${h.docId}`}</Link>{h.jobId && <span className="text-ink-soft"> · Repair <Link href={`/repairs/${h.jobId}`} className="text-accent hover:underline">{h.jobNo}</Link></span>}</> : h.by ? <span className="text-ink-soft">by {h.by}</span> : null}</td>
                     <td className="px-3 py-2 text-ink-soft">{h.note}</td>
                     <td className={`px-3 py-2 text-right tabular-nums font-semibold ${p > 0 ? "text-accent" : p < 0 ? "text-stop" : ""}`}>{p > 0 ? "+" : ""}{fmtPts(h.points)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{fmtPts(h.balance)}</td>

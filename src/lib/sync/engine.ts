@@ -4,7 +4,7 @@ import { CLASHES, renamed, uniqueClash } from "./clash";
 import { retryLater } from "./transient";
 import { rebuildDerived } from "./derived";
 import { REVIEWED, REVIEW_SKIP, same } from "./review-rules";
-import { APPEND_ONLY, KEEP_COLUMNS, KEY_COLUMNS, KEY_TABLES, readMeta, type SyncMeta, type TableMeta } from "./meta";
+import { APPEND_ONLY, KEEP_COLUMNS, KEY_COLUMNS, KEY_TABLES, TYPED_REFS, readMeta, type SyncMeta, type TableMeta } from "./meta";
 
 /**
  * The sync engine (docs/18 §B3b) — the same code on the website and on a PC; it only needs a database.
@@ -58,10 +58,12 @@ export async function wholeTables(sql: Q, bid: number, tables: string[]): Promis
 /** Replace local ids with uids in a batch of rows of one table. */
 async function outbound(sql: Q, m: TableMeta, rows: Row[]): Promise<Row[]> {
   const want = new Map<string, Set<string>>(); // table → ids
+  const typed = TYPED_REFS[m.name];
   const need = (t: string, id: string) => { const s = want.get(t) ?? new Set(); s.add(id); want.set(t, s); };
   for (const r of rows) {
     for (const ref of m.refs) if (!ref.local && r[ref.col] != null) need(ref.table, String(r[ref.col]));
     for (const c of KEY_COLUMNS[m.name] ?? []) { const k = parseKeyId(r[c]); if (k) need(KEY_TABLES[k.kind]!, k.id); }
+    if (typed && r[typed.when] === typed.is && r[typed.col] != null) need(typed.table, String(r[typed.col]));
   }
   const uidOf = new Map<string, string>(); // "table:id" → uid
   for (const [t, ids] of want) {
@@ -79,6 +81,7 @@ async function outbound(sql: Q, m: TableMeta, rows: Row[]): Promise<Row[]> {
       const k = parseKeyId(out[c]);
       if (k) out[c] = `${k.kind}:@${uidOf.get(`${KEY_TABLES[k.kind]}:${k.id}`) ?? "missing"}${k.rest}`;
     }
+    if (typed && out[typed.when] === typed.is && out[typed.col] != null) out[typed.as] = uidOf.get(`${typed.table}:${out[typed.col]}`) ?? null;
     return out;
   });
 }
@@ -478,6 +481,13 @@ function rawRef(m: TableMeta, r: Row): string | null {
   return null;
 }
 
+/** What a received row's typed link (meta.ts TYPED_REFS) points at, if it says so. */
+function typedUid(m: TableMeta, r: Row): [string, string] | null {
+  const ref = TYPED_REFS[m.name];
+  const u = ref && r[ref.when] === ref.is ? r[ref.as] : null;
+  return typeof u === "string" && UUID.test(u) ? [ref!.table, u] : null;
+}
+
 /** The (table, uid) pairs a received row points at. */
 function refsOf(m: TableMeta, r: Row): Array<[string, string]> {
   const out: Array<[string, string]> = [];
@@ -486,6 +496,8 @@ function refsOf(m: TableMeta, r: Row): Array<[string, string]> {
     const k = typeof r[c] === "string" ? /^([a-z_]+):@([0-9a-f-]{36})/.exec(r[c] as string) : null;
     if (k && KEY_TABLES[k[1]!]) out.push([KEY_TABLES[k[1]!]!, k[2]!]);
   }
+  const typed = typedUid(m, r);
+  if (typed) out.push(typed);
   return out;
 }
 
@@ -508,6 +520,15 @@ function resolve(m: TableMeta, r: Row, idOf: (t: string, u: string) => string | 
     const id = k[2] === "missing" ? null : idOf(KEY_TABLES[k[1]!]!, k[2]!);
     if (id == null) return "wait";
     out[c] = `${k[1]}:${id}${k[3]}`;
+  }
+  const typed = TYPED_REFS[m.name];
+  if (typed && out[typed.when] === typed.is) {
+    // no uid (an older sender): the raw id is another database's, so it is left out — a new row gets no link rather than
+    // a wrong one, and a row already here keeps its own
+    const to = typedUid(m, r);
+    const id = to ? idOf(...to) : null;
+    if (to && id == null) return "wait";
+    if (id == null) delete out[typed.col]; else out[typed.col] = id;
   }
   return out;
 }

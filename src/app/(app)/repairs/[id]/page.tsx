@@ -17,6 +17,7 @@ import { RepairStatusPill, deviceName } from "@/components/repairs/status";
 import { JobActions, JobLines, MoneyPanel, JobExtras } from "@/components/repairs/JobView";
 import { BatchPanel } from "@/components/repairs/BatchPanel";
 import { WarrantyBox } from "@/components/repairs/JobWarranty";
+import { PointsTag } from "@/components/loyalty/PointsTag";
 import { PhoneText } from "@/components/phone/PhoneText";
 import { FeedbackSlot } from "@/components/feedback/FeedbackSlot";
 import { QcCard } from "@/components/repairs/QcCard";
@@ -101,6 +102,7 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
               {v.customer.businessName && <div>{v.customer.businessName}</div>}
               {v.customer.mobile && <div><a href={`tel:${v.customer.mobile}`} title="Call customer" className="tabular-nums text-accent hover:underline"><PhoneText value={v.customer.mobile} /></a></div>}
               {v.customer.altMobile && <div>Alt: <a href={`tel:${v.customer.altMobile}`} title="Call customer" className="tabular-nums text-accent hover:underline"><PhoneText value={v.customer.altMobile} /></a></div>}
+              {v.loyalty && <div><PointsTag points={v.loyalty.balance} min={v.loyalty.min} bare /></div>}
               {v.customer.address && <div className="line-clamp-2">{v.customer.address}</div>}
               {can(session, "contact.customer.update") && <Link href={`/contacts/${v.customer.id}/edit`} className="text-accent hover:underline">Edit customer</Link>}
             </div>}</> : "—"} />
