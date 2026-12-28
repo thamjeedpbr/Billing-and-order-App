@@ -10,8 +10,10 @@ import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { CollectPaymentModal, type PaymentAccountOption, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
-import { ChipPicker } from "./IntakeBits";
+import { SuggestTags } from "./SuggestFields";
 import { ItemFields, ItemTypePicker } from "./ItemFields";
+import { useCatalog } from "./BrandModelFields";
+import type { BrandCatalog } from "@/lib/services/repair";
 import { WarrantyStepModal, warrantyPayload, type DeliverExtrasValue, type WarrantyValue } from "./JobWarranty";
 
 type Perms = { changeStatus: boolean; deliver: boolean; update: boolean; create: boolean; credit: boolean; backdate?: boolean };
@@ -21,8 +23,8 @@ type Perms = { changeStatus: boolean; deliver: boolean; update: boolean; create:
  * and the batch actions — Apply a status to all, Add a device, Link an open job, Remove this job, Deliver whole batch.
  * A job in no batch shows only Add a device / Link a job (which make it a batch).
  */
-export function BatchPanel({ v, perms, sym, labels, settings, methods, accounts, warranty }: {
-  v: RepairJobView; perms: Perms; sym: string; labels: Record<string, string>; settings: RepairSettings; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; warranty: { days: number; terms: string[] };
+export function BatchPanel({ v, perms, sym, labels, settings, catalog, methods, accounts, warranty }: {
+  v: RepairJobView; perms: Perms; sym: string; labels: Record<string, string>; settings: RepairSettings; catalog: BrandCatalog; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; warranty: { days: number; terms: string[] };
 }) {
   const { job } = v; const b = v.batchMoney;
   const router = useRouter(); const [pending, start] = useTransition();
@@ -47,7 +49,7 @@ export function BatchPanel({ v, perms, sym, labels, settings, methods, accounts,
         {b && <span className="text-[12.5px] text-ink-soft">{b.jobs.length} items</span>}
       </div>
       {b ? (<>
-        <table className="dt text-[13px]">
+        <table className="dt text-[13px] [&_:is(th,td)]:!px-1.5">
           <thead><tr><th>Job</th><th className="num">Total</th><th className="num">Paid</th><th className="num">Pending</th></tr></thead>
           <tbody>
             {b.jobs.map((j) => (
@@ -87,7 +89,7 @@ export function BatchPanel({ v, perms, sym, labels, settings, methods, accounts,
           toast("Money taken for the batch"); setModal(null); router.refresh();
         })} />}
       {modal === "status" && <StatusAllModal v={v} labels={labels} canBackdate={!!perms.backdate} onClose={() => setModal(null)} />}
-      {modal === "add" && <AddDeviceModal v={v} settings={settings} onClose={() => setModal(null)} />}
+      {modal === "add" && <AddDeviceModal v={v} settings={settings} catalog={catalog} onClose={() => setModal(null)} />}
       {modal === "link" && <LinkModal v={v} onClose={() => setModal(null)} />}
       {modal === "remove" && <RemoveModal v={v} sym={sym} onClose={() => setModal(null)} />}
       {modal === "deliver" && b && !bw && <WarrantyStepModal title={`Deliver batch ${b.batchNo} — warranty`} terms={warranty.terms} defaultDays={warranty.days} canBackdate={false} hasBill={false} printOnly
@@ -150,10 +152,10 @@ function StatusAllModal({ v, labels, canBackdate, onClose }: { v: RepairJobView;
   );
 }
 
-function AddDeviceModal({ v, settings, onClose }: { v: RepairJobView; settings: RepairSettings; onClose: () => void }) {
+function AddDeviceModal({ v, settings, catalog: initialCatalog, onClose }: { v: RepairJobView; settings: RepairSettings; catalog: BrandCatalog; onClose: () => void }) {
   const router = useRouter(); const [pending, start] = useTransition();
   const [d, setD] = useState({ deviceType: v.job.deviceType, imei: "", imei2: "", brand: "", model: "", colour: "", itemDetails: {} as Record<string, string>, problems: [] as string[], description: "", estimate: "" });
-  const L = chipsFor(settings, d.deviceType);
+  const L = chipsFor(settings, d.deviceType); const catalog = useCatalog(initialCatalog);
   const [err, setErr] = useState<string | null>(null);
   const save = () => start(async () => {
     setErr(null);
@@ -167,8 +169,8 @@ function AddDeviceModal({ v, settings, onClose }: { v: RepairJobView; settings: 
       <div className="flex flex-col gap-3">
         <p className="text-[12.5px] text-ink-soft">Same customer, shop, technician and promised time. Open the new job afterwards for photos, lock and the rest.</p>
         <ItemTypePicker types={settings.itemTypes.filter((t) => t.on || t.key === d.deviceType)} value={d.deviceType} onChange={(deviceType) => setD({ ...d, deviceType, itemDetails: {}, problems: [] })} />
-        <ItemFields type={L.type} v={d} set={(p) => setD((x) => ({ ...x, ...p }))} autoFocus />
-        <ChipPicker label="What's wrong" options={L.problems} value={d.problems} onChange={(p) => setD({ ...d, problems: p })} />
+        <ItemFields type={L.type} v={d} set={(p) => setD((x) => ({ ...x, ...p }))} catalog={catalog} autoFocus />
+        <SuggestTags label="What's wrong" options={L.problems} value={d.problems} onChange={(p) => setD({ ...d, problems: p })} />
         <div className="grid grid-cols-[1fr_160px] gap-3">
           <Field label="Description"><Input value={d.description} onChange={(e) => setD({ ...d, description: e.target.value })} /></Field>
           <Field label="Estimate"><Input type="number" min="0" step="any" value={d.estimate} onChange={(e) => setD({ ...d, estimate: e.target.value })} /></Field>

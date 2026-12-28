@@ -19,7 +19,7 @@ type State = { snap?: SnapPos; start?: Cursor; pull?: Cursor; push?: Cursor; ref
  * 1: the business row, for country_id (was dropped — countries is local — so the PC showed every business as Indian).
  * 2: the assets bought, for documents.asset_ledger_id (0106): a PC not updated yet drops the column, and the asset would
  *    stay there as a cost without a category.
- * 3: the Fixed assets list and its depreciation (0107): a PC not updated yet has no tables for them and drops the rows.
+ * 3: the Fixed assets list and its depreciation (0108): a PC not updated yet has no tables for them and drops the rows.
  */
 const REFRESH = 3;
 /** Where the website pings this PC when something changed (near-instant sync, lib/sync/notify.ts). */

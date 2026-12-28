@@ -1,5 +1,5 @@
 {
-  "id": "6aec4bed-baa7-497a-84d3-27ed2f427175",
+  "id": "a3b0cbc4-9b80-4d32-926d-f200f230a5bc",
   "prevId": "d5bfe52a-f766-4bca-b381-1d5371ab53e1",
   "version": "7",
   "dialect": "postgresql",
@@ -2094,6 +2094,138 @@
           "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.brand_models": {
+      "name": "brand_models",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "bigint",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "brand_models_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "9223372036854775807",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "business_id": {
+          "name": "business_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "brand_id": {
+          "name": "brand_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "brand_models_name_uq": {
+          "name": "brand_models_name_uq",
+          "columns": [
+            {
+              "expression": "brand_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "deleted_at is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "brand_models_business_idx": {
+          "name": "brand_models_business_idx",
+          "columns": [
+            {
+              "expression": "business_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "brand_models_business_id_businesses_id_fk": {
+          "name": "brand_models_business_id_businesses_id_fk",
+          "tableFrom": "brand_models",
+          "tableTo": "businesses",
+          "columnsFrom": [
+            "business_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "brand_models_brand_id_brands_id_fk": {
+          "name": "brand_models_brand_id_brands_id_fk",
+          "tableFrom": "brand_models",
+          "tableTo": "brands",
+          "columnsFrom": [
+            "brand_id"
           ],
           "columnsTo": [
             "id"
@@ -17503,433 +17635,6 @@
         "commission_rules_rate_chk": {
           "name": "commission_rules_rate_chk",
           "value": "rate >= 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.depreciation_entries": {
-      "name": "depreciation_entries",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "bigint",
-          "primaryKey": true,
-          "notNull": true,
-          "identity": {
-            "type": "always",
-            "name": "depreciation_entries_id_seq",
-            "schema": "public",
-            "increment": "1",
-            "startWith": "1",
-            "minValue": "1",
-            "maxValue": "9223372036854775807",
-            "cache": "1",
-            "cycle": false
-          }
-        },
-        "business_id": {
-          "name": "business_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "asset_id": {
-          "name": "asset_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "month": {
-          "name": "month",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "amount": {
-          "name": "amount",
-          "type": "numeric(18, 4)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "journal_id": {
-          "name": "journal_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reversal_journal_id": {
-          "name": "reversal_journal_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "depreciation_entries_month_uq": {
-          "name": "depreciation_entries_month_uq",
-          "columns": [
-            {
-              "expression": "asset_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "month",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "reversal_journal_id is null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "depreciation_entries_business_idx": {
-          "name": "depreciation_entries_business_idx",
-          "columns": [
-            {
-              "expression": "business_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "depreciation_entries_journal_idx": {
-          "name": "depreciation_entries_journal_idx",
-          "columns": [
-            {
-              "expression": "journal_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "depreciation_entries_business_id_businesses_id_fk": {
-          "name": "depreciation_entries_business_id_businesses_id_fk",
-          "tableFrom": "depreciation_entries",
-          "tableTo": "businesses",
-          "columnsFrom": [
-            "business_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "depreciation_entries_asset_id_fixed_assets_id_fk": {
-          "name": "depreciation_entries_asset_id_fixed_assets_id_fk",
-          "tableFrom": "depreciation_entries",
-          "tableTo": "fixed_assets",
-          "columnsFrom": [
-            "asset_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "depreciation_entries_journal_id_journals_id_fk": {
-          "name": "depreciation_entries_journal_id_journals_id_fk",
-          "tableFrom": "depreciation_entries",
-          "tableTo": "journals",
-          "columnsFrom": [
-            "journal_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "depreciation_entries_reversal_journal_id_journals_id_fk": {
-          "name": "depreciation_entries_reversal_journal_id_journals_id_fk",
-          "tableFrom": "depreciation_entries",
-          "tableTo": "journals",
-          "columnsFrom": [
-            "reversal_journal_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "depreciation_entries_amount_chk": {
-          "name": "depreciation_entries_amount_chk",
-          "value": "amount > 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.fixed_assets": {
-      "name": "fixed_assets",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "bigint",
-          "primaryKey": true,
-          "notNull": true,
-          "identity": {
-            "type": "always",
-            "name": "fixed_assets_id_seq",
-            "schema": "public",
-            "increment": "1",
-            "startWith": "1",
-            "minValue": "1",
-            "maxValue": "9223372036854775807",
-            "cache": "1",
-            "cycle": false
-          }
-        },
-        "business_id": {
-          "name": "business_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "document_id": {
-          "name": "document_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ledger_id": {
-          "name": "ledger_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "cost": {
-          "name": "cost",
-          "type": "numeric(18, 4)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "in_use_from": {
-          "name": "in_use_from",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "method": {
-          "name": "method",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "life_years": {
-          "name": "life_years",
-          "type": "numeric(7, 2)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "yearly_rate": {
-          "name": "yearly_rate",
-          "type": "numeric(7, 4)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "scrap_value": {
-          "name": "scrap_value",
-          "type": "numeric(18, 4)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'0'"
-        },
-        "opening_depreciation": {
-          "name": "opening_depreciation",
-          "type": "numeric(18, 4)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'0'"
-        },
-        "opening_upto": {
-          "name": "opening_upto",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "deleted_at": {
-          "name": "deleted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "fixed_assets_document_uq": {
-          "name": "fixed_assets_document_uq",
-          "columns": [
-            {
-              "expression": "document_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "fixed_assets_business_idx": {
-          "name": "fixed_assets_business_idx",
-          "columns": [
-            {
-              "expression": "business_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "fixed_assets_ledger_idx": {
-          "name": "fixed_assets_ledger_idx",
-          "columns": [
-            {
-              "expression": "ledger_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "fixed_assets_business_id_businesses_id_fk": {
-          "name": "fixed_assets_business_id_businesses_id_fk",
-          "tableFrom": "fixed_assets",
-          "tableTo": "businesses",
-          "columnsFrom": [
-            "business_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "fixed_assets_document_id_documents_id_fk": {
-          "name": "fixed_assets_document_id_documents_id_fk",
-          "tableFrom": "fixed_assets",
-          "tableTo": "documents",
-          "columnsFrom": [
-            "document_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "fixed_assets_ledger_id_ledgers_id_fk": {
-          "name": "fixed_assets_ledger_id_ledgers_id_fk",
-          "tableFrom": "fixed_assets",
-          "tableTo": "ledgers",
-          "columnsFrom": [
-            "ledger_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "fixed_assets_created_by_users_id_fk": {
-          "name": "fixed_assets_created_by_users_id_fk",
-          "tableFrom": "fixed_assets",
-          "tableTo": "users",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "fixed_assets_method_chk": {
-          "name": "fixed_assets_method_chk",
-          "value": "method is null or method = 'none' or (method = 'straight' and life_years > 0) or (method = 'reducing' and yearly_rate > 0 and yearly_rate <= 100)"
-        },
-        "fixed_assets_amounts_chk": {
-          "name": "fixed_assets_amounts_chk",
-          "value": "cost > 0 and scrap_value >= 0 and opening_depreciation >= 0"
         }
       },
       "isRLSEnabled": false

@@ -1,9 +1,10 @@
 "use client";
 import { useState, useTransition, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { saveRepairSettingsAction } from "@/app/(app)/repairs/actions";
-import { REPAIR_DEFAULTS, REPAIR_STATUS_LABEL, REPAIR_MESSAGE_EVENTS, REPAIR_MESSAGE_LABEL, REPAIR_MESSAGE_DEFAULTS, STICKER_SIZES, type RepairSettings } from "@/lib/services/repair-settings";
-import { Alert, Button, Checkbox, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
+import { REPAIR_DEFAULTS, REPAIR_STATUS_LABEL, REPAIR_MESSAGE_EVENTS, REPAIR_MESSAGE_LABEL, REPAIR_MESSAGE_DEFAULTS, STICKER_SIZES, CARD_FORMATS, type RepairSettings } from "@/lib/services/repair-settings";
+import { Alert, Button, Checkbox, Choice, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
 import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
 import { toast } from "@/components/ui/toast";
 import { ItemTypesEditor } from "./ItemTypesEditor";
@@ -65,6 +66,9 @@ export function RepairSettingsForm({ initial, sym }: { initial: RepairSettings; 
           <SideSection title="Signature">
             <Checkbox label="Customer must sign at delivery" checked={v.signatureAtDelivery} onChange={(e) => setV({ ...v, signatureAtDelivery: e.target.checked })} />
           </SideSection>
+          <SideSection title="Job card">
+            <Field label="Paper" hint="The other sizes stay one tap away on the print page"><Select value={v.cardFormat} onChange={(e) => setV({ ...v, cardFormat: e.target.value as RepairSettings["cardFormat"] })}>{CARD_FORMATS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
+          </SideSection>
           <SideSection title="Item sticker">
             <Field label="Label size (mm)"><Select value={v.stickerSize} onChange={(e) => setV({ ...v, stickerSize: e.target.value })}>{STICKER_SIZES.map((z) => <option key={z} value={z}>{z.replace("x", " × ")}</option>)}</Select></Field>
           </SideSection>
@@ -75,6 +79,14 @@ export function RepairSettingsForm({ initial, sym }: { initial: RepairSettings; 
           <div className="grid grid-cols-5 gap-2"><LinkButton href="/repairs" variant="secondary" hotkey="Esc" data-hotkey="cancel" className="col-span-2">Back</LinkButton><Button type="submit" disabled={pending} hotkey="Ctrl+S" className="col-span-3">{pending ? "Saving…" : "Save"}</Button></div>
         </div>}>
         <ItemTypesEditor types={v.itemTypes} onChange={(itemTypes) => setV({ ...v, itemTypes })} />
+        <section className="gbox mb-3 flex flex-col gap-2">
+          <h2 className="text-[15px] font-semibold">Brand and model on a job</h2>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Choice tall on={v.brandModel === "free"} onClick={() => setV({ ...v, brandModel: "free" })}>Type freely<span className="text-[12px] font-normal text-ink-soft">The list and earlier jobs show as suggestions</span></Choice>
+            <Choice tall on={v.brandModel === "list"} onClick={() => setV({ ...v, brandModel: "list" })}>Pick from the list only<span className="text-[12px] font-normal text-ink-soft">No spelling differences between jobs</span></Choice>
+          </div>
+          <p className="text-[12.5px] text-ink-soft">The list is under <Link href="/products/brands" className="text-accent hover:underline">Products › Brands and models</Link>, one for all branches. Who may add to it: the permission “brands manage”.</p>
+        </section>
         <p className="mb-2 text-[12.5px] text-ink-soft">The main lists below are for phones and any kind of item without its own list.</p>
         <div className="grid gap-3 md:grid-cols-2">
           <Field label="Problem chips (one per line)"><Textarea rows={9} value={v.problems} onChange={(e) => setV({ ...v, problems: e.target.value })} /></Field>

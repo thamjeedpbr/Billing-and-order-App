@@ -231,6 +231,16 @@ create table brands (
 );
 create unique index brands_name_uq on brands (business_id, name) where deleted_at is null;
 
+-- models of a brand, for repair jobs (migration 0107); jobs keep the names as text
+create table brand_models (
+  id bigint generated always as identity primary key,
+  business_id bigint not null references businesses(id),
+  brand_id bigint not null references brands(id),
+  name text not null,
+  created_at timestamptz not null default now(), updated_at timestamptz, deleted_at timestamptz
+);
+create unique index brand_models_name_uq on brand_models (brand_id, name) where deleted_at is null;
+
 create table categories (
   id bigint generated always as identity primary key,
   business_id bigint not null references businesses(id),
@@ -818,7 +828,7 @@ create table payments (                                 -- reference: transactio
 create index payments_contact_idx on payments (contact_id, paid_at desc);
 -- drizzle/0019: payments.voucher_id (Money window voucher) + payments.transfer_id (both legs of an account transfer)
 -- drizzle/0020: ledgers (chart ledgers: name, group_key, opening_balance, opening_dc), journals (JV-…), journal_lines (dr_key, cr_key, amount), payments.ledger_key — modules/accounting.md
--- drizzle/0107: fixed_assets (name, ledger_id, document_id of its purchase, cost, in_use_from, method none|straight|reducing, life_years, yearly_rate, scrap_value, opening_depreciation, opening_upto), depreciation_entries (asset_id, month, amount, journal_id, reversal_journal_id; one live row per asset and month) — modules/accounting.md §Fixed assets
+-- drizzle/0108: fixed_assets (name, ledger_id, document_id of its purchase, cost, in_use_from, method none|straight|reducing, life_years, yearly_rate, scrap_value, opening_depreciation, opening_upto), depreciation_entries (asset_id, month, amount, journal_id, reversal_journal_id; one live row per asset and month) — modules/accounting.md §Fixed assets
 -- money_vouchers(id, business_id, location_id, direction in|out, doc_no RV-/PV-, voucher_date, total, note, created_by, cancelled_at) — modules/payments.md §3a
 
 -- One payment can settle many documents; one document can be settled by many payments.

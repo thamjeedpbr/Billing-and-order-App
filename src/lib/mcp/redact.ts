@@ -56,7 +56,8 @@ const REPORT_RULES: Array<{ perm: string; keys: RegExp; labels: RegExp; groups?:
   // what staff earned: the commissions module on and everyone's commission visible (can() checks the module too)
   { perm: "commissions.view_all", keys: /commission/i, labels: /commission/i },
 ];
-const REPORT_GRANTS = new Set(["report.profit_loss", "report.stock_value", "report.purchases"]);
+// (Branch reports gate every column themselves, by the permission of its own report)
+const REPORT_GRANTS = new Set(["location.overview", "report.profit_loss", "report.stock_value", "report.purchases"]);
 
 type ReportShape = { columns: Array<{ key: string }>; rows: Array<Record<string, unknown>>; totals?: Record<string, unknown> | null; kpis?: Array<{ label: string; hint?: string }> };
 export function redactReport<T extends ReportShape>(session: Session, def: { perm: string; group: string }, res: T): T {

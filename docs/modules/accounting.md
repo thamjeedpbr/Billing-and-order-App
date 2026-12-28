@@ -47,7 +47,7 @@ Every staff member is a ledger, `staff:<userId>`. It sits under **Salary & Staff
 ## Pay / Receive from a ledger
 On `/accounts` rows and the ledger page, **↑ Pay** / **↓ Receive** open `/money?tab=pay|receive&party=<key>` with that ledger already in row 1 (`partyOptionForKey`). This works for customers / suppliers, cash / bank, expense heads (Pay only), staff and chart ledgers. Built-in and tax ledgers are adjusted by journal only.
 
-## Fixed assets and depreciation (2026-12-26, migration 0107)
+## Fixed assets and depreciation (2026-12-26, migration 0108)
 Accounts › **Fixed assets** (`/accounts/fixed-assets`; view `account.view`, change `account.chart.manage`) lists each asset with its cost, this month's depreciation and value now. Code: `lib/accounts/depreciation.ts` (the figures, also the form's preview), `services/fixed-assets.ts` (posting), tests `tests/depreciation.test.ts`.
 - **On the list:** an asset bought in Expenses › Buy an asset, by itself; an older one with *Add an older asset* (its cost and the depreciation already charged). An older asset only goes on the list: its value is the opening balance of its ledger. The page says when a ledger and its assets on the list differ.
 - **Methods:** *Same amount every month* (years of use) = (value left - value at the end) x this month / months left. *Reducing % a year* = value at the start of the financial year x rate / 12, never below the value at the end. *None*. The first month is charged by the day. The owner enters the accountant's years or %: there are no preset tax rates.
@@ -55,7 +55,7 @@ Accounts › **Fixed assets** (`/accounts/fixed-assets`; view `account.view`, ch
 - **Changes** count from the next month. *Work it out again from the start* takes the posted months back (reversing journals on the same days) and posts them again; refused when one of them is in a locked period.
 - **Locked books:** nothing is posted into them. The page names the months left out; equal months spread the amount over the months left.
 - **Removed or cancelled:** a reversing journal for each posted month, on that month's last day, or today when it is locked.
-- **Who posts:** the website. A shop PC posts only when its licence has no cloud sync setup (`postsDepreciationHere`), so a month is never charged twice. A synced PC can set an asset up; the website posts it. A purchase and its asset share one uid, so both sides make the same row. A PC on an app version before 0107 takes both tables once more after its update (`lib/sync/client.ts`, refresh level 3).
+- **Who posts:** the website. A shop PC posts only when its licence has no cloud sync setup (`postsDepreciationHere`), so a month is never charged twice. A synced PC can set an asset up; the website posts it. A purchase and its asset share one uid, so both sides make the same row. A PC on an app version before 0108 takes both tables once more after its update (`lib/sync/client.ts`, refresh level 3).
 - Reports › Profit is a management view without journals, so depreciation shows in Accounts › Profit & Loss only.
 - Not included: selling or scrapping an asset.
 

@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { requireSession, can, ForbiddenError, type Session } from "@/lib/auth/session";
 import { getReport } from "@/lib/reports/registry";
-import { canSee, isDated, readFilters, runReport } from "@/lib/reports/run";
+import { canSee, isDated, readFilters, reportFor, runReport } from "@/lib/reports/run";
 import { reportLocations } from "@/lib/reports/sql";
 import { RANGE_LABELS } from "@/lib/reports/range";
 import type { ReportDef, ReportFilters } from "@/lib/reports/types";
@@ -25,9 +25,10 @@ function linkOk(session: Session, l: { href: string; perm?: string }) {
 /** Generic runner: any registered report renders here from its `run()` result. */
 export default async function ReportPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<SPRec> }) {
   const { slug } = await params;
-  const report = getReport(slug);
-  if (!report || report.href || !report.run) notFound();
+  const def = getReport(slug);
+  if (!def || def.href || !def.run) notFound();
   const session = await requireSession();
+  const report = reportFor(session, def);
   if (!canSee(session, report)) throw new ForbiddenError(report.perm.split("|")[0]!);
   const sp = await searchParams;
   const [paramDefs, locations] = await Promise.all([report.params?.(session) ?? Promise.resolve([]), report.noLocation ? Promise.resolve([]) : reportLocations(session)]);
@@ -59,7 +60,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
           {report.download && !report.pdf && canExport && <Keyed k="D" label={report.download.label.toLowerCase()}><LinkButton href={`/reports/${slug}/download${q}`} prefetch={false} hotkey="D">{report.download.label}</LinkButton></Keyed>}
           {report.links?.filter((l) => linkOk(session, l)).map((l) => <LinkButton key={l.href} href={l.href}>{l.label}</LinkButton>)}
         </>} />
-      {report.views && <ReportViewTabs views={report.views} value={f.view} href={href} inFilters={dated || (!report.noLocation && locations.length > 1) || paramDefs.some((p) => !p.views || p.views.includes(f.view))} />}
+      {report.views && <ReportViewTabs views={report.views} value={f.view} href={href} inFilters={!report.tabsOnPhone && (dated || (!report.noLocation && locations.length > 1) || paramDefs.some((p) => !p.views || p.views.includes(f.view)))} />}
       <ReportToolbar report={report} f={f} locations={locations} params={paramDefs} href={href} />
       <Suspense key={qs} fallback={<><StatsSkeleton n={4} /><TableSkeleton cols={8} /></>}>
         <Body session={session} report={report} f={f} sortHref={(s) => href({ sort: s })} panelHref={panelHref} />

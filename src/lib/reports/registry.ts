@@ -1,4 +1,5 @@
 import type { ReportDef, ReportGroup } from "./types";
+import { BRANCH_REPORTS } from "@/lib/services/reports/branches";
 import { SALES_REPORTS } from "@/lib/services/reports/sales";
 import { PURCHASE_REPORTS } from "@/lib/services/reports/purchases";
 import { STOCK_REPORTS } from "@/lib/services/reports/stock";
@@ -25,12 +26,12 @@ import { Z_REPORTS } from "@/lib/services/reports/z-report";
 
 /** Every report, in menu order. All of them render on `/reports/<slug>`; `href` would point a hub entry at another page. */
 export const REPORTS: ReportDef[] = [
-  ...SALES_REPORTS, ...PERF.sales, ...PURCHASE_REPORTS, ...PERF.purchases, ...STOCK_REPORTS, ...CONTACT_REPORTS, ...PERF.contacts, ...PAYMENT_REPORTS, ...TAX_REPORTS, ...GSTR_REPORTS, ...VAT_REPORTS, ...PROFIT_REPORTS, ...Z_REPORTS,
+  ...BRANCH_REPORTS, ...SALES_REPORTS, ...PERF.sales, ...PURCHASE_REPORTS, ...PERF.purchases, ...STOCK_REPORTS, ...CONTACT_REPORTS, ...PERF.contacts, ...PAYMENT_REPORTS, ...TAX_REPORTS, ...GSTR_REPORTS, ...VAT_REPORTS, ...PROFIT_REPORTS, ...Z_REPORTS,
   ...EXPENSE_REPORTS, ...PERF.expenses, ...COMMISSION_REPORTS, ...MANUFACTURING_REPORTS, ...PRODUCTION_COSTING_REPORTS, ...KITCHEN_REPORTS,
   ...LANE_REPORTS, ...REPAIR_REPORTS, ...USED_DEVICE_REPORTS, ...RENTAL_REPORTS, ...INVESTMENT_REPORTS, ...STAFF_REPORTS,
   ...ACTIVITY_REPORTS,
 ];
 
-export const GROUP_ORDER: ReportGroup[] = ["sales", "purchases", "stock", "contacts", "payments", "tax", "profit", "expenses", "manufacturing", "kitchen", "lanes", "repair", "used", "rental", "investments", "staff", "activity"];
+export const GROUP_ORDER: ReportGroup[] = ["branches", "sales", "purchases", "stock", "contacts", "payments", "tax", "profit", "expenses", "manufacturing", "kitchen", "lanes", "repair", "used", "rental", "investments", "staff", "activity"];
 
 export function getReport(slug: string) { return REPORTS.find((r) => r.slug === slug) ?? null; }

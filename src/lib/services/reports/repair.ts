@@ -33,7 +33,7 @@ function scope(session: Session, f: ReportFilters, alias = "j"): SQL {
  * movements plus what the outside parts cost — repair_line_costs). Revenue is after the job (bill) discount: each line
  * gives up the same share (1 − discount ÷ items total), as on the invoice. Alias `bm`.
  */
-const BILL_MONEY = sql`
+export const BILL_MONEY = sql`
   left join lateral (
     select coalesce(sum(dl.quantity * dl.unit_price_exc) filter (where not (p.manage_stock or p.stock_from_variation_id is not null) and rc.document_line_id is null), 0) * (case when d.subtotal > 0 then 1 - d.discount_amount / d.subtotal else 1 end) as labour,
            coalesce(sum(dl.quantity * dl.unit_price_exc) filter (where p.manage_stock or p.stock_from_variation_id is not null or rc.document_line_id is not null), 0) * (case when d.subtotal > 0 then 1 - d.discount_amount / d.subtotal else 1 end) as parts,

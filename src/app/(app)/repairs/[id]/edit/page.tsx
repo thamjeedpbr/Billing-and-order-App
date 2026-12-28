@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { can, requirePermission } from "@/lib/auth/session";
-import { getJob } from "@/lib/services/repair";
+import { brandCatalog, getJob } from "@/lib/services/repair";
 import { repairFormOptions } from "@/lib/services/repair-options";
 import { repairSettings, isOpenStatus } from "@/lib/services/repair-settings";
 import { EditJobForm } from "@/components/repairs/EditJobForm";
@@ -13,7 +13,7 @@ export default async function EditRepairJobPage({ params }: { params: Promise<{ 
   if (!v) notFound();
   const { job } = v;
   if (!isOpenStatus(job.status)) notFound();
-  const opts = await repairFormOptions(session, { contactIds: job.isInternal ? [] : [job.contactId] });
+  const [opts, catalog] = await Promise.all([repairFormOptions(session, { contactIds: job.isInternal ? [] : [job.contactId] }), brandCatalog(session)]);
   const tz = session.business!.timeZone ?? "Asia/Kolkata";
   // datetime-local wants "YYYY-MM-DDTHH:mm" in the shop's time zone
   const local = job.promisedAt ? new Intl.DateTimeFormat("sv-SE", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(job.promisedAt)).replace(" ", "T") : "";
@@ -30,7 +30,7 @@ export default async function EditRepairJobPage({ params }: { params: Promise<{ 
         waUpdates: job.waUpdates, intakeWarranty: job.intakeWarranty, intakeWarrantyNote: job.intakeWarrantyNote ?? "", intakeWarrantyUntil: job.intakeWarrantyUntil ?? "",
       }}
       customers={customers} users={opts.users} settings={repairSettings(session.business!.settings)} sym={session.business!.currencySymbol}
-      canAssign={can(session, "repair.assign_technician")}
+      canAssign={can(session, "repair.assign_technician")} catalog={catalog}
     />
   );
 }

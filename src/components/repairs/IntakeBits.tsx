@@ -1,37 +1,6 @@
 "use client";
-import { useRef, useState, type PointerEvent } from "react";
-import { Button, Choice, Input } from "@/components/ui";
-
-/**
- * Chips with a typed value (problems, accessories, risks at intake). A typed value is picked on this job straight away;
- * the server adds it to Settings › Repair when the user may change the settings (repair.settings), so it is offered
- * next time — otherwise it stays on this job only.
- */
-export function ChipPicker({ label, options, value, onChange, canLearn = false }: { label: string; options: string[]; value: string[]; onChange: (v: string[]) => void; canLearn?: boolean }) {
-  const [typed, setTyped] = useState("");
-  const all = [...options, ...value.filter((v) => !options.some((o) => o.toLowerCase() === v.toLowerCase()))];
-  const toggle = (v: string) => onChange(value.includes(v) ? value.filter((x) => x !== v) : [...value, v]);
-  const add = () => {
-    const t = typed.trim().slice(0, 80);
-    if (!t) return;
-    const hit = all.find((o) => o.toLowerCase() === t.toLowerCase());
-    if (hit) { if (!value.includes(hit)) onChange([...value, hit]); } else onChange([...value, t]);
-    setTyped("");
-  };
-  return (
-    <div className="flex flex-col gap-1.5">
-      <span className="text-[13.5px] font-medium text-ink-soft">{label}</span>
-      <div className="flex flex-wrap items-center gap-1.5">
-        {all.map((o) => <Choice key={o} on={value.includes(o)} onClick={() => toggle(o)}>{o}{!options.includes(o) && <span className="text-[11px] font-normal opacity-70">new</span>}</Choice>)}
-        <span className="flex items-center gap-1">
-          <Input value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} placeholder="Type another" className="!h-[38px] !w-36" aria-label={`Add to ${label}`} />
-          <Button type="button" variant="ghost" onClick={add} disabled={!typed.trim()}>Add</Button>
-        </span>
-      </div>
-      {value.some((v) => !options.includes(v)) && <span className="text-[11.5px] text-ink-soft">{canLearn ? "New values are added to Settings › Repair when you save." : "New values stay on this job only."}</span>}
-    </div>
-  );
-}
+import { useRef, type PointerEvent } from "react";
+import { Button } from "@/components/ui";
 
 /**
  * 3×3 pattern lock: draw with a finger / mouse, or tap the dots in order. Kept as the same text as typed patterns

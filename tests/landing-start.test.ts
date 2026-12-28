@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveStart } from "../src/lib/auth/landing-screens";
+import { homeScreensFor, opensHome, resolveStart } from "../src/lib/auth/landing-screens";
 
 describe("resolveStart — the user's own choice, else their roles', else Automatic", () => {
   const none = { homeScreen: null, posUiMode: null };
@@ -20,5 +20,25 @@ describe("resolveStart — the user's own choice, else their roles', else Automa
   });
   it("ignores junk values", () => {
     expect(resolveStart({ homeScreen: "nope", posUiMode: "big" }, [{ homeScreen: "x", posUiMode: "y" }])).toEqual({ homeScreen: "auto", posUiMode: null });
+  });
+});
+
+describe("repair start screens", () => {
+  it("are offered only where the repair module is on, or already chosen", () => {
+    expect(homeScreensFor((m) => m !== "repair", "")).not.toContain("repairs");
+    expect(homeScreensFor(() => true, "")).toEqual(expect.arrayContaining(["repairs", "repair_new"]));
+    expect(homeScreensFor((m) => m !== "repair", "repair_new")).toContain("repair_new");
+  });
+  it("need a way to see jobs (any of the three) or to take one in", () => {
+    const has = (...k: string[]) => (x: string) => k.includes(x);
+    expect(opensHome("repairs", has("repair.view_assigned_only"))).toBe(true);
+    expect(opensHome("repairs", has("repair.create"))).toBe(false);
+    expect(opensHome("repair_new", has("repair.create"))).toBe(true);
+    expect(opensHome("repair_new", has("repair.view_all"))).toBe(false);
+  });
+  it("beat a dashboard role and lose to the counter", () => {
+    const none = { homeScreen: null, posUiMode: null };
+    expect(resolveStart(none, [{ homeScreen: "dashboard" }, { homeScreen: "repairs" }]).homeScreen).toBe("repairs");
+    expect(resolveStart(none, [{ homeScreen: "repairs" }, { homeScreen: "pos" }]).homeScreen).toBe("pos");
   });
 });

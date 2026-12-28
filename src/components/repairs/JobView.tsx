@@ -307,6 +307,7 @@ export function JobLines({ v, perms, sym }: { v: RepairJobView; perms: Perms; sy
             ) : (
               <tr key={l.lineId}>
                 <td>{l.name} <span className="text-[11.5px] text-ink-soft">{l.kind === "labour" ? "labour" : l.kind === "outside" ? "outside part" : ""}</span>{l.serials.length ? <div className="font-mono text-[11.5px] text-ink-soft">{l.serials.join(", ")}</div> : null}
+                  {l.supplier && <div className="text-[11.5px] text-ink-soft">Bought from {l.supplier}</div>}
                   {l.kind !== "labour" && (l.warrantyUntil || l.warrantyDays) ? <div className="text-[11.5px] text-ink-soft">Warranty {l.warrantyUntil ? `till ${l.warrantyUntil}` : warrantyDaysText(l.warrantyDays)}</div> : null}</td>
                 <td className="num">{Number(l.quantity)}</td>
                 <td className="num">{fmt(l.unitPrice, sym)}{l.discountType && Number(l.discountValue) > 0 ? <div className="text-[11.5px] text-ink-soft"><s>{fmt(l.priceBefore, sym)}</s> {discLabel(l.discountType, l.discountValue, sym, true)}</div> : null}</td>

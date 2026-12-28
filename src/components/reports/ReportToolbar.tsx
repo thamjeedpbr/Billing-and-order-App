@@ -30,7 +30,7 @@ export function ReportToolbar({ report, f, locations, params, href }: {
   const any = custom || f.locationId || f.q || Object.keys(f.params).some((k) => f.params[k] !== shown.find((p) => p.key === k)?.default);
   if (!dated && !locs && !view?.search && !shown.length) return null;
   return (
-    <Toolbar filters={views.length > 1 ? <Segmented label="Show" value={f.view} href={(v) => href({ view: v === views[0]!.value ? null : v, sort: null, q: null })} options={views.map((v) => ({ value: v.value, label: v.label }))} /> : null}>
+    <Toolbar filters={views.length > 1 && !report.tabsOnPhone ? <Segmented label="Show" value={f.view} href={(v) => href({ view: v === views[0]!.value ? null : v, sort: null, q: null })} options={views.map((v) => ({ value: v.value, label: v.label }))} /> : null}>
       {dated && (
         <Segmented value={f.range} href={(v) => (v === "custom" ? href({ range: null, from: f.from, to: f.to }) : href({ range: v, from: null, to: null }))}
           options={[...(report.ranges ?? PRESETS).map((k) => ({ value: k, label: RANGE_LABELS[k] })), { value: "custom", label: "Pick dates" }]} />
@@ -52,7 +52,7 @@ export function ReportToolbar({ report, f, locations, params, href }: {
         {shown.map((p) => p.search ? (
           <SearchPick key={p.key} name={p.key} label={p.label} aria-label={p.label} placeholder={p.any ?? `Search ${p.label.toLowerCase()}`} options={p.options} value={f.params[p.key] ?? ""} />
         ) : (
-          <Select key={p.key} name={p.key} defaultValue={f.params[p.key] ?? ""} className="!w-44" aria-label={p.label}>
+          <Select key={p.key} name={p.key} defaultValue={f.params[p.key] ?? ""} className={p.key === "branch" ? "!w-52" : "!w-44"} aria-label={p.label}>
             {p.any !== undefined && <option value="">{p.any}</option>}
             {p.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </Select>

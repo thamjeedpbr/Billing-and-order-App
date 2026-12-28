@@ -62,7 +62,7 @@ export async function syncPull(token: string, req: PullRequest) {
   }
   // the assets bought: a PC on a version before 0106 took them without their asset ledger
   if (req.refresh === "assets") return { node: device.nodeCode!, business: bid, changes: await assetsBought(sql, bid, device.nodeCode!), refresh: "assets" };
-  // the Fixed assets list and its depreciation: a PC on a version before 0107 had no tables for them
+  // the Fixed assets list and its depreciation: a PC on a version before 0108 had no tables for them
   if (req.refresh === "depreciation") return { node: device.nodeCode!, business: bid, changes: await wholeTables(sql, bid, ["fixed_assets", "depreciation_entries"]), refresh: "depreciation" };
   if (req.snap) {
     // the log position is taken before the first page: whatever changes during the copy comes in the changes after it

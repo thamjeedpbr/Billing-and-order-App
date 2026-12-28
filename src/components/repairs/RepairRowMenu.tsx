@@ -5,7 +5,7 @@ import { deleteJobAction, jobMovesAction, takeAdvanceAction } from "@/app/(app)/
 import { MoreMenu, type MenuItem } from "@/components/ui/RowMenu";
 import { Alert, Badge, Button, Field, Input, Select } from "@/components/ui";
 import { PhoneCard } from "@/components/ui/PhoneCard";
-import type { RowAction } from "@/components/ui/RowActions";
+import { RowActions, type RowAction } from "@/components/ui/RowActions";
 import { SalePaySheet } from "@/components/sales/SaleActions";
 import { RepairStatusPill } from "./status";
 import { Modal } from "@/components/ui/Modal";
@@ -27,9 +27,9 @@ function useRepairActions({ r, perms, labels, sym, methods, accounts }: Props) {
   if (r.bill && r.bill.due > 0.005 && perms.collect) items.push({ kind: "button", icon: "coins", title: "Take payment", short: "Pay", tone: "green", onClick: () => setModal("pay") });
   else if (r.open && !r.isInternal && perms.advance) items.push({ kind: "button", icon: "coins", title: "Take advance", short: "Pay", tone: "green", onClick: () => setModal("advance") });
   if (r.open && perms.changeStatus) items.push({ kind: "button", icon: "adjust", title: "Change status", short: "Status", onClick: () => setModal("status") });
+  if (perms.share && !r.isInternal && r.mobile) items.push({ kind: "link", icon: "whatsapp", title: "WhatsApp", href: `/repairs/${r.id}?do=whatsapp` });
   if (r.open && perms.update) items.push({ kind: "link", icon: "pencil", title: "Edit", href: `/repairs/${r.id}/edit` });
   if (r.open && perms.deliver && !r.isInternal && r.status !== "waiting_approval") items.push({ kind: "link", icon: "check", title: "Deliver", href: `/repairs/${r.id}?do=deliver` });
-  if (perms.share && !r.isInternal && r.mobile) items.push({ kind: "link", icon: "whatsapp", title: "WhatsApp", href: `/repairs/${r.id}?do=whatsapp` });
   if (perms.print) items.push({ kind: "button", icon: "print", title: "Job card", onClick: () => open("card") }, { kind: "button", icon: "tag", title: "Sticker", onClick: () => open("sticker") });
   if (!r.open && !r.isInternal && perms.print && r.status === "delivered") items.push({ kind: "button", icon: "receipt", title: "Delivery receipt", short: "Receipt", onClick: () => open("receipt") });
   if (r.deletable && perms.delete) items.push({ kind: "button", icon: "trash", title: "Delete", tone: "red", onClick: () => setModal("delete") });
@@ -48,20 +48,23 @@ function useRepairActions({ r, perms, labels, sym, methods, accounts }: Props) {
   return { items, modals };
 }
 
-/** The repairs list row's "···" menu. */
+/** On the row itself; everything else is under "···". */
+const ON_ROW = new Set(["Open", "Edit", "Change status", "Take payment", "Take advance", "WhatsApp"]);
+/** The repairs list row's buttons: the everyday ones as icons (Quikpair's desktop list), the rest in the "···" menu. */
 export function RepairRowMenu(p: Props) {
   const { items, modals } = useRepairActions(p);
-  return <><MoreMenu items={items.flatMap((a): MenuItem[] => a.kind === "link" ? [{ label: a.title, icon: a.icon, href: a.href }] : a.kind === "button" ? [{ label: a.title, icon: a.icon, onClick: a.onClick, danger: a.tone === "red" }] : [])} />{modals}</>;
+  const title = (a: RowAction) => a.title;
+  return <><span className="flex items-center justify-end gap-1"><RowActions items={items.filter((a) => ON_ROW.has(title(a)))} /><MoreMenu items={items.filter((a) => !ON_ROW.has(title(a))).flatMap((a): MenuItem[] => a.kind === "link" ? [{ label: a.title, icon: a.icon, href: a.href }] : a.kind === "button" ? [{ label: a.title, icon: a.icon, onClick: a.onClick, danger: a.tone === "red" }] : [])} /></span>{modals}</>;
 }
 
-/** Phones: a job as a card (docs/24 §4) with View · Pay · Status · Edit · More on one line. */
-export function RepairCard({ r, ...p }: Omit<Props, "r"> & { r: Row & { device: string; imei: string | null; batchNo: string | null; problems: string; date: string; promised: string | null; overdue: boolean; technician: string | null; total: string | null; due: string | null; warranty: string | null; notResolved: boolean } }) {
+/** Phones: a job as a card (docs/24 §4) with View · Pay · Status · WhatsApp · More on one line. */
+export function RepairCard({ r, ...p }: Omit<Props, "r"> & { r: Row & { device: string; imei: string | null; batchNo: string | null; problems: string; date: string; promised: string | null; overdue: boolean; technician: string | null; total: string | null; due: string | null; warranty: string | null; resolved: boolean | null; business: string | null; discount: string | null; rating: number | null; paid: { label: string; warn: boolean } | null } }) {
   const { items, modals } = useRepairActions({ r, ...p });
   return (<>
     <PhoneCard name={r.customer} no={<><span className="font-semibold text-accent">{r.jobNo}</span> · {r.date}</>} amount={r.total} due={r.due ? `Due ${r.due}` : undefined}
-      lines={[r.device, r.imei ? <span key="i" className="font-mono text-[13px]">{r.imei}</span> : null, r.promised ? <span key="p" className={r.overdue ? "font-semibold text-stop" : ""}>Promised {r.promised}</span> : null, r.technician ? `With ${r.technician}` : null]}
+      lines={[r.business, r.device, r.imei ? <span key="i" className="font-mono text-[13px]">{r.imei}</span> : null, r.promised ? <span key="p" className={r.overdue ? "font-semibold text-stop" : ""}>Promised {r.promised}</span> : null, r.technician ? `With ${r.technician}` : null, r.discount ? `Discount ${r.discount}` : null]}
       note={r.problems || undefined}
-      pills={<><RepairStatusPill status={r.status} labels={p.labels} />{r.batchNo && <Badge>batch {r.batchNo}</Badge>}{r.warranty && <Badge tone="blue">{r.warranty}</Badge>}{r.isInternal && <Badge>Refurbish</Badge>}{r.notResolved && <Badge tone="red">Not resolved</Badge>}</>}
+      pills={<><RepairStatusPill status={r.status} labels={p.labels} />{r.batchNo && <Badge>batch {r.batchNo}</Badge>}{r.warranty && <Badge tone="blue">{r.warranty}</Badge>}{r.isInternal && <Badge>Refurbish</Badge>}{r.paid && <Badge tone={r.paid.warn ? "red" : "blue"}>{r.paid.label}</Badge>}{r.resolved === true && <Badge tone="blue">✓ Resolved</Badge>}{r.resolved === false && <Badge tone="red">Not resolved</Badge>}{r.rating && <Badge>★ {r.rating}</Badge>}</>}
       acts={items} />
     {modals}
   </>);

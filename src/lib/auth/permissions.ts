@@ -13,7 +13,7 @@ const def = (module: string, actions: Array<string | [string, { dangerous?: bool
 
 export const PERMISSIONS: PermissionDef[] = [
   ...def("dashboard", ["view", "widget.kpis", "widget.revenue", "widget.credit", "widget.dues", "widget.stock", "widget.recent", "widget.top", "widget.system"]),
-  ...def("location", ["access_all", "switch"]),
+  ...def("location", [["access_all", { label: "See and work in every branch (main branch user)" }], "switch", ["overview", { label: "Branch reports: each module's figures by branch, for the branches this person is given" }]]),
   ...def("contact", [
     "customer.view_all", "customer.view_own", "customer.create", "customer.update", ["customer.delete", { dangerous: true }], "customer.deactivate",
     "supplier.view_all", "supplier.view_own", "supplier.create", "supplier.update", ["supplier.delete", { dangerous: true }],
@@ -151,6 +151,8 @@ export const PERMISSION_GRANTS_ON_ADD: Record<string, { from: string; exceptRole
   "hrm.self": { from: "*", exceptRoles: [] },
   // 2026-12-07: whoever could open Settings › ZATCA can read its status through the API / an AI assistant
   "zatca.view": { from: "settings.business", exceptRoles: [] },
+  // 2026-12-28: whoever already sees every branch gets the All branches screen
+  "location.overview": { from: "location.access_all", exceptRoles: [] },
 };
 
 /** Module gate: a permission is effective only when its module is enabled for the business. Core modules are always on. */
@@ -182,6 +184,10 @@ const BASE_ROLES: Record<string, (k: string) => boolean> = {
      "commissions.view_own", "hrm.attendance.clock", "loyalty.view", "loyalty.redeem"].includes(k),
   // modules/repair.md: sees only the jobs assigned to them
   Technician: (k) => ["repair.view_assigned_only", "repair.change_status", "repair.add_parts", "repair.remove_parts", "repair.view_lock", "repair.print", "repair.board", "repair.report.own", "repair.qc", "repair.time_log", "feedback.view", "video_evidence.view", "video_evidence.record", "commissions.view_own", "product.view", "dashboard.view"].includes(k),
+  // modules/repair.md: runs the repair work and the CRM of their shops; no sales, purchases, accounts, users or roles
+  "Repair manager": (k) => (k.startsWith("repair.") && !["repair.view_assigned_only", "repair.delete"].includes(k)) || (k.startsWith("video_evidence.") && k !== "video_evidence.delete") ||
+    (k.startsWith("feedback.") && k !== "feedback.settings") ||
+    ["contact.customer.view_all", "contact.customer.create", "contact.customer.update", "product.view", "product.brands.manage", "product.serials.view", "stock.view", "sale.add_payment", "sale.credit_sale", "payment.create", "payment.view_own", "payment.refund", "commissions.view_own", "hrm.attendance.clock", "dashboard.view"].includes(k),
   Cutter: (k) => ["hrm.attendance.clock", "kitchen.kds.access", "kitchen.kds.void", "kitchen.edit_quantity", "kitchen.use_scale", "kitchen.manual_weight", "kitchen.call_token", "kitchen.orders.view"].includes(k),
   // paying the supplier is not the store's job (review H4): it raises and receives purchases, the accounts pay them
   "Store keeper": (k) => (k.startsWith("purchase.") && !["purchase.add_payment", "purchase.edit_payment", "purchase.delete_payment"].includes(k)) || k.startsWith("stock.") || k.startsWith("product.") || k.startsWith("contact.supplier.") || ["report.stock", "report.purchases", "dashboard.view", "scales.view", "scales.items", "scales.send"].includes(k),
@@ -193,3 +199,14 @@ const ADMIN_ONLY = (k: string) => k.startsWith("investments.");
 export const DEFAULT_ROLES: Record<string, (k: string) => boolean> = Object.fromEntries(
   Object.entries(BASE_ROLES).map(([name, pick]) => [name, (k: string) => k === "ai.connect" || k === "hrm.self" || (name === "Admin" ? pick(k) : !ADMIN_ONLY(k) && pick(k))]),
 );
+
+/** What the ready-made roles are for: Settings › Roles › New role can start from any of them (shops made before a role existed don't have it). */
+export const READY_ROLES: Array<{ name: string; hint: string; module?: string }> = [
+  { name: "Manager", hint: "Runs the shop: no users, roles or business settings" },
+  { name: "Cashier", hint: "Counter: sells and takes money" },
+  { name: "Repair manager", hint: "Runs repairs and the repair CRM, no sales or accounts", module: "repair" },
+  { name: "Technician", hint: "Repair technician: only the jobs given to them", module: "repair" },
+  { name: "Store keeper", hint: "Stock and purchases" },
+  { name: "Accountant", hint: "Payments, expenses and reports" },
+  { name: "Viewer", hint: "Looks, changes nothing" },
+];

@@ -11,6 +11,7 @@ import { action, AppError } from "@/lib/actions";
 import { PERMISSION_KEYS } from "@/lib/auth/permissions";
 import { assertServerSession, can, type Session } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
+import { withBranchAccess } from "@/lib/auth/branch-access";
 import { HOME_SCREENS } from "@/lib/auth/landing-screens";
 import { businessCountry } from "@/lib/countries";
 import { normalizePhone } from "@/lib/phone";
@@ -240,7 +241,9 @@ export async function userFormAction(id: number | null, _prev: ActionResult<{ id
     isActive: fd.get("isActive"), allowLogin: fd.get("allowLogin"), isCommissionAgent: fd.get("isCommissionAgent"),
     maxSalesDiscountPercent: fd.get("maxSalesDiscountPercent"), maxRefundAmount: fd.get("maxRefundAmount"), defaultLocationId: fd.get("defaultLocationId"),
     homeScreen: fd.get("homeScreen"), posUiMode: fd.get("posUiMode"), defaultStationId: fd.get("defaultStationId"),
-    roleIds: fd.getAll("roleIds"), locationIds: fd.getAll("locationIds"), overrides, password: fd.get("password") || null, pin: fd.get("pin") || null,
+    roleIds: fd.getAll("roleIds"), locationIds: fd.getAll("locationIds"),
+    // sent only when "Branches" was changed on the form: it then wins over the same keys in the overrides table
+    overrides: withBranchAccess(overrides, fd.get("branchAccess")), password: fd.get("password") || null, pin: fd.get("pin") || null,
   };
   let res: ActionResult<{ id: number }>;
   try { res = id ? await updateUserAction({ ...input, id }) : await createUser(input); }

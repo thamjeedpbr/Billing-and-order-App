@@ -39,6 +39,8 @@ export type RepairSettings = {
   warrantyNudgeDays: number;
   /** WhatsApp click-to-chat text per event; {customer} {job_no} {device} {status} {total} {due} {estimate} {promised} {track_link} {shop} {shop_phone} {warranty_until} {warranty_note} */
   messages: Record<RepairMessageEvent, string>;
+  /** what "Job card" prints on (?format= on the page overrides it) */
+  cardFormat: CardFormat;
   /** sticker size on the label printer, mm */
   stickerSize: string;
   /** the customer must sign on screen before the device is handed back */
@@ -50,6 +52,8 @@ export type RepairSettings = {
   typeChips: Record<string, { problems?: string[]; accessories?: string[] }>;
   /** what the shop repairs: phones, cars, appliances… each with its own fields and lists (repair-items.ts) */
   itemTypes: RepairItemType[];
+  /** brand and model on a job: typed freely, or only picked from Products › Brands and models */
+  brandModel: "free" | "list";
   /** promised time for each priority, in hours from intake (0 = staff pick it); express adds a charge line suggestion */
   priority: { normalHours: number; urgentHours: number; expressHours: number; expressCharge: number };
   /** QC checklist before Ready: the technician ticks it; `secondUser` = someone else must sign it off */
@@ -78,6 +82,9 @@ export const REPAIR_MESSAGE_DEFAULTS: Record<RepairMessageEvent, string> = {
   waiting_parts: "Hello {customer}, your {device} (job {job_no}) is waiting for a part. We will tell you when it arrives. Track it here: {track_link} — {shop}",
   general: "Hello {customer}, your {device} (job {job_no}) is now: {status}. Track it here: {track_link} — {shop}",
 };
+/** Job card papers: the full page with the customer slip, one tight page, the same on A5, and the receipt roll. */
+export const CARD_FORMATS = [["a4", "A4 with customer slip"], ["compact", "A4 one page"], ["a5", "A5 one page"], ["80", "80 mm roll"]] as const;
+export type CardFormat = (typeof CARD_FORMATS)[number][0];
 export const STICKER_SIZES = ["38x25", "50x25", "50x30", "58x40"] as const;
 
 export const REPAIR_DEFAULTS: RepairSettings = {
@@ -99,6 +106,7 @@ export const REPAIR_DEFAULTS: RepairSettings = {
   receiptShowParts: true,
   warrantyNudgeDays: 7,
   messages: { ...REPAIR_MESSAGE_DEFAULTS },
+  cardFormat: "a4",
   stickerSize: "50x25",
   signatureAtDelivery: false,
   missingItems: ["Back cover", "SIM tray", "Battery", "Stylus", "Memory card", "Charger", "Remote"],
@@ -109,6 +117,7 @@ export const REPAIR_DEFAULTS: RepairSettings = {
     tv: { problems: ["No picture", "No sound", "Lines on screen", "Remote", "Board", "Other"], accessories: ["Remote", "Stand", "Power cable"] },
   },
   itemTypes: defaultItemTypes(null, {}),
+  brandModel: "free",
   priority: { normalHours: 0, urgentHours: 24, expressHours: 4, expressCharge: 0 },
   qc: { on: false, required: false, secondUser: false, items: ["Powers on", "Display and touch", "Charging", "Calls and mic", "Speaker", "Cameras", "Wi-Fi / Bluetooth", "Buttons", "Face / fingerprint"] },
 };
@@ -144,11 +153,13 @@ export function repairSettings(settings: Record<string, unknown> | null | undefi
       const m = (r.messages as Record<string, unknown> | undefined)?.[e];
       return [e, typeof m === "string" && m.trim() ? m.slice(0, 1000) : REPAIR_MESSAGE_DEFAULTS[e]];
     })) as Record<RepairMessageEvent, string>,
+    cardFormat: CARD_FORMATS.find(([k]) => k === r.cardFormat)?.[0] ?? d.cardFormat,
     stickerSize: (STICKER_SIZES as readonly string[]).includes(String(r.stickerSize)) ? String(r.stickerSize) : d.stickerSize,
     signatureAtDelivery: r.signatureAtDelivery === true,
     missingItems: list(r.missingItems, d.missingItems),
     typeChips: typeChips(r.typeChips, d.typeChips),
     itemTypes: cleanItemTypes(r.itemTypes) ?? defaultItemTypes(((settings ?? {}) as { used_devices?: { deviceTypes?: unknown } }).used_devices?.deviceTypes, typeChips(r.typeChips, {})),
+    brandModel: r.brandModel === "list" ? "list" : "free",
     priority: (() => { const p = (r.priority ?? {}) as Record<string, unknown>; return {
       normalHours: Math.round(num(p.normalHours, d.priority.normalHours, 2400)), urgentHours: Math.round(num(p.urgentHours, d.priority.urgentHours, 2400)),
       expressHours: Math.round(num(p.expressHours, d.priority.expressHours, 2400)), expressCharge: num(p.expressCharge, d.priority.expressCharge, 1e7) }; })(),

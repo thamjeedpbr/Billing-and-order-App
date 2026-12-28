@@ -23,6 +23,10 @@ export type Column = {
   group?: boolean;
   /** With `group`: the heading row is a tinted band (a deal over its items), not plain bold text. */
   band?: boolean;
+  /** Shown in red when it is above / below zero (overdue jobs, a loss). */
+  warn?: "above" | "below";
+  /** Phones: the figure beside the row's name on its card (else a total or the last amount). */
+  figure?: boolean;
   /** Row field holding a panel key: the cell opens the report's side panel (`ReportDef.panel`, `?m=<key>`). */
   panel?: string;
 };
@@ -90,7 +94,7 @@ export type ReportFilters = {
   rowCap?: number;
 };
 
-export type ReportGroup = "sales" | "purchases" | "stock" | "contacts" | "payments" | "tax" | "profit" | "expenses" | "manufacturing" | "kitchen" | "lanes" | "repair" | "used" | "rental" | "investments" | "staff" | "activity";
+export type ReportGroup = "branches" | "sales" | "purchases" | "stock" | "contacts" | "payments" | "tax" | "profit" | "expenses" | "manufacturing" | "kitchen" | "lanes" | "repair" | "used" | "rental" | "investments" | "staff" | "activity";
 
 export type ReportDef = {
   slug: string;
@@ -116,6 +120,10 @@ export type ReportDef = {
   params?: (session: Session) => Promise<ParamDef[]>;
   /** Alternate layouts of the same figures (e.g. invoice-wise vs item-wise), shown as tabs; the first is the default. */
   views?: ReportView[];
+  /** The views this user gets, when they differ by permission or module (`views` lists them all); none = the report is not theirs. Use the report through `reportFor()`. */
+  viewsFor?: (session: Session) => ReportView[];
+  /** Phones: keep the tabs on the page instead of in the filter sheet. */
+  tabsOnPhone?: boolean;
   /** A related screen or the drill-down list. */
   /** header buttons; `perm` hides one from users who can't open it (can() checks the module too) */
   links?: Array<{ label: string; href: string; perm?: string }>;
@@ -149,6 +157,6 @@ export type ReportPdfData = {
 };
 
 export const GROUP_LABELS: Record<ReportGroup, string> = {
-  sales: "Sales", purchases: "Purchases", stock: "Stock", contacts: "Contacts", payments: "Payments & accounts",
+  branches: "Branches", sales: "Sales", purchases: "Purchases", stock: "Stock", contacts: "Contacts", payments: "Payments & accounts",
   tax: "Tax", profit: "Profit", expenses: "Expenses", manufacturing: "Manufacturing", kitchen: "Kitchen & orders", lanes: "Lanes", repair: "Repairs", used: "Used devices", rental: "Rentals", investments: "Investments", staff: "Staff & HR", activity: "Activity",
 };
