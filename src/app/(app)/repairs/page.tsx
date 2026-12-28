@@ -98,26 +98,26 @@ export default async function RepairsPage({ searchParams }: { searchParams: SP }
           {list.rows.map((r) => (
             <li key={r.id} data-card-href={`/repairs/${r.id}`}>
               <RepairCard r={{ ...menuRow(r), device: deviceName(r), imei: r.imei, batchNo: r.batchNo, problems: r.problems.join(", "), date: day(r.createdAt), promised: r.promisedAt ? when(r.promisedAt) : null, overdue: !!r.overdue, technician: r.technician,
-                total: Number(r.total) ? fmt(r.total, sym) : null, due: Number(r.due) > 0.005 ? fmt(r.due, sym) : null, warranty: r.isWarranty ? (r.warrantyKind === "product" ? "Product warranty" : "Warranty") : null, notResolved: r.isResolved === false }}
+                total: Number(r.total) ? fmt(r.total, sym) : null, due: Number(r.due) > 0.005 ? fmt(r.due, sym) : null, warranty: r.isWarranty ? (r.warrantyKind === "product" ? "Product warranty" : "Warranty") : null, resolved: r.isResolved, business: r.business, discount: Number(r.discount) > 0.005 ? fmt(r.discount, sym) : null, rating: r.rating, paid: payMark(r) }}
                 perms={rowPerms} labels={L} sym={sym} methods={pay.methods} accounts={pay.accounts} />
             </li>
           ))}
         </ul>
         <div className="overflow-auto rounded-[10px] border border-line bg-white max-sm:mt-2.5 max-sm:border-0 max-sm:bg-transparent">
           <table className="dt max-sm:hidden">
-            <thead><tr><th className="w-32">Job</th><th className="w-20">Date</th><th>Customer</th><th>Item</th><th>Problem</th><th className="w-32">Technician</th><th className="w-36">Status</th><th className="w-32">Promised</th><th className="w-28 num">Total</th><th className="w-28 num">Due</th><th className="w-12" /></tr></thead>
+            <thead><tr><th className="w-32">Job</th><th className="w-20">Date</th><th>Customer</th><th>Item</th><th>Problem</th><th className="w-32">Technician</th><th className="w-36">Status</th><th className="w-32">Promised</th><th className="w-28 num">Total</th><th className="w-28 num">Due</th><th className="w-[196px]" /></tr></thead>
             <tbody>
               {list.rows.map((r) => (
                 <tr key={r.id}>
                   <td><Link href={`/repairs/${r.id}`} className="font-semibold text-accent hover:underline">{r.jobNo}</Link>{r.batchNo ? <div className="text-[11.5px] text-ink-soft" title="Handed in together">⧉ batch {r.batchNo}</div> : null}</td>
                   <td className="text-ink-soft">{day(r.createdAt)}</td>
-                  <td><div className="font-medium">{r.customer}</div><div className="text-[12px] text-ink-soft">{r.isInternal ? "Refurbish" : r.mobile}</div></td>
+                  <td><div className="font-medium">{r.customer}</div>{r.business && <div className="text-[12px] text-ink-soft">{r.business}</div>}<div className="text-[12px] text-ink-soft">{r.isInternal ? "Refurbish" : r.mobile && <a href={`tel:${r.mobile}`} className="hover:text-accent hover:underline" title="Call">{r.mobile}</a>}</div></td>
                   <td>{deviceName(r)}{r.imei ? <div className="font-mono text-[11.5px] text-ink-soft">{r.imei}</div> : null}</td>
-                  <td className="text-[13px]">{r.problems.join(", ") || "—"} {r.isWarranty && <Badge tone="blue">{r.warrantyKind === "product" ? "Product warranty" : "Warranty"}</Badge>}{r.isResolved === false && <Badge tone="red">Not resolved</Badge>}</td>
+                  <td className="text-[13px]">{r.problems.join(", ") || "—"} {r.isWarranty && <Badge tone="blue">{r.warrantyKind === "product" ? "Product warranty" : "Warranty"}</Badge>}{r.isResolved === false && <Badge tone="red">Not resolved</Badge>}{r.isResolved === true && <Badge tone="blue">✓ Resolved</Badge>}{r.rating && <> <span className="whitespace-nowrap text-[12px] font-semibold text-accent-2" title={`The customer gave ${r.rating} of 5`}>★ {r.rating}</span></>}</td>
                   <td>{r.technician ?? <span className="text-ink-soft">—</span>}</td>
                   <td><RepairStatusPill status={r.status} labels={L} />{r.status === "delivered" && r.warrantyUntil ? <div className="text-[11.5px] text-ink-soft">warranty till {fmtDate(r.warrantyUntil)}</div> : null}</td>
                   <td className={r.overdue ? "font-semibold text-stop" : "text-ink-soft"}>{when(r.promisedAt)}</td>
-                  <td className="num">{Number(r.total) ? fmt(r.total, sym) : "—"}</td>
+                  <td className="num">{Number(r.total) ? fmt(r.total, sym) : "—"}{Number(r.discount) > 0.005 && <div className="text-[11.5px] text-ink-soft">disc. {fmt(r.discount, sym)}</div>}</td>
                   <td className={`num ${Number(r.due) > 0.005 ? "font-semibold" : "text-ink-soft"}`}>{Number(r.due) > 0.005 ? fmt(r.due, sym) : "—"}<PayMark r={r} /></td>
                   <td><RepairRowMenu r={menuRow(r)}
                     perms={rowPerms} labels={L} sym={sym} methods={pay.methods} accounts={pay.accounts} /></td>
@@ -132,11 +132,15 @@ export default async function RepairsPage({ searchParams }: { searchParams: SP }
   );
 }
 
-/** Paid / part paid / refunded under the Due amount (the money state at a glance). */
-function PayMark({ r }: { r: { total: string; due: string; paid: string; refunded: string; isInternal: boolean } }) {
+type Paid = { total: string; due: string; paid: string; refunded: string; isInternal: boolean };
+/** Paid / part paid / refunded at a glance; nothing for a job without money yet, or simply due. */
+function payMark(r: Paid) {
   if (r.isInternal) return null;
   const s = payState(r);
-  if (s.key === "none" || s.key === "due") return null;
-  const tone = s.key === "paid" ? "text-accent-2" : s.key === "part_paid" ? "text-ink-soft" : "text-stop";
-  return <div className={`text-[11.5px] font-semibold ${tone}`}>{s.label}</div>;
+  return s.key === "none" || s.key === "due" ? null : { label: s.label, warn: s.key !== "paid" && s.key !== "part_paid", part: s.key === "part_paid" };
+}
+/** The same under the Due amount on the table. */
+function PayMark({ r }: { r: Paid }) {
+  const m = payMark(r);
+  return m && <div className={`text-[11.5px] font-semibold ${m.warn ? "text-stop" : m.part ? "text-ink-soft" : "text-accent-2"}`}>{m.label}</div>;
 }

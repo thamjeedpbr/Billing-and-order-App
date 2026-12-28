@@ -12,6 +12,7 @@ import { HtmlBlock, SellerBlock, a4Css, wideHeader } from "@/components/print/bl
 import { ThermalHtml, ThermalSheet } from "@/components/print/blocks/thermal";
 import { customHtml, heading, sellerNames } from "@/components/print/blocks/common";
 
+export type PaperLink = { href: string; label: string };
 export type ShellMeta = Array<[string, ReactNode] | false | null | undefined>;
 
 export function PrintShell({ head, s, paper, title, meta = [], children, footer = true, autoClose, autoPrint = true, extraCss = "", switchHref, className = "" }: {
@@ -23,9 +24,10 @@ export function PrintShell({ head, s, paper, title, meta = [], children, footer 
   autoPrint?: boolean;
   /** extra classes on the A4 sheet (a stamp's `relative` box is already there) */
   className?: string;
-  /** "?format=80" ↔ "?format=a4": the other paper's link under the page */
-  switchHref?: { href: string; label: string };
+  /** "?format=80" ↔ "?format=a4": the other papers' links under the page */
+  switchHref?: PaperLink | PaperLink[];
 }) {
+  const papers = switchHref ? [switchHref].flat() : [];
   const doc = head as PrintDoc;
   const h0 = heading(doc, s);
   const h = title ? { en: title.en, ar: title.ar === undefined ? h0.ar : title.ar } : h0;
@@ -51,7 +53,7 @@ export function PrintShell({ head, s, paper, title, meta = [], children, footer 
         <hr />
         {children}
         {footHtml ? <><hr /><ThermalHtml doc={doc} s={s} which="footer" /></> : footer && text && <><hr /><div className="c" style={{ whiteSpace: "pre-wrap" }}>{text}</div></>}
-        {switchHref && <div className="no-print c mt-2"><a className="rounded border px-3 py-1 text-[12px]" href={switchHref.href}>{switchHref.label}</a></div>}
+        {papers.length > 0 && <div className="no-print c mt-2 flex flex-wrap justify-center gap-1.5">{papers.map((x) => <a key={x.href} className="rounded border px-3 py-1 text-[12px]" href={x.href}>{x.label}</a>)}</div>}
       </ThermalSheet>
     );
   }
@@ -70,7 +72,7 @@ export function PrintShell({ head, s, paper, title, meta = [], children, footer 
       <div className="pt-3">{children}</div>
       {footHtml ? <div className="mt-6"><HtmlBlock doc={doc} s={s} which="footer" /></div> : footer && text && <div className="muted mt-6 whitespace-pre-wrap border-t border-[var(--line-soft)] pt-2 text-center">{text}</div>}
       <div className="no-print absolute -bottom-12 left-0 right-0">
-        {switchHref && <div className="flex justify-center"><a className="rounded border px-3 py-1 text-[12px]" href={switchHref.href}>{switchHref.label}</a></div>}
+        {papers.length > 0 && <div className="flex justify-center gap-1.5">{papers.map((x) => <a key={x.href} className="rounded border px-3 py-1 text-[12px]" href={x.href}>{x.label}</a>)}</div>}
         <ReceiptAutoPrint kind="document" autoClose={autoClose} auto={autoPrint} />
       </div>
     </div>

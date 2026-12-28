@@ -19,6 +19,7 @@ export function cell(c: Column, v: Cell, sym: string): string {
   }
 }
 
+const warns = (c: Column, v: Cell) => (c.warn === "above" && Number(v) > 0) || (c.warn === "below" && Number(v) < 0);
 const isNum = (c: Column) => c.num || ["money", "qty", "int", "pct"].includes(c.kind ?? "");
 
 /**
@@ -36,7 +37,7 @@ export function ReportTable({ result, sym, sort, sortHref, panelHref, print }: {
   const hasTotals = !!totals && Object.keys(totals).length > 0 && rows.length > 0;
   return (
     <table className={print ? "dt" : "dt report-grid"}>
-      <thead><tr>{columns.map((c) => print || !sortHref ? <th key={c.key} className={isNum(c) ? "num" : undefined}>{c.label}</th> : <SortTh key={c.key} col={c.key} label={c.label} sort={sort ?? ""} href={sortHref} className={isNum(c) ? "num" : undefined} />)}</tr></thead>
+      <thead><tr>{columns.map((c) => print || !sortHref ? <th key={c.key} className={isNum(c) ? "num" : undefined}>{c.label}</th> : <SortTh key={c.key} col={c.key} label={c.label} sort={sort ?? ""} href={sortHref} className={isNum(c) ? (c.figure ? "num fig" : "num") : undefined} />)}</tr></thead>
       <tbody>
         {rows.length === 0 && <tr><td colSpan={columns.length} className="py-8 text-center text-ink-soft">Nothing in this window.</td></tr>}
         {rows.map((r, i) => (<Fragment key={i}>
@@ -50,14 +51,14 @@ export function ReportTable({ result, sym, sort, sortHref, panelHref, print }: {
               const tone = print ? null : statusTone(c, r[c.key]);
               const main = tone ? <Badge tone={tone}>{text.replace(/_/g, " ")}</Badge> : href && !print ? <Link href={String(href)} scroll={panel ? false : undefined} className={`text-brand hover:underline ${c.sub.length || panel ? "font-semibold" : ""}`}>{text}{panel && <span aria-hidden className="ml-1 text-ink-soft">›</span>}</Link> : c.sub.length ? <span className="font-medium">{text}</span> : text;
               const sub = c.sub.map((x) => r[x.key] == null || r[x.key] === "" ? null : cell(x, r[x.key], sym)).filter(Boolean).join(" · ");
-              return <td key={c.key} className={isNum(c) ? "num whitespace-nowrap tabular-nums" : c.kind === "mono" ? "whitespace-nowrap font-mono text-[11.5px]" : c.kind === "date" || c.kind === "datetime" ? "whitespace-nowrap tabular-nums" : undefined}>{main}{sub && <div className="whitespace-nowrap font-sans text-[11px] font-normal tabular-nums text-ink-soft">{sub}</div>}</td>;
+              return <td key={c.key} className={isNum(c) ? `num whitespace-nowrap tabular-nums${warns(c, r[c.key]) ? " font-semibold text-stop" : ""}` : c.kind === "mono" ? "whitespace-nowrap font-mono text-[11.5px]" : c.kind === "date" || c.kind === "datetime" ? "whitespace-nowrap tabular-nums" : undefined}>{main}{sub && <div className="whitespace-nowrap font-sans text-[11px] font-normal tabular-nums text-ink-soft">{sub}</div>}</td>;
             })}
           </tr>
         </Fragment>))}
       </tbody>
       {hasTotals && (
         <tfoot className={print ? undefined : "sticky bottom-0"}>
-          <tr>{columns.map((c, i) => <td key={c.key} className={`border-t-2 border-line bg-zebra font-semibold ${isNum(c) ? "num tabular-nums" : ""}`}>{i === 0 && totals![c.key] == null ? "Total" : totals![c.key] == null ? "" : cell(c, totals![c.key], sym)}</td>)}</tr>
+          <tr>{columns.map((c, i) => <td key={c.key} className={`border-t-2 border-line bg-zebra px-3 py-[7px] font-semibold ${isNum(c) ? "num tabular-nums" : ""} ${warns(c, totals![c.key]) ? "text-stop" : ""}`}>{i === 0 && totals![c.key] == null ? "Total" : totals![c.key] == null ? "" : cell(c, totals![c.key], sym)}</td>)}</tr>
         </tfoot>
       )}
     </table>

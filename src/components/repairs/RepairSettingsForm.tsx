@@ -2,7 +2,7 @@
 import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { saveRepairSettingsAction } from "@/app/(app)/repairs/actions";
-import { REPAIR_DEFAULTS, REPAIR_STATUS_LABEL, REPAIR_MESSAGE_EVENTS, REPAIR_MESSAGE_LABEL, REPAIR_MESSAGE_DEFAULTS, STICKER_SIZES, type RepairSettings } from "@/lib/services/repair-settings";
+import { REPAIR_DEFAULTS, REPAIR_STATUS_LABEL, REPAIR_MESSAGE_EVENTS, REPAIR_MESSAGE_LABEL, REPAIR_MESSAGE_DEFAULTS, STICKER_SIZES, CARD_FORMATS, type RepairSettings } from "@/lib/services/repair-settings";
 import { Alert, Button, Checkbox, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
 import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
 import { toast } from "@/components/ui/toast";
@@ -64,6 +64,9 @@ export function RepairSettingsForm({ initial, sym }: { initial: RepairSettings; 
           </SideSection>
           <SideSection title="Signature">
             <Checkbox label="Customer must sign at delivery" checked={v.signatureAtDelivery} onChange={(e) => setV({ ...v, signatureAtDelivery: e.target.checked })} />
+          </SideSection>
+          <SideSection title="Job card">
+            <Field label="Paper" hint="The other sizes stay one tap away on the print page"><Select value={v.cardFormat} onChange={(e) => setV({ ...v, cardFormat: e.target.value as RepairSettings["cardFormat"] })}>{CARD_FORMATS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
           </SideSection>
           <SideSection title="Item sticker">
             <Field label="Label size (mm)"><Select value={v.stickerSize} onChange={(e) => setV({ ...v, stickerSize: e.target.value })}>{STICKER_SIZES.map((z) => <option key={z} value={z}>{z.replace("x", " × ")}</option>)}</Select></Field>

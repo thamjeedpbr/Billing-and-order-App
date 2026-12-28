@@ -336,3 +336,10 @@ create table repair_settings_lists (               -- chips and checklist, per b
 - Several items in one go: each can have its own promised date and technician. The batch box has **Take money** for all its jobs.
 - Status window: **Save & WhatsApp** and **Save & print card**. List filter **Paid or not** (`?pay=unpaid|part|paid`).
 - Tracking page: the customer's other items of the same batch, and "Tell us how we did" once delivered.
+
+## Quikpair parity round 6 (2026-12-28)
+- **List, desktop:** View, Edit, Status, Pay and WhatsApp are icons on the row, the rest under "···". Also shown: the customer's business name, a call link on the mobile, the bill discount, ✓ Resolved, and the customer's stars (`feedback.view_all_staff`; with `feedback.view` only on one's own jobs).
+- **List, phone:** the card has the same marks plus Paid / Part paid / Refunded; buttons are View · Pay · Status · WhatsApp · More (Edit is under More when all five apply).
+- **Job page:** "Bought from …" under a stocked part, from the purchase behind its stock batch. Staff with `repair.view_part_cost` only, never on the tracking page, and only once the stock has left (at Deliver).
+- **Job page, batch and call:** a row of buttons at the top opens the other items of the same batch; the customer's numbers are call links.
+- **Job card papers:** `?format=` a4 (with the customer slip) · compact (one A4 page) · a5 (one A5 page) · 80. Settings › Repair › Job card picks the usual one (`cardFormat`). The one-page sizes shrink to fit, not below 60 %.

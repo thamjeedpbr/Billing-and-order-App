@@ -262,7 +262,8 @@ export type BillLine = { lineId: number; lineNo: number; variationId: number; pr
   /** price before the line discount (inc tax) and the discount as entered */
   priceBefore: string; discountType: "fixed" | "percentage" | null; discountValue: string;
   /** part warranty: days, and its last day once the job is delivered */
-  warrantyDays: number | null; warrantyUntil: string | null };
+  warrantyDays: number | null; warrantyUntil: string | null;
+  /** staff only: who a stocked part was bought from, once it has left the shelf */ supplier: string | null };
 /** A bill line as sale input, plus the outside-part cost the bill itself can't hold (repair_line_costs). */
 type JobLine = LineIn & { outsideCost?: number | null; warrantyDays?: number | null };
 
@@ -285,6 +286,16 @@ function asInput(r: Awaited<ReturnType<typeof billRows>>[number]): LineIn {
     variationId: l.variationId, quantity: Number(l.quantity), unitPrice, priceMode: "inclusive", discountType: (l.lineDiscountType as "fixed" | "percentage" | null) ?? null, discountValue,
     taxCategoryId: l.taxCategoryId, layerId: null, serials: l.serialNumbers?.length ? l.serialNumbers : undefined, description: l.description, name: null, note: l.note, isKitchenItem: false, kitchenNote: null,
   };
+}
+
+/** Who the stock a part line drew from was bought from (the purchase behind its stock batches); known once the stock has left. */
+async function partSuppliers(tx: Tx, businessId: number, documentId: number) {
+  const rows = await tx.execute<{ line: number; names: string }>(sql`
+    select a.document_line_id::int as line, string_agg(distinct c.display_name, ', ') as names
+      from stock_layer_allocations a join document_lines dl on dl.id = a.document_line_id join stock_layers l on l.id = a.layer_id
+      join documents pd on pd.id = l.source_document_id and pd.type = 'purchase' and pd.business_id = ${businessId} join contacts c on c.id = pd.contact_id
+     where dl.document_id = ${documentId} group by 1`);
+  return new Map(rows.map((r) => [Number(r.line), r.names]));
 }
 
 async function lineCosts(tx: Tx, documentId: number) {
@@ -1445,7 +1456,9 @@ export type RepairListRow = { id: number; jobNo: string; batchNo: string | null;
   isWarranty: boolean; isInternal: boolean; customer: string; mobile: string; technician: string | null; total: string; due: string; overdue: boolean;
   /** money received (on the final bill, else the advance taken) and what was given back */
   paid: string; refunded: string; isResolved: boolean | null; warrantyUntil: string | null; warrantyKind: string | null; billFinal: boolean;
-  /** the job's bill and customer, for "Take payment" on the row */ saleId: number | null; billNo: string | null; contactId: number };
+  /** the job's bill and customer, for "Take payment" on the row */ saleId: number | null; billNo: string | null; contactId: number;
+  /** the customer's shop or company, when it is not the name already shown */ business: string | null; /** discount on the job's bill */ discount: string;
+  /** the customer's stars for this job (1–5); everyone's with feedback.view_all_staff, else one's own jobs' with feedback.view */ rating: number | null };
 /** paid / part paid / due / refunded — how a job's money stands (list row, job page badge). */
 export function payState(r: { total: string | number; due: string | number; paid: string | number; refunded: string | number }): { key: "refunded" | "part_refunded" | "paid" | "part_paid" | "due" | "none"; label: string } {
   const total = Number(r.total), due = Number(r.due), paid = Number(r.paid), back = Number(r.refunded);
@@ -1526,7 +1539,9 @@ export async function listJobs(session: Session, q: { tab?: string; q?: string; 
            (j.status in ${OPEN_SQL} and j.status <> 'ready' and j.promised_at < now()) as overdue,
            ${PAID_SQL}::text as paid,
            ${REFUNDED}::text as refunded, j.is_resolved as "isResolved", j.warranty_until::text as "warrantyUntil", j.warranty_kind as "warrantyKind", coalesce(d.status = 'final', false) as "billFinal",
-           d.id::int as "saleId", d.doc_no as "billNo", j.contact_id::int as "contactId"
+           d.id::int as "saleId", d.doc_no as "billNo", j.contact_id::int as "contactId",
+           nullif(nullif(trim(c.business_name), ''), c.display_name) as business, coalesce(d.discount_amount, 0)::text as discount,
+           ${can(session, "feedback.view_all_staff") || can(session, "feedback.view") ? sql`(select f.rating::int from feedback f where f.business_id = j.business_id and f.source = 'repair' and f.source_id = j.id and f.submitted_at is not null${can(session, "feedback.view_all_staff") ? sql`` : sql` and f.staff_user_id = ${session.user.id}`})` : sql`null::int`} as rating
       from repair_jobs j join contacts c on c.id = j.contact_id
       left join users u on u.id = j.technician_id
       left join documents d on d.id = j.sale_document_id
@@ -1569,6 +1584,7 @@ export async function getJob(session: Session, id: number) {
   const svc = doc ? (await db.select({ id: s.variations.id }).from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId)).where(and(eq(s.products.businessId, bid), eq(s.products.sku, `SVC-REPAIR-${bid}`))).limit(1))[0] : undefined;
   const costs = doc ? await lineCosts(db, doc.id) : new Map<number, string>();
   const wars = doc ? await lineWarranties(db, doc.id) : new Map<number, { days: number; until: string | null }>();
+  const suppliers = doc && showCost ? await partSuppliers(db, bid, doc.id) : new Map<number, string>();
   const lines: BillLine[] = doc ? (await billRows(db, doc.id)).map((r) => {
     const oc = costs.get(r.l.id); const inp = asInput(r);
     const kind: BillLine["kind"] = oc != null ? "outside" : (r.manageStock || r.stockFrom != null) && r.l.variationId !== svc?.id ? "part" : "labour";
@@ -1578,7 +1594,7 @@ export async function getJob(session: Session, id: number) {
       // cost only with repair.view_part_cost — a stock part's purchase price, or what an outside part cost
       unitCost: !showCost ? null : kind === "outside" ? oc! : kind === "part" ? r.cost : null,
       priceBefore: new Decimal(inp.unitPrice).toFixed(4), discountType: inp.discountType ?? null, discountValue: new Decimal(inp.discountValue || 0).toFixed(4),
-      warrantyDays: wars.get(r.l.id)?.days ?? null, warrantyUntil: wars.get(r.l.id)?.until ?? null,
+      warrantyDays: wars.get(r.l.id)?.days ?? null, warrantyUntil: wars.get(r.l.id)?.until ?? null, supplier: suppliers.get(r.l.id) ?? null,
     };
   }) : [];
   const adv = await jobAdvance(db, bid, job.id);

@@ -13,8 +13,12 @@ export function canSee(session: Session, r: ReportDef) {
   if (r.module && !session.business?.enabledModules?.[r.module]) return false;
   if (r.taxSystems && !r.taxSystems.includes(taxSystemOf(session.business))) return false;
   if (r.countries && !r.countries.includes(taxWords(session.business).country)) return false;
+  if (r.viewsFor && !r.viewsFor(session).length) return false;
   return r.perm.split("|").some((k) => can(session, k));
 }
+
+/** The report as this user gets it: only their tabs. */
+export const reportFor = (session: Session, r: ReportDef): ReportDef => (r.viewsFor ? { ...r, views: r.viewsFor(session) } : r);
 
 /** Does the report (and the chosen tab) take a date range? */
 export function isDated(r: ReportDef, view: string) {
@@ -28,7 +32,7 @@ export function readFilters(session: Session, r: ReportDef, sp: SPRec, params: P
   const loc = num(sp, "locationId");
   const allLoc = can(session, "location.access_all") || can(session, "report.view_all_locations");
   const p: Record<string, string> = {};
-  const views = r.views ?? [];
+  const views = reportFor(session, r).views ?? [];
   const view = views.find((v) => v.value === str(sp, "view"))?.value ?? views[0]?.value ?? "";
   const range = !isDated(r, view) ? { from: "", to: "", range: "all" as const } : resolveRange(sp, tz, b.fyStartMonth ?? 4, r.defaultRange ?? "month");
   const q = views.find((v) => v.value === view)?.search ? str(sp, "q").trim().slice(0, 100) : "";

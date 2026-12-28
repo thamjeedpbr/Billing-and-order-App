@@ -13,7 +13,7 @@ const def = (module: string, actions: Array<string | [string, { dangerous?: bool
 
 export const PERMISSIONS: PermissionDef[] = [
   ...def("dashboard", ["view", "widget.kpis", "widget.revenue", "widget.credit", "widget.dues", "widget.stock", "widget.recent", "widget.top", "widget.system"]),
-  ...def("location", ["access_all", "switch"]),
+  ...def("location", [["access_all", { label: "See and work in every branch (main branch user)" }], "switch", ["overview", { label: "Branch reports: each module's figures by branch, for the branches this person is given" }]]),
   ...def("contact", [
     "customer.view_all", "customer.view_own", "customer.create", "customer.update", ["customer.delete", { dangerous: true }], "customer.deactivate",
     "supplier.view_all", "supplier.view_own", "supplier.create", "supplier.update", ["supplier.delete", { dangerous: true }],
@@ -151,6 +151,8 @@ export const PERMISSION_GRANTS_ON_ADD: Record<string, { from: string; exceptRole
   "hrm.self": { from: "*", exceptRoles: [] },
   // 2026-12-07: whoever could open Settings › ZATCA can read its status through the API / an AI assistant
   "zatca.view": { from: "settings.business", exceptRoles: [] },
+  // 2026-12-28: whoever already sees every branch gets the All branches screen
+  "location.overview": { from: "location.access_all", exceptRoles: [] },
 };
 
 /** Module gate: a permission is effective only when its module is enabled for the business. Core modules are always on. */

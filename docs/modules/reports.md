@@ -6,6 +6,7 @@ Reference: `ReportController` (routes `/reports/*`).
 
 | Group | Report | Ref route | Columns / notes |
 |---|---|---|---|
+| **Branch reports** | Branch reports, a tab per module | new | each branch side by side, for the branches a user is given; branches.md |
 | **Sales** | Sales report (invoice-wise) | `sale-report` | date, invoice, customer, location, status, total, paid, due, payment methods, agent; filters customer group, agent, payment status |
 | | Sales by item (item-wise sell) | `product-sell-report` | product, variation, customer, invoice, qty, unit price, discount, tax, subtotal; grouped variant by product/category/brand (`product-sell-grouped-report`, `product-sell-grouped-by`) |
 | | Item sell with purchase (profit per line) | `product-sell-report-with-purchase`, `items-report` | sale line ↔ FIFO layer: purchase ref, cost, sale price, profit |

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSession, can } from "@/lib/auth/session";
 import { getReport } from "@/lib/reports/registry";
-import { canSee, readFilters, runReport } from "@/lib/reports/run";
+import { canSee, readFilters, reportFor, runReport } from "@/lib/reports/run";
 import { toCsv, sumRows } from "@/lib/reports/format";
 import { EXPORT_MAX } from "@/lib/reports/sql";
 import type { SPRec } from "@/lib/list-params";
@@ -19,7 +19,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ slug: string }>
   const f = { ...readFilters(session, report, sp, paramDefs), rowCap: EXPORT_MAX };
   const res = await runReport(session, report, f);
   const totals = res.totals === null ? null : res.totals ?? sumRows(res.columns, res.rows);
-  const view = report.views && f.view !== report.views[0]?.value ? `-${f.view}` : "";
+  const view = report.views && f.view !== reportFor(session, report).views?.[0]?.value ? `-${f.view}` : "";
   const name = `${slug}${view}${f.from ? `-${f.from}` : ""}${f.to && f.to !== f.from ? `-to-${f.to}` : ""}.csv`;
   return new NextResponse(toCsv(res.columns, res.rows, totals, session.business?.timeZone), {
     headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${name}"`, "cache-control": "no-store" },
