@@ -14,7 +14,7 @@ export const HOME_SCREEN_LABELS: Record<HomeScreen, { label: string; hint: strin
 };
 
 /** The start screen of the roles every business starts with (lib/auth/permissions.ts DEFAULT_ROLES); the rest: Automatic. */
-export const DEFAULT_ROLE_HOME: Record<string, HomeScreen> = { Cashier: "pos", Cutter: "kds", Technician: "repairs" };
+export const DEFAULT_ROLE_HOME: Record<string, HomeScreen> = { Cashier: "pos", Cutter: "kds", Technician: "repairs", "Repair manager": "repairs" };
 
 /** Which start screens a form offers: a module's own screens only while it is on (`coreOrOn`), and always the one already chosen. */
 export function homeScreensFor(coreOrOn: (module: string) => boolean, chosen?: string | null): HomeScreen[] {

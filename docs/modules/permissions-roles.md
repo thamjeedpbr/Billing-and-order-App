@@ -97,6 +97,9 @@ Every default role also gets **`ai.connect`** (docs/26): anyone may connect an A
 | **Accountant** | payment.view_all, account.*, expense.*, report.* (all finance/tax), contact.view_ledger, share_statement, export |
 | **Viewer / Auditor** | view_* everything, report.* , no create/update/delete |
 | **Technician** (seeded when `repair` is on) | repair.view_assigned_only, repair.change_status, repair.add_parts, repair.remove_parts, repair.view_lock, repair.board, repair.print, repair.report.own, product.view — lands on the technician board |
+| **Repair manager** (2026-12-28) | repair.* except delete and view_assigned_only, feedback.* except settings, video_evidence.* except delete, customers (view, add, edit), product.view, brands and models, stock.view, take and refund repair payments. No sales list, purchases, accounts, users or roles. Only their own branches. Lands on the Repair jobs list |
+
+New businesses get these roles when they are made. An older business adds a missing one with Settings › Roles › New role › **Start from** (`READY_ROLES`, `?from=`): the role comes filled in, to look over and save.
 
 Shop-type modules (doc 25) add their catalogues under their own prefixes so the module gate covers them: **`repair.*`** (modules/repair.md §Permissions), **`used_devices.*`** (modules/used-devices.md), **`rental.*`** (modules/rental.md), plus `dashboard.widget.repair`, `dashboard.widget.rental`. Manager gets all of them except the dangerous delete/cancel keys and the `view_assigned_only` restriction; Cashier's grants are listed in each module doc.
 
