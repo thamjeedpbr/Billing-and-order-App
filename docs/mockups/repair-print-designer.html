@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Repair print designer mock-up</title>
+<style>
+  :root { --brand:#1B3A8F; --accent:#2F5FD6; --soft:#E8F0FD; --stop:#B3261E; --ink:#121C2E; --ink-2:#5B6882; --line:#D5DEEA; --line-soft:#E6ECF5; --zebra:#F4F7FC; --app:#EEF2FA; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--app); color:var(--ink); font:14px/1.4 "IBM Plex Sans",system-ui,sans-serif; font-variant-numeric:tabular-nums; }
+  button,input,select { font:inherit; color:inherit; } button { cursor:pointer; }
+  :is(button,input,select):focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  .demo { display:flex; flex-wrap:wrap; gap:8px 10px; align-items:center; padding:9px 16px; background:#fff; border-bottom:1px solid var(--line); } .demo b { margin-right:auto; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:9px; background:#fff; padding:3px; max-width:100%; overflow-x:auto; }
+  .seg button { min-height:30px; padding:0 11px; border:0; border-radius:6px; background:none; font-size:13px; font-weight:500; color:var(--ink-2); white-space:nowrap; } .seg button[aria-pressed=true] { background:var(--brand); color:#fff; }
+  .page { padding:12px 16px 20px; max-width:1360px; margin:0 auto; display:flex; flex-direction:column; gap:10px; }
+  .head { display:flex; align-items:center; gap:10px; flex-wrap:wrap; } h1 { margin:0; font-size:19px; } h2 { margin:0; font-size:14px; } .sub { color:var(--ink-2); font-size:13px; } .grow { flex:1; }
+  .btn { min-height:34px; border:1px solid var(--line); background:#fff; border-radius:8px; padding:0 12px; font-weight:600; font-size:13px; white-space:nowrap; } .btn.p { background:var(--brand); border-color:var(--brand); color:#fff; } .btn.r { color:var(--stop); } .btn:disabled { opacity:.45; cursor:default; }
+  .grid { display:grid; grid-template-columns:200px minmax(0,1fr) 270px; gap:10px; align-items:start; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:11px; display:flex; flex-direction:column; gap:9px; }
+  .stack { min-width:0; display:flex; flex-direction:column; gap:10px; }
+  .pal { display:flex; flex-direction:column; gap:3px; } .pal h3 { margin:7px 0 2px; font-size:12px; font-weight:600; color:var(--ink-2); } .pal h3:first-child { margin-top:0; }
+  .pal button { text-align:left; border:1px solid var(--line-soft); background:#fff; border-radius:6px; padding:4px 8px; font-size:13px; } .pal button:hover { background:var(--soft); border-color:var(--accent); } .pal button.used { color:var(--ink-2); background:var(--zebra); }
+  label.f { display:flex; flex-direction:column; gap:3px; font-size:12px; font-weight:500; color:var(--ink-2); min-width:0; }
+  label.f :is(input,select) { width:100%; height:32px; border:1px solid var(--line); border-radius:7px; background:#fff; padding:0 7px; font-size:13.5px; font-weight:400; color:var(--ink); }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:7px; }
+  .chk { display:flex; gap:7px; align-items:center; font-size:13px; } .chk input { width:16px; height:16px; accent-color:var(--brand); }
+  .stage { background:#dbe2ed; border:1px solid var(--line); border-radius:10px; padding:20px; overflow:auto; max-height:calc(100vh - 170px); min-height:360px; }
+  .sheet { position:relative; background:#fff; margin:0 auto; box-shadow:0 3px 14px rgba(20,35,70,.2); font-family:Arial,sans-serif; color:#000; overflow:hidden; touch-action:none; }
+  .sheet.gridon { background-image:linear-gradient(#e8edf6 1px,transparent 1px),linear-gradient(90deg,#e8edf6 1px,transparent 1px); background-size:var(--g) var(--g); }
+  .bg { position:absolute; inset:0; pointer-events:none; } .bg img,.bg svg { width:100%; height:100%; display:block; object-fit:fill; }
+  .el { position:absolute; line-height:1.15; overflow:hidden; } .edit .el { outline:1px dashed #9fb4de; cursor:move; background:rgba(232,240,253,.45); } .edit .el.on { outline:2px solid var(--accent); background:rgba(207,223,252,.6); overflow:visible; }
+  .el .in { width:100%; height:100%; overflow:hidden; } .el svg { width:100%; height:100%; display:block; pointer-events:none; }
+  .rs { position:absolute; right:-6px; bottom:-6px; width:13px; height:13px; background:#fff; border:2px solid var(--accent); border-radius:3px; cursor:nwse-resize; }
+  .warn { background:#FDECEA; color:var(--stop); border-radius:7px; padding:6px 9px; font-size:12.5px; } .ok { background:var(--soft); color:var(--brand); border-radius:7px; padding:6px 9px; font-size:12.5px; }
+  .toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:var(--ink); color:#fff; border-radius:8px; padding:9px 14px; font-size:13px; max-width:90vw; }
+  .list { width:100%; border-collapse:collapse; } .list th { text-align:left; font-size:12.5px; font-weight:500; color:var(--ink-2); padding:6px 8px; border-bottom:1px solid var(--line); } .list td { padding:8px; border-bottom:1px solid var(--line-soft); } .list small { color:var(--ink-2); }
+  .tw { overflow-x:auto; }
+  @media (max-width:1000px) { .grid { grid-template-columns:minmax(0,1fr); } .pal { flex-direction:row; flex-wrap:wrap; } .pal h3 { width:100%; } .stage { max-height:none; min-height:0; padding:12px; } }
+</style>
+</head>
+<body>
+<div class="demo"><b>Mock-up: job card and sticker designer (sample data, nothing is saved)</b><div class="seg" id="tabs"></div></div>
+<div id="app" class="page"></div>
+<div id="toast" class="toast" hidden role="status"></div>
+<script>
+const F = { // field: [name, sample value]
+  jobNo:["Job number","JOB-26-0041"], customer:["Customer name","Fathima K"], mobile:["Mobile","+91 98470 00002"], mobileEnd:["Mobile, last 4 digits","..0002"], address:["Customer address","12 Beach Road, Kozhikode"],
+  item:["Brand and model","Samsung Galaxy A54"], colour:["Colour","Black"], imei:["IMEI / serial number","356789104512345"], problem:["Problem","Battery drains fast, back glass cracked"], handed:["Handed in with","SIM tray, case"], condition:["Condition","Screen scratched: yes, Powers on: yes"],
+  received:["Received date","28 Dec 2026"], promised:["Promised date","30 Dec 2026"], tech:["Technician","Anil"], estimate:["Estimate","₹2,400.00"], advance:["Advance paid","₹500.00"], balance:["Balance","₹1,900.00"], shop:["Shop name","City Mobile Care"], shopPhone:["Shop phone","+91 495 000 0000"], terms:["Job card terms","Please bring this job card when you collect the item."],
+};
+const GROUPS = [["Job",["jobNo","received","promised","tech"]],["Customer",["customer","mobile","mobileEnd","address"]],["Item",["item","colour","imei","problem","handed","condition"]],["Money",["estimate","advance","balance"]],["Shop",["shop","shopPhone","terms"]]];
+const EXTRA = [["bar","Barcode of job no."],["qr","QR of job no."],["track","QR to track the job"],["text","Your own words"],["sign","Customer signature"],["line","Line"],["box","Box"]];
+const SIZES = { sticker:[[38,25],[50,25],[50,30],[58,40],[75,50],[100,50]], card:[[210,297,"A4"],[148,210,"A5"],[210,148,"A5 sideways"],[105,148,"A6"],[80,200,"80 mm roll"]] };
+let uid = 1;
+const e = (k,f,x,y,w,h,o={}) => ({ id:uid++, k, f, x, y, w, h, pt:9, b:false, al:"left", pre:"", fit:"shrink", ...o });
+const START = () => ({
+  sticker:{ name:"Repair sticker 50 × 30", w:50, h:30, across:1, gap:2, scan:null, nx:0, ny:0, els:[
+    e("field","jobNo",2,1.5,27,5,{pt:12,b:true}), e("field","received",30,2,18,3.5,{pt:7,al:"right"}), e("bar",null,2,7,46,8.5),
+    e("field","customer",2,16.5,46,4,{pt:9}), e("field","item",2,20.5,46,4,{pt:9,b:true}), e("field","problem",2,25,46,3.5,{pt:7}) ]},
+  card:{ name:"My printed job card (A5)", w:148, h:210, across:1, gap:0, scan:"sample", nx:0, ny:0, els:[
+    e("field","jobNo",113,34,28,6,{pt:12,b:true}), e("field","received",113,43.5,28,5), e("field","customer",34,34,56,5.5,{pt:11}), e("field","mobile",34,43.5,56,5), e("field","item",34,59,107,5.5,{pt:11,b:true}),
+    e("field","imei",34,68.5,107,5), e("field","problem",10,85,128,22,{pt:10,fit:"wrap"}), e("field","handed",10,117,128,10,{fit:"wrap"}), e("field","estimate",34,135,35,5,{al:"right"}), e("field","advance",106,135,35,5,{al:"right"}),
+    e("field","promised",34,144.5,35,5), e("bar",null,86,9,54,12), e("sign",null,92,176,46,15) ]},
+});
+let D = START(), tab = "sticker", mode = "edit", sel = null, zoom = 1, snap = 0.5, undo = [];
+let P = { card:true, sticker:true, copies:1 };
+const $ = (i) => document.getElementById(i), esc = (x) => String(x).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;");
+const d = () => D[tab], cur = () => d().els.find((x) => x.id === sel), r1 = (n) => Math.round(n * 10) / 10;
+const save = () => { undo.push(JSON.stringify(D)); if (undo.length > 50) undo.shift(); };
+let tt; const toast = (m) => { $("toast").textContent = m; $("toast").hidden = false; clearTimeout(tt); tt = setTimeout(() => $("toast").hidden = true, 3500); };
+const scale = () => (tab === "sticker" ? Math.min(10, 520 / d().w) : Math.min(4.2, 600 / d().w)) * zoom;
+
+// sample pictures: they look like a barcode / QR code but are not real ones
+const bars = () => { let x = 0, s = ""; for (let i = 0; i < 52; i++) { const w = 1 + (i * 7 + 3) % 3, g = 1 + (i * 5 + 1) % 2; s += `<rect x="${x}" width="${w}" height="10"/>`; x += w + g; } return `<svg viewBox="0 0 ${x - 1} 10" preserveAspectRatio="none" aria-hidden="true">${s}</svg>`; };
+const qr = () => { let s = ""; const eye = (a, b) => `<path fill-rule="evenodd" d="M${a} ${b}h7v7h-7zM${a+1} ${b+1}v5h5v-5zM${a+2} ${b+2}h3v3h-3z"/>`; for (let y = 0; y < 21; y++) for (let x = 0; x < 21; x++) { if ((x < 8 && y < 8) || (x > 12 && y < 8) || (x < 8 && y > 12)) continue; if ((x * 7 + y * 11 + x * y) % 5 < 2) s += `<rect x="${x}" y="${y}" width="1" height="1"/>`; } return `<svg viewBox="0 0 21 21" aria-hidden="true">${eye(0,0)}${eye(14,0)}${eye(0,14)}${s}</svg>`; };
+// a made-up shop form, standing in for the scan of the customer's own printed paper
+const FORM = () => { const t = (x, y, s, z = 3.1, o = "") => `<text x="${x}" y="${y}" font-size="${z}" ${o}>${s}</text>`, ln = (x1, y1, x2, y2) => `<path d="M${x1} ${y1}L${x2} ${y2}" stroke="#a33" stroke-width=".25"/>`, bx = (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="none" stroke="#a33" stroke-width=".35"/>`;
+  return `<svg viewBox="0 0 148 210" preserveAspectRatio="none" font-family="Arial" fill="#a33" aria-label="Sample printed form">${t(8,15,"CITY MOBILE CARE",7,'font-weight="700"')}${t(8,21,"Beach Road, Kozhikode")}${bx(7,30,134,22)}${ln(7,41,141,41)}${ln(92,30,92,52)}${t(9,38,"Customer")}${t(9,47.5,"Mobile")}${t(94,38,"Job no.")}${t(94,47.5,"Date")}${bx(7,56,134,20)}${ln(7,66,141,66)}${t(9,62.5,"Model")}${t(9,72,"IMEI")}${bx(7,79,134,30)}${t(9,83.5,"Complaint")}${bx(7,111,134,17)}${t(9,115.5,"Received with")}${bx(7,131,134,21)}${ln(7,142,141,142)}${ln(74,131,74,152)}${t(9,138.5,"Estimate")}${t(76,138.5,"Advance")}${t(9,148.5,"Delivery")}${t(8,160,"1. Items not collected in 30 days are not our responsibility.",2.8)}${t(8,165,"2. We are not responsible for loss of data.",2.8)}${ln(92,192,138,192)}${t(96,197,"Customer signature")}</svg>`; };
+
+function inner(x) {
+  if (x.k === "bar") return bars(); if (x.k === "qr" || x.k === "track") return qr();
+  if (x.k === "line") return `<div style="border-top:1.5px solid #000"></div>`; if (x.k === "box") return `<div style="border:1.5px solid #000;height:100%"></div>`;
+  if (x.k === "sign") return `<svg viewBox="0 0 100 30" preserveAspectRatio="none"><path d="M5 22C15 2 22 4 20 20S35 8 40 14s6 10 14-2 8 12 18 4 12-6 22-4" fill="none" stroke="#123" stroke-width="1.4"/></svg>`;
+  return esc(x.pre || "") + esc(x.k === "text" ? x.f : F[x.f][1]);
+}
+function elHtml(x, s) {
+  const edit = mode === "edit", o = edit ? 0 : 1, words = x.k === "field" || x.k === "text";
+  return `<div class="el ${x.id === sel && edit ? "on" : ""}" data-id="${x.id}" ${edit ? `tabindex="0" role="button" aria-label="${esc(nameOf(x))}"` : ""} style="left:${(x.x + o * d().nx) * s}px;top:${(x.y + o * d().ny) * s}px;width:${x.w * s}px;height:${x.h * s}px;font-size:${x.pt * .3528 * s}px;font-weight:${x.b ? 700 : 400};text-align:${x.al}"><div class="in" ${words ? `data-words data-fit="${x.fit}" style="white-space:${x.fit === "wrap" ? "normal" : "nowrap"}"` : ""}>${inner(x)}</div>${x.id === sel && edit ? `<div class="rs" data-rs></div>` : ""}</div>`;
+}
+const nameOf = (x) => x.k === "field" ? F[x.f][0] : EXTRA.find(([k]) => k === x.k)[1];
+function checks() {
+  const w = [];
+  for (const x of d().els) {
+    if (x.x < 0 || x.y < 0 || x.x + x.w > d().w + .05 || x.y + x.h > d().h + .05) w.push(`${nameOf(x)} goes past the edge of the paper`);
+    if (x.k === "bar" && x.w < 39) w.push("The barcode is too narrow to scan well. Make it at least 39 mm wide, or use a QR code.");
+    if ((x.k === "qr" || x.k === "track") && Math.min(x.w, x.h) < (x.k === "track" ? 14 : 8)) w.push(`${nameOf(x)} is too small to scan`);
+  }
+  return [...new Set(w)];
+}
+function sheet() {
+  const s = scale(), g = d();
+  const bg = tab === "card" && g.scan && mode !== "data" ? `<div class="bg" style="opacity:${mode === "edit" ? .75 : 1}">${g.scan === "sample" ? FORM() : `<img src="${g.scan}" alt="Your form">`}</div>` : "";
+  return `<div class="sheet ${mode === "edit" ? "edit" : ""} ${mode === "edit" && !bg ? "gridon" : ""}" id="sheet" style="width:${g.w * s}px;height:${g.h * s}px;--g:${5 * s}px">${bg}${g.els.map((x) => elHtml(x, s)).join("")}</div>`;
+}
+function fitWords() { // "make it smaller" for words that don't fit
+  document.querySelectorAll("[data-words]").forEach((n) => { if (n.dataset.fit !== "shrink") return; let z = parseFloat(getComputedStyle(n).fontSize), i = 0; const min = z * .6; while (n.scrollWidth > n.clientWidth + 1 && z > min && i++ < 40) { z -= .4; n.style.fontSize = z + "px"; } });
+}
+const num = (l, k, v, step = .5) => `<label class="f">${l}<input type="number" step="${step}" data-n="${k}" value="${r1(v)}"></label>`;
+function props() {
+  const x = cur(); if (!x) return `<div class="card"><h2>Selected field</h2><div class="sub">Click a field on the paper to change it, or add one from the list.</div></div>`;
+  const words = x.k === "field" || x.k === "text";
+  return `<div class="card"><h2>${esc(nameOf(x))}</h2>
+    ${x.k === "text" ? `<label class="f">Words<input data-t="f" value="${esc(x.f)}"></label>` : ""}
+    <div class="two">${num("From left (mm)", "x", x.x)}${num("From top (mm)", "y", x.y)}${num("Width (mm)", "w", x.w)}${num("Height (mm)", "h", x.h)}</div>
+    ${words ? `<div class="two">${num("Letter size (pt)", "pt", x.pt, 1)}<label class="f">Side<select data-t="al">${["left","center","right"].map((a) => `<option value="${a}" ${x.al === a ? "selected" : ""}>${a[0].toUpperCase() + a.slice(1)}</option>`).join("")}</select></label></div>
+    ${x.k === "field" ? `<label class="f">Words before it<input data-t="pre" value="${esc(x.pre)}" placeholder="Example: Job no: "></label>` : ""}
+    <label class="f">When it is too long<select data-t="fit"><option value="shrink" ${x.fit === "shrink" ? "selected" : ""}>Make the letters smaller</option><option value="wrap" ${x.fit === "wrap" ? "selected" : ""}>Go to the next line</option><option value="cut" ${x.fit === "cut" ? "selected" : ""}>Cut it</option></select></label>
+    <label class="chk"><input type="checkbox" data-c="b" ${x.b ? "checked" : ""}>Bold</label>` : ""}
+    <button class="btn r" data-a="del">Remove from the paper</button></div>`;
+}
+function paper() {
+  const g = d(), list = SIZES[tab], i = list.findIndex(([w, h]) => w === g.w && h === g.h);
+  return `<div class="card"><h2>Paper</h2>
+    <label class="f">Size<select id="size">${list.map(([w, h, n], k) => `<option value="${k}" ${k === i ? "selected" : ""}>${n ? n + " · " : ""}${w} × ${h} mm</option>`).join("")}<option value="-1" ${i < 0 ? "selected" : ""}>My own size</option></select></label>
+    <div class="two">${num("Width (mm)", "g.w", g.w, 1)}${num("Height (mm)", "g.h", g.h, 1)}${tab === "sticker" ? num("Stickers across", "g.across", g.across, 1) + num("Gap (mm)", "g.gap", g.gap) : ""}</div></div>
+  ${tab === "card" ? `<div class="card"><h2>Printed form</h2><div class="sub">Add a scan or photo of your printed form and place the fields on it. The scan is only a guide. It never prints.</div>
+    <label class="btn" style="display:inline-flex;align-items:center;justify-content:center">Choose a picture<input type="file" id="scan" accept="image/*" style="position:absolute;opacity:0;width:1px;height:1px"></label>
+    ${g.scan ? `<button class="btn" data-a="noscan">Remove the scan (blank paper)</button>` : `<button class="btn" data-a="samplescan">Use the sample form</button>`}
+    <h2>Move the whole print</h2><div class="sub">If the test print is a little off on the paper, move everything here.</div><div class="two">${num("Right (mm)", "g.nx", g.nx)}${num("Down (mm)", "g.ny", g.ny)}</div></div>` : ""}`;
+}
+function designer() {
+  const w = checks(), used = new Set(d().els.filter((x) => x.k === "field").map((x) => x.f));
+  const modes = tab === "card" && d().scan ? [["edit","Edit"],["paper","On the form"],["data","Only what prints"]] : [["edit","Edit"],["data","What prints"]];
+  return `<div class="head"><div><h1>${esc(d().name)}</h1><div class="sub">Settings › Repair › ${tab === "card" ? "Job card layout" : "Sticker layout"}</div></div><span class="grow"></span>
+    <button class="btn" data-a="undo" ${undo.length ? "" : "disabled"}>Undo</button><button class="btn" data-a="reset">Start again</button><button class="btn" data-a="test">Test print</button><button class="btn p" data-a="save">Save</button></div>
+  <div class="grid"><div class="card pal">${GROUPS.map(([n, fs]) => `<h3>${n}</h3>${fs.map((f) => `<button data-add="${f}" class="${used.has(f) ? "used" : ""}">${F[f][0]}${used.has(f) ? " ✓" : ""}</button>`).join("")}`).join("")}<h3>Other</h3>${EXTRA.map(([k, n]) => `<button data-x="${k}">${n}</button>`).join("")}</div>
+  <div class="stack"><div class="head"><div class="seg">${modes.map(([v, l]) => `<button data-mode="${v}" aria-pressed="${v === mode}">${l}</button>`).join("")}</div><span class="sub">${d().w} × ${d().h} mm</span><span class="grow"></span><button class="btn" data-a="out" aria-label="Zoom out">−</button><span class="sub">${Math.round(zoom * 100)}%</span><button class="btn" data-a="in" aria-label="Zoom in">+</button></div>
+    <div id="chk">${chk(w)}</div><div class="stage">${sheet()}</div><div class="sub">Drag to move. Drag the blue corner to resize. Arrow keys move the selected field by ${snap} mm.</div></div>
+  <div class="stack">${props()}${paper()}</div></div>`;
+}
+const chk = (w) => w.length ? w.map((m) => `<div class="warn" style="margin-bottom:4px">${esc(m)}</div>`).join("") : `<div class="ok">Everything fits on the paper.</div>`;
+function flow() {
+  const what = [P.card && "job card", P.sticker && "sticker"].filter(Boolean).join(" and ");
+  return `<div class="head"><div><h1>New repair job</h1><div class="sub">What to print is chosen where the job is created</div></div></div>
+  <div class="card" style="max-width:640px"><h2>Print after creating</h2><label class="chk"><input type="checkbox" data-p="card" ${P.card ? "checked" : ""}>Job card: ${esc(D.card.name)}</label><label class="chk"><input type="checkbox" data-p="sticker" ${P.sticker ? "checked" : ""}>Sticker: ${esc(D.sticker.name)}</label>
+    <label class="f" style="width:150px">Stickers per item<input type="number" min="1" max="10" id="copies" value="${P.copies}" ${P.sticker ? "" : "disabled"}></label><div class="sub">Your ticks are remembered for the next job. The job page also keeps its Job card and Sticker buttons to print again.</div>
+    <div class="head"><button class="btn">Create</button><button class="btn p" data-a="create" ${what ? "" : "disabled"}>${what ? `Create and print ${what}` : "Create and print"}</button></div></div>
+  <div class="card" style="max-width:900px"><h2>Settings › Repair › Print layouts</h2><div class="tw"><table class="list"><thead><tr><th>Layout</th><th>For</th><th>Paper</th><th>Printed form</th><th></th></tr></thead><tbody>
+    ${["card","sticker"].map((k) => `<tr><td><b>${esc(D[k].name)}</b> <small>In use</small></td><td>${k === "card" ? "Job card" : "Sticker"}</td><td>${D[k].w} × ${D[k].h} mm</td><td>${D[k].scan ? "Yes" : "No"}</td><td><button class="btn" data-go="${k}">Change</button></td></tr>`).join("")}
+    <tr><td>Standard job card</td><td>Job card</td><td>A4, A5, 80 mm</td><td>No</td><td><button class="btn" data-a="copy">Copy and change</button></td></tr></tbody></table></div><div class="sub">You can keep many layouts and choose which one each branch uses.</div></div>`;
+}
+function draw() {
+  $("tabs").innerHTML = [["sticker","Sticker layout"],["card","Job card layout"],["flow","Where it prints"]].map(([v, l]) => `<button data-tab="${v}" aria-pressed="${v === tab}">${l}</button>`).join("");
+  const st = document.querySelector(".stage"), pos = st && [st.scrollLeft, st.scrollTop];
+  $("app").innerHTML = tab === "flow" ? flow() : designer();
+  if (pos && document.querySelector(".stage")) { const n = document.querySelector(".stage"); n.scrollLeft = pos[0]; n.scrollTop = pos[1]; }
+  fitWords();
+}
+const add = (x) => { save(); d().els.push(x); sel = x.id; mode = "edit"; draw(); };
+const act = {
+  undo() { if (undo.length) { D = JSON.parse(undo.pop()); sel = null; draw(); } }, reset() { save(); D[tab] = START()[tab]; sel = null; draw(); toast("Back to the first layout. Undo brings yours back."); },
+  test() { toast(tab === "card" ? "In the app: prints one page with sample data and a mm ruler, to check it against your form." : "In the app: sends one sample sticker to your label printer."); }, save() { toast("In the app: saves the layout. Old versions are kept."); },
+  del() { save(); d().els = d().els.filter((x) => x.id !== sel); sel = null; draw(); }, noscan() { save(); d().scan = null; if (mode === "paper") mode = "edit"; draw(); }, samplescan() { save(); d().scan = "sample"; draw(); },
+  in() { zoom = Math.min(2.5, zoom + .25); draw(); }, out() { zoom = Math.max(.5, zoom - .25); draw(); }, create() { toast("In the app: makes the job, then prints what is ticked."); }, copy() { toast("In the app: makes a copy of the standard layout that you can change."); },
+};
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("button"); if (!b) return; const s = b.dataset;
+  if (s.tab || s.go) { tab = s.tab || s.go; sel = null; zoom = 1; mode = "edit"; draw(); }
+  else if (s.mode) { mode = s.mode; draw(); }
+  else if (s.a) act[s.a]();
+  else if (s.add) { const st = tab === "sticker"; add(e("field", s.add, 2, 2, Math.min(d().w - 4, st ? 30 : 50), st ? 4 : 6, { pt: st ? 8 : 10 })); }
+  else if (s.x) { const w = d().w, size = { bar:[Math.min(w - 4, 46), 9], qr:[12, 12], track:[16, 16], text:[30, 5], sign:[Math.min(40, w - 4), 12], line:[w - 4, 1], box:[Math.min(40, w - 4), 12] }[s.x]; add(e(s.x, s.x === "text" ? "Your words" : null, 2, 2, ...size)); }
+});
+document.addEventListener("change", (ev) => {
+  const t = ev.target, s = t.dataset;
+  if (s.p) { P[s.p] = t.checked; draw(); } else if (t.id === "copies") P.copies = Math.max(1, +t.value || 1);
+  else if (s.n) { const v = parseFloat(t.value); if (!Number.isFinite(v)) return draw(); save(); const k = s.n.replace("g.", ""); const min = k === "nx" || k === "ny" ? -50 : k === "x" || k === "y" || k === "gap" ? 0 : 1; (s.n.startsWith("g.") ? d() : cur())[k] = Math.max(min, v); draw(); }
+  else if (s.t) { save(); cur()[s.t] = t.value; draw(); } else if (s.c) { save(); cur()[s.c] = t.checked; draw(); }
+  else if (t.id === "size" && +t.value >= 0) { save(); [d().w, d().h] = SIZES[tab][+t.value]; draw(); }
+  else if (t.id === "scan" && t.files[0]) { const f = new FileReader(); f.onload = () => { save(); d().scan = f.result; draw(); toast("Your form is behind the fields. Set the paper size to match it."); }; f.readAsDataURL(t.files[0]); }
+});
+let drag = null;
+document.addEventListener("pointerdown", (ev) => {
+  if (tab === "flow" || mode !== "edit") return; const n = ev.target.closest(".el"), inSheet = ev.target.closest(".stage"); if (!inSheet) return;
+  if (!n) { if (sel) { sel = null; draw(); } return; }
+  ev.preventDefault(); const rs = !!ev.target.dataset && "rs" in ev.target.dataset; if (sel !== +n.dataset.id) { sel = +n.dataset.id; draw(); }
+  const x = cur(); drag = { x0: ev.clientX, y0: ev.clientY, o: { ...x }, rs, before: JSON.stringify(D), moved: false };
+});
+const sn = (v) => Math.round(v / snap) * snap;
+document.addEventListener("pointermove", (ev) => {
+  if (!drag) return; const x = cur(), s = scale(), dx = (ev.clientX - drag.x0) / s, dy = (ev.clientY - drag.y0) / s; if (!drag.moved && Math.hypot(ev.clientX - drag.x0, ev.clientY - drag.y0) < 3) return; drag.moved = true;
+  if (drag.rs) { x.w = Math.max(2, Math.min(d().w - x.x, sn(drag.o.w + dx))); x.h = Math.max(1, Math.min(d().h - x.y, sn(drag.o.h + dy))); }
+  else { x.x = Math.max(0, Math.min(d().w - x.w, sn(drag.o.x + dx))); x.y = Math.max(0, Math.min(d().h - x.h, sn(drag.o.y + dy))); }
+  const n = document.querySelector(`.el[data-id="${sel}"]`); Object.assign(n.style, { left: x.x * s + "px", top: x.y * s + "px", width: x.w * s + "px", height: x.h * s + "px" }); $("chk").innerHTML = chk(checks());
+});
+const end = () => { if (!drag) return; if (drag.moved) { undo.push(drag.before); draw(); } drag = null; };
+document.addEventListener("pointerup", end); document.addEventListener("pointercancel", end);
+document.addEventListener("keydown", (ev) => {
+  if (tab === "flow" || mode !== "edit" || /INPUT|SELECT/.test(ev.target.tagName)) return;
+  const el = ev.target.closest?.(".el"); if (el && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); sel = +el.dataset.id; draw(); return; }
+  const x = cur(); if (!x) return; const m = { ArrowLeft:[-snap,0], ArrowRight:[snap,0], ArrowUp:[0,-snap], ArrowDown:[0,snap] }[ev.key];
+  if (m) { ev.preventDefault(); save(); x.x = Math.max(0, x.x + m[0]); x.y = Math.max(0, x.y + m[1]); draw(); } else if (ev.key === "Delete" || ev.key === "Backspace") { ev.preventDefault(); act.del(); }
+});
+draw();
+</script>
+</body>
+</html>

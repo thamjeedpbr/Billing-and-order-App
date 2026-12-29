@@ -68,9 +68,11 @@ export function RepairSettingsForm({ initial, sym }: { initial: RepairSettings; 
           </SideSection>
           <SideSection title="Job card">
             <Field label="Paper" hint="The other sizes stay one tap away on the print page"><Select value={v.cardFormat} onChange={(e) => setV({ ...v, cardFormat: e.target.value as RepairSettings["cardFormat"] })}>{CARD_FORMATS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
+            <LinkButton href="/settings/repair/layouts" variant="secondary">Arrange your own job card</LinkButton>
           </SideSection>
           <SideSection title="Item sticker">
             <Field label="Label size (mm)"><Select value={v.stickerSize} onChange={(e) => setV({ ...v, stickerSize: e.target.value })}>{STICKER_SIZES.map((z) => <option key={z} value={z}>{z.replace("x", " × ")}</option>)}</Select></Field>
+            <LinkButton href="/settings/repair/layouts" variant="secondary">Arrange your own sticker</LinkButton>
           </SideSection>
           <SideSection title="Defaults"><Button type="button" variant="ghost" onClick={reset}>Put back the default lists</Button></SideSection>
         </>}

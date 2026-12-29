@@ -36,6 +36,7 @@ type Device = {
 };
 type PastItem = Awaited<ReturnType<typeof customerItemsAction>>[number];
 /** the kind of item taken in last on this browser: a garage opens on Car, a phone shop on Phone */
+const PRINT_AFTER = "repair.print-after";
 const LAST_ITEM = "repair-item-type";
 
 /** Phone photos are 3–12 MB: shrink to 1600 px JPEG before upload (same as the shared Attachments box). */
@@ -156,7 +157,18 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
   const [adv, setAdv] = useState({ amount: "", methodId: String(money[0]?.id ?? ""), accountId: "", ref: "" });
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  // what "Create & print" prints, remembered on this device
   const [printAfter, setPrintAfter] = useState(false);
+  const [prints, setPrints] = useState({ card: true, sticker: false, copies: 1 });
+  useEffect(() => {
+    const t = setTimeout(() => { try {
+      const p = JSON.parse(localStorage.getItem(PRINT_AFTER) ?? "null") as Partial<typeof prints> | null;
+      if (p) setPrints({ card: p.card !== false, sticker: !!p.sticker, copies: Math.min(Math.max(Math.floor(Number(p.copies)) || 1, 1), 20) });
+    } catch { /* private mode */ } }, 0);
+    return () => clearTimeout(t);
+  }, []);
+  const setPrint = (p: Partial<typeof prints>) => { const next = { ...prints, ...p }; setPrints(next); try { localStorage.setItem(PRINT_AFTER, JSON.stringify(next)); } catch { /* private mode */ } };
+  const printWhat = [prints.card && "job card", prints.sticker && "sticker"].filter(Boolean).join(" and ");
   const pad = useRef<PadHandle>(null);
 
   const set = (key: number, patch: Partial<Device>) => setDevices((ds) => ds.map((d) => (d.key === key ? { ...d, ...patch } : d)));
@@ -214,7 +226,8 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
       const sig = await pad.current?.toFile("intake");
       if (sig) for (const jobId of r.data.ids) { const up = await saveSignature("repair_job", jobId, sig); if (!up.ok) failed++; }
       if (failed) toast(`${failed} photo${failed > 1 ? "s" : ""} could not be saved — add them on the job page`, "error");
-      if (printAfter) window.open(`/repairs/${r.data.ids[0]}/card`, "_blank", "noopener");
+      // one window: with both ticked the job card page goes on to the stickers (a browser blocks a second window)
+      if (printAfter && printWhat) window.open(prints.card ? `/repairs/${r.data.ids[0]}/card${prints.sticker ? `?then=sticker&qty=${prints.copies}` : ""}` : `/repairs/${r.data.ids[0]}/sticker?qty=${prints.copies}`, "_blank", "noopener");
       router.push(`/repairs/${r.data.ids[0]}`);
     });
   };
@@ -256,6 +269,11 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
             <Checkbox label="Send updates on WhatsApp" checked={waUpdates} onChange={(e) => setWaUpdates(e.target.checked)} />
             <p className="text-[12px] text-ink-soft">The customer gets automatic status messages (when switched on in Settings › Messaging).</p>
           </SideSection>
+          {canPrint && <SideSection title="Print after creating">
+            <Checkbox label="Job card" checked={prints.card} onChange={(e) => setPrint({ card: e.target.checked })} />
+            <Checkbox label="Sticker" checked={prints.sticker} onChange={(e) => setPrint({ sticker: e.target.checked })} />
+            {prints.sticker && <Field label="Stickers per item"><Select value={prints.copies} onChange={(e) => setPrint({ copies: Number(e.target.value) })}>{Array.from({ length: Math.max(10, prints.copies) }, (_, i) => <option key={i + 1}>{i + 1}</option>)}</Select></Field>}
+          </SideSection>}
           <SideSection title="Customer signature" hint="Optional — printed on the job card">
             <SignaturePad ref={pad} height={120} />
           </SideSection>
@@ -277,7 +295,7 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
             <LinkButton href="/repairs" variant="secondary" hotkey="Esc" data-hotkey="cancel" className="col-span-2">Cancel</LinkButton>
             <Button type="submit" disabled={pending || advWrong || !contactId} hotkey="Ctrl+S" onClick={() => setPrintAfter(false)} className="col-span-3">{pending ? "Saving…" : devices.length > 1 ? `Create ${devices.length} jobs` : "Create job"}</Button>
           </div>
-          {canPrint && <Button type="submit" variant="secondary" disabled={pending || advWrong || !contactId} onClick={() => setPrintAfter(true)}>Create &amp; print job card</Button>}
+          {canPrint && <Button type="submit" variant="secondary" disabled={pending || advWrong || !contactId || !printWhat} onClick={() => setPrintAfter(true)}>Create &amp; print{printWhat ? ` ${printWhat}` : ""}</Button>}
           {!contactId && <p className="text-center text-[12.5px] text-ink-soft max-sm:hidden">Select a customer to continue.</p>}
         </div>}>
         <div className="flex flex-col gap-3">

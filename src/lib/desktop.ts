@@ -116,6 +116,9 @@ export const desktop = (): DesktopBridge | undefined => {
   return undefined;
 };
 
+/** Fired on the window once the app has printed the page (a browser has its own `afterprint`). */
+export const APP_PRINTED = "app:printed";
+
 /**
  * Print this page. In the desktop app a receipt / document goes straight to the printer chosen for it (Printers menu),
  * with the system dialog only when none is chosen; on the Android app it is Android's print screen; in a browser it is
@@ -126,7 +129,11 @@ export async function printPage(kind: "receipt" | "document" = "document", o?: {
   // the page shows one; a silent desktop print right after the page opens would otherwise print an empty box
   await Promise.race([document.fonts?.ready, new Promise((r) => setTimeout(r, 3000))]).catch(() => undefined);
   const d = desktop();
-  if (d) return d.print(kind, o).catch((e: unknown) => ({ ok: false, error: String(e) }));
+  if (d) {
+    const r = await d.print(kind, o).catch((e: unknown) => ({ ok: false, error: String(e) }));
+    if (r.ok) window.dispatchEvent?.(new Event(APP_PRINTED));
+    return r;
+  }
   window.print();
   return { ok: true };
 }

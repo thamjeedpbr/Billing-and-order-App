@@ -29,6 +29,7 @@ export const CLASHES: Record<string, Clash> = {
   recipes_name_uq: { table: "recipes", merge: "t.name = r.name" },
   attribute_sets_name_uq: { table: "attribute_sets", merge: "t.name = r.name" },
   custom_field_defs_uq: { table: "custom_field_defs", merge: "t.entity = r.entity and t.key = r.key" },
+  repair_layout_choices_uq: { table: "repair_layout_choices", merge: "t.kind = r.kind and coalesce(t.location_id, 0) = coalesce(r.location_id, 0)" },
   // docs/27: one listing per category / product — the same listing made on two nodes is one
   ecom_category_listings_uq: { table: "ecom_category_listings", merge: "t.category_id = r.category_id" },
   ecom_product_listings_uq: { table: "ecom_product_listings", merge: "t.product_id = r.product_id" },

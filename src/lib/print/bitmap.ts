@@ -55,7 +55,7 @@ export const fromBase64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charC
  * Which text a glyph is for: the dpi, the text box in dots, bold, alignment and the words. The browser and the server
  * work it out from the same layout (lib/labels.ts), so a glyph lands on exactly the line it was drawn for.
  */
-export function glyphKey(e: { wMm: number; hMm: number; bold: boolean; align?: "left"; text: string }, dpi: number): string {
+export function glyphKey(e: { wMm: number; hMm: number; bold: boolean; align?: "left" | "right"; text: string }, dpi: number): string {
   const d = (mm: number) => Math.round((mm * dpi) / 25.4);
   return `${dpi}|${d(e.wMm)}|${d(e.hMm)}|${e.bold ? 1 : 0}|${e.align ?? "c"}|${e.text}`;
 }
