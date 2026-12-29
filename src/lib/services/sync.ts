@@ -4,6 +4,7 @@ import { getControlDb, getDb } from "@/lib/db/client";
 import { tenantById, withBusiness } from "@/lib/db/tenant";
 import { AppError } from "@/lib/errors";
 import { apply, assetsBought, collect, logPosition, snapshot, SNAP_START, START, wholeTables, type Change, type Cursor, type SnapPos } from "@/lib/sync/engine";
+import { REPAIR_ISSUE_TABLES, REPAIR_LAYOUT_TABLES, REPAIR_PRICE_TABLES } from "@/lib/sync/node";
 import { deviceForSync, recordSyncReport } from "./licensing";
 import * as s from "@/lib/db/schema";
 import { countRecords, countsWanted, type PcCheck, type PcReport } from "@/lib/sync/pc-check";
@@ -48,10 +49,10 @@ async function businessSql(businessId: number) {
   return withBusiness(businessId, async () => (await getDb()).$client, { moving: true }); // its PCs sync to the end of a move
 }
 
-export type PullRequest = { snap?: SnapPos; cursor?: Cursor; refresh?: "businesses" | "assets" | "depreciation" };
+export type PullRequest = { snap?: SnapPos; cursor?: Cursor; refresh?: "businesses" | "assets" | "depreciation" | "repair_prices" | "repair_issues" | "repair_layouts" };
 export async function syncPull(token: string, req: PullRequest) {
   const { device } = await deviceForSync(token);
-  const back = await returningFor(device, !!req.snap);
+  const back = await returningFor(device, !!req.snap && !req.refresh);
   const sql = await businessSql(device.businessId);
   const bid = device.businessId;
   // the business row alone, as it is now: a PC downloaded before a field travelled (country_id) takes it again
@@ -64,6 +65,16 @@ export async function syncPull(token: string, req: PullRequest) {
   if (req.refresh === "assets") return { node: device.nodeCode!, business: bid, changes: await assetsBought(sql, bid, device.nodeCode!), refresh: "assets" };
   // the Fixed assets list and its depreciation: a PC on a version before 0108 had no tables for them
   if (req.refresh === "depreciation") return { node: device.nodeCode!, business: bid, changes: await wholeTables(sql, bid, ["fixed_assets", "depreciation_entries"]), refresh: "depreciation" };
+  // the repair price list, page by page: a PC on a version before 0110 had no tables for it
+  if (req.refresh === "repair_prices") {
+    const meta = await readMeta(sql);
+    const page = await snapshot(sql, bid, req.snap ?? SNAP_START, PAGE, { ...meta, order: meta.order.filter((t) => REPAIR_PRICE_TABLES.includes(t)) });
+    return { node: device.nodeCode!, business: bid, changes: page.changes, snap: page.next, refresh: "repair_prices" };
+  }
+  // the items and default charges of the repair issues: a PC on a version before 0111 dropped them
+  if (req.refresh === "repair_issues") return { node: device.nodeCode!, business: bid, changes: await wholeTables(sql, bid, REPAIR_ISSUE_TABLES), refresh: "repair_issues" };
+  // the job cards and stickers the shop arranged: a PC on a version before 0112 had no tables for them
+  if (req.refresh === "repair_layouts") return { node: device.nodeCode!, business: bid, changes: await wholeTables(sql, bid, REPAIR_LAYOUT_TABLES), refresh: "repair_layouts" };
   if (req.snap) {
     // the log position is taken before the first page: whatever changes during the copy comes in the changes after it
     const start = req.snap.i === 0 && req.snap.after === SNAP_START.after ? await logPosition(sql) : undefined;

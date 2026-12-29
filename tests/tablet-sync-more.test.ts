@@ -143,7 +143,7 @@ run("tablet in cloud sync — bills, two tablets, offline start, blocked, expire
         // on the transaction: the tablet's database is one session, a second query outside it would wait for ever
         const [loc] = await tx.execute<{ id: number }>(sql`select id from locations where deleted_at is null order by id limit 1`);
         const [v] = await tx.execute<{ id: number }>(sql`select id from variations where uid = ${variUid}`);
-        const [pm] = await tx.execute<{ id: number }>(sql`select id from payment_methods order by id limit 1`);
+        const [pm] = await tx.execute<{ id: number }>(sql`select id from payment_methods where kind <> 'credit' order by id limit 1`);
         h.session = { user: { ...user, maxSalesDiscountPercent: null }, business: { ...business, transactionEditDays: 30 },
           permissions: new Set(PERMISSIONS.map((p) => p.key)), denied: new Set<string>(), locationIds: [Number(loc!.id)] } as unknown as Session;
         return await saveSaleTx(tx as never, h.session as Session, saleSchema.parse({ status: "final", subType: "pos", contactId: null, locationId: Number(loc!.id), docDate: null, clientKey: crypto.randomUUID(),

@@ -4,11 +4,12 @@ import { z } from "zod";
 import { getDb } from "@/lib/db/client";
 import { action, sessionAction } from "@/lib/actions";
 import { REPAIR_STATUSES } from "@/lib/db/schema";
-import { requirePermission, type Session } from "@/lib/auth/session";
+import { can, ForbiddenError, requirePermission, requireSession, type Session } from "@/lib/auth/session";
 import { pingRepairJobs } from "@/lib/services/repair-live";
 import { repairSettings, REPAIR_MESSAGE_EVENTS, STICKER_SIZES } from "@/lib/services/repair-settings";
 import * as R from "@/lib/services/repair";
 import * as X from "@/lib/services/repair-extras";
+import { jobCharges, jobChargesSchema } from "@/lib/services/repair-prices";
 import type { Tx } from "@/lib/services/stock";
 
 /** Repair job actions (modules/repair.md): Zod → permission → one transaction in services/repair.ts. */
@@ -168,9 +169,16 @@ export const saveRepairSettingsAction = action({
 });
 
 /** Product search for parts / labour lines (stock at the job's shop). */
-export async function searchPartsAction(q: string, locationId: number) {
+export async function searchPartsAction(q: string, locationId: number, contactId: number | null = null) {
   const session = await requirePermission("repair.add_parts");
-  return R.searchParts(session, String(q ?? ""), Number(locationId));
+  return R.searchParts(session, String(q ?? ""), Number(locationId), Number(contactId) || null);
+}
+
+/** What one customer pays for the charges of one model (New job, Add an item, + Labour): not the whole price list. */
+export async function jobChargesAction(raw: unknown) {
+  const session = await requireSession();
+  if (!["repair.create", "repair.add_parts"].some((k) => can(session, k))) throw new ForbiddenError("repair.create");
+  return jobCharges((await getDb()) as never, session.business!.id, jobChargesSchema.parse(raw));
 }
 
 /** New job: is this IMEI one we sold (product + warranty), and has it been in before? */

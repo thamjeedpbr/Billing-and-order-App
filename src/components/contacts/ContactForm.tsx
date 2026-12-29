@@ -19,7 +19,7 @@ type Addr = { label: string; line1?: string | null; line2?: string | null; build
 export type ContactInitial = Record<string, unknown> & { addresses?: Array<Addr & { isDefaultBilling: boolean; isDefaultShipping: boolean; source?: string }> };
 type Kind = "customer" | "supplier" | "both";
 
-type Props = { id: number | null; initial: ContactInitial | null; defaultKind: "customer" | "supplier"; customerGroups: Opt[]; priceGroups: Opt[]; backTo: string };
+type Props = { id: number | null; initial: ContactInitial | null; defaultKind: "customer" | "supplier"; customerGroups: Opt[]; priceGroups: Opt[]; backTo: string; /** contact.customer.set_price_group */ canSetPriceGroup?: boolean };
 
 /**
  * Add / edit a customer or supplier (docs/mockups/simple-everyday.html, mock-up 5). Name and mobile are all that is
@@ -32,7 +32,7 @@ export function ContactForm(props: Props) {
   return <ContactFormInner key={gen} {...props} onSavedNew={() => setGen((g) => g + 1)} />;
 }
 
-function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroups, backTo, onSavedNew }: Props & { onSavedNew: () => void }) {
+function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroups, backTo, canSetPriceGroup = false, onSavedNew }: Props & { onSavedNew: () => void }) {
   const [state, formAction, pending] = useActionState(contactFormAction.bind(null, id), null);
   const router = useRouter();
   const tw = useTaxWords();
@@ -107,7 +107,7 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
           </>}
         </SideMore>}
         <SideMore title="Credit and old balance" summary={isCustomer ? "Credit limit, time to pay, what they already owe" : "Time to pay, what you already owe them"}
-          defaultOpen={!!(v("creditLimit") || v("payTermNumber") || Number(v("openingBalance")) || v("customerGroupId") || v("priceGroupId"))} forceOpen={bad("creditLimit", "payTermNumber", "payTermUnit", "openingBalance", "openingDate", "customerGroupId", "priceGroupId")}>
+          defaultOpen={!!(v("creditLimit") || v("payTermNumber") || Number(v("openingBalance")) || v("customerGroupId"))} forceOpen={bad("creditLimit", "payTermNumber", "payTermUnit", "openingBalance", "openingDate", "customerGroupId")}>
           <div className="grid grid-cols-3 gap-2">
             <Field label="Old balance" hint="From before you started here"><Input type="number" step="any" name="openingBalance" defaultValue={v("openingBalance") || "0"} /></Field>
             <Field label="Who owes"><Select name="openingBalanceType" value={side} onChange={(e) => setOwedSide(e.target.value)}><option value="receivable">They owe us</option><option value="payable">We owe them</option></Select></Field>
@@ -119,9 +119,8 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
             {isCustomer && <Field label="Credit limit" error={fe.creditLimit}><Input type="number" step="any" name="creditLimit" defaultValue={v("creditLimit")} /></Field>}
           </div>
           {isCustomer && <p className="-mt-1 text-[12.5px] text-ink-soft">The credit limit is the most they can owe at one time.</p>}
-          {isCustomer && (customerGroups.length > 0 || priceGroups.length > 0) && <div className="grid grid-cols-2 gap-2">
+          {isCustomer && customerGroups.length > 0 && <div className="grid grid-cols-2 gap-2">
             <Field label="Customer group"><Select name="customerGroupId" defaultValue={v("customerGroupId")}><option value="">None</option>{customerGroups.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</Select></Field>
-            <Field label="Price group" hint="Used instead of the group's prices"><Select name="priceGroupId" defaultValue={v("priceGroupId")}><option value="">Standard prices</option>{priceGroups.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</Select></Field>
           </div>}
         </SideMore>
         <SideMore title="Other details" summary="Person or business, email, second number, notes"
@@ -161,6 +160,9 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
           <PhoneInput name="mobile" defaultValue={v("mobile")} required onPhoneBlur={(m) => void checkMobile(m)} className="!h-11 text-[16px]" />
           {dup && <p className="mt-1 text-[13px] text-accent-2">This number is already saved for <Link href={`/contacts/${dup.id}`} className="font-semibold underline">{dup.displayName}{dup.code ? ` (${dup.code})` : ""}</Link>. Open that one instead of making a second.</p>}
         </Field>
+        {isCustomer && priceGroups.length > 0 && <Field label="Price group" error={fe.priceGroupId} hint={canSetPriceGroup ? "For products and repair charges. Used instead of the customer group's prices" : "You can't change this. Ask someone with the permission"}>
+          <Select name="priceGroupId" defaultValue={v("priceGroupId")} disabled={!canSetPriceGroup}><option value="">Normal prices</option>{priceGroups.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</Select>
+        </Field>}
         <div>
           <span className="mb-1 block text-[13.5px] font-medium text-ink-soft">They are a</span>
           <div className="grid grid-cols-3 gap-2" role="group" aria-label="Customer or supplier">

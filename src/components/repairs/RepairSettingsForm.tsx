@@ -87,7 +87,7 @@ export function RepairSettingsForm({ initial, sym }: { initial: RepairSettings; 
             <Choice tall on={v.brandModel === "free"} onClick={() => setV({ ...v, brandModel: "free" })}>Type freely<span className="text-[12px] font-normal text-ink-soft">The list and earlier jobs show as suggestions</span></Choice>
             <Choice tall on={v.brandModel === "list"} onClick={() => setV({ ...v, brandModel: "list" })}>Pick from the list only<span className="text-[12px] font-normal text-ink-soft">No spelling differences between jobs</span></Choice>
           </div>
-          <p className="text-[12.5px] text-ink-soft">The list is under <Link href="/products/brands" className="text-accent hover:underline">Products › Brands and models</Link>, one for all branches. Who may add to it: the permission “brands manage”.</p>
+          <p className="text-[12.5px] text-ink-soft">The list is under <Link href="/repairs/prices" className="text-accent hover:underline">Repairs › Repair prices</Link>, one for all branches. Who may add to it: the permission “Add brands and models”.</p>
         </section>
         <p className="mb-2 text-[12.5px] text-ink-soft">The main lists below are for phones and any kind of item without its own list.</p>
         <div className="grid gap-3 md:grid-cols-2">

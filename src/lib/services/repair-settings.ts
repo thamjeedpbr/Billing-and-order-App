@@ -52,7 +52,9 @@ export type RepairSettings = {
   typeChips: Record<string, { problems?: string[]; accessories?: string[] }>;
   /** what the shop repairs: phones, cars, appliances… each with its own fields and lists (repair-items.ts) */
   itemTypes: RepairItemType[];
-  /** brand and model on a job: typed freely, or only picked from Products › Brands and models */
+  /** the issues of Repairs › Repair prices, put here by the job screens (never saved): offered first under "What's wrong" */
+  issues?: Array<{ name: string; usedFor: string[] | null }>;
+  /** brand and model on a job: typed freely, or only picked from Repairs › Repair prices */
   brandModel: "free" | "list";
   /** promised time for each priority, in hours from intake (0 = staff pick it); express adds a charge line suggestion */
   priority: { normalHours: number; urgentHours: number; expressHours: number; expressCharge: number };
@@ -181,8 +183,9 @@ function typeChips(v: unknown, d: RepairSettings["typeChips"]): RepairSettings["
 /** The lists for an item type: its own when it has them, else the shop's main ones. */
 export function chipsFor(s: RepairSettings, deviceType: string | null | undefined) {
   const t = itemTypeOf(s.itemTypes, deviceType);
+  const issues = (s.issues ?? []).filter((i) => !i.usedFor || i.usedFor.includes(t.key)).map((i) => i.name), listed = new Set(issues.map((x) => x.toLowerCase()));
   return {
-    type: t, problems: t.problems?.length ? t.problems : s.problems, accessories: t.accessories ?? s.accessories, missing: t.missing ?? s.missingItems,
+    type: t, problems: [...issues, ...(t.problems?.length ? t.problems : s.problems).filter((x) => !listed.has(x.toLowerCase()))], accessories: t.accessories ?? s.accessories, missing: t.missing ?? s.missingItems,
     risks: t.risks ?? s.risks, conditions: t.conditions ?? s.conditions, qc: t.qc?.length ? t.qc : s.qc.items,
   };
 }

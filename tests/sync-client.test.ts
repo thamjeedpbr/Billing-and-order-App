@@ -2,6 +2,8 @@ import "../src/lib/env/load";
 import { describe, it, expect, vi } from "vitest";
 import postgres from "postgres";
 
+vi.mock("@/lib/auth/session", async (orig) => ({ ...(await orig<typeof import("../src/lib/auth/session")>()), assertServerSession: () => {} }));
+
 /**
  * A PC's sync runs (docs/18 §B3b) against the website's real sync services — the HTTP hop replaced by a direct call:
  * an activated PC downloads its business in pages, stock on hand is rebuilt from the synced movements, what the PC
@@ -122,7 +124,7 @@ run("PC sync runs", () => {
       r = await runSync(pc, opts);
       expect(r).toMatchObject({ ok: true, pushed: 0 });
       expect(await country()).toBe(ae!.id);
-      expect(JSON.parse((await pc<{ v: string }[]>`select value as v from sync_meta where key = 'sync.state'`)[0]!.v).refreshed).toBe(3);
+      expect(JSON.parse((await pc<{ v: string }[]>`select value as v from sync_meta where key = 'sync.state'`)[0]!.v).refreshed).toBe(6);
       expect((await runSync(pc, opts)).pulled).toBe(0);
 
       // 3c. an asset bought on the website reaches the PC on the PC's own ledger; a PC that took it before it knew the
@@ -135,7 +137,7 @@ run("PC sync runs", () => {
       expect(await onPc()).toEqual({ l: "Computers", uid: led!.uid });
       await pc.begin(async (tx) => { await tx`select set_config('app.sync_origin', 'W', true)`; await tx`update documents set asset_ledger_id = null where uid = ${bought!.uid}`; });
       await pc`update sync_meta set value = jsonb_set(value::jsonb, '{refreshed}', '1')::text where key = 'sync.state'`;
-      expect(await runSync(pc, opts)).toMatchObject({ ok: true, pulled: 1, pushed: 0, conflicts: 0 });
+      expect(await runSync(pc, opts)).toMatchObject({ ok: true, pulled: 5, pushed: 0, conflicts: 0 }); // the asset, and the two repair charges (REFRESH 4 and 5)
       expect((await onPc())!.uid).toBe(led!.uid);
       expect((await runSync(pc, opts)).pulled).toBe(0); // only once
 
@@ -161,9 +163,76 @@ run("PC sync runs", () => {
       expect(await assetOnPc()).toEqual(there);
       await pc.begin(async (tx) => { await tx`select set_config('app.sync_origin', 'W', true)`; await tx`delete from depreciation_entries`; await tx`delete from fixed_assets`; });
       await pc`update sync_meta set value = jsonb_set(value::jsonb, '{refreshed}', '2')::text where key = 'sync.state'`;
-      expect(await runSync(pc, opts)).toMatchObject({ ok: true, pulled: 2, conflicts: 0 });
+      expect(await runSync(pc, opts)).toMatchObject({ ok: true, pulled: 6, conflicts: 0 }); // and the two charges again, twice
       expect(await assetOnPc()).toEqual(there);
       expect((await runSync(pc, opts)).pulled).toBe(0);
+
+      // 3f. repair prices: a PC on a version before 0110 had no tables for them. Once updated it takes the whole list, page
+      // by page, and only once; the ready-made list added on both sides stays one
+      const rp = await import("../src/lib/services/repair-prices");
+      const { PERMISSIONS } = await import("../src/lib/auth/permissions");
+      const as = (x: typeof web, bid: number, user: number) => ({ db: drizzle(x, { schema: s, casing: "snake_case" }), session: { user: { id: user }, business: { id: bid, settings: {}, enabledModules: { repair: true } }, permissions: new Set(PERMISSIONS.map((p) => p.key)), denied: new Set(), locationIds: [] } as never });
+      const W = as(web, biz!.id, owner!.id), P = as(pc, Number(pv!.bid), Number(pu!.id));
+      const list = { brands: ["Apple", "Samsung", "Xiaomi", "vivo", "OPPO"] };
+      await W.db.transaction((tx) => rp.addPhoneList(tx as never, W.session, list));
+      const [wm] = await web<{ id: string; uid: string }[]>`select id::text, uid::text from repair_models where name = 'iPhone 13'`;
+      const [wt] = await web<{ id: string }[]>`select id::text from repair_charge_types where name = 'Labour'`;
+      await W.db.transaction((tx) => rp.saveRepairPrices(tx as never, W.session, rp.saveRepairPricesSchema.parse({ change: [{ id: wm!.id, prices: { [`${wt!.id}:0`]: "500" } }] })));
+      const count = async (x: typeof web) => (await x<{ b: number; m: number; t: number; c: number }[]>`select (select count(*)::int from repair_brands) as b, (select count(*)::int from repair_models) as m, (select count(*)::int from repair_charge_types) as t, (select count(*)::int from repair_model_charges) as c`)[0]!;
+      const all = await count(web);
+      expect(all).toMatchObject({ b: 5, t: 2, c: 1 }); expect(all.m).toBeGreaterThan(1000);
+      await until(async () => { r = await runSync(pc, opts); return count(pc); }, (x) => x.c === 1 && x.m === all.m || !r.ok);
+      expect(await count(pc)).toEqual(all);
+      await pc.begin(async (tx) => { await tx`select set_config('app.sync_origin', 'W', true)`; for (const t of ["repair_model_charges", "repair_models", "repair_brands", "repair_charge_types"]) await tx.unsafe(`delete from ${t}`); });
+      await pc`update sync_meta set value = jsonb_set(value::jsonb, '{refreshed}', '3')::text where key = 'sync.state'`;
+      // (a long log of its own keeps the first run busy: the list then comes with the next one)
+      await until(async () => { r = await runSync(pc, opts); return count(pc); }, (x) => x.m === all.m || !r.ok);
+      expect(r).toMatchObject({ ok: true, pushed: 0, conflicts: 0 });
+      expect(await count(pc)).toEqual(all);
+      expect((await pc`select c.amount::float as a from repair_model_charges c join repair_models m on m.id = c.model_id where m.uid = ${wm!.uid}`)[0]!.a).toBe(500);
+      expect((await runSync(pc, opts)).pulled).toBe(0);
+      // 3g. issues (0111): a PC on a version before it dropped the items and the default charges; once updated it gets them
+      await W.db.transaction((tx) => rp.saveIssue(tx as never, W.session, rp.saveIssueSchema.parse({ id: Number(wt!.id), name: "Labour", onNewJobs: true, usedFor: ["phone"], defaults: { 0: "300" } })));
+      const issue = async () => (await pc<{ u: string[] | null; a: number | null }[]>`select t.used_for as u, (select d.amount::float from repair_charge_defaults d where d.charge_type_id = t.id) as a from repair_charge_types t where t.name = 'Labour'`)[0];
+      await until(async () => { r = await runSync(pc, opts); return issue(); }, (x) => x?.a === 300 || !r.ok);
+      expect(await issue()).toEqual({ u: ["phone"], a: 300 });
+      await pc.begin(async (tx) => { await tx`select set_config('app.sync_origin', 'W', true)`; await tx`delete from repair_charge_defaults`; await tx`update repair_charge_types set used_for = null`; });
+      await pc`update sync_meta set value = jsonb_set(value::jsonb, '{refreshed}', '4')::text where key = 'sync.state'`;
+      await until(async () => { r = await runSync(pc, opts); return issue(); }, (x) => x?.a === 300 || !r.ok);
+      expect(r).toMatchObject({ ok: true, pushed: 0, conflicts: 0 });
+      expect(await issue()).toEqual({ u: ["phone"], a: 300 });
+      expect((await runSync(pc, opts)).pulled).toBe(0);
+      // the PC presses "Add phone list" too: nothing new
+      expect((await P.db.transaction((tx) => rp.addPhoneList(tx as never, P.session, list))).added).toBe(0);
+
+      // 3h. print layouts (0112): a PC on a version before had no tables for them; once updated it gets them, once
+      const rl = await import("../src/lib/services/repair-layouts");
+      await W.db.transaction(async (tx) => {
+        const { id } = await rl.createRepairLayout(tx as never, W.session, { kind: "sticker", name: "Bag", starter: "sticker-qr" });
+        await rl.saveLayoutChoice(tx as never, W.session, { kind: "sticker", locationId: null, choice: id });
+      });
+      const layouts = async (x: typeof web) => (await x<{ n: string; v: number; kind: string }[]>`select l.name as n, (select count(*)::int from repair_layout_versions v where v.layout_id = l.id) as v, c.kind from repair_layouts l join repair_layout_choices c on c.layout_id = l.id`)[0];
+      const bag = { n: "Bag", v: 1, kind: "sticker" };
+      expect(await layouts(web)).toEqual(bag);
+      await until(async () => { r = await runSync(pc, opts); return layouts(pc); }, (x) => !!x || !r.ok);
+      expect(await layouts(pc)).toEqual(bag);
+      await pc.begin(async (tx) => { await tx`select set_config('app.sync_origin', 'W', true)`; for (const t of ["repair_layout_choices", "repair_layout_versions", "repair_layouts"]) await tx.unsafe(`delete from ${t}`); });
+      await pc`update sync_meta set value = jsonb_set(value::jsonb, '{refreshed}', '5')::text where key = 'sync.state'`;
+      await until(async () => { r = await runSync(pc, opts); return layouts(pc); }, (x) => !!x || !r.ok);
+      expect(r).toMatchObject({ ok: true, pushed: 0, conflicts: 0 });
+      expect(await layouts(pc)).toEqual(bag);
+      expect((await runSync(pc, opts)).pulled).toBe(0);
+      // the same choice made on both while apart: the later one, on both, as each node's own layout
+      const [wLoc] = await web<{ id: string; uid: string }[]>`select id::text, uid::text from locations where name = 'Counter' and business_id = ${biz!.id}`;
+      const [pLoc] = await pc<{ id: string }[]>`select id::text from locations where uid = ${wLoc!.uid}`;
+      const [pLay] = await pc<{ id: string }[]>`select id::text from repair_layouts`;
+      await W.db.transaction((tx) => rl.saveLayoutChoice(tx as never, W.session, { kind: "sticker", locationId: Number(wLoc!.id), choice: "standard" }));
+      await P.db.transaction((tx) => rl.saveLayoutChoice(tx as never, P.session, { kind: "sticker", locationId: Number(pLoc!.id), choice: Number(pLay!.id) }));
+      const atCounter = async (x: typeof web) => (await x<{ n: string | null }[]>`select l.name as n from repair_layout_choices c left join repair_layouts l on l.id = c.layout_id where c.location_id is not null`).map((q) => q.n);
+      expect([await atCounter(web), await atCounter(pc)]).toEqual([[null], ["Bag"]]);
+      await until(async () => { r = await runSync(pc, opts); return atCounter(web); }, (x) => x[0] === "Bag" || !r.ok);
+      await runSync(pc, opts);
+      expect([await atCounter(web), await atCounter(pc)]).toEqual([["Bag"], ["Bag"]]);
 
       // 4. a PC that already has its own business is not mixed in
       await pc2`insert into businesses (name) values ('Offline Shop')`;

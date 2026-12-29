@@ -19,7 +19,7 @@ import { jobAdvance, JOB_REFUNDS_SQL } from "./repair-money";
 import { refundContactTx, moneyReturnTx } from "./settle-post";
 import { repairSettings, statusLabels, isOpenStatus, REPAIR_OPEN, LOCK_TYPES, warrantyDaysOf, PRIORITIES, promisedFor, qcDone, type RepairSettings } from "./repair-settings";
 import { cleanDetails, itemTypeOf } from "./repair-items";
-import { brandList, jobBrandModel } from "./brand-models";
+import { chargeTypesOf, customerPriceGroup, jobBrandModel, jobCharges, repairBrandList, RP } from "./repair-prices";
 import { waRepairStatus, waRepairEvent } from "./whatsapp";
 import { syncDocumentCommissions } from "./commissions";
 import { repairLoyalty } from "./loyalty";
@@ -96,6 +96,8 @@ export const deviceSchema = z.object({
   priority: z.enum(PRIORITIES).default("normal"),
   /** several items handed in together: this one has its own promised time / technician (empty = the form's) */
   promisedAt: optText(40), technicianId: optInt.default(null),
+  /** charges from Repairs › Repair prices put on the job's bill as labour lines; no amount = the list price */
+  charges: z.array(z.object({ chargeTypeId: z.coerce.number().int(), amount: optNum.default(null) })).max(60).default([]),
 });
 export type DeviceInput = z.infer<typeof deviceSchema>;
 
@@ -153,6 +155,8 @@ export const lineInSchema = z.object({
   /** outside = a part bought from another shop for this job: any name, price and purchase cost, no stock move */
   kind: z.enum(["part", "labour", "outside"]),
   variationId: optInt.default(null),
+  /** labour: a charge of Repairs › Repair prices, at the price of this customer and model */
+  chargeTypeId: optInt.default(null),
   description: optText(200),
   quantity: z.coerce.number().positive("Qty must be more than 0").default(1),
   unitPrice: optNum.default(null),
@@ -563,6 +567,7 @@ export async function createJobs(tx: Tx, session: Session, input: CreateJobsInpu
       ...(createdAt ? { createdAt, updatedAt: createdAt } : {}),
     }, jobNo);
     if (wc) await tx.insert(s.repairStatusEvents).values({ businessId: bid, jobId: job.id, fromStatus: "received", toStatus: "received", note: `Warranty job — ${warrantyCaseText(wc)}`, userId: session.user.id, at: createdAt ?? new Date() });
+    await addCharges(tx, session, job, d);
     if (backFrom) await tx.insert(s.repairStatusEvents).values({ businessId: bid, jobId: backFrom, fromStatus: from?.status ?? "delivered", toStatus: from?.status ?? "delivered", note: `Came back as ${job.jobNo}${wc ? " (warranty)" : ""}`, userId: session.user.id });
     jobs.push(job);
   }
@@ -572,6 +577,36 @@ export async function createJobs(tx: Tx, session: Session, input: CreateJobsInpu
   for (const p of lines) await takeMoney(tx, session, { ...p, referenceNo: p.referenceNo, contactId: input.contactId, locationId, purpose: "payment", refType: "repair_job", refId: jobs[0]!.id, note: `Advance for ${jobs[0]!.jobNo}` });
   for (const j of jobs) await auditLog(tx, { businessId: bid, userId: session.user.id, entity: "repair_job", entityId: j.id, action: "created", changes: { jobNo: j.jobNo, batchNo } });
   return { ids: jobs.map((j) => j.id), jobNos: jobs.map((j) => j.jobNo), batchNo };
+}
+
+/**
+ * What one charge costs on this job: the list price of the customer's price group (else Normal). An amount typed counts
+ * with repair.edit_price, or, for someone who may add labour, where the list has no price. Warranty jobs keep their rule.
+ */
+async function chargePricer(tx: Tx, session: Session, job: Job) {
+  const types = await chargeTypesOf(tx, job.businessId), rs = repairSettings(session.business!.settings);
+  const list = await jobCharges(tx, job.businessId, { contactId: job.contactId, locationId: job.locationId, brand: job.brand ?? "", model: job.model ?? "", deviceType: job.deviceType });
+  const edit = can(session, "repair.edit_price");
+  return (chargeTypeId: number, typed: number | null) => {
+    const type = types.find((t) => t.id === chargeTypeId);
+    if (!type) throw new AppError("This charge was removed from Repair prices. Reload the page.", "charges");
+    const listed = list.charges.find((c) => c.chargeTypeId === chargeTypeId)?.amount;
+    if (typed != null && (edit || (listed == null && can(session, "repair.add_parts")))) return { name: type.name, price: typed };
+    if (listed == null) throw new AppError(typed == null ? `Enter the ${type.name} charge` : "You need permission: repair.edit_price", "unitPrice");
+    return { name: type.name, price: job.isWarranty ? warrantyPrice(rs, "labour", Number(listed), 0, job.warrantyKind as "repair" | "product" | null) : Number(listed) };
+  };
+}
+/** The charges ticked at intake: labour lines on the job's bill, and the estimate when none was typed. */
+async function addCharges(tx: Tx, session: Session, job: Job, d: Pick<DeviceInput, "charges" | "estimate">) {
+  if (!d.charges.length) return;
+  const priceOf = await chargePricer(tx, session, job), svc = await serviceProduct(tx, job.businessId, "repair_service");
+  const picked = [...new Map(d.charges.map((c) => [c.chargeTypeId, c])).values()].map((c) => priceOf(c.chargeTypeId, c.amount));
+  const saved = await saveDraft(tx, session, job, picked.map((c) => ({ ...blankLine(), variationId: svc.variationId, unitPrice: c.price, description: c.name })));
+  await logEvent(tx, session, job, null, `Charges: ${picked.map((c) => `${c.name} ${new Decimal(c.price).toFixed(2)}`).join(", ")}`);
+  if (d.estimate == null && Number(saved.total) > 0) {
+    await tx.update(s.repairJobs).set({ estimate: money4(Number(saved.total)) }).where(eq(s.repairJobs.id, job.id));
+    job.estimate = money4(Number(saved.total));
+  }
 }
 
 /** Backdated intake (repair.backdate): a past date / time on the shop's clock; null = now. */
@@ -598,6 +633,9 @@ function intakeWarranty(d: { intakeWarranty?: boolean; intakeWarrantyNote?: stri
 async function learnChips(tx: Tx, session: Session, devices: Array<Pick<DeviceInput, "deviceType" | "problems" | "accessoriesIn" | "risks">>) {
   if (!can(session, "repair.settings")) return [] as string[];
   const bid = session.business!.id;
+  // an issue of Repair prices is offered from there: it is not a new word
+  const issues = new Set((await chargeTypesOf(tx, bid)).map((t) => t.name.toLowerCase()));
+  devices = devices.map((d) => ({ ...d, problems: d.problems.filter((p) => !issues.has(p.toLowerCase())) }));
   type Cur = ReturnType<typeof repairSettings>;
   /** the settings with the new words put where they belong: the type's own list when it has one, else the main list */
   const learn = (cur: Cur) => {
@@ -665,7 +703,7 @@ export async function updateJob(tx: Tx, session: Session, input: z.infer<typeof 
   for (const k of keys) if (input[k] !== undefined) (set as Record<string, unknown>)[k] = input[k];
   // a new brand or model follows the "pick from the list" rule; the names the job already has stay as they are
   const nb = input.brand !== undefined ? input.brand : job.brand, nm = input.model !== undefined ? input.model : job.model;
-  if (nb !== job.brand || nm !== job.model) Object.assign(set, await jobBrandModel(tx, session, { brand: nb, model: nm, imei: job.imei, contactId: job.contactId }));
+  if (nb !== job.brand || nm !== job.model) Object.assign(set, await jobBrandModel(tx, session, { brand: nb, model: nm, imei: job.imei, deviceType: input.deviceType ?? job.deviceType, contactId: job.contactId }));
   if (input.itemDetails !== undefined) set.itemDetails = cleanDetails(itemTypeOf(repairSettings(session.business!.settings).itemTypes, input.deviceType ?? job.deviceType), input.itemDetails);
   if (input.imei !== undefined) set.imei = input.imei ? normaliseSerial(input.imei) : null;
   if (input.imei2 !== undefined) set.imei2 = input.imei2 ? normaliseSerial(input.imei2) : null;
@@ -793,6 +831,11 @@ export async function addLine(tx: Tx, session: Session, input: z.infer<typeof li
     const svc = await serviceProduct(tx, bid, "repair_service");
     line = { ...blankLine(), variationId: svc.variationId, quantity: input.quantity, unitPrice: input.unitPrice, description: input.description, outsideCost: input.cost, warrantyDays: partDays(input.warrantyDays) };
     name = `${input.description} (outside part)`;
+  } else if (input.kind === "labour" && input.chargeTypeId) {
+    const c = (await chargePricer(tx, session, job))(input.chargeTypeId, input.unitPrice);
+    const svc = await serviceProduct(tx, bid, "repair_service");
+    line = { ...blankLine(), variationId: svc.variationId, quantity: input.quantity, unitPrice: c.price, description: input.description ?? c.name };
+    name = input.description ?? c.name;
   } else if (input.kind === "labour" && !input.variationId) {
     if (!input.description) throw new AppError("Say what work was done", "description");
     if (input.unitPrice == null) throw new AppError("Enter the charge", "unitPrice");
@@ -807,7 +850,10 @@ export async function addLine(tx: Tx, session: Session, input: z.infer<typeof li
       .where(and(eq(s.variations.id, input.variationId), eq(s.variations.businessId, bid), isNull(s.variations.deletedAt), isNull(s.products.deletedAt)));
     if (!v) throw new AppError("Product not found", "variationId");
     name = v.variation && v.variation !== "DEFAULT" ? `${v.name} - ${v.variation}` : v.name;
-    const price = input.unitPrice != null && editPrice ? input.unitPrice : job.isWarranty ? warrantyPrice(rs, input.kind, Number(v.price), Number(v.cost), job.warrantyKind) : Number(v.price);
+    const group = job.isInternal ? null : await customerPriceGroup(tx, bid, job.contactId, job.locationId);
+    const [own] = group ? await tx.select({ price: groupPriceSql(group.id) }).from(s.variations).where(eq(s.variations.id, v.id)) : [];
+    const usual = Number(own?.price ?? v.price);
+    const price = input.unitPrice != null && editPrice ? input.unitPrice : job.isWarranty ? warrantyPrice(rs, input.kind, usual, Number(v.cost), job.warrantyKind) : usual;
     let serials: string[] | undefined;
     if (v.serialised && input.kind === "part") {
       if (!input.serial) throw new AppError("Scan the IMEI / serial number of this part", "serial");
@@ -1268,6 +1314,7 @@ export async function addDeviceToBatch(tx: Tx, session: Session, input: z.infer<
     estimate: money4(d.estimate), promisedAt: job.promisedAt, technicianId: job.technicianId, notes: d.notes, status: "received", waUpdates: d.waUpdates, ...intakeWarranty(d),
     deviceType: d.deviceType, itemDetails: cleanDetails(itemTypeOf(repairSettings(session.business!.settings).itemTypes, d.deviceType), d.itemDetails), missingItems: d.missingItems, priority: d.priority,
   });
+  await addCharges(tx, session, fresh, d);
   await learnChips(tx, session, [d]);
   await logEvent(tx, session, job, null, `Item added to batch ${batchNo}: ${fresh.jobNo}`);
   await auditLog(tx, { businessId: bid, userId: session.user.id, entity: "repair_job", entityId: fresh.id, action: "created", changes: { jobNo: fresh.jobNo, batchNo, addedTo: job.jobNo } });
@@ -1668,12 +1715,17 @@ export async function repairUsers(session: Session) {
   return rows.map((u) => ({ id: u.id, name: `${u.first} ${u.last ?? ""}`.trim() }));
 }
 
-/** Parts / labour search for the job page: stock at the job's location; cost only with repair.view_part_cost. */
-export async function searchParts(session: Session, q: string, locationId: number) {
+/** What a product costs in a price group (Products › Price groups); no price there = the selling price. */
+const groupPriceSql = (groupId: number) => sql<string>`coalesce((select case when vp.price_type = 'percentage' then round(${s.variations.sellPriceInc} * (100 - vp.value) / 100, 2) else vp.value end
+  from variation_prices vp where vp.variation_id = ${s.variations.id} and vp.price_group_id = ${groupId} limit 1), ${s.variations.sellPriceInc})::text`;
+
+/** Parts / labour search for the job page: the customer's price, stock at the job's location; cost only with repair.view_part_cost. */
+export async function searchParts(session: Session, q: string, locationId: number, contactId: number | null = null) {
   const db = await getDb(); const bid = session.business!.id;
   const term = `%${q.trim()}%`;
+  const group = contactId ? await customerPriceGroup(db as never, bid, contactId, locationId) : null;
   const rows = await db.select({
-    variationId: s.variations.id, name: s.products.name, variation: s.variations.name, sku: s.variations.sku, price: s.variations.sellPriceInc, cost: s.variations.purchasePriceInc,
+    variationId: s.variations.id, name: s.products.name, variation: s.variations.name, sku: s.variations.sku, price: group ? groupPriceSql(group.id) : s.variations.sellPriceInc, cost: s.variations.purchasePriceInc,
     manageStock: s.products.manageStock, serialised: s.products.enableSerialNumbers,
     stock: sql<string>`coalesce((select qty_on_hand from stock_levels sl where sl.variation_id = ${s.variations.id} and sl.location_id = ${locationId}), 0)::text`,
   }).from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId))
@@ -1817,9 +1869,9 @@ export async function repairBillNote(db: Tx, businessId: number, saleDocumentId:
 /** 2026-11-13 → 13 Nov 2026 (a calendar day, no time zone involved). */
 export const fmtDay = (day: string) => { const [y, m, d] = day.split("-").map(Number) as [number, number, number]; return `${String(d).padStart(2, "0")} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][m - 1]} ${y}`; };
 
-/** What a job form needs for brand and model: the shared list, whether only it may be used, and who may add to it. */
+/** What a job form needs for brand and model: Repairs › Repair prices' list, whether only it may be used, and who may add to it. */
 export async function brandCatalog(session: Session) {
-  return { only: repairSettings(session.business!.settings).brandModel === "list", canAdd: can(session, "product.brands.manage"), brands: await brandList(session) };
+  return { only: repairSettings(session.business!.settings).brandModel === "list", canAdd: can(session, RP.add), brands: await repairBrandList((await getDb()) as never, session.business!.id) };
 }
 export type BrandCatalog = Awaited<ReturnType<typeof brandCatalog>>;
 
