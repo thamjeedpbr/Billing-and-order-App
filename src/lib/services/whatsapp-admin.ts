@@ -95,7 +95,7 @@ async function setModule(bid: number, on: boolean, userId: number) {
     const allowed = row ? allowedModules(row.plan.features.modules ?? null, row.sub.moduleOverrides) : null;
     if (row && allowed && !allowed.includes("whatsapp")) {
       const o = row.sub.moduleOverrides ?? {};
-      await ctl.update(s.subscriptions).set({ moduleOverrides: { add: [...new Set([...(o.add ?? []), "whatsapp"])], remove: (o.remove ?? []).filter((m) => m !== "whatsapp") }, updatedAt: new Date() }).where(eq(s.subscriptions.id, row.sub.id));
+      await ctl.update(s.subscriptions).set({ moduleOverrides: { ...o, add: [...new Set([...(o.add ?? []), "whatsapp"])], remove: (o.remove ?? []).filter((m) => m !== "whatsapp") }, updatedAt: new Date() }).where(eq(s.subscriptions.id, row.sub.id));
     }
   }
   if (kind !== "offline") await withBusiness(kind === "cloud" ? bid : null, async () => {

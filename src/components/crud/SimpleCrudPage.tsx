@@ -3,7 +3,7 @@ import { requirePermission, can } from "@/lib/auth/session";
 import { getCrudConfig } from "@/lib/crud/registry";
 import { getSimple, listSimple } from "@/lib/crud/simple";
 import { saveSimpleAction } from "@/lib/crud/actions";
-import { Badge, Button, EmptyState, LinkButton, PageHeader, Pager, SearchBox, SidePanel, Toolbar } from "@/components/ui";
+import { Alert, Badge, Button, EmptyState, LinkButton, PageHeader, Pager, SearchBox, SidePanel, Toolbar } from "@/components/ui";
 import type { ColumnDef } from "@/lib/crud/simple";
 import { SimpleForm } from "./SimpleForm";
 import { DeleteButton } from "./DeleteButton";
@@ -21,7 +21,9 @@ export async function SimpleCrudPage({ cfgKey, path, searchParams, tabs }: { cfg
   const page = Number(sp.page ?? 1) || 1;
   // the form opens only for what the user may do: ?new needs create, ?edit needs update
   const editId = typeof sp.edit === "string" && can(session, cfg.permissions.update) ? Number(sp.edit) : null;
-  const isNew = sp.new === "1" && can(session, cfg.permissions.create);
+  const limit = await cfg.createLimit?.(session);
+  const mayCreate = can(session, cfg.permissions.create), canCreate = mayCreate && !limit?.full;
+  const isNew = sp.new === "1" && canCreate;
   const list = await listSimple(cfg, session, { search: q, page });
   const initial = editId ? await getSimple(cfg, session, editId) : null;
   const showForm = isNew || (editId && initial);
@@ -29,13 +31,14 @@ export async function SimpleCrudPage({ cfgKey, path, searchParams, tabs }: { cfg
   const fields = await Promise.all(cfg.fields.map(async ({ wordsFor, ...f }) => ({ ...f, ...wordsFor?.(session), options: typeof f.options === "function" ? await f.options(session) : f.options })));
   const columns = cfg.columns.filter((c) => !c.when || c.when(session));
   const action = saveSimpleAction.bind(null, cfgKey, editId && initial ? editId : null, path);
-  const canCreate = can(session, cfg.permissions.create), canUpdate = can(session, cfg.permissions.update), canDelete = can(session, cfg.permissions.delete);
+  const canUpdate = can(session, cfg.permissions.update), canDelete = can(session, cfg.permissions.delete);
   const pages = Math.max(1, Math.ceil(list.total / list.pageSize));
 
   return (
     <div>
       <div>
-        <PageHeader title={cfg.title} subtitle={`${list.total} records`} tabs={tabs} actions={canCreate && <LinkButton href={`${path}?new=1`} variant="primary" hotkey="F2" data-hotkey="new">New {cfg.singular}</LinkButton>} />
+        <PageHeader title={cfg.title} subtitle={limit ? `${limit.used} of ${limit.max} used` : `${list.total} records`} tabs={tabs} actions={canCreate && <LinkButton href={`${path}?new=1`} variant="primary" hotkey="F2" data-hotkey="new">New {cfg.singular}</LinkButton>} />
+        {mayCreate && limit?.full && <div className="mb-2"><Alert tone="info">{limit.full}</Alert></div>}
         <Toolbar>
           <form className="flex gap-1.5"><SearchBox defaultValue={q} placeholder={`Search ${cfg.title.toLowerCase()}…`} className="w-72" /><Button type="submit" variant="secondary">Find</Button>{q && <LinkButton href={path} variant="ghost">Clear</LinkButton>}</form>
         </Toolbar>

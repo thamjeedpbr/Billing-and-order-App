@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { planLocations } from "@/lib/platform/subscription";
 import { LinkButton } from "@/components/ui";
 import { AdminHeader, Box, Empty, Pill, Segments } from "@/components/admin/ui";
 import { listPlans } from "@/lib/services/platform";
@@ -29,7 +30,7 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
             const popular = p.isActive && businesses > 0 && businesses === top;
             const points: Array<[boolean, string]> = [
               [true, p.pricingStyle === "one_time" ? `Desktop app on ${p.devicesIncluded} PC${p.devicesIncluded === 1 ? "" : "s"}` : `${p.setups.includes("cloud") ? "Website + " : ""}${p.devicesIncluded} PC${p.devicesIncluded === 1 ? "" : "s"}${Number(p.extraDevicePrice) > 0 ? ` (+${inr(p.extraDevicePrice)} per extra)` : ""}`],
-              [true, `${p.features.maxUsers ? `${p.features.maxUsers} users` : "Any number of users"} · ${p.features.maxLocations ? `${p.features.maxLocations} shop${p.features.maxLocations === 1 ? "" : "s"}` : "any number of shops"}`],
+              [true, `${p.features.maxUsers ? `${p.features.maxUsers} users` : "Any number of users"} · ${planLocations(p.features)} locations`],
               ...(!mods ? [[true, "Every module (kitchen screens, delivery, printers…)"] as [boolean, string]]
                 : OPTIONAL_MODULES.filter((m) => m === "kitchen" || m === "delivery" || mods.includes(m)).map((m): [boolean, string] => [mods.includes(m), MODULE_LABELS[m]])),
               ...(p.updatesMonths ? [[true, `Updates for ${p.updatesMonths} months`] as [boolean, string]] : []),
@@ -54,7 +55,7 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
         <Box title="Compare">
           <div className="max-xl:overflow-x-auto">
             <table className="dt">
-              <thead><tr><th>Plan</th><th>Pricing</th><th className="num">Price</th><th>PCs</th><th>Users</th><th>Shops</th><th>Setups</th><th>Trial</th><th>Check-in / offline days</th><th>Grace</th><th className="num">Businesses</th></tr></thead>
+              <thead><tr><th>Plan</th><th>Pricing</th><th className="num">Price</th><th>PCs</th><th>Users</th><th>Locations</th><th>Setups</th><th>Trial</th><th>Check-in / offline days</th><th>Grace</th><th className="num">Businesses</th></tr></thead>
               <tbody>{rows.map(({ p, businesses }) => (
                 <tr key={p.id}>
                   <td><Link href={`/admin/plans/${p.id}`} className="font-semibold text-brand hover:underline">{p.name}</Link></td>
@@ -62,7 +63,7 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
                   <td className="num whitespace-nowrap">{priceLabel(p.price, p.period)}</td>
                   <td>{p.devicesIncluded}{Number(p.extraDevicePrice) > 0 && ` (+${inr(p.extraDevicePrice)})`}{p.maxDevices ? `, max ${p.maxDevices}` : ""}</td>
                   <td>{p.features.maxUsers ?? "Any"}</td>
-                  <td>{p.features.maxLocations ?? "Any"}</td>
+                  <td>{planLocations(p.features)}</td>
                   <td className="text-[12.5px]">{p.setups.map((x) => SETUP_LABELS[x as keyof typeof SETUP_LABELS] ?? x).join(", ")}</td>
                   <td>{p.trialDays ? `${p.trialDays} days` : "—"}</td>
                   <td>{p.checkinDays} / {p.offlineLicenceDays}</td>

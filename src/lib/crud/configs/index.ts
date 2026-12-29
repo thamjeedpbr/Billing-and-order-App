@@ -9,6 +9,7 @@ import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import { limitReached, schemaFromFields, type SimpleCrudConfig, type FieldDef } from "../simple";
 import { AppError } from "@/lib/errors";
+import { locationLimit } from "@/lib/platform/subscription";
 import { assertOpeningOpen, signedOpening } from "@/lib/services/period-lock";
 import { myAccountsWhere } from "@/lib/auth/locations";
 import { normalizePhone } from "@/lib/phone";
@@ -190,16 +191,23 @@ export const warranties = simple({
   searchColumns: [s.warranties.name],
 });
 
+const locationsFull = (max: number) => `You can have ${max} location${max === 1 ? "" : "s"}. To add more, contact us.`;
+
 export const locations = simple({
   key: "locations", title: "Locations", singular: "location", table: s.locations,
-  // the plan's shop limit, counted inside the insert's transaction one create at a time per business (two at once
+  // how many locations the company may have (2 unless its plan or Super admin allows more, docs/19 §14), counted inside the insert's transaction one create at a time per business (two at once
   // would otherwise both pass)
   guardInsert: async (tx, session) => {
-    const max = session.sub?.features.maxLocations;
-    if (!max) return;
+    const max = locationLimit(session.sub);
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('plan_shops'), ${session.business!.id}::int)`);
     const [c] = await tx.select({ n: sql<number>`count(*)::int` }).from(s.locations).where(and(eq(s.locations.businessId, session.business!.id), isNull(s.locations.deletedAt)));
-    if (Number(c?.n ?? 0) >= max) throw limitReached(`Your plan allows ${max} shop${max === 1 ? "" : "s"} — ask us to upgrade the plan`);
+    if (Number(c?.n ?? 0) >= max) throw limitReached(locationsFull(max));
+  },
+  createLimit: async (session) => {
+    const max = locationLimit(session.sub);
+    const [c] = await (await getDb()).select({ n: sql<number>`count(*)::int` }).from(s.locations).where(and(eq(s.locations.businessId, session.business!.id), isNull(s.locations.deletedAt)));
+    const used = Number(c?.n ?? 0);
+    return { used, max, full: used >= max ? locationsFull(max) : null };
   },
   // a shop still in use can't be deleted: its stock, open bills / transfers and staff would be stranded (and the plan
   // slot freed). Close it with "Active" off instead once it is empty.
@@ -239,7 +247,7 @@ export const locations = simple({
     { name: "zipCode", label: "PIN code", type: "text", wordsFor: (s) => taxWords(s.business).india ? {} : { label: "Postcode" } }, { name: "mobile", label: "Mobile", type: "text" }, { name: "email", label: "Email", type: "text" },
     { name: "isActive", label: "Active", type: "checkbox" },
   ],
-  columns: [{ key: "name", label: "Location", sub: ["code", "city", "state"] }, { key: "mobile", label: "Contact", sub: ["email"] }, { key: "stateCode", label: "GST state", render: (r) => r.stateCode ? `code ${r.stateCode}` : "—", when: (s) => taxWords(s.business).india }, { key: "isActive", label: "Status", badge: { yes: "active", no: "inactive", noTone: "red" } }],
+  columns: [{ key: "name", label: "Location", sub: ["code", "city", "state"], render: (r) => r.switchedOff ? `${r.name} (turned off by us — contact us)` : String(r.name) }, { key: "mobile", label: "Contact", sub: ["email"] }, { key: "stateCode", label: "GST state", render: (r) => r.stateCode ? `code ${r.stateCode}` : "—", when: (s) => taxWords(s.business).india }, { key: "isActive", label: "Status", badge: { yes: "active", no: "inactive", noTone: "red" } }],
   searchColumns: [s.locations.name, s.locations.code, s.locations.city],
 });
 

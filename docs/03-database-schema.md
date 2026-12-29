@@ -90,6 +90,7 @@ create table locations (                       -- reference: business_locations
   default_price_group_id bigint,               -- fk later (selling price group)
   default_payment_account_ids jsonb not null default '{}',   -- {cash: id, card: id, upi: id}
   receipt_printer jsonb not null default '{}', -- {type: 'browser'|'network', width: 80}
+  switched_off boolean not null default false,   -- turned off in Super admin: nothing new is made here (docs/19 §14)
   is_active     boolean not null default true,
   custom_fields jsonb not null default '{}',
   created_at timestamptz not null default now(), updated_at timestamptz, deleted_at timestamptz

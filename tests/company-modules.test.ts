@@ -16,9 +16,9 @@ describe("a company's own module changes on top of its plan (docs/19 §13)", () 
   });
   it("reaches the session's features through subscriptionState", () => {
     const st = subscriptionState({ status: "active", periodEnd: null, moduleOverrides: { add: ["rental"] } }, { name: "Shop", graceDays: 0, features: { modules: ["printer"], maxUsers: 3 } });
-    expect(st.features).toEqual({ modules: ["printer", "rental"], maxUsers: 3 });
+    expect(st.features).toEqual({ modules: ["printer", "rental"], maxUsers: 3, maxLocations: 2 });
     expect(effectiveModules({ rental: true, kitchen: true }, st.features.modules)).toEqual({ rental: true, kitchen: false });
-    expect(companyFeatures({ maxUsers: 2 }, null)).toEqual({ maxUsers: 2 });
+    expect(companyFeatures({ maxUsers: 2 }, null)).toEqual({ maxUsers: 2, maxLocations: 2 });
   });
 });
 

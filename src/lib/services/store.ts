@@ -31,7 +31,7 @@ export async function storeSettingsView(session: Session) {
   const bid = bidOf(session);
   const [b] = await db.select({ settings: s.businesses.settings, name: s.businesses.name }).from(s.businesses).where(eq(s.businesses.id, bid));
   const locations = await db.select({ id: s.locations.id, name: s.locations.name }).from(s.locations)
-    .where(and(eq(s.locations.businessId, bid), eq(s.locations.isActive, true))).orderBy(asc(s.locations.id));
+    .where(and(eq(s.locations.businessId, bid), eq(s.locations.isActive, true), eq(s.locations.switchedOff, false))).orderBy(asc(s.locations.id));
   // Pay by UPI on the customer's account needs a UPI ID on a payment account (docs/27 §7c)
   const upiId = await publicUpi(bid);
   return { settings: storeSettings(b?.settings as Record<string, unknown> | null), businessName: b?.name ?? "", locations, upiId };

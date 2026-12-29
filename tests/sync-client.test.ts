@@ -124,7 +124,7 @@ run("PC sync runs", () => {
       r = await runSync(pc, opts);
       expect(r).toMatchObject({ ok: true, pushed: 0 });
       expect(await country()).toBe(ae!.id);
-      expect(JSON.parse((await pc<{ v: string }[]>`select value as v from sync_meta where key = 'sync.state'`)[0]!.v).refreshed).toBe(6);
+      expect(JSON.parse((await pc<{ v: string }[]>`select value as v from sync_meta where key = 'sync.state'`)[0]!.v).refreshed).toBe(7);
       expect((await runSync(pc, opts)).pulled).toBe(0);
 
       // 3c. an asset bought on the website reaches the PC on the PC's own ledger; a PC that took it before it knew the
@@ -137,7 +137,7 @@ run("PC sync runs", () => {
       expect(await onPc()).toEqual({ l: "Computers", uid: led!.uid });
       await pc.begin(async (tx) => { await tx`select set_config('app.sync_origin', 'W', true)`; await tx`update documents set asset_ledger_id = null where uid = ${bought!.uid}`; });
       await pc`update sync_meta set value = jsonb_set(value::jsonb, '{refreshed}', '1')::text where key = 'sync.state'`;
-      expect(await runSync(pc, opts)).toMatchObject({ ok: true, pulled: 5, pushed: 0, conflicts: 0 }); // the asset, and the two repair charges (REFRESH 4 and 5)
+      expect(await runSync(pc, opts)).toMatchObject({ ok: true, pulled: 6, pushed: 0, conflicts: 0 }); // the asset, and the two repair charges (REFRESH 4 and 5)
       expect((await onPc())!.uid).toBe(led!.uid);
       expect((await runSync(pc, opts)).pulled).toBe(0); // only once
 
@@ -163,7 +163,7 @@ run("PC sync runs", () => {
       expect(await assetOnPc()).toEqual(there);
       await pc.begin(async (tx) => { await tx`select set_config('app.sync_origin', 'W', true)`; await tx`delete from depreciation_entries`; await tx`delete from fixed_assets`; });
       await pc`update sync_meta set value = jsonb_set(value::jsonb, '{refreshed}', '2')::text where key = 'sync.state'`;
-      expect(await runSync(pc, opts)).toMatchObject({ ok: true, pulled: 6, conflicts: 0 }); // and the two charges again, twice
+      expect(await runSync(pc, opts)).toMatchObject({ ok: true, pulled: 7, conflicts: 0 }); // and the two charges again, twice
       expect(await assetOnPc()).toEqual(there);
       expect((await runSync(pc, opts)).pulled).toBe(0);
 
@@ -233,6 +233,22 @@ run("PC sync runs", () => {
       await until(async () => { r = await runSync(pc, opts); return atCounter(web); }, (x) => x[0] === "Bag" || !r.ok);
       await runSync(pc, opts);
       expect([await atCounter(web), await atCounter(pc)]).toEqual([["Bag"], ["Bag"]]);
+
+      // 3i. a shop turned off in Super admin (0113): the PC gets it, and can't turn it on again by editing the shop
+      const shopOff = async (x: typeof web) => (await x<{ off: boolean; mobile: string | null }[]>`select switched_off as off, mobile from locations where uid = ${wLoc!.uid}`)[0];
+      await web`update locations set switched_off = true, updated_at = now() where id = ${wLoc!.id}`;
+      await until(async () => { r = await runSync(pc, opts); return shopOff(pc); }, (x) => !!x?.off || !r.ok);
+      expect(await shopOff(pc)).toMatchObject({ off: true });
+      const { nextNumber } = await import("../src/lib/services/numbering");
+      const [pcBiz] = await pc<{ id: string }[]>`select id::text from businesses`;
+      await expect(P.db.transaction((tx) => nextNumber(tx as never, { businessId: Number(pcBiz!.id), locationId: Number(pLoc!.id), docType: "sale" }))).rejects.toThrow("turned off");
+      await pc`update locations set switched_off = false, mobile = '9800000001', updated_at = now() where id = ${pLoc!.id}`;
+      await until(async () => { r = await runSync(pc, opts); return shopOff(web); }, (x) => x?.mobile === "9800000001" || !r.ok);
+      expect(await shopOff(web)).toEqual({ off: true, mobile: "9800000001" });
+      // a PC on a version before 0113 dropped the column: once updated it takes the shops again
+      await pc`update sync_meta set value = jsonb_set(value::jsonb, '{refreshed}', '6')::text where key = 'sync.state'`;
+      await until(async () => { r = await runSync(pc, opts); return shopOff(pc); }, (x) => !!x?.off || !r.ok);
+      expect(await shopOff(pc)).toEqual({ off: true, mobile: "9800000001" });
 
       // 4. a PC that already has its own business is not mixed in
       await pc2`insert into businesses (name) values ('Offline Shop')`;

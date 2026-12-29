@@ -53,6 +53,9 @@ export const LOCAL_COLUMNS: Record<string, string[]> = { users: ["password_hash"
 /** Columns a received row can fill in but never change once set here: a user's sign-in identity. */
 export const KEEP_COLUMNS: Record<string, string[]> = { users: ["auth_user_id"] };
 
+/** Columns only the website sets: a PC receives them, and what it sends back for them is not used (a shop turned off in Super admin). */
+export const WEBSITE_COLUMNS: Record<string, string[]> = { locations: ["switched_off"] };
+
 /**
  * Reference tables that stay on each node but hold the same rows with the same ids everywhere (filled by migration):
  * a column pointing at one travels as its plain id. Without this a business's country_id was dropped on the way to a

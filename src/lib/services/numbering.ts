@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import type { Db } from "@/lib/db/client";
+import { AppError } from "@/lib/errors";
 
 const DEFAULT_SEQUENCES: Record<string, { prefix: string; pattern: string; seqPadding: number; resetPeriod: string }> = {
   sale: { prefix: "INV-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
@@ -50,6 +51,19 @@ export function seriesFor(docType: string, node?: string | null) {
  * Call INSIDE the document's DB transaction. Locks the sequence row, handles period reset, returns the formatted number.
  * Pattern tokens: {prefix} {yyyy} {yy} {mm} {dd} {fy} (2026-27) {fy2} (26-27) {fyy} (26 — the year the FY starts) {seq}
  */
+/**
+ * What a shop turned off in Super admin (docs/19 §14) can still make: whatever empties it and closes its books — returns,
+ * transfers, stock counts, wages. Everything else with a number (bills, orders, purchases, jobs, rentals, tokens…) stops
+ * here, the one place all of it passes, whichever screen, tablet or connector it came from.
+ */
+const CLOSING_DOWN = new Set(["sale_return", "purchase_return", "sale_debit", "stock_adjustment", "stock_transfer", "journal", "receipt_voucher", "payment_voucher", "payroll", "settlement", "staff", "barcode"]);
+export const SHOP_OFF = "This shop is turned off, so nothing new can be made in it. Contact us to turn it on again.";
+export async function assertShopOn(tx: Db, businessId: number, locationId: number | null | undefined) {
+  if (locationId == null) return;
+  const [l] = await tx.execute<{ off: boolean }>(sql`select switched_off as off from locations where id = ${locationId} and business_id = ${businessId}`);
+  if (l?.off) throw new AppError(SHOP_OFF, "locationId");
+}
+
 /** Calendar parts of an instant on the business's clock (Workers run in UTC: a "daily" token must reset at local midnight, not 05:30 IST). */
 export function localParts(at: Date, timeZone: string) {
   let parts: Intl.DateTimeFormatPart[];
@@ -60,6 +74,7 @@ export function localParts(at: Date, timeZone: string) {
 }
 
 export async function nextNumber(tx: Db, opts: { businessId: number; locationId?: number | null; docType: string; now?: Date; fyStartMonth?: number; timeZone?: string }): Promise<string> {
+  if (!CLOSING_DOWN.has(opts.docType)) await assertShopOn(tx, opts.businessId, opts.locationId);
   const now = opts.now ?? new Date();
   const [biz] = opts.timeZone && opts.fyStartMonth ? [] : await tx.execute<{ time_zone: string; fy_start_month: number | null }>(sql`select time_zone, fy_start_month from businesses where id = ${opts.businessId}`);
   const local = localParts(now, opts.timeZone ?? biz?.time_zone ?? "Asia/Kolkata");
