@@ -4,6 +4,7 @@ import { CLASHES, renamed, uniqueClash } from "./clash";
 import { retryLater } from "./transient";
 import { rebuildDerived } from "./derived";
 import { REVIEWED, REVIEW_SKIP, same } from "./review-rules";
+import { WEB_NODE } from "./node";
 import { APPEND_ONLY, KEEP_COLUMNS, KEY_COLUMNS, KEY_TABLES, TYPED_REFS, readMeta, type SyncMeta, type TableMeta } from "./meta";
 
 /**
@@ -257,6 +258,10 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
         // no business reads as platform staff)
         if (res.businessId != null && m.columns.includes("business_id")) local.business_id = String(res.businessId);
         await originFor(c.from);
+        if (READY_MADE.has(c.t) && untouched(local)) {
+          const [here] = await tx.unsafe<{ touched: boolean }[]>(`select updated_at is not null as touched from ${qi(c.t)} where uid = $1::uuid`, [String(local.uid)]);
+          if (here && (here.touched || from !== WEB_NODE)) { res.applied++; progress = true; continue; }
+        }
         // `seen` is how far this batch's sender has read — it says nothing about a waiting row another node sent
         if (opts.seen && c.from === from && REVIEWED[c.t] && res.businessId != null && await editedApart(tx, m, from, opts.seen, c, local, res.businessId)) {
           res.reviews++;
@@ -292,10 +297,16 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
               // made here too, while apart: take the received one as the row here
               const same = await sameRow(tx, c.t, uniqueClash(e)!, clash.merge, local, scope(c.t));
               if (!same) throw e;
+              // a price set on both: the one changed last, so both nodes end with the same (a tie: the higher)
+              if (clash.newest) {
+                const v = qi(clash.newest);
+                await tx.unsafe(`update ${qi(c.t)} t set ${v} = r.${v}, updated_at = r.updated_at from jsonb_populate_record(null::${qi(c.t)}, $1::text::jsonb) r
+                  where t.uid = $2::uuid and (coalesce(r.updated_at, r.created_at), coalesce(r.${v}, -1)) > (coalesce(t.updated_at, t.created_at), coalesce(t.${v}, -1))`, [JSON.stringify(local), same.uid]);
+              }
               await tx`insert into sync_aliases (tbl, uid, local_uid) values (${c.t}, ${c.u}, ${same.uid}::uuid) on conflict (tbl, uid) do update set local_uid = excluded.local_uid`;
               aliases.set(`${c.t}:${c.u}`, same.uid);
               idCache.set(`${c.t}:${c.u}`, same.id);
-              await conflict(c, `"${label(c.r!)}" was also made here — taken as the same one`, "merged");
+              if (!clash.newest) await conflict(c, `"${label(c.r!)}" was also made here — taken as the same one`, "merged"); // a price has no name to show, and nothing to decide
               res.applied++;
               progress = true;
               continue;
@@ -379,6 +390,7 @@ async function editedApart(tx: TransactionSql, m: TableMeta, from: string, seen:
   const [cur] = await tx.unsafe<{ j: string }[]>(`select ${rowJson}::text as j from ${qi(c.t)} t where uid = $1::uuid and ${scopeOf(c.t, bid)}`, [uid]);
   if (!cur) return false;
   const here = JSON.parse(cur.j) as Row;
+  if (READY_MADE.has(c.t) && untouched(here)) return false; // nobody's edit: the received one is
   const skip = new Set([...REVIEW_SKIP, ...REVIEWED[c.t]!]);
   let diff = m.columns.filter((col) => col in local && !skip.has(col) && !same(here[col], local[col]));
   // a bill belongs to the node that made it (docs/18 §B3c): its own change (a cancel, an edit) lands even though money
@@ -412,6 +424,14 @@ export async function localValues(tx: Q, table: string, wire: Row, bid: number):
   const r = resolve(m, wire, (t, u) => ids.get(`${t}:${u}`));
   return r === "wait" ? null : r;
 }
+
+/**
+ * Rows the app itself makes on every node (0005_repair_prices.sql, "Add phone list"): a PC that updates late or adds the
+ * list later makes them again. Until a person changes one (updated_at) it says nothing new, so it never replaces a row
+ * that is there already: a name the shop corrected or removed on the other node stays that way, without a question.
+ */
+const READY_MADE = new Set(["repair_brands", "repair_models", "repair_charge_types"]);
+const untouched = (r: Row) => r.updated_at == null;
 
 /** What a row is called, for the Conflicts list. */
 const label = (r: Row) => String(r.name ?? r.short_name ?? r.code ?? r.sku ?? r.username ?? r.uid ?? "");

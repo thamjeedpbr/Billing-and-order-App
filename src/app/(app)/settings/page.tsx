@@ -41,7 +41,7 @@ const GROUPS: Array<{ title: string; icon: string; items: Item[] }> = [
   { title: "Catalogue", icon: "box", items: [
     { href: "/products/categories", label: "Categories", perm: "product.view", desc: "Two-level tree, kitchen defaults" },
     { href: "/products/units", label: "Units", perm: "product.view", desc: "kg, g, pcs, dozen + sub-units" },
-    { href: "/products/brands", label: "Brands and models", perm: "product.view", desc: "One list for products and repair jobs, in every branch" },
+    { href: "/products/brands", label: "Brands", perm: "product.view", desc: "Product brands. Repair brands and models are under Repair prices" },
     { href: "/products/attributes", label: "Variation attributes", perm: "product.view", desc: "Size, colour…" },
     { href: "/products/warranties", label: "Warranties", perm: "product.view", desc: "Warranty periods to print on bills" },
     { href: "/products/price-groups", label: "Price groups", perm: "pricing.price_groups.manage", desc: "Retail, wholesale…" },

@@ -57,3 +57,6 @@ export async function setNode(sql: Sql, code: string): Promise<void> {
 export async function ensureWebNode(sql: Sql): Promise<void> {
   await sql`insert into sync_meta (key, value) values ('node', ${WEB_NODE}) on conflict (key) do nothing`;
 }
+
+/** The repair price list, parents first: downloaded whole by a PC updated to 0110 (client.ts REFRESH 4). */
+export const REPAIR_PRICE_TABLES = ["repair_brands", "repair_charge_types", "repair_models", "repair_model_charges"];

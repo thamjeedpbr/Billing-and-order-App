@@ -52,7 +52,7 @@ export type RepairSettings = {
   typeChips: Record<string, { problems?: string[]; accessories?: string[] }>;
   /** what the shop repairs: phones, cars, appliances… each with its own fields and lists (repair-items.ts) */
   itemTypes: RepairItemType[];
-  /** brand and model on a job: typed freely, or only picked from Products › Brands and models */
+  /** brand and model on a job: typed freely, or only picked from Repairs › Repair prices */
   brandModel: "free" | "list";
   /** promised time for each priority, in hours from intake (0 = staff pick it); express adds a charge line suggestion */
   priority: { normalHours: number; urgentHours: number; expressHours: number; expressCharge: number };

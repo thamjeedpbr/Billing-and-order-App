@@ -19,6 +19,7 @@ export const PERMISSIONS: PermissionDef[] = [
     "supplier.view_all", "supplier.view_own", "supplier.create", "supplier.update", ["supplier.delete", { dangerous: true }],
     "groups.manage", "import", "export", "view_ledger", "share_statement", "send_reminder", "view_documents", "manage_documents",
     "wallet_view", "wallet_adjust", "set_credit_limit", "set_opening_balance", "assign_users", "rotate_public_link", "export_statement", "customer.merge",
+    ["customer.set_price_group", { label: "Choose a customer's price group" }],
   ]),
   ...def("product", ["view", "create", "update", ["delete", { dangerous: true }], "deactivate", "view_purchase_price", "view_stock_value", "edit_prices", "opening_stock", "import", "export", "bulk_edit", "labels", "print_labels", "serials.view", "serials.manage", "attributes.manage", "brands.manage", "categories.manage", "units.manage", "warranties.manage", "merge"]),
   // serials / IMEIs (docs/25 M0 polish): fix a mistyped number (audit-logged)
@@ -43,7 +44,14 @@ export const PERMISSIONS: PermissionDef[] = [
   // trips too. `view_assigned_only` narrows the lane list and every lane page to the rounds the user is a rep on.
   ...def("lanes", ["view", "view_assigned_only", "create", "edit", ["delete", { dangerous: true }], "assign_reps", "set_stop_location", "reports.own", "reports.all", "dashboard_widget", "trip.start", "trip.end", "trip.view_own", "trip.view_all", ["trip.cancel", { dangerous: true }]]),
   // docs/25 shop-type modules (modules/repair.md, used-devices.md, rental.md). Prefixes = module keys, so the gate covers them.
-  ...def("repair", ["view_all", "view_own", "view_assigned_only", "create", "update", ["delete", { dangerous: true }], "change_status", "assign_technician", "add_parts", "remove_parts", "edit_price", "view_part_cost", "view_lock", "approve_estimate", "deliver", ["cancel", { dangerous: true }], "reopen", "print", "share", "board", "settings", "report.own", "report.all", "discount", "backdate", "edit_warranty", "set_priority", "qc", "qc_sign_off", "time_log", "pickup_drop"]),
+  ...def("repair", ["view_all", "view_own", "view_assigned_only", "create", "update", ["delete", { dangerous: true }], "change_status", "assign_technician", "add_parts", "remove_parts", "edit_price", "view_part_cost", "view_lock", "approve_estimate", "deliver", ["cancel", { dangerous: true }], "reopen", "print", "share", "board", "settings", "report.own", "report.all", "discount", "backdate", "edit_warranty", "set_priority", "qc", "qc_sign_off", "time_log", "pickup_drop",
+    // Repairs › Repair prices (modules/repair.md §Repair prices): one key per action
+    ["prices.open", { label: "Open the Repair prices page" }],
+    ["models.add", { label: "Add brands and models" }], ["models.rename", { label: "Rename brands and models" }], ["models.remove", { label: "Remove brands and models" }],
+    ["models.ready_list", { label: "Add the ready-made phone list" }],
+    ["prices.see", { label: "See charge prices" }], ["prices.see_groups", { label: "See other price groups' charge prices" }], ["prices.change", { label: "Change charge prices" }],
+    ["charge_types.manage", { label: "Add, rename or remove charges (Labour, Diagnosis…)" }],
+    ["prices.download", { label: "Download repair prices to Excel" }], ["prices.upload", { label: "Upload repair prices from Excel (each row also needs the add, rename or price permission)" }]]),
   ...def("used_devices", ["view", "buy", "view_buy_price", "view_seller", "edit", "edit_buy_price", ["cancel_buy", { dangerous: true }], "refurbish", "sell_below_min", "return_to_seller", "settings", "report", "kyc_register"]),
   ...def("rental", ["view_all", "view_own", "create", "update", "confirm", "handover", "take_back", "extend", "swap", "edit_price", "waive_late_fee", "charge_damage", "deposit_collect", "deposit_refund", "deposit_apply", "refund", "bill", ["cancel", { dangerous: true }], ["delete", { dangerous: true }], "rates.manage", "addons.manage", "holds.manage", "calendar", "settings", "report.own", "report.all", "discount", "backdate"]),
   // docs/30 §3 — Feedback. `view` = ratings of the user's own work; `view_all_staff` = everyone's.
@@ -153,6 +161,11 @@ export const PERMISSION_GRANTS_ON_ADD: Record<string, { from: string; exceptRole
   "zatca.view": { from: "settings.business", exceptRoles: [] },
   // 2026-12-28: whoever already sees every branch gets the All branches screen
   "location.overview": { from: "location.access_all", exceptRoles: [] },
+  // 2026-12-28: repair prices go to whoever sets repairs up (Manager, Repair manager), not to the counter or technicians
+  ...Object.fromEntries(["prices.open", "models.add", "models.rename", "models.remove", "models.ready_list", "prices.see", "prices.see_groups", "prices.change", "charge_types.manage", "prices.download", "prices.upload"]
+    .map((k) => [`repair.${k}`, { from: "repair.settings", exceptRoles: [] }])),
+  // a customer's price group was open to anyone who could edit a customer; the counter no longer gets it
+  "contact.customer.set_price_group": { from: "contact.customer.update", exceptRoles: ["Cashier"] },
 };
 
 /** Module gate: a permission is effective only when its module is enabled for the business. Core modules are always on. */
@@ -187,7 +200,7 @@ const BASE_ROLES: Record<string, (k: string) => boolean> = {
   // modules/repair.md: runs the repair work and the CRM of their shops; no sales, purchases, accounts, users or roles
   "Repair manager": (k) => (k.startsWith("repair.") && !["repair.view_assigned_only", "repair.delete"].includes(k)) || (k.startsWith("video_evidence.") && k !== "video_evidence.delete") ||
     (k.startsWith("feedback.") && k !== "feedback.settings") ||
-    ["contact.customer.view_all", "contact.customer.create", "contact.customer.update", "product.view", "product.brands.manage", "product.serials.view", "stock.view", "sale.add_payment", "sale.credit_sale", "payment.create", "payment.view_own", "payment.refund", "commissions.view_own", "hrm.attendance.clock", "dashboard.view"].includes(k),
+    ["contact.customer.view_all", "contact.customer.create", "contact.customer.update", "contact.customer.set_price_group", "product.view", "product.brands.manage", "product.serials.view", "stock.view", "sale.add_payment", "sale.credit_sale", "payment.create", "payment.view_own", "payment.refund", "commissions.view_own", "hrm.attendance.clock", "dashboard.view"].includes(k),
   Cutter: (k) => ["hrm.attendance.clock", "kitchen.kds.access", "kitchen.kds.void", "kitchen.edit_quantity", "kitchen.use_scale", "kitchen.manual_weight", "kitchen.call_token", "kitchen.orders.view"].includes(k),
   // paying the supplier is not the store's job (review H4): it raises and receives purchases, the accounts pay them
   "Store keeper": (k) => (k.startsWith("purchase.") && !["purchase.add_payment", "purchase.edit_payment", "purchase.delete_payment"].includes(k)) || k.startsWith("stock.") || k.startsWith("product.") || k.startsWith("contact.supplier.") || ["report.stock", "report.purchases", "dashboard.view", "scales.view", "scales.items", "scales.send"].includes(k),

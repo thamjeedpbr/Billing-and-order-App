@@ -150,7 +150,7 @@ main :is(.overflow-auto, .overflow-x-auto, .overflow-y-auto, .overflow-scroll, .
 /* Phone filter sheet: every field full width, whatever the toolbar sized it to (in the base layer, so !important beats the fields' own "!w-36"). */
 @layer base {
   @media (max-width: 639px) {
-    .phone-filters .pf-field > * { display: block !important; width: 100% !important; max-width: none !important; }
+    .phone-filters .pf-field > *:not(label:has(> input[type="checkbox"])) { display: block !important; width: 100% !important; max-width: none !important; }
     .phone-filters .pf-field :is(select, input:not([type="checkbox"]), [role="combobox"]) { width: 100% !important; max-width: none !important; height: 48px !important; border-radius: 12px !important; font-size: 16px !important; }
   }
 }
