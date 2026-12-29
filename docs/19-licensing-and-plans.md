@@ -232,14 +232,14 @@ installation carries a **signed** limit on how many companies it may hold (`src/
 
 | Template | `features.modules` | Limits (suggested) |
 |---|---|---|
-| Shop | printer | 3 users, 1 shop |
-| Restaurant | kitchen, printer, delivery | 5 users, 1 shop |
-| **Mobile shop** | repair, used_devices, printer, commissions | 5 users, 1 shop |
-| **Mobile shop Pro** | repair, used_devices, rental, printer, commissions, lanes, lane_reports | 15 users, 3 shops |
-| **Repair centre** | repair, printer, commissions | 5 users, 1 shop |
-| **Rental shop** | rental, printer, delivery | 5 users, 1 shop |
-| **Used-phone dealer** | used_devices, repair, printer | 3 users, 1 shop |
-| Everything | (absent = all) | none |
+| Shop | printer | 3 users, 2 locations |
+| Restaurant | kitchen, printer, delivery | 5 users, 2 locations |
+| **Mobile shop** | repair, used_devices, printer, commissions | 5 users, 2 locations |
+| **Mobile shop Pro** | repair, used_devices, rental, printer, commissions, lanes, lane_reports | 15 users, 3 locations |
+| **Repair centre** | repair, printer, commissions | 5 users, 2 locations |
+| **Rental shop** | rental, printer, delivery | 5 users, 2 locations |
+| **Used-phone dealer** | used_devices, repair, printer | 3 users, 2 locations |
+| Everything | (absent = all) | any number of users, 2 locations |
 
 - **Shop type** (`businesses.shop_type`: general, restaurant, mobile_shop, repair_centre, rental, used_phones) is a step on Super admin › New business and in first-run setup. It presets modules and seed data (doc 25 §3.1). The super admin is warned when the chosen shop type needs a module that the chosen plan lacks.
 - **Gate:** a module is on when it is core, or when it is in the plan (or the plan lists no modules), switched on in `businesses.enabled_modules`, and its required modules are on. **The plan is a ceiling.** Changing plans never rewrites `enabled_modules`; modules outside the new plan simply stop working (data kept) and come back if the plan allows them again.
@@ -247,3 +247,10 @@ installation carries a **signed** limit on how many companies it may hold (`src/
 - **Lane reports** are a module of their own (`lane_reports`, needs `lanes`); their permission keys stay `lanes.reports.*` and `moduleOfPermission()` maps them to it. Migration 0055 switched it on for every business and plan that had lanes.
 - **Companies switch modules** in Settings › **Modules** (moved out of Business profile), within that ceiling.
 - **Existing plans** keep their `features.modules`. Plans with no list mean "all", so they include the new modules; the release note asks the super admin to review them.
+
+## 14. Locations per company (2026-12-28)
+- **Everyone can have 2 locations** (`DEFAULT_LOCATIONS`, the first shop included), also a company without a plan. A plan can give more (*Max locations*); a plan with a blank or lower number still gives 2 (`planLocations`).
+- **One company's own number:** Super admin › Businesses › a business › *Plan & payments* › **Locations**. Any number from 1; blank = the plan's. Stored in `subscriptions.module_overrides.maxLocations`, so it needs the company to be on a plan and stays when the plan changes. Logged as `locations_changed`.
+- **Enforced** when a location is added (`guardInsert` of the locations config, counted inside the transaction). At the limit Settings › Locations shows "2 of 2 used" and why, without the New button. Switched-off locations count; deleted ones don't.
+- **Already above the limit:** nothing is closed; the company only can't add more.
+- **Shop PCs** get the number in their licence (`features.maxLocations`) at the next online check. PCs still on an older app version keep their old rule until their licence renews.

@@ -272,6 +272,7 @@ export function describeActivity(a: Pick<ActivityRow, "entity" | "action" | "cha
     "business.switched_off": "switched the business off",
     "business.switched_on": "switched the business on",
     "subscription.plan_assigned": "set the plan",
+    "subscription.locations_changed": c.to === "plan" ? "set its locations back to the plan's number" : `set its location limit to ${c.to}`,
     "subscription.payment_recorded": c.amount ? `recorded a payment of ${inr(String(c.amount))}` : "recorded a payment",
     "subscription.status_active": "reactivated the subscription",
     "subscription.status_suspended": "suspended the subscription",

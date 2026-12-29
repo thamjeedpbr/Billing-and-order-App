@@ -3,7 +3,7 @@ import { allowedModules, effectiveModules, type ModuleOverrides } from "@/lib/mo
 /**
  * A business's standing on its plan (docs/19 §6), worked out from the subscription's dates — nothing to keep in sync
  * by a cron. No subscription at all = "unmanaged" (businesses from before plans existed, and desktop setup A without a
- * licence yet): full access, no limits.
+ * licence yet): full access, no limits except the default number of locations (locationLimit).
  */
 export type SubState = "unmanaged" | "trial" | "active" | "past_due" | "expired" | "suspended" | "cancelled";
 export type SubInfo = {
@@ -22,10 +22,20 @@ export type SubInfo = {
 
 const DAY = 86400_000;
 
-/** The plan's features with the company's own module changes applied (Super admin › business › Plan, docs/19 §13). */
+/** Every company may have this many locations (its first shop included) unless its plan or Super admin allows more (docs/19 §14). */
+export const DEFAULT_LOCATIONS = 2;
+
+/** Locations a plan gives: its own number, never fewer than the default everyone gets. */
+export const planLocations = (features: { maxLocations?: number | null } | null | undefined) => Math.max(features?.maxLocations ?? DEFAULT_LOCATIONS, DEFAULT_LOCATIONS);
+
+/** Locations a company may have, from its worked-out features (session.sub); no plan at all = the default. */
+export const locationLimit = (sub: { features: SubInfo["features"] } | null | undefined) => sub?.features.maxLocations ?? DEFAULT_LOCATIONS;
+
+/** The plan's features with the company's own module and location changes applied (Super admin › business › Plan, docs/19 §13–14). */
 export function companyFeatures(features: SubInfo["features"], overrides?: ModuleOverrides | null): SubInfo["features"] {
   const modules = allowedModules(features.modules ?? null, overrides);
-  const { modules: _, ...rest } = features;
+  const { modules: _, ...plan } = features;
+  const rest = { ...plan, maxLocations: overrides?.maxLocations ?? planLocations(features) };
   return modules ? { ...rest, modules } : rest;
 }
 

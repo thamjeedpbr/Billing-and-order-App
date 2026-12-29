@@ -72,8 +72,8 @@ export function moduleOfPermission(key: string): string {
  * plan doesn't include, `remove` keeps out one it does. Stored as the difference, so a later change to the plan still
  * reaches the company.
  */
-/** A company's own changes to its plan: modules added / removed, and (docs/18 §0) setups added / removed. */
-export type ModuleOverrides = { add?: string[]; remove?: string[]; setupsAdd?: string[]; setupsRemove?: string[] };
+/** A company's own changes to its plan: modules added / removed, (docs/18 §0) setups added / removed, and its own location limit (docs/19 §14). */
+export type ModuleOverrides = { add?: string[]; remove?: string[]; setupsAdd?: string[]; setupsRemove?: string[]; maxLocations?: number };
 
 /** The modules a company may use: its plan's list (none = every module), plus its additions, minus its removals. */
 export function allowedModules(planModules: readonly string[] | null | undefined, overrides?: ModuleOverrides | null): string[] | null {

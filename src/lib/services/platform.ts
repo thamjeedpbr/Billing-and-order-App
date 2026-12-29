@@ -11,7 +11,7 @@ import * as s from "@/lib/db/schema";
 import { AppError, superAction } from "@/lib/actions";
 import { IMPERSONATE_COOKIE, impersonationToken, realAuthUserId, requireSuperAdmin } from "@/lib/auth/session";
 import { isDesktop } from "@/lib/runtime";
-import { companyPrice, extendPeriod, subscriptionState } from "@/lib/platform/subscription";
+import { companyPrice, DEFAULT_LOCATIONS, extendPeriod, planLocations, subscriptionState } from "@/lib/platform/subscription";
 import { addToDirectory, changeTenantAddress, checkDatabase, checkDeviceLogin, checkSameBusiness, createBusinessInDatabase, markTenant, migrateTenant, recordTenant, seedCompany, setDeviceAddress } from "./tenants";
 import { OPTIONAL_MODULES, SETUPS, allowedSetups } from "@/lib/platform/constants";
 import { sendState, syncingPcs } from "@/lib/platform/running-setup";
@@ -46,7 +46,7 @@ const planSchema = z.object({
   maxDevices: int(1),
   setups: z.array(z.enum(SETUPS)).min(1, "Pick at least one setup"),
   modules: z.array(z.enum(OPTIONAL_MODULES)).nullable().default(null),
-  maxUsers: int(1), maxLocations: int(1),
+  maxUsers: int(1), maxLocations: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().min(DEFAULT_LOCATIONS, `At least ${DEFAULT_LOCATIONS}: every company can have ${DEFAULT_LOCATIONS} locations`).nullable()),
   trialDays: z.coerce.number().int().min(0).default(0),
   checkinDays: z.coerce.number().int().min(1).default(30),
   graceDays: z.coerce.number().int().min(0).default(15),
@@ -204,9 +204,8 @@ export const setCompanyModules = superAction({
     const chosen = new Set(modules.flatMap((m) => withRequired(m)));
     const inPlan: readonly string[] = row.plan.features.modules ?? OPTIONAL_MODULES;
     const overrides: ModuleOverrides = { add: [...chosen].filter((m) => !inPlan.includes(m)), remove: inPlan.filter((m) => isModuleKey(m) && !chosen.has(m)) };
-    // the same column keeps the company's setup changes (setCompanySetup): keep them
-    const { setupsAdd, setupsRemove } = row.sub.moduleOverrides ?? {};
-    const stored: ModuleOverrides = { ...overrides, ...(setupsAdd ? { setupsAdd } : {}), ...(setupsRemove ? { setupsRemove } : {}) };
+    // the same column keeps the company's setup changes and location limit (setCompanySetup, setCompanyLocations): keep them
+    const stored: ModuleOverrides = { ...(row.sub.moduleOverrides ?? {}), ...overrides };
     const before = new Set(allowedModules(row.plan.features.modules ?? null, row.sub.moduleOverrides) ?? OPTIONAL_MODULES);
     await db.transaction(async (tx) => {
       await tx.update(s.subscriptions).set({ moduleOverrides: stored, updatedAt: new Date() }).where(eq(s.subscriptions.id, row.sub.id));
@@ -225,6 +224,31 @@ export const setCompanyModules = superAction({
     }
     revalidatePath("/admin", "layout");
     return { added: overrides.add!.length, removed: overrides.remove!.length };
+  },
+});
+
+/**
+ * docs/19 §14: how many locations one company may have. Blank = what its plan gives (at least DEFAULT_LOCATIONS). A limit
+ * below what it already has closes nothing: it only can't add more.
+ */
+export const setCompanyLocations = superAction({
+  schema: z.object({
+    businessId: z.coerce.number().int(),
+    max: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number({ error: "Enter a number" }).int("Enter a whole number").min(1, "At least 1 location").max(1000, "At most 1000 locations").nullable()),
+  }),
+  run: async ({ businessId, max }, session) => {
+    const db = await getControlDb();
+    const limit = await db.transaction(async (tx) => {
+      const [sub] = await tx.select().from(s.subscriptions).where(eq(s.subscriptions.businessId, businessId)).for("update");
+      if (!sub) throw new AppError("Put the company on a plan first, then set its locations");
+      const [plan] = await tx.select({ features: s.plans.features }).from(s.plans).where(eq(s.plans.id, sub.planId));
+      const { maxLocations: from, ...rest } = sub.moduleOverrides ?? {};
+      await tx.update(s.subscriptions).set({ moduleOverrides: max == null ? rest : { ...rest, maxLocations: max }, updatedAt: new Date() }).where(eq(s.subscriptions.id, sub.id));
+      await logPlatform(tx, { businessId, userId: session.user.id, entity: "subscription", entityId: sub.id, action: "locations_changed", changes: { from: from ?? "plan", to: max ?? "plan" } });
+      return max ?? planLocations(plan?.features);
+    });
+    revalidatePath("/admin", "layout");
+    return { limit };
   },
 });
 

@@ -1,4 +1,5 @@
 "use client";
+import { DEFAULT_LOCATIONS, planLocations } from "@/lib/platform/subscription";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Card, Checkbox, Field, Input, Select, Textarea } from "@/components/ui";
@@ -66,7 +67,7 @@ export function PlanForm({ plan }: { plan: Plan | null }) {
                 <span className="block text-[12px] text-ink-soft">{t.description}</span>
                 <span className="mt-1 block text-[12px]">{have === null ? "All modules" : have.length ? have.map((m) => MODULE_LABELS[m as keyof typeof MODULE_LABELS]).join(", ") : "No optional modules"}</span>
                 {soon.length > 0 && <span className="block text-[12px] text-ink-soft">Coming: {soon.map((m) => m.replace("_", " ")).join(", ")}</span>}
-                <span className="block text-[12px] text-ink-soft">{t.maxUsers ?? "Any"} users · {t.maxLocations ?? "any"} shop{t.maxLocations === 1 ? "" : "s"}</span>
+                <span className="block text-[12px] text-ink-soft">{t.maxUsers ?? "Any"} users · {planLocations(t)} locations</span>
               </button>
             );
           })}
@@ -107,7 +108,7 @@ export function PlanForm({ plan }: { plan: Plan | null }) {
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Max users" hint="Blank = no limit"><Input name="maxUsers" inputMode="numeric" defaultValue={plan?.features.maxUsers ?? tpl?.maxUsers ?? ""} /></Field>
-          <Field label="Max shops" hint="Blank = no limit"><Input name="maxLocations" inputMode="numeric" defaultValue={plan?.features.maxLocations ?? tpl?.maxLocations ?? ""} /></Field>
+          <Field label="Max locations" hint={`At least ${DEFAULT_LOCATIONS}; blank = ${DEFAULT_LOCATIONS}. One company can be given its own number on its page`} error={err.maxLocations}><Input name="maxLocations" inputMode="numeric" defaultValue={planLocations(plan?.features ?? tpl)} /></Field>
         </div>
         <Field label="Optional modules">
           <Checkbox label="All modules" checked={allModules} onChange={(e) => setAllModules(e.target.checked)} />

@@ -48,6 +48,8 @@ export type SimpleCrudConfig = {
   beforeCreate?: (session: Session) => Promise<void>;
   /** Checked again inside the insert's transaction (a plan limit: two creates at once must not both pass). */
   guardInsert?: (tx: SimpleTx, session: Session, values: Record<string, unknown>) => Promise<void>;
+  /** Shown on the list: how many of these the company has and may have; `full` = why no more can be added (hides New). */
+  createLimit?: (session: Session) => Promise<{ used: number; max: number; full: string | null }>;
   /** Checked inside the update's transaction, before the row changes (e.g. an opening balance in locked books). */
   guardUpdate?: (tx: SimpleTx, session: Session, id: number, values: Record<string, unknown>) => Promise<void>;
   /** checked before a record is deleted (still in use somewhere); throw `limitReached(message)` to refuse */

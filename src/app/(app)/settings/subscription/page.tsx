@@ -6,7 +6,7 @@ import { Alert, Card, PageHeader } from "@/components/ui";
 import { SubBadge } from "@/components/admin/SubBadge";
 import { fmt } from "@/components/documents/money";
 import { fmtDate } from "@/lib/format";
-import { companyPrice } from "@/lib/platform/subscription";
+import { companyPrice, locationLimit } from "@/lib/platform/subscription";
 import { priceLabel } from "@/lib/platform/admin-format";
 
 /**
@@ -35,7 +35,7 @@ export default async function SubscriptionPage() {
           </dl>
           <p className="text-[12px] text-ink-soft">The licence renews by itself whenever this PC is online.</p>
         </Card>
-      ) : !row || !st || st.state === "unmanaged" ? <Alert tone="info">No plan is set for this business — everything is available.</Alert> : (
+      ) : !row || !st || st.state === "unmanaged" ? <Alert tone="info">No plan is set for this business — everything is available, with up to {locationLimit(st)} locations.</Alert> : (
         <div className="grid gap-3 lg:grid-cols-2">
           <Card className="flex flex-col gap-2">
             <h2 className="flex items-center gap-2 font-bold">{row.plan.name} <SubBadge state={st.state} /></h2>
@@ -44,7 +44,7 @@ export default async function SubscriptionPage() {
               <div><dt className="text-ink-soft">Read-only after</dt><dd className="font-medium">{st.graceUntil ? fmtDate(st.graceUntil) : "—"}</dd></div>
               <div><dt className="text-ink-soft">Your price</dt><dd className="font-medium">{priceLabel(companyPrice(row.plan, row.sub).price, companyPrice(row.plan, row.sub).period)}</dd></div>
               <div><dt className="text-ink-soft">PCs allowed</dt><dd className="font-medium">{row.sub.devicesAllowed}</dd></div>
-              <div><dt className="text-ink-soft">Users / shops</dt><dd className="font-medium">{row.plan.features.maxUsers ?? "∞"} / {row.plan.features.maxLocations ?? "∞"}</dd></div>
+              <div><dt className="text-ink-soft">Users / locations</dt><dd className="font-medium">{row.plan.features.maxUsers ?? "∞"} / {locationLimit(st)}</dd></div>
             </dl>
             {st.readOnly && <Alert>Read-only: you can view, print and export everything, but new entries are paused until the plan is renewed.</Alert>}
             <p className="text-[12px] text-ink-soft">To renew or change the plan, contact us — payments are recorded here once received.</p>
