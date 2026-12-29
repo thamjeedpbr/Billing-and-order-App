@@ -65,7 +65,7 @@ received ─► diagnosing ─► waiting_approval ─► waiting_parts ─► i
    - **Approval:** if the bill goes above the estimate by more than the setting (default 10 %), the job moves to `waiting_approval`. Staff can then send a WhatsApp with the new amount, and mark it **Customer approved** (logged with who and when).
    - **Timeline:** status events, payments, messages sent and parts added or removed.
    - **Photos:** before and after.
-   - **Print:** job card (A4 or 80 mm), device sticker, delivery receipt (the sale receipt). The sticker prints on the shop's label template chosen in Settings › Labels › Other labels (sheet or roll, or straight to a TSPL / ZPL label printer — products.md §Labels › Other labels): job no. with its QR on the left, customer and the mobile's last 4 digits, device, problem, received / promised date; one per device of the batch. With no templates (or "Built-in layout") it keeps the fixed layout sized by Settings › Repair (`?size=`).
+   - **Print:** job card (A4 or 80 mm), device sticker, delivery receipt (the sale receipt). A shop can print the card and the sticker on its own layout (§Print layouts). The sticker prints on the shop's label template chosen in Settings › Labels › Other labels (sheet or roll, or straight to a TSPL / ZPL label printer — products.md §Labels › Other labels): job no. with its QR on the left, customer and the mobile's last 4 digits, device, problem, received / promised date; one per device of the batch. With no templates (or "Built-in layout") it keeps the fixed layout sized by Settings › Repair (`?size=`).
    - **Share:** WhatsApp click-to-chat with the tracking link (message templates per status).
 3. **Deliver** (modal, Bill):
    - It shows the lines, discount, the advance applied from the wallet, the balance, and the payment methods (as on the POS pay modal).
@@ -355,6 +355,17 @@ create table repair_settings_lists (               -- chips and checklist, per b
 - **Job page:** "Bought from …" under a stocked part, from the purchase behind its stock batch. Staff with `repair.view_part_cost` only, never on the tracking page, and only once the stock has left (at Deliver).
 - **Job page, batch and call:** a row of buttons at the top opens the other items of the same batch; the customer's numbers are call links.
 - **Job card papers:** `?format=` a4 (with the customer slip) · compact (one A4 page) · a5 (one A5 page) · 80. Settings › Repair › Job card picks the usual one (`cardFormat`). The one-page sizes shrink to fit, not below 60 %.
+
+## Print layouts (2026-12-29)
+The shop arranges its own **job card** and **item sticker** in Settings › Repair print layouts (`/settings/repair/layouts`, `repair.settings`). Nothing changes for a shop that makes none: the standard card and sticker stay.
+
+- **Editor** (`components/repairs/layouts/LayoutEditor.tsx`): any paper size (15–210 × 8–297 mm); add a field, own words, barcode, QR, tracking QR, customer signature, line or box; drag, resize by the corner, arrow keys (0.5 mm, Shift 5 mm), type exact mm, undo, zoom. Text that does not fit gets smaller, is cut with "…", or wraps. Warnings: past the edge, barcode too narrow to scan, two things on top of each other.
+- **Printed form:** add a picture of the pre-printed paper as a guide and place the fields on its blanks. The picture **never prints**. "Move the whole print" shifts everything by mm when the printer feeds a little off; **Test print** prints one page with an mm ruler.
+- **Choice:** one layout per kind for all branches, or per branch; deleting a layout returns its branches to the standard one. "Copy" starts a new layout from an old one. The last 20 saves are kept (Old versions › Put back). Two people saving the same layout: the second is told to reload.
+- **Printing:** card = one page per item of the batch (`?layout=`; the standard formats stay as buttons). Sticker goes through the label tools (`?t=L<id>`, `?qty=`), so it goes straight to a TSPL / ZPL printer or prints from the browser. Amounts have no currency sign.
+- **New job › Print after creating:** ticks for job card and sticker, and stickers per item; remembered on the device. With both on, one window prints the card, then opens the stickers (on a touch device: a "Next: print sticker" button).
+- **Code:** `lib/repair-layout.ts` (fields, sizes, placing, starters; pure), `services/repair-layouts.ts`, tables `repair_layouts`, `repair_layout_versions`, `repair_layout_choices` (migration 0112), test `tests/repair-layout.test.ts`.
+- **Not checked yet:** a real label printer, the desktop app's silent print of a custom paper size.
 
 ## Loyalty points (2026-12-28)
 With the Loyalty module on, a repair bill earns points at delivery, at the sales rate or at the repair rate set in

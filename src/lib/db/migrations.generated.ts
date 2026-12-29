@@ -2007,6 +2007,25 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "CREATE UNIQUE INDEX \"repair_charge_defaults_uq\" ON \"repair_charge_defaults\" USING btree (\"charge_type_id\",coalesce(\"price_group_id\", 0));",
    "CREATE INDEX \"repair_charge_defaults_business_idx\" ON \"repair_charge_defaults\" USING btree (\"business_id\");"
   ]
+ },
+ {
+  "tag": "0112_repair_layouts",
+  "when": 1798534960517,
+  "hash": "ed688528b52d40db60f868831c842e1306ca776f48d547393e34e80f9d2d3218",
+  "statements": [
+   "CREATE TABLE \"repair_layout_choices\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"repair_layout_choices_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"kind\" text NOT NULL,\n\t\"location_id\" bigint,\n\t\"layout_id\" bigint,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
+   "CREATE TABLE \"repair_layout_versions\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"repair_layout_versions_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"layout_id\" bigint NOT NULL,\n\t\"version\" integer NOT NULL,\n\t\"design\" jsonb NOT NULL,\n\t\"saved_by\" bigint,\n\t\"saved_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "CREATE TABLE \"repair_layouts\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"repair_layouts_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"kind\" text NOT NULL,\n\t\"name\" text NOT NULL,\n\t\"design\" jsonb NOT NULL,\n\t\"scan\" text,\n\t\"version\" integer DEFAULT 1 NOT NULL,\n\t\"created_by\" bigint,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone,\n\t\"deleted_at\" timestamp with time zone\n);",
+   "ALTER TABLE \"repair_layout_choices\" ADD CONSTRAINT \"repair_layout_choices_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"repair_layout_choices\" ADD CONSTRAINT \"repair_layout_choices_location_id_locations_id_fk\" FOREIGN KEY (\"location_id\") REFERENCES \"public\".\"locations\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"repair_layout_choices\" ADD CONSTRAINT \"repair_layout_choices_layout_id_repair_layouts_id_fk\" FOREIGN KEY (\"layout_id\") REFERENCES \"public\".\"repair_layouts\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"repair_layout_versions\" ADD CONSTRAINT \"repair_layout_versions_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"repair_layout_versions\" ADD CONSTRAINT \"repair_layout_versions_layout_id_repair_layouts_id_fk\" FOREIGN KEY (\"layout_id\") REFERENCES \"public\".\"repair_layouts\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+   "ALTER TABLE \"repair_layouts\" ADD CONSTRAINT \"repair_layouts_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE UNIQUE INDEX \"repair_layout_choices_uq\" ON \"repair_layout_choices\" USING btree (\"business_id\",\"kind\",coalesce(\"location_id\", 0));",
+   "CREATE INDEX \"repair_layout_versions_layout_idx\" ON \"repair_layout_versions\" USING btree (\"layout_id\",\"version\");",
+   "CREATE INDEX \"repair_layouts_business_idx\" ON \"repair_layouts\" USING btree (\"business_id\",\"kind\");"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

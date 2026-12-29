@@ -25,7 +25,7 @@ This replaces Part 2 of `modules/tax-and-invoice-templates.md` where the two dif
 | | Customer statement | `s/[token]` | A4 | n/a |
 | Purchases | Purchase order / GRN | `print/purchases/[id]` | A4 | n/a |
 | | Purchase return / debit note | **none** | — | n/a |
-| Repairs | Job card · intake receipt · sticker | `repairs/[id]/card`, `/receipt`, `/sticker` | A4 / 80 mm / label | tracking QR |
+| Repairs | Job card · intake receipt · sticker (card and sticker also on the shop's own layout: modules/repair.md §Print layouts) | `repairs/[id]/card`, `/receipt`, `/sticker` | A4 / 80 mm / label | tracking QR |
 | | Repair bill | via the sales invoice | A4 / 80 mm | yes |
 | Rentals | Agreement | `rentals/[id]/agreement` | A4 | n/a |
 | Used devices | Buy slip · tag · register/report | `used-devices/print/*` | A4 / 58 mm | n/a |

@@ -30,3 +30,4 @@ export * from "./einvoice";
 export * from "./hub";
 export * from "./loyalty";
 export * from "./pc-backup";
+export * from "./repair-layouts";

@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
-import { headers } from "next/headers";
 import QRCode from "qrcode";
 import { requirePermission } from "@/lib/auth/session";
 import { batchJobIds, getJob } from "@/lib/services/repair";
@@ -28,17 +27,22 @@ import { listAttachments } from "@/lib/services/attachments";
 import { latestSignatures } from "@/lib/signatures";
 import { businessCountry } from "@/lib/countries";
 import { showPhone } from "@/lib/phone-core";
-import { publicLinkOrigin } from "@/lib/public-origin";
+import { linkOrigin } from "@/lib/link-origin";
+import { jobLayoutValues, layoutFor } from "@/lib/services/repair-layouts";
+import { ReceiptAutoPrint } from "@/components/print/auto-print";
+import { LayoutPages } from "@/components/repairs/layouts/LayoutPages";
+import { ThenPrint } from "@/components/repairs/layouts/ThenPrint";
 
 /**
  * Job card (modules/repair.md §2 Print): one card per batch — every device of the batch the user may see — with the
  * tracking QR (made by our own qrcode library) and the job card terms. `?format=` a4 (full page with a tear-off slip) ·
  * compact (one A4 page) · a5 (one A5 page) · 80 (thermal printer); without it the size in Repair settings. Never prints the lock, costs or staff notes.
+ * A branch with its own layout (§12) prints that instead, one page per item (`?layout=` picks another).
  */
 export const metadata = { title: "Job card" };
 
-export default async function JobCard({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ format?: string }> }) {
-  const { id } = await params; const asked = (await searchParams).format;
+export default async function JobCard({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ format?: string; layout?: string; then?: string; qty?: string }> }) {
+  const { id } = await params; const sp = await searchParams; const asked = sp.format;
   const session = await requirePermission("repair.print");
   const first = await getJob(session, Number(id));
   if (!first) notFound();
@@ -47,9 +51,29 @@ export default async function JobCard({ params, searchParams }: { params: Promis
   const b = session.business!; const sym = b.currencySymbol;
   const shop = await publicShop(b.id, { locationId: first.job.locationId });
   const settings = repairSettings(b.settings);
-  const h = await headers();
-  // the website, also when printed on a shop PC (lib/public-origin.ts)
-  const origin = publicLinkOrigin() ?? `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host") ?? ""}`;
+  const origin = await linkOrigin();
+  // New job with both ticked: this page, then the stickers
+  const copies = Math.min(Math.max(Math.floor(Number(sp.qty)) || 1, 1), 50);
+  const then = sp.then === "sticker" ? `then=sticker&qty=${copies}` : "";
+  const next = then ? <ThenPrint href={`/repairs/${first.job.id}/sticker?qty=${copies}`} label="print sticker" /> : null;
+  // the shop's own layout (§12): the one picked, else the branch's; a standard size picked with ?format= wins
+  const own = await layoutFor(session, "card", first.job.locationId, Number(sp.layout) || null);
+  const link = (q: string) => `?${[q, then].filter(Boolean).join("&")}`;
+  if (own.layout && !(asked && CARD_FORMATS.some(([k]) => k === asked))) {
+    const l = own.layout, signed = l.design.els.some((e) => e.k === "sign"), signs = new Map<number, string>();
+    if (signed) for (const j of jobs) { const u = latestSignatures(await listAttachments(await getDb(), b.id, "repair_job", j.job.id)).intake?.url; if (u) signs.set(j.job.id, u); }
+    const values = await jobLayoutValues(session, jobs, origin, signs);
+    const chip = "rounded border border-line bg-white px-2.5 py-1 hover:border-accent";
+    return (<>
+      <LayoutPages design={l.design} pages={jobs.map((j, i) => ({ key: j.job.id, values: values[i]! }))} />
+      <div className="no-print mx-auto flex max-w-xl flex-wrap justify-center gap-1.5 px-2 text-[12px]">
+        {own.layouts.map((x) => <a key={x.id} className={x.id === l.id ? "rounded border border-accent bg-sel px-2.5 py-1 font-semibold text-accent" : chip} href={link(`layout=${x.id}`)}>{x.name}</a>)}
+        {CARD_FORMATS.map(([k, label]) => <a key={k} className={chip} href={link(`format=${k}`)}>Standard: {label}</a>)}
+      </div>
+      <ReceiptAutoPrint kind={l.design.w <= 90 ? "receipt" : "document"} />
+      {next}
+    </>);
+  }
   const format = CARD_FORMATS.find(([k]) => k === asked)?.[0] ?? settings.cardFormat;
   const thermal = format === "80", a5 = format === "a5", compact = a5 || format === "compact";
   const shell = await printShell(session, { kind: "repair_job_card", paper: thermal ? "thermal" : "a4", locationId: first.job.locationId });
@@ -61,11 +85,11 @@ export default async function JobCard({ params, searchParams }: { params: Promis
   const c = first.customer;
   // the customer's on-screen signatures (intake, and delivery once handed back)
   const sig = first.job.isInternal ? {} : latestSignatures(await listAttachments(await getDb(), b.id, "repair_job", first.job.id));
-  return (
+  return (<>
     <PrintShell head={shell.head} s={shell.s} paper={thermal ? "thermal" : "a4"} extraCss={compact ? compactCss(a5) : JC_CSS}
       title={first.job.batchNo && jobs.length > 1 ? { en: "Batch job card" } : undefined}
       meta={[["Job no.", first.job.batchNo && jobs.length > 1 ? `Batch ${first.job.batchNo}` : first.job.jobNo], ["Received", fmtDateTime(first.job.createdAt)]]}
-      switchHref={CARD_FORMATS.filter(([k]) => k !== format).map(([k, label]) => ({ href: `?format=${k}`, label }))}>
+      switchHref={[...CARD_FORMATS.filter(([k]) => k !== format).map(([k, label]) => ({ href: link(`format=${k}`), label })), ...own.layouts.map((x) => ({ href: link(`layout=${x.id}`), label: x.name }))]}>
       <Fit mm={compact ? (a5 ? 210 : 297) : null}>
       <table className="jc"><tbody>
         <tr><td className="w-28 font-semibold">Customer</td><td>{c?.name}{c?.mobile && !first.job.isInternal ? ` · ${showPhone(c.mobile, businessCountry(session.business))}` : ""}</td></tr>
@@ -144,7 +168,8 @@ export default async function JobCard({ params, searchParams }: { params: Promis
       )}
       </Fit>
     </PrintShell>
-  );
+    {next}
+  </>);
 }
 
 /** The one-page sizes shrink to fit; the full page and the roll take the length they need. */

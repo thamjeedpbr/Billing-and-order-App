@@ -1,7 +1,7 @@
 import type { Sql } from "postgres";
 import { AppError } from "@/lib/errors";
 import { apply, collect, START, SNAP_START, type Change, type Cursor, type SnapPos } from "./engine";
-import { REPAIR_ISSUE_TABLES, REPAIR_PRICE_TABLES, WEB_NODE } from "./node";
+import { REPAIR_ISSUE_TABLES, REPAIR_LAYOUT_TABLES, REPAIR_PRICE_TABLES, WEB_NODE } from "./node";
 import { adoptWebBusiness } from "./link-business";
 import { zatcaUp } from "./zatca-up";
 import { countRecords, pcDetail } from "./pc-check";
@@ -22,8 +22,9 @@ type State = { snap?: SnapPos; start?: Cursor; pull?: Cursor; push?: Cursor; ref
  * 3: the Fixed assets list and its depreciation (0108): a PC not updated yet has no tables for them and drops the rows.
  * 4: repair prices (0110: brands, models, charge types, charges): the same, page by page (a phone list is thousands of rows).
  * 5: repair issues (0111): which items a charge is used for, and its default charges.
+ * 6: the job cards and stickers the shop arranged (0112): a PC not updated yet has no tables for them and drops the rows.
  */
-const REFRESH = 5;
+const REFRESH = 6;
 /** Where the website pings this PC when something changed (near-instant sync, lib/sync/notify.ts). */
 /**
  * This PC's device token, for the website's password check at a user's first sign-in here (lib/desktop/login.ts). In
@@ -117,7 +118,7 @@ export async function runSync(sql: Sql, opts: { appUrl: string; token: string; b
     // 3a. once per REFRESH: those rows again, now that this PC's own edits of them are up. An older website ignores
     // `refresh` and answers a normal pull from `cursor` (just pulled: next to nothing); that answer is not used and this
     // is tried again next run.
-    for (const [level, what, tables] of [[1, "businesses", ["businesses"]], [2, "assets", ["documents"]], [3, "depreciation", ["fixed_assets", "depreciation_entries"]], [4, "repair_prices", REPAIR_PRICE_TABLES], [5, "repair_issues", REPAIR_ISSUE_TABLES]] as Array<[number, string, string[]]>) {
+    for (const [level, what, tables] of [[1, "businesses", ["businesses"]], [2, "assets", ["documents"]], [3, "depreciation", ["fixed_assets", "depreciation_entries"]], [4, "repair_prices", REPAIR_PRICE_TABLES], [5, "repair_issues", REPAIR_ISSUE_TABLES], [6, "repair_layouts", REPAIR_LAYOUT_TABLES]] as Array<[number, string, string[]]>) {
       if ((st.refreshed ?? 0) >= level || out.more || behind) continue;
       let done = false;
       while (!done) {

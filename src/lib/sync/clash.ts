@@ -7,7 +7,8 @@
  * - rename: a SKU / customer code is only a label. The received row is applied with the code made unique here
  *   ("0005" → "0005-S2", the same every time it arrives) and listed on Conflicts to give it a proper code. Two products
  *   that are really one show as duplicates there too (Merge). A barcode or a username taken twice the same way.
- * - merge + newest: a price has no name to tell two apart: the one changed last wins, the same on both nodes.
+ * - merge + newest: a price (or which layout a branch prints) has no name to tell two apart: the one changed last wins,
+ *   the same on both nodes.
  * - merge + last: the same issue added on both with other settings: those of the row changed last, the same on both nodes.
  * - rename + clear: a scale PLU can't carry a suffix (the scale reads digits), so the received one is saved without it.
  */
@@ -39,6 +40,7 @@ export const CLASHES: Record<string, Clash> = {
   recipes_name_uq: { table: "recipes", merge: "t.name = r.name" },
   attribute_sets_name_uq: { table: "attribute_sets", merge: "t.name = r.name" },
   custom_field_defs_uq: { table: "custom_field_defs", merge: "t.entity = r.entity and t.key = r.key" },
+  repair_layout_choices_uq: { table: "repair_layout_choices", merge: "t.kind = r.kind and coalesce(t.location_id, 0) = coalesce(r.location_id, 0)", newest: "layout_id" },
   // docs/27: one listing per category / product — the same listing made on two nodes is one
   ecom_category_listings_uq: { table: "ecom_category_listings", merge: "t.category_id = r.category_id" },
   ecom_product_listings_uq: { table: "ecom_product_listings", merge: "t.product_id = r.product_id" },

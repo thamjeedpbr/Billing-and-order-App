@@ -47,7 +47,7 @@ export function renderGlyphs(els: LabelEl[], dpi: number): GlyphWire[] {
     const dots = new Uint8Array(w * H);
     // anti-aliased edges darker than half grey print
     for (let i = 0; i < w * H; i++) dots[i] = px[i * 4]! * 0.299 + px[i * 4 + 1]! * 0.587 + px[i * 4 + 2]! * 0.114 < 128 ? 1 : 0;
-    const dx = e.align === "left" ? 0 : Math.max(0, Math.round((boxW - w) / 2));
+    const dx = e.align === "left" ? 0 : Math.max(0, e.align === "right" ? boxW - w : Math.round((boxW - w) / 2));
     out.set(key, glyphToWire(key, { ...packBits(dots, w, H), dx, dy: 0 }));
   }
   return [...out.values()];

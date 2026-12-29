@@ -29,10 +29,11 @@ function element(e: ThermalEl, x0: number, dpi: number): string[] {
   if (e.kind === "text") {
     const f = pickFont(Math.round(h * 1.2), w, e.text.length, dpi);
     const text = e.text.slice(0, Math.max(1, Math.floor(w / f.w)));
-    const tx = x + (e.align === "left" ? 0 : Math.max(0, Math.round((w - text.length * f.w) / 2))), ty = y + Math.max(0, Math.round((h - f.h) / 2));
+    const tx = x + (e.align === "left" ? 0 : Math.max(0, e.align === "right" ? w - text.length * f.w : Math.round((w - text.length * f.w) / 2))), ty = y + Math.max(0, Math.round((h - f.h) / 2));
     const line = (dx: number) => `TEXT ${tx + dx},${ty},"${f.name}",0,1,1,${q(text)}`;
     return e.bold ? [line(0), line(1)] : [line(0)]; // bold = struck twice, one dot apart
   }
+  if (e.kind === "rule") return [`BAR ${x},${y},${Math.max(1, w)},${Math.max(1, h)}`];
   if (e.type === "QR") {
     const cell = Math.max(1, Math.min(10, Math.floor(w / e.modules)));
     const side = cell * (e.modules - 4);

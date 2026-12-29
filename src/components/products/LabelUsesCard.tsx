@@ -8,7 +8,7 @@ import { saveLabelUsesAction } from "@/app/(app)/products/labels/actions";
 
 const HINT: Record<(typeof LABEL_USES)[number], string> = {
   usedTag: "Used devices › Print › Price tag — model, storage, grade, price, IMEI / serial barcode, UD no.",
-  repairSticker: "Repair job › Sticker — job no. with its QR code, customer, device, problem, dates.",
+  repairSticker: "Repair job › Sticker — job no. with its QR code, customer, device, problem, dates. A branch with its own sticker (Settings › Repair print layouts) prints that instead.",
 };
 
 /**

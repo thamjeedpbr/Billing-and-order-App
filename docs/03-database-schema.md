@@ -816,6 +816,7 @@ Full DDL is in the module docs; summary of what is added:
 | `payments.purpose` (`payment` \| `deposit`), `payments.ref_type`, `payments.ref_id` | repair/rental advances and rental deposits (deposits are excluded from the wallet balance) | modules/rental.md |
 | `attachments` (entity, entity_id, kind, storage_key …) | photos and ID proofs for jobs, used phones, hand-over/return | doc 25 M0 |
 | `repair_jobs`, `repair_status_events`, `repair_settings_lists` | repair | modules/repair.md |
+| `repair_layouts`, `repair_layout_versions`, `repair_layout_choices` | own job card / sticker layouts, their old versions, and the one each branch prints (`location_id` null = all branches) | modules/repair.md §Print layouts |
 | `used_device_details`, `used_device_questions` | used devices | modules/used-devices.md |
 | `rental_rates`, `rental_addons`, `rental_orders`, `rental_lines`, `rental_line_addons`, `rental_bookings` (exclusion constraint, `btree_gist`), `rental_extensions` | rental | modules/rental.md |
 | number sequences `repair` (JOB-), `used_buy` (UD-), `rental` (RENT-) | seeded when the module is switched on | — |

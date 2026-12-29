@@ -124,7 +124,7 @@ run("PC sync runs", () => {
       r = await runSync(pc, opts);
       expect(r).toMatchObject({ ok: true, pushed: 0 });
       expect(await country()).toBe(ae!.id);
-      expect(JSON.parse((await pc<{ v: string }[]>`select value as v from sync_meta where key = 'sync.state'`)[0]!.v).refreshed).toBe(5);
+      expect(JSON.parse((await pc<{ v: string }[]>`select value as v from sync_meta where key = 'sync.state'`)[0]!.v).refreshed).toBe(6);
       expect((await runSync(pc, opts)).pulled).toBe(0);
 
       // 3c. an asset bought on the website reaches the PC on the PC's own ledger; a PC that took it before it knew the
@@ -204,6 +204,35 @@ run("PC sync runs", () => {
       expect((await runSync(pc, opts)).pulled).toBe(0);
       // the PC presses "Add phone list" too: nothing new
       expect((await P.db.transaction((tx) => rp.addPhoneList(tx as never, P.session, list))).added).toBe(0);
+
+      // 3h. print layouts (0112): a PC on a version before had no tables for them; once updated it gets them, once
+      const rl = await import("../src/lib/services/repair-layouts");
+      await W.db.transaction(async (tx) => {
+        const { id } = await rl.createRepairLayout(tx as never, W.session, { kind: "sticker", name: "Bag", starter: "sticker-qr" });
+        await rl.saveLayoutChoice(tx as never, W.session, { kind: "sticker", locationId: null, choice: id });
+      });
+      const layouts = async (x: typeof web) => (await x<{ n: string; v: number; kind: string }[]>`select l.name as n, (select count(*)::int from repair_layout_versions v where v.layout_id = l.id) as v, c.kind from repair_layouts l join repair_layout_choices c on c.layout_id = l.id`)[0];
+      const bag = { n: "Bag", v: 1, kind: "sticker" };
+      expect(await layouts(web)).toEqual(bag);
+      await until(async () => { r = await runSync(pc, opts); return layouts(pc); }, (x) => !!x || !r.ok);
+      expect(await layouts(pc)).toEqual(bag);
+      await pc.begin(async (tx) => { await tx`select set_config('app.sync_origin', 'W', true)`; for (const t of ["repair_layout_choices", "repair_layout_versions", "repair_layouts"]) await tx.unsafe(`delete from ${t}`); });
+      await pc`update sync_meta set value = jsonb_set(value::jsonb, '{refreshed}', '5')::text where key = 'sync.state'`;
+      await until(async () => { r = await runSync(pc, opts); return layouts(pc); }, (x) => !!x || !r.ok);
+      expect(r).toMatchObject({ ok: true, pushed: 0, conflicts: 0 });
+      expect(await layouts(pc)).toEqual(bag);
+      expect((await runSync(pc, opts)).pulled).toBe(0);
+      // the same choice made on both while apart: the later one, on both, as each node's own layout
+      const [wLoc] = await web<{ id: string; uid: string }[]>`select id::text, uid::text from locations where name = 'Counter' and business_id = ${biz!.id}`;
+      const [pLoc] = await pc<{ id: string }[]>`select id::text from locations where uid = ${wLoc!.uid}`;
+      const [pLay] = await pc<{ id: string }[]>`select id::text from repair_layouts`;
+      await W.db.transaction((tx) => rl.saveLayoutChoice(tx as never, W.session, { kind: "sticker", locationId: Number(wLoc!.id), choice: "standard" }));
+      await P.db.transaction((tx) => rl.saveLayoutChoice(tx as never, P.session, { kind: "sticker", locationId: Number(pLoc!.id), choice: Number(pLay!.id) }));
+      const atCounter = async (x: typeof web) => (await x<{ n: string | null }[]>`select l.name as n from repair_layout_choices c left join repair_layouts l on l.id = c.layout_id where c.location_id is not null`).map((q) => q.n);
+      expect([await atCounter(web), await atCounter(pc)]).toEqual([[null], ["Bag"]]);
+      await until(async () => { r = await runSync(pc, opts); return atCounter(web); }, (x) => x[0] === "Bag" || !r.ok);
+      await runSync(pc, opts);
+      expect([await atCounter(web), await atCounter(pc)]).toEqual([["Bag"], ["Bag"]]);
 
       // 4. a PC that already has its own business is not mixed in
       await pc2`insert into businesses (name) values ('Offline Shop')`;

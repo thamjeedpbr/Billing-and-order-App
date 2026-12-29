@@ -51,6 +51,7 @@ const GROUPS: Array<{ title: string; icon: string; items: Item[] }> = [
     { href: "/settings/kitchen-stations", label: "Kitchen stations", perm: "kitchen.stations.manage", desc: "Cutting stations, KDS displays, prep counters" },
     { href: "/kitchen/screens", label: "Kitchen display screens", perm: "kitchen.stations.manage", desc: "TVs and tablets that show the kitchen's orders" },
     { href: "/settings/repair", label: "Repair", perm: "repair.settings", desc: "Job options, condition checklist, warranty, approval, job card terms" },
+    { href: "/settings/repair/layouts", label: "Repair print layouts", perm: "repair.settings", desc: "Arrange your own job card and item sticker, also on printed forms" },
     { href: "/settings/used-devices", label: "Used devices", perm: "used_devices.settings", desc: "Device types, and how they are bought, graded and priced" },
     { href: "/settings/rental", label: "Rental", perm: "rental.settings", desc: "Fleet location, grace time, agreement terms, fees" },
     { href: "/settings/loyalty", label: "Loyalty points", perm: "loyalty.settings", desc: "Points per amount spent, category rules, how points are redeemed" },

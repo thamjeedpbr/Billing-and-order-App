@@ -1,8 +1,25 @@
 import { barcodeSvg } from "@/lib/barcode";
+import type { LayoutPlaced } from "@/lib/repair-layout";
 import { isPlacedLabel, layoutLabel, pageOf, type LabelContext, type LabelItem, type LabelTemplate, type PlacedLabel } from "@/lib/labels";
 
 /** A label of a sheet: a product label (laid out from the template) or one already placed (used-phone tag, repair sticker). */
 export type SheetItem = LabelItem | PlacedLabel;
+
+/** Placed elements in mm, inside a `relative` box: what every label and repair layout is drawn from. */
+export function PlacedEls({ els }: { els: LayoutPlaced[] }) {
+  return <>{els.map((e, i) => e.kind === "text" ? (
+        <div key={i} style={{ position: "absolute", left: `${e.xMm}mm`, top: `${e.yMm}mm`, width: `${e.wMm}mm`, height: `${e.hMm * 1.15}mm`, fontSize: `${e.hMm}mm`, lineHeight: 1.15, fontWeight: e.bold ? 700 : 400,
+          fontFamily: e.mono ? '"Quikpair Currency", ui-monospace, Menlo, Consolas, monospace' : undefined, letterSpacing: e.mono ? "0.04em" : undefined, textAlign: e.align ?? "center", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{e.text}</div>
+      ) : e.kind === "rule" ? (
+        <div key={i} style={{ position: "absolute", left: `${e.xMm}mm`, top: `${e.yMm}mm`, width: `${e.wMm}mm`, height: `${e.hMm}mm`, background: "#000", printColorAdjust: "exact", WebkitPrintColorAdjust: "exact" }} />
+      ) : e.kind === "image" ? (
+        // the customer's signature from our own storage
+        <img key={i} src={e.url} alt="Customer signature" style={{ position: "absolute", left: `${e.xMm}mm`, top: `${e.yMm}mm`, width: `${e.wMm}mm`, height: `${e.hMm}mm`, objectFit: "contain" }} />
+      ) : (
+        <div key={i} style={{ position: "absolute", left: `${e.xMm}mm`, top: `${e.yMm}mm`, width: `${e.wMm}mm`, height: `${e.hMm}mm`, lineHeight: 0 }}
+          dangerouslySetInnerHTML={{ __html: barcodeSvg(e, { width: e.wMm, height: e.hMm }) }} />
+      ))}</>;
+}
 
 /**
  * Barcode labels on paper (modules/products.md §Labels). Server- and client-safe: the print page and the preview on
@@ -13,13 +30,7 @@ export function Label({ item, t, ctx }: { item: SheetItem; t: LabelTemplate; ctx
   const els = isPlacedLabel(item) ? item.els : layoutLabel(item, t, ctx).els;
   return (
     <div className="label relative overflow-hidden bg-white text-black" style={{ width: `${t.labelWMm}mm`, height: `${t.labelHMm}mm`, fontFamily: '"Quikpair Currency", Arial, Helvetica, sans-serif' }}>
-      {els.map((e, i) => e.kind === "text" ? (
-        <div key={i} style={{ position: "absolute", left: `${e.xMm}mm`, top: `${e.yMm}mm`, width: `${e.wMm}mm`, height: `${e.hMm * 1.15}mm`, fontSize: `${e.hMm}mm`, lineHeight: 1.15, fontWeight: e.bold ? 700 : 400,
-          fontFamily: e.mono ? '"Quikpair Currency", ui-monospace, Menlo, Consolas, monospace' : undefined, letterSpacing: e.mono ? "0.04em" : undefined, textAlign: e.align ?? "center", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{e.text}</div>
-      ) : (
-        <div key={i} style={{ position: "absolute", left: `${e.xMm}mm`, top: `${e.yMm}mm`, width: `${e.wMm}mm`, height: `${e.hMm}mm`, lineHeight: 0 }}
-          dangerouslySetInnerHTML={{ __html: barcodeSvg(e, { width: e.wMm, height: e.hMm }) }} />
-      ))}
+      <PlacedEls els={els} />
     </div>
   );
 }
