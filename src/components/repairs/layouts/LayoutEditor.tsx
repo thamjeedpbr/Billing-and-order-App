@@ -228,7 +228,6 @@ export function LayoutEditor({ layout, shop }: { layout: { id: number; kind: Lay
               <button type="button" title="Back to 100%" className="w-11 text-center text-[13px] tabular-nums" onClick={() => setZoom(1)}>{Math.round(zoom * 100)}%</button>
               <Button type="button" variant="secondary" aria-label="Bigger view" onClick={() => setZoom(Math.min(3, zoom + 0.25))}>+</Button>
             </div>
-            {warnings.length > 0 && <ul className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-[13px] text-amber-900">{warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
             <div ref={stage} data-stage="" className="overflow-auto rounded-lg border border-line bg-zebra p-4" onPointerDown={() => setSel(null)}>
               <div className="relative mx-auto" style={{ width: d.w * PX * z, height: d.h * PX * z }}>
                 <div className="absolute left-0 top-0 origin-top-left overflow-hidden bg-white text-black shadow-[0_0_0_1px_#b9c6d8,0_4px_14px_rgba(16,24,40,.12)]" style={{ width: `${d.w}mm`, height: `${d.h}mm`, transform: `scale(${z})`, fontFamily: LAYOUT_FONT,
@@ -247,6 +246,8 @@ export function LayoutEditor({ layout, shop }: { layout: { id: number; kind: Lay
                 ); })}
               </div>
             </div>
+            {/* under the paper: above it, a warning coming up mid-drag would push the paper away from the mouse */}
+            {warnings.length > 0 && <ul className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-[13px] text-amber-900">{warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
             <p className="text-[12.5px] text-ink-soft">Drag to move, drag the blue corner to resize. Arrow keys move the selected field by half a mm, with Shift by 5 mm. The details shown are made up.</p>
           </div>
         </div>
