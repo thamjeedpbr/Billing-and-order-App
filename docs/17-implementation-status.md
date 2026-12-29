@@ -1,6 +1,6 @@
 # 17 — Implementation status
 
-Living page: what is **built and verified**, what is designed but not built, and where the code lives. Update with every phase commit. Specs stay authoritative in `modules/*.md`; this page only tracks delivery. Last update: **2026-12-28**.
+Living page: what is **built and verified**, what is designed but not built, and where the code lives. Update with every phase commit. Specs stay authoritative in `modules/*.md`; this page only tracks delivery. Last update: **2026-12-29**.
 
 Live: https://billing-and-order-app.adamclientdata1.workers.dev (Cloudflare Workers + Supabase Mumbai, Hyperdrive `billing-db`). Demo logins: `pnpm db:seed:users` → `owner@demo.local` … `viewer@demo.local` / `Demo@12345`.
 
@@ -698,3 +698,8 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - New job, add to batch and "+ Labour" take the customer's price; parts on a job use the price group too. The price group sits next to the mobile number on the customer form, with its own permission.
 - Migration **0110**. Products › Brands is brands only again. **The website first, then the desktop release.**
 - Tests: `tests/repair-prices.test.ts`, `tests/sync-repair-prices.test.ts`, `tests/sync-client.test.ts`, `tests/brand-models.test.ts`, `tests/contact-price-group.test.ts`.
+
+## Repair issues and default charges — 2026-12-29 — modules/repair.md §Repair prices
+- An issue (Display change, Battery change…) is a charge with a default per price group and the items it is for; each model can have its own price. Picking the issue on a job fills its charge. A price group with no price of its own on a model uses that model's Normal price.
+- New: Issues & default charges, the model panel, item buttons and brand list, an Issues sheet in the Excel file, and `repair_prices.*` in the AI connector.
+- Migration **0111** (`repair_charge_types.used_for`, `repair_charge_defaults`); a shop PC downloads both once after its update (`REFRESH` 5). **The website first, then the desktop release.**

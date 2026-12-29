@@ -7,7 +7,7 @@ import * as schema from "../src/lib/db/schema";
 import { PERMISSIONS } from "../src/lib/auth/permissions";
 import type { Session } from "../src/lib/auth/session";
 import type { Tx } from "../src/lib/services/stock";
-import { mapFileHeader, readPrice, samePrice } from "../src/lib/repair-price-shape";
+import { mapFileHeader, mapIssueHeader, readPrice, resolvePrice, samePrice, sortSheets } from "../src/lib/repair-price-shape";
 import * as rp from "../src/lib/services/repair-prices";
 import { addLine, addDeviceToBatch, addToBatchSchema, createJobs, createJobsSchema, lineInSchema, searchParts } from "../src/lib/services/repair";
 
@@ -37,7 +37,7 @@ async function inRollback(fn: (tx: Tx, x: X) => Promise<void>, repair: Record<st
       await tx.execute(sql`delete from repair_model_charges where business_id = ${bid}`); await tx.execute(sql`delete from repair_models where business_id = ${bid}`); await tx.execute(sql`delete from repair_brands where business_id = ${bid}`);
       await tx.execute(sql`update repair_charge_types set deleted_at = now() where business_id = ${bid} and deleted_at is null`);
       await tx.execute(sql`update locations set default_price_group_id = null where business_id = ${bid} and default_price_group_id is not null`);
-      const types = await rp.saveChargeTypes(tx, session, rp.saveChargeTypesSchema.parse({ charges: [{ name: "Labour" }, { name: "Diagnosis", onNewJobs: false }] }));
+      const types = [await issue(tx, session, { name: "Labour", onNewJobs: true }), await issue(tx, session, { name: "Diagnosis" })];
       const [g] = await tx.insert(schema.priceGroups).values({ businessId: bid, name: `B2B ${Math.random()}` }).returning();
       await fn(tx, { bid, session, labour: types[0]!.id, diag: types[1]!.id, b2b: g!.id,
         customer: async (group = null, customerGroup = null) => Number((await tx.execute<{ id: number }>(sql`insert into contacts (business_id, kind, display_name, mobile, price_group_id, customer_group_id) values (${bid}, 'customer', 'RP', '9000077777', ${group}, ${customerGroup}) returning id`))[0]!.id),
@@ -46,6 +46,7 @@ async function inRollback(fn: (tx: Tx, x: X) => Promise<void>, repair: Record<st
     }).catch((e) => { if (e !== ROLLBACK) throw e; });
   } finally { await client.end(); }
 }
+const issue = (tx: Tx, session: Session, v: unknown) => rp.saveIssue(tx, session, rp.saveIssueSchema.parse(v));
 const save = (tx: Tx, session: Session, v: unknown) => rp.saveRepairPrices(tx, session, rp.saveRepairPricesSchema.parse(v));
 const list = (tx: Tx, session: Session, q: Partial<rp.RepairPriceQuery> = {}) => rp.listRepairPrices(tx, session, { category: "phone", ...q });
 const phone = (name: string, prices: Record<string, string> = {}) => ({ category: "phone", brand: "Apple", name, prices });
@@ -61,6 +62,25 @@ describe("prices as typed and the Excel columns", () => {
     expect(samePrice("450.0000", "450")).toBe(true); expect(samePrice("", "0")).toBe(false);
     const types = [{ id: 1, name: "Labour" }, { id: 2, name: "Screen - front" }], groups = [{ id: 0, name: "Normal" }, { id: 7, name: "B2B" }];
     expect(mapFileHeader(["ref", "Brand", "MODEL", "labour - normal", "Labour – B2B", "Screen – front – B2B", "Notes", "Labour"], types, groups)).toEqual(["ref", "brand", "model", "1:0", "1:7", "2:7", "", ""]);
+  });
+});
+
+describe("the price order and the two sheets", () => {
+  it("falls back place by place, and says from where", () => {
+    const own: Record<string, string> = {}, def: Record<string, string> = {}, ask = (g: number | null, skip?: "own") => { const r = resolvePrice({ model: (k) => own[k], fallback: (k) => def[k] }, 1, g, skip); return r && `${r.value} ${r.from}`; };
+    expect(ask(7)).toBeNull();
+    def["1:0"] = "300"; expect(ask(7)).toBe("300 default_normal"); expect(ask(null)).toBe("300 default");
+    def["1:7"] = "200"; expect(ask(7)).toBe("200 default");
+    own["1:0"] = "500"; expect(ask(7)).toBe("500 model_normal"); expect(ask(null, "own")).toBe("300 default");
+    own["1:7"] = "0"; expect(ask(7)).toBe("0 own"); expect(ask(7, "own")).toBe("500 model_normal"); // 0 is a price
+  });
+  it("knows each sheet by its columns", async () => {
+    expect(mapIssueHeader(["issue", "USED FOR", "On every job", "normal", "B2B", "x"], [{ id: 0, name: "Normal" }, { id: 7, name: "B2B" }])).toEqual(["name", "usedFor", "everyJob", "g0", "g7", ""]);
+    const { readWorkbook, writeWorkbook } = await import("../src/lib/xlsx");
+    const models = [["Ref", "Item", "Brand", "Model"], ["", "Phone", "Apple", "iPhone"]], issues = [["Issue", "Normal"], ["Labour", "300"]];
+    const back = await readWorkbook(writeWorkbook([{ rows: issues, sheet: "Issues" }, { rows: models, sheet: "Models" }]));
+    expect(back).toEqual([issues, models]);
+    expect(sortSheets(back)).toEqual({ table: models, issues }); expect(sortSheets([models])).toEqual({ table: models, issues: [] }); expect(sortSheets([issues])).toEqual({ table: [], issues });
   });
 });
 
@@ -96,7 +116,14 @@ run("repair prices", () => {
     expect((await rp.repairPriceOptions(tx, without(RP.groups))).groups).toEqual([{ id: 0, name: "Normal" }]);
     await expect(rp.renameBrand(tx, without(RP.rename), { id: m!.brandId, name: "X" })).rejects.toThrow(RP.rename);
     await expect(rp.removeBrand(tx, without(RP.remove), { id: m!.brandId })).rejects.toThrow(RP.remove);
-    await expect(rp.saveChargeTypes(tx, without(RP.charges), { charges: [] })).rejects.toThrow(RP.charges);
+    await expect(issue(tx, without(RP.charges), { name: "New" })).rejects.toThrow(RP.charges);
+    await expect(issue(tx, without(RP.charges), { id: labour, name: "Labor", onNewJobs: true })).rejects.toThrow(RP.charges);
+    await expect(rp.removeIssue(tx, without(RP.charges), { id: labour })).rejects.toThrow(RP.charges);
+    await expect(issue(tx, without(RP.change), { name: "New", defaults: { 0: "10" } })).rejects.toThrow(RP.change);
+    await expect(save(tx, without(RP.groups), { defaults: { [`${labour}:${b2b}`]: "1" } })).rejects.toThrow(RP.groups);
+    await save(tx, session, { defaults: { [`${labour}:0`]: "300", [`${labour}:${b2b}`]: "200" } });
+    expect((await rp.repairPriceOptions(tx, without(RP.see))).defaults).toEqual({});
+    expect((await rp.repairPriceOptions(tx, without(RP.groups))).defaults).toEqual({ [`${labour}:0`]: "300" });
     await expect(rp.addPhoneList(tx, without(RP.readyList), { brands: ["Apple"] })).rejects.toThrow(RP.readyList);
     await expect(rp.repairPriceExport(tx, without(RP.download), { category: "phone" })).rejects.toThrow(RP.download);
     await expect(rp.previewRepairFile(tx, without(RP.upload), [["Ref"], ["x"]])).rejects.toThrow(RP.upload);
@@ -157,15 +184,15 @@ run("repair prices", () => {
     const t2 = [table[0]!, row({ 1: cat, 2: "Zed", 3: "Four" }), row({ 1: cat, 2: "Zed", 3: "One", [col("Labour – Normal")]: "70" })];
     expect(await rp.previewRepairFile(tx, without(rp.RP.add), t2)).toMatchObject({ new: 0, change: 1, problems: 1 });
     expect(await rp.previewRepairFile(tx, without(rp.RP.change), t2)).toMatchObject({ new: 1, change: 0, problems: 1 });
-    expect((await rp.repairPriceExport(tx, without(rp.RP.see), { category: "phone" })).header).toEqual(["Ref", "Category", "Brand", "Model"]);
+    expect((await rp.repairPriceExport(tx, without(rp.RP.see), { category: "phone" })).header).toEqual(["Ref", "Item", "Brand", "Model"]);
     expect((await rp.repairPriceExport(tx, without(rp.RP.groups), { category: "phone" })).header.length).toBe(6);
   }));
 
   it("the customer's price: own group, customer group, branch, Normal", () => inRollback(async (tx, { bid, session, customer, labour, diag, b2b }) => {
     await save(tx, session, { add: [phone("iPhone 13", { [`${labour}:0`]: "500", [`${labour}:${b2b}`]: "400", [`${diag}:0`]: "100" })] });
     const [cg] = await tx.insert(schema.customerGroups).values({ businessId: bid, name: `CG ${Math.random()}`, priceGroupId: b2b }).returning();
-    const loc = session.locationIds[0]!, ask = async (contactId: number, model = "iphone 13") => (await rp.jobCharges(tx, bid, { contactId, locationId: loc, brand: "apple", model, deviceType: "phone" })).charges.map((c) => [c.name, c.amount, c.normal, c.onNewJobs]);
-    const plain = await customer(), group = [["Labour", "400", false, true], ["Diagnosis", "100", true, false]], normal = [["Labour", "500", false, true], ["Diagnosis", "100", false, false]];
+    const loc = session.locationIds[0]!, ask = async (contactId: number, model = "iphone 13") => (await rp.jobCharges(tx, bid, { contactId, locationId: loc, brand: "apple", model, deviceType: "phone" })).charges.map((c) => [c.name, c.amount, c.from, c.onNewJobs]);
+    const plain = await customer(), group = [["Labour", "400", "own", true], ["Diagnosis", "100", "model_normal", false]], normal = [["Labour", "500", "own", true], ["Diagnosis", "100", "own", false]];
     expect(await ask(plain)).toEqual(normal);
     expect(await ask(await customer(b2b))).toEqual(group);
     expect(await ask(await customer(null, cg!.id))).toEqual(group);
@@ -198,6 +225,96 @@ run("repair prices", () => {
     // a later price change leaves these jobs alone
     await save(tx, session, { change: [{ id: (await list(tx, session)).rows[0]!.id, prices: { [`${labour}:${b2b}`]: "999" } }] });
     expect(await lines(tx, b)).toEqual(["Labour 400"]);
+  }));
+
+  it("the price order: the model's own, its Normal, the group's default, the default Normal", () => inRollback(async (tx, { bid, session, customer, labour, diag, b2b }) => {
+    await save(tx, session, { add: [phone("iPhone 13"), phone("iPhone 14", { [`${labour}:0`]: "500" }), phone("iPhone 15", { [`${labour}:0`]: "500", [`${labour}:${b2b}`]: "400" })], defaults: { [`${labour}:0`]: "300", [`${labour}:${b2b}`]: "200", [`${diag}:0`]: "100" } });
+    const ask = async (contactId: number, model: string, deviceType = "phone") => (await rp.jobCharges(tx, bid, { contactId, locationId: session.locationIds[0]!, brand: "Apple", model, deviceType })).charges.map((c) => `${c.name} ${c.amount} ${c.from}`);
+    const B = await customer(b2b), N = await customer();
+    expect(await ask(B, "iPhone 15")).toEqual(["Labour 400 own", "Diagnosis 100 default_normal"]);
+    expect(await ask(B, "iPhone 14")).toEqual(["Labour 500 model_normal", "Diagnosis 100 default_normal"]); // not the B2B default of 200
+    expect(await ask(B, "iPhone 13")).toEqual(["Labour 200 default", "Diagnosis 100 default_normal"]);
+    expect(await ask(N, "iPhone 13")).toEqual(["Labour 300 default", "Diagnosis 100 default"]);
+    expect(await ask(N, "Not on the list")).toEqual(["Labour 300 default", "Diagnosis 100 default"]);
+    // an issue is offered only for its own items
+    const display = await issue(tx, session, { name: "Display change", usedFor: ["phone"], defaults: { 0: "1000" } });
+    expect(await ask(N, "iPhone 13")).toContain("Display change 1000 default");
+    expect((await ask(N, "MacBook", "laptop")).join()).not.toContain("Display");
+    // clearing a default, and the server uses the default on the job's bill
+    const j = (await createJobs(tx, session, jobs(B, [{ brand: "Apple", model: "iPhone 13", problems: ["Display change"], charges: [{ chargeTypeId: labour }, { chargeTypeId: display.id }] }]))).ids[0]!;
+    expect(await lines(tx, j)).toEqual(["Labour 200", "Display change 1000"]); expect(Number((await job(tx, j)).estimate)).toBe(1200);
+    await save(tx, session, { defaults: { [`${labour}:${b2b}`]: null } });
+    expect(await ask(B, "iPhone 13")).toContain("Labour 300 default_normal");
+  }));
+
+  it("issues: add, change, remove; the same name twice is refused; not learned as a What's wrong word", () => inRollback(async (tx, { bid, session, customer, b2b }) => {
+    const a = await issue(tx, session, { name: " Battery  change ", usedFor: ["phone", "tablet"], defaults: { 0: "500", [b2b]: "350" } });
+    const now = async () => { const o = await rp.repairPriceOptions(tx, session); return { c: o.charges.find((c) => c.id === a.id), n: o.defaults[`${a.id}:0`], g: o.defaults[`${a.id}:${b2b}`] }; };
+    expect(await now()).toEqual({ c: { id: a.id, name: "Battery change", onNewJobs: false, usedFor: ["phone", "tablet"] }, n: "500", g: "350" });
+    await expect(issue(tx, session, { name: "BATTERY CHANGE" })).rejects.toThrow("already in the list");
+    await expect(issue(tx, session, { name: "X", usedFor: ["spaceship"] })).rejects.toThrow("Pick the items");
+    await issue(tx, session, { id: a.id, name: "Battery", usedFor: null, defaults: { [b2b]: null } });
+    expect(await now()).toEqual({ c: { id: a.id, name: "Battery", onNewJobs: false, usedFor: null }, n: "500", g: undefined });
+    const words = async () => JSON.stringify((await tx.execute<{ s: unknown }>(sql`select settings -> 'repair' -> 'problems' as s from businesses where id = ${bid}`))[0]!.s ?? []);
+    await createJobs(tx, session, jobs(await customer(), [{ brand: "Apple", problems: ["Battery", "A word of its own"] }]));
+    expect(await words()).toContain("A word of its own");
+    await rp.removeIssue(tx, session, { id: a.id });
+    expect(await now()).toEqual({ c: undefined, n: undefined, g: undefined });
+    await expect(rp.removeIssue(tx, session, { id: a.id })).rejects.toThrow("removed already");
+    // the name is free again; another company can't touch ours
+    const again = await issue(tx, session, { name: "Battery" });
+    await expect(rp.removeIssue(tx, { ...session, business: { ...session.business!, id: -1 } } as Session, { id: again.id })).rejects.toThrow("removed already");
+  }));
+
+  it("Excel: the Issues sheet adds and changes issues, and the Models sheet can use a new one at once", () => inRollback(async (tx, { session, without, labour, b2b }) => {
+    await save(tx, session, { add: [phone("iPhone 13", { [`${labour}:0`]: "500" })], defaults: { [`${labour}:0`]: "300" } });
+    const out = await rp.repairPriceExport(tx, session, { category: "phone" }), text = (t: Array<Array<string | number | null>>) => t.map((r) => r.map((c) => String(c ?? "")));
+    const table = text([out.header, ...out.rows]), issues = text(out.issues), group = (await rp.repairPriceOptions(tx, session)).groups.find((g) => g.id === b2b)!.name;
+    expect(issues[0]!.slice(0, 4)).toEqual(["Issue", "Used for", "On every job", "Normal"]);
+    expect(issues[1]!.slice(0, 4)).toEqual(["Labour", "All", "Yes", "300"]);
+    expect(await rp.previewRepairFile(tx, session, table, issues)).toMatchObject({ new: 0, change: 0, problems: 0 });
+    const row = (name: string, items: string, every: string, normal: string, b = "") => issues[0]!.map((h, i) => [name, items, every, normal][i] ?? (h === group ? b : ""));
+    const phoneName = table[1]![1]!;
+    issues[1] = row("labour", "", "", "default", "250"); // back to no Normal default, and a new one for the group
+    issues.push(row("Display change", phoneName, "no", "1000", "700"), row("Bad one", "Spaceship", "maybe", "abc"), row("Display change", "", "", ""));
+    table[0]!.push("Display change – Normal", "Bad one – Normal"); table[1]!.push("1800", "5"); table[1]![table[0]!.indexOf("Labour – Normal")] = "default";
+    const seen = await rp.previewRepairFile(tx, session, table, issues);
+    expect(seen).toMatchObject({ new: 1, change: 2, problems: 2, ignored: ["Bad one – Normal"] });
+    expect((await rp.repairPriceOptions(tx, session)).charges).toHaveLength(2); // nothing saved yet
+    await rp.applyRepairFile(tx, session, table, issues);
+    const o = await rp.repairPriceOptions(tx, session), display = o.charges.find((c) => c.name === "Display change")!;
+    expect(display).toMatchObject({ usedFor: ["phone"], onNewJobs: false });
+    expect(o.defaults).toEqual({ [`${labour}:${b2b}`]: "250", [`${display.id}:0`]: "1000", [`${display.id}:${b2b}`]: "700" });
+    expect((await list(tx, session)).rows[0]!.prices).toEqual({ [`${display.id}:0`]: "1800.0000" });
+    expect(await rp.applyRepairFile(tx, session, table, issues)).toMatchObject({ new: 0, change: 0 });
+    // default prices need only the price permission, a new issue its own
+    const two = [issues[0]!, row("Labour", "", "", "310"), row("New one", "", "", "")];
+    expect(await rp.previewRepairFile(tx, without(rp.RP.charges), [], two)).toMatchObject({ change: 1, new: 0, problems: 1 });
+    await rp.applyRepairFile(tx, without(rp.RP.charges), [], two);
+    expect((await rp.repairPriceOptions(tx, session)).defaults[`${labour}:0`]).toBe("310");
+  }));
+
+  it("by name (AI connector): old and new price, everything wrong told at once, nothing half saved", () => inRollback(async (tx, { session, without, labour, b2b }) => {
+    await save(tx, session, { add: [phone("iPhone 13", { [`${labour}:0`]: "500" }), phone("iPad"), { category: "tablet", brand: "Apple", name: "iPad", prices: {} }] });
+    const o = await rp.repairPriceOptions(tx, session), group = o.groups.find((g) => g.id === b2b)!.name;
+    const set = (v: unknown, s = session) => rp.setPricesByName(tx, s, rp.setPricesSchema.parse(v));
+    const r = await set({ models: [{ brand: "apple", model: "IPHONE 13", issue: "labour", price: 600 }, { brand: "Apple", model: "iPhone 13", issue: "Labour", group: group.toUpperCase(), price: "450" }], defaults: [{ issue: "Labour", price: 300 }] });
+    expect(r).toEqual({ saved: 3, changes: [{ model: "Apple iPhone 13", issue: "Labour", group: "Normal", before: "500", now: "600" }, { model: "Apple iPhone 13", issue: "Labour", group, before: null, now: "450" }, { issue: "Labour", group: "Normal", before: null, now: "300" }] });
+    const err = await set({ models: [{ brand: "Apple", model: "iPhone 13", issue: "Labour", price: 1 }, { brand: "Apple", model: "iPhone 99", issue: "Screen", group: "VIP", price: 1 }, { brand: "Apple", model: "iPad", issue: "Labour", price: 1 }] }).catch((e: Error) => e.message);
+    for (const x of ["Nothing was saved", "iPhone 99 is not in the list", 'no issue "Screen"', 'no price group "VIP"', "iPad is under more than one item"]) expect(err).toContain(x);
+    const read = async () => rp.readPricesByName(tx, session, { item: "phone", issue: "Labour", search: "iphone 13", page: 1 });
+    expect((await read()).models[0]).toMatchObject({ model: "iPhone 13", pays_now: { Normal: "600", [group]: "450" } });
+    await set({ models: [{ brand: "Apple", model: "iPhone 13", issue: "Labour", price: null }, { brand: "Apple", model: "iPhone 13", issue: "Labour", group, price: null }] });
+    expect((await read()).models[0]).toMatchObject({ own_prices: {}, pays_now: { Normal: "300", [group]: "300" } });
+    await expect(set({ defaults: [{ issue: "Labour", price: 1 }] }, without(rp.RP.change))).rejects.toThrow(rp.RP.change);
+    // issues: only what is given changes
+    const one = (v: unknown, s = session) => rp.setIssueByName(tx, s, rp.setIssueSchema.parse(v));
+    const phoneName = o.categories.find((c) => c.key === "phone")!.name;
+    expect(await one({ issue: "Display change", used_for: [phoneName], defaults: [{ price: 1000 }, { group, price: 700 }] })).toMatchObject({ added: true });
+    expect(await one({ issue: "display change", new_name: "Screen change", every_job: true })).toMatchObject({ added: false, name: "Screen change" });
+    expect((await rp.repairPriceOptions(tx, session)).charges.at(-1)).toMatchObject({ name: "Screen change", usedFor: ["phone"], onNewJobs: true });
+    await expect(one({ issue: "Fan", used_for: ["Spaceship"] })).rejects.toThrow('no item "Spaceship"');
+    await expect(one({ issue: "Fan" }, without(rp.RP.charges))).rejects.toThrow(rp.RP.charges);
   }));
 
   it("labour on a warranty job is free when the shop's rule says so", () => inRollback(async (tx, { session, customer, labour }) => {

@@ -27,6 +27,7 @@ import { displayTimeZone } from "@/lib/format";
 import { jobTimes, jobPartRequests } from "@/lib/services/repair-extras";
 import { repairUsers } from "@/lib/services/repair";
 import { TimeLogCard, PartsToOrderCard, PickupCard } from "@/components/repairs/JobExtrasCards";
+import { issueNames } from "@/lib/services/repair-prices";
 import { itemFacts } from "@/lib/services/repair-items";
 import { publicLinkOrigin } from "@/lib/public-origin";
 
@@ -41,15 +42,16 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
   if (!v) notFound();
   const { job } = v;
   const db = await getDb();
-  const [catalog, pay, photos, shop, times, parts, staff] = await Promise.all([
+  const [catalog, pay, photos, shop, times, parts, staff, issues] = await Promise.all([
     brandCatalog(session), repairPayOptions(session),
     getDb().then((db) => listAttachments(db, session.business!.id, "repair_job", job.id)),
     publicShop(session.business!.id, { locationId: job.locationId }),
     jobTimes(db, session, job.id),
     jobPartRequests(db, session, job.id),
     repairUsers(session),
+    issueNames(db as never, session.business!.id),
   ]);
-  const settings = repairSettings(session.business!.settings);
+  const settings = { ...repairSettings(session.business!.settings), issues };
   const L = statusLabels(settings);
   const msg = { origin: publicLinkOrigin(), templates: settings.messages, labels: L, shop: shop?.name ?? session.business!.name, shopPhone: shop?.mobile ?? "", sym: session.business!.currencySymbol, auto: autoRepairPrompts(session.business!.settings),
     batchDevices: v.batch.length ? [job, ...v.batch].map((b) => `${deviceName(b)} (${b.jobNo})`) : undefined };

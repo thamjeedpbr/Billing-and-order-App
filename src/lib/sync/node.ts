@@ -60,3 +60,5 @@ export async function ensureWebNode(sql: Sql): Promise<void> {
 
 /** The repair price list, parents first: downloaded whole by a PC updated to 0110 (client.ts REFRESH 4). */
 export const REPAIR_PRICE_TABLES = ["repair_brands", "repair_charge_types", "repair_models", "repair_model_charges"];
+/** Issues with their items and default charges: again by a PC updated to 0111 (client.ts REFRESH 5). */
+export const REPAIR_ISSUE_TABLES = ["repair_charge_types", "repair_charge_defaults"];

@@ -11,7 +11,7 @@ const body = z.object({
   cursor: z.object({ x: z.string().regex(/^\d{1,20}$/), s: z.string().regex(/^\d{1,19}$/) }).optional(),
   // the business row again (a PC downloaded before its country travelled — lib/sync/client.ts REFRESH)
   // or the assets bought (downloaded before a PC knew their asset ledger)
-  refresh: z.enum(["businesses", "assets", "depreciation", "repair_prices"]).optional(),
+  refresh: z.enum(["businesses", "assets", "depreciation", "repair_prices", "repair_issues"]).optional(),
   // the end of a run: what the PC still has to send, and whether it is the shop PC (docs/18 §0 "Changing setup")
   report: z.object({ pending: z.boolean(), hub: z.boolean(), detail: pcCheckSchema.optional() }).optional(),
 });

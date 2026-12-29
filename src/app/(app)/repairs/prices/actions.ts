@@ -23,7 +23,11 @@ export const listedPricesAction = action({ schema: P.listedPricesSchema, permiss
 export const saveRepairPricesAction = action({ schema: P.saveRepairPricesSchema, permission: "repair.prices.open", run: async (i, s) => { const r = await tx((t) => P.saveRepairPrices(t, s, i)); changed(); return r; } });
 export const renameRepairBrandAction = action({ schema: P.renameBrandSchema, permission: "repair.models.rename", run: async (i, s) => { const r = await tx((t) => P.renameBrand(t, s, i)); changed(); return r; } });
 export const removeRepairBrandAction = action({ schema: P.removeBrandSchema, permission: "repair.models.remove", run: async (i, s) => { const r = await tx((t) => P.removeBrand(t, s, i)); changed(); return r; } });
-export const saveChargeTypesAction = action({ schema: P.saveChargeTypesSchema, permission: "repair.charge_types.manage", run: async (i, s) => { const r = await tx((t) => P.saveChargeTypes(t, s, i)); changed(); return r; } });
+export const saveIssueAction = action({ schema: P.saveIssueSchema, permission: "repair.prices.open", run: async (i, s) => { const r = await tx((t) => P.saveIssue(t, s, i)); changed(); return r; } });
+export const removeIssueAction = action({ schema: P.removeIssueSchema, permission: "repair.charge_types.manage", run: async (i, s) => { const r = await tx((t) => P.removeIssue(t, s, i)); changed(); return r; } });
+/** By name, for the AI connector (lib/mcp/writes.ts). */
+export const setRepairPricesAction = action({ schema: P.setPricesSchema, permission: "repair.prices.change", run: async (i, s) => { const r = await tx((t) => P.setPricesByName(t, s, i)); changed(); return r; } });
+export const setRepairIssueAction = action({ schema: P.setIssueSchema, permission: "repair.prices.open", run: async (i, s) => { const r = await tx((t) => P.setIssueByName(t, s, i)); changed(); return r; } });
 
 /** "+ Add new…" in the brand and model fields of a job. */
 export const quickAddBrandAction = action({ schema: P.quickBrandSchema, permission: "repair.models.add", run: async (i, s) => { const r = await tx((t) => P.quickAddBrand(t, s, i)); changed(); return r; } });
@@ -36,5 +40,5 @@ export async function phoneListBrandsAction() {
 export const addPhoneListAction = action({ schema: P.addPhoneListSchema, permission: "repair.models.ready_list", run: async (i, s) => { const r = await tx((t) => P.addPhoneList(t, s, i)); changed(); return r; } });
 
 export const exportRepairPricesAction = action({ schema: P.repairPriceQuerySchema, permission: "repair.prices.download", run: async (q, s) => P.repairPriceExport((await getDb()) as never, s, q) });
-export const previewRepairFileAction = action({ schema: P.repairFileSchema, permission: "repair.prices.upload", run: async (i, s) => P.previewRepairFile((await getDb()) as never, s, i.table) });
-export const applyRepairFileAction = action({ schema: P.repairFileSchema, permission: "repair.prices.upload", run: async (i, s) => { const r = await tx((t) => P.applyRepairFile(t, s, i.table)); changed(); return r; } });
+export const previewRepairFileAction = action({ schema: P.repairFileSchema, permission: "repair.prices.upload", run: async (i, s) => P.previewRepairFile((await getDb()) as never, s, i.table, i.issues) });
+export const applyRepairFileAction = action({ schema: P.repairFileSchema, permission: "repair.prices.upload", run: async (i, s) => { const r = await tx((t) => P.applyRepairFile(t, s, i.table, i.issues)); changed(); return r; } });

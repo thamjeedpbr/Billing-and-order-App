@@ -303,6 +303,9 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
                 await tx.unsafe(`update ${qi(c.t)} t set ${v} = r.${v}, updated_at = r.updated_at from jsonb_populate_record(null::${qi(c.t)}, $1::text::jsonb) r
                   where t.uid = $2::uuid and (coalesce(r.updated_at, r.created_at), coalesce(r.${v}, -1)) > (coalesce(t.updated_at, t.created_at), coalesce(t.${v}, -1))`, [JSON.stringify(local), same.uid]);
               }
+              const last = (clash.last ?? []).filter((col) => col in local); // a node on an older version doesn't send a new column
+              if (last.length) await tx.unsafe(`update ${qi(c.t)} t set ${last.map((col) => `${qi(col)} = r.${qi(col)}`).join(", ")}, updated_at = coalesce(r.updated_at, r.created_at) from jsonb_populate_record(null::${qi(c.t)}, $1::text::jsonb) r
+                where t.uid = $2::uuid and (coalesce(r.updated_at, r.created_at), r.uid::text) > (coalesce(t.updated_at, t.created_at), t.uid::text) and (${last.map((col) => `t.${qi(col)} is distinct from r.${qi(col)}`).join(" or ")})`, [JSON.stringify(local), same.uid]);
               await tx`insert into sync_aliases (tbl, uid, local_uid) values (${c.t}, ${c.u}, ${same.uid}::uuid) on conflict (tbl, uid) do update set local_uid = excluded.local_uid`;
               aliases.set(`${c.t}:${c.u}`, same.uid);
               idCache.set(`${c.t}:${c.u}`, same.id);

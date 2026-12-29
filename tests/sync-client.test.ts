@@ -124,7 +124,7 @@ run("PC sync runs", () => {
       r = await runSync(pc, opts);
       expect(r).toMatchObject({ ok: true, pushed: 0 });
       expect(await country()).toBe(ae!.id);
-      expect(JSON.parse((await pc<{ v: string }[]>`select value as v from sync_meta where key = 'sync.state'`)[0]!.v).refreshed).toBe(4);
+      expect(JSON.parse((await pc<{ v: string }[]>`select value as v from sync_meta where key = 'sync.state'`)[0]!.v).refreshed).toBe(5);
       expect((await runSync(pc, opts)).pulled).toBe(0);
 
       // 3c. an asset bought on the website reaches the PC on the PC's own ledger; a PC that took it before it knew the
@@ -137,7 +137,7 @@ run("PC sync runs", () => {
       expect(await onPc()).toEqual({ l: "Computers", uid: led!.uid });
       await pc.begin(async (tx) => { await tx`select set_config('app.sync_origin', 'W', true)`; await tx`update documents set asset_ledger_id = null where uid = ${bought!.uid}`; });
       await pc`update sync_meta set value = jsonb_set(value::jsonb, '{refreshed}', '1')::text where key = 'sync.state'`;
-      expect(await runSync(pc, opts)).toMatchObject({ ok: true, pulled: 3, pushed: 0, conflicts: 0 }); // the asset, and the two charges of the repair price list (REFRESH 4)
+      expect(await runSync(pc, opts)).toMatchObject({ ok: true, pulled: 5, pushed: 0, conflicts: 0 }); // the asset, and the two repair charges (REFRESH 4 and 5)
       expect((await onPc())!.uid).toBe(led!.uid);
       expect((await runSync(pc, opts)).pulled).toBe(0); // only once
 
@@ -163,7 +163,7 @@ run("PC sync runs", () => {
       expect(await assetOnPc()).toEqual(there);
       await pc.begin(async (tx) => { await tx`select set_config('app.sync_origin', 'W', true)`; await tx`delete from depreciation_entries`; await tx`delete from fixed_assets`; });
       await pc`update sync_meta set value = jsonb_set(value::jsonb, '{refreshed}', '2')::text where key = 'sync.state'`;
-      expect(await runSync(pc, opts)).toMatchObject({ ok: true, pulled: 4, conflicts: 0 }); // and the two charges again
+      expect(await runSync(pc, opts)).toMatchObject({ ok: true, pulled: 6, conflicts: 0 }); // and the two charges again, twice
       expect(await assetOnPc()).toEqual(there);
       expect((await runSync(pc, opts)).pulled).toBe(0);
 
@@ -190,6 +190,17 @@ run("PC sync runs", () => {
       expect(r).toMatchObject({ ok: true, pushed: 0, conflicts: 0 });
       expect(await count(pc)).toEqual(all);
       expect((await pc`select c.amount::float as a from repair_model_charges c join repair_models m on m.id = c.model_id where m.uid = ${wm!.uid}`)[0]!.a).toBe(500);
+      expect((await runSync(pc, opts)).pulled).toBe(0);
+      // 3g. issues (0111): a PC on a version before it dropped the items and the default charges; once updated it gets them
+      await W.db.transaction((tx) => rp.saveIssue(tx as never, W.session, rp.saveIssueSchema.parse({ id: Number(wt!.id), name: "Labour", onNewJobs: true, usedFor: ["phone"], defaults: { 0: "300" } })));
+      const issue = async () => (await pc<{ u: string[] | null; a: number | null }[]>`select t.used_for as u, (select d.amount::float from repair_charge_defaults d where d.charge_type_id = t.id) as a from repair_charge_types t where t.name = 'Labour'`)[0];
+      await until(async () => { r = await runSync(pc, opts); return issue(); }, (x) => x?.a === 300 || !r.ok);
+      expect(await issue()).toEqual({ u: ["phone"], a: 300 });
+      await pc.begin(async (tx) => { await tx`select set_config('app.sync_origin', 'W', true)`; await tx`delete from repair_charge_defaults`; await tx`update repair_charge_types set used_for = null`; });
+      await pc`update sync_meta set value = jsonb_set(value::jsonb, '{refreshed}', '4')::text where key = 'sync.state'`;
+      await until(async () => { r = await runSync(pc, opts); return issue(); }, (x) => x?.a === 300 || !r.ok);
+      expect(r).toMatchObject({ ok: true, pushed: 0, conflicts: 0 });
+      expect(await issue()).toEqual({ u: ["phone"], a: 300 });
       expect((await runSync(pc, opts)).pulled).toBe(0);
       // the PC presses "Add phone list" too: nothing new
       expect((await P.db.transaction((tx) => rp.addPhoneList(tx as never, P.session, list))).added).toBe(0);

@@ -241,7 +241,7 @@ create table brand_models (
 );
 create unique index brand_models_name_uq on brand_models (brand_id, name) where deleted_at is null;
 
--- repair prices (migration 0110, modules/repair.md §Repair prices); all four also have created_at / updated_at.
+-- repair prices (migration 0110, modules/repair.md §Repair prices); all also have created_at / updated_at.
 -- updated_at stays empty until a person changes the row (sync reads that)
 create table repair_brands (id bigint generated always as identity primary key, business_id bigint not null references businesses(id),
   name text not null, seed_key text /* line of the ready-made list */, deleted_at timestamptz);           -- one live lower(name), one seed_key per business
@@ -254,6 +254,12 @@ create table repair_model_charges (id bigint generated always as identity primar
   model_id bigint not null references repair_models(id), charge_type_id bigint not null references repair_charge_types(id),
   price_group_id bigint references price_groups(id) /* null = Normal */, amount numeric(18,4) /* inc. tax, null = no price */);
 create unique index repair_model_charges_uq on repair_model_charges (model_id, charge_type_id, coalesce(price_group_id, 0));
+-- 0111: an issue is a charge type; which items it is for, and its default charge per price group
+alter table repair_charge_types add column used_for text[];   -- item keys (phone, laptop…); null = all items
+create table repair_charge_defaults (id bigint generated always as identity primary key, business_id bigint not null references businesses(id),
+  charge_type_id bigint not null references repair_charge_types(id), price_group_id bigint references price_groups(id),   -- null = Normal
+  amount numeric(18,4));   -- null = no default
+create unique index repair_charge_defaults_uq on repair_charge_defaults (charge_type_id, coalesce(price_group_id, 0));
 
 create table categories (
   id bigint generated always as identity primary key,

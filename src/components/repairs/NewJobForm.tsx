@@ -21,7 +21,7 @@ import { PatternLock } from "./IntakeBits";
 import { SuggestTags } from "./SuggestFields";
 import { ItemFields, ItemTypePicker } from "./ItemFields";
 import { useCatalog } from "./BrandModelFields";
-import { JobChargesBox, labourFree, NO_PICKS, useJobCharges, type ChargePicks } from "./JobCharges";
+import { issuePrice, JobChargesBox, labourFree, NO_PICKS, useJobCharges, type ChargePicks } from "./JobCharges";
 import type { BrandCatalog } from "@/lib/services/repair";
 
 type ImeiInfo = Awaited<ReturnType<typeof imeiInfoAction>>;
@@ -338,7 +338,7 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
                   {d.cameBackFromJobId && <span className="text-ink">Linked to {d.cameBackFromJobNo} — item, problems{d.keepLock ? " and lock" : ""} copied.</span>}
                 </div>
               )}
-              <SuggestTags label="What's wrong" options={L.problems} value={d.problems} onChange={(v) => set(d.key, { problems: v })} canLearn={canLearnChips} />
+              <SuggestTags label="What's wrong" options={L.problems} value={d.problems} onChange={(v) => set(d.key, { problems: v })} canLearn={canLearnChips} side={issuePrice(charges, d, sym)} />
               <Field label="Problem description"><Textarea rows={2} value={d.description} onChange={(e) => set(d.key, { description: e.target.value })} placeholder="What the customer says (optional)" /></Field>
               <button type="button" aria-expanded={out} onClick={() => setMore((xs) => (out ? xs.filter((x) => x !== d.key) : [...xs, d.key]))} className="-mx-4 flex min-h-12 items-center gap-2 border-y border-line-soft px-4 text-left hover:bg-sel">
                 <Icon name="plus" className={`h-4 w-4 shrink-0 text-accent transition-transform ${out ? "rotate-45" : ""}`} />

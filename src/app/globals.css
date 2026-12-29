@@ -135,6 +135,11 @@ main :is(.overflow-auto, .overflow-x-auto, .overflow-y-auto, .overflow-scroll, .
 .dt thead th.act { z-index: 2; }
 .dt tbody tr:hover td.act { background: var(--zebra); }
 
+/* Repair prices: the model names stay on the left while the issues scroll sideways. */
+main .price-grid .dt, [role="dialog"] .dt { --pin-h: 0px; }
+@media (width >= 40rem) { .price-grid > :first-child { width: max-content; min-width: 100%; } }
+.price-grid .dt thead th:first-child { z-index: 3; background: #fff; }
+
 /* Navigation progress bar */
 .nav-progress { background: linear-gradient(90deg, #8FB8FF, #fff); transform-origin: left; animation: navgrow 6s cubic-bezier(.1,.7,.2,1) forwards; box-shadow: 0 0 8px rgba(255,255,255,.6); }
 .nav-progress-done { background: #fff; transform: scaleX(1); opacity: 0; transition: opacity .25s ease; }
