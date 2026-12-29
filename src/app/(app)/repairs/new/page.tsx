@@ -14,7 +14,7 @@ export default async function NewRepairPage() {
       customers={opts.customers} locations={opts.locations} users={opts.users} methods={opts.methods} accounts={opts.accounts}
       defaultLocationId={opts.defaultLocationId} settings={settings} sym={session.business!.currencySymbol}
       canAssign={can(session, "repair.assign_technician")} defaultTechnicianId={repairScope(session) === "assigned" ? session.user.id : null}
-      canPrint={can(session, "repair.print")} canBackdate={can(session, "repair.backdate")} canLearnChips={can(session, "repair.settings")} suggestions={suggestions} catalog={catalog}
+      canPrint={can(session, "repair.print")} canBackdate={can(session, "repair.backdate")} canLearnChips={can(session, "repair.settings")} canEditPrice={can(session, "repair.edit_price")} suggestions={suggestions} catalog={catalog}
       agents={agents}
     />
   );

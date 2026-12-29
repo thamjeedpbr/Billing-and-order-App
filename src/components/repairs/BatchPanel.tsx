@@ -13,10 +13,11 @@ import { CollectPaymentModal, type PaymentAccountOption, type PaymentMethodOptio
 import { SuggestTags } from "./SuggestFields";
 import { ItemFields, ItemTypePicker } from "./ItemFields";
 import { useCatalog } from "./BrandModelFields";
+import { JobChargesBox, NO_PICKS, useJobCharges } from "./JobCharges";
 import type { BrandCatalog } from "@/lib/services/repair";
 import { WarrantyStepModal, warrantyPayload, type DeliverExtrasValue, type WarrantyValue } from "./JobWarranty";
 
-type Perms = { changeStatus: boolean; deliver: boolean; update: boolean; create: boolean; credit: boolean; backdate?: boolean };
+type Perms = { changeStatus: boolean; deliver: boolean; update: boolean; create: boolean; credit: boolean; backdate?: boolean; /** repair.edit_price: amounts of the charges can be changed */ editPrice?: boolean };
 
 /**
  * The batch on the job page (devices handed in together): each job's total, paid and pending, the shared advance,
@@ -89,7 +90,7 @@ export function BatchPanel({ v, perms, sym, labels, settings, catalog, methods, 
           toast("Money taken for the batch"); setModal(null); router.refresh();
         })} />}
       {modal === "status" && <StatusAllModal v={v} labels={labels} canBackdate={!!perms.backdate} onClose={() => setModal(null)} />}
-      {modal === "add" && <AddDeviceModal v={v} settings={settings} catalog={catalog} onClose={() => setModal(null)} />}
+      {modal === "add" && <AddDeviceModal v={v} settings={settings} catalog={catalog} sym={sym} canEditPrice={!!perms.editPrice} onClose={() => setModal(null)} />}
       {modal === "link" && <LinkModal v={v} onClose={() => setModal(null)} />}
       {modal === "remove" && <RemoveModal v={v} sym={sym} onClose={() => setModal(null)} />}
       {modal === "deliver" && b && !bw && <WarrantyStepModal title={`Deliver batch ${b.batchNo} — warranty`} terms={warranty.terms} defaultDays={warranty.days} canBackdate={false} hasBill={false} printOnly
@@ -152,14 +153,16 @@ function StatusAllModal({ v, labels, canBackdate, onClose }: { v: RepairJobView;
   );
 }
 
-function AddDeviceModal({ v, settings, catalog: initialCatalog, onClose }: { v: RepairJobView; settings: RepairSettings; catalog: BrandCatalog; onClose: () => void }) {
+function AddDeviceModal({ v, settings, catalog: initialCatalog, sym, canEditPrice, onClose }: { v: RepairJobView; settings: RepairSettings; catalog: BrandCatalog; sym: string; canEditPrice: boolean; onClose: () => void }) {
   const router = useRouter(); const [pending, start] = useTransition();
-  const [d, setD] = useState({ deviceType: v.job.deviceType, imei: "", imei2: "", brand: "", model: "", colour: "", itemDetails: {} as Record<string, string>, problems: [] as string[], description: "", estimate: "" });
+  const [d, setD] = useState({ deviceType: v.job.deviceType, imei: "", imei2: "", brand: "", model: "", colour: "", itemDetails: {} as Record<string, string>, problems: [] as string[], description: "", estimate: "", charges: NO_PICKS });
+  const charges = useJobCharges(v.job.contactId, v.job.locationId, [d]);
   const L = chipsFor(settings, d.deviceType); const catalog = useCatalog(initialCatalog);
   const [err, setErr] = useState<string | null>(null);
   const save = () => start(async () => {
-    setErr(null);
-    const r = await addDeviceToBatchAction({ jobId: v.job.id, device: { ...d, estimate: d.estimate || null, waUpdates: v.job.waUpdates } });
+    setErr(charges.bad(d) ? "Type an amount for each ticked charge, or untick it" : null);
+    if (charges.bad(d)) return;
+    const r = await addDeviceToBatchAction({ jobId: v.job.id, device: { ...d, charges: charges.send(d), estimate: d.estimate || null, waUpdates: v.job.waUpdates } });
     if (!r.ok) { setErr(r.error.message); return; }
     toast(`Job ${r.data.jobNo} added to batch ${r.data.batchNo}`);
     onClose(); router.refresh();
@@ -171,12 +174,13 @@ function AddDeviceModal({ v, settings, catalog: initialCatalog, onClose }: { v: 
         <ItemTypePicker types={settings.itemTypes.filter((t) => t.on || t.key === d.deviceType)} value={d.deviceType} onChange={(deviceType) => setD({ ...d, deviceType, itemDetails: {}, problems: [] })} />
         <ItemFields type={L.type} v={d} set={(p) => setD((x) => ({ ...x, ...p }))} catalog={catalog} autoFocus />
         <SuggestTags label="What's wrong" options={L.problems} value={d.problems} onChange={(p) => setD({ ...d, problems: p })} />
+        <JobChargesBox d={d} api={charges} set={(c) => setD((x) => ({ ...x, charges: c }))} sym={sym} canEdit={canEditPrice} />
         <div className="grid grid-cols-[1fr_160px] gap-3">
           <Field label="Description"><Input value={d.description} onChange={(e) => setD({ ...d, description: e.target.value })} /></Field>
-          <Field label="Estimate"><Input type="number" min="0" step="any" value={d.estimate} onChange={(e) => setD({ ...d, estimate: e.target.value })} /></Field>
+          <Field label="Estimate"><Input type="number" min="0" step="any" placeholder={String(charges.sum(d))} value={d.estimate} onChange={(e) => setD({ ...d, estimate: e.target.value })} /></Field>
         </div>
         {err && <Alert>{err}</Alert>}
-        <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>Back</Button><Button disabled={pending} onClick={save}>{pending ? "Saving…" : "Add item"}</Button></div>
+        <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>Back</Button><Button disabled={pending || charges.loading} onClick={save}>{pending ? "Saving…" : "Add item"}</Button></div>
       </div>
     </Modal>
   );

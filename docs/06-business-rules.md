@@ -162,6 +162,7 @@ for each output o (primary + by-products):
 - Advance = unallocated receipt (`ref_type repair_job`) — i.e. wallet money — set against the bill on Deliver. Allowed before any price exists.
 - Deliver (one transaction): finalise the sale (INV number) → apply advance → payment or credit (credit-limit rules as any sale) → job `delivered` → `warranty_until` = today + warranty days → commission accrual for the technician at delivery.
 - Bill above estimate by more than the setting % → `waiting_approval` until marked approved.
+- Charges (Repairs › Repair prices) and parts use the price group of the customer → customer group → branch, else Normal. An empty group price means Normal; no Normal price either = staff type the amount. The server decides; another amount needs `repair.edit_price`. A saved job keeps its amounts.
 - Internal job (refurbish): not billed; its part cost (+ labour cost entered) is added to the linked serial's layer (`addCostToLayer`).
 - Loyalty points: the job bill earns like any sale (parts + labour after discount), at the sales rate or at the repair rate from Settings › Loyalty points. Once per bill; a refund, return or cancelled bill takes them back (modules/loyalty.md §5a).
 - Lock secret encrypted (pgcrypto); revealing it needs `repair.view_lock` and writes an audit row. Never printed or shown on `/t/[token]`.

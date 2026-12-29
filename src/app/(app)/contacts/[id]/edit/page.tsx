@@ -14,5 +14,5 @@ export default async function EditContact({ params }: { params: Promise<{ id: st
   const missing = need.find((k) => !can(session, k));
   if (missing) throw new ForbiddenError(missing);
   const o = await contactFormOptions(session.business!.id);
-  return <ContactForm id={c.id} initial={c as never} defaultKind={c.kind === "supplier" ? "supplier" : "customer"} {...o} backTo={`/contacts/${c.id}`} />;
+  return <ContactForm id={c.id} initial={c as never} defaultKind={c.kind === "supplier" ? "supplier" : "customer"} {...o} canSetPriceGroup={can(session, "contact.customer.set_price_group")} backTo={`/contacts/${c.id}`} />;
 }

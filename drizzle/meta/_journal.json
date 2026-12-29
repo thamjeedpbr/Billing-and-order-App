@@ -771,6 +771,13 @@
       "when": 1798456492727,
       "tag": "0109_commission_source_optional",
       "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1798458188764,
+      "tag": "0110_repair_prices",
+      "breakpoints": true
     }
   ]
 }

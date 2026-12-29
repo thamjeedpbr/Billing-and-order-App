@@ -299,7 +299,7 @@ export const WRITES: CatalogEntry[] = [
 
   // repairs
   write({ name: "repairs.create", module: "repair", fn: createJobsNoLock, metaOf: R.createJobsAction, hide: LOCK.map((k) => `devices.${k}`), ref: (d) => (Array.isArray(d.ids) && d.ids.length ? `repair:${d.ids[0]}` : null),
-    description: "Book in repair jobs for a customer (contactId): one per device, with brand / model / IMEI, problems and an estimate if known. advance takes money now. Phone lock codes are never entered through an assistant — the shop types them in the app." }),
+    description: "Book in repair jobs for a customer (contactId): one per device, with brand / model / IMEI, problems and an estimate if known. devices.charges puts the shop's own repair charges on the bill at the price of this customer and model. advance takes money now. Phone lock codes are never entered through an assistant — the shop types them in the app." }),
   write({ name: "repairs.update", module: "repair", fn: R.updateJobAction as Fn, hide: LOCK, ref: (_d, i) => `repair:${i.jobId}`,
     description: "Change a repair job: only the fields given change (estimate, problems, promised date, technician, customer …)." }),
   write({ name: "repairs.set_status", module: "repair", fn: R.changeStatusAction as Fn, ref: (_d, i) => `repair:${i.jobId}`,

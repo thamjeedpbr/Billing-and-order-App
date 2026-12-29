@@ -5,6 +5,7 @@ import { businesses, locations } from "./tenant";
 import { users } from "./auth";
 import { contacts } from "./contacts";
 import { products } from "./products";
+import { priceGroups } from "./master";
 import { documents, documentLines, productSerials } from "./documents";
 
 // docs/25 — the shop-type modules: Repair (modules/repair.md), Used devices (modules/used-devices.md) and Rental
@@ -23,6 +24,49 @@ export type RepairPickup = {
   drop?: { address?: string | null; at?: string | null; done?: string | null } | null;
   riderId?: number | null; charge?: string | null; note?: string | null;
 };
+
+// ── Repair prices (modules/repair.md §Repair prices): what a shop charges per model. Repair's own brands and models: products
+// keep theirs (`brands`). A category is an item type of Settings › Repair (its key, as in repair_jobs.device_type).
+// `seedKey`: the name came from the ready-made list. Kept when the row is renamed or removed, so the list never brings it back.
+const live = sql`deleted_at is null`;
+export const repairBrands = pgTable("repair_brands", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  name: text("name").notNull(),
+  seedKey: text("seed_key"),
+  ...timestamps, ...softDelete,
+}, (t) => [uniqueIndex("repair_brands_name_uq").on(t.businessId, sql`lower(${t.name})`).where(live), uniqueIndex("repair_brands_seed_uq").on(t.businessId, t.seedKey)]);
+
+export const repairModels = pgTable("repair_models", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  brandId: fk("brand_id").notNull().references(() => repairBrands.id),
+  category: text("category").notNull(),
+  name: text("name").notNull(),
+  seedKey: text("seed_key"),
+  ...timestamps, ...softDelete,
+}, (t) => [uniqueIndex("repair_models_name_uq").on(t.brandId, t.category, sql`lower(${t.name})`).where(live), uniqueIndex("repair_models_seed_uq").on(t.businessId, t.seedKey), index("repair_models_list_idx").on(t.businessId, t.category)]);
+
+/** Labour, Diagnosis…: the price columns. `onNewJobs` = ticked by itself on a new job. */
+export const repairChargeTypes = pgTable("repair_charge_types", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  name: text("name").notNull(),
+  sortOrder: integer("sort_order").notNull().default(0),
+  onNewJobs: boolean("on_new_jobs").notNull().default(true),
+  ...timestamps, ...softDelete,
+}, (t) => [uniqueIndex("repair_charge_types_name_uq").on(t.businessId, sql`lower(${t.name})`).where(live)]);
+
+/** One price, tax included. No price group = the Normal price. A cleared price keeps its row with no amount, so clearing syncs. */
+export const repairModelCharges = pgTable("repair_model_charges", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  modelId: fk("model_id").notNull().references(() => repairModels.id),
+  chargeTypeId: fk("charge_type_id").notNull().references(() => repairChargeTypes.id),
+  priceGroupId: fk("price_group_id").references(() => priceGroups.id),
+  amount: numeric("amount", money),
+  ...timestamps,
+}, (t) => [uniqueIndex("repair_model_charges_uq").on(t.modelId, t.chargeTypeId, sql`coalesce(${t.priceGroupId}, 0)`), index("repair_model_charges_business_idx").on(t.businessId)]);
 
 export const repairJobs = pgTable("repair_jobs", {
   id: id(),

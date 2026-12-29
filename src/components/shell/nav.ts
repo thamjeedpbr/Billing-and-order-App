@@ -52,6 +52,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/repairs/new", label: "New repair job", perm: "repair.create", icon: "adjust" },
     { href: "/repairs/board", label: "Technician board", perm: "repair.board", icon: "adjust" },
     { href: "/repairs/crm", label: "Repair CRM", perm: "repair.view_all|repair.view_own|repair.view_assigned_only", also: "feedback.follow_up", icon: "users" },
+    { href: "/repairs/prices", label: "Repair prices", perm: "repair.prices.open", icon: "tag" },
     { href: "/repairs/parts", label: "Parts to order", perm: "repair.view_all|repair.view_own|repair.view_assigned_only", icon: "box" },
     { href: "/reports?find=Repairs", label: "Repair reports", perm: "repair.report.own|repair.report.all", icon: "book" },
   ]},

@@ -670,7 +670,7 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 ## New repair job page, brands and models — 2026-12-28
 - New job and the Repairs list are laid out like Quikpair's, in this app's blue. New job: item cards with "+ Additional information", copy an item, technician and date the same for all or each item's own, items and estimated total in the side panel, F2 / F4. Brand and Model suggest as you type; What's wrong opens its list on a click (`components/repairs/SuggestFields.tsx`).
 - Repairs list: "All" tab, payment tabs, one search bar with Scan and Filters, six columns.
-- Products › Brands and models: one list for products and repairs (migration **0107**, `brand_models`). The model list starts empty.
+- (Replaced the same day by Repairs › Repair prices, see below.) Products › Brands and models: one list for products and repairs (migration **0107**, `brand_models`). The model list starts empty.
 - Settings › Repair › Brand and model on a job: type freely (default) or pick from the list only.
 - Tests: `tests/brand-models.test.ts`, `tests/suggest-match.test.ts`.
 
@@ -692,3 +692,9 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Migration `0109_commission_source_optional`: `commission_entries.source_id` may be empty. An entry from an older app arrives without a bill link ("—" in the list and the report) instead of a wrong one or being refused. **PCs need the desktop release with it; entries already synced are not corrected.**
 - Not done: other columns that still travel as a plain id — `payments.ref_id`, `feedback.source_id`, `attachments` / `video_evidence` / `audit_logs.entity_id`, `repair_jobs.reopened_from_job_id`, `rental_bookings.swapped_to_booking_id`, `staff_documents.replaced_by_id`, `locations.invoice_scheme_id`, and the bill id in `documents.meta.mergedInto`.
 - Tests: `tests/sync-commissions.test.ts`.
+
+## Repair prices — 2026-12-28 — modules/repair.md §Repair prices
+- Repairs › Repair prices: the shop's own repair brands and models, charges (Labour, Diagnosis, more) per model and price group, on one screen; Excel download and upload; a ready-made list of 4,140 phone names (up to 27 Dec 2026, no prices). One permission per action.
+- New job, add to batch and "+ Labour" take the customer's price; parts on a job use the price group too. The price group sits next to the mobile number on the customer form, with its own permission.
+- Migration **0110**. Products › Brands is brands only again. **The website first, then the desktop release.**
+- Tests: `tests/repair-prices.test.ts`, `tests/sync-repair-prices.test.ts`, `tests/sync-client.test.ts`, `tests/brand-models.test.ts`, `tests/contact-price-group.test.ts`.

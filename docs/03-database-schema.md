@@ -231,7 +231,7 @@ create table brands (
 );
 create unique index brands_name_uq on brands (business_id, name) where deleted_at is null;
 
--- models of a brand, for repair jobs (migration 0107); jobs keep the names as text
+-- models of a brand (migration 0107). Not used since 0110: repairs have their own lists (repair_brands …, end of this block)
 create table brand_models (
   id bigint generated always as identity primary key,
   business_id bigint not null references businesses(id),
@@ -240,6 +240,20 @@ create table brand_models (
   created_at timestamptz not null default now(), updated_at timestamptz, deleted_at timestamptz
 );
 create unique index brand_models_name_uq on brand_models (brand_id, name) where deleted_at is null;
+
+-- repair prices (migration 0110, modules/repair.md §Repair prices); all four also have created_at / updated_at.
+-- updated_at stays empty until a person changes the row (sync reads that)
+create table repair_brands (id bigint generated always as identity primary key, business_id bigint not null references businesses(id),
+  name text not null, seed_key text /* line of the ready-made list */, deleted_at timestamptz);           -- one live lower(name), one seed_key per business
+create table repair_models (id bigint generated always as identity primary key, business_id bigint not null references businesses(id),
+  brand_id bigint not null references repair_brands(id), category text not null /* item type key */, name text not null,
+  seed_key text, deleted_at timestamptz);                                                                  -- one live (brand, category, lower(name))
+create table repair_charge_types (id bigint generated always as identity primary key, business_id bigint not null references businesses(id),
+  name text not null, sort_order int not null, on_new_jobs boolean not null, deleted_at timestamptz);
+create table repair_model_charges (id bigint generated always as identity primary key, business_id bigint not null references businesses(id),
+  model_id bigint not null references repair_models(id), charge_type_id bigint not null references repair_charge_types(id),
+  price_group_id bigint references price_groups(id) /* null = Normal */, amount numeric(18,4) /* inc. tax, null = no price */);
+create unique index repair_model_charges_uq on repair_model_charges (model_id, charge_type_id, coalesce(price_group_id, 0));
 
 create table categories (
   id bigint generated always as identity primary key,

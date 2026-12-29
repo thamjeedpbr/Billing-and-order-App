@@ -2,6 +2,8 @@ import "../src/lib/env/load";
 import { describe, it, expect, vi } from "vitest";
 import postgres from "postgres";
 
+vi.mock("@/lib/auth/session", async (orig) => ({ ...(await orig<typeof import("../src/lib/auth/session")>()), assertServerSession: () => {} }));
+
 /**
  * A PC's sync runs (docs/18 §B3b) against the website's real sync services — the HTTP hop replaced by a direct call:
  * an activated PC downloads its business in pages, stock on hand is rebuilt from the synced movements, what the PC
@@ -122,7 +124,7 @@ run("PC sync runs", () => {
       r = await runSync(pc, opts);
       expect(r).toMatchObject({ ok: true, pushed: 0 });
       expect(await country()).toBe(ae!.id);
-      expect(JSON.parse((await pc<{ v: string }[]>`select value as v from sync_meta where key = 'sync.state'`)[0]!.v).refreshed).toBe(3);
+      expect(JSON.parse((await pc<{ v: string }[]>`select value as v from sync_meta where key = 'sync.state'`)[0]!.v).refreshed).toBe(4);
       expect((await runSync(pc, opts)).pulled).toBe(0);
 
       // 3c. an asset bought on the website reaches the PC on the PC's own ledger; a PC that took it before it knew the
@@ -135,7 +137,7 @@ run("PC sync runs", () => {
       expect(await onPc()).toEqual({ l: "Computers", uid: led!.uid });
       await pc.begin(async (tx) => { await tx`select set_config('app.sync_origin', 'W', true)`; await tx`update documents set asset_ledger_id = null where uid = ${bought!.uid}`; });
       await pc`update sync_meta set value = jsonb_set(value::jsonb, '{refreshed}', '1')::text where key = 'sync.state'`;
-      expect(await runSync(pc, opts)).toMatchObject({ ok: true, pulled: 1, pushed: 0, conflicts: 0 });
+      expect(await runSync(pc, opts)).toMatchObject({ ok: true, pulled: 3, pushed: 0, conflicts: 0 }); // the asset, and the two charges of the repair price list (REFRESH 4)
       expect((await onPc())!.uid).toBe(led!.uid);
       expect((await runSync(pc, opts)).pulled).toBe(0); // only once
 
@@ -161,9 +163,36 @@ run("PC sync runs", () => {
       expect(await assetOnPc()).toEqual(there);
       await pc.begin(async (tx) => { await tx`select set_config('app.sync_origin', 'W', true)`; await tx`delete from depreciation_entries`; await tx`delete from fixed_assets`; });
       await pc`update sync_meta set value = jsonb_set(value::jsonb, '{refreshed}', '2')::text where key = 'sync.state'`;
-      expect(await runSync(pc, opts)).toMatchObject({ ok: true, pulled: 2, conflicts: 0 });
+      expect(await runSync(pc, opts)).toMatchObject({ ok: true, pulled: 4, conflicts: 0 }); // and the two charges again
       expect(await assetOnPc()).toEqual(there);
       expect((await runSync(pc, opts)).pulled).toBe(0);
+
+      // 3f. repair prices: a PC on a version before 0110 had no tables for them. Once updated it takes the whole list, page
+      // by page, and only once; the ready-made list added on both sides stays one
+      const rp = await import("../src/lib/services/repair-prices");
+      const { PERMISSIONS } = await import("../src/lib/auth/permissions");
+      const as = (x: typeof web, bid: number, user: number) => ({ db: drizzle(x, { schema: s, casing: "snake_case" }), session: { user: { id: user }, business: { id: bid, settings: {}, enabledModules: { repair: true } }, permissions: new Set(PERMISSIONS.map((p) => p.key)), denied: new Set(), locationIds: [] } as never });
+      const W = as(web, biz!.id, owner!.id), P = as(pc, Number(pv!.bid), Number(pu!.id));
+      const list = { brands: ["Apple", "Samsung", "Xiaomi", "vivo", "OPPO"] };
+      await W.db.transaction((tx) => rp.addPhoneList(tx as never, W.session, list));
+      const [wm] = await web<{ id: string; uid: string }[]>`select id::text, uid::text from repair_models where name = 'iPhone 13'`;
+      const [wt] = await web<{ id: string }[]>`select id::text from repair_charge_types where name = 'Labour'`;
+      await W.db.transaction((tx) => rp.saveRepairPrices(tx as never, W.session, rp.saveRepairPricesSchema.parse({ change: [{ id: wm!.id, prices: { [`${wt!.id}:0`]: "500" } }] })));
+      const count = async (x: typeof web) => (await x<{ b: number; m: number; t: number; c: number }[]>`select (select count(*)::int from repair_brands) as b, (select count(*)::int from repair_models) as m, (select count(*)::int from repair_charge_types) as t, (select count(*)::int from repair_model_charges) as c`)[0]!;
+      const all = await count(web);
+      expect(all).toMatchObject({ b: 5, t: 2, c: 1 }); expect(all.m).toBeGreaterThan(1000);
+      await until(async () => { r = await runSync(pc, opts); return count(pc); }, (x) => x.c === 1 && x.m === all.m || !r.ok);
+      expect(await count(pc)).toEqual(all);
+      await pc.begin(async (tx) => { await tx`select set_config('app.sync_origin', 'W', true)`; for (const t of ["repair_model_charges", "repair_models", "repair_brands", "repair_charge_types"]) await tx.unsafe(`delete from ${t}`); });
+      await pc`update sync_meta set value = jsonb_set(value::jsonb, '{refreshed}', '3')::text where key = 'sync.state'`;
+      // (a long log of its own keeps the first run busy: the list then comes with the next one)
+      await until(async () => { r = await runSync(pc, opts); return count(pc); }, (x) => x.m === all.m || !r.ok);
+      expect(r).toMatchObject({ ok: true, pushed: 0, conflicts: 0 });
+      expect(await count(pc)).toEqual(all);
+      expect((await pc`select c.amount::float as a from repair_model_charges c join repair_models m on m.id = c.model_id where m.uid = ${wm!.uid}`)[0]!.a).toBe(500);
+      expect((await runSync(pc, opts)).pulled).toBe(0);
+      // the PC presses "Add phone list" too: nothing new
+      expect((await P.db.transaction((tx) => rp.addPhoneList(tx as never, P.session, list))).added).toBe(0);
 
       // 4. a PC that already has its own business is not mixed in
       await pc2`insert into businesses (name) values ('Offline Shop')`;

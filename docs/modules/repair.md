@@ -39,7 +39,7 @@ received ─► diagnosing ─► waiting_approval ─► waiting_parts ─► i
    - **Customer:** F4 picks one, or adds a customer quickly with name and mobile.
    - **Device:**
      - Scan or type the IMEI or serial. If we sold that serial, it fills in the product, sale date and **warranty until** (from `product_serials.warranty_until`), with a "Warranty" badge.
-     - Otherwise staff type a brand and model. Each is one field that suggests as you type, from the shared list (Products › Brands and models) and, when typing freely, from earlier jobs.
+     - Otherwise staff type a brand and model. Each is one field that suggests as you type, from Repairs › Repair prices and, when typing freely, from earlier jobs.
      - Settings › Repair › "Brand and model on a job" (`settings.repair.brandModel`): **Type freely** (`free`, the default) or **Pick from the list only** (`list`). With `list` the server refuses other names (`jobBrandModel`, on New job, Edit and add to batch) and saves the list's spelling; empty is allowed, and an item known from an earlier job (same customer or same number) keeps its names. "+ Add" in the field needs `product.brands.manage`.
      - Colour, and an optional product from the catalogue.
    - **Several items:** "+ Add another item" adds a card, "Copy this item" repeats the kind, make and fault (never the numbers, lock, photos or warranty). The open card is the one being worked on; the others fold to one line. All of them share one batch (20 at most).
@@ -158,6 +158,13 @@ All keys use the `repair.` prefix so the module gate covers them (the same rule 
 | `repair.board` | Technician board |
 | `repair.settings` | Settings › Repair |
 | `repair.report.own` · `repair.report.all` | Repair reports scoped to the user's own jobs, or all jobs |
+| `repair.prices.open` | Open Repair prices |
+| `repair.prices.see` · `repair.prices.see_groups` | See the prices; see the price groups' prices. Staff without them still get the charges of the one customer and model on a job |
+| `repair.prices.change` | Change prices |
+| `repair.prices.download` · `repair.prices.upload` | Excel; an upload also needs the permission of each change it makes |
+| `repair.models.add` · `.rename` · `.remove` | Brands and models |
+| `repair.models.ready_list` | Add phone list |
+| `repair.charge_types.manage` | Add, rename and remove charges |
 | `dashboard.widget.repair` | Dashboard widget |
 
 **Default roles:**
@@ -363,3 +370,14 @@ delivery receipt prints what was earned. Rules: modules/loyalty.md §5a. Tests: 
 - **Send message** marks the customer as asked, logs it and opens WhatsApp with the link. Not for customers without a mobile, who opted out, or who already answered.
 - No tables of its own: `feedback` + `feedback_follow_ups`, so Feedback shows the same ratings and call backs.
 - Code: `services/repair-crm.ts`, `app/(app)/repairs/crm`, `components/repairs/RepairCrm.tsx`. Tests: `tests/repair-crm.test.ts`.
+
+## Repair prices (2026-12-28)
+**Repairs › Repair prices** (`/repairs/prices`): the brands and models a shop repairs, and what each charge costs per model and price group. One screen, like Price update. Mock-up: `docs/mockups/repair-price-list.html`.
+- **Grid:** one category at a time (the item types of Settings › Repair), filter by brand, search, "No price yet". Columns are the charges (Labour and Diagnosis to start with; "+ Charge" adds, renames and removes them, and says which are ticked on new jobs). "Prices for" switches between Normal and each active price group; an empty group price shows the Normal price in grey, which is what is used.
+- **Saving:** new, renamed, removed and priced models are kept while filtering and saved together (Save changes, Ctrl+S). "Fill all listed" sets one charge on every model listed. Removed brands, models and charges stay on old jobs.
+- **Excel:** download the listed models (.xlsx or CSV), change or add rows, upload, look over the check, Apply. `Ref` finds the row and lets its name be corrected; an empty Ref is found by category + brand + model, else it is a new model. An empty price or a missing row changes nothing. Rows with a problem are skipped. Charges are not made from Excel.
+- **Add phone list:** `src/data/repair-phones.json`, names only, no prices; the shop ticks brands. Sources: Google Play's supported devices (27 Dec 2026), Apple's model page (3 Dec 2026), Wikipedia for older vivo and OPPO phones, Wikidata for four Nokia phones. Every line has a key (`seed_key`): adding the list again adds only new lines and leaves alone what the shop renamed or removed.
+- **On a job:** the price group is the customer's own, else their customer group's, else the branch's, else Normal (`customerPriceGroup`). New job, "+ Add item" and "+ Labour" offer the charges of the customer and model; ticked ones become labour lines on the job's bill and, when no estimate was typed, the estimate. The server works the amount out; a typed amount counts only with `repair.edit_price`. Warranty jobs keep the warranty rule. Parts use the product's price of the same group. Later price changes don't touch saved jobs.
+- **Tables** (migration 0110): `repair_brands`, `repair_models`, `repair_charge_types`, `repair_model_charges`. The brands and models of Products › Brands were copied once; product brands are separate from then on. `brand_models` stays in the database for older apps and is not used any more.
+- **Sync** (docs/18): the same name or list line made on two nodes is one row; of two prices for one cell the latest wins; a ready-made row nobody edited never replaces an edited one (`READY_MADE`). A PC updated from an older version downloads the list once (`REFRESH` 4).
+- Code: `services/repair-prices.ts`, `lib/repair-price-shape.ts`, `app/(app)/repairs/prices`, `components/repairs/RepairPrice*.tsx`, `JobCharges.tsx`. Tests: `tests/repair-prices.test.ts`, `tests/sync-repair-prices.test.ts`, `tests/sync-client.test.ts`.
