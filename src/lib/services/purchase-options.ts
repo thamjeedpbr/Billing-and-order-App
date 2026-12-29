@@ -5,6 +5,7 @@ import type { Session } from "@/lib/auth/session";
 import { supplierBillRule, type SupplierBillRule } from "@/lib/supplier-bill";
 import { myAccountsWhere } from "@/lib/auth/locations";
 import { partyOptions } from "./party-options";
+import { SHOP_ORDER, SHOP_PICK } from "@/lib/services/shop-pick";
 export type { SupplierBillRule };
 
 /**
@@ -16,7 +17,7 @@ export async function purchaseFormOptions(session: Session, opts: { contactIds?:
   const pinned = (opts.contactIds ?? []).filter((n): n is number => !!n);
   const [suppliers, locs, taxCatsRaw, { methods, accounts }] = await Promise.all([
     pinned.length ? partyOptions(session, "supplier", { ids: pinned, limit: 0 }) : Promise.resolve([]),
-    db.select({ id: s.locations.id, name: s.locations.name }).from(s.locations).where(and(eq(s.locations.businessId, bid), isNull(s.locations.deletedAt))).orderBy(s.locations.id),
+    db.select(SHOP_PICK).from(s.locations).where(and(eq(s.locations.businessId, bid), isNull(s.locations.deletedAt))).orderBy(...SHOP_ORDER),
     db.select({ id: s.taxCategories.id, name: s.taxCategories.name, rate: s.taxCategories.nominalRate }).from(s.taxCategories).where(and(eq(s.taxCategories.businessId, bid), isNull(s.taxCategories.deletedAt), eq(s.taxCategories.isActive, true))).orderBy(s.taxCategories.name),
     paymentOptions(session),
   ]);

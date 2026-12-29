@@ -7,6 +7,7 @@ import { partyOptions } from "./party-options";
 import { repairUsers } from "./repair";
 import { agentModeOf } from "@/lib/commission-rules";
 import { myAccountsWhere } from "@/lib/auth/locations";
+import { SHOP_ORDER, SHOP_PICK } from "@/lib/services/shop-pick";
 
 /** Read-only lists the repair screens need: payment methods and accounts, customers, locations, users. */
 export async function repairPayOptions(session: Session) {
@@ -27,7 +28,7 @@ export async function repairFormOptions(session: Session, opts: { contactIds?: A
   const pinned = (opts.contactIds ?? []).filter((n): n is number => !!n);
   const [customers, locs, users, pay] = await Promise.all([
     pinned.length ? partyOptions(session, "repair", { ids: pinned, limit: 0 }) : Promise.resolve([]),
-    db.select({ id: s.locations.id, name: s.locations.name }).from(s.locations).where(and(eq(s.locations.businessId, bid), isNull(s.locations.deletedAt))).orderBy(s.locations.id),
+    db.select(SHOP_PICK).from(s.locations).where(and(eq(s.locations.businessId, bid), isNull(s.locations.deletedAt))).orderBy(...SHOP_ORDER),
     repairUsers(session),
     repairPayOptions(session),
   ]);

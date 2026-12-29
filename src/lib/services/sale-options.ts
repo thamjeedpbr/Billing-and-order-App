@@ -6,6 +6,7 @@ import { saleUiSettings } from "@/lib/sale-settings";
 import { partyOptions } from "./party-options";
 import { agentOptions } from "./commissions";
 import { myAccountsWhere } from "@/lib/auth/locations";
+import { SHOP_ORDER, SHOP_PICK } from "@/lib/services/shop-pick";
 
 export type CustomerOption = {
   id: number;
@@ -29,10 +30,10 @@ export async function saleFormOptions(session: Session, opts: { contactIds?: Arr
     partyOptions(session, "customer", { ids: opts.contactIds ?? [], limit: 1 }),
 
     db
-      .select({ id: s.locations.id, name: s.locations.name })
+      .select(SHOP_PICK)
       .from(s.locations)
       .where(and(eq(s.locations.businessId, bid), isNull(s.locations.deletedAt)))
-      .orderBy(s.locations.id),
+      .orderBy(...SHOP_ORDER),
 
     db
       .select({ id: s.taxCategories.id, name: s.taxCategories.name, rate: s.taxCategories.nominalRate })

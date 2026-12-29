@@ -10,7 +10,7 @@ import { getDb, schema as s } from "@/lib/db/client";
 /** The shop whose stock the store shows: the chosen one, else the first active one. */
 export async function storeLocationId(businessId: number, chosen: number | null): Promise<number | null> {
   const db = await getDb();
-  const where = and(eq(s.locations.businessId, businessId), eq(s.locations.isActive, true));
+  const where = and(eq(s.locations.businessId, businessId), eq(s.locations.isActive, true), eq(s.locations.switchedOff, false));
   if (chosen) {
     const [l] = await db.select({ id: s.locations.id }).from(s.locations).where(and(where, eq(s.locations.id, chosen)));
     if (l) return l.id;

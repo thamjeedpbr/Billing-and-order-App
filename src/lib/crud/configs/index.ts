@@ -247,7 +247,7 @@ export const locations = simple({
     { name: "zipCode", label: "PIN code", type: "text", wordsFor: (s) => taxWords(s.business).india ? {} : { label: "Postcode" } }, { name: "mobile", label: "Mobile", type: "text" }, { name: "email", label: "Email", type: "text" },
     { name: "isActive", label: "Active", type: "checkbox" },
   ],
-  columns: [{ key: "name", label: "Location", sub: ["code", "city", "state"] }, { key: "mobile", label: "Contact", sub: ["email"] }, { key: "stateCode", label: "GST state", render: (r) => r.stateCode ? `code ${r.stateCode}` : "—", when: (s) => taxWords(s.business).india }, { key: "isActive", label: "Status", badge: { yes: "active", no: "inactive", noTone: "red" } }],
+  columns: [{ key: "name", label: "Location", sub: ["code", "city", "state"], render: (r) => r.switchedOff ? `${r.name} (turned off by us — contact us)` : String(r.name) }, { key: "mobile", label: "Contact", sub: ["email"] }, { key: "stateCode", label: "GST state", render: (r) => r.stateCode ? `code ${r.stateCode}` : "—", when: (s) => taxWords(s.business).india }, { key: "isActive", label: "Status", badge: { yes: "active", no: "inactive", noTone: "red" } }],
   searchColumns: [s.locations.name, s.locations.code, s.locations.city],
 });
 

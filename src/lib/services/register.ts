@@ -9,6 +9,7 @@ import { action, AppError } from "@/lib/actions";
 import { can, type Session, assertServerSession, requireSession } from "@/lib/auth/session";
 import type { Tx } from "./stock";
 import { logEvent } from "@/lib/db/log";
+import { assertShopOn } from "./numbering";
 import { myLocationsWhere } from "@/lib/auth/locations";
 
 /** modules/payments.md §4 — one open register per cashier; POS payments carry cash_register_id; totals derived from payments. */
@@ -36,6 +37,7 @@ export const openRegister = action({
     if (!can(session, "location.access_all") && !session.locationIds.includes(input.locationId)) throw new AppError("No access to this location", "locationId");
     const r = await db.transaction(async (tx) => {
       if (!(await tx.select({ id: s.locations.id }).from(s.locations).where(and(eq(s.locations.id, input.locationId), eq(s.locations.businessId, bid))))[0]) throw new AppError("Unknown location", "locationId");
+      await assertShopOn(tx as never, bid, input.locationId);
       // Lock the cashier's row so a double submit can't open two registers.
       await tx.execute(sql`select id from users where id = ${session.user.id} for update`);
       if (await openRegisterFor(tx, session.user.id)) throw new AppError("You already have an open register");

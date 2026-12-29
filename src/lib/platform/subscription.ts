@@ -1,3 +1,4 @@
+import Decimal from "decimal.js";
 import { allowedModules, effectiveModules, type ModuleOverrides } from "@/lib/modules/registry";
 
 /**
@@ -73,17 +74,26 @@ export function planModules(enabled: Record<string, boolean>, features: SubInfo[
   return effectiveModules(enabled, features.modules ?? null);
 }
 
+/** Shops a company's price covers when a price per shop is set and nothing else was agreed: the first one. */
+export const DEFAULT_LOCATIONS_INCLUDED = 1;
+
 /**
- * What this company pays: its own price and period when the super admin set them (Super admin › business › Plan),
- * otherwise the plan's. A one-time plan stays one-time; only its price can change.
+ * What this company pays each period: its own price and period when the super admin set them (Super admin › business ›
+ * Plan), otherwise the plan's — plus its price per shop for every shop it may have beyond those the price covers
+ * (docs/19 §14). It goes by the shops *allowed*, like PCs: that number is known here whatever database the company's
+ * data is in, and changes only when the super admin changes it. A one-time plan stays one-time; only its price can change.
  */
 export function companyPrice(
-  plan: { price: string | number; period: string },
-  sub: { customPrice?: string | number | null; customPeriod?: string | null } | null | undefined,
-): { price: string; period: string; custom: boolean } {
-  const price = sub?.customPrice != null ? String(sub.customPrice) : String(plan.price);
+  plan: { price: string | number; period: string; features?: SubInfo["features"] | null },
+  sub: { customPrice?: string | number | null; customPeriod?: string | null; moduleOverrides?: ModuleOverrides | null } | null | undefined,
+): { price: string; period: string; custom: boolean; shops?: { base: string; each: string; charged: number } } {
+  const base = sub?.customPrice != null ? String(sub.customPrice) : String(plan.price);
   const period = plan.period === "none" ? "none" : sub?.customPeriod || plan.period;
-  return { price, period, custom: sub?.customPrice != null || (plan.period !== "none" && !!sub?.customPeriod && sub.customPeriod !== plan.period) };
+  const custom = sub?.customPrice != null || (plan.period !== "none" && !!sub?.customPeriod && sub.customPeriod !== plan.period);
+  const o = sub?.moduleOverrides;
+  if (o?.locationPrice == null) return { price: base, period, custom };
+  const charged = Math.max(0, (o.maxLocations ?? planLocations(plan.features)) - (o.locationsIncluded ?? DEFAULT_LOCATIONS_INCLUDED));
+  return { price: new Decimal(base).add(new Decimal(o.locationPrice).mul(charged)).toFixed(4), period, custom: true, shops: { base, each: o.locationPrice, charged } };
 }
 
 /** "add 1 month" etc. for a payment: from the later of now and the current end, so paying early never loses days. */

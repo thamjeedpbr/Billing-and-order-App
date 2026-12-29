@@ -5,7 +5,7 @@ import { retryLater } from "./transient";
 import { rebuildDerived } from "./derived";
 import { REVIEWED, REVIEW_SKIP, same } from "./review-rules";
 import { WEB_NODE } from "./node";
-import { APPEND_ONLY, KEEP_COLUMNS, KEY_COLUMNS, KEY_TABLES, TYPED_REFS, readMeta, type SyncMeta, type TableMeta } from "./meta";
+import { APPEND_ONLY, KEEP_COLUMNS, KEY_COLUMNS, KEY_TABLES, TYPED_REFS, WEBSITE_COLUMNS, readMeta, type SyncMeta, type TableMeta } from "./meta";
 
 /**
  * The sync engine (docs/18 §B3b) — the same code on the website and on a PC; it only needs a database.
@@ -268,7 +268,7 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
           progress = true;
           continue;
         }
-        const cols = m.columns.filter((col) => col in local);
+        const cols = m.columns.filter((col) => col in local && (from === WEB_NODE || !WEBSITE_COLUMNS[c.t]?.includes(col)));
         const keep = KEEP_COLUMNS[c.t] ?? [];
         const set = cols.filter((col) => col !== "uid").map((col) => keep.includes(col) ? `${qi(col)} = coalesce(${qi(c.t)}.${qi(col)}, excluded.${qi(col)})` : `${qi(col)} = excluded.${qi(col)}`).join(", ");
         const hasId = m.notNull.has("id");

@@ -68,6 +68,8 @@ export const locations = pgTable("locations", {
   receiptPrinter: jsonb("receipt_printer").notNull().default(sql`'{}'::jsonb`),
   /** Saudi Arabia: this shop's national address for ZATCA ({ street, building, district, city, postalZone, additional }); empty = the business's (services/zatca.ts) */
   zatcaAddress: jsonb("zatca_address").notNull().default(sql`'{}'::jsonb`),
+  /** Super admin turned this shop off (docs/19 §14): no new bills in it. Set there only — the company's own "Active" is is_active. */
+  switchedOff: boolean("switched_off").notNull().default(false),
   isActive: boolean("is_active").notNull().default(true),
   customFields: jsonb("custom_fields").notNull().default(sql`'{}'::jsonb`),
   ...timestamps,

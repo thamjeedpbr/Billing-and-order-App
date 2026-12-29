@@ -49,7 +49,7 @@ async function businessSql(businessId: number) {
   return withBusiness(businessId, async () => (await getDb()).$client, { moving: true }); // its PCs sync to the end of a move
 }
 
-export type PullRequest = { snap?: SnapPos; cursor?: Cursor; refresh?: "businesses" | "assets" | "depreciation" | "repair_prices" | "repair_issues" | "repair_layouts" };
+export type PullRequest = { snap?: SnapPos; cursor?: Cursor; refresh?: "businesses" | "assets" | "depreciation" | "repair_prices" | "repair_issues" | "repair_layouts" | "shops" };
 export async function syncPull(token: string, req: PullRequest) {
   const { device } = await deviceForSync(token);
   const back = await returningFor(device, !!req.snap && !req.refresh);
@@ -75,6 +75,8 @@ export async function syncPull(token: string, req: PullRequest) {
   if (req.refresh === "repair_issues") return { node: device.nodeCode!, business: bid, changes: await wholeTables(sql, bid, REPAIR_ISSUE_TABLES), refresh: "repair_issues" };
   // the job cards and stickers the shop arranged: a PC on a version before 0112 had no tables for them
   if (req.refresh === "repair_layouts") return { node: device.nodeCode!, business: bid, changes: await wholeTables(sql, bid, REPAIR_LAYOUT_TABLES), refresh: "repair_layouts" };
+  // the shops, with whether Super admin turned each off: a PC on a version before 0113 dropped that
+  if (req.refresh === "shops") return { node: device.nodeCode!, business: bid, changes: await wholeTables(sql, bid, ["locations"]), refresh: "shops" };
   if (req.snap) {
     // the log position is taken before the first page: whatever changes during the copy comes in the changes after it
     const start = req.snap.i === 0 && req.snap.after === SNAP_START.after ? await logPosition(sql) : undefined;

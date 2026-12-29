@@ -9,6 +9,7 @@ import { getControlDb, getDb } from "@/lib/db/client";
 import { withBusiness } from "@/lib/db/tenant";
 import * as s from "@/lib/db/schema";
 import { AppError, superAction } from "@/lib/actions";
+import { pingSync } from "@/lib/sync/ping";
 import { IMPERSONATE_COOKIE, impersonationToken, realAuthUserId, requireSuperAdmin } from "@/lib/auth/session";
 import { isDesktop } from "@/lib/runtime";
 import { companyPrice, DEFAULT_LOCATIONS, extendPeriod, planLocations, subscriptionState } from "@/lib/platform/subscription";
@@ -99,6 +100,9 @@ const NO_USAGE: Usage = { users: 0, locations: 0, shopNames: null, lastSale: nul
 
 export type AdminUser = { id: number; name: string; username: string; email: string | null; isActive: boolean; allowLogin: boolean; lastLoginAt: string | null; hasLogin: boolean; roles: string; isOwner: boolean };
 
+/** A company's shop: `on` is Super admin's switch, `isActive` the company's own. */
+export type AdminShop = { id: number; name: string; code: string | null; city: string | null; on: boolean; isActive: boolean; lastSale: string | null };
+
 export async function getBusinessAdmin(id: number) {
   await requireSuperAdmin();
   const db = await getControlDb();
@@ -127,11 +131,15 @@ export async function getBusinessAdmin(id: number) {
              exists (select 1 from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = u.id and r.is_system) as "isOwner"
       from users u where u.business_id = ${id} and u.deleted_at is null and not u.is_super_admin
       order by "isOwner" desc, u.is_active desc, u.first_name`);
-    return { usage: usage ?? NO_USAGE, users: [...users].map((u) => ({ ...u, id: Number(u.id) })) };
+    const shops = await data.execute<AdminShop>(sql`
+      select l.id::int as id, l.name, l.code, l.city, not l.switched_off as "on", l.is_active as "isActive",
+             (select max(d.doc_date)::text from documents d where d.business_id = ${id} and d.location_id = l.id and d.type = 'sale' and d.status = 'final') as "lastSale"
+      from locations l where l.business_id = ${id} and l.deleted_at is null order by l.id`);
+    return { usage: usage ?? NO_USAGE, shops: [...shops], users: [...users].map((u) => ({ ...u, id: Number(u.id) })) };
   };
-  const data = await withBusiness(tenant ? id : null, fromData).catch(() => ({ usage: NO_USAGE, users: [] as AdminUser[], unreadable: true }));
+  const data = await withBusiness(tenant ? id : null, fromData).catch(() => ({ usage: NO_USAGE, shops: [] as AdminShop[], users: [] as AdminUser[], unreadable: true }));
   return {
-    business: b, subscription: sub?.sub ?? null, plan: sub?.plan ?? null, payments, usage: data.usage, users: data.users, usersUnreadable: "unreadable" in data, tenant: tenant ?? null,
+    business: b, subscription: sub?.sub ?? null, plan: sub?.plan ?? null, payments, usage: data.usage, shops: data.shops, users: data.users, usersUnreadable: "unreadable" in data, tenant: tenant ?? null,
     state: subscriptionState(sub ? { status: sub.sub.status, periodEnd: sub.sub.periodEnd, moduleOverrides: sub.sub.moduleOverrides } : null, sub ? { name: sub.plan.name, graceDays: sub.plan.graceDays, features: sub.plan.features } : null),
   };
 }
@@ -151,8 +159,10 @@ export const assignPlan = superAction({
       // a suspended or cancelled business stays so: changing its plan is not reactivating it (that is its own action)
       const [cur] = await tx.select({ status: s.subscriptions.status }).from(s.subscriptions).where(eq(s.subscriptions.businessId, businessId)).for("update");
       // a custom price was agreed for the old plan: a different plan starts from its own price again
-      const [was] = await tx.select({ planId: s.subscriptions.planId }).from(s.subscriptions).where(eq(s.subscriptions.businessId, businessId));
-      const fresh = was && was.planId !== planId ? { customPrice: null, customPeriod: null, priceNote: null } : {};
+      const [was] = await tx.select({ planId: s.subscriptions.planId, moduleOverrides: s.subscriptions.moduleOverrides }).from(s.subscriptions).where(eq(s.subscriptions.businessId, businessId));
+      const kept = { ...(was?.moduleOverrides ?? {}) };
+      delete kept.locationPrice; delete kept.locationsIncluded; // the price per shop too
+      const fresh = was && was.planId !== planId ? { customPrice: null, customPeriod: null, priceNote: null, moduleOverrides: kept } : {};
       const set = { ...(cur && (cur.status === "suspended" || cur.status === "cancelled") ? { ...values, status: cur.status } : values), ...fresh };
       const [r] = await tx.insert(s.subscriptions).values({ businessId, ...values })
         .onConflictDoUpdate({ target: s.subscriptions.businessId, set }).returning({ id: s.subscriptions.id });
@@ -186,7 +196,7 @@ export const setCompanyPrice = superAction({
       await logPlatform(tx, { businessId: row.sub.businessId, userId: session.user.id, entity: "subscription", entityId: subscriptionId, action: "price_changed", changes: { price: values.customPrice ?? "plan", period: values.customPeriod ?? "plan", note: values.priceNote } });
     });
     revalidatePath("/admin", "layout");
-    return companyPrice(row.plan, values);
+    return companyPrice(row.plan, { ...values, moduleOverrides: row.sub.moduleOverrides });
   },
 });
 
@@ -228,27 +238,100 @@ export const setCompanyModules = superAction({
 });
 
 /**
- * docs/19 §14: how many locations one company may have. Blank = what its plan gives (at least DEFAULT_LOCATIONS). A limit
- * below what it already has closes nothing: it only can't add more.
+ * docs/19 §14: one company's shops — how many it may have (blank = what its plan gives, at least DEFAULT_LOCATIONS), what
+ * each costs per period on top of its price (blank = nothing) and how many that price already covers. What isn't sent is
+ * left as it is. A limit below what it already has closes nothing: it only can't add more.
  */
+const shopCount = (min: number, tooFew: string) => z.preprocess((v) => (v === "" || v === null ? null : v), z.coerce.number({ error: "Enter a number" }).int("Enter a whole number").min(min, tooFew).max(1000, "At most 1000 locations").nullable().optional());
 export const setCompanyLocations = superAction({
   schema: z.object({
     businessId: z.coerce.number().int(),
-    max: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number({ error: "Enter a number" }).int("Enter a whole number").min(1, "At least 1 location").max(1000, "At most 1000 locations").nullable()),
+    max: shopCount(1, "At least 1 location"),
+    price: z.preprocess((v) => (v === "" || v === null ? null : v), z.coerce.number({ error: "Enter a number" }).min(0, "Price can't be below zero").max(1e9, "That price is too high").nullable().optional()),
+    included: shopCount(0, "Can't be below zero"),
   }),
-  run: async ({ businessId, max }, session) => {
+  run: async ({ businessId, max, price, included }, session) => {
     const db = await getControlDb();
-    const limit = await db.transaction(async (tx) => {
+    const done = await db.transaction(async (tx) => {
       const [sub] = await tx.select().from(s.subscriptions).where(eq(s.subscriptions.businessId, businessId)).for("update");
       if (!sub) throw new AppError("Put the company on a plan first, then set its locations");
-      const [plan] = await tx.select({ features: s.plans.features }).from(s.plans).where(eq(s.plans.id, sub.planId));
-      const { maxLocations: from, ...rest } = sub.moduleOverrides ?? {};
-      await tx.update(s.subscriptions).set({ moduleOverrides: max == null ? rest : { ...rest, maxLocations: max }, updatedAt: new Date() }).where(eq(s.subscriptions.id, sub.id));
-      await logPlatform(tx, { businessId, userId: session.user.id, entity: "subscription", entityId: sub.id, action: "locations_changed", changes: { from: from ?? "plan", to: max ?? "plan" } });
-      return max ?? planLocations(plan?.features);
+      const [plan] = await tx.select().from(s.plans).where(eq(s.plans.id, sub.planId));
+      const was = sub.moduleOverrides ?? {};
+      const next: ModuleOverrides = { ...was };
+      const put = <K extends "maxLocations" | "locationPrice" | "locationsIncluded">(k: K, v: ModuleOverrides[K] | null | undefined) => { if (v === null) delete next[k]; else if (v !== undefined) next[k] = v; };
+      put("maxLocations", max);
+      // 0 = no price per shop, the same as blank
+      put("locationPrice", price === undefined ? undefined : price ? new Decimal(price).toFixed(2) : null);
+      put("locationsIncluded", included);
+      if (next.locationPrice == null) delete next.locationsIncluded;
+      await tx.update(s.subscriptions).set({ moduleOverrides: next, updatedAt: new Date() }).where(eq(s.subscriptions.id, sub.id));
+      const log = (action: string, changes: Record<string, unknown>) => logPlatform(tx, { businessId, userId: session.user.id, entity: "subscription", entityId: sub.id, action, changes });
+      if (was.maxLocations !== next.maxLocations) await log("locations_changed", { from: was.maxLocations ?? "plan", to: next.maxLocations ?? "plan" });
+      if (was.locationPrice !== next.locationPrice || was.locationsIncluded !== next.locationsIncluded) await log("location_price_changed", { from: was.locationPrice ?? null, to: next.locationPrice ?? null, included: next.locationsIncluded ?? null });
+      return { limit: next.maxLocations ?? planLocations(plan?.features), pays: companyPrice(plan!, { ...sub, moduleOverrides: next }) };
     });
     revalidatePath("/admin", "layout");
-    return { limit };
+    return done;
+  },
+});
+
+/** Where a company's shops can be changed from here: its own database or this one; an offline-only company's are on its PCs. */
+async function shopsOf(businessId: number) {
+  const db = await getControlDb();
+  const [b] = await db.select({ id: s.businesses.id, countryId: s.businesses.countryId }).from(s.businesses).where(eq(s.businesses.id, businessId));
+  if (!b) throw new AppError("Business not found");
+  const [t] = await db.select({ kind: s.tenantDatabases.kind }).from(s.tenantDatabases).where(eq(s.tenantDatabases.businessId, businessId));
+  if (t?.kind === "offline") throw new AppError("This company works only on its own PCs — its shops are managed there (Settings › Locations)");
+  const [sub] = await db.select({ overrides: s.subscriptions.moduleOverrides, features: s.plans.features }).from(s.subscriptions).innerJoin(s.plans, eq(s.plans.id, s.subscriptions.planId)).where(eq(s.subscriptions.businessId, businessId));
+  return { scoped: t ? businessId : null, country: countryById(b.countryId) ?? DEFAULT_COUNTRY, limit: sub?.overrides?.maxLocations ?? planLocations(sub?.features) };
+}
+
+/** docs/19 §14: add a shop to a company from Super admin. Its address, phone and the rest are filled in by the company. */
+export const addCompanyShop = superAction({
+  schema: z.object({
+    businessId: z.coerce.number().int(), name: z.string().trim().min(2, "Enter the shop's name").max(120), code: z.string().trim().max(20).default(""),
+    city: z.string().trim().max(80).default(""), state: z.string().trim().max(80).default(""), stateCode: z.string().trim().regex(/^\d{2}$/, "2 digits").or(z.literal("")).default(""),
+  }),
+  run: async ({ businessId, name, code, city, state, stateCode }, session) => {
+    const { scoped, country, limit } = await shopsOf(businessId);
+    const id = await inBusiness(scoped, async () => (await getDb()).transaction(async (tx) => {
+      // the same lock and count as the company adding one itself (crud/configs locations.guardInsert)
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('plan_shops'), ${businessId}::int)`);
+      const have = await tx.select({ name: s.locations.name }).from(s.locations).where(and(eq(s.locations.businessId, businessId), isNull(s.locations.deletedAt)));
+      if (have.length >= limit) throw new AppError(`This company may have ${limit} location${limit === 1 ? "" : "s"} and has ${have.length}. Raise the number first.`, "name");
+      if (have.some((l) => l.name.trim().toLowerCase() === name.toLowerCase())) throw new AppError("It already has a shop with this name", "name");
+      const [l] = await tx.insert(s.locations).values({ businessId, name, code: code || name.replace(/[^A-Za-z0-9]/g, "").slice(0, 4).toUpperCase() || "SHOP", city: city || null, state: state || null, stateCode: country.code === "IN" ? stateCode || null : null, country: country.code }).returning({ id: s.locations.id });
+      return l!.id;
+    }));
+    await audit(businessId, session.user.id, "location", id, "added_by_admin", { name });
+    pingSync(businessId);
+    revalidatePath("/admin", "layout");
+    return { id };
+  },
+});
+
+/**
+ * docs/19 §14: turn one shop of a company off, or on again. Off = no new bills, orders, jobs or purchases in it
+ * (numbering.ts assertShopOn); its records stay, and it can still be emptied (transfers, returns). The company can't turn
+ * it on itself, and its PCs get it with their next sync. The last shop still on can't be turned off: that is "Switch off"
+ * for the whole business.
+ */
+export const setCompanyShop = superAction({
+  schema: z.object({ businessId: z.coerce.number().int(), locationId: z.coerce.number().int(), on: z.boolean() }),
+  run: async ({ businessId, locationId, on }, session) => {
+    const { scoped } = await shopsOf(businessId);
+    const name = await inBusiness(scoped, async () => (await getDb()).transaction(async (tx) => {
+      const shops = await tx.select({ id: s.locations.id, name: s.locations.name, off: s.locations.switchedOff }).from(s.locations).where(and(eq(s.locations.businessId, businessId), isNull(s.locations.deletedAt))).orderBy(s.locations.id).for("update");
+      const shop = shops.find((l) => l.id === locationId);
+      if (!shop) throw new AppError("No such shop in this business");
+      if (!on && !shops.some((l) => l.id !== locationId && !l.off)) throw new AppError("This is its only shop that is on. To stop the whole company, switch the business off instead.");
+      await tx.update(s.locations).set({ switchedOff: !on, updatedAt: new Date() }).where(eq(s.locations.id, locationId));
+      return shop.name;
+    }));
+    await audit(businessId, session.user.id, "location", locationId, on ? "turned_on_by_admin" : "turned_off_by_admin", { name });
+    pingSync(businessId);
+    revalidatePath("/admin", "layout");
+    return { on, name };
   },
 });
 

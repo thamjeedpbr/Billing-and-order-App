@@ -7,7 +7,7 @@ import { SubBadge } from "@/components/admin/SubBadge";
 import { fmt } from "@/components/documents/money";
 import { fmtDate } from "@/lib/format";
 import { companyPrice, locationLimit } from "@/lib/platform/subscription";
-import { priceLabel } from "@/lib/platform/admin-format";
+import { inr, priceLabel } from "@/lib/platform/admin-format";
 
 /**
  * Settings › Subscription: this business's plan, how long it is paid for and its payments (docs/19 §3). Open to every
@@ -22,6 +22,7 @@ export default async function SubscriptionPage() {
   const [row] = await db.select({ sub: s.subscriptions, plan: s.plans }).from(s.subscriptions).innerJoin(s.plans, eq(s.plans.id, s.subscriptions.planId)).where(eq(s.subscriptions.businessId, bid));
   const payments = row && can(session, "account.view") ? await db.select().from(s.subscriptionPayments).where(eq(s.subscriptionPayments.subscriptionId, row.sub.id)).orderBy(desc(s.subscriptionPayments.paidAt)).limit(24) : [];
   const st = session.sub;
+  const pays = row ? companyPrice(row.plan, row.sub) : null;
   return (
     <div>
       <PageHeader title="Subscription" subtitle="Your plan with us" />
@@ -42,7 +43,7 @@ export default async function SubscriptionPage() {
             <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-[12.5px]">
               <div><dt className="text-ink-soft">{st.state === "trial" ? "Trial ends" : "Paid until"}</dt><dd className="font-medium">{row.sub.periodEnd ? fmtDate(row.sub.periodEnd) : "no end"}</dd></div>
               <div><dt className="text-ink-soft">Read-only after</dt><dd className="font-medium">{st.graceUntil ? fmtDate(st.graceUntil) : "—"}</dd></div>
-              <div><dt className="text-ink-soft">Your price</dt><dd className="font-medium">{priceLabel(companyPrice(row.plan, row.sub).price, companyPrice(row.plan, row.sub).period)}</dd></div>
+              <div><dt className="text-ink-soft">Your price</dt><dd className="font-medium">{priceLabel(companyPrice(row.plan, row.sub).price, companyPrice(row.plan, row.sub).period)}{pays?.shops && pays.shops.charged > 0 && <span className="block font-normal text-ink-soft">{inr(pays.shops.base)} + {pays.shops.charged} extra shop{pays.shops.charged === 1 ? "" : "s"} × {inr(pays.shops.each)}</span>}</dd></div>
               <div><dt className="text-ink-soft">PCs allowed</dt><dd className="font-medium">{row.sub.devicesAllowed}</dd></div>
               <div><dt className="text-ink-soft">Users / locations</dt><dd className="font-medium">{row.plan.features.maxUsers ?? "∞"} / {locationLimit(st)}</dd></div>
             </dl>

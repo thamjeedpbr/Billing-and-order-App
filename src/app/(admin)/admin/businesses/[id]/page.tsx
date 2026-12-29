@@ -159,7 +159,7 @@ export default async function BusinessAdminPage({ params, searchParams }: { para
             <Box title={<>Subscription <StatusPill state={state.state} active={b.isActive} /></>} pad>
               {!sub || !plan ? <p className="text-[13px] text-ink-soft">No plan yet: the business has every module and up to {maxLocations} locations until one is assigned.</p> : (
                 <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-[13.5px] sm:grid-cols-4">
-                  <div><dt className="text-[12px] text-ink-soft">Plan</dt><dd className="font-semibold">{plan.name}</dd><Sub>{paysLabel}</Sub>{pays?.custom && <Sub>Plan: {priceLabel(plan.price, plan.period)}{sub.priceNote ? ` · ${sub.priceNote}` : ""}</Sub>}</div>
+                  <div><dt className="text-[12px] text-ink-soft">Plan</dt><dd className="font-semibold">{plan.name}</dd><Sub>{paysLabel}</Sub>{pays?.shops && <Sub>{inr(pays.shops.base)} + {pays.shops.charged} extra shop{pays.shops.charged === 1 ? "" : "s"} × {inr(pays.shops.each)}</Sub>}{pays?.custom && <Sub>Plan: {priceLabel(plan.price, plan.period)}{sub.priceNote ? ` · ${sub.priceNote}` : ""}</Sub>}</div>
                   <div><dt className="text-[12px] text-ink-soft">Paid until</dt><dd className={`font-semibold ${graceRed ? "text-stop" : ""}`}>{sub.periodEnd ? fmtDateShort(sub.periodEnd) : "No end"}</dd></div>
                   <div><dt className="text-[12px] text-ink-soft">Read-only after</dt><dd className="font-semibold">{state.graceUntil ? fmtDateShort(state.graceUntil) : "—"}</dd></div>
                   <div><dt className="text-[12px] text-ink-soft">PCs allowed</dt><dd className="font-semibold">{sub.devicesAllowed}</dd></div>
@@ -171,7 +171,9 @@ export default async function BusinessAdminPage({ params, searchParams }: { para
               )}
             </Box>
             {sub && plan && <CompanyPrice subscriptionId={sub.id} plan={{ name: plan.name, price: plan.price, period: plan.period }} custom={{ price: sub.customPrice, period: sub.customPeriod, note: sub.priceNote }} />}
-            <CompanyLocations businessId={b.id} planName={sub && plan ? plan.name : null} planLimit={planLocations(plan?.features)} own={sub?.moduleOverrides?.maxLocations ?? null} used={offline || "usersUnreadable" in d && d.usersUnreadable ? null : d.usage.locations} offline={offline} />
+            <CompanyLocations businessId={b.id} plan={sub && plan ? { name: plan.name, price: plan.price, period: plan.period } : null} planLimit={planLocations(plan?.features)}
+              custom={{ customPrice: sub?.customPrice ?? null, customPeriod: sub?.customPeriod ?? null }} overrides={sub?.moduleOverrides ?? {}} shops={offline || d.usersUnreadable ? null : d.shops} offline={offline}
+              india={(countryById(b.countryId) ?? DEFAULT_COUNTRY).code === "IN"} />
             <CompanyModules businessId={b.id} planName={sub && plan ? plan.name : null} planModules={plan?.features.modules ?? null} overrides={sub?.moduleOverrides ?? {}} />
             <CompanySetup businessId={b.id} planName={sub && plan ? plan.name : null} planSetups={plan?.setups ?? []} overrides={sub?.moduleOverrides ?? {}} pcs={lic.devices} offlineOnly={offline} />
             <Box title="Payments">

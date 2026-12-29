@@ -2026,6 +2026,14 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "CREATE INDEX \"repair_layout_versions_layout_idx\" ON \"repair_layout_versions\" USING btree (\"layout_id\",\"version\");",
    "CREATE INDEX \"repair_layouts_business_idx\" ON \"repair_layouts\" USING btree (\"business_id\",\"kind\");"
   ]
+ },
+ {
+  "tag": "0113_shops_switched_off",
+  "when": 1798536772836,
+  "hash": "8de5d7975e0017e19db189384e28144dde27a0aaeca3c7223ed9b49a895e3fae",
+  "statements": [
+   "ALTER TABLE \"locations\" ADD COLUMN \"switched_off\" boolean DEFAULT false NOT NULL;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [
