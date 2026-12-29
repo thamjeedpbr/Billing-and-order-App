@@ -1993,6 +1993,20 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "CREATE UNIQUE INDEX \"repair_models_seed_uq\" ON \"repair_models\" USING btree (\"business_id\",\"seed_key\");",
    "CREATE INDEX \"repair_models_list_idx\" ON \"repair_models\" USING btree (\"business_id\",\"category\");"
   ]
+ },
+ {
+  "tag": "0111_repair_issues",
+  "when": 1798530467161,
+  "hash": "894ad00a684fe135143c1133bc13134b16dd0e867a088ddd0ad6340a9eae3ce1",
+  "statements": [
+   "CREATE TABLE \"repair_charge_defaults\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"repair_charge_defaults_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"charge_type_id\" bigint NOT NULL,\n\t\"price_group_id\" bigint,\n\t\"amount\" numeric(18, 4),\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
+   "ALTER TABLE \"repair_charge_types\" ADD COLUMN \"used_for\" text[];",
+   "ALTER TABLE \"repair_charge_defaults\" ADD CONSTRAINT \"repair_charge_defaults_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"repair_charge_defaults\" ADD CONSTRAINT \"repair_charge_defaults_charge_type_id_repair_charge_types_id_fk\" FOREIGN KEY (\"charge_type_id\") REFERENCES \"public\".\"repair_charge_types\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"repair_charge_defaults\" ADD CONSTRAINT \"repair_charge_defaults_price_group_id_price_groups_id_fk\" FOREIGN KEY (\"price_group_id\") REFERENCES \"public\".\"price_groups\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE UNIQUE INDEX \"repair_charge_defaults_uq\" ON \"repair_charge_defaults\" USING btree (\"charge_type_id\",coalesce(\"price_group_id\", 0));",
+   "CREATE INDEX \"repair_charge_defaults_business_idx\" ON \"repair_charge_defaults\" USING btree (\"business_id\");"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

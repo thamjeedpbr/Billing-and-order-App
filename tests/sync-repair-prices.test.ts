@@ -73,6 +73,13 @@ run("repair prices sync", () => {
       await apply(web, "S1", [{ t: "repair_charge_types", u: lab!.uid, r: lab!.r }], biz!.id);
       expect((await web`select name from repair_charge_types order by id`).map((r) => r.name)).toEqual(["Labour", "Checking"]);
 
+      // an issue with its items and default charges on the website; the same default set on the PC later
+      const one = (db: typeof webDb, business: number, user: number, v: unknown) => db.transaction((tx) => rp.saveIssue(tx as never, session(business, user), rp.saveIssueSchema.parse(v)));
+      const uid = async (x: typeof web) => (await x<{ id: number }[]>`select id::int as id from users limit 1`)[0]!.id;
+      await one(webDb, biz!.id, await uid(web), { name: "Display change", usedFor: ["phone", "tablet"], defaults: { 0: "1000", [wi.g]: "700" } });
+      await new Promise((r) => setTimeout(r, 20));
+      await one(pcDb, bid!, await uid(pc), { name: "DISPLAY CHANGE", usedFor: ["phone"], defaults: { 0: "1100" } });
+
       const swap = async () => {
         const read = async (x: typeof web, b: number, k: "web" | "pc", skip: string) => { let more = true; const out: Awaited<ReturnType<typeof collect>>["changes"] = [];
           for (let n = 0; more && n < 60; n++) { const r = await collect(x, b, from[k], (o) => (k === "pc" ? o === null : o !== skip), 2000); out.push(...r.changes); from[k] = r.next; more = r.more; if (!r.changes.length && !more) break; } return out; };
@@ -88,9 +95,13 @@ run("repair prices sync", () => {
           from repair_models m join repair_brands b on b.id = m.brand_id where m.deleted_at is null and b.deleted_at is null order by 1, 2`;
       const a = await view(web), b = await view(pc);
       // the brand and model typed twice are only noted, on whichever side met them; nothing failed, and a price is not worth a note
-      for (const x of [web, pc]) for (const c of await x<{ error: string }[]>`select error from sync_conflicts`) expect(c.error).toMatch(/^"(zed|one)" was also made here/i);
+      for (const x of [web, pc]) for (const c of await x<{ error: string }[]>`select error from sync_conflicts`) expect(c.error).toMatch(/^"(zed|one|display change)" was also made here/i);
       expect([...b]).toEqual([...a]);
       expect(new Set(a.map((r) => `${r.brand}|${r.name}`)).size).toBe(a.length);
+      const issues = (x: typeof web) => x<{ n: string; u: string; d: string }[]>`select lower(t.name) as n, array_to_string(t.used_for, ',') as u, string_agg(coalesce(g.name, 'Normal') || ' ' || d.amount::float, ', ' order by g.name nulls first) as d
+        from repair_charge_types t join repair_charge_defaults d on d.charge_type_id = t.id left join price_groups g on g.id = d.price_group_id where t.deleted_at is null group by 1, 2`;
+      const iw = await issues(web); expect([...(await issues(pc))]).toEqual([...iw]);
+      expect(iw).toHaveLength(1); expect(iw[0]).toMatchObject({ n: "display change", u: "phone", d: "Normal 1100, B2B 700" });
       const row = (n: string) => a.filter((r) => r.name === n);
       expect(row("one")).toEqual([{ brand: "zed", name: "one", prices: "Labour Normal 120, Labour B2B 80" }]);
       expect(row("iphone 13")).toEqual([{ brand: "apple", name: "iphone 13", prices: "Labour Normal 550" }]);

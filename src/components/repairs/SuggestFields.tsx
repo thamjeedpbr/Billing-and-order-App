@@ -16,12 +16,12 @@ export function matches(options: string[], q: string, max = 30): string[] {
   return hit.map((o, i) => ({ o, i })).sort((a, b) => rank(a.o) - rank(b.o) || a.i - b.i).slice(0, max).map((x) => x.o);
 }
 
-function List({ id, rows, at, setAt, pick, add, none }: { id: string; rows: string[]; at: number; setAt: (i: number) => void; pick: (i: number) => void; /** the last row: put the typed text in */ add?: ReactNode; none?: string }) {
+function List({ id, rows, at, setAt, pick, add, none, side }: { /** shown at the right of a name, e.g. its price */ side?: (name: string) => string | undefined; id: string; rows: string[]; at: number; setAt: (i: number) => void; pick: (i: number) => void; /** the last row: put the typed text in */ add?: ReactNode; none?: string }) {
   const row = (i: number) => ({ id: `${id}-${i}`, role: "option" as const, "aria-selected": i === at, onMouseEnter: () => setAt(i), onMouseDown: (e: { preventDefault: () => void }) => e.preventDefault(), onClick: (e: { preventDefault: () => void }) => { e.preventDefault(); pick(i); } });
   const look = (i: number) => `flex min-h-9 cursor-pointer items-center px-3 py-1.5 text-[14px] max-sm:min-h-11 ${i === at ? "bg-brand-soft" : ""}`;
   return (
     <ul id={id} role="listbox" className="absolute inset-x-0 top-[calc(100%+4px)] z-30 max-h-64 overflow-y-auto rounded-lg border border-line bg-white py-1 shadow-lg">
-      {rows.map((o, i) => <li key={o} {...row(i)} className={look(i)}><span className="min-w-0 truncate text-ink">{o}</span></li>)}
+      {rows.map((o, i) => <li key={o} {...row(i)} className={look(i)}><span className="min-w-0 flex-1 truncate text-ink">{o}</span>{side?.(o) && <span className="shrink-0 pl-3 text-[13px] text-ink-soft tabular-nums">{side(o)}</span>}</li>)}
       {add ? <li {...row(rows.length)} className={`${look(rows.length)} font-medium text-accent ${rows.length ? "border-t border-line-soft" : ""}`}><span className="min-w-0 truncate">{add}</span></li>
         : !rows.length && <li className="px-3 py-2 text-[13px] text-ink-soft">{none}</li>}
     </ul>
@@ -74,7 +74,7 @@ export function SuggestInput({ label, value, onChange, options, only = false, on
  * Several names in one field (What's wrong, Handed in with…): the list opens on a click and narrows while typing; each
  * pick becomes a tag inside the field and the list stays open for the next. Anything else typed is kept too.
  */
-export function SuggestTags({ label, options, value, onChange, canLearn = false, placeholder = "Select or type…" }: { label: string; options: string[]; value: string[]; onChange: (v: string[]) => void; canLearn?: boolean; placeholder?: string }) {
+export function SuggestTags({ label, options, value, onChange, canLearn = false, placeholder = "Select or type…", side }: { /** shown at the right of a name in the list */ side?: (name: string) => string | undefined; label: string; options: string[]; value: string[]; onChange: (v: string[]) => void; canLearn?: boolean; placeholder?: string }) {
   const id = useId(); const input = useRef<HTMLInputElement>(null);
   const [q, setQ] = useState(""); const [open, setOpen] = useState(false); const [at, setAt] = useState(0);
   const has = (v: string) => value.some((x) => low(x) === low(v));
@@ -105,7 +105,7 @@ export function SuggestTags({ label, options, value, onChange, canLearn = false,
             <button type="button" tabIndex={-1} aria-label={`Show the ${label} list`} onMouseDown={(e) => { e.preventDefault(); if (open) setOpen(false); else { input.current?.focus(); setOpen(true); } }} className="flex h-8 w-7 items-center justify-center rounded-md hover:bg-zebra"><Icon name="chevron" className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} /></button>
           </span>
         </div>
-        {open && <List id={id} rows={rows} at={at} setAt={setAt} pick={pick} add={canAdd ? `+ Add “${text}”` : undefined} none={text ? "Already added" : options.length ? "All added" : "Nothing in the list yet, type it"} />}
+        {open && <List id={id} side={side} rows={rows} at={at} setAt={setAt} pick={pick} add={canAdd ? `+ Add “${text}”` : undefined} none={text ? "Already added" : options.length ? "All added" : "Nothing in the list yet, type it"} />}
       </div>
       {value.some((v) => !options.some((o) => low(o) === low(v))) && <span className="text-[11.5px] text-ink-soft">{canLearn ? "New ones are added to Settings › Repair when you save." : "New ones stay on this job only."}</span>}
     </div>

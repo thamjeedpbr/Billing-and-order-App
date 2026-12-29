@@ -97,7 +97,7 @@ export const deviceSchema = z.object({
   /** several items handed in together: this one has its own promised time / technician (empty = the form's) */
   promisedAt: optText(40), technicianId: optInt.default(null),
   /** charges from Repairs › Repair prices put on the job's bill as labour lines; no amount = the list price */
-  charges: z.array(z.object({ chargeTypeId: z.coerce.number().int(), amount: optNum.default(null) })).max(20).default([]),
+  charges: z.array(z.object({ chargeTypeId: z.coerce.number().int(), amount: optNum.default(null) })).max(60).default([]),
 });
 export type DeviceInput = z.infer<typeof deviceSchema>;
 
@@ -633,6 +633,9 @@ function intakeWarranty(d: { intakeWarranty?: boolean; intakeWarrantyNote?: stri
 async function learnChips(tx: Tx, session: Session, devices: Array<Pick<DeviceInput, "deviceType" | "problems" | "accessoriesIn" | "risks">>) {
   if (!can(session, "repair.settings")) return [] as string[];
   const bid = session.business!.id;
+  // an issue of Repair prices is offered from there: it is not a new word
+  const issues = new Set((await chargeTypesOf(tx, bid)).map((t) => t.name.toLowerCase()));
+  devices = devices.map((d) => ({ ...d, problems: d.problems.filter((p) => !issues.has(p.toLowerCase())) }));
   type Cur = ReturnType<typeof repairSettings>;
   /** the settings with the new words put where they belong: the type's own list when it has one, else the main list */
   const learn = (cur: Cur) => {

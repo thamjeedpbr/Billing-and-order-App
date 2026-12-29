@@ -106,6 +106,22 @@ run("AI connector changes over /mcp", () => {
     expect((await tool("get_current_user", {})).v.connection).toMatchObject({ access: "write", can_make_changes: true });
   });
 
+  it("repair prices: read, change after the yes, and refused without the permission", async () => {
+    const off = await act("repair_prices.list", {}, {});
+    expect(off.isError).toBe(true); // the Repair module is off
+    await sql`update businesses set enabled_modules = enabled_modules || '{"repair": true}' where id = ${bizId}`;
+    const made = await act("repair_prices.set_issue", { issue: "Display change", used_for: ["All"], defaults: [{ price: 1000 }, { group: "Wholesale", price: 800 }] });
+    expect(made.v).toMatchObject({ done: true, added: true });
+    const change = { defaults: [{ issue: "Display change", group: "Wholesale", price: 850 }] };
+    expect(JSON.stringify((await act("repair_prices.set", change, {})).v)).toContain("NOT run");
+    expect((await act("repair_prices.set", change)).v).toMatchObject({ done: true, saved: 1, changes: [{ issue: "Display change", group: "Wholesale", before: "800", now: "850" }] });
+    const seen = await act("repair_prices.list", {}, {});
+    expect(seen.v.issues.find((i: { issue: string }) => i.issue === "Display change")).toMatchObject({ default_charges: { Normal: "1000", Wholesale: "850" }, used_for: ["All"], every_job: false });
+    expect((await act("repair_prices.set", { defaults: [{ issue: "Nope", price: 1 }] })).v.error).toContain('no issue "Nope"');
+    expect((await act("repair_prices.set", change, { confirmed: true }, clerk)).isError).toBe(true);
+    await sql`update businesses set enabled_modules = enabled_modules - 'repair' where id = ${bizId}`;
+  });
+
   it("gives the ids a change needs", async () => {
     const m = await act("options.list", { list: "payment_methods" }, {});
     expect(m.v.items.map((x: { name: string }) => x.name)).toContain("Cash");

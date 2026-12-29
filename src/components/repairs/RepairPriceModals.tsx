@@ -4,7 +4,7 @@ import { Alert, Button, Checkbox, Field, Input } from "@/components/ui";
 import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
 import { fmtDate } from "@/lib/format";
-import { addPhoneListAction, phoneListBrandsAction, removeRepairBrandAction, renameRepairBrandAction, saveChargeTypesAction } from "@/app/(app)/repairs/prices/actions";
+import { addPhoneListAction, phoneListBrandsAction, removeRepairBrandAction, renameRepairBrandAction } from "@/app/(app)/repairs/prices/actions";
 import { useRepairPrices } from "./RepairPriceEdits";
 
 const firstError = (e: { message: string; fieldErrors?: Record<string, string[]> }) => Object.values(e.fieldErrors ?? {})[0]?.[0] ?? e.message;
@@ -33,39 +33,6 @@ export function BrandModal({ brand, onClose, onRemoved }: { brand: { id: number;
           <Button type="button" variant="secondary" onClick={onClose}>Back</Button>
           {rights.rename && <Button type="submit" disabled={busy || !name.trim() || name.trim() === brand.name}>Save name</Button>}
         </div>
-      </form>
-    </Modal>
-  );
-}
-
-export function ChargesModal({ onClose }: { onClose: () => void }) {
-  const { options, reload } = useRepairPrices();
-  const [rows, setRows] = useState(() => [...options.charges.map((c) => ({ key: c.id, id: c.id as number | null, name: c.name, onNewJobs: c.onNewJobs })), { key: -1, id: null as number | null, name: "", onNewJobs: true }]);
-  const [busy, setBusy] = useState(false), [err, setErr] = useState<string | null>(null);
-  const set = (key: number, p: Partial<(typeof rows)[number]>) => setRows((xs) => xs.map((x) => (x.key === key ? { ...x, ...p } : x)));
-  const gone = options.charges.filter((c) => !rows.some((r) => r.id === c.id));
-  const save = async () => {
-    setBusy(true); setErr(null);
-    const r = await saveChargeTypesAction({ charges: rows.filter((x) => x.id || x.name.trim()).map(({ id, name, onNewJobs }) => ({ id, name, onNewJobs })) });
-    setBusy(false);
-    if (!r.ok) { setErr(firstError(r.error)); return; }
-    toast("Charges saved"); reload(); onClose();
-  };
-  return (
-    <Modal title="Repair charges" onClose={onClose} width="w-[520px]">
-      <form data-hotkey-form className="flex flex-col gap-2.5 text-[14px]" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <p className="text-[12.5px] text-ink-soft">Each charge is a column of the price list and a line on the repair bill.</p>
-        {rows.map((r) => (
-          <div key={r.key} className="flex flex-wrap items-center gap-2">
-            <Input value={r.name} onChange={(e) => set(r.key, { name: e.target.value })} maxLength={60} placeholder="New charge, e.g. Water damage check" aria-label="Charge name" className="min-w-0 flex-1" autoFocus={r.key === -1} />
-            <Checkbox label="Ticked on new jobs" checked={r.onNewJobs} onChange={(e) => set(r.key, { onNewJobs: e.target.checked })} />
-            <button type="button" aria-label={`Remove ${r.name || "this row"}`} onClick={() => setRows((xs) => xs.filter((x) => x.key !== r.key))} className="h-8 min-w-8 rounded-md text-[17px] text-ink-soft hover:bg-sel hover:text-stop max-sm:h-11 max-sm:min-w-11">×</button>
-          </div>
-        ))}
-        <Button type="button" variant="ghost" className="self-start" onClick={() => setRows((xs) => [...xs, { key: Math.min(0, ...xs.map((x) => x.key)) - 1, id: null, name: "", onNewJobs: true }])}>+ Another charge</Button>
-        {gone.length > 0 && <Alert>{gone.map((c) => c.name).join(", ")} and {gone.length === 1 ? "its" : "their"} prices leave the list. Lines already on a job stay.</Alert>}
-        {err && <Alert>{err}</Alert>}
-        <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={onClose}>Back</Button><Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save"}</Button></div>
       </form>
     </Modal>
   );

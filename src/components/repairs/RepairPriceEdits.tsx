@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
-import { priceKey, readPrice, samePrice, shownPrice, tidyName, type PriceKey } from "@/lib/repair-price-shape";
+import { priceKey, readPrice, resolvePrice, samePrice, splitKey, shownPrice, tidyName, type PriceKey } from "@/lib/repair-price-shape";
 import type { RepairPriceOptions, RepairPriceQuery, RepairPriceRights, RepairPriceRow } from "@/lib/services/repair-prices";
 import { listedPricesAction, saveRepairPricesAction } from "@/app/(app)/repairs/prices/actions";
 
@@ -11,19 +11,24 @@ import { listedPricesAction, saveRepairPricesAction } from "@/app/(app)/repairs/
  * Repairs › Repair prices, client side (modules/repair.md §Repair prices). The provider sits above the filters and the
  * grid, so edits survive a new search, filter or price group: new, renamed, removed and priced models are kept here,
  * marked in the grid, and saved together from the floating button (or Ctrl+S). Same idea as products/PriceUpdate.tsx.
+ * The default charges are the row with id 0 (`DEFAULTS`): the same cells and the same Save as a model.
  */
+export const DEFAULTS = 0;
 type Edit = { name?: string; remove?: boolean; prices: Partial<Record<PriceKey, string>> };
 type NewRow = { id: number; category: string; brand: string; name: string; prices: Partial<Record<PriceKey, string>> };
 type Ctx = {
   options: RepairPriceOptions; rights: RepairPriceRights; query: RepairPriceQuery;
   /** the price group shown: 0 = Normal */ group: number; setGroup: (g: number) => void;
-  newRows: RepairPriceRow[]; addRow: () => void;
+  newRows: RepairPriceRow[]; addRow: () => void; setNew: (id: number, v: Partial<Pick<NewRow, "brand" | "name" | "category">>) => void; dropNew: (id: number) => void;
+  /** the default charges as a row */ defaults: RepairPriceRow;
+  /** the model whose panel is open */ open: RepairPriceRow | null; setOpen: (r: RepairPriceRow | null) => void;
   name: (r: RepairPriceRow) => string; setName: (r: RepairPriceRow, v: string) => void; nameEdited: (r: RepairPriceRow) => boolean;
-  setBrand: (r: RepairPriceRow, v: string) => void;
   price: (r: RepairPriceRow, k: PriceKey) => string; setPrice: (r: RepairPriceRow, k: PriceKey, v: string) => void; priceEdited: (r: RepairPriceRow, k: PriceKey) => boolean; revert: (r: RepairPriceRow, k: PriceKey) => void;
+  /** what an empty box falls back to */ usual: (r: RepairPriceRow, k: PriceKey) => string;
   removed: (r: RepairPriceRow) => boolean; toggleRemove: (r: RepairPriceRow) => void;
   fill: (chargeId: number, value: string) => Promise<void>;
-  hasEdits: boolean; /** the list on the server changed by other means (Excel, phone list, brand): read it again */ reload: () => void;
+  /** default charges saved by the issue panel: already in the database */ took: (prices: Partial<Record<PriceKey, string>>) => void;
+  hasEdits: boolean; save: () => Promise<void>; saving: boolean; problem: string | null; /** the list on the server changed by other means (Excel, phone list, brand): read it again */ reload: () => void;
 };
 const PriceCtx = createContext<Ctx | null>(null);
 export const useRepairPrices = () => { const c = useContext(PriceCtx); if (!c) throw new Error("RepairPriceProvider missing"); return c; };
@@ -38,6 +43,7 @@ export function RepairPriceProvider({ options, rights, query, children }: { opti
   const [fresh, setFresh] = useState<NewRow[]>([]);
   /** saved here, not yet in the loaded rows */
   const [saved, setSaved] = useState<Record<number, Edit>>({});
+  const [opened, setOpen] = useState<RepairPriceRow | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,7 +57,7 @@ export function RepairPriceProvider({ options, rights, query, children }: { opti
   }, []);
   const patchNew = useCallback((id: number, fn: (r: NewRow) => NewRow) => { setError(null); setFresh((xs) => xs.map((x) => (x.id === id ? fn(x) : x))); }, []);
   const baseName = useCallback((r: RepairPriceRow) => saved[r.id]?.name ?? r.name, [saved]);
-  const basePrice = useCallback((r: RepairPriceRow, k: PriceKey) => saved[r.id]?.prices[k] ?? shownPrice(r.prices[k]), [saved]);
+  const basePrice = useCallback((r: RepairPriceRow, k: PriceKey) => saved[r.id]?.prices[k] ?? shownPrice(r.id === DEFAULTS ? options.defaults[k] : r.prices[k]), [saved, options.defaults]);
   const setPrice = useCallback((r: RepairPriceRow, k: PriceKey, v: string) => {
     if (r.id < 0) { patchNew(r.id, (x) => ({ ...x, prices: { ...x.prices, [k]: v } })); return; }
     patch(r.id, (e) => { const prices = { ...e.prices }; if (samePrice(v, basePrice(r, k))) delete prices[k]; else prices[k] = v; return { ...e, prices }; });
@@ -76,10 +82,10 @@ export function RepairPriceProvider({ options, rights, query, children }: { opti
   }, [group, query]);
 
   const addRow = useCallback(() => {
-    setFresh((xs) => [{ id: -(++seq), category: query.category, brand: options.brands.find((b) => b.id === query.brandId)?.name ?? "", name: "", prices: {} }, ...xs]);
-    setTimeout(() => [...document.querySelectorAll<HTMLInputElement>("[data-new-row]")].find((x) => x.offsetParent && !x.value)?.focus(), 80);
+    const row: NewRow = { id: -(++seq), category: query.category, brand: options.brands.find((b) => b.id === query.brandId)?.name ?? "", name: "", prices: {} };
+    setFresh((xs) => [row, ...xs]); setOpen({ ...row, ref: "", brandId: 0 });
   }, [query, options.brands]);
-  // the phone's round + is a link: "?add=1" puts a new row on top
+  // the phone's round + is a link: "?add=1" opens a new model
   const sp = useSearchParams(), path = usePathname(), wantsRow = sp.get("add") === "1" && rights.add;
   useEffect(() => {
     if (!wantsRow) return;
@@ -87,24 +93,15 @@ export function RepairPriceProvider({ options, rights, query, children }: { opti
     return () => clearTimeout(t);
   }, [wantsRow, sp, path, router, addRow]);
   const newRows = useMemo<RepairPriceRow[]>(() => fresh.map((x) => ({ id: x.id, ref: "", brandId: 0, brand: x.brand, category: x.category, name: x.name, prices: x.prices })), [fresh]);
-  const entries = Object.entries(edits), count = entries.length + fresh.length;
+  const defaults = useMemo<RepairPriceRow>(() => ({ id: DEFAULTS, ref: "", brandId: 0, brand: "", category: query.category, name: "Default charge", prices: {} }), [query.category]);
+  const open = opened && opened.id < 0 ? newRows.find((r) => r.id === opened.id) ?? null : opened;
+  const entries = Object.entries(edits), count = entries.length + fresh.length, models = count - (edits[DEFAULTS] ? 1 : 0);
   const badPrices = [...entries.filter(([, e]) => !e.remove).map(([, e]) => e.prices), ...fresh.map((x) => x.prices)].reduce((n, p) => n + Object.values(p).filter((v) => badPrice(v!)).length, 0);
   const problem = badPrices ? `${badPrices} price${badPrices === 1 ? " is" : "s are"} not a number`
-    : fresh.some((x) => !tidyName(x.brand) || !tidyName(x.name)) ? "Type the brand and model of the new row"
+    : fresh.some((x) => !tidyName(x.brand) || !tidyName(x.name)) ? "Type the brand and model of the new model"
     : entries.some(([, e]) => !e.remove && e.name !== undefined && !tidyName(e.name)) ? "A model name is empty" : null;
 
-  const ctx = useMemo<Ctx>(() => ({
-    options, rights, query, group, setGroup, newRows,
-    addRow,
-    name: (r) => edits[r.id]?.name ?? baseName(r), nameEdited: (r) => edits[r.id]?.name !== undefined,
-    setName: (r, v) => (r.id < 0 ? patchNew(r.id, (x) => ({ ...x, name: v })) : patch(r.id, (e) => ({ ...e, name: v === baseName(r) ? undefined : v }))),
-    setBrand: (r, v) => patchNew(r.id, (x) => ({ ...x, brand: v })),
-    price: (r, k) => edits[r.id]?.prices[k] ?? basePrice(r, k), priceEdited: (r, k) => edits[r.id]?.prices[k] !== undefined, setPrice, revert: (r, k) => setPrice(r, k, basePrice(r, k)),
-    removed: (r) => !!edits[r.id]?.remove,
-    toggleRemove: (r) => { if (r.id < 0) { setError(null); setFresh((xs) => xs.filter((x) => x.id !== r.id)); } else patch(r.id, (e) => ({ ...e, remove: !e.remove })); },
-    fill, hasEdits: count > 0, reload: () => { setSaved({}); router.refresh(); },
-  }), [options, rights, query, group, newRows, addRow, edits, baseName, basePrice, patch, patchNew, setPrice, fill, count, router]);
-
+  const price = useCallback((r: RepairPriceRow, k: PriceKey) => (r.id < 0 ? r.prices[k] ?? "" : edits[r.id]?.prices[k] ?? basePrice(r, k)), [edits, basePrice]);
   // closing the tab / reloading with unsaved changes asks first
   useEffect(() => {
     if (!count) return;
@@ -118,16 +115,39 @@ export function RepairPriceProvider({ options, rights, query, children }: { opti
     const typed = (p: NewRow["prices"]) => Object.fromEntries(Object.entries(p).map(([k, v]) => [k, (readPrice(v) as { value: string }).value || null]));
     const r = await saveRepairPricesAction({
       add: [...fresh].reverse().map((x) => ({ category: x.category, brand: x.brand, name: x.name, prices: Object.fromEntries(Object.entries(typed(x.prices)).filter(([, v]) => v != null)) })),
-      change: entries.map(([id, e]) => (e.remove ? { id: Number(id), remove: true } : { id: Number(id), ...(e.name !== undefined ? { name: e.name } : {}), ...(Object.keys(e.prices).length ? { prices: typed(e.prices) } : {}) })),
+      defaults: edits[DEFAULTS] ? typed(edits[DEFAULTS].prices) : {},
+      change: entries.filter(([id]) => Number(id) !== DEFAULTS).map(([id, e]) => (e.remove ? { id: Number(id), remove: true } : { id: Number(id), ...(e.name !== undefined ? { name: e.name } : {}), ...(Object.keys(e.prices).length ? { prices: typed(e.prices) } : {}) })),
     });
     setSaving(false);
     if (!r.ok) { setError(Object.values(r.error.fieldErrors ?? {})[0]?.[0] ?? r.error.message); return; }
     // the grid keeps showing what was just saved: only new or removed models need the list again
     setSaved((s) => { const n = { ...s }; for (const [id, e] of entries) { const was = n[Number(id)]; n[Number(id)] = { name: e.name !== undefined ? tidyName(e.name) : was?.name, prices: { ...was?.prices, ...Object.fromEntries(Object.entries(e.prices).map(([k, v]) => [k, shownPrice((readPrice(v!) as { value?: string }).value)])) } }; } return n; });
     const again = fresh.length > 0 || entries.some(([, e]) => e.remove);
-    setEdits({}); setFresh([]);
+    setEdits({}); setFresh([]); setOpen(null);
     if (again) router.refresh();
-    toast(`Saved ${r.data.models} model${r.data.models === 1 ? "" : "s"}`);
+    toast(r.data.models ? `Saved ${r.data.models} model${r.data.models === 1 ? "" : "s"}` : "Default charges saved");
+  };
+
+  // not memoised: every cell reads it, and it changes with every edit anyway
+  const ctx: Ctx = {
+    options, rights, query, group, setGroup, newRows, addRow, defaults, open, setOpen,
+    setNew: (id, v) => patchNew(id, (x) => ({ ...x, ...v })), dropNew: (id) => { setError(null); setFresh((xs) => xs.filter((x) => x.id !== id)); },
+    name: (r) => (r.id < 0 ? r.name : edits[r.id]?.name ?? baseName(r)), nameEdited: (r) => edits[r.id]?.name !== undefined,
+    setName: (r, v) => (r.id < 0 ? patchNew(r.id, (x) => ({ ...x, name: v })) : patch(r.id, (e) => ({ ...e, name: v === baseName(r) ? undefined : v }))),
+    price, setPrice, revert: (r, k) => setPrice(r, k, basePrice(r, k)),
+    priceEdited: (r, k) => (r.id < 0 ? !!r.prices[k] : edits[r.id]?.prices[k] !== undefined),
+    usual: (r, k) => {
+      const { typeId, groupId } = splitKey(k), fallback = (x: PriceKey) => price(defaults, x);
+      if (r.id === DEFAULTS) return groupId ? fallback(priceKey(typeId, 0)) : "";
+      return resolvePrice({ model: (x) => price(r, x), fallback }, typeId, groupId, "own")?.value ?? "";
+    },
+    removed: (r) => !!edits[r.id]?.remove,
+    toggleRemove: (r) => { if (r.id < 0) { setError(null); setFresh((xs) => xs.filter((x) => x.id !== r.id)); } else patch(r.id, (e) => ({ ...e, remove: !e.remove })); },
+    took: (prices) => {
+      setSaved((s) => ({ ...s, [DEFAULTS]: { prices: { ...s[DEFAULTS]?.prices, ...prices } } }));
+      patch(DEFAULTS, (e) => ({ ...e, prices: Object.fromEntries(Object.entries(e.prices).filter(([k]) => !(k in prices))) }));
+    },
+    fill, hasEdits: count > 0, save, saving, problem: error ?? problem, reload: () => { setSaved({}); router.refresh(); },
   };
 
   return (
@@ -136,8 +156,8 @@ export function RepairPriceProvider({ options, rights, query, children }: { opti
       {count > 0 && (
         <form data-hotkey-form onSubmit={(e) => { e.preventDefault(); void save(); }}
           className="fixed bottom-9 left-1/2 z-40 flex w-max max-w-[calc(100vw-1.5rem)] -translate-x-1/2 flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-line bg-white py-2 pr-2 pl-4 shadow-[0_12px_32px_rgba(16,24,40,.22)] max-sm:bottom-20 max-sm:justify-end">
-          <span className="text-[13px] text-ink-soft max-sm:w-full" role="status">{error || problem ? <span className="text-red-700">{error ?? problem}</span> : `${count} model${count === 1 ? "" : "s"} changed`}</span>
-          {!saving && <button type="button" onClick={() => { setEdits({}); setFresh([]); setError(null); }} className="rounded-md px-2 py-1 text-[12.5px] text-ink-soft hover:bg-zebra hover:text-ink max-sm:min-h-11 max-sm:px-3">Discard</button>}
+          <span className="text-[13px] text-ink-soft max-sm:w-full" role="status">{error || problem ? <span className="text-red-700">{error ?? problem}</span> : [models > 0 && `${models} model${models === 1 ? "" : "s"} changed`, edits[DEFAULTS] && (models > 0 ? "default charges changed" : "Default charges changed")].filter(Boolean).join(", ")}</span>
+          {!saving && <button type="button" onClick={() => { setEdits({}); setFresh([]); setError(null); setOpen(null); }} className="rounded-md px-2 py-1 text-[12.5px] text-ink-soft hover:bg-zebra hover:text-ink max-sm:min-h-11 max-sm:px-3">Discard</button>}
           <Button type="submit" disabled={saving || !!problem} className="min-w-36">
             {saving ? <span className="flex items-center gap-2"><span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/40 border-t-white" />Saving…</span> : "Save changes"}
           </Button>

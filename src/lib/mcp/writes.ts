@@ -21,6 +21,7 @@ import { createAdjustment, createTransfer, receiveTransfer, sendTransfer } from 
 import { confirmOrder, createSalesOrder } from "@/lib/services/sales-orders";
 import { getDevice } from "@/lib/services/used-devices";
 import * as R from "@/app/(app)/repairs/actions";
+import { setRepairIssueAction, setRepairPricesAction } from "@/app/(app)/repairs/prices/actions";
 import * as RT from "@/app/(app)/rentals/actions";
 import * as U from "@/app/(app)/used-devices/actions";
 import * as AT from "@/lib/services/attendance-actions";
@@ -299,7 +300,7 @@ export const WRITES: CatalogEntry[] = [
 
   // repairs
   write({ name: "repairs.create", module: "repair", fn: createJobsNoLock, metaOf: R.createJobsAction, hide: LOCK.map((k) => `devices.${k}`), ref: (d) => (Array.isArray(d.ids) && d.ids.length ? `repair:${d.ids[0]}` : null),
-    description: "Book in repair jobs for a customer (contactId): one per device, with brand / model / IMEI, problems and an estimate if known. devices.charges puts the shop's own repair charges on the bill at the price of this customer and model. advance takes money now. Phone lock codes are never entered through an assistant — the shop types them in the app." }),
+    description: "Book in repair jobs for a customer (contactId): one per device, with brand / model / IMEI, problems and an estimate if known. devices.charges [{chargeTypeId}] puts the shop's own repair charges on the bill at the price of this customer and model: give one for each problem that is an issue in repair_prices.list, and for the issues with every_job true. advance takes money now. Phone lock codes are never entered through an assistant — the shop types them in the app." }),
   write({ name: "repairs.update", module: "repair", fn: R.updateJobAction as Fn, hide: LOCK, ref: (_d, i) => `repair:${i.jobId}`,
     description: "Change a repair job: only the fields given change (estimate, problems, promised date, technician, customer …)." }),
   write({ name: "repairs.set_status", module: "repair", fn: R.changeStatusAction as Fn, ref: (_d, i) => `repair:${i.jobId}`,
@@ -311,6 +312,11 @@ export const WRITES: CatalogEntry[] = [
   write({ name: "repairs.approve_estimate", module: "repair", fn: R.approveEstimateAction as Fn, ref: (_d, i) => `repair:${i.jobId}`, description: "Record that the customer approved a bill above the estimate." }),
   write({ name: "repairs.deliver", module: "repair", fn: R.deliverAction as Fn, ref: (_d, i) => `repair:${i.jobId}`,
     description: "Hand the device back and bill the job: the bill is finalised, the advance applied, payments taken (or left on credit), warranty starts." }),
+
+  write({ name: "repair_prices.set", module: "repair", fn: setRepairPricesAction as Fn,
+    description: "Change what repairs cost, by name: models [{brand, model, issue, group, price}] for one model's own price, defaults [{issue, group, price}] for the default charge every model without its own price uses. group = a price group's name, Normal when left out; prices include tax; price null = back to the default charge. Read repair_prices.list first and show the user a table with the price now and the new price for each. All of it is saved or none." }),
+  write({ name: "repair_prices.set_issue", module: "repair", fn: setRepairIssueAction as Fn, permission: ["repair.charge_types.manage"],
+    description: "Add a repair issue (Display change, Battery change…) with its default charge per price group, or change one: its name (new_name), the items it is used for (used_for), or whether every new job gets it (every_job). Only what you give changes. Look at repair_prices.list first: a name that is there already is changed, not added." }),
 
   // rentals
   write({ name: "rentals.create", module: "rental", fn: RT.createRental as Fn, ref: id("id", "rental"),

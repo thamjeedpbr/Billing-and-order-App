@@ -13,7 +13,7 @@ import { CollectPaymentModal, type PaymentAccountOption, type PaymentMethodOptio
 import { SuggestTags } from "./SuggestFields";
 import { ItemFields, ItemTypePicker } from "./ItemFields";
 import { useCatalog } from "./BrandModelFields";
-import { JobChargesBox, NO_PICKS, useJobCharges } from "./JobCharges";
+import { issuePrice, JobChargesBox, NO_PICKS, useJobCharges } from "./JobCharges";
 import type { BrandCatalog } from "@/lib/services/repair";
 import { WarrantyStepModal, warrantyPayload, type DeliverExtrasValue, type WarrantyValue } from "./JobWarranty";
 
@@ -173,7 +173,7 @@ function AddDeviceModal({ v, settings, catalog: initialCatalog, sym, canEditPric
         <p className="text-[12.5px] text-ink-soft">Same customer, shop, technician and promised time. Open the new job afterwards for photos, lock and the rest.</p>
         <ItemTypePicker types={settings.itemTypes.filter((t) => t.on || t.key === d.deviceType)} value={d.deviceType} onChange={(deviceType) => setD({ ...d, deviceType, itemDetails: {}, problems: [] })} />
         <ItemFields type={L.type} v={d} set={(p) => setD((x) => ({ ...x, ...p }))} catalog={catalog} autoFocus />
-        <SuggestTags label="What's wrong" options={L.problems} value={d.problems} onChange={(p) => setD({ ...d, problems: p })} />
+        <SuggestTags label="What's wrong" options={L.problems} value={d.problems} onChange={(p) => setD({ ...d, problems: p })} side={issuePrice(charges, d, sym)} />
         <JobChargesBox d={d} api={charges} set={(c) => setD((x) => ({ ...x, charges: c }))} sym={sym} canEdit={canEditPrice} />
         <div className="grid grid-cols-[1fr_160px] gap-3">
           <Field label="Description"><Input value={d.description} onChange={(e) => setD({ ...d, description: e.target.value })} /></Field>

@@ -47,15 +47,29 @@ export const repairModels = pgTable("repair_models", {
   ...timestamps, ...softDelete,
 }, (t) => [uniqueIndex("repair_models_name_uq").on(t.brandId, t.category, sql`lower(${t.name})`).where(live), uniqueIndex("repair_models_seed_uq").on(t.businessId, t.seedKey), index("repair_models_list_idx").on(t.businessId, t.category)]);
 
-/** Labour, Diagnosis…: the price columns. `onNewJobs` = ticked by itself on a new job. */
+/**
+ * Labour, Display change…: an issue and its charge, the price columns. `onNewJobs` = on every new job; the others come on
+ * a job when their issue is picked. `usedFor`: the item types it belongs to (their keys); null = every item.
+ */
 export const repairChargeTypes = pgTable("repair_charge_types", {
   id: id(),
   businessId: fk("business_id").notNull().references(() => businesses.id),
   name: text("name").notNull(),
   sortOrder: integer("sort_order").notNull().default(0),
   onNewJobs: boolean("on_new_jobs").notNull().default(true),
+  usedFor: text("used_for").array(),
   ...timestamps, ...softDelete,
 }, (t) => [uniqueIndex("repair_charge_types_name_uq").on(t.businessId, sql`lower(${t.name})`).where(live)]);
+
+/** What a charge costs where the model has no price of its own, per price group (none = Normal). Cleared like repair_model_charges. */
+export const repairChargeDefaults = pgTable("repair_charge_defaults", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  chargeTypeId: fk("charge_type_id").notNull().references(() => repairChargeTypes.id),
+  priceGroupId: fk("price_group_id").references(() => priceGroups.id),
+  amount: numeric("amount", money),
+  ...timestamps,
+}, (t) => [uniqueIndex("repair_charge_defaults_uq").on(t.chargeTypeId, sql`coalesce(${t.priceGroupId}, 0)`), index("repair_charge_defaults_business_idx").on(t.businessId)]);
 
 /** One price, tax included. No price group = the Normal price. A cleared price keeps its row with no amount, so clearing syncs. */
 export const repairModelCharges = pgTable("repair_model_charges", {

@@ -1,3 +1,5 @@
+import { getDb } from "@/lib/db/client";
+import { issueNames } from "@/lib/services/repair-prices";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { can, requireSession } from "@/lib/auth/session";
@@ -48,9 +50,9 @@ export default async function RepairsPage({ searchParams }: { searchParams: SP }
   const filtered = Boolean(q || tech || warranty || from || to || due || pay_ || problem || item || customer || loc || resolved);
   const rowPerms = { advance: can(session, "repair.create"), changeStatus: can(session, "repair.change_status"), print: can(session, "repair.print"), update: can(session, "repair.update"), delete: can(session, "repair.delete"),
     collect: can(session, "sale.add_payment"), deliver: can(session, "repair.deliver"), share: can(session, "repair.share"), backdate: can(session, "repair.backdate"), photo: ["repair.create", "repair.update", "repair.change_status"].some((k) => can(session, k)) };
-  const settings = repairSettings(session.business!.settings);
+  const settings = { ...repairSettings(session.business!.settings), issues: await issueNames((await getDb()) as never, session.business!.id) };
   const itemTypes = settings.itemTypes.filter((t) => t.on || t.key === item);
-  const problems = [...new Set([...(item ? chipsFor(settings, item).problems : [...settings.problems, ...itemTypes.flatMap((t) => t.problems ?? [])]), ...(problem ? [problem] : [])])];
+  const problems = [...new Set([...(item ? chipsFor(settings, item).problems : [...settings.issues.map((i) => i.name), ...settings.problems, ...itemTypes.flatMap((t) => t.problems ?? [])]), ...(problem ? [problem] : [])])];
   const L = statusLabels(repairSettings(session.business!.settings));
   const sym = session.business!.currencySymbol;
   const menuRow = (r: (typeof list.rows)[number]) => ({ id: r.id, jobNo: r.jobNo, status: r.status, customer: r.customer, isInternal: r.isInternal, open: isOpenStatus(r.status), deletable: r.status === "received" && !Number(r.total) && !Number(r.paid),

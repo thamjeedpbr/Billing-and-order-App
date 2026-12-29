@@ -5,20 +5,21 @@ import * as s from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
 import { assertServerSession, can, ForbiddenError, type Session } from "@/lib/auth/session";
 import { logEvent } from "@/lib/db/log";
-import { FILE_HEAD, groupLabel, mapFileHeader, NORMAL, priceColumns, readPrice, samePrice, shownPrice, splitKey, tidyName, type PriceKey } from "@/lib/repair-price-shape";
+import { FILE_HEAD, groupLabel, isDefaultWord, issueColumns, mapFileHeader, mapIssueHeader, NORMAL, priceColumns, priceKey, readPrice, resolvePrice, samePrice, shownPrice, splitKey, tidyName, usedForItem, type PriceKey, type PriceSource } from "@/lib/repair-price-shape";
 import { normaliseSerial } from "@/lib/serials";
 import type { Tx } from "./stock";
 import { priceGroupsOf } from "./price-update";
-import { repairSettings } from "./repair-settings";
+import { chipsFor, repairSettings } from "./repair-settings";
 import { itemTypeOf } from "./repair-items";
 
 /**
  * Repairs › Repair prices (modules/repair.md §Repair prices): the shop's brands and models for repairs, and what each
- * charge (Labour, Diagnosis…) costs per model and price group. Not a "use server" file: `app/(app)/repairs/prices/actions.ts`
+ * issue (Labour, Display change…: one issue = one charge) costs per model and price group, with default charges for the
+ * models that have no price of their own (`resolvePrice` holds the order). Not a "use server" file: `app/(app)/repairs/prices/actions.ts`
  * wraps it. Everything the screen saves and everything an Excel file changes goes through `writeModels`.
  *
  * Repair jobs keep brand, model and amounts as their own text / lines, so nothing here changes an old job. An empty
- * price of a group means the Normal price; prices include tax. A model's category is an item type's key (Settings › Repair).
+ * price falls back as `resolvePrice` says; prices include tax. A model's category is an item type's key (Settings › Repair).
  */
 
 export const RP = {
@@ -42,8 +43,18 @@ const slices = <T>(a: T[], n: number): T[][] => { const out: T[][] = []; for (le
 const oneAtATime = (tx: Tx, bid: number) => tx.execute(sql`select pg_advisory_xact_lock(hashtext('repair_models'), ${bid}::int)`);
 
 export async function chargeTypesOf(db: Tx, bid: number) {
-  return db.select({ id: s.repairChargeTypes.id, name: s.repairChargeTypes.name, onNewJobs: s.repairChargeTypes.onNewJobs }).from(s.repairChargeTypes)
+  return db.select({ id: s.repairChargeTypes.id, name: s.repairChargeTypes.name, onNewJobs: s.repairChargeTypes.onNewJobs, usedFor: s.repairChargeTypes.usedFor }).from(s.repairChargeTypes)
     .where(and(eq(s.repairChargeTypes.businessId, bid), isNull(s.repairChargeTypes.deletedAt))).orderBy(asc(s.repairChargeTypes.sortOrder), asc(s.repairChargeTypes.id));
+}
+export type RepairIssue = Awaited<ReturnType<typeof chargeTypesOf>>[number];
+export type DefaultCharges = Partial<Record<PriceKey, string>>;
+/** The default charges that are set. `groups` false: only the Normal ones. */
+async function defaultsOf(db: Tx, bid: number, groups = true): Promise<DefaultCharges> {
+  const rows = await db.execute<{ t: number; g: number; amount: string }>(sql`
+    select d.charge_type_id as t, coalesce(d.price_group_id, 0) as g, d.amount::text as amount from repair_charge_defaults d
+      join repair_charge_types c on c.id = d.charge_type_id and c.deleted_at is null
+     where d.business_id = ${bid} and d.amount is not null ${groups ? sql`` : sql`and d.price_group_id is null`}`);
+  return Object.fromEntries(rows.map((x) => [priceKey(Number(x.t), Number(x.g)), shownPrice(x.amount)]));
 }
 /** Normal (id 0) first, then the active price groups the user may see. */
 async function visibleGroups(db: Tx, session: Session) {
@@ -53,18 +64,20 @@ async function visibleGroups(db: Tx, session: Session) {
 /** What the page's filters, columns and price-group switch need. */
 export async function repairPriceOptions(db: Tx, session: Session) {
   assertServerSession(session); need(session, RP.open);
-  const bid = session.business!.id, types = repairSettings(session.business!.settings).itemTypes;
-  const [brands, used, charges, groups] = await Promise.all([
-    db.execute<{ id: number; name: string; cats: string[] | null }>(sql`
-      select b.id, b.name, (select array_agg(distinct m.category) from repair_models m where m.brand_id = b.id and m.deleted_at is null) as cats
-        from repair_brands b where b.business_id = ${bid} and b.deleted_at is null order by lower(b.name)`),
-    db.execute<{ category: string }>(sql`select distinct category from repair_models where business_id = ${bid} and deleted_at is null`),
-    chargeTypesOf(db, bid), visibleGroups(db, session),
+  const bid = session.business!.id, settings = repairSettings(session.business!.settings), types = settings.itemTypes, rights = repairPriceRights(session);
+  const [brands, used, charges, groups, defaults] = await Promise.all([
+    db.execute<{ id: number; name: string }>(sql`select id, name from repair_brands where business_id = ${bid} and deleted_at is null order by lower(name)`),
+    db.execute<{ category: string; brand_id: number; n: number }>(sql`select m.category, m.brand_id, count(*)::int as n from repair_models m join repair_brands b on b.id = m.brand_id and b.deleted_at is null
+      where m.business_id = ${bid} and m.deleted_at is null group by 1, 2`),
+    chargeTypesOf(db, bid), visibleGroups(db, session), rights.see ? defaultsOf(db, bid, rights.groups) : ({} as DefaultCharges),
   ]);
-  const withModels = new Set(used.map((r) => r.category));
-  const categories = types.filter((t) => t.on || withModels.has(t.key)).map((t) => ({ key: t.key, name: t.label }));
-  for (const k of withModels) if (!categories.some((c) => c.key === k)) categories.push({ key: k, name: itemTypeOf(types, k).label });
-  return { categories, brands: brands.map((b) => ({ id: Number(b.id), name: b.name, categories: b.cats ?? [] })), charges, groups };
+  const count = (k: string) => used.reduce((n, u) => (u.category === k ? n + Number(u.n) : n), 0);
+  const categories = types.filter((t) => t.on || count(t.key)).map((t) => ({ key: t.key, name: t.label, models: count(t.key) }));
+  for (const { category: k } of used) if (!categories.some((c) => c.key === k)) categories.push({ key: k, name: itemTypeOf(types, k).label, models: count(k) });
+  // the "What's wrong" words that are no issue yet: offered when one is added
+  const named = new Set(charges.map((c) => c.name.toLowerCase()));
+  const words = Object.fromEntries(categories.map((c) => [c.key, chipsFor(settings, c.key).problems.filter((w) => w.toLowerCase() !== "other" && !named.has(w.toLowerCase()))]));
+  return { categories, brands: brands.map((b) => ({ id: Number(b.id), name: b.name, /** how many models it has under each item */ models: Object.fromEntries(used.filter((u) => Number(u.brand_id) === Number(b.id)).map((u) => [u.category, Number(u.n)])) as Record<string, number> })), charges, groups, defaults, words };
 }
 export type RepairPriceOptions = Awaited<ReturnType<typeof repairPriceOptions>>;
 
@@ -127,7 +140,8 @@ const pricesIn = z.record(z.string().regex(/^\d+:\d+$/), priceIn);
 export const addModelSchema = z.object({ category: z.string().min(1).max(40), brand: brandName, name: modelName, prices: pricesIn.default({}) });
 const changeModelSchema = z.object({ id: z.coerce.number().int().positive(), name: modelName.optional(), brand: brandName.optional(), category: z.string().min(1).max(40).optional(), remove: z.boolean().optional(), prices: pricesIn.optional() });
 export const saveRepairPricesSchema = z.object({ add: z.array(addModelSchema).max(500).default([]), change: z.array(changeModelSchema).max(SAVE_MAX, "Save fewer models at a time").default([]) })
-  .refine((v) => v.add.length + v.change.length > 0, "Nothing to save");
+  .extend({ /** default charges, "<charge id>:<group id>" */ defaults: pricesIn.default({}) })
+  .refine((v) => v.add.length + v.change.length + Object.keys(v.defaults).length > 0, "Nothing to save");
 type Add = z.output<typeof addModelSchema>;
 type Change = z.output<typeof changeModelSchema>;
 
@@ -151,26 +165,44 @@ async function sameModel(tx: Tx, brandId: number, category: string, model: strin
 }
 const knownCategory = (session: Session, key: string) => repairSettings(session.business!.settings).itemTypes.some((t) => t.key === key);
 
+/** May this user write these prices, and do their charges and price groups still exist? */
+async function checkPriceKeys(tx: Tx, session: Session, keys: string[]) {
+  if (!keys.length) return;
+  const bid = session.business!.id;
+  need(session, RP.see); need(session, RP.change);
+  if (keys.some((k) => splitKey(k).groupId)) need(session, RP.groups);
+  const types = new Set((await chargeTypesOf(tx, bid)).map((t) => t.id)), groups = new Set((await priceGroupsOf(tx, bid)).map((g) => g.id));
+  for (const k of keys) {
+    const { typeId, groupId } = splitKey(k);
+    if (!types.has(typeId)) throw new AppError("A charge was removed meanwhile. Reload the page and try again.");
+    if (groupId && !groups.has(groupId)) throw new AppError("A price group was removed meanwhile. Reload the page and try again.");
+  }
+}
+type Source = "grid" | "file" | "job" | "ai" | "issue";
+/** The default charges. A cleared one keeps its row with no amount, like a model's price. */
+async function writeDefaults(tx: Tx, session: Session, prices: Record<string, string | null>, source: Source) {
+  const all = Object.entries(prices), bid = session.business!.id;
+  if (!all.length) return;
+  await checkPriceKeys(tx, session, all.map(([k]) => k));
+  await oneAtATime(tx, bid);
+  await tx.execute(sql`
+    insert into repair_charge_defaults (business_id, charge_type_id, price_group_id, amount, created_at, updated_at)
+    select ${bid}::bigint, v.t, v.g, v.a, now(), now() from (values ${sql.join(all.map(([k, a]) => { const { typeId, groupId } = splitKey(k); return sql`(${typeId}::bigint, ${groupId}::bigint, ${a}::numeric)`; }), sql`, `)}) as v(t, g, a)
+     where v.a is not null or exists (select 1 from repair_charge_defaults d where d.charge_type_id = v.t and coalesce(d.price_group_id, 0) = coalesce(v.g, 0))
+    on conflict (charge_type_id, coalesce(price_group_id, 0)) do update set amount = excluded.amount, updated_at = excluded.updated_at
+     where repair_charge_defaults.amount is distinct from excluded.amount`);
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "repair_charge_types", entityId: bid, action: "defaults_updated", changes: { source, prices } });
+}
+
 /** Adds, renames, removes and prices models in the caller's transaction. Each kind of change needs its own permission. */
-async function writeModels(tx: Tx, session: Session, input: { add: Add[]; change: Change[] }, source: "grid" | "file" | "job") {
+async function writeModels(tx: Tx, session: Session, input: { add: Add[]; change: Change[] }, source: Source) {
   assertServerSession(session);
-  const bid = session.business!.id, rights = repairPriceRights(session), now = new Date();
+  const bid = session.business!.id, now = new Date();
   const { add, change } = input;
   if (add.length) need(session, RP.add);
   if (change.some((c) => c.name !== undefined || c.brand !== undefined || c.category !== undefined)) need(session, RP.rename);
   if (change.some((c) => c.remove)) need(session, RP.remove);
-  const keys = new Set([...add, ...change].flatMap((c) => Object.keys(c.prices ?? {})));
-  if (keys.size) {
-    if (!rights.see) need(session, RP.see);
-    if (!rights.change) need(session, RP.change);
-    if ([...keys].some((k) => splitKey(k).groupId) && !rights.groups) need(session, RP.groups);
-    const types = new Set((await chargeTypesOf(tx, bid)).map((t) => t.id)), groups = new Set((await priceGroupsOf(tx, bid)).map((g) => g.id));
-    for (const k of keys) {
-      const { typeId, groupId } = splitKey(k);
-      if (!types.has(typeId)) throw new AppError("A charge was removed meanwhile. Reload the page and try again.");
-      if (groupId && !groups.has(groupId)) throw new AppError("A price group was removed meanwhile. Reload the page and try again.");
-    }
-  }
+  await checkPriceKeys(tx, session, [...new Set([...add, ...change].flatMap((c) => Object.keys(c.prices ?? {})))]);
   if (new Set(change.map((c) => c.id)).size !== change.length) throw new AppError("The same model is in the changes twice");
   await oneAtATime(tx, bid);
 
@@ -230,9 +262,10 @@ async function writeModels(tx: Tx, session: Session, input: { add: Add[]; change
   return { models: change.length + added.length, added: added.map((a) => a.id) };
 }
 
-/** The grid's Save: new, renamed, removed and priced models together. */
+/** The screen's Save: new, renamed, removed and priced models, and the default charges, together. */
 export async function saveRepairPrices(tx: Tx, session: Session, input: z.output<typeof saveRepairPricesSchema>) {
-  need(session, RP.open);
+  assertServerSession(session); need(session, RP.open);
+  await writeDefaults(tx, session, input.defaults, "grid");
   return writeModels(tx, session, input, "grid");
 }
 
@@ -265,31 +298,60 @@ export async function removeBrand(tx: Tx, session: Session, input: z.output<type
   return { id: b.id, models: models.length };
 }
 
-// ---------- charges ----------
+// ---------- issues and their charges ----------
 
-export const saveChargeTypesSchema = z.object({
-  charges: z.array(z.object({ id: z.coerce.number().int().nullable().default(null), name: name(60, "charge"), onNewJobs: z.boolean().default(true) })).min(1, "Keep at least one charge").max(20, "At most 20 charges"),
+const ISSUES_MAX = 60;
+const issueName = name(60, "issue");
+export const saveIssueSchema = z.object({
+  id: z.coerce.number().int().positive().nullable().default(null),
+  name: issueName,
+  /** item type keys; null = every item */
+  usedFor: z.array(z.string().max(40)).min(1, "Tick at least one item").max(60).nullable().default(null),
+  onNewJobs: z.boolean().default(false),
+  /** group id (0 = Normal) → default charge; one left out stays as it is */
+  defaults: z.record(z.string().regex(/^\d+$/), priceIn).default({}),
 });
-/** The whole list of charges in order, as the window shows it: one left out is removed (jobs and old bills keep theirs). */
-export async function saveChargeTypes(tx: Tx, session: Session, input: z.output<typeof saveChargeTypesSchema>) {
-  need(session, RP.charges);
-  const bid = session.business!.id; await oneAtATime(tx, bid);
+const sameSet = (a: string[] | null, b: string[] | null) => (a === null || b === null ? a === b : a.length === b.length && a.every((x) => b.includes(x)));
+
+/** Adds or changes one issue. Its name, items and "on every job" need one permission, its default charges the price ones. */
+async function writeIssue(tx: Tx, session: Session, input: z.output<typeof saveIssueSchema>, source: Source) {
+  assertServerSession(session); need(session, RP.open);
+  const bid = session.business!.id;
+  await oneAtATime(tx, bid);
   const have = await tx.select().from(s.repairChargeTypes).where(and(eq(s.repairChargeTypes.businessId, bid), isNull(s.repairChargeTypes.deletedAt))).for("update");
-  const seen = new Set<string>();
-  for (const c of input.charges) { const k = c.name.toLowerCase(); if (seen.has(k)) throw new AppError(`${c.name} is in the list twice`, "charges", "CONFLICT"); seen.add(k); }
-  if (input.charges.some((c) => c.id && !have.some((h) => h.id === c.id))) throw new AppError("A charge was removed meanwhile. Reload the page and try again.");
-  const at = new Date(), keep = new Set(input.charges.map((c) => c.id));
-  for (const h of have) if (!keep.has(h.id)) await tx.update(s.repairChargeTypes).set({ deletedAt: at, updatedAt: at }).where(eq(s.repairChargeTypes.id, h.id));
-  const renamed = input.charges.filter((c) => have.some((h) => h.id === c.id && h.name.toLowerCase() !== c.name.toLowerCase()));
-  // two names swapped: step aside first, so neither meets the other in the unique index
-  for (const c of renamed) await tx.update(s.repairChargeTypes).set({ name: `~${c.id}` }).where(eq(s.repairChargeTypes.id, c.id!));
-  for (const [i, c] of input.charges.entries()) {
-    const h = have.find((x) => x.id === c.id);
-    if (!h) await tx.insert(s.repairChargeTypes).values({ businessId: bid, name: c.name, sortOrder: i, onNewJobs: c.onNewJobs });
-    else if (h.name !== c.name || h.sortOrder !== i || h.onNewJobs !== c.onNewJobs) await tx.update(s.repairChargeTypes).set({ name: c.name, sortOrder: i, onNewJobs: c.onNewJobs, updatedAt: at }).where(eq(s.repairChargeTypes.id, h.id));
+  const cur = input.id ? have.find((h) => h.id === input.id) : undefined;
+  if (input.id && !cur) throw new AppError("This issue was removed meanwhile. Reload the page and try again.");
+  const usedFor = input.usedFor && [...new Set(input.usedFor)];
+  if (usedFor?.some((k) => !knownCategory(session, k) && !cur?.usedFor?.includes(k))) throw new AppError("Pick the items from the list", "usedFor");
+  const twin = have.find((h) => h.id !== cur?.id && h.name.toLowerCase() === input.name.toLowerCase());
+  if (twin) throw new AppError(`${twin.name} is already in the list`, "name", "CONFLICT");
+  let id = cur?.id ?? 0;
+  if (!cur) {
+    need(session, RP.charges);
+    if (have.length >= ISSUES_MAX) throw new AppError(`At most ${ISSUES_MAX} issues`);
+    const [n] = await tx.insert(s.repairChargeTypes).values({ businessId: bid, name: input.name, usedFor, onNewJobs: input.onNewJobs, sortOrder: Math.max(-1, ...have.map((h) => h.sortOrder)) + 1 }).returning({ id: s.repairChargeTypes.id });
+    id = n!.id;
+    await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "repair_charge_type", entityId: id, action: "created", changes: { source, name: input.name, usedFor, onNewJobs: input.onNewJobs } });
+  } else if (cur.name !== input.name || cur.onNewJobs !== input.onNewJobs || !sameSet(cur.usedFor, usedFor)) {
+    need(session, RP.charges);
+    await tx.update(s.repairChargeTypes).set({ name: input.name, usedFor, onNewJobs: input.onNewJobs, updatedAt: new Date() }).where(eq(s.repairChargeTypes.id, id));
+    await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "repair_charge_type", entityId: id, action: "updated", changes: { source, from: { name: cur.name, usedFor: cur.usedFor, onNewJobs: cur.onNewJobs }, name: input.name, usedFor, onNewJobs: input.onNewJobs } });
   }
-  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "repair_charge_types", entityId: bid, action: "updated", changes: { from: have.map((h) => h.name), to: input.charges.map((c) => c.name) } });
-  return chargeTypesOf(tx, bid);
+  await writeDefaults(tx, session, Object.fromEntries(Object.entries(input.defaults).map(([g, a]) => [priceKey(id, Number(g)), a])), source);
+  return { id, name: input.name };
+}
+export const saveIssue = (tx: Tx, session: Session, input: z.output<typeof saveIssueSchema>) => writeIssue(tx, session, input, "issue");
+
+export const removeIssueSchema = z.object({ id: z.coerce.number().int().positive() });
+/** Takes an issue with its prices off the list. Jobs and old bills keep their lines. */
+export async function removeIssue(tx: Tx, session: Session, input: z.output<typeof removeIssueSchema>) {
+  assertServerSession(session); need(session, RP.open); need(session, RP.charges);
+  const bid = session.business!.id, at = new Date();
+  await oneAtATime(tx, bid);
+  const [gone] = await tx.update(s.repairChargeTypes).set({ deletedAt: at, updatedAt: at }).where(and(eq(s.repairChargeTypes.id, input.id), eq(s.repairChargeTypes.businessId, bid), isNull(s.repairChargeTypes.deletedAt))).returning({ name: s.repairChargeTypes.name });
+  if (!gone) throw new AppError("This issue was removed already. Reload the page.");
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "repair_charge_type", entityId: input.id, action: "deleted", changes: { name: gone.name } });
+  return { id: input.id, name: gone.name };
 }
 
 // ---------- the ready-made phone list ----------
@@ -363,26 +425,92 @@ export async function addPhoneList(tx: Tx, session: Session, input: z.output<typ
 // ---------- Excel ----------
 
 const EXPORT_MAX = 20_000;
-/** The models listed now as the file to edit: header + rows. Prices are numbers, so Excel can work on them. */
+const ALL_ITEMS = "All";
+/**
+ * The models listed now as the file to edit: header + rows, and the issues with their default charges as a second sheet.
+ * Prices are numbers, so Excel can work on them. A model shows only its own prices: an empty cell = the default charge.
+ */
 export async function repairPriceExport(db: Tx, session: Session, q: RepairPriceQuery) {
   assertServerSession(session); need(session, RP.open); need(session, RP.download);
   const bid = session.business!.id, rights = repairPriceRights(session), types = repairSettings(session.business!.settings).itemTypes;
-  const cols = rights.see ? priceColumns(await chargeTypesOf(db, bid), await visibleGroups(db, session)) : [];
+  const charges = await chargeTypesOf(db, bid), groups = await visibleGroups(db, session), defaults = rights.see ? await defaultsOf(db, bid, rights.groups) : {};
+  // only the issues of this item: a phone list has no Keyboard column
+  const cols = rights.see ? priceColumns(charges.filter((c) => usedForItem(c, q.category)), groups) : [];
+  const cell = (v: string | undefined) => (v == null ? null : Number(shownPrice(v)));
   const rows = await selectModels(db, session, listWhere(session, q), EXPORT_MAX, 0);
   return {
     header: [FILE_HEAD.ref, FILE_HEAD.category, FILE_HEAD.brand, FILE_HEAD.model, ...cols.map((c) => c.label)],
-    rows: rows.map((r): Array<string | number | null> => [r.ref, itemTypeOf(types, r.category).label, r.brand, r.name, ...cols.map((c) => (r.prices[c.key] == null ? null : Number(shownPrice(r.prices[c.key]))))]),
+    rows: rows.map((r): Array<string | number | null> => [r.ref, itemTypeOf(types, r.category).label, r.brand, r.name, ...cols.map((c) => cell(r.prices[c.key]))]),
+    issues: rights.see ? [issueColumns(groups), ...charges.map((c): Array<string | number | null> => [c.name, c.usedFor ? c.usedFor.map((k) => itemTypeOf(types, k).label).join(", ") : ALL_ITEMS, c.onNewJobs ? "Yes" : "No", ...groups.map((g) => cell(defaults[priceKey(c.id, g.id)]))])] : [],
   };
 }
 
-export const repairFileSchema = z.object({ table: z.array(z.array(z.string().max(500)).max(300)).min(2, "The file has no rows under the header").max(EXPORT_MAX + 1, "Upload at most 20,000 rows at a time") });
+const sheet = (max: number, over: string) => z.array(z.array(z.string().max(500)).max(300)).max(max + 1, over).default([]);
+export const repairFileSchema = z.object({ /** sheet "Models" */ table: sheet(EXPORT_MAX, "Upload at most 20,000 rows at a time"), /** sheet "Issues" */ issues: sheet(200, "At most 200 issues in the file") })
+  .refine((v) => v.table.length > 1 || v.issues.length > 1, "The file has no rows under the header");
 export type FileRowCheck = { row: number; model: string; kind: "new" | "change" | "same" | "problem"; what: Array<{ label: string; from?: string; to: string }>; problems: string[]; add?: Add; change?: Change };
 type FileContext = { types: Array<{ id: number; name: string }>; groups: Array<{ id: number; name: string }>; categories: Array<{ key: string; name: string }>; brands: string[]; models: RepairPriceRow[]; aliases: Map<string, string>; rights: RepairPriceRights };
+
+export type IssueRowCheck = Omit<FileRowCheck, "model" | "add" | "change"> & { issue: string; save?: z.output<typeof saveIssueSchema> };
+/**
+ * Checks the sheet "Issues": found by name, a new name is a new issue. An empty cell stays as it is; "default" on a price
+ * takes it away. `types`: the issues as they will be, new ones with a negative id, so the Models sheet can already use them.
+ */
+export function checkIssueSheet(table: string[][], x: { issues: RepairIssue[]; defaults: DefaultCharges; groups: FileContext["groups"]; categories: FileContext["categories"]; rights: RepairPriceRights }): { ignored: string[]; rows: IssueRowCheck[]; types: RepairIssue[] } {
+  const types = [...x.issues], rows: IssueRowCheck[] = [];
+  if (table.length < 2) return { ignored: [], rows, types };
+  const header = table[0]!, cols = mapIssueHeader(header, x.groups), seen = new Map<string, number>();
+  const itemsText = (u: string[] | null) => (u ? u.map((k) => x.categories.find((c) => c.key === k)?.name ?? k).join(", ") : ALL_ITEMS);
+  for (const [i, cells] of table.slice(1).entries()) {
+    const row = i + 2, get = (c: string) => { const n = cols.indexOf(c as never); return n < 0 ? "" : tidyName(cells[n] ?? ""); };
+    if (!cells.some((c) => c.trim())) continue;
+    const label = get("name"), key = label.toLowerCase(), cur = x.issues.find((t) => t.name.toLowerCase() === key), problems: string[] = [], what: FileRowCheck["what"] = [];
+    if (!label) problems.push("Issue is empty"); else if (label.length > 60) problems.push("The issue name is too long");
+    if (label && seen.has(key)) problems.push(`The same issue is also on row ${seen.get(key)}`);
+    seen.set(key, row);
+    let usedFor = cur?.usedFor ?? null, onNewJobs = cur?.onNewJobs ?? false;
+    const itemsIn = get("usedFor"), every = get("everyJob").toLowerCase();
+    if (itemsIn) {
+      if (itemsIn.toLowerCase() === ALL_ITEMS.toLowerCase()) usedFor = null;
+      else {
+        const parts = itemsIn.split(",").map(tidyName).filter(Boolean), found = parts.map((p) => x.categories.find((c) => c.name.toLowerCase() === p.toLowerCase() || c.key === p.toLowerCase()));
+        const bad = parts.filter((_, n) => !found[n]);
+        if (bad.length) problems.push(`${bad.join(", ")} is not an item. Use All, or: ${x.categories.map((c) => c.name).join(", ")}`);
+        usedFor = [...new Set(found.flatMap((c) => c?.key ?? []))];
+      }
+    }
+    if (every) { if (["yes", "y", "true", "1"].includes(every)) onNewJobs = true; else if (["no", "n", "false", "0"].includes(every)) onNewJobs = false; else problems.push("On every job: write Yes or No"); }
+    const defaults: Record<string, string | null> = {};
+    for (const [n, c] of cols.entries()) {
+      const typed = (cells[n] ?? "").trim();
+      if (!/^g\d+$/.test(c) || !typed) continue;
+      const g = x.groups.find((y) => `g${y.id}` === c)!, was = cur ? x.defaults[priceKey(cur.id, g.id)] ?? "" : "";
+      if (isDefaultWord(typed)) { if (was) { defaults[g.id] = null; what.push({ label: groupLabel(g), from: shownPrice(was), to: g.id ? "Same as Normal" : "No default" }); } continue; }
+      const p = readPrice(typed);
+      if (!p.ok) { problems.push(`${groupLabel(g)}: "${typed}" is not a price`); continue; }
+      if (p.value === "" || samePrice(was, p.value)) continue;
+      defaults[g.id] = p.value; what.push({ label: groupLabel(g), ...(was ? { from: shownPrice(was) } : {}), to: shownPrice(p.value) });
+    }
+    if (Object.keys(defaults).length && !x.rights.change) problems.push("You don't have permission to change charge prices");
+    if (cur) { // found by its name, so capitals typed another way are not a rename
+      const shape: FileRowCheck["what"] = [];
+      if (!sameSet(cur.usedFor, usedFor)) shape.push({ label: "Used for", from: itemsText(cur.usedFor), to: itemsText(usedFor) });
+      if (cur.onNewJobs !== onNewJobs) shape.push({ label: "On every job", from: cur.onNewJobs ? "Yes" : "No", to: onNewJobs ? "Yes" : "No" });
+      if (shape.length && !x.rights.charges) problems.push("You don't have permission to change issues");
+      what.unshift(...shape);
+    } else if (!problems.length && !x.rights.charges) problems.push("You don't have permission to add issues");
+    if (problems.length) { rows.push({ row, issue: label, kind: "problem", what: [], problems }); continue; }
+    if (cur && !what.length) { rows.push({ row, issue: label, kind: "same", what, problems }); continue; }
+    if (!cur) types.push({ id: -row, name: label, usedFor, onNewJobs });
+    rows.push({ row, issue: label, kind: cur ? "change" : "new", what, problems, save: { id: cur?.id ?? null, name: cur?.name ?? label, usedFor, onNewJobs, defaults } });
+  }
+  return { ignored: header.filter((h, i) => !cols[i] && h.trim()).map((h) => h.trim()), rows, types };
+}
 
 /** Checks every row against the list as it is now. Pure: the tests call it directly. */
 export function checkRepairFile(table: string[][], x: FileContext): { ignored: string[]; rows: FileRowCheck[] } {
   const header = table[0] ?? [], cols = mapFileHeader(header, x.types, x.groups);
-  if (!cols.includes("model") && !cols.includes("ref")) throw new AppError("The file needs the Ref, Brand and Model columns. Download the list to get the right columns.");
+  if (!cols.includes("model") && !cols.includes("ref")) throw new AppError("The file needs the Ref, Item, Brand and Model columns. Download the list to get the right columns.");
   const labels = new Map<string, string>(priceColumns(x.types, x.groups).map((c) => [c.key, c.label]));
   const ignored = header.filter((h, i) => !cols[i] && h.trim()).map((h) => h.trim());
   const at = (c: string) => cols.indexOf(c as never);
@@ -401,9 +529,9 @@ export function checkRepairFile(table: string[][], x: FileContext): { ignored: s
     const ref = get("ref").toLowerCase(), brandIn = get("brand"), modelIn = get("model"), catIn = get("category"), cat = catIn ? catOf(catIn) : undefined;
     const cur0 = ref ? byRef.get(x.aliases.get(ref) ?? ref) : cat && brandIn && modelIn ? x.models.find((m) => m.id === holder.get(nameKey(cat.key, brandIn, modelIn))) : undefined;
     const cur = cur0;
-    if (catIn && !cat) problems.push(`${catIn} is not a category. Use one of: ${x.categories.map((c) => c.name).join(", ")}`);
+    if (catIn && !cat) problems.push(`${catIn} is not an item. Use one of: ${x.categories.map((c) => c.name).join(", ")}`);
     if (ref && !cur) problems.push("This Ref is not in the list (the model was removed?). Empty the Ref to add it as a new model.");
-    if (!ref) { if (!catIn) problems.push("Category is empty"); if (!brandIn) problems.push("Brand is empty"); if (!modelIn) problems.push("Model is empty"); }
+    if (!ref) { if (!catIn) problems.push("Item is empty"); if (!brandIn) problems.push("Brand is empty"); if (!modelIn) problems.push("Model is empty"); }
     if (brandIn.length > 80) problems.push("The brand name is too long"); if (modelIn.length > 120) problems.push("The model name is too long");
     const to = { category: cat?.key ?? cur?.category ?? "", brand: brandIn ? brands.get(brandIn.toLowerCase()) ?? brandIn : cur?.brand ?? "", name: modelIn || (cur?.name ?? "") };
     const label = tidyName(`${to.brand} ${to.name}`), key = nameKey(to.category, to.brand, to.name);
@@ -412,13 +540,14 @@ export function checkRepairFile(table: string[][], x: FileContext): { ignored: s
       if (twin) problems.push(`The same model is also on row ${twin}`);
       else if (holder.has(key) && holder.get(key) !== cur?.id) problems.push(`${label} is already in the list`);
     }
-    const prices: Record<string, string> = {};
+    const prices: Record<string, string | null> = {};
     for (const [n, c] of cols.entries()) {
       if (!c || !c.includes(":")) continue;
       const typed = (cells[n] ?? "").trim(); if (!typed) continue; // empty: stays as it is
+      const was = cur?.prices[c as PriceKey] ?? "";
+      if (isDefaultWord(typed)) { if (was) { prices[c] = null; what.push({ label: labels.get(c)!, from: shownPrice(was), to: "Default charge" }); } continue; }
       const p = readPrice(typed);
       if (!p.ok) { problems.push(`${labels.get(c)}: "${typed}" is not a price`); continue; }
-      const was = cur?.prices[c as PriceKey] ?? "";
       if (p.value === "" || samePrice(was, p.value)) continue;
       prices[c] = p.value; what.push({ label: labels.get(c)!, ...(was ? { from: shownPrice(was) } : {}), to: shownPrice(p.value) });
     }
@@ -431,7 +560,7 @@ export function checkRepairFile(table: string[][], x: FileContext): { ignored: s
       const moved: FileRowCheck["what"] = [];
       if (to.name !== cur.name) moved.push({ label: "Model", from: cur.name, to: to.name });
       if (to.brand.toLowerCase() !== cur.brand.toLowerCase()) moved.push({ label: newBrand ? "New brand" : "Brand", from: cur.brand, to: to.brand });
-      if (to.category !== cur.category) moved.push({ label: "Category", from: catName(cur.category), to: catName(to.category) });
+      if (to.category !== cur.category) moved.push({ label: "Item", from: catName(cur.category), to: catName(to.category) });
       if (moved.length && ref && !x.rights.rename) problems.push("You don't have permission to rename models");
       if (moved.length && newBrand && !x.rights.add) problems.push("You don't have permission to add brands");
       // matched by name, only upper / lower case differs: the list keeps its own spelling
@@ -455,28 +584,136 @@ export function checkRepairFile(table: string[][], x: FileContext): { ignored: s
   return { ignored, rows: out };
 }
 
-async function checkFile(tx: Tx, session: Session, table: string[][]) {
+async function checkFile(tx: Tx, session: Session, table: string[][], issues: string[][]) {
   assertServerSession(session); need(session, RP.open); need(session, RP.upload);
   const bid = session.business!.id, rights = repairPriceRights(session), o = await repairPriceOptions(tx, session);
   const models = await selectModels(tx, session, sql`m.business_id = ${bid} and m.deleted_at is null and b.deleted_at is null`, 100_000, 0);
   // a model made on two PCs is one row with two refs: a file from the other PC finds it too
   const aliases = new Map((await tx.execute<{ uid: string; local: string }>(sql`select uid::text as uid, local_uid::text as local from sync_aliases where tbl = 'repair_models'`)).map((r) => [r.uid, r.local]));
-  return checkRepairFile(table, { types: rights.see ? o.charges : [], groups: o.groups, categories: o.categories, brands: o.brands.map((b) => b.name), models, aliases, rights });
+  const i = checkIssueSheet(rights.see ? issues : [], { issues: o.charges, defaults: o.defaults, groups: o.groups, categories: o.categories, rights });
+  if (table.length < 2) return { ignored: i.ignored, rows: [], issues: i.rows };
+  const c = checkRepairFile(table, { types: rights.see ? i.types : [], groups: o.groups, categories: o.categories, brands: o.brands.map((b) => b.name), models, aliases, rights });
+  return { ignored: [...new Set([...c.ignored, ...i.ignored])], rows: c.rows, issues: i.rows };
 }
 const summary = (c: Awaited<ReturnType<typeof checkFile>>) => {
-  const n = (k: FileRowCheck["kind"]) => c.rows.filter((r) => r.kind === k).length;
-  return { ignored: c.ignored, new: n("new"), change: n("change"), same: n("same"), problems: n("problem"), rows: c.rows.filter((r) => r.kind !== "same").map(({ add: _a, change: _c, ...r }) => r) };
+  const n = (k: FileRowCheck["kind"]) => c.rows.filter((r) => r.kind === k).length + c.issues.filter((r) => r.kind === k).length;
+  return { ignored: c.ignored, new: n("new"), change: n("change"), same: n("same"), problems: n("problem"), rows: [
+    ...c.issues.filter((r) => r.kind !== "same").map(({ save: _s, issue, ...r }) => ({ ...r, sheet: "issues" as const, model: issue })),
+    ...c.rows.filter((r) => r.kind !== "same").map(({ add: _a, change: _c, ...r }) => ({ ...r, sheet: "models" as const })),
+  ] };
 };
 export type RepairFileSummary = ReturnType<typeof summary>;
 /** What each row would do. Saves nothing. */
-export async function previewRepairFile(tx: Tx, session: Session, table: string[][]) { return summary(await checkFile(tx, session, table)); }
-/** Saves the rows without a problem, in the caller's transaction. */
-export async function applyRepairFile(tx: Tx, session: Session, table: string[][]) {
+export async function previewRepairFile(tx: Tx, session: Session, table: string[][], issues: string[][] = []) { return summary(await checkFile(tx, session, table, issues)); }
+/** Saves the rows without a problem, in the caller's transaction: the issues first, so the models can have prices for new ones. */
+export async function applyRepairFile(tx: Tx, session: Session, table: string[][], issues: string[][] = []) {
   await oneAtATime(tx, session.business!.id);
-  const c = await checkFile(tx, session, table);
+  const first = await checkFile(tx, session, table, issues), saves = first.issues.flatMap((r) => r.save ?? []);
+  for (const i of saves) await writeIssue(tx, session, i, "file");
+  const c = saves.length ? await checkFile(tx, session, table, []) : first; // now with the real ids of the new issues
   const add = c.rows.flatMap((r) => r.add ?? []), change = c.rows.flatMap((r) => r.change ?? []);
   if (add.length || change.length) await writeModels(tx, session, { add, change }, "file");
-  return summary(c);
+  return summary({ ...c, ignored: first.ignored, issues: first.issues });
+}
+
+// ---------- by name, for the AI connector (lib/mcp) ----------
+
+const aiPrice = z.union([z.string().max(40), z.number(), z.null()]).transform((v) => (typeof v === "number" ? String(v) : v)).pipe(priceIn);
+const groupIn = z.string().trim().min(1).max(80).default(NORMAL).describe("Price group name; Normal when left out");
+export const setPricesSchema = z.object({
+  models: z.array(z.object({ brand: brandName, model: modelName, item: z.string().trim().max(60).optional().describe("Phone, Laptop…: only needed when the same model is under two items"), issue: issueName, group: groupIn, price: aiPrice.describe("New price, tax included; null = use the default charge again") })).max(1000).default([]),
+  defaults: z.array(z.object({ issue: issueName, group: groupIn, price: aiPrice.describe("New default charge, tax included; null = none") })).max(200).default([]).describe("Default charges, used by every model without a price of its own"),
+}).refine((v) => v.models.length + v.defaults.length > 0, "Give at least one price");
+export const setIssueSchema = z.object({
+  issue: issueName.describe("The issue's name; a new name adds an issue"),
+  new_name: issueName.optional(),
+  used_for: z.array(z.string().trim().min(1).max(60)).min(1).max(60).optional().describe('Items it belongs to, by name (Phone, Laptop…), or ["All"]'),
+  every_job: z.boolean().optional().describe("true = added to every new repair job by itself (Labour, Diagnosis)"),
+  defaults: z.array(z.object({ group: groupIn, price: aiPrice })).max(50).default([]).describe("Default charge per price group"),
+});
+
+/** The names an assistant used → ids. Everything it got wrong is told at once, and nothing is saved then. */
+async function byName(tx: Tx, session: Session) {
+  const o = await repairPriceOptions(tx, session), wrong = new Set<string>();
+  const list = (xs: Array<{ name: string }>) => xs.slice(0, 30).map((x) => x.name).join(", ") || "none yet";
+  const find = <T extends { name: string }>(xs: T[], v: string, what: string, names = xs as Array<{ name: string }>) => {
+    const hit = xs.find((x) => x.name.toLowerCase() === v.toLowerCase());
+    if (!hit) wrong.add(`There is no ${what} "${v}". There is: ${list(names)}`);
+    return hit;
+  };
+  const groups = o.groups.map((g) => ({ id: g.id, name: groupLabel(g) }));
+  return {
+    o, wrong, group: (v: string) => find(groups, v, "price group"), issue: (v: string) => find(o.charges, v, "issue"),
+    item: (v: string) => o.categories.find((c) => c.key === v.toLowerCase()) ?? find(o.categories, v, "item"),
+    check: () => { if (wrong.size) throw new AppError(`Nothing was saved. ${[...wrong].slice(0, 10).join(". ")}`); },
+  };
+}
+
+/** Prices of models and default charges, given by name. Answers with the old and new price of each. */
+export async function setPricesByName(tx: Tx, session: Session, input: z.output<typeof setPricesSchema>) {
+  assertServerSession(session); need(session, RP.open); need(session, RP.see); need(session, RP.change);
+  await oneAtATime(tx, session.business!.id);
+  const n = await byName(tx, session), wanted = input.models.map((m) => ({ ...m, category: m.item ? n.item(m.item)?.key : undefined }));
+  const names = [...new Set(wanted.map((m) => m.model.toLowerCase()))];
+  const rows = names.length ? await selectModels(tx, session, sql`m.business_id = ${session.business!.id} and m.deleted_at is null and b.deleted_at is null and lower(m.name) in ${names}`, 20_000, 0) : [];
+  const change = new Map<number, Change & { prices: Record<string, string | null> }>(), defaults: Record<string, string | null> = {};
+  const changes: Array<{ model?: string; issue: string; group: string; before: string | null; now: string | null }> = [];
+  for (const m of wanted) {
+    const issue = n.issue(m.issue), group = n.group(m.group);
+    const hits = rows.filter((x) => x.name.toLowerCase() === m.model.toLowerCase() && x.brand.toLowerCase() === m.brand.toLowerCase() && (!m.category || x.category === m.category));
+    if (!hits.length) n.wrong.add(`${m.brand} ${m.model} is not in the list`);
+    if (hits.length > 1) n.wrong.add(`${m.brand} ${m.model} is under more than one item: say which (${hits.map((x) => n.o.categories.find((c) => c.key === x.category)?.name ?? x.category).join(" or ")})`);
+    if (!issue || !group || hits.length !== 1) continue;
+    const hit = hits[0]!, k = priceKey(issue.id, group.id), c = change.get(hit.id) ?? { id: hit.id, prices: {} };
+    if (k in c.prices) n.wrong.add(`${m.brand} ${m.model}, ${issue.name}, ${group.name} is given twice`);
+    c.prices[k] = m.price; change.set(hit.id, c);
+    changes.push({ model: `${hit.brand} ${hit.name}`, issue: issue.name, group: group.name, before: hit.prices[k] == null ? null : shownPrice(hit.prices[k]), now: m.price });
+  }
+  for (const d of input.defaults) {
+    const issue = n.issue(d.issue), group = n.group(d.group); if (!issue || !group) continue;
+    const k = priceKey(issue.id, group.id);
+    if (k in defaults) n.wrong.add(`The default charge of ${issue.name}, ${group.name} is given twice`);
+    defaults[k] = d.price; changes.push({ issue: issue.name, group: group.name, before: n.o.defaults[k] ?? null, now: d.price });
+  }
+  n.check();
+  await writeDefaults(tx, session, defaults, "ai");
+  if (change.size) await writeModels(tx, session, { add: [], change: [...change.values()] }, "ai");
+  return { saved: changes.length, changes: changes.slice(0, 200) };
+}
+
+/** Adds an issue or changes one, by name: what isn't given stays. */
+export async function setIssueByName(tx: Tx, session: Session, input: z.output<typeof setIssueSchema>) {
+  assertServerSession(session); need(session, RP.open);
+  await oneAtATime(tx, session.business!.id);
+  const n = await byName(tx, session), cur = n.o.charges.find((c) => c.name.toLowerCase() === input.issue.toLowerCase());
+  if (!cur && input.new_name) throw new AppError(`There is no issue "${input.issue}" to rename`);
+  const all = input.used_for?.some((x) => /^all( items)?$/i.test(x));
+  const usedFor = !input.used_for ? cur?.usedFor ?? null : all ? null : input.used_for.flatMap((x) => n.item(x)?.key ?? []);
+  const defaults = Object.fromEntries(input.defaults.flatMap((d) => { const g = n.group(d.group); return g ? [[String(g.id), d.price]] : []; }));
+  n.check();
+  const r = await writeIssue(tx, session, { id: cur?.id ?? null, name: input.new_name ?? cur?.name ?? input.issue, usedFor, onNewJobs: input.every_job ?? cur?.onNewJobs ?? false, defaults }, "ai");
+  return { ...r, added: !cur };
+}
+
+/** The price list as an assistant reads it: names, not ids. With `issue`, also what each price group pays now. */
+export async function readPricesByName(db: Tx, session: Session, q: { item?: string; brand?: string; issue?: string; search?: string; page: number }) {
+  assertServerSession(session); need(session, RP.open);
+  const n = await byName(db, session), { o } = n;
+  const item = q.item ? n.item(q.item) : o.categories[0], issue = q.issue ? n.issue(q.issue) : undefined;
+  const brand = q.brand ? o.brands.find((b) => b.name.toLowerCase() === q.brand!.toLowerCase()) : undefined;
+  if (q.brand && !brand) n.wrong.add(`There is no brand "${q.brand}"`);
+  if (n.wrong.size || !item) throw new AppError([...n.wrong].join(". ") || "No items are switched on in Settings › Repair");
+  const see = repairPriceRights(session).see, r = await listRepairPrices(db, session, { category: item.key, brandId: brand?.id, search: q.search, page: q.page, pageSize: 50 });
+  const cols = priceColumns(issue ? [issue] : o.charges, o.groups);
+  return {
+    item: item.name, items: o.categories.map((c) => ({ item: c.name, models: c.models })), price_groups: o.groups.map(groupLabel),
+    issues: o.charges.filter((c) => !issue || c.id === issue.id).map((c) => ({ charge_type_id: c.id, issue: c.name, used_for: c.usedFor ? c.usedFor.map((k) => o.categories.find((x) => x.key === k)?.name ?? k) : [ALL_ITEMS], every_job: c.onNewJobs,
+      ...(see ? { default_charges: Object.fromEntries(o.groups.flatMap((g) => (o.defaults[priceKey(c.id, g.id)] != null ? [[groupLabel(g), o.defaults[priceKey(c.id, g.id)]]] : []))) } : {}) })),
+    price_order: "The model's own price for the customer's group, else the model's Normal price, else the default charge of the group, else the default Normal charge.",
+    models: r.rows.map((m) => ({ brand: m.brand, model: m.name, ...(see ? { own_prices: Object.fromEntries(cols.flatMap((c) => (m.prices[c.key] != null ? [[c.label, shownPrice(m.prices[c.key])]] : []))) } : {}),
+      ...(see && issue ? { pays_now: Object.fromEntries(o.groups.map((g) => [groupLabel(g), shownPrice(resolvePrice({ model: (k) => m.prices[k], fallback: (k) => o.defaults[k] }, issue.id, g.id)?.value) || null])) } : {}) })),
+    total: r.total, page: r.page, ...(r.page * r.pageSize < r.total ? { next_page: r.page + 1 } : {}),
+  };
 }
 
 // ---------- on a job ----------
@@ -522,19 +759,26 @@ export async function customerPriceGroup(db: Tx, bid: number, contactId: number,
 }
 
 export const jobChargesSchema = z.object({ contactId: z.coerce.number().int(), locationId: z.coerce.number().int().nullable().default(null), brand: z.string().max(80), model: z.string().max(120), deviceType: z.string().max(40).default("phone") });
-export type JobCharges = { group: string | null; charges: Array<{ chargeTypeId: number; name: string; amount: string; /** the group has no price of its own */ normal: boolean; onNewJobs: boolean }> };
-/** What this customer pays for each charge on this model. Charges without a price are left out: the amount is typed. */
+export type JobCharges = { group: string | null; charges: Array<{ chargeTypeId: number; name: string; amount: string; from: PriceSource; onNewJobs: boolean }> };
+/**
+ * What this customer pays for each charge used for this item: the model's price, else the default charge (`resolvePrice`).
+ * A model that isn't on the list pays the default charges. Charges without any price are left out: the amount is typed.
+ */
 export async function jobCharges(db: Tx, bid: number, input: z.output<typeof jobChargesSchema>): Promise<JobCharges> {
   const group = await customerPriceGroup(db, bid, input.contactId, input.locationId);
   const brand = input.brand.trim() ? await findBrand(db, bid, tidyName(input.brand)) : undefined;
   const model = brand && input.model.trim() ? await findRepairModel(db, brand.id, tidyName(input.model), input.deviceType) : undefined;
-  if (!model) return { group: group && groupLabel(group), charges: [] };
-  const rows = await db.execute<{ id: number; name: string; on_new_jobs: boolean; own: string | null; normal: string | null }>(sql`
-    select t.id, t.name, t.on_new_jobs,
-      (select x.amount::text from repair_model_charges x where x.model_id = ${model.id} and x.charge_type_id = t.id and x.price_group_id = ${group?.id ?? null}::bigint) as own,
-      (select x.amount::text from repair_model_charges x where x.model_id = ${model.id} and x.charge_type_id = t.id and x.price_group_id is null) as normal
-      from repair_charge_types t where t.business_id = ${bid} and t.deleted_at is null order by t.sort_order, t.id`);
-  return { group: group && groupLabel(group), charges: rows.filter((r) => r.own != null || r.normal != null).map((r) => ({ chargeTypeId: Number(r.id), name: r.name, amount: shownPrice(r.own ?? r.normal), normal: !!group && r.own == null, onNewJobs: r.on_new_jobs })) };
+  const types = (await chargeTypesOf(db, bid)).filter((t) => usedForItem(t, input.deviceType)), defaults = await defaultsOf(db, bid);
+  const own = new Map(model ? (await db.execute<{ t: number; g: number; amount: string }>(sql`select charge_type_id as t, coalesce(price_group_id, 0) as g, amount::text as amount from repair_model_charges
+    where business_id = ${bid} and model_id = ${model.id} and amount is not null`)).map((x) => [priceKey(Number(x.t), Number(x.g)), x.amount]) : []);
+  return { group: group && groupLabel(group), charges: types.flatMap((t) => {
+    const p = resolvePrice({ model: (k) => own.get(k), fallback: (k) => defaults[k] }, t.id, group?.id ?? null);
+    return p ? [{ chargeTypeId: t.id, name: t.name, amount: shownPrice(p.value), from: p.from, onNewJobs: t.onNewJobs }] : [];
+  }) };
+}
+/** The issues to offer under "What's wrong" (those on every job are not picked, they come by themselves). */
+export async function issueNames(db: Tx, bid: number) {
+  return (await chargeTypesOf(db, bid)).filter((t) => !t.onNewJobs).map((t) => ({ name: t.name, usedFor: t.usedFor }));
 }
 
 /**
