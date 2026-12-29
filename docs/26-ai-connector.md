@@ -58,6 +58,7 @@ Read & write connections get the write entries in `lib/mcp/writes.ts`, each as i
 | Stock | `stock.adjust`, `stock.transfer`, `stock.transfer_send`, `stock.transfer_receive` |
 | Orders | `sales_orders.create`, `sales_orders.confirm` |
 | Repairs | `repairs.create`, `.update`, `.set_status`, `.assign`, `.add_part`, `.take_advance`, `.approve_estimate`, `.deliver` |
+| Repair prices | `repair_prices.set` (prices of models and default charges), `.set_issue` (add or change an issue); read with `repair_prices.list` |
 | Rentals | `rentals.create`, `.confirm`, `.hand_over`, `.extend`, `.take_back`, `.settle` (+ read-only `rentals.quote`, `.extend_preview`, `.take_back_preview`) |
 | Used phones | `used_devices.buy`, `.update`, `.pay_seller` |
 | Staff & HR | `leave.book`, `leave.decide` (`hrm.attendance.manage`), `leave.ask`, `leave.take_back` (`hrm.self`, their own only), `reminders.add` (`hrm.manage`). Reads: `staff.list`, `staff.alerts`, `leave.requests`, `leave.balances`, `attendance.summary`, `payroll.runs`, `my_hr.read`. Never payroll approve / pay, settlements or pay changes. |

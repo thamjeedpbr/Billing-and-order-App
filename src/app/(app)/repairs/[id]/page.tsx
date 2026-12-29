@@ -17,6 +17,7 @@ import { RepairStatusPill, deviceName } from "@/components/repairs/status";
 import { JobActions, JobLines, MoneyPanel, JobExtras } from "@/components/repairs/JobView";
 import { BatchPanel } from "@/components/repairs/BatchPanel";
 import { WarrantyBox } from "@/components/repairs/JobWarranty";
+import { PointsTag } from "@/components/loyalty/PointsTag";
 import { PhoneText } from "@/components/phone/PhoneText";
 import { FeedbackSlot } from "@/components/feedback/FeedbackSlot";
 import { QcCard } from "@/components/repairs/QcCard";
@@ -26,6 +27,7 @@ import { displayTimeZone } from "@/lib/format";
 import { jobTimes, jobPartRequests } from "@/lib/services/repair-extras";
 import { repairUsers } from "@/lib/services/repair";
 import { TimeLogCard, PartsToOrderCard, PickupCard } from "@/components/repairs/JobExtrasCards";
+import { issueNames } from "@/lib/services/repair-prices";
 import { itemFacts } from "@/lib/services/repair-items";
 import { publicLinkOrigin } from "@/lib/public-origin";
 
@@ -40,15 +42,16 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
   if (!v) notFound();
   const { job } = v;
   const db = await getDb();
-  const [catalog, pay, photos, shop, times, parts, staff] = await Promise.all([
+  const [catalog, pay, photos, shop, times, parts, staff, issues] = await Promise.all([
     brandCatalog(session), repairPayOptions(session),
     getDb().then((db) => listAttachments(db, session.business!.id, "repair_job", job.id)),
     publicShop(session.business!.id, { locationId: job.locationId }),
     jobTimes(db, session, job.id),
     jobPartRequests(db, session, job.id),
     repairUsers(session),
+    issueNames(db as never, session.business!.id),
   ]);
-  const settings = repairSettings(session.business!.settings);
+  const settings = { ...repairSettings(session.business!.settings), issues };
   const L = statusLabels(settings);
   const msg = { origin: publicLinkOrigin(), templates: settings.messages, labels: L, shop: shop?.name ?? session.business!.name, shopPhone: shop?.mobile ?? "", sym: session.business!.currencySymbol, auto: autoRepairPrompts(session.business!.settings),
     batchDevices: v.batch.length ? [job, ...v.batch].map((b) => `${deviceName(b)} (${b.jobNo})`) : undefined };
@@ -101,6 +104,7 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
               {v.customer.businessName && <div>{v.customer.businessName}</div>}
               {v.customer.mobile && <div><a href={`tel:${v.customer.mobile}`} title="Call customer" className="tabular-nums text-accent hover:underline"><PhoneText value={v.customer.mobile} /></a></div>}
               {v.customer.altMobile && <div>Alt: <a href={`tel:${v.customer.altMobile}`} title="Call customer" className="tabular-nums text-accent hover:underline"><PhoneText value={v.customer.altMobile} /></a></div>}
+              {v.loyalty && <div><PointsTag points={v.loyalty.balance} min={v.loyalty.min} bare /></div>}
               {v.customer.address && <div className="line-clamp-2">{v.customer.address}</div>}
               {can(session, "contact.customer.update") && <Link href={`/contacts/${v.customer.id}/edit`} className="text-accent hover:underline">Edit customer</Link>}
             </div>}</> : "—"} />
@@ -159,7 +163,7 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
           <MoneyPanel v={v} perms={perms} sym={sym} methods={pay.methods} accounts={pay.accounts} />
           <WarrantyBox v={v} terms={settings.warrantyTerms} canEdit={perms.editWarranty} canPrint={perms.print} />
           <BatchPanel v={v} sym={sym} labels={L} settings={settings} catalog={catalog} methods={pay.methods} accounts={pay.accounts}
-            perms={{ changeStatus: perms.changeStatus, deliver: perms.deliver, update: perms.update, create: perms.advance, credit: perms.credit, backdate: perms.backdate }} warranty={warranty} />
+            perms={{ changeStatus: perms.changeStatus, deliver: perms.deliver, update: perms.update, create: perms.advance, credit: perms.credit, backdate: perms.backdate, editPrice: perms.editPrice }} warranty={warranty} />
           <JobExtras v={v} perms={perms} msg={msg} />
           {!job.isInternal && <SignaturesCard entity="repair_job" entityId={job.id} items={photos} moments={["intake", "delivery"]} canSign={canPhoto || perms.deliver} />}
           {v.bill?.status === "final" && <Card className="text-[13.5px]">Bill <Link href={`/sales/${v.bill.id}`} className="font-semibold text-accent hover:underline">{v.bill.docNo}</Link> · {fmt(v.money.total, sym)}</Card>}

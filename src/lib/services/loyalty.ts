@@ -5,10 +5,10 @@ import Decimal from "decimal.js";
 import * as s from "@/lib/db/schema";
 import type { LoyaltySnapshot } from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
-import type { Session } from "@/lib/auth/session";
+import { can, type Session } from "@/lib/auth/session";
 import { localDay } from "@/lib/dates";
 import { logEvent } from "@/lib/db/log";
-import { billPoints, loyaltySettings, type LoyaltyChannel, type LoyaltySettings, LOYALTY_CHANNELS } from "@/lib/loyalty-config";
+import { baseRate, billPoints, loyaltySettings, type LoyaltyChannel, type LoyaltySettings, LOYALTY_CHANNELS } from "@/lib/loyalty-config";
 import { documentBases } from "./commissions";
 import type { Tx } from "./stock";
 
@@ -51,16 +51,42 @@ function channelOf(d: { subType: string | null; source: string | null; laneId: n
   return d.subType === "pos" ? "pos" : "counter";
 }
 
-/** The rates in force for a bill made on `day` (the base rate from settings + the category rules active then). */
-async function snapshotFor(tx: Tx, bid: number, cfg: LoyaltySettings, at: Date, day: string): Promise<LoyaltySnapshot> {
+/** The rates in force for a bill of `channel` made on `day` (its base rate from settings + the category rules active then). */
+async function snapshotFor(tx: Tx, bid: number, cfg: LoyaltySettings, channel: LoyaltyChannel, at: Date, day: string): Promise<LoyaltySnapshot> {
   const rules = await tx.select().from(s.loyaltyRules).where(and(eq(s.loyaltyRules.businessId, bid),
     sql`${s.loyaltyRules.createdAt} <= ${at.toISOString()}::timestamptz`,
     sql`(${s.loyaltyRules.deactivatedAt} is null or ${s.loyaltyRules.deactivatedAt} > ${at.toISOString()}::timestamptz)`,
     sql`(${s.loyaltyRules.validFrom} is null or ${s.loyaltyRules.validFrom} <= ${day}::date)`,
     sql`(${s.loyaltyRules.validTo} is null or ${s.loyaltyRules.validTo} >= ${day}::date)`)).orderBy(desc(s.loyaltyRules.id));
+  const rate = baseRate(cfg, channel);
   return {
-    earnPoints: String(cfg.earnPoints), earnPer: String(cfg.earnPer), count: cfg.count, rounding: cfg.rounding, minBill: String(cfg.minBill), when: cfg.when,
+    earnPoints: String(rate.earnPoints), earnPer: String(rate.earnPer), count: cfg.count, rounding: cfg.rounding, minBill: String(cfg.minBill), when: cfg.when,
     rules: rules.map((r) => ({ id: r.id, categoryId: r.categoryId, subCategoryId: r.subCategoryId, earnPoints: r.earnPoints, earnPer: r.earnPer, mode: r.mode })),
+  };
+}
+
+/**
+ * The points one bill gives at `snap`'s rates, on what is left of it after its returns, and the amount they were counted
+ * on. `draft` counts the bill as it stands before it is finalised (the repair job's "Points on delivery").
+ */
+async function documentPoints(tx: Tx, bid: number, docId: number, snap: LoyaltySnapshot, opts: { net: Decimal; pointsPaid: Decimal.Value; draft?: boolean }) {
+  const lines = await tx.execute<{ exc: string; inc: string; category_id: number | null; sub_category_id: number | null }>(sql`
+    with x as (select id, case when type = 'sale_return' then -1 else 1 end as sign from documents
+                where business_id = ${bid} and ((status = 'final' and (id = ${docId} or (parent_id = ${docId} and type = 'sale_return'))) ${opts.draft ? sql`or id = ${docId}` : sql``}))
+    select (x.sign * dl.quantity * dl.unit_price_exc)::text as exc, (x.sign * dl.quantity * (dl.unit_price_exc + dl.unit_tax))::text as inc,
+           p.category_id::int, p.sub_category_id::int
+      from document_lines dl join x on x.id = dl.document_id left join products p on p.id = dl.product_id`);
+  const excSum = lines.reduce((a, l) => a.plus(l.exc), new Decimal(0));
+  // the header discount (and money-only credit notes) spread over the lines by value: the bill's net before tax ÷ its lines
+  const netExc = (await documentBases(tx, bid, docId, { draft: opts.draft })).order_total;
+  const discFactor = excSum.gt(0.005) ? Decimal.min(Decimal.max(netExc.div(excSum), 0), 1) : new Decimal(0);
+  const counted = snap.count === "inc" ? lines.reduce((a, l) => a.plus(l.inc), new Decimal(0)).mul(discFactor) : netExc;
+  // the part of the bill paid with points never earns points
+  const pointsShare = opts.net.gt(0.005) ? Decimal.min(new Decimal(opts.pointsPaid).div(opts.net), 1) : new Decimal(0);
+  const own = new Decimal(1).minus(pointsShare);
+  return {
+    base: counted.mul(own).toDecimalPlaces(4),
+    points: billPoints(snap, lines.map((l) => ({ amount: snap.count === "inc" ? l.inc : l.exc, categoryId: l.category_id, subCategoryId: l.sub_category_id })), { factor: discFactor.mul(own), counted }),
   };
 }
 
@@ -105,28 +131,14 @@ export async function syncDocumentLoyalty(tx: Tx, bid: number, docId: number): P
   // the first time a bill earns, it must pass today's rules (module on, channel, who); after that it keeps earning
   // points start when the rates were first saved (Settings › Loyalty): older bills never start earning on an edit
   const started = cfg.startedAt != null && at.getTime() >= new Date(cfg.startedAt).getTime();
-  const firstOk = on && started && cfg.channels[channelOf({ subType: d.sub_type, source: d.source, laneId: d.lane_id, fromWeb: d.from_web })] && (cfg.who === "all" || Boolean(d.member));
+  const channel = channelOf({ subType: d.sub_type, source: d.source, laneId: d.lane_id, fromWeb: d.from_web });
+  const firstOk = on && started && cfg.channels[channel] && (cfg.who === "all" || Boolean(d.member));
   if (stands && (frozen || firstOk)) {
-    snap ??= await snapshotFor(tx, bid, cfg, at, localDay(at, tz));
+    snap ??= await snapshotFor(tx, bid, cfg, channel, at, localDay(at, tz));
     const net = new Decimal(d.grand).minus(d.returned);
     const fullyPaid = net.lte(0.005) || new Decimal(d.paid).gte(new Decimal(d.grand).minus(0.005));
     if (snap.when === "billed" || fullyPaid) {
-      const lines = await tx.execute<{ exc: string; inc: string; category_id: number | null; sub_category_id: number | null }>(sql`
-        with x as (select id, case when type = 'sale_return' then -1 else 1 end as sign from documents
-                    where business_id = ${bid} and status = 'final' and (id = ${docId} or (parent_id = ${docId} and type = 'sale_return')))
-        select (x.sign * dl.quantity * dl.unit_price_exc)::text as exc, (x.sign * dl.quantity * (dl.unit_price_exc + dl.unit_tax))::text as inc,
-               p.category_id::int, p.sub_category_id::int
-          from document_lines dl join x on x.id = dl.document_id left join products p on p.id = dl.product_id`);
-      const excSum = lines.reduce((a, l) => a.plus(l.exc), new Decimal(0));
-      // the header discount (and money-only credit notes) spread over the lines by value: the bill's net before tax ÷ its lines
-      const netExc = (await documentBases(tx, bid, docId)).order_total;
-      const discFactor = excSum.gt(0.005) ? Decimal.min(Decimal.max(netExc.div(excSum), 0), 1) : new Decimal(0);
-      const counted = snap.count === "inc" ? lines.reduce((a, l) => a.plus(l.inc), new Decimal(0)).mul(discFactor) : netExc;
-      // the part of the bill paid with points never earns points
-      const pointsShare = net.gt(0.005) ? Decimal.min(new Decimal(d.points_paid).div(net), 1) : new Decimal(0);
-      const factor = discFactor.mul(new Decimal(1).minus(pointsShare));
-      base = counted.mul(new Decimal(1).minus(pointsShare)).toDecimalPlaces(4);
-      target = billPoints(snap, lines.map((l) => ({ amount: snap!.count === "inc" ? l.inc : l.exc, categoryId: l.category_id, subCategoryId: l.sub_category_id })), { factor, counted });
+      ({ points: target, base } = await documentPoints(tx, bid, docId, snap, { net, pointsPaid: d.points_paid }));
     }
   }
 
@@ -155,6 +167,9 @@ export async function syncDocumentLoyalty(tx: Tx, bid: number, docId: number): P
 export const loyaltySettingsSchema = z.object({
   earnPoints: z.coerce.number().min(0, "Can't be negative").max(1_000_000),
   earnPer: z.coerce.number().positive("Enter the amount for these points").max(1_000_000_000),
+  repairRate: z.enum(["same", "own"]).default("same"),
+  repairEarnPoints: z.coerce.number().min(0, "Can't be negative").max(1_000_000).default(1),
+  repairEarnPer: z.coerce.number().positive("Enter the amount for these points").max(1_000_000_000).default(100),
   count: z.enum(["exc", "inc"]), when: z.enum(["billed", "paid"]), rounding: z.enum(["whole", "2dp"]),
   minBill: z.coerce.number().min(0).max(1_000_000_000),
   channels: z.object(Object.fromEntries(LOYALTY_CHANNELS.map((c) => [c, z.boolean()])) as Record<LoyaltyChannel, z.ZodBoolean>),
@@ -279,7 +294,7 @@ export async function adjustLoyaltyPoints(tx: Tx, session: Session, input: z.inf
   return { id: e!.id, balance: bal.plus(signed).toFixed(2) };
 }
 
-export type LoyaltyHistoryRow = { id: number; date: string; kind: s.LoyaltyKind; points: string; balance: string; note: string | null; docId: number | null; docNo: string | null; by: string | null };
+export type LoyaltyHistoryRow = { id: number; date: string; kind: s.LoyaltyKind; points: string; balance: string; note: string | null; docId: number | null; docNo: string | null; /** the repair job this bill is for, when there is one */ jobId: number | null; jobNo: string | null; by: string | null };
 
 /** A customer's points: balance, this year's totals and the history newest first with the balance after each line. */
 export async function loyaltyOverview(db: Tx, bid: number, contactId: number, opts: { limit?: number; tz?: string | null } = {}) {
@@ -292,28 +307,29 @@ export async function loyaltyOverview(db: Tx, bid: number, contactId: number, op
            coalesce(-sum(points) filter (where kind = 'redeem' and entry_date >= ${yearStart}::date), 0)::text as spent,
            coalesce(-sum(points) filter (where kind = 'to_wallet' and entry_date >= ${yearStart}::date), 0)::text as to_wallet
       from loyalty_entries where business_id = ${bid} and contact_id = ${contactId}`);
-  const rows = await db.execute<{ id: number; date: string; kind: s.LoyaltyKind; points: string; balance: string; note: string | null; doc_id: number | null; doc_no: string | null; by: string | null }>(sql`
+  const rows = await db.execute<{ id: number; date: string; kind: s.LoyaltyKind; points: string; balance: string; note: string | null; doc_id: number | null; doc_no: string | null; job_id: number | null; job_no: string | null; by: string | null }>(sql`
     select * from (
       select e.id::int, e.entry_date::text as date, e.kind, e.points::text,
              (sum(e.points) over (order by e.entry_date, e.id))::text as balance, e.note,
-             case when e.source_type = 'document' then e.source_id::int end as doc_id, d.doc_no,
+             case when e.source_type = 'document' then e.source_id::int end as doc_id, d.doc_no, j.id::int as job_id, j.job_no,
              nullif(trim(coalesce(u.first_name, '') || ' ' || coalesce(u.last_name, '')), '') as by
         from loyalty_entries e
         left join documents d on e.source_type = 'document' and d.id = e.source_id
+        left join lateral (select id, job_no from repair_jobs where sale_document_id = d.id and business_id = ${bid} and deleted_at is null order by id limit 1) j on true
         left join users u on u.id = e.created_by
        where e.business_id = ${bid} and e.contact_id = ${contactId}) h
      order by date desc, id desc limit ${limit}`);
   return {
     balance: tot?.bal ?? "0", earnedThisYear: tot?.earned ?? "0", earnBills: Number(tot?.earn_bills ?? 0), spentThisYear: tot?.spent ?? "0", toWalletThisYear: tot?.to_wallet ?? "0",
-    history: rows.map((r): LoyaltyHistoryRow => ({ id: Number(r.id), date: r.date, kind: r.kind, points: r.points, balance: r.balance, note: r.note, docId: r.doc_id == null ? null : Number(r.doc_id), docNo: r.doc_no, by: r.by })),
+    history: rows.map((r): LoyaltyHistoryRow => ({ id: Number(r.id), date: r.date, kind: r.kind, points: r.points, balance: r.balance, note: r.note, docId: r.doc_id == null ? null : Number(r.doc_id), docNo: r.doc_no, jobId: r.job_id == null ? null : Number(r.job_id), jobNo: r.job_no, by: r.by })),
   };
 }
 
-/** Points of several customers at once (POS customer pick, lists). */
+/** Points of several customers at once (the repair customer picker, lists). */
 export async function loyaltyBalances(db: Tx, bid: number, contactIds: number[]): Promise<Map<number, string>> {
   if (!contactIds.length) return new Map();
   const rows = await db.execute<{ id: number; p: string }>(sql`select contact_id::int as id, sum(points)::text as p from loyalty_entries
-    where business_id = ${bid} and contact_id = any(${contactIds}::bigint[]) group by contact_id`);
+    where business_id = ${bid} and contact_id = any(${`{${contactIds.join(",")}}`}::bigint[]) group by contact_id`);
   return new Map(rows.map((r) => [Number(r.id), r.p]));
 }
 
@@ -326,4 +342,38 @@ export async function billLoyalty(db: Tx, bid: number, docId: number) {
       from documents d where d.id = ${docId} and d.business_id = ${bid}`);
   if (!r || r.earned == null) return null;
   return { earned: r.earned, balance: r.balance ?? "0" };
+}
+
+export type RepairLoyalty = {
+  /** the customer's points now, and the minimum to redeem (PointsTag) */
+  balance: string; min: number;
+  /** what this job's bill gave, net of returns; null = nothing yet */
+  earned: string | null;
+  /** what its bill would give as it stands now; null = it gives none (switched off, not a member) or it has been billed and earned */
+  expected: string | null;
+  /** an expected amount comes at delivery, or once the bill is fully paid */
+  when: "billed" | "paid";
+};
+
+/**
+ * Loyalty on a repair job's page and receipt: null when the module is off or the viewer may not see points. Only reads:
+ * the points themselves are written by syncDocumentLoyalty when the job is delivered and its bill is made.
+ */
+export async function repairLoyalty(db: Tx, session: Session, job: { contactId: number; saleDocumentId: number | null; isInternal: boolean }): Promise<RepairLoyalty | null> {
+  if (job.isInternal || !can(session, "loyalty.view")) return null;
+  const bid = session.business!.id;
+  const cfg = loyaltySettings(session.business!.settings as Record<string, unknown>);
+  const [c] = await db.select({ isDefault: s.contacts.isDefault, member: s.contacts.loyaltyMember }).from(s.contacts).where(and(eq(s.contacts.id, job.contactId), eq(s.contacts.businessId, bid)));
+  if (!c || c.isDefault) return null;
+  const out: RepairLoyalty = { balance: (await loyaltyBalance(db, bid, job.contactId)).toString(), min: cfg.minRedeem, earned: null, expected: null, when: cfg.when };
+  if (!job.saleDocumentId) return out;
+  out.earned = (await billLoyalty(db, bid, job.saleDocumentId))?.earned ?? null;
+  const [d] = await db.select({ status: s.documents.status, grand: s.documents.grandTotal, at: s.documents.finalisedAt }).from(s.documents).where(and(eq(s.documents.id, job.saleDocumentId), eq(s.documents.businessId, bid)));
+  const waiting = d?.status === "final" && cfg.when === "paid" && out.earned == null; // billed on credit: earns when paid
+  if (!d || (d.status !== "draft" && !waiting)) return out;
+  const at = d.status === "final" && d.at ? d.at : new Date();
+  if (!cfg.startedAt || at < new Date(cfg.startedAt) || !cfg.channels.repair || (cfg.who === "members" && !c.member)) return out;
+  const snap = await snapshotFor(db, bid, cfg, "repair", at, localDay(at, session.business!.timeZone));
+  out.expected = (await documentPoints(db, bid, job.saleDocumentId, snap, { net: new Decimal(d.grand), pointsPaid: 0, draft: d.status === "draft" })).points.toString();
+  return out;
 }

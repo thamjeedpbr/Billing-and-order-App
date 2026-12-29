@@ -66,7 +66,7 @@ const createContactAs = (permission: string) => action({
   schema: contactSchema, permission,
   run: async (raw, session) => {
     if (raw.kind === "both" && !can(session, "contact.supplier.create")) throw new AppError("You need permission: contact.supplier.create");
-    const input = withPhones(raw, session.business);
+    const input = withPriceGroup(session, withPhones(raw, session.business), null);
     const db = await getDb();
     const bid = session.business!.id;
     await assertGroups(db, bid, input);
@@ -87,6 +87,16 @@ export async function createContact(raw: unknown): Promise<ActionResult<{ id: nu
   const kind = (raw as { kind?: unknown } | null)?.kind;
   return createContactAs(kind === "supplier" ? "contact.supplier.create" : "contact.customer.create")(raw);
 }
+/**
+ * The price group decides what the customer pays, so it has its own permission. Without it the saved one stays (a form
+ * that doesn't show the field sends none) and another one is refused.
+ */
+const SET_PRICE_GROUP = "contact.customer.set_price_group";
+function withPriceGroup<T extends ContactInput>(session: Session, input: T, saved: number | null): T {
+  if (can(session, SET_PRICE_GROUP) || input.priceGroupId === saved) return input;
+  if (input.priceGroupId != null) throw new AppError(`You need permission: ${SET_PRICE_GROUP}`, "priceGroupId");
+  return { ...input, priceGroupId: saved };
+}
 /** Group ids come from the client: they must be this business's. */
 async function assertGroups(db: Tx, bid: number, input: ContactInput) {
   if (input.customerGroupId && !(await db.select({ id: s.customerGroups.id }).from(s.customerGroups).where(and(eq(s.customerGroups.id, input.customerGroupId), eq(s.customerGroups.businessId, bid))))[0]) throw new AppError("Unknown customer group", "customerGroupId");
@@ -103,12 +113,13 @@ export async function updateContact(id: number, raw: unknown): Promise<ActionRes
   }
   try {
     const session = await requireSession();
-    const input = withPhones(parsed.data, session.business);
+    const typed = withPhones(parsed.data, session.business);
     const db = await getDb(); const bid = session.business!.id;
     // The permission follows what the contact IS (stored kind), and what it is being turned into — never just the posted kind.
     const cur = await db.query.contacts.findFirst({ where: and(eq(s.contacts.id, id), eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt)) });
     if (!cur) return { ok: false, error: { code: "CONFLICT", message: "Contact not found" } };
-    for (const k of new Set([cur.kind, input.kind])) for (const key of k === "both" ? ["contact.customer.update", "contact.supplier.update"] : [permFor(k, "update")]) if (!can(session, key)) return { ok: false, error: { code: "FORBIDDEN", message: `You need permission: ${key}` } };
+    for (const k of new Set([cur.kind, typed.kind])) for (const key of k === "both" ? ["contact.customer.update", "contact.supplier.update"] : [permFor(k, "update")]) if (!can(session, key)) return { ok: false, error: { code: "FORBIDDEN", message: `You need permission: ${key}` } };
+    const input = withPriceGroup(session, typed, cur.priceGroupId);
     await assertGroups(db, bid, input);
     await db.transaction(async (tx) => {
       const [was] = await tx.select({ openingBalance: s.contacts.openingBalance, openingBalanceType: s.contacts.openingBalanceType }).from(s.contacts).where(and(eq(s.contacts.id, id), eq(s.contacts.businessId, bid))).for("update");

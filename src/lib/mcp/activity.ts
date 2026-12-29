@@ -18,6 +18,7 @@ const DID: Record<string, string> = {
   "stock.adjust": "Corrected stock", "stock.transfer": "Moved stock between shops", "stock.transfer_send": "Sent a stock transfer", "stock.transfer_receive": "Received a stock transfer",
   "sales_orders.create": "Took an order", "sales_orders.confirm": "Confirmed an order",
   "repairs.create": "Booked in a repair job", "repairs.update": "Changed a repair job", "repairs.set_status": "Moved a repair job on", "repairs.assign": "Gave a repair job to a technician",
+  "repair_prices.set": "Changed repair prices", "repair_prices.set_issue": "Changed a repair issue",
   "repairs.add_part": "Added a part or labour to a repair job", "repairs.take_advance": "Took an advance on a repair job", "repairs.approve_estimate": "Recorded an approved estimate", "repairs.deliver": "Delivered and billed a repair job",
   "rentals.create": "Booked a rental", "rentals.confirm": "Confirmed a rental", "rentals.hand_over": "Handed over a rental", "rentals.extend": "Extended a rental", "rentals.take_back": "Took a rental back", "rentals.settle": "Settled a rental",
   "used_devices.buy": "Bought a used device", "used_devices.update": "Changed a used device's details", "used_devices.pay_seller": "Paid a used device's seller",

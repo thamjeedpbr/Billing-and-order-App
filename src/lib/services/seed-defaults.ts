@@ -78,6 +78,11 @@ export async function seedBusinessDefaults(db: Db, businessId: number) {
   const cg = await db.query.customerGroups.findFirst({ where: and(eq(s.customerGroups.businessId, businessId), eq(s.customerGroups.name, "Regular")) });
   if (!cg) await db.insert(s.customerGroups).values({ businessId, name: "Regular", priceGroupId: retail!.id });
 
+  // Repair charges (modules/repair.md §Repair prices): the same rows, with the same uid, as drizzle/custom/0005 makes
+  await db.execute(sql`insert into repair_charge_types (uid, business_id, name, sort_order)
+    select md5(b.uid::text || ':repair_charge:' || t.key)::uuid, b.id, t.name, t.pos from businesses b cross join (values ('labour', 'Labour', 0), ('diagnosis', 'Diagnosis', 1)) t(key, name, pos)
+     where b.id = ${businessId} and not exists (select 1 from repair_charge_types x where x.business_id = b.id) on conflict do nothing`);
+
   // Walk-in customer
   const walkIn = await db.query.contacts.findFirst({ where: and(eq(s.contacts.businessId, businessId), eq(s.contacts.isDefault, true)) });
   if (!walkIn) await db.insert(s.contacts).values({ businessId, kind: "customer", firstName: "Walk-in", displayName: "Walk-in customer", mobile: "0000000000", isDefault: true, code: "WALKIN" });

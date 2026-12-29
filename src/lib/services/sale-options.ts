@@ -16,6 +16,9 @@ export type CustomerOption = {
   due: string;
   /** the customer's price group, else their customer group's — the bill switches to it when they are picked */
   priceGroupId?: number | null;
+  /** loyalty points (repair picker only): null = module off or not allowed to see them */
+  points?: string | null;
+  pointsMin?: number | null;
 };
 
 export async function saleFormOptions(session: Session, opts: { contactIds?: Array<number | null | undefined> } = {}) {

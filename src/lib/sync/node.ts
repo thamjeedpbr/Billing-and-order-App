@@ -57,3 +57,10 @@ export async function setNode(sql: Sql, code: string): Promise<void> {
 export async function ensureWebNode(sql: Sql): Promise<void> {
   await sql`insert into sync_meta (key, value) values ('node', ${WEB_NODE}) on conflict (key) do nothing`;
 }
+
+/** The repair price list, parents first: downloaded whole by a PC updated to 0110 (client.ts REFRESH 4). */
+export const REPAIR_PRICE_TABLES = ["repair_brands", "repair_charge_types", "repair_models", "repair_model_charges"];
+/** Issues with their items and default charges: again by a PC updated to 0111 (client.ts REFRESH 5). */
+export const REPAIR_ISSUE_TABLES = ["repair_charge_types", "repair_charge_defaults"];
+/** Job cards and stickers the shop arranged, parents first: downloaded by a PC updated to 0112 (client.ts REFRESH 6). */
+export const REPAIR_LAYOUT_TABLES = ["repair_layouts", "repair_layout_versions", "repair_layout_choices"];

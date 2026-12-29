@@ -46,13 +46,15 @@ export type Page<T> = { rows: T[]; total: number; page: number; pageSize: number
 export type RowKeys = { hints?: Array<[key: string, label: string]> };
 const TYPING = /^(INPUT|TEXTAREA|SELECT)$/;
 
-export function InfiniteTable<T>({ columns, initial, loadMore, rowKey, rowHref, sort, sortLink, empty, selected, rowClassName, mobileCard, keys }: {
+export function InfiniteTable<T>({ columns, initial, loadMore, rowKey, rowHref, sort, sortLink, empty, selected, rowClassName, mobileCard, keys, topRows }: {
   columns: Col<T>[]; initial: Page<T>; loadMore: (page: number) => Promise<{ rows: T[]; total: number }>; rowKey: (r: T) => string | number; rowHref?: (r: T) => string;
   sort?: string; sortLink?: string; empty?: ReactNode; selected?: (r: T) => boolean; rowClassName?: (r: T) => string | undefined;
   /** Phones: draw each row as this card instead of the card built from the columns' slots. */
   mobileCard?: (r: T, i: number) => ReactNode;
   /** Turn on the keyboard row cursor (see RowKeys). */
   keys?: RowKeys;
+  /** Rows the screen itself holds (new, not saved yet), above the server's; not counted in "Showing n of m". */
+  topRows?: T[];
 }) {
   const [rows, setRows] = useState(initial.rows); const [page, setPage] = useState(initial.page); const [total, setTotal] = useState(initial.total);
   const [loading, setLoading] = useState(false); const [error, setError] = useState<string | null>(null);
@@ -119,6 +121,7 @@ export function InfiniteTable<T>({ columns, initial, loadMore, rowKey, rowHref, 
   }, [keys, router]);
   useEffect(() => { if (cur >= 0) tbody.current?.querySelectorAll<HTMLElement>("tr[data-row]")[cur]?.scrollIntoView({ block: "nearest" }); }, [cur]);
 
+  const all = topRows?.length ? [...topRows, ...rows] : rows;
   const slots = mobileSlots(columns);
   const inSlot = (slot: MobileSlot) => columns.filter((c) => slots.get(c.key) === slot);
   const [titleCols, subCols, valueCols, badgeCols, actionCols] = [inSlot("title"), inSlot("sub"), inSlot("value"), inSlot("badge"), inSlot("actions")];
@@ -128,9 +131,9 @@ export function InfiniteTable<T>({ columns, initial, loadMore, rowKey, rowHref, 
     <div className="rounded-[10px] border border-line bg-white max-sm:rounded-none max-sm:border-0 max-sm:bg-transparent">
       {/* Phones: a two-line card per row (docs/24 §4); the table below takes over from 640 px */}
       <ul className="flex flex-col gap-2.5 sm:hidden">
-        {rows.length === 0 && <li>{empty ?? <div className="py-10 text-center text-ink-soft">Nothing here yet.</div>}</li>}
-        {mobileCard && rows.map((r, i) => <li key={rowKey(r)} data-card-href={rowHref?.(r)}><InCard value>{mobileCard(r, i)}</InCard></li>)}
-        {!mobileCard && rows.map((r, i) => (
+        {all.length === 0 && <li>{empty ?? <div className="py-10 text-center text-ink-soft">Nothing here yet.</div>}</li>}
+        {mobileCard && all.map((r, i) => <li key={rowKey(r)} data-card-href={rowHref?.(r)}><InCard value>{mobileCard(r, i)}</InCard></li>)}
+        {!mobileCard && all.map((r, i) => (
           <li key={rowKey(r)} data-card-href={rowHref?.(r)} data-selected={selected?.(r) ? "true" : undefined}
             className={["flex flex-wrap items-start gap-x-3 gap-y-2.5 rounded-xl border border-line bg-white px-3.5 py-3 shadow-[var(--shadow)] data-[selected=true]:border-accent data-[selected=true]:bg-sel", rowHref ? "cursor-pointer active:bg-zebra" : "", rowClassName?.(r) ?? ""].join(" ")}>
             <div className="min-w-0 flex-1">
@@ -154,8 +157,8 @@ export function InfiniteTable<T>({ columns, initial, loadMore, rowKey, rowHref, 
           return <th key={c.key} className={[c.align === "right" ? "num" : "", c.className ?? ""].join(" ")}>{c.sort && sortLink ? <Link prefetch={false} href={sortLink.replace("__SORT__", encodeURIComponent(active && !desc ? `-${c.sort}` : c.sort))} className={active ? "!text-brand-2" : ""}>{c.label}<span className={active ? "" : "opacity-30"}>{active && desc ? "▼" : "▲"}</span></Link> : c.label}</th>;
         })}</tr></thead>
         <tbody ref={tbody}>
-          {rows.length === 0 && <tr><td colSpan={columns.length} className="!p-0">{empty ?? <div className="py-10 text-center text-ink-soft">Nothing here yet.</div>}</td></tr>}
-          {rows.map((r, i) => <tr key={rowKey(r)} data-row="" data-href={rowHref?.(r)} data-selected={selected?.(r) ? "true" : undefined} data-cur={keys && cur === i ? "true" : undefined} className={rowClassName?.(r)}>{columns.map((c) => <td key={c.key} className={[c.align === "right" ? "num" : "", c.className ?? ""].join(" ")}>{c.render(r, i)}</td>)}</tr>)}
+          {all.length === 0 && <tr><td colSpan={columns.length} className="!p-0">{empty ?? <div className="py-10 text-center text-ink-soft">Nothing here yet.</div>}</td></tr>}
+          {all.map((r, i) => <tr key={rowKey(r)} data-row="" data-href={rowHref?.(r)} data-selected={selected?.(r) ? "true" : undefined} data-cur={keys && cur === i ? "true" : undefined} className={rowClassName?.(r)}>{columns.map((c) => <td key={c.key} className={[c.align === "right" ? "num" : "", c.className ?? ""].join(" ")}>{c.render(r, i)}</td>)}</tr>)}
         </tbody>
       </table>
       <div ref={sentinel} className={`flex items-center justify-between border-t border-line-soft bg-zebra px-3 py-1.5 text-[12px] text-ink-soft max-sm:border-0 max-sm:bg-transparent max-sm:px-1 ${rows.length ? "" : "max-sm:hidden"}`}>

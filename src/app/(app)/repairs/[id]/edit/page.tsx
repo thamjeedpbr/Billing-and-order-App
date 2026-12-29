@@ -3,6 +3,8 @@ import { can, requirePermission } from "@/lib/auth/session";
 import { brandCatalog, getJob } from "@/lib/services/repair";
 import { repairFormOptions } from "@/lib/services/repair-options";
 import { repairSettings, isOpenStatus } from "@/lib/services/repair-settings";
+import { getDb } from "@/lib/db/client";
+import { issueNames } from "@/lib/services/repair-prices";
 import { EditJobForm } from "@/components/repairs/EditJobForm";
 
 /** Edit an open job (modules/repair.md, repair.update): device, problem, customer, estimate, promised time, technician, lock. */
@@ -13,7 +15,7 @@ export default async function EditRepairJobPage({ params }: { params: Promise<{ 
   if (!v) notFound();
   const { job } = v;
   if (!isOpenStatus(job.status)) notFound();
-  const [opts, catalog] = await Promise.all([repairFormOptions(session, { contactIds: job.isInternal ? [] : [job.contactId] }), brandCatalog(session)]);
+  const [opts, catalog, issues] = await Promise.all([repairFormOptions(session, { contactIds: job.isInternal ? [] : [job.contactId] }), brandCatalog(session), getDb().then((db) => issueNames(db as never, session.business!.id))]);
   const tz = session.business!.timeZone ?? "Asia/Kolkata";
   // datetime-local wants "YYYY-MM-DDTHH:mm" in the shop's time zone
   const local = job.promisedAt ? new Intl.DateTimeFormat("sv-SE", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(job.promisedAt)).replace(" ", "T") : "";
@@ -29,7 +31,7 @@ export default async function EditRepairJobPage({ params }: { params: Promise<{ 
         technicianId: job.technicianId, notes: job.notes ?? "", advanceTaken: Number(v.money.advanceTaken) > 0,
         waUpdates: job.waUpdates, intakeWarranty: job.intakeWarranty, intakeWarrantyNote: job.intakeWarrantyNote ?? "", intakeWarrantyUntil: job.intakeWarrantyUntil ?? "",
       }}
-      customers={customers} users={opts.users} settings={repairSettings(session.business!.settings)} sym={session.business!.currencySymbol}
+      customers={customers} users={opts.users} settings={{ ...repairSettings(session.business!.settings), issues }} sym={session.business!.currencySymbol}
       canAssign={can(session, "repair.assign_technician")} catalog={catalog}
     />
   );

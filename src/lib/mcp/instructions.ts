@@ -38,6 +38,7 @@ Common jobs (Read & write). Always: find the people and products first (search �
 - Stock is wrong (damage, loss, a count): stock_adjust with a reason from options_list. Between shops: stock_transfer (sent now; the other shop receives it).
 - Prices: products_set_prices. Product details: products_update with only what changes.
 - Orders for later: sales_orders_create (draft, or confirmed to send it to the kitchen).
+- Repair prices: repair_prices_list, then repair_prices_set. Show the price now and the new price of every line before asking for the yes.
 - Repairs: repairs_create books a job in; repairs_add_part, repairs_set_status, repairs_assign as it goes; repairs_deliver hands it back and bills it. Never ask for or type a phone's lock code.
 - Rentals: rentals_quote → rentals_create → rentals_confirm → rentals_hand_over → (rentals_extend_preview → rentals_extend) → rentals_take_back_preview → rentals_take_back → rentals_settle.
 - Used devices: used_devices_buy, then used_devices_pay_seller for money paid later.

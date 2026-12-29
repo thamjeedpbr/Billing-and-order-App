@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Repair issues and charges mock-up</title>
+<style>
+  :root { --brand:#0B3D91; --accent:#1A5FE0; --soft:#E8F0FD; --ink:#121C2E; --ink-2:#5B6882; --line:#D5DEEA; --line-soft:#E6ECF5; --zebra:#F4F7FC; --app:#EEF3FA; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#dfe5ee; color:var(--ink); font:14px/1.4 "IBM Plex Sans",system-ui,sans-serif; font-variant-numeric:tabular-nums; }
+  button,input,select { font:inherit; color:inherit; } button { cursor:pointer; }
+  :is(button,input,select):focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  .demo { display:flex; flex-wrap:wrap; gap:8px 10px; align-items:center; padding:10px 16px; background:#fff; border-bottom:1px solid var(--line); } .demo b { margin-right:auto; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:7px; background:#fff; overflow-x:auto; max-width:100%; }
+  .seg button { min-height:34px; padding:0 12px; border:0; border-right:1px solid var(--line-soft); background:none; font-size:13px; white-space:nowrap; } .seg button:last-child { border-right:0; }
+  .seg button[aria-pressed=true] { background:var(--brand); color:#fff; font-weight:600; }
+  .frame { position:relative; max-width:1180px; min-height:640px; margin:16px auto; background:var(--app); border:1px solid #c9d2df; border-radius:10px; overflow:hidden; }
+  .band { min-height:44px; background:var(--brand); color:#fff; display:flex; align-items:center; padding:0 14px; font-weight:600; }
+  .main { padding:14px 16px 20px; display:flex; flex-direction:column; gap:12px; }
+  .head { display:flex; flex-wrap:wrap; gap:8px; align-items:center; } h1 { margin:0 auto 0 0; font-size:18px; } h2 { margin:0; font-size:16px; }
+  .btn { min-height:36px; border:1px solid var(--accent); background:#fff; color:var(--accent); border-radius:7px; padding:0 13px; font-weight:600; } .btn:hover { background:var(--soft); }
+  .btn.p { background:var(--brand); border-color:var(--brand); color:#fff; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; min-width:0; } .pad { padding:14px; display:flex; flex-direction:column; gap:12px; }
+  .hint { margin:0; color:var(--ink-2); font-size:13px; }
+  .items { display:flex; gap:8px; overflow-x:auto; } .items button { min-height:42px; padding:0 16px; border:1px solid var(--line); border-radius:8px; background:#fff; font-weight:600; white-space:nowrap; } .items button[aria-pressed=true] { background:var(--brand); border-color:var(--brand); color:#fff; }
+  .items small { font-weight:400; opacity:.8; margin-left:4px; }
+  .cols { display:grid; grid-template-columns:180px minmax(0,1fr); gap:12px; align-items:start; }
+  .row { display:flex; align-items:center; gap:8px; width:100%; min-height:38px; padding:4px 10px; border:0; border-radius:7px; background:none; text-align:left; } .row:hover { background:var(--zebra); } .row[aria-current=true] { background:var(--soft); color:var(--brand); font-weight:600; } .row span { margin-left:auto; color:var(--ink-2); font-size:12.5px; font-weight:400; }
+  input,select { height:36px; border:1px solid var(--line); border-radius:7px; background:#fff; padding:0 10px; width:100%; } input[type=checkbox] { width:18px; height:18px; accent-color:var(--brand); flex:none; padding:0; }
+  label.f { display:flex; flex-direction:column; gap:4px; font-size:13px; font-weight:500; color:var(--ink-2); } label.f :is(input,select) { color:var(--ink); font-weight:400; font-size:14px; }
+  .tools { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:10px 12px; border-bottom:1px solid var(--line-soft); } .tools .sp { margin-left:auto; } .tools :is(select,input) { width:auto; } .tools input.s { width:190px; } .tools input.n { width:84px; }
+  .wrap { overflow:auto; max-height:430px; } table { border-collapse:separate; border-spacing:0; width:100%; }
+  th { text-align:left; font-size:12.5px; color:var(--ink-2); font-weight:600; padding:8px; white-space:nowrap; background:var(--zebra); border-bottom:1px solid var(--line); position:sticky; top:0; z-index:2; } td { padding:4px 8px; border-bottom:1px solid var(--line-soft); }
+  .num { text-align:right; } td.num input { width:88px; height:32px; text-align:right; border-color:var(--line-soft); } input::placeholder { color:#7A879E; opacity:1; }
+  .g th:first-child,.g td:first-child { position:sticky; left:0; background:#fff; min-width:185px; border-right:1px solid var(--line-soft); } .g th:first-child { z-index:3; background:var(--zebra); } .g tr.def td { background:var(--soft); } .g tr.def td:first-child { font-weight:600; color:var(--brand); }
+  .link { border:0; background:none; padding:1px 0; line-height:1.25; color:var(--accent); font-weight:600; text-align:left; } .link:hover { text-decoration:underline; } .link small { display:block; color:var(--ink-2); font-weight:400; }
+  input.dirty { background:#FFF6CC !important; border-color:#E3C24A !important; } input.bad { background:#FBEAEA !important; border-color:#C62828 !important; }
+  .tag { display:inline-block; background:var(--soft); color:var(--brand); border-radius:6px; padding:2px 8px; font-size:12.5px; font-weight:600; white-space:nowrap; }
+  #save.on { position:sticky; bottom:0; z-index:4; display:flex; gap:10px; align-items:center; background:#fff; border:1px solid var(--line); border-radius:10px; padding:9px 12px; } #save span { margin-right:auto; font-weight:600; }
+  .shade { position:absolute; inset:0; background:rgba(11,30,70,.35); z-index:9; } .panel { position:absolute; top:0; right:0; bottom:0; width:600px; max-width:100%; background:#fff; z-index:10; display:flex; flex-direction:column; } .panel .body { flex:1; overflow:auto; padding:14px 16px; display:flex; flex-direction:column; gap:12px; } .panel header,.panel footer { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:12px 16px; border-bottom:1px solid var(--line); } .panel footer { border:0; border-top:1px solid var(--line); justify-content:flex-end; } .panel header h2 { margin-right:auto; }
+  .ticks { display:flex; flex-wrap:wrap; gap:8px; } .ticks label { display:flex; gap:8px; align-items:center; min-height:38px; padding:0 12px; border:1px solid var(--line); border-radius:7px; }
+  .grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; } .g3 { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .pick { display:flex; align-items:center; gap:10px; min-height:44px; padding:0 12px; border-bottom:1px solid var(--line-soft); cursor:pointer; } .pick:hover { background:var(--zebra); } .pick b { font-weight:500; } .pick small { color:var(--ink-2); display:block; } .pick span:last-child { margin-left:auto; font-weight:600; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:12px; align-items:start; } .tot { display:flex; justify-content:space-between; font-weight:700; font-size:16px; padding:12px; }
+  .sheet td,.sheet th { border:1px solid var(--line); padding:6px 9px; font-size:13px; white-space:nowrap; position:static; }
+  .msg { max-width:78%; padding:10px 13px; border-radius:12px; background:var(--zebra); border:1px solid var(--line-soft); } .msg.me { margin-left:auto; background:var(--brand); color:#fff; }
+  .mc { display:flex; align-items:center; width:100%; padding:12px; border:0; border-bottom:1px solid var(--line-soft); background:#fff; text-align:left; min-height:56px; } .mc small { display:block; color:var(--ink-2); } .mc span:last-child { margin-left:auto; }
+  .phone { max-width:390px; border-radius:18px; min-height:760px; } .phone .cols,.phone .two { grid-template-columns:minmax(0,1fr); } .phone .grid { grid-template-columns:1fr 1fr; } .phone .main { padding:12px; } .phone h1 { width:100%; } .phone .head .btn { flex:1; min-height:44px; } .phone td.num input { width:70px; height:40px; padding:0 6px; } .phone .panel td,.phone .panel th { padding:4px; } .phone .tools input.s { width:100%; min-height:44px; } .phone .link { min-height:44px; }
+  @media (max-width:760px) { .frame { margin:8px; } .frame:not(.phone) :is(.cols,.two) { grid-template-columns:minmax(0,1fr); } }
+</style>
+</head>
+<body>
+<div class="demo"><b>Mock-up (sample prices). Click anything.</b><div class="seg" id="tabs"></div><div class="seg" id="views"></div></div>
+<div id="app"></div>
+<script>
+const ITEMS = ["Phone","Tablet","Laptop","Smart watch"], GROUPS = ["Normal","B2B","Wholesale"];
+/* one issue = its charge. d = default charge per price group */
+let issues = [
+  { n:"Labour", every:true, items:["Phone","Tablet","Laptop","Smart watch"], d:{ Normal:300, B2B:200, Wholesale:250 } },
+  { n:"Diagnosis", every:true, items:["Phone","Tablet","Laptop","Smart watch"], d:{ Normal:200, B2B:100 } },
+  { n:"Display change", items:["Phone","Tablet","Laptop","Smart watch"], d:{ Normal:1000, B2B:700, Wholesale:850 } },
+  { n:"Battery change", items:["Phone","Tablet","Laptop","Smart watch"], d:{ Normal:500, B2B:350, Wholesale:400 } },
+  { n:"Charging port", items:["Phone","Tablet"], d:{ Normal:450, B2B:300 } },
+  { n:"Back glass", items:["Phone"], d:{ Normal:600, B2B:450 } },
+  { n:"Keyboard change", items:["Laptop"], d:{ Normal:900, B2B:700 } },
+  { n:"OS install", items:["Laptop"], d:{ Normal:700, B2B:500 } } ];
+let seq = 0; const M = (item, brand, name, p = {}) => ({ id:++seq, item, brand, name, p });
+let models = [
+  M("Phone","Apple","iPhone 13",{ "Display change|Normal":1800, "Display change|B2B":1500, "Battery change|Normal":900, "Battery change|B2B":700 }),
+  M("Phone","Apple","iPhone 13 Pro",{ "Display change|Normal":2400, "Display change|B2B":2000 }), M("Phone","Apple","iPhone 14",{ "Display change|Normal":2200 }), M("Phone","Apple","iPhone 15"),
+  M("Phone","Samsung","Galaxy A15"), M("Phone","Samsung","Galaxy S24",{ "Display change|Normal":2100, "Display change|B2B":1750 }), M("Phone","Xiaomi","Redmi Note 13"),
+  M("Tablet","Apple","iPad 10",{ "Display change|Normal":2000 }), M("Tablet","Samsung","Galaxy Tab A9"), M("Laptop","Apple","MacBook Air M2",{ "Display change|Normal":4500 }), M("Laptop","Dell","Inspiron 15"), M("Laptop","HP","Pavilion 14"), M("Smart watch","Apple","Watch SE") ];
+const CUST = { "Walk-in customer":"Normal", "City Mobiles":"B2B", "Star Traders":"Wholesale" };
+let page = "prices", view = innerWidth < 600 ? "phone" : "desk", item = "Phone", brand = "", find = "", group = "Normal", panel = null, edits = {}, ai = 0;
+let job = { cust:"City Mobiles", item:"Phone", brand:"Apple", id:1, on:["Display change"] };
+const $ = s => document.querySelector(s), h = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c])), rs = n => "₹" + Number(n || 0).toLocaleString("en-IN");
+const seg = (all, on, k) => all.map(([v,l]) => `<button data-${k}="${h(v)}" aria-pressed="${v===on}">${h(l)}</button>`).join(""), same = xs => xs.map(x => [x,x]), opts = (xs, on) => xs.map(x => `<option ${x===on?"selected":""}>${h(x)}</option>`).join("");
+const forItem = i => issues.filter(x => x.items.includes(i)), brandsOf = i => [...new Set(models.filter(m => m.item === i).map(m => m.brand))];
+/* edits: "m<id>|issue|group" on a model, "d|issue|group" on a default */
+const saved = k => { const [a,i,g] = k.split("|"); return a === "d" ? issues.find(x => x.n === i)?.d[g] ?? "" : models.find(m => "m"+m.id === a)?.p[i+"|"+g] ?? ""; };
+const val = k => edits[k] ?? saved(k), bad = v => String(v).trim() !== "" && !(Number(v) >= 0);
+/* model's own group price, model's own Normal, default of the group, default Normal */
+function price(id, i, g, skipOwn) {
+  const t = [[`m${id}|${i}|${g}`, "Set for this model"], [`m${id}|${i}|Normal`, "Model's Normal price"], [`d|${i}|${g}`, "Default charge"], [`d|${i}|Normal`, "Default Normal charge"]];
+  for (const [k,from] of skipOwn ? t.slice(1) : t) if (String(val(k)) !== "" && !(skipOwn && k === t[0][0])) return { v:val(k), from };
+  return null;
+}
+const usual = k => { const [a,i,g] = k.split("|"); return a === "d" ? (g === "Normal" ? "" : val(`d|${i}|Normal`)) : price(a.slice(1), i, g, true)?.v ?? ""; };
+const cell = k => `<td class="num"><input data-p="${h(k)}" inputmode="decimal" aria-label="${h(k.split("|").slice(1).join(", "))}" value="${h(val(k))}" placeholder="${h(usual(k)) || "—"}" class="${bad(val(k)) ? "bad" : k in edits ? "dirty" : ""}"></td>`;
+
+function pricesPage() {
+  const phone = view === "phone", is = forItem(item), all = models.filter(m => m.item === item), list = all.filter(m => (!brand || m.brand === brand) && (m.brand + " " + m.name).toLowerCase().includes(find.toLowerCase()));
+  const own = m => new Set(Object.keys(m.p).map(k => k.split("|")[0])).size, sub = m => `${h(m.brand)} · ${own(m) ? own(m) + " own price" + (own(m) > 1 ? "s" : "") : "all default"}`;
+  const top = `<div class="tools"><b>Prices for</b><div class="seg">${seg(same(GROUPS), group, "group")}</div><input class="s sp" data-find value="${h(find)}" placeholder="Search model" aria-label="Search model"></div>`;
+  return `<div class="head"><h1>Repair prices</h1><button class="btn" data-tab="excel">Excel</button><button class="btn" data-tab="issues">${phone ? "Issues" : "Issues &amp; default charges"}</button><button class="btn p" data-open="model">+ Add model</button></div>
+  <div class="items" role="group" aria-label="Item">${ITEMS.map(i => `<button data-item="${i}" aria-pressed="${i===item}">${i}<small>${models.filter(m => m.item === i).length}</small></button>`).join("")}</div>
+  <div class="cols">${phone ? `<label class="f">Brand<select data-brandsel><option value="">All brands</option>${opts(brandsOf(item), brand)}</select></label>` : `<div class="card" style="padding:8px"><button class="row" data-brand="" aria-current="${!brand}">All brands<span>${all.length}</span></button>${brandsOf(item).map(b => `<button class="row" data-brand="${h(b)}" aria-current="${b===brand}">${h(b)}<span>${all.filter(m => m.brand === b).length}</span></button>`).join("")}</div>`}
+  <div class="card">${top}${phone ? list.map(m => `<button class="mc" data-model="${m.id}"><span><b>${h(m.name)}</b><small>${sub(m)}</small></span><span>${is.length} issues ›</span></button>`).join("") : `<div class="wrap"><table class="g"><tr><th>Model</th>${is.map(i => `<th class="num">${h(i.n)}</th>`).join("")}</tr><tr class="def"><td>Default charge</td>${is.map(i => cell(`d|${i.n}|${group}`)).join("")}</tr>${list.map(m => `<tr><td><button class="link" data-model="${m.id}">${h(m.name)}<small>${sub(m)}</small></button></td>${is.map(i => cell(`m${m.id}|${i.n}|${group}`)).join("")}</tr>`).join("")}</table></div>`}${list.length ? "" : `<p class="hint pad">No model found</p>`}</div></div>
+  <p class="hint">Grey number = the default charge, used until you type a price for that model. Click a model to see all its price groups together.</p>`;
+}
+function issuesPage() {
+  return `<div class="head"><h1>Issues &amp; default charges</h1><button class="btn" data-tab="prices">Back to prices</button><button class="btn p" data-open="issue">+ Add issue</button></div>
+  <p class="hint">Set the charge once here. Every model uses it until the model gets its own price.</p>
+  <div class="card"><div class="wrap"><table class="g"><tr><th>Issue</th>${GROUPS.map(g => `<th class="num">${g}</th>`).join("")}<th>Used for</th><th>On every job</th></tr>${issues.map((i,n) => `<tr><td><b>${h(i.n)}</b></td>${GROUPS.map(g => cell(`d|${i.n}|${g}`)).join("")}<td>${i.items.map(x => `<span class="tag">${x}</span>`).join(" ")}</td><td><input type="checkbox" data-every="${n}" ${i.every ? "checked" : ""} aria-label="${h(i.n)} on every job"></td></tr>`).join("")}</table></div></div>`;
+}
+function panelHtml() {
+  if (!panel) return "";
+  let title, body, foot;
+  if (panel.k === "model") { const m = models.find(x => x.id === panel.id); title = `${m.brand} ${m.name}`;
+    body = `<p class="hint"><span class="tag">${m.item}</span> Issues and charges of this model. Leave a box empty to use the grey price.</p><div class="card" style="overflow:auto"><table><tr><th>Issue</th>${GROUPS.map(g => `<th class="num">${g}</th>`).join("")}</tr>${forItem(m.item).map(i => `<tr><td><b style="font-weight:500">${h(i.n)}</b></td>${GROUPS.map(g => cell(`m${m.id}|${i.n}|${g}`)).join("")}</tr>`).join("")}</table></div><div><button class="btn" data-open="issue">+ Add issue</button></div>`;
+    foot = `<button class="btn p" data-close>Done</button>`; }
+  if (panel.k === "newmodel") { title = "Add model"; body = `<label class="f">Item<select id="nm-item">${opts(ITEMS, item)}</select></label><label class="f">Brand<input id="nm-brand" list="bl" value="${h(brand)}" placeholder="Pick or type a new brand"></label><datalist id="bl">${opts([...new Set(models.map(m => m.brand))])}</datalist><label class="f">Model<input id="nm-name" placeholder="iPhone 16"></label><p class="hint">The issues of this item and their default charges are added for you.</p>`; foot = `<button class="btn" data-close>Cancel</button><button class="btn p" data-addmodel>Add model</button>`; }
+  if (panel.k === "newissue") { title = "Add issue"; body = `<label class="f">Issue<input id="ni-name" placeholder="Speaker change"></label><div><p class="hint" style="margin-bottom:6px">Used for</p><div class="ticks">${ITEMS.map(i => `<label><input type="checkbox" name="ni-items" value="${i}" ${i===item?"checked":""}>${i}</label>`).join("")}</div></div><div><p class="hint" style="margin-bottom:6px">Default charge of each price group</p><div class="grid g3">${GROUPS.map(g => `<label class="f">${g}<input data-ni="${g}" inputmode="decimal" placeholder="${g === "Normal" ? "0" : "Same as Normal"}"></label>`).join("")}</div></div><div class="ticks"><label><input type="checkbox" id="ni-every">Add on every new job</label></div>`; foot = `<button class="btn" data-close>Cancel</button><button class="btn p" data-addissue>Add issue</button>`; }
+  return `<div class="shade" data-close></div><section class="panel" role="dialog" aria-label="${h(title)}"><header><h2>${h(title)}</h2></header><div class="body">${body}</div><footer>${foot}</footer></section>`;
+}
+function jobPage() {
+  const g = CUST[job.cust], bs = brandsOf(job.item); if (!bs.includes(job.brand)) job.brand = bs[0]; const ms = models.filter(m => m.item === job.item && m.brand === job.brand); if (!ms.some(m => m.id === job.id)) job.id = ms[0].id;
+  const is = forItem(job.item), on = is.filter(i => i.every || job.on.includes(i.n)), p = i => price(job.id, i.n, g), sum = on.reduce((a,i) => a + Number(p(i)?.v || 0), 0);
+  return `<div class="head"><h1>New repair job</h1></div><div class="card pad"><div class="grid"><label class="f">Customer<select data-j="cust">${opts(Object.keys(CUST), job.cust)}</select></label><label class="f">Item<select data-j="item">${opts(ITEMS, job.item)}</select></label><label class="f">Brand<select data-j="brand">${opts(bs, job.brand)}</select></label><label class="f">Model<select data-j="id">${ms.map(m => `<option value="${m.id}" ${m.id===job.id?"selected":""}>${h(m.name)}</option>`).join("")}</select></label></div><p class="hint">${h(job.cust)} pays <span class="tag">${g} prices</span></p></div>
+  <div class="two"><div class="card"><div class="tools"><b>What's wrong</b></div>${is.filter(i => !i.every).map(i => `<label class="pick"><input type="checkbox" data-iss="${h(i.n)}" ${job.on.includes(i.n)?"checked":""}><b>${h(i.n)}</b><span>${p(i) ? rs(p(i).v) : "No price"}</span></label>`).join("")}</div>
+  <div class="card"><div class="tools"><b>Service charges</b><span class="hint sp">Filled in for you</span></div>${on.map(i => `<div class="pick" style="cursor:default"><span><b>${h(i.n)}</b><small>${p(i)?.from ?? "No price yet"}</small></span><span>${rs(p(i)?.v)}</span></div>`).join("")}<div class="tot"><span>Estimate</span><span>${rs(sum)}</span></div></div></div><p class="hint">These are service charges. The screen or battery itself is added as a part, so stock stays right.</p>`;
+}
+function excelPage() {
+  const is = forItem(item).slice(0,4), ms = models.filter(m => m.item === item).slice(0,5), v = k => h(val(k));
+  return `<div class="head"><h1>Excel</h1><button class="btn" data-tab="prices">Back to prices</button><button class="btn" data-say="The real screen downloads the file here">Download ${item} prices</button><button class="btn p" data-say="The real screen shows every change to check before saving">Upload file</button></div>
+  <p class="hint">Download, change prices or add rows, then upload. You see every change before it is saved. An empty box means the default charge.</p>
+  <div class="card pad"><b>Sheet 1: Models</b><div class="wrap"><table class="sheet"><tr><th>Item</th><th>Brand</th><th>Model</th>${is.flatMap(i => GROUPS.slice(0,2).map(g => `<th>${h(i.n)} – ${g}</th>`)).join("")}</tr>${ms.map(m => `<tr><td>${m.item}</td><td>${h(m.brand)}</td><td>${h(m.name)}</td>${is.flatMap(i => GROUPS.slice(0,2).map(g => `<td class="num">${v(`m${m.id}|${i.n}|${g}`)}</td>`)).join("")}</tr>`).join("")}</table></div></div>
+  <div class="card pad"><b>Sheet 2: Issues and default charges</b><div class="wrap"><table class="sheet"><tr><th>Issue</th><th>Used for</th><th>On every job</th>${GROUPS.map(g => `<th>${g}</th>`).join("")}</tr>${issues.map(i => `<tr><td>${h(i.n)}</td><td>${i.items.join(", ")}</td><td>${i.every ? "Yes" : "No"}</td>${GROUPS.map(g => `<td class="num">${v(`d|${i.n}|${g}`)}</td>`).join("")}</tr>`).join("")}</table></div></div>`;
+}
+let before = {};
+function aiPage() {
+  const rows = models.filter(m => m.name.startsWith("iPhone 13"));
+  if (!ai) before = Object.fromEntries(rows.flatMap(m => ["Normal","B2B"].map(g => [m.id+g, price(m.id,"Display change",g)?.v])));
+  return `<div class="head"><h1>Update by AI chat (MCP)</h1></div><div class="card pad"><div class="msg me">Set display change to 1900 for all iPhone 13 models, and 1600 for B2B.</div><div class="msg">This changes ${rows.length} models:<div class="wrap" style="margin:8px 0;background:#fff"><table class="sheet"><tr><th>Model</th><th>Group</th><th>Now</th><th>New</th></tr>${rows.flatMap(m => [["Normal",1900],["B2B",1600]].map(([g,n]) => `<tr><td>${h(m.name)}</td><td>${g}</td><td class="num">${rs(before[m.id+g])}</td><td class="num"><b>${rs(n)}</b></td></tr>`)).join("")}</table></div>${ai ? "" : "Shall I save it?"}</div>${ai ? `<div class="msg me">Yes, save it</div><div class="msg">Saved. Both models now have the new prices.</div>` : `<div><button class="btn p" data-ai>Yes, save it</button></div>`}</div><p class="hint">Works in Claude and ChatGPT with the user's own permissions: see prices, add brands, models and issues, change default and model charges.</p>`;
+}
+function bar() { const n = Object.keys(edits).length, el = $("#save"); if (!el) return; el.className = n ? "on" : ""; el.innerHTML = n ? `<span>${n} price${n > 1 ? "s" : ""} changed</span><button class="btn" data-discard>Discard</button><button class="btn p" data-save>Save changes</button>` : ""; }
+const say = t => { $("#say").textContent = t; };
+function draw() {
+  $("#tabs").innerHTML = seg([["prices","1. Prices"],["issues","2. Issues & defaults"],["job","3. New job"],["excel","4. Excel"],["ai","5. AI chat"]], page, "tab"); $("#views").innerHTML = seg([["desk","Computer"],["phone","Phone"]], view, "view");
+  const body = { prices:pricesPage, issues:issuesPage, job:jobPage, excel:excelPage, ai:aiPage }[page](), old = $(".wrap")?.scrollLeft ?? 0;
+  $("#app").innerHTML = `<div class="frame ${view === "phone" ? "phone" : ""}"><div class="band">Repairs</div><div class="main">${body}<div id="save"></div><p class="hint" id="say" role="status"></p></div>${panelHtml()}</div>`; if ($(".wrap")) $(".wrap").scrollLeft = old; bar();
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("button,[data-close]"); if (!b) return; const d = b.dataset;
+  if (d.tab) { page = d.tab; panel = null; } else if (d.view) view = d.view; else if (d.item) { item = d.item; brand = ""; find = ""; } else if ("brand" in d) brand = d.brand; else if (d.group) group = d.group;
+  else if (d.model) panel = { k:"model", id:Number(d.model) }; else if (d.open === "model") panel = { k:"newmodel" }; else if (d.open === "issue") panel = { k:"newissue", back:panel };
+  else if ("close" in d) panel = panel?.back ?? null; else if ("discard" in d) edits = {}; else if (d.say) return say(d.say);
+  else if ("save" in d) { if (Object.values(edits).some(bad)) return say("Fix the red price first"); const n = Object.keys(edits).length; for (const [k,v] of Object.entries(edits)) { const [a,i,g] = k.split("|"), o = a === "d" ? issues.find(x => x.n === i).d : models.find(m => "m"+m.id === a).p, f = a === "d" ? g : i+"|"+g; if (String(v).trim() === "") delete o[f]; else o[f] = Number(v); } edits = {}; draw(); return say(`Saved ${n} price${n > 1 ? "s" : ""}`); }
+  else if ("addmodel" in d) { const nm = $("#nm-name").value.trim(), br = $("#nm-brand").value.trim(); if (!nm || !br) return (nm ? $("#nm-brand") : $("#nm-name")).focus(); item = $("#nm-item").value; const m = M(item, br, nm); models.push(m); brand = br; panel = { k:"model", id:m.id }; }
+  else if ("addissue" in d) { const n = $("#ni-name").value.trim().replace(/\|/g,""), its = [...document.querySelectorAll("[name=ni-items]:checked")].map(x => x.value), dv = {}; if (!n || issues.some(i => i.n.toLowerCase() === n.toLowerCase()) || !its.length) return $("#ni-name").focus(); for (const x of document.querySelectorAll("[data-ni]")) if (x.value.trim() !== "" && !bad(x.value)) dv[x.dataset.ni] = Number(x.value); issues.push({ n, items:its, every:$("#ni-every").checked, d:dv }); panel = panel.back ?? null; }
+  else if ("ai" in d) { ai = 1; for (const m of models.filter(m => m.name.startsWith("iPhone 13"))) { m.p["Display change|Normal"] = 1900; m.p["Display change|B2B"] = 1600; } } else return;
+  draw();
+});
+document.addEventListener("input", e => {
+  const t = e.target, k = t.dataset.p;
+  if (k) { if (t.value === String(saved(k))) delete edits[k]; else edits[k] = t.value; for (const x of document.querySelectorAll("[data-p]")) { x.placeholder = usual(x.dataset.p) || "—"; if (x.dataset.p === k) { if (x !== t) x.value = t.value; x.className = bad(t.value) ? "bad" : k in edits ? "dirty" : ""; } } bar(); }
+  if ("find" in t.dataset) { find = t.value; draw(); const f = $("[data-find]"); f.focus(); f.setSelectionRange(find.length, find.length); }
+});
+document.addEventListener("change", e => {
+  const t = e.target, d = t.dataset;
+  if (d.j) job[d.j] = d.j === "id" ? Number(t.value) : t.value; else if (d.iss) job.on = t.checked ? [...job.on, d.iss] : job.on.filter(x => x !== d.iss); else if ("brandsel" in d) brand = t.value; else if (d.every) issues[d.every].every = t.checked; else return;
+  draw();
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape" && panel) { panel = panel.back ?? null; draw(); } });
+draw();
+</script>
+</body>
+</html>

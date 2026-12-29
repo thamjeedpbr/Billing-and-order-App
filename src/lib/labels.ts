@@ -167,7 +167,9 @@ export function fieldText(key: LabelField, item: LabelItem, t: LabelTemplate, ct
 
 // ---------- the layout ----------
 export type LabelEl =
-  | { kind: "text"; xMm: number; yMm: number; wMm: number; hMm: number; text: string; bold: boolean; mono?: boolean; align?: "left" }
+  | { kind: "text"; xMm: number; yMm: number; wMm: number; hMm: number; text: string; bold: boolean; mono?: boolean; /** none = centred */ align?: "left" | "right" }
+  /** a filled strip: a line, or one side of a box (repair print layouts) */
+  | { kind: "rule"; xMm: number; yMm: number; wMm: number; hMm: number }
   | { kind: "bar"; xMm: number; yMm: number; wMm: number; hMm: number; type: BarcodeType; value: string; modules: number };
 export type LabelLayout = { els: LabelEl[]; warnings: string[] };
 

@@ -70,6 +70,10 @@ export function LoyaltySettingsForm({ initial, rules, categories, sym }: { initi
         <div className="gbox p-3">
           <h3 className="mb-1 font-semibold">Earning</h3>
           <Row label="Points"><NumIn value={v.earnPoints} onChange={(n) => set({ earnPoints: n })} w="!w-20" err={err.earnPoints} /><span className="text-[13px] text-ink-soft">point(s) for every</span><NumIn value={v.earnPer} onChange={(n) => set({ earnPer: n })} unit={sym} err={err.earnPer} /><span className="text-[13px] text-ink-soft">spent</span></Row>
+          <Row label="Points on repairs" hint={v.channels.repair ? "Parts and labour both count" : "Repair is switched off under Bills that earn"}>
+            <Seg value={v.repairRate} onChange={(x) => set(x === "own" && v.repairRate === "same" && initial.repairRate === "same" ? { repairRate: x, repairEarnPoints: v.earnPoints, repairEarnPer: v.earnPer } : { repairRate: x })} options={[["same", "Same as sales"], ["own", "Own rate"]]} />
+            {v.repairRate === "own" && <div className="flex w-full flex-wrap items-center gap-2 sm:pl-[228px]"><NumIn value={v.repairEarnPoints} onChange={(n) => set({ repairEarnPoints: n })} w="!w-20" err={err.repairEarnPoints} /><span className="text-[13px] text-ink-soft">point(s) for every</span><NumIn value={v.repairEarnPer} onChange={(n) => set({ repairEarnPer: n })} unit={sym} err={err.repairEarnPer} /><span className="text-[13px] text-ink-soft">of the repair bill</span></div>}
+          </Row>
           <Row label="Count the bill"><Seg value={v.count} onChange={(x) => set({ count: x })} options={[["exc", "Before tax, after discount"], ["inc", "With tax"]]} /></Row>
           <Row label="Earn when" hint="Credit customers wait until they pay"><Seg value={v.when} onChange={(x) => set({ when: x })} options={[["billed", "Bill is made"], ["paid", "Bill is fully paid"]]} /></Row>
           <Row label="Rounding"><Seg value={v.rounding} onChange={(x) => set({ rounding: x })} options={[["whole", "Whole points"], ["2dp", "2 decimals"]]} /></Row>

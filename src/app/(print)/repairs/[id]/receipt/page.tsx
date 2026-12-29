@@ -1,11 +1,13 @@
 import { notFound } from "next/navigation";
 import { headers } from "next/headers";
+import Decimal from "decimal.js";
 import QRCode from "qrcode";
 import { requirePermission } from "@/lib/auth/session";
 import { batchJobIds, getJob } from "@/lib/services/repair";
 import { publicShop } from "@/lib/services/public-docs";
 import { repairSettings, warrantyStateText } from "@/lib/services/repair-settings";
 import { fmt } from "@/components/documents/money";
+import { fmtPts, loyaltySettings } from "@/lib/loyalty-config";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import { printShell } from "@/lib/print/shell";
 import { PrintShell } from "@/components/print/templates/shell";
@@ -52,6 +54,9 @@ export default async function RepairReceipt({ params, searchParams }: { params: 
   const seen = new Set<string>();
   const payments = jobs.flatMap((j) => j.payments).filter((p) => { const k = `${p.kind}${p.id}`; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, z) => a.at.localeCompare(z.at));
   const c = first.customer;
+  // modules/loyalty.md §10: the points these jobs' bills gave, when Settings › Loyalty prints them on bills
+  const earned = loyaltySettings(b.settings as Record<string, unknown>).printOnBill ? jobs.filter((j) => j.loyalty?.earned != null && j.bill?.status === "final") : [];
+  const points = earned.reduce((a, j) => a.plus(j.loyalty!.earned!), new Decimal(0));
   const KIND = { advance: "Advance", payment: "Paid", refund: "Refunded" } as const;
   return (
     <PrintShell head={shell.head} s={shell.s} paper={thermal ? "thermal" : "a4"} extraCss={RC_CSS} title={{ en: "Delivery Receipt", ar: "إيصال تسليم" }}
@@ -91,6 +96,7 @@ export default async function RepairReceipt({ params, searchParams }: { params: 
       {payments.length > 0 && <table className="rc mt-1 text-[11.5px]"><tbody>
         {payments.map((p) => <tr key={`${p.kind}${p.id}`}><td>{fmtDateTime(p.at, tz)}</td><td>{KIND[p.kind]} · {p.method}</td><td className="text-right">{p.kind === "refund" ? "− " : ""}{fmt(p.amount, sym)}</td></tr>)}
       </tbody></table>}
+      {earned.length > 0 && <div className="mt-1">You earned <b>{fmtPts(points)}</b> points · balance <b>{fmtPts(earned[0]!.loyalty!.balance)}</b></div>}
       <div className="mt-2 border-2 border-black p-2" style={{ breakInside: "avoid" }}>
         <div className="text-[14px] font-bold">WARRANTY</div>
         {jobs.map((j) => (

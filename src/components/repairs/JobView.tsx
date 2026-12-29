@@ -5,12 +5,14 @@ import type { RepairJobView } from "@/lib/services/repair";
 import { isOpenStatus, messageEventFor, type RepairMessageEvent } from "@/lib/services/repair-settings";
 import {
   addLineAction, approveEstimateAction, assignTechnicianAction, cancelJobAction, deleteJobAction, deliverAction, reopenAction, removeLineAction,
-  revealLockAction, rotateTokenAction, searchPartsAction, setLineAction, takeAdvanceAction, setJobDiscountAction,
+  revealLockAction, rotateTokenAction, searchPartsAction, jobChargesAction, setLineAction, takeAdvanceAction, setJobDiscountAction,
 } from "@/app/(app)/repairs/actions";
+import type { JobCharges } from "@/lib/services/repair-prices";
 import { Alert, Button, Card, Choice, Field, Input, Select, Textarea } from "@/components/ui";
 import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
+import { fmtPts } from "@/lib/loyalty-config";
 import { CollectPaymentModal, type PaymentAccountOption, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
 import { AccountPick } from "@/components/payments/AccountPick";
 import { MessageModal, type MessageCtx } from "./JobMessages";
@@ -337,6 +339,14 @@ function AddLineModal({ v, kind, perms, sym, onClose }: { v: RepairJobView; kind
   const [wDays, setWDays] = useState("");
   const [disc, setDisc] = useState<{ type: "fixed" | "percentage"; value: string }>({ type: "fixed", value: "" });
   const [err, setErr] = useState<string | null>(null);
+  // + Labour: what this customer pays for the charges of this model (Repairs › Repair prices)
+  const [listed, setListed] = useState<JobCharges | null>(null); const [charge, setCharge] = useState<JobCharges["charges"][number] | null>(null);
+  useEffect(() => {
+    if (kind !== "labour" || job.isInternal || !job.brand || !job.model) return;
+    let on = true;
+    jobChargesAction({ contactId: job.contactId, locationId: job.locationId, brand: job.brand, model: job.model, deviceType: job.deviceType }).then((r) => on && setListed(r), () => undefined);
+    return () => { on = false; };
+  }, [kind, job.isInternal, job.contactId, job.locationId, job.brand, job.model, job.deviceType]);
   // Scan to add (modules/products.md): a part's maker barcode no item has → made a product now, picked; details later
   const [scanned, setScanned] = useState<{ productId: number; code: string } | null>(null);
   const [newCode, setNewCode] = useState<string | null>(null);
@@ -345,7 +355,7 @@ function AddLineModal({ v, kind, perms, sym, onClose }: { v: RepairJobView; kind
   const isBarcode = (c: string) => /^\d{8,14}$/.test(c.trim());
   const canScanAdd = kind === "part" && !!perms.addProduct;
   const pickByCode = async (code: string, fresh: { productId: number; code: string } | null) => {
-    const r = await searchPartsAction(code, job.locationId);
+    const r = await searchPartsAction(code, job.locationId, job.isInternal ? null : job.contactId);
     const h = r[0];
     if (!h) { toast(`Couldn't find ${code} — search it again`, "error"); return; }
     setPick(h); setScanned(fresh); setPrice(job.isWarranty || !(Number(h.price) > 0) ? "" : String(Number(h.price)));
@@ -364,7 +374,7 @@ function AddLineModal({ v, kind, perms, sym, onClose }: { v: RepairJobView; kind
   // a scan (scanner Enter or camera): the part with that barcode, else Scan to add
   const onScan = async (raw: string) => {
     const code = raw.trim(); if (!code) return;
-    const r = await searchPartsAction(code, job.locationId);
+    const r = await searchPartsAction(code, job.locationId, job.isInternal ? null : job.contactId);
     const exact = r.length === 1 ? r[0] : undefined;
     if (exact) { setPick(exact); setPrice(job.isWarranty ? "" : String(Number(exact.price))); return; }
     if (canScanAdd && isBarcode(code) && !r.length) { await addFromBarcode(code); return; }
@@ -372,12 +382,12 @@ function AddLineModal({ v, kind, perms, sym, onClose }: { v: RepairJobView; kind
   };
   useEffect(() => {
     if (freeText) return;
-    const t = setTimeout(() => void searchPartsAction(q, job.locationId).then((r) => setHits(kind === "labour" ? r.filter((x) => !x.manageStock) : r)), 200);
+    const t = setTimeout(() => void searchPartsAction(q, job.locationId, job.isInternal ? null : job.contactId).then((r) => setHits(kind === "labour" ? r.filter((x) => !x.manageStock) : r)), 200);
     return () => clearTimeout(t);
-  }, [q, freeText, job.locationId, kind]);
+  }, [q, freeText, job.locationId, job.contactId, job.isInternal, kind]);
   const save = () => start(async () => {
     setErr(null);
-    const r = await addLineAction({ jobId: job.id, kind, variationId: freeText ? null : pick?.variationId ?? null, description: desc || null, quantity: qty, unitPrice: price || null, serial: serial || null,
+    const r = await addLineAction({ jobId: job.id, kind, variationId: freeText ? null : pick?.variationId ?? null, chargeTypeId: freeText ? charge?.chargeTypeId ?? null : null, description: desc || null, quantity: qty, unitPrice: charge && freeText && price === charge.amount ? null : price || null, serial: serial || null,
       cost: kind === "outside" ? cost || null : null, ...(kind !== "labour" && wDays !== "" ? { warrantyDays: wDays } : {}), ...(perms.discount && Number(disc.value) > 0 ? { discountType: disc.type, discountValue: disc.value } : {}) });
     if (!r.ok) { setErr(r.error.message); return; }
     if (r.data.warning) toast(r.data.warning, "error"); else toast("Added");
@@ -387,7 +397,11 @@ function AddLineModal({ v, kind, perms, sym, onClose }: { v: RepairJobView; kind
   return (
     <Modal title={kind === "part" ? "Add a part" : kind === "outside" ? "Add an outside part" : "Add labour"} onClose={onClose} width="w-[560px]">
       <div className="flex flex-col gap-3">
-        {kind === "labour" && <div className="grid grid-cols-2 gap-2"><Choice on={freeText} onClick={() => { setFreeText(true); setPick(null); }}>Type the work</Choice><Choice on={!freeText} onClick={() => setFreeText(false)}>Pick a service</Choice></div>}
+        {kind === "labour" && <div className="grid grid-cols-2 gap-2"><Choice on={freeText} onClick={() => { setFreeText(true); setPick(null); }}>Type the work</Choice><Choice on={!freeText} onClick={() => { setFreeText(false); setCharge(null); }}>Pick a service</Choice></div>}
+        {freeText && !!listed?.charges.length && <div className="flex flex-col gap-1.5">
+          <span className="text-[12.5px] text-ink-soft">{listed.group ?? "Normal"} prices for {job.brand} {job.model}{job.isWarranty ? " (the warranty rule applies)" : ""}</span>
+          <div className="flex flex-wrap gap-1.5">{listed.charges.map((c) => <Choice key={c.chargeTypeId} on={charge?.chargeTypeId === c.chargeTypeId} onClick={() => { if (charge?.chargeTypeId === c.chargeTypeId) { setCharge(null); setDesc(""); setPrice(""); } else { setCharge(c); setDesc(c.name); setPrice(c.amount); } }}>{c.name} {fmt(c.amount, sym)}</Choice>)}</div>
+        </div>}
         {!freeText && !pick && <>
           <div className="flex gap-2">
             <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={kind === "part" ? "Search the part — name, SKU or scan a barcode" : "Search a service product"} autoFocus className="flex-1"
@@ -413,7 +427,7 @@ function AddLineModal({ v, kind, perms, sym, onClose }: { v: RepairJobView; kind
         {pick?.serialised && kind === "part" && <Field label="IMEI / serial of the part" required><Input value={serial} onChange={(e) => setSerial(e.target.value)} className="font-mono" /></Field>}
         {(pick || freeText) && <div className="grid grid-cols-2 gap-3">
           <Field label="Qty"><Input type="number" min="0" step="any" value={qty} onChange={(e) => setQty(e.target.value)} disabled={!!pick?.serialised} /></Field>
-          <Field label={kind === "outside" ? "Selling price" : "Price"} hint={job.isWarranty && !freeText && !price ? "Warranty job — warranty price (Settings › Repair)" : !freeText && !perms.editPrice ? "Product price" : undefined}><Input type="number" min="0" step="any" value={price} onChange={(e) => setPrice(e.target.value)} disabled={!freeText && !perms.editPrice} /></Field>
+          <Field label={kind === "outside" ? "Selling price" : "Price"} hint={job.isWarranty && !freeText && !price ? "Warranty job — warranty price (Settings › Repair)" : !freeText && !perms.editPrice ? "Product price" : undefined}><Input type="number" min="0" step="any" value={price} onChange={(e) => setPrice(e.target.value)} disabled={(!freeText || !!charge) && !perms.editPrice} /></Field>
           {kind !== "labour" && <Field label="Part warranty (days)" hint={kind === "part" ? "Empty = the product's warranty" : "Empty = none"}><Input type="number" min="0" step="1" value={wDays} onChange={(e) => setWDays(e.target.value)} placeholder="—" /></Field>}
           {kind === "outside" && <Field label="Cost (what the shop paid, each)" required hint={perms.viewCost ? undefined : "Hidden from staff after saving"}><Input type="number" min="0" step="any" value={cost} onChange={(e) => setCost(e.target.value)} /></Field>}
           {perms.discount && <Field label="Discount">
@@ -455,6 +469,8 @@ export function MoneyPanel({ v, perms, sym, methods, accounts }: { v: RepairJobV
       {final ? <Row k="Paid" v={fmt(money.paid, sym)} /> : <Row k="Advance" v={`${fmt(money.advanceLeft, sym)}${money.advanceTaken !== money.advanceLeft ? ` of ${fmt(money.advanceTaken, sym)}` : ""}`} />}
       {refunded > 0.005 && <Row k="Refunded" v={`− ${fmt(money.refunded, sym)}`} />}
       <div className="mt-1 flex items-baseline justify-between border-t border-line-soft pt-2"><span className="font-semibold">Due</span><span className={`text-[20px] font-semibold tabular-nums ${Number(money.due) > 0.005 ? "text-accent" : ""}`}>{fmt(money.due, sym)}</span></div>
+      {v.loyalty?.earned != null && <Row k="Points earned" v={fmtPts(v.loyalty.earned)} />}
+      {v.loyalty?.expected != null && v.lines.length > 0 && <Row k={v.loyalty.when === "paid" ? "Points when fully paid" : "Points on delivery"} v={`+${fmtPts(v.loyalty.expected)}`} />}
       {job.approvedAt && <p className="text-[12px] text-ink-soft">Customer approved on {new Date(job.approvedAt).toLocaleDateString("en-IN", { timeZone: displayTimeZone() })}{job.approvedBy ? "" : " (on the tracking link)"}</p>}
       {open && !job.isInternal && perms.advance && <Button variant="secondary" disabled={pending} onClick={() => setTaking(true)} className="mt-1">Take advance</Button>}
       {open && !job.isInternal && perms.discount && <Button variant="ghost" onClick={() => setDiscounting(true)}>{Number(job.discountValue) > 0 ? "Change discount" : "Discount"}</Button>}

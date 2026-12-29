@@ -1,7 +1,7 @@
 import type { Sql } from "postgres";
 import { AppError } from "@/lib/errors";
 import { apply, collect, START, SNAP_START, type Change, type Cursor, type SnapPos } from "./engine";
-import { WEB_NODE } from "./node";
+import { REPAIR_ISSUE_TABLES, REPAIR_LAYOUT_TABLES, REPAIR_PRICE_TABLES, WEB_NODE } from "./node";
 import { adoptWebBusiness } from "./link-business";
 import { zatcaUp } from "./zatca-up";
 import { countRecords, pcDetail } from "./pc-check";
@@ -13,15 +13,18 @@ import { rebaseIfForeign } from "./rebase";
  * run: pull the website's changes, push this PC's. Where it got to is kept in sync_meta, so a run cut short by a lost
  * connection simply carries on next time; applying a page twice is harmless (upserts by uid).
  */
-type State = { snap?: SnapPos; start?: Cursor; pull?: Cursor; push?: Cursor; refreshed?: number };
+type State = { snap?: SnapPos; start?: Cursor; pull?: Cursor; push?: Cursor; refreshed?: number; /** where a page-by-page REFRESH got to */ again?: SnapPos };
 /**
  * Bump when a field starts to travel that PCs downloaded before did not get: each PC then takes those rows once more.
  * 1: the business row, for country_id (was dropped — countries is local — so the PC showed every business as Indian).
  * 2: the assets bought, for documents.asset_ledger_id (0106): a PC not updated yet drops the column, and the asset would
  *    stay there as a cost without a category.
  * 3: the Fixed assets list and its depreciation (0108): a PC not updated yet has no tables for them and drops the rows.
+ * 4: repair prices (0110: brands, models, charge types, charges): the same, page by page (a phone list is thousands of rows).
+ * 5: repair issues (0111): which items a charge is used for, and its default charges.
+ * 6: the job cards and stickers the shop arranged (0112): a PC not updated yet has no tables for them and drops the rows.
  */
-const REFRESH = 3;
+const REFRESH = 6;
 /** Where the website pings this PC when something changed (near-instant sync, lib/sync/notify.ts). */
 /**
  * This PC's device token, for the website's password check at a user's first sign-in here (lib/desktop/login.ts). In
@@ -115,13 +118,19 @@ export async function runSync(sql: Sql, opts: { appUrl: string; token: string; b
     // 3a. once per REFRESH: those rows again, now that this PC's own edits of them are up. An older website ignores
     // `refresh` and answers a normal pull from `cursor` (just pulled: next to nothing); that answer is not used and this
     // is tried again next run.
-    for (const [level, what, tables] of [[1, "businesses", ["businesses"]], [2, "assets", ["documents"]], [3, "depreciation", ["fixed_assets", "depreciation_entries"]]] as Array<[number, string, string[]]>) {
+    for (const [level, what, tables] of [[1, "businesses", ["businesses"]], [2, "assets", ["documents"]], [3, "depreciation", ["fixed_assets", "depreciation_entries"]], [4, "repair_prices", REPAIR_PRICE_TABLES], [5, "repair_issues", REPAIR_ISSUE_TABLES], [6, "repair_layouts", REPAIR_LAYOUT_TABLES]] as Array<[number, string, string[]]>) {
       if ((st.refreshed ?? 0) >= level || out.more || behind) continue;
-      // a website that doesn't know `what` yet refuses the request: the bills are synced, so that is not a failed run
-      const page = await call<{ changes: Change[]; refresh?: string }>(opts.appUrl, "/api/sync/pull", opts.token, { refresh: what, cursor: st.pull }).catch((e) => { if (e instanceof AppError) return null; throw e; });
-      if (page?.refresh !== what) break;
-      const r = await apply(sql, WEB_NODE, page.changes.filter((c) => tables.includes(c.t)), bid, { seen: st.push ?? START });
-      out.pulled += r.applied;
+      let done = false;
+      while (!done) {
+        // a website that doesn't know `what` yet refuses the request: the bills are synced, so that is not a failed run
+        const page = await call<{ changes: Change[]; refresh?: string; snap?: SnapPos | null }>(opts.appUrl, "/api/sync/pull", opts.token, { refresh: what, cursor: st.pull, ...(st.again ? { snap: st.again } : {}) }).catch((e) => { if (e instanceof AppError) return null; throw e; });
+        if (page?.refresh !== what) break;
+        const r = await apply(sql, WEB_NODE, page.changes.filter((c) => tables.includes(c.t)), bid, { seen: st.push ?? START });
+        out.pulled += r.applied;
+        if (page.snap) { st.again = page.snap; await save(); if (Date.now() >= until) { out.more = true; break; } }
+        else { delete st.again; done = true; }
+      }
+      if (!done) break;
       st.refreshed = level;
       await save();
     }

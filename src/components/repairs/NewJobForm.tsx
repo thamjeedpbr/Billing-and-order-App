@@ -21,6 +21,7 @@ import { PatternLock } from "./IntakeBits";
 import { SuggestTags } from "./SuggestFields";
 import { ItemFields, ItemTypePicker } from "./ItemFields";
 import { useCatalog } from "./BrandModelFields";
+import { issuePrice, JobChargesBox, labourFree, NO_PICKS, useJobCharges, type ChargePicks } from "./JobCharges";
 import type { BrandCatalog } from "@/lib/services/repair";
 
 type ImeiInfo = Awaited<ReturnType<typeof imeiInfoAction>>;
@@ -33,9 +34,11 @@ type Device = {
   warrantyClaim: boolean; cameBackFromJobId: number | null; cameBackFromJobNo: string; keepLock: boolean;
   /** docs/30 §2 */
   deviceType: string; itemDetails: Record<string, string>; missingItems: string[]; priority: RepairPriority; promisedAt: string; technicianId: string;
+  /** charges of Repair prices ticked for this item */ charges: ChargePicks;
 };
 type PastItem = Awaited<ReturnType<typeof customerItemsAction>>[number];
 /** the kind of item taken in last on this browser: a garage opens on Car, a phone shop on Phone */
+const PRINT_AFTER = "repair.print-after";
 const LAST_ITEM = "repair-item-type";
 
 /** Phone photos are 3–12 MB: shrink to 1600 px JPEG before upload (same as the shared Attachments box). */
@@ -52,11 +55,11 @@ async function shrink(file: File): Promise<File> {
   } catch { return file; }
 }
 let seq = 1;
-const blank = (deviceType: string): Device => ({ key: seq++, promisedAt: "", technicianId: "", imei: "", imei2: "", brand: "", model: "", colour: "", productId: null, problems: [], description: "", accessoriesIn: [], risks: [], condition: {}, lockType: "none", lockSecret: "", estimate: "", notes: "", info: null, photos: [], intakeWarranty: false, intakeWarrantyNote: "", intakeWarrantyUntil: "", warrantyClaim: true, cameBackFromJobId: null, cameBackFromJobNo: "", keepLock: false, deviceType, itemDetails: {}, missingItems: [], priority: "normal" });
+const blank = (deviceType: string): Device => ({ key: seq++, charges: NO_PICKS, promisedAt: "", technicianId: "", imei: "", imei2: "", brand: "", model: "", colour: "", productId: null, problems: [], description: "", accessoriesIn: [], risks: [], condition: {}, lockType: "none", lockSecret: "", estimate: "", notes: "", info: null, photos: [], intakeWarranty: false, intakeWarrantyNote: "", intakeWarrantyUntil: "", warrantyClaim: true, cameBackFromJobId: null, cameBackFromJobNo: "", keepLock: false, deviceType, itemDetails: {}, missingItems: [], priority: "normal" });
 /** the server's limit for one batch */
 const MAX_ITEMS = 20;
 /** "Copy this item": the same kind, make and fault; what belongs to one unit only (numbers, lock, photos, warranty) starts empty */
-const copyOf = (d: Device): Device => ({ ...blank(d.deviceType), brand: d.brand, model: d.model, colour: d.colour, problems: d.problems, description: d.description, accessoriesIn: d.accessoriesIn, missingItems: d.missingItems, risks: d.risks, estimate: d.estimate, notes: d.notes, priority: d.priority, promisedAt: d.promisedAt, technicianId: d.technicianId });
+const copyOf = (d: Device): Device => ({ ...blank(d.deviceType), brand: d.brand, model: d.model, colour: d.colour, problems: d.problems, description: d.description, accessoriesIn: d.accessoriesIn, missingItems: d.missingItems, risks: d.risks, estimate: d.estimate, charges: d.charges, notes: d.notes, priority: d.priority, promisedAt: d.promisedAt, technicianId: d.technicianId });
 /** how many of the "Additional information" of an item are filled in */
 const filled = (d: Device) => [d.imei2, ...Object.values(d.itemDetails), d.accessoriesIn.length, d.missingItems.length, d.risks.length, Object.values(d.condition).some((v) => v != null), d.lockType !== "none" || d.keepLock, d.notes, d.priority !== "normal"].filter(Boolean).length;
 /** a headed part of the item card, under a line */
@@ -73,14 +76,15 @@ const LOCKS = [["none", "None"], ["pin", "PIN"], ["password", "Password"], ["pat
  * technician and date are the same for all or each item's own.
  * Ctrl+S saves, Esc goes back, F2 adds an item, F4 picks the customer.
  */
-export function NewJobForm({ customers: initialCustomers, locations, users, methods, accounts, defaultLocationId, settings, sym, canAssign, defaultTechnicianId, canPrint, canBackdate = false, canLearnChips = false, suggestions, catalog: initialCatalog, agents = [] }: {
+export function NewJobForm({ customers: initialCustomers, locations, users, methods, accounts, defaultLocationId, settings, sym, canAssign, defaultTechnicianId, canPrint, canBackdate = false, canLearnChips = false, canEditPrice = false, suggestions, catalog: initialCatalog, agents = [] }: {
   customers: CustomerOption[]; locations: Array<{ id: number; name: string }>; users: Array<{ id: number; name: string }>;
   methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; defaultLocationId: number | null; settings: RepairSettings; sym: string;
   canAssign: boolean; defaultTechnicianId: number | null; canPrint: boolean;
   /** repair.backdate: the intake date can be set in the past */ canBackdate?: boolean;
   /** repair.settings: typed chips join the settings lists */ canLearnChips?: boolean;
+  /** repair.edit_price: the amounts of the charges can be changed */ canEditPrice?: boolean;
   /** brands and models typed on earlier jobs */ suggestions?: { brands: string[]; models: Array<{ brand: string; model: string }> };
-  /** Products › Brands and models, and whether only it may be used */ catalog: BrandCatalog;
+  /** Repairs › Repair prices' brands and models, and whether only they may be used */ catalog: BrandCatalog;
   /** staff who can earn commission on the job (commissions module on, agent mode not "logged in user") */ agents?: Array<{ id: number; name: string }>;
 }) {
   const router = useRouter();
@@ -95,6 +99,11 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
   const types = settings.itemTypes.filter((t) => t.on);
   const [devices, setDevices] = useState<Device[]>(() => [blank(types[0]!.key)]);
   const catalog = useCatalog(initialCatalog);
+  const charges = useJobCharges(Number(contactId) || null, Number(locationId) || null, devices);
+  /** a warranty job whose labour is free: its charges cost nothing */
+  const freeLabour = (d: Device) => d.warrantyClaim && labourFree(settings, d.info?.warranty?.kind);
+  /** the estimate typed, else what the ticked charges come to */
+  const est = (d: Device) => (d.estimate !== "" ? Number(d.estimate) || 0 : charges.sum(d, freeLabour(d)));
   /** the item being worked on (null = all folded), and the items whose "More options" are out */
   const [openKey, setOpenKey] = useState<number | null>(() => devices[0]!.key);
   const [more, setMore] = useState<number[]>([]);
@@ -156,7 +165,18 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
   const [adv, setAdv] = useState({ amount: "", methodId: String(money[0]?.id ?? ""), accountId: "", ref: "" });
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  // what "Create & print" prints, remembered on this device
   const [printAfter, setPrintAfter] = useState(false);
+  const [prints, setPrints] = useState({ card: true, sticker: false, copies: 1 });
+  useEffect(() => {
+    const t = setTimeout(() => { try {
+      const p = JSON.parse(localStorage.getItem(PRINT_AFTER) ?? "null") as Partial<typeof prints> | null;
+      if (p) setPrints({ card: p.card !== false, sticker: !!p.sticker, copies: Math.min(Math.max(Math.floor(Number(p.copies)) || 1, 1), 20) });
+    } catch { /* private mode */ } }, 0);
+    return () => clearTimeout(t);
+  }, []);
+  const setPrint = (p: Partial<typeof prints>) => { const next = { ...prints, ...p }; setPrints(next); try { localStorage.setItem(PRINT_AFTER, JSON.stringify(next)); } catch { /* private mode */ } };
+  const printWhat = [prints.card && "job card", prints.sticker && "sticker"].filter(Boolean).join(" and ");
   const pad = useRef<PadHandle>(null);
 
   const set = (key: number, patch: Partial<Device>) => setDevices((ds) => ds.map((d) => (d.key === key ? { ...d, ...patch } : d)));
@@ -183,12 +203,14 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
   const submit = (e: FormEvent) => {
     e.preventDefault(); setError(null);
     if (!contactId) { setError("Pick the customer"); return; }
+    const wrong = devices.find((d) => charges.bad(d));
+    if (wrong) { show(wrong.key); setError("Type an amount for each ticked charge, or untick it"); return; }
     const amount = Number(adv.amount || 0);
     start(async () => {
       const r = await createJobsAction({
         contactId: Number(contactId), locationId: locationId || null, technicianId: perItem ? null : technicianId || null, promisedAt: perItem ? null : promisedAt || null, receivedAt: receivedAt || null, commissionAgentId: agentId || null,
         devices: devices.map((d) => ({ itemDetails: d.itemDetails, imei: d.imei, imei2: d.imei2, brand: d.brand, model: d.model, colour: d.colour, productId: d.productId, problems: d.problems, description: d.description, accessoriesIn: d.accessoriesIn, risks: d.risks, condition: d.condition,
-          lockType: d.lockType, lockSecret: d.lockType === "none" ? null : d.lockSecret, estimate: d.estimate || null, notes: d.notes, waUpdates,
+          lockType: d.lockType, lockSecret: d.lockType === "none" ? null : d.lockSecret, estimate: d.estimate || null, charges: charges.send(d), notes: d.notes, waUpdates,
           intakeWarranty: d.intakeWarranty, intakeWarrantyNote: d.intakeWarranty ? d.intakeWarrantyNote : null, intakeWarrantyUntil: d.intakeWarranty ? d.intakeWarrantyUntil : null,
           warrantyClaim: d.warrantyClaim, cameBackFromJobId: d.cameBackFromJobId, keepLock: d.keepLock, deviceType: d.deviceType, missingItems: d.missingItems, priority: d.priority, ...(perItem ? { promisedAt: d.promisedAt || null, technicianId: d.technicianId || null } : {}) })),
         advance: split ? asPayments(split) : amount > 0 ? [{ paymentMethodId: Number(adv.methodId), accountId: adv.accountId ? Number(adv.accountId) : null, amount, referenceNo: adv.ref || null, tendered: null }] : [],
@@ -214,7 +236,8 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
       const sig = await pad.current?.toFile("intake");
       if (sig) for (const jobId of r.data.ids) { const up = await saveSignature("repair_job", jobId, sig); if (!up.ok) failed++; }
       if (failed) toast(`${failed} photo${failed > 1 ? "s" : ""} could not be saved — add them on the job page`, "error");
-      if (printAfter) window.open(`/repairs/${r.data.ids[0]}/card`, "_blank", "noopener");
+      // one window: with both ticked the job card page goes on to the stickers (a browser blocks a second window)
+      if (printAfter && printWhat) window.open(prints.card ? `/repairs/${r.data.ids[0]}/card${prints.sticker ? `?then=sticker&qty=${prints.copies}` : ""}` : `/repairs/${r.data.ids[0]}/sticker?qty=${prints.copies}`, "_blank", "noopener");
       router.push(`/repairs/${r.data.ids[0]}`);
     });
   };
@@ -226,7 +249,7 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
       <CustomerPicker searchKind="repair" customers={customers} value={contactId} onChange={(id) => setContactId(id)} onAdded={(c) => setCustomers((cs) => [c, ...cs])} sym={sym} />
     </div>
   );
-  const totalEstimate = devices.reduce((a, d) => a + Number(d.estimate || 0), 0);
+  const totalEstimate = devices.reduce((a, d) => a + est(d), 0);
   return (
     <form onSubmit={submit} data-hotkey-form className="contents">
       <EditorLayout backHref="/repairs" title="New repair job" subtitle={`${devices.length} item${devices.length > 1 ? "s" : ""}`} hints={[["F2", "Add item"], ["F4", "Customer"], ["Ctrl+S", "Create"]]}
@@ -240,7 +263,7 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
                 <i className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-brand-soft text-[12.5px] font-semibold not-italic text-accent-2">{i + 1}</i>
                 <span className="min-w-0 flex-1 leading-snug"><span className={`block truncate text-[14px] ${nameOf(d) ? "font-semibold text-ink" : "text-ink-soft"}`}>{nameOf(d) || "Brand and model not set"}</span>
                   <span className="block truncate text-[12.5px] text-ink-soft">{[`${d.problems.length} problem${d.problems.length === 1 ? "" : "s"}`, techName(techOf(d))].filter(Boolean).join(" · ")}</span></span>
-                <span className="shrink-0 self-end text-[13.5px] font-semibold tabular-nums">{Number(d.estimate) > 0 ? fmt(Number(d.estimate), sym) : "—"}</span>
+                <span className="shrink-0 self-end text-[13.5px] font-semibold tabular-nums">{est(d) > 0 ? fmt(est(d), sym) : "—"}</span>
               </button>
             ); })}
           </section>
@@ -256,6 +279,11 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
             <Checkbox label="Send updates on WhatsApp" checked={waUpdates} onChange={(e) => setWaUpdates(e.target.checked)} />
             <p className="text-[12px] text-ink-soft">The customer gets automatic status messages (when switched on in Settings › Messaging).</p>
           </SideSection>
+          {canPrint && <SideSection title="Print after creating">
+            <Checkbox label="Job card" checked={prints.card} onChange={(e) => setPrint({ card: e.target.checked })} />
+            <Checkbox label="Sticker" checked={prints.sticker} onChange={(e) => setPrint({ sticker: e.target.checked })} />
+            {prints.sticker && <Field label="Stickers per item"><Select value={prints.copies} onChange={(e) => setPrint({ copies: Number(e.target.value) })}>{Array.from({ length: Math.max(10, prints.copies) }, (_, i) => <option key={i + 1}>{i + 1}</option>)}</Select></Field>}
+          </SideSection>}
           <SideSection title="Customer signature" hint="Optional — printed on the job card">
             <SignaturePad ref={pad} height={120} />
           </SideSection>
@@ -275,9 +303,9 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
           {error && <Alert>{error}</Alert>}
           <div className="grid grid-cols-5 gap-2">
             <LinkButton href="/repairs" variant="secondary" hotkey="Esc" data-hotkey="cancel" className="col-span-2">Cancel</LinkButton>
-            <Button type="submit" disabled={pending || advWrong || !contactId} hotkey="Ctrl+S" onClick={() => setPrintAfter(false)} className="col-span-3">{pending ? "Saving…" : devices.length > 1 ? `Create ${devices.length} jobs` : "Create job"}</Button>
+            <Button type="submit" disabled={pending || advWrong || !contactId || charges.loading} hotkey="Ctrl+S" onClick={() => setPrintAfter(false)} className="col-span-3">{pending ? "Saving…" : devices.length > 1 ? `Create ${devices.length} jobs` : "Create job"}</Button>
           </div>
-          {canPrint && <Button type="submit" variant="secondary" disabled={pending || advWrong || !contactId} onClick={() => setPrintAfter(true)}>Create &amp; print job card</Button>}
+          {canPrint && <Button type="submit" variant="secondary" disabled={pending || advWrong || !contactId || charges.loading || !printWhat} onClick={() => setPrintAfter(true)}>Create &amp; print{printWhat ? ` ${printWhat}` : ""}</Button>}
           {!contactId && <p className="text-center text-[12.5px] text-ink-soft max-sm:hidden">Select a customer to continue.</p>}
         </div>}>
         <div className="flex flex-col gap-3">
@@ -292,7 +320,7 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
                 <button type="button" aria-expanded={shown} onClick={() => setOpenKey(shown ? null : d.key)} className="-m-1 flex min-h-11 items-center gap-2.5 rounded-md p-1 text-left hover:bg-sel">
                   <i className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[13px] font-semibold not-italic ${shown ? "bg-accent text-white" : "bg-brand-soft text-accent-2"}`}>{i + 1}</i>
                   <span className="min-w-0 flex-1"><b className="block truncate text-[14.5px] font-semibold">{nameOf(d) || "New item"}</b><span className="block truncate text-[12.5px] text-ink-soft">{sub || L.type.label}</span></span>
-                  {Number(d.estimate) > 0 && <b className="shrink-0 text-[14px] tabular-nums">{fmt(Number(d.estimate), sym)}</b>}
+                  {est(d) > 0 && <b className="shrink-0 text-[14px] tabular-nums">{fmt(est(d), sym)}</b>}
                   <Icon name="chevron" className={`h-4 w-4 shrink-0 text-ink-soft transition-transform ${shown ? "rotate-180" : ""}`} />
                 </button>
               ) : <h2 className="text-[15px] font-semibold">Item 1</h2>}
@@ -328,7 +356,7 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
                   {d.cameBackFromJobId && <span className="text-ink">Linked to {d.cameBackFromJobNo} — item, problems{d.keepLock ? " and lock" : ""} copied.</span>}
                 </div>
               )}
-              <SuggestTags label="What's wrong" options={L.problems} value={d.problems} onChange={(v) => set(d.key, { problems: v })} canLearn={canLearnChips} />
+              <SuggestTags label="What's wrong" options={L.problems} value={d.problems} onChange={(v) => set(d.key, { problems: v })} canLearn={canLearnChips} side={issuePrice(charges, d, sym)} />
               <Field label="Problem description"><Textarea rows={2} value={d.description} onChange={(e) => set(d.key, { description: e.target.value })} placeholder="What the customer says (optional)" /></Field>
               <button type="button" aria-expanded={out} onClick={() => setMore((xs) => (out ? xs.filter((x) => x !== d.key) : [...xs, d.key]))} className="-mx-4 flex min-h-12 items-center gap-2 border-y border-line-soft px-4 text-left hover:bg-sel">
                 <Icon name="plus" className={`h-4 w-4 shrink-0 text-accent transition-transform ${out ? "rotate-45" : ""}`} />
@@ -395,7 +423,8 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
                   <Field label="Warranty till"><Input type="date" value={d.intakeWarrantyUntil} onChange={(e) => set(d.key, { intakeWarrantyUntil: e.target.value })} /></Field>
                 </div>}
               </div>
-              <div className="grid grid-cols-2 gap-3 sm:gap-x-4"><Field label={`Estimated cost (${sym})`} hint="First estimate given to the customer"><Input type="number" step="any" min="0" value={d.estimate} onChange={(e) => set(d.key, { estimate: e.target.value })} placeholder="0" /></Field></div>
+              <JobChargesBox d={d} api={charges} set={(c) => set(d.key, { charges: c })} sym={sym} canEdit={canEditPrice} free={freeLabour(d)} />
+              <div className="grid grid-cols-2 gap-3 sm:gap-x-4"><Field label={`Estimated cost (${sym})`} hint={charges.sum(d, freeLabour(d)) > 0 ? "Empty = the ticked charges" : "First estimate given to the customer"}><Input type="number" step="any" min="0" value={d.estimate} onChange={(e) => set(d.key, { estimate: e.target.value })} placeholder={String(charges.sum(d, freeLabour(d)))} /></Field></div>
               </Part>
               <Part icon="clock" title="Technician and date">
                 {many && <div className="grid grid-cols-2 gap-1.5 sm:max-w-sm"><Choice on={!perItem} onClick={() => splitTech(false)}>Same for all items</Choice><Choice on={perItem} onClick={() => splitTech(true)}>Each item its own</Choice></div>}

@@ -39,7 +39,7 @@ received ─► diagnosing ─► waiting_approval ─► waiting_parts ─► i
    - **Customer:** F4 picks one, or adds a customer quickly with name and mobile.
    - **Device:**
      - Scan or type the IMEI or serial. If we sold that serial, it fills in the product, sale date and **warranty until** (from `product_serials.warranty_until`), with a "Warranty" badge.
-     - Otherwise staff type a brand and model. Each is one field that suggests as you type, from the shared list (Products › Brands and models) and, when typing freely, from earlier jobs.
+     - Otherwise staff type a brand and model. Each is one field that suggests as you type, from Repairs › Repair prices and, when typing freely, from earlier jobs.
      - Settings › Repair › "Brand and model on a job" (`settings.repair.brandModel`): **Type freely** (`free`, the default) or **Pick from the list only** (`list`). With `list` the server refuses other names (`jobBrandModel`, on New job, Edit and add to batch) and saves the list's spelling; empty is allowed, and an item known from an earlier job (same customer or same number) keeps its names. "+ Add" in the field needs `product.brands.manage`.
      - Colour, and an optional product from the catalogue.
    - **Several items:** "+ Add another item" adds a card, "Copy this item" repeats the kind, make and fault (never the numbers, lock, photos or warranty). The open card is the one being worked on; the others fold to one line. All of them share one batch (20 at most).
@@ -65,7 +65,7 @@ received ─► diagnosing ─► waiting_approval ─► waiting_parts ─► i
    - **Approval:** if the bill goes above the estimate by more than the setting (default 10 %), the job moves to `waiting_approval`. Staff can then send a WhatsApp with the new amount, and mark it **Customer approved** (logged with who and when).
    - **Timeline:** status events, payments, messages sent and parts added or removed.
    - **Photos:** before and after.
-   - **Print:** job card (A4 or 80 mm), device sticker, delivery receipt (the sale receipt). The sticker prints on the shop's label template chosen in Settings › Labels › Other labels (sheet or roll, or straight to a TSPL / ZPL label printer — products.md §Labels › Other labels): job no. with its QR on the left, customer and the mobile's last 4 digits, device, problem, received / promised date; one per device of the batch. With no templates (or "Built-in layout") it keeps the fixed layout sized by Settings › Repair (`?size=`).
+   - **Print:** job card (A4 or 80 mm), device sticker, delivery receipt (the sale receipt). A shop can print the card and the sticker on its own layout (§Print layouts). The sticker prints on the shop's label template chosen in Settings › Labels › Other labels (sheet or roll, or straight to a TSPL / ZPL label printer — products.md §Labels › Other labels): job no. with its QR on the left, customer and the mobile's last 4 digits, device, problem, received / promised date; one per device of the batch. With no templates (or "Built-in layout") it keeps the fixed layout sized by Settings › Repair (`?size=`).
    - **Share:** WhatsApp click-to-chat with the tracking link (message templates per status).
 3. **Deliver** (modal, Bill):
    - It shows the lines, discount, the advance applied from the wallet, the balance, and the payment methods (as on the POS pay modal).
@@ -158,6 +158,13 @@ All keys use the `repair.` prefix so the module gate covers them (the same rule 
 | `repair.board` | Technician board |
 | `repair.settings` | Settings › Repair |
 | `repair.report.own` · `repair.report.all` | Repair reports scoped to the user's own jobs, or all jobs |
+| `repair.prices.open` | Open Repair prices |
+| `repair.prices.see` · `repair.prices.see_groups` | See the prices; see the price groups' prices. Staff without them still get the charges of the one customer and model on a job |
+| `repair.prices.change` | Change prices |
+| `repair.prices.download` · `repair.prices.upload` | Excel; an upload also needs the permission of each change it makes |
+| `repair.models.add` · `.rename` · `.remove` | Brands and models |
+| `repair.models.ready_list` | Add phone list |
+| `repair.charge_types.manage` | Add, rename and remove charges |
 | `dashboard.widget.repair` | Dashboard widget |
 
 **Default roles:**
@@ -349,6 +356,22 @@ create table repair_settings_lists (               -- chips and checklist, per b
 - **Job page, batch and call:** a row of buttons at the top opens the other items of the same batch; the customer's numbers are call links.
 - **Job card papers:** `?format=` a4 (with the customer slip) · compact (one A4 page) · a5 (one A5 page) · 80. Settings › Repair › Job card picks the usual one (`cardFormat`). The one-page sizes shrink to fit, not below 60 %.
 
+## Print layouts (2026-12-29)
+The shop arranges its own **job card** and **item sticker** in Settings › Repair print layouts (`/settings/repair/layouts`, `repair.settings`). Nothing changes for a shop that makes none: the standard card and sticker stay.
+
+- **Editor** (`components/repairs/layouts/LayoutEditor.tsx`): any paper size (15–210 × 8–297 mm); add a field, own words, barcode, QR, tracking QR, customer signature, line or box; drag, resize by the corner, arrow keys (0.5 mm, Shift 5 mm), type exact mm, undo, zoom. Text that does not fit gets smaller, is cut with "…", or wraps. Warnings: past the edge, barcode too narrow to scan, two things on top of each other.
+- **Printed form:** add a picture of the pre-printed paper as a guide and place the fields on its blanks. The picture **never prints**. "Move the whole print" shifts everything by mm when the printer feeds a little off; **Test print** prints one page with an mm ruler.
+- **Choice:** one layout per kind for all branches, or per branch; deleting a layout returns its branches to the standard one. "Copy" starts a new layout from an old one. The last 20 saves are kept (Old versions › Put back). Two people saving the same layout: the second is told to reload.
+- **Printing:** card = one page per item of the batch (`?layout=`; the standard formats stay as buttons). Sticker goes through the label tools (`?t=L<id>`, `?qty=`), so it goes straight to a TSPL / ZPL printer or prints from the browser. Amounts have no currency sign.
+- **New job › Print after creating:** ticks for job card and sticker, and stickers per item; remembered on the device. With both on, one window prints the card, then opens the stickers (on a touch device: a "Next: print sticker" button).
+- **Code:** `lib/repair-layout.ts` (fields, sizes, placing, starters; pure), `services/repair-layouts.ts`, tables `repair_layouts`, `repair_layout_versions`, `repair_layout_choices` (migration 0112), test `tests/repair-layout.test.ts`.
+- **Not checked yet:** a real label printer, the desktop app's silent print of a custom paper size.
+
+## Loyalty points (2026-12-28)
+With the Loyalty module on, a repair bill earns points at delivery, at the sales rate or at the repair rate set in
+Settings › Loyalty points › Points on repairs. The job shows the customer's points and what the delivery gives; the
+delivery receipt prints what was earned. Rules: modules/loyalty.md §5a. Tests: `tests/repair-loyalty.test.ts`.
+
 ## Repair CRM (2026-12-28)
 `/repairs/crm` (Repair menu, and a CRM button on the list): every delivered repair, to call the customer, send the feedback message and write down what they said. Mock-up: `docs/mockups/repair-crm.html`.
 - **Who:** `feedback.follow_up` and any view of repair jobs; the Feedback module must be on. Jobs are the ones the user may see (`repairScopeSql`: own branches, a technician only their own). Send message also needs `feedback.ask`.
@@ -358,3 +381,18 @@ create table repair_settings_lists (               -- chips and checklist, per b
 - **Send message** marks the customer as asked, logs it and opens WhatsApp with the link. Not for customers without a mobile, who opted out, or who already answered.
 - No tables of its own: `feedback` + `feedback_follow_ups`, so Feedback shows the same ratings and call backs.
 - Code: `services/repair-crm.ts`, `app/(app)/repairs/crm`, `components/repairs/RepairCrm.tsx`. Tests: `tests/repair-crm.test.ts`.
+
+## Repair prices (2026-12-28)
+**Repairs › Repair prices** (`/repairs/prices`): the brands and models a shop repairs, the issues it fixes, and what each issue costs per model and price group. Mock-ups: `docs/mockups/repair-price-list.html`, `docs/mockups/repair-issue-charges.html` (issues and default charges, 2026-12-29).
+- **Which price is used** (`resolvePrice` in `lib/repair-price-shape.ts`, the same on the screen and the server): 1. the model's own price for the customer's group, 2. the model's own Normal price, 3. the issue's default charge for the group, 4. the default Normal charge. So a B2B customer pays the model's Normal price when it has no B2B price, even if the issue has a B2B default. 0 is a price.
+- **Issues & default charges** (`?view=issues`): one issue is one charge (Labour, Display change, Battery change…): its name, the items it is used for (or all), a default charge per price group, and "On every job" (ticked on each new job). Adding, changing and removing issues needs `repair.prices.charges`, the amounts `repair.prices.change`. An issue saves at once; amounts typed in the table are saved with Save changes.
+- **Grid:** item buttons on top, brands beside it, search, "No price of its own". The first row is the default charge; under it one row per model with the issues of that item as columns. "Prices for" switches between Normal and each active price group. A grey number is what is used while the box is empty.
+- **Model panel:** click a model for all its issues × price groups in one table, its name, "+ Add issue" and Remove. "+ Add model" opens the same panel with item, brand and model. On phones the list is cards and the panel fills the screen.
+- **Saving:** new, renamed, removed and priced models are kept while filtering and saved together (Save changes, Ctrl+S). "Fill all listed" sets one charge on every model listed. Removed brands, models and charges stay on old jobs.
+- **Excel:** download the listed models (.xlsx or CSV), change or add rows, upload, look over the check, Apply. `Ref` finds the row and lets its name be corrected; an empty Ref is found by category + brand + model, else it is a new model. An empty price or a missing row changes nothing; `default` clears a price. Rows with a problem are skipped. The .xlsx has a second sheet, **Issues** (name, used for, on every job, default per group), to add and change issues; a new one can be a column of the Models sheet in the same file. A sheet is known by its columns, so an Issues sheet can also come alone as CSV. Issues are not removed from Excel.
+- **AI connector** (docs/26): `repair_prices.list`, `repair_prices.set`, `repair_prices.set_issue`, all by name; every wrong name is told at once and then nothing is saved.
+- **Add phone list:** `src/data/repair-phones.json`, names only, no prices; the shop ticks brands. Sources: Google Play's supported devices (27 Dec 2026), Apple's model page (3 Dec 2026), Wikipedia for older vivo and OPPO phones, Wikidata for four Nokia phones. Every line has a key (`seed_key`): adding the list again adds only new lines and leaves alone what the shop renamed or removed.
+- **On a job:** the price group is the customer's own, else their customer group's, else the branch's, else Normal (`customerPriceGroup`). New job and "+ Add item" show each issue's price in the "What's wrong" list; picking one ticks its charge, and every-job charges are ticked from the start. Under each amount is where it comes from; "Show other charges" lists the rest. A model that isn't on the list gets the default charges. "+ Labour" offers them too. Ticked ones become labour lines on the job's bill and, when no estimate was typed, the estimate. The server works the amount out; a typed amount counts only with `repair.edit_price`. Warranty jobs keep the warranty rule. Parts use the product's price of the same group. Later price changes don't touch saved jobs.
+- **Tables** (migrations 0110, 0111): `repair_brands`, `repair_models`, `repair_charge_types` (the issues; `used_for` null = all items), `repair_model_charges`, `repair_charge_defaults`. The brands and models of Products › Brands were copied once; product brands are separate from then on. `brand_models` stays in the database for older apps and is not used any more.
+- **Sync** (docs/18): the same name or list line made on two nodes is one row; of two prices for one cell the latest wins; a ready-made row nobody edited never replaces an edited one (`READY_MADE`). A PC updated from an older version downloads the list once (`REFRESH` 4; 5 for issues and default charges). The same issue made on two nodes: the settings changed last.
+- Code: `services/repair-prices.ts`, `lib/repair-price-shape.ts`, `app/(app)/repairs/prices`, `components/repairs/RepairPrice*.tsx`, `RepairIssues.tsx`, `JobCharges.tsx`. Tests: `tests/repair-prices.test.ts`, `tests/sync-repair-prices.test.ts`, `tests/sync-client.test.ts`.

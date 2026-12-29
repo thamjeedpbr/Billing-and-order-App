@@ -34,6 +34,17 @@ export const KEY_COLUMNS: Record<string, string[]> = { payments: ["ledger_key"],
 export const KEY_TABLES: Record<string, string> = { contact: "contacts", account: "payment_accounts", ledger: "ledgers", staff: "users", expense: "expense_categories" };
 
 /**
+ * An id column that points at a table only when another column says so (loyalty_entries.source_id is a bill when
+ * source_type = 'document'). The row's uid travels beside it under `as`, and the receiver turns that into its own id;
+ * the raw id still goes along for a receiver of an older version, and is never used by this one.
+ */
+export type TypedRef = { col: string; when: string; is: string; table: string; as: string };
+export const TYPED_REFS: Record<string, TypedRef> = {
+  loyalty_entries: { col: "source_id", when: "source_type", is: "document", table: "documents", as: "source_uid" },
+  commission_entries: { col: "source_id", when: "source_type", is: "document", table: "documents", as: "source_uid" },
+};
+
+/**
  * Columns that stay on their node: a PC's own copy of a password hash (set at its first online sign-in), and the super
  * admin flag — platform rights are given on the website only, never by a received row.
  */
@@ -91,6 +102,7 @@ export async function readMeta(sql: Q): Promise<SyncMeta> {
 /** Tables ordered so that a table comes after the tables it points at (cycles / self references: kept in name order). */
 function parentsFirst(tables: Map<string, TableMeta>): string[] {
   const deps = new Map([...tables.values()].map((m) => [m.name, new Set(m.refs.filter((r) => !r.local && r.table !== m.name).map((r) => r.table))]));
+  for (const [t, ref] of Object.entries(TYPED_REFS)) if (tables.has(ref.table)) deps.get(t)?.add(ref.table);
   const out: string[] = [];
   const done = new Set<string>();
   while (out.length < tables.size) {

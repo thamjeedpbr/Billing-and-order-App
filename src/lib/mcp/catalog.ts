@@ -8,6 +8,7 @@ import * as L from "@/lib/services/list-actions";
 import { getContact } from "@/lib/services/contacts";
 import { contactLedger } from "@/lib/services/ledger";
 import { listJobs, REPAIR_TABS, repairScope } from "@/lib/services/repair";
+import { readPricesByName } from "@/lib/services/repair-prices";
 import { RENTAL_TABS } from "@/lib/services/rental-queries";
 import { TABS as DEVICE_TABS } from "@/lib/services/used-devices";
 import { rentalsPage } from "@/app/(app)/rentals/actions";
@@ -214,6 +215,12 @@ export const CATALOG: CatalogEntry[] = [
       const r = await listJobs(s, { tab: q.tab, q: q.search, from: q.from, to: q.to, due: q.due, contactId: q.contact_id ?? null, page: q.page, pageSize: PAGE_SIZE });
       return { tab: r.tab, page: r.page, pages: r.pages, counts: r.counts, rows: r.rows, ...(r.page < r.pages ? { next_page: r.page + 1 } : {}) };
     },
+  }),
+  entry({
+    name: "repair_prices.list", kind: "read", module: "repair", permission: ["repair.prices.open"],
+    description: "Repair prices: the shop's issues (Display change, Labour…) with their default charge per price group, and the models of one item with their own prices. Give issue to also see what each price group pays now for every model listed.",
+    input: z.object({ item: z.string().max(60).optional().describe("Phone, Laptop… (the first one when left out)"), brand: z.string().max(80).optional(), issue: z.string().max(60).optional(), search, page }),
+    run: async (s, q) => { try { return await readPricesByName((await getDb()) as never, s, q); } catch (e) { if (e instanceof AppError) return { error: e.message }; throw e; } },
   }),
   entry({
     name: "rentals.list", kind: "read", module: "rental", permission: ["rental.view_all", "rental.view_own"],

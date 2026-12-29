@@ -13,6 +13,10 @@ export type LoyaltySettings = {
   /** `earnPoints` points for every `earnPer` spent */
   earnPoints: number;
   earnPer: number;
+  /** repair bills earn at the rate above, or at their own (`repairEarnPoints` for every `repairEarnPer`) */
+  repairRate: "same" | "own";
+  repairEarnPoints: number;
+  repairEarnPer: number;
   /** the bill amount counted: before tax after discounts, or with tax */
   count: "exc" | "inc";
   /** earn when the bill is made, or only once it is fully paid */
@@ -42,7 +46,7 @@ export type LoyaltySettings = {
 };
 
 export const DEFAULT_LOYALTY: LoyaltySettings = {
-  earnPoints: 1, earnPer: 100, count: "exc", when: "billed", rounding: "whole", minBill: 0,
+  earnPoints: 1, earnPer: 100, repairRate: "same", repairEarnPoints: 1, repairEarnPer: 100, count: "exc", when: "billed", rounding: "whole", minBill: 0,
   channels: { counter: true, pos: true, online: true, repair: true, rental: true, lanes: true },
   who: "all",
   pointValue: 1, minRedeem: 100, redeemStep: 10, maxSharePct: 50,
@@ -63,6 +67,9 @@ export function loyaltySettings(settings: Record<string, unknown> | null | undef
   return {
     earnPoints: num(r.earnPoints, d.earnPoints, 0, 1_000_000),
     earnPer: num(r.earnPer, d.earnPer, 0.0001, 1_000_000_000) || d.earnPer,
+    repairRate: pick(r.repairRate, ["same", "own"] as const, d.repairRate),
+    repairEarnPoints: num(r.repairEarnPoints, d.repairEarnPoints, 0, 1_000_000),
+    repairEarnPer: num(r.repairEarnPer, d.repairEarnPer, 0.0001, 1_000_000_000) || d.repairEarnPer,
     count: pick(r.count, ["exc", "inc"] as const, d.count),
     when: pick(r.when, ["billed", "paid"] as const, d.when),
     rounding: pick(r.rounding, ["whole", "2dp"] as const, d.rounding),
@@ -79,6 +86,11 @@ export function loyaltySettings(settings: Record<string, unknown> | null | undef
     printOnBill: bool(r.printOnBill, d.printOnBill),
     startedAt: typeof r.startedAt === "string" && !Number.isNaN(Date.parse(r.startedAt)) ? r.startedAt : null,
   };
+}
+
+/** The base rate a bill of this channel earns at: repairs may have their own (Settings › Loyalty "Points on repairs"). */
+export function baseRate(s: Pick<LoyaltySettings, "earnPoints" | "earnPer" | "repairRate" | "repairEarnPoints" | "repairEarnPer">, channel: LoyaltyChannel) {
+  return channel === "repair" && s.repairRate === "own" ? { earnPoints: s.repairEarnPoints, earnPer: s.repairEarnPer } : { earnPoints: s.earnPoints, earnPer: s.earnPer };
 }
 
 /** "1 point for every ₹100" */

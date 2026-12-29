@@ -33,7 +33,7 @@ export function ItemFields({ type: t, v, set, onId, suggestions, catalog, part, 
   suggestions?: { brands: string[]; models: Array<{ brand: string; model: string }> }; autoFocus?: boolean;
 }): ReactNode {
   const number = <div className="max-sm:col-span-2"><Field label={t.idLabel}><div className="flex gap-1.5"><Input value={v.imei} onChange={(e) => set({ imei: e.target.value })} onBlur={() => onId?.(v.imei)} placeholder={t.idHint} className="min-w-0 flex-1 font-mono" maxLength={40} autoFocus={autoFocus && part !== "main"} autoComplete="off" /><CameraScan label="" className="!h-auto !w-11 shrink-0 self-stretch" onScan={(x) => { set({ imei: x }); onId?.(x); }} /></div></Field></div>;
-  const names = <BrandModelFields brand={v.brand} model={v.model} set={set} catalog={catalog} typed={suggestions} brandHint={t.brandHint} modelHint={t.modelHint} autoFocus={autoFocus && part === "main"} />;
+  const names = <BrandModelFields brand={v.brand} model={v.model} deviceType={v.deviceType} set={set} catalog={catalog} typed={suggestions} brandHint={t.brandHint} modelHint={t.modelHint} autoFocus={autoFocus && part === "main"} />;
   const colour = <div className={part === "main" ? "max-sm:col-span-2" : undefined}><Field label="Colour"><Input value={v.colour} onChange={(e) => set({ colour: e.target.value })} maxLength={40} /></Field></div>;
   const more = <>
     {part !== "more" && colour}

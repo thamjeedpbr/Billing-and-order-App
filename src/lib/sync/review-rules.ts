@@ -6,6 +6,8 @@
 export const REVIEWED: Record<string, string[]> = {
   products: [], variations: [], variation_prices: [], contacts: [], contact_addresses: [],
   categories: [], brands: [], brand_models: [], units: [], price_groups: [], customer_groups: [], tax_categories: [], tax_components: [], payment_methods: [],
+  // the category of a copied model is worked out on each node: not worth a question
+  repair_brands: ["seed_key"], repair_models: ["seed_key", "category"], repair_charge_types: ["sort_order"], repair_model_charges: [], repair_charge_defaults: [],
   documents: ["paid_total", "payment_status", "meta", "finalised_at"],
 };
 export const REVIEW_SKIP = ["uid", "origin_node", "created_at", "updated_at"];
