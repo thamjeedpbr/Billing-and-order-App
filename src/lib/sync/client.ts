@@ -1,7 +1,8 @@
 import type { Sql } from "postgres";
 import { AppError } from "@/lib/errors";
 import { apply, collect, START, SNAP_START, type Change, type Cursor, type SnapPos } from "./engine";
-import { REPAIR_ISSUE_TABLES, REPAIR_LAYOUT_TABLES, REPAIR_PRICE_TABLES, WEB_NODE } from "./node";
+import { applyLinks, linkPage, setLinksOk, type LinkRow } from "./links";
+import { REPAIR_ISSUE_TABLES, REPAIR_LAYOUT_TABLES, REPAIR_PRICE_TABLES, WEB_NODE, nodeOf } from "./node";
 import { adoptWebBusiness } from "./link-business";
 import { zatcaUp } from "./zatca-up";
 import { countRecords, pcDetail } from "./pc-check";
@@ -13,7 +14,7 @@ import { rebaseIfForeign } from "./rebase";
  * run: pull the website's changes, push this PC's. Where it got to is kept in sync_meta, so a run cut short by a lost
  * connection simply carries on next time; applying a page twice is harmless (upserts by uid).
  */
-type State = { snap?: SnapPos; start?: Cursor; pull?: Cursor; push?: Cursor; refreshed?: number; /** where a page-by-page REFRESH got to */ again?: SnapPos };
+type State = { snap?: SnapPos; start?: Cursor; pull?: Cursor; push?: Cursor; refreshed?: number; /** where a page-by-page REFRESH got to */ again?: SnapPos; /** where sending this PC's own links got to */ linksUp?: SnapPos; /** a page of the first download came from a website that did not send links yet */ unlinked?: true };
 /**
  * Bump when a field starts to travel that PCs downloaded before did not get: each PC then takes those rows once more.
  * 1: the business row, for country_id (was dropped — countries is local — so the PC showed every business as Indian).
@@ -24,8 +25,9 @@ type State = { snap?: SnapPos; start?: Cursor; pull?: Cursor; push?: Cursor; ref
  * 5: repair issues (0111): which items a charge is used for, and its default charges.
  * 6: the job cards and stickers the shop arranged (0112): a PC not updated yet has no tables for them and drops the rows.
  * 7: the shops, for which of them Super admin turned off (0113): a PC not updated yet drops the column.
+ * 8: the links no foreign key describes (links.ts): a PC not updated yet kept the website's own ids in them.
  */
-const REFRESH = 7;
+const REFRESH = 8;
 /** Where the website pings this PC when something changed (near-instant sync, lib/sync/notify.ts). */
 /**
  * This PC's device token, for the website's password check at a user's first sign-in here (lib/desktop/login.ts). In
@@ -70,6 +72,7 @@ export async function runSync(sql: Sql, opts: { appUrl: string; token: string; b
   const save = () => setMeta(sql, "sync.state", st);
   const [b] = await sql<{ id: string }[]>`select id::text from businesses order by id limit 1`;
   let behind: string | undefined;
+  let linksOk: string[] | undefined; // the PCs whose links are right on the website; undefined: a website that doesn't know links yet
   let caughtUp = false; // this run read the website's changes to the end
   let bid: number | null = b ? Number(b.id) : null;
   try {
@@ -80,24 +83,26 @@ export async function runSync(sql: Sql, opts: { appUrl: string; token: string; b
     }
     while (st.snap && Date.now() < until) {
       out.phase = "download";
-      const page = await call<{ changes: Change[]; snap: SnapPos | null; start?: Cursor; business?: number }>(opts.appUrl, "/api/sync/pull", opts.token, { snap: st.snap });
+      const page = await call<{ changes: Change[]; snap: SnapPos | null; start?: Cursor; business?: number; linksOk?: string[] }>(opts.appUrl, "/api/sync/pull", opts.token, { snap: st.snap });
       if (page.start) st.start = page.start;
+      if (!page.linksOk) st.unlinked = true;
       const r = await apply(sql, WEB_NODE, page.changes, bid);
       bid = r.businessId;
       await adoptWebBusiness(sql, page.business);
       out.pulled += r.applied; out.waiting = r.waiting; out.conflicts += r.conflicts;
       if (page.snap) st.snap = page.snap;
-      else { delete st.snap; st.pull = st.start ?? START; delete st.start; st.refreshed = REFRESH; out.phase = "synced"; }
+      else { delete st.snap; st.pull = st.start ?? START; delete st.start; st.refreshed = st.unlinked ? 7 : REFRESH; delete st.unlinked; out.phase = "synced"; }
       await save();
     }
     if (st.snap || bid == null) return out; // download continues next run
     // 2. the website's changes
     for (let more = true; more && Date.now() < pullUntil; ) {
-      const page = await call<{ changes: Change[]; cursor: Cursor; more: boolean; live?: SyncLive | null; behind?: string; business?: number }>(opts.appUrl, "/api/sync/pull", opts.token, { cursor: st.pull });
+      const page = await call<{ changes: Change[]; cursor: Cursor; more: boolean; live?: SyncLive | null; behind?: string; business?: number; linksOk?: string[] }>(opts.appUrl, "/api/sync/pull", opts.token, { cursor: st.pull });
       // the website's number of this business: customer links made here start with it (before this PC's upload below)
       await adoptWebBusiness(sql, page.business);
       if (page.behind) { behind = page.behind; break; } // missed changes (lib/sync/prune.ts): still upload below
       if (page.live !== undefined) out.live = page.live;
+      linksOk = page.linksOk;
       // the website has what this PC pushed up to st.push: a row changed here after that was edited apart (sync_reviews)
       if (page.changes.length) { const r = await apply(sql, WEB_NODE, page.changes, bid, { seen: st.push ?? START }); out.pulled += r.applied; out.waiting = r.waiting; out.conflicts += r.conflicts; }
       st.pull = page.cursor; more = page.more; caughtUp = !more;
@@ -116,18 +121,31 @@ export async function runSync(sql: Sql, opts: { appUrl: string; token: string; b
       await save();
       if (more) out.more = true;
     }
+    // 3-links. once: what this PC's own rows point at (links.ts). Before this version they went up with this PC's ids, which
+    // mean nothing on the website. It lists this PC as done afterwards; one that doesn't (moved to a new database) is sent them again.
+    if (linksOk && !out.more && !linksOk.includes((await nodeOf(sql)) ?? "")) {
+      for (;;) {
+        const page = await linkPage(sql, bid, WEB_NODE, st.linksUp ?? SNAP_START);
+        const r = await call<{ links?: boolean }>(opts.appUrl, "/api/sync/push", opts.token, { changes: [], links: page.links, linksDone: !page.next }).catch((e) => { if (e instanceof AppError) return null; throw e; });
+        if (!r?.links) break; // tried again next run; the bills are up
+        if (page.next) st.linksUp = page.next; else delete st.linksUp;
+        await save();
+        if (!page.next) break;
+        if (Date.now() >= until) { out.more = true; break; }
+      }
+    }
     // 3a. once per REFRESH: those rows again, now that this PC's own edits of them are up. An older website ignores
     // `refresh` and answers a normal pull from `cursor` (just pulled: next to nothing); that answer is not used and this
     // is tried again next run.
-    for (const [level, what, tables] of [[1, "businesses", ["businesses"]], [2, "assets", ["documents"]], [3, "depreciation", ["fixed_assets", "depreciation_entries"]], [4, "repair_prices", REPAIR_PRICE_TABLES], [5, "repair_issues", REPAIR_ISSUE_TABLES], [6, "repair_layouts", REPAIR_LAYOUT_TABLES], [7, "shops", ["locations"]]] as Array<[number, string, string[]]>) {
+    for (const [level, what, tables] of [[1, "businesses", ["businesses"]], [2, "assets", ["documents"]], [3, "depreciation", ["fixed_assets", "depreciation_entries"]], [4, "repair_prices", REPAIR_PRICE_TABLES], [5, "repair_issues", REPAIR_ISSUE_TABLES], [6, "repair_layouts", REPAIR_LAYOUT_TABLES], [7, "shops", ["locations"]], [8, "links", []]] as Array<[number, string, string[]]>) {
       if ((st.refreshed ?? 0) >= level || out.more || behind) continue;
       let done = false;
       while (!done) {
         // a website that doesn't know `what` yet refuses the request: the bills are synced, so that is not a failed run
-        const page = await call<{ changes: Change[]; refresh?: string; snap?: SnapPos | null }>(opts.appUrl, "/api/sync/pull", opts.token, { refresh: what, cursor: st.pull, ...(st.again ? { snap: st.again } : {}) }).catch((e) => { if (e instanceof AppError) return null; throw e; });
+        const page = await call<{ changes: Change[]; links?: LinkRow[]; refresh?: string; snap?: SnapPos | null }>(opts.appUrl, "/api/sync/pull", opts.token, { refresh: what, cursor: st.pull, ...(st.again ? { snap: st.again } : {}) }).catch((e) => { if (e instanceof AppError) return null; throw e; });
         if (page?.refresh !== what) break;
-        const r = await apply(sql, WEB_NODE, page.changes.filter((c) => tables.includes(c.t)), bid, { seen: st.push ?? START });
-        out.pulled += r.applied;
+        if (what === "links") out.pulled += (await applyLinks(sql, WEB_NODE, page.links ?? [], bid)).changed;
+        else out.pulled += (await apply(sql, WEB_NODE, page.changes.filter((c) => tables.includes(c.t)), bid, { seen: st.push ?? START })).applied;
         if (page.snap) { st.again = page.snap; await save(); if (Date.now() >= until) { out.more = true; break; } }
         else { delete st.again; done = true; }
       }
@@ -135,6 +153,8 @@ export async function runSync(sql: Sql, opts: { appUrl: string; token: string; b
       st.refreshed = level;
       await save();
     }
+    // whose links are right here: the website's, and those of the PCs it has put right (their rows have all been read)
+    if (linksOk && caughtUp && (st.refreshed ?? 0) >= 8) await setLinksOk(sql, bid, [WEB_NODE, ...linksOk]);
     // 3b. ZATCA (docs/36 §9): this PC's signed bills up to the website, the answers it got for them down. Best effort —
     // a website without /api/sync/zatca yet, or a problem here, never fails the sync of the bills themselves.
     if (!st.snap) await zatcaUp(sql, (path, body) => call(opts.appUrl, path, opts.token, body), until).catch((e) => console.error("zatca up:", e instanceof Error ? e.message : e));

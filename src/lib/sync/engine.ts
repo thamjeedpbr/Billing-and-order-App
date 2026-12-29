@@ -5,7 +5,8 @@ import { retryLater } from "./transient";
 import { rebuildDerived } from "./derived";
 import { REVIEWED, REVIEW_SKIP, same } from "./review-rules";
 import { WEB_NODE } from "./node";
-import { APPEND_ONLY, KEEP_COLUMNS, KEY_COLUMNS, KEY_TABLES, TYPED_REFS, WEBSITE_COLUMNS, readMeta, type SyncMeta, type TableMeta } from "./meta";
+import { APPEND_ONLY, KEEP_COLUMNS, KEY_COLUMNS, KEY_TABLES, WEBSITE_COLUMNS, readMeta, type SyncMeta, type TableMeta } from "./meta";
+import { fillLate, keepJson, linkRefs, receiveUids, rememberLate, sendUids, type Links } from "./links";
 
 /**
  * The sync engine (docs/18 §B3b) — the same code on the website and on a PC; it only needs a database.
@@ -36,7 +37,7 @@ const rowJson = `(select jsonb_object_agg(k, case when jsonb_typeof(v) = 'number
 /** Current rows of `uids` in `table` (inside business `bid`), with references turned into uids. */
 async function rowsOf(sql: Q, meta: SyncMeta, table: string, uids: string[], bid: number): Promise<Map<string, Row>> {
   const found = await sql.unsafe<{ u: string; j: string }[]>(`select uid::text as u, ${rowJson}::text as j from ${qi(table)} t where uid = any($1::uuid[]) and ${scopeOf(table, bid)}`, [uids]);
-  const rows = await outbound(sql, meta.tables.get(table)!, found.map((f) => JSON.parse(f.j) as Row));
+  const rows = await outbound(sql, meta, bid, meta.tables.get(table)!, found.map((f) => JSON.parse(f.j) as Row));
   return new Map(found.map((f, n) => [f.u, rows[n]!]));
 }
 
@@ -57,21 +58,19 @@ export async function wholeTables(sql: Q, bid: number, tables: string[]): Promis
 }
 
 /** Replace local ids with uids in a batch of rows of one table. */
-async function outbound(sql: Q, m: TableMeta, rows: Row[]): Promise<Row[]> {
+async function outbound(sql: Q, meta: SyncMeta, bid: number, m: TableMeta, rows: Row[]): Promise<Row[]> {
   const want = new Map<string, Set<string>>(); // table → ids
-  const typed = TYPED_REFS[m.name];
   const need = (t: string, id: string) => { const s = want.get(t) ?? new Set(); s.add(id); want.set(t, s); };
   for (const r of rows) {
     for (const ref of m.refs) if (!ref.local && r[ref.col] != null) need(ref.table, String(r[ref.col]));
     for (const c of KEY_COLUMNS[m.name] ?? []) { const k = parseKeyId(r[c]); if (k) need(KEY_TABLES[k.kind]!, k.id); }
-    if (typed && r[typed.when] === typed.is && r[typed.col] != null) need(typed.table, String(r[typed.col]));
   }
   const uidOf = new Map<string, string>(); // "table:id" → uid
   for (const [t, ids] of want) {
     const got = await sql.unsafe<{ id: string; u: string }[]>(`select id::text as id, uid::text as u from ${qi(t)} where id = any($1::bigint[])`, [[...ids]]);
     for (const g of got) uidOf.set(`${t}:${g.id}`, g.u);
   }
-  return rows.map((r) => {
+  const sent = rows.map((r) => {
     const out: Row = {};
     for (const c of m.columns) if (c in r) out[c] = r[c];
     for (const ref of m.refs) {
@@ -82,9 +81,10 @@ async function outbound(sql: Q, m: TableMeta, rows: Row[]): Promise<Row[]> {
       const k = parseKeyId(out[c]);
       if (k) out[c] = `${k.kind}:@${uidOf.get(`${KEY_TABLES[k.kind]}:${k.id}`) ?? "missing"}${k.rest}`;
     }
-    if (typed && out[typed.when] === typed.is && out[typed.col] != null) out[typed.as] = uidOf.get(`${typed.table}:${out[typed.col]}`) ?? null;
     return out;
   });
+  await sendUids(sql, bid, meta, m.name, rows, sent); // the links no foreign key describes (links.ts)
+  return sent;
 }
 
 function parseKeyId(v: unknown): { kind: string; id: string; rest: string } | null {
@@ -144,7 +144,7 @@ export async function snapshot(sql: Q, bid: number, pos: SnapPos, limit = 1000, 
     const t = meta.order[i]!;
     const room = limit - changes.length;
     const got = await sql.unsafe<{ u: string; j: string }[]>(`select uid::text as u, ${rowJson}::text as j from ${qi(t)} t where uid > $1::uuid and ${scopeOf(t, bid)} order by uid limit ${room}`, [after]);
-    const rows = await outbound(sql, meta.tables.get(t)!, got.map((g) => JSON.parse(g.j) as Row));
+    const rows = await outbound(sql, meta, bid, meta.tables.get(t)!, got.map((g) => JSON.parse(g.j) as Row));
     got.forEach((g, n) => changes.push({ t, u: g.u, r: rows[n]! }));
     if (got.length < room) { i++; after = ZERO; } else after = got.at(-1)!.u;
   }
@@ -227,6 +227,10 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
       for (const g of al) idCache.set(`${t}:${g.u}`, g.id);
     }
 
+    // rows with links still open from an earlier batch: a newer copy of the row replaces them
+    const open = new Set((await tx<{ k: string }[]>`select distinct tbl || ':' || uid as k from sync_links where uid = any(${[...all.values()].map((c) => aliases.get(`${c.t}:${c.u}`) ?? c.u)}::uuid[])`).map((r) => r.k));
+    const forget = async (t: string, u: string) => { if (open.delete(`${t}:${u}`)) await tx`delete from sync_links where tbl = ${t} and uid = ${u}::uuid`; };
+
     const pairs: Array<[string, string]> = [];
     const docs = new Set<string>();
     const layers = new Set<string>();
@@ -245,7 +249,8 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
         // every link travels as a uid: a raw number would point at whatever row has that id here, in any business
         const bad = rawRef(m, c.r!);
         if (bad) { await conflict(c, `${bad} is not sent as a uid`); continue; }
-        const local = resolve(m, c.r!, (t, u) => idCache.get(`${t}:${u}`));
+        const links: Links = { late: [], keep: new Set(), ask: new Set() };
+        const local = resolve(m, c.r!, (t, u) => idCache.get(`${t}:${u}`), links);
         if (local === "wait") {
           // its parent is in this batch but not applied yet → next pass; otherwise it waits for a later batch
           if (refsOf(m, c.r!).some(([t, u]) => inBatch.has(`${t}:${u}`) && idCache.get(`${t}:${u}`) == null)) later.push(c);
@@ -263,14 +268,15 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
           if (here && (here.touched || from !== WEB_NODE)) { res.applied++; progress = true; continue; }
         }
         // `seen` is how far this batch's sender has read — it says nothing about a waiting row another node sent
-        if (opts.seen && c.from === from && REVIEWED[c.t] && res.businessId != null && await editedApart(tx, m, from, opts.seen, c, local, res.businessId)) {
+        if (opts.seen && c.from === from && REVIEWED[c.t] && res.businessId != null && await editedApart(tx, meta, m, from, opts.seen, c, local, res.businessId, links)) {
           res.reviews++;
           progress = true;
           continue;
         }
+        if (links.ask.size) await keepJson(tx, c.t, local, links.ask, res.businessId);
         const cols = m.columns.filter((col) => col in local && (from === WEB_NODE || !WEBSITE_COLUMNS[c.t]?.includes(col)));
         const keep = KEEP_COLUMNS[c.t] ?? [];
-        const set = cols.filter((col) => col !== "uid").map((col) => keep.includes(col) ? `${qi(col)} = coalesce(${qi(c.t)}.${qi(col)}, excluded.${qi(col)})` : `${qi(col)} = excluded.${qi(col)}`).join(", ");
+        const set = cols.filter((col) => col !== "uid" && !links.keep.has(col)).map((col) => keep.includes(col) ? `${qi(col)} = coalesce(${qi(c.t)}.${qi(col)}, excluded.${qi(col)})` : `${qi(col)} = excluded.${qi(col)}`).join(", ");
         const hasId = m.notNull.has("id");
         const stmt = `insert into ${qi(c.t)} (${cols.map(qi).join(", ")}) select ${cols.map(qi).join(", ")} from jsonb_populate_record(null::${qi(c.t)}, $1::text::jsonb)
           on conflict (uid) do ${APPEND_ONLY.has(c.t) || !set ? "nothing" : `update set ${set}`}
@@ -335,6 +341,8 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
             touch(c.t, out[0].id);
             if (c.t === "businesses" && res.businessId == null) res.businessId = Number(out[0].id);
           }
+          await forget(c.t, String(local.uid));
+          if (links.late.length && out[0] && res.businessId != null) await rememberLate(tx, res.businessId, c.t, String(local.uid), c.from, links.late);
           res.applied++;
           progress = true;
         } catch (e) {
@@ -371,9 +379,12 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
         const gone = await tx.savepoint((sp) => sp.unsafe<Row[]>(`delete from ${qi(c.t)} where uid = $1::uuid and ${scope(c.t)} returning *`, [c.u]));
         if (c.t === "payment_allocations" && gone[0]?.document_id != null) docs.add(String(gone[0].document_id));
         if (c.t === "stock_layer_allocations" && gone[0]?.layer_id != null) layers.add(String(gone[0].layer_id));
+        await forget(c.t, c.u);
         res.applied++;
       } catch (e) { giveUpIfTransient(e); await conflict(c, e instanceof Error ? e.message : String(e)); }
     }
+    // links that waited for a row that is here now (links.ts)
+    if (res.businessId != null) for (const id of await fillLate(tx, res.businessId, meta, originFor)) docs.add(id);
     await originFor(from);
     if (res.businessId != null) await rebuildDerived(tx, res.businessId, pairs, [...docs], [...layers]);
     return res;
@@ -385,7 +396,7 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
  * differs, the version here stays and both values of each differing field go to sync_reviews (as this node's own
  * fact, so it syncs everywhere and is decided once). An open review of the same record is brought up to date.
  */
-async function editedApart(tx: TransactionSql, m: TableMeta, from: string, seen: Cursor, c: Change, local: Row, bid: number): Promise<boolean> {
+async function editedApart(tx: TransactionSql, meta: SyncMeta, m: TableMeta, from: string, seen: Cursor, c: Change, local: Row, bid: number, links: Links): Promise<boolean> {
   const uid = String(local.uid);
   const [ch] = await tx`select 1 as x from sync_changes where tbl = ${c.t} and uid = ${uid}::uuid and origin is distinct from ${from}
     and (xid, seq) > (${seen.x}::xid8, ${seen.s}::bigint) limit 1`;
@@ -394,13 +405,14 @@ async function editedApart(tx: TransactionSql, m: TableMeta, from: string, seen:
   if (!cur) return false;
   const here = JSON.parse(cur.j) as Row;
   if (READY_MADE.has(c.t) && untouched(here)) return false; // nobody's edit: the received one is
-  const skip = new Set([...REVIEW_SKIP, ...REVIEWED[c.t]!]);
+  // a link whose target isn't here yet, or that came without its uid, is no difference
+  const skip = new Set([...REVIEW_SKIP, ...REVIEWED[c.t]!, ...links.keep, ...links.late.map((l) => l.col)]);
   let diff = m.columns.filter((col) => col in local && !skip.has(col) && !same(here[col], local[col]));
   // a bill belongs to the node that made it (docs/18 §B3c): its own change (a cancel, an edit) lands even though money
   // was recorded on it here meanwhile — only a customer merged here (contact_id) is put to a person
   if (c.t === "documents" && here.origin_node === from) diff = diff.filter((col) => col === "contact_id");
   if (!diff.length) return false;
-  const [wire] = await outbound(tx, m, [here]);
+  const [wire] = await outbound(tx, meta, bid, m, [here]);
   const fields = Object.fromEntries(diff.map((col) => [col, { here: wire![col] ?? null, there: c.r![col] ?? null }]));
   const title = String(here.name ?? here.display_name ?? here.doc_no ?? here.short_name ?? here.sku ?? here.code ?? c.t);
   await tx`select set_config('app.sync_origin', '', true)`;
@@ -424,7 +436,7 @@ export async function localValues(tx: Q, table: string, wire: Row, bid: number):
       union all select x.id::text from sync_aliases a join ${qi(t)} x on x.uid = a.local_uid where a.tbl = $2 and a.uid = $1::uuid limit 1`, [u, t]);
     ids.set(`${t}:${u}`, g?.id ?? null);
   }
-  const r = resolve(m, wire, (t, u) => ids.get(`${t}:${u}`));
+  const r = resolve(m, wire, (t, u) => ids.get(`${t}:${u}`), { late: [], keep: new Set(), ask: new Set() });
   return r === "wait" ? null : r;
 }
 
@@ -437,7 +449,7 @@ const READY_MADE = new Set(["repair_brands", "repair_models", "repair_charge_typ
 const untouched = (r: Row) => r.updated_at == null;
 
 /** What a row is called, for the Conflicts list. */
-const label = (r: Row) => String(r.name ?? r.short_name ?? r.code ?? r.sku ?? r.username ?? r.uid ?? "");
+const label = (r: Row) => String(r.name ?? r.subject ?? r.short_name ?? r.code ?? r.sku ?? r.username ?? r.uid ?? "");
 
 /**
  * The row here that a received row clashed with on unique index `index` (lib/sync/clash.ts `merge`): rows inside the
@@ -504,13 +516,6 @@ function rawRef(m: TableMeta, r: Row): string | null {
   return null;
 }
 
-/** What a received row's typed link (meta.ts TYPED_REFS) points at, if it says so. */
-function typedUid(m: TableMeta, r: Row): [string, string] | null {
-  const ref = TYPED_REFS[m.name];
-  const u = ref && r[ref.when] === ref.is ? r[ref.as] : null;
-  return typeof u === "string" && UUID.test(u) ? [ref!.table, u] : null;
-}
-
 /** The (table, uid) pairs a received row points at. */
 function refsOf(m: TableMeta, r: Row): Array<[string, string]> {
   const out: Array<[string, string]> = [];
@@ -519,13 +524,15 @@ function refsOf(m: TableMeta, r: Row): Array<[string, string]> {
     const k = typeof r[c] === "string" ? /^([a-z_]+):@([0-9a-f-]{36})/.exec(r[c] as string) : null;
     if (k && KEY_TABLES[k[1]!]) out.push([KEY_TABLES[k[1]!]!, k[2]!]);
   }
-  const typed = typedUid(m, r);
-  if (typed) out.push(typed);
+  out.push(...linkRefs(m.name, r));
   return out;
 }
 
-/** The received row with uids turned into this database's ids; "wait" if a required one isn't here yet. */
-function resolve(m: TableMeta, r: Row, idOf: (t: string, u: string) => string | null | undefined): Row | "wait" {
+/**
+ * The received row with uids turned into this database's ids; "wait" if a required one isn't here yet. `links` takes
+ * what the row can do without for now: optional links to fill in later, and those that came without a uid.
+ */
+function resolve(m: TableMeta, r: Row, idOf: (t: string, u: string) => string | null | undefined, links: Links): Row | "wait" {
   const out: Row = {};
   for (const c of m.columns) if (c in r) out[c] = r[c];
   for (const ref of m.refs) {
@@ -535,7 +542,10 @@ function resolve(m: TableMeta, r: Row, idOf: (t: string, u: string) => string | 
     const id = idOf(ref.table, u);
     if (id != null) out[ref.col] = id;
     else if (m.notNull.has(ref.col) || ref.table === "businesses") return "wait";
-    else out[ref.col] = null; // an optional link to a row this database doesn't have
+    else {
+      out[ref.col] = null; // an optional link to a row this database doesn't have (yet)
+      if (!APPEND_ONLY.has(m.name) && UUID.test(u)) links.late.push({ col: ref.col, path: "", table: ref.table, uid: u });
+    }
   }
   for (const c of KEY_COLUMNS[m.name] ?? []) {
     const k = typeof out[c] === "string" ? /^([a-z_]+):@([0-9a-f-]{36}|missing)(.*)$/.exec(out[c] as string) : null;
@@ -544,14 +554,5 @@ function resolve(m: TableMeta, r: Row, idOf: (t: string, u: string) => string | 
     if (id == null) return "wait";
     out[c] = `${k[1]}:${id}${k[3]}`;
   }
-  const typed = TYPED_REFS[m.name];
-  if (typed && out[typed.when] === typed.is) {
-    // no uid (an older sender): the raw id is another database's, so it is left out — a new row gets no link rather than
-    // a wrong one, and a row already here keeps its own
-    const to = typedUid(m, r);
-    const id = to ? idOf(...to) : null;
-    if (to && id == null) return "wait";
-    if (id == null) delete out[typed.col]; else out[typed.col] = id;
-  }
-  return out;
+  return receiveUids(m, r, out, idOf, links) ?? out;
 }

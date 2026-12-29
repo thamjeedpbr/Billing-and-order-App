@@ -4,6 +4,7 @@ import { getControlDb, getDb } from "@/lib/db/client";
 import { tenantById, withBusiness } from "@/lib/db/tenant";
 import { AppError } from "@/lib/errors";
 import { apply, assetsBought, collect, logPosition, snapshot, SNAP_START, START, wholeTables, type Change, type Cursor, type SnapPos } from "@/lib/sync/engine";
+import { applyLinks, linkPage, linksOk, type LinkRow } from "@/lib/sync/links";
 import { REPAIR_ISSUE_TABLES, REPAIR_LAYOUT_TABLES, REPAIR_PRICE_TABLES } from "@/lib/sync/node";
 import { deviceForSync, recordSyncReport } from "./licensing";
 import * as s from "@/lib/db/schema";
@@ -49,7 +50,7 @@ async function businessSql(businessId: number) {
   return withBusiness(businessId, async () => (await getDb()).$client, { moving: true }); // its PCs sync to the end of a move
 }
 
-export type PullRequest = { snap?: SnapPos; cursor?: Cursor; refresh?: "businesses" | "assets" | "depreciation" | "repair_prices" | "repair_issues" | "repair_layouts" | "shops" };
+export type PullRequest = { snap?: SnapPos; cursor?: Cursor; refresh?: "businesses" | "assets" | "depreciation" | "repair_prices" | "repair_issues" | "repair_layouts" | "shops" | "links" };
 export async function syncPull(token: string, req: PullRequest) {
   const { device } = await deviceForSync(token);
   const back = await returningFor(device, !!req.snap && !req.refresh);
@@ -77,6 +78,13 @@ export async function syncPull(token: string, req: PullRequest) {
   if (req.refresh === "repair_layouts") return { node: device.nodeCode!, business: bid, changes: await wholeTables(sql, bid, REPAIR_LAYOUT_TABLES), refresh: "repair_layouts" };
   // the shops, with whether Super admin turned each off: a PC on a version before 0113 dropped that
   if (req.refresh === "shops") return { node: device.nodeCode!, business: bid, changes: await wholeTables(sql, bid, ["locations"]), refresh: "shops" };
+  // what the website's rows point at, page by page: a PC on a version before links.ts has the website's own ids there
+  if (req.refresh === "links") {
+    const page = await linkPage(sql, bid, device.nodeCode!, req.snap ?? SNAP_START);
+    return { node: device.nodeCode!, business: bid, changes: [], links: page.links, snap: page.next, refresh: "links" };
+  }
+  // the PCs whose links are right here (read before the changes: theirs are among them)
+  const ok = await linksOk(sql, bid);
   if (req.snap) {
     // the log position is taken before the first page: whatever changes during the copy comes in the changes after it
     const start = req.snap.i === 0 && req.snap.after === SNAP_START.after ? await logPosition(sql) : undefined;
@@ -84,7 +92,7 @@ export async function syncPull(token: string, req: PullRequest) {
     // the PC reads from `start` once the copy is done: hold the log from there (lib/sync/prune.ts), however long it takes
     if (start) await sql`insert into sync_peers (node, x, s) values (${peerKey(bid, device.nodeCode!)}, ${start.x}, ${start.s})
       on conflict (node) do update set x = excluded.x, s = excluded.s, at = now()`;
-    return { node: device.nodeCode!, business: bid, changes: page.changes, snap: page.next, start };
+    return { node: device.nodeCode!, business: bid, changes: page.changes, snap: page.next, start, linksOk: ok };
   }
   const node = device.nodeCode!;
   // back after a time offline: the website was closed all along, so a PC that had read up to the closing missed nothing,
@@ -107,20 +115,26 @@ export async function syncPull(token: string, req: PullRequest) {
     on conflict (node) do update set x = excluded.x, s = excluded.s, at = now()`;
   // where to listen for "something changed" (near-instant sync); null when the site has no Realtime configured
   // `business`: the website's number of this business — the PC starts its customer links with it (lib/sync/link-business.ts)
-  return { node, business: bid, changes: page.changes, cursor: page.next, more: page.more, live: await syncLive(bid) };
+  return { node, business: bid, changes: page.changes, cursor: page.next, more: page.more, live: await syncLive(bid), linksOk: ok };
 }
 
-export async function syncPush(token: string, changes: Change[]) {
+/** `links`: what the PC's own rows point at, once after it updates (lib/sync/links.ts); `linksDone` = its last page. */
+export async function syncPush(token: string, changes: Change[], links?: LinkRow[], linksDone = false) {
   const { device, canWrite } = await deviceForSync(token);
   if (!canWrite) throw new AppError("The plan has ended — this PC can't upload until it is renewed");
   await returningFor(device);
   if (changes.length > PUSH_PAGE) throw new AppError(`Send at most ${PUSH_PAGE} changes at a time`);
   const sql = await businessSql(device.businessId);
+  if (links) {
+    const { changed } = await applyLinks(sql, device.nodeCode!, links, device.businessId, linksDone);
+    if (changed) await notifySync(device.businessId);
+    if (!changes.length) return { applied: 0, waiting: 0, conflicts: 0, links: true };
+  }
   const [peer] = await sql<{ x: string; s: string }[]>`select x, s from sync_peers where node = ${peerKey(device.businessId, device.nodeCode!)}`;
   const r = await apply(sql, device.nodeCode!, changes, device.businessId, { seen: peer });
   // the company's other PCs pull this at once (this PC hears it too; its pull then simply finds nothing new)
   if (r.applied) await notifySync(device.businessId);
-  return { applied: r.applied, waiting: r.waiting, conflicts: r.conflicts };
+  return { applied: r.applied, waiting: r.waiting, conflicts: r.conflicts, ...(links ? { links: true } : {}) };
 }
 
 /**

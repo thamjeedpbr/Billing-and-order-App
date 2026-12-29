@@ -44,6 +44,8 @@ export const CLASHES: Record<string, Clash> = {
   // docs/27: one listing per category / product — the same listing made on two nodes is one
   ecom_category_listings_uq: { table: "ecom_category_listings", merge: "t.category_id = r.category_id" },
   ecom_product_listings_uq: { table: "ecom_product_listings", merge: "t.product_id = r.product_id" },
+  // one question per job / bill: asked on two nodes while apart it is one
+  feedback_source_uq: { table: "feedback", merge: "t.source = r.source and t.source_id = r.source_id" },
   products_sku_uq: { table: "products", rename: "sku", label: "SKU" },
   variations_sku_uq: { table: "variations", rename: "sku", label: "SKU" },
   contacts_code_uq: { table: "contacts", rename: "code", label: "Code" },

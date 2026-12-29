@@ -47,6 +47,16 @@ create table if not exists sync_aliases (
   primary key (tbl, uid)
 );
 alter table sync_aliases enable row level security;
+-- a link of a received row whose target is not here yet: filled in when it arrives (src/lib/sync/links.ts). `path`: where
+-- the id is inside a json column, '' for a plain column
+create table if not exists sync_links (
+  business_id bigint not null, tbl text not null, uid uuid not null, col text not null, path text not null default '',
+  ref_tbl text not null, ref_uid uuid not null, from_node text not null, at timestamptz not null default now(),
+  primary key (tbl, uid, col, path)
+);
+create index if not exists sync_links_ref_idx on sync_links (business_id, ref_tbl, ref_uid);
+create index if not exists sync_links_uid_idx on sync_links (uid);
+alter table sync_links enable row level security;
 -- (website) how far each PC has read this database's log — a change after it is one that PC hasn't seen, so an edit it
 -- sends of the same row was made apart (lib/sync/review.ts)
 create table if not exists sync_peers (node text primary key, x text not null, s text not null, at timestamptz not null default now());
@@ -109,7 +119,7 @@ end $$;
 do $$
 declare
   t text;
-  local_only text[] := array['sync_meta', 'sync_changes', 'sync_inbox', 'sync_conflicts', 'sync_aliases', 'sync_peers', 'permissions', 'plans', 'subscriptions', 'subscription_payments',
+  local_only text[] := array['sync_meta', 'sync_changes', 'sync_inbox', 'sync_conflicts', 'sync_aliases', 'sync_links', 'sync_peers', 'permissions', 'plans', 'subscriptions', 'subscription_payments',
     'tenant_databases', 'login_directory', 'devices', 'activation_keys', 'licences', 'jobs', 'number_sequences',
     'print_jobs', 'print_agents', 'scale_jobs', 'auth_audit', 'stock_levels', 'countries', 'deduction_starter_rules', 'ai_connections', 'ai_tool_calls', 'ai_write_claims', 'oauth_clients', 'oauth_codes', 'store_api_keys', 'store_api_errors', 'ecom_customer_sessions', 'ecom_otp_requests', 'ecom_payment_accounts', 'ecom_online_payments', 'platform_settings',
     'log_databases', 'log_outbox', 'security_attempts', 'database_sizes', 'zatca_units', 'zatca_documents', 'zatca_attempts', 'zatca_versions', 'zatca_notices',
