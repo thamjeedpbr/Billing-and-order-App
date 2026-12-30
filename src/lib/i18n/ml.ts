@@ -563,5 +563,8 @@ export const ml: Record<string, string> = {
   "It may still come out. Look at the printer before you print again.": "രസീത് ഇനിയും വന്നേക്കാം. വീണ്ടും പ്രിന്റ് ചെയ്യുന്നതിന് മുമ്പ് പ്രിന്റർ നോക്കുക.",
   "No computer at the shop picked it up. Check that the Quikpair app is open on the shop PC.": "കടയിലെ ഒരു കമ്പ്യൂട്ടറും ഇത് എടുത്തില്ല. കടയിലെ PC-യിൽ Quikpair ആപ്പ് തുറന്നിട്ടുണ്ടോ എന്ന് നോക്കുക.",
   "The shop PC prints it, so the Quikpair app must be open there.": "കടയിലെ PC ആണ് പ്രിന്റ് ചെയ്യുന്നത്, അതിനാൽ അവിടെ Quikpair ആപ്പ് തുറന്നിരിക്കണം.",
+  "No device picked it up. Open the Quikpair app on the tablet or PC this Bluetooth printer is paired with.": "ഒരു ഉപകരണവും ഇത് എടുത്തില്ല. ഈ Bluetooth പ്രിന്റർ പെയർ ചെയ്ത ടാബ്‌ലെറ്റിലോ PC-യിലോ Quikpair ആപ്പ് തുറക്കുക.",
+  "The tablet or PC this Bluetooth printer is paired with prints it, so keep the Quikpair app open there.": "ഈ Bluetooth പ്രിന്റർ പെയർ ചെയ്ത ടാബ്‌ലെറ്റോ PC-യോ ആണ് പ്രിന്റ് ചെയ്യുന്നത്, അതിനാൽ അവിടെ Quikpair ആപ്പ് തുറന്നുവയ്ക്കുക.",
+  "No receipt printer is set up. Add a network or Bluetooth printer in Settings › Printers.": "രസീത് പ്രിന്റർ സെറ്റ് ചെയ്തിട്ടില്ല. Settings › Printers-ൽ ഒരു നെറ്റ്‌വർക്ക് അല്ലെങ്കിൽ Bluetooth പ്രിന്റർ ചേർക്കുക.",
   "The printer chosen here is no longer set up. Choose another.": "ഇവിടെ തിരഞ്ഞെടുത്ത പ്രിന്റർ ഇപ്പോൾ ഇല്ല. മറ്റൊന്ന് തിരഞ്ഞെടുക്കുക.",
 };

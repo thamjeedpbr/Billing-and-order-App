@@ -6,9 +6,10 @@ import { sql } from "drizzle-orm";
 import * as schema from "../src/lib/db/schema";
 import type { Tx } from "../src/lib/services/stock";
 import type { Session } from "../src/lib/auth/session";
-import { chosenPrinter, followJob, NOT_ANSWERING, NOT_COLLECTED, printerCookie, receiptRoute, type JobState } from "../src/lib/print/counter";
+import { chosenPrinter, followJob, NOT_ANSWERING, NOT_COLLECTED, NOT_COLLECTED_BT, printerCookie, receiptRoute, type JobState } from "../src/lib/print/counter";
 import { BAND_ROWS, cutBands, pictureDots, picturePayload, toDots } from "../src/lib/print/picture";
 import { pictureSchema } from "../src/lib/print/picture-schema";
+import { jobBytes } from "../src/lib/print/bytes";
 import { toPrinterBytes } from "../src/lib/print/escpos";
 import { cleanChoice, missingPrinter, printError, printerState, testPageHtml } from "../desktop/src/printers-core";
 import { printPage } from "../src/lib/desktop";
@@ -60,6 +61,9 @@ describe("following a receipt", () => {
   });
   it("nobody collects it: taken back after a while", async () => {
     expect(await followJob(queue([st("queued")]).io)).toEqual({ ok: false, reason: NOT_COLLECTED, maybe: false });
+  });
+  it("a Bluetooth printer nobody collects names the device it is paired with", async () => {
+    expect(await followJob(queue([st("queued")]).io, NOT_COLLECTED_BT)).toEqual({ ok: false, reason: NOT_COLLECTED_BT, maybe: false });
   });
   it("picked up again while we took it back: keep following, and it printed", async () => {
     const q = queue([st("failed", "off"), st("sent", "off"), st("printed")], st("sent", "off"));
@@ -135,7 +139,7 @@ const url = process.env.DATABASE_DIRECT_URL ?? process.env.DATABASE_URL;
 const run = url ? describe : describe.skip;
 const ROLLBACK = new Error("rollback");
 run("the server's side", () => {
-  it("offers only this shop's network receipt printers, queues the picture, takes it back, and forgets it once printed", async () => {
+  it("offers only this shop's network and Bluetooth receipt printers, queues the picture, takes it back, and forgets it once printed", async () => {
     const client = postgres(url!, { prepare: false, max: 1, onnotice: () => {} });
     const db = drizzle(client, { schema, casing: "snake_case" });
     const c = await import("../src/lib/services/counter-print");
@@ -152,13 +156,14 @@ run("the server's side", () => {
           insert into printers (business_id, location_id, name, connection, ip_address, profile, is_active)
           values (${bid}, ${o.loc === undefined ? L1 : o.loc}, ${name}, ${o.connection ?? "network"}, ${o.ip === undefined ? "127.0.0.1" : o.ip}, ${o.profile ?? "escpos"}, ${o.active ?? true}) returning id`);
         const good = await add("Counter 1", {}), shared = await add("Any shop", { loc: null }), other = await add("Shop 2", { loc: L2 });
-        const star = await add("Star", { profile: "star" });
-        await add("No address", { ip: null }); await add("Label", { profile: "tspl" }); await add("Bluetooth", { connection: "bluetooth", ip: null }); await add("Old", { active: false });
+        const star = await add("Star", { profile: "star" }), bt = await add("Bluetooth", { connection: "bluetooth", ip: null });
+        const btStar = await add("Bluetooth Star", { connection: "bluetooth", ip: null, profile: "star" });
+        await add("No address", { ip: null }); await add("Label", { profile: "tspl" }); await add("Old", { active: false });
         const session = { business: { id: bid }, user: { id: uid }, locationIds: [L1], permissions: new Set(["sale.print", "sale.view_all"]), denied: new Set() } as unknown as Session;
-        const mine = [good, shared, other, star];
+        const mine = [good, shared, other, star, bt, btStar];
         const ids = async (s: Session, loc: number | null) => (await c.counterPrinters(tx, s, loc)).map((x) => x.id).filter((x) => mine.includes(x)).sort();
-        expect(await ids(session, L1)).toEqual([good, shared].sort());
-        expect(await ids(session, null)).toEqual([good, shared].sort()); // not the shop the user doesn't work in
+        expect(await ids(session, L1)).toEqual([good, shared, bt].sort());
+        expect(await ids(session, null)).toEqual([good, shared, bt].sort()); // not the shop the user doesn't work in
         expect(await ids({ ...session, business: { id: bid + 9999 } } as unknown as Session, null)).toEqual([]);
 
         const sale = await one(sql`insert into documents (public_id, business_id, location_id, type, status, doc_no, doc_date, grand_total, created_by) values (gen_random_uuid(), ${bid}, ${L1}, 'sale', 'final', ${"CP-" + Date.now()}, now(), 10, ${uid}) returning id`);
@@ -187,6 +192,16 @@ run("the server's side", () => {
         await expect(c.cancelCounterJob(tx, bid + 9999, test)).rejects.toThrow("not found"); // another company
         expect(await c.cancelCounterJob(tx, bid, test)).toEqual({ status: "cancelled", error: "Printer did not answer" });
         expect(await p.claimNetworkJobs(tx, { agentId: 0, businessId: bid, locationId: null, printerIds: [good] })).toEqual([]);
+
+        // a Bluetooth printer: never the shop PC's; the device holding it gets the whole picture, and it is forgotten once printed
+        expect((await c.counterPrinters(tx, session, L1)).filter((x) => x.bluetooth).map((x) => x.id)).toContain(bt);
+        const b = await queueSaleReceiptTx(tx, session, { id: sale, printerId: bt, picture });
+        expect((await p.claimNetworkJobs(tx, { agentId: 0, businessId: bid, locationId: null })).map((j) => j.id)).not.toContain(b.jobId);
+        const held = await p.claimBluetoothJobs(tx, { businessId: bid }, [bt]);
+        expect(held.map((j) => [j.id, j.kind])).toEqual([[b.jobId, "bill"]]);
+        expect(jobBytes(held[0]!).length).toBeGreaterThan(72 * 600);
+        expect(await p.ackJob(tx, { businessId: bid }, b.jobId, true)).toBe(true);
+        expect(await row(b.jobId)).toMatchObject({ status: "printed", payload: "" });
         throw ROLLBACK;
       });
     } catch (e) { if (e !== ROLLBACK) throw e; } finally { await client.end(); }

@@ -31,13 +31,14 @@ Get-CimInstance Win32_PnPEntity -Filter "PNPClass='Ports'" | Where-Object { $_.P
 ConvertTo-Json -Compress -InputObject @($out)
 `;
 
-// One ticket to one COM port: the bytes come on stdin (base64), never on the command line.
+// One ticket to one COM port: the bytes come on stdin (base64), never on the command line. In pieces, so the 10 s limit
+// is for each piece: a receipt drawn as a picture is 50-150 KB, which a slow printer takes longer than that to accept.
 const writeWindows = (port: string, waitMs: number) => String.raw`
 $ErrorActionPreference = 'Stop'
 $b = [Convert]::FromBase64String([Console]::In.ReadToEnd())
 $p = New-Object System.IO.Ports.SerialPort '${port}', 9600
 $p.WriteTimeout = 10000
-try { $p.Open(); $p.Write($b, 0, $b.Length); Start-Sleep -Milliseconds ${waitMs} } finally { if ($p.IsOpen) { $p.Close() } }
+try { $p.Open(); for ($i = 0; $i -lt $b.Length; $i += 1024) { $p.Write($b, $i, [Math]::Min(1024, $b.Length - $i)) }; Start-Sleep -Milliseconds ${waitMs} } finally { if ($p.IsOpen) { $p.Close() } }
 `;
 
 export async function listBluetooth(): Promise<Listed> {
@@ -79,13 +80,14 @@ async function writeNow(port: string, base64: string): Promise<{ ok: boolean; er
   if (!bytes.length) return { ok: false, error: "Nothing to print" };
   // closing at once can cut the end of the ticket off on some printers: let it take the last bytes
   const waitMs = Math.min(1500, 150 + Math.round(bytes.length / 8));
+  const limitMs = 30_000 + Math.round(bytes.length / 4); // at least 4 KB a second once connected
   const cant = `Can't reach the printer on ${port} — is it on, with paper, and paired with this computer?`;
   if (process.platform === "win32") {
     if (!/^COM\d{1,3}$/.test(port)) return { ok: false, error: "That isn't a Bluetooth printer port — choose it again" };
     return new Promise((resolve) => {
       const ps = spawn("powershell.exe", [...PS, writeWindows(port, waitMs)], { windowsHide: true, stdio: ["pipe", "ignore", "pipe"] });
       let err = "";
-      const timer = setTimeout(() => { ps.kill(); resolve({ ok: false, error: cant }); }, 30_000);
+      const timer = setTimeout(() => { ps.kill(); resolve({ ok: false, error: cant }); }, limitMs);
       ps.stderr.on("data", (d: Buffer) => { err += d.toString(); });
       ps.on("error", () => { clearTimeout(timer); resolve({ ok: false, error: "Could not start the printing helper (PowerShell)" }); });
       ps.on("exit", (code) => {
@@ -102,7 +104,15 @@ async function writeNow(port: string, base64: string): Promise<{ ok: boolean; er
     let fh: fs.promises.FileHandle | null = null;
     try {
       fh = await timeout(fs.promises.open(port, fs.constants.O_WRONLY | fs.constants.O_NOCTTY | fs.constants.O_NONBLOCK), 15_000);
-      await timeout(fh.write(bytes), 20_000);
+      // the port doesn't block: it takes what fits, and says EAGAIN while the printer catches up
+      const until = Date.now() + limitMs;
+      for (let at = 0; at < bytes.length;) {
+        if (Date.now() > until) throw new Error("timeout");
+        const n = await timeout(fh.write(bytes, at, Math.min(1024, bytes.length - at)), 10_000)
+          .then((r) => r.bytesWritten, (e: NodeJS.ErrnoException) => { if (e.code === "EAGAIN") return 0; throw e; });
+        at += n;
+        if (!n) await new Promise((r) => setTimeout(r, 20));
+      }
       await new Promise((r) => setTimeout(r, waitMs));
       return { ok: true };
     } catch { return { ok: false, error: cant }; } finally { await fh?.close().catch(() => {}); }
