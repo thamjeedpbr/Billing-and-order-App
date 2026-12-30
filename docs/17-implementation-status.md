@@ -708,3 +708,7 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 
 ## Website backups to Google Drive — 2026-12-30 — docs/31 §A4
 - A company's second backup copy can go to a Google Drive (Super admin or Settings › Backups). Needs the "Web application" Google client filled in under Super admin › Google Drive backups. Tested against a fake Google only; not yet run with a real account.
+
+## Platform backup: the main database itself — 2026-12-30 — docs/31 §A5
+- Super admin › Storage & backups › Platform backup: daily encrypted dump of the whole main database, with sign-ins, to any number of Google Drives, S3-type stores and the default store; each copy read back and checked. `pnpm db:restore:platform` restores into an empty database. No migration.
+- Tested on local databases with fake S3 (backup + restore). Not yet tried on live, with a real Google account, or restored into a real Supabase project.

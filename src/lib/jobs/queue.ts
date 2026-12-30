@@ -39,6 +39,8 @@ export const JOB_REGISTRY: Record<string, { class: JobClass; handler: (job: type
   storage_copy: { class: "light", handler: async (job) => (await import("@/lib/files/manage")).storageCopyJob(job) },
   // docs/12 §6c — every business's data to its store each night (and "Back up now"); old copies deleted
   backup_daily: { class: "light", handler: async (job) => (await import("@/lib/services/backups")).backupDailyJob(job) },
+  // docs/31 §A5 — the main database itself, to every place set in Super admin › Storage
+  backup_platform: { class: "light", handler: async (job) => (await import("@/lib/services/platform-backup")).platformBackupJob(job) },
   backup_now: { class: "light", handler: async (job) => (await import("@/lib/services/backups")).backupNowJob(job) },
   backup_check: { class: "light", handler: async (job) => (await import("@/lib/services/backups")).backupCheckJob(job) },
   subscription_reminders: { class: "light", handler: async () => ({ done: true, result: await (await import("@/lib/services/mail-notices")).subscriptionReminders() }) },

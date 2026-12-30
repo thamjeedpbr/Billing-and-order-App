@@ -12,7 +12,7 @@ import { gdriveRedirectUri, gdriveWebClient } from "./gdrive-web";
  * (/api/backups/google/start and /callback). The state Google hands back is sealed: business, user, who asked, the
  * PKCE verifier and an expiry, so it can't be read or altered on the way.
  */
-export type ConnectState = { bid: number; uid: number; by: "admin" | "own"; verifier: string; exp: number };
+export type ConnectState = { bid: number; uid: number; by: "admin" | "own" | "platform"; verifier: string; exp: number };
 
 /** A company connects its own second copy only where Super admin hasn't put one of another kind. */
 export async function secondCopyRow(bid: number) {
@@ -20,12 +20,12 @@ export async function secondCopyRow(bid: number) {
   return row;
 }
 
-export async function gdriveSignInUrl(v: { bid: number; uid: number; by: "admin" | "own" }, origin: string): Promise<string> {
+export async function gdriveSignInUrl(v: { bid: number; uid: number; by: "admin" | "own" | "platform" }, origin: string): Promise<string> {
   const client = await gdriveWebClient();
   if (!client) throw new AppError("Google Drive isn't set up yet (Super admin › Google Drive backups)");
   const { verifier, challenge } = await pkce();
   const state = await seal(JSON.stringify({ ...v, verifier, exp: Date.now() + 15 * 60_000 } satisfies ConnectState));
-  const hint = (await secondCopyRow(v.bid))?.accessKeyId;
+  const hint = v.by === "platform" ? null : (await secondCopyRow(v.bid))?.accessKeyId;
   return authUrl({ clientId: client.id, redirectUri: gdriveRedirectUri(origin), challenge, state, hint: hint?.includes("@") ? hint : null });
 }
 
@@ -42,19 +42,22 @@ export async function connectGdrive(st: ConnectState, code: string, origin: stri
   if (!client) throw new AppError("Google Drive isn't set up yet");
   const db = await getControlDb();
   const [biz] = await db.select({ name: s.businesses.name }).from(s.businesses).where(eq(s.businesses.id, st.bid));
-  if (!biz) throw new AppError("No such business");
+  if (!biz && st.by !== "platform") throw new AppError("No such business");
   const t = await exchangeCode(client, { code, verifier: st.verifier, redirectUri: gdriveRedirectUri(origin) });
   const drive = new Drive(client, t.refreshToken, t.accessToken);
   const { email } = await drive.about();
-  const folder = await drive.ensureFolder(`${biz.name} #${st.bid}`, { exact: true });
+  const folder = await drive.ensureFolder(biz ? `${biz.name} #${st.bid}` : "Platform", { exact: true });
   const test = await drive.upload(folder.id, ".quikpair-check.txt", new TextEncoder().encode("Quikpair backup check"));
   await drive.remove(test);
-  const was = await secondCopyRow(st.bid);
+  // the platform's backup can go to several Drives: signing the same one in again renews it
+  const same = st.by === "platform" ? (await db.select().from(s.backupTargets).where(and(eq(s.backupTargets.businessId, 0), eq(s.backupTargets.bucket, folder.id))))[0] : undefined;
+  const slot = st.by === "platform" ? same?.slot ?? `p-${crypto.randomUUID().slice(0, 8)}` : "secondary";
+  const was = st.by === "platform" ? same : await secondCopyRow(st.bid);
   const values = {
     mode: "gdrive", preset: "gdrive", endpoint: null, region: null, bucket: folder.id, prefix: folder.name, accessKeyId: email || "Google account",
     secretSealed: await seal(t.refreshToken), pathStyle: false, passphraseSealed: was?.passphraseSealed ?? null, lastError: null, updatedBy: st.uid, updatedAt: new Date(),
   };
-  await db.insert(s.backupTargets).values({ businessId: st.bid, slot: "secondary", ...values }).onConflictDoUpdate({ target: [s.backupTargets.businessId, s.backupTargets.slot], set: values });
+  await db.insert(s.backupTargets).values({ businessId: st.bid, slot, ...values }).onConflictDoUpdate({ target: [s.backupTargets.businessId, s.backupTargets.slot], set: values });
   await logPlatform(db, { businessId: st.bid, userId: st.uid, entity: "backup_targets", entityId: st.bid, action: "gdrive_connected", changes: { account: email, folder: folder.name, by: st.by } });
   return email;
 }

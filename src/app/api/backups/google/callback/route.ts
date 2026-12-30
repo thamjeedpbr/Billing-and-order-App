@@ -12,9 +12,9 @@ export async function GET(req: NextRequest) {
   const q = req.nextUrl.searchParams;
   const st = await readConnectState(q.get("state") ?? "");
   if (!st || st.uid !== session.user.id) return new NextResponse("This sign-in has expired — start again", { status: 400 });
-  if (st.by === "admin" ? !session.user.isSuperAdmin : st.bid !== session.business?.id || !can(session, "settings.backup") || (await storageLocked(st.bid))) return new NextResponse("Forbidden", { status: 403 });
+  if (st.by !== "own" ? !session.user.isSuperAdmin : st.bid !== session.business?.id || !can(session, "settings.backup") || (await storageLocked(st.bid))) return new NextResponse("Forbidden", { status: 403 });
   const origin = (process.env.APP_URL ?? "").replace(/\/+$/, "") || req.nextUrl.origin;
-  const back = (msg: string) => NextResponse.redirect(new URL(st.by === "admin" ? `/admin/businesses/${st.bid}?tab=storage&gdrive=${encodeURIComponent(msg)}` : `/settings/backups?gdrive=${encodeURIComponent(msg)}`, origin));
+  const back = (msg: string) => NextResponse.redirect(new URL(st.by === "platform" ? `/admin/storage?gdrive=${encodeURIComponent(msg)}` : st.by === "admin" ? `/admin/businesses/${st.bid}?tab=storage&gdrive=${encodeURIComponent(msg)}` : `/settings/backups?gdrive=${encodeURIComponent(msg)}`, origin));
   const code = q.get("code");
   if (!code) return back(q.get("error") === "access_denied" ? "Google access was not allowed" : "Google did not connect");
   try {
