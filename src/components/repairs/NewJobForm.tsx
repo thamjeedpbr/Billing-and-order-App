@@ -1,4 +1,5 @@
 "use client";
+import { useCameraPhoto } from "@/components/shared/CameraPhoto";
 import { MultiPayField, splitProblem, type SplitLine } from "@/components/payments/MultiPay";
 import { asPayments } from "@/lib/payments/multi-pay";
 import Link from "next/link";
@@ -179,6 +180,7 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
   const printWhat = [prints.card && "job card", prints.sticker && "sticker"].filter(Boolean).join(" and ");
   const pad = useRef<PadHandle>(null);
 
+  const { intercept, camera } = useCameraPhoto();
   const set = (key: number, patch: Partial<Device>) => setDevices((ds) => ds.map((d) => (d.key === key ? { ...d, ...patch } : d)));
   const method = money.find((m) => String(m.id) === adv.methodId);
   const methodAccounts = method ? getAccountsForMethod(method, accounts) : [];
@@ -252,6 +254,7 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
   const totalEstimate = devices.reduce((a, d) => a + est(d), 0);
   return (
     <form onSubmit={submit} data-hotkey-form className="contents">
+      {camera}
       <EditorLayout backHref="/repairs" title="New repair job" subtitle={`${devices.length} item${devices.length > 1 ? "s" : ""}`} hints={[["F2", "Add item"], ["F4", "Customer"], ["Ctrl+S", "Create"]]}
         side={<>
           <div className="max-sm:hidden"><SideSection title="Customer" hint="F4">{picker}</SideSection></div>
@@ -407,7 +410,7 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
                     <label key={l} className="flex cursor-pointer items-center justify-center gap-2.5 rounded-[10px] border-[1.5px] border-dashed border-line p-3 focus-within:border-accent hover:border-accent hover:bg-sel">
                       {icon === "camera" ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} className="h-6 w-6 shrink-0 text-ink-soft" aria-hidden><path strokeLinecap="round" strokeLinejoin="round" d="M4 8h3l1.5-2.5h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z" /><circle cx="12" cy="13" r="3.2" /></svg> : <Icon name={icon} className="h-6 w-6 shrink-0 text-ink-soft" />}
                       <span className="leading-tight"><span className="block text-[14px] font-medium">{l}</span><span className="block text-[12.5px] text-ink-soft">{h}</span></span>
-                      <input type="file" accept="image/*" {...(cam ? { capture: "environment" as const } : { multiple: true })} className="sr-only" onChange={(e) => { const fs = Array.from(e.target.files ?? []); e.target.value = ""; set(d.key, { photos: [...d.photos, ...fs].slice(0, 10) }); }} />
+                      <input type="file" accept="image/*" {...(cam ? { capture: "environment" as const } : { multiple: true })} className="sr-only" onClick={cam ? (e) => intercept(e, (f) => set(d.key, { photos: [...d.photos, f].slice(0, 10) })) : undefined} onChange={(e) => { const fs = Array.from(e.target.files ?? []); e.target.value = ""; set(d.key, { photos: [...d.photos, ...fs].slice(0, 10) }); }} />
                     </label>
                   ))}
                 </div>

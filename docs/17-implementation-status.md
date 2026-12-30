@@ -712,3 +712,7 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 ## Platform backup: the main database itself — 2026-12-30 — docs/31 §A5
 - Super admin › Storage & backups › Platform backup: daily encrypted dump of the whole main database, with sign-ins, to any number of Google Drives, S3-type stores and the default store; each copy read back and checked. `pnpm db:restore:platform` restores into an empty database. No migration.
 - Tested on local databases with fake S3 (backup + restore). Not yet tried on live, with a real Google account, or restored into a real Supabase project.
+
+## Camera on a computer, YouTube Connect button — 2026-12-30
+- "Camera" / "Take photo" opens the webcam in the app on a computer (`components/shared/CameraPhoto.tsx`), where the browser ignored `capture` and showed the file window. Used on new repair jobs, record photos, used-device photos and supplier bills. Phones and tablets keep their own camera app.
+- Super admin › Integrations › YouTube: a **Connect YouTube channel** button and whether the platform channel is connected.
