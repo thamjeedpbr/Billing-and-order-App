@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { googleAuthUrl } from "../src/lib/services/youtube";
+import { googleAuthUrl, revokeToken } from "../src/lib/services/youtube";
 
 vi.mock("@/lib/auth/session", async (orig) => ({ ...(await orig<object>()), getSession: async () => null }));
 
@@ -21,5 +21,19 @@ describe("Google connect routes behind nginx", () => {
   it("asks for the permission that deleting a video needs", () => {
     const scope = new URL(googleAuthUrl({ clientId: "x" }, "https://erp.example.com/cb", "s")).searchParams.get("scope")!.split(" ");
     expect(scope).toEqual(["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube"]);
+  });
+  it("gives the access back to Google on disconnect, and says when Google did not confirm", async () => {
+    const f = vi.spyOn(globalThis, "fetch");
+    f.mockResolvedValueOnce(new Response("{}", { status: 200 }));
+    expect(await revokeToken("tok")).toBe(true);
+    expect(String(f.mock.calls[0]![0])).toBe("https://oauth2.googleapis.com/revoke");
+    expect(String(f.mock.calls[0]![1]!.body)).toBe("token=tok");
+    f.mockResolvedValueOnce(new Response(JSON.stringify({ error: "invalid_token" }), { status: 400 }));
+    expect(await revokeToken("gone")).toBe(true);
+    f.mockResolvedValueOnce(new Response("{}", { status: 503 }));
+    expect(await revokeToken("tok")).toBe(false);
+    f.mockRejectedValueOnce(new Error("offline"));
+    expect(await revokeToken("tok")).toBe(false);
+    f.mockRestore();
   });
 });

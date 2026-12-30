@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import { z } from "zod";
 import { getDb } from "@/lib/db/client";
 import { action, AppError } from "@/lib/actions";
-import { deleteVideo, finishUpload, saveVideoSettingsTx, setShowCustomer, renameVideo, startSchema, startUpload, saveVideo, listVideos } from "@/lib/services/video";
+import { deleteVideo, endGoogleAccess, finishUpload, saveVideoSettingsTx, setShowCustomer, renameVideo, startSchema, startUpload, saveVideo, listVideos } from "@/lib/services/video";
 import { VIDEO_ENTITIES } from "@/lib/db/schema/video";
 import { VIDEO_CHANNELS, videoSettings } from "@/lib/services/video-config";
 import { logEvent } from "@/lib/db/log";
@@ -72,8 +72,9 @@ export const disconnectChannel = action({
       await saveVideo(tx, session.business!.id, { ...v, channel: v.channel === "own" ? "platform" : v.channel, own: { ...v.own, refreshToken: null, channelId: "", channelTitle: "" } });
       await logEvent(tx, { businessId: session.business!.id, userId: session.user.id, entity: "business", entityId: session.business!.id, action: "video_channel_disconnected" });
     });
+    const google = await endGoogleAccess(v.own);
     revalidatePath("/settings/video-evidence");
-    return { ok: true };
+    return { google };
   },
 });
 

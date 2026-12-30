@@ -8,7 +8,7 @@ import { Wordmark } from "@/components/brand/Logo";
 export const metadata = { title: "Privacy policy · Quikpair ERP", description: "How Quikpair ERP collects, uses and protects data" };
 
 const CONTACT = "adaminnovationsin@gmail.com";
-const UPDATED = "17 December 2026";
+const UPDATED = "30 December 2026";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -84,6 +84,32 @@ export default function PrivacyPage() {
           <p>A business that uses the website can also choose to copy its backups to a Google Drive, with the same permission.
             Our server then saves, lists, reads back and deletes those backup files, and keeps the sign-in encrypted. It can be
             disconnected in Settings › Backups or in the Google account.</p>
+          <p>Our use of information received from Google APIs follows the{" "}
+            <a className="font-semibold text-brand underline" href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>,
+            including the Limited Use requirements.</p>
+        </Section>
+
+        <Section title="Videos and YouTube">
+          <p>A business can record short videos of an item it takes in or hands back (for example a phone left for repair) and
+            attach them to that record. Depending on its settings they are kept in our file storage or on YouTube. For YouTube,
+            Quikpair ERP uses <b>YouTube API Services</b>, and the{" "}
+            <a className="font-semibold text-brand underline" href="https://www.youtube.com/t/terms">YouTube Terms of Service</a> and the{" "}
+            <a className="font-semibold text-brand underline" href="https://policies.google.com/privacy">Google Privacy Policy</a> apply.</p>
+          <p><b>What we access.</b> When a business connects its own YouTube channel, we receive the channel&apos;s ID and name and a
+            sign-in token. We read the status and length of a video we uploaded, to check that it arrived. We don&apos;t read the
+            channel&apos;s other videos, comments, subscribers or watch history.</p>
+          <p><b>What we do with it.</b> We upload only the videos staff record or choose in the app, as <b>unlisted</b>, and delete a
+            video from YouTube when staff delete it in the app. The title holds the business name, the record number and the
+            item. If a business doesn&apos;t connect its own channel, its videos go to Quikpair&apos;s channel, also unlisted. Anyone who
+            has the link to an unlisted video can watch it. The business chooses which videos its customer sees on the tracking page.</p>
+          <p><b>What we keep and share.</b> We keep the channel&apos;s ID and name, the token (encrypted), and the ID and length of each
+            video. We don&apos;t sell this data, use it for advertising, or give it to anyone except the providers that run the
+            service for us.</p>
+          <p><b>Ending the access.</b> Disconnect the channel in Settings › Video evidence: we delete the token, channel ID and name
+            at once and ask Google to end the access. You can also remove it in your{" "}
+            <a className="font-semibold text-brand underline" href="https://myaccount.google.com/permissions">Google account&apos;s permissions</a>. Videos already on your
+            channel stay there until you delete them. To have other YouTube data we hold deleted, email {mail}; we do it
+            within 7 days.</p>
           <p>Our use of information received from Google APIs follows the{" "}
             <a className="font-semibold text-brand underline" href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>,
             including the Limited Use requirements.</p>

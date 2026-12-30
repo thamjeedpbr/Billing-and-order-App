@@ -10,7 +10,7 @@ import { platformSettings } from "@/lib/platform-settings";
 import { uploadFile, signedUrl, deleteFile } from "@/lib/files/storage";
 import { logEvent } from "@/lib/db/log";
 import type { Tx } from "./stock";
-import { accessToken, deleteYoutube, startResumable, videoOnChannel, type GoogleClient } from "./youtube";
+import { accessToken, deleteYoutube, revokeToken, startResumable, videoOnChannel, type GoogleClient } from "./youtube";
 import { STAGES, stageLabel, videoSettings, type VideoSettings } from "./video-config";
 import { inMyLocations, myLocationsSql } from "@/lib/auth/locations";
 
@@ -250,6 +250,17 @@ export async function saveVideoSettingsTx(tx: Tx, session: Session, input: { cha
   await saveVideo(tx, biz.id, value);
   await logEvent(tx, { businessId: biz.id, userId: session.user.id, entity: "business", entityId: biz.id, action: "video_settings", changes: { channel: value.channel } });
   return value;
+}
+
+/**
+ * After a shop's channel is forgotten here, end the access at Google too. Withdrawing it ends every sign-in of that
+ * Google account for the client, so it is left alone when the same channel is also the platform's (all shops' videos).
+ */
+export async function endGoogleAccess(own: VideoSettings["own"]): Promise<"ended" | "kept" | "failed"> {
+  if (!own.refreshToken) return "ended";
+  if (!own.clientId && own.channelId && own.channelId === (await platformSettings(["youtube.channel_id"]))["youtube.channel_id"]) return "kept";
+  const token = await open(own.refreshToken).catch(() => null);
+  return token && await revokeToken(token) ? "ended" : "failed";
 }
 
 export async function saveVideo(tx: Tx, bid: number, value: VideoSettings) {
