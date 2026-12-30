@@ -9,7 +9,7 @@ export const MAX_BATCH = 20;
 /** Text a tool may return; above it the result is cut and the model is told to narrow the query. */
 export const MAX_RESULT_CHARS = 60_000;
 
-export const ERR = { parse: -32700, invalidRequest: -32600, methodNotFound: -32601, invalidParams: -32602, internal: -32603 } as const;
+export const ERR = { parse: -32700, invalidRequest: -32600, resourceNotFound: -32002, methodNotFound: -32601, invalidParams: -32602, internal: -32603 } as const;
 
 export type JsonSchema = Record<string, unknown>;
 export type ToolDef = {
@@ -18,13 +18,21 @@ export type ToolDef = {
   description: string;
   inputSchema: JsonSchema;
   annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; idempotentHint?: boolean; openWorldHint?: boolean; title?: string };
+  /** MCP Apps: `ui.resourceUri` = the form that shows this tool's result. */
+  _meta?: Record<string, unknown>;
 };
+/** An HTML view an app may show inside the chat (MCP Apps, `io.modelcontextprotocol/ui`). */
+export type UiResource = { uri: string; name: string; description: string; html: string };
+export const UI_EXTENSION = "io.modelcontextprotocol/ui";
+export const UI_MIME = "text/html;profile=mcp-app";
 export type ToolResult = { content: Array<{ type: "text"; text: string }>; structuredContent?: Record<string, unknown>; isError?: boolean };
 
 export type McpServer = {
   info: { name: string; title: string; version: string; websiteUrl?: string };
   instructions: () => string;
   listTools: () => ToolDef[];
+  listResources?: () => UiResource[];
+  readResource?: (uri: string) => UiResource | null;
   /** Unknown tool → null (a protocol error); anything else is a result, `isError` for failures the model should read. */
   callTool: (name: string, args: Record<string, unknown>) => Promise<ToolResult | null>;
 };
@@ -95,7 +103,7 @@ export async function handleMessage(server: McpServer, msg: unknown, onError?: (
       case "initialize":
         return ok(id, {
           protocolVersion: negotiateVersion(params.protocolVersion),
-          capabilities: { tools: { listChanged: false } },
+          capabilities: { tools: { listChanged: false }, ...(server.listResources?.().length ? { resources: { listChanged: false }, extensions: { [UI_EXTENSION]: { mimeTypes: [UI_MIME] } } } : {}) },
           serverInfo: server.info,
           instructions: server.instructions(),
         });
@@ -109,7 +117,13 @@ export async function handleMessage(server: McpServer, msg: unknown, onError?: (
         const res = await server.callTool(name, args as Record<string, unknown>);
         return res ? ok(id, res) : fail(id, ERR.invalidParams, `Unknown tool: ${name}`);
       }
-      case "resources/list": return ok(id, { resources: [] });
+      case "resources/list": return ok(id, { resources: (server.listResources?.() ?? []).map((r) => ({ uri: r.uri, name: r.name, description: r.description, mimeType: UI_MIME })) });
+      case "resources/read": {
+        const r = typeof params.uri === "string" ? server.readResource?.(params.uri) : null;
+        if (!r) return fail(id, ERR.resourceNotFound, "Resource not found");
+        // no csp domains: the form loads nothing and calls nobody but the chat app it sits in
+        return ok(id, { contents: [{ uri: params.uri, mimeType: UI_MIME, text: r.html, _meta: { ui: { prefersBorder: true } } }] });
+      }
       case "resources/templates/list": return ok(id, { resourceTemplates: [] });
       case "prompts/list": return ok(id, { prompts: [] });
       case "logging/setLevel": return ok(id, {});

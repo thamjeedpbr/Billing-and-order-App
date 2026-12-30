@@ -13,6 +13,7 @@ A remote MCP server that lets Claude, ChatGPT, Gemini, Cursor and other AI apps 
 | 3 | Write actions in the catalog (each `action()`'s own Zod schema), confirm-before-write "common jobs" in the server instructions | **done** |
 | 4 | Settings › AI assistants (setup steps per app, Mine / Everyone, activity, make read only), Super admin › AI assistants (overview, Disconnect all, Block an app) | **done** |
 | 5 | Prune job (audit > 90 days, expired codes, unused clients), the blueprint's remaining tests, the gaps found against Quikpair's connector | **done** |
+| 6 | Changes as filled-in forms (`review_change`), `how_to` guides, bulk prices and the actions that were missing | **done** (not yet tried inside the real ChatGPT and Claude) |
 
 ## How a request runs
 
@@ -65,7 +66,7 @@ Read & write connections get the write entries in `lib/mcp/writes.ts`, each as i
 
 **Guards on every action tool (`runAction` in tools.ts):**
 - **Read & write only** — the gate refuses writes on a read-only connection.
-- **`confirmed: true`** is required; without it nothing runs and the model is told to show the user a summary first. The server instructions say the same, with a "common jobs" section (`lib/mcp/instructions.ts`) on Read & write connections.
+- **`confirmed: true`** is required; without it nothing runs and the model is told to show the change with `review_change` first (slice 6). The server instructions say the same, with a "common jobs" section (`lib/mcp/instructions.ts`) on Read & write connections.
 - **No repeats:** the input's SHA-256 is kept on the audit row (`ai_tool_calls.input_hash`, with `result` = what it made, e.g. `sale:40`); exactly the same successful change on the same connection within 10 minutes is refused unless `repeat: true`.
 - **Narrowed input:** `hide` drops fields the screens set themselves (POS / kitchen / idempotency / server-only fields of a bill, phone lock codes on repair jobs) and `fixed` pins some (`subType: "invoice"`, `direction`).
 - **Patch updates:** contact, product, expense and used-phone updates replace the whole record in the app (a missing flag means "off"). Their entries take only the fields to change: the stored record is read through the screen's own getter, the change laid over it, and the full record goes through the action. Product variations are matched by id and never removed here.
@@ -142,6 +143,26 @@ Mock-up: `docs/mockups/ai-side-panel.html`. Code: `components/shell/AiAssistant.
 - Review fixes: redaction walks only plain records (Dates in fetched records and lists were coming out as `{}`); `used_devices.list` and `stock.batches` drop the buy price, seller and unit cost for roles the screens hide them from; the expense patch computes amounts with decimal.js.
 - Kept as is on purpose: inside the 60-second grace window the previous refresh token still gets a new pair (a client that lost the answer recovers) rather than a 400.
 
+## Slice 6 — forms, how-to and the missing actions
+
+**A change is a form, not a paragraph.** The assistant collects what the person said and calls `review_change {action, input}` (Read & write connections only; it never saves). The reply carries the change as a form (`structuredContent.form`, `lib/mcp/review.ts`) and points to a page (`ui://billing/review-<hash>.html`, `lib/mcp/review-widget.ts`) which ChatGPT, Claude and other MCP Apps clients draw in the chat: names instead of ids, the shop's own lists, "Now: ₹100" beside a new price. The person corrects it and presses Save; the page then calls the action's own tool. An app that can't draw it gets the same thing as text and a yes in the chat works as before.
+
+- The page is one self-contained file: no library, no request to anywhere, all values set as text (never HTML). It speaks MCP Apps 2026-01-26 over `postMessage`, with ChatGPT's `window.openai` as a fallback.
+- `review_id` is signed, bound to the connection and the action, and lasts 60 minutes. One form saves once (`review:<id>` in `ai_write_claims`), whatever was corrected in it; a refused save frees it so it can be fixed. The same-input repeat check stays.
+- Saving from the form is still an ordinary call of the action's tool, so permission, module, location, validation and audit are unchanged.
+- A field name the action doesn't have is reported to the assistant instead of being dropped. A list over 500 rows is refused, not cut.
+- `SHOW` / `MUST` / `TITLES` in `review.ts` choose each form's order, title and button. An action without an entry still gets a form from its schema.
+
+**Bulk prices.** `prices.update` takes up to 500 changes, or a rule (search / category / brand, percent or amount, rounding). A rule can't be run directly: `review_change` turns it into the exact list first.
+
+**How do I …?** `how_to {question}` (read-only connections too) answers from `lib/mcp/how-to.ts`: the screen's own steps, its link, a tutorial video if there is one, whether this person's role or the business's modules allow it, and whether the assistant can do it for them. Tests check every link, permission and tool; button names are checked by hand, so change the guide with the screen.
+
+**Actions added:** price credit and debit notes, wallet withdrawal, journal entries, opening stock, adding serials, sending items to scales, delivering an order, marking kitchen items served, production batches from a recipe, van rounds (start, stop, end), loyalty adjustment, feedback follow-up, repair (change a line, discount, order parts, timer, whole batch), rental (take money, add item or add-on, bill so far), used devices (list for sale, add cost), attendance. **Reads added:** prices, recipes, production plans, parts to order, lanes, a trip, feedback, loyalty balance, journals.
+
+**Still not offered, on purpose:** what "Not offered on purpose" under Changes lists, plus commission payout.
+
+**Fixed on the way:** `used_devices.update` offered the seller's ID-proof fields; many optional fields were described as required, so assistants asked for things nobody needs.
+
 ## Deploy notes
 
 - Migrations `0039` (`ai_connections`, `ai_tool_calls`), `0040` (`oauth_clients`, `oauth_codes`) `0041` (`ai_tool_calls.input_hash` / `result`) and `0042` (`ai_connections.revoked_reason`, `oauth_clients.blocked_at` / `blocked_reason`) — control database only: moving a business to its own database leaves them where they are (`CONTROL_ONLY` in `tenant-move.ts`); all local-only for desktop sync: `LOCAL_TABLES` and `drizzle/custom/0004_sync.sql`); businesses with their own database are brought up by the usual tenant migration.
@@ -149,3 +170,4 @@ Mock-up: `docs/mockups/ai-side-panel.html`. Code: `components/shell/AiAssistant.
 - `proxy.ts` skips `/mcp`, `/.well-known/*` and `/oauth/*` (bearer auth, no Supabase cookie). The proxy / Cloudflare must pass those paths to the app.
 - The ticket and the consent page use the app's signing secret (`sign()`); rotating it only expires sign-ins in progress.
 - Smoke test: `GET /.well-known/oauth-authorization-server` shows `issuer` = APP_URL; `POST /mcp` with no token → 401 with `WWW-Authenticate`; then add the address in Claude (Settings › Connectors) and ask "who am I in Billing & Order?".
+- After a release that adds or changes tools, refresh (ChatGPT) or reconnect (Claude) the connector: the apps keep the old tool list until then.

@@ -23,6 +23,14 @@ const DID: Record<string, string> = {
   "rentals.create": "Booked a rental", "rentals.confirm": "Confirmed a rental", "rentals.hand_over": "Handed over a rental", "rentals.extend": "Extended a rental", "rentals.take_back": "Took a rental back", "rentals.settle": "Settled a rental",
   "used_devices.buy": "Bought a used device", "used_devices.update": "Changed a used device's details", "used_devices.pay_seller": "Paid a used device's seller",
   "leave.book": "Booked leave", "leave.decide": "Decided a leave request", "leave.ask": "Asked for leave", "leave.take_back": "Took back a leave request", "reminders.add": "Added an HR reminder",
+  "prices.update": "Changed many prices", "sales.price_credit": "Took money off a bill", "sales.debit_note": "Charged more on a bill", "wallet.withdraw": "Gave wallet money back", "journals.create": "Posted a journal",
+  "stock.opening": "Entered opening stock", "serials.add": "Added serial numbers", "scales.send": "Sent prices to the scales", "sales_orders.deliver": "Handed over an order", "kitchen.mark_served": "Marked an order as served",
+  "productions.create": "Made a production batch", "trips.start": "Started a round", "trips.mark_stop": "Marked a stop on a round", "trips.end": "Ended a round",
+  "loyalty.adjust": "Changed loyalty points", "feedback.follow_up": "Noted a feedback call back",
+  "repairs.change_line": "Changed a line on a repair job", "repairs.set_discount": "Set a repair discount", "repairs.request_part": "Asked for a repair part", "repairs.set_part_status": "Moved a requested part on",
+  "repairs.start_timer": "Started a repair timer", "repairs.stop_timer": "Stopped a repair timer", "repairs.batch_status": "Moved a batch of repair jobs on", "repairs.batch_deliver": "Delivered a batch of repair jobs",
+  "rentals.take_money": "Took money on a rental", "rentals.add_item": "Added an item to a rental", "rentals.add_addon": "Added an add-on to a rental", "rentals.bill_so_far": "Billed a rental so far",
+  "used_devices.set_listed": "Changed whether a used device is on sale", "used_devices.add_cost": "Added a used device's repair cost", "attendance.clock": "Clocked in or out", "attendance.mark_day": "Marked attendance",
 };
 /** "sales.list" → "sales"; "used_devices.list" → "used phones". */
 const AREA: Record<string, string> = { sales_orders: "orders", used_devices: "used devices", stock: "stock", contacts: "customers and suppliers", registers: "cash registers", staff: "staff", my_hr: "my HR", payroll: "payroll runs", options: "pick lists" };
@@ -54,6 +62,8 @@ export function describeCall(r: CallRow, reportTitle: (key: string) => string | 
     case "get_current_user": return { kind: "look", text: "Checked who it works as", detail: null };
     // rows from before each action was its own tool
     case "list_actions": case "describe_action": return { kind: "look", text: "Looked at what it may do", detail: r.tool };
+    case "review_change": return { kind: "look", text: DID[t] ? `Showed a form to check: ${lower(DID[t])}` : "Showed a form to check", detail: "Nothing changed until Save is pressed" };
+    case "how_to": return { kind: "look", text: "Looked up how to do something", detail: null };
     case "get_help": return { kind: "look", text: "Read how to use the connector", detail: null };
     default: return { kind: "look", text: r.tool.replace(/_/g, " "), detail: null };
   }
