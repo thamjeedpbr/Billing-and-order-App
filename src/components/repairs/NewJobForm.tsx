@@ -2,6 +2,7 @@
 import { useCameraPhoto } from "@/components/shared/CameraPhoto";
 import { MultiPayField, splitProblem, type SplitLine } from "@/components/payments/MultiPay";
 import { asPayments } from "@/lib/payments/multi-pay";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -24,6 +25,9 @@ import { ItemFields, ItemTypePicker } from "./ItemFields";
 import { useCatalog } from "./BrandModelFields";
 import { issuePrice, JobChargesBox, labourFree, NO_PICKS, useJobCharges, type ChargePicks } from "./JobCharges";
 import type { BrandCatalog } from "@/lib/services/repair";
+import { BATCH_MAX, type ImportItem } from "@/lib/repair-import-shape";
+
+const RepairItemsImport = dynamic(() => import("./RepairItemsImport").then((m) => m.RepairItemsImport), { ssr: false });
 
 type ImeiInfo = Awaited<ReturnType<typeof imeiInfoAction>>;
 type Device = {
@@ -57,8 +61,6 @@ async function shrink(file: File): Promise<File> {
 }
 let seq = 1;
 const blank = (deviceType: string): Device => ({ key: seq++, charges: NO_PICKS, promisedAt: "", technicianId: "", imei: "", imei2: "", brand: "", model: "", colour: "", productId: null, problems: [], description: "", accessoriesIn: [], risks: [], condition: {}, lockType: "none", lockSecret: "", estimate: "", notes: "", info: null, photos: [], intakeWarranty: false, intakeWarrantyNote: "", intakeWarrantyUntil: "", warrantyClaim: true, cameBackFromJobId: null, cameBackFromJobNo: "", keepLock: false, deviceType, itemDetails: {}, missingItems: [], priority: "normal" });
-/** the server's limit for one batch */
-const MAX_ITEMS = 20;
 /** "Copy this item": the same kind, make and fault; what belongs to one unit only (numbers, lock, photos, warranty) starts empty */
 const copyOf = (d: Device): Device => ({ ...blank(d.deviceType), brand: d.brand, model: d.model, colour: d.colour, problems: d.problems, description: d.description, accessoriesIn: d.accessoriesIn, missingItems: d.missingItems, risks: d.risks, estimate: d.estimate, charges: d.charges, notes: d.notes, priority: d.priority, promisedAt: d.promisedAt, technicianId: d.technicianId });
 /** how many of the "Additional information" of an item are filled in */
@@ -244,8 +246,18 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
     });
   };
 
+  /** an item nothing was filled in on: the first imported one takes its place */
+  const empty = (d: Device) => !d.imei && !d.brand && !d.model && !d.problems.length && !d.description && !d.photos.length && !filled(d);
+  const [importing, setImporting] = useState(false);
+  const addImported = (items: ImportItem[]) => {
+    const last = devices[devices.length - 1]!, fresh = items.map((x): Device => ({ ...blank(x.deviceType), ...x, technicianId: last.technicianId, promisedAt: last.promisedAt }));
+    setDevices((ds) => [...ds.filter((d) => !empty(d)), ...fresh]); setImporting(false); show(fresh[0]!.key);
+    toast(`${fresh.length} item${fresh.length === 1 ? "" : "s"} added from Excel`);
+    // the warranty and earlier jobs of each number, one after the other
+    void (async () => { for (const d of fresh) if (d.imei) await lookup(d).catch(() => undefined); })();
+  };
   const nameOf = (d: Device) => [d.brand, d.model].map((x) => x.trim()).filter(Boolean).join(" ");
-  const full = devices.length >= MAX_ITEMS;
+  const full = devices.length >= BATCH_MAX, room = BATCH_MAX - devices.filter((d) => !empty(d)).length;
   const picker = (
     <div data-pick-customer className={contactId ? "" : "rounded-[10px] border-[1.5px] border-dashed border-line p-2.5 hover:border-accent"}>
       <CustomerPicker searchKind="repair" customers={customers} value={contactId} onChange={(id) => setContactId(id)} onAdded={(c) => setCustomers((cs) => [c, ...cs])} sym={sym} />
@@ -255,6 +267,7 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
   return (
     <form onSubmit={submit} data-hotkey-form className="contents">
       {camera}
+      {importing && <RepairItemsImport settings={settings} sym={sym} room={room} onAdd={addImported} onClose={() => setImporting(false)} />}
       <EditorLayout backHref="/repairs" title="New repair job" subtitle={`${devices.length} item${devices.length > 1 ? "s" : ""}`} hints={[["F2", "Add item"], ["F4", "Customer"], ["Ctrl+S", "Create"]]}
         side={<>
           <div className="max-sm:hidden"><SideSection title="Customer" hint="F4">{picker}</SideSection></div>
@@ -437,14 +450,17 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
                 </div>
               </Part>
               {many && <div className="flex items-center justify-between">
-                <Button type="button" variant="ghost" disabled={devices.length >= MAX_ITEMS} onClick={() => add(copyOf(d))}>Copy this item</Button>
+                <Button type="button" variant="ghost" disabled={devices.length >= BATCH_MAX} onClick={() => add(copyOf(d))}>Copy this item</Button>
                 <Button type="button" variant="ghost" className="!text-stop" onClick={() => remove(d.key)}>Remove</Button>
               </div>}
               {!many && nameOf(d) && <Button type="button" variant="ghost" className="self-start" onClick={() => add(copyOf(d))}>Copy this item</Button>}
               </>}
             </section>
           ); })}
-          <button type="button" disabled={full} onClick={addNew} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-[10px] border-[1.5px] border-dashed border-accent text-[14.5px] font-semibold text-accent hover:bg-brand-soft disabled:border-line disabled:text-ink-soft">{full ? `${MAX_ITEMS} items is the most for one batch` : <><Icon name="plus" className="h-4 w-4" />Add another item</>}</button>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <button type="button" disabled={full} onClick={addNew} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-[10px] border-[1.5px] border-dashed border-accent text-[14.5px] font-semibold text-accent hover:bg-brand-soft disabled:border-line disabled:text-ink-soft">{full ? `${BATCH_MAX} items is the most for one batch` : <><Icon name="plus" className="h-4 w-4" />Add another item</>}</button>
+            <button type="button" disabled={room < 1} onClick={() => setImporting(true)} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-[10px] border-[1.5px] border-dashed border-accent text-[14.5px] font-semibold text-accent hover:bg-brand-soft disabled:border-line disabled:text-ink-soft"><Icon name="upload" className="h-4 w-4" />Import items from Excel</button>
+          </div>
         </div>
       </EditorLayout>
     </form>

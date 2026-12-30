@@ -8,6 +8,7 @@ import { getDb } from "@/lib/db/client";
 import { AppError } from "@/lib/errors";
 import { can, type Session } from "@/lib/auth/session";
 import { normaliseSerial } from "@/lib/serials";
+import { BATCH_MAX } from "@/lib/repair-import-shape";
 import { atLocalDate, localDay } from "@/lib/dates";
 import { seal, open } from "@/lib/db/secret-box";
 import { issueStock, addCostToLayer, stockTargetsFor, type Tx } from "./stock";
@@ -108,7 +109,7 @@ export const createJobsSchema = z.object({
   locationId: optInt.default(null),
   technicianId: optInt.default(null),
   promisedAt: optText(40),
-  devices: z.array(deviceSchema).min(1, "Add an item").max(20),
+  devices: z.array(deviceSchema).min(1, "Add an item").max(BATCH_MAX, `${BATCH_MAX} items is the most for one batch`),
   advance: moneyLinesSchema,
   /** backdated intake (repair.backdate): when the device really came in */
   receivedAt: optText(40),
@@ -1814,7 +1815,7 @@ export async function trackJobTx(db: Tx, token: string): Promise<TrackView | nul
   // same batch and the same customer only; the link already shows this customer's job, so it may lead to the others
   const mates = await db.execute<{ job_no: string; brand: string | null; model: string | null; status: RepairStatus; token: string }>(sql`
     select m.job_no, m.brand, m.model, m.status, m.public_token as token from repair_jobs j join repair_jobs m on m.business_id = j.business_id and m.batch_no = j.batch_no and m.contact_id = j.contact_id and m.id <> j.id
-     where j.id = ${r.id} and j.business_id = ${r.business_id} and j.batch_no is not null and m.deleted_at is null and not m.is_internal and m.public_token is not null order by m.id limit 20`);
+     where j.id = ${r.id} and j.business_id = ${r.business_id} and j.batch_no is not null and m.deleted_at is null and not m.is_internal and m.public_token is not null order by m.id limit ${BATCH_MAX}`);
   const [fb] = r.status === "delivered" && r.mods?.feedback ? await db.execute<{ token: string }>(sql`
     select token from feedback where business_id = ${r.business_id} and source = 'repair' and source_id = ${r.id} and submitted_at is null limit 1`) : [];
   // part warranties only once delivered (their last day is set at delivery); names only — never costs or serials

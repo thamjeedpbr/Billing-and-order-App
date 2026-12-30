@@ -42,7 +42,7 @@ received ─► diagnosing ─► waiting_approval ─► waiting_parts ─► i
      - Otherwise staff type a brand and model. Each is one field that suggests as you type, from Repairs › Repair prices and, when typing freely, from earlier jobs.
      - Settings › Repair › "Brand and model on a job" (`settings.repair.brandModel`): **Type freely** (`free`, the default) or **Pick from the list only** (`list`). With `list` the server refuses other names (`jobBrandModel`, on New job, Edit and add to batch) and saves the list's spelling; empty is allowed, and an item known from an earlier job (same customer or same number) keeps its names. "+ Add" in the field needs `product.brands.manage`.
      - Colour, and an optional product from the catalogue.
-   - **Several items:** "+ Add another item" adds a card, "Copy this item" repeats the kind, make and fault (never the numbers, lock, photos or warranty). The open card is the one being worked on; the others fold to one line. All of them share one batch (20 at most).
+   - **Several items:** "+ Add another item" adds a card, "Copy this item" repeats the kind, make and fault (never the numbers, lock, photos or warranty). The open card is the one being worked on; the others fold to one line. All of them share one batch (50 at most, `BATCH_MAX`). "Import items from Excel" adds them from a file (§Import from Excel).
    - **Item card** (laid out like Quikpair's New Repair): kind; brand, model, number (scan), colour; what's wrong; description; "+ Additional information" folded, with how many are filled (the kind's own fields, second number, handed in with, not handed in, risks, lock, condition, priority, staff note); photos (choose files / take photo); warranty and estimated cost; technician and promised date.
    - **Technician and date:** "Same for all items", or "Each item its own" (`devices[].technicianId`, `devices[].promisedAt`).
    - **Side panel:** customer (F4), the items (click one to open it, "+ Add item" = F2), estimated total, shop, updates, signature, advance. Create stays off until a customer is picked.
@@ -114,6 +114,20 @@ received ─► diagnosing ─► waiting_approval ─► waiting_parts ─► i
     - job card terms and after-repair terms (two text blocks, shown on the job card or the receipt);
     - auto-message switches;
     - the "Repair service" product used for free-text labour.
+
+## Import from Excel
+
+Two places, one reader (`lib/repair-import-shape.ts`, pure). One row = one item. `.xlsx` or CSV, 500 rows at most. Both need `repair.create`.
+
+- **New job › Import items from Excel:** the customer and everything else is filled in by hand; the file brings only the items (kind, brand, model, numbers, colour, what's wrong, description, handed in with, estimate, staff note). They land on the form as normal items and nothing is saved until Create.
+- **Repair jobs › Import** (`/repairs/import`): many customers in one file, with customer name, country code and mobile as well.
+  - **Customer:** found by mobile number (`customersByMobile`). Without a country code the number belongs to the business's country; a code can be written as +971, 971, AE or UAE. A number nobody has is a **new customer** (needs `contact.customer.create`). Another customer can be picked for any of them, and a missing name typed in. A row with no name and no mobile belongs to the customer above it.
+  - **Several items of one customer** become one batch, or separate jobs when "Keep a customer's items together" is unticked. More than 50 are split into batches of 50.
+  - **Saving:** one customer at a time, each all or nothing. One that fails is shown with the reason and can be sent again; the saved ones are not sent twice.
+- **Columns** are matched by their headings (many usual names, and the shop's own number label); "Match columns" changes them. "Download ready-made Excel" has the headings, example rows (never imported) and a sheet with the kinds of item and problems.
+- **Checks before saving:** the same number twice in the file, an unknown kind of item, an amount that isn't one, a long number Excel shortened (3.56E+14), and a brand or model off the list when Settings says "Pick from the list only". An item that is in the shop already is unticked, with its job number.
+- The charges of Repair prices, the warranty check and WhatsApp updates work as on New job. Lock codes, photos, advance, technician and promised date are not in the file.
+- With the AI connector: `contacts.create`, then `repairs.create` with up to 50 devices.
 
 ## Money & stock rules
 

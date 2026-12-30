@@ -721,3 +721,8 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Privacy page: a "Videos and YouTube" section; Settings › Video evidence links YouTube's terms and Google's privacy policy beside Connect.
 - Disconnecting a shop's own channel also ends the access at Google. The channel's name is no longer written to the activity log.
 - Application pack for the owner to submit: `docs/setup/google-youtube-verification.md`. Not submitted.
+
+## Repairs from Excel — 2026-12-30 — modules/repair.md §Import from Excel
+- New job: "Import items from Excel" adds the items of one customer to the form. Repair jobs › Import: many customers in one file, found by mobile number or added, with a customer's items as one batch.
+- One batch now holds 50 items (was 20), also for the AI connector. No migration, no new permission.
+- Tests: `tests/repair-import.test.ts`.
