@@ -1,6 +1,8 @@
 "use client";
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
-import { desktop, isDesktopApp, printPage } from "@/lib/desktop";
+import dynamic from "next/dynamic";
+import { desktop, isAndroidApp, isDesktopApp, printPage } from "@/lib/desktop";
+import { pagePrinter, type CounterPrinter } from "@/lib/print/counter";
 import { setPrintPreviewPref } from "@/lib/print/preview-pref";
 /**
  * `kind`: an 80 mm receipt or the A4 invoice — the desktop app sends each to its own printer.
@@ -14,6 +16,13 @@ export const PrintPreview = ({ children }: { children: React.ReactNode }) => <In
 /** "Show print preview" for print pages (lib/print/preview-pref.ts), resolved by the (print) layout. */
 const PreviewDefault = createContext(false);
 export const PrintPreviewDefault = ({ on, children }: { on: boolean; children: React.ReactNode }) => <PreviewDefault.Provider value={on}>{children}</PreviewDefault.Provider>;
+
+/** The "Printer for this counter" of this device and the bill on the page (print/doc/[kind]/[id]): its receipt goes there. */
+type SaleOnPrinter = { saleId: number; printer: CounterPrinter };
+const OnPrinter = createContext<SaleOnPrinter | null>(null);
+export const ReceiptOnPrinter = ({ to, children }: { to: SaleOnPrinter | null; children: React.ReactNode }) => <OnPrinter.Provider value={to}>{children}</OnPrinter.Provider>;
+// Android has one screen: this page replaced the app, so the page itself collects what the tablet's Bluetooth printer gets
+const Collector = dynamic(() => import("./BluetoothPrinting").then((m) => m.BluetoothPrinting), { ssr: false });
 
 /**
  * How this page was opened:
@@ -69,12 +78,25 @@ export function WaitBar({ go }: { go: () => void }) {
 export function ReceiptAutoPrint({ kind = "receipt", autoClose = false, auto = true }: { kind?: "receipt" | "document"; autoClose?: boolean; /** false: only the Print again button */ auto?: boolean }) {
   const preview = useContext(InPreview);
   const { wait, choosable } = usePrintWait();
+  const onPrinter = useContext(OnPrinter);
   const [error, setError] = useState<string | null>(null);
-  const print = (o?: { ask?: boolean }) => void printPage(kind, o).then((r) => {
+  const [sent, setSent] = useState<{ name: string; done: boolean } | null>(null);
+  /** The network or Bluetooth printer chosen for this counter, else null: the page prints as before. */
+  const target = () => (kind === "receipt" && onPrinter ? pagePrinter({ desktopApp: isDesktopApp(), androidApp: isAndroidApp(), framed: window.parent !== window, printer: onPrinter.printer }) : null);
+  const print = async (o?: { ask?: boolean }) => {
+    const to = o?.ask ? null : target();
+    let r: { ok: boolean; error?: string };
+    setError(null);
+    if (to) {
+      setSent({ name: to.name, done: false });
+      r = await import("./page-to-printer").then((m) => m.printPageOn(onPrinter!.saleId, to)).catch(() => ({ ok: false, error: "This receipt can't be drawn for this printer here." }));
+      setSent(r.ok ? { name: to.name, done: true } : null);
+    } else { setSent(null); r = await printPage(kind, o); }
     setError(r.ok || /cancel/i.test(r.error ?? "") ? null : r.error ?? "The receipt did not print.");
     if (autoClose && r.ok && isDesktopApp()) window.close();
-  });
-  const go = () => print();
+  };
+  const busy = !!sent && !sent.done; // one tap, one receipt
+  const go = () => { if (!busy) void print(); };
   useAutoPrint(!preview && auto, go);
   if (preview || wait === "frame") return null;
   const sw = choosable && <PreviewSwitch className="mt-1.5" />;
@@ -82,9 +104,10 @@ export function ReceiptAutoPrint({ kind = "receipt", autoClose = false, auto = t
   const failed = error && (
     <div role="alert" className="no-print mt-3 rounded border border-red-300 bg-red-50 p-2 text-center text-[12.5px] text-red-800">
       <b>Not printed.</b> {error}
-      {!!desktop()?.printers && <button onClick={() => print({ ask: true })} className="mx-auto mt-1.5 block rounded border border-red-300 bg-white px-3 py-1">Print on another printer</button>}
+      {(onPrinter || !!desktop()?.printers) && <button onClick={() => void print({ ask: true })} className="mx-auto mt-1.5 block rounded border border-red-300 bg-white px-3 py-1">Print on another printer</button>}
     </div>
   );
-  if (wait === "window") return <>{failed}<WaitBar go={go} />{sw}</>;
-  return <>{failed}<div className="no-print mt-3 flex justify-center gap-2 text-[12px]"><button onClick={go} className="rounded border px-3 py-1">Print again</button><button onClick={() => window.close()} className="rounded border px-3 py-1">Close</button></div>{sw}</>;
+  const state = <>{onPrinter?.printer.bluetooth && isAndroidApp() && <Collector />}{sent && <p role="status" className="no-print mt-3 text-center text-[12.5px]">{sent.done ? `Printed on ${sent.name}` : `Sending to ${sent.name}…`}</p>}</>;
+  if (wait === "window") return <>{state}{failed}<WaitBar go={go} />{sw}</>;
+  return <>{state}{failed}<div className="no-print mt-3 flex justify-center gap-2 text-[12px]"><button onClick={go} disabled={busy} className="rounded border px-3 py-1 disabled:opacity-50">Print again</button><button onClick={() => window.close()} className="rounded border px-3 py-1">Close</button></div>{sw}</>;
 }

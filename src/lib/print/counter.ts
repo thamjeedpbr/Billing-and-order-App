@@ -28,6 +28,13 @@ export function receiptRoute(v: { desktopApp: boolean; androidApp: boolean; prin
   return v.androidApp ? "none" : "dialog";
 }
 
+/**
+ * The same choice for a saved bill's receipt opened in its own window (Print in Sales, "Print again"): the printer this
+ * page is sent to as a picture, or null = print the page itself. A frame is the counter's own: it already chose.
+ */
+export const pagePrinter = (v: { desktopApp: boolean; androidApp: boolean; framed: boolean; printer: CounterPrinter | null }): CounterPrinter | null =>
+  (!v.framed && receiptRoute(v) === "network" ? v.printer : null);
+
 export type JobState = { status: string; error: string | null };
 /** `maybe`: the shop PC had it when we stopped waiting, so it may still come out of the printer. */
 export type JobResult = { ok: true } | { ok: false; reason: string; maybe: boolean };
