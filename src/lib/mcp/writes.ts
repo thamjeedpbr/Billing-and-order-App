@@ -470,7 +470,7 @@ export const WRITES: CatalogEntry[] = [
   write({ name: "attendance.clock", module: "hrm", fn: clock as Fn, description: "Clock the signed-in person in or out (dir in / out)." }),
   write({ name: "attendance.mark_day", module: "hrm", fn: markAttendanceDay as Fn, description: "Mark a day for staff: day, userIds (staff.list), status present / absent / half / clear." }),
 
-  // staff & HR (docs/32 H4) — leave and reminders only; payroll, settlements and pay are never written by an assistant
+  // staff & HR (docs/32 H4) — attendance (above), leave and reminders only; payroll, settlements and pay are never written by an assistant
   write({ name: "leave.book", module: "hrm", fn: AT.bookLeave as Fn, description: "Book leave for a staff member (userId, leaveTypeId, fromDay, toDay, halfDay, reason). approve: true books it approved; false leaves it waiting. Days off and holidays are skipped." }),
   write({ name: "leave.decide", module: "hrm", fn: AT.decideLeave as Fn, description: "Approve or reject a waiting leave request (id from leave.requests, decision, optional note)." }),
   write({ name: "leave.ask", module: "hrm", fn: askLeave as Fn, description: "Ask for leave for yourself (the signed-in person): leaveTypeId, fromDay, toDay, halfDay, reason. It waits for a manager." }),
