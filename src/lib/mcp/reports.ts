@@ -95,6 +95,8 @@ export async function runMcpReport(session: Session, access: Access, a: ReportAr
   if (a.location_id) sp.locationId = String(a.location_id);
   if (a.view) sp.view = a.view;
   const f = readFilters(session, def, sp, params);
+  // branch targets run to the end of the month, which plain dates don't say
+  if (def.slug === "branches" && (a.period === "this_month" || a.period === "last_month")) f.range = a.period;
   const res = redactReport(session, def, await def.run!(session, f));
   return {
     report: r.key, title: r.title, period: period.label, currency: b.currencyCode,
@@ -104,7 +106,8 @@ export async function runMcpReport(session: Session, access: Access, a: ReportAr
     kpis: res.kpis ?? [],
     columns: res.columns.map((c) => ({ key: c.key, label: c.label, kind: c.kind ?? "text" })),
     rows: clean(sortRows(res.columns, res.rows, f.sort)),
-    totals: res.totals ?? null,
+    totals: res.totals ? clean([res.totals])[0] : null,
+    ...(res.sections?.length ? { more_tables: res.sections.map((x) => { const y = redactReport(session, def, x); return { title: y.title, columns: y.columns.map((c) => ({ key: c.key, label: c.label, kind: c.kind ?? "text" })), rows: clean(y.rows), totals: y.totals ? clean([y.totals])[0] : null, ...(y.note ? { note: y.note } : {}) }; }) } : {}),
     ...(res.note ? { note: res.note } : {}),
     ...(res.truncated ? { truncated: "The report capped its rows — narrow the period or add a filter." } : {}),
   };

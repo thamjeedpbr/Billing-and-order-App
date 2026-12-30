@@ -38,7 +38,7 @@ run("setCompanyLocations", () => {
       const [plan] = await db.insert(s.plans).values({ name: "Shop", setups: ["cloud"], features: { modules: ["printer"], maxLocations: 1 } }).returning();
       await db.insert(s.subscriptions).values({ businessId: id, planId: plan!.id, status: "active", moduleOverrides: { setupsAdd: ["per_pc"] } });
       const sub = async () => (await db.select().from(s.subscriptions).where(eq(s.subscriptions.businessId, id)))[0]!;
-      const session = async () => { const x = await sub(); return { business: { id }, sub: subscriptionState(x, plan!) } as never; };
+      const session = async () => { const x = await sub(); return { business: { id }, permissions: new Set(), denied: new Set(), sub: subscriptionState(x, plan!) } as never; };
       const add = async () => db.transaction(async (tx) => { await locations.guardInsert!(tx as never, await session(), {}); await tx.insert(s.locations).values({ businessId: id, name: "L" }); });
 
       await add(); await add();

@@ -32,7 +32,15 @@ export default async function PrintReport({ params, searchParams }: { params: Pr
       </div>
       <KpiRow kpis={res.kpis} sym={b.currencySymbol} />
       {res.note && <p className="mb-2 text-[11px]">{res.note}</p>}
+      {res.title && <h2 className="mb-1 text-[13px] font-semibold">{res.title}</h2>}
       <ReportTable result={res} sym={b.currencySymbol} print />
+      {res.sections?.map((x) => (
+        <section key={x.title} className="mt-4 break-inside-avoid">
+          <h2 className="mb-1 text-[13px] font-semibold">{x.title}</h2>
+          <ReportTable result={x} sym={b.currencySymbol} print />
+          {x.note && <p className="mt-1 text-[11px]">{x.note}</p>}
+        </section>
+      ))}
       <AutoPrint />
     </div>
   );

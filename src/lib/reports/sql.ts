@@ -1,6 +1,7 @@
 import "server-only";
 import { sql, type SQL } from "drizzle-orm";
-import { can, type Session } from "@/lib/auth/session";
+import { seesAllBranches } from "@/lib/auth/locations";
+import type { Session } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
 import type { ReportFilters, Cell, Row } from "./types";
 export { sumRows } from "./format";
@@ -40,7 +41,7 @@ export const localDay = (f: ReportFilters, col: string) => sql`(${sql.raw(col)} 
 export function locScope(session: Session, f: ReportFilters, col: string): SQL {
   const c = sql.raw(col);
   if (f.locationId) return sql`${c} = ${f.locationId}`;
-  if (can(session, "location.access_all") || can(session, "report.view_all_locations")) return sql`true`;
+  if (seesAllBranches(session)) return sql`true`;
   return sql`${c} in ${inList(session.locationIds)}`;
 }
 
@@ -49,7 +50,7 @@ export function locScope(session: Session, f: ReportFilters, col: string): SQL {
  * see every location. `col` is a payment_accounts.location_id column like `pa.location_id`.
  */
 export function accountScope(session: Session, col: string): SQL {
-  if (can(session, "location.access_all") || can(session, "report.view_all_locations")) return sql`true`;
+  if (seesAllBranches(session)) return sql`true`;
   const c = sql.raw(col);
   return sql`(${c} is null or ${c} in ${inList(session.locationIds)})`;
 }
@@ -92,7 +93,7 @@ export const userName = (alias: string) => sql.raw(`${alias}.first_name || coale
 /** Locations the user may pick from in the toolbar. */
 export async function reportLocations(session: Session) {
   const db = await getDb();
-  const all = can(session, "location.access_all") || can(session, "report.view_all_locations");
+  const all = seesAllBranches(session);
   const rows = await db.execute<{ id: number; name: string }>(sql`
     select id, name from locations where business_id = ${session.business!.id} and deleted_at is null and is_active
     ${all ? sql`` : sql`and id in ${inList(session.locationIds)}`} order by name`);

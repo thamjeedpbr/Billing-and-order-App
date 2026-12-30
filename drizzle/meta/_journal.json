@@ -799,6 +799,20 @@
       "when": 1798536772836,
       "tag": "0113_shops_switched_off",
       "breakpoints": true
+    },
+    {
+      "idx": 114,
+      "version": "7",
+      "when": 1798538156663,
+      "tag": "0114_all_branches_admin_only",
+      "breakpoints": true
+    },
+    {
+      "idx": 115,
+      "version": "7",
+      "when": 1798539573031,
+      "tag": "0115_branch_targets",
+      "breakpoints": true
     }
   ]
 }

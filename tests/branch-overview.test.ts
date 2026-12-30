@@ -120,26 +120,43 @@ run("branchOverview against the database", () => {
         const tab = async (s: Session, view: string, x: Record<string, string> = {}) => runReport(s, def, readFilters(s, def, { from: day, to: day, view, ...x }, await def.params!(s)));
         const row = (r: Awaited<ReturnType<typeof tab>>, name: string) => r.rows.find((x) => x.branch === name)!;
         const views = (s: Session) => reportFor(s, def).views!.map((v) => v.value);
-        expect(views(rich)).toEqual(["summary", "sales", "repairs", "payments", "profit", "purchases", "expenses", "stock", "used", "rental"]);
+        expect(views(rich)).toEqual(["summary", "profit", "sales", "repairs", "rental", "staff", "payments", "purchases", "expenses", "stock", "used"]);
         for (const v of views(rich)) {
           // a user given branch A never gets another branch's line, on any tab, nor by asking for it in the address
           for (const x of [{}, { branch: String(B) }, { locationId: String(B) }] as Array<Record<string, string>>) {
-            const names = (await tab(at6, v, x)).rows.map((r) => r.branch);
+            const r6 = await tab(at6, v, x), tables = [r6, ...(r6.sections ?? [])];
+            expect(tables.flatMap((y) => y.columns).some((c) => c.key === `b${B}` || c.label === "T-Branch B" || c.key === "loose"), v).toBe(false);
+            const names = tables.flatMap((y) => y.rows).flatMap((r) => (r.branch === undefined ? [] : [r.branch]));
             expect(names.every((n) => n === "T-Branch A"), `${v} ${JSON.stringify(x)}: ${names}`).toBe(true);
           }
           const whole = await tab(rich, v);
-          expect(whole.totals!.branch).toBe("All branches");
+          const byBranch = [whole, ...(whole.sections ?? [])].find((x) => x.columns[0]!.key === "branch");
+          if (byBranch) expect(byBranch.totals!.branch).toBe("All branches"); else expect(["profit", "staff"]).toContain(v);
         }
         expect(row(await tab(rich, "purchases"), "T-Branch A")).toMatchObject({ n: "1", total: "700.00", paid: "200.00", owe: "500.00" });
         expect(row(await tab(rich, "purchases"), "T-Branch B")).toMatchObject({ n: "1", total: "80.00", owe: "0.00" });
         expect(row(await tab(rich, "used"), "T-Branch A")).toMatchObject({ bought: "1", paid: "700.00", sold: "0" });
-        expect(row(await tab(rich, "rental"), "T-Branch B")).toMatchObject({ bills: "1", income: "450.00" });
+        expect(row(await tab(rich, "rental"), "T-Branch B")).toMatchObject({ income: "450.00" });
+        const part = (r: Awaited<ReturnType<typeof tab>>, title: string, name: string) => r.sections!.find((x) => x.title === title)!.rows.find((x) => x.branch === name)!;
+        expect(part(await tab(rich, "rental"), "Rentals and deposits", "T-Branch B")).toMatchObject({ bills: "1" });
         const exp = await tab(rich, "expenses");
         expect(row(exp, "T-Branch A").total).toBe("200.00"); expect(row(exp, "Not tied to a branch").total).toBe("50.00"); expect(exp.totals!.total).toBe("250.00");
-        expect(row(await tab(rich, "repairs"), "T-Branch A")).toMatchObject({ in: "3", out: "1", overdue: "1", s_ready: "1" });
+        expect(row(await tab(rich, "repairs"), "T-Branch A")).toMatchObject({ received: "3", done: "1", pending: "2", overdue: "1", income: "500.00" });
+        expect(part(await tab(rich, "repairs"), "Pending now, by status", "T-Branch A")).toMatchObject({ inshop: "2", s_received: "1", s_ready: "1" });
         const sales = await tab(rich, "sales");
-        expect(row(sales, "T-Branch A")).toMatchObject({ bills: "2", sales: "1400.00", avg: "750.00" }); expect(sales.totals!.avg).toBe("562.50"); // 2250 over 4 bills
-        expect((await tab(at6, "sales")).totals).toMatchObject({ branch: "Total of my branches", sales: "1400.00" });
+        // the repair bill and the rental bill are under their own tabs: A 1000 − 100 back, B 300
+        expect(row(sales, "T-Branch A")).toMatchObject({ sales: "900.00", share: "75.00" }); expect(sales.totals).toMatchObject({ sales: "1200.00" });
+        const bills = sales.sections!.find((x) => x.title === "Bills and returns")!;
+        expect(bills.rows.find((x) => x.branch === "T-Branch A")).toMatchObject({ bills: "1", returns: "100.00", avg: "1000.00" }); expect(bills.totals).toMatchObject({ bills: "2", avg: "650.00" });
+        expect((await tab(at6, "sales")).totals).toMatchObject({ branch: "Total of my branches", sales: "900.00" });
+        const mod = Object.fromEntries((await tab(rich, "summary")).rows.map((r) => [r.module, r.got]));
+        expect(mod).toMatchObject({ Sales: "1200.00", "Repair income": "500.00", "Rental income": "450.00", "Repairs completed": "1" });
+        // the P&L column of a branch is that branch's own statement; "not tied" and "all" close the sum
+        const pl = await tab(rich, "profit"), line = (n: string) => pl.rows.find((r) => r.line === n)!;
+        const net2 = await branchOverview(rich, f, { only: ["profit"] });
+        for (const x of net2.branches) if (x.id === A || x.id === B || x.id === null) expect(line("Net profit")[x.id === null ? "loose" : `b${x.id}`]).toBe(x.profit!.net);
+        expect(line("Net profit").all).toBe(net2.total.profit!.net); expect(line("Total income").all).toBe(net2.total.profit!.income);
+        for (const r of pl.rows.filter((x) => x._kind !== "pct" && x._kind !== "bar" && x.line !== "Profit target")) expect(pl.columns.filter((c) => /^b\d|^loose/.test(c.key)).reduce((a, c) => a + Number(r[c.key]), 0), String(r.line)).toBeCloseTo(Number(r.all), 2);
         // a line agrees with the module's own report run for that branch
         const own = async (slug: string, x: Record<string, string>) => { const d = getReport(slug)!; return runReport(rich, d, readFilters(rich, d, x, (await d.params?.(rich)) ?? [])); };
         for (const l of await tx.execute<{ id: number; name: string }>(sql`select id::int, name from locations where business_id = ${bid} and deleted_at is null and is_active`)) {
@@ -147,7 +164,7 @@ run("branchOverview against the database", () => {
           expect(Number(mine.value)).toBeCloseTo(s.rows.reduce((t, r) => t + Number(r.cost_value), 0), 2);
           expect(Number(mine.items)).toBe(s.rows.length); expect(Number(mine.low)).toBe(low.rows.length);
           const wide = { from: "2000-01-01", to: "2100-01-01" };
-          const rp = await own("repair-profit", { ...wide, locationId: String(l.id) }), jobs = row(await tab(rich, "repairs", wide), l.name);
+          const rp = await own("repair-profit", { ...wide, locationId: String(l.id) }), jobs = part(await tab(rich, "repairs", wide), "Labour and profit", l.name);
           expect(Number(jobs.profit)).toBeCloseTo(rp.rows.reduce((t, r) => t + Number(r.profit), 0), 1);
           const pu = await own("purchases", { ...wide, locationId: String(l.id) }), p = row(await tab(rich, "purchases", wide), l.name);
           expect(Number(p.total)).toBeCloseTo(pu.rows.reduce((t, r) => t + Number(r.grand_total), 0), 2);
@@ -155,9 +172,9 @@ run("branchOverview against the database", () => {
         // tabs follow the module and the permission of their figures
         const no = (k: string) => ({ ...rich, permissions: new Set([...all].filter((x) => x !== k)) }) as unknown as Session;
         expect(views(no("report.expenses"))).not.toContain("expenses"); expect(views(no("report.profit_loss"))).not.toContain("profit");
-        expect(views({ ...rich, business: { ...rich.business!, enabledModules: {} } } as unknown as Session)).toEqual(["summary", "sales", "payments", "profit", "purchases", "expenses", "stock"]);
-        expect((await tab(no("report.expenses"), "expenses")).columns.map((c) => c.key)).toContain("sales"); // falls back to Summary
-        expect((await tab(no("repair.view_part_cost"), "repairs")).columns.map((c) => c.key)).not.toContain("profit");
+        expect(views({ ...rich, business: { ...rich.business!, enabledModules: {} } } as unknown as Session)).toEqual(["summary", "profit", "sales", "staff", "payments", "purchases", "expenses", "stock"]);
+        expect((await tab(no("report.expenses"), "expenses")).columns.map((c) => c.key)).toContain("module"); // falls back to Combined
+        expect((await tab(no("repair.view_part_cost"), "repairs")).sections!.flatMap((x) => x.columns.map((c) => c.key))).not.toContain("profit");
         expect(canSee(no("location.overview"), def)).toBe(false);
         expect(canSee({ ...at6, locationIds: [] } as unknown as Session, def)).toBe(false);
 

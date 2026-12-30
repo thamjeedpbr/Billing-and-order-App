@@ -24,7 +24,7 @@ import { COGS_AT, COGS_FROM, COGS_LIVE, DEAD_OUTPUT_COST, DISC_EXC, FINAL, LINE_
 
 const SIGN = sql`(case when d.type = 'sale_return' then -1 else 1 end)`;
 /** The bill's own kind (a credit note: its bill's). */
-const SUB = (d: string) => `coalesce(case when ${d}.type = 'sale_return' then (select pd.sub_type from documents pd where pd.id = ${d}.parent_id) end, ${d}.sub_type)`;
+export const SUB = (d: string) => `coalesce(case when ${d}.type = 'sale_return' then (select pd.sub_type from documents pd where pd.id = ${d}.parent_id) end, ${d}.sub_type)`;
 /** The module of a line (`p` = its product) or, with no line, of the bill. */
 const MOD = (d: string, p: string | null) =>
   sql.raw(`(case ${SUB(d)} when 'repair' then 'repair' when 'rental' then 'rental' else ${p ? `case when ${p}.is_used then 'used' else 'shop' end` : `'shop'`} end)`);

@@ -77,7 +77,7 @@ async function activityLog(session: Session, f: ReportFilters): Promise<ReportRe
 }
 
 export const ACTIVITY_REPORTS: ReportDef[] = [
-  { slug: "activity-log", title: "Activity log", group: "activity", description: "Who did what and when, with the recorded changes; filter by user or entity.", perm: "report.activity_log", defaultRange: "week", noLocation: true,
+  { slug: "activity-log", title: "Activity log", group: "activity", description: "Who did what and when, with the recorded changes; filter by user or entity.", perm: "report.activity_log", defaultRange: "week", noLocation: true, everyBranch: true,
     params: async (s) => {
       const db = await getDb();
       const parts = await overLog<{ entity: string }>(bidOf(s), db, (from) => sql`select distinct a.entity from ${from} where a.business_id = ${bidOf(s)}`);

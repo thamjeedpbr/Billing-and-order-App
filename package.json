@@ -34,6 +34,7 @@
     "tablet:db": "tsx tablet/dev-db.ts",
     "db:embed": "node scripts/gen-migrations.mjs",
     "db:migrate:tenants": "tsx --tsconfig tsconfig.probe.json scripts/migrate-tenants.ts",
+    "branch:report": "tsx --tsconfig tsconfig.probe.json scripts/branch-access-report.ts",
     "deployment:licence": "node scripts/deployment-licence.mjs",
     "licence:keygen": "node scripts/licence-keygen.mjs",
     "brand:icons": "tsx scripts/make-brand-icons.ts",

@@ -22,6 +22,10 @@ export type FieldDef = {
   placeholder?: string; step?: string;
   /** Words that depend on the business (its country): overrides label / placeholder / hint for this session. */
   wordsFor?: (session: Session) => Partial<Pick<FieldDef, "label" | "placeholder" | "hint">>;
+  /** Show this field only when true for the session; the save hook must ignore it then. */
+  when?: (session: Session) => boolean;
+  /** Starts a titled part of the form above this field. */
+  section?: { title: string; hint?: string };
 };
 export type BadgeTone = "neutral" | "green" | "amber" | "red" | "blue";
 export type ColumnDef = {
@@ -58,6 +62,8 @@ export type SimpleCrudConfig = {
   scope?: (session: Session) => SQL | undefined;
   /** hook to transform validated input before insert/update (e.g. derive display names) */
   beforeSave?: (input: Record<string, unknown>, session: Session, id?: number) => Record<string, unknown>;
+  /** The form's starting values, when some of its fields are not columns of their own (a shop's monthly targets). */
+  toForm?: (row: Record<string, unknown>, session: Session) => Record<string, unknown>;
   rowActions?: (row: Record<string, unknown>, session: Session) => ReactNode;
   /** Computed values for the grid only (e.g. an account's current balance), selected next to the table's own columns. */
   extraColumns?: Record<string, SQL>;
