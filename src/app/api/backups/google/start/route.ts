@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { appOrigin } from "@/lib/app-origin";
 import { can, getSession } from "@/lib/auth/session";
 import { storageLocked } from "@/lib/files/config";
 import { gdriveSignInUrl, secondCopyRow } from "@/lib/files/gdrive-connect";
@@ -13,7 +14,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   if (isDesktop()) return new NextResponse("On this PC, use Settings › Backups in the desktop app", { status: 400 });
   const session = await getSession();
-  if (!session) return NextResponse.redirect(new URL("/login", req.url));
+  if (!session) return NextResponse.redirect(new URL("/login", appOrigin(req)));
   const asked = Number(req.nextUrl.searchParams.get("business"));
   const by = req.nextUrl.searchParams.has("platform") ? "platform" as const : asked ? "admin" as const : "own" as const;
   if (by !== "own" ? !session.user.isSuperAdmin : !session.business || !can(session, "settings.backup")) return new NextResponse("You can't connect Google Drive here", { status: 403 });

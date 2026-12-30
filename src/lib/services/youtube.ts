@@ -5,7 +5,9 @@ import { AppError } from "@/lib/errors";
  * YouTube Data API v3 over plain fetch (docs/30 §4): OAuth (offline refresh token), a resumable upload session the
  * browser PUTs the file to, and a check that the video landed on the right channel. No SDK (Workers runtime).
  */
-export const YOUTUBE_SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"];
+// `youtube` and not `youtube.readonly`: Google refuses to delete a video without it. The same two as the Quikpair app,
+// so one Google client (and its approval) serves both.
+export const YOUTUBE_SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube"];
 export type GoogleClient = { clientId: string; clientSecret: string };
 
 export function googleAuthUrl(c: Pick<GoogleClient, "clientId">, redirectUri: string, state: string) {
