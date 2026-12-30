@@ -3,7 +3,7 @@
 Staff record a short video of a device at intake, during work and at hand-over (repair jobs), at buying / selling (used devices) and at hand-over / return (rentals). It protects the shop in a dispute and can be shown to the customer.
 
 ## Where the video goes (Settings › Video evidence, `video_evidence.settings`)
-- **Our YouTube channel** (default): the platform's channel, unlisted. Super admin sets `youtube.client_id / client_secret / refresh_token / channel_id` in Super admin › Integrations (group YouTube); limits `video.max_minutes`, `video.uploads_per_day`.
+- **Our YouTube channel** (default): the platform's channel, unlisted. Super admin sets `youtube.client_id / client_secret / refresh_token / channel_id` in Super admin › Integrations (group YouTube): save the client ID and secret, then **Connect YouTube channel** fills in the other two; limits `video.max_minutes`, `video.uploads_per_day`.
 - **Your own YouTube channel**: the shop connects its Google account (`/api/video/google/start` → `callback`, OAuth, scope youtube.upload); the refresh token is sealed (`secret-box`) in `settings.video.own` and never sent to the browser. "Disconnect" clears it.
 - **Keep the file here**: no YouTube; the file goes to the app's file store through `/api/video/upload` (an API route, because server actions stop at 6 MB), up to `storageMaxMb`.
 

@@ -1,4 +1,5 @@
 "use client";
+import { useCameraPhoto } from "@/components/shared/CameraPhoto";
 import { useRef, useState, useTransition } from "react";
 import { Icon } from "@/components/shell/icons";
 import { Button } from "@/components/ui";
@@ -37,8 +38,9 @@ export function Attachments({ entity, entityId, initial, kinds = ["photo"], canE
   const fileRef = useRef<HTMLInputElement>(null);
   const camRef = useRef<HTMLInputElement>(null);
   const { ask, confirmDialog } = useConfirm();
+  const { intercept, camera } = useCameraPhoto();
 
-  const onFiles = (list: FileList | null) => {
+  const onFiles = (list: FileList | File[] | null) => {
     if (!list?.length) return;
     const files = Array.from(list);
     start(async () => {
@@ -62,6 +64,7 @@ export function Attachments({ entity, entityId, initial, kinds = ["photo"], canE
   return (
     <div className={compact ? "" : "gbox p-3"}>
       {confirmDialog}
+      {camera}
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <h3 className="text-[13px] font-semibold text-ink">{title}</h3>
         <span className="text-[12px] text-ink-soft">{initial.length || "none yet"}</span>
@@ -74,7 +77,7 @@ export function Attachments({ entity, entityId, initial, kinds = ["photo"], canE
             )}
             <Button type="button" variant="secondary" className="h-8 px-2" disabled={busy} onClick={() => camRef.current?.click()}><Icon name="eye" className="h-4 w-4" /> Camera</Button>
             <Button type="button" variant="secondary" className="h-8 px-2" disabled={busy} onClick={() => fileRef.current?.click()}><Icon name="upload" className="h-4 w-4" /> {busy ? "Uploading…" : "Upload"}</Button>
-            <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => onFiles(e.target.files)} />
+            <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onClick={(e) => intercept(e, (f) => onFiles([f]))} onChange={(e) => onFiles(e.target.files)} />
             <input ref={fileRef} type="file" accept="image/*,application/pdf" multiple hidden onChange={(e) => onFiles(e.target.files)} />
           </div>
         )}

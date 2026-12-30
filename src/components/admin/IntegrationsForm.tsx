@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Field, Input } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
@@ -10,7 +10,7 @@ const GROUPS: Array<{ key: string; title: string; hint: string }> = [
   { key: "otp", title: "WhatsApp sign-in codes", hint: "The platform's WhatsApp Business number that sends shop-front customers their sign-in code (every shop shares it). The template must be an approved Authentication template." },
   { key: "webhook", title: "WhatsApp delivery updates", hint: "Meta calls this address when a code could not be delivered, so the customer is told at once." },
   { key: "mail", title: "Email", hint: "Sends the welcome email to a new company's owner, plan-ending reminders (30, 15, 7, 5, 3, 2, 1 and 0 days before) and password-reset links. Provider: brevo. The from email must be a verified sender in the provider's account." },
-  { key: "youtube", title: "Video evidence — YouTube", hint: "The Google OAuth client (YouTube Data API v3 on) that shops connect their own channel through, and the platform channel shops use when they don't connect one. Redirect URI: <app address>/api/video/google/callback. Videos are uploaded unlisted. Connect the platform channel: open /api/video/google/start?for=platform after saving the client." },
+  { key: "youtube", title: "Video evidence — YouTube", hint: "The Google OAuth client (YouTube Data API v3 on) that shops connect their own channel through, and the platform channel shops use when they don't connect one. Redirect URI: <app address>/api/video/google/callback. Videos are uploaded unlisted. Save the client, then connect your own channel below." },
 ];
 
 function Source({ r }: { r: PlatformSettingView }) {
@@ -20,7 +20,7 @@ function Source({ r }: { r: PlatformSettingView }) {
 }
 
 /** The settings, by group. A secret shows only its last four characters; typing replaces it; Clear goes back to the server's setting. */
-export function IntegrationsForm({ rows, webhookUrl }: { rows: PlatformSettingView[]; webhookUrl: string }) {
+export function IntegrationsForm({ rows, webhookUrl, youtubeChannel }: { rows: PlatformSettingView[]; webhookUrl: string; youtubeChannel: string | null }) {
   const router = useRouter();
   const [vals, setVals] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string[]>>({});
@@ -30,6 +30,16 @@ export function IntegrationsForm({ rows, webhookUrl }: { rows: PlatformSettingVi
   const [mailTo, setMailTo] = useState("");
   const [mailing, setMailing] = useState(false);
   const dirty = Object.keys(vals).length > 0;
+  const youtubeReady = ["youtube.client_id", "youtube.client_secret"].every((k) => rows.some((r) => r.key === k && r.source !== "none"));
+  // Google sends the Super admin back here with what happened (/api/video/google/callback)
+  useEffect(() => {
+    const u = new URL(window.location.href);
+    const msg = u.searchParams.get("video");
+    if (!msg) return;
+    u.searchParams.delete("video");
+    window.history.replaceState(null, "", u);
+    toast(msg, msg.startsWith("Platform channel connected") ? undefined : "error");
+  }, []);
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -90,6 +100,12 @@ export function IntegrationsForm({ rows, webhookUrl }: { rows: PlatformSettingVi
                 <div className="mt-1 flex items-end gap-2 border-t border-line-soft pt-2.5">
                   <Field label="Send a test email to"><Input type="email" value={mailTo} onChange={(e) => setMailTo(e.target.value)} placeholder="you@example.com" /></Field>
                   <Button type="button" variant="secondary" disabled={mailing || !mailTo.trim() || dirty} title={dirty ? "Save first" : undefined} onClick={testEmail}>{mailing ? "Sending…" : "Send"}</Button>
+                </div>
+              )}
+              {g.key === "youtube" && (
+                <div className="mt-1 flex flex-wrap items-center gap-2 border-t border-line-soft pt-2.5">
+                  <span className="text-[13px]">{youtubeChannel !== null ? <>Your channel is <b>connected</b>{youtubeChannel && <> ({youtubeChannel})</>}</> : "Your channel is not connected"}</span>
+                  <Button type="button" variant="secondary" className="ml-auto" disabled={!youtubeReady || dirty} title={dirty ? "Save first" : !youtubeReady ? "Save the client ID and secret first" : undefined} onClick={() => window.location.assign("/api/video/google/start?for=platform")}>{youtubeChannel !== null ? "Connect again" : "Connect YouTube channel"}</Button>
                 </div>
               )}
               {g.key === "webhook" && (

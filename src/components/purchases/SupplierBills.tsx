@@ -1,4 +1,5 @@
 "use client";
+import { useCameraPhoto } from "@/components/shared/CameraPhoto";
 import { useRef, useState, useTransition } from "react";
 import { Icon } from "@/components/shell/icons";
 import { Button } from "@/components/ui";
@@ -38,10 +39,11 @@ export async function uploadBills(purchaseId: number, files: ShrunkBill[]): Prom
   return { failed, error };
 }
 
-function PickButtons({ busy, onFiles, label, large }: { busy: boolean; onFiles: (l: FileList) => void; label: string; large?: boolean }) {
+function PickButtons({ busy, onFiles, label, large }: { busy: boolean; onFiles: (l: FileList | File[]) => void; label: string; large?: boolean }) {
   const t = useT();
   const fileRef = useRef<HTMLInputElement>(null);
   const camRef = useRef<HTMLInputElement>(null);
+  const { intercept, camera } = useCameraPhoto();
   const pick = (el: HTMLInputElement | null) => { if (el?.files?.length) onFiles(el.files); if (el) el.value = ""; };
   const big = "flex h-12 flex-1 items-center justify-center gap-2 rounded-2xl bg-white text-[16px] font-semibold text-ink ring-1 ring-line active:scale-[.98] disabled:opacity-60";
   return (
@@ -53,7 +55,8 @@ function PickButtons({ busy, onFiles, label, large }: { busy: boolean; onFiles: 
         <Button type="button" variant="secondary" className="h-8 px-2" disabled={busy} onClick={() => camRef.current?.click()} title="Take a photo of the bill"><Icon name="eye" className="h-4 w-4" /> Photo</Button>
         <Button type="button" variant="secondary" className="h-8 px-2" disabled={busy} onClick={() => fileRef.current?.click()} title="Photos or PDF files"><Icon name="upload" className="h-4 w-4" /> {busy ? "Workingâ€¦" : label}</Button>
       </>}
-      <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => pick(e.currentTarget)} />
+      <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onClick={(e) => intercept(e, (f) => onFiles([f]))} onChange={(e) => pick(e.currentTarget)} />
+      {camera}
       <input ref={fileRef} type="file" accept={BILL_ACCEPT} multiple hidden onChange={(e) => pick(e.currentTarget)} />
     </div>
   );
@@ -65,7 +68,7 @@ const saved = (b: ShrunkBill) => (b.after < b.before ? `${fmtBytes(b.before)} â†
 export function BillPicker({ value, onChange, large }: { value: ShrunkBill[]; onChange: (v: ShrunkBill[]) => void; large?: boolean }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
-  const onFiles = async (l: FileList) => {
+  const onFiles = async (l: FileList | File[]) => {
     if (value.length + l.length > BILL_MAX_FILES) { toast(t("{n} files at most on one purchase", { n: BILL_MAX_FILES }), "error"); return; }
     setBusy(true);
     try { const got = await prepare(l); if (got.length) onChange([...value, ...got]); } finally { setBusy(false); }
@@ -100,7 +103,7 @@ export function SupplierBills({ purchaseId, initial, canEdit }: { purchaseId: nu
   const [busy, start] = useTransition();
   const [open, setOpen] = useState<AttachmentView | null>(null);
   const { ask, confirmDialog } = useConfirm();
-  const onFiles = (l: FileList) => {
+  const onFiles = (l: FileList | File[]) => {
     if (initial.length + l.length > BILL_MAX_FILES) { toast(`${BILL_MAX_FILES} files at most on one purchase`, "error"); return; }
     start(async () => {
       const got = await prepare(l);
