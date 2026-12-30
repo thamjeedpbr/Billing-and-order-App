@@ -41,7 +41,7 @@ export async function GET(req: NextRequest) {
       const db = await getDb();
       await db.transaction(async (tx) => {
         await saveVideo(tx, session.business!.id, { ...v, channel: "own", own: { ...v.own, refreshToken: await seal(t.refresh_token!), channelId: ch.id, channelTitle: ch.title } });
-        await logEvent(tx, { businessId: session.business!.id, userId: session.user.id, entity: "business", entityId: session.business!.id, action: "video_channel_connected", changes: { channel: ch.title } });
+        await logEvent(tx, { businessId: session.business!.id, userId: session.user.id, entity: "business", entityId: session.business!.id, action: "video_channel_connected" }); // no channel name: it must go when the shop disconnects
       });
       return back(page, `Connected: ${ch.title}`);
     }

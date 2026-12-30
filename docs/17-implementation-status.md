@@ -716,3 +716,8 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 ## Camera on a computer, YouTube Connect button — 2026-12-30
 - "Camera" / "Take photo" opens the webcam in the app on a computer (`components/shared/CameraPhoto.tsx`), where the browser ignored `capture` and showed the file window. Used on new repair jobs, record photos, used-device photos and supplier bills. Phones and tablets keep their own camera app.
 - Super admin › Integrations › YouTube: a **Connect YouTube channel** button and whether the platform channel is connected.
+
+## YouTube: ready for Google verification — 2026-12-30
+- Privacy page: a "Videos and YouTube" section; Settings › Video evidence links YouTube's terms and Google's privacy policy beside Connect.
+- Disconnecting a shop's own channel also ends the access at Google. The channel's name is no longer written to the activity log.
+- Application pack for the owner to submit: `docs/setup/google-youtube-verification.md`. Not submitted.

@@ -4,7 +4,7 @@ Staff record a short video of a device at intake, during work and at hand-over (
 
 ## Where the video goes (Settings › Video evidence, `video_evidence.settings`)
 - **Our YouTube channel** (default): the platform's channel, unlisted. Super admin sets `youtube.client_id / client_secret / refresh_token / channel_id` in Super admin › Integrations (group YouTube): save the client ID and secret, then **Connect YouTube channel** fills in the other two; limits `video.max_minutes`, `video.uploads_per_day`.
-- **Your own YouTube channel**: the shop connects its Google account (`/api/video/google/start` → `callback`, OAuth, scope youtube.upload); the refresh token is sealed (`secret-box`) in `settings.video.own` and never sent to the browser. "Disconnect" clears it.
+- **Your own YouTube channel**: the shop connects its Google account (`/api/video/google/start` → `callback`, OAuth, scopes youtube.upload + youtube); the refresh token is sealed (`secret-box`) in `settings.video.own` and never sent to the browser. "Disconnect" clears it and ends the access at Google (`endGoogleAccess`), except when that channel is also the platform's, because Google would then stop the platform's uploads too.
 - **Keep the file here**: no YouTube; the file goes to the app's file store through `/api/video/upload` (an API route, because server actions stop at 6 MB), up to `storageMaxMb`.
 
 ## Recording
@@ -25,6 +25,9 @@ Permissions: `video_evidence.view / record / share / delete` (delete is dangerou
 
 ## Data
 `video_evidence` (entity repair_job|used_device|rental, entity_id, stage, title, provider youtube|storage, channel, youtube_id, storage_key, content_type, size, duration, status uploading|ready|failed|deleted, show_customer, error, recorded_by/at). RLS on. Migration 0057.
+
+## Google verification
+The application pack (privacy wording, permission reasons, demo script): `docs/setup/google-youtube-verification.md`.
 
 ## Not built
 Live streaming (docs/30 slice F: Android RTMP → VPS relay).
