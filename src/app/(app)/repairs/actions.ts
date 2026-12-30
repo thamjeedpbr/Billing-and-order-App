@@ -10,6 +10,7 @@ import { repairSettings, REPAIR_MESSAGE_EVENTS, STICKER_SIZES } from "@/lib/serv
 import * as R from "@/lib/services/repair";
 import * as X from "@/lib/services/repair-extras";
 import { jobCharges, jobChargesSchema } from "@/lib/services/repair-prices";
+import * as I from "@/lib/services/repair-import";
 import type { Tx } from "@/lib/services/stock";
 
 /** Repair job actions (modules/repair.md): Zod → permission → one transaction in services/repair.ts. */
@@ -21,6 +22,16 @@ const jobId = z.object({ jobId: z.coerce.number().int() });
 export const createJobsAction = action({
   schema: R.createJobsSchema, permission: "repair.create",
   run: async (input, session) => { const r = await tx((t) => R.createJobs(t, session, input)); await touched(session, ...r.ids); return r; },
+});
+/** Import from Excel: whose rows these are and which items are in the shop already; then the jobs, one customer per call. */
+export const checkRepairImportAction = action({ schema: I.checkImportSchema, permission: "repair.create", run: (input, session) => I.checkRepairImport(session, input) });
+export const importRepairsAction = action({
+  schema: I.importJobsSchema, permission: "repair.create",
+  run: async (input, session) => {
+    const c = await I.importCustomer(session, input);
+    const r = await tx((t) => I.importJobs(t, session, c.id, input)); await touched(session, ...r.ids);
+    return { ...r, contactId: c.id, added: c.added };
+  },
 });
 export const updateJobAction = action({
   schema: R.updateJobSchema, permission: "repair.update",
