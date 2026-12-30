@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { appOrigin } from "@/lib/app-origin";
 import { getSession, can } from "@/lib/auth/session";
 import { seal } from "@/lib/db/secret-box";
 import { platformSettings } from "@/lib/platform-settings";
@@ -11,11 +12,11 @@ import { googleAuthUrl } from "@/lib/services/youtube";
  */
 export const dynamic = "force-dynamic";
 
-const redirectUriOf = (req: NextRequest) => `${(process.env.APP_URL ?? "").replace(/\/+$/, "") || req.nextUrl.origin}/api/video/google/callback`;
+const redirectUriOf = (req: NextRequest) => `${appOrigin(req)}/api/video/google/callback`;
 
 export async function GET(req: NextRequest) {
   const session = await getSession();
-  if (!session) return NextResponse.redirect(new URL("/login", req.url));
+  if (!session) return NextResponse.redirect(new URL("/login", appOrigin(req)));
   const forWhat = req.nextUrl.searchParams.get("for") === "platform" ? "platform" : "own";
   if (forWhat === "platform" ? !session.user.isSuperAdmin : !can(session, "video_evidence.settings")) return new NextResponse("You can't connect this channel", { status: 403 });
   const p = await platformSettings(["youtube.client_id"]);

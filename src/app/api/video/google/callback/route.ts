@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { appOrigin } from "@/lib/app-origin";
 import { inArray, sql } from "drizzle-orm";
 import { getSession } from "@/lib/auth/session";
 import { open, seal } from "@/lib/db/secret-box";
@@ -13,12 +14,12 @@ import { logEvent, logPlatform } from "@/lib/db/log";
 /** Google sends the user back here with a code: keep the refresh token (sealed) and the channel (docs/30 §4). */
 export const dynamic = "force-dynamic";
 
-const redirectUriOf = (req: NextRequest) => `${(process.env.APP_URL ?? "").replace(/\/+$/, "") || req.nextUrl.origin}/api/video/google/callback`;
+const redirectUriOf = (req: NextRequest) => `${appOrigin(req)}/api/video/google/callback`;
 
 export async function GET(req: NextRequest) {
-  const back = (path: string, msg: string) => NextResponse.redirect(new URL(`${path}?video=${encodeURIComponent(msg)}`, req.url));
+  const back = (path: string, msg: string) => NextResponse.redirect(new URL(`${path}?video=${encodeURIComponent(msg)}`, appOrigin(req)));
   const session = await getSession();
-  if (!session) return NextResponse.redirect(new URL("/login", req.url));
+  if (!session) return NextResponse.redirect(new URL("/login", appOrigin(req)));
   let st: { for: "own" | "platform"; bid: number | null; uid: number; exp: number };
   try { st = JSON.parse(await open(req.nextUrl.searchParams.get("state") ?? "")); } catch { return new NextResponse("This link has expired — start again", { status: 400 }); }
   const page = st.for === "platform" ? "/admin/integrations" : "/settings/video-evidence";
