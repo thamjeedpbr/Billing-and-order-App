@@ -8,7 +8,7 @@ import type { TaxSystem } from "@/lib/tax-system";
  * print and a shareable URL for free.
  */
 
-export type ColKind = "text" | "money" | "qty" | "int" | "date" | "datetime" | "pct" | "mono";
+export type ColKind = "text" | "money" | "qty" | "int" | "date" | "datetime" | "pct" | "mono" | "bar";
 export type Column = {
   key: string;
   label: string;
@@ -19,6 +19,10 @@ export type Column = {
   num?: boolean;
   /** Skip in the totals row even though numeric (e.g. a unit price). */
   noTotal?: boolean;
+  /** Left out of the phone's cards: a statement's column per branch, where the phone shows one (the branch picked, or all). */
+  wideOnly?: boolean;
+  /** An empty cell stays empty instead of reading 0 (a branch without a target). */
+  blank?: boolean;
   /** On screen and in print, rows are grouped under a heading row per value of this column (while unsorted); CSV keeps it a column. */
   group?: boolean;
   /** With `group`: the heading row is a tinted band (a deal over its items), not plain bold text. */
@@ -27,14 +31,30 @@ export type Column = {
   warn?: "above" | "below";
   /** Phones: the figure beside the row's name on its card (else a total or the last amount). */
   figure?: boolean;
+  /** Row field holding another kind for this cell: a table whose rows are different figures (money, a count, a %). */
+  kindKey?: string;
   /** Row field holding a panel key: the cell opens the report's side panel (`ReportDef.panel`, `?m=<key>`). */
   panel?: string;
 };
+/**
+ * `bar`: how much of a target is reached, in %. The row also holds `<key>_mark` (where it should be today, in %),
+ * `<key>_note` ("On track") and `<key>_bad` (1 = behind). A blank cell reads "No target".
+ */
 export type Cell = string | number | null | undefined;
+/** `_strong: 1` = a bold line (a total inside the table). */
 export type Row = Record<string, Cell>;
 export type Kpi = { label: string; value: string; kind?: "money" | "int" | "qty" | "text" | "pct"; hint?: string; tone?: "neutral" | "green" | "amber" | "red" | "blue" };
 
+/** A further table under a report's main one, with its own columns. Never sorted, never capped. */
+export type ReportSection = Pick<ReportResult, "columns" | "rows" | "totals" | "note"> & { title: string };
+
 export type ReportResult = {
+  /** Heading over the main table, when the report has more than one. */
+  title?: string;
+  /** More tables of the same report, one under the other (screen, print and CSV). */
+  sections?: ReportSection[];
+  /** The rows have an order of their own (a statement): no sorting by column. */
+  fixed?: boolean;
   columns: Column[];
   rows: Row[];
   /** Sticky footer; missing keys render blank. Omit to let the table sum numeric columns itself. */
@@ -75,7 +95,7 @@ export type ParamDef = { key: string; label: string; options: FilterOption[]; de
 /** One tab of a multi-view report; `run` receives it as `filters.view`. */
 export type ReportView = { value: string; label: string; hint: string; /** Placeholder of a free-text search box (arrives as `filters.q`); omit for no box. */ search?: string; /** This tab shows things as they are now: no date range on it. */ undated?: boolean };
 
-export type RangeKey = "today" | "yesterday" | "week" | "month" | "this_month" | "quarter" | "fy" | "all";
+export type RangeKey = "today" | "yesterday" | "week" | "month" | "this_month" | "last_month" | "quarter" | "fy" | "all";
 
 export type ReportFilters = {
   /** ISO dates in the business's time zone, inclusive. Empty strings when the report is undated or range = all. */
@@ -114,6 +134,8 @@ export type ReportDef = {
   defaultRange?: RangeKey;
   /** Date buttons on the toolbar, instead of the usual today · yesterday · 7 days · 30 days · this month · FY. */
   ranges?: RangeKey[];
+  /** Whole-business figures that can't be split by branch: only for people who see every branch (`seesAllBranches`). */
+  everyBranch?: boolean;
   /** Hide the location select (figures are not per location). */
   noLocation?: boolean;
   /** Extra selects; resolved per request so options can come from the DB. */

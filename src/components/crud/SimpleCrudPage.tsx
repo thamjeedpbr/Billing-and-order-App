@@ -25,10 +25,11 @@ export async function SimpleCrudPage({ cfgKey, path, searchParams, tabs }: { cfg
   const mayCreate = can(session, cfg.permissions.create), canCreate = mayCreate && !limit?.full;
   const isNew = sp.new === "1" && canCreate;
   const list = await listSimple(cfg, session, { search: q, page });
-  const initial = editId ? await getSimple(cfg, session, editId) : null;
+  const row = editId ? await getSimple(cfg, session, editId) : null;
+  const initial = row && cfg.toForm ? cfg.toForm(row, session) : row;
   const showForm = isNew || (editId && initial);
 
-  const fields = await Promise.all(cfg.fields.map(async ({ wordsFor, ...f }) => ({ ...f, ...wordsFor?.(session), options: typeof f.options === "function" ? await f.options(session) : f.options })));
+  const fields = await Promise.all(cfg.fields.filter((f) => !f.when || f.when(session)).map(async ({ wordsFor, when: _when, ...f }) => ({ ...f, ...wordsFor?.(session), options: typeof f.options === "function" ? await f.options(session) : f.options })));
   const columns = cfg.columns.filter((c) => !c.when || c.when(session));
   const action = saveSimpleAction.bind(null, cfgKey, editId && initial ? editId : null, path);
   const canUpdate = can(session, cfg.permissions.update), canDelete = can(session, cfg.permissions.delete);

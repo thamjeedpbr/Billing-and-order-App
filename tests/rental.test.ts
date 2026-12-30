@@ -473,6 +473,29 @@ run("rental extras", () => {
       expect(rep.utilisation.find((u) => u.productId === f.cam.productId)?.units).toBe(2);
     });
   });
+
+  it("reports: only the user's own branches; reports over every branch or every branch ticked shows all", { timeout: 60000 }, async () => {
+    await inRollback(async (tx) => {
+      const f = await fixture(tx);
+      const r = await f.book({ startAt: hoursFromNow(-48), endAt: hoursFromNow(-24), lines: [{ productId: f.cam.productId, qty: 1 }] });
+      await handOverTx(tx, f.session, handOverSchema.parse({ id: r.id, deposit: { paymentMethodId: f.CASH, amount: 2000 } }));
+      const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+      const at = (ids: number[], keep: string[] = [], x: Partial<Session> = {}) => ({ ...f.session, ...x, locationIds: ids,
+        permissions: new Set([...[...f.session.permissions].filter((k) => !["location.access_all", "report.view_all_locations"].includes(k)), ...keep]) }) as Session;
+      const [other] = await tx.execute<{ id: number }>(sql`insert into locations (business_id, name) values (${f.bid}, 'T-Other branch') returning id::int`);
+      const see = async (s: Session) => {
+        const rep = await rentalReportTx(tx, s, { from: today, to: today });
+        return { held: rep.deposits.some((d) => d.id === r.id), late: rep.overdue.some((o) => o.rentalId === r.id), taken: Number(rep.summary.depositsTaken), units: rep.utilisation.find((u) => u.productId === f.cam.productId)?.units, serials: rep.unitUtilisation.filter((u) => u.productId === f.cam.productId).length };
+      };
+      const all = { held: true, late: true, units: 2, serials: 2 };
+      const mine = await see(at([f.F]));
+      expect(mine).toMatchObject(all); expect(mine.taken).toBeGreaterThanOrEqual(2000);
+      expect(await see(at([other!.id]))).toEqual({ held: false, late: false, taken: 0, units: 0, serials: 0 });
+      expect(await see(at([]))).toEqual({ held: false, late: false, taken: 0, units: 0, serials: 0 });
+      expect(await see(at([other!.id], ["report.view_all_locations"]))).toMatchObject(all);
+      expect(await see(at([other!.id], [], { everyLocation: true }))).toMatchObject(all);
+    });
+  });
 });
 
 // ───────────────────────────── monthly bills, add-ons on New rental, bulk partial return (docs/25 "Still open") ─────────────────────────────

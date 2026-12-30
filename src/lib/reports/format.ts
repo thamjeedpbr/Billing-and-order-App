@@ -19,7 +19,7 @@ export function csvCell(c: Column, v: Cell, tz?: string | null): string {
   if (v == null) return "";
   if (c.kind === "date") return fmtDate(String(v), tz);
   if (c.kind === "datetime") return fmtDateTime(String(v), tz);
-  if (["money", "qty", "int", "pct"].includes(c.kind ?? "")) return String(Number(v));
+  if (["money", "qty", "int", "pct", "bar"].includes(c.kind ?? "")) return String(Number(v));
   return String(v);
 }
 
@@ -32,7 +32,7 @@ export function toCsv(columns: Column[], rows: Row[], totals?: Row | null, tz?: 
   return "﻿" + lines.join("\n");
 }
 
-const NUMERIC = new Set(["money", "qty", "int", "pct"]);
+const NUMERIC = new Set(["money", "qty", "int", "pct", "bar"]);
 /** Client-visible sort: `col` ascending, `-col` descending. Numeric kinds compare as numbers, dates as strings (ISO). */
 export function sortRows(columns: Column[], rows: Row[], sort: string): Row[] {
   if (!sort) return rows;

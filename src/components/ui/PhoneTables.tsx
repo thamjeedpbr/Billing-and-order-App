@@ -38,6 +38,7 @@ function mark(table: HTMLTableElement) {
     for (const td of tr.cells) {
       const label = labels[at] ?? "", controls = td.querySelector("button, a[role=button], input, select, textarea") !== null;
       const kind = td.colSpan > 1 ? (text(td) || controls ? (at === 0 && [...tr.cells].slice(1).some((c) => !EMPTY.test(text(c))) ? "title" : "full") : "none") // a group or total row: its name beside its figure
+        : td.classList.contains("wide-only") ? "none"
         : at === title ? (EMPTY.test(text(td)) && !controls && !td.querySelector("img, svg") ? "none" : "title")
         : /^(#|sl\.?)$/i.test(label) ? "none"
         : !text(td) && !controls && !td.querySelector("img, svg") ? "none"

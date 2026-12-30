@@ -2,6 +2,7 @@ import "server-only";
 import { stockValueTotal } from "./stock-value";
 import { sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
+import { seesAllBranches } from "@/lib/auth/locations";
 import { can, type Session } from "@/lib/auth/session";
 import { localDate, resolveRange } from "@/lib/reports/range";
 import { window, locScope } from "@/lib/reports/sql";
@@ -30,7 +31,7 @@ export function dashFilters(session: Session, sp: SPRec): ReportFilters {
   // Custom windows are capped so the chart never draws years of bars.
   const range = r.range === "all" || !r.from ? { from: localDate(tz, 29), to: localDate(tz), range: "month" as const } : r;
   const loc = num(sp, "locationId");
-  const allLoc = can(session, "location.access_all") || can(session, "report.view_all_locations");
+  const allLoc = seesAllBranches(session);
   return { ...range, to: range.to || localDate(tz), locationId: loc && (allLoc || session.locationIds.includes(loc)) ? loc : null, params: {}, tz, sort: "", view: "", q: "" };
 }
 

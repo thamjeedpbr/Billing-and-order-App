@@ -6,7 +6,7 @@ import Link from "next/link";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import * as s from "@/lib/db/schema";
 import { getDb } from "@/lib/db/client";
-import type { Session } from "@/lib/auth/session";
+import { can, type Session } from "@/lib/auth/session";
 import { limitReached, schemaFromFields, type SimpleCrudConfig, type FieldDef } from "../simple";
 import { AppError } from "@/lib/errors";
 import { locationLimit } from "@/lib/platform/subscription";
@@ -14,6 +14,8 @@ import { assertOpeningOpen, signedOpening } from "@/lib/services/period-lock";
 import { myAccountsWhere } from "@/lib/auth/locations";
 import { normalizePhone } from "@/lib/phone";
 import { businessCountry } from "@/lib/countries";
+import { TARGET_INFO, TARGET_METRICS, targetMetricsOn } from "@/lib/branch-targets";
+import { targetField, targetsFromForm, targetsToForm } from "@/lib/services/branch-targets";
 import { taxWords } from "@/lib/tax-system";
 import { accountCell, balanceCell, statusCell, typeCell } from "./payment-account-cells";
 
@@ -197,12 +199,15 @@ export const locations = simple({
   key: "locations", title: "Locations", singular: "location", table: s.locations,
   // how many locations the company may have (2 unless its plan or Super admin allows more, docs/19 §14), counted inside the insert's transaction one create at a time per business (two at once
   // would otherwise both pass)
-  guardInsert: async (tx, session) => {
+  guardInsert: async (tx, session, values) => {
     const max = locationLimit(session.sub);
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('plan_shops'), ${session.business!.id}::int)`);
     const [c] = await tx.select({ n: sql<number>`count(*)::int` }).from(s.locations).where(and(eq(s.locations.businessId, session.business!.id), isNull(s.locations.deletedAt)));
     if (Number(c?.n ?? 0) >= max) throw limitReached(locationsFull(max));
+    await targetsFromForm(tx, session, null, values);
   },
+  guardUpdate: (tx, session, id, values) => targetsFromForm(tx, session, id, values),
+  toForm: targetsToForm,
   createLimit: async (session) => {
     const max = locationLimit(session.sub);
     const [c] = await (await getDb()).select({ n: sql<number>`count(*)::int` }).from(s.locations).where(and(eq(s.locations.businessId, session.business!.id), isNull(s.locations.deletedAt)));
@@ -246,6 +251,13 @@ export const locations = simple({
     { name: "stateCode", label: "GST state code", type: "text", placeholder: "32", wordsFor: (s) => taxWords(s.business).india ? {} : { label: "State code", placeholder: "", hint: "Only for India's GST — leave empty" } },
     { name: "zipCode", label: "PIN code", type: "text", wordsFor: (s) => taxWords(s.business).india ? {} : { label: "Postcode" } }, { name: "mobile", label: "Mobile", type: "text" }, { name: "email", label: "Email", type: "text" },
     { name: "isActive", label: "Active", type: "checkbox" },
+    // monthly targets (modules/branches.md §Targets): saved by targetsFromForm into locations.targets
+    ...TARGET_METRICS.map((m, i): FieldDef => ({
+      name: targetField(m), label: TARGET_INFO[m].count ? `${TARGET_INFO[m].label} (jobs)` : TARGET_INFO[m].label, type: "number", placeholder: "No target",
+      when: (s) => can(s, "location.targets") && targetMetricsOn(s.business?.enabledModules).includes(m),
+      wordsFor: (s) => (TARGET_INFO[m].count ? {} : { label: `${TARGET_INFO[m].label} (${s.business?.currencySymbol ?? ""})` }),
+      ...(i === 0 ? { section: { title: "Monthly targets", hint: "Optional. Used every month until you change them. Leave a box empty for no target." } } : {}),
+    })),
   ],
   columns: [{ key: "name", label: "Location", sub: ["code", "city", "state"], render: (r) => r.switchedOff ? `${r.name} (turned off by us — contact us)` : String(r.name) }, { key: "mobile", label: "Contact", sub: ["email"] }, { key: "stateCode", label: "GST state", render: (r) => r.stateCode ? `code ${r.stateCode}` : "—", when: (s) => taxWords(s.business).india }, { key: "isActive", label: "Status", badge: { yes: "active", no: "inactive", noTone: "red" } }],
   searchColumns: [s.locations.name, s.locations.code, s.locations.city],

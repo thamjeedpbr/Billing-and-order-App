@@ -21,7 +21,7 @@ describe("locations per company (docs/19 §14)", () => {
   });
   it("refuses a location past the limit", async () => {
     const tx = (n: number) => ({ execute: async () => [], select: () => ({ from: () => ({ where: async () => [{ n }] }) }) }) as never;
-    const session = (max?: number) => ({ business: { id: 1 }, sub: subscriptionState(sub(max), plan(null)) }) as never;
+    const session = (max?: number) => ({ business: { id: 1 }, permissions: new Set(), denied: new Set(), sub: subscriptionState(sub(max), plan(null)) }) as never;
     await expect(locations.guardInsert!(tx(1), session(), {})).resolves.toBeUndefined();
     await expect(locations.guardInsert!(tx(2), session(), {})).rejects.toThrow("You can have 2 locations");
     await expect(locations.guardInsert!(tx(2), session(3), {})).resolves.toBeUndefined();

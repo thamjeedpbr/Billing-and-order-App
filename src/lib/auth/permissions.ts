@@ -13,7 +13,7 @@ const def = (module: string, actions: Array<string | [string, { dangerous?: bool
 
 export const PERMISSIONS: PermissionDef[] = [
   ...def("dashboard", ["view", "widget.kpis", "widget.revenue", "widget.credit", "widget.dues", "widget.stock", "widget.recent", "widget.top", "widget.system"]),
-  ...def("location", [["access_all", { label: "See and work in every branch (main branch user)" }], "switch", ["overview", { label: "Branch reports: each module's figures by branch, for the branches this person is given" }]]),
+  ...def("location", [["access_all", { label: "See and work in every branch (main branch user)" }], "switch", ["overview", { label: "Branch reports: each module's figures by branch, for the branches this person is given" }], ["targets", { label: "Set the monthly targets of the branches this person is given" }]]),
   ...def("contact", [
     "customer.view_all", "customer.view_own", "customer.create", "customer.update", ["customer.delete", { dangerous: true }], "customer.deactivate",
     "supplier.view_all", "supplier.view_own", "supplier.create", "supplier.update", ["supplier.delete", { dangerous: true }],
@@ -207,8 +207,13 @@ const BASE_ROLES: Record<string, (k: string) => boolean> = {
   Accountant: (k) => k.startsWith("payment.") || k.startsWith("account.") || k.startsWith("expense.") || k.startsWith("report.") || ["hrm.view", "hrm.pay_details", "hrm.payroll.create", "hrm.payroll.approve", "hrm.payroll.pay", "contact.view_ledger", "contact.share_statement", "contact.export_statement", "dashboard.view"].includes(k),
   Viewer: (k) => /\.view(_all|_own)?$/.test(k) || k.startsWith("report."),
 };
-/** modules/investments.md §Permissions: investors' money is the owner's business — no built-in role but Admin gets any of it. */
-const ADMIN_ONLY = (k: string) => k.startsWith("investments.");
+/** Every branch at once: working in all of them, the Branch reports, and reports over every branch. Everyone else sees the branches ticked on their user. */
+export const ALL_BRANCH_KEYS = ["location.access_all", "location.overview", "report.view_all_locations"];
+/**
+ * No built-in role but Admin gets any of these: investors' money (modules/investments.md §Permissions), branch targets
+ * (modules/branches.md §Targets) and every branch at once (2026-12-29, modules/permissions-roles.md §Branch access; migration 0114 took them off the existing roles).
+ */
+const ADMIN_ONLY = (k: string) => k.startsWith("investments.") || ALL_BRANCH_KEYS.includes(k) || k === "location.targets";
 export const DEFAULT_ROLES: Record<string, (k: string) => boolean> = Object.fromEntries(
   Object.entries(BASE_ROLES).map(([name, pick]) => [name, (k: string) => k === "ai.connect" || k === "hrm.self" || (name === "Admin" ? pick(k) : !ADMIN_ONLY(k) && pick(k))]),
 );

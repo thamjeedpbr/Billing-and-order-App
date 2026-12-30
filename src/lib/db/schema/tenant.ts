@@ -2,6 +2,7 @@ import { pgTable, text, boolean, smallint, integer, jsonb, timestamp, numeric, c
 import { sql } from "drizzle-orm";
 import { id, fk, timestamps, softDelete, pct } from "./_shared";
 import { countries } from "./countries";
+import type { BranchTargets } from "../../branch-targets";
 
 // docs/03 §1 — tenant
 export const businesses = pgTable("businesses", {
@@ -70,6 +71,8 @@ export const locations = pgTable("locations", {
   zatcaAddress: jsonb("zatca_address").notNull().default(sql`'{}'::jsonb`),
   /** Super admin turned this shop off (docs/19 §14): no new bills in it. Set there only — the company's own "Active" is is_active. */
   switchedOff: boolean("switched_off").notNull().default(false),
+  /** monthly targets (lib/branch-targets.ts): { from: { "2026-12": { sales: "850000" } }, only: { … } } */
+  targets: jsonb("targets").$type<BranchTargets>().notNull().default(sql`'{}'::jsonb`),
   isActive: boolean("is_active").notNull().default(true),
   customFields: jsonb("custom_fields").notNull().default(sql`'{}'::jsonb`),
   ...timestamps,

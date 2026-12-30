@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Branch targets and combined report mock-up</title>
+<style>
+  :root { --brand:#0B3D91; --accent:#1A5FE0; --soft:#E8F0FD; --track:#DCE6F7; --stop:#C62828; --ink:#121C2E; --ink-2:#5B6882; --line:#D5DEEA; --line-soft:#E6ECF5; --zebra:#F4F7FC; --app:#F1F4F9; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#dfe5ee; color:var(--ink); font:14px/1.4 "IBM Plex Sans",system-ui,sans-serif; font-variant-numeric:tabular-nums; }
+  button, select, input { font:inherit; color:inherit; } button { cursor:pointer; }
+  :is(button,select,input):focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  .demo { display:flex; flex-wrap:wrap; gap:8px 10px; align-items:center; padding:10px 16px; background:#fff; border-bottom:1px solid var(--line); } .demo b { margin-right:auto; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:7px; background:#fff; overflow:hidden; max-width:100%; }
+  .seg button { height:32px; padding:0 11px; border:0; border-right:1px solid var(--line-soft); background:none; font-size:13px; white-space:nowrap; } .seg button:last-child { border-right:0; }
+  .seg button[aria-pressed=true] { background:var(--brand); color:#fff; font-weight:600; }
+  .frame { max-width:1240px; margin:16px auto; background:var(--app); border:1px solid #c9d2df; border-radius:10px; overflow:hidden; }
+  .band { height:44px; background:var(--brand); color:#fff; display:flex; align-items:center; padding:0 14px; font-weight:600; }
+  .page { padding:14px 16px 18px; }
+  h1 { margin:0; font-size:22px; font-weight:600; display:flex; flex-wrap:wrap; gap:4px 10px; align-items:baseline; } h2 { margin:16px 2px 6px; font-size:15px; }
+  .tag { font-size:13px; font-weight:500; color:var(--brand); background:var(--soft); border-radius:6px; padding:1px 8px; }
+  .desc { margin:3px 0 0; color:var(--ink-2); font-size:13px; }
+  .tabs { position:relative; display:flex; gap:2px; margin-top:12px; border-bottom:1px solid var(--line); overflow-x:auto; }
+  .tabs button { border:0; background:none; padding:8px 11px 9px; border-bottom:2px solid transparent; color:var(--ink-2); font-weight:500; white-space:nowrap; }
+  .tabs button[aria-selected=true] { color:var(--brand); border-color:var(--brand); font-weight:600; }
+  .filters { display:flex; flex-wrap:wrap; gap:8px; padding:10px 0; } .push { margin-left:auto; }
+  .field { height:32px; border:1px solid var(--line); border-radius:7px; background:#fff; padding:0 10px; font-size:13px; }
+  .btn { height:32px; border:1px solid var(--line); border-radius:7px; background:#fff; padding:0 12px; font-weight:600; font-size:13px; } .btn.main { background:var(--brand); border-color:var(--brand); color:#fff; }
+  .box { background:#fff; border:1px solid var(--line); border-radius:10px; }
+  .kpis { display:grid; grid-template-columns:repeat(4,1fr); margin-bottom:10px; } .kpis > div { padding:10px 14px; border-left:1px solid var(--line-soft); } .kpis > div:first-child { border:0; }
+  .kpis.six { grid-template-columns:repeat(6,1fr); }
+  .kpis span, small { display:block; color:var(--ink-2); font-size:12px; font-weight:400; } .kpis b { font-size:19px; }
+  .scroll { overflow-x:auto; } table { width:100%; border-collapse:collapse; } th { text-align:left; font-size:12px; font-weight:600; color:var(--ink-2); background:var(--zebra); white-space:nowrap; }
+  th, td { padding:8px 12px; border-bottom:1px solid var(--line-soft); } .n { text-align:right; white-space:nowrap; } tfoot td { font-weight:700; background:var(--zebra); border-bottom:0; } tbody tr:hover td { background:var(--soft); }
+  tr.sum td { font-weight:700; background:var(--zebra); } td.in { padding-left:26px; } .all { background:var(--soft); font-weight:600; }
+  .bad { color:var(--stop); font-weight:600; } .mut { color:var(--ink-2); }
+  .meter { position:relative; height:8px; border-radius:4px; background:var(--track); min-width:110px; margin:5px 0 3px; } .meter i { position:absolute; inset:0 auto 0 0; border-radius:4px; background:var(--accent); } .meter u { position:absolute; top:-3px; bottom:-3px; width:2px; background:var(--ink); }
+  .note { color:var(--ink-2); font-size:12.5px; margin:10px 2px 0; }
+  .form { max-width:680px; margin:0 auto; } .form .hd { padding:12px 16px; border-bottom:1px solid var(--line-soft); font-size:16px; font-weight:600; } .form .bd { padding:14px 16px; } .form .ft { padding:12px 16px; border-top:1px solid var(--line-soft); display:flex; justify-content:flex-end; gap:8px; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:10px 14px; } label { display:block; font-size:13px; font-weight:500; } label input, label select { display:block; width:100%; margin-top:3px; height:34px; } .sec { margin:16px 0 8px; padding-top:12px; border-top:1px solid var(--line-soft); } .sec b { display:block; }
+  .cell { width:112px; text-align:right; }
+  .phone { max-width:390px; border-radius:18px; } .phone .page { padding:12px; } .phone .kpis { grid-template-columns:1fr 1fr; } .phone .kpis > div { border-left:0; border-bottom:1px solid var(--line-soft); padding:8px 12px; } .phone .kpis b { font-size:17px; }
+  .phone .tabs { margin-top:0; } .phone .filters .seg, .phone .filters .field { width:100%; } .phone .filters .seg button { flex:1; padding:0 4px; } .phone .seg button, .phone .field, .phone .btn { height:38px; } .phone .two { grid-template-columns:1fr; } .phone .form .ft .btn { flex:1; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:16px; padding:12px 14px; margin-bottom:10px; } .card .h { display:flex; justify-content:space-between; gap:10px; font-size:16px; margin-bottom:6px; } .card .g { display:grid; grid-template-columns:1fr 1fr; gap:6px 14px; } .card .g b { font-size:14.5px; } .card .line { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:4px 0; }
+  @media (max-width:760px) { .kpis, .kpis.six { grid-template-columns:1fr 1fr; } .frame { margin:10px; } }
+</style>
+</head>
+<body>
+<div class="demo"><b>Mock-up: branch targets and combined report (sample figures)</b><div class="seg" id="scr"></div><div class="seg" id="view"></div></div>
+<div id="app"></div>
+<script>
+const DAY = 29, DAYS = 31, NAMES = ["Kakkanad","Edappally","Aluva","Kaloor"];
+const sales = [812000,564000,238000,431000], lastS = [748000,590000,205000,398000], repInc = [196000,121000,64000,88000], rent = [54000,0,22000,31000];
+// repairs: in the shop on the 1st + received - completed - returned/cancelled = pending now
+const open0 = [14,9,6,8], recv = [92,61,34,47], done = [84,49,33,43], ret = [5,4,2,3], lastD = [78,55,27,41], late = [3,6,0,2], days = [2.1,3.8,1.9,2.6], back = [2,4,1,1];
+const split = [[2,3,1,3,4,4],[2,2,2,4,5,2],[1,1,0,1,1,1],[1,1,1,2,2,2]], ST = ["Received","Diagnosing","Waiting approval","Waiting for parts","In progress","Ready"];
+const B = NAMES.map((name,i) => { const s = sales[i], r = repInc[i], t = rent[i], sc = Math.round(s*.71), rc = Math.round(r*.38), tc = Math.round(t*.12), e = [[45000,32000,18000,26000][i],[118000,86000,41000,62000][i],[21000,17000,8000,12500][i]], gross = s+r+t-sc-rc-tc, exp = e[0]+e[1]+e[2];
+  return { name, sales:s, last:lastS[i], rep:r, rent:t, sc, rc, tc, inc:s+r+t, cogs:sc+rc+tc, gross, e0:e[0], e1:e[1], e2:e[2], exp, net:gross-exp, open0:open0[i], recv:recv[i], done:done[i], ret:ret[i], pend:open0[i]+recv[i]-done[i]-ret[i], lastD:lastD[i], late:late[i], days:days[i], back:back[i], st:split[i] }; });
+const T = { sales:{l:"Sales",v:[850000,650000,220000,450000]}, done:{l:"Repairs completed",int:1,v:[85,65,30,45]}, rep:{l:"Repair income",v:[200000,150000,60000,90000]}, rent:{l:"Rental income",v:[50000,null,25000,30000]}, net:{l:"Net profit",v:[150000,90000,35000,70000]} };
+const STAFF = [["Anoop","Kakkanad","Sales",148,421000,0,0,0,null],["Reshma","Kakkanad","Sales",131,391000,0,0,0,null],["Vishnu","Kakkanad","Technician",0,0,47,112000,1,1.8],["Jithin","Kakkanad","Technician",0,0,37,84000,1,2.5],["Farhan","Edappally","Sales",172,564000,0,0,0,null],["Sanal","Edappally","Technician",0,0,49,121000,4,3.8],["Neethu","Aluva","Sales and repairs",96,238000,33,64000,1,1.9],["Akhil","Kaloor","Sales",119,431000,0,0,0,null],["Binoy","Kaloor","Technician",0,0,43,88000,1,2.6]].map(a => ({ name:a[0], br:a[1], job:a[2], bills:a[3], sales:a[4], done:a[5], lab:a[6], back:a[7], days:a[8] }));
+let scr = "report", view = innerWidth < 600 ? "phone" : "desk", tab = "Combined", one = "";
+const m = v => (v < 0 ? "−" : "") + "₹" + Math.abs(Math.round(v)).toLocaleString("en-IN"), n = v => String(v), ph = () => view === "phone";
+const rows = () => B.filter(b => !one || b.name === one), sum = (k,r=rows()) => r.reduce((a,b) => a + b[k], 0);
+const target = (k,r=rows()) => { const v = r.map(b => T[k].v[B.indexOf(b)]).filter(x => x != null); return v.length ? v.reduce((a,b) => a+b, 0) : null; };
+const seg = (list,on,key) => list.map(([k,l]) => `<button data-${key}="${k}" aria-pressed="${k===on}">${l}</button>`).join("");
+const vs = (now,was) => { const p = Math.round((now-was)/was*100); return p === 0 ? "Same as last month" : `${p > 0 ? "▲" : "▼"} ${Math.abs(p)}% on last month`; };
+// the mark on the bar = where the branch should be today; under it = behind
+function meter(got, t, int) { if (t == null) return `<span class="mut">No target</span>`; const pc = Math.round(got/t*100), pace = DAY/DAYS*100, w = got >= t ? "Reached" : pc >= pace ? "On track" : `Behind by ${int ? Math.ceil(t*DAY/DAYS-got) : m(t*DAY/DAYS-got)}`;
+  return `<div class="meter" title="${int?got:m(got)} of ${int?t:m(t)}. Expected by today: ${int?Math.round(t*DAY/DAYS):m(t*DAY/DAYS)}"><i style="width:${Math.max(0,Math.min(100,pc))}%"></i><u style="left:${pace}%"></u></div><small class="${w[0]==="B"?"bad":""}">${pc}% · ${w}</small>`; }
+const tile = (l,v,s="",bad) => `<div><span>${l}</span><b class="${bad?"bad":""}">${v}</b>${s?`<small>${s}</small>`:""}</div>`;
+const tiles = (a,six) => `<div class="box kpis ${six?"six":""}">${a.join("")}</div>`;
+const total = () => one || "All branches";
+// columns: [label, value(row or null for the total)]. The first is the figure a phone card shows big
+function table(cols, note) { const r = rows();
+  if (ph()) return (one ? r : [null].concat(r)).map(b => `<div class="card"><div class="h"><b>${b?b.name:"All branches"}</b><b>${cols[0][1](b)}<small style="text-align:right">${cols[0][0]}</small></b></div><div class="g">${cols.slice(1).map(c => `<div><small>${c[0]}</small>${/meter|mut/.test(c[1](b))?c[1](b):`<b>${c[1](b)}</b>`}</div>`).join("")}</div></div>`).join("") + (note?`<p class="note">${note}</p>`:"");
+  return `<div class="box scroll"><table><thead><tr><th>Branch</th>${cols.map(c => `<th class="${c[2]?"":"n"}">${c[0]}</th>`).join("")}</tr></thead><tbody>${r.map(b => `<tr><td><b>${b.name}</b></td>${cols.map(c => `<td class="${c[2]?"":"n"}">${c[1](b)}</td>`).join("")}</tr>`).join("")}</tbody>${one?"":`<tfoot><tr><td>All branches</td>${cols.map(c => `<td class="${c[2]?"":"n"}">${c[1](null)}</td>`).join("")}</tr></tfoot>`}</table></div>${note?`<p class="note">${note}</p>`:""}`; }
+const val = (k,f=m) => b => f(b ? b[k] : sum(k)), tg = (k,int) => b => { const t = b ? T[k].v[B.indexOf(b)] : target(k); return t == null ? "–" : int ? n(t) : m(t); }, mt = (k,int) => b => meter(b ? b[k] : (k === "rent" ? sum(k,rows().filter(x => T.rent.v[B.indexOf(x)] != null)) : sum(k)), b ? T[k].v[B.indexOf(b)] : target(k), int);
+const red = k => b => { const v = b ? b[k] : sum(k); return v ? `<span class="bad">${v}</span>` : "0"; };
+const avg = b => (b ? b.days : rows().reduce((a,x) => a + x.days*x.done, 0)/sum("done")).toFixed(1);
+const TABS = {
+  Combined:{ d:"Every branch and module together, against its target.", b:() => tiles([tile("Total income",m(sum("inc")),"Sales, repairs and rental"),tile("Net profit",m(sum("net")),`${Math.round(sum("net")/target("net")*100)}% of target`),tile("Repairs completed",sum("done"),`${sum("pend")} pending now`),tile("Behind target",rows().filter(b => b.sales < T.sales.v[B.indexOf(b)]*DAY/DAYS).length + ` of ${rows().length}`,"branches, on sales")])
+    + `<h2>Target reached, ${total().toLowerCase()==="all branches"?"all branches":total()}</h2>` + (ph() ? `<div class="card">${Object.entries(T).map(([k,t]) => `<div style="padding:5px 0"><div class="line" style="padding:0"><span>${t.l}</span><b>${val(k,t.int?n:m)(null)}</b></div>${mt(k,t.int)(null)}</div>`).join("")}</div>`
+      : `<div class="box scroll"><table><thead><tr><th>Module</th><th class="n">Got</th><th class="n">Target</th><th>Reached</th></tr></thead><tbody>${Object.entries(T).map(([k,t]) => `<tr><td><b>${t.l}</b></td><td class="n">${val(k,t.int?n:m)(null)}</td><td class="n">${tg(k,t.int)(null)}</td><td>${mt(k,t.int)(null)}</td></tr>`).join("")}</tbody></table></div>`)
+    + `<h2>Branch by branch</h2>` + table([["Net profit",val("net")],["Sales",val("sales")],["Repair income",val("rep")],["Rental income",val("rent")],["Repairs completed",val("done",n)],["Sales target",mt("sales"),1],["Profit target",mt("net"),1]],"The mark on each bar is where the branch should be today (day 29 of 31).") },
+  "Profit & loss":{ d:"The full profit and loss, a column for each branch and one for all.", b:pl },
+  Sales:{ d:"Sales against target and last month.", b:() => tiles([tile("Sales",m(sum("sales")),vs(sum("sales"),sum("last"))),tile("Target",m(target("sales"))),tile("Still to get",m(Math.max(0,target("sales")-sum("sales"))),`${DAYS-DAY} days left`),tile("Last month",m(sum("last")))]) + table([["Sales",val("sales")],["Target",tg("sales")],["Reached",mt("sales"),1],["Last month",val("last")],["Change",b => vs(b?b.sales:sum("sales"),b?b.last:sum("last")).replace(" on last month","")],["Share of total",b => Math.round((b?b.sales:sum("sales"))/sum("sales",B)*100)+"%"]]) },
+  Repairs:{ d:"What came in, what was completed and what is still pending.", b:() => tiles([tile("Received",sum("recv")),tile("Completed",sum("done"),vs(sum("done"),sum("lastD"))),tile("Pending now",sum("pend")),tile("Overdue",sum("late"),"past the promised date",sum("late")>0),tile("Average days",avg(null),"to complete"),tile("Came back",sum("back"),"after delivery")],1)
+    + table([["Completed",val("done",n)],["In shop on the 1st",val("open0",n)],["Received",val("recv",n)],["Returned or cancelled",val("ret",n)],["Pending now",val("pend",n)],["Overdue",red("late")],["Average days",avg],["Repair income",val("rep")],["Target",mt("done",1),1]],"In shop on the 1st + received − completed − returned = pending now.")
+    + `<h2>Pending now, by status</h2>` + table([["Pending",val("pend",n)],...ST.map((s,i) => [s,b => n(b ? b.st[i] : rows().reduce((a,x) => a + x.st[i], 0))])]) + `<h2>By technician</h2>` + staff(true) },
+  Rental:{ d:"Rental income against target.", b:() => table([["Rental income",val("rent")],["Target",tg("rent")],["Reached",mt("rent"),1]],"Edappally does not rent, so it has no target.") },
+  Staff:{ d:"Each person's sales and repairs, from every branch.", b:() => staff(false) },
+};
+function pl() { const cols = rows(), L = [["Income"],["Sales","sales"],["Repairs","rep"],["Rental","rent"],["Total income","inc",1],["Cost"],["Cost of goods sold","sc"],["Repair parts","rc"],["Rental cost","tc"],["Gross profit","gross",1],["Expenses"],["Rent","e0"],["Salaries","e1"],["Other","e2"],["Total expenses","exp",1],["Net profit","net",1]];
+  const extra = [["Net profit %",b => Math.round((b?b.net:sum("net"))/(b?b.inc:sum("inc"))*100)+"%"],["Profit target",mt("net")]], phc = ph() || one;
+  return tiles([tile("Total income",m(sum("inc"))),tile("Gross profit",m(sum("gross"))),tile("Expenses",m(sum("exp"))),tile("Net profit",m(sum("net")),"",sum("net")<0)]) + `<div class="box scroll"><table><thead><tr><th></th>${phc?"":cols.map(b => `<th class="n">${b.name}</th>`).join("")}<th class="n">${total()}</th></tr></thead><tbody>${L.map(([l,k,s]) => !k ? `<tr><td colspan="9" class="mut"><b>${l}</b></td></tr>` : `<tr class="${s?"sum":""}"><td class="${s?"":"in"}">${l}</td>${phc?"":cols.map(b => `<td class="n ${b[k]<0?"bad":""}">${m(b[k])}</td>`).join("")}<td class="n all">${m(sum(k))}</td></tr>`).join("")}${extra.map(([l,f]) => `<tr><td>${l}</td>${phc?"":cols.map(b => `<td class="n">${f(b)}</td>`).join("")}<td class="n all">${f(null)}</td></tr>`).join("")}</tbody></table></div>${ph()?`<p class="note">Choose a branch above to see its own profit and loss.</p>`:`<p class="note">Costs not tied to a branch show in their own column, for people who see every branch.</p>`}`; }
+function staff(tech) { const r = STAFF.filter(s => (!one || s.br === one) && (!tech || s.done)), S = k => r.reduce((a,s) => a + s[k], 0), z = (v,f=n) => v ? f(v) : "–";
+  const c = (tech?[]:[["Bills",s => z(s.bills),"bills"],["Sales",s => z(s.sales,m),"sales",m]]).concat([["Repairs completed",s => z(s.done),"done"],["Repair income",s => z(s.lab,m),"lab",m],["Average days",s => s.days ?? "–"],["Came back",s => s.done ? (s.back>2?`<span class="bad">${s.back}</span>`:n(s.back)) : "–","back"]]);
+  if (ph()) return r.map(s => `<div class="card"><div class="h"><b>${s.name}<small>${s.br} · ${s.job}</small></b></div><div class="g">${c.filter(x => x[1](s) !== "–").map(x => `<div><small>${x[0]}</small><b>${x[1](s)}</b></div>`).join("")}</div></div>`).join("");
+  return `<div class="box scroll"><table><thead><tr><th>${tech?"Technician":"Staff"}</th><th>Branch</th>${tech?"":"<th>Work</th>"}${c.map(x => `<th class="n">${x[0]}</th>`).join("")}</tr></thead><tbody>${r.map(s => `<tr><td><b>${s.name}</b></td><td>${s.br}</td>${tech?"":`<td>${s.job}</td>`}${c.map(x => `<td class="n">${x[1](s)}</td>`).join("")}</tr>`).join("")}</tbody><tfoot><tr><td colspan="${tech?2:3}">Total</td>${c.map(x => `<td class="n">${x[2]?(x[3]||n)(S(x[2])):""}</td>`).join("")}</tr></tfoot></table></div>`; }
+const pick = () => `<select class="field" id="one" aria-label="Branch"><option value="">All my branches (4)</option>${NAMES.map(x => `<option ${x===one?"selected":""}>${x}</option>`).join("")}</select>`;
+function report() { const p = ph(); return `${p?"":`<h1>Branch reports <span class="tag">December 2026</span><span class="tag">4 branches</span></h1><p class="desc">${TABS[tab].d}</p>`}<div class="tabs" role="tablist">${Object.keys(TABS).map(k => `<button role="tab" data-tab="${k.replace("&","&amp;")}" aria-selected="${k===tab}">${k.replace("&","&amp;")}</button>`).join("")}</div><div class="filters"><div class="seg"><button aria-pressed="true">This month</button><button>Last month</button><button>This FY</button>${p?"":"<button>Dates…</button>"}</div>${pick()}${p?"":`<button class="btn push" data-scr="targets">Set targets</button><button class="btn">Print</button><button class="btn">Excel / CSV</button>`}</div>${TABS[tab].b()}<p class="note">Payments, Purchases, Expenses, Stock and Used devices keep their tabs as they are today; left out here.</p>`; }
+const inp = (l,v="",x="") => `<label>${l}<input class="field" value="${v}" ${x}></label>`;
+const add = () => `<div class="box form"><div class="hd">Add location</div><div class="bd"><div class="two">${inp("Name","Vyttila")}${inp("Code","VYT")}${inp("Phone")}${inp("Address")}</div>
+  <div class="sec"><b>Monthly targets</b><small>Optional. Used every month until you change them. Leave a box empty for no target.</small></div><div class="two">${Object.values(T).map(t => inp(t.l + (t.int?" (jobs)":" (₹)"),"",`inputmode="decimal" placeholder="No target"`)).join("")}</div>
+  <p class="note">Only the modules this company has switched on are listed.</p></div><div class="ft"><button class="btn">Cancel</button><button class="btn main">Save</button></div></div>`;
+const targets = () => { const c = Object.values(T), box = (t,i,b) => `<input class="field cell" aria-label="${t.l}, ${b}" value="${t.v[i]==null?"":t.v[i].toLocaleString("en-IN")}" placeholder="None">`;
+  return `${ph()?"":`<h1>Branch targets</h1><p class="desc">What each branch should reach in a month.</p>`}<div class="filters"><select class="field" aria-label="Month"><option>Every month</option><option>Only December 2026</option><option>Only January 2027</option></select>${ph()?"":`<button class="btn main push">Save</button>`}</div>`
+  + (ph() ? NAMES.map((b,i) => `<div class="card"><div class="h"><b>${b}</b></div>${c.map(t => `<div class="line"><span>${t.l}</span>${box(t,i,b)}</div>`).join("")}</div>`).join("") + `<button class="btn main" style="width:100%">Save</button>` : `<div class="box scroll"><table><thead><tr><th>Branch</th>${c.map(t => `<th class="n">${t.l}${t.int?" (jobs)":" (₹)"}</th>`).join("")}</tr></thead><tbody>${NAMES.map((b,i) => `<tr><td><b>${b}</b></td>${c.map(t => `<td class="n">${box(t,i,b)}</td>`).join("")}</tr>`).join("")}</tbody><tfoot><tr><td>All branches</td>${c.map(t => `<td class="n">${t.v.reduce((a,x) => a+(x||0),0).toLocaleString("en-IN")}</td>`).join("")}</tr></tfoot></table></div>`)
+  + `<p class="note">"Every month" is the normal target. Pick one month to set a different target for a festival or a slow month.</p>`; };
+function draw() { const left = document.querySelector(".tabs")?.scrollLeft ?? 0, title = { report:"Branch reports", targets:"Branch targets", add:"Locations" }[scr];
+  document.getElementById("scr").innerHTML = seg([["report","Report"],["targets","Set targets"],["add","Add location"]],scr,"scr"); document.getElementById("view").innerHTML = seg([["desk","Desktop"],["phone","Phone"]],view,"view");
+  document.getElementById("app").innerHTML = `<div class="frame ${ph()?"phone":""}"><div class="band">${ph()?title:"Quikpair ERP"}</div><div class="page">${{ report, targets, add }[scr]()}</div></div>`;
+  const t = document.querySelector(".tabs"), on = t?.querySelector("[aria-selected=true]"); if (t) { t.scrollLeft = left; if (on.offsetLeft < t.scrollLeft || on.offsetLeft + on.offsetWidth > t.scrollLeft + t.clientWidth) t.scrollLeft = on.offsetLeft - 40; } }
+document.addEventListener("click", e => { const t = e.target.closest("[data-scr],[data-view],[data-tab]"); if (!t) return; const d = t.dataset; if (d.scr) scr = d.scr; if (d.view) view = d.view; if (d.tab) tab = d.tab; draw(); });
+document.addEventListener("change", e => { if (e.target.id === "one") { one = e.target.value; draw(); } });
+draw();
+</script>
+</body>
+</html>

@@ -1,5 +1,6 @@
 import "server-only";
 import { can, ForbiddenError, type Session } from "@/lib/auth/session";
+import { seesAllBranches } from "@/lib/auth/locations";
 import { taxSystemOf, taxWords } from "@/lib/tax-system";
 import { str, num, type SPRec } from "@/lib/list-params";
 import { resolveRange } from "./range";
@@ -13,6 +14,7 @@ export function canSee(session: Session, r: ReportDef) {
   if (r.module && !session.business?.enabledModules?.[r.module]) return false;
   if (r.taxSystems && !r.taxSystems.includes(taxSystemOf(session.business))) return false;
   if (r.countries && !r.countries.includes(taxWords(session.business).country)) return false;
+  if (r.everyBranch && !seesAllBranches(session)) return false;
   if (r.viewsFor && !r.viewsFor(session).length) return false;
   return r.perm.split("|").some((k) => can(session, k));
 }
@@ -30,7 +32,7 @@ export function readFilters(session: Session, r: ReportDef, sp: SPRec, params: P
   const b = session.business!;
   const tz = b.timeZone ?? "Asia/Kolkata";
   const loc = num(sp, "locationId");
-  const allLoc = can(session, "location.access_all") || can(session, "report.view_all_locations");
+  const allLoc = seesAllBranches(session);
   const p: Record<string, string> = {};
   const views = reportFor(session, r).views ?? [];
   const view = views.find((v) => v.value === str(sp, "view"))?.value ?? views[0]?.value ?? "";
@@ -54,5 +56,6 @@ export async function runReport(session: Session, r: ReportDef, f: ReportFilters
   const { whole, ...out } = raw;
   const full = whole ? { ...out, totals: out.totals === undefined ? sumRows(out.columns, whole) : out.totals, count: whole.length } : out;
   const res = redactReport(session, r, full);
-  return { ...res, rows: sortRows(res.columns, res.rows, f.sort) };
+  const sections = res.sections?.map((x) => redactReport(session, r, x));
+  return { ...res, ...(sections ? { sections } : {}), rows: res.fixed ? res.rows : sortRows(res.columns, res.rows, f.sort) };
 }

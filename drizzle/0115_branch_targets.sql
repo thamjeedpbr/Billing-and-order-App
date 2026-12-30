@@ -1,0 +1,1 @@
+ALTER TABLE "locations" ADD COLUMN "targets" jsonb DEFAULT '{}'::jsonb NOT NULL;
