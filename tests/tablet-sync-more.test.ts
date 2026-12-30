@@ -10,6 +10,7 @@ import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { sql } from "drizzle-orm";
 import type { Session } from "../src/lib/auth/session";
+import { built, payload } from "./support/tablet-payload";
 
 /**
  * The tablet in cloud sync (docs/24 §3.3f) beyond the happy path of tablet-sync.test.ts — the packed host as the Android
@@ -20,7 +21,7 @@ import type { Session } from "../src/lib/auth/session";
  *   - a tablet blocked on the website stops syncing and turns read-only; an expired licence turns it read-only;
  *   - a tablet set up on its own before it was activated says so (ownData) and, cleared as the app clears it,
  *     downloads the business.
- * Needs `pnpm build:android` and TEST_DATABASE_URL; skipped otherwise.
+ * Needs a current `pnpm build:android` and TEST_DATABASE_URL; skipped otherwise.
  */
 const h = vi.hoisted(() => ({ tx: null as unknown, session: null as unknown }));
 // a bill is saved on the TABLET's database (h.tx); everything else here is the website's
@@ -39,8 +40,6 @@ vi.mock("@/lib/auth/session", async (orig) => {
 vi.mock("next/cache", async (orig) => ({ ...(await orig<object>()), revalidatePath: () => {}, revalidateTag: () => {} }));
 
 const url = process.env.DATABASE_DIRECT_URL ?? process.env.DATABASE_URL;
-const payload = path.join(process.cwd(), "android", "offline", "payload");
-const built = fs.existsSync(path.join(payload, "host.cjs")) && fs.existsSync(path.join(payload, "app", "server.js"));
 const run = url && built ? describe : describe.skip;
 const dbUrl = (name: string) => { const u = new URL(url!); u.pathname = `/${name}`; return u.toString(); };
 const freePort = () => new Promise<number>((res, rej) => {
