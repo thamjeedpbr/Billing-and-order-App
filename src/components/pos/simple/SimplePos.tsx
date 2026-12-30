@@ -67,6 +67,7 @@ export function SimplePos({
   setLine,
   customer,
   total,
+  disc,
   isKitchenCart,
   isFuture,
   laterLabel,
@@ -132,6 +133,8 @@ export function SimplePos({
   setLine: (key: string, patch: Partial<Line>) => void;
   customer: Customer | null;
   total: Decimal;
+  /** the bill discount in it (given on the pay sheet) */
+  disc: Decimal;
   isKitchenCart: boolean;
   isFuture: boolean;
   laterLabel: string;
@@ -330,6 +333,7 @@ export function SimplePos({
               sym={sym}
               customer={customer}
               total={total}
+              disc={disc}
               isKitchenCart={isKitchenCart}
               isFuture={isFuture}
               laterLabel={laterLabel}

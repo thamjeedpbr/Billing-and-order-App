@@ -392,6 +392,13 @@ export const hi: Record<string, string> = {
   "{n} bills": "{n} बिल",
   "{n} entries": "{n} एंट्री",
   "Discount given {amount}": "छूट दी {amount}",
+  // Pay sheet › Discount
+  "Discount": "छूट",
+  "Percent": "प्रतिशत",
+  "Apply discount": "छूट लगाएँ",
+  "Remove discount": "छूट हटाएँ",
+  "Not more than 100%": "100% से ज़्यादा नहीं",
+  "Discount is more than the bill": "छूट बिल से ज़्यादा है",
   "{n} cancelled bills ({amount})": "{n} रद्द बिल ({amount})",
   "By payment method": "भुगतान के तरीके से",
   "Money received": "मिले पैसे",

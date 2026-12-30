@@ -96,6 +96,7 @@ Not a redesign of the existing screen. A **second layout** for the same cart sta
    └─────────────────────────────────────────┘
 ```
 - Account selection and cheque go under *Other* (owner can hide entirely). Paying in several ways is **➗ Multi-pay** beside it, or cash short of the total and then another method (2026-12-15, modules/payments.md §3c). Words: "Cash given", "Change", "Done" — never "Tendered", "Account", "Finalise".
+- **+ Discount** under "To collect" (2026-12-30, `simple/SimpleDiscount.tsx`): money or % off the whole bill, by keypad or chip, with the new total before Apply; the cart then shows it above the total. For `pos.discount` only (others see a discount already on the bill); the person's maximum discount is checked on saving. New bills and orders from the cart, not when collecting for an order already sent.
 - After Done: full-screen **green tick + "Change ₹370" + token number in 64 px**, auto-closes in 4 s or on tap, so the helper can read the change amount to the customer.
 
 ### 4.4 ORDERS screen

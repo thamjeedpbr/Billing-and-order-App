@@ -10,7 +10,8 @@ import { MultiPay, PayTheRest } from "@/components/payments/MultiPay";
 import type { SplitLine } from "@/lib/payments/multi-pay";
 import { Sheet } from "../Sheet";
 import { useReceiptPrint } from "../receipt-print";
-import { D } from "../types";
+import { D, type BillDiscount } from "../types";
+import { SimpleDiscountRow, SimpleDiscountSheet } from "./SimpleDiscount";
 
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0", "⌫"] as const;
 const NOTES = [100, 200, 500, 1000, 2000];
@@ -40,7 +41,8 @@ export function SimplePaySheet({
   onConfirmComplete,
   allowPartial = false,
   wallet = false,
-}: CollectPaymentModalProps) {
+  discount,
+}: CollectPaymentModalProps & { /** A new bill from the cart: its discount can be given here. */ discount?: BillDiscount }) {
   const t = useT();
   const printsReceipt = useReceiptPrint();
   // method names come from the business's own list; the common ones ("Cash") have a translation, the rest stay as typed
@@ -67,6 +69,7 @@ export function SimplePaySheet({
   const ordered = [...visible].sort((a, b) => rank(a) - rank(b));
   const main = ordered.slice(0, 3);
   const other = ordered.slice(3);
+  const [discOpen, setDiscOpen] = useState(false);
   const [showOther, setShowOther] = useState(false);
   const [methodId, setMethodId] = useState<number | null>(ordered[0]?.id ?? null);
   const method = visible.find((m) => m.id === methodId) ?? null;
@@ -122,6 +125,9 @@ export function SimplePaySheet({
     </button>
   );
 
+  // in place of the pay sheet, not over it: one keypad at a time, and Esc / Back return here
+  if (discOpen && discount) return <SimpleDiscountSheet discount={discount} sym={sym} onClose={() => setDiscOpen(false)} />;
+
   return (
     <Sheet title={t(title ?? "Collect payment")} onClose={onClose} width="w-[600px]" zIndex="z-[160]">
       {subtitle && <p className="-mt-2 mb-3 text-[14px] text-ink-soft">{subtitle}</p>}
@@ -129,6 +135,7 @@ export function SimplePaySheet({
         <span className="text-[15px] font-semibold uppercase tracking-wide text-ink-soft">{allowPartial ? t("Order total") : t("To collect")}</span>
         <span className="text-[36px] font-black tabular-nums leading-none max-sm:text-[30px]">{fmt(toCollect.toFixed(2), sym)}</span>
       </div>
+      {discount && <SimpleDiscountRow discount={discount} sym={sym} onOpen={() => { if (!busy) setDiscOpen(true); }} />}
       {walletOn && walletAvail && walletAvail.gt(0.005) && (
         <button type="button" onClick={() => setUseWallet((v) => !v)} className={`mb-3 flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left ring-1 ${useWallet ? "bg-brand-soft ring-accent" : "bg-white ring-line"}`}>
           <span className={`flex h-7 w-7 items-center justify-center rounded-md text-[18px] ${useWallet ? "bg-accent text-white" : "bg-white ring-1 ring-line"}`}>{useWallet ? "✓" : ""}</span>

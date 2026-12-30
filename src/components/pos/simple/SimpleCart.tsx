@@ -15,6 +15,7 @@ export function SimpleCart({
   sym,
   customer,
   total,
+  disc,
   isKitchenCart,
   isFuture,
   laterLabel,
@@ -41,6 +42,8 @@ export function SimpleCart({
   sym: string;
   customer: Customer | null;
   total: Decimal;
+  /** the bill discount already taken off `total` */
+  disc: Decimal;
   isKitchenCart: boolean;
   isFuture: boolean;
   laterLabel: string;
@@ -139,6 +142,11 @@ export function SimpleCart({
       </div>
 
       <div className="border-t border-line bg-zebra p-3 max-md:pb-[max(.75rem,env(safe-area-inset-bottom))]">
+        {lines.length > 0 && disc.gt(0) && (
+          <div className="mb-2 flex justify-between px-1 text-[15px] font-semibold text-brand">
+            <span>{t("Discount")}</span><span className="tabular-nums">− {fmt(disc.toFixed(2), sym)}</span>
+          </div>
+        )}
         <div className="mb-3 flex items-end justify-between px-1 max-md:mb-2">
           <span className="text-[15px] font-semibold uppercase tracking-wide text-ink-soft">{isFuture ? t("Order for {when}", { when: laterLabel }) : isKitchenCart ? t("Estimate") : t("Total")}</span>
           <span className="text-[38px] font-black leading-none tabular-nums max-md:text-[30px]">{fmt(total, sym)}</span>

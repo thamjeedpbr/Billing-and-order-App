@@ -1156,6 +1156,7 @@ export function PosScreen({
           setLine={setLine}
           customer={customer}
           total={total}
+          disc={disc}
           isKitchenCart={isKitchenCart}
           isFuture={isFuture}
           laterLabel={laterLabel}
@@ -1310,6 +1311,7 @@ export function PosScreen({
       )}
       {payOpen && (
         <Pay
+          {...(uiMode === "simple" ? { discount: { type: discountType, value: discountValue, subtotal: sub.toFixed(2), roundToWhole, canEdit: can.discount, onChange: (k: "fixed" | "percentage", v: string) => { setDiscountType(k); setDiscountValue(v); } } } : {})}
           total={total.toFixed(2)}
           sym={sym}
           methods={catalog.methods}

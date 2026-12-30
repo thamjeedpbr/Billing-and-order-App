@@ -392,6 +392,13 @@ export const ml: Record<string, string> = {
   "{n} bills": "{n} ബില്ലുകൾ",
   "{n} entries": "{n} എൻട്രി",
   "Discount given {amount}": "കൊടുത്ത ഡിസ്കൗണ്ട് {amount}",
+  // Pay sheet › Discount
+  "Discount": "ഡിസ്കൗണ്ട്",
+  "Percent": "ശതമാനം",
+  "Apply discount": "ഡിസ്കൗണ്ട് ചേർക്കുക",
+  "Remove discount": "ഡിസ്കൗണ്ട് ഒഴിവാക്കുക",
+  "Not more than 100%": "100%-ൽ കൂടരുത്",
+  "Discount is more than the bill": "ഡിസ്കൗണ്ട് ബില്ലിനേക്കാൾ കൂടുതലാണ്",
   "{n} cancelled bills ({amount})": "റദ്ദാക്കിയ {n} ബില്ലുകൾ ({amount})",
   "By payment method": "പണമടച്ച രീതി പ്രകാരം",
   "Money received": "കിട്ടിയ പണം",
