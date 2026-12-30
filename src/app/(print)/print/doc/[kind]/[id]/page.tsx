@@ -1,4 +1,9 @@
+import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
+import { PREF_COOKIES } from "@/components/pos/device-prefs";
+import { ReceiptOnPrinter } from "@/components/print/auto-print";
+import { chosenPrinter } from "@/lib/print/counter";
+import { counterPrinters } from "@/lib/services/counter-print";
 import { requirePermission, requireSession } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
 import { getSalesOrder } from "@/lib/services/sales-orders";
@@ -47,11 +52,14 @@ export default async function PrintDocPage({ params, searchParams }: { params: P
   const { Component } = templateDef(r.key);
   const copies = paper === "a4" && sp.copies !== "1" ? r.copies : 1;
   const label = (i: number) => (copies < 2 ? null : doc.tax.india ? IN_COPIES[i] ?? `Copy ${i + 1}` : i === 0 ? "Original" : `Copy ${i + 1}`);
+  // a billed sale's receipt goes to this device's "Printer for this counter" (kitchen-orders.md §3a); a template preview doesn't
+  const jar = kind === "sale" && paper === "thermal" && doc.status === "final" && !sp.template && !sp.tid ? (await cookies()).get(PREF_COOKIES.printer)?.value : undefined;
+  const printer = jar ? chosenPrinter(jar, b.id, await counterPrinters(await getDb() as never, session, null)).printer : null;
   return (
-    <>
+    <ReceiptOnPrinter to={printer && { saleId: Number(id), printer }}>
       {Array.from({ length: copies }, (_, i) => (
         <Component key={i} doc={doc} s={r.settings} copy={label(i)} more={i < copies - 1} autoClose={paper === "thermal" && autoClose} />
       ))}
-    </>
+    </ReceiptOnPrinter>
   );
 }

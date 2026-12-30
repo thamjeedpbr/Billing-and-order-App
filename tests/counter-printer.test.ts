@@ -6,7 +6,7 @@ import { sql } from "drizzle-orm";
 import * as schema from "../src/lib/db/schema";
 import type { Tx } from "../src/lib/services/stock";
 import type { Session } from "../src/lib/auth/session";
-import { chosenPrinter, followJob, NOT_ANSWERING, NOT_COLLECTED, NOT_COLLECTED_BT, printerCookie, receiptRoute, type JobState } from "../src/lib/print/counter";
+import { chosenPrinter, followJob, NOT_ANSWERING, NOT_COLLECTED, NOT_COLLECTED_BT, pagePrinter, printerCookie, receiptRoute, type JobState } from "../src/lib/print/counter";
 import { BAND_ROWS, cutBands, pictureDots, picturePayload, toDots } from "../src/lib/print/picture";
 import { pictureSchema } from "../src/lib/print/picture-schema";
 import { jobBytes } from "../src/lib/print/bytes";
@@ -29,6 +29,15 @@ describe("where the receipt goes", () => {
     expect(receiptRoute({ desktopApp: false, androidApp: false, printer: null })).toBe("dialog");
     expect(receiptRoute({ desktopApp: false, androidApp: true, printer })).toBe("network");
     expect(receiptRoute({ desktopApp: false, androidApp: true, printer: null })).toBe("none");
+  });
+  it("a saved bill's receipt (Print in Sales) goes to the same printer; otherwise its page prints as before", () => {
+    const bt = { ...printer, bluetooth: true }, at = { desktopApp: false, androidApp: false, framed: false };
+    expect(pagePrinter({ ...at, desktopApp: true, printer: bt })).toBe(bt);
+    expect(pagePrinter({ ...at, androidApp: true, printer: bt })).toBe(bt);
+    expect(pagePrinter({ ...at, printer })).toBe(printer);
+    expect(pagePrinter({ ...at, desktopApp: true, printer })).toBeNull(); // the app's own installed printer
+    expect(pagePrinter({ ...at, printer: null })).toBeNull();
+    expect(pagePrinter({ ...at, framed: true, printer })).toBeNull(); // "Print here instead" at the counter: the dialog
   });
   it("remembers the choice for its own company only, and says when the printer is gone", () => {
     expect(chosenPrinter(printerCookie(5, 7), 5, [printer])).toEqual({ printer, gone: false });
