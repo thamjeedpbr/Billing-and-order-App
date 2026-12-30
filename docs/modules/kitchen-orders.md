@@ -116,13 +116,15 @@ Each POS counter remembers where its receipts go. Set it at POS › Screens › 
 |---|---|---|
 | Desktop app | a printer installed on that PC (USB or network), no dialog — docs/18 "Silent printing" | the app, per PC |
 | Browser or Android tablet | a **network** printer from Settings › Printers, through the shop PC | cookie `pos_printer` = `<business>-<printer>` |
+| Browser, iPad or Android tablet | a **Bluetooth** printer from Settings › Printers, through the tablet or PC it is paired with (that device: "Use on this device", app open) | same cookie |
 | Nothing chosen | the browser's print dialog, as before (the Android app does not print by itself) | — |
 
 - **How a browser counter prints:** the browser draws the receipt page as a picture (docs/33 "Raster mode"), `sendReceiptPicture` puts it in `print_jobs`, and the shop PC's app or print agent sends it like a kitchen ticket. So the Quikpair app must be open on the shop PC. Routing is in `src/lib/print/counter.ts`.
 - **When it fails:** the counter follows the job. Printer off, or no PC collects it in 20 seconds: the job is taken back first, then **Receipt not printed** offers Try again and Print here instead (the dialog). So a second copy can't come out, except when the PC already had the job; the message then says to look at the printer first. The bill is always saved.
 - A printed picture is emptied from `print_jobs` at once (each is about 150 KB).
 - If the browser can't draw the page, the print dialog opens. Arabic is never sent as text.
-- Star and "text" printers are not offered (they can't take the picture), nor Bluetooth ones yet.
+- Star and "text" printers are not offered (they can't take the picture).
+- **Bluetooth (2026-12-30):** the same picture and queue; the device holding the printer collects it (§3 "Bluetooth printers"), at once when that is the counter's own tablet, else within 3 s. On an Android tablet the panel itself offers "Use on this device". A Windows / Mac counter in the desktop app prints through the printer's driver instead (first row). An older desktop app gives each print 10 s to be accepted, too short for a long bill on a slow printer; fixed in `desktop/src/bluetooth.ts` from the next desktop release.
 - **USB printer on a browser counter:** use the desktop app. Workaround without it: make the printer the PC's default and start Chrome or Edge with `--kiosk-printing`; every print then goes to the default printer with no dialog and no error message. WebUSB was not built: Windows' own printer driver holds the printer, so it would need replacing on each PC.
 - Tests: `tests/counter-printer.test.ts`.
 

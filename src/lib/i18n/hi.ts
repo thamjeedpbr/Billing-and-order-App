@@ -563,5 +563,8 @@ export const hi: Record<string, string> = {
   "It may still come out. Look at the printer before you print again.": "रसीद अब भी निकल सकती है। दोबारा प्रिंट करने से पहले प्रिंटर देखें।",
   "No computer at the shop picked it up. Check that the Quikpair app is open on the shop PC.": "दुकान के किसी कंप्यूटर ने इसे नहीं लिया। देखें कि दुकान के PC पर Quikpair ऐप खुला है।",
   "The shop PC prints it, so the Quikpair app must be open there.": "इसे दुकान का PC प्रिंट करता है, इसलिए वहाँ Quikpair ऐप खुला होना चाहिए।",
+  "No device picked it up. Open the Quikpair app on the tablet or PC this Bluetooth printer is paired with.": "किसी डिवाइस ने इसे नहीं लिया। यह Bluetooth प्रिंटर जिस टैबलेट या PC से जुड़ा है, उस पर Quikpair ऐप खोलें।",
+  "The tablet or PC this Bluetooth printer is paired with prints it, so keep the Quikpair app open there.": "यह Bluetooth प्रिंटर जिस टैबलेट या PC से जुड़ा है, वही प्रिंट करता है, इसलिए वहाँ Quikpair ऐप खुला रखें।",
+  "No receipt printer is set up. Add a network or Bluetooth printer in Settings › Printers.": "कोई रसीद प्रिंटर सेट नहीं है। Settings › Printers में नेटवर्क या Bluetooth प्रिंटर जोड़ें।",
   "The printer chosen here is no longer set up. Choose another.": "यहाँ चुना गया प्रिंटर अब सेट नहीं है। दूसरा चुनें।",
 };

@@ -6,6 +6,7 @@ import { Modal } from "@/components/ui/Modal";
 import { desktop, isAndroidApp, isDesktopApp, type DesktopPrinters } from "@/lib/desktop";
 import { useT } from "@/lib/i18n";
 import { printerCookie, type CounterPrinter } from "@/lib/print/counter";
+import { BluetoothPrinterPicker } from "@/components/print/BluetoothPrinting";
 import { setDevicePref } from "./device-prefs";
 import { testOnCounterPrinter } from "./counter-print";
 import { closeNotPrinted, notPrinted, printHereInstead, retryNotPrinted, subscribeNotPrinted } from "./receipt-print";
@@ -14,7 +15,7 @@ import { closeNotPrinted, notPrinted, printHereInstead, retryNotPrinted, subscri
  * "Printer for this counter" (docs/33 P5): where this device prints. POS › Screens, More on the Simple screen, and
  * Settings › Printers show the same panel.
  * - the desktop app: the printers installed on the computer, one for receipts and one for A4 (window.desktop.printers);
- * - a browser or tablet: the shop's network receipt printers (Settings › Printers), kept in this browser.
+ * - a browser or tablet: the shop's network and Bluetooth receipt printers (Settings › Printers), kept in this browser.
  */
 export type CounterPrinterProps = { businessId: number; printers: CounterPrinter[]; chosen: CounterPrinter | null; gone: boolean };
 type Note = { ok: boolean; text: string } | null;
@@ -89,8 +90,9 @@ function BrowserPanel({ businessId, printers, chosen, gone, android }: CounterPr
   const [note, setNote] = useState<Note>(null);
   const [busy, setBusy] = useState(false);
   const ask = android ? t("None: tap Print for each bill") : t("Ask every time (print dialog)");
+  const picked = printers.find((x) => x.id === id);
   const test = async () => {
-    const p = printers.find((x) => x.id === id);
+    const p = picked;
     if (!p) return;
     setBusy(true); setNote({ ok: true, text: t("Sending…") });
     const r = await testOnCounterPrinter(p);
@@ -110,9 +112,12 @@ function BrowserPanel({ businessId, printers, chosen, gone, android }: CounterPr
         {id > 0 && <Button type="button" variant="secondary" disabled={busy} onClick={() => void test()}>{t("Test print")}</Button>}
       </div>
       <NoteLine note={note} />
-      <p className="mt-3 text-[12.5px] text-ink-soft">{printers.length
+      {picked?.bluetooth && android && <div className="mt-3"><BluetoothPrinterPicker printerId={picked.id} printerName={picked.name} /></div>}
+      <p className="mt-3 text-[12.5px] text-ink-soft">{picked?.bluetooth
+        ? t("The tablet or PC this Bluetooth printer is paired with prints it, so keep the Quikpair app open there.")
+        : printers.length
         ? t("The shop PC prints it, so the Quikpair app must be open there.")
-        : t("No network receipt printer is set up. Add one in Settings › Printers with its IP address.")}{!android && ` ${t("For a USB printer, use the Quikpair app on this computer.")}`}</p>
+        : t("No receipt printer is set up. Add a network or Bluetooth printer in Settings › Printers.")}{!android && ` ${t("For a USB printer, use the Quikpair app on this computer.")}`}</p>
     </div>
   );
 }

@@ -16,7 +16,7 @@ const ReceiptPrintContext = createContext(true);
 export const ReceiptPrintProvider = ReceiptPrintContext.Provider;
 export const useReceiptPrint = () => useContext(ReceiptPrintContext);
 
-/** The network printer chosen for this counter (device-prefs `printer`), null = none. */
+/** The network or Bluetooth printer chosen for this counter (device-prefs `printer`), null = none. */
 const CounterPrinterContext = createContext<CounterPrinter | null>(null);
 export const CounterPrinterProvider = CounterPrinterContext.Provider;
 export const useCounterPrinter = () => useContext(CounterPrinterContext);
@@ -93,7 +93,7 @@ async function deliver(id: number, printer: CounterPrinter, picture: Band[]) {
   if (!r.ok) setNotPrinted({ id, printer: printer.name, reason: r.reason, maybe: r.maybe, retry: () => void deliver(id, printer, picture) });
 }
 /** It can't be drawn here (an old browser, a very long bill): the print dialog — never a receipt with "?" for Arabic. */
-const CANT_DRAW = "This receipt can't be drawn for the network printer here.";
+const CANT_DRAW = "This receipt can't be drawn for this printer here.";
 function cantDraw(id: number, printer: CounterPrinter, e: unknown) {
   console.error("receipt picture", e);
   if (isAndroidApp()) setNotPrinted({ id, printer: printer.name, reason: CANT_DRAW, maybe: false, retry: () => void sendToPrinter(id, printer) });

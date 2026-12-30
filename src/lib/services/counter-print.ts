@@ -8,19 +8,19 @@ import type { Tx } from "./stock";
 import { enqueueJob } from "./print";
 
 /**
- * "Printer for this counter" in a browser or on a tablet (docs/33 P5): the network receipt printers a counter may pick,
+ * "Printer for this counter" in a browser or on a tablet (docs/33 P5): the network and Bluetooth receipt printers a counter may pick,
  * and the follow-up of the receipt it sent. The choice itself lives on the device (device-prefs `printer`).
  */
 const mayUse = (session: Session, locationId: number | null) => locationId == null || can(session, "location.access_all") || session.locationIds.includes(locationId);
 
-/** Receipt printers (ESC/POS, with a network address) of this shop, or of every shop the user works in. */
+/** Receipt printers (ESC/POS: a network address, or Bluetooth on some tablet or PC) of this shop, or of every shop the user works in. */
 export async function counterPrinters(db: Tx, session: Session, locationId: number | null): Promise<CounterPrinter[]> {
-  const rows = await db.execute<{ id: number; name: string; paper: number; location_id: number | null }>(sql`
-    select id, name, paper_width_mm as paper, location_id from printers
-    where business_id = ${session.business!.id} and is_active and connection = 'network' and coalesce(ip_address, '') <> '' and profile = 'escpos'
+  const rows = await db.execute<{ id: number; name: string; paper: number; location_id: number | null; connection: string }>(sql`
+    select id, name, paper_width_mm as paper, location_id, connection from printers
+    where business_id = ${session.business!.id} and is_active and (connection = 'bluetooth' or (connection = 'network' and coalesce(ip_address, '') <> '')) and profile = 'escpos'
       ${locationId == null ? sql`` : sql`and (location_id is null or location_id = ${locationId})`}
     order by name, id`);
-  return rows.filter((r) => mayUse(session, r.location_id == null ? null : Number(r.location_id))).map((r) => ({ id: Number(r.id), name: r.name, paperWidthMm: Number(r.paper) }));
+  return rows.filter((r) => mayUse(session, r.location_id == null ? null : Number(r.location_id))).map((r) => ({ id: Number(r.id), name: r.name, paperWidthMm: Number(r.paper), bluetooth: r.connection === "bluetooth" }));
 }
 
 /** A drawn test page on one of those printers. */
