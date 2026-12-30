@@ -357,6 +357,8 @@ export const ml: Record<string, string> = {
   "Add at least one item": "ഒരു സാധനമെങ്കിലും ചേർക്കുക",
   "Needs batch / expiry — enter it from Purchases": "ബാച്ച് / എക്സ്പയറി വേണം — പർച്ചേസിൽ നിന്ന് ചേർക്കുക",
   "Shares stock with its main product — buy that instead": "പ്രധാന സാധനത്തിന്റെ സ്റ്റോക്ക് ആണ് — അത് വാങ്ങുക",
+  "These items don't track stock — turn on Track stock in Products": "ഈ സാധനങ്ങളുടെ സ്റ്റോക്ക് ട്രാക്ക് ചെയ്യുന്നില്ല — Products-ൽ Track stock ഓൺ ചെയ്യുക",
+  "Could not load — check the internet and try again": "ലോഡ് ചെയ്യാനായില്ല — ഇന്റർനെറ്റ് നോക്കി വീണ്ടും ശ്രമിക്കുക",
   // Add expense › Credit
   "Credit": "കടം",
   "On whose account?": "ആരുടെ കണക്കിൽ?",

@@ -357,6 +357,8 @@ export const hi: Record<string, string> = {
   "Add at least one item": "कम से कम एक सामान जोड़ें",
   "Needs batch / expiry — enter it from Purchases": "बैच / एक्सपायरी चाहिए — खरीद स्क्रीन से डालें",
   "Shares stock with its main product — buy that instead": "मुख्य सामान का स्टॉक है — वही खरीदें",
+  "These items don't track stock — turn on Track stock in Products": "इन आइटम का स्टॉक ट्रैक नहीं होता — Products में Track stock चालू करें",
+  "Could not load — check the internet and try again": "लोड नहीं हुआ — इंटरनेट देखकर फिर कोशिश करें",
   // Add expense › Credit
   "Credit": "उधार",
   "On whose account?": "किसके खाते में?",
