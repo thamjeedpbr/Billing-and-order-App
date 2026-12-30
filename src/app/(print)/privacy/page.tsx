@@ -81,6 +81,9 @@ export default function PrivacyPage() {
           <p>The app uses this only to save, list, read back and delete its backup files, and to show the account&apos;s email address
             and free space. The sign-in is kept encrypted on the shop&apos;s own PC and is not sent to us, and neither are the backup files.
             The shop can end the access at any time by removing Google Drive in Settings › Backups, or in its Google account.</p>
+          <p>A business that uses the website can also choose to copy its backups to a Google Drive, with the same permission.
+            Our server then saves, lists, reads back and deletes those backup files, and keeps the sign-in encrypted. It can be
+            disconnected in Settings › Backups or in the Google account.</p>
           <p>Our use of information received from Google APIs follows the{" "}
             <a className="font-semibold text-brand underline" href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>,
             including the Limited Use requirements.</p>
