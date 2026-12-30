@@ -19,12 +19,20 @@ import { listRuns } from "@/lib/services/payroll";
 import { myHr } from "@/lib/services/my-hr";
 import { REPORTS } from "@/lib/reports/registry";
 import { readFilters, runReport } from "@/lib/reports/run";
-import { redactFor } from "./redact";
+import { dropSecrets, redactFor } from "./redact";
 import { OPTIONS_ENTRY } from "./options";
 import { taxWords } from "@/lib/tax-system";
 import { AppError } from "@/lib/errors";
 import { BILL_TABS, billRowView, listZatcaBills, zatcaAlerts, zatcaBillDetail, zatcaDevices, zatcaStats } from "@/lib/services/zatca-monitor";
 import { zatcaDeadline, zatcaQueueHealth } from "@/lib/services/zatca-watch";
+import { listPriceRows, priceGroupsOf } from "@/lib/services/price-update";
+import { getRecipe, listRecipes } from "@/lib/services/manufacturing";
+import { openPartRequests } from "@/lib/services/repair-extras";
+import { listLanes } from "@/lib/services/lanes";
+import { getTrip } from "@/lib/services/trips";
+import { cleanFeedbackFilter, listFeedback } from "@/lib/services/feedback";
+import { loyaltyOverview } from "@/lib/services/loyalty";
+import { journalEntries, searchLedgersAction } from "@/lib/services/accounts";
 import { PREVIEWS, WRITES } from "./writes";
 
 /**
@@ -55,6 +63,12 @@ export type CatalogEntry = {
   hide?: string[];
   /** Applied to the input before it is checked: drops hidden fields, pins fixed ones. */
   prepare?: (input: Record<string, unknown>) => Record<string, unknown>;
+  /** The stored record as this action's input would have it, so a review form can show "now" beside "new". */
+  current?: (session: Session, input: Record<string, unknown>) => Promise<Record<string, unknown> | null>;
+  /** Turns a shorthand ("+5% on Chargers") into the exact change a review form shows and saves. */
+  expand?: (session: Session, input: Record<string, unknown>) => Promise<Record<string, unknown>>;
+  /** An input that may not be run as sent: it must go through review_change, which saves the expanded one. */
+  needsReview?: (input: Record<string, unknown>) => boolean;
   /** The JSON Schema the action's tool shows, when it isn't the input schema's (patch updates). */
   display?: () => Record<string, unknown>;
 };
@@ -234,6 +248,69 @@ export const CATALOG: CatalogEntry[] = [
     input: z.object({ tab: z.enum(DEVICE_TABS).default("in_stock"), search, page }),
     // buy price and the seller only with used_devices.view_buy_price / view_seller, as on the screen
     run: async (s, q) => redactFor(s, "used_device", paged(await usedDevicesPage({ tab: q.tab, q: q.search ?? "" }, q.page), q.page)),
+  }),
+  entry({
+    name: "prices.list", kind: "read", permission: ["product.edit_prices"],
+    description: "Prices of products as on Inventory › Price update: per item its variation id, selling price including tax, purchase price (if the role sees it) and one price per price group. Read it before prices.update.",
+    input: z.object({ search, category_id: id.optional(), brand_id: id.optional(), status: z.enum(["active", "inactive", "all"]).optional(), page }),
+    run: async (s, q) => { const db = (await getDb()) as never; const [r, groups] = await Promise.all([listPriceRows(db, s, { search: q.search, categoryId: q.category_id, brandId: q.brand_id, status: q.status, page: q.page, pageSize: PAGE_SIZE }), priceGroupsOf(db, s.business!.id)]); return { price_groups: groups, ...paged(r, q.page) }; },
+  }),
+  entry({
+    name: "recipes.list", kind: "read", module: "manufacturing", permission: ["manufacturing.recipe.view"],
+    description: "Recipes (what goes into a batch and what comes out). Give recipe_id for one recipe's ingredients and outputs.",
+    input: z.object({ search, recipe_id: id.optional() }),
+    run: async (s, q) => {
+      if (!q.recipe_id) return { rows: await listRecipes(s, { search: q.search }) };
+      return (await getRecipe(q.recipe_id, s)) ?? { error: "No such recipe." };
+    },
+  }),
+  entry({
+    name: "production_plans.list", kind: "read", module: "mfg_planning", permission: ["mfg_planning.view"],
+    description: "Production plans, newest first.",
+    input: z.object({ search, page }),
+    run: async (_s, q) => paged(await L.plansPage({ q: q.search }, q.page), q.page),
+  }),
+  entry({
+    name: "repairs.parts_to_order", kind: "read", module: "repair", permission: ["repair.view_all", "repair.view_own", "repair.view_assigned_only"],
+    description: "Parts asked for on open repair jobs that haven't arrived, oldest first, and a shopping list by part name.",
+    input: z.object({}),
+    run: async (s) => openPartRequests((await getDb()) as never, s, 200),
+  }),
+  entry({
+    name: "lanes.list", kind: "read", module: "lanes", permission: ["lanes.view"],
+    description: "Lanes (van-sales, delivery and collection rounds) with their stops count and money owed.",
+    input: z.object({ search }),
+    run: async (s, q) => ({ rows: await listLanes(s, { search: q.search }) }),
+  }),
+  entry({
+    name: "trips.read", kind: "read", module: "lanes", permission: ["lanes.view"],
+    description: "One round with its stops (trip_id from trips.list).",
+    input: z.object({ trip_id: id }),
+    run: async (s, q) => dropSecrets(await getTrip(s, q.trip_id)) ?? { error: "No such round that you can see." },
+  }),
+  entry({
+    name: "feedback.list", kind: "read", module: "feedback", permission: ["feedback.view"],
+    description: "Customer feedback: ratings and comments; tab follow_up = unhappy customers still to call back, waiting = asked but not answered.",
+    input: z.object({ tab: z.enum(["all", "follow_up", "waiting"]).default("all"), search, stars: z.coerce.number().int().min(1).max(5).optional(), from: DAY.optional(), to: DAY.optional(), page }),
+    run: async (s, q) => dropSecrets(await listFeedback((await getDb()) as never, s, cleanFeedbackFilter({ tab: q.tab, q: q.search, stars: q.stars, from: q.from, to: q.to }), q.page)),
+  }),
+  entry({
+    name: "loyalty.balance", kind: "read", module: "loyalty", permission: ["contact.customer.view_all"],
+    description: "One customer's loyalty points: balance and the latest entries.",
+    input: z.object({ contact_id: id }),
+    run: async (s, q) => { const c = await getContact(s, q.contact_id); return c ? loyaltyOverview((await getDb()) as never, s.business!.id, q.contact_id, { tz: s.business!.timeZone }) : { error: "No such customer. Find them with search first." }; },
+  }),
+  entry({
+    name: "journals.list", kind: "read", permission: ["account.journal.view", "account.journal.create"],
+    description: "Journal entries of one day.",
+    input: z.object({ date: DAY }),
+    run: async (_s, q) => ({ rows: await journalEntries(q.date) }),
+  }),
+  entry({
+    name: "journals.accounts", kind: "read", permission: ["account.journal.create", "account.view"],
+    description: "Find the accounts (ledgers) a journal can use, by name, with the key journals.create takes.",
+    input: z.object({ search }),
+    run: async (_s, q) => ({ groups: await searchLedgersAction(q.search ?? "") }),
   }),
   // docs/32 H4 — Staff & HR. Reads only, plus leave and reminders in writes.ts. Approving or paying payroll, final
   // settlements and pay changes are never offered to an assistant.

@@ -112,6 +112,14 @@ export const RECORD_TYPES: Record<string, RecordType> = {
   },
 };
 
+/** What a fetched record is called on screen: "INV-26-0142 · Fatima". */
+export function recordName(type: string, record: Record<string, unknown>): string {
+  const t = RECORD_TYPES[type];
+  if (!t) return "";
+  const r = flat(record), extra = type === "customer" || type === "supplier" ? pick(r, "mobile") : type === "repair" ? join(pick(r, "brand"), pick(r, "model")) : "";
+  return join(t.title(r), extra);
+}
+
 /** The id a search hit carries for each type: serial id for used phones, the row id everywhere else. */
 const rowId = (type: string, r: Row) => Number(type === "used_device" ? (r.serialId ?? r.serial_id ?? r.id) : r.id);
 

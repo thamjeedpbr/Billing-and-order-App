@@ -1,4 +1,8 @@
+import { readdirSync } from "node:fs";
 import { describe, it, expect } from "vitest";
+import { GUIDES, matchGuides } from "../src/lib/mcp/how-to";
+import { MUST, SHOW } from "../src/lib/mcp/review";
+import { ruled } from "../src/lib/mcp/prices";
 import { periodFromArgs, PERIODS, resolvePeriod } from "../src/lib/mcp/periods";
 import { handleBody, handleMessage, MAX_BATCH, MAX_RESULT_CHARS, textResult, type McpServer } from "../src/lib/mcp/protocol";
 import { displayPrefix, looksLikeToken, newToken, sha256Hex, TOKEN_PREFIX } from "../src/lib/mcp/tokens";
@@ -337,5 +341,60 @@ describe("tool annotations", () => {
       for (const t of tools) expect(keys(t.inputSchema).filter((k) => /id_?proof|kyc|passport|aadhaa?r|pan_?(no|number)|licen[cs]e_?(no|number)|^ssn$/i.test(k)), t.name).toEqual([]);
       if (access === "write") expect(tools.find((t) => t.name === "used_devices_buy")!.description).toMatch(/ID proof is never taken here/);
     }
+  });
+});
+
+describe("how-to guides and forms (docs/26 slice 6)", () => {
+  const routes = new Set<string>();
+  const walk = (dir: string, at: string) => { for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (e.isDirectory()) walk(`${dir}/${e.name}`, /^\(.*\)$/.test(e.name) ? at : `${at}/${e.name}`);
+    else if (e.name === "page.tsx") routes.add(at);
+  } };
+  walk("src/app", "");
+  it("every guide's link, permission and tool is real", () => {
+    const wrong = GUIDES.flatMap((x) => [
+      ...(routes.has(x.path.split("?")[0]!) ? [] : [`${x.title}: ${x.path}`]),
+      ...(x.perm ?? []).filter((p) => p !== "report.*" && !PERMISSION_KEYS.has(p as never)).map((p) => `${x.title}: ${p}`),
+      ...(x.tool && !CATALOG.some((e) => e.name === x.tool) ? [`${x.title}: ${x.tool}`] : []),
+    ]);
+    expect(wrong).toEqual([]);
+  });
+  it("finds the guide people mean", () => {
+    const first = (q: string) => matchGuides(q)[0]?.title;
+    expect(first("How do I add a repair?")).toBe("Add a repair job");
+    expect(first("bulk update of prices")).toBe("Change many prices together");
+    expect(first("how to close the register")).toBe("Open or close the cash register");
+    expect(first("customer wants to return an item")).toBe("Take back sold goods (sales return)");
+    expect(first("how to do a purchase")).toBe("Buy stock (purchase)");
+    expect(first("give permission to a role")).toBe("Change what a role may do (permissions)");
+    expect(first("how to pay salary")).toBe("Pay salaries (payroll)");
+    expect(first("run a production batch")).toBe("Make a production batch");
+    expect(matchGuides("what is the weather")).toEqual([]);
+  });
+  it("the form's own field lists name real fields", () => {
+    const has = (schema: unknown, path: string): boolean => {
+      type J = { properties?: Record<string, unknown>; items?: unknown; anyOf?: unknown[] };
+      let at = [schema as J];
+      for (const k of path.split(".")) {
+        at = at.flatMap((j) => (j.anyOf ? (j.anyOf as J[]) : [j])).flatMap((j) => (j.items ? [j.items as J] : [j])).flatMap((j) => (j.anyOf ? (j.anyOf as J[]) : [j]));
+        at = at.flatMap((j) => (j.properties?.[k] ? [j.properties[k] as J] : []));
+        if (!at.length) return false;
+      }
+      return true;
+    };
+    const paths = [...Object.entries(SHOW).flatMap(([e, ps]) => ps.map((p) => [e, p] as const)), ...[...MUST].map((m) => m.split(":") as [string, string])];
+    const wrong = paths.filter(([e, p]) => { const entry = CATALOG.find((x) => x.name === e); return !entry || !has(shownSchema(entry), p); }).map((x) => x.join(": "));
+    expect(wrong).toEqual([]);
+  });
+  it("price rules round the way a shop would, never below zero", () => {
+    expect(ruled("100", { percent: 5 })).toBe("105");
+    expect(ruled("99.99", { percent: 10 })).toBe("109.99");
+    expect(ruled("103", { percent: 5, round_to: 5 })).toBe("110");
+    expect(ruled("10", { amount: -20 })).toBe("0");
+  });
+  it("never shows a seller's ID proof, and marks only real musts as required", () => {
+    const shown = (n: string) => shownSchema(CATALOG.find((e) => e.name === n)!) as { properties: Record<string, unknown>; required?: string[] };
+    expect(shown("used_devices.update").properties).not.toHaveProperty("sellerId");
+    expect(shown("contacts.create").required ?? []).not.toContain("creditLimit");
   });
 });

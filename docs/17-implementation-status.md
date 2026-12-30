@@ -721,3 +721,10 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Privacy page: a "Videos and YouTube" section; Settings › Video evidence links YouTube's terms and Google's privacy policy beside Connect.
 - Disconnecting a shop's own channel also ends the access at Google. The channel's name is no longer written to the activity log.
 - Application pack for the owner to submit: `docs/setup/google-youtube-verification.md`. Not submitted.
+
+## AI connector (MCP) — slice 6, 2026-12-30 — docs/26
+- Changes show as a filled-in form in the chat (`review_change`): correct, press Save, saved once. Falls back to text where an app can't draw it.
+- `how_to`: the app's own steps for common jobs, with the link, and whether this role may do it.
+- New: bulk prices (list or rule), production batches, van rounds, journals, opening stock and more repair, rental and used-device steps.
+- Fixed: the seller's ID-proof fields were offered when editing a used device; optional fields were described as required.
+- Checked with a stand-in chat app only; still to try inside the real ChatGPT and Claude after a release.
