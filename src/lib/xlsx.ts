@@ -109,8 +109,8 @@ const tidyNumber = (v: string) => { const n = Number(v); return Number.isFinite(
 /** First sheet of a workbook → rows of strings (blank rows dropped, like `parseCsv`). */
 export const readXlsx = async (data: ArrayBuffer | Uint8Array): Promise<string[][]> => (await readWorkbook(data, 1))[0]!;
 
-/** The first `max` sheets, each as rows of strings. */
-export async function readWorkbook(data: ArrayBuffer | Uint8Array, max = 10): Promise<string[][][]> {
+/** The first `max` sheets, each as rows of strings. `keepBlank`: empty rows stay, so a row keeps the number Excel shows. */
+export async function readWorkbook(data: ArrayBuffer | Uint8Array, max = 10, keepBlank = false): Promise<string[][][]> {
   const zip = await unzip(data instanceof Uint8Array ? data : new Uint8Array(data));
   const dec = new TextDecoder();
   const read = async (n: string) => { const f = zip.get(n); return f ? dec.decode(await f()) : null; };
@@ -128,12 +128,12 @@ export async function readWorkbook(data: ArrayBuffer | Uint8Array, max = 10): Pr
   const out: string[][][] = [];
   for (const [i, path] of paths.entries()) {
     const xml = await read(path);
-    if (xml) out.push(sheetRows(xml, shared)); else if (i === 0) throw new Error("The workbook has no sheet");
+    if (xml) out.push(sheetRows(xml, shared, keepBlank)); else if (i === 0) throw new Error("The workbook has no sheet");
   }
   return out;
 }
 
-function sheetRows(xml: string, shared: string[]): string[][] {
+function sheetRows(xml: string, shared: string[], keepBlank: boolean): string[][] {
   const rows: string[][] = [];
   let next = 0;
   for (const rm of xml.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
@@ -157,7 +157,8 @@ function sheetRows(xml: string, shared: string[]): string[][] {
     while (rows.length < ri) rows.push([]);
     rows[ri] = row;
   }
-  return rows.filter((r) => r.some((c) => c.trim() !== ""));
+  // cells skipped in a row are holes in the array: Array.from fills them
+  return keepBlank ? rows.map((r) => Array.from(r, (c) => c ?? "")) : rows.filter((r) => r.some((c) => c.trim() !== ""));
 }
 
 /** Is this an .xlsx (a zip: "PK\3\4")? */

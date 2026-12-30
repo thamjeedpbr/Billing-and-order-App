@@ -728,3 +728,8 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - New: bulk prices (list or rule), production batches, van rounds, journals, opening stock and more repair, rental and used-device steps.
 - Fixed: the seller's ID-proof fields were offered when editing a used device; optional fields were described as required.
 - Checked with a stand-in chat app only; still to try inside the real ChatGPT and Claude after a release.
+
+## Repairs from Excel — 2026-12-30 — modules/repair.md §Import from Excel
+- New job: "Import items from Excel" adds the items of one customer to the form. Repair jobs › Import: many customers in one file, found by mobile number or added, with a customer's items as one batch.
+- One batch now holds 50 items (was 20), also for the AI connector. No migration, no new permission.
+- Tests: `tests/repair-import.test.ts`.

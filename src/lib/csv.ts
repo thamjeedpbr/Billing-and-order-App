@@ -1,5 +1,5 @@
 /** Small CSV helpers (pure). `parseCsv`: quotes, escaped quotes, commas / tabs / semicolons, CRLF, a leading BOM. */
-export function parseCsv(input: string): string[][] {
+export function parseCsv(input: string, keepBlank = false): string[][] {
   const text = input.replace(/^﻿/, "");
   const first = text.split("\n")[0] ?? "";
   const sep = first.includes("\t") ? "\t" : first.split(";").length > first.split(",").length ? ";" : ",";
@@ -13,7 +13,7 @@ export function parseCsv(input: string): string[][] {
     else cell += ch;
   }
   if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
-  return rows.filter((r) => r.some((c) => c.trim() !== ""));
+  return keepBlank ? rows : rows.filter((r) => r.some((c) => c.trim() !== ""));
 }
 
 const esc = (v: unknown) => { const t = v == null ? "" : String(v); return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
