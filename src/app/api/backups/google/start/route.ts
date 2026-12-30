@@ -5,7 +5,7 @@ import { gdriveSignInUrl, secondCopyRow } from "@/lib/files/gdrive-connect";
 import { isDesktop } from "@/lib/runtime";
 
 /**
- * docs/31 §A4 — "Sign in with Google" for the second backup copy: `?business=<id>` from Super admin, without it the
+ * docs/31 §A4 — "Sign in with Google" for the second backup copy: `?business=<id>` from Super admin, `?platform=1` for the main database's backup (§A5), without either the
  * signed-in company's own (Settings › Backups).
  */
 export const dynamic = "force-dynamic";
@@ -15,9 +15,9 @@ export async function GET(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.redirect(new URL("/login", req.url));
   const asked = Number(req.nextUrl.searchParams.get("business"));
-  const by = asked ? "admin" as const : "own" as const;
-  if (by === "admin" ? !session.user.isSuperAdmin : !session.business || !can(session, "settings.backup")) return new NextResponse("You can't connect Google Drive here", { status: 403 });
-  const bid = by === "admin" ? asked : session.business!.id;
+  const by = req.nextUrl.searchParams.has("platform") ? "platform" as const : asked ? "admin" as const : "own" as const;
+  if (by !== "own" ? !session.user.isSuperAdmin : !session.business || !can(session, "settings.backup")) return new NextResponse("You can't connect Google Drive here", { status: 403 });
+  const bid = by === "platform" ? 0 : by === "admin" ? asked : session.business!.id;
   if (by === "own") {
     if (session.sub?.readOnly || (await storageLocked(bid))) return new NextResponse("Backups are managed by your provider — ask them to make this change", { status: 403 });
     const second = await secondCopyRow(bid);

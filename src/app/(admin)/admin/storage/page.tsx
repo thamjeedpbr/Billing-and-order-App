@@ -5,6 +5,8 @@ import { platformStorageView } from "@/lib/services/storage-admin";
 import { platformBackupView } from "@/lib/services/backup-admin";
 import { storageBackupOverview, type StorageOverviewRow } from "@/lib/services/storage-backup-admin";
 import { PlatformBackupForm } from "@/components/files/BackupPanels";
+import { PlatformDbBackup } from "@/components/admin/PlatformDbBackup";
+import { platformDbBackupView } from "@/lib/services/platform-backup-admin";
 import { fmtBytes } from "@/lib/format-bytes";
 
 export const dynamic = "force-dynamic";
@@ -27,7 +29,7 @@ const lastPill = (s: string | null, second = false) =>
 export default async function StoragePage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const f = FILTERS.find((x) => x.key === sp.show) ?? FILTERS[0];
-  const [{ view }, backup, rows] = await Promise.all([platformStorageView(), platformBackupView(), storageBackupOverview()]);
+  const [{ view }, backup, rows, dbBackup] = await Promise.all([platformStorageView(), platformBackupView(), storageBackupOverview(), platformDbBackupView()]);
   const shown = rows.filter(f.test);
   return (
     <div className="flex flex-col gap-3.5">
@@ -40,6 +42,7 @@ export default async function StoragePage({ searchParams }: { searchParams: SP }
           <PlatformBackupForm policy={backup.policy} summary={backup.summary} />
         </Box>
       </div>
+      <PlatformDbBackup v={dbBackup} />
       <Box title={<>Every business<span className="ml-auto"><Segments active={f.key} href={(k) => (k === "all" ? "/admin/storage" : `/admin/storage?show=${k}`)}
         items={FILTERS.map((x) => ({ key: x.key, label: x.label, count: rows.filter(x.test).length }))} /></span></>}>
         {shown.length === 0 ? <Empty>No business here.</Empty> : (

@@ -147,6 +147,30 @@ The `StorageForm` "admin" mode lets Super admin set a business's file store.
 - **Limit:** the sign-in comes back on `APP_URL`, so a company signed in on its own subdomain must start from the main address.
 - Test: `tests/backups-gdrive.test.ts` (fake Google).
 
+### A5. Platform backup (the main database itself)
+
+Super admin › Storage & backups › **Platform backup**. Every day (at the Daily backups time, India time) the whole main database is dumped, encrypted with the platform passphrase, and saved to **every place listed**: any number of Google Drives and S3-type stores, plus the default store. It holds plans, payments, company database addresses, devices, settings, the sign-ins (`auth.users`, `auth.identities`) and the companies kept in the main database. Companies with their own database are not in it; they have their own backups. Queued jobs are left out, so a restore doesn't send old messages again.
+
+- Each copy is read back from its place, decrypted and counted before it shows as **Checked**.
+- Stored under business 0 in `backup_targets` (slot `key` = the passphrase) and `backup_runs`; no new tables. Keep times are the Daily backups defaults; the newest good copy of each place stays.
+- The file is built and encrypted in the server's memory: fine at today's size, to be streamed if the database grows large.
+
+**Keep outside this server:** the passphrase, and `DB_CRED_KEY` from `/etc/billing/billing.env`. Without the first the file can't be opened; without the second, saved passwords and database addresses inside it can't be read.
+
+**Restore**
+
+1. Create an empty database (a new Supabase project; use its session address, port 5432).
+2. Check out the release that made the backup (or a newer one) and `pnpm install`.
+3. Fetch a `platform-….backup.gz.enc` file from the Drive or bucket, then:
+
+```bash
+RESTORE_DATABASE_URL='postgresql://…' BACKUP_PASSPHRASE='…' pnpm db:restore:platform platform-YYYYMMDD-HHMM.backup.gz.enc
+```
+
+4. Point the app at it (database addresses and the Supabase Auth keys of the new project), with the **same `DB_CRED_KEY`**. People sign in with their old passwords.
+
+The restore refuses a database that already has tables, and counts every table against the file. `tests/backups-platform.test.ts` runs a backup and a restore into a second database.
+
 ## Part B — WhatsApp module
 
 ### B1. Module and who can use it
