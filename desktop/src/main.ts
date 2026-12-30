@@ -566,8 +566,10 @@ const load = (p: Promise<void>) => p.catch((err: unknown) => {
  */
 function installMissing(): string | null {
   if (!app.isPackaged) return null;
+  // PostgreSQL's own files: share/ on Windows, share/postgresql/ on a Mac
+  const share = path.join(path.dirname(pgBin("postgres")), "..", "share", ...(process.platform === "win32" ? [] : ["postgresql"]));
   const need = [path.join(serverDir(), "boot.cjs"), path.join(serverDir(), "drizzle", "meta", "_journal.json"), path.join(serverDir(), "app", "server.js"),
-    path.join(path.dirname(pgBin("postgres")), "..", "share", "timezone"), pgBin("postgres")];
+    path.join(share, "timezone"), pgBin("postgres")];
   return need.find((f) => !existsSync(f)) ?? null;
 }
 
