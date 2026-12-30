@@ -24,6 +24,7 @@ describe("where the receipt goes", () => {
   it("desktop app → its own printer; a chosen network printer → a picture; else the dialog", () => {
     expect(receiptRoute({ desktopApp: true, androidApp: false, printer: null })).toBe("desktop");
     expect(receiptRoute({ desktopApp: true, androidApp: false, printer })).toBe("desktop");
+    expect(receiptRoute({ desktopApp: true, androidApp: false, printer: { ...printer, bluetooth: true } })).toBe("network"); // no driver needed
     expect(receiptRoute({ desktopApp: false, androidApp: false, printer })).toBe("network");
     expect(receiptRoute({ desktopApp: false, androidApp: false, printer: null })).toBe("dialog");
     expect(receiptRoute({ desktopApp: false, androidApp: true, printer })).toBe("network");

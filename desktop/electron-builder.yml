@@ -39,10 +39,11 @@ mac:
   notarize: true
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
-  # macOS asks "Allow camera?" / "Allow microphone?" once, with this text, the first time each is used
+  # macOS asks "Allow camera?" / "Allow microphone?" / "Allow Bluetooth?" once, with this text, the first time each is used
   extendInfo:
     NSCameraUsageDescription: The camera reads barcodes and QR codes when you press Scan.
     NSMicrophoneUsageDescription: The microphone is used for voice chat in the AI panel (ChatGPT, Claude, Gemini).
+    NSBluetoothAlwaysUsageDescription: Bluetooth is used to print bills and kitchen tickets on your receipt printer.
 win:
   files:
     - "!node_modules/@embedded-postgres/darwin-arm64/**"

@@ -1,6 +1,6 @@
 /**
  * "Printer for this counter": where a bill's receipt goes on this device. Pure — the POS (components/pos) does the
- * printing. The desktop app keeps its own choice (window.desktop.printers); a browser or tablet keeps the network or
+ * printing. The desktop app keeps its own choice (window.desktop.printers), unless a Bluetooth printer is chosen there; a browser or tablet keeps the network or
  * Bluetooth printer's id in the `pos_printer` cookie, with the company it belongs to (ids repeat between companies).
  */
 export type CounterPrinter = { id: number; name: string; paperWidthMm: number; /** printed by the tablet or PC it is paired with, not by the shop PC */ bluetooth?: boolean };
@@ -15,14 +15,15 @@ export function chosenPrinter(cookie: string | undefined, businessId: number, pr
 }
 
 /**
- * - `desktop`: the app's own window, straight to the printer chosen in the app;
+ * - `desktop`: the app's own window, straight to the installed printer chosen in the app;
  * - `network`: a picture to the network or Bluetooth printer chosen on this device, through the print queue;
  * - `dialog`: the browser's print dialog;
  * - `none`: the Android app with no printer chosen (its one screen would leave the counter).
  */
 export type ReceiptRoute = "desktop" | "network" | "dialog" | "none";
 export function receiptRoute(v: { desktopApp: boolean; androidApp: boolean; printer: CounterPrinter | null }): ReceiptRoute {
-  if (v.desktopApp) return "desktop";
+  // a network printer's cookie is ignored in the desktop app, as before: its panel never sets one
+  if (v.desktopApp && !v.printer?.bluetooth) return "desktop";
   if (v.printer) return "network";
   return v.androidApp ? "none" : "dialog";
 }

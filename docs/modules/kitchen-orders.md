@@ -102,7 +102,10 @@ Scope here is **only** the order → kitchen → ready → served loop with auto
     The list leaves out headphones, phones, watches and computers.
   - **Windows** (`desktop/src/bluetooth.ts`): the printer's outgoing Bluetooth COM port, listed with the paired
     device's name and written with PowerShell's .NET SerialPort (no native module; a printer that is off can't hang the
-    app — the helper is stopped after 30 s). A Mac uses `/dev/cu.<name>`.
+    app — the helper is stopped after 30 s). A Mac writes to the printer's own serial channel
+    (RFCOMM) by its Bluetooth address, through `osascript` and Apple's IOBluetooth — not `/dev/cu.<name>`, which can take
+    a whole ticket without ever reaching the printer (seen 2026-12-30). A Mac that chose its printer before this must
+    choose it again; two printers with the same name are told apart by the address beside it.
   - A Bluetooth printer takes one connection and reaches about 10 m: pair each one with the device beside it (the
     station's tablet, the counter PC). It prints only while the app is open on that device.
 - **This tablet** (docs/24 §3.3f) now also prints its network printers' tickets itself (`tablet/host.ts` runs
@@ -116,6 +119,7 @@ Each POS counter remembers where its receipts go. Set it at POS › Screens › 
 |---|---|---|
 | Desktop app | a printer installed on that PC (USB or network), no dialog — docs/18 "Silent printing" | the app, per PC |
 | Browser or Android tablet | a **network** printer from Settings › Printers, through the shop PC | cookie `pos_printer` = `<business>-<printer>` |
+| Desktop app | a **Bluetooth** printer from Settings › Printers, no driver needed; the picture and queue of a browser counter, collected by this app itself ("Use on this device" in the same panel) or by the tablet or PC that holds it | cookie `pos_printer` |
 | Browser, iPad or Android tablet | a **Bluetooth** printer from Settings › Printers, through the tablet or PC it is paired with (that device: "Use on this device", app open) | same cookie |
 | Nothing chosen | the browser's print dialog, as before (the Android app does not print by itself) | — |
 
@@ -124,7 +128,7 @@ Each POS counter remembers where its receipts go. Set it at POS › Screens › 
 - A printed picture is emptied from `print_jobs` at once (each is about 150 KB).
 - If the browser can't draw the page, the print dialog opens. Arabic is never sent as text.
 - Star and "text" printers are not offered (they can't take the picture).
-- **Bluetooth (2026-12-30):** the same picture and queue; the device holding the printer collects it (§3 "Bluetooth printers"), at once when that is the counter's own tablet, else within 3 s. On an Android tablet the panel itself offers "Use on this device". A Windows / Mac counter in the desktop app prints through the printer's driver instead (first row). An older desktop app gives each print 10 s to be accepted, too short for a long bill on a slow printer; fixed in `desktop/src/bluetooth.ts` from the next desktop release.
+- **Bluetooth (2026-12-30):** the same picture and queue; the device holding the printer collects it (§3 "Bluetooth printers"), at once when that is the counter's own tablet, else within 3 s. On an Android tablet the panel itself offers "Use on this device". In the desktop app the receipt list shows the installed printers and the Bluetooth ones; only POS receipts go over Bluetooth, while Print on a saved invoice still uses the installed printer or the dialog. An older desktop app gives each print 10 s to be accepted, too short for a long bill on a slow printer; fixed in `desktop/src/bluetooth.ts` from the next desktop release.
 - **USB printer on a browser counter:** use the desktop app. Workaround without it: make the printer the PC's default and start Chrome or Edge with `--kiosk-printing`; every print then goes to the default printer with no dialog and no error message. WebUSB was not built: Windows' own printer driver holds the printer, so it would need replacing on each PC.
 - Tests: `tests/counter-printer.test.ts`.
 
