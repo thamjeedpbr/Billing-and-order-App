@@ -7,6 +7,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import postgres from "postgres";
+import { built, payload } from "./support/tablet-payload";
 
 /**
  * An activated tablet in cloud sync (docs/24 §3.3f), end to end: the packed host (android/offline/payload/host.cjs) as
@@ -14,11 +15,9 @@ import postgres from "postgres";
  * (the routes' bodies; the website's database on the TEST_DATABASE_URL server). The tablet is activated with a key as
  * the Android app does it, downloads the business before it says ready, gets its own bill series, sends what it makes,
  * takes the website's changes, renews its licence, and starts again with nothing to download.
- * Needs `pnpm build:android` and TEST_DATABASE_URL; skipped otherwise.
+ * Needs a current `pnpm build:android` and TEST_DATABASE_URL; skipped otherwise.
  */
 const url = process.env.DATABASE_DIRECT_URL ?? process.env.DATABASE_URL;
-const payload = path.join(process.cwd(), "android", "offline", "payload");
-const built = fs.existsSync(path.join(payload, "host.cjs")) && fs.existsSync(path.join(payload, "app", "server.js"));
 const run = url && built ? describe : describe.skip;
 const dbUrl = (name: string) => { const u = new URL(url!); u.pathname = `/${name}`; return u.toString(); };
 const freePort = () => new Promise<number>((res, rej) => {

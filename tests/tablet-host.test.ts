@@ -4,14 +4,13 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { built, payload } from "./support/tablet-payload";
 
 /**
  * The tablet's back end as it ships (docs/24 §3): android/offline/payload/host.cjs — database, bridge, schema step and
- * app server in one Node process — started here the way the Android app starts it. Needs `pnpm build:android` to have
- * run; skipped otherwise (it is a build of the whole app).
+ * app server in one Node process — started here the way the Android app starts it. Needs a current `pnpm build:android`
+ * (it is a build of the whole app); skipped otherwise.
  */
-const payload = path.join(process.cwd(), "android", "offline", "payload");
-const built = fs.existsSync(path.join(payload, "host.cjs")) && fs.existsSync(path.join(payload, "app", "server.js"));
 const run = built ? describe : describe.skip;
 
 const freePort = () => new Promise<number>((res, rej) => {
