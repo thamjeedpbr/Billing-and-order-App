@@ -5,7 +5,7 @@ import type { loadDraftAction } from "@/lib/services/sales";
 import { useNow } from "@/components/ui/useNow";
 import { itemName } from "@/lib/format";
 import { resolveScan, scaleQuantity } from "@/lib/barcode/scan";
-import { D, lineMath, newCartKey, whenLabel } from "./types";
+import { billMath, lineMath, newCartKey, whenLabel } from "./types";
 import type { Catalog, Item, Stations, Customer, Line } from "./types";
 import type { SerialPick } from "@/lib/services/line-scan";
 
@@ -324,9 +324,7 @@ export function useCart({
   // ----- totals -----
   const sub = lines.reduce((a, l) => a.plus(lineMath(l).total), new Decimal(0));
   const tax = lines.reduce((a, l) => a.plus(lineMath(l).tax), new Decimal(0));
-  const disc = discountType === "percentage" ? sub.mul(D(discountValue)).div(100) : D(discountValue);
-  const raw = Decimal.max(sub.minus(disc), 0);
-  const total = roundToWhole ? raw.toDecimalPlaces(0) : raw.toDecimalPlaces(2);
+  const { disc, total } = billMath(sub, discountType, discountValue, roundToWhole);
 
   // ----- kept on this device -----
   const [restored, setRestored] = useState(false);

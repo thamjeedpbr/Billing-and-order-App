@@ -357,6 +357,8 @@ export const ml: Record<string, string> = {
   "Add at least one item": "ഒരു സാധനമെങ്കിലും ചേർക്കുക",
   "Needs batch / expiry — enter it from Purchases": "ബാച്ച് / എക്സ്പയറി വേണം — പർച്ചേസിൽ നിന്ന് ചേർക്കുക",
   "Shares stock with its main product — buy that instead": "പ്രധാന സാധനത്തിന്റെ സ്റ്റോക്ക് ആണ് — അത് വാങ്ങുക",
+  "These items don't track stock — turn on Track stock in Products": "ഈ സാധനങ്ങളുടെ സ്റ്റോക്ക് ട്രാക്ക് ചെയ്യുന്നില്ല — Products-ൽ Track stock ഓൺ ചെയ്യുക",
+  "Could not load — check the internet and try again": "ലോഡ് ചെയ്യാനായില്ല — ഇന്റർനെറ്റ് നോക്കി വീണ്ടും ശ്രമിക്കുക",
   // Add expense › Credit
   "Credit": "കടം",
   "On whose account?": "ആരുടെ കണക്കിൽ?",
@@ -390,6 +392,13 @@ export const ml: Record<string, string> = {
   "{n} bills": "{n} ബില്ലുകൾ",
   "{n} entries": "{n} എൻട്രി",
   "Discount given {amount}": "കൊടുത്ത ഡിസ്കൗണ്ട് {amount}",
+  // Pay sheet › Discount
+  "Discount": "ഡിസ്കൗണ്ട്",
+  "Percent": "ശതമാനം",
+  "Apply discount": "ഡിസ്കൗണ്ട് ചേർക്കുക",
+  "Remove discount": "ഡിസ്കൗണ്ട് ഒഴിവാക്കുക",
+  "Not more than 100%": "100%-ൽ കൂടരുത്",
+  "Discount is more than the bill": "ഡിസ്കൗണ്ട് ബില്ലിനേക്കാൾ കൂടുതലാണ്",
   "{n} cancelled bills ({amount})": "റദ്ദാക്കിയ {n} ബില്ലുകൾ ({amount})",
   "By payment method": "പണമടച്ച രീതി പ്രകാരം",
   "Money received": "കിട്ടിയ പണം",
