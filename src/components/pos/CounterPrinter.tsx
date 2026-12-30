@@ -15,9 +15,12 @@ import { closeNotPrinted, notPrinted, printHereInstead, retryNotPrinted, subscri
  * "Printer for this counter" (docs/33 P5): where this device prints. POS › Screens, More on the Simple screen, and
  * Settings › Printers show the same panel.
  * - the desktop app: the printers installed on the computer, one for receipts and one for A4 (window.desktop.printers);
+ *   for receipts also the shop's Bluetooth printers, which need no driver (kept in the same cookie as a browser's);
  * - a browser or tablet: the shop's network and Bluetooth receipt printers (Settings › Printers), kept in this browser.
  */
 export type CounterPrinterProps = { businessId: number; printers: CounterPrinter[]; chosen: CounterPrinter | null; gone: boolean };
+/** A Bluetooth printer's value in the desktop app's receipt list, beside the installed printers' names. */
+const BT = "bluetooth:";
 type Note = { ok: boolean; text: string } | null;
 const never = () => () => {};
 /** How this device prints; "browser" until the page runs in it. */
@@ -30,11 +33,15 @@ export function CounterPrinterPanel(p: CounterPrinterProps) {
   const t = useT();
   const kind = useDeviceKind();
   if (kind === "old-desktop") return <p className="text-[13.5px] text-ink-soft">{t("Choose the printers in this app's Printers menu at the top. Update the app to choose them here.")}</p>;
-  return kind === "desktop" ? <DesktopPanel /> : <BrowserPanel {...p} android={kind === "android"} />;
+  return kind === "desktop" ? <DesktopPanel {...p} /> : <BrowserPanel {...p} android={kind === "android"} />;
 }
 
-function DesktopPanel() {
+function DesktopPanel({ businessId, printers, chosen, gone }: CounterPrinterProps) {
   const t = useT();
+  const router = useRouter();
+  const bluetooth = printers.filter((p) => p.bluetooth);
+  const [btId, setBtId] = useState(chosen?.bluetooth ? chosen.id : 0);
+  const bt = bluetooth.find((p) => p.id === btId) ?? null;
   const [s, setS] = useState<DesktopPrinters | null>(null);
   const [failed, setFailed] = useState(false);
   const [note, setNote] = useState<Record<string, Note>>({});
@@ -47,30 +54,44 @@ function DesktopPanel() {
   if (failed) return <p className="text-[13.5px] text-red-700">{t("This computer's printers could not be listed. Close this and open it again.")}</p>;
   if (!s) return <p className="text-[13.5px] text-ink-soft">{t("Looking for printers…")}</p>;
   const say = (k: string, n: Note) => setNote((x) => ({ ...x, [k]: n }));
+  const chooseBluetooth = (id: number) => { setBtId(id); say("receipt", null); setDevicePref("printer", printerCookie(businessId, id || null)); router.refresh(); };
   const choose = async (k: "receipt" | "document", name: string | null) => {
     const v = await desktop()!.printers!.set(k, name).catch(() => null);
-    if (v) { setS(v); say(k, null); } else say(k, { ok: false, text: t("That printer could not be chosen. Try again.") });
+    if (v) { setS(v); say(k, null); if (k === "receipt" && (btId || gone)) chooseBluetooth(0); } else say(k, { ok: false, text: t("That printer could not be chosen. Try again.") });
   };
   const test = async (k: "receipt" | "document") => {
+    if (k === "receipt" && bt) {
+      setBusy(true); say(k, { ok: true, text: t("Sending…") });
+      const r = await testOnCounterPrinter(bt);
+      say(k, r.ok ? { ok: true, text: t("Printed") } : { ok: false, text: t(r.reason) });
+      setBusy(false);
+      return;
+    }
     setBusy(true); say(k, null);
     const r = await desktop()!.printers!.test(k).catch((e: unknown) => ({ ok: false, error: String(e) }));
     say(k, r.ok ? { ok: true, text: t("Test page sent") } : { ok: false, text: r.error ?? t("The test page did not print") });
     setBusy(false);
   };
   const row = (k: "receipt" | "document", label: string) => {
+    const onBt = k === "receipt" && !!bt;
     const missing = s[k] && !s.printers.some((x) => x.name === s[k]);
     return (
       <div className="mt-3">
         <label className="mb-1 block text-[13px] font-semibold" htmlFor={`printer-${k}`}>{label}</label>
         <div className="flex gap-2">
-          <Select id={`printer-${k}`} className="min-w-0 flex-1" value={s[k] ?? ""} onChange={(e) => void choose(k, e.target.value || null)}>
+          <Select id={`printer-${k}`} className="min-w-0 flex-1" value={onBt ? `${BT}${bt!.id}` : s[k] ?? ""}
+            onChange={(e) => { const v = e.target.value; if (k === "receipt" && v.startsWith(BT)) chooseBluetooth(Number(v.slice(BT.length))); else void choose(k, v || null); }}>
             <option value="">{t("Ask every time")}</option>
             {missing && <option value={s[k]!}>{t("{name} (not on this computer)", { name: s[k]! })}</option>}
             {s.printers.map((x) => <option key={x.name} value={x.name}>{x.label}</option>)}
+            {k === "receipt" && bluetooth.map((x) => <option key={`${BT}${x.id}`} value={`${BT}${x.id}`}>{t("{name} (Bluetooth)", { name: x.name })}</option>)}
           </Select>
           <Button type="button" variant="secondary" disabled={busy} onClick={() => void test(k)}>{t("Test print")}</Button>
         </div>
         <NoteLine note={note[k] ?? null} />
+        {k === "receipt" && gone && !bt && <p className="mt-1 text-[12.5px] text-red-700">{t("The printer chosen here is no longer set up. Choose another.")}</p>}
+        {onBt && <div className="mt-2"><BluetoothPrinterPicker printerId={bt!.id} printerName={bt!.name} />
+          <p className="mt-1 text-[12.5px] text-ink-soft">{t("The tablet or PC this Bluetooth printer is paired with prints it, so keep the Quikpair app open there.")}</p></div>}
       </div>
     );
   };
@@ -131,7 +152,7 @@ export function CounterPrinterModal({ onClose, ...p }: CounterPrinterProps & { o
 export function useCounterPrinterLabel(chosen: CounterPrinter | null): string {
   const t = useT();
   const kind = useDeviceKind();
-  return kind === "desktop" || kind === "old-desktop" ? t("Receipts and A4 on this computer") : chosen?.name ?? t("Not chosen");
+  return (kind === "desktop" && !chosen?.bluetooth) || kind === "old-desktop" ? t("Receipts and A4 on this computer") : chosen?.name ?? t("Not chosen");
 }
 
 /** "Receipt not printed": over the counter, when the network printer did not print a bill's receipt. */

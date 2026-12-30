@@ -34,8 +34,8 @@ const OVERLAY_ID = "receipt-preview";
 /**
  * Print the bill's receipt (print/doc/sale/[id], which prints itself on load) without taking the cashier off the counter
  * (lib/print/counter.ts receiptRoute):
- * - the desktop app: its own window, straight to the receipt printer, and it closes itself;
- * - a network printer chosen for this counter: drawn here as a picture and sent to it, no window and no dialog;
+ * - the desktop app: its own window, straight to the installed receipt printer, and it closes itself;
+ * - a network or Bluetooth printer chosen for this counter (in the desktop app only Bluetooth): drawn here as a picture and sent to it, no window and no dialog;
  * - a browser: a hidden frame on this page, so there is no extra window and nothing for a pop-up blocker to stop.
  * `preview` (device-prefs `preview`, "Show print preview"): the receipt is shown first and prints on a tap on Print —
  * in the desktop app its window waits (`?preview=1`), in a browser it opens over the counter in a panel.

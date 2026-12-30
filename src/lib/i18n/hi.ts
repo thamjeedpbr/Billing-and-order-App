@@ -575,5 +575,6 @@ export const hi: Record<string, string> = {
   "No device picked it up. Open the Quikpair app on the tablet or PC this Bluetooth printer is paired with.": "किसी डिवाइस ने इसे नहीं लिया। यह Bluetooth प्रिंटर जिस टैबलेट या PC से जुड़ा है, उस पर Quikpair ऐप खोलें।",
   "The tablet or PC this Bluetooth printer is paired with prints it, so keep the Quikpair app open there.": "यह Bluetooth प्रिंटर जिस टैबलेट या PC से जुड़ा है, वही प्रिंट करता है, इसलिए वहाँ Quikpair ऐप खुला रखें।",
   "No receipt printer is set up. Add a network or Bluetooth printer in Settings › Printers.": "कोई रसीद प्रिंटर सेट नहीं है। Settings › Printers में नेटवर्क या Bluetooth प्रिंटर जोड़ें।",
+  "{name} (Bluetooth)": "{name} (Bluetooth)",
   "The printer chosen here is no longer set up. Choose another.": "यहाँ चुना गया प्रिंटर अब सेट नहीं है। दूसरा चुनें।",
 };
