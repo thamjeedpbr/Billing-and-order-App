@@ -7,9 +7,10 @@ import { requireSuperAdmin } from "@/lib/auth/session";
 import { getControlDb, schema as s } from "@/lib/db/client";
 import { logPlatform } from "@/lib/db/log";
 import { seal } from "@/lib/db/secret-box";
-import { checkBackupStore, folderOf, makePassphrase, presetLabel, refOf, s3OfRow, targetRows, type Slot } from "@/lib/files/backup-store";
+import { checkBackupStore, destOf, folderOf, makePassphrase, presetLabel, refOf, s3OfRow, targetRows, type Slot } from "@/lib/files/backup-store";
 import { checkStore, configForTest, retryCopy, s3ConfigOf, saveStorage, stopCopy, storageView, type StorageView } from "@/lib/files/manage";
 import { STORAGE_PRESETS } from "@/lib/files/presets";
+import { gdriveWebClient } from "@/lib/files/gdrive-web";
 import { resolveStorage } from "@/lib/files/config";
 import {
   backupLinkOf, backupPolicy, backupRunsOf, KEEP_CHOICES, KEEP_MONTHLY_CHOICES, monthlyIds, queueBackupCheck, queueBackupNow, RUN_AT_RE, setBackupSettings, type BackupPolicy,
@@ -35,7 +36,7 @@ const refresh = (bid: number) => { revalidatePath(`/admin/businesses/${bid}`); r
 
 // ───────────────────────────── the view ─────────────────────────────
 export type TargetView = {
-  slot: Slot; mode: "files" | "s3"; preset: string | null; endpoint: string | null; region: string | null; bucket: string | null; prefix: string | null;
+  slot: Slot; mode: "files" | "s3" | "gdrive"; preset: string | null; endpoint: string | null; region: string | null; bucket: string | null; prefix: string | null;
   accessKeyId: string | null; secretSaved: boolean; pathStyle: boolean; encrypted: boolean; label: string; lastOkAt: string | null; lastError: string | null;
 };
 export type AdminRunView = {
@@ -45,6 +46,8 @@ export type AdminRunView = {
 export type StorageBackupView = {
   businessId: number; timeZone: string; storage: StorageView; locked: boolean; targets: TargetView[]; policy: BackupPolicy; runs: AdminRunView[];
   lastCheck: { at: string; ok: boolean; note: string | null } | null;
+  /** the website's Google client is filled in (Super admin › Google Drive backups) */
+  gdriveReady: boolean;
 };
 
 export async function adminStorageBackupView(bid: number): Promise<StorageBackupView> {
@@ -59,9 +62,9 @@ export async function adminStorageBackupView(bid: number): Promise<StorageBackup
     const r = rows.find((x) => x.slot === slot);
     if (!r) return slot === "primary" ? { slot, mode: "files", preset: null, endpoint: null, region: null, bucket: null, prefix: null, accessKeyId: null, secretSaved: false, pathStyle: true, encrypted: false, label: "The business's file store", lastOkAt: null, lastError: null } : null;
     return {
-      slot, mode: r.mode === "s3" ? "s3" : "files", preset: r.preset, endpoint: r.endpoint, region: r.region, bucket: r.bucket, prefix: r.prefix, accessKeyId: r.accessKeyId,
+      slot, mode: r.mode === "s3" || r.mode === "gdrive" ? r.mode : "files", preset: r.preset, endpoint: r.endpoint, region: r.region, bucket: r.bucket, prefix: r.prefix, accessKeyId: r.accessKeyId,
       secretSaved: !!r.secretSealed, pathStyle: r.pathStyle, encrypted: !!r.passphraseSealed,
-      label: r.mode === "s3" ? `${presetLabel(r.preset)} · ${r.bucket}/${folderOf(r.prefix)}` : "The business's file store",
+      label: r.mode === "gdrive" ? "Google Drive" : r.mode === "s3" ? `${presetLabel(r.preset)} · ${r.bucket}/${folderOf(r.prefix)}` : "The business's file store",
       lastOkAt: r.lastOkAt?.toISOString() ?? null, lastError: r.lastError,
     };
   };
@@ -69,7 +72,7 @@ export async function adminStorageBackupView(bid: number): Promise<StorageBackup
   const monthly = monthlyIds(runs, b.tz);
   const checked = runs.filter((r) => r.checkedAt).sort((a, c) => c.checkedAt!.getTime() - a.checkedAt!.getTime())[0];
   return {
-    businessId: bid, timeZone: b.tz, storage, locked: !!cfg?.locked, policy,
+    businessId: bid, timeZone: b.tz, gdriveReady: !!(await gdriveWebClient()), storage, locked: !!cfg?.locked, policy,
     targets: [view("primary"), view("secondary")].filter((t): t is TargetView => !!t),
     runs: runs.map((r) => ({
       id: r.id, at: r.startedAt.toISOString(), status: r.status, bytes: r.bytes, error: r.error, manual: r.manual, target: r.target === "secondary" ? "secondary" : "primary",
@@ -135,7 +138,7 @@ export const adminSetStorageLock = superAction({
 const targetInput = z.object({
   businessId: bizId,
   slot: z.enum(["primary", "secondary"]),
-  mode: z.enum(["files", "s3"]),
+  mode: z.enum(["files", "s3", "gdrive"]),
   preset: z.string().max(20).nullish(),
   endpoint: z.string().max(300).nullish(),
   region: z.string().max(40).nullish(),
@@ -152,7 +155,8 @@ const targetInput = z.object({
 async function targetValues(i: z.infer<typeof targetInput>) {
   const rows = await targetRows(i.businessId);
   const row = rows.find((r) => r.slot === i.slot);
-  if (i.slot === "secondary" && i.mode !== "s3") throw new AppError("A second copy goes to a store of its own", "mode");
+  if (i.slot === "secondary" && i.mode === "files") throw new AppError("A second copy goes to a store of its own", "mode");
+  if (i.mode === "gdrive" && (i.slot !== "secondary" || row?.mode !== "gdrive")) throw new AppError("Sign in with Google first", "mode");
   let s3: Awaited<ReturnType<typeof s3OfRow>> | null = null;
   if (i.mode === "s3") {
     const saved = row?.mode === "s3" && row.secretSealed ? await s3OfRow(row) : null;
@@ -167,12 +171,21 @@ async function targetValues(i: z.infer<typeof targetInput>) {
   return { row, s3, passphraseSealed, made, newPass: i.encrypt && !!pass };
 }
 
+/** Is the folder still there, with the sign-in still allowed? */
+async function checkGdriveCopy(bid: number) {
+  const dest = await destOf(bid, "secondary", (await targetRows(bid)).find((r) => r.slot === "secondary"));
+  const key = `${bid}/.quikpair-check.txt`;
+  try { await dest.put(key, new TextEncoder().encode("Quikpair backup check")); await dest.del(key); }
+  catch (e) { throw new AppError(e instanceof Error ? e.message : String(e)); }
+}
+
 /** Test only: the store the form describes. */
 export const adminTestBackupTarget = superAction({
   schema: targetInput,
   run: async (i) => {
     desktopRefuse();
     const { s3 } = await targetValues({ ...i, encrypt: false });
+    if (i.mode === "gdrive") { await checkGdriveCopy(i.businessId); return { ok: true }; }
     if (!s3) return { ok: true }; // the file store: tested on its own box
     try { await checkBackupStore(i.businessId, s3, i.prefix); } catch (e) { throw new AppError(e instanceof Error ? e.message : String(e)); }
     return { ok: true };
@@ -184,11 +197,14 @@ export const adminSaveBackupTarget = superAction({
   run: async (i, session) => {
     desktopRefuse();
     await mustExist(i.businessId);
-    const { s3, passphraseSealed, made, newPass } = await targetValues(i);
+    const { row, s3, passphraseSealed, made, newPass } = await targetValues(i);
     if (s3) { try { await checkBackupStore(i.businessId, s3, i.prefix); } catch (e) { throw new AppError(e instanceof Error ? e.message : String(e)); } }
     const db = await getControlDb();
     const where = and(eq(s.backupTargets.businessId, i.businessId), eq(s.backupTargets.slot, i.slot));
-    if (i.slot === "primary" && i.mode === "files" && !passphraseSealed) {
+    if (i.mode === "gdrive") {
+      // the sign-in stays as it is (gdrive-connect.ts): only the encryption changes here
+      await db.update(s.backupTargets).set({ passphraseSealed, lastError: null, updatedBy: session.user.id, updatedAt: new Date() }).where(where);
+    } else if (i.slot === "primary" && i.mode === "files" && !passphraseSealed) {
       await db.delete(s.backupTargets).where(where); // the file store, not encrypted: today's behaviour, no row
     } else {
       const preset = s3 ? (STORAGE_PRESETS.some((p) => p.key === i.preset) ? i.preset! : "other") : null;
@@ -199,7 +215,7 @@ export const adminSaveBackupTarget = superAction({
       };
       await db.insert(s.backupTargets).values({ businessId: i.businessId, slot: i.slot, ...values }).onConflictDoUpdate({ target: [s.backupTargets.businessId, s.backupTargets.slot], set: values });
     }
-    await log(session.user.id, i.businessId, "backup_targets", "updated", { slot: i.slot, mode: i.mode, preset: i.preset ?? null, endpoint: s3?.endpoint ?? null, bucket: s3?.bucket ?? null, prefix: i.prefix ?? null, encrypted: !!passphraseSealed, passphraseChanged: newPass });
+    await log(session.user.id, i.businessId, "backup_targets", "updated", { slot: i.slot, mode: i.mode, preset: i.preset ?? null, endpoint: s3?.endpoint ?? null, bucket: s3?.bucket ?? row?.prefix ?? null, prefix: i.prefix ?? null, encrypted: !!passphraseSealed, passphraseChanged: newPass });
     refresh(i.businessId);
     return { passphrase: made };
   },
@@ -276,7 +292,8 @@ export const adminBackupDownload = superAction({
   run: async ({ runId }, session) => {
     const r = await runOf(runId);
     await log(session.user.id, r.businessId, "backup_runs", "downloaded", { runId });
-    if (r.encrypted) return { url: `/api/admin/backups/${runId}` }; // opened by the server with its passphrase
+    // opened by the server: with its passphrase, or because Google Drive gives no download link
+    if (r.encrypted || r.targetRef?.startsWith("gdrive:")) return { url: `/api/admin/backups/${runId}` };
     try { return { url: await backupLinkOf(r) }; } catch (e) { throw new AppError(e instanceof Error ? e.message : String(e)); }
   },
 });

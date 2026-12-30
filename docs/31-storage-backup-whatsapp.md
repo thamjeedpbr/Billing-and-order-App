@@ -138,6 +138,15 @@ The `StorageForm` "admin" mode lets Super admin set a business's file store.
 
 ---
 
+### A4. A second copy in Google Drive (2026-12-30)
+- **Where:** the second copy only. Super admin › business › Storage & backup › + Second copy › **Google Drive**, or the company itself in Settings › Backups › **Connect Google Drive** (not offered when storage is "Managed by you", or when Super admin has set a second copy of another kind).
+- **Google client:** a "Web application" OAuth client (`gdrive.web_client_id` / `_secret`, Super admin › Google Drive backups), redirect `APP_URL/api/backups/google/callback`, scope `drive.file`. The shop PCs' "Desktop app" client (docs/38 §14) is separate.
+- **Sign-in:** `/api/backups/google/start` and `/callback` (`lib/files/gdrive-connect.ts`); PKCE, sealed state, 15 minutes. It makes `Quikpair backups / <business> #<id>` and tries a test file.
+- **Storage:** `backup_targets` with mode `gdrive` (no migration): `access_key_id` = the Google account, `bucket` = folder id, `prefix` = folder name, `secret_sealed` = refresh token.
+- **Behaviour:** as any second copy: encryption, keep times, checks. Downloads go through the server. A removed sign-in fails only this copy. Disconnect doesn't revoke at Google (that would end every company signed in with the same account).
+- **Limit:** the sign-in comes back on `APP_URL`, so a company signed in on its own subdomain must start from the main address.
+- Test: `tests/backups-gdrive.test.ts` (fake Google).
+
 ## Part B — WhatsApp module
 
 ### B1. Module and who can use it

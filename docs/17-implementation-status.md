@@ -705,3 +705,6 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - An issue (Display change, Battery change…) is a charge with a default per price group and the items it is for; each model can have its own price. Picking the issue on a job fills its charge. A price group with no price of its own on a model uses that model's Normal price.
 - New: Issues & default charges, the model panel, item buttons and brand list, an Issues sheet in the Excel file, and `repair_prices.*` in the AI connector.
 - Migration **0111** (`repair_charge_types.used_for`, `repair_charge_defaults`); a shop PC downloads both once after its update (`REFRESH` 5). **The website first, then the desktop release.**
+
+## Website backups to Google Drive — 2026-12-30 — docs/31 §A4
+- A company's second backup copy can go to a Google Drive (Super admin or Settings › Backups). Needs the "Web application" Google client filled in under Super admin › Google Drive backups. Tested against a fake Google only; not yet run with a real account.

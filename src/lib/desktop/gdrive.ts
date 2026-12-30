@@ -85,13 +85,13 @@ async function tokenCall(body: Record<string, string>) {
  * Is this client known to Google, with this secret? Asked with a made-up code: Google checks the client first
  * (invalid_client), and only then the code (invalid_grant = the client is right).
  */
-export async function knowsClient(c: { id: string; secret: string }): Promise<{ ok: true } | { ok: false; error: string }> {
-  const body = new URLSearchParams({ client_id: c.id, client_secret: c.secret, code: "quikpair-check", code_verifier: "q".repeat(43), redirect_uri: "http://127.0.0.1:3017/api/hub/gdrive", grant_type: "authorization_code" });
+export async function knowsClient(c: { id: string; secret: string }, web?: { redirectUri: string }): Promise<{ ok: true } | { ok: false; error: string }> {
+  const body = new URLSearchParams({ client_id: c.id, client_secret: c.secret, code: "quikpair-check", code_verifier: "q".repeat(43), redirect_uri: web?.redirectUri ?? "http://127.0.0.1:3017/api/hub/gdrive", grant_type: "authorization_code" });
   const r = await fetch(TOKEN, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: body.toString(), signal: AbortSignal.timeout(TIMEOUT) });
   const j = (await r.json().catch(() => ({}))) as { error?: string; error_description?: string };
   if (j.error === "invalid_grant") return { ok: true };
   if (j.error === "invalid_client") return { ok: false, error: "Google doesn't know this client ID and secret together — copy both again from Google Cloud › Clients." };
-  if (j.error === "redirect_uri_mismatch") return { ok: false, error: "This client is of the wrong type. Make a new one with the type Desktop app." };
+  if (j.error === "redirect_uri_mismatch") return { ok: false, error: web ? `Google doesn't have this redirect address on the client. Add ${web.redirectUri} under Authorized redirect URIs (the type must be Web application).` : "This client is of the wrong type. Make a new one with the type Desktop app." };
   return { ok: false, error: `Google said: ${j.error_description ?? j.error ?? r.status}` };
 }
 
@@ -146,22 +146,25 @@ export class Drive {
     return { email: j.user?.emailAddress ?? "", used: Number(j.storageQuota?.usage ?? 0), limit: j.storageQuota?.limit ? Number(j.storageQuota.limit) : null };
   }
 
-  private async findFolder(name: string, parent: string | null, tag: string) {
+  private async findFolder(name: string, parent: string | null, tag: string, exact = false) {
     const q = [`mimeType='${FOLDER}'`, "trashed=false", `appProperties has { key='qp' and value='${tag}' }`, parent ? `'${parent}' in parents` : null].filter(Boolean).join(" and ");
     const r = await this.call(`${API}/files?${new URLSearchParams({ q, fields: "files(id,name)", spaces: "drive", pageSize: "10" })}`);
     const files = ((await r.json()) as { files?: Array<{ id: string; name: string }> }).files ?? [];
-    return files.find((f) => f.name === name) ?? files[0] ?? null;
+    return files.find((f) => f.name === name) ?? (exact ? null : files[0] ?? null);
   }
   private async makeFolder(name: string, parent: string | null, tag: string) {
     const r = await this.call(`${API}/files?fields=id,name`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, mimeType: FOLDER, appProperties: { qp: tag }, ...(parent ? { parents: [parent] } : {}) }) });
     return (await r.json()) as { id: string; name: string };
   }
 
-  /** "Quikpair backups / <business>" — made once; found again after signing in again (it is the app's own folder). */
-  async ensureFolder(business: string) {
+  /**
+   * "Quikpair backups / <business>" — made once; found again after signing in again (it is the app's own folder).
+   * `exact`: only a folder of this very name (the website, where one Google account may hold several companies).
+   */
+  async ensureFolder(business: string, o: { exact?: boolean } = {}) {
     const name = business.replace(/[\\/:*?"<>|]+/g, " ").trim().slice(0, 100) || "Shop";
     const root = (await this.findFolder(ROOT_FOLDER, null, "root")) ?? (await this.makeFolder(ROOT_FOLDER, null, "root"));
-    const biz = (await this.findFolder(name, root.id, "business")) ?? (await this.makeFolder(name, root.id, "business"));
+    const biz = (await this.findFolder(name, root.id, "business", o.exact)) ?? (await this.makeFolder(name, root.id, "business"));
     return { id: biz.id, name: `${ROOT_FOLDER} / ${biz.name}` };
   }
 

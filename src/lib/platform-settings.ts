@@ -33,6 +33,9 @@ export const PLATFORM_SETTINGS = [
   // docs/38 §14 — shop PCs' backups to Google Drive: our "Desktop app" OAuth client, sent to each PC with its company check
   { key: "gdrive.client_id", env: "GDRIVE_CLIENT_ID", group: "gdrive", label: "Client ID", secret: false, placeholder: "…apps.googleusercontent.com" },
   { key: "gdrive.client_secret", env: "GDRIVE_CLIENT_SECRET", group: "gdrive", label: "Client secret", secret: true, placeholder: "GOCSPX-…" },
+  // docs/31 §A4 — the website's own backups to Google Drive: a "Web application" OAuth client (the PCs' one above can't be used)
+  { key: "gdrive.web_client_id", env: "GDRIVE_WEB_CLIENT_ID", group: "gdrive_web", label: "Client ID", secret: false, placeholder: "…apps.googleusercontent.com" },
+  { key: "gdrive.web_client_secret", env: "GDRIVE_WEB_CLIENT_SECRET", group: "gdrive_web", label: "Client secret", secret: true, placeholder: "GOCSPX-…" },
 ] as const satisfies ReadonlyArray<{ key: string; env: string; group: string; label: string; secret: boolean; placeholder: string; fallback?: string }>;
 
 export type PlatformSettingKey = (typeof PLATFORM_SETTINGS)[number]["key"];
