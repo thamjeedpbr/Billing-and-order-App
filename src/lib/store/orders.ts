@@ -8,6 +8,7 @@ import { businessCountry } from "@/lib/countries";
 import { normalizePhone } from "@/lib/phone";
 import { sha256Hex } from "@/lib/mcp/tokens";
 import { notifyLocation } from "@/lib/live";
+import { autoAcceptOnline } from "@/lib/services/order-flow";
 import type { Session } from "@/lib/auth/session";
 import { AppError } from "@/lib/errors";
 import { nextContactCode } from "@/lib/services/contact-code";
@@ -30,7 +31,7 @@ import { logEvent } from "@/lib/db/log";
 
 /**
  * docs/27 §7 / §7b — the Store API's cart and orders (E4): the server prices the cart (never the shop front), and an
- * order becomes a draft sales order (`source = 'web'`, "Online — to confirm") for staff to confirm. Signed in, the
+ * order becomes a draft sales order (`source = 'web'`, "New" on the board) for staff to accept, or accepted by itself (Settings › Accepting orders). Signed in, the
  * order is the customer's. As a guest (no code), the order goes on the customer with that number when there is one —
  * quietly: nothing about them is read back, and nothing the guest typed changes their record or saved addresses.
  */
@@ -328,7 +329,7 @@ export async function placeOrder(ctx: StoreCtx, req: Request) {
       throw e;
     }
   });
-  if (!out.again) await notifyLocation(loc);
+  if (!out.again) { await autoAcceptOnline(ctx.businessId, out.id); await notifyLocation(loc); }
   // paying online: the Razorpay order for the server's total; when Razorpay can't be reached the order stands and
   // the customer can Try again (POST /orders/{id}/pay) or pay in person
   let pay: PayOptions | null = null, payError: string | null = null;

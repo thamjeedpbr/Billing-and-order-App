@@ -7,7 +7,10 @@ import { useConfirm } from "@/components/ui/useConfirm";
 import { fmt } from "@/components/documents/money";
 import { confirmLineQtyAction } from "@/lib/services/kitchen-actions";
 import { reprintKitchenTickets } from "@/lib/services/print-actions";
-import { confirmOrder, cancelOrder, invoiceFromOrder, deliverOrder } from "@/lib/services/sales-orders";
+import { invoiceFromOrder, deliverOrder } from "@/lib/services/sales-orders";
+import { orderStage } from "@/components/orders/PhoneOrderCard";
+import { useOrderSteps } from "@/components/orders/useOrderSteps";
+import { MarkReviewed, PhoneOrderView } from "@/components/orders/PhoneOrderView";
 import { useBillChoice } from "@/components/sales-orders/BillChoice";
 import { isKitchenDone } from "@/lib/orders";
 import { useTimeZone } from "@/components/phone/CountryContext";
@@ -108,33 +111,15 @@ export function OrderDetailView({
     }
   };
 
-  const handleConfirmOrder = async () => {
-    setBusy(true);
-    const res = await confirmOrder({ id: order.id });
-    setBusy(false);
-    if (res.ok) {
-      toast("Order confirmed and sent to kitchen");
-      router.refresh();
-    } else {
-      toast(res.error.message, "error");
-    }
-  };
-
   // paid online (docs/27 §7d): cancelling refunds it through Razorpay
   const paidOnline = onlinePayments.filter((p) => p.status === "paid").reduce((a, p) => a + Number(p.refundable), 0);
-  const handleCancel = async () => {
-    const reason = prompt(paidOnline > 0.004 ? `Cancelling refunds ${fmt(paidOnline, sym)} paid online, through Razorpay.\n\nEnter cancellation reason:` : "Enter cancellation reason:");
-    if (!reason?.trim()) return;
-    setBusy(true);
-    const res = await cancelOrder({ id: order.id, reason: reason.trim() });
-    setBusy(false);
-    if (res.ok) {
-      toast("Order cancelled");
-      router.refresh();
-    } else {
-      toast(res.error.message, "error");
-    }
-  };
+  // accept, prepare, ready and cancel: the same steps as the board and the alert
+  const steps = useOrderSteps();
+  const { can } = steps.rules;
+  const stepOrder = { id: order.id, docNo: order.docNo, token: order.tokenNo, customer: order.customer?.displayName ?? null, total: order.grandTotal, paidOnline: paidOnline > 0.004 };
+  const stage = orderStage({ type: "sales_order", status: order.status, kitchenStatus: order.kitchenStatus, deliveryStatus: order.deliveryStatus });
+  const kitchen = !!order.kitchenStatus;
+  const started = order.kitchenStatus === "preparing" || (!kitchen && !!(order.meta as { preparingAt?: string } | null)?.preparingAt);
 
   // Find ticket line for a document line
   const findTicketLine = (docLineId: number) => {
@@ -145,8 +130,10 @@ export function OrderDetailView({
     return null;
   };
 
-  return (
-    <div className="flex flex-col gap-4">
+  return (<>
+    <MarkReviewed id={order.id} />
+    <PhoneOrderView order={order} payments={onlinePayments} canBlock={canBlockNumber} canSaveAddress={canSaveAddress} />
+    <div className="flex flex-col gap-4 max-sm:hidden">
       {billChoice.dialog}
       <PageHeader
         title={`Token #${order.tokenNo ?? order.id} — ${order.docNo ?? `Order #${order.id}`}`}
@@ -166,7 +153,7 @@ export function OrderDetailView({
                   : "amber"
               }
             >
-              {online && order.status === "draft" ? "Online — to confirm" : order.status}
+              {order.status === "draft" ? "New" : order.status}
             </Badge>
             <LinkButton href="/sales/orders" variant="secondary">
               ← Back to orders
@@ -181,10 +168,11 @@ export function OrderDetailView({
                 🖨 Reprint kitchen tickets
               </Button>
             )}
-            {order.status === "draft" && (
-              <Button variant="primary" disabled={busy} onClick={handleConfirmOrder}>
-                {online ? "Confirm order" : "Send to Kitchen"}
-              </Button>
+            {stage === "New" && can.accept && (
+              <Button variant="primary" disabled={steps.busy !== null} onClick={() => void steps.accept(stepOrder)}>Accept</Button>
+            )}
+            {stage === "Preparing" && (kitchen ? can.kitchen : can.accept) && (
+              <Button variant="primary" disabled={steps.busy !== null} onClick={() => void (started ? steps.ready(stepOrder, kitchen) : steps.start(stepOrder))}>{started ? "Ready" : "Start preparing"}</Button>
             )}
             {(order.status === "ready" || (order.status === "confirmed" && canInvoice)) && (
               isPaidInFull ? (
@@ -204,8 +192,8 @@ export function OrderDetailView({
               )
             )}
             {isOpen && canCancel && (
-              <Button variant="danger" disabled={busy || (paidOnline > 0.004 && !canRefund)} onClick={handleCancel} title={paidOnline > 0.004 && !canRefund ? "Paid online: cancelling refunds it, which needs \"Refund online payments\"" : undefined}>
-                {paidOnline > 0.004 ? `Cancel and refund ${fmt(paidOnline, sym)}` : "Cancel Order"}
+              <Button variant="danger" disabled={steps.busy !== null || (paidOnline > 0.004 && !canRefund)} onClick={() => steps.reject(stepOrder)} title={paidOnline > 0.004 && !canRefund ? "Paid online: cancelling refunds it, which needs \"Refund online payments\"" : undefined}>
+                {`${stage === "New" ? "Reject" : "Cancel"}${paidOnline > 0.004 ? ` and refund ${fmt(paidOnline, sym)}` : stage === "New" ? "" : " order"}`}
               </Button>
             )}
           </div>
@@ -379,6 +367,7 @@ export function OrderDetailView({
         </table>
       </Card>
       {confirmDialog}
+      {steps.sheets}
     </div>
-  );
+  </>);
 }

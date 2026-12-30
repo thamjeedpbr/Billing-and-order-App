@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phone orders and order alerts</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+:root{--chrome:#0B3D91;--money:#1A5FE0;--soft:#E8F0FD;--stop:#C62828;--stopsoft:#FBEAEA;--ink:#121C2E;--ink2:#4B5872;--ink3:#66728A;--floor:#EEF3FA;--rule:#D5DEEA;--rule2:#E6ECF5;--well:#F4F7FC}
+*{box-sizing:border-box}
+body{margin:0;background:#dde5f0;font:15px/1.35 "IBM Plex Sans",system-ui,sans-serif;color:var(--ink);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+h1,h2,h3,p{margin:0}button{font:inherit;color:inherit}
+svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.page{max-width:1700px;margin:auto;padding:32px 16px 64px}
+.page>h1{font-size:26px;font-weight:600}.lead{color:var(--ink2);max-width:760px;margin-top:6px}
+section{margin-top:44px}section>h2{font-size:20px;font-weight:600}section>p{color:var(--ink2);margin-top:3px;max-width:760px}
+.row{display:flex;flex-wrap:wrap;gap:28px 24px;margin-top:18px;align-items:flex-start}
+.item{width:391px;max-width:100%}.item.wide{width:806px}
+.cap{margin-top:12px;font-size:14px;color:var(--ink2)}.cap b{display:block;font-size:15px;font-weight:600;color:var(--ink)}
+.phone{border:8px solid #141c2c;border-radius:46px;background:#141c2c;height:796px;overflow:hidden;box-shadow:0 20px 40px rgba(11,61,145,.2)}
+.phone.tall{height:auto}
+.scr{position:relative;height:100%;border-radius:38px;overflow:hidden;background:var(--floor);display:flex;flex-direction:column}
+.sb{height:36px;flex:none;display:flex;justify-content:space-between;align-items:center;padding:6px 26px 0;font-size:13.5px;font-weight:600;color:#fff;background:var(--chrome)}
+.bar{height:56px;flex:none;display:flex;align-items:center;gap:4px;padding:0 8px;background:var(--chrome);color:#fff}
+.bar .t{flex:1;min-width:0;text-align:center;font-size:18px;font-weight:600;line-height:1.2}.bar.back .t{text-align:left}
+.bar small{display:block;font-size:12.5px;font-weight:400;opacity:.8}
+.ib{width:40px;height:40px;display:grid;place-items:center;flex:none}
+.logo{width:36px;height:36px;border-radius:10px;background:#fff;color:var(--chrome);display:grid;place-items:center;font-weight:700;margin:0 2px}
+.find{display:flex;gap:8px;padding:10px 12px;background:#fff;flex:none}
+.find div{height:44px;border:1px solid var(--rule);border-radius:10px;display:flex;align-items:center;gap:8px;padding:0 12px;color:var(--ink3)}
+.find div:first-child{flex:1}.find div:last-child{color:var(--ink)}
+.stages{display:flex;background:#fff;border-bottom:1px solid var(--rule);flex:none}
+.stages span{flex:1;display:flex;justify-content:center;align-items:center;gap:5px;padding:11px 0 9px;border-bottom:3px solid transparent;font-size:14px;font-weight:600;color:var(--ink2)}
+.stages em{font-style:normal;font-size:12px;min-width:20px;height:20px;border-radius:10px;background:var(--rule2);display:grid;place-items:center;padding:0 5px}
+.stages .on{color:var(--money);border-color:var(--money)}.stages .on em{background:var(--money);color:#fff}
+.body{flex:1;min-height:0;overflow:hidden;padding:12px;display:flex;flex-direction:column;gap:10px}
+.tall .body{overflow:visible}
+.card{background:#fff;border:1px solid var(--rule);border-radius:16px;padding:12px 14px;flex:none}
+.card.due{border:2px solid var(--money);padding:11px 13px}
+.top{display:flex;gap:11px;align-items:flex-start}.top .g{flex:1;min-width:0}
+.nm{font-size:16px;font-weight:600}.sm{font-size:13.5px;color:var(--ink2);margin-top:1px}.amt{font-size:17px;font-weight:700;text-align:right}
+.amt small{display:block;font-size:13px;font-weight:500;color:var(--ink2)}.amt small.red,.red{color:var(--stop)}
+.tok{width:46px;height:46px;border-radius:12px;background:var(--soft);color:var(--chrome);display:grid;place-items:center;font-size:19px;font-weight:700;flex:none}.tok.f{background:var(--money);color:#fff}
+.it{font-size:14.5px;margin-top:8px}
+.pill{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:11px;font-size:12.5px;font-weight:600;background:var(--soft);color:var(--chrome)}.pill.r{background:var(--stopsoft);color:var(--stop)}.pill.f{background:var(--money);color:#fff}
+.pl{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.bt{display:flex;gap:8px;margin-top:11px}
+.b{flex:1;height:46px;border-radius:12px;border:1px solid var(--rule);background:#fff;font-weight:600;font-size:15.5px;display:flex;align-items:center;justify-content:center;gap:7px;padding:0 10px;white-space:nowrap}
+.b.m{background:var(--money);border-color:var(--money);color:#fff}.b.x{color:var(--stop)}.b.w2{flex:2}.b.big{height:56px;font-size:17px}
+.foot{flex:none;background:#fff;border-top:1px solid var(--rule);padding:10px 12px 20px;display:flex;gap:8px}
+.tabs{flex:none;height:72px;padding-bottom:12px;background:#fff;border-top:1px solid var(--rule);display:flex}
+.tabs span{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11.5px;font-weight:500;color:var(--ink2);position:relative}.tabs .on{color:var(--money);font-weight:600}
+.tabs em{position:absolute;top:5px;left:54%;font-style:normal;min-width:18px;height:18px;border-radius:9px;background:var(--stop);color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center}
+.dim{position:absolute;inset:0;background:rgba(13,24,48,.5)}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:20px 20px 0 0;padding:10px 16px 22px}
+.sheet:before{content:"";display:block;width:40px;height:5px;border-radius:3px;background:var(--rule);margin:0 auto 12px}
+.sheet h3{font-size:18px;font-weight:600}.sheet .sm{margin-bottom:8px}
+.op{display:flex;align-items:center;gap:12px;min-height:48px;border-bottom:1px solid var(--rule2);font-size:15.5px}.op>.g{flex:1}
+.rd{width:22px;height:22px;border-radius:50%;border:2px solid #9aa7bd;flex:none}.rd.on{border:7px solid var(--money)}
+.inp{height:46px;border:1px solid var(--rule);border-radius:10px;display:flex;align-items:center;padding:0 12px;color:var(--ink3);margin-top:10px}
+.warn{background:var(--stopsoft);color:var(--stop);border-radius:10px;padding:10px 12px;font-size:14px;margin-top:12px}
+.info{background:var(--soft);color:var(--chrome);border-radius:10px;padding:10px 12px;font-size:14px}
+.lbl{font-size:14px;font-weight:600;margin:12px 0 6px}
+.ch{display:flex;flex-wrap:wrap;gap:8px}.ch span{height:38px;padding:0 13px;border:1px solid var(--rule);border-radius:19px;display:flex;align-items:center;font-size:14.5px;font-weight:500;background:#fff}.ch .on{background:var(--money);border-color:var(--money);color:#fff;font-weight:600}
+.ln{display:flex;gap:10px;padding:9px 0;border-bottom:1px solid var(--rule2)}.ln:last-child{border:0}.ln .g{flex:1}.ln b{font-weight:600}
+.tot{font-size:17px;font-weight:700}
+.wt{width:104px;height:46px;border:2px solid var(--money);border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:700;gap:4px}.wt small{font-size:13px;font-weight:500;color:var(--ink2)}
+/* ringing */
+.ring{background:var(--chrome);color:#fff}.ring .sb{background:none}
+.ring .mid{flex:1;display:flex;flex-direction:column;align-items:center;padding:20px 16px 0;text-align:center;min-height:0}
+.bell{width:88px;height:88px;border-radius:50%;background:#fff;color:var(--chrome);display:grid;place-items:center;margin:14px 0 24px;animation:p 1.4s infinite}.bell svg{width:44px;height:44px;animation:s 1.4s infinite}
+@keyframes p{0%{box-shadow:0 0 0 0 rgba(255,255,255,.45)}100%{box-shadow:0 0 0 34px rgba(255,255,255,0)}}
+@keyframes s{0%,50%,100%{transform:rotate(0)}10%,30%{transform:rotate(14deg)}20%,40%{transform:rotate(-14deg)}}
+@media(prefers-reduced-motion:reduce){.bell,.bell svg{animation:none}}
+.ring h3{font-size:27px;font-weight:700}.ring .mid>p{opacity:.85;margin-top:3px}
+.ring .card{width:100%;color:var(--ink);text-align:left;margin-top:20px;border:0}
+.ring .foot{background:none;border:0;flex-direction:column;gap:10px;padding:14px 16px 26px}.ring .foot .b{flex:none;color:var(--ink);border-color:#fff}.ring .foot .bt{margin:0}.ring .foot .x{color:var(--stop)}.ring .foot .m{color:#fff}.ring .foot .bt .b{flex:1}
+.quiet{text-align:center;padding:9px;font-weight:600;font-size:15px}
+.strip{flex:none;display:flex;align-items:center;gap:10px;background:var(--money);color:#fff;padding:10px 14px;font-weight:600}.strip .g{flex:1}.strip small{display:block;font-weight:400;font-size:13px}.strip.r{background:var(--stop)}.strip span.o{background:#fff;color:var(--ink);border-radius:9px;padding:8px 13px;font-size:14px}
+.lock{background:#0a1c40;color:#fff}.lock .sb{background:none}.lock .clk{text-align:center;padding:60px 0 44px;font-size:68px;font-weight:500;line-height:1}.lock .clk small{display:block;font-size:16px;margin-top:10px;font-weight:400}
+.nt{margin:0 12px;background:#fff;color:var(--ink);border-radius:22px;padding:14px 16px}.nt .h{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink2);margin-bottom:8px}.nt .logo{width:24px;height:24px;border-radius:7px;background:var(--chrome);color:#fff;font-size:13px;margin:0}
+/* settings */
+.set{background:#fff;border:1px solid var(--rule);border-radius:16px;padding:2px 14px;flex:none}.hd{font-size:14px;font-weight:600;color:var(--ink2);padding:6px 4px 0}
+.set .op{min-height:56px;padding:8px 0}.set .op:last-child{border:0}.set .op small{display:block;font-size:13px;color:var(--ink2)}
+.sw{width:48px;height:28px;border-radius:14px;background:#b6c1d3;position:relative;flex:none}.sw:after{content:"";position:absolute;width:22px;height:22px;border-radius:50%;background:#fff;top:3px;left:3px}.sw.on{background:var(--money)}.sw.on:after{left:23px}
+.vol{flex:1;height:6px;border-radius:3px;background:linear-gradient(90deg,var(--money) 85%,var(--rule) 85%);position:relative}.vol:after{content:"";position:absolute;left:calc(85% - 11px);top:-8px;width:22px;height:22px;border-radius:50%;background:#fff;border:2px solid var(--money)}
+.val{color:var(--ink2);font-size:14.5px}.play{height:38px;padding:0 13px;border-radius:10px;border:1px solid var(--money);color:var(--money);background:#fff;font-weight:600;cursor:pointer}
+.play:focus-visible{outline:3px solid var(--chrome);outline-offset:2px}
+/* desktop */
+.desk{background:#fff;border:1px solid var(--rule);border-radius:12px;overflow:hidden;height:470px;position:relative}.desk .dbar{height:46px;background:var(--chrome);color:#fff;display:flex;align-items:center;gap:20px;padding:0 16px;font-weight:500}
+.fake{padding:16px}.fake i{display:block;height:34px;border-bottom:1px solid var(--rule2);background:linear-gradient(90deg,var(--rule2) 40%,transparent 0) 0 12px/60% 10px no-repeat}
+.pop{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:460px;max-width:94%;background:#fff;border-radius:16px;padding:18px;box-shadow:0 20px 50px rgba(0,0,0,.3)}
+</style>
+</head>
+<body>
+<div class="page">
+<h1>Phone orders and order alerts</h1>
+<p class="lead">Mock-up for approval, sample data only. Buttons do nothing here, except the Play buttons in the settings, which let you hear each ring.</p>
+<div id="out"></div>
+</div>
+<script>
+const P={bell:'<path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9M10 20a2.2 2.2 0 0 0 4 0"/>',back:'<path d="m15 5-7 7 7 7"/>',find:'<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/>',filt:'<path d="M4 6h16M7 12h10M10 18h4"/>',plus:'<path d="M12 5v14M5 12h14"/>',ord:'<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 9h6M9 13h6M9 17h3"/>',bill:'<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/>',user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-6 8-6s7 1 8 6"/>',more:'<path d="M4 7h16M4 12h16M4 17h16"/>',call:'<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A15 15 0 0 1 4 5a1 1 0 0 1 1-1"/>',go:'<path d="m9 5 7 7-7 7"/>',tick:'<path d="m5 12.5 4.5 4.5L19 7.5"/>'};
+const I=n=>`<svg viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
+const sb='<div class="sb"><span>11:42</span><span>84%</span></div>';
+const bar=(t,s,r='')=>`${sb}<div class="bar back"><span class="ib">${I('back')}</span><div class="t">${t}${s?`<small>${s}</small>`:''}</div>${r}</div>`;
+const tabs=n=>`<div class="tabs"><span>${I('plus')}New</span><span class="on">${I('ord')}Orders${n?`<em>${n}</em>`:''}</span><span>${I('bill')}Bills</span><span>${I('user')}Customers</span><span>${I('more')}More</span></div>`;
+const list=(on,body,o={})=>`${sb}<div class="bar"><span class="logo">Q</span><div class="t">Orders</div><span class="ib">${I('plus')}</span></div>${o.strip||''}<div class="find"><div>${I('find')}Token, name, number</div><div>${I('filt')}</div></div><div class="stages">${[['New',3],['Preparing',3],['Ready',2],['Done',0]].map(([n,c])=>`<span class="${n==on?'on':''}">${n}${c?`<em>${c}</em>`:''}</span>`).join('')}</div><div class="body">${body}</div>${tabs(3)}${o.over||''}`;
+const card=o=>`<div class="card ${o.due?'due':''}"><div class="top">${o.tok?`<div class="tok ${o.f?'f':''}">${o.tok}</div>`:''}<div class="g"><div class="nm">${o.n}</div><div class="sm">${o.s}</div></div><div class="amt">₹${o.a}<small class="${o.red?'red':''}">${o.p}</small></div></div><div class="it">${o.i}</div>${o.pl?`<div class="pl">${o.pl}</div>`:''}${o.b?`<div class="bt">${o.b}</div>`:''}</div>`;
+const pill=(t,c='')=>`<span class="pill ${c}">${t}</span>`, b=(t,c='')=>`<span class="b ${c}">${t}</span>`;
+const op=(l,s,r)=>`<div class="op"><div class="g">${l}${s?`<small>${s}</small>`:''}</div>${r}</div>`, sw=on=>`<span class="sw ${on?'on':''}"></span>`, rd=on=>`<span class="rd ${on?'on':''}"></span>`;
+const chips=(a,on)=>`<div class="ch">${a.map(x=>`<span class="${x==on?'on':''}">${x}</span>`).join('')}</div>`;
+const ph=(html,cap,note,c='',s='')=>`<div class="item"><div class="phone ${c}"><div class="scr ${s}">${html}</div></div><div class="cap"><b>${cap}</b>${note}</div></div>`;
+const sec=(h,p,items)=>`<section><h2>${h}</h2><p>${p}</p><div class="row">${items.join('')}</div></section>`;
+const AR=b('Reject','x')+b('Accept','m w2');
+const newCards=card({due:1,n:'Fathima K',s:'SO-1048 · 2 min ago',a:594,p:'Cash on delivery',i:'Chicken curry cut 2 kg, Eggs 12',pl:pill('Online')+pill('Delivery'),b:AR})
++card({due:1,n:'Rahul Menon',s:'SO-1049 · 1 min ago',a:380,p:'Paid online',i:'Boneless 1 kg',pl:pill('Online')+pill('Pickup'),b:AR})
++card({due:1,n:'Shameer',s:'SO-1050 · just now',a:690,p:'Cash on delivery',i:'Broiler 3 kg',pl:pill('Online')+pill('Delivery')+pill('Guest','r'),b:AR});
+const prep=card({tok:42,n:'Hotel Sagar',s:'Delivery · by 11:30 am',a:'2,200',p:'Not paid',i:'Broiler 10 kg',pl:pill('Preparing 21 min','f')+pill('Late','r'),b:b('Ready','m')})
++card({tok:43,n:'Walk-in',s:'Takeaway · by 12:00 pm',a:220,p:'Not paid',i:'Broiler 1 kg',pl:pill('Not started'),b:b('Start preparing','m')})
++card({tok:41,n:'Anitha',s:'Takeaway · by 11:50 am',a:480,p:'Not paid',i:'Chicken curry cut 2 kg',pl:pill('Preparing 6 min','f'),b:b('Ready','m')});
+const ready=card({tok:39,f:1,n:'Joseph P',s:'Takeaway · ready 3 min',a:380,p:'Paid',i:'Boneless 1 kg',b:b(I('call')+'Call')+b('Give to customer','m w2')})
++card({tok:40,f:1,n:'Nisha',s:'Delivery · ready 1 min',a:510,p:'Not paid',i:'Chicken curry cut 2 kg',b:b(I('call')+'Call')+b('Bill ₹510','m w2')});
+const done=card({tok:38,n:'Walk-in',s:'Given 11:36 am · INV-2291',a:440,p:'Paid',i:'Broiler 2 kg'})
++card({tok:37,n:'Baby Stores',s:'Given 11:20 am · INV-2290',a:'1,100',p:'Due ₹1,100',red:1,i:'Broiler 5 kg'})
++card({n:'Unni',s:'SO-1046 · rejected 11:12 am',a:'240',p:'Not billed',i:'Chicken curry cut 1 kg',pl:pill('Rejected: out of stock','r')});
+const sheet=h=>`<div class="dim"></div><div class="sheet">${h}</div>`;
+const detail=`${bar('Fathima K','SO-1048 · 2 min ago',`<span class="ib">${I('call')}</span>`)}<div class="body">
+<div class="card"><div class="pl" style="margin:0">${pill('New','f')+pill('Online')+pill('Delivery')}</div><div class="it">Rose Villa, Temple Road, near the water tank</div><div class="sm" style="color:var(--money);font-weight:600">Open the map</div></div>
+<div class="card"><div class="ln"><div class="g"><b>Chicken curry cut</b><div class="sm">2 kg × ₹240</div></div><b>₹480</b></div><div class="ln"><div class="g"><b>Eggs</b><div class="sm">12 × ₹7</div></div><b>₹84</b></div><div class="ln"><div class="g">Delivery charge</div>₹30</div><div class="ln tot"><div class="g">Total</div>₹594</div><div class="sm">Cash on delivery</div></div>
+<div class="info"><b>Customer's note:</b> small pieces, no skin</div>
+<div class="card"><div class="lbl" style="margin-top:0">Ready in</div>${chips(['10 min','20 min','30 min','45 min'],'20 min')}</div></div><div class="foot">${b('Reject','x big')+b('Accept','m w2 big')}</div>`;
+const rej=list('New',newCards,{over:sheet(`<h3>Reject Rahul's order?</h3><p class="sm">SO-1049 · ₹380. The customer sees the reason.</p>${[['Out of stock',1],['Shop is closing'],['Too far to deliver'],['Could not reach the customer'],['Other reason']].map(([t,o])=>op(t,'',rd(o))).join('')}<div class="inp">Add a note (optional)</div><div class="warn">Paid online: rejecting refunds ₹380 to the customer.</div><div class="bt">${b('Go back')+b('Reject and refund ₹380','x w2')}</div>`)});
+const wt=list('Preparing',prep,{over:sheet(`<h3>Token 41 is ready?</h3><p class="sm">Enter the real weight. The bill uses it.</p><div class="op" style="min-height:70px"><div class="g"><b>Chicken curry cut</b><div class="sm" style="margin:0">Ordered 2 kg × ₹240</div></div><span class="wt">2.05 <small>kg</small></span></div><div class="op tot" style="border:0"><div class="g">New total</div>₹492</div><div class="bt">${b('Go back','big')+b('Mark ready','m w2 big')}</div>`)});
+const filt=list('New',newCards,{over:sheet(`<h3>Filter orders</h3><div class="lbl">Came from</div>${chips(['All','Online','Shop'],'All')}<div class="lbl">Type</div>${chips(['All','Takeaway','Dine-in','Delivery'],'All')}<div class="lbl">Day</div>${chips(['Any day','Today','Tomorrow','Upcoming','Overdue'],'Any day')}<div class="lbl">Payment</div>${chips(['All','Paid','Not paid'],'All')}<div class="bt" style="margin-top:20px">${b('Clear')+b('Show orders','m w2')}</div>`)});
+const none=list('New',`<div style="margin:auto;text-align:center;padding:0 30px"><div class="nm" style="font-size:18px">No new orders</div><p class="sm">This phone rings when one arrives.</p><div class="bt">${b('Test the ring')}</div></div>`).replace('<em>3</em>','').replace('<em>3</em></span><span>'+I('bill'),'</span><span>'+I('bill'));
+const r1=`${sb}<div class="mid"><div class="bell">${I('bell')}</div><h3>New order</h3><p>Online · waiting 12 seconds</p>${card({n:'Fathima K',s:'SO-1048 · Delivery, Temple Road',a:594,p:'Cash on delivery',i:'Chicken curry cut 2 kg<br>Eggs 12<br><span class="sm">Note: small pieces, no skin</span>'})}</div><div class="foot">${b('Review order','m big')}<div class="bt">${b('Reject','x')+b('Accept')}</div><div class="quiet">Silence for 1 minute</div></div>`;
+const mini=(n,s,a)=>`<div class="ln"><div class="g"><b>${n}</b><div class="sm">${s}</div></div><b>₹${a}</b></div>`;
+const r2=`${sb}<div class="mid"><div class="bell">${I('bell')}</div><h3>3 new orders</h3><p>Oldest waiting 2 minutes</p><div class="card">${mini('Fathima K','Delivery · 2 items',594)+mini('Rahul Menon','Pickup · 1 item · paid online',380)+mini('Shameer','Delivery · 1 item · guest',690)}</div></div><div class="foot">${b('Review orders','m big')}<div class="quiet">Silence for 1 minute</div></div>`;
+const strip=`<div class="strip">${I('bell')}<div class="g">3 orders waiting<small>Rings again in 48 seconds</small></div><span class="o">Review</span></div>`;
+const bad=`<div class="strip r">${I('bell')}<div class="g">This phone can't ring<small>Order sound is blocked</small></div><span class="o">Turn on</span></div>`;
+const lock=`${sb}<div class="clk">11:42<small>Wednesday 30 December</small></div><div class="nt"><div class="h"><span class="logo">Q</span>Quikpair ERP · now</div><div class="nm">New order, ₹594</div><div class="it" style="margin-top:3px">Fathima K · Delivery<br>Chicken curry cut 2 kg, Eggs 12</div><div class="bt">${b('Silence')+b('Review order','m w2')}</div></div>`;
+const desk=`<div class="item wide"><div class="desk"><div class="dbar"><b>Quikpair ERP</b><span>Sales</span><span>Purchases</span><span>Stock</span><span>Money</span></div><div class="fake">${'<i></i>'.repeat(10)}</div><div class="dim"></div><div class="pop"><div class="top"><div class="tok f">${I('bell')}</div><div class="g"><div class="nm" style="font-size:19px">New order from Fathima K</div><div class="sm">SO-1048 · Online · Delivery · Cash on delivery</div></div><div class="amt">₹594</div></div><div class="it">Chicken curry cut 2 kg, Eggs 12</div><div class="info" style="margin-top:10px">Note: small pieces, no skin</div><div class="bt">${b('Reject','x')+b('Accept')+b('Review order','m')}</div><div class="quiet" style="color:var(--ink2);padding-bottom:0">Silence for 1 minute</div></div></div><div class="cap"><b>13. Tablet and computer</b>The same alert appears over any page. A bill being typed stays as it was underneath.</div></div>`;
+const play=(k,on)=>`<button class="play" type="button" data-ring="${k}" aria-label="Play ${k}">Play</button>${rd(on)}`;
+const s1=`${bar('Order alerts','For the whole shop')}<div class="body"><div class="set">${op('Alert for new orders','',sw(1))}</div>
+<div class="hd">Which orders ring</div><div class="set">${op('Online orders','From your online store',sw(1))+op('Orders taken by staff','From the POS and other phones',sw(0))}</div>
+<div class="hd">How it rings</div><div class="set">${op('Until someone reviews it','Keeps ringing until it is opened, accepted or rejected',rd(1))+op('For 1 minute','',rd(0))+op('Once','',rd(0))}</div>
+<div class="hd">Ring sound</div><div class="set">${op('Bell','',play('Bell',1))+op('Phone ring','',play('Phone ring'))+op('Loud alarm','',play('Loud alarm'))}</div>
+<div class="hd">Who gets the alert</div><div class="set">${op('Staff','Manager, Cashier',I('go'))+op('Only in shop hours','Other orders wait silently in New',sw(0))}</div>
+<div class="hd">If nobody answers</div><div class="set">${op('Also alert the owner','After 5 minutes',sw(1))}</div></div><div class="foot">${b('Save','m big')}</div>`;
+const s2=`${bar('This phone','Order alerts')}<div class="body"><div class="set">${op('Ring on this phone','',sw(1))+op('Vibrate','',sw(1))}<div class="op"><span>Volume</span><span class="vol" style="margin:0 12px"></span></div></div>
+<div class="hd">Ready to ring?</div><div class="set">${op('Notifications','Allowed',`<span style="color:var(--money)">${I('tick')}</span>`)+op('Ring when locked','Allowed',`<span style="color:var(--money)">${I('tick')}</span>`)+op('Battery saver','<span class="red">May stop alerts when the app is closed</span>','<span class="play" style="display:flex;align-items:center">Fix</span>')}</div>
+<div class="hd">Other sounds</div><div class="set">${op('Order is ready','One chime when preparing is done',sw(1))}</div>${b('Send a test order alert','big').replace('class="b','style="flex:none" class="b')}</div>`;
+const s3=`${bar('Accepting orders','For the whole shop')}<div class="body"><div class="hd">Online orders</div><div class="set">${op('Staff accept each one','The order waits in New',rd(1))+op('Accept by itself','Goes straight to Preparing. Still rings once',rd(0))}</div>
+<div class="hd">Orders taken by staff</div><div class="set">${op('Straight to Preparing','As it works today',rd(1))+op('Wait for Accept','For shops where another person decides',rd(0))}</div>
+<div class="hd">When accepting</div><div class="set">${op('Ask how long it takes','Sets the ready time',sw(1))+op('Usual time','',`<span class="val">20 min</span>${I('go')}`)}</div>
+<div class="hd">Reasons to reject</div><div class="set">${['Out of stock','Shop is closing','Too far to deliver','Could not reach the customer'].map(x=>op(x,'',I('go'))).join('')}<div class="op" style="color:var(--money);font-weight:600">Add a reason</div></div></div><div class="foot">${b('Save','m big')}</div>`;
+document.getElementById('out').innerHTML=
+sec('Orders screen','Four stages. Each card shows only the next step, so staff never have to choose a status.',[
+ph(list('New',newCards),'1. New','Accept or reject from the card, or tap it to read the full order.'),
+ph(list('Preparing',prep),'2. Preparing','Start preparing, then Ready. Late orders are marked in red.'),
+ph(list('Ready',ready),'3. Ready','A paid order is given. An unpaid order is billed first.'),
+ph(list('Done',done),'4. Done','Given and rejected orders, latest first.'),
+ph(detail,'5. Order details','Opening this stops the ring on every device. Accept sends it to Preparing with a ready time.'),
+ph(rej,'6. Reject','A reason is needed. If it was paid online, the refund is shown before you confirm.'),
+ph(wt,'7. Mark ready','Items sold by weight ask for the real weight. Other orders become ready in one tap.'),
+ph(filt,'8. Filter','Everything else stays inside the filter, as on the other phone lists.'),
+ph(none,'9. No new orders','Staff can test the ring from here.')])
++sec('Ringing alert','It covers whatever page is open and keeps ringing until somebody reviews the order.',[
+ph(r1,'10. One new order','Review, accept or reject. Any of these stops the ring on every device.','','ring'),
+ph(r2,'11. Several orders','One alert for all of them, not one after another.','','ring'),
+ph(list('Preparing',prep,{strip}),'12. Silenced for 1 minute','The blue strip stays on every page. The ring comes back if nobody reviews.'),
+desk,
+ph(lock,'14. Phone locked or app closed','Needs the new Android app version with push notifications. This is the last step to build.','','lock'),
+ph(list('New',newCards,{strip:bad}),'15. The phone cannot ring','A red warning, so staff never think it is quiet when it is only blocked.')])
++sec('Settings','Settings › Order alerts. The shop rules are set once; volume and vibration are set on each phone.',[
+ph(s1,'16. Order alerts','Tap Play to hear the three rings.','tall'),
+ph(s2,'17. This phone','Shows whether this phone is really able to ring.','tall'),
+ph(s3,'18. Accepting orders','Online orders wait for Accept. Staff orders go straight to Preparing, unless you change it.','tall')]);
+let ctx,stop;
+document.addEventListener('click',e=>{const k=e.target.dataset&&e.target.dataset.ring;if(!k)return;ctx=ctx||new AudioContext();ctx.resume();if(stop)stop.disconnect();const out=stop=ctx.createGain();out.connect(ctx.destination);const t=ctx.currentTime+.05;
+const n=(f,a,d,v,type='sine')=>{const o=ctx.createOscillator(),g=ctx.createGain();o.type=type;o.frequency.value=f;g.gain.setValueAtTime(v,t+a);g.gain.exponentialRampToValueAtTime(.001,t+a+d);o.connect(g).connect(out);o.start(t+a);o.stop(t+a+d)};
+if(k=='Bell')[0,1,2].forEach(i=>{n(1047,i,.9,.3);n(1568,i+.18,.8,.2)});
+else if(k=='Phone ring')[0,1.4].forEach(i=>{for(let j=0;j<10;j++)n(j%2?660:520,i+j*.08,.09,.3)});
+else for(let j=0;j<10;j++)n(j%2?700:980,j*.25,.24,.22,'square')});
+</script>
+</body>
+</html>

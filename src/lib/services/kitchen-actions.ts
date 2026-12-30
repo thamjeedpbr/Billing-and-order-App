@@ -175,10 +175,10 @@ export async function getOrderKitchenLinesAction(documentId: number) {
   const db = await getDb();
   const rows = await db.execute<{
     id: number; quantity: string; ordered: string; confirmed_qty: string | null; status: string; product_name: string; variation_name: string;
-    unit_name: string; kitchen_note: string | null; qty_editable_in_kitchen: boolean; station_name: string; has_display: boolean; locked: boolean;
+    unit_name: string; rate: string; kitchen_note: string | null; qty_editable_in_kitchen: boolean; station_name: string; has_display: boolean; locked: boolean;
   }>(sql`
     select ktl.id, dl.quantity, coalesce(dl.ordered_quantity, dl.quantity) as ordered, ktl.confirmed_qty, ktl.status,
-           p.name as product_name, v.name as variation_name, coalesce(u.short_name, '') as unit_name, dl.kitchen_note,
+           p.name as product_name, v.name as variation_name, coalesce(u.short_name, '') as unit_name, (dl.line_total / nullif(dl.quantity, 0))::text as rate, dl.kitchen_note,
            p.qty_editable_in_kitchen, ks.name as station_name, ks.has_display,
            (d.status in ('invoiced', 'partially_invoiced') or (d.type = 'sale' and d.status = 'final')) as locked
     from kitchen_ticket_lines ktl
@@ -204,6 +204,8 @@ export async function getOrderKitchenLinesAction(documentId: number) {
       confirmedQty: l.confirmed_qty,
       status: l.status,
       unit: l.unit_name,
+      /** what one unit costs on this order, after its own discount */
+      rate: l.rate,
       note: l.kitchen_note,
       qtyEditable: l.qty_editable_in_kitchen,
       station: l.station_name,

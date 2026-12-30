@@ -331,7 +331,7 @@ export function PosScreen({
         fail(msg);
         return;
       }
-      toast(isFuture ? `Order booked for ${laterLabel} · Token #${r.data.tokenNo ?? r.data.id}` : `Order sent to kitchen · Token #${r.data.tokenNo ?? r.data.id}`);
+      toast(r.data.held ? `Order waits to be accepted · Token #${r.data.tokenNo ?? r.data.id}` : isFuture ? `Order booked for ${laterLabel} · Token #${r.data.tokenNo ?? r.data.id}` : `Order sent to kitchen · Token #${r.data.tokenNo ?? r.data.id}`);
       setDone({ id: r.data.id, docNo: r.data.docNo, change: r.data.change ?? "0.00", total: total.toFixed(2), tokenNo: r.data.tokenNo, isOrder: true });
       clear();
       router.refresh();

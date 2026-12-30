@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { HINT_COOKIE } from "@/lib/db/tenant";
 import { getSession, can, supabaseServer, clearImpersonation, endImpersonation, impersonation } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db/client";
-import { eq, and } from "drizzle-orm";
+import { eq, and, isNull } from "drizzle-orm";
 import { AppShell } from "@/components/shell/AppShell";
 import { NAV_GROUPS, QUICK_NEW } from "@/components/shell/nav";
 import { desktopReachesWebsite, isDesktop } from "@/lib/runtime";
@@ -18,6 +18,9 @@ import { taxWords } from "@/lib/tax-system";
 import { fmtTime } from "@/lib/format";
 import { businessCountry } from "@/lib/countries";
 import { WhatsappUnreadProvider } from "@/components/whatsapp/UnreadBadge";
+import { OrderAlertsProvider, type AlertConfig } from "@/components/orders/OrderAlerts";
+import { OrderRulesProvider } from "@/components/orders/OrderRules";
+import { alertAfter, canAlert, orderAcceptOf, orderAlertsOf, usesNewOrders } from "@/lib/order-alerts";
 import { unreadChats } from "@/lib/services/whatsapp-inbox";
 import { liveTopic } from "@/lib/live";
 
@@ -72,22 +75,39 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const hosts = isDesktop() ? null : offlineHosts(s.business.settings);
   // the unread count beside "WhatsApp" (docs/31 §B4): only for those who see the inbox
   const waOn = can(s, "whatsapp.inbox.view") && !isDesktop();
+  // the new-order alert and the count on Orders (docs/modules/sales-orders.md §Order alerts). Not while a super admin looks around.
+  const settings = s.business.settings as Record<string, unknown>;
+  const alerts = orderAlertsOf(settings), accept = orderAcceptOf(settings), store = !!s.business.enabledModules?.ecommerce;
+  const ordersOn = can(s, "sales_order.view_all") && !s.impersonatedBy && usesNewOrders(alerts, accept, store);
   // independent lookups at once: this layout renders on every full load and every router.refresh()
-  const [loc, roleRows, landing, bu, wa] = await Promise.all([
+  const [loc, roleRows, landing, bu, wa, orderTopics] = await Promise.all([
     s.user.defaultLocationId ? db.query.locations.findFirst({ where: and(eq(schema.locations.id, s.user.defaultLocationId), eq(schema.locations.businessId, s.business!.id)) }) : null,
-    db.select({ name: schema.roles.name }).from(schema.userRoles).innerJoin(schema.roles, eq(schema.roles.id, schema.userRoles.roleId)).where(eq(schema.userRoles.userId, s.user.id)),
+    db.select({ id: schema.roles.id, name: schema.roles.name, isSystem: schema.roles.isSystem }).from(schema.userRoles).innerJoin(schema.roles, eq(schema.roles.id, schema.userRoles.roleId)).where(eq(schema.userRoles.userId, s.user.id)),
     // a POS / kitchen user's own screen: every other screen offers a way back to it (Settings › Users › Start screen)
     landingPath(s),
     hosts?.enabled ? db.$client<{ uid: string }[]>`select uid::text as uid from businesses where id = ${s.business.id}`.then((r) => r[0]) : undefined,
     waOn ? Promise.all([unreadChats(s).catch(() => 0), liveTopic(0, "whatsapp")]) : null,
+    ordersOn ? db.select({ id: schema.locations.id }).from(schema.locations).where(and(eq(schema.locations.businessId, s.business.id), isNull(schema.locations.deletedAt)))
+      .then((l) => Promise.all(l.map((x) => Number(x.id)).filter((id) => can(s, "location.access_all") || s.locationIds.includes(id)).map((id) => liveTopic(id)))) : [],
   ]);
   const homeName = homeLabel(landing);
   const home = { href: can(s, "dashboard.view") ? "/dashboard" : landing, back: homeName ? { href: landing, label: homeName } : null };
+  const after = ordersOn && canAlert(alerts, store) ? alertAfter(alerts, { roleIds: roleRows.map((r) => r.id), admin: s.user.isSuperAdmin || roleRows.some((r) => r.isSystem), accepts: can(s, "sales_order.confirm") }) : null;
+  const orderAlert: AlertConfig | null = after === null ? null : { after, ring: alerts.ring, sound: alerts.sound };
+  const orderRules = {
+    sym: s.business.currencySymbol, reasons: accept.reasons, askTime: accept.askTime, minutes: accept.minutes,
+    can: {
+      accept: can(s, "sales_order.confirm"), reject: can(s, "pos.access") && (can(s, "sales_order.cancel") || can(s, "kitchen.cancel_sent")), refund: can(s, "ecommerce.refund"),
+      kitchen: s.business.enabledModules?.kitchen ? can(s, "kitchen.kds.access") || can(s, "kitchen.confirm_from_counter") : can(s, "sales_order.confirm"), bill: can(s, "sales_order.create_invoice") && can(s, "sale.create"), give: can(s, "kitchen.orders.mark_served") || can(s, "sales_order.confirm"),
+    },
+  };
   return (
+    <OrderRulesProvider value={orderRules}>
+    <OrderAlertsProvider topics={orderTopics} alerts={after !== null}>
     <WhatsappUnreadProvider topic={wa?.[1] ?? null} initial={wa?.[0] ?? 0}>
     <CountryProvider country={businessCountry(s.business)} timeZone={s.business?.timeZone} tax={taxWords(s.business)} publicOrigin={publicLinkOrigin()}
       currency={s.business ? { currencyCode: s.business.currencyCode, currencySymbol: s.business.currencySymbol, currencyPlacement: s.business.currencyPlacement } : null}>
-    <AppShell phoneBill={can(s, "sale.create") && can(s, "pos.access")} nav={nav} quickNew={quickNew} business={s.business?.name ?? "Billing App"} location={loc?.name ?? "No location"} user={`${s.user.firstName} ${s.user.lastName ?? ""}`.trim()} roles={roleRows.map((r) => r.name).join(", ") || "—"} signOut={signOut} notice={planNotice(s.sub)} home={home}
+    <AppShell orderAlert={orderAlert} phoneBill={can(s, "sale.create") && can(s, "pos.access")} nav={nav} quickNew={quickNew} business={s.business?.name ?? "Billing App"} location={loc?.name ?? "No location"} user={`${s.user.firstName} ${s.user.lastName ?? ""}`.trim()} roles={roleRows.map((r) => r.name).join(", ") || "—"} signOut={signOut} notice={planNotice(s.sub)} home={home}
       ai={can(s, "ai.connect") && !s.impersonatedBy && (!isDesktop() || desktopReachesWebsite())} clock={can(s, "hrm.attendance.clock") && !s.impersonatedBy} video={s.business.enabledModules?.video_evidence && can(s, "video_evidence.record") ? `${s.business.id}:${s.user.id}` : null} myHr={can(s, "hrm.self") && !s.impersonatedBy}>
       {s.impersonatedBy && (
         <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-[#c9d9f8] bg-brand-soft px-3 py-2 text-[13px] text-accent-2">
@@ -103,5 +123,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     </AppShell>
     </CountryProvider>
     </WhatsappUnreadProvider>
+    </OrderAlertsProvider>
+    </OrderRulesProvider>
   );
 }

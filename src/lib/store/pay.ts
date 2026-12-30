@@ -4,6 +4,7 @@ import Decimal from "decimal.js";
 import { getDb, schema as s } from "@/lib/db/client";
 import { PUBLIC_TOKEN_RE } from "@/lib/db/tenant";
 import { customerBalanceSql } from "@/lib/services/customer-balance";
+import { autoAcceptOnline } from "@/lib/services/order-flow";
 import { keysOf, paymentAccountOf, recordOnlinePaymentTx, type PaymentAccount } from "@/lib/services/online-pay";
 import { rzp, toSubunits, validPaymentSignature, type RzpKeys, type RzpPayment } from "@/lib/razorpay";
 import { readBody, StoreApiError, type StoreCtx } from "./api";
@@ -118,6 +119,8 @@ export async function settleRzpPayment(businessId: number, onlineId: number, key
   }
   if (pay.status === "captured") {
     await db.transaction((tx) => recordOnlinePaymentTx(tx, businessId, onlineId, pay));
+    const [op] = await db.select({ purpose: s.ecomOnlinePayments.purpose, id: s.ecomOnlinePayments.documentId }).from(s.ecomOnlinePayments).where(eq(s.ecomOnlinePayments.id, onlineId));
+    if (op?.purpose === "order" && op.id) await autoAcceptOnline(businessId, op.id);
     return "paid";
   }
   if (pay.status === "failed") {

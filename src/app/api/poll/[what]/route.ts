@@ -2,7 +2,7 @@ import { ForbiddenError, UnauthenticatedError, requirePermission } from "@/lib/a
 import { withRequestCache } from "@/lib/request-cache";
 
 /**
- * The screens' background refreshes (POS pending orders, kitchen tickets not printed, the WhatsApp unread count) as
+ * The screens' background refreshes (POS pending orders, kitchen tickets not printed, the WhatsApp unread count, new orders) as
  * plain GET requests. As server actions they queued with the page's other actions — Next runs one at a time — so a
  * refresh in flight could hold up a Bill. Same permission checks as the actions they replace.
  */
@@ -27,6 +27,11 @@ export async function GET(req: Request, ctx: { params: Promise<{ what: string }>
         const session = await requirePermission("whatsapp.inbox.view");
         const { unreadChats } = await import("@/lib/services/whatsapp-inbox");
         return { count: await unreadChats(session) };
+      }
+      if (what === "new-orders") {
+        const session = await requirePermission("sales_order.view_all");
+        const { orderPoll } = await import("@/lib/services/order-flow");
+        return orderPoll(session);
       }
       return null;
     });

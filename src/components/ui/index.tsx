@@ -144,12 +144,12 @@ function phoneActions(actions: ReactNode) {
  * List / report page header. `badge` sits beside the title (a report's period); `desc` is one line under it. With
  * `desc` the back link gets its own line above the title (the report layout, docs/mockups/report-view.html).
  */
-export function PageHeader({ title, subtitle, actions, tabs, badge, desc, back, phoneBar = true }: { title: string; subtitle?: string; actions?: ReactNode; tabs?: ReactNode; badge?: ReactNode; desc?: ReactNode; /** overrides the section back link (see SectionBack) */ back?: BackTo | null; /** false = keep the app's own top band on phones (Home) */ phoneBar?: boolean }) {
+export function PageHeader({ title, phoneTitle, subtitle, actions, tabs, badge, desc, back, phoneBar = true }: { title: string; /** a shorter name for the phone bar */ phoneTitle?: string; subtitle?: string; actions?: ReactNode; tabs?: ReactNode; badge?: ReactNode; desc?: ReactNode; /** overrides the section back link (see SectionBack) */ back?: BackTo | null; /** false = keep the app's own top band on phones (Home) */ phoneBar?: boolean }) {
   const hide = phoneBar ? "max-sm:hidden" : undefined; // the phone bar shows these there
   return (
     // Container query: inline only when the header itself is wide enough (a side form narrows it, not the window).
     <Pinned slot="ph" className={cx("@container sticky -top-3 z-20 -mx-3 -mt-3 mb-2 bg-app px-3 pt-3 pb-2 sm:-top-4 sm:-mx-4 sm:-mt-4 sm:px-4 sm:pt-4", phoneBar && "phone-ph max-sm:mb-0 max-sm:pt-0 max-sm:pb-2.5")}>
-      {phoneBar && <PhonePageBar title={title} sub={badge ?? undefined} back={back} right={phoneActions(actions)} />}
+      {phoneBar && <PhonePageBar title={phoneTitle ?? title} sub={badge ?? undefined} back={back} right={phoneActions(actions)} />}
       {desc !== undefined && <div className={cx("-mt-1 mb-0.5 flex", phoneBar && "max-sm:hidden")}><SectionBack back={back} /></div>}
       <div className={cx("flex flex-wrap justify-between gap-2", desc !== undefined ? "items-start" : "items-center")}>
         {desc !== undefined ? (
@@ -194,7 +194,7 @@ function linksItem(label: string | undefined, value: string, opts: Array<{ value
 function sheetItems(node: ReactNode, inForm = false, label?: string): SheetItem[] {
   return flat(node).flatMap((e): SheetItem[] => {
     const p = e.props as Record<string, unknown> & { children?: ReactNode };
-    if (e.type === SearchBox || e.type === ToolbarSearch || p["data-hotkey"] === "search" || p.type === "hidden" || p.type === "submit") return [];
+    if (p["data-phone"] === "hide" || e.type === SearchBox || e.type === ToolbarSearch || p["data-hotkey"] === "search" || p.type === "hidden" || p.type === "submit") return [];
     if (e.type === Segmented) { const s = p as unknown as ComponentProps<typeof Segmented>; return [linksItem(s.label, s.value, s.options, s.href)]; }
     if (e.type === LinkTabs) { const t = p as unknown as ComponentProps<typeof LinkTabs>; return [linksItem(t.label, t.value, t.tabs, t.href)]; }
     if (e.type === Suspense) return sheetItems(p.fallback as ReactNode, inForm);
@@ -220,7 +220,7 @@ function sheetItems(node: ReactNode, inForm = false, label?: string): SheetItem[
  * search box and a filter button; every filter — status tabs, periods, dates, pickers — is in the sheet it opens.
  * `filters` = extra phone-only filters, for a page that keeps some outside the toolbar.
  */
-export function Toolbar({ children, filters }: { children: ReactNode; filters?: ReactNode }) {
+export function Toolbar({ children, filters, tabParam }: { children: ReactNode; filters?: ReactNode; /** URL param of the page's own phone tabs (Orders' stages); mark its desktop control `data-phone="hide"` */ tabParam?: string }) {
   const kids = flat(children);
   const search = kids.map((k) => isSearchBox(k) || within(k, isSearchBox));
   // the list's main choices (status, period) first, then the fields, then on/off switches
@@ -234,13 +234,13 @@ export function Toolbar({ children, filters }: { children: ReactNode; filters?: 
     <Pinned slot="tb" className={cx("sticky top-[var(--ph-h,0px)] z-10 -mx-3 mb-2 flex flex-wrap items-center gap-2 bg-app px-3 pb-2 sm:-mx-4 sm:px-4", hasSearch && "tb-list max-sm:mb-0.5 max-sm:pb-2.5")}>
       <div className={cx("sm:contents", hasSearch ? "flex w-full items-center gap-2 rounded-2xl border border-line bg-white p-2 shadow-[var(--shadow)]" : "flex w-full flex-wrap items-center gap-2")}>
         {kids.map((k, i) => <div key={k.key ?? i} className={cx("sm:contents", search[i] ? "tb-search min-w-0 flex-1" : pack ? "hidden" : "min-w-0 max-w-full")}>{k}</div>)}
-        {pack && items.length > 0 && <FilterSheet items={items} bar={hasSearch ? undefined : chosen || "Filters"} />}
+        {pack && items.length > 0 && <FilterSheet items={items} tabParam={tabParam} bar={hasSearch ? undefined : chosen || "Filters"} />}
       </div>
     </Pinned>
   );
 }
 
-export function EmptyState({ title, hint, action }: { title: string; hint?: string; action?: ReactNode }) {
+export function EmptyState({ title, hint, action }: { title: string; hint?: ReactNode; action?: ReactNode }) {
   return <div className="rounded-[10px] border border-dashed border-line bg-white p-10 text-center"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.4} className="mx-auto mb-3 h-10 w-10 text-[#c7ccd4]"><path strokeLinecap="round" strokeLinejoin="round" d="M20.25 7.5l-.625 10.632a2.25 2.25 0 01-2.247 2.118H6.622a2.25 2.25 0 01-2.247-2.118L3.75 7.5M10 11.25h4M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z" /></svg><p className="font-semibold text-ink">{title}</p>{hint && <p className="mt-1 text-[12px] text-ink-soft">{hint}</p>}{action && <div className="mt-3 flex justify-center">{action}</div>}</div>;
 }
 export function Alert({ tone = "error", children }: { tone?: "error" | "success" | "info"; children: ReactNode }) {

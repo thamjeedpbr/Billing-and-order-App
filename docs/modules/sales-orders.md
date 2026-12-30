@@ -86,6 +86,31 @@ partially_invoiced : some lines invoiced (split deliveries) — remaining stay r
 - `stock_levels.qty_reserved` maintained by the service (`reserve/release` in the same transaction as status changes); `stock_reservations (so_line_id, variation_id, location_id, layer_id nullable, qty, expires_at)` for per-batch/expiring reservations.
 - Check constraint: `sales_order` statuses = draft, confirmed, in_progress, ready, partially_invoiced, invoiced, delivered, served, completed, cancelled.
 
+## Phone board, alerts and accepting (built 2026-12-30)
+Mock-ups: `docs/mockups/phone-orders-and-alerts.html`. No migration and no new permission.
+
+### Stages
+New → Preparing → Ready → Done, the same on phones, tablets and desktops (`BOARD_TAB` in `services/sales-orders.ts`).
+- **New:** `draft` sales orders. **Accept** gives the token, the ready time and the kitchen's tickets (`acceptOrderTx`); **Reject** is a cancel with a reason.
+- **Preparing:** Start preparing, then Ready. An order with kitchen items moves the kitchen's own ticket lines (`kitchen.confirm_from_counter` or `kitchen.kds.access`); one with none, or a shop without the Kitchen module, uses `sales_order.confirm` and `meta.preparingAt`. Items weighed in the kitchen ask for the real weight, and the total follows it.
+- **Ready:** bill it (how they paid, or pay later), then Give to customer. Billed orders stay here until given.
+- **Done:** given or rejected, with the reason.
+
+### Phone board
+`PhoneOrderCard` shows only the next step; `PhoneOrderView` is the order page. The filter button has When, Came from, Type, Payment and Delivery date. **+** opens the order form (never the POS): on a phone it starts at today, in about 20 minutes, with no advance; on tablets and desktops at tomorrow 10:00.
+
+### Order alerts
+Settings › Order alerts (`businesses.settings.orderAlerts`, rules in `lib/order-alerts.ts`): on / off, online and staff orders, until reviewed / one minute / once, sound, roles, shop hours only, tell the owner after some minutes. Each device keeps its own on / off, volume, vibration and "order is ready" chime (Settings › Order alerts › This device, `lib/order-ring.ts`).
+- Full screen on phones, a pop-up from 640 px, over any page. One minute of silence is per device.
+- It stops on every device when somebody opens, accepts or rejects the order (`meta.reviewed`). The person who took an order lands on it straight away; that is not a review, and it never rings for them.
+- Travels on the live updates the app already has: Supabase Realtime on the website, the shop PC's own stream (`/api/live`) on the shop Wi-Fi, so it works there without internet. `api/poll/new-orders` is the fallback.
+- Rings only while the app is open on the screen. A browser allows sound after the first tap on the page; until then the alert shows without it.
+- Online orders older than 24 hours, and staff orders older than 30 minutes, stay on the board without ringing.
+- **Not built:** ringing on a locked phone or with the app closed. It needs push (Firebase) in the Android app.
+
+### Accepting orders
+Settings › Order alerts › Accepting orders (`businesses.settings.orderAccept`): online orders wait for staff or are accepted by themselves (one to be paid online waits for the money); staff orders go straight to Preparing or wait in New; the usual ready time; the reasons to reject.
+
 ## Reports
 Orders by status/type/source/station, promised-time on-time %, order → invoice conversion time, reserved stock (by product/location, ageing of reservations), unfulfilled/expired reservations, advance held on orders, cancelled orders with reasons.
 
