@@ -599,6 +599,9 @@ A phone sells on **New bill** (`/sales/new`) only. Tablets and desktop keep the 
 
 ---
 
+### 4.8 Orders on phones (2026-12-30)
+Stage tabs New · Preparing · Ready · Done, one next step per card, an order page with its step pinned at the bottom, and the new-order alert: modules/sales-orders.md §Phone board, alerts and accepting.
+
 ## 5. Plans, setup and expiry — the super admin flow
 
 ### 5.1 Plan fields (adds to docs/19 §2)

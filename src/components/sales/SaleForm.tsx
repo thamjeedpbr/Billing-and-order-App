@@ -23,6 +23,7 @@ import { MultiPayField, splitProblem, type SplitLine } from "@/components/paymen
 import { customerWallet } from "@/lib/services/sales";
 import { openSalePrint } from "@/lib/print-sale";
 import { useNow } from "@/components/ui/useNow";
+import { DEFAULT_ACCEPT } from "@/lib/order-alerts";
 
 const noSubscribe = () => () => {};
 type Opt = { id: number; name: string };
@@ -124,12 +125,18 @@ export function SaleForm({
   // "Take order": the same cart becomes a sales order for a delivery date instead of an invoice now (new sales only)
   const canOrder = !editFinal && !initial?.id;
   const [asOrder, setAsOrder] = useState(canOrder && startAsOrder);
-  const [orderDate, setOrderDate] = useState(() => { const d = new Date(); d.setDate(d.getDate() + 1); return localYmd(d); });
-  const [orderTime, setOrderTime] = useState("10:00");
+  const [pickedDate, setOrderDate] = useState<string | null>(null);
+  const [pickedTime, setOrderTime] = useState<string | null>(null);
   const [orderType, setOrderType] = useState<OrderType>("takeaway");
-  const orderAt = new Date(`${orderDate}T${orderTime || "10:00"}`);
   const phone = useSyncExternalStore(noSubscribe, onPhone, () => false);
   const now = useNow(); // render stays pure: the clock is state, refreshed every minute
+  // Orders › + on a phone: an order wanted now (today, no advance) until something else is picked; elsewhere tomorrow
+  const wantedNow = phone && startAsOrder;
+  const soon = new Date(now + DEFAULT_ACCEPT.minutes * 60_000), tomorrow = new Date(now);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const orderDate = pickedDate ?? localYmd(wantedNow ? soon : tomorrow);
+  const orderTime = pickedTime ?? (orderDate === localYmd(soon) ? `${String(soon.getHours()).padStart(2, "0")}:${String(soon.getMinutes()).padStart(2, "0")}` : "10:00");
+  const orderAt = new Date(`${orderDate}T${orderTime || "10:00"}`);
   const orderPast = asOrder && orderAt.getTime() < now - 15 * 60000;
   // columns chosen in Settings → Sale screen; a custom item has no list price, so its price column always shows
   const col = { ...ui.columns, unit_price: ui.columns.unit_price || lines.some((l) => l.isCustom || l.variationId === 0) };
@@ -162,7 +169,8 @@ export function SaleForm({
   // Payment mode: 'full' (immediate full payment), 'credit' (0 payment, pay later), 'custom' (partial payment), 'multi' (split payments)
   // "Pay later" is the credit choice, so the method row only lists the methods that move money.
   const payMethods = methods.filter((m) => m.kind !== "credit" && m.code !== "credit");
-  const [payMode, setPayMode] = useState<PayMode>("full");
+  const [pickedPay, setPayMode] = useState<PayMode | null>(null);
+  const payMode: PayMode = pickedPay ?? (wantedNow && asOrder ? "credit" : "full");
   const [payMethodId, setPayMethodId] = useState<string>(() => { const m = payMethods[0] ?? methods[0]; return m ? String(m.id) : ""; });
   const [payAccountId, setPayAccountId] = useState<string>(accounts[0]?.id ? String(accounts[0].id) : "");
   const [customPayAmount, setCustomPayAmount] = useState<string>("");

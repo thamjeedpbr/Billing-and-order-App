@@ -238,3 +238,10 @@ main .price-grid .dt, [role="dialog"] .dt { --pin-h: 0px; }
 @media (max-width: 639px) {
   [class*="sticky"]:has([aria-modal="true"]), [class*="fixed"]:has([aria-modal="true"]) { z-index: 160 !important; }
 }
+
+/* the new-order alert (components/orders/OrderAlerts.tsx) */
+.order-bell { animation: order-pulse 1.4s infinite; }
+.order-bell > svg { animation: order-swing 1.4s infinite; }
+@keyframes order-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 35%, transparent); } 100% { box-shadow: 0 0 0 28px transparent; } }
+@keyframes order-swing { 0%, 50%, 100% { transform: rotate(0); } 10%, 30% { transform: rotate(14deg); } 20%, 40% { transform: rotate(-14deg); } }
+@media (prefers-reduced-motion: reduce) { .order-bell, .order-bell > svg { animation: none; } }

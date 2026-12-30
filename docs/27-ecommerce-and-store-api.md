@@ -238,7 +238,7 @@ ERP, so nothing is designed per shop in code.
 
 1. `POST /orders` → a store service (`services/store-orders.ts`) re-prices the cart (as `/cart/quote`), then creates a
    `sales_order` through the same `insertDocument` path as `createSalesOrder`: `source = 'web'`, status **`draft`**
-   (= "Online — to confirm"), the linked customer, order type, address, delivery charge, notes. It runs as a system
+   (= "Online, to accept"), the linked customer, order type, address, delivery charge, notes. It runs as a system
    actor "Online store" (no staff session), and calls `notifyLocation` for the store's shop.
 2. **Website / cloud counters:** appears instantly. **Hybrid shop PC:** ~1 s (online) or on reconnect (offline).
    Staff hear the chime, open it, check stock / weight, and **Confirm** (existing button: reserves stock, sends kitchen
@@ -569,7 +569,7 @@ idempotent order placement, tenant isolation per key, and the sync round-trip (w
 
 **Online orders in the shop's screens, and categories with products (mock-up `docs/mockups/online-orders-in-sales.html`): built.**
 - Sales orders: an **Online** tag after the number (blue row edge; delivery / pickup · guest / signed in under the
-  date), **From: All / Online / In shop** (`from` in the address), an **Online — to confirm** tile (count, oldest,
+  date), **From: All / Online / In shop** (`from` in the address), an **Online, to accept** tile (count, oldest,
   how many paid online; only with the module), and the payment column says Paid online ₹X · UPI / Online · not paid /
   Cash on delivery. The POS pending-orders list shows the tag too (online orders reach it once confirmed).
 - Adding products online switches their categories (and parent categories) on in Online categories; one the shop
@@ -601,7 +601,7 @@ idempotent order placement, tenant isolation per key, and the sync round-trip (w
   changed answers `CART_CHANGED` with the line as `field`; minimum order `MIN_ORDER`; delivery charge / free above.
   Payment: cash on delivery or pay at pickup.
 - The order is a draft `sales_order`, `source = 'web'`, made by the business's first active user, the location told
-  after the transaction. Staff confirm it as any order ("Online — to confirm", **Confirm order**).
+  after the transaction. Staff confirm it as any order ("Online, to accept", **Accept**).
 - Guests: `guest { phone, name, email?, address? }`, the pin required for delivery unless `guestPin` is off; linked
   quietly to the active customer with that number (advisory lock), else a new customer; an inactive one or a blocked
   number → `ORDER_REFUSED`. Nothing a guest types changes the customer. Limits: 3 an hour per number, 10 a day per

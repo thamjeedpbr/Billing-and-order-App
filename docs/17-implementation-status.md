@@ -1,6 +1,6 @@
 # 17 — Implementation status
 
-Living page: what is **built and verified**, what is designed but not built, and where the code lives. Update with every phase commit. Specs stay authoritative in `modules/*.md`; this page only tracks delivery. Last update: **2026-12-29**.
+Living page: what is **built and verified**, what is designed but not built, and where the code lives. Update with every phase commit. Specs stay authoritative in `modules/*.md`; this page only tracks delivery. Last update: **2026-12-30**.
 
 Live: https://billing-and-order-app.adamclientdata1.workers.dev (Cloudflare Workers + Supabase Mumbai, Hyperdrive `billing-db`). Demo logins: `pnpm db:seed:users` → `owner@demo.local` … `viewer@demo.local` / `Demo@12345`.
 
@@ -733,3 +733,10 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - New job: "Import items from Excel" adds the items of one customer to the form. Repair jobs › Import: many customers in one file, found by mobile number or added, with a customer's items as one batch.
 - One batch now holds 50 items (was 20), also for the AI connector. No migration, no new permission.
 - Tests: `tests/repair-import.test.ts`.
+
+## Phone orders and new-order alerts — 2026-12-30 — modules/sales-orders.md §Phone board, alerts and accepting
+- Orders board on phones: New, Preparing, Ready, Done with one next step per order. The same steps on tablets and desktops.
+- New orders ring on phone, tablet and desktop, over any page, until somebody reviews them; also on the shop Wi-Fi without internet. Settings › Order alerts, Accepting orders, This device.
+- Orders › + on a phone starts at today with no advance.
+- No migration, no new permission. Tests: `tests/order-alerts.test.ts`, the order flow in `tests/store-orders.test.ts`.
+- Still to do: ringing on a locked phone or with the app closed (Firebase push and a Play release).

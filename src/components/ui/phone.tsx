@@ -18,9 +18,9 @@ export function BottomSheet({ title, onClose, children, footer, action }: { titl
     window.addEventListener("keydown", k, true); return () => window.removeEventListener("keydown", k, true);
   }, [onClose]);
   return createPortal(
-    <div className="fixed inset-0 z-[140] flex items-end justify-center bg-title/40 animate-[fade-in_.16s_ease-out]" role="dialog" aria-modal="true" onClick={(e) => { e.stopPropagation(); if (e.target === e.currentTarget) onClose(); }}>
-      <div className="flex max-h-[88dvh] w-full max-w-[640px] flex-col rounded-t-[20px] bg-white text-ink animate-[sheet-up_.18s_ease-out]">
-        <div className="mx-auto mt-2 h-[5px] w-10 shrink-0 rounded-full bg-line" aria-hidden />
+    <div className="fixed inset-0 z-[140] flex items-end justify-center bg-title/40 sm:items-center animate-[fade-in_.16s_ease-out]" role="dialog" aria-modal="true" onClick={(e) => { e.stopPropagation(); if (e.target === e.currentTarget) onClose(); }}>
+      <div className="flex max-h-[88dvh] w-full max-w-[640px] flex-col rounded-t-[20px] bg-white sm:max-w-[460px] sm:overflow-hidden sm:rounded-2xl text-ink animate-[sheet-up_.18s_ease-out]">
+        <div className="mx-auto mt-2 h-[5px] w-10 shrink-0 rounded-full bg-line sm:hidden" aria-hidden />
         <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line-soft pl-4 pr-2 text-[17px] font-semibold">
           <span className="min-w-0 flex-1 truncate">{title}</span>{action}
           <button type="button" onClick={onClose} aria-label="Close" className="grid h-10 w-10 place-items-center rounded-lg text-ink-soft active:bg-zebra"><Icon name="x" className="h-5 w-5" /></button>
@@ -55,20 +55,20 @@ function applyDiff(cur: URLSearchParams, from: URLSearchParams, to: URLSearchPar
  * filter of the list as one labelled dropdown or field per line. Nothing changes until "Apply filters"; "Clear" takes
  * them all off and keeps the search.
  */
-export function FilterSheet({ items, bar }: { items: SheetItem[]; /** a page without a search box: what is chosen now, in words, on the button */ bar?: string }) {
+export function FilterSheet({ items, bar, tabParam }: { /** the URL param of the page's own phone tabs: not a filter, Clear keeps it */ tabParam?: string; items: SheetItem[]; /** a page without a search box: what is chosen now, in words, on the button */ bar?: string }) {
   const [open, setOpen] = useState(false);
   return (<>
     <button type="button" onClick={() => setOpen(true)} aria-label="Filters" aria-haspopup="dialog"
       className={`relative order-2 shrink-0 sm:hidden ${bar ? "flex h-[52px] w-full items-center gap-2.5 rounded-2xl border border-line bg-white px-3.5 text-[15px] font-medium text-ink shadow-[var(--shadow)] active:bg-zebra" : "grid h-12 w-12 place-items-center rounded-xl bg-accent text-white active:bg-accent-2"}`}>
       {bar && <span className="min-w-0 flex-1 truncate text-left">{bar}</span>}{bar ? <span className="-mr-1.5 grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-accent text-white"><Icon name="sliders" className="h-[18px] w-[18px]" /></span> : <Icon name="sliders" className="h-5 w-5 shrink-0" />}
-      <Suspense fallback={null}><FilterDot /></Suspense>
+      <Suspense fallback={null}><FilterDot tabParam={tabParam} /></Suspense>
     </button>
-    {open && <Suspense fallback={null}><Sheet items={items} onClose={() => setOpen(false)} /></Suspense>}
+    {open && <Suspense fallback={null}><Sheet items={items} tabParam={tabParam} onClose={() => setOpen(false)} /></Suspense>}
   </>);
 }
-function FilterDot() {
+function FilterDot({ tabParam }: { tabParam?: string }) {
   const sp = useSearchParams();
-  return [...sp].some(([k, v]) => v && !NOT_FILTERS.has(k)) ? <span className="absolute -right-1 -top-1 h-3.5 w-3.5 rounded-full border-2 border-white bg-stop" aria-label="Filters on" /> : null;
+  return [...sp].some(([k, v]) => v && !NOT_FILTERS.has(k) && k !== tabParam) ? <span className="absolute -right-1 -top-1 h-3.5 w-3.5 rounded-full border-2 border-white bg-stop" aria-label="Filters on" /> : null;
 }
 /** The page header's own tabs (Order wise / Item wise, Products / Categories…), hidden on a phone list: they go in the sheet. */
 function headerTabs(): SheetItem[] {
@@ -80,7 +80,7 @@ function headerTabs(): SheetItem[] {
 }
 const LABEL = "mb-1.5 block text-[14px] font-medium text-ink";
 const FIELD = "h-12 w-full rounded-xl border border-line bg-white px-3 text-[16px] text-ink focus:border-accent focus:outline-none focus:ring-[3px] focus:ring-accent/15";
-function Sheet({ items, onClose }: { items: SheetItem[]; onClose: () => void }) {
+function Sheet({ items, tabParam, onClose }: { tabParam?: string; items: SheetItem[]; onClose: () => void }) {
   const router = useRouter(); const path = usePathname(); const sp = useSearchParams();
   const [all] = useState<SheetItem[]>(() => [...headerTabs(), ...items]);
   const [picked, setPicked] = useState<Record<number, string>>({});
@@ -107,7 +107,7 @@ function Sheet({ items, onClose }: { items: SheetItem[]; onClose: () => void }) 
     }
     go(cur);
   };
-  const clear = () => { const keep = new URLSearchParams(); for (const k of ["q", "view"]) { const v = sp.get(k); if (v) keep.set(k, v); } go(keep); };
+  const clear = () => { const keep = new URLSearchParams(); for (const k of ["q", "view", ...(tabParam ? [tabParam] : [])]) { const v = sp.get(k); if (v) keep.set(k, v); } go(keep); };
   const outside = all.filter((i): i is Extract<SheetItem, { k: "link" }> => i.k === "link" && !!pathOf(i.href) && pathOf(i.href) !== path);
   return (
     <BottomSheet title="Filters" onClose={onClose}

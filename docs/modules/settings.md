@@ -46,6 +46,9 @@ Email / SMS / WhatsApp templates for: new sale, payment received, payment remind
 ## Module settings pages (doc 25)
 Settings › Repair (chips, checklist, status labels, warranty days, estimate-overrun %, inspection charge, terms, auto messages) · Settings › Used devices (product style, condition questions + weights, grades, ID proof rule, margin %, warranty days, margin scheme default, declaration) · Settings › Rental (fleet location, grace minutes, business-hours preset, early-return rule, ID proof rule, terms, reminders, rental tax/SAC, cancellation fee). Each needs its module's `*.settings` key.
 
+## Order alerts
+Settings › Order alerts, › Accepting orders and › This device: modules/sales-orders.md §Order alerts and §Accepting orders.
+
 ## Modules (enable/disable per business)
 Settings › Modules lists every optional module from `src/lib/modules/registry.ts` (kitchen, printer, delivery, manufacturing, lanes, commissions, **repair, used_devices, rental**) with a description; modules outside the plan are greyed "Not in your plan"; switching one on also switches on what it requires and seeds its defaults (number series, chips, roles). `businesses.enabled_modules jsonb` — e.g. `{manufacturing: true, kitchen: false, lanes: true, commissions: true}`. Disabled module → its menu, routes and **permissions** are hidden/denied (Quikpair: permission check = module enabled AND role has permission). Adding a module = registry entry + permissions seed + default-role grant (checklist in doc 14).
 

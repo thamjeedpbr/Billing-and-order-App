@@ -20,9 +20,10 @@ import { KeySheet } from "./KeySheet";
 import { BluetoothPrinting } from "@/components/print/BluetoothPrinting";
 import { AiButton } from "./AiAssistant";
 import { UnreadBadge } from "@/components/whatsapp/UnreadBadge";
+import { NewOrdersBadge, OrderAlert, type AlertConfig } from "@/components/orders/OrderAlerts";
 
 type Quick = (typeof QUICK_NEW)[number];
-type Props = { /** phones sell on New bill, never on the POS (lib/phone-sale.ts) */ phoneBill?: boolean; nav: NavGroup[]; quickNew: Quick[]; business: string; location: string; user: string; roles: string; signOut: () => Promise<void>; children: React.ReactNode; /** business:user when this user may record videos (docs/30 §4) */ video?: string | null;
+type Props = { /** the new-order alert, for those who can get one */ orderAlert?: AlertConfig | null; /** phones sell on New bill, never on the POS (lib/phone-sale.ts) */ phoneBill?: boolean; nav: NavGroup[]; quickNew: Quick[]; business: string; location: string; user: string; roles: string; signOut: () => Promise<void>; children: React.ReactNode; /** business:user when this user may record videos (docs/30 §4) */ video?: string | null;
   /** plan standing (docs/19 §6): trial ending, past due, read-only */
   notice?: { tone: "info" | "warn" | "error"; text: string } | null;
   /** The logo's link, and the user's own full-screen place (POS / kitchen) to go back to — Settings › Users › Start screen. */
@@ -63,7 +64,7 @@ const isDesktop = () => window.matchMedia("(min-width: 1024px)").matches;
 export const POS_RETURN = "pos_return";
 
 /** App frame: blue top band (☰ · business · menus · Actions · user) → [sidebar | work area] → dock of minimised screens. */
-export function AppShell({ phoneBill = false, nav, quickNew, business, location, user, roles, signOut, children, notice, home, ai, clock, myHr, video }: Props) {
+export function AppShell({ orderAlert, phoneBill = false, nav, quickNew, business, location, user, roles, signOut, children, notice, home, ai, clock, myHr, video }: Props) {
   // what the Alt+R / Alt+P / Alt+X / F4 keys may open for this user (the Actions list is already filtered by permission)
   const quickHrefs = quickNew.map((q) => q.href);
   const path = usePathname();
@@ -132,6 +133,7 @@ export function AppShell({ phoneBill = false, nav, quickNew, business, location,
           <button type="button" onClick={dropPosReturn} aria-label="Hide" className="ml-auto grid h-9 w-9 place-items-center rounded-lg text-ink-soft hover:bg-white"><Icon name="x" className="h-4 w-4" /></button>
         </div>
       )}
+      {orderAlert && <OrderAlert config={orderAlert} />}
       <div className="relative flex min-h-0 flex-1">
         {sidebar && !bare && (
           <div className="flex max-lg:absolute max-lg:inset-y-0 max-lg:left-0 max-lg:z-40 max-lg:shadow-xl" onClick={(e) => { if ((e.target as HTMLElement).closest("a")) closeIfOverlay(); }}>
@@ -297,7 +299,7 @@ function Header({ nav, quickNew, current, business, location, user, roles, signO
                   {g.items.map((i) => i.soon
                     ? <span key={i.href}><span className="flex items-center gap-2"><Icon name={i.icon} className="h-4 w-4" />{i.label}</span><em className="not-italic text-[10px]">soon</em></span>
                     : <Link key={i.href} href={i.href} aria-current={i.href === current ? "page" : undefined} className={i.href === current ? "!bg-brand-soft font-semibold !text-accent-2" : ""}>
-                        <span className="flex items-center gap-2.5"><Icon name={i.icon} className={`h-[18px] w-[18px] ${i.href === current ? "text-accent" : "text-ink-soft"}`} />{i.label}{i.badge && <UnreadBadge />}</span>{i.hotkey && <span className="kbd text-ink-soft">{i.hotkey}</span>}
+                        <span className="flex items-center gap-2.5"><Icon name={i.icon} className={`h-[18px] w-[18px] ${i.href === current ? "text-accent" : "text-ink-soft"}`} />{i.label}{i.badge && <UnreadBadge />}{i.href === "/sales/orders" && <NewOrdersBadge />}</span>{i.hotkey && <span className="kbd text-ink-soft">{i.hotkey}</span>}
                       </Link>)}
                 </div>
               )}
@@ -319,7 +321,7 @@ function Header({ nav, quickNew, current, business, location, user, roles, signO
                       <div className="px-2.5 pb-0.5 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-ink-soft">{g.title}</div>
                       {g.items.filter((i) => !i.soon).map((i) => (
                         <Link key={i.href + i.label} href={i.href} aria-current={i.href === current ? "page" : undefined} className={i.href === current ? "!bg-brand-soft font-semibold !text-accent-2" : ""}>
-                          <span className="flex items-center gap-2.5"><Icon name={i.icon} className={`h-[18px] w-[18px] ${i.href === current ? "text-accent" : "text-ink-soft"}`} />{i.label}{i.badge && <UnreadBadge />}</span>{i.hotkey && <span className="kbd text-ink-soft">{i.hotkey}</span>}
+                          <span className="flex items-center gap-2.5"><Icon name={i.icon} className={`h-[18px] w-[18px] ${i.href === current ? "text-accent" : "text-ink-soft"}`} />{i.label}{i.badge && <UnreadBadge />}{i.href === "/sales/orders" && <NewOrdersBadge />}</span>{i.hotkey && <span className="kbd text-ink-soft">{i.hotkey}</span>}
                         </Link>
                       ))}
                     </div>
@@ -427,7 +429,7 @@ function Sidebar({ nav, current, autoFocus, onNavigate, who, phone }: { /** phon
                   ? <div key={i.href} className="flex h-8 items-center gap-2.5 rounded-md px-2 text-[#a1a7b0] max-sm:h-11" title="Coming soon"><Icon name={i.icon} className="h-[17px] w-[17px]" />{i.label}</div>
                   : <Link key={i.href} href={i.href} data-phone={phone.bill && i.href === "/pos" ? "hide" : undefined} onClick={() => setQ("")} aria-current={here ? "page" : undefined}
                       className={`flex h-8 items-center gap-2.5 rounded-md px-2 font-medium max-sm:h-11 ${here ? "bg-brand-soft font-semibold text-accent-2 shadow-[inset_3px_0_0_var(--color-accent)]" : hit ? "bg-sel text-accent-2 ring-1 ring-accent/30" : "text-ink hover:bg-zebra"}`}>
-                      <Icon name={i.icon} className={`h-[17px] w-[17px] ${here || hit ? "text-accent" : "text-ink-soft"}`} /><Highlight text={i.label} term={term} />{i.badge && <UnreadBadge />}
+                      <Icon name={i.icon} className={`h-[17px] w-[17px] ${here || hit ? "text-accent" : "text-ink-soft"}`} /><Highlight text={i.label} term={term} />{i.badge && <UnreadBadge />}{i.href === "/sales/orders" && <NewOrdersBadge />}
                     </Link>;
               })}
             </div>
@@ -476,8 +478,8 @@ function BottomTabs({ phoneBill, nav, current, home, menuOpen, onMenu, onNew }: 
       {tabs.map((t) => {
         const on = t.href === current && !menuOpen;
         return (
-          <Link key={t.href} href={t.href} aria-current={on ? "page" : undefined} className={`${tab} ${on ? "font-semibold text-accent" : "text-ink-soft"}`}>
-            <Icon name={t.icon} className="h-[22px] w-[22px]" />{t.label}
+          <Link key={t.href} href={t.href} aria-current={on ? "page" : undefined} className={`relative ${tab} ${on ? "font-semibold text-accent" : "text-ink-soft"}`}>
+            <Icon name={t.icon} className="h-[22px] w-[22px]" />{t.label}{t.href === "/sales/orders" && <NewOrdersBadge className="absolute left-1/2 top-1 ml-1.5" />}
           </Link>
         );
       })}
