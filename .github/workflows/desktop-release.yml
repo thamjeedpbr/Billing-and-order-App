@@ -3,6 +3,9 @@ name: Desktop release
 # releases repo (vars.RELEASES_REPO, default thamjeedpbr/Billing-App-Release — no source there, only the installers):
 # the Windows installer, the Mac dmg (+ zip for auto-update) and the update feeds (latest.yml / latest-mac.yml), with what
 # changed. Installed apps update themselves from that repo (electron-builder.yml → publish).
+# Windows and the APK go out as soon as they are built; the Mac files follow in the same release (job mac-release), as
+# GitHub can be short of Mac runners for hours. Until then the release carries the previous version's Mac files, so the
+# Mac download and Mac update checks keep working. If only the Mac build failed: "Re-run failed jobs".
 # Optional: with the R2 secrets set, the same files + desktop.json (read by Settings › Desktop app) also go to R2.
 #
 # Release tags (on a commit on main; the tag's message is the "what's new"):
@@ -120,18 +123,14 @@ jobs:
           echo "Releasing $V: desktop=$D play=$P"
           { echo "version=$V"; echo "desktop=$D"; echo "play=$P"; } >> "$GITHUB_OUTPUT"
 
-  build:
+  # Two jobs with the same steps, not one matrix: jobs that need a matrix wait for all of it.
+  win:
     needs: plan
     if: needs.plan.outputs.desktop == 'true'
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - { os: macos-15, target: mac, files: "*.dmg *.zip *.blockmap latest-mac.yml" }
-          - { os: windows-latest, target: win, files: "*.exe *.blockmap latest.yml" }
-    runs-on: ${{ matrix.os }}
+    strategy: { matrix: { include: [{ target: win, files: "*.exe *.blockmap latest.yml" }] } }
+    runs-on: windows-latest
     defaults: { run: { shell: bash } }
-    steps:
+    steps: &build-steps
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
       - uses: pnpm/action-setup@v4
@@ -247,6 +246,14 @@ jobs:
         if: steps.v.outputs.r2 == 'true'
         with: { name: "${{ matrix.target }}", path: "${{ matrix.target }}.json", retention-days: 7 }
 
+  mac:
+    needs: plan
+    if: needs.plan.outputs.desktop == 'true'
+    strategy: { matrix: { include: [{ target: mac, files: "*.dmg *.zip *.blockmap latest-mac.yml" }] } }
+    runs-on: macos-15
+    defaults: { run: { shell: bash } }
+    steps: *build-steps
+
   # The Android tablet app: the website in a WebView + the shop PC fallback (docs/23). Built for every release: the APK
   # goes in the desktop release (download page, tablets' own updates), the bundle to Google Play.
   android:
@@ -305,12 +312,12 @@ jobs:
         with: { name: android, path: android.json, retention-days: 7 }
 
   # Google Play: upload the bundle to the Quikpair ERP app. Its own job, so a Play problem never holds up the desktop release.
-  # It waits for the desktop builds too: Play takes each version code once, so a bundle uploaded by a release that then
+  # It waits for the Windows build too (Windows publishes the version; the Mac may follow much later): Play takes each version code once, so a bundle uploaded by a release that then
   # fails or is cancelled uses up that version (0.2.6 did — its re-run was refused with "Version code 206 has already been used").
   # With desktop-v only it doesn't run at all.
   play:
-    needs: [plan, build, android]
-    if: ${{ !cancelled() && needs.plan.outputs.play == 'true' && needs.android.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    needs: [plan, win, android]
+    if: ${{ !cancelled() && needs.plan.outputs.play == 'true' && needs.android.result == 'success' && (needs.win.result == 'success' || needs.win.result == 'skipped') }}
     runs-on: ubuntu-latest
     env:
       PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
@@ -348,7 +355,7 @@ jobs:
           whatsNewDirectory: whatsnew
 
   manifest:
-    needs: [plan, build, android]
+    needs: [plan, win, mac, android]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -383,9 +390,10 @@ jobs:
         if: env.R2_BUCKET != ''
         run: aws s3 cp desktop.json "s3://$R2_BUCKET/desktop.json" --endpoint-url "$R2_ENDPOINT" --cache-control no-cache --content-type application/json
 
-  # One release of the public releases repo with both installers, the update feeds and what changed.
+  # The release in the public releases repo: the Windows installer, the APK, the update feeds and what changed, with the
+  # newest release's Mac files until mac-release brings this version's.
   public-release:
-    needs: [plan, build, android]
+    needs: [plan, win, android]
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
@@ -400,7 +408,7 @@ jobs:
         with: { fetch-depth: 0 }
       - uses: actions/download-artifact@v4
         if: steps.token.outputs.ok == 'true'
-        with: { path: dist, pattern: "installers-*", merge-multiple: true }
+        with: { path: dist, pattern: "installers-{win,android}", merge-multiple: true }
       - name: What changed
         if: steps.token.outputs.ok == 'true'
         env:
@@ -425,21 +433,52 @@ jobs:
         if: steps.token.outputs.ok == 'true'
         run: |
           ls -la dist
-          bash desktop/check-release.sh dist "$VERSION"
-          # publishing a version again replaces its files and notes
+          bash desktop/check-release.sh dist "$VERSION" windows
+          # publishing a version again replaces its files and notes; Mac files it already has stay
           if gh release view "v$VERSION" -R "$RELEASES_REPO" >/dev/null 2>&1; then
             gh release edit "v$VERSION" -R "$RELEASES_REPO" --notes-file notes.md --latest
             gh release upload "v$VERSION" -R "$RELEASES_REPO" --clobber dist/*
           else
+            mkdir -p mac-now
+            gh release download -R "$RELEASES_REPO" -D mac-now -p latest-mac.yml -p '*-mac-*'
+            bash desktop/check-release.sh mac-now "$(sed -n 's/^version: *//p' mac-now/latest-mac.yml | tr -d '\r')" mac
+            mv mac-now/* dist/
             gh release create "v$VERSION" -R "$RELEASES_REPO" --target main --title "Quikpair ERP $VERSION" --notes-file notes.md --latest dist/*
           fi
 
+  # This version's Mac files, into the release that is already out. New files first, then the feed that names them, then the
+  # previous version's go: a Mac that looks in the middle always finds a feed whose files are there.
+  mac-release:
+    needs: [plan, mac, public-release]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+      RELEASES_REPO: ${{ vars.RELEASES_REPO || 'thamjeedpbr/Billing-App-Release' }}
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.GH_TOKEN != ''
+      - uses: actions/download-artifact@v4
+        if: env.GH_TOKEN != ''
+        with: { path: dist, name: installers-mac }
+      - name: Publish
+        if: env.GH_TOKEN != ''
+        run: |
+          ls -la dist
+          bash desktop/check-release.sh dist "$VERSION" mac
+          gh release upload "v$VERSION" -R "$RELEASES_REPO" --clobber dist/*-mac-*
+          gh release upload "v$VERSION" -R "$RELEASES_REPO" --clobber dist/latest-mac.yml
+          gh release view "v$VERSION" -R "$RELEASES_REPO" --json assets -q '.assets[].name' | { grep -e '-mac-' || true; } | while read -r F; do
+            case "$F" in "Quikpair-ERP-$VERSION-mac-"*) ;; *) gh release delete-asset "v$VERSION" "$F" -R "$RELEASES_REPO" --yes ;; esac
+          done
+
   # Once the release is out, this run's own artifacts go at once rather than waiting out their retention. Kept when
-  # something failed. If a build failed, use "Re-run all jobs": a re-run of only the failed ones can publish without the
-  # files of the earlier attempt (desktop/check-release.sh stops that).
+  # something failed. If only the Mac build failed, "Re-run failed jobs" is enough; if Windows or Android failed, use "Re-run
+  # all jobs": a re-run of only the failed ones can publish without the files of the earlier attempt
+  # (desktop/check-release.sh stops that).
   cleanup:
-    needs: [plan, play, manifest, public-release]
-    if: ${{ always() && needs.public-release.result == 'success' && needs.manifest.result != 'failure' && needs.play.result != 'failure' }}
+    needs: [plan, play, manifest, public-release, mac-release]
+    if: ${{ always() && needs.mac-release.result == 'success' && needs.manifest.result != 'failure' && needs.play.result != 'failure' }}
     runs-on: ubuntu-latest
     permissions: { actions: write }
     env: { GH_TOKEN: "${{ github.token }}" }
