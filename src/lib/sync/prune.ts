@@ -13,7 +13,7 @@ import type { Cursor } from "./engine";
  *   uploaded once.
  * - Always kept: the last KEEP_DAYS (the near-instant ping and Settings › Sync's per-day counts read recent rows).
  *
- * Plus resolved `sync_conflicts` older than CONFLICT_DAYS (renamed / merged / dismissed — kept for the record only).
+ * Plus links still open after that long, and resolved `sync_conflicts` older than CONFLICT_DAYS (renamed / merged / dismissed — kept for the record only).
  */
 export const KEEP_DAYS = 7;
 export const PEER_DAYS = 30;
@@ -65,6 +65,8 @@ export async function pruneSync(sql: Sql, now = new Date()): Promise<SyncPruneRe
   }
   const c = await sql`delete from sync_conflicts where resolved_at < ${new Date(now.getTime() - CONFLICT_DAYS * 86_400_000).toISOString()}::timestamptz`;
   out.conflicts = c.count;
+  // links to a row that never came
+  await sql`delete from sync_links where at < ${new Date(now.getTime() - CONFLICT_DAYS * 86_400_000).toISOString()}::timestamptz`;
   return out;
 }
 

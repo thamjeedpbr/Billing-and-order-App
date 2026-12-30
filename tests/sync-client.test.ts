@@ -75,7 +75,7 @@ run("PC sync runs", () => {
         const token = String((init.headers as Record<string, string>).Authorization).replace("Bearer ", "");
         const body = JSON.parse(String(init.body));
         try {
-          const out = String(u).endsWith("/api/sync/pull") ? await syncPull(token, body) : await syncPush(token, body.changes);
+          const out = String(u).endsWith("/api/sync/pull") ? await syncPull(token, body) : await syncPush(token, body.changes, body.links, body.linksDone);
           return Response.json({ ok: true, ...JSON.parse(JSON.stringify(out)) });
         } catch (e) { return Response.json({ ok: false, error: (e as Error).message }, { status: 400 }); }
       });
@@ -124,7 +124,7 @@ run("PC sync runs", () => {
       r = await runSync(pc, opts);
       expect(r).toMatchObject({ ok: true, pushed: 0 });
       expect(await country()).toBe(ae!.id);
-      expect(JSON.parse((await pc<{ v: string }[]>`select value as v from sync_meta where key = 'sync.state'`)[0]!.v).refreshed).toBe(7);
+      expect(JSON.parse((await pc<{ v: string }[]>`select value as v from sync_meta where key = 'sync.state'`)[0]!.v).refreshed).toBe(8);
       expect((await runSync(pc, opts)).pulled).toBe(0);
 
       // 3c. an asset bought on the website reaches the PC on the PC's own ledger; a PC that took it before it knew the
