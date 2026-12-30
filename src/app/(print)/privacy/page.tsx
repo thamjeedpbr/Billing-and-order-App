@@ -49,9 +49,19 @@ export default function PrivacyPage() {
               business, a device name and when it was last seen.</li>
             <li><b>Server logs</b>: IP address, time and the page or action requested, kept for security and to fix problems.</li>
           </ul>
-          <p>The Android app asks for no permissions other than internet access. It does not read your contacts, photos, files or
-            location. On the website, the optional field-sales screens can use your browser&apos;s location to show nearby
-            customers, only while you have them open and only if you allow it.</p>
+          <p><b>Android app.</b> Besides internet access, the app uses these only for the features that need them, and Android asks
+            you first where it requires that:</p>
+          <ul className="list-disc space-y-1.5 pl-5">
+            <li><b>Camera</b>: to scan barcodes and IMEI numbers, and to take the photos and videos you add to a record. The app
+              does not use the microphone.</li>
+            <li><b>Bluetooth</b>: to print on a receipt or kitchen printer you have paired.</li>
+            <li><b>Location</b>: for the optional field-sales screens described below.</li>
+          </ul>
+          <p>The app does not read your contacts, and it gets a photo or file from your device only when you choose one to upload.</p>
+          <p><b>Location.</b> On the website and in the Android app, the optional field-sales screens can use your location while you
+            have them open, and only if you allow it. They show nearby customers, and can save the position with a customer, a
+            visit or a sale. Maps, place search and driving routes come from OpenStreetMap and OSRM, which receive the places
+            shown or searched.</p>
           <p>We do not show ads, we do not use third-party analytics or advertising trackers, and we do not sell data.</p>
         </Section>
 

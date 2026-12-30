@@ -12,9 +12,9 @@ Still to do, in this order:
 
 | # | What | Where | Why |
 |---|---|---|---|
-| 1 | Add the YouTube section (§2) to Quikpair's privacy policy and publish it | Quikpair website, `src/pages/PrivacyPolicy.vue` | The live page doesn't mention YouTube. Google checks this page |
-| 2 | Make Quikpair's **Disconnect** delete the saved sign-in and revoke it at Google | Quikpair backend, `RepairVideoController::disconnectChannel` and `SuperAdmin\YouTubeController::disconnect` | Today it only marks the channel "revoked". YouTube's rules ask for both, and §2 promises it |
-| 3 | Release this app's privacy page and disconnect change | Quikpair ERP (this repository) | Same rules |
+| 1 | Release Quikpair's new **Disconnect** (backend branch `fix/youtube-disconnect-privacy`) | Quikpair backend | Written, not released. It deletes the saved sign-in and ends the access at Google. YouTube's rules ask for both, and §2 promises it |
+| 2 | Then release Quikpair's privacy policy with the YouTube section (frontend branch `docs/privacy-youtube`) | Quikpair website | Written, not released. The live page doesn't mention YouTube, and Google checks it |
+| 3 | Release this app's corrected Android and location text on `/privacy` | Quikpair ERP (this repository) | The YouTube section and disconnect change are live since web-v0.2.106 |
 | 4 | Prove you own `quikpair.com` | [Search Console](https://search.google.com/search-console), signed in as an owner or editor of the Google project | Required. If it is already verified under another account, add quikpairmail@gmail.com there as an owner |
 | 5 | Record the demo video (§4) and upload it to YouTube as **Unlisted** | Your computer | Google asks for its link |
 | 6 | Upload a square logo, 120 × 120 | Google Auth Platform › Branding | Optional; shown on the sign-in screen |
@@ -23,7 +23,7 @@ Also check that the home page has a visible link to the same privacy policy addr
 
 ## 2. Privacy policy wording for www.quikpair.com
 
-Add as a new section. It covers both apps, because Google shows shops this one policy. **Publish it only after step 2 above**, so that the part about disconnecting is true. Update the date at the top of the page.
+This is section 7 of the new policy. It covers both apps, because Google shows shops this one policy. **Publish it only after step 1 above**, so that the part about disconnecting is true.
 
 > **YouTube and Google Data**
 >
@@ -31,15 +31,15 @@ Add as a new section. It covers both apps, because Google shows shops this one p
 >
 > **What we access.** If you connect your own YouTube channel, we receive its ID, name and picture, and a token that lets us act on the channel. We read the upload status and length of the videos we uploaded, whether live streaming is available, and the names of your playlists so that we can find the one we created. We do not read your other videos, comments, subscribers or watch history.
 >
-> **What we do.** Only when your staff ask for it, we upload the videos they record or choose, change the title or description of those videos, delete them, and start or end a live stream for a repair. Videos are uploaded as *unlisted*, and in Quikpair they are added to an unlisted playlist. The title and description can include your business name, the job number, the item, the reported problem, the technician's name and your staff's notes. Anyone who has the link to an unlisted video can watch it. If you do not connect your own channel, your videos are kept on Quikpair's channel in the same way.
+> **What we do.** When your staff use the video feature, we upload the videos they record or choose, change the title or description of those videos, delete them, and start or end a live stream for a repair. Videos are uploaded as *unlisted*, and in Quikpair they are added to an unlisted playlist. The title and description can include your business name, the job number, the item, the reported problem, the technician's name and your staff's notes. Anyone who has the link to an unlisted video can watch it. If you do not connect your own channel, your videos are kept on Quikpair's channel in the same way.
 >
 > **What we store.** The channel's ID, name and picture, the token (encrypted), and the ID, length and status of each video. We use this only to provide the video feature. We do not sell it, use it for advertising, or share it with anyone except the providers that host our service.
 >
-> **How to stop.** Disconnect the channel in your Quikpair settings. We then delete the token and channel details and ask Google to end the access. You can also remove access at any time in your [Google account's permissions](https://myaccount.google.com/permissions). Videos already on your channel stay there until you delete them. To have any other YouTube data we hold deleted, or to ask a question, email info@quikpair.com. We complete deletion within 7 days.
+> **How to stop.** Disconnect the channel in your Quikpair settings. We then delete the token and the channel's name and picture, and ask Google to end the access. If the same channel is still connected elsewhere in Quikpair, for example in another branch, access at Google continues until it is disconnected there too. We keep the channel's ID and the video IDs so that your earlier videos keep working. You can also remove access at any time in your [Google account's permissions](https://myaccount.google.com/permissions). Videos already on your channel stay there until you delete them. To have any other YouTube data we hold deleted, or to ask a question, email info@quikpair.com. We complete deletion within 7 days.
 >
 > **Limited Use.** Quikpair's use and transfer of information received from Google APIs to any other app will adhere to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements.
 
-The matching section for Quikpair ERP is already written in this app's `/privacy` page (not released yet).
+The matching section for Quikpair ERP is already written in this app's `/privacy` page (live since web-v0.2.106).
 
 ## 3. Why each permission is needed
 
@@ -106,7 +106,7 @@ The form is the [YouTube API Services audit and quota form](https://support.goog
 ## 7. Check these facts
 
 - **Who runs the service.** Quikpair's policy names ATSCOM Technology Experts LLP and info@quikpair.com. Quikpair ERP's policy says "Quikpair" and adaminnovationsin@gmail.com. If the same company runs both, use the same name and email in both.
-- **The Android sentence in the ERP policy.** It says the Android app asks only for internet access. The app's manifest in this repository also lists camera, Bluetooth and location. Correct that sentence before Google or Play compares them.
+- **One Google project, two apps.** Google ends access for the whole project. If a shop connected the same Google account in both apps, disconnecting in one also stops the other, and it must connect again there.
 
 ## Sources
 
