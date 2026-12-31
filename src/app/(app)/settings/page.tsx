@@ -37,6 +37,7 @@ const GROUPS: Array<{ title: string; icon: string; items: Item[] }> = [
   ]},
   { title: "Money", icon: "wallet", items: [
     { href: "/settings/payment-methods", label: "Payment methods", perm: "account.methods.manage", desc: "Cash, UPI, card, cheque…" },
+    { href: "/settings/branch-accounts", label: "Branch payment accounts", perm: "account.methods.manage", desc: "Where each branch's money goes: the master accounts, or its own" },
     { href: "/payments/accounts", label: "Payment accounts", perm: "account.view", desc: "Cash drawer, bank, UPI accounts" },
     { href: "/payments/account-types", label: "Account types", perm: "account.view", desc: "Cash, Bank, Petty cash" },
     { href: "/settings/expense-categories", label: "Expense categories", perm: "expense.view_all", desc: "Rent, salaries, transport…" },

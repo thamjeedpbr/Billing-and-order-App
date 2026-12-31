@@ -107,6 +107,8 @@ export const JSON_REFS: Record<string, Record<string, JsonRef[]>> = {
     at("registeredLocationId", "locations", later), at("rental.fleetLocationIds.[]", "locations", later), at("ecommerce.locationId", "locations", later),
     at("hrBank.labourPaperTypeId", "hr_document_types", later), at("hrBank.idPaperTypeId", "hr_document_types", later), at("labelUses.*", "label_templates", later), at("feedback.lowRating.assignTo", USER, later),
   ] },
+  // set after both the shop and its accounts exist, and an account points back at its shop
+  locations: { default_payment_accounts: [at("methods.[].methodId", "payment_methods", later), at("methods.[].accountId", "payment_accounts", later)] },
   repair_jobs: { qc: [at("by", USER, later), at("signedBy", USER, later)], pickup: [at("riderId", USER, later)] },
   used_device_details: { checks: [at("wiped.by", USER, later), at("stolenChecked.by", USER, later)] },
   loyalty_entries: { rate_snapshot: [at("rules.[].id", "loyalty_rules"), at("rules.[].categoryId", "categories"), at("rules.[].subCategoryId", "categories")] },

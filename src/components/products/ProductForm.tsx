@@ -332,7 +332,7 @@ function Editor({ id, initial, opts, barcode, onAddAnother }: { id: number | nul
                 {!stockFrom && opts.pastReceipts && opts.pastReceipts.purchases > 0 && initial && !b("manageStock") && (
                   <p className={`rounded border px-2 py-1.5 text-[12.5px] ${manageStock ? "border-brand/40 bg-brand/5" : "border-amber-300 bg-amber-50"}`}>
                     {Number(opts.pastReceipts.qty)} received on {opts.pastReceipts.purchases} purchase{opts.pastReceipts.purchases === 1 ? "" : "s"} never went into stock, because this product doesn&apos;t track stock.
-                    {manageStock ? " Saving adds them to stock now, at their purchase date and cost." : " Tick Track stock and save to add them."}
+                    {manageStock ? " Saving adds them to stock today, at their purchase cost. Units already sold are not taken off: count and adjust after." : " Tick Track stock and save to add them."}
                   </p>)}
                 {tracked && <>
                   <div className="grid grid-cols-4 gap-3">

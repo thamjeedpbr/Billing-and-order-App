@@ -11,6 +11,7 @@ import { rulesForCategory, pickRule } from "./tax";
 import { syncVariantPrices } from "./variants";
 import { nextNumber } from "./numbering";
 import { receiveNewStock, type Tx } from "./stock";
+import { bringInPastReceipts } from "./product-past-stock";
 
 /**
  * Product CSV import (modules/products.md §Import). Upload → preview with a check per row → import the valid rows in
@@ -22,6 +23,8 @@ import { receiveNewStock, type Tx } from "./stock";
  *   already used updates that product instead (blank cells leave the field as it is).
  * - Opening stock: new stock-tracked products only, received at the chosen location through stock.ts as one
  *   opening-stock document (cost = the purchase price).
+ * - Track stock turned on for an existing product brings its already received purchases into stock, once, exactly as the
+ *   product edit screen does (product-past-stock.ts).
  */
 
 import { type ProductImportRow } from "@/lib/product-import-shape";
@@ -254,6 +257,7 @@ export async function importProducts(tx: Tx, session: Session, rows: ProductImpo
     }
   }
 
+  const past = { products: 0, purchases: 0, qty: new Decimal(0) };
   if (updates.length) {
     // what the updated variations hold now (prices kept when a cell is blank), and stock on products that stop tracking it
     const vids = updates.map((c) => c.data!.updateVariationId!);
@@ -265,6 +269,10 @@ export async function importProducts(tx: Tx, session: Session, rows: ProductImpo
       const bad = updates.find((c) => held.some((h) => Number(h.pid) === c.data!.updateProductId));
       if (bad) throw new AppError(`Row ${bad.row}: ${bad.name} still has stock — it can't stop tracking stock`);
     }
+    // products this file starts tracking (a cut item draws on another product's stock and holds none of its own)
+    const wantOn = updates.filter((c) => c.data!.manageStock === true).map((c) => c.data!.updateProductId!);
+    const starting = wantOn.length ? (await tx.select({ id: s.products.id }).from(s.products)
+      .where(and(eq(s.products.businessId, bid), inArray(s.products.id, wantOn), eq(s.products.manageStock, false), isNull(s.products.stockFromVariationId)))).map((r) => r.id) : [];
     for (const c of updates) if (c.data!.taxCategoryId) await nominalRate(tx, bid, c.data!.taxCategoryId, rateCache);
     for (const c of updates) { const t = cur.get(c.data!.updateVariationId!)?.tax; if (t) await nominalRate(tx, bid, t, rateCache); }
     for (const part of chunks(updates, IMPORT_CHUNK)) {
@@ -289,13 +297,18 @@ export async function importProducts(tx: Tx, session: Session, rows: ProductImpo
         where v.id = x.id and v.business_id = ${bid}`);
       for (const c of part) { touched.push(c.data!.updateProductId!); result.push({ row: c.row, id: c.data!.updateProductId!, name: c.data!.name || c.name, action: "update" }); }
     }
+    for (const pid of starting) {
+      const r = await bringInPastReceipts(tx, bid, session.user.id, pid);
+      if (r.purchases) { past.products++; past.purchases += r.purchases; past.qty = past.qty.plus(r.qty); }
+    }
   }
   if (touched.length) await syncVariantPrices(tx, [...new Set(touched)]);
+  const stockAdded = past.products ? { products: past.products, purchases: past.purchases, qty: past.qty.toString() } : null;
   let openingDoc: { id: number; docNo: string } | null = null;
   if (opening.length) openingDoc = await postOpening(tx, session, opts.locationId!, opening);
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "product_import", entityId: result[0]?.id ?? 0, action: "imported",
-    changes: { created: result.filter((r) => r.action === "create").length, updated: result.filter((r) => r.action === "update").length, skipped: checks.filter((c) => c.action === "error").length, openingDoc: openingDoc?.docNo ?? null } });
-  return { ...summarise(checks), imported: result, openingDoc };
+    changes: { created: result.filter((r) => r.action === "create").length, updated: result.filter((r) => r.action === "update").length, skipped: checks.filter((c) => c.action === "error").length, openingDoc: openingDoc?.docNo ?? null, ...(stockAdded ? { stockAddedFromPurchases: stockAdded } : {}) } });
+  return { ...summarise(checks), imported: result, openingDoc, stockAdded };
 }
 
 /** One opening-stock document for the import, each line received through stock.ts (cost = purchase price). */

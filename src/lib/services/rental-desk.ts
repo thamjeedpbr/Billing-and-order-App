@@ -183,7 +183,7 @@ export async function refundRentalTx(tx: Tx, session: Session, input: z.infer<ty
   if (input.to === "cash") {
     if (!input.paymentMethodId) throw new AppError("Pick how the money is given back", "paymentMethodId");
     await assertAccountsMine(tx, session, [input.accountId]);
-    const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: want.toNumber(), referenceNo: null, tendered: null }]);
+    const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: want.toNumber(), referenceNo: null, tendered: null }], { locationId: r.locationId });
     if (m?.kind === "credit") throw new AppError("'Credit' is not money — pick cash, bank, UPI…", "paymentMethodId");
     if (fromDeposit.gt(0)) await refundDeposits(tx, session, "rental", r.id, { amount: fromDeposit, paymentMethodId: input.paymentMethodId, accountId: input.accountId, contactId: r.contactId, locationId: r.locationId });
     if (fromAdvance.gt(0)) {

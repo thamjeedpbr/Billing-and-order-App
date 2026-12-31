@@ -1,3 +1,4 @@
+import { payChoices } from "@/lib/payments/branch-accounts";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { can, ForbiddenError, requireSession } from "@/lib/auth/session";
@@ -33,8 +34,9 @@ export default async function RentalView({ params, searchParams }: { params: Pro
   const initial = typeof sp.do === "string" ? sp.do : null;
   const session = await requireSession();
   if (!can(session, "rental.view_all") && !can(session, "rental.view_own")) throw new ForbiddenError("rental.view_own");
-  const [r, o, defs] = await Promise.all([getRental(session, Number(id)), rentalOptions(session), rentalAddonList(session, { activeOnly: true })]);
+  const [r, options, defs] = await Promise.all([getRental(session, Number(id)), rentalOptions(session), rentalAddonList(session, { activeOnly: true })]);
   if (!r) notFound();
+  const o = { ...options, ...payChoices(options.methods, options.accounts, r.locationId) };
   const db = await getDb();
   const [files, contactFiles] = await Promise.all([listAttachments(db, session.business!.id, "rental", r.id), listAttachments(db, session.business!.id, "contact", r.contactId)]);
   const unitFiles = await listAttachmentsMany(db, session.business!.id, "rental_booking", r.bookings.map((b) => Number(b.id)));

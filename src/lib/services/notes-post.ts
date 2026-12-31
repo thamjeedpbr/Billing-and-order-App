@@ -181,7 +181,7 @@ export async function createPriceCreditTx(tx: Tx, session: Session, input: z.inf
   if (input.settle === "refund") {
     if (!input.paymentMethodId) throw new AppError("Pick how the money was given back", "paymentMethodId");
     if (!can(session, "sale.return.refund_cash")) throw new AppError("You need permission: sale.return.refund_cash");
-    const [rm] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: 1, referenceNo: null, tendered: null }]);
+    const [rm] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: 1, referenceNo: null, tendered: null }], { locationId: sale.locationId });
     if (rm?.kind === "credit") throw new AppError("Pick how the money was given back", "paymentMethodId");
     const [m] = await tx.execute<{ received: string; refunded: string }>(sql`select
       coalesce((select sum(amount) from payment_allocations where document_id = ${sale.id}), 0) as received,
@@ -221,7 +221,7 @@ export async function createDebitNoteTx(tx: Tx, session: Session, input: z.infer
   for (const [i, src] of sources.entries()) await tx.update(s.documentLines).set({ sourceLineId: src }).where(eq(s.documentLines.id, note.lineIds[i]!));
   if (input.settle === "pay") {
     if (!input.paymentMethodId) throw new AppError("Pick how it was paid", "paymentMethodId");
-    const [pm] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: 1, referenceNo: null, tendered: null }]);
+    const [pm] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: 1, referenceNo: null, tendered: null }], { locationId: sale.locationId });
     if (pm?.kind === "credit") throw new AppError("Pick how it was paid", "paymentMethodId");
     const reg = await openRegisterFor(tx, session.user.id);
     await assertAccountsMine(tx, session, [input.accountId]);

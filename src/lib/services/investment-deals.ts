@@ -100,7 +100,7 @@ export async function payWithInvestorsTx(tx: Tx, session: Session, input: DealIn
     if (!best) throw new AppError("Pick the account that holds the investors' money", "paymentMethodId");
     from = { methodId: best.methodId, accountId: best.accountId };
   }
-  const paymentId = await payPurchaseTx(tx, session, doc.id, { amount: total.toNumber(), paymentMethodId: from.methodId, accountId: from.accountId, referenceNo: input.referenceNo, paidAt: input.paidAt, note: input.note ?? "Investors' money" });
+  const paymentId = await payPurchaseTx(tx, session, doc.id, { amount: total.toNumber(), paymentMethodId: from.methodId, accountId: from.accountId, referenceNo: input.referenceNo, paidAt: input.paidAt, note: input.note ?? "Investors' money" }, { anyBranch: true });
   if (rest.gt(0)) await payPurchaseTx(tx, session, doc.id, { amount: rest.toNumber(), paymentMethodId: input.rest!.paymentMethodId!, accountId: input.rest!.accountId, referenceNo: input.referenceNo, paidAt: input.paidAt, note: null });
 
   const dealNo = await nextNumber(tx as never, { businessId: bid, docType: "investment", timeZone: session.business!.timeZone, fyStartMonth: session.business!.fyStartMonth ?? 4 });

@@ -14,7 +14,7 @@ import { nextNumber } from "./numbering";
 import { atLocalDate } from "@/lib/dates";
 import { assertOpenPeriod } from "./period-lock";
 import { logEvent } from "@/lib/db/log";
-import { assertAccountsMine } from "@/lib/auth/locations";
+import { assertAccountsMine, payingBranch } from "@/lib/auth/locations";
 import { walletLocked } from "./customer-balance";
 import { zatcaPhase2On } from "./zatca";
 import { issueAdvanceInvoiceTx, refundAdvancesTx } from "./advance-post";
@@ -73,13 +73,14 @@ export type SettleInput = Omit<z.infer<typeof settleSchema>, "advanceOnly" | "ta
  * receiving at the counter, so it reuses this rather than growing a second copy of the allocation rules; `stamp`
  * carries the lane / trip it happened on (modules/lanes-field-sales.md).
  */
-export async function settleContactTx(tx: Tx, session: Session, input: SettleInput, stamp?: { laneId?: number | null; tripId?: number | null }) {
+export async function settleContactTx(tx: Tx, session: Session, input: SettleInput, stamp?: { laneId?: number | null; tripId?: number | null; /** the branch the money is taken or paid in; default the user's */ locationId?: number | null; anyBranch?: boolean }) {
   const bid = session.business!.id;
   const c = await tx.query.contacts.findFirst({ where: and(eq(s.contacts.id, input.contactId), eq(s.contacts.businessId, bid)) });
   if (!c) throw new AppError("Contact not found");
   if (input.direction === "out" && !canPayDues(session, "out")) throw new AppError("You need permission: payment.pay_supplier");
   if (c.kind !== "both" && (c.kind === "supplier") !== (input.direction === "out")) throw new AppError(input.direction === "in" ? "This contact is a supplier — pay them instead" : "This contact is a customer — receive from them instead");
-  const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: input.amount, referenceNo: null, tendered: null }]);
+  const branch = stamp?.locationId ?? payingBranch(session);
+  const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: input.amount, referenceNo: null, tendered: null }], { locationId: branch, anyBranch: stamp?.anyBranch });
   if (m?.kind === "credit") throw new AppError("'Credit' is not money — pick how it was paid", "paymentMethodId");
   const type = input.direction === "in" ? "sale" : "purchase";
   // the contact row lock keeps two settlements from both filling the same opening balance
@@ -104,7 +105,7 @@ export async function settleContactTx(tx: Tx, session: Session, input: SettleInp
   await assertAccountsMine(tx, session, [input.accountId]);
   // cash taken at the counter lands in the cashier's open register, so its close expects it (not a phantom "excess")
   const reg = await openRegisterFor(tx, session.user.id);
-  const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: session.user.defaultLocationId ?? null, contactId: c.id, direction: input.direction, paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? m?.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null, amount: String(input.amount), openingAmount: opening.toFixed(4), paidAt: atLocalDate(input.paidAt, session.business!.timeZone), referenceNo: input.referenceNo, note: input.note, laneId: stamp?.laneId ?? null, tripId: stamp?.tripId ?? null, createdBy: session.user.id }).returning({ id: s.payments.id });
+  const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: branch, contactId: c.id, direction: input.direction, paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? m?.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null, amount: String(input.amount), openingAmount: opening.toFixed(4), paidAt: atLocalDate(input.paidAt, session.business!.timeZone), referenceNo: input.referenceNo, note: input.note, laneId: stamp?.laneId ?? null, tripId: stamp?.tripId ?? null, createdBy: session.user.id }).returning({ id: s.payments.id });
   for (const a of allocs) { await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: a.documentId, amount: a.amount }); await refreshPaid(tx, a.documentId); }
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "payment", entityId: p!.id, action: "created", changes: { contact: c.id, direction: input.direction, amount: input.amount, openingFirst, opening: opening.toFixed(2), allocated: allocs.length, unallocated: remaining.toFixed(2) } });
   // ZATCA Phase 2: what a customer paid beyond their bills is an advance — its advance tax invoice (docs/36 B2)
@@ -157,7 +158,7 @@ export type RefundInput = z.infer<typeof refundSchema>;
  * advance. Capped at what is actually held for them, so a refund never invents a debt. Goes against open credit /
  * debit notes first (oldest first), the rest comes off the advance. Cash leaves (or enters) the cashier's open register.
  */
-export async function refundContactTx(tx: Tx, session: Session, input: RefundInput) {
+export async function refundContactTx(tx: Tx, session: Session, input: RefundInput, at: { /** the branch the money leaves; default the user's */ locationId?: number | null } = {}) {
   const bid = session.business!.id;
   if (input.side === "customer") assertRefundCap(session, input.amount);
   // lock the contact first (as walletContact does): two refunds at once must not both pass the "held" check below
@@ -171,13 +172,14 @@ export async function refundContactTx(tx: Tx, session: Session, input: RefundInp
       ? `Nothing is held for ${c.displayName} — there is no advance or credit to give back. Record a money-only return first if you owe them.`
       : `Only ${held.toFixed(2)} is held for ${c.displayName} (advance + open credit) — refund up to that`, "amount");
   }
-  const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: input.amount, referenceNo: null, tendered: null }]);
+  const branch = at.locationId ?? payingBranch(session);
+  const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: input.amount, referenceNo: null, tendered: null }], { locationId: branch });
   if (m?.kind === "credit") throw new AppError("'Credit' is not money — pick how the money was given", "paymentMethodId");
   const reg = await openRegisterFor(tx, session.user.id);
   await assertOpenPeriod(tx, bid, atLocalDate(input.paidAt, session.business!.timeZone));
   await assertAccountsMine(tx, session, [input.accountId]);
   const [p] = await tx.insert(s.payments).values({
-    businessId: bid, locationId: session.user.defaultLocationId ?? null, contactId: c.id, direction: BACK(input.side), isRefund: true,
+    businessId: bid, locationId: branch, contactId: c.id, direction: BACK(input.side), isRefund: true,
     paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? m?.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null,
     amount: String(input.amount), paidAt: atLocalDate(input.paidAt, session.business!.timeZone), referenceNo: input.referenceNo, note: input.note, createdBy: session.user.id,
   }).returning({ id: s.payments.id });
@@ -213,7 +215,7 @@ export type MoneyReturnInput = z.infer<typeof moneyReturnSchema>;
  * amount. For a customer it is a credit note (sale_return), for a supplier a debit note (purchase_return); either way
  * it lowers the balance on the statement. Optionally paid out at once.
  */
-export async function moneyReturnTx(tx: Tx, session: Session, input: MoneyReturnInput) {
+export async function moneyReturnTx(tx: Tx, session: Session, input: MoneyReturnInput, branch: { locationId?: number | null } = {}) {
   const bid = session.business!.id;
   const c = await tx.query.contacts.findFirst({ where: and(eq(s.contacts.id, input.contactId), eq(s.contacts.businessId, bid)) });
   if (!c) throw new AppError("Contact not found");
@@ -236,7 +238,7 @@ export async function moneyReturnTx(tx: Tx, session: Session, input: MoneyReturn
   if (input.payNow) {
     const paying = input.payNow.reduce((a, l) => a.plus(l.amount), new Decimal(0));
     if (paying.gt(new Decimal(amt).plus(0.005))) throw new AppError(`The payments add up to more than the ${new Decimal(amt).toFixed(2)} on this note`, "amount");
-    for (const l of input.payNow) await refundContactTx(tx, session, { contactId: c.id, side: input.side, ...l, paidAt: at.toISOString(), note: input.note, documentId: d!.id });
+    for (const l of input.payNow) await refundContactTx(tx, session, { contactId: c.id, side: input.side, ...l, paidAt: at.toISOString(), note: input.note, documentId: d!.id }, { locationId: branch.locationId ?? locationId });
     refunded = paying.toFixed(2);
   }
   return { id: d!.id, docNo, contactId: c.id, refunded };

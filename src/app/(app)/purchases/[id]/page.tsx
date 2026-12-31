@@ -1,3 +1,4 @@
+import { payChoices } from "@/lib/payments/branch-accounts";
 import Link from "next/link";
 import { Fragment } from "react";
 import { notFound } from "next/navigation";
@@ -41,8 +42,9 @@ export default async function PurchaseView({ params, searchParams }: { params: P
   const { id } = await params;
   const justReceived = (await searchParams)?.received === "1";
   const session = await requirePermission("purchase.view_all");
-  const [p, o, returns] = await Promise.all([getPurchase(session, Number(id)), paymentSheetOptions(session), purchaseReturns(session, Number(id))]);
+  const [p, pay, returns] = await Promise.all([getPurchase(session, Number(id)), paymentSheetOptions(session), purchaseReturns(session, Number(id))]);
   if (!p) notFound();
+  const o = { ...pay, ...payChoices(pay.methods, pay.accounts, p.locationId) };
   // the supplier's bill (photos / PDF): seen with purchase.view_attachments, added and removed with purchase.attach_bill
   const canAttach = can(session, "purchase.attach_bill"), canSeeBills = canAttach || can(session, "purchase.view_attachments");
   const bills = canSeeBills ? await listPurchaseBills(await getDb(), session.business!.id, p.id) : [];
@@ -60,6 +62,9 @@ export default async function PurchaseView({ params, searchParams }: { params: P
   // and the return is not taken off twice
   const { credited, returnedElsewhere, moneyPaid, due } = billMoney(p, returns.map((r) => r.d));
   const sym = o.sym;
+  // received lines that never reached stock: the product didn't track stock at the time
+  const missed = p.lines.filter((r) => r.notInStock), offNow = missed.filter((r) => !r.manageStock), onNow = missed.filter((r) => r.manageStock);
+  const anyIn = p.lines.some((r) => Number(r.l.quantityReceived ?? 0) > 0 && !r.notInStock);
   const open = p.status === "ordered" || p.status === "partially_received";
   const canReceive = open && can(session, "purchase.receive"), canEdit = can(session, "purchase.update") && (p.status === "ordered" || (can(session, "purchase.revert_receipt") && can(session, "purchase.receive") && await purchaseEditable(await getDb(), session, p)));
   const canReturn = (p.status === "received" || p.status === "partially_received") && can(session, "purchase.return.create");
@@ -83,7 +88,14 @@ export default async function PurchaseView({ params, searchParams }: { params: P
           {can(session, "purchase.update_status") && (p.status === "ordered" || inEditWindow(p.finalisedAt ?? p.docDate, session.business!.transactionEditDays ?? 30)) && <PurchaseStatusActions id={p.id} status={p.status} canCancel={can(session, "purchase.delete") && (p.status === "ordered" || can(session, "purchase.revert_receipt"))} sym={sym} />}
         </>} />
       <KeyLine keys={[canReceive && ["R", "receive"], canEdit && ["E", "edit"], p.status !== "cancelled" && due > 0.005 && (can(session, "purchase.add_payment") && can(session, "payment.pay_supplier")) && ["F8", "pay"], canReturn && ["B", "send back"], ["P", "print"], canLabels && ["L", "labels"], ["Esc", "back to the list"]]} />
-      {justReceived && (p.status === "received" || p.status === "partially_received") && can(session, "product.print_labels") && (
+      {missed.length > 0 && (p.status === "received" || p.status === "partially_received") && (
+        <div className="mb-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-[13px]">
+          <b>Not added to stock:</b> {missed.map((r, i) => <Fragment key={r.l.id}>{i ? ", " : ""}<Link href={`/products/${r.l.productId}`} className="font-medium text-brand hover:underline">{r.productName}</Link> ({fq(r.l.quantityReceived ?? 0)})</Fragment>)}.
+          {offNow.length > 0 && <> Track stock is off{onNow.length ? <> for {offNow.map((r) => r.productName).join(", ")}</> : null}. If you count this stock, turn it on in the product and these units come in.</>}
+          {onNow.length > 0 && <> {onNow.map((r) => r.productName).join(", ")} came in before Track stock was turned on. Count it and correct it with Adjust stock.</>}
+        </div>
+      )}
+      {justReceived && anyIn && (p.status === "received" || p.status === "partially_received") && can(session, "product.print_labels") && (
         <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-line bg-sel px-3 py-2 text-[13px]">
           <span>Stock is in. Print barcode labels for what came in? One label per piece received, with this purchase&apos;s batch and expiry.</span>
           <LinkButton href={`/products/labels?doc=${p.id}`} variant="primary">Print labels</LinkButton>

@@ -1,4 +1,5 @@
 "use client";
+import { payChoices } from "@/lib/payments/branch-accounts";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { addStaffDocument, updateStaffDocument, removeStaffDocument } from "@/lib/services/hrm-actions";
@@ -111,8 +112,11 @@ function PaperModal({ userId, mode, paper, typeId, types, fee, onClose, onSaved 
   const [err, setErr] = useState<{ message: string; fieldErrors?: Record<string, string[]> } | null>(null);
   const [type, setType] = useState<number | "">(paper?.typeId ?? typeId ?? "");
   const [paid, setPaid] = useState(false);
-  const methods = fee?.methods.filter((m) => m.kind !== "credit") ?? [];
-  const [method, setMethod] = useState<number | "">(methods[0]?.id ?? "");
+  const [feeLoc, setFeeLoc] = useState(String(fee?.defaultLocationId ?? ""));
+  const choices = payChoices(fee?.methods ?? [], fee?.accounts ?? [], Number(feeLoc) || null); // a branch's own payment accounts
+  const methods = choices.methods.filter((m) => m.kind !== "credit");
+  const [picked, setMethod] = useState<number | "">("");
+  const method = methods.some((m) => m.id === picked) ? picked : methods[0]?.id ?? "";
   const t = types.find((x) => x.id === type);
   const edit = mode === "edit";
   const keep = edit ? paper : mode === "renew" ? { ...paper!, issuedOn: null, expiresOn: null } : undefined;
@@ -158,8 +162,8 @@ function PaperModal({ userId, mode, paper, typeId, types, fee, onClose, onSaved 
                 <Field label={`Amount (${fee.sym})`} required error={fe("fee")}><Input type="number" step="any" min={0} name="feeAmount" /></Field>
                 <Field label="Expense category" hint="Blank = Staff papers & visas"><Select name="feeCategoryId" defaultValue=""><option value="">Staff papers &amp; visas</option>{fee.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
                 <Field label="Paid by" required><Select value={method} onChange={(e) => setMethod(Number(e.target.value))}>{methods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field>
-                <Field label="From account" hint="Blank = the method's own"><Select name="feeAccountId" defaultValue=""><option value="">—</option>{fee.accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>
-                {fee.locations.length > 1 && <Field label="Location"><Select name="feeLocationId" defaultValue={fee.defaultLocationId ?? ""}>{fee.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>}
+                <Field label="From account" hint="Blank = the method's own"><Select key={choices.accounts.map((a) => a.id).join()} name="feeAccountId" defaultValue=""><option value="">—</option>{choices.accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>
+                {fee.locations.length > 1 && <Field label="Location"><Select name="feeLocationId" value={feeLoc} onChange={(e) => setFeeLoc(e.target.value)}>{fee.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>}
               </div>
             )}
           </div>

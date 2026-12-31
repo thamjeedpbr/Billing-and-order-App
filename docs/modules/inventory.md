@@ -7,7 +7,7 @@ Reference: `StockAdjustmentController`, `StockTransferController`, `OpeningStock
 - **/inventory/adjustments** — see §Stock adjustments below.
 - **/inventory/transfers** — see §Stock transfers below.
 - **/inventory/opening-stock** — see §Opening stock below.
-- **/inventory/history** — stock movements ledger for a variation/location with running balance and document links; also as tab on product page.
+- **/inventory/history** — stock movements ledger for a variation/location with running balance and document links; also as tab on product page. **Taken from** (2026-12-31): each stock-out lists the batches it took units from — quantity, batch no., the purchase it came on, received and expiry dates (`inventory.ts batchesTaken`). A cancelled bill lists none: its units went back.
 - **/inventory/expiry** — layers with expiry date, days left, qty remaining; action "Remove expired stock" (creates adjustment).
 - **/inventory/lots** — lot-wise stock (if lot numbers enabled).
 

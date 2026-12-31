@@ -11,7 +11,7 @@ export default async function ExpenseView({ params }: { params: Promise<{ id: st
   const session = await requirePermission("expense.view_own");
   const e = await getExpense(session, Number(id));
   if (!e) notFound();
-  const o = await expenseOptions(session); const due = Number(e.grandTotal) - Number(e.paidTotal);
+  const o = await expenseOptions(session, e.locationId); const due = Number(e.grandTotal) - Number(e.paidTotal);
   const meta = (e.meta ?? {}) as { onCredit?: "customer" | "supplier" | "staff"; creditJournalNo?: string }; const onCredit = e.status === "cancelled" ? null : meta.onCredit ?? null; const creditJv = meta.creditJournalNo ?? null;
   return (
     <div>

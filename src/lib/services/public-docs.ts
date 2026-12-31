@@ -1,4 +1,5 @@
 import "server-only";
+import { branchUpi } from "./branch-accounts";
 import { setDisplayCurrency } from "@/lib/format";
 import { and, desc, eq, isNull, isNotNull, sql } from "drizzle-orm";
 import { getDb, schema as s } from "@/lib/db/client";
@@ -35,11 +36,17 @@ export async function publicShop(businessId: number, opts: { locationId?: number
   return toShop(r);
 }
 
-/** A UPI id the business collects on (first open account that has one). */
-export async function publicUpi(businessId: number) {
+/**
+ * A UPI id the business collects on. For a bill of a branch with its own payment accounts that branch's own, else the
+ * first open account that has one — never one that belongs only to another such branch.
+ */
+export async function publicUpi(businessId: number, locationId?: number | null) {
+  const own = await branchUpi(businessId, locationId);
+  if (own) return own === "off" ? null : own;
   const db = await getDb();
   const [r] = await db.select({ upiId: s.paymentAccounts.upiId }).from(s.paymentAccounts)
-    .where(and(eq(s.paymentAccounts.businessId, businessId), isNull(s.paymentAccounts.deletedAt), eq(s.paymentAccounts.isClosed, false), isNotNull(s.paymentAccounts.upiId))).limit(1);
+    .where(and(eq(s.paymentAccounts.businessId, businessId), isNull(s.paymentAccounts.deletedAt), eq(s.paymentAccounts.isClosed, false), isNotNull(s.paymentAccounts.upiId),
+      sql`not exists (select 1 from ${s.locations} l where l.id = ${s.paymentAccounts.locationId} and l.default_payment_accounts ->> 'own' = 'true')`)).orderBy(s.paymentAccounts.id).limit(1);
   return r?.upiId ?? null;
 }
 
