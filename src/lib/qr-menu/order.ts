@@ -21,10 +21,12 @@ export type QrOrderSettings = {
   cancel: boolean;
   /** only in the shop's opening hours (the Online store's) */
   shopHours: boolean;
+  /** after ordering, offer a message on the phone when the order changes */
+  notify: boolean;
 };
-export const DEFAULT_ORDER: QrOrderSettings = { on: true, name: "optional", phone: "optional", payLater: true, cash: true, online: "off", cancel: true, shopHours: false };
+export const DEFAULT_ORDER: QrOrderSettings = { on: true, name: "optional", phone: "optional", payLater: true, cash: true, online: "off", cancel: true, shopHours: false, notify: true };
 const ask = z.enum(["off", "optional", "must"]);
-export const qrOrderSchema = z.object({ on: z.boolean(), name: ask, phone: ask, payLater: z.boolean(), cash: z.boolean(), online: z.enum(["off", "on", "test"]), cancel: z.boolean(), shopHours: z.boolean() })
+export const qrOrderSchema = z.object({ on: z.boolean(), name: ask, phone: ask, payLater: z.boolean(), cash: z.boolean(), online: z.enum(["off", "on", "test"]), cancel: z.boolean(), shopHours: z.boolean(), notify: z.boolean() })
   .refine((v) => !v.on || v.payLater || v.cash || v.online === "on", { message: "Keep at least one way to pay on", path: ["payLater"] });
 /** The saved choices, with the default for anything missing or wrong. */
 export function qrOrderSettings(raw: unknown): QrOrderSettings {

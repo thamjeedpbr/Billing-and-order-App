@@ -22,6 +22,8 @@ export const LOCAL_TABLES = [
   "storage_configs", "backup_settings", "backup_targets", "backup_runs",
   // docs/40: companies moved to their shop PC — kept by the website only
   "offline_moves", "sync_closed",
+  // docs/41 §8: guests' phones and who gets messages — the website sends them, a PC never does
+  "guest_devices", "push_subscriptions", "order_pushes",
 ] as const;
 
 /** The website's databases. A PC's node is its licence series ("S1"…); "L" before it has one (development). */

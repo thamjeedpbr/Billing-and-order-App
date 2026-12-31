@@ -1,7 +1,7 @@
 # 41 — QR menu and table ordering
 
-**Status: Q1, Q1b, Q2 and Q3 built (2026-12-31), the rest is a plan.** Guests scan a code, order, and pay the staff or online;
-every screen rings until somebody accepts. Push messages and offers are later steps (§13 says where the code is). Mock-up: `mockups/qr-menu.html` (clickable: place an order on the phone, hear the
+**Status: Q1 to Q4 built (2026-12-31), offers (Q5) are a plan.** Guests scan a code, order, and pay the staff or online;
+every screen rings until somebody accepts, and the guest's phone gets a message (§13 says where the code is). Mock-up: `mockups/qr-menu.html` (clickable: place an order on the phone, hear the
 alarm, accept it, see the phone change).
 
 A guest scans the code on a table (or a counter, a room, a parking bay), sees the shop's menu on their own phone, and
@@ -20,7 +20,7 @@ says it was accepted, and later that it is ready.
 | Tables | `tables_` and `documents.table_id`; the kitchen ticket prints the table. Managed on QR menu › Tables & codes |
 | Several orders of one table on one bill | A known customer's: "Add to today's bill?" when billing. Walk-in orders are billed one by one (§12) |
 
-New: the guest pages, the menu arrangement, codes, tables screen, and push notifications (there is none in the app today).
+New: the guest pages, the menu arrangement, codes, tables screen, and push notifications.
 
 ## 2. Decisions
 
@@ -146,18 +146,19 @@ trying it: nobody is charged, so it doesn't count as a way to order, and the gue
 
 - The existing alert, now with the **table in large letters**. It rings until Accept, Reject or Review on any device;
   "Silence for 1 minute" stays. Same on admin, normal POS, simple POS, and the desktop app.
-- The alarm needs the app open on at least one device. Phase Q4 adds push to staff phones for when it isn't.
+- The alarm needs the app open on at least one device. For when it isn't, each phone or computer can switch on a message for new
+  orders: Settings › Order alerts › This device. It needs the website in Chrome or Edge; the Android app can't yet (§13).
 - **Desktop with cloud sync**: the order reaches the PC in about a second and rings there; accepting on the PC tells
   the guest through the same sync. **With the shop's internet down, or a PC-only (setup A) company**, guests can't
   reach the menu on the internet. The Accept screen says when the guest has not been told yet.
 
 ## 8. Notifications to guests
 
-- **Web Push** (VAPID keys for the platform, sent by a job from the VPS), one service worker limited to `/m/`.
+- **Web Push** (one VAPID key for the platform), sent by the website right after the order changes, one service worker limited to `/m/`.
 - **iPhone limit (Apple's, not ours):** Safari allows push only after the guest adds the page to the Home Screen, which
   few will do for one meal (installing, §3a, is that step). On an iPhone the order page keeps updating and sounds while open, and the card explains
-  the Home Screen step. Where the business has WhatsApp on and a phone number was given, "accepted" and "ready" can
-  also go by WhatsApp. **Android Chrome works fully.**
+  the Home Screen step. Where the business has WhatsApp on and a phone number was given, "accepted" and "ready" could
+  also go by WhatsApp (not built). **Android Chrome works fully.**
 - Order messages: accepted, ready, not accepted, refunded. A push shows no prices or names on a locked screen.
 - **Offers need their own yes.** A separate, unticked "Also send me offers" box. Its date and wording are kept. Every
   offer has "Stop offers", and a stopped or expired device is never sent to again.
@@ -183,15 +184,16 @@ qr_menu_slides       kind 'slide' | 'banner', image_key, title, link_type, link_
 qr_menu_designs      name, version, source, clean jsonb, is_live, created_by (last 10 kept)
 qr_menu_categories   category_id, is_visible, title, sort_order
 tables_ (+)          kind 'table' | 'area', qr_token unique, qr_enabled, sort_order
-guest_devices        public_id, secret_hash, contact_id?, name, phone, platform, browser, last_seen_at,
-                     offers_at?, offers_text, offers_stopped_at?
-push_subscriptions   guest_device_id? | user_id?, endpoint unique, p256dh, auth, failed_at, gone_at
-push_campaigns       title, body, image_key, link, audience jsonb, send_at, status, sent, failed, opened
+guest_devices        device_key (made by the phone), contact_id?, name, phone, platform, browser, last_order_at
+                     Q5: offers_at?, offers_text, offers_stopped_at?
+push_subscriptions   guest_device_id | user_id, endpoint unique per business, p256dh, auth
+order_pushes         document_id, what ('guest:accepted', 'staff:<subscription>'): each message once; kept 3 days
+push_campaigns (Q5)  title, body, image_key, link, audience jsonb, send_at, status, sent, failed, opened
 documents (use)      table_id, meta.online.{channel: 'qr', deviceId}
 businesses.settings.qrMenu   §3 sections, category bar, look and colours; §5 settings
 ```
 
-`guest_devices`, `push_subscriptions` and `push_campaigns` never sync to PCs (`LOCAL_TABLES`); the rest does.
+`guest_devices`, `push_subscriptions`, `order_pushes` and `push_campaigns` never sync to PCs (`LOCAL_TABLES`); the rest does.
 
 Permissions: `qr_menu.view`, `qr_menu.arrange`, `qr_menu.design`, `qr_menu.tables`, `qr_menu.settings`, `qr_menu.guests`,
 `qr_menu.offers`. Payments keep `ecommerce.payments` / `ecommerce.refund`, which must also open for this module.
@@ -214,7 +216,7 @@ Permissions: `qr_menu.view`, `qr_menu.arrange`, `qr_menu.design`, `qr_menu.table
 2. **Delivery** from a QR code (a code on a leaflet, with an address)? "Cash on delivery" was asked for. Proposed: tables
    and areas first, and an area may be switched to "deliver to an address" using the Online store's delivery charge.
 
-## 13. What is built (Q1, Q1b, Q2, Q3)
+## 13. What is built (Q1 to Q4)
 
 | Part | Where |
 |---|---|
@@ -233,6 +235,11 @@ Permissions: `qr_menu.view`, `qr_menu.arrange`, `qr_menu.design`, `qr_menu.table
 | Razorpay's payment window on the guest's phone | `src/components/qr-menu/checkout.ts` |
 | Cart, order page, and following the order (every 4 seconds while it waits, then 15) | `useCart.ts`, `GuestOrder.tsx`, `useOrders.ts` in `src/components/qr-menu` |
 | The table in the alarm, orders board, order page, POS orders and kitchen screen | `OrderAlerts.tsx`, `services/order-flow.ts`, `services/sales-orders.ts`, `services/kitchen.ts` |
+| Messages: the platform's key, who gets them, what each still has to be told, the Guests list | `src/lib/services/push.ts`; the words `src/lib/qr-menu/push.ts` |
+| Encrypting and signing a Web Push message, the known push services | `src/lib/web-push.ts` (Node's own crypto, no library) |
+| Notify me on the order page; its route `/m/<token>/push` | `usePush.ts`, `GuestOrder.tsx`, `src/lib/browser-push.ts`; shown by `public/m/sw.js` |
+| New orders with the app closed, for staff | `components/settings/StaffPush.tsx`, `public/push/sw.js`, `src/lib/push-here.ts` (signing out ends it) |
+| Guests screen | `/qr-menu/guests`, `GuestsTable.tsx`; permission `qr_menu.guests` |
 
 - A token is `<business>-<26 letters>`: a table's (`tables_.qr_token`) or the menu's own (`settings.qrMenu.shopToken`,
   what an installed menu opens). A new code or a deleted table stops the old one at once.
@@ -264,6 +271,24 @@ Permissions: `qr_menu.view`, `qr_menu.arrange`, `qr_menu.design`, `qr_menu.table
   sends only the website's name as referrer, never the table's address.
 - A shop PC has no Razorpay records, so it refuses to reject a paid online order and says to do it on the website.
 - `ecommerce.payments` and `ecommerce.refund` open with either module; the Online payments screen then leaves out the store's switches.
+- **Messages.** `tellOrders(business)` looks at the recent orders and tells what hasn't been told, so anything may call it at any time:
+  every order change (`notifyLocation`), a shop PC's upload (`syncPush`) and the 5-minute job, which catches what was missed. A
+  message that fails is tried twice, then again by the next look; a browser that is gone is forgotten.
+- A guest hears accepted, ready, not accepted, cancelled and "your money is on its way back", each once, and only within half an hour
+  of the change: a PC that was offline doesn't bring old news. Their own cancelling, and what was on the screen when they tapped
+  Notify me, are no news.
+- On a PC working straight on the shared database (setup D) the message leaves with the 5-minute job.
+- Staff get one message per order, following Order alerts: the same roles, their locations, and the owner after the set minutes. Only
+  orders from the menu or online store, not the ones staff take. It makes the phone's normal short sound; the long ring needs the app open.
+- The platform's key is made by itself the first time and kept sealed in `platform_settings` (`web_push.keys`). It needs
+  `DB_CRED_KEY`; without it messages aren't offered. **Losing it means every phone has to switch messages on again.**
+- iPhone: a guest's installed menu keeps its own memory, so messages come for orders placed from there. For staff, iPhones aren't
+  supported: the staff website has no install file.
+- "Billed" on the Guests screen counts that phone's billed orders, without tests. Deleting a guest keeps the orders and the customer.
+- Tried with a real Chrome and Google's push service on a local copy: new order to staff, accepted to the guest. Not checked yet: a
+  locked Android phone, an iPhone, Firefox and Edge.
+- Not built: ringing or messages in the Android staff app (it shows the website in a WebView, which has no Web Push; it needs Firebase),
+  "the guest has not been told yet" on a PC's Accept screen, and WhatsApp as a second way.
 - Not checked yet: a payment with a shop's own Razorpay test keys (tried with a stand-in for Razorpay; their real window does load).
 - Not checked yet: a design made by ChatGPT itself, and installing and ordering on a real iPhone and Android phone.
-- Tests: `tests/qr-menu-design.test.ts`, `tests/qr-menu-services.test.ts`, `tests/qr-menu-orders.test.ts`, `tests/qr-menu-pay.test.ts`.
+- Tests: `tests/qr-menu-design.test.ts`, `tests/qr-menu-services.test.ts`, `tests/qr-menu-orders.test.ts`, `tests/qr-menu-pay.test.ts`, `tests/qr-menu-push.test.ts`.

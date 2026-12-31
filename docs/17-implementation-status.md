@@ -753,6 +753,13 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Migration **0116** (`repair_jobs.ref_no`); new permission `repair.transfer`, given to everyone who had `repair.update`. A shop PC downloads the numbers once after its update (`REFRESH` 9). **The website first, then the desktop release.**
 - Tests: `tests/repair-parity.test.ts`, `tests/repair-import.test.ts`, `tests/sync-client.test.ts`. Tried on a local copy, computer and phone size; not yet on live.
 
+## QR menu, messages and guests — 2026-12-31 — docs/41 §7, §8, §13
+- After ordering, a guest can tap **Notify me**: their phone gets a message when the order is accepted, ready or not accepted, with the page closed. Switch: QR menu settings, on by default.
+- Staff can switch on a message for new orders on each phone or computer (Settings › Order alerts › This device), for when the app is closed. Website in Chrome or Edge only; the Android app needs Firebase and is not done.
+- New screen QR menu › Guests: name, phone, device, last order, orders, billed, messages; delete a guest.
+- Migration **0118** (`guest_devices`, `push_subscriptions`, `order_pushes`, none synced to PCs); new permission `qr_menu.guests`: run `pnpm db:seed`, then tick it in Roles. The server needs `DB_CRED_KEY` (it has it) and must reach the push services of Google, Mozilla, Apple and Microsoft.
+- Tests: `tests/qr-menu-push.test.ts`. Tried with a real Chrome on a local copy, not yet on a locked phone.
+
 ## QR menu, paying online — 2026-12-31 — docs/41 §5, §13
 - Guests can pay at the table by UPI, card or net banking, into the shop's own Razorpay account. Off until switched on in QR menu settings; "Test keys" tries it without real money and is marked as a test on every screen.
 - The shop rings when the money is in. Unpaid orders are dropped after 30 minutes (`qr_unpaid`, a light job). Cancelling or rejecting a paid order refunds it, on the website only: a shop PC refuses.

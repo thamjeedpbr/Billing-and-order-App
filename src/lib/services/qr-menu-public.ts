@@ -25,7 +25,7 @@ export type GuestPage =
   | { kind: "closed"; shop: string | null; why: "table" | "shop" };
 
 /** What the cart asks for; null = the shop takes no orders from its menu. */
-export type OrderAsk = Pick<QrOrderSettings, "name" | "phone" | "cancel"> & { payments: QrPayment[]; /** outside the shop's hours */ closed: boolean; /** totals to whole units, as the bill will be */ round: boolean; /** paying online charges nobody (test keys) */ test: boolean };
+export type OrderAsk = Pick<QrOrderSettings, "name" | "phone" | "cancel"> & { payments: QrPayment[]; /** outside the shop's hours */ closed: boolean; /** totals to whole units, as the bill will be */ round: boolean; /** paying online charges nobody (test keys) */ test: boolean; /** the key a browser needs to get messages; null = don't offer them */ push: string | null };
 
 export type Place = { businessId: number; shop: string; settings: QrMenuSettings; all: Record<string, unknown>; tz: string; table: { id: number; name: string; enabled: boolean; locationId: number } | null };
 
@@ -64,7 +64,7 @@ export async function waysToPay(p: Place): Promise<QrPayment[]> {
 export const modeOf = (o: Pick<QrOrderSettings, "online">) => (o.online === "test" ? "test" as const : "live" as const);
 const askOf = async (p: Place): Promise<OrderAsk | null> => {
   const o = p.settings.order, ways = o.on ? await waysToPay(p) : [];
-  return ways.length ? { name: o.name, phone: o.phone, cancel: o.cancel, payments: ways, closed: closedNow(p), round: (p.all.pos as { round_to_whole?: unknown } | undefined)?.round_to_whole === true, test: o.online === "test" } : null;
+  return ways.length ? { name: o.name, phone: o.phone, cancel: o.cancel, payments: ways, closed: closedNow(p), round: (p.all.pos as { round_to_whole?: unknown } | undefined)?.round_to_whole === true, test: o.online === "test", push: o.notify ? (await (await import("./push")).pushKeys())?.publicKey ?? null : null } : null;
 };
 
 export const guestPage = requestCache(async (token: string): Promise<GuestPage | null> => {

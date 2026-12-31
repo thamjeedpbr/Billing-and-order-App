@@ -827,6 +827,13 @@
       "when": 1798698612910,
       "tag": "0117_qr_menu",
       "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1798709836497,
+      "tag": "0118_push",
+      "breakpoints": true
     }
   ]
 }

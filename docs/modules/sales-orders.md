@@ -107,7 +107,8 @@ Settings › Order alerts (`businesses.settings.orderAlerts`, rules in `lib/orde
 - Travels on the live updates the app already has: Supabase Realtime on the website, the shop PC's own stream (`/api/live`) on the shop Wi-Fi, so it works there without internet. `api/poll/new-orders` is the fallback.
 - Rings only while the app is open on the screen. A browser allows sound after the first tap on the page; until then the alert shows without it.
 - Online orders older than 24 hours, and staff orders older than 30 minutes, stay on the board without ringing.
-- **Not built:** ringing on a locked phone or with the app closed. It needs push (Firebase) in the Android app.
+- With the app closed, a phone or computer can get a **message** for each new online or QR order: Settings › Order alerts › This device (website in Chrome or Edge, docs/41 §13). It follows the same roles and locations; signing out ends it.
+- **Not built:** ringing, or a message, on a locked phone with the Android app. It needs push (Firebase) in the app.
 
 ### Accepting orders
 Settings › Order alerts › Accepting orders (`businesses.settings.orderAccept`): online orders wait for staff or are accepted by themselves (one to be paid online waits for the money); staff orders go straight to Preparing or wait in New; the usual ready time; the reasons to reject.

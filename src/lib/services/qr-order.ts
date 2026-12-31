@@ -23,6 +23,7 @@ import { chargesTaxedFor, computeLine, computeTotals, findByClientKey, insertDoc
 import { autoAcceptOnline } from "./order-flow";
 import { arrangedMenu } from "./qr-menu";
 import { endUnpaidJobTx, refundOrderOnlineTx, sendOrderRefunds, unpaidJobKey } from "./online-pay";
+import { keepGuestDeviceTx } from "./push";
 import { closedNow, modeOf, open, placeOf, waysToPay } from "./qr-menu-public";
 import type { Tx } from "./stock";
 
@@ -45,7 +46,8 @@ const OPEN = ["draft", "confirmed", "ready"];
 const owes = (o: OnlineMeta["online"]) => o?.payment === "online" && o.paymentStatus !== "paid";
 class Stop extends Error { constructor(readonly refused: Refused) { super(refused.message); } }
 
-export async function placeTableOrder(token: string, body: unknown): Promise<Placed> {
+/** `ua`: what the browser calls itself, for the Guests screen. */
+export async function placeTableOrder(token: string, body: unknown, ua = ""): Promise<Placed> {
   const input = placeSchema.safeParse(body);
   if (!input.success) return no(input.error.issues[0]?.message ?? "Check your order and try again.");
   const v = input.data;
@@ -108,6 +110,7 @@ export async function placeTableOrder(token: string, body: unknown): Promise<Pla
           },
           lines, totals,
         });
+        await keepGuestDeviceTx(tx, bid, { key: v.device, contactId: phone ? contactId : null, name, phone: phone ?? "", ua });
         await logEvent(tx, { businessId: bid, userId: null, entity: "sales_order", entityId: d.id, action: "placed_online", changes: { channel: "qr", table: table.name } });
         if (v.payment === "online") await tx.insert(s.jobs).values({ kind: "qr_unpaid", class: "light", payload: { documentId: d.id }, businessId: bid, runAfter: new Date(Date.now() + UNPAID_MS), maxAttempts: 10, priority: 9, idempotencyKey: unpaidJobKey(bid, d.id) }).onConflictDoNothing();
         return { id: d.id, again: false };

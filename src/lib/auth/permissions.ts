@@ -113,7 +113,8 @@ export const PERMISSIONS: PermissionDef[] = [
     ["arrange", { label: "Choose and arrange what guests see: products, categories, page order, offers, sold out" }],
     ["design", { label: "Change the public menu's colours and design" }],
     ["tables", { label: "Tables and areas: add them, print their codes, make a new code" }],
-    ["settings", { label: "QR menu settings" }]]),
+    ["settings", { label: "QR menu settings" }],
+    ["guests", { label: "Guests: see the names and numbers of those who ordered from the menu, and delete them" }]]),
   // docs/31 §B4 — WhatsApp inbox. Prefix = the optional module key (switched on by Super admin only).
   ...def("whatsapp", [["inbox.view", { label: "See chats assigned to them or to nobody" }],
     ["inbox.view_all", { label: "See every WhatsApp chat in the business" }],

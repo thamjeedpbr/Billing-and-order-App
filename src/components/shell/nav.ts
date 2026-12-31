@@ -94,6 +94,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/qr-menu", label: "Arrange menu", perm: "qr_menu.view", icon: "layers" },
     { href: "/qr-menu/design", label: "Menu design", perm: "qr_menu.view", icon: "tag" },
     { href: "/qr-menu/tables", label: "Tables & codes", perm: "qr_menu.view", icon: "apps" },
+    { href: "/qr-menu/guests", label: "Guests", perm: "qr_menu.guests", icon: "users" },
     { href: "/qr-menu/settings", label: "QR menu settings", perm: "qr_menu.view", icon: "cog" },
   ]},
   { title: "Lanes", items: [

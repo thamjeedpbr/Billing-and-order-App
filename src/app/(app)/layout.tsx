@@ -1,3 +1,4 @@
+import { endPushHere } from "@/lib/push-here";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { HINT_COOKIE } from "@/lib/db/tenant";
@@ -51,6 +52,7 @@ async function signOut() {
     const s = await getSession().catch(() => null);
     redirect(await endImpersonation(s?.business?.id ?? null));
   }
+  await endPushHere();
   await clearImpersonation();
   await (await supabaseServer()).auth.signOut();
   redirect("/login");

@@ -7,3 +7,18 @@ self.addEventListener("fetch", (e) => {
   if (e.request.mode !== "navigate") return;
   e.respondWith(fetch(e.request).catch(() => new Response(OFFLINE, { headers: { "content-type": "text/html; charset=utf-8" } })));
 });
+// docs/41 §8 — a message about an order; a newer one about the same order takes its place. Tapping it opens the menu.
+self.addEventListener("push", (e) => {
+  let m = {};
+  try { m = e.data.json(); } catch { /* shown as below: a push must always show something */ }
+  e.waitUntil(self.registration.showNotification(m.title || "Your order", { body: m.body || "Your order has changed.", tag: m.tag || "order", renotify: true, data: m.url || null }));
+});
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil((async () => {
+    const url = e.notification.data, open = await self.clients.matchAll({ type: "window" });
+    const here = open.find((c) => url && new URL(c.url).pathname === url) || open[0];
+    if (here) return here.focus();
+    if (url) return self.clients.openWindow(url);
+  })());
+});

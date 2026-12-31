@@ -4,6 +4,7 @@ import { showMoney } from "@/components/store/show-money";
 import { PAY_LABEL, ORDER_LIMITS, readyIn, type GuestOrder, type QrPayment } from "@/lib/qr-menu/order";
 import type { OrderAsk } from "@/lib/services/qr-menu-public";
 import type { Cart } from "./useCart";
+import type { PushState } from "./usePush";
 
 /** ₹180, not ₹180.00: whole prices are shorter, and two cards share a phone's width. */
 export const price = (sym: string, v: string | number) => showMoney(sym, String(v)).replace(/\.0+$/, "");
@@ -83,10 +84,21 @@ export function stateWords(o: GuestOrder, soon: string | null): { title: string;
       : { title: o.ended?.by === "refused" ? "Not accepted" : "Cancelled by the shop", text: o.ended?.reason ? `Reason: ${o.ended.reason}` : "Please ask the staff." };
   }
 }
+/** Offered after ordering, never before (docs/41 §6). */
+function Notify({ state, onAsk, onStop }: { state: PushState; onAsk: () => void; onStop: () => void }) {
+  if (state === "hidden") return null;
+  if (state === "on") return <><p className="qm-paid">You get a message on this phone when your order changes.</p><button type="button" className="qm-link" onClick={onStop}>Stop messages</button></>;
+  return (
+    <section className="qm-notify"><h3>Get a message when your order changes</h3>
+      {state === "ios" ? <><p>On iPhone this works after you add the menu to your Home Screen, and for orders you place from there.</p><ol className="qm-steps"><li>Tap <b>Share</b> in your browser&apos;s bar.</li><li>Tap <b>Add to Home Screen</b>.</li></ol></>
+        : <><p>{state === "failed" ? "That didn't work. Check your internet and try again." : "You can close this page: we tell you when it is accepted and ready."}</p><button type="button" className="qm-big is-plain" disabled={state === "busy"} onClick={onAsk}>{state === "busy" ? "Please wait…" : "Notify me"}</button></>}
+    </section>
+  );
+}
 const STEPS = ["waiting", "accepted", "ready"] as const;
 
-export function OrderPanel({ vars, order, others, now, stale, busy, error, onStep, onOpen, onBack }: {
-  vars: CSSProperties; order: GuestOrder; others: GuestOrder[]; /** the server's time now */ now: number; stale: boolean; busy: boolean; error: string | null; onStep: (b: { do: string } & Record<string, unknown>) => void; onOpen: (id: string) => void; onBack: () => void;
+export function OrderPanel({ vars, order, others, now, stale, busy, error, push, onStep, onOpen, onBack }: {
+  vars: CSSProperties; order: GuestOrder; others: GuestOrder[]; /** the server's time now */ now: number; stale: boolean; busy: boolean; error: string | null; push: { state: PushState; ask: () => void; stop: () => void }; onStep: (b: { do: string } & Record<string, unknown>) => void; onOpen: (id: string) => void; onBack: () => void;
 }) {
   const [sure, setSure] = useState(false);
   const words = stateWords(order, readyIn(order.readyAt, now)), step = order.stage === "done" ? 3 : STEPS.indexOf(order.stage as "waiting"), due = order.online?.state === "due";
@@ -94,10 +106,11 @@ export function OrderPanel({ vars, order, others, now, stale, busy, error, onSte
     <Panel vars={vars} title={order.number ? `Order ${order.number}` : "Your order"} table={order.table} onBack={onBack} foot={due
       ? <>{error && <p className="qm-error" role="alert">{error}</p>}<button type="button" className="qm-big" disabled={busy} onClick={() => onStep({ do: "pay" })}>{busy ? "Please wait…" : `Pay ${price(order.sym, order.total)}`}</button></>
       : <button type="button" className="qm-big" onClick={onBack}>Order more</button>}>
-      <div className={`qm-state is-${order.stage}`} role="status"><h3>{words.title}</h3><p>{words.text}</p>
+      <div className={`qm-state is-${order.stage}`} role="status"><h3>{words.title}</h3><p>{order.stage === "waiting" && push.state === "on" ? "You can close this page." : words.text}</p>
         {order.stage !== "cancelled" && <div className="qm-progress" aria-hidden="true">{STEPS.map((x, i) => <i key={x} className={i <= step ? "is-on" : undefined} />)}</div>}
         {order.token && order.stage !== "cancelled" && <p>Token <b>{order.token}</b></p>}
       </div>
+      {(order.stage === "waiting" || order.stage === "accepted") && <Notify state={push.state} onAsk={push.ask} onStop={push.stop} />}
       {stale && <p className="qm-error" role="alert">No internet. This may be out of date.</p>}
       <ul className="qm-lines">{order.items.map((l, i) => <li key={i}><div className="qm-line"><span className="qm-linename"><b>{l.qty} × {l.name}</b>{l.note && <span>{l.note}</span>}</span><span>{price(order.sym, l.total)}</span></div></li>)}</ul>
       <p className="qm-total"><span>Total</span><b>{price(order.sym, order.total)}</b></p>

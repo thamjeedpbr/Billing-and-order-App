@@ -137,7 +137,11 @@ export async function syncPush(token: string, changes: Change[], links?: LinkRow
   const [peer] = await sql<{ x: string; s: string }[]>`select x, s from sync_peers where node = ${peerKey(device.businessId, device.nodeCode!)}`;
   const r = await apply(sql, device.nodeCode!, changes, device.businessId, { seen: peer });
   // the company's other PCs pull this at once (this PC hears it too; its pull then simply finds nothing new)
-  if (r.applied) await notifySync(device.businessId);
+  if (r.applied) {
+    await notifySync(device.businessId);
+    // an order accepted on the PC: its guest hears it now (docs/41 §8)
+    void import("./push").then((m) => m.tellOrders(device.businessId)).catch((e) => console.error("push", e instanceof Error ? e.message : e));
+  }
   return { applied: r.applied, waiting: r.waiting, conflicts: r.conflicts, ...(links ? { links: true } : {}) };
 }
 

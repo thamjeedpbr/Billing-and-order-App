@@ -10,6 +10,8 @@ import { CartPanel, OrderPanel, stateWords, type PlaceError, type Who } from "./
 import { loadCheckout, openCheckout } from "./checkout";
 import { randomId, readPhone as read, useCart, writePhone as write } from "./useCart";
 import { useOrders, wakeSound } from "./useOrders";
+import { usePush } from "./usePush";
+import { isInstalled, isIos } from "@/lib/browser-push";
 
 /** Chrome's own install question, kept until our button is pressed (caught early by the page's small script). */
 type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
@@ -43,6 +45,8 @@ export function GuestPage({ menu, table, token, businessId, install, order: ask 
   const quiet = k("install"), place = k("table"), me = k("me");
   const cart = useCart(menu, k("cart"));
   const { orders, live, stale, now, put } = useOrders(k("orders"), token);
+  const myId = useCallback(() => deviceId(`qm:device:${businessId}`), [businessId]);
+  const push = usePush(ask?.push ?? null, token, k("push"), myId);
   const pay = picked && ask?.payments.includes(picked) ? picked : ask?.payments[0] ?? null;
 
   useEffect(() => {
@@ -67,11 +71,10 @@ export function GuestPage({ menu, table, token, businessId, install, order: ask 
   useEffect(() => {
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/m/sw.js", { scope: "/m/" }).catch(() => undefined);
     if (!install) return;
-    const app = matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
-    if (app) return;
+    if (isInstalled()) return;
     const offer = (kind: "ask" | "ios") => { setHow(kind); const closed = read<number>(quiet); if (!closed || Date.now() - closed > INSTALL_QUIET_MS) setSheet(true); };
     // iPhone and iPad have no install question: the sheet shows the two steps instead
-    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const ios = isIos();
     const ready = () => { if (window.__qmInstall) offer("ask"); };
     const done = () => { window.__qmInstall = null; setHow(null); setSheet(false); };
     const t = setTimeout(() => (ios ? offer("ios") : ready()), 1200);
@@ -93,11 +96,11 @@ export function GuestPage({ menu, table, token, businessId, install, order: ask 
   const placeOrder = async () => {
     if (!at || !pay || busy) return;
     wakeSound(); setBusy(true); setError(null);
-    const r = await post(`/m/${at.token}/order`, { lines: cart.lines.map((l) => ({ id: l.id, qty: l.qty, note: l.note, price: l.choice.price })), ...who, payment: pay, key: cart.key(), device: deviceId(k("device")) });
+    const r = await post(`/m/${at.token}/order`, { lines: cart.lines.map((l) => ({ id: l.id, qty: l.qty, note: l.note, price: l.choice.price })), ...who, payment: pay, key: cart.key(), device: myId() });
     setBusy(false);
     if (!r.ok) { setError(r); if (r.reload) router.refresh(); return; }
     keepWho(me, who);
-    cart.clear(); put(r.order, true); show({ order: r.order.id });
+    cart.clear(); put(r.order, true); push.renew(); show({ order: r.order.id });
     await after(r);
   };
   /** One step on an order: cancel it, pay it, pay the staff instead, or look whether the money came in. */
@@ -142,7 +145,7 @@ export function GuestPage({ menu, table, token, businessId, install, order: ask 
         {how && <button type="button" onClick={() => setSheet(true)}>Install this menu</button>}
       </GuestMenu>
       {view === "cart" && ask && at && <CartPanel vars={vars} table={at.name} cart={cart} ask={ask} sym={menu.sym} who={who} setWho={(w) => { setWho(w); setError(null); }} pay={pay} setPay={setPay} busy={busy} error={error} onPlace={placeOrder} onBack={back} />}
-      {open && <OrderPanel key={open.id} vars={vars} order={open} others={orders.filter((o) => o.id !== open.id)} now={now} stale={stale} busy={busy} error={error?.message ?? null} onStep={(b) => step(open.id, b)} onOpen={(id) => show({ order: id })} onBack={back} />}
+      {open && <OrderPanel key={open.id} vars={vars} order={open} others={orders.filter((o) => o.id !== open.id)} now={now} stale={stale} busy={busy} error={error?.message ?? null} push={push} onStep={(b) => step(open.id, b)} onOpen={(id) => show({ order: id })} onBack={back} />}
       {sheet && how && view === "menu" && (
         <Sheet vars={vars} label="Install this menu" onClose={close}>
           <h2>Keep this menu on your phone</h2>

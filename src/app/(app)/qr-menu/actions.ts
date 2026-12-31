@@ -10,6 +10,7 @@ import {
   searchForMenu, setItemImageTx, setMenuIconTx, setOnMenuTx,
 } from "@/lib/services/qr-menu";
 import { qrOrderSchema } from "@/lib/qr-menu/order";
+import { deleteGuestTx } from "@/lib/services/push";
 import type { Tx } from "@/lib/services/stock";
 
 /** docs/41 — the QR menu screens' actions: Zod → permission (module `qr_menu`) → services/qr-menu.ts. Set up on the website only. */
@@ -103,3 +104,7 @@ export const saveMenuSettingsAction = action({
   run: async (input, session) => { await write((tx) => saveMenuSettingsTx(tx, session, input)); return {}; },
 });
 export const setMenuIconAction = action({ schema: z.object({ file }), permission: "qr_menu.settings", run: (input, session) => write((tx) => setMenuIconTx(tx, session, input.file)) });
+
+// ── Guests ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export const deleteGuestAction = action({ schema: z.object({ id }), permission: "qr_menu.guests", run: async (input, session) => { await write((tx) => deleteGuestTx(tx, session, input.id)); return {}; } });
