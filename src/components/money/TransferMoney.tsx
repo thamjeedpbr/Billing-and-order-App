@@ -19,7 +19,7 @@ const SHOWN = new Set(["fromAccountId", "toAccountId", "personId", "personName",
 const EMPTY = { from: "", to: "", amount: "", change: "less" as "less" | "more", person: "", personName: "", ref: "", note: "" };
 
 /** Transfer money (docs/mockups/daily-money-report.html, "Transfer"): the reason first, then only the accounts it may use. */
-export function TransferMoney({ branches, mine, branchId, everyBranch, allowed, people, rows, sym, accounts }: TransferPage) {
+export function TransferMoney({ branches, mine, branchId, everyBranch, allowed, people, rows, sym, accounts, closed }: TransferPage) {
   const router = useRouter();
   const own = ownsAccounts(accounts, branchId);
   const others = branches.filter((b) => b.id !== branchId);
@@ -86,7 +86,7 @@ export function TransferMoney({ branches, mine, branchId, everyBranch, allowed, 
         router.push(`/money/transfer?branch=${e.target.value}`);
       }}>{mine.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></div>)}
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-      {reasons.length === 0 ? <div className="rounded-[10px] border border-line bg-white p-4 text-ink-soft">You can confirm money sent to this branch. Ask the owner if you also need to send money.</div> : (
+      {closed ? <div className="rounded-[10px] border border-line bg-white p-4"><p className="font-semibold">{branches.find((b) => b.id === branchId)?.name} is already closed for today</p><p className="mt-0.5 text-ink-soft">New transfers go into the next day.</p></div> : reasons.length === 0 ? <div className="rounded-[10px] border border-line bg-white p-4 text-ink-soft">You can confirm money sent to this branch. Ask the owner if you also need to send money.</div> : (
       <form onSubmit={submit} data-hotkey-form className="rounded-[10px] border border-line bg-white">
         <fieldset className="p-4">
           <legend className="float-left mb-2 w-full text-[15px] font-semibold">Reason</legend>
@@ -131,7 +131,7 @@ export function TransferMoney({ branches, mine, branchId, everyBranch, allowed, 
   </>);
 }
 
-function TodayList({ rows, sym }: { rows: TransferRow[]; sym: string }) {
+export function TodayList({ rows, sym, title = "Today", empty = "No transfers today", action }: { rows: TransferRow[]; sym: string; title?: string; empty?: string; action?: React.ReactNode }) {
   const tz = useTimeZone(), router = useRouter();
   const [ask, setAsk] = useState<{ kind: "confirm" | "back"; row: TransferRow } | null>(null);
   const [why, setWhy] = useState(""), [error, setError] = useState<string | null>(null);
@@ -150,8 +150,8 @@ function TodayList({ rows, sym }: { rows: TransferRow[]; sym: string }) {
   };
   return (
     <section className={`rounded-[10px] border border-line bg-white ${rows.some((r) => r.canConfirm) ? "max-lg:order-first" : ""}`}>
-      <h2 className="border-b border-line-soft px-4 py-2.5 text-[15px] font-semibold">Today</h2>
-      {rows.length === 0 ? <p className="px-4 py-6 text-center text-ink-soft">No transfers today</p> : rows.map((r) => (
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-soft px-4 py-2.5"><h2 className="text-[15px] font-semibold">{title}</h2>{action}</div>
+      {rows.length === 0 ? <p className="px-4 py-6 text-center text-ink-soft">{empty}</p> : rows.map((r) => (
         <div key={r.id} className="border-b border-line-soft px-4 py-2.5 last:border-b-0">
           <div className="flex items-start justify-between gap-3">
             <span className={`min-w-0 break-words font-medium ${r.state === "cancelled" ? "text-ink-soft line-through" : ""}`}>{r.line}</span>

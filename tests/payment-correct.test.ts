@@ -94,6 +94,23 @@ run("Fix payment", () => {
     });
   });
 
+  it("a day verified in the Daily money report: adjusted today, until it is opened again", async () => {
+    await inRollback(async (tx) => {
+      const f = await fixture(tx), at = new Date(Date.now() - 2 * 86_400_000).toISOString(); const b = await f.bill("sale", 100, 100, { at });
+      const tz = f.mk().business!.timeZone, who = f.mk().user.id;
+      const status = (st: string) => tx.execute(sql`insert into money_days (business_id, location_id, day, status, opened_at, opened_by) values (${f.bid}, ${f.L}, (${at}::timestamptz at time zone ${tz})::date, ${st}, now(), ${who})
+        on conflict (business_id, location_id, day) do update set status = excluded.status`);
+      const adjusts = async () => (await fixablePayments(tx, f.mk(), b.id, "sale")).get(b.pid)!.adjusts;
+      await status("closed"); expect(await adjusts()).toBe(false);
+      await status("verified"); expect(await adjusts()).toBe(true);
+      const r = await correctPaymentTx(tx, f.mk(), f.fix(b, {}), "sale");
+      expect(r).toMatchObject({ adjusted: true, due: "0.00" }); expect(r.id).not.toBe(b.pid);
+      expect([await f.held(f.drawer), await f.held(f.bank)]).toEqual([0, 100]);
+      const [was] = await tx.execute<{ a: number; n: string }>(sql`select account_id::int as a, amount::float::text as n from payments where id = ${b.pid}`);
+      expect(was).toEqual({ a: f.drawer, n: "100" });
+    });
+  });
+
   it("limits: the role's days, permission, the amount, a walk-in, shared money", async () => {
     await inRollback(async (tx) => {
       const f = await fixture(tx); const b = await f.bill("sale", 100, 60);

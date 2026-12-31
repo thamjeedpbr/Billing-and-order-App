@@ -158,6 +158,25 @@ Accounts › Transfer money, Actions › Transfer money and the tile on Make pay
 - **Shop PCs:** two PCs offline at once could confirm and take back the same transfer; the second change is applied over the first, so check the In Transit ledger if that happens.
 - **Tests:** `tests/transfers.test.ts`.
 
+## 3f. Daily money report: start, close and verify the day (built 2026-12-31)
+Reports › Daily money report, also in the Accounts menu and Actions › Start or close the day (`/reports/daily-money?branch=&date=&step=start|close|verify`, `?branch=all`; mock-up `docs/mockups/daily-money-report.html`). One branch on one day of the business's clock: its own accounts (opening, received, paid out, profit shared, moved, adjusted, closing; tap one for its entries), what it put into or took from the master accounts, the day's transfers and the daily check. "All branches" adds up every branch and shows how much of each master account came from which one. Print and CSV.
+
+| Step | Who | What happens |
+|---|---|---|
+| Start | `account.day_count` | Counts the cash. It is compared with the last closing plus the cash entered since. The very first count has nothing to compare with, so it posts nothing |
+| Close | `account.day_count` | Refused while a cash register of the branch is open. Counts the cash ("Count by notes" adds it up) and checks the day's receipts of every other method against the UPI app, card machine or bank. A difference needs a reason |
+| Verify | `account.day_verify` | Marks it verified, or sends it back: the closing difference is taken off and staff count again (not once a later day has started) |
+| Open again | `account.day_verify` | Unlocks a verified day for corrections. The count stays |
+
+- **Stored** in `money_days`, one row per branch and day (migration 0122): the counts as they were (`checks`), the notes, and the entry each difference made. Code: `services/money-days.ts`, `services/day-lock.ts`, `lib/payments/money-day.ts`.
+- **Cash differences** are posted against `sys:cash_short_excess` on the branch's cash account. A difference in UPI or card is only written down, nothing is posted.
+- **The cash expected** is this branch's own cash from count to count, by the time it was entered, so branches sharing the master cash account do not see each other's money.
+- **Lock:** nothing can be dated into a verified day of a branch, and its payments can't be changed or removed (`assertOpenPeriod` with the branch). A customer paying today is always served: money taken after closing is recorded and shown as "added after closing". Transfers wait for the next day once a branch has closed.
+- **One at a time:** a day left open is closed before the next one starts. A branch that never starts a day sees the same report without the check, and nothing is locked.
+- **Permissions:** `account.day_view`, `account.day_count` (also Cashier), `account.day_verify`. Roles that could close a register or transfer money got them when they were added. Someone who can only count sees the steps, not the accounts.
+- **Shop PCs:** a day started on two PCs while both were offline becomes one, with the counts of the one changed last, and is listed on Conflicts. Cash differences posted by both stay in the books, so start and close a branch's day on one PC.
+- **Tests:** `tests/money-days.test.ts`, `tests/sync-money-days.test.ts`.
+
 ## 4. Cash register
 Open (opening cash) → all POS payments by `is_cash` methods tagged to the register → close: expected per method vs counted (denominations), variance, note; expenses paid from drawer subtract; **register report** per user/date (totals by method, refunds, expenses, opening/closing) — reference `register-report`, `cash_register_transactions` (we derive from `payments.cash_register_id` instead of a separate table).
 
@@ -206,7 +225,7 @@ Payment methods (add/edit/order/activate), account types, accounts, default acco
 ## Fix payment (built 2026-12-31)
 **Fix** next to a payment on a sale, a delivered repair job and a purchase (`services/payment-correct.ts`): method, account, amount, reference, with a reason (audit log `payment` / `corrected`, before and after).
 - **Rights:** `payment.update` (sales, repairs); `purchase.edit_payment` + `payment.pay_supplier` (purchases). Within the person's edit limit, counted from when the payment was entered; Admin any time.
-- **Register open, month not locked:** the payment itself changes, so its old account drops, the new one rises, and the register expects the right cash.
-- **Register closed or month locked:** that day stays as it was. Today: the wrong payment is taken out of its account and the right one goes in. Neither entry is on a register, as no cash moved today. The wrong payment and its reversal are parked on a revision record, off the bill. If the close already posted a cash shortage or excess because of the mistake, that entry stays and is corrected by hand.
+- **Register open, day not verified, month not locked:** the payment itself changes, so its old account drops, the new one rises, and the register expects the right cash.
+- **Register closed, day verified (§3f) or month locked:** that day stays as it was. Today: the wrong payment is taken out of its account and the right one goes in. Neither entry is on a register, as no cash moved today. The wrong payment and its reversal are parked on a revision record, off the bill. If the close already posted a cash shortage or excess because of the mistake, that entry stays and is corrected by hand.
 - **Amount:** never above what the bill needs. Lower leaves the rest due: `sale.credit_sale`, the credit limit, and never on a walk-in bill. Not when the bill has a return, or part of the money is used elsewhere (then method and account only).
 - **Not here:** refunds, Money window vouchers (cancel the voucher), online payments, investors' money, an advance with a ZATCA advance invoice. An advance on an open repair job is corrected from the customer's Wallet.

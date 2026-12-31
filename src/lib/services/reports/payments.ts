@@ -356,6 +356,7 @@ export const PAYMENT_REPORTS: ReportDef[] = [
       { key: "method", label: "Method", options: await optionRows(s, "payment_methods"), any: "All methods" },
       await accountParam(s),
     ], run: paymentsList },
+  { slug: "daily-money", href: "/reports/daily-money", title: "Daily money report", group: "payments", description: "Each branch's accounts on a day: opening, received, paid out, moved and closing, with the start, close and verify steps.", perm: "account.day_view|account.day_count|account.day_verify" },
   { slug: "day-book", title: "Day book", group: "payments", description: "Every receipt and payment in time order with the net flow — the day's cash movement at a glance.", perm: "report.day_book", defaultRange: "today", run: dayBook },
   { slug: "account-book", title: "Cash & bank book", group: "payments", description: "Per account: opening, money in, money out and closing; pick an account for its statement with a running balance.", perm: "report.cash_book", defaultRange: "month", noLocation: true,
     links: [{ label: "Payment accounts", href: "/payments/accounts", perm: "account.view" }],

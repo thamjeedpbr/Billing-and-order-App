@@ -101,7 +101,7 @@ export async function settleContactTx(tx: Tx, session: Session, input: SettleInp
   }
   // invoices first (or named bills): what is left clears the opening balance before anything becomes an advance
   if (!input.advanceOnly) takeOpening();
-  await assertOpenPeriod(tx, bid, atLocalDate(input.paidAt, session.business!.timeZone));
+  await assertOpenPeriod(tx, bid, atLocalDate(input.paidAt, session.business!.timeZone), { id: branch });
   await assertAccountsMine(tx, session, [input.accountId]);
   // cash taken at the counter lands in the cashier's open register, so its close expects it (not a phantom "excess")
   const reg = await openRegisterFor(tx, session.user.id);
@@ -176,7 +176,7 @@ export async function refundContactTx(tx: Tx, session: Session, input: RefundInp
   const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: input.amount, referenceNo: null, tendered: null }], { locationId: branch });
   if (m?.kind === "credit") throw new AppError("'Credit' is not money — pick how the money was given", "paymentMethodId");
   const reg = await openRegisterFor(tx, session.user.id);
-  await assertOpenPeriod(tx, bid, atLocalDate(input.paidAt, session.business!.timeZone));
+  await assertOpenPeriod(tx, bid, atLocalDate(input.paidAt, session.business!.timeZone), { id: branch });
   await assertAccountsMine(tx, session, [input.accountId]);
   const [p] = await tx.insert(s.payments).values({
     businessId: bid, locationId: branch, contactId: c.id, direction: BACK(input.side), isRefund: true,

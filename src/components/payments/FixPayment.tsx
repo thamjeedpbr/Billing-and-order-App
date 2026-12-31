@@ -54,7 +54,7 @@ function FixPaymentModal({ fix, type, methods, accounts, sym, onClose }: { fix: 
           <Field label="Reference no."><Input value={referenceNo} maxLength={100} onChange={(e) => setReferenceNo(e.target.value)} /></Field>
         </div>
         <Field label="Why is it changed?" required><Input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder="e.g. It was UPI, not cash" /></Field>
-        {fix.adjusts && <Alert tone="info">That day&apos;s cash register or month is already closed, so it stays as it was. The accounts are corrected with entries dated today.</Alert>}
+        {fix.adjusts && <Alert tone="info">That day is already closed, so it stays as it was. The accounts are corrected with entries dated today.</Alert>}
         {err && <Alert>{err}</Alert>}
         <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>Back</Button><Button disabled={pending || !changed || reason.trim().length < 3 || !(Number(amount) > 0)} onClick={save}>{pending ? "Saving…" : "Save"}</Button></div>
       </div>

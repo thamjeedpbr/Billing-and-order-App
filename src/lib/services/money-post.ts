@@ -209,7 +209,7 @@ export async function postMoneyVoucherTx(tx: Tx, session: Session, input: Vouche
   }
   if (!can(session, "location.access_all") && !session.locationIds.includes(input.locationId)) throw new AppError("No access to this location", "locationId");
   const at = docDateOf(input.date, new Date(), session.business!.timeZone);
-  await assertOpenPeriod(tx, bid, at);
+  await assertOpenPeriod(tx, bid, at, { id: input.locationId });
   const total = input.rows.reduce((a, r) => a.plus(r.amount), new Decimal(0)).toDecimalPlaces(2);
   const docNo = await nextUniqueNumber(tx as never, { businessId: bid, docType: input.direction === "in" ? "receipt_voucher" : "payment_voucher", at, timeZone: session.business!.timeZone, fyStartMonth: session.business!.fyStartMonth ?? 4 },
     async (n) => (await tx.select({ id: s.moneyVouchers.id }).from(s.moneyVouchers).where(and(eq(s.moneyVouchers.businessId, bid), eq(s.moneyVouchers.docNo, n))).limit(1)).length > 0);
@@ -240,7 +240,8 @@ export async function cancelMoneyVoucherTx(tx: Tx, session: Session, id: number,
   if (v.cancelledAt) throw new AppError("This voucher is already cancelled");
   // money another branch confirmed also leaves that branch's account
   if (v.reason === "branch" && v.confirmedAt && !inMyLocations(session, v.toLocationId)) throw new AppError("The other branch already has this money. Ask someone who works in both branches to cancel it.");
-  await assertOpenPeriod(tx, bid, v.voucherDate);
+  await assertOpenPeriod(tx, bid, v.voucherDate, { id: v.locationId, existing: true });
+  if (v.confirmedAt) await assertOpenPeriod(tx, bid, v.confirmedAt, { id: v.toLocationId, existing: true });
   const pays = await tx.select({ id: s.payments.id }).from(s.payments).where(and(eq(s.payments.voucherId, id), isNull(s.payments.deletedAt)));
   const pids = pays.map((p) => p.id);
   if (pids.length) {

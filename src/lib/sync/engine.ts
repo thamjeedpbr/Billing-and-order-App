@@ -463,7 +463,7 @@ const READY_MADE = new Set(["repair_brands", "repair_models", "repair_charge_typ
 const untouched = (r: Row) => r.updated_at == null;
 
 /** What a row is called, for the Conflicts list. */
-const label = (r: Row) => String(r.name ?? r.subject ?? r.short_name ?? r.code ?? r.sku ?? r.username ?? r.uid ?? "");
+const label = (r: Row) => String(r.name ?? r.day ?? r.subject ?? r.short_name ?? r.code ?? r.sku ?? r.username ?? r.uid ?? "");
 
 /**
  * The row here that a received row clashed with on unique index `index` (lib/sync/clash.ts `merge`): rows inside the

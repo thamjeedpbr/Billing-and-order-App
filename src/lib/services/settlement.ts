@@ -23,6 +23,7 @@ import { leaveBalances } from "./attendance";
 import { today } from "./hrm";
 import type { Tx } from "./stock";
 import { atLocalDate } from "@/lib/dates";
+import { assertDayOpen } from "./day-lock";
 import { assertOpenPeriod } from "./period-lock";
 
 /**
@@ -281,6 +282,7 @@ export async function paySettlementTx(tx: Tx, session: Session, input: { id: num
   // the business's own day, and never into a locked period (review H5)
   const at = atLocalDate(input.paidOn, session.business!.timeZone);
   await assertOpenPeriod(tx, bid, at);
+  for (const b of new Set(rows.map((d) => d.locationId))) await assertDayOpen(tx, bid, { id: b }, at);
   let total = new Decimal(0);
   for (const d of rows) {
     const due = D(d.due).toDecimalPlaces(2);

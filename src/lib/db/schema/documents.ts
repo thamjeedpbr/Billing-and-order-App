@@ -1,5 +1,6 @@
 import { pgTable, text, boolean, integer, numeric, jsonb, date, timestamp, uniqueIndex, index, primaryKey, check, smallint, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import type { DayCheck } from "@/lib/payments/money-day";
 import { id, fk, timestamps, money, qty, pct } from "./_shared";
 import { businesses, locations } from "./tenant";
 import { contacts } from "./contacts";
@@ -359,6 +360,30 @@ export const cashRegisters = pgTable("cash_registers", {
   closingNote: text("closing_note"),
   summary: jsonb("summary").$type<Record<string, unknown>>(),        // frozen totals by method at close
 }, (t) => [index("cash_registers_user_idx").on(t.userId, t.status), index("cash_registers_loc_idx").on(t.locationId, t.openedAt)]);
+
+// ---------- Daily money report (modules/payments.md §3f): one row per branch and day, from the count that starts it ----------
+export const moneyDays = pgTable("money_days", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  locationId: fk("location_id").notNull().references(() => locations.id),
+  day: date("day").notNull(),                                        // on the business clock
+  status: text("status").notNull().default("open"),                  // open | closed | verified
+  openedAt: timestamp("opened_at", { withTimezone: true }).notNull(),
+  openedBy: fk("opened_by").notNull().references(() => users.id),
+  openingExpected: numeric("opening_expected", money),               // null = the first count of the branch
+  openingCounted: numeric("opening_counted", money),                 // null = the branch takes no cash
+  openingNote: text("opening_note"),
+  openingPaymentId: fk("opening_payment_id").references(() => payments.id),  // the difference found at the start
+  closedAt: timestamp("closed_at", { withTimezone: true }),
+  closedBy: fk("closed_by").references(() => users.id),
+  checks: jsonb("checks").$type<DayCheck[]>().notNull().default([]),  // each method as it was at the close: names, no ids
+  denominations: jsonb("denominations").$type<Record<string, number>>(),
+  note: text("note"),
+  closingPaymentId: fk("closing_payment_id").references(() => payments.id),  // the difference found at the close
+  verifiedAt: timestamp("verified_at", { withTimezone: true }),
+  verifiedBy: fk("verified_by").references(() => users.id),
+  ...timestamps,
+}, (t) => [uniqueIndex("money_days_uq").on(t.businessId, t.locationId, t.day), index("money_days_status_idx").on(t.businessId, t.status, t.day)]);
 
 // ---------- Money window: one receipt (RV) / payment (PV) voucher = many rows, each a normal payment (+ expense) ----------
 export const moneyVouchers = pgTable("money_vouchers", {

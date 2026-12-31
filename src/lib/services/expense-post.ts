@@ -86,7 +86,7 @@ export async function createExpenseTx(tx: Tx, session: Session, input: ExpenseIn
   // cash taken out of the drawer belongs to the cashier's open register (day-close variance)
   const reg = input.payNow ? await openRegisterFor(tx, session.user.id) : null;
   const at = docDateOf(input.docDate, new Date(), session.business!.timeZone);
-  await assertOpenPeriod(tx, bid, at); // nothing new in a closed period (Lock books)
+  await assertOpenPeriod(tx, bid, at, input.payNow ? { id: input.locationId } : undefined); // nothing new in a closed period (Lock books)
   const docNo = await nextNumber(tx as never, { businessId: bid, locationId: input.locationId, docType: "expense", fyStartMonth: session.business!.fyStartMonth ?? 4 });
   const [d] = await tx.insert(s.documents).values({ publicId: ulid(), businessId: bid, type: "expense", status: "final", docNo, locationId: input.locationId, contactId: input.contactId, expenseCategoryId: input.expenseCategoryId, assetLedgerId: input.assetLedgerId ?? null, expenseForUserId: input.expenseForUserId, docDate: at, referenceNo: input.referenceNo, notes: input.notes,
     subtotal: total.toString(), taxAmount: new Decimal(input.taxAmount).toDecimalPlaces(2).toString(), taxBreakup: expenseTaxBreakup(session.business, input.amount, input.taxAmount), grandTotal: total.toString(), createdBy: session.user.id, finalisedAt: at, meta: input.meta ?? {} }).returning({ id: s.documents.id });

@@ -16,6 +16,7 @@ import { fromAccounts, isAccountOf, ownsAccounts, REASONS, REASON_PERM, toAccoun
 import { localDate } from "@/lib/reports/range";
 import { ensureDefaultLedgers } from "./accounts-reports";
 import { branchSetups } from "./branch-accounts";
+import { assertDayTakesTransfers, dayStatus } from "./day-lock";
 import { cancelMoneyVoucherTx } from "./money-post";
 import { nextUniqueNumber } from "./numbering";
 import { assertOpenPeriod } from "./period-lock";
@@ -163,6 +164,7 @@ export async function transferTx(tx: Tx, session: Session, input: TransferInput)
 
   const at = new Date();
   await assertOpenPeriod(tx, bid, at);
+  await assertDayTakesTransfers(tx, bid, b, at);
   const person = input.reason === "share" ? await personLedger(tx, bid, input) : null;
   const direction = up ? "in" : "out";
   const docNo = await nextUniqueNumber(tx as never, { businessId: bid, docType: up ? "receipt_voucher" : "payment_voucher", at, timeZone: TZ(session), fyStartMonth: session.business!.fyStartMonth ?? 4 },
@@ -198,6 +200,7 @@ export async function confirmTransferTx(tx: Tx, session: Session, id: number) {
   if (!inMyLocations(session, v.toLocationId)) throw new AppError("The branch the money was sent to confirms it");
   const at = new Date();
   await assertOpenPeriod(tx, bid, at);
+  await assertDayTakesTransfers(tx, bid, Number(v.toLocationId), at);
   const [out] = await tx.select({ transferId: s.payments.transferId, referenceNo: s.payments.referenceNo, from: s.paymentAccounts.name }).from(s.payments)
     .leftJoin(s.paymentAccounts, eq(s.paymentAccounts.id, s.payments.accountId))
     .where(and(eq(s.payments.voucherId, v.id), eq(s.payments.direction, "out"), isNull(s.payments.deletedAt)));
@@ -222,10 +225,10 @@ export async function takeBackTransferTx(tx: Tx, session: Session, id: number, r
 export type TransferRow = { id: number; docNo: string; at: string; by: string; reason: Reason; line: string; note: string | null; ref: string | null; amount: string; /** + came in, - went out, "" stayed in the branch */ sign: "+" | "-" | "";
   state: "done" | "waiting" | "cancelled"; branch: string | null; canConfirm: boolean; canTakeBack: boolean };
 
-/** Today's transfers of a branch, and every one still on the way to or from it. */
-async function transfersOf(session: Session, b: number): Promise<TransferRow[]> {
-  const db = await getDb(); const bid = session.business!.id, tz = TZ(session), today = localDate(tz);
-  const day = (c: string) => sql`(${sql.raw(c)} at time zone ${tz})::date = ${today}::date`;
+/** A branch's transfers on a day; today also every one still on the way to or from it. */
+export async function branchTransfers(session: Session, b: number, date?: string): Promise<TransferRow[]> {
+  const db = await getDb(); const bid = session.business!.id, tz = TZ(session), today = localDate(tz), on = date ?? today;
+  const day = (c: string) => sql`(${sql.raw(c)} at time zone ${tz})::date = ${on}::date`;
   const rows = await db.execute<{ id: number; doc_no: string; at: string; by: string; reason: Reason; direction: "in" | "out"; note: string | null; total: string; location_id: number; to_location_id: number | null; from_branch: string | null; to_branch: string | null;
     confirmed_at: string | null; cancelled_at: string | null; ref: string | null; out_name: string | null; to_name: string | null; to_at: number | null; who: string | null }>(sql`
     select v.id, v.doc_no, v.voucher_date as at, trim(u.first_name || ' ' || coalesce(u.last_name, '')) as by, v.reason, v.direction, v.note, v.total, v.location_id, v.to_location_id, fl.name as from_branch, tl.name as to_branch,
@@ -235,7 +238,7 @@ async function transfersOf(session: Session, b: number): Promise<TransferRow[]> 
       left join payment_accounts a on a.id = p.account_id left join payment_accounts ta on ta.id = v.to_account_id
       left join locations fl on fl.id = v.location_id left join locations tl on tl.id = v.to_location_id
      where v.business_id = ${bid} and v.reason is not null and (v.location_id = ${b} or v.to_location_id = ${b})
-       and (${day("v.voucher_date")} or ${day("v.confirmed_at")} or (v.reason = 'branch' and v.confirmed_at is null and v.cancelled_at is null))
+       and (${day("v.voucher_date")} or ${day("v.confirmed_at")} or (${on === today} and v.reason = 'branch' and v.confirmed_at is null and v.cancelled_at is null))
      order by (v.reason = 'branch' and v.confirmed_at is null and v.cancelled_at is null) desc, v.id desc limit 200`);
   // someone who only confirms sees what was sent to them, not adjustments or profit shares
   return rows.filter((r) => can(session, REASON_PERM[r.reason]) || Number(r.to_location_id) === b).map((r) => {
@@ -269,14 +272,15 @@ export async function transferPage(session: Session, wanted: number | null) {
   if (!branch) return null;
   const allowed = REASONS.filter((r) => can(session, REASON_PERM[r]));
   if (allowed.includes("share")) await ensureDefaultLedgers(session);
-  const [open, people, rows] = await Promise.all([
+  const [open, people, rows, day] = await Promise.all([
     openAccounts(db, bid),
     allowed.includes("share") ? db.select({ id: s.ledgers.id, name: s.ledgers.name }).from(s.ledgers).where(and(eq(s.ledgers.businessId, bid), isNull(s.ledgers.deletedAt), eq(s.ledgers.groupKey, "capital"), sql`lower(${s.ledgers.name}) <> 'capital'`)).orderBy(s.ledgers.name) : [],
-    transfersOf(session, branch.id),
+    branchTransfers(session, branch.id),
+    dayStatus(db, bid, branch.id, localDate(TZ(session))),
   ]);
   const shown = open.filter((a) => seesBalance(session, open, a, branch.id)).map((a) => a.id);
   const bal = await balancesOf(db, bid, shown);
-  return { branches, mine, branchId: branch.id, everyBranch: allLocations(session), allowed, people, rows, sym: session.business!.currencySymbol,
+  return { branches, mine, branchId: branch.id, everyBranch: allLocations(session), allowed, people, rows, /** the branch has closed today: transfers wait for the next day */ closed: !!day && day !== "open", sym: session.business!.currencySymbol,
     accounts: (allowed.length ? open : []).map((a) => ({ ...a, balance: bal.get(a.id)?.toFixed(2) ?? null })) };
 }
 export type TransferPage = NonNullable<Awaited<ReturnType<typeof transferPage>>>;
