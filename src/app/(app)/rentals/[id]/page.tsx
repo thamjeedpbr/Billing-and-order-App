@@ -19,12 +19,14 @@ import { businessCountry } from "@/lib/countries";
 import { showPhone } from "@/lib/phone-core";
 import { contactIdOf, LEDGER_LABEL, ledgerTotals, owedTx, rentalCommissionTx, rentalLedgerTx } from "@/lib/services/rental-desk";
 import { agentOptions } from "@/lib/services/commissions";
+import { rentalBillEditState } from "@/lib/services/rental-bill-edit";
+import { billOwner } from "@/lib/services/reviews";
 import { breakdownText, durationText } from "@/lib/services/rental-pricing";
 import { FeedbackSlot } from "@/components/feedback/FeedbackSlot";
 import { VideoSlot } from "@/components/video/VideoSlot";
 import { ContactIdCard } from "@/components/rentals/ContactIdCard";
 
-const EVENT_LABEL: Record<string, string> = { adjusted: "Discount / insurance changed", swapped: "Unit swapped", addon_added: "Add-on added", addon_removed: "Add-on removed", addon_returned: "Add-on back", item_added: "Item added", interim_billed: "Interim bill", quote_accepted: "Quote accepted by the customer", created: "Created", updated: "Changed", confirmed: "Confirmed — items booked", handed_over: "Handed over", deposit_taken: "Deposit taken", advance_taken: "Advance taken", extended: "Extended", returned: "Taken back", settled: "Billed & settled", closed: "Closed", cancelled: "Cancelled", link_changed: "Quote link changed", whatsapp: "WhatsApp" };
+const EVENT_LABEL: Record<string, string> = { adjusted: "Discount / insurance changed", swapped: "Unit swapped", addon_added: "Add-on added", addon_removed: "Add-on removed", addon_returned: "Add-on back", item_added: "Item added", interim_billed: "Interim bill", quote_accepted: "Quote accepted by the customer", created: "Created", updated: "Changed", confirmed: "Confirmed — items booked", handed_over: "Handed over", deposit_taken: "Deposit taken", advance_taken: "Advance taken", extended: "Extended", returned: "Taken back", settled: "Billed & settled", bill_edited: "Bill changed", closed: "Closed", cancelled: "Cancelled", link_changed: "Quote link changed", whatsapp: "WhatsApp" };
 const PRICING_NOTE: Record<string, string> = { forced: "charged on one tier (set by staff)", manual: "breakdown typed by staff", same_tier: "extended on the same tier" };
 const BOOKING_TONE: Record<string, "neutral" | "green" | "amber" | "red" | "blue"> = { held: "blue", out: "amber", returned: "green", cancelled: "red", swapped: "neutral" };
 
@@ -52,6 +54,10 @@ export default async function RentalView({ params, searchParams }: { params: Pro
   const bid = session.business!.id;
   const [ledger, owed, commission, idv, agents] = await Promise.all([rentalLedgerTx(db, bid, r), owedTx(db, bid, r), rentalCommissionTx(db, session, r), contactIdOf(db, bid, r.contactId), agentOptions(session)]);
   const totals = ledgerTotals(ledger);
+  // a bill made on another PC (docs/18 §7g) is changed only there
+  const billed = r.money.bill?.status === "final" ? r.money.bill : null;
+  const [editable, billAt] = await Promise.all([rentalBillEditState(session, r), billed ? billOwner(db.$client, bid, billed.id) : null]);
+  const billEdit = editable.can && billAt ? { can: false, why: `Made on another PC (${billAt}), so it is changed there.` } : editable;
   const money = (v: string) => fmt(v, sym);
   const unpinned = r.lines.filter((l) => l.tracking === "unit" && !l.serial_id).length;
   const deletable = r.status === "draft" && !r.saleDocumentId && ledger.length === 0;
@@ -76,8 +82,12 @@ export default async function RentalView({ params, searchParams }: { params: Pro
             discountType: (r.discountType as "fixed" | "percentage" | null) ?? null, discountValue: r.discountValue,
             lines: r.lines.map((l) => ({ id: l.id, name: l.name, serial: l.serial, insurance: l.insurance, hasInsurance: l.has_insurance })),
             owed: { advance: owed.advance, deposit: owed.deposit, total: owed.total }, started: !!r.handedOverAt, unpinned,
-            agents, agentId: r.commissionAgentId ?? null, insuranceTerms: r.insuranceTerms ?? null, insuranceDefault: r.settings.insuranceTerms, deletable }}
-          can={{ discount: can(session, "rental.discount") || can(session, "rental.edit_price"), swap: can(session, "rental.swap"), update: can(session, "rental.update"), confirm: can(session, "rental.confirm"), handover: can(session, "rental.handover"), extend: can(session, "rental.extend"), takeBack: can(session, "rental.take_back"), bill: can(session, "rental.bill"), cancel: can(session, "rental.cancel"), depositCollect: can(session, "rental.deposit_collect"), depositApply: can(session, "rental.deposit_apply"), depositRefund: can(session, "rental.deposit_refund"), chargeDamage: can(session, "rental.charge_damage"), waiveLateFee: can(session, "rental.waive_late_fee"), refund: can(session, "rental.refund"), remove: can(session, "rental.delete") }} />} />
+            agents, agentId: r.commissionAgentId ?? null, insuranceTerms: r.insuranceTerms ?? null, insuranceDefault: r.settings.insuranceTerms, deletable,
+            bill: billEdit.can && billed ? { docNo: billed.docNo, total: billed.total, paid: billed.paid, discountType: (r.discountType as "fixed" | "percentage" | null) ?? null, discountValue: r.discountValue,
+              customer: r.contact ? { id: r.contact.id, name: r.contact.name, mobile: r.contact.mobile } : null,
+              lines: r.lines.map((l) => ({ id: l.id, name: l.name, serial: l.serial, rent: l.rent, billedRent: l.billed_rent, lateFee: l.late_fee, damage: l.damage })),
+              addons: r.addons.filter((a) => (a.returnCondition && a.returnCondition !== "good") || Number(a.charge) > 0).map((a) => ({ id: a.id, name: a.name, charge: a.charge })) } : null }}
+          can={{ discount: can(session, "rental.discount") || can(session, "rental.edit_price"), swap: can(session, "rental.swap"), update: can(session, "rental.update"), confirm: can(session, "rental.confirm"), handover: can(session, "rental.handover"), extend: can(session, "rental.extend"), takeBack: can(session, "rental.take_back"), bill: can(session, "rental.bill"), cancel: can(session, "rental.cancel"), depositCollect: can(session, "rental.deposit_collect"), depositApply: can(session, "rental.deposit_apply"), depositRefund: can(session, "rental.deposit_refund"), chargeDamage: can(session, "rental.charge_damage"), waiveLateFee: can(session, "rental.waive_late_fee"), refund: can(session, "rental.refund"), remove: can(session, "rental.delete"), editPrice: can(session, "rental.edit_price"), credit: can(session, "sale.credit_sale"), payRefund: can(session, "payment.refund") }} />} />
       <div className="grid gap-3 lg:grid-cols-[1fr_340px]">
         <div className="flex flex-col gap-3">
           <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
@@ -145,6 +155,7 @@ export default async function RentalView({ params, searchParams }: { params: Pro
               <span className="text-[22px] font-semibold leading-none tabular-nums text-accent-2">{fmt(noBill ? 0 : r.money.due != null ? r.money.due : Math.max(total - Number(r.money.advanceLeft), 0), sym)}</span>
             </div>
           </div>
+          {billEdit.why && <p className="px-1 text-[12px] text-ink-soft">{billEdit.why}</p>}
           {Number(owed.total) > 0.005 && <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-[12.5px]"><b>We owe the customer {money(owed.total)}</b>
             <div className="text-ink-soft">{[Number(owed.advance) > 0 ? `unused advance ${money(owed.advance)}` : "", Number(owed.deposit) > 0 ? `deposit ${money(owed.deposit)}` : ""].filter(Boolean).join(" · ")}. Use Refund to pay it back in cash or keep it in their wallet.</div></div>}
           <Card><h2>Payments</h2>

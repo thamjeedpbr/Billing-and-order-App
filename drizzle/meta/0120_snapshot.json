@@ -1,5 +1,5 @@
 {
-  "id": "a43b0f55-c107-4382-b1e4-4f1793d81abe",
+  "id": "8f0b1464-07ce-42cf-be02-9aaacb162b54",
   "prevId": "777a4ee3-7967-48d2-9bcc-fd5f6b9cb8e4",
   "version": "7",
   "dialect": "postgresql",
@@ -7341,6 +7341,36 @@
           "primaryKey": false,
           "notNull": false
         },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "to_location_id": {
+          "name": "to_location_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "to_account_id": {
+          "name": "to_account_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "confirmed_at": {
+          "name": "confirmed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "confirmed_by": {
+          "name": "confirmed_by",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -7356,6 +7386,28 @@
         }
       },
       "indexes": {
+        "money_vouchers_waiting_idx": {
+          "name": "money_vouchers_waiting_idx",
+          "columns": [
+            {
+              "expression": "business_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "to_location_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "reason = 'branch' and confirmed_at is null and cancelled_at is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "money_vouchers_docno_uq": {
           "name": "money_vouchers_docno_uq",
           "columns": [
@@ -7473,6 +7525,45 @@
           "tableTo": "users",
           "columnsFrom": [
             "cancelled_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "money_vouchers_to_location_id_locations_id_fk": {
+          "name": "money_vouchers_to_location_id_locations_id_fk",
+          "tableFrom": "money_vouchers",
+          "tableTo": "locations",
+          "columnsFrom": [
+            "to_location_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "money_vouchers_to_account_id_payment_accounts_id_fk": {
+          "name": "money_vouchers_to_account_id_payment_accounts_id_fk",
+          "tableFrom": "money_vouchers",
+          "tableTo": "payment_accounts",
+          "columnsFrom": [
+            "to_account_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "money_vouchers_confirmed_by_users_id_fk": {
+          "name": "money_vouchers_confirmed_by_users_id_fk",
+          "tableFrom": "money_vouchers",
+          "tableTo": "users",
+          "columnsFrom": [
+            "confirmed_by"
           ],
           "columnsTo": [
             "id"
@@ -15841,22 +15932,6 @@
           "method": "btree",
           "with": {}
         },
-        "repair_jobs_reopened_idx": {
-          "name": "repair_jobs_reopened_idx",
-          "columns": [
-            {
-              "expression": "reopened_from_job_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "reopened_from_job_id is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "repair_jobs_warranty_idx": {
           "name": "repair_jobs_warranty_idx",
           "columns": [
@@ -17090,188 +17165,6 @@
           "tableTo": "users",
           "columnsFrom": [
             "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.repair_warranty_claims": {
-      "name": "repair_warranty_claims",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "bigint",
-          "primaryKey": true,
-          "notNull": true,
-          "identity": {
-            "type": "always",
-            "name": "repair_warranty_claims_id_seq",
-            "schema": "public",
-            "increment": "1",
-            "startWith": "1",
-            "minValue": "1",
-            "maxValue": "9223372036854775807",
-            "cache": "1",
-            "cycle": false
-          }
-        },
-        "business_id": {
-          "name": "business_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "job_id": {
-          "name": "job_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "claimed_on": {
-          "name": "claimed_on",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "problem": {
-          "name": "problem",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "work_done": {
-          "name": "work_done",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "new_job_id": {
-          "name": "new_job_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "deleted_at": {
-          "name": "deleted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "repair_warranty_claims_job_idx": {
-          "name": "repair_warranty_claims_job_idx",
-          "columns": [
-            {
-              "expression": "business_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "job_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "repair_warranty_claims_new_job_idx": {
-          "name": "repair_warranty_claims_new_job_idx",
-          "columns": [
-            {
-              "expression": "new_job_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "new_job_id is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "repair_warranty_claims_business_id_businesses_id_fk": {
-          "name": "repair_warranty_claims_business_id_businesses_id_fk",
-          "tableFrom": "repair_warranty_claims",
-          "tableTo": "businesses",
-          "columnsFrom": [
-            "business_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "repair_warranty_claims_job_id_repair_jobs_id_fk": {
-          "name": "repair_warranty_claims_job_id_repair_jobs_id_fk",
-          "tableFrom": "repair_warranty_claims",
-          "tableTo": "repair_jobs",
-          "columnsFrom": [
-            "job_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "repair_warranty_claims_new_job_id_repair_jobs_id_fk": {
-          "name": "repair_warranty_claims_new_job_id_repair_jobs_id_fk",
-          "tableFrom": "repair_warranty_claims",
-          "tableTo": "repair_jobs",
-          "columnsFrom": [
-            "new_job_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "repair_warranty_claims_created_by_users_id_fk": {
-          "name": "repair_warranty_claims_created_by_users_id_fk",
-          "tableFrom": "repair_warranty_claims",
-          "tableTo": "users",
-          "columnsFrom": [
-            "created_by"
           ],
           "columnsTo": [
             "id"

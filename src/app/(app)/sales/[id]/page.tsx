@@ -10,6 +10,7 @@ import * as s from "@/lib/db/schema";
 import { requirePermission, can } from "@/lib/auth/session";
 import { getSale } from "@/lib/services/sales";
 import { billJobId } from "@/lib/services/repair";
+import { billRentalId } from "@/lib/services/rental-bill-edit";
 import { paymentSheetOptions } from "@/lib/services/purchase-options";
 import { Badge, Card, Keyed, KeyLine, LinkButton, RecordHeader } from "@/components/ui";
 import { SalePayForm, CancelSaleButton, PrintButton, PrintIconButton, NetworkPrintButton } from "@/components/sales/SaleActions";
@@ -122,13 +123,14 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
   const ownScreen = sale.subType === "repair" || sale.subType === "rental";
   const editable = sale.status === "final" && !owner && !signed && can(session, "sale.update") && finalEditable(sale, editDaysOf(session));
   const repairJobId = editable && sale.subType === "repair" ? await billJobId(session, sale.id) : null;
-  const editHref = !editable ? null : repairJobId ? `/repairs/${repairJobId}?do=edit-bill` : ownScreen ? null : `/sales/${sale.id}/edit`;
+  const rentalId = editable && sale.subType === "rental" ? await billRentalId(session, sale.id) : null;
+  const editHref = !editable ? null : repairJobId ? `/repairs/${repairJobId}?do=edit-bill` : rentalId ? `/rentals/${rentalId}?do=edit-bill` : ownScreen ? null : `/sales/${sale.id}/edit`;
   const canEdit = !!editHref;
   // every action except print / share: the desktop toolbar, and the ⋯ sheet on phones
   const otherActions = (<>
     {canReturn && <Keyed k="R" label="return items"><LinkButton href={`/sales/${sale.id}/return`}>Return items</LinkButton></Keyed>}
     {sheet && <BillNotes saleId={sale.id} docNo={sale.docNo ?? ""} customer={sale.customer?.displayName ?? ""} lines={sheet} methods={o.methods} accounts={o.accounts} sym={sym} canRefund={can(session, "sale.return.refund_cash")} canCredit={canCredit} canDebit={canDebit} />}
-    {editHref && <Keyed k="E" label="edit"><LinkButton href={editHref}>{repairJobId ? "Edit bill" : "Edit invoice"}</LinkButton></Keyed>}
+    {editHref && <Keyed k="E" label="edit"><LinkButton href={editHref}>{ownScreen ? "Edit bill" : "Edit invoice"}</LinkButton></Keyed>}
     {owner && <OtherPcBill id={sale.id} owner={owner} canAsk={can(session, "sale.update")} canTakeOver={can(session, "sale.take_over")} />}
     {sale.status === "draft" && (
       <>

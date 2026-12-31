@@ -818,7 +818,9 @@ export async function saleTotalTx(tx: Tx, session: Session, input: SaleInput, ke
  * stock issued, and the invoice keeps its id, number, customer, location and payments. If the new total is below what
  * was paid, the newest allocations are trimmed and the difference stays as the customer's advance.
  */
-export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput) {
+export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput,
+  /** `covered`: money the caller sets against the bill right after, in this transaction (a rental's deposit or the customer's advance), so it is neither collected nor left due */
+  o: { covered?: Decimal.Value } = {}) {
   const bid = session.business!.id;
   if (!can(session, "sale.update")) throw new AppError("You need permission: sale.update (edit a billed invoice)");
   const [d] = await tx.select().from(s.documents).where(and(eq(s.documents.id, input.id!), eq(s.documents.businessId, bid), eq(s.documents.type, "sale"))).for("update");
@@ -843,14 +845,15 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
   const moved = header.contactId !== d.contactId;
   if (moved && !wasWalkIn) throw new AppError("The customer of a billed invoice can't change — its payments belong to them", "contactId");
   assertDiscountLimit(session, lines, totals);
-  const paid = new Decimal(d.paidTotal), total = new Decimal(totals.grandTotal);
+  const paid = new Decimal(d.paidTotal), total = new Decimal(totals.grandTotal), covered = new Decimal(o.covered ?? 0);
   // money taken while editing (the difference when the total went up)
   const methodRows = await paymentMethodsFor(tx, bid, input.payments, { locationId: header.locationId, looseAccount: true });
   const collect = input.payments.filter((p) => methodRows.find((m) => m.id === p.paymentMethodId)?.kind !== "credit").reduce((a, p) => a.plus(p.amount), new Decimal(0));
   if (collect.gt(0) && !can(session, "sale.add_payment")) throw new AppError("You need permission: sale.add_payment", "payments");
-  if (collect.gt(Decimal.max(total.minus(paid), 0).plus(0.005))) throw new AppError(`Only ${Decimal.max(total.minus(paid), 0).toFixed(2)} is left to collect on this invoice`, "payments");
+  const toCollect = Decimal.max(total.minus(paid).minus(covered), 0);
+  if (collect.gt(toCollect.plus(0.005))) throw new AppError(`Only ${toCollect.toFixed(2)} is left to collect on this invoice`, "payments");
   if (contact.isDefault && total.gt(paid.plus(collect).plus(0.005))) throw new AppError(`A walk-in bill must be paid in full — collect ${total.minus(paid).minus(collect).toFixed(2)} now, or pick the customer's account`, "payments");
-  const extraDue = total.minus(paid).minus(collect);
+  const extraDue = total.minus(paid).minus(collect).minus(covered);
   if (extraDue.gt(0.005)) {
     if (!can(session, "sale.credit_sale")) throw new AppError("You need permission: sale.credit_sale — the new total is more than what was paid");
     if (contact.creditLimit != null && !can(session, "sale.credit_limit_override")) {
@@ -871,7 +874,7 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
   // 3. new header + lines, same number; 4. their stock
   // What a billed invoice keeps no matter what the form sends.
   const KEEP = new Set(["contactId", "locationId", "subType", "source", "laneId", "tripId"]);
-  if (d.subType === "repair") KEEP.add("commissionAgentId"); // the job's agent; its bill is edited without picking one again
+  if (d.subType === "repair" || d.subType === "rental") KEEP.add("commissionAgentId"); // the job's / rental's agent; its bill is edited without picking one again
   const editable = Object.fromEntries(Object.entries(header).filter(([k]) => !KEEP.has(k))) as Partial<typeof header>;
   await tx.update(s.documents).set({ ...editable, ...totals, updatedAt: new Date(), meta: sql`${s.documents.meta} || ${JSON.stringify({ editCount: Number((d.meta as { editCount?: number } | null)?.editCount ?? 0) + 1, lastEditedAt: new Date().toISOString() })}::jsonb` }).where(eq(s.documents.id, d.id));
   const lineIds = await insertLines(tx, bid, d.id, lines);

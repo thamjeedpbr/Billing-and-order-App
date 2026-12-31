@@ -29,6 +29,7 @@ Live: https://billing-and-order-app.adamclientdata1.workers.dev (Cloudflare Work
 | 12 Locations per company | ✅ | **2026-12-28:** every company can have 2 locations; Super admin › business › Plan & payments › Locations sets another number, and nobody can add past it (docs/19 §14). **2026-12-29:** the same box also sets a price per shop, adds a shop, and turns one off or on (migration 0113). |
 | 12 Repair print layouts | ✅ | **2026-12-29:** Settings › Repair print layouts — own job card and item sticker, any paper size, drag to arrange, pre-printed forms with a picture as a guide, a layout per branch, old versions; New job prints the card and stickers after creating (migration 0112, modules/repair.md §Print layouts). Real label printers and the desktop app still to be checked. |
 | 13 Branch payment accounts | ✅ | **2026-12-31:** Settings › Branch payment accounts — a branch uses the master accounts or its own methods and accounts, followed by every payment screen and the UPI ID on shared bills (modules/payments.md §3d). Next: transfers with a reason, then the daily money report with start / close / verify (mock-up `docs/mockups/daily-money-report.html`). |
+| 14 Transfer money with a reason | ✅ | **2026-12-31:** Accounts › Transfer money — self transfer, to another branch (which confirms it), master account, adjustment, profit sharing; replaces Move money on Make payment (migration 0120, modules/payments.md §3e). The daily money report with start, close and verify is not built yet |
 
 ## Where things live
 
@@ -133,7 +134,7 @@ Every everyday job asks the same three things (who, what, how is it paid) and en
 - **Buy stock** (`PurchaseForm`): supplier picker with add-on-the-spot (`CustomerPicker party="supplier"`), "Has the stock arrived?" and Paid now / Pay later / Part now. One save can receive every line and pay the supplier (`purchase-post.ts createPurchaseTx`; batch / expiry items go on to the receive screen). Test: `tests/purchase-save.test.ts`.
 - **Purchases list**: same shape as Sales bills (date presets, payment tabs, word buttons, phone cards). Shared: `ui/RowMenu`, `LinkTabs`, `lib/dates presetRange`.
 - **Add expense** (`ExpenseForm`): a button per kind, amount, Paid now / Not paid yet. **Add customer or supplier** (`ContactForm`): name, mobile, kind; the rest in folded side sections (`EditorLayout SideMore`).
-- **Receive payment / Make payment** (`/money/receive`, `/money/pay`, `money/SimpleMoney`): people sorted by what is owed, their open bills, a plain line saying what the money clears; Make payment adds salary and Move money (`counter-money.ts duesParties`, `openBillsOf`, `counterTransfer`). The voucher grid stays as "Many payments at once" (`/money?tab=`).
+- **Receive payment / Make payment** (`/money/receive`, `/money/pay`, `money/SimpleMoney`): people sorted by what is owed, their open bills, a plain line saying what the money clears; Make payment adds salary and a link to Transfer money (`counter-money.ts duesParties`, `openBillsOf`). The voucher grid stays as "Many payments at once" (`/money?tab=`).
 - **Counter (both POS screens)**: errors show above open sheets and inside the pay sheet; the cart is kept on the device per location (`useCart`, 12 h); every server step re-enables the buttons after a failure; a required register that is closed turns Pay into "Open the cash register"; the receipt prints after each bill (hidden frame in a browser, self-closing window in the desktop app, off in the Android app; device switch `pos_print`; a second switch `pos_preview`, "Show print preview", shows the receipt first — a panel over the counter in a browser, a waiting window in the desktop app — and prints on Print/Enter); destructive confirms open on Cancel.
 - **Fix**: the Customers / Suppliers "total due" tiles and any single-table use of `balanceSql` summed the wrong rows (drizzle writes bare column names without a join) — `contact-insights.ts contactKpis`.
 - **Not built from the mock-ups**: purchase drafts and print, "send receipt" on a payment, another date on the simple payment screens, an unpaid office expense going on the person's account. Bill and purchase detail pages are unchanged.
@@ -825,5 +826,11 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 ## Repair: warranty claims — 2026-12-31 — modules/repair.md §Warranty, refunds and screen gaps
 - Claim warranty on a delivered job: date, what is wrong, fixed now or kept for repair. Any number of times, with the full history on the job, the Jobs list, New job and the report Warranty claims › Claim history.
 - Jobs that came back under warranty earlier show in the history too.
-- Migration **0120** (`repair_warranty_claims`). No new permission (`repair.reopen`; removing `repair.edit_warranty`). A shop PC downloads the claims once after its update (`REFRESH` 12). **The website first, then the desktop release.**
+- Migration **0121** (`repair_warranty_claims`). No new permission (`repair.reopen`; removing `repair.edit_warranty`). A shop PC downloads the claims once after its update (`REFRESH` 13). **The website first, then the desktop release.**
 - Tests: `tests/repair-warranty.test.ts`, `tests/sync-client.test.ts`. Tried on a local copy; not yet on live.
+
+## Rentals: Edit bill — 2026-12-31 — modules/rental.md §Edit bill
+- Rent, late fee, damage and discount of a billed rental can be corrected; same bill number. Freed deposit money is held again or refunded; a higher total can use the deposit still held or the customer's advance.
+- Fixed with it: using the same deposit twice on one bill failed (`applyDeposits`).
+- `services/bill-edit-state.ts`: what locks a repair / rental bill, shared by both pages.
+- No migration, no new permission. Tests: `tests/rental-edit-bill.test.ts`.

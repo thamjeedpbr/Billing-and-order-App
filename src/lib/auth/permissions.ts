@@ -31,7 +31,7 @@ export const PERMISSIONS: PermissionDef[] = [
   ...def("pos", ["access", "express_checkout", "card", "multi_pay", "credit", "draft", "suspend", "recall", "discount", "edit_price", "change_price_group", "change_customer", "void_line", "reprint", "recent_sales", "open_drawer", "customer_display"]),
   ...def("cash_register", ["open", "close", "view_own", "view_all", "edit_closing", "report"]),
   ...def("payment", ["view_all", "view_own", "create", "update", ["delete", { dangerous: true }], "pay_contact_due", ["pay_supplier", { label: "payment pay suppliers what we owe them (with pay contact due)" }], "apply_advance", "refund", "refund_override", "refund_other_method", "view_card_details", "attachments"]),
-  ...def("account", ["view", "create", "update", "close", "deposit", "withdraw", "transfer", "edit_transaction", ["delete_transaction", { dangerous: true }], "link_payment", "methods.manage", "types.manage", "reports", "chart.manage", "journal.view", "journal.create", ["journal.cancel", { dangerous: true }], ["lock_books", { dangerous: true }]]),
+  ...def("account", ["view", "create", "update", "close", "deposit", "withdraw", "transfer", ["adjust", { label: "Correct an account balance that is wrong" }], ["share_profit", { label: "Pay owners and partners their profit share" }], "edit_transaction", ["delete_transaction", { dangerous: true }], "link_payment", "methods.manage", "types.manage", "reports", "chart.manage", "journal.view", "journal.create", ["journal.cancel", { dangerous: true }], ["lock_books", { dangerous: true }]]),
   ...def("stock", ["view", "view_all_locations", "adjust.view", "adjust.create", "adjust.update", "adjust.finalise", "adjust.approve", ["adjust.cancel", { dangerous: true }], ["adjust.delete", { dangerous: true }], "adjust.edit_cost", "adjust.reasons.manage", "count.create", "count.post", "transfer.view", "transfer.create", "transfer.update", "transfer.send", "transfer.receive", ["transfer.cancel", { dangerous: true }], ["transfer.delete", { dangerous: true }], "transfer.view_in_transit", "opening.create", "opening.edit", "opening.import", "opening.view_value", "history", "batches.view", "expiry.manage", "recompute"]),
   ...def("expense", ["view_all", "view_own", "create", "create_own", "update", ["delete", { dangerous: true }], ["cancel", { dangerous: true }], "approve", "pay", "categories.manage", "recurring.manage", "import", "report"]),
   ...def("manufacturing", ["recipe.view", "recipe.create", "recipe.update", ["recipe.delete", { dangerous: true }], "recipe.view_cost", "recipe.update_product_price", "production.view_all", "production.view_own", "production.create", "production.update", "production.finalise", ["production.cancel", { dangerous: true }], ["production.delete", { dangerous: true }], "production.edit_ingredient_qty", "production.print", "report", "settings"]),
@@ -174,6 +174,9 @@ export const PERMISSION_GRANTS_ON_ADD: Record<string, { from: string; exceptRole
     .map((k) => [`repair.${k}`, { from: "repair.settings", exceptRoles: [] }])),
   // 2026-12-31: whoever edits jobs can send them to another branch
   "repair.transfer": { from: "repair.update", exceptRoles: [] },
+  // 2026-12-31: whoever could move money between accounts (Manager, Accountant) can also give these two reasons
+  "account.adjust": { from: "account.transfer", exceptRoles: [] },
+  "account.share_profit": { from: "account.transfer", exceptRoles: [] },
   // a customer's price group was open to anyone who could edit a customer; the counter no longer gets it
   "contact.customer.set_price_group": { from: "contact.customer.update", exceptRoles: ["Cashier"] },
 };

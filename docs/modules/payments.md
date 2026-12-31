@@ -137,13 +137,34 @@ Settings › Branch payment accounts (`/settings/branch-accounts`, mock-up `docs
 - **Permission:** `account.methods.manage`, for the person's own branches; adding an account also needs `account.create`.
 - **Tests:** `tests/branch-accounts.test.ts`, and the setup's ids across PCs in `tests/sync-links.test.ts`.
 
+## 3e. Transfer money — with the reason for it (built 2026-12-31)
+Accounts › Transfer money, Actions › Transfer money and the tile on Make payment (`/money/transfer?branch=`, mock-up `docs/mockups/daily-money-report.html`, "Transfer"). The reason comes first and decides which accounts can be picked (`lib/payments/transfers.ts`, shared by the screen and the server):
+
+| Reason | From → to | What is posted |
+|---|---|---|
+| Self transfer | two accounts of the same branch | both legs at once (`transfer_id`) |
+| To another branch | this branch → another branch's account | the money leaves now; it lands when that branch presses **Confirm**. Until then the books hold it in Transfers in Transit, and it can be **taken back** |
+| Master account | own account ↔ a master account | both legs at once |
+| Adjustment | one account, up or down, reason required | against `sys:cash_short_excess`, as a register that counts short. It does show in Profit & Loss |
+| Profit sharing | account → an owner or partner, period required | against their ledger in the Capital group ("+ New person" makes one). Never an expense |
+
+- **Stored** as one payment voucher (an upward adjustment is a receipt voucher) with `reason`, `to_location_id`, `to_account_id`, `confirmed_at`, `confirmed_by` on `money_vouchers` (migration 0120). Always dated now. Code: `services/transfers.ts`.
+- **Accounts:** a branch with its own accounts moves those; a branch without any uses the master's. Someone who works in every branch can also adjust, or pay a share from, a master account. Two branches that both use the master accounts have nothing to send each other.
+- **Balance:** no more than the account holds can leave it (the account row is locked, so two people can't spend the same money). An account whose opening balance was never set is put right with an Adjustment first. A branch's people are not shown what a master account holds.
+- **Confirming:** needs `payment.create` and the receiving branch. Home shows "₹… sent to <branch> is waiting to be confirmed" until then. Once confirmed it is cancelled like any voucher, by someone who works in both branches.
+- **Permissions:** `account.transfer` for the first three, `account.adjust`, `account.share_profit` (Manager and Accountant; roles that held `account.transfer` got both when they were added). Someone with none of them sees only what was sent to their branch.
+- **Register:** the cash leg is on the open register of the cashier who does it, when the account is the one their branch's cash goes into, so the drawer does not close short.
+- **Not limited by this:** a transfer row on "Many payments at once" still moves money straight away, without a reason.
+- **Shop PCs:** two PCs offline at once could confirm and take back the same transfer; the second change is applied over the first, so check the In Transit ledger if that happens.
+- **Tests:** `tests/transfers.test.ts`.
+
 ## 4. Cash register
 Open (opening cash) → all POS payments by `is_cash` methods tagged to the register → close: expected per method vs counted (denominations), variance, note; expenses paid from drawer subtract; **register report** per user/date (totals by method, refunds, expenses, opening/closing) — reference `register-report`, `cash_register_transactions` (we derive from `payments.cash_register_id` instead of a separate table).
 
 **Counted once (2026-12-04, accounting review C3 / C4).** Every payment a cashier posts carries their open register:
 POS bills, Receive / Pay dues (`settle-post.ts`), staff advances and ledger rows on a Money voucher (`money-post.ts`),
 supplier payments (`payPurchaseTx`, unless the caller names a register or passes `null`), refunds and expenses. Only
-cash ↔ bank transfers stay off the register (both legs carry one method). Cancelling a bill, a return or an expense, or
+transfer rows on a Money voucher stay off the register (both legs carry one method); Transfer money puts its cash leg on it (§3e). Cancelling a bill, a return or an expense, or
 editing a walk-in bill down, never deletes or shrinks the original payment: `reversePaymentsTx`
 (`services/payment-reverse.ts`) posts a mirror payment today on the current register (`refund_of_payment_id` → the
 original), and both stay allocated to the cancelled document (an edit's `sale_revision` record), which `refreshPaid`

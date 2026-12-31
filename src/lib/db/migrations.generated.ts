@@ -2138,8 +2138,24 @@ export const MIGRATIONS: EmbeddedMigration[] = [
   ]
  },
  {
-  "tag": "0120_optimal_iron_monger",
-  "when": 1798719205284,
+  "tag": "0120_mysterious_supreme_intelligence",
+  "when": 1798718214728,
+  "hash": "b801d2aa9ed7ab89aea6b027ed714121f1937fbaccda96ec8974a5e47f949bf3",
+  "statements": [
+   "ALTER TABLE \"money_vouchers\" ADD COLUMN \"reason\" text;",
+   "ALTER TABLE \"money_vouchers\" ADD COLUMN \"to_location_id\" bigint;",
+   "ALTER TABLE \"money_vouchers\" ADD COLUMN \"to_account_id\" bigint;",
+   "ALTER TABLE \"money_vouchers\" ADD COLUMN \"confirmed_at\" timestamp with time zone;",
+   "ALTER TABLE \"money_vouchers\" ADD COLUMN \"confirmed_by\" bigint;",
+   "ALTER TABLE \"money_vouchers\" ADD CONSTRAINT \"money_vouchers_to_location_id_locations_id_fk\" FOREIGN KEY (\"to_location_id\") REFERENCES \"public\".\"locations\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"money_vouchers\" ADD CONSTRAINT \"money_vouchers_to_account_id_payment_accounts_id_fk\" FOREIGN KEY (\"to_account_id\") REFERENCES \"public\".\"payment_accounts\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"money_vouchers\" ADD CONSTRAINT \"money_vouchers_confirmed_by_users_id_fk\" FOREIGN KEY (\"confirmed_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE INDEX \"money_vouchers_waiting_idx\" ON \"money_vouchers\" USING btree (\"business_id\",\"to_location_id\") WHERE reason = 'branch' and confirmed_at is null and cancelled_at is null;"
+  ]
+ },
+ {
+  "tag": "0121_sudden_ken_ellis",
+  "when": 1798720641915,
   "hash": "4e7c6d90a69fd956f459e1d020c590020eab8819eb3b2e98bf7afe17b8076e02",
   "statements": [
    "CREATE TABLE \"repair_warranty_claims\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"repair_warranty_claims_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"job_id\" bigint NOT NULL,\n\t\"claimed_on\" date NOT NULL,\n\t\"problem\" text NOT NULL,\n\t\"work_done\" text,\n\t\"new_job_id\" bigint,\n\t\"created_by\" bigint NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone,\n\t\"deleted_at\" timestamp with time zone\n);",
