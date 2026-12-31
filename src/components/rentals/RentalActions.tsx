@@ -1,4 +1,5 @@
 "use client";
+import { EditRentalBill, type RentalBill } from "./EditRentalBill";
 import { MultiPayField, splitProblem, type SplitLine } from "@/components/payments/MultiPay";
 import { asPayments } from "@/lib/payments/multi-pay";
 import { createContext, useContext, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
@@ -45,19 +46,22 @@ export type ActionRental = {
   agents: Array<{ id: number; name: string }>; agentId: number | null; insuranceTerms: string | null; insuranceDefault: string;
   /** a quote with no bill and no money: it can be deleted outright */
   deletable: boolean;
+  /** Edit bill on a billed rental; null = not billed, or locked (the Money box says why) */
+  bill: RentalBill | null;
 };
-export type ActionPerms = { discount: boolean; swap: boolean; update: boolean; confirm: boolean; handover: boolean; extend: boolean; takeBack: boolean; bill: boolean; cancel: boolean; depositCollect: boolean; depositApply: boolean; depositRefund: boolean; chargeDamage: boolean; waiveLateFee: boolean; refund: boolean; remove: boolean };
+export type ActionPerms = { discount: boolean; swap: boolean; update: boolean; confirm: boolean; handover: boolean; extend: boolean; takeBack: boolean; bill: boolean; cancel: boolean; depositCollect: boolean; depositApply: boolean; depositRefund: boolean; chargeDamage: boolean; waiveLateFee: boolean; refund: boolean; remove: boolean;
+  /** Edit bill: change the rent, leave the rest due, give other money than the deposit back */ editPrice: boolean; credit: boolean; payRefund: boolean };
 
 const D = (v: string | number | null | undefined) => { try { return new Decimal(v || 0); } catch { return new Decimal(0); } };
 
-type Open = null | "handover" | "money" | "extend" | "takeback" | "settle" | "cancel" | "swap" | "additem" | "interim" | "adjust" | "confirm" | "refund" | "details";
+type Open = null | "handover" | "money" | "extend" | "takeback" | "settle" | "cancel" | "swap" | "additem" | "interim" | "adjust" | "confirm" | "refund" | "details" | "edit-bill";
 /** `initial`: a modal to open straight away (the rentals list's row actions link here with ?do=money / cancel / refund). */
 export function RentalActions({ r, can, methods, accounts = [], sym, initial = null }: { r: ActionRental; can: ActionPerms; methods: Method[]; accounts?: PaymentAccountOption[]; sym: string; initial?: string | null }) {
   const router = useRouter();
   const s0 = r.status;
   const allowed: Record<string, boolean> = {
     money: ["confirmed", "out", "returned"].includes(s0) && can.handover, cancel: ["draft", "confirmed", "out", "returned"].includes(s0) && can.cancel && r.money.billStatus !== "final",
-    refund: can.refund && Number(r.owed.total) > 0, handover: s0 === "confirmed" && can.handover, takeback: s0 === "out" && can.takeBack, settle: s0 === "returned" && can.bill,
+    refund: can.refund && Number(r.owed.total) > 0, "edit-bill": !!r.bill, handover: s0 === "confirmed" && can.handover, takeback: s0 === "out" && can.takeBack, settle: s0 === "returned" && can.bill,
   };
   const [open, setOpen] = useState<Open>(initial && allowed[initial] ? (initial as Open) : null);
   const [pending, start] = useTransition();
@@ -74,6 +78,7 @@ export function RentalActions({ r, can, methods, accounts = [], sym, initial = n
     {s === "confirmed" && can.handover && <Button variant="money" onClick={() => setOpen("handover")} hotkey="F2" data-hotkey="new">Hand over</Button>}
     {s === "out" && can.takeBack && <Button variant="money" onClick={() => setOpen("takeback")} hotkey="F2" data-hotkey="new">Take back</Button>}
     {s === "returned" && can.bill && <Button variant="money" onClick={() => setOpen("settle")} hotkey="F2" data-hotkey="new">Bill & settle</Button>}
+    {allowed["edit-bill"] && <Button variant="secondary" onClick={() => setOpen("edit-bill")}>Edit bill</Button>}
     {(s === "confirmed" || s === "out") && can.extend && <Button variant="secondary" onClick={() => setOpen("extend")}>Extend</Button>}
     {(s === "confirmed" || s === "out") && can.swap && r.swappable.length > 0 && <Button variant="secondary" onClick={() => setOpen("swap")}>Swap unit</Button>}
     {(s === "confirmed" || s === "out") && can.update && <Button variant="secondary" onClick={() => setOpen("additem")}>Add item</Button>}
@@ -99,6 +104,7 @@ export function RentalActions({ r, can, methods, accounts = [], sym, initial = n
     {open === "additem" && <AddItem r={r} sym={sym} pending={pending} onClose={close} onSubmit={(v) => run(addRentalItem(v), r.status === "out" ? "Item added and handed over" : "Item added")} />}
     {open === "interim" && <Interim r={r} methods={methods} sym={sym} pending={pending} onClose={close} onSubmit={(v) => run(interimRentalBill(v), (d) => `Bill ${d.docNo ?? ""} for ${fmt(d.total, sym)}`)} />}
     {open === "settle" && <Settle r={r} can={can} methods={methods} sym={sym} pending={pending} onClose={close} onDiscount={can.update && r.money.billStatus !== "final" ? () => setOpen("adjust") : undefined} onSubmit={(v) => run(settleRental(v), (d) => (d.closed ? `Settled — bill ${d.docNo ?? ""}` : `Bill ${d.docNo ?? ""} done; deposit still held`))} />}
+    {open === "edit-bill" && r.bill && <EditRentalBill id={r.id} rentNo={r.rentNo} bill={r.bill} can={can} methods={methods.map((m) => ({ ...m, kind: m.kind ?? "" }))} accounts={accounts} sym={sym} onClose={close} />}
     {open === "cancel" && <Cancel r={r} sym={sym} pending={pending} onClose={close} onSubmit={(v) => run(cancelRental(v), "Rental cancelled")} />}
   </Accounts.Provider>);
 }

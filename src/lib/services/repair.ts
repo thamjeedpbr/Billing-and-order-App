@@ -21,8 +21,7 @@ import { refundContactTx, moneyReturnTx } from "./settle-post";
 import { repairSettings, statusLabels, isOpenStatus, REPAIR_OPEN, LOCK_TYPES, warrantyDaysOf, PRIORITIES, promisedFor, qcDone, type RepairSettings } from "./repair-settings";
 import { cleanDetails, itemTypeOf } from "./repair-items";
 import { chargeTypesOf, customerPriceGroup, hasRepairModels, jobBrandModel, jobCharges, learnModels, repairBrandList, RP } from "./repair-prices";
-import { editDaysOf, finalEditable, inEditWindow } from "@/lib/sale-rules";
-import { assertNotWithZatca } from "./zatca";
+import { finalBillEditState } from "./bill-edit-state";
 import { waRepairStatus, waRepairEvent } from "./whatsapp";
 import { syncDocumentCommissions } from "./commissions";
 import { repairLoyalty } from "./loyalty";
@@ -1252,17 +1251,7 @@ export async function billJobId(session: Session, documentId: number): Promise<n
 export async function billEditState(session: Session, job: Pick<Job, "status" | "isInternal" | "saleDocumentId" | "businessId">): Promise<{ can: boolean; why: string | null }> {
   const no = (why: string | null = null) => ({ can: false, why });
   if (job.status !== "delivered" || job.isInternal || !job.saleDocumentId || !can(session, "sale.update")) return no();
-  const db = await getDb();
-  const [d] = await db.select().from(s.documents).where(and(eq(s.documents.id, job.saleDocumentId), eq(s.documents.businessId, job.businessId)));
-  if (!d || d.status !== "final" || (!can(session, "sale.view_all") && d.createdBy !== session.user.id)) return no();
-  const days = editDaysOf(session);
-  if (days <= 0) return no("Locked: editing bills is turned off for your role.");
-  if (!inEditWindow(d.finalisedAt ?? d.docDate, days)) return no(`Locked: bills can be edited for ${days} day${days === 1 ? "" : "s"}. Ask an Admin.`);
-  const returns = await db.select({ status: s.documents.status }).from(s.documents).where(and(eq(s.documents.parentId, d.id), eq(s.documents.type, "sale_return"), sql`${s.documents.status} <> 'cancelled'`));
-  if (returns.length) return no("Locked: this bill has a return or refund.");
-  if (!finalEditable({ ...d, returns }, days)) return no();
-  try { await assertNotWithZatca(db as never, d.id); } catch (e) { return no(e instanceof AppError ? e.message : null); }
-  return { can: true, why: null };
+  return finalBillEditState(session, job.saleDocumentId);
 }
 
 /** What Edit bill would do: the new total, and what is left to collect or was paid too much. Nothing is saved. */

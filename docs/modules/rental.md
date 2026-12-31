@@ -108,6 +108,14 @@ draft ─► confirmed ─► out ─► returned ─► closed
        - **use deposit for the balance** (moves deposit → bill payment, which is how a kept deposit becomes income);
        - collect any rest, or refund the rest of the deposit (cash, account or wallet).
        On confirm the bill is finalised (INV number). If nothing is due and the deposit is settled, the rental goes to `closed`.
+     - **Edit bill** (built 2026-12-31): correct a rental that is back and billed (`services/rental-bill-edit.ts`), from the rental or from its bill.
+       - Changes each item's rent, late fee and damage / loss, damaged or missing add-on charges, and the discount. A reason is required. The rental's own figures change, and the bill is built again from them; it keeps its number and date.
+       - It is the normal edit of a billed invoice (`editFinalSaleTx`), so the same limits hold: `sale.update`, the person's edit limit, no return on the bill, not a signed e-invoice / IRN / e-way bill, not a closed month. Each figure also needs its own right: `rental.edit_price` (rent), `.waive_late_fee`, `.charge_damage`, `.discount` or `.edit_price`.
+       - **Lower than what was paid:** deposit money comes off the bill first and is held again; any other money becomes the customer's advance. Or give it all back now (`rental.deposit_refund` for the deposit part, `payment.refund` for the rest).
+       - **Higher:** the customer's advance and the deposit still held (`rental.deposit_apply`) can pay it, then collect the rest or leave it due (`sale.credit_sale`).
+       - A closed rental with a deposit held again goes back to "Back — to settle" until it is refunded. One whose deposit is all used closes.
+       - Interim bills are not edited: rent can't go below what they already charged. A cancelled rental's bill is not edited here either.
+       - Timeline and audit log: old and new total, each change, the money and the reason. When the bill is locked, the rental page says why.
      - **Cancel** (confirmed or out):
        - pricing choice: none (cancel fee 0), a cancellation fee, or re-quote up to now (if it was out);
        - units still with the customer must be taken back first (Quikpair put them back in stock without a return);

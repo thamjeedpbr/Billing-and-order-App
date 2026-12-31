@@ -12,6 +12,7 @@ import {
 } from "@/lib/services/rental";
 import { listRentalsTx, searchRentableTx, type RentalFilters } from "@/lib/services/rental-queries";
 import { confirmPreviewTx, contactIdSchema, detailsSchema, refundRentalTx, refundSchema, saveContactIdTx, setRentalDetailsTx } from "@/lib/services/rental-desk";
+import { editRentalBill, editRentalBillSchema, previewRentalBillEdit } from "@/lib/services/rental-bill-edit";
 import { waRentalEvent } from "@/lib/services/whatsapp";
 import {
   addItemSchema, addItemTx, addonSchema, addRentalAddonTx, createHoldTx, holdSchema, interimBillTx, interimSchema, releaseHoldTx, removeAddonSchema, removeRentalAddonTx,
@@ -168,3 +169,9 @@ export async function rentalsPage(params: { tab: string; q: string; filters?: Re
   const r = await listRentalsTx(await getDb(), session, { ...params, page });
   return { rows: r.rows, total: r.total };
 }
+/** Edit bill on a billed rental: what it would come to, then the change itself (the edit limits of any billed invoice). */
+export const previewRentalBillEditAction = action({ schema: editRentalBillSchema, permission: "sale.update", run: (input, session) => tx((t) => previewRentalBillEdit(t, session, input)) });
+export const editRentalBillAction = action({
+  schema: editRentalBillSchema, permission: "sale.update",
+  run: async (input, session) => { const r = await tx((t) => editRentalBill(t, session, input)); touch(input.id); revalidatePath("/sales"); revalidatePath(`/sales/${r.billId}`); return r; },
+});
