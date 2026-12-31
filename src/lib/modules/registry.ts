@@ -48,6 +48,8 @@ export const MODULE_REGISTRY = [
   // modules/loyalty.md — customers earn points on bills (base rate + category rules), spend them, move them to the wallet
   { key: "loyalty", label: "Loyalty points", desc: "Customers earn points on what they buy and spend them on bills or move them to their wallet" },
   { key: "investments", label: "Investments", desc: "Investors put money in, it funds purchases, they get a share of the profit" },
+  // docs/41 — public menu opened by a table's code; own module, a restaurant need not have the online store
+  { key: "qr_menu", label: "QR menu", desc: "Guests scan a code on their table and see your menu on their phone" },
   { key: "whatsapp", label: "WhatsApp", desc: "Chats, automatic bill and receipt messages, bot, orders from chat", adminOnly: true },
 ] as const satisfies readonly ModuleDef[];
 

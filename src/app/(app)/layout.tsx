@@ -1,3 +1,4 @@
+import { endPushHere } from "@/lib/push-here";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { HINT_COOKIE } from "@/lib/db/tenant";
@@ -22,7 +23,7 @@ import { businessCountry } from "@/lib/countries";
 import { WhatsappUnreadProvider } from "@/components/whatsapp/UnreadBadge";
 import { OrderAlertsProvider, type AlertConfig } from "@/components/orders/OrderAlerts";
 import { OrderRulesProvider } from "@/components/orders/OrderRules";
-import { alertAfter, canAlert, orderAcceptOf, orderAlertsOf, usesNewOrders } from "@/lib/order-alerts";
+import { alertAfter, canAlert, orderAcceptOf, orderAlertsOf, outsideOrders, usesNewOrders } from "@/lib/order-alerts";
 import { unreadChats } from "@/lib/services/whatsapp-inbox";
 import { liveTopic } from "@/lib/live";
 
@@ -53,6 +54,7 @@ async function signOut() {
     const s = await getSession().catch(() => null);
     redirect(await endImpersonation(s?.business?.id ?? null));
   }
+  await endPushHere();
   await clearImpersonation();
   await (await supabaseServer()).auth.signOut();
   redirect("/login");
@@ -79,7 +81,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const waOn = can(s, "whatsapp.inbox.view") && !isDesktop();
   // the new-order alert and the count on Orders (docs/modules/sales-orders.md §Order alerts). Not while a super admin looks around.
   const settings = s.business.settings as Record<string, unknown>;
-  const alerts = orderAlertsOf(settings), accept = orderAcceptOf(settings), store = !!s.business.enabledModules?.ecommerce;
+  const alerts = orderAlertsOf(settings), accept = orderAcceptOf(settings), store = outsideOrders(s.business.enabledModules);
   const ordersOn = can(s, "sales_order.view_all") && !s.impersonatedBy && usesNewOrders(alerts, accept, store);
   // independent lookups at once: this layout renders on every full load and every router.refresh()
   const [loc, roleRows, landing, bu, wa, orderTopics] = await Promise.all([

@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button, Card, Field, Input, PageHeader } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
@@ -16,7 +17,7 @@ type Mode = "test" | "live";
  * shop's own Razorpay keys for Test and for Live, the webhook address to paste in Razorpay, and where customers may
  * pay online. Secrets are write-only: the screen shows their last four characters.
  */
-export function PaymentsForm({ accounts, initialMode, timeZone, currency }: { accounts: { test: PaymentAccountView; live: PaymentAccountView }; initialMode: Mode; timeZone: string; currency: string }) {
+export function PaymentsForm({ store, accounts, initialMode, timeZone, currency }: { /** has the Online store; without it only the QR menu takes payments (docs/41) */ store: boolean; accounts: { test: PaymentAccountView; live: PaymentAccountView }; initialMode: Mode; timeZone: string; currency: string }) {
   const router = useRouter();
   const [mode, setMode] = useState<Mode>(initialMode);
   const a = accounts[mode];
@@ -60,7 +61,7 @@ export function PaymentsForm({ accounts, initialMode, timeZone, currency }: { ac
         <Card>
           <h2>Razorpay {mode === "test" ? "test" : "live"} keys {a.connected ? (a.checkError ? <span className="ml-1 rounded bg-stop-soft px-1.5 text-[12px] font-semibold text-stop">Not working</span> : <span className="ml-1 rounded bg-brand-soft px-1.5 text-[12px] font-semibold text-brand">Connected</span>) : <span className="ml-1 rounded bg-zebra px-1.5 text-[12px] font-semibold text-ink-soft">Not connected</span>}</h2>
           <p className="-mt-1 mb-2 text-[12.5px] text-ink-soft">
-            {mode === "test" ? "Used by Test store keys only, so a website being built never takes real money. Razorpay › switch to Test Mode › Account & Settings › API keys." : "Used by Live store keys: real money. Razorpay › Account & Settings › API keys (Live Mode)."}
+            {mode === "test" ? "For trying it out, so no real money is taken: Test store keys, and the QR menu on Test keys. Razorpay › switch to Test Mode › Account & Settings › API keys." : "Real money: Live store keys, and the QR menu. Razorpay › Account & Settings › API keys (Live Mode)."}
           </p>
           <div className="flex flex-col gap-2.5">
             <Field label="Key ID" error={err("keyId")}><Input value={f.keyId} onChange={(e) => set({ keyId: e.target.value })} placeholder={mode === "test" ? "rzp_test_…" : "rzp_live_…"} className="font-mono" autoComplete="off" spellCheck={false} /></Field>
@@ -85,14 +86,14 @@ export function PaymentsForm({ accounts, initialMode, timeZone, currency }: { ac
           </div>
         </Card>
         <div className="flex flex-col gap-3">
-          <Card>
+          {!store ? <Note>Guests pay online from the QR menu when it is switched on in <Link href="/qr-menu/settings" className="text-accent">QR menu settings</Link>.</Note> : <Card>
             <h2>Where customers can pay online</h2>
             <div className="flex flex-col divide-y divide-line-soft text-[13.5px]">
               <Row t="Pay online at checkout" s="Shown first on the review screen" on={f.onCheckout} set={(v) => set({ onCheckout: v, onlineOnly: v && f.onlineOnly })} />
               <Row t="Pay bills online" s="Signed-in customers: Account › To pay, and each bill" on={f.onBills} set={(v) => set({ onBills: v })} />
               <Row t="Online payment only" s="Hide cash on delivery and pay at pickup" on={f.onlineOnly} set={(v) => set({ onlineOnly: v })} disabled={!f.onCheckout} />
             </div>
-          </Card>
+          </Card>}
           <Card>
             <h2>When the weighed bill comes to less</h2>
             <p className="-mt-1 mb-2 text-[12.5px] text-ink-soft">More than was paid: the rest is collected on delivery, as a normal due.</p>
@@ -109,7 +110,7 @@ export function PaymentsForm({ accounts, initialMode, timeZone, currency }: { ac
         </div>
       </div>
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="secondary" onClick={() => router.push("/store")}>Cancel</Button>
+        <Button type="button" variant="secondary" onClick={() => router.push(store ? "/store" : "/qr-menu/settings")}>Cancel</Button>
         <Button type="submit" disabled={busy} hotkey="Ctrl+S" data-hotkey="save">{busy ? "Saving…" : a.connected ? "Save" : "Connect"}</Button>
       </div>
     </form>

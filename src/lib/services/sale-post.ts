@@ -4,7 +4,7 @@ import { z } from "zod";
 import Decimal from "decimal.js";
 import * as s from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
-import { editWindowMessage, inEditWindow } from "@/lib/sale-rules";
+import { editDaysOf, editWindowMessage, inEditWindow } from "@/lib/sale-rules";
 import { can, type Session } from "@/lib/auth/session";
 import { chargesTaxedFor, computeLine, computeTotals, findByClientKey, insertDocument, insertLines, refreshPaid, taxContextFor, type LineInput } from "./documents";
 import { issueStock, lotsForLine, reverseDocumentStock, stockTargetsFor, type Tx } from "./stock";
@@ -825,7 +825,7 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
   if (!d || d.status !== "final") throw new AppError("Only billed invoices can be edited here");
   await assertNotWithZatca(tx, d.id);
   if (!can(session, "sale.view_all") && d.createdBy !== session.user.id) throw new AppError("Invoice not found");
-  const days = session.business!.transactionEditDays ?? 30;
+  const days = editDaysOf(session);
   if (!inEditWindow(d.finalisedAt ?? d.docDate, days)) throw new AppError(editWindowMessage(days, "invoice"), undefined, "CONFLICT");
   const ret = await tx.select({ n: sql<number>`count(*)` }).from(s.documents).where(and(eq(s.documents.parentId, d.id), eq(s.documents.type, "sale_return"), sql`${s.documents.status} <> 'cancelled'`));
   if (Number(ret[0]?.n) > 0) throw new AppError("This invoice has returns — edit is not possible. Cancel the return first, or return more items.", undefined, "CONFLICT");

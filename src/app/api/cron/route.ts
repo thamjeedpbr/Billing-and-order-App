@@ -40,6 +40,7 @@ async function run() {
     await enqueue("zatca_watch", {}, { idempotencyKey: `zatca_watch:${new Date().toISOString().slice(0, 13)}` }); // hourly: ZATCA problems to the owner (docs/36 M1)
     // every tick: a PC's ZATCA bill still waiting an hour after it was due is sent from here with that PC's login (docs/36 §9)
     await (await import("@/lib/services/zatca-remote")).queueOverduePcBills().catch((e) => console.error("zatca pc bills:", e instanceof Error ? e.message : e));
+    await (await import("@/lib/services/push")).tellMissed().catch((e) => console.error("push:", e instanceof Error ? e.message : e)); // messages to phones that no change sent (docs/41 §8)
     await enqueue("repair_daily", {}, { idempotencyKey: `repair_daily:${new Date().toISOString().slice(0, 10)}` }); // daily: warranty-ending reminders
     await enqueue("hrm_daily", {}, { idempotencyKey: `hrm_daily:${new Date().toISOString().slice(0, 10)}` }); // daily: staff papers and dates (docs/32 §6)
     await enqueue("depreciation_daily", {}, { idempotencyKey: `depreciation_daily:${new Date().toISOString().slice(0, 10)}` }); // daily: last month's depreciation (modules/accounting.md)

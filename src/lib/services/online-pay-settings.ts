@@ -48,6 +48,13 @@ export async function onlinePayStatus(businessId: number): Promise<{ live: boole
   return { live: !!l, test: !!t, onCheckout: !!(l ?? t)?.onCheckout, onBills: !!(l ?? t)?.onBills };
 }
 
+/** For the QR menu's settings: which Razorpay keys are connected, and is the live webhook set. No keys. */
+export async function razorpayReady(businessId: number): Promise<{ live: boolean; test: boolean; webhook: boolean }> {
+  const db = await getDb();
+  const [t, l] = await Promise.all([paymentAccountOf(db, businessId, "test"), paymentAccountOf(db, businessId, "live")]);
+  return { live: !!l, test: !!t, webhook: !!l?.webhookSecret };
+}
+
 export type SavePaymentAccountInput = {
   mode: Mode; keyId: string; keySecret: string | null; webhookSecret: string | null;
   onCheckout: boolean; onBills: boolean; onlineOnly: boolean; whenLess: "refund" | "keep";

@@ -29,6 +29,7 @@ Live: https://billing-and-order-app.adamclientdata1.workers.dev (Cloudflare Work
 | 12 Locations per company | ✅ | **2026-12-28:** every company can have 2 locations; Super admin › business › Plan & payments › Locations sets another number, and nobody can add past it (docs/19 §14). **2026-12-29:** the same box also sets a price per shop, adds a shop, and turns one off or on (migration 0113). |
 | 12 Repair print layouts | ✅ | **2026-12-29:** Settings › Repair print layouts — own job card and item sticker, any paper size, drag to arrange, pre-printed forms with a picture as a guide, a layout per branch, old versions; New job prints the card and stickers after creating (migration 0112, modules/repair.md §Print layouts). Real label printers and the desktop app still to be checked. |
 | 13 Branch payment accounts | ✅ | **2026-12-31:** Settings › Branch payment accounts — a branch uses the master accounts or its own methods and accounts, followed by every payment screen and the UPI ID on shared bills (modules/payments.md §3d). Next: transfers with a reason, then the daily money report with start / close / verify (mock-up `docs/mockups/daily-money-report.html`). |
+| 14 Transfer money with a reason | ✅ | **2026-12-31:** Accounts › Transfer money — self transfer, to another branch (which confirms it), master account, adjustment, profit sharing; replaces Move money on Make payment (migration 0120, modules/payments.md §3e). The daily money report with start, close and verify is not built yet |
 
 ## Where things live
 
@@ -133,7 +134,7 @@ Every everyday job asks the same three things (who, what, how is it paid) and en
 - **Buy stock** (`PurchaseForm`): supplier picker with add-on-the-spot (`CustomerPicker party="supplier"`), "Has the stock arrived?" and Paid now / Pay later / Part now. One save can receive every line and pay the supplier (`purchase-post.ts createPurchaseTx`; batch / expiry items go on to the receive screen). Test: `tests/purchase-save.test.ts`.
 - **Purchases list**: same shape as Sales bills (date presets, payment tabs, word buttons, phone cards). Shared: `ui/RowMenu`, `LinkTabs`, `lib/dates presetRange`.
 - **Add expense** (`ExpenseForm`): a button per kind, amount, Paid now / Not paid yet. **Add customer or supplier** (`ContactForm`): name, mobile, kind; the rest in folded side sections (`EditorLayout SideMore`).
-- **Receive payment / Make payment** (`/money/receive`, `/money/pay`, `money/SimpleMoney`): people sorted by what is owed, their open bills, a plain line saying what the money clears; Make payment adds salary and Move money (`counter-money.ts duesParties`, `openBillsOf`, `counterTransfer`). The voucher grid stays as "Many payments at once" (`/money?tab=`).
+- **Receive payment / Make payment** (`/money/receive`, `/money/pay`, `money/SimpleMoney`): people sorted by what is owed, their open bills, a plain line saying what the money clears; Make payment adds salary and a link to Transfer money (`counter-money.ts duesParties`, `openBillsOf`). The voucher grid stays as "Many payments at once" (`/money?tab=`).
 - **Counter (both POS screens)**: errors show above open sheets and inside the pay sheet; the cart is kept on the device per location (`useCart`, 12 h); every server step re-enables the buttons after a failure; a required register that is closed turns Pay into "Open the cash register"; the receipt prints after each bill (hidden frame in a browser, self-closing window in the desktop app, off in the Android app; device switch `pos_print`; a second switch `pos_preview`, "Show print preview", shows the receipt first — a panel over the counter in a browser, a waiting window in the desktop app — and prints on Print/Enter); destructive confirms open on Cancel.
 - **Fix**: the Customers / Suppliers "total due" tiles and any single-table use of `balanceSql` summed the wrong rows (drizzle writes bare column names without a join) — `contact-insights.ts contactKpis`.
 - **Not built from the mock-ups**: purchase drafts and print, "send receipt" on a payment, another date on the simple payment screens, an unpaid office expense going on the person's account. Bill and purchase detail pages are unchanged.
@@ -754,6 +755,39 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Migration **0116** (`repair_jobs.ref_no`); new permission `repair.transfer`, given to everyone who had `repair.update`. A shop PC downloads the numbers once after its update (`REFRESH` 9). **The website first, then the desktop release.**
 - Tests: `tests/repair-parity.test.ts`, `tests/repair-import.test.ts`, `tests/sync-client.test.ts`. Tried on a local copy, computer and phone size; not yet on live.
 
+## QR menu, offers — 2026-12-31 — docs/41 §8, §13
+- New screen QR menu › Offers: a title, a message and a picture to guests who agreed, now or at a time; to all of them, those who ordered lately, or those who haven't. Shows sent, opened and not sent.
+- Guests agree with an unticked box beside Notify me (switch: QR menu settings), stop at any time, and get one offer a day at most.
+- Migration **0119** (`push_campaigns`, `offer_sends`, four columns on `guest_devices`; not synced to PCs); new permission `qr_menu.offers`: run `pnpm db:seed`, then tick it in Roles.
+- Tests: `tests/qr-menu-offers.test.ts`. Not yet tried on a real phone.
+
+## QR menu, messages and guests — 2026-12-31 — docs/41 §7, §8, §13
+- After ordering, a guest can tap **Notify me**: their phone gets a message when the order is accepted, ready or not accepted, with the page closed. Switch: QR menu settings, on by default.
+- Staff can switch on a message for new orders on each phone or computer (Settings › Order alerts › This device), for when the app is closed. Website in Chrome or Edge only; the Android app needs Firebase and is not done.
+- New screen QR menu › Guests: name, phone, device, last order, orders, billed, messages; delete a guest.
+- Same migration **0118** (`guest_devices`, `push_subscriptions`, `order_pushes`, none synced to PCs); new permission `qr_menu.guests`: run `pnpm db:seed`, then tick it in Roles. The server needs `DB_CRED_KEY` (it has it) and must reach the push services of Google, Mozilla, Apple and Microsoft.
+- Tests: `tests/qr-menu-push.test.ts`. Tried with a real Chrome on a local copy, not yet on a locked phone.
+
+## QR menu, paying online — 2026-12-31 — docs/41 §5, §13
+- Guests can pay at the table by UPI, card or net banking, into the shop's own Razorpay account. Off until switched on in QR menu settings; "Test keys" tries it without real money and is marked as a test on every screen.
+- The shop rings when the money is in. Unpaid orders are dropped after 30 minutes (`qr_unpaid`, a light job). Cancelling or rejecting a paid order refunds it, on the website only: a shop PC refuses.
+- A walk-in customer's leftover online money is refunded instead of kept as an advance; this counts for the Online store too.
+- Online payments opens for a shop that has only the QR menu. No migration, no new permission.
+- Tests: `tests/qr-menu-pay.test.ts`. Tried on a local copy with a stand-in for Razorpay, not yet with real test keys.
+
+## QR menu, ordering — 2026-12-31 — docs/41 §5–§7, §13
+- Guests order from the table's code: Add or Select, a note per item, name and phone (off / optional / must fill), pay later or cash. The order page follows it by itself: waiting, accepted with the time, ready, or not accepted with the reason. Cancel until accepted.
+- It is a draft sales order with `source = 'web'`, `meta.online.channel = 'qr'` and `table_id`. The alarm, orders board, order page, POS orders and kitchen screen show the table. No migration and no new permission.
+- "Can orders come from outside" is now Online store **or** QR menu (`outsideOrders`, lib/order-alerts.ts).
+- Orders list and order page on computers: billing a walk-in customer's order asks how they paid (it was refused before).
+
+## QR menu, first step — 2026-12-31 — docs/41 §13, docs/42
+- New optional module `qr_menu`: a public menu guests open by scanning a table's code. Read only: ordering, the alarm, Razorpay, push messages and offers are later steps (docs/41 §11).
+- Arrange menu (drag the page's parts, categories and products, with a mouse or a finger), offers slider and banner, own colours, designs made by an AI and pasted in, tables and codes to print, install on the phone.
+- Products with variants show Select, which opens the choices from the bottom.
+- Migration **0118** (4 new tables; 4 columns on `tables_`). New permissions `qr_menu.view / arrange / design / tables / settings`: Admin has them after `pnpm db:seed`, other roles are ticked by hand. A plan with a fixed list of modules needs `qr_menu` added. A shop PC downloads the menu once after its update (`REFRESH` 10). **The website first, then the desktop release.**
+- Tests: `tests/qr-menu-design.test.ts`, `tests/qr-menu-services.test.ts`. Tried on a local copy, computer and phone size; not yet on live, nor on a real phone.
+
 ## Repair brands and devices from online — 2026-12-31 — modules/repair.md §Repair prices
 - Repair prices › "Add devices from online": ready lists for phones, tablets, laptops, desktops and smart watches, by brand, with the newest phones, tablets and watches read from Google Play's list. Before, phones only.
 - New job and Edit: Brand and Model open their list on a click. With "Type freely" a typed name joins the list for next time.
@@ -782,3 +816,9 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Parts, labour, prices and discounts of a delivered job can be corrected; same bill number, stock and money follow. Same limits as any billed invoice (Settings › Business "Edit / delete bills for (days)").
 - The bill page of a repair opens it; the invoice form is no longer offered for repair and rental bills (its save always refused them).
 - No migration, no new permission (`sale.update`). Tests: `tests/repair-edit-bill.test.ts`.
+
+## Edit limit by role, Fix payment — 2026-12-31 — modules/permissions-roles.md §Scopes, modules/payments.md §Fix payment
+- Settings › Roles › Edit limit: same as company, own days, or any time. Admin has no limit. Covers sales, repair bills, purchases and their payments.
+- Fix on a payment corrects method, account, amount and reference; a closed register or locked month is adjusted with entries dated today.
+- Removing a purchase payment now follows the same limit.
+- Migration 0117 (`roles.edit_days`). No new permission. Tests: `tests/payment-correct.test.ts`, `tests/edit-window.test.ts`.

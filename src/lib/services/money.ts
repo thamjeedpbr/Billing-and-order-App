@@ -194,8 +194,9 @@ export async function voucherEntries(direction: "in" | "out", date: string): Pro
       coalesce(c.display_name, ed.party, (select l.name from ledgers l where 'ledger:' || l.id = p.ledger_key),
         (select trim(u.first_name || ' ' || coalesce(u.last_name, '')) from users u where 'staff:' || u.id = p.ledger_key),
         case when p.transfer_id is not null then (select (case when p2.direction = 'in' then 'To ' else 'From ' end) || a2.name from payments p2 join payment_accounts a2 on a2.id = p2.account_id
-                                                   where p2.transfer_id = p.transfer_id and p2.id <> p.id limit 1) end) as party,
-      case when p.transfer_id is not null then 'Transfer' when p.ledger_key like 'staff:%' then (case when p.direction = 'out' then 'Salary / advance paid' else 'Advance returned' end) when p.ledger_key is not null then 'Ledger'
+                                                   where p2.transfer_id = p.transfer_id and p2.id <> p.id limit 1) end,
+        case when v.reason = 'branch' then (select 'To ' || a3.name from payment_accounts a3 where a3.id = v.to_account_id) when v.reason = 'adjust' then acc.name end) as party,
+      case when v.reason = 'adjust' then 'Adjustment' when v.reason = 'share' then 'Profit share' when v.reason = 'branch' and v.confirmed_at is null and v.cancelled_at is null then 'Transfer, on the way' when p.transfer_id is not null then 'Transfer' when p.ledger_key like 'staff:%' then (case when p.direction = 'out' then 'Salary / advance paid' else 'Advance returned' end) when p.ledger_key is not null then 'Ledger'
            when ed.party is not null then ed.what
            -- an expense on the voucher cancelled later: its money came back by a refund (review M4)
            when exists (select 1 from payments r where r.refund_of_payment_id = p.id and r.deleted_at is null) then 'Given back'

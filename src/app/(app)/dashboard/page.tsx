@@ -4,6 +4,7 @@ import { UsedDevicesWidget } from "@/components/dashboard/widgets/UsedDevicesWid
 import { RentalWidget } from "@/components/dashboard/widgets/RentalWidget";
 import { HrWidget } from "@/components/dashboard/widgets/HrWidget";
 import { LaneWidget } from "@/components/dashboard/widgets/LaneWidget";
+import { MoneyOnTheWay } from "@/components/dashboard/MoneyOnTheWay";
 import { ZatcaExpiryNotice } from "@/components/dashboard/ZatcaExpiryNotice";
 import { taxWords } from "@/lib/tax-system";
 import Link from "next/link";
@@ -112,6 +113,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       )}
 
       {taxWords(s.business).zatca && can(s, "settings.business") && <Suspense fallback={null}><ZatcaExpiryNotice session={s} /></Suspense>}
+      {can(s, "payment.create") && <Suspense fallback={null}><MoneyOnTheWay session={s} /></Suspense>}
       {anyTile && <Suspense key={`k${key}`} fallback={<StatsSkeleton n={4} />}><KpiTiles session={s} f={f} access={a} /></Suspense>}
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_380px]">

@@ -101,12 +101,14 @@ New → Preparing → Ready → Done, the same on phones, tablets and desktops (
 
 ### Order alerts
 Settings › Order alerts (`businesses.settings.orderAlerts`, rules in `lib/order-alerts.ts`): on / off, online and staff orders, until reviewed / one minute / once, sound, roles, shop hours only, tell the owner after some minutes. Each device keeps its own on / off, volume, vibration and "order is ready" chime (Settings › Order alerts › This device, `lib/order-ring.ts`).
+- An order from a table's code (docs/41) shows the table in large letters. It rings outside shop hours too.
 - Full screen on phones, a pop-up from 640 px, over any page. One minute of silence is per device.
 - It stops on every device when somebody opens, accepts or rejects the order (`meta.reviewed`). The person who took an order lands on it straight away; that is not a review, and it never rings for them.
 - Travels on the live updates the app already has: Supabase Realtime on the website, the shop PC's own stream (`/api/live`) on the shop Wi-Fi, so it works there without internet. `api/poll/new-orders` is the fallback.
 - Rings only while the app is open on the screen. A browser allows sound after the first tap on the page; until then the alert shows without it.
 - Online orders older than 24 hours, and staff orders older than 30 minutes, stay on the board without ringing.
-- **Not built:** ringing on a locked phone or with the app closed. It needs push (Firebase) in the Android app.
+- With the app closed, a phone or computer can get a **message** for each new online or QR order: Settings › Order alerts › This device (website in Chrome or Edge, docs/41 §13). It follows the same roles and locations; signing out ends it.
+- **Not built:** ringing, or a message, on a locked phone with the Android app. It needs push (Firebase) in the app.
 
 ### Accepting orders
 Settings › Order alerts › Accepting orders (`businesses.settings.orderAccept`): online orders wait for staff or are accepted by themselves (one to be paid online waits for the money); staff orders go straight to Preparing or wait in New; the usual ready time; the reasons to reject.

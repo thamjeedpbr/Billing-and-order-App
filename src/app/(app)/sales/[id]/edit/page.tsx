@@ -4,7 +4,7 @@ import { itemName } from "@/lib/format";
 import { storedPriceMode } from "@/lib/services/documents";
 import { redirect } from "next/navigation";
 import { can, ForbiddenError, requirePermission } from "@/lib/auth/session";
-import { finalEditable } from "@/lib/sale-rules";
+import { editDaysOf, finalEditable } from "@/lib/sale-rules";
 import { getSale } from "@/lib/services/sales";
 import { billJobId } from "@/lib/services/repair";
 import { saleFormOptions } from "@/lib/services/sale-options";
@@ -25,7 +25,7 @@ export default async function EditSalePage({ params }: { params: Promise<{ id: s
   if (sale.status === "draft") { if (!can(session, "sale.create")) throw new ForbiddenError("sale.create"); }
   // A billed invoice opens in edit mode only when editFinalSaleTx would accept it; otherwise back to the invoice. Not while
   // answering the save that just billed this draft: the form has to stay until it has printed and opened the bill itself.
-  else if (!(await headers()).has("next-action") && (!can(session, "sale.update") || !finalEditable(sale, session.business!.transactionEditDays ?? 30))) redirect(`/sales/${sale.id}`);
+  else if (!(await headers()).has("next-action") && (!can(session, "sale.update") || !finalEditable(sale, editDaysOf(session)))) redirect(`/sales/${sale.id}`);
   // lines split across batches keep their batches (sent back on save) unless the line's qty changes
   const splitLines = new Set(((sale.meta as { batchSplit?: number[] } | null)?.batchSplit ?? []).map(Number));
   const picks = sale.status === "final" && splitLines.size && can(session, "sale.choose_batch") ? await lineBatchPicks(await getDb(), session.business!.id, sale.id) : new Map<number, Array<{ layerId: number; qty: string }>>();

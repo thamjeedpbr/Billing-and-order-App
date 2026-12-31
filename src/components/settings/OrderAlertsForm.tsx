@@ -28,7 +28,7 @@ export function OrderAlertsForm({ initial, roles, store }: { initial: OrderAlert
       <Rows><Row label="Alert for new orders"><Toggle label="Alert for new orders" on={v.enabled} onChange={(enabled) => set({ enabled })} /></Row></Rows>
       {v.enabled && <>
         <Rows title="Which orders ring">
-          <Row label="Online orders" hint={store ? "From your online store" : "The Online store module is off, so none arrive"}><Toggle label="Online orders" on={v.online} disabled={!store} onChange={(online) => set({ online })} /></Row>
+          <Row label="Online orders" hint={store ? "From your online store and your tables' QR menu" : "The Online store and QR menu modules are off, so none arrive"}><Toggle label="Online orders" on={v.online} disabled={!store} onChange={(online) => set({ online })} /></Row>
           <Row label="Orders taken by staff" hint="From the POS and other phones. It never rings for the person who took it"><Toggle label="Orders taken by staff" on={v.staff} onChange={(staff) => set({ staff })} /></Row>
         </Rows>
         <Rows title="How it rings">{RING.map((x) => <Row key={x.v} as="label" label={x.label} hint={x.hint}><Radio name="ring" checked={v.ring === x.v} onChange={() => set({ ring: x.v })} /></Row>)}</Rows>
@@ -39,7 +39,7 @@ export function OrderAlertsForm({ initial, roles, store }: { initial: OrderAlert
           <Row as="label" label="Only these roles"><Radio name="who" checked={picked !== null} onChange={() => set({ roleIds: picked ?? [] })} /></Row>
           {picked && roles.map((r) => (
             <Row key={r.id} as="label" label={<span className="pl-4">{r.name}</span>}><input type="checkbox" checked={picked.includes(r.id)} onChange={(e) => set({ roleIds: e.target.checked ? [...picked, r.id] : picked.filter((x) => x !== r.id) })} className="h-5 w-5 accent-[var(--accent)]" /></Row>))}
-          {store && <Row label="Only in shop hours" hint="Your online store's opening hours. Other orders wait silently in New"><Toggle label="Only in shop hours" on={v.shopHours} onChange={(shopHours) => set({ shopHours })} /></Row>}
+          {store && <Row label="Only in shop hours" hint="Your online store's opening hours. Other orders wait silently in New. QR menu orders always ring"><Toggle label="Only in shop hours" on={v.shopHours} onChange={(shopHours) => set({ shopHours })} /></Row>}
         </Rows>
         {picked && <Rows title="If nobody answers">
           <Row label="Also alert the owner" hint="Administrators who aren't in the roles above"><Toggle label="Also alert the owner" on={v.owner} onChange={(owner) => set({ owner })} /></Row>

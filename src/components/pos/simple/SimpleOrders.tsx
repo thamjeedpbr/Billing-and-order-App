@@ -87,7 +87,7 @@ export function SimpleOrders({
             <button type="button" onClick={() => { setCancelling(o); setReason(null); }} aria-label={t("More for token {n}", { n: tokenOf(o) })} className="flex h-10 w-10 items-center justify-center rounded-full text-[22px] text-ink-soft active:bg-black/10">⋯</button>
           </div>
         </div>
-        <div className="text-[17px] font-semibold">{o.customer ?? t("Walk-in")}{o.orderType === "delivery" ? ` · ${t("🛵 Delivery")}` : o.orderType === "dine_in" ? ` · ${t("🍽 Dine-in")}` : ""}</div>
+        <div className="text-[17px] font-semibold">{o.customer ?? t("Walk-in")}{o.orderType === "delivery" ? ` · ${t("🛵 Delivery")}` : o.table ? ` · ${o.table}` : o.orderType === "dine_in" ? ` · ${t("🍽 Dine-in")}` : ""}</div>
         {o.itemsSummary && (
           <ul className="text-[15px] leading-snug text-ink">
             {itemLines(o.itemsSummary).map((line, i) => <li key={i} className={line.startsWith("+") ? "text-ink-soft" : ""}>{line.startsWith("+") ? t("{n} more", { n: line.slice(1) }) : `• ${line}`}</li>)}

@@ -15,7 +15,7 @@ import type { Tx } from "./stock";
 import { assertOpenPeriod, assertRegistersOpen } from "./period-lock";
 import { refundVoidedAdvancesTx } from "./advance-post";
 import { logEvent } from "@/lib/db/log";
-import { assertAccountsMine } from "@/lib/auth/locations";
+import { assertAccountsMine, inMyLocations } from "@/lib/auth/locations";
 import { openRegisterFor } from "./register";
 import { moneyAmount } from "@/lib/money-input";
 import { splitField } from "@/lib/payments/split";
@@ -238,6 +238,8 @@ export async function cancelMoneyVoucherTx(tx: Tx, session: Session, id: number,
   const [v] = await tx.select().from(s.moneyVouchers).where(and(eq(s.moneyVouchers.id, id), eq(s.moneyVouchers.businessId, bid))).for("update");
   if (!v) throw new AppError("Voucher not found");
   if (v.cancelledAt) throw new AppError("This voucher is already cancelled");
+  // money another branch confirmed also leaves that branch's account
+  if (v.reason === "branch" && v.confirmedAt && !inMyLocations(session, v.toLocationId)) throw new AppError("The other branch already has this money. Ask someone who works in both branches to cancel it.");
   await assertOpenPeriod(tx, bid, v.voucherDate);
   const pays = await tx.select({ id: s.payments.id }).from(s.payments).where(and(eq(s.payments.voucherId, id), isNull(s.payments.deletedAt)));
   const pids = pays.map((p) => p.id);

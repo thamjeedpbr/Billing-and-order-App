@@ -7,7 +7,7 @@ import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
-import { editWindowMessage, inEditWindow } from "@/lib/sale-rules";
+import { editDaysOf, editWindowMessage, inEditWindow } from "@/lib/sale-rules";
 import { editWindowSql } from "./edit-window";
 import { can, getSession, type Session, assertServerSession } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
@@ -139,7 +139,7 @@ export const changePurchaseStatus = action({
       // Settings › Business "Edit / delete bills for (days)": once stock is in, undoing the receipt or cancelling only inside the window
       const [cur] = await tx.select({ status: s.documents.status, finalisedAt: s.documents.finalisedAt, docDate: s.documents.docDate }).from(s.documents)
         .where(and(eq(s.documents.id, input.id), eq(s.documents.businessId, session.business!.id), eq(s.documents.type, "purchase")));
-      const days = session.business!.transactionEditDays ?? 30;
+      const days = editDaysOf(session);
       if (cur && (cur.status === "received" || cur.status === "partially_received") && !inEditWindow(cur.finalisedAt ?? cur.docDate, days)) throw new AppError(editWindowMessage(days, "purchase"), undefined, "CONFLICT");
       return changePurchaseStatusTx(tx, session, input);
     });
@@ -236,6 +236,7 @@ export const deletePayment = action({
       // row locks: two removes of the same payment, or a remove racing a new payment on the bill, run one after the other
       const [p] = await tx.select().from(s.payments).where(and(eq(s.payments.id, paymentId), eq(s.payments.businessId, bid), isNull(s.payments.deletedAt))).for("update");
       if (!p) throw new AppError("Payment not found");
+      if (!inEditWindow(p.createdAt, editDaysOf(session))) throw new AppError(editWindowMessage(editDaysOf(session), "payment"), undefined, "CONFLICT");
       await tx.select({ id: s.documents.id }).from(s.documents)
         .where(sql`${s.documents.id} in (select document_id from payment_allocations where payment_id = ${paymentId})`).orderBy(s.documents.id).for("update");
       await assertOpenPeriod(tx, bid, p.paidAt);
@@ -323,7 +324,7 @@ export async function listPurchases(session: Session, q: PurchaseListQuery & { n
   const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 25;
   const where = purchaseListWhere(session, q);
   const col = purchaseSortCol(q.sort);
-  const inWindow = editWindowSql(session.business!.transactionEditDays ?? 30);
+  const inWindow = editWindowSql(editDaysOf(session));
   const noReturn = sql`not exists (select 1 from documents rr where rr.parent_id = ${s.documents.id} and rr.type = 'purchase_return' and rr.status <> 'cancelled')`;
   const rows = await db.select({
     id: s.documents.id, docNo: s.documents.docNo, referenceNo: s.documents.referenceNo, docDate: s.documents.docDate, expectedAt: s.documents.expectedAt, status: s.documents.status, paymentStatus: s.documents.paymentStatus,

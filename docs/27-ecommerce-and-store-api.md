@@ -463,6 +463,9 @@ automatically — the customer's Cancel on the shop front, and staff's **Cancel 
 `ecommerce.refund`). Online payments are in the day book under the Razorpay method; Razorpay's settlement to the
 bank is a normal transfer entry later (v1: by hand).
 
+**The QR menu** (docs/41) takes payments with the same account, books and refunds, by its own switch. Money of the shared
+"Walk-in customer" that no order or bill took is always refunded, never kept as an advance.
+
 **Data (migration 0045):** `ecom_payment_accounts` (business database, local-only, not synced: provider, mode, key id,
 sealed secrets with their last four, webhook token, checked at / error, the switches, **When the bill is less**) and
 `ecom_online_payments` (local-only: purpose order / bill / account, the Razorpay order and payment, amount, status,

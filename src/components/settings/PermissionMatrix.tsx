@@ -4,6 +4,8 @@ import type { PermissionDef } from "@/lib/auth/permissions";
 import { moduleOfPermission } from "@/lib/modules/registry";
 
 type Mode = "checkbox" | "override";
+/** Paying online serves the QR menu too, without the Online store (see can() in lib/auth/session.ts). */
+const PAY_KEYS = new Set(["ecommerce.payments", "ecommerce.refund"]);
 /**
  * Grouped permission grid. mode="checkbox": role permissions (name="permissions").
  * mode="override": per-user tri-state (inherit / allow / deny) posted as override.<key>.
@@ -13,7 +15,7 @@ export function PermissionMatrix({ defs, initial, mode = "checkbox", inherited, 
 }) {
   const groups = useMemo(() => {
     const m = new Map<string, PermissionDef[]>();
-    defs.forEach((d) => { const g = d.key.split(".")[0]!; if (modules && !modules.has(moduleOfPermission(d.key))) return; m.set(g, [...(m.get(g) ?? []), d]); });
+    defs.forEach((d) => { const g = d.key.split(".")[0]!; if (modules && !modules.has(moduleOfPermission(d.key)) && !(modules.has("qr_menu") && PAY_KEYS.has(d.key))) return; m.set(g, [...(m.get(g) ?? []), d]); });
     return [...m.entries()];
   }, [defs, modules]);
   const [checked, setChecked] = useState<Set<string>>(() => new Set(Array.isArray(initial) ? initial : []));

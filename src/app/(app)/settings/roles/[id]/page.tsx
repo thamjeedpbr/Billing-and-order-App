@@ -20,5 +20,5 @@ export default async function EditRole({ params }: { params: Promise<{ id: strin
     </div>
   );
   await requirePermission("role.update");
-  return <RoleForm id={r.id} initial={r} defs={PERMISSIONS} modules={enabledModules(session)} />;
+  return <RoleForm companyEditDays={session.business!.transactionEditDays ?? 30} id={r.id} initial={r} defs={PERMISSIONS} modules={enabledModules(session)} />;
 }
