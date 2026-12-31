@@ -356,7 +356,7 @@ export async function labelPrinters(session: Session, tx?: Tx): Promise<LabelPri
 }
 
 /** What the "Print to label printer" box needs to know about a printer (components/print/LabelPrinterBox.tsx). */
-export const labelPrinterOption = (p: LabelPrinterRow) => ({ id: p.id, name: p.name, profile: p.cfg.profile, dpi: p.cfg.dpi, connection: p.connection, networked: p.connection === "network" && !!p.ip });
+export const labelPrinterOption = (p: LabelPrinterRow) => ({ id: p.id, name: p.name, profile: p.cfg.profile, dpi: p.cfg.dpi, connection: p.connection, queued: !notQueueable(p) });
 
 async function labelPrinter(tx: Tx, session: Session, printerId: number) {
   const p = (await labelPrinters(session, tx)).find((x) => x.id === printerId);
@@ -379,16 +379,17 @@ export function labelRunCommands(session: Session, cfg: LabelPrinter, template: 
   return { commands: encodeLabels(job, cfg), labels, skippedLines };
 }
 
-/** Why a printer can't take a queued job (it has no network address / it is plugged into a computer), or null. */
+/** Why a printer can't take a queued job (it has no network address / it is plugged into a computer), or null. A Bluetooth one is printed by the device it is paired with. */
 function notQueueable(p: { connection: string; ip: string | null }) {
   if (p.connection === "usb_local") return "This label printer is plugged into a computer — print from Chrome or Edge on that computer, or use Download .prn";
+  if (p.connection === "bluetooth") return null;
   if (p.connection !== "network" || !p.ip) return "This label printer has no network address — set its IP in Settings › Printers, or use Download .prn";
   return null;
 }
 
 /**
- * Queue a label run on a network label printer (`print_jobs.kind = 'label'`; the shop PC / print agent sends the
- * commands as they are — lib/print/bytes.ts). Returns the job id, how many labels, and how many lines were left out
+ * Queue a label run on a network or Bluetooth label printer (`print_jobs.kind = 'label'`; the shop PC / print agent, or
+ * the device the Bluetooth printer is paired with, sends the commands as they are — lib/print/bytes.ts). Returns the job id, how many labels, and how many lines were left out
  * (another script with no picture for it). `items` may be product labels or labels already placed (lib/label-kinds.ts).
  */
 export async function queueLabelPrint(tx: Tx, session: Session, input: { printerId: number; template: LabelTemplate; items: ThermalItem[]; glyphs?: GlyphWire[] | null }) {
