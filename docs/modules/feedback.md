@@ -9,7 +9,7 @@ Customers rate a repair, a rental, a used device they bought or an ordinary bill
 
 ## Screens
 - **Feedback** (`/feedback`): KPIs (average, answered %, recommend %, open follow-ups), star spread, per-question averages, tabs (answered / waiting / follow-up / closed), filters, side panel with the record link and follow-up box; **Staff** view (`?view=staff`, `feedback.view_all_staff`) — average per staff member (the repair technician, the biller…). Without `view_all_staff` a user sees feedback on their own work only.
-- **Repair CRM** (`/repairs/crm`, modules/repair.md): delivered repairs to call or message. Ratings taken on a call and "call later" land here too, so Call back can hold rows without stars.
+- **Repair CRM** (`/repairs/crm`, modules/repair.md): delivered repairs to call or message. Its panel can also send the company's Google review link. Ratings taken on a call and "call later" land here too, so Call back can hold rows without stars.
 - On the record: a feedback chip / Ask button (`FeedbackSlot`) on the repair job (delivered), rental (returned), used device (sold) and bill pages.
 - **Settings › Feedback** (`feedback.settings`): per source on / delay / title / questions; recommend and comment on/off; edit days; low-rating rule; Google review link.
 

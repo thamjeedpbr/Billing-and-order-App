@@ -13,6 +13,7 @@ import type { SP } from "@/components/crud/SimpleCrudPage";
 import { linker, num, str } from "@/lib/list-params";
 import { localDay } from "@/lib/dates";
 import { fmtDate } from "@/lib/format";
+import { feedbackSettings, GOOGLE_ASK_NOTE } from "@/lib/services/feedback-config";
 
 /**
  * Repair CRM (modules/repair.md, mock-up docs/mockups/repair-crm.html): every delivered repair by how far its feedback
@@ -35,7 +36,7 @@ export default async function RepairCrmPage({ searchParams }: { searchParams: SP
   const link = linker("/repairs/crm", { ...f, page }, { tab: "contact", page: 1 });
   const tz = session.business!.timeZone, day = (v: string) => fmtDate(v, tz);
   const ago = (v: string) => { const n = Math.round((Date.parse(list.today) - Date.parse(localDay(new Date(v), tz))) / 86400_000); return n <= 0 ? "today" : n === 1 ? "yesterday" : `${n} days ago`; };
-  const last = (r: CrmRow) => (r.lastKind === "whatsapp" ? "Message sent" : r.lastNote ?? null);
+  const last = (r: CrmRow) => (r.lastKind === "whatsapp" && r.lastNote !== GOOGLE_ASK_NOTE ? "Message sent" : r.lastNote ?? null);
   const stateOf = (r: CrmRow) => <Badge tone={STATE[r.state].tone}>{STATE[r.state].label}{r.state === "callback" && r.due ? ` ${r.due <= list.today ? (r.due === list.today ? "today" : "late") : day(r.due)}` : ""}</Badge>;
   const canAsk = can(session, "feedback.ask");
   const filtered = Boolean(f.q || f.tech || f.from || f.to);
@@ -80,7 +81,7 @@ export default async function RepairCrmPage({ searchParams }: { searchParams: SP
             <Pager page={page} pages={list.pages} href={(p) => link({ page: p })} />
           </>}
         </div>
-        {job && <CrmPanel key={`${job.id}-${job.history.length}`} job={{ ...job, device: deviceName(job), deliveredText: `Delivered ${day(job.deliveredAt)}${job.technician ? ` · ${job.technician}` : ""}` }} picked={!!asked} closeHref={link()} today={list.today} canAsk={canAsk} />}
+        {job && <CrmPanel key={`${job.id}-${job.history.length}`} job={{ ...job, device: deviceName(job), deliveredText: `Delivered ${day(job.deliveredAt)}${job.technician ? ` · ${job.technician}` : ""}` }} picked={!!asked} closeHref={link()} today={list.today} canAsk={canAsk} googleUrl={feedbackSettings(session.business!.settings as Record<string, unknown>).googleReviewUrl} canSetup={can(session, "feedback.settings")} />}
       </div>
     </div>
   );
