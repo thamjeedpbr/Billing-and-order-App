@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { crmCallAction, crmMessageAction } from "@/app/(app)/repairs/crm/actions";
+import { crmCallAction, crmMessageAction, crmReviewAction } from "@/app/(app)/repairs/crm/actions";
 import { Button, Checkbox, Choice, Field, Input, Textarea } from "@/components/ui";
 import { PhoneCard } from "@/components/ui/PhoneCard";
 import { toast } from "@/components/ui/toast";
@@ -14,20 +14,32 @@ import { fmtDate, fmtDateTime } from "@/lib/format";
 import type { CrmJob } from "@/lib/services/repair-crm";
 
 const words = (customer: string, device: string, link: string) => `Hi ${customer}, how is your ${device} after the repair? Could you tell us how we did? It takes 10 seconds: ${link}`;
+const reviewWords = (customer: string, link: string) => `Hi ${customer}, thank you for choosing us. Please rate us on Google: ${link}`;
 
-/** Marks the customer as asked and opens WhatsApp with the message. */
-function useSend() {
-  const router = useRouter(), country = useBusinessCountry(), origin = usePublicOrigin();
+/** Notes the send on the server, then opens WhatsApp with the words it gives back. */
+function useWhatsApp() {
+  const router = useRouter(), country = useBusinessCountry();
   const [pending, start] = useTransition();
-  const send = (r: { id: number; customer: string; mobile: string | null; device: string }, done?: () => void) => start(async () => {
+  const open = (mobile: string | null, message: () => Promise<{ ok: true; text: string } | { ok: false; error: string }>, done?: () => void) => start(async () => {
     // open the window first: browsers block one opened after an await
     const win = window.open("about:blank", "_blank");
-    const res = await crmMessageAction({ jobId: r.id });
-    if (!res.ok) { win?.close(); toast(res.error.message, "error"); return; }
-    const url = waLink(r.mobile, country, words(r.customer, r.device, `${origin}${res.data.path}`));
+    const res = await message();
+    if (!res.ok) { win?.close(); toast(res.error, "error"); return; }
+    const url = waLink(mobile, country, res.text);
     if (win) win.location.href = url; else window.location.href = url;
     if (done) done(); else router.refresh();
   });
+  return { pending, open };
+}
+
+/** Marks the customer as asked and sends the feedback link. */
+function useSend() {
+  const origin = usePublicOrigin();
+  const { pending, open } = useWhatsApp();
+  const send = (r: { id: number; customer: string; mobile: string | null; device: string }, done?: () => void) => open(r.mobile, async () => {
+    const res = await crmMessageAction({ jobId: r.id });
+    return res.ok ? { ok: true, text: words(r.customer, r.device, `${origin}${res.data.path}`) } : { ok: false, error: res.error.message };
+  }, done);
   return { pending, send };
 }
 
@@ -51,9 +63,14 @@ export function CrmCard({ r, pills, openHref, canAsk }: { r: { id: number; custo
 const RESULTS = [["answered", "Answered"], ["no_answer", "No answer"], ["later", "Call later"]] as const;
 
 /** The customer in hand: call, send the message, write down the call, and what happened before. A sheet on phones. */
-export function CrmPanel({ job, picked, closeHref, today, canAsk }: { job: CrmJob & { device: string; deliveredText: string }; /** opened by the user (phones show it only then) */ picked: boolean; closeHref: string; today: string; canAsk: boolean }) {
+export function CrmPanel({ job, picked, closeHref, today, canAsk, googleUrl, canSetup }: { job: CrmJob & { device: string; deliveredText: string }; /** opened by the user (phones show it only then) */ picked: boolean; closeHref: string; today: string; canAsk: boolean; /** the company's Google review link, "" when not set */ googleUrl: string; canSetup: boolean }) {
   const router = useRouter(), tz = useTimeZone();
   const { pending: sending, send } = useSend();
+  const review = useWhatsApp();
+  const askReview = () => review.open(job.mobile, async () => {
+    const res = await crmReviewAction({ jobId: job.id });
+    return res.ok ? { ok: true, text: reviewWords(job.customer, res.data.url) } : { ok: false, error: res.error.message };
+  });
   const [result, setResult] = useState<(typeof RESULTS)[number][0]>("answered");
   const [rating, setRating] = useState(0); const [noRating, setNoRating] = useState(false);
   const [note, setNote] = useState(""); const [nextAt, setNextAt] = useState(""); const [close, setClose] = useState(job.state === "callback");
@@ -79,7 +96,9 @@ export function CrmPanel({ job, picked, closeHref, today, canAsk }: { job: CrmJo
       <div className="grid grid-cols-2 gap-2">
         {job.mobile ? <a href={`tel:${job.mobile}`} className="flex h-[38px] items-center justify-center rounded-lg bg-brand text-[14px] font-semibold text-white max-sm:h-11">Call</a> : <Button type="button" disabled>Call</Button>}
         <Button type="button" variant="secondary" disabled={!canSend || sending} onClick={() => send(job, done)}>{job.state === "waiting" ? "Send again" : "Send message"}</Button>
+        {googleUrl && <Button type="button" variant="secondary" className="col-span-2" disabled={!canAsk || !job.mobile || job.optOut || review.pending} onClick={askReview}>Ask for Google review</Button>}
       </div>
+      {!googleUrl && canSetup && <p className="text-[13px] text-ink-soft">To ask for Google reviews, add your review link in <Link href="/settings/feedback" className="font-medium text-accent hover:underline">Settings › Feedback</Link>.</p>}
       {canSend ? <p className="rounded-lg bg-zebra px-3 py-2 text-[13px] text-ink-soft">{words(job.customer, job.device, "(link)")}</p>
         : job.optOut && <p className="text-[13px] text-ink-soft">This customer asked not to get messages.</p>}
       {(job.rating || job.comment || job.due) && <div className="border-t border-line-soft pt-3">

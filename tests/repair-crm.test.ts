@@ -7,7 +7,7 @@ import * as schema from "../src/lib/db/schema";
 import { PERMISSIONS } from "../src/lib/auth/permissions";
 import type { Session } from "../src/lib/auth/session";
 import type { Tx } from "../src/lib/services/stock";
-import { cleanCrmFilter, crmCallSchema, crmCallTx, crmJob, crmMessageTx, listCrm } from "../src/lib/services/repair-crm";
+import { cleanCrmFilter, crmCallSchema, crmCallTx, crmJob, crmMessageTx, crmReviewTx, listCrm } from "../src/lib/services/repair-crm";
 import { cleanFeedbackFilter, feedbackSummary, listFeedback, submitFeedbackTx, submitSchema } from "../src/lib/services/feedback";
 import { localDay } from "../src/lib/dates";
 
@@ -129,6 +129,23 @@ run("repair CRM", () => {
     await f.call(b, { result: "answered", noRating: true });
     await submitFeedbackTx(tx, link, submitSchema.parse({ rating: 1 }));
     expect(await f.state(b)).toBe("callback");
+  }));
+
+  it("sends the Google review link without moving the customer", () => inRollback(async (tx) => {
+    const f = await fixture(tx);
+    const a = await f.job(), out = await f.job({ optOut: true }), none = await f.job({ mobile: "" });
+    const link = "https://g.page/r/abc/review";
+    const withLink = { ...f.s, business: { ...f.s.business!, settings: { feedback: { googleReviewUrl: link, googleAsk: false } } } } as Session;
+    const ask = (id: number, as = withLink) => tx.transaction((sp) => crmReviewTx(sp, as, id));
+    await expect(ask(a, f.s)).rejects.toThrow("review link");
+    await expect(ask(out)).rejects.toThrow("not to get messages"); await expect(ask(none)).rejects.toThrow("no mobile");
+    expect((await ask(a)).url).toBe(link);
+    expect(await f.state(a)).toBe("contact");
+    expect((await crmJob(f.s, a))!.history.map((x) => x.note)).toEqual(["Google review link sent"]);
+    // someone who already rated can be asked too
+    await f.call(a, { result: "answered", rating: 2, note: "Slow" });
+    await ask(a);
+    expect(await f.state(a)).toBe("callback");
   }));
 
   it("a call back without an answer is on the Feedback page too, and its count agrees", () => inRollback(async (tx) => {

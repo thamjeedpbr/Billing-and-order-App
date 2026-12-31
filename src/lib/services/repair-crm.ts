@@ -9,7 +9,7 @@ import { localDay } from "@/lib/dates";
 import { logEvent } from "@/lib/db/log";
 import type { Tx } from "./stock";
 import { requestFeedbackTx } from "./feedback";
-import { feedbackSettings, needsFollowUp } from "./feedback-config";
+import { feedbackSettings, GOOGLE_ASK_NOTE, needsFollowUp } from "./feedback-config";
 import { repairScope, repairScopeSql } from "./repair";
 
 /**
@@ -145,4 +145,19 @@ export async function crmMessageTx(tx: Tx, session: Session, jobId: number) {
   await log("whatsapp", "Feedback message");
   await logEvent(tx, { businessId: session.business!.id, userId: session.user.id, entity: "feedback", entityId: f.id, action: "crm_message" });
   return { id: f.id, path: `/f/${token}` };
+}
+
+/**
+ * "Ask for Google review": notes the send and gives the company's review link (Settings › Feedback). Anyone delivered
+ * may be asked, rated or not, and they stay in the tab they were in: the review is written on Google, not here.
+ */
+export async function crmReviewTx(tx: Tx, session: Session, jobId: number) {
+  const url = feedbackSettings(session.business!.settings as Record<string, unknown>).googleReviewUrl;
+  if (!url) throw new AppError("Add your Google review link in Settings › Feedback");
+  const { job, f, log } = await open(tx, session, jobId);
+  if (!job.mobile) throw new AppError("This customer has no mobile number");
+  if (job.optOut) throw new AppError("This customer asked not to get messages");
+  await log("whatsapp", GOOGLE_ASK_NOTE);
+  await logEvent(tx, { businessId: session.business!.id, userId: session.user.id, entity: "feedback", entityId: f.id, action: "crm_google" });
+  return { id: f.id, url };
 }

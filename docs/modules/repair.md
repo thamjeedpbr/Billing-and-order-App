@@ -393,6 +393,7 @@ delivery receipt prints what was earned. Rules: modules/loyalty.md §5a. Tests: 
 - **Tabs:** To contact (nobody messaged or got an answer yet) · Message sent · Call back · Feedback received · All delivered. Filters: search, technician, delivered dates.
 - **Write down the call:** *Answered* with stars and words goes on the job's feedback; at or below the low-rating setting it opens a call back. "Customer gave no rating" closes it. *No answer* is only logged, the customer stays where they were. *Call later* needs a day and moves them to Call back. Once there are stars (from the link or a call) staff can't change them, only log calls and settle the call back; the customer can still change them by the link for the days set in Settings › Feedback.
 - **Send message** marks the customer as asked, logs it and opens WhatsApp with the link. Not for customers without a mobile, who opted out, or who already answered.
+- **Ask for Google review** (panel, needs `feedback.ask`): WhatsApp with the company's review link from Settings › Feedback. Any delivered customer with a mobile who takes messages, rated or not; noted in the history, the tab does not change. Reviews stay on Google and are not read back. Without a link the button is hidden.
 - No tables of its own: `feedback` + `feedback_follow_ups`, so Feedback shows the same ratings and call backs.
 - Code: `services/repair-crm.ts`, `app/(app)/repairs/crm`, `components/repairs/RepairCrm.tsx`. Tests: `tests/repair-crm.test.ts`.
 
