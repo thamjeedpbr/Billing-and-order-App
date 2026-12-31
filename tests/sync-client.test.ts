@@ -174,7 +174,7 @@ run("PC sync runs", () => {
       const as = (x: typeof web, bid: number, user: number) => ({ db: drizzle(x, { schema: s, casing: "snake_case" }), session: { user: { id: user }, business: { id: bid, settings: {}, enabledModules: { repair: true } }, permissions: new Set(PERMISSIONS.map((p) => p.key)), denied: new Set(), locationIds: [] } as never });
       const W = as(web, biz!.id, owner!.id), P = as(pc, Number(pv!.bid), Number(pu!.id));
       const list = { brands: ["Apple", "Samsung", "Xiaomi", "vivo", "OPPO"] };
-      await W.db.transaction((tx) => rp.addPhoneList(tx as never, W.session, list));
+      await W.db.transaction((tx) => rp.addDeviceList(tx as never, W.session, list));
       const [wm] = await web<{ id: string; uid: string }[]>`select id::text, uid::text from repair_models where name = 'iPhone 13'`;
       const [wt] = await web<{ id: string }[]>`select id::text from repair_charge_types where name = 'Labour'`;
       await W.db.transaction((tx) => rp.saveRepairPrices(tx as never, W.session, rp.saveRepairPricesSchema.parse({ change: [{ id: wm!.id, prices: { [`${wt!.id}:0`]: "500" } }] })));
@@ -203,7 +203,7 @@ run("PC sync runs", () => {
       expect(await issue()).toEqual({ u: ["phone"], a: 300 });
       expect((await runSync(pc, opts)).pulled).toBe(0);
       // the PC presses "Add phone list" too: nothing new
-      expect((await P.db.transaction((tx) => rp.addPhoneList(tx as never, P.session, list))).added).toBe(0);
+      expect((await P.db.transaction((tx) => rp.addDeviceList(tx as never, P.session, list))).added).toBe(0);
 
       // 3h. print layouts (0112): a PC on a version before had no tables for them; once updated it gets them, once
       const rl = await import("../src/lib/services/repair-layouts");

@@ -6,6 +6,7 @@ import { sign, verify } from "@/lib/auth/signing";
 import { getDb, schema as s } from "@/lib/db/client";
 import { localDay } from "@/lib/dates";
 import { AppError } from "@/lib/errors";
+import { previewTransfer, transferBranches } from "@/lib/services/repair-transfer";
 import { repairSettings } from "@/lib/services/repair-settings";
 import { localIso } from "./protocol";
 import { toolName, toolTitle, type Access, type CatalogEntry } from "./catalog";
@@ -63,7 +64,7 @@ const TITLES: Record<string, [title: string, button?: string]> = {
   "expenses.create": ["New expense", "Save expense"], "expenses.update": ["Change an expense"], "expenses.pay": ["Pay an expense", "Record payment"],
   "stock.adjust": ["Stock adjustment", "Post adjustment"], "stock.transfer": ["Stock transfer"], "stock.transfer_send": ["Send a transfer", "Send"], "stock.transfer_receive": ["Receive a transfer", "Receive"], "stock.opening": ["Opening stock", "Post opening stock"], "serials.add": ["Add IMEI / serial numbers"],
   "sales_orders.create": ["New order", "Save order"], "sales_orders.confirm": ["Confirm an order", "Confirm"], "sales_orders.deliver": ["Hand over an order", "Mark delivered"], "productions.create": ["New production", "Make batch"],
-  "repairs.create": ["New repair job", "Create job"], "repairs.update": ["Change a repair job"], "repairs.set_status": ["Move a repair job on"], "repairs.assign": ["Assign a technician"], "repairs.add_part": ["Add to a repair job", "Add"], "repairs.take_advance": ["Advance on a repair job", "Take advance"], "repairs.deliver": ["Deliver and bill", "Deliver & bill"], "repairs.batch_deliver": ["Deliver all ready", "Deliver & bill all"], "repair_prices.set": ["Repair prices", "Save prices"], "repair_prices.set_issue": ["Repair issue"],
+  "repairs.create": ["New repair job", "Create job"], "repairs.update": ["Change a repair job"], "repairs.set_status": ["Move a repair job on"], "repairs.assign": ["Assign a technician"], "repairs.transfer": ["Transfer to another branch", "Transfer"], "repairs.add_part": ["Add to a repair job", "Add"], "repairs.take_advance": ["Advance on a repair job", "Take advance"], "repairs.deliver": ["Deliver and bill", "Deliver & bill"], "repairs.batch_deliver": ["Deliver all ready", "Deliver & bill all"], "repair_prices.set": ["Repair prices", "Save prices"], "repair_prices.set_issue": ["Repair issue"],
   "rentals.create": ["New rental", "Save rental"], "rentals.confirm": ["Confirm a rental", "Confirm"], "rentals.hand_over": ["Hand over a rental", "Hand over"], "rentals.extend": ["Extend a rental", "Extend"], "rentals.take_back": ["Take back a rental", "Take back"], "rentals.settle": ["Bill and settle a rental", "Bill & settle"],
   "used_devices.buy": ["Buy a used device", "Save buy"], "used_devices.update": ["Change a used device"], "used_devices.pay_seller": ["Pay the seller", "Pay"], "leave.book": ["Book leave"], "leave.ask": ["Ask for leave", "Send request"], "leave.decide": ["Leave request"], "reminders.add": ["New HR reminder"],
 };
@@ -80,7 +81,7 @@ const LABELS: Record<string, string> = {
 const SUPPLIER = /^(purchases|payments\.pay)/;
 const words = (k: string) => { const x = k.replace(/Id$/, "").replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase(); return x.charAt(0).toUpperCase() + x.slice(1); };
 const enumWord = (v: string) => (/^[A-Z0-9]+$/.test(v) ? v : words(v));
-const labelOf = (e: string, k: string) => (k === "contactId" && SUPPLIER.test(e) ? "Supplier" : LABELS[k] ?? words(k));
+const labelOf = (e: string, k: string) => (e === "repairs.transfer" && k === "toLocationId" ? "To branch" : k === "contactId" && SUPPLIER.test(e) ? "Supplier" : k === "jobIds" ? "Jobs" : LABELS[k] ?? words(k));
 
 /** The fields our own screen asks for, in its order: shown even when the assistant left them empty ("a.b" = b in a or in each a). */
 export const SHOW: Record<string, string[]> = {
@@ -91,6 +92,7 @@ export const SHOW: Record<string, string[]> = {
   "purchases.create": ["contactId", "referenceNo", "docDate", "locationId", "lines.variationId", "lines.quantity", "lines.unitPrice", "lines", "receiveNow", "payAmount", "paymentMethodId", "notes"],
   "expenses.create": ["expenseCategoryId", "amount", "taxAmount", "docDate", "locationId", "payNow", "paymentMethodId", "notes"],
   "payments.receive": ["contactId", "amount", "paymentMethodId", "paidAt", "note"], "payments.pay": ["contactId", "amount", "paymentMethodId", "paidAt", "note"],
+  "repairs.transfer": ["jobIds", "toLocationId", "note"],
   "repairs.deliver": ["jobId", "payments", "warrantyDays"], "repairs.add_part": ["jobId", "kind", "variationId", "description", "quantity", "unitPrice"], "repairs.set_status": ["jobId", "to", "note"],
   "stock.adjust": ["locationId", "reasonId", "docDate", "lines", "notes"], "stock.transfer": ["fromLocationId", "toLocationId", "docDate", "lines", "notes"],
   "sales_orders.create": ["contactId", "locationId", "orderType", "promisedAt", "lines.variationId", "lines.quantity", "lines.unitPrice", "lines", "payments", "notes"],
@@ -131,6 +133,8 @@ class Names {
     if (!this.cache.has(key)) this.cache.set(key, load());
     return this.cache.get(key) as Promise<T>;
   }
+  /** Where repair jobs can go: also branches this person doesn't work at. */
+  transferBranches() { return this.once("transfer-branches", async (): Promise<Option[]> => (await transferBranches(this.session)).map((b) => ({ v: b.id, l: b.name }))); }
   options(key: string): Promise<Option[] | null> {
     const list = LIST_FOR[key];
     return this.once(`list:${list ?? key}`, async () => {
@@ -218,6 +222,7 @@ async function build(c: Ctx, schema: J, value: Record<string, unknown>, now: Rec
     const j = core(props[k]), v = value[k], was = now?.[k], full = path ? `${path}.${k}` : k, here = `${prefix}${k}`;
     const given = !empty(v), required = schema.required?.includes(k) || MUST.has(`${c.e.name}:${at(k)}`), wanted = required || rank(k) < 999;
     const name = label ? `${label}: ${labelOf(c.e.name, k).toLowerCase()}` : labelOf(c.e.name, k);
+    if (c.e.name === "repairs.transfer" && k === "jobIds") { main.push(await transferRows(c, v, value.toLocationId, here, name)); continue; }
     if (isType(j, "array") && (j.items as J)?.properties || (Array.isArray(v) && v.some((x) => x && typeof x === "object"))) {
       if (!given && !wanted) continue;
       main.push(await list(c, k, core(j.items), Array.isArray(v) ? v : [], was, full, at(k), here, name, !!required));
@@ -238,6 +243,18 @@ async function build(c: Ctx, schema: J, value: Record<string, unknown>, now: Rec
     if (given || wanted || f.err) main.push(f); else if (f.t !== "fixed" && f.t !== "contact") more.push({ ...f, more: true });
   }
   return [...main, ...more];
+}
+
+/** repairs.transfer: each job by name with what will happen to it. A row stands for one id of the list, so leaving a row out leaves the job. */
+async function transferRows(c: Ctx, v: unknown, to: unknown, p: string, label: string): Promise<List> {
+  const ids = (Array.isArray(v) ? v : []).map(Number), asked = ids.filter((x) => Number.isSafeInteger(x) && x > 0);
+  const seen = new Map((await previewTransfer(c.names.session, asked, Number(to) || null)).map((x) => [x.id, x]));
+  const cell = (k: string, l: string, text: string): Field => ({ t: "fixed", p: k, label: l, v: text, text });
+  return { t: "list", p, label, layout: "table", req: true, ...(c.errs.has("jobIds") ? { err: c.errs.get("jobIds") } : {}), rows: ids.map((x) => {
+    const j = seen.get(x);
+    if (!j) { c.names.problems.add(`There is no repair job ${x} that you can see`); return [cell("job", "Job", `#${x}`)]; }
+    return [cell("job", "Job", j.jobNo), cell("item", "Item", j.item || "—"), cell("branch", "Now at", j.branch), cell("then", "Then", j.stays ? `Stays: ${j.stays}` : "Moves")];
+  }) };
 }
 
 async function list(c: Ctx, k: string, items: J, v: unknown[], was: unknown, path: string, spec: string, p: string, label: string, required: boolean): Promise<List> {
@@ -264,7 +281,7 @@ async function field(c: Ctx, k: string, j: J, v: unknown, was: unknown, now: Rec
   const n = Number(v), isId = Number.isSafeInteger(n) && n > 0;
   if (k === "contactId" || k === "payeeContactId") return { ...base, t: "contact", v: isId ? n : null, text: isId ? await c.names.contact(n, SUPPLIER.test(c.e.name)) : c.e.name === "sales.create" ? "Walk-in customer" : "", find: SUPPLIER.test(c.e.name) ? ["supplier"] : /^(payments|expenses|wallet)/.test(c.e.name) ? ["customer", "supplier"] : ["customer"], ...(changed ? { was: await c.names.contact(Number(was), false) } : {}) };
   if (k in LIST_FOR || /^(from|to)?locationId$/i.test(k) || k === "leaveTypeId" || k === "chargeTypeId") {
-    const o = await c.names.options(k);
+    const o = c.e.name === "repairs.transfer" && k === "toLocationId" ? await c.names.transferBranches() : await c.names.options(k);
     const word = (x: unknown) => o?.find((y) => String(y.v) === String(x))?.l ?? (empty(x) ? "" : `#${x}`);
     if (!o) return empty(v) ? null : { ...base, t: "fixed", text: word(v) };
     if (isId && !o.some((y) => y.v === n)) return { ...base, t: "select", v: "", o, err: `${label}: #${n} isn't one you can pick` };

@@ -3,7 +3,7 @@ import { useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { saveRepairSettingsAction } from "@/app/(app)/repairs/actions";
-import { REPAIR_DEFAULTS, REPAIR_STATUS_LABEL, REPAIR_MESSAGE_EVENTS, REPAIR_MESSAGE_LABEL, REPAIR_MESSAGE_DEFAULTS, STICKER_SIZES, CARD_FORMATS, REF_LABEL_MAX, type RepairSettings } from "@/lib/services/repair-settings";
+import { REPAIR_DEFAULTS, REPAIR_STATUS_LABEL, STICKER_SIZES, CARD_FORMATS, REF_LABEL_MAX, type RepairSettings } from "@/lib/services/repair-settings";
 import { Alert, Button, Checkbox, Choice, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
 import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
 import { toast } from "@/components/ui/toast";
@@ -12,7 +12,7 @@ import { ItemTypesEditor } from "./ItemTypesEditor";
 /** One chip / question per line — simple to edit, reorder and paste. */
 const lines = (v: string) => v.split("\n").map((x) => x.trim()).filter(Boolean);
 
-export function RepairSettingsForm({ initial, sym }: { initial: RepairSettings; sym: string }) {
+export function RepairSettingsForm({ initial, sym, hasModels }: { /** the shop has models to pick from */ hasModels: boolean; initial: RepairSettings; sym: string }) {
   const router = useRouter(); const [pending, start] = useTransition();
   const [v, setV] = useState({ ...initial, problems: initial.problems.join("\n"), accessories: initial.accessories.join("\n"), risks: initial.risks.join("\n"), conditions: initial.conditions.join("\n"), warrantyTerms: initial.warrantyTerms.join("\n"), missingItems: initial.missingItems.join("\n"), qcItems: initial.qc.items.join("\n") });
   const [ref, setRef] = useState({ on: !!initial.refLabel, name: initial.refLabel || REPAIR_DEFAULTS.refLabel }); // the name stays while the box is switched off
@@ -85,16 +85,17 @@ export function RepairSettingsForm({ initial, sym }: { initial: RepairSettings; 
         <section className="gbox mb-3 flex flex-col gap-2">
           <h2 className="text-[15px] font-semibold">Brand and model on a job</h2>
           <div className="grid gap-2 sm:grid-cols-2">
-            <Choice tall on={v.brandModel === "free"} onClick={() => setV({ ...v, brandModel: "free" })}>Type freely<span className="text-[12px] font-normal text-ink-soft">The list and earlier jobs show as suggestions</span></Choice>
-            <Choice tall on={v.brandModel === "list"} onClick={() => setV({ ...v, brandModel: "list" })}>Pick from the list only<span className="text-[12px] font-normal text-ink-soft">No spelling differences between jobs</span></Choice>
+            <Choice tall on={v.brandModel === "free"} onClick={() => setV({ ...v, brandModel: "free" })}>Type freely<span className="text-[12px] font-normal text-ink-soft">A new name joins the list for next time</span></Choice>
+            <Choice tall on={v.brandModel === "list"} disabled={!hasModels && v.brandModel !== "list"} onClick={() => setV({ ...v, brandModel: "list" })}>Pick from the list only<span className="text-[12px] font-normal text-ink-soft">{hasModels ? "No spelling differences between jobs" : "Add brands and models first"}</span></Choice>
           </div>
+          <div><LinkButton href="/repairs/prices" variant="secondary">{hasModels ? "Open brands and models" : "Add brands and models"}</LinkButton></div>
           <p className="text-[12.5px] text-ink-soft">The list is under <Link href="/repairs/prices" className="text-accent hover:underline">Repairs › Repair prices</Link>, one for all branches. Who may add to it: the permission “Add brands and models”.</p>
         </section>
         <section className="gbox mb-3 flex flex-col gap-2">
           <h2 className="text-[15px] font-semibold">Another company&apos;s job number</h2>
           <p className="text-[12.5px] text-ink-soft">For a service centre that repairs for a brand: a box beside the item&apos;s number on each job. It prints on the job card, and you can search by it.</p>
           <Checkbox label="Use this box on jobs" checked={ref.on} onChange={(e) => setRef({ ...ref, on: e.target.checked })} />
-          {ref.on && <div className="sm:max-w-[320px]"><Field label="What the box is called"><Input value={ref.name} required maxLength={REF_LABEL_MAX} placeholder="Samsung job card ref." onChange={(e) => setRef({ ...ref, name: e.target.value })} /></Field></div>}
+          {ref.on && <div className="sm:max-w-[320px]"><Field label="What the box is called"><Input value={ref.name} required maxLength={REF_LABEL_MAX} placeholder="Company job card ref." onChange={(e) => setRef({ ...ref, name: e.target.value })} /></Field></div>}
         </section>
         <p className="mb-2 text-[12.5px] text-ink-soft">The main lists below are for phones and any kind of item without its own list.</p>
         <div className="grid gap-3 md:grid-cols-2">
@@ -116,20 +117,10 @@ export function RepairSettingsForm({ initial, sym }: { initial: RepairSettings; 
             ))}
           </div>
         </section>
-        <section className="gbox mt-3 flex flex-col gap-2">
+        <section className="gbox mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
           <h2 className="text-[15px] font-semibold">WhatsApp messages</h2>
-          <p className="text-[12.5px] text-ink-soft">
-            Words in braces are filled in: {"{customer} {job_no} {device} {status} {total} {due} {estimate} {promised} {track_link} {shop} {shop_phone} {warranty_until} {warranty_note}"}.
-            Short sentences that appear only when there is a value: {"{promised_line} {due_line} {warranty_line}"}.
-          </p>
-          <div className="grid gap-3 md:grid-cols-2">
-            {REPAIR_MESSAGE_EVENTS.map((e) => (
-              <Field key={e} label={REPAIR_MESSAGE_LABEL[e]}>
-                <Textarea rows={4} value={v.messages[e]} onChange={(x) => setV({ ...v, messages: { ...v.messages, [e]: x.target.value } })} />
-                {v.messages[e] !== REPAIR_MESSAGE_DEFAULTS[e] && <button type="button" className="self-start text-[12px] text-accent hover:underline" onClick={() => setV({ ...v, messages: { ...v.messages, [e]: REPAIR_MESSAGE_DEFAULTS[e] } })}>Put back the standard text</button>}
-              </Field>
-            ))}
-          </div>
+          <p className="text-[12.5px] text-ink-soft">The words sent for each step are in Settings › Message templates.</p>
+          <Link href="/settings/message-templates?m=repair.received" className="text-[13px] font-medium text-accent hover:underline">Edit messages</Link>
         </section>
       </EditorLayout>
     </form>

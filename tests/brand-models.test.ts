@@ -67,7 +67,9 @@ run("brand and model on a job", () => {
 
   it("an item known from an earlier job keeps its names after the rule is switched on", () => inRollback("free", async (tx, { session, customer, job, tag }) => {
     const A = await customer("Known"), B = await customer("Other");
-    const old = await createJobs(tx, session, jobs(A, [{ brand: `Old${tag}`, model: "Thing", imei: `35${tag}99` }]));
+    // typed by someone who may not add to the list: it stays on the job only
+    const counter = { ...session, permissions: new Set([...session.permissions].filter((k) => k !== "repair.models.add")) } as Session;
+    const old = await createJobs(tx, counter, jobs(A, [{ brand: `Old${tag}`, model: "Thing", imei: `35${tag}99` }]));
     const strict = { ...session, business: { ...session.business!, settings: { ...session.business!.settings, repair: { brandModel: "list" } } } } as Session;
     const item = { brand: `Old${tag}`, model: "Thing" };
     const again = await createJobs(tx, strict, jobs(A, [item]));

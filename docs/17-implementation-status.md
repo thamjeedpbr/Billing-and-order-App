@@ -779,3 +779,19 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Products with variants show Select, which opens the choices from the bottom.
 - Migration **0117** (4 new tables; 4 columns on `tables_`). New permissions `qr_menu.view / arrange / design / tables / settings`: Admin has them after `pnpm db:seed`, other roles are ticked by hand. A plan with a fixed list of modules needs `qr_menu` added. A shop PC downloads the menu once after its update (`REFRESH` 10). **The website first, then the desktop release.**
 - Tests: `tests/qr-menu-design.test.ts`, `tests/qr-menu-services.test.ts`. Tried on a local copy, computer and phone size; not yet on live, nor on a real phone.
+
+## Repair brands and devices from online — 2026-12-31 — modules/repair.md §Repair prices
+- Repair prices › "Add devices from online": ready lists for phones, tablets, laptops, desktops and smart watches, by brand, with the newest phones, tablets and watches read from Google Play's list. Before, phones only.
+- New job and Edit: Brand and Model open their list on a click. With "Type freely" a typed name joins the list for next time.
+- Settings › Repair: "Pick from the list only" can be chosen once the list has models.
+- No migration, no new permission. Tests: `tests/repair-prices.test.ts`.
+
+## Message templates — 2026-12-31 — modules/settings.md §Message templates
+- Settings › Message templates: all 29 messages staff send on WhatsApp on one page, with insert words, a preview and checks. Replaces Share messages and the messages part of Settings › Repair; wording saved there stays.
+- Copy for AI: the messages, their words and the rules as a prompt for ChatGPT or any AI agent.
+- Newly editable: feedback, Google review, payment reminder, statements, rental, order to supplier, payslip.
+- No migration, no new permission (`settings.messages`). Tests: `tests/message-templates.test.ts`.
+
+## AI connector: repair jobs to another branch — 2026-12-31 — docs/26
+- `repairs.transfer`: up to 200 jobs in one go, with a form that shows which jobs move and which stay, and why. Same rules as the app's screen.
+- No migration, no new permission (`repair.transfer`). Tests: `tests/mcp-review.test.ts`, `tests/repair-parity.test.ts`. Not yet tried inside a real chat app.

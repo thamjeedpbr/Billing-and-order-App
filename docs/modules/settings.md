@@ -34,6 +34,18 @@ See modules/payments.md — business-defined payment methods (cash/UPI/card/cheq
 ## Sales commission agents
 Reference `sales_cmsn_agnt` modes: commission agent = logged-in user / any selected user / dedicated agents (`users.is_commission_agent`, `commission_percent`). Sale stores `commission_agent_id`; report "Sales representative" totals sales, commission (% of sale exc. tax, or per-product % in v1.5), expenses (`expense_for`), and payments collected.
 
+## Message templates (2026-12-31)
+Settings › Message templates (`settings.messages`): one page with the words WhatsApp opens with, for the 29 messages staff send. Repair 9, Feedback 3, Sales 5, Customers 3, Rental 7, Purchases 1, Staff 1. Mock-up: `docs/mockups/message-templates.html`. It replaced Settings › Share messages (the old address redirects) and the WhatsApp messages part of Settings › Repair.
+- **Screen:** list with search on the left; the message, "Tap to insert" words and a live preview on the right. Phones show the list first. The picked message is in the address (`?m=repair.ready`). Each message is saved on its own.
+- **A module's messages** show only while it is on (`messagesFor`).
+- **Checks** (screen and server, `messageProblem`): not empty, at most 1,000 characters, only words that message can fill in, and the word it can't do without (a bill's link, a reminder's balance).
+- **"If any" words** (`{due_line}`, `{statement_line}`, `{order_line}`…) bring their own punctuation and disappear when there is nothing to say.
+- **Kept in** `businesses.settings`: `repair.messages`, `shareTemplates` (both as before, so older wording stays) and `messageTemplates` for the rest. The standard text is not stored. No migration.
+- **Senders** take the text from `useMessages()` (`components/messages/MessageTemplates.tsx`, filled by the app layout). A new message: add it to `lib/message-templates.ts` and send with `fill("key", {...})`; never write the words in the component.
+- **Copy for AI** (2026-12-31): copies one message, its group or all of them as a prompt for ChatGPT or any AI agent: name, when it is used, who gets it, the current wording (also when not saved yet), each `{word}` with its meaning and an example, and the rules. Built by `lib/message-ai-prompt.ts` from `lib/message-templates.ts`, so a new message is in it by itself; add a line to `EXTRA` there when an AI needs a warning. Nothing is sent anywhere.
+- **Automatic WhatsApp messages** don't use these: they go out with the template approved in Meta (Settings › WhatsApp messaging). "Phone details to a customer" on a used device is built from the device and is not editable.
+- Tests: `tests/message-templates.test.ts`, `tests/message-ai-prompt.test.ts`.
+
 ## Notification templates
 Email / SMS / WhatsApp templates for: new sale, payment received, payment reminder, new quotation, purchase order to supplier, payment paid to supplier — same `message_templates` table (modules/contacts.md §Sharing) with `channel` column; auto-send toggles per event per location.
 

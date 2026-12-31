@@ -1,4 +1,5 @@
 "use client";
+import { useMessages } from "@/components/messages/MessageTemplates";
 import { AdvanceVatPicker, type AdvanceVatOption } from "@/components/payments/AdvanceVatPicker";
 import { Fragment, useEffect, useState, useTransition } from "react";
 import Link from "next/link";
@@ -201,10 +202,10 @@ export function ShareStatement({ contactId, name, mobile, alternate, token, due,
   const [pending, start] = useTransition(); // a token saved before links carried their business (`<id>-…`): ask the server, which hands back the full one
   const [t, setT] = useState(token && /^\d+-/.test(token) ? token : null); const router = useRouter();
   const [send, setSend] = useState<string | null>(null); // the link, while the WhatsApp dialog is open
-  const origin = usePublicOrigin();
+  const origin = usePublicOrigin(), { fill } = useMessages();
   const url = t ? `${origin}/s/${t}` : null;
   const get = (rotate = false) => new Promise<string>((res) => start(async () => { const r = await ensurePublicToken({ contactId, rotate }); if (r.ok) { setT(r.data.token); res(`${origin}/s/${r.data.token}`); router.refresh(); } else { toast(r.error.message, "error"); res(""); } }));
-  const text = (u: string) => (`Dear ${name}, your statement from ${businessName}${Number(due) > 0 ? ` — balance due ${sym}${Number(due).toFixed(2)}` : ""}: ${u}`);
+  const text = (u: string) => fill("contact.statement", { customer: name, shop: businessName, dueLine: Number(due) > 0 ? ` — balance due ${sym}${Number(due).toFixed(2)}` : "", link: u });
   return (
     <div className="flex flex-wrap gap-1.5">
       <Button variant="secondary" disabled={pending} onClick={async () => { const u = url ?? (await get()); if (u) { await navigator.clipboard.writeText(u); toast("Statement link copied"); } }}>Copy statement link</Button>

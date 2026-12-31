@@ -7,20 +7,20 @@ import { toast } from "@/components/ui/toast";
 import { groupLabel, priceKey, readPrice, shownPrice, usedForItem } from "@/lib/repair-price-shape";
 import type { RepairPriceRow } from "@/lib/services/repair-prices";
 import { DEFAULTS, useRepairPrices } from "./RepairPriceEdits";
-import { BrandModal, PhoneListModal } from "./RepairPriceModals";
+import { BrandModal, DeviceListModal } from "./RepairPriceModals";
 import { ModelPanel, PriceCell } from "./RepairPricePanels";
 import { RepairFileModal } from "./RepairPriceFile";
 
 export function PriceHeaderButtons() {
   const { rights: r, addRow } = useRepairPrices();
-  const [open, setOpen] = useState<"" | "file" | "phones">("");
+  const [open, setOpen] = useState<"" | "file" | "devices">("");
   return (<>
     {(r.see || r.charges) && <LinkButton href="/repairs/prices?view=issues">Issues &amp; default charges</LinkButton>}
     {(r.download || r.upload) && <Button type="button" variant="secondary" onClick={() => setOpen("file")}>Excel</Button>}
-    {r.readyList && <Button type="button" variant="secondary" onClick={() => setOpen("phones")}>Add phone list</Button>}
+    {r.readyList && <Button type="button" variant="secondary" onClick={() => setOpen("devices")}>Add devices from online</Button>}
     {r.add && <Button type="button" hotkey="F2" data-hotkey="new" className="max-sm:!hidden" onClick={addRow}>+ Add model</Button>}
     {open === "file" && <RepairFileModal onClose={() => setOpen("")} />}
-    {open === "phones" && <PhoneListModal onClose={() => setOpen("")} />}
+    {open === "devices" && <DeviceListModal onClose={() => setOpen("")} />}
   </>);
 }
 

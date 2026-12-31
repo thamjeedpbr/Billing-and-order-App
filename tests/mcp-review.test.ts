@@ -202,6 +202,43 @@ run("AI connector review forms over /mcp", () => {
     expect(await count(`select count(*) n from repair_jobs where business_id = ${bizId}`)).toBe(1);
   });
 
+  it("repair jobs are sent to another branch: the form says which move and which stay", async () => {
+    const [b] = await sql`insert into locations (business_id, name, code) values (${bizId}, 'Abeokuta', 'ABK') returning id::int`, to = b!.id as number;
+    const booked = await act("repairs.create", { contactId: customerId, locationId: locId, devices: ["T1", "T2", "T3"].map((model) => ({ brand: "Nokia", model, problems: ["Mic"] })) });
+    const [one, two, three] = booked.v.ids as [number, number, number];
+    await sql`update repair_jobs set status = 'cancelled' where id = ${three}`;
+    const at = async () => (await sql`select id::int, location_id::int as l from repair_jobs where id in ${sql([one, two, three])} order by id`).map((r) => r.l);
+    expect((await act("options.list", { list: "transfer_branches" }, {})).v.items.map((x: { id: number }) => x.id)).toEqual(expect.arrayContaining([locId, to]));
+
+    const r = await review("repairs_transfer", { jobIds: [one, two, three], toLocationId: to, note: "Evening van" });
+    expect(r.isError, r.text).toBe(false);
+    expect(r.form).toMatchObject({ title: "Transfer to another branch", button: "Transfer", problems: [] });
+    type N = { t: string; p: string; label: string; text?: string; v?: unknown; rows?: N[][]; o?: Array<{ l: string }> };
+    const nodes = r.form.nodes as unknown as N[], jobs = nodes.find((n) => n.p === "jobIds")!, words = jobs.rows!.map((row) => row.map((c) => c.text));
+    expect(words[0]).toEqual([booked.v.jobNos?.[0] ?? expect.any(String), "Nokia T1", "Main shop", "Moves"]);
+    expect(words[2]![3]).toMatch(/^Stays: it is closed/);
+    expect(nodes.find((n) => n.p === "toLocationId")).toMatchObject({ t: "select", label: "To branch", v: to });
+    expect(r.text).toContain("Nokia T2");
+    expect(await at()).toEqual([locId, locId, locId]); // showing the form moves nothing
+
+    // the form's own script: a row left out leaves that job out, the rest go back as the plain ids they were
+    const page = (await import("../src/lib/mcp/review-widget")).reviewResource().html, part = (a: string, z: string) => page.slice(page.indexOf(a), page.indexOf(z));
+    const collect = new Function("nodes", "input", `${part("function dig(", "function money(")}; prep(nodes); nodes.find(function(n){return n.p==="jobIds"}).rows[1].gone = true; var bad = []; var o = out(nodes, input, bad); return { o: o, bad: bad.length };`) as (n: unknown, i: unknown) => { o: Record<string, unknown>; bad: number };
+    const sent = collect(JSON.parse(JSON.stringify(r.form.nodes)), r.form.input);
+    expect(sent).toEqual({ bad: 0, o: { jobIds: [one, three], toLocationId: to, note: "Evening van" } });
+
+    const ok = await save(r.form, sent.o);
+    expect(ok.v).toMatchObject({ done: true, to: "Abeokuta", moved: [{ id: one }], skipped: [{ id: three }], ref: `repair:${one}` });
+    expect(ok.v.jobNos).toHaveLength(1);
+    expect(await at()).toEqual([to, locId, locId]);
+
+    // unknown jobs are named as a problem; nothing goes without a yes; nor without the permission
+    expect((await review("repairs_transfer", { jobIds: [two, 999999], toLocationId: to })).form.problems.join()).toContain("no repair job 999999");
+    expect((await act("repairs.transfer", { jobIds: [two], toLocationId: to }, {})).isError).toBe(true);
+    expect((await act("repairs.transfer", { jobIds: [two], toLocationId: to }, { confirmed: true }, clerk)).isError).toBe(true);
+    expect(await at()).toEqual([to, locId, locId]);
+  });
+
   it("bulk prices: a rule shows every new price first, and only the form can save it", async () => {
     const rule = { rule: { search: "Phone case", percent: 10 } };
     const straight = await tool("prices_update", { ...rule, confirmed: true });

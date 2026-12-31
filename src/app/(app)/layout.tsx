@@ -14,6 +14,8 @@ import { NewVersionNotice } from "@/components/shell/NewVersionNotice";
 import { offlineHosts } from "@/lib/offline-hosts";
 import { canOpen, homeLabel, landingPath } from "@/lib/auth/landing";
 import { CountryProvider } from "@/components/phone/CountryContext";
+import { MessageTemplatesProvider } from "@/components/messages/MessageTemplates";
+import { editedMessages } from "@/lib/message-templates";
 import { publicLinkOrigin } from "@/lib/public-origin";
 import { taxWords } from "@/lib/tax-system";
 import { fmtTime } from "@/lib/format";
@@ -109,6 +111,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <WhatsappUnreadProvider topic={wa?.[1] ?? null} initial={wa?.[0] ?? 0}>
     <CountryProvider country={businessCountry(s.business)} timeZone={s.business?.timeZone} tax={taxWords(s.business)} publicOrigin={publicLinkOrigin()}
       currency={s.business ? { currencyCode: s.business.currencyCode, currencySymbol: s.business.currencySymbol, currencyPlacement: s.business.currencyPlacement } : null}>
+    <MessageTemplatesProvider edited={editedMessages(settings)} shop={s.business.name}>
     <AppShell orderAlert={orderAlert} phoneBill={can(s, "sale.create") && can(s, "pos.access")} nav={nav} quickNew={quickNew} business={s.business?.name ?? "Billing App"} location={loc?.name ?? "No location"} user={`${s.user.firstName} ${s.user.lastName ?? ""}`.trim()} roles={roleRows.map((r) => r.name).join(", ") || "—"} signOut={signOut} notice={planNotice(s.sub)} home={home}
       ai={can(s, "ai.connect") && !s.impersonatedBy && (!isDesktop() || desktopReachesWebsite())} clock={can(s, "hrm.attendance.clock") && !s.impersonatedBy} video={s.business.enabledModules?.video_evidence && can(s, "video_evidence.record") ? `${s.business.id}:${s.user.id}` : null} myHr={can(s, "hrm.self") && !s.impersonatedBy}>
       {s.impersonatedBy && (
@@ -123,6 +126,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       {children}
       <NewVersionNotice />
     </AppShell>
+    </MessageTemplatesProvider>
     </CountryProvider>
     </WhatsappUnreadProvider>
     </OrderAlertsProvider>

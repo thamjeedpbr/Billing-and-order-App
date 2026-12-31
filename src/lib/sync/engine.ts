@@ -448,7 +448,7 @@ export async function localValues(tx: Q, table: string, wire: Row, bid: number):
 }
 
 /**
- * Rows the app itself makes on every node (0005_repair_prices.sql, "Add phone list"): a PC that updates late or adds the
+ * Rows the app itself makes on every node (0005_repair_prices.sql, "Add devices from online"): a PC that updates late or adds the
  * list later makes them again. Until a person changes one (updated_at) it says nothing new, so it never replaces a row
  * that is there already: a name the shop corrected or removed on the other node stays that way, without a question.
  */

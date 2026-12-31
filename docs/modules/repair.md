@@ -39,7 +39,7 @@ received ─► diagnosing ─► waiting_approval ─► waiting_parts ─► i
    - **Customer:** F4 picks one, or adds a customer quickly with name and mobile.
    - **Device:**
      - Scan or type the IMEI or serial. If we sold that serial, it fills in the product, sale date and **warranty until** (from `product_serials.warranty_until`), with a "Warranty" badge.
-     - Otherwise staff type a brand and model. Each is one field that suggests as you type, from Repairs › Repair prices and, when typing freely, from earlier jobs.
+     - Otherwise staff type a brand and model. Each is one field that opens its list on a click and suggests as you type, from Repairs › Repair prices and, when typing freely, from earlier jobs.
      - Settings › Repair › "Brand and model on a job" (`settings.repair.brandModel`): **Type freely** (`free`, the default) or **Pick from the list only** (`list`). With `list` the server refuses other names (`jobBrandModel`, on New job, Edit and add to batch) and saves the list's spelling; empty is allowed, and an item known from an earlier job (same customer or same number) keeps its names. "+ Add" in the field needs `product.brands.manage`.
      - Colour, and an optional product from the catalogue.
    - **Several items:** "+ Add another item" adds a card, "Copy this item" repeats the kind, make and fault (never the numbers, lock, photos or warranty). The open card is the one being worked on; the others fold to one line. All of them share one batch (50 at most, `BATCH_MAX`). "Import items from Excel" adds them from a file (§Import from Excel).
@@ -98,6 +98,7 @@ received ─► diagnosing ─► waiting_approval ─► waiting_parts ─► i
    - **Events:** `repair.received`, `repair.estimate`, `repair.waiting_approval`, `repair.ready`, `repair.delivered`, `repair.cancelled`.
    - **Variables:** `{customer}`, `{job_no}`, `{device}`, `{status}`, `{total}`, `{due}`, `{promised}`, `{track_link}`, `{shop}`, `{shop_phone}`.
    - A batch sends **one** message that lists its devices.
+   - The wording is edited in Settings › Message templates (modules/settings.md); saving Settings › Repair leaves it alone.
    - Each event has an **Auto** switch in settings. When it is on and the Cloud API is set up, the message is queued. Otherwise a "Send on WhatsApp" button appears after the action.
 10. **Technician commission:** uses the commissions module (modules/commissions.md), with a rule whose `module = 'repair'`.
     - **Basis:** `labour` (Σ service lines), `bill_total`, `profit` (bill − part cost), or `paid`.
@@ -178,7 +179,7 @@ All keys use the `repair.` prefix so the module gate covers them (the same rule 
 | `repair.prices.change` | Change prices |
 | `repair.prices.download` · `repair.prices.upload` | Excel; an upload also needs the permission of each change it makes |
 | `repair.models.add` · `.rename` · `.remove` | Brands and models |
-| `repair.models.ready_list` | Add phone list |
+| `repair.models.ready_list` | Add devices from online |
 | `repair.charge_types.manage` | Add, rename and remove charges |
 | `dashboard.widget.repair` | Dashboard widget |
 
@@ -397,6 +398,7 @@ delivery receipt prints what was earned. Rules: modules/loyalty.md §5a. Tests: 
 - **Write down the call:** *Answered* with stars and words goes on the job's feedback; at or below the low-rating setting it opens a call back. "Customer gave no rating" closes it. *No answer* is only logged, the customer stays where they were. *Call later* needs a day and moves them to Call back. Once there are stars (from the link or a call) staff can't change them, only log calls and settle the call back; the customer can still change them by the link for the days set in Settings › Feedback.
 - **Send message** marks the customer as asked, logs it and opens WhatsApp with the link. Not for customers without a mobile, who opted out, or who already answered.
 - **Ask for Google review** (panel, needs `feedback.ask`): WhatsApp with the company's review link from Settings › Feedback. Any delivered customer with a mobile who takes messages, rated or not; noted in the history, the tab does not change. Reviews stay on Google and are not read back. Without a link the button is hidden.
+- The words of both messages are in Settings › Message templates.
 - No tables of its own: `feedback` + `feedback_follow_ups`, so Feedback shows the same ratings and call backs.
 - Code: `services/repair-crm.ts`, `app/(app)/repairs/crm`, `components/repairs/RepairCrm.tsx`. Tests: `tests/repair-crm.test.ts`.
 
@@ -409,7 +411,10 @@ delivery receipt prints what was earned. Rules: modules/loyalty.md §5a. Tests: 
 - **Saving:** new, renamed, removed and priced models are kept while filtering and saved together (Save changes, Ctrl+S). "Fill all listed" sets one charge on every model listed. Removed brands, models and charges stay on old jobs.
 - **Excel:** download the listed models (.xlsx or CSV), change or add rows, upload, look over the check, Apply. `Ref` finds the row and lets its name be corrected; an empty Ref is found by category + brand + model, else it is a new model. An empty price or a missing row changes nothing; `default` clears a price. Rows with a problem are skipped. The .xlsx has a second sheet, **Issues** (name, used for, on every job, default per group), to add and change issues; a new one can be a column of the Models sheet in the same file. A sheet is known by its columns, so an Issues sheet can also come alone as CSV. Issues are not removed from Excel.
 - **AI connector** (docs/26): `repair_prices.list`, `repair_prices.set`, `repair_prices.set_issue`, all by name; every wrong name is told at once and then nothing is saved.
-- **Add phone list:** `src/data/repair-phones.json`, names only, no prices; the shop ticks brands. Sources: Google Play's supported devices (27 Dec 2026), Apple's model page (3 Dec 2026), Wikipedia for older vivo and OPPO phones, Wikidata for four Nokia phones. Every line has a key (`seed_key`): adding the list again adds only new lines and leaves alone what the shop renamed or removed.
+- **Add devices from online:** pick the item (phone, tablet, laptop, desktop, smart watch), tick brands, Add. Names only, no prices. The names come with the app: phones in `src/data/repair-phones.json`, the rest in `src/data/repair-devices.json` (made by `scripts/device-list/build.ts`). For phones, tablets and watches the server also reads Google Play's device list at that moment and adds names Google did not have when our lists were made (`playSeen` holds marks of the names looked at; kept 12 hours in memory). No internet = the app's own names. Laptops and desktops grow only with a new version of the app.
+  - Sources: Google Play's supported devices, Apple's "identify your model" pages, Wikipedia and Wikidata for some older phones, linuxhw/DMI (linux-hardware.org, CC BY 4.0, credited in the window) for laptops and desktops.
+  - No doubles: a brand is one per company and a model one per brand and item, whatever the capitals. Every line has a key (`seed_key`; other items than phones start with the item): adding the list again adds only new lines and leaves alone what the shop renamed or removed.
+- **Names typed on a job** (`learnModels`): with "Type freely" a new brand or model joins the list when the job is saved, for those with `repair.models.add`; for others earlier jobs keep suggesting it. "Pick from the list only" can be switched on once the list has a model.
 - **On a job:** the price group is the customer's own, else their customer group's, else the branch's, else Normal (`customerPriceGroup`). New job and "+ Add item" show each issue's price in the "What's wrong" list; picking one ticks its charge, and every-job charges are ticked from the start. Under each amount is where it comes from; "Show other charges" lists the rest. A model that isn't on the list gets the default charges. "+ Labour" offers them too. Ticked ones become labour lines on the job's bill and, when no estimate was typed, the estimate. The server works the amount out; a typed amount counts only with `repair.edit_price`. Warranty jobs keep the warranty rule. Parts use the product's price of the same group. Later price changes don't touch saved jobs.
 - **Tables** (migrations 0110, 0111): `repair_brands`, `repair_models`, `repair_charge_types` (the issues; `used_for` null = all items), `repair_model_charges`, `repair_charge_defaults`. The brands and models of Products › Brands were copied once; product brands are separate from then on. `brand_models` stays in the database for older apps and is not used any more.
 - **Sync** (docs/18): the same name or list line made on two nodes is one row; of two prices for one cell the latest wins; a ready-made row nobody edited never replaces an edited one (`READY_MADE`). A PC updated from an older version downloads the list once (`REFRESH` 4; 5 for issues and default charges). The same issue made on two nodes: the settings changed last.

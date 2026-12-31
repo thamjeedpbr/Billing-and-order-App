@@ -42,35 +42,65 @@ async function worksAt(tx: Tx, userIds: number[], locationId: number): Promise<S
   return new Set(rows.map((r) => Number(r.id)));
 }
 
+type Job = typeof s.repairJobs.$inferSelect;
+type Bill = { id: number; status: string; serials: boolean };
+
+/** The jobs of a list this person can see, with their bills. `lock` = about to move them. */
+async function jobsWithBills(tx: Tx, session: Session, ids: number[], lock: boolean): Promise<{ jobs: Job[]; bills: Map<number, Bill> }> {
+  const bid = session.business!.id;
+  const q = tx.select().from(s.repairJobs).where(and(eq(s.repairJobs.businessId, bid), inArray(s.repairJobs.id, ids), isNull(s.repairJobs.deletedAt))).orderBy(asc(s.repairJobs.id));
+  const jobs = (lock ? await q.for("update") : await q).filter((j) => canSeeJob(session, j));
+  const billIds = jobs.flatMap((j) => (j.saleDocumentId ? [Number(j.saleDocumentId)] : []));
+  const rows = billIds.length ? await tx.execute<Bill>(sql`
+    select d.id::int as id, d.status, exists (select 1 from document_lines l where l.document_id = d.id and cardinality(l.serial_numbers) > 0) as serials
+      from documents d where d.business_id = ${bid} and d.id in ${billIds} order by d.id ${lock ? sql`for update` : sql``}`) : [];
+  return { jobs, bills: new Map(rows.map((d) => [Number(d.id), d])) };
+}
+
+/** Why a job stays where it is; null = it can move. `to` = null while no branch is picked. */
+function whyStays(session: Session, j: Job, bills: Map<number, Bill>, to: { id: number; name: string } | null, nameOf: (id: number) => string): string | null {
+  const bill = j.saleDocumentId ? bills.get(Number(j.saleDocumentId)) : undefined;
+  return !isOpenStatus(j.status) ? `it is closed (${statusLabels(repairSettings(session.business!.settings))[j.status] ?? j.status})`
+    : j.isInternal ? "it is a refurbish job of the shop's own item"
+    : to && Number(j.locationId) === Number(to.id) ? `it is at ${to.name} already`
+    : bill && bill.status !== "draft" ? "its bill is final"
+    : bill?.serials ? `a part with a serial number was picked from ${nameOf(j.locationId)}. Remove that part first` : null;
+}
+
+const branchesOf = async (tx: Tx, bid: number) => {
+  const locs = await tx.select({ id: s.locations.id, name: s.locations.name, active: s.locations.isActive, deletedAt: s.locations.deletedAt }).from(s.locations).where(eq(s.locations.businessId, bid));
+  return { locs, nameOf: (id: number) => locs.find((l) => Number(l.id) === Number(id))?.name ?? "another branch" };
+};
+
+export type TransferPreview = { id: number; jobNo: string; item: string; branch: string; /** why it would stay; null = it moves */ stays: string | null };
+/** What a transfer would do, job by job, in the order asked; changes nothing. Jobs the person can't see are left out. */
+export async function previewTransfer(session: Session, jobIds: number[], toLocationId: number | null): Promise<TransferPreview[]> {
+  if (!can(session, "repair.transfer") || !jobIds.length) return [];
+  const db = (await getDb()) as unknown as Tx;
+  const { locs, nameOf } = await branchesOf(db, session.business!.id), to = locs.find((l) => Number(l.id) === toLocationId) ?? null;
+  const { jobs, bills } = await jobsWithBills(db, session, jobIds, false), byId = new Map(jobs.map((j) => [Number(j.id), j]));
+  return [...new Set(jobIds)].flatMap((id) => { const j = byId.get(id); return j ? [{ id, jobNo: j.jobNo, item: [j.brand, j.model].filter(Boolean).join(" "), branch: nameOf(j.locationId), stays: whyStays(session, j, bills, to, nameOf) }] : []; });
+}
+
 export type TransferResult = { moved: Array<{ id: number; jobNo: string }>; skipped: Array<{ id: number; jobNo: string; reason: string }>; to: string; /** the branches the jobs left, for the live lists */ from: number[]; /** the person can open jobs of the new branch */ mine: boolean };
 
 /** Moves what can move and says why the rest stayed; refuses when nothing can. */
 export async function transferJobs(tx: Tx, session: Session, input: z.infer<typeof transferSchema>): Promise<TransferResult> {
   if (!can(session, "repair.transfer")) throw new ForbiddenError("repair.transfer");
   const bid = session.business!.id;
-  const locs = await tx.select({ id: s.locations.id, name: s.locations.name, active: s.locations.isActive, deletedAt: s.locations.deletedAt }).from(s.locations).where(eq(s.locations.businessId, bid));
-  const nameOf = (id: number) => locs.find((l) => Number(l.id) === Number(id))?.name ?? "another branch";
+  const { locs, nameOf } = await branchesOf(tx, bid);
   const to = locs.find((l) => Number(l.id) === input.toLocationId);
   if (!to || to.deletedAt || !to.active) throw new AppError("Pick a branch from the list", "toLocationId");
   await assertShopOn(tx as never, bid, input.toLocationId);
 
-  const jobs = (await tx.select().from(s.repairJobs).where(and(eq(s.repairJobs.businessId, bid), inArray(s.repairJobs.id, input.jobIds), isNull(s.repairJobs.deletedAt))).orderBy(asc(s.repairJobs.id)).for("update")).filter((j) => canSeeJob(session, j));
+  const { jobs, bills } = await jobsWithBills(tx, session, input.jobIds, true);
   if (!jobs.length) throw new AppError("Job not found");
-  const L = statusLabels(repairSettings(session.business!.settings));
-  const billIds = jobs.flatMap((j) => (j.saleDocumentId ? [Number(j.saleDocumentId)] : []));
-  const bills = new Map((billIds.length ? await tx.execute<{ id: number; status: string; serials: boolean }>(sql`
-    select d.id::int as id, d.status, exists (select 1 from document_lines l where l.document_id = d.id and cardinality(l.serial_numbers) > 0) as serials
-      from documents d where d.business_id = ${bid} and d.id in ${billIds} order by d.id for update`) : []).map((d) => [Number(d.id), d]));
   const there = await worksAt(tx, [...new Set(jobs.flatMap((j) => (j.technicianId ? [Number(j.technicianId)] : [])))], input.toLocationId);
 
   const moved: TransferResult["moved"] = [], skipped: TransferResult["skipped"] = [], from = new Set<number>();
   for (const j of jobs) {
     const bill = j.saleDocumentId ? bills.get(Number(j.saleDocumentId)) : undefined;
-    const why = !isOpenStatus(j.status) ? `it is closed (${L[j.status] ?? j.status})`
-      : j.isInternal ? "it is a refurbish job of the shop's own item"
-      : Number(j.locationId) === input.toLocationId ? `it is at ${to.name} already`
-      : bill && bill.status !== "draft" ? "its bill is final"
-      : bill?.serials ? `a part with a serial number was picked from ${nameOf(j.locationId)}. Remove that part first` : null;
+    const why = whyStays(session, j, bills, to, nameOf);
     if (why) { skipped.push({ id: j.id, jobNo: j.jobNo, reason: why }); continue; }
     const cleared = !!j.technicianId && !there.has(Number(j.technicianId));
     await tx.update(s.repairJobs).set({ locationId: input.toLocationId, ...(cleared ? { technicianId: null } : {}), updatedAt: new Date() }).where(eq(s.repairJobs.id, j.id));

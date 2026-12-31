@@ -270,5 +270,5 @@ Gallery of built-ins → **Duplicate & customise** → editor (settings form on 
 - Preview renders in an iframe; CSS restricted to the print area.
 - ESC/POS templates validated for width (`chars_per_line` from the printer).
 
-### Share messages (2026-11-13)
-Settings › Share messages (`settings.messages`) — the WhatsApp / SMS text of the share buttons, per kind (bill, quotation, payment receipt), stored in `businesses.settings.shareTemplates` (blank = the default). Placeholders `{customer}`, `{docNo}`, `{amount}`, `{due}`, `{paid}`, `{link}`, `{shop}`, `{date}` and `{dueLine}` (only when something is due); unknown ones are left as typed (`lib/share-templates.ts` `fillTemplate`). Used by `ShareInvoice` (bill / receipt toggle when something is paid).
+### Share messages
+Moved into Settings › Message templates (modules/settings.md §Message templates) on 2026-12-31. The wording is still kept in `businesses.settings.shareTemplates`, and `lib/share-templates.ts` still fills it: `{dueLine}` prints only when something is due.

@@ -1,10 +1,12 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Alert, Button, Checkbox, Field, Input } from "@/components/ui";
+import { useRouter } from "next/navigation";
+import { Alert, Button, Checkbox, Choice, Field, Input } from "@/components/ui";
 import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
 import { fmtDate } from "@/lib/format";
-import { addPhoneListAction, phoneListBrandsAction, removeRepairBrandAction, renameRepairBrandAction } from "@/app/(app)/repairs/prices/actions";
+import { isDeviceKind } from "@/lib/repair-device-names";
+import { addDeviceListAction, deviceListBrandsAction, removeRepairBrandAction, renameRepairBrandAction } from "@/app/(app)/repairs/prices/actions";
 import { useRepairPrices } from "./RepairPriceEdits";
 
 const firstError = (e: { message: string; fieldErrors?: Record<string, string[]> }) => Object.values(e.fieldErrors ?? {})[0]?.[0] ?? e.message;
@@ -38,33 +40,50 @@ export function BrandModal({ brand, onClose, onRemoved }: { brand: { id: number;
   );
 }
 
-export function PhoneListModal({ onClose }: { onClose: () => void }) {
-  const { reload } = useRepairPrices();
-  const [list, setList] = useState<Awaited<ReturnType<typeof phoneListBrandsAction>> | null>(null);
+type Found = Extract<Awaited<ReturnType<typeof deviceListBrandsAction>>, { ok: true }>["data"];
+/** "Add devices from online": brands and model names of one kind of item, ticked by brand. Names there already are not added again. */
+export function DeviceListModal({ onClose }: { onClose: () => void }) {
+  const { reload, options, query } = useRepairPrices(), router = useRouter();
+  const kinds = options.categories.filter((c) => isDeviceKind(c.key));
+  const [kind, setKind] = useState(kinds.some((c) => c.key === query.category) ? query.category : kinds[0]?.key ?? "");
+  const [list, setList] = useState<Found | null>(null);
   const [on, setOn] = useState<string[]>([]), [busy, setBusy] = useState(false), [err, setErr] = useState<string | null>(null);
   useEffect(() => {
-    let live = true;
-    phoneListBrandsAction().then((l) => { if (live) { setList(l); setOn(l.brands.filter((b) => !b.removed).map((b) => b.name)); } }, () => live && setErr("Could not load the list. Try again."));
+    if (!isDeviceKind(kind)) return;
+    let live = true; const failed = "Could not load the list. Try again.";
+    deviceListBrandsAction({ kind }).then((r) => {
+      if (!live) return;
+      if (!r.ok) { setErr(firstError(r.error)); return; }
+      setList(r.data); setOn(r.data.brands.filter((b) => !b.removed && b.left).map((b) => b.name));
+    }, () => live && setErr(failed));
     return () => { live = false; };
-  }, []);
-  const total = list?.brands.filter((b) => on.includes(b.name)).reduce((n, b) => n + b.models, 0) ?? 0;
+  }, [kind]);
+  const pickKind = (k: string) => { if (k === kind) return; setKind(k); setList(null); setOn([]); setErr(null); };
+  const open = list?.brands.filter((b) => b.left) ?? [], total = open.filter((b) => on.includes(b.name)).reduce((n, b) => n + b.left, 0);
   const add = async () => {
-    setBusy(true); setErr(null); const r = await addPhoneListAction({ brands: on }); setBusy(false);
+    if (!isDeviceKind(kind)) return;
+    setBusy(true); setErr(null); const r = await addDeviceListAction({ kind, brands: on }); setBusy(false);
     if (!r.ok) { setErr(firstError(r.error)); return; }
     toast(r.data.added ? `${r.data.added.toLocaleString("en-IN")} models added` : "Nothing new to add"); reload(); onClose();
+    if (kind !== query.category) router.push(`/repairs/prices?cat=${kind}`);
   };
   return (
-    <Modal title="Add ready-made phone list" onClose={busy ? () => {} : onClose} width="w-[640px]">
+    <Modal title="Add devices from online" onClose={busy ? () => {} : onClose} width="w-[640px]">
       <div className="flex flex-col gap-3 text-[14px]">
-        <p className="text-[13px] text-ink-soft">Tick the brands you repair. Only names are added, without prices. Models you already have, renamed or removed are left as they are.</p>
-        {!list && !err && <p className="text-ink-soft">Loading…</p>}
+        {!kinds.length ? <p className="text-ink-soft">There are lists for phones, tablets, laptops, desktops and smart watches. Switch one of them on under Settings › Repair › Items.</p> : <>
+          <div role="group" aria-label="Item" className="grid grid-cols-2 gap-2 sm:grid-cols-5">{kinds.map((c) => <Choice key={c.key} on={c.key === kind} disabled={busy} onClick={() => pickKind(c.key)}>{c.name}</Choice>)}</div>
+          <p className="text-[13px] text-ink-soft">Tick the brands you repair. Only names are added, without prices. Models you already have, renamed or removed are left as they are.</p>
+        </>}
+        {!!kinds.length && !list && !err && <p className="text-ink-soft">Getting the list…</p>}
         {list && <>
-          <div className="flex gap-2"><Button type="button" variant="ghost" onClick={() => setOn(list.brands.map((b) => b.name))}>Tick all</Button><Button type="button" variant="ghost" onClick={() => setOn([])}>Clear</Button></div>
-          <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 sm:grid-cols-3">{list.brands.map((b) => <Checkbox key={b.name} label={`${b.name} (${b.models})`} checked={on.includes(b.name)} onChange={(e) => setOn((xs) => (e.target.checked ? [...xs, b.name] : xs.filter((x) => x !== b.name)))} />)}</div>
-          <p className="text-[12.5px] text-ink-soft">Phones up to {fmtDate(list.upTo)}. Add newer ones yourself with + Add model.</p>
+          {open.length ? <>
+            <div className="flex gap-2"><Button type="button" variant="ghost" onClick={() => setOn(open.map((b) => b.name))}>Tick all</Button><Button type="button" variant="ghost" onClick={() => setOn([])}>Clear</Button></div>
+            <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 sm:grid-cols-3">{list.brands.map((b) => <Checkbox key={b.name} label={b.left ? `${b.name} (${b.left.toLocaleString("en-IN")})` : `${b.name} (all added)`} disabled={!b.left} checked={on.includes(b.name)} onChange={(e) => setOn((xs) => (e.target.checked ? [...xs, b.name] : xs.filter((x) => x !== b.name)))} />)}</div>
+          </> : <p className="font-medium">You have every model of this list.</p>}
+          <p className="text-[12.5px] text-ink-soft">{list.online ? "Checked online just now for the newest models." : `Models up to ${fmtDate(list.upTo)}.`} Add any other yourself with + Add model. Sources: Google Play, Apple, linux-hardware.org (CC BY 4.0).</p>
         </>}
         {err && <Alert>{err}</Alert>}
-        <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={onClose} disabled={busy}>Back</Button><Button type="button" disabled={busy || !on.length} onClick={() => void add()}>{busy ? "Adding…" : `Add ${total.toLocaleString("en-IN")} models`}</Button></div>
+        <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={onClose} disabled={busy}>Back</Button><Button type="button" disabled={busy || !total} onClick={() => void add()}>{busy ? "Adding…" : `Add ${total.toLocaleString("en-IN")} models`}</Button></div>
       </div>
     </Modal>
   );

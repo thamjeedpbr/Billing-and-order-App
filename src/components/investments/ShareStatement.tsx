@@ -1,6 +1,7 @@
 "use client";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useMessages } from "@/components/messages/MessageTemplates";
 import { Button } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { WhatsAppSendModal } from "@/components/phone/WhatsAppSend";
@@ -14,7 +15,7 @@ import { usePublicOrigin } from "@/components/phone/CountryContext";
 export function ShareStatementButton({ id, name, mobile, token, businessName }: { id: number; name: string; mobile: string | null; token: string | null; businessName: string }) {
   const [pending, start] = useTransition(); const [t, setT] = useState(token); const router = useRouter();
   const [send, setSend] = useState<string | null>(null);
-  const origin = usePublicOrigin();
+  const origin = usePublicOrigin(), { fill } = useMessages();
   const link = (tok: string) => `${origin}/iv/${tok}`;
   const get = (rotate = false) => new Promise<string>((res) => start(async () => {
     const r = await ensureInvestorLink({ id, rotate });
@@ -26,6 +27,6 @@ export function ShareStatementButton({ id, name, mobile, token, businessName }: 
     <Button type="button" variant="secondary" disabled={pending} onClick={async () => { const u = await url(); if (u) { await navigator.clipboard.writeText(u); toast("Statement link copied"); } }}>Copy statement link</Button>
     <Button type="button" variant="secondary" disabled={pending} onClick={async () => { const u = await url(); if (u) setSend(u); }}>WhatsApp</Button>
     {t && <Button type="button" variant="ghost" disabled={pending} onClick={() => void get(true)} title="Older links stop working">Rotate link</Button>}
-    {send && <WhatsAppSendModal title={`Share investment statement — ${name}`} to={[{ label: "Mobile", value: mobile }]} message={`Dear ${name}, your investment statement from ${businessName}: ${send}`} onClose={() => setSend(null)} />}
+    {send && <WhatsAppSendModal title={`Share investment statement — ${name}`} to={[{ label: "Mobile", value: mobile }]} message={fill("contact.investment", { customer: name, shop: businessName, link: send })} onClose={() => setSend(null)} />}
   </>);
 }
