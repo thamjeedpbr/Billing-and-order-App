@@ -740,3 +740,8 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Orders › + on a phone starts at today with no advance.
 - No migration, no new permission. Tests: `tests/order-alerts.test.ts`, the order flow in `tests/store-orders.test.ts`.
 - Still to do: ringing on a locked phone or with the app closed (Firebase push and a Play release).
+
+## Message templates — 2026-12-31 — modules/settings.md §Message templates
+- Settings › Message templates: all 29 messages staff send on WhatsApp on one page, with insert words, a preview and checks. Replaces Share messages and the messages part of Settings › Repair; wording saved there stays.
+- Newly editable: feedback, Google review, payment reminder, statements, rental, order to supplier, payslip.
+- No migration, no new permission (`settings.messages`). Tests: `tests/message-templates.test.ts`.

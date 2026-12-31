@@ -232,7 +232,7 @@ export function renderRepairMessage(template: string, v: RepairMessageVars & { h
     warranty_line: v.warranty ? ` Repair warranty till ${v.warranty}.` : "",
   };
   v = { warranty_until: v.warranty, warranty_note: "", ...v };
-  return template.replace(/\{([a-z_]+)\}/g, (all, k: string) => (k in lines ? lines[k]! : k in v ? String((v as Record<string, unknown>)[k] ?? "") : all)).replace(/[ \t]{2,}/g, " ").trim();
+  return template.replace(/\{([a-z_]+)\}/gi, (all, word: string) => { const k = word.toLowerCase(); return k in lines ? lines[k]! : k in v ? String((v as Record<string, unknown>)[k] ?? "") : all; }).replace(/[ \t]{2,}/g, " ").trim();
 }
 
 /** The message that fits a job's status now. */

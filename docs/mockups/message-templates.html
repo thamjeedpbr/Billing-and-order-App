@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Message templates mock-up</title>
+<style>
+  :root { --brand:#1B3A8F; --accent:#2F5FD6; --soft:#E8F0FD; --stop:#B3261E; --ink:#121C2E; --ink-2:#5B6882; --line:#D5DEEA; --line-soft:#E6ECF5; --zebra:#F4F7FC; --app:#EEF2FA; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#dfe5ee; color:var(--ink); font:14px/1.45 "IBM Plex Sans",system-ui,sans-serif; }
+  button,input,textarea { font:inherit; color:inherit; } button { cursor:pointer; }
+  :is(button,input,textarea):focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  h1,h2,h3,p { margin:0; } h1 { font-size:20px; } h2 { font-size:16px; } h3 { font-size:13.5px; }
+  .demo { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:10px 16px; background:#fff; border-bottom:1px solid var(--line); } .demo b { margin-right:auto; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:9px; padding:3px; } .seg button { min-height:30px; padding:0 12px; border:0; border-radius:6px; background:none; font-size:13px; font-weight:500; color:var(--ink-2); } .seg button[aria-pressed=true] { background:var(--brand); color:#fff; }
+  .frame { max-width:1180px; margin:16px auto; background:var(--app); border:1px solid #c9d2df; border-radius:10px; overflow:hidden; }
+  .band { height:46px; background:var(--brand); color:#fff; display:flex; align-items:center; padding:0 14px; font-weight:600; }
+  .page { padding:14px 16px 18px; display:flex; flex-direction:column; gap:10px; }
+  .head { display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; } .sub { color:var(--ink-2); font-size:13px; }
+  .split { display:grid; grid-template-columns:290px minmax(0,1fr); gap:10px; align-items:start; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; }
+  .list { padding:8px; } .list input { width:100%; height:38px; border:1px solid var(--line); border-radius:8px; padding:0 10px; }
+  .list h3 { padding:12px 8px 4px; color:var(--ink-2); font-weight:500; }
+  .item { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; min-height:34px; padding:4px 8px; border:0; border-radius:7px; background:none; text-align:left; font-weight:500; } .item:hover { background:var(--zebra); } .item[aria-current=true] { background:var(--soft); color:var(--brand); font-weight:600; }
+  .tag { border-radius:6px; padding:1px 7px; font-size:12px; font-weight:500; background:var(--soft); color:var(--brand); white-space:nowrap; }
+  .edit { padding:14px 16px; display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:18px; } .edit > div { display:flex; flex-direction:column; gap:10px; min-width:0; }
+  textarea { width:100%; min-height:170px; border:1px solid var(--line); border-radius:8px; padding:10px; resize:vertical; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; } .chip { min-height:32px; border:1px solid var(--line); border-radius:7px; background:#fff; padding:0 10px; font-size:13px; font-weight:500; color:var(--accent); } .chip:hover { border-color:var(--accent); background:var(--soft); }
+  .wa { background:var(--soft); border-radius:10px; padding:14px; min-height:170px; } .bubble { background:#fff; border-radius:10px 10px 2px 10px; padding:10px 12px; white-space:pre-wrap; overflow-wrap:anywhere; font-size:13.5px; } .bubble a { color:var(--accent); }
+  .warn { color:var(--stop); font-size:13px; font-weight:500; } .warn:empty { display:none; }
+  .note { background:var(--zebra); border-radius:8px; padding:8px 11px; font-size:13px; color:var(--ink-2); }
+  .foot { display:flex; justify-content:space-between; align-items:center; gap:8px; border-top:1px solid var(--line-soft); padding:10px 16px; } .foot span { color:var(--ink-2); font-size:13px; margin-left:auto; }
+  .btn { min-height:38px; border:1px solid var(--line); background:#fff; border-radius:8px; padding:0 14px; font-weight:600; } .btn.p { background:var(--brand); border-color:var(--brand); color:#fff; } .btn[hidden] { display:none; }
+  .link { border:0; background:none; padding:0; color:var(--accent); font-weight:500; text-align:left; font-size:13px; } .link[hidden] { display:none; }
+  .back { display:none; }
+  .phone { max-width:390px; border-radius:18px; } .phone .band { justify-content:center; } .phone .head { display:none; } .phone .page { padding:10px; }
+  .phone .split, .phone .edit { grid-template-columns:minmax(0,1fr); } .phone .edit { padding:12px; } .phone .item { min-height:44px; } .phone .chip { min-height:38px; } .phone .back { display:block; min-height:44px; }
+  .phone .split[data-open=false] .pane, .phone .split[data-open=true] .list { display:none; } .phone .foot .btn.p { min-height:44px; }
+</style>
+</head>
+<body>
+<div class="demo"><b>Mock-up: Settings › Message templates (sample data, nothing is saved)</b><div class="seg" id="view"><button aria-pressed="true" data-v="">Computer</button><button aria-pressed="false" data-v="phone">Phone</button></div></div>
+<div class="frame" id="frame">
+  <div class="band">Message templates</div>
+  <div class="page">
+    <div class="head"><h1>Message templates</h1><span class="sub">The words WhatsApp opens with. Staff can still change a message before sending it.</span></div>
+    <div class="split" id="split" data-open="false">
+      <nav class="card list" aria-label="Messages"><input id="q" placeholder="Search messages" aria-label="Search messages"><div id="items"></div></nav>
+      <section class="card pane">
+        <div class="edit">
+          <div>
+            <button class="link back" id="back">‹ All messages</button>
+            <div><h2 id="title"></h2><p class="sub" id="when"></p></div>
+            <textarea id="text" aria-label="Message"></textarea>
+            <p class="warn" id="warn" aria-live="polite"></p>
+            <h3>Tap to insert</h3><div class="chips" id="chips"></div>
+            <button class="link" id="reset">Put back the standard text</button>
+          </div>
+          <div><h3>What the customer sees</h3><div class="wa"><div class="bubble" id="preview"></div></div><p class="note" id="auto"></p></div>
+        </div>
+        <div class="foot"><span id="state" aria-live="polite"></span><button class="btn p" id="save">Save</button></div>
+      </section>
+    </div>
+  </div>
+</div>
+<script>
+// name: [button label, sample value]
+const W = {
+  customer:["Customer name","Fathima"], shop:["Shop name","City Mobiles"], shop_phone:["Shop phone","+91 98470 00000"], device:["Item","Samsung Galaxy A54"], job_no:["Job no.","JOB-26-0041"], status:["Status","Diagnosing"],
+  total:["Total","₹2,500.00"], due:["Balance due","₹1,500.00"], estimate:["Estimate","₹2,200.00"], track_link:["Tracking link","https://shop.example/t/8fk2"],
+  promised_line:["Promised date, if set"," Expected by 31 Dec, 6:00 pm."], due_line:["Amount to pay, if any"," Amount to pay ₹1,500.00."], warranty_line:["Warranty, if any"," Repair warranty until 28 Jan 2027."],
+  docNo:["Bill no.","INV-1042"], amount:["Amount","₹2,500.00"], paid:["Paid","₹1,000.00"], dueLine:["Balance, if due"," — balance due ₹1,500.00"], link:["Link","https://shop.example/i/x7Qp"], imei:["IMEI","356789012345678"],
+  google_link:["Google review link","https://g.page/r/city-mobiles/review"], oldest_line:["Oldest bill, if any"," (oldest bill INV-0988 of 02 Dec 2026)"],
+  rent_no:["Rental no.","RNT-0117"], from:["From","02 Jan, 10:00 am"], to:["Until","05 Jan, 10:00 am"], deposit_line:["Deposit, if any",", deposit ₹5,000.00"],
+  supplier:["Supplier name","Metro Spares"], order_no:["Order no.","PO-0231"], items:["Item list","1. A54 display — 5\n2. USB-C port — 10"], period:["Pay period","01 Dec 2026 – 31 Dec 2026"], gross:["Gross pay","₹22,000.00"], net:["Net pay","₹20,500.00"], staff:["Staff name","Anil"],
+};
+const R = ["customer","device","job_no","status","total","due","estimate","track_link","shop","shop_phone"], S = ["customer","docNo","amount","paid","link","shop","dueLine"], T = ["customer","rent_no","from","to","total","deposit_line","link","shop"];
+// key, name, when it is used, words, standard text, word it can't do without, sent automatically too
+const G = [
+  ["Repair", [
+    ["received","Job received","After a new job is saved",[...R,"promised_line"],"Hello {customer}, we have received your {device} for repair (job {job_no}).{promised_line} Track it here: {track_link} — {shop}",null,1],
+    ["estimate","Estimate","When the estimate is given",R,"Hello {customer}, the repair of your {device} (job {job_no}) will cost about {estimate}. Reply OK to go ahead. Track it here: {track_link} — {shop}",null,1],
+    ["approval","Ask approval","When the bill goes above the estimate",R,"Hello {customer}, the repair of your {device} (job {job_no}) now comes to {total}, above the estimate {estimate}. Please approve on this link or reply OK: {track_link} — {shop}","track_link",1],
+    ["progress","Work started","Status changed to In progress",R,"Hello {customer}, we have started work on your {device} (job {job_no}). Track it here: {track_link} — {shop}",null,1],
+    ["parts","Waiting for parts","Status changed to Waiting for parts",R,"Hello {customer}, your {device} (job {job_no}) is waiting for a part. We will tell you when it arrives. Track it here: {track_link} — {shop}",null,1],
+    ["ready","Ready to collect","Status changed to Ready",[...R,"due_line"],"Hello {customer}, your {device} (job {job_no}) is ready to collect.{due_line} Track it here: {track_link} — {shop} {shop_phone}",null,1],
+    ["delivered","Delivered","After the item is handed back",[...R,"warranty_line"],"Thank you {customer}! Your {device} (job {job_no}) was delivered. Bill {total}.{warranty_line} — {shop}",null,1],
+    ["cancelled","Cancelled or returned","When a job is cancelled or returned unrepaired",R,"Hello {customer}, your {device} (job {job_no}) is {status}. Please collect it. — {shop} {shop_phone}",null,1],
+    ["general","Any other status","Every other status change",R,"Hello {customer}, your {device} (job {job_no}) is now: {status}. Track it here: {track_link} — {shop}",null,1],
+  ]],
+  ["Feedback", [
+    ["fb_crm","Feedback after a repair","Send message in Repair CRM",["customer","device","link","shop"],"Hi {customer}, how is your {device} after the repair? Could you tell us how we did? It takes 10 seconds: {link}","link",0],
+    ["fb","Feedback, other","Ask for feedback on a rental, used device or bill",["customer","link","shop"],"Hi {customer}, thank you for choosing us! Could you tell us how we did? It takes 10 seconds: {link}","link",1],
+    ["google","Google review","Ask for Google review in Repair CRM",["customer","device","google_link","shop"],"Hi {customer}, thank you for choosing us. Please rate us on Google: {google_link}","google_link",0],
+  ]],
+  ["Sales", [
+    ["bill","Bill","Sharing a bill",S,"Dear {customer}, here is your invoice {docNo} from {shop} for {amount}{dueLine}.\n{link}\nThank you!","link",0],
+    ["quote","Quotation","Sharing a quotation",S,"Dear {customer}, here is our quotation {docNo} from {shop} for {amount}.\n{link}\nPlease let us know to go ahead.","link",0],
+    ["receipt","Payment receipt","Sharing a payment receipt",S,"Dear {customer}, we have received {paid} against {docNo}. Thank you!{dueLine}\n{link}\n— {shop}",null,0],
+    ["used_sold","Used device sold","Sending the bill to the buyer",[...S,"device","imei"],"Dear {customer}, thank you for buying {device} (IMEI {imei}) from {shop}. Your bill {docNo} for {amount}{dueLine}.\n{link}","link",0],
+    ["used_bought","Used device bought","Sending the buy slip to the seller",[...S,"device","imei"],"Hello {customer}, here is your buy slip {docNo} from {shop}.\n{device}\nIMEI {imei}\nPrice {amount}, paid {paid}{dueLine}\n{link}","link",0],
+  ]],
+  ["Customers", [
+    ["remind","Payment reminder","Reminder on a customer who owes money",["customer","shop","due","oldest_line","link"],"Dear {customer}, a gentle reminder from {shop}: your balance due is {due}{oldest_line}. Statement: {link} Thank you.","due",0],
+    ["statement","Statement","Sharing a customer's statement",["customer","shop","dueLine","link"],"Dear {customer}, your statement from {shop}{dueLine}: {link}","link",0],
+    ["invest","Investment statement","Sharing an investor's statement",["customer","shop","link"],"Dear {customer}, your investment statement from {shop}: {link}","link",0],
+  ]],
+  ["Rental", [
+    ["r_quote","Quote","Sending a rental quote",T,"Hello {customer}, here is your rental quote {rent_no}: {from} to {to}. Total {total}{deposit_line}. View and accept it here:\n{link}\n— {shop}","link",1],
+    ["r_conf","Booking confirmed","After a booking is confirmed",T,"Hello {customer}, your rental {rent_no} is booked for {from} to {to}. Total {total}{deposit_line}. Details:\n{link}\n— {shop}",null,0],
+    ["r_pick","Pickup reminder","Before the rental starts",T,"Hello {customer}, a reminder that your rental {rent_no} starts {from}. Please bring your ID proof. Details:\n{link}\n— {shop}",null,0],
+    ["r_tom","Due back tomorrow","The day before it is due",T,"Hello {customer}, a reminder that the items on rental {rent_no} are due back tomorrow, {to}. Need them longer? Reply to extend. Details:\n{link}\n— {shop}",null,1],
+    ["r_today","Due back today","On the due day",T,"Hello {customer}, the items on rental {rent_no} are due back today by {to}. Late returns are charged at the rental rates. Details:\n{link}\n— {shop}",null,0],
+    ["r_over","Overdue","After the due time",T,"Hello {customer}, the items on rental {rent_no} were due back {to} and are now overdue. Please return them today — late charges apply until they are back. Details:\n{link}\n— {shop}",null,1],
+    ["r_done","Closed","After everything is returned",T,"Hello {customer}, thank you for renting with us. Rental {rent_no} is closed — total {total}. Your bill:\n{link}\n— {shop}",null,0],
+  ]],
+  ["Purchases", [["po","Order to supplier","Sending a purchase order",["supplier","order_no","items","shop"],"Hello {supplier},\n\nPlease send us these items (order {order_no}):\n{items}\n\nPlease confirm the price and the delivery date.\n\n{shop}","items",0]]],
+  ["Staff", [["pay","Payslip","Sending a payslip",["staff","period","gross","net","shop"],"Payslip — {staff}\n{period}\nGross: {gross}\nNet pay: {net}","net",0]]],
+];
+const M = {}; for (const [g, a] of G) for (const [k, n, when, words, std, need, auto] of a) M[k] = { g, n, when, words, std, need, auto, saved:std, text:std };
+M.ready.saved = M.ready.text = "Hi {customer}, good news! Your {device} is ready.{due_line} We are open till 9 pm. — {shop} {shop_phone}";
+const $ = (id) => document.getElementById(id); let cur = "google", said = "";
+const esc = (s) => s.replace(/[&<>]/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;" }[c]));
+const used = (t) => [...t.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
+function list() {
+  const q = $("q").value.trim().toLowerCase();
+  const html = G.map(([g, a]) => { const r = a.filter(([, n]) => `${g} ${n}`.toLowerCase().includes(q)); return r.length ? `<h3>${g}</h3>` + r.map(([k, n]) => `<button class="item" data-k="${k}" aria-current="${k === cur}">${n}${M[k].saved !== M[k].std ? '<span class="tag">Edited</span>' : ""}</button>`).join("") : ""; }).join("");
+  $("items").innerHTML = html || '<p class="sub" style="padding:14px 8px">No message found</p>';
+}
+function live() {
+  const m = M[cur], bad = used(m.text).filter((w) => !m.words.includes(w));
+  $("preview").innerHTML = esc(m.text.replace(/\{(\w+)\}/g, (x, w) => (m.words.includes(w) ? W[w][1] : x))).replace(/https:\/\/\S+/g, "<a>$&</a>") || "&nbsp;";
+  $("warn").textContent = !m.text.trim() ? "Write the message, or put back the standard text" : bad.length ? `{${bad[0]}} is not a word this message can fill in` : m.need && !used(m.text).includes(m.need) ? `“${W[m.need][0]}” is missing. The message does not work without it.` : "";
+  $("reset").hidden = m.text === m.std; $("state").textContent = m.text !== m.saved ? "Not saved yet" : said;
+}
+function show() {
+  const m = M[cur]; $("title").textContent = `${m.g}: ${m.n}`; $("when").textContent = m.when; $("text").value = m.text;
+  $("chips").innerHTML = m.words.map((w) => `<button class="chip" data-w="${w}">${W[w][0]}</button>`).join("");
+  $("auto").hidden = !m.auto; $("auto").textContent = "This is for messages staff send. Automatic WhatsApp messages use the template approved in Meta.";
+  list(); live();
+}
+$("items").onclick = (e) => { const b = e.target.closest("[data-k]"); if (!b) return; cur = b.dataset.k; said = ""; $("split").dataset.open = "true"; show(); };
+$("q").oninput = list; $("text").oninput = (e) => { M[cur].text = e.target.value; said = ""; live(); };
+$("chips").onclick = (e) => { const b = e.target.closest("[data-w]"); if (!b) return; const t = $("text"); t.setRangeText(`{${b.dataset.w}}`, t.selectionStart, t.selectionEnd, "end"); M[cur].text = t.value; said = ""; t.focus(); live(); };
+$("reset").onclick = () => { M[cur].text = M[cur].std; $("text").value = M[cur].std; live(); };
+$("save").onclick = () => { if ($("warn").textContent) { $("text").focus(); return; } M[cur].saved = M[cur].text; said = "Saved"; list(); live(); };
+$("back").onclick = () => { $("split").dataset.open = "false"; };
+$("view").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; for (const x of $("view").children) x.setAttribute("aria-pressed", x === b); $("frame").className = `frame ${b.dataset.v}`; };
+if (innerWidth < 700) $("view").children[1].click();
+show();
+</script>
+</body>
+</html>

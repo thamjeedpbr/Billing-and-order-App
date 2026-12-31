@@ -7,8 +7,9 @@ import { Icon } from "@/components/shell/icons";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { WhatsAppSendModal, type SendTo } from "@/components/phone/WhatsAppSend";
-import { fillTemplate, SHARE_DEFAULTS } from "@/lib/share-templates";
-import { reverseUsedReturn, setSellerIdVerified, usedShareTemplates } from "@/app/(app)/used-devices/actions";
+import { fillTemplate } from "@/lib/share-templates";
+import { useMessages } from "@/components/messages/MessageTemplates";
+import { reverseUsedReturn, setSellerIdVerified } from "@/app/(app)/used-devices/actions";
 import { usePublicOrigin } from "@/components/phone/CountryContext";
 
 /** "Reverse" on a return in the phone's Returns panel: cancels the credit / debit note (asks for a reason). */
@@ -95,13 +96,12 @@ type Who = "buyer" | "seller" | "customer";
 /**
  * "Send" on WhatsApp / SMS through the shared send dialog (pick mobile / alternate / other number, edit the text):
  * the phone's details and price to anyone (in stock), the bill link to the buyer, the buy slip link to the seller.
- * The texts start from Settings › Share messages.
+ * The texts start from Settings › Message templates.
  */
 export function SendMenu({ info, sym }: { info: ShareInfo; sym: string }) {
   const [who, setWho] = useState<Who | null>(null); const origin = usePublicOrigin();
   const [menu, setMenu] = useState(false);
-  const [tpl, setTpl] = useState<{ usedBought: string; usedSold: string }>({ usedBought: SHARE_DEFAULTS.usedBought, usedSold: SHARE_DEFAULTS.usedSold });
-  useEffect(() => { void usedShareTemplates({}).then((r) => { if (r.ok) setTpl(r.data); }); }, []);
+  const { text } = useMessages();
   const link = (id: string) => `${origin}/i/${id}`;
   const choices: Array<{ who: Who; label: string }> = [
     ...(info.buyer ? [{ who: "buyer" as const, label: "To the buyer (bill link)" }] : []),
@@ -111,8 +111,8 @@ export function SendMenu({ info, sym }: { info: ShareInfo; sym: string }) {
   if (!choices.length) return null;
   const message = (w: Who): string => {
     const due = (p: { total: string; paid: string }) => Math.max(Number(p.total) - Number(p.paid), 0);
-    if (w === "buyer" && info.buyer) return fillTemplate(tpl.usedSold, { customer: info.buyer.name ?? "Customer", docNo: info.buyer.docNo ?? "", device: info.title, imei: info.imei, amount: fmt(info.buyer.total, sym), paid: fmt(info.buyer.paid, sym), due: fmt(due(info.buyer), sym), dueAmount: due(info.buyer), link: link(info.buyer.publicId), shop: info.shop });
-    if (w === "seller" && info.seller) return fillTemplate(tpl.usedBought, { customer: info.seller.name ?? "", docNo: info.seller.docNo ?? "", device: info.title, imei: info.imei, amount: fmt(info.seller.total, sym), paid: fmt(info.seller.paid, sym), due: fmt(due(info.seller), sym), dueAmount: due(info.seller), link: link(info.seller.publicId), shop: info.shop });
+    if (w === "buyer" && info.buyer) return fillTemplate(text("share.usedSold"), { customer: info.buyer.name ?? "Customer", docNo: info.buyer.docNo ?? "", device: info.title, imei: info.imei, amount: fmt(info.buyer.total, sym), paid: fmt(info.buyer.paid, sym), due: fmt(due(info.buyer), sym), dueAmount: due(info.buyer), link: link(info.buyer.publicId), shop: info.shop });
+    if (w === "seller" && info.seller) return fillTemplate(text("share.usedBought"), { customer: info.seller.name ?? "", docNo: info.seller.docNo ?? "", device: info.title, imei: info.imei, amount: fmt(info.seller.total, sym), paid: fmt(info.seller.paid, sym), due: fmt(due(info.seller), sym), dueAmount: due(info.seller), link: link(info.seller.publicId), shop: info.shop });
     return [`*${info.title}*`, info.grade ? `Grade ${info.grade}` : null, info.battery != null ? `Battery ${info.battery}%` : null, info.included.length ? `With ${info.included.join(", ")}` : null, info.askingPrice ? `Price ${fmt(info.askingPrice, sym)}` : null, `— ${info.shop}`].filter(Boolean).join("\n");
   };
   const pick = (w: Who) => { setMenu(false); setWho(w); };

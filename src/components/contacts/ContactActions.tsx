@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useMessages } from "@/components/messages/MessageTemplates";
 import { Button } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/useConfirm";
@@ -19,10 +20,10 @@ import { saveBlob } from "@/lib/download";
  * oldest unpaid bill and the statement link. Nothing is sent by the server — the cashier reviews it in WhatsApp.
  */
 export function ReminderButton({ name, mobile, alternate, due, sym, businessName, oldest, statementUrl, optOut }: { name: string; mobile: string | null; alternate?: string | null; due: number; sym: string; businessName: string; oldest: { docNo: string | null; date: string | Date } | null; statementUrl: string | null; optOut: boolean }) {
-  const tz = useTimeZone();
+  const tz = useTimeZone(), { fill } = useMessages();
   const [open, setOpen] = useState(false);
   if (due <= 0.005) return null;
-  const text = `Dear ${name}, a gentle reminder from ${businessName}: your balance due is ${sym}${due.toFixed(2)}${oldest ? ` (oldest bill ${oldest.docNo ?? ""} of ${fmtDate(oldest.date, tz)})` : ""}.${statementUrl ? ` Statement: ${statementUrl}` : ""} Thank you.`;
+  const text = fill("contact.reminder", { customer: name, shop: businessName, due: `${sym}${due.toFixed(2)}`, oldest_line: oldest ? ` (oldest bill ${oldest.docNo ?? ""} of ${fmtDate(oldest.date, tz)})` : "", statement_line: statementUrl ? ` Statement: ${statementUrl}` : "" });
   return (<>
     <Button variant="secondary" title={optOut ? "This contact opted out of WhatsApp messages" : "Check the number and message, then open WhatsApp"} disabled={optOut} onClick={() => setOpen(true)}>
       Send reminder

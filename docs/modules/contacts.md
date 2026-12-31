@@ -137,6 +137,8 @@ Public routes (no login, served by the Worker, rate-limited, `noindex`):
 - Settings: link expiry defaults (customer statement 30 days, invoice 90 days, supplier statement permanent), show/hide business bank details & UPI on public pages, revoke link button.
 
 ### 4. Message templates (Settings → Messages)
+**Built differently (2026-12-31):** see modules/settings.md §Message templates. The table below is the original plan.
+
 Per business, per **template key**, optional per **status/sub-type**, with fallback to a built-in default (Quikpair: blank = default; sub-status blank = fall through to General). Editable text with variable tokens and emoji; preview with a sample record; separate texts per language (v1.5).
 
 | Key | Variables |
