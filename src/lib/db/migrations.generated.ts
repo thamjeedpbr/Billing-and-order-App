@@ -2076,6 +2076,23 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "ALTER TABLE \"money_vouchers\" ADD CONSTRAINT \"money_vouchers_confirmed_by_users_id_fk\" FOREIGN KEY (\"confirmed_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
    "CREATE INDEX \"money_vouchers_waiting_idx\" ON \"money_vouchers\" USING btree (\"business_id\",\"to_location_id\") WHERE reason = 'branch' and confirmed_at is null and cancelled_at is null;"
   ]
+ },
+ {
+  "tag": "0118_clammy_maelstrom",
+  "when": 1798711365634,
+  "hash": "e46d2584aa9c544590e15882852cf8d8d9113c02fe266d0d4b109ddb14027667",
+  "statements": [
+   "CREATE TABLE \"money_days\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"money_days_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"location_id\" bigint NOT NULL,\n\t\"day\" date NOT NULL,\n\t\"status\" text DEFAULT 'open' NOT NULL,\n\t\"opened_at\" timestamp with time zone NOT NULL,\n\t\"opened_by\" bigint NOT NULL,\n\t\"opening_expected\" numeric(18, 4),\n\t\"opening_counted\" numeric(18, 4),\n\t\"opening_note\" text,\n\t\"opening_payment_id\" bigint,\n\t\"closed_at\" timestamp with time zone,\n\t\"closed_by\" bigint,\n\t\"checks\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n\t\"denominations\" jsonb,\n\t\"note\" text,\n\t\"closing_payment_id\" bigint,\n\t\"verified_at\" timestamp with time zone,\n\t\"verified_by\" bigint,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
+   "ALTER TABLE \"money_days\" ADD CONSTRAINT \"money_days_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"money_days\" ADD CONSTRAINT \"money_days_location_id_locations_id_fk\" FOREIGN KEY (\"location_id\") REFERENCES \"public\".\"locations\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"money_days\" ADD CONSTRAINT \"money_days_opened_by_users_id_fk\" FOREIGN KEY (\"opened_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"money_days\" ADD CONSTRAINT \"money_days_opening_payment_id_payments_id_fk\" FOREIGN KEY (\"opening_payment_id\") REFERENCES \"public\".\"payments\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"money_days\" ADD CONSTRAINT \"money_days_closed_by_users_id_fk\" FOREIGN KEY (\"closed_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"money_days\" ADD CONSTRAINT \"money_days_closing_payment_id_payments_id_fk\" FOREIGN KEY (\"closing_payment_id\") REFERENCES \"public\".\"payments\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"money_days\" ADD CONSTRAINT \"money_days_verified_by_users_id_fk\" FOREIGN KEY (\"verified_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE UNIQUE INDEX \"money_days_uq\" ON \"money_days\" USING btree (\"business_id\",\"location_id\",\"day\");",
+   "CREATE INDEX \"money_days_status_idx\" ON \"money_days\" USING btree (\"business_id\",\"status\",\"day\");"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

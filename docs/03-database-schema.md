@@ -854,6 +854,8 @@ create index payments_contact_idx on payments (contact_id, paid_at desc);
 -- drizzle/0108: fixed_assets (name, ledger_id, document_id of its purchase, cost, in_use_from, method none|straight|reducing, life_years, yearly_rate, scrap_value, opening_depreciation, opening_upto), depreciation_entries (asset_id, month, amount, journal_id, reversal_journal_id; one live row per asset and month) — modules/accounting.md §Fixed assets
 -- money_vouchers(id, business_id, location_id, direction in|out, doc_no RV-/PV-, voucher_date, total, note, created_by, cancelled_at,
 --   reason self|branch|master|adjust|share, to_location_id, to_account_id, confirmed_at, confirmed_by) — modules/payments.md §3a, §3e
+-- drizzle/0118: money_days(id, business_id, location_id, day, status open|closed|verified, opened_at/by, opening_expected, opening_counted, opening_note, opening_payment_id,
+--   closed_at/by, checks jsonb, denominations jsonb, note, closing_payment_id, verified_at/by); unique (business_id, location_id, day) — modules/payments.md §3f
 
 -- One payment can settle many documents; one document can be settled by many payments.
 create table payment_allocations (

@@ -490,7 +490,7 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opt
   }
   const { lines, totals, header, contact, at, isKitchenOrder, margins } = await buildSale(tx, session, input);
   // billing a parked draft updates it in place (no insertDocument), so the closed-period check is made here too
-  if (input.status === "final") await assertOpenPeriod(tx, bid, at);
+  if (input.status === "final") await assertOpenPeriod(tx, bid, at, { id: input.locationId });
   if (input.status === "final") await assertUsedMinPrice(tx, session, input.lines, lines);
   if (input.status === "final") await assertUsedIdProof(tx, session, input.lines);
   const methodRows = await paymentMethodsFor(tx, bid, input.payments, { locationId: header.locationId, looseAccount: true });
@@ -830,7 +830,7 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
 
   // The round, register and source stay the invoice's own; the browser can't restamp them.
   const { lines, totals, header, contact, at, margins } = await buildSale(tx, session, { ...input, subType: (d.subType ?? "invoice") as SaleInput["subType"], laneId: d.laneId, tripId: d.tripId, orderType: null, fromOrder: null }, new Date(d.docDate));
-  await assertOpenPeriod(tx, bid, at); // the new date too: an invoice can't be moved into a closed period
+  await assertOpenPeriod(tx, bid, at, { id: input.locationId }); // the new date too: an invoice can't be moved into a closed period
   // A named customer's bill keeps its customer (the payments are theirs). A walk-in bill may be moved onto a customer's
   // account — its payments go with it — which is how a walk-in bill can take a higher total without collecting now.
   const [was] = d.contactId ? await tx.select({ isDefault: s.contacts.isDefault }).from(s.contacts).where(eq(s.contacts.id, d.contactId)) : [];

@@ -64,7 +64,7 @@ async function postMove(session: Session, input: z.infer<typeof moveSchema>, kin
     const methods = await paymentMethodsFor(tx, bid, input.lines.map((l) => ({ ...l, referenceNo: null, tendered: null })), { locationId: payingBranch(session) });
     if (methods.some((m) => m.kind === "credit")) throw new AppError("'Credit' is not money — pick cash, bank, UPI…", "paymentMethodId");
     const reg = await openRegisterFor(tx, session.user.id);
-    await assertOpenPeriod(tx, bid, atLocalDate(input.paidAt, session.business!.timeZone));
+    await assertOpenPeriod(tx, bid, atLocalDate(input.paidAt, session.business!.timeZone), { id: payingBranch(session) });
     const label = `${kind === "top_up" ? TOP_UP : WITHDRAW} — ${c.displayName}${input.note ? ` · ${input.note}` : ""}`;
     const made: number[] = [];
     for (const l of input.lines) {

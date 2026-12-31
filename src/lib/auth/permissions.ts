@@ -31,7 +31,7 @@ export const PERMISSIONS: PermissionDef[] = [
   ...def("pos", ["access", "express_checkout", "card", "multi_pay", "credit", "draft", "suspend", "recall", "discount", "edit_price", "change_price_group", "change_customer", "void_line", "reprint", "recent_sales", "open_drawer", "customer_display"]),
   ...def("cash_register", ["open", "close", "view_own", "view_all", "edit_closing", "report"]),
   ...def("payment", ["view_all", "view_own", "create", "update", ["delete", { dangerous: true }], "pay_contact_due", ["pay_supplier", { label: "payment pay suppliers what we owe them (with pay contact due)" }], "apply_advance", "refund", "refund_override", "refund_other_method", "view_card_details", "attachments"]),
-  ...def("account", ["view", "create", "update", "close", "deposit", "withdraw", "transfer", ["adjust", { label: "Correct an account balance that is wrong" }], ["share_profit", { label: "Pay owners and partners their profit share" }], "edit_transaction", ["delete_transaction", { dangerous: true }], "link_payment", "methods.manage", "types.manage", "reports", "chart.manage", "journal.view", "journal.create", ["journal.cancel", { dangerous: true }], ["lock_books", { dangerous: true }]]),
+  ...def("account", ["view", "create", "update", "close", "deposit", "withdraw", "transfer", ["adjust", { label: "Correct an account balance that is wrong" }], ["share_profit", { label: "Pay owners and partners their profit share" }], ["day_view", { label: "See the Daily money report" }], ["day_count", { label: "Start and close the day (count the money)" }], ["day_verify", { label: "Verify a closed day, send it back or open it again" }], "edit_transaction", ["delete_transaction", { dangerous: true }], "link_payment", "methods.manage", "types.manage", "reports", "chart.manage", "journal.view", "journal.create", ["journal.cancel", { dangerous: true }], ["lock_books", { dangerous: true }]]),
   ...def("stock", ["view", "view_all_locations", "adjust.view", "adjust.create", "adjust.update", "adjust.finalise", "adjust.approve", ["adjust.cancel", { dangerous: true }], ["adjust.delete", { dangerous: true }], "adjust.edit_cost", "adjust.reasons.manage", "count.create", "count.post", "transfer.view", "transfer.create", "transfer.update", "transfer.send", "transfer.receive", ["transfer.cancel", { dangerous: true }], ["transfer.delete", { dangerous: true }], "transfer.view_in_transit", "opening.create", "opening.edit", "opening.import", "opening.view_value", "history", "batches.view", "expiry.manage", "recompute"]),
   ...def("expense", ["view_all", "view_own", "create", "create_own", "update", ["delete", { dangerous: true }], ["cancel", { dangerous: true }], "approve", "pay", "categories.manage", "recurring.manage", "import", "report"]),
   ...def("manufacturing", ["recipe.view", "recipe.create", "recipe.update", ["recipe.delete", { dangerous: true }], "recipe.view_cost", "recipe.update_product_price", "production.view_all", "production.view_own", "production.create", "production.update", "production.finalise", ["production.cancel", { dangerous: true }], ["production.delete", { dangerous: true }], "production.edit_ingredient_qty", "production.print", "report", "settings"]),
@@ -169,6 +169,10 @@ export const PERMISSION_GRANTS_ON_ADD: Record<string, { from: string; exceptRole
   // 2026-12-31: whoever could move money between accounts (Manager, Accountant) can also give these two reasons
   "account.adjust": { from: "account.transfer", exceptRoles: [] },
   "account.share_profit": { from: "account.transfer", exceptRoles: [] },
+  // 2026-12-31: the Daily money report — whoever closes a cash register counts the day, whoever sees or moves the accounts' money checks it
+  "account.day_count": { from: "cash_register.close", exceptRoles: [] },
+  "account.day_view": { from: "account.transfer", exceptRoles: [] },
+  "account.day_verify": { from: "account.transfer", exceptRoles: [] },
   // a customer's price group was open to anyone who could edit a customer; the counter no longer gets it
   "contact.customer.set_price_group": { from: "contact.customer.update", exceptRoles: ["Cashier"] },
 };
@@ -191,7 +195,7 @@ const BASE_ROLES: Record<string, (k: string) => boolean> = {
     k.startsWith("pos.") || k.startsWith("sales_order.") || k.startsWith("cash_register.") ||
     // A counter hand who also runs a round: their own lanes, their own trips, their own figures.
     ["lanes.view", "lanes.view_assigned_only", "lanes.set_stop_location", "lanes.reports.own", "lanes.dashboard_widget", "lanes.trip.start", "lanes.trip.end", "lanes.trip.view_own"].includes(k) ||
-    ["sale.create", "sale.view_own", "sale.print", "sale.share", "sale.draft.create", "sale.draft.view_own", "sale.add_payment",
+    ["account.day_count", "sale.create", "sale.view_own", "sale.print", "sale.share", "sale.draft.create", "sale.draft.view_own", "sale.add_payment",
      "kitchen.send", "kitchen.cancel_sent", "kitchen.cancel_after_prep", "kitchen.confirm_from_counter", "kitchen.choose_station", "kitchen.edit_promised_time",
      "payment.create", "payment.view_own", "payment.refund", "payment.pay_contact_due", "contact.customer.view_all", "contact.customer.create", "product.view", "dashboard.view",
      // docs/25: counter staff take repair jobs in and hand them back, buy used phones, and run rentals

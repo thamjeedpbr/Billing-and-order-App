@@ -46,6 +46,8 @@ export const CLASHES: Record<string, Clash> = {
   ecom_product_listings_uq: { table: "ecom_product_listings", merge: "t.product_id = r.product_id" },
   // one question per job / bill: asked on two nodes while apart it is one
   feedback_source_uq: { table: "feedback", merge: "t.source = r.source and t.source_id = r.source_id" },
+  // a branch's day started on two PCs while apart is one day, with the counts of the one changed last
+  money_days_uq: { table: "money_days", merge: "t.location_id = r.location_id and t.day = r.day", last: ["status", "opened_at", "opened_by", "opening_expected", "opening_counted", "opening_note", "opening_payment_id", "closed_at", "closed_by", "checks", "denominations", "note", "closing_payment_id", "verified_at", "verified_by"] },
   products_sku_uq: { table: "products", rename: "sku", label: "SKU" },
   variations_sku_uq: { table: "variations", rename: "sku", label: "SKU" },
   contacts_code_uq: { table: "contacts", rename: "code", label: "Code" },

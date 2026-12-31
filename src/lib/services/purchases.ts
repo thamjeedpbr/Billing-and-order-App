@@ -238,7 +238,7 @@ export const deletePayment = action({
       if (!p) throw new AppError("Payment not found");
       await tx.select({ id: s.documents.id }).from(s.documents)
         .where(sql`${s.documents.id} in (select document_id from payment_allocations where payment_id = ${paymentId})`).orderBy(s.documents.id).for("update");
-      await assertOpenPeriod(tx, bid, p.paidAt);
+      await assertOpenPeriod(tx, bid, p.paidAt, { id: p.locationId, existing: true });
       // a payment entered on a receipt / payment voucher (Money window, Pay supplier) is undone with its voucher, which
       // keeps the voucher's total and number honest
       if (p.voucherId) {
