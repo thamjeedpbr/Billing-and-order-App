@@ -307,7 +307,7 @@ export async function payPurchaseTx(tx: Tx, session: Session, id: number, line: 
   if (new Decimal(line.amount).gt(due.plus(0.005))) throw new AppError(`Amount exceeds due (${due.toFixed(2)})`, "amount");
   const [method] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: line.paymentMethodId, accountId: line.accountId, amount: line.amount, referenceNo: null, tendered: null }], { locationId: doc.locationId, anyBranch: opts.anyBranch });
   if (method?.kind === "credit") throw new AppError("'Credit' is not money — pick how it was paid", "paymentMethodId");
-  await assertOpenPeriod(tx, bid, atLocalDate(line.paidAt, session.business!.timeZone));
+  await assertOpenPeriod(tx, bid, atLocalDate(line.paidAt, session.business!.timeZone), { id: doc.locationId });
   await assertAccountsMine(tx, session, [line.accountId]);
   // paid from the counter: the cashier's open register (a caller may name one, or pass null to keep it off any register)
   const registerId = line.registerId !== undefined ? line.registerId : (await openRegisterFor(tx, session.user.id))?.id ?? null;

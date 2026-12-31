@@ -5,14 +5,17 @@ import * as s from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
 import { localDay } from "@/lib/dates";
 import { fmtDate } from "@/lib/format";
+import { assertDayOpen, type DayBranch } from "./day-lock";
 import type { Tx } from "./stock";
 
 /**
  * Books closed (Accounts › Lock books): anything dated on or before `businesses.books_locked_until` is frozen — every
  * cancel / edit / delete of a document, payment, voucher or journal calls this with the record's own date first, so a
  * filed return or a closed day can no longer change underneath. Read inside the caller's transaction.
+ * `branch`: the entry is that branch's money, so its verified days (day-lock.ts) are closed to it too.
  */
-export async function assertOpenPeriod(tx: Tx, businessId: number, at: Date | string) {
+export async function assertOpenPeriod(tx: Tx, businessId: number, at: Date | string, branch?: DayBranch) {
+  if (branch) await assertDayOpen(tx, businessId, branch, at);
   const [b] = await tx.select({ until: s.businesses.booksLockedUntil, tz: s.businesses.timeZone }).from(s.businesses).where(eq(s.businesses.id, businessId));
   if (!b?.until) return;
   const day = typeof at === "string" && at.length === 10 ? at : localDay(new Date(at), b.tz);
