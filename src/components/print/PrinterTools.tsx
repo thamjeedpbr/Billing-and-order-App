@@ -4,12 +4,15 @@ import { Alert, Badge, Button, Card, Field, Input, Select } from "@/components/u
 import { toast } from "@/components/ui/toast";
 import { createPrintAgentKey, printJobStatus, revokePrintAgentKey, testPrinter } from "@/lib/services/print-actions";
 import { displayTimeZone } from "@/lib/format";
-import { labelPrinterToolAction } from "@/app/(app)/products/labels/actions";
+import { labelJobStatusAction, labelPrinterToolAction } from "@/app/(app)/products/labels/actions";
 import { LocalDeviceControls, saveCommandsFile, sendToLocalPrinter, useLocalDevice } from "./LabelPrinterBox";
 import { BluetoothPrinterPicker } from "./BluetoothPrinting";
 
 type PrinterRow = { id: number; name: string; connection: string; ip: string | null; port: number; profile?: string };
 type AgentRow = { id: number; name: string; location: string; lastSeenAt: string | null; version: string | null; isActive: boolean };
+
+/** Printed through the queue: a network address, or Bluetooth (the device it is paired with prints). */
+const canQueue = (p: PrinterRow) => p.connection === "bluetooth" || (p.connection === "network" && !!p.ip);
 
 /** Settings › Printers, under the list: Test print per printer, and the print agents that print the website's orders. */
 export function PrinterTools({ printers, agents, locations, canTest, canAgents }: {
@@ -19,21 +22,27 @@ export function PrinterTools({ printers, agents, locations, canTest, canAgents }
   const [key, setKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const say = (p: PrinterRow, m: string) => setTest((t) => ({ ...t, [p.id]: m }));
   async function runTest(p: PrinterRow) {
-    setTest((t) => ({ ...t, [p.id]: "Sending…" }));
+    say(p, "Sending…");
     const r = await testPrinter({ printerId: p.id });
-    if (!r.ok) { setTest((t) => ({ ...t, [p.id]: r.error.message })); return; }
-    // the shop PC prints it (desktop app); follow it for up to 30 s
+    if (!r.ok) return say(p, r.error.message);
+    await follow(p, () => printJobStatus({ jobId: r.data.jobId }));
+  }
+  /** The shop PC prints it (desktop app), or the device a Bluetooth printer is paired with: follow it for up to 30 s. */
+  async function follow(p: PrinterRow, status: () => ReturnType<typeof labelJobStatusAction>) {
+    if (p.connection === "bluetooth") window.dispatchEvent(new Event("bt-printers")); // held by this device: print now
+    let problem: string | null = null;
     for (let i = 0; i < 20; i++) {
       await new Promise((ok) => setTimeout(ok, 1500));
-      const s = await printJobStatus({ jobId: r.data.jobId });
+      const s = await status();
       if (!s.ok) break;
-      if (s.data.status === "printed") { setTest((t) => ({ ...t, [p.id]: "✓ Printed" })); return; }
-      if (s.data.status === "failed" && s.data.error) setTest((t) => ({ ...t, [p.id]: `Not printed yet: ${s.data.error}` }));
+      if (s.data.status === "printed") return say(p, "✓ Printed");
+      if (s.data.status === "failed" && s.data.error) { problem = `Not printed yet: ${s.data.error}`; say(p, problem); }
     }
-    setTest((t) => ({ ...t, [p.id]: t[p.id]?.startsWith("Not printed") ? t[p.id]! : p.connection === "bluetooth"
+    say(p, problem ?? (p.connection === "bluetooth"
       ? "Waiting — no device has collected it. Open the app on the tablet or PC the printer is paired with, and choose it there (Use on this device)."
-      : "Waiting — no PC has collected it. Is the desktop app running at the shop (and, for website orders, a print agent set up below)?" }));
+      : "Waiting — no PC has collected it. Is the desktop app running at the shop (and, for website orders, a print agent set up below)?"));
   }
 
   /** Label printers (TSPL / ZPL): a test label or "find the gap", queued — or saved as a .prn file for a USB printer. */
@@ -42,6 +51,8 @@ export function PrinterTools({ printers, agents, locations, canTest, canAgents }
     const r = await labelPrinterToolAction({ printerId: p.id, what, download });
     if (!r.ok) { if (download) toast(r.error.message, "error"); else setTest((x) => ({ ...x, [p.id]: r.error.message })); return; }
     if (download && r.data.commands) { saveCommandsFile(r.data.fileName ?? "label.prn", r.data.commands); return; }
+    const jobId = r.data.jobId;
+    if (p.connection === "bluetooth" && jobId) return follow(p, () => labelJobStatusAction({ jobId }));
     setTest((x) => ({ ...x, [p.id]: what === "test" ? "Test label queued — the shop PC prints it" : "Calibration queued — the printer feeds a few labels to find the gap" }));
   }
 
@@ -63,10 +74,10 @@ export function PrinterTools({ printers, agents, locations, canTest, canAgents }
               <td className="font-medium">{p.name}<div className="text-[11.5px] text-ink-soft">{p.connection === "bluetooth" ? <span className="mt-1 block"><BluetoothPrinterPicker printerId={p.id} printerName={p.name} /></span> : p.connection === "network" ? `${p.ip ?? "no IP"}:${p.port}` : p.connection === "agent_usb" ? "USB — not supported yet, use a network printer" : p.connection === "usb_local" ? "USB on this computer — printed by Chrome / Edge here" : "browser"}</div></td>
               <td className="text-[12.5px]">{test[p.id] ?? ""}</td>
               <td className="whitespace-nowrap text-right">{(p.profile === "tspl" || p.profile === "zpl") && p.connection === "usb_local" ? <LocalLabelTools p={p} onMessage={(m) => setTest((x) => ({ ...x, [p.id]: m }))} /> : p.profile === "tspl" || p.profile === "zpl" ? <span className="inline-flex gap-1">
-                <Button variant="secondary" disabled={p.connection !== "network" || !p.ip} onClick={() => void labelTool(p, "test", false)}>Test label</Button>
-                <Button variant="secondary" disabled={p.connection !== "network" || !p.ip} onClick={() => void labelTool(p, "calibrate", false)} title="The printer feeds a few labels and learns where each starts — do it after loading a new roll">Calibrate</Button>
+                <Button variant="secondary" disabled={!canQueue(p)} onClick={() => void labelTool(p, "test", false)}>Test label</Button>
+                <Button variant="secondary" disabled={!canQueue(p)} onClick={() => void labelTool(p, "calibrate", false)} title="The printer feeds a few labels and learns where each starts — do it after loading a new roll">Calibrate</Button>
                 <Button variant="ghost" onClick={() => void labelTool(p, "test", true)} title="The test label as a file, for a USB printer's own tool">Download .prn</Button>
-              </span> : <Button variant="secondary" disabled={p.connection === "bluetooth" ? false : p.connection !== "network" || !p.ip} onClick={() => void runTest(p)}>Test print</Button>}</td>
+              </span> : <Button variant="secondary" disabled={!canQueue(p)} onClick={() => void runTest(p)}>Test print</Button>}</td>
             </tr>
           ))}</tbody></table>
         </Card>
