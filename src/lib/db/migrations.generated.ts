@@ -2062,14 +2062,25 @@ export const MIGRATIONS: EmbeddedMigration[] = [
   ]
  },
  {
-  "tag": "0117_qr_menu",
-  "when": 1798698612910,
-  "hash": "30229a19b2ba3b7d07351f81c24a5389ec01105dc78255b9fed9029aa5c05a82",
+  "tag": "0117_nifty_layla_miller",
+  "when": 1798714412042,
+  "hash": "b00e9202c92ea708fb3a298945be7aaaaf5c31ab8c561a16e89e93c0b7bf82db",
+  "statements": [
+   "ALTER TABLE \"roles\" ADD COLUMN \"edit_days\" integer;"
+  ]
+ },
+ {
+  "tag": "0118_qr_menu",
+  "when": 1798716705539,
+  "hash": "fea3decd36fe6a114a96f2a6832bfac1fe072f1260a2fd946cf976e2b84ea795",
   "statements": [
    "CREATE TABLE \"qr_menu_categories\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"qr_menu_categories_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"category_id\" bigint NOT NULL,\n\t\"is_visible\" boolean DEFAULT true NOT NULL,\n\t\"title\" text,\n\t\"sort_order\" integer DEFAULT 0 NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
    "CREATE TABLE \"qr_menu_designs\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"qr_menu_designs_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"name\" text NOT NULL,\n\t\"version\" integer DEFAULT 1 NOT NULL,\n\t\"source\" text NOT NULL,\n\t\"clean\" jsonb NOT NULL,\n\t\"is_live\" boolean DEFAULT false NOT NULL,\n\t\"created_by\" bigint,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
    "CREATE TABLE \"qr_menu_items\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"qr_menu_items_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"product_id\" bigint NOT NULL,\n\t\"is_visible\" boolean DEFAULT true NOT NULL,\n\t\"title\" text,\n\t\"description\" text,\n\t\"image_key\" text,\n\t\"sort_order\" integer DEFAULT 0 NOT NULL,\n\t\"is_popular\" boolean DEFAULT false NOT NULL,\n\t\"sold_out_on\" date,\n\t\"hidden_variation_ids\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n\t\"sold_out_variations\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
    "CREATE TABLE \"qr_menu_slides\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"qr_menu_slides_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"kind\" text DEFAULT 'slide' NOT NULL,\n\t\"image_key\" text,\n\t\"title\" text,\n\t\"subtitle\" text,\n\t\"link_type\" text DEFAULT 'none' NOT NULL,\n\t\"link_ref\" text,\n\t\"starts_on\" date,\n\t\"ends_on\" date,\n\t\"is_active\" boolean DEFAULT true NOT NULL,\n\t\"sort_order\" integer DEFAULT 0 NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
+   "CREATE TABLE \"guest_devices\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"guest_devices_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"device_key\" text NOT NULL,\n\t\"contact_id\" bigint,\n\t\"name\" text,\n\t\"phone\" text,\n\t\"platform\" text,\n\t\"browser\" text,\n\t\"last_order_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
+   "CREATE TABLE \"order_pushes\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"order_pushes_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"document_id\" bigint NOT NULL,\n\t\"what\" text NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "CREATE TABLE \"push_subscriptions\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"push_subscriptions_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"guest_device_id\" bigint,\n\t\"user_id\" bigint,\n\t\"endpoint\" text NOT NULL,\n\t\"p256dh\" text NOT NULL,\n\t\"auth\" text NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone,\n\tCONSTRAINT \"push_subscriptions_one_owner\" CHECK ((\"push_subscriptions\".\"guest_device_id\" is null) <> (\"push_subscriptions\".\"user_id\" is null))\n);",
    "ALTER TABLE \"tables_\" ADD COLUMN \"kind\" text DEFAULT 'table' NOT NULL;",
    "ALTER TABLE \"tables_\" ADD COLUMN \"qr_token\" text;",
    "ALTER TABLE \"tables_\" ADD COLUMN \"qr_enabled\" boolean DEFAULT true NOT NULL;",
@@ -2081,22 +2092,6 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "ALTER TABLE \"qr_menu_items\" ADD CONSTRAINT \"qr_menu_items_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
    "ALTER TABLE \"qr_menu_items\" ADD CONSTRAINT \"qr_menu_items_product_id_products_id_fk\" FOREIGN KEY (\"product_id\") REFERENCES \"public\".\"products\"(\"id\") ON DELETE no action ON UPDATE no action;",
    "ALTER TABLE \"qr_menu_slides\" ADD CONSTRAINT \"qr_menu_slides_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
-   "CREATE UNIQUE INDEX \"qr_menu_categories_uq\" ON \"qr_menu_categories\" USING btree (\"business_id\",\"category_id\");",
-   "CREATE INDEX \"qr_menu_designs_business_idx\" ON \"qr_menu_designs\" USING btree (\"business_id\",\"is_live\");",
-   "CREATE UNIQUE INDEX \"qr_menu_items_uq\" ON \"qr_menu_items\" USING btree (\"business_id\",\"product_id\");",
-   "CREATE INDEX \"qr_menu_items_visible_idx\" ON \"qr_menu_items\" USING btree (\"business_id\",\"is_visible\");",
-   "CREATE INDEX \"qr_menu_slides_business_idx\" ON \"qr_menu_slides\" USING btree (\"business_id\",\"is_active\");",
-   "CREATE UNIQUE INDEX \"tables_qr_token_uq\" ON \"tables_\" USING btree (\"qr_token\") WHERE qr_token is not null;"
-  ]
- },
- {
-  "tag": "0118_push",
-  "when": 1798709836497,
-  "hash": "2464998453adc640bc6d63be711a5261b41cafc9ceecb2a9a44266d86d42e3b7",
-  "statements": [
-   "CREATE TABLE \"guest_devices\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"guest_devices_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"device_key\" text NOT NULL,\n\t\"contact_id\" bigint,\n\t\"name\" text,\n\t\"phone\" text,\n\t\"platform\" text,\n\t\"browser\" text,\n\t\"last_order_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
-   "CREATE TABLE \"order_pushes\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"order_pushes_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"document_id\" bigint NOT NULL,\n\t\"what\" text NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
-   "CREATE TABLE \"push_subscriptions\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"push_subscriptions_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"guest_device_id\" bigint,\n\t\"user_id\" bigint,\n\t\"endpoint\" text NOT NULL,\n\t\"p256dh\" text NOT NULL,\n\t\"auth\" text NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone,\n\tCONSTRAINT \"push_subscriptions_one_owner\" CHECK ((\"push_subscriptions\".\"guest_device_id\" is null) <> (\"push_subscriptions\".\"user_id\" is null))\n);",
    "ALTER TABLE \"guest_devices\" ADD CONSTRAINT \"guest_devices_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
    "ALTER TABLE \"guest_devices\" ADD CONSTRAINT \"guest_devices_contact_id_contacts_id_fk\" FOREIGN KEY (\"contact_id\") REFERENCES \"public\".\"contacts\"(\"id\") ON DELETE set null ON UPDATE no action;",
    "ALTER TABLE \"order_pushes\" ADD CONSTRAINT \"order_pushes_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
@@ -2104,13 +2099,19 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "ALTER TABLE \"push_subscriptions\" ADD CONSTRAINT \"push_subscriptions_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
    "ALTER TABLE \"push_subscriptions\" ADD CONSTRAINT \"push_subscriptions_guest_device_id_guest_devices_id_fk\" FOREIGN KEY (\"guest_device_id\") REFERENCES \"public\".\"guest_devices\"(\"id\") ON DELETE cascade ON UPDATE no action;",
    "ALTER TABLE \"push_subscriptions\" ADD CONSTRAINT \"push_subscriptions_user_id_users_id_fk\" FOREIGN KEY (\"user_id\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+   "CREATE UNIQUE INDEX \"qr_menu_categories_uq\" ON \"qr_menu_categories\" USING btree (\"business_id\",\"category_id\");",
+   "CREATE INDEX \"qr_menu_designs_business_idx\" ON \"qr_menu_designs\" USING btree (\"business_id\",\"is_live\");",
+   "CREATE UNIQUE INDEX \"qr_menu_items_uq\" ON \"qr_menu_items\" USING btree (\"business_id\",\"product_id\");",
+   "CREATE INDEX \"qr_menu_items_visible_idx\" ON \"qr_menu_items\" USING btree (\"business_id\",\"is_visible\");",
+   "CREATE INDEX \"qr_menu_slides_business_idx\" ON \"qr_menu_slides\" USING btree (\"business_id\",\"is_active\");",
    "CREATE UNIQUE INDEX \"guest_devices_uq\" ON \"guest_devices\" USING btree (\"business_id\",\"device_key\");",
    "CREATE INDEX \"guest_devices_recent_idx\" ON \"guest_devices\" USING btree (\"business_id\",\"last_order_at\");",
    "CREATE UNIQUE INDEX \"order_pushes_uq\" ON \"order_pushes\" USING btree (\"document_id\",\"what\");",
    "CREATE INDEX \"order_pushes_old_idx\" ON \"order_pushes\" USING btree (\"created_at\");",
    "CREATE UNIQUE INDEX \"push_subscriptions_uq\" ON \"push_subscriptions\" USING btree (\"business_id\",\"endpoint\");",
    "CREATE INDEX \"push_subscriptions_guest_idx\" ON \"push_subscriptions\" USING btree (\"guest_device_id\");",
-   "CREATE INDEX \"push_subscriptions_user_idx\" ON \"push_subscriptions\" USING btree (\"user_id\");"
+   "CREATE INDEX \"push_subscriptions_user_idx\" ON \"push_subscriptions\" USING btree (\"user_id\");",
+   "CREATE UNIQUE INDEX \"tables_qr_token_uq\" ON \"tables_\" USING btree (\"qr_token\") WHERE qr_token is not null;"
   ]
  }
 ];

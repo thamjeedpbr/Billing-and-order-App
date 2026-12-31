@@ -758,7 +758,7 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - After ordering, a guest can tap **Notify me**: their phone gets a message when the order is accepted, ready or not accepted, with the page closed. Switch: QR menu settings, on by default.
 - Staff can switch on a message for new orders on each phone or computer (Settings › Order alerts › This device), for when the app is closed. Website in Chrome or Edge only; the Android app needs Firebase and is not done.
 - New screen QR menu › Guests: name, phone, device, last order, orders, billed, messages; delete a guest.
-- Migration **0118** (`guest_devices`, `push_subscriptions`, `order_pushes`, none synced to PCs); new permission `qr_menu.guests`: run `pnpm db:seed`, then tick it in Roles. The server needs `DB_CRED_KEY` (it has it) and must reach the push services of Google, Mozilla, Apple and Microsoft.
+- Same migration **0118** (`guest_devices`, `push_subscriptions`, `order_pushes`, none synced to PCs); new permission `qr_menu.guests`: run `pnpm db:seed`, then tick it in Roles. The server needs `DB_CRED_KEY` (it has it) and must reach the push services of Google, Mozilla, Apple and Microsoft.
 - Tests: `tests/qr-menu-push.test.ts`. Tried with a real Chrome on a local copy, not yet on a locked phone.
 
 ## QR menu, paying online — 2026-12-31 — docs/41 §5, §13
@@ -778,7 +778,7 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - New optional module `qr_menu`: a public menu guests open by scanning a table's code. Read only: ordering, the alarm, Razorpay, push messages and offers are later steps (docs/41 §11).
 - Arrange menu (drag the page's parts, categories and products, with a mouse or a finger), offers slider and banner, own colours, designs made by an AI and pasted in, tables and codes to print, install on the phone.
 - Products with variants show Select, which opens the choices from the bottom.
-- Migration **0117** (4 new tables; 4 columns on `tables_`). New permissions `qr_menu.view / arrange / design / tables / settings`: Admin has them after `pnpm db:seed`, other roles are ticked by hand. A plan with a fixed list of modules needs `qr_menu` added. A shop PC downloads the menu once after its update (`REFRESH` 10). **The website first, then the desktop release.**
+- Migration **0118** (4 new tables; 4 columns on `tables_`). New permissions `qr_menu.view / arrange / design / tables / settings`: Admin has them after `pnpm db:seed`, other roles are ticked by hand. A plan with a fixed list of modules needs `qr_menu` added. A shop PC downloads the menu once after its update (`REFRESH` 10). **The website first, then the desktop release.**
 - Tests: `tests/qr-menu-design.test.ts`, `tests/qr-menu-services.test.ts`. Tried on a local copy, computer and phone size; not yet on live, nor on a real phone.
 
 ## Repair brands and devices from online — 2026-12-31 — modules/repair.md §Repair prices
@@ -809,3 +809,9 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Parts, labour, prices and discounts of a delivered job can be corrected; same bill number, stock and money follow. Same limits as any billed invoice (Settings › Business "Edit / delete bills for (days)").
 - The bill page of a repair opens it; the invoice form is no longer offered for repair and rental bills (its save always refused them).
 - No migration, no new permission (`sale.update`). Tests: `tests/repair-edit-bill.test.ts`.
+
+## Edit limit by role, Fix payment — 2026-12-31 — modules/permissions-roles.md §Scopes, modules/payments.md §Fix payment
+- Settings › Roles › Edit limit: same as company, own days, or any time. Admin has no limit. Covers sales, repair bills, purchases and their payments.
+- Fix on a payment corrects method, account, amount and reference; a closed register or locked month is adjusted with entries dated today.
+- Removing a purchase payment now follows the same limit.
+- Migration 0117 (`roles.edit_days`). No new permission. Tests: `tests/payment-correct.test.ts`, `tests/edit-window.test.ts`.

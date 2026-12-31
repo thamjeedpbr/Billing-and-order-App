@@ -28,7 +28,7 @@ type State = { snap?: SnapPos; start?: Cursor; pull?: Cursor; push?: Cursor; ref
  * 8: the links no foreign key describes (links.ts): a PC not updated yet kept the website's own ids in them.
  * 9: repair jobs with another company's job number (0116): a PC not updated yet drops the column.
  * 10: the shops again, for their own payment accounts: a PC not updated yet kept the website's ids in them.
- * 11: the QR menu and the codes on the tables (0117): a PC not updated yet has no tables for it and drops the rows.
+ * 11: the QR menu and the codes on the tables (0118): a PC not updated yet has no tables for it and drops the rows.
  */
 const REFRESH = 11;
 /** Where the website pings this PC when something changed (near-instant sync, lib/sync/notify.ts). */

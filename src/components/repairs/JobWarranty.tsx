@@ -206,7 +206,7 @@ export function RefundModal({ v, sym, methods, accounts = [], onClose }: { v: Re
 }
 
 /** Payment history on the job: date, amount, method, who, note. */
-export function PaymentHistory({ v, sym }: { v: RepairJobView; sym: string }) {
+export function PaymentHistory({ v, sym, action }: { v: RepairJobView; sym: string; /** what can be done with one payment (Fix) */ action?: (paymentId: number) => React.ReactNode }) {
   if (!v.payments.length) return null;
   const tz = displayTimeZone();
   const KIND = { advance: "Advance", payment: "Paid", refund: "Refund" } as const;
@@ -217,7 +217,7 @@ export function PaymentHistory({ v, sym }: { v: RepairJobView; sym: string }) {
         {v.payments.map((p) => (
           <li key={`${p.kind}${p.id}`} className="flex flex-col">
             <div className="flex justify-between gap-2"><span>{KIND[p.kind]} · {p.method}</span><span className={`tabular-nums font-semibold ${p.kind === "refund" ? "text-stop" : ""}`}>{p.kind === "refund" ? "− " : ""}{fmt(p.amount, sym)}</span></div>
-            <div className="text-ink-soft">{fmtDateTime(p.at, tz)}{p.user ? ` · ${p.user}` : ""}{p.referenceNo ? ` · ${p.referenceNo}` : ""}{p.note ? ` · ${p.note}` : ""}</div>
+            <div className="text-ink-soft">{fmtDateTime(p.at, tz)}{p.user ? ` · ${p.user}` : ""}{p.referenceNo ? ` · ${p.referenceNo}` : ""}{p.note ? ` · ${p.note}` : ""}{p.kind !== "refund" && action?.(p.id)}</div>
           </li>
         ))}
       </ul>

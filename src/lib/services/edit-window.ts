@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { inEditWindow } from "@/lib/sale-rules";
+import { editDaysOf, inEditWindow } from "@/lib/sale-rules";
 import type { Session } from "@/lib/auth/session";
 import type { Tx } from "./stock";
 import * as s from "@/lib/db/schema";
@@ -23,7 +23,7 @@ export const portalLockedSql = sql`(exists (select 1 from zatca_documents zd whe
  */
 export async function purchaseEditable(db: Pick<Tx, "execute">, session: Session, p: { id: number; status: string; finalisedAt: Date | null; docDate: Date }) {
   if (p.status === "ordered") return true;
-  if (p.status !== "received" || !inEditWindow(p.finalisedAt ?? p.docDate, session.business!.transactionEditDays ?? 30)) return false;
+  if (p.status !== "received" || !inEditWindow(p.finalisedAt ?? p.docDate, editDaysOf(session))) return false;
   const [r] = await db.execute<{ blocked: boolean }>(sql`select exists (select 1 from stock_layers where source_document_id = ${p.id} and qty_remaining < qty_in)
     or exists (select 1 from documents where parent_id = ${p.id} and type = 'purchase_return' and status <> 'cancelled') as blocked`);
   return !r?.blocked;

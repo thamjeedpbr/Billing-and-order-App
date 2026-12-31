@@ -261,7 +261,7 @@ run("PC sync runs", () => {
       await until(async () => { r = await runSync(pc, opts); return refNo(); }, (x) => !!x?.r || !r.ok);
       expect(await refNo()).toEqual({ r: "4178823901" });
 
-      // 3k. the QR menu (0117): a PC on a version before had no tables for it and no code column; once updated it gets them, once
+      // 3k. the QR menu (0118): a PC on a version before had no tables for it and no code column; once updated it gets them, once
       const [wProd] = await web<{ id: string }[]>`select id::text from products where business_id = ${biz!.id} order by id limit 1`;
       await web`insert into qr_menu_items (business_id, product_id, title) values (${biz!.id}, ${wProd!.id}, 'On the menu')`;
       await web`insert into tables_ (business_id, location_id, name, qr_token) values (${biz!.id}, ${wLoc!.id}, 'QR 1', 'qr-sync-1')`;
