@@ -1,3 +1,4 @@
+import { payingBranch } from "@/lib/auth/locations";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requirePermission, can } from "@/lib/auth/session";
@@ -16,7 +17,7 @@ export default async function SettlementPage({ params }: { params: Promise<{ id:
   if (!st) notFound();
   const tz = session.business!.timeZone, sym = session.business!.currencySymbol;
   const canPay = can(session, "hrm.payroll.pay") && can(session, "expense.pay");
-  const opts = canPay && st.status === "approved" ? await expenseOptions(session) : null;
+  const opts = canPay && st.status === "approved" ? await expenseOptions(session, payingBranch(session)) : null;
   const wage = st.wageParts?.length ? st.wageParts.map((p) => `${p.name} ${num2(p.amount)}`).join(" + ") : null;
   return (
     <div>

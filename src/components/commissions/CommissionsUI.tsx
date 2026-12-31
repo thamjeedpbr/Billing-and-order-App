@@ -1,4 +1,5 @@
 "use client";
+import { payChoices } from "@/lib/payments/branch-accounts";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -30,14 +31,16 @@ export function PayButton({ userId, name, pending, sym, opts, from, to }: { user
 
 function PayoutModal({ userId, name, pending, sym, opts, from, to, onClose }: { userId: number; name: string; pending: string; sym: string; opts: PayoutOptions; from?: string; to?: string; onClose: () => void }) {
   const router = useRouter(); const [busy, start] = useTransition();
-  const cash = opts.methods.filter((m) => m.kind !== "credit");
+  const [locationId, setLocationId] = useState(String(opts.defaultLocationId ?? opts.locations[0]?.id ?? ""));
+  const choices = payChoices(opts.methods, opts.accounts, Number(locationId) || null); // a branch's own payment accounts
+  const cash = choices.methods.filter((m) => m.kind !== "credit");
   const [amount, setAmount] = useState(Number(pending).toFixed(2));
   const [paidOn, setPaidOn] = useState(today());
-  const [methodId, setMethodId] = useState(String(cash[0]?.id ?? ""));
+  const [picked, setMethodId] = useState("");
+  const methodId = cash.some((m) => String(m.id) === picked) ? picked : String(cash[0]?.id ?? "");
   const method = cash.find((m) => String(m.id) === methodId);
-  const accounts = method ? getAccountsForMethod(method, opts.accounts) : [];
+  const accounts = method ? getAccountsForMethod(method, choices.accounts) : [];
   const [accountId, setAccountId] = useState("");
-  const [locationId, setLocationId] = useState(String(opts.defaultLocationId ?? opts.locations[0]?.id ?? ""));
   const [note, setNote] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const save = () => start(async () => {
@@ -54,7 +57,7 @@ function PayoutModal({ userId, name, pending, sym, opts, from, to, onClose }: { 
           <Field label="Paid on"><Input type="date" value={paidOn} onChange={(e) => setPaidOn(e.target.value)} /></Field>
           <Field label="Paid by"><Select value={methodId} onChange={(e) => { setMethodId(e.target.value); setAccountId(""); }}>{cash.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field>
           {accounts.length > 0 && <Field label="From account"><Select value={accountId} onChange={(e) => setAccountId(e.target.value)}><option value="">Default</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>}
-          {opts.locations.length > 1 && <Field label="Location"><Select value={locationId} onChange={(e) => setLocationId(e.target.value)}>{opts.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>}
+          {opts.locations.length > 1 && <Field label="Location"><Select value={locationId} onChange={(e) => { setLocationId(e.target.value); setAccountId(""); }}>{opts.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>}
           <Field label="Note"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" /></Field>
         </div>
         {err && <Alert>{err}</Alert>}

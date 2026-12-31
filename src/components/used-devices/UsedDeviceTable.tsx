@@ -1,4 +1,5 @@
 "use client";
+import { payChoices } from "@/lib/payments/branch-accounts";
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -96,9 +97,9 @@ export function UsedDeviceTable({ initial, types = [], loadMore, sym, can, showB
   return (
     <>
       <InfiniteTable mobileCard={card} columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.serialId} rowHref={(r) => `/used-devices/${r.serialId}`} empty={empty} />
-      {payRow && <PaySellerModal serialId={payRow.serialId} due={sellerDue(payRow)} total={payRow.buy?.total} sym={sym} methods={sellerMethods} accounts={sellerAccounts} onClose={() => setPayRow(null)} />}
+      {payRow && <PaySellerModal serialId={payRow.serialId} due={sellerDue(payRow)} total={payRow.buy?.total} sym={sym} {...payChoices(sellerMethods, sellerAccounts ?? [], payRow.buyLocationId)} onClose={() => setPayRow(null)} />}
       {collectRow?.sale && payment && (
-        <SalePaySheet id={collectRow.sale.docId} docNo={collectRow.sale.docNo} due={buyerDue(collectRow)} methods={payment.methods} accounts={payment.accounts} sym={sym}
+        <SalePaySheet id={collectRow.sale.docId} docNo={collectRow.sale.docNo} due={buyerDue(collectRow)} {...payChoices(payment.methods, payment.accounts, collectRow.sale.locationId)} sym={sym}
           customer={collectRow.sale.walkIn || !collectRow.sale.contactId ? null : { id: collectRow.sale.contactId, name: collectRow.sale.name ?? "", mobile: collectRow.sale.mobile }}
           onClose={() => setCollectRow(null)} onDone={() => { setCollectRow(null); router.refresh(); }} />
       )}

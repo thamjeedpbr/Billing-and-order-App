@@ -15,7 +15,7 @@ import { WALLET_TOP_UP as TOP_UP, WALLET_WITHDRAW as WITHDRAW, spendableWallet, 
 import { atLocalDate } from "@/lib/dates";
 import { assertOpenPeriod } from "./period-lock";
 import { logEvent } from "@/lib/db/log";
-import { assertAccountsMine } from "@/lib/auth/locations";
+import { assertAccountsMine, payingBranch } from "@/lib/auth/locations";
 import { issueAdvanceInvoiceTx, refundAdvancesTx } from "./advance-post";
 import { assertRefundCap } from "./refund-cap";
 import { moneyAmount } from "@/lib/money-input";
@@ -61,7 +61,7 @@ async function postMove(session: Session, input: z.infer<typeof moveSchema>, kin
       }
     }
     await assertAccountsMine(tx, session, input.lines.map((l) => l.accountId));
-    const methods = await paymentMethodsFor(tx, bid, input.lines.map((l) => ({ ...l, referenceNo: null, tendered: null })));
+    const methods = await paymentMethodsFor(tx, bid, input.lines.map((l) => ({ ...l, referenceNo: null, tendered: null })), { locationId: payingBranch(session) });
     if (methods.some((m) => m.kind === "credit")) throw new AppError("'Credit' is not money — pick cash, bank, UPI…", "paymentMethodId");
     const reg = await openRegisterFor(tx, session.user.id);
     await assertOpenPeriod(tx, bid, atLocalDate(input.paidAt, session.business!.timeZone));
@@ -70,7 +70,7 @@ async function postMove(session: Session, input: z.infer<typeof moveSchema>, kin
     for (const l of input.lines) {
       const m = methods.find((x) => x.id === l.paymentMethodId)!;
       const [p] = await tx.insert(s.payments).values({
-        businessId: bid, locationId: session.user.defaultLocationId ?? session.locationIds[0] ?? null, contactId: c.id,
+        businessId: bid, locationId: payingBranch(session), contactId: c.id,
         direction: kind === "top_up" ? PAY_DIR(input.side) : REFUND_DIR(input.side), isRefund: kind === "withdraw",
         paymentMethodId: l.paymentMethodId, accountId: l.accountId ?? m.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null,
         amount: new Decimal(l.amount).toFixed(2), paidAt: atLocalDate(input.paidAt, session.business!.timeZone), referenceNo: l.referenceNo || null, note: label, createdBy: session.user.id,

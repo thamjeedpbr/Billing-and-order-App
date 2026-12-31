@@ -123,7 +123,7 @@ export const receivePurchase = action({
   },
 });
 
-export async function receiveFormAction(id: number, _prev: ActionResult<{ id: number; status: string }> | null, fd: FormData): Promise<ActionResult<{ id: number; status: string }>> {
+export async function receiveFormAction(id: number, _prev: ActionResult<{ id: number; status: string; untracked: string[] }> | null, fd: FormData): Promise<ActionResult<{ id: number; status: string; untracked: string[] }>> {
   const { lines } = parseLinesForm(fd);
   const res = await receivePurchase({ id, receivedAt: fd.get("receivedAt"), lines: lines.map((l) => ({ lineId: l.lineId, quantity: l.quantity || 0, unitCost: l.unitCost || null, lotNumber: l.lotNumber || null, mfgDate: l.mfgDate || null, expiryDate: l.expiryDate || null, updateSellPrice: l.updateSellPrice || null, serials: l.serials ? parseSerialList(String(l.serials)) : undefined })) });
   if (res.ok) { revalidatePath("/purchases"); revalidatePath(`/purchases/${id}`); revalidatePath("/inventory/stock"); }
@@ -327,7 +327,7 @@ export async function listPurchases(session: Session, q: PurchaseListQuery & { n
   const noReturn = sql`not exists (select 1 from documents rr where rr.parent_id = ${s.documents.id} and rr.type = 'purchase_return' and rr.status <> 'cancelled')`;
   const rows = await db.select({
     id: s.documents.id, docNo: s.documents.docNo, referenceNo: s.documents.referenceNo, docDate: s.documents.docDate, expectedAt: s.documents.expectedAt, status: s.documents.status, paymentStatus: s.documents.paymentStatus,
-    grandTotal: s.documents.grandTotal, paidTotal: s.documents.paidTotal, supplier: s.contacts.displayName, supplierMobile: s.contacts.mobile, location: s.locations.name, contactId: s.documents.contactId,
+    grandTotal: s.documents.grandTotal, paidTotal: s.documents.paidTotal, supplier: s.contacts.displayName, supplierMobile: s.contacts.mobile, location: s.locations.name, locationId: s.documents.locationId, contactId: s.documents.contactId,
     // received goods not yet sent back (drives the list's Return action)
     returnable: sql<boolean>`exists (select 1 from document_lines rl where rl.document_id = ${s.documents.id} and coalesce(rl.quantity_received, 0) > rl.quantity_returned)`,
     lineCount: sql<number>`(select count(*) from document_lines dl where dl.document_id = ${s.documents.id})`,
@@ -378,7 +378,9 @@ export async function getPurchase(session: Session, id: number) {
   const doc = await db.query.documents.findFirst({ where: and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "purchase")) });
   if (!doc || !inMyLocations(session, doc.locationId)) return null;
   const [lines, supplier, location, pays, createdBy] = await Promise.all([
-    db.select({ l: s.documentLines, productName: s.products.name, variationName: s.variations.name, sku: s.variations.sku, unit: s.units.shortName, trackBatches: s.products.trackBatches, trackExpiry: s.products.trackExpiry, serialised: s.products.enableSerialNumbers, taxCategory: s.taxCategories.name, currentSell: s.variations.sellPriceInc })
+    db.select({ l: s.documentLines, productName: s.products.name, variationName: s.variations.name, sku: s.variations.sku, unit: s.units.shortName, trackBatches: s.products.trackBatches, trackExpiry: s.products.trackExpiry, serialised: s.products.enableSerialNumbers, taxCategory: s.taxCategories.name, currentSell: s.variations.sellPriceInc, manageStock: s.products.manageStock,
+      // received, but nothing went into stock for this line (the product didn't track stock then)
+      notInStock: sql<boolean>`(coalesce(${s.documentLines.quantityReceived}, 0) > 0 and ${s.products.sku} not like 'CUSTOM-%' and not exists (select 1 from stock_movements m where m.document_line_id = ${s.documentLines.id}))` })
       .from(s.documentLines).innerJoin(s.products, eq(s.products.id, s.documentLines.productId)).innerJoin(s.variations, eq(s.variations.id, s.documentLines.variationId))
       .leftJoin(s.units, eq(s.units.id, s.products.unitId)).leftJoin(s.taxCategories, eq(s.taxCategories.id, s.documentLines.taxCategoryId))
       .where(eq(s.documentLines.documentId, id)).orderBy(s.documentLines.lineNo),
@@ -465,6 +467,16 @@ export async function scanLineAction(code: string, opts: { kind: "sale" | "purch
   const r = await resolveLineScan(session, code, { kind, locationId: Number(opts?.locationId) || null, priceGroupId: Number(opts?.priceGroupId) || null });
   if (r && "variation" in r && access !== "costs") return { ...r, variation: { ...r.variation, purchasePriceExc: "0", stockFromRate: null } };
   return r;
+}
+
+/** The line for a product just made from the purchase form (NewItemModal): its main item, like a picked one. */
+export async function purchaseLineProductAction(productId: number) {
+  const { requireSession } = await import("@/lib/auth/session");
+  const session = await requireSession();
+  if (lineSearchAccess(session) !== "costs") return null;
+  const db = await getDb();
+  const [v] = await variationPickQuery(db, session.business!.id, and(eq(s.products.id, Number(productId) || 0), isNull(s.variations.baseVariationId))).orderBy(s.variations.id).limit(1);
+  return v ?? null;
 }
 
 // ---------- purchase return (debit note) against a received purchase ----------

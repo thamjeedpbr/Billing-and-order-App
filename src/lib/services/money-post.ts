@@ -104,7 +104,7 @@ export async function transferFundsTx(tx: Tx, session: Session, p: { fromAccount
     .where(and(eq(s.paymentAccounts.businessId, bid), inArray(s.paymentAccounts.id, [p.fromAccountId, p.toAccountId]), isNull(s.paymentAccounts.deletedAt), eq(s.paymentAccounts.isClosed, false)));
   const from = accs.find((a) => a.id === p.fromAccountId), to = accs.find((a) => a.id === p.toAccountId);
   if (!from || !to) throw new AppError("Pick an open account");
-  await paymentMethodsFor(tx, bid, [{ paymentMethodId: p.paymentMethodId, accountId: null, amount: p.amount, referenceNo: null, tendered: null }], { looseAccount: true }); // both accounts are named
+  await paymentMethodsFor(tx, bid, [{ paymentMethodId: p.paymentMethodId, accountId: null, amount: p.amount, referenceNo: null, tendered: null }], { locationId: null, looseAccount: true }); // both accounts are named
   const transferId = ulid();
   const base = { businessId: bid, locationId: p.locationId, contactId: null, paymentMethodId: p.paymentMethodId, amount: String(p.amount), paidAt: p.at, referenceNo: p.referenceNo, transferId, createdBy: session.user.id };
   const [o] = await tx.insert(s.payments).values({ ...base, direction: "out", accountId: from.id, note: p.note ?? `Transfer to ${to.name}` }).returning({ id: s.payments.id });
@@ -124,18 +124,18 @@ async function postRow(tx: Tx, session: Session, v: { id: number; direction: "in
     if (!modesFor("contact", v.direction, c.kind).includes(r.mode)) throw new AppError(`Can't ${r.mode === "refund" ? "refund" : "settle"} this contact on the ${v.direction === "in" ? "Receive" : "Pay"} tab`);
     if (r.mode === "refund") {
       need(session, "payment.refund");
-      const res = await refundContactTx(tx, session, { contactId: r.partyId, side: v.direction === "in" ? "supplier" : "customer", amount: r.amount, paymentMethodId: r.paymentMethodId, accountId: r.accountId, paidAt, referenceNo: r.referenceNo, note: r.narration, documentId: null });
+      const res = await refundContactTx(tx, session, { contactId: r.partyId, side: v.direction === "in" ? "supplier" : "customer", amount: r.amount, paymentMethodId: r.paymentMethodId, accountId: r.accountId, paidAt, referenceNo: r.referenceNo, note: r.narration, documentId: null }, { locationId: v.locationId });
       return [res.id];
     }
     need(session, "payment.pay_contact_due");
-    const res = await settleContactTx(tx, session, { contactId: r.partyId, direction: v.direction, amount: r.amount, paymentMethodId: r.paymentMethodId, accountId: r.accountId, paidAt, referenceNo: r.referenceNo, note: r.narration, allocations: null, applyTo: r.mode === "opening" ? "opening" : null, advanceOnly: r.mode === "advance" });
+    const res = await settleContactTx(tx, session, { contactId: r.partyId, direction: v.direction, amount: r.amount, paymentMethodId: r.paymentMethodId, accountId: r.accountId, paidAt, referenceNo: r.referenceNo, note: r.narration, allocations: null, applyTo: r.mode === "opening" ? "opening" : null, advanceOnly: r.mode === "advance" }, { locationId: v.locationId });
     return [res.id];
   }
   if (r.partyKind === "staff" && r.mode === "staff_advance") {
     const [u] = await tx.select({ id: s.users.id }).from(s.users).where(and(eq(s.users.id, r.partyId), eq(s.users.businessId, bid)));
     if (!u) throw new AppError("Staff member not found");
     need(session, "payment.create");
-    const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: r.paymentMethodId, accountId: r.accountId, amount: r.amount, referenceNo: null, tendered: null }]);
+    const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: r.paymentMethodId, accountId: r.accountId, amount: r.amount, referenceNo: null, tendered: null }], { locationId: v.locationId });
     if (m?.kind === "credit") throw new AppError("'Credit' is not money — pick how it was paid", "paymentMethodId");
     const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: v.locationId, contactId: null, ledgerKey: `staff:${u.id}`, direction: v.direction, paymentMethodId: r.paymentMethodId, accountId: r.accountId ?? m?.defaultAccountId ?? null, amount: String(r.amount), paidAt: v.at, referenceNo: r.referenceNo, note: r.narration, createdBy: session.user.id }).returning({ id: s.payments.id });
     // paid out: settles their unpaid salary / staff expenses first (the Expenses list shows them paid); the rest is an advance
@@ -161,14 +161,15 @@ async function postRow(tx: Tx, session: Session, v: { id: number; direction: "in
     // capital brought in, drawings, a loan taken / repaid, other income…: money against a chart ledger (no contact)
     const [l] = await tx.select({ id: s.ledgers.id }).from(s.ledgers).where(and(eq(s.ledgers.id, r.partyId), eq(s.ledgers.businessId, bid), isNull(s.ledgers.deletedAt)));
     if (!l) throw new AppError("Ledger not found");
-    const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: r.paymentMethodId, accountId: r.accountId, amount: r.amount, referenceNo: null, tendered: null }]);
+    const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: r.paymentMethodId, accountId: r.accountId, amount: r.amount, referenceNo: null, tendered: null }], { locationId: v.locationId });
     if (m?.kind === "credit") throw new AppError("'Credit' is not money — pick how it was paid", "paymentMethodId");
     const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: v.locationId, contactId: null, ledgerKey: `ledger:${l.id}`, direction: v.direction, paymentMethodId: r.paymentMethodId, accountId: r.accountId ?? m?.defaultAccountId ?? null, amount: String(r.amount), paidAt: v.at, referenceNo: r.referenceNo, note: r.narration, createdBy: session.user.id }).returning({ id: s.payments.id });
     return [p!.id];
   }
   // account ↔ account: Pay = from the "paid via" account to the party account; Receive = the other way round
   need(session, "account.transfer");
-  const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: r.paymentMethodId, accountId: r.accountId, amount: r.amount, referenceNo: null, tendered: null }]);
+  // an account named for a transfer is only checked to be the user's own (transferFundsTx): branches may send money to each other
+  const [m] = r.accountId != null ? [] : await paymentMethodsFor(tx, bid, [{ paymentMethodId: r.paymentMethodId, accountId: null, amount: r.amount, referenceNo: null, tendered: null }], { locationId: v.locationId });
   const via = r.accountId ?? m?.defaultAccountId ?? null;
   if (!via) throw new AppError("Pick the account the money moves through", "accountId");
   return transferFundsTx(tx, session, {

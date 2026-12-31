@@ -130,7 +130,7 @@ export async function recordOnlinePaymentTx(tx: Tx, businessId: number, onlineId
       contactId: op.contactId, direction: "in", amount: amount.toNumber(), paymentMethodId: methodId, accountId, paidAt: new Date().toISOString(),
       referenceNo: p.id, note: `Paid online${p.method ? ` (${p.method})` : ""}`,
       allocations: op.purpose === "bill" && op.documentId ? [{ documentId: op.documentId, amount: amount.toNumber() }] : null, applyTo: null,
-    });
+    }, { anyBranch: true });
     paymentId = r.id;
   }
   await tx.update(s.ecomOnlinePayments).set({ status: "paid", rzpPaymentId: p.id, method: p.method ?? null, error: null, paymentId, paidAt: new Date() }).where(eq(s.ecomOnlinePayments.id, op.id));

@@ -96,7 +96,34 @@ export async function stockHistory(session: Session, q: { variationId: number; l
     // the running balance is a window over every movement, evaluated before LIMIT/OFFSET — so it stays right on page 7
     .where(and(...conds)).orderBy(desc(s.stockMovements.movedAt), desc(s.stockMovements.id)).limit(pageSize).offset((page - 1) * pageSize);
   const cnt = await db.select({ n: sql<number>`count(*)` }).from(s.stockMovements).where(and(...conds));
-  return { rows: rows.map((r) => ({ ...r, balance: new Decimal(r.balance ?? 0).toString() })), total: Number(cnt[0]?.n ?? 0), page, pageSize };
+  const taken = await batchesTaken(db, bid, rows.filter((r) => Number(r.m.quantity) < 0 && r.m.documentLineId != null).map((r) => r.m.id));
+  return { rows: rows.map((r) => ({ ...r, balance: new Decimal(r.balance ?? 0).toString(), batches: taken.get(r.m.id) ?? [] })), total: Number(cnt[0]?.n ?? 0), page, pageSize };
+}
+
+/**
+ * Which batches each stock-out took its units from (stock_layer_allocations), oldest pick first. A line's batches go on
+ * its first out-row only: later rows on the same line are cost corrections (stock.ts absorbBacklog). A cancelled bill
+ * handed its batches back, so it has none.
+ */
+type BatchTaken = { id: number; lot: string | null; docNo: string | null; docType: string | null; documentId: number | null; receivedAt: string; expiry: string | null; qty: string };
+async function batchesTaken(db: Pick<Tx, "execute">, bid: number, movementIds: number[]) {
+  const out = new Map<number, BatchTaken[]>();
+  if (!movementIds.length) return out;
+  const rows = await db.execute<{ mid: number; id: number; lot: string | null; doc_no: string | null; doc_type: string | null; doc_id: number | null; received_at: string; expiry: string | null; qty: string }>(sql`
+    select m.id as mid, l.id, l.lot_number as lot, d.doc_no, d.type as doc_type, d.id as doc_id, l.received_at, l.expiry_date::text as expiry, sum(a.quantity)::text as qty
+      from stock_movements m
+      join stock_layer_allocations a on a.document_line_id = m.document_line_id
+      join stock_layers l on l.id = a.layer_id and l.business_id = m.business_id and l.variation_id = m.variation_id and l.location_id = m.location_id
+      left join documents d on d.id = l.source_document_id
+     where m.business_id = ${bid} and m.id in ${movementIds} and m.type in ('sale', 'purchase_return', 'adjustment_out', 'transfer_out', 'production_out', 'refurbish_out')
+       and not exists (select 1 from stock_movements e where e.document_line_id = m.document_line_id and e.variation_id = m.variation_id and e.location_id = m.location_id and e.type = m.type and e.quantity < 0 and e.id < m.id)
+     group by m.id, l.id, d.id order by m.id, min(a.id)`);
+  for (const r of rows) {
+    const list = out.get(Number(r.mid)) ?? [];
+    list.push({ id: Number(r.id), lot: r.lot, docNo: r.doc_no, docType: r.doc_type, documentId: r.doc_id == null ? null : Number(r.doc_id), receivedAt: new Date(r.received_at).toISOString(), expiry: r.expiry, qty: new Decimal(r.qty).toString() });
+    out.set(Number(r.mid), list);
+  }
+  return out;
 }
 
 export async function batchReport(session: Session, q: { search?: string; locationId?: number | null; expiringDays?: number | null; onlyWithStock?: boolean; page?: number; pageSize?: number }) {

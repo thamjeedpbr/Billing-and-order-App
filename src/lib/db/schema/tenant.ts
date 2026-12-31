@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { id, fk, timestamps, softDelete, pct } from "./_shared";
 import { countries } from "./countries";
 import type { BranchTargets } from "../../branch-targets";
+import type { BranchAccounts } from "../../payments/branch-accounts";
 
 // docs/03 §1 — tenant
 export const businesses = pgTable("businesses", {
@@ -65,7 +66,8 @@ export const locations = pgTable("locations", {
   stationAutoBalance: boolean("station_auto_balance").notNull().default(false),
   /** modules/rental.md: units kept for rent live here; sales and the POS never take stock from it */
   isRentalFleet: boolean("is_rental_fleet").notNull().default(false),
-  defaultPaymentAccounts: jsonb("default_payment_accounts").notNull().default(sql`'{}'::jsonb`),
+  /** the branch's own payment accounts (lib/payments/branch-accounts.ts); empty = the master setup */
+  defaultPaymentAccounts: jsonb("default_payment_accounts").$type<BranchAccounts>().notNull().default(sql`'{}'::jsonb`),
   receiptPrinter: jsonb("receipt_printer").notNull().default(sql`'{}'::jsonb`),
   /** Saudi Arabia: this shop's national address for ZATCA ({ street, building, district, city, postalZone, additional }); empty = the business's (services/zatca.ts) */
   zatcaAddress: jsonb("zatca_address").notNull().default(sql`'{}'::jsonb`),

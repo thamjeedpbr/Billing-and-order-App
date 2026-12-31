@@ -1,3 +1,4 @@
+import { payChoices } from "@/lib/payments/branch-accounts";
 import Link from "next/link";
 import { Fragment } from "react";
 import { notFound, redirect } from "next/navigation";
@@ -6,6 +7,7 @@ import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { requirePermission, can } from "@/lib/auth/session";
 import { getSale } from "@/lib/services/sales";
+import { billJobId } from "@/lib/services/repair";
 import { paymentSheetOptions } from "@/lib/services/purchase-options";
 import { Badge, Card, Keyed, KeyLine, LinkButton, RecordHeader } from "@/components/ui";
 import { SalePayForm, CancelSaleButton, PrintButton, PrintIconButton, NetworkPrintButton } from "@/components/sales/SaleActions";
@@ -52,7 +54,7 @@ function returnSummary(r: { grandTotal: string; paidTotal: string; meta: Record<
 export default async function SaleView({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requirePermission("sale.view_own");
-  const [sale, o] = await Promise.all([getSale(session, Number(id)), paymentSheetOptions(session)]);
+  const [sale, pay] = await Promise.all([getSale(session, Number(id)), paymentSheetOptions(session)]);
   if (!sale) {
     const docId = Number(id);
     if (docId) {
@@ -67,6 +69,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
     }
     notFound();
   }
+  const o = { ...pay, ...payChoices(pay.methods, pay.accounts, sale.locationId) };
   const sym = o.sym; const returned = sale.returns.reduce((a, r) => a + Number(r.grandTotal), 0);
   // paidTotal counts credit notes set against the bill as well as money; show them apart so "Paid" is only money
   const credited = sale.returns.reduce((a, r) => a + Number((r.meta as { creditApplied?: string } | null)?.creditApplied ?? 0), 0);
@@ -112,12 +115,17 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
   const sheet = canCredit || canDebit ? await (await getDb()).transaction((tx) => noteSheet(tx as never, session.business!.id, sale.id)) : null;
   const debits = sale.status !== "draft" && !isDebit ? await notesOfBill((await getDb()) as never, session.business!.id, sale.id).then((r) => r.filter((n) => n.kind === "debit")) : [];
   const parentNo = isDebit && sale.parentId ? (await (await getDb()).select({ docNo: s.documents.docNo }).from(s.documents).where(and(eq(s.documents.id, sale.parentId), eq(s.documents.businessId, session.business!.id))))[0]?.docNo ?? null : null;
-  const canEdit = sale.status === "final" && !owner && !signed && can(session, "sale.update") && finalEditable(sale, session.business!.transactionEditDays ?? 30);
+  // a repair job's bill is edited on its job (Edit bill), a rental's on the rental — never on the invoice form, which refuses both
+  const ownScreen = sale.subType === "repair" || sale.subType === "rental";
+  const editable = sale.status === "final" && !owner && !signed && can(session, "sale.update") && finalEditable(sale, session.business!.transactionEditDays ?? 30);
+  const repairJobId = editable && sale.subType === "repair" ? await billJobId(session, sale.id) : null;
+  const editHref = !editable ? null : repairJobId ? `/repairs/${repairJobId}?do=edit-bill` : ownScreen ? null : `/sales/${sale.id}/edit`;
+  const canEdit = !!editHref;
   // every action except print / share: the desktop toolbar, and the ⋯ sheet on phones
   const otherActions = (<>
     {canReturn && <Keyed k="R" label="return items"><LinkButton href={`/sales/${sale.id}/return`}>Return items</LinkButton></Keyed>}
     {sheet && <BillNotes saleId={sale.id} docNo={sale.docNo ?? ""} customer={sale.customer?.displayName ?? ""} lines={sheet} methods={o.methods} accounts={o.accounts} sym={sym} canRefund={can(session, "sale.return.refund_cash")} canCredit={canCredit} canDebit={canDebit} />}
-    {canEdit && <Keyed k="E" label="edit"><LinkButton href={`/sales/${sale.id}/edit`}>Edit invoice</LinkButton></Keyed>}
+    {editHref && <Keyed k="E" label="edit"><LinkButton href={editHref}>{repairJobId ? "Edit bill" : "Edit invoice"}</LinkButton></Keyed>}
     {owner && <OtherPcBill id={sale.id} owner={owner} canAsk={can(session, "sale.update")} canTakeOver={can(session, "sale.take_over")} />}
     {sale.status === "draft" && (
       <>

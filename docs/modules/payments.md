@@ -25,7 +25,7 @@ create table payment_methods (
 );
 create unique index payment_methods_code_uq on payment_methods (business_id, code) where deleted_at is null;
 -- payments.method (enum) → payments.payment_method_id bigint references payment_methods(id)
--- location default account per method: locations.default_payment_accounts jsonb {"<method_id>": <account_id>}
+-- a branch's own methods and accounts: locations.default_payment_accounts (§3d)
 ```
 Seeded per business: Cash (is_cash), Card, UPI, Bank transfer, Cheque, Credit (customer credit/advance applied), Other. Admin adds more (wallets, aggregator payouts, "Credit card EMI"). Per-method defaults: account, whether it opens in POS keypad, position in the POS payment modal. `advance` in the reference is not a method — it is a payment with no allocation (see §3).
 
@@ -124,6 +124,18 @@ Screens: Classic POS and every Collect / Pay window (`CollectPaymentModal`), Sim
 Posting: the form sends `split` (`paySplit` on form posts) and the service makes one payment per method with `payLinesOf()` (`lib/payments/split.ts`), in the same transaction, refusing amounts that do not add up. A purchase or an expense stays one document. At the counter a contact's money is one voucher with a row per method; an expense or salary is one row with several payments (`postRow`), and cancelling the voucher takes them all back.
 
 One method only, as before: refunds and returns, rental deposits and advances, salary runs (Payroll, Salary due), commission payouts, investors, transfers between accounts. Tests: `tests/multi-pay.test.ts`, `tests/multi-pay-db.test.ts`, `tests/used-devices.test.ts`.
+
+## 3d. Branch accounts — a branch on the master accounts, or its own (built 2026-12-31)
+Settings › Branch payment accounts (`/settings/branch-accounts`, mock-up `docs/mockups/branch-payment-accounts.html`). Each branch either **uses the master accounts** (Settings › Payment methods, as before) or **sets up its own**: which methods it uses, and the account each one's money goes into. "+ New account" adds an account only that branch can use. *All branches* shows every branch side by side.
+
+- **Stored** in `locations.default_payment_accounts` (no migration): `{ own, methods: [{ methodId, accountId, off }] }`. `accountId` null = where the master sends it; a method not listed follows the master. Going back to the master keeps the picks for next time.
+- **Rules** (`lib/payments/branch-accounts.ts`, shared by screens and server): a method switched off is not offered and is refused; the branch's account is the method's usual one there; an account of a branch with its own setup is refused at every other branch. With no setup anywhere nothing changes. Credit has no account and is always kept.
+- **Which branch:** the branch of the bill, purchase, expense, repair, rental or voucher. Money not tied to one (a contact's dues, wallet, payroll, settlements) uses the paying user's own branch (`payingBranch`). Transfers between accounts, online payments (Razorpay) and investors' money are not limited by it.
+- **Only new payments** follow the setup. Past payments, edits of them and cancellations keep the account they had.
+- **Shared bills** (`/i/…`) ask to be paid on the UPI ID of that branch's own UPI account, else the business's; none when the branch takes no UPI.
+- **Guards:** at least one method besides Credit; an account a branch uses can't be closed, deleted or moved to another branch until that branch picks another.
+- **Permission:** `account.methods.manage`, for the person's own branches; adding an account also needs `account.create`.
+- **Tests:** `tests/branch-accounts.test.ts`, and the setup's ids across PCs in `tests/sync-links.test.ts`.
 
 ## 4. Cash register
 Open (opening cash) → all POS payments by `is_cash` methods tagged to the register → close: expected per method vs counted (denominations), variance, note; expenses paid from drawer subtract; **register report** per user/date (totals by method, refunds, expenses, opening/closing) — reference `register-report`, `cash_register_transactions` (we derive from `payments.cash_register_id` instead of a separate table).

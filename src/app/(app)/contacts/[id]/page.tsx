@@ -1,3 +1,4 @@
+import { payingBranch } from "@/lib/auth/locations";
 import Link from "next/link";
 import { taxWords } from "@/lib/tax-system";
 import { notFound } from "next/navigation";
@@ -61,7 +62,7 @@ export default async function ContactDetail({ params, searchParams }: { params: 
   const [ledger, o, open, ins, wallet] = await Promise.all([
     // the latest 100 entries; older ones load on "Load older". Opening, closing and the balance card are the period's
     canLedger ? contactLedger(db, c.id, side, { from, to, items: view === "items" && askedTab === "statement", page: { page: 1, size: 100 } }) : null,
-    paymentSheetOptions(session),
+    paymentSheetOptions(session, payingBranch(session)),
     openDocsFor(session, c.id, side === "customer" ? "sale" : "purchase"),
     contactInsights(session, c.id, side),
     !c.isDefault ? walletBalance(db, c.id, side).then(Number) : Promise.resolve(0),

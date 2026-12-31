@@ -1,3 +1,5 @@
+import type { BranchRule } from "./branch-accounts";
+
 /**
  * Which payment accounts a method's money can land in (Cash → the cash drawer, UPI → a UPI / QR account, Card → bank…).
  * Plain code, shared by the money screens (to pre-pick the account) and the server (sale-post paymentMethodsFor, which
@@ -12,6 +14,8 @@ export type PaymentMethodOption = {
   accountTypeId?: number | null;
   /** Settings › Payment methods › "Available for supplier payments" (false = not offered when paying a supplier). */
   allowedInPurchase?: boolean;
+  /** Only when some branch has its own payment accounts: what each of those branches changes, by location id (branch-accounts.ts payChoices). */
+  branches?: Record<number, BranchRule>;
 };
 
 export type PaymentAccountOption = {
@@ -19,6 +23,9 @@ export type PaymentAccountOption = {
   name: string;
   accountTypeId?: number | null;
   accountTypeName?: string | null;
+  /** The branch it belongs to, and whether only that branch may use it. Absent = shared. */
+  locationId?: number | null;
+  reserved?: boolean;
 };
 
 export function getAccountsForMethod(

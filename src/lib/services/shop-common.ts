@@ -66,7 +66,7 @@ export async function takeMoney(tx: Tx, session: Session, o: MoneyIn & { contact
   const bid = session.business!.id;
   if (!(o.amount > 0)) throw new AppError("Amount must be more than 0", "amount");
   await assertAccountsMine(tx, session, [o.accountId]);
-  const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: o.paymentMethodId, accountId: o.accountId, amount: o.amount, referenceNo: null, tendered: null }]);
+  const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: o.paymentMethodId, accountId: o.accountId, amount: o.amount, referenceNo: null, tendered: null }], { locationId: o.locationId });
   if (m?.kind === "credit") throw new AppError("'Credit' is not money — pick how it was paid", "paymentMethodId");
   const at = new Date();
   await assertOpenPeriod(tx, bid, at);
@@ -114,7 +114,7 @@ export async function refundDeposits(tx: Tx, session: Session, refType: "rental"
   let left = new Decimal(o.amount);
   if (left.lte(0)) return new Decimal(0);
   await assertAccountsMine(tx, session, [o.accountId]);
-  const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: o.paymentMethodId, accountId: o.accountId, amount: left.toNumber(), referenceNo: null, tendered: null }]);
+  const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: o.paymentMethodId, accountId: o.accountId, amount: left.toNumber(), referenceNo: null, tendered: null }], { locationId: o.locationId });
   if (m?.kind === "credit") throw new AppError("'Credit' is not money — pick how the deposit was given back", "paymentMethodId");
   const reg = await openRegisterFor(tx, session.user.id);
   for (const d of await depositsHeld(tx, bid, refType, refId)) {

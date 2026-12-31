@@ -81,7 +81,7 @@ export async function createExpenseTx(tx: Tx, session: Session, input: ExpenseIn
   await assertOwned(tx, session, input);
   const total = new Decimal(input.amount).plus(input.taxAmount).toDecimalPlaces(2);
   const pays = input.payNow ? payLinesOf(input.split, total, { paymentMethodId: input.paymentMethodId!, accountId: input.accountId, referenceNo: input.paymentRef }) : [];
-  const methods = await paymentMethodsFor(tx, bid, pays.map((p) => ({ ...p, amount: 1, tendered: null })));
+  const methods = await paymentMethodsFor(tx, bid, pays.map((p) => ({ ...p, amount: 1, tendered: null })), { locationId: input.locationId, anyBranch: opts.authorisedBy === "investments.settle" });
   if (methods.some((m) => m.kind === "credit")) throw new AppError("Pick how it was paid", "paymentMethodId");
   // cash taken out of the drawer belongs to the cashier's open register (day-close variance)
   const reg = input.payNow ? await openRegisterFor(tx, session.user.id) : null;

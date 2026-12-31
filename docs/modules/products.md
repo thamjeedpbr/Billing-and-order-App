@@ -142,7 +142,7 @@ create table product_serial_events (      -- append-only history
 1. **File** — upload an Excel file (.xlsx, first sheet) or a CSV, or paste. First line = headers. Old .xls files are refused with a note to save them as .xlsx. Comma, semicolon or tab separated; a UTF-8 BOM and quoted cells are fine. *Download sample Excel* (or CSV) gives the headers and two example rows.
 2. **Match columns** — each header is matched to a field by name or alias (table below); change any match or set it to *skip*. Name and Unit must be matched (Unit not needed when *Update existing by SKU* is on).
 3. **Check** — read-only. Every row is marked **new**, **update** or **problem** with the reasons. Problem rows can be downloaded as a CSV with a *Problem* column.
-4. **Import** — the good rows are saved in one transaction (all re-checked at that moment); problem rows are skipped and reported. The result links the new products and the opening-stock document.
+4. **Import** — the good rows are saved in one transaction (all re-checked at that moment); problem rows are skipped and reported. The result links the new products and the opening-stock document. When an update row turns *Track stock* on, purchases already received for that product come into stock, once, as on the product edit screen (`product-past-stock.ts`); the result says how many units. Units already sold are not taken off.
 
 ### Columns
 **Required** = every *new* product needs it. On update rows nothing is required except the SKU; a blank cell always keeps the current value.

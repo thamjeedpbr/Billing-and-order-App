@@ -17,6 +17,7 @@ import { businessCountry } from "@/lib/countries";
 import { TARGET_INFO, TARGET_METRICS, targetMetricsOn } from "@/lib/branch-targets";
 import { targetField, targetsFromForm, targetsToForm } from "@/lib/services/branch-targets";
 import { taxWords } from "@/lib/tax-system";
+import { assertNotBranchAccount } from "@/lib/services/branch-accounts";
 import { accountCell, balanceCell, statusCell, typeCell } from "./payment-account-cells";
 
 // ---- option loaders (tenant-scoped) ----
@@ -153,7 +154,9 @@ export const paymentAccounts = simple({
   guardUpdate: async (tx, session, id, v) => {
     const [cur] = await tx.select({ opening: s.paymentAccounts.openingBalance }).from(s.paymentAccounts).where(and(eq(s.paymentAccounts.id, id), eq(s.paymentAccounts.businessId, session.business!.id))).for("update");
     if (cur) await assertOpeningOpen(tx, session.business!.id, signedOpening(cur.opening), signedOpening(v.openingBalance as number));
+    await assertNotBranchAccount(tx, session.business!.id, id, v.isClosed ? undefined : (v.locationId as number | null) ?? null);
   },
+  beforeDelete: async (id, session) => assertNotBranchAccount(await getDb(), session.business!.id, id),
   fields: [
     { name: "name", label: "Name", type: "text", required: true, placeholder: "SBI current account" },
     { name: "accountTypeId", label: "Type", type: "select", options: opts(s.accountTypes) },

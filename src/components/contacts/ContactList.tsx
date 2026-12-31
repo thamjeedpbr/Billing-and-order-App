@@ -1,3 +1,4 @@
+import { payingBranch } from "@/lib/auth/locations";
 import { Suspense } from "react";
 import { listContacts, type ContactListQuery } from "@/lib/services/contacts";
 import { contactKpis } from "@/lib/services/contact-insights";
@@ -66,7 +67,7 @@ async function Kpis({ session, kind, link }: { session: Session; kind: "customer
 
 async function Grid({ session, params, kind, sort, sortLink, q, title, canCreate }: { session: Session; params: ContactListQuery; kind: "customer" | "supplier"; sort: string; sortLink: string; q: string; title: string; canCreate: boolean }) {
   const canCollect = canPayDues(session, kind === "supplier" ? "out" : "in");
-  const [list, payment] = await Promise.all([listContacts(session, { ...params, page: 1, pageSize: PAGE_SIZE }), canCollect ? paymentOptions(session) : undefined]);
+  const [list, payment] = await Promise.all([listContacts(session, { ...params, page: 1, pageSize: PAGE_SIZE }), canCollect ? paymentOptions(session, payingBranch(session)) : undefined]);
   const sym = session.business!.currencySymbol ?? "₹";
   return <ContactTable initial={list} loadMore={contactsPage.bind(null, params)} sort={sort} sortLink={sortLink} kind={kind} sym={sym}
     can={{ update: can(session, kind === "supplier" ? "contact.supplier.update" : "contact.customer.update"), deactivate: can(session, kind === "supplier" ? "contact.supplier.update" : "contact.customer.deactivate"), purchase: can(session, "purchase.create"), pay: canCollect, ledger: can(session, "contact.view_ledger"), share: can(session, "contact.share_statement") }} payment={payment} businessName={session.business!.name}
