@@ -14,6 +14,7 @@ import { moneyAmount } from "@/lib/money-input";
 import type { Tx } from "./stock";
 import { refreshPaid } from "./documents";
 import { assertOpenPeriod } from "./period-lock";
+import { dayStatus } from "./day-lock";
 import { customerOutstanding, paymentMethodsFor } from "./sale-post";
 
 /**
@@ -22,7 +23,7 @@ import { customerOutstanding, paymentMethodsFor } from "./sale-post";
  *
  * - Its cash register is still open (or it went through none) and its day is not locked: the payment itself is changed,
  *   so the cash / bank books and the register simply show the right thing.
- * - Its register was counted, or its month is locked: that day is never rewritten. Two entries are made today — the wrong
+ * - Its register was counted, its day was verified (day-lock.ts) or its month is locked: that day is never rewritten. Two entries are made today — the wrong
  *   one is taken out of its account, the right one goes into the right account. Neither is on a register: no cash moved today.
  */
 export const correctPaymentSchema = z.object({
@@ -46,9 +47,10 @@ export async function fixablePayments(db: Pick<Tx, "execute">, session: Session,
   const out = new Map<number, FixablePayment>();
   if (!canFixPayments(session, type)) return out;
   const b = session.business!, days = editDaysOf(session);
-  const rows = await db.execute<{ id: number; amount: string; used: string; method_id: number; account_id: number | null; reference_no: string | null; created: string; paid: string; closed: boolean; returns: boolean }>(sql`
+  const rows = await db.execute<{ id: number; amount: string; used: string; method_id: number; account_id: number | null; reference_no: string | null; created: string; paid: string; closed: boolean; verified: boolean; returns: boolean }>(sql`
     select p.id::int as id, p.amount::text as amount, a.amount::text as used, p.payment_method_id::int as method_id, p.account_id::int as account_id, p.reference_no,
            to_json(p.created_at)#>>'{}' as created, to_json(p.paid_at)#>>'{}' as paid, coalesce(r.status = 'closed', false) as closed,
+           exists (select 1 from money_days m where m.business_id = p.business_id and m.location_id = p.location_id and m.day = (p.paid_at at time zone ${b.timeZone})::date and m.status = 'verified') as verified,
            exists (select 1 from documents x where x.parent_id = d.id and x.type in ('sale_return', 'purchase_return') and x.status <> 'cancelled') as returns
       from payment_allocations a join payments p on p.id = a.payment_id join documents d on d.id = a.document_id
       left join cash_registers r on r.id = p.cash_register_id
@@ -59,7 +61,7 @@ export async function fixablePayments(db: Pick<Tx, "execute">, session: Session,
   for (const r of rows) {
     if (!inEditWindow(r.created, days)) continue;
     const shared = new Decimal(r.amount).minus(r.used).abs().gt(0.004);
-    const adjusts = r.closed || (!!b.booksLockedUntil && localDay(new Date(r.paid), b.timeZone) <= b.booksLockedUntil);
+    const adjusts = r.closed || r.verified || (!!b.booksLockedUntil && localDay(new Date(r.paid), b.timeZone) <= b.booksLockedUntil);
     if (shared && adjusts) continue;
     out.set(r.id, { documentId, paymentId: r.id, amount: new Decimal(r.used).toFixed(2), methodId: r.method_id, accountId: r.account_id, referenceNo: r.reference_no, amountLocked: shared || r.returns, adjusts });
   }
@@ -113,8 +115,9 @@ export async function correctPaymentTx(tx: Tx, session: Session, input: CorrectP
   }
 
   const [reg] = p.cashRegisterId ? await tx.select({ status: s.cashRegisters.status }).from(s.cashRegisters).where(eq(s.cashRegisters.id, p.cashRegisterId)).for("update") : [];
-  const until = await lockedUntil(tx, bid);
-  const adjusted = reg?.status === "closed" || (!!until && localDay(p.paidAt, session.business!.timeZone) <= until);
+  const until = await lockedUntil(tx, bid), day = localDay(p.paidAt, session.business!.timeZone);
+  const verified = p.locationId != null && (await dayStatus(tx, bid, p.locationId, day)) === "verified";
+  const adjusted = reg?.status === "closed" || verified || (!!until && day <= until);
   let paymentId = p.id;
   if (!adjusted) {
     await tx.update(s.payments).set({ paymentMethodId: m.id, accountId, referenceNo, ...(amountChanged ? { amount: amount.toFixed(4) } : {}), updatedAt: new Date() }).where(eq(s.payments.id, p.id));
@@ -123,7 +126,7 @@ export async function correctPaymentTx(tx: Tx, session: Session, input: CorrectP
       await retagWallet(tx, d.id, p.id, p.id, amount);
     }
   } else {
-    if (shared) throw new AppError("Its cash register is closed or its month is locked, and part of this money is used elsewhere. Enter the correction as new money in or out today instead.", undefined, "CONFLICT");
+    if (shared) throw new AppError("Its cash register is closed, or its day or month is locked, and part of this money is used elsewhere. Enter the correction as new money in or out today instead.", undefined, "CONFLICT");
     paymentId = await adjustToday(tx, session, d, p, { paymentMethodId: m.id, accountId, amount, referenceNo, reason: input.reason });
   }
   await refreshPaid(tx, d.id);
