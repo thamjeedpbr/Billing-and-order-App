@@ -20,7 +20,7 @@ import { jobAdvance, JOB_REFUNDS_SQL } from "./repair-money";
 import { refundContactTx, moneyReturnTx } from "./settle-post";
 import { repairSettings, statusLabels, isOpenStatus, REPAIR_OPEN, LOCK_TYPES, warrantyDaysOf, PRIORITIES, promisedFor, qcDone, type RepairSettings } from "./repair-settings";
 import { cleanDetails, itemTypeOf } from "./repair-items";
-import { chargeTypesOf, customerPriceGroup, jobBrandModel, jobCharges, repairBrandList, RP } from "./repair-prices";
+import { chargeTypesOf, customerPriceGroup, hasRepairModels, jobBrandModel, jobCharges, learnModels, repairBrandList, RP } from "./repair-prices";
 import { waRepairStatus, waRepairEvent } from "./whatsapp";
 import { syncDocumentCommissions } from "./commissions";
 import { repairLoyalty } from "./loyalty";
@@ -575,6 +575,7 @@ export async function createJobs(tx: Tx, session: Session, input: CreateJobsInpu
     jobs.push(job);
   }
   await learnChips(tx, session, input.devices);
+  await learnModels(tx, session, input.devices);
   // the advance belongs to the first job (the batch's); Deliver applies it to any job of the batch
   const lines = input.advance.filter((p) => p.amount > 0);
   for (const p of lines) await takeMoney(tx, session, { ...p, referenceNo: p.referenceNo, contactId: input.contactId, locationId, purpose: "payment", refType: "repair_job", refId: jobs[0]!.id, note: `Advance for ${jobs[0]!.jobNo}` });
@@ -739,6 +740,7 @@ export async function updateJob(tx: Tx, session: Session, input: z.infer<typeof 
     else set.lockType = input.lockType;
   }
   await tx.update(s.repairJobs).set(set).where(eq(s.repairJobs.id, job.id));
+  if (set.brand !== undefined && (nb !== job.brand || nm !== job.model)) await learnModels(tx, session, [{ brand: nb, model: nm, deviceType: input.deviceType ?? job.deviceType }]);
   // only what really changed (the edit screen sends every field)
   const norm = (v: unknown) => (v instanceof Date ? v.toISOString() : v == null ? null : JSON.stringify(v));
   const fields = Object.keys(set).filter((k) => k !== "updatedAt" && (k === "lockSecret" ? set.lockSecret !== job.lockSecret && !!set.lockSecret : norm((set as Record<string, unknown>)[k]) !== norm((job as Record<string, unknown>)[k])))
@@ -1319,6 +1321,7 @@ export async function addDeviceToBatch(tx: Tx, session: Session, input: z.infer<
   });
   await addCharges(tx, session, fresh, d);
   await learnChips(tx, session, [d]);
+  await learnModels(tx, session, [d]);
   await logEvent(tx, session, job, null, `Item added to batch ${batchNo}: ${fresh.jobNo}`);
   await auditLog(tx, { businessId: bid, userId: session.user.id, entity: "repair_job", entityId: fresh.id, action: "created", changes: { jobNo: fresh.jobNo, batchNo, addedTo: job.jobNo } });
   return { id: fresh.id, jobNo: fresh.jobNo, batchNo };
@@ -1906,6 +1909,8 @@ export async function batchJobIds(session: Session, job: { id: number; batchNo: 
 export async function saveRepairSettings(tx: Tx, session: Session, input: ReturnType<typeof repairSettings>) {
   // the time targets are set on Settings › Branch targets: this screen doesn't have them, so they stay as saved
   const [b] = await tx.execute<{ t: RepairSettings["timeTargets"] | null }>(sql`select settings #> '{repair,timeTargets}' as t from businesses where id = ${session.business!.id} for update`);
+  const was = repairSettings(session.business!.settings).brandModel;
+  if (input.brandModel === "list" && was !== "list" && !(await hasRepairModels(tx, session.business!.id))) throw new AppError("Add brands and models under Repairs › Repair prices first", "brandModel");
   const value = { ...input, timeTargets: repairSettings({ repair: { timeTargets: b?.t } }).timeTargets };
   await tx.execute(sql`update businesses set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{repair}', ${JSON.stringify(value)}::jsonb), updated_at = now() where id = ${session.business!.id}`);
   await auditLog(tx, { businessId: session.business!.id, userId: session.user.id, entity: "business", entityId: session.business!.id, action: "repair_settings", changes: {} });

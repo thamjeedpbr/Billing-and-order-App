@@ -48,7 +48,7 @@ export const PERMISSIONS: PermissionDef[] = [
     // Repairs › Repair prices (modules/repair.md §Repair prices): one key per action
     ["prices.open", { label: "Open the Repair prices page" }],
     ["models.add", { label: "Add brands and models" }], ["models.rename", { label: "Rename brands and models" }], ["models.remove", { label: "Remove brands and models" }],
-    ["models.ready_list", { label: "Add the ready-made phone list" }],
+    ["models.ready_list", { label: "Add devices from the online list" }],
     ["prices.see", { label: "See charge prices" }], ["prices.see_groups", { label: "See other price groups' charge prices" }], ["prices.change", { label: "Change charge prices" }],
     ["charge_types.manage", { label: "Add, rename or remove charges (Labour, Diagnosis…)" }],
     ["prices.download", { label: "Download repair prices to Excel" }], ["prices.upload", { label: "Upload repair prices from Excel (each row also needs the add, rename or price permission)" }]]),

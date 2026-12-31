@@ -752,3 +752,9 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Repair time targets for all branches, and the report "Repair time by branch".
 - Migration **0116** (`repair_jobs.ref_no`); new permission `repair.transfer`, given to everyone who had `repair.update`. A shop PC downloads the numbers once after its update (`REFRESH` 9). **The website first, then the desktop release.**
 - Tests: `tests/repair-parity.test.ts`, `tests/repair-import.test.ts`, `tests/sync-client.test.ts`. Tried on a local copy, computer and phone size; not yet on live.
+
+## Repair brands and devices from online — 2026-12-31 — modules/repair.md §Repair prices
+- Repair prices › "Add devices from online": ready lists for phones, tablets, laptops, desktops and smart watches, by brand, with the newest phones, tablets and watches read from Google Play's list. Before, phones only.
+- New job and Edit: Brand and Model open their list on a click. With "Type freely" a typed name joins the list for next time.
+- Settings › Repair: "Pick from the list only" can be chosen once the list has models.
+- No migration, no new permission. Tests: `tests/repair-prices.test.ts`.

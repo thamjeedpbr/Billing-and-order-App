@@ -18,7 +18,7 @@ export function useCatalog(initial: BrandCatalog): Catalog {
     if (!r.ok) { toast(Object.values(r.error.fieldErrors ?? {})[0]?.[0] ?? r.error.message, "error"); return null; }
     const d = r.data;
     setBrands((bs) => kind === "brand" ? (bs.some((b) => b.id === d.id) ? bs : [...bs, { id: d.id, name: d.name, models: [] }])
-      : bs.map((b) => (b.id !== at!.id || b.models.some((m) => m.id === d.id) ? b : { ...b, models: [...b.models, { id: d.id, name: d.name, kind: deviceType }] })));
+      : bs.map((b) => (b.id !== at!.id || b.models.some((m) => m.kind === deviceType && low(m.name) === low(d.name)) ? b : { ...b, models: [...b.models, { name: d.name, kind: deviceType }] })));
     return d.name;
   };
   return { ...initial, brands, add };
@@ -34,7 +34,9 @@ export function BrandModelFields({ brand, model, set, catalog, typed, brandHint,
   const uniq = (xs: string[]) => { const seen = new Set<string>(); return xs.filter((x) => { const k = low(x); return seen.has(k) ? false : (seen.add(k), true); }); };
   const mine = (b: string) => !brand.trim() || !b || low(b) === low(brand);
   const at = catalog.brands.find((b) => low(b.name) === low(brand));
-  const brands = uniq([...catalog.brands.map((b) => b.name), ...(only ? [] : typed?.brands ?? [])]);
+  // the brands that make this kind of item come first
+  const makes = (b: { models: Array<{ kind: string }> }) => b.models.some((m) => m.kind === deviceType);
+  const brands = uniq([...[...catalog.brands.filter(makes), ...catalog.brands.filter((b) => !makes(b))].map((b) => b.name), ...(only ? [] : typed?.brands ?? [])]);
   const sameKind = (ms: Array<{ name: string; kind: string }>) => [...ms.filter((m) => m.kind === deviceType), ...ms.filter((m) => m.kind !== deviceType)].map((m) => m.name);
   const models = only ? uniq(sameKind(at?.models ?? [])) : uniq([
     ...catalog.brands.filter((b) => mine(b.name)).flatMap((b) => sameKind(b.models)),

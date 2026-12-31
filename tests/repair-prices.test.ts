@@ -8,8 +8,10 @@ import { PERMISSIONS } from "../src/lib/auth/permissions";
 import type { Session } from "../src/lib/auth/session";
 import type { Tx } from "../src/lib/services/stock";
 import { mapFileHeader, mapIssueHeader, readPrice, resolvePrice, samePrice, sortSheets } from "../src/lib/repair-price-shape";
+import { readPlayList } from "../src/lib/repair-device-names";
+import { repairSettings } from "../src/lib/services/repair-settings";
 import * as rp from "../src/lib/services/repair-prices";
-import { addLine, addDeviceToBatch, addToBatchSchema, createJobs, createJobsSchema, lineInSchema, searchParts } from "../src/lib/services/repair";
+import { addLine, addDeviceToBatch, addToBatchSchema, createJobs, createJobsSchema, lineInSchema, saveRepairSettings, searchParts } from "../src/lib/services/repair";
 
 const h = vi.hoisted(() => ({ tx: null as unknown }));
 vi.mock("@/lib/db/client", async (orig) => ({ ...(await orig<typeof import("../src/lib/db/client")>()), getDb: async () => h.tx }));
@@ -124,7 +126,7 @@ run("repair prices", () => {
     await save(tx, session, { defaults: { [`${labour}:0`]: "300", [`${labour}:${b2b}`]: "200" } });
     expect((await rp.repairPriceOptions(tx, without(RP.see))).defaults).toEqual({});
     expect((await rp.repairPriceOptions(tx, without(RP.groups))).defaults).toEqual({ [`${labour}:0`]: "300" });
-    await expect(rp.addPhoneList(tx, without(RP.readyList), { brands: ["Apple"] })).rejects.toThrow(RP.readyList);
+    await expect(rp.addDeviceList(tx, without(RP.readyList), { brands: ["Apple"] })).rejects.toThrow(RP.readyList);
     await expect(rp.repairPriceExport(tx, without(RP.download), { category: "phone" })).rejects.toThrow(RP.download);
     await expect(rp.previewRepairFile(tx, without(RP.upload), [["Ref"], ["x"]])).rejects.toThrow(RP.upload);
     await expect(rp.quickAddBrand(tx, only("repair.create"), { name: "Zed" })).rejects.toThrow(RP.add);
@@ -136,28 +138,74 @@ run("repair prices", () => {
 
   it("the ready-made phones twice: no duplicates, and the shop's own changes stay", () => inRollback(async (tx, { session }) => {
     await save(tx, session, { add: [phone("IPHONE 13")] }); // typed by the shop before
-    const first = await rp.addPhoneList(tx, session, { brands: ["Apple"] });
+    const first = await rp.addDeviceList(tx, session, { brands: ["Apple"] });
     expect(first.added).toBeGreaterThan(30);
-    expect((await rp.addPhoneList(tx, session, { brands: ["Apple"] })).added).toBe(0);
+    expect((await rp.addDeviceList(tx, session, { brands: ["Apple"] })).added).toBe(0);
     const all = (await list(tx, session, { pageSize: 200 })).rows, id = (n: string) => all.find((m) => m.name.toLowerCase() === n.toLowerCase())!.id;
     expect(all.filter((m) => m.name.toLowerCase() === "iphone 13").map((m) => m.name)).toEqual(["IPHONE 13"]);
     expect(all.every((m) => !Object.keys(m.prices).length)).toBe(true); // names only
     await save(tx, session, { add: [phone("My phone")], change: [{ id: id("iPhone 12"), name: "iPhone twelve" }, { id: id("iPhone 11"), remove: true }] });
-    expect((await rp.addPhoneList(tx, session, { brands: ["Apple"] })).added).toBe(0);
+    expect((await rp.addDeviceList(tx, session, { brands: ["Apple"] })).added).toBe(0);
     const names = (await list(tx, session, { pageSize: 200 })).rows.map((m) => m.name);
     expect(names).toEqual(expect.arrayContaining(["My phone", "iPhone twelve"]));
     expect(names).not.toContain("iPhone 12"); expect(names).not.toContain("iPhone 11");
     // the brand removed: it comes back only when ticked again, as it was
     await rp.removeBrand(tx, session, { id: all[0]!.brandId });
-    expect((await rp.phoneListBrands(tx, session)).brands.find((b) => b.name === "Apple")!.removed).toBe(true);
-    await rp.addPhoneList(tx, session, { brands: ["Apple"] });
+    expect((await rp.deviceListBrands(tx, session, "phone")).brands.find((b) => b.name === "Apple")!.removed).toBe(true);
+    await rp.addDeviceList(tx, session, { brands: ["Apple"] });
     expect((await list(tx, session, { pageSize: 200 })).rows.map((m) => m.name).sort()).toEqual([...names].sort());
   }));
+
+  it("a tablet list beside the phones: its own item, no doubles, and only new names from Google are added", () => inRollback(async (tx, { session, without }) => {
+    await save(tx, session, { add: [{ category: "tablet", brand: "APPLE", name: "IPAD 2", prices: {} }] });
+    const tablets = await rp.deviceList("tablet", false), withOne = { ...tablets, online: true, brands: rp.withNew(tablets.brands, [{ brand: "samsung", name: "Galaxy Tab S99" }, { brand: "Samsung", name: "galaxy TAB s9" }]) };
+    expect(withOne.brands.find((b) => b.name === "Samsung")!.models.length).toBe(tablets.brands.find((b) => b.name === "Samsung")!.models.length + 1);
+    await expect(rp.addDeviceList(tx, without(rp.RP.readyList), { kind: "tablet", brands: ["Apple"] })).rejects.toThrow(rp.RP.readyList);
+    await rp.addDeviceList(tx, session, { kind: "tablet", brands: ["Apple", "Samsung"] }, withOne);
+    expect((await rp.addDeviceList(tx, session, { kind: "tablet", brands: ["Apple", "Samsung"] }, withOne)).added).toBe(0);
+    await rp.addDeviceList(tx, session, { brands: ["Apple"] });
+    const brands = await rp.repairBrandList(tx, session.business!.id);
+    expect(brands.map((b) => b.name)).toEqual(["APPLE", "Samsung"]); // one Apple, whatever its capitals
+    const apple = brands[0]!.models;
+    expect(apple.filter((m) => m.name.toLowerCase() === "ipad 2")).toEqual([{ name: "IPAD 2", kind: "tablet" }]);
+    expect(apple.some((m) => m.name === "iPhone 13" && m.kind === "phone")).toBe(true);
+    expect(brands[1]!.models.map((m) => m.name)).toContain("Galaxy Tab S99");
+    const left = (await rp.deviceListBrands(tx, session, "tablet", withOne)).brands;
+    expect(left.find((b) => b.name === "Apple")!.left).toBe(0); expect(left.find((b) => b.name === "Lenovo")!.left).toBeGreaterThan(50);
+  }));
+
+  it("a brand and model typed on a job join the list once; not without the permission, not with list only", () => inRollback(async (tx, { session, without, customer }) => {
+    const c = await customer(), names = async () => (await rp.repairBrandList(tx, session.business!.id)).map((b) => [b.name, b.models.map((m) => `${m.kind} ${m.name}`)]);
+    await createJobs(tx, without(rp.RP.add), jobs(c, [{ brand: "Zed", model: "One", deviceType: "phone" }]));
+    expect(await names()).toEqual([]);
+    await createJobs(tx, session, jobs(c, [{ brand: "Zed", model: "One", deviceType: "phone" }, { brand: "ZED ", model: "one", deviceType: "phone" }, { brand: "zed", model: "Slab", deviceType: "tablet" }, { brand: "-", model: "x" }]));
+    await createJobs(tx, session, jobs(c, [{ brand: "zed", model: "ONE", deviceType: "phone" }]));
+    expect(await names()).toEqual([["Zed", ["phone One", "tablet Slab"]]]);
+  }));
+
+  it("\"pick from the list only\" needs a list first", () => inRollback(async (tx, { session }) => {
+    const value = { ...repairSettings(session.business!.settings), brandModel: "list" as const };
+    await expect(saveRepairSettings(tx, session, value)).rejects.toThrow("first");
+    await save(tx, session, { add: [phone("iPhone 13")] });
+    await saveRepairSettings(tx, session, value);
+  }));
+
+  it("reads Google's names: brand once, tablets and watches apart, no model numbers", () => {
+    const csv = ["Retail Branding,Marketing Name,Device,Model", '"Samsung","Galaxy A99 5G","a","b"', '"Samsung","Galaxy A99 5G","a2","b2"', '"Xiaomi","Xiaomi Pad 12","a","b"', '"vivo","iQOO Pad9","a","b"', '"Google","Pixel Watch 9","a","b"', '"Oppo","CPH2209","a","b"', '"Nobody","Phone 1","a","b"', '"Lenovo","Lenovo Tab K99 (8.8"" 2026)","a","b"'].join("\r\n");
+    expect([...readPlayList(csv).values()].map((d) => `${d.kind}: ${d.brand} ${d.name}`)).toEqual(["phone: Samsung Galaxy A99 5G", "tablet: Xiaomi Pad 12", "tablet: iQOO Pad 9", "watch: Google Pixel Watch 9", "tablet: Lenovo Tab K99 (8.8 2026)"]);
+  });
 
   it("the ready-made file has no doubles of its own", async () => {
     const { default: phones } = await import("../src/data/repair-phones.json");
     const keys = phones.brands.flatMap((b) => b.models.map((m) => rp.modelSeedKey(b.name, m)));
     expect(new Set(keys).size).toBe(keys.length);
+    const { default: devices } = await import("../src/data/repair-devices.json");
+    for (const [kind, brands] of Object.entries(devices.kinds)) {
+      const own = brands.flatMap((b) => b.models.map((m) => rp.modelSeedKey(b.name, m, kind as "tablet")));
+      expect(new Set(own).size).toBe(own.length);
+      expect(brands.every((b) => b.models.every((m) => m.trim() === m && m.length <= 120))).toBe(true);
+    }
+    expect(devices.playSeen.length % 8).toBe(0);
     expect(phones.brands.every((b) => b.name.length <= 80 && b.models.every((m) => m.trim() === m && m.length <= 120))).toBe(true);
   });
 

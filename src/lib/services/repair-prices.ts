@@ -6,6 +6,7 @@ import { AppError } from "@/lib/errors";
 import { assertServerSession, can, ForbiddenError, type Session } from "@/lib/auth/session";
 import { logEvent } from "@/lib/db/log";
 import { FILE_HEAD, groupLabel, isDefaultWord, issueColumns, mapFileHeader, mapIssueHeader, NORMAL, priceColumns, priceKey, readPrice, resolvePrice, samePrice, shownPrice, splitKey, tidyName, usedForItem, type PriceKey, type PriceSource } from "@/lib/repair-price-shape";
+import { DEVICE_KINDS, LIVE_KINDS, PLAY_LIST_URL, readPlayList, seedPart, type DeviceKind, type PlayDevice } from "@/lib/repair-device-names";
 import { normaliseSerial } from "@/lib/serials";
 import type { Tx } from "./stock";
 import { priceGroupsOf } from "./price-update";
@@ -354,34 +355,81 @@ export async function removeIssue(tx: Tx, session: Session, input: z.output<type
   return { id: input.id, name: gone.name };
 }
 
-// ---------- the ready-made phone list ----------
+// ---------- the ready-made lists: "Add devices from online" ----------
 
-type PhoneList = { from: string; upTo: string; brands: Array<{ name: string; models: string[] }> };
-const phoneList = async (): Promise<PhoneList> => (await import("@/data/repair-phones.json")).default;
+type ListBrand = { name: string; models: string[] };
+type DeviceList = { upTo: string; /** the newest names were read from Google just now (or earlier today) */ online: boolean; brands: ListBrand[] };
 /** Which line of the list a row came from. The same on every PC and in every later version of the list. */
-const seedPart = (v: string) => v.toLowerCase().replace(/[^a-z0-9+]/g, "");
 export const brandSeedKey = (b: string) => seedPart(b);
-export const modelSeedKey = (b: string, m: string) => `${seedPart(b)}:${seedPart(m)}`;
+/** Phones came first and have no kind in their key. */
+export const modelSeedKey = (b: string, m: string, kind: DeviceKind = "phone") => `${kind === "phone" ? "" : `${kind}:`}${seedPart(b)}:${seedPart(m)}`;
 
-/** The brands to tick. `removed`: the shop took this one out before, so it starts without a tick. */
-export async function phoneListBrands(db: Tx, session: Session) {
-  need(session, RP.readyList);
-  const list = await phoneList();
-  const gone = new Set((await db.execute<{ k: string }>(sql`select seed_key as k from repair_brands b where business_id = ${session.business!.id} and deleted_at is not null and seed_key is not null
-    and not exists (select 1 from repair_brands o where o.business_id = b.business_id and o.deleted_at is null and lower(o.name) = lower(b.name))`)).map((r) => r.k));
-  return { upTo: list.upTo, brands: list.brands.map((b) => ({ name: b.name, models: b.models.length, removed: gone.has(brandSeedKey(b.name)) })) };
+/** The names in this version of the app. */
+async function savedList(kind: DeviceKind): Promise<{ upTo: string; brands: ListBrand[] }> {
+  if (kind === "phone") { const l = (await import("@/data/repair-phones.json")).default; return { upTo: l.upTo, brands: l.brands }; }
+  const l = (await import("@/data/repair-devices.json")).default; return { upTo: l.upTo, brands: l.kinds[kind] };
 }
 
-export const addPhoneListSchema = z.object({ brands: z.array(z.string().max(80)).min(1, "Tick at least one brand").max(100) });
+/** Names Google lists now that it did not when our lists were made. Plain data, so it is kept for a while. */
+let fresh: { at: number; names: PlayDevice[] } | null = null;
+const FRESH_MS = 12 * 3600_000, WAIT_MS = 20_000, MAX_BYTES = 40_000_000;
+async function newOnline(): Promise<PlayDevice[] | null> {
+  if (fresh && Date.now() - fresh.at < FRESH_MS) return fresh.names;
+  try {
+    const res = await fetch(PLAY_LIST_URL, { signal: AbortSignal.timeout(WAIT_MS), cache: "no-store" });
+    if (!res.ok || Number(res.headers.get("content-length") ?? 0) > MAX_BYTES) return null;
+    const now = readPlayList(new TextDecoder("utf-16le").decode(await res.arrayBuffer()));
+    if (now.size < 1000) return null; // not the file we know
+    const marks = (await import("@/data/repair-devices.json")).default.playSeen, seen = new Set<string>();
+    for (let i = 0; i < marks.length; i += 8) seen.add(marks.slice(i, i + 8));
+    fresh = { at: Date.now(), names: [...now].filter(([mark]) => !seen.has(mark)).map(([, d]) => d) };
+    return fresh.names;
+  } catch { return null; } // no internet (a shop PC): the names in the app are used
+}
+/** The app's own names and, for phones, tablets and watches, the newest ones from Google. Call it outside a transaction. */
+export async function deviceList(kind: DeviceKind, live = true): Promise<DeviceList> {
+  const own = await savedList(kind), news = live && LIVE_KINDS.includes(kind) ? await newOnline() : null;
+  return { upTo: own.upTo, online: !!news, brands: withNew(own.brands, (news ?? []).filter((d) => d.kind === kind)) };
+}
+/** Adds names to the brands they belong to; one that is there in another spelling of capitals or spaces is not added. */
+export function withNew(brands: ListBrand[], news: Array<{ brand: string; name: string }>): ListBrand[] {
+  const out = brands.map((b) => ({ name: b.name, models: [...b.models] }));
+  for (const d of news) {
+    let b = out.find((x) => seedPart(x.name) === seedPart(d.brand));
+    if (!b) out.push(b = { name: d.brand, models: [] });
+    if (!b.models.some((m) => seedPart(m) === seedPart(d.name))) b.models.push(d.name);
+  }
+  return out;
+}
+
+export const deviceKindSchema = z.object({ kind: z.enum(DEVICE_KINDS) });
+/** The brands to tick. `removed`: the shop took this one out before, so it starts without a tick. `have`: models of this kind it has already. */
+export async function deviceListBrands(db: Tx, session: Session, kind: DeviceKind, list?: DeviceList) {
+  need(session, RP.readyList);
+  const l = list ?? await deviceList(kind, false), bid = session.business!.id;
+  const [gone, have] = await Promise.all([
+    db.execute<{ k: string }>(sql`select seed_key as k from repair_brands b where business_id = ${bid} and deleted_at is not null and seed_key is not null
+      and not exists (select 1 from repair_brands o where o.business_id = b.business_id and o.deleted_at is null and lower(o.name) = lower(b.name))`),
+    db.execute<{ k: string }>(sql`select seed_key as k from repair_models where business_id = ${bid} and category = ${kind} and seed_key is not null`),
+  ]);
+  const off = new Set(gone.map((r) => r.k)), known = new Set(have.map((r) => r.k));
+  return { kind, upTo: l.upTo, online: l.online, brands: l.brands.map((b) => {
+    const removed = off.has(brandSeedKey(b.name));
+    return { name: b.name, models: b.models.length, /** models not added yet */ left: removed ? b.models.length : b.models.filter((m) => !known.has(modelSeedKey(b.name, m, kind))).length, removed };
+  }) };
+}
+
+export const addDeviceListSchema = z.object({ kind: z.enum(DEVICE_KINDS).default("phone"), brands: z.array(z.string().max(80)).min(1, "Tick at least one brand").max(100) });
 /**
  * Adds the ticked brands' models: names only, no prices. Pressing it again adds only what is new in the list: a line that
  * was added before is known by its seed_key, also after it was renamed or removed, and a name the shop typed itself is
  * taken as that line. Rows get a uid worked out from the business and the key, so the website and a shop PC that both
  * add the list make the same rows.
  */
-export async function addPhoneList(tx: Tx, session: Session, input: z.output<typeof addPhoneListSchema>) {
+export async function addDeviceList(tx: Tx, session: Session, input: z.input<typeof addDeviceListSchema>, from?: DeviceList) {
   need(session, RP.readyList);
-  const bid = session.business!.id, list = await phoneList();
+  const kind = input.kind ?? "phone", bid = session.business!.id, list = from ?? await deviceList(kind, false);
+  if (!knownCategory(session, kind)) throw new AppError("This item is not in Settings › Repair › Items any more");
   const picked = list.brands.filter((b) => input.brands.includes(b.name));
   if (!picked.length) throw new AppError("Tick at least one brand", "brands");
   await oneAtATime(tx, bid);
@@ -406,19 +454,19 @@ export async function addPhoneList(tx: Tx, session: Session, input: z.output<typ
         select md5(uid::text || ':repair_seed:' || ${key}::text)::uuid, id, ${b.name}, ${key} from businesses where id = ${bid} returning id`);
       brandId = Number(n!.id);
     }
-    const lines = JSON.stringify(b.models.map((m) => ({ name: m, key: modelSeedKey(b.name, m) })));
+    const lines = JSON.stringify(b.models.map((m) => ({ name: m, key: modelSeedKey(b.name, m, kind) })));
     // a name typed by the shop itself (or copied from Products › Brands) becomes the list's line
     await tx.execute(sql`update repair_models m set seed_key = l.key, updated_at = now() from jsonb_to_recordset(${lines}::text::jsonb) as l(name text, key text)
-      where m.brand_id = ${brandId} and m.category = 'phone' and m.deleted_at is null and m.seed_key is null and lower(m.name) = lower(l.name)
+      where m.brand_id = ${brandId} and m.category = ${kind} and m.deleted_at is null and m.seed_key is null and lower(m.name) = lower(l.name)
         and not exists (select 1 from repair_models o where o.business_id = ${bid} and o.seed_key = l.key)`);
     const done = await tx.execute(sql`insert into repair_models (uid, business_id, brand_id, category, name, seed_key)
-      select md5(z.uid::text || ':repair_seed:' || l.key)::uuid, z.id, ${brandId}, 'phone', l.name, l.key
+      select md5(z.uid::text || ':repair_seed:' || l.key)::uuid, z.id, ${brandId}, ${kind}, l.name, l.key
         from businesses z, jsonb_to_recordset(${lines}::text::jsonb) as l(name text, key text)
        where z.id = ${bid} and not exists (select 1 from repair_models o where o.business_id = z.id and o.seed_key = l.key)
-         and not exists (select 1 from repair_models o where o.brand_id = ${brandId} and o.category = 'phone' and o.deleted_at is null and lower(o.name) = lower(l.name)) returning id`);
+         and not exists (select 1 from repair_models o where o.brand_id = ${brandId} and o.category = ${kind} and o.deleted_at is null and lower(o.name) = lower(l.name)) returning id`);
     added += done.length;
   }
-  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "repair_models", entityId: bid, action: "phone_list_added", changes: { brands: picked.map((b) => b.name), added, upTo: list.upTo } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "repair_models", entityId: bid, action: "device_list_added", changes: { kind, brands: picked.map((b) => b.name), added, upTo: list.upTo, online: list.online } });
   return { added, brands: picked.length };
 }
 
@@ -720,8 +768,8 @@ export async function readPricesByName(db: Tx, session: Session, q: { item?: str
 
 /** Every brand with its models, for the job forms. */
 export async function repairBrandList(db: Tx, bid: number) {
-  const rows = await db.execute<{ id: number; name: string; models: Array<{ id: number; name: string; kind: string }> | null }>(sql`
-    select b.id, b.name, (select json_agg(json_build_object('id', m.id, 'name', m.name, 'kind', m.category) order by ${NATURAL}) from repair_models m where m.brand_id = b.id and m.deleted_at is null) as models
+  const rows = await db.execute<{ id: number; name: string; models: Array<{ name: string; kind: string }> | null }>(sql`
+    select b.id, b.name, (select json_agg(json_build_object('name', m.name, 'kind', m.category) order by ${NATURAL}) from repair_models m where m.brand_id = b.id and m.deleted_at is null) as models
       from repair_brands b where b.business_id = ${bid} and b.deleted_at is null order by lower(b.name)`);
   return rows.map((b) => ({ id: Number(b.id), name: b.name, models: b.models ?? [] }));
 }
@@ -802,4 +850,40 @@ export async function jobBrandModel(tx: Tx, session: Session, d: { brand: string
   if (!d.brand) throw new AppError("Pick the brand first, then the model", "brand");
   if (!brand) throw new AppError(`${d.brand} is not in the brand list — pick one, or add it under Repairs › Repair prices`, "brand");
   throw new AppError(`${d.model} is not in ${brand.name}'s models — pick one, or add it under Repairs › Repair prices`, "model");
+}
+
+/**
+ * "Type freely" (Settings › Repair): a brand or model typed on a job joins the list, so it is there to pick next time.
+ * Only for those who may add to the list; for the others earlier jobs keep suggesting it. Called after the jobs are
+ * written (and numbered), so two people saving at once take the same locks in the same order.
+ */
+export async function learnModels(tx: Tx, session: Session, items: Array<{ brand: string | null; model: string | null; deviceType?: string | null }>) {
+  if (!can(session, RP.add) || repairSettings(session.business!.settings).brandModel === "list") return 0;
+  const bid = session.business!.id, isName = (v: string) => /[\p{L}\p{N}]/u.test(v), seen = new Set<string>();
+  const typed = items.map((i) => ({ brand: tidyName(i.brand ?? "").slice(0, 80), model: tidyName(i.model ?? "").slice(0, 120), kind: i.deviceType ?? "phone" }))
+    .filter((i) => { const k = JSON.stringify([i.brand.toLowerCase(), i.model.toLowerCase(), i.kind]); return isName(i.brand) && !seen.has(k) && !!seen.add(k); });
+  /** what is missing; a model under another kind of item counts as there */
+  const missing = async () => {
+    const out: typeof typed = [];
+    for (const i of typed) {
+      const b = await findBrand(tx, bid, i.brand);
+      if (!b || (isName(i.model) && knownCategory(session, i.kind) && !(await findRepairModel(tx, b.id, i.model, i.kind)))) out.push(i);
+    }
+    return out;
+  };
+  if (!typed.length || !(await missing()).length) return 0;
+  await oneAtATime(tx, bid);
+  const left = await missing();
+  for (const i of left) {
+    const b = await brandFor(tx, session, i.brand);
+    if (!isName(i.model) || !knownCategory(session, i.kind)) continue;
+    const [m] = await tx.insert(s.repairModels).values({ businessId: bid, brandId: b.id, category: i.kind, name: i.model }).returning({ id: s.repairModels.id });
+    await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "repair_model", entityId: m!.id, action: "created", changes: { source: "job", brand: b.name, name: i.model } });
+  }
+  return left.length;
+}
+/** Has the shop any model to pick? "Pick from the list only" needs one. */
+export async function hasRepairModels(db: Tx, bid: number) {
+  const [r] = await db.execute<{ yes: boolean }>(sql`select exists (select 1 from repair_models m join repair_brands b on b.id = m.brand_id and b.deleted_at is null where m.business_id = ${bid} and m.deleted_at is null) as yes`);
+  return !!r?.yes;
 }

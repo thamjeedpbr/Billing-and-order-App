@@ -12,7 +12,7 @@ import { ItemTypesEditor } from "./ItemTypesEditor";
 /** One chip / question per line — simple to edit, reorder and paste. */
 const lines = (v: string) => v.split("\n").map((x) => x.trim()).filter(Boolean);
 
-export function RepairSettingsForm({ initial, sym }: { initial: RepairSettings; sym: string }) {
+export function RepairSettingsForm({ initial, sym, hasModels }: { /** the shop has models to pick from */ hasModels: boolean; initial: RepairSettings; sym: string }) {
   const router = useRouter(); const [pending, start] = useTransition();
   const [v, setV] = useState({ ...initial, problems: initial.problems.join("\n"), accessories: initial.accessories.join("\n"), risks: initial.risks.join("\n"), conditions: initial.conditions.join("\n"), warrantyTerms: initial.warrantyTerms.join("\n"), missingItems: initial.missingItems.join("\n"), qcItems: initial.qc.items.join("\n") });
   const [ref, setRef] = useState({ on: !!initial.refLabel, name: initial.refLabel || REPAIR_DEFAULTS.refLabel }); // the name stays while the box is switched off
@@ -85,9 +85,10 @@ export function RepairSettingsForm({ initial, sym }: { initial: RepairSettings; 
         <section className="gbox mb-3 flex flex-col gap-2">
           <h2 className="text-[15px] font-semibold">Brand and model on a job</h2>
           <div className="grid gap-2 sm:grid-cols-2">
-            <Choice tall on={v.brandModel === "free"} onClick={() => setV({ ...v, brandModel: "free" })}>Type freely<span className="text-[12px] font-normal text-ink-soft">The list and earlier jobs show as suggestions</span></Choice>
-            <Choice tall on={v.brandModel === "list"} onClick={() => setV({ ...v, brandModel: "list" })}>Pick from the list only<span className="text-[12px] font-normal text-ink-soft">No spelling differences between jobs</span></Choice>
+            <Choice tall on={v.brandModel === "free"} onClick={() => setV({ ...v, brandModel: "free" })}>Type freely<span className="text-[12px] font-normal text-ink-soft">A new name joins the list for next time</span></Choice>
+            <Choice tall on={v.brandModel === "list"} disabled={!hasModels && v.brandModel !== "list"} onClick={() => setV({ ...v, brandModel: "list" })}>Pick from the list only<span className="text-[12px] font-normal text-ink-soft">{hasModels ? "No spelling differences between jobs" : "Add brands and models first"}</span></Choice>
           </div>
+          <div><LinkButton href="/repairs/prices" variant="secondary">{hasModels ? "Open brands and models" : "Add brands and models"}</LinkButton></div>
           <p className="text-[12.5px] text-ink-soft">The list is under <Link href="/repairs/prices" className="text-accent hover:underline">Repairs › Repair prices</Link>, one for all branches. Who may add to it: the permission “Add brands and models”.</p>
         </section>
         <section className="gbox mb-3 flex flex-col gap-2">
