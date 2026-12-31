@@ -125,7 +125,8 @@ export async function orderPoll(session: Session): Promise<OrderPoll> {
   const cfg = orderAlertsOf(b.settings as Record<string, unknown>);
   const store = !!b.enabledModules?.ecommerce;
   const open = !cfg.shopHours || !store || shopOpen(storeSettings(b.settings as Record<string, unknown>).hours, new Date(), b.timeZone ?? "Asia/Kolkata");
-  const online = sql`(d.type = 'sales_order' and d.source = 'web' and (d.status = 'draft' and d.created_at > now() - interval '24 hours'
+  // a table's order to be paid online rings when the money is in (docs/41 §5)
+  const online = sql`(d.type = 'sales_order' and d.source = 'web' and not (coalesce(d.meta->'online'->>'channel', '') = 'qr' and coalesce(d.meta->'online'->>'payment', '') = 'online' and coalesce(d.meta->'online'->>'paymentStatus', '') <> 'paid') and (d.status = 'draft' and d.created_at > now() - interval '24 hours'
     or d.status in ('confirmed', 'ready') and d.meta->>'autoAccepted' = 'true' and d.created_at > now() - interval '30 minutes'))`;
   const staff = sql`(d.source is distinct from 'web' and d.created_by is distinct from ${session.user.id} and d.created_at > now() - interval '30 minutes'
     and (d.type = 'sales_order' and (d.status = 'draft' or d.status = 'confirmed' and coalesce(d.kitchen_status, 'sent') = 'sent' and d.meta->'preparingAt' is null)
@@ -136,7 +137,7 @@ export async function orderPoll(session: Session): Promise<OrderPoll> {
     db.execute<{ n: number }>(sql`select count(*)::int as n from documents d where d.business_id = ${bid} and d.type = 'sales_order' and d.status = 'draft' ${inLocations(session)}`),
     cfg.enabled && which.length ? db.execute<{
       id: number; doc_no: string | null; type: string; status: string; source: string | null; order_type: string | null; customer: string | null; total: string; notes: string | null;
-      address: Record<string, string> | null; online: { channel?: string; guest?: boolean; name?: string; payment?: string; paymentStatus?: string } | null; auto: boolean; created_at: string; items: string[] | null; table_name: string | null;
+      address: Record<string, string> | null; online: { channel?: string; guest?: boolean; name?: string; payment?: string; paymentStatus?: string; test?: boolean } | null; auto: boolean; created_at: string; items: string[] | null; table_name: string | null;
     }>(sql`
       select d.id, d.doc_no, d.type, d.status, d.source, d.order_type, c.display_name as customer, d.grand_total::text as total, d.notes, d.delivery_address as address, d.meta->'online' as online,
         coalesce(d.meta->>'autoAccepted' = 'true', false) as auto, d.created_at, (select t.name from tables_ t where t.id = d.table_id) as table_name,
@@ -150,7 +151,7 @@ export async function orderPoll(session: Session): Promise<OrderPoll> {
   ]);
   const orders: AlertOrder[] = [...rows].map((r) => ({
     id: Number(r.id), docNo: r.doc_no, sale: r.type === "sale", online: r.source === "web", toAccept: r.status === "draft", auto: r.auto, orderType: r.order_type,
-    customer: r.online?.guest && r.online.name ? r.online.name : r.customer, guest: !!r.online?.guest && r.online.channel !== "qr", table: r.table_name, total: String(r.total), payment: r.online?.payment ?? null, paidOnline: r.online?.paymentStatus === "paid",
+    customer: r.online?.guest && r.online.name ? r.online.name : r.customer, guest: !!r.online?.guest && r.online.channel !== "qr", table: r.table_name, total: String(r.total), payment: r.online?.payment ?? null, paidOnline: r.online?.paymentStatus === "paid", test: r.online?.payment === "online" && r.online.test === true,
     place: r.address ? [r.address.line1, r.address.landmark, r.address.city].filter(Boolean).join(", ") || null : null, notes: r.notes, items: r.items ?? [], createdAt: new Date(r.created_at).toISOString(),
   }));
   return { now: Date.now(), waiting: Number(counts[0]?.n ?? 0), orders, ready: ready.map((r) => ({ id: Number(r.id), token: String(r.token) })) };

@@ -16,6 +16,7 @@ import {
 } from "@/lib/qr-menu/rules";
 import type { QrOrderSettings } from "@/lib/qr-menu/order";
 import type { Tx } from "./stock";
+import { paymentAccountOf } from "./online-pay";
 
 /**
  * docs/41 — QR menu (module `qr_menu`): which products guests see and how the public page is arranged, its colours and
@@ -114,6 +115,8 @@ async function liveBlocks(tx: Tx, bid: number) {
 const newId = () => ulid().toLowerCase();
 
 export async function saveMenuSettingsTx(tx: Tx, session: Session, input: { shopName: string; tagline: string; install: boolean; order: QrOrderSettings }) {
+  const { on, online } = input.order;
+  if (on && online !== "off" && !(await paymentAccountOf(tx, bidOf(session), online === "test" ? "test" : "live"))) throw new AppError(`Connect Razorpay's ${online === "test" ? "test" : "live"} keys first, in Online payments`, "order.online");
   const next = await patchSettings(tx, bidOf(session), () => input);
   await audit(tx, session, "business", bidOf(session), "qr_menu_settings", input);
   return next;

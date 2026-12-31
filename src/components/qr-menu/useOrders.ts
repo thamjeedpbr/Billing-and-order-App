@@ -57,7 +57,7 @@ export function useOrders(store: string, token: string) {
     if (mine.length) void load(mine.map((x) => x.id));
   }, [store, load]);
 
-  const live = orders.filter((o) => !over(o.stage)), ids = live.map((o) => o.id).join(), waiting = live.some((o) => o.stage === "waiting");
+  const live = orders.filter((o) => !over(o.stage)), ids = live.map((o) => o.id).join(), waiting = live.some((o) => o.stage === "waiting" || o.stage === "paying");
   useEffect(() => {
     if (!ids) return;
     const go = () => { if (document.visibilityState === "visible") void load(ids.split(",")); setNow(Date.now()); };

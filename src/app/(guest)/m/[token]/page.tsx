@@ -17,7 +17,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const shop = await guestShop(token);
   if (!shop) return { title: "Menu", description: null, robots: { index: false, follow: false } };
   return {
-    title: `${shop.name} menu`, description: shop.settings.tagline || `The menu of ${shop.name}`, robots: { index: false, follow: false }, referrer: "no-referrer",
+    title: `${shop.name} menu`, description: shop.settings.tagline || `The menu of ${shop.name}`, robots: { index: false, follow: false }, referrer: "strict-origin",
     manifest: `/m/${token}/manifest.webmanifest`, icons: { icon: `/m/${token}/icon/192`, apple: `/m/${token}/icon/180` },
     appleWebApp: { capable: true, title: shop.name, statusBarStyle: "default" }, formatDetection: { telephone: false },
   };

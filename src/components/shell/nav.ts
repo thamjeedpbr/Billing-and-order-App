@@ -86,7 +86,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/store/categories", label: "Online categories", perm: "ecommerce.view", icon: "tag" },
     { href: "/store/banners", label: "Banners", perm: "ecommerce.view", icon: "layers" },
     { href: "/store/settings", label: "Store settings", perm: "ecommerce.view", icon: "cog" },
-    { href: "/store/payments", label: "Online payments", perm: "ecommerce.payments", icon: "card" },
+    { href: "/store/payments", label: "Online payments", perm: "ecommerce.payments", also: "ecommerce.view", icon: "card" },
     { href: "/store/keys", label: "Store API keys", perm: "ecommerce.keys", icon: "shield" },
   ]},
   // docs/41 — QR menu (module qr_menu): the public menu guests open from a table's code

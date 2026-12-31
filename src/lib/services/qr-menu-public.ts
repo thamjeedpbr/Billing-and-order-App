@@ -13,6 +13,7 @@ import { guestMenu, qrMenuSettings, type GuestMenuData, type QrMenuSettings } fr
 import { payments, type QrOrderSettings, type QrPayment } from "@/lib/qr-menu/order";
 import { shopOpen } from "@/lib/order-alerts";
 import { arrangedMenu } from "./qr-menu";
+import { paymentAccountOf } from "./online-pay";
 
 /**
  * docs/41 — what a guest gets for `/m/<token>`. The token names the business and is a table's code, or the menu's own
@@ -24,7 +25,7 @@ export type GuestPage =
   | { kind: "closed"; shop: string | null; why: "table" | "shop" };
 
 /** What the cart asks for; null = the shop takes no orders from its menu. */
-export type OrderAsk = Pick<QrOrderSettings, "name" | "phone" | "cancel"> & { payments: QrPayment[]; /** outside the shop's hours */ closed: boolean; /** totals to whole units, as the bill will be */ round: boolean };
+export type OrderAsk = Pick<QrOrderSettings, "name" | "phone" | "cancel"> & { payments: QrPayment[]; /** outside the shop's hours */ closed: boolean; /** totals to whole units, as the bill will be */ round: boolean; /** paying online charges nobody (test keys) */ test: boolean };
 
 export type Place = { businessId: number; shop: string; settings: QrMenuSettings; all: Record<string, unknown>; tz: string; table: { id: number; name: string; enabled: boolean; locationId: number } | null };
 
@@ -54,9 +55,16 @@ export async function open<T>(token: string, fn: (bid: number) => Promise<T>): P
 
 /** Outside the opening hours, when the shop only takes orders inside them. */
 export const closedNow = (p: Place, at = new Date()) => p.settings.order.shopHours && !shopOpen(storeSettings(p.all).hours, at, p.tz);
-const askOf = (p: Place): OrderAsk | null => {
-  const o = p.settings.order;
-  return o.on ? { name: o.name, phone: o.phone, cancel: o.cancel, payments: payments(o), closed: closedNow(p), round: (p.all.pos as { round_to_whole?: unknown } | undefined)?.round_to_whole === true } : null;
+/** The ways to pay now: online only while the shop's Razorpay keys are there. */
+export async function waysToPay(p: Place): Promise<QrPayment[]> {
+  const o = p.settings.order, ways = payments(o);
+  if (o.online === "off" || (await paymentAccountOf(await getDb(), p.businessId, modeOf(o)))) return ways;
+  return ways.filter((w) => w !== "online");
+}
+export const modeOf = (o: Pick<QrOrderSettings, "online">) => (o.online === "test" ? "test" as const : "live" as const);
+const askOf = async (p: Place): Promise<OrderAsk | null> => {
+  const o = p.settings.order, ways = o.on ? await waysToPay(p) : [];
+  return ways.length ? { name: o.name, phone: o.phone, cancel: o.cancel, payments: ways, closed: closedNow(p), round: (p.all.pos as { round_to_whole?: unknown } | undefined)?.round_to_whole === true, test: o.online === "test" } : null;
 };
 
 export const guestPage = requestCache(async (token: string): Promise<GuestPage | null> => {
@@ -65,7 +73,7 @@ export const guestPage = requestCache(async (token: string): Promise<GuestPage |
     if (!p || p === "off") return p;
     if (p.table && !p.table.enabled) return { kind: "closed", shop: p.settings.shopName || p.shop, why: "table" };
     const a = await arrangedMenu(bid);
-    return { kind: "menu", businessId: bid, token, table: p.table?.name ?? null, install: a.settings.install, menu: guestMenu({ ...a, design: a.design?.clean ?? null }), order: askOf(p) };
+    return { kind: "menu", businessId: bid, token, table: p.table?.name ?? null, install: a.settings.install, menu: guestMenu({ ...a, design: a.design?.clean ?? null }), order: await askOf(p) };
   });
   return r === "off" ? { kind: "closed", shop: null, why: "shop" } : r;
 });

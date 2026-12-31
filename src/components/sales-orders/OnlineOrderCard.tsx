@@ -23,7 +23,7 @@ export type OnlinePaymentRow = {
   refundable: string;
 };
 
-type Online = { guest?: boolean; phone?: string; name?: string; email?: string | null; channel?: string; payment?: string; test?: boolean };
+type Online = { guest?: boolean; phone?: string; name?: string; email?: string | null; channel?: string; payment?: string; paymentStatus?: string; test?: boolean };
 type Addr = { line1?: string; line2?: string; landmark?: string; city?: string; pincode?: string; lat?: number; lng?: number; phone?: string; contactName?: string } | null;
 
 const PAYMENT: Record<string, string> = { cod: "Cash on delivery", pay_at_pickup: "Pay at pickup", online: "Pay online", later: "Pays later", cash: "Cash at the table" };
@@ -41,6 +41,7 @@ export function OnlineOrderCard({ orderId, meta, address, customerName, canBlock
   const [busy, setBusy] = useState(false);
   const o = (meta.online ?? {}) as Online;
   const qr = o.channel === "qr";
+  const paidElsewhere = !payments.length && o.paymentStatus === "paid"; // a shop PC: the payment itself is on the website
   const saved = typeof meta.addressSaved === "number";
   const line = address ? [address.line1, address.line2, address.landmark, [address.city, address.pincode].filter(Boolean).join(" ")].filter(Boolean).join(", ") : "";
   const pin = address?.lat != null && address?.lng != null ? `https://www.google.com/maps?q=${address.lat},${address.lng}` : null;
@@ -63,7 +64,7 @@ export function OnlineOrderCard({ orderId, meta, address, customerName, canBlock
         <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">{qr ? "Ordered from the table" : "Online order"}</span>
         {qr ? null : o.guest ? <Badge tone="amber">Guest · not verified by a code</Badge> : <Badge tone="blue">Signed in with a code</Badge>}
         {o.test && <Badge tone="neutral">Test</Badge>}
-        {o.payment === "online" ? (paid.length ? <Badge tone="blue">Paid online</Badge> : payments.some((p) => p.status === "failed") ? <Badge tone="red">Payment not done</Badge> : <Badge tone="amber">Payment pending</Badge>)
+        {o.payment === "online" ? (paid.length || paidElsewhere ? <Badge tone="blue">Paid online</Badge> : payments.some((p) => p.status === "failed") ? <Badge tone="red">Payment not done</Badge> : <Badge tone="amber">Payment pending</Badge>)
           : o.payment && <span className="text-[12.5px] text-ink-soft">{PAYMENT[o.payment] ?? o.payment}</span>}
       </div>
       <div className="mt-2 grid gap-x-4 gap-y-1.5 text-[13.5px] sm:grid-cols-[130px_1fr]">
@@ -87,8 +88,8 @@ export function OnlineOrderCard({ orderId, meta, address, customerName, canBlock
           {paid.map((p) => (
             <PaidRow key={p.id} p={p} sym={sym} tz={tz} />
           ))}
-          {!paid.length && <><span className="text-ink-soft">To pay online</span><span>{payments.length ? (payments.some((p) => p.status === "failed") ? `Not paid · ${payments.find((p) => p.status === "failed")?.error ?? "the bank declined it"}` : "Not paid yet") : "Not started"}
-            <span className="block text-[12px] text-ink-soft">The customer can try again from the order link. Confirming it now and collecting on delivery is fine too.</span></span></>}
+          {!paid.length && !paidElsewhere && <><span className="text-ink-soft">To pay online</span><span>{payments.length ? (payments.some((p) => p.status === "failed") ? `Not paid · ${payments.find((p) => p.status === "failed")?.error ?? "the bank declined it"}` : "Not paid yet") : "Not started"}
+            <span className="block text-[12px] text-ink-soft">{qr ? "It rings when the money is in, and is dropped if that takes over 30 minutes. You can also accept it now and take the money at the table." : "The customer can try again from the order link. Confirming it now and collecting on delivery is fine too."}</span></span></>}
         </div>
       )}
       {(canRefund && refundable > 0.004) && (

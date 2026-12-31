@@ -9,6 +9,7 @@ import Decimal from "decimal.js";
 import { actorName, can, requirePermission, type Session, assertServerSession } from "@/lib/auth/session";
 import { sign, verify } from "@/lib/auth/signing";
 import { isBilled } from "@/lib/orders";
+import { isDesktop } from "@/lib/runtime";
 import { liveTopic, notifyLocation } from "@/lib/live";
 import { chargesTaxedFor, computeLine, computeTotals, findByClientKey, insertDocument, storedPriceMode, taxContextFor, type LineInput, refreshPaid } from "./documents";
 import { nextToken, sendToKitchen, voidOrderTickets, forceCompleteKitchen, rollUpKitchenStatus } from "./kitchen";
@@ -195,6 +196,9 @@ export const cancelOrder = action({
       if (!can(session, 'sales_order.cancel') && !can(session, 'kitchen.cancel_sent')) throw new AppError("You need permission: sales_order.cancel");
       if (d.status === 'invoiced' || d.status === 'partially_invoiced') throw new AppError("This order is already billed — cancel the bill instead");
 
+      // a shop PC has no record of what Razorpay took, so it can't send it back: never cancel a paid order there
+      const web = (d.meta as { online?: { payment?: string; paymentStatus?: string } } | null)?.online;
+      if (isDesktop() && web?.payment === "online" && web.paymentStatus === "paid") throw new AppError("This order was paid online. Reject it on the website, so the customer gets the money back.");
       // paid online (docs/27 §7d): cancelling gives the money back through Razorpay — that needs ecommerce.refund
       if ((await onlinePaidOnOrder(tx, bid, id)).gt(0.004)) {
         if (!can(session, "ecommerce.refund")) throw new AppError("This order was paid online: cancelling it refunds the customer, which needs the permission \"Refund online payments\" (Settings › Roles › Online store).");
@@ -633,7 +637,7 @@ const KITCHEN_OR_ORDER = sql`(${s.documents.type} = 'sales_order' or (${s.docume
 const TABLE_NAME = sql<string | null>`(select t.name from tables_ t where t.id = ${s.documents.tableId})`;
 const ONLINE = sql`(${s.documents.type} = 'sales_order' and ${s.documents.source} = 'web')`;
 /** What the orders list shows of an online order: guest or signed in, how it is paid, what came in online. */
-export type OnlineListInfo = { /** from a table's code (docs/41) */ qr: boolean; guest: boolean; payment: "cod" | "pay_at_pickup" | "online" | "later" | "cash" | null; paid: string | null; method: string | null; failed: boolean };
+export type OnlineListInfo = { /** from a table's code (docs/41) */ qr: boolean; guest: boolean; payment: "cod" | "pay_at_pickup" | "online" | "later" | "cash" | null; paid: string | null; method: string | null; failed: boolean; /** paid with test keys: no real money */ test: boolean };
 
 export async function salesOrdersKpis(session: Session) {
   assertServerSession(session);
@@ -783,7 +787,9 @@ export async function listSalesOrders(session: Session, q: { search?: string; st
       'qr', coalesce(${s.documents.meta}->'online'->>'channel' = 'qr', false),
       'guest', coalesce((${s.documents.meta}->'online'->>'guest')::boolean, false) and coalesce(${s.documents.meta}->'online'->>'channel', '') <> 'qr',
       'payment', ${s.documents.meta}->'online'->>'payment',
-      'paid', (select sum(op.amount)::text from ecom_online_payments op where op.business_id = ${s.documents.businessId} and op.document_id = ${s.documents.id} and op.status = 'paid'),
+      'test', coalesce(${s.documents.meta}->'online'->>'payment' = 'online' and (${s.documents.meta}->'online'->>'test')::boolean, false),
+      'paid', coalesce((select sum(op.amount)::text from ecom_online_payments op where op.business_id = ${s.documents.businessId} and op.document_id = ${s.documents.id} and op.status = 'paid'),
+        case when ${s.documents.meta}->'online'->>'paymentStatus' = 'paid' then ${s.documents.paidTotal}::text end),
       'method', (select op.method from ecom_online_payments op where op.business_id = ${s.documents.businessId} and op.document_id = ${s.documents.id} and op.status = 'paid' order by op.paid_at desc nulls last limit 1),
       'failed', exists (select 1 from ecom_online_payments op where op.business_id = ${s.documents.businessId} and op.document_id = ${s.documents.id} and op.status = 'failed')
     ) end`,

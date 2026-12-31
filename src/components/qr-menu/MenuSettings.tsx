@@ -23,11 +23,11 @@ async function squareIcon(file: File, bg: string): Promise<File> {
   return new File([blob], "icon.png", { type: "image/png" });
 }
 
-export function MenuSettings({ initial, business, icon, color, link, hours, canEdit }: { initial: { shopName: string; tagline: string; install: boolean; order: QrOrderSettings }; /** opening hours can be set (Online store) */ hours: boolean; business: string; icon: string | null; color: string; link: string | null; canEdit: boolean }) {
+export function MenuSettings({ initial, business, icon, color, link, hours, keys, canPayKeys, canEdit }: { initial: { shopName: string; tagline: string; install: boolean; order: QrOrderSettings }; /** opening hours can be set (Online store) */ hours: boolean; /** Razorpay keys connected */ keys: { live: boolean; test: boolean; webhook: boolean }; canPayKeys: boolean; business: string; icon: string | null; color: string; link: string | null; canEdit: boolean }) {
   const [f, setF] = useState(initial);
   const [res, setRes] = useState<ActionResult<unknown> | null>(null);
   const { run, busy } = useRun();
-  const o = f.order, set = (p: Partial<QrOrderSettings>) => setF({ ...f, order: { ...o, ...p } });
+  const o = f.order, ways = [o.payLater, o.cash, o.online === "on"].filter(Boolean).length, set = (p: Partial<QrOrderSettings>) => setF({ ...f, order: { ...o, ...p } });
   const dirty = JSON.stringify(f) !== JSON.stringify(initial);
   const save = async () => setRes(await run(() => saveMenuSettingsAction(f), "Saved"));
   const setIcon = async (file: File | null) => {
@@ -50,12 +50,16 @@ export function MenuSettings({ initial, business, icon, color, link, hours, canE
           {o.on && <>
             <Line label="Name"><Ask label="Name" value={o.name} onChange={(name) => set({ name })} /></Line>
             <Line label="Phone number" hint="With one, the order goes on that customer. Without, on the walk-in customer"><Ask label="Phone number" value={o.phone} onChange={(phone) => set({ phone })} /></Line>
-            <Line label="Pay later" hint="Guests order without choosing a payment, and pay the staff"><Toggle on={o.payLater} label="Pay later" disabled={!canEdit || !o.cash} onChange={(payLater) => set({ payLater })} /></Line>
-            <Line label="Cash at the table" hint={o.payLater && o.cash ? undefined : "At least one way to pay stays on"}><Toggle on={o.cash} label="Cash at the table" disabled={!canEdit || !o.payLater} onChange={(cash) => set({ cash })} /></Line>
+            <Line label="Pay later" hint="Guests order without choosing a payment, and pay the staff"><Toggle on={o.payLater} label="Pay later" disabled={!canEdit || (o.payLater && ways < 2)} onChange={(payLater) => set({ payLater })} /></Line>
+            <Line label="Cash at the table" hint={ways > 1 ? undefined : "At least one way to pay stays on"}><Toggle on={o.cash} label="Cash at the table" disabled={!canEdit || (o.cash && ways < 2)} onChange={(cash) => set({ cash })} /></Line>
+            <Line label="Pay now with Razorpay" hint={o.online === "test" ? "Only for trying it: guests can order without really paying" : o.online === "on" ? "UPI, cards and net banking. Your screens ring once the money is in" : "UPI, cards and net banking, into your own Razorpay account"}>
+              <Select aria-label="Pay now with Razorpay" className="!w-36 shrink-0" value={o.online} onChange={(e) => set({ online: e.target.value as QrOrderSettings["online"] })}><option value="off" disabled={ways < 2 && o.online === "on"}>Off</option><option value="on" disabled={!keys.live}>On</option><option value="test" disabled={!keys.test || (ways < 2 && o.online === "on")}>Test keys</option></Select>
+            </Line>
+            {(!keys.live || (o.online === "on" && !keys.webhook)) && <p className="border-b border-line-soft py-2 text-[12.5px] text-ink-soft">{!keys.live ? "To switch it on, connect your live Razorpay keys" : "Add the webhook too, so a payment counts even if the guest's phone loses its connection"} {canPayKeys ? <>in <Link href="/store/payments" className="text-accent">Online payments</Link>.</> : "in Online payments. Someone with that permission can do it."}</p>}
             <Line label="Guests can cancel until you accept"><Toggle on={o.cancel} label="Guests can cancel until you accept" disabled={!canEdit} onChange={(cancel) => set({ cancel })} /></Line>
             {(hours || o.shopHours) && <Line label="Only in opening hours" hint="The hours set in Online store settings"><Toggle on={o.shopHours} label="Only in opening hours" disabled={!canEdit} onChange={(shopHours) => set({ shopHours })} /></Line>}
           </>}
-          {fieldError(res, "order.payLater") && <p className="text-stop">{fieldError(res, "order.payLater")}</p>}
+          {["order.payLater", "order.online"].map((k) => fieldError(res, k) && <p key={k} className="text-stop">{fieldError(res, k)}</p>)}
           <p className="mt-2 text-[12.5px] text-ink-soft">New orders ring on your screens. Change the sound and who hears it in <Link href="/settings/order-alerts" className="text-accent">Order alerts</Link>.</p>
         </section>
         <section className="gbox flex flex-col gap-3 p-4">

@@ -80,7 +80,7 @@ export function shopOpen(hours: DayHours[], at: Date, timeZone: string): boolean
 export type AlertOrder = {
   id: number; docNo: string | null; /** a POS sale paid before it is prepared has its own page */ sale: boolean;
   online: boolean; /** still to accept; false = it only tells you (staff orders sent straight to the kitchen, auto-accepted) */ toAccept: boolean;
-  auto: boolean; orderType: string | null; customer: string | null; guest: boolean; total: string; payment: string | null; paidOnline: boolean;
+  auto: boolean; orderType: string | null; customer: string | null; guest: boolean; total: string; payment: string | null; paidOnline: boolean; /** paid with test keys: no real money */ test?: boolean;
   /** the table or area a QR menu order came from */ table: string | null;
   place: string | null; notes: string | null; items: string[]; createdAt: string;
 };

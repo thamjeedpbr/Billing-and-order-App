@@ -122,7 +122,7 @@ function OrderPayment({ r, sym }: { r: Row; sym: string }) {
   const two = (top: React.ReactNode, sub: React.ReactNode) => (
     <div className="text-right text-[12.5px] leading-tight"><div className="whitespace-nowrap font-semibold">{top}</div><div className="whitespace-nowrap text-[11.5px] text-ink-soft">{sub}</div></div>
   );
-  if (o.paid && Number(o.paid) > 0.004) return two(<span className="text-accent">Paid online</span>, `${fmt(o.paid, sym)}${o.method ? ` · ${o.method.toUpperCase()}` : ""}`);
+  if (o.paid && Number(o.paid) > 0.004) return two(<span className={o.test ? "text-stop" : "text-accent"}>{o.test ? "Test payment" : "Paid online"}</span>, o.test ? "no real money" : `${fmt(o.paid, sym)}${o.method ? ` · ${o.method.toUpperCase()}` : ""}`);
   if (o.payment === "online") return two(<span className="text-stop">Online · not paid</span>, o.failed ? "customer can try again" : "waiting for the customer");
   if (r.status === "draft" && o.payment && PAY_IN_PERSON[o.payment]) return two(PAY_IN_PERSON[o.payment], `${fmt(Math.max(Number(r.grandTotal) - Number(r.paidTotal), 0), sym)} due`);
   return cell;

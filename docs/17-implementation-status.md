@@ -753,6 +753,13 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Migration **0116** (`repair_jobs.ref_no`); new permission `repair.transfer`, given to everyone who had `repair.update`. A shop PC downloads the numbers once after its update (`REFRESH` 9). **The website first, then the desktop release.**
 - Tests: `tests/repair-parity.test.ts`, `tests/repair-import.test.ts`, `tests/sync-client.test.ts`. Tried on a local copy, computer and phone size; not yet on live.
 
+## QR menu, paying online — 2026-12-31 — docs/41 §5, §13
+- Guests can pay at the table by UPI, card or net banking, into the shop's own Razorpay account. Off until switched on in QR menu settings; "Test keys" tries it without real money and is marked as a test on every screen.
+- The shop rings when the money is in. Unpaid orders are dropped after 30 minutes (`qr_unpaid`, a light job). Cancelling or rejecting a paid order refunds it, on the website only: a shop PC refuses.
+- A walk-in customer's leftover online money is refunded instead of kept as an advance; this counts for the Online store too.
+- Online payments opens for a shop that has only the QR menu. No migration, no new permission.
+- Tests: `tests/qr-menu-pay.test.ts`. Tried on a local copy with a stand-in for Razorpay, not yet with real test keys.
+
 ## QR menu, ordering — 2026-12-31 — docs/41 §5–§7, §13
 - Guests order from the table's code: Add or Select, a note per item, name and phone (off / optional / must fill), pay later or cash. The order page follows it by itself: waiting, accepted with the time, ready, or not accepted with the reason. Cancel until accepted.
 - It is a draft sales order with `source = 'web'`, `meta.online.channel = 'qr'` and `table_id`. The alarm, orders board, order page, POS orders and kitchen screen show the table. No migration and no new permission.

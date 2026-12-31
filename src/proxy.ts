@@ -34,6 +34,8 @@ export async function proxy(request: NextRequest) {
   await sb.auth.getUser();
   return response;
 }
+/** Paying at the table opens Razorpay's own window, a frame from their site. */
+const RAZORPAY = "https://*.razorpay.com";
 /**
  * docs/41 — the public QR menu shows a design its shop pasted in. The design is cleaned when it is saved; this policy is
  * the second lock: only the page's own scripts run (a fresh nonce each time), whatever ends up in the page. No login
@@ -42,8 +44,8 @@ export async function proxy(request: NextRequest) {
 function guestMenuPolicy(request: NextRequest) {
   const nonce = btoa(crypto.randomUUID()), dev = process.env.NODE_ENV === "development";
   const policy = ["default-src 'self'", `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`, "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob: https:", "font-src 'self' data:",
-    `connect-src 'self'${dev ? " ws:" : ""}`, // 'strict-dynamic' makes a browser skip 'self' in script-src, which workers fall back to
-    "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'self'"].join("; ");
+    `connect-src 'self' ${RAZORPAY}${dev ? " ws:" : ""}`, `frame-src ${RAZORPAY}`, // 'strict-dynamic' makes a browser skip 'self' in script-src, which workers fall back to
+    "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'none'", `form-action 'self' ${RAZORPAY}`, "frame-ancestors 'self'"].join("; ");
   const headers = new Headers(request.headers);
   headers.set("x-nonce", nonce); headers.set("content-security-policy", policy); // Next puts the nonce on its own scripts from this
   const response = NextResponse.next({ request: { headers } });

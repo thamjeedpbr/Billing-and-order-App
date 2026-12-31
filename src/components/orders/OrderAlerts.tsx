@@ -151,7 +151,7 @@ export function OrderAlert({ config }: { config: AlertConfig }) {
   const waiting = oldest < 5_000 ? "a moment" : oldest < 60_000 ? `${Math.round(oldest / 1000)} seconds` : oldest < 3_600_000 ? `${Math.floor(oldest / 60_000)} minute${oldest < 120_000 ? "" : "s"}` : span(oldest);
   const title = one ? (one.auto ? "New order accepted" : "New order") : `${loud.length} new orders`;
   const kind = (o: AlertOrder) => (o.table ? null : o.online && o.orderType === "takeaway" ? "Pickup" : kindLabel(o.orderType));
-  const pay = (o: AlertOrder) => (o.paidOnline ? "Paid online" : o.payment ? PAY_WORDS[o.payment] ?? "Not paid" : null);
+  const pay = (o: AlertOrder) => (o.paidOnline ? (o.test ? "Test payment, no real money" : "Paid online") : o.payment ? PAY_WORDS[o.payment] ?? "Not paid" : null);
   const tested = one?.id === TEST.id;
   return (
     <div role="alertdialog" aria-label={title} className="fixed inset-0 z-[180] flex flex-col bg-brand text-white sm:items-center sm:justify-center sm:bg-title/50 sm:text-ink">
@@ -172,7 +172,7 @@ export function OrderAlert({ config }: { config: AlertConfig }) {
               <ul className="mt-2 max-h-[30dvh] overflow-y-auto text-[15px]">{one.items.map((t, i) => <li key={i} className="py-0.5">{t}</li>)}</ul>
               {one.notes && <p className="mt-2 rounded-lg bg-brand-soft px-2.5 py-2 text-[14px] text-brand"><b>Note:</b> {one.notes}</p>}
             </>) : loud.map((o) => (
-              <div key={o.id} className="flex items-start gap-3 border-b border-line-soft py-2 last:border-0"><div className="min-w-0 flex-1">{o.table && <b className="block text-[22px] font-bold leading-tight text-accent [overflow-wrap:anywhere]">{o.table}</b>}<b className="block truncate text-[16px] font-semibold">{o.customer || "Walk-in"}</b><span className="text-[13.5px] text-ink-soft">{[kind(o), `${o.items.length} item${o.items.length === 1 ? "" : "s"}`, o.paidOnline ? "paid online" : null, o.guest ? "guest" : null].filter(Boolean).join(" · ")}</span></div><b className="tabular-nums">{fmt(o.total, sym)}</b></div>
+              <div key={o.id} className="flex items-start gap-3 border-b border-line-soft py-2 last:border-0"><div className="min-w-0 flex-1">{o.table && <b className="block text-[22px] font-bold leading-tight text-accent [overflow-wrap:anywhere]">{o.table}</b>}<b className="block truncate text-[16px] font-semibold">{o.customer || "Walk-in"}</b><span className="text-[13.5px] text-ink-soft">{[kind(o), `${o.items.length} item${o.items.length === 1 ? "" : "s"}`, o.paidOnline ? (o.test ? "test payment, no real money" : "paid online") : null, o.guest ? "guest" : null].filter(Boolean).join(" · ")}</span></div><b className="tabular-nums">{fmt(o.total, sym)}</b></div>
             ))}
           </div>
           {blocked && <button type="button" onClick={() => void unlockRing().then((ok) => setBlocked(!ok))} className="mt-3 w-full rounded-xl bg-stop px-3 py-2.5 text-[14.5px] font-semibold text-white">The sound is blocked. Tap to turn it on</button>}

@@ -1,7 +1,7 @@
 # 41 — QR menu and table ordering
 
-**Status: Q1, Q1b and Q2 built (2026-12-31), the rest is a plan.** Guests scan a code, order and pay the staff; every screen
-rings until somebody accepts. Paying online, push messages and offers are later steps (§13 says where the code is). Mock-up: `mockups/qr-menu.html` (clickable: place an order on the phone, hear the
+**Status: Q1, Q1b, Q2 and Q3 built (2026-12-31), the rest is a plan.** Guests scan a code, order, and pay the staff or online;
+every screen rings until somebody accepts. Push messages and offers are later steps (§13 says where the code is). Mock-up: `mockups/qr-menu.html` (clickable: place an order on the phone, hear the
 alarm, accept it, see the phone change).
 
 A guest scans the code on a table (or a counter, a room, a parking bay), sees the shop's menu on their own phone, and
@@ -121,7 +121,7 @@ Checked in the code: the product form already has them, in two ways, and both ar
 | Name · Phone number | Off / Optional / Must fill, each | Optional |
 | Order without choosing a payment (pay the staff later) | On / Off | On |
 | Cash | On / Off; reads "Cash at the table" for a table, "Cash on delivery" where the order is delivered | On |
-| Pay now with Razorpay | On / Off; needs the shop's Razorpay keys | Off |
+| Pay now with Razorpay | Off / On / Test keys; needs those Razorpay keys in Online payments | Off |
 | Guest may cancel until accepted | On / Off | On |
 | Ask for notifications after ordering | On / Off | On |
 | Ask to receive offers | On / Off | On |
@@ -129,7 +129,8 @@ Checked in the code: the product form already has them, in two ways, and both ar
 | Opening hours | Always / the shop's hours | Always |
 
 At least one way to order must stay on. With Razorpay the shop rings when the money is in; an unpaid order shows as
-"Paying online" and doesn't ring, and is dropped after 30 minutes. Rejecting a paid order refunds it.
+"Online · not paid" and doesn't ring, and is dropped after 30 minutes. Rejecting a paid order refunds it. **Test keys** are for
+trying it: nobody is charged, so it doesn't count as a way to order, and the guest and the staff both see that it is a test.
 
 ## 6. The guest's steps
 
@@ -213,7 +214,7 @@ Permissions: `qr_menu.view`, `qr_menu.arrange`, `qr_menu.design`, `qr_menu.table
 2. **Delivery** from a QR code (a code on a leaflet, with an address)? "Cash on delivery" was asked for. Proposed: tables
    and areas first, and an area may be switched to "deliver to an address" using the Online store's delivery charge.
 
-## 13. What is built (Q1, Q1b, Q2)
+## 13. What is built (Q1, Q1b, Q2, Q3)
 
 | Part | Where |
 |---|---|
@@ -228,6 +229,8 @@ Permissions: `qr_menu.view`, `qr_menu.arrange`, `qr_menu.design`, `qr_menu.table
 | Table cards, six on an A4 page | `/qr-menu/codes` |
 | Ordering rules: settings, limits, what a phone may send, the order's stages for the guest | `src/lib/qr-menu/order.ts` |
 | Placing, reading and cancelling an order; its routes `/m/<token>/order` and `/order/<id>` | `src/lib/services/qr-order.ts`, `src/app/(guest)/m/[token]/order` |
+| Paying: starting, checking, paying the staff instead, dropping unpaid orders (`qr_unpaid` job) | `services/qr-order.ts`, on the store's `lib/store/pay.ts` and `services/online-pay.ts` |
+| Razorpay's payment window on the guest's phone | `src/components/qr-menu/checkout.ts` |
 | Cart, order page, and following the order (every 4 seconds while it waits, then 15) | `useCart.ts`, `GuestOrder.tsx`, `useOrders.ts` in `src/components/qr-menu` |
 | The table in the alarm, orders board, order page, POS orders and kitchen screen | `OrderAlerts.tsx`, `services/order-flow.ts`, `services/sales-orders.ts`, `services/kitchen.ts` |
 
@@ -248,5 +251,19 @@ Permissions: `qr_menu.view`, `qr_menu.arrange`, `qr_menu.design`, `qr_menu.table
 - QR orders ring outside the Online store's hours too, whatever "Only in shop hours" says. The QR menu's own "Only in opening
   hours" is offered when the Online store module is on, as the hours are set there.
 - Bill it, on computers, asks how a walk-in guest paid, as phones already did.
+- **Paying online.** Uses the business's one Razorpay account (docs/27 §7d); the webhook, refunds and books are the same. The
+  store's own switches (Pay online at checkout, Only online payment) don't touch the QR menu.
+- An unpaid order can be paid again, paid to the staff instead (it rings then), or cancelled. Pay again first asks Razorpay about
+  the last try, so nobody pays twice; if Razorpay can't be reached it refuses for the moment.
+- The 30 minutes are checked by the 5-minute job, which asks Razorpay before dropping and waits while the guest has just opened the
+  payment window. Money that arrives after the order was dropped or billed goes back by itself. Staff may accept an unpaid order.
+  The job ends as soon as the order is paid, cancelled or paid to the staff, so it doesn't hold up other shops' jobs.
+- A walk-in's money is never kept as an advance: it would sit on the shared "Walk-in customer". What no order or bill took goes back,
+  whatever **When the bill is less** says.
+- Razorpay's window needs their site allowed in the page's content policy (`frame-src`, `connect-src`, `form-action`), and the page
+  sends only the website's name as referrer, never the table's address.
+- A shop PC has no Razorpay records, so it refuses to reject a paid online order and says to do it on the website.
+- `ecommerce.payments` and `ecommerce.refund` open with either module; the Online payments screen then leaves out the store's switches.
+- Not checked yet: a payment with a shop's own Razorpay test keys (tried with a stand-in for Razorpay; their real window does load).
 - Not checked yet: a design made by ChatGPT itself, and installing and ordering on a real iPhone and Android phone.
-- Tests: `tests/qr-menu-design.test.ts`, `tests/qr-menu-services.test.ts`, `tests/qr-menu-orders.test.ts`.
+- Tests: `tests/qr-menu-design.test.ts`, `tests/qr-menu-services.test.ts`, `tests/qr-menu-orders.test.ts`, `tests/qr-menu-pay.test.ts`.

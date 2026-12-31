@@ -46,6 +46,8 @@ export const JOB_REGISTRY: Record<string, { class: JobClass; handler: (job: type
   subscription_reminders: { class: "light", handler: async () => ({ done: true, result: await (await import("@/lib/services/mail-notices")).subscriptionReminders() }) },
   // docs/27 §7d: ask Razorpay to refund an online payment (the refund row is already in the books), retried with back-off
   razorpay_refund: { class: "light", handler: async (job) => (await import("@/lib/services/online-pay")).razorpayRefundJob(job) },
+  // docs/41 §5: a table's order that was to be paid online and wasn't is dropped, after asking Razorpay once more
+  qr_unpaid: { class: "light", handler: async (job) => (await import("@/lib/services/qr-order")).dropUnpaidJob(job) },
   // Saudi Arabia, ZATCA Phase 2 (services/zatca.ts): report a signed simplified bill / clear a standard one, retried with back-off
   zatca_submit: { class: "light", handler: async (job) => (await import("@/lib/services/zatca")).zatcaSubmitJob(job) },
   // docs/36 M1 (services/zatca-watch.ts), hourly: email the owner once per ZATCA problem; its tick is also the Monitor's "background run" (M5)

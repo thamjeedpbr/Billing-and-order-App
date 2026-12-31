@@ -48,7 +48,7 @@ export function CartPanel({ vars, table, cart, ask, sym, who, setWho, pay, setPa
   return (
     <Panel vars={vars} title="Your order" table={table} onBack={onBack} foot={cart.lines.length > 0 && <>
       {error && !error.field && <p className="qm-error" role="alert">{error.message}</p>}
-      <button type="button" className="qm-big" disabled={busy || ask.closed || !pay} onClick={onPlace}>{busy ? "Placing your order…" : ask.closed ? "The shop is closed now" : `Place order · ${price(sym, total)}`}</button>
+      <button type="button" className="qm-big" disabled={busy || ask.closed || !pay} onClick={onPlace}>{busy ? "Placing your order…" : ask.closed ? "The shop is closed now" : `${pay === "online" ? "Pay" : "Place order ·"} ${price(sym, total)}`}</button>
     </>}>
       {!cart.lines.length ? <><p className="qm-empty">Your order is empty.</p>{error && <p className="qm-error" role="alert">{error.message}</p>}<button type="button" className="qm-big" onClick={onBack}>Back to the menu</button></> : <>
         <ul className="qm-lines">{cart.lines.map((l) => (
@@ -63,32 +63,37 @@ export function CartPanel({ vars, table, cart, ask, sym, who, setWho, pay, setPa
         {ask.payments.length > 1 ? <fieldset className="qm-pay"><legend>Payment</legend>{ask.payments.map((p) => <label key={p}><input type="radio" name="qm-pay" checked={pay === p} onChange={() => setPay(p)} />{PAY_LABEL[p]}</label>)}</fieldset>
           : <p className="qm-paid">{ask.payments[0] && PAY_WORD[ask.payments[0]]}</p>}
         <p className="qm-total"><span>Total</span><b>{price(sym, total)}</b></p>
+        {pay === "online" && ask.test && <p className="qm-paid">{TEST_PAY}</p>}
       </>}
     </Panel>
   );
 }
-const PAY_WORD: Record<QrPayment, string> = { later: "You pay the staff later.", cash: "You pay cash at the table." };
+const PAY_WORD: Record<QrPayment, string> = { later: "You pay the staff later.", cash: "You pay cash at the table.", online: "You pay now, by UPI, card or net banking." };
+const TEST_PAY = "Test payment: no real money is taken.";
 
 /** The order's state in words a guest understands. `soon` = "in about 12 minutes". */
 export function stateWords(o: GuestOrder, soon: string | null): { title: string; text: string } {
   switch (o.stage) {
+    case "paying": return { title: "Not paid yet", text: "Pay to send your order to the shop. It is dropped if it isn't paid in 30 minutes." };
     case "waiting": return { title: "Waiting for the shop to accept", text: "Keep this page open. It changes by itself." };
     case "accepted": return { title: "Accepted", text: soon ? `Ready ${soon}.` : "The shop is preparing your order." };
     case "ready": return { title: "Ready", text: o.table ? `Your order for ${o.table} is ready.` : "Your order is ready." };
     case "done": return { title: "Completed", text: "Thank you. Enjoy your meal." };
-    case "cancelled": return o.ended?.by === "guest" ? { title: "Cancelled", text: "You cancelled this order." }
+    case "cancelled": return o.ended?.by === "guest" ? { title: "Cancelled", text: "You cancelled this order." } : o.ended?.by === "unpaid" ? { title: "Not ordered", text: "It wasn't paid in time, so the shop didn't get this order." }
       : { title: o.ended?.by === "refused" ? "Not accepted" : "Cancelled by the shop", text: o.ended?.reason ? `Reason: ${o.ended.reason}` : "Please ask the staff." };
   }
 }
 const STEPS = ["waiting", "accepted", "ready"] as const;
 
-export function OrderPanel({ vars, order, others, now, stale, busy, error, onCancel, onOpen, onBack }: {
-  vars: CSSProperties; order: GuestOrder; others: GuestOrder[]; /** the server's time now */ now: number; stale: boolean; busy: boolean; error: string | null; onCancel: () => void; onOpen: (id: string) => void; onBack: () => void;
+export function OrderPanel({ vars, order, others, now, stale, busy, error, onStep, onOpen, onBack }: {
+  vars: CSSProperties; order: GuestOrder; others: GuestOrder[]; /** the server's time now */ now: number; stale: boolean; busy: boolean; error: string | null; onStep: (b: { do: string } & Record<string, unknown>) => void; onOpen: (id: string) => void; onBack: () => void;
 }) {
   const [sure, setSure] = useState(false);
-  const words = stateWords(order, readyIn(order.readyAt, now)), step = order.stage === "done" ? 3 : STEPS.indexOf(order.stage as "waiting");
+  const words = stateWords(order, readyIn(order.readyAt, now)), step = order.stage === "done" ? 3 : STEPS.indexOf(order.stage as "waiting"), due = order.online?.state === "due";
   return (
-    <Panel vars={vars} title={order.number ? `Order ${order.number}` : "Your order"} table={order.table} onBack={onBack} foot={<button type="button" className="qm-big" onClick={onBack}>Order more</button>}>
+    <Panel vars={vars} title={order.number ? `Order ${order.number}` : "Your order"} table={order.table} onBack={onBack} foot={due
+      ? <>{error && <p className="qm-error" role="alert">{error}</p>}<button type="button" className="qm-big" disabled={busy} onClick={() => onStep({ do: "pay" })}>{busy ? "Please wait…" : `Pay ${price(order.sym, order.total)}`}</button></>
+      : <button type="button" className="qm-big" onClick={onBack}>Order more</button>}>
       <div className={`qm-state is-${order.stage}`} role="status"><h3>{words.title}</h3><p>{words.text}</p>
         {order.stage !== "cancelled" && <div className="qm-progress" aria-hidden="true">{STEPS.map((x, i) => <i key={x} className={i <= step ? "is-on" : undefined} />)}</div>}
         {order.token && order.stage !== "cancelled" && <p>Token <b>{order.token}</b></p>}
@@ -96,10 +101,14 @@ export function OrderPanel({ vars, order, others, now, stale, busy, error, onCan
       {stale && <p className="qm-error" role="alert">No internet. This may be out of date.</p>}
       <ul className="qm-lines">{order.items.map((l, i) => <li key={i}><div className="qm-line"><span className="qm-linename"><b>{l.qty} × {l.name}</b>{l.note && <span>{l.note}</span>}</span><span>{price(order.sym, l.total)}</span></div></li>)}</ul>
       <p className="qm-total"><span>Total</span><b>{price(order.sym, order.total)}</b></p>
-      {order.stage !== "cancelled" && <p className="qm-paid">{order.paid ? "Paid." : order.payment ? PAY_WORD[order.payment] : null}</p>}
-      {error && <p className="qm-error" role="alert">{error}</p>}
+      {order.stage !== "cancelled" && <p className="qm-paid">{order.online?.state === "paid" ? "Paid online." : order.paid ? "Paid." : due ? "Not paid yet." : order.payment ? PAY_WORD[order.payment] : null}</p>}
+      {order.online?.state === "returning" && <p className="qm-paid">Your money is on its way back to you. UPI takes minutes, a card 5 to 7 days.</p>}
+      {order.stage === "cancelled" && order.online?.state === "paid" && <p className="qm-paid">You paid for this order. Please ask the staff about your money.</p>}
+      {order.online?.test && <p className="qm-paid">{TEST_PAY}</p>}
+      {due && order.online!.instead.map((p) => <button key={p} type="button" className="qm-big is-plain" disabled={busy} onClick={() => onStep({ do: "switch", payment: p })}>{p === "later" ? "Pay the staff later" : "Pay cash at the table"}</button>)}
+      {error && !due && <p className="qm-error" role="alert">{error}</p>}
       {order.canCancel && (sure
-        ? <div className="qm-sure"><p>Cancel this order?</p><button type="button" className="qm-big is-plain" disabled={busy} onClick={onCancel}>{busy ? "Cancelling…" : "Yes, cancel it"}</button><button type="button" className="qm-link" onClick={() => setSure(false)}>Keep it</button></div>
+        ? <div className="qm-sure"><p>{order.online?.state === "paid" ? "Cancel this order? Your money is sent back." : "Cancel this order?"}</p><button type="button" className="qm-big is-plain" disabled={busy} onClick={() => onStep({ do: "cancel" })}>{busy ? "Cancelling…" : "Yes, cancel it"}</button><button type="button" className="qm-link" onClick={() => setSure(false)}>Keep it</button></div>
         : <button type="button" className="qm-link" onClick={() => setSure(true)}>Cancel this order</button>)}
       {others.length > 0 && <section><h3 className="qm-otherhead">Your other orders</h3>{others.map((o) => <button key={o.id} type="button" className="qm-other" onClick={() => onOpen(o.id)}><span>{o.number ?? "Order"} · {price(o.sym, o.total)}</span><b>{stateWords(o, null).title}</b></button>)}</section>}
     </Panel>

@@ -243,7 +243,9 @@ function camel(row: Record<string, unknown>) {
 export function can(session: Session, key: string, ctx?: { locationId?: number }): boolean {
   if (session.denied.has(key)) return false;
   const mod = moduleOfPermission(key);
-  if (!CORE_MODULES.has(mod) && !session.business?.enabledModules?.[mod]) return false;
+  const on = session.business?.enabledModules;
+  // paying online serves the QR menu too (docs/41 §10), so its two keys open with either module
+  if (!CORE_MODULES.has(mod) && !on?.[mod] && !((key === "ecommerce.payments" || key === "ecommerce.refund") && on?.qr_menu)) return false;
   if (ctx?.locationId !== undefined && !session.permissions.has("location.access_all") && !session.locationIds.includes(ctx.locationId)) return false;
   return session.permissions.has(key);
 }

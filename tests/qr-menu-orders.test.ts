@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import postgres from "postgres";
 import { eq } from "drizzle-orm";
-import { DEFAULT_ORDER, guestStage, matchLines, qrOrderSchema, qrOrderSettings, readyIn, type GuestOrder } from "../src/lib/qr-menu/order";
+import { DEFAULT_ORDER, guestStage, matchLines, payments, qrOrderSchema, qrOrderSettings, readyIn, type GuestOrder } from "../src/lib/qr-menu/order";
 
 /** docs/41 §5, §6, §9 — ordering from a table's code: the rules, then the service on a database of its own. */
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, getAll: () => [], set: () => {}, delete: () => {} }), headers: async () => new Headers({ host: "erp.example.com" }) }));
@@ -11,6 +11,9 @@ describe("QR ordering rules", () => {
   it("keeps one way to pay on, and falls back to the usual choices", () => {
     expect(qrOrderSchema.safeParse({ ...DEFAULT_ORDER, payLater: false, cash: false }).success).toBe(false);
     expect(qrOrderSchema.safeParse({ ...DEFAULT_ORDER, on: false, payLater: false, cash: false }).success).toBe(true);
+    // test keys are not a way to be paid
+    expect(["on", "test"].map((online) => qrOrderSchema.safeParse({ ...DEFAULT_ORDER, payLater: false, cash: false, online }).success)).toEqual([true, false]);
+    expect(payments({ payLater: true, cash: true, online: "on" })).toEqual(["online", "later", "cash"]); expect(payments({ payLater: true, cash: false, online: "test" })).toEqual(["later", "online"]);
     expect(qrOrderSettings(undefined)).toEqual(DEFAULT_ORDER); expect(qrOrderSettings({ name: "must" })).toEqual({ ...DEFAULT_ORDER, name: "must" }); expect(qrOrderSettings({ name: "nonsense" })).toEqual(DEFAULT_ORDER);
   });
   it("refuses what the menu doesn't show, sold out items and old prices", () => {

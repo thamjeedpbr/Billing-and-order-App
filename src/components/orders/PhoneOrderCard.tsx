@@ -37,7 +37,7 @@ function at(d: Date, now: number, tz: string) { return fmtDate(d, tz) === fmtDat
 function payText(r: Row, stage: Stage, sym: string): { text: string; red?: boolean } {
   const due = Number(r.grandTotal) - Number(r.paidTotal), o = r.online;
   if (stage === "Rejected") return { text: "Not billed" };
-  if (o?.paid && Number(o.paid) > 0.004 && due <= 0.005) return { text: "Paid online" };
+  if (o?.paid && Number(o.paid) > 0.004 && due <= 0.005) return o.test ? { text: "Test payment", red: true } : { text: "Paid online" };
   if (due <= 0.005) return { text: "Paid" };
   if (billed(r)) return { text: `Due ${fmt(due, sym)}`, red: true };
   if (o?.payment === "online") return { text: "Online, not paid", red: true };

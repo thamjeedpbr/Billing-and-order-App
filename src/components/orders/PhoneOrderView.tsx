@@ -29,7 +29,7 @@ export function PhoneOrderView({ order, payments, canBlock, canSaveAddress }: { 
   const { rules: { sym, can, askTime, minutes }, busy } = steps;
   const [mins, setMins] = useState(minutes);
   const stage = orderStage({ type: "sales_order", status: order.status, kitchenStatus: order.kitchenStatus, deliveryStatus: order.deliveryStatus });
-  const online = ((order.meta ?? {}) as { online?: { guest?: boolean; payment?: string; phone?: string; name?: string } }).online;
+  const online = ((order.meta ?? {}) as { online?: { guest?: boolean; payment?: string; test?: boolean; phone?: string; name?: string } }).online;
   const refundable = payments.filter((p) => p.status === "paid").reduce((a, p) => a + Number(p.refundable), 0);
   const o: StepOrder = { id: order.id, docNo: order.docNo, token: order.tokenNo, customer: order.customer?.displayName ?? null, total: order.grandTotal, paidOnline: refundable > 0.004 };
   const due = Number(order.grandTotal) - Number(order.paidTotal), kitchen = !!order.kitchenStatus, billed = order.status === "invoiced";
@@ -71,7 +71,7 @@ export function PhoneOrderView({ order, payments, canBlock, canSaveAddress }: { 
           ))}
           {charges.filter(([, v]) => Math.abs(v) > 0.004).map(([k, v]) => <div key={k} className="flex justify-between border-b border-line-soft py-[9px] text-[15px] tabular-nums"><span>{k}</span><span>{fmt(v, sym)}</span></div>)}
           <div className="flex justify-between pt-[9px] text-[17px] font-bold tabular-nums"><span>Total</span><span>{fmt(order.grandTotal, sym)}</span></div>
-          <p className={`mt-0.5 text-[13.5px] ${billed && due > 0.005 ? "text-stop" : "text-ink-soft"}`}>{due <= 0.005 ? (refundable > 0.004 ? "Paid online" : "Paid") : Number(order.paidTotal) > 0.005 ? `Paid ${fmt(order.paidTotal, sym)}, ${fmt(due, sym)} to pay` : online?.payment ? PAY_WORDS[online.payment] ?? "Not paid" : "Not paid"}</p>
+          <p className={`mt-0.5 text-[13.5px] ${billed && due > 0.005 ? "text-stop" : "text-ink-soft"}`}>{due <= 0.005 ? (refundable > 0.004 ? (online?.test ? "Test payment, no real money" : "Paid online") : "Paid") : Number(order.paidTotal) > 0.005 ? `Paid ${fmt(order.paidTotal, sym)}, ${fmt(due, sym)} to pay` : online?.payment ? PAY_WORDS[online.payment] ?? "Not paid" : "Not paid"}</p>
         </div>
         {order.notes && <p className="whitespace-pre-wrap rounded-xl bg-brand-soft px-3 py-2.5 text-[14.5px] text-brand"><b>{online ? "Customer's note" : "Note"}:</b> {order.notes}</p>}
         {stage === "New" && can.accept && askTime && !order.promisedAt && (
