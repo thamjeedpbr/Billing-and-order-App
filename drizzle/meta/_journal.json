@@ -834,6 +834,13 @@
       "when": 1798716705539,
       "tag": "0118_qr_menu",
       "breakpoints": true
+    },
+    {
+      "idx": 119,
+      "version": "7",
+      "when": 1798717225718,
+      "tag": "0119_giant_lightspeed",
+      "breakpoints": true
     }
   ]
 }
