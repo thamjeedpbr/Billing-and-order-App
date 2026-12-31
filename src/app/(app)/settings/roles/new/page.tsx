@@ -16,7 +16,7 @@ export default async function NewRole({ searchParams }: { searchParams: SP }) {
   const wanted = str(await searchParams, "from");
   const from = ready.find((r) => r.name === wanted);
   const pick = from && DEFAULT_ROLES[from.name];
-  return <RoleForm key={from?.name ?? ""} id={null} defs={PERMISSIONS} modules={modules}
+  return <RoleForm companyEditDays={session.business!.transactionEditDays ?? 30} key={from?.name ?? ""} id={null} defs={PERMISSIONS} modules={modules}
     initial={from && pick ? { name: from.name, description: from.hint, isDefaultForNewUsers: false, homeScreen: DEFAULT_ROLE_HOME[from.name] ?? "auto", posUiMode: null, permissions: PERMISSIONS.map((p) => p.key).filter(pick) } : null}
     ready={<SideSection key="ready" title="Start from">
       <div className="flex flex-wrap gap-1.5">{ready.map((r) => (

@@ -14,6 +14,8 @@ import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { fmtPts } from "@/lib/loyalty-config";
 import { CollectPaymentModal, type PaymentAccountOption, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
+import { FixPaymentButton } from "@/components/payments/FixPayment";
+import type { FixablePayment } from "@/lib/services/payment-correct";
 import { AccountPick } from "@/components/payments/AccountPick";
 import { MessageModal, type MessageCtx } from "./JobMessages";
 import { EditBillModal } from "./EditBill";
@@ -460,7 +462,7 @@ export function AddLineModal({ v, kind, perms, sym, onClose, onAdd }: { v: Repai
 }
 
 /** Estimate · bill · advance · due, and Take advance. */
-export function MoneyPanel({ v, perms, sym, methods, accounts }: { v: RepairJobView; perms: Perms; sym: string; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[] }) {
+export function MoneyPanel({ v, perms, sym, methods, accounts, fixes = {} }: { v: RepairJobView; perms: Perms; sym: string; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; /** payments of the bill this person may correct, by payment id */ fixes?: Record<number, FixablePayment> }) {
   const { job, money } = v; const { run, pending } = useRun();
   const [taking, setTaking] = useState(false);
   const [paying, setPaying] = useState(false);
@@ -491,7 +493,7 @@ export function MoneyPanel({ v, perms, sym, methods, accounts }: { v: RepairJobV
       {final && !job.isInternal && perms.collect && v.bill && Number(money.due) > 0.005 && <Button variant="money" onClick={() => setPaying(true)} className="mt-1">Take payment</Button>}
       {paying && v.bill && <SalePaySheet id={v.bill.id} docNo={v.bill.docNo} due={Number(money.due)} methods={methods} accounts={accounts} sym={sym} customer={v.customer ? { id: v.customer.id, name: v.customer.name, mobile: v.customer.mobile } : null} onClose={() => setPaying(false)} onDone={() => { setPaying(false); router.refresh(); }} />}
       {!job.isInternal && perms.refund && Number(money.refundable) > 0.005 && <Button variant="ghost" className="!text-red-700" onClick={() => setRefunding(true)}>Refund…</Button>}
-      <PaymentHistory v={v} sym={sym} />
+      <PaymentHistory v={v} sym={sym} action={(id) => fixes[id] ? <FixPaymentButton fix={fixes[id]} type="sale" methods={methods} accounts={accounts} sym={sym} /> : null} />
       {refunding && <RefundModal v={v} sym={sym} methods={methods} accounts={accounts} onClose={() => setRefunding(false)} />}
       {discounting && <JobDiscountModal v={v} sym={sym} onClose={() => setDiscounting(false)} onSaved={() => { setDiscounting(false); router.refresh(); }} />}
       {taking && <CollectPaymentModal title={`Advance — ${job.jobNo}`} subtitle={v.customer?.name} total="0.00" openAmount="Advance" sym={sym} methods={methods} accounts={accounts} canCredit={false} allowPartial allowAdvance busy={pending} confirmLabel="Take advance"

@@ -110,7 +110,7 @@ Shop-type modules (doc 25) add their catalogues under their own prefixes so the 
 - **Location**: user sees/creates only in `user_locations` unless `location.access_all`; `report.view_all_locations` for cross-location reports. Both, and `location.overview` (Branch reports), are the Admin's only by default (§Branch access).
 - **Own-only**: `*.view_own` restricts lists and detail pages to `created_by = user` (sales, purchases, expenses, contacts via `user_contact_access`, trips via `lane_reps`).
 - **Value limits** on the user: `max_sales_discount_percent`, `max_credit_sale_amount` (new), `max_refund_amount`, `price_groups` allowed.
-- **Time**: `allow_login`, `is_active`, optional login hours/days (v1.5), `transaction_edit_days` (business) applies unless `sale.update_anytime`.
+- **Time**: `allow_login`, `is_active`, optional login hours/days (v1.5), **edit limit** `roles.edit_days` (Settings › Roles › Edit limit): days to edit / delete bills and correct payments — empty = the company's `transaction_edit_days`, 0 = never, -1 = any time. With several roles the longest counts. Admin has no limit, even when the company's is 0 (`lib/sale-rules.ts resolveEditDays`, in the session as `editDays`, read with `editDaysOf`).
 - **Service PIN** (aipos `service_staff_pin`): quick user switch on a shared POS/KDS terminal without full login — PIN → short-lived session.
 
 ## In-app screens (feature level)

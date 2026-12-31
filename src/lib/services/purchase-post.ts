@@ -7,7 +7,7 @@ import * as s from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
 import { can, type Session } from "@/lib/auth/session";
 import { computeLine, computeTotals, insertDocument, insertLines, refreshPaid, taxContextFor, type LineInput } from "./documents";
-import { editWindowMessage, inEditWindow } from "@/lib/sale-rules";
+import { editDaysOf, editWindowMessage, inEditWindow } from "@/lib/sale-rules";
 import { receiveStock, type Tx } from "./stock";
 import { normaliseSerial, serialsField } from "@/lib/serials";
 import { openRegisterFor } from "./register";
@@ -494,7 +494,7 @@ export async function rewriteOrderedPurchaseTx(tx: Tx, session: Session, id: num
 export async function editReceivedPurchaseTx(tx: Tx, session: Session, doc: typeof s.documents.$inferSelect, input: z.infer<typeof headerSchema>) {
   const bid = session.business!.id, id = doc.id;
   if (!can(session, "purchase.revert_receipt") || !can(session, "purchase.receive")) throw new AppError("Editing a received purchase takes its stock out and in again — you need permission to revert and receive purchases");
-  const days = session.business!.transactionEditDays ?? 30;
+  const days = editDaysOf(session);
   if (!inEditWindow(doc.finalisedAt ?? doc.docDate, days)) throw new AppError(editWindowMessage(days, "purchase"), undefined, "CONFLICT");
   const deal = await liveDealOf(tx, id);
   if (deal) throw new AppError(`Investors paid part of this purchase (${deal.dealNo}) — use Undo investment first`, undefined, "CONFLICT");

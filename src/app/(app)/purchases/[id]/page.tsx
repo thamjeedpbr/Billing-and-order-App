@@ -1,9 +1,11 @@
+import { fixablePayments } from "@/lib/services/payment-correct";
+import { FixPaymentButton } from "@/components/payments/FixPayment";
 import { payChoices } from "@/lib/payments/branch-accounts";
 import Link from "next/link";
 import { Fragment } from "react";
 import { notFound } from "next/navigation";
 import { requirePermission, can } from "@/lib/auth/session";
-import { inEditWindow } from "@/lib/sale-rules";
+import { editDaysOf, inEditWindow } from "@/lib/sale-rules";
 import { purchaseEditable } from "@/lib/services/edit-window";
 import { getPurchase, purchaseReturns } from "@/lib/services/purchases";
 import { paymentSheetOptions } from "@/lib/services/purchase-options";
@@ -45,6 +47,7 @@ export default async function PurchaseView({ params, searchParams }: { params: P
   const [p, pay, returns] = await Promise.all([getPurchase(session, Number(id)), paymentSheetOptions(session), purchaseReturns(session, Number(id))]);
   if (!p) notFound();
   const o = { ...pay, ...payChoices(pay.methods, pay.accounts, p.locationId) };
+  const fixes = await fixablePayments(await getDb(), session, p.id, "purchase"); // Fix payment, per payment
   // the supplier's bill (photos / PDF): seen with purchase.view_attachments, added and removed with purchase.attach_bill
   const canAttach = can(session, "purchase.attach_bill"), canSeeBills = canAttach || can(session, "purchase.view_attachments");
   const bills = canSeeBills ? await listPurchaseBills(await getDb(), session.business!.id, p.id) : [];
@@ -85,7 +88,7 @@ export default async function PurchaseView({ params, searchParams }: { params: P
           {open && p.supplier && <SendOrderButton docNo={p.docNo} supplier={p.supplier.displayName} shop={session.business!.name} mobile={p.supplier.mobile} altMobile={p.supplier.alternateNumber}
             items={p.lines.map((r) => ({ name: `${r.productName}${r.variationName && r.variationName !== "DEFAULT" ? ` - ${r.variationName}` : ""}`, qty: `${fq(r.l.quantity)} ${r.unit ?? ""}`.trim() }))} />}
           {canLabels && <Keyed k="L" label="print labels"><LinkButton variant="ghost" href={`/products/labels?doc=${p.id}`} title="Barcode labels for what was received, with this purchase's batches">Print labels</LinkButton></Keyed>}
-          {can(session, "purchase.update_status") && (p.status === "ordered" || inEditWindow(p.finalisedAt ?? p.docDate, session.business!.transactionEditDays ?? 30)) && <PurchaseStatusActions id={p.id} status={p.status} canCancel={can(session, "purchase.delete") && (p.status === "ordered" || can(session, "purchase.revert_receipt"))} sym={sym} />}
+          {can(session, "purchase.update_status") && (p.status === "ordered" || inEditWindow(p.finalisedAt ?? p.docDate, editDaysOf(session))) && <PurchaseStatusActions id={p.id} status={p.status} canCancel={can(session, "purchase.delete") && (p.status === "ordered" || can(session, "purchase.revert_receipt"))} sym={sym} />}
         </>} />
       <KeyLine keys={[canReceive && ["R", "receive"], canEdit && ["E", "edit"], p.status !== "cancelled" && due > 0.005 && (can(session, "purchase.add_payment") && can(session, "payment.pay_supplier")) && ["F8", "pay"], canReturn && ["B", "send back"], ["P", "print"], canLabels && ["L", "labels"], ["Esc", "back to the list"]]} />
       {missed.length > 0 && (p.status === "received" || p.status === "partially_received") && (
@@ -172,7 +175,7 @@ export default async function PurchaseView({ params, searchParams }: { params: P
             </Card>
           )}
           {canSeeBills && <SupplierBills purchaseId={p.id} initial={bills} canEdit={canAttach && p.status !== "cancelled"} />}
-          {p.payments.length > 0 && <Card><h2>Payments</h2><ul className="divide-y divide-line-soft text-[12.5px]">{p.payments.map((x) => <li key={x.p.id} className="flex items-center gap-2 py-1.5"><span className="tabular-nums text-ink-soft">{fmtDate(x.p.paidAt)}</span><span className="flex-1">{x.method}{x.account ? ` · ${x.account}` : ""}{x.p.referenceNo ? ` · ${x.p.referenceNo}` : ""}{liveDeal?.paymentId === x.p.id && <Badge tone="blue">investors</Badge>}</span><span className="font-semibold tabular-nums">{fmt(x.amount, sym)}</span>{can(session, "purchase.delete_payment") && liveDeal?.paymentId !== x.p.id && <DeletePaymentButton paymentId={x.p.id} />}</li>)}</ul></Card>}
+          {p.payments.length > 0 && <Card><h2>Payments</h2><ul className="divide-y divide-line-soft text-[12.5px]">{p.payments.map((x) => <li key={x.p.id} className="flex items-center gap-2 py-1.5"><span className="tabular-nums text-ink-soft">{fmtDate(x.p.paidAt)}</span><span className="flex-1">{x.method}{x.account ? ` · ${x.account}` : ""}{x.p.referenceNo ? ` · ${x.p.referenceNo}` : ""}{liveDeal?.paymentId === x.p.id && <Badge tone="blue">investors</Badge>}</span><span className="font-semibold tabular-nums">{fmt(x.amount, sym)}</span>{fixes.has(x.p.id) && <FixPaymentButton fix={fixes.get(x.p.id)!} type="purchase" methods={o.methods} accounts={o.accounts} sym={sym} />}{can(session, "purchase.delete_payment") && inEditWindow(x.p.createdAt, editDaysOf(session)) && liveDeal?.paymentId !== x.p.id && <DeletePaymentButton paymentId={x.p.id} />}</li>)}</ul></Card>}
           <Card><h2>Details</h2><dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12.5px]"><dt className="text-ink-soft">Supplier</dt><dd><Link href={`/contacts/${p.contactId}`} className="text-brand hover:underline">{p.supplier?.displayName}</Link></dd><dt className="text-ink-soft">Expected</dt><dd>{p.expectedAt ? fmtDate(p.expectedAt) : "—"}</dd><dt className="text-ink-soft">Created by</dt><dd>{p.createdByName}</dd><dt className="text-ink-soft">Created</dt><dd>{fmtDateTime(p.createdAt)}</dd></dl></Card>
         </div>
       </div>
