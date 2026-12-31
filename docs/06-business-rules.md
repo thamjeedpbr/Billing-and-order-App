@@ -157,7 +157,7 @@ for each output o (primary + by-products):
 - Editing/cancelling a finalised production reverses both ingredient and output movements (blocked if output layer already partially sold — must return/adjust first).
 
 ## 14. Repair (modules/repair.md)
-- Statuses and allowed moves come from one map (`REPAIR_TRANSITIONS`); `delivered`, `cancelled`, `returned_unrepaired` are final and read-only. Corrections after delivery = sales return on the job bill.
+- Statuses and allowed moves come from one map (`REPAIR_TRANSITIONS`); `delivered`, `cancelled`, `returned_unrepaired` are final and read-only. A delivered job's bill is corrected with Edit bill, under the same limits as any billed invoice (edit window, no returns, not a signed e-invoice); otherwise a sales return on the job bill.
 - The job bill is a draft `sale` (`sub_type repair`) with `stock_on_draft = true`: **parts leave stock when added** (`issueStock` in the line's transaction) and come back when removed or the job is cancelled. This is the only draft that moves stock; revenue reports still ignore drafts.
 - Advance = unallocated receipt (`ref_type repair_job`) — i.e. wallet money — set against the bill on Deliver. Allowed before any price exists.
 - Deliver (one transaction): finalise the sale (INV number) → apply advance → payment or credit (credit-limit rules as any sale) → job `delivered` → `warranty_until` = today + warranty days → commission accrual for the technician at delivery.

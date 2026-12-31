@@ -768,3 +768,8 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 ## AI connector: repair jobs to another branch — 2026-12-31 — docs/26
 - `repairs.transfer`: up to 200 jobs in one go, with a form that shows which jobs move and which stay, and why. Same rules as the app's screen.
 - No migration, no new permission (`repair.transfer`). Tests: `tests/mcp-review.test.ts`, `tests/repair-parity.test.ts`. Not yet tried inside a real chat app.
+
+## Repair: Edit bill on a delivered job — 2026-12-31 — modules/repair.md §After delivery
+- Parts, labour, prices and discounts of a delivered job can be corrected; same bill number, stock and money follow. Same limits as any billed invoice (Settings › Business "Edit / delete bills for (days)").
+- The bill page of a repair opens it; the invoice form is no longer offered for repair and rental bills (its save always refused them).
+- No migration, no new permission (`sale.update`). Tests: `tests/repair-edit-bill.test.ts`.

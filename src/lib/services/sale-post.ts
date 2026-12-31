@@ -790,6 +790,11 @@ async function applyUnallocated(tx: Tx, contactId: number, paymentIds: number[],
   return applied;
 }
 
+/** What a bill would come to, saved with this input; nothing is written. */
+export async function saleTotalTx(tx: Tx, session: Session, input: SaleInput, keepDate: Date | null = null) {
+  return (await buildSale(tx, session, input, keepDate)).totals.grandTotal;
+}
+
 /**
  * Edit a billed sale (docs/05 "Edits to finalised sales", docs/06 §Sales): within `transaction_edit_days`, no active
  * returns, not a kitchen bill. One transaction: the old stock goes back to its batches, the old lines move to a
@@ -850,6 +855,7 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
   // 3. new header + lines, same number; 4. their stock
   // What a billed invoice keeps no matter what the form sends.
   const KEEP = new Set(["contactId", "locationId", "subType", "source", "laneId", "tripId"]);
+  if (d.subType === "repair") KEEP.add("commissionAgentId"); // the job's agent; its bill is edited without picking one again
   const editable = Object.fromEntries(Object.entries(header).filter(([k]) => !KEEP.has(k))) as Partial<typeof header>;
   await tx.update(s.documents).set({ ...editable, ...totals, updatedAt: new Date(), meta: sql`${s.documents.meta} || ${JSON.stringify({ editCount: Number((d.meta as { editCount?: number } | null)?.editCount ?? 0) + 1, lastEditedAt: new Date().toISOString() })}::jsonb` }).where(eq(s.documents.id, d.id));
   const lineIds = await insertLines(tx, bid, d.id, lines);

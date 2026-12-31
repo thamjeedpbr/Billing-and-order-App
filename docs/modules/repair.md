@@ -28,7 +28,7 @@ received ─► diagnosing ─► waiting_approval ─► waiting_parts ─► i
 ```
 
 - The allowed moves are one map in `services/repair.ts` (`REPAIR_TRANSITIONS`). Staff may skip forward steps (received → in_progress is fine). Moving back is allowed only among the open statuses (for example, ready → in_progress).
-- **Closed (read-only):** `delivered`, `cancelled`, `returned_unrepaired`. Corrections after delivery go through a normal sales return on the job bill.
+- **Closed (read-only):** `delivered`, `cancelled`, `returned_unrepaired`. A delivered job's bill can still be corrected with **Edit bill** (below) while the edit window is open; after that, with a sales return on the job bill.
 - Every change writes `repair_status_events` (from, to, user, note, photos, at).
 - `ready` sets `ready_at`. `delivered` sets `delivered_at` and `delivered_by`.
 - **Statuses the business can rename:** the labels are editable in Settings › Repair. The keys stay fixed, because reports and messages depend on them.
@@ -71,6 +71,11 @@ received ─► diagnosing ─► waiting_approval ─► waiting_parts ─► i
    - It shows the lines, discount, the advance applied from the wallet, the balance, and the payment methods (as on the POS pay modal).
    - **On confirm, in one transaction:** finalise the job bill (`sale`, now numbered `INV-`), apply the wallet advance, record the payment or leave the bill on credit (with `sale.credit_sale`), set the job to `delivered`, and set `warranty_until` from the repair warranty setting (default 30 days, editable per job).
    - The receipt prints. The "delivered" WhatsApp opens if the setting is on.
+   - **After delivery — Edit bill** (2026-12-31; `editBill`, button on the delivered job, also reached from the bill's own page):
+     - Changes parts, outside parts, labour, qty, prices, line discounts and the job discount. The bill keeps its number and date, the job stays delivered. Stock, part costs, commission and loyalty points follow; a part's warranty date is kept.
+     - It is the normal edit of a billed invoice (`editFinalSaleTx`), so the same limits hold: `sale.update`, the days in Settings › Business "Edit / delete bills for (days)" (0 = off), no return or refund (credit note) on the bill, not a signed e-invoice / IRN / e-way bill, not a closed month. The line rights of an open job hold too (`repair.add_parts`, `.remove_parts`, `.edit_price`, `.discount`).
+     - New total higher: collect the rest or leave it due (`sale.credit_sale`). Lower than what was paid: keep the difference as the customer's advance, or give it back now (`payment.refund`).
+     - The timeline shows the old and new total, each change and the reason. When the bill is locked, the job page says why.
 4. **Cancel / Return unrepaired:**
    - A reason is required. All parts are reversed.
    - An optional **inspection charge** (setting: default amount, can be changed) is billed as a small sale. Without it, no bill is made and the draft is cancelled.
@@ -294,6 +299,7 @@ create table repair_settings_lists (               -- chips and checklist, per b
   - `addLine(jobId, line)` / `removeLine(jobId, lineId, reason)`: stock in the same transaction.
   - `takeAdvance(jobId, amount, method)`
   - `deliver(jobId, payment)`
+  - `editBill(jobId, lines, removed, add, discount, payments, giveBack?)` (and `previewBillEdit`, which saves nothing)
   - `cancel(jobId, reason, inspectionCharge?)`
   - `reopen(jobId)`
   - `rotateToken(jobId)`
