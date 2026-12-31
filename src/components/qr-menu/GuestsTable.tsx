@@ -26,6 +26,7 @@ export function GuestsTable({ initial, loadMore, sym, contacts, empty }: { initi
     { key: "orders", label: "Orders", align: "right", mobile: "hide", render: (g) => g.orders },
     { key: "spent", label: "Billed", align: "right", mobile: "value", render: (g) => fmt(g.spent, sym) },
     { key: "messages", label: "Messages", mobile: "badge", render: (g) => <Badge tone={g.messages ? "blue" : "neutral"}>{g.messages ? "Messages on" : "No messages"}</Badge> },
+    { key: "offers", label: "Offers", mobile: "hide", render: (g) => (g.offers ? "Agreed" : <span className="text-ink-soft">No</span>) },
     { key: "act", label: "", mobile: "actions", render: (g) => <Button type="button" variant="ghost" disabled={busy} onClick={() => void remove(g)}>Delete</Button> },
   ];
   return <>{confirmDialog}<InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(g) => g.id} empty={empty} /></>;

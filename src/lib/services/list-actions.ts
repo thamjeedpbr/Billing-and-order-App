@@ -12,6 +12,7 @@ import { stockReport, listStockDocs, stockHistory, batchReport } from "./invento
 import { listSalesOrders } from "./sales-orders";
 import { listTrips } from "./trips";
 import { listGuests } from "./push";
+import { listOffers } from "./offers";
 import { registerHistory } from "./register";
 import { listUsers } from "./users";
 import { listSales, listSaleLines } from "./sales";
@@ -66,6 +67,9 @@ export async function tripsPage(q: Parameters<typeof listTrips>[1], page: number
 }
 export async function guestsPage(q: { q?: string; messages?: string }, page: number) {
   const s = await requirePermission("qr_menu.guests"); const r = await listGuests(s, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
+}
+export async function offersPage(page: number) {
+  const s = await requirePermission("qr_menu.offers"); const r = await listOffers(s, { page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
 }
 export async function stockHistoryPage(q: Parameters<typeof stockHistory>[1], page: number) {
   const s = await requirePermission("stock.history"); const r = await stockHistory(s, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };

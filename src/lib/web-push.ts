@@ -51,13 +51,13 @@ export function pushAuth(keys: PushKeys, endpoint: string, now = Date.now()): st
 }
 
 /** Sends one, trying again once after a blip. `ttl` = seconds the service keeps it for a phone that is off. */
-export async function sendPush(keys: PushKeys, t: PushTarget, message: object, ttl: number, wait = 1500): Promise<PushResult> {
+export async function sendPush(keys: PushKeys, t: PushTarget, message: object, ttl: number, wait = 1500, urgency: "high" | "normal" = "high"): Promise<PushResult> {
   if (!pushService(t.endpoint)) return "gone";
   for (let again = false; ; again = true) {
     try {
       const r = await fetch(t.endpoint, {
         method: "POST", redirect: "error", signal: AbortSignal.timeout(10_000), body: new Uint8Array(encryptPush(t, JSON.stringify(message))),
-        headers: { authorization: pushAuth(keys, t.endpoint), "content-encoding": "aes128gcm", "content-type": "application/octet-stream", ttl: String(ttl), urgency: "high" },
+        headers: { authorization: pushAuth(keys, t.endpoint), "content-encoding": "aes128gcm", "content-type": "application/octet-stream", ttl: String(ttl), urgency },
       });
       if (r.ok) return "sent";
       // 404 / 410 = switched off on the phone; 400 / 401 / 403 = made for other keys than ours
