@@ -124,7 +124,7 @@ run("PC sync runs", () => {
       r = await runSync(pc, opts);
       expect(r).toMatchObject({ ok: true, pushed: 0 });
       expect(await country()).toBe(ae!.id);
-      expect(JSON.parse((await pc<{ v: string }[]>`select value as v from sync_meta where key = 'sync.state'`)[0]!.v).refreshed).toBe(10);
+      expect(JSON.parse((await pc<{ v: string }[]>`select value as v from sync_meta where key = 'sync.state'`)[0]!.v).refreshed).toBe(11);
       expect((await runSync(pc, opts)).pulled).toBe(0);
 
       // 3c. an asset bought on the website reaches the PC on the PC's own ledger; a PC that took it before it knew the
@@ -260,6 +260,16 @@ run("PC sync runs", () => {
       await pc`update sync_meta set value = jsonb_set(value::jsonb, '{refreshed}', '8')::text where key = 'sync.state'`;
       await until(async () => { r = await runSync(pc, opts); return refNo(); }, (x) => !!x?.r || !r.ok);
       expect(await refNo()).toEqual({ r: "4178823901" });
+
+      // 3k. warranty claims (0118): a PC on a version before had no table for them; once updated it gets them
+      await web`insert into repair_warranty_claims (business_id, job_id, claimed_on, problem, created_by) select business_id, id, current_date, 'Dead again', created_by from repair_jobs where uid = ${wJob!.uid}`;
+      const claim = async () => (await pc<{ p: string; j: string }[]>`select c.problem as p, j.uid::text as j from repair_warranty_claims c join repair_jobs j on j.id = c.job_id`)[0];
+      await until(async () => { r = await runSync(pc, opts); return claim(); }, (x) => !!x || !r.ok);
+      expect(await claim()).toEqual({ p: "Dead again", j: wJob!.uid });
+      await pc.begin(async (tx) => { await tx`select set_config('session_replication_role', 'replica', true)`; await tx`delete from repair_warranty_claims`; });
+      await pc`update sync_meta set value = jsonb_set(value::jsonb, '{refreshed}', '10')::text where key = 'sync.state'`;
+      await until(async () => { r = await runSync(pc, opts); return claim(); }, (x) => !!x || !r.ok);
+      expect(await claim()).toEqual({ p: "Dead again", j: wJob!.uid });
 
       // 4. a PC that already has its own business is not mixed in
       await pc2`insert into businesses (name) values ('Offline Shop')`;

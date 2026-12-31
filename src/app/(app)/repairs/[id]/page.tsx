@@ -171,7 +171,7 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
         </div>
         <div className="flex flex-col gap-3">
           <MoneyPanel fixes={fixes} v={v} perms={perms} sym={sym} methods={pay.methods} accounts={pay.accounts} />
-          <WarrantyBox v={v} terms={settings.warrantyTerms} canEdit={perms.editWarranty} canPrint={perms.print} />
+          <WarrantyBox v={v} terms={settings.warrantyTerms} canEdit={perms.editWarranty} canPrint={perms.print} canClaim={perms.reopen} canBackdate={perms.backdate} labels={L} />
           <BatchPanel v={v} sym={sym} labels={L} settings={settings} catalog={catalog} methods={pay.methods} accounts={pay.accounts}
             perms={{ changeStatus: perms.changeStatus, deliver: perms.deliver, update: perms.update, create: perms.advance, credit: perms.credit, backdate: perms.backdate, editPrice: perms.editPrice }} warranty={warranty} />
           <JobExtras v={v} perms={perms} msg={msg} />

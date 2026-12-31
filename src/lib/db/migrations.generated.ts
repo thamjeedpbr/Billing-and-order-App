@@ -2068,6 +2068,21 @@ export const MIGRATIONS: EmbeddedMigration[] = [
   "statements": [
    "ALTER TABLE \"roles\" ADD COLUMN \"edit_days\" integer;"
   ]
+ },
+ {
+  "tag": "0118_swift_jane_foster",
+  "when": 1798717215116,
+  "hash": "4e7c6d90a69fd956f459e1d020c590020eab8819eb3b2e98bf7afe17b8076e02",
+  "statements": [
+   "CREATE TABLE \"repair_warranty_claims\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"repair_warranty_claims_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"job_id\" bigint NOT NULL,\n\t\"claimed_on\" date NOT NULL,\n\t\"problem\" text NOT NULL,\n\t\"work_done\" text,\n\t\"new_job_id\" bigint,\n\t\"created_by\" bigint NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone,\n\t\"deleted_at\" timestamp with time zone\n);",
+   "ALTER TABLE \"repair_warranty_claims\" ADD CONSTRAINT \"repair_warranty_claims_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"repair_warranty_claims\" ADD CONSTRAINT \"repair_warranty_claims_job_id_repair_jobs_id_fk\" FOREIGN KEY (\"job_id\") REFERENCES \"public\".\"repair_jobs\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+   "ALTER TABLE \"repair_warranty_claims\" ADD CONSTRAINT \"repair_warranty_claims_new_job_id_repair_jobs_id_fk\" FOREIGN KEY (\"new_job_id\") REFERENCES \"public\".\"repair_jobs\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"repair_warranty_claims\" ADD CONSTRAINT \"repair_warranty_claims_created_by_users_id_fk\" FOREIGN KEY (\"created_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE INDEX \"repair_warranty_claims_job_idx\" ON \"repair_warranty_claims\" USING btree (\"business_id\",\"job_id\");",
+   "CREATE INDEX \"repair_warranty_claims_new_job_idx\" ON \"repair_warranty_claims\" USING btree (\"new_job_id\") WHERE new_job_id is not null;",
+   "CREATE INDEX \"repair_jobs_reopened_idx\" ON \"repair_jobs\" USING btree (\"reopened_from_job_id\") WHERE reopened_from_job_id is not null;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

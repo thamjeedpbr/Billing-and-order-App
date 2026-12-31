@@ -4,7 +4,8 @@ import { sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { can, type Session } from "@/lib/auth/session";
 import type { ReportDef, ReportFilters, ReportResult, Row } from "@/lib/reports/types";
-import { window, locScope, n2, capRows } from "@/lib/reports/sql";
+import { claimRowsSql } from "@/lib/services/repair-claims";
+import { window, dateWindow, locScope, n2, capRows } from "@/lib/reports/sql";
 import { repairSettings, statusLabels, REPAIR_OPEN, REPAIR_STATUS_LABEL, type TimeTarget } from "@/lib/services/repair-settings";
 
 /**
@@ -283,7 +284,29 @@ const CLAIM_LINES = sql`
     from document_lines dl join products p on p.id = dl.product_id join variations v on v.id = dl.variation_id
     left join repair_line_costs rc on rc.document_line_id = dl.id`;
 
+/** Every time a repair warranty was claimed, fixed on the spot or as a new job, by claim date. */
+async function claimHistory(session: Session, f: ReportFilters): Promise<ReportResult> {
+  const db = await getDb();
+  const from = sql`from ${claimRowsSql(session.business!.id, f.tz)} c join repair_jobs j on j.id = c.job_id`;
+  const where = sql`${scope(session, f)} and ${dateWindow(f, "c.claimed_on")}`;
+  const [k] = await db.execute<Row>(sql`select count(*)::int as claims, count(distinct c.job_id)::int as jobs, count(*) filter (where c.new_job_id is null)::int as spot ${from} where ${where}`);
+  const { rows, truncated, whole } = await capRows(f, sql`
+    select c.claimed_on::text as claimed_on, j.job_no, '/repairs/' || j.id as _href, ct.display_name as customer, trim(coalesce(j.brand, '') || ' ' || coalesce(j.model, '')) as device, j.imei,
+           (select count(*) from ${claimRowsSql(session.business!.id, f.tz)} x where x.job_id = c.job_id and (x.claimed_on, x.created_at, coalesce(x.new_job_id, 0)) <= (c.claimed_on, c.created_at, coalesce(c.new_job_id, 0)))::int as claim_no,
+           c.problem, coalesce(c.work_done, case when n.id is not null then 'New job ' || n.job_no end) as done, ${TECH} as technician
+      ${from} join contacts ct on ct.id = j.contact_id left join repair_jobs n on n.id = c.new_job_id left join users u on u.id = j.technician_id
+     where ${where} order by c.claimed_on desc, c.created_at desc, c.new_job_id desc nulls last`, MAX, []);
+  return {
+    columns: [{ key: "claimed_on", label: "Claimed on", kind: "date" }, { key: "job_no", label: "Job", href: "_href" }, { key: "customer", label: "Customer" }, { key: "device", label: "Item" }, { key: "imei", label: "Number" },
+      { key: "claim_no", label: "Claim no.", kind: "int", noTotal: true }, { key: "problem", label: "Problem" }, { key: "done", label: "What was done" }, { key: "technician", label: "Technician" }],
+    rows, truncated, whole,
+    kpis: [{ label: "Claims", value: String(k?.claims ?? 0), kind: "int" }, { label: "Jobs claimed on", value: String(k?.jobs ?? 0), kind: "int" }, { label: "Fixed on the spot", value: String(k?.spot ?? 0), kind: "int" }],
+    note: "Every claim on a repair warranty in the period, by the day it was claimed. Technician is the one on the first job. Claim no. counts the claims on that job.",
+  };
+}
+
 async function warrantyClaims(session: Session, f: ReportFilters): Promise<ReportResult> {
+  if (f.view === "history") return claimHistory(session, f);
   const db = await getDb();
   const showCost = can(session, "repair.view_part_cost");
   const where = sql`${scope(session, f)} and j.is_warranty and ${window(f, "j.created_at")}`;
@@ -511,7 +534,7 @@ export const REPAIR_REPORTS: ReportDef[] = [
   { slug: "repair-reentry", title: "Re-entry rate", group: "repair", module: "repair", perm: "repair.report.own|repair.report.all", defaultRange: "quarter", description: "Delivered jobs that came back, by technician or by problem.",
     views: [{ value: "technician", label: "By technician", hint: "Per technician of the first job" }, { value: "problem", label: "By problem", hint: "Per problem chip" }], run: reentryRate },
   { slug: "repair-warranty-claims", title: "Warranty claims", group: "repair", module: "repair", perm: "repair.report.own|repair.report.all", defaultRange: "this_month", description: "Warranty jobs in the period: labour given free and what the parts cost the shop, per job, technician or part.",
-    views: [{ value: "jobs", label: "By job", hint: "One row per warranty job" }, { value: "technician", label: "By technician", hint: "Technician of the first job" }, { value: "part", label: "By part", hint: "Parts used on warranty jobs" }], run: warrantyClaims },
+    views: [{ value: "jobs", label: "By job", hint: "One row per warranty job" }, { value: "technician", label: "By technician", hint: "Technician of the first job" }, { value: "part", label: "By part", hint: "Parts used on warranty jobs" }, { value: "history", label: "Claim history", hint: "Every claim with its date, also those fixed on the spot" }], run: warrantyClaims },
   { slug: "repair-warranty-expiring", title: "Warranty expiring", group: "repair", module: "repair", perm: "repair.report.own|repair.report.all", dated: false, description: "Delivered jobs whose repair or part warranty ends in the next 7, 30 or 90 days.",
     views: [{ value: "7", label: "Next 7 days", hint: "Ending this week" }, { value: "30", label: "Next 30 days", hint: "Ending this month" }, { value: "90", label: "Next 90 days", hint: "Ending this quarter" }], run: warrantyExpiring },
   { slug: "repair-daily-trend", title: "Daily trend", group: "repair", module: "repair", perm: "repair.report.own|repair.report.all", defaultRange: "this_month", description: "Per day: devices received, delivered and cancelled / returned.", run: dailyTrend },

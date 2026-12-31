@@ -50,7 +50,7 @@ async function businessSql(businessId: number) {
   return withBusiness(businessId, async () => (await getDb()).$client, { moving: true }); // its PCs sync to the end of a move
 }
 
-export type PullRequest = { snap?: SnapPos; cursor?: Cursor; refresh?: "businesses" | "assets" | "depreciation" | "repair_prices" | "repair_issues" | "repair_layouts" | "shops" | "links" | "repair_refs" | "shop_accounts" };
+export type PullRequest = { snap?: SnapPos; cursor?: Cursor; refresh?: "businesses" | "assets" | "depreciation" | "repair_prices" | "repair_issues" | "repair_layouts" | "shops" | "links" | "repair_refs" | "shop_accounts" | "repair_claims" };
 export async function syncPull(token: string, req: PullRequest) {
   const { device } = await deviceForSync(token);
   const back = await returningFor(device, !!req.snap && !req.refresh);
@@ -81,6 +81,7 @@ export async function syncPull(token: string, req: PullRequest) {
   // the shops with their own payment accounts: a PC on a version before that kept the website's ids in them
   if (req.refresh === "shop_accounts") return { node: device.nodeCode!, business: bid, changes: await wholeTables(sql, bid, ["locations"]), refresh: "shop_accounts" };
   // the jobs with another company's job number: a PC on a version before 0116 dropped it
+  if (req.refresh === "repair_claims") return { node: device.nodeCode!, business: bid, changes: await wholeTables(sql, bid, ["repair_warranty_claims"]), refresh: "repair_claims" };
   if (req.refresh === "repair_refs") return { node: device.nodeCode!, business: bid, changes: await jobsWithRef(sql, bid, device.nodeCode!), refresh: "repair_refs" };
   // what the website's rows point at, page by page: a PC on a version before links.ts has the website's own ids there
   if (req.refresh === "links") {

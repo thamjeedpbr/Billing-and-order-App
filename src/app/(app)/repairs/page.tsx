@@ -27,7 +27,7 @@ import { displayTimeZone, fmtDate } from "@/lib/format";
  * Repair jobs (modules/repair.md §6). Tabs with counts: All · In shop · Waiting for parts · Ready · Overdue · Delivered ·
  * Cancelled. Search (F3): job no, batch no, IMEI, customer name or mobile. URL params: tab · q · page · tech · warranty ·
  * from / to (received, shop days) · due (1 = money still due) · pay (unpaid / part / paid) · problem · customer (contact id) · loc (location id) ·
- * resolved (yes / no). warranty = claims · active · ending · intake (1 = claims, old links).
+ * resolved (yes / no). warranty = claims · claimed · active · ending · intake (1 = claims, old links).
  */
 const TABS = [["all", "All"], ["open", "In shop"], ["waiting_parts", "Waiting for parts"], ["ready", "Ready"], ["overdue", "Overdue"], ["delivered", "Delivered"], ["cancelled", "Cancelled"], ["follow_up", "Follow up"]] as const;
 const when = (v: string | null) => (v ? new Date(v).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "numeric", minute: "2-digit", timeZone: displayTimeZone() }) : "—");
@@ -119,7 +119,7 @@ export default async function RepairsPage({ searchParams }: { searchParams: SP }
           {list.rows.map((r) => (
             <li key={r.id} data-card-href={`/repairs/${r.id}`}>
               <RepairCard r={{ ...menuRow(r), device: deviceName(r), imei: r.imei, batchNo: r.batchNo, problems: r.problems.join(", "), date: day(r.createdAt), promised: r.promisedAt ? when(r.promisedAt) : null, overdue: !!r.overdue, technician: r.technician, branch: showBranch ? r.branch : null,
-                total: Number(r.total) ? fmt(r.total, sym) : null, due: Number(r.due) > 0.005 ? fmt(r.due, sym) : null, warranty: r.isWarranty ? (r.warrantyKind === "product" ? "Product warranty" : "Warranty") : null, resolved: r.isResolved, business: r.business, discount: Number(r.discount) > 0.005 ? fmt(r.discount, sym) : null, rating: r.rating, paid: payMark(r) }}
+                total: Number(r.total) ? fmt(r.total, sym) : null, due: Number(r.due) > 0.005 ? fmt(r.due, sym) : null, warranty: r.isWarranty ? (r.warrantyKind === "product" ? "Product warranty" : "Warranty") : r.claims ? `Warranty claimed${r.claims > 1 ? ` ${r.claims} times` : ""}` : null, resolved: r.isResolved, business: r.business, discount: Number(r.discount) > 0.005 ? fmt(r.discount, sym) : null, rating: r.rating, paid: payMark(r) }}
                 perms={rowPerms} labels={L} sym={sym} methods={pay.methods} accounts={pay.accounts} />
             </li>
           ))}
@@ -134,7 +134,7 @@ export default async function RepairsPage({ searchParams }: { searchParams: SP }
                   <td><Link href={`/repairs/${r.id}`} className="text-[14.5px] font-semibold text-accent hover:underline">{r.jobNo}</Link>{r.batchNo ? <span className="ml-1.5 whitespace-nowrap text-[11.5px] text-ink-soft" title="Handed in together">⧉ batch {r.batchNo}</span> : null}
                     <div className="mt-1 flex flex-wrap items-center gap-1.5"><span className="text-[12.5px] text-ink-soft">{day(r.createdAt)}</span><RepairStatusPill status={r.status} labels={L} />
                       {r.isWarranty && <Badge tone="blue">{r.warrantyKind === "product" ? "Product warranty" : "Warranty"}</Badge>}{r.isResolved === false && <Badge tone="red">Not resolved</Badge>}{r.isResolved === true && <Badge tone="blue">✓ Resolved</Badge>}{r.rating && <> <span className="whitespace-nowrap text-[12px] font-semibold text-accent-2" title={`The customer gave ${r.rating} of 5`}>★ {r.rating}</span></>}</div>
-                    {r.status === "delivered" && r.warrantyUntil ? <div className="mt-0.5 text-[11.5px] text-ink-soft">warranty till {fmtDate(r.warrantyUntil)}</div> : null}</td>
+                    {r.status === "delivered" && r.warrantyUntil ? <div className="mt-0.5 text-[11.5px] text-ink-soft">warranty till {fmtDate(r.warrantyUntil)}</div> : null}{r.claims > 0 && <div className="mt-0.5 text-[11.5px] font-semibold text-accent-2">Warranty claimed{r.claims > 1 ? ` ${r.claims} times` : ""}</div>}</td>
                   <td><div className="flex items-center gap-2.5"><span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-soft text-[12.5px] font-semibold text-accent-2">{initials(r.customer)}</span>
                     <div className="min-w-0"><div className="font-medium">{r.customer}</div>{r.business && <div className="text-[12px] text-ink-soft">{r.business}</div>}<div className="text-[12.5px] text-ink-soft">{r.isInternal ? "Refurbish" : r.mobile && <a href={`tel:${r.mobile}`} className="hover:text-accent hover:underline" title="Call">{r.mobile}</a>}</div></div></div></td>
                   <td><div className="font-medium">{deviceName(r)}</div>{r.imei ? <div className="font-mono text-[11.5px] text-ink-soft">{r.imei}</div> : null}
