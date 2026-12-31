@@ -2,10 +2,12 @@
 import { useRef, useState, useTransition, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button, Input, Textarea } from "@/components/ui";
+import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { useBusinessCountry } from "@/components/phone/CountryContext";
 import { MESSAGES, MESSAGE_WORDS, fillMessage, messageProblem, sampleVars, type MessageKey } from "@/lib/message-templates";
+import { messageAiPrompt } from "@/lib/message-ai-prompt";
 import { saveMessageTemplateAction } from "@/app/(app)/settings/message-templates/actions";
 
 const PATH = "/settings/message-templates";
@@ -24,6 +26,7 @@ export function MessageTemplatesForm({ keys, initial, shop, sym }: { keys: Messa
   const [q, setQ] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [busy, start] = useTransition();
+  const [ai, setAi] = useState(false);
 
   const savedText = (k: MessageKey) => saved[k] ?? MESSAGES[k].text;
   const textOf = (k: MessageKey) => draft[k] ?? savedText(k);
@@ -60,12 +63,20 @@ export function MessageTemplatesForm({ keys, initial, shop, sym }: { keys: Messa
   const shown = keys.filter((k) => `${MESSAGES[k].group} ${MESSAGES[k].label}`.toLowerCase().includes(find));
   const groups = [...new Set(shown.map((k) => MESSAGES[k].group))];
   const example = country.phoneValidation?.example;
-  const preview = fillMessage(text, sampleVars(key, (n) => fmt(n, sym), { shop, shop_phone: example ? `+${country.dialCode} ${example}` : undefined }));
+  const samples = (k: MessageKey) => sampleVars(k, (n) => fmt(n, sym), { shop, shop_phone: example ? `+${country.dialCode} ${example}` : undefined });
+  const preview = fillMessage(text, samples(key));
+
+  const ofGroup = keys.filter((k) => MESSAGES[k].group === d.group);
+  const copyForAi = async (which: MessageKey[]) => {
+    try { await navigator.clipboard.writeText(messageAiPrompt(which, textOf, samples)); } catch { toast("Couldn't copy. Please try again.", "error"); return; }
+    setAi(false); toast("Copied. Paste it into ChatGPT or any AI agent.");
+  };
 
   return (
     <div className="grid items-start gap-3 md:grid-cols-[280px_minmax(0,1fr)]">
       <nav aria-label="Messages" className={`gbox !p-2 ${open ? "max-md:hidden" : ""}`}>
         <Input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search messages" aria-label="Search messages" data-hotkey="search" />
+        <Button type="button" variant="secondary" onClick={() => setAi(true)} className="mt-2 w-full md:hidden max-md:!h-11">Copy for AI</Button>
         {groups.map((g) => (
           <div key={g}>
             <h2 className="px-2 pb-1 pt-3 text-[13px] font-medium text-ink-soft">{g}</h2>
@@ -85,7 +96,10 @@ export function MessageTemplatesForm({ keys, initial, shop, sym }: { keys: Messa
         <div className="grid gap-4 p-4 max-md:p-3 lg:grid-cols-[minmax(0,1fr)_300px]">
           <div className="flex min-w-0 flex-col gap-2.5">
             <button type="button" onClick={() => { setErr(null); window.history.replaceState(null, "", PATH); }} className="min-h-11 self-start text-[14px] font-medium text-accent md:hidden">‹ All messages</button>
-            <div><h2 className="text-[16px] font-semibold">{d.group}: {d.label}</h2><p className="text-[13px] text-ink-soft">{d.when}</p></div>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0"><h2 className="text-[16px] font-semibold">{d.group}: {d.label}</h2><p className="text-[13px] text-ink-soft">{d.when}</p></div>
+              <Button type="button" variant="secondary" onClick={() => setAi(true)} className="shrink-0 max-md:!h-11">Copy for AI</Button>
+            </div>
             <Textarea ref={box} rows={7} value={text} onChange={(e) => write(e.target.value)} aria-label="Message" aria-invalid={!!problem} aria-describedby="message-problem" className="max-md:!h-44" />
             <p id="message-problem" aria-live="polite" className="text-[13px] font-medium text-stop empty:hidden">{problem}</p>
             <h3 className="text-[13.5px] font-semibold">Tap to insert</h3>
@@ -106,6 +120,17 @@ export function MessageTemplatesForm({ keys, initial, shop, sym }: { keys: Messa
           <Button type="submit" disabled={busy || !changed(key) || !!problem} hotkey="Ctrl+S" className="max-md:!h-11">{busy ? "Saving…" : "Save"}</Button>
         </div>
       </form>
+
+      {ai && (
+        <Modal title="Copy for AI" onClose={() => setAi(false)} width="w-[420px]">
+          <p className="mb-3 text-[13px] text-ink-soft">Copies the messages, what each {"{word}"} means and the rules. Paste it into ChatGPT or any AI agent, then change the language and tone at the end.</p>
+          <div className="flex flex-col gap-2">
+            <Button type="button" onClick={() => copyForAi([key])} className={`max-md:!h-11 ${open ? "" : "max-md:hidden"}`}>Only “{d.label}”</Button>
+            {ofGroup.length > 1 && <Button type="button" variant="secondary" onClick={() => copyForAi(ofGroup)} className={`max-md:!h-11 ${open ? "" : "max-md:hidden"}`}>All {ofGroup.length} {d.group} messages</Button>}
+            <Button type="button" variant="secondary" onClick={() => copyForAi(keys)} className="max-md:!h-11">All {keys.length} messages</Button>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }
