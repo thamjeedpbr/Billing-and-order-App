@@ -758,3 +758,8 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - New job and Edit: Brand and Model open their list on a click. With "Type freely" a typed name joins the list for next time.
 - Settings › Repair: "Pick from the list only" can be chosen once the list has models.
 - No migration, no new permission. Tests: `tests/repair-prices.test.ts`.
+
+## Message templates — 2026-12-31 — modules/settings.md §Message templates
+- Settings › Message templates: all 29 messages staff send on WhatsApp on one page, with insert words, a preview and checks. Replaces Share messages and the messages part of Settings › Repair; wording saved there stays.
+- Newly editable: feedback, Google review, payment reminder, statements, rental, order to supplier, payslip.
+- No migration, no new permission (`settings.messages`). Tests: `tests/message-templates.test.ts`.

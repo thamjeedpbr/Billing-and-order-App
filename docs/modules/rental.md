@@ -126,7 +126,7 @@ draft ─► confirmed ─► out ─► returned ─► closed
 6. **Rates & add-ons:**
    - On the product page, a "Rental" tab: rentable tick, unit-tracked or bulk, rates per tier, insurance per tier, insurance terms, default deposit, rent tax category, product add-ons.
    - Settings › Rental › Add-ons holds general add-ons.
-7. **Messages** (templates and click-to-chat; Cloud API later):
+7. **Messages** (templates and click-to-chat; Cloud API later). The wording is edited in Settings › Message templates (modules/settings.md):
    - `rental.confirmed` (with the quote/bill link), `rental.reminder_pickup` (day before), `rental.reminder_return` (on the due day, morning), `rental.overdue`, `rental.closed` (bill and deposit refund).
    - The reminders run from the jobs queue (`enqueue('rental.reminders')`, daily, VPS timer).
 8. **Settings › Rental** (`rental.settings`):

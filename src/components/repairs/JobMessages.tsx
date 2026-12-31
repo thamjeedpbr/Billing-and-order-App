@@ -56,7 +56,7 @@ export function MessageModal({ v, ctx, initial, onClose }: { v: RepairJobView; c
         </Field>
         <RecipientField to={to} value={phone} onChange={setPhone} label={`To ${v.customer?.name ?? "the customer"}`} />
         <Field label="Text"><Textarea rows={6} value={text} onChange={(e) => setText(e.target.value)} /></Field>
-        <p className="text-[12px] text-ink-soft">The wording comes from Settings › Repair › Messages.</p>
+        <p className="text-[12px] text-ink-soft">The wording comes from Settings › Message templates.</p>
         <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>Back</Button><Button onClick={send} disabled={!text.trim()}>Open WhatsApp</Button></div>
       </div>
     </Modal>

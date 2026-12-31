@@ -3,7 +3,7 @@ import { useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { saveRepairSettingsAction } from "@/app/(app)/repairs/actions";
-import { REPAIR_DEFAULTS, REPAIR_STATUS_LABEL, REPAIR_MESSAGE_EVENTS, REPAIR_MESSAGE_LABEL, REPAIR_MESSAGE_DEFAULTS, STICKER_SIZES, CARD_FORMATS, REF_LABEL_MAX, type RepairSettings } from "@/lib/services/repair-settings";
+import { REPAIR_DEFAULTS, REPAIR_STATUS_LABEL, STICKER_SIZES, CARD_FORMATS, REF_LABEL_MAX, type RepairSettings } from "@/lib/services/repair-settings";
 import { Alert, Button, Checkbox, Choice, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
 import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
 import { toast } from "@/components/ui/toast";
@@ -117,20 +117,10 @@ export function RepairSettingsForm({ initial, sym, hasModels }: { /** the shop h
             ))}
           </div>
         </section>
-        <section className="gbox mt-3 flex flex-col gap-2">
+        <section className="gbox mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
           <h2 className="text-[15px] font-semibold">WhatsApp messages</h2>
-          <p className="text-[12.5px] text-ink-soft">
-            Words in braces are filled in: {"{customer} {job_no} {device} {status} {total} {due} {estimate} {promised} {track_link} {shop} {shop_phone} {warranty_until} {warranty_note}"}.
-            Short sentences that appear only when there is a value: {"{promised_line} {due_line} {warranty_line}"}.
-          </p>
-          <div className="grid gap-3 md:grid-cols-2">
-            {REPAIR_MESSAGE_EVENTS.map((e) => (
-              <Field key={e} label={REPAIR_MESSAGE_LABEL[e]}>
-                <Textarea rows={4} value={v.messages[e]} onChange={(x) => setV({ ...v, messages: { ...v.messages, [e]: x.target.value } })} />
-                {v.messages[e] !== REPAIR_MESSAGE_DEFAULTS[e] && <button type="button" className="self-start text-[12px] text-accent hover:underline" onClick={() => setV({ ...v, messages: { ...v.messages, [e]: REPAIR_MESSAGE_DEFAULTS[e] } })}>Put back the standard text</button>}
-              </Field>
-            ))}
-          </div>
+          <p className="text-[12.5px] text-ink-soft">The words sent for each step are in Settings › Message templates.</p>
+          <Link href="/settings/message-templates?m=repair.received" className="text-[13px] font-medium text-accent hover:underline">Edit messages</Link>
         </section>
       </EditorLayout>
     </form>

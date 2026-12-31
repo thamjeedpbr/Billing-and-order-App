@@ -1,4 +1,6 @@
 "use client";
+import { useMessages } from "@/components/messages/MessageTemplates";
+import { plainSigns } from "@/lib/currency-signs";
 import { Fragment, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -100,7 +102,7 @@ export function RunGrid({ runId, status, lines, totals, sym, canEdit, canApprove
   bank?: { settings: HrBankSettings & { format: BankFileFormat }; paperTypes: Array<{ id: number; name: string }> } | null;
 }) {
   const router = useRouter();
-  const { ask, confirmDialog } = useConfirm();
+  const { ask, confirmDialog } = useConfirm(), { fill } = useMessages();
   const [pending, start] = useTransition();
   const [open, setOpen] = useState<number | null>(null);
   const [payFor, setPayFor] = useState<number[] | "all" | null>(null);
@@ -200,7 +202,7 @@ export function RunGrid({ runId, status, lines, totals, sym, canEdit, canApprove
                   {canPay && pay && !l.paid && l.docNo && <button className="rounded px-2 py-1 text-[12px] font-semibold text-brand hover:bg-sel" onClick={() => setPayFor([l.id])}>Pay</button>}
                   <a className="rounded px-2 py-1 text-[12px] font-semibold text-brand hover:bg-sel" href={`/print/payslip/${l.id}`} target="_blank" rel="noreferrer">Payslip</a>
                   {l.mobile && <a className="rounded px-2 py-1 text-[12px] font-semibold text-brand hover:bg-sel" target="_blank" rel="noreferrer"
-                    href={`https://wa.me/${l.mobile.replace(/\D/g, "")}?text=${encodeURIComponent(`Payslip — ${l.name}\n${period} (${runNo})\nGross: ${sym}${num2(l.gross)}\nDeductions: ${sym}${num2(l.deductions)}\nAdvance set off: ${sym}${num2(l.advanceRecovery)}\nNet pay: ${sym}${num2(l.net)}`)}`}>WhatsApp</a>}
+                    href={`https://wa.me/${l.mobile.replace(/\D/g, "")}?text=${encodeURIComponent(plainSigns(fill("staff.payslip", { staff: l.name, period, run_no: runNo, gross: `${sym}${num2(l.gross)}`, deductions_line: `\nDeductions: ${sym}${num2(l.deductions)}`, advance_line: `\nAdvance set off: ${sym}${num2(l.advanceRecovery)}`, net: `${sym}${num2(l.net)}` })))}`}>WhatsApp</a>}
                 </>}
               </td>
             </tr>

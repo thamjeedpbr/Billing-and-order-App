@@ -5,6 +5,7 @@ import { Button, Input, Select } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { useBusinessCountry, usePublicOrigin } from "@/components/phone/CountryContext";
 import { waLink } from "@/lib/phone-core";
+import { useMessages } from "@/components/messages/MessageTemplates";
 import type { FeedbackSource } from "@/lib/db/schema/feedback";
 import { addFollowUp, askFeedback } from "@/app/(app)/feedback/actions";
 
@@ -53,7 +54,7 @@ export function FeedbackChip({ source, sourceId, existing, mobile, canAsk, custo
   mobile: string | null; canAsk: boolean; customer?: string | null;
 }) {
   const router = useRouter();
-  const country = useBusinessCountry(); const origin = usePublicOrigin();
+  const country = useBusinessCountry(); const origin = usePublicOrigin(); const { fill } = useMessages();
   const [pending, start] = useTransition();
   if (existing?.answered) {
     return <a href={`/feedback?id=${existing.id}`} className="inline-flex items-center gap-1 rounded-full border border-line-soft bg-white px-2.5 py-0.5 text-[12.5px] hover:bg-zebra">
@@ -66,7 +67,7 @@ export function FeedbackChip({ source, sourceId, existing, mobile, canAsk, custo
     const r = existing ? { ok: true as const, data: { path: existing.path } } : await askFeedback({ source, sourceId, channel: via });
     if (!r.ok) { win?.close(); toast(r.error.message, "error"); return; }
     const url = `${origin}${r.data.path}`;
-    if (win) win.location.href = waLink(mobile, country, `Hi${customer ? ` ${customer}` : ""}, thank you for choosing us! Could you tell us how we did? It takes 10 seconds: ${url}`);
+    if (win) win.location.href = waLink(mobile, country, fill("feedback.ask", { customer, link: url }));
     else { await navigator.clipboard?.writeText(url).catch(() => undefined); toast("Feedback link copied"); }
     router.refresh();
   });

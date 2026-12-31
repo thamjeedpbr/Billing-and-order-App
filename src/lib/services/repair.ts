@@ -1911,8 +1911,10 @@ export async function saveRepairSettings(tx: Tx, session: Session, input: Return
   const [b] = await tx.execute<{ t: RepairSettings["timeTargets"] | null }>(sql`select settings #> '{repair,timeTargets}' as t from businesses where id = ${session.business!.id} for update`);
   const was = repairSettings(session.business!.settings).brandModel;
   if (input.brandModel === "list" && was !== "list" && !(await hasRepairModels(tx, session.business!.id))) throw new AppError("Add brands and models under Repairs › Repair prices first", "brandModel");
-  const value = { ...input, timeTargets: repairSettings({ repair: { timeTargets: b?.t } }).timeTargets };
-  await tx.execute(sql`update businesses set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{repair}', ${JSON.stringify(value)}::jsonb), updated_at = now() where id = ${session.business!.id}`);
+  // the messages have their own screen too (Settings › Message templates): what is saved there stays as it is
+  const value: Partial<RepairSettings> = { ...input, timeTargets: repairSettings({ repair: { timeTargets: b?.t } }).timeTargets }; delete value.messages;
+  await tx.execute(sql`update businesses set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{repair}', ${JSON.stringify(value)}::jsonb
+    || case when settings #> '{repair,messages}' is null then '{}'::jsonb else jsonb_build_object('messages', settings #> '{repair,messages}') end), updated_at = now() where id = ${session.business!.id}`);
   await auditLog(tx, { businessId: session.business!.id, userId: session.user.id, entity: "business", entityId: session.business!.id, action: "repair_settings", changes: {} });
 }
 

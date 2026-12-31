@@ -25,7 +25,7 @@ const GROUPS: Array<{ title: string; icon: string; items: Item[] }> = [
     { href: "/settings/labels", label: "Labels", perm: "settings.labels", desc: "Barcode label sizes and templates, weighing-scale labels" },
     { href: "/settings/order-alerts", label: "Order alerts", perm: "settings.business", desc: "Which new orders ring, how and for whom; accepting orders; reasons to reject" },
     { href: "/settings/order-alerts/device", label: "Order ring on this device", perm: "sales_order.view_all", desc: "Turn the ring on or off here, its volume, and test it" },
-    { href: "/settings/share-messages", label: "Share messages", perm: "settings.messages", desc: "WhatsApp text for sharing a bill, quotation or payment receipt" },
+    { href: "/settings/message-templates", label: "Message templates", perm: "settings.messages", desc: "The WhatsApp words for bills, repairs, feedback, reminders, rentals and orders" },
     { href: "/settings/messaging", label: "WhatsApp messaging", perm: "settings.whatsapp_api", desc: "Auto-messages for repair jobs and rentals" },
   ]},
   { title: "Tax", icon: "percent", items: [

@@ -187,7 +187,13 @@ run("repair prices", () => {
     const value = { ...repairSettings(session.business!.settings), brandModel: "list" as const };
     await expect(saveRepairSettings(tx, session, value)).rejects.toThrow("first");
     await save(tx, session, { add: [phone("iPhone 13")] });
+    // what other screens keep in the same place stays: time targets and message wording
+    const kept = async () => (await tx.execute<{ t: unknown; m: unknown }>(sql`select settings #> '{repair,timeTargets}' as t, settings #> '{repair,messages}' as m from businesses where id = ${session.business!.id}`))[0]!;
     await saveRepairSettings(tx, session, value);
+    const targets = (await kept()).t;
+    await tx.execute(sql`update businesses set settings = jsonb_set(settings, '{repair,messages}', '{"ready":"Come and get it"}') where id = ${session.business!.id}`);
+    await saveRepairSettings(tx, session, value);
+    expect(await kept()).toEqual({ t: targets, m: { ready: "Come and get it" } });
   }));
 
   it("reads Google's names: brand once, tablets and watches apart, no model numbers", () => {

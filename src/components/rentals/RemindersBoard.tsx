@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useMessages } from "@/components/messages/MessageTemplates";
 import { useState } from "react";
 import { Card } from "@/components/ui";
 import { fmt } from "@/components/documents/money";
@@ -12,7 +13,7 @@ import { PhoneText } from "@/components/phone/PhoneText";
 
 /** Reminder lists with a WhatsApp button per rental; a sent one is ticked (in this browser only, for the session). */
 export function RemindersBoard({ groups, shop, sym, timeZone }: { groups: Array<{ kind: RentalMsgKind; title: string; rows: ReminderRow[] }>; shop: string; sym: string; timeZone: string }) {
-  const tz = useTimeZone(); const origin = usePublicOrigin();
+  const tz = useTimeZone(); const origin = usePublicOrigin(), { fill } = useMessages();
   const [sent, setSent] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<{ key: string; kind: RentalMsgKind; title: string; r: ReminderRow } | null>(null);
   return (
@@ -33,7 +34,7 @@ export function RemindersBoard({ groups, shop, sym, timeZone }: { groups: Array<
         </Card>
       ))}
       {open && <WhatsAppSendModal title={`${open.title} — ${open.r.customer}`} to={[{ label: "Mobile", value: open.r.mobile }, { label: "Alternate", value: open.r.altMobile }]}
-        message={rentalMessage(open.kind, { rentNo: open.r.rentNo, customer: open.r.customer, shop, startAt: open.r.at, endAt: open.r.at, total: fmt(open.r.total, sym), link: `${origin}/r/${open.r.token}`, timeZone })}
+        message={rentalMessage(open.kind, { rentNo: open.r.rentNo, customer: open.r.customer, shop, startAt: open.r.at, endAt: open.r.at, total: fmt(open.r.total, sym), link: `${origin}/r/${open.r.token}`, timeZone }, fill)}
         onSent={() => setSent((x) => new Set(x).add(open.key))} onClose={() => setOpen(null)} />}
     </div>
   );
