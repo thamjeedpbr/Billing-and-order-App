@@ -12,7 +12,7 @@ import { BATCH_MAX } from "@/lib/repair-import-shape";
 import { atLocalDate, localDay } from "@/lib/dates";
 import { seal, open } from "@/lib/db/secret-box";
 import { issueStock, addCostToLayer, stockTargetsFor, type Tx } from "./stock";
-import { saveSaleTx, saleSchema, paymentSchema, cancelSaleTx, type SaleInput, requireAccounts } from "./sale-post";
+import { saveSaleTx, saleSchema, paymentSchema, cancelSaleTx, editFinalSaleTx, saleTotalTx, type SaleInput, requireAccounts } from "./sale-post";
 import { storedPriceMode } from "./documents";
 import { nextNumber } from "./numbering";
 import { newPublicToken, serviceProduct, ownShopContact, takeMoney } from "./shop-common";
@@ -21,6 +21,8 @@ import { refundContactTx, moneyReturnTx } from "./settle-post";
 import { repairSettings, statusLabels, isOpenStatus, REPAIR_OPEN, LOCK_TYPES, warrantyDaysOf, PRIORITIES, promisedFor, qcDone, type RepairSettings } from "./repair-settings";
 import { cleanDetails, itemTypeOf } from "./repair-items";
 import { chargeTypesOf, customerPriceGroup, hasRepairModels, jobBrandModel, jobCharges, learnModels, repairBrandList, RP } from "./repair-prices";
+import { finalEditable, inEditWindow } from "@/lib/sale-rules";
+import { assertNotWithZatca } from "./zatca";
 import { waRepairStatus, waRepairEvent } from "./whatsapp";
 import { syncDocumentCommissions } from "./commissions";
 import { repairLoyalty } from "./loyalty";
@@ -189,6 +191,19 @@ export const deliverSchema = z.object({
   /** set the job discount at Deliver (repair.discount); left out = keep the job's discount */
   discountType: discType.optional(), discountValue: discValue.optional(),
 });
+/** Edit bill on a delivered job: every line the bill has now is either in `lines` or in `removed`, so a stale page can't drop one unseen. */
+export const editBillSchema = z.object({
+  jobId: z.coerce.number().int(),
+  lines: z.array(setLineSchema.omit({ jobId: true })).max(200).default([]),
+  removed: z.array(z.coerce.number().int()).max(200).default([]),
+  add: z.array(lineInSchema.omit({ jobId: true })).max(60).default([]),
+  discountType: discType.optional(), discountValue: discValue.optional(),
+  /** the new total is higher: money taken now */
+  payments: moneyLinesSchema,
+  /** the new total is lower than what was paid: give the difference back now this way; left out = it stays as the customer's advance */
+  giveBack: z.object({ paymentMethodId: z.coerce.number({ message: "Pick how the money is given back" }).int(), accountId: optInt.default(null) }).nullable().default(null),
+  note: optText(300),
+});
 export const cancelSchema = z.object({
   jobId: z.coerce.number().int(),
   as: z.enum(["cancelled", "returned_unrepaired"]).default("cancelled"),
@@ -248,7 +263,7 @@ async function loadJob(tx: Tx, session: Session, jobId: number): Promise<Job> {
   return job;
 }
 function assertOpen(job: Job) {
-  if (!isOpenStatus(job.status)) throw new AppError("This job is closed — it can't be changed. Use a sales return on its bill for corrections.", undefined, "CONFLICT");
+  if (!isOpenStatus(job.status)) throw new AppError("This job is closed — it can't be changed. A delivered job's bill is changed with Edit bill.", undefined, "CONFLICT");
 }
 
 async function logEvent(tx: Tx, session: Session, job: Pick<Job, "id" | "status">, to: RepairStatus | null, note: string | null, at?: Date | null) {
@@ -274,7 +289,7 @@ export type BillLine = { lineId: number; lineNo: number; variationId: number; pr
   warrantyDays: number | null; warrantyUntil: string | null;
   /** staff only: who a stocked part was bought from, once it has left the shelf */ supplier: string | null };
 /** A bill line as sale input, plus the outside-part cost the bill itself can't hold (repair_line_costs). */
-type JobLine = LineIn & { outsideCost?: number | null; warrantyDays?: number | null };
+type JobLine = LineIn & { outsideCost?: number | null; warrantyDays?: number | null; /** a delivered job's part keeps the last day it has */ warrantyUntil?: string | null };
 
 async function billRows(tx: Tx, documentId: number) {
   return tx.select({ l: s.documentLines, productName: s.products.name, variationName: s.variations.name, manageStock: s.products.manageStock, stockFrom: s.products.stockFromVariationId, cost: s.variations.purchasePriceInc })
@@ -319,10 +334,10 @@ async function lineWarranties(tx: Tx, documentId: number) {
   return new Map(rows.map((r) => [r.lineId, { days: r.days, until: r.until }]));
 }
 
-async function currentLines(tx: Tx, job: Job) {
+async function currentLines(tx: Tx, job: Job, status: "draft" | "final" = "draft") {
   if (!job.saleDocumentId) return [] as Array<{ lineId: number; input: JobLine; name: string; manageStock: boolean; lineTotal: string }>;
   const [doc] = await tx.select({ status: s.documents.status }).from(s.documents).where(and(eq(s.documents.id, job.saleDocumentId), eq(s.documents.businessId, job.businessId))).for("update");
-  if (!doc || doc.status !== "draft") throw new AppError("This job's bill is already final", undefined, "CONFLICT");
+  if (!doc || doc.status !== status) throw new AppError(status === "draft" ? "This job's bill is already final" : "This job's bill is not open for changes", undefined, "CONFLICT");
   const costs = await lineCosts(tx, job.saleDocumentId);
   const wars = await lineWarranties(tx, job.saleDocumentId);
   return (await billRows(tx, job.saleDocumentId)).map((r) => {
@@ -346,7 +361,7 @@ async function stampCosts(tx: Tx, job: Pick<Job, "id" | "businessId">, documentI
   const ids = await tx.select({ id: s.documentLines.id }).from(s.documentLines).where(eq(s.documentLines.documentId, documentId)).orderBy(asc(s.documentLines.lineNo));
   const rows = lines.flatMap((l, i) => (l.outsideCost != null && ids[i] ? [{ documentLineId: ids[i]!.id, businessId: job.businessId, jobId: job.id, unitCost: new Decimal(l.outsideCost).toFixed(4) }] : []));
   if (rows.length) await tx.insert(s.repairLineCosts).values(rows);
-  const wars = lines.flatMap((l, i) => ((l.warrantyDays ?? 0) > 0 && ids[i] ? [{ documentLineId: ids[i]!.id, businessId: job.businessId, jobId: job.id, warrantyDays: Math.round(l.warrantyDays!), warrantyUntil: fromDay ? addDays(fromDay, Math.round(l.warrantyDays!)) : null }] : []));
+  const wars = lines.flatMap((l, i) => ((l.warrantyDays ?? 0) > 0 && ids[i] ? [{ documentLineId: ids[i]!.id, businessId: job.businessId, jobId: job.id, warrantyDays: Math.round(l.warrantyDays!), warrantyUntil: l.warrantyUntil ?? (fromDay ? addDays(fromDay, Math.round(l.warrantyDays!)) : null) }] : []));
   if (wars.length) await tx.insert(s.repairLineWarranties).values(wars);
 }
 
@@ -822,10 +837,19 @@ export async function assignTechnician(tx: Tx, session: Session, input: { jobId:
 // ───────────────────────────── parts & labour ─────────────────────────────
 /** Add a part or a labour line to the job bill. Stock does not move yet; a part with no stock here only warns. */
 export async function addLine(tx: Tx, session: Session, input: z.infer<typeof lineInSchema>) {
-  const bid = session.business!.id;
   const job = await loadJob(tx, session, input.jobId);
   assertOpen(job);
   const lines = await currentLines(tx, job);
+  const { line, name, warning } = await newLine(tx, session, job, input, lines.map((l) => l.input));
+  const saved = await saveDraft(tx, session, job, [...lines.map((l) => l.input), line]);
+  await logEvent(tx, session, job, null, `Added ${name} × ${input.quantity}${line.discountValue > 0 ? ` less ${discText(line.discountType, line.discountValue)}` : ""}`);
+  const approval = await checkEstimate(tx, session, job, saved.total);
+  return { documentId: saved.id, total: saved.total, warning, waitingApproval: approval };
+}
+
+/** A part, outside part or labour as a bill line: priced and checked, nothing saved. `have` = the lines already on the bill. */
+async function newLine(tx: Tx, session: Session, job: Job, input: Omit<z.infer<typeof lineInSchema>, "jobId">, have: JobLine[]) {
+  const bid = session.business!.id;
   let line: JobLine; let name: string; let warning: string | null = null;
   const editPrice = can(session, "repair.edit_price");
   const rs = repairSettings(session.business!.settings);
@@ -868,16 +892,13 @@ export async function addLine(tx: Tx, session: Session, input: z.infer<typeof li
     // a part carries its own warranty: what was typed, else the product's warranty (products.warranty_id), else none
     const warrantyDays = input.kind !== "part" ? null : input.warrantyDays !== undefined ? partDays(input.warrantyDays) : warrantyDaysOf(v.warrantyDuration, v.warrantyUnit);
     line = { ...blankLine(), variationId: v.id, quantity: input.quantity, unitPrice: price, taxCategoryId: v.taxCategoryId, description: input.description, serials, warrantyDays };
-    if (input.kind === "part") warning = await stockWarning(tx, bid, job.locationId, v.id, input.quantity + lines.filter((l) => l.input.variationId === v.id).reduce((a, l) => a + l.input.quantity, 0));
+    if (input.kind === "part") warning = await stockWarning(tx, bid, job.locationId, v.id, input.quantity + have.filter((l) => l.variationId === v.id).reduce((a, l) => a + l.quantity, 0));
   }
   if (input.discountValue > 0 && input.discountType) {
     assertLineDiscount(session, input.discountType, input.discountValue, line.unitPrice);
     line = { ...line, discountType: input.discountType, discountValue: input.discountValue };
   }
-  const saved = await saveDraft(tx, session, job, [...lines.map((l) => l.input), line]);
-  await logEvent(tx, session, job, null, `Added ${name} × ${input.quantity}${line.discountValue > 0 ? ` less ${discText(line.discountType, line.discountValue)}` : ""}`);
-  const approval = await checkEstimate(tx, session, job, saved.total);
-  return { documentId: saved.id, total: saved.total, warning, waitingApproval: approval };
+  return { line, name, warning };
 }
 
 const discText = (t: string | null | undefined, v: number | string) => (t === "percentage" ? `${new Decimal(v).toDecimalPlaces(2).toString()}%` : new Decimal(v).toFixed(2));
@@ -933,6 +954,15 @@ export async function setLine(tx: Tx, session: Session, input: z.infer<typeof se
   const i = lines.findIndex((l) => l.lineId === input.lineId);
   if (i < 0) throw new AppError("That line is no longer on the bill — reload the job");
   const cur = lines[i]!;
+  const { line, said } = await changedLine(tx, session, job, cur, input);
+  const saved = await saveDraft(tx, session, job, lines.map((l, j) => (j === i ? line : l.input)));
+  await logEvent(tx, session, job, null, `Changed ${cur.name}: ${said}`);
+  const approval = await checkEstimate(tx, session, job, saved.total);
+  return { total: saved.total, waitingApproval: approval };
+}
+
+/** A bill line with its new qty, price, discount, cost and warranty: checked against the user's rights, nothing saved. */
+async function changedLine(tx: Tx, session: Session, job: Job, cur: Awaited<ReturnType<typeof currentLines>>[number], input: Omit<z.infer<typeof setLineSchema>, "jobId">) {
   const svc = await serviceProduct(tx, job.businessId, "repair_service");
   const freeText = cur.input.variationId === svc.variationId;
   if (cur.input.serials?.length && input.quantity !== 1) throw new AppError("A part with a serial number is one per line", "quantity");
@@ -954,11 +984,10 @@ export async function setLine(tx: Tx, session: Session, input: z.infer<typeof se
   // part warranty: only a part (stock or outside) carries one; left out = unchanged
   const isPart = cur.manageStock || outsideCost != null;
   const warrantyDays = input.warrantyDays !== undefined && isPart ? partDays(input.warrantyDays) : cur.input.warrantyDays ?? null;
-  const next = lines.map((l, j) => (j === i ? { ...l.input, quantity: input.quantity, unitPrice: price, discountType: dType && dValue > 0 ? dType : null, discountValue: dType && dValue > 0 ? dValue : 0, outsideCost, warrantyDays } : l.input));
-  const saved = await saveDraft(tx, session, job, next);
-  await logEvent(tx, session, job, null, `Changed ${cur.name}: × ${input.quantity}${priceChanged ? ` at ${new Decimal(input.unitPrice!).toFixed(2)}` : ""}${discChanged ? (dType && dValue > 0 ? ` · discount ${discText(dType, dValue)}` : " · no discount") : ""}`);
-  const approval = await checkEstimate(tx, session, job, saved.total);
-  return { total: saved.total, waitingApproval: approval };
+  const line: JobLine = { ...cur.input, quantity: input.quantity, unitPrice: price, discountType: dType && dValue > 0 ? dType : null, discountValue: dType && dValue > 0 ? dValue : 0, outsideCost, warrantyDays };
+  const said = `× ${input.quantity}${priceChanged ? ` at ${new Decimal(input.unitPrice!).toFixed(2)}` : ""}${discChanged ? (dType && dValue > 0 ? ` · discount ${discText(dType, dValue)}` : " · no discount") : ""}`;
+  const changed = priceChanged || discChanged || Math.abs(input.quantity - cur.input.quantity) > 0.00005 || outsideCost !== (cur.input.outsideCost ?? null) || warrantyDays !== (cur.input.warrantyDays ?? null);
+  return { line, said, changed };
 }
 
 export async function removeLine(tx: Tx, session: Session, input: z.infer<typeof removeLineSchema>) {
@@ -975,8 +1004,8 @@ export async function removeLine(tx: Tx, session: Session, input: z.infer<typeof
 
 // ───────────────────────────── money ─────────────────────────────
 export async function takeAdvance(tx: Tx, session: Session, input: { jobId: number; payments: z.infer<typeof moneyLinesSchema> }) {
-  await requireAccounts(tx, session.business!.id, input.payments);
   const job = await loadJob(tx, session, input.jobId);
+  await requireAccounts(tx, session.business!.id, job.locationId, input.payments);
   assertOpen(job);
   if (job.isInternal) throw new AppError("An internal job takes no money", undefined, "CONFLICT");
   const lines = input.payments.filter((p) => p.amount > 0);
@@ -1117,8 +1146,8 @@ export async function editWarranty(tx: Tx, session: Session, input: z.infer<type
  * Either way the refund payment is tagged to the job, so the job shows what was refunded.
  */
 export async function refundJob(tx: Tx, session: Session, input: z.infer<typeof refundSchema>) {
-  await requireAccounts(tx, session.business!.id, [input]);
   const job = await loadJob(tx, session, input.jobId);
+  await requireAccounts(tx, session.business!.id, job.locationId, [input]);
   if (job.isInternal) throw new AppError("An internal job takes no money", undefined, "CONFLICT");
   const amount = new Decimal(input.amount).toDecimalPlaces(2);
   const [doc] = job.saleDocumentId ? await tx.select({ id: s.documents.id, status: s.documents.status, docNo: s.documents.docNo }).from(s.documents).where(and(eq(s.documents.id, job.saleDocumentId), eq(s.documents.businessId, job.businessId))).for("update") : [];
@@ -1129,11 +1158,11 @@ export async function refundJob(tx: Tx, session: Session, input: z.infer<typeof 
   const fromAdvance = Decimal.min(amount, m.advanceLeft), fromBill = amount.minus(fromAdvance);
   let creditNote: { id: number; docNo: string } | null = null;
   if (fromAdvance.gt(0.004)) {
-    await refundContactTx(tx, session, { contactId: job.contactId, side: "customer", amount: fromAdvance.toNumber(), paymentMethodId: input.paymentMethodId, accountId: input.accountId, paidAt: new Date().toISOString(), referenceNo: null, note, documentId: null });
+    await refundContactTx(tx, session, { contactId: job.contactId, side: "customer", amount: fromAdvance.toNumber(), paymentMethodId: input.paymentMethodId, accountId: input.accountId, paidAt: new Date().toISOString(), referenceNo: null, note, documentId: null }, { locationId: job.locationId });
   }
   if (fromBill.gt(0.004) && doc) {
     const r = await moneyReturnTx(tx, session, { contactId: job.contactId, side: "customer", amount: fromBill.toNumber(), docDate: new Date().toISOString(), note,
-      payNow: [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: fromBill.toNumber(), referenceNo: null }] });
+      payNow: [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: fromBill.toNumber(), referenceNo: null }] }, { locationId: job.locationId });
     // the note belongs to the job bill: later returns on the bill count it, and the commission follows (commissions.ts)
     await tx.update(s.documents).set({ parentId: doc.id, locationId: job.locationId }).where(and(eq(s.documents.id, r.id), eq(s.documents.businessId, job.businessId)));
     await syncDocumentCommissions(tx, session, doc.id);
@@ -1160,6 +1189,112 @@ async function refundable(tx: Tx, job: Pick<Job, "id" | "businessId">, doc: { id
     coalesce((select sum(pa.amount) from payment_allocations pa join documents rt on rt.id = pa.document_id where rt.parent_id = ${doc.id} and rt.type = 'sale_return' and rt.status = 'final'), 0)::text as back`);
   const received = new Decimal(r?.received ?? 0), back = new Decimal(r?.back ?? 0);
   return { received: received.plus(advanceLeft), refunded: Decimal.max(back, new Decimal(adv.refunded)), advanceLeft, refundable: advanceLeft.plus(Decimal.max(received.minus(back), 0)) };
+}
+
+/** Edit bill, up to the point of saving: rights, the new lines and discount, and what the bill will come to. */
+async function editedBill(tx: Tx, session: Session, input: z.infer<typeof editBillSchema>) {
+  const job = await loadJob(tx, session, input.jobId);
+  if (!can(session, "sale.update")) throw new AppError("You need permission: sale.update (edit a billed invoice)");
+  if (job.status !== "delivered" || job.isInternal || !job.saleDocumentId) throw new AppError("Only a delivered job with a bill can be changed here", undefined, "CONFLICT");
+  const cur = await currentLines(tx, job, "final");
+  const wars = await lineWarranties(tx, job.saleDocumentId);
+  const [doc] = await tx.select().from(s.documents).where(and(eq(s.documents.id, job.saleDocumentId), eq(s.documents.businessId, job.businessId)));
+  const known = new Set(cur.map((l) => l.lineId)); const sent = [...input.lines.map((l) => l.lineId), ...input.removed];
+  if (new Set(sent).size !== sent.length || sent.length !== known.size || sent.some((id) => !known.has(id))) throw new AppError("The bill was changed meanwhile — reload the job and try again", undefined, "CONFLICT");
+  if (input.removed.length && !can(session, "repair.remove_parts")) throw new AppError("You need permission: repair.remove_parts");
+  const lines: JobLine[] = []; const said: string[] = [];
+  for (const c of cur) {
+    const inp = input.lines.find((l) => l.lineId === c.lineId);
+    if (!inp) { said.push(`removed ${c.name}`); continue; }
+    const r = await changedLine(tx, session, job, c, inp);
+    if (r.changed) {
+      if (!can(session, "repair.add_parts")) throw new AppError("You need permission: repair.add_parts");
+      said.push(`${c.name} ${r.said}`);
+    }
+    // the part's last day may have been set by hand (Change warranty): it stays unless its days change here
+    const sameDays = (r.line.warrantyDays ?? null) === (c.input.warrantyDays ?? null);
+    lines.push({ ...r.line, warrantyUntil: sameDays ? wars.get(c.lineId)?.until ?? null : null });
+  }
+  if (input.add.length && !can(session, "repair.add_parts")) throw new AppError("You need permission: repair.add_parts");
+  const warnings: string[] = [];
+  for (const a of input.add) {
+    const r = await newLine(tx, session, job, a, lines);
+    if (r.line.serials?.some((n) => lines.some((l) => l.serials?.includes(n)))) throw new AppError(`${r.line.serials[0]} is on the bill twice`, "serial");
+    lines.push(r.line); said.push(`added ${r.name} × ${a.quantity}`);
+    if (r.warning) warnings.push(r.warning);
+  }
+  if (!lines.length) throw new AppError("Keep at least one line on the bill. To take everything off, make a return on the bill.");
+  // the job discount
+  const typed = input.discountType !== undefined ? input.discountType : (job.discountType as "fixed" | "percentage" | null);
+  const value = input.discountValue ?? Number(job.discountValue ?? 0);
+  const discountType = typed && value > 0 ? typed : null, discountValue = discountType ? value : 0;
+  const discChanged = (job.discountType ?? null) !== discountType || new Decimal(job.discountValue ?? 0).minus(discountValue).abs().gte(0.00005);
+  if (discChanged) {
+    if (!can(session, "repair.discount")) throw new AppError("You need permission: repair.discount", "discountValue");
+    if (discountType === "percentage" && discountValue > 100) throw new AppError("A discount can't be more than 100%", "discountValue");
+    said.push(discountType ? `job discount ${discText(discountType, discountValue)}` : "job discount removed");
+  }
+  // everything else on the bill stays as it is, its date too
+  const sale = saleSchema.parse({ id: doc!.id, status: "final", subType: "repair", contactId: doc!.contactId, locationId: doc!.locationId, priceGroupId: doc!.priceGroupId, docDate: new Date(doc!.docDate).toISOString(), referenceNo: doc!.referenceNo, notes: doc!.notes,
+    shippingCharges: doc!.shippingCharges ?? 0, otherCharges: doc!.otherCharges ?? [], staffNote: doc!.staffNote, lines, discountType, discountValue, payments: input.payments });
+  const total = new Decimal(await saleTotalTx(tx, session, sale, new Date(doc!.docDate)));
+  if (discountType === "fixed" && total.lt(0)) throw new AppError("The discount is more than the bill", "discountValue");
+  return { job, doc: doc!, sale, lines, said, warnings, total, discChanged, discountType, discountValue };
+}
+
+/** The delivered job a repair bill belongs to, when this user may open it. */
+export async function billJobId(session: Session, documentId: number): Promise<number | null> {
+  const [j] = await (await getDb()).select().from(s.repairJobs).where(and(eq(s.repairJobs.businessId, session.business!.id), eq(s.repairJobs.saleDocumentId, documentId), eq(s.repairJobs.status, "delivered"), isNull(s.repairJobs.deletedAt))).limit(1);
+  return j && canSeeJob(session, j) ? j.id : null;
+}
+
+/** Is Edit bill offered on this job? `why` = what locks the bill, for the job page (null = nothing to say). The save checks again. */
+export async function billEditState(session: Session, job: Pick<Job, "status" | "isInternal" | "saleDocumentId" | "businessId">): Promise<{ can: boolean; why: string | null }> {
+  const no = (why: string | null = null) => ({ can: false, why });
+  if (job.status !== "delivered" || job.isInternal || !job.saleDocumentId || !can(session, "sale.update")) return no();
+  const db = await getDb();
+  const [d] = await db.select().from(s.documents).where(and(eq(s.documents.id, job.saleDocumentId), eq(s.documents.businessId, job.businessId)));
+  if (!d || d.status !== "final" || (!can(session, "sale.view_all") && d.createdBy !== session.user.id)) return no();
+  const days = session.business!.transactionEditDays ?? 30;
+  if (days <= 0) return no("Editing bills is turned off in Settings › Business.");
+  if (!inEditWindow(d.finalisedAt ?? d.docDate, days)) return no(`Locked: bills can be edited for ${days} day${days === 1 ? "" : "s"} (Settings › Business).`);
+  const returns = await db.select({ status: s.documents.status }).from(s.documents).where(and(eq(s.documents.parentId, d.id), eq(s.documents.type, "sale_return"), sql`${s.documents.status} <> 'cancelled'`));
+  if (returns.length) return no("Locked: this bill has a return or refund.");
+  if (!finalEditable({ ...d, returns }, days)) return no();
+  try { await assertNotWithZatca(db as never, d.id); } catch (e) { return no(e instanceof AppError ? e.message : null); }
+  return { can: true, why: null };
+}
+
+/** What Edit bill would do: the new total, and what is left to collect or was paid too much. Nothing is saved. */
+export async function previewBillEdit(tx: Tx, session: Session, input: z.infer<typeof editBillSchema>) {
+  const b = await editedBill(tx, session, input);
+  const diff = b.total.minus(b.doc.paidTotal);
+  return { changed: b.said.length > 0, was: new Decimal(b.doc.grandTotal).toFixed(2), total: b.total.toFixed(2), due: Decimal.max(diff, 0).toFixed(2), over: Decimal.max(diff.neg(), 0).toFixed(2), warnings: b.warnings };
+}
+
+/**
+ * Edit bill: correct the parts, labour, prices and discount of a delivered job. The normal edit of a billed invoice does
+ * the work (sale-post editFinalSaleTx: the edit window, returns, signed e-invoices, stock, commission, points); the bill
+ * keeps its number and date and the job stays delivered. Money paid above the new total stays as the customer's advance,
+ * or is given back now.
+ */
+export async function editBill(tx: Tx, session: Session, input: z.infer<typeof editBillSchema>) {
+  const b = await editedBill(tx, session, input); const { job } = b;
+  if (!b.said.length) throw new AppError("Nothing was changed on the bill");
+  if (input.giveBack && !can(session, "payment.refund")) throw new AppError("You need permission: payment.refund");
+  const r = await editFinalSaleTx(tx, session, b.sale);
+  await stampCosts(tx, job, r.id, b.lines, localDay(job.deliveredAt ?? new Date(), session.business!.timeZone));
+  if (b.discChanged) await tx.update(s.repairJobs).set({ discountType: b.discountType, discountValue: new Decimal(b.discountValue).toFixed(4), updatedAt: new Date() }).where(eq(s.repairJobs.id, job.id));
+  const over = new Decimal(r.keptAsAdvance); let refunded = "0.00";
+  if (input.giveBack && over.gt(0.004)) {
+    const back = await refundContactTx(tx, session, { contactId: job.contactId, side: "customer", amount: over.toNumber(), paymentMethodId: input.giveBack.paymentMethodId, accountId: input.giveBack.accountId, paidAt: new Date().toISOString(), referenceNo: null, note: `Refund — repair job ${job.jobNo} · bill changed from ${new Decimal(b.doc.grandTotal).toFixed(2)} to ${new Decimal(r.grandTotal).toFixed(2)}`, documentId: null }, { locationId: job.locationId });
+    await tx.update(s.payments).set({ refType: "repair_job", refId: job.id }).where(and(eq(s.payments.id, back.id), eq(s.payments.businessId, job.businessId)));
+    refunded = back.amount;
+  }
+  const kept = over.minus(refunded).toFixed(2);
+  const money = [Number(refunded) > 0 ? `${refunded} given back` : null, Number(kept) > 0 ? `${kept} kept as advance` : null].filter(Boolean);
+  await logEvent(tx, session, job, null, [`Bill ${r.docNo} changed: ${new Decimal(b.doc.grandTotal).toFixed(2)} → ${new Decimal(r.grandTotal).toFixed(2)}`, ...b.said, ...money, input.note].filter(Boolean).join(" · "));
+  return { docNo: r.docNo, total: r.grandTotal, due: r.due, change: r.change, kept, refunded, warnings: b.warnings };
 }
 
 /** Internal (refurbish) job: nothing is billed — the parts leave stock and their cost plus labour goes onto the phone. */
@@ -1204,8 +1339,8 @@ async function deliverInternal(tx: Tx, session: Session, job: Job) {
 
 /** Cancel / return unrepaired: the draft bill goes; an optional inspection charge is a small sale. Advance stays in the wallet. */
 export async function cancelJob(tx: Tx, session: Session, input: z.infer<typeof cancelSchema>) {
-  await requireAccounts(tx, session.business!.id, input.payments ?? []);
   const job = await loadJob(tx, session, input.jobId);
+  await requireAccounts(tx, session.business!.id, job.locationId, input.payments ?? []);
   assertOpen(job);
   assertMove(job.status, input.as);
   const draft = job.saleDocumentId;

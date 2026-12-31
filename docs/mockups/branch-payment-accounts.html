@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Branch payment accounts mock-up</title>
+<style>
+  :root { --brand:#0B3D91; --accent:#1A5FE0; --soft:#E8F0FD; --stop:#C62828; --ink:#121C2E; --ink-2:#5B6882; --line:#D5DEEA; --line-soft:#E6ECF5; --zebra:#F4F7FC; --app:#EEF3FA; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#dfe5ee; color:var(--ink); font:14px/1.4 "IBM Plex Sans",system-ui,sans-serif; font-variant-numeric:tabular-nums; }
+  button, select, input { font:inherit; color:inherit; } button { cursor:pointer; }
+  :is(button,select,input):focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  .demo { display:flex; flex-wrap:wrap; gap:8px 10px; align-items:center; padding:10px 16px; background:#fff; border-bottom:1px solid var(--line); } .demo b { margin-right:auto; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:7px; background:#fff; overflow-x:auto; max-width:100%; }
+  .seg button { height:32px; padding:0 11px; border:0; border-right:1px solid var(--line-soft); background:none; font-size:13px; white-space:nowrap; } .seg button:last-child { border-right:0; }
+  .seg button[aria-pressed=true] { background:var(--brand); color:#fff; font-weight:600; }
+  .frame { position:relative; max-width:1080px; margin:16px auto; background:var(--app); border:1px solid #c9d2df; border-radius:10px; overflow:hidden; }
+  .band { height:44px; background:var(--brand); color:#fff; display:flex; align-items:center; padding:0 14px; font-weight:600; }
+  .page { padding:14px 16px 18px; min-height:520px; }
+  h1 { margin:0; font-size:22px; font-weight:600; } h2 { margin:0; font-size:15px; }
+  .desc { margin:3px 0 12px; color:var(--ink-2); font-size:13px; }
+  small { display:block; color:var(--ink-2); font-size:12.5px; font-weight:400; } .bad { color:var(--stop); }
+  .box { background:#fff; border:1px solid var(--line); border-radius:10px; } .scroll { overflow-x:auto; }
+  .cols { display:grid; grid-template-columns:230px 1fr; gap:12px; align-items:start; }
+  .list button { display:block; width:100%; text-align:left; border:0; border-bottom:1px solid var(--line-soft); background:none; padding:9px 12px; font-weight:600; } .list button:last-child { border-bottom:0; }
+  .list button[aria-current=true] { background:var(--soft); color:var(--brand); }
+  .hd { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:11px 14px; border-bottom:1px solid var(--line-soft); }
+  .choice { display:grid; grid-template-columns:1fr 1fr; gap:10px; padding:12px 14px; }
+  .choice label { display:flex; gap:9px; border:1px solid var(--line); border-radius:8px; padding:10px 12px; cursor:pointer; font-weight:600; } .choice label:has(:checked) { border-color:var(--accent); background:var(--soft); }
+  input[type=radio], input[type=checkbox] { width:17px; height:17px; margin:1px 0 0; accent-color:var(--brand); flex:none; }
+  table { width:100%; border-collapse:collapse; } th { text-align:left; font-size:13px; font-weight:500; color:var(--ink-2); background:var(--zebra); white-space:nowrap; }
+  th, td { padding:8px 14px; border-top:1px solid var(--line-soft); vertical-align:middle; } .off { color:var(--ink-2); }
+  select, .in { height:36px; border:1px solid var(--line); border-radius:7px; background:#fff; padding:0 9px; width:100%; }
+  .btn { height:36px; border:1px solid var(--line); border-radius:7px; background:#fff; padding:0 14px; font-weight:600; font-size:13.5px; } .btn.main { background:var(--brand); border-color:var(--brand); color:#fff; } .btn:disabled { opacity:.45; cursor:default; }
+  .link { border:0; background:none; padding:0; color:var(--accent); font-weight:600; font-size:13.5px; }
+  .ft { display:flex; justify-content:flex-end; align-items:center; gap:8px; padding:11px 14px; border-top:1px solid var(--line-soft); } .ft small { margin-right:auto; }
+  .veil { position:absolute; inset:0; background:rgba(18,28,46,.4); display:grid; place-items:center; padding:12px; z-index:5; } .modal { width:100%; max-width:440px; }
+  .modal .bd { padding:12px 14px; display:grid; gap:10px; } .modal label { font-weight:500; font-size:13px; } .modal :is(select,.in) { display:block; margin-top:3px; }
+  .pay { max-width:460px; margin:0 auto; } .meth { display:grid; grid-template-columns:repeat(auto-fit,minmax(92px,1fr)); gap:8px; } .meth button { height:44px; border:1px solid var(--line); border-radius:8px; background:#fff; font-weight:600; } .meth button[aria-pressed=true] { background:var(--brand); color:#fff; border-color:var(--brand); }
+  .into { background:var(--soft); border-radius:8px; padding:10px 12px; margin-top:12px; }
+  .toast { position:fixed; left:50%; bottom:22px; transform:translateX(-50%); background:var(--ink); color:#fff; border-radius:8px; padding:9px 16px; z-index:9; }
+  .phone { max-width:390px; border-radius:18px; } .phone .page { padding:12px; } .phone h1, .phone .desc { display:none; }
+  .phone .cols, .phone .choice { grid-template-columns:1fr; } .phone :is(select,.in,.btn) { height:42px; } .phone .ft { flex-wrap:wrap; } .phone .ft small { width:100%; } .phone .ft .btn { flex:1; }
+  .row { padding:11px 14px; border-top:1px solid var(--line-soft); } .row > label { display:flex; gap:9px; font-weight:600; margin-bottom:7px; } .card { padding:12px 14px; margin-bottom:10px; } .card p { display:flex; justify-content:space-between; gap:12px; margin:6px 0 0; } .card p span:last-child { text-align:right; }
+</style>
+</head>
+<body>
+<div class="demo"><b>Mock-up: payment accounts for each branch (sample data)</b><div class="seg" id="scr"></div><div class="seg" id="view"></div></div>
+<div id="app"></div>
+<div id="toast" role="status"></div>
+<script>
+const BR = ["Kakkanad","Edappally","Aluva"];
+const M = [["cash","Cash",["Cash"]],["upi","UPI",["UPI","Bank"]],["card","Card",["Bank"]],["bank","Bank transfer",["Bank"]],["credit","Credit",[]]];
+// at: the branch the account belongs to; null = shared by all branches
+let ACC = [
+  { id:1, name:"Cash drawer", type:"Cash", at:null }, { id:2, name:"Main UPI", type:"UPI", at:null, upi:"mainshop@upi" }, { id:3, name:"Company current account", type:"Bank", at:null },
+  { id:4, name:"Edappally cash", type:"Cash", at:1 }, { id:5, name:"Edappally UPI", type:"UPI", at:1, upi:"edappally@upi" }, { id:6, name:"Edappally bank account", type:"Bank", at:1 },
+  { id:7, name:"Aluva cash", type:"Cash", at:2 } ];
+const MASTER = { cash:1, upi:2, card:3, bank:3 };
+const blank = () => ({ own:false, on:{ cash:1, upi:1, card:1, bank:1, credit:1 }, acc:{} });
+let saved = [blank(), { own:true, on:{ cash:1, upi:1, card:1, bank:1, credit:1 }, acc:{ cash:4, upi:5, card:6 } }, { own:true, on:{ cash:1, upi:1, card:0, bank:1, credit:0 }, acc:{ cash:7 } }];
+const copy = o => JSON.parse(JSON.stringify(o));
+let cur = copy(saved), scr = "set", view = innerWidth < 700 ? "phone" : "desk", b = 1, modal = null, payM = "cash";
+const $ = q => document.querySelector(q), esc = t => String(t).replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
+const ph = () => view === "phone", acc = id => ACC.find(a => a.id === id), dirty = () => JSON.stringify(cur[b]) !== JSON.stringify(saved[b]);
+const isOn = (s,k) => !s.own || !!s.on[k], into = (s,k) => acc((s.own && s.acc[k]) || MASTER[k]);
+const seg = (l,on,key) => l.map(([k,t]) => `<button data-${key}="${k}" aria-pressed="${k === on}">${t}</button>`).join("");
+const state = s => !s.own ? "Master accounts" : Object.keys(s.acc).length ? "Its own accounts" : "Its own choice of methods";
+const where = a => `${esc(a.name)}${a.upi ? ` (${esc(a.upi)})` : ""}`;
+
+function pick(k, types) { const s = cur[b], fit = ACC.filter(a => types.includes(a.type)), opt = a => `<option value="${a.id}" ${s.acc[k] === a.id ? "selected" : ""}>${where(a)}</option>`;
+  const mine = fit.filter(a => a.at === b), shared = fit.filter(a => a.at === null && a.id !== MASTER[k]);
+  return `<select id="acc-${k}" data-acc="${k}" aria-label="Account for ${k}" ${s.on[k] ? "" : "disabled"}><option value="">Master: ${where(acc(MASTER[k]))}</option>${mine.length ? `<optgroup label="${BR[b]} accounts">${mine.map(opt).join("")}</optgroup>` : ""}${shared.length ? `<optgroup label="Shared accounts">${shared.map(opt).join("")}</optgroup>` : ""}<option value="new">+ New account for ${BR[b]}</option></select>`; }
+function setScreen() { const s = cur[b], none = s.own && !["cash","upi","card","bank"].some(k => s.on[k]);
+  const tick = (k,l) => `<input type="checkbox" id="on-${k}" data-on="${k}" ${s.on[k] ? "checked" : ""} aria-label="Use ${l} in ${BR[b]}">`;
+  const dest = (k,t) => k === "credit" ? `<small>No account. It stays on the customer's balance.</small>` : s.own ? pick(k,t) : where(acc(MASTER[k]));
+  const body = ph() ? M.map(([k,l,t]) => `<div class="row"><label>${s.own ? tick(k,l) : ""}${l}</label>${dest(k,t)}</div>`).join("")
+    : `<table><thead><tr>${s.own ? `<th style="width:70px">Use</th>` : ""}<th style="width:160px">Payment method</th><th>Money goes into</th></tr></thead><tbody>${M.map(([k,l,t]) => `<tr>${s.own ? `<td>${tick(k,l)}</td>` : ""}<td class="${isOn(s,k) ? "" : "off"}"><b>${l}</b></td><td>${dest(k,t)}</td></tr>`).join("")}</tbody></table>`;
+  const branches = ph() ? `<select id="branch" aria-label="Branch">${BR.map((n,i) => `<option value="${i}" ${i === b ? "selected" : ""}>${n}: ${state(cur[i])}</option>`).join("")}</select>`
+    : `<div class="box list" style="overflow:hidden">${BR.map((n,i) => `<button data-b="${i}" aria-current="${i === b}">${n}<small>${state(cur[i])}</small></button>`).join("")}</div>`;
+  return `<h1>Branch payment accounts</h1><p class="desc">Choose where each branch's money goes: the master accounts, or its own.</p><div class="cols">${branches}<div class="box">
+    <div class="hd"><h2>${BR[b]}</h2>${s.own ? `<button class="link" data-new="">+ New account</button>` : ""}</div>
+    <div class="choice"><label><input type="radio" name="own" id="own-0" value="0" ${s.own ? "" : "checked"}><span>Use the master accounts<small>Same methods and accounts as the company.</small></span></label><label><input type="radio" name="own" id="own-1" value="1" ${s.own ? "checked" : ""}><span>Set up its own<small>Choose methods and accounts for this branch.</small></span></label></div>
+    ${body}<div class="ft"><small class="${none ? "bad" : ""}">${none ? "Keep at least one method besides Credit." : "Used for new payments. Past payments stay where they are."}</small><button class="btn" data-act="cancel" ${dirty() ? "" : "disabled"}>Cancel</button><button class="btn main" data-act="save" ${dirty() && !none ? "" : "disabled"}>Save</button></div></div></div>`; }
+function allScreen() { const cell = (s,k) => !isOn(s,k) ? `<span class="off">Not used</span>` : k === "credit" ? "Used" : `${esc(into(s,k).name)}${s.own && s.acc[k] ? "" : `<small>Master</small>`}`;
+  const t = ph() ? saved.map((s,i) => `<div class="box card"><b>${BR[i]}</b><small>${state(s)}</small>${M.map(([k,l]) => `<p><span class="off">${l}</span><span>${cell(s,k)}</span></p>`).join("")}<p><button class="link" data-edit="${i}">Change</button></p></div>`).join("")
+    : `<div class="box scroll"><table><thead><tr><th>Branch</th>${M.map(m => `<th>${m[1]}</th>`).join("")}<th></th></tr></thead><tbody>${saved.map((s,i) => `<tr><td><b>${BR[i]}</b><small>${state(s)}</small></td>${M.map(m => `<td>${cell(s,m[0])}</td>`).join("")}<td><button class="link" data-edit="${i}">Change</button></td></tr>`).join("")}</tbody></table></div>`;
+  return `<h1>Branch payment accounts</h1><p class="desc">Every branch together. "Master" means the branch follows the company's account.</p>${t}`; }
+function payScreen() { const s = saved[b], ms = M.filter(m => isOn(s,m[0])); if (!ms.some(m => m[0] === payM)) payM = ms[0][0];
+  return `<div class="pay box"><div class="hd"><h2>Take payment</h2><select id="branch" aria-label="Branch" style="width:auto">${BR.map((n,i) => `<option value="${i}" ${i === b ? "selected" : ""}>${n}</option>`).join("")}</select></div><div style="padding:14px"><small>Amount to pay</small><b style="font-size:28px;color:var(--accent)">₹1,250.00</b><div class="meth" style="margin-top:12px">${ms.map(m => `<button data-pay="${m[0]}" aria-pressed="${m[0] === payM}">${m[1]}</button>`).join("")}</div><div class="into">${payM === "credit" ? "Stays on the customer's balance" : `Into <b>${where(into(s,payM))}</b>`}</div></div></div><p class="desc" style="text-align:center;margin-top:12px">Staff see only the branch's methods. The account is filled in for them.</p>`; }
+function modalBox() { if (!modal) return ""; const bank = modal.type !== "Cash";
+  return `<div class="veil"><form class="modal box" role="dialog" aria-modal="true" aria-label="New account"><div class="hd"><h2>New account for ${BR[b]}</h2></div><div class="bd"><label>Name<input class="in" id="m-name" required value="${esc(modal.name)}" placeholder="${BR[b]} cash"></label><label>Type<select id="m-type">${["Cash","UPI","Bank"].map(t => `<option ${t === modal.type ? "selected" : ""}>${t}</option>`).join("")}</select></label>${bank ? `<label>UPI ID (optional)<input class="in" id="m-upi" value="${esc(modal.upi)}" placeholder="shop@upi"></label>` : ""}<label>Opening balance<input class="in" id="m-open" inputmode="decimal" placeholder="0.00"></label><small>Only ${BR[b]} can use this account.</small></div><div class="ft"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn main">Add account</button></div></form></div>`; }
+function draw(focus) { const id = focus ?? document.activeElement?.id;
+  $("#scr").innerHTML = seg([["set","Set up a branch"],["all","All branches"],["pay","Taking a payment"]], scr, "scr"); $("#view").innerHTML = seg([["desk","Desktop"],["phone","Phone"]], view, "view");
+  $("#app").innerHTML = `<div class="frame ${view}"><div class="band">${ph() ? (scr === "pay" ? "Take payment" : "Branch payment accounts") : "Settings"}</div><div class="page">${{ set:setScreen, all:allScreen, pay:payScreen }[scr]()}</div>${modalBox()}</div>`;
+  if (id) document.getElementById(id)?.focus(); }
+let timer; const say = t => { $("#toast").innerHTML = `<div class="toast">${esc(t)}</div>`; clearTimeout(timer); timer = setTimeout(() => $("#toast").innerHTML = "", 2200); };
+const openNew = k => { modal = { k, type:k ? M.find(m => m[0] === k)[2][0] : "Cash", name:"", upi:"" }; draw("m-name"); };
+const go = i => { if (dirty()) { cur[b] = copy(saved[b]); say("Changes not saved were dropped"); } b = i; };
+const close = () => { const k = modal.k; modal = null; draw(k ? "acc-" + k : null); };
+document.addEventListener("click", e => { const t = e.target.closest("button"); if (!t) return; const d = t.dataset;
+  if (d.scr) { go(b); modal = null; scr = d.scr; draw(); } else if (d.view) { view = d.view; draw(); } else if (d.b) { go(+d.b); draw(); } else if (d.edit) { go(+d.edit); scr = "set"; draw(); }
+  else if (d.pay) { payM = d.pay; draw(); } else if ("new" in d) openNew(""); else if (d.act === "close") close(); else if (d.act === "cancel") { cur[b] = copy(saved[b]); draw(); }
+  else if (d.act === "save") { saved[b] = copy(cur[b]); say(`${BR[b]} saved`); draw(); } });
+document.addEventListener("change", e => { const t = e.target, s = cur[b];
+  if (t.id === "branch") { go(+t.value); draw(); } else if (t.name === "own") { s.own = t.value === "1"; draw(); } else if (t.dataset.on) { s.on[t.dataset.on] = t.checked ? 1 : 0; draw(); }
+  else if (t.dataset.acc) { const k = t.dataset.acc; if (t.value === "new") return openNew(k); if (t.value) s.acc[k] = +t.value; else delete s.acc[k]; draw(); }
+  else if (t.id === "m-type") { modal.name = $("#m-name").value; modal.upi = $("#m-upi")?.value ?? modal.upi; modal.type = t.value; draw(); } });
+document.addEventListener("submit", e => { e.preventDefault(); const name = $("#m-name").value.trim(); if (!name) return; const a = { id:ACC.length + 1, name, type:modal.type, at:b, upi:$("#m-upi")?.value.trim() || undefined };
+  ACC.push(a); const k = modal.k; if (k && M.find(m => m[0] === k)[2].includes(a.type)) cur[b].acc[k] = a.id; say(`${name} added`); close(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && modal) close(); });
+draw();
+</script>
+</body>
+</html>

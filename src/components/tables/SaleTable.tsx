@@ -1,4 +1,5 @@
 "use client";
+import { payChoices } from "@/lib/payments/branch-accounts";
 import Link from "next/link";
 import { useState, useTransition, type ReactNode } from "react";
 import { openSalePrint } from "@/lib/print-sale";
@@ -131,7 +132,7 @@ export function SaleTable({ initial, loadMore, sort, sortLink, sym, businessName
     {merging && <MergeSelectedDialog sym={sym} picks={[...picked.values()]} onClose={() => setMerging(false)} onDone={() => { setMerging(false); setPicked(new Map()); router.refresh(); }} />}
     {/* outside the table: a click inside a row opens the bill */}
     {payRow && payment && (
-      <SalePaySheet id={payRow.id} docNo={payRow.docNo} due={due(payRow)} methods={payment.methods} accounts={payment.accounts} sym={sym}
+      <SalePaySheet id={payRow.id} docNo={payRow.docNo} due={due(payRow)} {...payChoices(payment.methods, payment.accounts, payRow.locationId)} sym={sym}
         customer={payRow.customer ? { name: payRow.customer, mobile: payRow.mobile } : null}
         onClose={() => setPayRow(null)} onDone={() => { setPayRow(null); router.refresh(); }} />
     )}

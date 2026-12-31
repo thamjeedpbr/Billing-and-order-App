@@ -63,7 +63,7 @@ export async function editWalletEntryTx(tx: Tx, session: Session, input: WalletE
     const [reg] = await tx.select({ status: s.cashRegisters.status }).from(s.cashRegisters).where(eq(s.cashRegisters.id, p.cashRegisterId));
     if (reg && reg.status !== "open") throw new AppError("This entry went through a cash register that is already closed and counted — record a new entry to correct it");
   }
-  const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: input.amount, referenceNo: null, tendered: null }]);
+  const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: input.amount, referenceNo: null, tendered: null }], { locationId: p.locationId, anyBranch: p.paymentMethodId === input.paymentMethodId && p.accountId === input.accountId });
   if (!m) throw new AppError("Pick how the money was paid", "paymentMethodId");
   if (m.kind === "credit") throw new AppError("'Credit' is not money — pick cash, bank, UPI…", "paymentMethodId");
   const to = {

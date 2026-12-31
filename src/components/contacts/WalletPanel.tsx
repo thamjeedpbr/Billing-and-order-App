@@ -141,7 +141,10 @@ function MoveModal({ kind, entry, side, contactId, name, max, locked = 0, lockFo
         ? `Corrects the entry of ${fmt(was, sym)} — the wallet balance and the account's statement follow.${topUp ? "" : ` Up to ${fmt(max + was, sym)} can be withdrawn.`}`
         : `${flow} the account you pick; it shows on that account's statement as "${label}".${topUp && lockFor != null ? " It is locked for investments as it comes in, so it can't pay their own bills." : ""}${topUp ? "" : (locked > 0.005 ? ` Up to ${fmt(max, sym)} can be withdrawn — ${fmt(locked, sym)} is kept for investments.` : ` Up to ${fmt(max, sym)} is in the wallet.`)}`}
       total={open ? "0.00" : max.toFixed(2)} openAmount={open ? (topUp ? (sup ? "Paying ahead" : "Adding to wallet") : (sup ? "Taking back" : "Withdrawing")) : undefined}
-      sym={sym} methods={methods} accounts={accounts}
+      sym={sym}
+      // correcting an entry: how it was paid stays on offer, even when this branch no longer uses it
+      methods={entry?.methodId && !methods.some((m) => m.id === entry.methodId) ? [...methods, { id: entry.methodId, name: entry.method ?? "As recorded", kind: "other" }] : methods}
+      accounts={entry?.accountId && !accounts.some((a) => a.id === entry.accountId) ? [...accounts, { id: entry.accountId, name: entry.account ?? "As recorded" }] : accounts}
       mode={out ? "pay" : "collect"} dated withNote canCredit={false} allowPartial allowAdvance={open} busy={pending}
       single={!!entry}
       extra={askVat ? <AdvanceVatPicker options={vat!} value={taxCategoryId} onChange={setTaxCategoryId} /> : undefined}

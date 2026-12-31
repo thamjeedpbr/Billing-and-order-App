@@ -5,6 +5,8 @@ import { scanLineAction, searchVariationsAction } from "@/lib/services/purchases
 import type { LineScan } from "@/lib/services/line-scan";
 import { CameraScan } from "@/components/shared/CameraScan";
 import { QuickProductModal } from "@/components/products/QuickProductModal";
+import { NewItemModal } from "@/components/products/NewItemModal";
+import { costBeforeTax, lineFromNewItem } from "@/lib/new-item-line";
 import { toast } from "@/components/ui/toast";
 import { lastRatesAction, type PastRate } from "@/lib/services/line-rates";
 import { addScannedProductAction } from "@/lib/services/barcode-lookup";
@@ -35,7 +37,7 @@ type Col = "item" | "qty" | "rate" | "mode" | "dtype" | "dval" | "tax" | "sell";
 
 export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId, priceGroups = [], makeLine, makeCustom, autoFocus, error, locationId = null, priceGroupId = null, lockPrice = false, canAddProduct = false, chooseBatch = false, batchDocId = null, phoneStart = false, scanFirst = null }: {
   /** phones: a new bill opens on the product list */ phoneStart?: boolean;
-  /** product.create: a scanned barcode no item has is made a product in the background and added (Scan to add) */
+  /** product.create: a scanned barcode no item has is made a product in the background and added (Scan to add); on a purchase a typed name can be made one too */
   /** sale: show "Select batch" when the item has more than one batch (sale.choose_batch) */ chooseBatch?: boolean; canAddProduct?: boolean;
   /** sale: the billed invoice being edited — what it holds counts as available in Select batch */ batchDocId?: number | null;
   /** the rate shows but can't be typed over (no edit-price permission) */
@@ -61,6 +63,9 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
   const [pickFor, setPickFor] = useState<string | null>(null);
   const [newCode, setNewCode] = useState<string | null>(null);
   const [detailsFor, setDetailsFor] = useState<string | null>(null);
+  // purchase: make a product from a typed name (`line` = nothing on the bill yet) or from a custom line already there
+  const [newItem, setNewItem] = useState<{ line: EditLine; onBill: boolean } | null>(null);
+  const canMakeItem = kind === "purchase" && canAddProduct;
   // a product barcode (digits only, EAN-8 … GTIN-14 long) that no item has: add the product from it
   const offerNew = canAddProduct;
   const looksLikeBarcode = (q: string) => /^\d{8,14}$/.test(q.trim());
@@ -193,9 +198,10 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
     <div>
       {error}
       <PhoneLines kind={kind} lines={lines} cols={cols} taxCats={taxCats} sym={sym} lockPrice={lockPrice} startOpen={phoneStart && lines.length === 0} locationId={locationId}
-        set={set} remove={(k) => setLines((ls) => ls.filter((x) => x.key !== k))} makeLine={makeLine} makeCustom={makeCustom} add={addAt} onCode={onCamera} onPickUnit={setPickFor}
+        set={set} remove={(k) => setLines((ls) => ls.filter((x) => x.key !== k))} makeLine={makeLine} makeCustom={makeCustom} add={addAt} onNew={canMakeItem ? (name) => setNewItem({ line: makeCustom(name), onBill: false }) : undefined} onCode={onCamera} onPickUnit={setPickFor}
         priceOf={(v) => makeLine(v).unitPrice} prices={phonePrices} onDetails={(l) => loadRates(l.variationId)}
         extra={(l) => (<>
+          {canMakeItem && (l.isCustom || l.variationId === 0 || l.sku.startsWith("CUSTOM")) && <button type="button" onClick={() => setNewItem({ line: l, onBill: true })} className="mt-1 h-9 rounded-lg border border-line px-3 text-[13.5px] font-semibold text-accent-2">+ Create product</button>}
           {l.scanned && <button type="button" onClick={() => setDetailsFor(l.key)} className="mt-1 h-9 rounded-lg border border-line px-3 text-[13.5px] font-semibold text-accent-2">+ Add product details</button>}
           {kind === "sale" && chooseBatch && l.variationId > 0 && !l.serialised && locationId && <SaleBatchPick variationId={l.variationId} locationId={locationId} value={l.layerId ?? ""} qty={l.quantity} sym={sym} onChange={(v) => set(l.key, { layerId: v })} docId={batchDocId} split={l.batches} onSplit={(picks, total) => set(l.key, { batches: picks, quantity: total })} />}
           {kind === "sale" && l.serialised && <button type="button" onClick={() => setPickFor(l.key)} disabled={!locationId} className={`mt-1 block w-full truncate rounded-[10px] border px-3 py-2 text-left text-[13.5px] ${(l.serials?.length ?? 0) === Number(l.quantity) && l.serials?.length ? "border-line text-ink-soft" : "border-accent bg-brand-soft font-semibold text-accent-2"}`}>{l.serials?.length ? serialNote(l.serials) : "Pick the IMEI / serial"}{(l.serials?.length ?? 0) !== Number(l.quantity) ? ` (${l.serials?.length ?? 0} of ${l.quantity})` : ""}</button>}
@@ -245,7 +251,8 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
                         search={search} optionKey={(o) => String(o.variationId)} renderOption={productOption}
                         onPick={(v) => replaceAt(i, v)}
                         onTextChange={custom ? (name) => set(l.key, { name }) : undefined}
-                        extras={(q) => (!custom && q && q !== l.name ? [{ label: `Use "${q}" as a custom item`, hint: "no stock", onSelect: (name) => { setLines((ls) => ls.map((x, j) => (j === i ? { ...makeCustom(name), key: x.key, quantity: x.quantity, unitPrice: x.unitPrice, note: x.note } : x))); grid.focusCell(i, 1); } }] : [])}
+                        extras={(q) => (!custom && q && q !== l.name ? [{ label: `Use "${q}" as a custom item`, hint: "no stock", onSelect: (name) => { setLines((ls) => ls.map((x, j) => (j === i ? { ...makeCustom(name), key: x.key, quantity: x.quantity, unitPrice: x.unitPrice, note: x.note } : x))); grid.focusCell(i, 1); } },
+                          ...(canMakeItem ? [{ label: `Create "${q}" as a new product`, hint: "stock counted", onSelect: (name: string) => setNewItem({ line: { ...makeCustom(name), key: l.key, quantity: l.quantity, unitPrice: l.unitPrice, priceMode: l.priceMode, taxCategoryId: l.taxCategoryId, taxRate: l.taxRate, note: l.note }, onBill: true }) }] : [])] : [])}
                       />
                       <span className="pointer-events-none absolute right-1.5 top-1/2 flex -translate-y-1/2 gap-1">
                         {custom && <Badge tone="blue">custom</Badge>}
@@ -254,7 +261,7 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
                       </span>
                     </div>
                     <LineNote value={l.note} onChange={(v) => set(l.key, { note: v })} meta={custom ? "No stock" : [l.sku, l.unit].filter(Boolean).join(" · ")}
-                      extra={l.scanned && <button type="button" tabIndex={-1} onClick={() => setDetailsFor(l.key)} className="shrink-0 rounded border border-brand/40 px-1.5 text-[10.5px] font-medium text-brand hover:bg-brand-soft" title="New product from its barcode — add its price, cost, tax… (optional)">+ Add details</button>} />
+                      extra={custom && canMakeItem ? <button type="button" tabIndex={-1} onClick={() => setNewItem({ line: l, onBill: true })} className="shrink-0 rounded border border-brand/40 px-1.5 text-[10.5px] font-medium text-brand hover:bg-brand-soft" title="Save this item in your products, so its stock is counted">+ Create product</button> : l.scanned && <button type="button" tabIndex={-1} onClick={() => setDetailsFor(l.key)} className="shrink-0 rounded border border-brand/40 px-1.5 text-[10.5px] font-medium text-brand hover:bg-brand-soft" title="New product from its barcode — add its price, cost, tax… (optional)">+ Add details</button>} />
                     {kind === "sale" && chooseBatch && !custom && !l.serialised && locationId && (
                       <SaleBatchPick variationId={l.variationId} locationId={locationId} value={l.layerId ?? ""} qty={l.quantity} sym={sym} onChange={(v) => set(l.key, { layerId: v })}
                         docId={batchDocId} split={l.batches} onSplit={(picks, total) => set(l.key, { batches: picks, quantity: total })} />
@@ -323,6 +330,7 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
                         // first, so a scanner's Enter on an unknown barcode opens it (TypeAheadCell takes the first extra row)
                         ...(offerNew && looksLikeBarcode(q) ? [{ label: `Add new product with barcode ${q}`, hint: "looks it up · details later", onSelect: (c: string) => void addFromBarcode(c) }] : []),
                         { label: `Add "${q}" as a custom item`, hint: "no stock · type its rate", onSelect: (name: string) => addAt(makeCustom(name)) },
+                        ...(canMakeItem ? [{ label: `Create "${q}" as a new product`, hint: "stock counted", onSelect: (name: string) => setNewItem({ line: makeCustom(name), onBill: false }) }] : []),
                       ] : [])}
                     />
                   </div>
@@ -344,6 +352,15 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
       </div>
       <p className="mt-1.5 text-[11.5px] text-ink-soft max-sm:hidden"><span className="kbd">Enter</span> next cell · <span className="kbd">↑</span><span className="kbd">↓</span> rows · <span className="kbd">Ctrl+Del</span> remove line · <span className="kbd">Ctrl+D</span> copy line · on Rate, <span className="kbd">↓</span> picks a price group or an earlier rate</p>
       {newCode && <QuickProductModal code={newCode} kind={kind} onClose={() => setNewCode(null)} onCreated={(v) => { setNewCode(null); addAt(makeLine(v)); }} />}
+      {newItem && (
+        <NewItemModal name={newItem.line.name} cost={costBeforeTax(newItem.line)} taxCategoryId={newItem.line.taxCategoryId} onClose={() => setNewItem(null)}
+          onCreated={(r) => {
+            const { line, onBill } = newItem; setNewItem(null);
+            const made = lineFromNewItem(line, makeLine(r.variation), r);
+            if (onBill) setLines((ls) => ls.map((x) => (x.key === line.key ? made : x))); else addAt(made);
+            toast(`${made.name} saved in your products`);
+          }} />
+      )}
       {detailsLine?.scanned && (
         <QuickProductModal productId={detailsLine.scanned.productId} kind={kind} onClose={() => setDetailsFor(null)}
           prefill={kind === "sale" ? { price: detailsLine.unitPrice } : { cost: detailsLine.unitPrice, price: detailsLine.sellPriceInc }}

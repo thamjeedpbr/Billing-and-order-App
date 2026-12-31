@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { can, ForbiddenError, requirePermission } from "@/lib/auth/session";
 import { finalEditable } from "@/lib/sale-rules";
 import { getSale } from "@/lib/services/sales";
+import { billJobId } from "@/lib/services/repair";
 import { saleFormOptions } from "@/lib/services/sale-options";
 import { SaleForm, type SaleInitial } from "@/components/sales/SaleForm";
 import { getDb } from "@/lib/db/client";
@@ -16,6 +17,9 @@ export default async function EditSalePage({ params }: { params: Promise<{ id: s
   const { id } = await params;
   const sale = await getSale(session, Number(id));
   if (!sale || (sale.status !== "draft" && sale.status !== "final")) notFound();
+  // a repair job's bill is edited on its job, a rental's on the rental (services/sales.ts saveSale refuses both here)
+  if (sale.subType === "repair") { const jobId = await billJobId(session, sale.id); redirect(jobId ? `/repairs/${jobId}?do=edit-bill` : `/sales/${sale.id}`); }
+  if (sale.subType === "rental") redirect(`/sales/${sale.id}`);
   // the bill's own customer rides along; the picker searches the rest on the server
   const o = await saleFormOptions(session, { contactIds: [sale.contactId] });
   if (sale.status === "draft") { if (!can(session, "sale.create")) throw new ForbiddenError("sale.create"); }

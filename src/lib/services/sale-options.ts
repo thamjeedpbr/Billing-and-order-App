@@ -1,3 +1,4 @@
+import { withBranchAccounts } from "./branch-accounts";
 import { and, eq, isNull } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
@@ -89,8 +90,7 @@ export async function saleFormOptions(session: Session, opts: { contactIds?: Arr
     customers,
     locations,
     taxCats,
-    methods,
-    accounts,
+    ...(await withBranchAccounts(session, { methods, accounts })),
     priceGroups,
     defaultLocationId: session.user.defaultLocationId ?? locations[0]?.id ?? null,
     walkInId: walkIn[0]?.id ?? null,

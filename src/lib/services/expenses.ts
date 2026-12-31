@@ -132,7 +132,7 @@ async function payExpenseTx(tx: Tx, session: Session, id: number, line: PayLine 
   const bid = session.business!.id;
   const d = (await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "expense"))).for("update"))[0];
   if (!d || d.status === "cancelled" || !canSeeExpense(session, d)) throw new AppError("Expense not found");
-  const [method] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: line.paymentMethodId, accountId: line.accountId, amount: line.amount, referenceNo: null, tendered: null }]);
+  const [method] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: line.paymentMethodId, accountId: line.accountId, amount: line.amount, referenceNo: null, tendered: null }], { locationId: d.locationId });
   if (method?.kind === "credit") throw new AppError("Pick how it was paid", "paymentMethodId");
   const reg = await openRegisterFor(tx, session.user.id);
   const due = new Decimal(d.grandTotal).minus(d.paidTotal); if (new Decimal(line.amount).gt(due.plus(0.005))) throw new AppError(`Amount exceeds due (${due.toFixed(2)})`, "amount");
@@ -226,12 +226,13 @@ export async function getExpense(session: Session, id: number) {
   const forUser = d.expenseForUserId ? await db.query.users.findFirst({ where: eq(s.users.id, d.expenseForUserId) }) : null;
   return { ...d, category, asset, location, contact, payments: pays, createdByName: by ? `${by.firstName} ${by.lastName ?? ""}`.trim() : "", forUserName: forUser ? `${forUser.firstName} ${forUser.lastName ?? ""}`.trim() : null };
 }
-export async function expenseOptions(session: Session) {
+/** `locationId` as in paymentOptions: leave it out on a form with its own branch box. */
+export async function expenseOptions(session: Session, locationId?: number | null) {
   assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const categories = await db.select({ id: s.expenseCategories.id, name: s.expenseCategories.name, favourite: s.expenseCategories.isFavourite }).from(s.expenseCategories).where(and(eq(s.expenseCategories.businessId, bid), isNull(s.expenseCategories.deletedAt), eq(s.expenseCategories.isActive, true))).orderBy(s.expenseCategories.name);
   const locs = await db.select(SHOP_PICK).from(s.locations).where(and(eq(s.locations.businessId, bid), isNull(s.locations.deletedAt))).orderBy(...SHOP_ORDER);
-  const { methods, accounts } = await paymentOptions(session); // with kind / default account, as the payment sheet needs
+  const { methods, accounts } = await paymentOptions(session, locationId); // with kind / default account, as the payment sheet needs
   return { categories, locations: can(session, "location.access_all") ? locs : locs.filter((l) => session.locationIds.includes(l.id)), methods, accounts, defaultLocationId: session.user.defaultLocationId ?? locs[0]?.id ?? null, sym: session.business!.currencySymbol };
 }
 

@@ -1,4 +1,5 @@
 "use client";
+import { branchRepick, payChoices } from "@/lib/payments/branch-accounts";
 import { useCameraPhoto } from "@/components/shared/CameraPhoto";
 import { MultiPayField, splitProblem, type SplitLine } from "@/components/payments/MultiPay";
 import { asPayments } from "@/lib/payments/multi-pay";
@@ -79,7 +80,7 @@ const LOCKS = [["none", "None"], ["pin", "PIN"], ["password", "Password"], ["pat
  * technician and date are the same for all or each item's own.
  * Ctrl+S saves, Esc goes back, F2 adds an item, F4 picks the customer.
  */
-export function NewJobForm({ customers: initialCustomers, locations, users, methods, accounts, defaultLocationId, settings, sym, canAssign, defaultTechnicianId, canPrint, canBackdate = false, canLearnChips = false, canEditPrice = false, suggestions, catalog: initialCatalog, agents = [] }: {
+export function NewJobForm({ customers: initialCustomers, locations, users, methods: allMethods, accounts: allAccounts, defaultLocationId, settings, sym, canAssign, defaultTechnicianId, canPrint, canBackdate = false, canLearnChips = false, canEditPrice = false, suggestions, catalog: initialCatalog, agents = [] }: {
   customers: CustomerOption[]; locations: Array<{ id: number; name: string }>; users: Array<{ id: number; name: string }>;
   methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; defaultLocationId: number | null; settings: RepairSettings; sym: string;
   canAssign: boolean; defaultTechnicianId: number | null; canPrint: boolean;
@@ -163,9 +164,16 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
     set(d.key, { deviceType: key, itemDetails: {}, problems: keep(d.problems, L.problems), accessoriesIn: keep(d.accessoriesIn, L.accessories), missingItems: keep(d.missingItems, L.missing), risks: keep(d.risks, L.risks),
       condition: Object.fromEntries(Object.entries(d.condition).filter(([q]) => L.conditions.includes(q))), ...(L.type.lock ? {} : { lockType: "none" as const, lockSecret: "" }) });
   };
+  // a branch with its own payment accounts shows only its ways of paying
+  const { methods, accounts } = payChoices(allMethods, allAccounts, Number(locationId) || null);
   const money = methods.filter((m) => m.kind !== "credit" && m.code !== "credit");
   const [split, setSplit] = useState<SplitLine[] | null>(null); // Multi-pay
   const [adv, setAdv] = useState({ amount: "", methodId: String(money[0]?.id ?? ""), accountId: "", ref: "" });
+  const pickLocation = (v: string) => {
+    setLocationId(v);
+    const next = branchRepick(payChoices(allMethods, allAccounts, Number(v) || null).methods.filter((m) => m.kind !== "credit" && m.code !== "credit"), adv.methodId);
+    if (next) { setAdv({ ...adv, methodId: String(next.method?.id ?? ""), accountId: "" }); setSplit(null); }
+  };
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   // what "Create & print" prints, remembered on this device
@@ -285,7 +293,7 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
           </section>
           <div className="flex items-center justify-between border-b border-line-soft p-3 text-[14px]"><span className="text-ink-soft">Estimated total</span><b className="text-[15px] tabular-nums">{fmt(totalEstimate, sym)}</b></div>
           {(locations.length > 1 || canBackdate) && <SideSection title={locations.length > 1 ? "Shop" : "Received on"}>
-            {locations.length > 1 && <Select aria-label="Shop" value={locationId} onChange={(e) => setLocationId(e.target.value)}>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select>}
+            {locations.length > 1 && <Select aria-label="Shop" value={locationId} onChange={(e) => pickLocation(e.target.value)}>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select>}
             {canBackdate && <Field label={locations.length > 1 ? "Received on" : ""} hint="Leave empty for now"><Input type="datetime-local" aria-label="Received on" value={receivedAt} onChange={(e) => setReceivedAt(e.target.value)} /></Field>}
           </SideSection>}
           {agents.length > 0 && <SideSection title="Commission">

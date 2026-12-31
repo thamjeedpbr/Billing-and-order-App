@@ -9,12 +9,12 @@ import { toast } from "@/components/ui/toast";
 import { fmt, nowLocal } from "@/components/documents/money";
 import { SerialEntry } from "@/components/inventory/SerialEntry";
 
-export type ReceiveLine = { lineId: number; lineNo: number; name: string; sku: string; unit: string; ordered: string; received: string; unitCost: string; lotNumber: string; mfgDate: string; expiryDate: string; trackBatches: boolean; trackExpiry: boolean; serialised?: boolean; sellPriceInc: string; currentSell: string };
+export type ReceiveLine = { lineId: number; lineNo: number; name: string; sku: string; unit: string; ordered: string; received: string; unitCost: string; lotNumber: string; mfgDate: string; expiryDate: string; trackBatches: boolean; trackExpiry: boolean; serialised?: boolean; /** the product doesn't track stock: receiving adds nothing */ noStock?: boolean; sellPriceInc: string; currentSell: string };
 
 export function ReceiveForm({ id, docNo, supplier, location, lines: initial, sym }: { id: number; docNo: string; supplier: string; location: string; lines: ReceiveLine[]; sym: string }) {
   const [state, formAction, pending] = useActionState(receiveFormAction.bind(null, id), null);
   const router = useRouter();
-  useEffect(() => { if (state?.ok) { toast(state.data.status === "received" ? "Stock received — batches created" : "Partially received"); router.push(`/purchases/${id}?received=1`); } }, [state, router, id]);
+  useEffect(() => { if (state?.ok) { const un = state.data.untracked; if (un.length) toast(`Received, but not added to stock: ${un.slice(0, 3).join(", ")}${un.length > 3 ? ` and ${un.length - 3} more` : ""}. Track stock is off.`, "error"); else toast(state.data.status === "received" ? "Stock received — batches created" : "Partially received"); router.push(`/purchases/${id}?received=1`); } }, [state, router, id]);
   const err = state && !state.ok ? state.error : null;
   useEffect(() => { if (err && err.code !== "VALIDATION") toast(err.message, "error"); }, [err]);
   const [now] = useState(nowLocal);
@@ -49,7 +49,7 @@ export function ReceiveForm({ id, docNo, supplier, location, lines: initial, sym
               {lines.map((l, i) => (
                 <tr key={l.lineId} data-selected={Number(l.qtyNow) > 0}>
                   <td className="num text-ink-soft">{l.lineNo}<input type="hidden" name={`lines[${i}].lineId`} value={l.lineId} /></td>
-                  <td><div className="font-medium">{l.name}</div><div className="font-mono text-[11px] text-ink-soft">{l.sku} · {l.unit} {l.trackBatches && <Badge tone="amber">batch</Badge>} {l.trackExpiry && <Badge tone="blue">expiry</Badge>} {l.serialised && <Badge tone="blue">IMEI</Badge>}</div></td>
+                  <td><div className="font-medium">{l.name}</div><div className="font-mono text-[11px] text-ink-soft">{l.sku} · {l.unit} {l.trackBatches && <Badge tone="amber">batch</Badge>} {l.trackExpiry && <Badge tone="blue">expiry</Badge>} {l.serialised && <Badge tone="blue">IMEI</Badge>} {l.noStock && <span title="This product doesn't track stock: receiving it adds nothing to stock. Turn on Track stock on the product first."><Badge tone="amber">no stock</Badge></span>}</div></td>
                   <td className="num">{Number(l.ordered)}</td>
                   <td className="num text-ink-soft">{Number(l.received) || "—"}</td>
                   <td><Input name={`lines[${i}].quantity`} value={l.qtyNow} onChange={(e) => set(i, { qtyNow: e.target.value })} className={`${num} font-semibold`} inputMode="decimal" onFocus={(e) => e.target.select()} /></td>

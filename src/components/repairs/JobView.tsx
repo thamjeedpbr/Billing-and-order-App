@@ -16,6 +16,7 @@ import { fmtPts } from "@/lib/loyalty-config";
 import { CollectPaymentModal, type PaymentAccountOption, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
 import { AccountPick } from "@/components/payments/AccountPick";
 import { MessageModal, type MessageCtx } from "./JobMessages";
+import { EditBillModal } from "./EditBill";
 import { SalePaySheet } from "@/components/sales/SaleActions";
 import { TransferDialog, type Branch } from "./RepairTransfer";
 import { SignatureModal } from "@/components/shared/Signature";
@@ -27,7 +28,7 @@ import { CameraScan } from "@/components/shared/CameraScan";
 import { QuickProductModal } from "@/components/products/QuickProductModal";
 import { addScannedProductAction } from "@/lib/services/barcode-lookup";
 
-type Perms = Record<"changeStatus" | "assign" | "addParts" | "removeParts" | "editPrice" | "viewCost" | "viewLock" | "approve" | "deliver" | "cancel" | "reopen" | "print" | "share" | "advance" | "credit" | "update" | "delete" | "discount" | "backdate" | "editWarranty" | "refund" | "photo", boolean> & { addProduct?: boolean; /** money on a delivered job's bill */ collect?: boolean };
+type Perms = Record<"changeStatus" | "assign" | "addParts" | "removeParts" | "editPrice" | "viewCost" | "viewLock" | "approve" | "deliver" | "cancel" | "reopen" | "print" | "share" | "advance" | "credit" | "update" | "delete" | "discount" | "backdate" | "editWarranty" | "refund" | "photo", boolean> & { addProduct?: boolean; /** money on a delivered job's bill */ collect?: boolean; /** Edit bill on this delivered job (services/repair.ts billEditState) */ editBill?: boolean };
 /** Settings › Repair bits the job screen needs: the default warranty and the saved warranty terms. */
 export type WarrantyCfg = { days: number; terms: string[] };
 type DiscType = "fixed" | "percentage" | null;
@@ -60,7 +61,7 @@ export function JobActions({ v, perms, sym, methods, accounts, inspectionCharge,
   const todo = useSearchParams().get("do");
   // a status move opens a short dialog (note, photos, at Ready: when and fixed or not); Enter confirms
   const [moving, setMoving] = useState<string | null>(null);
-  const [modal, setModal] = useState<null | "deliver" | "cancel" | "reopen" | "transfer" | "delete">(todo === "deliver" && isOpenStatus(job.status) && perms.deliver ? "deliver" : null);
+  const [modal, setModal] = useState<null | "deliver" | "cancel" | "reopen" | "transfer" | "delete" | "editBill">(todo === "deliver" && isOpenStatus(job.status) && perms.deliver ? "deliver" : todo === "edit-bill" && perms.editBill ? "editBill" : null);
   // after Ready / Deliver / Close the matching WhatsApp message is offered straight away
   const [say, setSay] = useState<RepairMessageEvent | null>(todo === "whatsapp" && perms.share && !job.isInternal ? messageEventFor(job.status) : null);
   /** the status just given, until the page has it (the message names the new one) */
@@ -84,6 +85,7 @@ export function JobActions({ v, perms, sym, methods, accounts, inspectionCharge,
     {open && perms.deliver && job.status !== "waiting_approval" && <Button variant="money" disabled={pending} onClick={() => setModal("deliver")}>{job.isInternal ? "Done — back to stock" : "Deliver"}</Button>}
     <span className="flex-1" />
     {open && perms.update && <Button variant="secondary" onClick={() => router.push(`/repairs/${job.id}/edit`)}>Edit</Button>}
+    {perms.editBill && <Button variant="secondary" onClick={() => setModal("editBill")}>Edit bill</Button>}
     {perms.print && <Button variant="secondary" onClick={() => window.open(`/repairs/${job.id}/card`, "_blank", "noopener")}>Job card</Button>}
     {perms.print && <Button variant="secondary" onClick={() => window.open(`/repairs/${job.id}/sticker`, "_blank", "noopener")}>Sticker</Button>}
     {!open && perms.reopen && !job.isInternal && <Button variant="secondary" disabled={pending} onClick={() => setModal("reopen")}>Came back</Button>}
@@ -92,6 +94,7 @@ export function JobActions({ v, perms, sym, methods, accounts, inspectionCharge,
     {canDelete && <Button variant="ghost" className="!text-red-700" onClick={() => setModal("delete")}>Delete</Button>}
     {modal === "deliver" && signDelivery && !signed && <SignatureModal entity="repair_job" entityId={job.id} moment="delivery" title={`Customer signs — ${job.jobNo}`} note="The customer signs to take the device back." onClose={() => setModal(null)} onSaved={() => setSigned(true)} />}
     {modal === "deliver" && (!signDelivery || signed) && <DeliverModal v={v} perms={perms} sym={sym} methods={methods} accounts={accounts} warranty={warranty} onClose={() => setModal(null)} onDone={() => offer("delivered")} />}
+    {modal === "editBill" && <EditBillModal v={v} perms={perms} sym={sym} methods={methods} accounts={accounts} onClose={() => setModal(null)} />}
     {modal === "cancel" && <CancelModal v={v} sym={sym} methods={methods} accounts={accounts} inspectionCharge={inspectionCharge} onClose={() => setModal(null)} onDone={() => offer("cancelled")} />}
     {modal === "reopen" && <ReopenModal v={v} problems={problems} canAssign={perms.assign} onClose={() => setModal(null)} />}
     {modal === "transfer" && <TransferDialog jobs={[job]} branches={branches} onClose={() => setModal(null)} onDone={(r) => { if (!r.mine) router.push("/repairs"); return !r.mine; }} />}
@@ -333,7 +336,11 @@ export function JobLines({ v, perms, sym }: { v: RepairJobView; perms: Perms; sy
   );
 }
 
-function AddLineModal({ v, kind, perms, sym, onClose }: { v: RepairJobView; kind: "part" | "labour" | "outside"; perms: Perms; sym: string; onClose: () => void }) {
+/** A line as addLineAction takes it, without the job. */
+export type NewLine = { kind: "part" | "labour" | "outside"; variationId: number | null; chargeTypeId: number | null; description: string | null; quantity: string; unitPrice: string | null; serial: string | null; cost: string | null;
+  warrantyDays?: string; discountType?: "fixed" | "percentage"; discountValue?: string };
+/** `onAdd` (Edit bill): hands the line over instead of saving it on the job. */
+export function AddLineModal({ v, kind, perms, sym, onClose, onAdd }: { v: RepairJobView; kind: "part" | "labour" | "outside"; perms: Perms; sym: string; onClose: () => void; onAdd?: (line: NewLine, name: string, price: string) => void }) {
   const { job } = v; const router = useRouter(); const [pending, start] = useTransition();
   const [q, setQ] = useState(""); const [hits, setHits] = useState<Part[]>([]); const [pick, setPick] = useState<Part | null>(null);
   const [qty, setQty] = useState("1"); const [price, setPrice] = useState(job.isWarranty && kind === "labour" ? "0" : ""); const [serial, setSerial] = useState(""); const [desc, setDesc] = useState("");
@@ -388,17 +395,21 @@ function AddLineModal({ v, kind, perms, sym, onClose }: { v: RepairJobView; kind
     const t = setTimeout(() => void searchPartsAction(q, job.locationId, job.isInternal ? null : job.contactId).then((r) => setHits(kind === "labour" ? r.filter((x) => !x.manageStock) : r)), 200);
     return () => clearTimeout(t);
   }, [q, freeText, job.locationId, job.contactId, job.isInternal, kind]);
-  const save = () => start(async () => {
+  const save = () => {
     setErr(null);
-    const r = await addLineAction({ jobId: job.id, kind, variationId: freeText ? null : pick?.variationId ?? null, chargeTypeId: freeText ? charge?.chargeTypeId ?? null : null, description: desc || null, quantity: qty, unitPrice: charge && freeText && price === charge.amount ? null : price || null, serial: serial || null,
-      cost: kind === "outside" ? cost || null : null, ...(kind !== "labour" && wDays !== "" ? { warrantyDays: wDays } : {}), ...(perms.discount && Number(disc.value) > 0 ? { discountType: disc.type, discountValue: disc.value } : {}) });
-    if (!r.ok) { setErr(r.error.message); return; }
-    if (r.data.warning) toast(r.data.warning, "error"); else toast("Added");
-    if (r.data.waitingApproval) toast("The bill is above the estimate — the job now waits for the customer's approval", "error");
-    onClose(); router.refresh();
-  });
+    const line: NewLine = { kind, variationId: freeText ? null : pick?.variationId ?? null, chargeTypeId: freeText ? charge?.chargeTypeId ?? null : null, description: desc || null, quantity: qty, unitPrice: charge && freeText && price === charge.amount ? null : price || null, serial: serial || null,
+      cost: kind === "outside" ? cost || null : null, ...(kind !== "labour" && wDays !== "" ? { warrantyDays: wDays } : {}), ...(perms.discount && Number(disc.value) > 0 ? { discountType: disc.type, discountValue: disc.value } : {}) };
+    if (onAdd) { onAdd(line, freeText ? desc : pick!.name, price || pick?.price || "0"); return; }
+    start(async () => {
+      const r = await addLineAction({ jobId: job.id, ...line });
+      if (!r.ok) { setErr(r.error.message); return; }
+      if (r.data.warning) toast(r.data.warning, "error"); else toast("Added");
+      if (r.data.waitingApproval) toast("The bill is above the estimate — the job now waits for the customer's approval", "error");
+      onClose(); router.refresh();
+    });
+  };
   return (
-    <Modal title={kind === "part" ? "Add a part" : kind === "outside" ? "Add an outside part" : "Add labour"} onClose={onClose} width="w-[560px]">
+    <Modal title={kind === "part" ? "Add a part" : kind === "outside" ? "Add an outside part" : "Add labour"} onClose={onClose} width="w-[560px]" top={!!onAdd}>
       <div className="flex flex-col gap-3">
         {kind === "labour" && <div className="grid grid-cols-2 gap-2"><Choice on={freeText} onClick={() => { setFreeText(true); setPick(null); }}>Type the work</Choice><Choice on={!freeText} onClick={() => { setFreeText(false); setCharge(null); }}>Pick a service</Choice></div>}
         {freeText && !!listed?.charges.length && <div className="flex flex-col gap-1.5">

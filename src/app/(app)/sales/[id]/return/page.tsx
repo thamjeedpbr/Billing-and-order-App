@@ -1,3 +1,4 @@
+import { payChoices } from "@/lib/payments/branch-accounts";
 import { notFound, redirect } from "next/navigation";
 import { itemName } from "@/lib/format";
 import { requirePermission, can } from "@/lib/auth/session";
@@ -15,8 +16,9 @@ function moneyPaid(sale: { paidTotal: string; returns: Array<{ meta: unknown }> 
 export default async function SaleReturnPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requirePermission("sale.return.create");
-  const [sale, o] = await Promise.all([getSale(session, Number(id)), paymentSheetOptions(session)]);
+  const [sale, pay] = await Promise.all([getSale(session, Number(id)), paymentSheetOptions(session)]);
   if (!sale) notFound();
+  const o = { ...pay, ...payChoices(pay.methods, pay.accounts, sale.locationId) };
   if (sale.status !== "final") redirect(`/sales/${sale.id}`);
   const units = await returnableUnits(session, "sale", sale.lines.map((r) => r.l.id));
   return <SaleReturnForm saleId={sale.id} docNo={sale.docNo ?? ""} customer={sale.customer?.displayName ?? ""} bill={{ subtotal: sale.subtotal, discountAmount: sale.discountAmount }} methods={o.methods} accounts={o.accounts} sym={o.sym} canRefund={can(session, "sale.return.refund_cash")} paid={moneyPaid(sale)}

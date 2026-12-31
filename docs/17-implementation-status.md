@@ -1,6 +1,6 @@
 # 17 — Implementation status
 
-Living page: what is **built and verified**, what is designed but not built, and where the code lives. Update with every phase commit. Specs stay authoritative in `modules/*.md`; this page only tracks delivery. Last update: **2026-12-30**.
+Living page: what is **built and verified**, what is designed but not built, and where the code lives. Update with every phase commit. Specs stay authoritative in `modules/*.md`; this page only tracks delivery. Last update: **2026-12-31**.
 
 Live: https://billing-and-order-app.adamclientdata1.workers.dev (Cloudflare Workers + Supabase Mumbai, Hyperdrive `billing-db`). Demo logins: `pnpm db:seed:users` → `owner@demo.local` … `viewer@demo.local` / `Demo@12345`.
 
@@ -28,6 +28,7 @@ Live: https://billing-and-order-app.adamclientdata1.workers.dev (Cloudflare Work
 | 11 Home shortcuts | ✅ | **2026-12-28:** Settings › Home shortcuts chooses the start keys on Home (up to 8, any action or module screen, in any order); the standard six until then (modules/dashboard.md). |
 | 12 Locations per company | ✅ | **2026-12-28:** every company can have 2 locations; Super admin › business › Plan & payments › Locations sets another number, and nobody can add past it (docs/19 §14). **2026-12-29:** the same box also sets a price per shop, adds a shop, and turns one off or on (migration 0113). |
 | 12 Repair print layouts | ✅ | **2026-12-29:** Settings › Repair print layouts — own job card and item sticker, any paper size, drag to arrange, pre-printed forms with a picture as a guide, a layout per branch, old versions; New job prints the card and stickers after creating (migration 0112, modules/repair.md §Print layouts). Real label printers and the desktop app still to be checked. |
+| 13 Branch payment accounts | ✅ | **2026-12-31:** Settings › Branch payment accounts — a branch uses the master accounts or its own methods and accounts, followed by every payment screen and the UPI ID on shared bills (modules/payments.md §3d). Next: transfers with a reason, then the daily money report with start / close / verify (mock-up `docs/mockups/daily-money-report.html`). |
 
 ## Where things live
 
@@ -768,3 +769,16 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 ## AI connector: repair jobs to another branch — 2026-12-31 — docs/26
 - `repairs.transfer`: up to 200 jobs in one go, with a form that shows which jobs move and which stay, and why. Same rules as the app's screen.
 - No migration, no new permission (`repair.transfer`). Tests: `tests/mcp-review.test.ts`, `tests/repair-parity.test.ts`. Not yet tried inside a real chat app.
+
+## Stock: say what did not come in, and which batch was used — 2026-12-31 — modules/purchases.md, inventory.md, products.md
+- A purchase of an item with Track stock off says it was not added to stock (Buy stock, Receive, the purchase page) instead of "stock is in".
+- Product import that turns Track stock on brings past purchases into stock, as the product edit screen does.
+- Stock history: "Taken from" lists the batches each sale or other stock-out used.
+- Purchase form: a name that isn't in the products can be kept as a custom item or created as a new product in a small window.
+- Item search on bills and purchases: Enter pressed before the results came added an existing product as a custom item, with no stock movement; it now waits for the results.
+- No migration, no new permission. Tests: `tests/stock-visibility.test.ts`, `tests/new-item-line.test.ts`.
+
+## Repair: Edit bill on a delivered job — 2026-12-31 — modules/repair.md §After delivery
+- Parts, labour, prices and discounts of a delivered job can be corrected; same bill number, stock and money follow. Same limits as any billed invoice (Settings › Business "Edit / delete bills for (days)").
+- The bill page of a repair opens it; the invoice form is no longer offered for repair and rental bills (its save always refused them).
+- No migration, no new permission (`sale.update`). Tests: `tests/repair-edit-bill.test.ts`.

@@ -1,3 +1,4 @@
+import { payingBranch } from "@/lib/auth/locations";
 import { notFound } from "next/navigation";
 import { requirePermission, can } from "@/lib/auth/session";
 import { getRun } from "@/lib/services/payroll";
@@ -16,7 +17,7 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
   const { run } = r;
   const tz = session.business!.timeZone;
   const canPay = can(session, "hrm.payroll.pay") && can(session, "expense.pay");
-  const opts = canPay && run.status === "approved" ? await expenseOptions(session) : null;
+  const opts = canPay && run.status === "approved" ? await expenseOptions(session, payingBranch(session)) : null;
   const bank = can(session, "hrm.payroll.pay") && (run.status === "approved" || run.status === "paid") ? { settings: bankSettings(session), paperTypes: await paperTypes(session) } : null;
   const period = run.cycle === "monthly" && run.periodFrom.endsWith("-01")
     ? new Date(`${run.periodFrom}T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })

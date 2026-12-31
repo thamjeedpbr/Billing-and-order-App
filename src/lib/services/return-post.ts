@@ -130,7 +130,7 @@ export async function createSaleReturnTx(tx: Tx, session: Session, input: z.infe
   if (input.refundNow) {
     if (!input.paymentMethodId) throw new AppError("Pick how the refund was given", "paymentMethodId");
     if (!can(session, "sale.return.refund_cash")) throw new AppError("You need permission: sale.return.refund_cash");
-    const [rm] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: 1, referenceNo: null, tendered: null }]);
+    const [rm] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: 1, referenceNo: null, tendered: null }], { locationId: sale.locationId });
     if (rm?.kind === "credit") throw new AppError("Pick how the refund was given", "paymentMethodId");
     // Money can only go back if it came in: received on the invoice, less refunds already given on earlier returns.
     const money = await tx.execute<{ received: string; refunded: string }>(sql`select
@@ -168,7 +168,7 @@ export async function createPurchaseReturnTx(tx: Tx, session: Session, input: z.
   if (doc.status !== "received" && doc.status !== "partially_received") throw new AppError("Only received purchases can be returned");
   // how the refund comes back is checked before anything moves
   if (input.refundNow && !input.paymentMethodId) throw new AppError("Pick how the refund was received", "paymentMethodId");
-  const [rm] = input.refundNow ? await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId!, accountId: input.accountId, amount: 1, referenceNo: null, tendered: null }]) : [];
+  const [rm] = input.refundNow ? await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId!, accountId: input.accountId, amount: 1, referenceNo: null, tendered: null }], { locationId: doc.locationId }) : [];
   if (rm?.kind === "credit") throw new AppError("'Credit' is not money — pick how the refund was received", "paymentMethodId");
   const lines = await tx.select().from(s.documentLines).where(eq(s.documentLines.documentId, doc.id));
   const at = atLocalDate(input.docDate, session.business!.timeZone);

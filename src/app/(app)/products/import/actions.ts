@@ -15,7 +15,7 @@ export const importProductsAction = action({
   run: async (input, session) => {
     const db = await getDb();
     const r = await db.transaction((t) => I.importProducts(t, session, input.rows, input.options));
-    revalidatePath("/products"); if (r.openingDoc) revalidatePath("/inventory");
+    revalidatePath("/products"); if (r.openingDoc || r.stockAdded) revalidatePath("/inventory", "layout");
     return r;
   },
 });

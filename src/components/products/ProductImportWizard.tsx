@@ -11,7 +11,7 @@ import { isOldXls, isZip, readXlsx, writeXlsx } from "@/lib/xlsx";
 import { ProductImportGuide } from "./ProductImportGuide";
 
 type Preview = { rows: Array<{ row: number; name: string; sku: string; action: "create" | "update" | "error"; errors: string[]; warnings: string[] }>; create: number; update: number; errors: number };
-type Done = Preview & { imported: Array<{ row: number; id: number; name: string; action: "create" | "update" }>; openingDoc: { id: number; docNo: string } | null };
+type Done = Preview & { imported: Array<{ row: number; id: number; name: string; action: "create" | "update" }>; openingDoc: { id: number; docNo: string } | null; stockAdded: { products: number; purchases: number; qty: string } | null };
 
 
 function download(name: string, rows: unknown[][]) {
@@ -78,6 +78,7 @@ export function ProductImportWizard({ locations, defaultLocationId }: { location
           <h2>Result</h2>
           <div className="my-2 flex flex-wrap gap-4 text-[13px]"><span><b className="text-accent">{done.create}</b> added</span><span><b className="text-brand">{done.update}</b> updated</span><span><b className="text-red-700">{done.errors}</b> skipped (problems)</span>
             {done.openingDoc && <span>Opening stock: <Link href={`/inventory/opening-stock`} className="font-mono text-brand hover:underline">{done.openingDoc.docNo}</Link></span>}</div>
+          {done.stockAdded && <p className="mb-2 text-[13px]">Track stock was turned on for {done.stockAdded.products} product{done.stockAdded.products === 1 ? "" : "s"} with past purchases: <b>{Number(done.stockAdded.qty)}</b> units already received are now in stock. Units already sold are not taken off, so count them and use Adjust stock.</p>}
           {failed.length > 0 && <Button variant="ghost" onClick={() => download("product-import-problems.csv", [["Row", "Problem", ...header], ...failed.map((r) => [r.row, r.errors.join("; "), ...(body[r.row - 1] ?? [])])])}>Download skipped rows</Button>}
           <p className="mt-2 text-[12px] text-ink-soft">{done.imported.slice(0, 12).map((r, i) => <span key={r.id}>{i ? ", " : ""}<Link href={`/products/${r.id}`} className="text-brand hover:underline">{r.name}</Link></span>)}{done.imported.length > 12 ? " …" : ""}</p>
           <div className="mt-3 flex gap-2"><LinkButton href="/products" variant="primary">Go to products</LinkButton><Button variant="secondary" onClick={() => { setDone(null); setText(""); setMap({}); reset(); }}>Import another file</Button></div>

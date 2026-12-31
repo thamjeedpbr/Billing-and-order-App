@@ -1,4 +1,6 @@
 "use client";
+import type { PaymentMethodOption } from "@/lib/payments/account-fit";
+import { branchRepick, payChoices } from "@/lib/payments/branch-accounts";
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
@@ -14,7 +16,7 @@ import { localDay } from "@/lib/dates";
 import { BASIS_LABELS } from "@/lib/hrm-labels";
 
 type Opt = { id: number; name: string };
-type Method = Opt & { kind?: string | null; defaultAccountId?: number | null };
+type Method = Opt & { kind?: string; defaultAccountId?: number | null; branches?: PaymentMethodOption["branches"] };
 export type SalaryPayOptions = { methods: Method[]; accounts: Opt[]; locations: Opt[]; defaultLocationId: number | null; sym: string };
 
 const perDay = (b: string) => b === "daily" || b === "hourly";
@@ -72,7 +74,9 @@ function PayModal({ row, opts, today, onClose, onPaid }: { row: SalaryDueRow; op
   const due = row.due!;
   const [pending, start] = useTransition();
   const [err, setErr] = useState<{ message: string; fieldErrors?: Record<string, string[]> } | null>(null);
-  const methods = opts.methods.filter((m) => m.kind !== "credit");
+  const [locationId, setLocationId] = useState(String(opts.defaultLocationId ?? ""));
+  const choices = payChoices(opts.methods, opts.accounts, Number(locationId) || null); // a branch's own payment accounts
+  const methods = choices.methods.filter((m) => m.kind !== "credit");
   const [method, setMethod] = useState<Method | null>(methods.find((m) => m.defaultAccountId) ?? methods[0] ?? null);
   const [accountId, setAccountId] = useState(method?.defaultAccountId ? String(method.defaultAccountId) : "");
   const [to, setTo] = useState(due.to);
@@ -112,9 +116,13 @@ function PayModal({ row, opts, today, onClose, onPaid }: { row: SalaryDueRow; op
           <div className="grid grid-cols-3 gap-2">{methods.slice(0, 6).map((m) => <Choice key={m.id} on={method?.id === m.id} onClick={() => { setMethod(m); setAccountId(m.defaultAccountId ? String(m.defaultAccountId) : ""); }} className="!h-9">{m.name}</Choice>)}</div>
         </Field>
         <div className="grid grid-cols-2 gap-3">
-          {opts.accounts.length > 0 && <Field label="Paid from"><Select value={accountId} onChange={(e) => setAccountId(e.target.value)}><option value="">Usual account</option>{opts.accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>}
+          {choices.accounts.length > 0 && <Field label="Paid from"><Select value={accountId} onChange={(e) => setAccountId(e.target.value)}><option value="">Usual account</option>{choices.accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>}
           <Field label="Date" error={fe("paidOn")}><Input type="date" name="paidOn" defaultValue={today} /></Field>
-          {opts.locations.length > 1 && <Field label="Location"><Select name="locationId" defaultValue={opts.defaultLocationId ?? ""}>{opts.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>}
+          {opts.locations.length > 1 && <Field label="Location"><Select name="locationId" value={locationId} onChange={(e) => {
+            setLocationId(e.target.value);
+            const next = branchRepick(payChoices(opts.methods, opts.accounts, Number(e.target.value) || null).methods.filter((m) => m.kind !== "credit"), method?.id);
+            if (next) { setMethod(next.method); setAccountId(next.accountId ? String(next.accountId) : ""); }
+          }}>{opts.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>}
           <Field label="Reference"><Input name="referenceNo" placeholder="optional" /></Field>
         </div>
         <p className="text-[12px] text-ink-soft">Posts a salary expense for {row.name} ({fmtDate(due.from, tz)} – {fmtDate(to, tz)}), sets off the advance, pays the rest and adds a payslip.</p>

@@ -1,4 +1,5 @@
 "use client";
+import { branchRepick, payChoices } from "@/lib/payments/branch-accounts";
 import type { PaymentAccountOption } from "@/lib/payments/account-fit";
 import { MultiPayField, splitProblem, type MultiPayMethod, type SplitLine } from "@/components/payments/MultiPay";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -36,7 +37,7 @@ const BRAND_HINTS: Record<string, string[]> = {
 type ModelOpt = { type: string; brand: string; model: string };
 
 /** Buy a device of any type (modules/used-devices.md §1, docs/30 §1). Ctrl+S saves; Esc goes back. One save, one transaction on the server. */
-export function BuyForm({ settings, locations, defaultLocationId, sym, methods, accounts, brands, models = [], canSeeSeller, initialMobile = "", back = null }: {
+export function BuyForm({ settings, locations, defaultLocationId, sym, methods: allMethods, accounts: allAccounts, brands, models = [], canSeeSeller, initialMobile = "", back = null }: {
   settings: UsedDeviceSettings; locations: Opt[]; defaultLocationId: number | null; sym: string; methods: MultiPayMethod[]; accounts: PaymentAccountOption[]; brands: string[]; models?: ModelOpt[]; canSeeSeller: boolean;
   /** trade-in from the POS (docs/30 §5): the seller is the bill's customer, and Save goes back to the counter */ initialMobile?: string; back?: "pos" | null;
 }) {
@@ -46,6 +47,8 @@ export function BuyForm({ settings, locations, defaultLocationId, sym, methods, 
   const [formError, setFormError] = useState<string | null>(null);
 
   const [locationId, setLocationId] = useState<number | null>(defaultLocationId);
+  // a branch with its own payment accounts shows only its ways of paying
+  const { methods, accounts } = payChoices(allMethods, allAccounts, locationId);
   const shown = settings.deviceTypes.filter((t) => !t.hidden);
   const [typeKey, setTypeKey] = useState(shown[0]?.key ?? "phone");
   const dt: DeviceType = settings.deviceTypes.find((t) => t.key === typeKey) ?? shown[0]!;
@@ -341,7 +344,11 @@ export function BuyForm({ settings, locations, defaultLocationId, sym, methods, 
             {dt.included.length > 0 && <div className="flex flex-col gap-1"><span className="text-[13.5px] font-medium text-ink-soft">Came with</span><IncludedChips items={dt.included} value={included} onChange={setIncluded} /></div>}
             <Field label="Bought on" error={err("docDate")}><Input type="date" value={docDate} max={today} onChange={(e) => setDocDate(e.target.value)} className="!w-60" /></Field>
             {locations.length > 1 && (
-              <Field label="Shop" error={err("locationId")}><Select value={locationId ?? ""} onChange={(e) => setLocationId(e.target.value ? Number(e.target.value) : null)} className="!w-60">{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>
+              <Field label="Shop" error={err("locationId")}><Select value={locationId ?? ""} onChange={(e) => {
+                const to = e.target.value ? Number(e.target.value) : null; setLocationId(to);
+                const next = branchRepick(payChoices(allMethods, allAccounts, to).methods, methodId);
+                if (next) { setMethodId(next.method?.id ?? null); setAccountId(null); setSplit(null); }
+              }} className="!w-60">{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>
             )}
           </section>
           <section className="gbox flex flex-col gap-3">

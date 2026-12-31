@@ -127,8 +127,10 @@ export async function receivePurchaseTx(tx: Tx, session: Session, input: z.infer
   const doc = (await tx.select().from(s.documents).where(and(eq(s.documents.id, input.id), eq(s.documents.businessId, bid), eq(s.documents.type, "purchase"))).for("update"))[0];
   if (!doc || !inMyLocations(session, doc.locationId)) throw new AppError("Purchase not found");
   if (doc.status !== "ordered" && doc.status !== "partially_received") throw new AppError(`Cannot receive a purchase in status '${doc.status}'`);
-  const lines = await tx.select({ l: s.documentLines, trackBatches: s.products.trackBatches, trackExpiry: s.products.trackExpiry, expiryPeriod: s.products.expiryPeriod, expiryPeriodUnit: s.products.expiryPeriodUnit, taxMode: s.products.taxMode, manageStock: s.products.manageStock })
+  const lines = await tx.select({ l: s.documentLines, trackBatches: s.products.trackBatches, trackExpiry: s.products.trackExpiry, expiryPeriod: s.products.expiryPeriod, expiryPeriodUnit: s.products.expiryPeriodUnit, taxMode: s.products.taxMode, manageStock: s.products.manageStock, name: s.products.name, sku: s.products.sku })
     .from(s.documentLines).innerJoin(s.products, eq(s.products.id, s.documentLines.productId)).where(eq(s.documentLines.documentId, input.id));
+  /** products received now that don't track stock: billed, nothing added to stock — the screens say so (custom items are meant to be that way) */
+  const untracked = new Set<string>();
   const at = atLocalDate(String(input.receivedAt), session.business!.timeZone);
   await assertOpenPeriod(tx, bid, at);
   // The books post a purchase on its doc_date from its first receipt on (gl.ts: received / partially_received), so the
@@ -166,7 +168,7 @@ export async function receivePurchaseTx(tx: Tx, session: Session, input: z.infer
     const total = already.plus(now);
     if (total.gt(ordered.mul(1.5))) throw new AppError(`Line ${l.lineNo}: received more than 150% of ordered`);
     // a non-stock line (custom / service item) is billed but never enters stock, and its placeholder product's prices stay put
-    if (!row.manageStock) { await tx.update(s.documentLines).set({ quantityReceived: total.toString() }).where(eq(s.documentLines.id, l.id)); anyReceived = true; if (total.lt(ordered)) allDone = false; continue; }
+    if (!row.manageStock) { if (!row.sku?.startsWith("CUSTOM-")) untracked.add(row.name); await tx.update(s.documentLines).set({ quantityReceived: total.toString() }).where(eq(s.documentLines.id, l.id)); anyReceived = true; if (total.lt(ordered)) allDone = false; continue; }
     await receiveStock(tx, { businessId: bid, locationId: doc.locationId!, variationId: l.variationId, productId: l.productId, type: "purchase", qty: now.toString(), unitCost: unitCost.plus(share).toString(), documentId: doc.id, documentLineId: l.id, movedAt: at, createdBy: session.user.id, batch: { lotNumber: inp?.lotNumber, mfgDate: inp?.mfgDate || null, expiryDate: expiry }, serials: inp?.serials?.map((n) => ({ number: n })) });
     await tx.update(s.documentLines).set({ quantityReceived: total.toString(), lotNumber: inp?.lotNumber ?? l.lotNumber, mfgDate: inp?.mfgDate || l.mfgDate, expiryDate: expiry ?? l.expiryDate,
       ...(inp?.serials?.length ? { serialNumbers: [...(l.serialNumbers ?? []), ...inp.serials.map(normaliseSerial)] } : {}) }).where(eq(s.documentLines.id, l.id));
@@ -186,7 +188,7 @@ export async function receivePurchaseTx(tx: Tx, session: Session, input: z.infer
     ...(firstReceipt ? { docDate: at, meta: { ...doc.meta, receipts, orderedOn: doc.docDate.toISOString() } } : { meta: { ...doc.meta, receipts } }) }).where(eq(s.documents.id, doc.id));
   await rebillPurchase(tx, doc.id, "received");
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "purchase", entityId: doc.id, action: allDone ? "received" : "partially_received" });
-  return { id: doc.id, status };
+  return { id: doc.id, status, untracked: [...untracked] };
 }
 
 /** Set a purchase line's ex-tax unit price to `exc` (review M5): unit prices, tax per unit, a fixed line discount and the
@@ -293,7 +295,7 @@ async function settleOverpayment(tx: Tx, id: number) {
 /** One payment against the (row-locked) purchase; `doc` is re-read by the caller between lines so `due` stays true. */
 export async function payPurchaseTx(tx: Tx, session: Session, id: number, line: PayLine & { paidAt: string; note: string | null; registerId?: number | null },
   /** `counterBuy`: buying a used device from a walk-in seller (used-devices.ts, its own permissions) — not paying a supplier. */
-  opts: { counterBuy?: boolean } = {}) {
+  opts: { counterBuy?: boolean; /** paid from where the investors' money is held (investment-deals.ts) */ anyBranch?: boolean } = {}) {
   const bid = session.business!.id;
   // Money out to a supplier needs both the purchase right and payment.pay_supplier (review H4): a store keeper who
   // can raise a purchase (and add the supplier) must not also be able to pay it.
@@ -303,7 +305,7 @@ export async function payPurchaseTx(tx: Tx, session: Session, id: number, line: 
   if (doc.status === "cancelled") throw new AppError("Cancelled purchase");
   const due = new Decimal(doc.grandTotal).minus(doc.paidTotal);
   if (new Decimal(line.amount).gt(due.plus(0.005))) throw new AppError(`Amount exceeds due (${due.toFixed(2)})`, "amount");
-  const [method] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: line.paymentMethodId, accountId: line.accountId, amount: line.amount, referenceNo: null, tendered: null }]);
+  const [method] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: line.paymentMethodId, accountId: line.accountId, amount: line.amount, referenceNo: null, tendered: null }], { locationId: doc.locationId, anyBranch: opts.anyBranch });
   if (method?.kind === "credit") throw new AppError("'Credit' is not money — pick how it was paid", "paymentMethodId");
   await assertOpenPeriod(tx, bid, atLocalDate(line.paidAt, session.business!.timeZone));
   await assertAccountsMine(tx, session, [line.accountId]);
@@ -316,7 +318,7 @@ export async function payPurchaseTx(tx: Tx, session: Session, id: number, line: 
   return p!.id;
 }
 
-export type SavedPurchase = { id: number; docNo: string | null; /** stock came in on this save */ received?: boolean; /** batch / expiry still to be typed on the receive screen */ needsDetails?: boolean; /** investors paid on this save */ dealNo?: string };
+export type SavedPurchase = { id: number; docNo: string | null; /** stock came in on this save */ received?: boolean; /** batch / expiry still to be typed on the receive screen */ needsDetails?: boolean; /** investors paid on this save */ dealNo?: string; /** received, but these products don't track stock: nothing was added for them */ untracked?: string[] };
 
 /**
  * Buy stock from the Purchases window (purchases.ts createPurchase): the purchase, and in the same transaction
@@ -330,13 +332,13 @@ export async function createPurchaseTx(tx: Tx, session: Session, input: z.infer<
   const { lines, totals, header } = await buildPurchase(tx, session, input);
   const doc = await insertDocument(tx, session, { type: "purchase", status: "ordered", docType: "purchase", header, lines, totals });
   await logEvent(tx, { businessId: session.business!.id, userId: session.user.id, entity: "purchase", entityId: doc.id, action: "created", changes: { docNo: doc.docNo, grandTotal: totals.grandTotal } });
-  let received = false, needsDetails = false;
+  let received = false, needsDetails = false, untracked: string[] = [];
   if (input.receiveNow) {
     const saved = await tx.select({ id: s.documentLines.id, quantity: s.documentLines.quantity, trackBatches: s.products.trackBatches, trackExpiry: s.products.trackExpiry })
       .from(s.documentLines).leftJoin(s.products, eq(s.products.id, s.documentLines.productId)).where(eq(s.documentLines.documentId, doc.id));
     needsDetails = saved.some((l) => l.trackBatches || l.trackExpiry);
     if (!needsDetails) {
-      await receivePurchaseTx(tx, session, { id: doc.id, receivedAt: input.docDate, lines: saved.map((l) => ({ lineId: l.id, quantity: Number(l.quantity), unitCost: null, lotNumber: null, mfgDate: null, expiryDate: null, updateSellPrice: null })) });
+      ({ untracked } = await receivePurchaseTx(tx, session, { id: doc.id, receivedAt: input.docDate, lines: saved.map((l) => ({ lineId: l.id, quantity: Number(l.quantity), unitCost: null, lotNumber: null, mfgDate: null, expiryDate: null, updateSellPrice: null })) }));
       received = true;
     }
   }
@@ -344,7 +346,7 @@ export async function createPurchaseTx(tx: Tx, session: Session, input: z.infer<
   if (amount.gt(0) && (pay.paymentMethodId || pay.split?.length)) {
     for (const l of payLinesOf(pay.split, amount, { paymentMethodId: pay.paymentMethodId!, accountId: pay.accountId, referenceNo: pay.referenceNo })) await payPurchaseTx(tx, session, doc.id, { ...l, paidAt: input.docDate, note: null });
   }
-  return { id: doc.id, docNo: doc.docNo, received, needsDetails };
+  return { id: doc.id, docNo: doc.docNo, received, needsDetails, ...(untracked.length ? { untracked } : {}) };
 }
 
 /**

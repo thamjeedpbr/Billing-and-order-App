@@ -118,6 +118,9 @@ export function TypeAheadCell<T>({ value, search, optionKey, renderOption, onPic
             const job = onEnterText(text.trim());
             if (job) { e.preventDefault(); enter(text, job); return; }
           }
+          // Enter before the search has answered: wait for it. Else an item that is in the list goes in as a custom one
+          // (its stock never moves), or the row left from the text before is picked.
+          if (e.key === "Enter" && open && dirty && hi === 0 && text.trim() && text.trim().length >= minChars && resultsFor.current !== text) { e.preventDefault(); enter(text, Promise.resolve(false)); return; }
           if (open && total > 0) {
             if (e.key === "ArrowDown") { e.preventDefault(); setHi((h) => (h + 1) % total); return; }
             if (e.key === "ArrowUp") { e.preventDefault(); setHi((h) => (h - 1 + total) % total); return; }

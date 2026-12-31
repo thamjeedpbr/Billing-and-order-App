@@ -325,9 +325,9 @@ export const interimSchema = z.object({
  * only the rest, so the rental's total never changes.
  */
 export async function interimBillTx(tx: Tx, session: Session, input: z.infer<typeof interimSchema>, opts: { auto?: boolean } = {}) {
-  await requireAccounts(tx, session.business!.id, input.payments ?? []);
   const bid = session.business!.id;
   const r = await lockRental(tx, session, input.id);
+  await requireAccounts(tx, bid, r.locationId, input.payments ?? []);
   if (r.status !== "out") throw new AppError(r.status === "confirmed" ? "Hand it over first" : `A rental that is ${r.status} can't get an interim bill`);
   const now = new Date();
   const upTo = input.upTo ?? now;

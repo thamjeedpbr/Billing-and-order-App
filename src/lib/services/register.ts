@@ -11,6 +11,8 @@ import type { Tx } from "./stock";
 import { logEvent } from "@/lib/db/log";
 import { assertShopOn } from "./numbering";
 import { myLocationsWhere } from "@/lib/auth/locations";
+import { branchRule } from "@/lib/payments/branch-accounts";
+import { branchSetups } from "./branch-accounts";
 
 /** modules/payments.md §4 — one open register per cashier; POS payments carry cash_register_id; totals derived from payments. */
 /**
@@ -63,7 +65,9 @@ async function postCashVariance(tx: Tx, session: Session, r: typeof s.cashRegist
   const [cash] = used ? [{ id: used.method_id, defaultAccountId: used.account_id }]
     : await tx.select({ id: s.paymentMethods.id, defaultAccountId: s.paymentMethods.defaultAccountId }).from(s.paymentMethods).where(and(eq(s.paymentMethods.businessId, bid), eq(s.paymentMethods.isCash, true))).limit(1);
   if (!cash) return null;
-  const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: r.locationId, contactId: null, direction: variance.gt(0) ? "in" : "out", paymentMethodId: cash.id, accountId: cash.defaultAccountId ?? null,
+  // nothing went through the drawer: the branch's own cash account, else the master's
+  const own = used ? undefined : branchRule((await branchSetups(tx, bid)).find((b) => b.id === Number(r.locationId))?.setup, cash.id);
+  const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: r.locationId, contactId: null, direction: variance.gt(0) ? "in" : "out", paymentMethodId: cash.id, accountId: own?.accountId ?? cash.defaultAccountId ?? null,
     amount: variance.abs().toFixed(2), paidAt: new Date(), ledgerKey: "sys:cash_short_excess", note: `Register #${r.id} ${variance.gt(0) ? "excess" : "short"} at close`, createdBy: session.user.id }).returning({ id: s.payments.id });
   return p!.id;
 }

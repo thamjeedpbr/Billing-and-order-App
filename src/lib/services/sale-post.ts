@@ -29,6 +29,8 @@ import { freezePrintChoice } from "./print-templates";
 import { queueAspTx } from "./asp";
 import { logEvent } from "@/lib/db/log";
 import { assertMyLocation, assertAccountsMine } from "@/lib/auth/locations";
+import { accountOpenTo, branchRule } from "@/lib/payments/branch-accounts";
+import { branchSetups } from "./branch-accounts";
 import { moneyAmount } from "@/lib/money-input";
 
 /**
@@ -370,12 +372,25 @@ async function postStock(tx: Tx, session: Session, docId: number, lineIds: numbe
   return warnings;
 }
 
-/** Payment methods / accounts must belong to this business (ids come from the client). */
-export async function paymentMethodsFor(tx: Tx, bid: number, payments: SaleInput["payments"], opts: { looseAccount?: boolean; strict?: boolean } = {}) {
+/**
+ * Payment methods / accounts must belong to this business (ids come from the client). `locationId` = the branch the money
+ * is taken or paid in: a branch with its own payment accounts (lib/payments/branch-accounts.ts) gets its own account as
+ * the returned row's defaultAccountId, and a method it does not use or another branch's account is refused.
+ */
+export async function paymentMethodsFor(tx: Tx, bid: number, payments: SaleInput["payments"], opts: { locationId: number | null | undefined; looseAccount?: boolean; strict?: boolean; /** the money itself decides the account (paid online, held for investors, an old entry kept as it was) */ anyBranch?: boolean }) {
   if (!payments.length) return [];
   const rows = await tx.select({ id: s.paymentMethods.id, name: s.paymentMethods.name, kind: s.paymentMethods.kind, code: s.paymentMethods.code, defaultAccountId: s.paymentMethods.defaultAccountId, accountTypeId: s.paymentMethods.accountTypeId }).from(s.paymentMethods)
     .where(and(eq(s.paymentMethods.businessId, bid), inArray(s.paymentMethods.id, payments.map((p) => p.paymentMethodId))));
   if (payments.some((p) => !rows.find((m) => m.id === p.paymentMethodId))) throw new AppError("Unknown payment method", "payments");
+  const setups = opts.anyBranch ? [] : await branchSetups(tx, bid);
+  const here = setups.find((b) => b.id === Number(opts.locationId));
+  if (here) for (const m of rows) {
+    const rule = branchRule(here.setup, m.id);
+    if (rule?.off && m.kind !== "credit") throw new AppError(`${here.name} does not use ${m.name}. Pick another way to pay`);
+    if (rule?.accountId) m.defaultAccountId = Number(rule.accountId);
+  }
+  const open = (a: { id: number; locationId: number | null }, usual: number | null) =>
+    accountOpenTo(a, opts.locationId, { here: !!here, there: setups.some((b) => b.id === Number(a.locationId)) }, usual);
   // money must land in an account: a method with no default account (UPI, Card, …) and none picked would sit in
   // "Cash / bank (no account picked)" in the books. Nothing picked ("Usual account") means the business's only account
   // that fits the method — callers fall back to the returned row's defaultAccountId, so it is filled in here; with none
@@ -385,28 +400,29 @@ export async function paymentMethodsFor(tx: Tx, bid: number, payments: SaleInput
   if (!opts.looseAccount) {
     const loose = rows.filter((m) => m.kind !== "credit" && m.defaultAccountId == null && payments.some((p) => p.paymentMethodId === m.id && p.accountId == null));
     if (loose.length) {
-      const accounts = await tx.select({ id: s.paymentAccounts.id, name: s.paymentAccounts.name, accountTypeId: s.paymentAccounts.accountTypeId, accountTypeName: s.accountTypes.name })
+      const accounts = (await tx.select({ id: s.paymentAccounts.id, locationId: s.paymentAccounts.locationId, name: s.paymentAccounts.name, accountTypeId: s.paymentAccounts.accountTypeId, accountTypeName: s.accountTypes.name })
         .from(s.paymentAccounts).leftJoin(s.accountTypes, eq(s.accountTypes.id, s.paymentAccounts.accountTypeId))
-        .where(and(eq(s.paymentAccounts.businessId, bid), isNull(s.paymentAccounts.deletedAt), eq(s.paymentAccounts.isClosed, false)));
+        .where(and(eq(s.paymentAccounts.businessId, bid), isNull(s.paymentAccounts.deletedAt), eq(s.paymentAccounts.isClosed, false)))).filter((a) => open(a, null));
       for (const m of loose) {
         const fit = getAccountsForMethod(m, accounts);
-        if (opts.strict || fit.length !== 1) throw new AppError(`Pick the account the ${m.name} money goes into (or set a default account for ${m.name} in Settings › Payment methods)`);
+        if (opts.strict || fit.length !== 1) throw new AppError(`Pick the account the ${m.name} money goes into (or set a default account for ${m.name} in Settings › ${here ? "Branch payment accounts" : "Payment methods"})`);
         m.defaultAccountId = fit[0]!.id;
       }
     }
   }
   const accountIds = [...new Set(payments.map((p) => p.accountId).filter((v): v is number => v != null))];
   if (accountIds.length) {
-    const ok = await tx.select({ id: s.paymentAccounts.id }).from(s.paymentAccounts).where(and(eq(s.paymentAccounts.businessId, bid), inArray(s.paymentAccounts.id, accountIds)));
+    const ok = await tx.select({ id: s.paymentAccounts.id, name: s.paymentAccounts.name, locationId: s.paymentAccounts.locationId }).from(s.paymentAccounts).where(and(eq(s.paymentAccounts.businessId, bid), inArray(s.paymentAccounts.id, accountIds)));
     if (ok.length !== accountIds.length) throw new AppError("Unknown payment account", "payments");
+    for (const a of ok) if (!open(a, rows.some((m) => m.defaultAccountId === a.id) ? a.id : null)) throw new AppError(`${a.name} belongs to another branch. Pick one of this branch's accounts`);
   }
   return rows;
 }
 /** A module's money (repair, rental, used phones): every non-credit line must end in an account (paymentMethodsFor). */
-export async function requireAccounts(tx: Tx, bid: number, lines: Array<{ paymentMethodId: number | null | undefined; accountId?: number | null }>) {
+export async function requireAccounts(tx: Tx, bid: number, locationId: number | null | undefined, lines: Array<{ paymentMethodId: number | null | undefined; accountId?: number | null }>) {
   const ps = lines.filter((l): l is { paymentMethodId: number; accountId?: number | null } => !!l.paymentMethodId);
   // strict: these callers post with their own method lookup, so an account filled in here would not reach the payment
-  if (ps.length) await paymentMethodsFor(tx, bid, ps.map((l) => ({ paymentMethodId: l.paymentMethodId, accountId: l.accountId ?? null, amount: 1, referenceNo: null, tendered: null })), { strict: true });
+  if (ps.length) await paymentMethodsFor(tx, bid, ps.map((l) => ({ paymentMethodId: l.paymentMethodId, accountId: l.accountId ?? null, amount: 1, referenceNo: null, tendered: null })), { locationId, strict: true });
 }
 /**
  * Record money received against a document: 'credit' methods are skipped, each payment is capped at what is still due
@@ -477,7 +493,7 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opt
   if (input.status === "final") await assertOpenPeriod(tx, bid, at);
   if (input.status === "final") await assertUsedMinPrice(tx, session, input.lines, lines);
   if (input.status === "final") await assertUsedIdProof(tx, session, input.lines);
-  const methodRows = await paymentMethodsFor(tx, bid, input.payments, { looseAccount: true });
+  const methodRows = await paymentMethodsFor(tx, bid, input.payments, { locationId: header.locationId, looseAccount: true });
   // Wallet: counts as already paid (like an order's advance) — capped at what the customer holds and what the bill needs.
   const wallet = input.status === "final" && input.walletAmount > 0 && !contact.isDefault
     ? Decimal.min(new Decimal(input.walletAmount), await spendableWallet(tx, contact.id), Decimal.max(new Decimal(totals.grandTotal).minus(input.advancePaid || 0), 0))
@@ -790,6 +806,11 @@ async function applyUnallocated(tx: Tx, contactId: number, paymentIds: number[],
   return applied;
 }
 
+/** What a bill would come to, saved with this input; nothing is written. */
+export async function saleTotalTx(tx: Tx, session: Session, input: SaleInput, keepDate: Date | null = null) {
+  return (await buildSale(tx, session, input, keepDate)).totals.grandTotal;
+}
+
 /**
  * Edit a billed sale (docs/05 "Edits to finalised sales", docs/06 §Sales): within `transaction_edit_days`, no active
  * returns, not a kitchen bill. One transaction: the old stock goes back to its batches, the old lines move to a
@@ -824,7 +845,7 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
   assertDiscountLimit(session, lines, totals);
   const paid = new Decimal(d.paidTotal), total = new Decimal(totals.grandTotal);
   // money taken while editing (the difference when the total went up)
-  const methodRows = await paymentMethodsFor(tx, bid, input.payments, { looseAccount: true });
+  const methodRows = await paymentMethodsFor(tx, bid, input.payments, { locationId: header.locationId, looseAccount: true });
   const collect = input.payments.filter((p) => methodRows.find((m) => m.id === p.paymentMethodId)?.kind !== "credit").reduce((a, p) => a.plus(p.amount), new Decimal(0));
   if (collect.gt(0) && !can(session, "sale.add_payment")) throw new AppError("You need permission: sale.add_payment", "payments");
   if (collect.gt(Decimal.max(total.minus(paid), 0).plus(0.005))) throw new AppError(`Only ${Decimal.max(total.minus(paid), 0).toFixed(2)} is left to collect on this invoice`, "payments");
@@ -850,6 +871,7 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
   // 3. new header + lines, same number; 4. their stock
   // What a billed invoice keeps no matter what the form sends.
   const KEEP = new Set(["contactId", "locationId", "subType", "source", "laneId", "tripId"]);
+  if (d.subType === "repair") KEEP.add("commissionAgentId"); // the job's agent; its bill is edited without picking one again
   const editable = Object.fromEntries(Object.entries(header).filter(([k]) => !KEEP.has(k))) as Partial<typeof header>;
   await tx.update(s.documents).set({ ...editable, ...totals, updatedAt: new Date(), meta: sql`${s.documents.meta} || ${JSON.stringify({ editCount: Number((d.meta as { editCount?: number } | null)?.editCount ?? 0) + 1, lastEditedAt: new Date().toISOString() })}::jsonb` }).where(eq(s.documents.id, d.id));
   const lineIds = await insertLines(tx, bid, d.id, lines);
