@@ -101,8 +101,36 @@ export async function applyDeposits(tx: Tx, businessId: number, refType: "rental
     if (left.lte(0.005)) break;
     const amt = Decimal.min(new Decimal(d.held), left);
     if (amt.lte(0)) continue;
-    await tx.insert(s.paymentAllocations).values({ paymentId: d.id, documentId, amount: amt.toFixed(4) });
+    // a deposit partly used on this bill already (its bill was edited up since) adds to that part
+    await tx.insert(s.paymentAllocations).values({ paymentId: d.id, documentId, amount: amt.toFixed(4) })
+      .onConflictDoUpdate({ target: [s.paymentAllocations.paymentId, s.paymentAllocations.documentId], set: { amount: sql`${s.paymentAllocations.amount} + excluded.amount` } });
     left = left.minus(amt);
+  }
+  await refreshPaid(tx, documentId);
+  return new Decimal(want).minus(left);
+}
+
+/** Deposit money a bill uses (newest first). */
+async function depositsOn(tx: Tx, businessId: number, refType: "rental", refId: number, documentId: number) {
+  return tx.execute<{ id: number; amount: string }>(sql`
+    select p.id::int as id, a.amount::text as amount from payment_allocations a join payments p on p.id = a.payment_id
+     where a.document_id = ${documentId} and p.business_id = ${businessId} and p.purpose = 'deposit' and p.deleted_at is null and p.ref_type = ${refType} and p.ref_id = ${refId}
+     order by p.id desc`);
+}
+/** How much of a bill was paid with the record's deposit. */
+export const depositUsedOn = async (tx: Tx, businessId: number, refType: "rental", refId: number, documentId: number) =>
+  (await depositsOn(tx, businessId, refType, refId, documentId)).reduce((a, d) => a.plus(d.amount), new Decimal(0));
+
+/** Take deposit money off a bill again (the bill came down): it is held once more, to use or refund. Returns what was freed. */
+export async function releaseDeposits(tx: Tx, businessId: number, refType: "rental", refId: number, documentId: number, want: Decimal.Value) {
+  let left = new Decimal(want);
+  for (const d of await depositsOn(tx, businessId, refType, refId, documentId)) {
+    if (left.lte(0.005)) break;
+    const cut = Decimal.min(d.amount, left), rest = new Decimal(d.amount).minus(cut);
+    const key = and(eq(s.paymentAllocations.paymentId, d.id), eq(s.paymentAllocations.documentId, documentId));
+    if (rest.lt(0.00005)) await tx.delete(s.paymentAllocations).where(key);
+    else await tx.update(s.paymentAllocations).set({ amount: rest.toFixed(4) }).where(key);
+    left = left.minus(cut);
   }
   await refreshPaid(tx, documentId);
   return new Decimal(want).minus(left);

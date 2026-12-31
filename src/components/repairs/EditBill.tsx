@@ -3,11 +3,11 @@ import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { RepairJobView } from "@/lib/services/repair";
 import { editBillAction, previewBillEditAction } from "@/app/(app)/repairs/actions";
-import { Alert, Button, Choice, Field, Input, Select } from "@/components/ui";
+import { Alert, Button, Field, Input, Select } from "@/components/ui";
 import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
-import { AccountPick } from "@/components/payments/AccountPick";
+import { OverPaid } from "@/components/payments/OverPaid";
 import { CollectPaymentModal, type PaymentAccountOption, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
 import { AddLineModal, type NewLine, type RepairPerms } from "./JobView";
 
@@ -82,7 +82,7 @@ export function EditBillModal({ v, perms, sym, methods, accounts, onClose }: { v
           <p className="text-[13px] text-ink-soft">The bill keeps its number and date, and the job stays delivered. Stock follows the parts you change.</p>
           <div className="overflow-x-auto">
             <table className="dt min-w-[640px]">
-              <thead><tr><th>Item</th><th className="w-20 num">Qty</th><th className="w-28 num">Price</th><th className="w-40 num">Discount each</th><th className="w-24" /></tr></thead>
+              <thead><tr><th>Item</th><th className="w-20 !text-right">Qty</th><th className="w-28 !text-right">Price</th><th className="w-40 !text-right">Discount each</th><th className="w-24" /></tr></thead>
               <tbody>
                 {rows.map((r) => {
                   const off = r.removed || !perms.addParts;
@@ -128,26 +128,5 @@ export function EditBillModal({ v, perms, sym, methods, accounts, onClose }: { v
       </Modal>
       {adding && <AddLineModal v={v} kind={adding} perms={perms} sym={sym} onClose={() => setAdding(null)} onAdd={(line, name, price) => { setAdded([...added, { key: Math.max(0, ...added.map((a) => a.key)) + 1, name, price, line }]); setAdding(null); }} />}
     </>
-  );
-}
-
-/** The new total is below what was paid: keep the difference for the customer, or hand it back now. */
-function OverPaid({ over, total, canRefund, sym, methods, accounts, pending, err, onBack, onSave }: { over: string; total: string; canRefund: boolean; sym: string; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; pending: boolean; err: string | null; onBack: () => void; onSave: (giveBack: { paymentMethodId: number; accountId: number | null } | null) => void }) {
-  const cash = methods.filter((m) => m.kind !== "credit" && m.code !== "credit");
-  const [back, setBack] = useState(false);
-  const [methodId, setMethodId] = useState(String(cash[0]?.id ?? "")); const [accountId, setAccountId] = useState<number | null>(null);
-  return (
-    <Modal title={`${fmt(over, sym)} was paid too much`} onClose={onBack}>
-      <div className="flex flex-col gap-3 text-[14px]">
-        <p>The new total is {fmt(total, sym)}. What happens to the extra {fmt(over, sym)}?</p>
-        <div className="grid grid-cols-2 gap-2"><Choice on={!back} onClick={() => setBack(false)}>Keep as advance</Choice>{canRefund && <Choice on={back} onClick={() => setBack(true)}>Give back now</Choice>}</div>
-        {back && <>
-          <Field label="Paid back by"><div className="flex flex-wrap gap-1.5">{cash.map((m) => <Choice key={m.id} on={String(m.id) === methodId} onClick={() => { setMethodId(String(m.id)); setAccountId(null); }}>{m.name}</Choice>)}</div></Field>
-          <AccountPick methods={cash} accounts={accounts} methodId={Number(methodId) || null} value={accountId} onChange={setAccountId} label="From account" />
-        </>}
-        {err && <Alert>{err}</Alert>}
-        <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onBack}>Back</Button><Button disabled={pending || (back && !methodId)} onClick={() => onSave(back ? { paymentMethodId: Number(methodId), accountId } : null)}>{pending ? "Saving…" : "Save bill"}</Button></div>
-      </div>
-    </Modal>
   );
 }

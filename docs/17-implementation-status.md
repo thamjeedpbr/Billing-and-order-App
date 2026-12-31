@@ -815,3 +815,9 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Fix on a payment corrects method, account, amount and reference; a closed register or locked month is adjusted with entries dated today.
 - Removing a purchase payment now follows the same limit.
 - Migration 0117 (`roles.edit_days`). No new permission. Tests: `tests/payment-correct.test.ts`, `tests/edit-window.test.ts`.
+
+## Rentals: Edit bill — 2026-12-31 — modules/rental.md §Edit bill
+- Rent, late fee, damage and discount of a billed rental can be corrected; same bill number. Freed deposit money is held again or refunded; a higher total can use the deposit still held or the customer's advance.
+- Fixed with it: using the same deposit twice on one bill failed (`applyDeposits`).
+- `services/bill-edit-state.ts`: what locks a repair / rental bill, shared by both pages.
+- No migration, no new permission. Tests: `tests/rental-edit-bill.test.ts`.
