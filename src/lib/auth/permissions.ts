@@ -44,11 +44,11 @@ export const PERMISSIONS: PermissionDef[] = [
   // trips too. `view_assigned_only` narrows the lane list and every lane page to the rounds the user is a rep on.
   ...def("lanes", ["view", "view_assigned_only", "create", "edit", ["delete", { dangerous: true }], "assign_reps", "set_stop_location", "reports.own", "reports.all", "dashboard_widget", "trip.start", "trip.end", "trip.view_own", "trip.view_all", ["trip.cancel", { dangerous: true }]]),
   // docs/25 shop-type modules (modules/repair.md, used-devices.md, rental.md). Prefixes = module keys, so the gate covers them.
-  ...def("repair", ["view_all", "view_own", "view_assigned_only", "create", "update", ["delete", { dangerous: true }], "change_status", "assign_technician", "add_parts", "remove_parts", "edit_price", "view_part_cost", "view_lock", "approve_estimate", "deliver", ["cancel", { dangerous: true }], "reopen", "print", "share", "board", "settings", "report.own", "report.all", "discount", "backdate", "edit_warranty", "set_priority", "qc", "qc_sign_off", "time_log", "pickup_drop",
+  ...def("repair", ["view_all", "view_own", "view_assigned_only", "create", "update", ["delete", { dangerous: true }], "change_status", "assign_technician", "add_parts", "remove_parts", "edit_price", "view_part_cost", "view_lock", "approve_estimate", "deliver", ["cancel", { dangerous: true }], "reopen", "print", "share", "board", "settings", "report.own", "report.all", "discount", "backdate", "edit_warranty", "set_priority", "qc", "qc_sign_off", "time_log", "pickup_drop", ["transfer", { label: "Transfer repair jobs to another branch" }],
     // Repairs › Repair prices (modules/repair.md §Repair prices): one key per action
     ["prices.open", { label: "Open the Repair prices page" }],
     ["models.add", { label: "Add brands and models" }], ["models.rename", { label: "Rename brands and models" }], ["models.remove", { label: "Remove brands and models" }],
-    ["models.ready_list", { label: "Add the ready-made phone list" }],
+    ["models.ready_list", { label: "Add devices from the online list" }],
     ["prices.see", { label: "See charge prices" }], ["prices.see_groups", { label: "See other price groups' charge prices" }], ["prices.change", { label: "Change charge prices" }],
     ["charge_types.manage", { label: "Add, rename or remove charges (Labour, Diagnosis…)" }],
     ["prices.download", { label: "Download repair prices to Excel" }], ["prices.upload", { label: "Upload repair prices from Excel (each row also needs the add, rename or price permission)" }]]),
@@ -164,6 +164,8 @@ export const PERMISSION_GRANTS_ON_ADD: Record<string, { from: string; exceptRole
   // 2026-12-28: repair prices go to whoever sets repairs up (Manager, Repair manager), not to the counter or technicians
   ...Object.fromEntries(["prices.open", "models.add", "models.rename", "models.remove", "models.ready_list", "prices.see", "prices.see_groups", "prices.change", "charge_types.manage", "prices.download", "prices.upload"]
     .map((k) => [`repair.${k}`, { from: "repair.settings", exceptRoles: [] }])),
+  // 2026-12-31: whoever edits jobs can send them to another branch
+  "repair.transfer": { from: "repair.update", exceptRoles: [] },
   // a customer's price group was open to anyone who could edit a customer; the counter no longer gets it
   "contact.customer.set_price_group": { from: "contact.customer.update", exceptRoles: ["Cashier"] },
 };

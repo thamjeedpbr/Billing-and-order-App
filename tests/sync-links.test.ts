@@ -324,7 +324,7 @@ run("links without a foreign key", () => {
     expect(of(a1!, "w")).toEqual(of(right, "w"));
     expect(a1!.settings).toEqual(["Godown"]);
     expect(of(w1!, "b").join()).toContain("LOST");
-    expect((await state(a.db)).refreshed).toBe(8);
+    expect((await state(a.db)).refreshed).toBe(9);
 
     // S2 updates; then everything is right everywhere
     await until(async () => { await sync(1); await sync(0); return views(); }, (v) => !JSON.stringify(v).includes("LOST"));

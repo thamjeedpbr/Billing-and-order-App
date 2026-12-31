@@ -33,11 +33,9 @@ export const setRepairIssueAction = action({ schema: P.setIssueSchema, permissio
 export const quickAddBrandAction = action({ schema: P.quickBrandSchema, permission: "repair.models.add", run: async (i, s) => { const r = await tx((t) => P.quickAddBrand(t, s, i)); changed(); return r; } });
 export const quickAddModelAction = action({ schema: P.quickModelSchema, permission: "repair.models.add", run: async (i, s) => { const r = await tx((t) => P.quickAddModel(t, s, i)); changed(); return r; } });
 
-export async function phoneListBrandsAction() {
-  const s = await requirePermission("repair.models.ready_list");
-  return P.phoneListBrands((await getDb()) as never, s);
-}
-export const addPhoneListAction = action({ schema: P.addPhoneListSchema, permission: "repair.models.ready_list", run: async (i, s) => { const r = await tx((t) => P.addPhoneList(t, s, i)); changed(); return r; } });
+// the online list is read before the transaction starts: a slow site must not hold database locks
+export const deviceListBrandsAction = action({ schema: P.deviceKindSchema, permission: "repair.models.ready_list", run: async (i, s) => { const list = await P.deviceList(i.kind); return P.deviceListBrands((await getDb()) as never, s, i.kind, list); } });
+export const addDeviceListAction = action({ schema: P.addDeviceListSchema, permission: "repair.models.ready_list", run: async (i, s) => { const list = await P.deviceList(i.kind); const r = await tx((t) => P.addDeviceList(t, s, i, list)); changed(); return r; } });
 
 export const exportRepairPricesAction = action({ schema: P.repairPriceQuerySchema, permission: "repair.prices.download", run: async (q, s) => P.repairPriceExport((await getDb()) as never, s, q) });
 export const previewRepairFileAction = action({ schema: P.repairFileSchema, permission: "repair.prices.upload", run: async (i, s) => P.previewRepairFile((await getDb()) as never, s, i.table, i.issues) });

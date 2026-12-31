@@ -48,6 +48,13 @@ export async function assetsBought(sql: Q, bid: number, node: string): Promise<C
   return [...rows].map(([u, r]) => ({ t: "documents", u, r }));
 }
 
+/** The repair jobs with another company's job number that node `node` didn't make itself (client.ts REFRESH 9). */
+export async function jobsWithRef(sql: Q, bid: number, node: string): Promise<Change[]> {
+  const ids = await sql<{ u: string }[]>`select uid::text as u from repair_jobs where business_id = ${bid} and ref_no is not null and origin_node is distinct from ${node}`;
+  const rows = await rowsOf(sql, await readMeta(sql), "repair_jobs", ids.map((i) => i.u), bid);
+  return [...rows].map(([u, r]) => ({ t: "repair_jobs", u, r }));
+}
+
 /** Every row of the given tables: for a PC whose older app didn't have them yet and dropped what it was sent. */
 export async function wholeTables(sql: Q, bid: number, tables: string[]): Promise<Change[]> {
   const meta = await readMeta(sql);
@@ -441,7 +448,7 @@ export async function localValues(tx: Q, table: string, wire: Row, bid: number):
 }
 
 /**
- * Rows the app itself makes on every node (0005_repair_prices.sql, "Add phone list"): a PC that updates late or adds the
+ * Rows the app itself makes on every node (0005_repair_prices.sql, "Add devices from online"): a PC that updates late or adds the
  * list later makes them again. Until a person changes one (updated_at) it says nothing new, so it never replaces a row
  * that is there already: a name the shop corrected or removed on the other node stays that way, without a question.
  */

@@ -51,7 +51,7 @@ run("repair prices sync", () => {
         const ids = async () => (await x<{ t: string; g: string }[]>`select (select id from repair_charge_types where name = 'Labour')::text as t, (select id from price_groups where name = 'B2B')::text as g`)[0]!;
         const model = async (n: string) => (await x<{ id: string }[]>`select id::text from repair_models where name = ${n} and deleted_at is null`)[0]!.id;
         const save = async (v: unknown) => db.transaction((tx) => rp.saveRepairPrices(tx as never, S, rp.saveRepairPricesSchema.parse(v)));
-        return { ids, model, save, list: (brands: string[]) => db.transaction((tx) => rp.addPhoneList(tx as never, S, { brands })) };
+        return { ids, model, save, list: (brands: string[]) => db.transaction((tx) => rp.addDeviceList(tx as never, S, { brands })) };
       };
       const W = await side(web, webDb, biz!.id), P = await side(pc, pcDb, bid!);
       const wi = await W.ids(), pi = await P.ids();

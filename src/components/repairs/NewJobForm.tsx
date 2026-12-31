@@ -31,7 +31,7 @@ const RepairItemsImport = dynamic(() => import("./RepairItemsImport").then((m) =
 
 type ImeiInfo = Awaited<ReturnType<typeof imeiInfoAction>>;
 type Device = {
-  key: number; imei: string; imei2: string; brand: string; model: string; colour: string; productId: number | null;
+  key: number; imei: string; imei2: string; brand: string; model: string; colour: string; refNo: string; productId: number | null;
   problems: string[]; description: string; accessoriesIn: string[]; risks: string[]; condition: Record<string, boolean | null>;
   lockType: "none" | "pin" | "password" | "pattern"; lockSecret: string; estimate: string; notes: string; info: ImeiInfo | null; photos: File[];
   intakeWarranty: boolean; intakeWarrantyNote: string; intakeWarrantyUntil: string;
@@ -60,11 +60,11 @@ async function shrink(file: File): Promise<File> {
   } catch { return file; }
 }
 let seq = 1;
-const blank = (deviceType: string): Device => ({ key: seq++, charges: NO_PICKS, promisedAt: "", technicianId: "", imei: "", imei2: "", brand: "", model: "", colour: "", productId: null, problems: [], description: "", accessoriesIn: [], risks: [], condition: {}, lockType: "none", lockSecret: "", estimate: "", notes: "", info: null, photos: [], intakeWarranty: false, intakeWarrantyNote: "", intakeWarrantyUntil: "", warrantyClaim: true, cameBackFromJobId: null, cameBackFromJobNo: "", keepLock: false, deviceType, itemDetails: {}, missingItems: [], priority: "normal" });
+const blank = (deviceType: string): Device => ({ key: seq++, charges: NO_PICKS, promisedAt: "", technicianId: "", imei: "", imei2: "", brand: "", model: "", colour: "", refNo: "", productId: null, problems: [], description: "", accessoriesIn: [], risks: [], condition: {}, lockType: "none", lockSecret: "", estimate: "", notes: "", info: null, photos: [], intakeWarranty: false, intakeWarrantyNote: "", intakeWarrantyUntil: "", warrantyClaim: true, cameBackFromJobId: null, cameBackFromJobNo: "", keepLock: false, deviceType, itemDetails: {}, missingItems: [], priority: "normal" });
 /** "Copy this item": the same kind, make and fault; what belongs to one unit only (numbers, lock, photos, warranty) starts empty */
 const copyOf = (d: Device): Device => ({ ...blank(d.deviceType), brand: d.brand, model: d.model, colour: d.colour, problems: d.problems, description: d.description, accessoriesIn: d.accessoriesIn, missingItems: d.missingItems, risks: d.risks, estimate: d.estimate, charges: d.charges, notes: d.notes, priority: d.priority, promisedAt: d.promisedAt, technicianId: d.technicianId });
 /** how many of the "Additional information" of an item are filled in */
-const filled = (d: Device) => [d.imei2, ...Object.values(d.itemDetails), d.accessoriesIn.length, d.missingItems.length, d.risks.length, Object.values(d.condition).some((v) => v != null), d.lockType !== "none" || d.keepLock, d.notes, d.priority !== "normal"].filter(Boolean).length;
+const filled = (d: Device) => [d.imei2, ...Object.values(d.itemDetails), d.accessoriesIn.length, d.missingItems.length, d.risks.length, Object.values(d.condition).some((v) => v != null), d.lockType !== "none" || d.keepLock, d.priority !== "normal"].filter(Boolean).length;
 /** a headed part of the item card, under a line */
 const Part = ({ icon, title, children }: { icon: string; title: string; children: ReactNode }) => (
   <div className="-mx-4 flex flex-col gap-3 border-t border-line-soft px-4 pt-3"><h3 className="flex items-center gap-2 text-[15px] font-semibold"><Icon name={icon} className="h-[18px] w-[18px] text-accent" />{title}</h3>{children}</div>
@@ -213,7 +213,7 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
     start(async () => {
       const r = await createJobsAction({
         contactId: Number(contactId), locationId: locationId || null, technicianId: perItem ? null : technicianId || null, promisedAt: perItem ? null : promisedAt || null, receivedAt: receivedAt || null, commissionAgentId: agentId || null,
-        devices: devices.map((d) => ({ itemDetails: d.itemDetails, imei: d.imei, imei2: d.imei2, brand: d.brand, model: d.model, colour: d.colour, productId: d.productId, problems: d.problems, description: d.description, accessoriesIn: d.accessoriesIn, risks: d.risks, condition: d.condition,
+        devices: devices.map((d) => ({ itemDetails: d.itemDetails, imei: d.imei, imei2: d.imei2, brand: d.brand, model: d.model, colour: d.colour, refNo: d.refNo, productId: d.productId, problems: d.problems, description: d.description, accessoriesIn: d.accessoriesIn, risks: d.risks, condition: d.condition,
           lockType: d.lockType, lockSecret: d.lockType === "none" ? null : d.lockSecret, estimate: d.estimate || null, charges: charges.send(d), notes: d.notes, waUpdates,
           intakeWarranty: d.intakeWarranty, intakeWarrantyNote: d.intakeWarranty ? d.intakeWarrantyNote : null, intakeWarrantyUntil: d.intakeWarranty ? d.intakeWarrantyUntil : null,
           warrantyClaim: d.warrantyClaim, cameBackFromJobId: d.cameBackFromJobId, keepLock: d.keepLock, deviceType: d.deviceType, missingItems: d.missingItems, priority: d.priority, ...(perItem ? { promisedAt: d.promisedAt || null, technicianId: d.technicianId || null } : {}) })),
@@ -247,7 +247,7 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
   };
 
   /** an item nothing was filled in on: the first imported one takes its place */
-  const empty = (d: Device) => !d.imei && !d.brand && !d.model && !d.problems.length && !d.description && !d.photos.length && !filled(d);
+  const empty = (d: Device) => !d.imei && !d.brand && !d.model && !d.problems.length && !d.description && !d.refNo && !d.notes && !d.photos.length && !filled(d);
   const [importing, setImporting] = useState(false);
   const addImported = (items: ImportItem[]) => {
     const last = devices[devices.length - 1]!, fresh = items.map((x): Device => ({ ...blank(x.deviceType), ...x, technicianId: last.technicianId, promisedAt: last.promisedAt }));
@@ -349,7 +349,7 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
                 </div>
               )}
               <ItemTypePicker types={types} value={d.deviceType} onChange={(key) => setType(d, key)} />
-              <ItemFields type={L.type} v={d} set={(p) => set(d.key, p)} onId={(id) => void lookup({ ...d, imei: id })} suggestions={suggestions} catalog={catalog} part="main" autoFocus={i === 0 && !many} />
+              <ItemFields type={L.type} v={d} set={(p) => set(d.key, p)} onId={(id) => void lookup({ ...d, imei: id })} suggestions={suggestions} catalog={catalog} part="main" refLabel={settings.refLabel} autoFocus={i === 0 && !many} />
               {d.info?.sold && <p className="text-[12.5px] text-ink-soft">We sold this item: <b className="text-ink">{d.info.sold.productName}</b>{d.info.sold.soldAt ? ` on ${new Date(d.info.sold.soldAt).toLocaleDateString("en-IN", { timeZone: displayTimeZone() })}` : ""}.</p>}
               {d.info && (
                 <div className={`flex flex-wrap items-center gap-2 rounded-md px-3 py-2 text-[13px] ${d.info.warranty ? "bg-brand-soft text-accent-2" : "bg-zebra text-ink-soft"}`}>
@@ -374,11 +374,12 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
               )}
               <SuggestTags label="What's wrong" options={L.problems} value={d.problems} onChange={(v) => set(d.key, { problems: v })} canLearn={canLearnChips} side={issuePrice(charges, d, sym)} />
               <Field label="Problem description"><Textarea rows={2} value={d.description} onChange={(e) => set(d.key, { description: e.target.value })} placeholder="What the customer says (optional)" /></Field>
+              <Field label="Comment (staff only)"><Textarea rows={2} value={d.notes} onChange={(e) => set(d.key, { notes: e.target.value })} maxLength={2000} placeholder="Not shown to the customer" /></Field>
               <button type="button" aria-expanded={out} onClick={() => setMore((xs) => (out ? xs.filter((x) => x !== d.key) : [...xs, d.key]))} className="-mx-4 flex min-h-12 items-center gap-2 border-y border-line-soft px-4 text-left hover:bg-sel">
                 <Icon name="plus" className={`h-4 w-4 shrink-0 text-accent transition-transform ${out ? "rotate-45" : ""}`} />
                 <span className="shrink-0 text-[15px] font-semibold">Additional information</span>
                 {n > 0 && <Badge tone="blue">{n} filled</Badge>}
-                <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink-soft">{n || out ? "" : [...(L.type.fields.length ? ["details"] : []), "handed in with", "risks", ...(L.type.lock ? ["lock"] : []), ...(L.conditions.length ? ["condition"] : []), "priority", "note"].join(", ")}</span>
+                <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink-soft">{n || out ? "" : [...(L.type.fields.length ? ["details"] : []), "handed in with", "risks", ...(L.type.lock ? ["lock"] : []), ...(L.conditions.length ? ["condition"] : []), "priority"].join(", ")}</span>
                 <Icon name="chevron" className={`h-4 w-4 shrink-0 text-ink-soft transition-transform ${out ? "rotate-180" : ""}`} />
               </button>
               {out && <>
@@ -414,7 +415,6 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
                   <Input value={d.lockSecret} onChange={(e) => set(d.key, { lockSecret: e.target.value })} autoComplete="off" />
                 </Field>}
               </div>
-              <Field label="Staff note (not shown to the customer)"><Input value={d.notes} onChange={(e) => set(d.key, { notes: e.target.value })} /></Field>
               </>}
               <div className="flex flex-col gap-2">
                 <span className="text-[13.5px] font-medium text-ink-soft">Photos <span className="font-normal">({d.photos.length}/10)</span></span>

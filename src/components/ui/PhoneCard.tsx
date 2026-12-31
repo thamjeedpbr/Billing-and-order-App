@@ -6,7 +6,8 @@ import { CardRow, type RowAction } from "./RowActions";
  * name and amount · number, date and what is still due · a few small lines · status pills · the buttons on one line.
  * Give it to `InfiniteTable mobileCard`; the whole card opens the row.
  */
-export function PhoneCard({ name, no, amount, due, lines = [], note, pills, acts, more, struck }: {
+export function PhoneCard({ lead, name, no, amount, due, lines = [], note, pills, acts, more, struck }: {
+  /** before the name: a tick to select the row */ lead?: ReactNode;
   name: ReactNode; /** number · date, under the name */ no?: ReactNode; amount?: ReactNode; /** "Due ₹500" under the amount; leave out when nothing is owed */ due?: ReactNode;
   /** small grey lines (device, IMEI, dates); empty ones are skipped */ lines?: ReactNode[]; /** a soft blue box: the problem of a repair */ note?: ReactNode;
   pills?: ReactNode; acts?: RowAction[]; more?: RowAction[]; /** cancelled: the amount is crossed out */ struck?: boolean;
@@ -15,6 +16,7 @@ export function PhoneCard({ name, no, amount, due, lines = [], note, pills, acts
   return (
     <div className="flex cursor-pointer flex-col gap-2.5 rounded-2xl border border-line bg-white px-3.5 py-3 shadow-[var(--shadow)]">
       <div className="flex items-start gap-3">
+        {lead}
         <div className="min-w-0 flex-1">
           <div className="truncate text-[16px] font-semibold text-ink">{name}</div>
           {no && <div className="mt-0.5 truncate text-[13px] tabular-nums text-ink-soft">{no}</div>}

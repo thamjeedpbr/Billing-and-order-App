@@ -16,7 +16,7 @@ export const LAYOUT_FIELDS = {
   received: ["Received date", "28 Dec 2026"], receivedTime: ["Received date and time", "28 Dec 2026, 11:20 am"], promised: ["Promised date", "30 Dec 2026"], promisedTime: ["Promised date and time", "30 Dec 2026, 5:00 pm"],
   tech: ["Technician", "Anil"], takenBy: ["Taken in by", "Meera"], priority: ["Priority", "Urgent"],
   customer: ["Customer name", "Fathima K"], mobile: ["Mobile", "+91 98470 00002"], mobileEnd: ["Mobile, last 4 digits", "..0002"], address: ["Customer address", "12 Beach Road, Kozhikode"],
-  item: ["Brand and model", "Samsung Galaxy A54"], itemType: ["Item type", "Phone"], colour: ["Colour", "Black"], imei: ["IMEI / serial number", "356789104512345"], imei2: ["Second number", "356789104512352"], details: ["Other item details", "Storage: 128 GB"],
+  item: ["Brand and model", "Samsung Galaxy A54"], itemType: ["Item type", "Phone"], colour: ["Colour", "Black"], imei: ["IMEI / serial number", "356789104512345"], imei2: ["Second number", "356789104512352"], refNo: ["Company job card ref.", "4178823901"], details: ["Other item details", "Storage: 128 GB"],
   problem: ["Problem", "Battery, Back glass. Drains fast since last week"], handed: ["Handed in with", "SIM tray, Cover"], missing: ["Not handed in", "Charger"], condition: ["Condition", "Screen cracked: no, Powers on: yes"], risks: ["Customer accepts", "Data may be lost"], warranty: ["Warranty job", "Warranty"],
   estimate: ["Estimate", "2,400.00"], advance: ["Advance paid", "500.00"], total: ["Bill so far", "2,400.00"], balance: ["Balance", "1,900.00"],
   shop: ["Shop name", "City Mobile Care"], branch: ["Branch", "Main shop"], shopPhone: ["Shop phone", "+91 495 000 0000"], shopAddress: ["Shop address", "Beach Road, Kozhikode"], terms: ["Job card terms", "Please bring this job card when you collect the item."],
@@ -26,7 +26,7 @@ export const LAYOUT_FIELD_KEYS = Object.keys(LAYOUT_FIELDS) as LayoutField[];
 export const LAYOUT_GROUPS: Array<{ title: string; fields: LayoutField[] }> = [
   { title: "Job", fields: ["jobNo", "batchNo", "itemNo", "received", "receivedTime", "promised", "promisedTime", "tech", "takenBy", "priority"] },
   { title: "Customer", fields: ["customer", "mobile", "mobileEnd", "address"] },
-  { title: "Item", fields: ["item", "itemType", "colour", "imei", "imei2", "details", "problem", "handed", "missing", "condition", "risks", "warranty"] },
+  { title: "Item", fields: ["item", "itemType", "colour", "imei", "imei2", "refNo", "details", "problem", "handed", "missing", "condition", "risks", "warranty"] },
   { title: "Money", fields: ["estimate", "advance", "total", "balance"] },
   { title: "Shop", fields: ["shop", "branch", "shopPhone", "shopAddress", "terms"] },
 ];

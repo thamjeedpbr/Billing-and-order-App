@@ -56,11 +56,17 @@ export type RepairSettings = {
   issues?: Array<{ name: string; usedFor: string[] | null }>;
   /** brand and model on a job: typed freely, or only picked from Repairs › Repair prices */
   brandModel: "free" | "list";
+  /** what the box for another company's job number is called ("Samsung job card ref."); "" = the box is not used */
+  refLabel: string;
+  /** how fast repairs should be: % of them done within so many days, the same for every branch (Settings › Branch targets) */
+  timeTargets: TimeTarget[];
   /** promised time for each priority, in hours from intake (0 = staff pick it); express adds a charge line suggestion */
   priority: { normalHours: number; urgentHours: number; expressHours: number; expressCharge: number };
   /** QC checklist before Ready: the technician ticks it; `secondUser` = someone else must sign it off */
   qc: { on: boolean; required: boolean; secondUser: boolean; items: string[] };
 };
+export type TimeTarget = { days: number; pct: number };
+export const REF_LABEL_MAX = 40;
 export const PRIORITIES = ["normal", "urgent", "express"] as const;
 export type RepairPriority = (typeof PRIORITIES)[number];
 export const PRIORITY_LABEL: Record<RepairPriority, string> = { normal: "Normal", urgent: "Urgent", express: "Express" };
@@ -120,6 +126,8 @@ export const REPAIR_DEFAULTS: RepairSettings = {
   },
   itemTypes: defaultItemTypes(null, {}),
   brandModel: "free",
+  refLabel: "Company job card ref.",
+  timeTargets: [{ days: 3, pct: 70 }, { days: 5, pct: 95 }],
   priority: { normalHours: 0, urgentHours: 24, expressHours: 4, expressCharge: 0 },
   qc: { on: false, required: false, secondUser: false, items: ["Powers on", "Display and touch", "Charging", "Calls and mic", "Speaker", "Cameras", "Wi-Fi / Bluetooth", "Buttons", "Face / fingerprint"] },
 };
@@ -162,11 +170,20 @@ export function repairSettings(settings: Record<string, unknown> | null | undefi
     typeChips: typeChips(r.typeChips, d.typeChips),
     itemTypes: cleanItemTypes(r.itemTypes) ?? defaultItemTypes(((settings ?? {}) as { used_devices?: { deviceTypes?: unknown } }).used_devices?.deviceTypes, typeChips(r.typeChips, {})),
     brandModel: r.brandModel === "list" ? "list" : "free",
+    refLabel: typeof r.refLabel === "string" ? r.refLabel.trim().slice(0, REF_LABEL_MAX) : d.refLabel,
+    timeTargets: timeTargets(r.timeTargets) ?? d.timeTargets,
     priority: (() => { const p = (r.priority ?? {}) as Record<string, unknown>; return {
       normalHours: Math.round(num(p.normalHours, d.priority.normalHours, 2400)), urgentHours: Math.round(num(p.urgentHours, d.priority.urgentHours, 2400)),
       expressHours: Math.round(num(p.expressHours, d.priority.expressHours, 2400)), expressCharge: num(p.expressCharge, d.priority.expressCharge, 1e7) }; })(),
     qc: (() => { const q = (r.qc ?? {}) as Record<string, unknown>; return { on: q.on === true, required: q.on === true && q.required === true, secondUser: q.on === true && q.secondUser === true, items: list(q.items, d.qc.items) }; })(),
   };
+}
+
+/** Two targets, the shorter time first; anything else = not set. */
+function timeTargets(v: unknown): TimeTarget[] | null {
+  if (!Array.isArray(v) || v.length !== 2) return null;
+  const out = v.map((x) => ({ days: Math.round(Number(x?.days)), pct: Math.round(Number(x?.pct)) }));
+  return out.every((x) => x.days >= 1 && x.days <= 365 && x.pct >= 1 && x.pct <= 100) && out[0]!.days < out[1]!.days ? out : null;
 }
 
 function typeChips(v: unknown, d: RepairSettings["typeChips"]): RepairSettings["typeChips"] {

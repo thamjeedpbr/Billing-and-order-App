@@ -20,7 +20,7 @@ import { jobAdvance, JOB_REFUNDS_SQL } from "./repair-money";
 import { refundContactTx, moneyReturnTx } from "./settle-post";
 import { repairSettings, statusLabels, isOpenStatus, REPAIR_OPEN, LOCK_TYPES, warrantyDaysOf, PRIORITIES, promisedFor, qcDone, type RepairSettings } from "./repair-settings";
 import { cleanDetails, itemTypeOf } from "./repair-items";
-import { chargeTypesOf, customerPriceGroup, jobBrandModel, jobCharges, repairBrandList, RP } from "./repair-prices";
+import { chargeTypesOf, customerPriceGroup, hasRepairModels, jobBrandModel, jobCharges, learnModels, repairBrandList, RP } from "./repair-prices";
 import { waRepairStatus, waRepairEvent } from "./whatsapp";
 import { syncDocumentCommissions } from "./commissions";
 import { repairLoyalty } from "./loyalty";
@@ -81,6 +81,8 @@ export const deviceSchema = z.object({
   lockType: lockTypeSchema, lockSecret: optText(200),
   estimate: optNum.default(null),
   notes: optText(2000),
+  /** the other company's job number (Settings › Repair gives the box its name) */
+  refNo: optText(60),
   /** the customer wants WhatsApp status updates for this job (auto-messages go only to these) */
   waUpdates: z.boolean().default(true),
   /** warranty the customer says the device is under (typed in by hand) */
@@ -129,7 +131,7 @@ export const updateJobSchema = z.object({
   condition: z.record(z.string(), z.boolean().nullable()).optional(),
   lockType: z.enum(LOCK_TYPES).optional(), lockSecret: maybeText(200),
   estimate: z.preprocess((v) => (v === "" ? null : v), z.coerce.number().min(0).nullable()).optional(),
-  notes: maybeText(2000),
+  notes: maybeText(2000), refNo: maybeText(60),
   promisedAt: maybeText(40),
   /** change the customer (only before any advance or final bill) */
   contactId: z.coerce.number().int().optional(),
@@ -561,7 +563,7 @@ export async function createJobs(tx: Tx, session: Session, input: CreateJobsInpu
       imei: d.imei ? normaliseSerial(d.imei) : null, imei2: d.imei2 ? normaliseSerial(d.imei2) : null, brand: named.brand, model: named.model, colour: d.colour,
       problems: d.problems, description: d.description, accessoriesIn: d.accessoriesIn, risks: d.risks, condition: d.condition,
       ...lock,
-      estimate: money4(d.estimate), promisedAt: d.promisedAt ? atLocalDate(d.promisedAt, session.business!.timeZone) : promisedAt, technicianId: d.technicianId ?? technicianId, notes: d.notes, status: "received",
+      estimate: money4(d.estimate), promisedAt: d.promisedAt ? atLocalDate(d.promisedAt, session.business!.timeZone) : promisedAt, technicianId: d.technicianId ?? technicianId, notes: d.notes, refNo: d.refNo, status: "received",
       waUpdates: d.waUpdates, ...intakeWarranty(d),
       isWarranty: !!wc, warrantyKind: wc?.kind ?? null, reopenedFromJobId: backFrom,
       deviceType: d.deviceType, itemDetails: cleanDetails(itemTypeOf(rs.itemTypes, d.deviceType), d.itemDetails), missingItems: d.missingItems, priority: d.priority, commissionAgentId,
@@ -573,6 +575,7 @@ export async function createJobs(tx: Tx, session: Session, input: CreateJobsInpu
     jobs.push(job);
   }
   await learnChips(tx, session, input.devices);
+  await learnModels(tx, session, input.devices);
   // the advance belongs to the first job (the batch's); Deliver applies it to any job of the batch
   const lines = input.advance.filter((p) => p.amount > 0);
   for (const p of lines) await takeMoney(tx, session, { ...p, referenceNo: p.referenceNo, contactId: input.contactId, locationId, purpose: "payment", refType: "repair_job", refId: jobs[0]!.id, note: `Advance for ${jobs[0]!.jobNo}` });
@@ -692,7 +695,7 @@ async function setSerialStatus(tx: Tx, session: Session, serialId: number, to: "
 // ───────────────────────────── edit ─────────────────────────────
 const FIELD_LABEL: Record<string, string> = {
   brand: "brand", model: "model", colour: "colour", productId: "product", problems: "problem", description: "description", accessoriesIn: "accessories", risks: "risks", condition: "condition",
-  notes: "staff note", imei: "item number", imei2: "second number", estimate: "estimate", promisedAt: "promised date", lockType: "lock", contactId: "customer", technicianId: "technician",
+  notes: "comment", refNo: "job card ref.", imei: "item number", imei2: "second number", estimate: "estimate", promisedAt: "promised date", lockType: "lock", contactId: "customer", technicianId: "technician",
   waUpdates: "WhatsApp updates", deviceType: "kind of item", itemDetails: "item details", missingItems: "not handed in", priority: "priority", commissionAgentId: "commission agent", intakeWarranty: "warranty", intakeWarrantyNote: "warranty note", intakeWarrantyUntil: "warranty expiry",
 };
 export async function updateJob(tx: Tx, session: Session, input: z.infer<typeof updateJobSchema>) {
@@ -700,7 +703,7 @@ export async function updateJob(tx: Tx, session: Session, input: z.infer<typeof 
   assertOpen(job);
   await assertProduct(tx, session, input.productId);
   const set: Partial<typeof s.repairJobs.$inferInsert> = { updatedAt: new Date() };
-  const keys = ["brand", "model", "colour", "productId", "problems", "description", "accessoriesIn", "risks", "condition", "notes", "deviceType", "missingItems"] as const;
+  const keys = ["brand", "model", "colour", "productId", "problems", "description", "accessoriesIn", "risks", "condition", "notes", "refNo", "deviceType", "missingItems"] as const;
   for (const k of keys) if (input[k] !== undefined) (set as Record<string, unknown>)[k] = input[k];
   // a new brand or model follows the "pick from the list" rule; the names the job already has stay as they are
   const nb = input.brand !== undefined ? input.brand : job.brand, nm = input.model !== undefined ? input.model : job.model;
@@ -737,6 +740,7 @@ export async function updateJob(tx: Tx, session: Session, input: z.infer<typeof 
     else set.lockType = input.lockType;
   }
   await tx.update(s.repairJobs).set(set).where(eq(s.repairJobs.id, job.id));
+  if (set.brand !== undefined && (nb !== job.brand || nm !== job.model)) await learnModels(tx, session, [{ brand: nb, model: nm, deviceType: input.deviceType ?? job.deviceType }]);
   // only what really changed (the edit screen sends every field)
   const norm = (v: unknown) => (v instanceof Date ? v.toISOString() : v == null ? null : JSON.stringify(v));
   const fields = Object.keys(set).filter((k) => k !== "updatedAt" && (k === "lockSecret" ? set.lockSecret !== job.lockSecret && !!set.lockSecret : norm((set as Record<string, unknown>)[k]) !== norm((job as Record<string, unknown>)[k])))
@@ -1312,11 +1316,12 @@ export async function addDeviceToBatch(tx: Tx, session: Session, input: z.infer<
     imei: d.imei ? normaliseSerial(d.imei) : null, imei2: d.imei2 ? normaliseSerial(d.imei2) : null, brand: named.brand, model: named.model, colour: d.colour,
     problems: d.problems, description: d.description, accessoriesIn: d.accessoriesIn, risks: d.risks, condition: d.condition,
     lockType: d.lockSecret ? d.lockType : "none", lockSecret: await sealLock(d.lockType, d.lockSecret),
-    estimate: money4(d.estimate), promisedAt: job.promisedAt, technicianId: job.technicianId, notes: d.notes, status: "received", waUpdates: d.waUpdates, ...intakeWarranty(d),
+    estimate: money4(d.estimate), promisedAt: job.promisedAt, technicianId: job.technicianId, notes: d.notes, refNo: d.refNo, status: "received", waUpdates: d.waUpdates, ...intakeWarranty(d),
     deviceType: d.deviceType, itemDetails: cleanDetails(itemTypeOf(repairSettings(session.business!.settings).itemTypes, d.deviceType), d.itemDetails), missingItems: d.missingItems, priority: d.priority,
   });
   await addCharges(tx, session, fresh, d);
   await learnChips(tx, session, [d]);
+  await learnModels(tx, session, [d]);
   await logEvent(tx, session, job, null, `Item added to batch ${batchNo}: ${fresh.jobNo}`);
   await auditLog(tx, { businessId: bid, userId: session.user.id, entity: "repair_job", entityId: fresh.id, action: "created", changes: { jobNo: fresh.jobNo, batchNo, addedTo: job.jobNo } });
   return { id: fresh.id, jobNo: fresh.jobNo, batchNo };
@@ -1512,6 +1517,7 @@ export type RepairListRow = { id: number; jobNo: string; batchNo: string | null;
   isWarranty: boolean; isInternal: boolean; customer: string; mobile: string; technician: string | null; total: string; due: string; overdue: boolean;
   /** money received (on the final bill, else the advance taken) and what was given back */
   paid: string; refunded: string; isResolved: boolean | null; warrantyUntil: string | null; warrantyKind: string | null; billFinal: boolean;
+  /** the branch it is at now */ locationId: number; branch: string;
   /** the job's bill and customer, for "Take payment" on the row */ saleId: number | null; billNo: string | null; contactId: number;
   /** the customer's shop or company, when it is not the name already shown */ business: string | null; /** discount on the job's bill */ discount: string;
   /** the customer's stars for this job (1–5); everyone's with feedback.view_all_staff, else one's own jobs' with feedback.view */ rating: number | null };
@@ -1577,7 +1583,7 @@ export async function listJobs(session: Session, q: { tab?: string; q?: string; 
   const tab: RepairTab = (REPAIR_TABS as readonly string[]).includes(q.tab ?? "") ? (q.tab as RepairTab) : "open";
   const term = (q.q ?? "").trim();
   const like = `%${term}%`;
-  const search = term ? sql`and (j.job_no ilike ${like} or j.batch_no ilike ${like} or j.imei ilike ${`%${normaliseSerial(term)}%`} or j.imei_2 ilike ${`%${normaliseSerial(term)}%`} or c.display_name ilike ${like} or c.mobile ilike ${like} or j.model ilike ${like} or j.brand ilike ${like})` : sql``;
+  const search = term ? sql`and (j.job_no ilike ${like} or j.batch_no ilike ${like} or j.imei ilike ${`%${normaliseSerial(term)}%`} or j.imei_2 ilike ${`%${normaliseSerial(term)}%`} or j.ref_no ilike ${like} or c.display_name ilike ${like} or c.mobile ilike ${like} or j.model ilike ${like} or j.brand ilike ${like})` : sql``;
   const size = q.pageSize ?? 50; const page = Math.max(1, q.page ?? 1);
   const filters = listFilterSql(session, q);
   const base = sql`from repair_jobs j join contacts c on c.id = j.contact_id left join documents d on d.id = j.sale_document_id where ${scopeSql(session)} ${search} ${filters}`;
@@ -1596,9 +1602,9 @@ export async function listJobs(session: Session, q: { tab?: string; q?: string; 
            ${PAID_SQL}::text as paid,
            ${REFUNDED}::text as refunded, j.is_resolved as "isResolved", j.warranty_until::text as "warrantyUntil", j.warranty_kind as "warrantyKind", coalesce(d.status = 'final', false) as "billFinal",
            d.id::int as "saleId", d.doc_no as "billNo", j.contact_id::int as "contactId",
-           nullif(nullif(trim(c.business_name), ''), c.display_name) as business, coalesce(d.discount_amount, 0)::text as discount,
+           nullif(nullif(trim(c.business_name), ''), c.display_name) as business, coalesce(d.discount_amount, 0)::text as discount, j.location_id::int as "locationId", loc.name as branch,
            ${can(session, "feedback.view_all_staff") || can(session, "feedback.view") ? sql`(select f.rating::int from feedback f where f.business_id = j.business_id and f.source = 'repair' and f.source_id = j.id and f.submitted_at is not null${can(session, "feedback.view_all_staff") ? sql`` : sql` and f.staff_user_id = ${session.user.id}`})` : sql`null::int`} as rating
-      from repair_jobs j join contacts c on c.id = j.contact_id
+      from repair_jobs j join contacts c on c.id = j.contact_id join locations loc on loc.id = j.location_id
       left join users u on u.id = j.technician_id
       left join documents d on d.id = j.sale_document_id
      where ${scopeSql(session)} ${search} ${filters} and ${tabSql(tab)}
@@ -1900,10 +1906,14 @@ export async function batchJobIds(session: Session, job: { id: number; batchNo: 
 }
 
 /** Save Settings › Repair (merged into businesses.settings.repair). */
-export async function saveRepairSettings(tx: Tx, session: Session, value: ReturnType<typeof repairSettings>) {
-  // the messages have their own screen (Settings › Message templates): what is saved there stays as it is
-  const rest: Partial<typeof value> = { ...value }; delete rest.messages;
-  await tx.execute(sql`update businesses set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{repair}', ${JSON.stringify(rest)}::jsonb
+export async function saveRepairSettings(tx: Tx, session: Session, input: ReturnType<typeof repairSettings>) {
+  // the time targets are set on Settings › Branch targets: this screen doesn't have them, so they stay as saved
+  const [b] = await tx.execute<{ t: RepairSettings["timeTargets"] | null }>(sql`select settings #> '{repair,timeTargets}' as t from businesses where id = ${session.business!.id} for update`);
+  const was = repairSettings(session.business!.settings).brandModel;
+  if (input.brandModel === "list" && was !== "list" && !(await hasRepairModels(tx, session.business!.id))) throw new AppError("Add brands and models under Repairs › Repair prices first", "brandModel");
+  // the messages have their own screen too (Settings › Message templates): what is saved there stays as it is
+  const value: Partial<RepairSettings> = { ...input, timeTargets: repairSettings({ repair: { timeTargets: b?.t } }).timeTargets }; delete value.messages;
+  await tx.execute(sql`update businesses set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{repair}', ${JSON.stringify(value)}::jsonb
     || case when settings #> '{repair,messages}' is null then '{}'::jsonb else jsonb_build_object('messages', settings #> '{repair,messages}') end), updated_at = now() where id = ${session.business!.id}`);
   await auditLog(tx, { businessId: session.business!.id, userId: session.user.id, entity: "business", entityId: session.business!.id, action: "repair_settings", changes: {} });
 }

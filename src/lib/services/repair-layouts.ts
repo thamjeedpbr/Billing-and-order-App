@@ -188,7 +188,7 @@ export async function jobLayoutValues(session: Session, jobs: Job[], origin: str
       received: day(job.createdAt), receivedTime: time(job.createdAt), promised: day(job.promisedAt), promisedTime: time(job.promisedAt), tech: technicianName ?? "", takenBy: createdByName ?? "",
       priority: job.priority === "express" ? "Express" : job.priority && job.priority !== "normal" ? "Urgent" : "",
       customer: customer?.name ?? "", mobile: mobile ? showPhone(mobile, country) : "", mobileEnd: mobile ? mobileTail(mobile) ?? "" : "", address: internal ? "" : customer?.address ?? "",
-      item: deviceName({ ...job, colour: null }), itemType: itemTypeOf(settings.itemTypes, job.deviceType).label, colour: job.colour ?? "", imei: job.imei ?? "", imei2: job.imei2 ?? "",
+      item: deviceName({ ...job, colour: null }), itemType: itemTypeOf(settings.itemTypes, job.deviceType).label, colour: job.colour ?? "", imei: job.imei ?? "", imei2: job.imei2 ?? "", refNo: settings.refLabel ? job.refNo ?? "" : "",
       details: itemFacts(itemTypeOf(settings.itemTypes, job.deviceType), { imei: null, imei2: null, itemDetails: job.itemDetails }).map((x) => `${x.label}: ${x.value}`).join(", "),
       problem: [job.problems.join(", "), job.description].filter(Boolean).join(". "), handed: job.accessoriesIn.join(", "), missing: job.missingItems?.join(", ") ?? "",
       condition: Object.entries(job.condition ?? {}).filter(([, a]) => a != null).map(([q, a]) => `${q}: ${a ? "yes" : "no"}`).join(", "), risks: job.risks.join(", "), warranty: job.isWarranty ? "Warranty" : "",

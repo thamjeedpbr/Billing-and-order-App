@@ -39,7 +39,7 @@ received ─► diagnosing ─► waiting_approval ─► waiting_parts ─► i
    - **Customer:** F4 picks one, or adds a customer quickly with name and mobile.
    - **Device:**
      - Scan or type the IMEI or serial. If we sold that serial, it fills in the product, sale date and **warranty until** (from `product_serials.warranty_until`), with a "Warranty" badge.
-     - Otherwise staff type a brand and model. Each is one field that suggests as you type, from Repairs › Repair prices and, when typing freely, from earlier jobs.
+     - Otherwise staff type a brand and model. Each is one field that opens its list on a click and suggests as you type, from Repairs › Repair prices and, when typing freely, from earlier jobs.
      - Settings › Repair › "Brand and model on a job" (`settings.repair.brandModel`): **Type freely** (`free`, the default) or **Pick from the list only** (`list`). With `list` the server refuses other names (`jobBrandModel`, on New job, Edit and add to batch) and saves the list's spelling; empty is allowed, and an item known from an earlier job (same customer or same number) keeps its names. "+ Add" in the field needs `product.brands.manage`.
      - Colour, and an optional product from the catalogue.
    - **Several items:** "+ Add another item" adds a card, "Copy this item" repeats the kind, make and fault (never the numbers, lock, photos or warranty). The open card is the one being worked on; the others fold to one line. All of them share one batch (50 at most, `BATCH_MAX`). "Import items from Excel" adds them from a file (§Import from Excel).
@@ -161,6 +161,7 @@ All keys use the `repair.` prefix so the module gate covers them (the same rule 
 | `repair.delete` (dangerous) | Delete a job that has no parts, no payments and is in `received` |
 | `repair.change_status` | Move between open statuses |
 | `repair.assign_technician` | Set or change the technician |
+| `repair.transfer` | Send jobs to another branch, also one the user doesn't work at (given to everyone who had `repair.update`) |
 | `repair.add_parts` · `repair.remove_parts` | Parts and labour lines |
 | `repair.edit_price` | Change a line price away from the product price |
 | `repair.view_part_cost` | See part cost and profit |
@@ -178,7 +179,7 @@ All keys use the `repair.` prefix so the module gate covers them (the same rule 
 | `repair.prices.change` | Change prices |
 | `repair.prices.download` · `repair.prices.upload` | Excel; an upload also needs the permission of each change it makes |
 | `repair.models.add` · `.rename` · `.remove` | Brands and models |
-| `repair.models.ready_list` | Add phone list |
+| `repair.models.ready_list` | Add devices from online |
 | `repair.charge_types.manage` | Add, rename and remove charges |
 | `dashboard.widget.repair` | Dashboard widget |
 
@@ -191,6 +192,8 @@ All keys use the `repair.` prefix so the module gate covers them (the same rule 
 
 | Report | Rows / figures |
 |---|---|
+| Repairs by IMEI (`repair-items`, 2026-12-31) | One row per item, grouped by branch: received, IMEI, engineer, status, work done, parts used, ready, delivered, days to repair (calendar days, received → ready), part cost (`repair.view_part_cost`), invoice and its amount. The period is by date received, ready or delivered. Also the company job card ref. (when the box is on) and the comment |
+| Repair time by branch (`repair-time`, 2026-12-31) | Per branch: items completed, how many within each of the two target times, later, average days. See *Repair time targets* |
 | Jobs summary | Counts by status, received / delivered in the period, average turnaround (received → delivered), overdue now |
 | Technician performance | Per technician: jobs delivered, average turnaround, labour, part profit, re-entries (warranty returns) |
 | Repair profit | Per delivered job: labour, parts revenue, part cost, profit, margin |
@@ -408,8 +411,28 @@ delivery receipt prints what was earned. Rules: modules/loyalty.md §5a. Tests: 
 - **Saving:** new, renamed, removed and priced models are kept while filtering and saved together (Save changes, Ctrl+S). "Fill all listed" sets one charge on every model listed. Removed brands, models and charges stay on old jobs.
 - **Excel:** download the listed models (.xlsx or CSV), change or add rows, upload, look over the check, Apply. `Ref` finds the row and lets its name be corrected; an empty Ref is found by category + brand + model, else it is a new model. An empty price or a missing row changes nothing; `default` clears a price. Rows with a problem are skipped. The .xlsx has a second sheet, **Issues** (name, used for, on every job, default per group), to add and change issues; a new one can be a column of the Models sheet in the same file. A sheet is known by its columns, so an Issues sheet can also come alone as CSV. Issues are not removed from Excel.
 - **AI connector** (docs/26): `repair_prices.list`, `repair_prices.set`, `repair_prices.set_issue`, all by name; every wrong name is told at once and then nothing is saved.
-- **Add phone list:** `src/data/repair-phones.json`, names only, no prices; the shop ticks brands. Sources: Google Play's supported devices (27 Dec 2026), Apple's model page (3 Dec 2026), Wikipedia for older vivo and OPPO phones, Wikidata for four Nokia phones. Every line has a key (`seed_key`): adding the list again adds only new lines and leaves alone what the shop renamed or removed.
+- **Add devices from online:** pick the item (phone, tablet, laptop, desktop, smart watch), tick brands, Add. Names only, no prices. The names come with the app: phones in `src/data/repair-phones.json`, the rest in `src/data/repair-devices.json` (made by `scripts/device-list/build.ts`). For phones, tablets and watches the server also reads Google Play's device list at that moment and adds names Google did not have when our lists were made (`playSeen` holds marks of the names looked at; kept 12 hours in memory). No internet = the app's own names. Laptops and desktops grow only with a new version of the app.
+  - Sources: Google Play's supported devices, Apple's "identify your model" pages, Wikipedia and Wikidata for some older phones, linuxhw/DMI (linux-hardware.org, CC BY 4.0, credited in the window) for laptops and desktops.
+  - No doubles: a brand is one per company and a model one per brand and item, whatever the capitals. Every line has a key (`seed_key`; other items than phones start with the item): adding the list again adds only new lines and leaves alone what the shop renamed or removed.
+- **Names typed on a job** (`learnModels`): with "Type freely" a new brand or model joins the list when the job is saved, for those with `repair.models.add`; for others earlier jobs keep suggesting it. "Pick from the list only" can be switched on once the list has a model.
 - **On a job:** the price group is the customer's own, else their customer group's, else the branch's, else Normal (`customerPriceGroup`). New job and "+ Add item" show each issue's price in the "What's wrong" list; picking one ticks its charge, and every-job charges are ticked from the start. Under each amount is where it comes from; "Show other charges" lists the rest. A model that isn't on the list gets the default charges. "+ Labour" offers them too. Ticked ones become labour lines on the job's bill and, when no estimate was typed, the estimate. The server works the amount out; a typed amount counts only with `repair.edit_price`. Warranty jobs keep the warranty rule. Parts use the product's price of the same group. Later price changes don't touch saved jobs.
 - **Tables** (migrations 0110, 0111): `repair_brands`, `repair_models`, `repair_charge_types` (the issues; `used_for` null = all items), `repair_model_charges`, `repair_charge_defaults`. The brands and models of Products › Brands were copied once; product brands are separate from then on. `brand_models` stays in the database for older apps and is not used any more.
 - **Sync** (docs/18): the same name or list line made on two nodes is one row; of two prices for one cell the latest wins; a ready-made row nobody edited never replaces an edited one (`READY_MADE`). A PC updated from an older version downloads the list once (`REFRESH` 4; 5 for issues and default charges). The same issue made on two nodes: the settings changed last.
 - Code: `services/repair-prices.ts`, `lib/repair-price-shape.ts`, `app/(app)/repairs/prices`, `components/repairs/RepairPrice*.tsx`, `RepairIssues.tsx`, `JobCharges.tsx`. Tests: `tests/repair-prices.test.ts`, `tests/sync-repair-prices.test.ts`, `tests/sync-client.test.ts`.
+
+## Transfer to another branch (2026-12-31)
+Mock-up for this and the next two parts: `docs/mockups/repair-transfer-and-targets.html`. Service `repair-transfer.ts`, screen parts `RepairTransfer.tsx`.
+- **Where:** tick jobs on the list › *Transfer to another branch* (*Select all* = the jobs on this page); "···" of a row; *Transfer* on the job page. Shown with `repair.transfer` when the business has more than one active branch. With several branches the list also shows each job's branch.
+- **To:** any active branch of the business. Someone who works only at the first branch no longer sees the job afterwards.
+- **What moves:** `repair_jobs.location_id` and the draft bill's branch. The job keeps its number, customer, photos, timeline and advance (the money stays with the branch that took it). Parts come from the new branch's stock, because stock only leaves at Deliver.
+- The technician is cleared when they don't work at the new branch. A running work clock stops.
+- **Stays, with the reason shown:** closed jobs, refurbish jobs, jobs with a final bill, and jobs with a serial-numbered part picked (it is from the old branch's stock; remove the part first). The others in the same selection still move.
+- The timeline says from, to, the note and who; both branches' lists update live.
+
+## Another company's job number, and the comment (2026-12-31)
+- **`ref_no`** (migration 0116): the number the same repair has at another company, for example a Samsung service centre's job card. The shop names the box in Settings › Repair (`refLabel`, default "Company job card ref."; off = hidden everywhere). On the new, add-item and edit forms, the job page, the printed card, own print layouts, list search, the Repairs by IMEI report and the Excel import.
+- **Comment (staff only)** is the old staff note (`notes`), now under the problem description. Job page and report; the customer never sees either on the tracking page.
+
+## Repair time targets (2026-12-31)
+- Settings › Branch targets › *Repair time targets*: "Completed within 3 days, for 70 % of repairs" and "within 5 days, for 95 %". Both numbers can be changed. The same for every branch, so it needs `location.targets` and all branches. Kept in `settings.repair.timeTargets`; saving Settings › Repair leaves it alone.
+- **Counted** in calendar days on the shop's clock, from received to ready (delivered, if never marked ready), by the day the item became ready. Cancelled and returned items don't count. A moved item counts for the branch that has it now.

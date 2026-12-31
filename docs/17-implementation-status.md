@@ -741,6 +741,24 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - No migration, no new permission. Tests: `tests/order-alerts.test.ts`, the order flow in `tests/store-orders.test.ts`.
 - Still to do: ringing on a locked phone or with the app closed (Firebase push and a Play release).
 
+## Repair shop feedback, first part — 2026-12-31 — modules/repair.md §Reports, modules/products.md §Import
+- Products › Import takes Excel (.xlsx) as well as CSV, with a sample Excel file. Before, a parts list in Excel could not be chosen.
+- New report "Repairs by IMEI": one row per item by branch, with engineer, work done, parts, ready and delivered dates, days to repair, part cost and invoice amount.
+- No migration, no new permission. Tests: `tests/repair-parity.test.ts`, `tests/repair-import.test.ts`.
+
+## Repair shop feedback, second part — 2026-12-31 — modules/repair.md §Transfer to another branch and the two sections after it
+- Repair jobs can be sent to another branch, one or many at a time.
+- Two boxes on the job: another company's job number (the shop names it) and a staff comment.
+- Repair time targets for all branches, and the report "Repair time by branch".
+- Migration **0116** (`repair_jobs.ref_no`); new permission `repair.transfer`, given to everyone who had `repair.update`. A shop PC downloads the numbers once after its update (`REFRESH` 9). **The website first, then the desktop release.**
+- Tests: `tests/repair-parity.test.ts`, `tests/repair-import.test.ts`, `tests/sync-client.test.ts`. Tried on a local copy, computer and phone size; not yet on live.
+
+## Repair brands and devices from online — 2026-12-31 — modules/repair.md §Repair prices
+- Repair prices › "Add devices from online": ready lists for phones, tablets, laptops, desktops and smart watches, by brand, with the newest phones, tablets and watches read from Google Play's list. Before, phones only.
+- New job and Edit: Brand and Model open their list on a click. With "Type freely" a typed name joins the list for next time.
+- Settings › Repair: "Pick from the list only" can be chosen once the list has models.
+- No migration, no new permission. Tests: `tests/repair-prices.test.ts`.
+
 ## Message templates — 2026-12-31 — modules/settings.md §Message templates
 - Settings › Message templates: all 29 messages staff send on WhatsApp on one page, with insert words, a preview and checks. Replaces Share messages and the messages part of Settings › Repair; wording saved there stays.
 - Newly editable: feedback, Google review, payment reminder, statements, rental, order to supplier, payslip.

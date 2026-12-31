@@ -9,6 +9,8 @@ import { AsyncSelect } from "@/components/ui/AsyncSelect";
 import { repairLocations, repairPayOptions } from "@/lib/services/repair-options";
 import { RepairCard, RepairRowMenu } from "@/components/repairs/RepairRowMenu";
 import { chipsFor, REPAIR_WARRANTY_FILTERS, isOpenStatus, repairSettings, statusLabels } from "@/lib/services/repair-settings";
+import { TransferList, TransferTick } from "@/components/repairs/RepairTransfer";
+import { transferBranches } from "@/lib/services/repair-transfer";
 import { TechFilter } from "@/components/repairs/TechFilter";
 import { RepairScan } from "@/components/repairs/RepairScan";
 import { Button, EmptyState, Input, LinkButton, PageHeader, Pager, SearchBox, Segmented, Select, Toolbar, Badge } from "@/components/ui";
@@ -41,10 +43,12 @@ export default async function RepairsPage({ searchParams }: { searchParams: SP }
   const tech = scope === "assigned" ? "" : str(sp, "tech"), warrantyRaw = str(sp, "warranty"), warranty = warrantyRaw === "1" ? "claims" : REPAIR_WARRANTY_FILTERS.some((w) => w[0] === warrantyRaw) ? warrantyRaw : "";
   const resolved = ["yes", "no"].includes(str(sp, "resolved")) ? str(sp, "resolved") : "";
   const from = str(sp, "from"), to = str(sp, "to"), due = str(sp, "due") === "1", pay_ = ["unpaid", "part", "paid"].includes(str(sp, "pay")) ? str(sp, "pay") : "", problem = str(sp, "problem"), item = str(sp, "item"), customer = Number(str(sp, "customer")) || null, loc = Number(str(sp, "loc")) || null;
-  const [list, users, channels, customerOpt, locations, pay] = await Promise.all([
+  const [list, users, channels, customerOpt, locations, pay, branches] = await Promise.all([
     listJobs(session, { tab, q, page, tech, warranty: warranty || undefined, resolved: resolved || undefined, from, to, due, pay: pay_ || undefined, problem, item: item || undefined, contactId: customer, locationId: loc }),
-    scope === "assigned" ? Promise.resolve([]) : repairUsers(session), repairChannels(session), lookupOne("repairCustomers", customer), repairLocations(session), repairPayOptions(session),
+    scope === "assigned" ? Promise.resolve([]) : repairUsers(session), repairChannels(session), lookupOne("repairCustomers", customer), repairLocations(session), repairPayOptions(session), transferBranches(session),
   ]);
+  /** the user sees jobs of more than one branch · jobs can be sent to another branch */
+  const showBranch = locations.length > 1, canMove = branches.length > 0;
   const extra = { more: str(sp, "more") === "1" ? "1" : "", from, to, due: due ? "1" : "", pay: pay_, problem, item, customer: customer ?? "", loc: loc ?? "", resolved };
   const link = linker("/repairs", { tab: list.tab, q, page, tech, warranty, ...extra }, { tab: "open", page: 1 });
   const filtered = Boolean(q || tech || warranty || from || to || due || pay_ || problem || item || customer || loc || resolved);
@@ -55,7 +59,7 @@ export default async function RepairsPage({ searchParams }: { searchParams: SP }
   const problems = [...new Set([...(item ? chipsFor(settings, item).problems : [...settings.issues.map((i) => i.name), ...settings.problems, ...itemTypes.flatMap((t) => t.problems ?? [])]), ...(problem ? [problem] : [])])];
   const L = statusLabels(repairSettings(session.business!.settings));
   const sym = session.business!.currencySymbol;
-  const menuRow = (r: (typeof list.rows)[number]) => ({ id: r.id, jobNo: r.jobNo, status: r.status, customer: r.customer, isInternal: r.isInternal, open: isOpenStatus(r.status), deletable: r.status === "received" && !Number(r.total) && !Number(r.paid),
+  const menuRow = (r: (typeof list.rows)[number]) => ({ id: r.id, jobNo: r.jobNo, locationId: r.locationId, status: r.status, customer: r.customer, isInternal: r.isInternal, open: isOpenStatus(r.status), deletable: r.status === "received" && !Number(r.total) && !Number(r.paid),
     contactId: r.contactId, mobile: r.mobile, bill: r.billFinal && r.saleId && !r.isInternal ? { id: r.saleId, no: r.billNo, due: Number(r.due) } : null });
   const more = str(sp, "more") === "1";
   /** filters set behind the Filters button */
@@ -109,12 +113,12 @@ export default async function RepairsPage({ searchParams }: { searchParams: SP }
       {!list.rows.length ? (
         <EmptyState title={q ? "No job matches" : "No jobs here"} hint={q ? "Try the job number, the item's number or the customer's mobile." : "Press F2 to take an item in."} />
       ) : (
-        <>
+        <TransferList jobs={!canMove ? [] : list.rows.filter((r) => isOpenStatus(r.status) && !r.isInternal).map((r) => ({ id: r.id, jobNo: r.jobNo, locationId: r.locationId }))} branches={branches}>
         {/* phones: one card per job (components/repairs/RepairCard), the table from 640 px */}
         <ul className="flex flex-col gap-2.5 sm:hidden">
           {list.rows.map((r) => (
             <li key={r.id} data-card-href={`/repairs/${r.id}`}>
-              <RepairCard r={{ ...menuRow(r), device: deviceName(r), imei: r.imei, batchNo: r.batchNo, problems: r.problems.join(", "), date: day(r.createdAt), promised: r.promisedAt ? when(r.promisedAt) : null, overdue: !!r.overdue, technician: r.technician,
+              <RepairCard r={{ ...menuRow(r), device: deviceName(r), imei: r.imei, batchNo: r.batchNo, problems: r.problems.join(", "), date: day(r.createdAt), promised: r.promisedAt ? when(r.promisedAt) : null, overdue: !!r.overdue, technician: r.technician, branch: showBranch ? r.branch : null,
                 total: Number(r.total) ? fmt(r.total, sym) : null, due: Number(r.due) > 0.005 ? fmt(r.due, sym) : null, warranty: r.isWarranty ? (r.warrantyKind === "product" ? "Product warranty" : "Warranty") : null, resolved: r.isResolved, business: r.business, discount: Number(r.discount) > 0.005 ? fmt(r.discount, sym) : null, rating: r.rating, paid: payMark(r) }}
                 perms={rowPerms} labels={L} sym={sym} methods={pay.methods} accounts={pay.accounts} />
             </li>
@@ -122,10 +126,11 @@ export default async function RepairsPage({ searchParams }: { searchParams: SP }
         </ul>
         <div className="overflow-auto rounded-[10px] border border-line bg-white max-sm:mt-2.5 max-sm:border-0 max-sm:bg-transparent">
           <table className="dt max-sm:hidden">
-            <thead><tr><th className="w-60">Job</th><th>Customer</th><th>Item</th><th className="w-44">Technician</th><th className="w-36 num">Amount</th><th className="w-[212px]" /></tr></thead>
+            <thead><tr>{canMove && <th className="!w-10 !px-0" aria-label="Select" />}<th className="w-60">Job</th><th>Customer</th><th>Item</th><th className="w-44">Technician</th>{showBranch && <th className="w-36">Branch</th>}<th className="w-36 num">Amount</th><th className="w-[212px]" /></tr></thead>
             <tbody>
               {list.rows.map((r) => (
                 <tr key={r.id} className="[&>td]:!py-2.5">
+                  {canMove && <td className="!p-0"><TransferTick id={r.id} jobNo={r.jobNo} className="h-11 w-10" /></td>}
                   <td><Link href={`/repairs/${r.id}`} className="text-[14.5px] font-semibold text-accent hover:underline">{r.jobNo}</Link>{r.batchNo ? <span className="ml-1.5 whitespace-nowrap text-[11.5px] text-ink-soft" title="Handed in together">⧉ batch {r.batchNo}</span> : null}
                     <div className="mt-1 flex flex-wrap items-center gap-1.5"><span className="text-[12.5px] text-ink-soft">{day(r.createdAt)}</span><RepairStatusPill status={r.status} labels={L} />
                       {r.isWarranty && <Badge tone="blue">{r.warrantyKind === "product" ? "Product warranty" : "Warranty"}</Badge>}{r.isResolved === false && <Badge tone="red">Not resolved</Badge>}{r.isResolved === true && <Badge tone="blue">✓ Resolved</Badge>}{r.rating && <> <span className="whitespace-nowrap text-[12px] font-semibold text-accent-2" title={`The customer gave ${r.rating} of 5`}>★ {r.rating}</span></>}</div>
@@ -135,6 +140,7 @@ export default async function RepairsPage({ searchParams }: { searchParams: SP }
                   <td><div className="font-medium">{deviceName(r)}</div>{r.imei ? <div className="font-mono text-[11.5px] text-ink-soft">{r.imei}</div> : null}
                     {r.problems.length > 0 && <div className="mt-1 flex flex-wrap gap-1" title={r.problems.join(", ")}>{r.problems.slice(0, 2).map((p) => <span key={p} className="rounded bg-brand-soft px-1.5 py-0.5 text-[12px] font-medium text-accent-2">{p}</span>)}{r.problems.length > 2 && <span className="rounded bg-zebra px-1.5 py-0.5 text-[12px] font-medium text-ink-soft">+{r.problems.length - 2}</span>}</div>}</td>
                   <td>{r.technician ?? <span className="text-ink-soft">Nobody yet</span>}{r.promisedAt && <div className={`whitespace-nowrap text-[12px] ${r.overdue ? "font-semibold text-stop" : "text-ink-soft"}`}>Promised {when(r.promisedAt)}</div>}</td>
+                  {showBranch && <td className="text-[13.5px]">{r.branch}</td>}
                   <td className="num"><div className="font-semibold">{Number(r.total) ? fmt(r.total, sym) : "—"}</div>{Number(r.discount) > 0.005 && <div className="text-[12px] text-ink-soft">Discount {fmt(r.discount, sym)}</div>}{Number(r.due) > 0.005 && <div className="text-[12.5px] font-semibold text-stop">Due {fmt(r.due, sym)}</div>}<PayMark r={r} /></td>
                   <td><RepairRowMenu r={menuRow(r)}
                     perms={rowPerms} labels={L} sym={sym} methods={pay.methods} accounts={pay.accounts} /></td>
@@ -143,7 +149,7 @@ export default async function RepairsPage({ searchParams }: { searchParams: SP }
             </tbody>
           </table>
           <Pager page={list.page} pages={list.pages} href={(p) => link({ page: p })} />
-        </div></>
+        </div></TransferList>
       )}
     </div>
   );

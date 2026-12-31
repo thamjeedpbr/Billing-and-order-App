@@ -1,4 +1,4 @@
-/** Product CSV import columns (modules/products.md §Import). Pure: the wizard and services/product-import.ts read it. */
+/** Product import columns (Excel or CSV) (modules/products.md §Import). Pure: the wizard and services/product-import.ts read it. */
 export const IMPORT_COLUMNS = ["name", "name_ar", "sku", "barcode", "unit", "category", "brand", "tax", "hsn", "purchase_price", "selling_price", "alert_qty", "manage_stock", "opening_qty", "description"] as const;
 export type ImportColumn = (typeof IMPORT_COLUMNS)[number];
 export type ProductImportRow = Partial<Record<ImportColumn, string>>;
@@ -16,7 +16,7 @@ export const SAMPLE_ROWS: string[][] = [
 
 /** Other header names the wizard matches to each column automatically (case-insensitive). */
 export const IMPORT_ALIASES: Record<ImportColumn, string[]> = {
-  name: ["name", "product", "item", "product name"], name_ar: ["name_ar", "name in arabic", "arabic name", "name arabic", "product name arabic", "productnamearabic", "arabic"], sku: ["sku", "code", "item code"], barcode: ["barcode", "ean", "upc"], unit: ["unit", "uom"],
+  name: ["name", "product", "item", "product name"], name_ar: ["name_ar", "name in arabic", "arabic name", "name arabic", "product name arabic", "productnamearabic", "arabic"], sku: ["sku", "code", "item code", "part no", "part no.", "part number", "part code"], barcode: ["barcode", "ean", "upc"], unit: ["unit", "uom"],
   category: ["category"], brand: ["brand", "make"], tax: ["tax", "gst", "tax rate", "tax category"], hsn: ["hsn", "sac"],
   purchase_price: ["purchase price", "purchase_price", "cost", "cost price", "cost_price"], selling_price: ["selling price", "selling_price", "price", "mrp", "sale price", "sell price"],
   alert_qty: ["alert qty", "alert_qty", "minimum stock", "minimum_stock_level", "reorder"], manage_stock: ["manage_stock", "track stock", "stock tracked", "manage stock"],

@@ -16,7 +16,7 @@ Reference: `ProductController`, `products`, `variations`, `product_variations`, 
 - **/products/price-groups** — see pricing.md.
 - **/products/discounts** — see pricing.md.
 - **/products/labels** — choose products/variations → qty per label → template (sheet/roll) → fields to print (name, price, SKU barcode, packing date) → PDF.
-- **/products/import** — CSV wizard: upload / paste → match columns → check every row → import the good rows. One row = one single product (variants and combos are added from /products/new). Sample CSV and a column guide on the page. Full field guide: §Import below.
+- **/products/import** — Excel (.xlsx) or CSV wizard: upload / paste → match columns → check every row → import the good rows. One row = one single product (variants and combos are added from /products/new). Sample CSV and a column guide on the page. Full field guide: §Import below.
 - **Name in Arabic** (`products.name_ar`, migration 0088): a box under Product name, shown when the business is in an Arabic-speaking country (`ARABIC_COUNTRIES`, lib/tax-system.ts) or the product already has one. Printed under the name on A4 and 80 mm bills there (only while the bill line keeps the product's name — a typed-over line name prints alone), added to the ZATCA line name as "Name / الاسم", shown on the product page, and matched by every product search (product list, POS — on screen and on the server —, purchases, price update, labels, counter purchase / production, lookups). Import column `name_ar`. Network (ESC/POS text) receipts don't print it yet.
 - **Quick add** — from POS/purchase line: name, unit, price, tax → creates single product with default variation.
 
@@ -139,7 +139,7 @@ create table product_serial_events (      -- append-only history
 `/products/import` (permissions `product.import` + `product.create`). Service `lib/services/product-import.ts` (`checkImportRows`), columns and the on-page guide in `lib/product-import-shape.ts` (`IMPORT_COLUMN_DOCS`) and `components/products/ProductImportGuide.tsx` — keep the three and this section in step.
 
 ### Steps
-1. **File** — upload a CSV (or paste). First line = headers. Comma, semicolon or tab separated; a UTF-8 BOM and quoted cells are fine. *Download sample CSV* gives the headers and two example rows.
+1. **File** — upload an Excel file (.xlsx, first sheet) or a CSV, or paste. First line = headers. Old .xls files are refused with a note to save them as .xlsx. Comma, semicolon or tab separated; a UTF-8 BOM and quoted cells are fine. *Download sample Excel* (or CSV) gives the headers and two example rows.
 2. **Match columns** — each header is matched to a field by name or alias (table below); change any match or set it to *skip*. Name and Unit must be matched (Unit not needed when *Update existing by SKU* is on).
 3. **Check** — read-only. Every row is marked **new**, **update** or **problem** with the reasons. Problem rows can be downloaded as a CSV with a *Problem* column.
 4. **Import** — the good rows are saved in one transaction (all re-checked at that moment); problem rows are skipped and reported. The result links the new products and the opening-stock document.

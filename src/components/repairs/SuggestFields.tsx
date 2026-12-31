@@ -47,7 +47,8 @@ export function SuggestInput({ label, value, onChange, options, only = false, on
   const [open, setOpen] = useState(false); const [at, setAt] = useState(-1);
   const [touched, setTouched] = useState(false); const [focus, setFocus] = useState(false);
   const [pending, start] = useTransition();
-  const rows = matches(options, value), exact = options.find((o) => low(o) === low(value));
+  // an empty field shows the whole list, a long one as it is scrolled for
+  const rows = matches(options, value, value.trim() ? 60 : 400), exact = options.find((o) => low(o) === low(value));
   const canAdd = only && !!onAdd && !!value.trim() && !exact;
   const pick = (i: number) => {
     setOpen(false);
@@ -60,7 +61,7 @@ export function SuggestInput({ label, value, onChange, options, only = false, on
       <div className="relative">
         <Input value={value} disabled={disabled} autoFocus={autoFocus} maxLength={max} placeholder={placeholder} autoComplete="off" role="combobox" aria-label={label} aria-autocomplete="list" aria-expanded={open} aria-controls={id} aria-activedescendant={open && at >= 0 ? `${id}-${at}` : undefined}
           onChange={(e) => { onChange(e.target.value); setTouched(true); setOpen(!!e.target.value.trim()); setAt(0); }}
-          onFocus={() => setFocus(true)}
+          onFocus={() => setFocus(true)} onClick={() => { if (options.length || only) { setOpen(true); setAt(-1); } }}
           onBlur={() => { setFocus(false); setOpen(false); if (exact && exact !== value) onChange(exact); }}
           onKeyDown={(e) => keys(e, { open, setOpen, at, setAt, count: rows.length + (canAdd ? 1 : 0), pick })} />
         {/* typing freely: nothing matches = nothing to show, the name is simply new */}

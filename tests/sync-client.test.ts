@@ -124,7 +124,7 @@ run("PC sync runs", () => {
       r = await runSync(pc, opts);
       expect(r).toMatchObject({ ok: true, pushed: 0 });
       expect(await country()).toBe(ae!.id);
-      expect(JSON.parse((await pc<{ v: string }[]>`select value as v from sync_meta where key = 'sync.state'`)[0]!.v).refreshed).toBe(8);
+      expect(JSON.parse((await pc<{ v: string }[]>`select value as v from sync_meta where key = 'sync.state'`)[0]!.v).refreshed).toBe(9);
       expect((await runSync(pc, opts)).pulled).toBe(0);
 
       // 3c. an asset bought on the website reaches the PC on the PC's own ledger; a PC that took it before it knew the
@@ -174,7 +174,7 @@ run("PC sync runs", () => {
       const as = (x: typeof web, bid: number, user: number) => ({ db: drizzle(x, { schema: s, casing: "snake_case" }), session: { user: { id: user }, business: { id: bid, settings: {}, enabledModules: { repair: true } }, permissions: new Set(PERMISSIONS.map((p) => p.key)), denied: new Set(), locationIds: [] } as never });
       const W = as(web, biz!.id, owner!.id), P = as(pc, Number(pv!.bid), Number(pu!.id));
       const list = { brands: ["Apple", "Samsung", "Xiaomi", "vivo", "OPPO"] };
-      await W.db.transaction((tx) => rp.addPhoneList(tx as never, W.session, list));
+      await W.db.transaction((tx) => rp.addDeviceList(tx as never, W.session, list));
       const [wm] = await web<{ id: string; uid: string }[]>`select id::text, uid::text from repair_models where name = 'iPhone 13'`;
       const [wt] = await web<{ id: string }[]>`select id::text from repair_charge_types where name = 'Labour'`;
       await W.db.transaction((tx) => rp.saveRepairPrices(tx as never, W.session, rp.saveRepairPricesSchema.parse({ change: [{ id: wm!.id, prices: { [`${wt!.id}:0`]: "500" } }] })));
@@ -203,7 +203,7 @@ run("PC sync runs", () => {
       expect(await issue()).toEqual({ u: ["phone"], a: 300 });
       expect((await runSync(pc, opts)).pulled).toBe(0);
       // the PC presses "Add phone list" too: nothing new
-      expect((await P.db.transaction((tx) => rp.addPhoneList(tx as never, P.session, list))).added).toBe(0);
+      expect((await P.db.transaction((tx) => rp.addDeviceList(tx as never, P.session, list))).added).toBe(0);
 
       // 3h. print layouts (0112): a PC on a version before had no tables for them; once updated it gets them, once
       const rl = await import("../src/lib/services/repair-layouts");
@@ -249,6 +249,17 @@ run("PC sync runs", () => {
       await pc`update sync_meta set value = jsonb_set(value::jsonb, '{refreshed}', '6')::text where key = 'sync.state'`;
       await until(async () => { r = await runSync(pc, opts); return shopOff(pc); }, (x) => !!x?.off || !r.ok);
       expect(await shopOff(pc)).toEqual({ off: true, mobile: "9800000001" });
+
+      // 3j. another company's job number on a repair job (0116): a PC on a version before it dropped the column
+      const [anyone] = await web<{ id: string }[]>`select id::text from contacts where business_id = ${biz!.id} order by id limit 1`;
+      const [wJob] = await web<{ uid: string }[]>`insert into repair_jobs (business_id, location_id, job_no, contact_id, public_token, ref_no, created_by) values (${biz!.id}, ${wLoc!.id}, 'JOB-REF-1', ${anyone!.id}, 'tok-ref-1', '4178823901', ${owner!.id}) returning uid::text`;
+      const refNo = async () => (await pc<{ r: string | null }[]>`select ref_no as r from repair_jobs where uid = ${wJob!.uid}`)[0];
+      await until(async () => { r = await runSync(pc, opts); return refNo(); }, (x) => !!x || !r.ok);
+      expect(await refNo()).toEqual({ r: "4178823901" });
+      await pc.begin(async (tx) => { await tx`select set_config('session_replication_role', 'replica', true)`; await tx`update repair_jobs set ref_no = null where uid = ${wJob!.uid}`; });
+      await pc`update sync_meta set value = jsonb_set(value::jsonb, '{refreshed}', '8')::text where key = 'sync.state'`;
+      await until(async () => { r = await runSync(pc, opts); return refNo(); }, (x) => !!x?.r || !r.ok);
+      expect(await refNo()).toEqual({ r: "4178823901" });
 
       // 4. a PC that already has its own business is not mixed in
       await pc2`insert into businesses (name) values ('Offline Shop')`;

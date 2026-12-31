@@ -43,5 +43,5 @@ async function Grid({ session, params, options }: { session: Session; params: Re
   const filtered = !!(params.search || params.brandId || params.bare);
   const name = options.categories.find((c) => c.key === params.category)?.name ?? "";
   return <RepairPriceGrid initial={list} loadMore={repairPriceRowsPage.bind(null, params)}
-    empty={<EmptyState title={filtered ? "No matches" : `No ${name} models yet`} hint={filtered ? "Try another brand or search." : "Add a model, add the ready-made phone list, or upload an Excel file."} />} />;
+    empty={<EmptyState title={filtered ? "No matches" : `No ${name} models yet`} hint={filtered ? "Try another brand or search." : "Press “Add devices from online” for the ready list, add a model yourself, or upload an Excel file."} />} />;
 }
