@@ -60,6 +60,7 @@ const GROUPS: Array<{ title: string; icon: string; items: Item[] }> = [
     { href: "/settings/loyalty", label: "Loyalty points", perm: "loyalty.settings", desc: "Points per amount spent, category rules, how points are redeemed" },
     { href: "/settings/feedback", label: "Feedback", perm: "feedback.settings", desc: "When customers are asked to rate you, the questions, call backs, Google reviews" },
     { href: "/settings/video-evidence", label: "Video evidence", perm: "video_evidence.settings", desc: "YouTube channel, where videos are recorded, how long they are kept" },
+    { href: "/qr-menu/settings", label: "QR menu", perm: "qr_menu.view", desc: "The menu guests open by scanning a table's code" },
     { href: "/store/settings", label: "Online store", perm: "ecommerce.view", desc: "Shop front settings, API keys for your website or app" },
   ]},
   { title: "People & access", icon: "users", items: [

@@ -17,6 +17,7 @@ export * from "./platform";
 export * from "./labels";
 export * from "./ai";
 export * from "./store";
+export * from "./qr-menu";
 export * from "./logs";
 export * from "./zatca";
 export * from "./feedback";

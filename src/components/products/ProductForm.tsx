@@ -370,6 +370,8 @@ function Editor({ id, initial, opts, barcode, onAddAnother }: { id: number | nul
                   <Checkbox name="notForSelling" label="Not for selling (raw material)" defaultChecked={b("notForSelling")} />
                   {/* No name: the hidden soldByWeight above carries the value. Lets a product in cuts or sizes be weighed too. */}
                   <Checkbox label="Weighed on the scale" checked={weight} onChange={(e) => setWeight(e.target.checked)} />
+                  {/* docs/41 — QR menu module */}
+                  {opts.qrMenu && <><input type="hidden" name="qrMenuFields" value="1" /><Checkbox name="qrMenuOn" label="Show on the public menu (QR)" defaultChecked={b("qrMenuOn")} /></>}
                 </div>
               </Group>
 

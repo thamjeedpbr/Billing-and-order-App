@@ -2060,6 +2060,34 @@ export const MIGRATIONS: EmbeddedMigration[] = [
   "statements": [
    "ALTER TABLE \"repair_jobs\" ADD COLUMN \"ref_no\" text;"
   ]
+ },
+ {
+  "tag": "0117_qr_menu",
+  "when": 1798698612910,
+  "hash": "30229a19b2ba3b7d07351f81c24a5389ec01105dc78255b9fed9029aa5c05a82",
+  "statements": [
+   "CREATE TABLE \"qr_menu_categories\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"qr_menu_categories_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"category_id\" bigint NOT NULL,\n\t\"is_visible\" boolean DEFAULT true NOT NULL,\n\t\"title\" text,\n\t\"sort_order\" integer DEFAULT 0 NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
+   "CREATE TABLE \"qr_menu_designs\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"qr_menu_designs_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"name\" text NOT NULL,\n\t\"version\" integer DEFAULT 1 NOT NULL,\n\t\"source\" text NOT NULL,\n\t\"clean\" jsonb NOT NULL,\n\t\"is_live\" boolean DEFAULT false NOT NULL,\n\t\"created_by\" bigint,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
+   "CREATE TABLE \"qr_menu_items\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"qr_menu_items_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"product_id\" bigint NOT NULL,\n\t\"is_visible\" boolean DEFAULT true NOT NULL,\n\t\"title\" text,\n\t\"description\" text,\n\t\"image_key\" text,\n\t\"sort_order\" integer DEFAULT 0 NOT NULL,\n\t\"is_popular\" boolean DEFAULT false NOT NULL,\n\t\"sold_out_on\" date,\n\t\"hidden_variation_ids\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n\t\"sold_out_variations\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
+   "CREATE TABLE \"qr_menu_slides\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"qr_menu_slides_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"kind\" text DEFAULT 'slide' NOT NULL,\n\t\"image_key\" text,\n\t\"title\" text,\n\t\"subtitle\" text,\n\t\"link_type\" text DEFAULT 'none' NOT NULL,\n\t\"link_ref\" text,\n\t\"starts_on\" date,\n\t\"ends_on\" date,\n\t\"is_active\" boolean DEFAULT true NOT NULL,\n\t\"sort_order\" integer DEFAULT 0 NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
+   "ALTER TABLE \"tables_\" ADD COLUMN \"kind\" text DEFAULT 'table' NOT NULL;",
+   "ALTER TABLE \"tables_\" ADD COLUMN \"qr_token\" text;",
+   "ALTER TABLE \"tables_\" ADD COLUMN \"qr_enabled\" boolean DEFAULT true NOT NULL;",
+   "ALTER TABLE \"tables_\" ADD COLUMN \"sort_order\" integer DEFAULT 0 NOT NULL;",
+   "ALTER TABLE \"qr_menu_categories\" ADD CONSTRAINT \"qr_menu_categories_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"qr_menu_categories\" ADD CONSTRAINT \"qr_menu_categories_category_id_categories_id_fk\" FOREIGN KEY (\"category_id\") REFERENCES \"public\".\"categories\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"qr_menu_designs\" ADD CONSTRAINT \"qr_menu_designs_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"qr_menu_designs\" ADD CONSTRAINT \"qr_menu_designs_created_by_users_id_fk\" FOREIGN KEY (\"created_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"qr_menu_items\" ADD CONSTRAINT \"qr_menu_items_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"qr_menu_items\" ADD CONSTRAINT \"qr_menu_items_product_id_products_id_fk\" FOREIGN KEY (\"product_id\") REFERENCES \"public\".\"products\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"qr_menu_slides\" ADD CONSTRAINT \"qr_menu_slides_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE UNIQUE INDEX \"qr_menu_categories_uq\" ON \"qr_menu_categories\" USING btree (\"business_id\",\"category_id\");",
+   "CREATE INDEX \"qr_menu_designs_business_idx\" ON \"qr_menu_designs\" USING btree (\"business_id\",\"is_live\");",
+   "CREATE UNIQUE INDEX \"qr_menu_items_uq\" ON \"qr_menu_items\" USING btree (\"business_id\",\"product_id\");",
+   "CREATE INDEX \"qr_menu_items_visible_idx\" ON \"qr_menu_items\" USING btree (\"business_id\",\"is_visible\");",
+   "CREATE INDEX \"qr_menu_slides_business_idx\" ON \"qr_menu_slides\" USING btree (\"business_id\",\"is_active\");",
+   "CREATE UNIQUE INDEX \"tables_qr_token_uq\" ON \"tables_\" USING btree (\"qr_token\") WHERE qr_token is not null;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

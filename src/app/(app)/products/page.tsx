@@ -47,6 +47,6 @@ export default async function ProductsPage({ searchParams }: { searchParams: SP 
 async function Grid({ session, params, sort, sortLink, q }: { session: Session; params: Parameters<typeof listProducts>[1]; sort: string; sortLink: string; q: string }) {
   const list = await listProducts(session, { ...params, page: 1, pageSize: PAGE_SIZE });
   const filtered = !!(q || params.stock || params.categoryId || params.flag || (params.status && params.status !== "active"));
-  return <ProductTable initial={list} loadMore={productsPage.bind(null, params)} sort={sort} sortLink={sortLink} sym={session.business!.currencySymbol} canEdit={can(session, "product.update")} canLabels={can(session, "product.print_labels")}
+  return <ProductTable initial={list} loadMore={productsPage.bind(null, params)} sort={sort} sortLink={sortLink} sym={session.business!.currencySymbol} canEdit={can(session, "product.update")} canLabels={can(session, "product.print_labels")} canMenu={can(session, "qr_menu.arrange")}
     empty={<EmptyState title={filtered ? "Nothing matches" : "No products yet"} hint={filtered ? "Change the search or the filters." : "Add units and categories first, then products."} action={!filtered && can(session, "product.create") ? <LinkButton href="/products/new" variant="primary">Add the first product</LinkButton> : undefined} />} />;
 }

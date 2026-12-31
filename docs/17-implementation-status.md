@@ -1,6 +1,6 @@
 # 17 — Implementation status
 
-Living page: what is **built and verified**, what is designed but not built, and where the code lives. Update with every phase commit. Specs stay authoritative in `modules/*.md`; this page only tracks delivery. Last update: **2026-12-30**.
+Living page: what is **built and verified**, what is designed but not built, and where the code lives. Update with every phase commit. Specs stay authoritative in `modules/*.md`; this page only tracks delivery. Last update: **2026-12-31**.
 
 Live: https://billing-and-order-app.adamclientdata1.workers.dev (Cloudflare Workers + Supabase Mumbai, Hyperdrive `billing-db`). Demo logins: `pnpm db:seed:users` → `owner@demo.local` … `viewer@demo.local` / `Demo@12345`.
 
@@ -752,3 +752,10 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Repair time targets for all branches, and the report "Repair time by branch".
 - Migration **0116** (`repair_jobs.ref_no`); new permission `repair.transfer`, given to everyone who had `repair.update`. A shop PC downloads the numbers once after its update (`REFRESH` 9). **The website first, then the desktop release.**
 - Tests: `tests/repair-parity.test.ts`, `tests/repair-import.test.ts`, `tests/sync-client.test.ts`. Tried on a local copy, computer and phone size; not yet on live.
+
+## QR menu, first step — 2026-12-31 — docs/41 §13, docs/42
+- New optional module `qr_menu`: a public menu guests open by scanning a table's code. Read only: ordering, the alarm, Razorpay, push messages and offers are later steps (docs/41 §11).
+- Arrange menu (drag the page's parts, categories and products, with a mouse or a finger), offers slider and banner, own colours, designs made by an AI and pasted in, tables and codes to print, install on the phone.
+- Products with variants show Select, which opens the choices from the bottom.
+- Migration **0117** (4 new tables; 4 columns on `tables_`). New permissions `qr_menu.view / arrange / design / tables / settings`: Admin has them after `pnpm db:seed`, other roles are ticked by hand. A plan with a fixed list of modules needs `qr_menu` added. A shop PC downloads the menu once after its update (`REFRESH` 10). **The website first, then the desktop release.**
+- Tests: `tests/qr-menu-design.test.ts`, `tests/qr-menu-services.test.ts`. Tried on a local copy, computer and phone size; not yet on live, nor on a real phone.

@@ -46,6 +46,8 @@ const nextConfig: NextConfig = {
       { source: "/:path*", headers: base },
       // Public statement / queue links carry their secret in the URL: never index them, never leak them as a referrer.
       { source: "/s/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }, { key: "Referrer-Policy", value: "no-referrer" }] },
+      // the public QR menu (docs/41): its own, stricter content policy comes from src/proxy.ts
+      { source: "/m/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }, { key: "Referrer-Policy", value: "no-referrer" }] },
       { source: "/queue/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }, { key: "Referrer-Policy", value: "no-referrer" }] },
     ];
   },

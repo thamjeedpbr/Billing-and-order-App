@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QR menu mock-up</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+:root{--brand:#0B3D91;--accent:#1A5FE0;--soft:#E8F0FD;--ink:#121C2E;--ink2:#5B6882;--line:#D5DEEA;--line2:#E6ECF5;--bg:#EEF3FA;--stop:#C62828}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 "IBM Plex Sans",system-ui,sans-serif}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none;padding:0}h1,h2,h3,p{margin:0}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.bar{background:var(--brand);color:#fff;display:flex;align-items:center;gap:16px;padding:0 20px;min-height:52px;flex-wrap:wrap}
+.bar b{font-size:16px}.tabs{display:flex;overflow-x:auto}.tabs button{padding:0 13px;height:52px;color:#fff;opacity:.8;font-weight:500;white-space:nowrap}
+.tabs .on{opacity:1;box-shadow:inset 0 -3px #fff}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:20px;max-width:1360px;margin:0 auto;padding:18px 20px}
+.side{position:sticky;top:12px;align-self:start}.side>p{font-size:13px;color:var(--ink2);text-align:center;margin-top:8px}
+.head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap}h1{font-size:22px;font-weight:600}
+.card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:12px}.card h2{font-size:16px;font-weight:600;margin-bottom:2px}
+.hint{color:var(--ink2);font-size:13.5px}.cols{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
+.row{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--line2);background:#fff}.row:last-child{border:0}.row .g{flex:1;min-width:0}
+.row[draggable=true]{cursor:grab}.row.over{box-shadow:0 -2px var(--accent)}.off .g{opacity:.5}
+.card.row{padding:12px 16px;border:1px solid var(--line)}.grip{color:#9AA7BD;width:16px}.mv{width:30px;height:30px;border-radius:7px;border:1px solid var(--line);color:var(--ink2);flex:none}.mv:disabled{opacity:.3}
+.sw{width:42px;height:24px;border-radius:12px;background:#C3CEDE;position:relative;flex:none}.sw:after{content:"";position:absolute;width:18px;height:18px;border-radius:50%;background:#fff;top:3px;left:3px;transition:left .12s}.sw[aria-checked=true]{background:var(--accent)}.sw[aria-checked=true]:after{left:21px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:#fff}.seg button{padding:0 12px;height:36px;font-weight:500;border-right:1px solid var(--line)}.seg button:last-child{border:0}.seg .on{background:var(--brand);color:#fff}
+.btn{height:38px;padding:0 14px;border-radius:9px;font-weight:600;background:#fff;border:1px solid var(--line);white-space:nowrap}.btn.p{background:var(--brand);border-color:var(--brand);color:#fff}.btn.r{color:var(--stop)}
+.in{height:38px;border:1px solid var(--line);border-radius:9px;padding:0 11px;width:100%;background:#fff}
+table{width:100%;border-collapse:collapse}th{font-size:13px;font-weight:500;color:var(--ink2);text-align:left}td,th{padding:8px 10px;border-bottom:1px solid var(--line2)}.n{text-align:right;font-variant-numeric:tabular-nums}
+.scroll{overflow-x:auto}.codes{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}.code{border:1px solid var(--line);border-radius:10px;padding:12px;text-align:center;background:#fff}.code.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}.code svg{width:92px;height:92px;fill:var(--ink);stroke:none;display:block;margin:0 auto 8px}.code button{color:var(--accent);font-weight:600;font-size:13.5px;margin-top:4px;min-height:30px}
+/* alarm */
+.alarm{position:fixed;inset:0;background:rgba(11,61,145,.5);display:grid;place-items:center;z-index:50;padding:16px}.alarm>div{background:#fff;border-radius:16px;padding:20px;width:480px;max-width:100%}
+.bell{width:54px;height:54px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;animation:ring 1s infinite}.bell svg{width:28px}@keyframes ring{0%,60%,100%{transform:none}15%,45%{transform:rotate(-12deg)}30%{transform:rotate(12deg)}}
+.tbl{font-size:34px;font-weight:700;color:var(--brand);line-height:1.1}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* phone */
+.phone{width:380px;height:760px;max-width:100%;margin:0 auto;border:9px solid #17202F;border-radius:40px;overflow:hidden;background:#fff;position:relative;display:flex;flex-direction:column}
+.pg{flex:1;overflow-y:auto;min-height:0;overscroll-behavior:contain}.ph{background:var(--qm-header);color:var(--qm-on-header);padding:14px 14px 12px;display:flex;align-items:center;gap:10px;flex:none}.ph b{font-size:18px;display:block;line-height:1.2}.ph span{font-size:13.5px;opacity:.85}.ph .t{margin-left:auto;background:var(--qm-on-header);color:var(--qm-header);border-radius:9px;padding:5px 10px;font-weight:700;white-space:nowrap}
+.cats{display:flex;overflow-x:auto;background:var(--qm-card);border-bottom:1px solid var(--line);flex:none;scrollbar-width:none}.cats.b{border:0;border-top:1px solid var(--line)}.cats button{height:46px;padding:0 14px;font-weight:500;color:var(--ink2);white-space:nowrap}.cats .on{color:var(--ink);box-shadow:inset 0 -3px var(--accent)}.cats.b .on{box-shadow:inset 0 3px var(--accent)}
+.sld{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:10px;padding:12px 12px 4px;scrollbar-width:none}.sl{flex:0 0 91%;height:132px;border-radius:14px;scroll-snap-align:center;padding:16px;color:var(--qm-on-header);background:var(--qm-header);display:flex;flex-direction:column;justify-content:flex-end;text-align:left;position:relative;overflow:hidden}.sl b{font-size:21px;line-height:1.15}.sl svg{position:absolute;right:-6px;top:-4px;width:110px;opacity:.22}
+.dots{display:flex;gap:6px;justify-content:center;padding:4px}.dots i{width:7px;height:7px;border-radius:50%;background:#C3CEDE}.dots .on{background:var(--accent)}
+.ban{margin:10px 12px 0;border-radius:12px;background:var(--soft);color:var(--ink);padding:14px;font-weight:600;display:flex;gap:10px;align-items:center}.ban svg{width:30px;flex:none}
+.note{margin:10px 12px 0;font-size:14px;color:var(--ink2)}.pg h3{font-size:17px;font-weight:600;padding:16px 12px 8px}
+.gr{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:0 12px}.gr.l{grid-template-columns:1fr}
+.it{border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;background:var(--qm-card)}.it .pic{height:96px;background:var(--soft);display:grid;place-items:center;color:color-mix(in srgb,var(--accent) 60%,var(--soft))}.it .pic svg{width:46px;stroke-width:1.3}.it .tx{padding:9px 10px 10px;flex:1;display:flex;flex-direction:column}.it .nm{font-weight:600;line-height:1.25}.it .ds{font-size:13px;color:var(--ink2);flex:1}.it .ft{display:flex;align-items:center;justify-content:space-between;margin-top:8px;gap:6px}
+.l .it{flex-direction:row}.l .pic{width:92px;height:auto}
+.add{height:40px;min-width:62px;border-radius:9px;border:1px solid var(--accent);color:var(--accent);font-weight:600;background:var(--qm-card);padding:0 10px}.q{display:inline-flex;align-items:center;background:var(--accent);color:var(--qm-on-button);border-radius:9px;font-weight:600}.q button{width:32px;height:40px;font-size:19px}.q span{min-width:16px;text-align:center}
+.go{margin:10px 12px;height:52px;border-radius:12px;background:var(--accent);color:var(--qm-on-button);font-weight:600;font-size:16px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;flex:none}.go.c{justify-content:center}
+.f{padding:0 14px}.f label{display:block;font-weight:500;margin:12px 0 5px}.f .in{height:46px;font-size:16px}.pay{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:11px;padding:12px;margin-top:8px;width:100%;text-align:left}.pay.on{border-color:var(--accent);background:var(--soft)}.dot{width:18px;height:18px;border-radius:50%;border:2px solid #9AA7BD;flex:none}.on .dot{border:6px solid var(--accent)}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--qm-card);max-height:80%;overflow-y:auto;border-radius:18px 18px 0 0;padding:18px 16px;box-shadow:0 -8px 40px rgba(18,28,46,.3);z-index:5}.x{position:absolute;right:8px;top:8px;width:44px;height:44px;font-size:22px;color:var(--ink2)}
+.big{width:100%;height:48px;border-radius:11px;font-weight:600;background:var(--accent);color:var(--qm-on-button);margin-top:12px}.big.w{background:var(--qm-card);color:var(--ink);border:1px solid var(--line);margin-top:8px}
+.st{margin:14px;border-radius:14px;background:var(--soft);padding:18px;color:var(--ink)}.st b{font-size:20px;display:block;line-height:1.25}.box{margin:0 14px 12px;border:1px solid var(--line);border-radius:12px;padding:13px}
+.push{position:absolute;top:10px;left:10px;right:10px;background:#fff;border-radius:16px;box-shadow:0 8px 30px rgba(18,28,46,.35);padding:12px 14px;z-index:9;text-align:left}.push b{display:block}
+.err{color:var(--stop);font-size:13.5px;margin-top:4px}
+@media(max-width:1020px){.wrap{grid-template-columns:minmax(0,1fr)}.side{position:static;order:-1}}@media(max-width:640px){.cols{grid-template-columns:1fr}.wrap{padding:12px}.bar{padding:0 12px}}
+body.guest .bar,body.guest .main,body.guest .side>p{display:none}body.guest .wrap{display:block;padding:0}body.guest .phone{width:100%;height:100dvh;border:0;border-radius:0}
+.qm{height:100%;display:flex;flex-direction:column;background:var(--qm-page);color:var(--qm-text);--qm-soft-text:color-mix(in srgb,var(--qm-text) 72%,var(--qm-card));--qm-line:color-mix(in srgb,var(--qm-text) 16%,var(--qm-card));--accent:var(--qm-button);--soft:var(--qm-tint);--ink:var(--qm-text);--ink2:var(--qm-soft-text);--line:var(--qm-line);--line2:var(--qm-line)}
+.qm .row{background:none}.qm .in,.qm .pay{background:var(--qm-card)}.qm .pay.on{background:var(--soft)}.qm h2,.qm h3,.qm h4,.qm p{margin:0}.gr .qm-price{display:block;font-weight:700}.shade{position:absolute;inset:0;background:rgba(18,28,46,.45);z-index:4;width:100%}
+.sw6{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;margin-top:10px}.sw6 label{display:flex;align-items:center;gap:8px;font-weight:500}.sw6 input{width:42px;height:36px;padding:2px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.pal{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.pal button{display:flex;align-items:center;gap:7px;height:38px;padding:0 11px;border:1px solid var(--line);border-radius:9px;font-weight:500}.pal i{width:16px;height:16px;border-radius:50%;border:1px solid rgba(0,0,0,.15);margin-right:-10px}.pal i:nth-of-type(2){margin-right:0}
+textarea.in{height:170px;padding:10px;font:12.5px/1.45 ui-monospace,Menlo,monospace;resize:vertical;margin:10px 0}.msg{border-radius:9px;padding:9px 12px;margin:10px 0;background:var(--soft)}.msg.bad{background:#FBEAEA;color:var(--stop)}.msg ul{margin:4px 0 0;padding-left:18px}.sub td{color:var(--ink2);border-bottom-style:dotted}.sub td:first-child{padding-left:28px}
+</style><style id="design"></style></head><body>
+<div class="bar"><b>QR menu</b><div class="tabs" id="tabs"></div></div>
+<div class="wrap"><main class="main" id="main"></main><div class="side"><div class="phone" id="phone"></div><p>The guest's phone. Add items and place an order: the shop's side rings.</p></div></div><div id="alarm"></div>
+<!-- a copy of docs/42-qr-menu-design-guide.md, for the Copy button -->
+<script type="text/plain" id="guide">
+# QR menu design guide (version 1)
+
+You are designing the public menu page of a shop: a restaurant, cafe, bakery or store. Guests open it by scanning a code
+on their table, almost always on a phone, and order from it. The shop owner will paste your answer into
+**QR menu › Design**. Follow this guide exactly; anything outside it is removed when it is pasted.
+
+## 1. What to answer with
+
+Answer with **one code block holding one `<qr-design>` element and nothing else inside it**. All parts are optional
+except the outer element.
+
+```
+<qr-design version="1" name="Short name of the design">
+  <qr-colors header="#112233" button="#112233" page="#ffffff" card="#ffffff" text="#111111" tint="#eeeeee"></qr-colors>
+  <style> CSS for the classes in section 3 </style>
+  <template data-part="item"> HTML for one product, section 4 </template>
+  <section data-block="welcome" data-title="Welcome"> HTML of an extra block, section 5 </section>
+</qr-design>
+```
+
+If the owner hasn't told you the kind of shop, the mood or the colours they want, ask first, in one short message.
+
+## 2. Colours
+
+Six colours, each `#rrggbb`. The owner can change them later with colour pickers, so **use the variables in your CSS,
+not fixed colours**, wherever one of them fits.
+
+| Attribute | Variable | Used for |
+|---|---|---|
+| `header` | `--qm-header` | Top band, table name |
+| `button` | `--qm-button` | Add, cart, the marked category |
+| `page` | `--qm-page` | Page background |
+| `card` | `--qm-card` | Products, search box, category bar |
+| `text` | `--qm-text` | Names, prices, headings |
+| `tint` | `--qm-tint` | Behind pictures, banner |
+
+Worked out for you, so don't set them: `--qm-on-header` and `--qm-on-button` (black or white, whichever reads better),
+`--qm-soft-text`, `--qm-line`. Text must read easily on `page`, `card` and `tint`: a contrast of 4.5 to 1 or more.
+
+## 3. The page and its classes
+
+The page is built for you, from top to bottom in the order the owner arranged. Style these classes only.
+
+```
+.qm                     the whole page (use this, never html, body or :root)
+  .qm-header            top band:  .qm-shop  .qm-tagline  .qm-table
+  .qm-cats              category bar, top or bottom:  .qm-cat  .qm-cat.is-on
+  .qm-slider            offers slider:  .qm-slide
+  .qm-banner            one still offer
+  .qm-note              a line from the shop
+  .qm-search            search box
+  .qm-title             "Popular" and each category's heading
+  .qm-grid              products, two in a line:  .qm-item  (one in a line: .qm-grid.is-list)
+    .qm-photo  .qm-name  .qm-desc  .qm-price  .qm-add  .qm-qty
+  .qm-block             your own blocks:  .qm-block-welcome for data-block="welcome"
+  .qm-cart              the cart button at the bottom
+```
+
+CSS you may use: anything that styles these classes and your own, including `@media`, `@keyframes`, gradients, shadows,
+`clip-path` and `::before` / `::after`. Fonts: `system-ui`, `Georgia, serif`, `ui-rounded, system-ui`, `monospace`.
+
+Removed when pasted: `@import`, `@font-face`, `position: fixed`, and any `url(...)` except the owner's own uploaded
+pictures, written `url(image:NAME)`.
+
+## 4. The product card (optional)
+
+Without it, products use the standard card. With it, write the inside of one `.qm-item`. Placeholders:
+
+`{{name}}` `{{description}}` `{{price}}` `{{photo}}` `{{add}}`
+
+`{{name}}`, `{{price}}` and `{{add}}` must each appear once. `{{add}}` is the Add button, and turns into minus, number,
+plus; an item with choices (Half, Full) shows **Select** there and its price as "from ₹180", so leave room for both. `{{photo}}` is the picture, or a drawing when a product has none. Description can be empty.
+
+## 5. Your own blocks (optional, 8 at most)
+
+A welcome message, a pattern, a story, a drawing. Each `<section data-block="id" data-title="Name">` becomes a section
+the owner can drag up or down or switch off. `id` is small letters, digits and `-`.
+
+- Placeholders: `{{shop}}`, `{{table}}`.
+- Allowed: `div p span strong b em i small br hr h2 h3 h4 ul ol li figure figcaption button img svg` and the drawing
+  elements inside `svg` (`g path circle ellipse rect line polyline polygon text tspan defs linearGradient radialGradient stop`).
+- `<button data-go="Category name">` jumps to that category. Buttons do nothing else.
+- Pictures: only ones the owner uploaded on the Design screen, `<img src="image:NAME" alt="...">`. Otherwise draw with
+  inline SVG or CSS.
+- An `id` is allowed only for SVG gradients and must start with `d-`.
+- **Not allowed, and removed:** scripts, `onclick` and other `on...` attributes, links, forms and input boxes, iframes,
+  video, anything loaded from another website.
+
+## 6. Rules
+
+1. Design for a phone 360 to 430 pixels wide. Nothing may scroll sideways except the slider and the category bar.
+2. **Never hide, cover or shrink** `.qm-table`, `.qm-name`, `.qm-price`, `.qm-add`, `.qm-qty`, `.qm-cats` or
+   `.qm-cart`. Buttons are at least 40 pixels high. A design that hides one can't be saved.
+3. Body text is 14 pixels or larger, prices 15 or larger.
+4. Don't invent products, prices, offers, opening hours, reviews or awards. Products and prices come from the shop.
+5. Keep movement small, and switch it off inside `@media (prefers-reduced-motion: reduce)`.
+6. Keep the whole design under 60 KB.
+7. Only the menu page takes your CSS. The cart, payment and order pages use the six colours and stay as they are.
+
+## 7. A complete example
+
+```
+<qr-design version="1" name="Evening Grill">
+  <qr-colors header="#2A1610" button="#B3400F" page="#FFF8EF" card="#FFFFFF" text="#2A1610" tint="#FBE6CF"></qr-colors>
+  <style>
+    .qm { font-family: Georgia, serif; }
+    .qm-header { border-bottom: 4px solid var(--qm-button); }
+    .qm-title { font-size: 21px; text-align: center; }
+    .qm-item { border: 0; border-radius: 20px; box-shadow: 0 3px 14px rgba(42, 22, 16, .12); }
+    .qm-photo { height: 112px; border-radius: 0 0 50% 50% / 0 0 18px 18px; }
+    .qm-add, .qm-qty { border-radius: 20px; }
+    .qm-cart { border-radius: 26px; }
+    .card-body { padding: 10px 12px 12px; text-align: center; }
+    .card-body .qm-price { font-size: 18px; margin: 6px 0 8px; }
+    .qm-block-welcome { padding: 22px 16px 10px; text-align: center; }
+    .qm-block-welcome svg { width: 54px; height: 54px; color: var(--qm-button); }
+    .qm-block-welcome h2 { font-size: 24px; }
+    .flame { animation: flame 2.4s ease-in-out infinite; transform-origin: 50% 100%; }
+    @keyframes flame { 50% { transform: scaleY(1.08); } }
+    @media (prefers-reduced-motion: reduce) { .flame { animation: none; } }
+  </style>
+  <template data-part="item">
+    {{photo}}
+    <div class="card-body">{{name}}{{description}}{{price}}{{add}}</div>
+  </template>
+  <section data-block="welcome" data-title="Welcome">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path class="flame" d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 1-3-1-5 1-9z"/></svg>
+    <h2>Welcome to {{shop}}</h2>
+    <p>You are at {{table}}. Choose, order, and we bring it to you.</p>
+  </section>
+</qr-design>
+```
+
+## 8. Before you answer, check
+
+- One code block, one `<qr-design>`, closed properly.
+- Only the classes, tags and placeholders listed here.
+- The item template, if any, has `{{name}}`, `{{price}}` and `{{add}}` once each.
+- Colours read well, nothing from section 6 rule 2 is hidden, and it looks right at 360 pixels wide.
+</script>
+<script>
+const I={bowl:'<path d="M3 11h18a9 9 0 0 1-18 0zM8 7c0-2 2-2 2-4M13 7c0-2 2-2 2-4"/>',cup:'<path d="M5 8h11v7a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 10h2a2.5 2.5 0 0 1 0 5h-2M9 5V3M12 5V3"/>',plate:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/>',ice:'<path d="M7 10a5 5 0 0 1 10 0zM8 10l4 11 4-11"/>',bell:'<path d="M6 16V10a6 6 0 0 1 12 0v6l2 2H4zM10 21h4"/>',grip:'<path d="M5 8h14M5 12h14M5 16h14"/>'};
+const ic=k=>`<svg viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg>`,esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])),rs=n=>'₹'+n.toLocaleString('en-IN');
+const S={tab:'arrange',bar:'top',look:2,secs:[['slider','Offers slider','Pictures that slide by, each opens an item',1],['banner','Banner','One still picture',1],['note','Shop note','A line of text',0],['search','Search','',1],['popular','Popular','Items you marked as popular',1],['items','All items','By category, in the order on the right',1]].map(([k,n,d,on])=>({k,n,d,on:!!on})),
+cats:[['r','Rice & biryani','bowl'],['g','Grills','plate'],['d','Drinks','cup'],['s','Sweets','ice']].map(([k,n,i])=>({k,n,i,on:true})),
+prods:[['Chicken biryani','With raita and pickle',180,'r',1,1],['Beef biryani','Slow cooked',210,'r',1],['Ghee rice','',120,'r',1],['Staff meal','',60,'r',0],['Al faham','Charcoal grilled, with mayo',260,'g',1,1],['Chicken tikka','8 pieces',240,'g',1],['Lime soda','Sweet or salted',40,'d',1,1],['Tea','',15,'d',1],['Mango shake','',90,'d',1],['Kunafa','Warm, with cream',150,'s',1,1],['Ice cream','2 scoops',70,'s',1],['Packing box','',5,'s',0]].map(([n,d,p,c,on,pop],id)=>({id,n,d,p,c,on:!!on,pop:!!pop,sold:false,v:({'Chicken biryani':[['Half',180],['Full',320]],'Al faham':[['Quarter',140],['Half',260],['Full',500]],'Lime soda':[['Sweet',40],['Salted',40]]}[n]||[]).map(([n,p])=>({n,p,on:true,sold:false}))})),
+set:{open:true,name:'Optional',phone:'Optional',later:true,cash:true,rzp:true,cancel:true,notify:true,offers:true,install:true},tables:['Table 1','Table 2','Table 3','Table 4','Table 5','Garden','Counter'],table:'Table 4',
+cart:{},view:'menu',install:true,cat:'r',find:'',name:'',ph:'',pay:null,err:'',order:null,push:null,noti:null,offerYes:false,no:41,sheet:null,pick:null,col:{header:'#0B3D91',button:'#1A5FE0',page:'#FFFFFF',card:'#FFFFFF',text:'#121C2E',tint:'#E8F0FD'},src:'',tpl:null,blocks:{},dname:'Standard design',msg:null};
+const $=q=>document.querySelector(q),sw=(on,a,l)=>`<button class="sw" role="switch" aria-checked="${!!on}" aria-label="${esc(l)}" data-a="${a}"></button>`;
+const seg=(opts,cur,a)=>`<span class="seg">${opts.map(([v,l])=>`<button class="${v===cur?'on':''}" data-a="${a}|${v}">${l}</button>`).join('')}</span>`;
+const mv=(l,i,n,name)=>`<button class="mv" ${i?'':'disabled'} data-a="mv|${l}|${i}|-1" aria-label="Move ${esc(name)} up">↑</button><button class="mv" ${i<n-1?'':'disabled'} data-a="mv|${l}|${i}|1" aria-label="Move ${esc(name)} down">↓</button>`;
+const drag=(l,i,c,x)=>`<div class="row ${c}" draggable="true" data-l="${l}" data-i="${i}"><span class="grip">${ic('grip')}</span>${x}</div>`;
+const T={arrange:'Arrange menu',design:'Design',tables:'Tables & codes',settings:'Settings',guests:'Guests',offers:'Send offers'};
+const M={arrange(){return `<div class="head"><h1>Arrange menu</h1><button class="btn p" data-a="none">Save</button></div><div class="card"><div class="row"><div class="g"><b>Category bar</b></div>${seg([['top','Top'],['bottom','Bottom']],S.bar,'bar')}</div><div class="row"><div class="g"><b>Items</b></div>${seg([[2,'Two in a line'],[1,'List']],S.look,'look')}</div></div>
+<div class="cols"><div class="card"><h2>Page, first to last</h2><p class="hint">Drag to move. Switch off what you don't need.</p>${S.secs.map((x,i)=>drag('secs',i,x.on?'':'off',`<div class="g"><b>${x.n}</b>${x.d?`<div class="hint">${x.d}</div>`:''}</div>${mv('secs',i,S.secs.length,x.n)}${x.k==='items'?'<span style="width:42px"></span>':sw(x.on,'sec|'+i,x.n)}`)).join('')}</div>
+<div class="card"><h2>Categories</h2><p class="hint">The order in the bar and on the page.</p>${S.cats.map((x,i)=>drag('cats',i,x.on?'':'off',`<div class="g"><b>${x.n}</b><div class="hint">${S.prods.filter(p=>p.c===x.k&&p.on).length} on the menu</div></div>${mv('cats',i,S.cats.length,x.n)}${sw(x.on,'cat|'+i,x.n)}`)).join('')}</div></div>
+<div class="card"><h2>Products</h2><p class="hint">Only products with "Show on public menu" on are seen by guests.</p><div class="scroll"><table><tr><th>Product</th><th class="n">Price</th><th>Show on public menu</th><th>Popular</th><th>Sold out today</th></tr>${S.prods.map(p=>`<tr><td>${p.n}</td><td class="n">${price(p)}</td><td>${sw(p.on,'p|on|'+p.id,'Show '+p.n)}</td><td>${sw(p.pop,'p|pop|'+p.id,'Popular '+p.n)}</td><td>${sw(p.sold,'p|sold|'+p.id,'Sold out '+p.n)}</td></tr>`+p.v.map((v,i)=>`<tr class="sub"><td>${v.n}</td><td class="n">${rs(v.p)}</td><td>${sw(v.on,`pv|on|${p.id}|${i}`,'Show '+p.n+' '+v.n)}</td><td></td><td>${sw(v.sold,`pv|sold|${p.id}|${i}`,'Sold out '+p.n+' '+v.n)}</td></tr>`).join('')).join('')}</table></div></div>`},
+tables(){return `<div class="head"><h1>Tables & codes</h1><span><button class="btn" data-a="addt">Add table</button> <button class="btn p" data-a="none">Print all codes</button></span></div><p class="hint" style="margin-bottom:12px">Pictures of codes only, they don't scan. Press Open to try a table on the phone.</p><div class="codes">${S.tables.map((t,i)=>`<div class="code ${t===S.table?'on':''}">${qr(i)}<b>${t}</b><br><button data-a="tbl|${i}">Open</button></div>`).join('')}</div>`},
+settings(){const s=S.set,r=(l,d,x)=>`<div class="row"><div class="g"><b>${l}</b>${d?`<div class="hint">${d}</div>`:''}</div>${x}</div>`,t=(k,l,d)=>r(l,d,sw(s[k],'set|'+k,l)),ask=[['Off','Off'],['Optional','Optional'],['Must fill','Must fill']];return `<div class="head"><h1>Settings</h1><button class="btn p" data-a="none">Save</button></div><div class="card"><h2>Ordering</h2>${t('open','Take orders','Off: guests can read the menu only')}${r('Name','',seg(ask,s.name,'ask|name'))}${r('Phone number','',seg(ask,s.phone,'ask|phone'))}${t('cancel','Guest may cancel until you accept','')}</div><div class="card"><h2>Payment</h2>${t('later','Order without paying','They pay the staff later')}${t('cash','Cash','Cash at the table, or cash on delivery')}${t('rzp','Pay now with Razorpay','Uses your Razorpay account')}</div><div class="card"><h2>Guest phone</h2>${t('install','Offer to install on the first visit','')}${t('notify','Ask to switch on notifications after ordering','')}${t('offers','Ask to receive offers','A separate question, never ticked for them')}</div>`},
+guests(){return `<div class="head"><h1>Guests</h1></div><div class="card scroll"><table><tr><th>Guest</th><th>Phone</th><th>Device</th><th>Last order</th><th class="n">Orders</th><th>Notifications</th><th>Offers</th></tr>${[...(S.order?[[S.name||'No name',S.ph||'Not given','This phone',S.table+', now',1,S.noti==='yes'?'On':'Off',S.offerYes?'Yes':'No']]:[]),['Example guest A','Not given','Android, Chrome','Table 2, yesterday',3,'On','Yes'],['Example guest B','Not given','iPhone, Safari','Garden, 3 days ago',1,'Off','No']].map(r=>`<tr>${r.map((c,i)=>`<td class="${i===4?'n':''}">${esc(c)}</td>`).join('')}</tr>`).join('')}</table></div>`},
+offers(){return `<div class="head"><h1>Send offers</h1></div><div class="card"><div class="f" style="padding:0"><label for="ot">Title</label><input class="in" id="ot" value="Biryani Friday"><label for="ob">Message</label><input class="in" id="ob" value="20% off all biryani today, 12 to 4"></div><div style="margin:14px 0"><b>Send to</b><p class="hint">Everyone who agreed to offers: ${1+(S.offerYes?1:0)} ${S.offerYes?'guests':'guest'}. Guests who didn't agree are never sent one.</p></div><button class="btn p" data-a="offer">Send now</button> <button class="btn" data-a="none">Send later</button></div>`}};
+function qr(s){let r='',x=s*7919+13;const f=(a,b)=>`<path d="M${a} ${b}h7v7h-7zM${a+1} ${b+1}v5h5v-5z" fill-rule="evenodd"/><rect x="${a+2}" y="${b+2}" width="3" height="3"/>`;for(let i=0;i<21;i++)for(let j=0;j<21;j++){if((i<8&&j<8)||(i>12&&j<8)||(i<8&&j>12))continue;x=(x*1103515245+12345)%2147483648;if(x%7<3)r+=`<rect x="${i}" y="${j}" width="1" height="1"/>`}return `<svg viewBox="0 0 21 21" aria-hidden="true">${r}${f(0,0)}${f(14,0)}${f(0,14)}</svg>`}
+const ch=p=>p.v.filter(v=>v.on),lines=()=>S.prods.flatMap(p=>(p.v.length?p.v.map((v,i)=>({key:p.id+'.'+i,n:p.n+' - '+v.n,p:v.p})):[{key:String(p.id),n:p.n,p:p.p}])).filter(x=>S.cart[x.key]).map(x=>({...x,q:S.cart[x.key]})),total=()=>lines().reduce((a,x)=>a+x.p*x.q,0),count=()=>lines().reduce((a,x)=>a+x.q,0);
+const shown=p=>p.on&&(!p.v.length||ch(p).length)&&S.cats.find(c=>c.k===p.c).on;
+const step=(k,n,sold)=>!S.set.open?'':sold?'<span class="hint">Sold out</span>':S.cart[k]?`<span class="q qm-qty"><button data-a="q|${k}|-1" aria-label="One less ${n}">−</button><span>${S.cart[k]}</span><button data-a="q|${k}|1" aria-label="One more ${n}">+</button></span>`:`<button class="add qm-add" data-a="q|${k}|1" aria-label="Add ${n}">Add</button>`;
+const only=p=>p.v.length&&ch(p).length===1?p.v.indexOf(ch(p)[0]):-1;
+const qty=p=>{if(!p.v.length)return step(String(p.id),p.n,p.sold);const o=only(p);if(o>=0)return step(p.id+'.'+o,p.n,p.sold||p.v[o].sold);if(!S.set.open)return'';if(p.sold||ch(p).every(v=>v.sold))return'<span class="hint">Sold out</span>';const n=p.v.reduce((a,_,i)=>a+(S.cart[p.id+'.'+i]||0),0);return`<button class="add qm-add" data-a="pick|${p.id}" aria-label="Select ${p.n}">Select${n?' ('+n+')':''}</button>`};
+const price=p=>{if(!p.v.length)return rs(p.p);const c=ch(p).map(v=>v.p),m=Math.min(...c);return(c.some(x=>x!==m)?'from ':'')+rs(m)};
+const card=p=>{const f={photo:`<div class="pic qm-photo">${ic(S.cats.find(c=>c.k===p.c).i)}</div>`,name:`<div class="nm qm-name">${p.n}</div>`,description:p.d?`<div class="ds qm-desc">${p.d}</div>`:'',price:`<b class="qm-price">${price(p)}</b>`,add:qty(p)};return S.tpl?S.tpl.replace(/\{\{(\w+)\}\}/g,(m,k)=>f[k]??''):`${f.photo}<div class="tx">${f.name}<div class="ds qm-desc">${p.d}</div><div class="ft">${f.price}${f.add}</div></div>`};
+const items=l=>`<div class="gr qm-grid ${S.look===1?'l is-list':''}">${l.map(p=>`<div class="it qm-item">${card(p)}</div>`).join('')}</div>`;
+const pickSheet=()=>{const p=S.prods[S.pick];return`<button class="shade" data-a="pick|" aria-label="Close"></button><div class="sheet" role="dialog" aria-label="Choose ${p.n}"><button class="x" data-a="pick|" aria-label="Close">×</button><b style="font-size:18px">${p.n}</b><p class="hint">${p.d}</p>${p.v.map((v,i)=>v.on?`<div class="row" style="min-height:56px"><div class="g"><b>${v.n}</b><div>${rs(v.p)}</div></div>${step(p.id+'.'+i,p.n+' '+v.n,v.sold)}</div>`:'').join('')}<button class="big" data-a="pick|">Done</button></div>`};
+const list=()=>{const f=S.find.toLowerCase(),ps=S.prods.filter(p=>shown(p)&&(!f||p.n.toLowerCase().includes(f)));return S.cats.filter(c=>c.on).map(c=>{const l=ps.filter(p=>p.c===c.k);return l.length?`<h3 class="qm-title" data-c="${c.k}">${c.n}</h3>${items(l)}`:''}).join('')||'<p class="note">Nothing found.</p>'};
+const sec={slider:()=>`<div class="sld qm-slider" id="sld"><div class="sl qm-slide">${ic('bowl')}<b>20% off biryani</b><span>Friday, 12 to 4</span></div><div class="sl qm-slide" style="background:var(--qm-button);color:var(--qm-on-button)">${ic('ice')}<b>Kunafa is back</b><span>Warm, with cream</span></div><div class="sl qm-slide">${ic('cup')}<b>Free tea with any grill</b><span>Before 11 am</span></div></div><div class="dots"><i class="on"></i><i></i><i></i></div>`,banner:()=>`<div class="ban qm-banner">${ic('plate')}Family platter for 4, order an hour ahead</div>`,note:()=>`<p class="note qm-note">We close at 11 pm. Last orders at 10:30.</p>`,search:()=>`<div style="padding:12px 12px 0"><input class="in qm-search" style="height:44px;font-size:16px" id="find" placeholder="Search the menu" aria-label="Search the menu" value="${esc(S.find)}"></div>`,popular:()=>{const l=S.prods.filter(p=>p.pop&&shown(p));return l.length?`<h3 class="qm-title">Popular</h3>${items(l)}`:''},items:()=>`<div id="list">${list()}</div>`};
+const lum=h=>{const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.03928?v/12.92:((v+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2]},con=(a,b)=>{const x=lum(a),y=lum(b);return(Math.max(x,y)+.05)/(Math.min(x,y)+.05)},onc=h=>con(h,'#ffffff')>=con(h,'#111111')?'#ffffff':'#111111';
+const CN={header:'Header',button:'Buttons',page:'Page',card:'Cards',text:'Text',tint:'Tint'},vars=()=>Object.entries(S.col).map(([k,v])=>`--qm-${k}:${v}`).join(';')+`;--qm-on-header:${onc(S.col.header)};--qm-on-button:${onc(S.col.button)}`;
+const PAL=[['Blue','#0B3D91','#1A5FE0','#FFFFFF','#FFFFFF','#121C2E','#E8F0FD'],['Forest','#1E4034','#2F7D4F','#F6F8F3','#FFFFFF','#18261F','#E2EEDF'],['Spice','#5A1A12','#C4451C','#FFF9F2','#FFFFFF','#2B1512','#FBE5D2'],['Night','#101418','#E8B04A','#171C22','#222932','#F4F1EA','#2E3742'],['Berry','#4B1238','#B3246B','#FFF7FA','#FFFFFF','#2C1022','#F9DFEB']];
+M.design=()=>{const w=['page','card','tint'].filter(k=>con(S.col.text,S.col[k])<4.5);return`<div class="head"><h1>Design</h1><button class="btn p" data-a="none">Save</button></div><div class="card"><h2>Colours</h2><div class="pal">${PAL.map((x,i)=>`<button data-a="pal|${i}"><i style="background:${x[1]}"></i><i style="background:${x[2]}"></i>${x[0]}</button>`).join('')}</div><div class="sw6">${Object.entries(CN).map(([k,l])=>`<label><input type="color" id="c-${k}" data-col="${k}" value="${S.col[k]}">${l}</label>`).join('')}</div>${w.length?`<div class="msg bad">Text is hard to read on: ${w.map(k=>CN[k].toLowerCase()).join(', ')}. Pick a darker or lighter text colour.</div>`:''}</div>
+<div class="card"><h2>Your own design</h2><p class="hint">1. Copy the guide. 2. Give it to ChatGPT, Claude or any AI and say what you want. 3. Paste its answer here.</p><p style="margin-top:10px"><button class="btn" data-a="copy" id="copyb">Copy the guide for AI</button> <button class="btn" data-a="ex">Try the example</button></p><textarea class="in" id="src" aria-label="Paste the design" placeholder="Paste the design here, from <qr-design to </qr-design>">${esc(S.src)}</textarea>${S.msg?`<div class="msg ${S.msg.bad?'bad':''}" role="status"><b>${esc(S.msg.t)}</b>${S.msg.l?.length?`<ul>${S.msg.l.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}</div>`:''}<button class="btn p" data-a="apply">Show on the phone</button> <button class="btn" data-a="std">Standard design</button><p class="hint" style="margin-top:10px">Now showing: ${esc(S.dname)}. New blocks appear in Arrange menu, where you can move them or switch them off.</p></div>`};
+const guideText=()=>$('#guide').textContent.trim()+`\n\n## This shop\n\n- Name: Example Restaurant\n- Categories: ${S.cats.filter(c=>c.on).map(c=>c.n).join(', ')}\n- Colours now: ${Object.entries(S.col).map(([k,v])=>k+' '+v).join(', ')}\n- Uploaded pictures: none\n`;
+const TAGS='div p span strong b em i small br hr h2 h3 h4 ul ol li figure figcaption button img svg g path circle ellipse rect line polyline polygon text tspan defs lineargradient radialgradient stop'.split(' '),ATT=/^(class|style|title|alt|src|role|aria-[a-z]+|data-go|id|width|height|viewbox|preserveaspectratio|d|fill|fill-rule|fill-opacity|stroke|stroke-[a-z]+|opacity|transform|x|y|x1|x2|y1|y2|cx|cy|r|rx|ry|fx|fy|points|offset|stop-color|stop-opacity|gradientunits|gradienttransform|text-anchor|font-size|font-weight)$/;
+const badVal=v=>/url\((?!\s*["']?#d-)/i.test(v)||/expression\(|javascript:/i.test(v)||/position\s*:\s*fixed/i.test(v);
+function clean(root,gone){for(const e of[...root.querySelectorAll('*')]){const n=e.tagName.toLowerCase();if(!TAGS.includes(n)){gone.add('<'+n+'>');e.remove();continue}for(const a of[...e.attributes]){const k=a.name.toLowerCase();if(!ATT.test(k)||badVal(a.value)||(k==='id'&&!a.value.startsWith('d-'))||(k==='src'&&!a.value.startsWith('image:'))){gone.add(k);e.removeAttribute(a.name)}}if(n==='img'){e.removeAttribute('src');e.style.cssText+=';display:block;min-height:90px;background:var(--qm-tint)'}}return root.innerHTML}
+function css(text,gone){const s=new CSSStyleSheet();s.replaceSync(text);if(/@import/i.test(text))gone.add('@import');const P='.qm.qm-menu',one=q=>{q=q.trim();if(/^(html|body|:root)\b/i.test(q)||q===':root')return P;return /^\.qm(?![\w-])/.test(q)?P+q.slice(3):P+' '+q},split=q=>{const o=[];let d=0,c='';for(const x of q){if(x==='('||x==='[')d++;if(x===')'||x===']')d--;if(x===','&&!d){o.push(c);c=''}else c+=x}return[...o,c]};
+const go=rs=>[...rs].map(r=>{if(r.type===1){for(const k of[...r.style])if(badVal(k+':'+r.style.getPropertyValue(k))){gone.add(k+' with '+(k==='position'?'fixed':'url()'));r.style.removeProperty(k)}return split(r.selectorText).map(one).join(',')+'{'+r.style.cssText+'}'}if(r.type===4||r.type===12)return(r.type===4?'@media ':'@supports ')+r.conditionText+'{'+go(r.cssRules)+'}';if(r.type===7)return badVal(r.cssText)?'':r.cssText;gone.add('@'+(r.cssText.match(/@([\w-]+)/)?.[1]||'rule'));return''}).join('\n');return go(s.cssRules)}
+function std(){S.tpl=null;S.blocks={};S.secs=S.secs.filter(x=>!x.k.startsWith('block:'));$('#design').textContent='';S.dname='Standard design'}
+function apply(){const m=S.src.match(/<qr-design[\s\S]*<\/qr-design>/i);if(!m){S.msg={bad:1,t:'This is not a design. Paste everything from <qr-design to </qr-design>.'};return}if(m[0].length>61440){S.msg={bad:1,t:'This design is too large (60 KB at most).'};return}
+const doc=new DOMParser().parseFromString(m[0],'text/html'),q=doc.querySelector('qr-design'),gone=new Set(),tp=q.querySelector('template[data-part=item]');let tpl=null;q.querySelectorAll('script').forEach(x=>{gone.add('<script>');x.remove()});
+if(tp){tpl=clean(tp.content,gone,tp)??'';const d=document.createElement('div');d.append(tp.content.cloneNode(true));tpl=d.innerHTML;const miss=['name','price','add'].filter(k=>tpl.split('{{'+k+'}}').length!==2);if(miss.length){S.msg={bad:1,t:'The product card needs these once each: '+miss.map(k=>'{{'+k+'}}').join(', ')+'. Ask the AI to fix it.'};return}}
+std();S.tpl=tpl;const c=q.querySelector('qr-colors');if(c)for(const k in CN){const v=c.getAttribute(k);if(/^#[0-9a-f]{6}$/i.test(v||''))S.col[k]=v}
+$('#design').textContent=css([...q.querySelectorAll('style')].map(x=>x.textContent).join('\n'),gone);
+[...q.querySelectorAll('section[data-block]')].slice(0,8).forEach((b,i)=>{const k=b.dataset.block;if(!/^[a-z0-9-]{1,30}$/.test(k))return;S.blocks[k]=clean(b,gone);S.secs.splice(i,0,{k:'block:'+k,n:b.dataset.title||k,d:'From your design',on:true})});
+S.dname=q.getAttribute('name')||'Your design';S.view='menu';S.msg={t:'Showing "'+S.dname+'" on the phone.',l:gone.size?['Removed, not allowed: '+[...gone].join(', ')]:[]};draw(true);
+const hid=[['.qm-table','the table'],['.qm-name','names'],['.qm-price','prices'],['.qm-add','the Add button'],['.qm-cats','the category bar']].filter(([s])=>{const e=$('#phone '+s);if(!e)return false;const b=e.getBoundingClientRect(),y=getComputedStyle(e);return b.width<8||b.height<8||y.visibility==='hidden'||+y.opacity<.3});if(hid.length)S.msg={bad:1,t:"This design can't be saved: it hides "+hid.map(x=>x[1]).join(', ')+'.',l:S.msg.l}}
+const pays=()=>[['later','Pay the staff later',S.set.later],['cash','Cash at the table',S.set.cash],['rzp','Pay now, UPI or card',S.set.rzp]].filter(x=>x[2]);
+const hd=(t)=>`<div class="ph qm-header"><div><b class="qm-shop">${t||'Example Restaurant'}</b><span class="qm-tagline">${t?'Example Restaurant':'Scan, choose, order'}</span></div><span class="t qm-table">${S.table}</span></div>`;
+function guest(){let h='';const bar=`<div class="cats qm-cats ${S.bar==='bottom'?'b':''}">${S.cats.filter(c=>c.on).map(c=>`<button class="qm-cat ${c.k===S.cat?'on is-on':''}" data-a="goto|${c.k}">${c.n}</button>`).join('')}</div>`;
+if(S.view==='menu'){h=hd()+(S.bar==='top'?bar:'')+`<div class="pg" id="pg">${S.secs.filter(x=>x.on).map(x=>x.k.startsWith('block:')?`<div class="qm-block qm-block-${x.k.slice(6)}">${S.blocks[x.k.slice(6)].replace(/\{\{shop\}\}/g,'Example Restaurant').replace(/\{\{table\}\}/g,S.table)}</div>`:sec[x.k]()).join('')}<div style="height:16px"></div></div>`+(count()?`<button class="go qm-cart" data-a="view|cart"><span>${count()} item${count()>1?'s':''}</span><span>View order ${rs(total())}</span></button>`:S.order?`<button class="go" data-a="view|order"><span>Your order ${S.order.no}</span><span>See</span></button>`:'')+(S.bar==='bottom'?bar:'')+(S.install&&S.set.install?`<div class="sheet" role="dialog" aria-label="Install"><button class="x" data-a="inst" aria-label="Close">×</button><b style="font-size:18px">Keep this menu on your phone</b><p class="hint" style="margin-top:4px">Install it to open the menu from your home screen. You can order without installing.</p><button class="big" data-a="inst">Install</button><button class="big w" data-a="inst">Not now</button></div>`:'')}
+if(S.view==='cart'){const P=pays();if(!P.find(x=>x[0]===S.pay))S.pay=P[0]?.[0];const f=(k,l,v,t)=>S.set[k]==='Off'?'':`<label for="g${k}">${l}${S.set[k]==='Optional'?' <span class="hint">(optional)</span>':''}</label><input class="in" id="g${k}" type="${t}" value="${esc(v)}">`;
+h=hd('Your order')+`<div class="pg" id="pg"><div class="f"><div style="padding-top:8px">${lines().map(x=>`<div class="row"><div class="g"><b>${x.n}</b><div class="hint">${rs(x.p*x.q)}</div></div>${step(x.key,x.n)}</div>`).join('')}</div>${f('name','Your name',S.name,'text')}${f('phone','Phone number',S.ph,'tel')}<label>Payment</label>${P.map(x=>`<button class="pay ${x[0]===S.pay?'on':''}" data-a="pay|${x[0]}"><span class="dot"></span>${x[1]}</button>`).join('')||'<p class="err">Every way to pay is switched off in Settings.</p>'}${S.err?`<p class="err" role="alert">${S.err}</p>`:''}<button class="big w" data-a="view|menu">Add more items</button></div></div><button class="go" data-a="place"><span>${S.pay==='rzp'?'Pay and order':'Place order'}</span><span>${rs(total())}</span></button>`}
+if(S.view==='order'){const o=S.order,w={wait:['Waiting for the shop to accept','This page changes by itself.'],ok:['Accepted','Ready in about 20 minutes.'],ready:['Your order is ready',''],no:['Not accepted',o.paid?'Sorry, we can\'t make this now. Your money is on its way back.':'Sorry, we can\'t make this now. Please ask the staff.'],cancel:['Cancelled by you','']}[o.st];
+h=hd('Order '+o.no)+`<div class="pg" id="pg"><div class="st" role="status"><b>${w[0]}</b>${w[1]}</div>${S.set.notify&&!S.noti?`<div class="box"><b>Know when it's ready</b><p class="hint">We can tell you even when this page is closed.</p>${S.set.offers?`<label style="display:flex;gap:10px;margin-top:10px;align-items:center;min-height:32px"><input type="checkbox" id="off" style="width:20px;height:20px" ${S.offerYes?'checked':''}>Also send me offers</label>`:''}<button class="big" data-a="noti|yes">Notify me</button><button class="big w" data-a="noti|no">No thanks</button></div>`:S.noti==='yes'?'<div class="box">Notifications are on for this phone.</div>':''}<div class="box">${o.items.map(x=>`<div class="row"><div class="g">${x[0]} × ${x[1]}</div>${rs(x[2])}</div>`).join('')}<div class="row"><b class="g">Total</b><b>${rs(o.total)}</b></div><p class="hint">${o.pay}</p></div>${o.st==='wait'&&S.set.cancel?'<div class="f"><button class="big w" data-a="ans|cancel">Cancel order</button></div>':''}</div><button class="go c" data-a="view|menu">Order more</button>`}
+if(S.pick!==null&&S.view==='menu')h+=pickSheet();if(S.push)h+=`<button class="push" data-a="push"><b>${esc(S.push[0])}</b>${esc(S.push[1])}</button>`;return h}
+let ctx,timer;function beep(){try{ctx??=new(window.AudioContext||webkitAudioContext)();ctx.resume();[880,1174,880].forEach((f,i)=>{const o=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime+i*.18;o.frequency.value=f;g.gain.setValueAtTime(.18,t);g.gain.exponentialRampToValueAtTime(.001,t+.17);o.connect(g).connect(ctx.destination);o.start(t);o.stop(t+.18)})}catch{}}
+function alarm(){const o=S.order,on=o?.st==='wait';if(on&&!timer){beep();timer=setInterval(beep,2000)}if(!on){clearInterval(timer);timer=null}
+$('#alarm').innerHTML=on&&!document.body.classList.contains('guest')?`<div class="alarm" role="alertdialog" aria-label="New order"><div><div style="display:flex;gap:14px;align-items:center"><span class="bell">${ic('bell')}</span><div><div class="tbl">${o.table}</div><span class="hint">New order ${o.no}, from the QR menu</span></div></div><div class="card" style="margin:14px 0"><div class="row"><b class="g">${esc(S.name||'No name given')}</b><b>${rs(o.total)}</b></div>${o.items.map(x=>`<div class="row"><div class="g">${x[0]}</div>${x[1]}</div>`).join('')}<p class="hint" style="padding-top:6px">${o.pay}</p></div><button class="btn p" style="width:100%;height:48px" data-a="ans|ok">Accept</button><button class="btn r" style="width:100%;margin-top:8px" data-a="ans|no">Reject</button><p class="hint" style="text-align:center;margin-top:10px">Rings on the POS, simple POS, admin and desktop until someone answers.</p></div></div>`:''}
+function tell(a,b){if(S.noti==='yes')S.push=[a,b]}
+function draw(top){const pg=$('#pg'),y=pg?.scrollTop||0,a=document.activeElement?.id,sx=$('#sld')?.scrollLeft||0,cx=$('.cats')?.scrollLeft||0;$('#tabs').innerHTML=Object.entries(T).map(([k,l])=>`<button class="${k===S.tab?'on':''}" data-a="tab|${k}">${l}</button>`).join('');
+const run=S.order&&['ok'].includes(S.order.st)?`<div class="card row"><div class="g"><b>${S.order.table}, order ${S.order.no}</b><div class="hint">Accepted, being prepared</div></div><button class="btn p" data-a="ans|ready">Mark ready</button></div>`:'';
+$('#main').innerHTML=run+M[S.tab]();$('#phone').innerHTML=`<div class="qm ${S.view==='menu'?'qm-menu':''}" style="${vars()}">${guest()}</div>`;if(!top&&$('#pg'))$('#pg').scrollTop=y;if($('#sld')){$('#sld').scrollLeft=sx;$('#sld').onscroll=e=>{const i=Math.round(e.target.scrollLeft/(e.target.clientWidth*.92));document.querySelectorAll('.dots i').forEach((d,j)=>d.classList.toggle('on',i===j))}}if($('.cats'))$('.cats').scrollLeft=cx;if(a)document.getElementById(a)?.focus({preventScroll:true});alarm()}
+const move=(l,i,j)=>{const [x]=S[l].splice(i,1);S[l].splice(j,0,x)};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const [a,x,y,z]=b.dataset.a.split('|');let top=false;
+({none(){},pal(){Object.keys(CN).forEach((k,i)=>S.col[k]=PAL[x][i+1])},copy(){const g=guideText(),done=()=>{const c=$('#copyb');if(c)c.textContent='Copied'};navigator.clipboard?.writeText(g).then(done,()=>{S.msg={bad:1,t:'The browser blocked copying. The guide is docs/42-qr-menu-design-guide.md.'};draw()})},ex(){S.src=[...$('#guide').textContent.matchAll(/```\n(<qr-design[\s\S]*?<\/qr-design>)/g)].at(-1)[1];apply()},apply(){apply();top=true},std(){std();S.msg=null},tab(){S.tab=x},bar(){S.bar=x},look(){S.look=+x},sec(){S.secs[x].on=!S.secs[x].on},cat(){S.cats[x].on=!S.cats[x].on},p(){S.prods[y][x]=!S.prods[y][x];if(x!=='pop')for(const k in S.cart)if(k.split('.')[0]===y)delete S.cart[k]},pv(){const v=S.prods[y].v[z];v[x]=!v[x];delete S.cart[y+'.'+z]},pick(){S.pick=x===''?null:+x},mv(){move(x,+y,+y+ +z)},addt(){S.tables.push('Table '+(S.tables.filter(t=>t.startsWith('Table')).length+1))},tbl(){S.table=S.tables[x];S.view='menu';top=true},set(){S.set[x]=!S.set[x]},ask(){S.set[x]=y},
+q(){S.cart[x]=Math.max(0,(S.cart[x]||0)+ +y);if(!S.cart[x])delete S.cart[x];if(S.view==='cart'&&!count())S.view='menu'},view(){S.view=x;S.err='';top=true},inst(){S.install=false},pay(){S.pay=x},push(){S.push=null;S.view=S.order?'order':'menu'},
+goto(){S.cat=x;const h=document.querySelector(`[data-c="${x}"]`),pg=$('#pg');if(h)pg.scrollTop+=h.getBoundingClientRect().top-pg.getBoundingClientRect().top},
+place(){if(!S.set.open||!S.pay)return;if(S.set.name==='Must fill'&&!S.name.trim()){S.err='Enter your name';return}if(S.set.phone==='Must fill'&&!S.ph.trim()){S.err='Enter your phone number';return}S.err='';S.order={no:'QR-'+(++S.no),st:'wait',table:S.table,items:lines().map(x=>[x.n,x.q,x.p*x.q]),total:total(),paid:S.pay==='rzp',pay:{later:'Pays the staff later',cash:'Cash at the table',rzp:'Paid with Razorpay'}[S.pay]};S.cart={};S.view='order';top=true},
+ans(){if(!S.order)return;S.order.st=x;if(x==='ok')tell('Order accepted','Ready in about 20 minutes');if(x==='ready')tell('Your order is ready','Open to see your order');if(x==='no')tell('Order not accepted','Open to see why')},noti(){S.offerYes=x==='yes'&&!!$('#off')?.checked;S.noti=x},offer(){if(S.offerYes)S.push=[$('#ot').value,$('#ob').value]}}[a])();draw(top)});
+document.addEventListener('input',e=>{const t=e.target;if(t.id==='gname'||t.id==='gphone')S.err='';if(t.id==='gname')S.name=t.value;if(t.id==='gphone')S.ph=t.value;if(t.id==='src')S.src=t.value;if(t.dataset.col){S.col[t.dataset.col]=t.value;$('#phone .qm').style.cssText=vars()}if(t.id==='off')S.offerYes=t.checked;if(t.id==='find'){S.find=t.value;$('#list').innerHTML=list()}});
+document.addEventListener('change',e=>{if(e.target.dataset.col)draw()});document.addEventListener('click',e=>{const g=e.target.closest('[data-go]');if(!g)return;const c=S.cats.find(c=>c.n.toLowerCase()===g.dataset.go.trim().toLowerCase());if(c)document.querySelector(`[data-a="goto|${c.k}"]`)?.click()});
+let from;document.addEventListener('dragstart',e=>{const r=e.target.closest?.('.row[draggable]');if(r)from=[r.dataset.l,+r.dataset.i]});
+document.addEventListener('dragover',e=>{const r=e.target.closest?.('.row[draggable]');document.querySelectorAll('.over').forEach(x=>x.classList.remove('over'));if(r&&from&&r.dataset.l===from[0]){e.preventDefault();r.classList.add('over')}});
+document.addEventListener('drop',e=>{const r=e.target.closest?.('.row[draggable]');if(r&&from&&r.dataset.l===from[0]){e.preventDefault();move(from[0],from[1],+r.dataset.i);draw()}from=null});
+if(location.hash==='#guest')document.body.classList.add('guest');draw();
+</script></body></html>
