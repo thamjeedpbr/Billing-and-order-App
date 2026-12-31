@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { cookies } from "next/headers";
 import { HINT_COOKIE } from "@/lib/db/tenant";
-import { clearImpersonation, supabaseServer } from "@/lib/auth/session";
+import { endPushHere } from "@/lib/push-here";
+import { clearImpersonation, impersonation, supabaseServer } from "@/lib/auth/session";
 import { isDesktop } from "@/lib/runtime";
 
 /**
@@ -15,7 +16,7 @@ export async function GET(req: NextRequest) {
     return new NextResponse(null, { status: 204, headers: { "Cache-Control": "no-store" } });
   }
   if (isDesktop()) await (await import("@/lib/desktop/login")).desktopSignOut();
-  else { await clearImpersonation(); await (await supabaseServer()).auth.signOut(); }
+  else { if (!(await impersonation())) await endPushHere(); await clearImpersonation(); await (await supabaseServer()).auth.signOut(); }
   (await cookies()).delete(HINT_COOKIE); // a screen link's business hint must not outlive the sign-in (lib/db/tenant.ts)
   // relative: behind the desktop server or a proxy, req.url's host isn't always the one the browser used
   // ?next= (the AI connect page's "Not you?"): sign in as someone else and come back — same-site paths only

@@ -37,7 +37,7 @@ function at(d: Date, now: number, tz: string) { return fmtDate(d, tz) === fmtDat
 function payText(r: Row, stage: Stage, sym: string): { text: string; red?: boolean } {
   const due = Number(r.grandTotal) - Number(r.paidTotal), o = r.online;
   if (stage === "Rejected") return { text: "Not billed" };
-  if (o?.paid && Number(o.paid) > 0.004 && due <= 0.005) return { text: "Paid online" };
+  if (o?.paid && Number(o.paid) > 0.004 && due <= 0.005) return o.test ? { text: "Test payment", red: true } : { text: "Paid online" };
   if (due <= 0.005) return { text: "Paid" };
   if (billed(r)) return { text: `Due ${fmt(due, sym)}`, red: true };
   if (o?.payment === "online") return { text: "Online, not paid", red: true };
@@ -54,7 +54,7 @@ export function PhoneOrderCard({ r, href, steps }: { r: Row; href: string; steps
   const started = r.preparingAt && (r.kitchenStatus === "preparing" || !kitchen) ? new Date(r.preparingAt).getTime() : null;
   const promised = r.promisedAt ? new Date(r.promisedAt) : null;
   const late = stage === "Preparing" && !!promised && promised.getTime() < now;
-  const kind = r.online && r.orderType === "takeaway" ? "Pickup" : kindLabel(r.orderType);
+  const kind = r.table ?? (r.online && r.orderType === "takeaway" ? "Pickup" : kindLabel(r.orderType));
   const sub = stage === "New" ? [r.docNo, ago(now - new Date(r.createdAt ?? r.docDate).getTime()), promised ? `for ${at(promised, now, tz)}` : null]
     : stage === "Done" ? [r.deliveredAt ? `Given ${at(new Date(r.deliveredAt), now, tz)}` : "Given", r.billNo ?? r.docNo]
     : stage === "Rejected" ? [r.docNo, r.cancelledAt ? `rejected ${at(new Date(r.cancelledAt), now, tz)}` : "rejected"]

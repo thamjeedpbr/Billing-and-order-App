@@ -99,7 +99,7 @@ async function findKey(req: Request): Promise<StoreKey> {
 }
 
 /** The business behind a key may sell online now: switched on, plan current and including the module. */
-async function businessStanding(bid: number) {
+export async function businessStanding(bid: number) {
   const [x] = await (await getControlDb()).execute<{ sub: { status: string; period_end: string | null; module_overrides: { add?: string[]; remove?: string[] } | null } | null; plan: { name: string; grace_days: number; features: Record<string, unknown> } | null; on: boolean | null }>(sql`
     select (select json_build_object('status', s.status, 'period_end', s.period_end, 'module_overrides', s.module_overrides) from subscriptions s where s.business_id = ${bid}) as sub,
            (select json_build_object('name', p.name, 'grace_days', p.grace_days, 'features', p.features) from subscriptions s join plans p on p.id = s.plan_id where s.business_id = ${bid}) as plan,

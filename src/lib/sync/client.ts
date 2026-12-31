@@ -2,7 +2,7 @@ import type { Sql } from "postgres";
 import { AppError } from "@/lib/errors";
 import { apply, collect, START, SNAP_START, type Change, type Cursor, type SnapPos } from "./engine";
 import { applyLinks, linkPage, setLinksOk, type LinkRow } from "./links";
-import { REPAIR_ISSUE_TABLES, REPAIR_LAYOUT_TABLES, REPAIR_PRICE_TABLES, WEB_NODE, nodeOf } from "./node";
+import { QR_MENU_TABLES, REPAIR_ISSUE_TABLES, REPAIR_LAYOUT_TABLES, REPAIR_PRICE_TABLES, WEB_NODE, nodeOf } from "./node";
 import { adoptWebBusiness } from "./link-business";
 import { zatcaUp } from "./zatca-up";
 import { countRecords, pcDetail } from "./pc-check";
@@ -28,9 +28,10 @@ type State = { snap?: SnapPos; start?: Cursor; pull?: Cursor; push?: Cursor; ref
  * 8: the links no foreign key describes (links.ts): a PC not updated yet kept the website's own ids in them.
  * 9: repair jobs with another company's job number (0116): a PC not updated yet drops the column.
  * 10: the shops again, for their own payment accounts: a PC not updated yet kept the website's ids in them.
- * 11: repair warranty claims (0118): a PC not updated yet has no table for them and drops the rows.
+ * 11: the QR menu and the codes on the tables (0118): a PC not updated yet has no tables for it and drops the rows.
+ * 12: repair warranty claims (0120): a PC not updated yet has no table for them and drops the rows.
  */
-const REFRESH = 11;
+const REFRESH = 12;
 /** Where the website pings this PC when something changed (near-instant sync, lib/sync/notify.ts). */
 /**
  * This PC's device token, for the website's password check at a user's first sign-in here (lib/desktop/login.ts). In
@@ -140,7 +141,7 @@ export async function runSync(sql: Sql, opts: { appUrl: string; token: string; b
     // 3a. once per REFRESH: those rows again, now that this PC's own edits of them are up. An older website ignores
     // `refresh` and answers a normal pull from `cursor` (just pulled: next to nothing); that answer is not used and this
     // is tried again next run.
-    for (const [level, what, tables] of [[1, "businesses", ["businesses"]], [2, "assets", ["documents"]], [3, "depreciation", ["fixed_assets", "depreciation_entries"]], [4, "repair_prices", REPAIR_PRICE_TABLES], [5, "repair_issues", REPAIR_ISSUE_TABLES], [6, "repair_layouts", REPAIR_LAYOUT_TABLES], [7, "shops", ["locations"]], [8, "links", []], [9, "repair_refs", ["repair_jobs"]], [10, "shop_accounts", ["locations"]], [11, "repair_claims", ["repair_warranty_claims"]]] as Array<[number, string, string[]]>) {
+    for (const [level, what, tables] of [[1, "businesses", ["businesses"]], [2, "assets", ["documents"]], [3, "depreciation", ["fixed_assets", "depreciation_entries"]], [4, "repair_prices", REPAIR_PRICE_TABLES], [5, "repair_issues", REPAIR_ISSUE_TABLES], [6, "repair_layouts", REPAIR_LAYOUT_TABLES], [7, "shops", ["locations"]], [8, "links", []], [9, "repair_refs", ["repair_jobs"]], [10, "shop_accounts", ["locations"]], [11, "qr_menu", QR_MENU_TABLES], [12, "repair_claims", ["repair_warranty_claims"]]] as Array<[number, string, string[]]>) {
       if ((st.refreshed ?? 0) >= level || out.more || behind) continue;
       let done = false;
       while (!done) {

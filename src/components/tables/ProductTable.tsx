@@ -9,6 +9,8 @@ import { CardRow, RowActions } from "@/components/ui/RowActions";
 import type { productsPage } from "@/lib/services/list-actions";
 import { fmt } from "@/components/documents/money";
 import { qty } from "@/lib/format";
+import { useRun } from "@/components/store/StoreUI";
+import { setOnMenuAction } from "@/app/(app)/qr-menu/actions";
 
 type Row = Awaited<ReturnType<typeof productsPage>>["rows"][number];
 
@@ -16,12 +18,14 @@ type Row = Awaited<ReturnType<typeof productsPage>>["rows"][number];
  * Same shape as the document lists: who (image, name, flags; SKU · brand underneath), where it sits (category; tax
  * underneath), price per unit, and stock with its state in one cell.
  */
-export function ProductTable({ initial, loadMore, sort, sortLink, sym, empty, canEdit = false, canLabels = false }: { initial: Page<Row>; loadMore: (page: number) => Promise<{ rows: Row[]; total: number }>; sort: string; sortLink: string; sym: string; empty: React.ReactNode; canEdit?: boolean; canLabels?: boolean }) {
+export function ProductTable({ initial, loadMore, sort, sortLink, sym, empty, canEdit = false, canLabels = false, canMenu = false }: { initial: Page<Row>; loadMore: (page: number) => Promise<{ rows: Row[]; total: number }>; sort: string; sortLink: string; sym: string; empty: React.ReactNode; canEdit?: boolean; canLabels?: boolean; /** docs/41: put ticked products on the QR menu */ canMenu?: boolean }) {
   const [priced, setPriced] = useState<Row | null>(null); // row whose prices are open in the modal
   // ticked products → Print labels (modules/products.md §Labels)
   const [picked, setPicked] = useState<Set<number>>(new Set());
+  const { run, busy } = useRun();
+  const onMenu = async (on: boolean) => { const r = await run(() => setOnMenuAction({ productIds: [...picked], on }), (d) => (d.changed ? `${d.changed} ${on ? "now on the public menu" : "taken off the public menu"}` : on ? "Already on the public menu" : "Not on the public menu")); if (r.ok) setPicked(new Set()); };
   const toggle = (id: number) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const pickCol: Col<Row>[] = canLabels ? [{ key: "pick", label: <span className="sr-only">Select</span>, className: "w-8 !pr-0", render: (r) => (
+  const pickCol: Col<Row>[] = canLabels || canMenu ? [{ key: "pick", label: <span className="sr-only">Select</span>, className: "w-8 !pr-0", render: (r) => (
     <input type="checkbox" checked={picked.has(r.id)} onChange={() => toggle(r.id)} onClick={(e) => e.stopPropagation()} aria-label={`Select ${r.name}`} className="h-4 w-4 cursor-pointer accent-[var(--brand)]" />) }] : [];
   const cols: Col<Row>[] = [
     ...pickCol,
@@ -87,12 +91,13 @@ export function ProductTable({ initial, loadMore, sort, sortLink, sym, empty, ca
   );
   return (<>
     <InfiniteTable mobileCard={card} columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} rowHref={(r) => `/products/${r.id}`} sort={sort} sortLink={sortLink} empty={empty} selected={(r) => picked.has(r.id)}
-      keys={{ hints: [...(canEdit ? [["P", "prices"], ["E", "edit"]] as Array<[string, string]> : []), ...(canLabels ? [["Space", "tick for labels"] as [string, string]] : [])] }} />
+      keys={{ hints: [...(canEdit ? [["P", "prices"], ["E", "edit"]] as Array<[string, string]> : []), ...(canLabels || canMenu ? [["Space", "tick"] as [string, string]] : [])] }} />
     {picked.size > 0 && (
-      <div className="fixed bottom-9 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-xl border border-line bg-white py-2 pr-2 pl-4 shadow-[0_12px_32px_rgba(16,24,40,.22)]">
+      <div className="fixed bottom-9 left-1/2 z-40 flex max-w-[94vw] -translate-x-1/2 flex-wrap items-center gap-3 rounded-xl border border-line bg-white py-2 pr-2 pl-4 shadow-[0_12px_32px_rgba(16,24,40,.22)]">
         <span className="text-[13px]"><b>{picked.size}</b> product{picked.size > 1 ? "s" : ""} ticked</span>
         <button type="button" onClick={() => setPicked(new Set())} className="rounded-md px-2 py-1 text-[12.5px] text-ink-soft hover:bg-zebra hover:text-ink">Clear</button>
-        <Link prefetch={false} href={`/products/labels?p=${[...picked].join(",")}`} className="rounded-md bg-brand px-3 py-1.5 text-[12.5px] font-semibold text-white hover:bg-brand-2">Print labels</Link>
+        {canMenu && <><button type="button" disabled={busy} onClick={() => onMenu(true)} className="rounded-md border border-line px-3 py-1.5 text-[12.5px] font-semibold hover:border-accent disabled:opacity-50">Show on public menu</button><button type="button" disabled={busy} onClick={() => onMenu(false)} className="rounded-md px-2 py-1 text-[12.5px] text-ink-soft hover:bg-zebra hover:text-ink">Take off</button></>}
+        {canLabels && <Link prefetch={false} href={`/products/labels?p=${[...picked].join(",")}`} className="rounded-md bg-brand px-3 py-1.5 text-[12.5px] font-semibold text-white hover:bg-brand-2">Print labels</Link>}
       </div>
     )}
     {priced && <ProductPricesModal productId={priced.id} name={priced.name} sym={sym} onClose={() => setPriced(null)} />}

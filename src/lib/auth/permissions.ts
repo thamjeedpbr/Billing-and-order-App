@@ -108,6 +108,14 @@ export const PERMISSIONS: PermissionDef[] = [
     ["payments", { dangerous: true, label: "Online payments: connect or change Razorpay and the payment switches" }],
     ["refund", { dangerous: true, label: "Refund online payments through Razorpay" }],
     ["keys", { dangerous: true, label: "Create and revoke Store API keys for shop fronts" }]]),
+  // docs/41 — QR menu. Prefix = the optional module key, so enabled_modules.qr_menu gates them.
+  ...def("qr_menu", [["view", { label: "See the QR menu's screens (read only)" }],
+    ["arrange", { label: "Choose and arrange what guests see: products, categories, page order, offers, sold out" }],
+    ["design", { label: "Change the public menu's colours and design" }],
+    ["tables", { label: "Tables and areas: add them, print their codes, make a new code" }],
+    ["settings", { label: "QR menu settings" }],
+    ["guests", { label: "Guests: see the names and numbers of those who ordered from the menu, and delete them" }],
+    ["offers", { label: "Send offers to the phones of guests who agreed to get them" }]]),
   // docs/31 §B4 — WhatsApp inbox. Prefix = the optional module key (switched on by Super admin only).
   ...def("whatsapp", [["inbox.view", { label: "See chats assigned to them or to nobody" }],
     ["inbox.view_all", { label: "See every WhatsApp chat in the business" }],

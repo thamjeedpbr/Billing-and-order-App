@@ -24,6 +24,8 @@ export function SalesOrdersTable({ initial, loadMore, sym, canDeliver, canInvoic
   const [busyId, setBusyId] = useState<number | null>(null);
   // Convert an open order to a sale (bill it) right from the list — same service as the order page.
   const convert = async (r: Row) => {
+    // a walk-in guest pays in full, so ask how; a customer's bill may stay due
+    if (r.walkIn) return steps.bill({ id: r.id, docNo: r.docNo, token: r.tokenNo, customer: r.customer, total: r.grandTotal, paidOnline: Number(r.online?.paid ?? 0) > 0.004 });
     setBusyId(r.id);
     const pick = await billChoice.choose(r.id);
     if (!pick) { setBusyId(null); return; }
@@ -39,8 +41,8 @@ export function SalesOrdersTable({ initial, loadMore, sym, canDeliver, canInvoic
   const statusTone = (r: Row) => isSale(r) ? (r.status === "cancelled" ? "red" : "neutral") : r.status === "ready" ? "green" : r.status === "confirmed" ? "blue" : r.status === "invoiced" ? "neutral" : r.status === "cancelled" ? "red" : "amber";
   const cols: Col<Row>[] = [
     { key: "token", label: "Token", className: "w-20", mobile: "title", render: (r) => <span className="inline-block font-mono text-[15px] font-bold text-brand">{r.tokenNo ? `#${r.tokenNo}` : r.type === "sales_order" && r.status === "draft" ? "–" : `#${r.id}`}</span> },
-    { key: "order", label: "Order", render: (r) => <DocCell inline no={r.docNo ?? `#${r.id}`} href={hrefOf(r)} date={r.createdAt ?? r.docDate} channel={r.online ? undefined : isSale(r) ? "pos" : "order"} tag={r.online ? <OnlineTag /> : null}
-      extra={[r.orderType?.replace("_", " "), r.online ? (r.online.guest ? "guest" : "signed in") : null].filter(Boolean).join(" · ") || null} /> },
+    { key: "order", label: "Order", render: (r) => <DocCell inline no={r.docNo ?? `#${r.id}`} href={hrefOf(r)} date={r.createdAt ?? r.docDate} channel={r.online ? undefined : isSale(r) ? "pos" : "order"} tag={r.online ? <OnlineTag table={r.table} /> : null}
+      extra={[r.orderType?.replace("_", " "), r.online ? (r.online.qr ? null : r.online.guest ? "guest" : "signed in") : null].filter(Boolean).join(" · ") || null} /> },
     { key: "when", label: "Deliver on", render: (r) => <DeliverOn at={r.promisedAt} done={r.deliveryStatus === "delivered" || r.status === "cancelled"} /> },
     { key: "customer", label: "Customer", mobile: "sub", render: (r) => <PartyCell inline name={r.customer} mobile={r.customerMobile} /> },
     { key: "items", label: "Items", mobile: "sub", render: (r) => <div className="max-w-56 truncate text-[13px] text-ink-soft" title={r.itemsSummary ?? ""}>{r.itemsSummary ? tidyQty(r.itemsSummary) : `${r.lineCount} item(s)`}</div> },
@@ -107,7 +109,7 @@ function DeliverOn({ at, done }: { at: string | Date | null; done: boolean }) {
 
 /** "BROILER (1.0000), EGG (2.5000)" → "BROILER 1, EGG 2.5". */
 const tidyQty = (s: string) => s.replace(/\s*\((\d+)(?:(\.\d*?)0*)?\)/g, (_, a: string, b?: string) => ` ${a}${b && b !== "." ? b : ""}`);
-const PAY_IN_PERSON: Record<string, string> = { cod: "Cash on delivery", pay_at_pickup: "Pay at pickup" };
+const PAY_IN_PERSON: Record<string, string> = { cod: "Cash on delivery", pay_at_pickup: "Pay at pickup", later: "Pays later", cash: "Cash at the table" };
 
 /**
  * The payment column. Online orders (docs/27 §7d) say what came in through Razorpay, or that the customer hasn't paid
@@ -120,7 +122,7 @@ function OrderPayment({ r, sym }: { r: Row; sym: string }) {
   const two = (top: React.ReactNode, sub: React.ReactNode) => (
     <div className="text-right text-[12.5px] leading-tight"><div className="whitespace-nowrap font-semibold">{top}</div><div className="whitespace-nowrap text-[11.5px] text-ink-soft">{sub}</div></div>
   );
-  if (o.paid && Number(o.paid) > 0.004) return two(<span className="text-accent">Paid online</span>, `${fmt(o.paid, sym)}${o.method ? ` · ${o.method.toUpperCase()}` : ""}`);
+  if (o.paid && Number(o.paid) > 0.004) return two(<span className={o.test ? "text-stop" : "text-accent"}>{o.test ? "Test payment" : "Paid online"}</span>, o.test ? "no real money" : `${fmt(o.paid, sym)}${o.method ? ` · ${o.method.toUpperCase()}` : ""}`);
   if (o.payment === "online") return two(<span className="text-stop">Online · not paid</span>, o.failed ? "customer can try again" : "waiting for the customer");
   if (r.status === "draft" && o.payment && PAY_IN_PERSON[o.payment]) return two(PAY_IN_PERSON[o.payment], `${fmt(Math.max(Number(r.grandTotal) - Number(r.paidTotal), 0), sym)} due`);
   return cell;

@@ -125,7 +125,8 @@ declare
     'log_databases', 'log_outbox', 'security_attempts', 'database_sizes', 'zatca_units', 'zatca_documents', 'zatca_attempts', 'zatca_versions', 'zatca_notices',
     'wa_channels', 'wa_conversations', 'wa_messages', 'einv_providers', 'einv_accounts', 'einv_assignments', 'einv_usage', 'einv_payments',
     'pc_backup_settings', 'pc_backup_places', 'pc_backup_files', 'pc_backup_copies', 'hub_devices', 'hub_metrics',
-    'storage_configs', 'backup_settings', 'backup_targets', 'backup_runs', 'offline_moves', 'sync_closed'];
+    'storage_configs', 'backup_settings', 'backup_targets', 'backup_runs', 'offline_moves', 'sync_closed',
+    'guest_devices', 'push_subscriptions', 'order_pushes', 'push_campaigns', 'offer_sends'];
 begin
   for t in select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
            where n.nspname = 'public' and c.relkind = 'r' and c.relname <> all (local_only) order by 1 loop
