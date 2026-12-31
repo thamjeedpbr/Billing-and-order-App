@@ -1,4 +1,5 @@
 "use client";
+import { useMessages } from "@/components/messages/MessageTemplates";
 import { useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { InfiniteTable, type Col, type Page } from "@/components/ui/InfiniteTable";
@@ -23,7 +24,7 @@ export type RentalRowPerms = { update: boolean; money: boolean; cancel: boolean;
 const msgKind = (r: RentalRow): RentalMsgKind => r.status === "draft" ? "quote" : r.status === "confirmed" ? "pickup" : r.status === "out" ? (r.overdue ? "overdue" : "due_tomorrow") : "closed";
 
 export function RentalTable({ initial, loadMore, sym, empty, perms, shop }: { initial: Page<RentalRow>; loadMore: (page: number) => Promise<{ rows: RentalRow[]; total: number }>; sym: string; empty: ReactNode; perms?: RentalRowPerms; shop?: string }) {
-  const tz = useTimeZone(); const origin = usePublicOrigin();
+  const tz = useTimeZone(); const origin = usePublicOrigin(), { fill } = useMessages();
   const [wa, setWa] = useState<RentalRow | null>(null);
   const router = useRouter(); const [gone, setGone] = useState<RentalRow | null>(null); const [deleting, startDelete] = useTransition();
   const remove = () => startDelete(async () => {
@@ -59,7 +60,7 @@ export function RentalTable({ initial, loadMore, sym, empty, perms, shop }: { in
   return <>
     <InfiniteTable mobileCard={card} columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} rowHref={(r) => `/rentals/${r.id}`} empty={empty} rowClassName={(r) => (r.overdue ? "bg-red-50/40" : undefined)} />
     {wa && <WhatsAppSendModal title={`${MSG_LABEL[msgKind(wa)]} — ${wa.customer}`} to={[{ label: "Mobile", value: wa.mobile }, { label: "Alternate", value: wa.altMobile }]}
-      message={rentalMessage(msgKind(wa), { rentNo: wa.rentNo, customer: wa.customer, shop: shop ?? "", startAt: wa.startAt, endAt: wa.endAt, total: fmt(wa.total, sym), link: `${origin}/r/${wa.token}`, timeZone: tz })}
+      message={rentalMessage(msgKind(wa), { rentNo: wa.rentNo, customer: wa.customer, shop: shop ?? "", startAt: wa.startAt, endAt: wa.endAt, total: fmt(wa.total, sym), link: `${origin}/r/${wa.token}`, timeZone: tz }, fill)}
       onClose={() => setWa(null)} />}
     <ConfirmDialog open={!!gone} title="Delete quote" message={gone ? `Delete the quote ${gone.rentNo} for ${gone.customer}? Nothing of it is kept.` : ""} confirmLabel="Delete quote" pending={deleting} onCancel={() => setGone(null)} onConfirm={remove} />
   </>;

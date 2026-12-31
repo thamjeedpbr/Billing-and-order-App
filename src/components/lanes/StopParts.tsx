@@ -1,4 +1,5 @@
 "use client";
+import { useMessages } from "@/components/messages/MessageTemplates";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -106,7 +107,7 @@ export type MenuEntry = { label: string; onClick?: () => void; href?: string; ex
 export function StopMoreSheet({ stop, sym, businessName, extra, onClose }: {
   stop: StopLike; sym: string; businessName: string; extra?: MenuEntry[]; onClose: () => void;
 }) {
-  const [remind, setRemind] = useState(false);
+  const [remind, setRemind] = useState(false), { fill } = useMessages();
   const due = Number(stop.due);
   const items: MenuEntry[] = [
     ...(extra ?? []),
@@ -118,7 +119,7 @@ export function StopMoreSheet({ stop, sym, businessName, extra, onClose }: {
     { label: "Their sales", href: `/sales?contactId=${stop.contactId}` },
   ];
   const text = due > 0.005
-    ? `Dear ${stop.name}, a gentle reminder from ${businessName}: your balance due is ${sym}${due.toFixed(2)}. Thank you.`
+    ? fill("contact.reminder", { customer: stop.name, shop: businessName, due: `${sym}${due.toFixed(2)}`, oldest_line: "", statement_line: "" })
     : `Dear ${stop.name}, `;
   if (remind) {
     return <WhatsAppSendModal title={`WhatsApp — ${stop.name}`} to={[{ label: "Mobile", value: stop.mobile }]} message={text} optOut={stop.whatsappOptOut} onClose={onClose} onSent={onClose} />;

@@ -9,12 +9,10 @@ import { toast } from "@/components/ui/toast";
 import { PhoneText } from "@/components/phone/PhoneText";
 import { useBusinessCountry, usePublicOrigin, useTimeZone } from "@/components/phone/CountryContext";
 import { StarsText } from "@/components/feedback/FeedbackUI";
+import { useMessages } from "@/components/messages/MessageTemplates";
 import { waLink } from "@/lib/phone-core";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import type { CrmJob } from "@/lib/services/repair-crm";
-
-const words = (customer: string, device: string, link: string) => `Hi ${customer}, how is your ${device} after the repair? Could you tell us how we did? It takes 10 seconds: ${link}`;
-const reviewWords = (customer: string, link: string) => `Hi ${customer}, thank you for choosing us. Please rate us on Google: ${link}`;
 
 /** Notes the send on the server, then opens WhatsApp with the words it gives back. */
 function useWhatsApp() {
@@ -34,11 +32,11 @@ function useWhatsApp() {
 
 /** Marks the customer as asked and sends the feedback link. */
 function useSend() {
-  const origin = usePublicOrigin();
+  const origin = usePublicOrigin(), { fill } = useMessages();
   const { pending, open } = useWhatsApp();
   const send = (r: { id: number; customer: string; mobile: string | null; device: string }, done?: () => void) => open(r.mobile, async () => {
     const res = await crmMessageAction({ jobId: r.id });
-    return res.ok ? { ok: true, text: words(r.customer, r.device, `${origin}${res.data.path}`) } : { ok: false, error: res.error.message };
+    return res.ok ? { ok: true, text: fill("feedback.repair", { customer: r.customer, device: r.device, link: `${origin}${res.data.path}` }) } : { ok: false, error: res.error.message };
   }, done);
   return { pending, send };
 }
@@ -66,10 +64,10 @@ const RESULTS = [["answered", "Answered"], ["no_answer", "No answer"], ["later",
 export function CrmPanel({ job, picked, closeHref, today, canAsk, googleUrl, canSetup }: { job: CrmJob & { device: string; deliveredText: string }; /** opened by the user (phones show it only then) */ picked: boolean; closeHref: string; today: string; canAsk: boolean; /** the company's Google review link, "" when not set */ googleUrl: string; canSetup: boolean }) {
   const router = useRouter(), tz = useTimeZone();
   const { pending: sending, send } = useSend();
-  const review = useWhatsApp();
+  const review = useWhatsApp(), { fill } = useMessages();
   const askReview = () => review.open(job.mobile, async () => {
     const res = await crmReviewAction({ jobId: job.id });
-    return res.ok ? { ok: true, text: reviewWords(job.customer, res.data.url) } : { ok: false, error: res.error.message };
+    return res.ok ? { ok: true, text: fill("feedback.google", { customer: job.customer, device: job.device, google_link: res.data.url }) } : { ok: false, error: res.error.message };
   });
   const [result, setResult] = useState<(typeof RESULTS)[number][0]>("answered");
   const [rating, setRating] = useState(0); const [noRating, setNoRating] = useState(false);
@@ -99,7 +97,7 @@ export function CrmPanel({ job, picked, closeHref, today, canAsk, googleUrl, can
         {googleUrl && <Button type="button" variant="secondary" className="col-span-2" disabled={!canAsk || !job.mobile || job.optOut || review.pending} onClick={askReview}>Ask for Google review</Button>}
       </div>
       {!googleUrl && canSetup && <p className="text-[13px] text-ink-soft">To ask for Google reviews, add your review link in <Link href="/settings/feedback" className="font-medium text-accent hover:underline">Settings › Feedback</Link>.</p>}
-      {canSend ? <p className="rounded-lg bg-zebra px-3 py-2 text-[13px] text-ink-soft">{words(job.customer, job.device, "(link)")}</p>
+      {canSend ? <p className="rounded-lg bg-zebra px-3 py-2 text-[13px] text-ink-soft">{fill("feedback.repair", { customer: job.customer, device: job.device, link: "(link)" })}</p>
         : job.optOut && <p className="text-[13px] text-ink-soft">This customer asked not to get messages.</p>}
       {(job.rating || job.comment || job.due) && <div className="border-t border-line-soft pt-3">
         {job.rating && <div className="text-[20px] leading-tight"><StarsText n={job.rating} /></div>}

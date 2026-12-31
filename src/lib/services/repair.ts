@@ -1901,7 +1901,10 @@ export async function batchJobIds(session: Session, job: { id: number; batchNo: 
 
 /** Save Settings › Repair (merged into businesses.settings.repair). */
 export async function saveRepairSettings(tx: Tx, session: Session, value: ReturnType<typeof repairSettings>) {
-  await tx.execute(sql`update businesses set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{repair}', ${JSON.stringify(value)}::jsonb), updated_at = now() where id = ${session.business!.id}`);
+  // the messages have their own screen (Settings › Message templates): what is saved there stays as it is
+  const rest: Partial<typeof value> = { ...value }; delete rest.messages;
+  await tx.execute(sql`update businesses set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{repair}', ${JSON.stringify(rest)}::jsonb
+    || case when settings #> '{repair,messages}' is null then '{}'::jsonb else jsonb_build_object('messages', settings #> '{repair,messages}') end), updated_at = now() where id = ${session.business!.id}`);
   await auditLog(tx, { businessId: session.business!.id, userId: session.user.id, entity: "business", entityId: session.business!.id, action: "repair_settings", changes: {} });
 }
 

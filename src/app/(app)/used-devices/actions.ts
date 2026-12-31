@@ -14,7 +14,6 @@ import { usedDeviceSettings, type UsedDeviceSettings } from "@/lib/services/used
 import { businessCountry } from "@/lib/countries";
 import { normalizePhone } from "@/lib/phone";
 import { copySellerIdProof, reverseReturnSchema, reverseUsedReturnTx, sellerIdProofs, setSellerIdVerifiedTx } from "@/lib/services/used-devices-money";
-import { shareTemplatesOf } from "@/lib/share-templates";
 import { logEvent } from "@/lib/db/log";
 
 /** Used devices (modules/used-devices.md): thin `action()` wrappers — Zod → `used_devices.*` permission → service in one transaction. */
@@ -224,10 +223,4 @@ export const sellerIdProofsAction = action({
 export const copyStoredIdProof = action({
   schema: idOnly, permission: "used_devices.buy",
   run: async ({ serialId }, session) => { const n = await copySellerIdProof(await getDb(), session, serialId); touch(serialId); return { copied: n }; },
-});
-
-/** The shop's share texts (Settings › Share messages) for the used-phone send dialog. */
-export const usedShareTemplates = action({
-  schema: z.object({}), permission: "used_devices.view",
-  run: async (_i, session) => { const t = shareTemplatesOf(session.business!.settings); return { usedBought: t.usedBought, usedSold: t.usedSold }; },
 });

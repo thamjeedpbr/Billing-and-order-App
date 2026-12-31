@@ -154,7 +154,6 @@ export const saveRepairSettingsAction = action({
     warrantyLabour: z.enum(["free", "normal"]).default("free"), warrantyParts: z.enum(["cost", "free", "normal"]).default("cost"),
     productWarrantyLabour: z.enum(["free", "normal"]).default("free"), productWarrantyParts: z.enum(["cost", "free", "normal"]).default("cost"),
     warrantyTerms: z.array(z.string().max(300)).max(20).default([]), receiptShowParts: z.boolean().default(true), warrantyNudgeDays: z.coerce.number().int().min(1).max(90).default(7),
-    messages: z.record(z.string(), z.string().max(1000)).default({}),
     stickerSize: z.enum(STICKER_SIZES).default("50x25"), cardFormat: z.enum(["a4", "compact", "a5", "80"]).default("a4"),
     signatureAtDelivery: z.boolean().default(false),
     brandModel: z.enum(["free", "list"]).default("free"),
