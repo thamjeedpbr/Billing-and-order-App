@@ -41,7 +41,7 @@ Common jobs (Read & write). Always: find the people and products first (search �
 - Prices, one or many: prices_update, with the new prices, or with a rule ("+5% on Chargers") for a whole category or brand; the form lists every item with the price now and the new one. Product details: products_update with only what changes.
 - Orders for later: sales_orders_create (draft, or confirmed to send it to the kitchen).
 - Repair prices: repair_prices_list, then repair_prices_set. The form shows the price now beside the new one.
-- Repairs: repairs_create books a job in; repairs_add_part, repairs_set_status, repairs_assign as it goes; repairs_deliver hands it back and bills it. Never ask for or type a phone's lock code.
+- Repairs: repairs_create books a job in; repairs_add_part, repairs_set_status, repairs_assign as it goes; repairs_deliver hands it back and bills it; repairs_transfer sends jobs to another branch. Never ask for or type a phone's lock code.
 - A production batch (job run): recipes_list → productions_create with the recipe and how many batches.
 - Van rounds: lanes_list → trips_start, trips_mark_stop at each shop, trips_end.
 - Rentals: rentals_quote → rentals_create → rentals_confirm → rentals_hand_over → (rentals_extend_preview → rentals_extend) → rentals_take_back_preview → rentals_take_back → rentals_settle.

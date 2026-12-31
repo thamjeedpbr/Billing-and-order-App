@@ -225,6 +225,11 @@ async function deviceInput(s: Session, id: number) {
 const id = (key: string, type: string): Ref => (d) => (d[key] != null ? `${type}:${d[key]}` : null);
 /** Server / POS / kitchen fields of a bill: set by the screens, never by an assistant. */
 const SALE_HIDDEN = ["clientKey", "id", "source", "orderType", "stationId", "tableId", "covers", "promisedMins", "staffNote", "deliverNow", "laneId", "tripId", "geoLatitude", "geoLongitude", "advancePaid", "fromOrder", "walletPrefer"];
+/** repairs.transfer: the job numbers that moved, for the form's "Saved — …"; which branches they left is for the live lists only. */
+const transferJobs: Fn = (async (raw: never) => {
+  const r = await R.transferJobsAction(raw);
+  return r.ok ? { ok: true as const, data: { ...r.data, jobNos: r.data.moved.map((j) => j.jobNo) } } : r;
+}) as Fn;
 /** Phone lock codes never pass through an assistant (docs/26: never offered). */
 /** used_devices.buy: the seller's identity document stays at the counter (docs/26). */
 const SELLER_ID = ["idProofType", "idProofNumber", "idVerified"];
@@ -416,6 +421,8 @@ export const WRITES: CatalogEntry[] = [
   write({ name: "repairs.set_status", module: "repair", fn: R.changeStatusAction as Fn, ref: (_d, i) => `repair:${i.jobId}`,
     description: "Move a job to another status (to). Only the moves the shop's repair flow allows are accepted; delivering is repairs.deliver." }),
   write({ name: "repairs.assign", module: "repair", fn: R.assignTechnicianAction as Fn, ref: (_d, i) => `repair:${i.jobId}`, description: "Give a job to a technician (technicianId from options.list technicians; null = nobody)." }),
+  write({ name: "repairs.transfer", module: "repair", fn: transferJobs, metaOf: R.transferJobsAction, ref: (d) => (d.mine && Array.isArray(d.moved) && d.moved.length ? `repair:${(d.moved[0] as { id: number }).id}` : null),
+    description: "Send repair jobs to another branch: jobIds (the row ids from repairs.list, up to 200), toLocationId (from options.list transfer_branches) and an optional note. Each job keeps its number, customer, photos and advance; the technician is cleared if they don't work there. Closed jobs, refurbish jobs, jobs with a final bill or a serial-numbered part stay: the result lists them under skipped with the reason. Tell the user which stayed." }),
   write({ name: "repairs.add_part", module: "repair", fn: R.addLineAction as Fn, ref: (_d, i) => `repair:${i.jobId}`,
     description: "Add a part, labour or outside work to a job's bill (kind part|labour|outside). A part from stock (variationId) leaves stock at once." }),
   write({ name: "repairs.take_advance", module: "repair", fn: R.takeAdvanceAction as Fn, ref: (_d, i) => `repair:${i.jobId}`, description: "Take an advance on a job: payments [{paymentMethodId, amount}]." }),

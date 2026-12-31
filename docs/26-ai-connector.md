@@ -58,7 +58,7 @@ Read & write connections get the write entries in `lib/mcp/writes.ts`, each as i
 | Expenses | `expenses.create`, `expenses.update`, `expenses.pay` |
 | Stock | `stock.adjust`, `stock.transfer`, `stock.transfer_send`, `stock.transfer_receive` |
 | Orders | `sales_orders.create`, `sales_orders.confirm` |
-| Repairs | `repairs.create`, `.update`, `.set_status`, `.assign`, `.add_part`, `.take_advance`, `.approve_estimate`, `.deliver` |
+| Repairs | `repairs.create`, `.update`, `.set_status`, `.assign`, `.transfer`, `.add_part`, `.take_advance`, `.approve_estimate`, `.deliver` |
 | Repair prices | `repair_prices.set` (prices of models and default charges), `.set_issue` (add or change an issue); read with `repair_prices.list` |
 | Rentals | `rentals.create`, `.confirm`, `.hand_over`, `.extend`, `.take_back`, `.settle` (+ read-only `rentals.quote`, `.extend_preview`, `.take_back_preview`) |
 | Used phones | `used_devices.buy`, `.update`, `.pay_seller` |
@@ -171,3 +171,6 @@ Mock-up: `docs/mockups/ai-side-panel.html`. Code: `components/shell/AiAssistant.
 - The ticket and the consent page use the app's signing secret (`sign()`); rotating it only expires sign-ins in progress.
 - Smoke test: `GET /.well-known/oauth-authorization-server` shows `issuer` = APP_URL; `POST /mcp` with no token → 401 with `WWW-Authenticate`; then add the address in Claude (Settings › Connectors) and ask "who am I in Billing & Order?".
 - After a release that adds or changes tools, refresh (ChatGPT) or reconnect (Claude) the connector: the apps keep the old tool list until then.
+
+## Repair jobs to another branch — 2026-12-31
+`repairs.transfer` (permission `repair.transfer`) runs the app's own transfer (modules/repair.md §Transfer to another branch) for up to 200 jobs. The form has a row per job: number, item, the branch it is at, and *Moves* or *Stays* with the reason, from the same check the move itself uses (`whyStays`). Leaving a row out leaves the job. The branches to choose from are in `options.list transfer_branches`: every active branch, also those the person doesn't work at. Repair time targets stay in Settings; the connector takes no files.

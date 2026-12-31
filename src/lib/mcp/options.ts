@@ -7,6 +7,7 @@ import { inventoryOptions } from "@/lib/services/inventory";
 import { assetOptions, expenseOptions } from "@/lib/services/expenses";
 import { contactFormOptions } from "@/lib/services/options";
 import { repairFormOptions } from "@/lib/services/repair-options";
+import { transferBranches } from "@/lib/services/repair-transfer";
 import { rentalOptions } from "@/lib/services/rental-queries";
 import type { CatalogEntry } from "./catalog";
 
@@ -33,6 +34,7 @@ const LISTS: Record<string, List> = {
   fixed_assets: { perms: ["expense.create", "expense.update"], load: (s) => assetOptions(s) },
   stock_adjustment_reasons: { perms: ["stock.adjust.create"], load: async (s) => (await inventoryOptions(s)).reasons.map((r) => ({ id: r.id, name: r.name, direction: r.direction })) },
   technicians: { perms: ["repair.create", "repair.assign_technician"], module: "repair", load: async (s) => (await repairFormOptions(s)).users },
+  transfer_branches: { perms: ["repair.transfer"], module: "repair", load: (s) => transferBranches(s) },
   rental_fleets: { perms: ["rental.create"], module: "rental", load: async (s) => (await rentalOptions(s)).fleets },
 };
 
