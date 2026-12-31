@@ -62,9 +62,9 @@ export function OfferForm({ shop, closeHref }: { shop: string; closeHref: string
     setRes(r);
     if (r.ok) router.push(closeHref, { scroll: false });
   };
+  // the question stays outside the form: it is a form of its own, and one inside another never sends
   return (
-    <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-      {confirmDialog}
+    <>{confirmDialog}<form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void send(); }}>
       <Field label="Title" error={fieldError(res, "title")}><Input autoFocus value={f.title} maxLength={OFFER_LIMITS.title} placeholder="Example: Biryani Friday" onChange={(e) => up({ title: e.target.value })} /></Field>
       <Field label="Message" error={fieldError(res, "body")}><Textarea rows={3} value={f.body} maxLength={OFFER_LIMITS.body} placeholder="Example: 20% off all biryani today, 12 to 4" onChange={(e) => up({ body: e.target.value })} /></Field>
       <Field label="Picture (optional)" error={fieldError(res, "file")}><div className="flex items-center gap-2">{file && <Thumb url={file.url} size={56} />}<PickFile label={file ? "Change picture" : "Add picture"} disabled={busy} onFile={(x) => void pick(x)} />{file && <Button type="button" variant="ghost" onClick={() => void pick(null)}>Remove</Button>}</div></Field>
@@ -80,6 +80,6 @@ export function OfferForm({ shop, closeHref }: { shop: string; closeHref: string
       </div>
       <Note>{count === null ? "Counting guests…" : `${guests(count)} now. Only guests who agreed are counted, and a guest gets one offer a day at most.`}</Note>
       <div className="flex justify-end"><Button type="submit" data-hotkey="save" disabled={busy || !ready}>{busy ? "Please wait…" : f.later ? "Set to send" : "Send now"}</Button></div>
-    </form>
+    </form></>
   );
 }
