@@ -1,9 +1,10 @@
 "use client";
 import type { LabelEl } from "@/lib/labels";
 import type { LabelUse } from "@/lib/label-kinds";
-import { printPage } from "@/lib/desktop";
+import { isAndroidApp, printPage } from "@/lib/desktop";
 import { printUseLabelsAction } from "@/app/(app)/products/labels/actions";
 import { PreviewSwitch, useAutoPrint, usePrintWait } from "./auto-print";
+import { BluetoothPrinting } from "./BluetoothPrinting";
 import { LabelPrinterBox, type LabelPrinterOption, type LabelSend } from "./LabelPrinterBox";
 
 /**
@@ -19,13 +20,15 @@ export function UseLabelTools({ use, id, qty, one, t, templates, current, keep, 
 }) {
   // prints once loaded, unless "Show print preview" is on (then Print below)
   useAutoPrint(autoPrint, () => void printPage(), 400);
-  const { wait, choosable } = usePrintWait();
+  const { ready, wait, choosable } = usePrintWait();
   const href = (over: Record<string, string | null>) => { const u = new URLSearchParams(); for (const [k, v] of Object.entries({ ...keep, ...over })) if (v) u.set(k, v); const s = u.toString(); return s ? `?${s}` : "?"; };
   const send: LabelSend = ({ printerId, glyphs, download }) => printUseLabelsAction({ use, id, qty, one, t, printerId, glyphs, download });
   const blocked = use === "layoutTest" || templates.find((x) => x.id === current)?.media === "roll" ? null : "A label printer needs a roll template — pick one above.";
   const chip = (on: boolean) => `rounded border px-2.5 py-1 ${on ? "border-accent bg-sel font-semibold text-accent" : "border-line bg-white hover:border-accent"}`;
   return (
     <div className="no-print mx-auto mt-3 flex max-w-xl flex-col gap-2 px-2 text-[12px]">
+      {/* Android has one screen: this page replaced the app, so it collects the tablet's own Bluetooth jobs itself */}
+      {ready && isAndroidApp() && printers.some((p) => p.connection === "bluetooth") && <BluetoothPrinting />}
       {use !== "layoutTest" && <div className="flex flex-wrap items-center justify-center gap-1.5">
         <span className="text-ink-soft">Label:</span>
         {templates.map((x) => <a key={x.id} className={chip(x.id === current)} href={href({ t: String(x.id) })}>{x.name}</a>)}

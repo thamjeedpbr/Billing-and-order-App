@@ -77,7 +77,7 @@ export function WaitBar({ go }: { go: () => void }) {
 
 export function ReceiptAutoPrint({ kind = "receipt", autoClose = false, auto = true }: { kind?: "receipt" | "document"; autoClose?: boolean; /** false: only the Print again button */ auto?: boolean }) {
   const preview = useContext(InPreview);
-  const { wait, choosable } = usePrintWait();
+  const { ready, wait, choosable } = usePrintWait();
   const onPrinter = useContext(OnPrinter);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState<{ name: string; done: boolean } | null>(null);
@@ -107,7 +107,7 @@ export function ReceiptAutoPrint({ kind = "receipt", autoClose = false, auto = t
       {(onPrinter || !!desktop()?.printers) && <button onClick={() => void print({ ask: true })} className="mx-auto mt-1.5 block rounded border border-red-300 bg-white px-3 py-1">Print on another printer</button>}
     </div>
   );
-  const state = <>{onPrinter?.printer.bluetooth && isAndroidApp() && <Collector />}{sent && <p role="status" className="no-print mt-3 text-center text-[12.5px]">{sent.done ? `Printed on ${sent.name}` : `Sending to ${sent.name}…`}</p>}</>;
+  const state = <>{ready && onPrinter?.printer.bluetooth && isAndroidApp() && <Collector />}{sent && <p role="status" className="no-print mt-3 text-center text-[12.5px]">{sent.done ? `Printed on ${sent.name}` : `Sending to ${sent.name}…`}</p>}</>;
   if (wait === "window") return <>{state}{failed}<WaitBar go={go} />{sw}</>;
   return <>{state}{failed}<div className="no-print mt-3 flex justify-center gap-2 text-[12px]"><button onClick={go} disabled={busy} className="rounded border px-3 py-1 disabled:opacity-50">Print again</button><button onClick={() => window.close()} className="rounded border px-3 py-1">Close</button></div>{sw}</>;
 }

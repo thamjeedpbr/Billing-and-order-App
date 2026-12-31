@@ -96,7 +96,8 @@ Scope here is **only** the order → kitchen → ready → served loop with auto
   printers it names, only `connection = 'bluetooth'` — the shop PC's runner and print agents never take them; a station
   unlocked with its PIN only its own location's) as printer-ready ESC/POS bytes, sends them over Bluetooth and reports
   each (`ackBluetoothPrintAction`; a failure is collected again, 5 tries, then "Kitchen ticket not printed" as for any
-  printer). Test print works the same way. Works in every connection: Online, Shop PC and This tablet.
+  printer). Test print works the same way. Works in every connection: Online, Shop PC and This tablet. Label printers (TSPL / ZPL)
+  too — products.md §Labels.
   - **Android** (`BluetoothPrinters.kt`): Bluetooth Classic serial port (SPP, the standard service, then channel 1),
     512-byte pieces, one print at a time; asks once for **Nearby devices** (Android 12+), no scanning, so no location.
     The list leaves out headphones, phones, watches and computers.
