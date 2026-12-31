@@ -33,11 +33,12 @@ function Stepper({ value, onMinus, onPlus, onType, label }: { value: string; onM
   );
 }
 
-export function PhoneLines({ kind, lines, set, remove, cols, taxCats, sym, lockPrice, startOpen, locationId, makeLine, makeCustom, add, onCode, onPickUnit, priceOf, prices, onDetails, extra }: {
+export function PhoneLines({ kind, lines, set, remove, cols, taxCats, sym, lockPrice, startOpen, locationId, makeLine, makeCustom, add, onNew, onCode, onPickUnit, priceOf, prices, onDetails, extra }: {
   kind: "sale" | "purchase"; lines: EditLine[]; cols: LineGridCols; taxCats: Array<{ id: number; name: string; rate: number }>; sym: string; lockPrice: boolean;
   /** a new bill: open the product list straight away */ startOpen: boolean; locationId: number | null;
   set: (key: string, patch: Partial<EditLine>) => void; remove: (key: string) => void;
   makeLine: (v: PickedVariation) => EditLine; makeCustom: (name: string) => EditLine; add: (line: EditLine) => void;
+  /** purchase, product.create: make a product from the typed name */ onNew?: (name: string) => void;
   /** a scanned code (barcode, SKU, scale label, IMEI) */ onCode: (code: string) => void | Promise<void>;
   onPickUnit: (key: string) => void;
   /** the price a product would be added at (the bill's price group) */ priceOf: (v: PickedVariation) => string;
@@ -71,6 +72,7 @@ export function PhoneLines({ kind, lines, set, remove, cols, taxCats, sym, lockP
                 {custom ? <input value={l.name} onChange={(e) => set(l.key, { name: e.target.value })} aria-label={`Item ${i + 1} name`} className="h-9 w-full rounded-lg border border-line px-2 text-[16px] font-semibold" />
                   : <div className="text-[15.5px] font-semibold leading-snug">{l.name}</div>}
                 <div className="mt-0.5 truncate text-[12.5px] text-ink-soft">{custom ? "Custom item · no stock" : [l.sku, l.unit].filter(Boolean).join(" · ")}{l.note && !more ? ` · ${l.note}` : ""}</div>
+                {kind === "purchase" && l.noStock && !custom && <div className="mt-0.5 text-[12.5px] font-medium text-accent-2">Track stock is off: not added to stock</div>}
               </div>
               <button type="button" onClick={() => remove(l.key)} aria-label={`Remove ${l.name}`} className="-mr-1.5 -mt-1.5 grid h-10 w-10 shrink-0 place-items-center rounded-lg text-ink-soft active:bg-stop-soft active:text-stop"><Icon name="x" className="h-5 w-5" /></button>
             </div>
@@ -92,7 +94,7 @@ export function PhoneLines({ kind, lines, set, remove, cols, taxCats, sym, lockP
         );
       })}
       {picking && <AddItems kind={kind} lines={lines} sym={sym} locationId={locationId} priceOf={priceOf} onClose={() => setPicking(false)} onCode={onCode}
-        onAdd={(v) => add(makeLine(v))} onCustom={(name) => { add(makeCustom(name)); setPicking(false); }}
+        onAdd={(v) => add(makeLine(v))} onCustom={(name) => { add(makeCustom(name)); setPicking(false); }} onNew={onNew && ((name) => { setPicking(false); onNew(name); })}
         onSet={(l, quantity) => (D(quantity).lte(0) ? remove(l.key) : set(l.key, { quantity, batches: [] }))} />}
     </div>
   );
@@ -125,9 +127,9 @@ function LineMore({ l, set, cols, taxCats, sym, lockPrice, prices }: { l: EditLi
 }
 
 /** The full-screen product list. Stays open while items are added; the bar at the bottom goes back to the bill. */
-function AddItems({ kind, lines, sym, locationId, priceOf, onAdd, onSet, onCustom, onCode, onClose }: {
+function AddItems({ kind, lines, sym, locationId, priceOf, onAdd, onSet, onCustom, onNew, onCode, onClose }: {
   kind: "sale" | "purchase"; lines: EditLine[]; sym: string; locationId: number | null; priceOf: (v: PickedVariation) => string;
-  onAdd: (v: PickedVariation) => void; onSet: (l: EditLine, quantity: string) => void; onCustom: (name: string) => void; onCode: (code: string) => void | Promise<void>; onClose: () => void;
+  onAdd: (v: PickedVariation) => void; onSet: (l: EditLine, quantity: string) => void; onCustom: (name: string) => void; onNew?: (name: string) => void; onCode: (code: string) => void | Promise<void>; onClose: () => void;
 }) {
   const [q, setQ] = useState(""); const [cat, setCat] = useState<number | null>(null);
   const [cats, setCats] = useState<Array<{ id: number; name: string }>>([]);
@@ -199,6 +201,7 @@ function AddItems({ kind, lines, sym, locationId, priceOf, onAdd, onSet, onCusto
         {data && !loading && rows.length === 0 && <p className="py-8 text-center text-[14.5px] text-ink-soft">No product found.</p>}
         {data?.more && !loading && <button type="button" onClick={() => void loadMore()} disabled={busy} className="mt-2.5 h-11 w-full rounded-xl border border-line bg-white text-[14.5px] font-semibold text-accent-2">{busy ? "Loading…" : "Show more"}</button>}
         {q.trim() && !loading && <button type="button" onClick={() => onCustom(q.trim())} className="mt-2.5 w-full rounded-xl border border-dashed border-line bg-white px-3 py-3 text-left text-[14.5px]"><b className="text-accent-2">+ Add “{q.trim()}”</b> <span className="text-ink-soft">as a custom item, no stock</span></button>}
+        {q.trim() && !loading && onNew && <button type="button" onClick={() => onNew(q.trim())} className="mt-2 w-full rounded-xl border border-accent bg-brand-soft px-3 py-3 text-left text-[14.5px]"><b className="text-accent-2">+ Create “{q.trim()}”</b> <span className="text-ink-soft">as a new product, stock counted</span></button>}
       </div>
       <footer className="shrink-0 border-t border-line bg-white p-3 pb-[max(.75rem,env(safe-area-inset-bottom))]">
         <button type="button" onClick={onClose} className="flex h-[50px] w-full items-center justify-between rounded-xl bg-accent px-4 text-[16px] font-semibold text-white active:bg-accent-2">

@@ -42,8 +42,9 @@ Settings › Message templates (`settings.messages`): one page with the words Wh
 - **"If any" words** (`{due_line}`, `{statement_line}`, `{order_line}`…) bring their own punctuation and disappear when there is nothing to say.
 - **Kept in** `businesses.settings`: `repair.messages`, `shareTemplates` (both as before, so older wording stays) and `messageTemplates` for the rest. The standard text is not stored. No migration.
 - **Senders** take the text from `useMessages()` (`components/messages/MessageTemplates.tsx`, filled by the app layout). A new message: add it to `lib/message-templates.ts` and send with `fill("key", {...})`; never write the words in the component.
+- **Copy for AI** (2026-12-31): copies one message, its group or all of them as a prompt for ChatGPT or any AI agent: name, when it is used, who gets it, the current wording (also when not saved yet), each `{word}` with its meaning and an example, and the rules. Built by `lib/message-ai-prompt.ts` from `lib/message-templates.ts`, so a new message is in it by itself; add a line to `EXTRA` there when an AI needs a warning. Nothing is sent anywhere.
 - **Automatic WhatsApp messages** don't use these: they go out with the template approved in Meta (Settings › WhatsApp messaging). "Phone details to a customer" on a used device is built from the device and is not editable.
-- Tests: `tests/message-templates.test.ts`.
+- Tests: `tests/message-templates.test.ts`, `tests/message-ai-prompt.test.ts`.
 
 ## Notification templates
 Email / SMS / WhatsApp templates for: new sale, payment received, payment reminder, new quotation, purchase order to supplier, payment paid to supplier — same `message_templates` table (modules/contacts.md §Sharing) with `channel` column; auto-send toggles per event per location.

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { can, requireSession } from "@/lib/auth/session";
-import { brandCatalog, getJob, repairScope } from "@/lib/services/repair";
+import { billEditState, brandCatalog, getJob, repairScope } from "@/lib/services/repair";
 import { repairPayOptions } from "@/lib/services/repair-options";
 import { chipsFor, repairSettings, isOpenStatus, statusLabels } from "@/lib/services/repair-settings";
 import { autoRepairPrompts } from "@/lib/services/whatsapp-settings";
@@ -27,6 +27,7 @@ import { displayTimeZone } from "@/lib/format";
 import { jobTimes, jobPartRequests } from "@/lib/services/repair-extras";
 import { repairUsers } from "@/lib/services/repair";
 import { TimeLogCard, PartsToOrderCard, PickupCard } from "@/components/repairs/JobExtrasCards";
+import { billOwner } from "@/lib/services/reviews";
 import { issueNames } from "@/lib/services/repair-prices";
 import { transferBranches } from "@/lib/services/repair-transfer";
 import { itemFacts } from "@/lib/services/repair-items";
@@ -43,7 +44,7 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
   if (!v) notFound();
   const { job } = v;
   const db = await getDb();
-  const [catalog, pay, photos, shop, times, parts, staff, issues, branches] = await Promise.all([
+  const [catalog, pay, photos, shop, times, parts, staff, issues, branches, billEditable, billAt] = await Promise.all([
     brandCatalog(session), repairPayOptions(session, job.locationId),
     getDb().then((db) => listAttachments(db, session.business!.id, "repair_job", job.id)),
     publicShop(session.business!.id, { locationId: job.locationId }),
@@ -52,7 +53,10 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
     repairUsers(session),
     issueNames(db as never, session.business!.id),
     transferBranches(session),
+    billEditState(session, job),
+    v.bill?.status === "final" ? billOwner(db.$client, session.business!.id, v.bill.id) : null, // made on another PC (docs/18 §7g): only that PC changes it
   ]);
+  const billEdit = billEditable.can && billAt ? { can: false, why: `Made on another PC (${billAt}), so it is changed there.` } : billEditable;
   const settings = { ...repairSettings(session.business!.settings), issues };
   const L = statusLabels(settings);
   const msg = { origin: publicLinkOrigin(), templates: settings.messages, labels: L, shop: shop?.name ?? session.business!.name, shopPhone: shop?.mobile ?? "", sym: session.business!.currencySymbol, auto: autoRepairPrompts(session.business!.settings),
@@ -68,6 +72,7 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
     deliver: can(session, "repair.deliver"), cancel: can(session, "repair.cancel"), reopen: can(session, "repair.reopen"), print: can(session, "repair.print"), share: can(session, "repair.share"),
     advance: can(session, "repair.create"), credit: can(session, "sale.credit_sale"), update: can(session, "repair.update"), delete: can(session, "repair.delete"),
     discount: can(session, "repair.discount"), backdate: can(session, "repair.backdate"), editWarranty: can(session, "repair.edit_warranty"), refund: can(session, "payment.refund"), collect: can(session, "sale.add_payment"),
+    editBill: billEdit.can,
     photo: ["repair.create", "repair.update", "repair.change_status"].some((k) => can(session, k)),
     addProduct: can(session, "product.create"), // a part's barcode no item has: Scan to add (modules/products.md)
   };
@@ -169,7 +174,7 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
             perms={{ changeStatus: perms.changeStatus, deliver: perms.deliver, update: perms.update, create: perms.advance, credit: perms.credit, backdate: perms.backdate, editPrice: perms.editPrice }} warranty={warranty} />
           <JobExtras v={v} perms={perms} msg={msg} />
           {!job.isInternal && <SignaturesCard entity="repair_job" entityId={job.id} items={photos} moments={["intake", "delivery"]} canSign={canPhoto || perms.deliver} />}
-          {v.bill?.status === "final" && <Card className="text-[13.5px]">Bill <Link href={`/sales/${v.bill.id}`} className="font-semibold text-accent hover:underline">{v.bill.docNo}</Link> · {fmt(v.money.total, sym)}</Card>}
+          {v.bill?.status === "final" && <Card className="text-[13.5px]">Bill <Link href={`/sales/${v.bill.id}`} className="font-semibold text-accent hover:underline">{v.bill.docNo}</Link> · {fmt(v.money.total, sym)}{billEdit.why && <p className="mt-1 text-[12.5px] text-ink-soft">{billEdit.why}</p>}</Card>}
         </div>
       </div>
     </div>

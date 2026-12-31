@@ -762,9 +762,23 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 
 ## Message templates — 2026-12-31 — modules/settings.md §Message templates
 - Settings › Message templates: all 29 messages staff send on WhatsApp on one page, with insert words, a preview and checks. Replaces Share messages and the messages part of Settings › Repair; wording saved there stays.
+- Copy for AI: the messages, their words and the rules as a prompt for ChatGPT or any AI agent.
 - Newly editable: feedback, Google review, payment reminder, statements, rental, order to supplier, payslip.
 - No migration, no new permission (`settings.messages`). Tests: `tests/message-templates.test.ts`.
 
 ## AI connector: repair jobs to another branch — 2026-12-31 — docs/26
 - `repairs.transfer`: up to 200 jobs in one go, with a form that shows which jobs move and which stay, and why. Same rules as the app's screen.
 - No migration, no new permission (`repair.transfer`). Tests: `tests/mcp-review.test.ts`, `tests/repair-parity.test.ts`. Not yet tried inside a real chat app.
+
+## Stock: say what did not come in, and which batch was used — 2026-12-31 — modules/purchases.md, inventory.md, products.md
+- A purchase of an item with Track stock off says it was not added to stock (Buy stock, Receive, the purchase page) instead of "stock is in".
+- Product import that turns Track stock on brings past purchases into stock, as the product edit screen does.
+- Stock history: "Taken from" lists the batches each sale or other stock-out used.
+- Purchase form: a name that isn't in the products can be kept as a custom item or created as a new product in a small window.
+- Item search on bills and purchases: Enter pressed before the results came added an existing product as a custom item, with no stock movement; it now waits for the results.
+- No migration, no new permission. Tests: `tests/stock-visibility.test.ts`, `tests/new-item-line.test.ts`.
+
+## Repair: Edit bill on a delivered job — 2026-12-31 — modules/repair.md §After delivery
+- Parts, labour, prices and discounts of a delivered job can be corrected; same bill number, stock and money follow. Same limits as any billed invoice (Settings › Business "Edit / delete bills for (days)").
+- The bill page of a repair opens it; the invoice form is no longer offered for repair and rental bills (its save always refused them).
+- No migration, no new permission (`sale.update`). Tests: `tests/repair-edit-bill.test.ts`.

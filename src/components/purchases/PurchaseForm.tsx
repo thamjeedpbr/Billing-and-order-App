@@ -81,7 +81,9 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, methods: 
         else setBills([]);
       }
       if (state.data.needsDetails) { toast(`Purchase ${no} saved. Type the batch or expiry to bring the stock in.`, "info"); router.push(`/purchases/${pid}/receive`); return; }
-      toast(id ? "Purchase updated" : `${state.data.received ? `Purchase ${no} saved, stock is in` : `Purchase ${no} saved`}${state.data.dealNo ? ` · investors pay through ${state.data.dealNo}` : ""}`);
+      const un = state.data.untracked ?? [];
+      if (un.length) toast(`Purchase ${no} saved, but ${un.slice(0, 3).join(", ")}${un.length > 3 ? ` and ${un.length - 3} more` : ""} ${un.length === 1 ? "was" : "were"} not added to stock: Track stock is off.${state.data.dealNo ? ` Investors pay through ${state.data.dealNo}.` : ""}`, "error");
+      else toast(id ? "Purchase updated" : `${state.data.received ? `Purchase ${no} saved, stock is in` : `Purchase ${no} saved`}${state.data.dealNo ? ` · investors pay through ${state.data.dealNo}` : ""}`);
       router.push(`/purchases/${pid}${!id && state.data.received ? "?received=1" : ""}`);
     })();
     return () => { live = false; };
@@ -138,6 +140,7 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, methods: 
   // ---- has it arrived, and how is it paid (a new purchase only) ----
   const [arrived, setArrived] = useState(isNew && canReceive);
   const needsDetails = arrived && lines.some((l) => l.trackBatches || l.trackExpiry);
+  const untracked = lines.filter((l) => l.noStock && !l.isCustom && l.variationId !== 0).map((l) => l.name);
   // "Pay later" is the credit choice, so only the methods that move money are offered
   // a branch with its own payment accounts shows only its ways of paying
   const [locationId, setLocationId] = useState(String(initial?.locationId ?? defaultLocationId ?? locations[0]?.id ?? ""));
@@ -279,8 +282,10 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, methods: 
               <p className="text-[12.5px] text-ink-soft">
                 {!arrived ? "Saved as an order. Receive it when the stock comes."
                   : needsDetails ? "Some items need a batch number or expiry date. You type them on the next screen, then the stock comes in."
+                  : untracked.length && untracked.length === lines.length ? "The purchase is saved as received."
                   : "Stock goes up as soon as you save."}
               </p>
+              {arrived && untracked.length > 0 && <p className="rounded border border-amber-300 bg-amber-50 px-2 py-1.5 text-[12.5px]"><b>Not added to stock:</b> {untracked.join(", ")}. Track stock is off for {untracked.length === 1 ? "this product" : "these products"}. Turn it on in the product to count {untracked.length === 1 ? "it" : "them"}.</p>}
             </SideSection>
           )}
 

@@ -76,6 +76,12 @@ export const deliverAction = action({
   schema: R.deliverSchema, permission: "repair.deliver",
   run: async (input, session) => { const r = await tx((t) => R.deliver(t, session, input)); await touched(session, input.jobId); revalidatePath("/sales"); return r; },
 });
+/** Edit bill on a delivered job: what it would come to, then the change itself (the edit limits of any billed invoice). */
+export const previewBillEditAction = action({ schema: R.editBillSchema, permission: "sale.update", run: (input, session) => tx((t) => R.previewBillEdit(t, session, input)) });
+export const editBillAction = action({
+  schema: R.editBillSchema, permission: "sale.update",
+  run: async (input, session) => { const r = await tx((t) => R.editBill(t, session, input)); await touched(session, input.jobId); revalidatePath("/sales"); return r; },
+});
 /** Change the warranty of a delivered job (its last day, the note, each part's last day). */
 export const editWarrantyAction = action({
   schema: R.editWarrantySchema, permission: "repair.edit_warranty",
