@@ -71,7 +71,7 @@ export function OfferForm({ shop, closeHref }: { shop: string; closeHref: string
       <Field label="Send to" error={fieldError(res, "audience")}>
         <Select value={f.who} onChange={(e) => up({ who: e.target.value as Audience["who"] })}><option value="all">Everyone who agreed</option><option value="recent">Guests who ordered lately</option><option value="away">Guests who haven&apos;t ordered lately</option></Select>
       </Field>
-      {f.who !== "all" && <Field label={f.who === "recent" ? "Ordered in the last (days)" : "No order for (days)"} error={audience.success ? undefined : audience.error.issues[0]?.message}><Input type="number" inputMode="numeric" min={1} max={OFFER_LIMITS.days} className="!w-28" value={f.days} onChange={(e) => up({ days: e.target.value })} /></Field>}
+      {f.who !== "all" && <Field label={f.who === "recent" ? "Ordered in the last (days)" : "No order for (days)"} error={audience.success ? undefined : audience.error.issues.slice(0, 1).map((i) => i.message)}><Input type="number" inputMode="numeric" min={1} max={OFFER_LIMITS.days} className="!w-28" value={f.days} onChange={(e) => up({ days: e.target.value })} /></Field>}
       <Field label="When"><Select value={f.later ? "later" : "now"} onChange={(e) => up({ later: e.target.value === "later" })}><option value="now">Now</option><option value="later">At a time</option></Select></Field>
       {f.later && <Field label="Date and time" hint="It starts within 5 minutes of this time" error={fieldError(res, "sendAt")}><Input type="datetime-local" className="!w-60" value={f.at} onChange={(e) => up({ at: e.target.value })} /></Field>}
       <div>
