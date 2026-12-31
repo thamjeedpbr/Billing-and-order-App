@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
-import { requireSession, ForbiddenError } from "@/lib/auth/session";
+import { ForbiddenError } from "@/lib/auth/session";
+import { pageSession } from "@/lib/auth/page-session";
 import { getReport } from "@/lib/reports/registry";
 import { canSee, isDated, readFilters, reportFor, runReport } from "@/lib/reports/run";
 import { KpiRow, ReportTable } from "@/components/reports/ReportTable";
@@ -12,7 +13,7 @@ export default async function PrintReport({ params, searchParams }: { params: Pr
   const { slug } = await params;
   const def = getReport(slug);
   if (!def || !def.run) notFound();
-  const session = await requireSession();
+  const session = await pageSession();
   const report = reportFor(session, def);
   if (!canSee(session, report)) throw new ForbiddenError(report.perm.split("|")[0]!);
   const sp = await searchParams;

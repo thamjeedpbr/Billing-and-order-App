@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
-import { can, ForbiddenError, requireSession } from "@/lib/auth/session";
+import { can, ForbiddenError } from "@/lib/auth/session";
+import { pageSession } from "@/lib/auth/page-session";
 import { commissionStatement } from "@/lib/services/commissions";
 import { COMMISSION_BASIS_LABEL, COMMISSION_MODULE_LABEL, type CommissionBasis, type CommissionModule } from "@/lib/commission-rules";
 import { fmtDate, fmtDateTime, num2 } from "@/lib/format";
@@ -11,7 +12,7 @@ const day = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test
 
 /** Commission statement per earner per period (modules/commissions.md §Screens): A4, auto-prints. `?user=&from=&to=` */
 export default async function CommissionStatementPrint({ searchParams }: { searchParams: Promise<SPRec> }) {
-  const session = await requireSession();
+  const session = await pageSession();
   if (!can(session, "commissions.view_own") && !can(session, "commissions.view_all")) throw new ForbiddenError("commissions.view_own");
   const sp = await searchParams;
   const tz = session.business!.timeZone;

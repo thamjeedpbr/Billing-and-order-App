@@ -4,6 +4,8 @@ import { createServerClient } from "@supabase/ssr";
 // Next 16 proxy (formerly middleware): refreshes the Supabase session cookie on every request (required by @supabase/ssr).
 export async function proxy(request: NextRequest) {
   if (request.nextUrl.pathname.startsWith("/m/")) return guestMenuPolicy(request);
+  // the page asked for, so a signed-out print page can come back to it after login (lib/auth/page-session.ts)
+  request.headers.set("x-bo-page", request.nextUrl.pathname + request.nextUrl.search);
   // A shared screen link (KDS / queue) carries its business: ?b=<id>.<sig> becomes the bo_b cookie, so the screen's
   // later requests and actions open that business's database (docs/20 §2). Checked where it is read (lib/db/tenant.ts).
   const hint = request.nextUrl.searchParams.get("b");

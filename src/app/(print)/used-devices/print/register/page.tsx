@@ -1,4 +1,4 @@
-import { requirePermission } from "@/lib/auth/session";
+import { pageSession } from "@/lib/auth/page-session";
 import { getDb } from "@/lib/db/client";
 import { fmt } from "@/components/documents/money";
 import { fmtDate } from "@/lib/format";
@@ -9,7 +9,7 @@ import { ReceiptAutoPrint } from "@/components/print/auto-print";
 
 /** The buy register (KYC) on A4 landscape, for the monthly police record. */
 export default async function BuyRegisterPrint({ searchParams }: { searchParams: SP }) {
-  const session = await requirePermission("used_devices.kyc_register");
+  const session = await pageSession("used_devices.kyc_register");
   const { from, to } = registerRange(await searchParams, session.business!.timeZone);
   const rows = (await buyRegister(await getDb(), session, from, to)).filter((r) => r.status !== "cancelled");
   const b = session.business!;

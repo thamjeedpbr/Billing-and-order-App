@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { requirePermission } from "@/lib/auth/session";
+import { pageSession } from "@/lib/auth/page-session";
 import { fmt } from "@/components/documents/money";
 import { gradeLabel, type UsedDeviceSettings } from "@/lib/services/used-devices-config";
 import type { Device } from "@/lib/services/used-devices";
@@ -19,7 +19,7 @@ import { code128Svg } from "@/lib/barcode/code128";
  * copies (1–50); `?t=<template id>` or `?t=builtin` picks the layout for this print.
  */
 export default async function PriceTag({ params, searchParams }: { params: Promise<{ serialId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const session = await requirePermission("used_devices.view");
+  const session = await pageSession("used_devices.view");
   const id = Number((await params).serialId);
   const q = await searchParams;
   const t = typeof q.t === "string" ? q.t.slice(0, 20) : null;

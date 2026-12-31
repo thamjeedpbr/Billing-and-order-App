@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { requirePermission } from "@/lib/auth/session";
+import { pageSession } from "@/lib/auth/page-session";
 import { getRepairLayout, sampleLabels } from "@/lib/services/repair-layouts";
 import { labelPrinterOption, labelPrinters } from "@/lib/services/labels";
 import { LabelSheet } from "@/components/products/LabelSheet";
@@ -12,7 +12,7 @@ export const metadata = { title: "Test print" };
 
 /** Test print of a repair layout (modules/repair.md §Print layouts): one page with made-up details and mm marks, or one sticker. */
 export default async function LayoutTest({ params }: { params: Promise<{ id: string }> }) {
-  const session = await requirePermission("repair.settings");
+  const session = await pageSession("repair.settings");
   const l = await getRepairLayout(session, Number((await params).id));
   if (!l) notFound();
   const b = session.business!;

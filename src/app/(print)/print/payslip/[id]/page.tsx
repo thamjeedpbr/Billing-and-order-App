@@ -1,6 +1,7 @@
 import { Fragment } from "react";
 import { notFound } from "next/navigation";
-import { can, ForbiddenError, requireSession } from "@/lib/auth/session";
+import { can, ForbiddenError } from "@/lib/auth/session";
+import { pageSession } from "@/lib/auth/page-session";
 import { getPayslip } from "@/lib/services/payroll";
 import { fmtDate, num2 } from "@/lib/format";
 import { printShell } from "@/lib/print/shell";
@@ -8,7 +9,7 @@ import { PrintShell } from "@/components/print/templates/shell";
 
 /** docs/32 §7.4 — one payslip (A5-ish on A4): earnings, deductions, advance set off, net, what was paid. Auto-prints. */
 export default async function PayslipPrint({ params }: { params: Promise<{ id: string }> }) {
-  const session = await requireSession();
+  const session = await pageSession();
   const others = can(session, "hrm.pay_details") || can(session, "hrm.payroll.create");
   if (!others && !can(session, "hrm.self")) throw new ForbiddenError("hrm.pay_details");
   const p = await getPayslip(session, Number((await params).id));
