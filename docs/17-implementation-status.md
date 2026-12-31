@@ -1,6 +1,6 @@
 # 17 — Implementation status
 
-Living page: what is **built and verified**, what is designed but not built, and where the code lives. Update with every phase commit. Specs stay authoritative in `modules/*.md`; this page only tracks delivery. Last update: **2026-12-30**.
+Living page: what is **built and verified**, what is designed but not built, and where the code lives. Update with every phase commit. Specs stay authoritative in `modules/*.md`; this page only tracks delivery. Last update: **2026-12-31**.
 
 Live: https://billing-and-order-app.adamclientdata1.workers.dev (Cloudflare Workers + Supabase Mumbai, Hyperdrive `billing-db`). Demo logins: `pnpm db:seed:users` → `owner@demo.local` … `viewer@demo.local` / `Demo@12345`.
 
@@ -28,6 +28,7 @@ Live: https://billing-and-order-app.adamclientdata1.workers.dev (Cloudflare Work
 | 11 Home shortcuts | ✅ | **2026-12-28:** Settings › Home shortcuts chooses the start keys on Home (up to 8, any action or module screen, in any order); the standard six until then (modules/dashboard.md). |
 | 12 Locations per company | ✅ | **2026-12-28:** every company can have 2 locations; Super admin › business › Plan & payments › Locations sets another number, and nobody can add past it (docs/19 §14). **2026-12-29:** the same box also sets a price per shop, adds a shop, and turns one off or on (migration 0113). |
 | 12 Repair print layouts | ✅ | **2026-12-29:** Settings › Repair print layouts — own job card and item sticker, any paper size, drag to arrange, pre-printed forms with a picture as a guide, a layout per branch, old versions; New job prints the card and stickers after creating (migration 0112, modules/repair.md §Print layouts). Real label printers and the desktop app still to be checked. |
+| 13 Branch payment accounts | ✅ | **2026-12-31:** Settings › Branch payment accounts — a branch uses the master accounts or its own methods and accounts, followed by every payment screen and the UPI ID on shared bills (modules/payments.md §3d). Next: transfers with a reason, then the daily money report with start / close / verify (mock-up `docs/mockups/daily-money-report.html`). |
 
 ## Where things live
 

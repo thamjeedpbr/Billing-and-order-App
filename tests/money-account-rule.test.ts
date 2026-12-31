@@ -60,7 +60,7 @@ run("money needs an account", () => {
       const picked = await f.expense(other);
       expect(await f.accountOf(picked.paymentId)).toBe(other);
       // a bill (POS / tablet) keeps its old rule: never refused, nothing filled in
-      const [m] = await paymentMethodsFor(tx, f.bid, f.line(), { looseAccount: true });
+      const [m] = await paymentMethodsFor(tx, f.bid, f.line(), { locationId: null, looseAccount: true });
       expect(m!.defaultAccountId).toBeNull();
     });
   });
@@ -72,7 +72,7 @@ run("money needs an account", () => {
       const e = await f.expense(null);
       expect(await f.accountOf(e.paymentId)).toBe(one);
       // module dialogs post with their own lookup, so they must pick even when one fits
-      await expect(requireAccounts(tx, f.bid, [{ paymentMethodId: f.M, accountId: null }])).rejects.toThrow(/Pick the account/);
+      await expect(requireAccounts(tx, f.bid, null, [{ paymentMethodId: f.M, accountId: null }])).rejects.toThrow(/Pick the account/);
       await f.account("T-Pay second", true);
       await expect(f.expense(null)).rejects.toThrow(/Pick the account/);
       const e2 = await f.expense(one);

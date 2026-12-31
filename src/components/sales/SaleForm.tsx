@@ -1,4 +1,5 @@
 "use client";
+import { branchRepick, payChoices } from "@/lib/payments/branch-accounts";
 import { positionIfAllowed } from "@/lib/geo";
 import { keepFields } from "@/lib/keep-form";
 import { useActionState, useEffect, useMemo, useState, useSyncExternalStore } from "react";
@@ -70,8 +71,8 @@ export function SaleForm({
   customers,
   locations,
   taxCats,
-  methods,
-  accounts,
+  methods: allMethods,
+  accounts: allAccounts,
   priceGroups,
   defaultLocationId,
   walkInId,
@@ -168,11 +169,13 @@ export function SaleForm({
 
   // Payment mode: 'full' (immediate full payment), 'credit' (0 payment, pay later), 'custom' (partial payment), 'multi' (split payments)
   // "Pay later" is the credit choice, so the method row only lists the methods that move money.
+  // a branch with its own payment accounts shows only its ways of paying
+  const { methods, accounts } = useMemo(() => payChoices(allMethods, allAccounts, Number(locationId) || null), [allMethods, allAccounts, locationId]);
   const payMethods = methods.filter((m) => m.kind !== "credit" && m.code !== "credit");
   const [pickedPay, setPayMode] = useState<PayMode | null>(null);
   const payMode: PayMode = pickedPay ?? (wantedNow && asOrder ? "credit" : "full");
   const [payMethodId, setPayMethodId] = useState<string>(() => { const m = payMethods[0] ?? methods[0]; return m ? String(m.id) : ""; });
-  const [payAccountId, setPayAccountId] = useState<string>(accounts[0]?.id ? String(accounts[0].id) : "");
+  const [payAccountId, setPayAccountId] = useState<string>(() => { const own = branchRepick(payMethods, null)?.accountId ?? accounts[0]?.id; return own ? String(own) : ""; });
   const [customPayAmount, setCustomPayAmount] = useState<string>("");
   const [payReferenceNo, setPayReferenceNo] = useState<string>("");
   const [multiPayments, setMultiPayments] = useState<SplitLine[]>([]);
@@ -361,6 +364,14 @@ export function SaleForm({
     setPayMethodId(v);
     const m = methods.find((x) => String(x.id) === v);
     if (m?.defaultAccountId) setPayAccountId(String(m.defaultAccountId));
+  };
+  const pickLocation = (v: string) => {
+    setLocationId(v);
+    const next = branchRepick(payChoices(allMethods, allAccounts, Number(v) || null).methods.filter((m) => m.kind !== "credit" && m.code !== "credit"), payMethodId);
+    if (!next) return;
+    setPayMethodId(next.method ? String(next.method.id) : ""); setPayAccountId(next.accountId ? String(next.accountId) : "");
+    if (payMode === "multi") setPayMode("full");
+    setMultiPayments([]);
   };
   const choosePay = (mode: Exclude<PayMode, "multi">) => { setPayMode(mode); setMultiPayments([]); };
   const num = "!h-[34px] !px-2 text-right tabular-nums";
@@ -631,7 +642,7 @@ export function SaleForm({
                 <div className="grid grid-cols-2 gap-2">
                   <Field label="Location" required error={err?.fieldErrors?.locationId}>
                     {editFinal && <input type="hidden" name="locationId" value={initial?.locationId ?? ""} />}
-                    <Select name={editFinal ? undefined : "locationId"} value={locationId} onChange={(e) => setLocationId(e.target.value)} required disabled={!!editFinal}>
+                    <Select name={editFinal ? undefined : "locationId"} value={locationId} onChange={(e) => pickLocation(e.target.value)} required disabled={!!editFinal}>
                       {locations.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
                     </Select>
                   </Field>

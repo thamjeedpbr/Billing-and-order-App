@@ -124,7 +124,7 @@ run("PC sync runs", () => {
       r = await runSync(pc, opts);
       expect(r).toMatchObject({ ok: true, pushed: 0 });
       expect(await country()).toBe(ae!.id);
-      expect(JSON.parse((await pc<{ v: string }[]>`select value as v from sync_meta where key = 'sync.state'`)[0]!.v).refreshed).toBe(9);
+      expect(JSON.parse((await pc<{ v: string }[]>`select value as v from sync_meta where key = 'sync.state'`)[0]!.v).refreshed).toBe(10);
       expect((await runSync(pc, opts)).pulled).toBe(0);
 
       // 3c. an asset bought on the website reaches the PC on the PC's own ledger; a PC that took it before it knew the
@@ -137,7 +137,7 @@ run("PC sync runs", () => {
       expect(await onPc()).toEqual({ l: "Computers", uid: led!.uid });
       await pc.begin(async (tx) => { await tx`select set_config('app.sync_origin', 'W', true)`; await tx`update documents set asset_ledger_id = null where uid = ${bought!.uid}`; });
       await pc`update sync_meta set value = jsonb_set(value::jsonb, '{refreshed}', '1')::text where key = 'sync.state'`;
-      expect(await runSync(pc, opts)).toMatchObject({ ok: true, pulled: 6, pushed: 0, conflicts: 0 }); // the asset, and the two repair charges (REFRESH 4 and 5)
+      expect(await runSync(pc, opts)).toMatchObject({ ok: true, pulled: 7, pushed: 0, conflicts: 0 }); // the asset, the two repair charges (REFRESH 4 and 5) and the shop (10)
       expect((await onPc())!.uid).toBe(led!.uid);
       expect((await runSync(pc, opts)).pulled).toBe(0); // only once
 
@@ -163,7 +163,7 @@ run("PC sync runs", () => {
       expect(await assetOnPc()).toEqual(there);
       await pc.begin(async (tx) => { await tx`select set_config('app.sync_origin', 'W', true)`; await tx`delete from depreciation_entries`; await tx`delete from fixed_assets`; });
       await pc`update sync_meta set value = jsonb_set(value::jsonb, '{refreshed}', '2')::text where key = 'sync.state'`;
-      expect(await runSync(pc, opts)).toMatchObject({ ok: true, pulled: 7, conflicts: 0 }); // and the two charges again, twice
+      expect(await runSync(pc, opts)).toMatchObject({ ok: true, pulled: 8, conflicts: 0 }); // and the two charges again, twice, and the shop
       expect(await assetOnPc()).toEqual(there);
       expect((await runSync(pc, opts)).pulled).toBe(0);
 

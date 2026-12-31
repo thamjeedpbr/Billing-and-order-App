@@ -293,7 +293,7 @@ async function settleOverpayment(tx: Tx, id: number) {
 /** One payment against the (row-locked) purchase; `doc` is re-read by the caller between lines so `due` stays true. */
 export async function payPurchaseTx(tx: Tx, session: Session, id: number, line: PayLine & { paidAt: string; note: string | null; registerId?: number | null },
   /** `counterBuy`: buying a used device from a walk-in seller (used-devices.ts, its own permissions) — not paying a supplier. */
-  opts: { counterBuy?: boolean } = {}) {
+  opts: { counterBuy?: boolean; /** paid from where the investors' money is held (investment-deals.ts) */ anyBranch?: boolean } = {}) {
   const bid = session.business!.id;
   // Money out to a supplier needs both the purchase right and payment.pay_supplier (review H4): a store keeper who
   // can raise a purchase (and add the supplier) must not also be able to pay it.
@@ -303,7 +303,7 @@ export async function payPurchaseTx(tx: Tx, session: Session, id: number, line: 
   if (doc.status === "cancelled") throw new AppError("Cancelled purchase");
   const due = new Decimal(doc.grandTotal).minus(doc.paidTotal);
   if (new Decimal(line.amount).gt(due.plus(0.005))) throw new AppError(`Amount exceeds due (${due.toFixed(2)})`, "amount");
-  const [method] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: line.paymentMethodId, accountId: line.accountId, amount: line.amount, referenceNo: null, tendered: null }]);
+  const [method] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: line.paymentMethodId, accountId: line.accountId, amount: line.amount, referenceNo: null, tendered: null }], { locationId: doc.locationId, anyBranch: opts.anyBranch });
   if (method?.kind === "credit") throw new AppError("'Credit' is not money — pick how it was paid", "paymentMethodId");
   await assertOpenPeriod(tx, bid, atLocalDate(line.paidAt, session.business!.timeZone));
   await assertAccountsMine(tx, session, [line.accountId]);

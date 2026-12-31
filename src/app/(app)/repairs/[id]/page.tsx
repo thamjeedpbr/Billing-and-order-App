@@ -44,7 +44,7 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
   const { job } = v;
   const db = await getDb();
   const [catalog, pay, photos, shop, times, parts, staff, issues, branches] = await Promise.all([
-    brandCatalog(session), repairPayOptions(session),
+    brandCatalog(session), repairPayOptions(session, job.locationId),
     getDb().then((db) => listAttachments(db, session.business!.id, "repair_job", job.id)),
     publicShop(session.business!.id, { locationId: job.locationId }),
     jobTimes(db, session, job.id),

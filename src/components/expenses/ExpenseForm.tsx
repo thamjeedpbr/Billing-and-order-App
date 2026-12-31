@@ -1,4 +1,6 @@
 "use client";
+import type { PaymentMethodOption } from "@/lib/payments/account-fit";
+import { branchRepick, payChoices } from "@/lib/payments/branch-accounts";
 import { MultiPayField, splitProblem, type SplitLine } from "@/components/payments/MultiPay";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -21,7 +23,7 @@ import { salaryHintFor, type SalaryHint } from "@/lib/services/expense-salary";
 type Opt = { id: number; name: string };
 /** A section heading: the four questions read as one list. */
 const H = "mb-2 text-[15px] font-semibold text-ink";
-type Method = Opt & { kind?: string | null; defaultAccountId?: number | null };
+type Method = Opt & { kind?: string; defaultAccountId?: number | null; branches?: PaymentMethodOption["branches"] };
 /** Saved values when editing (for an asset, `expenseCategoryId` is its Fixed Assets ledger); the pickers get their labels resolved on the server. */
 export type ExpenseInitial = { id: number; docNo: string | null; expenseCategoryId: number | null; locationId: number | null; docDate: string; amount: string; taxAmount: string; paidTotal: string;
   contact: LookupOption | null; forUser: LookupOption | null; referenceNo: string | null; notes: string | null };
@@ -49,7 +51,7 @@ export function ExpenseForm(props: Props) {
   return <ExpenseFormInner key={gen} {...props} onSavedNew={() => setGen((g) => g + 1)} />;
 }
 
-function ExpenseFormInner({ initial, asset = false, categories, locations, methods, accounts, defaultLocationId, sym, canPay, canAddKind = false, salaryDue = false, onSavedNew, win }: Props & { onSavedNew: () => void }) {
+function ExpenseFormInner({ initial, asset = false, categories, locations, methods: allMethods, accounts: allAccounts, defaultLocationId, sym, canPay, canAddKind = false, salaryDue = false, onSavedNew, win }: Props & { onSavedNew: () => void }) {
   const editing = !!initial;
   const tz = useTimeZone();
   const [state, formAction, pending] = useActionState(editing ? expenseUpdateFormAction.bind(null, initial.id) : expenseFormAction, null);
@@ -109,11 +111,20 @@ function ExpenseFormInner({ initial, asset = false, categories, locations, metho
   const paid = Number(initial?.paidTotal ?? 0);
   const total = Number(amount || 0) + Number(tax || 0);
   // "Not paid yet" is the credit choice, so only the methods that move money are offered
+  // a branch with its own payment accounts shows only its ways of paying
+  const [locationId, setLocationId] = useState(String(initial?.locationId ?? defaultLocationId ?? locations[0]?.id ?? ""));
+  const { methods, accounts } = payChoices(allMethods, allAccounts, Number(locationId) || null);
   const payMethods = methods.filter((m) => m.kind !== "credit");
   const [methodId, setMethodId] = useState(() => (payMethods[0] ? String(payMethods[0].id) : ""));
   const [accountId, setAccountId] = useState(() => (payMethods[0]?.defaultAccountId ? String(payMethods[0].defaultAccountId) : ""));
   const [split, setSplit] = useState<SplitLine[] | null>(null); // Multi-pay
   const pickMethod = (m: Method) => { setMethodId(String(m.id)); setAccountId(m.defaultAccountId ? String(m.defaultAccountId) : ""); };
+  const pickLocation = (v: string) => {
+    setLocationId(v);
+    const next = branchRepick(payChoices(allMethods, allAccounts, Number(v) || null).methods.filter((m) => m.kind !== "credit"), methodId);
+    if (!next) return;
+    setMethodId(next.method ? String(next.method.id) : ""); setAccountId(next.accountId ? String(next.accountId) : ""); setSplit(null);
+  };
   const topMethods = payMethods.slice(0, 3), restMethods = payMethods.slice(3);
   const methodName = payMethods.find((m) => String(m.id) === methodId)?.name ?? null;
   // the two pickers are controlled so the dock can bring their labels back
@@ -154,6 +165,7 @@ function ExpenseFormInner({ initial, asset = false, categories, locations, metho
     getState: () => ({ amount, tax, payNow, categoryId, methodId, accountId, split, contact, forUser, fields: readFields(form.current, PLAIN_FIELDS) }),
     applyState: (s) => {
       setAmount(s.amount); setTax(s.tax); setPayNow(s.payNow); setCategoryId(s.categoryId ?? ""); setMethodId(s.methodId ?? methodId); setAccountId(s.accountId ?? accountId); setSplit(s.split ?? null); setContact(s.contact); setForUser(s.forUser);
+      if (s.fields.locationId) setLocationId(s.fields.locationId);
       writeFields(form.current, s.fields); pendingFields.current = s.fields;
     },
   });
@@ -187,11 +199,11 @@ function ExpenseFormInner({ initial, asset = false, categories, locations, metho
               {!editing && !payNow && <div className="mt-1 text-[13px] text-ink-soft">Pay it later from its page in Expenses.</div>}
             </div>
           </SideSection>
-          <SideMore summary={[locations.find((l) => l.id === (initial?.locationId ?? defaultLocationId))?.name, asset ? "date, bill number, note" : "date, tax, bill number, note"].filter(Boolean).join(", ")} forceOpen={moreBad}
+          <SideMore summary={[locations.find((l) => String(l.id) === locationId)?.name, asset ? "date, bill number, note" : "date, tax, bill number, note"].filter(Boolean).join(", ")} forceOpen={moreBad}
             defaultOpen={editing && !!(initial.referenceNo || initial.notes || initial.forUser || Number(initial.taxAmount))}>
             <div className="grid grid-cols-2 gap-2">
               <Field label="Date" required error={fe.docDate}><Input type="date" name="docDate" defaultValue={initial?.docDate ?? localDay(new Date(), tz)} required /></Field>
-              <Field label="Location" required error={fe.locationId}><Select name="locationId" defaultValue={initial?.locationId ?? defaultLocationId ?? ""} required>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>
+              <Field label="Location" required error={fe.locationId}><Select name="locationId" value={locationId} onChange={(e) => pickLocation(e.target.value)} required>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>
             </div>
             <div className="grid grid-cols-2 gap-2">
               {!asset && <Field label="Tax on it, if any" error={fe.taxAmount}><Input name="taxAmount" value={tax} onChange={(e) => setTax(e.target.value)} inputMode="decimal" className="text-right tabular-nums" /></Field>}
@@ -266,7 +278,7 @@ function ExpenseFormInner({ initial, asset = false, categories, locations, metho
           {salaryDue && !asset && !editing && kindName && /salar|wage/i.test(kindName) && (
             <section className="border-t border-line-soft pt-4">
               <h3 className={H}>Salary due</h3>
-              <SalaryDue opts={{ methods, accounts, locations, defaultLocationId, sym }} onPaid={() => { if (win) win.onDone(); }} />
+              <SalaryDue opts={{ methods: allMethods, accounts: allAccounts, locations, defaultLocationId, sym }} onPaid={() => { if (win) win.onDone(); }} />
               <p className="mt-2 text-[12.5px] text-ink-soft">Or type an amount below for a one-off — a bonus, a tip, travel.</p>
             </section>
           )}

@@ -1,3 +1,4 @@
+import { payChoices } from "@/lib/payments/branch-accounts";
 import Link from "next/link";
 import { Fragment } from "react";
 import { notFound } from "next/navigation";
@@ -41,8 +42,9 @@ export default async function PurchaseView({ params, searchParams }: { params: P
   const { id } = await params;
   const justReceived = (await searchParams)?.received === "1";
   const session = await requirePermission("purchase.view_all");
-  const [p, o, returns] = await Promise.all([getPurchase(session, Number(id)), paymentSheetOptions(session), purchaseReturns(session, Number(id))]);
+  const [p, pay, returns] = await Promise.all([getPurchase(session, Number(id)), paymentSheetOptions(session), purchaseReturns(session, Number(id))]);
   if (!p) notFound();
+  const o = { ...pay, ...payChoices(pay.methods, pay.accounts, p.locationId) };
   // the supplier's bill (photos / PDF): seen with purchase.view_attachments, added and removed with purchase.attach_bill
   const canAttach = can(session, "purchase.attach_bill"), canSeeBills = canAttach || can(session, "purchase.view_attachments");
   const bills = canSeeBills ? await listPurchaseBills(await getDb(), session.business!.id, p.id) : [];

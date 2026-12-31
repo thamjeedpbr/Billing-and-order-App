@@ -1,4 +1,5 @@
 "use client";
+import { branchRepick, payChoices } from "@/lib/payments/branch-accounts";
 import { MultiPayField, splitProblem, type SplitLine } from "@/components/payments/MultiPay";
 import { splitTotal } from "@/lib/payments/multi-pay";
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
@@ -26,7 +27,8 @@ import { plainSigns } from "@/lib/currency-signs";
 
 type Opt = { id: number; name: string };
 type Supplier = Opt & { mobile?: string | null };
-type Method = Opt & { kind?: string | null; defaultAccountId?: number | null; allowedInPurchase?: boolean | null };
+type Method = Opt & { kind?: string; defaultAccountId?: number | null; allowedInPurchase?: boolean; branches?: PaymentMethodOption["branches"] };
+const NONE: never[] = [];
 type Charge = { label: string; amount: string };
 /** investors: modules/investments.md — investors' money pays all or part of it (Pay with investors on this save) */
 type PayMode = "full" | "credit" | "custom" | "investors";
@@ -43,7 +45,7 @@ const MORE_COLS_KEY = "purchase.moreColumns";
  * and how it is paid, then one button. A new purchase can bring the stock in and record the payment on the same save
  * (services/purchases.ts createPurchase); an edited one is still "ordered", so it only changes the order itself.
  */
-export function PurchaseForm({ initial, suppliers, locations, taxCats, methods = [], accounts = [], defaultLocationId, sym, billRule, canReceive = false, canPay = false, canAddProduct = false, canAttachBill = false, canInvest = false, received = false }: {
+export function PurchaseForm({ initial, suppliers, locations, taxCats, methods: allMethods = NONE, accounts: allAccounts = NONE, defaultLocationId, sym, billRule, canReceive = false, canPay = false, canAddProduct = false, canAttachBill = false, canInvest = false, received = false }: {
   /** investments.invest + purchase.add_payment, module on: offer Investors as a way of paying */
   canInvest?: boolean;
   /** purchase.attach_bill: photos / PDF of the supplier's bill, uploaded once the purchase is saved */
@@ -137,6 +139,9 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, methods =
   const [arrived, setArrived] = useState(isNew && canReceive);
   const needsDetails = arrived && lines.some((l) => l.trackBatches || l.trackExpiry);
   // "Pay later" is the credit choice, so only the methods that move money are offered
+  // a branch with its own payment accounts shows only its ways of paying
+  const [locationId, setLocationId] = useState(String(initial?.locationId ?? defaultLocationId ?? locations[0]?.id ?? ""));
+  const { methods, accounts } = useMemo(() => payChoices(allMethods, allAccounts, Number(locationId) || null), [allMethods, allAccounts, locationId]);
   const payMethods = useMemo(() => methods.filter((m) => m.kind !== "credit" && m.allowedInPurchase !== false), [methods]);
   const offerPay = isNew && canPay && payMethods.length > 0;
   // starts on Pay later: nothing leaves the drawer unless the user says so, and the button always names what will happen
@@ -147,6 +152,12 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, methods =
   const [split, setSplit] = useState<SplitLine[] | null>(null); // Multi-pay
   const choosePay = (m: PayMode) => { setPayMode(m); setSplit(null); };
   const pickMethod = (v: string) => { setPayMethodId(v); const m = payMethods.find((x) => String(x.id) === v); setPayAccountId(m?.defaultAccountId ? String(m.defaultAccountId) : ""); };
+  const pickLocation = (v: string) => {
+    setLocationId(v);
+    const next = branchRepick(payChoices(allMethods, allAccounts, Number(v) || null).methods.filter((m) => m.kind !== "credit" && m.allowedInPurchase !== false), payMethodId);
+    if (!next) return;
+    setPayMethodId(next.method ? String(next.method.id) : ""); setPayAccountId(next.accountId ? String(next.accountId) : ""); setSplit(null);
+  };
   const topMethods = payMethods.slice(0, 3), restMethods = payMethods.slice(3);
   // ---- investors' money (Pay with investors on this save) ----
   const investing = offerPay && canInvest && payMode === "investors";
@@ -179,6 +190,7 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, methods =
     applyState: (s) => {
       setLines(s.lines); setSupplierId(s.supplierId); setArrived(isNew && canReceive && (s.arrived ?? true)); setPayMode(s.payMode ?? "credit"); if (s.payMethodId) setPayMethodId(s.payMethodId); setPayAccountId(s.payAccountId ?? ""); setCustomPayAmount(s.customPayAmount ?? ""); setSplit(s.split ?? null);
       setDiscountType(s.discountType); setDiscountValue(s.discountValue); setShipping(s.shipping); setOther(s.other); setShowCharges(!!s.showCharges || Number(s.discountValue) > 0 || Number(s.shipping) > 0 || s.other.length > 0);
+      if (s.fields.locationId) setLocationId(s.fields.locationId);
       writeFields(form.current, s.fields);
     },
   });
@@ -189,7 +201,7 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, methods =
     { label: "Payment", done: lines.length > 0 && supplierId !== "" && (payMode !== "custom" || !!split || customPayAmount !== "") },
   ];
   const num = "!h-[34px] !px-2 text-right tabular-nums";
-  const locationName = locations.find((l) => l.id === (initial?.locationId ?? defaultLocationId))?.name ?? locations[0]?.name ?? null;
+  const locationName = locations.find((l) => String(l.id) === locationId)?.name ?? null;
   const moreBad = !!(fe.locationId || fe.docDate);
   const canSave = !pending && !uploading && lines.length > 0 && supplierId !== "" && invReady && !splitProblem(split, grand, sym, { part: true });
   const saveLabel = uploading ? "Uploading the bill…" : !isNew ? "Save changes"
@@ -322,7 +334,7 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, methods =
 
           <SideMore summary={[locationName, "date", !arrived || !isNew ? "expected on" : null, "notes, extra columns"].filter(Boolean).join(", ")} forceOpen={moreBad} defaultOpen={!!(initial?.notes || initial?.expectedAt)}>
             <div className="grid grid-cols-2 gap-2">
-              <Field label="Receive into" required error={fe.locationId}><Select name="locationId" defaultValue={initial?.locationId ?? defaultLocationId ?? ""} required>{locations.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</Select></Field>
+              <Field label="Receive into" required error={fe.locationId}><Select name="locationId" value={locationId} onChange={(e) => pickLocation(e.target.value)} required>{locations.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</Select></Field>
               <Field label="Date" required error={fe.docDate}><Input type="date" name="docDate" defaultValue={initial?.docDate ?? new Date().toISOString().slice(0, 10)} required onBlur={() => checkBill()} /></Field>
             </div>
             <div className={!arrived || !isNew ? "" : "hidden"}><Field label="Expected on"><Input type="date" name="expectedAt" defaultValue={initial?.expectedAt ?? ""} /></Field></div>

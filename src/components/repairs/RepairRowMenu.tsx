@@ -1,4 +1,5 @@
 "use client";
+import { payChoices } from "@/lib/payments/branch-accounts";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { deleteJobAction, jobMovesAction, takeAdvanceAction } from "@/app/(app)/repairs/actions";
@@ -20,7 +21,8 @@ export type RowMenuPerms = { advance: boolean; changeStatus: boolean; print: boo
 type Props = { r: Row; perms: RowMenuPerms; labels: Record<string, string>; sym: string; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[] };
 
 /** A job's row actions, most used first, and the dialogs they open — each only with its permission. */
-function useRepairActions({ r, perms, labels, sym, methods, accounts }: Props) {
+function useRepairActions({ r, perms, labels, sym, methods: allMethods, accounts: allAccounts }: Props) {
+  const { methods, accounts } = payChoices(allMethods, allAccounts, r.locationId);
   const router = useRouter(); const [pending, start] = useTransition();
   const [modal, setModal] = useState<null | "advance" | "pay" | "status" | "transfer" | "delete">(null);
   const branches = useTransferBranches();

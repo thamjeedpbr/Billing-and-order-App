@@ -1,4 +1,5 @@
 "use client";
+import { payChoices } from "@/lib/payments/branch-accounts";
 import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { PurchasePaySheet } from "@/components/purchases/PaymentForm";
@@ -102,7 +103,7 @@ export function PurchaseTable({ initial, loadMore, sort, sortLink, sym, can, pay
       keys={{ hints: [...(can.receive ? [["R", "receive stock"] as [string, string]] : []), ...(can.pay && payment ? [["P", "pay"] as [string, string]] : [])] }} />
     {/* outside the table: a click inside a row opens the purchase */}
     {payRow && payment && (
-      <PurchasePaySheet id={payRow.id} docNo={payRow.docNo} supplier={payRow.supplier} supplierId={payRow.contactId} due={dueOf(payRow)} methods={payment.methods} accounts={payment.accounts} sym={sym}
+      <PurchasePaySheet id={payRow.id} docNo={payRow.docNo} supplier={payRow.supplier} supplierId={payRow.contactId} due={dueOf(payRow)} {...payChoices(payment.methods, payment.accounts, payRow.locationId)} sym={sym}
         onClose={() => setPayRow(null)} onDone={() => { setPayRow(null); router.refresh(); }} />
     )}
     {cancelRow && <CancelPurchaseDialog id={cancelRow.id} sym={sym} onClose={() => setCancelRow(null)} onDone={() => { setCancelRow(null); router.refresh(); }} />}

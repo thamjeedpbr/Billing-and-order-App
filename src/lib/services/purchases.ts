@@ -327,7 +327,7 @@ export async function listPurchases(session: Session, q: PurchaseListQuery & { n
   const noReturn = sql`not exists (select 1 from documents rr where rr.parent_id = ${s.documents.id} and rr.type = 'purchase_return' and rr.status <> 'cancelled')`;
   const rows = await db.select({
     id: s.documents.id, docNo: s.documents.docNo, referenceNo: s.documents.referenceNo, docDate: s.documents.docDate, expectedAt: s.documents.expectedAt, status: s.documents.status, paymentStatus: s.documents.paymentStatus,
-    grandTotal: s.documents.grandTotal, paidTotal: s.documents.paidTotal, supplier: s.contacts.displayName, supplierMobile: s.contacts.mobile, location: s.locations.name, contactId: s.documents.contactId,
+    grandTotal: s.documents.grandTotal, paidTotal: s.documents.paidTotal, supplier: s.contacts.displayName, supplierMobile: s.contacts.mobile, location: s.locations.name, locationId: s.documents.locationId, contactId: s.documents.contactId,
     // received goods not yet sent back (drives the list's Return action)
     returnable: sql<boolean>`exists (select 1 from document_lines rl where rl.document_id = ${s.documents.id} and coalesce(rl.quantity_received, 0) > rl.quantity_returned)`,
     lineCount: sql<number>`(select count(*) from document_lines dl where dl.document_id = ${s.documents.id})`,

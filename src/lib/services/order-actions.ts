@@ -1,4 +1,5 @@
 "use server";
+import { withBranchAccounts } from "./branch-accounts";
 import { revalidatePath } from "next/cache";
 import { and, eq, isNull, ne } from "drizzle-orm";
 import Decimal from "decimal.js";
@@ -60,7 +61,7 @@ export const orderBillOptions = action({
         .where(and(eq(s.paymentMethods.businessId, bid), isNull(s.paymentMethods.deletedAt), eq(s.paymentMethods.isActive, true), eq(s.paymentMethods.allowedInPos, true), ne(s.paymentMethods.kind, "credit"))).orderBy(s.paymentMethods.sortOrder),
     ]);
     if (!d || (d.locationId != null && !can(session, "location.access_all") && !session.locationIds.includes(d.locationId))) throw new AppError("Order not found");
-    return { due: Decimal.max(new Decimal(d.total).minus(d.paid), 0).toFixed(2), walkIn: d.walkIn ?? true, methods };
+    return { due: Decimal.max(new Decimal(d.total).minus(d.paid), 0).toFixed(2), walkIn: d.walkIn ?? true, methods: (await withBranchAccounts(session, { methods, accounts: [] }, d.locationId)).methods.map((m) => ({ id: m.id, name: m.name })) };
   },
 });
 

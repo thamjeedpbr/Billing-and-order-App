@@ -52,6 +52,9 @@ export async function assertAccountsMine(tx: Tx, session: Session, ids: Array<nu
   if (rows.some((r) => !inMyLocations(session, r.locationId))) throw new AppError("That account belongs to another shop — pick one of yours", "accountId");
 }
 
+/** The branch money belongs to when no record says so (a contact's dues, wallet, salaries): the user's own. */
+export const payingBranch = (session: Session): number | null => session.user.defaultLocationId ?? session.locationIds[0] ?? null;
+
 /** Accounts a user may pick: shared ones and their own shops' (a drizzle condition, undefined = all). */
 export const myAccountsWhere = (session: Session) => myLocationsWhere(session, paymentAccounts.locationId);
 

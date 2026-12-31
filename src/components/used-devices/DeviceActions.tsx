@@ -1,4 +1,5 @@
 "use client";
+import { payChoices } from "@/lib/payments/branch-accounts";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Button, Checkbox, Choice, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
@@ -24,7 +25,9 @@ type Dev = {
   /** the seller's ID written on the buy — only for staff who may see the seller */
   sellerId?: { type: string | null; number: string | null; address: string | null } | null;
   /** the bill it was sold on, for "Buyer return" */
-  sale: { docNo: string | null; price: string; walkIn: boolean } | null;
+  sale: { docNo: string | null; price: string; walkIn: boolean; locationId: number | null } | null;
+  /** where the phone is now, and the branch that bought it: whose payment accounts are offered */
+  locationId: number | null; buyLocationId: number | null;
 };
 type Perms = { edit: boolean; refurbish: boolean; returnToSeller: boolean; cancel: boolean; editPrice: boolean; repair: boolean; sell: boolean; paySeller: boolean; buyerReturn: boolean; refundCash: boolean };
 type Res = { ok: true; data?: unknown } | { ok: false; error: { message: string; fieldErrors?: Record<string, string[]> } };
@@ -35,7 +38,7 @@ type Open = null | "refurbish" | "repair" | "edit" | "price" | "return" | "cance
  * return to seller, cancel. Print and Send sit beside them (`extra`). `initial` opens a dialog on arrival (`?do=edit`
  * from the list's row menu).
  */
-export function DeviceActions({ device: d, settings, sym, methods, accounts = [], can, initial = null, extra }: { device: Dev; settings: UsedDeviceSettings; sym: string; methods: MethodLite[]; accounts?: PaymentAccountOption[]; can: Perms; initial?: "edit" | "pay" | null; extra?: React.ReactNode }) {
+export function DeviceActions({ device: d, settings, sym, methods: allMethods, accounts: allAccounts = [], can, initial = null, extra }: { device: Dev; settings: UsedDeviceSettings; sym: string; methods: MethodLite[]; accounts?: PaymentAccountOption[]; can: Perms; initial?: "edit" | "pay" | null; extra?: React.ReactNode }) {
   const router = useRouter();
   const [open, setOpen] = useState<Open>(() => (initial === "edit" && can.edit ? "edit" : initial === "pay" && can.paySeller ? "pay" : null));
   const [pending, start] = useTransition();
@@ -58,7 +61,10 @@ export function DeviceActions({ device: d, settings, sym, methods, accounts = []
   const [sellerFee, setSellerFee] = useState(""); const [retCond, setRetCond] = useState<"" | "good" | "damaged" | "not_as_described">("");
   const [problems, setProblems] = useState(""); const [desc, setDesc] = useState("");
   const [price, setPrice] = useState(d.buyPrice ?? "");
-  const [reason, setReason] = useState(""); const [methodId, setMethodId] = useState<number | null>(methods[0]?.id ?? null); const [accountId, setAccountId] = useState<number | null>(null);
+  const [reason, setReason] = useState(""); const [pickedMethod, setMethodId] = useState<number | null>(null); const [accountId, setAccountId] = useState<number | null>(null);
+  // the money belongs to the branch of the bill it is about: its own payment accounts
+  const { methods, accounts } = payChoices(allMethods, allAccounts, open === "buyerReturn" ? d.sale?.locationId : open === "return" || open === "pay" ? d.buyLocationId : d.locationId);
+  const methodId = methods.some((m) => m.id === pickedMethod) ? pickedMethod : methods[0]?.id ?? null;
   const [sid, setSid] = useState(() => (d.sellerId ? { type: d.sellerId.type ?? "", number: d.sellerId.number ?? "", address: d.sellerId.address ?? "" } : null));
   const dt = deviceTypeOf(settings, d.deviceType);
   const hasSpec = (k: string) => dt.key === "phone" || dt.specs.some((x) => x.key === k);

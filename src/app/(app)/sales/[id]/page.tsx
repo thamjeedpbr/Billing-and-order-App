@@ -1,3 +1,4 @@
+import { payChoices } from "@/lib/payments/branch-accounts";
 import Link from "next/link";
 import { Fragment } from "react";
 import { notFound, redirect } from "next/navigation";
@@ -52,7 +53,7 @@ function returnSummary(r: { grandTotal: string; paidTotal: string; meta: Record<
 export default async function SaleView({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requirePermission("sale.view_own");
-  const [sale, o] = await Promise.all([getSale(session, Number(id)), paymentSheetOptions(session)]);
+  const [sale, pay] = await Promise.all([getSale(session, Number(id)), paymentSheetOptions(session)]);
   if (!sale) {
     const docId = Number(id);
     if (docId) {
@@ -67,6 +68,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
     }
     notFound();
   }
+  const o = { ...pay, ...payChoices(pay.methods, pay.accounts, sale.locationId) };
   const sym = o.sym; const returned = sale.returns.reduce((a, r) => a + Number(r.grandTotal), 0);
   // paidTotal counts credit notes set against the bill as well as money; show them apart so "Paid" is only money
   const credited = sale.returns.reduce((a, r) => a + Number((r.meta as { creditApplied?: string } | null)?.creditApplied ?? 0), 0);

@@ -89,6 +89,11 @@ run("links without a foreign key", () => {
     await db`insert into scale_devices (business_id, location_id, name, category_ids) values (${bid}, ${main}, ${`${k}-scale`}, ${JSON.stringify([await cat("Meat"), await cat("Fish")])}::text::jsonb)`;
     const al = await one(db`insert into hr_benefit_types (business_id, name, kind) values (${bid}, ${`${k}-Food`}, 'allowance') returning id::int as id`);
     await db`insert into hr_deduction_rules (business_id, name, base_parts, conditions) values (${bid}, ${`${k}-rule`}, ${["basic", `allowance:${al}`]}, ${JSON.stringify([{ field: "location", op: "is", value: [godown] }, { field: "months", op: "in", value: [3] }])}::text::jsonb)`;
+    // a branch with its own payment accounts: the setup names the method and the account
+    await db`insert into payment_accounts (business_id, name) values (${bid}, ${`${k}-Till`})`;
+    await db`insert into payment_methods (business_id, name, code, kind) values (${bid}, ${`${k}-Pay`}, ${`${k}-pay`}, 'other')`;
+    await db`insert into locations (business_id, name, default_payment_accounts) values (${bid}, ${`${k}-Branch`}, jsonb_build_object('own', true, 'methods', jsonb_build_array(jsonb_build_object('off', false,
+      'methodId', (select id from payment_methods where name = ${`${k}-Pay`} and business_id = ${bid}), 'accountId', (select id from payment_accounts where name = ${`${k}-Till`} and business_id = ${bid})))))`;
     await db`insert into ecom_banners (business_id, image_key, title, link_type, link_ref) values (${bid}, 'x', ${`${k}-banner`}, 'category', (select id::text from categories where name = ${`${k}-Meat`} and business_id = ${bid}))`;
   }
 
@@ -109,6 +114,8 @@ run("links without a foreign key", () => {
       scales: await list(db`select s.name || ': ' || string_agg(coalesce(c.name, 'LOST'), ', ' order by c.name) as v from scale_devices s cross join jsonb_array_elements_text(s.category_ids) i left join categories c on c.id = i::bigint where s.business_id = ${bid} group by s.id, s.name`),
       rules: await list(db`select r.name || ' on ' || coalesce((select name from hr_benefit_types b where 'allowance:' || b.id = r.base_parts[2]), 'LOST') || ' at ' || coalesce((select name from locations l where l.id = (r.conditions->0->'value'->>0)::bigint), 'LOST') || ' ' || (r.conditions->1->'value')::text as v from hr_deduction_rules r where r.business_id = ${bid} and r.name like '%-rule'`),
       banners: await list(db`select b.title || ' → ' || coalesce(c.name, 'LOST') as v from ecom_banners b left join categories c on c.id::text = b.link_ref where b.business_id = ${bid}`),
+      branches: await list(db`select l.name || ': ' || coalesce(m.name, 'LOST') || ' into ' || coalesce(a.name, 'LOST') as v from locations l cross join jsonb_array_elements(l.default_payment_accounts->'methods') x
+        left join payment_methods m on m.id = (x->>'methodId')::bigint left join payment_accounts a on a.id = (x->>'accountId')::bigint where l.business_id = ${bid}`),
       settings: await list(db`select coalesce(l.name, 'LOST') as v from businesses b left join locations l on l.id = (b.settings->>'registeredLocationId')::bigint where b.id = ${bid}`),
     };
   }
@@ -132,7 +139,7 @@ run("links without a foreign key", () => {
     const NO_IDS = new Set(["audit_logs.changes", "businesses.enabled_modules", "cash_registers.denominations", "cash_registers.summary", "contacts.custom_fields", "custom_field_definitions.options", "delivery_zones.pincodes",
       "delivery_zones.polygon", "display_screens.scope", "display_screens.settings", "document_lines.modifiers", "document_lines.serial_numbers", "document_lines.tax_breakup", "documents.custom_fields", "documents.delivery_address",
       "documents.other_charges", "documents.tax_breakup", "ecom_product_listings.image_keys", "feedback.aspects", "feedback.questions", "hr_deduction_rules.slabs", "hr_eos_rules.resign", "hr_eos_rules.tiers", "kitchen_stations.escalation_minutes",
-      "label_templates.fields", "lanes.schedule", "locations.custom_fields", "locations.default_payment_accounts" /* nothing writes it */, "locations.receipt_printer", "locations.targets" /* amounts by month */, "locations.zatca_address", "payment_methods.options", "payroll_lines.attendance",
+      "label_templates.fields", "lanes.schedule", "locations.custom_fields", "locations.receipt_printer", "locations.targets" /* amounts by month */, "locations.zatca_address", "payment_methods.options", "payroll_lines.attendance",
       "print_assignments.heading", "print_template_versions.settings", "print_templates.settings", "production_plans.snapshot" /* holds uids */, "products.custom_fields", "rental_addons.tier_prices", "rental_lines.pricing_breakdown",
       "repair_charge_types.used_for", "repair_jobs.accessories_in", "repair_jobs.condition", "repair_jobs.item_details", "repair_jobs.missing_items", "repair_jobs.problems", "repair_jobs.risks", "repair_layout_versions.design",
       "repair_layouts.design", "scale_devices.sent_snapshot", "scale_devices.settings", "staff_benefits.notified", "staff_documents.notified", "staff_profiles.notified", "staff_profiles.week_off_days", "staff_reminders.notified",
@@ -324,7 +331,7 @@ run("links without a foreign key", () => {
     expect(of(a1!, "w")).toEqual(of(right, "w"));
     expect(a1!.settings).toEqual(["Godown"]);
     expect(of(w1!, "b").join()).toContain("LOST");
-    expect((await state(a.db)).refreshed).toBe(9);
+    expect((await state(a.db)).refreshed).toBe(10);
 
     // S2 updates; then everything is right everywhere
     await until(async () => { await sync(1); await sync(0); return views(); }, (v) => !JSON.stringify(v).includes("LOST"));

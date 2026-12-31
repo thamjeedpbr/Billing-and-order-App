@@ -975,8 +975,8 @@ export async function removeLine(tx: Tx, session: Session, input: z.infer<typeof
 
 // ───────────────────────────── money ─────────────────────────────
 export async function takeAdvance(tx: Tx, session: Session, input: { jobId: number; payments: z.infer<typeof moneyLinesSchema> }) {
-  await requireAccounts(tx, session.business!.id, input.payments);
   const job = await loadJob(tx, session, input.jobId);
+  await requireAccounts(tx, session.business!.id, job.locationId, input.payments);
   assertOpen(job);
   if (job.isInternal) throw new AppError("An internal job takes no money", undefined, "CONFLICT");
   const lines = input.payments.filter((p) => p.amount > 0);
@@ -1117,8 +1117,8 @@ export async function editWarranty(tx: Tx, session: Session, input: z.infer<type
  * Either way the refund payment is tagged to the job, so the job shows what was refunded.
  */
 export async function refundJob(tx: Tx, session: Session, input: z.infer<typeof refundSchema>) {
-  await requireAccounts(tx, session.business!.id, [input]);
   const job = await loadJob(tx, session, input.jobId);
+  await requireAccounts(tx, session.business!.id, job.locationId, [input]);
   if (job.isInternal) throw new AppError("An internal job takes no money", undefined, "CONFLICT");
   const amount = new Decimal(input.amount).toDecimalPlaces(2);
   const [doc] = job.saleDocumentId ? await tx.select({ id: s.documents.id, status: s.documents.status, docNo: s.documents.docNo }).from(s.documents).where(and(eq(s.documents.id, job.saleDocumentId), eq(s.documents.businessId, job.businessId))).for("update") : [];
@@ -1129,11 +1129,11 @@ export async function refundJob(tx: Tx, session: Session, input: z.infer<typeof 
   const fromAdvance = Decimal.min(amount, m.advanceLeft), fromBill = amount.minus(fromAdvance);
   let creditNote: { id: number; docNo: string } | null = null;
   if (fromAdvance.gt(0.004)) {
-    await refundContactTx(tx, session, { contactId: job.contactId, side: "customer", amount: fromAdvance.toNumber(), paymentMethodId: input.paymentMethodId, accountId: input.accountId, paidAt: new Date().toISOString(), referenceNo: null, note, documentId: null });
+    await refundContactTx(tx, session, { contactId: job.contactId, side: "customer", amount: fromAdvance.toNumber(), paymentMethodId: input.paymentMethodId, accountId: input.accountId, paidAt: new Date().toISOString(), referenceNo: null, note, documentId: null }, { locationId: job.locationId });
   }
   if (fromBill.gt(0.004) && doc) {
     const r = await moneyReturnTx(tx, session, { contactId: job.contactId, side: "customer", amount: fromBill.toNumber(), docDate: new Date().toISOString(), note,
-      payNow: [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: fromBill.toNumber(), referenceNo: null }] });
+      payNow: [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: fromBill.toNumber(), referenceNo: null }] }, { locationId: job.locationId });
     // the note belongs to the job bill: later returns on the bill count it, and the commission follows (commissions.ts)
     await tx.update(s.documents).set({ parentId: doc.id, locationId: job.locationId }).where(and(eq(s.documents.id, r.id), eq(s.documents.businessId, job.businessId)));
     await syncDocumentCommissions(tx, session, doc.id);
@@ -1204,8 +1204,8 @@ async function deliverInternal(tx: Tx, session: Session, job: Job) {
 
 /** Cancel / return unrepaired: the draft bill goes; an optional inspection charge is a small sale. Advance stays in the wallet. */
 export async function cancelJob(tx: Tx, session: Session, input: z.infer<typeof cancelSchema>) {
-  await requireAccounts(tx, session.business!.id, input.payments ?? []);
   const job = await loadJob(tx, session, input.jobId);
+  await requireAccounts(tx, session.business!.id, job.locationId, input.payments ?? []);
   assertOpen(job);
   assertMove(job.status, input.as);
   const draft = job.saleDocumentId;

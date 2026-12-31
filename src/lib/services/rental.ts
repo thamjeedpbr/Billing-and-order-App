@@ -1028,9 +1028,9 @@ export async function moneyOf(tx: Tx, bid: number, r: Pick<Rental, "id" | "saleD
  * Closed once the bill is final and no deposit is held.
  */
 export async function settleTx(tx: Tx, session: Session, input: z.infer<typeof settleSchema>) {
-  await requireAccounts(tx, session.business!.id, [...input.payments, ...(input.refund ? [input.refund] : [])]);
   const bid = session.business!.id;
   const r = await lockRental(tx, session, input.id);
+  await requireAccounts(tx, bid, r.locationId, [...input.payments, ...(input.refund ? [input.refund] : [])]);
   if (r.status !== "returned") throw new AppError(r.status === "out" ? "Take everything back first" : `This rental is ${r.status}`);
   if (!r.saleDocumentId) throw new AppError("This rental has no bill");
   const [doc] = await tx.select().from(s.documents).where(and(eq(s.documents.id, r.saleDocumentId), eq(s.documents.businessId, bid))).for("update");
@@ -1061,7 +1061,7 @@ export async function settleTx(tx: Tx, session: Session, input: z.infer<typeof s
     if (input.useDeposit) { const want = Decimal.min(held, await due()); if (want.gt(0)) depositUsed = await applyDeposits(tx, bid, "rental", r.id, doc.id, want); }
     if (input.payments.length) {
       const [d] = await tx.select({ total: s.documents.grandTotal, paid: s.documents.paidTotal }).from(s.documents).where(eq(s.documents.id, doc.id));
-      const methods = await paymentMethodsFor(tx, bid, input.payments);
+      const methods = await paymentMethodsFor(tx, bid, input.payments, { locationId: r.locationId });
       const reg = await openRegisterFor(tx, session.user.id);
       await postPayments(tx, session, doc.id, { locationId: r.locationId, contactId: r.contactId }, input.payments, methods, d!.total, new Date(), reg?.id ?? null, d!.paid);
       await refreshPaid(tx, doc.id);

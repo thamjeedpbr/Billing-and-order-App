@@ -6,7 +6,7 @@ import type { EosRuleKind, LeavingReason, SettlementLine, SettlementStatus } fro
 import { getDb } from "@/lib/db/client";
 import { AppError } from "@/lib/errors";
 import { assertServerSession, type Session } from "@/lib/auth/session";
-import { assertAccountsMine } from "@/lib/auth/locations";
+import { assertAccountsMine, payingBranch } from "@/lib/auth/locations";
 import { logEvent } from "@/lib/db/log";
 import { REASON_LABELS } from "@/lib/hrm-labels";
 import { businessCountry } from "@/lib/countries";
@@ -271,7 +271,7 @@ export async function paySettlementTx(tx: Tx, session: Session, input: { id: num
   const bid = session.business!.id;
   const r = await lock(tx, bid, input.id);
   if (r.status !== "approved") throw new AppError(r.status === "draft" ? "Approve the settlement before paying it" : r.status === "paid" ? "This settlement is already paid" : "This settlement is cancelled");
-  const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: 1, referenceNo: null, tendered: null }]);
+  const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: 1, referenceNo: null, tendered: null }], { locationId: payingBranch(session) });
   if (!m || m.kind === "credit") throw new AppError("Pick how it was paid", "paymentMethodId");
   await assertAccountsMine(tx, session, [input.accountId]);
   const reg = await openRegisterFor(tx, session.user.id);

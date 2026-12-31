@@ -1,4 +1,5 @@
 "use server";
+import { withBranchAccounts } from "./branch-accounts";
 import { revalidatePath } from "next/cache";
 import { itemName } from "@/lib/format";
 import { createSalesOrder } from "./sales-orders";
@@ -92,7 +93,7 @@ async function paySaleTx(tx: Tx, session: Session, id: number, line: SalePayLine
   // Row lock: two payments landing together must not both pass the due check.
   const [d] = await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "sale"), eq(s.documents.status, "final"))).for("update");
   if (!d || !canSeeSale(session, d)) throw new AppError("Invoice not found");
-  const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: line.paymentMethodId, accountId: line.accountId, amount: line.amount, referenceNo: null, tendered: null }]);
+  const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: line.paymentMethodId, accountId: line.accountId, amount: line.amount, referenceNo: null, tendered: null }], { locationId: d.locationId });
   if (m?.kind === "credit") throw new AppError("'Credit' is not money received — pick how it was paid", "paymentMethodId");
   const reg = await openRegisterFor(tx, session.user.id);
   const due = new Decimal(d.grandTotal).minus(d.paidTotal); if (new Decimal(line.amount).gt(due.plus(0.005))) throw new AppError(`Amount exceeds due (${due.toFixed(2)})`, "amount");
@@ -499,7 +500,7 @@ export async function posCatalog(session: Session, locationId: number) {
     const ids = new Set(shown.map((i) => i.variationId));
     shown = [...shown, ...(await posItems(session, locationId, eq(s.variations.isFeatured, true), 300)).filter((i) => !ids.has(i.variationId))];
   }
-  return { items: shown, more, categories, methods, accounts, priceGroups,
+  return { items: shown, more, categories, ...(await withBranchAccounts(session, { methods, accounts }, locationId)), priceGroups,
     // how a weighing scale's labels are read (Settings › Labels; lib/barcode/scan.ts)
     scaleBarcode: (await import("@/lib/barcode/scan-settings")).scaleBarcodeOf(session.business!.settings as Record<string, unknown> | null) };
 }

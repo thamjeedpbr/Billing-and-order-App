@@ -1,4 +1,5 @@
 "use client";
+import { payChoices } from "@/lib/payments/branch-accounts";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { RowActions } from "@/components/ui/RowActions";
@@ -41,7 +42,7 @@ export function ExpenseTable({ initial, loadMore, sym, empty, payment, canEdit }
     <InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.d.id} rowHref={(r) => `/expenses/${r.d.id}`} empty={empty}
       keys={{ hints: [...(payment ? [["P", "pay"] as [string, string]] : []), ...(canEdit ? [["E", "edit"] as [string, string]] : [])] }} />
     {payRow && payment && (
-      <ExpensePaySheet id={payRow.d.id} docNo={payRow.d.docNo} due={due(payRow)} methods={payment.methods} accounts={payment.accounts} sym={sym}
+      <ExpensePaySheet id={payRow.d.id} docNo={payRow.d.docNo} due={due(payRow)} {...payChoices(payment.methods, payment.accounts, payRow.d.locationId)} sym={sym}
         onClose={() => setPayRow(null)} onDone={() => { setPayRow(null); router.refresh(); }} />
     )}
   </>);
