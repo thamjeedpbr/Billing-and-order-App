@@ -124,7 +124,7 @@ run("PC sync runs", () => {
       r = await runSync(pc, opts);
       expect(r).toMatchObject({ ok: true, pushed: 0 });
       expect(await country()).toBe(ae!.id);
-      expect(JSON.parse((await pc<{ v: string }[]>`select value as v from sync_meta where key = 'sync.state'`)[0]!.v).refreshed).toBe(10);
+      expect(JSON.parse((await pc<{ v: string }[]>`select value as v from sync_meta where key = 'sync.state'`)[0]!.v).refreshed).toBe(11);
       expect((await runSync(pc, opts)).pulled).toBe(0);
 
       // 3c. an asset bought on the website reaches the PC on the PC's own ledger; a PC that took it before it knew the
@@ -260,6 +260,20 @@ run("PC sync runs", () => {
       await pc`update sync_meta set value = jsonb_set(value::jsonb, '{refreshed}', '8')::text where key = 'sync.state'`;
       await until(async () => { r = await runSync(pc, opts); return refNo(); }, (x) => !!x?.r || !r.ok);
       expect(await refNo()).toEqual({ r: "4178823901" });
+
+      // 3k. the QR menu (0118): a PC on a version before had no tables for it and no code column; once updated it gets them, once
+      const [wProd] = await web<{ id: string }[]>`select id::text from products where business_id = ${biz!.id} order by id limit 1`;
+      await web`insert into qr_menu_items (business_id, product_id, title) values (${biz!.id}, ${wProd!.id}, 'On the menu')`;
+      await web`insert into tables_ (business_id, location_id, name, qr_token) values (${biz!.id}, ${wLoc!.id}, 'QR 1', 'qr-sync-1')`;
+      const qr = async () => (await pc<{ t: string; q: string | null }[]>`select (select title from qr_menu_items limit 1) as t, (select qr_token from tables_ where name = 'QR 1') as q`)[0]!;
+      const menu = { t: "On the menu", q: "qr-sync-1" };
+      await until(async () => { r = await runSync(pc, opts); return qr(); }, (x) => (!!x.t && !!x.q) || !r.ok);
+      expect(await qr()).toEqual(menu);
+      await pc.begin(async (tx) => { await tx`select set_config('app.sync_origin', 'W', true)`; await tx`select set_config('session_replication_role', 'replica', true)`; await tx`delete from qr_menu_items`; await tx`update tables_ set qr_token = null`; });
+      await pc`update sync_meta set value = jsonb_set(value::jsonb, '{refreshed}', '10')::text where key = 'sync.state'`;
+      await until(async () => { r = await runSync(pc, opts); return qr(); }, (x) => (!!x.t && !!x.q) || !r.ok);
+      expect(r).toMatchObject({ ok: true, pushed: 0, conflicts: 0 });
+      expect(await qr()).toEqual(menu);
 
       // 4. a PC that already has its own business is not mixed in
       await pc2`insert into businesses (name) values ('Offline Shop')`;

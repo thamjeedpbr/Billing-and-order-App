@@ -151,8 +151,14 @@ export const tables_ = pgTable("tables_", {
   name: text("name").notNull(),
   capacity: integer("capacity"),
   isActive: boolean("is_active").notNull().default(true),
+  // docs/41 — QR menu: a table, or an area (Counter, Garden, Room 12) with a code of its own
+  kind: text("kind").notNull().default("table").$type<"table" | "area">(),
+  /** the code's address, /m/<token>: `<business>-<random>`; a new one makes the printed code stop working */
+  qrToken: text("qr_token"),
+  qrEnabled: boolean("qr_enabled").notNull().default(true),
+  sortOrder: integer("sort_order").notNull().default(0),
   ...softDelete,
-});
+}, (t) => [uniqueIndex("tables_qr_token_uq").on(t.qrToken).where(sql`qr_token is not null`)]);
 
 export const deliveryZones = pgTable("delivery_zones", {
   id: id(),

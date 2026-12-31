@@ -519,6 +519,7 @@ export async function getKdsTickets(tx: Tx, stationId: number) {
     document_id: number;
     token_no: string | null;
     order_type: string | null;
+    table_name: string | null;
     doc_notes: string | null;
     order_status: string;
     doc_type: string;
@@ -528,9 +529,9 @@ export async function getKdsTickets(tx: Tx, stationId: number) {
   }>(sql`
     select 
       kt.id, kt.ticket_no, kt.kind, kt.status, kt.created_at::text, kt.bumped_at::text, kt.fire_at::text,
-      d.id as document_id, d.token_no, d.order_type, d.notes as doc_notes, d.status as order_status, d.type as doc_type,
+      d.id as document_id, d.token_no, d.order_type, (select t.name from tables_ t where t.id = d.table_id) as table_name, d.notes as doc_notes, d.status as order_status, d.type as doc_type,
       -- the walk-in customer shows as no customer
-      case when c.is_default then null else c.display_name end as customer_name,
+      case when c.is_default then nullif(d.meta->'online'->>'name', '') else c.display_name end as customer_name,
       case when c.is_default then null else c.mobile end as customer_mobile, d.promised_at::text
     from kitchen_tickets kt
     join documents d on d.id = kt.document_id
@@ -594,6 +595,7 @@ export async function getKdsTickets(tx: Tx, stationId: number) {
     fireAt: t.fire_at,
     tokenNo: t.token_no,
     orderType: t.order_type,
+    table: t.table_name,
     notes: t.doc_notes,
     customerName: t.customer_name,
     customerMobile: t.customer_mobile,

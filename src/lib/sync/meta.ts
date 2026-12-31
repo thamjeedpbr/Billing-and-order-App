@@ -80,6 +80,7 @@ export const TYPED_REFS: Record<string, TypedRef[]> = {
   print_template_versions: [{ col: "saved_by", as: "saved_by_uid", to: USER }],
   repair_layouts: [{ col: "created_by", as: "created_by_uid", to: USER }],
   repair_layout_versions: [{ col: "saved_by", as: "saved_by_uid", to: USER }],
+  qr_menu_slides: [{ col: "link_ref", as: "link_uid", when: "link_type", to: { category: "categories", product: "products" } }],
   ecom_banners: [{ col: "link_ref", as: "link_uid", when: "link_type", to: { category: "categories", product: "products" } }],
 };
 
@@ -112,6 +113,7 @@ export const JSON_REFS: Record<string, Record<string, JsonRef[]>> = {
   used_device_details: { checks: [at("wiped.by", USER, later), at("stolenChecked.by", USER, later)] },
   loyalty_entries: { rate_snapshot: [at("rules.[].id", "loyalty_rules"), at("rules.[].categoryId", "categories"), at("rules.[].subCategoryId", "categories")] },
   rental_orders: { delivery: [at("taxCategoryId", "tax_categories")] },
+  qr_menu_items: { hidden_variation_ids: [at("[]", "variations", later)], sold_out_variations: [at("[].id", "variations", later)] },
   scale_devices: { category_ids: [at("[]", "categories", later)] },
   hr_deduction_rules: {
     base_parts: [at("[]", { "allowance:": "hr_benefit_types" }, later)],

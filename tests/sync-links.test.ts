@@ -140,7 +140,7 @@ run("links without a foreign key", () => {
       "delivery_zones.polygon", "display_screens.scope", "display_screens.settings", "document_lines.modifiers", "document_lines.serial_numbers", "document_lines.tax_breakup", "documents.custom_fields", "documents.delivery_address",
       "documents.other_charges", "documents.tax_breakup", "ecom_product_listings.image_keys", "feedback.aspects", "feedback.questions", "hr_deduction_rules.slabs", "hr_eos_rules.resign", "hr_eos_rules.tiers", "kitchen_stations.escalation_minutes",
       "label_templates.fields", "lanes.schedule", "locations.custom_fields", "locations.receipt_printer", "locations.targets" /* amounts by month */, "locations.zatca_address", "payment_methods.options", "payroll_lines.attendance",
-      "print_assignments.heading", "print_template_versions.settings", "print_templates.settings", "production_plans.snapshot" /* holds uids */, "products.custom_fields", "rental_addons.tier_prices", "rental_lines.pricing_breakdown",
+      "print_assignments.heading", "print_template_versions.settings", "print_templates.settings", "production_plans.snapshot" /* holds uids */, "products.custom_fields", "qr_menu_designs.clean" /* the cleaned design: no ids */, "rental_addons.tier_prices", "rental_lines.pricing_breakdown",
       "repair_charge_types.used_for", "repair_jobs.accessories_in", "repair_jobs.condition", "repair_jobs.item_details", "repair_jobs.missing_items", "repair_jobs.problems", "repair_jobs.risks", "repair_layout_versions.design",
       "repair_layouts.design", "scale_devices.sent_snapshot", "scale_devices.settings", "staff_benefits.notified", "staff_documents.notified", "staff_profiles.notified", "staff_profiles.week_off_days", "staff_reminders.notified",
       "sync_reviews.fields" /* uids */, "tax_rules.components", "trips.summary", "used_device_details.condition", "used_device_details.included", "used_device_details.specs", "variations.attribute_values", "variations.combo_items" /* nothing writes it */]);
@@ -331,7 +331,7 @@ run("links without a foreign key", () => {
     expect(of(a1!, "w")).toEqual(of(right, "w"));
     expect(a1!.settings).toEqual(["Godown"]);
     expect(of(w1!, "b").join()).toContain("LOST");
-    expect((await state(a.db)).refreshed).toBe(10);
+    expect((await state(a.db)).refreshed).toBe(11);
 
     // S2 updates; then everything is right everywhere
     await until(async () => { await sync(1); await sync(0); return views(); }, (v) => !JSON.stringify(v).includes("LOST"));

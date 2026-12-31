@@ -754,6 +754,33 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Migration **0116** (`repair_jobs.ref_no`); new permission `repair.transfer`, given to everyone who had `repair.update`. A shop PC downloads the numbers once after its update (`REFRESH` 9). **The website first, then the desktop release.**
 - Tests: `tests/repair-parity.test.ts`, `tests/repair-import.test.ts`, `tests/sync-client.test.ts`. Tried on a local copy, computer and phone size; not yet on live.
 
+## QR menu, messages and guests — 2026-12-31 — docs/41 §7, §8, §13
+- After ordering, a guest can tap **Notify me**: their phone gets a message when the order is accepted, ready or not accepted, with the page closed. Switch: QR menu settings, on by default.
+- Staff can switch on a message for new orders on each phone or computer (Settings › Order alerts › This device), for when the app is closed. Website in Chrome or Edge only; the Android app needs Firebase and is not done.
+- New screen QR menu › Guests: name, phone, device, last order, orders, billed, messages; delete a guest.
+- Same migration **0118** (`guest_devices`, `push_subscriptions`, `order_pushes`, none synced to PCs); new permission `qr_menu.guests`: run `pnpm db:seed`, then tick it in Roles. The server needs `DB_CRED_KEY` (it has it) and must reach the push services of Google, Mozilla, Apple and Microsoft.
+- Tests: `tests/qr-menu-push.test.ts`. Tried with a real Chrome on a local copy, not yet on a locked phone.
+
+## QR menu, paying online — 2026-12-31 — docs/41 §5, §13
+- Guests can pay at the table by UPI, card or net banking, into the shop's own Razorpay account. Off until switched on in QR menu settings; "Test keys" tries it without real money and is marked as a test on every screen.
+- The shop rings when the money is in. Unpaid orders are dropped after 30 minutes (`qr_unpaid`, a light job). Cancelling or rejecting a paid order refunds it, on the website only: a shop PC refuses.
+- A walk-in customer's leftover online money is refunded instead of kept as an advance; this counts for the Online store too.
+- Online payments opens for a shop that has only the QR menu. No migration, no new permission.
+- Tests: `tests/qr-menu-pay.test.ts`. Tried on a local copy with a stand-in for Razorpay, not yet with real test keys.
+
+## QR menu, ordering — 2026-12-31 — docs/41 §5–§7, §13
+- Guests order from the table's code: Add or Select, a note per item, name and phone (off / optional / must fill), pay later or cash. The order page follows it by itself: waiting, accepted with the time, ready, or not accepted with the reason. Cancel until accepted.
+- It is a draft sales order with `source = 'web'`, `meta.online.channel = 'qr'` and `table_id`. The alarm, orders board, order page, POS orders and kitchen screen show the table. No migration and no new permission.
+- "Can orders come from outside" is now Online store **or** QR menu (`outsideOrders`, lib/order-alerts.ts).
+- Orders list and order page on computers: billing a walk-in customer's order asks how they paid (it was refused before).
+
+## QR menu, first step — 2026-12-31 — docs/41 §13, docs/42
+- New optional module `qr_menu`: a public menu guests open by scanning a table's code. Read only: ordering, the alarm, Razorpay, push messages and offers are later steps (docs/41 §11).
+- Arrange menu (drag the page's parts, categories and products, with a mouse or a finger), offers slider and banner, own colours, designs made by an AI and pasted in, tables and codes to print, install on the phone.
+- Products with variants show Select, which opens the choices from the bottom.
+- Migration **0118** (4 new tables; 4 columns on `tables_`). New permissions `qr_menu.view / arrange / design / tables / settings`: Admin has them after `pnpm db:seed`, other roles are ticked by hand. A plan with a fixed list of modules needs `qr_menu` added. A shop PC downloads the menu once after its update (`REFRESH` 10). **The website first, then the desktop release.**
+- Tests: `tests/qr-menu-design.test.ts`, `tests/qr-menu-services.test.ts`. Tried on a local copy, computer and phone size; not yet on live, nor on a real phone.
+
 ## Repair brands and devices from online — 2026-12-31 — modules/repair.md §Repair prices
 - Repair prices › "Add devices from online": ready lists for phones, tablets, laptops, desktops and smart watches, by brand, with the newest phones, tablets and watches read from Google Play's list. Before, phones only.
 - New job and Edit: Brand and Model open their list on a click. With "Type freely" a typed name joins the list for next time.

@@ -80,9 +80,12 @@ export function shopOpen(hours: DayHours[], at: Date, timeZone: string): boolean
 export type AlertOrder = {
   id: number; docNo: string | null; /** a POS sale paid before it is prepared has its own page */ sale: boolean;
   online: boolean; /** still to accept; false = it only tells you (staff orders sent straight to the kitchen, auto-accepted) */ toAccept: boolean;
-  auto: boolean; orderType: string | null; customer: string | null; guest: boolean; total: string; payment: string | null; paidOnline: boolean;
+  auto: boolean; orderType: string | null; customer: string | null; guest: boolean; total: string; payment: string | null; paidOnline: boolean; /** paid with test keys: no real money */ test?: boolean;
+  /** the table or area a QR menu order came from */ table: string | null;
   place: string | null; notes: string | null; items: string[]; createdAt: string;
 };
+/** Can orders arrive from outside the shop: its online store, or the QR menu on its tables (docs/41)? */
+export const outsideOrders = (modules: Record<string, boolean> | null | undefined) => !!(modules?.ecommerce || modules?.qr_menu);
 /** Do new orders ever wait or ring here? Without an online store, and with staff orders neither ringing nor waiting, screens needn't ask. */
 export const usesNewOrders = (alerts: OrderAlerts, accept: OrderAccept, store: boolean) => store || accept.staff === "staff" || (alerts.enabled && alerts.staff);
 /** Can an alert ever come? */
@@ -97,4 +100,4 @@ export function ringing(o: Pick<AlertOrder, "auto">, mode: RingMode, heardAt: nu
   return m === "until" || now - heardAt < (m === "minute" ? 60_000 : 4_000);
 }
 
-export const PAY_WORDS: Record<string, string> = { cod: "Cash on delivery", pay_at_pickup: "Pay at pickup", online: "Paying online" };
+export const PAY_WORDS: Record<string, string> = { cod: "Cash on delivery", pay_at_pickup: "Pay at pickup", online: "Paying online", later: "Pays later", cash: "Cash at the table" };

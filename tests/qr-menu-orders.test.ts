@@ -1,0 +1,148 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import postgres from "postgres";
+import { eq } from "drizzle-orm";
+import { DEFAULT_ORDER, guestStage, matchLines, payments, qrOrderSchema, qrOrderSettings, readyIn, type GuestOrder } from "../src/lib/qr-menu/order";
+
+/** docs/41 §5, §6, §9 — ordering from a table's code: the rules, then the service on a database of its own. */
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, getAll: () => [], set: () => {}, delete: () => {} }), headers: async () => new Headers({ host: "erp.example.com" }) }));
+vi.mock("next/cache", async (orig) => ({ ...(await orig<object>()), revalidatePath: () => {} }));
+
+describe("QR ordering rules", () => {
+  it("keeps one way to pay on, and falls back to the usual choices", () => {
+    expect(qrOrderSchema.safeParse({ ...DEFAULT_ORDER, payLater: false, cash: false }).success).toBe(false);
+    expect(qrOrderSchema.safeParse({ ...DEFAULT_ORDER, on: false, payLater: false, cash: false }).success).toBe(true);
+    // test keys are not a way to be paid
+    expect(["on", "test"].map((online) => qrOrderSchema.safeParse({ ...DEFAULT_ORDER, payLater: false, cash: false, online }).success)).toEqual([true, false]);
+    expect(payments({ payLater: true, cash: true, online: "on" })).toEqual(["online", "later", "cash"]); expect(payments({ payLater: true, cash: false, online: "test" })).toEqual(["later", "online"]);
+    expect(qrOrderSettings(undefined)).toEqual(DEFAULT_ORDER); expect(qrOrderSettings({ name: "must" })).toEqual({ ...DEFAULT_ORDER, name: "must" }); expect(qrOrderSettings({ name: "nonsense" })).toEqual(DEFAULT_ORDER);
+  });
+  it("refuses what the menu doesn't show, sold out items and old prices", () => {
+    const item = (id: number, over = {}) => ({ id, name: `I${id}`, description: "", image: null, categoryId: 0, popular: false, soldOut: false, choices: [{ id, name: "x", price: "180.0000", soldOut: false, ...over }] });
+    const menu = { items: [item(1), item(2, { soldOut: true })] }, line = (id: number, price = "180") => ({ id, qty: 2, note: "", price });
+    expect(matchLines(menu, [line(1)])).toMatchObject({ ok: true, lines: [{ id: 1, qty: 2, price: "180.0000" }] });
+    for (const l of [line(9), line(2), line(1, "1")]) expect(matchLines(menu, [l]).ok).toBe(false);
+  });
+  it("tells the guest the stage and the time", () => {
+    const st = (status: string, kitchenStatus: string | null = null, deliveryStatus: string | null = null) => guestStage({ status, kitchenStatus, deliveryStatus });
+    expect([st("draft"), st("confirmed", "sent"), st("confirmed", "ready"), st("ready"), st("invoiced", "preparing"), st("invoiced"), st("invoiced", "ready", "delivered"), st("cancelled")])
+      .toEqual(["waiting", "accepted", "ready", "ready", "accepted", "done", "done", "cancelled"]);
+    const t = new Date("2026-12-31T12:20:00Z").getTime();
+    expect(readyIn("2026-12-31T12:40:00Z", t)).toBe("in about 20 minutes"); expect(readyIn("2026-12-31T12:21:00Z", t)).toBe("in about 1 minute"); expect(readyIn("2026-12-31T12:10:00Z", t)).toBeNull(); expect(readyIn("2026-12-31T13:50:00Z", t)).toBe("in about 1 h 30 min");
+  });
+});
+
+const testUrl = process.env.DATABASE_DIRECT_URL || process.env.DATABASE_URL || "";
+const dbUrl = (name: string) => { const u = new URL(testUrl); u.pathname = `/${name}`; return u.toString(); };
+
+(testUrl ? describe : describe.skip)("QR orders", () => {
+  const name = `bo_qr_orders_${Date.now()}`;
+  let admin: postgres.Sql, sql: postgres.Sql, s: typeof import("../src/lib/db/schema"), qr: typeof import("../src/lib/services/qr-order"), svc: typeof import("../src/lib/services/qr-menu"), flow: typeof import("../src/lib/services/order-flow");
+  let db: Awaited<ReturnType<typeof import("../src/lib/db/client").getControlDb>>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the services read only these fields of a Session
+  let me: any, other: any;
+  const id = { tea: 0, half: 0, full: 0, hidden: 0, loc: 0 }; let table = "", second = "", shop = "", theirs = "";
+  let n = 0;
+  const key = () => `key-0000-0000-${String(++n).padStart(6, "0")}`;
+  const cart = (over = {}) => ({ lines: [{ id: id.half, qty: 2, note: "less spicy", price: "180" }], name: "", phone: "", payment: "later", key: key(), device: `device-0000-${String(n).padStart(6, "0")}`, ...over });
+  const placed = async (token: string, body: unknown): Promise<GuestOrder> => { const r = await qr.placeTableOrder(token, body); if (!r.ok) throw new Error(r.message); return r.order; };
+  const refused = async (token: string, body: unknown) => { const r = await qr.placeTableOrder(token, body); return r.ok ? null : r; };
+  const settings = (order: object) => db.transaction((t) => svc.saveMenuSettingsTx(t, me, { shopName: "", tagline: "", install: true, order: { ...DEFAULT_ORDER, ...order } }));
+  const doc = async (o: GuestOrder) => (await db.select().from(s.documents).where(eq(s.documents.publicId, o.id)))[0]!;
+  const poll = async () => { const [b] = await db.select().from(s.businesses).where(eq(s.businesses.id, me.business.id)); return flow.orderPoll({ ...me, business: b }); };
+  const clear = () => db.update(s.documents).set({ status: "cancelled" }).where(eq(s.documents.status, "draft"));
+
+  beforeAll(async () => {
+    admin = postgres(testUrl, { max: 1, onnotice: () => {} });
+    await admin.unsafe(`create database ${name}`);
+    process.env.DATABASE_URL = process.env.DATABASE_DIRECT_URL = dbUrl(name);
+    sql = postgres(dbUrl(name), { max: 1, onnotice: () => {} });
+    await (await import("../src/lib/db/migrate")).migrateDatabase(sql);
+    db = await (await import("../src/lib/db/client")).getControlDb();
+    s = await import("../src/lib/db/schema"); svc = await import("../src/lib/services/qr-menu"); qr = await import("../src/lib/services/qr-order"); flow = await import("../src/lib/services/order-flow");
+    const business = async (nm: string) => {
+      const [b] = await db.insert(s.businesses).values({ name: nm, enabledModules: { qr_menu: true }, timeZone: "Asia/Kolkata" }).returning();
+      const [u] = await db.insert(s.users).values({ authUserId: crypto.randomUUID(), businessId: b!.id, username: nm, firstName: nm }).returning();
+      const [unit] = await db.insert(s.units).values({ businessId: b!.id, name: "Plate", shortName: "pl" }).returning();
+      const [loc] = await db.insert(s.locations).values({ businessId: b!.id, name: "Main" } as typeof s.locations.$inferInsert).returning();
+      const session = { user: { id: u!.id }, business: { ...b! }, permissions: new Set(["location.access_all"]), denied: new Set(), locationIds: [] };
+      const product = async (nm2: string, vars: string[]) => {
+        const [p] = await db.insert(s.products).values({ businessId: b!.id, name: nm2, sku: nm2, unitId: unit!.id }).returning();
+        return [p!.id, ...(await db.insert(s.variations).values(vars.map((x, i) => ({ businessId: b!.id, productId: p!.id, name: x, sku: `${nm2}-${i}`, sellPriceInc: String(180 + i * 140) }))).returning()).map((x) => x.id)];
+      };
+      const biryani = await product("Biryani", ["Half", "Full"]), tea = await product("Tea", ["DEFAULT"]), secret = await product("Secret", ["DEFAULT"]);
+      await db.insert(s.qrMenuItems).values([{ businessId: b!.id, productId: biryani[0]!, isVisible: true }, { businessId: b!.id, productId: tea[0]!, isVisible: true }, { businessId: b!.id, productId: secret[0]!, isVisible: false }]);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- as above
+      await db.transaction((t) => svc.addTablesTx(t, session as any, { kind: "table", locationId: loc!.id, name: "Table", from: 1, to: 2 }));
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- as above
+      return { session, biryani, tea, secret, loc: loc!.id, tables: await svc.listTables(session as any) };
+    };
+    const a = await business("Spice"), o = await business("Rival");
+    me = a.session; other = o.session;
+    Object.assign(id, { half: a.biryani[1], full: a.biryani[2], tea: a.tea[1], hidden: a.secret[1], loc: a.loc });
+    table = a.tables[0]!.token!; second = a.tables[1]!.token!; theirs = o.tables[0]!.token!;
+    shop = (await svc.arrangedMenu(me.business.id)).settings.shopToken!;
+  }, 120_000);
+  afterAll(async () => { await sql?.end(); await admin?.unsafe(`drop database if exists ${name} with (force)`); await admin?.end(); });
+
+  it("makes a waiting order for the table, at the shop's own price, on the walk-in customer", async () => {
+    const o = await placed(table, cart({ name: " Asha " }));
+    expect(o).toMatchObject({ stage: "waiting", table: "Table 1", payment: "later", paid: false, canCancel: true, items: [{ name: "Biryani - Half", qty: "2", note: "less spicy" }] }); expect(Number(o.total)).toBe(360);
+    const d = await doc(o), [c] = await db.select().from(s.contacts).where(eq(s.contacts.id, d.contactId!));
+    expect(d).toMatchObject({ type: "sales_order", status: "draft", source: "web", orderType: "dine_in", locationId: id.loc }); expect(d.tableId).toBeTruthy(); expect(c!.isDefault).toBe(true);
+    expect((await poll()).orders).toMatchObject([{ table: "Table 1", customer: "Asha", online: true, toAccept: true, payment: "later", items: ["Biryani - Half 2 pl (less spicy)"] }]);
+  });
+  it("one cart makes one order, also when sent twice at once", async () => {
+    const body = cart(), [a, b] = await Promise.all([placed(table, body), placed(table, body)]);
+    expect(a.id).toBe(b.id); await clear();
+  });
+  it("refuses hidden, foreign and re-priced items, and a cart without a table", async () => {
+    expect(await refused(table, cart({ lines: [{ id: id.hidden, qty: 1, note: "", price: "180" }] }))).toMatchObject({ reload: true });
+    expect(await refused(table, cart({ lines: [{ id: id.half, qty: 1, note: "", price: "1" }] }))).toMatchObject({ reload: true });
+    expect(await refused(theirs, cart())).toMatchObject({ reload: true });
+    expect((await refused(shop, cart()))!.message).toMatch(/Scan the code/); expect(await refused("9999-nonsensenonsensenonsense", cart())).toBeTruthy(); expect(await refused(table, null)).toBeTruthy();
+    expect(await refused(table, cart({ lines: [{ id: id.half, qty: -1, note: "", price: "180" }] }))).toBeTruthy();
+  });
+  it("matches the customer by phone, makes a new one once, and never changes theirs", async () => {
+    const a = await doc(await placed(table, cart({ name: "Ravi", phone: "98765 43210" }))); const b = await doc(await placed(second, cart({ name: "Someone else", phone: "+919876543210" })));
+    expect(a.contactId).toBe(b.contactId);
+    const [c] = await db.select().from(s.contacts).where(eq(s.contacts.id, a.contactId!)); expect(c).toMatchObject({ displayName: "Ravi", mobile: "+919876543210", isDefault: false });
+    expect(await refused(table, cart({ phone: "12" }))).toMatchObject({ field: "phone" });
+    await db.update(s.contacts).set({ isActive: false }).where(eq(s.contacts.id, c!.id)); expect((await refused(table, cart({ phone: "9876543210" })))!.message).toMatch(/ask the staff/); await clear();
+  });
+  it("follows the settings", async () => {
+    await settings({ name: "must", phone: "must" }); expect(await refused(table, cart())).toMatchObject({ field: "name" }); expect(await refused(table, cart({ name: "Asha" }))).toMatchObject({ field: "phone" });
+    await settings({ name: "off", phone: "off", payLater: false }); expect(await refused(table, cart())).toMatchObject({ reload: true });
+    const d = await doc(await placed(table, cart({ payment: "cash", name: "Asha", phone: "9876500000" }))); expect((d.meta as { online: object }).online).toMatchObject({ name: "", payment: "cash" }); expect(JSON.stringify(d.meta)).not.toContain("98765");
+    await settings({ on: false }); expect(await refused(table, cart())).toMatchObject({ reload: true });
+    await settings({}); await clear();
+  });
+  it("stops a phone at 3 waiting orders and a table at 6", async () => {
+    const device = "device-same-000000"; for (let i = 0; i < 3; i++) await placed(table, cart({ device }));
+    expect((await refused(table, cart({ device })))!.message).toMatch(/still waiting/);
+    for (let i = 0; i < 3; i++) await placed(table, cart());
+    expect(await refused(table, cart())).toBeTruthy(); expect(await refused(second, cart())).toBeNull(); await clear();
+  });
+  it("shows Accept with the time, then no cancelling; a refusal shows only the shop's own reasons", async () => {
+    const o = await placed(table, cart()), d = await doc(o);
+    await db.transaction((t) => flow.acceptOrderTx(t, me.business.id, d.id, { userId: me.user.id, readyMinutes: 20 }));
+    const now = await qr.guestOrder(table, o.id); expect(now).toMatchObject({ stage: "accepted", canCancel: false }); expect(now!.token).toBeTruthy(); expect(readyIn(now!.readyAt, new Date(now!.now).getTime())).toBe("in about 20 minutes");
+    expect(await qr.cancelTableOrder(table, o.id)).toMatchObject({ ok: false }); expect((await poll()).orders).toEqual([]);
+    const { orderAcceptOf } = await import("../src/lib/order-alerts"), known = orderAcceptOf({}).reasons[0]!;
+    for (const [reason, seen] of [[known, known], ["Rude guest, do not serve", null]] as const) {
+      const x = await placed(table, cart()); await db.update(s.documents).set({ status: "cancelled", cancelledReason: reason }).where(eq(s.documents.publicId, x.id));
+      expect((await qr.guestOrder(table, x.id))!.ended).toEqual({ by: "refused", reason: seen });
+    }
+  });
+  it("the guest cancels while it waits; the alarm stops", async () => {
+    const o = await placed(table, cart()); expect((await poll()).orders).toHaveLength(1);
+    expect(await qr.cancelTableOrder(table, o.id)).toMatchObject({ ok: true, order: { stage: "cancelled", ended: { by: "guest" } } }); expect((await poll()).orders).toEqual([]);
+    await settings({ cancel: false }); const p = await placed(table, cart()); expect(p.canCancel).toBe(false); expect(await qr.cancelTableOrder(table, p.id)).toMatchObject({ ok: false }); await settings({}); await clear();
+  });
+  it("an order opens only with its own id, in its own shop, even after the table's code is replaced", async () => {
+    const o = await placed(second, cart());
+    expect(await qr.guestOrder(theirs, o.id)).toBeNull(); expect(await qr.guestOrder(second, second)).toBeNull(); expect(await qr.guestOrder(second, String((await doc(o)).id))).toBeNull();
+    expect(JSON.stringify(o)).not.toMatch(/contact|mobile|phone/i);
+    await db.update(s.tables_).set({ qrToken: null }).where(eq(s.tables_.qrToken, second)); expect(await qr.guestOrder(second, o.id)).toMatchObject({ stage: "waiting" }); expect(await refused(second, cart())).toBeTruthy();
+    void other;
+  });
+});

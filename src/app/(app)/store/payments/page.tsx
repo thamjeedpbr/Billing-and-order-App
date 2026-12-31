@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 /** docs/27 §7d — Online store › Online payments (mock-up docs/mockups/razorpay-and-permissions.html screens G and L). */
 export default async function StorePaymentsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const g = await storeGate("Online payments", "ecommerce.view");
+  const g = await storeGate("Online payments", "ecommerce.view|ecommerce.payments");
   if (!g.ok) return g.block;
   const { session } = g;
   if (!can(session, "ecommerce.payments")) {
@@ -31,5 +31,5 @@ export default async function StorePaymentsPage({ searchParams }: { searchParams
   const v = await paymentAccountsView(session, base);
   const sp = await searchParams;
   const want = sp.mode === "test" || sp.mode === "live" ? sp.mode : v.live.connected || !v.test.connected ? "live" : "test";
-  return <PaymentsForm accounts={v} initialMode={want} timeZone={session.business!.timeZone} currency={session.business!.currencyCode} />;
+  return <PaymentsForm store={!!session.business!.enabledModules?.ecommerce} accounts={v} initialMode={want} timeZone={session.business!.timeZone} currency={session.business!.currencyCode} />;
 }

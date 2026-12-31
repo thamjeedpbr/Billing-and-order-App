@@ -94,6 +94,8 @@ export function OrderDetailView({
   };
 
   const handleCreateInvoice = async () => {
+    // a walk-in guest pays in full, so ask how; a customer's bill may stay due
+    if (order.customer?.isDefault) return steps.bill(stepOrder);
     setBusy(true);
     const pick = await billChoice.choose(order.id);
     if (!pick) { setBusy(false); return; }
@@ -211,7 +213,7 @@ export function OrderDetailView({
         <Card className="p-3">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">Order Type & Station</div>
           <div className="mt-1 font-semibold text-sm capitalize">
-            {order.orderType ? order.orderType.replace("_", " ") : "Direct Takeaway"}
+            {order.table ?? (order.orderType ? order.orderType.replace("_", " ") : "Direct Takeaway")}
           </div>
           <div className="text-xs text-ink-soft">Location: {order.location?.name ?? "Default"}</div>
         </Card>

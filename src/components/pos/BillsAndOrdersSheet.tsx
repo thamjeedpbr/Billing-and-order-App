@@ -301,7 +301,7 @@ export function BillsAndOrdersSheet({
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 truncate text-[15px] font-semibold text-ink">
                             <span>{o.customer ?? "Walk-in customer"}</span>
-                            {o.online && <OnlineTag />}
+                            {o.online && <OnlineTag table={o.table} />}
                             {o.mobile && <span className="text-[13px] font-normal text-ink-soft"><PhoneText value={o.mobile} /></span>}
                           </div>
                           <div className={meta}>

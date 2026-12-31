@@ -5,7 +5,8 @@ import { getDb, schema as s } from "@/lib/db/client";
 import { PUBLIC_TOKEN_RE } from "@/lib/db/tenant";
 import { customerBalanceSql } from "@/lib/services/customer-balance";
 import { autoAcceptOnline } from "@/lib/services/order-flow";
-import { keysOf, paymentAccountOf, recordOnlinePaymentTx, type PaymentAccount } from "@/lib/services/online-pay";
+import { notifyLocation } from "@/lib/live";
+import { keysOf, paymentAccountOf, recordOnlinePaymentTx, type Mode, type PaymentAccount } from "@/lib/services/online-pay";
 import { rzp, toSubunits, validPaymentSignature, type RzpKeys, type RzpPayment } from "@/lib/razorpay";
 import { readBody, StoreApiError, type StoreCtx } from "./api";
 import { requireCustomer } from "./customers";
@@ -19,8 +20,12 @@ import { requireCustomer } from "./customers";
 
 const MIN = new Decimal(1); // Razorpay takes 1.00 at least
 
+/** Who is paid: the parts of a StoreCtx that paying needs, so the QR menu (docs/41), which has no store key, can pay too. */
+export type PayCtx = { businessId: number; mode: Mode; business: { currencyCode: string; name: string }; settings: { name: string } };
+export type PayAccount = PaymentAccount & { keys: RzpKeys };
+
 /** The shop's Razorpay account for this key's mode, when it can be used (connected, the secret readable). */
-export async function storePayAccount(ctx: StoreCtx): Promise<(PaymentAccount & { keys: RzpKeys }) | null> {
+export async function storePayAccount(ctx: Pick<PayCtx, "businessId" | "mode">): Promise<(PaymentAccount & { keys: RzpKeys }) | null> {
   const a = await paymentAccountOf(await getDb(), ctx.businessId, ctx.mode);
   if (!a) return null;
   const keys = await keysOf(a);
@@ -33,13 +38,13 @@ export type PayOptions = {
   prefill: { name: string | null; contact: string | null; email: string | null };
 };
 
-type Start = { purpose: "order" | "bill" | "account"; documentId: number | null; contactId: number; amount: Decimal; receipt: string; description: string };
+type Start = { purpose: "order" | "bill" | "account"; documentId: number | null; contactId: number; amount: Decimal; receipt: string; description: string; /** instead of the customer's saved details (a QR guest never gets those back) */ prefill?: PayOptions["prefill"] };
 
 /**
  * A Razorpay order for this amount, and its row here. An unpaid one made for the same thing and amount in the last
  * day is used again (a second tap, Try again), so the customer never has two open for one bill.
  */
-async function startPayment(ctx: StoreCtx, acc: PaymentAccount & { keys: RzpKeys }, p: Start): Promise<PayOptions> {
+export async function startPayment(ctx: PayCtx, acc: PayAccount, p: Start): Promise<PayOptions> {
   const amount = p.amount.toDecimalPlaces(2);
   if (amount.lt(MIN)) throw new StoreApiError(422, "NOTHING_TO_PAY", "There is nothing to pay online.");
   const db = await getDb();
@@ -57,11 +62,11 @@ async function startPayment(ctx: StoreCtx, acc: PaymentAccount & { keys: RzpKeys
     orderId = r.data.id;
     await db.insert(op).values({ businessId: ctx.businessId, mode: ctx.mode, purpose: p.purpose, documentId: p.documentId, contactId: p.contactId, rzpOrderId: orderId, amount: amount.toFixed(4), currency: ctx.business.currencyCode });
   }
-  const [c] = await db.select({ name: s.contacts.displayName, mobile: s.contacts.mobile, email: s.contacts.email }).from(s.contacts).where(eq(s.contacts.id, p.contactId));
+  const [c] = p.prefill ? [] : await db.select({ name: s.contacts.displayName, mobile: s.contacts.mobile, email: s.contacts.email }).from(s.contacts).where(eq(s.contacts.id, p.contactId));
   return {
     provider: "razorpay", keyId: acc.keyId, orderId, amount: toSubunits(amount.toFixed(2)), currency: ctx.business.currencyCode,
     name: ctx.settings.name || ctx.business.name, description: p.description,
-    prefill: { name: c?.name ?? null, contact: c?.mobile ?? null, email: c?.email ?? null },
+    prefill: p.prefill ?? { name: c?.name ?? null, contact: c?.mobile ?? null, email: c?.email ?? null },
   };
 }
 
@@ -120,7 +125,11 @@ export async function settleRzpPayment(businessId: number, onlineId: number, key
   if (pay.status === "captured") {
     await db.transaction((tx) => recordOnlinePaymentTx(tx, businessId, onlineId, pay));
     const [op] = await db.select({ purpose: s.ecomOnlinePayments.purpose, id: s.ecomOnlinePayments.documentId }).from(s.ecomOnlinePayments).where(eq(s.ecomOnlinePayments.id, onlineId));
-    if (op?.purpose === "order" && op.id) await autoAcceptOnline(businessId, op.id);
+    if (op?.purpose === "order" && op.id) {
+      await autoAcceptOnline(businessId, op.id);
+      const [d] = await db.select({ locationId: s.documents.locationId }).from(s.documents).where(eq(s.documents.id, op.id));
+      if (d?.locationId) await notifyLocation(d.locationId); // the shop's screens show it paid (a QR order starts to ring now)
+    }
     return "paid";
   }
   if (pay.status === "failed") {
@@ -129,6 +138,46 @@ export async function settleRzpPayment(businessId: number, onlineId: number, key
     return "failed";
   }
   return "pending";
+}
+
+/**
+ * What Razorpay's window gave the phone: the signature proves it came from there; the payment is then read back from
+ * Razorpay and recorded. Safe to send twice. `documentId` = it must be for this order.
+ */
+export async function confirmPayment(ctx: PayCtx, v: { orderId: string; paymentId: string; signature: string }, documentId?: number): Promise<{ op: typeof s.ecomOnlinePayments.$inferSelect; status: "paid" | "failed" | "pending" }> {
+  const db = await getDb();
+  const [op] = await db.select().from(s.ecomOnlinePayments).where(and(eq(s.ecomOnlinePayments.rzpOrderId, v.orderId), eq(s.ecomOnlinePayments.businessId, ctx.businessId), eq(s.ecomOnlinePayments.mode, ctx.mode)));
+  if (!op || (documentId && op.documentId !== documentId)) throw new StoreApiError(404, "NOT_FOUND", "No such payment.");
+  if (op.status === "paid") return { op, status: "paid" };
+  const acc = await storePayAccount(ctx);
+  if (!acc) throw new StoreApiError(422, "PAYMENT_UNAVAILABLE", "This store doesn't take payment online.");
+  if (!(await validPaymentSignature(acc.keys.keySecret, v.orderId, v.paymentId, v.signature))) throw new StoreApiError(400, "BAD_SIGNATURE", "This payment can't be confirmed: the signature doesn't match.", "razorpaySignature");
+  const r = await rzp.payment(acc.keys, v.paymentId);
+  if (!r.ok) throw new StoreApiError(502, "PAYMENT_CHECK_FAILED", "Razorpay can't be reached to confirm the payment. It will show as paid within a few minutes.");
+  if (r.data.order_id !== v.orderId) throw new StoreApiError(400, "BAD_FIELD", "This payment is for another order.", "razorpayPaymentId");
+  return { op, status: await settleRzpPayment(ctx.businessId, op.id, acc.keys, r.data) };
+}
+
+/**
+ * Ask Razorpay whether an order was paid after all (the phone never came back, no webhook), and record it if so.
+ * "unknown" = Razorpay can't say now: neither take money again nor drop the order.
+ */
+export async function recheckOrderPayment(businessId: number, documentId: number): Promise<"paid" | "unpaid" | "unknown"> {
+  const db = await getDb();
+  const ops = await db.select().from(s.ecomOnlinePayments).where(and(eq(s.ecomOnlinePayments.businessId, businessId), eq(s.ecomOnlinePayments.documentId, documentId), eq(s.ecomOnlinePayments.purpose, "order")));
+  if (ops.some((o) => o.status === "paid")) return "paid";
+  let sure = true;
+  for (const op of ops) {
+    const acc = await storePayAccount({ businessId, mode: op.mode });
+    if (!acc) { sure = false; continue; }
+    const r = await rzp.orderPayments(acc.keys, op.rzpOrderId);
+    if (!r.ok) { sure = false; continue; }
+    const p = r.data.items.find((x) => x.status === "captured") ?? r.data.items.find((x) => x.status === "authorized");
+    if (!p) continue;
+    try { if ((await settleRzpPayment(businessId, op.id, acc.keys, p)) === "paid") return "paid"; } catch (e) { console.error("razorpay recheck", { businessId, documentId, error: e instanceof Error ? e.message : String(e) }); }
+    sure = false;
+  }
+  return sure ? "unpaid" : "unknown";
 }
 
 /**
@@ -146,26 +195,15 @@ export async function verifyPayment(ctx: StoreCtx, req: Request) {
   const orderId = str("razorpayOrderId", /^order_[A-Za-z0-9]{6,40}$/);
   const paymentId = str("razorpayPaymentId", /^pay_[A-Za-z0-9]{6,40}$/);
   const signature = str("razorpaySignature", /^[0-9a-fA-F]{64}$/);
+  const { op, status } = await confirmPayment(ctx, { orderId, paymentId, signature });
   const db = await getDb();
-  const [op] = await db.select().from(s.ecomOnlinePayments).where(and(eq(s.ecomOnlinePayments.rzpOrderId, orderId), eq(s.ecomOnlinePayments.businessId, ctx.businessId), eq(s.ecomOnlinePayments.mode, ctx.mode)));
-  if (!op) throw new StoreApiError(404, "NOT_FOUND", "No such payment.");
-  const out = async (status: "paid" | "failed" | "pending") => {
-    const [d] = op.documentId ? await db.select({ publicId: s.documents.publicId, type: s.documents.type }).from(s.documents).where(eq(s.documents.id, op.documentId)) : [];
-    const [cur] = await db.select({ error: s.ecomOnlinePayments.error }).from(s.ecomOnlinePayments).where(eq(s.ecomOnlinePayments.id, op.id));
-    return {
-      status, purpose: op.purpose, amount: new Decimal(op.amount).toFixed(ctx.business.currencyPrecision),
-      orderId: op.purpose === "order" ? d?.publicId ?? null : null, billId: op.purpose === "bill" ? d?.publicId ?? null : null,
-      error: status === "failed" ? cur?.error ?? "The payment didn't go through." : null,
-    };
+  const [d] = op.documentId ? await db.select({ publicId: s.documents.publicId, type: s.documents.type }).from(s.documents).where(eq(s.documents.id, op.documentId)) : [];
+  const [cur] = await db.select({ error: s.ecomOnlinePayments.error }).from(s.ecomOnlinePayments).where(eq(s.ecomOnlinePayments.id, op.id));
+  return {
+    status, purpose: op.purpose, amount: new Decimal(op.amount).toFixed(ctx.business.currencyPrecision),
+    orderId: op.purpose === "order" ? d?.publicId ?? null : null, billId: op.purpose === "bill" ? d?.publicId ?? null : null,
+    error: status === "failed" ? cur?.error ?? "The payment didn't go through." : null,
   };
-  if (op.status === "paid") return out("paid");
-  const acc = await storePayAccount(ctx);
-  if (!acc) throw new StoreApiError(422, "PAYMENT_UNAVAILABLE", "This store doesn't take payment online.");
-  if (!(await validPaymentSignature(acc.keys.keySecret, orderId, paymentId, signature))) throw new StoreApiError(400, "BAD_SIGNATURE", "This payment can't be confirmed: the signature doesn't match.", "razorpaySignature");
-  const r = await rzp.payment(acc.keys, paymentId);
-  if (!r.ok) throw new StoreApiError(502, "PAYMENT_CHECK_FAILED", "Razorpay can't be reached to confirm the payment. It will show as paid within a few minutes.");
-  if (r.data.order_id !== orderId) throw new StoreApiError(400, "BAD_FIELD", "This payment is for another order.", "razorpayPaymentId");
-  return out(await settleRzpPayment(ctx.businessId, op.id, acc.keys, r.data));
 }
 
 /** The online-payment part of an order the customer sees (GET /orders/{id}). */

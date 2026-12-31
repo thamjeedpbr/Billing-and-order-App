@@ -22,6 +22,8 @@ export const LOCAL_TABLES = [
   "storage_configs", "backup_settings", "backup_targets", "backup_runs",
   // docs/40: companies moved to their shop PC — kept by the website only
   "offline_moves", "sync_closed",
+  // docs/41 §8: guests' phones and who gets messages — the website sends them, a PC never does
+  "guest_devices", "push_subscriptions", "order_pushes",
 ] as const;
 
 /** The website's databases. A PC's node is its licence series ("S1"…); "L" before it has one (development). */
@@ -64,3 +66,5 @@ export const REPAIR_PRICE_TABLES = ["repair_brands", "repair_charge_types", "rep
 export const REPAIR_ISSUE_TABLES = ["repair_charge_types", "repair_charge_defaults"];
 /** Job cards and stickers the shop arranged, parents first: downloaded by a PC updated to 0112 (client.ts REFRESH 6). */
 export const REPAIR_LAYOUT_TABLES = ["repair_layouts", "repair_layout_versions", "repair_layout_choices"];
+/** The QR menu, with the codes on the tables: downloaded by a PC updated to 0118 (client.ts REFRESH 11). */
+export const QR_MENU_TABLES = ["tables_", "qr_menu_items", "qr_menu_categories", "qr_menu_slides", "qr_menu_designs"];

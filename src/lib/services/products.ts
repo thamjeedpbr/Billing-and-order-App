@@ -159,6 +159,7 @@ export async function createProduct(raw: unknown): Promise<ActionResult<{ id: nu
       const [p] = await tx.insert(s.products).values({ ...toRow(input), ...(input.imageUrl ? { imageUrl: input.imageUrl } : {}), sku, businessId: bid, createdBy: session.user.id }).returning({ id: s.products.id });
       await saveVariations(tx, session, p!.id, sku, input, rate, []);
       await saveScaleFields(tx, session, p!.id, input);
+      await saveQrMenuField(tx, session, p!.id, input);
       await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "product", entityId: p!.id, action: "created" });
       return p!.id;
     });
@@ -185,6 +186,7 @@ export async function updateProduct(id: number, raw: unknown): Promise<ActionRes
       const ex = await tx.select({ id: s.variations.id }).from(s.variations).where(and(eq(s.variations.productId, id), isNull(s.variations.deletedAt)));
       await saveVariations(tx, session, id, sku, input, rate, ex.map((r) => r.id));
       await saveScaleFields(tx, session, id, input);
+      await saveQrMenuField(tx, session, id, input);
       // stock tracking turned on: the purchases already received come into stock now, at their own date and cost
       if (!existing.manageStock && toRow(input).manageStock) { const r = await bringInPastReceipts(tx, session.business!.id, session.user.id, id); if (r.purchases) stockAdded = r; }
       await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "product", entityId: id, action: "updated", ...(stockAdded ? { changes: { stockAddedFromPurchases: stockAdded } } : {}) });
@@ -270,6 +272,13 @@ async function saveScaleFields(tx: Tx, session: Session, productId: number, inpu
   if (!input.scaleFields || !can(session, "scales.items")) return;
   const { saveProductScaleFields } = await import("./scales");
   await saveProductScaleFields(tx, session.business!.id, productId, { onScale: input.scaleOn, plu: input.type === "single" ? input.scalePlu : null, shelfDays: input.scaleShelfDays }, session.business!.settings as Record<string, unknown> | null);
+}
+
+/** docs/41: the form's "Show on the public menu" — only when it showed the switch and the user may arrange the menu. */
+async function saveQrMenuField(tx: Tx, session: Session, productId: number, input: ProductInput) {
+  if (!input.qrMenuFields || !can(session, "qr_menu.arrange")) return;
+  const { setOnMenuTx } = await import("./qr-menu");
+  await setOnMenuTx(tx, session, [productId], input.qrMenuOn);
 }
 
 function dbError(e: unknown): ActionResult<never> {
@@ -400,5 +409,5 @@ export async function productFormOptions(session: Session, opts: { stockFromId?:
     opts.stockFromId ? lookupOne("stockSources", opts.stockFromId) : Promise.resolve(null),
   ]);
   // showCost: the purchase cost fields (the server keeps the stored cost for users who can't see it)
-  return { sym: session.business!.currencySymbol, showCost: can(session, "product.view_purchase_price"), canAddBrand: can(session, "product.brands.manage"), kitchen: !!session.business!.enabledModules?.kitchen, scales: can(session, "scales.items"), units, brands, categories, taxCats, priceGroups, attrs, stations, stockSource };
+  return { sym: session.business!.currencySymbol, showCost: can(session, "product.view_purchase_price"), canAddBrand: can(session, "product.brands.manage"), kitchen: !!session.business!.enabledModules?.kitchen, scales: can(session, "scales.items"), qrMenu: can(session, "qr_menu.arrange"), units, brands, categories, taxCats, priceGroups, attrs, stations, stockSource };
 }
