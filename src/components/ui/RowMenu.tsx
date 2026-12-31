@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useRef, useState } from "react";
 import { Icon } from "@/components/shell/icons";
+import { FloatMenu } from "./FloatMenu";
 import { BottomSheet } from "./phone";
 import { CardRow, InCard, type RowAction } from "./RowActions";
 
@@ -16,13 +17,6 @@ export function MoreMenu({ items }: { items: MenuItem[] }) {
   const [sheet, setSheet] = useState(false); // phones: the choices come up from the bottom, big enough to tap
   const press = () => { if (window.matchMedia("(max-width: 639px)").matches) setSheet(true); else setOpen((o) => !o); };
   const ref = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const click = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } };
-    document.addEventListener("mousedown", click); document.addEventListener("keydown", key);
-    return () => { document.removeEventListener("mousedown", click); document.removeEventListener("keydown", key); };
-  }, [open]);
   const card = useContext(InCard);
   if (!items.length) return null;
   if (card) return <CardRow items={items.map(asAction)} />;
@@ -46,11 +40,11 @@ export function MoreMenu({ items }: { items: MenuItem[] }) {
         </BottomSheet>
       )}
       {open && (
-        <div role="menu" className="menu menu-right !min-w-44 !rounded-lg text-ink" onClick={() => setOpen(false)}>
+        <FloatMenu anchor={ref} className="!min-w-44" onClose={() => setOpen(false)} onClick={() => setOpen(false)}>
           {items.map((it) => it.href
             ? <Link key={it.label} role="menuitem" prefetch={false} href={it.href} className={`${item} ${it.danger ? "!text-stop hover:!bg-stop-soft" : "!text-ink hover:!bg-brand-soft hover:!text-accent-2"} !justify-start !gap-2`}><Icon name={it.icon} className="h-4 w-4 text-ink-soft" />{it.label}</Link>
             : <button key={it.label} role="menuitem" type="button" onClick={it.onClick} className={`${item} ${it.danger ? "text-stop hover:bg-stop-soft" : "text-ink hover:bg-brand-soft hover:text-accent-2"}`}><Icon name={it.icon} className={`h-4 w-4 ${it.danger ? "" : "text-ink-soft"}`} />{it.label}</button>)}
-        </div>
+        </FloatMenu>
       )}
     </span>
   );
