@@ -109,6 +109,7 @@
 .qm-linename b { display: block; font-weight: 600; line-height: 1.3; }
 .qm-linename span { color: var(--qm-soft-text); }
 .qm-link { min-height: 44px; font-weight: 500; color: color-mix(in srgb, var(--qm-button) 80%, var(--qm-text)); }
+.qm-link + .qm-link { margin-left: 24px; }
 .qm-linenote, .qm-field input { display: block; width: 100%; height: 46px; margin-top: 8px; padding: 0 12px; border: 1px solid var(--qm-line); border-radius: 10px; background: var(--qm-card); color: var(--qm-text); font-size: 16px; }
 .qm-linenote::placeholder { color: var(--qm-soft-text); opacity: 1; }
 .qm-field { display: block; margin-top: 14px; }
