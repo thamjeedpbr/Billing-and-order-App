@@ -14,28 +14,41 @@ import { SHOP_TYPES, shopTypeModules, type ShopType } from "@/lib/modules/shop-t
  */
 const PREFIX: Record<string, string> = { sale: "INV", sales_order: "SO", purchase: "PUR", sale_return: "CN", purchase_return: "DN", stock_adjustment: "ADJ", stock_transfer: "TR", production: "PR", expense: "EXP", receipt_voucher: "RV", payment_voucher: "PV", journal: "JV" };
 
+/**
+ * Brings the permission registry to this version's PERMISSIONS. Runs on every release for every database, from far away:
+ * keep it to a handful of statements, never one per permission (a round trip each made it take minutes per database).
+ */
 export async function seedPermissionRegistry(db: Db) {
-  // which narrowing keys this seed adds for the first time (an empty registry is a new database: its roles come from DEFAULT_ROLES)
   const known = new Set((await db.execute<{ key: string }>(sql`select key from permissions`)).map((r) => r.key));
-  const adding = known.size ? Object.keys(PERMISSION_GRANTS_ON_ADD).filter((k) => !known.has(k)) : [];
-  for (const [i, p] of PERMISSIONS.entries()) {
+  await db.insert(s.permissions).values(PERMISSIONS.map((p, i) => {
     const [module, ...rest] = p.key.split(".");
-    await db.insert(s.permissions).values({ key: p.key, module: module!, action: rest.join("."), label: p.label, groupLabel: p.group, isDangerous: !!p.dangerous, sortOrder: i })
-      .onConflictDoUpdate({ target: s.permissions.key, set: { label: p.label, groupLabel: p.group, isDangerous: !!p.dangerous, sortOrder: i } });
+    return { key: p.key, module: module!, action: rest.join("."), label: p.label, groupLabel: p.group, isDangerous: !!p.dangerous, sortOrder: i };
+  })).onConflictDoUpdate({ target: s.permissions.key, set: {
+    label: sql`excluded.label`,
+    groupLabel: sql`coalesce(excluded.group_label, ${s.permissions.groupLabel})`, // a key without a group keeps what is stored
+    isDangerous: sql`excluded.is_dangerous`,
+    sortOrder: sql`excluded.sort_order`,
+  } });
+
+  // the narrowing keys this seed added for the first time (an empty registry is a new database: its roles come from DEFAULT_ROLES)
+  const adding = known.size ? Object.entries(PERMISSION_GRANTS_ON_ADD).filter(([k]) => !known.has(k)) : [];
+  if (adding.length) {
+    // one statement for all of them, so no `from` may itself be a key added here (tests/permission-registry.test.ts)
+    const grants = sql`(values ${sql.join(adding.map(([k, g]) => sql`(${k}::text, ${g.from}::text)`), sql`, `)}) as g(key, held)`;
+    const excepted = adding.flatMap(([k, g]) => g.exceptRoles.map((name) => sql`(${k}::text, ${name}::text)`));
+    const except = excepted.length ? sql`and (g.key, r.name) not in (${sql.join(excepted, sql`, `)})` : sql``;
+    await db.execute(sql`insert into role_permissions (role_id, permission_key) select r.id, g.key from roles r cross join ${grants}
+      where (g.held = '*' or exists (select 1 from role_permissions rp where rp.role_id = r.id and rp.permission_key = g.held)) ${except} on conflict do nothing`);
+    await db.execute(sql`insert into user_permission_overrides (user_id, permission_key, effect) select o.user_id, g.key, o.effect from user_permission_overrides o join ${grants} on o.permission_key = g.held on conflict do nothing`);
   }
-  for (const k of adding) {
-    const { from, exceptRoles } = PERMISSION_GRANTS_ON_ADD[k]!;
-    const except = exceptRoles.length ? sql`and r.name not in (${sql.join(exceptRoles.map((n) => sql`${n}`), sql`, `)})` : sql``;
-    if (from === "*") { await db.execute(sql`insert into role_permissions (role_id, permission_key) select r.id, ${k} from roles r where true ${except} on conflict do nothing`); continue; }
-    await db.execute(sql`insert into role_permissions (role_id, permission_key) select rp.role_id, ${k} from role_permissions rp join roles r on r.id = rp.role_id where rp.permission_key = ${from} ${except} on conflict do nothing`);
-    await db.execute(sql`insert into user_permission_overrides (user_id, permission_key, effect) select user_id, ${k}, effect from user_permission_overrides where permission_key = ${from} on conflict do nothing`);
-  }
-  // a retired key: whoever had it gets its replacements, then it goes (the delete cascades to its grants). Idempotent.
+
+  // a retired key: whoever had it gets its replacements, then it goes (the delete cascades to its grants). Idempotent:
+  // once it is out of the registry nobody can hold it (foreign key), so there is nothing to ask the database.
   for (const [old, keys] of Object.entries(PERMISSION_SPLITS)) {
-    for (const k of keys) {
-      await db.execute(sql`insert into role_permissions (role_id, permission_key) select role_id, ${k} from role_permissions where permission_key = ${old} on conflict do nothing`);
-      await db.execute(sql`insert into user_permission_overrides (user_id, permission_key, effect) select user_id, ${k}, effect from user_permission_overrides where permission_key = ${old} on conflict do nothing`);
-    }
+    if (!known.has(old)) continue;
+    const replacements = sql`(values ${sql.join(keys.map((k) => sql`(${k}::text)`), sql`, `)}) as n(key)`;
+    await db.execute(sql`insert into role_permissions (role_id, permission_key) select rp.role_id, n.key from role_permissions rp cross join ${replacements} where rp.permission_key = ${old} on conflict do nothing`);
+    await db.execute(sql`insert into user_permission_overrides (user_id, permission_key, effect) select o.user_id, n.key, o.effect from user_permission_overrides o cross join ${replacements} where o.permission_key = ${old} on conflict do nothing`);
     await db.execute(sql`delete from permissions where key = ${old}`);
   }
 }
