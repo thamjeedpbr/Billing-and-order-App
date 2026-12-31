@@ -1,7 +1,7 @@
 # 41 — QR menu and table ordering
 
-**Status: Q1 and Q1b built (2026-12-31), the rest is a plan.** Guests can scan a code and read the arranged menu; they
-can't order yet (§13 says where the code is). Mock-up: `mockups/qr-menu.html` (clickable: place an order on the phone, hear the
+**Status: Q1, Q1b and Q2 built (2026-12-31), the rest is a plan.** Guests scan a code, order and pay the staff; every screen
+rings until somebody accepts. Paying online, push messages and offers are later steps (§13 says where the code is). Mock-up: `mockups/qr-menu.html` (clickable: place an order on the phone, hear the
 alarm, accept it, see the phone change).
 
 A guest scans the code on a table (or a counter, a room, a parking bay), sees the shop's menu on their own phone, and
@@ -18,7 +18,7 @@ says it was accepted, and later that it is ready.
 | Razorpay, checking, webhook, refunds | docs/27 §7d: `lib/store/pay.ts`, `services/online-pay.ts` |
 | Pricing, tax and round-off on the server | `priceCart` in `lib/store/orders.ts`, `computeLine` / `computeTotals` |
 | Tables | `tables_` and `documents.table_id`; the kitchen ticket prints the table. Managed on QR menu › Tables & codes |
-| Several orders of one table on one bill | `services/sale-merge.ts`; to be checked against orders in phase Q2 |
+| Several orders of one table on one bill | A known customer's: "Add to today's bill?" when billing. Walk-in orders are billed one by one (§12) |
 
 New: the guest pages, the menu arrangement, codes, tables screen, and push notifications (there is none in the app today).
 
@@ -208,11 +208,12 @@ Permissions: `qr_menu.view`, `qr_menu.arrange`, `qr_menu.design`, `qr_menu.table
 
 ## 12. To decide
 
-1. **Table bills:** one bill for all of a table's orders at the end (proposed), or a bill per order?
+1. **Table bills:** one bill for all of a table's orders at the end (proposed), or a bill per order? Today it is a bill per
+   order when no phone number was given: a walk-in bill must be paid in full, and `sale-merge` refuses walk-in bills.
 2. **Delivery** from a QR code (a code on a leaflet, with an address)? "Cash on delivery" was asked for. Proposed: tables
    and areas first, and an area may be switched to "deliver to an address" using the Online store's delivery charge.
 
-## 13. What is built (Q1, Q1b)
+## 13. What is built (Q1, Q1b, Q2)
 
 | Part | Where |
 |---|---|
@@ -225,6 +226,10 @@ Permissions: `qr_menu.view`, `qr_menu.arrange`, `qr_menu.design`, `qr_menu.table
 | Guest page `/m/<token>`, its manifest and icon, the service worker | `src/app/(guest)/m`, `public/m/sw.js` |
 | Its content policy (a new nonce each time, no script but the page's own) | `src/proxy.ts` |
 | Table cards, six on an A4 page | `/qr-menu/codes` |
+| Ordering rules: settings, limits, what a phone may send, the order's stages for the guest | `src/lib/qr-menu/order.ts` |
+| Placing, reading and cancelling an order; its routes `/m/<token>/order` and `/order/<id>` | `src/lib/services/qr-order.ts`, `src/app/(guest)/m/[token]/order` |
+| Cart, order page, and following the order (every 4 seconds while it waits, then 15) | `useCart.ts`, `GuestOrder.tsx`, `useOrders.ts` in `src/components/qr-menu` |
+| The table in the alarm, orders board, order page, POS orders and kitchen screen | `OrderAlerts.tsx`, `services/order-flow.ts`, `services/sales-orders.ts`, `services/kitchen.ts` |
 
 - A token is `<business>-<26 letters>`: a table's (`tables_.qr_token`) or the menu's own (`settings.qrMenu.shopToken`,
   what an installed menu opens). A new code or a deleted table stops the old one at once.
@@ -233,5 +238,15 @@ Permissions: `qr_menu.view`, `qr_menu.arrange`, `qr_menu.design`, `qr_menu.table
 - "Sold out today" is a date in the business's time zone, so it ends by itself.
 - A design is refused if it hides the name, price, table, category bar or button (on the server by its rules, then in the
   preview by measuring the page at a small phone's width).
-- Not checked yet: a design made by ChatGPT itself, and installing on a real iPhone and Android phone.
-- Tests: `tests/qr-menu-design.test.ts`, `tests/qr-menu-services.test.ts`.
+- **Ordering.** The server prices from `guestMenu()`: an item that is hidden, sold out or at another price than the guest saw is
+  refused and the menu reloads. One key per cart as it stands makes a retry the same order. Stock isn't checked: "Sold out
+  today" is the switch for that.
+- A name without a phone number stays on the order (`meta.online.name`), shown in place of "Walk-in customer". A number
+  finds or makes the customer; an existing one is never changed, and nothing about them goes back to the phone.
+- A rejected order shows its reason to the guest only when it is one from Settings › Accepting orders, unchanged. A reason typed by
+  staff, or a note added to one, isn't shown.
+- QR orders ring outside the Online store's hours too, whatever "Only in shop hours" says. The QR menu's own "Only in opening
+  hours" is offered when the Online store module is on, as the hours are set there.
+- Bill it, on computers, asks how a walk-in guest paid, as phones already did.
+- Not checked yet: a design made by ChatGPT itself, and installing and ordering on a real iPhone and Android phone.
+- Tests: `tests/qr-menu-design.test.ts`, `tests/qr-menu-services.test.ts`, `tests/qr-menu-orders.test.ts`.

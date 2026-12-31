@@ -26,7 +26,7 @@ export type OnlinePaymentRow = {
 type Online = { guest?: boolean; phone?: string; name?: string; email?: string | null; channel?: string; payment?: string; test?: boolean };
 type Addr = { line1?: string; line2?: string; landmark?: string; city?: string; pincode?: string; lat?: number; lng?: number; phone?: string; contactName?: string } | null;
 
-const PAYMENT: Record<string, string> = { cod: "Cash on delivery", pay_at_pickup: "Pay at pickup", online: "Pay online" };
+const PAYMENT: Record<string, string> = { cod: "Cash on delivery", pay_at_pickup: "Pay at pickup", online: "Pay online", later: "Pays later", cash: "Cash at the table" };
 
 export function OnlineOrderCard({ orderId, meta, address, customerName, canBlock, canSaveAddress, payments = [], canRefund = false, sym = "₹" }: {
   orderId: number; meta: Record<string, unknown>; address: Addr; customerName: string | null; canBlock: boolean; canSaveAddress: boolean;
@@ -40,6 +40,7 @@ export function OnlineOrderCard({ orderId, meta, address, customerName, canBlock
   const { ask, confirmDialog } = useConfirm();
   const [busy, setBusy] = useState(false);
   const o = (meta.online ?? {}) as Online;
+  const qr = o.channel === "qr";
   const saved = typeof meta.addressSaved === "number";
   const line = address ? [address.line1, address.line2, address.landmark, [address.city, address.pincode].filter(Boolean).join(" ")].filter(Boolean).join(", ") : "";
   const pin = address?.lat != null && address?.lng != null ? `https://www.google.com/maps?q=${address.lat},${address.lng}` : null;
@@ -51,7 +52,7 @@ export function OnlineOrderCard({ orderId, meta, address, customerName, canBlock
     if (r.ok) { toast(done); router.refresh(); } else toast(r.error?.message ?? "Something went wrong", "error");
   };
   const block = async () => {
-    if (await ask({ title: "Block this number?", message: "The shop front stops taking orders and sign-in codes from it. The customer stays as they are. Unblock in Online store › Store settings › Checkout.", confirmLabel: "Block" })) {
+    if (await ask({ title: "Block this number?", message: "The shop front and the QR menu stop taking orders from it. The customer stays as they are. Unblock in Online store › Store settings › Checkout.", confirmLabel: "Block" })) {
       await go(() => blockOrderNumberAction({ orderId }), "Number blocked");
     }
   };
@@ -59,15 +60,15 @@ export function OnlineOrderCard({ orderId, meta, address, customerName, canBlock
   return (
     <Card className="p-3">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">Online order</span>
-        {o.guest ? <Badge tone="amber">Guest · not verified by a code</Badge> : <Badge tone="blue">Signed in with a code</Badge>}
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">{qr ? "Ordered from the table" : "Online order"}</span>
+        {qr ? null : o.guest ? <Badge tone="amber">Guest · not verified by a code</Badge> : <Badge tone="blue">Signed in with a code</Badge>}
         {o.test && <Badge tone="neutral">Test</Badge>}
         {o.payment === "online" ? (paid.length ? <Badge tone="blue">Paid online</Badge> : payments.some((p) => p.status === "failed") ? <Badge tone="red">Payment not done</Badge> : <Badge tone="amber">Payment pending</Badge>)
           : o.payment && <span className="text-[12.5px] text-ink-soft">{PAYMENT[o.payment] ?? o.payment}</span>}
       </div>
       <div className="mt-2 grid gap-x-4 gap-y-1.5 text-[13.5px] sm:grid-cols-[130px_1fr]">
         {o.phone && <><span className="text-ink-soft">Number</span><span><PhoneText value={o.phone} /></span></>}
-        {o.guest && o.name && o.name !== customerName && <><span className="text-ink-soft">Name given</span><span>{o.name} <span className="text-[12px] text-ink-soft">(the customer is saved as {customerName ?? "—"})</span></span></>}
+        {o.guest && o.name && o.name !== customerName && <><span className="text-ink-soft">Name given</span><span>{o.name} <span className="text-[12px] text-ink-soft">{qr && !o.phone ? "(no phone number, so it is on the walk-in customer)" : `(the customer is saved as ${customerName ?? "—"})`}</span></span></>}
         {o.guest && o.email && <><span className="text-ink-soft">Email given</span><span>{o.email}</span></>}
         {address && <>
           <span className="text-ink-soft">Deliver to</span>

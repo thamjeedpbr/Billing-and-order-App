@@ -130,16 +130,17 @@ export async function orderPoll(session: Session): Promise<OrderPoll> {
   const staff = sql`(d.source is distinct from 'web' and d.created_by is distinct from ${session.user.id} and d.created_at > now() - interval '30 minutes'
     and (d.type = 'sales_order' and (d.status = 'draft' or d.status = 'confirmed' and coalesce(d.kitchen_status, 'sent') = 'sent' and d.meta->'preparingAt' is null)
       or d.type = 'sale' and d.status = 'final' and d.is_kitchen_order and d.parent_id is null and d.kitchen_status = 'sent'))`;
-  const which = [cfg.online ? online : null, cfg.staff ? staff : null].filter((x) => x !== null);
+  // a guest at a table is in the shop: their order rings outside the online store's hours too
+  const which = [cfg.online ? (open ? online : sql`(${online} and d.meta->'online'->>'channel' = 'qr')`) : null, cfg.staff && open ? staff : null].filter((x) => x !== null);
   const [counts, rows, ready] = await Promise.all([
     db.execute<{ n: number }>(sql`select count(*)::int as n from documents d where d.business_id = ${bid} and d.type = 'sales_order' and d.status = 'draft' ${inLocations(session)}`),
-    cfg.enabled && open && which.length ? db.execute<{
+    cfg.enabled && which.length ? db.execute<{
       id: number; doc_no: string | null; type: string; status: string; source: string | null; order_type: string | null; customer: string | null; total: string; notes: string | null;
-      address: Record<string, string> | null; online: { guest?: boolean; name?: string; payment?: string; paymentStatus?: string } | null; auto: boolean; created_at: string; items: string[] | null;
+      address: Record<string, string> | null; online: { channel?: string; guest?: boolean; name?: string; payment?: string; paymentStatus?: string } | null; auto: boolean; created_at: string; items: string[] | null; table_name: string | null;
     }>(sql`
       select d.id, d.doc_no, d.type, d.status, d.source, d.order_type, c.display_name as customer, d.grand_total::text as total, d.notes, d.delivery_address as address, d.meta->'online' as online,
-        coalesce(d.meta->>'autoAccepted' = 'true', false) as auto, d.created_at,
-        (select json_agg(concat(coalesce(nullif(dl.description, ''), p.name || case when v.name <> 'DEFAULT' then ' - ' || v.name else '' end), ' ', trim_scale(dl.quantity::numeric), coalesce(' ' || u.short_name, '')) order by dl.line_no)
+        coalesce(d.meta->>'autoAccepted' = 'true', false) as auto, d.created_at, (select t.name from tables_ t where t.id = d.table_id) as table_name,
+        (select json_agg(concat(coalesce(nullif(dl.description, ''), p.name || case when v.name <> 'DEFAULT' then ' - ' || v.name else '' end), ' ', trim_scale(dl.quantity::numeric), coalesce(' ' || u.short_name, ''), ' (' || nullif(dl.kitchen_note, '') || ')') order by dl.line_no)
           from document_lines dl join products p on p.id = dl.product_id join variations v on v.id = dl.variation_id left join units u on u.id = coalesce(dl.unit_id, p.unit_id) where dl.document_id = d.id) as items
       from documents d left join contacts c on c.id = d.contact_id
       where d.business_id = ${bid} and d.created_at > now() - interval '24 hours' and d.meta->'reviewed' is null and (${sql.join(which, sql` or `)}) ${inLocations(session)}
@@ -149,7 +150,7 @@ export async function orderPoll(session: Session): Promise<OrderPoll> {
   ]);
   const orders: AlertOrder[] = [...rows].map((r) => ({
     id: Number(r.id), docNo: r.doc_no, sale: r.type === "sale", online: r.source === "web", toAccept: r.status === "draft", auto: r.auto, orderType: r.order_type,
-    customer: r.online?.guest && r.online.name ? r.online.name : r.customer, guest: !!r.online?.guest, total: String(r.total), payment: r.online?.payment ?? null, paidOnline: r.online?.paymentStatus === "paid",
+    customer: r.online?.guest && r.online.name ? r.online.name : r.customer, guest: !!r.online?.guest && r.online.channel !== "qr", table: r.table_name, total: String(r.total), payment: r.online?.payment ?? null, paidOnline: r.online?.paymentStatus === "paid",
     place: r.address ? [r.address.line1, r.address.landmark, r.address.city].filter(Boolean).join(", ") || null : null, notes: r.notes, items: r.items ?? [], createdAt: new Date(r.created_at).toISOString(),
   }));
   return { now: Date.now(), waiting: Number(counts[0]?.n ?? 0), orders, ready: ready.map((r) => ({ id: Number(r.id), token: String(r.token) })) };

@@ -40,6 +40,6 @@ export default async function MenuPage({ params }: Params) {
   return <>
     {/* Chrome may offer to install before the page is ready: keep the offer for our button */}
     <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: `addEventListener("beforeinstallprompt",function(e){e.preventDefault();window.__qmInstall=e;dispatchEvent(new Event("qm-install"))})` }} />
-    <GuestPage menu={p.menu} table={p.table} token={p.token} businessId={p.businessId} install={p.install} />
+    <GuestPage menu={p.menu} table={p.table} token={p.token} businessId={p.businessId} install={p.install} order={p.order} />
   </>;
 }

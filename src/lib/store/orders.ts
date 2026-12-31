@@ -217,7 +217,7 @@ function noteOf(v: unknown): string | null {
 }
 
 /** The staff user online orders are recorded under (`created_by` must be someone): the business's first active user. */
-async function onlineActor(tx: Tx, bid: number): Promise<number> {
+export async function onlineActor(tx: Tx, bid: number): Promise<number> {
   const [u] = await (tx as Db).select({ id: s.users.id }).from(s.users).where(and(eq(s.users.businessId, bid), eq(s.users.isActive, true))).orderBy(asc(s.users.id)).limit(1);
   if (!u) throw new StoreApiError(503, "STORE_UNAVAILABLE", "This store can't take orders yet.");
   return u.id;
@@ -231,7 +231,7 @@ async function guestLimits(db: Db, ctx: StoreCtx, phone: string, ipHash: string)
            count(*) filter (where meta->'online'->>'ip' = ${ipHash})::int as ip,
            count(*)::int as store
     from documents where business_id = ${ctx.businessId} and type = 'sales_order' and source = 'web' and created_at > now() - interval '1 day'
-      and meta->'online'->>'guest' = 'true' and coalesce((meta->'online'->>'test')::boolean, false) = ${test}`);
+      and meta->'online'->>'guest' = 'true' and coalesce(meta->'online'->>'channel', '') <> 'qr' and coalesce((meta->'online'->>'test')::boolean, false) = ${test}`);
   if ((r?.phone ?? 0) >= ORDER.guestPerPhoneHour) throw new StoreApiError(429, "ORDER_LIMIT", "Several orders were just placed with this number. Try again in an hour, or call the shop.");
   if ((r?.ip ?? 0) >= ORDER.guestPerIpDay) throw new StoreApiError(429, "ORDER_LIMIT", "Too many orders from this connection today. Call the shop to order.");
   if ((r?.store ?? 0) >= ctx.settings.guestDailyLimit) throw new StoreApiError(429, "ORDER_LIMIT", "The store can't take more orders without a sign-in code today. Sign in with the WhatsApp code, or call the shop.");

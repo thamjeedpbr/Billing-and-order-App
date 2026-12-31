@@ -1,5 +1,6 @@
 import Decimal from "decimal.js";
 import type { CleanDesign } from "./design";
+import { qrOrderSettings, type QrOrderSettings } from "./order";
 
 /**
  * docs/41 — the QR menu's rules shared by its screens, the services and the guest page. Pure: no database, no
@@ -72,6 +73,8 @@ export type QrMenuSettings = {
   pictures: MenuPicture[];
   /** the menu's own address without a table, /m/<token>: the installed app opens it */
   shopToken: string | null;
+  /** ordering from the table (lib/qr-menu/order.ts) */
+  order: QrOrderSettings;
 };
 export const MAX_NOTE = 200, MAX_PICTURES = 20, MAX_MENU_ITEMS = 1000, MAX_SLIDES = 12, KEEP_DESIGNS = 10;
 export const BLOCK_ID = /^[a-z0-9-]{1,30}$/;
@@ -107,7 +110,7 @@ export function qrMenuSettings(settings: Record<string, unknown> | null | undefi
     note: text(r.note, MAX_NOTE), colors: menuColors(r.colors), shopName: text(r.shopName, 60), tagline: text(r.tagline, 80),
     iconKey: typeof r.iconKey === "string" ? r.iconKey : null, install: r.install !== false,
     pictures: (Array.isArray(r.pictures) ? (r.pictures as MenuPicture[]) : []).filter((p) => p && PICTURE_NAME.test(String(p.name)) && typeof p.key === "string").slice(0, MAX_PICTURES),
-    shopToken: typeof r.shopToken === "string" ? r.shopToken : null,
+    shopToken: typeof r.shopToken === "string" ? r.shopToken : null, order: qrOrderSettings(r.order),
   };
 }
 
@@ -122,6 +125,8 @@ export type GuestMenuData = {
   shop: string; tagline: string; sym: string;
   bar: "top" | "bottom"; look: "grid" | "list"; note: string; colors: MenuColors; sections: MenuSection[];
   categories: Array<{ id: number; name: string }>; items: MenuItem[]; slides: MenuSlide[]; design: CleanDesign | null;
+  /** the shop takes orders from the menu */
+  ordering: boolean;
 };
 
 /** A product as the staff arrange it: with what guests don't see. */
@@ -154,7 +159,7 @@ export function guestMenu(a: { settings: QrMenuSettings; shop: string; sym: stri
   return {
     shop: a.settings.shopName || a.shop, tagline: a.settings.tagline, sym: a.sym, bar: a.settings.bar, look: a.settings.look, note: a.settings.note, colors: a.settings.colors,
     sections: a.settings.sections.filter((x) => x.on), categories, items,
-    slides: a.slides.filter((x) => slideLive(x, a.today)).map(({ id, kind, image, title, subtitle, link }) => ({ id, kind, image, title, subtitle, link: opens(link) })), design: a.design,
+    slides: a.slides.filter((x) => slideLive(x, a.today)).map(({ id, kind, image, title, subtitle, link }) => ({ id, kind, image, title, subtitle, link: opens(link) })), design: a.design, ordering: a.settings.order.on,
   };
 }
 

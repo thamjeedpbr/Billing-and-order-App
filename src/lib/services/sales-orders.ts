@@ -517,7 +517,10 @@ export async function pendingOrders(session: Session, locationId: number, q?: st
     promisedAt: s.documents.promisedAt,
     grandTotal: s.documents.grandTotal,
     paidTotal: s.documents.paidTotal,
-    customer: s.contacts.displayName,
+    /** the name a guest at a table gave, when the order is on the walk-in customer */
+    customer: sql<string | null>`coalesce(case when ${s.contacts.isDefault} then nullif(${s.documents.meta}->'online'->>'name', '') end, ${s.contacts.displayName})`,
+    /** the table or area it is for (docs/41) */
+    table: TABLE_NAME,
     mobile: s.contacts.mobile,
     createdAt: s.documents.createdAt,
     items: ITEMS,
@@ -626,9 +629,11 @@ const BOARD_TAB = {
 const KITCHEN_OR_ORDER = sql`(${s.documents.type} = 'sales_order' or (${s.documents.type} = 'sale' and ${s.documents.isKitchenOrder} and ${s.documents.status} <> 'draft' and ${s.documents.parentId} is null))`;
 
 /** An order placed on the shop front (Store API, docs/27 §7b). */
+/** The table's name, from its code on the order. */
+const TABLE_NAME = sql<string | null>`(select t.name from tables_ t where t.id = ${s.documents.tableId})`;
 const ONLINE = sql`(${s.documents.type} = 'sales_order' and ${s.documents.source} = 'web')`;
 /** What the orders list shows of an online order: guest or signed in, how it is paid, what came in online. */
-export type OnlineListInfo = { guest: boolean; payment: "cod" | "pay_at_pickup" | "online" | null; paid: string | null; method: string | null; failed: boolean };
+export type OnlineListInfo = { /** from a table's code (docs/41) */ qr: boolean; guest: boolean; payment: "cod" | "pay_at_pickup" | "online" | "later" | "cash" | null; paid: string | null; method: string | null; failed: boolean };
 
 export async function salesOrdersKpis(session: Session) {
   assertServerSession(session);
@@ -735,7 +740,7 @@ export async function listSalesOrders(session: Session, q: { search?: string; st
   else if (q.pay === "unpaid") conds.push(sql`${s.documents.paidTotal} < ${s.documents.grandTotal} - 0.005`);
   if (q.search) {
     const term = `%${q.search.trim()}%`;
-    conds.push(or(ilike(s.documents.docNo, term), ilike(s.documents.tokenNo, term), ilike(s.contacts.displayName, term), ilike(s.contacts.mobile, term))!);
+    conds.push(or(ilike(s.documents.docNo, term), ilike(s.documents.tokenNo, term), ilike(s.contacts.displayName, term), ilike(s.contacts.mobile, term), sql`${s.documents.meta}->'online'->>'name' ilike ${term}`, sql`${TABLE_NAME} ilike ${term}`)!);
   }
 
   const where = and(...conds);
@@ -763,7 +768,11 @@ export async function listSalesOrders(session: Session, q: { search?: string; st
     readyAt: sql<string | null>`(select max(tl.ready_at) from kitchen_ticket_lines tl join kitchen_tickets kt on kt.id = tl.ticket_id where kt.document_id = ${s.documents.id})`,
     grandTotal: s.documents.grandTotal,
     paidTotal: s.documents.paidTotal,
-    customer: s.contacts.displayName,
+    /** the name a guest at a table gave, when the order is on the walk-in customer */
+    customer: sql<string | null>`coalesce(case when ${s.contacts.isDefault} then nullif(${s.documents.meta}->'online'->>'name', '') end, ${s.contacts.displayName})`,
+    /** the table or area it is for (docs/41) */
+    table: TABLE_NAME,
+    walkIn: s.contacts.isDefault,
     customerMobile: s.contacts.mobile,
     location: s.locations.name,
     items: ITEMS,
@@ -771,7 +780,8 @@ export async function listSalesOrders(session: Session, q: { search?: string; st
     itemsText: sql<string | null>`(select string_agg(concat(coalesce(nullif(dl.description, ''), p.name || case when v.name <> 'DEFAULT' then ' - ' || v.name else '' end), ' ', trim_scale(dl.quantity::numeric), ' ' || u.short_name), ', ' order by dl.line_no)
       from document_lines dl join products p on p.id = dl.product_id join variations v on v.id = dl.variation_id left join units u on u.id = coalesce(dl.unit_id, p.unit_id) where dl.document_id = ${s.documents.id})`,
     online: sql<OnlineListInfo | null>`case when ${ONLINE} then jsonb_build_object(
-      'guest', coalesce((${s.documents.meta}->'online'->>'guest')::boolean, false),
+      'qr', coalesce(${s.documents.meta}->'online'->>'channel' = 'qr', false),
+      'guest', coalesce((${s.documents.meta}->'online'->>'guest')::boolean, false) and coalesce(${s.documents.meta}->'online'->>'channel', '') <> 'qr',
       'payment', ${s.documents.meta}->'online'->>'payment',
       'paid', (select sum(op.amount)::text from ecom_online_payments op where op.business_id = ${s.documents.businessId} and op.document_id = ${s.documents.id} and op.status = 'paid'),
       'method', (select op.method from ecom_online_payments op where op.business_id = ${s.documents.businessId} and op.document_id = ${s.documents.id} and op.status = 'paid' order by op.paid_at desc nulls last limit 1),
@@ -814,7 +824,7 @@ export async function getSalesOrder(session: Session, id: number) {
   // same locations as the orders list (locationFilter): an order elsewhere is "not found", not shown by its id
   if (!d || (d.locationId != null && !can(session, "location.access_all") && !session.locationIds.includes(d.locationId))) return null;
 
-  const [lines, customer, location, user, tickets] = await Promise.all([
+  const [lines, customer, location, user, tickets, [table]] = await Promise.all([
     db.select({
       id: s.documentLines.id,
       lineNo: s.documentLines.lineNo,
@@ -851,6 +861,7 @@ export async function getSalesOrder(session: Session, id: number) {
     .innerJoin(s.kitchenStations, eq(s.kitchenStations.id, s.kitchenTickets.stationId))
     .where(eq(s.kitchenTickets.documentId, id))
     .orderBy(asc(s.kitchenTickets.ticketNo)),
+    d.tableId ? db.select({ name: s.tables_.name }).from(s.tables_).where(eq(s.tables_.id, d.tableId)) : Promise.resolve([]),
   ]);
 
   const ticketIds = tickets.map((t) => t.ticket.id);
@@ -872,6 +883,7 @@ export async function getSalesOrder(session: Session, id: number) {
     lines,
     customer: customer ?? null,
     location: location ?? null,
+    table: table?.name ?? null,
     createdByName: user ? `${user.firstName} ${user.lastName ?? ""}`.trim() : "",
     tickets: tickets.map((t) => ({
       ...t.ticket,

@@ -753,6 +753,12 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Migration **0116** (`repair_jobs.ref_no`); new permission `repair.transfer`, given to everyone who had `repair.update`. A shop PC downloads the numbers once after its update (`REFRESH` 9). **The website first, then the desktop release.**
 - Tests: `tests/repair-parity.test.ts`, `tests/repair-import.test.ts`, `tests/sync-client.test.ts`. Tried on a local copy, computer and phone size; not yet on live.
 
+## QR menu, ordering — 2026-12-31 — docs/41 §5–§7, §13
+- Guests order from the table's code: Add or Select, a note per item, name and phone (off / optional / must fill), pay later or cash. The order page follows it by itself: waiting, accepted with the time, ready, or not accepted with the reason. Cancel until accepted.
+- It is a draft sales order with `source = 'web'`, `meta.online.channel = 'qr'` and `table_id`. The alarm, orders board, order page, POS orders and kitchen screen show the table. No migration and no new permission.
+- "Can orders come from outside" is now Online store **or** QR menu (`outsideOrders`, lib/order-alerts.ts).
+- Orders list and order page on computers: billing a walk-in customer's order asks how they paid (it was refused before).
+
 ## QR menu, first step — 2026-12-31 — docs/41 §13, docs/42
 - New optional module `qr_menu`: a public menu guests open by scanning a table's code. Read only: ordering, the alarm, Razorpay, push messages and offers are later steps (docs/41 §11).
 - Arrange menu (drag the page's parts, categories and products, with a mouse or a finger), offers slider and banner, own colours, designs made by an AI and pasted in, tables and codes to print, install on the phone.

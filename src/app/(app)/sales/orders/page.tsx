@@ -42,7 +42,7 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
   const date = str(sp, "date");
   const pay = str(sp, "pay", "all"); // phones: in the filter sheet only
   // docs/27 — online orders (the shop front): a filter and a tile, only with the Online store module
-  const online = enabledModules(session).includes("ecommerce");
+  const online = enabledModules(session).some((m) => m === "ecommerce" || m === "qr_menu");
 
   const params = { search: q, status, orderType, from: online ? from : "all", when, date, pay };
   const link = linker("/sales/orders", { q, status, type: orderType, from, when, date, pay }, { status: "active", type: "all", from: "all", when: "all", pay: "all" });

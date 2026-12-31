@@ -14,6 +14,7 @@ import {
   KEEP_DESIGNS, MAX_MENU_ITEMS, MAX_PICTURES, MAX_SLIDES, PICTURE_NAME, menuColors, qrMenuSettings, tableNames,
   type ArrangedCategory, type ArrangedItem, type ArrangedSlide, type MenuColors, type MenuSection, type QrMenuSettings,
 } from "@/lib/qr-menu/rules";
+import type { QrOrderSettings } from "@/lib/qr-menu/order";
 import type { Tx } from "./stock";
 
 /**
@@ -112,7 +113,7 @@ async function liveBlocks(tx: Tx, bid: number) {
 }
 const newId = () => ulid().toLowerCase();
 
-export async function saveMenuSettingsTx(tx: Tx, session: Session, input: { shopName: string; tagline: string; install: boolean }) {
+export async function saveMenuSettingsTx(tx: Tx, session: Session, input: { shopName: string; tagline: string; install: boolean; order: QrOrderSettings }) {
   const next = await patchSettings(tx, bidOf(session), () => input);
   await audit(tx, session, "business", bidOf(session), "qr_menu_settings", input);
   return next;

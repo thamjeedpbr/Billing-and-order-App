@@ -6,9 +6,12 @@ import { businessOfPublicToken, PUBLIC_TOKEN_RE, TenantUnavailableError, withBus
 import { requestCache } from "@/lib/request-cache";
 import { isDesktop } from "@/lib/runtime";
 import { planModules } from "@/lib/platform/subscription";
+import { storeSettings } from "@/lib/store/rules";
 import { businessStanding, StoreApiError } from "@/lib/store/api";
 import { businessClosed } from "@/lib/errors";
 import { guestMenu, qrMenuSettings, type GuestMenuData, type QrMenuSettings } from "@/lib/qr-menu/rules";
+import { payments, type QrOrderSettings, type QrPayment } from "@/lib/qr-menu/order";
+import { shopOpen } from "@/lib/order-alerts";
 import { arrangedMenu } from "./qr-menu";
 
 /**
@@ -16,26 +19,30 @@ import { arrangedMenu } from "./qr-menu";
  * address (what an installed menu opens). Only what `guestMenu()` lets through leaves the server.
  */
 export type GuestPage =
-  | { kind: "menu"; businessId: number; token: string; table: string | null; install: boolean; menu: GuestMenuData }
+  | { kind: "menu"; businessId: number; token: string; table: string | null; install: boolean; menu: GuestMenuData; order: OrderAsk | null }
   /** the code is real but nothing is to be shown: this table is off, or the shop's menu is */
   | { kind: "closed"; shop: string | null; why: "table" | "shop" };
 
-type Place = { businessId: number; shop: string; settings: QrMenuSettings; table: { name: string; enabled: boolean } | null };
+/** What the cart asks for; null = the shop takes no orders from its menu. */
+export type OrderAsk = Pick<QrOrderSettings, "name" | "phone" | "cancel"> & { payments: QrPayment[]; /** outside the shop's hours */ closed: boolean; /** totals to whole units, as the bill will be */ round: boolean };
+
+export type Place = { businessId: number; shop: string; settings: QrMenuSettings; all: Record<string, unknown>; tz: string; table: { id: number; name: string; enabled: boolean; locationId: number } | null };
 
 /** Where a token leads, inside that business's database; null = not a code (or one replaced by a new one). */
-async function placeOf(bid: number, token: string): Promise<Place | "off" | null> {
+export async function placeOf(bid: number, token: string): Promise<Place | "off" | null> {
   const db = await getDb();
-  const [b] = await db.select({ name: s.businesses.name, settings: s.businesses.settings, modules: s.businesses.enabledModules }).from(s.businesses).where(eq(s.businesses.id, bid));
+  const [b] = await db.select({ name: s.businesses.name, settings: s.businesses.settings, modules: s.businesses.enabledModules, tz: s.businesses.timeZone }).from(s.businesses).where(eq(s.businesses.id, bid));
   if (!b) return null;
   const settings = qrMenuSettings(b.settings as Record<string, unknown> | null);
-  const [t] = await db.select({ name: s.tables_.name, enabled: s.tables_.qrEnabled }).from(s.tables_)
+  const [t] = await db.select({ id: s.tables_.id, name: s.tables_.name, enabled: s.tables_.qrEnabled, locationId: s.tables_.locationId }).from(s.tables_)
     .where(and(eq(s.tables_.businessId, bid), eq(s.tables_.qrToken, token), isNull(s.tables_.deletedAt), eq(s.tables_.isActive, true)));
   if (!t && settings.shopToken !== token) return null;
   const sub = await businessStanding(bid);
-  return planModules(b.modules ?? {}, sub.features).qr_menu ? { businessId: bid, shop: b.name, settings, table: t ?? null } : "off";
+  return planModules(b.modules ?? {}, sub.features).qr_menu ? { businessId: bid, shop: b.name, settings, all: (b.settings ?? {}) as Record<string, unknown>, tz: b.tz ?? "Asia/Kolkata", table: t ?? null } : "off";
 }
 
-async function open<T>(token: string, fn: (bid: number) => Promise<T>): Promise<T | "off" | null> {
+/** Run `fn` inside the business a token names; "off" = its menu is not available. */
+export async function open<T>(token: string, fn: (bid: number) => Promise<T>): Promise<T | "off" | null> {
   const bid = isDesktop() || token.length > 60 || !PUBLIC_TOKEN_RE.test(token) ? null : businessOfPublicToken(token);
   if (!bid || !Number.isSafeInteger(bid)) return null;
   try { return await withBusiness(bid, () => fn(bid)); } catch (e) {
@@ -45,13 +52,20 @@ async function open<T>(token: string, fn: (bid: number) => Promise<T>): Promise<
   }
 }
 
+/** Outside the opening hours, when the shop only takes orders inside them. */
+export const closedNow = (p: Place, at = new Date()) => p.settings.order.shopHours && !shopOpen(storeSettings(p.all).hours, at, p.tz);
+const askOf = (p: Place): OrderAsk | null => {
+  const o = p.settings.order;
+  return o.on ? { name: o.name, phone: o.phone, cancel: o.cancel, payments: payments(o), closed: closedNow(p), round: (p.all.pos as { round_to_whole?: unknown } | undefined)?.round_to_whole === true } : null;
+};
+
 export const guestPage = requestCache(async (token: string): Promise<GuestPage | null> => {
   const r = await open(token, async (bid): Promise<GuestPage | "off" | null> => {
     const p = await placeOf(bid, token);
     if (!p || p === "off") return p;
     if (p.table && !p.table.enabled) return { kind: "closed", shop: p.settings.shopName || p.shop, why: "table" };
     const a = await arrangedMenu(bid);
-    return { kind: "menu", businessId: bid, token, table: p.table?.name ?? null, install: a.settings.install, menu: guestMenu({ ...a, design: a.design?.clean ?? null }) };
+    return { kind: "menu", businessId: bid, token, table: p.table?.name ?? null, install: a.settings.install, menu: guestMenu({ ...a, design: a.design?.clean ?? null }), order: askOf(p) };
   });
   return r === "off" ? { kind: "closed", shop: null, why: "shop" } : r;
 });

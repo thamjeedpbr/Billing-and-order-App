@@ -57,7 +57,7 @@ export function PhoneOrderView({ order, payments, canBlock, canSaveAddress }: { 
         right={phone && <a href={`tel:${phone}`} aria-label="Call the customer" className="grid h-10 w-10 place-items-center rounded-lg active:bg-white/15"><PhoneIcon /></a>} />
       <div className="flex flex-1 flex-col gap-2.5 p-3">
         <div className={card}>
-          <div className="flex flex-wrap gap-1.5"><Pill tone={stage === "Rejected" ? "stop" : "fill"}>{stage}</Pill>{online && <Pill>Online</Pill>}{order.orderType && <Pill>{online && order.orderType === "takeaway" ? "Pickup" : kindLabel(order.orderType)}</Pill>}{online?.guest && <Pill tone="stop">Guest</Pill>}</div>
+          <div className="flex flex-wrap gap-1.5"><Pill tone={stage === "Rejected" ? "stop" : "fill"}>{stage}</Pill>{online && <Pill>Online</Pill>}{(order.table || order.orderType) && <Pill>{order.table ?? (online && order.orderType === "takeaway" ? "Pickup" : kindLabel(order.orderType))}</Pill>}{online?.guest && !order.table && <Pill tone="stop">Guest</Pill>}</div>
           {order.promisedAt && stage !== "Rejected" && <p className="mt-2 text-[14.5px]">Ready by <b className="font-semibold">{fmtDateTime(order.promisedAt, tz)}</b></p>}
           {address && <p className="mt-2 text-[14.5px]">{address}</p>}
           {map && <a href={map} target="_blank" rel="noreferrer" className="mt-0.5 flex h-9 items-center text-[14px] font-semibold text-accent">Open the map</a>}

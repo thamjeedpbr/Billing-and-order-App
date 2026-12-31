@@ -62,7 +62,7 @@ export function NoNewOrders() {
 const HEARD = "order-heard", QUIET = "order-quiet-until";
 const read = <T,>(k: string, d: T): T => { try { return (JSON.parse(localStorage.getItem(k) ?? "null") as T) ?? d; } catch { return d; } };
 const write = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } };
-const TEST: AlertOrder = { id: -1, docNo: "TEST", sale: false, online: true, toAccept: true, auto: false, orderType: "delivery", customer: "Test order", guest: false, total: "594", payment: "cod", paidOnline: false, place: "Nothing was ordered", notes: null, items: ["This is how a new order looks and sounds"], createdAt: new Date(0).toISOString() };
+const TEST: AlertOrder = { id: -1, docNo: "TEST", sale: false, online: true, toAccept: true, auto: false, orderType: "delivery", customer: "Test order", guest: false, total: "594", payment: "cod", paidOnline: false, table: null, place: "Nothing was ordered", notes: null, items: ["This is how a new order looks and sounds"], createdAt: new Date(0).toISOString() };
 
 export function OrderAlert({ config }: { config: AlertConfig }) {
   const { orders, ready, loaded, skew, reload, drop } = useContext(Ctx);
@@ -143,14 +143,14 @@ export function OrderAlert({ config }: { config: AlertConfig }) {
   if (!mine.length || !ring) return (<>
     {steps.sheets}
     {mine.length > 0
-      ? <Strip title={mine.length === 1 ? "1 order waiting" : `${mine.length} orders waiting`} sub={silenced ? `Rings again in ${Math.max(1, Math.ceil((quiet - now) / 1000))} seconds` : mine[0]!.customer ?? "Walk-in"} action="Review" onAction={() => review(mine)} />
+      ? <Strip title={mine.length === 1 ? "1 order waiting" : `${mine.length} orders waiting`} sub={silenced ? `Rings again in ${Math.max(1, Math.ceil((quiet - now) / 1000))} seconds` : [mine[0]!.table, mine[0]!.customer ?? "Walk-in"].filter(Boolean).join(" · ")} action="Review" onAction={() => review(mine)} />
       : blocked && prefs.on && config.after !== null ? <Strip red title="This device can't ring" sub="The browser keeps the order sound off until you tap" action="Turn on" onAction={() => void unlockRing().then((ok) => { setBlocked(!ok); if (ok) playRing("ready", prefs.volume); })} /> : null}
   </>);
 
   const one = loud.length === 1 ? loud[0]! : null, oldest = Math.max(...loud.map(age));
   const waiting = oldest < 5_000 ? "a moment" : oldest < 60_000 ? `${Math.round(oldest / 1000)} seconds` : oldest < 3_600_000 ? `${Math.floor(oldest / 60_000)} minute${oldest < 120_000 ? "" : "s"}` : span(oldest);
   const title = one ? (one.auto ? "New order accepted" : "New order") : `${loud.length} new orders`;
-  const kind = (o: AlertOrder) => (o.online && o.orderType === "takeaway" ? "Pickup" : kindLabel(o.orderType));
+  const kind = (o: AlertOrder) => (o.table ? null : o.online && o.orderType === "takeaway" ? "Pickup" : kindLabel(o.orderType));
   const pay = (o: AlertOrder) => (o.paidOnline ? "Paid online" : o.payment ? PAY_WORDS[o.payment] ?? "Not paid" : null);
   const tested = one?.id === TEST.id;
   return (
@@ -162,16 +162,17 @@ export function OrderAlert({ config }: { config: AlertConfig }) {
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="h-11 w-11 sm:h-7 sm:w-7" aria-hidden><path d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0" /></svg>
             </span>
             <div><h2 className="text-[27px] font-bold leading-tight sm:text-[21px]">{title}</h2>
-              <p className="mt-0.5 text-[15px] opacity-85 sm:text-ink-soft">{one ? [one.online ? "Online" : "From staff", `waiting ${waiting}`].join(" · ") : `Oldest waiting ${waiting}`}</p></div>
+              <p className="mt-0.5 text-[15px] opacity-85 sm:text-ink-soft">{one ? [one.table && one.online ? "From the table" : one.online ? "Online" : "From staff", `waiting ${waiting}`].join(" · ") : `Oldest waiting ${waiting}`}</p></div>
           </div>
           <div className="mt-5 w-full rounded-2xl bg-white px-3.5 py-3 text-left text-ink sm:mt-4 sm:border sm:border-line">
             {one ? (<>
+              {one.table && <p className="mb-1 border-b border-line-soft pb-2 text-[38px] font-bold leading-tight text-accent [overflow-wrap:anywhere]">{one.table}</p>}
               <div className="flex items-start gap-3"><div className="min-w-0 flex-1"><b className="block truncate text-[17px] font-semibold">{one.customer || "Walk-in"}</b><span className="text-[13.5px] text-ink-soft">{[one.docNo, kind(one), one.place, one.guest ? "guest" : null].filter(Boolean).join(" · ")}</span></div>
                 <div className="text-right"><b className="block text-[18px] font-bold tabular-nums">{fmt(one.total, sym)}</b><span className="text-[13px] text-ink-soft">{pay(one)}</span></div></div>
               <ul className="mt-2 max-h-[30dvh] overflow-y-auto text-[15px]">{one.items.map((t, i) => <li key={i} className="py-0.5">{t}</li>)}</ul>
               {one.notes && <p className="mt-2 rounded-lg bg-brand-soft px-2.5 py-2 text-[14px] text-brand"><b>Note:</b> {one.notes}</p>}
             </>) : loud.map((o) => (
-              <div key={o.id} className="flex items-start gap-3 border-b border-line-soft py-2 last:border-0"><div className="min-w-0 flex-1"><b className="block truncate text-[16px] font-semibold">{o.customer || "Walk-in"}</b><span className="text-[13.5px] text-ink-soft">{[kind(o), `${o.items.length} item${o.items.length === 1 ? "" : "s"}`, o.paidOnline ? "paid online" : null, o.guest ? "guest" : null].filter(Boolean).join(" · ")}</span></div><b className="tabular-nums">{fmt(o.total, sym)}</b></div>
+              <div key={o.id} className="flex items-start gap-3 border-b border-line-soft py-2 last:border-0"><div className="min-w-0 flex-1">{o.table && <b className="block text-[22px] font-bold leading-tight text-accent [overflow-wrap:anywhere]">{o.table}</b>}<b className="block truncate text-[16px] font-semibold">{o.customer || "Walk-in"}</b><span className="text-[13.5px] text-ink-soft">{[kind(o), `${o.items.length} item${o.items.length === 1 ? "" : "s"}`, o.paidOnline ? "paid online" : null, o.guest ? "guest" : null].filter(Boolean).join(" · ")}</span></div><b className="tabular-nums">{fmt(o.total, sym)}</b></div>
             ))}
           </div>
           {blocked && <button type="button" onClick={() => void unlockRing().then((ok) => setBlocked(!ok))} className="mt-3 w-full rounded-xl bg-stop px-3 py-2.5 text-[14.5px] font-semibold text-white">The sound is blocked. Tap to turn it on</button>}

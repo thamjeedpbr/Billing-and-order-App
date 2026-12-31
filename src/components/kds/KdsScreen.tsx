@@ -213,7 +213,7 @@ function QueueCard({ ticket, index, active, escalation, onClick }: { ticket: Tic
       <span className="flex min-w-0 flex-1 flex-col gap-1 p-2.5">
         <span className="flex items-center justify-between gap-2">
           <span className="flex min-w-0 items-center gap-1.5 text-xs font-semibold uppercase text-zinc-300">
-            <OrderTypeIcon type={ticket.orderType} className="h-4 w-4 shrink-0" />{index}. {ticket.orderType?.replace("_", " ") ?? "order"}{ticket.kind !== "new" ? ` · ${ticket.kind}` : ""}
+            <OrderTypeIcon type={ticket.orderType} className="h-4 w-4 shrink-0" />{index}. {ticket.table ?? ticket.orderType?.replace("_", " ") ?? "order"}{ticket.kind !== "new" ? ` · ${ticket.kind}` : ""}
             {ticket.paid && <span className="rounded bg-sky-600 px-1.5 py-0.5 text-[10px] font-bold text-white">Paid</span>}
           </span>
           <span className={`flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-sm font-bold tabular-nums ${late === 2 ? "bg-red-600 text-white" : late === 1 ? "bg-amber-400 text-black" : "text-zinc-300"}`}><ClockIcon className="h-3.5 w-3.5" />{mmss(secs)}</span>
@@ -297,7 +297,7 @@ function WorkArea({ ticket, canVoid, onChanged, onClear }: { ticket: Ticket; can
         </div>
         <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5 px-5 py-3">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="flex items-center gap-1.5 rounded-md bg-zinc-800 px-2 py-1 text-sm font-bold uppercase tracking-wider"><OrderTypeIcon type={ticket.orderType} className="h-5 w-5" />{ticket.orderType?.replace("_", " ") ?? "order"}</span>
+            <span className="flex items-center gap-1.5 rounded-md bg-zinc-800 px-2 py-1 text-sm font-bold uppercase tracking-wider"><OrderTypeIcon type={ticket.orderType} className="h-5 w-5" />{ticket.table ?? ticket.orderType?.replace("_", " ") ?? "order"}</span>
             {ticket.kind !== "new" && <span className="rounded-md bg-amber-500 px-2 py-1 text-sm font-bold uppercase text-black">{ticket.kind}</span>}
             {ticket.paid && <span className="rounded-md bg-sky-600 px-2 py-1 text-sm font-bold uppercase" title="Billed at the counter already — quantities are locked">Paid</span>}
             {forLater(ticket.promisedAt) && <span className="rounded-md bg-amber-400 px-2 py-1 text-sm font-bold uppercase text-black">For {forLater(ticket.promisedAt)}</span>}

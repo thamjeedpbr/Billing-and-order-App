@@ -54,7 +54,7 @@ export function PhoneOrderCard({ r, href, steps }: { r: Row; href: string; steps
   const started = r.preparingAt && (r.kitchenStatus === "preparing" || !kitchen) ? new Date(r.preparingAt).getTime() : null;
   const promised = r.promisedAt ? new Date(r.promisedAt) : null;
   const late = stage === "Preparing" && !!promised && promised.getTime() < now;
-  const kind = r.online && r.orderType === "takeaway" ? "Pickup" : kindLabel(r.orderType);
+  const kind = r.table ?? (r.online && r.orderType === "takeaway" ? "Pickup" : kindLabel(r.orderType));
   const sub = stage === "New" ? [r.docNo, ago(now - new Date(r.createdAt ?? r.docDate).getTime()), promised ? `for ${at(promised, now, tz)}` : null]
     : stage === "Done" ? [r.deliveredAt ? `Given ${at(new Date(r.deliveredAt), now, tz)}` : "Given", r.billNo ?? r.docNo]
     : stage === "Rejected" ? [r.docNo, r.cancelledAt ? `rejected ${at(new Date(r.cancelledAt), now, tz)}` : "rejected"]

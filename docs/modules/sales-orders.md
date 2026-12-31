@@ -101,6 +101,7 @@ New → Preparing → Ready → Done, the same on phones, tablets and desktops (
 
 ### Order alerts
 Settings › Order alerts (`businesses.settings.orderAlerts`, rules in `lib/order-alerts.ts`): on / off, online and staff orders, until reviewed / one minute / once, sound, roles, shop hours only, tell the owner after some minutes. Each device keeps its own on / off, volume, vibration and "order is ready" chime (Settings › Order alerts › This device, `lib/order-ring.ts`).
+- An order from a table's code (docs/41) shows the table in large letters. It rings outside shop hours too.
 - Full screen on phones, a pop-up from 640 px, over any page. One minute of silence is per device.
 - It stops on every device when somebody opens, accepts or rejects the order (`meta.reviewed`). The person who took an order lands on it straight away; that is not a review, and it never rings for them.
 - Travels on the live updates the app already has: Supabase Realtime on the website, the shop PC's own stream (`/api/live`) on the shop Wi-Fi, so it works there without internet. `api/poll/new-orders` is the fallback.
