@@ -75,6 +75,7 @@ received ─► diagnosing ─► waiting_approval ─► waiting_parts ─► i
      - Changes parts, outside parts, labour, qty, prices, line discounts and the job discount. The bill keeps its number and date, the job stays delivered. Stock, part costs, commission and loyalty points follow; a part's warranty date is kept.
      - It is the normal edit of a billed invoice (`editFinalSaleTx`), so the same limits hold: `sale.update`, the days in Settings › Business "Edit / delete bills for (days)" (0 = off), no return or refund (credit note) on the bill, not a signed e-invoice / IRN / e-way bill, not a closed month. The line rights of an open job hold too (`repair.add_parts`, `.remove_parts`, `.edit_price`, `.discount`).
      - New total higher: collect the rest or leave it due (`sale.credit_sale`). Lower than what was paid: keep the difference as the customer's advance, or give it back now (`payment.refund`).
+     - A wrong payment method, account or amount: **Fix** next to the payment in Money (modules/payments.md §Fix payment).
      - The timeline shows the old and new total, each change and the reason. When the bill is locked, the job page says why.
 4. **Cancel / Return unrepaired:**
    - A reason is required. All parts are reversed.

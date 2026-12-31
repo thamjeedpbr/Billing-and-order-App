@@ -30,7 +30,7 @@ import { spendWalletOnOpenBillsTx } from "./wallet-settle";
 import { myLocationsWhere, assertAccountsMine, myAccountsWhere } from "@/lib/auth/locations";
 import { taxWords } from "@/lib/tax-system";
 import { moneyAmount } from "@/lib/money-input";
-import { editWindowMessage, inEditWindow } from "@/lib/sale-rules";
+import { editDaysOf, editWindowMessage, inEditWindow } from "@/lib/sale-rules";
 import { editWindowSql, portalLockedSql } from "./edit-window";
 
 const optInt = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable());
@@ -73,7 +73,7 @@ export const cancelSale = action({
       const [cur] = await tx.select({ locationId: s.documents.locationId, createdBy: s.documents.createdBy, status: s.documents.status, finalisedAt: s.documents.finalisedAt, docDate: s.documents.docDate }).from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, session.business!.id)));
       if (cur && !canSeeSale(session, cur)) throw new AppError("Not found or already cancelled");
       // Settings › Business "Edit / delete bills for (days)" — the same window as editing a billed invoice
-      const days = session.business!.transactionEditDays ?? 30;
+      const days = editDaysOf(session);
       if (cur?.status === "final" && !inEditWindow(cur.finalisedAt ?? cur.docDate, days)) throw new AppError(editWindowMessage(days, "invoice"), undefined, "CONFLICT");
       const d = await cancelSaleTx(tx, session, id, reason, money);
       // A cancelled kitchen sale must also leave the station screens.
@@ -389,7 +389,7 @@ export async function listSales(session: Session, q: SaleListQuery & { noCount?:
   const db = await getDb(); const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 30;
   const where = saleListWhere(session, q);
   const col = SALE_SORT[(q.sort ?? "-id").replace(/^-/, "") as keyof typeof SALE_SORT] ?? s.documents.id;
-  const inWindowSql = editWindowSql(session.business!.transactionEditDays ?? 30);
+  const inWindowSql = editWindowSql(editDaysOf(session));
   const rows = await db.select({ id: s.documents.id, publicId: s.documents.publicId, docNo: s.documents.docNo, docDate: s.documents.docDate, status: s.documents.status, subType: s.documents.subType, source: s.documents.source, paymentStatus: s.documents.paymentStatus, grandTotal: s.documents.grandTotal, paidTotal: s.documents.paidTotal, customer: s.contacts.displayName, mobile: s.contacts.mobile, altMobile: s.contacts.alternateNumber, location: s.locations.name, by: s.users.firstName,
     laneId: s.documents.laneId,
     // for the list's merge tick boxes (the merge itself re-checks everything on the server)
