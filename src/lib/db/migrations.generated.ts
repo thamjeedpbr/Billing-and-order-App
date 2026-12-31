@@ -2116,7 +2116,7 @@ export const MIGRATIONS: EmbeddedMigration[] = [
  },
  {
   "tag": "0119_offers",
-  "when": 1798714684437,
+  "when": 1798716729055,
   "hash": "517b2c23d4423bd13795eec145df20ab777a5f07f38481781f83c8b2e54d15af",
   "statements": [
    "CREATE TABLE \"offer_sends\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"offer_sends_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"campaign_id\" bigint NOT NULL,\n\t\"guest_device_id\" bigint,\n\t\"key\" text NOT NULL,\n\t\"result\" text,\n\t\"opened_at\" timestamp with time zone,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",

@@ -1,6 +1,6 @@
 {
-  "id": "b5545245-4c67-495f-a984-cee9e121c93f",
-  "prevId": "dfa89c20-116c-49f6-8833-eec5958f0919",
+  "id": "777a4ee3-7967-48d2-9bcc-fd5f6b9cb8e4",
+  "prevId": "6ce1535d-cb24-45cd-9863-782e34d6974e",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1358,6 +1358,12 @@
         "pos_ui_mode": {
           "name": "pos_ui_mode",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "edit_days": {
+          "name": "edit_days",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         },
