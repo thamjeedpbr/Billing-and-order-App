@@ -327,40 +327,6 @@ export async function openBillsOf(contactId: number, direction: "in" | "out"): P
   return { bills: rows.slice(0, LIMIT), more: Math.max(0, (n?.n ?? LIMIT) - LIMIT) };
 }
 
-/**
- * Make payment › Move money: cash to bank, bank to cash, or between any two open accounts. A payment voucher with one
- * transfer row (money-post.ts), dated today; needs account.transfer. The way of paying is only a label on the entry,
- * so it is chosen here: the one that normally pays out of the "from" account, else a bank one, else the first.
- */
-export const counterTransfer = action({
-  schema: z.object({
-    fromAccountId: z.coerce.number({ message: "Pick where the money leaves" }).int().positive("Pick where the money leaves"),
-    toAccountId: z.coerce.number({ message: "Pick where the money goes" }).int().positive("Pick where the money goes"),
-    amount: moneyAmount("Enter the amount", "Enter the amount"),
-    locationId: z.coerce.number().int().positive(),
-    note: z.string().trim().max(300).nullable().default(null),
-    clientKey,
-  }),
-  permission: "payment.create",
-  run: async (input, session) => {
-    if (!can(session, "account.transfer")) throw new AppError("You are not allowed to move money between accounts");
-    if (input.fromAccountId === input.toAccountId) throw new AppError("Pick two different accounts", "toAccountId");
-    const db = await getDb(); const bid = session.business!.id;
-    const methods = await db.select({ id: s.paymentMethods.id, kind: s.paymentMethods.kind, defaultAccountId: s.paymentMethods.defaultAccountId }).from(s.paymentMethods)
-      .where(and(eq(s.paymentMethods.businessId, bid), isNull(s.paymentMethods.deletedAt), eq(s.paymentMethods.isActive, true))).orderBy(s.paymentMethods.sortOrder);
-    const money = methods.filter((m) => m.kind !== "credit");
-    const method = money.find((m) => m.defaultAccountId === input.fromAccountId) ?? money.find((m) => m.kind === "bank" || m.kind === "bank_transfer") ?? money[0];
-    if (!method) throw new AppError("Add a way of paying under Settings first");
-    const today = localDate(session.business!.timeZone ?? "Asia/Kolkata");
-    const res = await db.transaction((tx) => postMoneyVoucherTx(tx, session, {
-      direction: "out", date: today, locationId: input.locationId, note: null, clientKey: input.clientKey,
-      rows: [{ partyKind: "account", partyId: input.toAccountId, mode: "transfer", amount: input.amount, paymentMethodId: method.id, accountId: input.fromAccountId, referenceNo: null, narration: input.note }],
-    })).catch((e) => { if (e instanceof AppError) throw new AppError(e.message.replace(/^Row 1: /, ""), "amount"); throw e; });
-    revalidatePath("/money"); revalidatePath("/payments", "layout"); revalidatePath("/register");
-    return res;
-  },
-});
-
 // ---------- Make payment: one search over everything that can be paid (docs/mockups/make-payment-one-screen.html) ----------
 
 export type PayScope = "all" | "supplier" | "staff" | "refund" | "expense";
