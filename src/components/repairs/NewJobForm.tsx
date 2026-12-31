@@ -18,7 +18,7 @@ import { getAccountsForMethod, type PaymentAccountOption, type PaymentMethodOpti
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { SignaturePad, saveSignature, type PadHandle } from "@/components/shared/Signature";
-import { displayTimeZone } from "@/lib/format";
+import { displayTimeZone, fmtDate } from "@/lib/format";
 import { Icon } from "@/components/shell/icons";
 import { PatternLock } from "./IntakeBits";
 import { SuggestTags } from "./SuggestFields";
@@ -371,7 +371,7 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
                   {d.info.jobs.map((j) => (
                     <div key={j.id} className="flex flex-wrap items-center gap-2">
                       <Link href={`/repairs/${j.id}`} target="_blank" className="font-semibold text-accent hover:underline">{j.jobNo}</Link>
-                      <span>{[j.brand, j.model].filter(Boolean).join(" ")}{j.problems.length ? ` · ${j.problems.join(", ")}` : ""}{j.inWarranty ? " · under repair warranty" : ""}</span>
+                      <span>{[j.brand, j.model].filter(Boolean).join(" ")}{j.problems.length ? ` · ${j.problems.join(", ")}` : ""}{j.inWarranty ? " · under repair warranty" : ""}{j.claims ? <b className="text-accent-2"> · warranty claimed {j.claims.count > 1 ? `${j.claims.count} times, last on ` : "on "}{fmtDate(j.claims.last)}</b> : ""}</span>
                       {j.closed && (d.cameBackFromJobId === j.id
                         ? <Button type="button" variant="ghost" className="!h-7" onClick={() => set(d.key, { cameBackFromJobId: null, cameBackFromJobNo: "", keepLock: false })}>✓ Came back — undo</Button>
                         : <Button type="button" variant="secondary" className="!h-7" onClick={() => set(d.key, { cameBackFromJobId: j.id, cameBackFromJobNo: j.jobNo, keepLock: j.hasLock, deviceType: types.some((t) => t.key === j.deviceType) ? j.deviceType : d.deviceType, brand: d.brand || j.brand || "", model: d.model || j.model || "", colour: d.colour || j.colour || "", problems: d.problems.length ? d.problems : j.problems })}>Came back</Button>)}

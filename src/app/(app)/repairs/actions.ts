@@ -87,6 +87,15 @@ export const editWarrantyAction = action({
   schema: R.editWarrantySchema, permission: "repair.edit_warranty",
   run: async (input, session) => { const r = await tx((t) => R.editWarranty(t, session, input)); await touched(session, input.jobId); return r; },
 });
+/** The customer claims the repair warranty: written down with its date; kept for repair = a new warranty job. */
+export const claimWarrantyAction = action({
+  schema: R.claimWarrantySchema, permission: "repair.reopen",
+  run: async (input, session) => { const r = await tx((t) => R.claimWarranty(t, session, input)); await touched(session, input.jobId, r.newJob?.id); return r; },
+});
+export const removeClaimAction = action({
+  schema: R.removeClaimSchema, permission: "repair.edit_warranty",
+  run: async (input, session) => { const r = await tx((t) => R.removeClaim(t, session, input)); await touched(session, input.jobId); return r; },
+});
 /** Give money back from the job: the advance before delivery, a credit note on the bill after (never more than was paid). */
 export const refundJobAction = action({
   schema: R.refundSchema, permission: "payment.refund",

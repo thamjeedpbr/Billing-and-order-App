@@ -823,6 +823,12 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Removing a purchase payment now follows the same limit.
 - Migration 0117 (`roles.edit_days`). No new permission. Tests: `tests/payment-correct.test.ts`, `tests/edit-window.test.ts`.
 
+## Repair: warranty claims — 2026-12-31 — modules/repair.md §Warranty, refunds and screen gaps
+- Claim warranty on a delivered job: date, what is wrong, fixed now or kept for repair. Any number of times, with the full history on the job, the Jobs list, New job and the report Warranty claims › Claim history.
+- Jobs that came back under warranty earlier show in the history too.
+- Migration **0121** (`repair_warranty_claims`). No new permission (`repair.reopen`; removing `repair.edit_warranty`). A shop PC downloads the claims once after its update (`REFRESH` 13). **The website first, then the desktop release.**
+- Tests: `tests/repair-warranty.test.ts`, `tests/sync-client.test.ts`. Tried on a local copy; not yet on live.
+
 ## Rentals: Edit bill — 2026-12-31 — modules/rental.md §Edit bill
 - Rent, late fee, damage and discount of a billed rental can be corrected; same bill number. Freed deposit money is held again or refunded; a higher total can use the deposit still held or the customer's advance.
 - Fixed with it: using the same deposit twice on one bill failed (`applyDeposits`).

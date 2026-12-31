@@ -12,7 +12,7 @@ import { walletBalance } from "../src/lib/services/customer-balance";
 import { seal } from "../src/lib/db/secret-box";
 import {
   addLine, lineInSchema, setLine, setLineSchema, deliver, deliverSchema, deliverBatch, deliverBatchSchema, changeStatus, createJobs, createJobsSchema, cancelJob, cancelSchema, reopen,
-  editWarranty, editWarrantySchema, refundJob, refundSchema, getJob, listJobs, trackJobTx, findTrackToken, imeiInfo, warrantyCase, warrantyPrice, payState, repairBillNote, revealLock, deviceSuggestions,
+  claimWarranty, claimWarrantySchema, removeClaim, removeClaimSchema, deleteJob, editWarranty, editWarrantySchema, refundJob, refundSchema, getJob, listJobs, trackJobTx, findTrackToken, imeiInfo, warrantyCase, warrantyPrice, payState, repairBillNote, revealLock, deviceSuggestions,
 } from "../src/lib/services/repair";
 import { repairSettings, renderRepairMessage, warrantyStateText, warrantyDaysOf, REPAIR_DEFAULTS } from "../src/lib/services/repair-settings";
 import { REPAIR_REPORTS } from "../src/lib/services/reports/repair";
@@ -114,6 +114,52 @@ run("repair round 2 — warranty, refunds, resolved flag, public lookup", () => 
       expect(t).toMatchObject({ warrantyUntil: plus(today(), 90), warrantyCover: "Covers the display only", today: today(), isResolved: true });
       expect(warrantyStateText(t.warrantyUntil, t.today)).toBe("Under warranty: 90 days left");
       expect(warrantyStateText(plus(today(), -3), today())).toBe("Warranty ended 3 days ago");
+    });
+  });
+
+  it("the warranty can be claimed many times: dates, history across the jobs, list, New job lookup and report", { timeout: 60000 }, async () => {
+    await inRollback(async (tx) => {
+      const f = await fixture(tx);
+      const { ids: [a, b] } = await f.jobs([{ model: "A", imei: "356900000000117", problems: ["Display"] }, { model: "B" }]);
+      const claim = (jobId: number, o: Record<string, unknown> = {}, session = f.session) => claimWarranty(tx, session, claimWarrantySchema.parse({ jobId, problem: "Dead again", ...o }));
+      await expect(claim(a!)).rejects.toThrow(/Only a delivered job/);
+      for (const id of [a!, b!]) await deliver(tx, f.session, deliverSchema.parse({ jobId: id, warrantyDays: id === a ? 30 : 0 }));
+      await tx.execute(sql`update repair_jobs set delivered_at = now() - interval '10 days' where id = ${a}`);
+      expect((await getJob(f.session, a!))!.claims).toEqual([]);
+      // fixed on the spot, on an earlier day
+      expect(await claim(a!, { claimedOn: plus(today(), -3), workDone: "Connector cleaned" })).toMatchObject({ count: 1, newJob: null });
+      // refused: future, before delivery, no warranty, earlier day without the permission, no reopen permission
+      await expect(claim(a!, { claimedOn: plus(today(), 1) })).rejects.toThrow(/future/);
+      await expect(claim(a!, { claimedOn: plus(today(), -11) })).rejects.toThrow(/before the delivery/);
+      await expect(claim(b!)).rejects.toThrow(/no warranty/);
+      await expect(claim(a!, { claimedOn: plus(today(), -1) }, f.mk(f.all.filter((k) => k !== "repair.backdate")))).rejects.toThrow(/repair.backdate/);
+      await expect(claim(a!, {}, f.mk(f.all.filter((k) => k !== "repair.reopen")))).rejects.toThrow(/repair.reopen/);
+      // again, kept for repair: a linked warranty job, one claim (not two)
+      const second = await claim(a!, { newJob: true });
+      expect(second.count).toBe(2);
+      const c = second.newJob!.id;
+      expect(await f.job(c)).toMatchObject({ isWarranty: true, warrantyKind: "repair", reopenedFromJobId: a });
+      // Came back makes a claim too, without a row
+      const back = await reopen(tx, f.session, { jobId: a! });
+      for (const id of [a!, c, back.id]) expect((await getJob(f.session, id))!.claims.map((x) => [x.jobId, x.newJob?.id ?? null, x.workDone])).toEqual(expect.arrayContaining([[a, null, "Connector cleaned"], [a, c, null], [a, back.id, null]]));
+      expect((await getJob(f.session, a!))!.claims).toHaveLength(3);
+      expect((await getJob(f.session, a!))!.claims.at(-1)!.claimedOn).toBe(plus(today(), -3));
+      // where staff look: the list, its filter, New job's lookup, the report
+      expect((await listJobs(f.session, { tab: "delivered", warranty: "claimed" })).rows.filter((r) => r.id === a || r.id === b).map((r) => [r.id, r.claims])).toEqual([[a, 3]]);
+      expect((await imeiInfo(f.session, "356900000000117"))!.jobs.find((j) => j.id === a)!.claims).toEqual({ count: 3, last: today() });
+      const rep = (await f.report("repair-warranty-claims", "history")).rows.filter((r) => r._href === `/repairs/${a}`);
+      expect(rep.map((r) => Number(r.claim_no)).sort()).toEqual([1, 2, 3]);
+      // mistakes: a claim is removed with a reason; one with a job goes with that job
+      const rows = (await getJob(f.session, a!))!.claims;
+      const rm = (claimId: number) => removeClaim(tx, f.session, removeClaimSchema.parse({ jobId: a, claimId, reason: "By mistake" }));
+      await expect(rm(second.id)).rejects.toThrow(/Delete that job/);
+      await rm(rows.at(-1)!.id!);
+      await deleteJob(tx, f.session, { jobId: c, reason: "By mistake" });
+      await deleteJob(tx, f.session, { jobId: back.id, reason: "By mistake" });
+      expect((await getJob(f.session, a!))!.claims).toEqual([]);
+      // the warranty is over: no claim
+      await tx.execute(sql`update repair_jobs set warranty_until = ${plus(today(), -1)}::date where id = ${a}`);
+      await expect(claim(a!)).rejects.toThrow(/warranty ended/);
     });
   });
 

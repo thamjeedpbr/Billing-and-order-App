@@ -1,9 +1,10 @@
 "use client";
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { RepairJobView } from "@/lib/services/repair";
 import { WARRANTY_CHOICES, warrantyDaysText, warrantyStateText } from "@/lib/services/repair-settings";
-import { changeStatusAction, editWarrantyAction, refundJobAction } from "@/app/(app)/repairs/actions";
+import { changeStatusAction, claimWarrantyAction, editWarrantyAction, removeClaimAction, refundJobAction } from "@/app/(app)/repairs/actions";
 import { Alert, Button, Card, Choice, Field, Input, Textarea } from "@/components/ui";
 import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
@@ -121,13 +122,88 @@ export function ChangeWarrantyModal({ v, terms, onClose }: { v: RepairJobView; t
   );
 }
 
-/** The warranty box on a delivered job: from, till, days left, what it covers, the parts' own warranties. */
-export function WarrantyBox({ v, terms, canEdit, canPrint }: { v: RepairJobView; terms: string[]; canEdit: boolean; canPrint: boolean }) {
-  const { job } = v; const [editing, setEditing] = useState(false);
-  if (job.status !== "delivered" || job.isInternal) return null;
+/** "Warranty claimed once, on 12 Dec 2026" / "Warranty claimed 3 times, last on 12 Dec 2026". */
+export const claimedText = (claims: RepairJobView["claims"]) => claims.length > 1 ? `Warranty claimed ${claims.length} times, last on ${fmtDate(claims[0]!.claimedOn)}` : `Warranty claimed once, on ${fmtDate(claims[0]!.claimedOn)}`;
+
+/** The customer claims the warranty: the date, what is wrong, and whether it was fixed now or the item stays (a new warranty job). */
+export function ClaimWarrantyModal({ v, canBackdate, onClose }: { v: RepairJobView; canBackdate: boolean; onClose: () => void }) {
+  const { job } = v; const router = useRouter(); const [pending, start] = useTransition(); const [err, setErr] = useState<string | null>(null);
+  const today = shopToday();
+  const [on, setOn] = useState(today); const [problem, setProblem] = useState(""); const [done, setDone] = useState(""); const [keep, setKeep] = useState(false);
+  const from = job.deliveredAt ? new Intl.DateTimeFormat("en-CA", { timeZone: displayTimeZone() }).format(new Date(job.deliveredAt)) : undefined;
+  const save = () => start(async () => {
+    setErr(null);
+    const r = await claimWarrantyAction({ jobId: job.id, claimedOn: on || null, problem, workDone: keep ? null : done || null, newJob: keep });
+    if (!r.ok) { setErr(r.error.message); return; }
+    toast(r.data.newJob ? `Warranty claimed. Job ${r.data.newJob.jobNo} made` : "Warranty claim saved"); onClose();
+    if (r.data.newJob) router.push(`/repairs/${r.data.newJob.id}`); else router.refresh();
+  });
+  return (
+    <Modal title={`Claim warranty — ${job.jobNo}`} onClose={onClose} width="w-[560px]">
+      <form className="flex flex-col gap-3 text-[14px]" onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <Alert tone={v.claims.length ? "info" : "success"}>{job.warrantyUntil ? `${warrantyStateText(job.warrantyUntil, today)}. ` : ""}{v.claims.length ? `${claimedText(v.claims)}.` : "Not claimed before."}</Alert>
+        <Field label="Claimed on"><Input type="date" min={from} max={today} value={on} disabled={!canBackdate} onChange={(e) => setOn(e.target.value)} /></Field>
+        <Field label="What is wrong now" required><Textarea rows={2} value={problem} onChange={(e) => setProblem(e.target.value)} placeholder="What the customer says" autoFocus /></Field>
+        <div className="grid grid-cols-2 gap-1.5"><Choice on={!keep} onClick={() => setKeep(false)}>Fixed now</Choice><Choice on={keep} onClick={() => setKeep(true)}>Keep it for repair</Choice></div>
+        {keep ? <p className="text-[13px] text-ink-soft">A new warranty job is made and linked to {job.jobNo}. Choose this when parts are used.</p>
+          : <Field label="What was done"><Textarea rows={2} value={done} onChange={(e) => setDone(e.target.value)} placeholder="Connector cleaned and tested (optional)" /></Field>}
+        {err && <Alert>{err}</Alert>}
+        <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={onClose}>Back</Button><Button type="submit" disabled={pending || !problem.trim()}>{pending ? "Saving…" : keep ? "Save and make the job" : "Save claim"}</Button></div>
+      </form>
+    </Modal>
+  );
+}
+
+function RemoveClaimModal({ claim, onClose }: { claim: RepairJobView["claims"][number]; onClose: () => void }) {
+  const router = useRouter(); const [pending, start] = useTransition(); const [reason, setReason] = useState(""); const [err, setErr] = useState<string | null>(null);
+  const save = () => start(async () => {
+    const r = await removeClaimAction({ jobId: claim.jobId, claimId: claim.id!, reason });
+    if (!r.ok) { setErr(r.error.message); return; }
+    toast("Claim removed"); onClose(); router.refresh();
+  });
+  return (
+    <Modal title={`Remove the claim of ${fmtDate(claim.claimedOn)}`} onClose={onClose}>
+      <form className="flex flex-col gap-3 text-[14px]" onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <Field label="Reason" required><Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Entered by mistake" autoFocus /></Field>
+        {err && <Alert>{err}</Alert>}
+        <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={onClose}>Back</Button><Button type="submit" variant="danger" disabled={pending || reason.trim().length < 2}>{pending ? "Removing…" : "Remove claim"}</Button></div>
+      </form>
+    </Modal>
+  );
+}
+
+/** Every time the warranty was claimed on this item, newest first: when, what was wrong, what was done or the job made. */
+function ClaimHistory({ v, canRemove, labels }: { v: RepairJobView; canRemove: boolean; labels: Record<string, string> }) {
+  const [removing, setRemoving] = useState<RepairJobView["claims"][number] | null>(null);
+  return (<>
+    <ol className="flex flex-col gap-2 text-[13px]">
+      {v.claims.map((c, i) => (
+        <li key={c.id ?? `j${c.newJob?.id}`} className="border-l-2 border-line pl-2.5">
+          <div className="flex items-baseline gap-2"><b>{fmtDate(c.claimedOn)}</b><span className="text-ink-soft">claim {v.claims.length - i}</span><span className="flex-1" />
+            {canRemove && c.id != null && !c.newJob && <button type="button" onClick={() => setRemoving(c)} className="text-[12.5px] text-ink-soft hover:text-stop hover:underline">Remove</button>}</div>
+          <div className="whitespace-pre-line break-words">{c.problem}</div>
+          {c.workDone && <div className="whitespace-pre-line break-words text-ink-soft">Done: {c.workDone}</div>}
+          {c.newJob && c.newJob.id !== v.job.id && <div>Kept for repair: <Link href={`/repairs/${c.newJob.id}`} className="font-semibold text-accent hover:underline">{c.newJob.jobNo}</Link> <span className="text-ink-soft">({labels[c.newJob.status] ?? c.newJob.status})</span></div>}
+          {c.newJob?.id === v.job.id && <div className="text-ink-soft">This job</div>}
+          <div className="text-[12.5px] text-ink-soft">{c.jobId !== v.job.id && <>Warranty of <Link href={`/repairs/${c.jobId}`} className="text-accent hover:underline">{c.jobNo}</Link>{c.user ? " · " : ""}</>}{c.user}</div>
+        </li>
+      ))}
+    </ol>
+    {removing && <RemoveClaimModal claim={removing} onClose={() => setRemoving(null)} />}
+  </>);
+}
+
+/** The warranty box: on a delivered job from, till, days left, cover and Claim warranty; on every job of the item, its claims. */
+export function WarrantyBox({ v, terms, canEdit, canPrint, canClaim, canBackdate, labels }: { v: RepairJobView; terms: string[]; canEdit: boolean; canPrint: boolean; canClaim: boolean; canBackdate: boolean; labels: Record<string, string> }) {
+  const { job } = v; const [editing, setEditing] = useState(false); const [claiming, setClaiming] = useState(false);
+  if (job.isInternal) return null;
+  if (job.status !== "delivered") return !v.claims.length ? null : (
+    <Card className="flex flex-col gap-2 text-[14px]"><h2 className="text-[15px] font-semibold">Warranty claims ({v.claims.length})</h2><ClaimHistory v={v} canRemove={canEdit} labels={labels} /></Card>
+  );
   const today = shopToday();
   const parts = v.lines.filter((l) => l.warrantyUntil);
   const live = !!job.warrantyUntil && job.warrantyUntil >= today;
+  const covered = live || parts.some((l) => l.warrantyUntil! >= today);
   return (
     <Card className="flex flex-col gap-1.5 text-[14px]">
       <div className="flex items-center gap-2"><h2 className="text-[15px] font-semibold">Warranty</h2><span className="flex-1" />
@@ -140,6 +216,12 @@ export function WarrantyBox({ v, terms, canEdit, canPrint }: { v: RepairJobView;
       </> : <div className="text-ink-soft">No repair warranty</div>}
       {job.warrantyNote && <div className="whitespace-pre-line text-[13px]">{job.warrantyNote}</div>}
       {parts.length > 0 && <div className="mt-1 border-t border-line-soft pt-1.5 text-[13px]">{parts.map((l) => <div key={l.lineId} className="flex justify-between gap-2"><span className="min-w-0 truncate">{l.name}</span><span className={l.warrantyUntil! >= today ? "" : "text-ink-soft"}>till {fmtDate(l.warrantyUntil)}</span></div>)}</div>}
+      {(v.claims.length > 0 || covered) && <div className="mt-1 flex flex-col gap-2 border-t border-line-soft pt-2">
+        <div className="text-[13px] font-semibold">{v.claims.length ? claimedText(v.claims) : <span className="font-normal text-ink-soft">Warranty not claimed yet</span>}</div>
+        {v.claims.length > 0 && <ClaimHistory v={v} canRemove={canEdit} labels={labels} />}
+        {covered && canClaim && <Button variant="secondary" onClick={() => setClaiming(true)}>Claim warranty</Button>}
+      </div>}
+      {claiming && <ClaimWarrantyModal v={v} canBackdate={canBackdate} onClose={() => setClaiming(false)} />}
       {editing && <ChangeWarrantyModal v={v} terms={terms} onClose={() => setEditing(false)} />}
     </Card>
   );

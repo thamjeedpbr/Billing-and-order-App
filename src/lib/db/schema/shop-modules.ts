@@ -161,6 +161,7 @@ export const repairJobs = pgTable("repair_jobs", {
   check("repair_discount_chk", sql`discount_type is null or discount_type in ('fixed','percentage')`),
   check("repair_warranty_kind_chk", sql`warranty_kind is null or warranty_kind in ('repair','product')`),
   check("repair_priority_chk", sql`priority in ('normal','urgent','express')`),
+  index("repair_jobs_reopened_idx").on(t.reopenedFromJobId).where(sql`reopened_from_job_id is not null`),
   index("repair_jobs_warranty_idx").on(t.businessId, t.warrantyUntil).where(sql`deleted_at is null and warranty_until is not null`),
 ]);
 
@@ -198,6 +199,27 @@ export const repairLineWarranties = pgTable("repair_line_warranties", {
   warrantyDays: integer("warranty_days").notNull(),
   warrantyUntil: date("warranty_until", { mode: "string" }),
 }, (t) => [index("repair_line_warranties_job_idx").on(t.businessId, t.jobId)]);
+
+/**
+ * A repair warranty claimed by the customer: one row each time, on the delivered job whose warranty was used. Fixed on
+ * the spot (`work_done`) or kept for repair (`new_job_id`, a warranty job). A job that "came back" under warranty without a
+ * row here is a claim too: read both through services/repair-claims.ts.
+ */
+export const repairWarrantyClaims = pgTable("repair_warranty_claims", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  jobId: fk("job_id").notNull().references(() => repairJobs.id, { onDelete: "cascade" }),
+  claimedOn: date("claimed_on", { mode: "string" }).notNull(),
+  problem: text("problem").notNull(),
+  workDone: text("work_done"),
+  newJobId: fk("new_job_id").references(() => repairJobs.id),
+  createdBy: fk("created_by").notNull().references(() => users.id),
+  ...timestamps,
+  ...softDelete,
+}, (t) => [
+  index("repair_warranty_claims_job_idx").on(t.businessId, t.jobId),
+  index("repair_warranty_claims_new_job_idx").on(t.newJobId).where(sql`new_job_id is not null`),
+]);
 
 /** Technician time on a job (docs/30 §2): one row per start → stop; `ended_at` null while the clock runs. */
 export const repairTimeLogs = pgTable("repair_time_logs", {

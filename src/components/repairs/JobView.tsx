@@ -24,7 +24,7 @@ import { TransferDialog, type Branch } from "./RepairTransfer";
 import { SignatureModal } from "@/components/shared/Signature";
 import { displayTimeZone } from "@/lib/format";
 import { warrantyDaysText, warrantyStateText } from "@/lib/services/repair-settings";
-import { PaymentHistory, RefundModal, StatusModal, WarrantyStepModal, shopToday, warrantyPayload, type DeliverExtrasValue, type WarrantyValue } from "./JobWarranty";
+import { claimedText, PaymentHistory, RefundModal, StatusModal, WarrantyStepModal, shopToday, warrantyPayload, type DeliverExtrasValue, type WarrantyValue } from "./JobWarranty";
 import { usePublicOrigin } from "@/components/phone/CountryContext";
 import { CameraScan } from "@/components/shared/CameraScan";
 import { QuickProductModal } from "@/components/products/QuickProductModal";
@@ -235,7 +235,7 @@ function ReopenModal({ v, problems, canAssign, onClose }: { v: RepairJobView; pr
       <div className="flex flex-col gap-3 text-[14px]">
         <Alert tone={warranty ? "success" : "info"}>{job.warrantyUntil ? `${warrantyStateText(job.warrantyUntil, today)}. ` : "No repair warranty on this job. "}
           {parts.length > 0 && (!job.warrantyUntil || job.warrantyUntil < today) ? `Part still covered: ${parts.map((l) => `${l.name} till ${l.warrantyUntil}`).join(", ")}. ` : ""}
-          {warranty ? "The new job is a warranty job." : "The new job is billed normally."}</Alert>
+          {warranty ? "The new job is a warranty job." : "The new job is billed normally."}{v.claims.length > 0 && ` ${claimedText(v.claims)}.`}</Alert>
         <div className="flex flex-col gap-1.5">
           <span className="text-[13.5px] font-medium text-ink-soft">What&apos;s wrong now</span>
           <div className="flex flex-wrap gap-1.5">{[...new Set([...problems, ...job.problems])].map((p) => <Choice key={p} on={picked.includes(p)} onClick={() => setPicked(picked.includes(p) ? picked.filter((x) => x !== p) : [...picked, p])}>{p}</Choice>)}</div>

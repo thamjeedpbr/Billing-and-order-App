@@ -10,6 +10,7 @@ import { can, type Session } from "@/lib/auth/session";
 import { normaliseSerial } from "@/lib/serials";
 import { BATCH_MAX } from "@/lib/repair-import-shape";
 import { atLocalDate, localDay } from "@/lib/dates";
+import { claimCounts, claimRowsSql, jobClaims } from "./repair-claims";
 import { seal, open } from "@/lib/db/secret-box";
 import { issueStock, addCostToLayer, stockTargetsFor, type Tx } from "./stock";
 import { saveSaleTx, saleSchema, paymentSchema, cancelSaleTx, editFinalSaleTx, saleTotalTx, type SaleInput, requireAccounts } from "./sale-post";
@@ -228,6 +229,12 @@ export const editWarrantySchema = z.object({
   jobId: z.coerce.number().int(), warrantyUntil: optDate, warrantyNote: optText(500),
   parts: z.array(z.object({ lineId: z.coerce.number().int(), warrantyUntil: optDate })).max(60).default([]),
 });
+/** The customer uses the repair warranty: fixed on the spot, or kept for repair (a warranty job is made). */
+export const claimWarrantySchema = z.object({
+  jobId: z.coerce.number().int(), claimedOn: optDate, problem: z.string().trim().min(2, "Write what the customer says").max(1000),
+  workDone: optText(1000), newJob: z.boolean().default(false),
+});
+export const removeClaimSchema = z.object({ jobId: z.coerce.number().int(), claimId: z.coerce.number().int(), reason: z.string().trim().min(2, "Say why").max(300) });
 export const refundSchema = z.object({
   jobId: z.coerce.number().int(), amount: moneyAmount("Enter the amount to give back"),
   paymentMethodId: z.coerce.number({ message: "Pick how the money is given back" }).int(), accountId: optInt.default(null), note: optText(200),
@@ -1350,13 +1357,51 @@ export async function cancelJob(tx: Tx, session: Session, input: z.infer<typeof 
   return { status: input.as, bill };
 }
 
+/**
+ * Write down that the customer claimed the warranty of a delivered job (repair.reopen). It can be claimed any number of
+ * times while it runs: each is one row with its date, what was wrong and what was done. `newJob` keeps the item: a warranty
+ * job is made as with Came back. A day before today needs repair.backdate.
+ */
+export async function claimWarranty(tx: Tx, session: Session, input: z.infer<typeof claimWarrantySchema>) {
+  const job = await loadJob(tx, session, input.jobId);
+  if (!can(session, "repair.reopen")) throw new AppError("You need permission: repair.reopen");
+  if (job.status !== "delivered" || job.isInternal) throw new AppError("Only a delivered job has a warranty to claim", undefined, "CONFLICT");
+  const now = today(session), day = input.claimedOn ?? now;
+  if (day > now) throw new AppError("The claim date can't be in the future", "claimedOn");
+  if (day < now && !can(session, "repair.backdate")) throw new AppError("You need permission to use an earlier date: repair.backdate", "claimedOn");
+  if (day < localDay(job.deliveredAt ?? new Date(), session.business!.timeZone)) throw new AppError("The claim date can't be before the delivery date", "claimedOn");
+  const wc = await warrantyCase(tx, job.businessId, day, { fromJob: job });
+  if (!wc) throw new AppError(job.warrantyUntil && job.warrantyUntil < day ? `The warranty ended on ${fmtDay(job.warrantyUntil)}. Use Came back for a normal job.` : "This job has no warranty on that date. Use Came back for a normal job.", "claimedOn", "CONFLICT");
+  const fresh = input.newJob ? await reopen(tx, session, { jobId: job.id, description: input.problem, claimDay: day }) : null;
+  const workDone = fresh ? null : input.workDone;
+  const [row] = await tx.insert(s.repairWarrantyClaims).values({ businessId: job.businessId, jobId: job.id, claimedOn: day, problem: input.problem, workDone, newJobId: fresh?.id ?? null, createdBy: session.user.id }).returning({ id: s.repairWarrantyClaims.id });
+  const count = (await claimCounts(tx, job.businessId, session.business!.timeZone, [job.id])).get(job.id)?.count ?? 1;
+  await auditLog(tx, { businessId: job.businessId, userId: session.user.id, entity: "repair_job", entityId: job.id, action: "warranty_claimed", changes: { claimedOn: day, problem: input.problem, workDone, newJob: fresh?.jobNo ?? null } });
+  await logEvent(tx, session, job, null, `Warranty claimed on ${fmtDay(day)}: ${input.problem}${fresh ? ` · kept for repair, job ${fresh.jobNo}` : workDone ? ` · ${workDone}` : ""}`);
+  return { id: row!.id, count, newJob: fresh ? { id: fresh.id, jobNo: fresh.jobNo } : null };
+}
+
+/** Take back a claim written by mistake (repair.edit_warranty). One with a warranty job goes when that job is deleted. */
+export async function removeClaim(tx: Tx, session: Session, input: z.infer<typeof removeClaimSchema>) {
+  const job = await loadJob(tx, session, input.jobId);
+  if (!can(session, "repair.edit_warranty")) throw new AppError("You need permission: repair.edit_warranty");
+  const mine = and(eq(s.repairWarrantyClaims.id, input.claimId), eq(s.repairWarrantyClaims.jobId, job.id), eq(s.repairWarrantyClaims.businessId, job.businessId), isNull(s.repairWarrantyClaims.deletedAt));
+  const [c] = await tx.select().from(s.repairWarrantyClaims).where(mine);
+  if (!c) throw new AppError("This claim was already removed", undefined, "CONFLICT");
+  if (c.newJobId) throw new AppError("A repair job was made for this claim. Delete that job if it was a mistake.", undefined, "CONFLICT");
+  await tx.update(s.repairWarrantyClaims).set({ deletedAt: new Date(), updatedAt: new Date() }).where(mine);
+  await auditLog(tx, { businessId: job.businessId, userId: session.user.id, entity: "repair_job", entityId: job.id, action: "warranty_claim_removed", changes: { claimedOn: c.claimedOn, problem: c.problem, workDone: c.workDone, reason: input.reason } });
+  await logEvent(tx, session, job, null, `Warranty claim of ${fmtDay(c.claimedOn)} removed: ${input.reason}`);
+  return { id: c.id };
+}
+
 /** The device came back: a new job linked to the delivered one; under warranty while the old job's warranty runs. */
-export async function reopen(tx: Tx, session: Session, input: { jobId: number; problems?: string[]; description?: string | null; promisedAt?: string | null; technicianId?: number | null }) {
+export async function reopen(tx: Tx, session: Session, input: { jobId: number; problems?: string[]; description?: string | null; promisedAt?: string | null; technicianId?: number | null; /** the day the warranty is claimed (claimWarranty), else today */ claimDay?: string }) {
   const job = await loadJob(tx, session, input.jobId);
   if (isOpenStatus(job.status)) throw new AppError("This job is still open — it can come back once it is delivered or closed", undefined, "CONFLICT");
   if (job.isInternal) throw new AppError("An internal job can't come back — start a new refurbish job", undefined, "CONFLICT");
   // under warranty while the job's own warranty runs, or a part's (a battery fitted with 6 months), or the phone's product warranty
-  const wc = await warrantyCase(tx, job.businessId, today(session), { fromJob: job, imei: job.imei });
+  const wc = await warrantyCase(tx, job.businessId, input.claimDay ?? today(session), { fromJob: job, imei: job.imei });
   const warranty = !!wc;
   const partOnly = wc?.kind === "repair" && !wc.jobCovered ? ` · part warranty: ${wc.parts.map((p) => `${p.name} till ${p.until}`).join(", ")}` : "";
   const technicianId = input.technicianId !== undefined && can(session, "repair.assign_technician") ? input.technicianId : job.technicianId;
@@ -1384,6 +1429,8 @@ export async function deleteJob(tx: Tx, session: Session, input: { jobId: number
   const [back] = await tx.select({ id: s.repairJobs.id }).from(s.repairJobs).where(and(eq(s.repairJobs.businessId, job.businessId), eq(s.repairJobs.reopenedFromJobId, job.id), isNull(s.repairJobs.deletedAt))).limit(1);
   if (back) throw new AppError("Another job came back from this one — it can't be deleted", undefined, "CONFLICT");
   await tx.update(s.repairJobs).set({ deletedAt: new Date(), updatedAt: new Date() }).where(eq(s.repairJobs.id, job.id));
+  // taken in by mistake: the warranty claim it was made for goes too
+  await tx.update(s.repairWarrantyClaims).set({ deletedAt: new Date(), updatedAt: new Date() }).where(and(eq(s.repairWarrantyClaims.newJobId, job.id), eq(s.repairWarrantyClaims.businessId, job.businessId), isNull(s.repairWarrantyClaims.deletedAt)));
   if (job.isInternal && job.serialId) await setSerialStatus(tx, session, job.serialId, "in_stock", `Refurbish job ${job.jobNo} deleted`);
   await auditLog(tx, { businessId: job.businessId, userId: session.user.id, entity: "repair_job", entityId: job.id, action: "deleted", changes: { jobNo: job.jobNo, reason: input.reason } });
   return { id: job.id };
@@ -1640,7 +1687,7 @@ const REFUNDED = sql`coalesce((select sum(x.amount) from ${JOB_REFUNDS_SQL(sql`j
 export type RepairListRow = { id: number; jobNo: string; batchNo: string | null; createdAt: string; status: RepairStatus; promisedAt: string | null; deviceType: string; brand: string | null; model: string | null; imei: string | null; problems: string[];
   isWarranty: boolean; isInternal: boolean; customer: string; mobile: string; technician: string | null; total: string; due: string; overdue: boolean;
   /** money received (on the final bill, else the advance taken) and what was given back */
-  paid: string; refunded: string; isResolved: boolean | null; warrantyUntil: string | null; warrantyKind: string | null; billFinal: boolean;
+  paid: string; refunded: string; isResolved: boolean | null; warrantyUntil: string | null; warrantyKind: string | null; billFinal: boolean; /** times the job's warranty was claimed */ claims: number;
   /** the branch it is at now */ locationId: number; branch: string;
   /** the job's bill and customer, for "Take payment" on the row */ saleId: number | null; billNo: string | null; contactId: number;
   /** the customer's shop or company, when it is not the name already shown */ business: string | null; /** discount on the job's bill */ discount: string;
@@ -1672,7 +1719,7 @@ const PAID_SQL = sql`(case when d.status = 'final' then coalesce((select sum(a.a
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export type RepairListFilters = { tech?: string; locationId?: number | null;
-  /** claims = warranty jobs (came back / product claim) · active = delivered and still under warranty · ending = ends within 7 days · intake = the customer's own warranty; true = claims */
+  /** claims = warranty jobs (came back / product claim) · claimed = delivered jobs whose warranty was used · active = delivered and still under warranty · ending = ends within 7 days · intake = the customer's own warranty; true = claims */
   warranty?: boolean | string;
   from?: string; to?: string; due?: boolean; /** unpaid = nothing taken · part = something taken, more due · paid = nothing more due */ pay?: string; problem?: string; contactId?: number | null; /** item type key */ item?: string;
   /** yes = marked resolved, no = marked not resolved */
@@ -1680,6 +1727,7 @@ export type RepairListFilters = { tech?: string; locationId?: number | null;
 function warrantySql(session: Session, w: boolean | string | undefined) {
   const td = today(session);
   if (w === true || w === "1" || w === "claims") return sql`and j.is_warranty`;
+  if (w === "claimed") return sql`and exists (select 1 from ${claimRowsSql(session.business!.id, session.business!.timeZone)} w where w.job_id = j.id)`;
   if (w === "active") return sql`and j.status = 'delivered' and (j.warranty_until >= ${td}::date or exists (select 1 from repair_line_warranties w where w.job_id = j.id and w.warranty_until >= ${td}::date))`;
   if (w === "ending") return sql`and j.status = 'delivered' and j.warranty_until >= ${td}::date and j.warranty_until <= ${td}::date + 7`;
   if (w === "intake") return sql`and j.intake_warranty`;
@@ -1735,7 +1783,8 @@ export async function listJobs(session: Session, q: { tab?: string; q?: string; 
      order by ${tab === "delivered" || tab === "cancelled" ? sql`j.updated_at desc nulls last, j.id desc` : tab === "overdue" || tab === "ready" ? sql`j.promised_at nulls last, j.id` : sql`j.id desc`}
      limit ${size} offset ${(page - 1) * size}`);
   const total = Number(counts?.[tab] ?? 0);
-  return { tab, rows: [...rows], counts: counts ?? { all: 0, open: 0, waiting_parts: 0, ready: 0, overdue: 0, delivered: 0, cancelled: 0, follow_up: 0 }, page, pages: Math.max(1, Math.ceil(total / size)) };
+  const claims = await claimCounts(db, session.business!.id, session.business!.timeZone, rows.filter((r) => r.status === "delivered").map((r) => r.id));
+  return { tab, rows: rows.map((r) => ({ ...r, claims: claims.get(r.id)?.count ?? 0 })), counts: counts ?? { all: 0, open: 0, waiting_parts: 0, ready: 0, overdue: 0, delivered: 0, cancelled: 0, follow_up: 0 }, page, pages: Math.max(1, Math.ceil(total / size)) };
 }
 
 /** A customer's repair jobs, newest first (the contact page's small list). */
@@ -1832,6 +1881,8 @@ export async function getJob(session: Session, id: number) {
     ].sort((a, b) => b.at.localeCompare(a.at)),
     reopenedFrom: linked.find((l) => l.id === job.reopenedFromJobId) ?? null,
     cameBackAs: linked.filter((l) => l.reopenedFrom === job.id),
+    /** every time a warranty was claimed on this item's jobs, newest first */
+    claims: await jobClaims(db, bid, session.business!.timeZone, job.id),
     batch: job.batchNo ? linked.filter((l) => l.batchNo === job.batchNo) : [],
     next: REPAIR_TRANSITIONS[job.status].filter((x) => isOpenStatus(x)),
     technicians: users.map((u) => ({ id: u.id, name: `${u.first} ${u.last ?? ""}`.trim() })),
@@ -1898,11 +1949,12 @@ export async function imeiInfo(session: Session, imei: string) {
     .filter((j) => canSeeJob(session, j)).map(({ locationId: _l, technicianId: _t, createdBy: _c, ...j }) => ({ ...j, closed: !isOpenStatus(j.status) && !j.isInternal, hasLock: j.lockType !== "none" }));
   const td = today(session);
   const wc = await warrantyCase(db, bid, td, { imei: n });
+  const claims = await claimCounts(db, bid, session.business!.timeZone, jobs.map((j) => j.id));
   return {
     /** the one warranty check: which case applies (repair of ours / phone we sold / neither) and its line for the screen */
     warranty: wc, warrantyText: warrantyCaseText(wc),
     sold: ser && ser.status === "sold" ? { productId: ser.productId, productName: ser.productName, soldAt: ser.soldAt?.toISOString() ?? null, warrantyUntil: ser.warrantyUntil, inWarranty: !!ser.warrantyUntil && ser.warrantyUntil >= td } : null,
-    jobs: jobs.map((j) => ({ ...j, deliveredAt: j.deliveredAt?.toISOString() ?? null, inWarranty: !!j.warrantyUntil && j.warrantyUntil >= td })),
+    jobs: jobs.map((j) => ({ ...j, deliveredAt: j.deliveredAt?.toISOString() ?? null, inWarranty: !!j.warrantyUntil && j.warrantyUntil >= td, claims: claims.get(j.id) ?? null })),
   };
 }
 

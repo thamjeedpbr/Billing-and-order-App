@@ -305,5 +305,5 @@ export function warrantyStateText(until: string | null | undefined, today: strin
   if (n === 0) return "Under warranty: ends today";
   return `Warranty ended ${-n} day${n === -1 ? "" : "s"} ago`;
 }
-export const REPAIR_WARRANTY_FILTERS = [["claims", "Warranty claims (came back)"], ["active", "Delivered — under warranty"], ["ending", "Warranty ending in 7 days"], ["intake", "Customer's own warranty"]] as const;
+export const REPAIR_WARRANTY_FILTERS = [["claims", "Warranty claims (came back)"], ["claimed", "Delivered — warranty claimed"], ["active", "Delivered — under warranty"], ["ending", "Warranty ending in 7 days"], ["intake", "Customer's own warranty"]] as const;
 export type RepairWarrantyFilter = (typeof REPAIR_WARRANTY_FILTERS)[number][0];
