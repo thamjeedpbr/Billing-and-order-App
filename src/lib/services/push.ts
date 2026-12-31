@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { getControlDb, getDb, schema as s } from "@/lib/db/client";
 import { open as unseal, seal } from "@/lib/db/secret-box";
 import { withBusiness } from "@/lib/db/tenant";
@@ -10,6 +10,7 @@ import type { Session } from "@/lib/auth/session";
 import { alertAfter, orderAlertsOf, shopOpen } from "@/lib/order-alerts";
 import { storeSettings } from "@/lib/store/rules";
 import { guestStage } from "@/lib/qr-menu/order";
+import { OFFERS_TEXT } from "@/lib/qr-menu/offers";
 import { deviceOf, guestNews, guestPushSchema, guestWords, type PushMessage, type Subscription } from "@/lib/qr-menu/push";
 import { qrMenuSettings } from "@/lib/qr-menu/rules";
 import { newPushKeys, pushKeysOk, pushService, sendPush, type PushKeys } from "@/lib/web-push";
@@ -61,29 +62,43 @@ async function keepTx(tx: Tx, bid: number, who: { guestDeviceId: number } | { us
   if ("guestDeviceId" in who) await tx.delete(s.pushSubscriptions).where(and(eq(s.pushSubscriptions.businessId, bid), eq(s.pushSubscriptions.guestDeviceId, who.guestDeviceId), ne(s.pushSubscriptions.id, r!.id)));
   return r!.id;
 }
+/** No more offers to this phone; when they agreed, and to what, stays on record. */
+export const stopOffersTx = (tx: Pick<Tx, "update">, guestDeviceId: number) => tx.update(s.guestDevices).set({ offersStoppedAt: new Date(), updatedAt: new Date() }).where(and(eq(s.guestDevices.id, guestDeviceId), isNull(s.guestDevices.offersStoppedAt)));
 const usable = (v: Subscription) => pushService(v.endpoint) && pushKeysOk(v);
 
-/** The guest tapped Notify me (or switched messages off). Only a phone that has ordered here can. */
-export async function guestPush(token: string, body: unknown): Promise<{ ok: boolean }> {
+/**
+ * The guest tapped Notify me, switched messages off, or said yes or no to offers. Only a phone that has ordered here can.
+ * `offers` in the answer: this phone gets offers now.
+ */
+export async function guestPush(token: string, body: unknown): Promise<{ ok: boolean; offers?: true }> {
   const input = guestPushSchema.safeParse(body);
   if (!input.success || (input.data.sub && !usable(input.data.sub))) return { ok: false };
-  const { device, sub } = input.data;
+  const { device, sub, offers } = input.data;
   const r = await open(token, async (bid) => {
     const p = await placeOf(bid, token);
-    if (!p || p === "off" || (sub && !p.settings.order.notify)) return false;
+    if (!p || p === "off" || (sub && !p.settings.order.notify)) return "no";
     const db = await getDb();
-    const [g] = await db.select({ id: s.guestDevices.id }).from(s.guestDevices).where(and(eq(s.guestDevices.businessId, bid), eq(s.guestDevices.deviceKey, device)));
-    if (!g) return false;
-    if (!sub) { await db.delete(s.pushSubscriptions).where(and(eq(s.pushSubscriptions.businessId, bid), eq(s.pushSubscriptions.guestDeviceId, g.id))); return true; }
-    await db.transaction(async (tx) => {
+    const [g] = await db.select({ id: s.guestDevices.id, at: s.guestDevices.offersAt, stopped: s.guestDevices.offersStoppedAt }).from(s.guestDevices).where(and(eq(s.guestDevices.businessId, bid), eq(s.guestDevices.deviceKey, device)));
+    if (!g) return "no";
+    const getsOffers = !!g.at && !g.stopped, ofGuest = and(eq(s.pushSubscriptions.businessId, bid), eq(s.pushSubscriptions.guestDeviceId, g.id));
+    if (sub === null) {
+      await db.transaction(async (tx) => { await tx.delete(s.pushSubscriptions).where(ofGuest); if (getsOffers) await stopOffersTx(tx, g.id); });
+      return "ok";
+    }
+    if (sub) await db.transaction(async (tx) => {
       const had = await tx.select({ id: s.pushSubscriptions.id }).from(s.pushSubscriptions).where(and(eq(s.pushSubscriptions.businessId, bid), eq(s.pushSubscriptions.guestDeviceId, g.id))).limit(1);
       // what is on their screen right now is no news
       if (!had.length) for (const o of await recentOrders(tx, bid, device)) { const n = guestNews(o, o.told); if (n) await claim(tx, bid, o.id, `guest:${n}`); }
       await keepTx(tx, bid, { guestDeviceId: g.id }, sub);
     });
-    return true;
+    if (offers === undefined || offers === getsOffers) return getsOffers ? "offers" : "ok";
+    if (!offers) { await stopOffersTx(db, g.id); return "ok"; }
+    // a yes counts only where it was asked, on a phone that can get them
+    if (!p.settings.order.notify || !p.settings.order.offers || !(await db.select({ id: s.pushSubscriptions.id }).from(s.pushSubscriptions).where(ofGuest).limit(1)).length) return "ok";
+    await db.update(s.guestDevices).set({ offersAt: new Date(), offersText: OFFERS_TEXT, offersStoppedAt: null, updatedAt: new Date() }).where(eq(s.guestDevices.id, g.id));
+    return "offers";
   });
-  return { ok: r === true };
+  return r === "offers" ? { ok: true, offers: true } : { ok: r === "ok" };
 }
 
 const mine = (session: Session) => and(eq(s.pushSubscriptions.businessId, session.business!.id), eq(s.pushSubscriptions.userId, session.user.id))!;
@@ -232,11 +247,12 @@ export async function tellMissed(): Promise<void> {
 export async function listGuests(session: Session, q: { q?: string; messages?: string; page: number; pageSize: number }) {
   const bid = session.business!.id, db = await getDb(), find = (q.q ?? "").trim().slice(0, 60), digits = find.replace(/\D/g, "");
   const on = sql<boolean>`exists (select 1 from push_subscriptions p where p.guest_device_id = guest_devices.id)`;
+  const offers = sql<boolean>`(guest_devices.offers_at is not null and guest_devices.offers_stopped_at is null and ${on})`;
   const like = `%${find.replace(/[\\%_]/g, "\\$&")}%`;
-  const where = and(eq(s.guestDevices.businessId, bid), q.messages === "on" ? on : undefined,
+  const where = and(eq(s.guestDevices.businessId, bid), q.messages === "on" ? on : q.messages === "offers" ? offers : undefined,
     find ? or(sql`${s.guestDevices.name} ilike ${like}`, digits.length > 2 ? sql`regexp_replace(${s.guestDevices.phone}, '\\D', '', 'g') like ${`%${digits}%`}` : undefined) : undefined);
   const [rows, [n]] = await Promise.all([
-    db.select({ id: s.guestDevices.id, key: s.guestDevices.deviceKey, contactId: s.guestDevices.contactId, name: s.guestDevices.name, phone: s.guestDevices.phone, platform: s.guestDevices.platform, browser: s.guestDevices.browser, lastOrderAt: s.guestDevices.lastOrderAt, messages: on })
+    db.select({ id: s.guestDevices.id, key: s.guestDevices.deviceKey, contactId: s.guestDevices.contactId, name: s.guestDevices.name, phone: s.guestDevices.phone, platform: s.guestDevices.platform, browser: s.guestDevices.browser, lastOrderAt: s.guestDevices.lastOrderAt, messages: on, offers })
       .from(s.guestDevices).where(where).orderBy(sql`${s.guestDevices.lastOrderAt} desc`, sql`${s.guestDevices.id} desc`).limit(q.pageSize).offset((q.page - 1) * q.pageSize),
     db.select({ n: sql<number>`count(*)::int` }).from(s.guestDevices).where(where),
   ]);

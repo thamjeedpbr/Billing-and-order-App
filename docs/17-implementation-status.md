@@ -754,6 +754,12 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Migration **0116** (`repair_jobs.ref_no`); new permission `repair.transfer`, given to everyone who had `repair.update`. A shop PC downloads the numbers once after its update (`REFRESH` 9). **The website first, then the desktop release.**
 - Tests: `tests/repair-parity.test.ts`, `tests/repair-import.test.ts`, `tests/sync-client.test.ts`. Tried on a local copy, computer and phone size; not yet on live.
 
+## QR menu, offers — 2026-12-31 — docs/41 §8, §13
+- New screen QR menu › Offers: a title, a message and a picture to guests who agreed, now or at a time; to all of them, those who ordered lately, or those who haven't. Shows sent, opened and not sent.
+- Guests agree with an unticked box beside Notify me (switch: QR menu settings), stop at any time, and get one offer a day at most.
+- Migration **0119** (`push_campaigns`, `offer_sends`, four columns on `guest_devices`; not synced to PCs); new permission `qr_menu.offers`: run `pnpm db:seed`, then tick it in Roles.
+- Tests: `tests/qr-menu-offers.test.ts`. Not yet tried on a real phone.
+
 ## QR menu, messages and guests — 2026-12-31 — docs/41 §7, §8, §13
 - After ordering, a guest can tap **Notify me**: their phone gets a message when the order is accepted, ready or not accepted, with the page closed. Switch: QR menu settings, on by default.
 - Staff can switch on a message for new orders on each phone or computer (Settings › Order alerts › This device), for when the app is closed. Website in Chrome or Edge only; the Android app needs Firebase and is not done.
