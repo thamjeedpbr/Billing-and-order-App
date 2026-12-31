@@ -763,3 +763,7 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Settings › Message templates: all 29 messages staff send on WhatsApp on one page, with insert words, a preview and checks. Replaces Share messages and the messages part of Settings › Repair; wording saved there stays.
 - Newly editable: feedback, Google review, payment reminder, statements, rental, order to supplier, payslip.
 - No migration, no new permission (`settings.messages`). Tests: `tests/message-templates.test.ts`.
+
+## AI connector: repair jobs to another branch — 2026-12-31 — docs/26
+- `repairs.transfer`: up to 200 jobs in one go, with a form that shows which jobs move and which stay, and why. Same rules as the app's screen.
+- No migration, no new permission (`repair.transfer`). Tests: `tests/mcp-review.test.ts`, `tests/repair-parity.test.ts`. Not yet tried inside a real chat app.
