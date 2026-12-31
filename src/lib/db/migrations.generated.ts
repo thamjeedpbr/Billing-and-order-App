@@ -2052,6 +2052,14 @@ export const MIGRATIONS: EmbeddedMigration[] = [
   "statements": [
    "ALTER TABLE \"locations\" ADD COLUMN \"targets\" jsonb DEFAULT '{}'::jsonb NOT NULL;"
   ]
+ },
+ {
+  "tag": "0116_lovely_nico_minoru",
+  "when": 1798695523857,
+  "hash": "2eebb46657e557f6bd87ffd6096891b7f0602cf0da1afef46381444fab1a3be9",
+  "statements": [
+   "ALTER TABLE \"repair_jobs\" ADD COLUMN \"ref_no\" text;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

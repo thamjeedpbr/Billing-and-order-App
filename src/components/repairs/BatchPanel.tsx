@@ -155,7 +155,7 @@ function StatusAllModal({ v, labels, canBackdate, onClose }: { v: RepairJobView;
 
 function AddDeviceModal({ v, settings, catalog: initialCatalog, sym, canEditPrice, onClose }: { v: RepairJobView; settings: RepairSettings; catalog: BrandCatalog; sym: string; canEditPrice: boolean; onClose: () => void }) {
   const router = useRouter(); const [pending, start] = useTransition();
-  const [d, setD] = useState({ deviceType: v.job.deviceType, imei: "", imei2: "", brand: "", model: "", colour: "", itemDetails: {} as Record<string, string>, problems: [] as string[], description: "", estimate: "", charges: NO_PICKS });
+  const [d, setD] = useState({ deviceType: v.job.deviceType, imei: "", imei2: "", brand: "", model: "", colour: "", refNo: "", notes: "", itemDetails: {} as Record<string, string>, problems: [] as string[], description: "", estimate: "", charges: NO_PICKS });
   const charges = useJobCharges(v.job.contactId, v.job.locationId, [d]);
   const L = chipsFor(settings, d.deviceType); const catalog = useCatalog(initialCatalog);
   const [err, setErr] = useState<string | null>(null);
@@ -172,13 +172,14 @@ function AddDeviceModal({ v, settings, catalog: initialCatalog, sym, canEditPric
       <div className="flex flex-col gap-3">
         <p className="text-[12.5px] text-ink-soft">Same customer, shop, technician and promised time. Open the new job afterwards for photos, lock and the rest.</p>
         <ItemTypePicker types={settings.itemTypes.filter((t) => t.on || t.key === d.deviceType)} value={d.deviceType} onChange={(deviceType) => setD({ ...d, deviceType, itemDetails: {}, problems: [] })} />
-        <ItemFields type={L.type} v={d} set={(p) => setD((x) => ({ ...x, ...p }))} catalog={catalog} autoFocus />
+        <ItemFields type={L.type} v={d} set={(p) => setD((x) => ({ ...x, ...p }))} catalog={catalog} refLabel={settings.refLabel} autoFocus />
         <SuggestTags label="What's wrong" options={L.problems} value={d.problems} onChange={(p) => setD({ ...d, problems: p })} side={issuePrice(charges, d, sym)} />
         <JobChargesBox d={d} api={charges} set={(c) => setD((x) => ({ ...x, charges: c }))} sym={sym} canEdit={canEditPrice} />
         <div className="grid grid-cols-[1fr_160px] gap-3">
           <Field label="Description"><Input value={d.description} onChange={(e) => setD({ ...d, description: e.target.value })} /></Field>
           <Field label="Estimate"><Input type="number" min="0" step="any" placeholder={String(charges.sum(d))} value={d.estimate} onChange={(e) => setD({ ...d, estimate: e.target.value })} /></Field>
         </div>
+        <Field label="Comment (staff only)"><Input value={d.notes} onChange={(e) => setD({ ...d, notes: e.target.value })} maxLength={2000} placeholder="Not shown to the customer" /></Field>
         {err && <Alert>{err}</Alert>}
         <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>Back</Button><Button disabled={pending || charges.loading} onClick={save}>{pending ? "Saving…" : "Add item"}</Button></div>
       </div>

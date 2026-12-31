@@ -5,11 +5,12 @@ import { getDb } from "@/lib/db/client";
 import { action, sessionAction } from "@/lib/actions";
 import { REPAIR_STATUSES } from "@/lib/db/schema";
 import { can, ForbiddenError, requirePermission, requireSession, type Session } from "@/lib/auth/session";
-import { pingRepairJobs } from "@/lib/services/repair-live";
-import { repairSettings, REPAIR_MESSAGE_EVENTS, STICKER_SIZES } from "@/lib/services/repair-settings";
+import { pingRepairBranches, pingRepairJobs } from "@/lib/services/repair-live";
+import { repairSettings, REPAIR_MESSAGE_EVENTS, REF_LABEL_MAX, STICKER_SIZES } from "@/lib/services/repair-settings";
 import * as R from "@/lib/services/repair";
 import * as X from "@/lib/services/repair-extras";
 import { jobCharges, jobChargesSchema } from "@/lib/services/repair-prices";
+import { transferJobs, transferSchema } from "@/lib/services/repair-transfer";
 import * as I from "@/lib/services/repair-import";
 import type { Tx } from "@/lib/services/stock";
 
@@ -36,6 +37,11 @@ export const importRepairsAction = action({
 export const updateJobAction = action({
   schema: R.updateJobSchema, permission: "repair.update",
   run: async (input, session) => { const r = await tx((t) => R.updateJob(t, session, input)); await touched(session, input.jobId); return r; },
+});
+/** Send jobs to another branch (§Transfer): both branches' lists change. */
+export const transferJobsAction = action({
+  schema: transferSchema, permission: "repair.transfer",
+  run: async (input, session) => { const { from, ...r } = await tx((t) => transferJobs(t, session, input)); await touched(session, ...r.moved.map((j) => j.id)); await pingRepairBranches(from); return r; },
 });
 export const changeStatusAction = action({
   // note · `at` = Ready earlier than now (repair.backdate) · `resolved` = was the fault fixed (at Ready)
@@ -158,6 +164,7 @@ export const saveRepairSettingsAction = action({
     stickerSize: z.enum(STICKER_SIZES).default("50x25"), cardFormat: z.enum(["a4", "compact", "a5", "80"]).default("a4"),
     signatureAtDelivery: z.boolean().default(false),
     brandModel: z.enum(["free", "list"]).default("free"),
+    refLabel: z.string().trim().max(REF_LABEL_MAX, `${REF_LABEL_MAX} letters at most`).optional(),
     // docs/30 §2
     missingItems: z.array(z.string()).max(40).optional(),
     typeChips: z.record(z.string(), z.object({ problems: z.array(z.string()).max(40).optional(), accessories: z.array(z.string()).max(40).optional() })).optional(),

@@ -1,8 +1,11 @@
 import { can, requirePermission } from "@/lib/auth/session";
 import { seesBranchOverview } from "@/lib/services/branches";
-import { branchTargets, targetMonths, thisMonth } from "@/lib/services/branch-targets";
+import { branchTargets, canSetTimeTargets, targetMonths, thisMonth } from "@/lib/services/branch-targets";
 import { targetMetricsOn } from "@/lib/branch-targets";
 import { EmptyState, LinkButton, PageHeader } from "@/components/ui";
+import { RepairTimeTargetsForm } from "@/components/settings/RepairTimeTargetsForm";
+import { repairSettings } from "@/lib/services/repair-settings";
+import { canSeeRepairReports } from "@/lib/services/reports/repair";
 import { BranchTargetsForm } from "@/components/settings/BranchTargetsForm";
 
 /** What each branch should reach in a month (docs/mockups/branch-targets.html › Set targets). */
@@ -18,6 +21,7 @@ export default async function Page() {
         <BranchTargetsForm branches={branches.map((b) => ({ id: Number(b.id), name: b.name, targets: b.targets }))} metrics={targetMetricsOn(session.business!.enabledModules)}
           months={targetMonths(session)} now={thisMonth(session)} sym={session.business!.currencySymbol} />
       )}
+      {canSetTimeTargets(session) && <RepairTimeTargetsForm initial={repairSettings(session.business!.settings).timeTargets} reportHref={canSeeRepairReports(session) ? "/reports/repair-time" : null} />}
     </div>
   );
 }

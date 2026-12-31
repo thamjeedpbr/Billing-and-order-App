@@ -17,6 +17,9 @@ import {
   batchChangeStatus, addDeviceToBatch, addToBatchSchema, linkJobToBatch, removeFromBatch, removeFromBatchSchema, deliverBatch, deliverBatchSchema, getJob, listJobs, contactJobs, trackJobTx,
 } from "../src/lib/services/repair";
 import { repairSettings } from "../src/lib/services/repair-settings";
+import { saveRepairSettings } from "../src/lib/services/repair";
+import { saveTimeTargetsSchema, saveTimeTargetsTx } from "../src/lib/services/branch-targets";
+import { transferBranches, transferJobs, transferSchema } from "../src/lib/services/repair-transfer";
 import { REPAIR_REPORTS } from "../src/lib/services/reports/repair";
 
 // reads (getJob, list, reports) call getDb(): point it at the test's own rolled-back transaction
@@ -80,6 +83,158 @@ async function fixture(tx: Tx, extraSettings: Record<string, unknown> = {}) {
 const filters = { from: "2000-01-01", to: "2100-01-01", range: "custom" as const, locationId: null, params: {}, tz: "Asia/Kolkata", sort: "", view: "", q: "" };
 
 run("repair parity", () => {
+  it("Repairs by IMEI: work, parts, dates, days taken and the invoice, one row per item", { timeout: 60000 }, async () => {
+    await inRollback(async (tx) => {
+      const f = await fixture(tx), report = REPAIR_REPORTS.find((r) => r.slug === "repair-items")!;
+      const { ids: [a, b] } = await f.jobs([{ brand: "Samsung", model: "A15", imei: "356789012345674", problems: ["Display"] }, { brand: "Samsung", model: "S21", imei: "353456789012348" }]);
+      await addLine(tx, f.session, lineInSchema.parse({ jobId: a, kind: "labour", description: "Display fitting", unitPrice: 1000 }));
+      await addLine(tx, f.session, lineInSchema.parse({ jobId: a, kind: "outside", description: "A15 display", quantity: 2, unitPrice: 500, cost: 300 }));
+      // came in four days ago, late in the evening on the shop's clock (still the day before in UTC terms)
+      await tx.execute(sql`update repair_jobs set created_at = ((now() at time zone 'Asia/Kolkata')::date - 4 + time '23:30') at time zone 'Asia/Kolkata' where id in (${a}, ${b})`);
+      await changeStatus(tx, f.session, { jobId: a!, to: "ready" });
+      const row = async (view: string, id: number, session = f.session) => (await report.run!(session, { ...filters, view })).rows.find((r) => r._href === `/repairs/${id}`);
+      expect(await row("received", a!)).toMatchObject({ imei: "356789012345674", device: "Samsung A15", problem: "Display", work: "Display fitting", parts: "A15 display × 2", cost: expect.stringMatching(/^600(\.0+)?$/), days: 4, invoice: null, billed: null, delivered: null });
+      expect(await row("received", b!)).toMatchObject({ work: null, parts: null, ready: null, days: null });
+      expect(await row("delivered", a!)).toBeUndefined();
+      expect(await row("ready", b!)).toBeUndefined();
+      const out = await deliver(tx, f.session, deliverSchema.parse({ jobId: a, payments: f.pay(2000) }));
+      const done = await row("delivered", a!);
+      expect(done).toMatchObject({ invoice: out.bill!.docNo, days: 4 });
+      expect(Number(done!.billed)).toBe(2000);
+      // no part cost without the permission
+      const noCost = { ...f.session, permissions: new Set([...f.session.permissions].filter((k) => k !== "repair.view_part_cost")) } as Session;
+      expect(await row("received", a!, noCost)).not.toHaveProperty("cost");
+    });
+  });
+
+  it("the other company's job number and the comment: saved, edited, searched, in the report, never on the tracking page", { timeout: 60000 }, async () => {
+    await inRollback(async (tx) => {
+      const f = await fixture(tx), ref = `SSG-${Date.now()}`, report = REPAIR_REPORTS.find((r) => r.slug === "repair-items")!;
+      const { ids: [id] } = await f.jobs([{ brand: "Samsung", model: "A15", refNo: ` ${ref} `, notes: "Waiting for the brand's approval" }]);
+      expect(await f.job(id!)).toMatchObject({ refNo: ref, notes: "Waiting for the brand's approval" });
+      expect((await listJobs(f.session, { tab: "all", q: ref.toLowerCase() })).rows.map((r) => r.id)).toEqual([id]);
+      const run = async (s: Session) => report.run!(s, { ...filters, view: "received" });
+      expect((await run(f.session)).rows.find((r) => r._href === `/repairs/${id}`)).toMatchObject({ ref_no: ref, comment: "Waiting for the brand's approval" });
+      expect((await run(f.session)).columns.find((c) => c.key === "ref_no")!.label).toBe("Company job card ref.");
+      // a partial edit leaves them alone; a new number is named on the timeline
+      await updateJob(tx, f.session, updateJobSchema.parse({ jobId: id, colour: "Black" }));
+      expect((await f.job(id!)).refNo).toBe(ref);
+      await updateJob(tx, f.session, updateJobSchema.parse({ jobId: id, refNo: "4178823901", notes: "" }));
+      expect(await f.job(id!)).toMatchObject({ refNo: "4178823901", notes: null });
+      expect((await getJob(f.session, id!))!.timeline.map((e) => e.note)).toContainEqual(expect.stringMatching(/comment.*job card ref\./));
+      const track = await trackJobTx(tx as never, (await f.job(id!)).publicToken);
+      expect(JSON.stringify(track)).not.toMatch(/4178823901|approval/);
+      // switched off: no column
+      const off = { ...f.session, business: { ...f.session.business!, settings: { repair: { refLabel: "" } } } } as Session;
+      expect((await run(off)).columns.some((c) => c.key === "ref_no")).toBe(false);
+    });
+  });
+
+  it("transfer to another branch: what moves, what stays and why", { timeout: 60000 }, async () => {
+    await inRollback(async (tx) => {
+      const f = await fixture(tx), all = f.session;
+      const branch = async (name: string, active = true) => Number((await tx.execute<{ id: number }>(sql`insert into locations (business_id, name, code, is_active) values (${f.bid}, ${name}, ${name.slice(0, 3) + f.C}, ${active}) returning id`))[0]!.id);
+      const B = await branch("Abeokuta"), shut = await branch("Closed shop", false);
+      const user = async (name: string, at: number[], perm?: string) => {
+        const id = Number((await tx.execute<{ id: number }>(sql`insert into users (business_id, first_name, username) values (${f.bid}, ${name}, ${name + f.C}) returning id`))[0]!.id);
+        for (const l of at) await tx.execute(sql`insert into user_locations (user_id, location_id) values (${id}, ${l})`);
+        if (perm) await tx.execute(sql`insert into user_permission_overrides (user_id, permission_key, effect) values (${id}, ${perm}, 'allow')`);
+        return id;
+      };
+      const here = await user("Here", [f.L]), both = await user("Both", [f.L, B]), every = await user("Every", [], "location.access_all");
+      const { ids: [a, b, c, d, e] } = await f.jobs([{ model: "A", technicianId: here }, { model: "B", technicianId: both }, { model: "C", technicianId: every }, { model: "D" }, { model: "E" }], 200);
+      await addLine(tx, all, lineInSchema.parse({ jobId: a, kind: "labour", description: "Look", unitPrice: 500 }));
+      await cancelJob(tx, all, cancelSchema.parse({ jobId: d, reason: "Not wanted" }));
+      const go = (jobIds: number[], toLocationId = B, s: Session = all, note = "") => transferJobs(tx, s, transferSchema.parse({ jobIds, toLocationId, note }));
+      const no = (k: string) => ({ ...all, permissions: new Set([...all.permissions].filter((x) => x !== k)) }) as Session;
+
+      expect((await transferBranches(all)).map((x) => x.id)).toEqual(expect.arrayContaining([f.L, B]));
+      expect((await transferBranches(all)).map((x) => x.id)).not.toContain(shut);
+      expect(await transferBranches(no("repair.transfer"))).toEqual([]);
+      await expect(go([a!], B, no("repair.transfer"))).rejects.toThrow();
+      await expect(go([a!], shut)).rejects.toThrow(/Pick a branch/);
+      await expect(go([a!], 999999999)).rejects.toThrow(/Pick a branch/);
+      await expect(go([d!])).rejects.toThrow(/closed/);
+      await expect(go([a!], f.L)).rejects.toThrow(/already/);
+
+      // someone who works only at the first branch can send jobs away, and then no longer sees them
+      const mine = { ...no("location.access_all"), locationIds: [f.L] } as Session;
+      const r = await go([a!, b!, c!, d!], B, mine, "Closer to the customer");
+      expect(r).toMatchObject({ to: "Abeokuta", from: [f.L], mine: false });
+      expect(r.moved.map((x) => x.id)).toEqual([a, b, c]);
+      expect(r.skipped).toEqual([expect.objectContaining({ id: d, reason: expect.stringMatching(/closed/) })]);
+      const ja = await f.job(a!);
+      expect(ja).toMatchObject({ locationId: B, technicianId: null, contactId: f.C, status: "received" });
+      expect((await f.job(b!)).technicianId).toBe(both);
+      expect((await f.job(c!)).technicianId).toBe(every);
+      expect((await f.job(e!)).locationId).toBe(f.L);
+      expect(await getJob(mine, a!)).toBeNull();
+      await expect(go([a!], f.L, mine)).rejects.toThrow(/not found/);
+      const v = (await getJob(all, a!))!;
+      expect(v.locationName).toBe("Abeokuta");
+      expect(v.timeline.map((e) => e.note)).toContainEqual(expect.stringMatching(/^Transferred from .+ to Abeokuta \(technician cleared\): Closer to the customer$/));
+      expect(Number(v.money.advanceLeft)).toBe(200);
+      const [bill] = await tx.execute<{ location_id: number; status: string }>(sql`select location_id::int, status from documents where id = ${ja.saleDocumentId}`);
+      expect(bill).toEqual({ location_id: B, status: "draft" });
+      expect((await listJobs(all, { tab: "open", locationId: B, contactId: f.C })).rows.map((x) => [x.id, x.branch]).sort()).toEqual([a, b, c].map((x) => [x, "Abeokuta"]).sort());
+      // the bill is made at the new branch
+      const out = await deliver(tx, all, deliverSchema.parse({ jobId: a, payments: f.pay(300) }));
+      expect((await tx.execute<{ l: number }>(sql`select location_id::int as l from documents where id = ${out.bill!.id}`))[0]!.l).toBe(B);
+    });
+  });
+
+  it("a part with a serial number keeps the job at its branch", { timeout: 60000 }, async () => {
+    await inRollback(async (tx) => {
+      const f = await fixture(tx);
+      const [B] = await tx.execute<{ id: number }>(sql`insert into locations (business_id, name, code) values (${f.bid}, 'Ibadan', ${"IB" + f.C}) returning id`);
+      const { ids: [id] } = await f.jobs([{ model: "A" }]);
+      await addLine(tx, f.session, lineInSchema.parse({ jobId: id, kind: "labour", description: "Look", unitPrice: 500 }));
+      await tx.execute(sql`update document_lines set serial_numbers = array['SN1'] where document_id = ${(await f.job(id!)).saleDocumentId}`);
+      await expect(transferJobs(tx, f.session, transferSchema.parse({ jobIds: [id], toLocationId: Number(B!.id) }))).rejects.toThrow(/serial number/);
+    });
+  });
+
+  it("repair time by branch: calendar days on the shop's clock against the two targets", { timeout: 60000 }, async () => {
+    await inRollback(async (tx) => {
+      const f = await fixture(tx), report = REPAIR_REPORTS.find((r) => r.slug === "repair-time")!;
+      const [B] = await tx.execute<{ id: number }>(sql`insert into locations (business_id, name, code) values (${f.bid}, 'Timed branch', ${"TB" + f.C}) returning id`), loc = Number(B!.id);
+      const { ids } = await f.jobs(["2", "3", "5", "6", "open", "back"].map((model) => ({ model })));
+      // in late in the evening, ready early in the morning: 2, 3, 5 and 6 days later by the calendar
+      const at = async (id: number, days: number, set: ReturnType<typeof sql>) => tx.execute(sql`update repair_jobs set location_id = ${loc}, created_at = '2026-11-01 23:30'::timestamp at time zone 'Asia/Kolkata', ${set} where id = ${id}`).then(() => days);
+      const ready = (days: number) => sql`(('2026-11-01'::date + ${days}::int) + time '00:30') at time zone 'Asia/Kolkata'`;
+      await at(ids[0]!, 2, sql`status = 'ready', ready_at = ${ready(2)}`);
+      await at(ids[1]!, 3, sql`status = 'delivered', ready_at = ${ready(3)}, delivered_at = ${ready(9)}`);
+      await at(ids[2]!, 5, sql`status = 'delivered', ready_at = null, delivered_at = ${ready(5)}`); // never marked ready
+      await at(ids[3]!, 6, sql`status = 'ready', ready_at = ${ready(6)}`);
+      await at(ids[4]!, 0, sql`status = 'in_progress'`);
+      await at(ids[5]!, 1, sql`status = 'returned_unrepaired', ready_at = ${ready(1)}`);
+      const get = async (settings: Record<string, unknown> = {}, over = {}) => report.run!({ ...f.session, locationIds: [f.L, loc], business: { ...f.session.business!, settings: { repair: settings } } } as Session, { ...filters, from: "2026-11-01", to: "2026-11-30", locationId: loc, ...over });
+      const r = await get();
+      expect(r.columns.map((c) => c.label)).toEqual(["Branch", "Completed", "Within 3 days (target 70%)", "Within 5 days (target 95%)", "Later", "Average days"]);
+      expect(r.rows).toEqual([{ branch: "Timed branch", done: 4, fast: "50.0", fast_mark: 70, fast_note: "2 jobs", fast_bad: 1, ok: "75.0", ok_mark: 95, ok_note: "3 jobs", ok_bad: 1, later: 1, avg: "4.0" }]);
+      expect(r.totals).toMatchObject({ done: 4, later: 1 });
+      expect((await get({ timeTargets: [{ days: 2, pct: 25 }, { days: 6, pct: 100 }] })).rows[0]).toMatchObject({ fast: "25.0", fast_bad: 0, ok: "100.0", ok_bad: 0, later: 0 });
+      // by the day it was ready, on the shop's clock
+      expect((await get({}, { to: "2026-11-04" })).rows[0]).toMatchObject({ done: 2 });
+      expect((await get({}, { from: "2026-12-01", to: "2026-12-31" })).rows).toEqual([]);
+    });
+  });
+
+  it("time targets: saved on their own, and a save of the repair settings leaves them alone", { timeout: 60000 }, async () => {
+    await inRollback(async (tx) => {
+      const f = await fixture(tx), saved = async () => (await tx.execute<{ r: Record<string, unknown> }>(sql`select settings -> 'repair' as r from businesses where id = ${f.bid}`))[0]!.r;
+      const put = (a: [number, number], b: [number, number], s = f.session) => saveTimeTargetsTx(tx, s, saveTimeTargetsSchema.parse({ targets: [{ days: a[0], pct: a[1] }, { days: b[0], pct: b[1] }] }));
+      await put([2, 60], [4, 90]);
+      expect(await saved()).toEqual({ warrantyDays: 30, overrunPct: 10, timeTargets: [{ days: 2, pct: 60 }, { days: 4, pct: 90 }] }); // nothing else was written
+      await saveRepairSettings(tx, f.session, repairSettings({ repair: { warrantyDays: 45, refLabel: "Samsung job card ref." } }));
+      expect(await saved()).toMatchObject({ warrantyDays: 45, refLabel: "Samsung job card ref.", timeTargets: [{ days: 2, pct: 60 }, { days: 4, pct: 90 }] });
+      for (const bad of [[[5, 70], [3, 95]], [[3, 70], [3, 95]], [[0, 70], [5, 95]], [[3, 0], [5, 95]], [[3, 70], [5, 101]]] as Array<[[number, number], [number, number]]>) expect(() => saveTimeTargetsSchema.parse({ targets: bad.map(([days, pct]) => ({ days, pct })) })).toThrow();
+      await expect(put([1, 50], [2, 60], { ...f.session, permissions: new Set([...f.session.permissions].filter((k) => k !== "location.targets")) } as Session)).rejects.toThrow();
+      // one rule for every branch: not for someone who has only some of them
+      await expect(put([1, 50], [2, 60], { ...f.session, permissions: new Set([...f.session.permissions].filter((k) => k !== "location.access_all")) } as Session)).rejects.toThrow(/access_all/);
+    });
+  });
+
   it("line and job discounts reach the bill: line discounts on the lines, the job discount as the header discount", { timeout: 60000 }, async () => {
     await inRollback(async (tx) => {
       const f = await fixture(tx);

@@ -48,6 +48,13 @@ export async function assetsBought(sql: Q, bid: number, node: string): Promise<C
   return [...rows].map(([u, r]) => ({ t: "documents", u, r }));
 }
 
+/** The repair jobs with another company's job number that node `node` didn't make itself (client.ts REFRESH 9). */
+export async function jobsWithRef(sql: Q, bid: number, node: string): Promise<Change[]> {
+  const ids = await sql<{ u: string }[]>`select uid::text as u from repair_jobs where business_id = ${bid} and ref_no is not null and origin_node is distinct from ${node}`;
+  const rows = await rowsOf(sql, await readMeta(sql), "repair_jobs", ids.map((i) => i.u), bid);
+  return [...rows].map(([u, r]) => ({ t: "repair_jobs", u, r }));
+}
+
 /** Every row of the given tables: for a PC whose older app didn't have them yet and dropped what it was sent. */
 export async function wholeTables(sql: Q, bid: number, tables: string[]): Promise<Change[]> {
   const meta = await readMeta(sql);

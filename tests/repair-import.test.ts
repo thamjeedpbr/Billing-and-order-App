@@ -30,6 +30,16 @@ describe("repair import: reading the file", () => {
     expect(matchColumns(["Phone Number", "Customer", "Make", "Device", "IMEI No.", "Complaint", "Amount"], W.types)).toEqual({ mobile: 0, name: 1, brand: 2, model: 3, imei: 4, problems: 5, estimate: 6 });
     expect(matchColumns(["Registration No", "Contact", "Contact name"], W.types)).toEqual({ imei: 0, mobile: 1, name: 2 });
   });
+  it("reads the other company's job number under the shop's own name for it, and a comment", () => {
+    const head = ["Model", "Samsung ref no", "Comment"], as = (label?: string) => matchColumns(head, W.types, label);
+    expect(as("Samsung ref no")).toEqual({ model: 0, refNo: 1, notes: 2 });
+    expect(as("")).toEqual({ model: 0, notes: 2 }); // the box is switched off
+    expect(matchColumns(["Job card ref.", "Staff note"], W.types, "Samsung job card ref.")).toEqual({ refNo: 0, notes: 1 });
+    const [l] = readRepairRows([["Model", "Job card ref.", "Comment"], ["A15", "4.178823901E+9", "Call first"]], matchColumns(["Model", "Job card ref.", "Comment"], W.types), W, { customers: false });
+    expect(l!.item).toMatchObject({ refNo: "4178823901", notes: "Call first" });
+    expect(templateSheets({ ...W, refLabel: "Samsung job card ref." }, { customers: true, dialCode: "91", phoneExample: "9876543210" })[0]!.rows[0]).toContain("Samsung job card ref.");
+    expect(templateSheets({ ...W, refLabel: "" }, { customers: true, dialCode: "91", phoneExample: "9876543210" })[0]!.rows[0]).not.toContain("Job card ref.");
+  });
   it("keeps long numbers whole, and says when Excel cut one", () => {
     expect(wholeNumber("3.56789012345674E+14")).toBe("356789012345674");
     expect(wholeNumber("3.5678901234567E14")).toBe("356789012345670");
@@ -79,6 +89,8 @@ describe("repair import: reading the file", () => {
     expect(ok("9876543210", "Narnia")).toMatch(/^! Country code/);
     expect(ok("12345", "91")).toMatch(/^! Must be/);
     expect(ok("", "91")).toMatch(/^! Mobile/);
+    // Excel drops the leading 0 of a number typed as a number
+    for (const [m, c] of [["08031234567", ""], ["8031234567", "234"], ["2348031234567", ""], ["8031234567", "+234"]] as const) { const r = importMobile(m, c, countryByCode("NG")!); expect(r.ok && r.value).toBe("+2348031234567"); }
   });
 });
 

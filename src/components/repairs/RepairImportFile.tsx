@@ -7,7 +7,7 @@ import { fmt } from "@/components/documents/money";
 import { parseCsv } from "@/lib/csv";
 import { saveBlob } from "@/lib/download";
 import { isZip, readWorkbook, writeWorkbook } from "@/lib/xlsx";
-import { findHeading, IMPORT_MAX, isExample, matchColumns, readRepairRows, REPAIR_FIELDS, templateSheets, type ColumnMap, type ImportLine, type ImportWords, type RepairField } from "@/lib/repair-import-shape";
+import { findHeading, IMPORT_MAX, isExample, matchColumns, readRepairRows, repairFields, templateSheets, type ColumnMap, type ImportLine, type ImportWords, type RepairField } from "@/lib/repair-import-shape";
 import { chipsFor, type RepairSettings } from "@/lib/services/repair-settings";
 import type { ImportCheck } from "@/lib/services/repair-import";
 import { checkRepairImportAction } from "@/app/(app)/repairs/actions";
@@ -16,7 +16,7 @@ import { checkRepairImportAction } from "@/app/(app)/repairs/actions";
  * Repair jobs from Excel (modules/repair.md §Import from Excel): the file, its columns and its rows. Used by the import
  * page (many customers) and by "Import from Excel" on New job (the items of one customer).
  */
-const importWords = (s: RepairSettings): ImportWords => ({ types: s.itemTypes.map((t) => { const c = chipsFor(s, t.key); return { key: t.key, label: t.label, on: t.on, idLabel: t.idLabel, id2Label: t.id2Label, problems: c.problems, accessories: c.accessories }; }) });
+const importWords = (s: RepairSettings): ImportWords => ({ types: s.itemTypes.map((t) => { const c = chipsFor(s, t.key); return { key: t.key, label: t.label, on: t.on, idLabel: t.idLabel, id2Label: t.id2Label, problems: c.problems, accessories: c.accessories }; }), refLabel: s.refLabel });
 
 export type CheckedLine = ImportLine & { check: ImportCheck | null; /** can't go in */ blocked: string[]; hints: string[]; on: boolean };
 
@@ -46,10 +46,10 @@ export function useRepairFile({ settings, customers }: { settings: RepairSetting
     try {
       const bytes = new Uint8Array(await f.arrayBuffer());
       const on = words.types.filter((t) => t.on);
-      const { table, top } = findHeading((isZip(bytes) ? (await readWorkbook(bytes, 1, true))[0] : parseCsv(new TextDecoder().decode(bytes), true)) ?? [], on);
+      const { table, top } = findHeading((isZip(bytes) ? (await readWorkbook(bytes, 1, true))[0] : parseCsv(new TextDecoder().decode(bytes), true)) ?? [], on, words.refLabel);
       if (table.length < 2) throw new Error("The file has no rows under the headings");
       if (table.length - 1 > IMPORT_MAX) throw new Error(`Upload at most ${IMPORT_MAX} rows at a time. This file has ${table.length - 1}.`);
-      const m = matchColumns(table[0]!, on), next = { name: f.name, table, top };
+      const m = matchColumns(table[0]!, on, words.refLabel), next = { name: f.name, table, top };
       setFile(next); setMap(m); await check(next, m);
     } catch (e) { setError(/\.xls$/i.test(f.name) ? "Old .xls files can't be read. Save it as .xlsx or CSV in Excel." : (e as Error).message || "Could not read the file"); }
   };
@@ -72,7 +72,7 @@ export type RepairFileApi = ReturnType<typeof useRepairFile>;
 export function RepairFileStep({ api, customers, disabled = false }: { api: RepairFileApi; customers: boolean; disabled?: boolean }) {
   const home = useBusinessCountry(), input = useRef<HTMLInputElement>(null);
   const [columns, setColumns] = useState(false);
-  const fields = REPAIR_FIELDS.filter((f) => customers || !f.customer), header = api.file?.table[0] ?? [];
+  const fields = repairFields(api.words.refLabel).filter((f) => customers || !f.customer), header = api.file?.table[0] ?? [];
   const unused = header.filter((h, i) => h.trim() && !Object.values(api.map).includes(i));
   const shown = columns || api.missing.length > 0;
   const template = () => saveBlob(new Blob([writeWorkbook(templateSheets(api.words, { customers, dialCode: home.dialCode, phoneExample: home.phoneValidation?.example ?? "501234567" })) as BlobPart], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), customers ? "repairs-import.xlsx" : "repair-items-import.xlsx");

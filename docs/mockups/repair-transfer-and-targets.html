@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Repair transfer, job card boxes and repair time targets: mock-up</title>
+<style>
+  :root { --brand:#1B3A8F; --accent:#2F5FD6; --soft:#E8F0FD; --stop:#B3261E; --ink:#121C2E; --ink-2:#5B6882; --line:#D5DEEA; --line-soft:#E6ECF5; --zebra:#F4F7FC; --app:#EEF2FA; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#dfe5ee; color:var(--ink); font:14px/1.4 "IBM Plex Sans",system-ui,sans-serif; font-variant-numeric:tabular-nums; }
+  button,input,select,textarea { font:inherit; color:inherit; } button { cursor:pointer; }
+  :is(button,input,select,textarea):focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  .demo { display:flex; flex-wrap:wrap; gap:8px 10px; align-items:center; padding:10px 16px; background:#fff; border-bottom:1px solid var(--line); } .demo b { margin-right:auto; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:9px; background:#fff; padding:3px; max-width:100%; overflow-x:auto; }
+  .seg button { min-height:30px; padding:0 11px; border:0; border-radius:6px; background:none; font-size:13px; font-weight:500; color:var(--ink-2); white-space:nowrap; } .seg button[aria-pressed=true] { background:var(--brand); color:#fff; }
+  .frame { position:relative; max-width:1180px; margin:16px auto; background:var(--app); border:1px solid #c9d2df; border-radius:10px; overflow:hidden; }
+  .band { height:46px; background:var(--brand); color:#fff; display:flex; align-items:center; gap:18px; padding:0 14px; font-weight:600; } .band span { font-weight:400; opacity:.85; font-size:13.5px; }
+  .page { padding:14px 16px 20px; display:flex; flex-direction:column; gap:10px; }
+  h1 { margin:0; font-size:20px; } h2 { margin:0; font-size:15px; } .sub { color:var(--ink-2); font-size:13px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; overflow-x:auto; } .pad { padding:14px; display:flex; flex-direction:column; gap:12px; }
+  .bar { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; background:#fff; border:1px solid var(--line); border-radius:10px; padding:8px 12px; } .bar.on { background:var(--soft); border-color:var(--accent); } .bar .r { margin-left:auto; display:flex; gap:8px; }
+  .btn { min-height:38px; border:1px solid var(--line); background:#fff; border-radius:8px; padding:0 13px; font-weight:600; white-space:nowrap; } .btn.p { background:var(--brand); border-color:var(--brand); color:#fff; } .btn:disabled { opacity:.5; }
+  table { width:100%; border-collapse:collapse; } th { text-align:left; font-size:13px; font-weight:500; color:var(--ink-2); padding:9px 12px; border-bottom:1px solid var(--line); } td { padding:9px 12px; border-bottom:1px solid var(--line-soft); } tr:last-child td { border-bottom:0; } tr.on td { background:var(--soft); }
+  td b { white-space:nowrap; } td small { display:block; color:var(--ink-2); font-size:12.5px; } .n { text-align:right; } .bad { color:var(--stop); font-weight:600; } input[type=checkbox] { width:18px; height:18px; accent-color:var(--accent); }
+  label { display:flex; flex-direction:column; gap:4px; font-size:13px; font-weight:500; color:var(--ink-2); } label :is(input,select,textarea), .in { width:100%; height:38px; border:1px solid var(--line); border-radius:8px; background:#fff; padding:0 10px; font-weight:400; font-size:14px; color:var(--ink); } label textarea { height:64px; padding:8px 10px; resize:vertical; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; } .new :is(input,textarea) { border:1.5px solid var(--accent); } .new::after { content:"New"; align-self:flex-start; background:var(--soft); color:var(--brand); border-radius:6px; padding:1px 7px; font-size:12px; }
+  .tag { background:var(--soft); color:var(--brand); border-radius:6px; padding:2px 8px; font-size:12.5px; font-weight:500; }
+  .ov { position:absolute; inset:0; background:rgba(18,28,46,.35); display:flex; align-items:flex-start; justify-content:center; padding:60px 12px; } .dlg { background:#fff; border-radius:12px; width:100%; max-width:460px; } .dlg .f { display:flex; justify-content:flex-end; gap:8px; }
+  ul { margin:0; padding-left:18px; } li { margin:3px 0; } .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; } .row .in { width:76px; text-align:right; }
+  .phone { max-width:390px; border-radius:18px; } .phone .band span, .phone .wide { display:none; } .phone .page { padding:10px; } .phone .grid { grid-template-columns:1fr; } .phone .bar .r { margin-left:0; width:100%; } .phone .bar .r .btn { flex:1; }
+</style>
+</head>
+<body>
+<div class="demo"><b>Mock-up: feedback from the repair shops (sample data)</b><div class="seg" id="page"></div><div class="seg" id="view"></div></div>
+<div id="app"></div>
+<script>
+const J=[["JOB-26-0007","Bola A","Samsung Galaxy A15","356789012345674","Received"],["JOB-26-0008","Bola A","Samsung Galaxy A05","356789012345682","Received"],["JOB-26-0009","Chidi O","Samsung Galaxy S21","353456789012348","Diagnosing"],["JOB-26-0010","Kemi T","Samsung Galaxy A54","353456789012355","In progress"],["JOB-26-0011","Musa I","Samsung Galaxy A34","353456789012363","Ready"]];
+const BR=["Smart Service Main","Abeokuta","Ibadan"], R=[["Smart Service Main",42,31,39],["Abeokuta",24,12,19],["Ibadan",17,15,17]];
+let page="move", view="desktop", on=new Set(), dlg=false, moved=new Set(), t=[[3,70],[5,95]];
+const $=(i)=>document.getElementById(i);
+const seg=(id,o,cur,fn)=>{ $(id).innerHTML=o.map(([v,l])=>`<button aria-pressed="${v===cur}" data-v="${v}">${l}</button>`).join(""); $(id).querySelectorAll("button").forEach(b=>b.onclick=()=>fn(b.dataset.v)); };
+function tick(k){ on.has(k)?on.delete(k):on.add(k); draw(); }
+function all(){ const l=J.filter(j=>!moved.has(j[0])); on=on.size===l.length?new Set():new Set(l.map(j=>j[0])); draw(); }
+function go(){ on.forEach(k=>moved.add(k)); on=new Set(); dlg=false; draw(); }
+function move(){ const l=J.filter(j=>!moved.has(j[0]));
+  return `<div><h1>Repair jobs</h1><div class="sub">Tick the jobs, then Transfer. One job: ··· › Transfer to another branch.</div></div>
+  <div class="bar ${on.size?"on":""}"><label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" style="width:18px;height:18px" ${l.length&&on.size===l.length?"checked":""} onchange="all()">Select all</label><b>${on.size?on.size+" selected":""}</b><div class="r"><button class="btn p" ${on.size?"":"disabled"} onclick="dlg=true;draw()">Transfer to another branch</button></div></div>
+  ${moved.size?`<div class="bar">${moved.size} job${moved.size>1?"s":""} transferred to Abeokuta</div>`:""}
+  <div class="card"><table><thead><tr><th></th><th>Job</th><th>Item</th><th class="wide">Customer</th><th class="wide">Status</th><th class="wide">Branch</th></tr></thead><tbody>${J.map(([k,c,d,i,s])=>{const m=moved.has(k);return `<tr class="${on.has(k)?"on":""}"><td><input type="checkbox" aria-label="${k}" ${on.has(k)?"checked":""} ${m?"disabled":""} onchange="tick('${k}')"></td><td><b>${k}</b></td><td>${d}<small>${i}</small></td><td class="wide">${c}</td><td class="wide"><span class="tag">${s}</span></td><td class="wide">${m?"<b>Abeokuta</b>":BR[0]}</td></tr>`;}).join("")}</tbody></table></div>
+  <div class="card pad"><h2>What happens on a transfer</h2><ul><li>The job keeps its number, customer, photos, history and advance.</li><li>It moves to the other branch's list, and the timeline says who moved it and when.</li><li>Parts on the job will come from the new branch's stock.</li><li>The engineer is cleared if they don't work at the new branch.</li><li>Delivered and cancelled jobs can't be moved.</li></ul></div>`; }
+const dialog=()=>`<div class="ov"><div class="dlg pad" role="dialog" aria-label="Transfer"><h2>Transfer ${on.size} job${on.size>1?"s":""}</h2><label>To branch<select><option>Abeokuta</option><option>Ibadan</option></select></label><label>Note (optional)<input placeholder="Sent with the evening van"></label><div class="f"><button class="btn" onclick="dlg=false;draw()">Back</button><button class="btn p" onclick="go()">Transfer</button></div></div></div>`;
+const form=()=>`<div><h1>New repair job</h1><div class="sub">Two new boxes on the item, also on Edit job</div></div>
+  <div class="card pad"><div class="grid"><label>Brand<input value="Samsung"></label><label>Model<input value="Galaxy A15"></label><label>IMEI / serial<input value="356789012345674"></label><label class="new">Samsung job card ref.<input placeholder="e.g. 4171234567"></label></div>
+  <label>What's wrong<input value="Display"></label><label>Problem description<textarea>Fell on the floor</textarea></label><label class="new">Comment (staff only)<textarea placeholder="Anything to note about this job"></textarea></label></div>
+  <div class="card pad"><h2>Where they appear</h2><ul><li><b>Samsung job card ref.</b>: job page, printed job card, repairs list search, the Repairs by IMEI report and the Excel import. The name of the box is set in Settings › Repair, so another shop can call it something else or switch it off.</li><li><b>Comment</b>: job page and the report. The customer never sees it. This is today's Staff note, moved out from under "Additional information".</li></ul></div>`;
+function tgt(){ return `<div><h1>Branch targets</h1><div class="sub">Settings › Branch targets, a new part under the monthly amounts</div></div>
+  <div class="card pad"><h2>Repair time targets</h2>${t.map(([d,p],i)=>`<div class="row">Completed within <input class="in" type="number" min="1" aria-label="Days" value="${d}" onchange="t[${i}][0]=+this.value;draw()"> days, for <input class="in" type="number" min="0" max="100" aria-label="Percent" value="${p}" onchange="t[${i}][1]=+this.value;draw()"> % of repairs</div>`).join("")}<div class="sub">Counted from the day the item came in to the day it was ready. The same for every branch.</div><div><button class="btn p">Save</button></div></div>
+  <h2>Report: repair time by branch</h2><div class="card"><table><thead><tr><th>Branch</th><th class="n">Completed</th><th class="n">Within ${t[0][0]} days (target ${t[0][1]}%)</th><th class="n">Within ${t[1][0]} days (target ${t[1][1]}%)</th><th class="n">Later</th></tr></thead><tbody>${R.map(([b,c,x,y])=>{const f=(v,g)=>{const p=Math.round(v*100/c);return `<td class="n"><span class="${p<g?"bad":""}">${p}%</span><small>${v} jobs${p<g?", below target":""}</small></td>`;};return `<tr><td>${b}</td><td class="n">${c}</td>${f(x,t[0][1])}${f(y,t[1][1])}<td class="n">${c-y}</td></tr>`;}).join("")}</tbody></table></div>`; }
+function draw(){ seg("page",[["move","Transfer"],["form","Job card boxes"],["tgt","Repair targets"]],page,v=>{page=v;dlg=false;draw();}); seg("view",[["desktop","Desktop"],["phone","Phone"]],view,v=>{view=v;draw();});
+  $("app").innerHTML=`<div class="frame ${view==="phone"?"phone":""}"><div class="band">${view==="phone"?"Repairs":"Quikpair ERP"}<span>Repair</span><span>Reports</span><span>Settings</span></div><div class="page">${page==="move"?move():page==="form"?form():tgt()}</div>${dlg?dialog():""}</div>`; }
+draw();
+</script>
+</body>
+</html>

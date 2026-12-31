@@ -101,6 +101,7 @@ export default async function JobCard({ params, searchParams }: { params: Promis
           <div className="flex justify-between font-bold"><span>{j.job.jobNo}</span><span>{deviceName(j.job)}</span></div>
           <table className="jc"><tbody>
             {itemFacts(itemTypeOf(settings.itemTypes, j.job.deviceType), j.job).map((x) => <tr key={x.label}><td className="w-28">{x.label}</td><td className={x.code ? "font-mono" : ""}>{x.value}</td></tr>)}
+            {settings.refLabel && j.job.refNo && <tr><td className="w-28">{settings.refLabel.replace(/\.$/, "")}</td><td className="font-mono">{j.job.refNo}</td></tr>}
             <tr><td>Problem</td><td>{j.job.problems.join(", ") || "—"}{j.job.description ? ` — ${j.job.description}` : ""}</td></tr>
             {j.job.accessoriesIn.length > 0 && <tr><td>Handed in with</td><td>{j.job.accessoriesIn.join(", ")}</td></tr>}
             {j.job.missingItems?.length > 0 && <tr><td>Not handed in</td><td><b>{j.job.missingItems.join(", ")}</b></td></tr>}

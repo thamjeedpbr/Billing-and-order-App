@@ -5,7 +5,7 @@ import { CameraScan } from "@/components/shared/CameraScan";
 import type { RepairItemType } from "@/lib/services/repair-items";
 import { BrandModelFields, type Catalog } from "./BrandModelFields";
 
-export type ItemValues = { deviceType: string; imei: string; imei2: string; brand: string; model: string; colour: string; itemDetails: Record<string, string> };
+export type ItemValues = { deviceType: string; imei: string; imei2: string; brand: string; model: string; colour: string; /** the other company's job number */ refNo: string; itemDetails: Record<string, string> };
 
 /** What is being repaired: one tap. A single sliding row on phones, all of them on a wider screen. */
 export function ItemTypePicker({ types, value, onChange }: { types: RepairItemType[]; value: string; onChange: (key: string) => void }) {
@@ -27,12 +27,14 @@ export function ItemTypePicker({ types, value, onChange }: { types: RepairItemTy
 }
 
 /** `part`: "main" = brand, model, number and colour (New job); "more" = second number and the type's own fields; left out = all. */
-export function ItemFields({ type: t, v, set, onId, suggestions, catalog, part, autoFocus = false }: {
+export function ItemFields({ type: t, v, set, onId, suggestions, catalog, part, refLabel = "", autoFocus = false }: {
   type: RepairItemType; v: ItemValues; set: (p: Partial<ItemValues>) => void; catalog: Catalog; part?: "main" | "more";
+  /** Settings › Repair: what the box beside the number is called; "" = not used */ refLabel?: string;
   /** the main number was typed or scanned: look the item up */ onId?: (id: string) => void;
   suggestions?: { brands: string[]; models: Array<{ brand: string; model: string }> }; autoFocus?: boolean;
 }): ReactNode {
   const number = <div className="max-sm:col-span-2"><Field label={t.idLabel}><div className="flex gap-1.5"><Input value={v.imei} onChange={(e) => set({ imei: e.target.value })} onBlur={() => onId?.(v.imei)} placeholder={t.idHint} className="min-w-0 flex-1 font-mono" maxLength={40} autoFocus={autoFocus && part !== "main"} autoComplete="off" /><CameraScan label="" className="!h-auto !w-11 shrink-0 self-stretch" onScan={(x) => { set({ imei: x }); onId?.(x); }} /></div></Field></div>;
+  const ref = refLabel ? <div className={part === "main" ? "max-sm:col-span-2" : undefined}><Field label={refLabel}><Input value={v.refNo} onChange={(e) => set({ refNo: e.target.value })} className="font-mono" maxLength={60} autoComplete="off" /></Field></div> : null;
   const names = <BrandModelFields brand={v.brand} model={v.model} deviceType={v.deviceType} set={set} catalog={catalog} typed={suggestions} brandHint={t.brandHint} modelHint={t.modelHint} autoFocus={autoFocus && part === "main"} />;
   const colour = <div className={part === "main" ? "max-sm:col-span-2" : undefined}><Field label="Colour"><Input value={v.colour} onChange={(e) => set({ colour: e.target.value })} maxLength={40} /></Field></div>;
   const more = <>
@@ -48,7 +50,7 @@ export function ItemFields({ type: t, v, set, onId, suggestions, catalog, part, 
       );
     })}
   </>;
-  if (part === "main") return <div className="grid grid-cols-2 gap-3 sm:gap-x-4">{names}{number}{colour}</div>;
+  if (part === "main") return <div className="grid grid-cols-2 gap-3 sm:gap-x-4">{names}{number}{ref}{colour}</div>;
   if (part === "more" && !t.fields.length && !t.id2Label && !v.imei2) return null;
-  return <div className="grid grid-cols-2 gap-3 md:grid-cols-4">{part !== "more" && <>{number}{names}</>}{more}</div>;
+  return <div className="grid grid-cols-2 gap-3 md:grid-cols-4">{part !== "more" && <>{number}{ref}{names}</>}{more}</div>;
 }

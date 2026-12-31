@@ -22,6 +22,7 @@ For the people who run several branches: each module's figures, branch by branch
 What a branch should reach in a month: sales, repairs completed, repair income, rental income, net profit; only for modules that are on. Files: `src/lib/branch-targets.ts` (which target counts, dates; pure), `src/lib/services/branch-targets.ts` (saving), `tests/branch-targets.test.ts`.
 
 - **Set** in the location form (*Monthly targets*) or for all branches at once in Settings › Branch targets (`/settings/locations/targets`, also *Set targets* on the report). Empty = no target.
+- **Repair time targets** are on the same settings page, one rule for every branch: modules/repair.md §Repair time targets.
 - **Who:** `location.targets`, the Admin only by default; given to others, for their own branches.
 - **Kept** in `locations.targets`: `{ from: { "2026-12": { sales: "850000.00" } }, only: { "2027-01": { … } } }`. `from` = every month from that one on, so a new target does not change past months; months before the first entry use the first one. `only` = one month's own target.
 - **Bar:** the period's target (This month and This FY = to their last day; other dates by the day), how much is reached, and a mark where it should be today. *On track* / *Behind by* against the mark; *Reached*; *Short by* when the period is over.

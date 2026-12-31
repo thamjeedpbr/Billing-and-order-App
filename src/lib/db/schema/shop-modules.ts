@@ -116,6 +116,8 @@ export const repairJobs = pgTable("repair_jobs", {
   saleDocumentId: fk("sale_document_id").references(() => documents.id),
   publicToken: text("public_token").notNull(),
   notes: text("notes"),                                    // staff only, never on the tracking page
+  /** the job number of the company the repair is done for (Samsung job card ref.); its name is Settings › Repair `refLabel` */
+  refNo: text("ref_no"),
   /** job-level discount, carried onto the bill as its header discount (repair.discount) */
   discountType: text("discount_type"),                     // fixed | percentage | null
   discountValue: numeric("discount_value", money).notNull().default("0"),

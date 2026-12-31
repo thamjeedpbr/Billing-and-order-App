@@ -16,7 +16,7 @@ import type { BrandCatalog } from "@/lib/services/repair";
 
 type LockType = "none" | "pin" | "password" | "pattern";
 export type EditJob = {
-  id: number; jobNo: string; contactId: number; isInternal: boolean; imei: string; imei2: string; brand: string; model: string; colour: string;
+  id: number; jobNo: string; contactId: number; isInternal: boolean; imei: string; imei2: string; brand: string; model: string; colour: string; refNo: string;
   problems: string[]; description: string; accessoriesIn: string[]; risks: string[]; condition: Record<string, boolean | null>;
   lockType: LockType; hasLock: boolean; estimate: string; promisedAt: string; technicianId: number | null; notes: string; advanceTaken: boolean;
   waUpdates: boolean; intakeWarranty: boolean; intakeWarrantyNote: string; intakeWarrantyUntil: string;
@@ -46,7 +46,7 @@ export function EditJobForm({ job, customers: initialCustomers, users, settings,
     e.preventDefault(); setError(null);
     start(async () => {
       const r = await updateJobAction({
-        jobId: job.id, imei: d.imei, imei2: d.imei2, brand: d.brand, model: d.model, colour: d.colour, problems: d.problems, description: d.description,
+        jobId: job.id, imei: d.imei, imei2: d.imei2, brand: d.brand, model: d.model, colour: d.colour, refNo: d.refNo, problems: d.problems, description: d.description,
         accessoriesIn: d.accessoriesIn, risks: d.risks, condition: d.condition, estimate: d.estimate, promisedAt: d.promisedAt, notes: d.notes,
         lockType: d.lockType, lockSecret: d.lockType === "none" ? null : d.lockSecret, keepLock: true,
         deviceType: d.deviceType, itemDetails: d.itemDetails, missingItems: d.missingItems, priority: d.priority,
@@ -90,9 +90,10 @@ export function EditJobForm({ job, customers: initialCustomers, users, settings,
         </div>}>
         <section className="gbox flex flex-col gap-3">
           <ItemTypePicker types={types} value={d.deviceType} onChange={(deviceType) => set({ deviceType })} />
-          <ItemFields type={L.type} v={d} set={set} catalog={catalog} />
+          <ItemFields type={L.type} v={d} set={set} catalog={catalog} refLabel={settings.refLabel} />
           <SuggestTags label="What's wrong" options={[...new Set([...L.problems, ...job.problems])]} value={d.problems} onChange={(v) => set({ problems: v })} />
           <Field label="Description"><Textarea rows={2} value={d.description} onChange={(e) => set({ description: e.target.value })} /></Field>
+          <Field label="Comment (staff only)"><Textarea rows={2} value={d.notes} onChange={(e) => set({ notes: e.target.value })} maxLength={2000} placeholder="Not shown to the customer" /></Field>
           <Chips label="Handed in with" options={[...new Set([...L.accessories, ...d.accessoriesIn])]} value={d.accessoriesIn} onToggle={(v) => set({ accessoriesIn: toggle(d.accessoriesIn, v) })} />
           <Chips label="Not handed in" options={[...new Set([...L.missing, ...d.missingItems])]} value={d.missingItems} onToggle={(v) => set({ missingItems: toggle(d.missingItems, v) })} />
           <Chips label="Priority" options={["Normal", "Urgent", "Express"]} value={[d.priority[0]!.toUpperCase() + d.priority.slice(1)]} onToggle={(v) => set({ priority: v.toLowerCase() as typeof d.priority })} />
@@ -124,7 +125,6 @@ export function EditJobForm({ job, customers: initialCustomers, users, settings,
               <Field label="Warranty till"><Input type="date" value={d.intakeWarrantyUntil} onChange={(e) => set({ intakeWarrantyUntil: e.target.value })} /></Field>
             </div>}
           </div>
-          <Field label="Staff note (not shown to the customer)"><Input value={d.notes} onChange={(e) => set({ notes: e.target.value })} /></Field>
         </section>
       </EditorLayout>
     </form>

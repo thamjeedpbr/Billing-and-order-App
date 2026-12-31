@@ -34,6 +34,11 @@ export async function pingRepairJobs(businessId: number | null | undefined, ids:
   } catch (e) { console.error("repair live ping", e); }
 }
 
+/** Jobs that moved: the lists of the branches they left. Their new branch is pinged as usual. */
+export async function pingRepairBranches(locationIds: number[]) {
+  try { for (const id of locationIds) await notifyLocation(id, "repairs"); } catch (e) { console.error("repair live ping", e); }
+}
+
 /** The customer approved on the tracking link (no session): ping that job's location. */
 export async function pingRepairToken(token: string) {
   try {

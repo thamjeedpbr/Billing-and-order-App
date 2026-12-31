@@ -81,6 +81,8 @@ export const deviceSchema = z.object({
   lockType: lockTypeSchema, lockSecret: optText(200),
   estimate: optNum.default(null),
   notes: optText(2000),
+  /** the other company's job number (Settings › Repair gives the box its name) */
+  refNo: optText(60),
   /** the customer wants WhatsApp status updates for this job (auto-messages go only to these) */
   waUpdates: z.boolean().default(true),
   /** warranty the customer says the device is under (typed in by hand) */
@@ -129,7 +131,7 @@ export const updateJobSchema = z.object({
   condition: z.record(z.string(), z.boolean().nullable()).optional(),
   lockType: z.enum(LOCK_TYPES).optional(), lockSecret: maybeText(200),
   estimate: z.preprocess((v) => (v === "" ? null : v), z.coerce.number().min(0).nullable()).optional(),
-  notes: maybeText(2000),
+  notes: maybeText(2000), refNo: maybeText(60),
   promisedAt: maybeText(40),
   /** change the customer (only before any advance or final bill) */
   contactId: z.coerce.number().int().optional(),
@@ -561,7 +563,7 @@ export async function createJobs(tx: Tx, session: Session, input: CreateJobsInpu
       imei: d.imei ? normaliseSerial(d.imei) : null, imei2: d.imei2 ? normaliseSerial(d.imei2) : null, brand: named.brand, model: named.model, colour: d.colour,
       problems: d.problems, description: d.description, accessoriesIn: d.accessoriesIn, risks: d.risks, condition: d.condition,
       ...lock,
-      estimate: money4(d.estimate), promisedAt: d.promisedAt ? atLocalDate(d.promisedAt, session.business!.timeZone) : promisedAt, technicianId: d.technicianId ?? technicianId, notes: d.notes, status: "received",
+      estimate: money4(d.estimate), promisedAt: d.promisedAt ? atLocalDate(d.promisedAt, session.business!.timeZone) : promisedAt, technicianId: d.technicianId ?? technicianId, notes: d.notes, refNo: d.refNo, status: "received",
       waUpdates: d.waUpdates, ...intakeWarranty(d),
       isWarranty: !!wc, warrantyKind: wc?.kind ?? null, reopenedFromJobId: backFrom,
       deviceType: d.deviceType, itemDetails: cleanDetails(itemTypeOf(rs.itemTypes, d.deviceType), d.itemDetails), missingItems: d.missingItems, priority: d.priority, commissionAgentId,
@@ -692,7 +694,7 @@ async function setSerialStatus(tx: Tx, session: Session, serialId: number, to: "
 // ───────────────────────────── edit ─────────────────────────────
 const FIELD_LABEL: Record<string, string> = {
   brand: "brand", model: "model", colour: "colour", productId: "product", problems: "problem", description: "description", accessoriesIn: "accessories", risks: "risks", condition: "condition",
-  notes: "staff note", imei: "item number", imei2: "second number", estimate: "estimate", promisedAt: "promised date", lockType: "lock", contactId: "customer", technicianId: "technician",
+  notes: "comment", refNo: "job card ref.", imei: "item number", imei2: "second number", estimate: "estimate", promisedAt: "promised date", lockType: "lock", contactId: "customer", technicianId: "technician",
   waUpdates: "WhatsApp updates", deviceType: "kind of item", itemDetails: "item details", missingItems: "not handed in", priority: "priority", commissionAgentId: "commission agent", intakeWarranty: "warranty", intakeWarrantyNote: "warranty note", intakeWarrantyUntil: "warranty expiry",
 };
 export async function updateJob(tx: Tx, session: Session, input: z.infer<typeof updateJobSchema>) {
@@ -700,7 +702,7 @@ export async function updateJob(tx: Tx, session: Session, input: z.infer<typeof 
   assertOpen(job);
   await assertProduct(tx, session, input.productId);
   const set: Partial<typeof s.repairJobs.$inferInsert> = { updatedAt: new Date() };
-  const keys = ["brand", "model", "colour", "productId", "problems", "description", "accessoriesIn", "risks", "condition", "notes", "deviceType", "missingItems"] as const;
+  const keys = ["brand", "model", "colour", "productId", "problems", "description", "accessoriesIn", "risks", "condition", "notes", "refNo", "deviceType", "missingItems"] as const;
   for (const k of keys) if (input[k] !== undefined) (set as Record<string, unknown>)[k] = input[k];
   // a new brand or model follows the "pick from the list" rule; the names the job already has stay as they are
   const nb = input.brand !== undefined ? input.brand : job.brand, nm = input.model !== undefined ? input.model : job.model;
@@ -1312,7 +1314,7 @@ export async function addDeviceToBatch(tx: Tx, session: Session, input: z.infer<
     imei: d.imei ? normaliseSerial(d.imei) : null, imei2: d.imei2 ? normaliseSerial(d.imei2) : null, brand: named.brand, model: named.model, colour: d.colour,
     problems: d.problems, description: d.description, accessoriesIn: d.accessoriesIn, risks: d.risks, condition: d.condition,
     lockType: d.lockSecret ? d.lockType : "none", lockSecret: await sealLock(d.lockType, d.lockSecret),
-    estimate: money4(d.estimate), promisedAt: job.promisedAt, technicianId: job.technicianId, notes: d.notes, status: "received", waUpdates: d.waUpdates, ...intakeWarranty(d),
+    estimate: money4(d.estimate), promisedAt: job.promisedAt, technicianId: job.technicianId, notes: d.notes, refNo: d.refNo, status: "received", waUpdates: d.waUpdates, ...intakeWarranty(d),
     deviceType: d.deviceType, itemDetails: cleanDetails(itemTypeOf(repairSettings(session.business!.settings).itemTypes, d.deviceType), d.itemDetails), missingItems: d.missingItems, priority: d.priority,
   });
   await addCharges(tx, session, fresh, d);
@@ -1512,6 +1514,7 @@ export type RepairListRow = { id: number; jobNo: string; batchNo: string | null;
   isWarranty: boolean; isInternal: boolean; customer: string; mobile: string; technician: string | null; total: string; due: string; overdue: boolean;
   /** money received (on the final bill, else the advance taken) and what was given back */
   paid: string; refunded: string; isResolved: boolean | null; warrantyUntil: string | null; warrantyKind: string | null; billFinal: boolean;
+  /** the branch it is at now */ locationId: number; branch: string;
   /** the job's bill and customer, for "Take payment" on the row */ saleId: number | null; billNo: string | null; contactId: number;
   /** the customer's shop or company, when it is not the name already shown */ business: string | null; /** discount on the job's bill */ discount: string;
   /** the customer's stars for this job (1–5); everyone's with feedback.view_all_staff, else one's own jobs' with feedback.view */ rating: number | null };
@@ -1577,7 +1580,7 @@ export async function listJobs(session: Session, q: { tab?: string; q?: string; 
   const tab: RepairTab = (REPAIR_TABS as readonly string[]).includes(q.tab ?? "") ? (q.tab as RepairTab) : "open";
   const term = (q.q ?? "").trim();
   const like = `%${term}%`;
-  const search = term ? sql`and (j.job_no ilike ${like} or j.batch_no ilike ${like} or j.imei ilike ${`%${normaliseSerial(term)}%`} or j.imei_2 ilike ${`%${normaliseSerial(term)}%`} or c.display_name ilike ${like} or c.mobile ilike ${like} or j.model ilike ${like} or j.brand ilike ${like})` : sql``;
+  const search = term ? sql`and (j.job_no ilike ${like} or j.batch_no ilike ${like} or j.imei ilike ${`%${normaliseSerial(term)}%`} or j.imei_2 ilike ${`%${normaliseSerial(term)}%`} or j.ref_no ilike ${like} or c.display_name ilike ${like} or c.mobile ilike ${like} or j.model ilike ${like} or j.brand ilike ${like})` : sql``;
   const size = q.pageSize ?? 50; const page = Math.max(1, q.page ?? 1);
   const filters = listFilterSql(session, q);
   const base = sql`from repair_jobs j join contacts c on c.id = j.contact_id left join documents d on d.id = j.sale_document_id where ${scopeSql(session)} ${search} ${filters}`;
@@ -1596,9 +1599,9 @@ export async function listJobs(session: Session, q: { tab?: string; q?: string; 
            ${PAID_SQL}::text as paid,
            ${REFUNDED}::text as refunded, j.is_resolved as "isResolved", j.warranty_until::text as "warrantyUntil", j.warranty_kind as "warrantyKind", coalesce(d.status = 'final', false) as "billFinal",
            d.id::int as "saleId", d.doc_no as "billNo", j.contact_id::int as "contactId",
-           nullif(nullif(trim(c.business_name), ''), c.display_name) as business, coalesce(d.discount_amount, 0)::text as discount,
+           nullif(nullif(trim(c.business_name), ''), c.display_name) as business, coalesce(d.discount_amount, 0)::text as discount, j.location_id::int as "locationId", loc.name as branch,
            ${can(session, "feedback.view_all_staff") || can(session, "feedback.view") ? sql`(select f.rating::int from feedback f where f.business_id = j.business_id and f.source = 'repair' and f.source_id = j.id and f.submitted_at is not null${can(session, "feedback.view_all_staff") ? sql`` : sql` and f.staff_user_id = ${session.user.id}`})` : sql`null::int`} as rating
-      from repair_jobs j join contacts c on c.id = j.contact_id
+      from repair_jobs j join contacts c on c.id = j.contact_id join locations loc on loc.id = j.location_id
       left join users u on u.id = j.technician_id
       left join documents d on d.id = j.sale_document_id
      where ${scopeSql(session)} ${search} ${filters} and ${tabSql(tab)}
@@ -1900,7 +1903,10 @@ export async function batchJobIds(session: Session, job: { id: number; batchNo: 
 }
 
 /** Save Settings › Repair (merged into businesses.settings.repair). */
-export async function saveRepairSettings(tx: Tx, session: Session, value: ReturnType<typeof repairSettings>) {
+export async function saveRepairSettings(tx: Tx, session: Session, input: ReturnType<typeof repairSettings>) {
+  // the time targets are set on Settings › Branch targets: this screen doesn't have them, so they stay as saved
+  const [b] = await tx.execute<{ t: RepairSettings["timeTargets"] | null }>(sql`select settings #> '{repair,timeTargets}' as t from businesses where id = ${session.business!.id} for update`);
+  const value = { ...input, timeTargets: repairSettings({ repair: { timeTargets: b?.t } }).timeTargets };
   await tx.execute(sql`update businesses set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{repair}', ${JSON.stringify(value)}::jsonb), updated_at = now() where id = ${session.business!.id}`);
   await auditLog(tx, { businessId: session.business!.id, userId: session.user.id, entity: "business", entityId: session.business!.id, action: "repair_settings", changes: {} });
 }

@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { getControlDb, getDb } from "@/lib/db/client";
 import { tenantById, withBusiness } from "@/lib/db/tenant";
 import { AppError } from "@/lib/errors";
-import { apply, assetsBought, collect, logPosition, snapshot, SNAP_START, START, wholeTables, type Change, type Cursor, type SnapPos } from "@/lib/sync/engine";
+import { apply, assetsBought, jobsWithRef, collect, logPosition, snapshot, SNAP_START, START, wholeTables, type Change, type Cursor, type SnapPos } from "@/lib/sync/engine";
 import { applyLinks, linkPage, linksOk, type LinkRow } from "@/lib/sync/links";
 import { REPAIR_ISSUE_TABLES, REPAIR_LAYOUT_TABLES, REPAIR_PRICE_TABLES } from "@/lib/sync/node";
 import { deviceForSync, recordSyncReport } from "./licensing";
@@ -50,7 +50,7 @@ async function businessSql(businessId: number) {
   return withBusiness(businessId, async () => (await getDb()).$client, { moving: true }); // its PCs sync to the end of a move
 }
 
-export type PullRequest = { snap?: SnapPos; cursor?: Cursor; refresh?: "businesses" | "assets" | "depreciation" | "repair_prices" | "repair_issues" | "repair_layouts" | "shops" | "links" };
+export type PullRequest = { snap?: SnapPos; cursor?: Cursor; refresh?: "businesses" | "assets" | "depreciation" | "repair_prices" | "repair_issues" | "repair_layouts" | "shops" | "links" | "repair_refs" };
 export async function syncPull(token: string, req: PullRequest) {
   const { device } = await deviceForSync(token);
   const back = await returningFor(device, !!req.snap && !req.refresh);
@@ -78,6 +78,8 @@ export async function syncPull(token: string, req: PullRequest) {
   if (req.refresh === "repair_layouts") return { node: device.nodeCode!, business: bid, changes: await wholeTables(sql, bid, REPAIR_LAYOUT_TABLES), refresh: "repair_layouts" };
   // the shops, with whether Super admin turned each off: a PC on a version before 0113 dropped that
   if (req.refresh === "shops") return { node: device.nodeCode!, business: bid, changes: await wholeTables(sql, bid, ["locations"]), refresh: "shops" };
+  // the jobs with another company's job number: a PC on a version before 0116 dropped it
+  if (req.refresh === "repair_refs") return { node: device.nodeCode!, business: bid, changes: await jobsWithRef(sql, bid, device.nodeCode!), refresh: "repair_refs" };
   // what the website's rows point at, page by page: a PC on a version before links.ts has the website's own ids there
   if (req.refresh === "links") {
     const page = await linkPage(sql, bid, device.nodeCode!, req.snap ?? SNAP_START);

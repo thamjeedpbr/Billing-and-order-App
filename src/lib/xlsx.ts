@@ -163,3 +163,5 @@ function sheetRows(xml: string, shared: string[], keepBlank: boolean): string[][
 
 /** Is this an .xlsx (a zip: "PK\3\4")? */
 export const isZip = (b: Uint8Array) => b.length > 4 && b[0] === 0x50 && b[1] === 0x4b && b[2] === 3 && b[3] === 4;
+/** The old binary .xls (Excel 97–2003), which can't be read here. */
+export const isOldXls = (b: Uint8Array) => b.length > 4 && b[0] === 0xd0 && b[1] === 0xcf && b[2] === 0x11 && b[3] === 0xe0;

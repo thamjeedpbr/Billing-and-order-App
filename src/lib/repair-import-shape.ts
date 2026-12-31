@@ -13,7 +13,7 @@ export const BATCH_MAX = 50;
 /** The most rows read from one file. */
 export const IMPORT_MAX = 500;
 
-export type RepairField = "name" | "countryCode" | "mobile" | "deviceType" | "brand" | "model" | "imei" | "imei2" | "colour" | "problems" | "description" | "accessoriesIn" | "estimate" | "notes";
+export type RepairField = "name" | "countryCode" | "mobile" | "deviceType" | "brand" | "model" | "imei" | "imei2" | "colour" | "problems" | "description" | "accessoriesIn" | "estimate" | "refNo" | "notes";
 type FieldDef = { key: RepairField; label: string; customer?: true; aliases: string[]; width: number };
 /** In the order of the ready-made file. `aliases`: other headings that mean the same. */
 export const REPAIR_FIELDS: FieldDef[] = [
@@ -30,23 +30,27 @@ export const REPAIR_FIELDS: FieldDef[] = [
   { key: "description", label: "Description", width: 28, aliases: ["problem description", "details", "remarks", "remark"] },
   { key: "accessoriesIn", label: "Handed in with", width: 20, aliases: ["accessories", "received with", "accessories received"] },
   { key: "estimate", label: "Estimated cost", width: 14, aliases: ["estimate", "cost", "price", "amount", "charge", "charges", "estimated price", "estimated amount"] },
-  { key: "notes", label: "Staff note", width: 20, aliases: ["note", "notes", "internal note", "comment", "comments"] },
+  { key: "refNo", label: "Job card ref.", width: 20, aliases: ["job card ref no", "job card reference", "job card no", "job card number", "ref", "ref no", "reference", "reference no", "reference number", "samsung job card ref", "samsung job card", "samsung ref"] },
+  { key: "notes", label: "Comment", width: 20, aliases: ["staff note", "note", "notes", "internal note", "comments"] },
 ];
-const MAX: Partial<Record<RepairField, number>> = { name: 120, brand: 80, model: 120, imei: 40, imei2: 40, colour: 40, description: 2000, notes: 2000 };
+/** The columns this shop has: `refLabel` = what it calls the other company's job number, "" = it doesn't use that box. */
+export const repairFields = (refLabel?: string): FieldDef[] => (refLabel === "" ? REPAIR_FIELDS.filter((f) => f.key !== "refNo") : REPAIR_FIELDS.map((f) => (f.key === "refNo" && refLabel ? { ...f, label: refLabel, aliases: [f.label, ...f.aliases] } : f)));
+const MAX: Partial<Record<RepairField, number>> = { name: 120, brand: 80, model: 120, imei: 40, imei2: 40, colour: 40, refNo: 60, description: 2000, notes: 2000 };
 const norm = (v: string) => v.toLowerCase().replace(/[’']/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 export type ColumnMap = Partial<Record<RepairField, number>>;
 /** Which column holds what, from the headings: a field's own name first, then the other names it goes by. */
-export function matchColumns(header: string[], types: Pick<RepairItemType, "idLabel" | "id2Label">[] = []): ColumnMap {
+export function matchColumns(header: string[], types: Pick<RepairItemType, "idLabel" | "id2Label">[] = [], refLabel?: string): ColumnMap {
   const heads = header.map(norm), out: ColumnMap = {}, used = new Set<number>();
   const take = (key: RepairField, names: string[]) => {
     if (out[key] != null) return;
     for (const n of names.map(norm)) { const i = heads.findIndex((h, at) => h !== "" && h === n && !used.has(at)); if (i >= 0) { out[key] = i; used.add(i); return; } }
   };
-  for (const f of REPAIR_FIELDS) take(f.key, [f.label]);
+  const fields = repairFields(refLabel);
+  for (const f of fields) take(f.key, [f.label]);
   // the shop's own words for the number ("Registration no.")
   take("imei", types.map((t) => t.idLabel)); take("imei2", types.flatMap((t) => (t.id2Label ? [t.id2Label] : [])));
-  for (const f of REPAIR_FIELDS) take(f.key, f.aliases);
+  for (const f of fields) take(f.key, f.aliases);
   return out;
 }
 
@@ -54,9 +58,9 @@ export function matchColumns(header: string[], types: Pick<RepairItemType, "idLa
  * The table without what stands above the headings (a title, empty lines). `top` = the row Excel shows for the heading.
  * The headings are the first row with two known names, else the first row with anything in it.
  */
-export function findHeading(rows: string[][], types: Pick<RepairItemType, "idLabel" | "id2Label">[] = []): { table: string[][]; top: number } {
+export function findHeading(rows: string[][], types: Pick<RepairItemType, "idLabel" | "id2Label">[] = [], refLabel?: string): { table: string[][]; top: number } {
   const filled = (r: string[]) => r.some((c) => c.trim() !== "");
-  const named = rows.slice(0, 20).findIndex((r) => Object.keys(matchColumns(r, types)).length >= 2), at = named >= 0 ? named : rows.findIndex(filled);
+  const named = rows.slice(0, 20).findIndex((r) => Object.keys(matchColumns(r, types, refLabel)).length >= 2), at = named >= 0 ? named : rows.findIndex(filled);
   if (at < 0) return { table: [], top: 1 };
   let end = rows.length; while (end > at + 1 && !filled(rows[end - 1]!)) end--;
   return { table: rows.slice(at, end), top: at + 1 };
@@ -93,7 +97,7 @@ export function kindOf<T extends Pick<RepairItemType, "key" | "label" | "on">>(t
   return on.find((t) => norm(t.label) === k || norm(t.key) === k) ?? on.find((t) => KIND_WORDS[t.key]?.includes(k));
 }
 
-export type ImportItem = { deviceType: string; brand: string; model: string; imei: string; imei2: string; colour: string; problems: string[]; description: string; accessoriesIn: string[]; estimate: string; notes: string };
+export type ImportItem = { deviceType: string; brand: string; model: string; imei: string; imei2: string; colour: string; problems: string[]; description: string; accessoriesIn: string[]; estimate: string; refNo: string; notes: string };
 export type ImportLine = {
   /** the row number Excel shows */ row: number;
   item: ImportItem; customer: { name: string; countryCode: string; mobile: string };
@@ -101,11 +105,12 @@ export type ImportLine = {
   /** worth a look, the row still goes in */ notes: string[];
 };
 /** What the reader needs of Settings › Repair: the kinds of item and the words offered for each. */
-export type ImportWords = { types: Array<Pick<RepairItemType, "key" | "label" | "on" | "idLabel" | "id2Label"> & { problems: string[]; accessories: string[] }> };
+export type ImportWords = { types: Array<Pick<RepairItemType, "key" | "label" | "on" | "idLabel" | "id2Label"> & { problems: string[]; accessories: string[] }>; /** what the shop calls the other company's job number, "" = not used */ refLabel?: string };
 
 /** The file's rows → items. `table[0]` is the heading. A row with no customer belongs to the customer above it. */
 export function readRepairRows(table: string[][], map: ColumnMap, w: ImportWords, opts: { customers: boolean; /** the row of the heading */ top?: number }): ImportLine[] {
   const first = w.types.find((t) => t.on) ?? w.types[0]!;
+  const label = (k: RepairField) => repairFields(w.refLabel || undefined).find((f) => f.key === k)!.label;
   const seen = new Map<string, number>(); const out: ImportLine[] = [];
   let above: { row: number; customer: ImportLine["customer"] } | null = null;
   for (const [i, r] of table.slice(1).entries()) {
@@ -119,15 +124,16 @@ export function readRepairRows(table: string[][], map: ColumnMap, w: ImportWords
     if (!kind) problems.push(`"${typed}" is not a kind of item in Settings › Repair`);
     const type = kind ?? first;
     let imei = number("imei"), imei2 = number("imei2");
+    const refNo = tidyName(number("refNo"));
     const two = /^(\d{15})\s*[/,;\s]\s*(\d{15})$/.exec(imei); // both IMEIs in one cell
     if (two) { imei = two[1]!; imei2 ||= two[2]!; }
-    for (const [k, v] of [["imei", imei], ["imei2", imei2]] as const) if (v.length > MAX[k]!) problems.push(`${label(k)} is too long`);
+    for (const [k, v] of [["imei", imei], ["imei2", imei2], ["refNo", refNo]] as const) if (v.length > MAX[k]!) problems.push(`${label(k)} is too long`);
     const price = readPrice(cell("estimate"));
     if (!price.ok) problems.push(`"${cell("estimate")}" is not an amount`);
     const item: ImportItem = {
       deviceType: type.key, brand: text("brand"), model: text("model"), imei, imei2, colour: text("colour"),
       problems: words(cell("problems"), type.problems), description: text("description"), accessoriesIn: words(cell("accessoriesIn"), type.accessories),
-      estimate: price.ok ? price.value : "", notes: text("notes"),
+      estimate: price.ok ? price.value : "", refNo, notes: text("notes"),
     };
     if ([...item.problems, ...item.accessoriesIn].some((x) => x.length > 80)) problems.push("Write long text in Description: a problem or accessory is 80 letters at most");
     if (item.problems.length > 40 || item.accessoriesIn.length > 40) problems.push("Too many problems or accessories in one row");
@@ -148,11 +154,10 @@ export function readRepairRows(table: string[][], map: ColumnMap, w: ImportWords
   }
   return out;
 }
-const label = (k: RepairField) => REPAIR_FIELDS.find((f) => f.key === k)!.label;
 
 /** The ready-made file: the headings with two example customers, and a sheet with the words the shop uses. */
 export function templateSheets(w: ImportWords, opts: { customers: boolean; dialCode: string; phoneExample: string }) {
-  const fields = REPAIR_FIELDS.filter((f) => opts.customers || !f.customer), types = w.types.filter((t) => t.on);
+  const fields = repairFields(w.refLabel).filter((f) => opts.customers || !f.customer), types = w.types.filter((t) => t.on);
   const kind = types.find((t) => t.key === "phone") ?? types[0]!, p = (i: number) => kind.problems[i] ?? "";
   const other = opts.phoneExample.replace(/\d$/, (d) => String((Number(d) + 1) % 10));
   const rows: Array<Partial<Record<RepairField, string>>> = [

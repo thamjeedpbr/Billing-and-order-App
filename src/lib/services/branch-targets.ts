@@ -10,6 +10,7 @@ import { inMyLocations, myLocationsWhere } from "@/lib/auth/locations";
 import { AppError } from "@/lib/errors";
 import { localDate } from "@/lib/reports/range";
 import { TARGET_INFO, TARGET_METRICS, addMonths, standingTarget, targetMetricsOn, withTargets, type BranchTargets, type TargetMetric } from "@/lib/branch-targets";
+import { repairSettings } from "./repair-settings";
 import type { Tx } from "./stock";
 
 /**
@@ -82,6 +83,28 @@ export async function saveTargetsTx(tx: Tx, session: Session, input: z.infer<typ
   }
   return { changed };
 }
+// ── repair time (modules/repair.md §Repair time): one rule for every branch, kept with the repair settings ──
+const timeRow = z.object({ days: z.coerce.number({ message: "Enter the days" }).int("Whole days only").min(1, "At least 1 day").max(365, "At most 365 days"), pct: z.coerce.number({ message: "Enter the %" }).int("Whole % only").min(1, "At least 1%").max(100, "At most 100%") });
+export const saveTimeTargetsSchema = z.object({ targets: z.array(timeRow).length(2) })
+  .refine((v) => v.targets[0]!.days < v.targets[1]!.days, { message: "The second target needs more days than the first", path: ["targets", 1, "days"] });
+
+/** One rule for every branch, so only for someone who has every branch. */
+export const canSetTimeTargets = (session: Session) => !!session.business?.enabledModules?.repair && can(session, "location.targets") && can(session, "location.access_all");
+
+export async function saveTimeTargetsTx(tx: Tx, session: Session, input: z.infer<typeof saveTimeTargetsSchema>) {
+  if (!can(session, "location.targets")) throw new ForbiddenError("location.targets");
+  if (!can(session, "location.access_all")) throw new ForbiddenError("location.access_all");
+  if (!session.business!.enabledModules?.repair) throw new AppError("The Repair module is off");
+  const bid = session.business!.id;
+  const [b] = await tx.select({ settings: s.businesses.settings }).from(s.businesses).where(eq(s.businesses.id, bid)).for("update");
+  const was = repairSettings(b?.settings).timeTargets, next = input.targets.map((t) => ({ days: t.days, pct: t.pct }));
+  if (JSON.stringify(was) === JSON.stringify(next)) return { changed: false };
+  // only this key: the rest of Settings › Repair stays exactly as it was saved
+  await tx.execute(sql`update businesses set settings = jsonb_set(jsonb_set(coalesce(settings, '{}'::jsonb), '{repair}', coalesce(settings -> 'repair', '{}'::jsonb)), '{repair,timeTargets}', ${JSON.stringify(next)}::jsonb), updated_at = now() where id = ${bid}`);
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "business", entityId: bid, action: "repair_time_targets", changes: { from: was, to: next } });
+  return { changed: true };
+}
+
 /** Same targets, whatever order the database gives the keys back in. */
 const flat = (t: BranchTargets | null | undefined) => (["from", "only"] as const).flatMap((k) => Object.entries(t?.[k] ?? {}).flatMap(([mo, v]) => Object.entries(v).map(([m, x]) => `${k}|${mo}|${m}|${x ?? ""}`))).sort().join("\n");
 const same = (a: BranchTargets, b: BranchTargets | null | undefined) => flat(a) === flat(b);

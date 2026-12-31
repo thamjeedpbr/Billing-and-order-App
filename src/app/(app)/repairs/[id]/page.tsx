@@ -28,6 +28,7 @@ import { jobTimes, jobPartRequests } from "@/lib/services/repair-extras";
 import { repairUsers } from "@/lib/services/repair";
 import { TimeLogCard, PartsToOrderCard, PickupCard } from "@/components/repairs/JobExtrasCards";
 import { issueNames } from "@/lib/services/repair-prices";
+import { transferBranches } from "@/lib/services/repair-transfer";
 import { itemFacts } from "@/lib/services/repair-items";
 import { publicLinkOrigin } from "@/lib/public-origin";
 
@@ -42,7 +43,7 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
   if (!v) notFound();
   const { job } = v;
   const db = await getDb();
-  const [catalog, pay, photos, shop, times, parts, staff, issues] = await Promise.all([
+  const [catalog, pay, photos, shop, times, parts, staff, issues, branches] = await Promise.all([
     brandCatalog(session), repairPayOptions(session),
     getDb().then((db) => listAttachments(db, session.business!.id, "repair_job", job.id)),
     publicShop(session.business!.id, { locationId: job.locationId }),
@@ -50,6 +51,7 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
     jobPartRequests(db, session, job.id),
     repairUsers(session),
     issueNames(db as never, session.business!.id),
+    transferBranches(session),
   ]);
   const settings = { ...repairSettings(session.business!.settings), issues };
   const L = statusLabels(settings);
@@ -86,7 +88,7 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
           {job.intakeWarranty && <Badge tone="blue">Under warranty{job.intakeWarrantyUntil ? ` till ${job.intakeWarrantyUntil}` : ""}</Badge>}
           {productWarranty && <Badge tone={productWarranty >= new Date().toISOString().slice(0, 10) ? "blue" : "neutral"}>Product warranty till {productWarranty}</Badge>}
         </>}
-        actions={<JobActions v={v} perms={perms} sym={sym} methods={pay.methods} accounts={pay.accounts} inspectionCharge={settings.inspectionCharge} msg={msg} problems={lists.problems} warranty={warranty}
+        actions={<JobActions v={v} perms={perms} sym={sym} methods={pay.methods} accounts={pay.accounts} inspectionCharge={settings.inspectionCharge} msg={msg} problems={lists.problems} warranty={warranty} branches={branches}
           signDelivery={!job.isInternal && settings.signatureAtDelivery && !latestSignatures(photos).delivery} />}
       />
       {v.batch.length > 0 && (
@@ -110,6 +112,7 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
             </div>}</> : "—"} />
             <Fact k={item.label} v={<>{item.key !== "phone" ? <span className="mr-1" aria-hidden>{item.icon}</span> : null}{deviceName(job)}{v.productName && v.productName !== job.model ? <div className="text-[12.5px] font-normal text-ink-soft">{v.productName}</div> : null}</>} />
             {itemFacts(item, job).map((f) => <Fact key={f.label} k={f.label} v={f.code ? <span className="break-all font-mono">{f.value}</span> : f.value} />)}
+            {settings.refLabel && job.refNo && <Fact k={settings.refLabel} v={<span className="break-all font-mono">{job.refNo}</span>} />}
             <Fact k="Promised" v={<span className={overdue ? "text-stop" : ""}>{when(job.promisedAt)}{overdue ? " · overdue" : ""}</span>} />
             <Fact k="Technician" v={v.technicianName ?? "Nobody yet"} />
             <Fact k="Received" v={<>{when(job.createdAt)}<div className="text-[12.5px] font-normal text-ink-soft">by {v.createdByName ?? "—"}</div></>} />
@@ -127,7 +130,7 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
             {job.missingItems.length > 0 && <div><span className="text-ink-soft">Not handed in: </span><b>{job.missingItems.join(", ")}</b></div>}
             {job.risks.length > 0 && <div><span className="text-ink-soft">Customer accepts: </span>{job.risks.join(", ")}</div>}
             {Object.keys(job.condition ?? {}).length > 0 && <div><span className="text-ink-soft">Condition: </span>{Object.entries(job.condition).filter(([, a]) => a != null).map(([q, a]) => `${q}: ${a ? "yes" : "no"}`).join(" · ")}</div>}
-            {job.notes && <div><span className="text-ink-soft">Staff note: </span>{job.notes}</div>}
+            {job.notes && <div className="whitespace-pre-line"><span className="text-ink-soft">Comment (staff only): </span>{job.notes}</div>}
             {(v.reopenedFrom || v.cameBackAs.length > 0) && (
               <div className="text-[13px] text-ink-soft">
                 {v.reopenedFrom && <>Came back from <Link className="font-semibold text-accent hover:underline" href={`/repairs/${v.reopenedFrom.id}`}>{v.reopenedFrom.jobNo}</Link>. </>}

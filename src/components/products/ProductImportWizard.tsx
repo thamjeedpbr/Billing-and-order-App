@@ -7,6 +7,7 @@ import { parseCsv, toCsv } from "@/lib/csv";
 import { IMPORT_ALIASES as ALIASES, IMPORT_COLUMNS, IMPORT_COLUMN_LABEL, SAMPLE_ROWS, type ImportColumn, type ProductImportRow } from "@/lib/product-import-shape";
 import { importProductsAction, previewProductImportAction } from "@/app/(app)/products/import/actions";
 import { saveBlob } from "@/lib/download";
+import { isOldXls, isZip, readXlsx, writeXlsx } from "@/lib/xlsx";
 import { ProductImportGuide } from "./ProductImportGuide";
 
 type Preview = { rows: Array<{ row: number; name: string; sku: string; action: "create" | "update" | "error"; errors: string[]; warnings: string[] }>; create: number; update: number; errors: number };
@@ -17,7 +18,7 @@ function download(name: string, rows: unknown[][]) {
   saveBlob(new Blob([toCsv(rows)], { type: "text/csv" }), name);
 }
 
-/** Products › Import: CSV → match columns → server check per row → import the valid rows in one go. */
+/** Products › Import: Excel or CSV → match columns → server check per row → import the valid rows in one go. */
 export function ProductImportWizard({ locations, defaultLocationId }: { locations: Array<{ id: number; name: string }>; defaultLocationId: number | null }) {
   const [text, setText] = useState("");
   const [map, setMap] = useState<Record<number, ImportColumn | "">>({});
@@ -46,7 +47,16 @@ export function ProductImportWizard({ locations, defaultLocationId }: { location
   const options = { updateExisting, createMissing, locationId };
   const reset = () => { setPreview(null); setErr(null); };
 
-  const onFile = (f: File | null) => { if (!f) return; const rd = new FileReader(); rd.onload = () => { setText(String(rd.result ?? "")); setMap({}); reset(); setDone(null); }; rd.readAsText(f); };
+  const onFile = async (f: File | null) => {
+    if (!f) return;
+    setText(""); setMap({}); reset(); setDone(null);
+    try {
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      if (isOldXls(bytes)) throw new Error("Old .xls files can't be read. Save it as .xlsx or CSV in Excel.");
+      // an Excel sheet goes into the box as CSV, so it can be looked over and corrected like pasted rows
+      setText(isZip(bytes) ? toCsv(await readXlsx(bytes)) : new TextDecoder().decode(bytes));
+    } catch (e) { setErr((e as Error).message || "Could not read the file"); }
+  };
   const check = () => start(async () => {
     setErr(null);
     const r = await previewProductImportAction({ rows, options });
@@ -78,14 +88,15 @@ export function ProductImportWizard({ locations, defaultLocationId }: { location
 
   return (
     <div>
-      <PageHeader title="Import products" subtitle="Upload a CSV, match the columns, check every row, then import the good ones." actions={<LinkButton href="/products" variant="secondary" hotkey="Esc" data-hotkey="cancel">Back</LinkButton>} />
+      <PageHeader title="Import products" subtitle="Upload an Excel or CSV file, match the columns, check every row, then import the good ones." actions={<LinkButton href="/products" variant="secondary" hotkey="Esc" data-hotkey="cancel">Back</LinkButton>} />
       <Card className="mb-3">
         <h2>1. File</h2>
         <div className="mt-2 grid gap-3 md:grid-cols-[1fr_280px]">
           <Textarea rows={7} value={text} onChange={(e) => { setText(e.target.value); setMap({}); reset(); }} placeholder={"Paste rows with a header line, e.g.\nname,sku,unit,selling_price\nBasmati Rice 5kg,RICE-5KG,pcs,450"} className="font-mono text-[12px]" />
           <div className="flex flex-col gap-2 text-[12.5px] text-ink-soft">
-            <label className="block"><span className="mb-1 block font-semibold text-ink">Upload a CSV</span><input type="file" accept=".csv,.txt,.tsv" onChange={(e) => onFile(e.target.files?.[0] ?? null)} className="text-[12px]" /></label>
+            <label className="block"><span className="mb-1 block font-semibold text-ink">Upload an Excel or CSV file</span><input type="file" accept=".xlsx,.xls,.csv,.txt,.tsv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" onChange={(e) => { void onFile(e.target.files?.[0] ?? null); e.target.value = ""; }} className="text-[12px]" /></label>
             <p>Required: <b>Name</b> and <b>Unit</b> (as on Products › Units). Tax = a tax name from Settings › Taxes. Prices: purchase before tax, selling with tax. Every column is explained in the guide below.</p>
+            <Button type="button" variant="ghost" onClick={() => saveBlob(new Blob([writeXlsx(SAMPLE_ROWS) as BlobPart], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), "product-import-sample.xlsx")}>Download sample Excel</Button>
             <Button type="button" variant="ghost" onClick={() => download("product-import-sample.csv", SAMPLE_ROWS)}>Download sample CSV</Button>
           </div>
         </div>

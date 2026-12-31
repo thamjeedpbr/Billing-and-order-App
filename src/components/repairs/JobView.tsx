@@ -17,6 +17,7 @@ import { CollectPaymentModal, type PaymentAccountOption, type PaymentMethodOptio
 import { AccountPick } from "@/components/payments/AccountPick";
 import { MessageModal, type MessageCtx } from "./JobMessages";
 import { SalePaySheet } from "@/components/sales/SaleActions";
+import { TransferDialog, type Branch } from "./RepairTransfer";
 import { SignatureModal } from "@/components/shared/Signature";
 import { displayTimeZone } from "@/lib/format";
 import { warrantyDaysText, warrantyStateText } from "@/lib/services/repair-settings";
@@ -51,7 +52,7 @@ function useRun() {
 
 /** The action bar: next moves for this status, Deliver, Cancel, Came back, Print. */
 /** `signDelivery`: Settings › Repair asks for the customer's signature at delivery and it is not there yet — Deliver asks for it first. */
-export function JobActions({ v, perms, sym, methods, accounts, inspectionCharge, msg, problems, warranty, signDelivery = false }: { v: RepairJobView; perms: Perms; sym: string; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; inspectionCharge: number; msg: MessageCtx; problems: string[]; warranty: WarrantyCfg; signDelivery?: boolean }) {
+export function JobActions({ v, perms, sym, methods, accounts, inspectionCharge, msg, problems, warranty, branches = [], signDelivery = false }: { v: RepairJobView; perms: Perms; sym: string; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; inspectionCharge: number; msg: MessageCtx; problems: string[]; /** where the job can be sent (repair.transfer); empty = not offered */ branches?: Branch[]; warranty: WarrantyCfg; signDelivery?: boolean }) {
   const [signed, setSigned] = useState(false);
   const { job } = v; const { run, pending } = useRun(); const router = useRouter();
   const L = msg.labels;
@@ -59,7 +60,7 @@ export function JobActions({ v, perms, sym, methods, accounts, inspectionCharge,
   const todo = useSearchParams().get("do");
   // a status move opens a short dialog (note, photos, at Ready: when and fixed or not); Enter confirms
   const [moving, setMoving] = useState<string | null>(null);
-  const [modal, setModal] = useState<null | "deliver" | "cancel" | "reopen" | "delete">(todo === "deliver" && isOpenStatus(job.status) && perms.deliver ? "deliver" : null);
+  const [modal, setModal] = useState<null | "deliver" | "cancel" | "reopen" | "transfer" | "delete">(todo === "deliver" && isOpenStatus(job.status) && perms.deliver ? "deliver" : null);
   // after Ready / Deliver / Close the matching WhatsApp message is offered straight away
   const [say, setSay] = useState<RepairMessageEvent | null>(todo === "whatsapp" && perms.share && !job.isInternal ? messageEventFor(job.status) : null);
   /** the status just given, until the page has it (the message names the new one) */
@@ -86,12 +87,14 @@ export function JobActions({ v, perms, sym, methods, accounts, inspectionCharge,
     {perms.print && <Button variant="secondary" onClick={() => window.open(`/repairs/${job.id}/card`, "_blank", "noopener")}>Job card</Button>}
     {perms.print && <Button variant="secondary" onClick={() => window.open(`/repairs/${job.id}/sticker`, "_blank", "noopener")}>Sticker</Button>}
     {!open && perms.reopen && !job.isInternal && <Button variant="secondary" disabled={pending} onClick={() => setModal("reopen")}>Came back</Button>}
+    {open && !job.isInternal && branches.length > 0 && <Button variant="secondary" disabled={pending} title="Transfer to another branch" onClick={() => setModal("transfer")}>Transfer</Button>}
     {open && perms.cancel && <Button variant="ghost" className="!text-red-700" onClick={() => setModal("cancel")}>Cancel job</Button>}
     {canDelete && <Button variant="ghost" className="!text-red-700" onClick={() => setModal("delete")}>Delete</Button>}
     {modal === "deliver" && signDelivery && !signed && <SignatureModal entity="repair_job" entityId={job.id} moment="delivery" title={`Customer signs — ${job.jobNo}`} note="The customer signs to take the device back." onClose={() => setModal(null)} onSaved={() => setSigned(true)} />}
     {modal === "deliver" && (!signDelivery || signed) && <DeliverModal v={v} perms={perms} sym={sym} methods={methods} accounts={accounts} warranty={warranty} onClose={() => setModal(null)} onDone={() => offer("delivered")} />}
     {modal === "cancel" && <CancelModal v={v} sym={sym} methods={methods} accounts={accounts} inspectionCharge={inspectionCharge} onClose={() => setModal(null)} onDone={() => offer("cancelled")} />}
     {modal === "reopen" && <ReopenModal v={v} problems={problems} canAssign={perms.assign} onClose={() => setModal(null)} />}
+    {modal === "transfer" && <TransferDialog jobs={[job]} branches={branches} onClose={() => setModal(null)} onDone={(r) => { if (!r.mine) router.push("/repairs"); return !r.mine; }} />}
     {modal === "delete" && <DeleteModal v={v} onClose={() => setModal(null)} />}
     {moving && <StatusModal v={v} to={moving} label={(moving === "ready" ? L.ready : L[moving]) ?? moving} canBackdate={perms.backdate} canPhoto={perms.photo}
       canSay={perms.share && !job.isInternal} canPrint={perms.print} onClose={() => setMoving(null)} onDone={(then) => { if (then === "whatsapp") { setSaid(moving); setSay(moving === "diagnosing" ? "general" : messageEventFor(moving)); } else if (moving === "ready") offer("ready"); }} />}

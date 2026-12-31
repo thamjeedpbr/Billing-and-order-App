@@ -12,8 +12,9 @@ import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
 import { CollectPaymentModal, type PaymentAccountOption, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
 import { StatusModal } from "./JobWarranty";
+import { TransferDialog, TransferTick, useTransferBranches } from "./RepairTransfer";
 
-type Row = { id: number; jobNo: string; status: string; customer: string; isInternal: boolean; open: boolean; deletable: boolean; contactId: number; mobile: string;
+type Row = { id: number; jobNo: string; locationId: number; status: string; customer: string; isInternal: boolean; open: boolean; deletable: boolean; contactId: number; mobile: string;
   /** what the customer still owes on the delivered job's bill */ bill: { id: number; no: string | null; due: number } | null };
 export type RowMenuPerms = { advance: boolean; changeStatus: boolean; print: boolean; update: boolean; delete: boolean; backdate: boolean; photo: boolean; /** money on a delivered job's bill (sale.add_payment) */ collect: boolean; deliver: boolean; share: boolean };
 type Props = { r: Row; perms: RowMenuPerms; labels: Record<string, string>; sym: string; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[] };
@@ -21,7 +22,8 @@ type Props = { r: Row; perms: RowMenuPerms; labels: Record<string, string>; sym:
 /** A job's row actions, most used first, and the dialogs they open — each only with its permission. */
 function useRepairActions({ r, perms, labels, sym, methods, accounts }: Props) {
   const router = useRouter(); const [pending, start] = useTransition();
-  const [modal, setModal] = useState<null | "advance" | "pay" | "status" | "delete">(null);
+  const [modal, setModal] = useState<null | "advance" | "pay" | "status" | "transfer" | "delete">(null);
+  const branches = useTransferBranches();
   const open = (path: string) => window.open(`/repairs/${r.id}/${path}`, "_blank", "noopener");
   const items: RowAction[] = [{ kind: "link", icon: "eye", title: "Open", short: "View", href: `/repairs/${r.id}` }];
   if (r.bill && r.bill.due > 0.005 && perms.collect) items.push({ kind: "button", icon: "coins", title: "Take payment", short: "Pay", tone: "green", onClick: () => setModal("pay") });
@@ -32,6 +34,7 @@ function useRepairActions({ r, perms, labels, sym, methods, accounts }: Props) {
   if (r.open && perms.deliver && !r.isInternal && r.status !== "waiting_approval") items.push({ kind: "link", icon: "check", title: "Deliver", href: `/repairs/${r.id}?do=deliver` });
   if (perms.print) items.push({ kind: "button", icon: "print", title: "Job card", onClick: () => open("card") }, { kind: "button", icon: "tag", title: "Sticker", onClick: () => open("sticker") });
   if (!r.open && !r.isInternal && perms.print && r.status === "delivered") items.push({ kind: "button", icon: "receipt", title: "Delivery receipt", short: "Receipt", onClick: () => open("receipt") });
+  if (r.open && !r.isInternal && branches.length > 0) items.push({ kind: "button", icon: "transfer", title: "Transfer to another branch", onClick: () => setModal("transfer") });
   if (r.deletable && perms.delete) items.push({ kind: "button", icon: "trash", title: "Delete", tone: "red", onClick: () => setModal("delete") });
   const modals = (<>
     {modal === "advance" && <CollectPaymentModal title={`Advance — ${r.jobNo}`} subtitle={r.customer} total="0.00" openAmount="Advance" sym={sym} methods={methods} accounts={accounts} canCredit={false} allowPartial allowAdvance busy={pending} confirmLabel="Take advance"
@@ -43,6 +46,7 @@ function useRepairActions({ r, perms, labels, sym, methods, accounts }: Props) {
       })} />}
     {modal === "pay" && r.bill && <SalePaySheet id={r.bill.id} docNo={r.bill.no} due={r.bill.due} methods={methods} accounts={accounts} sym={sym} customer={{ id: r.contactId, name: r.customer, mobile: r.mobile }} onClose={() => setModal(null)} onDone={() => { setModal(null); router.refresh(); }} />}
     {modal === "status" && <PickStatus r={r} labels={labels} perms={perms} onClose={() => setModal(null)} />}
+    {modal === "transfer" && <TransferDialog jobs={[r]} branches={branches} onClose={() => setModal(null)} />}
     {modal === "delete" && <DeleteRow r={r} onClose={() => setModal(null)} />}
   </>);
   return { items, modals };
@@ -58,11 +62,11 @@ export function RepairRowMenu(p: Props) {
 }
 
 /** Phones: a job as a card (docs/24 §4) with View · Pay · Status · WhatsApp · More on one line. */
-export function RepairCard({ r, ...p }: Omit<Props, "r"> & { r: Row & { device: string; imei: string | null; batchNo: string | null; problems: string; date: string; promised: string | null; overdue: boolean; technician: string | null; total: string | null; due: string | null; warranty: string | null; resolved: boolean | null; business: string | null; discount: string | null; rating: number | null; paid: { label: string; warn: boolean } | null } }) {
+export function RepairCard({ r, ...p }: Omit<Props, "r"> & { r: Row & { device: string; imei: string | null; batchNo: string | null; problems: string; date: string; promised: string | null; overdue: boolean; technician: string | null; /** when the shop has several */ branch: string | null; total: string | null; due: string | null; warranty: string | null; resolved: boolean | null; business: string | null; discount: string | null; rating: number | null; paid: { label: string; warn: boolean } | null } }) {
   const { items, modals } = useRepairActions({ r, ...p });
   return (<>
-    <PhoneCard name={r.customer} no={<><span className="font-semibold text-accent">{r.jobNo}</span> · {r.date}</>} amount={r.total} due={r.due ? `Due ${r.due}` : undefined}
-      lines={[r.business, r.device, r.imei ? <span key="i" className="font-mono text-[13px]">{r.imei}</span> : null, r.promised ? <span key="p" className={r.overdue ? "font-semibold text-stop" : ""}>Promised {r.promised}</span> : null, r.technician ? `With ${r.technician}` : null, r.discount ? `Discount ${r.discount}` : null]}
+    <PhoneCard lead={<TransferTick id={r.id} jobNo={r.jobNo} className="-my-2 -ml-3 -mr-3 h-11 w-11 shrink-0" />} name={r.customer} no={<><span className="font-semibold text-accent">{r.jobNo}</span> · {r.date}</>} amount={r.total} due={r.due ? `Due ${r.due}` : undefined}
+      lines={[r.business, r.device, r.imei ? <span key="i" className="font-mono text-[13px]">{r.imei}</span> : null, r.promised ? <span key="p" className={r.overdue ? "font-semibold text-stop" : ""}>Promised {r.promised}</span> : null, r.technician ? `With ${r.technician}` : null, r.branch, r.discount ? `Discount ${r.discount}` : null]}
       note={r.problems || undefined}
       pills={<><RepairStatusPill status={r.status} labels={p.labels} />{r.batchNo && <Badge>batch {r.batchNo}</Badge>}{r.warranty && <Badge tone="blue">{r.warranty}</Badge>}{r.isInternal && <Badge>Refurbish</Badge>}{r.paid && <Badge tone={r.paid.warn ? "red" : "blue"}>{r.paid.label}</Badge>}{r.resolved === true && <Badge tone="blue">✓ Resolved</Badge>}{r.resolved === false && <Badge tone="red">Not resolved</Badge>}{r.rating && <Badge>★ {r.rating}</Badge>}</>}
       acts={items} />

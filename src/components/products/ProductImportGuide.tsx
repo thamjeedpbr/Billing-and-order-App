@@ -11,7 +11,7 @@ export function ProductImportGuide({ open }: { open: boolean }) {
       <div className="mt-3">
         <h3 className={H}>How it works</h3>
         <ol className="list-decimal space-y-0.5 pl-5">
-          <li><b>Download the sample CSV</b> and fill one row per product (Excel or Google Sheets → save / download as CSV). Comma, semicolon or tab separated all work.</li>
+          <li><b>Download the sample Excel</b> and fill one row per product. Excel (.xlsx, its first sheet) and CSV files both work.</li>
           <li><b>Upload or paste</b> the file. The first line must be the column headers.</li>
           <li><b>Match columns</b> — headers like the ones below are matched for you; check each one or set it to <i>skip</i>.</li>
           <li><b>Check</b> — every row is tested and marked <Badge tone="green">new</Badge> <Badge tone="blue">update</Badge> or <Badge tone="red">problem</Badge> with the reason. Nothing is saved yet.</li>

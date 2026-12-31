@@ -813,6 +813,13 @@
       "when": 1798539573031,
       "tag": "0115_branch_targets",
       "breakpoints": true
+    },
+    {
+      "idx": 116,
+      "version": "7",
+      "when": 1798695523857,
+      "tag": "0116_lovely_nico_minoru",
+      "breakpoints": true
     }
   ]
 }
