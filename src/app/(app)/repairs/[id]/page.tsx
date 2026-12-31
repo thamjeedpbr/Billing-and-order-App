@@ -1,3 +1,4 @@
+import { fixablePayments } from "@/lib/services/payment-correct";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { can, requireSession } from "@/lib/auth/session";
@@ -57,6 +58,7 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
     v.bill?.status === "final" ? billOwner(db.$client, session.business!.id, v.bill.id) : null, // made on another PC (docs/18 §7g): only that PC changes it
   ]);
   const billEdit = billEditable.can && billAt ? { can: false, why: `Made on another PC (${billAt}), so it is changed there.` } : billEditable;
+  const fixes = v.bill?.status === "final" && !billAt ? Object.fromEntries(await fixablePayments(db, session, v.bill.id, "sale")) : {}; // Fix payment, per payment
   const settings = { ...repairSettings(session.business!.settings), issues };
   const L = statusLabels(settings);
   const msg = { origin: publicLinkOrigin(), templates: settings.messages, labels: L, shop: shop?.name ?? session.business!.name, shopPhone: shop?.mobile ?? "", sym: session.business!.currencySymbol, auto: autoRepairPrompts(session.business!.settings),
@@ -168,7 +170,7 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
           </Card>
         </div>
         <div className="flex flex-col gap-3">
-          <MoneyPanel v={v} perms={perms} sym={sym} methods={pay.methods} accounts={pay.accounts} />
+          <MoneyPanel fixes={fixes} v={v} perms={perms} sym={sym} methods={pay.methods} accounts={pay.accounts} />
           <WarrantyBox v={v} terms={settings.warrantyTerms} canEdit={perms.editWarranty} canPrint={perms.print} />
           <BatchPanel v={v} sym={sym} labels={L} settings={settings} catalog={catalog} methods={pay.methods} accounts={pay.accounts}
             perms={{ changeStatus: perms.changeStatus, deliver: perms.deliver, update: perms.update, create: perms.advance, credit: perms.credit, backdate: perms.backdate, editPrice: perms.editPrice }} warranty={warranty} />

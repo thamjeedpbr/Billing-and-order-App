@@ -1,3 +1,5 @@
+import { fixablePayments } from "@/lib/services/payment-correct";
+import { FixPaymentButton } from "@/components/payments/FixPayment";
 import { payChoices } from "@/lib/payments/branch-accounts";
 import Link from "next/link";
 import { Fragment } from "react";
@@ -20,7 +22,7 @@ import { CancelReturnButton } from "@/components/returns/CancelReturnButton";
 import { MergeInvoicesButton } from "@/components/sales/MergeInvoices";
 import { OtherPcBill } from "@/components/sales/OtherPcBill";
 import { billOwner } from "@/lib/services/reviews";
-import { finalEditable, inEditWindow } from "@/lib/sale-rules";
+import { editDaysOf, finalEditable, inEditWindow } from "@/lib/sale-rules";
 import { fmt } from "@/components/documents/money";
 import { fmtDateTime, fmtDate } from "@/lib/format";
 import { businessCountry } from "@/lib/countries";
@@ -103,6 +105,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
   // what a provider would refuse in a bill that hasn't gone yet (services/pint-ae.ts), as it stands now
   const pintAeFix = new Map<number, string[]>();
   if (pintAe) for (const x of [sale, ...sale.returns]) if (!aspLocked(x.meta)) pintAeFix.set(x.id, (await pintAeOf(session, x.id))?.problems ?? []);
+  const fixes = owner ? new Map<number, never>() : await fixablePayments(await getDb(), session, sale.id, "sale"); // Fix payment, per payment
   const canPrint = can(session, "sale.print"), canShare = can(session, "sale.share");
   const share = sale.status === "final" ? { publicId: sale.publicId, docNo: sale.docNo, customer: sale.customer?.displayName ?? null, mobile: sale.customer?.mobile ?? null, altMobile: sale.customer?.alternateNumber ?? null, total: sale.grandTotal, due } : null;
   // a cancelled bill prints too, stamped CANCELLED (print/build/sale.ts); it is not shared or sent to a network printer
@@ -117,7 +120,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
   const parentNo = isDebit && sale.parentId ? (await (await getDb()).select({ docNo: s.documents.docNo }).from(s.documents).where(and(eq(s.documents.id, sale.parentId), eq(s.documents.businessId, session.business!.id))))[0]?.docNo ?? null : null;
   // a repair job's bill is edited on its job (Edit bill), a rental's on the rental — never on the invoice form, which refuses both
   const ownScreen = sale.subType === "repair" || sale.subType === "rental";
-  const editable = sale.status === "final" && !owner && !signed && can(session, "sale.update") && finalEditable(sale, session.business!.transactionEditDays ?? 30);
+  const editable = sale.status === "final" && !owner && !signed && can(session, "sale.update") && finalEditable(sale, editDaysOf(session));
   const repairJobId = editable && sale.subType === "repair" ? await billJobId(session, sale.id) : null;
   const editHref = !editable ? null : repairJobId ? `/repairs/${repairJobId}?do=edit-bill` : ownScreen ? null : `/sales/${sale.id}/edit`;
   const canEdit = !!editHref;
@@ -134,7 +137,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
       </>
     )}
     {sale.status === "final" && !isDebit && can(session, "sale.merge") && !sale.customer?.isDefault && <MergeInvoicesButton id={sale.id} sym={sym} />}
-    {sale.status !== "cancelled" && !signed && can(session, "sale.cancel") && (sale.status !== "final" || inEditWindow(sale.finalisedAt ?? sale.docDate, session.business!.transactionEditDays ?? 30)) && <CancelSaleButton id={sale.id} sym={sym} owner={owner} />}
+    {sale.status !== "cancelled" && !signed && can(session, "sale.cancel") && (sale.status !== "final" || inEditWindow(sale.finalisedAt ?? sale.docDate, editDaysOf(session))) && <CancelSaleButton id={sale.id} sym={sym} owner={owner} />}
   </>);
   const status = sale.status === "cancelled" ? <Badge tone="red">{merge?.mergedInto ? "cancelled — merged" : "cancelled"}</Badge> : sale.status === "draft" ? <Badge>draft</Badge> : <Badge tone={payTone}>{sale.paymentStatus}</Badge>;
   const phone = sale.customer?.mobile && sale.customer.mobile !== "0000000000" ? sale.customer.mobile : null;
@@ -252,7 +255,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
               </div>
             )}
           </div>
-          {sale.payments.length > 0 && <Card><h2>Payments</h2><ul className="divide-y divide-line-soft text-[12.5px]">{sale.payments.map((x) => <li key={x.p.id} className="flex items-center gap-2 py-1.5"><span className="tabular-nums text-ink-soft">{fmtDateTime(x.p.paidAt)}</span><span className="flex-1">{x.method}{x.account ? ` · ${x.account}` : ""}{x.p.referenceNo ? ` · ${x.p.referenceNo}` : ""}</span><span className="font-semibold tabular-nums">{fmt(x.amount, sym)}</span></li>)}</ul></Card>}
+          {sale.payments.length > 0 && <Card><h2>Payments</h2><ul className="divide-y divide-line-soft text-[12.5px]">{sale.payments.map((x) => <li key={x.p.id} className="flex items-center gap-2 py-1.5"><span className="tabular-nums text-ink-soft">{fmtDateTime(x.p.paidAt)}</span><span className="flex-1">{x.method}{x.account ? ` · ${x.account}` : ""}{x.p.referenceNo ? ` · ${x.p.referenceNo}` : ""}</span><span className="font-semibold tabular-nums">{fmt(x.amount, sym)}</span>{fixes.has(x.p.id) && <FixPaymentButton fix={fixes.get(x.p.id)!} type="sale" methods={o.methods} accounts={o.accounts} sym={sym} />}</li>)}</ul></Card>}
           {zatca.length > 0 && <Card><h2>ZATCA</h2><ul className="divide-y divide-line-soft text-[12.5px]">{zatca.map((z) => (
             <li key={z.id} className="flex flex-wrap items-center gap-2 py-1.5">
               <span className="font-mono font-semibold">{z.docNo}</span>

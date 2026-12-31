@@ -2060,6 +2060,14 @@ export const MIGRATIONS: EmbeddedMigration[] = [
   "statements": [
    "ALTER TABLE \"repair_jobs\" ADD COLUMN \"ref_no\" text;"
   ]
+ },
+ {
+  "tag": "0117_nifty_layla_miller",
+  "when": 1798714412042,
+  "hash": "b00e9202c92ea708fb3a298945be7aaaaf5c31ab8c561a16e89e93c0b7bf82db",
+  "statements": [
+   "ALTER TABLE \"roles\" ADD COLUMN \"edit_days\" integer;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

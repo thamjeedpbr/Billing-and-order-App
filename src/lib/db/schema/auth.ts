@@ -51,6 +51,8 @@ export const roles = pgTable("roles", {
   // the start screen and POS screen of people with this role (lib/auth/landing.ts); a user's own choice wins
   homeScreen: text("home_screen").notNull().default("auto"),
   posUiMode: text("pos_ui_mode"),
+  // days this role may edit / delete bills and correct payments: null = Settings › Business, 0 = never, -1 = any time (lib/sale-rules.ts)
+  editDays: integer("edit_days"),
   ...timestamps,
   ...softDelete,
 }, (t) => [uniqueIndex("roles_name_uq").on(t.businessId, t.name).where(sql`deleted_at is null`)]);

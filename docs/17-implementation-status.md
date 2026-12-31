@@ -782,3 +782,9 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Parts, labour, prices and discounts of a delivered job can be corrected; same bill number, stock and money follow. Same limits as any billed invoice (Settings › Business "Edit / delete bills for (days)").
 - The bill page of a repair opens it; the invoice form is no longer offered for repair and rental bills (its save always refused them).
 - No migration, no new permission (`sale.update`). Tests: `tests/repair-edit-bill.test.ts`.
+
+## Edit limit by role, Fix payment — 2026-12-31 — modules/permissions-roles.md §Scopes, modules/payments.md §Fix payment
+- Settings › Roles › Edit limit: same as company, own days, or any time. Admin has no limit. Covers sales, repair bills, purchases and their payments.
+- Fix on a payment corrects method, account, amount and reference; a closed register or locked month is adjusted with entries dated today.
+- Removing a purchase payment now follows the same limit.
+- Migration 0117 (`roles.edit_days`). No new permission. Tests: `tests/payment-correct.test.ts`, `tests/edit-window.test.ts`.

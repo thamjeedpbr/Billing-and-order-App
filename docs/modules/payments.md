@@ -181,3 +181,11 @@ Payment methods (add/edit/order/activate), account types, accounts, default acco
 ## Edits and payouts (review H5, H7)
 - Editing a wallet top-up or withdrawal needs `payment.update` (and the right to take or give back that money); the contact page shows the edit only to those who have it.
 - A payroll payout (`payRunTx`) and a settlement payout (`paySettlementTx`) are dated in the business's time zone and refused when that day is in locked books.
+
+## Fix payment (built 2026-12-31)
+**Fix** next to a payment on a sale, a delivered repair job and a purchase (`services/payment-correct.ts`): method, account, amount, reference, with a reason (audit log `payment` / `corrected`, before and after).
+- **Rights:** `payment.update` (sales, repairs); `purchase.edit_payment` + `payment.pay_supplier` (purchases). Within the person's edit limit, counted from when the payment was entered; Admin any time.
+- **Register open, month not locked:** the payment itself changes, so its old account drops, the new one rises, and the register expects the right cash.
+- **Register closed or month locked:** that day stays as it was. Today: the wrong payment is taken out of its account and the right one goes in. Neither entry is on a register, as no cash moved today. The wrong payment and its reversal are parked on a revision record, off the bill. If the close already posted a cash shortage or excess because of the mistake, that entry stays and is corrected by hand.
+- **Amount:** never above what the bill needs. Lower leaves the rest due: `sale.credit_sale`, the credit limit, and never on a walk-in bill. Not when the bill has a return, or part of the money is used elsewhere (then method and account only).
+- **Not here:** refunds, Money window vouchers (cancel the voucher), online payments, investors' money, an advance with a ZATCA advance invoice. An advance on an open repair job is corrected from the customer's Wallet.

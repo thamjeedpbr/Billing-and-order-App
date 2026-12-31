@@ -9,6 +9,7 @@ import { getControlDb, getDb, schema } from "@/lib/db/client";
 import { CORE_MODULES, PERMISSION_KEYS } from "./permissions";
 import { moduleOfPermission, type ModuleOverrides } from "@/lib/modules/registry";
 import { sign, verify } from "./signing";
+import { resolveEditDays } from "@/lib/sale-rules";
 import { isDesktop } from "@/lib/runtime";
 import { setDisplayTimeZone, setDisplayCurrency } from "@/lib/format";
 import { keepWhenReadOnly, planModules, subscriptionState, type SubInfo } from "@/lib/platform/subscription";
@@ -35,6 +36,8 @@ export type Session = {
   everyLocation?: boolean;
   /** Start screen and POS screen: the user's own, else their roles' (lib/auth/landing-screens.ts resolveStart). */
   start: { homeScreen: HomeScreen; posUiMode: PosUiMode | null };
+  /** Days they may edit / delete bills and correct payments (lib/sale-rules.ts resolveEditDays); read it with editDaysOf(). */
+  editDays?: number;
   /** The business's plan standing (docs/19): read-only and plan limits are already applied to the fields above. */
   sub?: SubInfo;
   /** Set while a super admin is signed in as this user ("Log in as", Super admin › business › Users). */
@@ -161,11 +164,11 @@ export const getSession = requestCache(async (): Promise<Session | null> => {
   // details (docs/39 §12.6) that are applied as it is read, and this request should already show them.
   const desktopSub = isDesktop() ? await (await import("@/lib/desktop/licence-state")).desktopLicenceSub() : null;
   const db = await getDb();
-  const rows = await db.execute<{ user: Session["user"]; business: Session["business"]; roles: Array<{ roleId: number; isSystem: boolean; homeScreen: string | null; posUiMode: string | null }>; perms: string[]; overrides: Array<{ key: string; effect: string }>; locs: number[]; every_loc: boolean;
+  const rows = await db.execute<{ user: Session["user"]; business: Session["business"]; roles: Array<{ roleId: number; isSystem: boolean; homeScreen: string | null; posUiMode: string | null; editDays: number | null }>; perms: string[]; overrides: Array<{ key: string; effect: string }>; locs: number[]; every_loc: boolean;
     move: string | null; sub: { status: string; period_end: string | null; module_overrides: ModuleOverrides | null } | null; plan: { name: string; grace_days: number; features: SubInfo["features"] } | null }>(sql`
     select row_to_json(u.*) as "user",
            (select row_to_json(b.*) from businesses b where b.id = u.business_id) as business,
-           coalesce((select json_agg(json_build_object('roleId', r.id, 'isSystem', r.is_system, 'homeScreen', r.home_screen, 'posUiMode', r.pos_ui_mode) order by r.id) from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = u.id), '[]') as roles,
+           coalesce((select json_agg(json_build_object('roleId', r.id, 'isSystem', r.is_system, 'homeScreen', r.home_screen, 'posUiMode', r.pos_ui_mode, 'editDays', r.edit_days) order by r.id) from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = u.id), '[]') as roles,
            coalesce((select json_agg(distinct rp.permission_key) from user_roles ur join role_permissions rp on rp.role_id = ur.role_id where ur.user_id = u.id), '[]') as perms,
            coalesce((select json_agg(json_build_object('key', o.permission_key, 'effect', o.effect)) from user_permission_overrides o where o.user_id = u.id), '[]') as overrides,
            coalesce((select json_agg(ul.location_id) from user_locations ul where ul.user_id = u.id), '[]') as locs,
@@ -223,7 +226,7 @@ export const getSession = requestCache(async (): Promise<Session | null> => {
     ?? subscriptionState(subRow ? { status: subRow.status, periodEnd: subRow.period_end, moduleOverrides: subRow.module_overrides } : null, planRow ? { name: planRow.name, graceDays: planRow.grace_days, features: planRow.features ?? {} } : null);
   if (business) business.enabledModules = planModules(business.enabledModules ?? {}, sub.features);
   if (sub.readOnly) perms = new Set([...perms].filter(keepWhenReadOnly));
-  const session: Session = { user, business, permissions: perms, denied, locationIds: r.locs.map(Number), everyLocation: r.every_loc, start: resolveStart(user, r.roles), sub,
+  const session: Session = { user, business, permissions: perms, denied, locationIds: r.locs.map(Number), everyLocation: r.every_loc, start: resolveStart(user, r.roles), editDays: resolveEditDays(isAdmin, r.roles, business?.transactionEditDays), sub,
     ...(imp ? { impersonatedBy: { authUserId: imp.realAuthUserId, until: imp.until } } : {}) };
   issued.add(session);
   // every date this request prints uses the business's time zone (lib/format.ts)

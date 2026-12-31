@@ -10,12 +10,14 @@ import { PermissionMatrix } from "./PermissionMatrix";
 import { CORE_MODULES, type PermissionDef } from "@/lib/auth/permissions";
 import { homeScreensFor, HOME_SCREEN_LABELS, type HomeScreen } from "@/lib/auth/landing-screens";
 
-export function RoleForm({ id, initial, defs, modules, ready }: { /** ready-made roles to start a new one from */ ready?: ReactNode; id: number | null; initial: { name: string; description: string | null; isDefaultForNewUsers: boolean; homeScreen: string; posUiMode: string | null; permissions: string[] } | null; defs: PermissionDef[]; modules: string[] }) {
+export function RoleForm({ id, initial, companyEditDays, defs, modules, ready }: { /** ready-made roles to start a new one from */ ready?: ReactNode; id: number | null; initial: { name: string; description: string | null; isDefaultForNewUsers: boolean; homeScreen: string; posUiMode: string | null; editDays?: number | null; permissions: string[] } | null; companyEditDays: number; defs: PermissionDef[]; modules: string[] }) {
   const [state, formAction, pending] = useActionState(roleFormAction.bind(null, id), null);
   const router = useRouter();
   useEffect(() => { if (state?.ok) { toast(id ? "Role updated" : "Role created"); router.push("/settings/roles"); } }, [state, router, id]);
   const err = state && !state.ok ? state.error : null;
   const [home, setHome] = useState<HomeScreen>((initial?.homeScreen as HomeScreen | undefined) ?? "auto");
+  const own = initial?.editDays ?? null;
+  const [limit, setLimit] = useState(own == null ? "" : own === -1 ? "any" : "days");
   // the kitchen and repair screens only when their module is on
   const screens = homeScreensFor((m) => CORE_MODULES.has(m) || modules.includes(m), home);
   useEffect(() => { if (err && err.code !== "VALIDATION") toast(err.message, "error"); }, [err]);
@@ -28,6 +30,16 @@ export function RoleForm({ id, initial, defs, modules, ready }: { /** ready-made
             <Field label="Name" required error={err?.fieldErrors?.name}><Input name="name" defaultValue={initial?.name ?? ""} autoFocus /></Field>
             <Field label="Description"><Textarea name="description" rows={3} defaultValue={initial?.description ?? ""} /></Field>
             <Checkbox name="isDefaultForNewUsers" label="Default role for new users" defaultChecked={initial?.isDefaultForNewUsers} />
+          </SideSection>
+          <SideSection title="Edit limit">
+            <Field label="Edit bills and payments" hint="Billed sales, repair bills, received purchases and their payments. They also need the edit permissions below. Admin has no limit.">
+              <Select name="editLimit" value={limit} onChange={(e) => setLimit(e.target.value)}>
+                <option value="">Same as company ({companyEditDays > 0 ? `${companyEditDays} day${companyEditDays === 1 ? "" : "s"}` : "never"})</option>
+                <option value="days">Own number of days</option>
+                <option value="any">Any time</option>
+              </Select>
+            </Field>
+            {limit === "days" && <Field label="Days after billing" hint="1 = within 24 hours. 0 = never." error={err?.fieldErrors?.editDays}><Input type="number" min={0} max={3650} step={1} name="editDays" required defaultValue={own != null && own >= 0 ? own : 1} /></Field>}
           </SideSection>
           <SideSection title="Start screen">
             <Field label="After sign-in, open" hint={HOME_SCREEN_LABELS[home].hint}>
