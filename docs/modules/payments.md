@@ -148,7 +148,7 @@ Accounts › Transfer money, Actions › Transfer money and the tile on Make pay
 | Adjustment | one account, up or down, reason required | against `sys:cash_short_excess`, as a register that counts short. It does show in Profit & Loss |
 | Profit sharing | account → an owner or partner, period required | against their ledger in the Capital group ("+ New person" makes one). Never an expense |
 
-- **Stored** as one payment voucher (an upward adjustment is a receipt voucher) with `reason`, `to_location_id`, `to_account_id`, `confirmed_at`, `confirmed_by` on `money_vouchers` (migration 0119). Always dated now. Code: `services/transfers.ts`.
+- **Stored** as one payment voucher (an upward adjustment is a receipt voucher) with `reason`, `to_location_id`, `to_account_id`, `confirmed_at`, `confirmed_by` on `money_vouchers` (migration 0120). Always dated now. Code: `services/transfers.ts`.
 - **Accounts:** a branch with its own accounts moves those; a branch without any uses the master's. Someone who works in every branch can also adjust, or pay a share from, a master account. Two branches that both use the master accounts have nothing to send each other.
 - **Balance:** no more than the account holds can leave it (the account row is locked, so two people can't spend the same money). An account whose opening balance was never set is put right with an Adjustment first. A branch's people are not shown what a master account holds.
 - **Confirming:** needs `payment.create` and the receiving branch. Home shows "₹… sent to <branch> is waiting to be confirmed" until then. Once confirmed it is cancelled like any voucher, by someone who works in both branches.

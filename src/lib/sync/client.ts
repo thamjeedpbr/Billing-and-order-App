@@ -29,7 +29,7 @@ type State = { snap?: SnapPos; start?: Cursor; pull?: Cursor; push?: Cursor; ref
  * 9: repair jobs with another company's job number (0116): a PC not updated yet drops the column.
  * 10: the shops again, for their own payment accounts: a PC not updated yet kept the website's ids in them.
  * 11: the QR menu and the codes on the tables (0118): a PC not updated yet has no tables for it and drops the rows.
- * 12: transfers with a reason (0119): a PC not updated yet drops why, where to and whether they were confirmed.
+ * 12: transfers with a reason (0120): a PC not updated yet drops why, where to and whether they were confirmed.
  */
 const REFRESH = 12;
 /** Where the website pings this PC when something changed (near-instant sync, lib/sync/notify.ts). */

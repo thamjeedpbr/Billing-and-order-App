@@ -6,11 +6,11 @@ import { readyIn, type GuestStage } from "./order";
 /** What `PushSubscription.toJSON()` gives. Where it points is checked against the known push services (lib/web-push.ts). */
 export const subscriptionSchema = z.object({ endpoint: z.string().url().max(1000), p256dh: z.string().regex(/^[A-Za-z0-9_-]{80,100}$/), auth: z.string().regex(/^[A-Za-z0-9_-]{20,30}$/) });
 export type Subscription = z.infer<typeof subscriptionSchema>;
-/** From a guest's phone: `sub: null` = no more messages. */
-export const guestPushSchema = z.object({ device: z.string().regex(/^[A-Za-z0-9-]{16,64}$/), sub: subscriptionSchema.nullable() });
+/** From a guest's phone: `sub: null` = no more messages, of any kind; `offers` = their yes or no to offers. Neither = how is it now? */
+export const guestPushSchema = z.object({ device: z.string().regex(/^[A-Za-z0-9-]{16,64}$/), sub: subscriptionSchema.nullable().optional(), offers: z.boolean().optional() });
 
-/** `tag`: a newer message about the same order replaces the older one. */
-export type PushMessage = { title: string; body: string; url: string; tag: string };
+/** `tag`: a newer message about the same order replaces the older one. `offer`: this phone's key of an offer (lib/qr-menu/offers.ts). */
+export type PushMessage = { title: string; body: string; url: string; tag: string; image?: string; offer?: string };
 
 export type Told = "accepted" | "ready" | "cancelled" | "refunded";
 /**

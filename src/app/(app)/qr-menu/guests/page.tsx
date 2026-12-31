@@ -14,16 +14,16 @@ export default async function QrGuestsPage({ searchParams }: { searchParams: Pro
   const g = await qrGate("Guests");
   if (!g.ok) return g.block;
   if (!can(g.session, "qr_menu.guests")) return <div className="flex flex-col gap-3"><PageHeader title="Guests" /><Alert tone="info">Your role can&apos;t see guests. An admin can allow it in Settings › Roles (QR menu).</Alert></div>;
-  const sp = await searchParams, q = str(sp, "q").slice(0, 60), messages = str(sp, "messages") === "on" ? "on" : "";
+  const sp = await searchParams, q = str(sp, "q").slice(0, 60), messages = ["on", "offers"].find((x) => x === str(sp, "messages")) ?? "";
   const href = linker("/qr-menu/guests", { q, messages });
   return (
     <div>
       <PageHeader title="Guests" subtitle="Phones that ordered from the QR menu" />
       <Toolbar>
         <SearchBox defaultValue={q} placeholder="Name or phone" hidden={{ messages: messages || undefined }} />
-        <Segmented label="Messages" value={messages} href={(v) => href({ messages: v })} options={[{ value: "", label: "All" }, { value: "on", label: "Messages on" }]} />
+        <Segmented label="Messages" value={messages} href={(v) => href({ messages: v })} options={[{ value: "", label: "All" }, { value: "on", label: "Messages on" }, { value: "offers", label: "Agreed to offers" }]} />
       </Toolbar>
-      <Suspense key={`${q}|${messages}`} fallback={<TableSkeleton cols={7} />}><Grid session={g.session} q={q} messages={messages} /></Suspense>
+      <Suspense key={`${q}|${messages}`} fallback={<TableSkeleton cols={8} />}><Grid session={g.session} q={q} messages={messages} /></Suspense>
     </div>
   );
 }

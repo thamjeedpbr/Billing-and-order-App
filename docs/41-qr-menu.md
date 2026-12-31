@@ -1,6 +1,6 @@
 # 41 — QR menu and table ordering
 
-**Status: Q1 to Q4 built (2026-12-31), offers (Q5) are a plan.** Guests scan a code, order, and pay the staff or online;
+**Status: all steps built, Q1 to Q5 (2026-12-31).** Guests scan a code, order, and pay the staff or online;
 every screen rings until somebody accepts, and the guest's phone gets a message (§13 says where the code is). Mock-up: `mockups/qr-menu.html` (clickable: place an order on the phone, hear the
 alarm, accept it, see the phone change).
 
@@ -124,7 +124,7 @@ Checked in the code: the product form already has them, in two ways, and both ar
 | Pay now with Razorpay | Off / On / Test keys; needs those Razorpay keys in Online payments | Off |
 | Guest may cancel until accepted | On / Off | On |
 | Ask for notifications after ordering | On / Off | On |
-| Ask to receive offers | On / Off | On |
+| Ask to receive offers (needs the one above) | On / Off | On |
 | Offer to install on the first visit | On / Off | On |
 | Opening hours | Always / the shop's hours | Always |
 
@@ -162,8 +162,8 @@ trying it: nobody is charged, so it doesn't count as a way to order, and the gue
 - Order messages: accepted, ready, not accepted, refunded. A push shows no prices or names on a locked screen.
 - **Offers need their own yes.** A separate, unticked "Also send me offers" box. Its date and wording are kept. Every
   offer has "Stop offers", and a stopped or expired device is never sent to again.
-- **Offers screen**: title, text, picture, link to the menu; to everyone who agreed, those who came in the last N days,
-  or not seen for N days; now or at a time. Shows sent, failed, opened. At most one offer per device a day.
+- **Offers screen**: title, text, picture; it opens the menu. To everyone who agreed, those who ordered in the last N days,
+  or not for N days; now or at a time. Shows sent, opened, not sent. At most one offer per device a day.
 - **Guests screen**: name, phone, device ("Android · Chrome"), last order, orders, spent, notifications, offers. Deleting a guest
   deletes the device and the subscription.
 
@@ -184,16 +184,17 @@ qr_menu_slides       kind 'slide' | 'banner', image_key, title, link_type, link_
 qr_menu_designs      name, version, source, clean jsonb, is_live, created_by (last 10 kept)
 qr_menu_categories   category_id, is_visible, title, sort_order
 tables_ (+)          kind 'table' | 'area', qr_token unique, qr_enabled, sort_order
-guest_devices        device_key (made by the phone), contact_id?, name, phone, platform, browser, last_order_at
-                     Q5: offers_at?, offers_text, offers_stopped_at?
+guest_devices        device_key (made by the phone), contact_id?, name, phone, platform, browser, last_order_at,
+                     offers_at?, offers_text, offers_stopped_at?, last_offer_at?
 push_subscriptions   guest_device_id | user_id, endpoint unique per business, p256dh, auth
 order_pushes         document_id, what ('guest:accepted', 'staff:<subscription>'): each message once; kept 3 days
-push_campaigns (Q5)  title, body, image_key, link, audience jsonb, send_at, status, sent, failed, opened
+push_campaigns       title, body, image_key, audience jsonb, send_at, status, sent, failed, held, opened
+offer_sends          campaign_id, guest_device_id?, key, result, opened_at: each phone once per offer; kept 60 days
 documents (use)      table_id, meta.online.{channel: 'qr', deviceId}
 businesses.settings.qrMenu   §3 sections, category bar, look and colours; §5 settings
 ```
 
-`guest_devices`, `push_subscriptions`, `order_pushes` and `push_campaigns` never sync to PCs (`LOCAL_TABLES`); the rest does.
+`guest_devices`, `push_subscriptions`, `order_pushes`, `push_campaigns` and `offer_sends` never sync to PCs (`LOCAL_TABLES`); the rest does.
 
 Permissions: `qr_menu.view`, `qr_menu.arrange`, `qr_menu.design`, `qr_menu.tables`, `qr_menu.settings`, `qr_menu.guests`,
 `qr_menu.offers`. Payments keep `ecommerce.payments` / `ecommerce.refund`, which must also open for this module.
@@ -216,7 +217,7 @@ Permissions: `qr_menu.view`, `qr_menu.arrange`, `qr_menu.design`, `qr_menu.table
 2. **Delivery** from a QR code (a code on a leaflet, with an address)? "Cash on delivery" was asked for. Proposed: tables
    and areas first, and an area may be switched to "deliver to an address" using the Online store's delivery charge.
 
-## 13. What is built (Q1 to Q4)
+## 13. What is built (Q1 to Q5)
 
 | Part | Where |
 |---|---|
@@ -239,6 +240,8 @@ Permissions: `qr_menu.view`, `qr_menu.arrange`, `qr_menu.design`, `qr_menu.table
 | Encrypting and signing a Web Push message, the known push services | `src/lib/web-push.ts` (Node's own crypto, no library) |
 | Notify me on the order page; its route `/m/<token>/push` | `usePush.ts`, `GuestOrder.tsx`, `src/lib/browser-push.ts`; shown by `public/m/sw.js` |
 | New orders with the app closed, for staff | `components/settings/StaffPush.tsx`, `public/push/sw.js`, `src/lib/push-here.ts` (signing out ends it) |
+| Offers: who gets one, sending, opened and stopped; its route `/m/<token>/offer` | `src/lib/services/offers.ts` (`offer_send` job); the words `src/lib/qr-menu/offers.ts` |
+| Offers screen | `/qr-menu/offers`, `components/qr-menu/Offers.tsx`; permission `qr_menu.offers` |
 | Guests screen | `/qr-menu/guests`, `GuestsTable.tsx`; permission `qr_menu.guests` |
 
 - A token is `<business>-<26 letters>`: a table's (`tables_.qr_token`) or the menu's own (`settings.qrMenu.shopToken`,
@@ -284,6 +287,13 @@ Permissions: `qr_menu.view`, `qr_menu.arrange`, `qr_menu.design`, `qr_menu.table
   `DB_CRED_KEY`; without it messages aren't offered. **Losing it means every phone has to switch messages on again.**
 - iPhone: a guest's installed menu keeps its own memory, so messages come for orders placed from there. For staff, iPhones aren't
   supported: the staff website has no install file.
+- **Offers.** A guest agrees by ticking "Also send me offers" beside Notify me, or later on the order page; the box is never ticked for
+  them. They stop with **Stop offers** on the message (Chrome and Edge; not on iPhone or Firefox), at the foot of the menu, or on
+  the order page. **Stop messages** stops offers too, and switching messages on again is not a new yes.
+- An offer starts at once, and a job finishes what a restart cuts off. One set for later starts with the 5-minute job; more than 6 hours
+  late it isn't sent ("today, 12 to 4" is no use tomorrow). It can be cancelled until it starts.
+- One offer a day is by the shop's calendar day. "Not sent" counts phones that couldn't be reached and those that had one that day.
+- "Opened" counts taps on the message, once a phone. A guest who only reads it on the lock screen isn't counted.
 - "Billed" on the Guests screen counts that phone's billed orders, without tests. Deleting a guest keeps the orders and the customer.
 - Tried with a real Chrome and Google's push service on a local copy: new order to staff, accepted to the guest. Not checked yet: a
   locked Android phone, an iPhone, Firefox and Edge.
@@ -291,4 +301,4 @@ Permissions: `qr_menu.view`, `qr_menu.arrange`, `qr_menu.design`, `qr_menu.table
   "the guest has not been told yet" on a PC's Accept screen, and WhatsApp as a second way.
 - Not checked yet: a payment with a shop's own Razorpay test keys (tried with a stand-in for Razorpay; their real window does load).
 - Not checked yet: a design made by ChatGPT itself, and installing and ordering on a real iPhone and Android phone.
-- Tests: `tests/qr-menu-design.test.ts`, `tests/qr-menu-services.test.ts`, `tests/qr-menu-orders.test.ts`, `tests/qr-menu-pay.test.ts`, `tests/qr-menu-push.test.ts`.
+- Tests: `tests/qr-menu-design.test.ts`, `tests/qr-menu-services.test.ts`, `tests/qr-menu-orders.test.ts`, `tests/qr-menu-pay.test.ts`, `tests/qr-menu-push.test.ts`, `tests/qr-menu-offers.test.ts`.

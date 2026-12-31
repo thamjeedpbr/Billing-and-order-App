@@ -48,6 +48,8 @@ export const JOB_REGISTRY: Record<string, { class: JobClass; handler: (job: type
   razorpay_refund: { class: "light", handler: async (job) => (await import("@/lib/services/online-pay")).razorpayRefundJob(job) },
   // docs/41 §5: a table's order that was to be paid online and wasn't is dropped, after asking Razorpay once more
   qr_unpaid: { class: "light", handler: async (job) => (await import("@/lib/services/qr-order")).dropUnpaidJob(job) },
+  // docs/41 §8: an offer to the guests who agreed, now or at its time, a slice per run
+  offer_send: { class: "light", handler: async (job) => (await import("@/lib/services/offers")).offerSendJob(job) },
   // Saudi Arabia, ZATCA Phase 2 (services/zatca.ts): report a signed simplified bill / clear a standard one, retried with back-off
   zatca_submit: { class: "light", handler: async (job) => (await import("@/lib/services/zatca")).zatcaSubmitJob(job) },
   // docs/36 M1 (services/zatca-watch.ts), hourly: email the owner once per ZATCA problem; its tick is also the Monitor's "background run" (M5)

@@ -29,7 +29,7 @@ Live: https://billing-and-order-app.adamclientdata1.workers.dev (Cloudflare Work
 | 12 Locations per company | ✅ | **2026-12-28:** every company can have 2 locations; Super admin › business › Plan & payments › Locations sets another number, and nobody can add past it (docs/19 §14). **2026-12-29:** the same box also sets a price per shop, adds a shop, and turns one off or on (migration 0113). |
 | 12 Repair print layouts | ✅ | **2026-12-29:** Settings › Repair print layouts — own job card and item sticker, any paper size, drag to arrange, pre-printed forms with a picture as a guide, a layout per branch, old versions; New job prints the card and stickers after creating (migration 0112, modules/repair.md §Print layouts). Real label printers and the desktop app still to be checked. |
 | 13 Branch payment accounts | ✅ | **2026-12-31:** Settings › Branch payment accounts — a branch uses the master accounts or its own methods and accounts, followed by every payment screen and the UPI ID on shared bills (modules/payments.md §3d). Next: transfers with a reason, then the daily money report with start / close / verify (mock-up `docs/mockups/daily-money-report.html`). |
-| 14 Transfer money with a reason | ✅ | **2026-12-31:** Accounts › Transfer money — self transfer, to another branch (which confirms it), master account, adjustment, profit sharing; replaces Move money on Make payment (migration 0119, modules/payments.md §3e). The daily money report with start, close and verify is not built yet |
+| 14 Transfer money with a reason | ✅ | **2026-12-31:** Accounts › Transfer money — self transfer, to another branch (which confirms it), master account, adjustment, profit sharing; replaces Move money on Make payment (migration 0120, modules/payments.md §3e). The daily money report with start, close and verify is not built yet |
 
 ## Where things live
 
@@ -754,6 +754,12 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Repair time targets for all branches, and the report "Repair time by branch".
 - Migration **0116** (`repair_jobs.ref_no`); new permission `repair.transfer`, given to everyone who had `repair.update`. A shop PC downloads the numbers once after its update (`REFRESH` 9). **The website first, then the desktop release.**
 - Tests: `tests/repair-parity.test.ts`, `tests/repair-import.test.ts`, `tests/sync-client.test.ts`. Tried on a local copy, computer and phone size; not yet on live.
+
+## QR menu, offers — 2026-12-31 — docs/41 §8, §13
+- New screen QR menu › Offers: a title, a message and a picture to guests who agreed, now or at a time; to all of them, those who ordered lately, or those who haven't. Shows sent, opened and not sent.
+- Guests agree with an unticked box beside Notify me (switch: QR menu settings), stop at any time, and get one offer a day at most.
+- Migration **0119** (`push_campaigns`, `offer_sends`, four columns on `guest_devices`; not synced to PCs); new permission `qr_menu.offers`: run `pnpm db:seed`, then tick it in Roles.
+- Tests: `tests/qr-menu-offers.test.ts`. Not yet tried on a real phone.
 
 ## QR menu, messages and guests — 2026-12-31 — docs/41 §7, §8, §13
 - After ordering, a guest can tap **Notify me**: their phone gets a message when the order is accepted, ready or not accepted, with the page closed. Switch: QR menu settings, on by default.

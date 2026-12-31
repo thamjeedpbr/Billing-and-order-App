@@ -838,8 +838,15 @@
     {
       "idx": 119,
       "version": "7",
-      "when": 1798717225718,
-      "tag": "0119_giant_lightspeed",
+      "when": 1798716729055,
+      "tag": "0119_offers",
+      "breakpoints": true
+    },
+    {
+      "idx": 120,
+      "version": "7",
+      "when": 1798718214728,
+      "tag": "0120_mysterious_supreme_intelligence",
       "breakpoints": true
     }
   ]
