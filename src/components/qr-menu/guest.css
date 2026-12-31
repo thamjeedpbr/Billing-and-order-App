@@ -137,6 +137,8 @@
 .qm-notify { margin: 12px 0; padding: 14px 16px; border: 1px solid var(--qm-line); border-radius: 14px; }
 .qm-notify h3 { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.3; }
 .qm-notify p { margin: 4px 0 10px; color: var(--qm-soft-text); }
+.qm-tick { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-bottom: 6px; }
+.qm-tick input { width: 20px; height: 20px; flex: none; accent-color: var(--qm-button); }
 .qm-sure { margin-top: 12px; }
 .qm-otherhead { margin: 22px 0 4px; font-size: 16px; font-weight: 600; }
 .qm-other { display: flex; width: 100%; justify-content: space-between; gap: 12px; min-height: 48px; align-items: center; text-align: left; border-bottom: 1px solid var(--qm-line); }

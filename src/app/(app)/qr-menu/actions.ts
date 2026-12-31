@@ -10,7 +10,9 @@ import {
   searchForMenu, setItemImageTx, setMenuIconTx, setOnMenuTx,
 } from "@/lib/services/qr-menu";
 import { qrOrderSchema } from "@/lib/qr-menu/order";
+import { audienceSchema, OFFER_LIMITS } from "@/lib/qr-menu/offers";
 import { deleteGuestTx } from "@/lib/services/push";
+import { cancelOfferTx, countAudience, newOfferTx, sendOffer } from "@/lib/services/offers";
 import type { Tx } from "@/lib/services/stock";
 
 /** docs/41 — the QR menu screens' actions: Zod → permission (module `qr_menu`) → services/qr-menu.ts. Set up on the website only. */
@@ -108,3 +110,21 @@ export const setMenuIconAction = action({ schema: z.object({ file }), permission
 // ── Guests ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export const deleteGuestAction = action({ schema: z.object({ id }), permission: "qr_menu.guests", run: async (input, session) => { await write((tx) => deleteGuestTx(tx, session, input.id)); return {}; } });
+
+// ── Offers ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export const countAudienceAction = action({ schema: audienceSchema, permission: "qr_menu.offers", run: async (input, session) => ({ guests: await countAudience(session, input) }) });
+export const newOfferAction = action({
+  schema: z.object({
+    title: text(OFFER_LIMITS.title).min(1, "Type a title"), body: text(OFFER_LIMITS.body).min(1, "Type the message"), audience: audienceSchema,
+    sendAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "Pick a date and time").nullable(), file,
+  }),
+  permission: "qr_menu.offers",
+  run: async (input, session) => {
+    const r = await write((tx) => newOfferTx(tx, session, input));
+    // not waited for: its job finishes whatever this doesn't
+    if (r.now) void sendOffer(session.business!.id, r.id).catch((e) => console.error("offer", e instanceof Error ? e.message : e));
+    return { now: r.now };
+  },
+});
+export const cancelOfferAction = action({ schema: z.object({ id }), permission: "qr_menu.offers", run: async (input, session) => { await write((tx) => cancelOfferTx(tx, session, input.id)); return {}; } });

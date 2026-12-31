@@ -143,9 +143,11 @@ export function GuestPage({ menu, table, token, businessId, install, order: ask 
       <GuestMenu menu={menu} table={at?.name ?? null} page cart={ask && at && !ask.closed ? cart : null} onCart={() => show("cart")} bottom={bottom}>
         {orders.length > 0 && !latest && <button type="button" onClick={() => show({ order: orders[0]!.id })}>Your orders</button>}
         {how && <button type="button" onClick={() => setSheet(true)}>Install this menu</button>}
+        {push.offers === true && <button type="button" onClick={() => void push.setOffer(false)}>Stop offers</button>}
+        {push.offers === "stopped" && <span role="status">Offers stopped</span>}
       </GuestMenu>
       {view === "cart" && ask && at && <CartPanel vars={vars} table={at.name} cart={cart} ask={ask} sym={menu.sym} who={who} setWho={(w) => { setWho(w); setError(null); }} pay={pay} setPay={setPay} busy={busy} error={error} onPlace={placeOrder} onBack={back} />}
-      {open && <OrderPanel key={open.id} vars={vars} order={open} others={orders.filter((o) => o.id !== open.id)} now={now} stale={stale} busy={busy} error={error?.message ?? null} push={push} onStep={(b) => step(open.id, b)} onOpen={(id) => show({ order: id })} onBack={back} />}
+      {open && <OrderPanel key={open.id} vars={vars} order={open} others={orders.filter((o) => o.id !== open.id)} now={now} stale={stale} busy={busy} error={error?.message ?? null} push={push} askOffers={ask?.offers ?? false} onStep={(b) => step(open.id, b)} onOpen={(id) => show({ order: id })} onBack={back} />}
       {sheet && how && view === "menu" && (
         <Sheet vars={vars} label="Install this menu" onClose={close}>
           <h2>Keep this menu on your phone</h2>
