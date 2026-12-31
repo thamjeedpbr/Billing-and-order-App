@@ -2060,6 +2060,22 @@ export const MIGRATIONS: EmbeddedMigration[] = [
   "statements": [
    "ALTER TABLE \"repair_jobs\" ADD COLUMN \"ref_no\" text;"
   ]
+ },
+ {
+  "tag": "0117_tiny_master_chief",
+  "when": 1798709159980,
+  "hash": "b801d2aa9ed7ab89aea6b027ed714121f1937fbaccda96ec8974a5e47f949bf3",
+  "statements": [
+   "ALTER TABLE \"money_vouchers\" ADD COLUMN \"reason\" text;",
+   "ALTER TABLE \"money_vouchers\" ADD COLUMN \"to_location_id\" bigint;",
+   "ALTER TABLE \"money_vouchers\" ADD COLUMN \"to_account_id\" bigint;",
+   "ALTER TABLE \"money_vouchers\" ADD COLUMN \"confirmed_at\" timestamp with time zone;",
+   "ALTER TABLE \"money_vouchers\" ADD COLUMN \"confirmed_by\" bigint;",
+   "ALTER TABLE \"money_vouchers\" ADD CONSTRAINT \"money_vouchers_to_location_id_locations_id_fk\" FOREIGN KEY (\"to_location_id\") REFERENCES \"public\".\"locations\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"money_vouchers\" ADD CONSTRAINT \"money_vouchers_to_account_id_payment_accounts_id_fk\" FOREIGN KEY (\"to_account_id\") REFERENCES \"public\".\"payment_accounts\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"money_vouchers\" ADD CONSTRAINT \"money_vouchers_confirmed_by_users_id_fk\" FOREIGN KEY (\"confirmed_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE INDEX \"money_vouchers_waiting_idx\" ON \"money_vouchers\" USING btree (\"business_id\",\"to_location_id\") WHERE reason = 'branch' and confirmed_at is null and cancelled_at is null;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

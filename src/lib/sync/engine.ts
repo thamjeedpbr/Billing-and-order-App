@@ -55,6 +55,13 @@ export async function jobsWithRef(sql: Q, bid: number, node: string): Promise<Ch
   return [...rows].map(([u, r]) => ({ t: "repair_jobs", u, r }));
 }
 
+/** The transfers with a reason that node `node` didn't make itself (client.ts REFRESH 11). */
+export async function transfersWithReason(sql: Q, bid: number, node: string): Promise<Change[]> {
+  const ids = await sql<{ u: string }[]>`select uid::text as u from money_vouchers where business_id = ${bid} and reason is not null and origin_node is distinct from ${node}`;
+  const rows = await rowsOf(sql, await readMeta(sql), "money_vouchers", ids.map((i) => i.u), bid);
+  return [...rows].map(([u, r]) => ({ t: "money_vouchers", u, r }));
+}
+
 /** Every row of the given tables: for a PC whose older app didn't have them yet and dropped what it was sent. */
 export async function wholeTables(sql: Q, bid: number, tables: string[]): Promise<Change[]> {
   const meta = await readMeta(sql);

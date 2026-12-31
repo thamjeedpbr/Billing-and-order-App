@@ -379,8 +379,16 @@ export const moneyVouchers = pgTable("money_vouchers", {
   reversedAmount: numeric("reversed_amount", money).notNull().default("0"),
   // review M2: one key per form from the client; a retry with the same key gets the first voucher back
   clientKey: text("client_key"),
+  // Transfer money (modules/payments.md §3e): why it moved (lib/payments/transfers.ts REASONS); null = an ordinary voucher.
+  // Money sent to another branch leaves now and lands in to_account_id when that branch confirms (confirmed_at).
+  reason: text("reason"),
+  toLocationId: fk("to_location_id").references(() => locations.id),
+  toAccountId: fk("to_account_id").references(() => paymentAccounts.id),
+  confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+  confirmedBy: fk("confirmed_by").references(() => users.id),
   ...timestamps,
 }, (t) => [
+  index("money_vouchers_waiting_idx").on(t.businessId, t.toLocationId).where(sql`reason = 'branch' and confirmed_at is null and cancelled_at is null`),
   uniqueIndex("money_vouchers_docno_uq").on(t.businessId, t.docNo),
   uniqueIndex("money_vouchers_client_key_uq").on(t.businessId, t.clientKey).where(sql`client_key is not null`),
   index("money_vouchers_list_idx").on(t.businessId, t.direction, t.voucherDate),
