@@ -429,6 +429,8 @@ export const WRITES: CatalogEntry[] = [
   write({ name: "repairs.approve_estimate", module: "repair", fn: R.approveEstimateAction as Fn, ref: (_d, i) => `repair:${i.jobId}`, description: "Record that the customer approved a bill above the estimate." }),
   write({ name: "repairs.deliver", module: "repair", fn: R.deliverAction as Fn, ref: (_d, i) => `repair:${i.jobId}`,
     description: "Hand the device back and bill the job: the bill is finalised, the advance applied, payments taken (or left on credit), warranty starts." }),
+  write({ name: "repairs.claim_warranty", module: "repair", fn: R.claimWarrantyAction as Fn, ref: (d, i) => `repair:${(d.newJob as { id: number } | null)?.id ?? i.jobId}`,
+    description: "Record that a customer came back and claimed the warranty of a delivered repair job. fetch the job first: its claims list says when it was claimed before, and a job can be claimed any number of times. problem = what the customer says is wrong now; claimedOn = the day (today when left out; the warranty must have been running that day). Ask whether it was fixed on the spot (newJob false, workDone = what was done) or stays for repair (newJob true: a linked warranty job is made, workDone is not used). A claim can't be removed here, only in the app." }),
 
   write({ name: "repairs.change_line", module: "repair", fn: R.setLineAction as Fn, ref: (_d, i) => `repair:${i.jobId}`,
     description: "Change a line on a job's bill (lineId from fetch on the job): quantity, unitPrice, discount, warranty days." }),

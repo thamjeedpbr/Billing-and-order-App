@@ -239,6 +239,34 @@ run("AI connector review forms over /mcp", () => {
     expect(await at()).toEqual([to, locId, locId]);
   });
 
+  it("warranty claims: the form starts on today, a claim is kept with its history, and a kept item gets a job", async () => {
+    const booked = await act("repairs.create", { contactId: customerId, locationId: locId, devices: [{ brand: "Nokia", model: "W1", problems: ["Mic"] }] });
+    const job = booked.v.ids[0] as number, day = (await import("../src/lib/dates")).localDay(new Date(), "Asia/Kolkata");
+    const claims = async () => (await sql`select claimed_on::text d, problem, work_done w, new_job_id::int j from repair_warranty_claims where job_id = ${job} order by id`).map((r) => ({ ...r }));
+    expect((await act("repairs.claim_warranty", { jobId: job, problem: "Mic again" })).v.error).toMatch(/Only a delivered job/);
+    await sql`update repair_jobs set status = 'delivered', delivered_at = now(), warranty_until = ${day}::date + 30 where id = ${job}`;
+
+    const r = await review("repairs_claim_warranty", { jobId: job, problem: "Mic again", workDone: "Cleaned" });
+    expect(r.isError, r.text).toBe(false);
+    expect(r.form).toMatchObject({ title: "Claim warranty", button: "Save claim", problems: [] });
+    expect(node(r.form, "claimedOn")).toMatchObject({ t: "date", label: "Claimed on", v: day });
+    expect(node(r.form, "problem")).toMatchObject({ label: "What is wrong now", v: "Mic again", req: true });
+    expect(node(r.form, "newJob")).toMatchObject({ t: "bool" });
+    expect(await claims()).toEqual([]); // showing the form saves nothing
+    expect((await save(r.form)).v).toMatchObject({ done: true, count: 1, newJob: null, ref: `repair:${job}` });
+
+    const kept = await act("repairs.claim_warranty", { jobId: job, problem: "No sound", newJob: true });
+    expect(kept.v, JSON.stringify(kept.v)).toMatchObject({ done: true, count: 2, newJob: { jobNo: expect.any(String) }, ref: `repair:${kept.v.newJob.id}` });
+    expect(await claims()).toEqual([{ d: day, problem: "Mic again", w: "Cleaned", j: null }, { d: day, problem: "No sound", w: null, j: kept.v.newJob.id }]);
+    expect((await tool("fetch", { id: `repair:${job}` })).v.record.claims).toHaveLength(2); // the history an assistant reads first
+
+    // not before the delivery, not without a yes, not without the permission
+    expect(JSON.stringify((await act("repairs.claim_warranty", { jobId: job, problem: "Old one", claimedOn: "2020-01-01" })).v)).toMatch(/before the delivery/);
+    expect((await act("repairs.claim_warranty", { jobId: job, problem: "Third" }, {})).isError).toBe(true);
+    expect((await act("repairs.claim_warranty", { jobId: job, problem: "Third" }, { confirmed: true }, clerk)).isError).toBe(true);
+    expect(await claims()).toHaveLength(2);
+  });
+
   it("bulk prices: a rule shows every new price first, and only the form can save it", async () => {
     const rule = { rule: { search: "Phone case", percent: 10 } };
     const straight = await tool("prices_update", { ...rule, confirmed: true });

@@ -175,6 +175,9 @@ Mock-up: `docs/mockups/ai-side-panel.html`. Code: `components/shell/AiAssistant.
 ## Repair jobs to another branch — 2026-12-31
 `repairs.transfer` (permission `repair.transfer`) runs the app's own transfer (modules/repair.md §Transfer to another branch) for up to 200 jobs. The form has a row per job: number, item, the branch it is at, and *Moves* or *Stays* with the reason, from the same check the move itself uses (`whyStays`). Leaving a row out leaves the job. The branches to choose from are in `options.list transfer_branches`: every active branch, also those the person doesn't work at. Repair time targets stay in Settings; the connector takes no files.
 
+## Warranty claims — 2027-01-01
+`repairs.claim_warranty` (permission `repair.reopen`) runs the app's own Claim warranty (modules/repair.md §Warranty): the date (today when left out), what is wrong, and either what was done on the spot or `newJob` to keep the item and make the linked warranty job. `fetch` on the job lists the earlier claims, and the Warranty claims report has the Claim history view. `how_to` has the steps. Removing a claim stays in the app.
+
 ## POS orders and the shop's day — 2027-01-01
 - `how_to` has the steps for: taking an order and the money later, the order bill / QR / kitchen slip, the Weigh button, the POS sales list, opening the register before billing, and the time the day starts. Settings stay out of an assistant's reach: it explains, a person presses Save.
 - `get_current_user` also returns `shop_day` and `day_starts_at`. `today`, `yesterday` and the other periods of `run_report` follow the shop's day; tax reports and the account book keep the calendar date.

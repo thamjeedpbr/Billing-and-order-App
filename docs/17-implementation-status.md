@@ -837,6 +837,10 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Migration **0121** (`repair_warranty_claims`). No new permission (`repair.reopen`; removing `repair.edit_warranty`). A shop PC downloads the claims once after its update (`REFRESH` 13). **The website first, then the desktop release.**
 - Tests: `tests/repair-warranty.test.ts`, `tests/sync-client.test.ts`. Tried on a local copy; not yet on live.
 
+## AI connector: warranty claims — 2027-01-01 — docs/26
+- `repairs.claim_warranty` records a claim, with the filled-in form; `how_to` has the steps. Removing a claim stays in the app.
+- No migration, no new permission (`repair.reopen`). Tests: `tests/mcp-review.test.ts`, `tests/mcp.test.ts`. Not yet tried inside a real chat app.
+
 ## Rentals: Edit bill — 2026-12-31 — modules/rental.md §Edit bill
 - Rent, late fee, damage and discount of a billed rental can be corrected; same bill number. Freed deposit money is held again or refunded; a higher total can use the deposit still held or the customer's advance.
 - Fixed with it: using the same deposit twice on one bill failed (`applyDeposits`).
