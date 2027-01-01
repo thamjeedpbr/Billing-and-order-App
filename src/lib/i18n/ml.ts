@@ -78,6 +78,13 @@ export const ml: Record<string, string> = {
   "📒 Pay later — pick the customer": "📒 പിന്നീട് തരും — കസ്റ്റമറെ തിരഞ്ഞെടുക്കുക",
   "← Back": "← പിന്നോട്ട്",
   "Use {amount} already paid by {name}": "{name} മുൻപ് തന്ന {amount} ഉപയോഗിക്കുക",
+  "Use points": "പോയിന്റ് ഉപയോഗിക്കുക",
+  "Has {points}. Up to {most} here = {amount}": "{points} പോയിന്റ് ഉണ്ട്. ഇവിടെ {most} വരെ = {amount}",
+  "{points} points. They can be used from {min} points.": "{points} പോയിന്റ്. {min} പോയിന്റ് മുതൽ ഉപയോഗിക്കാം.",
+  "Use at most {most} points, in steps of {step}": "പരമാവധി {most} പോയിന്റ്, {step} വീതം കൂട്ടിയോ കുറച്ചോ",
+  "Points to use": "ഉപയോഗിക്കേണ്ട പോയിന്റ്",
+  "Fewer points": "പോയിന്റ് കുറയ്ക്കുക",
+  "More points": "പോയിന്റ് കൂട്ടുക",
   "Cash": "പണം",
   // multi-pay
   "Multi-pay": "പല രീതിയിൽ",

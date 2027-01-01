@@ -11,6 +11,8 @@ import type { SplitLine } from "@/lib/payments/multi-pay";
 import { Sheet } from "../Sheet";
 import { useReceiptPrint } from "../receipt-print";
 import { D, type BillDiscount } from "../types";
+import { usePointsOffer, pointsProblem, pointsWorth } from "@/components/loyalty/UsePoints";
+import { SimplePointsRow } from "./SimplePoints";
 import { SimpleDiscountRow, SimpleDiscountSheet } from "./SimpleDiscount";
 
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0", "⌫"] as const;
@@ -41,6 +43,7 @@ export function SimplePaySheet({
   onConfirmComplete,
   allowPartial = false,
   wallet = false,
+  points = null,
   discount,
 }: CollectPaymentModalProps & { /** A new bill from the cart: its discount can be given here. */ discount?: BillDiscount }) {
   const t = useT();
@@ -61,7 +64,14 @@ export function SimplePaySheet({
     return () => { live = false; };
   }, [walletOn, customer]);
   const walletUse = walletOn && useWallet && walletAvail ? Decimal.max(Decimal.min(walletAvail, D(billStr)), 0) : new Decimal(0);
-  const toCollect = Decimal.max(D(billStr).minus(walletUse), 0);
+  // loyalty points, after the advance: only when the customer asks for it
+  const offer = usePointsOffer(points, named ? customer : null);
+  const [usePts, setUsePts] = useState(false);
+  const [pts, setPts] = useState("");
+  const ptsDue = Decimal.max(D(billStr).minus(walletUse), 0).toFixed(2);
+  const ptsBad = !!offer && usePts && pointsProblem(offer, pts, ptsDue) !== null;
+  const ptsUse = offer && usePts && !ptsBad ? Decimal.min(pointsWorth(offer, pts), D(ptsDue)) : new Decimal(0);
+  const toCollect = Decimal.max(D(ptsDue).minus(ptsUse), 0);
 
   const visible = useMemo(() => methods.filter((m) => m.kind !== "credit" && (m.kind === "cash" || getAccountsForMethod(m, accounts).length > 0)), [methods, accounts]);
   // cash → upi → card first, the rest under Other
@@ -89,10 +99,10 @@ export function SimplePaySheet({
     method && amount.gt(0.005)
       ? [{ key: "1", paymentMethodId: method.id, accountId: accountFor(method), amount: amount.toFixed(2), tendered: given ? Decimal.max(given, amount).toFixed(2) : "", referenceNo: "" }]
       : [];
-  const meta = () => ({ paidAt: new Date().toISOString(), note: null, wallet: walletUse.toNumber() });
+  const meta = () => ({ paidAt: new Date().toISOString(), note: null, wallet: walletUse.toNumber(), points: ptsUse.gt(0) ? D(pts).toNumber() : 0 });
 
   const confirm = (complete = false) => {
-    if (busy) return;
+    if (busy || ptsBad) return;
     if (short) return toast(t("Cash given is less than {amount}", { amount: fmt(amount.toFixed(2), sym) }), "error");
     if (allowPartial && amount.plus(walletUse).lte(0.005)) return toast(t("Enter the amount paid now"), "error");
     const p = pays();
@@ -101,7 +111,7 @@ export function SimplePaySheet({
   };
   // ---- several ways at once ----
   const [multi, setMulti] = useState<SplitLine[] | null>(null);
-  const canMulti = visible.length > 1 && toCollect.gt(0.005);
+  const canMulti = visible.length > 1 && !ptsBad && toCollect.gt(0.005);
   const left = canMulti && short && given?.gt(0) ? toCollect.minus(given) : null;
   /** Open Multi-pay; after a short cash amount, `restWith` takes the balance. */
   const openMulti = (restWith?: PaymentMethodOption) => {
@@ -114,7 +124,7 @@ export function SimplePaySheet({
     else onConfirm(p, meta());
   };
   const credit = () => {
-    if (busy) return;
+    if (busy || ptsBad) return;
     if (!named) return onRequestCustomer?.();
     onConfirm([], meta());
   };
@@ -142,6 +152,7 @@ export function SimplePaySheet({
           <span className="flex-1 text-[16px] font-semibold">{t("Use {amount} already paid by {name}", { amount: fmt(Decimal.min(walletAvail, D(billStr)).toFixed(2), sym), name: customer!.name })}</span>
         </button>
       )}
+      {offer && <SimplePointsRow offer={offer} due={ptsDue} on={usePts} points={pts} sym={sym} onChange={(on, p) => { setUsePts(on); setPts(p); setText(""); }} />}
       <div className="mb-2 grid grid-cols-3 gap-2">{main.map(tile)}</div>
       {showOther && other.length > 0 && <div className="mb-2 grid grid-cols-3 gap-2">{other.map(tile)}</div>}
       {(canMulti || (other.length > 0 && !showOther)) && (
@@ -185,15 +196,15 @@ export function SimplePaySheet({
 
       {/* phones: the main button stays in view at the bottom of the sheet while the rest scrolls */}
       <div className="max-sm:sticky max-sm:-bottom-4 max-sm:z-[1] max-sm:-mx-4 max-sm:bg-white max-sm:px-4 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] max-sm:pt-1">
-      <button type="button" disabled={busy || short || !method} onClick={() => confirm(false)} className="mt-4 h-[72px] w-full rounded-2xl bg-accent text-[24px] font-black text-white shadow-lg active:scale-[.98] disabled:opacity-40 max-sm:mt-2 max-sm:h-14 max-sm:text-[20px]">
+      <button type="button" disabled={busy || ptsBad || short || !method} onClick={() => confirm(false)} className="mt-4 h-[72px] w-full rounded-2xl bg-accent text-[24px] font-black text-white shadow-lg active:scale-[.98] disabled:opacity-40 max-sm:mt-2 max-sm:h-14 max-sm:text-[20px]">
         {busy ? t("Saving…") : confirmLabel ? `✅ ${t(confirmLabel)}` : printsReceipt ? t("✅ DONE & PRINT") : t("✅ DONE")}
       </button>
       </div>
       {onConfirmComplete && (
-        <button type="button" disabled={busy || short || !method} onClick={() => confirm(true)} className="mt-2 h-14 w-full rounded-xl bg-white text-[17px] font-bold text-ink ring-1 ring-line active:scale-[.98] disabled:opacity-40">{t("✓ Pay & hand over now")}</button>
+        <button type="button" disabled={busy || ptsBad || short || !method} onClick={() => confirm(true)} className="mt-2 h-14 w-full rounded-xl bg-white text-[17px] font-bold text-ink ring-1 ring-line active:scale-[.98] disabled:opacity-40">{t("✓ Pay & hand over now")}</button>
       )}
       {canCredit && !allowPartial && (
-        <button type="button" disabled={busy} onClick={credit} className="mt-2 h-14 w-full rounded-xl bg-white text-[17px] font-bold text-accent-2 ring-1 ring-line active:scale-[.98] disabled:opacity-40">
+        <button type="button" disabled={busy || ptsBad} onClick={credit} className="mt-2 h-14 w-full rounded-xl bg-white text-[17px] font-bold text-accent-2 ring-1 ring-line active:scale-[.98] disabled:opacity-40">
           {named ? t("📒 Write in {name}'s book (pay later)", { name: customer!.name }) : t("📒 Pay later — pick the customer")}
         </button>
       )}

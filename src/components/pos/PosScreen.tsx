@@ -295,7 +295,9 @@ export function PosScreen({
     /** Pay & complete: bill as a direct sale and mark it delivered now (no kitchen ticket). */
     deliverNow = false,
     /** Paid from the customer's wallet (their advances) — direct sales only. */
-    walletAmount = 0
+    walletAmount = 0,
+    /** Paid with the customer's loyalty points — direct sales only, as the wallet. */
+    points = 0
   ) => {
     if (!lines.length) return false;
     const hasKitchenItems = lines.some((l) => l.requiresProcessing);
@@ -378,6 +380,7 @@ export function PosScreen({
       id: draftId,
       status,
       walletAmount: status === "final" ? walletAmount : 0,
+      points: status === "final" ? points : 0,
       subType: "pos", commissionAgentId: agentId,
       contactId: activeContactId,
       locationId,
@@ -1402,7 +1405,8 @@ export function PosScreen({
           // Kitchen cart paid first = an advance on the order: the kitchen confirms the real weight and the bill is raised
           // at hand-over for that weight (balance collected / excess refunded). "Pay & complete" still bills right now.
           wallet={!isFuture && !isKitchenCart}
-          onConfirm={(pays, meta) => void submit("final", pays, undefined, isKitchenCart ? "advance_order" : "sale", false, isKitchenCart ? 0 : meta.wallet)}
+          points={!isFuture && !isKitchenCart && !practice ? { billTotal: total.toFixed(2) } : null}
+          onConfirm={(pays, meta) => void submit("final", pays, undefined, isKitchenCart ? "advance_order" : "sale", false, isKitchenCart ? 0 : meta.wallet, isKitchenCart ? 0 : meta.points ?? 0)}
           onConfirmComplete={
             isKitchenCart && !isFuture
               ? (pays) => void submit("final", pays, undefined, "sale", true)
@@ -1435,6 +1439,7 @@ export function PosScreen({
               orderId: settleOrder.id,
               appendTo: pick.appendTo,
               walletAmount: meta?.wallet ?? 0,
+              points: meta?.points ?? 0,
               markDelivered: settle!.deliver,
               forceKitchen: settle!.force,
               payments: pays
@@ -1512,6 +1517,7 @@ export function PosScreen({
             setCustOpen(true);
           }}
           wallet
+          points={{ billTotal: settleParked.grandTotal }}
           onConfirm={(pays, meta) => void guard(async () => {
             const d = await loadDraftAction(settleParked.id);
             if (!d) {
@@ -1523,6 +1529,7 @@ export function PosScreen({
               id: d.id,
               status: "final",
               walletAmount: meta.wallet,
+              points: meta.points ?? 0,
               subType: "pos", commissionAgentId: agentId,
               contactId: d.contactId,
               locationId,

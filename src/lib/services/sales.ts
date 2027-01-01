@@ -13,8 +13,9 @@ import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
 import { can, getSession, requirePermission, type Session, assertServerSession } from "@/lib/auth/session";
-import { loyaltySettings } from "@/lib/loyalty-config";
-import { pointsAllocated } from "./loyalty-pay";
+import { loyaltySettings, type RedeemRules } from "@/lib/loyalty-config";
+import { mayRedeem, pointsAllocated } from "./loyalty-pay";
+import { loyaltyBalance } from "./loyalty";
 import type { ActionResult } from "@/lib/validation/common";
 import { parseLinesForm, refreshPaid, storedPriceMode } from "./documents";
 import { parseSerialList } from "@/lib/serials";
@@ -43,8 +44,9 @@ const optInt = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.
  * The posting itself lives in sale-post.ts so a sales order can be invoiced inside its own locked transaction.
  */
 export const saveSale = action({
-  schema: saleSchema, permission: "sale.create",
-  run: async (input, session) => {
+  // points: loyalty points the customer pays with (modules/loyalty.md §6b)
+  schema: saleSchema.extend({ points: z.coerce.number().min(0).default(0) }), permission: "sale.create",
+  run: async ({ points, ...input }, session) => {
     const db = await getDb();
     if (input.subType === "pos" && !can(session, "pos.access")) throw new AppError("You need permission: pos.access");
     // a repair job's / rental's bill changes only through its own screens (docs/25)
@@ -55,7 +57,7 @@ export const saveSale = action({
         const [d] = await tx.select({ subType: s.documents.subType }).from(s.documents).where(and(eq(s.documents.id, input.id), eq(s.documents.businessId, session.business!.id)));
         if (d?.subType === "repair" || d?.subType === "rental") throw new AppError("Open the repair job or rental to bill it");
       }
-      return saveSaleTx(tx, session, { ...input, advancePaid: 0, fromOrder: null });
+      return saveSaleTx(tx, session, { ...input, advancePaid: 0, fromOrder: null }, { points });
     });
     if (res.tokenNo) await notifyLocation(input.locationId); // kitchen sale: stations, board and queue refresh
     // Not from the POS: any revalidatePath makes Next re-render the calling page inside this response, and the POS
@@ -168,6 +170,18 @@ export async function customerWallet(contactId: number): Promise<string> {
   const [c] = await db.select({ isDefault: s.contacts.isDefault }).from(s.contacts).where(and(eq(s.contacts.id, Number(contactId)), eq(s.contacts.businessId, session.business.id)));
   if (!c || c.isDefault) return "0";
   return (await spendableWallet(db, Number(contactId))).toFixed(2); // what they may spend: less money locked for investments
+}
+
+/** A customer's points and the rules for using them, for the payment sheet. Null = not offered (walk-in, module off, no right). */
+export async function customerPoints(contactId: number): Promise<{ balance: string; rules: RedeemRules } | null> {
+  const session = await getSession();
+  if (!session?.business || !mayRedeem(session)) return null;
+  const cfg = loyaltySettings(session.business.settings as Record<string, unknown>);
+  if (cfg.pointValue <= 0) return null;
+  const db = await getDb();
+  const [c] = await db.select({ isDefault: s.contacts.isDefault }).from(s.contacts).where(and(eq(s.contacts.id, Number(contactId)), eq(s.contacts.businessId, session.business.id)));
+  if (!c || c.isDefault) return null;
+  return { balance: (await loyaltyBalance(db, session.business.id, Number(contactId))).toString(), rules: { pointValue: cfg.pointValue, minRedeem: cfg.minRedeem, redeemStep: cfg.redeemStep, maxSharePct: cfg.maxSharePct } };
 }
 
 // ---------- receipt on a network thermal printer (ESC/POS) ----------
