@@ -1,6 +1,6 @@
 # 22 — Simple POS: UX plan for low-literacy and older cashiers
 
-> **Status:** plan, 2026-10-29. Nothing built yet. Builds on docs/16 (tablet POS flow) and the current `src/components/pos/PosScreen.tsx`.
+> **Status:** the plan, 2026-10-29. Simple POS has been built since (`src/components/pos/simple`; docs/17 has the status). Builds on docs/16 (tablet POS flow) and the current `src/components/pos/PosScreen.tsx`.
 
 ## 1. Who we are designing for
 

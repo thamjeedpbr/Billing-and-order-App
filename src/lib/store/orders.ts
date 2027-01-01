@@ -7,7 +7,7 @@ import { PUBLIC_TOKEN_RE, publicToken } from "@/lib/db/tenant";
 import { businessCountry } from "@/lib/countries";
 import { normalizePhone } from "@/lib/phone";
 import { sha256Hex } from "@/lib/mcp/tokens";
-import { notifyLocation } from "@/lib/live";
+import { notifyOutsideOrder } from "@/lib/live";
 import { autoAcceptOnline } from "@/lib/services/order-flow";
 import type { Session } from "@/lib/auth/session";
 import { AppError } from "@/lib/errors";
@@ -329,7 +329,7 @@ export async function placeOrder(ctx: StoreCtx, req: Request) {
       throw e;
     }
   });
-  if (!out.again) { await autoAcceptOnline(ctx.businessId, out.id); await notifyLocation(loc); }
+  if (!out.again) { await autoAcceptOnline(ctx.businessId, out.id); await notifyOutsideOrder(ctx.businessId, loc); }
   // paying online: the Razorpay order for the server's total; when Razorpay can't be reached the order stands and
   // the customer can Try again (POST /orders/{id}/pay) or pay in person
   let pay: PayOptions | null = null, payError: string | null = null;
@@ -472,7 +472,7 @@ export async function cancelOrder(ctx: StoreCtx, req: Request, publicId: string)
     await logEvent(tx, { businessId: ctx.businessId, userId: null, entity: "sales_order", entityId: o.id, action: "cancelled_online", changes: { reason } });
     return d.locationId;
   });
-  if (loc) await notifyLocation(loc);
+  if (loc) await notifyOutsideOrder(ctx.businessId, loc);
   await sendOrderRefunds(ctx.businessId, o.id, madeRefunds);
   return orderOut(ctx, o.id, false);
 }

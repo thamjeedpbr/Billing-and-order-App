@@ -3,6 +3,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { fmt } from "@/components/documents/money";
+import { desktop } from "@/lib/desktop";
+import { appPushMovedAction } from "@/app/(app)/settings/order-alerts/device/actions";
 import { useCoalesced, useLiveUpdates } from "@/lib/live-client";
 import type { LiveChannel } from "@/lib/live";
 import { PAY_WORDS, ringing, type AlertOrder, type OrderPoll, type RingMode, type RingSound } from "@/lib/order-alerts";
@@ -33,6 +35,17 @@ export function OrderAlertsProvider({ topics, alerts, children }: { topics: Live
   });
   const on = topics.length > 0;
   useEffect(() => { if (on) void load(); }, [on, load]);
+  // the Android app: Firebase sometimes gives a tablet a new address, and messages must follow it
+  useEffect(() => {
+    const p = on ? desktop()?.androidPush : undefined;
+    if (!p) return;
+    void (async () => {
+      const { address, kept } = await p.state();
+      if (!address || !kept || address === kept) return;
+      const r = await appPushMovedAction({ from: kept, to: address });
+      if (r.ok) await p.keep(r.data.moved ? address : null);
+    })().catch(() => {});
+  }, [on]);
   const drop = useCallback((ids: number[]) => setData((d) => ({ ...d, orders: d.orders.filter((o) => !ids.includes(o.id)) })), []);
   const value = useMemo(() => ({ ...data, reload: () => void load(), drop, alerts }), [data, load, drop, alerts]);
   return <Ctx.Provider value={value}>{topics.map((t) => <Topic key={t.topic} topic={t} onChange={() => void load()} />)}{children}</Ctx.Provider>;
@@ -119,6 +132,15 @@ export function OrderAlert({ config }: { config: AlertConfig }) {
     window.addEventListener("pointerdown", wake); window.addEventListener("keydown", wake); document.addEventListener("visibilitychange", check);
     return () => { gone = true; clearTimeout(t); window.removeEventListener("pointerdown", wake); window.removeEventListener("keydown", wake); document.removeEventListener("visibilitychange", check); };
   }, [config.after, prefs.on]);
+  // the Windows / Mac app: a notification too, once per order, when its window is minimised or behind another
+  const noted = useRef(new Set<number>());
+  useEffect(() => {
+    if (!ring) { noted.current.delete(TEST.id); return; }
+    const unseen = loud.filter((o) => !noted.current.has(o.id)), o = unseen[0];
+    if (!o) return;
+    unseen.forEach((x) => noted.current.add(x.id));
+    void desktop()?.orderAlert?.({ title: unseen.length > 1 ? `${unseen.length} new orders` : "New order", body: [o.table, o.customer ?? "Walk-in", fmt(o.total, sym)].filter(Boolean).join(" · ") }).catch(() => {});
+  });
   // one chime when an order becomes ready; the POS has its own
   const known = useRef<Set<number> | null>(null);
   useEffect(() => {

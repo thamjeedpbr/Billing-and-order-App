@@ -742,7 +742,7 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - New orders ring on phone, tablet and desktop, over any page, until somebody reviews them; also on the shop Wi-Fi without internet. Settings › Order alerts, Accepting orders, This device.
 - Orders › + on a phone starts at today with no advance.
 - No migration, no new permission. Tests: `tests/order-alerts.test.ts`, the order flow in `tests/store-orders.test.ts`.
-- Still to do: ringing on a locked phone or with the app closed (Firebase push and a Play release).
+- Ringing on a locked phone or with the app closed: see "Order alerts on every device" (2027-01-01).
 
 ## Repair shop feedback, first part — 2026-12-31 — modules/repair.md §Reports, modules/products.md §Import
 - Products › Import takes Excel (.xlsx) as well as CSV, with a sample Excel file. Before, a parts list in Excel could not be chosen.
@@ -756,6 +756,13 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Migration **0116** (`repair_jobs.ref_no`); new permission `repair.transfer`, given to everyone who had `repair.update`. A shop PC downloads the numbers once after its update (`REFRESH` 9). **The website first, then the desktop release.**
 - Tests: `tests/repair-parity.test.ts`, `tests/repair-import.test.ts`, `tests/sync-client.test.ts`. Tried on a local copy, computer and phone size; not yet on live.
 
+## Order alerts on every device — 2027-01-01 — docs/41 §7, docs/18, docs/23 §New orders with the app closed
+- Desktop: a guest's or online order wakes the company's PCs at once (`notifyOutsideOrder`), and after a sync the PC tells its own screens (`notifyScreens`). Before, it could take 5 minutes, and a minimised window stayed silent. In website 0.2.139 and desktop 0.2.140.
+- Desktop: a system notification when the window isn't in front; a click opens the app.
+- Android: new orders ring with the app closed, through Firebase (`lib/fcm.ts`, `OrderPush.kt`). Built, **not released yet**. Needs the Firebase project in Super admin › Integrations.
+- Not tried yet: a real guest order on a desktop app, Windows, and a real Android tablet. No migration, no new permission.
+- Tests: `tests/fcm.test.ts`, `tests/qr-menu-push.test.ts`, `tests/qr-menu-orders.test.ts`.
+
 ## QR menu, offers — 2026-12-31 — docs/41 §8, §13
 - New screen QR menu › Offers: a title, a message and a picture to guests who agreed, now or at a time; to all of them, those who ordered lately, or those who haven't. Shows sent, opened and not sent.
 - Guests agree with an unticked box beside Notify me (switch: QR menu settings), stop at any time, and get one offer a day at most.
@@ -764,7 +771,7 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 
 ## QR menu, messages and guests — 2026-12-31 — docs/41 §7, §8, §13
 - After ordering, a guest can tap **Notify me**: their phone gets a message when the order is accepted, ready or not accepted, with the page closed. Switch: QR menu settings, on by default.
-- Staff can switch on a message for new orders on each phone or computer (Settings › Order alerts › This device), for when the app is closed. Website in Chrome or Edge only; the Android app needs Firebase and is not done.
+- Staff can switch on a message for new orders on each phone or computer (Settings › Order alerts › This device), for when the app is closed. In a browser: Chrome or Edge. The Android app: through Firebase since 2027-01-01 (docs/23 §New orders with the app closed), once the Firebase project is set in Super admin › Integrations. Not yet tried on a real tablet.
 - New screen QR menu › Guests: name, phone, device, last order, orders, billed, messages; delete a guest.
 - Same migration **0118** (`guest_devices`, `push_subscriptions`, `order_pushes`, none synced to PCs); new permission `qr_menu.guests`: run `pnpm db:seed`, then tick it in Roles. The server needs `DB_CRED_KEY` (it has it) and must reach the push services of Google, Mozilla, Apple and Microsoft.
 - Tests: `tests/qr-menu-push.test.ts`. Tried with a real Chrome on a local copy, not yet on a locked phone.

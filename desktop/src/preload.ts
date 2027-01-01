@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld("desktop", {
   platform: process.platform,
   /** Print the current page: silently to the chosen receipt / document printer, or with the dialog when none is set. */
   print: (kind: "receipt" | "document", o?: { ask?: boolean }) => ipcRenderer.invoke("desktop:print", kind, o) as Promise<{ ok: boolean; error?: string }>,
+  /** A new order rings: a system notification when this window is not in front; a click on it opens the window. */
+  orderAlert: (v: { title: string; body: string }) => ipcRenderer.invoke("desktop:order-alert", v) as Promise<boolean>,
   /** "Printer for this counter": the printers installed on this PC, the ones chosen for receipts and A4, and a test page. */
   printers: {
     list: () => ipcRenderer.invoke("desktop:printers", { op: "list" }) as Promise<unknown>,

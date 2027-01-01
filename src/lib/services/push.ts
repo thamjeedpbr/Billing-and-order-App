@@ -13,6 +13,8 @@ import { guestStage } from "@/lib/qr-menu/order";
 import { OFFERS_TEXT } from "@/lib/qr-menu/offers";
 import { deviceOf, guestNews, guestPushSchema, guestWords, type PushMessage, type Subscription } from "@/lib/qr-menu/push";
 import { qrMenuSettings } from "@/lib/qr-menu/rules";
+import { appAddress, firebaseApp, isApp, sendToApp, serviceAccount, type FirebaseApp, type FirebaseKey } from "@/lib/fcm";
+import { platformSettings } from "@/lib/platform-settings";
 import { newPushKeys, pushKeysOk, pushService, sendPush, type PushKeys } from "@/lib/web-push";
 import { open, placeOf } from "./qr-menu-public";
 import type { Tx } from "./stock";
@@ -44,6 +46,14 @@ export async function pushKeys(): Promise<PushKeys | null> {
     });
   } catch (e) { console.error("push keys", e instanceof Error ? e.message : e); return null; }
 }
+
+/** What the Android app needs to get messages; null = Firebase isn't set up (both files: one alone can't send). */
+export async function androidPush(): Promise<FirebaseApp | null> {
+  if (isDesktop()) return null;
+  const p = await platformSettings(["firebase.app", "firebase.service_account"]);
+  return p["firebase.service_account"] ? firebaseApp(p["firebase.app"] ?? "") : null;
+}
+const firebaseKey = async (): Promise<FirebaseKey | null> => serviceAccount((await platformSettings(["firebase.service_account"]))["firebase.service_account"] ?? "");
 
 // ── Who gets messages ──────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -105,10 +115,19 @@ const mine = (session: Session) => and(eq(s.pushSubscriptions.businessId, sessio
 /** This staff member's browser gets new orders with the app closed. Returns the row, kept in a cookie so signing out ends it. */
 export async function staffPushTx(tx: Tx, session: Session, sub: Subscription): Promise<number> {
   if (session.impersonatedBy) throw new AppError("Not while you are logged in as someone else.");
-  if (!usable(sub)) throw new AppError("This browser can't get messages. Use Chrome or Edge.");
+  if (!appAddress.test(sub.endpoint) && !usable(sub)) throw new AppError("This browser can't get messages. Use Chrome or Edge.");
   const id = await keepTx(tx, session.business!.id, { userId: session.user.id }, sub);
   await logEvent(tx, { businessId: session.business!.id, userId: session.user.id, entity: "user", entityId: session.user.id, action: "push_on", changes: {} });
   return id;
+}
+/** Firebase gave the tablet a new address: the same person keeps getting messages there. Only their own old one moves. */
+export async function staffPushMoveTx(tx: Tx, session: Session, from: string, to: string): Promise<boolean> {
+  const [old] = await tx.select({ id: s.pushSubscriptions.id }).from(s.pushSubscriptions).where(and(mine(session), eq(s.pushSubscriptions.endpoint, from))).for("update");
+  if (!old || session.impersonatedBy) return false;
+  if (from === to) return true;
+  await tx.delete(s.pushSubscriptions).where(and(eq(s.pushSubscriptions.businessId, session.business!.id), eq(s.pushSubscriptions.endpoint, to)));
+  await tx.update(s.pushSubscriptions).set({ endpoint: to, updatedAt: new Date() }).where(eq(s.pushSubscriptions.id, old.id));
+  return true;
 }
 export async function staffPushOff(session: Session, which: { endpoint: string } | { id: number }) {
   await (await getDb()).delete(s.pushSubscriptions).where(and(mine(session), "id" in which ? eq(s.pushSubscriptions.id, which.id) : eq(s.pushSubscriptions.endpoint, which.endpoint)));
@@ -143,9 +162,10 @@ async function recentOrders(tx: Q, bid: number, device: string | null) {
 const claim = async (tx: Q, bid: number, documentId: number, what: string) => (await tx.insert(s.orderPushes).values({ businessId: bid, documentId, what }).onConflictDoNothing().returning({ id: s.orderPushes.id })).length > 0;
 
 type Sub = { id: number; endpoint: string; p256dh: string; auth: string };
-/** Sends to these browsers; one that is gone is forgotten. Not sent anywhere = given back, for the next look. */
+/** Sends to these browsers and tablets; one that is gone is forgotten. Not sent anywhere = given back, for the next look. */
 async function send(db: Q, k: PushKeys, documentId: number, what: string, subs: Sub[], message: PushMessage, ttl: number) {
-  const got = await Promise.all(subs.map((x) => sendPush(k, x, message, ttl))), gone = subs.filter((_, i) => got[i] === "gone").map((x) => x.id);
+  const fk = subs.some((x) => isApp(x.endpoint)) ? await firebaseKey() : null;
+  const got = await Promise.all(subs.map((x) => (isApp(x.endpoint) ? fk ? sendToApp(fk, x.endpoint, message, ttl) : "failed" as const : sendPush(k, x, message, ttl)))), gone = subs.filter((_, i) => got[i] === "gone").map((x) => x.id);
   if (gone.length) await db.delete(s.pushSubscriptions).where(inArray(s.pushSubscriptions.id, gone));
   if (got.includes("failed") && !got.includes("sent")) await db.delete(s.orderPushes).where(and(eq(s.orderPushes.documentId, documentId), eq(s.orderPushes.what, what)));
 }

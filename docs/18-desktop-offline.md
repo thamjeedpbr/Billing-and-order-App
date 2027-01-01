@@ -36,6 +36,7 @@ In B2 the local server talks only to its **local** database. In B3, sync authent
 - **Offline screen.** If the server can't be reached, `static/offline.html` appears and returns to the same page when the connection is back. Billing itself still needs the internet until B2.
 - **Single window.** One instance at a time. External links open in the default browser, and nothing navigates the window off the app's origin.
 - **Auto-update.** Published builds check `DESKTOP_UPDATE_URL` (`electron-builder.yml` → `publish`).
+- **New orders (2027-01-01, from 0.2.140).** The main window isn't slowed down when minimised (`backgroundThrottling: false`), so new orders keep ringing. When it isn't in front, `window.desktop.orderAlert` shows a system notification and flashes the taskbar; a click opens the window. How an order reaches the PC: docs/41 §7.
 - **Security.** `contextIsolation` + `sandbox`, no Node in pages, and the preload exposes only `window.desktop`. Permissions are limited to serial, USB, the camera (video only), clipboard write and fullscreen, for the app's origin; other pages get none.
 
 ### Running and building

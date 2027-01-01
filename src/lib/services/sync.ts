@@ -1,4 +1,5 @@
 import "server-only";
+import { notifyScreens } from "@/lib/live";
 import { eq } from "drizzle-orm";
 import { getControlDb, getDb } from "@/lib/db/client";
 import { tenantById, withBusiness } from "@/lib/db/tenant";
@@ -145,6 +146,8 @@ export async function syncPush(token: string, changes: Change[], links?: LinkRow
   // the company's other PCs pull this at once (this PC hears it too; its pull then simply finds nothing new)
   if (r.applied) {
     await notifySync(device.businessId);
+    // an order taken or accepted on the PC: the website's screens show it, and stop ringing
+    if (changes.some((c) => c.t === "documents")) void withBusiness(device.businessId, () => notifyScreens(device.businessId, ["orders"]));
     // an order accepted on the PC: its guest hears it now (docs/41 §8)
     void import("./push").then((m) => m.tellOrders(device.businessId)).catch((e) => console.error("push", e instanceof Error ? e.message : e));
   }

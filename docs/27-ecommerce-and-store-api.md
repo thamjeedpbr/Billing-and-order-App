@@ -480,7 +480,8 @@ Settings that are now Worker secrets move to screens:
   the platform's own Razorpay account for subscriptions (docs/19 L4). Stored in the control-database table
   `platform_settings` (key → value, secrets sealed, shown by their last four; `lib/platform-settings.ts`), read per
   request. Each row shows where its value comes from (Set here / From the server / Not set); the Worker secret stays
-  the fallback, so nothing breaks before an admin fills the screen. *Built 2026-11-21.*
+  the fallback, so nothing breaks before an admin fills the screen. *Built 2026-11-21.* Firebase, for messages to the
+  Android app, is there too (docs/23 §New orders with the app closed, 2027-01-01).
 - The map routing server (`NEXT_PUBLIC_OSRM_URL`) stays a build setting: it is read in the browser bundle, which is
   built before any database can be asked.
 - **Each business** keeps its own integrations in its own screens (Razorpay above; its WhatsApp number is already in
