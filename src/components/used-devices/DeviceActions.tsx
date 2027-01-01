@@ -1,4 +1,5 @@
 "use client";
+import { payChoices } from "@/lib/payments/branch-accounts";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Button, Checkbox, Choice, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
@@ -6,7 +7,7 @@ import { Modal } from "@/components/ui/Modal";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
-import { CORE_SPECS, deviceTypeOf, questionsFor, type UsedDeviceSettings } from "@/lib/services/used-devices-config";
+import { CORE_SPECS, ID_TYPES, deviceTypeOf, questionsFor, type UsedDeviceSettings } from "@/lib/services/used-devices-config";
 import { addRefurbishCost, buyerReturn, cancelBuy, editBuyPrice, returnToSeller, sendToRepair, setListed, updateDetails } from "@/app/(app)/used-devices/actions";
 import { PaySellerModal } from "./PaySellerModal";
 import { AccountPick, type MethodLite } from "@/components/payments/AccountPick";
@@ -21,8 +22,12 @@ type Dev = {
   batteryHealth: number | null; included: string[]; condition: Record<string, boolean | null>; grade: string | null; remarks: string | null;
   askingPrice: string | null; minPrice: string | null; marginScheme: boolean; buyPrice: string | null; refurbishCost: string | null; paidTotal: string; grandTotal: string;
   purchaseCancelled: boolean; title: string; imei: string; needsIdProof: boolean;
+  /** the seller's ID written on the buy — only for staff who may see the seller */
+  sellerId?: { type: string | null; number: string | null; address: string | null } | null;
   /** the bill it was sold on, for "Buyer return" */
-  sale: { docNo: string | null; price: string; walkIn: boolean } | null;
+  sale: { docNo: string | null; price: string; walkIn: boolean; locationId: number | null } | null;
+  /** where the phone is now, and the branch that bought it: whose payment accounts are offered */
+  locationId: number | null; buyLocationId: number | null;
 };
 type Perms = { edit: boolean; refurbish: boolean; returnToSeller: boolean; cancel: boolean; editPrice: boolean; repair: boolean; sell: boolean; paySeller: boolean; buyerReturn: boolean; refundCash: boolean };
 type Res = { ok: true; data?: unknown } | { ok: false; error: { message: string; fieldErrors?: Record<string, string[]> } };
@@ -33,7 +38,7 @@ type Open = null | "refurbish" | "repair" | "edit" | "price" | "return" | "cance
  * return to seller, cancel. Print and Send sit beside them (`extra`). `initial` opens a dialog on arrival (`?do=edit`
  * from the list's row menu).
  */
-export function DeviceActions({ device: d, settings, sym, methods, accounts = [], can, initial = null, extra }: { device: Dev; settings: UsedDeviceSettings; sym: string; methods: MethodLite[]; accounts?: PaymentAccountOption[]; can: Perms; initial?: "edit" | "pay" | null; extra?: React.ReactNode }) {
+export function DeviceActions({ device: d, settings, sym, methods: allMethods, accounts: allAccounts = [], can, initial = null, extra }: { device: Dev; settings: UsedDeviceSettings; sym: string; methods: MethodLite[]; accounts?: PaymentAccountOption[]; can: Perms; initial?: "edit" | "pay" | null; extra?: React.ReactNode }) {
   const router = useRouter();
   const [open, setOpen] = useState<Open>(() => (initial === "edit" && can.edit ? "edit" : initial === "pay" && can.paySeller ? "pay" : null));
   const [pending, start] = useTransition();
@@ -56,7 +61,11 @@ export function DeviceActions({ device: d, settings, sym, methods, accounts = []
   const [sellerFee, setSellerFee] = useState(""); const [retCond, setRetCond] = useState<"" | "good" | "damaged" | "not_as_described">("");
   const [problems, setProblems] = useState(""); const [desc, setDesc] = useState("");
   const [price, setPrice] = useState(d.buyPrice ?? "");
-  const [reason, setReason] = useState(""); const [methodId, setMethodId] = useState<number | null>(methods[0]?.id ?? null); const [accountId, setAccountId] = useState<number | null>(null);
+  const [reason, setReason] = useState(""); const [pickedMethod, setMethodId] = useState<number | null>(null); const [accountId, setAccountId] = useState<number | null>(null);
+  // the money belongs to the branch of the bill it is about: its own payment accounts
+  const { methods, accounts } = payChoices(allMethods, allAccounts, open === "buyerReturn" ? d.sale?.locationId : open === "return" || open === "pay" ? d.buyLocationId : d.locationId);
+  const methodId = methods.some((m) => m.id === pickedMethod) ? pickedMethod : methods[0]?.id ?? null;
+  const [sid, setSid] = useState(() => (d.sellerId ? { type: d.sellerId.type ?? "", number: d.sellerId.number ?? "", address: d.sellerId.address ?? "" } : null));
   const dt = deviceTypeOf(settings, d.deviceType);
   const hasSpec = (k: string) => dt.key === "phone" || dt.specs.some((x) => x.key === k);
   const extraSpecs = dt.specs.filter((x) => !(CORE_SPECS as readonly string[]).includes(x.key));
@@ -88,7 +97,7 @@ export function DeviceActions({ device: d, settings, sym, methods, accounts = []
   });
   return (
     <>
-      {can.sell && inStock && d.listed && <LinkButton href={`/pos?imei=${encodeURIComponent(d.imei)}`} variant="primary" title="Open the POS with this device in the cart">Sell on POS</LinkButton>}
+      {can.sell && inStock && d.listed && <LinkButton href={`/pos?imei=${encodeURIComponent(d.imei)}`} variant="primary" title="Open the POS with this device in the cart">Sell<span className="max-sm:hidden">&nbsp;on POS</span></LinkButton>}
       {can.refurbish && unsold && <Button variant="secondary" onClick={() => setOpen("refurbish")}>Add refurbish cost</Button>}
       {can.refurbish && can.repair && inStock && <Button variant="secondary" onClick={() => setOpen("repair")}>Send to repair</Button>}
       {can.edit && inStock && <Button variant="secondary" disabled={pending} title={!d.listed && d.needsIdProof ? "Save the seller's ID-proof photo first" : undefined} onClick={() => run(() => setListed({ serialId: d.serialId, listed: !d.listed }) as Promise<Res>, d.listed ? "Taken off sale" : "Listed for sale")}>{d.listed ? "Unlist" : "List for sale"}</Button>}
@@ -185,7 +194,7 @@ export function DeviceActions({ device: d, settings, sym, methods, accounts = []
         <Modal title="Edit details" onClose={close} width="w-[860px]">
           <form className="flex flex-col gap-3" onSubmit={(e) => {
             e.preventDefault();
-            run(() => updateDetails({ serialId: d.serialId, specs: specVals, imei2: f.imei2 || null, model: f.model, storage: f.storage, ram: f.ram, colour: f.colour, batteryHealth: f.battery, included, condition: answers, grade, remarks: f.remarks, askingPrice: f.asking, minPrice: f.min, marginScheme: f.marginScheme }) as Promise<Res>, "Saved");
+            run(() => updateDetails({ serialId: d.serialId, specs: specVals, imei2: f.imei2 || null, model: f.model, storage: f.storage, ram: f.ram, colour: f.colour, batteryHealth: f.battery, included, condition: answers, grade, remarks: f.remarks, askingPrice: f.asking, minPrice: f.min, marginScheme: f.marginScheme, sellerId: sid ? { type: sid.type || null, number: sid.number || null, address: sid.address || null } : undefined }) as Promise<Res>, "Saved");
           }}>
             {msg && <Alert>{msg}</Alert>}
             <div className="grid gap-3 md:grid-cols-4">
@@ -203,6 +212,12 @@ export function DeviceActions({ device: d, settings, sym, methods, accounts = []
             <Checkbox label="Margin scheme" checked={f.marginScheme} disabled={d.status === "sold"} onChange={(e) => setF({ ...f, marginScheme: e.target.checked })} />
             <ConditionChecklist questions={questionsFor(settings, dt)} grades={settings.grades} answers={answers} onAnswers={setAnswers} grade={grade} onGrade={setGrade} />
             <Field label="Remarks"><Textarea rows={2} value={f.remarks} onChange={(e) => setF({ ...f, remarks: e.target.value })} /></Field>
+            {sid && <fieldset className="grid gap-3 border-t border-line-soft pt-3 md:grid-cols-4">
+              <legend className="sr-only">Seller&apos;s ID</legend>
+              <Field label="Seller's ID proof"><Select value={sid.type} onChange={(e) => setSid({ ...sid, type: e.target.value })}><option value="">None</option>{[...new Set([...ID_TYPES, ...(sid.type ? [sid.type] : [])])].map((t) => <option key={t}>{t}</option>)}</Select></Field>
+              <Field label="ID number" error={errors["sellerId.number"]}><Input value={sid.number} onChange={(e) => setSid({ ...sid, number: e.target.value })} autoComplete="off" /></Field>
+              <div className="md:col-span-2"><Field label="Seller's address"><Input value={sid.address} onChange={(e) => setSid({ ...sid, address: e.target.value })} /></Field></div>
+            </fieldset>}
             <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={close}>Cancel</Button><Button type="submit" disabled={pending}>{pending ? "Saving…" : "Save"}</Button></div>
           </form>
         </Modal>

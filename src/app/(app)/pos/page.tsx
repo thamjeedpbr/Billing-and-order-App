@@ -1,4 +1,5 @@
 import { requirePermission, can, canPayDues } from "@/lib/auth/session";
+import { dictFor } from "@/lib/i18n/dicts";
 import { posCatalog, parkedSales, searchCustomersAction } from "@/lib/services/sales";
 import { currentRegister } from "@/lib/services/register";
 import { pendingOrders, listKitchenStations } from "@/lib/services/sales-orders";
@@ -9,15 +10,26 @@ import { PosScreen } from "@/components/pos/PosScreen";
 import { liveTopic } from "@/lib/live";
 import { EmptyState, LinkButton } from "@/components/ui";
 import { saleUiSettings } from "@/lib/sale-settings";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { isPhoneUa, phoneSaleHref } from "@/lib/phone-sale";
+import { PhoneToBill } from "@/components/pos/PhoneToBill";
 import { POS_UI_COOKIE, type PosUiMode } from "@/components/pos/ui-mode";
-import { resolvePrefs } from "@/components/pos/device-prefs";
+import { PREF_COOKIES, resolvePrefs } from "@/components/pos/device-prefs";
 import { allowedScreens } from "@/lib/auth/landing";
+import { counterPrinters } from "@/lib/services/counter-print";
+import { chosenPrinter } from "@/lib/print/counter";
+import { dayStartOf, shopDay } from "@/lib/dates";
+import { posOrdersOf, registerRequired } from "@/lib/pos-orders";
+import { canSeePosSales } from "@/lib/services/pos-sales";
 import { agentOptions } from "@/lib/services/commissions";
 
 export default async function PosPage({ searchParams }: { searchParams: SP }) {
   const session = await requirePermission("pos.access");
   const sp = await searchParams;
+  // phones sell on New bill, not here (lib/phone-sale.ts)
+  const billHref = can(session, "sale.create") ? phoneSaleHref({ get: (k) => (typeof sp[k] === "string" ? sp[k] : null) }) : null;
+  if (billHref && isPhoneUa((await headers()).get("user-agent"))) redirect(billHref);
   const preId = Number(sp.customer) || null;
   const initialDraftId = Number(sp.draftId || sp.edit) || null;
   const locationId = session.user.defaultLocationId ?? session.locationIds[0] ?? null;
@@ -48,9 +60,10 @@ export default async function PosPage({ searchParams }: { searchParams: SP }) {
   const makeStock = can(session, "manufacturing.production.create");
   if (uiMode === "simple" && makeStock) moneyButtons.push("/manufacturing/productions/new");
   const screens = allowedScreens(session, ["/pos", ...moneyButtons]);
-  const prefs = resolvePrefs((n) => jar.get(n)?.value, session.user.language, pos.language, uiMode === "simple");
-  const agents = await agentOptions(session);
-  return <PosScreen uiMode={uiMode} uiLocked={!!userMode} screens={screens} agents={agents} prefs={prefs} register={reg ? { id: reg.id, openedAt: reg.openedAt.toISOString(), opening: String(reg.openingAmount), cash: reg.totals.cashNet, sales: reg.totals.sales, openedBy: session.user.firstName } : null} requireRegister={pos.require_register === true} requireSerial={pos.require_serial === true} initialSerial={typeof sp.imei === "string" && sp.imei ? sp.imei.slice(0, 40) : null} liveTopic={topic} initialCustomer={initialCustomer} initialDraftId={initialDraftId} catalog={catalog} parked={parked} pendingOrders={pending} stations={stations} locationId={locationId} locationName={loc?.name ?? ""} sym={session.business!.currencySymbol} defaultPriceGroupId={null} roundToWhole={pos.round_to_whole === true} defaultBillDiscount={saleUiSettings(session.business!.settings).posBillDiscount}
+  const prefs = resolvePrefs((n) => jar.get(n)?.value, session.user.language, pos.language, uiMode === "simple", pos.print_preview === true);
+  const [agents, printers, dict] = await Promise.all([agentOptions(session), counterPrinters(db as never, session, locationId), dictFor(prefs.lang)]);
+  const choice = chosenPrinter(jar.get(PREF_COOKIES.printer)?.value, session.business!.id, printers);
+  const screen = <PosScreen posOrders={posOrdersOf(session.business!.settings as Record<string, unknown>)} counterPrinter={{ businessId: session.business!.id, printers, chosen: choice.printer, gone: choice.gone }} uiMode={uiMode} uiLocked={!!userMode} screens={screens} agents={agents} prefs={prefs} dict={dict} register={reg ? { id: reg.id, openedAt: reg.openedAt.toISOString(), opening: String(reg.openingAmount), cash: reg.totals.cashNet, sales: reg.totals.sales, openedBy: session.user.firstName, stale: shopDay(reg.openedAt, session.business!.timeZone, dayStartOf(session.business)) < shopDay(new Date(), session.business!.timeZone, dayStartOf(session.business)) } : null} requireRegister={registerRequired(session.business!.settings as Record<string, unknown>)} requireSerial={pos.require_serial === true} initialSerial={typeof sp.imei === "string" && sp.imei ? sp.imei.slice(0, 40) : null} liveTopic={topic} initialCustomer={initialCustomer} initialDraftId={initialDraftId} catalog={catalog} parked={parked} pendingOrders={pending} stations={stations} locationId={locationId} locationName={loc?.name ?? ""} sym={session.business!.currencySymbol} defaultPriceGroupId={null} roundToWhole={pos.round_to_whole === true} defaultBillDiscount={saleUiSettings(session.business!.settings).posBillDiscount}
     can={{ discount: can(session, "pos.discount"), editPrice: can(session, "pos.edit_price"), chooseBatch: can(session, "sale.choose_batch"), credit: can(session, "sale.credit_sale"), park: can(session, "pos.draft") || can(session, "pos.suspend"), changePriceGroup: can(session, "pos.change_price_group"), openRegister: can(session, "cash_register.open"), closeRegister: can(session, "cash_register.close"),
       // More › Receive money / Pay money (counter-money.ts): the same checks the voucher posting makes
       receiveMoney: can(session, "payment.create") && can(session, "payment.pay_contact_due"),
@@ -70,6 +83,12 @@ export default async function PosPage({ searchParams }: { searchParams: SP }) {
       // More › Make stock (counter-production.ts)
       makeStock,
       confirmWeight: can(session, "kitchen.confirm_from_counter"),
+      // ORDERS: the same checks order-flow.ts markReadyTx and sales-orders.ts internalInvoiceFromOrder make
+      readyKitchen: can(session, "sales_order.view_all") && (can(session, "kitchen.confirm_from_counter") || can(session, "kitchen.kds.access")),
+      readyPlain: can(session, "sales_order.view_all") && can(session, "sales_order.confirm"),
+      billEarly: can(session, "sale.finalise_without_kitchen_confirmation"),
+      sales: canSeePosSales(session),
       sendOrder: can(session, "sales_order.create"), deliver: can(session, "sales_order.confirm"),
       cancelOrder: can(session, "sales_order.cancel") || can(session, "kitchen.cancel_sent"), cancelSale: can(session, "sale.cancel"), print: can(session, "sale.print") || can(session, "pos.reprint") }} />;
+  return billHref ? <PhoneToBill href={billHref}>{screen}</PhoneToBill> : screen;
 }

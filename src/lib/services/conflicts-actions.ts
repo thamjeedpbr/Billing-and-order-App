@@ -19,9 +19,10 @@ const done = <T>(r: T) => { revalidatePath("/settings/conflicts"); return r; };
 const who = (session: Session) => [session.user.firstName, session.user.lastName].filter(Boolean).join(" ") || session.user.username || `user ${session.user.id}`;
 const client = async () => (await getDb()).$client;
 
+/** `purge`: "Merge and delete" — history moves to the kept product too and the other one is deleted for good. */
 export const mergeProducts = action({
-  schema: pair, permission: "product.merge",
-  run: async (i, session) => done(await (await getDb()).transaction((tx) => mergeProductsTx(tx, ctx(session), i.intoId, i.fromId))),
+  schema: pair.extend({ purge: z.boolean().default(false) }), permission: "product.merge",
+  run: async (i, session) => done(await (await getDb()).transaction((tx) => mergeProductsTx(tx, ctx(session), i.intoId, i.fromId, { purge: i.purge }))),
 });
 
 export const mergeCustomers = action({

@@ -1,4 +1,5 @@
 "use client";
+import { MultiPayField, splitProblem, type SplitLine } from "@/components/payments/MultiPay";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -226,13 +227,14 @@ function CollectSheet({ stop, methods, accounts, sym, onClose, onDone }: {
   const [methodId, setMethodId] = useState(methods.find((m) => m.kind === "cash")?.id ?? methods[0]?.id ?? 0);
   const [accountId, setAccountId] = useState<number | "">(methods.find((m) => m.kind === "cash")?.defaultAccountId ?? "");
   const [reference, setReference] = useState("");
+  const [split, setSplit] = useState<SplitLine[] | null>(null); // Multi-pay
   const [pending, start] = useTransition();
   const amt = Number(amount || 0);
 
   const submit = () => start(async () => {
     const pos = await myPosition();
     const r = await collectAtStop({
-      tripStopId: stop.id, amount: amt, paymentMethodId: methodId,
+      tripStopId: stop.id, amount: amt, split, paymentMethodId: methodId,
       accountId: accountId === "" ? null : accountId,
       referenceNo: reference.trim() || null, note: null,
       latitude: pos?.lat ?? null, longitude: pos?.lng ?? null,
@@ -264,7 +266,7 @@ function CollectSheet({ stop, methods, accounts, sym, onClose, onDone }: {
           </div>
         )}
 
-        <div className="grid grid-cols-2 gap-2">
+        {!split && <div className="grid grid-cols-2 gap-2">
           <Field label="Paid by" required>
             <Select value={methodId} onChange={(e) => { const id = Number(e.target.value); setMethodId(id); setAccountId(methods.find((m) => m.id === id)?.defaultAccountId ?? ""); }}>
               {methods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
@@ -276,12 +278,13 @@ function CollectSheet({ stop, methods, accounts, sym, onClose, onDone }: {
               {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </Select>
           </Field>
-        </div>
-        <Field label="Reference" hint="UPI reference, cheque number — optional"><Input value={reference} onChange={(e) => setReference(e.target.value)} /></Field>
+        </div>}
+        <MultiPayField split={split} total={String(amt || 0)} sym={sym} methods={methods} accounts={accounts} onSplit={(l, sum) => { setSplit(l); if (l && !(amt > 0)) setAmount(sum); }} />
+        {!split && <Field label="Reference" hint="UPI reference, cheque number — optional"><Input value={reference} onChange={(e) => setReference(e.target.value)} /></Field>}
 
         <div className="flex justify-end gap-1.5">
           <Button type="button" variant="secondary" onClick={onClose} hotkey="Esc">Cancel</Button>
-          <Button type="submit" variant="money" disabled={pending || amt <= 0 || !methodId} hotkey="Enter">{pending ? "Recording…" : `Take ${fmt(amt || 0, sym)}`}</Button>
+          <Button type="submit" variant="money" disabled={pending || amt <= 0 || !methodId || !!splitProblem(split, amt, sym)} hotkey="Enter">{pending ? "Recording…" : `Take ${fmt(amt || 0, sym)}`}</Button>
         </div>
       </form>
     </Modal>

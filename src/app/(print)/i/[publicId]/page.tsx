@@ -25,7 +25,7 @@ async function SharedInvoicePage({ params }: { params: Promise<{ publicId: strin
   const inv = await saleByPublicId(publicId);
   if (!inv) return UsedBuySlip(publicId);
   const { doc: d, business: b, customer, lines, payments } = inv;
-  const [shop, upiId, used] = await Promise.all([publicShop(b.id, { locationId: d.locationId, contactId: d.contactId }), publicUpi(b.id), getDb().then((db) => usedInvoiceInfo(db, b.id, d.id))]);
+  const [shop, upiId, used] = await Promise.all([publicShop(b.id, { locationId: d.locationId, contactId: d.contactId }), publicUpi(b.id, d.locationId), getDb().then((db) => usedInvoiceInfo(db, b.id, d.id))]);
 
   const tz = b.timeZone ?? "Asia/Kolkata";
   const day = new Intl.DateTimeFormat("en-IN", { timeZone: tz, day: "2-digit", month: "short", year: "numeric" });

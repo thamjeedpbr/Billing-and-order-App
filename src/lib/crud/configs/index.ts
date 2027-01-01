@@ -1,15 +1,23 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
+import { LOCKED_SHOP_FIELDS } from "@/lib/platform/company-details";
 import { z } from "zod";
+import { createElement } from "react";
+import Link from "next/link";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import * as s from "@/lib/db/schema";
 import { getDb } from "@/lib/db/client";
-import type { Session } from "@/lib/auth/session";
+import { can, type Session } from "@/lib/auth/session";
 import { limitReached, schemaFromFields, type SimpleCrudConfig, type FieldDef } from "../simple";
 import { AppError } from "@/lib/errors";
+import { locationLimit } from "@/lib/platform/subscription";
+import { assertOpeningOpen, signedOpening } from "@/lib/services/period-lock";
 import { myAccountsWhere } from "@/lib/auth/locations";
 import { normalizePhone } from "@/lib/phone";
 import { businessCountry } from "@/lib/countries";
+import { TARGET_INFO, TARGET_METRICS, targetMetricsOn } from "@/lib/branch-targets";
+import { targetField, targetsFromForm, targetsToForm } from "@/lib/services/branch-targets";
 import { taxWords } from "@/lib/tax-system";
+import { assertNotBranchAccount } from "@/lib/services/branch-accounts";
 import { accountCell, balanceCell, statusCell, typeCell } from "./payment-account-cells";
 
 // ---- option loaders (tenant-scoped) ----
@@ -52,13 +60,23 @@ export const categories = simple({
     { name: "name", label: "Name", type: "text", required: true },
     { name: "code", label: "Code", type: "text", placeholder: "CHK" },
     { name: "parentId", label: "Parent category", type: "select", options: opts(s.categories) },
-    { name: "requiresProcessing", label: "Products in this category go through a cutting/kitchen station by default", type: "checkbox" },
+    { name: "requiresProcessing", label: "Products in this category go through a kitchen or preparation station by default", type: "checkbox" },
     { name: "processingType", label: "Processing type", type: "select", options: [{ value: "cutting", label: "Cutting" }, { value: "cooking", label: "Cooking" }, { value: "packing", label: "Packing" }] },
     { name: "sortOrder", label: "Sort order", type: "number" },
     { name: "description", label: "Description", type: "textarea" },
   ],
   schema: z.object({ name: z.string().trim().min(1), code: z.string().trim().nullable(), parentId: nullableInt, requiresProcessing: z.boolean(), processingType: z.preprocess((v) => (v === "" ? null : v), z.string().nullable()), sortOrder: z.preprocess((v) => (v === "" ? 0 : v), z.coerce.number().int()), description: z.string().nullable() }),
-  columns: [{ key: "name", label: "Category", sub: ["code"] }, { key: "requiresProcessing", label: "Kitchen", badge: { yes: "✂ goes to kitchen", yesTone: "amber" } }, { key: "sortOrder", label: "Order", align: "right" }],
+  columns: [{ key: "name", label: "Category", sub: ["code"] }, { key: "productCount", label: "Products", align: "right", render: (r) => {
+    // active products in the category → its product list; inactive ones noted beside
+    const n = Number(r.productCount ?? 0), off = Number(r.inactiveCount ?? 0);
+    return createElement("span", { className: "whitespace-nowrap" },
+      createElement(Link, { href: `/products?category=${r.id}`, prefetch: false, className: "font-semibold text-brand hover:underline" }, n.toLocaleString()),
+      off ? createElement("span", { className: "ml-1.5 text-[12px] text-ink-soft" }, `+${off} inactive`) : null);
+  } }, { key: "requiresProcessing", label: "Kitchen", badge: { yes: "goes to kitchen", yesTone: "amber" } }, { key: "sortOrder", label: "Order", align: "right" }],
+  extraColumns: {
+    productCount: sql`(select count(*)::int from products p where p.category_id = categories.id and p.business_id = categories.business_id and p.deleted_at is null and p.is_active)`,
+    inactiveCount: sql`(select count(*)::int from products p where p.category_id = categories.id and p.business_id = categories.business_id and p.deleted_at is null and not p.is_active)`,
+  },
   searchColumns: [s.categories.name, s.categories.code], orderBy: { column: s.categories.sortOrder },
 });
 
@@ -115,6 +133,8 @@ export const paymentMethods = simple({
   ],
   schema: z.object({ name: z.string().trim().min(1), code: z.string().trim().min(1).regex(/^[a-z0-9_]+$/, "lowercase letters, digits, underscore"), kind: z.string().min(1), accountTypeId: nullableInt, defaultAccountId: nullableInt, isCash: z.boolean(), requiresReference: z.boolean(), referenceLabel: z.string().nullable(), allowedInPos: z.boolean(), allowedInPurchase: z.boolean(), sortOrder: z.preprocess((v) => (v === "" ? 0 : v), z.coerce.number().int()), isActive: z.boolean() }),
   columns: [{ key: "name", label: "Payment method", sub: ["code", "kind"] }, { key: "isCash", label: "Cash drawer", badge: { yes: "counts as cash", yesTone: "green" } }, { key: "allowedInPos", label: "POS", badge: { yes: "shown at POS", no: "back office only", yesTone: "blue" } }, { key: "isActive", label: "Status", badge: { yes: "active", no: "inactive", noTone: "red" } }],
+  // Points is the app's own (services/loyalty-pay.ts): not listed, so it can't be renamed, switched on or removed
+  scope: () => sql`${s.paymentMethods.kind} <> 'loyalty'`,
   searchColumns: [s.paymentMethods.name, s.paymentMethods.code], orderBy: { column: s.paymentMethods.sortOrder },
 });
 
@@ -131,6 +151,14 @@ export const paymentAccounts = simple({
   permissions: { view: "account.view", create: "account.create", update: "account.update", delete: "account.close" },
   // a branch user sees and changes shared accounts and their own shops' (another branch's cash drawer isn't theirs)
   scope: (session) => myAccountsWhere(session),
+  // an opening balance is part of every closed period (period-lock.ts)
+  guardInsert: (tx, session, v) => assertOpeningOpen(tx, session.business!.id, signedOpening(0), signedOpening(v.openingBalance as number)),
+  guardUpdate: async (tx, session, id, v) => {
+    const [cur] = await tx.select({ opening: s.paymentAccounts.openingBalance }).from(s.paymentAccounts).where(and(eq(s.paymentAccounts.id, id), eq(s.paymentAccounts.businessId, session.business!.id))).for("update");
+    if (cur) await assertOpeningOpen(tx, session.business!.id, signedOpening(cur.opening), signedOpening(v.openingBalance as number));
+    await assertNotBranchAccount(tx, session.business!.id, id, v.isClosed ? undefined : (v.locationId as number | null) ?? null);
+  },
+  beforeDelete: async (id, session) => assertNotBranchAccount(await getDb(), session.business!.id, id),
   fields: [
     { name: "name", label: "Name", type: "text", required: true, placeholder: "SBI current account" },
     { name: "accountTypeId", label: "Type", type: "select", options: opts(s.accountTypes) },
@@ -170,14 +198,26 @@ export const warranties = simple({
   searchColumns: [s.warranties.name],
 });
 
+const locationsFull = (max: number) => `You can have ${max} location${max === 1 ? "" : "s"}. To add more, contact us.`;
+
 export const locations = simple({
   key: "locations", title: "Locations", singular: "location", table: s.locations,
-  beforeCreate: async (session) => {
-    const max = session.sub?.features.maxLocations;
-    if (!max) return;
-    const db = await getDb();
-    const [c] = await db.select({ n: sql<number>`count(*)::int` }).from(s.locations).where(and(eq(s.locations.businessId, session.business!.id), isNull(s.locations.deletedAt)));
-    if (Number(c?.n ?? 0) >= max) throw limitReached(`Your plan allows ${max} shop${max === 1 ? "" : "s"} — ask us to upgrade the plan`);
+  // how many locations the company may have (2 unless its plan or Super admin allows more, docs/19 §14), counted inside the insert's transaction one create at a time per business (two at once
+  // would otherwise both pass)
+  guardInsert: async (tx, session, values) => {
+    const max = locationLimit(session.sub);
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('plan_shops'), ${session.business!.id}::int)`);
+    const [c] = await tx.select({ n: sql<number>`count(*)::int` }).from(s.locations).where(and(eq(s.locations.businessId, session.business!.id), isNull(s.locations.deletedAt)));
+    if (Number(c?.n ?? 0) >= max) throw limitReached(locationsFull(max));
+    await targetsFromForm(tx, session, null, values);
+  },
+  guardUpdate: (tx, session, id, values) => targetsFromForm(tx, session, id, values),
+  toForm: targetsToForm,
+  createLimit: async (session) => {
+    const max = locationLimit(session.sub);
+    const [c] = await (await getDb()).select({ n: sql<number>`count(*)::int` }).from(s.locations).where(and(eq(s.locations.businessId, session.business!.id), isNull(s.locations.deletedAt)));
+    const used = Number(c?.n ?? 0);
+    return { used, max, full: used >= max ? locationsFull(max) : null };
   },
   // a shop still in use can't be deleted: its stock, open bills / transfers and staff would be stranded (and the plan
   // slot freed). Close it with "Active" off instead once it is empty.
@@ -196,9 +236,16 @@ export const locations = simple({
   },
   permissions: { view: "settings.locations", create: "settings.locations", update: "settings.locations", delete: "settings.locations" },
   // the shop's mobile is stored like every other number: with its country code (docs/06 §17)
-  beforeSave: (input, session) => {
+  beforeSave: (input, session, id) => {
     const m = normalizePhone(input.mobile as string | null, businessCountry(session.business));
     if (!m.ok) throw new AppError(m.message, "mobile");
+    // docs/39 §12.6 (V2): the shop registered in Super admin keeps Quikpair's name, address, phone and state
+    const reg = (session.business?.settings as { registeredLocationId?: number } | null)?.registeredLocationId;
+    if (id != null && reg === id) {
+      const kept: Record<string, unknown> = { ...input, mobile: m.value };
+      for (const k of LOCKED_SHOP_FIELDS) delete kept[k];
+      return kept;
+    }
     return { ...input, mobile: m.value };
   },
   fields: [
@@ -209,8 +256,15 @@ export const locations = simple({
     { name: "stateCode", label: "GST state code", type: "text", placeholder: "32", wordsFor: (s) => taxWords(s.business).india ? {} : { label: "State code", placeholder: "", hint: "Only for India's GST — leave empty" } },
     { name: "zipCode", label: "PIN code", type: "text", wordsFor: (s) => taxWords(s.business).india ? {} : { label: "Postcode" } }, { name: "mobile", label: "Mobile", type: "text" }, { name: "email", label: "Email", type: "text" },
     { name: "isActive", label: "Active", type: "checkbox" },
+    // monthly targets (modules/branches.md §Targets): saved by targetsFromForm into locations.targets
+    ...TARGET_METRICS.map((m, i): FieldDef => ({
+      name: targetField(m), label: TARGET_INFO[m].count ? `${TARGET_INFO[m].label} (jobs)` : TARGET_INFO[m].label, type: "number", placeholder: "No target",
+      when: (s) => can(s, "location.targets") && targetMetricsOn(s.business?.enabledModules).includes(m),
+      wordsFor: (s) => (TARGET_INFO[m].count ? {} : { label: `${TARGET_INFO[m].label} (${s.business?.currencySymbol ?? ""})` }),
+      ...(i === 0 ? { section: { title: "Monthly targets", hint: "Optional. Used every month until you change them. Leave a box empty for no target." } } : {}),
+    })),
   ],
-  columns: [{ key: "name", label: "Location", sub: ["code", "city", "state"] }, { key: "mobile", label: "Contact", sub: ["email"] }, { key: "stateCode", label: "GST state", render: (r) => r.stateCode ? `code ${r.stateCode}` : "—", when: (s) => taxWords(s.business).india }, { key: "isActive", label: "Status", badge: { yes: "active", no: "inactive", noTone: "red" } }],
+  columns: [{ key: "name", label: "Location", sub: ["code", "city", "state"], render: (r) => r.switchedOff ? `${r.name} (turned off by us — contact us)` : String(r.name) }, { key: "mobile", label: "Contact", sub: ["email"] }, { key: "stateCode", label: "GST state", render: (r) => r.stateCode ? `code ${r.stateCode}` : "—", when: (s) => taxWords(s.business).india }, { key: "isActive", label: "Status", badge: { yes: "active", no: "inactive", noTone: "red" } }],
   searchColumns: [s.locations.name, s.locations.code, s.locations.city],
 });
 
@@ -225,7 +279,7 @@ export const kitchenStations = simple({
   key: "kitchen-stations", title: "Kitchen stations", singular: "station", table: s.kitchenStations,
   permissions: { view: "kitchen.stations.manage", create: "kitchen.stations.manage", update: "kitchen.stations.manage", delete: "kitchen.stations.manage" },
   fields: [
-    { name: "name", label: "Station name", type: "text", required: true, placeholder: "Cutting station 1" },
+    { name: "name", label: "Station name", type: "text", required: true, placeholder: "Main kitchen" },
     { name: "code", label: "Code", type: "text", placeholder: "CUT1" },
     { name: "locationId", label: "Location", type: "select", required: true, options: opts(s.locations) },
     { name: "color", label: "Badge colour", type: "text", placeholder: "#e11d48" },

@@ -5,6 +5,7 @@ Reference: `SellingPriceGroupController`, `selling_price_groups`, `variation_gro
 ## Price groups
 - Named lists (Retail, Wholesale, Distributor, Online). Each variation may have a price per group: **fixed** (inc. tax) or **percentage** off default.
 - Assignment precedence: contact → customer group → sale-level choice → location default → variation default (see 06-business-rules §1).
+- The customer form has the price group next to the mobile number; setting it needs `contact.customer.set_price_group`. It counts for products, repair charges and parts on a repair job (modules/repair.md §Repair prices).
 - Permission `price_group.access.{id}` controls which groups a user can pick at POS; `access_default_selling_price` equivalent = `price_group.access.default`.
 
 ## Screens

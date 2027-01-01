@@ -1,8 +1,8 @@
 import "server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { cache } from "react";
+import { requestCache } from "@/lib/request-cache";
 import { cookies, headers } from "next/headers";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { getControlDb } from "./client";
 import * as s from "./schema";
 import { open } from "./secret-box";
@@ -21,14 +21,24 @@ import { sign, verify } from "@/lib/auth/signing";
  */
 export type Tenant = { businessId: number; kind: "cloud" | "offline"; url: string | null; status: string; schemaVersion: number };
 
-const scope = new AsyncLocalStorage<{ businessId: number | null }>();
+const scope = new AsyncLocalStorage<{ businessId: number | null; moving?: boolean }>();
 /** Run `fn` against one business's database (null = the control database), whatever the request would pick. */
-export const withBusiness = <T>(businessId: number | null, fn: () => Promise<T>) => scope.run({ businessId }, fn);
+export const withBusiness = <T>(businessId: number | null, fn: () => Promise<T>, opts: { moving?: boolean } = {}) => scope.run({ businessId, ...opts }, fn);
+// `moving`: also while the business is closed for its move to a shop PC (docs/40) — its PCs' sync and the move itself
+
+/** A business's own database, and whether it is moving to its shop PC (docs/40). One lookup per request. */
+const standingOf = requestCache(async (businessId: number): Promise<{ row: typeof s.tenantDatabases.$inferSelect | null; moving: "closing" | "returning" | null }> => {
+  const db = await getControlDb();
+  const [r] = await db.select({ row: s.tenantDatabases, move: s.offlineMoves.state }).from(s.businesses)
+    .leftJoin(s.tenantDatabases, eq(s.tenantDatabases.businessId, s.businesses.id))
+    .leftJoin(s.offlineMoves, and(eq(s.offlineMoves.businessId, s.businesses.id), inArray(s.offlineMoves.state, ["closing", "returning"])))
+    .where(eq(s.businesses.id, businessId));
+  return { row: r?.row ?? null, moving: (r?.move as "closing" | "returning" | null | undefined) ?? null };
+});
 
 /** A tenant row by business id; null = the business lives in the control database. One lookup per request. */
-export const tenantById = cache(async (businessId: number): Promise<Tenant | null> => {
-  const db = await getControlDb();
-  const [t] = await db.select().from(s.tenantDatabases).where(eq(s.tenantDatabases.businessId, businessId));
+export const tenantById = requestCache(async (businessId: number): Promise<Tenant | null> => {
+  const { row: t } = await standingOf(businessId);
   if (!t) return null;
   const sealed = t.urlSealed;
   let url: string | null = null;
@@ -53,7 +63,7 @@ export function subdomainOf(host: string | null | undefined): string | null {
 }
 
 /** The business a subdomain opens — null when the host is the shared address or unknown. */
-export const businessForHost = cache(async (): Promise<{ id: number; name: string; logoUrl: string | null } | null> => {
+export const businessForHost = requestCache(async (): Promise<{ id: number; name: string; logoUrl: string | null } | null> => {
   let host: string | null = null;
   try { host = (await headers()).get("host"); } catch { return null; } // outside a request
   const sub = subdomainOf(host);
@@ -75,7 +85,7 @@ export async function readHint(value: string | null | undefined): Promise<number
 }
 
 /** The business this request belongs to, by host, login or hint (see above). Cached per request. */
-export const requestBusinessId = cache(async (): Promise<number | null> => {
+export const requestBusinessId = requestCache(async (): Promise<number | null> => {
   const host = await businessForHost();
   if (host) return host.id;
   const { currentAuthUserId, impersonation } = await import("@/lib/auth/session");
@@ -99,8 +109,17 @@ export async function currentTenant(): Promise<Tenant | null> {
   return bid == null ? null : tenantById(bid);
 }
 
+/** Why this call's business can't be opened on the website now, or null. `tenant`: as currentTenant() gave it. */
+export async function unavailableNow(tenant: Tenant | null): Promise<TenantUnavailableError | null> {
+  const scoped = scope.getStore();
+  const bid = scoped ? scoped.businessId : await requestBusinessId();
+  const move = bid != null && !scoped?.moving ? (await standingOf(bid)).moving : null;
+  if (bid != null && move) return new TenantUnavailableError(move === "closing" ? "moving" : "returning", bid);
+  return tenant ? tenantReady(tenant) : null;
+}
+
 export class TenantUnavailableError extends Error {
-  constructor(public reason: "offline_only" | "setting_up" | "updating" | "failed" | "disabled", public businessId: number) { super(`business ${businessId}: ${reason}`); }
+  constructor(public reason: "offline_only" | "moving" | "returning" | "setting_up" | "updating" | "failed" | "disabled", public businessId: number) { super(`business ${businessId}: ${reason}`); }
 }
 
 /** A tenant whose database can be used now — or why not (shown by the app layout as a friendly screen). */
@@ -134,5 +153,21 @@ export async function screenLinkHint(businessId: number): Promise<string> {
  * opens the right database without a login (docs/20 §2). Older links have no prefix and live in the control database.
  */
 export const publicToken = (businessId: number, id: string) => `${businessId}-${id}`;
+/**
+ * The number a NEW customer link starts with: the business's own, except on a shop PC that syncs, which numbers its
+ * rows itself (its business is usually 1) — there the website's number, learned from sync (lib/sync/link-business.ts).
+ * `q`: the transaction or database the token is saved with.
+ */
+export async function linkBusiness(q: { execute: (query: SQL) => PromiseLike<unknown> }, businessId: number): Promise<number> {
+  if (process.env.APP_RUNTIME !== "desktop") return businessId;
+  const rows = (await q.execute(sql`select value as v from sync_meta where key = 'web_business'`)) as unknown as Array<{ v: string }>;
+  const n = rows[0] ? Number(JSON.parse(rows[0].v)) : NaN;
+  return Number.isInteger(n) && n > 0 ? n : businessId;
+}
 export const businessOfPublicToken = (token: string): number | null => { const m = /^(\d+)-/.exec(token); return m ? Number(m[1]) : null; };
+/** A stored token as a link carries it: `<businessId>-…`. Older rows were saved without the prefix (a link without it
+ * opens the control database only, so it never reaches a business with its own database). */
+export const linkToken = (businessId: number, token: string) => (/^\d+-/.test(token) ? token : publicToken(businessId, token));
+/** A link's token split for the lookup: the row holds either the whole token or, if saved before prefixes, the rest. */
+export const tokenParts = (token: string): { businessId: number | null; rest: string } => { const bid = businessOfPublicToken(token); return { businessId: bid, rest: bid == null ? token : token.slice(String(bid).length + 1) }; };
 export const PUBLIC_TOKEN_RE = /^(\d+-)?[0-9a-z]{20,32}$/i;

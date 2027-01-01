@@ -76,11 +76,14 @@ export function usedTagContent(d: UsedTagData, t: Pick<LabelTemplate, "labelHMm"
 // ---------- repair job sticker ----------
 export type StickerData = {
   jobNo: string; customer: string | null; /** the customer's mobile; null for an internal job */ mobile: string | null;
-  device: string; problem: string | null; /** formatted dates */ received: string; promised: string | null; warranty: boolean;
+  device: string; problem: string | null; /** the words typed beside the picked problem */ note?: string | null; /** formatted dates */ received: string; promised: string | null; warranty: boolean;
 };
 
 /** The last four digits of a mobile ("..3210"): enough to match the bag to the customer, without the whole number. */
 export const mobileTail = (m: string | null | undefined) => { const d = (m ?? "").replace(/\D/g, ""); return d.length >= 4 ? `..${d.slice(-4)}` : ""; };
+
+/** The picked problems and the typed description as one line of words: "Battery, Display. Drains fast". */
+export const problemText = (problems: string[], description: string | null | undefined) => [problems.join(", "), description?.trim()].filter(Boolean).join(". ");
 
 /**
  * Job no. (large), customer and the mobile's last digits, device, problem, received / promised date, and a QR of the
@@ -95,6 +98,7 @@ export function repairStickerContent(d: StickerData): LabelContent {
       { line: { text: join([d.customer, mobileTail(d.mobile)], " "), size: "S", bold: false } },
       { line: { text: d.device, size: "S", bold: true } },
       { line: { text: d.problem ?? "", size: "S", bold: false } },
+      ...(d.note ? [{ line: { text: d.note, size: "S" as const, bold: false } }] : []),
       { line: { text: join([`In ${d.received}`, d.promised ? `Due ${d.promised}` : null, d.warranty ? "Warranty" : null], " - "), size: "S", bold: false } },
     ],
   };

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { activeCountries, businessCountry, countryByCode, countryById, countryByDialPrefix, countryDefaults, COUNTRIES, newBusinessFields } from "../src/lib/countries";
-import { formatPhone, nationalError, normalizePhone, waLink, waNumber } from "../src/lib/phone";
+import { formatPhone, nationalError, normalizePhone, printPhone, waLink, waNumber } from "../src/lib/phone";
 
 /** Country master + mobile numbers (docs/03 §2a, docs/06 §Phone numbers) — no database. */
 const AE = countryByCode("AE")!, IN = countryByCode("IN")!, SA = countryByCode("SA")!, GB = countryByCode("GB")!, BH = countryByCode("BH")!;
@@ -87,6 +87,14 @@ describe("display and WhatsApp", () => {
     expect(formatPhone("+971501234567", AE)).toBe("+971 501234567");
     expect(formatPhone("", AE)).toBe("");
     expect(formatPhone("98765 43210 (home)", IN)).toBe("98765 43210 (home)"); // old free text untouched
+  });
+  it("printPhone: the number's own country code and its usual grouping (bills)", () => {
+    expect(printPhone("+919544446002", SA)).toBe("+91 95444 46002");
+    expect(printPhone("+966501234567", SA)).toBe("+966 50 123 4567");
+    expect(printPhone("501234567", AE)).toBe("+971 50 123 4567");
+    expect(printPhone("+447400123456", SA)).toBe("+44 7400 123456");
+    expect(printPhone("98765 43210 (home)", IN)).toBe("98765 43210 (home)");
+    expect(printPhone("", SA)).toBe("");
   });
 
   it("wa.me uses the business's country code — 971 for a UAE shop, never an assumed 91", () => {

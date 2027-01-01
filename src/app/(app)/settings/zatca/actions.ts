@@ -6,7 +6,8 @@ import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
 import { taxWords } from "@/lib/tax-system";
-import { saveShopZatcaAddress, zatcaOnboard, zatcaRenew, zatcaResign, zatcaRetry, zatcaSignMissing, zatcaSubmitOne } from "@/lib/services/zatca";
+import { ZatcaPacer } from "@/lib/zatca/pace";
+import { saveShopZatcaAddress, zatcaOnboard, zatcaRenew, zatcaResign, zatcaResignTestBills, zatcaRetry, zatcaSignMissing, zatcaSubmitOne } from "@/lib/services/zatca";
 import { cleanBillFilter, listZatcaBills, zatcaChainCheck, billRowView } from "@/lib/services/zatca-monitor";
 import { requirePermission, type Session } from "@/lib/auth/session";
 import { cleanArchiveFilter, zatcaArchiveSummary } from "@/lib/services/zatca-archive";
@@ -54,10 +55,23 @@ export const zatcaOnboardAction = action({
     invoiceTypes: z.enum(["1100", "1000", "0100"]).default("1100"),
     /** the shop this unit signs for; empty = the whole business (every shop without its own unit) */
     locationId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().positive().nullable()).default(null),
+    // the company and branch this device signs as (kept on the device: its CSR and every bill it signs)
+    sellerName: z.string().trim().min(1, "The legal name the VAT number is registered under").max(127),
+    vatNumber: z.string().trim().regex(/^3\d{13}3$/, "15 digits, starting and ending with 3"),
+    crn: z.string().trim().regex(/^(\d{10})?$/, "10 digits").default(""),
+    industry: z.string().trim().max(64).default(""),
+    street: z.string().trim().min(1, "Street").max(127),
+    building: z.string().trim().regex(/^\d{4}$/, "4 digits"),
+    district: z.string().trim().min(1, "District").max(127),
+    city: z.string().trim().min(1, "City").max(127),
+    postalZone: z.string().trim().regex(/^\d{5}$/, "5 digits"),
+    additional: z.string().trim().regex(/^(\d{4})?$/, "4 digits").default(""),
   }),
   permission: "settings.business",
-  run: async (input, session) => {
+  run: async (i, session) => {
     saudiOnly(session);
+    const input = { env: i.env, otp: i.otp, commonName: i.commonName, serialNumber: i.serialNumber, orgUnit: i.orgUnit, invoiceTypes: i.invoiceTypes, locationId: i.locationId,
+      seller: { name: i.sellerName, vatNumber: i.vatNumber, crn: i.crn, industry: i.industry, address: { street: i.street, building: i.building, district: i.district, city: i.city, postalZone: i.postalZone, additional: i.additional } } };
     const r = await zatcaOnboard(session.business!.id, session.user.id, input);
     revalidatePath("/settings/zatca");
     return r;
@@ -89,6 +103,13 @@ export const zatcaSignMissingAction = action({
   schema: z.object({}),
   permission: "settings.business",
   run: async (_i, session) => { saudiOnly(session); const r = await zatcaSignMissing(session.business!.id, session.user.id); revalidatePath("/settings/zatca"); return r; },
+});
+
+/** Bills signed on a test device (sandbox / simulation) signed again on their shop's Production device (zatcaResignTestBills). */
+export const zatcaResignTestBillsAction = action({
+  schema: z.object({}),
+  permission: "settings.business",
+  run: async (_i, session) => { saudiOnly(session); const r = await zatcaResignTestBills(session.business!.id, session.user.id); revalidatePath("/settings/zatca"); return r; },
 });
 
 /** One shop's national address for ZATCA: it goes on that shop's unit (CSR) and invoices. Empty = the business address. */
@@ -151,7 +172,7 @@ export const zatcaResignAction = action({
   },
 });
 
-/** Send every waiting bill of one device now (oldest first, at most 50 a click). */
+/** Send every waiting bill of one device now (oldest first, at most 30 a click: about a second apart, so the click answers within a minute). */
 export const zatcaSendUnitAction = action({
   schema: unitId, permission: "settings.business",
   run: async ({ unitId }, session) => {
@@ -159,9 +180,11 @@ export const zatcaSendUnitAction = action({
     const db = await getDb();
     const rows = await db.select({ id: s.zatcaDocuments.documentId }).from(s.zatcaDocuments)
       .where(and(eq(s.zatcaDocuments.businessId, session.business!.id), eq(s.zatcaDocuments.unitId, unitId), inArray(s.zatcaDocuments.status, ["pending", "error"])))
-      .orderBy(s.zatcaDocuments.icv).limit(50);
+      .orderBy(s.zatcaDocuments.icv).limit(30);
     let accepted = 0, failed = 0;
+    const pace = new ZatcaPacer(); // a pause between bills: a burst gets HTTP 429 from ZATCA
     for (const r of rows) {
+      await pace.next();
       const x = await zatcaSubmitOne(r.id, session.business!.id);
       const st = (x.result as { status?: string }).status;
       if (st && ["reported", "cleared", "warning"].includes(st)) accepted++; else failed++;
@@ -178,7 +201,7 @@ export const zatcaChainCheckAction = action({
   run: async ({ unitId }, session) => { saudiOnly(session); return zatcaChainCheck(session.business!.id, unitId); },
 });
 
-/** When B2C bills go to ZATCA: straight away, or at set times (docs/36 §7). B2B is always sent straight away. */
+/** When bills go to ZATCA: B2C and B2B each straight away or at the set times (docs/36 §7). */
 export const saveZatcaScheduleAction = action({
   schema: sendScheduleInput, permission: "settings.business",
   run: async (input, session) => {

@@ -1,6 +1,7 @@
 "use server";
+import { shopDayOf } from "@/lib/shop-day";
 import { revalidatePath } from "next/cache";
-import { and, eq, sql, inArray, asc, desc, isNull, or, ilike } from "drizzle-orm";
+import { and, eq, sql, inArray, asc, desc, isNull, or, ilike, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
@@ -9,6 +10,7 @@ import Decimal from "decimal.js";
 import { actorName, can, requirePermission, type Session, assertServerSession } from "@/lib/auth/session";
 import { sign, verify } from "@/lib/auth/signing";
 import { isBilled } from "@/lib/orders";
+import { isDesktop } from "@/lib/runtime";
 import { liveTopic, notifyLocation } from "@/lib/live";
 import { chargesTaxedFor, computeLine, computeTotals, findByClientKey, insertDocument, storedPriceMode, taxContextFor, type LineInput, refreshPaid } from "./documents";
 import { nextToken, sendToKitchen, voidOrderTickets, forceCompleteKitchen, rollUpKitchenStatus } from "./kitchen";
@@ -18,6 +20,9 @@ import { issueOrderAdvanceTx } from "./advance-post";
 import { assertPricing, cancelSaleTx, getOrCreateCustomProduct, paymentMethodsFor, paymentSchema, postPayments, roundToWholeFor, saleSchema, saveSaleTx, signSaleTx, voidDocumentPayments } from "./sale-post";
 import { keepExcessOf, onlinePaidOnOrder, onlineRefundsMadeTx, refundOrderOnlineTx } from "./online-pay";
 import { logEvent } from "@/lib/db/log";
+import { orderAcceptOf } from "@/lib/order-alerts";
+import { posOrdersOf, registerRequired, stationPrints } from "@/lib/pos-orders";
+import { acceptOrderTx } from "./order-flow";
 
 const num = z.preprocess((v) => (v === "" || v == null ? "0" : v), z.coerce.number());
 const optInt = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable());
@@ -33,6 +38,8 @@ const lineSchema = z.object({
 const salesOrderSchema = z.object({
   clientKey: z.string().trim().min(8).max(64).nullable().default(null), // POS idempotency key — see findByClientKey
   status: z.enum(["draft", "confirmed"]),
+  /** sent from a POS screen: its slips follow Settings › POS settings */
+  fromPos: z.boolean().default(false),
   locationId: z.coerce.number().int(),
   contactId: optInt,
   priceGroupId: optInt,
@@ -59,7 +66,8 @@ export const createSalesOrder = action({
     if (!can(session, "location.access_all") && !session.locationIds.includes(input.locationId)) throw new AppError("No access to this location", "locationId");
     const res = await db.transaction(async (tx) => {
       const dup = await findByClientKey(tx, bid, "sales_order", input.clientKey);
-      if (dup) return { id: dup.id, docNo: dup.docNo, tokenNo: dup.tokenNo, change: "0.00" }; // same cart sent twice: one order, one token
+      if (dup) return { id: dup.id, docNo: dup.docNo, tokenNo: dup.tokenNo, change: "0.00", held: false }; // same cart sent twice: one order, one token
+      if (input.fromPos && registerRequired(session.business!.settings as Record<string, unknown>) && !(await openRegisterFor(tx, session.user.id))) throw new AppError("Open your cash register before billing", undefined, "CONFLICT");
       let contactId = input.contactId;
       if (contactId) {
         const c = await tx.query.contacts.findFirst({ where: and(eq(s.contacts.id, contactId), eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt)) });
@@ -116,8 +124,11 @@ export const createSalesOrder = action({
           ? new Date(Date.now() + input.promisedMins * 60000)
           : null;
 
+      // Settings › Accepting orders: an order from the counter may wait in New until someone accepts it. It keeps its token
+      // and any money taken; only the kitchen waits.
+      const held = input.status === 'confirmed' && orderAcceptOf(session.business!.settings as Record<string, unknown>).staff === "staff";
       const d = await insertDocument(tx, session, {
-        type: 'sales_order', status: input.status, docType: 'sales_order',
+        type: 'sales_order', status: held ? 'draft' : input.status, docType: 'sales_order',
         header: {
           locationId: input.locationId, contactId, orderType: input.orderType,
           docDate: at,
@@ -132,7 +143,7 @@ export const createSalesOrder = action({
 
       let change = "0.00";
       if (input.status === 'confirmed' && input.payments.length > 0) {
-        const methodRows = await paymentMethodsFor(tx, bid, input.payments, { looseAccount: true });
+        const methodRows = await paymentMethodsFor(tx, bid, input.payments, { locationId: input.locationId, looseAccount: true });
         // Advance taken at the counter goes into the cashier's open register.
         const reg = await openRegisterFor(tx, session.user.id);
         change = (await postPayments(tx, session, d.id, { locationId: input.locationId, contactId }, input.payments, methodRows, totals.grandTotal, at, reg?.id ?? null)).change;
@@ -140,36 +151,25 @@ export const createSalesOrder = action({
         await issueOrderAdvanceTx(tx, session, d.id);
       }
 
-      if (input.status === 'confirmed' && lines.some(l => l.isKitchenItem)) {
-        await sendToKitchen(tx, d.id, bid, input.locationId, session.user.id);
+      if (input.status === 'confirmed' && !held && lines.some(l => l.isKitchenItem)) {
+        // an order from the POS: the shop says where the kitchen's slip prints (Settings › POS settings)
+        await sendToKitchen(tx, d.id, bid, input.locationId, session.user.id, { stationPrints: !input.fromPos || stationPrints(posOrdersOf(session.business!.settings as Record<string, unknown>)) });
       }
-      return { id: d.id, docNo: d.docNo, tokenNo, change };
+      return { id: d.id, docNo: d.docNo, tokenNo, change, held };
     });
     await notifyLocation(input.locationId);
-    revalidatePath("/sales/orders");
-    revalidatePath("/pos");
+    // no revalidatePath: only the POS sends orders, and it refreshes itself after (see saveSale); the orders board and
+    // kitchen screens follow notifyLocation's live ping
     return res;
   }
 });
 
+/** Accept an order in New (`readyMinutes` = ready in so long; else the shop's usual time): a token, and the kitchen gets its items. */
 export const confirmOrder = action({
-  schema: z.object({ id: z.coerce.number().int() }), permission: 'sales_order.confirm',
-  run: async ({ id }, session) => {
+  schema: z.object({ id: z.coerce.number().int(), readyMinutes: z.coerce.number().int().min(1).max(600).nullable().default(null) }), permission: 'sales_order.confirm',
+  run: async ({ id, readyMinutes }, session) => {
     const db = await getDb();
-    const bid = session.business!.id;
-    const locationId = await db.transaction(async (tx) => {
-      const [d] = await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, 'sales_order'))).for("update");
-      if (!d || d.status !== 'draft') throw new AppError("Order not found or not draft");
-      assertLocation(session, d.locationId);
-
-      const tokenNo = await nextToken(tx, bid, d.locationId!);
-      await tx.update(s.documents).set({ status: 'confirmed', tokenNo }).where(eq(s.documents.id, id));
-
-      if (d.isKitchenOrder) {
-        await sendToKitchen(tx, d.id, bid, d.locationId!, session.user.id);
-      }
-      return d.locationId;
-    });
+    const locationId = await db.transaction((tx) => acceptOrderTx(tx, session.business!.id, id, { userId: session.user.id, session, readyMinutes }));
     await notifyLocation(locationId);
     revalidatePath("/sales/orders");
     revalidatePath(`/sales/orders/${id}`);
@@ -202,6 +202,9 @@ export const cancelOrder = action({
       if (!can(session, 'sales_order.cancel') && !can(session, 'kitchen.cancel_sent')) throw new AppError("You need permission: sales_order.cancel");
       if (d.status === 'invoiced' || d.status === 'partially_invoiced') throw new AppError("This order is already billed — cancel the bill instead");
 
+      // a shop PC has no record of what Razorpay took, so it can't send it back: never cancel a paid order there
+      const web = (d.meta as { online?: { payment?: string; paymentStatus?: string } } | null)?.online;
+      if (isDesktop() && web?.payment === "online" && web.paymentStatus === "paid") throw new AppError("This order was paid online. Reject it on the website, so the customer gets the money back.");
       // paid online (docs/27 §7d): cancelling gives the money back through Razorpay — that needs ecommerce.refund
       if ((await onlinePaidOnOrder(tx, bid, id)).gt(0.004)) {
         if (!can(session, "ecommerce.refund")) throw new AppError("This order was paid online: cancelling it refunds the customer, which needs the permission \"Refund online payments\" (Settings › Roles › Online store).");
@@ -237,6 +240,18 @@ export const cancelOrder = action({
   }
 });
 
+/** A kitchen item still to be weighed on this order: not confirmed yet, and sold by weight or in kg / litres. */
+function itemToWeigh(orderId: SQL) {
+  return sql`exists (select 1 from kitchen_ticket_lines tl join kitchen_tickets kt on kt.id = tl.ticket_id join document_lines dl on dl.id = tl.document_line_id
+    join products p on p.id = dl.product_id left join units u on u.id = coalesce(dl.unit_id, p.unit_id)
+    where kt.document_id = ${orderId} and tl.status in ('sent', 'preparing') and tl.confirmed_qty is null
+      and (p.sold_by_weight or lower(trim(coalesce(u.short_name, ''))) in ('kg', 'kgs', 'g', 'gm', 'gms', 'l', 'ltr', 'litre', 'liter')))`;
+}
+async function hasItemToWeigh(tx: Parameters<typeof rollUpKitchenStatus>[0], orderId: number): Promise<boolean> {
+  const [r] = await tx.execute<{ x: boolean }>(sql`select ${itemToWeigh(sql`${orderId}::bigint`)} as x`);
+  return !!r?.x;
+}
+
 /** Branch-restricted staff act only on their own locations' orders (ids come from the client). */
 function assertLocation(session: Session, locationId: number | null) {
   if (locationId != null && !can(session, "location.access_all") && !session.locationIds.includes(locationId)) throw new AppError("Order not found");
@@ -251,7 +266,7 @@ type OrderPayment = { paymentMethodId: number; accountId?: number | null; amount
  * over the final (re-weighed) total is refunded in the same method.
  */
 /** `appendTo`: add this order to the customer's bill from today instead of a new bill (todaysBillForOrder offers it). */
-async function internalInvoiceFromOrder(input: { orderId: number; contactId?: number; payments: OrderPayment[]; markDelivered?: boolean; requirePaid?: boolean; forceKitchen?: boolean; appendTo?: number | null; walletAmount?: number }, session: Session) {
+async function internalInvoiceFromOrder(input: { orderId: number; contactId?: number; payments: OrderPayment[]; markDelivered?: boolean; requirePaid?: boolean; forceKitchen?: boolean; appendTo?: number | null; walletAmount?: number; points?: number }, session: Session) {
   if (!can(session, "sale.create")) throw new AppError("You need permission: sale.create");
   const db = await getDb();
   const bid = session.business!.id;
@@ -268,7 +283,9 @@ async function internalInvoiceFromOrder(input: { orderId: number; contactId?: nu
       const st = input.forceKitchen ? await forceCompleteKitchen(tx, orderId, actorName(session)) : await rollUpKitchenStatus(tx, orderId);
       const ready = st === 'ready' || st === 'served' || st === 'none'; // 'none' = every kitchen item was cancelled
       kitchenStatus = st === 'none' ? null : st;
-      if (!ready && !can(session, "sale.finalise_without_kitchen_confirmation")) throw new AppError("Some kitchen items are not ready yet");
+      // taking money early can only go wrong where the weight may still change; a plate of food costs the same either way
+      const early = ready || can(session, "sale.finalise_without_kitchen_confirmation") || (posOrdersOf(session.business!.settings as Record<string, unknown>).button !== "off" && !(await hasItemToWeigh(tx, orderId)));
+      if (!early) throw new AppError("Some kitchen items are not ready yet");
       if (markDelivered && !ready) throw new AppError("The kitchen has not finished this order yet");
     }
 
@@ -322,7 +339,7 @@ async function internalInvoiceFromOrder(input: { orderId: number; contactId?: nu
     if (input.requirePaid && unpaid.gt(0.005)) {
       throw new AppError(`Order has an unpaid balance of ${unpaid.toFixed(2)}. Please collect payment before delivering.`);
     }
-    const inv = await saveSaleTx(tx, session, parsed.data, { unnumbered: !!input.appendTo, signLater: true });
+    const inv = await saveSaleTx(tx, session, parsed.data, { unnumbered: !!input.appendTo, signLater: true, points: input.points });
 
     // Move the advance to the invoice, capped at what the new payments left open; refund anything above it.
     // saveSaleTx allocated max(total − advance, 0) − due of new money, so the room left for the advance is:
@@ -364,6 +381,9 @@ async function internalInvoiceFromOrder(input: { orderId: number; contactId?: nu
       set status = 'invoiced', paid_total = i.paid_total, payment_status = i.payment_status, parent_id = i.id, updated_at = now(),
           delivery_status = case when ${markDelivered ?? false}::boolean then 'delivered' else o.delivery_status end,
           delivered_at = case when ${markDelivered ?? false}::boolean then now() else o.delivered_at end,
+          -- nothing for a station, paid before it was ready: the counter still has to press Ready (docs/43 §3.3)
+          meta = case when ${!d.isKitchenOrder && d.status === "confirmed" && !markDelivered && posOrdersOf(session.business!.settings as Record<string, unknown>).button !== "off"}::boolean
+            then coalesce(o.meta, '{}'::jsonb) || '{"counterPreparing": true}'::jsonb else o.meta end,
           contact_id = coalesce(${contactId ?? null}::bigint, o.contact_id)
       from documents i where o.id = ${orderId} and i.id = ${inv.id}
     `);
@@ -396,20 +416,21 @@ async function internalInvoiceFromOrder(input: { orderId: number; contactId?: nu
 export async function todaysBillForOrder(orderId: number, contactId?: number | null) {
   const session = await requirePermission("sales_order.create_invoice");
   if (!can(session, "sale.merge")) return null;
-  const db = await getDb(); const bid = session.business!.id; const tz = session.business!.timeZone ?? "Asia/Kolkata";
+  const db = await getDb(); const bid = session.business!.id;
   const [o] = await db.select({ contactId: s.documents.contactId, locationId: s.documents.locationId, tripId: s.documents.tripId }).from(s.documents)
     .where(and(eq(s.documents.id, Number(orderId)), eq(s.documents.businessId, bid), eq(s.documents.type, "sales_order")));
   const cid = contactId ?? o?.contactId;
   if (!o || !cid) return null;
   const [c] = await db.select({ isDefault: s.contacts.isDefault, name: s.contacts.displayName }).from(s.contacts).where(and(eq(s.contacts.id, cid), eq(s.contacts.businessId, bid)));
   if (!c || c.isDefault) return null;
+  const days = shopDayOf(session.business);
   const rows = await db.execute<{ id: number; doc_no: string | null; grand_total: string; paid_total: string; doc_date: string; orders: number }>(sql`
     select d.id, d.doc_no, d.grand_total, d.paid_total, d.doc_date,
       (select count(*)::int from documents x where x.type = 'sales_order' and x.parent_id = d.id) as orders
     from documents d
     where d.business_id = ${bid} and d.type = 'sale' and d.status = 'final' and d.contact_id = ${cid} and d.location_id = ${o.locationId}
       and d.trip_id is not distinct from ${o.tripId} and d.doc_no is not null and coalesce(d.sub_type, '') <> 'debit'
-      and (d.doc_date at time zone ${tz})::date = (now() at time zone ${tz})::date
+      and ${days.of(sql`d.doc_date`)} = ${days.today}
       and not exists (select 1 from documents r where r.parent_id = d.id and (r.type = 'sale_return' or (r.type = 'sale' and r.sub_type = 'debit')) and r.status <> 'cancelled')
     order by d.doc_date desc, d.id desc limit 1`);
   const r = rows[0];
@@ -429,6 +450,8 @@ export const invoiceFromOrder = action({
     appendTo: z.coerce.number().int().nullable().default(null),
     /** Pay part of the bill from the customer's wallet (their advances). */
     walletAmount: z.coerce.number().min(0).default(0),
+    /** Loyalty points the customer pays with (modules/loyalty.md §6b). */
+    points: z.coerce.number().min(0).default(0),
   }),
   permission: 'sales_order.create_invoice',
   run: async (input, session) => {
@@ -486,7 +509,7 @@ export const deliverOrder = action({
 });
 
 /** Item count + "Name (qty), …" for an order in one pass over its lines. */
-const ITEMS = sql<{ n: number; s: string | null }>`(select json_build_object('n', count(*), 's', string_agg(concat(coalesce(nullif(dl.description, ''), p.name || case when v.name <> 'DEFAULT' then ' - ' || v.name else '' end), ' (', dl.quantity, ')'), ', ' order by dl.line_no)) from document_lines dl join products p on p.id = dl.product_id join variations v on v.id = dl.variation_id where dl.document_id = ${s.documents.id})`;
+const ITEMS = sql<{ n: number; s: string | null }>`(select json_build_object('n', count(*), 's', string_agg(concat(coalesce(nullif(dl.description, ''), p.name || case when v.name <> 'DEFAULT' then ' - ' || v.name else '' end), ' (', trim_scale(dl.quantity), ')'), ', ' order by dl.line_no)) from document_lines dl join products p on p.id = dl.product_id join variations v on v.id = dl.variation_id where dl.document_id = ${s.documents.id})`;
 
 /** Open orders the POS panel loads at once; past it the panel says how many it left out (`openTotal`). */
 const POS_ORDERS_CAP = 100;
@@ -524,11 +547,20 @@ export async function pendingOrders(session: Session, locationId: number, q?: st
     promisedAt: s.documents.promisedAt,
     grandTotal: s.documents.grandTotal,
     paidTotal: s.documents.paidTotal,
-    customer: s.contacts.displayName,
+    /** the name a guest at a table gave, when the order is on the walk-in customer */
+    customer: sql<string | null>`coalesce(case when ${s.contacts.isDefault} then nullif(${s.documents.meta}->'online'->>'name', '') end, ${s.contacts.displayName})`,
+    /** the table or area it is for (docs/41) */
+    table: TABLE_NAME,
     mobile: s.contacts.mobile,
     createdAt: s.documents.createdAt,
     items: ITEMS,
     online: sql<boolean>`${ONLINE}`, // placed on the shop front (docs/27)
+    /** paid before the counter pressed Ready, with nothing for a station (orders.ts counterState) */
+    counterPreparing: sql<boolean>`${COUNTER_PREPARING}`,
+    /** an open item whose weight is still to be put in: sold by weight, or in kg / litres */
+    toWeigh: sql<boolean>`${itemToWeigh(sql`${s.documents.id}`)}`,
+    /** an open item at a station (Weigh "Always") */
+    atStation: sql<boolean>`exists (select 1 from kitchen_ticket_lines tl join kitchen_tickets kt on kt.id = tl.ticket_id where kt.document_id = ${s.documents.id} and tl.status in ('sent', 'preparing'))`,
     // every open order at the location, not only the ones loaded (a window count runs before the limit)
     openTotal: sql<number>`(count(*) over ())::int`,
     // An open item at a station that has no screen (printer only): the counter must type the weight from the slip.
@@ -612,15 +644,21 @@ export async function getOrderDetailsAction(id: number) {
   return { ...d, lines };
 }
 
+/** An order with no kitchen items that was paid before the counter pressed Ready (internalInvoiceFromOrder, markReadyTx). */
+const COUNTER_PREPARING = sql`coalesce((${s.documents.meta}->>'counterPreparing')::boolean, false)`;
 /** Billed = the customer has an invoice: a final POS sale, or a sales order that has been invoiced. */
 const BILLED = sql`((${s.documents.type} = 'sale' and ${s.documents.status} = 'final') or (${s.documents.type} = 'sales_order' and ${s.documents.status} = 'invoiced'))`;
 /** Kitchen finished (or nothing needed cooking): ready / served, or no kitchen lines at all. */
-const KITCHEN_DONE = sql`(${s.documents.kitchenStatus} in ('ready', 'served') or ${s.documents.kitchenStatus} is null)`;
+const KITCHEN_DONE = sql`(${s.documents.kitchenStatus} in ('ready', 'served') or (${s.documents.kitchenStatus} is null and not ${COUNTER_PREPARING}))`;
 const DELIVERED = sql`${s.documents.deliveryStatus} = 'delivered'`;
-/** Phone board tabs (Waiting · Cutting · Ready · Done) split the active orders with no overlap. */
+/** Phone board tabs (New · Preparing · Ready · Done) split the orders with no overlap; waiting / cutting = the two halves of preparing. */
 const NOT_DONE = sql`(${DELIVERED}) is not true and ${s.documents.status} <> 'cancelled'`;
-const READY_NOW = sql`(${s.documents.status} = 'ready' or ${s.documents.kitchenStatus} in ('ready', 'served') or (${BILLED} and ${s.documents.kitchenStatus} is null))`;
+const READY_NOW = sql`(${s.documents.status} = 'ready' or ${s.documents.kitchenStatus} in ('ready', 'served') or (${BILLED} and ${s.documents.kitchenStatus} is null and not ${COUNTER_PREPARING}))`;
+const TO_ACCEPT = sql`(${s.documents.type} = 'sales_order' and ${s.documents.status} = 'draft')`;
 const BOARD_TAB = {
+  new: sql`${TO_ACCEPT}`,
+  preparing: sql`${NOT_DONE} and not ${TO_ACCEPT} and not ${READY_NOW}`,
+  done: sql`((${DELIVERED}) is true or ${s.documents.status} = 'cancelled')`,
   waiting: sql`${NOT_DONE} and not ${READY_NOW} and coalesce(${s.documents.kitchenStatus}, '') <> 'preparing'`,
   cutting: sql`${NOT_DONE} and not ${READY_NOW} and ${s.documents.kitchenStatus} = 'preparing'`,
   handover: sql`${NOT_DONE} and ${READY_NOW}`,
@@ -629,31 +667,65 @@ const BOARD_TAB = {
 const KITCHEN_OR_ORDER = sql`(${s.documents.type} = 'sales_order' or (${s.documents.type} = 'sale' and ${s.documents.isKitchenOrder} and ${s.documents.status} <> 'draft' and ${s.documents.parentId} is null))`;
 
 /** An order placed on the shop front (Store API, docs/27 §7b). */
+/** The table's name, from its code on the order. */
+const TABLE_NAME = sql<string | null>`(select t.name from tables_ t where t.id = ${s.documents.tableId})`;
 const ONLINE = sql`(${s.documents.type} = 'sales_order' and ${s.documents.source} = 'web')`;
 /** What the orders list shows of an online order: guest or signed in, how it is paid, what came in online. */
-export type OnlineListInfo = { guest: boolean; payment: "cod" | "pay_at_pickup" | "online" | null; paid: string | null; method: string | null; failed: boolean };
+export type OnlineListInfo = { /** from a table's code (docs/41) */ qr: boolean; guest: boolean; payment: "cod" | "pay_at_pickup" | "online" | "later" | "cash" | null; paid: string | null; method: string | null; failed: boolean; /** paid with test keys: no real money */ test: boolean };
 
-export async function salesOrdersKpis(session: Session) {
+type OrderListQuery = { search?: string; status?: string; orderType?: string; from?: string; when?: string; date?: string; pay?: string };
+/** The orders list's filters except the status tab (expects `contacts` joined): the list and the counts above it share them. */
+function orderFilters(session: Session, q: OrderListQuery): SQL[] {
+  const conds: SQL[] = [];
+  if (q.orderType && q.orderType !== "all") {
+    conds.push(eq(s.documents.orderType, q.orderType));
+  }
+  // docs/27 — From: Online (the shop front) / In shop (everything else)
+  if (q.from === "online") conds.push(ONLINE);
+  else if (q.from === "shop") conds.push(sql`not (${ONLINE})`);
+  const days = shopDayOf(session.business);
+  const day = days.of(sql`coalesce(${s.documents.promisedAt}, ${s.documents.docDate})`), today = days.today;
+  if (q.date && /^\d{4}-\d{2}-\d{2}$/.test(q.date)) conds.push(sql`${day} = ${q.date}::date`);
+  else if (q.when === "today") conds.push(sql`${day} = ${today}`);
+  else if (q.when === "tomorrow") conds.push(sql`${day} = ${today} + 1`);
+  else if (q.when === "upcoming") conds.push(sql`${day} > ${today}`);
+  else if (q.when === "overdue") conds.push(sql`${s.documents.promisedAt} < now() and (${DELIVERED}) is not true and ${s.documents.status} <> 'cancelled'`);
+  if (q.pay === "paid") conds.push(sql`${s.documents.paidTotal} >= ${s.documents.grandTotal} - 0.005`);
+  else if (q.pay === "unpaid") conds.push(sql`${s.documents.paidTotal} < ${s.documents.grandTotal} - 0.005`);
+  if (q.search) {
+    const term = `%${q.search.trim()}%`;
+    conds.push(or(ilike(s.documents.docNo, term), ilike(s.documents.tokenNo, term), ilike(s.contacts.displayName, term), ilike(s.contacts.mobile, term), sql`${s.documents.meta}->'online'->>'name' ilike ${term}`, sql`${TABLE_NAME} ilike ${term}`)!);
+  }
+  return conds;
+}
+
+/** Tab and tile counts; with `q` they follow the list's filters (not its status tab). */
+export async function salesOrdersKpis(session: Session, q: OrderListQuery = {}) {
   assertServerSession(session);
   const db = await getDb();
   const bid = session.business!.id;
+  const extra = orderFilters(session, q);
+  // a sub-select, so the bare column names below stay unambiguous
+  const shown = extra.length ? inArray(s.documents.id, db.select({ id: s.documents.id }).from(s.documents).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).where(and(eq(s.documents.businessId, bid), ...extra))) : undefined;
   const r = await db.select({
     // Kitchen orders = sales orders + direct POS sales that went to a station (type 'sale', is_kitchen_order)
     open: sql<number>`count(*) filter (where (type = 'sales_order' and status in ('draft', 'confirmed')) or (type = 'sale' and status = 'final' and kitchen_status in ('sent', 'preparing')))`,
     ready: sql<number>`count(*) filter (where (type = 'sales_order' and status = 'ready') or (type = 'sale' and status = 'final' and kitchen_status = 'ready'))`,
-    invoicedToday: sql<number>`count(*) filter (where ((type = 'sales_order' and status = 'invoiced') or type = 'sale') and updated_at >= date_trunc('day', now() at time zone ${session.business!.timeZone ?? "Asia/Kolkata"}) at time zone ${session.business!.timeZone ?? "Asia/Kolkata"})`,
+    invoicedToday: sql<number>`count(*) filter (where ((type = 'sales_order' and status = 'invoiced') or type = 'sale') and updated_at >= ${shopDayOf(session.business).begins(shopDayOf(session.business).today)})`,
     toDeliver: sql<number>`count(*) filter (where ${BILLED} and ${KITCHEN_DONE} and (${DELIVERED}) is not true and status <> 'cancelled')`,
     totalOpenAmt: sql<string>`coalesce(sum(grand_total) filter (where type = 'sales_order' and status in ('draft', 'confirmed', 'ready')), 0)`,
     waiting: sql<number>`count(*) filter (where ${BOARD_TAB.waiting})`,
     cutting: sql<number>`count(*) filter (where ${BOARD_TAB.cutting})`,
     handover: sql<number>`count(*) filter (where ${BOARD_TAB.handover})`,
+    fresh: sql<number>`count(*) filter (where ${BOARD_TAB.new})`,
+    preparing: sql<number>`count(*) filter (where ${BOARD_TAB.preparing})`,
     // docs/27 — online orders still waiting for staff to confirm them, the oldest, and how many are already paid online
     onlineToConfirm: sql<number>`count(*) filter (where ${ONLINE} and status = 'draft')`,
     onlineOldest: sql<string | null>`min(created_at) filter (where ${ONLINE} and status = 'draft')`,
     onlinePaid: sql<number>`count(*) filter (where ${ONLINE} and status = 'draft' and exists (select 1 from ecom_online_payments op where op.business_id = documents.business_id and op.document_id = documents.id and op.status = 'paid'))`,
   })
   .from(s.documents)
-  .where(and(eq(s.documents.businessId, bid), KITCHEN_OR_ORDER, locationFilter(session)));
+  .where(and(eq(s.documents.businessId, bid), KITCHEN_OR_ORDER, locationFilter(session), shown));
 
   return {
     open: Number(r[0]?.open ?? 0),
@@ -664,6 +736,8 @@ export async function salesOrdersKpis(session: Session) {
     waiting: Number(r[0]?.waiting ?? 0),
     cutting: Number(r[0]?.cutting ?? 0),
     handover: Number(r[0]?.handover ?? 0),
+    fresh: Number(r[0]?.fresh ?? 0),
+    preparing: Number(r[0]?.preparing ?? 0),
     onlineToConfirm: Number(r[0]?.onlineToConfirm ?? 0),
     onlineOldest: r[0]?.onlineOldest ? new Date(r[0].onlineOldest) : null,
     onlinePaid: Number(r[0]?.onlinePaid ?? 0),
@@ -688,7 +762,7 @@ export const markDelivered = action({
 /** Delivery-date buckets for the orders board, on the promised time in the business's time zone. */
 export type OrderWhen = "all" | "today" | "tomorrow" | "upcoming" | "overdue";
 
-export async function listSalesOrders(session: Session, q: { search?: string; status?: string; orderType?: string; from?: string; when?: string; date?: string; page?: number; pageSize?: number }) {
+export async function listSalesOrders(session: Session, q: OrderListQuery & { page?: number; pageSize?: number }) {
   assertServerSession(session);
   const db = await getDb();
   const bid = session.business!.id;
@@ -700,8 +774,8 @@ export async function listSalesOrders(session: Session, q: { search?: string; st
     if (q.status === "active") {
       // everything still owed to a customer: not delivered, not cancelled
       conds.push(sql`(${DELIVERED}) is not true and ${s.documents.status} <> 'cancelled'`);
-    } else if (q.status === "waiting" || q.status === "cutting" || q.status === "handover") {
-      conds.push(BOARD_TAB[q.status]);
+    } else if (q.status in BOARD_TAB) {
+      conds.push(BOARD_TAB[q.status as keyof typeof BOARD_TAB]);
     } else if (q.status === "to_deliver") {
       conds.push(sql`${BILLED} and ${KITCHEN_DONE} and (${DELIVERED}) is not true`);
     } else if (q.status === "delivered") {
@@ -716,24 +790,7 @@ export async function listSalesOrders(session: Session, q: { search?: string; st
       conds.push(eq(s.documents.status, q.status));
     }
   }
-  if (q.orderType && q.orderType !== "all") {
-    conds.push(eq(s.documents.orderType, q.orderType));
-  }
-  // docs/27 — From: Online (the shop front) / In shop (everything else)
-  if (q.from === "online") conds.push(ONLINE);
-  else if (q.from === "shop") conds.push(sql`not (${ONLINE})`);
-  const tz = session.business!.timeZone ?? "Asia/Kolkata";
-  const day = sql`(coalesce(${s.documents.promisedAt}, ${s.documents.docDate}) at time zone ${tz})::date`;
-  const today = sql`(now() at time zone ${tz})::date`;
-  if (q.date && /^\d{4}-\d{2}-\d{2}$/.test(q.date)) conds.push(sql`${day} = ${q.date}::date`);
-  else if (q.when === "today") conds.push(sql`${day} = ${today}`);
-  else if (q.when === "tomorrow") conds.push(sql`${day} = ${today} + 1`);
-  else if (q.when === "upcoming") conds.push(sql`${day} > ${today}`);
-  else if (q.when === "overdue") conds.push(sql`${s.documents.promisedAt} < now() and (${DELIVERED}) is not true and ${s.documents.status} <> 'cancelled'`);
-  if (q.search) {
-    const term = `%${q.search.trim()}%`;
-    conds.push(or(ilike(s.documents.docNo, term), ilike(s.documents.tokenNo, term), ilike(s.contacts.displayName, term))!);
-  }
+  conds.push(...orderFilters(session, q));
 
   const where = and(...conds);
 
@@ -751,16 +808,34 @@ export async function listSalesOrders(session: Session, q: { search?: string; st
     kitchenStatus: s.documents.kitchenStatus,
     orderType: s.documents.orderType,
     promisedAt: s.documents.promisedAt,
+    cancelledReason: s.documents.cancelledReason,
+    cancelledAt: s.documents.cancelledAt,
+    /** the bill an invoiced order became */
+    billNo: sql<string | null>`(select b.doc_no from documents b where b.id = ${s.documents.parentId} and b.type = 'sale')`,
+    /** when the kitchen (or, with no kitchen items, the counter) started on it, and when it was finished */
+    preparingAt: sql<string | null>`coalesce((select min(tl.preparing_at) from kitchen_ticket_lines tl join kitchen_tickets kt on kt.id = tl.ticket_id where kt.document_id = ${s.documents.id}), (${s.documents.meta}->>'preparingAt')::timestamptz)`,
+    counterPreparing: sql<boolean>`${COUNTER_PREPARING}`,
+    readyAt: sql<string | null>`(select max(tl.ready_at) from kitchen_ticket_lines tl join kitchen_tickets kt on kt.id = tl.ticket_id where kt.document_id = ${s.documents.id})`,
     grandTotal: s.documents.grandTotal,
     paidTotal: s.documents.paidTotal,
-    customer: s.contacts.displayName,
+    /** the name a guest at a table gave, when the order is on the walk-in customer */
+    customer: sql<string | null>`coalesce(case when ${s.contacts.isDefault} then nullif(${s.documents.meta}->'online'->>'name', '') end, ${s.contacts.displayName})`,
+    /** the table or area it is for (docs/41) */
+    table: TABLE_NAME,
+    walkIn: s.contacts.isDefault,
     customerMobile: s.contacts.mobile,
     location: s.locations.name,
     items: ITEMS,
+    /** "Chicken curry cut 2 kg, Eggs 12 pcs" (the phone card) */
+    itemsText: sql<string | null>`(select string_agg(concat(coalesce(nullif(dl.description, ''), p.name || case when v.name <> 'DEFAULT' then ' - ' || v.name else '' end), ' ', trim_scale(dl.quantity::numeric), ' ' || u.short_name), ', ' order by dl.line_no)
+      from document_lines dl join products p on p.id = dl.product_id join variations v on v.id = dl.variation_id left join units u on u.id = coalesce(dl.unit_id, p.unit_id) where dl.document_id = ${s.documents.id})`,
     online: sql<OnlineListInfo | null>`case when ${ONLINE} then jsonb_build_object(
-      'guest', coalesce((${s.documents.meta}->'online'->>'guest')::boolean, false),
+      'qr', coalesce(${s.documents.meta}->'online'->>'channel' = 'qr', false),
+      'guest', coalesce((${s.documents.meta}->'online'->>'guest')::boolean, false) and coalesce(${s.documents.meta}->'online'->>'channel', '') <> 'qr',
       'payment', ${s.documents.meta}->'online'->>'payment',
-      'paid', (select sum(op.amount)::text from ecom_online_payments op where op.business_id = ${s.documents.businessId} and op.document_id = ${s.documents.id} and op.status = 'paid'),
+      'test', coalesce(${s.documents.meta}->'online'->>'payment' = 'online' and (${s.documents.meta}->'online'->>'test')::boolean, false),
+      'paid', coalesce((select sum(op.amount)::text from ecom_online_payments op where op.business_id = ${s.documents.businessId} and op.document_id = ${s.documents.id} and op.status = 'paid'),
+        case when ${s.documents.meta}->'online'->>'paymentStatus' = 'paid' then ${s.documents.paidTotal}::text end),
       'method', (select op.method from ecom_online_payments op where op.business_id = ${s.documents.businessId} and op.document_id = ${s.documents.id} and op.status = 'paid' order by op.paid_at desc nulls last limit 1),
       'failed', exists (select 1 from ecom_online_payments op where op.business_id = ${s.documents.businessId} and op.document_id = ${s.documents.id} and op.status = 'failed')
     ) end`,
@@ -773,7 +848,9 @@ export async function listSalesOrders(session: Session, q: { search?: string; st
     // Live board (active / in kitchen / ready / to deliver): ready orders float up so they get handed over; history
     // views (delivered, cancelled, invoiced, all) are plain newest first.
     q.when === "tomorrow" || q.when === "upcoming" || q.date ? sql`coalesce(${s.documents.promisedAt}, ${s.documents.docDate}) asc` :
-    ["delivered", "cancelled", "invoiced", "all"].includes(q.status ?? "") ? sql`null::int` /* a bare 0 would mean "column 0" */ : sql`case when ${s.documents.status} = 'ready' or (${s.documents.type} = 'sale' and ${s.documents.kitchenStatus} = 'ready') then 0
+    // the phone tabs: the longest-waiting customer first; Preparing by the time promised
+    q.status === "new" ? sql`${s.documents.createdAt} asc` : q.status === "preparing" ? sql`coalesce(${s.documents.promisedAt}, ${s.documents.createdAt}) asc` :
+    ["delivered", "cancelled", "invoiced", "all", "done"].includes(q.status ?? "") ? sql`null::int` /* a bare 0 would mean "column 0" */ : sql`case when ${s.documents.status} = 'ready' or (${s.documents.type} = 'sale' and ${s.documents.kitchenStatus} = 'ready') then 0
              when ${s.documents.status} = 'confirmed' or (${s.documents.type} = 'sale' and ${s.documents.kitchenStatus} in ('sent','preparing')) then 1
              when ${s.documents.status} = 'draft' then 2 else 3 end`,
     desc(s.documents.id)
@@ -799,7 +876,7 @@ export async function getSalesOrder(session: Session, id: number) {
   // same locations as the orders list (locationFilter): an order elsewhere is "not found", not shown by its id
   if (!d || (d.locationId != null && !can(session, "location.access_all") && !session.locationIds.includes(d.locationId))) return null;
 
-  const [lines, customer, location, user, tickets] = await Promise.all([
+  const [lines, customer, location, user, tickets, [table]] = await Promise.all([
     db.select({
       id: s.documentLines.id,
       lineNo: s.documentLines.lineNo,
@@ -836,6 +913,7 @@ export async function getSalesOrder(session: Session, id: number) {
     .innerJoin(s.kitchenStations, eq(s.kitchenStations.id, s.kitchenTickets.stationId))
     .where(eq(s.kitchenTickets.documentId, id))
     .orderBy(asc(s.kitchenTickets.ticketNo)),
+    d.tableId ? db.select({ name: s.tables_.name }).from(s.tables_).where(eq(s.tables_.id, d.tableId)) : Promise.resolve([]),
   ]);
 
   const ticketIds = tickets.map((t) => t.ticket.id);
@@ -857,6 +935,7 @@ export async function getSalesOrder(session: Session, id: number) {
     lines,
     customer: customer ?? null,
     location: location ?? null,
+    table: table?.name ?? null,
     createdByName: user ? `${user.firstName} ${user.lastName ?? ""}`.trim() : "",
     tickets: tickets.map((t) => ({
       ...t.ticket,
@@ -909,11 +988,12 @@ export async function getQueueTokensAction(locationId: number, key: string) {
       from documents d
       join locations l on l.id = d.location_id and l.business_id = d.business_id
       join businesses b on b.id = d.business_id
+      cross join lateral (select make_interval(hours => coalesce((b.settings->>'day_start')::int, 0)) as h) st
       left join contacts c on c.id = d.contact_id
       where d.location_id = ${locId}
         and d.token_no is not null
-        -- today's tokens only, on the shop's clock: numbers restart daily, so yesterday's #043 must never sit next to today's #001
-        and d.created_at >= date_trunc('day', now() at time zone b.time_zone) at time zone b.time_zone
+        -- today's tokens only, on the shop's clock and day: numbers restart daily, so yesterday's #043 must never sit next to today's #001
+        and d.created_at >= (date_trunc('day', (now() - st.h) at time zone b.time_zone) at time zone b.time_zone) + st.h
         and (
           (d.type = 'sales_order' and d.status in ('confirmed', 'ready', 'invoiced'))
           or

@@ -11,13 +11,15 @@ import { PhoneInput } from "@/components/phone/PhoneInput";
 import { useTaxWords } from "@/components/phone/CountryContext";
 import { LocationField } from "@/components/lanes/LocationPicker";
 import { einvScope } from "@/lib/uae/scope";
+import { EMIRATES, emirateOf } from "@/lib/uae/emirates";
+import { AE_ID_TYPES, authorityLabel } from "@/lib/uae/legal-id";
 
 type Opt = { value: string; label: string };
 type Addr = { label: string; line1?: string | null; line2?: string | null; buildingNo?: string | null; district?: string | null; additionalNo?: string | null; landmark?: string | null; city?: string | null; state?: string | null; stateCode?: string | null; country?: string | null; zipCode?: string | null; latitude?: string | null; longitude?: string | null } | null;
 export type ContactInitial = Record<string, unknown> & { addresses?: Array<Addr & { isDefaultBilling: boolean; isDefaultShipping: boolean; source?: string }> };
 type Kind = "customer" | "supplier" | "both";
 
-type Props = { id: number | null; initial: ContactInitial | null; defaultKind: "customer" | "supplier"; customerGroups: Opt[]; priceGroups: Opt[]; backTo: string };
+type Props = { id: number | null; initial: ContactInitial | null; defaultKind: "customer" | "supplier"; customerGroups: Opt[]; priceGroups: Opt[]; backTo: string; /** contact.customer.set_price_group */ canSetPriceGroup?: boolean };
 
 /**
  * Add / edit a customer or supplier (docs/mockups/simple-everyday.html, mock-up 5). Name and mobile are all that is
@@ -30,7 +32,7 @@ export function ContactForm(props: Props) {
   return <ContactFormInner key={gen} {...props} onSavedNew={() => setGen((g) => g + 1)} />;
 }
 
-function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroups, backTo, onSavedNew }: Props & { onSavedNew: () => void }) {
+function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroups, backTo, canSetPriceGroup = false, onSavedNew }: Props & { onSavedNew: () => void }) {
   const [state, formAction, pending] = useActionState(contactFormAction.bind(null, id), null);
   const router = useRouter();
   const tw = useTaxWords();
@@ -60,6 +62,7 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
   const uae = tw.uae;
   const [trn, setTrn] = useState(v("taxNumber"));
   const [gst, setGst] = useState(v("gstType") || (business ? "regular" : "unregistered"));
+  const [idType, setIdType] = useState(v("buyerIdScheme"));
   const pickEntity = (e: string) => { setEntityType(e); if (e === "business" && !id && gst === "unregistered" && !trn) setGst("regular"); };
   const scope = einvScope({ isDefault: Boolean(initial?.isDefault), entityType, taxNumber: trn, gstType: business ? gst : gst === "export" ? "export" : "unregistered", einvExcluded: false });
   // the form edits its own billing / shipping rows; addresses saved in the shop front (source online) aren't its to change
@@ -81,11 +84,11 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
     <EditorLayout backHref={backTo} title={id ? `Edit ${noun}` : `Add ${noun}`} subtitle={id ? v("displayName") || undefined : "Name and mobile number are enough. The rest can be added later."} hints={[["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
       side={<>
         <SideMore title="Address" summary={`Street, city, ${tw.india ? "PIN code" : tw.uae ? "emirate" : "postcode"}, map pin, delivery address`} defaultOpen={!!(billing?.line1 || billing?.city || pin)} forceOpen={bad("billing", "shipping")}>
-          <AddressFields prefix="billing" addr={billing} fe={fe} />
+          <AddressFields prefix="billing" addr={billing} fe={fe} abroad={gst === "export"} />
           <LocationField prefix="billing" initial={pin} />
           {fe["billing.latitude"] && <p className="text-[12.5px] text-red-700">{fe["billing.latitude"]}</p>}
           <Checkbox name="shipping.sameAsBilling" label="Deliver to the same address" checked={sameAsBilling} onChange={(e) => setSame(e.target.checked)} />
-          {!sameAsBilling && <><span className="text-[13.5px] font-semibold">Delivery address</span><AddressFields prefix="shipping" addr={shipping} fe={fe} /></>}
+          {!sameAsBilling && <><span className="text-[13.5px] font-semibold">Delivery address</span><AddressFields prefix="shipping" addr={shipping} fe={fe} abroad={gst === "export"} /></>}
         </SideMore>
         {!uae && <SideMore title={`${tw.tax} details`} summary={`${tw.tax} number, for tax invoices`} defaultOpen={!!(v("taxNumber") || v("buyerId"))} forceOpen={bad("taxNumber", "gstType", "buyerId", "buyerIdScheme")}>
           <Field label={tw.india ? "GST number (GSTIN)" : `${tw.tax} number (${tw.number})`} error={fe.taxNumber}><Input name="taxNumber" defaultValue={v("taxNumber")} placeholder={tw.india ? "32ABCDE1234F1Z5" : undefined} /></Field>
@@ -104,7 +107,7 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
           </>}
         </SideMore>}
         <SideMore title="Credit and old balance" summary={isCustomer ? "Credit limit, time to pay, what they already owe" : "Time to pay, what you already owe them"}
-          defaultOpen={!!(v("creditLimit") || v("payTermNumber") || Number(v("openingBalance")) || v("customerGroupId") || v("priceGroupId"))} forceOpen={bad("creditLimit", "payTermNumber", "payTermUnit", "openingBalance", "openingDate", "customerGroupId", "priceGroupId")}>
+          defaultOpen={!!(v("creditLimit") || v("payTermNumber") || Number(v("openingBalance")) || v("customerGroupId"))} forceOpen={bad("creditLimit", "payTermNumber", "payTermUnit", "openingBalance", "openingDate", "customerGroupId")}>
           <div className="grid grid-cols-3 gap-2">
             <Field label="Old balance" hint="From before you started here"><Input type="number" step="any" name="openingBalance" defaultValue={v("openingBalance") || "0"} /></Field>
             <Field label="Who owes"><Select name="openingBalanceType" value={side} onChange={(e) => setOwedSide(e.target.value)}><option value="receivable">They owe us</option><option value="payable">We owe them</option></Select></Field>
@@ -116,9 +119,8 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
             {isCustomer && <Field label="Credit limit" error={fe.creditLimit}><Input type="number" step="any" name="creditLimit" defaultValue={v("creditLimit")} /></Field>}
           </div>
           {isCustomer && <p className="-mt-1 text-[12.5px] text-ink-soft">The credit limit is the most they can owe at one time.</p>}
-          {isCustomer && (customerGroups.length > 0 || priceGroups.length > 0) && <div className="grid grid-cols-2 gap-2">
+          {isCustomer && customerGroups.length > 0 && <div className="grid grid-cols-2 gap-2">
             <Field label="Customer group"><Select name="customerGroupId" defaultValue={v("customerGroupId")}><option value="">None</option>{customerGroups.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</Select></Field>
-            <Field label="Price group" hint="Used instead of the group's prices"><Select name="priceGroupId" defaultValue={v("priceGroupId")}><option value="">Standard prices</option>{priceGroups.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</Select></Field>
           </div>}
         </SideMore>
         <SideMore title="Other details" summary="Person or business, email, second number, notes"
@@ -158,6 +160,9 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
           <PhoneInput name="mobile" defaultValue={v("mobile")} required onPhoneBlur={(m) => void checkMobile(m)} className="!h-11 text-[16px]" />
           {dup && <p className="mt-1 text-[13px] text-accent-2">This number is already saved for <Link href={`/contacts/${dup.id}`} className="font-semibold underline">{dup.displayName}{dup.code ? ` (${dup.code})` : ""}</Link>. Open that one instead of making a second.</p>}
         </Field>
+        {isCustomer && priceGroups.length > 0 && <Field label="Price group" error={fe.priceGroupId} hint={canSetPriceGroup ? "For products and repair charges. Used instead of the customer group's prices" : "You can't change this. Ask someone with the permission"}>
+          <Select name="priceGroupId" defaultValue={v("priceGroupId")} disabled={!canSetPriceGroup}><option value="">Normal prices</option>{priceGroups.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</Select>
+        </Field>}
         <div>
           <span className="mb-1 block text-[13.5px] font-medium text-ink-soft">They are a</span>
           <div className="grid grid-cols-3 gap-2" role="group" aria-label="Customer or supplier">
@@ -188,6 +193,14 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
                   <Input name="taxNumber" value={trn} onChange={(e) => setTrn(e.target.value)} inputMode="numeric" placeholder="100123456700003" />
                 </Field>
               </div>
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Business ID" error={fe.buyerIdScheme} hint={gst === "unregistered" ? "Needed for the e-invoice" : "For the e-invoice"}>
+                  <Select name="buyerIdScheme" value={idType} onChange={(e) => setIdType(e.target.value)}><option value="">None</option>{Object.entries(AE_ID_TYPES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>
+                </Field>
+                {idType && <Field label="Number" required error={fe.buyerId}><Input name="buyerId" defaultValue={v("buyerId")} /></Field>}
+                {authorityLabel(idType) ? <div className="col-span-2"><Field label={authorityLabel(idType)!} required error={fe.buyerIdAuthority} hint={idType === "PAS" ? "2 letters, e.g. IN" : "e.g. Dubai Economy and Tourism"}><Input name="buyerIdAuthority" defaultValue={v("buyerIdAuthority")} /></Field></div>
+                  : <input type="hidden" name="buyerIdAuthority" value="" />}
+              </div>
               <Checkbox name="einvExcluded" label="In our own VAT tax group (no e-invoice until 2029)" defaultChecked={Boolean(initial?.einvExcluded)} />
             </> : <>
               <input type="hidden" name="gstType" value={gst === "export" ? "export" : "unregistered"} />
@@ -207,9 +220,9 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
 /** ZATCA's buyer ID schemes (services/zatca.ts BUYER_ID_SCHEMES — that file is server-only). */
 const BUYER_IDS: Array<[string, string]> = [["CRN", "CR number"], ["NAT", "National ID"], ["IQA", "Iqama"], ["PAS", "Passport"], ["GCC", "GCC ID"], ["MOM", "MOMRAH licence"], ["MLS", "MHRSD licence"], ["700", "700 number"], ["SAG", "MISA licence"], ["OTH", "Other ID"]];
 
-function AddressFields({ prefix, addr, fe = {} }: { prefix: string; addr: Addr; fe?: Record<string, string[]> }) {
+function AddressFields({ prefix, addr, fe = {}, abroad = false }: { prefix: string; addr: Addr; fe?: Record<string, string[]>; abroad?: boolean }) {
   const g = (k: string) => (addr && (addr as Record<string, unknown>)[k] ? String((addr as Record<string, unknown>)[k]) : "");
-  const { india, zatca } = useTaxWords();
+  const { india, zatca, uae } = useTaxWords();
   if (zatca) return <SaudiAddressFields prefix={prefix} g={g} fe={fe} />;
   return (
     <div className="grid grid-cols-2 gap-2">
@@ -217,7 +230,12 @@ function AddressFields({ prefix, addr, fe = {} }: { prefix: string; addr: Addr; 
       <div className="col-span-2"><Field label="Area or landmark"><Input name={`${prefix}.line2`} defaultValue={g("line2")} /></Field></div>
       <Field label="City"><Input name={`${prefix}.city`} defaultValue={g("city")} /></Field>
       <Field label={india ? "PIN code" : "Postcode"}><Input name={`${prefix}.zipCode`} defaultValue={g("zipCode")} inputMode={india ? "numeric" : undefined} /></Field>
-      <Field label={india ? "State" : "State / emirate / region"}><Input name={`${prefix}.state`} defaultValue={g("state") || (india ? "Kerala" : "")} /></Field>
+      {/* UAE: an e-invoice needs one of the seven emirates, or abroad the region and country (docs/37 U1); a saved text that is no emirate stays to pick from */}
+      {uae && !abroad ? <Field label="Emirate"><Select name={`${prefix}.state`} defaultValue={emirateOf(g("state"))?.name ?? g("state")}>
+        <option value="">— choose —</option>{EMIRATES.map((e) => <option key={e.code} value={e.name}>{e.name}</option>)}{g("state") && !emirateOf(g("state")) && <option value={g("state")}>{g("state")}</option>}
+      </Select></Field>
+        : <Field label={india ? "State" : uae ? "State or region" : "State / emirate / region"}><Input name={`${prefix}.state`} defaultValue={g("state") || (india ? "Kerala" : "")} /></Field>}
+      {uae && (abroad ? <Field label="Country" hint="e.g. Oman or OM"><Input name={`${prefix}.country`} defaultValue={g("country")} /></Field> : <input type="hidden" name={`${prefix}.country`} value={g("country")} />)}
       {/* GST place of supply needs the state code; outside GST it is kept as it was, unseen */}
       {india ? <Field label="GST state code" hint="Kerala is 32"><Input name={`${prefix}.stateCode`} defaultValue={g("stateCode") || "32"} /></Field> : <input type="hidden" name={`${prefix}.stateCode`} value={g("stateCode")} />}
     </div>

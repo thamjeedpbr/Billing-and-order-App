@@ -11,6 +11,8 @@ import { listExpenses } from "./expenses";
 import { stockReport, listStockDocs, stockHistory, batchReport } from "./inventory";
 import { listSalesOrders } from "./sales-orders";
 import { listTrips } from "./trips";
+import { listGuests } from "./push";
+import { listOffers } from "./offers";
 import { registerHistory } from "./register";
 import { listUsers } from "./users";
 import { listSales, listSaleLines } from "./sales";
@@ -18,23 +20,23 @@ import { listReturns, type ReturnKind } from "./returns";
 
 /** One page of rows for the infinite-scroll grids. Filters are bound on the server page; the client only asks for `page`. */
 export async function purchasesPage(q: Parameters<typeof listPurchases>[1], page: number) {
-  const s = await requirePermission("purchase.view_all"); const r = await listPurchases(s, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
+  const s = await requirePermission("purchase.view_all"); const r = await listPurchases(s, { ...q, noCount: page > 1, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
 }
 export async function contactsPage(q: Parameters<typeof listContacts>[1], page: number) {
   // no kind = both lists at once: that needs both permissions
   const kind = q.kind === "supplier" || q.kind === "customer" ? q.kind : undefined;
   const s = await requirePermission(kind === "supplier" ? "contact.supplier.view_all" : "contact.customer.view_all");
   if (!kind) await requirePermission("contact.supplier.view_all");
-  const r = await listContacts(s, { ...q, kind, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
+  const r = await listContacts(s, { ...q, noCount: page > 1, kind, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
 }
 export async function productsPage(q: Parameters<typeof listProducts>[1], page: number) {
-  const s = await requirePermission("product.view"); const r = await listProducts(s, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
+  const s = await requirePermission("product.view"); const r = await listProducts(s, { ...q, noCount: page > 1, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
 }
 export async function expensesPage(q: Parameters<typeof listExpenses>[1], page: number) {
   const s = await requirePermission("expense.view_own"); const r = await listExpenses(s, { ...q, page }); return { rows: r.rows, total: r.total };
 }
 export async function stockPage(q: Parameters<typeof stockReport>[1], page: number) {
-  const s = await requirePermission("stock.view"); const r = await stockReport(s, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
+  const s = await requirePermission("stock.view"); const r = await stockReport(s, { ...q, noCount: page > 1, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
 }
 export async function stockDocsPage(type: "stock_adjustment" | "stock_transfer", q: Parameters<typeof listStockDocs>[2], page: number) {
   const s = await requirePermission(type === "stock_transfer" ? "stock.transfer.view" : "stock.adjust.view"); const r = await listStockDocs(s, type, { ...q, page }); return { rows: r.rows, total: r.total };
@@ -43,10 +45,10 @@ export async function usersPage(q: Parameters<typeof listUsers>[1], page: number
   const s = await requirePermission("user.view"); const r = await listUsers(s, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
 }
 export async function salesPage(q: Parameters<typeof listSales>[1], page: number) {
-  const s = await requirePermission("sale.view_own"); const r = await listSales(s, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
+  const s = await requirePermission("sale.view_own"); const r = await listSales(s, { ...q, noCount: page > 1, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
 }
 export async function saleLinesPage(q: Parameters<typeof listSaleLines>[1], page: number) {
-  const s = await requirePermission("sale.view_own"); const r = await listSaleLines(s, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
+  const s = await requirePermission("sale.view_own"); const r = await listSaleLines(s, { ...q, noCount: page > 1, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
 }
 export async function purchaseLinesPage(q: Parameters<typeof listPurchaseLines>[1], page: number) {
   const s = await requirePermission("purchase.view_all"); const r = await listPurchaseLines(s, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
@@ -62,6 +64,12 @@ export async function salesOrdersPage(q: Parameters<typeof listSalesOrders>[1], 
 }
 export async function tripsPage(q: Parameters<typeof listTrips>[1], page: number) {
   const s = await requirePermission("lanes.view"); const r = await listTrips(s, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
+}
+export async function guestsPage(q: { q?: string; messages?: string }, page: number) {
+  const s = await requirePermission("qr_menu.guests"); const r = await listGuests(s, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
+}
+export async function offersPage(page: number) {
+  const s = await requirePermission("qr_menu.offers"); const r = await listOffers(s, { page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
 }
 export async function stockHistoryPage(q: Parameters<typeof stockHistory>[1], page: number) {
   const s = await requirePermission("stock.history"); const r = await stockHistory(s, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };

@@ -25,7 +25,7 @@ create table payment_methods (
 );
 create unique index payment_methods_code_uq on payment_methods (business_id, code) where deleted_at is null;
 -- payments.method (enum) → payments.payment_method_id bigint references payment_methods(id)
--- location default account per method: locations.default_payment_accounts jsonb {"<method_id>": <account_id>}
+-- a branch's own methods and accounts: locations.default_payment_accounts (§3d)
 ```
 Seeded per business: Cash (is_cash), Card, UPI, Bank transfer, Cheque, Credit (customer credit/advance applied), Other. Admin adds more (wallets, aggregator payouts, "Credit card EMI"). Per-method defaults: account, whether it opens in POS keypad, position in the POS payment modal. `advance` in the reference is not a method — it is a payment with no allocation (see §3).
 
@@ -105,18 +105,94 @@ All rows of a save are **one voucher** (`money_vouchers`, numbers `RV-{fy}-{seq}
 - **Esc / ✕** closes; when something is typed it asks first ("Close without saving"; Minimise keeps it). Clicking outside minimises when something is typed, else closes.
 - **Keys:** Alt+R Receive payment · Alt+P Make payment · Alt+X Add expense (from any page, when the user may use them) · Alt+M minimise · Ctrl+S save · F3 search · in Make/Receive payment: type to search, ↓/Enter to pick, type the amount, Enter saves. While a window is open the global keys (and the POS's F-keys and Esc) act inside it, Tab stays inside it. Alt, not Ctrl+M: the desktop app's Window menu minimises the whole program with Ctrl+M on Windows.
 
+## 3c. Multi-pay — one bill, several ways of paying (built 2026-12-15)
+
+Mock-up: `docs/mockups/multi-pay.html`. Two ways in, the same window (`components/payments/MultiPay.tsx`):
+
+1. **Type less, tap another method.** ₹1,000 bill, Cash, 100 → "₹900 left. Pay the rest with UPI / Card …" (or just tap UPI): the window opens with Cash 100 and UPI 900 filled in.
+2. **➗ Multi-pay** beside the methods: every method in one list with an amount box, **+ Balance** puts what is left on that method, one button.
+
+Rules (`lib/payments/multi-pay.ts`, shown and posted from the same sums):
+- The amounts must cover the total. The rest may stay open only where it can be owed: a named customer's bill (goes on their account), a document's dues, a purchase.
+- More than the total is refused, except cash from a customer (change to give back: the cash payment is net, the cash handed over is kept in `tendered` on bills) and a contact's dues (kept as an advance).
+- Credit is never a row. Each method's usual account is picked; office screens can change it and add a reference.
+- No amount typed yet: what is entered in the window becomes the amount.
+- New bill: cash received that does not cover the bill blocks Save until the rest is paid another way (Part now still puts it on account).
+
+Screens: Classic POS and every Collect / Pay window (`CollectPaymentModal`), Simple POS pay sheet, Receive / Pay money, Add expense, Buy stock; New bill and "Collect now" on an edited bill; Purchases; Add expense; Receive / Make payment; rental settle and interim bill; repair advance; used devices (buy, pay the seller); lanes and rounds. Forms use `MultiPayField` (button → window → list with Edit / Remove).
+
+Posting: the form sends `split` (`paySplit` on form posts) and the service makes one payment per method with `payLinesOf()` (`lib/payments/split.ts`), in the same transaction, refusing amounts that do not add up. A purchase or an expense stays one document. At the counter a contact's money is one voucher with a row per method; an expense or salary is one row with several payments (`postRow`), and cancelling the voucher takes them all back.
+
+One method only, as before: refunds and returns, rental deposits and advances, salary runs (Payroll, Salary due), commission payouts, investors, transfers between accounts. Tests: `tests/multi-pay.test.ts`, `tests/multi-pay-db.test.ts`, `tests/used-devices.test.ts`.
+
+## 3d. Branch accounts — a branch on the master accounts, or its own (built 2026-12-31)
+Settings › Branch payment accounts (`/settings/branch-accounts`, mock-up `docs/mockups/branch-payment-accounts.html`). Each branch either **uses the master accounts** (Settings › Payment methods, as before) or **sets up its own**: which methods it uses, and the account each one's money goes into. "+ New account" adds an account only that branch can use. *All branches* shows every branch side by side.
+
+- **Stored** in `locations.default_payment_accounts` (no migration): `{ own, methods: [{ methodId, accountId, off }] }`. `accountId` null = where the master sends it; a method not listed follows the master. Going back to the master keeps the picks for next time.
+- **Rules** (`lib/payments/branch-accounts.ts`, shared by screens and server): a method switched off is not offered and is refused; the branch's account is the method's usual one there; an account of a branch with its own setup is refused at every other branch. With no setup anywhere nothing changes. Credit has no account and is always kept.
+- **Which branch:** the branch of the bill, purchase, expense, repair, rental or voucher. Money not tied to one (a contact's dues, wallet, payroll, settlements) uses the paying user's own branch (`payingBranch`). Transfers between accounts, online payments (Razorpay) and investors' money are not limited by it.
+- **Only new payments** follow the setup. Past payments, edits of them and cancellations keep the account they had.
+- **Shared bills** (`/i/…`) ask to be paid on the UPI ID of that branch's own UPI account, else the business's; none when the branch takes no UPI.
+- **Guards:** at least one method besides Credit; an account a branch uses can't be closed, deleted or moved to another branch until that branch picks another.
+- **Permission:** `account.methods.manage`, for the person's own branches; adding an account also needs `account.create`.
+- **Tests:** `tests/branch-accounts.test.ts`, and the setup's ids across PCs in `tests/sync-links.test.ts`.
+
+## 3e. Transfer money — with the reason for it (built 2026-12-31)
+Accounts › Transfer money, Actions › Transfer money and the tile on Make payment (`/money/transfer?branch=`, mock-up `docs/mockups/daily-money-report.html`, "Transfer"). The reason comes first and decides which accounts can be picked (`lib/payments/transfers.ts`, shared by the screen and the server):
+
+| Reason | From → to | What is posted |
+|---|---|---|
+| Self transfer | two accounts of the same branch | both legs at once (`transfer_id`) |
+| To another branch | this branch → another branch's account | the money leaves now; it lands when that branch presses **Confirm**. Until then the books hold it in Transfers in Transit, and it can be **taken back** |
+| Master account | own account ↔ a master account | both legs at once |
+| Adjustment | one account, up or down, reason required | against `sys:cash_short_excess`, as a register that counts short. It does show in Profit & Loss |
+| Profit sharing | account → an owner or partner, period required | against their ledger in the Capital group ("+ New person" makes one). Never an expense |
+
+- **Stored** as one payment voucher (an upward adjustment is a receipt voucher) with `reason`, `to_location_id`, `to_account_id`, `confirmed_at`, `confirmed_by` on `money_vouchers` (migration 0120). Always dated now. Code: `services/transfers.ts`.
+- **Accounts:** a branch with its own accounts moves those; a branch without any uses the master's. Someone who works in every branch can also adjust, or pay a share from, a master account. Two branches that both use the master accounts have nothing to send each other.
+- **Balance:** no more than the account holds can leave it (the account row is locked, so two people can't spend the same money). An account whose opening balance was never set is put right with an Adjustment first. A branch's people are not shown what a master account holds.
+- **Confirming:** needs `payment.create` and the receiving branch. Home shows "₹… sent to <branch> is waiting to be confirmed" until then. Once confirmed it is cancelled like any voucher, by someone who works in both branches.
+- **Permissions:** `account.transfer` for the first three, `account.adjust`, `account.share_profit` (Manager and Accountant; roles that held `account.transfer` got both when they were added). Someone with none of them sees only what was sent to their branch.
+- **Register:** the cash leg is on the open register of the cashier who does it, when the account is the one their branch's cash goes into, so the drawer does not close short.
+- **Not limited by this:** a transfer row on "Many payments at once" still moves money straight away, without a reason.
+- **Shop PCs:** two PCs offline at once could confirm and take back the same transfer; the second change is applied over the first, so check the In Transit ledger if that happens.
+- **Tests:** `tests/transfers.test.ts`.
+
+## 3f. Daily money report: start, close and verify the day (built 2026-12-31)
+Reports › Daily money report, also in the Accounts menu and Actions › Start or close the day (`/reports/daily-money?branch=&date=&step=start|close|verify`, `?branch=all`; mock-up `docs/mockups/daily-money-report.html`). One branch on one day of the business's clock: its own accounts (opening, received, paid out, profit shared, moved, adjusted, closing; tap one for its entries), what it put into or took from the master accounts, the day's transfers and the daily check. "All branches" adds up every branch and shows how much of each master account came from which one. Print and CSV.
+
+| Step | Who | What happens |
+|---|---|---|
+| Start | `account.day_count` | Counts the cash. It is compared with the last closing plus the cash entered since. The very first count has nothing to compare with, so it posts nothing |
+| Close | `account.day_count` | Refused while a cash register of the branch is open. Counts the cash ("Count by notes" adds it up) and checks the day's receipts of every other method against the UPI app, card machine or bank. A difference needs a reason |
+| Verify | `account.day_verify` | Marks it verified, or sends it back: the closing difference is taken off and staff count again (not once a later day has started) |
+| Open again | `account.day_verify` | Unlocks a verified day for corrections. The count stays |
+
+- **Stored** in `money_days`, one row per branch and day (migration 0122): the counts as they were (`checks`), the notes, and the entry each difference made. Code: `services/money-days.ts`, `services/day-lock.ts`, `lib/payments/money-day.ts`.
+- **Cash differences** are posted against `sys:cash_short_excess` on the branch's cash account. A difference in UPI or card is only written down, nothing is posted.
+- **The cash expected** is this branch's own cash from count to count, by the time it was entered, so branches sharing the master cash account do not see each other's money.
+- **Lock:** nothing can be dated into a verified day of a branch, and its payments can't be changed or removed (`assertOpenPeriod` with the branch). A customer paying today is always served: money taken after closing is recorded and shown as "added after closing". Transfers wait for the next day once a branch has closed.
+- **One at a time:** a day left open is closed before the next one starts. A branch that never starts a day sees the same report without the check, and nothing is locked.
+- **Permissions:** `account.day_view`, `account.day_count` (also Cashier), `account.day_verify`. Roles that could close a register or transfer money got them when they were added. Someone who can only count sees the steps, not the accounts.
+- **Shop PCs:** a day started on two PCs while both were offline becomes one, with the counts of the one changed last, and is listed on Conflicts. Cash differences posted by both stay in the books, so start and close a branch's day on one PC.
+- **Tests:** `tests/money-days.test.ts`, `tests/sync-money-days.test.ts`.
+
 ## 4. Cash register
 Open (opening cash) → all POS payments by `is_cash` methods tagged to the register → close: expected per method vs counted (denominations), variance, note; expenses paid from drawer subtract; **register report** per user/date (totals by method, refunds, expenses, opening/closing) — reference `register-report`, `cash_register_transactions` (we derive from `payments.cash_register_id` instead of a separate table).
 
 **Counted once (2026-12-04, accounting review C3 / C4).** Every payment a cashier posts carries their open register:
 POS bills, Receive / Pay dues (`settle-post.ts`), staff advances and ledger rows on a Money voucher (`money-post.ts`),
 supplier payments (`payPurchaseTx`, unless the caller names a register or passes `null`), refunds and expenses. Only
-cash ↔ bank transfers stay off the register (both legs carry one method). Cancelling a bill, a return or an expense, or
+transfer rows on a Money voucher stay off the register (both legs carry one method); Transfer money puts its cash leg on it (§3e). Cancelling a bill, a return or an expense, or
 editing a walk-in bill down, never deletes or shrinks the original payment: `reversePaymentsTx`
 (`services/payment-reverse.ts`) posts a mirror payment today on the current register (`refund_of_payment_id` → the
 original), and both stay allocated to the cancelled document (an edit's `sale_revision` record), which `refreshPaid`
 reads as 0 paid. So a closed register keeps its totals, a locked month does not move, and the close of the register the
 money leaves from expects it. Test: `tests/cash-register-refunds.test.ts`.
+
+**Register first (2027-01-01, docs/43 §3.6).** *Open the cash register before billing* is now in Settings › POS settings. It also covers orders, and is on for new companies. Opening can start from the balance of the branch's Cash in hand account (`cashInHand`) or a typed amount; it moves no money. Both POS screens open and close the register in place, and ask to close one left open from an earlier day or at sign-out.
+
+**SALES on the POS** lists the counter's bills with Change payment (§Fix payment), Edit and Return.
 
 ## 5. Reports (reference names)
 | Report | Reference | Content |
@@ -149,3 +225,11 @@ Payment methods (add/edit/order/activate), account types, accounts, default acco
 ## Edits and payouts (review H5, H7)
 - Editing a wallet top-up or withdrawal needs `payment.update` (and the right to take or give back that money); the contact page shows the edit only to those who have it.
 - A payroll payout (`payRunTx`) and a settlement payout (`paySettlementTx`) are dated in the business's time zone and refused when that day is in locked books.
+
+## Fix payment (built 2026-12-31)
+**Fix** next to a payment on a sale, a delivered repair job and a purchase (`services/payment-correct.ts`): method, account, amount, reference, with a reason (audit log `payment` / `corrected`, before and after).
+- **Rights:** `payment.update` (sales, repairs); `purchase.edit_payment` + `payment.pay_supplier` (purchases). Within the person's edit limit, counted from when the payment was entered; Admin any time.
+- **Register open, day not verified, month not locked:** the payment itself changes, so its old account drops, the new one rises, and the register expects the right cash.
+- **Register closed, day verified (§3f) or month locked:** that day stays as it was. Today: the wrong payment is taken out of its account and the right one goes in. Neither entry is on a register, as no cash moved today. The wrong payment and its reversal are parked on a revision record, off the bill. If the close already posted a cash shortage or excess because of the mistake, that entry stays and is corrected by hand.
+- **Amount:** never above what the bill needs. Lower leaves the rest due: `sale.credit_sale`, the credit limit, and never on a walk-in bill. Not when the bill has a return, or part of the money is used elsewhere (then method and account only).
+- **Not here:** refunds, Money window vouchers (cancel the voucher), online payments, investors' money, an advance with a ZATCA advance invoice. An advance on an open repair job is corrected from the customer's Wallet.

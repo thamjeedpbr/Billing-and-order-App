@@ -1,0 +1,1 @@
+ALTER TABLE "commission_entries" ALTER COLUMN "source_id" DROP NOT NULL;

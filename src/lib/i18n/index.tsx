@@ -2,7 +2,7 @@
 import { createContext, useCallback, useContext, type ReactNode } from "react";
 import { translate, type Lang } from "./core";
 
-export { LANGS, isLang, translate, type Lang } from "./core";
+export { LANGS, isLang, registerDict, translate, type Lang } from "./core";
 
 const Ctx = createContext<Lang>("en");
 export function I18nProvider({ lang, children }: { lang: Lang; children: ReactNode }) {

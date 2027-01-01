@@ -1,0 +1,1 @@
+ALTER TABLE "repair_jobs" ADD COLUMN "item_details" jsonb DEFAULT '{}'::jsonb NOT NULL;

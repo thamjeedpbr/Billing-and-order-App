@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui";
 import { Modal } from "@/components/ui/Modal";
+import { desktop, isDesktopApp } from "@/lib/desktop";
 
 /**
  * Scan a barcode / QR code with the device camera (an IMEI on the box, a price tag) and hand the text back.
@@ -42,6 +43,13 @@ async function makeReader(): Promise<(v: HTMLVideoElement) => Promise<string | n
  * A small "Scan" button that opens the camera dialog. `onScan` gets the text read (trimmed). `digits` keeps only
  * digits (IMEI). `label` / `className` style the button.
  */
+/** In the Windows / Mac app the camera is the operating system's to allow, not a site's (desktop/src/main.ts permissions()). */
+function refusedMessage(): string {
+  if (!isDesktopApp()) return "Camera permission was refused — allow the camera for this site and try again.";
+  if (desktop()?.platform === "darwin") return "The camera is turned off for Quikpair ERP — open System Settings › Privacy & Security › Camera, turn on Quikpair ERP, then try again.";
+  return "The camera is turned off for desktop apps — open Settings › Privacy › Camera, turn on “Let desktop apps access your camera”, then try again.";
+}
+
 export function CameraScan({ onScan, digits = false, label = "Scan", title = "Scan with the camera", className = "" }: {
   onScan: (value: string) => void; digits?: boolean; label?: string; title?: string; className?: string;
 }) {
@@ -87,7 +95,7 @@ function ScanDialog({ onScan, onClose, digits }: { onScan: (v: string) => void; 
       } catch (e) {
         (stream as MediaStream | null)?.getTracks().forEach((t) => t.stop()); // set by the camera promise, out of TS's sight
         const name = (e as { name?: string })?.name;
-        setError(name === "NotAllowedError" ? "Camera permission was refused — allow the camera for this site and try again." : name === "NotFoundError" ? "No camera found on this device."
+        setError(name === "NotAllowedError" ? refusedMessage() : name === "NotFoundError" ? "No camera found on this device."
           : name === "ChunkLoadError" ? "The scanner could not be loaded — check the connection and try again." : "The camera could not be started.");
       }
     })();

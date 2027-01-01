@@ -1,11 +1,13 @@
 "use server";
+import { getRepairLayout, sampleLabels } from "@/lib/services/repair-layouts";
+import { linkOrigin } from "@/lib/link-origin";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getDb } from "@/lib/db/client";
 import { action, sessionAction } from "@/lib/actions";
 import { can, ForbiddenError } from "@/lib/auth/session";
 import { labelRunItemSchema, labelTemplateSchema, MAX_RUN_ITEMS } from "@/lib/labels";
-import { scaleBarcodeSchema } from "@/lib/barcode/scan";
+import { scaleBarcodeSchema } from "@/lib/barcode/scan-settings";
 import { glyphWireSchema, MAX_GLYPHS } from "@/lib/print/bitmap";
 import { labelUsesSchema } from "@/lib/label-kinds";
 import { AppError } from "@/lib/errors";
@@ -104,14 +106,17 @@ export const labelCommandsAction = action({
  */
 export const printUseLabelsAction = sessionAction({
   schema: z.object({
-    use: z.enum(["usedTag", "repairSticker"]), id: z.coerce.number().int().positive(), qty: z.coerce.number().int().min(1).max(50).default(1), one: z.boolean().default(false),
+    use: z.enum(["usedTag", "repairSticker", "layoutTest"]), id: z.coerce.number().int().positive(), qty: z.coerce.number().int().min(1).max(50).default(1), one: z.boolean().default(false),
     t: z.string().max(20).nullable().default(null), printerId: z.coerce.number().int().positive(), glyphs, download: z.boolean().default(false),
   }),
   run: async (input, session) => {
-    const perm = input.use === "usedTag" ? "used_devices.view" : "repair.print";
+    const perm = input.use === "usedTag" ? "used_devices.view" : input.use === "layoutTest" ? "repair.settings" : "repair.print";
     if (!can(session, perm)) throw new ForbiddenError(perm);
-    const r = input.use === "usedTag" ? await usedTagLabels(session, input.id, input.qty, input.t) : await repairStickerLabels(session, input.id, input.one, input.t);
-    if (!r) throw new AppError(input.use === "usedTag" ? "Phone not found" : "Job not found");
+    const test = input.use === "layoutTest" ? await getRepairLayout(session, input.id) : null;
+    const r = input.use === "usedTag" ? await usedTagLabels(session, input.id, input.qty, input.t)
+      : input.use === "layoutTest" ? test?.kind === "sticker" ? sampleLabels(test, session.business!.name) : null
+      : await repairStickerLabels(session, input.id, input.one, input.t, input.qty, await linkOrigin());
+    if (!r) throw new AppError(input.use === "usedTag" ? "Phone not found" : input.use === "layoutTest" ? "That layout no longer exists" : "Job not found");
     if (!r.template) throw new AppError("These print with the built-in layout — pick a label template for them in Settings › Labels to use a label printer");
     if (r.template.media !== "roll") throw new AppError("A label printer needs a roll template — pick one (or print this sheet from the browser)");
     if (input.download) {

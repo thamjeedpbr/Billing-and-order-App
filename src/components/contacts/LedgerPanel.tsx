@@ -1,4 +1,5 @@
 "use client";
+import { useMessages } from "@/components/messages/MessageTemplates";
 import { AdvanceVatPicker, type AdvanceVatOption } from "@/components/payments/AdvanceVatPicker";
 import { Fragment, useEffect, useState, useTransition } from "react";
 import Link from "next/link";
@@ -9,9 +10,9 @@ import { CollectPaymentModal, type PaymentAccountOption, type PaymentMethodOptio
 import type { LedgerRow } from "@/lib/services/ledger";
 import { Badge, Button, Field, Input } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
-import { fmt } from "@/components/documents/money";
+import { fmt, fmtPlain } from "@/components/documents/money";
 import { fmtDate } from "@/lib/format";
-import { useTimeZone } from "@/components/phone/CountryContext";
+import { useTimeZone, usePublicOrigin } from "@/components/phone/CountryContext";
 import { WhatsAppSendModal } from "@/components/phone/WhatsAppSend";
 
 const HREF: Record<string, string> = { sale: "/sales/", sale_return: "/sales/", purchase: "/purchases/", purchase_return: "/purchases/" };
@@ -22,8 +23,30 @@ const LABEL: Record<string, string> = { sale: "Invoice", sale_return: "Credit no
 export function LedgerTable({ rows, opening, sym, kind, items = false, openingLabel = "Opening balance" }: { rows: LedgerRow[]; opening: string; sym: string; kind: "customer" | "supplier"; items?: boolean; openingLabel?: string }) {
   const tz = useTimeZone();
   const span = items ? 9 : 6; // columns before Balance
-  return (
-    <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
+  return (<>
+    {/* phones: one line per entry — what and when on the left, the amount and the balance after it on the right */}
+    <ul className="divide-y divide-line-soft overflow-hidden rounded-2xl border border-line bg-white sm:hidden">
+      {rows.length === 0 && <li className="px-4 py-6 text-center text-[14px] text-ink-soft">No transactions in this period.</li>}
+      {[...rows].reverse().map((r, i) => {
+        const href = r.docId && (r.kind === "sale" || r.kind === "purchase") ? `${HREF[r.kind]}${r.docId}` : null;
+        const body = (<>
+          <div className="flex items-start gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-[15px] font-semibold text-ink">{LABEL[r.kind] ?? r.kind}{r.ref ? <span className="font-normal text-ink-soft"> · {r.ref}</span> : null}</div>
+              <div className="mt-0.5 text-[13px] text-ink-soft">{[fmtDate(r.at, tz), r.account ?? r.method, r.note].filter(Boolean).join(" · ")}</div>
+            </div>
+            <div className="shrink-0 text-right tabular-nums">
+              <div className={`text-[15.5px] font-bold ${r.credit ? "text-accent" : "text-ink"}`}>{r.credit ? `− ${fmt(r.credit, sym)}` : r.debit ? `+ ${fmt(r.debit, sym)}` : ""}</div>
+              <div className="mt-0.5 text-[12.5px] text-ink-soft">Balance {fmt(r.balance, sym)}</div>
+            </div>
+          </div>
+          {items && !!r.lines?.length && <div className="mt-2 flex flex-col gap-1 rounded-lg bg-zebra px-2.5 py-2 text-[13px]">{r.lines.map((l, j) => <div key={j} className="flex justify-between gap-3"><span className="min-w-0">{l.name} <span className="text-ink-soft">{Number(l.qty)}{l.unit ? ` ${l.unit}` : ""} × {fmt(l.rate, sym)}</span></span><span className="shrink-0 tabular-nums">{fmt(l.amount, sym)}</span></div>)}</div>}
+        </>);
+        return <li key={i}>{href ? <Link prefetch={false} href={href} className="block px-3.5 py-3 active:bg-zebra">{body}</Link> : <div className="px-3.5 py-3">{body}</div>}</li>;
+      })}
+      <li className="flex justify-between gap-3 bg-zebra px-3.5 py-2.5 text-[14px]"><span className="text-ink-soft">{openingLabel}</span><span className="font-semibold tabular-nums">{fmt(opening, sym)}</span></li>
+    </ul>
+    <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)] max-sm:hidden">
       <table className="dt">
         <thead><tr><th>Date</th><th>Type</th><th>Reference</th><th>{items ? "Item / details" : "Details"}</th>
           {items && <><th className="num">Qty</th><th className="num">Rate</th><th className="num">Amount</th></>}
@@ -57,7 +80,7 @@ export function LedgerTable({ rows, opening, sym, kind, items = false, openingLa
         </tbody>
       </table>
     </div>
-  );
+  </>);
 }
 
 /** "Showing 100 of 2,440 entries · Load 100 older": under a statement that loads a page at a time. */
@@ -176,11 +199,13 @@ export function ContactPaySheet({ contactId, name, kind, due, methods, accounts,
 }
 
 export function ShareStatement({ contactId, name, mobile, alternate, token, due, sym, businessName }: { contactId: number; name: string; mobile: string | null; alternate?: string | null; token: string | null; due: string; sym: string; businessName: string }) {
-  const [pending, start] = useTransition(); const [t, setT] = useState(token); const router = useRouter();
+  const [pending, start] = useTransition(); // a token saved before links carried their business (`<id>-…`): ask the server, which hands back the full one
+  const [t, setT] = useState(token && /^\d+-/.test(token) ? token : null); const router = useRouter();
   const [send, setSend] = useState<string | null>(null); // the link, while the WhatsApp dialog is open
-  const url = t ? `${typeof window !== "undefined" ? window.location.origin : ""}/s/${t}` : null;
-  const get = (rotate = false) => new Promise<string>((res) => start(async () => { const r = await ensurePublicToken({ contactId, rotate }); if (r.ok) { setT(r.data.token); res(`${window.location.origin}/s/${r.data.token}`); router.refresh(); } else { toast(r.error.message, "error"); res(""); } }));
-  const text = (u: string) => (`Dear ${name}, your statement from ${businessName}${Number(due) > 0 ? ` — balance due ${sym}${Number(due).toFixed(2)}` : ""}: ${u}`);
+  const origin = usePublicOrigin(), { fill } = useMessages();
+  const url = t ? `${origin}/s/${t}` : null;
+  const get = (rotate = false) => new Promise<string>((res) => start(async () => { const r = await ensurePublicToken({ contactId, rotate }); if (r.ok) { setT(r.data.token); res(`${origin}/s/${r.data.token}`); router.refresh(); } else { toast(r.error.message, "error"); res(""); } }));
+  const text = (u: string) => fill("contact.statement", { customer: name, shop: businessName, dueLine: Number(due) > 0 ? ` — balance due ${sym}${Number(due).toFixed(2)}` : "", link: u });
   return (
     <div className="flex flex-wrap gap-1.5">
       <Button variant="secondary" disabled={pending} onClick={async () => { const u = url ?? (await get()); if (u) { await navigator.clipboard.writeText(u); toast("Statement link copied"); } }}>Copy statement link</Button>
@@ -202,7 +227,7 @@ export function MoneyBackActions({ contactId, name, side, held, methods, account
   const router = useRouter();
   const done = () => { setOpen(null); router.refresh(); };
   return (<>
-    <Button variant="secondary" onClick={() => setOpen("refund")} title={held > 0.005 ? `${fmt(held, sym)} held for them` : "Nothing held for them yet"}>
+    <Button variant="secondary" onClick={() => setOpen("refund")} title={held > 0.005 ? `${fmtPlain(held, sym)} held for them` : "Nothing held for them yet"}>
       {side === "customer" ? "Refund / pay back" : "Refund from supplier"}
     </Button>
     <Button variant="secondary" onClick={() => setOpen("return")}>{side === "customer" ? "Credit note (money)" : "Debit note (money)"}</Button>

@@ -5,7 +5,7 @@ export function AllBranchesOnly({ title }: { title: string }) {
   return (
     <div>
       <PageHeader title={title} />
-      <EmptyState title="These books are for the whole business" hint="They add up every shop, so they need access to all shops (location.access_all or report.view_all_locations). The reports under Reports show your own shops." />
+      <EmptyState title="These books are for the whole business" hint="They add up every shop, so they need access to all of them: an Admin can tick every shop on your user (Settings › Users). The reports under Reports show your own shops." />
     </div>
   );
 }

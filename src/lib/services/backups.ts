@@ -189,6 +189,7 @@ export const RUN_AT_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 export async function queueNightlyBackup() {
   const hour = new Date().toISOString().slice(0, 13);
   await enqueue("backup_daily", {}, { idempotencyKey: `backup_daily:${hour}`, priority: 7 });
+  await enqueue("backup_platform", {}, { idempotencyKey: `backup_platform:${hour}`, priority: 7 });
 }
 
 const BUDGET_MS = 120_000;
@@ -305,10 +306,10 @@ export async function backupSummary() {
     ok: sql<number>`count(*) filter (where ${s.backupRuns.status} = 'ok')::int`,
     failed: sql<number>`count(*) filter (where ${s.backupRuns.status} = 'failed')::int`,
     bytes: sql<number>`coalesce(sum(${s.backupRuns.bytes}) filter (where ${s.backupRuns.status} = 'ok'), 0)::bigint`,
-  }).from(s.backupRuns).where(gt(s.backupRuns.startedAt, since));
+  }).from(s.backupRuns).where(and(gt(s.backupRuns.startedAt, since), ne(s.backupRuns.businessId, PLATFORM)));
   const failures = await db.select({ id: s.backupRuns.businessId, name: s.businesses.name, error: s.backupRuns.error, at: s.backupRuns.startedAt, target: s.backupRuns.target })
     .from(s.backupRuns).innerJoin(s.businesses, eq(s.businesses.id, s.backupRuns.businessId))
     .where(and(eq(s.backupRuns.status, "failed"), gt(s.backupRuns.startedAt, since))).orderBy(desc(s.backupRuns.startedAt)).limit(20);
-  const [stored] = await db.select({ n: sql<number>`count(*)::int`, bytes: sql<number>`coalesce(sum(${s.backupRuns.bytes}), 0)::bigint` }).from(s.backupRuns).where(eq(s.backupRuns.status, "ok"));
+  const [stored] = await db.select({ n: sql<number>`count(*)::int`, bytes: sql<number>`coalesce(sum(${s.backupRuns.bytes}), 0)::bigint` }).from(s.backupRuns).where(and(eq(s.backupRuns.status, "ok"), ne(s.backupRuns.businessId, PLATFORM)));
   return { ok: c?.ok ?? 0, failed: c?.failed ?? 0, bytes: Number(c?.bytes ?? 0), failures, stored: { n: stored?.n ?? 0, bytes: Number(stored?.bytes ?? 0) } };
 }

@@ -1,13 +1,15 @@
 import "server-only";
 import { sql, type SQL } from "drizzle-orm";
-import { can, type Session } from "@/lib/auth/session";
+import { seesAllBranches } from "@/lib/auth/locations";
+import type { Session } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
 import type { ReportFilters, Cell, Row } from "./types";
+import { shopClock, shopDate, shopDayBegins } from "@/lib/shop-day";
 export { sumRows } from "./format";
 
 /**
  * SQL building blocks every report shares. All three rules from the lane report apply everywhere:
- *   • windows are two *local* midnights (timestamptz columns, UTC session);
+ *   • windows are two starts of the shop's day on its own clock, `f.dayStart` (timestamptz columns, UTC session);
  *   • every query filters by business_id first;
  *   • location scope is the user's unless they may see every location.
  */
@@ -16,10 +18,13 @@ export { sumRows } from "./format";
 export function window(f: ReportFilters, col: SQL | string): SQL {
   const c = typeof col === "string" ? sql.raw(col) : col;
   const parts: SQL[] = [];
-  if (f.from) parts.push(sql`${c} >= (${f.from}::date)::timestamp at time zone ${f.tz}`);
-  if (f.to) parts.push(sql`${c} < (${f.to}::date + 1)::timestamp at time zone ${f.tz}`);
+  if (f.from) parts.push(sql`${c} >= ${dayBegins(f, sql`${f.from}::date`)}`);
+  if (f.to) parts.push(sql`${c} < ${dayBegins(f, sql`${f.to}::date + 1`)}`);
   return parts.length ? sql.join(parts, sql` and `) : sql`true`;
 }
+
+/** Money only (alias `p` on payments): a bill paid with loyalty points brought nothing in (modules/loyalty.md §7a). */
+export const REAL_MONEY = sql`not exists (select 1 from payment_methods lm where lm.id = p.payment_method_id and lm.kind = 'loyalty')`;
 
 /** Same for a plain `date` column (due_date, expiry_date). */
 export function dateWindow(f: ReportFilters, col: string): SQL {
@@ -30,8 +35,12 @@ export function dateWindow(f: ReportFilters, col: string): SQL {
   return parts.length ? sql.join(parts, sql` and `) : sql`true`;
 }
 
-/** Local calendar day of a timestamptz, as text `YYYY-MM-DD`. */
-export const localDay = (f: ReportFilters, col: string) => sql`(${sql.raw(col)} at time zone ${f.tz})::date::text`;
+/** The shop day of a timestamptz as a `date`, its clock for month / week buckets, and when a day begins. */
+export const dayDate = (f: ReportFilters, col: string) => shopDate(sql.raw(col), f.tz, f.dayStart ?? 0);
+export const dayClock = (f: ReportFilters, col: string) => shopClock(sql.raw(col), f.tz, f.dayStart ?? 0);
+export const dayBegins = (f: ReportFilters, date: SQL) => shopDayBegins(date, f.tz, f.dayStart ?? 0);
+/** The same day as text `YYYY-MM-DD`. */
+export const localDay = (f: ReportFilters, col: string) => sql`${dayDate(f, col)}::text`;
 
 /**
  * Location scope for a nullable `location_id` column. A chosen location wins; otherwise a user without
@@ -40,7 +49,7 @@ export const localDay = (f: ReportFilters, col: string) => sql`(${sql.raw(col)} 
 export function locScope(session: Session, f: ReportFilters, col: string): SQL {
   const c = sql.raw(col);
   if (f.locationId) return sql`${c} = ${f.locationId}`;
-  if (can(session, "location.access_all") || can(session, "report.view_all_locations")) return sql`true`;
+  if (seesAllBranches(session)) return sql`true`;
   return sql`${c} in ${inList(session.locationIds)}`;
 }
 
@@ -49,7 +58,7 @@ export function locScope(session: Session, f: ReportFilters, col: string): SQL {
  * see every location. `col` is a payment_accounts.location_id column like `pa.location_id`.
  */
 export function accountScope(session: Session, col: string): SQL {
-  if (can(session, "location.access_all") || can(session, "report.view_all_locations")) return sql`true`;
+  if (seesAllBranches(session)) return sql`true`;
   const c = sql.raw(col);
   return sql`(${c} is null or ${c} in ${inList(session.locationIds)})`;
 }
@@ -85,12 +94,14 @@ export async function capRows(f: ReportFilters, base: SQL, max: number, keep: st
 }
 
 export const n2 = (v: Cell) => Number(v ?? 0).toFixed(2);
+/** Leaves out expense documents that bought a shop asset (Fixed Assets, not a cost). The tax reports keep them: their tax is claimed like any other. Alias `d`. */
+export const NOT_ASSET = sql`d.asset_ledger_id is null`;
 export const userName = (alias: string) => sql.raw(`${alias}.first_name || coalesce(' ' || ${alias}.last_name, '')`);
 
 /** Locations the user may pick from in the toolbar. */
 export async function reportLocations(session: Session) {
   const db = await getDb();
-  const all = can(session, "location.access_all") || can(session, "report.view_all_locations");
+  const all = seesAllBranches(session);
   const rows = await db.execute<{ id: number; name: string }>(sql`
     select id, name from locations where business_id = ${session.business!.id} and deleted_at is null and is_active
     ${all ? sql`` : sql`and id in ${inList(session.locationIds)}`} order by name`);

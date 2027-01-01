@@ -5,7 +5,7 @@ import { getDb } from "@/lib/db/client";
 import { isDesktop } from "@/lib/runtime";
 import { lanInterfaces, lanUrls, qrSvg } from "@/lib/desktop/lan";
 import { approvalMode, hubHistory, hubNow, listDevices, portReachable, readProbe } from "@/lib/desktop/hub";
-import { hubAlerts, networkChecks, type SyncInfo } from "@/lib/desktop/hub-checks";
+import { hubAlerts, networkChecks, type OffPcInfo, type SyncInfo } from "@/lib/desktop/hub-checks";
 import { ShopPcHealth } from "@/components/settings/shop-pc/ShopPcHealth";
 import { ShopPcDevices } from "@/components/settings/shop-pc/ShopPcDevices";
 import { ShopPcNetwork } from "@/components/settings/shop-pc/ShopPcNetwork";
@@ -65,10 +65,16 @@ export default async function ShopPcPage({ searchParams }: { searchParams: Promi
     const s = await syncStatus(sql).catch(() => null);
     if (s?.last) sync = { on: true, ok: s.last.ok, at: s.last.at, waiting: s.last.waiting, error: s.last.error ?? null, conflicts: s.conflicts };
   }
+  // copies off this PC (docs/38)
+  let offPc: OffPcInfo | null = null;
+  if (process.env.DESKTOP_SETUP !== "direct") {
+    const o = await (await import("@/lib/services/pc-backup")).offPcState(biz).catch(() => null);
+    if (o) offPc = { places: o.places, lastOkAt: o.lastOkAt?.getTime() ?? null };
+  }
   return (
     <div>{header}
       <ShopPcHealth now={now} history={history} hours={hours} probe={probe} sync={sync} direct={process.env.DESKTOP_SETUP === "direct"}
-        address={(await lanUrls())[0]?.replace(/^http:\/\//, "") ?? null} alerts={hubAlerts(now, probe, sync, waiting)} />
+        address={(await lanUrls())[0]?.replace(/^http:\/\//, "") ?? null} alerts={hubAlerts(now, probe, sync, waiting, now.at, offPc)} offPc={offPc} />
     </div>
   );
 }

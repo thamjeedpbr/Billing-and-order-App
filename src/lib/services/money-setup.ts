@@ -14,7 +14,7 @@ export async function moneySetupFor(session: Session, direction: "in" | "out", c
   const locationId = session.user.defaultLocationId ?? session.locationIds[0] ?? null;
   if (!locationId) return { ok: false as const, error: "No location is set for you. Ask the owner to give your user a location under Settings, Users." };
   const [{ methods, accounts }, loc, contact] = await Promise.all([
-    paymentOptions(session),
+    paymentOptions(session, locationId),
     db.select({ name: s.locations.name }).from(s.locations).where(and(eq(s.locations.id, locationId), eq(s.locations.businessId, bid))).limit(1),
     contactId && canPayDues(session, direction)
       ? db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile }).from(s.contacts).where(and(eq(s.contacts.id, contactId), eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt), eq(s.contacts.isDefault, false))).limit(1)

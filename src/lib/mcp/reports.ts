@@ -2,10 +2,11 @@ import "server-only";
 import type { Session } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
 import { REPORTS } from "@/lib/reports/registry";
-import { readFilters, sortRows } from "@/lib/reports/run";
+import { keepsCalendar, readFilters, sortRows } from "@/lib/reports/run";
 import type { ParamDef, ReportDef, ReportResult } from "@/lib/reports/types";
 import { rentalReport } from "@/lib/services/rental-reports";
 import { boughtSold, byBrand, marginSchemeSales, profitPerDevice, usedStock } from "@/lib/services/used-devices-reports";
+import { dayStartOf, shopDay } from "@/lib/dates";
 import { localDate } from "@/lib/reports/range";
 import { taxSystemOf, taxWords } from "@/lib/tax-system";
 import { gate, type Access } from "./catalog";
@@ -74,7 +75,7 @@ export async function runMcpReport(session: Session, access: Access, a: ReportAr
   if (!fits(session, r)) return { error: `The report "${r.key}" is not for this business's tax system or country. Pick one of the keys listed in run_report.` };
   const b = session.business!;
   const tz = b.timeZone ?? "Asia/Kolkata";
-  const period = r.dated ? periodFromArgs(a, localDate(tz), b.fyStartMonth ?? 4) : { from: "", to: "", label: "now (this report has no dates)" };
+  const period = r.dated ? periodFromArgs(a, r.def && keepsCalendar(r.def) ? localDate(tz) : shopDay(new Date(), tz, dayStartOf(b)), b.fyStartMonth ?? 4) : { from: "", to: "", label: "now (this report has no dates)" };
   if ("error" in period) return { error: period.error };
 
   if (r.custom) {
@@ -95,6 +96,8 @@ export async function runMcpReport(session: Session, access: Access, a: ReportAr
   if (a.location_id) sp.locationId = String(a.location_id);
   if (a.view) sp.view = a.view;
   const f = readFilters(session, def, sp, params);
+  // branch targets run to the end of the month, which plain dates don't say
+  if (def.slug === "branches" && (a.period === "this_month" || a.period === "last_month")) f.range = a.period;
   const res = redactReport(session, def, await def.run!(session, f));
   return {
     report: r.key, title: r.title, period: period.label, currency: b.currencyCode,
@@ -104,7 +107,8 @@ export async function runMcpReport(session: Session, access: Access, a: ReportAr
     kpis: res.kpis ?? [],
     columns: res.columns.map((c) => ({ key: c.key, label: c.label, kind: c.kind ?? "text" })),
     rows: clean(sortRows(res.columns, res.rows, f.sort)),
-    totals: res.totals ?? null,
+    totals: res.totals ? clean([res.totals])[0] : null,
+    ...(res.sections?.length ? { more_tables: res.sections.map((x) => { const y = redactReport(session, def, x); return { title: y.title, columns: y.columns.map((c) => ({ key: c.key, label: c.label, kind: c.kind ?? "text" })), rows: clean(y.rows), totals: y.totals ? clean([y.totals])[0] : null, ...(y.note ? { note: y.note } : {}) }; }) } : {}),
     ...(res.note ? { note: res.note } : {}),
     ...(res.truncated ? { truncated: "The report capped its rows — narrow the period or add a filter." } : {}),
   };

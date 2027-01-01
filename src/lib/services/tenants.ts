@@ -4,7 +4,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import { and, eq, sql } from "drizzle-orm";
 import { getControlDb, type Db } from "@/lib/db/client";
 import * as schema from "@/lib/db/schema";
-import { migrateDatabase, schemaVersion, SCHEMA_VERSION } from "@/lib/db/migrate";
+import { CUSTOM_SQL_HASH, migrateDatabase, schemaVersion, SCHEMA_VERSION } from "@/lib/db/migrate";
 import { maskUrl, open, seal } from "@/lib/db/secret-box";
 import { AppError } from "@/lib/errors";
 import { applyShopType, provisionBusiness, seedPermissionRegistry } from "./provision";
@@ -24,12 +24,26 @@ export function tlsFor(url: string): "require" | undefined {
   try { return ["localhost", "127.0.0.1", "::1"].includes(new URL(url).hostname) ? undefined : "require"; } catch { return undefined; }
 }
 
+/**
+ * Supabase's "Direct connection" (db.<project>.supabase.co) answers over IPv6 only: this server may reach it while the
+ * machine that runs the updates after a release can't. Refused wherever an address is saved; null = fine.
+ */
+export function directAddressError(url: string): string | null {
+  let host = "";
+  try { host = new URL(url).hostname; } catch { return null; } // the caller says it isn't an address
+  return /^db\.[a-z0-9]+\.supabase\.co$/i.test(host)
+    ? "This is Supabase's Direct connection, which updates can't always reach. In Supabase press Connect and copy the pooler address instead (Transaction pooler, port 6543; for Direct address the Session pooler, port 5432)."
+    : null;
+}
+
 export type DbCheck = { ok: true; version: string; fresh: boolean; host: string } | { ok: false; error: string };
 
 /** PostgreSQL ≥ 15, may create tables, and empty — or already ours with no business but `businessId` in it. */
 export async function checkDatabase(url: string, businessId?: number): Promise<DbCheck> {
   let host = "";
   try { host = new URL(url).host; } catch { return { ok: false, error: "That isn't a PostgreSQL address (postgres://user:password@host:5432/database)" }; }
+  const direct = directAddressError(url);
+  if (direct) return { ok: false, error: direct };
   const sql = connect(url);
   try {
     const [v] = await sql<{ num: number; version: string }[]>`select current_setting('server_version_num')::int as num, current_setting('server_version') as version`;
@@ -58,6 +72,8 @@ export async function checkDatabase(url: string, businessId?: number): Promise<D
 export async function checkSameBusiness(url: string, businessId: number): Promise<DbCheck> {
   let host = "";
   try { host = new URL(url).host; } catch { return { ok: false, error: "That isn't a PostgreSQL address (postgres://user:password@host:5432/database)" }; }
+  const direct = directAddressError(url);
+  if (direct) return { ok: false, error: direct };
   const sql = connect(url);
   try {
     const [v] = await sql<{ version: string }[]>`select current_setting('server_version') as version`;
@@ -84,6 +100,8 @@ export async function checkSameBusiness(url: string, businessId: number): Promis
  */
 export async function checkDeviceLogin(url: string, businessId: number): Promise<DbCheck> {
   try { new URL(url); } catch { return checkSameBusiness(url, businessId); }
+  const direct = directAddressError(url);
+  if (direct) return { ok: false, error: direct };
   const sql = connect(url);
   try {
     // asked first: without bypassrls, row security hides every business, which would read as "wrong database"
@@ -184,7 +202,8 @@ export async function recordTenant(businessId: number, kind: "cloud" | "offline"
 
 export async function markTenant(businessId: number, status: "ready" | "failed" | "needs_attention", version: number | null, error: string | null) {
   const db = await getControlDb();
-  await db.update(s.tenantDatabases).set({ status, ...(version != null ? { schemaVersion: version } : {}), lastError: error, updatedAt: new Date() }).where(eq(s.tenantDatabases.businessId, businessId));
+  // a database brought up to `version` also has this build's custom SQL (migrateDatabase runs it every time)
+  await db.update(s.tenantDatabases).set({ status, ...(version != null ? { schemaVersion: version, customSqlHash: CUSTOM_SQL_HASH } : {}), lastError: error, updatedAt: new Date() }).where(eq(s.tenantDatabases.businessId, businessId));
 }
 
 /** The address migrations use: the direct one when given (poolers can't always run DDL), else the normal one. */
@@ -194,15 +213,48 @@ async function migrationUrl(t: typeof s.tenantDatabases.$inferSelect) {
   return open(sealed);
 }
 
-/** Bring one business's database to this version (§4). Marks it ready, or needs_attention with the error. */
+/**
+ * Customer links carry their business (`<id>-…`, lib/db/tenant.ts publicToken): that is how a link finds a business with
+ * its own database. Rows saved before that — or in the control database before a move — get the prefix here, in the
+ * business's own database only (in the control database an old link without it still opens, so those rows stay). Shared
+ * invoices / used-phone buy slips (web-store orders keep their ids: the store app holds them), rental quotes, investor
+ * statements; statements of contacts match either form (ledger.ts contactByToken), repair / feedback links always had it.
+ */
+export async function prefixPublicLinks(q: postgres.Sql | postgres.TransactionSql) {
+  await q`update documents set public_id = business_id::text || '-' || public_id
+    where public_id !~ '^[0-9]+-' and (type = 'sale' or (type = 'purchase' and sub_type = 'used_buy')) and source is distinct from 'web'`;
+  await q`update rental_orders set public_token = business_id::text || '-' || public_token where public_token !~ '^[0-9]+-'`;
+  await q`update investors set public_token = business_id::text || '-' || public_token where public_token is not null and public_token !~ '^[0-9]+-'`;
+}
+
+/** A connection error in words: a host with several addresses fails with an empty message and only a code. */
+const connectError = (e: unknown) => (e instanceof Error ? e.message || (e as { code?: string }).code || e.name : String(e));
+
+/**
+ * Bring one business's database to this version (§4). Marks it ready, or needs_attention with the error. When it can't
+ * even be connected to, nothing in it was changed: its status stays as it was, so the version that is live keeps
+ * opening it (a newer build still doesn't: tenantReady compares the schema version).
+ */
 export async function migrateTenant(businessId: number): Promise<{ ok: boolean; version: number; error?: string }> {
   const db = await getControlDb();
   const [t] = await db.select().from(s.tenantDatabases).where(and(eq(s.tenantDatabases.businessId, businessId), eq(s.tenantDatabases.kind, "cloud")));
   if (!t) throw new AppError("This business has no cloud database");
   const client = connect(await migrationUrl(t));
   try {
+    await client`select 1`;
+  } catch (e) {
+    await client.end({ timeout: 5 }).catch(() => {});
+    const error = `Couldn't connect, so nothing was changed: ${connectError(e)}`.slice(0, 500);
+    await db.update(s.tenantDatabases).set({ lastError: error, updatedAt: new Date() }).where(eq(s.tenantDatabases.businessId, businessId));
+    return { ok: false, version: t.schemaVersion, error };
+  }
+  try {
     const { version } = await migrateDatabase(client);
     await seedPermissionRegistry(drizzle(client, { schema, casing: "snake_case" }) as never);
+    await client.begin(async (tx) => {
+      await tx`select set_config('app.sync_apply', 'on', true)`; // also while the business is closed here (docs/40)
+      await prefixPublicLinks(tx);
+    });
     await markTenant(businessId, "ready", version, null);
     return { ok: true, version };
   } catch (e) {
@@ -214,11 +266,14 @@ export async function migrateTenant(businessId: number): Promise<{ ok: boolean; 
   }
 }
 
-/** Every cloud business behind this version — run after each deploy (scripts/migrate-tenants.ts, CI). */
+/**
+ * Every cloud business behind this version — run after each deploy (scripts/migrate-tenants.ts, CI): fewer migrations,
+ * or custom SQL that changed since it last ran there (the sync rules' local tables, functions — no new migration needed).
+ */
 export async function tenantsToMigrate() {
   const db = await getControlDb();
   return db.select({ businessId: s.tenantDatabases.businessId, version: s.tenantDatabases.schemaVersion, status: s.tenantDatabases.status })
-    .from(s.tenantDatabases).where(and(eq(s.tenantDatabases.kind, "cloud"), sql`(${s.tenantDatabases.schemaVersion} < ${SCHEMA_VERSION} or ${s.tenantDatabases.status} = 'needs_attention')`));
+    .from(s.tenantDatabases).where(and(eq(s.tenantDatabases.kind, "cloud"), sql`(${s.tenantDatabases.schemaVersion} < ${SCHEMA_VERSION} or ${s.tenantDatabases.customSqlHash} is distinct from ${CUSTOM_SQL_HASH} or ${s.tenantDatabases.status} = 'needs_attention')`));
 }
 
 /** Cloud businesses whose database can be used now — the cron job runner works through them. */

@@ -3,17 +3,24 @@ import { sql, type SQL } from "drizzle-orm";
 import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
 import { assertServerSession, can, type Session } from "@/lib/auth/session";
+import { myLocationsSql, seesAllBranches } from "@/lib/auth/locations";
 import type { Tx } from "./stock";
 import { lateFee } from "./rental-pricing";
 import { ratesFor, rentalSettings } from "./rental";
 
 /**
  * Rental reports (modules/rental.md §Reports), reminders and the dashboard widget's figures. Read only. Every query is
- * scoped to the business; `rental.report.own` (without `.all`) narrows to the rentals the user created.
+ * scoped to the business and to the user's branches (`rental_orders.location_id`, the fleet location);
+ * `rental.report.own` (without `.all`) narrows to the rentals the user created.
  */
 
+/** `col` is in the user's branches; every branch for whoever sees reports over all of them, as in the other reports. */
+const branches = (session: Session, col: string): SQL => (seesAllBranches(session) ? sql`true` : myLocationsSql(session, col, { nullOpen: false }));
 const own = (session: Session, alias = "r"): SQL =>
-  can(session, "rental.report.all") || can(session, "rental.view_all") ? sql`` : sql`and ${sql.raw(alias)}.created_by = ${session.user.id}`;
+  sql`and ${branches(session, `${alias}.location_id`)} ${can(session, "rental.report.all") || can(session, "rental.view_all") ? sql`` : sql`and ${sql.raw(alias)}.created_by = ${session.user.id}`}`;
+/** Day-to-day lists (reminders, the dashboard widget): the user's own branches, as in the Rentals list. */
+const mine = (session: Session): SQL =>
+  sql`and ${myLocationsSql(session, "r.location_id")} ${can(session, "rental.view_all") ? sql`` : sql`and r.created_by = ${session.user.id}`}`;
 
 export type RentalReportRange = { from: string; to: string };
 
@@ -27,7 +34,7 @@ export async function rentalReportTx(db: Tx, session: Session, q: RentalReportRa
   const bid = session.business!.id, tz = session.business!.timeZone;
   const a = sql`(${q.from}::date::timestamp at time zone ${tz})`;
   const z = sql`((${q.to}::date + 1)::timestamp at time zone ${tz})`;
-  const scope = own(session);
+  const scope = own(session), fleet = branches(session, "l.id");
 
   // billed: every final rental bill (final + interim + cancellation fees) dated in the range
   const [billed] = await db.execute<{ bills: number; total: string; paid: string; tax: string; discount: string }>(sql`
@@ -54,10 +61,10 @@ export async function rentalReportTx(db: Tx, session: Session, q: RentalReportRa
   const [deps] = await db.execute<{ taken: string; kept: string; refunded: string }>(sql`
     select coalesce(sum(p.amount) filter (where p.direction = 'in' and not p.is_refund), 0)::text taken,
            coalesce(sum(p.amount) filter (where p.direction = 'out' and p.is_refund), 0)::text refunded,
-           coalesce((select sum(pa.amount) from payment_allocations pa join payments p2 on p2.id = pa.payment_id join documents d on d.id = pa.document_id
-                      where p2.business_id = ${bid} and p2.purpose = 'deposit' and p2.ref_type = 'rental' and p2.deleted_at is null and d.doc_date >= ${a} and d.doc_date < ${z}), 0)::text kept
-      from payments p
-     where p.business_id = ${bid} and p.purpose = 'deposit' and p.ref_type = 'rental' and p.deleted_at is null and p.paid_at >= ${a} and p.paid_at < ${z}`);
+           coalesce((select sum(pa.amount) from payment_allocations pa join payments p2 on p2.id = pa.payment_id join documents d on d.id = pa.document_id join rental_orders r on r.id = p2.ref_id and r.business_id = ${bid}
+                      where p2.business_id = ${bid} and p2.purpose = 'deposit' and p2.ref_type = 'rental' and p2.deleted_at is null and d.doc_date >= ${a} and d.doc_date < ${z} ${scope}), 0)::text kept
+      from payments p join rental_orders r on r.id = p.ref_id and r.business_id = ${bid}
+     where p.business_id = ${bid} and p.purpose = 'deposit' and p.ref_type = 'rental' and p.deleted_at is null and p.paid_at >= ${a} and p.paid_at < ${z} ${scope}`);
 
   const [counts] = await db.execute<{ created: number; cancelled: number; closed: number }>(sql`
     select count(*) filter (where r.created_at >= ${a} and r.created_at < ${z})::int created,
@@ -107,8 +114,8 @@ export async function rentalReportTx(db: Tx, session: Session, q: RentalReportRa
     )
     select p.id::int product_id, p.name, coalesce(p.rental_tracking, 'bulk') tracking,
            (case when p.rental_tracking = 'unit'
-                 then (select count(*) from product_serials ps join locations l on l.id = ps.location_id where ps.product_id = p.id and l.is_rental_fleet and ps.status in ('in_stock', 'rented', 'damaged', 'under_maintenance'))
-                 else coalesce((select sum(sl.qty_on_hand) from stock_levels sl join locations l on l.id = sl.location_id where sl.product_id = p.id and l.is_rental_fleet), 0) end)::text units,
+                 then (select count(*) from product_serials ps join locations l on l.id = ps.location_id where ps.product_id = p.id and l.is_rental_fleet and ${fleet} and ps.status in ('in_stock', 'rented', 'damaged', 'under_maintenance'))
+                 else coalesce((select sum(sl.qty_on_hand) from stock_levels sl join locations l on l.id = sl.location_id where sl.product_id = p.id and l.is_rental_fleet and ${fleet}), 0) end)::text units,
            coalesce((select sum(b.qty * extract(epoch from (b.e - b.s)) / 3600) from b where b.product_id = p.id and b.e > b.s), 0)::text booked_hours,
            (select count(distinct b.rental_id)::int from b where b.product_id = p.id and b.e > b.s) rentals,
            coalesce((select sum(rl.rent_amount + rl.insurance_amount + rl.late_fee + rl.damage_charge) from rental_lines rl join rental_orders r on r.id = rl.rental_id join documents d on d.id = r.sale_document_id
@@ -137,7 +144,7 @@ export async function rentalReportTx(db: Tx, session: Session, q: RentalReportRa
            coalesce((select sum(extract(epoch from (b.e - b.s)) / 3600) from b where b.serial_id = ps.id and b.e > b.s), 0)::text booked_hours,
            (select count(distinct b.rental_id)::int from b where b.serial_id = ps.id and b.e > b.s) rentals
       from product_serials ps join products p on p.id = ps.product_id join locations l on l.id = ps.location_id
-     where ps.business_id = ${bid} and p.is_rentable and p.rental_tracking = 'unit' and p.deleted_at is null and l.is_rental_fleet
+     where ps.business_id = ${bid} and p.is_rentable and p.rental_tracking = 'unit' and p.deleted_at is null and l.is_rental_fleet and ${fleet}
        and ps.status in ('in_stock', 'rented', 'damaged', 'under_maintenance')
      order by p.name, ps.serial_number`);
   const unitUtilisation = units.map((u) => {
@@ -221,7 +228,7 @@ export async function rentalReminders(session: Session) {
            case when (r.delivery ->> 'required')::boolean then r.delivery ->> 'at' end delivery_at,
            case when (r.delivery ->> 'required')::boolean then r.delivery ->> 'pickupAt' end pickup_at
       from rental_orders r join contacts c on c.id = r.contact_id left join documents d on d.id = r.sale_document_id
-     where r.business_id = ${bid} and ${where} ${can(session, "rental.view_all") ? sql`` : sql`and r.created_by = ${session.user.id}`}
+     where r.business_id = ${bid} and ${where} ${mine(session)}
      order by 6`);
   const outEnd = (day: SQL) => sql`r.status = 'out' and exists (select 1 from rental_bookings b where b.rental_id = r.id and b.status = 'out' and (b.end_at at time zone ${tz})::date = ${day})`;
   const minOutEnd = sql`(select min(b.end_at) from rental_bookings b where b.rental_id = r.id and b.status = 'out')`;
@@ -241,7 +248,7 @@ export async function rentalWidgetData(session: Session) {
   assertServerSession(session);
   const db = await getDb();
   const bid = session.business!.id, tz = session.business!.timeZone;
-  const scope = can(session, "rental.view_all") ? sql`` : sql`and r.created_by = ${session.user.id}`;
+  const scope = mine(session);
   const [k] = await db.execute<{ out_rentals: number; out_units: string; going_today: number; due_today: number; overdue: number }>(sql`
     select count(distinct r.id) filter (where r.status = 'out')::int out_rentals,
            coalesce(sum(b.qty) filter (where b.status = 'out'), 0)::text out_units,

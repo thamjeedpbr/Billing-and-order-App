@@ -1,4 +1,5 @@
 "use client";
+import { payChoices } from "@/lib/payments/branch-accounts";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { loadDuesDetail, payGovernmentDues } from "@/lib/services/deduction-actions";
@@ -62,7 +63,9 @@ function PayDuesModal({ row, sym, today, pay, onClose }: { row: DueRow; sym: str
   const router = useRouter();
   const [pending, start] = useTransition();
   const [err, setErr] = useState<Err>(null);
-  const methods = pay.methods.filter((m) => m.kind !== "credit");
+  const [locationId, setLocationId] = useState(String(pay.defaultLocationId ?? pay.locations[0]?.id ?? ""));
+  const choices = payChoices(pay.methods, pay.accounts, Number(locationId) || null); // a branch's own payment accounts
+  const methods = choices.methods.filter((m) => m.kind !== "credit");
   const fe = (k: string) => err?.fieldErrors?.[k];
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -79,9 +82,9 @@ function PayDuesModal({ row, sym, today, pay, onClose }: { row: DueRow; sym: str
         <div className="grid grid-cols-2 gap-3">
           <Field label={`Amount (${sym})`} required error={fe("amount")}><Input name="amount" type="number" step="0.01" min={0} defaultValue={row.owed} autoFocus /></Field>
           <Field label="Paid on" required error={fe("date")}><Input type="date" name="date" defaultValue={today} /></Field>
-          <Field label="Paid by" required error={fe("paymentMethodId")}><Select name="paymentMethodId" defaultValue={methods.find((m) => m.kind !== "cash")?.id ?? methods[0]?.id}>{methods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field>
-          <Field label="From account" hint="Blank = the method's own"><Select name="accountId" defaultValue=""><option value="">—</option>{pay.accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>
-          <Field label="Location" required error={fe("locationId")}><Select name="locationId" defaultValue={pay.defaultLocationId ?? pay.locations[0]?.id}>{pay.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>
+          <Field label="Paid by" required error={fe("paymentMethodId")}><Select key={methods.map((m) => m.id).join()} name="paymentMethodId" defaultValue={methods.find((m) => m.kind !== "cash")?.id ?? methods[0]?.id}>{methods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field>
+          <Field label="From account" hint="Blank = the method's own"><Select key={choices.accounts.map((a) => a.id).join()} name="accountId" defaultValue=""><option value="">—</option>{choices.accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>
+          <Field label="Location" required error={fe("locationId")}><Select name="locationId" value={locationId} onChange={(e) => setLocationId(e.target.value)}>{pay.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>
           <Field label="Challan / reference" error={fe("referenceNo")}><Input name="referenceNo" placeholder="e.g. ECR or SADAD no." /></Field>
         </div>
         <p className="text-[12px] text-ink-soft">A payment out of <b>{row.ledger ?? "the rule's payable account"}</b> (a PV in Money). It clears what this rule owes, oldest month first.</p>

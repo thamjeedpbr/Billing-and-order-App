@@ -1,21 +1,13 @@
-import { z } from "zod";
-
 /**
  * Share-message templates (modules/tax-and-invoice-templates.md §Share messages): the text the WhatsApp / share
- * buttons start with, editable in Settings › Share messages and saved in `businesses.settings.shareTemplates`.
- * Pure: the settings screen, the share modal and the tests read it.
+ * buttons start with, editable in Settings › Message templates and saved in `businesses.settings.shareTemplates`.
+ * Pure: lib/message-templates.ts, the share modal and the tests read it.
  */
 export const SHARE_KINDS = ["bill", "quote", "receipt", "usedBought", "usedSold"] as const;
 export type ShareKind = (typeof SHARE_KINDS)[number];
-export const SHARE_KIND_LABEL: Record<ShareKind, string> = { bill: "Bill / invoice", quote: "Quotation", receipt: "Payment receipt", usedBought: "Used device: bought from the seller", usedSold: "Used device: sold to the buyer" };
 
 export const SHARE_PLACEHOLDERS = ["customer", "docNo", "amount", "due", "paid", "link", "shop", "date", "device", "imei"] as const;
 export type SharePlaceholder = (typeof SHARE_PLACEHOLDERS)[number];
-export const SHARE_PLACEHOLDER_HINT: Record<SharePlaceholder, string> = {
-  customer: "customer's name (\"Customer\" for walk-in)", docNo: "bill / quote number", amount: "bill total (receipt: amount received)", due: "balance still due",
-  paid: "amount paid so far", link: "link to view the bill online", shop: "your shop's name", date: "bill date",
-  device: "used device: brand, model and storage", imei: "used device: its IMEI / serial",
-};
 
 export const SHARE_DEFAULTS: Record<ShareKind, string> = {
   bill: "Dear {customer}, here is your invoice {docNo} from {shop} for {amount}{dueLine}.\n{link}\nThank you!",
@@ -26,7 +18,6 @@ export const SHARE_DEFAULTS: Record<ShareKind, string> = {
   usedSold: "Dear {customer}, thank you for buying {device} (IMEI {imei}) from {shop}. Your bill {docNo} for {amount}{dueLine}.\n{link}",
 };
 
-export const shareTemplatesSchema = z.object(Object.fromEntries(SHARE_KINDS.map((k) => [k, z.string().trim().max(1000, "Keep it under 1,000 characters")])) as Record<ShareKind, z.ZodString>);
 export type ShareTemplates = Record<ShareKind, string>;
 
 /** The business's templates; a blank or missing one falls back to the default. */

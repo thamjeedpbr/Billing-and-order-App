@@ -1,0 +1,1 @@
+ALTER TABLE "repair_jobs" ADD COLUMN "ref_no" text;

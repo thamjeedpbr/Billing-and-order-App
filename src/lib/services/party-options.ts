@@ -2,7 +2,9 @@ import "server-only";
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
-import type { Session } from "@/lib/auth/session";
+import { can, type Session } from "@/lib/auth/session";
+import { loyaltySettings } from "@/lib/loyalty-config";
+import { loyaltyBalances } from "./loyalty";
 import { customerBalanceSql } from "./customer-balance";
 import type { CustomerOption } from "./sale-options";
 
@@ -61,5 +63,9 @@ export async function partyOptions(session: Session, kind: PartyKind, opts: { q?
     due: kind === "supplier" ? sql<string>`'0'` : sql<string>`case when ${c.isDefault} then '0' else round(${customerBalanceSql(c.id)}, 2)::text end`,
   }).from(c).where(inArray(c.id, ids));
   const order = new Map(ids.map((id, i) => [id, i]));
-  return rows.sort((a, b) => order.get(a.id)! - order.get(b.id)!).map((r) => ({ ...r, priceGroupId: r.priceGroupId == null ? null : Number(r.priceGroupId) }));
+  // a repair customer's points, as the POS shows them (modules/loyalty.md §10)
+  const points = kind === "repair" && can(session, "loyalty.view") ? await loyaltyBalances(db, session.business!.id, ids) : null;
+  const pointsMin = points ? loyaltySettings(session.business!.settings as Record<string, unknown>).minRedeem : null;
+  return rows.sort((a, b) => order.get(a.id)! - order.get(b.id)!).map((r) => ({ ...r, priceGroupId: r.priceGroupId == null ? null : Number(r.priceGroupId),
+    ...(points && !r.isDefault ? { points: points.get(r.id) ?? "0", pointsMin } : {}) }));
 }

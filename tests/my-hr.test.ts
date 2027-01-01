@@ -21,11 +21,11 @@ describe("My HR rules", () => {
     expect(lastFour("AE07 0331 2345 6789 0123 456")).toBe("…3456");
     expect(lastFour(null)).toBeNull();
   });
-  it("the AI tools for HR: reads and leave / reminder writes only — no payroll or settlement writes", () => {
+  it("the AI tools for HR: reads and attendance / leave / reminder writes only — no payroll or settlement writes", () => {
     const hr = CATALOG.filter((e) => e.module === "hrm");
-    expect(hr.map((e) => e.name).sort()).toEqual(["attendance.summary", "leave.ask", "leave.balances", "leave.book", "leave.decide", "leave.requests", "leave.take_back", "my_hr.read", "payroll.runs", "reminders.add", "staff.alerts", "staff.list"]);
+    expect(hr.map((e) => e.name).sort()).toEqual(["attendance.clock", "attendance.mark_day", "attendance.summary", "leave.ask", "leave.balances", "leave.book", "leave.decide", "leave.requests", "leave.take_back", "my_hr.read", "payroll.runs", "reminders.add", "staff.alerts", "staff.list"]);
     for (const e of hr) expect(isForbiddenEntry(e), e.name).toBe(false);
-    expect(hr.filter((e) => e.kind === "write").flatMap((e) => e.permission).sort()).toEqual(["hrm.attendance.manage", "hrm.attendance.manage", "hrm.manage", "hrm.self", "hrm.self"]);
+    expect(hr.filter((e) => e.kind === "write").flatMap((e) => e.permission).sort()).toEqual(["hrm.attendance.clock", "hrm.attendance.manage", "hrm.attendance.manage", "hrm.attendance.manage", "hrm.manage", "hrm.self", "hrm.self"]);
   });
 });
 

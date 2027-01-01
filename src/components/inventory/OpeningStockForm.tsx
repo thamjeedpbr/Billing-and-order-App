@@ -42,7 +42,7 @@ export function OpeningStockForm({ locations, defaultLocationId, sym }: { locati
           <table className="dt">
             <thead><tr><th className="w-8 num">#</th><th>Item</th><th className="w-40">Location</th><th className="w-24 num">Qty</th><th className="w-28 num">Unit cost</th><th className="w-36">Batch no.</th><th className="w-36">Mfg</th><th className="w-36">Expiry</th><th className="w-24 num">Value</th><th className="w-20" /></tr></thead>
             <tbody>
-              {lines.length === 0 && <tr><td colSpan={10} className="py-8 text-center text-ink-soft">Search a product and press <Kbd>Enter</Kbd>.</td></tr>}
+              {lines.length === 0 && <tr><td colSpan={10} className="py-8 text-center text-ink-soft"><span className="sm:hidden">Search above and tap a product</span><span className="max-sm:hidden">Search a product and press <Kbd>Enter</Kbd></span>.</td></tr>}
               {lines.map((l, i) => (
                 <tr key={l.key}>
                   <td className="num text-ink-soft">{i + 1}<input type="hidden" name={`lines[${i}].variationId`} value={l.variationId} /></td>

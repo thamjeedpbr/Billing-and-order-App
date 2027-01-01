@@ -15,6 +15,7 @@ import type { LabelRow } from "@/lib/services/labels";
 import { LabelPages, labelTotal } from "./LabelSheet";
 import { LabelTemplateFields } from "./LabelTemplateFields";
 import { num2, qty as fmtQty } from "@/lib/format";
+import { plainSigns } from "@/lib/currency-signs";
 
 type Row = LabelRow & { priceGroupId: number | null };
 /** A browser tab can't sensibly lay out more than this; a label printer repeats a label by itself, so it has no limit. */
@@ -197,7 +198,7 @@ export function LabelsWorkbench({ initial, from, templates, startTemplateId, pri
                         <Field label="Expiry date"><Input type="date" value={r.expiry ?? ""} onChange={(e) => patch(r.key, { expiry: e.target.value })} /></Field>
                         <Field label="Packed on"><div className="flex gap-1"><Input type="date" value={r.packed ?? ""} onChange={(e) => patch(r.key, { packed: e.target.value })} /><Button type="button" variant="ghost" onClick={() => patch(r.key, { packed: today })}>Today</Button></div></Field>
                         {priceGroups.length > 0 && <Field label="Price from"><Select value={r.priceGroupId ?? ""} onChange={(e) => patch(r.key, { priceGroupId: e.target.value ? Number(e.target.value) : null })}>
-                          <option value="">Normal price</option>{priceGroups.map((g) => <option key={g.id} value={g.id} disabled={!r.groupPrices[String(g.id)]}>{g.name}{r.groupPrices[String(g.id)] ? ` — ${sym}${num2(r.groupPrices[String(g.id)]!.inc)}` : " — not set"}</option>)}
+                          <option value="">Normal price</option>{priceGroups.map((g) => <option key={g.id} value={g.id} disabled={!r.groupPrices[String(g.id)]}>{g.name}{r.groupPrices[String(g.id)] ? ` — ${plainSigns(`${sym}${num2(r.groupPrices[String(g.id)]!.inc)}`)}` : " — not set"}</option>)}
                         </Select></Field>}
                       </div>
                       <p className="pb-1 text-[11.5px] text-ink-soft">These print only when the template has the Batch, Expiry date or Packed on line switched on.</p>

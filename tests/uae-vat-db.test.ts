@@ -94,7 +94,7 @@ run("UAE VAT 201 over saved bills", () => {
         expect(out.xml).toContain('<cbc:EndpointID schemeID="0235">1001234567</cbc:EndpointID>');
         expect(out.xml).toContain('<cbc:EndpointID schemeID="0235">1007654321</cbc:EndpointID>');
         expect(out.xml).toContain('<cbc:TaxInclusiveAmount currencyID="AED">2100.00</cbc:TaxInclusiveAmount>');
-        expect(out.xml).toContain("<cbc:CountrySubentity>Dubai</cbc:CountrySubentity>");
+        expect(out.xml).toContain("<cbc:CountrySubentity>DXB</cbc:CountrySubentity>");
         throw ROLLBACK;
       });
     } catch (e) {

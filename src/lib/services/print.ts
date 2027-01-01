@@ -16,7 +16,7 @@ export async function enqueueJob(tx: Tx, opts: {
     values (${opts.businessId}, ${opts.locationId}, ${opts.printerId}, ${opts.kind}, ${opts.payload}, ${opts.previewText ?? null}, ${opts.refTable ?? null}, ${opts.refId ?? null}, 'queued', now())
     returning id
   `);
-  return job!.id;
+  return Number(job!.id); // bigint arrives as text
 }
 
 const MAX_PRINT_ATTEMPTS = 5;
@@ -60,7 +60,9 @@ export async function ackJob(tx: Tx, agent: { businessId: number; locationId?: n
     update print_jobs
     set status = ${success ? 'printed' : 'failed'},
         last_error = ${success ? null : (error ?? "failed").slice(0, 500)},
-        printed_at = case when ${success} then now() else printed_at end
+        printed_at = case when ${success} then now() else printed_at end,
+        -- a receipt picture (lib/print/picture.ts) is ~150 KB: not kept once it is on paper
+        payload = case when ${success} and payload like '@@IMG:%' then '' else payload end
     where id = ${jobId} and business_id = ${agent.businessId} and status = 'sent'
       ${agent.locationId == null ? sql`` : sql`and location_id = ${agent.locationId}`}
     returning id

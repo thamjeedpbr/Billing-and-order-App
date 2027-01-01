@@ -5,8 +5,10 @@ import { fmtBytes } from "@/lib/format-bytes";
 import { Alert, Badge, Button, Checkbox, Field, Select } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { useTimeZone } from "@/components/phone/CountryContext";
+import { useConfirm } from "@/components/ui/useConfirm";
+import { useGdriveResult } from "./useGdriveResult";
 import { fmtDateTime } from "@/lib/format";
-import { backupDownload, backupNow, saveBusinessBackup, savePlatformBackup, type BackupRunView } from "@/lib/services/backup-admin";
+import { backupDownload, backupNow, disconnectDrive, saveBusinessBackup, savePlatformBackup, type BackupRunView } from "@/lib/services/backup-admin";
 
 /** docs/12 §6c — the daily-backup settings (Super admin) and a business's backups (Settings › Backups). */
 // a server page can't call a function from this "use client" file: it imports fmtBytes from lib/format-bytes
@@ -60,9 +62,39 @@ export function PlatformBackupForm({ policy, summary }: { policy: Policy; summar
   );
 }
 
+type DriveView = { account: string | null; folder: string | null; lastOkAt: string | null; lastError: string | null };
+
+/** The company's own Google Drive as a second copy (docs/31 §A4). */
+function DriveBox({ drive, locked }: { drive: DriveView; locked: boolean }) {
+  const router = useRouter();
+  const tz = useTimeZone();
+  const { ask, confirmDialog } = useConfirm();
+  useGdriveResult();
+  const disconnect = async () => {
+    if (!(await ask({ title: "Stop copying to Google Drive?", message: "New backups no longer go there. Copies already in your Drive stay. To remove Quikpair's access too, use your Google account's permissions page.", confirmLabel: "Disconnect", danger: true }))) return;
+    const r = await disconnectDrive({});
+    if (!r.ok) { toast(r.error.message, "error"); return; }
+    toast("Google Drive disconnected"); router.refresh();
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line px-3 py-2.5 text-[13px]">
+      <div className="min-w-0 flex-1">
+        <b>Google Drive</b>
+        {drive.account
+          ? <span className="block text-ink-soft">A copy of every backup goes to {drive.account}, folder {drive.folder}.{drive.lastOkAt && ` Last copy ${fmtDateTime(drive.lastOkAt, tz)}.`}</span>
+          : <span className="block text-ink-soft">Keep a second copy of every backup in your own Google Drive. Quikpair sees only the files it puts there.</span>}
+        {drive.lastError && <span className="block text-stop">{drive.lastError}</span>}
+      </div>
+      {!locked && drive.account && <Button type="button" variant="ghost" onClick={disconnect}>Disconnect</Button>}
+      {!locked && <Button type="button" variant="secondary" onClick={() => window.location.assign("/api/backups/google/start")}>{drive.account ? "Sign in again" : "Connect Google Drive"}</Button>}
+      {confirmDialog}
+    </div>
+  );
+}
+
 const STATUS: Record<string, { label: string; tone: "green" | "red" | "amber" }> = { ok: { label: "Saved", tone: "green" }, failed: { label: "Failed", tone: "red" }, running: { label: "Running", tone: "amber" } };
 
-export function BusinessBackups({ policy, store, runs, locked = false, destinations = [] }: { policy: Policy; store: "own" | "platform" | "built-in"; runs: BackupRunView[]; locked?: boolean; destinations?: Array<{ slot: string; label: string; encrypted: boolean }> }) {
+export function BusinessBackups({ policy, store, runs, locked = false, destinations = [], drive = null }: { policy: Policy; store: "own" | "platform" | "built-in"; runs: BackupRunView[]; locked?: boolean; destinations?: Array<{ slot: string; label: string; encrypted: boolean }>; drive?: DriveView | null }) {
   const router = useRouter();
   const tz = useTimeZone();
   const [keep, setKeep] = useState<string>(policy.ownKeepDays === null ? "" : String(policy.ownKeepDays));
@@ -112,6 +144,7 @@ export function BusinessBackups({ policy, store, runs, locked = false, destinati
           </>}
         <Button type="button" variant="secondary" className="ml-auto" onClick={now} disabled={busy !== null}>{busy === "now" ? "Starting…" : "Back up now"}</Button>
       </div>
+      {drive && <DriveBox drive={drive} locked={locked} />}
       <p className="text-[12px] text-ink-soft">Older copies are deleted each day. The newest good copy is always kept.</p>
       <div className="overflow-x-auto">
         <table className="w-full text-[12.5px]">

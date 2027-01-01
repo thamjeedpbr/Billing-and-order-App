@@ -1,4 +1,5 @@
 import "server-only";
+import { DEFAULT_ITEM_TYPES } from "./repair-items";
 import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import { layoutContent, type PlacedLabel, type SavedLabelTemplate } from "@/lib/labels";
@@ -9,6 +10,8 @@ import { listLabelTemplates } from "./labels";
 import { getDevice } from "./used-devices";
 import { gradeLabel, usedDeviceSettings } from "./used-devices-config";
 import { batchJobIds, getJob } from "./repair";
+import { layoutIdOf, layoutWarnings, placeSticker } from "@/lib/repair-layout";
+import { jobLayoutValues, layoutFor, layoutTemplate } from "./repair-layouts";
 
 /**
  * The used-phone price tag and the repair job sticker on the shop's label templates (lib/label-kinds.ts). The print
@@ -40,18 +43,32 @@ export async function usedTagLabels(session: Session, serialId: number, qty: num
   return out;
 }
 
-const deviceName = (j: { brand: string | null; model: string | null; colour?: string | null }) => [j.brand, j.model].filter(Boolean).join(" ") + (j.colour ? ` - ${j.colour}` : "") || "Device";
+const deviceName = (j: { brand: string | null; model: string | null; colour?: string | null; deviceType?: string | null }) => [j.brand, j.model].filter(Boolean).join(" ") + (j.colour ? ` - ${j.colour}` : "") || DEFAULT_ITEM_TYPES.find((t) => t.key === j.deviceType)?.label || "Item";
 
-/** A repair job's sticker — one per device of its batch (`one` = just this job). Null when the job isn't there. */
-export async function repairStickerLabels(session: Session, jobId: number, one: boolean, t?: string | null) {
+/**
+ * A repair job's sticker — `qty` per device of its batch (`one` = just this job). Null when the job isn't there.
+ * On the shop's own sticker layout when the branch has one (or `t` = "L12"), else on a label template. `origin` = where
+ * the tracking QR points.
+ */
+export async function repairStickerLabels(session: Session, jobId: number, one: boolean, t: string | null, qty: number, origin: string) {
   const first = Number.isInteger(jobId) && jobId > 0 ? await getJob(session, jobId) : null;
   if (!first) return null;
   const ids = one ? [first.job.id] : await batchJobIds(session, first.job);
   const jobs = (await Promise.all(ids.map((x) => (x === first.job.id ? first : getJob(session, x))))).filter((x): x is NonNullable<typeof x> => !!x);
   const b = session.business!;
+  const n = Math.min(Math.max(Math.floor(qty) || 1, 1), MAX_TAGS);
   const templates = await listLabelTemplates(session);
-  const template = templateForUse(templates, labelUsesOf(b.settings).repairSticker, t);
-  const out: UseLabels<{ jobs: typeof jobs }> = { template, templates, items: [], warnings: [], data: { jobs } };
+  const own = await layoutFor(session, "sticker", first.job.locationId, layoutIdOf(t));
+  // a template (or "builtin") picked on the page wins over the branch's layout
+  const layout = t && !layoutIdOf(t) ? null : own.layout;
+  const data = { jobs, layout, layouts: own.layouts.map((l) => ({ id: l.id, name: l.name })), qty: n };
+  if (layout) {
+    const values = await jobLayoutValues(session, jobs, origin);
+    return { template: layoutTemplate(layout), templates, items: jobs.map((j, i) => ({ key: `rj${j.job.id}`, qty: n, els: placeSticker(layout.design, values[i]!) })),
+      warnings: [...new Set(values.flatMap((v) => layoutWarnings(layout.design, v)))], data } satisfies UseLabels<typeof data>;
+  }
+  const template = templateForUse(templates, labelUsesOf(b.settings).repairSticker, layoutIdOf(t) ? null : t);
+  const out: UseLabels<typeof data> = { template, templates, items: [], warnings: [], data };
   if (!template) return out;
   // the business's own zone (the page and the label-printer action must print the same date)
   const tz = b.timeZone || displayTimeZone();
@@ -60,9 +77,9 @@ export async function repairStickerLabels(session: Session, jobId: number, one: 
   for (const j of jobs) {
     const l = layoutContent(repairStickerContent({
       jobNo: j.job.jobNo, customer: j.customer?.name ?? null, mobile: j.job.isInternal ? null : j.customer?.mobile ?? null, device: deviceName(j.job),
-      problem: j.job.problems.join(", ") || j.job.description || null, received: day(j.job.createdAt), promised: j.job.promisedAt ? day(j.job.promisedAt) : null, warranty: !!j.job.isWarranty,
+      problem: j.job.problems.join(", ") || null, note: j.job.description?.replace(/\s+/g, " ").trim() || null, received: day(j.job.createdAt), promised: j.job.promisedAt ? day(j.job.promisedAt) : null, warranty: !!j.job.isWarranty,
     }), template);
-    out.items.push({ key: `rj${j.job.id}`, qty: 1, els: l.els });
+    out.items.push({ key: `rj${j.job.id}`, qty: n, els: l.els });
     for (const w of l.warnings) warnings.add(w);
   }
   out.warnings = [...warnings];

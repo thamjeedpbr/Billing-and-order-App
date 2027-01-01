@@ -2,8 +2,9 @@
 import Link from "next/link";
 import { Badge } from "@/components/ui";
 import { InfiniteTable, type Col, type Page } from "@/components/ui/InfiniteTable";
-import { RowActions } from "@/components/ui/RowActions";
-import { fmt } from "@/components/documents/money";
+import { PhoneCard } from "@/components/ui/PhoneCard";
+import { RowActions, type RowAction } from "@/components/ui/RowActions";
+import { fmt, fmtPlain } from "@/components/documents/money";
 import type { stockPage } from "@/lib/services/list-actions";
 import { fmtDateShort, qty as qtyF } from "@/lib/format";
 import { useTimeZone } from "@/components/phone/CountryContext";
@@ -49,7 +50,7 @@ export function StockTable({ initial, loadMore, sym, showValue, canAdjust, canHi
       const sale = Number(r.qty) * Number(r.sellPriceInc);
       if (!showValue) return <span className="tabular-nums">{fmt(sale, sym)}</span>;
       const avg = Number(r.layerQty) > 0 ? Number(r.costValue) / Number(r.layerQty) : 0;
-      return <span className="whitespace-nowrap font-semibold tabular-nums" title={`${avg ? `Average cost ${fmt(avg, sym)} · ` : ""}At sale price ${fmt(sale, sym)}`}>{fmt(r.costValue, sym)}</span>;
+      return <span className="whitespace-nowrap font-semibold tabular-nums" title={`${avg ? `Average cost ${fmtPlain(avg, sym)} · ` : ""}At sale price ${fmtPlain(sale, sym)}`}>{fmt(r.costValue, sym)}</span>;
     } },
     { key: "exp", label: "Nearest expiry", render: (r) => {
       if (!r.nearestExpiry) return <span className="text-ink-soft">—</span>;
@@ -64,6 +65,18 @@ export function StockTable({ initial, loadMore, sym, showValue, canAdjust, canHi
       ...(canAdjust ? [{ kind: "link", icon: "adjust", title: "Adjust stock", href: `/inventory/adjustments/new?variation=${r.variationId}&loc=${r.locationId}`, rowKey: "a" } as const] : []),
     ]} /> },
   ];
-  return <InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => `${r.variationId}-${r.locationId}`} rowHref={canHistory ? history : undefined} empty={empty}
+  const card = (r: Row) => {
+    const q = Number(r.qty), alert = r.alertQty != null ? Number(r.alertQty) : null, reserved = Number(r.reserved), d = r.nearestExpiry ? daysUntil(r.nearestExpiry) : null;
+    const acts: RowAction[] = [
+      { kind: "link", icon: "eye", title: "View", href: `/products/${r.productId}` },
+      ...(canHistory ? [{ kind: "link", icon: "doc", title: "History", href: history(r) } as const] : []),
+      ...(canAdjust ? [{ kind: "link", icon: "adjust", title: "Adjust", href: `/inventory/adjustments/new?variation=${r.variationId}&loc=${r.locationId}` } as const] : []),
+    ];
+    return <PhoneCard name={<>{r.name}{r.variation !== "DEFAULT" && <span className="font-normal text-ink-soft"> - {r.variation}</span>}</>} no={[r.sku, r.location].filter(Boolean).join(" · ")}
+      amount={<>{qtyF(q)}{r.unit && <span className="text-[13px] font-normal text-ink-soft"> {r.unit}</span>}</>}
+      lines={[`Value ${fmt(showValue ? r.costValue : q * Number(r.sellPriceInc), sym)}`, reserved > 0 ? `${qtyF(reserved)} kept for orders` : null, r.nearestExpiry ? `Expires ${fmtDateShort(r.nearestExpiry, tz)}` : null]}
+      pills={<>{q <= 0 ? <Badge tone="red">Out of stock</Badge> : alert != null && q <= alert ? <Badge tone="amber">Low</Badge> : <Badge tone="green">In stock</Badge>}{d != null && d <= 15 && <Badge tone={d <= 3 ? "red" : "amber"}>{d < 0 ? "Expired" : `${d}d left`}</Badge>}</>} acts={acts} />;
+  };
+  return <InfiniteTable mobileCard={card} columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => `${r.variationId}-${r.locationId}`} rowHref={canHistory ? history : undefined} empty={empty}
     keys={{ hints: [...(canHistory ? [["H", "history"] as [string, string]] : []), ...(canAdjust ? [["A", "adjust"] as [string, string]] : [])] }} />;
 }

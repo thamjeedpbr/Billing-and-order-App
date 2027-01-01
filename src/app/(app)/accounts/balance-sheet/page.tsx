@@ -33,7 +33,7 @@ export default async function BalanceSheetPage({ searchParams }: { searchParams:
       <PageHeader title="Balance Sheet" subtitle={`as of ${asOf}`} tabs={<AccountsTabs current="bs" show={{ chart: can(session, "account.view"), pl: can(session, "report.profit_loss"), bs: can(session, "report.balance_sheet") }} />} />
       <DateFilter asOf={asOf} extra={<span className={`ml-auto text-[12.5px] font-medium ${balanced ? "text-accent" : "text-red-700"}`}>{balanced ? "✓ Balanced" : `Out by ${fmt(bs.difference, sym)}`}</span>} />
       <TwoSided leftTitle="Liabilities & capital" rightTitle="Assets" left={left} right={right} leftTotal={bs.liabTotal} rightTotal={bs.assetTotal} sym={sym} to={asOf} flipLeft />
-      <p className="mt-2 text-[11.5px] text-ink-soft">A customer who paid in advance shows as a negative debtor, a supplier you paid ahead as a negative creditor.</p>
+      <p className="mt-2 text-[11.5px] text-ink-soft">A customer who paid in advance is under Advances from Customers, a supplier you paid ahead under Advances to Suppliers.</p>
     </div>
   );
 }

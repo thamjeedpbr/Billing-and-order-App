@@ -3,6 +3,7 @@ import { getDb, schema } from "@/lib/db/client";
 import { stockDrift } from "@/lib/services/stock";
 import { documentTotalsDrift } from "@/lib/services/doc-check";
 import { logEvent } from "@/lib/db/log";
+import { ZatcaPacer } from "@/lib/zatca/pace";
 
 // docs/12 — producer API. Detects a Cloudflare Queue binding when present (paid tier); otherwise inserts into `jobs`.
 export type JobClass = "light" | "heavy";
@@ -15,12 +16,17 @@ export const JOB_REGISTRY: Record<string, { class: JobClass; handler: (job: type
   repair_daily: { class: "light", handler: async () => ({ done: true, result: await repairDaily() }) },
   // docs/32 §6: papers / dates coming up for staff — one email per business to whoever gets HR reminders
   hrm_daily: { class: "light", handler: async () => ({ done: true, result: await hrmDaily() }) },
+  // modules/accounting.md §Fixed assets: every finished month of depreciation not posted yet
+  depreciation_daily: { class: "light", handler: async () => ({ done: true, result: await depreciationDaily() }) },
   // docs/26: old AI tool-call rows, used sign-in codes, AI apps that never signed in — control database only
   ai_prune: { class: "light", handler: async () => ({ done: true, result: await (await import("@/lib/mcp/prune")).pruneAi() }) },
   // docs/27 §6: old shop-front sign-in codes and signed-out customer sessions — the control database and each own database
   // docs/29 §5a: every database's size against its limit; log databases (and log lines in main databases) trimmed — control only
   db_size_check: { class: "light", handler: async () => ({ done: true, result: await (await import("@/lib/services/db-size")).checkDatabaseSizes() }) },
   store_prune: { class: "light", handler: async () => ({ done: true, result: await (await import("@/lib/store/prune")).pruneStore() }) },
+  // docs/29 §5a + docs/18 §B3a: synced changes every reader has, resolved sync conflicts, finished jobs / print / scale
+  // sends and store API errors — every database (a PC's too, from its desktop shell)
+  db_housekeep: { class: "light", handler: async () => ({ done: true, result: await dbHousekeep() }) },
   // WhatsApp Cloud API auto-messages (services/whatsapp.ts): queued inside the record's transaction, retried with back-off
   // docs/30 §4: video uploads that never finished are marked failed (daily)
   video_housekeep: { class: "light", handler: async () => ({ done: true, result: await (await import("@/lib/services/video")).videoHousekeep(await getDb()) }) },
@@ -33,11 +39,17 @@ export const JOB_REGISTRY: Record<string, { class: JobClass; handler: (job: type
   storage_copy: { class: "light", handler: async (job) => (await import("@/lib/files/manage")).storageCopyJob(job) },
   // docs/12 §6c — every business's data to its store each night (and "Back up now"); old copies deleted
   backup_daily: { class: "light", handler: async (job) => (await import("@/lib/services/backups")).backupDailyJob(job) },
+  // docs/31 §A5 — the main database itself, to every place set in Super admin › Storage
+  backup_platform: { class: "light", handler: async (job) => (await import("@/lib/services/platform-backup")).platformBackupJob(job) },
   backup_now: { class: "light", handler: async (job) => (await import("@/lib/services/backups")).backupNowJob(job) },
   backup_check: { class: "light", handler: async (job) => (await import("@/lib/services/backups")).backupCheckJob(job) },
   subscription_reminders: { class: "light", handler: async () => ({ done: true, result: await (await import("@/lib/services/mail-notices")).subscriptionReminders() }) },
   // docs/27 §7d: ask Razorpay to refund an online payment (the refund row is already in the books), retried with back-off
   razorpay_refund: { class: "light", handler: async (job) => (await import("@/lib/services/online-pay")).razorpayRefundJob(job) },
+  // docs/41 §5: a table's order that was to be paid online and wasn't is dropped, after asking Razorpay once more
+  qr_unpaid: { class: "light", handler: async (job) => (await import("@/lib/services/qr-order")).dropUnpaidJob(job) },
+  // docs/41 §8: an offer to the guests who agreed, now or at its time, a slice per run
+  offer_send: { class: "light", handler: async (job) => (await import("@/lib/services/offers")).offerSendJob(job) },
   // Saudi Arabia, ZATCA Phase 2 (services/zatca.ts): report a signed simplified bill / clear a standard one, retried with back-off
   zatca_submit: { class: "light", handler: async (job) => (await import("@/lib/services/zatca")).zatcaSubmitJob(job) },
   // docs/36 M1 (services/zatca-watch.ts), hourly: email the owner once per ZATCA problem; its tick is also the Monitor's "background run" (M5)
@@ -45,6 +57,9 @@ export const JOB_REGISTRY: Record<string, { class: JobClass; handler: (job: type
   // UAE (services/asp.ts): a B2B bill's PINT AE XML to the business's Accredited Service Provider, retried with back-off
   asp_send: { class: "light", handler: async (job) => (await import("@/lib/services/asp")).aspSendJob(job) },
 };
+
+/** The businesses the daily and hourly work is for: active, and not closed here for a move to their shop PC (docs/40). */
+const OPEN = sql`${schema.businesses.isActive} and not exists (select 1 from sync_closed c where c.business_id = ${schema.businesses.id})`;
 
 /**
  * Hourly (enqueued by /api/cron): rental maintenance holds that start put the unit under maintenance, holds that end put
@@ -55,7 +70,7 @@ async function rentalDaily() {
   const { rentalDailyTx } = await import("@/lib/services/rental-extras");
   const db = await getDb();
   const done: Record<number, unknown> = {};
-  for (const b of await db.select({ id: schema.businesses.id, mods: schema.businesses.enabledModules, settings: schema.businesses.settings, currencySymbol: schema.businesses.currencySymbol, timeZone: schema.businesses.timeZone, countryId: schema.businesses.countryId }).from(schema.businesses).where(sql`${schema.businesses.isActive}`)) {
+  for (const b of await db.select({ id: schema.businesses.id, mods: schema.businesses.enabledModules, settings: schema.businesses.settings, currencySymbol: schema.businesses.currencySymbol, timeZone: schema.businesses.timeZone, countryId: schema.businesses.countryId }).from(schema.businesses).where(OPEN)) {
     if (!(b.mods as Record<string, boolean> | null)?.rental) continue;
     try { done[b.id] = await db.transaction((tx) => rentalDailyTx(tx, b.id)); } catch (e) { done[b.id] = { error: e instanceof Error ? e.message : String(e) }; }
     // due-back / overdue WhatsApp messages (only when switched on in Settings › Messaging)
@@ -71,7 +86,7 @@ async function rentalDaily() {
 async function repairDaily() {
   const db = await getDb();
   const done: Record<number, unknown> = {};
-  for (const b of await db.select({ id: schema.businesses.id, mods: schema.businesses.enabledModules, settings: schema.businesses.settings, currencySymbol: schema.businesses.currencySymbol, timeZone: schema.businesses.timeZone, countryId: schema.businesses.countryId }).from(schema.businesses).where(sql`${schema.businesses.isActive}`)) {
+  for (const b of await db.select({ id: schema.businesses.id, mods: schema.businesses.enabledModules, settings: schema.businesses.settings, currencySymbol: schema.businesses.currencySymbol, timeZone: schema.businesses.timeZone, countryId: schema.businesses.countryId }).from(schema.businesses).where(OPEN)) {
     if (!(b.mods as Record<string, boolean> | null)?.repair) continue;
     try { done[b.id] = await db.transaction(async (tx) => (await import("@/lib/services/whatsapp")).whatsappRepairWarrantyScan(tx, b)); } catch (e) { done[b.id] = { error: e instanceof Error ? e.message : String(e) }; }
   }
@@ -89,7 +104,7 @@ async function hrmDaily() {
   const { withBusiness } = await import("@/lib/db/tenant");
   const db = await getDb();
   const done: Record<number, unknown> = {};
-  for (const b of await db.select({ id: schema.businesses.id, name: schema.businesses.name, mods: schema.businesses.enabledModules, timeZone: schema.businesses.timeZone }).from(schema.businesses).where(sql`${schema.businesses.isActive}`)) {
+  for (const b of await db.select({ id: schema.businesses.id, name: schema.businesses.name, mods: schema.businesses.enabledModules, timeZone: schema.businesses.timeZone }).from(schema.businesses).where(OPEN)) {
     if (!(b.mods as Record<string, boolean> | null)?.hrm) continue;
     try {
       done[b.id] = await db.transaction(async (tx) => {
@@ -102,6 +117,20 @@ async function hrmDaily() {
         return { alerts: d.alerts.length, sent: d.to.length };
       });
     } catch (e) { done[b.id] = { error: e instanceof Error ? e.message : String(e) }; }
+  }
+  return done;
+}
+
+/** Daily (enqueued by /api/cron): depreciation of the months that ended. One business failing never stops the rest. */
+async function depreciationDaily() {
+  const { postDepreciationTx } = await import("@/lib/services/fixed-assets");
+  const db = await getDb();
+  const done: Record<number, unknown> = {};
+  for (const b of await db.select({ id: schema.businesses.id }).from(schema.businesses).where(OPEN)) {
+    try { const r = await db.transaction((tx) => postDepreciationTx(tx, b.id)); if (r.months) done[b.id] = r; } catch (e) {
+      done[b.id] = { error: e instanceof Error ? e.message : String(e) };
+      console.error("depreciation", { businessId: b.id, error: e instanceof Error ? e.message : String(e) });
+    }
   }
   return done;
 }
@@ -125,7 +154,7 @@ async function zatcaWatchRun() {
 async function stockDriftCheck() {
   const db = await getDb();
   const drift: Record<number, number> = {};
-  for (const b of await db.select({ id: schema.businesses.id }).from(schema.businesses).where(sql`${schema.businesses.isActive}`)) {
+  for (const b of await db.select({ id: schema.businesses.id }).from(schema.businesses).where(OPEN)) {
     // bills whose header figures don't add up (review M8) — same report-only rule
     const docs = await documentTotalsDrift(db, b.id);
     if (docs.length) {
@@ -159,18 +188,32 @@ export async function runLightJobs(worker = "cf-cron", limit = 5) {
   // sending; a WhatsApp message cut off between Meta's yes and our 'done' goes out a second time)
   await db.execute(sql`select release_stuck_jobs()`).catch((e) => console.error("release_stuck_jobs", e instanceof Error ? e.message : e));
   const claimed = await db.execute<typeof schema.jobs.$inferSelect>(sql`select * from claim_jobs('light', ${worker}, ${limit}, 120)`);
+  // ZATCA sends: one at a time with a pause; after a 429 the rest wait for the next run, their attempt not counted
+  const zatca = new ZatcaPacer();
   for (const job of claimed) {
     const def = JOB_REGISTRY[job.kind];
+    if (job.kind === "zatca_submit" && !(await zatca.next())) {
+      await db.execute(sql`update jobs set status='queued', attempts = greatest(attempts - 1, 0), run_after = now() + interval '1 minute',
+        locked_at=null, locked_by=null where id=${job.id}`);
+      continue;
+    }
     try {
       if (!def) throw new Error(`unknown job kind ${job.kind}`);
       const out = await def.handler(job);
       if (out.done) await db.execute(sql`update jobs set status='done', result=${JSON.stringify(out.result ?? null)}::jsonb, finished_at=now() where id=${job.id}`);
       else await db.execute(sql`update jobs set status='queued', progress=${JSON.stringify(out.progress)}::jsonb, locked_at=null, locked_by=null where id=${job.id}`);
     } catch (e) {
+      zatca.saw(e);
       const msg = e instanceof Error ? e.message : String(e);
       await db.execute(sql`update jobs set status = case when attempts >= max_attempts then 'failed' else 'queued' end,
         run_after = now() + (interval '30 seconds' * power(2, attempts)), last_error=${msg}, locked_at=null, locked_by=null where id=${job.id}`);
     }
   }
   return claimed.length;
+}
+
+async function dbHousekeep() {
+  const sync = await (await import("@/lib/sync/prune")).pruneSync((await getDb()).$client);
+  const cleanup = await (await import("@/lib/services/db-cleanup")).nightlyCleanup();
+  return { sync, cleanup };
 }

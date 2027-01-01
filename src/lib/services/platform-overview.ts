@@ -5,7 +5,8 @@ import { getControlDb, getDb } from "@/lib/db/client";
 import { idList, newestFirst, overLog, type LogPart } from "@/lib/db/log-read";
 import { currentTenant, withBusiness } from "@/lib/db/tenant";
 import { requireSuperAdmin } from "@/lib/auth/session";
-import { subscriptionState, type SubInfo } from "@/lib/platform/subscription";
+import { companyPrice, subscriptionState, type SubInfo } from "@/lib/platform/subscription";
+import type { ModuleOverrides } from "@/lib/modules/registry";
 import { days, inr, PER } from "@/lib/platform/admin-format";
 
 /**
@@ -29,14 +30,21 @@ export type AdminBusinessRow = {
   sub: SubInfo;
 };
 
+/** What a company pays, as the Plan tab works it out (companyPrice): its own price or the plan's, and its shops. */
+function paysOf(price: string | null, period: string | null, features: SubInfo["features"] | null, customPrice: string | null, customPeriod: string | null, moduleOverrides: ModuleOverrides | null) {
+  if (price == null || period == null) return { price: null, period: null, custom_price: null };
+  const p = companyPrice({ price, period, features }, { customPrice, customPeriod, moduleOverrides });
+  return { price: p.price, period: p.period, custom_price: p.custom };
+}
+type PriceCols = { plan_price: string | null; plan_period: string | null; features: SubInfo["features"] | null; own_price: string | null; custom_period: string | null; module_overrides: ModuleOverrides | null };
+
 export async function listBusinessesAdmin(): Promise<AdminBusinessRow[]> {
   await requireSuperAdmin();
   const db = await getControlDb();
-  const rows = await db.execute<Omit<AdminBusinessRow, "sub">>(sql`
+  const rows = await db.execute<Omit<AdminBusinessRow, "sub" | "price" | "period" | "custom_price"> & PriceCols>(sql`
     select b.id, b.name, b.created_at, b.is_active, b.subdomain,
-      p.id as plan_id, p.name as plan, coalesce(sub.custom_price, p.price)::text as price,
-      case when p.period = 'none' then p.period else coalesce(sub.custom_period, p.period) end as period,
-      (sub.custom_price is not null or (p.period <> 'none' and sub.custom_period is not null)) as custom_price, p.grace_days, sub.status, sub.period_end, sub.updates_until,
+      p.id as plan_id, p.name as plan, p.price::text as plan_price, p.period as plan_period, p.features, sub.custom_price::text as own_price, sub.custom_period, sub.module_overrides,
+      p.grace_days, sub.status, sub.period_end, sub.updates_until,
       td.kind as data_kind, td.status as data_status, td.host as data_host,
       -- its own database: count its logins here; in this database: its users
       case when td.kind = 'cloud' then (select count(*)::int from login_directory ld where ld.business_id = b.id)
@@ -57,9 +65,9 @@ export async function listBusinessesAdmin(): Promise<AdminBusinessRow[]> {
       for (const f of found) owners.set(Number(f.business_id), f.email);
     } catch { /* no auth schema */ }
   }
-  return rows.map((r) => ({
+  return rows.map(({ plan_price, plan_period, features, own_price, custom_period, module_overrides, ...r }) => ({
     // bigint columns come back from raw SQL as strings
-    ...r, id: Number(r.id), plan_id: r.plan_id == null ? null : Number(r.plan_id), owner: r.owner ?? owners.get(Number(r.id)) ?? null,
+    ...r, ...paysOf(plan_price, plan_period, features, own_price, custom_period, module_overrides), id: Number(r.id), plan_id: r.plan_id == null ? null : Number(r.plan_id), owner: r.owner ?? owners.get(Number(r.id)) ?? null,
     sub: subscriptionState(r.status ? { status: r.status, periodEnd: r.period_end } : null, r.plan ? { name: r.plan, graceDays: r.grace_days ?? 0, features: {} } : null),
   }));
 }
@@ -272,6 +280,11 @@ export function describeActivity(a: Pick<ActivityRow, "entity" | "action" | "cha
     "business.switched_off": "switched the business off",
     "business.switched_on": "switched the business on",
     "subscription.plan_assigned": "set the plan",
+    "subscription.locations_changed": c.to === "plan" ? "set its locations back to the plan's number" : `set its location limit to ${c.to}`,
+    "subscription.location_price_changed": c.to ? `set its price per shop to ${inr(String(c.to))}` : "took its price per shop away",
+    "location.added_by_admin": `added the shop ${c.name ?? ""}`.trim(),
+    "location.turned_off_by_admin": `turned the shop ${c.name ?? ""} off`,
+    "location.turned_on_by_admin": `turned the shop ${c.name ?? ""} on`,
     "subscription.payment_recorded": c.amount ? `recorded a payment of ${inr(String(c.amount))}` : "recorded a payment",
     "subscription.status_active": "reactivated the subscription",
     "subscription.status_suspended": "suspended the subscription",

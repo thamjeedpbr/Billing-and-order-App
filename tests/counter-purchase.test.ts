@@ -1,4 +1,5 @@
 import "../src/lib/env/load";
+import { expectContactBooks } from "./support/contact-check";
 import { describe, it, expect } from "vitest";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -68,6 +69,7 @@ run("quick purchase from the counter", () => {
         // a batch-tracked item has to go through Purchases
         await expect(quickPurchaseTx(tx, session, { contactId: S, locationId: L, docDate: today, referenceNo: null, lines: [{ variationId: Number(bv!.id), quantity: 1, price: 5 }], paymentMethodId: null, accountId: null })).rejects.toThrow(/batch/);
 
+        await expectContactBooks(tx);
         throw ROLLBACK;
       });
     } catch (e) {

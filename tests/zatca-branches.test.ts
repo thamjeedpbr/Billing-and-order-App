@@ -9,7 +9,7 @@ import type { Session } from "../src/lib/auth/session";
 import type { Tx } from "../src/lib/services/stock";
 import { saveSaleTx, saleSchema } from "../src/lib/services/sale-post";
 import { seedTaxPreset } from "../src/lib/services/seed-defaults";
-import { addressProblems, retireUnitsTx, saveShopZatcaAddress, sellerAddressFor, shopAddress, unitForShop, zatcaExpiring, zatcaOverview, zatcaSettings } from "../src/lib/services/zatca";
+import { addressProblems, retireUnitsTx, sellerOfUnit, unitSellerOf, unitSellerProblems, saveShopZatcaAddress, sellerAddressFor, shopAddress, unitForShop, zatcaExpiring, zatcaOverview, zatcaSettings } from "../src/lib/services/zatca";
 import { seal } from "../src/lib/db/secret-box";
 import { countryByCode } from "../src/lib/countries";
 import { newPrivateKey, keyToHex } from "../src/lib/zatca/csr";
@@ -36,6 +36,16 @@ describe("shop addresses", () => {
     expect(sellerAddressFor(z, { ...jeddah, building: "56" }).city).toBe("Riyadh");
     expect(sellerAddressFor(z, {}).city).toBe("Riyadh");
     expect(addressProblems(shopAddress({ street: "x", building: "12", district: "d", city: "c", postalZone: "1" }))).toEqual(["building number (4 digits)", "postal code (5 digits)"]);
+  });
+  it("a device's own company and branch details win over the business's; incomplete ones are named per field", () => {
+    const biz = { name: "Biz Trading", taxNumber1: "310122393500003" };
+    expect(sellerOfUnit(null, biz, z, {})).toMatchObject({ name: "Biz Trading", vatNumber: "310122393500003", address: { city: "Riyadh" } });
+    const own = unitSellerOf({ name: " Branch Co ", vatNumber: "300000000000003", crn: "1010101010", industry: "Food", address: { street: "S", building: "1111", district: "D", city: "Jeddah", postalZone: "22222" } })!;
+    expect(sellerOfUnit(own, biz, z, {})).toMatchObject({ name: "Branch Co", vatNumber: "300000000000003", address: { city: "Jeddah" } });
+    expect(unitSellerOf({ name: "x" })).toBeNull(); // no VAT number: not stored details, the business's apply
+    expect(unitSellerProblems(own)).toEqual({});
+    expect(Object.keys(unitSellerProblems({ ...own, name: "", vatNumber: "123", crn: "12", address: { ...own.address, building: "1", postalZone: "", additional: "12" } })).sort())
+      .toEqual(["additional", "building", "crn", "postalZone", "sellerName", "vatNumber"]);
   });
 });
 
@@ -72,6 +82,9 @@ run("ZATCA per shop", () => {
             productionToken: "dG9rZW4=", productionSecret: await seal("s3cret"), certificate: testCertificate(key), status: "active", certExpiresAt: new Date(Date.now() + 400 * 86_400_000), lastHash: FIRST_PIH }).returning({ id: schema.zatcaUnits.id }))[0]!.id);
         };
         const uBiz = await unit(null, "POS-ALL"), uR = await unit(R, "POS-R"), uJ = await unit(J, "POS-J");
+        // Jeddah's device was set up with its own company and branch details (Settings › ZATCA › device form)
+        await tx.execute(sql`update zatca_units set seller = ${JSON.stringify({ name: "Jeddah Branch Co", vatNumber: "300000000000003", crn: "4030000000", industry: "Retail",
+          address: { street: "Tahlia St", building: "5678", district: "Al Andalus", city: "Jeddah", postalZone: "23326", additional: "" } })}::jsonb where id = ${uJ}`);
 
         const userRow = (await tx.query.users.findFirst({ where: (u, { eq }) => eq(u.businessId, bid) }))!;
         const [cash] = await tx.execute<{ id: number }>(sql`select id from payment_methods where business_id = ${bid} and kind = 'cash' and deleted_at is null limit 1`);
@@ -96,6 +109,9 @@ run("ZATCA per shop", () => {
         expect(r1.xml).toContain("<cbc:CityName>Riyadh</cbc:CityName>");
         expect(j1.xml).toContain("<cbc:CityName>Jeddah</cbc:CityName>");
         expect(j1.xml).toContain("<cbc:BuildingNumber>5678</cbc:BuildingNumber>");
+        expect(j1.xml).toContain("Jeddah Branch Co");
+        expect(j1.xml).toContain("300000000000003");
+        expect(r1.xml).not.toContain("Jeddah Branch Co"); // Riyadh's device has no details of its own: the business's
 
         // 3. a shop without its own unit signs on the business-wide unit, with its own address
         const d1 = await zdoc((await sell(D)).id);

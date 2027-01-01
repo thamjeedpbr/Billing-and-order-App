@@ -4,6 +4,7 @@ import { Button } from "@/components/ui";
 import { fmt } from "@/components/documents/money";
 import { useConfirm } from "@/components/ui/useConfirm";
 import { Sheet } from "./Sheet";
+import { printAgain, useCounterPrinter } from "./receipt-print";
 import type { Done } from "./types";
 
 export function DoneSheet({
@@ -22,20 +23,22 @@ export function DoneSheet({
   const [completing, setCompleting] = useState(false);
   const [delivering, setDelivering] = useState(false);
   const { ask, confirmDialog } = useConfirm();
+  const printer = useCounterPrinter();
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
+      if (document.querySelector("[data-modal-top]")) return; // "Receipt not printed" is open over it: read that first
       if (e.key === "Escape") {
         e.preventDefault();
         onNew();
-      } else if (e.key === "Enter" && !done.isOrder) {
+      } else if (e.key === "Enter" && (!done.isOrder || done.quick)) {
         e.preventDefault();
         onNew();
       }
     };
     window.addEventListener("keydown", k, true);
     return () => window.removeEventListener("keydown", k, true);
-  }, [onNew, done.isOrder]);
+  }, [onNew, done.isOrder, done.quick]);
 
   const due = Number(done.due ?? 0) > 0.005 ? Number(done.due) : 0;
   return (
@@ -61,7 +64,7 @@ export function DoneSheet({
 
       {done.delivered && (
         <div className="mt-4 rounded-lg border border-[#c9d9f8] bg-brand-soft p-2.5 text-center text-[14px] font-semibold text-accent-2">
-          ✓ Handed over to the customer
+          ✓ Completed
         </div>
       )}
 
@@ -90,7 +93,7 @@ export function DoneSheet({
         </div>
       )}
 
-      {done.isOrder && onCompleteOrder && (
+      {done.isOrder && !done.quick && onCompleteOrder && (
         <div className="mt-4">
           <Button
             variant="money"
@@ -111,7 +114,7 @@ export function DoneSheet({
       )}
 
       <div className="mt-3 grid grid-cols-3 gap-2">
-        <Button variant="secondary" onClick={() => window.open(`/print/doc/sale/${done.id}`, "_blank", "width=420,height=700")}>
+        <Button variant="secondary" onClick={() => printAgain(done.id, printer)}>
           Print
         </Button>
         <Button

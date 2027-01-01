@@ -1,10 +1,12 @@
 import "server-only";
+import { canSetTimeTargets } from "@/lib/services/branch-targets";
 import { sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { can, type Session } from "@/lib/auth/session";
 import type { ReportDef, ReportFilters, ReportResult, Row } from "@/lib/reports/types";
-import { window, locScope, n2, capRows } from "@/lib/reports/sql";
-import { repairSettings, statusLabels, REPAIR_OPEN, REPAIR_STATUS_LABEL } from "@/lib/services/repair-settings";
+import { claimRowsSql } from "@/lib/services/repair-claims";
+import { window, dateWindow, dayDate, locScope, n2, capRows } from "@/lib/reports/sql";
+import { repairSettings, statusLabels, REPAIR_OPEN, REPAIR_STATUS_LABEL, type TimeTarget } from "@/lib/services/repair-settings";
 
 /**
  * Repair reports (modules/repair.md §Reports), listed in the Reports hub under Repairs and run on `/reports/<slug>`.
@@ -33,7 +35,7 @@ function scope(session: Session, f: ReportFilters, alias = "j"): SQL {
  * movements plus what the outside parts cost — repair_line_costs). Revenue is after the job (bill) discount: each line
  * gives up the same share (1 − discount ÷ items total), as on the invoice. Alias `bm`.
  */
-const BILL_MONEY = sql`
+export const BILL_MONEY = sql`
   left join lateral (
     select coalesce(sum(dl.quantity * dl.unit_price_exc) filter (where not (p.manage_stock or p.stock_from_variation_id is not null) and rc.document_line_id is null), 0) * (case when d.subtotal > 0 then 1 - d.discount_amount / d.subtotal else 1 end) as labour,
            coalesce(sum(dl.quantity * dl.unit_price_exc) filter (where p.manage_stock or p.stock_from_variation_id is not null or rc.document_line_id is not null), 0) * (case when d.subtotal > 0 then 1 - d.discount_amount / d.subtotal else 1 end) as parts,
@@ -282,7 +284,29 @@ const CLAIM_LINES = sql`
     from document_lines dl join products p on p.id = dl.product_id join variations v on v.id = dl.variation_id
     left join repair_line_costs rc on rc.document_line_id = dl.id`;
 
+/** Every time a repair warranty was claimed, fixed on the spot or as a new job, by claim date. */
+async function claimHistory(session: Session, f: ReportFilters): Promise<ReportResult> {
+  const db = await getDb();
+  const from = sql`from ${claimRowsSql(session.business!.id, f.tz)} c join repair_jobs j on j.id = c.job_id`;
+  const where = sql`${scope(session, f)} and ${dateWindow(f, "c.claimed_on")}`;
+  const [k] = await db.execute<Row>(sql`select count(*)::int as claims, count(distinct c.job_id)::int as jobs, count(*) filter (where c.new_job_id is null)::int as spot ${from} where ${where}`);
+  const { rows, truncated, whole } = await capRows(f, sql`
+    select c.claimed_on::text as claimed_on, j.job_no, '/repairs/' || j.id as _href, ct.display_name as customer, trim(coalesce(j.brand, '') || ' ' || coalesce(j.model, '')) as device, j.imei,
+           (select count(*) from ${claimRowsSql(session.business!.id, f.tz)} x where x.job_id = c.job_id and (x.claimed_on, x.created_at, coalesce(x.new_job_id, 0)) <= (c.claimed_on, c.created_at, coalesce(c.new_job_id, 0)))::int as claim_no,
+           c.problem, coalesce(c.work_done, case when n.id is not null then 'New job ' || n.job_no end) as done, ${TECH} as technician
+      ${from} join contacts ct on ct.id = j.contact_id left join repair_jobs n on n.id = c.new_job_id left join users u on u.id = j.technician_id
+     where ${where} order by c.claimed_on desc, c.created_at desc, c.new_job_id desc nulls last`, MAX, []);
+  return {
+    columns: [{ key: "claimed_on", label: "Claimed on", kind: "date" }, { key: "job_no", label: "Job", href: "_href" }, { key: "customer", label: "Customer" }, { key: "device", label: "Item" }, { key: "imei", label: "Number" },
+      { key: "claim_no", label: "Claim no.", kind: "int", noTotal: true }, { key: "problem", label: "Problem" }, { key: "done", label: "What was done" }, { key: "technician", label: "Technician" }],
+    rows, truncated, whole,
+    kpis: [{ label: "Claims", value: String(k?.claims ?? 0), kind: "int" }, { label: "Jobs claimed on", value: String(k?.jobs ?? 0), kind: "int" }, { label: "Fixed on the spot", value: String(k?.spot ?? 0), kind: "int" }],
+    note: "Every claim on a repair warranty in the period, by the day it was claimed. Technician is the one on the first job. Claim no. counts the claims on that job.",
+  };
+}
+
 async function warrantyClaims(session: Session, f: ReportFilters): Promise<ReportResult> {
+  if (f.view === "history") return claimHistory(session, f);
   const db = await getDb();
   const showCost = can(session, "repair.view_part_cost");
   const where = sql`${scope(session, f)} and j.is_warranty and ${window(f, "j.created_at")}`;
@@ -364,11 +388,14 @@ async function warrantyExpiring(session: Session, f: ReportFilters): Promise<Rep
 async function dailyTrend(session: Session, f: ReportFilters): Promise<ReportResult> {
   const db = await getDb();
   const rows = await db.execute<Row>(sql`
-    with r as (select (j.created_at at time zone ${f.tz})::date as day, count(*)::int as n from repair_jobs j where ${scope(session, f)} and ${window(f, "j.created_at")} group by 1),
-         d as (select (j.delivered_at at time zone ${f.tz})::date as day, count(*)::int as n, coalesce(sum(doc.grand_total), 0) as value
+    with r as (select ${dayDate(f, "j.created_at")} as day, count(*)::int as n from repair_jobs j where ${scope(session, f)} and ${window(f, "j.created_at")} group by 1),
+         d as (select ${dayDate(f, "j.delivered_at")} as day, count(*)::int as n, coalesce(sum(doc.grand_total), 0) as value
                  from repair_jobs j left join documents doc on doc.id = j.sale_document_id and doc.status = 'final'
                 where ${scope(session, f)} and j.status = 'delivered' and ${window(f, "j.delivered_at")} group by 1),
-         x as (select (j.updated_at at time zone ${f.tz})::date as day, count(*)::int as n from repair_jobs j where ${scope(session, f)} and j.status in ('cancelled','returned_unrepaired') and ${window(f, "j.updated_at")} group by 1),
+         -- the day it was cancelled or returned, from its history: a later note or edit moves updated_at, not this
+         x as (select ${dayDate(f, "e.at")} as day, count(*)::int as n from repair_jobs j
+                 cross join lateral (select coalesce((select max(h.at) from repair_status_events h where h.job_id = j.id and h.to_status = j.status and h.from_status is distinct from h.to_status), j.updated_at, j.created_at) as at) e
+                where ${scope(session, f)} and j.status in ('cancelled','returned_unrepaired') and ${window(f, "e.at")} group by 1),
          days as (select day from r union select day from d union select day from x)
     select days.day::text as day, coalesce(r.n, 0) as received, coalesce(d.n, 0) as delivered, coalesce(x.n, 0) as closed, coalesce(d.value, 0)::text as billed
       from days left join r on r.day = days.day left join d on d.day = days.day left join x on x.day = days.day
@@ -417,7 +444,90 @@ async function openAgeing(session: Session, f: ReportFilters): Promise<ReportRes
   };
 }
 
+// ---------------------------------------------------------------- every item, by its number
+/**
+ * One row per item: when it came in, who worked on it, what was done and fitted, when it was ready and handed back.
+ * Grouped by branch. The view picks which date the period is about. Days to repair are calendar days on the shop's
+ * clock, came in → ready (→ delivered when it was never marked ready).
+ */
+async function repairItems(session: Session, f: ReportFilters): Promise<ReportResult> {
+  const showCost = can(session, "repair.view_part_cost");
+  const at = f.view === "ready" ? "j.ready_at" : f.view === "delivered" ? "j.delivered_at" : "j.created_at";
+  const day = (c: string) => sql`(${sql.raw(c)} at time zone ${f.tz})::date`;
+  const qty = sql`case when l.quantity <> 1 then ' × ' || trim_scale(l.quantity) else '' end`;
+  const { rows, all, truncated, whole } = await capRows(f, sql`
+    select loc.name as branch, j.job_no, '/repairs/' || j.id as _href, j.created_at::text as received, coalesce(j.imei, '') as imei, coalesce(j.ref_no, '') as ref_no, coalesce(j.notes, '') as comment, trim(coalesce(j.brand, '') || ' ' || coalesce(j.model, '')) as device,
+           c.display_name as customer, array_to_string(j.problems, ', ') as problem, ${TECH} as engineer, j.status, x.work, x.parts, j.ready_at::text as ready, j.delivered_at::text as delivered,
+           ${day("coalesce(j.ready_at, j.delivered_at)")} - ${day("j.created_at")} as days,
+           coalesce(x.cost, 0)::text as cost, case when d.status = 'final' then d.doc_no end as invoice, case when d.status = 'final' then d.grand_total end::text as billed
+      from repair_jobs j join locations loc on loc.id = j.location_id join contacts c on c.id = j.contact_id left join users u on u.id = j.technician_id
+      left join documents d on d.id = j.sale_document_id
+      left join lateral (select string_agg(coalesce(l.description, l.product) || ${qty}, ', ' order by l.id) filter (where not l.is_stock and not l.is_outside) as work,
+                                string_agg(coalesce(l.description, l.product) || ${qty}, ', ' order by l.id) filter (where l.is_stock or l.is_outside) as parts,
+                                sum(l.cost) filter (where l.is_stock or l.is_outside) as cost
+                           from (${CLAIM_LINES}) l where l.document_id = j.sale_document_id) x on true
+     where ${scope(session, f)} and ${window(f, at)}
+     order by loc.name, loc.id, ${sql.raw(at)}, j.id`, MAX, ["days", "cost", "billed", "ready", "delivered"]);
+  const settings = repairSettings(session.business!.settings), labels = statusLabels(settings);
+  const took = all.flatMap((r) => (r.days == null ? [] : [Number(r.days)]));
+  return {
+    columns: [
+      { key: "branch", label: "Branch", group: true }, { key: "job_no", label: "Job", href: "_href" }, { key: "received", label: "Received", kind: "datetime" }, { key: "imei", label: "IMEI / serial no.", kind: "mono" },
+      ...(settings.refLabel ? [{ key: "ref_no", label: settings.refLabel, kind: "mono" as const }] : []), { key: "device", label: "Item" }, { key: "customer", label: "Customer" }, { key: "problem", label: "Problem" }, { key: "comment", label: "Comment" }, { key: "engineer", label: "Engineer" }, { key: "status", label: "Status" }, { key: "work", label: "Work done" }, { key: "parts", label: "Parts used" },
+      { key: "ready", label: "Ready", kind: "datetime" }, { key: "delivered", label: "Delivered", kind: "datetime" }, { key: "days", label: "Days to repair", kind: "int", noTotal: true, blank: true },
+      ...(showCost ? [{ key: "cost", label: "Part cost", kind: "money" as const }] : []), { key: "invoice", label: "Invoice", kind: "mono" }, { key: "billed", label: "Invoice amount", kind: "money", blank: true },
+    ],
+    rows: rows.map((r) => { const o: Row = { ...r, status: labels[String(r.status)] ?? r.status }; if (!showCost) delete o.cost; return o; }), truncated, whole,
+    kpis: [
+      { label: "Items", value: String(all.length), kind: "int", tone: "blue" },
+      { label: "Ready or delivered", value: String(took.length), kind: "int", tone: "green" },
+      { label: "Avg days to repair", value: took.length ? (took.reduce((a, n) => a + n, 0) / took.length).toFixed(1) : "—", kind: "text", hint: "Received → ready" },
+      { label: "Invoiced", value: all.reduce((a, r) => a + Number(r.billed ?? 0), 0).toFixed(2), kind: "money" },
+    ],
+    note: "Every item taken in for repair. Days to repair are counted from the day it came in to the day it was ready. The invoice amount includes tax and is there once the item is delivered. Part cost is what the parts cost the shop.",
+  };
+}
+
+/**
+ * How fast each branch repairs (modules/repair.md §Repair time): items that became ready in the period, by calendar days
+ * on the shop's clock from the day they came in, against the two targets of Settings › Branch targets. An item handed
+ * back without being marked ready counts from its delivery; cancelled and returned ones don't count.
+ */
+async function repairTime(session: Session, f: ReportFilters): Promise<ReportResult> {
+  const db = await getDb(), [a, b] = repairSettings(session.business!.settings).timeTargets as [TimeTarget, TimeTarget];
+  const days = sql`((coalesce(j.ready_at, j.delivered_at) at time zone ${f.tz})::date - (j.created_at at time zone ${f.tz})::date)`;
+  const got = await db.execute<Row>(sql`
+    select loc.name as branch, count(*)::int as done, count(*) filter (where ${days} <= ${a.days})::int as fast, count(*) filter (where ${days} <= ${b.days})::int as ok, coalesce(sum(${days}), 0)::int as days
+      from repair_jobs j join locations loc on loc.id = j.location_id
+     where ${scope(session, f)} and j.status in ('ready', 'delivered') and ${window(f, "coalesce(j.ready_at, j.delivered_at)")}
+     group by loc.id, loc.name order by loc.name, loc.id`);
+  const cell = (key: string, n: number, done: number, target: number) => { const p = (n * 100) / done; return { [key]: p.toFixed(1), [`${key}_mark`]: target, [`${key}_note`]: `${n} job${n === 1 ? "" : "s"}`, [`${key}_bad`]: Math.round(p) < target ? 1 : 0 }; };
+  const line = (done: number, fast: number, ok: number, d: number): Row => ({ done, ...cell("fast", fast, done, a.pct), ...cell("ok", ok, done, b.pct), later: done - ok, avg: (d / done).toFixed(1) });
+  const sum = (k: string) => got.reduce((n, r) => n + Number(r[k]), 0);
+  const all = got.length ? line(sum("done"), sum("fast"), sum("ok"), sum("days")) : null;
+  const within = (n: number) => `Within ${n} day${n === 1 ? "" : "s"}`;
+  return {
+    columns: [
+      { key: "branch", label: "Branch" }, { key: "done", label: "Completed", kind: "int", figure: true },
+      { key: "fast", label: `${within(a.days)} (target ${a.pct}%)`, kind: "bar", noTotal: true }, { key: "ok", label: `${within(b.days)} (target ${b.pct}%)`, kind: "bar", noTotal: true },
+      { key: "later", label: "Later", kind: "int" }, { key: "avg", label: "Average days", kind: "qty", noTotal: true },
+    ],
+    rows: got.map((r) => ({ branch: r.branch, ...line(Number(r.done), Number(r.fast), Number(r.ok), Number(r.days)) })),
+    totals: all,
+    kpis: all ? [
+      { label: "Completed", value: String(all.done), kind: "int", tone: "blue" },
+      { label: within(a.days), value: `${Math.round(Number(all.fast))}%`, kind: "text", tone: all.fast_bad ? "red" : "green", hint: `target ${a.pct}%` },
+      { label: within(b.days), value: `${Math.round(Number(all.ok))}%`, kind: "text", tone: all.ok_bad ? "red" : "green", hint: `target ${b.pct}%` },
+      { label: "Average days", value: String(all.avg), kind: "text", hint: "Received → ready" },
+    ] : [],
+    note: `Items that became ready in these dates, counted from the day they came in to the day they were ready. An item that moved to another branch counts for the branch that has it now. Below the target is red. ${canSetTimeTargets(session) ? "Change the targets in Settings › Locations › Branch targets." : ""}`.trim(),
+  };
+}
+
 export const REPAIR_REPORTS: ReportDef[] = [
+  { slug: "repair-items", title: "Repairs by IMEI", group: "repair", module: "repair", perm: "repair.report.own|repair.report.all", defaultRange: "this_month", description: "Every item by branch: IMEI, received, engineer, work done, parts used, ready, delivered, days taken and invoice amount.",
+    views: [{ value: "received", label: "By date received", hint: "Items that came in during the period" }, { value: "ready", label: "By date ready", hint: "Items that became ready in the period" }, { value: "delivered", label: "By date delivered", hint: "Items handed back in the period" }], run: repairItems },
+  { slug: "repair-time", title: "Repair time by branch", group: "repair", module: "repair", perm: "repair.report.own|repair.report.all", defaultRange: "this_month", description: "Per branch: items completed, how many within each target time, how many later and the average days.", run: repairTime },
   { slug: "repair-jobs-summary", title: "Jobs summary", group: "repair", module: "repair", perm: "repair.report.own|repair.report.all", defaultRange: "this_month", description: "Jobs received by status now, delivered, turnaround, overdue and came-back counts.", run: jobsSummary },
   { slug: "repair-profit", title: "Repair profit", group: "repair", module: "repair", perm: "repair.report.own|repair.report.all", defaultRange: "this_month", description: "Per delivered job: labour, parts billed, part cost, profit and margin.", run: repairProfit },
   { slug: "repair-parts-used", title: "Parts used", group: "repair", module: "repair", perm: "repair.report.own|repair.report.all", defaultRange: "this_month", description: "Parts that went into delivered jobs: quantity, billed and cost.", run: partsUsed },
@@ -427,7 +537,7 @@ export const REPAIR_REPORTS: ReportDef[] = [
   { slug: "repair-reentry", title: "Re-entry rate", group: "repair", module: "repair", perm: "repair.report.own|repair.report.all", defaultRange: "quarter", description: "Delivered jobs that came back, by technician or by problem.",
     views: [{ value: "technician", label: "By technician", hint: "Per technician of the first job" }, { value: "problem", label: "By problem", hint: "Per problem chip" }], run: reentryRate },
   { slug: "repair-warranty-claims", title: "Warranty claims", group: "repair", module: "repair", perm: "repair.report.own|repair.report.all", defaultRange: "this_month", description: "Warranty jobs in the period: labour given free and what the parts cost the shop, per job, technician or part.",
-    views: [{ value: "jobs", label: "By job", hint: "One row per warranty job" }, { value: "technician", label: "By technician", hint: "Technician of the first job" }, { value: "part", label: "By part", hint: "Parts used on warranty jobs" }], run: warrantyClaims },
+    views: [{ value: "jobs", label: "By job", hint: "One row per warranty job" }, { value: "technician", label: "By technician", hint: "Technician of the first job" }, { value: "part", label: "By part", hint: "Parts used on warranty jobs" }, { value: "history", label: "Claim history", hint: "Every claim with its date, also those fixed on the spot" }], run: warrantyClaims },
   { slug: "repair-warranty-expiring", title: "Warranty expiring", group: "repair", module: "repair", perm: "repair.report.own|repair.report.all", dated: false, description: "Delivered jobs whose repair or part warranty ends in the next 7, 30 or 90 days.",
     views: [{ value: "7", label: "Next 7 days", hint: "Ending this week" }, { value: "30", label: "Next 30 days", hint: "Ending this month" }, { value: "90", label: "Next 90 days", hint: "Ending this quarter" }], run: warrantyExpiring },
   { slug: "repair-daily-trend", title: "Daily trend", group: "repair", module: "repair", perm: "repair.report.own|repair.report.all", defaultRange: "this_month", description: "Per day: devices received, delivered and cancelled / returned.", run: dailyTrend },

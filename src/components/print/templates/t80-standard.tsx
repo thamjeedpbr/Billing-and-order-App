@@ -21,7 +21,7 @@ export function T80Standard({ doc, s, autoClose }: TemplateProps) {
   const h = doc.tax.zatca || s.headings[doc.kind]?.en || !bill ? heading(doc, { ...s, style: { ...s.style, language: doc.tax.zatca ? "bilingual" : s.style.language } }) : null;
   const n = sellerNames(doc, s);
   return (
-    <ThermalSheet s={s} autoClose={autoClose}>
+    <ThermalSheet s={s} autoClose={autoClose} status={doc.status}>
       <Sections s={s} order={T80_STANDARD_SECTIONS} required={doc.tax.zatca ? ["title", "qr"] : []} parts={{
         header: s.header.mode === "html" && s.header.html ? <ThermalHtml doc={doc} s={s} which="header" /> : (<>
           <div className="c b" style={{ fontSize: 15 }}>{n.en}</div>

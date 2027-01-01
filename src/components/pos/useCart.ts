@@ -1,11 +1,11 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import Decimal from "decimal.js";
 import type { loadDraftAction } from "@/lib/services/sales";
 import { useNow } from "@/components/ui/useNow";
 import { itemName } from "@/lib/format";
 import { resolveScan, scaleQuantity } from "@/lib/barcode/scan";
-import { D, lineMath, newCartKey, whenLabel } from "./types";
+import { billMath, lineMath, newCartKey, whenLabel } from "./types";
 import type { Catalog, Item, Stations, Customer, Line } from "./types";
 import type { SerialPick } from "@/lib/services/line-scan";
 
@@ -54,6 +54,7 @@ export function useCart({
   onSerialRefused,
   onPickUnit,
   fetchItems,
+  addUnknown,
 }: {
   catalog: Catalog;
   stations: Stations;
@@ -79,6 +80,11 @@ export function useCart({
   onPickUnit?: (item: Item, qty: number) => void;
   /** The page carried only part of a big catalogue (`catalog.more`): search / scan / a category asks the server for the rest. */
   fetchItems?: (by: { q?: string; categoryId?: number }) => Promise<Item[]>;
+  /**
+   * Scan to add (modules/products.md): a barcode no item has — PosScreen makes the product (or opens the New product
+   * window) and hands back the new item for the cart; null = nothing to add now.
+   */
+  addUnknown?: (code: string) => Promise<Item | null>;
 }) {
   // ----- items found on the server (a business with more items than the page carries) -----
   const [extra, setExtra] = useState<Item[]>([]);
@@ -95,6 +101,8 @@ export function useCart({
     if (found.length) setExtra((ex) => { const have = new Set(ex.map((i) => i.variationId)); const add = found.filter((i) => !have.has(i.variationId)); return add.length ? [...ex, ...add] : ex; });
     return found;
   }, [baseCatalog.more, fetchItems]);
+  /** An item made or changed at the counter (Scan to add / Add details): it joins the list, replacing its old copy. */
+  const upsertItem = useCallback((it: Item) => setExtra((ex) => [...ex.filter((i) => i.variationId !== it.variationId), it]), []);
   const [lines, setLines] = useState<Line[]>([]);
   /** Travels with every attempt to post this cart, so a retry after a lost answer returns the bill already made. */
   const cartKey = useRef(newCartKey());
@@ -127,7 +135,7 @@ export function useCart({
   const [groupVariants, setGroupVariantsState] = useState(true);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- reads the device preference once on mount (pre-dates the split)
   useEffect(() => { try { if (localStorage.getItem("pos.variants") === "separate") setGroupVariantsState(false); } catch {} }, []);
-  const setGroupVariants = (v: boolean) => { setGroupVariantsState(v); try { localStorage.setItem("pos.variants", v ? "grouped" : "separate"); } catch {} };
+  const setGroupVariants = useCallback((v: boolean) => { setGroupVariantsState(v); try { localStorage.setItem("pos.variants", v ? "grouped" : "separate"); } catch {} }, []);
   // Kitchen & Order Mode state
   const [orderType, setOrderType] = useState<OrderType>(null);
   const [promisedMins, setPromisedMins] = useState<number>(10);
@@ -151,17 +159,23 @@ export function useCart({
     for (const i of catalog.items) if (i.baseVariationId) m.set(i.baseVariationId, [...(m.get(i.baseVariationId) ?? []), i]);
     return m;
   }, [catalog.items]);
-  const items = useMemo(() => {
-    const t = q.trim().toLowerCase();
+  // each item's lower-case name / Arabic name / SKU, built once per catalogue rather than on every key press
+  // ("\0" between them: a search term never spans two)
+  const searchKey = useMemo(() => new Map(catalog.items.map((i) => [i, `${itemName(i.name, i.variation)}\0${i.nameAr ?? ""}\0${i.sku}`.toLowerCase()])), [catalog.items]);
+  const visible = useCallback((raw: string) => {
+    const t = raw.trim().toLowerCase();
     const shown = catalog.items.filter(
       // a search looks through everything, not just the Featured tab
-      (i) => (cat == null || (cat === "featured" ? !!t || i.isFeatured : i.categoryId === cat)) && (!t || itemName(i.name, i.variation).toLowerCase().includes(t) || !!i.nameAr?.toLowerCase().includes(t) || i.sku.toLowerCase().includes(t) || i.barcode === q.trim())
+      (i) => (cat == null || (cat === "featured" ? !!t || i.isFeatured : i.categoryId === cat)) && (!t || !!searchKey.get(i)?.includes(t) || i.barcode === raw.trim())
     );
     if (!groupVariants) return shown;
     // grouped: a variant rides on its core item's tile; it gets a tile of its own only when the search found it but not its core ("alpha")
     const ids = new Set(shown.map((i) => i.variationId));
     return shown.filter((i) => !i.baseVariationId || !ids.has(i.baseVariationId));
-  }, [catalog.items, cat, q, groupVariants]);
+  }, [catalog.items, searchKey, cat, groupVariants]);
+  // the grid follows the search box a beat behind on a slow tablet: typing (or a scanner's burst) stays responsive
+  const shownQ = useDeferredValue(q);
+  const items = useMemo(() => visible(shownQ), [visible, shownQ]);
 
   const priceOf = useCallback((i: Item, pg: number | null = priceGroupId) => Number((pg != null && i.groupPrices[String(pg)]) || i.sellPriceInc), [priceGroupId]);
 
@@ -212,7 +226,7 @@ export function useCart({
   /** Hold a tile: one fewer of that item (the line added last), the line goes at 0. Returns whether any is left to take off. */
   const linesRef = useRef(lines);
   useEffect(() => { linesRef.current = lines; }, [lines]);
-  const takeOne = (variationIds: readonly number[]) => {
+  const takeOne = useCallback((variationIds: readonly number[]) => {
     const ls = linesRef.current;
     let idx = -1;
     for (let k = ls.length - 1; k >= 0; k--) if (variationIds.includes(ls[k]!.variationId)) { idx = k; break; }
@@ -222,7 +236,7 @@ export function useCart({
     linesRef.current = next;
     setLines(next);
     return next.some((l) => variationIds.includes(l.variationId));
-  };
+  }, []);
   const setLine = (k: string, p: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === k ? { ...l, ...p } : l)));
   /** The core item and its variants a cart line can switch between (none → the item has no variants). */
   const variantChoices = (variationId: number) => {
@@ -288,12 +302,19 @@ export function useCart({
       }
       if (r && !r.ok) { onSerialRefused?.(r.message); return; }
     }
+    // a product barcode no item has: Scan to add makes it a product and puts it in the cart
+    if (addUnknown && /^\d{8,14}$/.test(code)) {
+      setQ("");
+      const it = await addUnknown(code);
+      if (it) { upsertItem(it); add(it); }
+      return;
+    }
     // a camera code that is not a barcode / SKU / IMEI: put it in the search box so the list shows what matches
     if (typeof scanned === "string") { setQ(code); return; }
     // the name search; the list above also matches part of a SKU, but Enter only takes a name match
     const lc = code.toLowerCase();
     const byName = (i: Item) => itemName(i.name, i.variation).toLowerCase().includes(lc) || !!i.nameAr?.toLowerCase().includes(lc);
-    const pick = items.find(byName) ?? found.find(byName);
+    const pick = visible(code).find(byName) ?? found.find(byName); // what the box says now, not the grid a beat behind
     if (pick) {
       add(pick);
       setQ("");
@@ -303,9 +324,7 @@ export function useCart({
   // ----- totals -----
   const sub = lines.reduce((a, l) => a.plus(lineMath(l).total), new Decimal(0));
   const tax = lines.reduce((a, l) => a.plus(lineMath(l).tax), new Decimal(0));
-  const disc = discountType === "percentage" ? sub.mul(D(discountValue)).div(100) : D(discountValue);
-  const raw = Decimal.max(sub.minus(disc), 0);
-  const total = roundToWhole ? raw.toDecimalPlaces(0) : raw.toDecimalPlaces(2);
+  const { disc, total } = billMath(sub, discountType, discountValue, roundToWhole);
 
   // ----- kept on this device -----
   const [restored, setRestored] = useState(false);
@@ -335,14 +354,30 @@ export function useCart({
     /* eslint-enable react-hooks/set-state-in-effect */
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount
   }, []);
+  // Kept a moment after the last change, not on every key press (a big cart is a big synchronous write); a page being
+  // closed or hidden writes at once.
+  const pendingSave = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (!restored || !storageKey) return;
-    try {
-      if (!lines.length && draftId == null) { localStorage.removeItem(storageKey); return; }
-      const c: SavedCart = { v: 1, at: Date.now(), cartKey: cartKey.current, lines, customer, priceGroupId, draftId, draftOrigin, discountType, discountValue, orderType, promisedMins, later, stationId };
-      localStorage.setItem(storageKey, JSON.stringify(c));
-    } catch { /* storage full or blocked: the cart simply is not kept */ }
+    const save = () => {
+      pendingSave.current = null;
+      try {
+        if (!lines.length && draftId == null) { localStorage.removeItem(storageKey); return; }
+        const c: SavedCart = { v: 1, at: Date.now(), cartKey: cartKey.current, lines, customer, priceGroupId, draftId, draftOrigin, discountType, discountValue, orderType, promisedMins, later, stationId };
+        localStorage.setItem(storageKey, JSON.stringify(c));
+      } catch { /* storage full or blocked: the cart simply is not kept */ }
+    };
+    pendingSave.current = save;
+    const t = setTimeout(save, 300);
+    return () => clearTimeout(t);
   }, [restored, storageKey, lines, customer, priceGroupId, draftId, draftOrigin, discountType, discountValue, orderType, promisedMins, later, stationId]);
+  useEffect(() => {
+    const flush = () => pendingSave.current?.();
+    const onHide = () => { if (document.visibilityState === "hidden") flush(); };
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", onHide);
+    return () => { flush(); window.removeEventListener("pagehide", flush); document.removeEventListener("visibilitychange", onHide); };
+  }, []);
 
   const clear = useCallback(() => {
     cartKey.current = newCartKey(); // a new cart is a new bill: never answered with the last one
@@ -390,7 +425,7 @@ export function useCart({
       }))
     );
     // The bill's own customer (never the previous cart's, never "whoever is in the first 12 of the list").
-    setCustomer(d.customer ? { ...d.customer, due: "0", groupPriceGroupId: null, groupDiscount: null } : null);
+    setCustomer(d.customer ? { ...d.customer, due: "0", groupPriceGroupId: null, groupDiscount: null, points: null, pointsMin: null } : null);
   };
 
   return {
@@ -400,7 +435,7 @@ export function useCart({
     orderType, setOrderType, promisedMins, setPromisedMins, later, setLater, stationId, setStationId,
     mobilePane, setMobilePane,
     isFuture, isKitchenCart, laterAt, now, laterLabel,
-    catalog, variantsOf, items, priceOf, add, takeOne, addSerial, setLine, variantChoices, switchVariant, listPriceOf, commitPrice, onSearchEnter, lastAddedId,
+    catalog, variantsOf, items, priceOf, add, upsertItem, takeOne, addSerial, setLine, variantChoices, switchVariant, listPriceOf, commitPrice, onSearchEnter, lastAddedId,
     sub, tax, disc, total,
     clear, applyDraft, cartKey,
   };

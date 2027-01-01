@@ -3,11 +3,12 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import Decimal from "decimal.js";
 import { ulid } from "ulid";
 import { getDb, schema as s } from "@/lib/db/client";
-import { PUBLIC_TOKEN_RE } from "@/lib/db/tenant";
+import { PUBLIC_TOKEN_RE, publicToken } from "@/lib/db/tenant";
 import { businessCountry } from "@/lib/countries";
 import { normalizePhone } from "@/lib/phone";
 import { sha256Hex } from "@/lib/mcp/tokens";
-import { notifyLocation } from "@/lib/live";
+import { notifyOutsideOrder } from "@/lib/live";
+import { autoAcceptOnline } from "@/lib/services/order-flow";
 import type { Session } from "@/lib/auth/session";
 import { AppError } from "@/lib/errors";
 import { nextContactCode } from "@/lib/services/contact-code";
@@ -19,7 +20,7 @@ import { visible } from "./catalog";
 import { matchCustomer, optionalCustomer, requireCustomer } from "./customers";
 import { orderBillOut } from "./account";
 import { orderPaymentOut, startOrderPayment, storePayAccount, type PayOptions } from "./pay";
-import { refundOrderOnlineTx, runRefund } from "@/lib/services/online-pay";
+import { refundOrderOnlineTx, sendOrderRefunds } from "@/lib/services/online-pay";
 import { checkAddress, checkEmail, checkName } from "./signin";
 import { localNow, offerPrice, type Offer } from "./rules";
 import {
@@ -30,7 +31,7 @@ import { logEvent } from "@/lib/db/log";
 
 /**
  * docs/27 §7 / §7b — the Store API's cart and orders (E4): the server prices the cart (never the shop front), and an
- * order becomes a draft sales order (`source = 'web'`, "Online — to confirm") for staff to confirm. Signed in, the
+ * order becomes a draft sales order (`source = 'web'`, "New" on the board) for staff to accept, or accepted by itself (Settings › Accepting orders). Signed in, the
  * order is the customer's. As a guest (no code), the order goes on the customer with that number when there is one —
  * quietly: nothing about them is read back, and nothing the guest typed changes their record or saved addresses.
  */
@@ -216,7 +217,7 @@ function noteOf(v: unknown): string | null {
 }
 
 /** The staff user online orders are recorded under (`created_by` must be someone): the business's first active user. */
-async function onlineActor(tx: Tx, bid: number): Promise<number> {
+export async function onlineActor(tx: Tx, bid: number): Promise<number> {
   const [u] = await (tx as Db).select({ id: s.users.id }).from(s.users).where(and(eq(s.users.businessId, bid), eq(s.users.isActive, true))).orderBy(asc(s.users.id)).limit(1);
   if (!u) throw new StoreApiError(503, "STORE_UNAVAILABLE", "This store can't take orders yet.");
   return u.id;
@@ -230,7 +231,7 @@ async function guestLimits(db: Db, ctx: StoreCtx, phone: string, ipHash: string)
            count(*) filter (where meta->'online'->>'ip' = ${ipHash})::int as ip,
            count(*)::int as store
     from documents where business_id = ${ctx.businessId} and type = 'sales_order' and source = 'web' and created_at > now() - interval '1 day'
-      and meta->'online'->>'guest' = 'true' and coalesce((meta->'online'->>'test')::boolean, false) = ${test}`);
+      and meta->'online'->>'guest' = 'true' and coalesce(meta->'online'->>'channel', '') <> 'qr' and coalesce((meta->'online'->>'test')::boolean, false) = ${test}`);
   if ((r?.phone ?? 0) >= ORDER.guestPerPhoneHour) throw new StoreApiError(429, "ORDER_LIMIT", "Several orders were just placed with this number. Try again in an hour, or call the shop.");
   if ((r?.ip ?? 0) >= ORDER.guestPerIpDay) throw new StoreApiError(429, "ORDER_LIMIT", "Too many orders from this connection today. Call the shop to order.");
   if ((r?.store ?? 0) >= ctx.settings.guestDailyLimit) throw new StoreApiError(429, "ORDER_LIMIT", "The store can't take more orders without a sign-in code today. Sign in with the WhatsApp code, or call the shop.");
@@ -292,7 +293,7 @@ export async function placeOrder(ctx: StoreCtx, req: Request) {
         // a new customer from what the guest typed; not "linked" to the store until they verify a code
         const [row] = await tx.insert(s.contacts).values({
           businessId: ctx.businessId, kind: "customer", entityType: "individual", firstName: guest!.name, displayName: guest!.name, mobile: guest!.phone,
-          email: guest!.email, code: await nextContactCode(tx, ctx.businessId, "customer"), publicToken: ulid().toLowerCase(), ecomTest: test,
+          email: guest!.email, code: await nextContactCode(tx, ctx.businessId, "customer"), publicToken: publicToken(ctx.businessId, ulid().toLowerCase()), ecomTest: test,
         }).returning({ id: s.contacts.id });
         contactId = row!.id;
         await logEvent(tx, { businessId: ctx.businessId, userId: null, entity: "contact", entityId: contactId, action: "created_online", changes: { channel: ctx.key.channel, test, guest: true } });
@@ -328,7 +329,7 @@ export async function placeOrder(ctx: StoreCtx, req: Request) {
       throw e;
     }
   });
-  if (!out.again) await notifyLocation(loc);
+  if (!out.again) { await autoAcceptOnline(ctx.businessId, out.id); await notifyOutsideOrder(ctx.businessId, loc); }
   // paying online: the Razorpay order for the server's total; when Razorpay can't be reached the order stands and
   // the customer can Try again (POST /orders/{id}/pay) or pay in person
   let pay: PayOptions | null = null, payError: string | null = null;
@@ -471,20 +472,9 @@ export async function cancelOrder(ctx: StoreCtx, req: Request, publicId: string)
     await logEvent(tx, { businessId: ctx.businessId, userId: null, entity: "sales_order", entityId: o.id, action: "cancelled_online", changes: { reason } });
     return d.locationId;
   });
-  if (loc) await notifyLocation(loc);
-  await askRazorpay(ctx, o.id, madeRefunds);
+  if (loc) await notifyOutsideOrder(ctx.businessId, loc);
+  await sendOrderRefunds(ctx.businessId, o.id, madeRefunds);
   return orderOut(ctx, o.id, false);
-}
-
-/** Ask Razorpay for refunds just recorded; a blip is left to the razorpay_refund job. */
-async function askRazorpay(ctx: StoreCtx, documentId: number, made: Array<{ refundPaymentId: number }>) {
-  if (!made.length) return;
-  const db = await getDb();
-  const ops = await db.select({ id: s.ecomOnlinePayments.id, refunds: s.ecomOnlinePayments.refunds }).from(s.ecomOnlinePayments).where(and(eq(s.ecomOnlinePayments.businessId, ctx.businessId), eq(s.ecomOnlinePayments.documentId, documentId)));
-  for (const m of made) {
-    const op = ops.find((x) => x.refunds.some((r) => r.paymentId === m.refundPaymentId));
-    if (op) { try { await runRefund(ctx.businessId, op.id, m.refundPaymentId); } catch { /* the job retries */ } }
-  }
 }
 
 /** POST /orders/{id}/pay — Try again: a Razorpay order for what is still unpaid on an online order. */

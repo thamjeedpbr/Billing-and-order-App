@@ -182,7 +182,7 @@ export function ProductionForm({ opts, initial, preset, fromPlan }: { opts: Opts
           <table className="dt">
             <thead><tr><th className="w-8 num">#</th><th>Product</th><th className="w-24 num">Expected</th><th className="w-24 num">Actual</th><th className="w-20 num">Wasted</th><th className="w-20 num">Yield</th><th className="w-20 num">Share %</th><th className="w-32">Lot no.</th><th className="w-36">Expiry</th><th className="w-8" /></tr></thead>
             <tbody>
-              {outs.length === 0 && <tr><td colSpan={10} className="py-6 text-center text-ink-soft">Pick a recipe on the right, or add an output product and press <Kbd>Enter</Kbd>.</td></tr>}
+              {outs.length === 0 && <tr><td colSpan={10} className="py-6 text-center text-ink-soft">Pick a recipe, or add an output product<span className="max-sm:hidden"> and press <Kbd>Enter</Kbd></span>.</td></tr>}
               {outs.map((o, i) => { const exp = Number(o.expected || 0), act = Number(o.actual || 0); const y = exp > 0 ? (act / exp) * 100 : null; return (
                 <tr key={o.key}>
                   <td className="num text-ink-soft">{i + 1}</td>

@@ -27,8 +27,9 @@ import { sendAt, sendScheduleOf } from "@/lib/einv/send-schedule";
 export const ASP_JOB = "asp_send";
 
 export type AspMeta = {
-  /** waiting = held: the company used all its e-invoices on "stop until bills are added" (docs/37 §12.6) */
-  status: "queued" | "waiting" | "sent" | "delivered" | "rejected" | "error";
+  /** fix = never sent: the file misses something a provider refuses (`errors` says what, services/pint-ae.ts); Send again after fixing.
+   *  waiting = held: the company used all its e-invoices on "stop until bills are added" (docs/37 §12.6) */
+  status: "queued" | "fix" | "waiting" | "sent" | "delivered" | "rejected" | "error";
   aspId?: string | null; aspStatus?: string | null; errors?: string[]; http?: number; at?: string; attempts?: number;
   /** einv_accounts.id it went through (absent = the business's own Settings set-up) */
   accountId?: number | null; provider?: string | null;
@@ -125,6 +126,11 @@ export async function aspSendJob(job: JobRow, f: typeof fetch = fetch): Promise<
   if (!routeReady(b, route)) return { done: true, result: { skipped: route.kind === "off" ? route.reason : "ASP not set up" } };
   const doc = await pintAeOfTx(db, b as unknown as PintAeBusiness, documentId);
   if (!doc) { await setMeta(db, documentId, { status: "rejected", errors: ["No e-invoice for this customer (a consumer, the walk-in customer or the same VAT tax group)"], at: new Date().toISOString() }); return { done: true, result: { skipped: "not B2B" } }; }
+  // checked before it leaves: a refused bill costs one of the company's e-invoices and says less about what to fix
+  if (doc.problems.length) {
+    await setMeta(db, documentId, { ...(m ?? {}), status: "fix", errors: doc.problems, at: new Date().toISOString() });
+    return { done: true, result: { skipped: "needs fixing", problems: doc.problems } };
+  }
   // Quikpair's provider with "stop until bills are added": past the limit the bill waits (released when bills are added)
   if (route.kind === "account" && route.mode === "quikpair") {
     const ch = await chargesNow(b!.id, b!.timeZone);

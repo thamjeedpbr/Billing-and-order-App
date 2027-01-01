@@ -19,7 +19,7 @@ export function T80India({ doc, s, autoClose }: TemplateProps) {
   const igst = doc.interState;
   const sh = { ...s, columns: { ...s.columns, hsn: true } };
   return (
-    <ThermalSheet s={sh} autoClose={autoClose}>
+    <ThermalSheet s={sh} autoClose={autoClose} status={doc.status}>
       <Sections s={s} order={T80_INDIA_SECTIONS} required={["title"]} parts={{
         header: s.header.mode === "html" && s.header.html ? <ThermalHtml doc={doc} s={s} which="header" /> : (<>
           <div className="c b" style={{ fontSize: 15 }}>{n.en}</div>

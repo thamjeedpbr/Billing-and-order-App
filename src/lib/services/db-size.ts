@@ -100,7 +100,7 @@ const monthOf = (name: string) => { const m = /^audit_logs_(\d{4})_(\d{2})$/.exe
 const label = (ms: string[]) => (ms.length ? (ms.length === 1 ? ms[0]! : `${ms[0]} – ${ms.at(-1)}`) : "");
 
 /** Gzipped CSV into storage (bucket "exports"); its key. */
-async function keep(key: string, body: ReadableStream<Uint8Array>) {
+export async function keep(key: string, body: ReadableStream<Uint8Array>) {
   const blob = await new Response(body).blob();
   return uploadFile("exports", key, blob, "application/gzip");
 }
@@ -166,7 +166,7 @@ async function noteTrim(r: TrimResult) {
 
 // ── trimming the log lines in a main database (no log database) ───────────────────────────────────────────────────
 
-const csvCell = (v: unknown) => {
+export const csvCell = (v: unknown) => {
   if (v == null) return "";
   const t = v instanceof Date ? v.toISOString() : typeof v === "object" ? JSON.stringify(v) : String(v);
   return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;

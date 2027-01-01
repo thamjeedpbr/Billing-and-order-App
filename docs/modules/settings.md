@@ -26,13 +26,25 @@ Sequences per doc type/location: prefix, pattern, padding, start, reset period; 
 Unlimited admin-editable Liquid/HTML templates per document type and output (A4/A5/thermal/label/ESC-POS), built-ins to duplicate, settings toggles, live preview, versions with rollback, assignment per location × doc type × output. See modules/tax-and-invoice-templates.md Part 2.
 
 ## Devices
-**Token queue screens** (scope by station/order type, TTL, announce/TTS languages, names on/off, ticker), **POS terminals** (counter name, default station, receipt printer, scale, customer display on/off + PIN + idle media + UPI QR + rating prompt), printers, print agents, **weighing scales** (connection type, protocol profile, port settings, unit, decimals, station/counter assignment, test screen with raw frames), weighing-barcode format (aipos `weighing_scale_setting`), customer displays.
+**Token queue screens** (scope by station/order type, TTL, announce/TTS languages, names on/off, ticker), **POS terminals** (counter name, default station, receipt printer (built: "Printer for this counter", docs/modules/kitchen-orders.md §3a), scale, customer display on/off + PIN + idle media + UPI QR + rating prompt), printers, print agents, **weighing scales** (connection type, protocol profile, port settings, unit, decimals, station/counter assignment, test screen with raw frames), weighing-barcode format (aipos `weighing_scale_setting`), customer displays.
 
 ## Payment methods & accounts
 See modules/payments.md — business-defined payment methods (cash/UPI/card/cheque/custom), account types, accounts, default account per location per method.
 
 ## Sales commission agents
 Reference `sales_cmsn_agnt` modes: commission agent = logged-in user / any selected user / dedicated agents (`users.is_commission_agent`, `commission_percent`). Sale stores `commission_agent_id`; report "Sales representative" totals sales, commission (% of sale exc. tax, or per-product % in v1.5), expenses (`expense_for`), and payments collected.
+
+## Message templates (2026-12-31)
+Settings › Message templates (`settings.messages`): one page with the words WhatsApp opens with, for the 29 messages staff send. Repair 9, Feedback 3, Sales 5, Customers 3, Rental 7, Purchases 1, Staff 1. Mock-up: `docs/mockups/message-templates.html`. It replaced Settings › Share messages (the old address redirects) and the WhatsApp messages part of Settings › Repair.
+- **Screen:** list with search on the left; the message, "Tap to insert" words and a live preview on the right. Phones show the list first. The picked message is in the address (`?m=repair.ready`). Each message is saved on its own.
+- **A module's messages** show only while it is on (`messagesFor`).
+- **Checks** (screen and server, `messageProblem`): not empty, at most 1,000 characters, only words that message can fill in, and the word it can't do without (a bill's link, a reminder's balance).
+- **"If any" words** (`{due_line}`, `{statement_line}`, `{order_line}`…) bring their own punctuation and disappear when there is nothing to say.
+- **Kept in** `businesses.settings`: `repair.messages`, `shareTemplates` (both as before, so older wording stays) and `messageTemplates` for the rest. The standard text is not stored. No migration.
+- **Senders** take the text from `useMessages()` (`components/messages/MessageTemplates.tsx`, filled by the app layout). A new message: add it to `lib/message-templates.ts` and send with `fill("key", {...})`; never write the words in the component.
+- **Copy for AI** (2026-12-31): copies one message, its group or all of them as a prompt for ChatGPT or any AI agent: name, when it is used, who gets it, the current wording (also when not saved yet), each `{word}` with its meaning and an example, and the rules. Built by `lib/message-ai-prompt.ts` from `lib/message-templates.ts`, so a new message is in it by itself; add a line to `EXTRA` there when an AI needs a warning. Nothing is sent anywhere.
+- **Automatic WhatsApp messages** don't use these: they go out with the template approved in Meta (Settings › WhatsApp messaging). "Phone details to a customer" on a used device is built from the device and is not editable.
+- Tests: `tests/message-templates.test.ts`, `tests/message-ai-prompt.test.ts`.
 
 ## Notification templates
 Email / SMS / WhatsApp templates for: new sale, payment received, payment reminder, new quotation, purchase order to supplier, payment paid to supplier — same `message_templates` table (modules/contacts.md §Sharing) with `channel` column; auto-send toggles per event per location.
@@ -45,6 +57,9 @@ Email / SMS / WhatsApp templates for: new sale, payment received, payment remind
 
 ## Module settings pages (doc 25)
 Settings › Repair (chips, checklist, status labels, warranty days, estimate-overrun %, inspection charge, terms, auto messages) · Settings › Used devices (product style, condition questions + weights, grades, ID proof rule, margin %, warranty days, margin scheme default, declaration) · Settings › Rental (fleet location, grace minutes, business-hours preset, early-return rule, ID proof rule, terms, reminders, rental tax/SAC, cancellation fee). Each needs its module's `*.settings` key.
+
+## Order alerts
+Settings › Order alerts, › Accepting orders and › This device: modules/sales-orders.md §Order alerts and §Accepting orders.
 
 ## Modules (enable/disable per business)
 Settings › Modules lists every optional module from `src/lib/modules/registry.ts` (kitchen, printer, delivery, manufacturing, lanes, commissions, **repair, used_devices, rental**) with a description; modules outside the plan are greyed "Not in your plan"; switching one on also switches on what it requires and seeds its defaults (number series, chips, roles). `businesses.enabled_modules jsonb` — e.g. `{manufacturing: true, kitchen: false, lanes: true, commissions: true}`. Disabled module → its menu, routes and **permissions** are hidden/denied (Quikpair: permission check = module enabled AND role has permission). Adding a module = registry entry + permissions seed + default-role grant (checklist in doc 14).
@@ -60,3 +75,6 @@ See **modules/permissions-roles.md** for the full model, permission catalogue, d
 
 ## Audit
 Every settings change logged to `audit_logs`.
+
+## POS settings (2027-01-01)
+Settings › POS settings (`/settings/pos`, `settings.business`): the ORDER button, order bill and heading, QR to pay, kitchen slip, print after payment, Weigh button, cash register before billing, the day starts at. How to use them: docs/43 §2.

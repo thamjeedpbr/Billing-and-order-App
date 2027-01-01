@@ -1,11 +1,12 @@
 import "server-only";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import * as s from "@/lib/db/schema";
 import type { FeedbackSource } from "@/lib/db/schema/feedback";
 import { AppError } from "@/lib/errors";
 import { can, type Session } from "@/lib/auth/session";
 import { localDay } from "@/lib/dates";
+import { shopDaysWhere } from "@/lib/shop-day";
 import { logEvent } from "@/lib/db/log";
 import type { Tx } from "./stock";
 import { newPublicToken } from "./shop-common";
@@ -13,6 +14,8 @@ import { askedQuestions, DELAY_MS, feedbackSettings, needsFollowUp, type Feedbac
 import { waEventOn, waRecipient, whatsappSettings } from "./whatsapp-settings";
 import { businessCountry } from "@/lib/countries";
 import { myLocationsSql } from "@/lib/auth/locations";
+import { publicLinkOrigin } from "@/lib/public-origin";
+import { linkBusiness } from "@/lib/db/tenant";
 
 /**
  * Feedback (docs/30 §3, optional module `feedback`). A request is one `feedback` row per record (repair job, rental,
@@ -50,13 +53,17 @@ export async function subjectOf(tx: Tx, businessId: number, source: FeedbackSour
 /** The request for a record: the existing one, or a new one. */
 export async function requestFeedbackTx(tx: Tx, biz: Biz, source: FeedbackSource, sourceId: number, by: number | null, channel: string | null) {
   const [have] = await tx.select({ id: s.feedback.id, token: s.feedback.token }).from(s.feedback).where(and(eq(s.feedback.businessId, biz.id), eq(s.feedback.source, source), eq(s.feedback.sourceId, sourceId)));
-  if (have) return { id: have.id, token: have.token, created: false };
+  if (have) {
+    // made earlier without sending (on delivery, or for a call): now it goes out
+    if (channel) await tx.update(s.feedback).set({ channel, updatedAt: new Date() }).where(and(eq(s.feedback.id, have.id), isNull(s.feedback.channel)));
+    return { id: have.id, token: have.token, created: false };
+  }
   const sub = await subjectOf(tx, biz.id, source, sourceId);
   if (!sub) throw new AppError("Nothing to ask feedback for");
   const settings = feedbackSettings(biz.settings as Record<string, unknown>);
   const [row] = await tx.insert(s.feedback).values({
     businessId: biz.id, locationId: sub.locationId, source, sourceId, subject: sub.subject, contactId: sub.contactId, staffUserId: sub.staffUserId,
-    token: `${biz.id}-${newPublicToken()}`, requestedBy: by, channel, questions: askedQuestions(settings, source),
+    token: `${await linkBusiness(tx, biz.id)}-${newPublicToken()}`, requestedBy: by, channel, questions: askedQuestions(settings, source),
   }).onConflictDoNothing().returning({ id: s.feedback.id, token: s.feedback.token });
   if (row) return { id: row.id, token: row.token, created: true };
   const [again] = await tx.select({ id: s.feedback.id, token: s.feedback.token }).from(s.feedback).where(and(eq(s.feedback.businessId, biz.id), eq(s.feedback.source, source), eq(s.feedback.sourceId, sourceId)));
@@ -97,7 +104,7 @@ async function queueWhatsapp(tx: Tx, biz: Biz, settings: FeedbackSettings, sourc
   const w = whatsappSettings(bs);
   const to = waRecipient(sub.mobile, businessCountry(biz as never), w.countryCode);
   if (!to) return;
-  const base = w.linkBase || (process.env.APP_URL ?? "").replace(/\/+$/, "");
+  const base = w.linkBase || (publicLinkOrigin() ?? "");
   const runAfter = new Date(Date.now() + DELAY_MS[settings.sources[source].delay]);
   await tx.insert(s.jobs).values({
     kind: "whatsapp_send", class: "light", businessId: biz.id, priority: 5, maxAttempts: 5, runAfter, idempotencyKey: `wa:${biz.id}:feedback:${id}`,
@@ -171,7 +178,8 @@ export async function submitFeedbackTx(tx: Tx, token: string, input: z.infer<typ
     ...(f.submitted_at ? { editedAt: now } : { submittedAt: now, editUntil: new Date(now.getTime() + settings.editDays * 86400_000) }),
     updatedAt: now,
   }).where(eq(s.feedback.id, f.id));
-  if (f.follow_up === "none" && needsFollowUp(settings, input.rating)) {
+  // closed without an answer (would not rate on a call), then a low rating by the link: open it again
+  if ((f.follow_up === "none" || (f.follow_up === "closed" && !f.submitted_at)) && needsFollowUp(settings, input.rating)) {
     const due = new Date(now.getTime() + settings.lowRating.withinDays * 86400_000);
     const assign = settings.lowRating.assignTo ?? null;
     await tx.update(s.feedback).set({ followUp: "open", followUpUserId: assign, followUpDue: localDay(due, f.tz) }).where(eq(s.feedback.id, f.id));
@@ -200,8 +208,7 @@ export function cleanFeedbackFilter(raw: Record<string, unknown>): FeedbackFilte
 /** Rows a user may see: everyone's with `feedback.view_all_staff`, else only ratings of their own work. */
 const scope = (session: Session) => sql`${can(session, "feedback.view_all_staff") ? sql`` : sql`and f.staff_user_id = ${session.user.id}`} and ${myLocationsSql(session, "f.location_id")}`; // own shops only
 const range = (session: Session, f: Pick<FeedbackFilter, "from" | "to">, col = "f.submitted_at") => {
-  const tz = session.business!.timeZone || "Asia/Kolkata";
-  return sql`${f.from ? sql`and (${sql.raw(col)} at time zone ${tz})::date >= ${f.from}::date` : sql``} ${f.to ? sql`and (${sql.raw(col)} at time zone ${tz})::date <= ${f.to}::date` : sql``}`;
+  return f.from || f.to ? sql`and ${shopDaysWhere(session.business, sql.raw(col), f.from, f.to)}` : sql``; // the shop's days, like every list
 };
 
 export type FeedbackRow = {
@@ -209,17 +216,20 @@ export type FeedbackRow = {
   aspects: Record<string, number>; comment: string | null; recommend: boolean | null; submittedAt: string | null; requestedAt: string; followUp: string; followUpDue: string | null; edited: boolean;
 };
 export const FEEDBACK_PAGE = 50;
+/** The staff filter and the search, for the list and the figures above it (expects `contacts c` joined). */
+function who(f: Partial<Pick<FeedbackFilter, "q" | "staff">>) {
+  const term = (f.q ?? "").trim(), like = `%${term.replace(/[%_\\]/g, (m) => `\\${m}`)}%`;
+  return sql`${f.staff ? sql`and f.staff_user_id = ${f.staff}` : sql``} ${term ? sql`and (f.subject ilike ${like} or c.display_name ilike ${like} or c.mobile ilike ${like} or f.comment ilike ${like})` : sql``}`;
+}
 
 export async function listFeedback(db: Tx, session: Session, f: FeedbackFilter, page = 1) {
   const bid = session.business!.id;
-  const like = `%${f.q.trim().replace(/[%_\\]/g, (m) => `\\${m}`)}%`;
   const where = sql`f.business_id = ${bid} ${scope(session)}
-    ${f.tab === "waiting" ? sql`and f.submitted_at is null` : sql`and f.submitted_at is not null`}
+    ${f.tab === "waiting" ? sql`and f.submitted_at is null and f.follow_up <> 'closed'` : f.tab === "follow_up" ? sql`` : sql`and f.submitted_at is not null`}
     ${f.tab === "follow_up" ? sql`and f.follow_up = 'open'` : sql``}
     ${(["repair", "rental", "used_device", "sale"] as string[]).includes(f.tab) ? sql`and f.source = ${f.tab}` : sql``}
-    ${f.stars ? sql`and f.rating = ${f.stars}` : sql``} ${f.staff ? sql`and f.staff_user_id = ${f.staff}` : sql``}
-    ${f.q.trim() ? sql`and (f.subject ilike ${like} or c.display_name ilike ${like} or c.mobile ilike ${like} or f.comment ilike ${like})` : sql``}
-    ${range(session, f, f.tab === "waiting" ? "f.requested_at" : "f.submitted_at")}`;
+    ${f.stars ? sql`and f.rating = ${f.stars}` : sql``} ${who(f)}
+    ${range(session, f, f.tab === "waiting" ? "f.requested_at" : f.tab === "follow_up" ? "coalesce(f.submitted_at, f.requested_at)" : "f.submitted_at")}`;
   const order = f.tab === "follow_up" ? sql`f.follow_up_due nulls last, f.submitted_at desc` : f.tab === "waiting" ? sql`f.requested_at desc` : sql`f.submitted_at desc`;
   const [rows, [cnt]] = await Promise.all([
     db.execute<Record<string, unknown>>(sql`select f.id::int as id, f.source, f.source_id::int as source_id, f.subject, c.display_name as customer, f.contact_id::int as contact_id,
@@ -242,33 +252,43 @@ export async function listFeedback(db: Tx, session: Session, f: FeedbackFilter, 
 export type FeedbackSummary = { average: number | null; answered: number; asked: number; recommend: number | null; followOpen: number; dist: Record<1 | 2 | 3 | 4 | 5, number>;
   bySource: Array<{ source: FeedbackSource; answered: number; average: number | null }>; aspects: Array<{ key: string; label: string; average: number; n: number }>; tabs: Record<FeedbackTab, number> };
 
-export async function feedbackSummary(db: Tx, session: Session, f: Pick<FeedbackFilter, "from" | "to">): Promise<FeedbackSummary> {
+/**
+ * The figures above the list. They follow its dates, staff member, search and kind tab; not the chosen stars, because the
+ * star bars are where stars are picked. Each tab's count is what that tab lists under every filter, stars included.
+ */
+export async function feedbackSummary(db: Tx, session: Session, f: Pick<FeedbackFilter, "from" | "to"> & Partial<FeedbackFilter>): Promise<FeedbackSummary> {
   const bid = session.business!.id;
-  const where = sql`f.business_id = ${bid} ${scope(session)}`;
+  const all = sql`f.business_id = ${bid} ${scope(session)} ${who(f)}`;
+  const kind = f.tab && (["repair", "rental", "used_device", "sale"] as string[]).includes(f.tab) ? sql`and f.source = ${f.tab}` : sql``;
+  const where = sql`${all} ${kind}`, stars = f.stars ? sql`and f.rating = ${f.stars}` : sql``;
+  const answered = sql`f.submitted_at is not null ${range(session, f)} ${stars}`;
   const [k] = await db.execute<Record<string, number | string | null>>(sql`select
       round(avg(f.rating) filter (where f.submitted_at is not null ${range(session, f)}), 1)::text as average,
       count(*) filter (where f.submitted_at is not null ${range(session, f)})::int as answered,
       count(*) filter (where true ${range(session, f, "f.requested_at")})::int as asked,
       round(100.0 * count(*) filter (where f.recommend ${range(session, f)}) / nullif(count(*) filter (where f.recommend is not null ${range(session, f)}), 0))::int as recommend,
-      count(*) filter (where f.follow_up = 'open')::int as follow_open,
       ${sql.join([1, 2, 3, 4, 5].map((n) => sql`count(*) filter (where f.rating = ${n} ${range(session, f)})::int as ${sql.raw(`d${n}`)}`), sql`, `)},
-      count(*) filter (where f.submitted_at is not null)::int as t_all, count(*) filter (where f.submitted_at is null)::int as t_waiting,
-      ${sql.join((["repair", "rental", "used_device", "sale"] as const).map((x) => sql`count(*) filter (where f.submitted_at is not null and f.source = ${x})::int as ${sql.raw(`t_${x}`)}`), sql`, `)}
-    from feedback f where ${where}`);
+      1 as one from feedback f left join contacts c on c.id = f.contact_id where ${where}`);
+  const [t] = await db.execute<Record<string, number>>(sql`select
+      count(*) filter (where ${answered})::int as t_all,
+      count(*) filter (where f.follow_up = 'open' ${range(session, f, "coalesce(f.submitted_at, f.requested_at)")} ${stars})::int as follow_open,
+      count(*) filter (where f.submitted_at is null and f.follow_up <> 'closed' ${range(session, f, "f.requested_at")} ${stars})::int as t_waiting,
+      ${sql.join((["repair", "rental", "used_device", "sale"] as const).map((x) => sql`count(*) filter (where ${answered} and f.source = ${x})::int as ${sql.raw(`t_${x}`)}`), sql`, `)}
+    from feedback f left join contacts c on c.id = f.contact_id where ${all}`);
   const bySrc = await db.execute<{ source: FeedbackSource; n: number; avg: string | null }>(sql`select f.source, count(*)::int as n, round(avg(f.rating), 1)::text as avg
-    from feedback f where ${where} and f.submitted_at is not null ${range(session, f)} group by 1 order by 1`);
+    from feedback f left join contacts c on c.id = f.contact_id where ${where} and f.submitted_at is not null ${range(session, f)} group by 1 order by 1`);
   const asp = await db.execute<{ key: string; avg: string; n: number }>(sql`select a.key, round(avg(a.value::int), 1)::text as avg, count(*)::int as n
-    from feedback f, jsonb_each_text(f.aspects) a where ${where} and f.submitted_at is not null ${range(session, f)} group by 1 order by 1`);
+    from feedback f left join contacts c on c.id = f.contact_id cross join lateral jsonb_each_text(f.aspects) a where ${where} and f.submitted_at is not null ${range(session, f)} group by 1 order by 1`);
   const labels = new Map<string, string>();
   const settings = feedbackSettings(session.business!.settings as Record<string, unknown>);
   for (const src of Object.values(settings.sources)) for (const q of src.questions) if (!labels.has(q.key)) labels.set(q.key, q.label);
   const n = (v: unknown) => Number(v ?? 0);
   return {
-    average: k?.average == null ? null : Number(k.average), answered: n(k?.answered), asked: n(k?.asked), recommend: k?.recommend == null ? null : Number(k.recommend), followOpen: n(k?.follow_open),
+    average: k?.average == null ? null : Number(k.average), answered: n(k?.answered), asked: n(k?.asked), recommend: k?.recommend == null ? null : Number(k.recommend), followOpen: n(t?.follow_open),
     dist: { 1: n(k?.d1), 2: n(k?.d2), 3: n(k?.d3), 4: n(k?.d4), 5: n(k?.d5) },
     bySource: bySrc.map((r) => ({ source: r.source, answered: Number(r.n), average: r.avg == null ? null : Number(r.avg) })),
     aspects: asp.map((r) => ({ key: r.key, label: labels.get(r.key) ?? r.key.replace(/_/g, " "), average: Number(r.avg), n: Number(r.n) })),
-    tabs: { all: n(k?.t_all), waiting: n(k?.t_waiting), follow_up: n(k?.follow_open), repair: n(k?.t_repair), rental: n(k?.t_rental), used_device: n(k?.t_used_device), sale: n(k?.t_sale) },
+    tabs: { all: n(t?.t_all), waiting: n(t?.t_waiting), follow_up: n(t?.follow_open), repair: n(t?.t_repair), rental: n(t?.t_rental), used_device: n(t?.t_used_device), sale: n(t?.t_sale) },
   };
 }
 

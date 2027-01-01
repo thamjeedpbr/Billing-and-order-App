@@ -47,3 +47,12 @@ Default layout per shop type (doc 25 M4): a Mobile shop starts with KPI tiles, R
   | Top sellers: products by value and top customers | `widget.top` | `report.sales_items` or `report.sales` |
   | System & registers: failed / stuck / waiting jobs, open registers | `widget.system` | `settings.jobs.view` / `cash_register.view_all` |
 - **Not yet:** per-user show / hide / reorder (`user_dashboard_layouts`), 3-minute cache, approvals, transfer requests, production / kitchen / lanes widgets.
+
+## Home shortcuts (2026-12-28)
+Settings › Home shortcuts (`/settings/home-shortcuts`, `settings.business`) chooses the big start keys at the top of Home and their order.
+- **Default:** the standard six (Sell at counter, New bill, Receive payment, Make payment, Add expense, Buy stock) until a business saves its own choice.
+- **What can be added:** every action in the Actions panel (repair job, rental, sales order, add product…) and the main module screens (repair jobs, technician board, rental calendar, attendance…). A module's shortcuts are offered only while it is on. The list is `lib/home-shortcuts.ts`; actions come from `nav.ts` `QUICK_NEW`, screens take their name, icon and permission from the menu.
+- **1 to 8 shortcuts**, reached with the number keys 1–8. The first is the blue one.
+- **For the whole business:** each person sees only the ones they may open. If that leaves none, they get the standard ones they may open.
+- **Phones** have no POS: New bill stands in for Sell at counter, also when New bill itself was not chosen.
+- Saved in `businesses.settings.homeShortcuts` as addresses, in order (empty = the standard six), so it syncs to the shop's PCs. No migration, no new permission. Test: `tests/home-shortcuts.test.ts`.

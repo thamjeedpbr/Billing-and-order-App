@@ -11,7 +11,10 @@ export type SyncInfo = { on: boolean; ok: boolean | null; at: string | null; wai
 const GB = 1024 ** 3;
 export const DISK_LOW_BYTES = 5 * GB;
 
-export function hubAlerts(n: HubNow, probe: HubProbe | null, sync: SyncInfo, waitingDevices: number, now = Date.now()): HubAlert[] {
+/** docs/38: the places off this PC that backups are copied to, and when a copy last reached one. */
+export type OffPcInfo = { places: number; lastOkAt: number | null };
+
+export function hubAlerts(n: HubNow, probe: HubProbe | null, sync: SyncInfo, waitingDevices: number, now = Date.now(), offPc: OffPcInfo | null = null): HubAlert[] {
   const out: HubAlert[] = [];
   if (waitingDevices > 0) out.push({ tone: "info", title: `${waitingDevices} new device${waitingDevices > 1 ? "s" : ""} waiting.`, text: "Approve or refuse on the Devices tab.", tab: "devices" });
   if (probe?.sleepMinutes) out.push({ tone: "error", title: "Sleep is on.", text: `This PC goes to sleep after ${probe.sleepMinutes} min with nobody using it — every counter stops billing while it sleeps. Set sleep to Never (Windows Settings › System › Power).` });
@@ -24,6 +27,8 @@ export function hubAlerts(n: HubNow, probe: HubProbe | null, sync: SyncInfo, wai
   if (probe && probe.backupDir != null) {
     const age = probe.lastBackupAt ? now - probe.lastBackupAt : Infinity;
     if (age > 48 * 3600_000) out.push({ tone: "error", title: probe.lastBackupAt ? "No backup for 2 days." : "No backup yet.", text: "This PC backs up every day while the app is open. Use This PC › Back up now, and keep the app open." });
+    // a copy off this PC (docs/38): a broken or stolen PC takes the backups in its own folder with it
+    else if (offPc?.places && (!offPc.lastOkAt || now - offPc.lastOkAt > 48 * 3600_000)) out.push({ tone: "error", title: "No copy has left this PC in 2 days.", text: "Settings › Backups shows why — no internet, or a place that refuses the copy." });
   }
   if (probe && probe.otherHubs.length) out.push({ tone: "error", title: "Another shop PC of this business is on this Wi-Fi.", text: `${probe.otherHubs.map((h) => h.name || h.address).join(", ")} — bills split over two PCs. Make one of them a counter (File › Change setup).`, tab: "network" });
   return out;
@@ -54,10 +59,10 @@ export function networkChecks(v: {
   else if (probe.firewall === "missing" || probe.firewall === "blocked") out.push({
     key: "firewall", ok: false, title: probe.firewall === "blocked" ? "The firewall blocks other devices" : "The firewall may block other devices",
     detail: win ? (probe.firewall === "blocked" ? "A Windows Firewall rule blocks this app on private networks." : "No Windows Firewall rule allows this app on private networks.") : "The Mac's firewall blocks this app.",
-    fix: win ? "Click Fix it (Windows asks for permission once), or: Windows Security › Firewall › Allow an app › tick “Billing & Orders” for Private." : "System Settings › Network › Firewall › Options: allow “Billing & Orders”.",
+    fix: win ? "Click Fix it (Windows asks for permission once), or: Windows Security › Firewall › Allow an app › tick “Quikpair ERP” for Private." : "System Settings › Network › Firewall › Options: allow “Billing & Orders”.",
     action: probe.firewallFixable ? "firewall" : undefined,
   });
-  else out.push({ key: "firewall", ok: null, title: "Firewall: couldn't tell", detail: "If counters can't connect, allow “Billing & Orders” through the firewall for private networks." });
+  else out.push({ key: "firewall", ok: null, title: "Firewall: couldn't tell", detail: "If counters can't connect, allow “Quikpair ERP” through the firewall for private networks." });
   if (probe.discovery === true) out.push({ key: "discovery", ok: true, title: "Discovery is answering", detail: "Counters and tablets asking “who's there?” on the Wi-Fi get this PC's name and port — they find it by themselves." });
   else if (probe.discovery === false) out.push({ key: "discovery", ok: false, title: "Discovery isn't answering", detail: "Counters can still find this PC by searching the Wi-Fi, just more slowly.", fix: "Allow the app through the firewall (above), then restart the app." });
   if (probe.dhcp === true) out.push({

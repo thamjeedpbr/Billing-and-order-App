@@ -26,6 +26,11 @@ create table if not exists sync_inbox (
   tbl text not null, uid uuid not null, from_node text not null, row jsonb, received_at timestamptz not null default now(),
   primary key (tbl, uid)
 );
+-- the business a waiting row belongs to (a database can hold many): each business's upload retries only its own
+-- rows, under that business's lock (lib/sync/engine.ts apply). Null = waiting from before this was kept.
+alter table sync_inbox add column if not exists business_id bigint;
+-- the business of a deleted row (rows with their own business_id): a business's pull never gets another's deletes
+alter table sync_changes add column if not exists bid bigint;
 -- rows that could not be applied (same mobile / number made on two PCs offline, …): Settings › Sync lists them
 create table if not exists sync_conflicts (
   id bigint generated always as identity primary key,
@@ -42,6 +47,16 @@ create table if not exists sync_aliases (
   primary key (tbl, uid)
 );
 alter table sync_aliases enable row level security;
+-- a link of a received row whose target is not here yet: filled in when it arrives (src/lib/sync/links.ts). `path`: where
+-- the id is inside a json column, '' for a plain column
+create table if not exists sync_links (
+  business_id bigint not null, tbl text not null, uid uuid not null, col text not null, path text not null default '',
+  ref_tbl text not null, ref_uid uuid not null, from_node text not null, at timestamptz not null default now(),
+  primary key (tbl, uid, col, path)
+);
+create index if not exists sync_links_ref_idx on sync_links (business_id, ref_tbl, ref_uid);
+create index if not exists sync_links_uid_idx on sync_links (uid);
+alter table sync_links enable row level security;
 -- (website) how far each PC has read this database's log — a change after it is one that PC hasn't seen, so an edit it
 -- sends of the same row was made apart (lib/sync/review.ts)
 create table if not exists sync_peers (node text primary key, x text not null, s text not null, at timestamptz not null default now());
@@ -79,8 +94,16 @@ $$;
 create or replace function sync_capture() returns trigger language plpgsql as $$
 declare o text := nullif(current_setting('app.sync_origin', true), '');
 begin
+  -- docs/40 §4.2: this business is moving (or has moved) to its shop PC. Only that PC's sync may still change its data
+  -- here; whatever else tries (an old tab, a background job, a web order) is refused, so nothing is left behind.
+  -- The business row itself stays open: the platform keeps its name and plan details there.
+  if o is null and tg_table_name <> 'businesses' and exists (select 1 from sync_closed)
+     and coalesce(current_setting('app.sync_apply', true), '') <> 'on'
+     and exists (select 1 from sync_closed c where c.business_id = (to_jsonb(case when tg_op = 'DELETE' then old else new end) ->> 'business_id')::bigint) then
+    raise exception 'BUSINESS_CLOSED';
+  end if;
   if tg_op = 'DELETE' then
-    insert into sync_changes (tbl, uid, op, origin) values (tg_table_name, old.uid, 'd', o);
+    insert into sync_changes (tbl, uid, op, origin, bid) values (tg_table_name, old.uid, 'd', o, (to_jsonb(old) ->> 'business_id')::bigint);
   elsif tg_op = 'INSERT' then
     insert into sync_changes (tbl, uid, op, origin) values (tg_table_name, new.uid, 'i', o);
   elsif new is distinct from old then
@@ -96,11 +119,14 @@ end $$;
 do $$
 declare
   t text;
-  local_only text[] := array['sync_meta', 'sync_changes', 'sync_inbox', 'sync_conflicts', 'sync_aliases', 'sync_peers', 'permissions', 'plans', 'subscriptions', 'subscription_payments',
+  local_only text[] := array['sync_meta', 'sync_changes', 'sync_inbox', 'sync_conflicts', 'sync_aliases', 'sync_links', 'sync_peers', 'permissions', 'plans', 'subscriptions', 'subscription_payments',
     'tenant_databases', 'login_directory', 'devices', 'activation_keys', 'licences', 'jobs', 'number_sequences',
     'print_jobs', 'print_agents', 'scale_jobs', 'auth_audit', 'stock_levels', 'countries', 'deduction_starter_rules', 'ai_connections', 'ai_tool_calls', 'ai_write_claims', 'oauth_clients', 'oauth_codes', 'store_api_keys', 'store_api_errors', 'ecom_customer_sessions', 'ecom_otp_requests', 'ecom_payment_accounts', 'ecom_online_payments', 'platform_settings',
     'log_databases', 'log_outbox', 'security_attempts', 'database_sizes', 'zatca_units', 'zatca_documents', 'zatca_attempts', 'zatca_versions', 'zatca_notices',
-    'wa_channels', 'wa_conversations', 'wa_messages', 'einv_providers', 'einv_accounts', 'einv_assignments', 'einv_usage', 'einv_payments', 'hub_devices', 'hub_metrics'];
+    'wa_channels', 'wa_conversations', 'wa_messages', 'einv_providers', 'einv_accounts', 'einv_assignments', 'einv_usage', 'einv_payments',
+    'pc_backup_settings', 'pc_backup_places', 'pc_backup_files', 'pc_backup_copies', 'hub_devices', 'hub_metrics',
+    'storage_configs', 'backup_settings', 'backup_targets', 'backup_runs', 'offline_moves', 'sync_closed',
+    'guest_devices', 'push_subscriptions', 'order_pushes', 'repair_pushes', 'push_campaigns', 'offer_sends'];
 begin
   for t in select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
            where n.nspname = 'public' and c.relkind = 'r' and c.relname <> all (local_only) order by 1 loop

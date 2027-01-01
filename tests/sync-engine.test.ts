@@ -43,7 +43,9 @@ run("sync engine", () => {
       await seedPermissionRegistry(db as never);
       const { drizzle } = await import("drizzle-orm/postgres-js");
       await seedPermissionRegistry(drizzle(pc, { schema: s, casing: "snake_case" }) as never); // the desktop boot does this
-      const [biz] = await db.insert(s.businesses).values({ name: "Synced Shop" }).returning();
+      // a Saudi business: its country must reach the PC (countries stays local, same ids everywhere)
+      const [sa] = await web<{ id: number }[]>`select id::int as id from countries where code = 'SA'`;
+      const [biz] = await db.insert(s.businesses).values({ name: "Synced Shop", countryId: sa!.id, currencyCode: "SAR", timeZone: "Asia/Riyadh" }).returning();
       const [other] = await db.insert(s.businesses).values({ name: "Someone Else" }).returning();
       for (const b of [biz!, other!]) {
         await provisionBusiness(db as never, b.id);
@@ -67,6 +69,7 @@ run("sync engine", () => {
       expect(await count(pc, "sync_inbox")).toBe(0);
       expect(await pc`select tbl, error from sync_conflicts`).toEqual([]);
       expect(await count(pc, "businesses")).toBe(1); // only this business
+      expect(await pc`select country_id::int as c, currency_code as cur, time_zone as tz from businesses`).toEqual([{ c: sa!.id, cur: "SAR", tz: "Asia/Riyadh" }]);
       for (const t of ["contacts", "payment_methods", "roles", "role_permissions", "locations", "users", "units"]) {
         const scope = t === "role_permissions" ? `role_id in (select id from roles where business_id = ${biz!.id})` : `business_id = ${biz!.id}`;
         expect({ t, n: await count(pc, t) }).toEqual({ t, n: await count(web, t, scope) });
@@ -81,7 +84,7 @@ run("sync engine", () => {
       const [user] = await pc<{ id: string }[]>`select id::text from users limit 1`;
       const [pay] = await pc<{ uid: string }[]>`insert into payments (business_id, direction, payment_method_id, amount, paid_at, created_by, ledger_key, contact_id)
         values (${pcBid}, 'in', ${pm!.id}, '1234.5678', now(), ${user!.id}, ${`contact:${pcContact!.id}:c`}, ${pcContact!.id}) returning uid::text`;
-      const pcOut = await until(() => collect(pc, pcBid!, START, (o) => o === null), (x) => x.changes.length > 0);
+      const pcOut = await until(() => collect(pc, pcBid!, START, (o) => o === null, 10_000), (x) => x.changes.length > 0);
       expect(pcOut.changes.map((c) => c.t)).toEqual(["payments"]); // the copy received from W is not sent back
       expect(pcOut.changes[0]!.r!.ledger_key).toBe(`contact:@${wc!.uid}:c`);
       const r1 = await apply(web, "S1", pcOut.changes, biz!.id);
@@ -92,7 +95,7 @@ run("sync engine", () => {
 
       // 3. on the website: the customer renamed; the PC's next pull gets that, not its own payment back
       await web`update contacts set display_name = 'Ravi Kumar' where uid = ${wc!.uid}`;
-      const back = await until(() => collect(web, biz!.id, from, (o) => o !== "S1"), (x) => x.changes.some((c) => c.t === "contacts"));
+      const back = await until(() => collect(web, biz!.id, from, (o) => o !== "S1", 10_000), (x) => x.changes.some((c) => c.t === "contacts"));
       // (the position may start a little early when other transactions were running — repeats are harmless)
       expect(back.changes.some((c) => c.t === "contacts" && c.u === wc!.uid)).toBe(true);
       expect(back.changes.find((c) => c.t === "payments")).toBeUndefined(); // its own payment isn't echoed
@@ -105,7 +108,7 @@ run("sync engine", () => {
       await pc`insert into journals (business_id, doc_no, journal_date, total, created_by) values (${pcBid}, 'JV-S1-1', now(), '10', ${user!.id})`;
       const [jid] = await pc<{ id: string }[]>`select id::text from journals where doc_no = 'JV-S1-1'`;
       await pc`insert into journal_lines (journal_id, line_no, dr_key, cr_key, amount) values (${jid!.id}, 1, ${`contact:${pcContact!.id}`}, 'sys:round_off', '10')`;
-      const jOut = await until(() => collect(pc, pcBid!, pcOut.next, (o) => o === null), (x) => x.changes.some((c) => c.t === "journal_lines"));
+      const jOut = await until(() => collect(pc, pcBid!, pcOut.next, (o) => o === null, 10_000), (x) => x.changes.some((c) => c.t === "journal_lines"));
       const lineFirst = jOut.changes.filter((c) => c.t === "journal_lines");
       expect(await apply(web, "S1", lineFirst, biz!.id)).toMatchObject({ applied: 0, waiting: 1 });
       expect(await apply(web, "S1", jOut.changes.filter((c) => c.t === "journals"), biz!.id)).toMatchObject({ applied: 2, waiting: 0 });
@@ -114,13 +117,25 @@ run("sync engine", () => {
       // 4b. a bill belongs to the node that made it: the PC can't change the website's bill, but money may land on it
       const [doc] = await web<{ uid: string }[]>`insert into documents (public_id, business_id, type, status, doc_date, created_by, grand_total)
         values (${`t-${stamp}`}, ${biz!.id}, 'sale', 'final', now(), (select id from users where business_id = ${biz!.id} limit 1), '100') returning uid::text`;
-      await apply(pc, "W", (await until(() => collect(web, biz!.id, back.next, (o) => o !== "S1"), (x) => x.changes.some((c) => c.t === "documents"))).changes, pcBid);
+      await apply(pc, "W", (await until(() => collect(web, biz!.id, back.next, (o) => o !== "S1", 10_000), (x) => x.changes.some((c) => c.t === "documents"))).changes, pcBid);
       await expect(pc`update documents set status = 'cancelled' where uid = ${doc!.uid}`).rejects.toThrow(/SYNC_OWNER:W/);
       await pc`update documents set paid_total = '100', payment_status = 'paid' where uid = ${doc!.uid}`;
       const { syncOwnerOf, syncOwnerMessage } = await import("../src/lib/errors");
       const err = await pc`update documents set grand_total = '1' where uid = ${doc!.uid}`.catch((e: unknown) => e);
       expect(syncOwnerMessage(syncOwnerOf(err)!)).toMatch(/made on the website/);
       await web`update documents set status = 'cancelled' where uid = ${doc!.uid}`; // its own node may
+
+      // 4c. a grant of a permission the website has and this PC's version doesn't know yet (a module added since):
+      // it waits in the inbox instead of being rejected, and lands once the PC knows the key (after its update)
+      await web`insert into permissions (key, module, action, label) values ('newmod.view', 'newmod', 'view', 'See new module')`;
+      await web`insert into role_permissions (role_id, permission_key) select id, 'newmod.view' from roles where business_id = ${biz!.id} order by id limit 1`;
+      const grant = await until(() => collect(web, biz!.id, back.next, (o) => o !== "S1", 10_000), (x) => x.changes.some((c) => c.t === "role_permissions"));
+      const rp = grant.changes.filter((c) => c.t === "role_permissions");
+      expect(await apply(pc, "W", rp, pcBid)).toMatchObject({ applied: 0, waiting: 1, conflicts: 0 });
+      expect(await count(pc, "sync_conflicts")).toBe(0);
+      await pc`insert into permissions (key, module, action, label) values ('newmod.view', 'newmod', 'view', 'See new module')`; // the update's boot
+      expect(await apply(pc, "W", [], pcBid)).toMatchObject({ applied: 1, waiting: 0 });
+      expect(await count(pc, "role_permissions", `permission_key = 'newmod.view'`)).toBe(1);
 
       // 5. a forged row aimed at the other business is refused: it can't point there, and can't overwrite its rows
       const [otherBiz] = await web<{ uid: string }[]>`select uid::text from businesses where id = ${other!.id}`;
@@ -129,6 +144,14 @@ run("sync engine", () => {
       const r5 = await apply(web, "S1", [forged, { t: "contacts", u: crypto.randomUUID(), r: { uid: crypto.randomUUID(), business_id: otherBiz!.uid, kind: "customer", display_name: "planted", mobile: "9111111111" } }], biz!.id);
       expect(r5.applied).toBe(0);
       expect(await count(web, "contacts", `display_name in ('hijacked', 'planted')`)).toBe(0);
+
+      // 6. small pages read the whole log: entry 1000 comes after 999, not before 978, also inside one transaction
+      const keys = (changes: Array<{ t: string; u: string }>) => changes.map((c) => `${c.t}:${c.u}`);
+      const whole = await collect(pc, pcBid!, START, () => true, 1_000_000);
+      expect(whole.more).toBe(false); expect(whole.changes.length).toBeGreaterThan(100);
+      const paged = new Set<string>();
+      for (let at = START, more = true; more; ) { const p = await collect(pc, pcBid!, at, () => true, 7); keys(p.changes).forEach((k) => paged.add(k)); at = p.next; more = p.more; }
+      expect(keys(whole.changes).filter((k) => !paged.has(k))).toEqual([]);
     } finally {
       await web.end(); await pc.end();
       await new Promise((r) => setTimeout(r, 300));

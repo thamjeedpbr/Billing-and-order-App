@@ -1,3 +1,4 @@
+import { dayStartOf } from "@/lib/dates";
 import { sql } from "drizzle-orm";
 import { queueKot } from "./print";
 import Decimal from "decimal.js";
@@ -73,8 +74,10 @@ export async function resolveStation(tx: Tx, opts: {
   return created.id;
 }
 
+/** The next token. Tokens restart with the shop's day (docs/43 §3.5), so a place open past midnight keeps counting up. */
 export async function nextToken(tx: Tx, businessId: number, locationId: number): Promise<string> {
-  return await nextNumber(tx as never, { businessId, locationId, docType: 'token' });
+  const [b] = await tx.execute<{ settings: unknown }>(sql`select settings from businesses where id = ${businessId}`);
+  return await nextNumber(tx as never, { businessId, locationId, docType: 'token', now: new Date(Date.now() - dayStartOf(b) * 3_600_000) });
 }
 
 export function resolvePromisedAt(locationSettings: Record<string, unknown>, lines: Array<{ preparationTimeMinutes: number | null }>): Date {
@@ -94,7 +97,7 @@ export function resolvePromisedAt(locationSettings: Record<string, unknown>, lin
 
 type KitchenLine = { id: number; product_id: number; category_id: number | null; quantity: string };
 
-export async function sendToKitchen(tx: Tx, documentId: number, businessId: number, locationId: number, userId: number): Promise<{ ticketIds: number[] }> {
+export async function sendToKitchen(tx: Tx, documentId: number, businessId: number, locationId: number, userId: number, o: { /** false: the counter prints the slip itself, or none is wanted (pos-orders.ts) */ stationPrints?: boolean } = {}): Promise<{ ticketIds: number[] }> {
   // Find kitchen lines not yet sent (no kitchen_ticket_lines row exists for them yet)
   const lines = await tx.execute<KitchenLine>(sql`
     select dl.id, dl.product_id, p.category_id, dl.quantity
@@ -137,16 +140,16 @@ export async function sendToKitchen(tx: Tx, documentId: number, businessId: numb
     `);
     ticketIds.push(ticket!.id);
 
-    for (const l of stLines) {
+    // all of the station's lines in two statements, not two per line (the order is still locked while this runs)
+    if (stLines.length) {
       await tx.execute(sql`
         insert into kitchen_ticket_lines (ticket_id, document_line_id, station_id, status, quantity)
-        values (${ticket!.id}, ${l.id}, ${stationId}, 'sent', ${l.quantity})
+        values ${sql.join(stLines.map((l) => sql`(${ticket!.id}, ${l.id}, ${stationId}, 'sent', ${l.quantity})`), sql`, `)}
       `);
-
-      // Store the ordered quantity on the document line if not yet set
+      // Store the ordered quantity on the document lines if not yet set
       await tx.execute(sql`
         update document_lines set ordered_quantity = coalesce(ordered_quantity, quantity)
-        where id = ${l.id}
+        where id in (${sql.join(stLines.map((l) => sql`${l.id}`), sql`, `)})
       `);
     }
 
@@ -155,7 +158,7 @@ export async function sendToKitchen(tx: Tx, documentId: number, businessId: numb
       values (${ticket!.id}, 'sent', ${userId.toString()}, now())
     `);
     // the station's printer, if it has one: the paper ticket commits with the ticket itself
-    await queueKot(tx, Number(ticket!.id), kind);
+    if (o.stationPrints !== false) await queueKot(tx, Number(ticket!.id), kind);
   }
 
   await rollUpKitchenStatus(tx, documentId);
@@ -519,6 +522,7 @@ export async function getKdsTickets(tx: Tx, stationId: number) {
     document_id: number;
     token_no: string | null;
     order_type: string | null;
+    table_name: string | null;
     doc_notes: string | null;
     order_status: string;
     doc_type: string;
@@ -528,9 +532,9 @@ export async function getKdsTickets(tx: Tx, stationId: number) {
   }>(sql`
     select 
       kt.id, kt.ticket_no, kt.kind, kt.status, kt.created_at::text, kt.bumped_at::text, kt.fire_at::text,
-      d.id as document_id, d.token_no, d.order_type, d.notes as doc_notes, d.status as order_status, d.type as doc_type,
+      d.id as document_id, d.token_no, d.order_type, (select t.name from tables_ t where t.id = d.table_id) as table_name, d.notes as doc_notes, d.status as order_status, d.type as doc_type,
       -- the walk-in customer shows as no customer
-      case when c.is_default then null else c.display_name end as customer_name,
+      case when c.is_default then nullif(d.meta->'online'->>'name', '') else c.display_name end as customer_name,
       case when c.is_default then null else c.mobile end as customer_mobile, d.promised_at::text
     from kitchen_tickets kt
     join documents d on d.id = kt.document_id
@@ -594,6 +598,7 @@ export async function getKdsTickets(tx: Tx, stationId: number) {
     fireAt: t.fire_at,
     tokenNo: t.token_no,
     orderType: t.order_type,
+    table: t.table_name,
     notes: t.doc_notes,
     customerName: t.customer_name,
     customerMobile: t.customer_mobile,

@@ -65,17 +65,22 @@ export async function contactKpis(session: Session, side: Side) {
   const b = balanceSql(side);
   // The join is there on purpose: with a single table drizzle writes bare column names, so the balance sub-queries'
   // `d.contact_id = contacts.id` would read `d.contact_id = id` (the bill's own id) and every total came out wrong.
-  const rows = await db.select({ balance: b.balance, oldestOpen: b.oldestOpen, payTermNumber: s.contacts.payTermNumber, payTermUnit: s.contacts.payTermUnit })
+  const per = db.select({ balance: sql<string>`${b.balance}`.as("balance"), oldestOpen: sql<string | null>`${b.oldestOpen}`.as("oldest_open"),
+      // overdueDays() in SQL: the pay term in days (months count 30), else 30
+      days: sql<number>`case when coalesce(${s.contacts.payTermNumber}, 0) = 0 then 30 when ${s.contacts.payTermUnit} = 'months' then ${s.contacts.payTermNumber} * 30 else ${s.contacts.payTermNumber} end`.as("days") })
     .from(s.contacts).leftJoin(s.customerGroups, eq(s.customerGroups.id, s.contacts.customerGroupId))
-    .where(and(eq(s.contacts.businessId, bid), sql`${s.contacts.deletedAt} is null`, eq(s.contacts.isActive, true), sql`${s.contacts.kind} in (${side}, 'both')`, eq(s.contacts.isDefault, false)));
-  const today = Date.now();
-  let due = 0, credit = 0, overdue = 0, withDue = 0;
-  for (const r of rows) {
-    const bal = Number(r.balance);
-    if (bal > 0.005) { due += bal; withDue++; if (r.oldestOpen && (today - new Date(r.oldestOpen).getTime()) / 86400000 > overdueDays(r.payTermNumber, r.payTermUnit)) overdue++; }
-    else if (bal < -0.005) credit += -bal;
-  }
-  return { count: rows.length, due: due.toFixed(2), credit: credit.toFixed(2), withDue, overdue };
+    .where(and(eq(s.contacts.businessId, bid), sql`${s.contacts.deletedAt} is null`, eq(s.contacts.isActive, true), sql`${s.contacts.kind} in (${side}, 'both')`, eq(s.contacts.isDefault, false)))
+    .as("per");
+  // added up in the database: one row back instead of every contact's balance
+  const [r] = await db.select({
+    count: sql<number>`count(*)::int`,
+    due: sql<string>`round(coalesce(sum(${per.balance}) filter (where ${per.balance} > 0.005), 0), 2)::text`,
+    credit: sql<string>`round(coalesce(-sum(${per.balance}) filter (where ${per.balance} < -0.005), 0), 2)::text`,
+    withDue: sql<number>`(count(*) filter (where ${per.balance} > 0.005))::int`,
+    overdue: sql<number>`(count(*) filter (where ${per.balance} > 0.005 and ${per.oldestOpen} is not null
+      and extract(epoch from now() - ${per.oldestOpen}::date::timestamptz) / 86400 > ${per.days}))::int`,
+  }).from(per);
+  return { count: Number(r?.count ?? 0), due: r?.due ?? "0.00", credit: r?.credit ?? "0.00", withDue: Number(r?.withDue ?? 0), overdue: Number(r?.overdue ?? 0) };
 }
 
 /** Lifetime figures for the contact page header (Overview tab). */

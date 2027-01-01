@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
-import { getBusinessAdmin, licensingOf, listPlans } from "@/lib/services/platform";
+import { companyDetailsPcs, getBusinessAdmin, licensingOf, listPlans } from "@/lib/services/platform";
+import { CompanyDetails } from "@/components/admin/CompanyDetails";
+import { companyDetailsOf } from "@/lib/platform/company-details";
 import { describeActivity, listActivity } from "@/lib/services/platform-overview";
 import { AdminDevices } from "@/components/admin/AdminDevices";
 import { OfflineActivation } from "@/components/admin/OfflineActivation";
@@ -9,8 +11,9 @@ import { SubscriptionActions } from "@/components/admin/SubscriptionActions";
 import { CompanyModules } from "@/components/admin/CompanyModules";
 import { CompanySetup } from "@/components/admin/CompanySetup";
 import { allowedSetups } from "@/lib/platform/constants";
+import { CompanyLocations } from "@/components/admin/CompanyLocations";
 import { CompanyPrice } from "@/components/admin/CompanyPrice";
-import { companyPrice } from "@/lib/platform/subscription";
+import { companyPrice, locationLimit, planLocations } from "@/lib/platform/subscription";
 import { TenantActions } from "@/components/admin/TenantActions";
 import { MoveBusiness } from "@/components/admin/MoveBusiness";
 import { BusinessUsers } from "@/components/admin/BusinessUsers";
@@ -25,7 +28,7 @@ import { WhatsappTab } from "@/components/admin/WhatsappTab";
 import { adminWhatsappView } from "@/lib/services/whatsapp-admin";
 import { EinvoicingTab } from "@/components/admin/EinvoicingTab";
 import { adminEinvBusinessView } from "@/lib/services/uae-einv-admin";
-import { countryById } from "@/lib/countries";
+import { activeCountries, countryById, countryLabel, DEFAULT_COUNTRY } from "@/lib/countries";
 import { taxWords } from "@/lib/tax-system";
 import { adminStorageBackupView, platformStoreLabel } from "@/lib/services/storage-backup-admin";
 import { SCHEMA_VERSION } from "@/lib/db/migrate";
@@ -62,6 +65,7 @@ export default async function BusinessAdminPage({ params, searchParams }: { para
   const owner = d.users.find((u) => u.isOwner);
   const usersCount = d.users.length;
   const of = (n: number, max: number | null | undefined) => (max ? `${n} of ${max}` : `${n}`);
+  const maxLocations = locationLimit(state);
   const link = (t: Tab) => `/admin/businesses/${b.id}${t === "overview" ? "" : `?tab=${t}`}`;
   const graceRed = state.state === "past_due" || state.readOnly;
   // what this company pays: its own price / period, else the plan's
@@ -107,11 +111,11 @@ export default async function BusinessAdminPage({ params, searchParams }: { para
 
       {tab === "overview" && <>
         <Facts items={[
-          { label: "Plan", value: plan?.name ?? "No plan", hint: paysLabel ?? "Works without limits until one is set" },
+          { label: "Plan", value: plan?.name ?? "No plan", hint: paysLabel ?? `Every module and ${maxLocations} locations until one is set` },
           { label: "Paid until", value: sub?.periodEnd ? fmtDateShort(sub.periodEnd) : plan ? "No end" : "—", tone: graceRed ? "red" : undefined,
             hint: state.state === "past_due" ? `Read-only after ${fmtDateShort(state.graceUntil)}` : state.state === "trial" ? "Free trial" : state.readOnly ? "Read-only now" : state.daysLeft != null ? `${state.daysLeft} days left` : undefined },
           { label: "Users", value: offline ? "On its PCs" : of(d.usage.users, plan?.features.maxUsers), bar: !offline && plan?.features.maxUsers ? d.usage.users / plan.features.maxUsers : null },
-          { label: "Shops", value: offline ? "On its PCs" : of(d.usage.locations, plan?.features.maxLocations), bar: !offline && plan?.features.maxLocations ? d.usage.locations / plan.features.maxLocations : null, hint: d.usage.shopNames ?? undefined },
+          { label: "Locations", value: offline ? `Up to ${maxLocations}` : of(d.usage.locations, maxLocations), bar: !offline ? d.usage.locations / maxLocations : null, hint: d.usage.shopNames ?? undefined },
           { label: "PCs", value: of(activePcs, sub?.devicesAllowed), bar: sub?.devicesAllowed ? activePcs / sub.devicesAllowed : null },
           { label: "Last sale", value: d.usage.lastSale ? fmtDateShort(d.usage.lastSale) : "—", hint: offline ? "Bills stay on its PCs" : `${d.usage.salesThisMonth} bill${d.usage.salesThisMonth === 1 ? "" : "s"} this month` },
         ]} />
@@ -130,6 +134,9 @@ export default async function BusinessAdminPage({ params, searchParams }: { para
             </Box>
           </div>
           <div className="flex flex-col gap-3.5">
+            {offline && <CompanyDetails businessId={b.id} details={companyDetailsOf(b, (countryById(b.countryId) ?? DEFAULT_COUNTRY).code)} countryId={b.countryId ?? null}
+              countries={activeCountries(b.countryId).map((c) => ({ id: c.id, code: c.code, dialCode: c.dialCode, label: countryLabel(c) }))} taxLabel={taxWords(b).number}
+              pcs={tab === "overview" ? await companyDetailsPcs(b.id) : []} />}
             <Box title="Owner" pad>
               {owner ? (
                 <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-[13.5px]">
@@ -150,20 +157,23 @@ export default async function BusinessAdminPage({ params, searchParams }: { para
         <div className="grid gap-3.5 lg:grid-cols-[1fr_380px]">
           <div className="flex flex-col gap-3.5">
             <Box title={<>Subscription <StatusPill state={state.state} active={b.isActive} /></>} pad>
-              {!sub || !plan ? <p className="text-[13px] text-ink-soft">No plan yet: the business works without limits until one is assigned.</p> : (
+              {!sub || !plan ? <p className="text-[13px] text-ink-soft">No plan yet: the business has every module and up to {maxLocations} locations until one is assigned.</p> : (
                 <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-[13.5px] sm:grid-cols-4">
-                  <div><dt className="text-[12px] text-ink-soft">Plan</dt><dd className="font-semibold">{plan.name}</dd><Sub>{paysLabel}</Sub>{pays?.custom && <Sub>Plan: {priceLabel(plan.price, plan.period)}{sub.priceNote ? ` · ${sub.priceNote}` : ""}</Sub>}</div>
+                  <div><dt className="text-[12px] text-ink-soft">Plan</dt><dd className="font-semibold">{plan.name}</dd><Sub>{paysLabel}</Sub>{pays?.shops && <Sub>{inr(pays.shops.base)} + {pays.shops.charged} extra shop{pays.shops.charged === 1 ? "" : "s"} × {inr(pays.shops.each)}</Sub>}{pays?.custom && <Sub>Plan: {priceLabel(plan.price, plan.period)}{sub.priceNote ? ` · ${sub.priceNote}` : ""}</Sub>}</div>
                   <div><dt className="text-[12px] text-ink-soft">Paid until</dt><dd className={`font-semibold ${graceRed ? "text-stop" : ""}`}>{sub.periodEnd ? fmtDateShort(sub.periodEnd) : "No end"}</dd></div>
                   <div><dt className="text-[12px] text-ink-soft">Read-only after</dt><dd className="font-semibold">{state.graceUntil ? fmtDateShort(state.graceUntil) : "—"}</dd></div>
                   <div><dt className="text-[12px] text-ink-soft">PCs allowed</dt><dd className="font-semibold">{sub.devicesAllowed}</dd></div>
                   <div><dt className="text-[12px] text-ink-soft">Users</dt><dd>{of(d.usage.users, plan.features.maxUsers)}</dd></div>
-                  <div><dt className="text-[12px] text-ink-soft">Shops</dt><dd>{of(d.usage.locations, plan.features.maxLocations)}</dd></div>
+                  <div><dt className="text-[12px] text-ink-soft">Locations</dt><dd>{offline ? `Up to ${maxLocations}` : of(d.usage.locations, maxLocations)}</dd></div>
                   <div><dt className="text-[12px] text-ink-soft">Updates until</dt><dd>{sub.updatesUntil ? fmtDateShort(sub.updatesUntil) : "—"}</dd></div>
                   <div><dt className="text-[12px] text-ink-soft">Started</dt><dd>{fmtDateShort(sub.periodStart)}</dd></div>
                 </dl>
               )}
             </Box>
             {sub && plan && <CompanyPrice subscriptionId={sub.id} plan={{ name: plan.name, price: plan.price, period: plan.period }} custom={{ price: sub.customPrice, period: sub.customPeriod, note: sub.priceNote }} />}
+            <CompanyLocations businessId={b.id} plan={sub && plan ? { name: plan.name, price: plan.price, period: plan.period } : null} planLimit={planLocations(plan?.features)}
+              custom={{ customPrice: sub?.customPrice ?? null, customPeriod: sub?.customPeriod ?? null }} overrides={sub?.moduleOverrides ?? {}} shops={offline || d.usersUnreadable ? null : d.shops} offline={offline}
+              india={(countryById(b.countryId) ?? DEFAULT_COUNTRY).code === "IN"} />
             <CompanyModules businessId={b.id} planName={sub && plan ? plan.name : null} planModules={plan?.features.modules ?? null} overrides={sub?.moduleOverrides ?? {}} />
             <CompanySetup businessId={b.id} planName={sub && plan ? plan.name : null} planSetups={plan?.setups ?? []} overrides={sub?.moduleOverrides ?? {}} pcs={lic.devices} offlineOnly={offline} />
             <Box title="Payments">

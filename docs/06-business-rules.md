@@ -78,7 +78,9 @@ One `purchase` document: `ordered` (PO, no stock) → **receive/approve** → `r
 - `quotation` (`sub_type quotation` → `proforma`) → **Convert to invoice** creates a new `sale` with `parent_id`; quotation marked `final`.
 - Suspended sale = draft with `meta.suspended = true` (shown in POS side sheet).
 - Credit limit: on finalising with unpaid balance, if `contact.credit_limit` set and `customer_due + this_due > credit_limit` → error `CREDIT_LIMIT` (override with permission `sale.credit_override`).
-- Editing a final sale allowed within `transaction_edit_days` unless returns exist against it.
+- Editing a final sale allowed within `transaction_edit_days` unless returns exist against it; deleting (cancelling) it and undoing / cancelling a received purchase use the same window. **Edit / delete window (2026-12-15):** Settings › Business "Edit / delete bills for (days)" (`transaction_edit_days`, 0 = off) limits editing *and* deleting (cancelling) a billed sale and undoing the receipt of / cancelling a received purchase — checked in `cancelSale`, `editFinalSaleTx` and `changePurchaseStatus` (`lib/sale-rules.ts inEditWindow`); drafts and purchase orders not yet received are not limited. A bill sent to a tax portal (ZATCA signed, IRN / e-way bill, UAE ASP sent/delivered) never shows Edit / Delete (`services/edit-window.ts portalLockedSql`, server: `assertNotWithZatca`). The sales and purchases lists show Edit / Delete as row buttons when allowed.
+- **Edit limit by role (2026-12-31):** a role can have its own days (`roles.edit_days`, modules/permissions-roles.md §Scopes); Admin has no limit. It covers billed sales, repair bills, rental bills, received purchases, and correcting or removing their payments (counted from when the payment was entered). A day is 24 hours. Returns, signed e-invoices and locked months still stop everyone, Admin too.
+- **Fix payment:** a wrong method, account, amount or reference is corrected on the bill (modules/payments.md §Fix payment). A counted register or a locked month is never rewritten; the accounts are put right with entries dated today.
 
 ## 7. Payments & status
 ```
@@ -157,12 +159,14 @@ for each output o (primary + by-products):
 - Editing/cancelling a finalised production reverses both ingredient and output movements (blocked if output layer already partially sold — must return/adjust first).
 
 ## 14. Repair (modules/repair.md)
-- Statuses and allowed moves come from one map (`REPAIR_TRANSITIONS`); `delivered`, `cancelled`, `returned_unrepaired` are final and read-only. Corrections after delivery = sales return on the job bill.
+- Statuses and allowed moves come from one map (`REPAIR_TRANSITIONS`); `delivered`, `cancelled`, `returned_unrepaired` are final and read-only. A delivered job's bill is corrected with Edit bill, under the same limits as any billed invoice (edit window, no returns, not a signed e-invoice); otherwise a sales return on the job bill.
 - The job bill is a draft `sale` (`sub_type repair`) with `stock_on_draft = true`: **parts leave stock when added** (`issueStock` in the line's transaction) and come back when removed or the job is cancelled. This is the only draft that moves stock; revenue reports still ignore drafts.
 - Advance = unallocated receipt (`ref_type repair_job`) — i.e. wallet money — set against the bill on Deliver. Allowed before any price exists.
 - Deliver (one transaction): finalise the sale (INV number) → apply advance → payment or credit (credit-limit rules as any sale) → job `delivered` → `warranty_until` = today + warranty days → commission accrual for the technician at delivery.
 - Bill above estimate by more than the setting % → `waiting_approval` until marked approved.
+- Charges (Repairs › Repair prices) and parts use the price group of the customer → customer group → branch, else Normal. An empty group price means Normal; no Normal price either = staff type the amount. The server decides; another amount needs `repair.edit_price`. A saved job keeps its amounts.
 - Internal job (refurbish): not billed; its part cost (+ labour cost entered) is added to the linked serial's layer (`addCostToLayer`).
+- Loyalty points: the job bill earns like any sale (parts + labour after discount), at the sales rate or at the repair rate from Settings › Loyalty points. Once per bill; a refund, return or cancelled bill takes them back (modules/loyalty.md §5a).
 - Lock secret encrypted (pgcrypto); revealing it needs `repair.view_lock` and writes an audit row. Never printed or shown on `/t/[token]`.
 
 ## 15. Used devices (modules/used-devices.md)
@@ -217,3 +221,25 @@ for each output o (primary + by-products):
 - A calendar day (`YYYY-MM-DD`, a `date` column) prints as it is in every zone. "Today", ranges and dates typed on forms
   already use the business clock (`lib/dates.ts`).
 
+### 18a. The shop's day (docs/43 §3.5)
+- `businesses.settings.day_start` (hour 0 to 11, 0 = midnight, `dayStartOf`): a bill made before that hour counts in the day before.
+- Use `lib/shop-day.ts` in SQL (`shopDaysWhere`, `shopDayOf`), `dayDate` / `dayClock` / `dayBegins` / `window` in reports (`f.dayStart`), `shopDay` / `presetRange` in code. Never write `at time zone` by hand for "today": `tests/shop-day.test.ts` lists the files that keep the calendar date, with the reason.
+- **Calendar date:** the date on a bill, bill numbers, tax returns and e-invoices, account books, month lock, investor accounts, days overdue. **Shop's day:** everything that says today, yesterday, this week or this month about selling, paying, expenses and the kitchen, and token numbers.
+
+## 19. Currency signs (`src/lib/format.ts`, `src/lib/currency-signs.ts`)
+- The symbol is the business's own (`businesses.currency_symbol`, filled from its country, editable in Settings ›
+  Business). Defaults: ₹ India, ⃁ Saudi Arabia (the official SAMA riyal sign, since migration 0104 — before
+  that ﷼), د.إ UAE. `placeSymbol` keeps an Arabic symbol on the right side of the digits.
+- The new signs — Saudi riyal **⃁ U+20C1** (Unicode 17, 2025; the Saudi default) and UAE dirham **U+20C3** (Unicode 18,
+  2026; a business's choice) — are missing from many devices' fonts, so:
+  - **In the app and on printed pages** our own font draws them: `src/app/fonts/currency-signs.woff2` ("Quikpair
+    Currency", only those two glyphs, `unicode-range` so it loads only where used), first in `--font-sans`, the print
+    template fonts and label sheets. The riyal glyph is SAMA's official artwork (`scripts/assets/saudi-riyal-sama.svg`);
+    the dirham is drawn in the script. Rebuild it with `scripts/build-currency-font.py`. Label-printer pictures call
+    `loadGlyphFonts()` before drawing.
+  - **Text that leaves the app** (wa.me / SMS links, Copy, the share sheet, WhatsApp template parameters) goes
+    through `plainSigns()`: ⃁ → "SAR", U+20C3 → "AED".
+  - **Plain-ASCII output** (jsPDF, text-mode thermal receipts) prints the currency code (`asciiMoney`, `toAscii`).
+  - **What the system draws, not the page** — dropdown lists (`<option>`) and hover tooltips (`title`) use the phone's
+    or Mac's own fonts, so amounts there use `fmtPlain()` / `plainSigns(sym)` (SAR / AED). Everything else on screen
+    — tables, forms, POS, totals, inputs, toasts, charts — is page text and gets our font.

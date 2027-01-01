@@ -9,7 +9,10 @@ import { action, AppError } from "@/lib/actions";
 import { can, type Session, assertServerSession, requireSession } from "@/lib/auth/session";
 import type { Tx } from "./stock";
 import { logEvent } from "@/lib/db/log";
+import { assertShopOn } from "./numbering";
 import { myLocationsWhere } from "@/lib/auth/locations";
+import { branchRule } from "@/lib/payments/branch-accounts";
+import { branchSetups } from "./branch-accounts";
 
 /** modules/payments.md §4 — one open register per cashier; POS payments carry cash_register_id; totals derived from payments. */
 /**
@@ -36,6 +39,7 @@ export const openRegister = action({
     if (!can(session, "location.access_all") && !session.locationIds.includes(input.locationId)) throw new AppError("No access to this location", "locationId");
     const r = await db.transaction(async (tx) => {
       if (!(await tx.select({ id: s.locations.id }).from(s.locations).where(and(eq(s.locations.id, input.locationId), eq(s.locations.businessId, bid))))[0]) throw new AppError("Unknown location", "locationId");
+      await assertShopOn(tx as never, bid, input.locationId);
       // Lock the cashier's row so a double submit can't open two registers.
       await tx.execute(sql`select id from users where id = ${session.user.id} for update`);
       if (await openRegisterFor(tx, session.user.id)) throw new AppError("You already have an open register");
@@ -45,6 +49,24 @@ export const openRegister = action({
     });
     revalidatePath("/pos"); revalidatePath("/register");
     return { id: r!.id };
+  },
+});
+/**
+ * The balance of this shop's Cash in hand account, to start the drawer from (the cashier may type another figure). It
+ * only fills the box: opening a register moves no money between accounts. Null = no cash account here.
+ */
+export const cashInHand = action({
+  schema: z.object({ locationId: z.coerce.number().int() }), permission: "cash_register.open",
+  run: async ({ locationId }, session) => {
+    const db = await getDb(); const bid = session.business!.id;
+    if (!can(session, "location.access_all") && !session.locationIds.includes(locationId)) throw new AppError("No access to this location", "locationId");
+    const [cash] = await db.select({ id: s.paymentMethods.id, accountId: s.paymentMethods.defaultAccountId }).from(s.paymentMethods).where(and(eq(s.paymentMethods.businessId, bid), eq(s.paymentMethods.isCash, true))).orderBy(s.paymentMethods.sortOrder, s.paymentMethods.id).limit(1);
+    const accountId = cash ? branchRule((await branchSetups(db, bid)).find((b) => b.id === locationId)?.setup, cash.id)?.accountId ?? cash.accountId : null;
+    if (!accountId) return { account: null, balance: "0.00" };
+    const [a] = await db.execute<{ name: string; balance: string }>(sql`
+      select a.name, (a.opening_balance + coalesce((select sum(case when p.direction = 'in' then p.amount else -p.amount end) from payments p where p.account_id = a.id and p.deleted_at is null), 0))::text as balance
+        from payment_accounts a where a.id = ${accountId} and a.business_id = ${bid} and a.deleted_at is null`);
+    return { account: a?.name ?? null, balance: new Decimal(a?.balance ?? 0).toFixed(2) };
   },
 });
 /**
@@ -61,7 +83,9 @@ async function postCashVariance(tx: Tx, session: Session, r: typeof s.cashRegist
   const [cash] = used ? [{ id: used.method_id, defaultAccountId: used.account_id }]
     : await tx.select({ id: s.paymentMethods.id, defaultAccountId: s.paymentMethods.defaultAccountId }).from(s.paymentMethods).where(and(eq(s.paymentMethods.businessId, bid), eq(s.paymentMethods.isCash, true))).limit(1);
   if (!cash) return null;
-  const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: r.locationId, contactId: null, direction: variance.gt(0) ? "in" : "out", paymentMethodId: cash.id, accountId: cash.defaultAccountId ?? null,
+  // nothing went through the drawer: the branch's own cash account, else the master's
+  const own = used ? undefined : branchRule((await branchSetups(tx, bid)).find((b) => b.id === Number(r.locationId))?.setup, cash.id);
+  const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: r.locationId, contactId: null, direction: variance.gt(0) ? "in" : "out", paymentMethodId: cash.id, accountId: own?.accountId ?? cash.defaultAccountId ?? null,
     amount: variance.abs().toFixed(2), paidAt: new Date(), ledgerKey: "sys:cash_short_excess", note: `Register #${r.id} ${variance.gt(0) ? "excess" : "short"} at close`, createdBy: session.user.id }).returning({ id: s.payments.id });
   return p!.id;
 }

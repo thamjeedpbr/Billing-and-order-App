@@ -30,6 +30,15 @@ export const PLATFORM_SETTINGS = [
   { key: "youtube.channel_id", env: "YOUTUBE_CHANNEL_ID", group: "youtube", label: "Platform channel ID", secret: false, placeholder: "UC… (filled in when connected)" },
   { key: "video.max_minutes", env: "VIDEO_MAX_MINUTES", group: "youtube", label: "Longest video (minutes)", secret: false, placeholder: "5", fallback: "5" },
   { key: "video.uploads_per_day", env: "VIDEO_UPLOADS_PER_DAY", group: "youtube", label: "Uploads a day per company (platform channel)", secret: false, placeholder: "20", fallback: "20" },
+  // docs/38 §14 — shop PCs' backups to Google Drive: our "Desktop app" OAuth client, sent to each PC with its company check
+  { key: "gdrive.client_id", env: "GDRIVE_CLIENT_ID", group: "gdrive", label: "Client ID", secret: false, placeholder: "…apps.googleusercontent.com" },
+  { key: "gdrive.client_secret", env: "GDRIVE_CLIENT_SECRET", group: "gdrive", label: "Client secret", secret: true, placeholder: "GOCSPX-…" },
+  // docs/31 §A4 — the website's own backups to Google Drive: a "Web application" OAuth client (the PCs' one above can't be used)
+  { key: "gdrive.web_client_id", env: "GDRIVE_WEB_CLIENT_ID", group: "gdrive_web", label: "Client ID", secret: false, placeholder: "…apps.googleusercontent.com" },
+  { key: "gdrive.web_client_secret", env: "GDRIVE_WEB_CLIENT_SECRET", group: "gdrive_web", label: "Client secret", secret: true, placeholder: "GOCSPX-…" },
+  // docs/41 §7 — messages to the Android app with the app closed: two files from our Firebase project (lib/fcm.ts)
+  { key: "firebase.app", env: "FIREBASE_APP", group: "firebase", label: "google-services.json", secret: false, placeholder: "Open the file, copy everything, paste it here" },
+  { key: "firebase.service_account", env: "FIREBASE_SERVICE_ACCOUNT", group: "firebase", label: "Service account private key", secret: true, placeholder: "Open the .json file, copy everything, paste it here" },
 ] as const satisfies ReadonlyArray<{ key: string; env: string; group: string; label: string; secret: boolean; placeholder: string; fallback?: string }>;
 
 export type PlatformSettingKey = (typeof PLATFORM_SETTINGS)[number]["key"];
@@ -65,4 +74,19 @@ export async function platformSettings<K extends PlatformSettingKey>(keys: reado
     out[k] = v || process.env[d.env] || ("fallback" in d ? d.fallback : null) || null;
   }
   return out;
+}
+
+/**
+ * docs/38 §14 — the Google Drive client every shop PC gets with its company check. null = none is set up (the PC
+ * forgets the one it had); undefined = it couldn't be read just now (the PC keeps the one it has).
+ */
+export async function gdriveClientForPcs(): Promise<{ id: string; secret: string } | null | undefined> {
+  try {
+    const stored = await storedPlatformSettings();
+    const id = stored.get("gdrive.client_id")?.value || process.env.GDRIVE_CLIENT_ID?.trim();
+    if (!id) return null;
+    const sealed = stored.get("gdrive.client_secret")?.value;
+    const secret = sealed ? await open(sealed.split("|")[0]!) : process.env.GDRIVE_CLIENT_SECRET?.trim();
+    return secret ? { id, secret } : null; // half filled in: not ready yet
+  } catch { return undefined; }
 }

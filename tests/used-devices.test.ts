@@ -1,4 +1,5 @@
 import "../src/lib/env/load";
+import { expectContactBooks } from "./support/contact-check";
 import { describe, it, expect } from "vitest";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -33,7 +34,8 @@ async function inRollback(fn: (tx: Tx) => Promise<void>) {
   const client = postgres(url!, { prepare: false, max: 1 });
   const db = drizzle(client, { schema, casing: "snake_case" });
   try {
-    await db.transaction(async (tx) => { await fn(tx); throw ROLLBACK; }).catch((e) => { if (e !== ROLLBACK) throw e; });
+    await db.transaction(async (tx) => { await fn(tx); await expectContactBooks(tx);
+    throw ROLLBACK; }).catch((e) => { if (e !== ROLLBACK) throw e; });
   } finally { await client.end(); }
 }
 
@@ -308,7 +310,7 @@ run("used devices", () => {
       expect(row).toMatchObject({ saleValue: "12000.00", purchaseValue: "10000.00", margin: "2000.00", taxable: "2000.00", tax: "360.00" });
 
       // buyer return: the credit note carries the same tax; the margin report nets to zero
-      const cn = await createSaleReturnTx(tx, f.session, saleReturnSchema.parse({ saleId: inv.id, docDate: f.today, lines: [{ lineId: Number(l.id), quantity: 1, serials: [t.imei] }] }));
+      const cn = await createSaleReturnTx(tx, f.session, saleReturnSchema.parse({ saleId: inv.id, docDate: f.today, refundNow: true, paymentMethodId: f.cash, lines: [{ lineId: Number(l.id), quantity: 1, serials: [t.imei] }] }));
       const rl = await one<{ unit_tax: string; unit_price_exc: string; taxable: string }>(tx, sql`select unit_tax, unit_price_exc, dl.quantity * (dl.unit_price_exc - ${UNTAXED}) as taxable from document_lines dl where document_id = ${cn.id}`);
       expect(Number(rl.taxable)).toBe(2000); // the credit note takes back the same taxable value
       expect([Number(rl.unit_tax), Number(rl.unit_price_exc)]).toEqual([360, 12000]);
@@ -412,6 +414,22 @@ run("used devices", () => {
       expect([p.direction, Number(p.amount)]).toEqual(["out", 1500]);
       expect(Number((await one<{ unit_cost: string }>(tx, sql`select unit_cost from product_serials where id = ${a.serialId}`)).unit_cost)).toBe(11500);
       await expect(tx.transaction((sp) => addRefurbishCostTx(sp, f.session, refurbishSchema.parse({ serialId: a.serialId, amount: 10, note: "x", paidNow: true })))).rejects.toThrow(/how it was paid/);
+    });
+  });
+
+  it("the seller paid with two methods (Multi-pay), on the buy and later", async () => {
+    await inRollback(async (tx) => {
+      const f = await fixture(tx);
+      const bid = f.session.business!.id;
+      const acc = Number((await one<{ id: number }>(tx, sql`insert into payment_accounts (business_id, name) values (${bid}, 'T-Split bank') returning id`)).id);
+      const upi = Number((await one<{ id: number }>(tx, sql`insert into payment_methods (business_id, name, code, kind, default_account_id) values (${bid}, 'T-Split UPI', 't_split_upi', 'upi', ${acc}) returning id`)).id);
+      const line = (paymentMethodId: number, amount: number) => ({ paymentMethodId, accountId: null, amount, referenceNo: null });
+      const b = await buyDeviceTx(tx, f.session, f.buy({ pay: { amount: 4000, split: [line(f.cash, 1000), line(upi, 3000)] } }));
+      const pays = async () => (await tx.execute<{ a: string }>(sql`select p.amount a from payments p join payment_allocations x on x.payment_id = p.id where x.document_id = ${b.purchaseId} order by p.id`)).map((r) => Number(r.a));
+      expect(await pays()).toEqual([1000, 3000]);
+      const r = await paySellerTx(tx, f.session, { serialId: b.serialId, amount: 6000, paymentMethodId: f.cash, accountId: null, referenceNo: null, split: [line(f.cash, 2000), line(upi, 4000)] });
+      expect(r).toMatchObject({ paid: "6000.00", due: "0.00" });
+      expect(await pays()).toEqual([1000, 3000, 2000, 4000]);
     });
   });
 

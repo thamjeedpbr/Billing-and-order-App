@@ -1,6 +1,6 @@
 import { requirePermission } from "@/lib/auth/session";
 import { listLabelTemplates } from "@/lib/services/labels";
-import { scaleBarcodeOf } from "@/lib/barcode/scan";
+import { scaleBarcodeOf } from "@/lib/barcode/scan-settings";
 import { LabelTemplatesManager } from "@/components/products/LabelTemplatesManager";
 import { LabelUsesCard } from "@/components/products/LabelUsesCard";
 import { labelUsesOf } from "@/lib/label-kinds";

@@ -1,4 +1,5 @@
 "use client";
+import { payChoices } from "@/lib/payments/branch-accounts";
 import Link from "next/link";
 import { useState, useTransition, type ReactNode } from "react";
 import { openSalePrint } from "@/lib/print-sale";
@@ -6,7 +7,9 @@ import { useRouter } from "next/navigation";
 import { Badge, Button, LinkButton } from "@/components/ui";
 import { Icon } from "@/components/shell/icons";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { MoreMenu, type MenuItem } from "@/components/ui/RowMenu";
+import { PhoneCard } from "@/components/ui/PhoneCard";
+import type { RowAction } from "@/components/ui/RowActions";
+import { MoreMenu, asAction, type MenuItem } from "@/components/ui/RowMenu";
 import { toast } from "@/components/ui/toast";
 import { CancelSaleDialog, SalePaySheet } from "@/components/sales/SaleActions";
 import { ShareInvoiceModal } from "@/components/sales/ShareInvoice";
@@ -53,7 +56,7 @@ export function SaleTable({ initial, loadMore, sort, sortLink, sym, businessName
   const togglePick = (r: Row) => setPicked((m) => { const n = new Map(m); if (n.has(r.id)) n.delete(r.id); else n.set(r.id, r); return n; });
   const deleteDraft = () => startDelete(async () => {
     const r = deleteRow; if (!r) return;
-    try { await deleteDraftAction(r.id); setDeleteRow(null); toast("Draft deleted"); router.refresh(); }
+    try { const { ok } = await deleteDraftAction(r.id); setDeleteRow(null); toast(ok ? "Draft deleted" : "This draft was already billed or deleted", ok ? "success" : "info"); router.refresh(); }
     catch (e) { toast((e as Error).message || "Could not delete the draft", "error"); }
   });
   /** What goes under "···" for a row (the word buttons beside it cover print, share and payment). */
@@ -64,7 +67,7 @@ export function SaleTable({ initial, loadMore, sort, sortLink, sym, businessName
       ...(draft && can.edit ? [{ label: "Edit draft", icon: "pencil", href: `/sales/${r.id}/edit` }] : []),
       ...(final && r.editable && can.editFinal ? [{ label: "Edit bill", icon: "pencil", href: `/sales/${r.id}/edit` }] : []),
       ...(final && r.returnable && can.ret ? [{ label: "Return items", icon: "returns", href: `/sales/${r.id}/return` }] : []),
-      ...(final && can.cancel ? [{ label: "Cancel bill", icon: "ban", danger: true, onClick: () => setCancelRow(r) }] : []),
+      ...(final && r.cancellable && can.cancel ? [{ label: "Delete bill", icon: "trash", danger: true, onClick: () => setCancelRow(r) }] : []),
       ...(draft && can.deleteDraft ? [{ label: "Delete draft", icon: "trash", danger: true, onClick: () => setDeleteRow(r) }] : []),
     ];
   };
@@ -88,13 +91,35 @@ export function SaleTable({ initial, loadMore, sort, sortLink, sym, businessName
           {final && can.share !== false && <Button type="button" variant="secondary" className={SM} data-row-key="w" onClick={() => setShareRow(r)}><Icon name="whatsapp" className="h-4 w-4" />WhatsApp<K k="W" /></Button>}
           {final && due(r) > 0.005 && can.pay && payment && <Button type="button" variant="money" className={SM} data-row-key="t" onClick={() => setPayRow(r)}><Icon name="coins" className="h-4 w-4" />Take payment<K k="T" /></Button>}
           {draft && can.edit && <LinkButton href={`/sales/${r.id}/edit`} variant="secondary" className={SM} data-row-key="e"><Icon name="pencil" className="h-4 w-4" />Continue<K k="E" /></LinkButton>}
+          {/* billed: Edit / Delete only inside Settings › Business "Edit / delete bills for (days)" and never once sent to ZATCA / IRN / the ASP */}
+          {final && r.editable && can.editFinal && <LinkButton href={`/sales/${r.id}/edit`} variant="secondary" className={SM} title="Edit bill" aria-label={`Edit bill ${r.docNo ?? r.id}`}><Icon name="pencil" className="h-4 w-4" /></LinkButton>}
+          {final && r.cancellable && can.cancel && <Button type="button" variant="secondary" className={`${SM} !text-red-700`} onClick={() => setCancelRow(r)} title="Delete bill — stock goes back; the number stays, marked cancelled" aria-label={`Delete bill ${r.docNo ?? r.id}`}><Icon name="trash" className="h-4 w-4" /></Button>}
           <MoreMenu items={menu(r)} />
         </span>
       );
     } },
   ];
+  // Phones: the card and its one line of buttons; what doesn't fit is under More.
+  const card = (r: Row) => {
+    const final = r.status === "final", draft = r.status === "draft", owed = final ? due(r) : 0;
+    const acts: RowAction[] = [
+      ...(owed > 0.005 && can.pay && payment ? [{ kind: "button", icon: "coins", title: "Take payment", tone: "green", onClick: () => setPayRow(r) } as const] : []),
+      ...(draft && can.edit ? [{ kind: "link", icon: "pencil", title: "Edit draft", short: "Edit", href: `/sales/${r.id}/edit` } as const] : []),
+      ...(draft && can.deleteDraft ? [{ kind: "button", icon: "trash", title: "Delete draft", short: "Delete", tone: "red", onClick: () => setDeleteRow(r) } as const] : []),
+      ...(final && can.share !== false ? [{ kind: "button", icon: "whatsapp", title: "WhatsApp", onClick: () => setShareRow(r) } as const] : []),
+      ...(final && can.print !== false ? [{ kind: "button", icon: "print", title: "Print", onClick: () => openSalePrint(r.id, r.subType === "pos" ? "receipt" : "a4") } as const] : []),
+      ...(final && r.returnable && can.ret ? [{ kind: "link", icon: "returns", title: "Return items", short: "Return", href: `/sales/${r.id}/return` } as const] : []),
+      ...(final && r.editable && can.editFinal ? [{ kind: "link", icon: "pencil", title: "Edit bill", short: "Edit", href: `/sales/${r.id}/edit` } as const] : []),
+      ...(final && r.cancellable && can.cancel ? [{ kind: "button", icon: "trash", title: "Delete bill", short: "Delete", tone: "red", onClick: () => setCancelRow(r) } as const] : []),
+    ];
+    const used = new Set(["Open", "Edit draft", "Delete draft", "Return items", "Edit bill", "Delete bill"]);
+    return <PhoneCard name={r.walkIn || !r.customer ? "Walk-in customer" : r.customer} no={<>{r.docNo ?? `Draft #${r.id}`} · {fmtDateTime(r.docDate, tz)}</>}
+      amount={fmt(r.grandTotal, sym)} struck={r.status === "cancelled"} due={owed > 0.005 ? `Due ${fmt(owed, sym)}` : undefined}
+      pills={<><PaymentStatus r={r} sym={sym} short />{r.lineCount != null && <span className="text-[13px] text-ink-soft">{Number(r.lineCount)} item{Number(r.lineCount) === 1 ? "" : "s"}</span>}</>}
+      acts={acts} more={menu(r).filter((m) => !used.has(m.label)).map(asAction)} />;
+  };
   return (<>
-    <InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} rowHref={(r) => `/sales/${r.id}`} sort={sort} sortLink={sortLink} empty={empty} selected={(r) => picked.has(r.id)}
+    <InfiniteTable mobileCard={card} columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} rowHref={(r) => `/sales/${r.id}`} sort={sort} sortLink={sortLink} empty={empty} selected={(r) => picked.has(r.id)}
       keys={{ hints: [...(can.print !== false ? [["P", "print"] as [string, string]] : []), ...(can.share !== false ? [["W", "WhatsApp"] as [string, string]] : []), ...(can.pay && payment ? [["T", "take payment"] as [string, string]] : []), ...(can.merge ? [["Space", "tick"] as [string, string]] : [])] }} />
     {picked.size > 0 && (
       <div className="fixed bottom-9 left-1/2 z-40 flex -translate-x-1/2 animate-[pop_.12s_ease-out] items-center gap-3 rounded-xl border border-line bg-white py-2 pr-2 pl-4 shadow-[0_12px_32px_rgba(16,24,40,.22)]">
@@ -107,7 +132,7 @@ export function SaleTable({ initial, loadMore, sort, sortLink, sym, businessName
     {merging && <MergeSelectedDialog sym={sym} picks={[...picked.values()]} onClose={() => setMerging(false)} onDone={() => { setMerging(false); setPicked(new Map()); router.refresh(); }} />}
     {/* outside the table: a click inside a row opens the bill */}
     {payRow && payment && (
-      <SalePaySheet id={payRow.id} docNo={payRow.docNo} due={due(payRow)} methods={payment.methods} accounts={payment.accounts} sym={sym}
+      <SalePaySheet id={payRow.id} docNo={payRow.docNo} due={due(payRow)} {...payChoices(payment.methods, payment.accounts, payRow.locationId)} sym={sym}
         customer={payRow.customer ? { name: payRow.customer, mobile: payRow.mobile } : null}
         onClose={() => setPayRow(null)} onDone={() => { setPayRow(null); router.refresh(); }} />
     )}

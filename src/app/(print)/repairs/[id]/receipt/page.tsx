@@ -1,19 +1,23 @@
 import { notFound } from "next/navigation";
 import { headers } from "next/headers";
+import Decimal from "decimal.js";
 import QRCode from "qrcode";
-import { requirePermission } from "@/lib/auth/session";
+import { pageSession } from "@/lib/auth/page-session";
 import { batchJobIds, getJob } from "@/lib/services/repair";
 import { publicShop } from "@/lib/services/public-docs";
 import { repairSettings, warrantyStateText } from "@/lib/services/repair-settings";
 import { fmt } from "@/components/documents/money";
+import { fmtPts, loyaltySettings } from "@/lib/loyalty-config";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import { printShell } from "@/lib/print/shell";
 import { PrintShell } from "@/components/print/templates/shell";
 
 const RC_CSS = `.rc td { padding: 2px 4px; vertical-align: top } .rc { width: 100%; border-collapse: collapse } .rc th { text-align: left; border-bottom: 1px solid #000; padding: 2px 4px }`;
+import { itemFacts, itemTypeOf } from "@/lib/services/repair-items";
 import { deviceName } from "@/components/repairs/status";
 import { businessCountry } from "@/lib/countries";
 import { showPhone } from "@/lib/phone-core";
+import { publicLinkOrigin } from "@/lib/public-origin";
 
 /**
  * Delivery receipt / warranty card (modules/repair.md §Warranty): what was done, the parts fitted (with serials, when
@@ -25,7 +29,7 @@ export const metadata = { title: "Delivery receipt" };
 
 export default async function RepairReceipt({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ format?: string; batch?: string }> }) {
   const { id } = await params; const { format, batch } = await searchParams;
-  const session = await requirePermission("repair.print");
+  const session = await pageSession("repair.print");
   const first = await getJob(session, Number(id));
   if (!first || first.job.isInternal) notFound();
   const ids = batch === "1" ? await batchJobIds(session, first.job) : [first.job.id];
@@ -37,7 +41,8 @@ export default async function RepairReceipt({ params, searchParams }: { params: 
   const shop = await publicShop(b.id, { locationId: first.job.locationId });
   const rs = repairSettings(b.settings);
   const h = await headers();
-  const origin = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host") ?? ""}`;
+  // the website, also when printed on a shop PC (lib/public-origin.ts)
+  const origin = publicLinkOrigin() ?? `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host") ?? ""}`;
   const thermal = format === "80";
   const shell = await printShell(session, { kind: "repair_receipt", paper: thermal ? "thermal" : "a4", locationId: first.job.locationId });
   const qr = await QRCode.toString(`${origin}/t/${first.job.publicToken}`, { type: "svg", margin: 1, errorCorrectionLevel: "M" });
@@ -49,6 +54,10 @@ export default async function RepairReceipt({ params, searchParams }: { params: 
   const seen = new Set<string>();
   const payments = jobs.flatMap((j) => j.payments).filter((p) => { const k = `${p.kind}${p.id}`; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, z) => a.at.localeCompare(z.at));
   const c = first.customer;
+  // modules/loyalty.md §10: the points these jobs' bills gave, when Settings › Loyalty prints them on bills
+  const earned = loyaltySettings(b.settings as Record<string, unknown>).printOnBill ? jobs.filter((j) => j.loyalty?.earned != null && j.bill?.status === "final") : [];
+  const usedPts = loyaltySettings(b.settings as Record<string, unknown>).printOnBill ? jobs.reduce((a, j) => a.plus(j.loyalty?.spent?.points ?? 0), new Decimal(0)) : new Decimal(0);
+  const points = earned.reduce((a, j) => a.plus(j.loyalty!.earned!), new Decimal(0));
   const KIND = { advance: "Advance", payment: "Paid", refund: "Refunded" } as const;
   return (
     <PrintShell head={shell.head} s={shell.s} paper={thermal ? "thermal" : "a4"} extraCss={RC_CSS} title={{ en: "Delivery Receipt", ar: "إيصال تسليم" }}
@@ -61,7 +70,7 @@ export default async function RepairReceipt({ params, searchParams }: { params: 
         return (
           <div key={j.job.id} className="mt-2 border border-black p-2" style={{ breakInside: "avoid" }}>
             <div className="flex justify-between gap-2 font-bold"><span>{j.job.jobNo}</span><span>{deviceName(j.job)}</span></div>
-            {j.job.imei && <div>IMEI <span className="font-mono">{j.job.imei}{j.job.imei2 ? ` / ${j.job.imei2}` : ""}</span></div>}
+            {itemFacts(itemTypeOf(rs.itemTypes, j.job.deviceType), j.job).map((x) => <div key={x.label}>{x.label}: <span className={x.code ? "font-mono" : ""}>{x.value}</span></div>)}
             <div>Problem: {j.job.problems.join(", ") || "—"}</div>
             <table className="rc mt-1">
               <thead><tr><th>{rs.receiptShowParts ? "Work done / parts" : "Work done"}</th><th className="w-12 text-right">Qty</th><th className="w-24 text-right">Amount</th></tr></thead>
@@ -88,6 +97,8 @@ export default async function RepairReceipt({ params, searchParams }: { params: 
       {payments.length > 0 && <table className="rc mt-1 text-[11.5px]"><tbody>
         {payments.map((p) => <tr key={`${p.kind}${p.id}`}><td>{fmtDateTime(p.at, tz)}</td><td>{KIND[p.kind]} · {p.method}</td><td className="text-right">{p.kind === "refund" ? "− " : ""}{fmt(p.amount, sym)}</td></tr>)}
       </tbody></table>}
+      {usedPts.gt(0) && <div className="mt-1">You used <b>{fmtPts(usedPts)}</b> points{earned.length === 0 && <> · balance <b>{fmtPts(jobs.find((j) => j.loyalty)!.loyalty!.balance)}</b></>}</div>}
+      {earned.length > 0 && <div className="mt-1">You earned <b>{fmtPts(points)}</b> points · balance <b>{fmtPts(earned[0]!.loyalty!.balance)}</b></div>}
       <div className="mt-2 border-2 border-black p-2" style={{ breakInside: "avoid" }}>
         <div className="text-[14px] font-bold">WARRANTY</div>
         {jobs.map((j) => (
@@ -101,7 +112,7 @@ export default async function RepairReceipt({ params, searchParams }: { params: 
         {rs.afterTerms && <p className="mt-1 whitespace-pre-line text-[11.5px]">{rs.afterTerms}</p>}
       </div>
       <div className={thermal ? "mx-auto mt-2 w-28 text-center" : "mt-3 flex items-end justify-between gap-4"}>
-        {!thermal && <div className="text-[11.5px]">Keep this receipt — show it with the device for a warranty claim.</div>}
+        {!thermal && <div className="text-[11.5px]">Keep this receipt — show it with the item for a warranty claim.</div>}
         <div className={thermal ? "" : "w-28 shrink-0 text-center"}>
           {/* the SVG comes from the qrcode library on our server */}
           <div dangerouslySetInnerHTML={{ __html: qr }} />

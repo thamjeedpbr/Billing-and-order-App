@@ -22,6 +22,10 @@ export type FieldDef = {
   placeholder?: string; step?: string;
   /** Words that depend on the business (its country): overrides label / placeholder / hint for this session. */
   wordsFor?: (session: Session) => Partial<Pick<FieldDef, "label" | "placeholder" | "hint">>;
+  /** Show this field only when true for the session; the save hook must ignore it then. */
+  when?: (session: Session) => boolean;
+  /** Starts a titled part of the form above this field. */
+  section?: { title: string; hint?: string };
 };
 export type BadgeTone = "neutral" | "green" | "amber" | "red" | "blue";
 export type ColumnDef = {
@@ -46,12 +50,20 @@ export type SimpleCrudConfig = {
   orderBy?: { column: PgColumn; dir?: "asc" | "desc" };
   /** checked before a new record is created (plan limits, docs/19); throw `limitReached(message)` to refuse */
   beforeCreate?: (session: Session) => Promise<void>;
+  /** Checked again inside the insert's transaction (a plan limit: two creates at once must not both pass). */
+  guardInsert?: (tx: SimpleTx, session: Session, values: Record<string, unknown>) => Promise<void>;
+  /** Shown on the list: how many of these the company has and may have; `full` = why no more can be added (hides New). */
+  createLimit?: (session: Session) => Promise<{ used: number; max: number; full: string | null }>;
+  /** Checked inside the update's transaction, before the row changes (e.g. an opening balance in locked books). */
+  guardUpdate?: (tx: SimpleTx, session: Session, id: number, values: Record<string, unknown>) => Promise<void>;
   /** checked before a record is deleted (still in use somewhere); throw `limitReached(message)` to refuse */
   beforeDelete?: (id: number, session: Session) => Promise<void>;
   /** rows this user may see and change at all (e.g. accounts of their own shops); undefined = every row of the business */
   scope?: (session: Session) => SQL | undefined;
   /** hook to transform validated input before insert/update (e.g. derive display names) */
-  beforeSave?: (input: Record<string, unknown>, session: Session) => Record<string, unknown>;
+  beforeSave?: (input: Record<string, unknown>, session: Session, id?: number) => Record<string, unknown>;
+  /** The form's starting values, when some of its fields are not columns of their own (a shop's monthly targets). */
+  toForm?: (row: Record<string, unknown>, session: Session) => Record<string, unknown>;
   rowActions?: (row: Record<string, unknown>, session: Session) => ReactNode;
   /** Computed values for the grid only (e.g. an account's current balance), selected next to the table's own columns. */
   extraColumns?: Record<string, SQL>;
@@ -117,6 +129,7 @@ async function assertRefs(cfg: SimpleCrudConfig, session: Session, data: Record<
     if (!(await f.options(session)).some((o) => o.value === String(v))) throw new RefError(f.name, f.label);
   }
 }
+export type SimpleTx = Parameters<Parameters<Awaited<ReturnType<typeof getDb>>["transaction"]>[0]>[0];
 class GuardError extends Error {}
 /** A refusal shown to the user as is (a plan limit …). */
 export const limitReached = (message: string) => new GuardError(message);
@@ -132,10 +145,13 @@ export async function createSimple(cfg: SimpleCrudConfig, raw: unknown): Promise
     await assertRefs(cfg, session, parsed.data);
     const db = await getDb();
     const values = { ...(cfg.beforeSave ? cfg.beforeSave(parsed.data, session) : parsed.data), businessId: session.business!.id };
-    const [row] = await db.insert(cfg.table).values(values as never).returning({ id: cfg.table.id });
-    const id = Number((row as { id: unknown }).id);
-    await logEvent(db, { businessId: session.business!.id, userId: session.user.id, entity: cfg.key, entityId: id, action: "created", changes: redact(values) });
-    return { id };
+    return db.transaction(async (tx) => {
+      if (cfg.guardInsert) await cfg.guardInsert(tx, session, values);
+      const [row] = await tx.insert(cfg.table).values(values as never).returning({ id: cfg.table.id });
+      const id = Number((row as { id: unknown }).id);
+      await logEvent(tx, { businessId: session.business!.id, userId: session.user.id, entity: cfg.key, entityId: id, action: "created", changes: redact(values) });
+      return { id };
+    });
   });
 }
 
@@ -146,12 +162,15 @@ export async function updateSimple(cfg: SimpleCrudConfig, id: number, raw: unkno
     await assertRefs(cfg, session, parsed.data);
     if (parsed.data.parentId != null && Number(parsed.data.parentId) === id) throw new RefError("parentId", "parent");
     const db = await getDb();
-    const values = { ...(cfg.beforeSave ? cfg.beforeSave(parsed.data, session) : parsed.data), updatedAt: new Date() };
+    const values = { ...(cfg.beforeSave ? cfg.beforeSave(parsed.data, session, id) : parsed.data), updatedAt: new Date() };
     const where = and(eq(cfg.table.id, id), eq(cfg.table.businessId, session.business!.id), cfg.scope?.(session));
     if (cfg.scope && !(await db.select({ id: cfg.table.id }).from(cfg.table).where(where).limit(1))[0]) throw new GuardError("Not found");
-    await db.update(cfg.table).set(values as never).where(where);
-    await logEvent(db, { businessId: session.business!.id, userId: session.user.id, entity: cfg.key, entityId: id, action: "updated", changes: redact(values) });
-    return { id };
+    return db.transaction(async (tx) => {
+      if (cfg.guardUpdate) await cfg.guardUpdate(tx, session, id, values);
+      await tx.update(cfg.table).set(values as never).where(where);
+      await logEvent(tx, { businessId: session.business!.id, userId: session.user.id, entity: cfg.key, entityId: id, action: "updated", changes: redact(values) });
+      return { id };
+    });
   });
 }
 

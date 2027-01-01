@@ -4,6 +4,8 @@
  * verify with LICENCE_PUBLIC_KEY (raw 32 bytes, base64) built into the app. WebCrypto: Workers, Node and Electron alike.
  * `pnpm licence:keygen` makes the pair.
  */
+import type { CompanyDetails } from "@/lib/platform/company-details";
+
 export type LicenceStatus = "active" | "suspended" | "expired" | "revoked";
 export type LicencePayload = {
   v: 1;
@@ -15,6 +17,7 @@ export type LicencePayload = {
   node: string | null;         // bill-series code of this PC (S1, S2 …)
   plan: string;
   setups: string[];
+  workAs?: "hub";              // a setup D PC that becomes the shop PC: it downloads the business and syncs (docs/40 §5)
   cloud?: boolean;             // the business lives on the website (not offline-only): a PC never starts a business of its own
   features: { modules?: string[]; maxUsers?: number | null; maxLocations?: number | null };
   status: LicenceStatus;
@@ -22,6 +25,8 @@ export type LicencePayload = {
   renewBy: string;             // renew (online) before this …
   graceUntil: string;          // … and it keeps working with a warning until this; then read-only
   updatesUntil: string | null; // one-time plans: new versions until this
+  paidUntil?: string | null;    // the paid period ends (null = no end); for the PC's Sync result and Companies window
+  company?: CompanyDetails | null; // offline companies: the registered details (docs/39 §12.6); the PC builds and keeps its business from them
 };
 
 const b64u = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");

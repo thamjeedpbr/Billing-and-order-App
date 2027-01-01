@@ -16,9 +16,10 @@ function element(e: ThermalEl, x0: number, dpi: number): string[] {
   if (e.kind === "text") {
     // font 0 is scalable: about half as wide as it is tall
     const text = e.text.slice(0, Math.max(1, Math.floor(w / (h * 0.5))));
-    const line = (dx: number) => `^FO${x + dx},${y}^A0N,${h},${h}^FB${w},1,0,${e.align === "left" ? "L" : "C"}^FH^FD${fd(text)}\\&^FS`;
+    const line = (dx: number) => `^FO${x + dx},${y}^A0N,${h},${h}^FB${w},1,0,${e.align === "left" ? "L" : e.align === "right" ? "R" : "C"}^FH^FD${fd(text)}\\&^FS`;
     return e.bold ? [line(0), line(1)] : [line(0)];
   }
+  if (e.kind === "rule") return [`^FO${x},${y}^GB${Math.max(1, w)},${Math.max(1, h)},${Math.max(1, Math.min(w, h))}^FS`];
   if (e.type === "QR") {
     const cell = Math.max(1, Math.min(10, Math.floor(w / e.modules)));
     const side = cell * (e.modules - 4);

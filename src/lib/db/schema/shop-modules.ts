@@ -5,6 +5,7 @@ import { businesses, locations } from "./tenant";
 import { users } from "./auth";
 import { contacts } from "./contacts";
 import { products } from "./products";
+import { priceGroups } from "./master";
 import { documents, documentLines, productSerials } from "./documents";
 
 // docs/25 — the shop-type modules: Repair (modules/repair.md), Used devices (modules/used-devices.md) and Rental
@@ -23,6 +24,63 @@ export type RepairPickup = {
   drop?: { address?: string | null; at?: string | null; done?: string | null } | null;
   riderId?: number | null; charge?: string | null; note?: string | null;
 };
+
+// ── Repair prices (modules/repair.md §Repair prices): what a shop charges per model. Repair's own brands and models: products
+// keep theirs (`brands`). A category is an item type of Settings › Repair (its key, as in repair_jobs.device_type).
+// `seedKey`: the name came from the ready-made list. Kept when the row is renamed or removed, so the list never brings it back.
+const live = sql`deleted_at is null`;
+export const repairBrands = pgTable("repair_brands", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  name: text("name").notNull(),
+  seedKey: text("seed_key"),
+  ...timestamps, ...softDelete,
+}, (t) => [uniqueIndex("repair_brands_name_uq").on(t.businessId, sql`lower(${t.name})`).where(live), uniqueIndex("repair_brands_seed_uq").on(t.businessId, t.seedKey)]);
+
+export const repairModels = pgTable("repair_models", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  brandId: fk("brand_id").notNull().references(() => repairBrands.id),
+  category: text("category").notNull(),
+  name: text("name").notNull(),
+  seedKey: text("seed_key"),
+  ...timestamps, ...softDelete,
+}, (t) => [uniqueIndex("repair_models_name_uq").on(t.brandId, t.category, sql`lower(${t.name})`).where(live), uniqueIndex("repair_models_seed_uq").on(t.businessId, t.seedKey), index("repair_models_list_idx").on(t.businessId, t.category)]);
+
+/**
+ * Labour, Display change…: an issue and its charge, the price columns. `onNewJobs` = on every new job; the others come on
+ * a job when their issue is picked. `usedFor`: the item types it belongs to (their keys); null = every item.
+ */
+export const repairChargeTypes = pgTable("repair_charge_types", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  name: text("name").notNull(),
+  sortOrder: integer("sort_order").notNull().default(0),
+  onNewJobs: boolean("on_new_jobs").notNull().default(true),
+  usedFor: text("used_for").array(),
+  ...timestamps, ...softDelete,
+}, (t) => [uniqueIndex("repair_charge_types_name_uq").on(t.businessId, sql`lower(${t.name})`).where(live)]);
+
+/** What a charge costs where the model has no price of its own, per price group (none = Normal). Cleared like repair_model_charges. */
+export const repairChargeDefaults = pgTable("repair_charge_defaults", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  chargeTypeId: fk("charge_type_id").notNull().references(() => repairChargeTypes.id),
+  priceGroupId: fk("price_group_id").references(() => priceGroups.id),
+  amount: numeric("amount", money),
+  ...timestamps,
+}, (t) => [uniqueIndex("repair_charge_defaults_uq").on(t.chargeTypeId, sql`coalesce(${t.priceGroupId}, 0)`), index("repair_charge_defaults_business_idx").on(t.businessId)]);
+
+/** One price, tax included. No price group = the Normal price. A cleared price keeps its row with no amount, so clearing syncs. */
+export const repairModelCharges = pgTable("repair_model_charges", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  modelId: fk("model_id").notNull().references(() => repairModels.id),
+  chargeTypeId: fk("charge_type_id").notNull().references(() => repairChargeTypes.id),
+  priceGroupId: fk("price_group_id").references(() => priceGroups.id),
+  amount: numeric("amount", money),
+  ...timestamps,
+}, (t) => [uniqueIndex("repair_model_charges_uq").on(t.modelId, t.chargeTypeId, sql`coalesce(${t.priceGroupId}, 0)`), index("repair_model_charges_business_idx").on(t.businessId)]);
 
 export const repairJobs = pgTable("repair_jobs", {
   id: id(),
@@ -58,6 +116,8 @@ export const repairJobs = pgTable("repair_jobs", {
   saleDocumentId: fk("sale_document_id").references(() => documents.id),
   publicToken: text("public_token").notNull(),
   notes: text("notes"),                                    // staff only, never on the tracking page
+  /** the job number of the company the repair is done for (Samsung job card ref.); its name is Settings › Repair `refLabel` */
+  refNo: text("ref_no"),
   /** job-level discount, carried onto the bill as its header discount (repair.discount) */
   discountType: text("discount_type"),                     // fixed | percentage | null
   discountValue: numeric("discount_value", money).notNull().default("0"),
@@ -74,8 +134,10 @@ export const repairJobs = pgTable("repair_jobs", {
   /** was the fault fixed? null until the job is ready / closed; false = needs follow-up */
   isResolved: boolean("is_resolved"),
   // ── docs/30 §2 (round 4) ──
-  /** used-devices device type key (phone, laptop, tv…): picks the chips and the QC list */
+  /** item type key (phone, laptop, vehicle, appliance…): picks the fields, the chips and the QC list */
   deviceType: text("device_type").notNull().default("phone"),
+  /** the item type's extra fields: kilometres, fuel level, engine no. … (Settings › Repair › Items; lib/services/repair-items.ts) */
+  itemDetails: jsonb("item_details").$type<Record<string, string>>().notNull().default(sql`'{}'::jsonb`),
   /** what the customer did not hand in (back cover, SIM tray…) — printed on the job card */
   missingItems: text("missing_items").array().notNull().default(sql`'{}'::text[]`),
   priority: text("priority").notNull().default("normal").$type<"normal" | "urgent" | "express">(),
@@ -99,6 +161,7 @@ export const repairJobs = pgTable("repair_jobs", {
   check("repair_discount_chk", sql`discount_type is null or discount_type in ('fixed','percentage')`),
   check("repair_warranty_kind_chk", sql`warranty_kind is null or warranty_kind in ('repair','product')`),
   check("repair_priority_chk", sql`priority in ('normal','urgent','express')`),
+  index("repair_jobs_reopened_idx").on(t.reopenedFromJobId).where(sql`reopened_from_job_id is not null`),
   index("repair_jobs_warranty_idx").on(t.businessId, t.warrantyUntil).where(sql`deleted_at is null and warranty_until is not null`),
 ]);
 
@@ -136,6 +199,27 @@ export const repairLineWarranties = pgTable("repair_line_warranties", {
   warrantyDays: integer("warranty_days").notNull(),
   warrantyUntil: date("warranty_until", { mode: "string" }),
 }, (t) => [index("repair_line_warranties_job_idx").on(t.businessId, t.jobId)]);
+
+/**
+ * A repair warranty claimed by the customer: one row each time, on the delivered job whose warranty was used. Fixed on
+ * the spot (`work_done`) or kept for repair (`new_job_id`, a warranty job). A job that "came back" under warranty without a
+ * row here is a claim too: read both through services/repair-claims.ts.
+ */
+export const repairWarrantyClaims = pgTable("repair_warranty_claims", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  jobId: fk("job_id").notNull().references(() => repairJobs.id, { onDelete: "cascade" }),
+  claimedOn: date("claimed_on", { mode: "string" }).notNull(),
+  problem: text("problem").notNull(),
+  workDone: text("work_done"),
+  newJobId: fk("new_job_id").references(() => repairJobs.id),
+  createdBy: fk("created_by").notNull().references(() => users.id),
+  ...timestamps,
+  ...softDelete,
+}, (t) => [
+  index("repair_warranty_claims_job_idx").on(t.businessId, t.jobId),
+  index("repair_warranty_claims_new_job_idx").on(t.newJobId).where(sql`new_job_id is not null`),
+]);
 
 /** Technician time on a job (docs/30 §2): one row per start → stop; `ended_at` null while the clock runs. */
 export const repairTimeLogs = pgTable("repair_time_logs", {

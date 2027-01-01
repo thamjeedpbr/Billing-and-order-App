@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+  <title>Backup</title>
+  <!-- The backup strip (desktop/src/backup-strip.ts): laid over the window's bottom-left corner while a backup runs. -->
+  <style>
+    :root { --card: #fff; --ink: #111827; --soft: #6b7280; --red: #b91c1c; --green: #15803d; --brand: #2563eb; --line: rgba(17,24,39,.14); }
+    @media (prefers-color-scheme: dark) { :root { --card: #181b21; --ink: #e5e7eb; --soft: #9ca3af; --red: #f87171; --green: #4ade80; --line: rgba(229,231,235,.18); } }
+    html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+    body { font: 13px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); }
+    .pill { box-sizing: border-box; height: 100%; display: flex; align-items: center; gap: 10px; padding: 0 10px 0 12px;
+      background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.12); }
+    .main { flex: 1; min-width: 0; }
+    .text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .bar { height: 4px; margin-top: 5px; border-radius: 2px; background: rgba(127,127,127,.2); overflow: hidden; }
+    .bar > div { height: 100%; width: 0; background: var(--brand); transition: width .3s; }
+    .done .text { color: var(--green); } .failed .text { color: var(--red); }
+    .done .bar, .failed .bar { display: none; }
+    button { display: none; font: inherit; font-size: 16px; line-height: 1; border: 0; background: transparent; color: var(--soft); cursor: pointer; padding: 4px 6px; border-radius: 4px; }
+    button:hover { background: rgba(127,127,127,.15); }
+    .failed button, .done button { display: block; }
+  </style>
+</head>
+<body>
+  <div class="pill" id="pill">
+    <div class="main"><div class="text" id="text"></div><div class="bar"><div id="bar"></div></div></div>
+    <button id="x" title="Close" aria-label="Close">×</button>
+  </div>
+  <script>
+    // the shell calls show({ text, pct, tone }); × tells it by the page title
+    window.show = (s) => {
+      document.getElementById("pill").className = "pill " + s.tone;
+      document.getElementById("text").textContent = s.text;
+      document.getElementById("text").title = s.text;
+      document.getElementById("bar").style.width = (s.pct ?? 0) + "%";
+      document.title = "Backup";
+    };
+    document.getElementById("x").onclick = () => { document.title = "dismiss"; };
+  </script>
+</body>
+</html>

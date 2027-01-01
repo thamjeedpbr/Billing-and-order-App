@@ -12,6 +12,7 @@ import { localDay } from "@/lib/dates";
 import { createExpenseTx } from "./expense-post";
 import type { Tx } from "./stock";
 import { logEvent } from "@/lib/db/log";
+import { syncDocumentLoyalty } from "./loyalty";
 
 /**
  * Staff commissions (modules/commissions.md). Not a "use server" file: the posting services call
@@ -59,14 +60,14 @@ async function earnerOf(tx: Tx, bid: number, d: { id: number; subType: string | 
 }
 
 /** The bases of one bill net of its final returns (all before tax). */
-export async function documentBases(tx: Tx, bid: number, docId: number, opts: { usedOnly?: boolean } = {}) {
+export async function documentBases(tx: Tx, bid: number, docId: number, opts: { usedOnly?: boolean; /** count the bill itself while it is still a draft */ draft?: boolean } = {}) {
   // "used items only": the same sums over the lines of used (second-hand) products
   const used = opts.usedOnly ? sql`and exists (select 1 from products up where up.id = dl.product_id and up.is_used)` : sql``;
   const usedMove = opts.usedOnly ? sql`and exists (select 1 from products up where up.id = m.product_id and up.is_used)` : sql``;
   const [r] = await tx.execute<{ lines: string; all_lines: string; labour: string; disc: string; money_only: string; cogs: string; grand: string; paid: string; returned: string }>(sql`
     with d as (
       select id, case when type = 'sale_return' then -1 else 1 end as sign, discount_amount, tax_amount - charges_tax as tax_amount, subtotal, meta from documents
-       where business_id = ${bid} and status = 'final' and (id = ${docId} or (parent_id = ${docId} and type = 'sale_return'))
+       where business_id = ${bid} and ((status = 'final' and (id = ${docId} or (parent_id = ${docId} and type = 'sale_return'))) ${opts.draft ? sql`or id = ${docId}` : sql``})
     )
     select
       coalesce((select sum(d.sign * dl.quantity * dl.unit_price_exc) from document_lines dl join d on d.id = dl.document_id where true ${used}), 0)::text as lines,
@@ -146,6 +147,8 @@ const bizOf = (session: Session): Biz => ({ id: session.business!.id, enabledMod
  * posting transaction after the bill, a return on it, an edit or a cancellation is written. Cheap when the module is off.
  */
 export async function syncDocumentCommissions(tx: Tx, session: Session, docId: number) {
+  // every sale path calls this after a bill changes: the customer's loyalty points follow the same changes
+  await syncDocumentLoyalty(tx, session.business!.id, docId);
   return syncCore(tx, bizOf(session), docId, false);
 }
 
@@ -156,6 +159,8 @@ export async function syncDocumentCommissions(tx: Tx, session: Session, docId: n
 export async function syncPaidCommissions(tx: Tx, docId: number) {
   const [d] = await tx.execute<{ business_id: number; type: string }>(sql`select business_id::int, type from documents where id = ${docId}`);
   if (!d || d.type !== "sale") return { changed: 0 };
+  // loyalty "earn when the bill is fully paid" follows the money too
+  await syncDocumentLoyalty(tx, Number(d.business_id), docId);
   const [b] = await tx.execute<{ has: boolean; enabled_modules: Record<string, unknown> | null; time_zone: string | null }>(sql`
     select exists (select 1 from commission_rules where business_id = ${d.business_id} and basis = 'order_paid') as has, enabled_modules, time_zone from businesses where id = ${d.business_id}`);
   if (!b?.has) return { changed: 0 };
@@ -401,7 +406,7 @@ export async function pendingFor(tx: Tx, bid: number, userId: number) {
   return new Decimal(r?.v ?? 0);
 }
 
-export type EntryRow = { id: number; entryDate: string; module: string; basis: string; rateType: string; rate: string; baseAmount: string; amount: string; note: string | null; sourceId: number; docNo: string | null; jobId: number | null; rentalId: number | null; name: string };
+export type EntryRow = { id: number; entryDate: string; module: string; basis: string; rateType: string; rate: string; baseAmount: string; amount: string; note: string | null; sourceId: number | null; docNo: string | null; jobId: number | null; rentalId: number | null; name: string };
 
 /** The ledger lines of the period (newest first), with where they came from. */
 export async function listCommissionEntries(session: Session, q: PeriodQ & { page?: number; pageSize?: number }) {
@@ -410,7 +415,7 @@ export async function listCommissionEntries(session: Session, q: PeriodQ & { pag
   const only = commissionScope(session, q.userId);
   const size = q.pageSize ?? 30, page = Math.max(1, q.page ?? 1);
   const where = sql`c.business_id = ${bid} and ${only ? sql`c.user_id = ${only}` : sql`true`} and ${inPeriod(sql`c.entry_date`, q)}`;
-  const rows = await db.execute<{ id: number; entry_date: string; module: string; basis: string; rate_type: string; rate: string; base_amount: string; amount: string; note: string | null; source_id: number; doc_no: string | null; job_id: number | null; rental_id: number | null; name: string }>(sql`
+  const rows = await db.execute<{ id: number; entry_date: string; module: string; basis: string; rate_type: string; rate: string; base_amount: string; amount: string; note: string | null; source_id: number | null; doc_no: string | null; job_id: number | null; rental_id: number | null; name: string }>(sql`
     select c.id::int, c.entry_date::text, c.module, c.basis, c.rate_type, c.rate::text, c.base_amount::text, c.amount::text, c.note, c.source_id::int, d.doc_no,
       (select j.id::int from repair_jobs j where j.business_id = ${bid} and j.sale_document_id = c.source_id limit 1) as job_id,
       coalesce((select r.id::int from rental_orders r where r.business_id = ${bid} and r.sale_document_id = c.source_id limit 1),
@@ -421,7 +426,7 @@ export async function listCommissionEntries(session: Session, q: PeriodQ & { pag
   const [t] = await db.execute<{ n: number }>(sql`select count(*)::int as n from commission_entries c where ${where}`);
   return {
     total: Number(t?.n ?? 0),
-    rows: rows.map((r): EntryRow => ({ id: Number(r.id), entryDate: r.entry_date, module: r.module, basis: r.basis, rateType: r.rate_type, rate: r.rate, baseAmount: r.base_amount, amount: r.amount, note: r.note, sourceId: Number(r.source_id), docNo: r.doc_no, jobId: r.job_id == null ? null : Number(r.job_id), rentalId: r.rental_id == null ? null : Number(r.rental_id), name: r.name })),
+    rows: rows.map((r): EntryRow => ({ id: Number(r.id), entryDate: r.entry_date, module: r.module, basis: r.basis, rateType: r.rate_type, rate: r.rate, baseAmount: r.base_amount, amount: r.amount, note: r.note, sourceId: r.source_id == null ? null : Number(r.source_id), docNo: r.doc_no, jobId: r.job_id == null ? null : Number(r.job_id), rentalId: r.rental_id == null ? null : Number(r.rental_id), name: r.name })),
   };
 }
 

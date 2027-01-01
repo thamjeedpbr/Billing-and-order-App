@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getParkedSalesAction } from "@/lib/services/sales";
-import { getPendingOrdersAction } from "@/lib/services/sales-orders";
+import { poll } from "@/lib/poll";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { useCoalesced, useLiveUpdates } from "@/lib/live-client";
@@ -31,7 +31,7 @@ export function useOrdersLive({ locationId, parked, pendingOrders, liveTopic, sy
 
   const refreshOrders = useCoalesced(async () => {
     try {
-      const fresh = await getPendingOrdersAction(locationId);
+      const fresh = await poll<Pending>("orders", { locationId }); // a GET: never holds up a Bill (lib/poll.ts)
       setOrdersOverride({ forOrders: pendingOrders, current: fresh });
     } catch {
       // ignore

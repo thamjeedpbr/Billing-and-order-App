@@ -5,12 +5,16 @@
  *                            (functions, stock ledger guards, RLS) and the permission registry. Idempotent.
  *   boot.cjs backup <file>   a consistent snapshot of every table (one read-only REPEATABLE READ transaction, COPY),
  *                            gzipped. The bundled PostgreSQL has no pg_dump, so this is the backup format.
+ *   boot.cjs createdb <name> make a company's own database in this PC's PostgreSQL if it isn't there (docs/39;
+ *                            DATABASE_URL is the server's "postgres" database). Only co_c<digits>.
  *   boot.cjs restore <file>  replace all data with a backup's (schema first brought up to date; triggers and foreign
  *                            keys held off while loading; identity sequences moved past the restored ids).
+ *   boot.cjs unlock <file> <to>  open a backup locked with a passphrase (env BACKUP_PASSPHRASE; exit 5 = wrong one).
  * Env: DATABASE_URL (the local Postgres), DESKTOP_MIGRATIONS_DIR (the bundled drizzle/ folder), DESKTOP_NODE (this
  * PC's sync node — its licence series, docs/18 §B3a).
  */
 import { createReadStream, createWriteStream, readdirSync, readFileSync, renameSync } from "node:fs";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createGunzip, createGzip } from "node:zlib";
 import readline from "node:readline";
@@ -20,6 +24,8 @@ import { migrate } from "drizzle-orm/postgres-js/migrator";
 import * as schema from "../src/lib/db/schema";
 import { seedPermissionRegistry } from "../src/lib/services/provision";
 import { bootSchema, connect, migrationsDir } from "./boot-schema";
+import { decryptBackup } from "../src/lib/files/backup-format";
+import { rebaseLog } from "../src/lib/sync/rebase";
 
 export { bootSchema };
 const FORMAT = "billing-backup/1";
@@ -85,10 +91,26 @@ export async function backup(url: string, file: string) {
     const columns = await columnsOf(tx);
     const [m] = await tx<{ n: number }[]>`select count(*)::int as n from drizzle.__drizzle_migrations`;
     await write(JSON.stringify({ format: FORMAT, at: new Date().toISOString(), migrations: m?.n ?? 0, tables, columns }) + "\n");
+    // progress for the app's "Backing up…" screen: rows copied against Postgres's row estimate, as `progress <pct>`
+    // lines on stdout (desktop/src/backup.ts). An estimate only — never shows 100 before the file is complete.
+    const est = await tx<{ t: string; n: number }[]>`select c.relname as t, greatest(c.reltuples, 0)::float8 as n from pg_class c
+      where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')`;
+    const rowsOf = new Map(est.map((r) => [r.t, Number(r.n)]));
+    const total = Math.max(1, tables.reduce((a, t) => a + (rowsOf.get(t) ?? 0) + 1, 0));
+    let done = 0, shown = -1;
+    const tick = () => { const pct = Math.min(99, Math.floor((done / total) * 100)); if (pct !== shown) { shown = pct; console.log(`progress ${pct}`); } };
+    tick();
     for (const t of tables) {
       await write(`\\TABLE ${t}\n`);
       const stream = await tx.unsafe(`copy ${q(t)} (${(columns[t] ?? []).map(q).join(", ")}) to stdout`).readable();
-      for await (const chunk of stream) await write(chunk.toString());
+      const cap = done + (rowsOf.get(t) ?? 0); // a table bigger than its estimate doesn't push past its share
+      for await (const chunk of stream) {
+        const text = chunk.toString();
+        await write(text);
+        let n = 0; for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1)) n++;
+        done = Math.min(cap, done + n); tick();
+      }
+      done = cap + 1; tick();
       await write("\\.\n");
     }
   });
@@ -109,6 +131,11 @@ export async function restore(url: string, file: string, dir = migrationsDir()) 
     await tx.unsafe("set local session_replication_role = replica"); // no FK checks / ledger guards while loading
     const tables = await tablesOf(tx);
     const current = await columnsOf(tx);
+    // ZATCA (docs/36): each device's counter and hash chain only move forward — ZATCA already has every bill signed
+    // after this backup was made. Their heads are kept and put back over the backup's older ones below.
+    const heads = tables.includes("zatca_units")
+      ? await tx<{ id: string; serial: string; icv: string; hash: string | null }[]>`select id::text, serial_number as serial, icv::text, last_hash as hash from zatca_units`
+      : [];
     await tx.unsafe(`truncate ${tables.map((t) => `"${t}"`).join(", ")} restart identity cascade`);
     // keep: positions of the backup's fields that still exist (null = all of them, in order)
     let cur: { t: string; w: import("node:stream").Writable; done: Promise<void>; keep: number[] | null } | null = null;
@@ -132,6 +159,8 @@ export async function restore(url: string, file: string, dir = migrationsDir()) 
       const row = cur.keep ? ((f) => cur!.keep!.map((i) => f[i]).join("\t"))(line.split("\t")) : line;
       if (cur.w && !cur.w.write(row + "\n")) await new Promise((res) => cur!.w.once("drain", res));
     }
+    for (const h of heads) await tx`update zatca_units set icv = ${h.icv}::bigint, last_hash = ${h.hash} where id = ${h.id}::bigint and serial_number = ${h.serial} and icv < ${h.icv}::bigint`;
+    await rebaseLog(tx); // the change log of another PostgreSQL (a replaced PC): what is made here must still go up
     // identity columns continue after the highest restored id
     const ids = await tx<{ t: string; c: string }[]>`select table_name as t, column_name as c from information_schema.columns where table_schema = 'public' and is_identity = 'YES'`;
     for (const { t, c } of ids) await tx.unsafe(`select setval(pg_get_serial_sequence('"${t}"', '${c}'), coalesce((select max("${c}") from "${t}"), 0) + 1, false)`);
@@ -139,9 +168,27 @@ export async function restore(url: string, file: string, dir = migrationsDir()) 
   await sql.end();
 }
 
+/** docs/39: a company's own database (co_c<digits>) beside the first company's "postgres". Idempotent. */
+export async function createCompanyDb(url: string, name: string) {
+  if (!/^co_c[0-9]{1,6}$/.test(name)) throw new Error(`not a company database name: ${name}`);
+  const sql = postgres(url, { max: 1, onnotice: () => {}, connect_timeout: 20 });
+  try {
+    const [has] = await sql<{ ok: boolean }[]>`select exists(select 1 from pg_database where datname = ${name}) as ok`;
+    if (!has?.ok) await sql.unsafe(`create database "${name}" template template0 encoding 'UTF8' lc_collate 'C' lc_ctype 'C'`);
+  } finally { await sql.end({ timeout: 5 }); }
+}
+
+/** docs/38 §14: open a backup locked with a passphrase (backup-format.ts) into a plain .backup.gz beside it. */
+export async function unlock(file: string, to: string, passphrase: string) {
+  const plain = await decryptBackup(new Uint8Array(await readFile(file)), passphrase);
+  await writeFile(to, plain, { mode: 0o600 });
+}
+
 if (typeof require !== "undefined" && require.main === module) {
-  const [cmd, file] = process.argv.slice(2);
+  const [cmd, file, to] = process.argv.slice(2);
   const url = process.env.DATABASE_URL!;
-  const job = cmd === "backup" && file ? backup(url, file) : cmd === "restore" && file ? restore(url, file) : cmd === "direct" ? bootDirect(url) : bootSchema(url);
-  job.then(() => { console.log(`desktop-boot: ${cmd ?? "schema"} done`); }).catch((e) => { console.error(`desktop-boot ${cmd ?? "schema"} failed:`, e); process.exit(1); });
+  const job = cmd === "backup" && file ? backup(url, file) : cmd === "unlock" && file && to ? unlock(file, to, process.env.BACKUP_PASSPHRASE ?? "")
+    : cmd === "restore" && file ? restore(url, file) : cmd === "direct" ? bootDirect(url)
+    : cmd === "createdb" && file ? createCompanyDb(url, file) : bootSchema(url);
+  job.then(() => { console.log(`desktop-boot: ${cmd ?? "schema"} done`); }).catch((e) => { console.error(`desktop-boot ${cmd ?? "schema"} failed:`, e); process.exit(cmd === "unlock" && /Wrong passphrase/.test(String(e)) ? 5 : 1); });
 }

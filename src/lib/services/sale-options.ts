@@ -1,3 +1,4 @@
+import { withBranchAccounts } from "./branch-accounts";
 import { and, eq, isNull } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
@@ -6,6 +7,7 @@ import { saleUiSettings } from "@/lib/sale-settings";
 import { partyOptions } from "./party-options";
 import { agentOptions } from "./commissions";
 import { myAccountsWhere } from "@/lib/auth/locations";
+import { SHOP_ORDER, SHOP_PICK } from "@/lib/services/shop-pick";
 
 export type CustomerOption = {
   id: number;
@@ -16,6 +18,9 @@ export type CustomerOption = {
   due: string;
   /** the customer's price group, else their customer group's — the bill switches to it when they are picked */
   priceGroupId?: number | null;
+  /** loyalty points (repair picker only): null = module off or not allowed to see them */
+  points?: string | null;
+  pointsMin?: number | null;
 };
 
 export async function saleFormOptions(session: Session, opts: { contactIds?: Array<number | null | undefined> } = {}) {
@@ -26,10 +31,10 @@ export async function saleFormOptions(session: Session, opts: { contactIds?: Arr
     partyOptions(session, "customer", { ids: opts.contactIds ?? [], limit: 1 }),
 
     db
-      .select({ id: s.locations.id, name: s.locations.name })
+      .select(SHOP_PICK)
       .from(s.locations)
       .where(and(eq(s.locations.businessId, bid), isNull(s.locations.deletedAt)))
-      .orderBy(s.locations.id),
+      .orderBy(...SHOP_ORDER),
 
     db
       .select({ id: s.taxCategories.id, name: s.taxCategories.name, rate: s.taxCategories.nominalRate })
@@ -85,8 +90,7 @@ export async function saleFormOptions(session: Session, opts: { contactIds?: Arr
     customers,
     locations,
     taxCats,
-    methods,
-    accounts,
+    ...(await withBranchAccounts(session, { methods, accounts })),
     priceGroups,
     defaultLocationId: session.user.defaultLocationId ?? locations[0]?.id ?? null,
     walkInId: walkIn[0]?.id ?? null,
@@ -97,6 +101,8 @@ export async function saleFormOptions(session: Session, opts: { contactIds?: Arr
       discount: can(session, "pos.discount") || can(session, "sale.edit_discount"),
       date: can(session, "sale.edit_date"),
       batch: can(session, "sale.choose_batch"),
+      /** a scanned barcode no item has is made a product in the background (modules/products.md §Scan to add) */
+      addProduct: can(session, "product.create"),
     },
   };
 }

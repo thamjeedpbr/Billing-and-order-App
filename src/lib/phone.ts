@@ -60,3 +60,28 @@ export function formatPhone(stored: string | null | undefined, home: Pick<Countr
   return s;
 }
 
+
+/** How each country groups its national number when printed (digit counts); others by length below. */
+const GROUPS: Record<string, Record<number, number[]>> = {
+  "91": { 10: [5, 5] },          // India: 95444 46002
+  "966": { 9: [2, 3, 4] },       // Saudi Arabia: 50 123 4567
+  "971": { 9: [2, 3, 4] },       // UAE: 50 123 4567
+  "44": { 10: [4, 6] },          // UK: 7400 123456
+  "1": { 10: [3, 3, 4] },        // US / Canada: 415 555 0123
+};
+const BY_LENGTH: Record<number, number[]> = { 7: [3, 4], 8: [4, 4], 9: [2, 3, 4], 10: [3, 3, 4], 11: [3, 4, 4] };
+
+/**
+ * For bills and printed documents: the number's own country code, then the national number in groups —
+ * "+91 95444 46002", "+966 50 123 4567". Old free text prints as it was saved.
+ */
+export function printPhone(stored: string | null | undefined, home: Pick<CountryRow, "dialCode">): string {
+  const f = formatPhone(stored, home);
+  const m = /^\+(\d+) (\d+)$/.exec(f);
+  if (!m) return f;
+  const [, code, nat] = m as unknown as [string, string, string];
+  const g = GROUPS[code]?.[nat.length] ?? BY_LENGTH[nat.length];
+  if (!g) return f;
+  let i = 0;
+  return `+${code} ${g.map((n) => nat.slice(i, (i += n))).join(" ")}`;
+}

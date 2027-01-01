@@ -18,6 +18,8 @@ import { assertNotWithZatca, assertZatcaReady, zatcaPhase2On, zatcaSignTx } from
 import { queueAspTx } from "./asp";
 import { assertAccountsMine } from "@/lib/auth/locations";
 import { assertRefundCap } from "./refund-cap";
+import { returnValue } from "@/lib/return-value";
+import { returnPointsTx } from "./loyalty-pay";
 
 /**
  * Credit notes (sale_return) and debit notes (purchase_return) against their invoice / purchase: create and cancel.
@@ -83,14 +85,15 @@ export async function createSaleReturnTx(tx: Tx, session: Session, input: z.infe
     ops.push({ line: l, qty, resalable: inp.resalable, serials: await checkReturnSerials(tx, session, { lineNo: l.lineNo, lineId: l.id, qty, serials: inp.serials, kind: "sale" }) });
   }
   if (!computed.length) throw new AppError("Enter a quantity on at least one line");
-  // proportional share of the invoice-level discount
-  const share = new Decimal(sale.subtotal).gt(0) ? new Decimal(sale.discountAmount).div(sale.subtotal) : new Decimal(0);
-  const gross = computed.reduce((a, l) => a.plus(l.lineTotal), new Decimal(0));
-  const billShare = share.mul(gross).toDecimalPlaces(2);
+  // proportional share of the invoice-level discount — the same sum the return form shows (lib/return-value.ts)
+  const { gross, billShare } = returnValue(sale, computed.map((l) => ({ qty: l.quantity, unitPriceInc: l.unitPriceInc })));
   // a restocking fee is a smaller credit (taken like a discount on the note, tax included): the shop keeps it as sales income
   const fee = new Decimal(input.restockingFee).toDecimalPlaces(2);
   if (fee.gt(gross.minus(billShare).plus(0.005))) throw new AppError(`The restocking fee can't be more than the return value (${gross.minus(billShare).toFixed(2)})`, "restockingFee");
-  const totals = computeTotals(computed, { discountType: "fixed", discountValue: billShare.plus(fee).toString(), discountReducesTax: fee.gt(0) || taxDiscountFactor(sale, lines).lt(0.99995) });
+  // a ZATCA credit note can only carry VAT on what is refunded (ZATCA recomputes VAT from the taxable amount): a return
+  // of a bill from before the bill discount lowered its VAT (2026-10-14) takes the discount off its VAT too, so the books
+  // and the signed note agree
+  const totals = computeTotals(computed, { discountType: "fixed", discountValue: billShare.plus(fee).toString(), discountReducesTax: fee.gt(0) || zatcaPhase2On(session.business) || taxDiscountFactor(sale, lines).lt(0.99995) });
   const ret = await insertDocument(tx, session, { type: "sale_return", status: "final", docType: "sale_return", header: { locationId: sale.locationId, contactId: sale.contactId, parentId: sale.id, docDate: at, notes: input.notes, finalisedAt: at, ...(fee.gt(0) ? { meta: { restockingFee: fee.toFixed(2) } } : {}) }, lines: computed, totals });
   for (const [i, op] of ops.entries()) {
     await tx.update(s.documentLines).set({ sourceLineId: op.line.id }).where(eq(s.documentLines.id, ret.lineIds[i]!));
@@ -117,24 +120,37 @@ export async function createSaleReturnTx(tx: Tx, session: Session, input: z.infe
     await returnStock(tx, { businessId: bid, locationId: sale.locationId!, variationId: target.variationId, productId: target.productId, soldLineId: op.line.id, qty: op.qty.mul(target.factor).toDecimalPlaces(4).toString(), fallbackCost: fallback, documentId: ret.id, documentLineId: ret.lineIds[i]!, movedAt: at, createdBy: session.user.id, serials: op.serials });
     if (op.serials?.length) await tx.update(s.documentLines).set({ serialNumbers: op.serials.map(normaliseSerial) }).where(eq(s.documentLines.id, ret.lineIds[i]!));
   }
+  // A walk-in has no account to hold credit (as on cancelling a walk-in bill): whatever the note is worth beyond what is
+  // still owed on the bill must be handed back now, or the credit would sit on the shared walk-in for any later customer.
+  if (!input.refundNow) {
+    const [c] = sale.contactId ? await tx.select({ isDefault: s.contacts.isDefault }).from(s.contacts).where(eq(s.contacts.id, sale.contactId)) : [];
+    const due = Decimal.max(new Decimal(sale.grandTotal).minus(sale.paidTotal), 0);
+    if ((!c || c.isDefault) && new Decimal(totals.grandTotal).gt(due.plus(0.005)))
+      throw new AppError(`A walk-in customer has no account to keep credit — tick "Refund now" and hand the money back${due.gt(0.005) ? ` (only ${due.toFixed(2)} can come off what is still owed)` : ""}`, "refundNow");
+  }
   if (input.refundNow) {
     if (!input.paymentMethodId) throw new AppError("Pick how the refund was given", "paymentMethodId");
     if (!can(session, "sale.return.refund_cash")) throw new AppError("You need permission: sale.return.refund_cash");
-    const [rm] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: 1, referenceNo: null, tendered: null }]);
+    const [rm] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: 1, referenceNo: null, tendered: null }], { locationId: sale.locationId });
     if (rm?.kind === "credit") throw new AppError("Pick how the refund was given", "paymentMethodId");
     // Money can only go back if it came in: received on the invoice, less refunds already given on earlier returns.
     const money = await tx.execute<{ received: string; refunded: string }>(sql`select
       coalesce((select sum(amount) from payment_allocations where document_id = ${sale.id}), 0) as received,
       coalesce((select sum(pa.amount) from payment_allocations pa join documents r on r.id = pa.document_id where r.parent_id = ${sale.id} and r.type = 'sale_return' and r.status = 'final' and r.id <> ${ret.id}), 0) as refunded`);
     const refundable = Decimal.max(new Decimal(money[0]?.received ?? 0).minus(money[0]?.refunded ?? 0), 0);
-    assertRefundCap(session, totals.grandTotal);
     if (new Decimal(totals.grandTotal).gt(refundable.plus(0.005))) throw new AppError(`Only ${refundable.toFixed(2)} was received on this invoice — untick "refund now"; the rest is credited to the customer's account`, "refundNow");
+    // what was paid with points goes back as points, in proportion; the rest is the money handed back now
+    const asPoints = await returnPointsTx(tx, session, { sale, noteId: ret.id, noteNo: ret.docNo, amount: totals.grandTotal, at });
+    const cash = new Decimal(totals.grandTotal).minus(asPoints);
+    assertRefundCap(session, cash);
     // cash handed back leaves the cashier's drawer: the refund belongs to the open register (day-close variance)
     const reg = await openRegisterFor(tx, session.user.id);
     await assertAccountsMine(tx, session, [input.accountId]);
-    const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: sale.locationId, contactId: sale.contactId, direction: "out", paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? rm?.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null, amount: totals.grandTotal, paidAt: at, isRefund: true, note: `Refund ${ret.docNo}`, createdBy: session.user.id }).returning({ id: s.payments.id });
-    await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: ret.id, amount: totals.grandTotal });
-  }
+    if (cash.gt(0.004)) {
+      const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: sale.locationId, contactId: sale.contactId, direction: "out", paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? rm?.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null, amount: cash.toFixed(4), paidAt: at, isRefund: true, note: `Refund ${ret.docNo}`, createdBy: session.user.id }).returning({ id: s.payments.id });
+      await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: ret.id, amount: cash.toFixed(4) });
+    }
+  } else await returnPointsTx(tx, session, { sale, noteId: ret.id, noteNo: ret.docNo, amount: totals.grandTotal, afterDue: true, at });
   // The credit note clears what is still owed on the invoice; the rest is the customer's open credit.
   await applyReturnCredit(tx, ret.id, sale.id);
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "sale_return", entityId: ret.id, action: "created", changes: { sale: sale.id, total: totals.grandTotal } });
@@ -158,7 +174,7 @@ export async function createPurchaseReturnTx(tx: Tx, session: Session, input: z.
   if (doc.status !== "received" && doc.status !== "partially_received") throw new AppError("Only received purchases can be returned");
   // how the refund comes back is checked before anything moves
   if (input.refundNow && !input.paymentMethodId) throw new AppError("Pick how the refund was received", "paymentMethodId");
-  const [rm] = input.refundNow ? await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId!, accountId: input.accountId, amount: 1, referenceNo: null, tendered: null }]) : [];
+  const [rm] = input.refundNow ? await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId!, accountId: input.accountId, amount: 1, referenceNo: null, tendered: null }], { locationId: doc.locationId }) : [];
   if (rm?.kind === "credit") throw new AppError("'Credit' is not money — pick how the refund was received", "paymentMethodId");
   const lines = await tx.select().from(s.documentLines).where(eq(s.documentLines.documentId, doc.id));
   const at = atLocalDate(input.docDate, session.business!.timeZone);
@@ -176,9 +192,9 @@ export async function createPurchaseReturnTx(tx: Tx, session: Session, input: z.
     stockOps.push({ line: l, qty, serials: await checkReturnSerials(tx, session, { lineNo: l.lineNo, lineId: l.id, qty, serials: inp.serials, kind: "purchase" }) });
   }
   if (!computed.length) throw new AppError("Enter a quantity on at least one line");
-  // proportional share of the bill-level discount, as on a sales return
-  const share = new Decimal(doc.subtotal).gt(0) ? new Decimal(doc.discountAmount).div(doc.subtotal) : new Decimal(0);
-  const totals = computeTotals(computed, { discountType: "fixed", discountValue: share.mul(computed.reduce((a, l) => a.plus(l.lineTotal), new Decimal(0))).toDecimalPlaces(2).toString(), discountReducesTax: taxDiscountFactor(doc, lines).lt(0.99995) });
+  // proportional share of the bill-level discount, as on a sales return (lib/return-value.ts, also on the return form)
+  const { billShare } = returnValue(doc, computed.map((l) => ({ qty: l.quantity, unitPriceInc: l.unitPriceInc })));
+  const totals = computeTotals(computed, { discountType: "fixed", discountValue: billShare.toString(), discountReducesTax: taxDiscountFactor(doc, lines).lt(0.99995) });
   const ret = await insertDocument(tx, session, { type: "purchase_return", status: "final", docType: "purchase_return", header: { locationId: doc.locationId, contactId: doc.contactId, parentId: doc.id, docDate: at, referenceNo: input.referenceNo, notes: input.notes, finalisedAt: at }, lines: computed, totals });
   // a non-stock line (custom / service item) was billed but never entered stock (receivePurchaseTx): nothing to take out
   const managed = new Set((await tx.select({ id: s.products.id }).from(s.products)

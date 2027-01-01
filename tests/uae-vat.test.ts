@@ -58,7 +58,7 @@ describe("UAE VAT 201", () => {
 
 describe("PINT AE", () => {
   const inv = (o: Partial<PintAeInvoice> = {}): PintAeInvoice => ({
-    type: "invoice", id: "INV-0007", issueDate: "2026-11-24", currency: "AED",
+    type: "invoice", id: "INV-0007", uuid: "0b0c5a3e-8f1d-5c11-9a55-0242ac120002", issueDate: "2026-11-24", currency: "AED",
     seller: { name: "Dubai Mobiles LLC", trn: "100123456700003", city: "Dubai", emirate: "Dubai" },
     buyer: { name: "Sharjah Traders & Co", trn: "100765432100003", emirate: "Sharjah" },
     lines: [{ name: "Phone <128GB>", quantity: 2, unitCode: "C62", price: "1000", cat: "S", rate: 5 }, { name: "Export service", quantity: 1, unitCode: "C62", price: "250", cat: "Z", rate: 0 }],
@@ -96,7 +96,7 @@ describe("PINT AE", () => {
     expect(xml).toContain("<CreditNote ");
     expect(xml).toContain("<cbc:CreditNoteTypeCode>381</cbc:CreditNoteTypeCode>");
     expect(xml).toContain("<cbc:TaxCurrencyCode>AED</cbc:TaxCurrencyCode>");
-    expect(xml).toContain("<cbc:ID>aedtotal-incl-vat</cbc:ID><cbc:DocumentDescription>569.24</cbc:DocumentDescription>"); // 155 × 3.6725
+    expect(xml).toContain("<cbc:ID>AED</cbc:ID><cbc:DocumentTypeCode>aedtotal-incl-vat</cbc:DocumentTypeCode><cbc:DocumentDescription>569.24</cbc:DocumentDescription>"); // 155 × 3.6725
     expect(xml).toContain('<cbc:TaxAmount currencyID="AED">18.36</cbc:TaxAmount>');
     expect(xml).toContain("<cbc:ID>INV-0001</cbc:ID><cbc:IssueDate>2026-11-01</cbc:IssueDate>");
     const t = pintAeTotals(inv({ lines: [{ name: "x", quantity: 1, unitCode: "C62", price: "50", cat: "AE", rate: 5 }] }));

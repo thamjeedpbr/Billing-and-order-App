@@ -70,7 +70,7 @@ async function taxReport(session: Session, f: ReportFilters): Promise<ReportResu
   // decimal arithmetic (review L3), back to numbers only for display
   for (const r of rows) r.net = n2(new Decimal(String(r.output_tax ?? 0)).minus(String(r.input_tax ?? 0)).toNumber());
   const expTax = new Decimal(exp?.tax ?? 0);
-  rows.push({ category: "Expenses", rate: null, taxable_sales: null, output_tax: null, taxable_purchases: n2(new Decimal(exp?.taxable ?? 0).toNumber()), input_tax: n2(expTax.toNumber()), net: n2(expTax.neg().toNumber()) });
+  rows.push({ category: "Expenses & assets bought", rate: null, taxable_sales: null, output_tax: null, taxable_purchases: n2(new Decimal(exp?.taxable ?? 0).toNumber()), input_tax: n2(expTax.toNumber()), net: n2(expTax.neg().toNumber()) });
   const sumD = (k: string) => rows.reduce((a, r) => a.plus(String(r[k] ?? 0) || 0), new Decimal(0));
   const output = sumD("output_tax").toNumber(), input = sumD("input_tax").toNumber(), net = sumD("output_tax").minus(sumD("input_tax")).toNumber();
   return {

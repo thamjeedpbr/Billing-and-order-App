@@ -8,6 +8,7 @@ import * as L from "@/lib/services/list-actions";
 import { getContact } from "@/lib/services/contacts";
 import { contactLedger } from "@/lib/services/ledger";
 import { listJobs, REPAIR_TABS, repairScope } from "@/lib/services/repair";
+import { readPricesByName } from "@/lib/services/repair-prices";
 import { RENTAL_TABS } from "@/lib/services/rental-queries";
 import { TABS as DEVICE_TABS } from "@/lib/services/used-devices";
 import { rentalsPage } from "@/app/(app)/rentals/actions";
@@ -18,8 +19,20 @@ import { listRuns } from "@/lib/services/payroll";
 import { myHr } from "@/lib/services/my-hr";
 import { REPORTS } from "@/lib/reports/registry";
 import { readFilters, runReport } from "@/lib/reports/run";
-import { redactFor } from "./redact";
+import { dropSecrets, redactFor } from "./redact";
 import { OPTIONS_ENTRY } from "./options";
+import { taxWords } from "@/lib/tax-system";
+import { AppError } from "@/lib/errors";
+import { BILL_TABS, billRowView, listZatcaBills, zatcaAlerts, zatcaBillDetail, zatcaDevices, zatcaStats } from "@/lib/services/zatca-monitor";
+import { zatcaDeadline, zatcaQueueHealth } from "@/lib/services/zatca-watch";
+import { listPriceRows, priceGroupsOf } from "@/lib/services/price-update";
+import { getRecipe, listRecipes } from "@/lib/services/manufacturing";
+import { openPartRequests } from "@/lib/services/repair-extras";
+import { listLanes } from "@/lib/services/lanes";
+import { getTrip } from "@/lib/services/trips";
+import { cleanFeedbackFilter, listFeedback } from "@/lib/services/feedback";
+import { loyaltyOverview } from "@/lib/services/loyalty";
+import { journalEntries, searchLedgersAction } from "@/lib/services/accounts";
 import { PREVIEWS, WRITES } from "./writes";
 
 /**
@@ -37,6 +50,8 @@ export type CatalogEntry = {
   kind: "read" | "write";
   /** Optional module that must be switched on. */
   module?: string;
+  /** Only for some businesses (a country add-on): the reason it is off, else null. */
+  when?: (session: Session) => string | null;
   /** Any one of these lets the user call it (checked with `can()`: role ∩ modules ∩ plan, deny overrides). */
   permission: string[];
   description: string;
@@ -48,6 +63,12 @@ export type CatalogEntry = {
   hide?: string[];
   /** Applied to the input before it is checked: drops hidden fields, pins fixed ones. */
   prepare?: (input: Record<string, unknown>) => Record<string, unknown>;
+  /** The stored record as this action's input would have it, so a review form can show "now" beside "new". */
+  current?: (session: Session, input: Record<string, unknown>) => Promise<Record<string, unknown> | null>;
+  /** Turns a shorthand ("+5% on Chargers") into the exact change a review form shows and saves. */
+  expand?: (session: Session, input: Record<string, unknown>) => Promise<Record<string, unknown>>;
+  /** An input that may not be run as sent: it must go through review_change, which saves the expanded one. */
+  needsReview?: (input: Record<string, unknown>) => boolean;
   /** The JSON Schema the action's tool shows, when it isn't the input schema's (patch updates). */
   display?: () => Record<string, unknown>;
 };
@@ -59,9 +80,16 @@ const id = z.coerce.number().int().positive();
 
 /** A page of rows with how many there are, so the model knows when a list was cut short. */
 function paged(r: { rows: unknown[]; total: number }, p: number) {
-  const more = r.total > p * PAGE_SIZE;
-  return { page: p, per_page: PAGE_SIZE, total: r.total, rows: r.rows, ...(more ? { next_page: p + 1 } : {}) };
+  // page 2 on of the big lists isn't counted again (total -1, list-actions.ts noCount): a full page means there may be more
+  const counted = r.total >= 0;
+  const more = counted ? r.total > p * PAGE_SIZE : r.rows.length >= PAGE_SIZE;
+  return { page: p, per_page: PAGE_SIZE, ...(counted ? { total: r.total } : {}), rows: r.rows, ...(more ? { next_page: p + 1 } : {}) };
 }
+
+const saudiOnly = (s: Session) => (taxWords(s.business).zatca ? null : "ZATCA e-invoicing is only for businesses in Saudi Arabia.");
+const ENV_WORD: Record<string, string> = { production: "live", simulation: "simulation (test)", sandbox: "developer sandbox (test)" };
+const STATUS_WORD: Record<string, string> = { pending: "waiting to be sent", error: "waiting — last send failed, will retry", reported: "accepted (reported)", cleared: "accepted (cleared)",
+  warning: "accepted with warnings", rejected: "rejected — not a valid tax invoice", not_signed: "not signed" };
 
 const entry = <S extends z.ZodObject>(e: Omit<CatalogEntry, "input" | "run"> & { input: S; run: (session: Session, input: z.output<S>) => Promise<unknown> }) => e as unknown as CatalogEntry;
 
@@ -203,6 +231,12 @@ export const CATALOG: CatalogEntry[] = [
     },
   }),
   entry({
+    name: "repair_prices.list", kind: "read", module: "repair", permission: ["repair.prices.open"],
+    description: "Repair prices: the shop's issues (Display change, Labour…) with their default charge per price group, and the models of one item with their own prices. Give issue to also see what each price group pays now for every model listed.",
+    input: z.object({ item: z.string().max(60).optional().describe("Phone, Laptop… (the first one when left out)"), brand: z.string().max(80).optional(), issue: z.string().max(60).optional(), search, page }),
+    run: async (s, q) => { try { return await readPricesByName((await getDb()) as never, s, q); } catch (e) { if (e instanceof AppError) return { error: e.message }; throw e; } },
+  }),
+  entry({
     name: "rentals.list", kind: "read", module: "rental", permission: ["rental.view_all", "rental.view_own"],
     description: "Rentals on one tab (today, out, overdue, upcoming, quotes, settle, closed, cancelled, all).",
     input: z.object({ tab: z.enum(RENTAL_TABS).default("today"), search, page }),
@@ -214,6 +248,69 @@ export const CATALOG: CatalogEntry[] = [
     input: z.object({ tab: z.enum(DEVICE_TABS).default("in_stock"), search, page }),
     // buy price and the seller only with used_devices.view_buy_price / view_seller, as on the screen
     run: async (s, q) => redactFor(s, "used_device", paged(await usedDevicesPage({ tab: q.tab, q: q.search ?? "" }, q.page), q.page)),
+  }),
+  entry({
+    name: "prices.list", kind: "read", permission: ["product.edit_prices"],
+    description: "Prices of products as on Inventory › Price update: per item its variation id, selling price including tax, purchase price (if the role sees it) and one price per price group. Read it before prices.update.",
+    input: z.object({ search, category_id: id.optional(), brand_id: id.optional(), status: z.enum(["active", "inactive", "all"]).optional(), page }),
+    run: async (s, q) => { const db = (await getDb()) as never; const [r, groups] = await Promise.all([listPriceRows(db, s, { search: q.search, categoryId: q.category_id, brandId: q.brand_id, status: q.status, page: q.page, pageSize: PAGE_SIZE }), priceGroupsOf(db, s.business!.id)]); return { price_groups: groups, ...paged(r, q.page) }; },
+  }),
+  entry({
+    name: "recipes.list", kind: "read", module: "manufacturing", permission: ["manufacturing.recipe.view"],
+    description: "Recipes (what goes into a batch and what comes out). Give recipe_id for one recipe's ingredients and outputs.",
+    input: z.object({ search, recipe_id: id.optional() }),
+    run: async (s, q) => {
+      if (!q.recipe_id) return { rows: await listRecipes(s, { search: q.search }) };
+      return (await getRecipe(q.recipe_id, s)) ?? { error: "No such recipe." };
+    },
+  }),
+  entry({
+    name: "production_plans.list", kind: "read", module: "mfg_planning", permission: ["mfg_planning.view"],
+    description: "Production plans, newest first.",
+    input: z.object({ search, page }),
+    run: async (_s, q) => paged(await L.plansPage({ q: q.search }, q.page), q.page),
+  }),
+  entry({
+    name: "repairs.parts_to_order", kind: "read", module: "repair", permission: ["repair.view_all", "repair.view_own", "repair.view_assigned_only"],
+    description: "Parts asked for on open repair jobs that haven't arrived, oldest first, and a shopping list by part name.",
+    input: z.object({}),
+    run: async (s) => openPartRequests((await getDb()) as never, s, 200),
+  }),
+  entry({
+    name: "lanes.list", kind: "read", module: "lanes", permission: ["lanes.view"],
+    description: "Lanes (van-sales, delivery and collection rounds) with their stops count and money owed.",
+    input: z.object({ search }),
+    run: async (s, q) => ({ rows: await listLanes(s, { search: q.search }) }),
+  }),
+  entry({
+    name: "trips.read", kind: "read", module: "lanes", permission: ["lanes.view"],
+    description: "One round with its stops (trip_id from trips.list).",
+    input: z.object({ trip_id: id }),
+    run: async (s, q) => dropSecrets(await getTrip(s, q.trip_id)) ?? { error: "No such round that you can see." },
+  }),
+  entry({
+    name: "feedback.list", kind: "read", module: "feedback", permission: ["feedback.view"],
+    description: "Customer feedback: ratings and comments; tab follow_up = unhappy customers still to call back, waiting = asked but not answered.",
+    input: z.object({ tab: z.enum(["all", "follow_up", "waiting"]).default("all"), search, stars: z.coerce.number().int().min(1).max(5).optional(), from: DAY.optional(), to: DAY.optional(), page }),
+    run: async (s, q) => dropSecrets(await listFeedback((await getDb()) as never, s, cleanFeedbackFilter({ tab: q.tab, q: q.search, stars: q.stars, from: q.from, to: q.to }), q.page)),
+  }),
+  entry({
+    name: "loyalty.balance", kind: "read", module: "loyalty", permission: ["contact.customer.view_all"],
+    description: "One customer's loyalty points: balance and the latest entries.",
+    input: z.object({ contact_id: id }),
+    run: async (s, q) => { const c = await getContact(s, q.contact_id); return c ? loyaltyOverview((await getDb()) as never, s.business!.id, q.contact_id, { tz: s.business!.timeZone }) : { error: "No such customer. Find them with search first." }; },
+  }),
+  entry({
+    name: "journals.list", kind: "read", permission: ["account.journal.view", "account.journal.create"],
+    description: "Journal entries of one day.",
+    input: z.object({ date: DAY }),
+    run: async (_s, q) => ({ rows: await journalEntries(q.date) }),
+  }),
+  entry({
+    name: "journals.accounts", kind: "read", permission: ["account.journal.create", "account.view"],
+    description: "Find the accounts (ledgers) a journal can use, by name, with the key journals.create takes.",
+    input: z.object({ search }),
+    run: async (_s, q) => ({ groups: await searchLedgersAction(q.search ?? "") }),
   }),
   // docs/32 H4 — Staff & HR. Reads only, plus leave and reminders in writes.ts. Approving or paying payroll, final
   // settlements and pay changes are never offered to an assistant.
@@ -262,6 +359,63 @@ export const CATALOG: CatalogEntry[] = [
     input: z.object({}),
     run: async (s) => myHr(s),
   }),
+  // Saudi Arabia — ZATCA e-invoicing status, read only: the same figures as Settings › ZATCA (Monitor, Bills). ZATCA has
+  // no "look up a bill" API; what it answered when each bill was sent is stored, and that is what these return.
+  entry({
+    name: "zatca.status", kind: "read", when: saudiOnly, permission: ["zatca.view"],
+    description: "ZATCA e-invoicing at a glance: each device (shop, environment live / simulation / test, health, certificate expiry, bills waiting or rejected, last accepted send), counts of bills signed / reported / cleared / with warnings / waiting / rejected for the period, B2C bills close to the 24-hour limit, the send queue, and what needs action now. Default period today.",
+    input: z.object({ from: DAY.optional(), to: DAY.optional() }),
+    run: async (s, q) => {
+      const b = s.business!, tz = b.timeZone || "Asia/Riyadh";
+      const today = new Date().toLocaleDateString("en-CA", { timeZone: tz });
+      const range = { from: q.from ?? (q.to ? "" : today), to: q.to ?? (q.from ? "" : today) };
+      const [stats, devices, deadline, queue] = await Promise.all([zatcaStats(b.id, range, tz), zatcaDevices(b.id, range, tz), zatcaDeadline(b.id), zatcaQueueHealth(b.id)]);
+      const alerts = await zatcaAlerts(b.id, b.settings, devices, queue);
+      return {
+        period: range, bills: stats, deadline, queue,
+        needs_action: alerts.map((a) => a.text),
+        devices: devices.map((d) => ({ device: d.common_name, shop: d.shop ?? "Whole business", environment: ENV_WORD[d.env] ?? d.env, status: d.status, health: d.health,
+          counter: d.icv, certificate_until: d.cert_expires_at, certificate_days_left: d.certDays, bills_in_period: d.in_range, waiting: d.waiting, rejected: d.rejected,
+          warnings_in_period: d.warnings, last_bill: d.last_doc_no, last_bill_at: d.last_bill_at, last_accepted_at: d.last_ok_at,
+          ...(d.down_since ? { failing_since: d.down_since, failing_http: d.down_http, failing_message: d.down_msg } : {}) })),
+      };
+    },
+  }),
+  entry({
+    name: "zatca.bills", kind: "read", when: saudiOnly, permission: ["zatca.view"],
+    description: "Bills signed for ZATCA, newest first, with ZATCA's status and its error / warning messages. status: waiting (not sent yet), accepted, warning (accepted with warnings), rejected (not a valid tax invoice — fix and sign again), b2b_waiting (B2B not cleared yet: don't hand it to the buyer), not_signed (should have been signed and wasn't). Search finds a bill number, customer or UUID.",
+    input: z.object({ status: z.enum(BILL_TABS).default("all"), search, from: DAY.optional().describe("Bill date from"), to: DAY.optional(), kind: z.enum(["standard", "simplified"]).optional().describe("standard = B2B, simplified = B2C"),
+      type: z.enum(["invoice", "credit", "debit", "advance"]).optional(), page }),
+    run: async (s, q) => {
+      const b = s.business!;
+      const f = { status: q.status, q: q.search ?? "", from: q.from ?? "", to: q.to ?? "", loc: null, unit: null, kind: q.kind ?? "", type: q.type ?? "" } as const;
+      const r = await listZatcaBills(b.id, b.timeZone || "Asia/Riyadh", f, q.page);
+      return paged({ total: r.total, rows: r.rows.map(billRowView).map(({ sale_id: _s, bill_href: _h, ...x }) => ({ ...x, status_label: STATUS_WORD[x.status] ?? x.status })) }, q.page);
+    },
+  }),
+  entry({
+    name: "zatca.bill", kind: "read", when: saudiOnly, permission: ["zatca.view"],
+    description: "One bill's ZATCA record: status, device and counter, UUID, hashes, when it was sent and how many tries, ZATCA's messages with what to do about each, and the history of signings and sends. Give document_id (from zatca.bills) or bill_no.",
+    input: z.object({ document_id: id.optional(), bill_no: z.string().trim().min(1).max(40).optional() }),
+    run: async (s, q) => {
+      const b = s.business!;
+      let docId = q.document_id;
+      if (!docId && q.bill_no) {
+        const r = await listZatcaBills(b.id, b.timeZone || "Asia/Riyadh", { status: "all", q: q.bill_no, from: "", to: "", loc: null, unit: null, kind: "", type: "" }, 1);
+        docId = r.rows.find((x) => x.doc_no?.toLowerCase() === q.bill_no!.toLowerCase())?.document_id;
+      }
+      if (!docId) return { error: "Give document_id or bill_no of a bill signed for ZATCA (find it with zatca.bills)." };
+      try {
+        const d = await zatcaBillDetail(b.id, docId);
+        return { document_id: d.documentId, bill_no: d.docNo, kind: d.kind === "standard" ? "B2B (standard)" : "B2C (simplified)", document: d.docType, status: d.status, status_label: STATUS_WORD[d.status] ?? d.status,
+          device: d.unit, environment: ENV_WORD[d.env] ?? d.env, counter: d.icv, uuid: d.uuid, invoice_hash: d.hash, previous_hash: d.pih,
+          signed_at: d.createdAt, sent_at: d.submittedAt, tries: d.attempts, http: d.http, cleared_by_zatca: d.hasCleared, messages: d.messages, history: d.history };
+      } catch (e) {
+        if (e instanceof AppError) return { error: e.message };
+        throw e;
+      }
+    },
+  }),
   OPTIONS_ENTRY,
   ...PREVIEWS,
   ...WRITES,
@@ -282,8 +436,10 @@ export type Access = "read" | "write";
  * May this user, on this connection, run this entry? null = yes, else the reason in words the model can pass on.
  * Order: module, connection access, permission.
  */
-export function gate(session: Session, access: Access, e: Pick<CatalogEntry, "kind" | "module" | "permission">): string | null {
+export function gate(session: Session, access: Access, e: Pick<CatalogEntry, "kind" | "module" | "permission" | "when">): string | null {
   if (e.module && !session.business?.enabledModules?.[e.module]) return `The ${e.module.replace(/_/g, " ")} module is switched off for this business.`;
+  const off = e.when?.(session);
+  if (off) return off;
   if (e.kind === "write" && access !== "write") return "This connection is read only. To make changes, reconnect the assistant and choose Read & write.";
   if (!e.permission.some((p) => can(session, p))) {
     return `Your role lacks the permission ${e.permission.join(" or ")}. An admin can grant it in Settings › Roles. Don't look for another way to do this.`;

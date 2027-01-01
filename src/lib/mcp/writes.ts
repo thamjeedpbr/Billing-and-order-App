@@ -21,11 +21,27 @@ import { createAdjustment, createTransfer, receiveTransfer, sendTransfer } from 
 import { confirmOrder, createSalesOrder } from "@/lib/services/sales-orders";
 import { getDevice } from "@/lib/services/used-devices";
 import * as R from "@/app/(app)/repairs/actions";
+import { setRepairIssueAction, setRepairPricesAction } from "@/app/(app)/repairs/prices/actions";
 import * as RT from "@/app/(app)/rentals/actions";
 import * as U from "@/app/(app)/used-devices/actions";
 import * as AT from "@/lib/services/attendance-actions";
 import { saveStaffReminder } from "@/lib/services/hrm-actions";
 import { askLeave, cancelMyLeave } from "@/lib/services/my-hr-actions";
+import { clock, markAttendanceDay } from "@/lib/services/attendance-actions";
+import { createOpeningStock } from "@/lib/services/inventory";
+import { deliverOrder, markDelivered } from "@/lib/services/sales-orders";
+import { debitNoteAction, priceCreditAction } from "@/lib/services/notes";
+import { walletWithdraw } from "@/lib/services/wallet";
+import { createJournal } from "@/lib/services/accounts";
+import { getRecipe, saveProduction } from "@/lib/services/manufacturing";
+import { endTrip, markStop, startTrip } from "@/lib/services/trips";
+import { addSerialsToStock } from "@/lib/services/serial-actions";
+import { adjustLoyaltyAction } from "@/app/(app)/loyalty/actions";
+import { addFollowUp } from "@/app/(app)/feedback/actions";
+import { sendAllScalesAction } from "@/app/(app)/scales/actions";
+import { currentPrices, RULE_MAX, ruleChanges, updatePrices, priceText, updatePricesSchema, type PriceRule } from "./prices";
+import { jsonSchema } from "./schema";
+import { readPricesByName } from "@/lib/services/repair-prices";
 import type { CatalogEntry } from "./catalog";
 
 /**
@@ -69,7 +85,7 @@ function write(o: {
   metaOf?: unknown;
   /** Extra keys that also let the user call it (the action still checks its own). Default: the action's permission. */
   permission?: string[];
-  hide?: string[]; fixed?: Record<string, unknown>; ref?: Ref;
+  hide?: string[]; fixed?: Record<string, unknown>; ref?: Ref; current?: CatalogEntry["current"];
 }): CatalogEntry {
   const meta = actionMeta(o.metaOf ?? o.fn);
   if (!meta) throw new Error(`[mcp] ${o.name}: not built with action()`);
@@ -78,7 +94,7 @@ function write(o: {
     name: o.name, kind: "write", module: o.module, description: o.description,
     permission: o.permission ?? (meta.permission ? [meta.permission] : []),
     input: meta.schema as ZodType<Record<string, unknown>>,
-    raw: true, hide,
+    raw: true, hide, current: o.current,
     prepare: (raw) => ({ ...omit(raw, hide), ...(o.fixed ?? {}) }),
     run: async (_s, input) => {
       const r = await o.fn(input as never);
@@ -107,13 +123,13 @@ function patch(o: {
     input: z.object({ [o.idKey]: z.coerce.number().int().positive() }).catchall(z.unknown()) as unknown as ZodType<Record<string, unknown>>,
     raw: true,
     display: () => {
-      const j = z.toJSONSchema(o.schema, { target: "draft-7", io: "input", unrepresentable: "any" }) as Shown;
-      delete j.$schema;
+      const j = jsonSchema(o.schema) as Shown;
       const props = omit((j.properties ?? {}) as Record<string, unknown>, hide);
       return { ...j, properties: { [o.idKey]: { type: "integer", description: "Which record (from search / fetch)" }, ...props }, required: [o.idKey] };
     },
     hide,
     prepare: (raw) => omit(raw, hide),
+    current: (s, input) => o.load(s, Number(input[o.idKey])),
     run: async (s, input) => {
       const id = Number(input[o.idKey]);
       const current = await o.load(s, id);
@@ -189,7 +205,7 @@ async function expenseInput(s: Session, id: number) {
   return {
     // the business's own day, as updateExpense compares it: the UTC day differs for anything entered before 05:30 in
     // India, and the patch would then move the expense (and its journal) to the day before
-    expenseCategoryId: e.expenseCategoryId, locationId: e.locationId, docDate: localDay(e.docDate, s.business!.timeZone),
+    expenseCategoryId: e.expenseCategoryId, assetLedgerId: e.assetLedgerId, locationId: e.locationId, docDate: localDay(e.docDate, s.business!.timeZone),
     // decimal.js, never float maths on money
     amount: new Decimal(e.grandTotal).minus(e.taxAmount).toNumber(), taxAmount: new Decimal(e.taxAmount).toNumber(),
     contactId: e.contactId, expenseForUserId: e.expenseForUserId,
@@ -209,6 +225,11 @@ async function deviceInput(s: Session, id: number) {
 const id = (key: string, type: string): Ref => (d) => (d[key] != null ? `${type}:${d[key]}` : null);
 /** Server / POS / kitchen fields of a bill: set by the screens, never by an assistant. */
 const SALE_HIDDEN = ["clientKey", "id", "source", "orderType", "stationId", "tableId", "covers", "promisedMins", "staffNote", "deliverNow", "laneId", "tripId", "geoLatitude", "geoLongitude", "advancePaid", "fromOrder", "walletPrefer"];
+/** repairs.transfer: the job numbers that moved, for the form's "Saved — …"; which branches they left is for the live lists only. */
+const transferJobs: Fn = (async (raw: never) => {
+  const r = await R.transferJobsAction(raw);
+  return r.ok ? { ok: true as const, data: { ...r.data, jobNos: r.data.moved.map((j) => j.jobNo) } } : r;
+}) as Fn;
 /** Phone lock codes never pass through an assistant (docs/26: never offered). */
 /** used_devices.buy: the seller's identity document stays at the counter (docs/26). */
 const SELLER_ID = ["idProofType", "idProofNumber", "idVerified"];
@@ -216,6 +237,40 @@ const LOCK = ["lockType", "lockSecret", "keepLock"];
 
 /** createJobs takes devices[]: no lock codes in any of them. */
 const createJobsNoLock: Fn = ((raw: Record<string, unknown>) => R.createJobsAction({ ...raw, devices: Array.isArray(raw.devices) ? raw.devices.map((d) => (d && typeof d === "object" ? omit(d as Record<string, unknown>, LOCK) : d)) : raw.devices } as never)) as unknown as Fn;
+
+/** products.set_prices: what each variation sells for now. */
+async function priceNow(s: Session, input: Record<string, unknown>) {
+  const vars = (Array.isArray(input.variations) ? input.variations : []) as Array<{ id?: unknown }>;
+  const r = await currentPrices(s, { changes: vars.map((v) => ({ variationId: v?.id })) });
+  return r ? { variations: r.changes.map((c, i) => ({ id: vars[i]?.id, ...c })) } : null;
+}
+
+/** repair_prices.set: what each named price is now, in the same order. Names it can't find are the action's to refuse. */
+async function repairPricesNow(s: Session, input: Record<string, unknown>) {
+  type P = { brand?: string; model?: string; item?: string; issue?: string; group?: string };
+  const list = (k: string) => (Array.isArray(input[k]) ? (input[k] as P[]) : []);
+  const db = (await getDb()) as never, group = (p: P) => p.group || "Normal", low = (x: unknown) => String(x ?? "").toLowerCase();
+  const byName = (o: Record<string, unknown> | undefined, name: string) => Object.entries(o ?? {}).find(([k]) => low(k) === low(name))?.[1] ?? null;
+  const seen = new Map<string, Promise<Awaited<ReturnType<typeof readPricesByName>> | null>>();
+  const read = (q: { item?: string; brand?: string; issue?: string; search?: string }) => { const k = JSON.stringify(q); if (!seen.has(k)) seen.set(k, readPricesByName(db, s, { ...q, page: 1 }).catch(() => null)); return seen.get(k)!; };
+  const defaults = [], models = [];
+  for (const d of list("defaults")) defaults.push({ price: byName((await read({}))?.issues.find((i) => low(i.issue) === low(d.issue))?.default_charges as never, group(d)) });
+  // each model is its own look-up: past 60 the form shows the new prices only
+  for (const m of list("models").slice(0, 60)) {
+    const r = await read({ item: m.item, brand: m.brand, issue: m.issue, search: m.model });
+    const hit = r?.models.find((x) => low(x.model) === low(m.model) && low(x.brand) === low(m.brand)) as { pays_now?: Record<string, unknown> } | undefined;
+    models.push({ price: byName(hit?.pays_now, group(m)) });
+  }
+  return { defaults, models };
+}
+
+/** A batch from a recipe, as a person says it; the form's per-ingredient figures are worked out from the recipe. */
+const PRODUCTION = z.object({
+  recipeId: z.coerce.number().int().positive(), locationId: z.coerce.number().int().positive(), batches: z.coerce.number().positive().max(100_000).default(1),
+  docDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), status: z.enum(["final", "draft"]).default("final"),
+  made: z.array(z.object({ variationId: z.coerce.number().int(), quantity: z.coerce.number().min(0), wasted: z.coerce.number().min(0).default(0) })).max(50).optional(),
+  notes: z.string().trim().max(1000).optional(),
+});
 
 export const WRITES: CatalogEntry[] = [
   // customers & suppliers
@@ -239,8 +294,18 @@ export const WRITES: CatalogEntry[] = [
     description: "Change a product (name, unit, tax, category, alert level, active …). For prices prefer products.set_prices. Variations are matched by id; one without an id is added; none is ever removed here.",
     load: productInput, merge: mergeProduct, save: (pid, full) => updateProduct(pid, full), ref: (pid) => `product:${pid}`,
   }),
-  write({ name: "products.set_prices", fn: saveProductPrices as Fn, ref: id("id", "product"),
+  write({ name: "products.set_prices", fn: saveProductPrices as Fn, ref: id("id", "product"), current: priceNow,
     description: "Set a product's selling prices: per variation (id from fetch on the product) the sell price including tax, and optionally price-group prices {groupId: price | null to drop it}. Only the groups you list change." }),
+
+  {
+    name: "prices.update", kind: "write", permission: ["product.edit_prices"], input: updatePricesSchema as unknown as ZodType<Record<string, unknown>>, raw: true,
+    description: `Change many product prices at once (Inventory › Price update). Either changes [{variationId, sellPriceInc, purchasePriceExc, prices: {priceGroupId: price | null}}] with ids from prices.list, or a rule: which products (search, category_id, brand_id) and by how much (percent, or amount; minus lowers), on sell, purchase or a price group, optionally rounded. A rule covers at most ${RULE_MAX} prices and always goes through review_change first, which works out every new price. All of it is saved or none.`,
+    prepare: priceText,
+    expand: async (s, input) => (input.rule ? { changes: await ruleChanges(s, input.rule as PriceRule) } : input),
+    needsReview: (input) => !!input.rule,
+    current: (s, input) => currentPrices(s, input),
+    run: async (s, input) => { const r = await updatePrices(s, input); return outcome(r, null); },
+  },
 
   // sales
   write({ name: "sales.create", fn: saveSale as Fn, fixed: { subType: "invoice" }, hide: SALE_HIDDEN, ref: id("id", "sale"),
@@ -249,6 +314,11 @@ export const WRITES: CatalogEntry[] = [
     description: "Take a payment against one bill (id = the sale id). paidAt YYYY-MM-DD. For money against several bills of one customer use payments.receive." }),
   write({ name: "sales.return", fn: createSaleReturn as Fn, ref: id("id", "sale_return"),
     description: "Customer brings goods back from a bill: saleId, and lines with lineId (the bill's line ids from fetch) and quantity; resalable true puts it back in stock. refundNow with paymentMethodId pays the money back; otherwise it stays as credit." }),
+
+  write({ name: "sales.price_credit", fn: priceCreditAction as Fn, ref: id("id", "sale_return"),
+    description: "Take money off a bill already made, with no goods coming back (a credit note): saleId, docDate, reason, mode lines [{lineId, amount incl. tax}] or whole with wholeAmount; settle owe (off what is owed), refund (money back now, needs paymentMethodId) or credit (kept for later)." }),
+  write({ name: "sales.debit_note", fn: debitNoteAction as Fn,
+    description: "Charge more on a bill already made (a debit note): saleId, docDate, reason, lines [{lineId, amount incl. tax, description}]; settle owe (added to what they owe) or pay (paid now, needs paymentMethodId)." }),
 
   // purchases
   write({ name: "purchases.create", fn: createPurchase as Fn, ref: id("id", "purchase"),
@@ -267,14 +337,19 @@ export const WRITES: CatalogEntry[] = [
     description: "You pay a supplier against what you owe them (oldest bills first unless allocations are given). contactId, amount, paymentMethodId, paidAt YYYY-MM-DD." }),
   write({ name: "payments.refund", fn: refundContact as Fn, ref: id("id", "payment"),
     description: "Give money back: to a customer (side customer — from their advance / credit) or receive it back from a supplier (side supplier). contactId, amount, paymentMethodId, paidAt." }),
-  write({ name: "payments.voucher", fn: postMoneyVoucher as Fn, ref: id("id", "voucher"),
+  write({ name: "payments.voucher", fn: postMoneyVoucher as Fn, hide: ["clientKey"], ref: id("id", "voucher"),
     description: "A money voucher with one or more rows posted together: money in or out (direction) on a date at a location, each row a party (contact, expense head, staff, account, ledger) with a mode (dues, advance, opening, refund, expense, salary, staff_advance, staff_other, transfer, ledger), amount and paymentMethodId. Use the simpler payments.* / expenses.* actions when one of them fits." }),
   write({ name: "wallet.top_up", fn: walletTopUp as Fn,
     description: "Put money into a customer's (or supplier's) wallet as an advance, not against any bill: contactId, side, paidAt, lines [{paymentMethodId, accountId, amount}]." }),
 
+  write({ name: "wallet.withdraw", fn: walletWithdraw as Fn,
+    description: "Give a customer (or take from a supplier) wallet money back: contactId, side, paidAt, lines [{paymentMethodId, accountId, amount}]. Never more than is in the wallet." }),
+  write({ name: "journals.create", fn: createJournal as Fn, ref: id("id", "journal"),
+    description: "Post a journal: date, locationId, narration, rows [{drKey, crKey, amount, narration}]. The account keys come from journals.accounts. For everyday money use payments.* and expenses.* instead." }),
+
   // expenses
   write({ name: "expenses.create", fn: createExpense as Fn, ref: id("id", "expense"),
-    description: "Record an expense: expenseCategoryId (options.list), locationId, docDate, amount (before tax), taxAmount. payNow is true by default and then needs paymentMethodId; set payNow false when it is owed (contactId = who to pay)." }),
+    description: "Record an expense: expenseCategoryId (options.list), locationId, docDate, amount (before tax), taxAmount. payNow is true by default and then needs paymentMethodId; set payNow false when it is owed (contactId = who to pay). Buying equipment the shop keeps (computer, furniture, vehicle): give assetLedgerId (options.list fixed_assets) instead of expenseCategoryId, and it goes to Fixed Assets, not to costs." }),
   patch({
     name: "expenses.update", permission: ["expense.update"], schema: actionMeta(updateExpense)!.schema, idKey: "id",
     description: "Change an expense's category, date, amount, reference or notes.", hide: ["payNow", "paymentMethodId", "accountId", "paymentRef"],
@@ -292,25 +367,85 @@ export const WRITES: CatalogEntry[] = [
   write({ name: "stock.transfer_receive", fn: receiveTransfer as Fn, ref: (_d, i) => `stock_transfer:${i.id}`,
     description: "Receive a sent transfer at its destination: id and per line lineId + quantity received (less = short, with a reason)." }),
 
+  write({ name: "stock.opening", fn: createOpeningStock as Fn,
+    description: "Enter the stock the shop already had on its first day: docDate (before the first sale), lines [{variationId, locationId, quantity, unitCost}], batch / expiry when the product tracks them. For a wrong count later use stock.adjust." }),
+  write({ name: "serials.add", fn: addSerialsToStock as Fn,
+    description: "Give IMEI / serial numbers to units already in stock that have none yet. It never changes the quantity." }),
+  write({ name: "scales.send", module: "scales", fn: sendAllScalesAction as Fn,
+    description: "Send the items and prices to the weighing scales of a shop (locationId, null = every shop): mode changes (only what changed) or all." }),
+
   // orders
   write({ name: "sales_orders.create", fn: createSalesOrder as Fn, hide: ["clientKey", "stationId", "tableId", "covers"], ref: id("id", "sales_order"),
     description: "Take an order to deliver or make later. status draft (to confirm later) or confirmed (kitchen items go to the kitchen, advance payments are taken). Lines like a bill; variationId 0 = an item not in the product list (name it in description)." }),
   write({ name: "sales_orders.confirm", fn: confirmOrder as Fn, ref: (_d, i) => `sales_order:${i.id}`, description: "Confirm a draft order (id): it gets a token and kitchen items go to the kitchen." }),
+  write({ name: "sales_orders.deliver", fn: deliverOrder as Fn, hide: ["forceKitchen"], ref: (_d, i) => `sales_order:${i.orderId}`,
+    description: "Mark a paid order (orderId) as handed over. An order that still has money due must be billed in the app first." }),
+  write({ name: "kitchen.mark_served", fn: markDelivered as Fn, ref: (_d, i) => `sales_order:${i.id}`, description: "Mark a billed kitchen order (id) as served." }),
+
+  // manufacturing
+  {
+    name: "productions.create", kind: "write", module: "manufacturing", permission: ["manufacturing.production.create"], raw: true, input: PRODUCTION as unknown as ZodType<Record<string, unknown>>,
+    description: "Make a batch from a recipe (recipes.list): recipeId, locationId, batches (1 = the recipe once), docDate. status final takes the ingredients out and puts the product in stock now; draft saves it to finish in the app. made [{variationId, quantity, wasted}] gives what really came out when it differs from the recipe.",
+    run: async (s, input) => {
+      const i = PRODUCTION.parse(input), r = await getRecipe(i.recipeId, s);
+      if (!r) return { error: "No such recipe. Find it with recipes.list." };
+      const made = new Map((i.made ?? []).map((m) => [m.variationId, m]));
+      const stray = [...made.keys()].find((v) => !r.outputs.some((o) => o.variationId === v));
+      if (stray) return { error: `This recipe doesn't make item ${stray}. It makes: ${r.outputs.map((o) => `${o.productName} (${o.variationId})`).join(", ")}.` };
+      const times = (q: string | number, extra: Decimal | number = 1) => new Decimal(q).mul(i.batches).mul(extra).toDecimalPlaces(4).toNumber();
+      // the same figures the production form fills in from a recipe (ProductionForm fromRecipe)
+      const res = await saveProduction({
+        id: null, status: i.status, locationId: i.locationId, docDate: i.docDate ?? null, recipeId: i.recipeId, batchMultiplier: i.batches, notes: i.notes ?? null,
+        ...((r.productionCostType ? { productionCostType: r.productionCostType, productionCost: Number(r.productionCost ?? 0) } : {}) as object),
+        outputs: r.outputs.map((o) => ({ productId: o.productId, variationId: o.variationId, expectedQty: times(o.quantity), quantity: made.get(o.variationId)?.quantity ?? times(o.quantity), wastedQty: made.get(o.variationId)?.wasted ?? 0, costSharePercent: Number(o.costSharePercent), isPrimary: o.isPrimary })),
+        ingredients: r.ingredients.map((g) => ({ productId: g.productId, variationId: g.variationId, quantity: times(g.quantity, new Decimal(g.wastePercent).div(100).plus(1)), wastePercent: 0, recipeGroupId: g.groupId })),
+      } as never);
+      return outcome(res as ActionResult<unknown>, null);
+    },
+  },
+
+  // van sales
+  write({ name: "trips.start", module: "lanes", fn: startTrip as Fn, ref: id("id", "trip"), description: "Start a round on a lane (laneId from lanes.list)." }),
+  write({ name: "trips.mark_stop", module: "lanes", fn: markStop as Fn, hide: ["latitude", "longitude"], description: "Mark a stop of an open round (tripStopId from trips.read) as visited or skipped (with skipReason)." }),
+  write({ name: "trips.end", module: "lanes", fn: endTrip as Fn, ref: (_d, i) => `trip:${i.tripId}`, description: "End a round (tripId), with a hand-over note. It can't be started again." }),
+
+  // customers: points and feedback
+  write({ name: "loyalty.adjust", module: "loyalty", fn: adjustLoyaltyAction as Fn, description: "Add or take off loyalty points by hand: contactId, direction add / deduct, points and a note saying why." }),
+  write({ name: "feedback.follow_up", module: "feedback", fn: addFollowUp as Fn, description: "Write down a call back on a customer's feedback (id from feedback.list): kind call / note / reopen, note, nextAt for the next call, close true when it is settled. It sends nothing to the customer." }),
 
   // repairs
   write({ name: "repairs.create", module: "repair", fn: createJobsNoLock, metaOf: R.createJobsAction, hide: LOCK.map((k) => `devices.${k}`), ref: (d) => (Array.isArray(d.ids) && d.ids.length ? `repair:${d.ids[0]}` : null),
-    description: "Book in repair jobs for a customer (contactId): one per device, with brand / model / IMEI, problems and an estimate if known. advance takes money now. Phone lock codes are never entered through an assistant — the shop types them in the app." }),
+    description: "Book in repair jobs for a customer (contactId): one per device, up to 50 devices of the same customer in one call (they become one batch), with brand / model / IMEI, problems and an estimate if known. devices.charges [{chargeTypeId}] puts the shop's own repair charges on the bill at the price of this customer and model: give one for each problem that is an issue in repair_prices.list, and for the issues with every_job true. advance takes money now. Phone lock codes are never entered through an assistant — the shop types them in the app." }),
   write({ name: "repairs.update", module: "repair", fn: R.updateJobAction as Fn, hide: LOCK, ref: (_d, i) => `repair:${i.jobId}`,
     description: "Change a repair job: only the fields given change (estimate, problems, promised date, technician, customer …)." }),
   write({ name: "repairs.set_status", module: "repair", fn: R.changeStatusAction as Fn, ref: (_d, i) => `repair:${i.jobId}`,
     description: "Move a job to another status (to). Only the moves the shop's repair flow allows are accepted; delivering is repairs.deliver." }),
   write({ name: "repairs.assign", module: "repair", fn: R.assignTechnicianAction as Fn, ref: (_d, i) => `repair:${i.jobId}`, description: "Give a job to a technician (technicianId from options.list technicians; null = nobody)." }),
+  write({ name: "repairs.transfer", module: "repair", fn: transferJobs, metaOf: R.transferJobsAction, ref: (d) => (d.mine && Array.isArray(d.moved) && d.moved.length ? `repair:${(d.moved[0] as { id: number }).id}` : null),
+    description: "Send repair jobs to another branch: jobIds (the row ids from repairs.list, up to 200), toLocationId (from options.list transfer_branches) and an optional note. Each job keeps its number, customer, photos and advance; the technician is cleared if they don't work there. Closed jobs, refurbish jobs, jobs with a final bill or a serial-numbered part stay: the result lists them under skipped with the reason. Tell the user which stayed." }),
   write({ name: "repairs.add_part", module: "repair", fn: R.addLineAction as Fn, ref: (_d, i) => `repair:${i.jobId}`,
     description: "Add a part, labour or outside work to a job's bill (kind part|labour|outside). A part from stock (variationId) leaves stock at once." }),
   write({ name: "repairs.take_advance", module: "repair", fn: R.takeAdvanceAction as Fn, ref: (_d, i) => `repair:${i.jobId}`, description: "Take an advance on a job: payments [{paymentMethodId, amount}]." }),
   write({ name: "repairs.approve_estimate", module: "repair", fn: R.approveEstimateAction as Fn, ref: (_d, i) => `repair:${i.jobId}`, description: "Record that the customer approved a bill above the estimate." }),
   write({ name: "repairs.deliver", module: "repair", fn: R.deliverAction as Fn, ref: (_d, i) => `repair:${i.jobId}`,
     description: "Hand the device back and bill the job: the bill is finalised, the advance applied, payments taken (or left on credit), warranty starts." }),
+  write({ name: "repairs.claim_warranty", module: "repair", fn: R.claimWarrantyAction as Fn, ref: (d, i) => `repair:${(d.newJob as { id: number } | null)?.id ?? i.jobId}`,
+    description: "Record that a customer came back and claimed the warranty of a delivered repair job. fetch the job first: its claims list says when it was claimed before, and a job can be claimed any number of times. problem = what the customer says is wrong now; claimedOn = the day (today when left out; the warranty must have been running that day). Ask whether it was fixed on the spot (newJob false, workDone = what was done) or stays for repair (newJob true: a linked warranty job is made, workDone is not used). A claim can't be removed here, only in the app." }),
+
+  write({ name: "repairs.change_line", module: "repair", fn: R.setLineAction as Fn, ref: (_d, i) => `repair:${i.jobId}`,
+    description: "Change a line on a job's bill (lineId from fetch on the job): quantity, unitPrice, discount, warranty days." }),
+  write({ name: "repairs.set_discount", module: "repair", fn: R.setJobDiscountAction as Fn, ref: (_d, i) => `repair:${i.jobId}`, description: "Set the discount on a whole job: discountType fixed or percentage (null removes it), discountValue." }),
+  write({ name: "repairs.request_part", module: "repair", fn: R.requestPartAction as Fn, ref: (_d, i) => `repair:${i.jobId}`, description: "Ask for a part a job is waiting for; it shows on Parts to order: name, quantity, supplier, waitForIt (the job waits)." }),
+  write({ name: "repairs.set_part_status", module: "repair", fn: R.setPartStatusAction as Fn, ref: (_d, i) => `repair:${i.jobId}`, description: "Move a requested part on (requestId from repairs.parts_to_order): ordered, arrived, not needed." }),
+  write({ name: "repairs.start_timer", module: "repair", fn: R.startTimerAction as Fn, ref: (_d, i) => `repair:${i.jobId}`, description: "Start your own work timer on a job (stops the one running on another job)." }),
+  write({ name: "repairs.stop_timer", module: "repair", fn: R.stopTimerAction as Fn, ref: (_d, i) => `repair:${i.jobId}`, description: "Stop your work timer on a job." }),
+  write({ name: "repairs.batch_status", module: "repair", fn: R.batchStatusAction as Fn, ref: (_d, i) => `repair:${i.jobId}`, description: "Move every open job handed in together with this one (jobId) to a status (to)." }),
+  write({ name: "repairs.batch_deliver", module: "repair", fn: R.deliverBatchAction as Fn, ref: (_d, i) => `repair:${i.jobId}`, description: "Deliver every ready job handed in together with this one (jobId) and bill them, with one payment." }),
+
+  write({ name: "repair_prices.set", module: "repair", fn: setRepairPricesAction as Fn, current: repairPricesNow,
+    description: "Change what repairs cost, by name: models [{brand, model, issue, group, price}] for one model's own price, defaults [{issue, group, price}] for the default charge every model without its own price uses. group = a price group's name, Normal when left out; prices include tax; price null = back to the default charge. Read repair_prices.list first and show the user a table with the price now and the new price for each. All of it is saved or none." }),
+  write({ name: "repair_prices.set_issue", module: "repair", fn: setRepairIssueAction as Fn, permission: ["repair.charge_types.manage"],
+    description: "Add a repair issue (Display change, Battery change…) with its default charge per price group, or change one: its name (new_name), the items it is used for (used_for), or whether every new job gets it (every_job). Only what you give changes. Look at repair_prices.list first: a name that is there already is changed, not added." }),
 
   // rentals
   write({ name: "rentals.create", module: "rental", fn: RT.createRental as Fn, ref: id("id", "rental"),
@@ -322,18 +457,29 @@ export const WRITES: CatalogEntry[] = [
     description: "Take items back: per booking the return time, condition and any damage charge. Late fees are added by the rules. Check first with rentals.take_back_preview." }),
   write({ name: "rentals.settle", module: "rental", fn: RT.settleRental as Fn, ref: id("id", "rental"), description: "Settle a returned rental: use or refund the deposit, take the balance, close it." }),
 
+  write({ name: "rentals.take_money", module: "rental", fn: RT.collectRentalMoney as Fn, ref: (_d, i) => `rental:${i.id}`, description: "Take a deposit or an advance on a rental: id, kind deposit / advance, money {paymentMethodId, amount}." }),
+  write({ name: "rentals.add_item", module: "rental", fn: RT.addRentalItem as Fn, ref: (_d, i) => `rental:${i.id}`, description: "Add an item to a rental: id, productId, qty, the unit (serialId) when it is tracked." }),
+  write({ name: "rentals.add_addon", module: "rental", fn: RT.addRentalAddon as Fn, ref: (_d, i) => `rental:${i.id}`, description: "Add an add-on or an extra charge to a rental: id, addonId (or name + price), qty." }),
+  write({ name: "rentals.bill_so_far", module: "rental", fn: RT.interimRentalBill as Fn, ref: (_d, i) => `rental:${i.id}`, description: "Bill a long rental up to a date (upTo) and let it carry on." }),
+
   // used phones
   // docs/26: the seller's ID proof (type, number, "verified") is never asked for or passed on by an assistant
   write({ name: "used_devices.buy", module: "used_devices", fn: U.buyDevice as Fn, hide: SELLER_ID, ref: id("serialId", "used_device"),
     description: "Buy a second-hand phone from a customer: locationId, imei, brand / model / storage / condition, the seller (contactId, or name + mobile), price, and pay now if paid. The seller's ID proof is never taken here: if the shop requires it, record the purchase in the app instead." }),
   patch({
-    name: "used_devices.update", module: "used_devices", permission: ["used_devices.edit"], schema: actionMeta(U.updateDetails)!.schema, idKey: "serialId",
+    name: "used_devices.update", module: "used_devices", permission: ["used_devices.edit"], schema: actionMeta(U.updateDetails)!.schema, idKey: "serialId", hide: ["sellerId"], // sellerId = the seller's ID proof
     description: "Change a bought phone's details (model, storage, colour, battery, condition, grade, asking / minimum price, remarks).",
     load: deviceInput, save: (sid, full) => U.updateDetails({ ...full, serialId: sid } as never), ref: (sid) => `used_device:${sid}`,
   }),
   write({ name: "used_devices.pay_seller", module: "used_devices", fn: U.paySeller as Fn, ref: id("serialId", "used_device"), description: "Pay the seller (more of) the price of a bought phone." }),
 
-  // staff & HR (docs/32 H4) — leave and reminders only; payroll, settlements and pay are never written by an assistant
+  write({ name: "used_devices.set_listed", module: "used_devices", fn: U.setListed as Fn, ref: (_d, i) => `used_device:${i.serialId}`, description: "Put a bought phone on sale (listed true) or take it off (false)." }),
+  write({ name: "used_devices.add_cost", module: "used_devices", fn: U.addRefurbishCost as Fn, ref: (_d, i) => `used_device:${i.serialId}`, description: "Add what fixing up a bought phone cost: serialId, amount, note; paidNow with paymentMethodId when it was paid to an outside repairer." }),
+
+  write({ name: "attendance.clock", module: "hrm", fn: clock as Fn, description: "Clock the signed-in person in or out (dir in / out)." }),
+  write({ name: "attendance.mark_day", module: "hrm", fn: markAttendanceDay as Fn, description: "Mark a day for staff: day, userIds (staff.list), status present / absent / half / clear." }),
+
+  // staff & HR (docs/32 H4) — attendance (above), leave and reminders only; payroll, settlements and pay are never written by an assistant
   write({ name: "leave.book", module: "hrm", fn: AT.bookLeave as Fn, description: "Book leave for a staff member (userId, leaveTypeId, fromDay, toDay, halfDay, reason). approve: true books it approved; false leaves it waiting. Days off and holidays are skipped." }),
   write({ name: "leave.decide", module: "hrm", fn: AT.decideLeave as Fn, description: "Approve or reject a waiting leave request (id from leave.requests, decision, optional note)." }),
   write({ name: "leave.ask", module: "hrm", fn: askLeave as Fn, description: "Ask for leave for yourself (the signed-in person): leaveTypeId, fromDay, toDay, halfDay, reason. It waits for a manager." }),

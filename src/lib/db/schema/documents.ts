@@ -1,11 +1,13 @@
 import { pgTable, text, boolean, integer, numeric, jsonb, date, timestamp, uniqueIndex, index, primaryKey, check, smallint, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import type { DayCheck } from "@/lib/payments/money-day";
 import { id, fk, timestamps, money, qty, pct } from "./_shared";
 import { businesses, locations } from "./tenant";
 import { contacts } from "./contacts";
 import { products, variations } from "./products";
 import { units, taxCategories, priceGroups, customerGroups, expenseCategories, paymentMethods, paymentAccounts } from "./master";
 import { users } from "./auth";
+import { ledgers } from "./accounts";
 
 export type OtherCharge = { label: string; amount: string };
 export type TaxComponentAmt = { component: string; rate: number; amount: string };
@@ -16,7 +18,7 @@ export const documents = pgTable("documents", {
   publicId: text("public_id").notNull().unique(),
   businessId: fk("business_id").notNull().references(() => businesses.id),
   locationId: fk("location_id").references(() => locations.id),
-  type: text("type").notNull(),            // sale | sale_return | quotation | sales_order | purchase | purchase_return | stock_adjustment | stock_transfer | opening_stock | production | expense | opening_balance  // (sale_revision / superseded: the lines a billed sale had before an edit — drizzle/0012; never read by reports)
+  type: text("type").notNull(),            // sale | sale_return | quotation | sales_order | purchase | purchase_return | stock_adjustment | stock_transfer | opening_stock | production | expense | opening_balance  // (sale_revision / purchase_revision, superseded: the lines a billed sale or received purchase had before an edit — drizzle/0012, 0099; never read by reports)
   status: text("status").notNull(),        // per-type list in docs/03 (checked in service layer + documents_type_status_chk)
   subType: text("sub_type"),
   contactId: fk("contact_id").references(() => contacts.id),
@@ -47,6 +49,8 @@ export const documents = pgTable("documents", {
   // misc
   expenseCategoryId: fk("expense_category_id").references(() => expenseCategories.id),
   expenseForUserId: fk("expense_for_user_id").references(() => users.id),
+  /** An expense document that bought a shop asset (modules/expenses.md §Buying an asset): the Fixed Assets ledger it adds to, in place of a category. */
+  assetLedgerId: fk("asset_ledger_id").references((): AnyPgColumn => ledgers.id),
   notes: text("notes"), staffNote: text("staff_note"), attachmentUrl: text("attachment_url"),
   customFields: jsonb("custom_fields").notNull().default(sql`'{}'::jsonb`).$type<Record<string, unknown>>(),
   meta: jsonb("meta").notNull().default(sql`'{}'::jsonb`).$type<Record<string, unknown>>(),
@@ -83,10 +87,13 @@ export const documents = pgTable("documents", {
 }, (t) => [
   uniqueIndex("documents_docno_uq").on(t.businessId, t.type, t.docNo).where(sql`doc_no is not null`),
   index("documents_list_idx").on(t.businessId, t.type, t.status, t.docDate),
+  // list screens: newest first (order by id desc), status only filtered out — the index above would sort every row
+  index("documents_list_id_idx").on(t.businessId, t.type, t.id),
   index("documents_contact_idx").on(t.contactId, t.docDate),
   index("documents_trip_idx").on(t.tripId).where(sql`trip_id is not null`),
   index("documents_location_idx").on(t.locationId, t.docDate),
   index("documents_parent_idx").on(t.parentId),
+  index("documents_asset_ledger_idx").on(t.assetLedgerId).where(sql`asset_ledger_id is not null`),
   // supplier bill no. duplicate check (unique per supplier per FY is enforced in purchases.ts — FY varies per business)
   index("documents_supplier_ref_idx").on(t.businessId, t.contactId, sql`lower(trim(${t.referenceNo}))`).where(sql`type = 'purchase' and reference_no is not null`),
   // POS pending panel, orders board, queue display: open (undelivered) orders / kitchen sales per location.
@@ -141,6 +148,7 @@ export const documentLines = pgTable("document_lines", {
 }, (t) => [
   uniqueIndex("document_lines_no_uq").on(t.documentId, t.lineNo),
   index("document_lines_variation_idx").on(t.variationId),
+  index("document_lines_product_idx").on(t.productId),
   index("document_lines_document_idx").on(t.documentId),
 ]);
 
@@ -159,7 +167,14 @@ export const stockMovements = pgTable("stock_movements", {
   movedAt: timestamp("moved_at", { withTimezone: true }).notNull(),
   createdBy: fk("created_by").references(() => users.id),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-}, (t) => [index("stock_movements_var_loc_idx").on(t.variationId, t.locationId, t.movedAt), index("stock_movements_doc_idx").on(t.documentId)]);
+}, (t) => [
+  index("stock_movements_var_loc_idx").on(t.variationId, t.locationId, t.movedAt),
+  index("stock_movements_doc_idx").on(t.documentId),
+  // cost of a bill line (profit reports, commissions, product sales panel, reverseDocumentStock)
+  index("stock_movements_line_idx").on(t.documentLineId).where(sql`document_line_id is not null`),
+  // a business's ledger by date: dashboard stock value, stock reports, P&L
+  index("stock_movements_biz_idx").on(t.businessId, t.movedAt),
+]);
 
 export const stockLevels = pgTable("stock_levels", {
   variationId: fk("variation_id").notNull().references(() => variations.id, { onDelete: "cascade" }),
@@ -188,6 +203,9 @@ export const stockLayers = pgTable("stock_layers", {
   index("stock_layers_lot_idx").on(t.variationId, t.locationId, t.lotNumber),
   index("stock_layers_fifo_idx").on(t.variationId, t.locationId, t.receivedAt).where(sql`qty_remaining > 0`),
   index("stock_layers_expiry_idx").on(t.expiryDate).where(sql`qty_remaining > 0 and expiry_date is not null`),
+  // reverseDocumentStock: a purchase's layers when it is cancelled or edited
+  index("stock_layers_source_doc_idx").on(t.sourceDocumentId).where(sql`source_document_id is not null`),
+  index("stock_layers_source_line_idx").on(t.sourceLineId).where(sql`source_line_id is not null`),
   check("stock_layers_remaining_chk", sql`qty_remaining >= 0`),
 ]);
 
@@ -304,6 +322,9 @@ export const payments = pgTable("payments", {
 }, (t) => [
   index("payments_advance_doc_idx").on(t.advanceDocId).where(sql`advance_doc_id is not null`),
   index("payments_contact_idx").on(t.contactId, t.paidAt),
+  // payment reports, dashboard revenue, account statements and balances
+  index("payments_biz_paid_idx").on(t.businessId, t.paidAt),
+  index("payments_account_idx").on(t.accountId, t.paidAt).where(sql`account_id is not null`),
   index("payments_voucher_idx").on(t.voucherId).where(sql`voucher_id is not null`),
   index("payments_transfer_idx").on(t.transferId).where(sql`transfer_id is not null`),
   index("payments_trip_idx").on(t.tripId).where(sql`trip_id is not null`),
@@ -340,6 +361,30 @@ export const cashRegisters = pgTable("cash_registers", {
   summary: jsonb("summary").$type<Record<string, unknown>>(),        // frozen totals by method at close
 }, (t) => [index("cash_registers_user_idx").on(t.userId, t.status), index("cash_registers_loc_idx").on(t.locationId, t.openedAt)]);
 
+// ---------- Daily money report (modules/payments.md §3f): one row per branch and day, from the count that starts it ----------
+export const moneyDays = pgTable("money_days", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  locationId: fk("location_id").notNull().references(() => locations.id),
+  day: date("day").notNull(),                                        // on the business clock
+  status: text("status").notNull().default("open"),                  // open | closed | verified
+  openedAt: timestamp("opened_at", { withTimezone: true }).notNull(),
+  openedBy: fk("opened_by").notNull().references(() => users.id),
+  openingExpected: numeric("opening_expected", money),               // null = the first count of the branch
+  openingCounted: numeric("opening_counted", money),                 // null = the branch takes no cash
+  openingNote: text("opening_note"),
+  openingPaymentId: fk("opening_payment_id").references(() => payments.id),  // the difference found at the start
+  closedAt: timestamp("closed_at", { withTimezone: true }),
+  closedBy: fk("closed_by").references(() => users.id),
+  checks: jsonb("checks").$type<DayCheck[]>().notNull().default([]),  // each method as it was at the close: names, no ids
+  denominations: jsonb("denominations").$type<Record<string, number>>(),
+  note: text("note"),
+  closingPaymentId: fk("closing_payment_id").references(() => payments.id),  // the difference found at the close
+  verifiedAt: timestamp("verified_at", { withTimezone: true }),
+  verifiedBy: fk("verified_by").references(() => users.id),
+  ...timestamps,
+}, (t) => [uniqueIndex("money_days_uq").on(t.businessId, t.locationId, t.day), index("money_days_status_idx").on(t.businessId, t.status, t.day)]);
+
 // ---------- Money window: one receipt (RV) / payment (PV) voucher = many rows, each a normal payment (+ expense) ----------
 export const moneyVouchers = pgTable("money_vouchers", {
   id: id(),
@@ -359,8 +404,16 @@ export const moneyVouchers = pgTable("money_vouchers", {
   reversedAmount: numeric("reversed_amount", money).notNull().default("0"),
   // review M2: one key per form from the client; a retry with the same key gets the first voucher back
   clientKey: text("client_key"),
+  // Transfer money (modules/payments.md §3e): why it moved (lib/payments/transfers.ts REASONS); null = an ordinary voucher.
+  // Money sent to another branch leaves now and lands in to_account_id when that branch confirms (confirmed_at).
+  reason: text("reason"),
+  toLocationId: fk("to_location_id").references(() => locations.id),
+  toAccountId: fk("to_account_id").references(() => paymentAccounts.id),
+  confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+  confirmedBy: fk("confirmed_by").references(() => users.id),
   ...timestamps,
 }, (t) => [
+  index("money_vouchers_waiting_idx").on(t.businessId, t.toLocationId).where(sql`reason = 'branch' and confirmed_at is null and cancelled_at is null`),
   uniqueIndex("money_vouchers_docno_uq").on(t.businessId, t.docNo),
   uniqueIndex("money_vouchers_client_key_uq").on(t.businessId, t.clientKey).where(sql`client_key is not null`),
   index("money_vouchers_list_idx").on(t.businessId, t.direction, t.voucherDate),

@@ -1,6 +1,6 @@
 # 22 — Simple POS: UX plan for low-literacy and older cashiers
 
-> **Status:** plan, 2026-10-29. Nothing built yet. Builds on docs/16 (tablet POS flow) and the current `src/components/pos/PosScreen.tsx`.
+> **Status:** the plan, 2026-10-29. Simple POS has been built since (`src/components/pos/simple`; docs/17 has the status). Builds on docs/16 (tablet POS flow) and the current `src/components/pos/PosScreen.tsx`.
 
 ## 1. Who we are designing for
 
@@ -79,6 +79,8 @@ Not a redesign of the existing screen. A **second layout** for the same cart sta
 - Tiles ≥ 120 × 120 px, 18 px name, 20 px bold price, product photo or category colour + emoji icon when there is no photo. One tap = one unit added, with a short pop and a tick.
 - **Variants** never sit on the tile: a product with variants opens a picker sheet with the same big tiles.
 - **Quantity sheet** (tap the cart line): big ± , numeric keypad, unit chips **½ · 1 · 1½ · 2 kg** / **1 · 2 · 5 pcs**, and a **"Weigh"** button when a counter scale is paired. Shows the line amount live in 28 px.
+  - **Price (2026-12-17):** with `pos.edit_price` the sheet also has a **Price per {unit}** field (struck-through list price and *Reset* once changed; the server re-checks the permission in `assertPricing`). Both fields take the touch keypad **and** a physical keyboard: real inputs with `inputMode="none"` (no on-screen keyboard), tap a field to pick it, Enter moves Quantity → Price → Done, ↑ / ↓ (or + / −) step the quantity, Esc closes; the POS hotkeys (F9…) are off while it is open.
+  - **Start on Price (2026-12-17):** More › *When I tap an item, type the* **Quantity / Price** (per device, cookie `pos_start_on`; shown only with `pos.edit_price`) picks where the cursor starts. Who may change prices at all is the `pos.edit_price` permission — per role, or per user under Settings › Users (permission overrides).
 - **One primary button per state** (the cashier never chooses): no cutting item → **PAY**; cutting item → **SEND TO CUTTING** (the "pay now" variant is a secondary row *"Take money now"* that the owner can turn off in settings). Credit, discount, price group, order type, future date live behind **⋯ More** on the cart and can each be disabled per role.
 - Remove a line = tap ✕ → the line turns grey with **Undo** for 5 s. No "Clear cart?" dialog; "✕ Start again" asks once with a big red/green pair.
 
@@ -93,7 +95,8 @@ Not a redesign of the existing screen. A **second layout** for the same cart sta
    │   ✅  DONE & PRINT                        │
    └─────────────────────────────────────────┘
 ```
-- Account selection, split payments and cheque go under *Other* (owner can hide entirely). Words: "Cash given", "Change", "Done" — never "Tendered", "Account", "Finalise".
+- Account selection and cheque go under *Other* (owner can hide entirely). Paying in several ways is **➗ Multi-pay** beside it, or cash short of the total and then another method (2026-12-15, modules/payments.md §3c). Words: "Cash given", "Change", "Done" — never "Tendered", "Account", "Finalise".
+- **+ Discount** under "To collect" (2026-12-30, `simple/SimpleDiscount.tsx`): money or % off the whole bill, by keypad or chip, with the new total before Apply; the cart then shows it above the total. For `pos.discount` only (others see a discount already on the bill); the person's maximum discount is checked on saving. New bills and orders from the cart, not when collecting for an order already sent.
 - After Done: full-screen **green tick + "Change ₹370" + token number in 64 px**, auto-closes in 4 s or on tap, so the helper can read the change amount to the customer.
 
 ### 4.4 ORDERS screen
@@ -145,3 +148,6 @@ Order of value if time is short: **S1 → S3 → S4** gives a usable Simple dire
 - No change to documents, stock, payments or kitchen services; everything stays behind the same `action()` wrappers.
 - No new permissions: Simple mode respects `pos.discount`, `pos.edit_price`, `sale.credit_sale` etc. by hiding what the role lacks.
 - Not a customer-facing screen (that is the customer display in modules/sales.md).
+
+## 8. Orders, sales and the register (2027-01-01)
+The Simple screen has a fourth tab, SALES, an ORDER button when the shop uses it, coloured order cards, and the cash register opening by itself when it is needed before billing. All of it is on the Classic screen too. See docs/43.

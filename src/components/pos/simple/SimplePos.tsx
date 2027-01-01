@@ -9,9 +9,11 @@ import { useT } from "@/lib/i18n";
 import { SimpleCatalog } from "./SimpleCatalog";
 import { SimpleCart, type Ghost } from "./SimpleCart";
 import { QtySheet } from "./QtySheet";
-import { SimpleOrders, isReadyOrder, itemLines, when } from "./SimpleOrders";
+import { PosSales } from "../PosSales";
+import type { OrderCan, PosOrders } from "@/lib/pos-orders";
+import { SimpleKept } from "./SimpleKept";
+import { SimpleOrders, isReadyOrder } from "./SimpleOrders";
 import { SimpleGuide } from "./SimpleGuide";
-import { SimpleOpenRegister, SimpleCloseRegister, SimpleRegisterReport } from "./SimpleRegisterSheet";
 import { SimpleMoneySheet } from "./SimpleMoneySheet";
 import { SimpleWeighSheet } from "./SimpleWeighSheet";
 import { SimpleExpenseSheet } from "./SimpleExpenseSheet";
@@ -21,10 +23,10 @@ import { SimpleMore } from "./SimpleMore";
 import { Sheet } from "../Sheet";
 import { Icon } from "@/components/shell/icons";
 import { toast } from "@/components/ui/toast";
-import { useCanAutoPrint } from "../receipt-print";
+import { useCanAutoPrint, useCounterPrinter } from "../receipt-print";
 import type { Catalog, Customer, Item, Line, Parked, Pending } from "../types";
 
-export type SimpleTab = "orders" | "sell" | "more";
+export type SimpleTab = "orders" | "sell" | "sales" | "more";
 
 /** Phones / small tablets: the layout below md (768 px), where the cart is a full screen of its own. */
 const isNarrow = () => typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches;
@@ -39,6 +41,8 @@ const UNDO_MS = 6000;
  */
 export function SimplePos({
   uiLocked = false,
+  printerLabel,
+  onPrinter,
   screens = [],
   sym,
   locationName,
@@ -65,6 +69,7 @@ export function SimplePos({
   setLine,
   customer,
   total,
+  disc,
   isKitchenCart,
   isFuture,
   laterLabel,
@@ -77,16 +82,29 @@ export function SimplePos({
   onSend,
   onPark,
   onStartAgain,
+  onDetails,
   onCollectOrder,
   onDeliverOrder,
   onCancelOrder,
   onResumeParked,
+  onRemoveParked,
   practice,
-  canWeigh = false,
+  onRegister,
+  onSignOut,
+  posOrders,
+  orderMode,
+  orderCan,
+  onReadyOrder,
+  canSales = false,
   registerClosed = false,
+  canEditPrice = false,
+  listPriceOf,
 }: {
   /** The user's POS screen is set for them (Settings › Users): no "use the classic screen" here. */
   uiLocked?: boolean;
+  /** "Printer for this counter" under More (PosScreen owns the panel). */
+  printerLabel?: string;
+  onPrinter?: () => void;
   /** Other screens this user may open, under MORE; each has "Back to POS". */
   screens?: Array<{ href: string; label: string; icon: string; group: string }>;
   sym: string;
@@ -110,6 +128,10 @@ export function SimplePos({
   onSearchEnter: (scanned?: string) => void;
   variantsOf: Map<number, Item[]>;
   priceOf: (i: Item) => number;
+  /** pos.edit_price: the line sheet can change the price too. */
+  canEditPrice?: boolean;
+  /** The price a line would carry untouched (useCart.listPriceOf), shown struck through after a change. */
+  listPriceOf?: (l: Line) => number;
   add: (i: Item, qty?: number) => void;
   /** Hold a tile in the cart: one fewer (useCart.takeOne). */
   takeOne: (variationIds: readonly number[]) => boolean;
@@ -120,6 +142,8 @@ export function SimplePos({
   setLine: (key: string, patch: Partial<Line>) => void;
   customer: Customer | null;
   total: Decimal;
+  /** the bill discount in it (given on the pay sheet) */
+  disc: Decimal;
   isKitchenCart: boolean;
   isFuture: boolean;
   laterLabel: string;
@@ -132,6 +156,8 @@ export function SimplePos({
   onSend: () => void;
   onPark: () => void;
   onStartAgain: () => void;
+  /** Scan to add: "+ Add details" on a cart line (SimpleCart) */
+  onDetails?: (l: Line) => (() => void) | null;
   /** Collect the balance for an order (opens the collect sheet). */
   onCollectOrder: (o: Pending[number]) => void;
   /** Hand over an order that is already billed. */
@@ -139,10 +165,22 @@ export function SimplePos({
   /** Cancel with the reason the ORDERS sheet collected. */
   onCancelOrder: (o: Pending[number], reason: string) => void;
   onResumeParked: (id: number) => void;
+  /** Remove a kept bill for good (already confirmed on the sheet). */
+  onRemoveParked: (id: number) => void;
   /** Practice mode is on: banner, and nothing is saved. */
   practice: boolean;
-  /** kitchen.confirm_from_counter: Weigh on the ORDERS cards (the counter types the weight for a printer-only kitchen). */
-  canWeigh?: boolean;
+  /** Open or close the cash register (PosScreen owns the panels) */
+  onRegister: () => void;
+  /** Sign out tapped: false = PosScreen asks about the open register first */
+  onSignOut: () => boolean;
+  /** Settings › POS settings */
+  posOrders: PosOrders;
+  /** ORDER for this cart (off for an item sold by its IMEI or from a chosen batch: those are paid at once) */
+  orderMode: "beside" | "only" | null;
+  orderCan: OrderCan;
+  onReadyOrder: (o: Pending[number]) => void;
+  /** sale.view_all / sale.view_own: the SALES tab */
+  canSales?: boolean;
   /** Bills need an open cash register and this cashier has none: PAY becomes "Open the cash register". */
   registerClosed?: boolean;
 }) {
@@ -166,12 +204,10 @@ export function SimplePos({
   const [guide, setGuide] = useState(!prefs.guideSeen);
   const [keptOpen, setKeptOpen] = useState(false);
   const [moneySheet, setMoneySheet] = useState<"in" | "out" | "expense" | "purchase" | "make" | null>(null);
-  const [registerSheet, setRegisterSheet] = useState(false); // open / close the cash register from More // bills kept for later, from the chip on SELL
   const [weighOrder, setWeighOrder] = useState<Pending[number] | null>(null); // ORDERS → Weigh: the counter confirms the kitchen weights
   const [clearing, setClearing] = useState(false); // "Start again?" — a big red / green pair, not a text dialog (docs/22 §4.5)
-  const [closedReport, setClosedReport] = useState<number | null>(null); // the day report shown right after closing the register
-  const canAutoPrint = useCanAutoPrint(); // not the Android app: the switch would do nothing there
-  const openRegister = () => (canRegister.open ? setRegisterSheet(true) : toast(t("Ask the manager to open the cash register"), "error"));
+  const canAutoPrint = useCanAutoPrint(useCounterPrinter()); // not the Android app: the switch would do nothing there
+  const openRegister = () => (canRegister.open ? onRegister() : toast(t("Ask the manager to open the cash register"), "error"));
   const closeGuide = () => { setDevicePref("guide", "1"); setGuide(false); };
   const startPractice = () => { setDevicePref("guide", "1"); setDevicePref("practice", "1"); setGuide(false); router.refresh(); };
   const editingLine = editing ? lines.find((l) => l.key === editing) ?? null : null;
@@ -294,11 +330,11 @@ export function SimplePos({
                   <span className="text-[13px] text-white/80">▲ {lines.length === 1 ? t("1 item · tap to see") : t("{n} items · tap to see", { n: lines.length })}</span>
                   <span className="text-[24px] font-black leading-tight tabular-nums">{fmt(total, sym)}</span>
                 </button>
-                {registerClosed && !isKitchenCart ? (
+                {registerClosed ? (
                   <button type="button" onClick={openRegister} className="h-14 max-w-[46%] shrink-0 rounded-xl bg-white px-3 text-[14px] font-bold leading-tight text-stop active:scale-[.97]">{t("Open the cash register")}</button>
                 ) : (
-                <button type="button" disabled={busy} onClick={isKitchenCart ? onSend : onPay} className="h-14 shrink-0 rounded-xl bg-white px-5 text-[18px] font-black text-brand active:scale-[.97] disabled:opacity-50">
-                  {isKitchenCart ? (isFuture ? t("BOOK") : t("✂ SEND")) : t("PAY")}
+                <button type="button" disabled={busy} onClick={orderMode === "beside" ? () => setCartOpen(true) : isKitchenCart || orderMode ? onSend : onPay} className="h-14 shrink-0 rounded-xl bg-white px-5 text-[18px] font-black text-brand active:scale-[.97] disabled:opacity-50">
+                  {orderMode === "beside" ? `${t("ORDER")} / ${t("PAY")}` : orderMode ? t("ORDER") : isKitchenCart ? (isFuture ? t("BOOK") : t("SEND")) : t("PAY")}
                 </button>
                 )}
               </div>
@@ -316,6 +352,8 @@ export function SimplePos({
               sym={sym}
               customer={customer}
               total={total}
+              disc={disc}
+              order={orderMode}
               isKitchenCart={isKitchenCart}
               isFuture={isFuture}
               laterLabel={laterLabel}
@@ -330,6 +368,7 @@ export function SimplePos({
               onSend={onSend}
               onPark={onPark}
               onStartAgain={() => setClearing(true)}
+              onDetails={onDetails}
               keptCount={keptTotal}
               onKept={() => setKeptOpen(true)}
               registerClosed={registerClosed}
@@ -339,17 +378,19 @@ export function SimplePos({
           </>
         )}
         {tab === "orders" && (
-          <SimpleOrders sym={sym} orders={ordersList} parked={parkedList} busy={busy} onCollect={onCollectOrder} onDeliver={onDeliverOrder} onCancel={onCancelOrder} onResumeParked={(id) => { onResumeParked(id); setTab("sell"); }} canWeigh={canWeigh && !practice} onWeigh={setWeighOrder} />
+          <SimpleOrders sym={sym} orders={ordersList} parked={parkedList} busy={busy} onCollect={onCollectOrder} onDeliver={onDeliverOrder} onCancel={onCancelOrder} onResumeParked={(id) => { onResumeParked(id); setTab("sell"); }} onRemoveParked={onRemoveParked} cfg={posOrders} can={practice ? { weigh: false, readyKitchen: false, readyPlain: false, billEarly: true } : orderCan} onReady={onReadyOrder} onWeigh={setWeighOrder} />
         )}
+        {tab === "sales" && <div className="flex min-w-0 flex-1 flex-col bg-white"><PosSales sym={sym} locationId={locationId} big /></div>}
         {tab === "more" && (
-          <SimpleMore sym={sym} locationId={locationId} locationName={locationName} register={register} canRegister={canRegister} onRegister={() => setRegisterSheet(true)}
-            canMoney={canMoney} onMoney={setMoneySheet} screens={screens} prefs={prefs} pref={pref} practice={practice} uiLocked={uiLocked}
-            onClassic={switchToClassic} canAutoPrint={canAutoPrint} onGuide={() => setGuide(true)} sheetOpen={moneySheet !== null} />
+          <SimpleMore sym={sym} locationId={locationId} locationName={locationName} register={register} canRegister={canRegister} onRegister={onRegister} onSignOut={onSignOut}
+            canMoney={canMoney} onMoney={setMoneySheet} screens={screens} prefs={prefs} pref={pref} practice={practice} canEditPrice={canEditPrice} uiLocked={uiLocked}
+            onClassic={switchToClassic} canAutoPrint={canAutoPrint} onGuide={() => setGuide(true)} sheetOpen={moneySheet !== null} printerLabel={printerLabel} onPrinter={onPrinter} />
         )}
       </div>
-      <nav className="grid shrink-0 grid-cols-3 border-t-2 border-line bg-white">
+      <nav className={`grid shrink-0 ${canSales ? "grid-cols-4" : "grid-cols-3"} border-t-2 border-line bg-white`}>
         {tabBtn("orders", `🧾 ${t("ORDERS")}`, ordersList.length)}
         {tabBtn("sell", `🛒 ${t("SELL")}`, lines.length)}
+        {canSales && tabBtn("sales", `📋 ${t("SALES")}`)}
         {tabBtn("more", `☰ ${t("MORE")}`)}
       </nav>
       {moneySheet === "expense" && <SimpleExpenseSheet sym={sym} locationId={locationId} methods={catalog.methods} accounts={catalog.accounts} canAddHead={canMoney.addExpenseHead === true} canAddCustomer={canMoney.addCustomer === true} onClose={() => setMoneySheet(null)} />}
@@ -357,21 +398,10 @@ export function SimplePos({
       {moneySheet === "make" && <SimpleMakeSheet locationId={locationId} practice={practice} onClose={() => setMoneySheet(null)} />}
       {(moneySheet === "in" || moneySheet === "out") && <SimpleMoneySheet direction={moneySheet} sym={sym} locationId={locationId} methods={catalog.methods} accounts={catalog.accounts} canAddCustomer={canMoney.addCustomer === true}
         pay={{ supplier: canMoney.paySupplier, staff: canMoney.payStaff, refund: canMoney.refund }} onExpense={canMoney.expense ? () => setMoneySheet("expense") : undefined} onClose={() => setMoneySheet(null)} />}
-      {closedReport != null && <SimpleRegisterReport registerId={closedReport} sym={sym} onClose={() => setClosedReport(null)} />}
-      {registerSheet && (register ? <SimpleCloseRegister register={register} sym={sym} onClose={() => setRegisterSheet(false)} onClosed={(id) => { setRegisterSheet(false); setClosedReport(id); }} /> : <SimpleOpenRegister locationId={locationId} sym={sym} onClose={() => setRegisterSheet(false)} />)}
       {keptOpen && (
         <Sheet title={`${t("Kept for later")} · ${keptTotal}`} onClose={() => setKeptOpen(false)} width="w-[560px]" zIndex="z-[160]">
           <div className="grid gap-3">
-            {parkedList.map((p) => (
-              <button key={p.id} type="button" onClick={() => { setKeptOpen(false); onResumeParked(p.id); }} className="flex min-h-[72px] items-start justify-between gap-3 rounded-2xl border-2 border-line bg-white px-4 py-3 text-left active:bg-brand-soft">
-                <span className="min-w-0">
-                  <span className="block text-[17px] font-semibold">{p.customer ?? t("Walk-in")}</span>
-                  {p.itemsSummary && <span className="block text-[14px] leading-snug text-ink">{itemLines(p.itemsSummary, 3).map((line, i) => <span key={i} className={`block ${line.startsWith("+") ? "text-ink-soft" : ""}`}>{line.startsWith("+") ? t("{n} more", { n: line.slice(1) }) : `• ${line}`}</span>)}</span>}
-                  <span className="block text-[13px] font-semibold text-ink-soft">🕒 {when(p.createdAt, t)}</span>
-                </span>
-                <span className="shrink-0 text-[19px] font-bold tabular-nums">{fmt(p.grandTotal, sym)}</span>
-              </button>
-            ))}
+            <SimpleKept sym={sym} parked={parkedList} busy={busy} onResume={(id) => { setKeptOpen(false); onResumeParked(id); }} onRemove={onRemoveParked} />
             {parkedList.length === 0 && <p className="py-6 text-center text-[16px] text-ink-soft">{t("Nothing kept for later")}</p>}
             {keptTotal > parkedList.length && <p className="text-center text-[14px] text-ink-soft">{t("The newest {n} of {total}", { n: parkedList.length, total: keptTotal })}</p>}
           </div>
@@ -390,12 +420,16 @@ export function SimplePos({
         </Sheet>
       )}
       {weighOrder && <SimpleWeighSheet order={weighOrder} onClose={() => setWeighOrder(null)} onAllDone={(o) => { setWeighOrder(null); onCollectOrder(o); }} />}
-      {guide && <SimpleGuide onClose={closeGuide} onPractice={startPractice} />}
+      {guide && <SimpleGuide onClose={closeGuide} onPractice={startPractice} orders={!!orderMode} register={register != null || registerClosed} />}
       {editingLine && (
         <QtySheet
           line={editingLine}
           sym={sym}
+          canEditPrice={canEditPrice}
+          startOnPrice={prefs.startOnPrice}
+          listPrice={listPriceOf?.(editingLine)}
           onChange={(qty) => setLine(editingLine.key, { qtyText: undefined, quantity: qty })}
+          onPrice={(unitPrice) => setLine(editingLine.key, { unitPrice })}
           onRemove={() => remove(editingLine)}
           onClose={() => setEditing(null)}
         />

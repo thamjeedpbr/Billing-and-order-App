@@ -1,11 +1,12 @@
 import "server-only";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import Decimal from "decimal.js";
 import * as s from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
 import { can, type Session } from "@/lib/auth/session";
 import type { Tx } from "./stock";
 import { enqueueJob, renderBill } from "./print";
+import { picturePayload, type Band } from "@/lib/print/picture";
 import { MARGIN_SCHEME_NOTE, usedInvoiceInfo } from "./used-devices";
 import { serialNote } from "@/lib/serials";
 import { taxWords } from "@/lib/tax-system";
@@ -41,9 +42,10 @@ export async function saleReceiptText(tx: Tx, businessId: number, saleId: number
   const tw = taxWords(b);
   const [zrow] = tw.zatca ? await tx.select({ kind: s.zatcaDocuments.kind, qr: s.zatcaDocuments.qr, xml: s.zatcaDocuments.xml, clearedXml: s.zatcaDocuments.clearedXml, status: s.zatcaDocuments.status }).from(s.zatcaDocuments).where(eq(s.zatcaDocuments.documentId, d.id)) : [];
   const z = zatcaPrintable(zrow);
-  // a signed bill: its own VAT (as in its QR, zatca/fit.ts); a B2B one prints ZATCA's QR once cleared, none before
+  // a signed bill: its own VAT (as in its QR, zatca/fit.ts); a B2B one prints ZATCA's QR once cleared, the Phase 1 QR before
   const st = zrow ? xmlTotals(zrow.clearedXml ?? zrow.xml) : null;
-  const zatca = z ? z.qr : (tw.zatca && b?.taxNumber1 ? zatcaTlv({ seller: b.name, vatNumber: b.taxNumber1, time: d.docDate, total: d.grandTotal, vat: d.taxAmount }) : null);
+  const phase1 = () => (tw.zatca && b?.taxNumber1 ? zatcaTlv({ seller: b.name, vatNumber: b.taxNumber1, time: d.docDate, total: d.grandTotal, vat: d.taxAmount }) : null);
+  const zatca = z ? (z.qr ?? (z.phase1 ? phase1() : null)) : phase1();
   const footer = ((b?.settings as Record<string, unknown> | null)?.receipt as Record<string, unknown> | undefined)?.footer;
   return renderBill({
     businessName: b?.name ?? "", locationName: loc ? [loc.name, loc.city].filter(Boolean).join(", ") : "", address: loc?.mobile ?? "",
@@ -80,20 +82,28 @@ export async function saleReceiptFromDoc(session: Session, saleId: number, locat
   return renderPrintDocText(doc, r.settings, chars || (r.settings.style.width === 58 ? 32 : 48));
 }
 
-/** Queue a final sale's receipt on a network printer of its shop (print job kind "bill"). */
-export async function queueSaleReceiptTx(tx: Tx, session: Session, input: { id: number; printerId: number }) {
+/** Queue a final sale's receipt on a network printer of its shop (print job kind "bill"): as text, or the `picture` the counter drew (lib/print/picture.ts). */
+export async function queueSaleReceiptTx(tx: Tx, session: Session, input: { id: number; printerId: number; picture?: Band[] }) {
   const bid = session.business!.id;
-  const [d] = await tx.select({ id: s.documents.id, status: s.documents.status, locationId: s.documents.locationId, createdBy: s.documents.createdBy }).from(s.documents)
-    .where(and(eq(s.documents.id, input.id), eq(s.documents.businessId, bid), eq(s.documents.type, "sale")));
+  const [d] = await tx.select({ id: s.documents.id, status: s.documents.status, locationId: s.documents.locationId, createdBy: s.documents.createdBy, type: s.documents.type }).from(s.documents)
+    .where(and(eq(s.documents.id, input.id), eq(s.documents.businessId, bid), inArray(s.documents.type, ["sale", "sales_order"])));
+  // an order not billed yet: its order bill and kitchen slip, as the counter drew them (docs/43)
+  const order = d?.type === "sales_order";
   const otherShop = d?.locationId != null && !can(session, "location.access_all") && !session.locationIds.includes(d.locationId);
-  if (!d || otherShop || (!can(session, "sale.view_all") && d.createdBy !== session.user.id)) throw new AppError("Invoice not found");
-  if (d.status !== "final") throw new AppError("Only a billed invoice can be printed");
+  if (!d || otherShop || (!order && !can(session, "sale.view_all") && d.createdBy !== session.user.id)) throw new AppError("Invoice not found");
+  if (order ? d.status === "cancelled" || !input.picture : d.status !== "final") throw new AppError(order ? "This order can't be printed here" : "Only a billed invoice can be printed");
   const [p] = await tx.select({ id: s.printers.id, locationId: s.printers.locationId, isActive: s.printers.isActive, connection: s.printers.connection, profile: s.printers.profile, chars: s.printers.charsPerLine }).from(s.printers)
     .where(and(eq(s.printers.id, input.printerId), eq(s.printers.businessId, bid)));
   if (!p || !p.isActive) throw new AppError("Printer not found", "printerId");
   if (p.connection === "browser") throw new AppError("That printer prints from the browser — use Print receipt", "printerId");
   // label printers (TSPL / ZPL, or USB on one computer) can't take a receipt: the job would sit unprinted
   if (p.profile === "tspl" || p.profile === "zpl" || p.connection === "usb_local") throw new AppError("That is a label printer — pick a receipt printer", "printerId");
+  if (input.picture) {
+    if (p.profile !== "escpos") throw new AppError("That printer can't print pictures — pick another", "printerId");
+    if (p.locationId != null && d.locationId != null && p.locationId !== d.locationId) throw new AppError("That printer belongs to another shop", "printerId");
+    const jobId = await enqueueJob(tx, { businessId: bid, locationId: (p.locationId ?? d.locationId)!, printerId: p.id, kind: "bill", payload: picturePayload(input.picture), previewText: "Receipt (picture)", refTable: "documents", refId: d.id });
+    return { jobId };
+  }
   // the company's thermal template (Settings › Print templates) on the PrintDoc, as the browser receipt; the plain
   // text receipt only when the document can't be built
   const text = (await saleReceiptFromDoc(session, d.id, d.locationId, p.chars)) ?? await saleReceiptText(tx, bid, d.id);

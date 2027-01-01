@@ -1,7 +1,7 @@
 /**
  * The smallest .xlsx round trip the price update needs (pure, no dependency; runs in the browser and in Node ≥ 18):
- * `writeXlsx` makes a one-sheet workbook (header row bold and frozen, numbers as numbers, everything else as text);
- * `readXlsx` reads the first sheet of a workbook from Excel / Google Sheets / LibreOffice back into rows of strings.
+ * `writeXlsx` makes a one-sheet workbook (`writeWorkbook`: several) (header row bold and frozen, numbers as numbers, everything else as text);
+ * `readXlsx` reads the first sheet (`readWorkbook`: all) of a workbook from Excel / Google Sheets / LibreOffice back into rows of strings.
  * Zip is written uncompressed ("stored"); reading inflates with the platform's DecompressionStream("deflate-raw").
  */
 
@@ -74,24 +74,30 @@ const colName = (i: number) => { let s = "", n = i + 1; while (n > 0) { const m 
 const colIndex = (ref: string) => { const l = /^[A-Z]+/i.exec(ref)?.[0].toUpperCase() ?? ""; let n = 0; for (const ch of l) n = n * 26 + (ch.charCodeAt(0) - 64); return n - 1; };
 
 /** One-sheet workbook. `widths`: column widths in characters (optional). */
-export function writeXlsx(rows: Cell[][], opts: { sheet?: string; widths?: number[] } = {}): Uint8Array {
-  const enc = new TextEncoder();
-  const sheetName = xmlEsc((opts.sheet ?? "Sheet1").replace(/[\\/?*[\]:]/g, " ").slice(0, 31));
+export const writeXlsx = (rows: Cell[][], opts: { sheet?: string; widths?: number[] } = {}): Uint8Array => writeWorkbook([{ rows, ...opts }]);
+
+function sheetXml(rows: Cell[][], widths?: number[]): string {
   const body = rows.map((r, ri) => `<row r="${ri + 1}">${r.map((v, ci) => {
     const ref = `${colName(ci)}${ri + 1}`, style = ri === 0 ? ' s="1"' : "";
     if (v == null || v === "") return "";
     if (typeof v === "number" && Number.isFinite(v)) return `<c r="${ref}"${style}><v>${v}</v></c>`;
     return `<c r="${ref}"${style} t="inlineStr"><is><t xml:space="preserve">${xmlEsc(String(v))}</t></is></c>`;
   }).join("")}</row>`).join("");
-  const cols = opts.widths?.length ? `<cols>${opts.widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("")}</cols>` : "";
-  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>${cols}<sheetData>${body}</sheetData></worksheet>`;
+  const cols = widths?.length ? `<cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("")}</cols>` : "";
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>${cols}<sheetData>${body}</sheetData></worksheet>`;
+}
+
+/** A workbook with these sheets, in this order. */
+export function writeWorkbook(sheets: Array<{ rows: Cell[][]; sheet?: string; widths?: number[] }>): Uint8Array {
+  const enc = new TextEncoder();
+  const names = sheets.map((x, i) => xmlEsc((x.sheet ?? `Sheet${i + 1}`).replace(/[\\/?*[\]:]/g, " ").slice(0, 31)));
   const files: Record<string, string> = {
-    "[Content_Types].xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
+    "[Content_Types].xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
     "_rels/.rels": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
-    "xl/workbook.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${sheetName}" sheetId="1" r:id="rId1"/></sheets></workbook>`,
-    "xl/_rels/workbook.xml.rels": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
+    "xl/workbook.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${names.map((n, i) => `<sheet name="${n}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`,
+    "xl/_rels/workbook.xml.rels": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
     "xl/styles.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs></styleSheet>`,
-    "xl/worksheets/sheet1.xml": sheet,
+    ...Object.fromEntries(sheets.map((x, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheetXml(x.rows, x.widths)])),
   };
   return zipStore(Object.entries(files).map(([name, xml]) => ({ name, data: enc.encode(xml) })));
 }
@@ -101,23 +107,33 @@ const texts = (xml: string) => [...xml.replace(/<rPh\b[\s\S]*?<\/rPh>/g, "").mat
 const tidyNumber = (v: string) => { const n = Number(v); return Number.isFinite(n) && /\d{12,}/.test(v) ? String(parseFloat(n.toPrecision(15))) : v; };
 
 /** First sheet of a workbook → rows of strings (blank rows dropped, like `parseCsv`). */
-export async function readXlsx(data: ArrayBuffer | Uint8Array): Promise<string[][]> {
+export const readXlsx = async (data: ArrayBuffer | Uint8Array): Promise<string[][]> => (await readWorkbook(data, 1))[0]!;
+
+/** The first `max` sheets, each as rows of strings. `keepBlank`: empty rows stay, so a row keeps the number Excel shows. */
+export async function readWorkbook(data: ArrayBuffer | Uint8Array, max = 10, keepBlank = false): Promise<string[][][]> {
   const zip = await unzip(data instanceof Uint8Array ? data : new Uint8Array(data));
   const dec = new TextDecoder();
   const read = async (n: string) => { const f = zip.get(n); return f ? dec.decode(await f()) : null; };
   const wb = await read("xl/workbook.xml");
   const rels = await read("xl/_rels/workbook.xml.rels");
-  let path = "xl/worksheets/sheet1.xml";
-  const rid = wb ? /<sheet\b[^>]*\br:id="([^"]+)"/.exec(wb)?.[1] : undefined;
-  if (rid && rels) {
-    const rel = [...rels.matchAll(/<Relationship\b[^>]*>/g)].map((m) => m[0]).find((r) => r.includes(`Id="${rid}"`));
+  const paths: string[] = [];
+  if (wb && rels) for (const m of [...wb.matchAll(/<sheet\b[^>]*\br:id="([^"]+)"/g)].slice(0, max)) {
+    const rel = [...rels.matchAll(/<Relationship\b[^>]*>/g)].map((x) => x[0]).find((r) => r.includes(`Id="${m[1]}"`));
     const target = rel ? /Target="([^"]+)"/.exec(rel)?.[1] : undefined;
-    if (target) path = target.startsWith("/") ? target.slice(1) : `xl/${target}`;
+    if (target) paths.push(target.startsWith("/") ? target.slice(1) : `xl/${target}`);
   }
-  const xml = await read(path);
-  if (!xml) throw new Error("The workbook has no sheet");
+  if (!paths.length) paths.push("xl/worksheets/sheet1.xml");
   const ssXml = await read("xl/sharedStrings.xml");
   const shared = ssXml ? [...ssXml.matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>|<si\b[^>]*\/>/g)].map((m) => texts(m[1] ?? "")) : [];
+  const out: string[][][] = [];
+  for (const [i, path] of paths.entries()) {
+    const xml = await read(path);
+    if (xml) out.push(sheetRows(xml, shared, keepBlank)); else if (i === 0) throw new Error("The workbook has no sheet");
+  }
+  return out;
+}
+
+function sheetRows(xml: string, shared: string[], keepBlank: boolean): string[][] {
   const rows: string[][] = [];
   let next = 0;
   for (const rm of xml.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
@@ -141,8 +157,11 @@ export async function readXlsx(data: ArrayBuffer | Uint8Array): Promise<string[]
     while (rows.length < ri) rows.push([]);
     rows[ri] = row;
   }
-  return rows.filter((r) => r.some((c) => c.trim() !== ""));
+  // cells skipped in a row are holes in the array: Array.from fills them
+  return keepBlank ? rows.map((r) => Array.from(r, (c) => c ?? "")) : rows.filter((r) => r.some((c) => c.trim() !== ""));
 }
 
 /** Is this an .xlsx (a zip: "PK\3\4")? */
 export const isZip = (b: Uint8Array) => b.length > 4 && b[0] === 0x50 && b[1] === 0x4b && b[2] === 3 && b[3] === 4;
+/** The old binary .xls (Excel 97–2003), which can't be read here. */
+export const isOldXls = (b: Uint8Array) => b.length > 4 && b[0] === 0xd0 && b[1] === 0xcf && b[2] === 0x11 && b[3] === 0xe0;

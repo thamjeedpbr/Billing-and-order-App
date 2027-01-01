@@ -4,7 +4,7 @@ import { z } from "zod";
 import { getDb } from "@/lib/db/client";
 import { action } from "@/lib/actions";
 import { notifyLocation } from "@/lib/live";
-import { scaleBarcodeSchema } from "@/lib/barcode/scan";
+import { scaleBarcodeSchema } from "@/lib/barcode/scan-settings";
 import { saveScaleBarcode } from "@/lib/services/labels";
 import { scaleModuleSchema } from "@/lib/scales/types";
 import * as S from "@/lib/services/scales";

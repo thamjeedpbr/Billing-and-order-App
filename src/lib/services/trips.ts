@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import Decimal from "decimal.js";
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/lib/db/client";
@@ -13,6 +14,7 @@ import { assertLaneAccess } from "./lanes";
 import { settleContactTx } from "./settle-post";
 import { logEvent } from "@/lib/db/log";
 import { moneyAmount } from "@/lib/money-input";
+import { payLinesOf, splitField } from "@/lib/payments/split";
 
 /**
  * modules/lanes-field-sales.md §Trip execution — one run of a lane by a rep on a date.
@@ -204,6 +206,8 @@ export const collectAtStop = action({
     amount: moneyAmount("Amount must be more than 0"),
     paymentMethodId: z.coerce.number().int(),
     accountId: optInt,
+    /** Multi-pay: several methods adding up to `amount`, in place of the one above */
+    split: splitField,
     referenceNo: z.string().trim().nullable().default(null),
     note: z.string().trim().nullable().default(null),
     latitude: optNum, longitude: optNum,
@@ -218,11 +222,14 @@ export const collectAtStop = action({
       if (!row) throw new AppError("Stop not found");
       assertOwnTrip(session, row.trip);
 
-      const res = await settleContactTx(tx, session, {
-        contactId: row.stop.contactId, direction: "in", amount: input.amount,
-        paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? null,
-        paidAt: new Date().toISOString(), referenceNo: input.referenceNo, note: input.note, allocations: null, applyTo: null,
-      }, { laneId: row.trip.laneId, tripId: row.trip.id });
+      let unallocated = new Decimal(0);
+      for (const p of payLinesOf(input.split, input.amount, { paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? null, referenceNo: input.referenceNo })) {
+        const r = await settleContactTx(tx, session, {
+          ...p, contactId: row.stop.contactId, direction: "in",
+          paidAt: new Date().toISOString(), note: input.note, allocations: null, applyTo: null,
+        }, { laneId: row.trip.laneId, tripId: row.trip.id });
+        unallocated = unallocated.plus(r.unallocated);
+      }
 
       const now = new Date();
       await tx.update(s.tripStops).set({
@@ -232,7 +239,7 @@ export const collectAtStop = action({
       }).where(eq(s.tripStops.id, input.tripStopId));
 
       revalidatePath(`/lanes/trips/${row.trip.id}`); revalidatePath(`/contacts/${row.stop.contactId}`); revalidatePath("/sales");
-      return res;
+      return { unallocated: unallocated.toFixed(2) };
     });
   },
 });

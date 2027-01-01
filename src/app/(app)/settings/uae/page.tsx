@@ -28,7 +28,7 @@ export default async function UaeSettingsPage() {
   return (
     <div>
       <PageHeader title="UAE VAT & e-invoicing" subtitle="VAT 201 by emirate, reverse charge, and PINT AE e-invoices for your service provider." />
-      <UaeSettingsForm settings={uaeSettings(b.settings)} trn={b.taxNumber1 ?? ""} trnOk={validTrn(b.taxNumber1)}
+      <UaeSettingsForm settings={uaeSettings(b.settings)} currency={b.currencyCode || "AED"} trn={b.taxNumber1 ?? ""} trnOk={validTrn(b.taxNumber1)}
         locations={locs.map((l) => ({ id: l.id, name: l.name, state: l.state, emirate: emirateOf(l.state)?.name ?? null }))} />
       {/* docs/37 §12: once Quikpair has chosen where this company's e-invoices go, that card replaces the hand set-up */}
       {einv ? <ProviderCard v={einv} />

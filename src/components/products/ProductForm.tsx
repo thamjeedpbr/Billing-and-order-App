@@ -18,6 +18,8 @@ import { ARABIC_COUNTRIES } from "@/lib/tax-system";
 type Opts = Awaited<ReturnType<typeof import("@/lib/services/products").productFormOptions>> & { /** edit: received purchases that never went into stock (tracking was off) */ pastReceipts?: { purchases: number; qty: string } };
 type Initial = (Record<string, unknown> & { variations?: Array<Record<string, unknown>> }) | null;
 type Var = { id: number | null; name: string; sku: string; attributeValues: Record<string, string>; purchasePriceExc: string; sellPriceInc: string; barcode: string; groupPrices: Record<string, string>; ownPrice: boolean; ownStock: boolean; isFeatured: boolean };
+/** a stored price as a person types it: "8900.0000" → "8900", "12.5000" → "12.5" */
+const plain = (v: unknown) => String(v ?? "").replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
 const blankVar = (): Var => ({ id: null, name: "", sku: "", attributeValues: {}, purchasePriceExc: "", sellPriceInc: "", barcode: "", groupPrices: {}, ownPrice: true, ownStock: true, isFeatured: false });
 /** A new variant of a single product follows the core item's price and stock until switched to its own. */
 const blankVariant = (): Var => ({ ...blankVar(), ownPrice: false, ownStock: false });
@@ -114,7 +116,7 @@ function Editor({ id, initial, opts, barcode, onAddAnother }: { id: number | nul
   const [attrName, setAttrName] = useState<string>(initial?.variations?.[0] && Object.keys((initial.variations[0].attributeValues as Record<string, string>) ?? {})[0] || opts.attrs[0]?.name || "Size");
   const [vars, setVars] = useState<Var[]>(() => initial?.variations?.length ? initial.variations.map((x) => ({
     id: Number(x.id), name: String(x.name ?? ""), sku: String(x.sku ?? ""), attributeValues: (x.attributeValues as Record<string, string>) ?? {},
-    purchasePriceExc: String(x.purchasePriceExc ?? ""), sellPriceInc: String(x.sellPriceInc ?? ""), barcode: String(x.barcode ?? ""), groupPrices: (x.groupPrices as Record<string, string>) ?? {},
+    purchasePriceExc: plain(x.purchasePriceExc), sellPriceInc: plain(x.sellPriceInc), barcode: String(x.barcode ?? ""), groupPrices: Object.fromEntries(Object.entries((x.groupPrices as Record<string, string>) ?? {}).map(([k, p]) => [k, plain(p)])),
     ownPrice: x.ownPrice !== false, ownStock: x.ownStock !== false, isFeatured: x.isFeatured === true,
   })) : [blankVar()]);
   // More options opens by itself when an existing product uses any of what it hides (SKU is auto, so it does not count).
@@ -238,7 +240,7 @@ function Editor({ id, initial, opts, barcode, onAddAnother }: { id: number | nul
           <Card>
             <Step n={1}>What is it?</Step>
             <div className="grid grid-cols-4 gap-3">
-              <div className="col-span-2"><Field label="Product name" required error={fe("name")}><Input id="product-name" name="name" value={name} onChange={(e) => setName(e.target.value)} autoFocus={!scanFirst} placeholder="Country chicken, whole" /></Field></div>
+              <div className="col-span-2"><Field label="Product name" required error={fe("name")}><Input id="product-name" name="name" value={name} onChange={(e) => setName(e.target.value)} autoFocus={!scanFirst} placeholder="Basmati rice 5 kg" /></Field></div>
               {(ARABIC_COUNTRIES.has(tw.country) || v("nameAr")) && <div className="col-span-2"><Field label="Name in Arabic" hint="Printed under the name on bilingual bills; found by search too" error={fe("nameAr")}><Input name="nameAr" dir="rtl" lang="ar" defaultValue={v("nameAr")} placeholder="دجاج بلدي كامل" /></Field></div>}
               <Field label="Category" hint="Groups items on the counter screen"><Select name="categoryId" defaultValue={v("categoryId")}><option value="">No category</option>{topCats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
               <Field label="Sub-category"><Select name="subCategoryId" defaultValue={v("subCategoryId")}><option value="">None</option>{subCats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
@@ -330,7 +332,7 @@ function Editor({ id, initial, opts, barcode, onAddAnother }: { id: number | nul
                 {!stockFrom && opts.pastReceipts && opts.pastReceipts.purchases > 0 && initial && !b("manageStock") && (
                   <p className={`rounded border px-2 py-1.5 text-[12.5px] ${manageStock ? "border-brand/40 bg-brand/5" : "border-amber-300 bg-amber-50"}`}>
                     {Number(opts.pastReceipts.qty)} received on {opts.pastReceipts.purchases} purchase{opts.pastReceipts.purchases === 1 ? "" : "s"} never went into stock, because this product doesn&apos;t track stock.
-                    {manageStock ? " Saving adds them to stock now, at their purchase date and cost." : " Tick Track stock and save to add them."}
+                    {manageStock ? " Saving adds them to stock today, at their purchase cost. Units already sold are not taken off: count and adjust after." : " Tick Track stock and save to add them."}
                   </p>)}
                 {tracked && <>
                   <div className="grid grid-cols-4 gap-3">
@@ -347,8 +349,8 @@ function Editor({ id, initial, opts, barcode, onAddAnother }: { id: number | nul
               </Group>
 
               {/* Kitchen module off: kept in the form (hidden) so saving doesn't clear the stored kitchen settings */}
-              <div hidden={opts.kitchen === false}><Group title="Kitchen and cutting">
-                <Checkbox name="requiresProcessing" label="Goes through a cutting or kitchen station" checked={processing} onChange={(e) => setProcessing(e.target.checked)} />
+              <div hidden={opts.kitchen === false}><Group title="Kitchen">
+                <Checkbox name="requiresProcessing" label="Goes through a kitchen or preparation station" checked={processing} onChange={(e) => setProcessing(e.target.checked)} />
                 {processing && <>
                   <div className="grid grid-cols-4 gap-3">
                     <Field label="Process"><Select buttons name="processingType" defaultValue={v("processingType") || "cutting"}><option value="cutting">Cutting</option><option value="cooking">Cooking</option><option value="packing">Packing</option></Select></Field>
@@ -368,6 +370,8 @@ function Editor({ id, initial, opts, barcode, onAddAnother }: { id: number | nul
                   <Checkbox name="notForSelling" label="Not for selling (raw material)" defaultChecked={b("notForSelling")} />
                   {/* No name: the hidden soldByWeight above carries the value. Lets a product in cuts or sizes be weighed too. */}
                   <Checkbox label="Weighed on the scale" checked={weight} onChange={(e) => setWeight(e.target.checked)} />
+                  {/* docs/41 — QR menu module */}
+                  {opts.qrMenu && <><input type="hidden" name="qrMenuFields" value="1" /><Checkbox name="qrMenuOn" label="Show on the public menu (QR)" defaultChecked={b("qrMenuOn")} /></>}
                 </div>
               </Group>
 

@@ -1,4 +1,5 @@
 "use client";
+import { useCameraPhoto } from "@/components/shared/CameraPhoto";
 import { useEffect, useMemo, useRef } from "react";
 import { Button } from "@/components/ui";
 
@@ -11,7 +12,8 @@ export function PhotoPicker({ label, files, onChange, multiple, required, error 
   const pick = useRef<HTMLInputElement>(null);
   const urls = useMemo(() => files.map((f) => URL.createObjectURL(f)), [files]);
   useEffect(() => () => urls.forEach((u) => URL.revokeObjectURL(u)), [urls]);
-  const add = (list: FileList | null) => {
+  const { intercept, camera } = useCameraPhoto();
+  const add = (list: FileList | File[] | null) => {
     const picked = Array.from(list ?? []).filter((f) => f.type.startsWith("image/"));
     if (picked.length) onChange(multiple ? [...files, ...picked].slice(0, 12) : [...files, ...picked].slice(0, 2));
     if (cam.current) cam.current.value = "";
@@ -19,13 +21,14 @@ export function PhotoPicker({ label, files, onChange, multiple, required, error 
   };
   return (
     <div className="flex flex-col gap-1.5">
+      {camera}
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="text-[13.5px] font-medium text-ink-soft">{label}{required && <span className="text-stop"> *</span>}</span>
         <span className="ml-auto flex gap-1.5">
           <Button type="button" variant="secondary" className="h-8 px-2" onClick={() => cam.current?.click()}>Camera</Button>
           <Button type="button" variant="secondary" className="h-8 px-2" onClick={() => pick.current?.click()}>Upload</Button>
         </span>
-        <input ref={cam} type="file" accept="image/*" capture="environment" hidden onChange={(e) => add(e.target.files)} />
+        <input ref={cam} type="file" accept="image/*" capture="environment" hidden onClick={(e) => intercept(e, (f) => add([f]))} onChange={(e) => add(e.target.files)} />
         <input ref={pick} type="file" accept="image/*" multiple={multiple} hidden onChange={(e) => add(e.target.files)} />
       </div>
       {files.length > 0 && (

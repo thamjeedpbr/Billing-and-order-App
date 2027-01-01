@@ -1,5 +1,5 @@
 {
-  "id": "9183d3a7-95f1-4052-a920-0547547f3c70",
+  "id": "9a33d872-adc1-4fbf-9db7-b2210dcc153a",
   "prevId": "55eb961d-5120-45cf-bc3b-15f1208326fe",
   "version": "7",
   "dialect": "postgresql",
@@ -5361,7 +5361,7 @@
         },
         "profit_percent": {
           "name": "profit_percent",
-          "type": "numeric(18, 4)",
+          "type": "numeric(7, 4)",
           "primaryKey": false,
           "notNull": true,
           "default": "'0'"
@@ -28624,6 +28624,12 @@
         },
         "notes": {
           "name": "notes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pl_module": {
+          "name": "pl_module",
           "type": "text",
           "primaryKey": false,
           "notNull": false

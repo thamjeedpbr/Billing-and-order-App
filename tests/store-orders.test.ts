@@ -233,6 +233,104 @@ run("Store API v1 (cart and orders)", () => {
     await setStore({ guestPin: true });
   });
 
+  it("the shop's side: New rings until reviewed, accept, prepare, the real weight, ready (modules/sales-orders.md §Order alerts)", async () => {
+    const { and, eq } = await import("drizzle-orm");
+    const flow = await import("../src/lib/services/order-flow");
+    const [loc] = await db.select().from(s.locations).where(eq(s.locations.businessId, bizId));
+    const [user] = await db.select().from(s.users).where(eq(s.users.businessId, bizId));
+    await db.update(s.businesses).set({ enabledModules: { ecommerce: true, kitchen: true } }).where(eq(s.businesses.id, bizId));
+    await db.insert(s.kitchenStations).values({ businessId: bizId, locationId: loc!.id, name: "Cutting" });
+    const [chicken] = await db.select({ id: s.variations.productId }).from(s.variations).where(eq(s.variations.id, ids.chicken));
+    await db.update(s.products).set({ requiresProcessing: true, qtyEditableInKitchen: true }).where(eq(s.products.id, chicken!.id));
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- only the fields the flow reads
+    const session = async (perms: string[], userId = user!.id): Promise<any> => ({ user: { ...user!, id: userId }, business: (await db.select().from(s.businesses).where(eq(s.businesses.id, bizId)))[0], permissions: new Set(["location.access_all", ...perms]), denied: new Set(), locationIds: [] });
+    const all = ["sales_order.view_all", "sales_order.confirm", "kitchen.confirm_from_counter"];
+    const place = async (phone: string, variationId: number, quantity: number) => {
+      const { body } = await call("POST", "/orders", { body: { items: [{ variationId, quantity }], orderType: "pickup", guest: { phone, name: "Ring Test" } } });
+      expect(["placed", "confirmed"]).toContain(body.status);
+      return (await sql`select id, status, token_no, promised_at from documents where doc_no = ${body.orderNo ?? body.docNo ?? body.number} and business_id = ${bizId}`)[0]!;
+    };
+    const doc = async (id: number) => (await db.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bizId))))[0]!;
+
+    // it rings for the shop, until somebody opens it
+    const a = await place("98473 00001", ids.chicken, 1);
+    let p = await flow.orderPoll(await session(all));
+    expect(p.orders.find((o) => o.id === Number(a.id))).toMatchObject({ online: true, toAccept: true, customer: "Ring Test", guest: true, items: ["Curry Cut Chicken 1 kg"] });
+    expect(p.waiting).toBeGreaterThan(0);
+    const waiting = p.waiting;
+    await db.transaction(async (tx) => flow.reviewOrdersTx(tx, await session(all), [Number(a.id)]));
+    p = await flow.orderPoll(await session(all));
+    expect(p.orders.some((o) => o.id === Number(a.id))).toBe(false);
+    expect(p.waiting).toBe(waiting); // still in New
+
+    // accept in 30 minutes → a token and the kitchen's ticket; a second accept is refused
+    const accept = async (id: number, readyMinutes: number | null) => { const ss = await session(all); return db.transaction((tx) => flow.acceptOrderTx(tx, bizId, id, { userId: user!.id, session: ss, readyMinutes })); };
+    await expect(db.transaction(async (tx) => flow.startPreparingTx(tx, await session(all), Number(a.id)))).rejects.toThrow("Accept the order first");
+    await accept(Number(a.id), 30);
+    let d = await doc(Number(a.id));
+    expect(d).toMatchObject({ status: "confirmed", kitchenStatus: "sent" });
+    expect(d.tokenNo).toBeTruthy();
+    expect(Math.round((d.promisedAt!.getTime() - Date.now()) / 60_000)).toBe(30);
+    await expect(accept(Number(a.id), null)).rejects.toThrow("already accepted");
+
+    // preparing needs a kitchen permission; the real weight changes the total
+    await expect(db.transaction(async (tx) => flow.startPreparingTx(tx, await session(["sales_order.confirm"]), Number(a.id)))).rejects.toThrow("kitchen.confirm_from_counter");
+    await db.transaction(async (tx) => flow.startPreparingTx(tx, await session(all), Number(a.id)));
+    expect((await doc(Number(a.id))).kitchenStatus).toBe("preparing");
+    const [tl] = await sql`select tl.id from kitchen_ticket_lines tl join kitchen_tickets kt on kt.id = tl.ticket_id where kt.document_id = ${a.id}`;
+    await db.transaction(async (tx) => flow.markReadyTx(tx, await session(all), Number(a.id), { [String(tl!.id)]: "1.05" }));
+    d = await doc(Number(a.id));
+    expect(d).toMatchObject({ status: "ready", kitchenStatus: "ready", grandTotal: "294.0000" });
+    expect((await flow.orderPoll(await session(all))).ready.map((r) => r.id)).toContain(Number(a.id));
+
+    // nothing for the kitchen: the order itself is started and made ready; another branch's staff can't touch it
+    const b = await place("98473 00002", ids.pizza, 1);
+    await accept(Number(b.id), null);
+    expect(Math.round(((await doc(Number(b.id))).promisedAt!.getTime() - Date.now()) / 60_000)).toBe(20); // the usual time
+    const other = { ...(await session(all)), permissions: new Set(all), locationIds: [loc!.id + 999] };
+    await expect(db.transaction((tx) => flow.startPreparingTx(tx, other, Number(b.id)))).rejects.toThrow("No access to this location");
+    expect((await flow.orderPoll(other)).waiting).toBe(0);
+    await db.transaction(async (tx) => flow.startPreparingTx(tx, await session(all), Number(b.id)));
+    expect((await doc(Number(b.id))).meta).toHaveProperty("preparingAt");
+    await db.transaction(async (tx) => flow.markReadyTx(tx, await session(all), Number(b.id), {}));
+    expect((await doc(Number(b.id))).status).toBe("ready");
+
+    // "accept by itself": straight to Preparing, and still told to the shop
+    await db.transaction(async (tx) => flow.saveOrderSettings(tx, await session(all), "orderAccept", { online: "auto", staff: "auto", askTime: true, minutes: 15, reasons: ["Out of stock"] }));
+    const c = await place("98473 00003", ids.pizza, 1);
+    expect(c).toMatchObject({ status: "confirmed" });
+    p = await flow.orderPoll(await session(all));
+    expect(p.orders.find((o) => o.id === Number(c.id))).toMatchObject({ auto: true, toAccept: false });
+    // paying online: it waits in New until the money is in
+    const w = await place("98473 00004", ids.pizza, 1).then((o) => Number(o.id));
+    await sql`update documents set status = 'draft', meta = jsonb_set(meta - 'autoAccepted', '{online}', meta->'online' || '{"payment":"online","paymentStatus":"pending"}') where id = ${w}`;
+    await flow.autoAcceptOnline(bizId, w);
+    expect((await doc(w)).status).toBe("draft");
+    await sql`update documents set meta = jsonb_set(meta, '{online,paymentStatus}', '"paid"') where id = ${w}`;
+    await flow.autoAcceptOnline(bizId, w);
+    expect((await doc(w)).status).toBe("confirmed");
+    // the shop's own New keeps the rest
+    await sql`update documents set status = 'draft' where id = ${w}`;
+
+    // a staff order: its taker lands on it, which silences nobody; another person opening it does
+    await db.transaction(async (tx) => flow.saveOrderSettings(tx, await session(all), "orderAlerts", { ...(await import("../src/lib/order-alerts")).DEFAULT_ALERTS, staff: true }));
+    const [cashier] = await db.insert(s.users).values({ businessId: bizId, firstName: "Cashier", username: "ring-cashier" }).returning();
+    await sql`update documents set source = 'pos', created_by = ${cashier!.id}, meta = meta - 'reviewed' - 'online' where id = ${w}`;
+    const rings = async (uid: number) => (await flow.orderPoll(await session(all, uid))).orders.some((o) => o.id === w);
+    await db.transaction(async (tx) => flow.reviewOrdersTx(tx, await session(all, cashier!.id), [w]));
+    expect([await rings(user!.id), await rings(cashier!.id)]).toEqual([true, false]);
+    await accept(w, null); // accepting it is a review too
+    expect(await rings(user!.id)).toBe(false);
+    await sql`update documents set status = 'draft' where id = ${w}`;
+
+    // the alert switched off: nothing rings, New still counts
+    await db.transaction(async (tx) => flow.saveOrderSettings(tx, await session(all), "orderAlerts", { ...(await import("../src/lib/order-alerts")).DEFAULT_ALERTS, enabled: false }));
+    p = await flow.orderPoll(await session(all));
+    expect(p.orders).toEqual([]);
+    expect(p.waiting).toBeGreaterThan(0);
+    await sql`update businesses set settings = settings - 'orderAlerts' - 'orderAccept' where id = ${bizId}`;
+  });
+
   it("blocked numbers and the guest limits", async () => {
     await setStore({ blockedPhones: ["+919847055555"] });
     const g = (phone: string) => ({ items: [{ variationId: ids.pizza, quantity: 1 }], guest: { phone, name: "Eee", address: home } });

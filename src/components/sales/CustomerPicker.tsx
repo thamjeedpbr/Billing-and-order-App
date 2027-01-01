@@ -5,6 +5,7 @@ import { Button, Input } from "@/components/ui";
 import { Icon } from "@/components/shell/icons";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
+import { PointsTag } from "@/components/loyalty/PointsTag";
 import { PhoneInput } from "@/components/phone/PhoneInput";
 import type { PartyKind } from "@/lib/services/party-options";
 
@@ -46,7 +47,13 @@ export function CustomerPicker({ customers, value, onChange, onAdded, name = "co
 }) {
   const w = WORDS[party];
   // open straight away on a brand-new bill with no customer yet
-  const [open, setOpen] = useState(() => !!autoOpen && !locked && !customers.some((c) => String(c.id) === value));
+  const [open, setOpen] = useState(false);
+  // not on phones: it would pop the keyboard up over a form the user has not seen yet
+  useEffect(() => {
+    if (!autoOpen || locked || customers.some((c) => String(c.id) === value) || !window.matchMedia("(min-width: 640px)").matches) return;
+    const t = setTimeout(() => setOpen(true), 0); return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [q, setQ] = useState("");
   const [hi, setHi] = useState(0);
   const [adding, setAdding] = useState<null | { name: string; mobile: string }>(null);
@@ -138,7 +145,7 @@ export function CustomerPicker({ customers, value, onChange, onAdded, name = "co
       <button type="button" data-i={i} onMouseMove={() => setHi(i)} onClick={() => pick(c)}
         className={`flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left ${i === hi ? "bg-brand-soft" : "hover:bg-zebra"}`}>
         <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold ${c.isDefault ? "bg-zebra text-ink-soft" : "bg-brand-soft text-accent-2"}`}>{c.isDefault ? <Icon name="user" className="h-4 w-4" /> : initials(c.name)}</span>
-        <span className="min-w-0 flex-1 leading-tight"><span className="block truncate text-[14px] font-medium">{c.name}</span><span className="block truncate text-[12.5px] text-ink-soft">{c.isDefault ? "Cash sale, no account" : c.mobile || "No mobile number"}</span></span>
+        <span className="min-w-0 flex-1 leading-tight"><span className="block truncate text-[14px] font-medium">{c.name}</span><span className="block truncate text-[12.5px] text-ink-soft">{c.isDefault ? "Cash sale, no account" : c.mobile || "No mobile number"}{Number(c.points ?? 0) !== 0 && <PointsTag points={c.points} min={c.pointsMin} />}</span></span>
         {Math.abs(owes) > 0.005 && <span className="shrink-0 text-right leading-tight"><span className={`block text-[13.5px] font-semibold tabular-nums ${owes > 0 ? "text-accent" : "text-ink"}`}>{fmt(Math.abs(owes), sym)}</span><span className="block text-[11.5px] text-ink-soft">{owes > 0 ? w.owes : "advance"}</span></span>}
         {String(c.id) === value && <Icon name="check" className="h-4 w-4 shrink-0 text-accent" />}
       </button>
@@ -156,7 +163,7 @@ export function CustomerPicker({ customers, value, onChange, onAdded, name = "co
         <div className="min-w-0 flex-1 leading-tight">
           <div className="flex items-center gap-1.5"><span className="truncate text-[15px] font-semibold">{selected ? selected.name : w.pick}</span>{priceGroupName && <span className="shrink-0 rounded-md bg-zebra px-1.5 py-0.5 text-[11.5px] font-medium text-ink-soft">{priceGroupName} price</span>}</div>
           <div className="truncate text-[12.5px] text-ink-soft">
-            {!selected ? w.ask : walkIn ? "Walk-in customer. Cash sale, no account." : [selected.mobile || "No mobile number", selected.creditLimit ? `Credit limit ${fmt(selected.creditLimit, sym)}` : null].filter(Boolean).join(", ")}
+            {!selected ? w.ask : walkIn ? "Walk-in customer. Cash sale, no account." : [selected.mobile || "No mobile number", selected.creditLimit ? `Credit limit ${fmt(selected.creditLimit, sym)}` : null].filter(Boolean).join(", ")}{selected && <PointsTag points={selected.points} min={selected.pointsMin} />}
           </div>
         </div>
         {!locked && <Button type="button" variant="secondary" className="!h-[32px] !px-2.5 !text-[13px]" onClick={() => toggle(!open)} title={lockedHint}>{selected ? "Change" : "Choose"}</Button>}

@@ -1,8 +1,9 @@
 "use client";
+import { MultiPayField, splitProblem, type SplitLine } from "@/components/payments/MultiPay";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Decimal from "decimal.js";
-import { counterAddSupplier, counterPurchase, counterPurchaseItems, counterSuppliers, type CounterItem, type CounterSupplier } from "@/lib/services/counter-purchase";
+import { counterAddSupplier, counterHasUntrackedItems, counterPurchase, counterPurchaseItems, counterSuppliers, type CounterItem, type CounterSupplier } from "@/lib/services/counter-purchase";
 import { counterBalance } from "@/lib/services/counter-money";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
@@ -22,6 +23,8 @@ import type { ShrunkBill } from "@/components/purchases/shrinkBill";
 type Line = { variationId: number; name: string; unit: string | null; qty: string; price: string; last: string | null };
 const num = (v: string) => { try { return v.trim() === "" || v === "." ? new Decimal(0) : new Decimal(v); } catch { return new Decimal(0); } };
 const CREDIT = -1;
+const UNTRACKED = "These items don't track stock — turn on Track stock in Products";
+const LOAD_FAILED = "Could not load — check the internet and try again";
 
 /**
  * Simple POS › More › Buy stock (docs/mockups/pos-more-and-screens.html §4): pick the supplier; tap what came — the
@@ -52,11 +55,12 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, catego
   const [supplier, setSupplier] = useState<CounterSupplier | null>(null);
   const [view, setView] = useState<"supplier" | "newSupplier" | "items" | "entry" | "pay">("supplier");
   const [q, setQ] = useState("");
-  const [suppliers, setSuppliers] = useState<CounterSupplier[] | null>(null);
+  const [suppliers, setSuppliers] = useState<CounterSupplier[] | "failed" | null>(null);
   const [newSup, setNewSup] = useState({ name: "", mobile: "" });
   const [iq, setIq] = useState("");
   const [cat, setCat] = useState<number | null>(null);
-  const [items, setItems] = useState<{ key: string; rows: CounterItem[] } | null>(null);
+  const [items, setItems] = useState<{ key: string; rows: CounterItem[]; /** empty because the matching items don't track stock */ untracked?: boolean; failed?: boolean } | null>(null);
+  const [tries, setTries] = useState(0); // Try again: loads the list on screen once more
   const [lines, setLines] = useState<Line[]>([]);
   // the item being added / edited: index into lines (-1 = new), and which box the keypad types into
   const [entry, setEntry] = useState<{ index: number; line: Line; field: "qty" | "price"; fresh: boolean } | null>(null);
@@ -71,21 +75,26 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, catego
   useEffect(() => {
     if (view !== "supplier") return;
     let live = true;
-    const h = setTimeout(() => { counterSuppliers(q).then((r) => { if (live) setSuppliers(r); }).catch(() => { if (live) setSuppliers([]); }); }, q ? 200 : 0);
+    const h = setTimeout(() => { counterSuppliers(q).then((r) => { if (live) setSuppliers(r); }).catch(() => { if (live) setSuppliers("failed"); }); }, q ? 200 : 0);
     return () => { live = false; clearTimeout(h); };
-  }, [q, view]);
+  }, [q, view, tries]);
 
   const itemsKey = `${supplierId}|${cat}|${iq}`;
   useEffect(() => {
     if (view !== "items" || !supplierId) return;
     let live = true;
     const h = setTimeout(() => {
-      counterPurchaseItems(iq, supplierId, { locationId, categoryId: iq.trim() ? null : cat })
-        .then((rows) => { if (live) setItems({ key: itemsKey, rows }); }).catch(() => { if (live) setItems({ key: itemsKey, rows: [] }); });
+      const categoryId = iq.trim() ? null : cat;
+      counterPurchaseItems(iq, supplierId, { locationId, categoryId })
+        .then(async (rows) => {
+          const untracked = rows.length === 0 && live ? await counterHasUntrackedItems(iq, categoryId) : false;
+          if (live) setItems({ key: itemsKey, rows, untracked });
+        }).catch(() => { if (live) setItems({ key: itemsKey, rows: [], failed: true }); });
     }, iq ? 200 : 0);
     return () => { live = false; clearTimeout(h); };
-  }, [iq, view, supplierId, cat, locationId, itemsKey]);
-  const rows = items?.key === itemsKey ? items.rows : null;
+  }, [iq, view, supplierId, cat, locationId, itemsKey, tries]);
+  const shown = items?.key === itemsKey ? items : null;
+  const rows = shown?.rows ?? null;
 
   useEffect(() => {
     if (!supplier) return;
@@ -99,6 +108,8 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, catego
     const rank = (m: PaymentMethodOption) => ({ cash: 0, upi: 1, card: 2 } as Record<string, number>)[m.kind] ?? 9;
     return [...visible].sort((a, b) => rank(a) - rank(b));
   }, [visible]);
+  const [split, setSplit] = useState<SplitLine[] | null>(null); // Multi-pay
+  const pickMethod = (id: number) => { setMethodId(id); setSplit(null); };
   const [methodId, setMethodId] = useState<number>(ordered[0]?.id ?? CREDIT);
   const credit = methodId === CREDIT;
   const method = visible.find((m) => m.id === methodId) ?? null;
@@ -160,10 +171,15 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, catego
   const addScanned = async (raw: string) => {
     const code = raw.trim();
     if (!code) return;
-    const found = await counterPurchaseItems(code, supplierId, { locationId }).catch(() => [] as CounterItem[]);
+    let found: CounterItem[], untracked = false;
+    try {
+      found = await counterPurchaseItems(code, supplierId, { locationId });
+      if (!found.length) untracked = await counterHasUntrackedItems(code);
+    } catch { return toast(t(LOAD_FAILED), "error"); } // not "no such item": that would offer to add it again
     if (found.length > 1) { setIq(code); setView("items"); return; } // the code matched several: pick one
     const it = found[0];
     if (!it) {
+      if (untracked) return toast(t(UNTRACKED), "error");
       if (canAddProduct && looksLikeBarcode(code)) return setNewCode(code);
       return toast(t("Nothing found"), "error");
     }
@@ -194,22 +210,24 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, catego
     if (!supplier) return setView("supplier");
     if (!lines.length) return toast(t("Add at least one item"), "error");
     if (!credit && !method) return toast(t("Pick how"), "error");
+    const wrong = splitProblem(split, total, sym, { t });
+    if (wrong) return toast(wrong, "error");
     start(async () => {
       const r = await counterPurchase({
         contactId: supplier.id, locationId, referenceNo: billNo.trim() || null,
         lines: lines.map((l) => ({ variationId: l.variationId, quantity: l.qty, price: l.price || "0" })),
-        paymentMethodId: credit ? null : method!.id, accountId: credit ? null : accountFor(method!),
+        split: credit ? null : split, paymentMethodId: credit ? null : method!.id, accountId: credit ? null : accountFor(method!),
       });
       if (!r.ok) return toast(r.error.message, "error");
       if (bills.length) {
         const up = await uploadBills(r.data.id, bills);
         if (up.failed) toast(t("Purchase saved, but the bill did not upload: {why}. Add it on the purchase page.", { why: up.error ?? "" }), "error");
       }
-      setDone({ docNo: r.data.docNo, total: r.data.total, items: r.data.items, paid: credit ? null : t(method!.name), name: supplier.name });
+      setDone({ docNo: r.data.docNo, total: r.data.total, items: r.data.items, paid: credit ? null : split ? split.map((l) => t(ordered.find((m) => m.id === l.paymentMethodId)?.name ?? "")).join(" + ") : t(method!.name), name: supplier.name });
       router.refresh();
     });
   };
-  const again = () => { setDone(null); setSupplier(null); setLines([]); setBillNo(""); setBills([]); setView("supplier"); };
+  const again = () => { setSplit(null); setDone(null); setSupplier(null); setLines([]); setBillNo(""); setBills([]); setView("supplier"); };
   const big = "h-14 w-full rounded-[12px] text-[18px] font-bold active:scale-[.99] disabled:active:scale-100";
   const modal = newCode && <QuickProductModal code={newCode} onClose={() => setNewCode(null)} onCreated={fromNewProduct} />;
 
@@ -243,6 +261,13 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, catego
     );
   }
 
+  const loadFailed = (retry: () => void) => (
+    <div className="flex flex-col items-center gap-3 px-4 py-8 text-center">
+      <span className="text-[16px] text-ink-soft">{t(LOAD_FAILED)}</span>
+      <button type="button" onClick={retry} className="h-12 rounded-[10px] border-2 border-accent bg-white px-6 text-[16px] font-semibold text-accent active:bg-brand-soft">{t("Try again")}</button>
+    </div>
+  );
+
   if (view === "supplier" || !supplier) {
     return (
       <PanelSheet title={title} steps={steps} step={0} onClose={onClose} onBack={supplier ? () => setView(lines.length ? "pay" : "items") : undefined}>
@@ -251,8 +276,9 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, catego
         {canAddSupplier && <button type="button" onClick={startNewSupplier} className="self-start text-[15px] font-semibold text-accent">+ {t("New supplier")}</button>}
         <div className="overflow-hidden rounded-[14px] border border-line">
           {suppliers === null && <div className="py-8 text-center text-[16px] text-ink-soft">{t("Loading…")}</div>}
-          {suppliers?.length === 0 && <div className="py-8 text-center text-[16px] text-ink-soft">{t("Nothing found")}</div>}
-          {suppliers?.map((sp) => (
+          {suppliers === "failed" && loadFailed(() => { setSuppliers(null); setTries((n) => n + 1); })}
+          {suppliers !== "failed" && suppliers?.length === 0 && <div className="py-8 text-center text-[16px] text-ink-soft">{t("Nothing found")}</div>}
+          {suppliers !== "failed" && suppliers?.map((sp) => (
             <button key={sp.id} type="button" onClick={() => pickSupplier(sp)} className="flex min-h-[62px] w-full items-center gap-3 border-b border-line-soft bg-white px-3.5 text-left last:border-b-0 active:bg-brand-soft">
               <Avatar name={sp.name} />
               <span className="min-w-0 flex-1">
@@ -356,12 +382,13 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, catego
         {canAttachBill && <BillPicker value={bills} onChange={setBills} large />}
         <div>
           <div className="mb-1.5 text-[14px] font-semibold text-ink-soft">{t("How")}</div>
-          <MethodButtons methods={ordered} value={methodId} onChange={setMethodId} extra={
-            <button type="button" onClick={() => setMethodId(CREDIT)} aria-pressed={credit}
+          <MethodButtons methods={ordered} value={split ? null : methodId} onChange={pickMethod} extra={
+            <button type="button" onClick={() => pickMethod(CREDIT)} aria-pressed={credit}
               className={`h-12 truncate rounded-[10px] px-2 text-[16px] font-semibold ${credit ? "border-2 border-brand bg-brand-soft text-brand" : "border border-line bg-white text-ink"}`}>
               {t("On credit")}
             </button>
           } />
+          {!credit && total.gt(0) && <div className="mt-2"><MultiPayField simple split={split} onSplit={(l) => setSplit(l)} total={total.toFixed(2)} sym={sym} methods={ordered} accounts={accounts} paying /></div>}
           {credit && <p className="mt-1.5 px-1 text-[13px] text-ink-soft">{t("Not paid now — added to what you owe them")}</p>}
         </div>
       </PanelSheet>
@@ -410,11 +437,12 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, catego
               {categories.map((c) => <button key={c.id} type="button" onClick={() => setCat(c.id)} className={chip(cat === c.id)}>{c.name}</button>)}
             </div>
           )}
-          {canAddProduct && rows?.length === 0 && looksLikeBarcode(iq) && (
+          {canAddProduct && rows?.length === 0 && !shown?.failed && !shown?.untracked && looksLikeBarcode(iq) && (
             <button type="button" onClick={() => setNewCode(iq.trim())} className="h-12 w-full rounded-[10px] border border-dashed border-brand/50 text-[15px] font-semibold text-accent">{t("+ New product with barcode {code}", { code: iq.trim() })}</button>
           )}
           {rows === null && <div className="py-8 text-center text-[16px] text-ink-soft">{t("Loading…")}</div>}
-          {rows?.length === 0 && <div className="py-8 text-center text-[16px] text-ink-soft">{t("Nothing found")}</div>}
+          {shown?.failed && loadFailed(() => { setItems(null); setTries((n) => n + 1); })}
+          {rows?.length === 0 && !shown?.failed && <div className="px-4 py-8 text-center text-[16px] text-ink-soft">{shown?.untracked ? t(UNTRACKED) : t("Nothing found")}</div>}
           {before.length > 0 && (
             <>
               <div className="-mb-1 text-[13px] font-semibold uppercase tracking-wide text-ink-soft">{t("Bought from {name} before", { name: supplier.name })}</div>

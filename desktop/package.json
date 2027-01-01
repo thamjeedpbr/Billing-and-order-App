@@ -1,10 +1,10 @@
 {
   "name": "billing-desktop",
-  "productName": "Billing & Orders",
+  "productName": "Quikpair ERP",
   "version": "0.2.4",
   "private": true,
   "description": "Windows / Mac app for the Billing & Order App (docs/18-desktop-offline.md)",
-  "author": { "name": "Quikpair", "email": "info@quikpair.com", "url": "https://www.quikpair.com" },
+  "author": { "name": "QuikPair", "email": "info@quikpair.com", "url": "https://www.quikpair.com" },
   "homepage": "https://www.quikpair.com",
   "main": "dist/main.js",
   "scripts": {

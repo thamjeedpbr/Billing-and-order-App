@@ -24,7 +24,7 @@ export const users = pgTable("users", {
   isCommissionAgent: boolean("is_commission_agent").notNull().default(false),
   defaultLocationId: fk("default_location_id").references(() => locations.id),
   defaultStationId: fk("default_station_id"),
-  // where this user lands after sign-in (lib/auth/landing.ts): auto | dashboard | pos | kds | queue; null = as their role says
+  // where this user lands after sign-in (lib/auth/landing.ts): auto | dashboard | pos | kds | queue | repairs | repair_new; null = as their role says
   homeScreen: text("home_screen"),
   // this user's POS screen: simple | classic; null = as their role says, else the business's choice (Settings › Business)
   posUiMode: text("pos_ui_mode"),
@@ -51,6 +51,8 @@ export const roles = pgTable("roles", {
   // the start screen and POS screen of people with this role (lib/auth/landing.ts); a user's own choice wins
   homeScreen: text("home_screen").notNull().default("auto"),
   posUiMode: text("pos_ui_mode"),
+  // days this role may edit / delete bills and correct payments: null = Settings › Business, 0 = never, -1 = any time (lib/sale-rules.ts)
+  editDays: integer("edit_days"),
   ...timestamps,
   ...softDelete,
 }, (t) => [uniqueIndex("roles_name_uq").on(t.businessId, t.name).where(sql`deleted_at is null`)]);

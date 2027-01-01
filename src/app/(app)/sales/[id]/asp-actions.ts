@@ -7,6 +7,7 @@ import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
 import { getSale } from "@/lib/services/sales";
 import { aspOn, aspRefresh, queueAspTx } from "@/lib/services/asp";
+import { pintAeOf } from "@/lib/services/pint-ae";
 import type { Tx } from "@/lib/services/stock";
 
 /** Sale page › UAE e-invoice: send a bill (or its credit note) to the ASP now, or ask the ASP where it is. */
@@ -25,9 +26,12 @@ export const aspSendNowAction = action({
   run: async ({ id }, session) => {
     if (!(await aspOn(session.business))) throw new AppError("Set up your ASP first (Settings › UAE VAT & e-invoicing).");
     const saleId = await saleOf(session, id);
+    // someone is waiting for the answer: say what is missing now, not after the job has run
+    const doc = await pintAeOf(session, id);
+    if (doc?.problems.length) throw new AppError(`Not sent. Fix first: ${doc.problems.join(" · ")}`);
     const db = await getDb();
     const queued = await db.transaction((tx) => queueAspTx(tx as Tx, session.business, id, { force: true }));
-    if (!queued) throw new AppError("This bill isn't a UAE e-invoice (the customer needs a TRN), or it was already delivered.");
+    if (!queued) throw new AppError("This bill isn't a UAE e-invoice (the customer must be a business), or it was already delivered.");
     revalidatePath(`/sales/${saleId}`);
     return { ok: true };
   },

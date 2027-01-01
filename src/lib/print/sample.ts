@@ -12,13 +12,15 @@ export function sampleDoc(tax: TaxWords, locale: PrintLocale, seller: { name: st
   const t = (n: number) => n.toFixed(2);
   const split = (x: number) => (india ? { cgst: t(x / 2), sgst: t(x / 2), igst: "0.00" } : {});
   const grand = 1000 + tax1 + 450 + tax2;
+  // Saudi: a counter bill (thermal) is the usual cash sale — a simplified tax invoice to a customer with no VAT no.
+  const simplified = tax.zatca && kind === "pos_bill";
   return {
     kind, status: "final", locale, tax,
     seller: { name: seller.name, logoUrl: seller.logoUrl ?? null, address: "Building 1, Main Street, City", phone: "+00 000 0000", email: "shop@example.com", taxLabel: tax.number, taxNumber: seller.taxNumber || "000000000000000", thermalLine: "Main branch", crn: tax.zatca ? "1010000000" : null, stateLabel: india ? "32-Kerala" : null },
     title: tax.invoiceTitle, number: "INV-0001", date: new Date().toISOString(), dueDate: null, reference: null, refs: kind === "credit_note" ? [{ label: "Original invoice", labelAr: "الفاتورة الأصلية", value: "INV-0000" }] : [],
-    customer: { name: "Sample Customer", company: "Sample Trading Co.", address: "Street 2, City", phone: "+00 000 1111", taxLabel: tax.number, taxNumber: tax.zatca ? "310000000000003" : india ? "32ABCDE1234F1Z5" : "100000000000003", stateLabel: india ? "32-Kerala" : null },
+    customer: { name: "Sample Customer", company: "Sample Trading Co.", address: "Street 2, City", phone: "+00 000 1111", taxLabel: tax.number, taxNumber: simplified ? null : tax.zatca ? "310000000000003" : india ? "32ABCDE1234F1Z5" : "100000000000003", stateLabel: india ? "32-Kerala" : null },
     partyRole: "Bill to", branch: "Main branch", preparedBy: "Staff", paymentStatus: "Paid",
-    saudiKind: tax.zatca ? "standard" : null, placeOfSupply: india ? "32-Kerala" : null, interState: false,
+    saudiKind: tax.zatca ? (simplified ? "simplified" : "standard") : null, placeOfSupply: india ? "32-Kerala" : null, interState: false,
     lines: [
       { id: 1, name: "Sample item A", sku: "A-100", hsn: india ? "8517" : null, qty: "2", unit: "pcs", rateExc: "500.00", discExc: "0.00", taxable: "1000.00", taxRate: rate, tax: t(tax1), amount: t(1000 + tax1), rateInc: t((1000 + tax1) / 2), margin: false, ...split(tax1) },
       { id: 2, name: "Sample item B", note: "Colour: blue", sku: "B-200", hsn: india ? "8473" : null, qty: "1", unit: "pcs", rateExc: "500.00", discExc: "50.00", discLabel: "10%", taxable: "450.00", taxRate: rate, tax: t(tax2), amount: t(450 + tax2), rateInc: t(450 + tax2), margin: false, ...split(tax2) },
@@ -26,6 +28,7 @@ export function sampleDoc(tax: TaxWords, locale: PrintLocale, seller: { name: st
     totals: { itemCount: 2, qty: "3", subtotal: t(grand), discount: "0.00", discountLabel: "Discount", lineTaxable: "1450.00", lineTax: t(tax1 + tax2), lineDisc: "50.00", lineAmount: t(grand), afterDiscount: false, taxableCharged: "1450.00", taxCharged: t(tax1 + tax2), marginTotal: "0.00", shipping: "0.00", otherCharges: [], roundOff: "0.00", grand: t(grand), paid: t(grand), due: "0.00", gst: india ? { cgst: t((tax1 + tax2) / 2), sgst: t((tax1 + tax2) / 2), igst: "0.00" } : null },
     taxSummary: rate ? (india ? [{ component: "CGST", rate: rate / 2, amount: t((tax1 + tax2) / 2) }, { component: "SGST", rate: rate / 2, amount: t((tax1 + tax2) / 2) }] : [{ component: tax.tax, rate, amount: t(tax1 + tax2) }]) : [],
     hsnSummary: india ? [{ hsn: "8517", rate, taxable: "1000.00", tax: t(tax1), ...split(tax1) } as PrintDoc["hsnSummary"][number], { hsn: "8473", rate, taxable: "450.00", tax: t(tax2), ...split(tax2) } as PrintDoc["hsnSummary"][number]] : [],
+    rateSummary: [{ rate, taxable: "1450.00", tax: t(tax1 + tax2), ...split(tax1 + tax2) }],
     payments: [{ date: new Date().toISOString(), method: "Cash", amount: t(grand) }],
     words: "Sample amount in words", wordsAr: tax.zatca || tax.country === "AE" ? "فقط مبلغ تجريبي لا غير" : null,
     notes: null, repairNote: null, marginNote: null, irn: null,

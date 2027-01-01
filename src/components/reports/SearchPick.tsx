@@ -7,8 +7,9 @@ import type { FilterOption } from "@/lib/reports/types";
  * phone number (the hint), pick with ↑ ↓ and Enter or a click, Esc to close. Picking sets the hidden input and
  * submits the filter form, like a select does.
  */
-export function SearchPick({ name, label, placeholder, options, value }: { name: string; label: string; placeholder: string; options: FilterOption[]; value: string }) {
-  const chosen = options.find((o) => o.value === value);
+export function SearchPick({ name, label, placeholder, options, value }: { name: string; label: string; placeholder: string; options: FilterOption[]; value: string; "aria-label"?: string }) {
+  const [picked, setPicked] = useState(value);
+  const chosen = options.find((o) => o.value === picked);
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(0);
@@ -22,7 +23,9 @@ export function SearchPick({ name, label, placeholder, options, value }: { name:
     setOpen(false); setQ("");
     if (!hidden.current) return;
     hidden.current.value = o.value;
-    hidden.current.form?.requestSubmit();
+    setPicked(o.value);
+    // in the phone filter sheet it waits for Apply, with the others
+    if (!hidden.current.closest(".phone-filters")) hidden.current.form?.requestSubmit();
   };
   return (
     <div className="relative w-72 max-sm:w-full">

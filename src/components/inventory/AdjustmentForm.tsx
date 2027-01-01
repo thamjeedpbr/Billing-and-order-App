@@ -51,7 +51,7 @@ export function AdjustmentForm({ locations, reasons, defaultLocationId, preset, 
           <table className="dt">
             <thead><tr><th className="w-8 num">#</th><th>Item</th><th className="w-24">Direction</th><th className="w-24 num">Qty</th><th className="w-56">Batch (out) / new batch (in)</th><th className="w-28 num">Unit cost (in)</th><th className="w-40">Expiry (in)</th><th>Line note</th><th className="w-8" /></tr></thead>
             <tbody>
-              {lines.length === 0 && <tr><td colSpan={9} className="py-8 text-center text-ink-soft">Search a product and press <Kbd>Enter</Kbd>.</td></tr>}
+              {lines.length === 0 && <tr><td colSpan={9} className="py-8 text-center text-ink-soft"><span className="sm:hidden">Search above and tap a product</span><span className="max-sm:hidden">Search a product and press <Kbd>Enter</Kbd></span>.</td></tr>}
               {lines.map((l, i) => (
                 <tr key={l.key}>
                   <td className="num text-ink-soft">{i + 1}<input type="hidden" name={`lines[${i}].variationId`} value={l.variationId} /></td>

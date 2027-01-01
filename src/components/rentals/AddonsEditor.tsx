@@ -17,7 +17,7 @@ export function AddonsEditor({ addons, sym }: { addons: AddonRow[]; sym: string 
   const router = useRouter();
   const price = (a: AddonRow) => a.pricing === "free" ? "Free" : a.pricing === "flat" ? `${fmt(a.flatPrice ?? 0, sym)} per rental` : TIERS.filter(([t]) => a.tierPrices[t] != null).map(([t, l]) => `${l} ${fmt(a.tierPrices[t]!, sym)}`).join(" · ");
   return (<>
-    <div className="mb-2 flex justify-end"><Button variant="primary" onClick={() => setEdit("new")} hotkey="F2" data-hotkey="new">New add-on</Button></div>
+    <div className="mb-2 flex justify-end max-sm:[&>button]:!h-12 max-sm:[&>button]:w-full max-sm:[&>button]:!rounded-xl"><Button variant="primary" onClick={() => setEdit("new")} hotkey="F2" data-hotkey="new">New add-on</Button></div>
     {!addons.length ? <EmptyState title="No add-ons yet" hint="Add the extras you hand out with rentals." /> : (
       <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
         <table className="dt">

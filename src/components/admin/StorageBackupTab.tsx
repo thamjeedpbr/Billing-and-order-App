@@ -7,6 +7,7 @@ import { toast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/useConfirm";
 import { Box, Pill } from "@/components/admin/ui";
 import { StorageForm } from "@/components/files/StorageForm";
+import { useGdriveResult } from "@/components/files/useGdriveResult";
 import { fmtBytes } from "@/components/files/BackupPanels";
 import { fmtDateTime } from "@/lib/format";
 import { STORAGE_PRESETS } from "@/lib/files/presets";
@@ -23,6 +24,7 @@ const monthlyLabel = (m: number) => (m === 0 ? "None" : m % 12 === 0 ? `${m / 12
 const TIMES = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
 
 export function StorageBackupTab({ v, defaultLabel }: { v: StorageBackupView; defaultLabel: string }) {
+  useGdriveResult();
   return (
     <div className="grid items-start gap-3.5 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
       <div className="flex min-w-0 flex-col gap-3.5">
@@ -99,7 +101,7 @@ function DestinationsBox({ v }: { v: StorageBackupView }) {
         <Alert key={t.slot}>{t.slot === "secondary" ? "Second copy" : "Backup"} failed: {t.lastError}</Alert>
       ))}
       <p className="mt-2 text-[12px] text-ink-soft">An encrypted copy needs its passphrase to be opened outside this app. The server keeps it sealed, so downloads and checks from here still work.</p>
-      {edit && <TargetModal businessId={v.businessId} slot={edit.slot} t={edit.t} onClose={() => setEdit(null)} />}
+      {edit && <TargetModal gdriveReady={v.gdriveReady} businessId={v.businessId} slot={edit.slot} t={edit.t} onClose={() => setEdit(null)} />}
       {confirmDialog}
     </Box>
   );
@@ -112,7 +114,7 @@ function TargetCard({ n, t, tz, onEdit, onRemove }: { n: number; t: TargetView; 
       <div className="min-w-0">
         <b className="text-[13.5px]">{t.label}</b> {t.slot === "secondary" && <Pill tone="grey">Second copy</Pill>}
         <span className="block truncate font-mono text-[12px] text-ink-soft">
-          {t.mode === "s3" ? [t.endpoint, t.region, t.accessKeyId && `key ${t.accessKeyId.slice(0, 6)}…`].filter(Boolean).join(" · ") : "Wherever the business's files are (above)"}
+          {t.mode === "gdrive" ? [t.accessKeyId, t.prefix].filter(Boolean).join(" · ") : t.mode === "s3" ? [t.endpoint, t.region, t.accessKeyId && `key ${t.accessKeyId.slice(0, 6)}…`].filter(Boolean).join(" · ") : "Wherever the business's files are (above)"}
           {t.encrypted && " · 🔒 encrypted"}
         </span>
       </div>
@@ -125,9 +127,12 @@ function TargetCard({ n, t, tz, onEdit, onRemove }: { n: number; t: TargetView; 
   );
 }
 
-function TargetModal({ businessId, slot, t, onClose }: { businessId: number; slot: "primary" | "secondary"; t: TargetView | null; onClose: () => void }) {
+function TargetModal({ businessId, slot, t, gdriveReady, onClose }: { businessId: number; slot: "primary" | "secondary"; t: TargetView | null; gdriveReady: boolean; onClose: () => void }) {
   const router = useRouter();
-  const s3 = slot === "secondary" || !t || t.mode === "s3";
+  // Google Drive is offered for the second copy (docs/31 §A4): signed in there, not typed here
+  const [drive, setDrive] = useState(t?.mode === "gdrive");
+  const connected = t?.mode === "gdrive";
+  const s3 = !drive && (slot === "secondary" || !t || t.mode === "s3");
   const [preset, setPreset] = useState(t?.preset ?? "r2");
   const [f, setF] = useState({ endpoint: t?.endpoint ?? "", region: t?.region ?? "", bucket: t?.bucket ?? "", prefix: t?.prefix ?? "", accessKeyId: t?.accessKeyId ?? "", secret: "", passphrase: "" });
   const [pathStyle, setPathStyle] = useState(t?.pathStyle ?? true);
@@ -138,13 +143,13 @@ function TargetModal({ businessId, slot, t, onClose }: { businessId: number; slo
   const pre = STORAGE_PRESETS.find((x) => x.key === preset) ?? STORAGE_PRESETS[STORAGE_PRESETS.length - 1]!;
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF((v) => ({ ...v, [k]: e.target.value }));
   const pick = (k: string) => { setPreset(k); const x = STORAGE_PRESETS.find((y) => y.key === k); if (x) { setPathStyle(x.pathStyle); if (!f.region) setF((v) => ({ ...v, region: x.region })); } };
-  const body = () => ({ businessId, slot, mode: s3 ? "s3" as const : "files" as const, preset, ...f, secret: f.secret || null, passphrase: f.passphrase || null, pathStyle, encrypt });
+  const body = () => ({ businessId, slot, mode: drive ? "gdrive" as const : s3 ? "s3" as const : "files" as const, preset, ...f, secret: f.secret || null, passphrase: f.passphrase || null, pathStyle, encrypt });
   const run = async (what: "save" | "test") => {
     setBusy(what); setErrors({});
     const r = await (what === "save" ? adminSaveBackupTarget(body()) : adminTestBackupTarget(body()));
     setBusy(null);
     if (!r.ok) { setErrors((r.error.fieldErrors ?? {}) as Record<string, string[]>); toast(r.error.message, "error"); return; }
-    if (what === "test") { toast("The store works: a test file was saved, read back and deleted"); return; }
+    if (what === "test") { toast(drive ? "Google Drive works: a test file was saved and deleted" : "The store works: a test file was saved, read back and deleted"); return; }
     const made = (r.data as { passphrase: string | null }).passphrase;
     router.refresh();
     if (made) { setShown(made); return; }
@@ -165,8 +170,23 @@ function TargetModal({ businessId, slot, t, onClose }: { businessId: number; slo
   return (
     <Modal title={slot === "secondary" ? "Second copy of backups" : "Backup destination"} onClose={onClose} width="w-[660px]">
       <form onSubmit={(e) => { e.preventDefault(); void run("save"); }} className="flex flex-col gap-3" data-hotkey-form>
+        {(s3 || drive) && (
+          <div className="flex flex-wrap gap-1.5">
+            {STORAGE_PRESETS.map((x) => <Choice key={x.key} on={!drive && preset === x.key} onClick={() => { setDrive(false); pick(x.key); }}>{x.label}</Choice>)}
+            {slot === "secondary" && <Choice on={drive} onClick={() => setDrive(true)}>Google Drive</Choice>}
+          </div>
+        )}
+        {drive && (
+          <div className="flex flex-col gap-2 rounded-lg bg-brand-soft px-3 py-2.5 text-[13px]">
+            {connected
+              ? <p>Signed in as <b>{t!.accessKeyId}</b>. Copies go to the folder <b>{t!.prefix}</b>.</p>
+              : <p>Sign in with the Google account that should keep the copies. Quikpair sees only the files it puts there. Encryption can be switched on afterwards.</p>}
+            {gdriveReady
+              ? <a href={`/api/backups/google/start?business=${businessId}`} className="inline-flex h-[38px] w-fit items-center rounded-lg bg-brand px-3.5 text-[14px] font-semibold text-white">{connected ? "Sign in again" : "Sign in with Google"}</a>
+              : <p className="text-stop">Fill in the website&apos;s Google client first: <a className="font-medium underline" href="/admin/google-drive">Super admin › Google Drive backups</a>.</p>}
+          </div>
+        )}
         {s3 && <>
-          <div className="flex flex-wrap gap-1.5">{STORAGE_PRESETS.map((x) => <Choice key={x.key} on={preset === x.key} onClick={() => pick(x.key)}>{x.label}</Choice>)}</div>
           <p className="rounded-lg bg-brand-soft px-3 py-2 text-[12.5px] text-accent-2">{pre.hint}</p>
           <div className="grid gap-2.5 sm:grid-cols-2">
             <div className="sm:col-span-2"><Field label="Address (endpoint)" error={errors.endpoint} required><Input value={f.endpoint} onChange={set("endpoint")} placeholder={pre.endpoint} spellCheck={false} autoComplete="off" className="font-mono" /></Field></div>
@@ -179,7 +199,7 @@ function TargetModal({ businessId, slot, t, onClose }: { businessId: number; slo
             <Checkbox label="Path-style addresses (endpoint/bucket/file)" checked={pathStyle} onChange={(e) => setPathStyle(e.target.checked)} />
           </div>
         </>}
-        <div className="rounded-lg border border-line-soft px-3 py-2">
+        {(!drive || connected) && <div className="rounded-lg border border-line-soft px-3 py-2">
           <Checkbox label="Encrypt backups with a passphrase" checked={encrypt} onChange={(e) => setEncrypt(e.target.checked)} />
           <p className="-mt-1 text-[12px] text-ink-soft">AES-256 on the file before it leaves the server. Without the passphrase a copy can&apos;t be opened, even by the store&apos;s owner.</p>
           {encrypt && (
@@ -190,12 +210,12 @@ function TargetModal({ businessId, slot, t, onClose }: { businessId: number; slo
             </div>
           )}
           {encrypt && t?.encrypted && f.passphrase && <p className="mt-1 text-[12px] text-ink-soft">Copies made before keep the passphrase they were made with: the server can no longer open them once it is replaced.</p>}
-        </div>
-        <p className="text-[12px] text-ink-soft">Save first saves a small test file in the folder, reads it back and deletes it.</p>
+        </div>}
+        {!drive && <p className="text-[12px] text-ink-soft">Save first saves a small test file in the folder, reads it back and deletes it.</p>}
         <div className="flex justify-end gap-2 border-t border-line-soft pt-3">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-          {s3 && <Button type="button" variant="secondary" disabled={busy !== null} onClick={() => run("test")}>{busy === "test" ? "Testing…" : "Test"}</Button>}
-          <Button type="submit" disabled={busy !== null}>{busy === "save" ? "Testing and saving…" : "Save"}</Button>
+          {(s3 || connected && drive) && <Button type="button" variant="secondary" disabled={busy !== null} onClick={() => run("test")}>{busy === "test" ? "Testing…" : "Test"}</Button>}
+          {(!drive || connected) && <Button type="submit" disabled={busy !== null}>{busy === "save" ? "Testing and saving…" : "Save"}</Button>}
         </div>
       </form>
     </Modal>

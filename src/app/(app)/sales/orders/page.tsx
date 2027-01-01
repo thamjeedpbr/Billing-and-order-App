@@ -21,6 +21,7 @@ import { SalesOrdersTable } from "@/components/tables/SalesOrdersTable";
 import { salesOrdersPage } from "@/lib/services/list-actions";
 import { QueueLinkCard } from "@/components/sales-orders/QueueLinkCard";
 import { shareOrigin } from "@/lib/desktop/lan";
+import { NoNewOrders } from "@/components/orders/OrderAlerts";
 import { BoardTabs } from "@/components/sales-orders/BoardTabs";
 import { LiveRefresh } from "@/components/sales-orders/LiveRefresh";
 import { KitchenPrintAlert } from "@/components/print/KitchenPrintAlert";
@@ -39,11 +40,12 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
   const from = str(sp, "from", "all");
   const when = str(sp, "when", "all");
   const date = str(sp, "date");
+  const pay = str(sp, "pay", "all"); // phones: in the filter sheet only
   // docs/27 — online orders (the shop front): a filter and a tile, only with the Online store module
-  const online = enabledModules(session).includes("ecommerce");
+  const online = enabledModules(session).some((m) => m === "ecommerce" || m === "qr_menu");
 
-  const params = { search: q, status, orderType, from: online ? from : "all", when, date };
-  const link = linker("/sales/orders", { q, status, type: orderType, from, when, date }, { status: "active", type: "all", from: "all", when: "all" });
+  const params = { search: q, status, orderType, from: online ? from : "all", when, date, pay };
+  const link = linker("/sales/orders", { q, status, type: orderType, from, when, date, pay }, { status: "active", type: "all", from: "all", when: "all", pay: "all" });
 
   // Fetch locations for queue display links
   const db = await getDb();
@@ -63,32 +65,33 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
       {locationRows.map((l, i) => <KitchenPrintAlert key={l.id} channel={topics[i] ?? null} locationId={Number(l.id)} />)}
       <PageHeader
         title="Sales Orders"
+        phoneTitle="Orders"
         subtitle="Kitchen, dine-in, takeaway & delivery orders"
         actions={
           <>
             {can(session, "pos.access") && (
-              <LinkButton href="/pos" variant="primary" hotkey="F2" data-hotkey="new">
+              <LinkButton href="/pos" variant="primary" hotkey="F2" data-hotkey="new" {...(can(session, "sale.create") ? { "data-phone": "hide" } : {})}>
                 Take Order (POS)
               </LinkButton>
             )}
             {can(session, "sales_order.create") && (
-              <LinkButton href="/sales/new?order=1">Take Order (table view)</LinkButton>
+              <LinkButton href="/sales/new?order=1" data-phone="new">Take Order (table view)</LinkButton>
             )}
           </>
         }
       />
 
       <Suspense fallback={<StatsSkeleton n={4} slim />}>
-        <Kpis session={session} link={link} status={status} online={online} />
+        <Kpis session={session} params={params} link={link} status={status} online={online} />
       </Suspense>
 
-      <Toolbar>
+      <Toolbar tabParam="status" filters={<Segmented label="Payment" value={pay} href={(v) => link({ pay: v })} options={[{ value: "all", label: "All" }, { value: "paid", label: "Paid" }, { value: "unpaid", label: "Not paid" }]} />}>
         <form className="flex flex-wrap gap-1.5">
           <SearchBox
             defaultValue={q}
             placeholder="Token #, order no., customer…"
             className="w-72"
-            hidden={{ status: status !== "all" ? status : undefined, type: orderType !== "all" ? orderType : undefined, from: from !== "all" ? from : undefined, when: when !== "all" ? when : undefined }}
+            hidden={{ status: status !== "all" ? status : undefined, type: orderType !== "all" ? orderType : undefined, from: from !== "all" ? from : undefined, when: when !== "all" ? when : undefined, pay: pay !== "all" ? pay : undefined }}
           />
           <Input type="date" name="date" defaultValue={date} className="!w-36 max-sm:!hidden" aria-label="Delivery date" title="Orders to deliver on this date" />
           <Button type="submit" variant="secondary">
@@ -112,7 +115,7 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
             { value: "overdue", label: "Overdue", tone: "red" },
           ]}
         />
-        {online && <div className="max-sm:hidden"><Segmented
+        {online && <div className="max-sm:hidden"><Segmented label="Came from"
           value={from}
           href={(v) => link({ from: v })}
           options={[
@@ -131,12 +134,13 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
             { value: "delivery", label: "Delivery" },
           ]}
         /></div>
-        <div className="max-sm:hidden"><Segmented
+        <div data-phone="hide" className="max-sm:hidden"><Segmented
           value={status}
           href={(v) => link({ status: v })}
           options={[
             { value: "active", label: "Active", tone: "amber" },
-            { value: "open", label: "In kitchen", tone: "blue" },
+            { value: "new", label: "New", tone: "blue" },
+            { value: "preparing", label: "Preparing", tone: "blue" },
             { value: "ready", label: "Ready", tone: "green" },
             { value: "to_deliver", label: "To deliver", tone: "green" },
             { value: "delivered", label: "Delivered" },
@@ -150,27 +154,30 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
         <OrdersGrid session={session} params={params} />
       </Suspense>
 
-      <div className="mt-6">
+      <div className="mt-6 max-sm:hidden">
         <QueueLinkCard locations={locations} origin={await shareOrigin()} />
       </div>
     </div>
   );
 }
 
-async function Kpis({ session, link, status, online }: { session: Session; link: (p: Record<string, string>) => string; status: string; online: boolean }) {
-  const k = await salesOrdersKpis(session);
+async function Kpis({ session, params, link, status, online }: { session: Session; params: Parameters<typeof listSalesOrders>[1]; link: (p: Record<string, string>) => string; status: string; online: boolean }) {
+  const filtered = !!(params.search || params.date || params.orderType !== "all" || params.from !== "all" || params.when !== "all" || params.pay !== "all");
+  // the counts follow the filters; orders waiting to be accepted are an alert, so that one always counts them all
+  const [k, every] = await Promise.all([salesOrdersKpis(session, params), online && filtered ? salesOrdersKpis(session) : null]);
+  const o = every ?? k;
   const sym = session.business!.currencySymbol;
   const tabs = [
-    { value: "waiting", label: "Waiting", count: k.waiting },
-    { value: "cutting", label: "Cutting", count: k.cutting },
+    { value: "new", label: "New", count: k.fresh },
+    { value: "preparing", label: "Preparing", count: k.preparing },
     { value: "handover", label: "Ready", count: k.handover },
-    { value: "delivered", label: "Done" },
+    { value: "done", label: "Done" },
   ].map((t) => ({ ...t, href: link({ status: t.value }) }));
   return (<>
     <BoardTabs status={status} tabs={tabs} />
     <div className={`mb-2 grid grid-cols-2 gap-2 max-sm:!hidden ${online ? "lg:grid-cols-5" : "lg:grid-cols-4"} ${STAT_STRIP}`}>
-      {online && <Stat slim label="Online, to confirm" value={k.onlineToConfirm} tone="blue" href={link({ status: "draft", from: "online" })}
-        hint={k.onlineToConfirm ? [k.onlineOldest ? `Oldest ${waited(k.onlineOldest)}` : "", k.onlinePaid ? `${k.onlinePaid} paid online` : ""].filter(Boolean).join(" · ") : "None waiting"} />}
+      {online && <Stat slim label="Online, to accept" value={o.onlineToConfirm} tone="blue" href={link({ status: "new", from: "online", q: "", when: "", type: "", date: "", pay: "" })}
+        hint={o.onlineToConfirm ? [o.onlineOldest ? `Oldest ${waited(o.onlineOldest)}` : "", o.onlinePaid ? `${o.onlinePaid} paid online` : ""].filter(Boolean).join(" · ") : "None waiting"} />}
       <Stat slim label="Open orders" value={k.open} hint="In preparation" href={link({ status: "open" })} tone="blue" />
       <Stat slim label="Ready to bill" value={k.ready} hint="Kitchen finished" href={link({ status: "ready" })} tone="green" />
       <Stat slim label="To hand over" value={k.toDeliver} hint="billed and ready" href={link({ status: "to_deliver" })} tone="amber" />
@@ -181,11 +188,11 @@ async function Kpis({ session, link, status, online }: { session: Session; link:
 
 async function OrdersGrid({ session, params }: { session: Session; params: Parameters<typeof listSalesOrders>[1] }) {
   const list = await listSalesOrders(session, { ...params, page: 1, pageSize: PAGE_SIZE });
-  const empty = (
+  const empty = params.status === "new" && !params.search ? <NoNewOrders /> : (
     <EmptyState
       title={params.search ? "No orders found" : params.status === "active" ? "Nothing pending — every order is delivered" : "No orders here"}
-      hint={params.when === "tomorrow" || params.when === "upcoming" || params.date ? "No orders booked for this day yet." : "Take a new order from POS or the table view."}
-      action={can(session, "pos.access") ? <LinkButton href="/pos" variant="primary">Open POS</LinkButton> : undefined}
+      hint={params.when === "tomorrow" || params.when === "upcoming" || params.date ? "No orders booked for this day yet." : <><span className="max-sm:hidden">Take a new order from POS or the table view.</span><span className="sm:hidden">Orders show here as they move along.</span></>}
+      action={can(session, "pos.access") ? <LinkButton href="/pos" variant="primary" {...(can(session, "sale.create") ? { "data-phone": "hide" } : {})}>Open POS</LinkButton> : undefined}
     />
   );
   return <SalesOrdersTable initial={list} loadMore={salesOrdersPage.bind(null, params)} sym={session.business!.currencySymbol} canDeliver={can(session, "kitchen.orders.mark_served")} canInvoice={can(session, "sales_order.create_invoice") && can(session, "sale.create")} empty={empty} />;

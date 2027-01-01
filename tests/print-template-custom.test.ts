@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { SalePrintDoc } from "@/lib/print/doc";
 import type { TaxWords } from "@/lib/tax-system";
 import { fillPlaceholders, sanitizeCss, sanitizeHtml, scopedCss } from "@/lib/print/html";
-import { arrangeMove, arrangeOwnRow, fieldShown, orderColumns, orderKeys, orderSections, resolveSettings, sectionGrid, toGrid, type TemplateOverrides } from "@/lib/print/settings";
+import { arrangeMove, arrangeOwnRow, businessDarkness, fieldShown, orderColumns, orderKeys, orderSections, resolveSettings, sectionGrid, toGrid, type TemplateOverrides } from "@/lib/print/settings";
 import { ArrangeProvider } from "@/components/print/arrange";
 import { TEMPLATES, type TemplateKey } from "@/components/print/templates";
 import { PrintShell } from "@/components/print/templates/shell";
@@ -122,7 +122,7 @@ describe("templates use it", () => {
     const h = render("a4.saudi", { layout: { hidden: ["qr", "party", "header"], hiddenColumns: ["tax", "taxable"] } }, doc(SA));
     expect(h).toContain("data-qr");
     expect(h).toContain("CUST-TAX-1");
-    expect(h).toContain("VAT %");
+    expect(h).toContain("VAT (rate)");
     expect(h).not.toContain("Deira, Dubai</div>");
   });
 
@@ -234,5 +234,32 @@ describe("arrange: rows, columns, alignment, widths, single fields", () => {
     const sa = render("a4.saudi", { layout: { hiddenFields: ["totals.taxable", "totals.tax", "seller.crNo"] } }, doc(SA));
     expect(sa).toContain("Taxable value");
     expect(sa).toMatch(/>Tax</);
+  });
+});
+
+describe("thermal print darkness", () => {
+  const thermal = (Object.keys(TEMPLATES) as TemplateKey[]).filter((k) => TEMPLATES[k].paper === "thermal");
+
+  it.each(thermal)("%s prints no grey: a thermal head turns it into scattered dots", (key) => {
+    expect(render(key, {}, doc(key.includes("saudi") ? SA : AE))).not.toMatch(/#(?!000\b|fff\b)[0-9a-f]{3}\b(?=[;\s}])/i);
+  });
+
+  it("is dark unless the company picks another", () => {
+    expect(render("t80.saudi", {}, doc(SA))).toContain("font-weight: 600 }");
+    expect(render("t80.saudi", { style: { darkness: "normal" } }, doc(SA))).not.toContain(".receipt { font-weight");
+    expect(render("t80.saudi", { style: { darkness: "extra" } }, doc(SA))).toContain("-webkit-text-stroke");
+  });
+
+  it("takes the shop's choice, and a template's own wins over it", () => {
+    const def = TEMPLATES["t80.saudi"];
+    expect(resolveSettings(def.defaults, {}, def.locks, "extra").style.darkness).toBe("extra");
+    expect(resolveSettings(def.defaults, { style: { darkness: "normal" } }, def.locks, "extra").style.darkness).toBe("normal");
+    expect(businessDarkness({ print: { preview: true, darkness: "extra" } })).toBe("extra");
+    for (const bad of [null, {}, { print: { darkness: "black" } }]) expect(businessDarkness(bad)).toBe("dark");
+  });
+
+  it("follows the text size", () => {
+    expect(render("t80.standard", {})).toContain("font-size:12px");
+    expect(render("t80.standard", { style: { density: "large" } })).toContain("font-size:13.5px");
   });
 });

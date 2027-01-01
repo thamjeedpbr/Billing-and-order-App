@@ -8,13 +8,15 @@ import { useTimeZone } from "@/components/phone/CountryContext";
 import { desktop } from "@/lib/desktop";
 import { fmtDateTime, fmtTime } from "@/lib/format";
 import type { HubNow, HubProbe, HubSample } from "@/lib/desktop/hub";
-import type { HubAlert, SyncInfo } from "@/lib/desktop/hub-checks";
+import type { HubAlert, OffPcInfo, SyncInfo } from "@/lib/desktop/hub-checks";
 import { DISK_LOW_BYTES } from "@/lib/desktop/hub-checks";
 import { ago, fmtBytes, fmtSpan } from "./fmt";
 
 /** Settings › Shop PC › Health (docs/18 §7h). Refreshes every 10 s while the page is visible. */
-export function ShopPcHealth({ now: n, history, hours, probe, sync, direct, address, alerts }: {
+export function ShopPcHealth({ now: n, history, hours, probe, sync, direct, address, alerts, offPc = null }: {
   now: HubNow; history: HubSample[]; hours: number; probe: HubProbe | null; sync: SyncInfo; direct: boolean; address: string | null; alerts: HubAlert[];
+  /** docs/38: copies off this PC (Settings › Backups) */
+  offPc?: OffPcInfo | null;
 }) {
   const router = useRouter();
   const tz = useTimeZone();
@@ -28,6 +30,7 @@ export function ShopPcHealth({ now: n, history, hours, probe, sync, direct, addr
   const diskUsed = n.diskTotal && n.diskFree != null ? ((n.diskTotal - n.diskFree) / n.diskTotal) * 100 : null;
   const diskLow = n.diskFree != null && n.diskTotal != null && (n.diskFree < DISK_LOW_BYTES || n.diskFree / n.diskTotal < 0.05);
   const backupOld = probe?.backupDir != null && (!probe.lastBackupAt || clock - probe.lastBackupAt > 48 * 3600_000);
+  const offPcOld = !!offPc?.places && (!offPc.lastOkAt || clock - offPc.lastOkAt > 48 * 3600_000);
   const [syncing, setSyncing] = useState(false);
   const syncNow = async () => {
     const h = desktop()?.hub;
@@ -70,8 +73,10 @@ export function ShopPcHealth({ now: n, history, hours, probe, sync, direct, addr
         <Tile label="Devices online" value={String(n.devicesOnline)} note="Seen in the last 3 min" />
         <Tile label="Database" value={fmtBytes(n.dbBytes)} bar={n.dbConnections != null && n.dbMaxConnections ? (n.dbConnections / n.dbMaxConnections) * 100 : null}
           note={n.dbConnections != null ? `${n.dbConnections} connections of ${n.dbMaxConnections ?? "?"}` : "—"} />
-        <Tile label="Last backup" value={direct ? "Provider" : probe?.lastBackupAt ? fmtTime(probe.lastBackupAt, tz) : "None"} warn={backupOld}
-          note={direct ? "Kept by your database provider" : probe?.lastBackupAt ? `${fmtDateTime(probe.lastBackupAt, tz)}` : probe ? "This PC backs up daily" : "Checking…"} />
+        <Tile label="Last backup" value={direct ? "Provider" : probe?.lastBackupAt ? fmtTime(probe.lastBackupAt, tz) : "None"} warn={backupOld || offPcOld}
+          note={direct ? "Kept by your database provider"
+            : offPc?.places ? (offPc.lastOkAt ? `Off this PC ${fmtDateTime(offPc.lastOkAt, tz)}` : "Not copied off this PC yet")
+            : probe?.lastBackupAt ? `${fmtDateTime(probe.lastBackupAt, tz)} · only on this PC` : probe ? "This PC backs up daily" : "Checking…"} />
       </div>
 
       <div className="flex flex-col gap-3 lg:flex-row">

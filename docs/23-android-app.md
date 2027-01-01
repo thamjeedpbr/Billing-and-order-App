@@ -72,7 +72,8 @@ itself: one code base. Only the small shell in `android/` is Android code.
 - **The shop PC is trusted by its answer on the Wi-Fi** (`/api/health` with the business's id, plain http): someone on
   the shop's Wi-Fi could answer in its place while the website is down. Keep the shop Wi-Fi closed to customers.
 - **Scale:** no Web Serial in Android's WebView, so the weighing scale's cable doesn't work. Type the weight instead.
-- **Printing:** receipts go through Android's print screen, not silently. Kitchen tickets print to network printers
+- **Printing:** receipts go through Android's print screen, not silently, unless a network or Bluetooth printer is chosen under
+  MORE › Printer for this counter (kitchen-orders.md §3a). Kitchen tickets print to network printers
   (from the server, a shop PC, or "This tablet" itself) and to **Bluetooth printers** paired with the tablet: set the
   printer to Bluetooth in Settings › Printers, then on the tablet "Use on this device" picks it from the paired devices
   (or 🖨 on the station screen). The app then prints that printer's tickets while it is open — Bluetooth Classic serial
@@ -83,6 +84,30 @@ itself: one code base. Only the small shell in `android/` is Android code.
   same key (below).
 - **Android 8 (API 26) or later.** Built for API 36 (Play's minimum from 31 Aug 2026): Android 15+ draws it
   edge-to-edge, so `MainActivity.keepClearOfSystemBars` pads the page clear of the bars, the cut-out and the keyboard.
+
+
+## New orders with the app closed (2027-01-01)
+A WebView has no Web Push, so the app gets new orders through **Firebase Cloud Messaging**. Who is told, when and how often is the same as for browsers (docs/41 §7, `services/push.ts`).
+
+**Set it up once (Super admin):**
+1. console.firebase.google.com › Create a project. Google Analytics isn't needed.
+2. Add app › **Android**, package name `com.quikpair.billing`. Download **google-services.json**, and skip the other steps shown there.
+3. Project settings (gear) › Service accounts › **Generate new private key**. This file is a secret: don't email it or put it in the code.
+4. Super admin › Integrations › **Android app messages — Firebase**: open each file, copy everything, paste it in its box, **Save**, then **Check**.
+
+**On each tablet:** Settings › Order alerts › This device › **New orders with the app closed**, and allow notifications. It is for the person signed in; signing out ends it.
+
+**How it works**
+- No app build holds the project. The website hands `google-services.json`'s four values to the app when somebody switches it on (`OrderPush.configure`), and the app keeps them for its next start.
+- `push_subscriptions.endpoint` = `fcm:<token>` with empty browser keys. `lib/fcm.ts` signs in with the service account and sends a data message, high priority, kept 15 minutes for a tablet that is off. The app makes the notification itself (`OrderPush.kt`): channel **New orders**, own ring of 7 seconds, once per order.
+- With the website on screen there is no notification: the page's own alert rings. Opening the app clears the notifications; a tap opens the order.
+- Firebase may give a tablet a new address: the next page with the app open hands it over (`appPushMovedAction`).
+
+**Limits**
+- The tablet needs Google Play services and the internet. Only the **Online** connection: a tablet on a shop PC is not known to the website.
+- Repair jobs (modules/repair.md §Phone alerts) come the same way, with `kind: repair`: their own channel and the usual sound, shown also while the app is open.
+- After **Force stop** in Android's settings nothing arrives until the app is opened again. Some makers stop closed apps to save battery: set the app's battery use to **Unrestricted** on those.
+- Google Play's Data safety form must say that the app collects a device ID for app functionality.
 
 ## Updates
 - **Most changes need no new APK:** the screens are the website, so a website deploy reaches every tablet on its next
@@ -117,7 +142,7 @@ which is fine for trying on a tablet (Play won't take that bundle).
 ## Releasing (same release as the desktop app)
 `.github/workflows/desktop-release.yml` has an `android` job. The same `desktop-v*` / `v*` tag builds the APK with that
 version (`versionCode` = major·10000 + minor·100 + patch) and attaches it to the same release of the public releases
-repo as `Billing-and-Orders-<v>.apk`. With R2 set up it also goes into `desktop.json`.
+repo as `Quikpair-ERP-<v>.apk` (`Billing-and-Orders-<v>.apk` up to 0.2.38). With R2 set up it also goes into `desktop.json`.
 - **Download page:** `/download` shows Windows, Mac and **Android tablet**, with the visitor's own system first.
   `/download/android` always gives the newest APK, and Settings › Desktop app has the button too.
 - **Signing (do this once, keep the key forever):**

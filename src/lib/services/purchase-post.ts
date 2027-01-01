@@ -2,14 +2,19 @@ import "server-only";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import Decimal from "decimal.js";
+import { ulid } from "ulid";
 import * as s from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
 import { can, type Session } from "@/lib/auth/session";
-import { computeLine, computeTotals, insertDocument, refreshPaid, taxContextFor, type LineInput } from "./documents";
+import { computeLine, computeTotals, insertDocument, insertLines, refreshPaid, taxContextFor, type LineInput } from "./documents";
+import { editDaysOf, editWindowMessage, inEditWindow } from "@/lib/sale-rules";
 import { receiveStock, type Tx } from "./stock";
 import { normaliseSerial, serialsField } from "@/lib/serials";
 import { openRegisterFor } from "./register";
-import { getOrCreateCustomProduct, paymentMethodsFor } from "./sale-post";
+import { payLinesOf, type SplitPay } from "@/lib/payments/split";
+import { getOrCreateCustomProduct, paymentMethodsFor, releaseDocumentPayments } from "./sale-post";
+import { reverseDocumentStock } from "./stock";
+import { liveDealOf } from "./investment-deals";
 import { syncVariantPrices } from "./variants";
 import { fyRange, normBillNo, supplierBillRule } from "@/lib/supplier-bill";
 import { atLocalDate } from "@/lib/dates";
@@ -122,8 +127,10 @@ export async function receivePurchaseTx(tx: Tx, session: Session, input: z.infer
   const doc = (await tx.select().from(s.documents).where(and(eq(s.documents.id, input.id), eq(s.documents.businessId, bid), eq(s.documents.type, "purchase"))).for("update"))[0];
   if (!doc || !inMyLocations(session, doc.locationId)) throw new AppError("Purchase not found");
   if (doc.status !== "ordered" && doc.status !== "partially_received") throw new AppError(`Cannot receive a purchase in status '${doc.status}'`);
-  const lines = await tx.select({ l: s.documentLines, trackBatches: s.products.trackBatches, trackExpiry: s.products.trackExpiry, expiryPeriod: s.products.expiryPeriod, expiryPeriodUnit: s.products.expiryPeriodUnit, taxMode: s.products.taxMode, manageStock: s.products.manageStock })
+  const lines = await tx.select({ l: s.documentLines, trackBatches: s.products.trackBatches, trackExpiry: s.products.trackExpiry, expiryPeriod: s.products.expiryPeriod, expiryPeriodUnit: s.products.expiryPeriodUnit, taxMode: s.products.taxMode, manageStock: s.products.manageStock, name: s.products.name, sku: s.products.sku })
     .from(s.documentLines).innerJoin(s.products, eq(s.products.id, s.documentLines.productId)).where(eq(s.documentLines.documentId, input.id));
+  /** products received now that don't track stock: billed, nothing added to stock — the screens say so (custom items are meant to be that way) */
+  const untracked = new Set<string>();
   const at = atLocalDate(String(input.receivedAt), session.business!.timeZone);
   await assertOpenPeriod(tx, bid, at);
   // The books post a purchase on its doc_date from its first receipt on (gl.ts: received / partially_received), so the
@@ -161,7 +168,7 @@ export async function receivePurchaseTx(tx: Tx, session: Session, input: z.infer
     const total = already.plus(now);
     if (total.gt(ordered.mul(1.5))) throw new AppError(`Line ${l.lineNo}: received more than 150% of ordered`);
     // a non-stock line (custom / service item) is billed but never enters stock, and its placeholder product's prices stay put
-    if (!row.manageStock) { await tx.update(s.documentLines).set({ quantityReceived: total.toString() }).where(eq(s.documentLines.id, l.id)); anyReceived = true; if (total.lt(ordered)) allDone = false; continue; }
+    if (!row.manageStock) { if (!row.sku?.startsWith("CUSTOM-")) untracked.add(row.name); await tx.update(s.documentLines).set({ quantityReceived: total.toString() }).where(eq(s.documentLines.id, l.id)); anyReceived = true; if (total.lt(ordered)) allDone = false; continue; }
     await receiveStock(tx, { businessId: bid, locationId: doc.locationId!, variationId: l.variationId, productId: l.productId, type: "purchase", qty: now.toString(), unitCost: unitCost.plus(share).toString(), documentId: doc.id, documentLineId: l.id, movedAt: at, createdBy: session.user.id, batch: { lotNumber: inp?.lotNumber, mfgDate: inp?.mfgDate || null, expiryDate: expiry }, serials: inp?.serials?.map((n) => ({ number: n })) });
     await tx.update(s.documentLines).set({ quantityReceived: total.toString(), lotNumber: inp?.lotNumber ?? l.lotNumber, mfgDate: inp?.mfgDate || l.mfgDate, expiryDate: expiry ?? l.expiryDate,
       ...(inp?.serials?.length ? { serialNumbers: [...(l.serialNumbers ?? []), ...inp.serials.map(normaliseSerial)] } : {}) }).where(eq(s.documentLines.id, l.id));
@@ -181,7 +188,7 @@ export async function receivePurchaseTx(tx: Tx, session: Session, input: z.infer
     ...(firstReceipt ? { docDate: at, meta: { ...doc.meta, receipts, orderedOn: doc.docDate.toISOString() } } : { meta: { ...doc.meta, receipts } }) }).where(eq(s.documents.id, doc.id));
   await rebillPurchase(tx, doc.id, "received");
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "purchase", entityId: doc.id, action: allDone ? "received" : "partially_received" });
-  return { id: doc.id, status };
+  return { id: doc.id, status, untracked: [...untracked] };
 }
 
 /** Set a purchase line's ex-tax unit price to `exc` (review M5): unit prices, tax per unit, a fixed line discount and the
@@ -288,7 +295,7 @@ async function settleOverpayment(tx: Tx, id: number) {
 /** One payment against the (row-locked) purchase; `doc` is re-read by the caller between lines so `due` stays true. */
 export async function payPurchaseTx(tx: Tx, session: Session, id: number, line: PayLine & { paidAt: string; note: string | null; registerId?: number | null },
   /** `counterBuy`: buying a used device from a walk-in seller (used-devices.ts, its own permissions) — not paying a supplier. */
-  opts: { counterBuy?: boolean } = {}) {
+  opts: { counterBuy?: boolean; /** paid from where the investors' money is held (investment-deals.ts) */ anyBranch?: boolean } = {}) {
   const bid = session.business!.id;
   // Money out to a supplier needs both the purchase right and payment.pay_supplier (review H4): a store keeper who
   // can raise a purchase (and add the supplier) must not also be able to pay it.
@@ -298,9 +305,9 @@ export async function payPurchaseTx(tx: Tx, session: Session, id: number, line: 
   if (doc.status === "cancelled") throw new AppError("Cancelled purchase");
   const due = new Decimal(doc.grandTotal).minus(doc.paidTotal);
   if (new Decimal(line.amount).gt(due.plus(0.005))) throw new AppError(`Amount exceeds due (${due.toFixed(2)})`, "amount");
-  const [method] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: line.paymentMethodId, accountId: line.accountId, amount: line.amount, referenceNo: null, tendered: null }]);
+  const [method] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: line.paymentMethodId, accountId: line.accountId, amount: line.amount, referenceNo: null, tendered: null }], { locationId: doc.locationId, anyBranch: opts.anyBranch });
   if (method?.kind === "credit") throw new AppError("'Credit' is not money — pick how it was paid", "paymentMethodId");
-  await assertOpenPeriod(tx, bid, atLocalDate(line.paidAt, session.business!.timeZone));
+  await assertOpenPeriod(tx, bid, atLocalDate(line.paidAt, session.business!.timeZone), { id: doc.locationId });
   await assertAccountsMine(tx, session, [line.accountId]);
   // paid from the counter: the cashier's open register (a caller may name one, or pass null to keep it off any register)
   const registerId = line.registerId !== undefined ? line.registerId : (await openRegisterFor(tx, session.user.id))?.id ?? null;
@@ -311,33 +318,35 @@ export async function payPurchaseTx(tx: Tx, session: Session, id: number, line: 
   return p!.id;
 }
 
-export type SavedPurchase = { id: number; docNo: string | null; /** stock came in on this save */ received?: boolean; /** batch / expiry still to be typed on the receive screen */ needsDetails?: boolean; /** investors paid on this save */ dealNo?: string };
+export type SavedPurchase = { id: number; docNo: string | null; /** stock came in on this save */ received?: boolean; /** batch / expiry still to be typed on the receive screen */ needsDetails?: boolean; /** investors paid on this save */ dealNo?: string; /** received, but these products don't track stock: nothing was added for them */ untracked?: string[] };
 
 /**
  * Buy stock from the Purchases window (purchases.ts createPurchase): the purchase, and in the same transaction
  * - `receiveNow` ("Yes, it is here"): every line received in full, so stock goes up on this one save. Lines that need a
  *   batch number or an expiry date cannot be received without them: the purchase is then left as ordered and
  *   `needsDetails` sends the user to the receive screen to type them.
- * - `pay.amount` (Paid now / Part now): one payment to the supplier, never more than the bill; the rest stays on
- *   their account.
+ * - `pay.amount` (Paid now / Part now): one payment to the supplier, or one per method with `pay.split` (Multi-pay,
+ *   adding up to it), never more than the bill; the rest stays on their account.
  */
-export async function createPurchaseTx(tx: Tx, session: Session, input: z.infer<typeof headerSchema>, pay: { amount: number; paymentMethodId: number | null; accountId: number | null; referenceNo: string | null }): Promise<SavedPurchase> {
+export async function createPurchaseTx(tx: Tx, session: Session, input: z.infer<typeof headerSchema>, pay: { amount: number; paymentMethodId: number | null; accountId: number | null; referenceNo: string | null; split?: SplitPay[] | null }): Promise<SavedPurchase> {
   const { lines, totals, header } = await buildPurchase(tx, session, input);
   const doc = await insertDocument(tx, session, { type: "purchase", status: "ordered", docType: "purchase", header, lines, totals });
   await logEvent(tx, { businessId: session.business!.id, userId: session.user.id, entity: "purchase", entityId: doc.id, action: "created", changes: { docNo: doc.docNo, grandTotal: totals.grandTotal } });
-  let received = false, needsDetails = false;
+  let received = false, needsDetails = false, untracked: string[] = [];
   if (input.receiveNow) {
     const saved = await tx.select({ id: s.documentLines.id, quantity: s.documentLines.quantity, trackBatches: s.products.trackBatches, trackExpiry: s.products.trackExpiry })
       .from(s.documentLines).leftJoin(s.products, eq(s.products.id, s.documentLines.productId)).where(eq(s.documentLines.documentId, doc.id));
     needsDetails = saved.some((l) => l.trackBatches || l.trackExpiry);
     if (!needsDetails) {
-      await receivePurchaseTx(tx, session, { id: doc.id, receivedAt: input.docDate, lines: saved.map((l) => ({ lineId: l.id, quantity: Number(l.quantity), unitCost: null, lotNumber: null, mfgDate: null, expiryDate: null, updateSellPrice: null })) });
+      ({ untracked } = await receivePurchaseTx(tx, session, { id: doc.id, receivedAt: input.docDate, lines: saved.map((l) => ({ lineId: l.id, quantity: Number(l.quantity), unitCost: null, lotNumber: null, mfgDate: null, expiryDate: null, updateSellPrice: null })) }));
       received = true;
     }
   }
   const amount = Decimal.min(new Decimal(pay.amount || 0), new Decimal(totals.grandTotal)).toDecimalPlaces(2);
-  if (amount.gt(0) && pay.paymentMethodId) await payPurchaseTx(tx, session, doc.id, { amount: amount.toNumber(), paymentMethodId: pay.paymentMethodId, accountId: pay.accountId, referenceNo: pay.referenceNo, paidAt: input.docDate, note: null });
-  return { id: doc.id, docNo: doc.docNo, received, needsDetails };
+  if (amount.gt(0) && (pay.paymentMethodId || pay.split?.length)) {
+    for (const l of payLinesOf(pay.split, amount, { paymentMethodId: pay.paymentMethodId!, accountId: pay.accountId, referenceNo: pay.referenceNo })) await payPurchaseTx(tx, session, doc.id, { ...l, paidAt: input.docDate, note: null });
+  }
+  return { id: doc.id, docNo: doc.docNo, received, needsDetails, ...(untracked.length ? { untracked } : {}) };
 }
 
 /**
@@ -349,6 +358,8 @@ export type QuickPurchaseInput = {
   contactId: number; locationId: number; docDate: string; referenceNo: string | null;
   lines: Array<{ variationId: number; quantity: number; price: number }>;
   paymentMethodId: number | null; accountId: number | null;
+  /** Multi-pay: several methods adding up to the bill, in place of `paymentMethodId` */
+  split?: SplitPay[] | null;
 };
 /**
  * What a supplier sold us before (Buy stock lists these first): variation → last price paid per unit (tax included),
@@ -392,11 +403,127 @@ export async function quickPurchaseTx(tx: Tx, session: Session, input: QuickPurc
     lines: saved.map((l) => ({ lineId: l.id, quantity: Number(l.quantity), unitCost: null, lotNumber: null, mfgDate: null, expiryDate: null, updateSellPrice: null })),
   });
   const total = new Decimal(totals.grandTotal).toDecimalPlaces(2);
-  if (input.paymentMethodId != null && total.gt(0)) {
-    const [pm] = await tx.select({ ok: s.paymentMethods.allowedInPurchase }).from(s.paymentMethods).where(and(eq(s.paymentMethods.id, input.paymentMethodId), eq(s.paymentMethods.businessId, bid)));
-    if (pm && !pm.ok) throw new AppError("This payment method isn't used for supplier payments — pick another", "paymentMethodId");
+  const paid = input.paymentMethodId != null || !!input.split?.length;
+  if (paid && total.gt(0)) {
+    const pays = payLinesOf(input.split, total, { paymentMethodId: input.paymentMethodId!, accountId: input.accountId, referenceNo: null });
+    const pms = await tx.select({ ok: s.paymentMethods.allowedInPurchase }).from(s.paymentMethods).where(and(inArray(s.paymentMethods.id, pays.map((p) => p.paymentMethodId)), eq(s.paymentMethods.businessId, bid)));
+    if (pms.some((m) => !m.ok)) throw new AppError("This payment method isn't used for supplier payments — pick another", "paymentMethodId");
     const reg = await openRegisterFor(tx, session.user.id);
-    await payPurchaseTx(tx, session, doc.id, { amount: total.toNumber(), paymentMethodId: input.paymentMethodId, accountId: input.accountId, referenceNo: input.referenceNo, paidAt: input.docDate, note: null, registerId: reg?.id ?? null });
+    for (const l of pays) await payPurchaseTx(tx, session, doc.id, { ...l, referenceNo: l.referenceNo ?? input.referenceNo, paidAt: input.docDate, note: null, registerId: reg?.id ?? null });
   }
-  return { id: doc.id, docNo: doc.docNo ?? "", total: total.toFixed(2), paid: input.paymentMethodId != null, items: input.lines.length };
+  return { id: doc.id, docNo: doc.docNo ?? "", total: total.toFixed(2), paid, items: input.lines.length };
+}
+
+/** Cancelling a purchase / undoing its receipt (Purchases › Revert receipt / Cancel purchase). */
+export const purchaseStatusSchema = z.object({ id: z.coerce.number().int(), to: z.enum(["ordered", "cancelled"]), reason: z.string().trim().nullable().default(null),
+  // cancelling a paid purchase: the money comes back from the supplier, stays as their advance, or pays their other bills
+  money: z.enum(["refund", "advance", "apply"]).default("refund") });
+
+/**
+ * received → ordered (undo receipt) or → cancelled, inside the caller's transaction. Received stock is reversed (blocked
+ * if a batch is used); a purchase with an open return is refused. Cancelling a paid purchase releases its payments as
+ * `money` says (releaseDocumentPayments): refund (mirror payment, the supplier pays it back), advance (their wallet),
+ * or apply (their other received purchases, oldest first).
+ */
+export async function changePurchaseStatusTx(tx: Tx, session: Session, { id, to, reason, money }: z.infer<typeof purchaseStatusSchema>) {
+  const bid = session.business!.id;
+  const doc = (await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "purchase"))).for("update"))[0];
+  if (!doc || !inMyLocations(session, doc.locationId)) throw new AppError("Purchase not found");
+  if (doc.status === "cancelled") throw new AppError("Already cancelled");
+  if (doc.status === "received" || doc.status === "partially_received") await assertOpenPeriod(tx, bid, doc.docDate);
+  if (to === "cancelled" && !can(session, "purchase.delete")) throw new AppError("You need permission: purchase.delete");
+  const [ret] = await tx.select({ docNo: s.documents.docNo }).from(s.documents).where(and(eq(s.documents.parentId, id), eq(s.documents.type, "purchase_return"), sql`${s.documents.status} <> 'cancelled'`)).limit(1);
+  if (ret) throw new AppError(`This purchase has a return (${ret.docNo}) — cancel the return first`, undefined, "CONFLICT");
+  if (to === "cancelled" && new Decimal(doc.paidTotal).gt(0)) {
+    const deal = await liveDealOf(tx, id);
+    if (deal) throw new AppError(`Investors paid part of this purchase (${deal.dealNo}) — use Undo investment first`, undefined, "CONFLICT");
+  }
+  if ((doc.status === "received" || doc.status === "partially_received")) {
+    if (!can(session, "purchase.revert_receipt")) throw new AppError("You need permission: purchase.revert_receipt");
+    await reverseDocumentStock(tx, id, { businessId: bid, createdBy: session.user.id });
+    await tx.update(s.documentLines).set({ quantityReceived: null }).where(eq(s.documentLines.documentId, id));
+    await rebillPurchase(tx, id, "ordered"); // back to the ordered quantities and totals (H1)
+  }
+  // whatever is still allocated after the rebill (money held back from a short receipt may be back on it) is released
+  const released = to === "cancelled" ? await releaseDocumentPayments(tx, { id, contactId: doc.contactId, type: "purchase" }, money, false, session) : null;
+  if (released) await refreshPaid(tx, id);
+  // the first receipt moved doc_date to the receipt date (receivePurchaseTx); undoing it puts the order date back
+  // meta as rebillPurchase left it (its money held back from a short receipt may have come back onto the bill)
+  const [fresh] = await tx.select({ meta: s.documents.meta }).from(s.documents).where(eq(s.documents.id, id));
+  const { orderedOn, ...meta } = (fresh?.meta ?? doc.meta) as { orderedOn?: string } & Record<string, unknown>;
+  await tx.update(s.documents).set({ status: to, finalisedAt: null, cancelledAt: to === "cancelled" ? new Date() : null, cancelledReason: reason, meta: { ...meta, receipts: [] }, updatedAt: new Date(),
+    ...(orderedOn ? { docDate: new Date(orderedOn) } : {}) }).where(eq(s.documents.id, id));
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "purchase", entityId: id, action: to === "cancelled" ? "cancelled" : "reverted_to_ordered", changes: { reason, ...(released && new Decimal(released.applied).plus(released.kept).plus(released.refunded).gt(0) ? { money, ...released } : {}) } });
+  return { id, status: to };
+}
+
+/**
+ * Rewrite a purchase that is not in stock (status `ordered`) from the form: header, totals and lines. Investors' money on
+ * it sets a floor under the total. The caller holds the document row lock.
+ */
+export async function rewriteOrderedPurchaseTx(tx: Tx, session: Session, id: number, input: z.infer<typeof headerSchema>) {
+  const { lines, totals, header } = await buildPurchase(tx, session, input, id);
+  const deal = await liveDealOf(tx, id);
+  if (deal && new Decimal(totals.grandTotal).lt(new Decimal(deal.investorTotal).minus(0.005))) throw new AppError(`Investors pay ${new Decimal(deal.investorTotal).toFixed(2)} of this purchase (${deal.dealNo}) — the total can't go below that. Undo the investment first.`);
+  // Lines the stock ledger points at (a receipt, even one reverted since) are never deleted: they move to a
+  // purchase_revision record (drizzle/0099), like an edited sale's (sale_revision). Lines no ledger row names just go.
+  const [refd] = await tx.execute<{ yes: boolean }>(sql`select exists (select 1 from stock_movements where document_line_id in (select id from document_lines where document_id = ${id}))
+    or exists (select 1 from stock_layers where source_line_id in (select id from document_lines where document_id = ${id})) as yes`);
+  if (refd?.yes) {
+    const [d] = await tx.select().from(s.documents).where(eq(s.documents.id, id));
+    const [rev] = await tx.insert(s.documents).values({
+      publicId: ulid(), businessId: d!.businessId, locationId: d!.locationId, contactId: d!.contactId, type: "purchase_revision", status: "superseded", parentId: id,
+      docDate: d!.docDate, subtotal: d!.subtotal, taxAmount: d!.taxAmount, discountAmount: d!.discountAmount, grandTotal: d!.grandTotal, createdBy: session.user.id,
+      meta: { revisionOf: id, docNo: d!.docNo, editedAt: new Date().toISOString() },
+    }).returning({ id: s.documents.id });
+    await tx.update(s.documentLines).set({ documentId: rev!.id }).where(eq(s.documentLines.documentId, id));
+  } else await tx.delete(s.documentLines).where(eq(s.documentLines.documentId, id));
+  await tx.update(s.documents).set({ ...header, ...totals, updatedAt: new Date() }).where(eq(s.documents.id, id));
+  await insertLines(tx, session.business!.id, id, lines);
+  await refreshPaid(tx, id);
+  return totals;
+}
+
+/**
+ * Edit a fully received purchase in one step (docs/modules/purchases.md "Edit a received purchase"): its stock comes out
+ * (changePurchaseStatusTx → ordered), the form's header and lines are written, and every line is received again on the
+ * form's date with the batch / expiry / serials its item had before. Allowed inside Settings › Business "Edit / delete
+ * bills for (days)", while none of its stock is used (sold, moved, returned), with no open return or investors' money,
+ * and not below what was already paid. Needs purchase.update + purchase.revert_receipt + purchase.receive.
+ */
+export async function editReceivedPurchaseTx(tx: Tx, session: Session, doc: typeof s.documents.$inferSelect, input: z.infer<typeof headerSchema>) {
+  const bid = session.business!.id, id = doc.id;
+  if (!can(session, "purchase.revert_receipt") || !can(session, "purchase.receive")) throw new AppError("Editing a received purchase takes its stock out and in again — you need permission to revert and receive purchases");
+  const days = editDaysOf(session);
+  if (!inEditWindow(doc.finalisedAt ?? doc.docDate, days)) throw new AppError(editWindowMessage(days, "purchase"), undefined, "CONFLICT");
+  const deal = await liveDealOf(tx, id);
+  if (deal) throw new AppError(`Investors paid part of this purchase (${deal.dealNo}) — use Undo investment first`, undefined, "CONFLICT");
+  const used = await tx.execute<{ n: number }>(sql`select count(*)::int as n from stock_layers where source_document_id = ${id} and qty_remaining < qty_in`);
+  if (Number(used[0]?.n) > 0) throw new AppError("Some of this stock is already sold or used, so the purchase can't be edited. Make a return to the supplier, or a new purchase for the difference.", undefined, "CONFLICT");
+  // what each item came in as, to receive it again the same way
+  const before = await tx.select({ variationId: s.documentLines.variationId, quantity: s.documentLines.quantity, lotNumber: s.documentLines.lotNumber, mfgDate: s.documentLines.mfgDate, expiryDate: s.documentLines.expiryDate, serials: s.documentLines.serialNumbers })
+    .from(s.documentLines).where(eq(s.documentLines.documentId, id)).orderBy(s.documentLines.lineNo);
+  const orderedOn = (doc.meta as { orderedOn?: string }).orderedOn ?? null;
+
+  await changePurchaseStatusTx(tx, session, purchaseStatusSchema.parse({ id, to: "ordered", reason: "Edited after receipt" }));
+  await rewriteOrderedPurchaseTx(tx, session, id, input);
+
+  const now = await tx.select({ id: s.documentLines.id, lineNo: s.documentLines.lineNo, variationId: s.documentLines.variationId, quantity: s.documentLines.quantity, name: s.products.name, trackBatches: s.products.trackBatches, trackExpiry: s.products.trackExpiry })
+    .from(s.documentLines).innerJoin(s.products, eq(s.products.id, s.documentLines.productId)).where(eq(s.documentLines.documentId, id)).orderBy(s.documentLines.lineNo);
+  const left = [...before];
+  const lines = now.map((l) => {
+    const k = left.findIndex((b) => b.variationId === l.variationId);
+    const was = k >= 0 ? left.splice(k, 1)[0]! : null;
+    if (!was && (l.trackBatches || l.trackExpiry)) throw new AppError(`${l.name} is new on this purchase and needs a batch / expiry. Save the purchase without it, then add it as a new purchase.`, "lines");
+    // serial-tracked units come back with their numbers while the quantity is unchanged
+    const serials = was?.serials?.length && new Decimal(was.quantity).eq(l.quantity) ? was.serials : undefined;
+    return { lineId: l.id, quantity: Number(l.quantity), unitCost: null, lotNumber: was?.lotNumber ?? null, mfgDate: was?.mfgDate ? String(was.mfgDate).slice(0, 10) : null, expiryDate: was?.expiryDate ? String(was.expiryDate).slice(0, 10) : null, updateSellPrice: null, serials };
+  });
+  await receivePurchaseTx(tx, session, receiveSchema.parse({ id, receivedAt: input.docDate, lines }));
+  // the order date stays the one the purchase was first ordered on
+  if (orderedOn) await tx.execute(sql`update documents set meta = jsonb_set(meta, '{orderedOn}', to_jsonb(${orderedOn}::text)) where id = ${id}`);
+  const [after] = await tx.select({ grandTotal: s.documents.grandTotal, paidTotal: s.documents.paidTotal }).from(s.documents).where(eq(s.documents.id, id));
+  if (after && new Decimal(after.paidTotal).gt(new Decimal(after.grandTotal).plus(0.005))) throw new AppError(`${new Decimal(after.paidTotal).toFixed(2)} is already paid to the supplier — the new total (${new Decimal(after.grandTotal).toFixed(2)}) can't be below that. Remove a payment first.`, undefined, "CONFLICT");
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "purchase", entityId: id, action: "edited_after_receipt", changes: { grandTotal: after?.grandTotal } });
+  return { id, docNo: doc.docNo };
 }

@@ -18,7 +18,7 @@ type Today = { received: string; paid: string; expenses: string };
  * switches in one card. On a phone the other screens open as a page of their own.
  */
 export function SimpleMore({
-  sym, locationId, locationName, register, canRegister, onRegister, canMoney, onMoney, screens, prefs, pref, practice, uiLocked, onClassic, canAutoPrint, onGuide, sheetOpen = false,
+  sym, locationId, locationName, register, canRegister, onRegister, onSignOut, canMoney, onMoney, screens, prefs, pref, practice, canEditPrice = false, uiLocked, onClassic, canAutoPrint, onGuide, sheetOpen = false, printerLabel, onPrinter,
 }: {
   /** a money / stock sheet is open over this tab: today's totals load again when it closes */
   sheetOpen?: boolean;
@@ -28,15 +28,21 @@ export function SimpleMore({
   register: { id: number; opening: string; cash: string; sales: number } | null;
   canRegister: { open: boolean; close: boolean };
   onRegister: () => void;
+  onSignOut: () => boolean;
   canMoney: { receive: boolean; pay: boolean; expense?: boolean; purchase?: boolean; makeStock?: boolean };
   onMoney: (s: MoneySheet) => void;
   screens: Screen[];
   prefs: DevicePrefs;
-  pref: (name: "lang" | "textSize" | "sound" | "speak" | "print" | "practice", value: string) => void;
+  pref: (name: "lang" | "textSize" | "sound" | "speak" | "print" | "preview" | "practice" | "startOn", value: string) => void;
   practice: boolean;
+  /** pos.edit_price: offer "When I tap an item, type the Quantity / Price". */
+  canEditPrice?: boolean;
   uiLocked: boolean;
   onClassic: () => void;
   canAutoPrint: boolean;
+  /** "Printer for this counter": which one now, and the panel to change it. */
+  printerLabel?: string;
+  onPrinter?: () => void;
   onGuide: () => void;
 }) {
   const t = useT();
@@ -160,6 +166,18 @@ export function SimpleMore({
                   {toggle(prefs.print, () => pref("print", prefs.print ? "0" : "1"), t("Print the receipt"))}
                 </div>
               )}
+              {canAutoPrint && prefs.print && (
+                <div className={`${row} active:bg-white`}>
+                  <span className="min-w-0 flex-1"><span className="block text-[16px] font-semibold">{t("Show print preview")}</span><span className="block text-[13.5px] text-ink-soft">{t("See the receipt first, then tap Print. Off: it prints straight away")}</span></span>
+                  {toggle(prefs.preview, () => pref("preview", prefs.preview ? "0" : "1"), t("Show print preview"))}
+                </div>
+              )}
+              {onPrinter && (
+                <button type="button" onClick={onPrinter} className={row}>
+                  <span className="min-w-0 flex-1"><span className="block text-[16px] font-semibold">{t("Printer for this counter")}</span><span className="block truncate text-[13.5px] text-ink-soft">{printerLabel}</span></span>
+                  <Icon name="chevron" className="h-5 w-5 shrink-0 -rotate-90 text-ink-soft" />
+                </button>
+              )}
               <div className={`${row} active:bg-white`}>
                 <span className="min-w-0 flex-1"><span className="block text-[16px] font-semibold">{t("Practice mode")}</span><span className="block text-[13.5px] text-ink-soft">{t("Try selling without saving anything — no bills, no stock, no money")}</span></span>
                 {toggle(practice, () => pref("practice", practice ? "0" : "1"), t("Practice mode"))}
@@ -172,6 +190,16 @@ export function SimpleMore({
                 <span className="min-w-0 flex-1"><span className="block text-[16px] font-semibold">{t("Speak the total")}</span><span className="block text-[13.5px] text-ink-soft">{t("After each bill the tablet says the change or the total out loud")}</span></span>
                 {toggle(prefs.speak, () => pref("speak", prefs.speak ? "0" : "1"), t("Speak the total"))}
               </div>
+              {canEditPrice && (
+                <div className="border-b border-line-soft px-4 py-3">
+                  <div className="text-[16px] font-semibold">{t("When I tap an item, type the")}</div>
+                  <div className="mb-2 text-[13.5px] text-ink-soft">{t("Where the cursor starts in the item sheet")}</div>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={() => pref("startOn", "qty")} className={chip(!prefs.startOnPrice)}>{t("Quantity")}</button>
+                    <button type="button" onClick={() => pref("startOn", "price")} className={chip(prefs.startOnPrice)}>{t("Price")}</button>
+                  </div>
+                </div>
+              )}
               <div className="border-b border-line-soft px-4 py-3">
                 <div className="mb-2 text-[16px] font-semibold">{t("Language")}</div>
                 <div className="flex flex-wrap gap-2">{LANGS.map((l) => <button key={l.code} type="button" onClick={() => pref("lang", l.code)} className={chip(prefs.lang === l.code)}>{l.label}</button>)}</div>
@@ -194,7 +222,7 @@ export function SimpleMore({
                   <Icon name="chevron" className="h-5 w-5 shrink-0 -rotate-90 text-ink-soft" />
                 </button>
               )}
-              <a href="/logout" className={row}>
+              <a href="/logout" onClick={(e) => { if (!onSignOut()) e.preventDefault(); }} className={row}>
                 <span className="grid h-8 w-8 shrink-0 place-items-center text-ink-soft"><Icon name="logout" className="h-5 w-5" /></span>
                 <span className="flex-1 text-[16px] font-semibold">{t("Sign out")}</span>
               </a>

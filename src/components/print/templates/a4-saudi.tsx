@@ -1,7 +1,8 @@
 /**
  * `a4.saudi` — Saudi Arabia, boxed and bilingual (docs/33 §2): ZATCA tax / simplified invoice, credit and debit note.
- * Every field sits in a box with its English label, the value and its Arabic label; seller and buyer side by side
- * with VAT no., CR no. and national address; bilingual column headings; the QR box bottom-left.
+ * Standard header (English name and address, logo, Arabic name with the VAT and CR no.); every field in a box with
+ * its English label, the value and its Arabic label; seller and buyer side by side (the buyer's empty rows left off);
+ * bilingual column headings; the QR box bottom-left.
  * Locked for ZATCA (templates/index.ts): the buyer's VAT no., the QR, Arabic.
  */
 import type { PrintDoc } from "@/lib/print/doc";
@@ -53,11 +54,53 @@ function PartyBox({ title, ar, rows, s }: { title: string; ar: string; s: Templa
   );
 }
 
-export const A4_SAUDI_SECTIONS = ["header", "title", "details", "party", "items", "words", "notes", "totals", "qr", "terms", "signature", "footer"] as const;
+/** amount in words · QR · totals side by side (layout join, templates/index.ts) */
+export const A4_SAUDI_SECTIONS = ["header", "title", "details", "party", "items", "words", "notes", "qr", "totals", "terms", "signature", "footer"] as const;
 /** ZATCA: the tax invoice heading, its number and dates, seller and buyer with VAT nos., and the QR always print */
 export const A4_SAUDI_REQUIRED = ["title", "details", "party", "qr"] as const;
 /** ZATCA: the taxable value and the VAT total always print */
 export const ZATCA_TOTALS = ["totals.taxable", "totals.tax"] as const;
+
+/** Header: English name left, logo middle, Arabic name right; or the company's letterhead / HTML. Also on a4-saudi-grid. */
+export function SaudiHeader({ doc, s }: { doc: PrintDoc; s: TemplateSettings }) {
+  const n = sellerNames(doc, s);
+  const sl = doc.seller;
+  const logo = s.header.logoUrl || sl.logoUrl;
+  const crn = sl.crn || sl.otherId;
+  // an Arabic national address sits on the Arabic side of the header
+  const arAddress = /[\u0600-\u06FF]/.test(sl.address ?? "");
+  return wideHeader(doc, s) ? (
+    s.header.mode === "html" ? <HtmlBlock doc={doc} s={s} which="header" /> : (
+      // eslint-disable-next-line @next/next/no-img-element -- print page: the company's letterhead
+      <img src={s.header.letterheadUrl} alt="" className="block max-h-[38mm] w-full object-contain" />
+    )
+  ) : (
+    // the standard header, mirrored: English left (name, address, VAT / CR no., contact), logo in the middle,
+    // Arabic right (name, address, الرقم الضريبي / السجل التجاري) — from Business profile and Settings › ZATCA
+    <header className="grid grid-cols-[1fr_auto_1fr] items-center gap-5 border-b-2 border-[var(--accent)] pb-3">
+      <div className="space-y-0.5">
+        <div className="text-[1.5em] font-bold leading-tight">{n.en}</div>
+        {sl.branch && <F s={s} k="seller.branch"><div className="font-medium">{sl.branch}</div></F>}
+        {sl.address && !arAddress && <F s={s} k="seller.address"><div className="muted">{sl.address}</div></F>}
+        {s.header.lines.length > 0 && <F s={s} k="seller.lines">{s.header.lines.map((l, i) => <div key={i} className="muted">{l}</div>)}</F>}
+        <div><span className="muted">VAT No.: </span><span className="font-mono font-semibold">{sl.taxNumber || "—"}</span></div>
+        {crn && <F s={s} k="seller.crNo"><div><span className="muted">CR No.: </span><span className="font-mono font-semibold">{crn}</span></div></F>}
+        {(sl.phone || sl.email) && <F s={s} k="seller.contact"><div className="muted">{[sl.phone && `Tel: ${sl.phone}`, sl.email].filter(Boolean).join(" · ")}</div></F>}
+      </div>
+      {logo ? (
+        // eslint-disable-next-line @next/next/no-img-element -- print page: the logo is on any host
+        <img src={logo} alt="" className="h-24 w-24 object-contain" />
+      ) : <div />}
+      <div className="ar space-y-0.5 text-right">
+        {/* no Arabic name set: the English one is on the left, not printed twice */}
+        {n.ar && <div className="text-[1.5em] font-bold leading-tight">{n.ar}</div>}
+        {sl.address && arAddress && <F s={s} k="seller.address"><div className="muted">{sl.address}</div></F>}
+        <div><span className="muted">{AR.vat}: </span><span className="font-mono font-semibold" dir="ltr">{sl.taxNumber || "—"}</span></div>
+        {crn && <F s={s} k="seller.crNo"><div><span className="muted">{AR.crn}: </span><span className="font-mono font-semibold" dir="ltr">{crn}</span></div></F>}
+      </div>
+    </header>
+  );
+}
 
 export function A4Saudi(p: TemplateProps) {
   const { doc, s } = p;
@@ -68,34 +111,11 @@ export function A4Saudi(p: TemplateProps) {
   const qr = qrOf(doc, s);
   const w = wordsOf(doc, s);
   const sl = doc.seller;
-  const logo = s.header.logoUrl || sl.logoUrl;
   return (
     <A4Sheet {...p} extraCss={CSS}>
       <div className="sa space-y-3">
         <Sections s={s} order={A4_SAUDI_SECTIONS} required={A4_SAUDI_REQUIRED} parts={{
-          // header: English name left, logo middle, Arabic name right; or the company's letterhead / HTML
-          header: wideHeader(doc, s) ? (
-            s.header.mode === "html" ? <HtmlBlock doc={doc} s={s} which="header" /> : (
-              // eslint-disable-next-line @next/next/no-img-element -- print page: the company's letterhead
-              <img src={s.header.letterheadUrl} alt="" className="block max-h-[38mm] w-full object-contain" />
-            )
-          ) : (
-            <header className="grid grid-cols-[1fr_auto_1fr] items-center gap-4 border-b-2 border-[var(--accent)] pb-3">
-              <div>
-                <div className="text-[1.6em] font-bold leading-tight">{n.en}</div>
-                {sl.branch && <F s={s} k="seller.branch"><div className="font-medium">{sl.branch}</div></F>}
-                {s.header.lines.length > 0 && <F s={s} k="seller.lines">{s.header.lines.map((l, i) => <div key={i} className="muted">{l}</div>)}</F>}
-                {(sl.phone || sl.email) && <F s={s} k="seller.contact"><div className="muted">{[sl.phone, sl.email].filter(Boolean).join(" · ")}</div></F>}
-              </div>
-              {logo ? (
-                // eslint-disable-next-line @next/next/no-img-element -- print page: the logo is on any host
-                <img src={logo} alt="" className="h-16 w-16 object-contain" />
-              ) : <div />}
-              <div className="ar text-right">
-                <div className="text-[1.6em] font-bold leading-tight">{n.ar || n.en}</div>
-              </div>
-            </header>
-          ),
+          header: <SaudiHeader doc={doc} s={s} />,
 
           title: (
             <div className="flex items-center justify-between rounded-sm bg-[var(--accent)] px-3 py-1.5 text-white">
@@ -123,12 +143,13 @@ export function A4Saudi(p: TemplateProps) {
                 ["CR no.", AR.crn, sl.crn || sl.otherId, true, "seller.crNo"],
                 ["Address", AR.address, sl.address],
               ]} />
-              <PartyBox s={s} title={doc.partyRole === "Bill to" ? "Buyer" : doc.partyRole} ar={AR.buyer} rows={[
+              {/* a row with nothing to say is left off (walk-in, no phone…); a standard (B2B) invoice keeps the buyer's VAT no. */}
+              <PartyBox s={s} title={doc.partyRole === "Bill to" ? "Buyer" : doc.partyRole} ar={AR.buyer} rows={([
                 ["Name", AR.name, c ? [c.name, c.company].filter(Boolean).join(" · ") : "Walk-in customer · عميل نقدي"],
                 ["VAT no.", AR.vat, c?.taxNumber, true],
                 ["Phone", AR.phone, c?.phone, false, "party.phone"],
                 ["Address", AR.address, c?.address, false, "party.address"],
-              ]} />
+              ] as Array<[string, string, string | null | undefined, boolean?, string?]>).filter(([en, , v]) => !!v || (en === "VAT no." && doc.saudiKind === "standard"))} />
             </div>
           ),
 
@@ -157,10 +178,11 @@ export function A4Saudi(p: TemplateProps) {
           ),
 
           qr: qr ? (
-            <div className="keep pt-2">
-              <div className="box inline-block p-1.5">
+            <div className="keep flex flex-col items-center gap-1">
+              <div className="box p-1.5">
                 <div className="[&>svg]:h-full [&>svg]:w-full" style={{ width: `${QR_MM[s.qr.size]}mm`, height: `${QR_MM[s.qr.size]}mm` }} dangerouslySetInnerHTML={{ __html: qr.svg }} />
               </div>
+              {qr.kind === "zatca" && <div className="muted text-center text-[0.8em] leading-tight">ZATCA e-invoice QR<div className="ar">رمز الفاتورة الإلكترونية</div></div>}
             </div>
           ) : null,
 
@@ -202,8 +224,8 @@ function Items({ doc, f, s }: { doc: PrintDoc; f: PrintFormat; s: TemplateProps[
     { key: "rate", th: <Th en="Unit price" ar={AR.unitPrice} r />, thClass: "r", tdClass: "r", td: (r) => f.n2(r.rateExc) },
     ...(disc ? [{ key: "discount", th: <Th en="Discount" ar={AR.discount} r />, thClass: "r", tdClass: "r", td: (r) => (Number(r.discExc) > 0.004 ? f.n2(r.discExc) : "—") } satisfies Col] : []),
     { key: "taxable", th: <Th en="Taxable" ar="الخاضع للضريبة" r />, thClass: "r", tdClass: "r", td: (r) => f.n2(r.taxable) },
-    { key: "tax", th: <Th en="VAT %" ar={AR.taxRate} r />, thClass: "r", tdClass: "r", td: (r) => `${r.taxRate}%` },
-    { key: "tax", th: <Th en="VAT" ar={AR.taxAmount} r />, thClass: "r", tdClass: "r", td: (r) => f.n2(r.tax) },
+    // one column: the VAT with its rate in brackets, "3.65 (15%)"
+    { key: "tax", th: <Th en="VAT (rate)" ar={`${AR.taxAmount} (${AR.taxRate})`} r />, thClass: "r", tdClass: "r whitespace-nowrap", td: (r) => `${f.n2(r.tax)} (${r.taxRate}%)` },
     { key: "amount", th: <Th en="Total incl. VAT" ar="المجموع شامل الضريبة" r />, thClass: "r", tdClass: "r font-semibold", td: (r) => f.n2(r.amount) },
   ];
   // ZATCA: the VAT columns stay on a tax invoice whatever the company hides

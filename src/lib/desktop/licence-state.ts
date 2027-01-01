@@ -25,6 +25,8 @@ export async function desktopLicenceSub(): Promise<SubInfo | null> {
       : { state: "active", readOnly: false, planName: p.plan, periodEnd: p.renewBy, graceUntil: p.graceUntil, daysLeft: null, features: p.features ?? {}, source: "licence", licenceStatus: p.status };
     cache = { mtime, info, issuedAt: p ? new Date(p.issuedAt).getTime() : 0 };
     if (ours) await licenceSeen(cache.issuedAt);
+    // docs/39 §12.6 (V2): a newer copy of the company's registered details → into this PC's business (once per file change)
+    if (ours && p.company) await import("./company-details").then((m) => m.applyCompanyDetails(p.company!)).catch((e) => console.error("company details", e));
   }
   if (await clockTurnedBack()) return clockBack();
   // a licence issued "tomorrow" means this PC's clock is behind

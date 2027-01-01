@@ -13,7 +13,7 @@ import { headingFor, label, type TemplateSettings } from "./settings";
 const ascii = (s: string) => /^[\x20-\x7e]*$/.test(s);
 /** Printer-safe: currency signs become their code, everything else non-ASCII is dropped. */
 export function toAscii(s: string, currency = ""): string {
-  return s.replace(/[₹﷼]|ر\.س|د\.إ/g, currency ? `${currency} ` : "").replace(/[–—]/g, "-").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/·/g, "-").replace(/[^\x20-\x7e]/g, "").replace(/\s{2,}/g, " ").trim();
+  return s.replace(/[₹﷼\u20c1\u20c3]|ر\.س|د\.إ/g, currency ? `${currency} ` : "").replace(/[–—]/g, "-").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/·/g, "-").replace(/[^\x20-\x7e]/g, "").replace(/\s{2,}/g, " ").trim();
 }
 
 const padR = (s: string, n: number) => (s.length >= n ? s.slice(0, n) : s + " ".repeat(n - s.length));

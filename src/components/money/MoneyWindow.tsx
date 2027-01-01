@@ -1,4 +1,5 @@
 "use client";
+import { branchRepick, payChoices } from "@/lib/payments/branch-accounts";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
@@ -40,7 +41,7 @@ const sideOf = (dir: Dir, r: Row): "customer" | "supplier" | null => {
 };
 const snapKey = (dir: Dir, r: Row) => (r.party ? `${r.party.kind}:${r.party.id}:${sideOf(dir, r) ?? ""}` : "");
 
-export function MoneyWindow({ initialTab, initialParty = null, methods, accounts, locations, defaultLocationId, sym, today, canCancel, canStatement, canNewHead }: {
+export function MoneyWindow({ initialTab, initialParty = null, methods: allMethods, accounts: allAccounts, locations, defaultLocationId, sym, today, canCancel, canStatement, canNewHead }: {
   initialTab: Dir; initialParty?: PartyOption | null; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; locations: Array<{ id: number; name: string }>;
   defaultLocationId: number | null; sym: string; today: string; canCancel: boolean; canStatement: boolean; canNewHead: boolean;
 }) {
@@ -57,6 +58,8 @@ export function MoneyWindow({ initialTab, initialParty = null, methods, accounts
   // How + where: a method (cash, UPI, card, bank…) and the account the money lands in / leaves from. A row's `via` is
   // "methodId:accountId". The account list is the method's linked accounts (all open accounts when none are linked);
   // with exactly one — or the method's default — it is picked for you, otherwise it must be chosen.
+  // A branch with its own payment accounts shows only its ways of paying.
+  const { methods, accounts } = useMemo(() => payChoices(allMethods, allAccounts, Number(locationId) || null), [allMethods, allAccounts, locationId]);
   const payMethods = useMemo(() => methods.filter((m) => m.kind !== "credit"), [methods]);
   const accountsFor = useCallback((methodId: string) => {
     const m = payMethods.find((x) => String(x.id) === methodId);
@@ -84,6 +87,13 @@ export function MoneyWindow({ initialTab, initialParty = null, methods, accounts
   // there is always one empty row at the bottom to type into: filling the last row adds the next (with the same "paid via")
   const withTail = (rs: Row[]) => (rs.length && !filled(rs.at(-1)!) ? rs : [...rs, blank(rs.at(-1)?.via ?? cashVia)]);
   const [rows, setRows] = useState<Row[]>(() => (initialParty ? withTail([{ ...blank(cashVia), party: initialParty, mode: initialParty.modes[0] ?? "" }]) : [blank(cashVia)]));
+
+  const pickLocation = (v: string) => {
+    setLocationId(v);
+    const next = payChoices(allMethods, allAccounts, Number(v) || null).methods.filter((m) => m.kind !== "credit");
+    if (!branchRepick(next, null)) return; // no branch has its own accounts: the rows keep theirs
+    setRows((rs) => rs.map((r) => { const to = branchRepick(next, r.via.split(":")[0])!; return { ...r, via: `${to.method?.id ?? ""}:${to.accountId ?? ""}` }; }));
+  };
 
   const [focusRow, setFocusRow] = useState(0);
   const [snaps, setSnaps] = useState<Record<string, PartySnapshot | null | "loading">>({});
@@ -245,7 +255,7 @@ export function MoneyWindow({ initialTab, initialParty = null, methods, accounts
           <SideSection title="Voucher">
             <div className="grid grid-cols-2 gap-2">
               <Field label="Date" required><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></Field>
-              <Field label="Branch" required><Select value={locationId} onChange={(e) => setLocationId(e.target.value)}>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>
+              <Field label="Branch" required><Select value={locationId} onChange={(e) => pickLocation(e.target.value)}>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>
             </div>
             <Field label="Note"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Printed on the voucher" /></Field>
           </SideSection>

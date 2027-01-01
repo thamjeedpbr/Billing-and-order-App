@@ -41,7 +41,7 @@ export default async function LanesPage({ searchParams }: { searchParams: Promis
         </>}
       />
 
-      <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
+      <div className="stat-strip mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
         <Stat label="Lanes" value={rows.length} hint={`${rows.filter((r) => r.status === "active").length} active`} />
         <Stat label="Stops" value={totalStops} hint={unmapped > 0 ? `${unmapped} without a map pin` : "all on the map"} tone={unmapped > 0 ? "amber" : "neutral"} />
         <Stat label="Owed on the rounds" value={fmt(totalDue, sym)} hint="every stop, all time" tone={totalDue > 0 ? "red" : "green"} />

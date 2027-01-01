@@ -7,6 +7,7 @@ import { EMPLOYMENT_TYPES, STAFF_STATUSES } from "@/lib/db/schema";
 import { listStaff, saveProfileTx, saveDocumentTx, updateDocumentTx, removeDocumentTx, saveReminderTx, doneReminderTx, removeReminderTx, type StaffListQuery } from "./hrm";
 import { requirePermission } from "@/lib/auth/session";
 import { PAGE_SIZE } from "@/lib/list-params";
+import { PL_MODULES } from "@/lib/pl-modules";
 
 /** docs/32 — Staff & HR actions: Zod parse → permission → service in one transaction (CLAUDE.md conventions). */
 
@@ -34,6 +35,8 @@ const profileSchema = z.object({
   status: z.enum(STAFF_STATUSES).default("active"), leftOn: day, leavingReason: txt,
   dateOfBirth: day, gender: txt, nationality: txt, address: txt, emergencyName: txt, emergencyPhone: txt, notes: txt,
   bankName: txt, bankAccountName: txt, bankAccountNo: txt, bankIban: txt, bankIfsc: txt, bankRouting: txt,
+  // profit by module: "" = whole business; left out = unchanged
+  plModule: z.preprocess((v) => (v === "" ? null : v), z.enum(PL_MODULES).nullable().optional()),
 });
 export const saveStaffProfile = action({
   schema: profileSchema, permission: "hrm.manage",

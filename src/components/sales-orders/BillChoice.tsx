@@ -23,7 +23,7 @@ export function useBillChoice(sym: string): { choose: (orderId: number, contactI
   };
   const b = ask?.bill;
   const dialog = ask && b ? (
-    <Modal title="Add to today's bill?" onClose={() => ask.done(null)} width="w-[440px]">
+    <Modal top title="Add to today's bill?" onClose={() => ask.done(null)} width="w-[440px]">
       <div className="flex flex-col gap-3">
         <p className="text-[13px] text-ink">
           <b>{b.customer}</b> already has a bill today. Add this order to it, or start a new bill?

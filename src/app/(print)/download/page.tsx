@@ -9,7 +9,11 @@ import { Wordmark } from "@/components/brand/Logo";
  * public, the closed-test steps before that (playListed asks Play).
  */
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Download Quikpair ERP", description: "Quikpair ERP for Windows, Mac and Android tablets" };
+export const metadata = {
+  title: "Download Quikpair ERP for Windows, Mac and Android",
+  description: "Download Quikpair ERP: the offline-capable POS and ERP desktop app for Windows and Mac, plus the Android tablet app. Keeps billing when the internet drops.",
+  alternates: { canonical: "https://erp.quikpair.com/download" },
+};
 
 const mb = (n: number) => `${Math.round(n / 1048576)} MB`;
 const day = (iso: string) => new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric" }).format(new Date(iso));
@@ -26,7 +30,7 @@ export default async function DownloadPage() {
       steps: ["Open the downloaded setup file.", <>If Windows says <i>Windows protected your PC</i>, choose <b>More info → Run anyway</b>.</>, "Follow the steps. The app is added to the Start menu and the desktop."],
       update: "Updates install themselves." },
     { key: "mac", name: "Mac", note: "Apple Silicon (M1 and later)", file: r?.mac ?? null,
-      steps: ["Open the .dmg and drag Billing & Orders into Applications.", <>The first time only: <b>right-click</b> the app → <b>Open</b> → <b>Open</b>.</>],
+      steps: ["Open the .dmg and drag Quikpair ERP into Applications.", <>The first time only: <b>right-click</b> the app → <b>Open</b> → <b>Open</b>.</>],
       update: "To update, download the new version and replace the app." },
     { key: "android", name: "Android tablet", note: "Android 8 or later — for counters and waiters", file: r?.android ?? null,
       steps: ["Open the download on the tablet (Chrome → Downloads).", <>If Android asks, allow <b>Install unknown apps</b> for Chrome, then tap <b>Install</b>.</>, "Open Quikpair ERP and sign in. With a shop PC set, it switches to it when the internet drops."],

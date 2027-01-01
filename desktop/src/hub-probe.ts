@@ -1,4 +1,5 @@
 import { app } from "electron";
+import { dataDir } from "./companies";
 import { execFile } from "node:child_process";
 import dgram from "node:dgram";
 import { writeFileSync } from "node:fs";
@@ -107,13 +108,13 @@ export async function probeHub(p: ProbeInput): Promise<void> {
     discovery: p.sharing && lan ? await answersDiscovery(lan.address) : null,
     otherHubs, lastBackupAt: p.lastBackupAt, backupDir: p.backupDir, sharing: p.sharing, port: p.sharing ? p.port : null,
   };
-  writeFileSync(path.join(app.getPath("userData"), "hub-status.json"), JSON.stringify(status));
+  writeFileSync(path.join(dataDir(), "hub-status.json"), JSON.stringify(status)); // read by the open company's app server
 }
 
 /** Windows: allow this app in from private networks. Windows asks the user for permission (UAC). */
 export async function fixFirewall(): Promise<{ ok: boolean; error?: string }> {
   if (process.platform !== "win32") return { ok: false, error: "Only on Windows — on a Mac allow the app in System Settings › Network › Firewall." };
-  const args = `advfirewall firewall add rule name="Billing & Orders (shop Wi-Fi)" dir=in action=allow program="${appPath().replace(/"/g, "")}" enable=yes profile=private`;
+  const args = `advfirewall firewall add rule name="Quikpair ERP (shop Wi-Fi)" dir=in action=allow program="${appPath().replace(/"/g, "")}" enable=yes profile=private`;
   const out = await powershell(`try { $p = Start-Process -FilePath netsh -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList ${psq(args)}; Write-Output $p.ExitCode } catch { Write-Output 'cancelled' }`, 120_000);
   const r = out.trim();
   return r === "0" ? { ok: true } : { ok: false, error: r === "cancelled" ? "Windows didn't get permission — try again and click Yes." : `Windows couldn't add the rule (${r || "no answer"}).` };

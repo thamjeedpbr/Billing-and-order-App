@@ -6,7 +6,7 @@ import type { PayBasis, PayCycle, DayRule, PayrollStatus, PayPart, BenefitKind, 
 import { getDb } from "@/lib/db/client";
 import { AppError } from "@/lib/errors";
 import { assertServerSession, can, type Session } from "@/lib/auth/session";
-import { assertAccountsMine } from "@/lib/auth/locations";
+import { assertAccountsMine, payingBranch } from "@/lib/auth/locations";
 import { logEvent } from "@/lib/db/log";
 import { calcPay, dayCount, type AllowanceIn, type ItemIn, type PayRow } from "@/lib/payroll-calc";
 import { nextNumber } from "./numbering";
@@ -23,6 +23,7 @@ import { payFigures } from "@/lib/attendance-calc";
 import { deductionContext } from "./deductions";
 import type { Tx } from "./stock";
 import { atLocalDate } from "@/lib/dates";
+import { assertDayOpen } from "./day-lock";
 import { assertOpenPeriod } from "./period-lock";
 
 /**
@@ -538,7 +539,7 @@ export async function payRunTx(tx: Tx, session: Session, input: PayRunInput) {
   const bid = session.business!.id;
   const run = await lockRun(tx, bid, input.runId);
   if (run.status !== "approved") throw new AppError(run.status === "draft" ? "Approve the run before paying it" : run.status === "paid" ? "This run is already paid" : "This run is cancelled");
-  const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: 1, referenceNo: null, tendered: null }]);
+  const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: 1, referenceNo: null, tendered: null }], { locationId: payingBranch(session) });
   if (!m || m.kind === "credit") throw new AppError("Pick how it was paid", "paymentMethodId");
   await assertAccountsMine(tx, session, [input.accountId]);
   const reg = await openRegisterFor(tx, session.user.id);
@@ -549,6 +550,7 @@ export async function payRunTx(tx: Tx, session: Session, input: PayRunInput) {
   // the business's own day, and never into a locked period (review H5)
   const at = atLocalDate(input.paidOn, session.business!.timeZone);
   await assertOpenPeriod(tx, bid, at);
+  for (const b of new Set(lines.map((l) => l.locationId))) await assertDayOpen(tx, bid, { id: b }, at);
   let paid = 0, total = new Decimal(0);
   for (const l of lines) {
     const due = new Decimal(l.due).toDecimalPlaces(2);

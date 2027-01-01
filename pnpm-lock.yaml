@@ -8,6 +8,9 @@ patchedDependencies:
   '@opennextjs/cloudflare@1.20.6':
     hash: 4ee1266139afaabfd214d99c8c2bfc950408deb06ee8bc49381dd67cffd54512
     path: patches/@opennextjs__cloudflare@1.20.6.patch
+  postgres@3.4.9:
+    hash: 9b7812579eb38fe206778f4fd28b1c2797c2ac8939d3df7da2c6f819e346cdca
+    path: patches/postgres@3.4.9.patch
 
 importers:
 
@@ -45,7 +48,7 @@ importers:
         version: 10.6.0
       drizzle-orm:
         specifier: ^0.45.2
-        version: 0.45.2(@cloudflare/workers-types@5.20260914.1)(@electric-sql/pglite@0.5.16)(postgres@3.4.9)
+        version: 0.45.2(@cloudflare/workers-types@5.20260914.1)(@electric-sql/pglite@0.5.16)(postgres@3.4.9(patch_hash=9b7812579eb38fe206778f4fd28b1c2797c2ac8939d3df7da2c6f819e346cdca))
       jspdf:
         specifier: ^4.2.1
         version: 4.2.1
@@ -60,7 +63,7 @@ importers:
         version: 1.17.1
       postgres:
         specifier: ^3.4.9
-        version: 3.4.9
+        version: 3.4.9(patch_hash=9b7812579eb38fe206778f4fd28b1c2797c2ac8939d3df7da2c6f819e346cdca)
       qrcode:
         specifier: 1.5.4
         version: 1.5.4
@@ -7205,11 +7208,11 @@ snapshots:
       esbuild: 0.25.12
       tsx: 4.23.13
 
-  drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260914.1)(@electric-sql/pglite@0.5.16)(postgres@3.4.9):
+  drizzle-orm@0.45.2(@cloudflare/workers-types@5.20260914.1)(@electric-sql/pglite@0.5.16)(postgres@3.4.9(patch_hash=9b7812579eb38fe206778f4fd28b1c2797c2ac8939d3df7da2c6f819e346cdca)):
     optionalDependencies:
       '@cloudflare/workers-types': 5.20260914.1
       '@electric-sql/pglite': 0.5.16
-      postgres: 3.4.9
+      postgres: 3.4.9(patch_hash=9b7812579eb38fe206778f4fd28b1c2797c2ac8939d3df7da2c6f819e346cdca)
 
   dunder-proto@1.0.1:
     dependencies:
@@ -8652,7 +8655,7 @@ snapshots:
       picocolors: 1.1.1
       source-map-js: 1.2.1
 
-  postgres@3.4.9: {}
+  postgres@3.4.9(patch_hash=9b7812579eb38fe206778f4fd28b1c2797c2ac8939d3df7da2c6f819e346cdca): {}
 
   prelude-ls@1.2.1: {}
 

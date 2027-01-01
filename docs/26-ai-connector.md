@@ -13,6 +13,7 @@ A remote MCP server that lets Claude, ChatGPT, Gemini, Cursor and other AI apps 
 | 3 | Write actions in the catalog (each `action()`'s own Zod schema), confirm-before-write "common jobs" in the server instructions | **done** |
 | 4 | Settings › AI assistants (setup steps per app, Mine / Everyone, activity, make read only), Super admin › AI assistants (overview, Disconnect all, Block an app) | **done** |
 | 5 | Prune job (audit > 90 days, expired codes, unused clients), the blueprint's remaining tests, the gaps found against Quikpair's connector | **done** |
+| 6 | Changes as filled-in forms (`review_change`), `how_to` guides, bulk prices and the actions that were missing | **done** (not yet tried inside the real ChatGPT and Claude) |
 
 ## How a request runs
 
@@ -57,14 +58,15 @@ Read & write connections get the write entries in `lib/mcp/writes.ts`, each as i
 | Expenses | `expenses.create`, `expenses.update`, `expenses.pay` |
 | Stock | `stock.adjust`, `stock.transfer`, `stock.transfer_send`, `stock.transfer_receive` |
 | Orders | `sales_orders.create`, `sales_orders.confirm` |
-| Repairs | `repairs.create`, `.update`, `.set_status`, `.assign`, `.add_part`, `.take_advance`, `.approve_estimate`, `.deliver` |
+| Repairs | `repairs.create`, `.update`, `.set_status`, `.assign`, `.transfer`, `.add_part`, `.take_advance`, `.approve_estimate`, `.deliver` |
+| Repair prices | `repair_prices.set` (prices of models and default charges), `.set_issue` (add or change an issue); read with `repair_prices.list` |
 | Rentals | `rentals.create`, `.confirm`, `.hand_over`, `.extend`, `.take_back`, `.settle` (+ read-only `rentals.quote`, `.extend_preview`, `.take_back_preview`) |
 | Used phones | `used_devices.buy`, `.update`, `.pay_seller` |
 | Staff & HR | `leave.book`, `leave.decide` (`hrm.attendance.manage`), `leave.ask`, `leave.take_back` (`hrm.self`, their own only), `reminders.add` (`hrm.manage`). Reads: `staff.list`, `staff.alerts`, `leave.requests`, `leave.balances`, `attendance.summary`, `payroll.runs`, `my_hr.read`. Never payroll approve / pay, settlements or pay changes. |
 
 **Guards on every action tool (`runAction` in tools.ts):**
 - **Read & write only** — the gate refuses writes on a read-only connection.
-- **`confirmed: true`** is required; without it nothing runs and the model is told to show the user a summary first. The server instructions say the same, with a "common jobs" section (`lib/mcp/instructions.ts`) on Read & write connections.
+- **`confirmed: true`** is required; without it nothing runs and the model is told to show the change with `review_change` first (slice 6). The server instructions say the same, with a "common jobs" section (`lib/mcp/instructions.ts`) on Read & write connections.
 - **No repeats:** the input's SHA-256 is kept on the audit row (`ai_tool_calls.input_hash`, with `result` = what it made, e.g. `sale:40`); exactly the same successful change on the same connection within 10 minutes is refused unless `repeat: true`.
 - **Narrowed input:** `hide` drops fields the screens set themselves (POS / kitchen / idempotency / server-only fields of a bill, phone lock codes on repair jobs) and `fixed` pins some (`subType: "invoice"`, `direction`).
 - **Patch updates:** contact, product, expense and used-phone updates replace the whole record in the app (a missing flag means "off"). Their entries take only the fields to change: the stored record is read through the screen's own getter, the change laid over it, and the full record goes through the action. Product variations are matched by id and never removed here.
@@ -124,7 +126,7 @@ Mock-up: `docs/mockups/ai-side-panel.html`. Code: `components/shell/AiAssistant.
 
 - A glinting **AI** button left of Actions, for users with `ai.connect` (module on), not while a super admin uses "Log in as". On the desktop app's own local server only when its data reaches the website (setup D, or a PC that syncs — `desktopReachesWebsite`): assistants connect to the website, so a PC that only keeps its data to itself (offline hub, no sync) has no button. There the menu lists every chat site (the connections are kept on the website), and Settings › AI assistants links to the website to connect one. Reduced-motion turns the glint off.
 - A click lists the chat apps **this user** connected to **this business** (OAuth, not disconnected, not expired, app not blocked), one per app — only a verified app (its sign-in address is on the chat site's own domain) counts; a personal token or Claude Code / Cursor doesn't open a chat site. **None** → Settings › AI assistants. **One** → opens it. **Several** → a small menu, the one used last on this device on top (Enter opens it).
-- **Desktop app (website mode):** the chat site's real page in a panel on the right — 340 px up to half the window, drag the edge; bar with the app switcher, New chat, Open in browser, **Hide ›** (folds it to an edge tab; the tab or the AI button brings it back as it was, nothing reloads). The page draws the bar and an empty box; the app lays a browser view over the box (`window.desktop.aiPanel`, IPC `desktop:ai-panel`, main window and the app's own pages only). The view lives in its own saved session `persist:ai-chat` (signed in once, kept; the app's cookies are never shared), with no preload, a Chrome user agent (Google sign-in refuses embedded browsers), only copy-to-clipboard granted, and only the chat sites and their sign-in pages inside it — other links open in the user's browser. The page asks only for the five start addresses in `WEB_CHATS` (checked again in the app). While one of our dialogs or menus overlaps the panel the view steps aside (a native view would cover it); it hides while the page changes and on the POS. Needs a desktop release; older apps fall back to the browser behaviour.
+- **Desktop app (website mode):** the chat opens in the user's own browser (their default, e.g. Chrome) via `window.desktop.aiPanel.external` (the five start addresses only, checked in the app). The earlier in-app side panel (`desktop/src/ai-panel.ts`, own `persist:ai-chat` session) could not keep the chat sites' sign-in (Google, email link, passkeys), so the page no longer uses it; the main-process code stays for older/newer apps but is unused. Works with already-released desktop apps (`external` shipped with the panel).
 - **Web browser:** ChatGPT, Claude and Gemini refuse to be shown inside another site (frame-ancestors / X-Frame-Options), and their opener policy cuts the link to the window that opened them, so the chat opens in **its own window on the right half of the screen**; another click opens another window.
 - **Plugin pre-selected:** no chat site takes that from a link, so the panel and a toast say to start the message with *@Quikpair ERP* (or turn it on under + › Apps / Connectors). No `?q=` prefill — ChatGPT may send it at once.
 - Tests: `tests/mcp.test.ts` (`webChatFor`), `tests/mcp-oauth.test.ts` (the list: one per app, gone once revoked, refused without `ai.connect`).
@@ -141,6 +143,26 @@ Mock-up: `docs/mockups/ai-side-panel.html`. Code: `components/shell/AiAssistant.
 - Review fixes: redaction walks only plain records (Dates in fetched records and lists were coming out as `{}`); `used_devices.list` and `stock.batches` drop the buy price, seller and unit cost for roles the screens hide them from; the expense patch computes amounts with decimal.js.
 - Kept as is on purpose: inside the 60-second grace window the previous refresh token still gets a new pair (a client that lost the answer recovers) rather than a 400.
 
+## Slice 6 — forms, how-to and the missing actions
+
+**A change is a form, not a paragraph.** The assistant collects what the person said and calls `review_change {action, input}` (Read & write connections only; it never saves). The reply carries the change as a form (`structuredContent.form`, `lib/mcp/review.ts`) and points to a page (`ui://billing/review-<hash>.html`, `lib/mcp/review-widget.ts`) which ChatGPT, Claude and other MCP Apps clients draw in the chat: names instead of ids, the shop's own lists, "Now: ₹100" beside a new price. The person corrects it and presses Save; the page then calls the action's own tool. An app that can't draw it gets the same thing as text and a yes in the chat works as before.
+
+- The page is one self-contained file: no library, no request to anywhere, all values set as text (never HTML). It speaks MCP Apps 2026-01-26 over `postMessage`, with ChatGPT's `window.openai` as a fallback.
+- `review_id` is signed, bound to the connection and the action, and lasts 60 minutes. One form saves once (`review:<id>` in `ai_write_claims`), whatever was corrected in it; a refused save frees it so it can be fixed. The same-input repeat check stays.
+- Saving from the form is still an ordinary call of the action's tool, so permission, module, location, validation and audit are unchanged.
+- A field name the action doesn't have is reported to the assistant instead of being dropped. A list over 500 rows is refused, not cut.
+- `SHOW` / `MUST` / `TITLES` in `review.ts` choose each form's order, title and button. An action without an entry still gets a form from its schema.
+
+**Bulk prices.** `prices.update` takes up to 500 changes, or a rule (search / category / brand, percent or amount, rounding). A rule can't be run directly: `review_change` turns it into the exact list first.
+
+**How do I …?** `how_to {question}` (read-only connections too) answers from `lib/mcp/how-to.ts`: the screen's own steps, its link, a tutorial video if there is one, whether this person's role or the business's modules allow it, and whether the assistant can do it for them. Tests check every link, permission and tool; button names are checked by hand, so change the guide with the screen.
+
+**Actions added:** price credit and debit notes, wallet withdrawal, journal entries, opening stock, adding serials, sending items to scales, delivering an order, marking kitchen items served, production batches from a recipe, van rounds (start, stop, end), loyalty adjustment, feedback follow-up, repair (change a line, discount, order parts, timer, whole batch), rental (take money, add item or add-on, bill so far), used devices (list for sale, add cost), attendance. **Reads added:** prices, recipes, production plans, parts to order, lanes, a trip, feedback, loyalty balance, journals.
+
+**Still not offered, on purpose:** what "Not offered on purpose" under Changes lists, plus commission payout.
+
+**Fixed on the way:** `used_devices.update` offered the seller's ID-proof fields; many optional fields were described as required, so assistants asked for things nobody needs.
+
 ## Deploy notes
 
 - Migrations `0039` (`ai_connections`, `ai_tool_calls`), `0040` (`oauth_clients`, `oauth_codes`) `0041` (`ai_tool_calls.input_hash` / `result`) and `0042` (`ai_connections.revoked_reason`, `oauth_clients.blocked_at` / `blocked_reason`) — control database only: moving a business to its own database leaves them where they are (`CONTROL_ONLY` in `tenant-move.ts`); all local-only for desktop sync: `LOCAL_TABLES` and `drizzle/custom/0004_sync.sql`); businesses with their own database are brought up by the usual tenant migration.
@@ -148,3 +170,17 @@ Mock-up: `docs/mockups/ai-side-panel.html`. Code: `components/shell/AiAssistant.
 - `proxy.ts` skips `/mcp`, `/.well-known/*` and `/oauth/*` (bearer auth, no Supabase cookie). The proxy / Cloudflare must pass those paths to the app.
 - The ticket and the consent page use the app's signing secret (`sign()`); rotating it only expires sign-ins in progress.
 - Smoke test: `GET /.well-known/oauth-authorization-server` shows `issuer` = APP_URL; `POST /mcp` with no token → 401 with `WWW-Authenticate`; then add the address in Claude (Settings › Connectors) and ask "who am I in Billing & Order?".
+- After a release that adds or changes tools, refresh (ChatGPT) or reconnect (Claude) the connector: the apps keep the old tool list until then.
+
+## Repair jobs to another branch — 2026-12-31
+`repairs.transfer` (permission `repair.transfer`) runs the app's own transfer (modules/repair.md §Transfer to another branch) for up to 200 jobs. The form has a row per job: number, item, the branch it is at, and *Moves* or *Stays* with the reason, from the same check the move itself uses (`whyStays`). Leaving a row out leaves the job. The branches to choose from are in `options.list transfer_branches`: every active branch, also those the person doesn't work at. Repair time targets stay in Settings; the connector takes no files.
+
+## Warranty claims — 2027-01-01
+`repairs.claim_warranty` (permission `repair.reopen`) runs the app's own Claim warranty (modules/repair.md §Warranty): the date (today when left out), what is wrong, and either what was done on the spot or `newJob` to keep the item and make the linked warranty job. `fetch` on the job lists the earlier claims, and the Warranty claims report has the Claim history view. `how_to` has the steps. Removing a claim stays in the app.
+
+## POS orders and the shop's day — 2027-01-01
+- `how_to` has the steps for: taking an order and the money later, the order bill / QR / kitchen slip, the Weigh button, the POS sales list, opening the register before billing, and the time the day starts. Settings stay out of an assistant's reach: it explains, a person presses Save.
+- `get_current_user` also returns `shop_day` and `day_starts_at`. `today`, `yesterday` and the other periods of `run_report` follow the shop's day; tax reports and the account book keep the calendar date.
+
+## Correcting bills, the edit limit and the QR menu — 2027-01-01
+`how_to` has the steps for: editing a sales bill, Edit bill on a delivered repair and on a billed rental, Fix on a wrong payment, the edit limit (company and role), setting up the QR menu, and sending an offer. All of it stays in the app: the assistant explains and gives the link, a person presses Save. A guide may name its `module` when the permission it needs belongs to another part (a rental's bill needs `sale.update`), so a module that is off is told first.

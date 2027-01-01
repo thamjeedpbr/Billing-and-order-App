@@ -1,4 +1,5 @@
 import "../src/lib/env/load";
+import { expectContactBooks } from "./support/contact-check";
 import { describe, it, expect, vi } from "vitest";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -82,6 +83,7 @@ run("investment statement: item wise", () => {
         expect(by[milk]!.status).toBe("settled");
         expect([Number(by[milk]!.unitsSold), Number(by[milk]!.theirShare)]).toEqual([30, 270]);
 
+        await expectContactBooks(tx);
         throw ROLLBACK;
       });
     } catch (e) {

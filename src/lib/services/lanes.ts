@@ -11,7 +11,8 @@ import { can, assertServerSession, type Session } from "@/lib/auth/session";
 import { balanceSql } from "./contact-insights";
 import { matchTerm } from "./party-options";
 import { logEvent } from "@/lib/db/log";
-import { myAccountsWhere } from "@/lib/auth/locations";
+import { myAccountsWhere, payingBranch } from "@/lib/auth/locations";
+import { withBranchAccounts } from "./branch-accounts";
 
 /**
  * modules/lanes-field-sales.md — van sales / delivery / collection routes.
@@ -165,16 +166,16 @@ export async function laneCollectOptions(session: Session) {
   assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const [methods, accounts] = await Promise.all([
-    db.select({ id: s.paymentMethods.id, name: s.paymentMethods.name, kind: s.paymentMethods.kind, defaultAccountId: s.paymentMethods.defaultAccountId })
+    db.select({ id: s.paymentMethods.id, name: s.paymentMethods.name, kind: s.paymentMethods.kind, defaultAccountId: s.paymentMethods.defaultAccountId, accountTypeId: s.paymentMethods.accountTypeId })
       .from(s.paymentMethods)
       .where(and(eq(s.paymentMethods.businessId, bid), isNull(s.paymentMethods.deletedAt), eq(s.paymentMethods.isActive, true), sql`${s.paymentMethods.kind} <> 'credit'`))
       .orderBy(asc(s.paymentMethods.sortOrder), asc(s.paymentMethods.name)),
-    db.select({ id: s.paymentAccounts.id, name: s.paymentAccounts.name })
+    db.select({ id: s.paymentAccounts.id, name: s.paymentAccounts.name, accountTypeId: s.paymentAccounts.accountTypeId })
       .from(s.paymentAccounts)
       .where(and(eq(s.paymentAccounts.businessId, bid), myAccountsWhere(session), isNull(s.paymentAccounts.deletedAt), eq(s.paymentAccounts.isClosed, false)))
       .orderBy(asc(s.paymentAccounts.name)),
   ]);
-  return { methods, accounts };
+  return withBranchAccounts(session, { methods, accounts }, payingBranch(session));
 }
 
 /** Customer search for the stop picker: name or mobile, with the due so a round can be built around who owes. */

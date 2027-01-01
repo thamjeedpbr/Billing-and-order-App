@@ -90,7 +90,9 @@ create table locations (                       -- reference: business_locations
   default_price_group_id bigint,               -- fk later (selling price group)
   default_payment_account_ids jsonb not null default '{}',   -- {cash: id, card: id, upi: id}
   receipt_printer jsonb not null default '{}', -- {type: 'browser'|'network', width: 80}
+  switched_off boolean not null default false,   -- turned off in Super admin: nothing new is made here (docs/19 §14)
   is_active     boolean not null default true,
+  targets jsonb not null default '{}',         -- monthly targets (modules/branches.md §Targets)
   custom_fields jsonb not null default '{}',
   created_at timestamptz not null default now(), updated_at timestamptz, deleted_at timestamptz
 );
@@ -230,6 +232,36 @@ create table brands (
   created_at timestamptz not null default now(), updated_at timestamptz, deleted_at timestamptz
 );
 create unique index brands_name_uq on brands (business_id, name) where deleted_at is null;
+
+-- models of a brand (migration 0107). Not used since 0110: repairs have their own lists (repair_brands …, end of this block)
+create table brand_models (
+  id bigint generated always as identity primary key,
+  business_id bigint not null references businesses(id),
+  brand_id bigint not null references brands(id),
+  name text not null,
+  created_at timestamptz not null default now(), updated_at timestamptz, deleted_at timestamptz
+);
+create unique index brand_models_name_uq on brand_models (brand_id, name) where deleted_at is null;
+
+-- repair prices (migration 0110, modules/repair.md §Repair prices); all also have created_at / updated_at.
+-- updated_at stays empty until a person changes the row (sync reads that)
+create table repair_brands (id bigint generated always as identity primary key, business_id bigint not null references businesses(id),
+  name text not null, seed_key text /* line of the ready-made list */, deleted_at timestamptz);           -- one live lower(name), one seed_key per business
+create table repair_models (id bigint generated always as identity primary key, business_id bigint not null references businesses(id),
+  brand_id bigint not null references repair_brands(id), category text not null /* item type key */, name text not null,
+  seed_key text, deleted_at timestamptz);                                                                  -- one live (brand, category, lower(name))
+create table repair_charge_types (id bigint generated always as identity primary key, business_id bigint not null references businesses(id),
+  name text not null, sort_order int not null, on_new_jobs boolean not null, deleted_at timestamptz);
+create table repair_model_charges (id bigint generated always as identity primary key, business_id bigint not null references businesses(id),
+  model_id bigint not null references repair_models(id), charge_type_id bigint not null references repair_charge_types(id),
+  price_group_id bigint references price_groups(id) /* null = Normal */, amount numeric(18,4) /* inc. tax, null = no price */);
+create unique index repair_model_charges_uq on repair_model_charges (model_id, charge_type_id, coalesce(price_group_id, 0));
+-- 0111: an issue is a charge type; which items it is for, and its default charge per price group
+alter table repair_charge_types add column used_for text[];   -- item keys (phone, laptop…); null = all items
+create table repair_charge_defaults (id bigint generated always as identity primary key, business_id bigint not null references businesses(id),
+  charge_type_id bigint not null references repair_charge_types(id), price_group_id bigint references price_groups(id),   -- null = Normal
+  amount numeric(18,4));   -- null = no default
+create unique index repair_charge_defaults_uq on repair_charge_defaults (charge_type_id, coalesce(price_group_id, 0));
 
 create table categories (
   id bigint generated always as identity primary key,
@@ -409,7 +441,7 @@ create table variations (
   attribute_values jsonb not null default '{}',       -- {"Size":"XL","Colour":"Red"}
   purchase_price_exc numeric(18,4) not null default 0,   -- default_purchase_price
   purchase_price_inc numeric(18,4) not null default 0,   -- dpp_inc_tax
-  profit_percent     numeric(18,4) not null default 0,  -- derived from the prices; any size (0090)
+  profit_percent     numeric(7,4)  not null default 0,
   sell_price_exc     numeric(18,4) not null default 0,   -- default_sell_price
   sell_price_inc     numeric(18,4) not null default 0,   -- sell_price_inc_tax
   combo_items        jsonb,                              -- for type='combo': [{variation_id, qty}]
@@ -519,6 +551,7 @@ create table documents (                              -- reference: transactions
   -- misc
   commission_agent_id bigint references users(id),
   expense_category_id bigint references expense_categories(id),   -- type='expense'
+  asset_ledger_id bigint references ledgers(id),                  -- type='expense' that bought a shop asset: its Fixed Assets ledger, in place of a category
   expense_for_user_id bigint references users(id),
   exchange_rate  numeric(18,6) not null default 1,
   notes          text,                                -- printed on invoice
@@ -785,6 +818,8 @@ Full DDL is in the module docs; summary of what is added:
 | `payments.purpose` (`payment` \| `deposit`), `payments.ref_type`, `payments.ref_id` | repair/rental advances and rental deposits (deposits are excluded from the wallet balance) | modules/rental.md |
 | `attachments` (entity, entity_id, kind, storage_key …) | photos and ID proofs for jobs, used phones, hand-over/return | doc 25 M0 |
 | `repair_jobs`, `repair_status_events`, `repair_settings_lists` | repair | modules/repair.md |
+| `repair_warranty_claims` | each time a repair warranty was claimed: date, problem, what was done or the new job | modules/repair.md |
+| `repair_layouts`, `repair_layout_versions`, `repair_layout_choices` | own job card / sticker layouts, their old versions, and the one each branch prints (`location_id` null = all branches) | modules/repair.md §Print layouts |
 | `used_device_details`, `used_device_questions` | used devices | modules/used-devices.md |
 | `rental_rates`, `rental_addons`, `rental_orders`, `rental_lines`, `rental_line_addons`, `rental_bookings` (exclusion constraint, `btree_gist`), `rental_extensions` | rental | modules/rental.md |
 | number sequences `repair` (JOB-), `used_buy` (UD-), `rental` (RENT-) | seeded when the module is switched on | — |
@@ -817,7 +852,12 @@ create table payments (                                 -- reference: transactio
 create index payments_contact_idx on payments (contact_id, paid_at desc);
 -- drizzle/0019: payments.voucher_id (Money window voucher) + payments.transfer_id (both legs of an account transfer)
 -- drizzle/0020: ledgers (chart ledgers: name, group_key, opening_balance, opening_dc), journals (JV-…), journal_lines (dr_key, cr_key, amount), payments.ledger_key — modules/accounting.md
--- money_vouchers(id, business_id, location_id, direction in|out, doc_no RV-/PV-, voucher_date, total, note, created_by, cancelled_at) — modules/payments.md §3a
+-- drizzle/0108: fixed_assets (name, ledger_id, document_id of its purchase, cost, in_use_from, method none|straight|reducing, life_years, yearly_rate, scrap_value, opening_depreciation, opening_upto), depreciation_entries (asset_id, month, amount, journal_id, reversal_journal_id; one live row per asset and month) — modules/accounting.md §Fixed assets
+-- money_vouchers(id, business_id, location_id, direction in|out, doc_no RV-/PV-, voucher_date, total, note, created_by, cancelled_at,
+--   reason self|branch|master|adjust|share, to_location_id, to_account_id, confirmed_at, confirmed_by) — modules/payments.md §3a, §3e
+-- drizzle/0122: money_days(id, business_id, location_id, day, status open|closed|verified, opened_at/by, opening_expected, opening_counted, opening_note, opening_payment_id,
+--   closed_at/by, checks jsonb, denominations jsonb, note, closing_payment_id, verified_at/by); unique (business_id, location_id, day) — modules/payments.md §3f
+-- drizzle/0123: repair_pushes(id, business_id, event_id → repair_status_events, subscription_id → push_subscriptions, created_at; unique event + subscription), push_subscriptions.orders / .repairs. Website only. modules/repair.md §Phone alerts
 
 -- One payment can settle many documents; one document can be settled by many payments.
 create table payment_allocations (

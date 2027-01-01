@@ -5,6 +5,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import { dataDir } from "./companies";
+import type { CompanyTerms } from "./company-check-core";
 
 /**
  * This PC's licence (docs/19 §4–6). Activation happens once against the website (/api/licence/activate) — by the
@@ -13,7 +15,7 @@ import { promisify } from "node:util";
  * request (src/lib/auth/session.ts); it is renewed in the background whenever the website can be reached.
  */
 const run = promisify(execFile);
-const dir = () => app.getPath("userData");
+const dir = () => dataDir(); // the open company's (docs/39): each company has its own licence and device token
 export const licenceFile = () => path.join(dir(), "licence.txt");
 const tokenFile = () => path.join(dir(), "device.bin");
 const directFile = () => path.join(dir(), "direct.bin");
@@ -56,6 +58,22 @@ export async function machineHash(): Promise<string> {
   return createHash("sha256").update(`billing-and-orders:${id}`).digest("hex");
 }
 
+/**
+ * docs/38 §14: the Google client for backups to Google Drive, from Super admin. The app server reads it from the
+ * company's data folder on every use (src/lib/desktop/gdrive.ts). undefined = the website didn't say: keep what we have.
+ */
+function saveGdriveClient(folder: string, c: { id: string; secret: string } | null | undefined) {
+  if (c === undefined) return;
+  const f = path.join(folder, "gdrive-client.json");
+  try {
+    if (!c) { rmSync(f, { force: true }); return; }
+    const text = JSON.stringify({ id: c.id, secret: c.secret });
+    if (existsSync(f) && readFileSync(f, "utf8") === text) return;
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(f, text, { mode: 0o600 });
+  } catch (e) { console.error("gdrive client not saved", e); }
+}
+
 export function saveActivation(licence: string, token: string) {
   mkdirSync(dir(), { recursive: true });
   writeFileSync(licenceFile(), licence);
@@ -70,7 +88,12 @@ export function readToken(): string | null {
 }
 
 // ---- verification (same format as src/lib/licence/licence.ts) ----
-export type Licence = { bid: number; business: string; machine: string; node: string | null; plan: string; setups?: string[]; status: string; renewBy: string; graceUntil: string; updatesUntil: string | null };
+export type Licence = {
+  lid?: number; bid: number; business: string; machine: string; node: string | null; plan: string; setups?: string[]; workAs?: "hub";
+  features?: { modules?: string[]; maxUsers?: number | null; maxLocations?: number | null };
+  cloud?: boolean; status: string; renewBy: string; graceUntil: string; updatesUntil: string | null; paidUntil?: string | null;
+  company?: CompanyTerms | null;
+};
 const unb64u = (s: string) => Uint8Array.from(Buffer.from(s.replace(/-/g, "+").replace(/_/g, "/"), "base64"));
 
 export async function verify(token: string | null, publicKeyB64: string): Promise<Licence | null> {
@@ -121,6 +144,45 @@ export async function renew(appUrl: string): Promise<boolean> {
     return true;
   }
   return false;
+}
+
+/**
+ * docs/39 §12 (V1): check the company with Quikpair — at every start, every hour while online, and on Company › Sync
+ * company details. Sends the licence id it holds; the website signs a new licence only when something changed in
+ * Super admin (or renewal is due). A website without /api/licence/check yet: the renewal as before.
+ * `online: false` = no answer (no internet); `error` = the website answered with a refusal (e.g. no plan).
+ */
+export type CheckResult = { online: boolean; error?: string; was: Licence | null; now: Licence | null; renewed: boolean; pcs?: { used: number; allowed: number | null };
+  /** docs/40 §5: Super admin asked this PC to become a counter of that shop PC */
+  counter?: { node: string; name: string | null } | null };
+export async function check(appUrl: string, publicKey: string): Promise<CheckResult> {
+  const was = await currentLicence(publicKey);
+  const token = readToken();
+  const folder = dir(); // this company's, also if another one is opened while the website answers
+  if (!token) return { online: false, error: "This PC isn't activated", was, now: was, renewed: false };
+  let res: Response;
+  try {
+    res = await fetch(new URL("/api/licence/check", appUrl), { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ appVersion: app.getVersion(), lid: was?.lid ?? null }), signal: AbortSignal.timeout(20_000) });
+  } catch { return { online: false, was, now: was, renewed: false }; }
+  if (res.status === 404) {
+    const ok = await renew(appUrl).catch(() => false);
+    const now = await currentLicence(publicKey);
+    return { online: ok, was, now, renewed: ok };
+  }
+  const r = (await res.json().catch(() => null)) as { ok: true; licence: string | null; gdrive?: { id: string; secret: string } | null; db?: string | null; counter?: { node: string; name: string | null } | null; pcs?: { used: number; allowed: number | null } } | { ok: false; error: string } | null;
+  if (!r) return { online: false, was, now: was, renewed: false };
+  if (!r.ok) return { online: true, error: r.error, was, now: was, renewed: false };
+  if (r.licence) saveLicence(r.licence);
+  saveGdriveClient(folder, r.gdrive);
+  // setup D: a changed database login reaches this PC here (an absent one is left as it is)
+  if (r.db) { try { saveDirect(r.db); } catch { /* keeps the one it has */ } }
+  return { online: true, was, now: await currentLicence(publicKey), renewed: !!r.licence, pcs: r.pcs, counter: r.counter };
+}
+
+/** This PC sent everything and changes over to the shop PC now (docs/40 §5). */
+export async function reportCounter(appUrl: string): Promise<{ ok: boolean; error?: string }> {
+  const token = readToken();
+  return token ? call(appUrl, "/api/licence/counter", {}, token) : { ok: false, error: "This PC isn't activated" };
 }
 
 // ---- offline activation (docs/19 §4.3): no internet on this PC ----

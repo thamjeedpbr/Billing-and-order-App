@@ -3,6 +3,7 @@
  * Same contract as the A4 blocks: a PrintDoc + the template's settings, no maths.
  */
 import type { PrintDoc } from "@/lib/print/doc";
+import { fmtPts } from "@/lib/loyalty-config";
 import type { PrintFormat } from "@/lib/print/format";
 import { fieldShown, orderColumns, type TemplateSettings } from "@/lib/print/settings";
 import { scopedCss } from "@/lib/print/html";
@@ -11,17 +12,35 @@ import { ColumnHead, FieldSlot } from "@/components/print/arrange";
 import { FONTS } from "./a4";
 import { QR_MM, customHtml, qrOf } from "./common";
 
-export const thermalCss = (s: TemplateSettings) => `.receipt { font-family: ${FONTS[s.style.font]}; } .receipt .html img { max-width: 100%; } @media print { @page { size: ${s.style.width}mm auto; margin: ${s.style.width === 58 ? 2 : 3}mm; } body { background: #fff; } .no-print { display: none } } .receipt table { width: 100%; border-collapse: collapse } .receipt td { padding: 1px 0; vertical-align: top } .r { text-align: right } .c { text-align: center } .b { font-weight: 700 } hr { border: 0; border-top: 1px dashed #000; margin: 4px 0 } .receipt .ar { direction: rtl; font-family: "Noto Naskh Arabic", "Geeza Pro", Arial, sans-serif } .receipt .bx { border: 1px solid #000; padding: 2px 4px; margin-top: -1px }
+/**
+ * Print darkness (Settings › Print templates › Style). The printer's own heat is set in its driver; this is the other
+ * half: heavier text, and on "extra" an outline too, which also thickens Arabic fonts that only have two weights.
+ * Receipt text is always #000: a thermal head prints grey as scattered dots.
+ */
+const INK: Record<TemplateSettings["style"]["darkness"], string> = {
+  normal: "",
+  dark: ".receipt { font-weight: 600 } .receipt .b, .receipt b { font-weight: 800 }",
+  extra: ".receipt { font-weight: 700; -webkit-text-stroke: .3px currentColor } .receipt .b, .receipt b { font-weight: 800 }",
+};
+
+export const thermalCss = (s: TemplateSettings) => `.receipt { font-family: ${FONTS[s.style.font]}; } .receipt .html img { max-width: 100%; } @media print { @page { size: ${s.style.width}mm auto; margin: ${s.style.width === 58 ? 2 : 3}mm; } body { background: #fff; } .no-print { display: none } } .receipt table { width: 100%; border-collapse: collapse } .receipt td { padding: 1px 0; vertical-align: top } .r { text-align: right } .c { text-align: center } .b { font-weight: 700 } hr { border: 0; border-top: 1px dashed #000; margin: 4px 0 } .receipt .ar { direction: rtl; font-family: "Quikpair Currency", "Noto Naskh Arabic", "Geeza Pro", Arial, sans-serif } .receipt .bx { border: 1px solid #000; padding: 2px 4px; margin-top: -1px } ${INK[s.style.darkness]}
 ${scopedCss(s.style.css)}`;
 
-export function ThermalSheet({ s, autoClose, children }: { s: TemplateSettings; autoClose?: boolean; children: React.ReactNode }) {
+/** "CANCELLED" across the receipt, top and bottom (thermal paper prints no grey watermark); Arabic too unless English-only. */
+function CancelledBanner({ s }: { s: TemplateSettings }) {
+  return <div className="c b" style={{ border: "2px solid #000", padding: "3px 0", margin: "4px 0", fontSize: 16, letterSpacing: 2 }}>*** CANCELLED ***{s.style.language !== "en" && <div className="ar" style={{ letterSpacing: 0 }}>ملغاة</div>}</div>;
+}
+
+export function ThermalSheet({ s, autoClose, status, children }: { s: TemplateSettings; autoClose?: boolean; status?: PrintDoc["status"]; children: React.ReactNode }) {
   const w = s.style.width === 58 ? "52mm" : "72mm";
-  const size = s.style.width === 58 ? "text-[10.5px]" : "text-[12px]";
+  const size = (s.style.width === 58 ? 10.5 : 12) + { compact: -1, normal: 0, large: 1.5 }[s.style.density];
   return (
     <div className="tpl">
-      <div className={`receipt mx-auto bg-white p-3 ${size} leading-tight text-black`} style={{ width: w }}>
+      <div className="receipt mx-auto bg-white p-3 leading-tight text-black" style={{ width: w, fontSize: size }}>
         <style>{thermalCss(s)}</style>
+        {status === "cancelled" && <CancelledBanner s={s} />}
         {children}
+        {status === "cancelled" && <CancelledBanner s={s} />}
         <ReceiptAutoPrint autoClose={autoClose} />
       </div>
     </div>
@@ -80,17 +99,30 @@ export function ThermalHtml({ doc, s, which }: { doc: PrintDoc; s: TemplateSetti
   return html ? <div className="html" dangerouslySetInnerHTML={{ __html: html }} /> : null;
 }
 
+/** The company's footer HTML, or null when it has none. */
+export const customFooter = (doc: PrintDoc, s: TemplateSettings) => (customHtml(doc, s, "footer") ? <ThermalHtml doc={doc} s={s} which="footer" /> : null);
+
 /** The receipt's last lines: the company's footer HTML, else the footer text. */
 export function ThermalFooter({ doc, s }: { doc: PrintDoc; s: TemplateSettings }) {
   return customHtml(doc, s, "footer") ? <ThermalHtml doc={doc} s={s} which="footer" /> : <div className="c" style={{ whiteSpace: "pre-wrap" }}>{footerText(doc, s)}</div>;
 }
 
 export function ThermalPayments({ doc, f, s }: { doc: PrintDoc; f: PrintFormat; s: TemplateSettings }) {
-  if (!s.totals.showPaidAndDue) return null;
+  const pts = <LoyaltyLine doc={doc} />;
+  if (!s.totals.showPaidAndDue) return pts;
   return (
-    <table><tbody>
-      {doc.payments.map((p, i) => <tr key={i}><td>{p.method}</td><td className="r">{f.money(p.amount)}</td></tr>)}
-      {Number(doc.totals.due) > 0.005 && fieldShown(s, "totals.due") && <tr><td className="b"><FieldSlot k="totals.due" inline>Balance due</FieldSlot></td><td className="r b">{f.money(doc.totals.due)}</td></tr>}
-    </tbody></table>
+    <>
+      <table><tbody>
+        {doc.payments.map((p, i) => <tr key={i}><td>{p.method}</td><td className="r">{f.money(p.amount)}</td></tr>)}
+        {Number(doc.totals.due) > 0.005 && fieldShown(s, "totals.due") && <tr><td className="b"><FieldSlot k="totals.due" inline>Balance due</FieldSlot></td><td className="r b">{f.money(doc.totals.due)}</td></tr>}
+      </tbody></table>
+      {pts}
+    </>
   );
+}
+
+/** modules/loyalty.md §10: "You earned 12 points · balance 1,252" under the payments (Settings › Loyalty › Print points on the bill). */
+export function LoyaltyLine({ doc }: { doc: PrintDoc }) {
+  if (!doc.loyalty) return null;
+  return <div className="c" style={{ marginTop: 4 }}>You earned <b>{fmtPts(doc.loyalty.earned)}</b> points · balance <b>{fmtPts(doc.loyalty.balance)}</b></div>;
 }

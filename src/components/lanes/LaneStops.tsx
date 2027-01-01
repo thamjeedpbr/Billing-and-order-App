@@ -1,4 +1,5 @@
 "use client";
+import { MultiPayField, splitProblem, type SplitLine } from "@/components/payments/MultiPay";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -7,7 +8,7 @@ import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
 import { fmt, nowLocal } from "@/components/documents/money";
 import { setStops, setStopLocation } from "@/lib/services/lanes";
-import { settleContact } from "@/lib/services/ledger";
+import { settleContact, settleContactSplit } from "@/lib/services/ledger";
 import { distanceTo, firstPinned, hasCoords, myPosition, nearestOf, positionIfAllowed } from "@/lib/geo";
 import { BillSavedStrip, NearestBanner, StopAction, StopCard, StopMoreSheet, useStopFocus } from "@/components/lanes/StopParts";
 import type { LaneStopRow } from "@/lib/services/lanes";
@@ -181,6 +182,7 @@ function CollectDue({ stop, methods, accounts, sym, onClose, onDone }: {
   const [methodId, setMethodId] = useState(methods.find((m) => m.kind === "cash")?.id ?? methods[0]?.id ?? 0);
   const [accountId, setAccountId] = useState<number | "">(methods.find((m) => m.kind === "cash")?.defaultAccountId ?? "");
   const [now] = useState(nowLocal);
+  const [split, setSplit] = useState<SplitLine[] | null>(null); // Multi-pay
   const [pending, start] = useTransition();
   const amt = Number(amount || 0);
 
@@ -190,7 +192,7 @@ function CollectDue({ stop, methods, accounts, sym, onClose, onDone }: {
         e.preventDefault();
         const fd = new FormData(e.currentTarget);
         start(async () => {
-          const r = await settleContact({
+          const r = split ? await settleContactSplit({ contactId: stop.contactId, direction: "in", paidAt: String(fd.get("paidAt")), note: null, lines: split }) : await settleContact({
             contactId: stop.contactId, direction: "in", amount: amt, paymentMethodId: methodId,
             accountId: accountId === "" ? null : accountId, paidAt: String(fd.get("paidAt")),
             referenceNo: String(fd.get("referenceNo") || "") || null, note: null, allocations: null,
@@ -205,21 +207,22 @@ function CollectDue({ stop, methods, accounts, sym, onClose, onDone }: {
         <div className="grid grid-cols-2 gap-2">
           <Field label="Amount" required><Input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" autoFocus onFocus={(e) => e.target.select()} className="text-right font-semibold tabular-nums" /></Field>
           <Field label="Date" required><Input type="datetime-local" name="paidAt" defaultValue={now} /></Field>
-          <Field label="Paid by" required>
+          {!split && <Field label="Paid by" required>
             <Select value={methodId} onChange={(e) => { const id = Number(e.target.value); setMethodId(id); setAccountId(methods.find((m) => m.id === id)?.defaultAccountId ?? ""); }}>
               {methods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
             </Select>
-          </Field>
-          <Field label="Into account">
+          </Field>}
+          {!split && <Field label="Into account">
             <Select value={accountId} onChange={(e) => setAccountId(e.target.value === "" ? "" : Number(e.target.value))}>
               <option value="">—</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </Select>
-          </Field>
+          </Field>}
         </div>
-        <Field label="Reference"><Input name="referenceNo" /></Field>
+        <MultiPayField split={split} total={String(amt || 0)} sym={sym} methods={methods} accounts={accounts} onSplit={(l, sum) => { setSplit(l); if (l && !(amt > 0)) setAmount(sum); }} />
+        {!split && <Field label="Reference"><Input name="referenceNo" /></Field>}
         <div className="flex justify-end gap-1.5">
           <Button type="button" variant="secondary" onClick={onClose} hotkey="Esc">Cancel</Button>
-          <Button type="submit" variant="money" disabled={pending || amt <= 0} hotkey="Enter">{pending ? "Saving…" : "Record"}</Button>
+          <Button type="submit" variant="money" disabled={pending || amt <= 0 || !!splitProblem(split, amt, sym)} hotkey="Enter">{pending ? "Saving…" : "Record"}</Button>
         </div>
       </form>
     </Modal>

@@ -7,6 +7,15 @@
 import { z } from "zod";
 import type { DocKind } from "./doc";
 
+/** Print darkness of 80 / 58 mm receipts: the shop's choice (Settings › Printers, `settings.print.darkness`), or a template's own. */
+export const DARKNESS = ["normal", "dark", "extra"] as const;
+export type Darkness = (typeof DARKNESS)[number];
+export const DARKNESS_LABEL: Record<Darkness, string> = { normal: "Normal", dark: "Dark", extra: "Extra dark" };
+export const businessDarkness = (settings: unknown): Darkness => {
+  const v = (settings as { print?: { darkness?: unknown } } | null | undefined)?.print?.darkness;
+  return DARKNESS.find((d) => d === v) ?? "dark";
+};
+
 const text = (max: number) => z.string().trim().max(max);
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
@@ -63,6 +72,8 @@ export const templateSettingsSchema = z.object({
     language: z.enum(["en", "ar", "bilingual"]),
     /** thermal paper width */
     width: z.union([z.literal(80), z.literal(58)]),
+    /** thermal paper: how thick the text prints (blocks/thermal.tsx INK). A receipt printer has no grey, thin strokes come out broken */
+    darkness: z.enum(DARKNESS),
     /** the company's own CSS, cleaned and scoped to the page (lib/print/html.ts scopedCss) */
     css: text(20_000).optional(),
   }),
@@ -110,7 +121,7 @@ export const BASE_SETTINGS: TemplateSettings = {
   totals: { words: "both", taxSummary: true, showPaidAndDue: true },
   footer: { signature: true, stamp: false },
   qr: { kind: "auto", size: "normal" },
-  style: { accent: "#0B3D91", ink: "#111827", muted: "#6b7280", line: "#9ca3af", headBg: "#f3f4f6", font: "sans", margin: 12, density: "normal", language: "en", width: 80 },
+  style: { accent: "#0B3D91", ink: "#111827", muted: "#6b7280", line: "#9ca3af", headBg: "#f3f4f6", font: "sans", margin: 12, density: "normal", language: "en", width: 80, darkness: "dark" },
   layout: { order: [], hidden: [], columns: [], hiddenColumns: [], align: {}, join: [], stack: [], widths: {}, hiddenFields: [] },
 };
 
@@ -120,8 +131,8 @@ export type TemplateDefaults = TemplateOverrides;
 /** Locked keys, "section.key", per built-in: shown on and greyed on the settings screen, ignored when saved. */
 export type Lock = { key: string; value: unknown; reason: string };
 
-/** Merge: base ← the template's defaults ← the company's overrides; then the template's locks win. */
-export function resolveSettings(defaults: TemplateDefaults | undefined, overrides: TemplateOverrides | null | undefined, locks: readonly Lock[] = []): TemplateSettings {
+/** Merge: base ← the shop's print darkness ← the template's defaults ← the company's overrides; then the template's locks win. */
+export function resolveSettings(defaults: TemplateDefaults | undefined, overrides: TemplateOverrides | null | undefined, locks: readonly Lock[] = [], darkness: Darkness = BASE_SETTINGS.style.darkness): TemplateSettings {
   const parsed = templateOverridesSchema.safeParse(overrides ?? {});
   const o = parsed.success ? parsed.data : {};
   const d = defaults ?? {};
@@ -135,7 +146,7 @@ export function resolveSettings(defaults: TemplateDefaults | undefined, override
     totals: { ...BASE_SETTINGS.totals, ...d.totals, ...o.totals },
     footer: { ...BASE_SETTINGS.footer, ...d.footer, ...o.footer },
     qr: { ...BASE_SETTINGS.qr, ...d.qr, ...o.qr },
-    style: { ...BASE_SETTINGS.style, ...d.style, ...o.style },
+    style: { ...BASE_SETTINGS.style, darkness, ...d.style, ...o.style },
     layout: { ...BASE_SETTINGS.layout, ...d.layout, ...o.layout },
   };
   for (const l of locks) {

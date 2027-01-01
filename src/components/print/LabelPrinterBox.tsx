@@ -6,21 +6,23 @@ import type { LabelEl } from "@/lib/labels";
 import type { ActionResult } from "@/lib/validation/common";
 import type { GlyphWire } from "@/lib/print/bitmap";
 import { labelPayloadBytes } from "@/lib/print/label";
-import { renderGlyphs } from "@/lib/print/glyph-render";
+import { loadGlyphFonts, renderGlyphs } from "@/lib/print/glyph-render";
 import {
   BAUD_RATES, NO_LOCAL_PRINT, chooseDevice, forgetDevice, localPrintSupported, savedDevice, serialSupported, usbSupported, writeToDevice, type SavedDevice,
 } from "@/lib/print/local-device";
 import { labelJobStatusAction } from "@/app/(app)/products/labels/actions";
 import { saveBlob } from "@/lib/download";
+import { BluetoothPrinterPicker } from "./BluetoothPrinting";
 
 /**
  * "Print to label printer" (modules/products.md §Labels › Label printers) — used by Products › Print labels, the
- * used-phone price tag and the repair sticker. A network printer gets a queued job (the shop PC sends it); a printer
+ * used-phone price tag and the repair sticker. A network printer gets a queued job (the shop PC sends it), a Bluetooth
+ * one too (the tablet or PC it is paired with sends it, BluetoothPrinting.tsx); a printer
  * marked "USB on this computer" is written to by this browser (WebUSB / Web Serial, lib/print/local-device.ts); any
  * printer's commands can be saved as a .prn file. Lines in other scripts are drawn here as pictures at the printer's
  * dpi (lib/print/glyph-render.ts) and sent with the request.
  */
-export type LabelPrinterOption = { id: number; name: string; profile: string; dpi: number; connection: string; networked: boolean };
+export type LabelPrinterOption = { id: number; name: string; profile: string; dpi: number; connection: string; /** takes a queued job: a network address, or Bluetooth */ queued: boolean };
 export type LabelSendResult = { jobId: number | null; commands: string | null; fileName: string | null; labels: number; skippedLines: number };
 export type LabelSend = (a: { printerId: number; glyphs: GlyphWire[]; download: boolean }) => Promise<ActionResult<LabelSendResult>>;
 
@@ -84,11 +86,13 @@ export function LabelPrinterBox({ printers, blocked, texts, send }: { printers: 
   const local = useLocalDevice(printer?.connection === "usb_local" ? printer.id : null);
   if (!printers.length || !printer) return null;
   const isLocal = printer.connection === "usb_local";
-  const canPrint = !blocked && (isLocal ? local.supported : printer.networked);
+  const isBluetooth = printer.connection === "bluetooth";
+  const canPrint = !blocked && (isLocal ? local.supported : printer.queued);
   const glyphs = () => renderGlyphs(texts(), printer.dpi);
   const skipped = (n: number) => setNote(n ? `${n} line${n === 1 ? " was" : "s were"} left out: this browser could not draw ${n === 1 ? "it" : "them"} for the label printer. Use Print (browser) for the full label.` : null);
 
   const run = async (download: boolean) => {
+    await loadGlyphFonts(texts());
     const r = await send({ printerId: printer.id, glyphs: glyphs(), download });
     if (!r.ok) { toast(r.error.fieldErrors ? Object.values(r.error.fieldErrors)[0]?.[0] ?? r.error.message : r.error.message, "error"); return null; }
     skipped(r.data.skippedLines);
@@ -111,13 +115,15 @@ export function LabelPrinterBox({ printers, blocked, texts, send }: { printers: 
       const d = await run(false);
       if (!d?.jobId) return;
       toast(`${d.labels} label${d.labels === 1 ? "" : "s"} sent to ${printer.name}`);
-      for (let i = 0; i < 8; i++) {
+      if (isBluetooth) window.dispatchEvent(new Event("bt-printers")); // held by this very device: print now, not at its next round
+      // reaching a Bluetooth printer that is off takes up to 30 s
+      for (let i = 0; i < (isBluetooth ? 24 : 8); i++) {
         await new Promise((ok) => setTimeout(ok, 1500));
         const s = await labelJobStatusAction({ jobId: d.jobId });
         if (!s.ok || s.data.status === "printed") return;
         if (s.data.status === "failed" && s.data.error) { toast(`${printer.name}: ${s.data.error}`, "error"); return; }
       }
-      toast(`${printer.name} has not taken the labels yet — is the shop PC (desktop app) running?`, "info");
+      toast(`${printer.name} has not taken the labels yet — ${isBluetooth ? "is the Quikpair app open on the tablet or PC it is paired with?" : "is the shop PC (desktop app) running?"}`, "info");
     });
   };
   const download = () => {
@@ -130,14 +136,15 @@ export function LabelPrinterBox({ printers, blocked, texts, send }: { printers: 
       <div className="mb-1 text-[12px] font-semibold text-ink-soft">Label printer</div>
       <div className="flex gap-1.5">
         <Select value={printerId ?? ""} onChange={(e) => setPrinterId(Number(e.target.value))} aria-label="Label printer" className="min-w-0 flex-1">
-          {printers.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.profile.toUpperCase()}{p.connection === "usb_local" ? " · USB" : ""})</option>)}
+          {printers.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.profile.toUpperCase()}{p.connection === "usb_local" ? " · USB" : p.connection === "bluetooth" ? " · Bluetooth" : ""})</option>)}
         </Select>
         <Button type="button" variant="money" onClick={print} disabled={busy || !canPrint}
-          title={isLocal ? (local.supported ? "Sent by this browser to the printer plugged into this computer" : NO_LOCAL_PRINT) : !printer.networked ? "This printer has no network address — use Download .prn" : undefined}>Print on it</Button>
+          title={isLocal ? (local.supported ? "Sent by this browser to the printer plugged into this computer" : NO_LOCAL_PRINT) : !printer.queued ? "This printer has no network address — use Download .prn" : undefined}>Print on it</Button>
         <Button type="button" variant="secondary" onClick={download} disabled={busy || !!blocked} title="The printer's commands as a file">Download .prn</Button>
       </div>
       {isLocal && <LocalDeviceControls local={local} />}
-      {!isLocal && !printer.networked && <p className="mt-1 text-[11.5px] text-ink-soft">This printer has no network address. Set its IP — or, if it is plugged into this computer, set its connection to &quot;USB on this computer&quot; (Settings › Printers). Download .prn works meanwhile.</p>}
+      {isBluetooth && <div className="mt-1.5"><BluetoothPrinterPicker key={printer.id} printerId={printer.id} printerName={printer.name} /></div>}
+      {!isLocal && !printer.queued && <p className="mt-1 text-[11.5px] text-ink-soft">This printer has no network address. Set its IP — or, if it is plugged into this computer, set its connection to &quot;USB on this computer&quot; (Settings › Printers). Download .prn works meanwhile.</p>}
       {blocked && <p className="mt-1 text-[11.5px] text-ink-soft">{blocked}</p>}
       {note && <div className="mt-1"><Alert tone="info">{note}</Alert></div>}
     </div>

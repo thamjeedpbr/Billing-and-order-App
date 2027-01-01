@@ -3,14 +3,15 @@ import { and, eq, isNull } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import type { Session } from "@/lib/auth/session";
+import { withBranchAccounts } from "./branch-accounts";
 import { partyOptions } from "./party-options";
 import { repairUsers } from "./repair";
-import { usedDeviceSettings } from "./used-devices-config";
 import { agentModeOf } from "@/lib/commission-rules";
 import { myAccountsWhere } from "@/lib/auth/locations";
+import { SHOP_ORDER, SHOP_PICK } from "@/lib/services/shop-pick";
 
 /** Read-only lists the repair screens need: payment methods and accounts, customers, locations, users. */
-export async function repairPayOptions(session: Session) {
+export async function repairPayOptions(session: Session, locationId?: number | null) {
   const db = await getDb(); const bid = session.business!.id;
   const [methods, accounts] = await Promise.all([
     db.select({ id: s.paymentMethods.id, name: s.paymentMethods.name, kind: s.paymentMethods.kind, code: s.paymentMethods.code, defaultAccountId: s.paymentMethods.defaultAccountId, accountTypeId: s.paymentMethods.accountTypeId })
@@ -19,7 +20,7 @@ export async function repairPayOptions(session: Session) {
       .from(s.paymentAccounts).leftJoin(s.accountTypes, eq(s.accountTypes.id, s.paymentAccounts.accountTypeId))
       .where(and(eq(s.paymentAccounts.businessId, bid), myAccountsWhere(session), isNull(s.paymentAccounts.deletedAt), eq(s.paymentAccounts.isClosed, false))).orderBy(s.paymentAccounts.name),
   ]);
-  return { methods, accounts };
+  return withBranchAccounts(session, { methods, accounts }, locationId);
 }
 
 /** `customers` holds only the job's own (`contactIds`): the picker searches the rest on the server (party-options.ts). */
@@ -28,7 +29,7 @@ export async function repairFormOptions(session: Session, opts: { contactIds?: A
   const pinned = (opts.contactIds ?? []).filter((n): n is number => !!n);
   const [customers, locs, users, pay] = await Promise.all([
     pinned.length ? partyOptions(session, "repair", { ids: pinned, limit: 0 }) : Promise.resolve([]),
-    db.select({ id: s.locations.id, name: s.locations.name }).from(s.locations).where(and(eq(s.locations.businessId, bid), isNull(s.locations.deletedAt))).orderBy(s.locations.id),
+    db.select(SHOP_PICK).from(s.locations).where(and(eq(s.locations.businessId, bid), isNull(s.locations.deletedAt))).orderBy(...SHOP_ORDER),
     repairUsers(session),
     repairPayOptions(session),
   ]);
@@ -52,7 +53,3 @@ export async function repairAgents(session: Session) {
     .where(and(eq(s.users.businessId, session.business!.id), isNull(s.users.deletedAt), eq(s.users.isActive, true))).orderBy(s.users.firstName);
   return rows.filter((u) => mode !== "dedicated_agents" || u.agent).map((u) => ({ id: u.id, name: `${u.first} ${u.last ?? ""}`.trim() }));
 }
-
-/** Device types for a repair job: the used-devices types that are shown (docs/30 §1–2). */
-export const repairDeviceTypes = (session: Session) => usedDeviceSettings(session.business!.settings).deviceTypes.filter((t) => !t.hidden).map((t) => ({ key: t.key, label: t.label, icon: t.icon }));
-

@@ -36,7 +36,7 @@ describe("activity in plain words", () => {
   it("knows every write entry", async () => {
     const { WRITES } = await import("../src/lib/mcp/writes");
     expect([...CHANGE_ACTIONS].sort()).toEqual(WRITES.map((w) => w.name).sort());
-  });
+  }, 30_000); // the import loads most of the services: over 5 s when the whole suite runs
 });
 
 const url = process.env.DATABASE_DIRECT_URL ?? process.env.DATABASE_URL;

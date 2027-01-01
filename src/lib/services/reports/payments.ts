@@ -3,7 +3,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import type { ReportDef, ReportFilters, ReportResult, Row } from "@/lib/reports/types";
-import { window, locScope, pick, optionRows, userName, n2, accountScope, capRows } from "@/lib/reports/sql";
+import { window, locScope, pick, optionRows, userName, n2, accountScope, capRows, dayClock, dayBegins } from "@/lib/reports/sql";
 
 /**
  * Payments & accounts reports (modules/reports.md §Payments, modules/payments.md). Everything reads the `payments`
@@ -22,7 +22,7 @@ function payWhere(session: Session, f: ReportFilters, noLoc = false): SQL {
   return sql`p.business_id = ${bidOf(session)} and p.deleted_at is null and ${window(f, "p.paid_at")} ${noLoc ? sql`` : sql`and ${locScope(session, f, "p.location_id")}`}`;
 }
 /** `p.paid_at` strictly before the window start (nothing when the range is open on the left). */
-const beforeWindow = (f: ReportFilters) => (f.from ? sql`p.paid_at < (${f.from}::date)::timestamp at time zone ${f.tz}` : sql`false`);
+const beforeWindow = (f: ReportFilters) => (f.from ? sql`p.paid_at < ${dayBegins(f, sql`${f.from}::date`)}` : sql`false`);
 
 /** Joins every payment line report shares: contact, method, account, who took it, first allocated document's type. */
 const PAY_JOINS = sql`
@@ -188,7 +188,7 @@ async function cashFlow(session: Session, f: ReportFilters): Promise<ReportResul
       select (select coalesce(sum(pa.opening_balance), 0) from payment_accounts pa where pa.business_id = ${bid} and pa.deleted_at is null and ${accountScope(session, "pa.location_id")} ${account ? sql`and pa.id = ${account}` : sql``})
            + (select coalesce(sum(${NET_IN}), 0) from payments p where p.business_id = ${bid} and p.deleted_at is null and ${beforeWindow(f)} ${accWhere}) as bal),
     per as (
-      select date_trunc(${period}, p.paid_at at time zone ${f.tz})::date as period,
+      select date_trunc(${period}, ${dayClock(f, "p.paid_at")})::date as period,
         coalesce(sum(${IN_AMT}), 0) as inflow, coalesce(sum(${OUT_AMT}), 0) as outflow
       from payments p where ${payWhere(session, f, true)} ${accWhere}
       group by 1)
@@ -356,6 +356,7 @@ export const PAYMENT_REPORTS: ReportDef[] = [
       { key: "method", label: "Method", options: await optionRows(s, "payment_methods"), any: "All methods" },
       await accountParam(s),
     ], run: paymentsList },
+  { slug: "daily-money", href: "/reports/daily-money", title: "Daily money report", group: "payments", description: "Each branch's accounts on a day: opening, received, paid out, moved and closing, with the start, close and verify steps.", perm: "account.day_view|account.day_count|account.day_verify" },
   { slug: "day-book", title: "Day book", group: "payments", description: "Every receipt and payment in time order with the net flow — the day's cash movement at a glance.", perm: "report.day_book", defaultRange: "today", run: dayBook },
   { slug: "account-book", title: "Cash & bank book", group: "payments", description: "Per account: opening, money in, money out and closing; pick an account for its statement with a running balance.", perm: "report.cash_book", defaultRange: "month", noLocation: true,
     links: [{ label: "Payment accounts", href: "/payments/accounts", perm: "account.view" }],

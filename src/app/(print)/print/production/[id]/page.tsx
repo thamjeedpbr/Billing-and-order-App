@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
-import { can, ForbiddenError, requireSession } from "@/lib/auth/session";
+import { can, ForbiddenError } from "@/lib/auth/session";
+import { pageSession } from "@/lib/auth/page-session";
 import { productionOrder } from "@/lib/services/production-order";
 import { printShell } from "@/lib/print/shell";
 import { PrintShell } from "@/components/print/templates/shell";
@@ -9,7 +10,7 @@ import { ProductionOrderSheet } from "@/components/manufacturing/ProductionOrder
 
 /** Production order (modules/manufacturing.md §Production order print): one production, planned and/or actual. Auto-prints. */
 export default async function ProductionOrderPrint({ params }: { params: Promise<{ id: string }> }) {
-  const session = await requireSession();
+  const session = await pageSession();
   if (!can(session, "manufacturing.production.view_all")) throw new ForbiddenError("manufacturing.production.view_all");
   const o = await productionOrder(session, Number((await params).id));
   if (!o) notFound();

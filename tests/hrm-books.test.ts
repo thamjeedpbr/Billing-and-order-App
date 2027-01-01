@@ -1,4 +1,5 @@
 import "../src/lib/env/load";
+import { expectContactBooks } from "./support/contact-check";
 import { describe, it, expect, vi } from "vitest";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -133,6 +134,7 @@ run("Staff & HR money in expenses, profit & loss and the ledgers", () => {
         // the trial balance is level
         const tb = await trialBalance(session, { from: FROM, to: TO });
         expect(tb.difference).toBe("0.00");
+        await expectContactBooks(tx);
         throw ROLLBACK;
       });
     } catch (e) {
@@ -191,6 +193,7 @@ run("Staff & HR money in expenses, profit & loss and the ledgers", () => {
         await cancelRunTx(T, session, r.id);
         const after = await tx.select({ status: schema.documents.status }).from(schema.documents).where(sql`${schema.documents.id} in ${shares.map((d) => d.id)}`);
         expect(after.every((d) => d.status === "cancelled")).toBe(true);
+        await expectContactBooks(tx);
         throw ROLLBACK;
       });
     } catch (e) {

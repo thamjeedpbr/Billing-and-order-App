@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
-import { requireSession, ForbiddenError } from "@/lib/auth/session";
+import { ForbiddenError } from "@/lib/auth/session";
+import { pageSession } from "@/lib/auth/page-session";
 import { getReport } from "@/lib/reports/registry";
-import { canSee, isDated, readFilters, runReport } from "@/lib/reports/run";
+import { canSee, isDated, readFilters, reportFor, runReport } from "@/lib/reports/run";
 import { KpiRow, ReportTable } from "@/components/reports/ReportTable";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import type { SPRec } from "@/lib/list-params";
@@ -10,9 +11,10 @@ import { AutoPrint } from "./print";
 /** A4 print view of a report: no app chrome, same filters as the screen, auto-prints on open. */
 export default async function PrintReport({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<SPRec> }) {
   const { slug } = await params;
-  const report = getReport(slug);
-  if (!report || !report.run) notFound();
-  const session = await requireSession();
+  const def = getReport(slug);
+  if (!def || !def.run) notFound();
+  const session = await pageSession();
+  const report = reportFor(session, def);
   if (!canSee(session, report)) throw new ForbiddenError(report.perm.split("|")[0]!);
   const sp = await searchParams;
   const paramDefs = await (report.params?.(session) ?? Promise.resolve([]));
@@ -31,7 +33,15 @@ export default async function PrintReport({ params, searchParams }: { params: Pr
       </div>
       <KpiRow kpis={res.kpis} sym={b.currencySymbol} />
       {res.note && <p className="mb-2 text-[11px]">{res.note}</p>}
+      {res.title && <h2 className="mb-1 text-[13px] font-semibold">{res.title}</h2>}
       <ReportTable result={res} sym={b.currencySymbol} print />
+      {res.sections?.map((x) => (
+        <section key={x.title} className="mt-4 break-inside-avoid">
+          <h2 className="mb-1 text-[13px] font-semibold">{x.title}</h2>
+          <ReportTable result={x} sym={b.currencySymbol} print />
+          {x.note && <p className="mt-1 text-[11px]">{x.note}</p>}
+        </section>
+      ))}
       <AutoPrint />
     </div>
   );

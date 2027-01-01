@@ -18,6 +18,7 @@ export function SyncCard({ node, last, downloaded, conflicts }: { node: string |
         <p className="text-[12px] text-ink-soft">
           Last run {new Date(last.at).toLocaleString(undefined, { timeZone: displayTimeZone() })} — {last.pulled} received, {last.pushed} sent{last.waiting ? `, ${last.waiting} waiting for related records` : ""}.
           {last.error && <span className="block text-accent-2">{last.error}</span>}
+          {!!last.refused && <span className="block text-accent-2">{last.refused} change{last.refused === 1 ? "" : "s"} from this PC could not be saved on the website — see Settings › Conflicts on the website.</span>}
         </p>
       )}
       <p className="text-[11.5px] text-ink-soft">Runs every minute while the internet is up. Bills are always saved on this PC first; a bill can only be changed on the PC (or website) that made it.</p>

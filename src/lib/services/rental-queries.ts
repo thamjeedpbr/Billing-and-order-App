@@ -93,11 +93,12 @@ export async function listRentalsTx(db: Tx, session: Session, q: ListQuery) {
   return { rows: [...rows], total: Number(t?.n ?? 0), page, pageSize: size };
 }
 
-export async function rentalCounts(session: Session, filters: RentalFilters = {}) {
+/** What each tab lists, under the list's filters and search. */
+export async function rentalCounts(session: Session, filters: RentalFilters = {}, q?: string) {
   assertServerSession(session);
   const db = await getDb(); const tz = session.business!.timeZone;
   const parts = RENTAL_TABS.filter((t) => t !== "all").map((t) => sql`count(*) filter (where ${tabWhere(t, tz)})::int as ${sql.identifier(t)}`);
-  const [r] = await db.execute<Record<string, number>>(sql`select ${sql.join(parts, sql`, `)} from rental_orders r join contacts c on c.id = r.contact_id left join documents d on d.id = r.sale_document_id where ${scope(session)} ${filterWhere(filters, tz)}`);
+  const [r] = await db.execute<Record<string, number>>(sql`select ${sql.join(parts, sql`, `)} from rental_orders r join contacts c on c.id = r.contact_id left join documents d on d.id = r.sale_document_id where ${scope(session, q)} ${filterWhere(filters, tz)}`);
   return r ?? {};
 }
 
@@ -108,10 +109,10 @@ export async function getRental(session: Session, id: number) {
   if (!r || (!can(session, "rental.view_all") && r.createdBy !== session.user.id) || !inMyLocations(session, r.locationId)) return null;
   const [contact] = await db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile, altMobile: s.contacts.alternateNumber, email: s.contacts.email }).from(s.contacts).where(eq(s.contacts.id, r.contactId));
   const [location] = await db.select({ id: s.locations.id, name: s.locations.name }).from(s.locations).where(eq(s.locations.id, r.locationId));
-  const lines = await db.execute<{ id: number; product_id: number; name: string; sku: string | null; qty: string; serial_id: number | null; serial: string | null; start_at: string; end_at: string; breakdown: s.RentalBreakdown; rent: string; insurance: boolean; insurance_amount: string; price_override: string | null; override_reason: string | null; deposit: string; late_fee: string; damage: string; tracking: string | null; deposit_default: string | null; pricing_mode: string; insurance_terms: string | null; has_insurance: boolean; tax_name: string | null; tax_rate: string | null; tax_inclusive: boolean }>(sql`
+  const lines = await db.execute<{ id: number; product_id: number; name: string; sku: string | null; qty: string; serial_id: number | null; serial: string | null; start_at: string; end_at: string; breakdown: s.RentalBreakdown; rent: string; insurance: boolean; insurance_amount: string; price_override: string | null; override_reason: string | null; deposit: string; billed_rent: string; late_fee: string; damage: string; tracking: string | null; deposit_default: string | null; pricing_mode: string; insurance_terms: string | null; has_insurance: boolean; tax_name: string | null; tax_rate: string | null; tax_inclusive: boolean }>(sql`
     select rl.id::int, rl.product_id::int, p.name, p.sku, rl.qty::text, rl.serial_id::int, ps.serial_number as serial, rl.start_at::text, rl.end_at::text, rl.pricing_breakdown as breakdown,
            rl.rent_amount::text as rent, rl.insurance, rl.insurance_amount::text, rl.price_override::text, rl.override_reason, rl.deposit_amount::text as deposit,
-           rl.late_fee::text, rl.damage_charge::text as damage, p.rental_tracking as tracking, p.rental_deposit::text as deposit_default,
+           rl.billed_rent::text, rl.late_fee::text, rl.damage_charge::text as damage, p.rental_tracking as tracking, p.rental_deposit::text as deposit_default,
            rl.pricing_mode, rl.insurance_terms, tc.name as tax_name, tc.nominal_rate::text as tax_rate, p.rent_tax_inclusive as tax_inclusive,
            exists (select 1 from rental_rates rr where rr.product_id = rl.product_id and rr.is_active and rr.insurance_price is not null) as has_insurance
       from rental_lines rl join products p on p.id = rl.product_id left join product_serials ps on ps.id = rl.serial_id

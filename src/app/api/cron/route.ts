@@ -34,12 +34,23 @@ async function run() {
     if (control) await enqueue("db_size_check", {}, { idempotencyKey: `db_size_check:${new Date().toISOString().slice(0, 10)}` }); // sizes and log trims (docs/29 §5a)
     if (control) await (await import("@/lib/services/backups")).queueNightlyBackup(); // tonight's backups (docs/12 §6c)
     await enqueue("store_prune", {}, { idempotencyKey: `store_prune:${new Date().toISOString().slice(0, 10)}` });
+    await enqueue("db_housekeep", {}, { idempotencyKey: `db_housekeep:${new Date().toISOString().slice(0, 10)}` }); // synced changes, finished jobs (docs/29 §5a)
     await enqueue("stock_drift_check", {}, { idempotencyKey: `stock_drift_check:${new Date().toISOString().slice(0, 10)}` });
     await enqueue("rental_daily", {}, { idempotencyKey: `rental_daily:${new Date().toISOString().slice(0, 13)}` }); // hourly
     await enqueue("zatca_watch", {}, { idempotencyKey: `zatca_watch:${new Date().toISOString().slice(0, 13)}` }); // hourly: ZATCA problems to the owner (docs/36 M1)
+    // every tick: a PC's ZATCA bill still waiting an hour after it was due is sent from here with that PC's login (docs/36 §9)
+    await (await import("@/lib/services/zatca-remote")).queueOverduePcBills().catch((e) => console.error("zatca pc bills:", e instanceof Error ? e.message : e));
+    await (await import("@/lib/services/push")).tellMissed().catch((e) => console.error("push:", e instanceof Error ? e.message : e)); // messages to phones that no change sent (docs/41 §8)
     await enqueue("repair_daily", {}, { idempotencyKey: `repair_daily:${new Date().toISOString().slice(0, 10)}` }); // daily: warranty-ending reminders
     await enqueue("hrm_daily", {}, { idempotencyKey: `hrm_daily:${new Date().toISOString().slice(0, 10)}` }); // daily: staff papers and dates (docs/32 §6)
+    await enqueue("depreciation_daily", {}, { idempotencyKey: `depreciation_daily:${new Date().toISOString().slice(0, 10)}` }); // daily: last month's depreciation (modules/accounting.md)
     await enqueue("video_housekeep", {}, { idempotencyKey: `video_housekeep:${new Date().toISOString().slice(0, 10)}` }); // daily: stalled video uploads (docs/30 §4)
+    // a shop PC's backups waiting to be copied off the PC (docs/38) — not on setup D (no backups of its own there)
+    if (control && (await import("@/lib/runtime")).isDesktop() && process.env.DESKTOP_SETUP !== "direct") {
+      const pb = await import("@/lib/services/pc-backup");
+      const bid = await pb.pcBusinessId();
+      if (bid) await pb.runUploads(bid).catch((e) => console.error("pc backup:", e instanceof Error ? e.message : e));
+    }
     const jobs = await runLightJobs();
     // log lines that waited for an unreachable log database (docs/29 §3)
     const db = await getDb();

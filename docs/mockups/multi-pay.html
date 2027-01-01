@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Multi-pay mock-up</title>
+<style>
+  :root { --brand:#0B3D91; --accent:#1A5FE0; --accent-2:#124AA6; --soft:#E8F0FD; --stop:#C62828; --stop-soft:#FBEAEA; --ink:#121C2E; --ink-2:#5B6882; --line:#D5DEEA; --line-soft:#E6ECF5; --zebra:#F4F7FC; --bg:#EEF3FA; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.4 "IBM Plex Sans",system-ui,sans-serif; font-variant-numeric:tabular-nums; }
+  button, input { font:inherit; color:inherit; }
+  button { cursor:pointer; }
+  button:focus-visible, input:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .bar { background:var(--brand); color:#fff; padding:10px 20px; display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .bar b { margin-right:12px; }
+  .bar button { border:1px solid rgba(255,255,255,.35); background:none; color:#fff; height:36px; padding:0 14px; border-radius:8px; }
+  .bar button[aria-pressed=true] { background:#fff; color:var(--brand); font-weight:600; }
+  .stage { display:flex; justify-content:center; align-items:flex-start; gap:24px; padding:24px 16px 48px; flex-wrap:wrap; }
+  .card { width:560px; max-width:100%; background:#fff; border-radius:10px; box-shadow:0 8px 28px rgba(16,24,40,.16); }
+  .card header { display:flex; justify-content:space-between; align-items:center; height:48px; padding:0 8px 0 16px; border-bottom:1px solid var(--line-soft); font-weight:600; }
+  .x { border:0; background:none; width:40px; height:40px; color:var(--ink-2); }
+  .body { padding:16px; }
+  .due { display:flex; justify-content:space-between; align-items:baseline; background:var(--zebra); border-radius:8px; padding:10px 14px; margin-bottom:12px; color:var(--ink-2); }
+  .due strong { font-size:32px; line-height:1; color:var(--ink); }
+  .lbl { font-size:13px; color:var(--ink-2); margin-bottom:6px; }
+  .tiles { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-bottom:12px; }
+  .tile { height:58px; border:1px solid var(--line); background:#fff; border-radius:8px; font-weight:600; font-size:14px; }
+  .tile span { display:block; font-size:18px; line-height:1.1; }
+  .tile.on { border:2px solid var(--accent); background:var(--soft); color:var(--accent-2); }
+  .tile.multi { border:1.5px dashed var(--accent); color:var(--accent-2); }
+  .box { display:flex; align-items:center; gap:6px; border:1px solid var(--line); border-radius:8px; padding:0 10px; background:#fff; color:var(--ink-2); }
+  .box:focus-within, .box.act { border-color:var(--accent); box-shadow:0 0 0 3px rgba(26,95,224,.14); }
+  .box input { border:0; background:none; min-width:0; width:100%; text-align:right; font-weight:700; font-size:20px; height:44px; color:var(--ink); outline:0; }
+  .rest { background:var(--soft); border-radius:8px; padding:10px 12px; margin-top:12px; color:var(--accent-2); }
+  .rest div { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .chip { border:1px solid var(--accent); background:#fff; color:var(--accent-2); border-radius:8px; height:38px; padding:0 12px; font-weight:600; }
+  .row { display:grid; grid-template-columns:minmax(0,1fr) 170px 92px; gap:10px; align-items:center; padding:7px 0; border-bottom:1px solid var(--line-soft); }
+  .name { display:flex; gap:10px; align-items:center; font-weight:600; min-width:0; }
+  .name i { font-style:normal; font-size:20px; }
+  .name small { display:block; font-weight:400; font-size:12px; color:var(--ink-2); }
+  .fill { height:38px; border-radius:8px; border:1px solid var(--line); background:#fff; color:var(--accent-2); font-weight:600; font-size:13px; }
+  .sum { display:flex; justify-content:space-between; align-items:center; padding:12px 14px; border-radius:8px; margin:12px 0; background:var(--soft); color:var(--accent-2); font-weight:600; }
+  .sum.bad { background:var(--stop-soft); color:var(--stop); }
+  .sum b { font-size:24px; }
+  .pay { width:100%; height:52px; border:0; border-radius:8px; background:var(--accent); color:#fff; font-weight:700; font-size:17px; }
+  .pay[aria-disabled=true] { background:#A9BBD9; }
+  .keys { display:grid; grid-template-columns:repeat(6,1fr); gap:6px; margin-top:12px; }
+  .keys button { height:44px; border:1px solid var(--line); border-radius:8px; background:#fff; font-size:18px; font-weight:600; }
+  .veil { position:fixed; inset:0; background:rgba(11,61,145,.42); display:flex; align-items:center; justify-content:center; padding:16px; overflow:auto; }
+  .veil .card { margin:auto; max-height:calc(100dvh - 32px); display:flex; flex-direction:column; }
+  .veil header { flex:none; } .veil .body { overflow:auto; padding:12px 16px 0; }
+  .veil .due { padding:8px 14px; margin-bottom:6px; } .veil .due strong { font-size:26px; }
+  .veil .row { padding:4px 0; } .veil .box input { height:40px; } .veil .keys { margin-top:8px; } .veil .keys button { height:40px; }
+  .foot { position:sticky; bottom:0; background:#fff; padding:8px 0 16px; } .foot .sum { margin:0 0 8px; padding:8px 14px; }
+  .done { text-align:center; padding:28px 16px; } .done h2 { margin:0 0 12px; font-size:20px; }
+  .done p { margin:4px 0; color:var(--ink-2); }
+  [hidden] { display:none !important; }
+  @media (max-width:520px) { .row { grid-template-columns:minmax(0,1fr) 120px 64px; gap:6px; } .row .fill { font-size:12px; } .tiles { grid-template-columns:repeat(3,1fr); } }
+</style>
+</head>
+<body>
+<nav class="bar" id="bar"></nav>
+<main class="stage" id="stage"></main>
+<div class="veil" id="veil" hidden></div>
+<script>
+const METHODS = [["cash","💵","Cash","Cash drawer"],["upi","📱","UPI","Shop UPI"],["card","💳","Card","Card machine"],["bank","🏦","Bank transfer","Current account"],["cheque","🧾","Cheque","Current account"]];
+const SCREENS = {
+  simple: { tab:"Simple POS", title:"Collect payment", total:1000, keys:true, out:false, part:false },
+  classic:{ tab:"Classic POS and bills", title:"Collect payment", total:1000, keys:false, out:false, part:false },
+  due:    { tab:"Customer dues", title:"Collect from Rahman Stores", total:4500, keys:false, out:false, part:true },
+  supplier:{ tab:"Pay a supplier", title:"Pay Kerala Traders", total:12000, keys:false, out:true, part:true },
+};
+let scr="simple", method="cash", given="", amt={}, active="cash", open=false, done=false;
+const $=id=>document.getElementById(id), n=v=>Math.round((parseFloat(v)||0)*100)/100;
+const inr=v=>"₹"+n(v).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
+const S=()=>SCREENS[scr], paid=()=>n(METHODS.reduce((a,m)=>a+n(amt[m[0]]),0));
+const clean=v=>{ v=v.replace(/[^0-9.]/g,""); const p=v.split("."); return p.length>1?p[0]+"."+p.slice(1).join("").slice(0,2):v; };
+function state(){
+  const t=S().total, p=paid(), over=n(p-t), left=n(t-p);
+  if(over>0){ const ok=!S().out && n(amt.cash)>=over; return ok?{l:"Change to give back",v:over,ok:true}:{l:"Too much entered",v:over,bad:true}; }
+  if(left>0) return {l:S().part?"Still due":"Balance left",v:left,ok:S().part&&p>0,bad:false};
+  return {l:"Fully paid",v:0,ok:true};
+}
+function draw(){
+  $("bar").innerHTML="<b>Multi-pay mock-up</b>"+Object.entries(SCREENS).map(([k,s])=>`<button data-scr="${k}" aria-pressed="${k===scr}">${s.tab}</button>`).join("");
+  const s=S(), short=given!==""&&n(given)<s.total;
+  if(done){ $("stage").innerHTML=`<section class="card done"><h2>✅ ${s.out?"Payment saved":"Payment received"}</h2>${done}<br><button class="chip" data-again>Try again</button></section>`; $("veil").hidden=true; return; }
+  $("stage").innerHTML=`<section class="card"><header>${s.title}<button class="x" aria-label="Close">✕</button></header><div class="body">
+    <div class="due"><span>${s.out?"To pay":"To collect"}</span><strong>${inr(s.total)}</strong></div>
+    <div class="lbl">How is it paid?</div>
+    <div class="tiles">${METHODS.map(m=>`<button class="tile ${method===m[0]?"on":""}" data-m="${m[0]}"><span>${m[1]}</span>${m[2]}</button>`).join("")}<button class="tile multi" data-multi><span>➗</span>Multi-pay</button></div>
+    <label><div class="lbl">${method==="cash"&&!s.out?"Cash given":"Amount"}</div><span class="box">₹<input id="given" inputmode="decimal" placeholder="${s.total}" value="${given}"></span></label>
+    <div id="rest"></div><div style="height:14px"></div>
+    <button class="pay" id="single"></button></div></section>`;
+  restBox(); if(open) modal();
+}
+function restBox(){
+  const s=S(), g=n(given), short=given!==""&&g>0&&g<s.total, over=n(g-s.total);
+  $("rest").innerHTML=short?`<div class="rest"><b>${inr(s.total-g)} left.</b> Pay the rest with<div>${METHODS.filter(m=>m[0]!==method).map(m=>`<button class="chip" data-rest="${m[0]}">${m[1]} ${m[2]}</button>`).join("")}</div></div>`:over>0&&method==="cash"&&!s.out?`<div class="sum"><span>Change to give back</span><b>${inr(over)}</b></div>`:"";
+  const b=$("single"), off=(short&&!s.part)||(over>0&&(method!=="cash"||s.out)); b.textContent=(s.out?"Pay ":"Collect ")+inr(given===""||over>0?s.total:g); b.setAttribute("aria-disabled",off);
+}
+function modal(){
+  const s=S(); $("veil").hidden=false;
+  $("veil").innerHTML=`<section class="card" role="dialog" aria-modal="true" aria-label="Multi-pay"><header>Multi-pay<button class="x" data-close aria-label="Close">✕</button></header><div class="body">
+    <div class="due"><span>${s.out?"To pay":"To collect"}</span><strong>${inr(s.total)}</strong></div>
+    ${METHODS.map(m=>`<div class="row"><span class="name"><i>${m[1]}</i><span>${m[2]}<small>${m[3]}</small></span></span><span class="box" data-box="${m[0]}">₹<input data-amt="${m[0]}" aria-label="${m[2]} amount" inputmode="${s.keys?"none":"decimal"}" placeholder="0" value="${amt[m[0]]||""}"></span><button class="fill" data-fill="${m[0]}"></button></div>`).join("")}
+    ${s.keys?`<div class="keys">${["1","2","3","4","5","⌫","6","7","8","9","0","."].map(k=>`<button data-k="${k}" aria-label="${k==="⌫"?"Delete":k}">${k}</button>`).join("")}</div>`:""}
+    <div class="foot"><div id="sum"></div><button class="pay" id="payall"></button></div></div></section>`;
+  sums();
+}
+function sums(){
+  const st=state(), left=n(S().total-paid());
+  $("sum").className="sum"+(st.bad?" bad":""); $("sum").innerHTML=`<span>${st.l}</span><b>${inr(st.v)}</b>`;
+  const p=paid(), take=Math.min(p,S().total); $("payall").textContent=`${S().out?"Pay":"Collect"} ${inr(take)}`; $("payall").setAttribute("aria-disabled",!st.ok);
+  document.querySelectorAll("[data-fill]").forEach(b=>{ const has=n(amt[b.dataset.fill])>0; b.textContent=left>0?"+ Balance":has?"Clear":""; b.style.visibility=left>0||has?"":"hidden"; });
+  document.querySelectorAll("[data-box]").forEach(b=>b.classList.toggle("act",b.dataset.box===active));
+}
+function put(k,v){ amt[k]=v; const i=document.querySelector(`[data-amt=${k}]`); if(i&&i.value!==v) i.value=v; sums(); }
+function start(a){ amt=a; open=true; active=METHODS.find(m=>!a[m[0]])[0]; modal(); const i=document.querySelector(`[data-amt=${active}]`); i&&i.focus(); }
+document.addEventListener("click",e=>{
+  const b=e.target.closest("button"); if(!b||b.getAttribute("aria-disabled")==="true") return; const d=b.dataset;
+  if(d.scr){ scr=d.scr; method="cash"; given=""; amt={}; open=false; done=false; $("veil").hidden=true; draw(); }
+  else if(d.m){ method=d.m; given=""; draw(); }
+  else if("multi" in d) start(n(given)>0&&n(given)<S().total?{[method]:given}:{});
+  else if(d.rest) start({[method]:given,[d.rest]:String(n(S().total-n(given)))});
+  else if(d.fill){ const left=n(S().total-paid()); active=d.fill; put(d.fill,left>0?String(n(n(amt[d.fill])+left)):""); }
+  else if(d.k){ const c=amt[active]||""; put(active,d.k==="⌫"?c.slice(0,-1):clean(c+d.k)); }
+  else if("close" in d){ open=false; $("veil").hidden=true; }
+  else if("again" in d){ done=false; given=""; amt={}; draw(); }
+  else if(b.id==="payall"||b.id==="single"){
+    let rows; const t=S().total, over=b.id==="payall"?Math.max(n(paid()-t),0):method==="cash"?Math.max(n(n(given)-t),0):0;
+    rows=b.id==="payall"?METHODS.filter(m=>n(amt[m[0]])>0).map(m=>[m[2],n(amt[m[0]])-(m[0]==="cash"?over:0)]).filter(r=>r[1]>0):[[METHODS.find(m=>m[0]===method)[2],given===""?t:Math.min(n(given),t)]];
+    done=rows.map(r=>`<p>${r[0]}: <b>${inr(r[1])}</b></p>`).join("")+(over?`<p>Change to give back: <b>${inr(over)}</b></p>`:""); open=false; draw();
+  }
+});
+document.addEventListener("input",e=>{ const t=e.target, v=clean(t.value); t.value=v; if(t.id==="given"){ given=v; restBox(); } else if(t.dataset.amt) put(t.dataset.amt,v); });
+document.addEventListener("focusin",e=>{ if(e.target.dataset.amt){ active=e.target.dataset.amt; sums(); } });
+document.addEventListener("keydown",e=>{ if(!open) return; if(e.key==="Escape"){ open=false; $("veil").hidden=true; } if(e.key==="Enter"&&e.target.tagName==="INPUT") $("payall").click(); });
+draw();
+</script>
+</body>
+</html>

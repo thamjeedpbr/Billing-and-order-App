@@ -5,14 +5,12 @@ on:
 # pnpm version comes from package.json "packageManager".
 # Runs only for a release, to save Actions minutes: ordinary pushes and PRs are checked on the developer's machine
 # instead (`pnpm check`, which .githooks/pre-push runs before every push). A release checks again, then deploys
-# (database updates, Cloudflare, VPS) — only from a release tag on main:
+# (database updates, then the VPS) — only from a release tag on main:
 #   web-v1.2.3 → the website alone     v1.2.3 → everything (desktop-release.yml builds the apps from the same tag)
 #   or Actions → CI / Deploy → Run workflow on main (deploys main as it is).
 #   git tag -a web-v0.2.7 -m "What changed" && git push origin web-v0.2.7
-# Cloudflare deploys from here only when the Cloudflare secrets are configured
-# (Settings → Secrets → Actions: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, optional DATABASE_DIRECT_URL for migrations).
-# Cloudflare Workers Builds deploys every push to main by itself, tags or not: for tag-only releases set those secrets
-# and turn OFF Workers Builds' automatic deploys for this worker (Cloudflare dashboard → the worker → Settings → Build).
+# The website runs only on the VPS (deploy/vps) since 2026-12-05: nothing deploys to Cloudflare or Vercel any more
+# (vercel.json turns Vercel's git deploys off; Cloudflare Workers Builds has to be switched off in the Cloudflare dashboard: the worker › Settings › Build).
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -41,15 +39,9 @@ jobs:
       # needs ~12 GB: package.json's typecheck sets the heap (ubuntu-latest has 16 GB)
       - run: pnpm typecheck
       - run: pnpm test
-      # the type check ran just above; Next would run it again inside the build and run out of memory
-      - run: pnpm build
-        env: { SKIP_TYPECHECK: "1", NODE_OPTIONS: --max-old-space-size=8192 }
-      # Only the deploy job (a release) uses the bundle — don't spend artifact storage on other runs.
-      - uses: actions/upload-artifact@v4
-        if: steps.rel.outputs.deploy == 'true'
-        with: { name: open-next, path: .open-next, retention-days: 1 }
+      # (the VPS job builds the app itself; the Cloudflare bundle isn't built any more)
 
-  # Database updates on every website release, whichever host serves the app (Vercel or Cloudflare): the control database
+  # Database updates on every website release: the control database
   # (Drizzle migrations + custom SQL incl. the sync change log), then every business with its own database (docs/20 §4;
   # a failure marks that business "needs attention" in Super admin). Needs the DATABASE_DIRECT_URL secret; additive only.
   migrate:
@@ -82,37 +74,6 @@ jobs:
         if: steps.gate.outputs.run == 'true'
       - run: pnpm db:migrate:tenants
         if: steps.gate.outputs.run == 'true'
-
-  deploy:
-    if: needs.check.outputs.deploy == 'true'
-    needs: [check, migrate]
-    runs-on: ubuntu-latest
-    environment: production
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-    steps:
-      - name: Check secrets
-        id: gate
-        run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "Cloudflare secrets not set — skipping deploy (Workers Builds deploys instead)."; echo "run=false" >> "$GITHUB_OUTPUT"
-          else echo "run=true" >> "$GITHUB_OUTPUT"; fi
-      - uses: actions/checkout@v4
-        if: steps.gate.outputs.run == 'true'
-      - uses: pnpm/action-setup@v4
-        if: steps.gate.outputs.run == 'true'
-      - uses: actions/setup-node@v4
-        if: steps.gate.outputs.run == 'true'
-        with: { node-version: 22, cache: pnpm }
-      - run: pnpm install --frozen-lockfile
-        if: steps.gate.outputs.run == 'true'
-      - uses: actions/download-artifact@v4
-        if: steps.gate.outputs.run == 'true'
-        with: { name: open-next, path: .open-next }
-      - name: Deploy worker
-        if: steps.gate.outputs.run == 'true'
-        run: npx opennextjs-cloudflare deploy
 
   # Self-hosted copy on the Quikpair VPS (deploy/vps — one-time setup: deploy/vps/setup.sh). Built HERE, not on the
   # server, so a deploy never eats the server's CPU/RAM; the server only unpacks and restarts two instances in turn.

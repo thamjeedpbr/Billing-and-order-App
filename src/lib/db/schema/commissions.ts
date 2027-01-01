@@ -46,7 +46,8 @@ export const commissionEntries = pgTable("commission_entries", {
   rateType: text("rate_type").notNull(),
   rate: numeric("rate", { precision: 12, scale: 4 }).notNull(),
   sourceType: text("source_type").notNull().default("document"),
-  sourceId: fk("source_id").notNull(),
+  /** the bill; empty only on an entry a shop PC with an older app sent without saying which bill (sync/meta.ts TYPED_REFS) */
+  sourceId: fk("source_id"),
   /** the base this delta was worked out on (the new target base) and the signed amount it adds */
   baseAmount: numeric("base_amount", money).notNull(),
   amount: numeric("amount", money).notNull(),

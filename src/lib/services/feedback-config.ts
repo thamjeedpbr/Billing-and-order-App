@@ -96,6 +96,8 @@ export function aspectAverage(aspects: Record<string, number> | null | undefined
 
 /** Should this rating open a follow-up? */
 export const needsFollowUp = (s: FeedbackSettings, rating: number) => s.lowRating.on && rating <= s.lowRating.atOrBelow;
+/** what the history says when staff send the Google review link */
+export const GOOGLE_ASK_NOTE = "Google review link sent";
 /** Show the Google review button for this answer? */
 export const showGoogle = (s: FeedbackSettings, rating: number) => s.googleAsk && !!s.googleReviewUrl && rating >= 4;
 

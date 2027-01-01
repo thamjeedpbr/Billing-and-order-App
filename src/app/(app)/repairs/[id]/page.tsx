@@ -1,9 +1,10 @@
+import { fixablePayments } from "@/lib/services/payment-correct";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { can, requireSession } from "@/lib/auth/session";
-import { getJob, repairScope } from "@/lib/services/repair";
+import { billEditState, brandCatalog, getJob, repairScope } from "@/lib/services/repair";
 import { repairPayOptions } from "@/lib/services/repair-options";
-import { repairSettings, isOpenStatus, statusLabels } from "@/lib/services/repair-settings";
+import { chipsFor, repairSettings, isOpenStatus, statusLabels } from "@/lib/services/repair-settings";
 import { autoRepairPrompts } from "@/lib/services/whatsapp-settings";
 import { listAttachments } from "@/lib/services/attachments";
 import { publicShop } from "@/lib/services/public-docs";
@@ -17,16 +18,21 @@ import { RepairStatusPill, deviceName } from "@/components/repairs/status";
 import { JobActions, JobLines, MoneyPanel, JobExtras } from "@/components/repairs/JobView";
 import { BatchPanel } from "@/components/repairs/BatchPanel";
 import { WarrantyBox } from "@/components/repairs/JobWarranty";
+import { PointsTag } from "@/components/loyalty/PointsTag";
 import { PhoneText } from "@/components/phone/PhoneText";
 import { FeedbackSlot } from "@/components/feedback/FeedbackSlot";
 import { QcCard } from "@/components/repairs/QcCard";
 import { PRIORITY_LABEL, qcDone } from "@/lib/services/repair-settings";
-import { usedDeviceSettings } from "@/lib/services/used-devices-config";
 import { VideoSlot } from "@/components/video/VideoSlot";
 import { displayTimeZone } from "@/lib/format";
 import { jobTimes, jobPartRequests } from "@/lib/services/repair-extras";
 import { repairUsers } from "@/lib/services/repair";
 import { TimeLogCard, PartsToOrderCard, PickupCard } from "@/components/repairs/JobExtrasCards";
+import { billOwner } from "@/lib/services/reviews";
+import { issueNames } from "@/lib/services/repair-prices";
+import { transferBranches } from "@/lib/services/repair-transfer";
+import { itemFacts } from "@/lib/services/repair-items";
+import { publicLinkOrigin } from "@/lib/public-origin";
 
 /** One repair job (modules/repair.md §2): header, next moves, parts & labour, money, timeline. */
 const when = (v: string | Date | null) => (v ? new Date(v).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: displayTimeZone() }) : "—");
@@ -39,21 +45,27 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
   if (!v) notFound();
   const { job } = v;
   const db = await getDb();
-  const [pay, photos, shop, times, parts, staff] = await Promise.all([
-    repairPayOptions(session),
+  const [catalog, pay, photos, shop, times, parts, staff, issues, branches, billEditable, billAt] = await Promise.all([
+    brandCatalog(session), repairPayOptions(session, job.locationId),
     getDb().then((db) => listAttachments(db, session.business!.id, "repair_job", job.id)),
     publicShop(session.business!.id, { locationId: job.locationId }),
     jobTimes(db, session, job.id),
     jobPartRequests(db, session, job.id),
     repairUsers(session),
+    issueNames(db as never, session.business!.id),
+    transferBranches(session),
+    billEditState(session, job),
+    v.bill?.status === "final" ? billOwner(db.$client, session.business!.id, v.bill.id) : null, // made on another PC (docs/18 §7g): only that PC changes it
   ]);
-  const settings = repairSettings(session.business!.settings);
+  const billEdit = billEditable.can && billAt ? { can: false, why: `Made on another PC (${billAt}), so it is changed there.` } : billEditable;
+  const fixes = v.bill?.status === "final" && !billAt ? Object.fromEntries(await fixablePayments(db, session, v.bill.id, "sale")) : {}; // Fix payment, per payment
+  const settings = { ...repairSettings(session.business!.settings), issues };
   const L = statusLabels(settings);
-  const msg = { templates: settings.messages, labels: L, shop: shop?.name ?? session.business!.name, shopPhone: shop?.mobile ?? "", sym: session.business!.currencySymbol, auto: autoRepairPrompts(session.business!.settings),
+  const msg = { origin: publicLinkOrigin(), templates: settings.messages, labels: L, shop: shop?.name ?? session.business!.name, shopPhone: shop?.mobile ?? "", sym: session.business!.currencySymbol, auto: autoRepairPrompts(session.business!.settings),
     batchDevices: v.batch.length ? [job, ...v.batch].map((b) => `${deviceName(b)} (${b.jobNo})`) : undefined };
   const sym = session.business!.currencySymbol;
   const open = isOpenStatus(job.status);
-  const dtype = usedDeviceSettings(session.business!.settings).deviceTypes.find((t) => t.key === job.deviceType);
+  const lists = chipsFor(settings, job.deviceType), item = lists.type;
   const overdue = open && job.status !== "ready" && job.promisedAt && new Date(job.promisedAt) < new Date();
   const productWarranty = v.serial?.status === "sold" && v.serial.warrantyUntil ? v.serial.warrantyUntil : null;
   const perms = {
@@ -61,8 +73,10 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
     editPrice: can(session, "repair.edit_price"), viewCost: can(session, "repair.view_part_cost"), viewLock: can(session, "repair.view_lock"), approve: can(session, "repair.approve_estimate"),
     deliver: can(session, "repair.deliver"), cancel: can(session, "repair.cancel"), reopen: can(session, "repair.reopen"), print: can(session, "repair.print"), share: can(session, "repair.share"),
     advance: can(session, "repair.create"), credit: can(session, "sale.credit_sale"), update: can(session, "repair.update"), delete: can(session, "repair.delete"),
-    discount: can(session, "repair.discount"), backdate: can(session, "repair.backdate"), editWarranty: can(session, "repair.edit_warranty"), refund: can(session, "payment.refund"),
+    discount: can(session, "repair.discount"), backdate: can(session, "repair.backdate"), editWarranty: can(session, "repair.edit_warranty"), refund: can(session, "payment.refund"), collect: can(session, "sale.add_payment"),
+    editBill: billEdit.can,
     photo: ["repair.create", "repair.update", "repair.change_status"].some((k) => can(session, k)),
+    addProduct: can(session, "product.create"), // a part's barcode no item has: Scan to add (modules/products.md)
   };
   const canPhoto = perms.photo;
   const warranty = { days: settings.warrantyDays, terms: settings.warrantyTerms };
@@ -79,23 +93,33 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
           {job.isInternal && <Badge tone="neutral">Refurbish</Badge>}
           {job.isWarranty && <Badge tone="blue">Warranty job</Badge>}
           {job.intakeWarranty && <Badge tone="blue">Under warranty{job.intakeWarrantyUntil ? ` till ${job.intakeWarrantyUntil}` : ""}</Badge>}
-          {productWarranty && <Badge tone={productWarranty >= new Date().toISOString().slice(0, 10) ? "blue" : "neutral"}>Phone warranty till {productWarranty}</Badge>}
+          {productWarranty && <Badge tone={productWarranty >= new Date().toISOString().slice(0, 10) ? "blue" : "neutral"}>Product warranty till {productWarranty}</Badge>}
         </>}
-        actions={<JobActions v={v} perms={perms} sym={sym} methods={pay.methods} accounts={pay.accounts} inspectionCharge={settings.inspectionCharge} msg={msg} problems={settings.problems} warranty={warranty}
+        actions={<JobActions v={v} perms={perms} sym={sym} methods={pay.methods} accounts={pay.accounts} inspectionCharge={settings.inspectionCharge} msg={msg} problems={lists.problems} warranty={warranty} branches={branches}
           signDelivery={!job.isInternal && settings.signatureAtDelivery && !latestSignatures(photos).delivery} />}
       />
+      {v.batch.length > 0 && (
+        <nav aria-label={`Jobs in batch ${job.batchNo}`} className="flex items-center gap-1.5 overflow-x-auto text-[13px]">
+          <span className="shrink-0 text-ink-soft">Batch {job.batchNo}</span>
+          {[...v.batch, job].sort((a, b) => a.id - b.id).map((j) => j.id === job.id
+            ? <span key={j.id} aria-current="page" className="shrink-0 rounded-md bg-accent px-2.5 py-1 font-medium text-white">{j.jobNo} · {j.model || j.brand || "Item"}</span>
+            : <Link key={j.id} href={`/repairs/${j.id}`} className="shrink-0 rounded-md border border-line bg-white px-2.5 py-1 font-medium text-accent hover:bg-zebra">{j.jobNo} · {j.model || j.brand || "Item"}</Link>)}
+        </nav>
+      )}
       <div className="grid gap-3 lg:grid-cols-[1fr_340px]">
         <div className="flex min-w-0 flex-col gap-3">
           <Card className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <Fact k="Customer" v={v.customer ? <>{v.customer.name}{job.isInternal ? <div className="text-[12.5px] font-normal text-ink-soft">Own phone (refurbish)</div> : <div className="text-[12.5px] font-normal text-ink-soft">
+            <Fact k="Customer" v={v.customer ? <>{v.customer.name}{job.isInternal ? <div className="text-[12.5px] font-normal text-ink-soft">Own stock (refurbish)</div> : <div className="text-[12.5px] font-normal text-ink-soft">
               {v.customer.businessName && <div>{v.customer.businessName}</div>}
-              {v.customer.mobile && <div><PhoneText value={v.customer.mobile} /></div>}
-              {v.customer.altMobile && <div>Alt: <PhoneText value={v.customer.altMobile} /></div>}
+              {v.customer.mobile && <div><a href={`tel:${v.customer.mobile}`} title="Call customer" className="tabular-nums text-accent hover:underline"><PhoneText value={v.customer.mobile} /></a></div>}
+              {v.customer.altMobile && <div>Alt: <a href={`tel:${v.customer.altMobile}`} title="Call customer" className="tabular-nums text-accent hover:underline"><PhoneText value={v.customer.altMobile} /></a></div>}
+              {v.loyalty && <div><PointsTag points={v.loyalty.balance} min={v.loyalty.min} bare /></div>}
               {v.customer.address && <div className="line-clamp-2">{v.customer.address}</div>}
               {can(session, "contact.customer.update") && <Link href={`/contacts/${v.customer.id}/edit`} className="text-accent hover:underline">Edit customer</Link>}
             </div>}</> : "—"} />
-            <Fact k="Device" v={<>{dtype && dtype.key !== "phone" ? <span className="mr-1" title={dtype.label}>{dtype.icon}</span> : null}{deviceName(job)}{v.productName && v.productName !== job.model ? <div className="text-[12.5px] font-normal text-ink-soft">{v.productName}</div> : null}</>} />
-            <Fact k="IMEI" v={<span className="font-mono">{job.imei ?? "—"}{job.imei2 ? <div className="text-[12.5px] font-normal text-ink-soft">{job.imei2}</div> : null}</span>} />
+            <Fact k={item.label} v={<>{item.key !== "phone" ? <span className="mr-1" aria-hidden>{item.icon}</span> : null}{deviceName(job)}{v.productName && v.productName !== job.model ? <div className="text-[12.5px] font-normal text-ink-soft">{v.productName}</div> : null}</>} />
+            {itemFacts(item, job).map((f) => <Fact key={f.label} k={f.label} v={f.code ? <span className="break-all font-mono">{f.value}</span> : f.value} />)}
+            {settings.refLabel && job.refNo && <Fact k={settings.refLabel} v={<span className="break-all font-mono">{job.refNo}</span>} />}
             <Fact k="Promised" v={<span className={overdue ? "text-stop" : ""}>{when(job.promisedAt)}{overdue ? " · overdue" : ""}</span>} />
             <Fact k="Technician" v={v.technicianName ?? "Nobody yet"} />
             <Fact k="Received" v={<>{when(job.createdAt)}<div className="text-[12.5px] font-normal text-ink-soft">by {v.createdByName ?? "—"}</div></>} />
@@ -113,7 +137,7 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
             {job.missingItems.length > 0 && <div><span className="text-ink-soft">Not handed in: </span><b>{job.missingItems.join(", ")}</b></div>}
             {job.risks.length > 0 && <div><span className="text-ink-soft">Customer accepts: </span>{job.risks.join(", ")}</div>}
             {Object.keys(job.condition ?? {}).length > 0 && <div><span className="text-ink-soft">Condition: </span>{Object.entries(job.condition).filter(([, a]) => a != null).map(([q, a]) => `${q}: ${a ? "yes" : "no"}`).join(" · ")}</div>}
-            {job.notes && <div><span className="text-ink-soft">Staff note: </span>{job.notes}</div>}
+            {job.notes && <div className="whitespace-pre-line"><span className="text-ink-soft">Comment (staff only): </span>{job.notes}</div>}
             {(v.reopenedFrom || v.cameBackAs.length > 0) && (
               <div className="text-[13px] text-ink-soft">
                 {v.reopenedFrom && <>Came back from <Link className="font-semibold text-accent hover:underline" href={`/repairs/${v.reopenedFrom.id}`}>{v.reopenedFrom.jobNo}</Link>. </>}
@@ -123,7 +147,7 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
           </Card>
           <JobLines v={v} perms={perms} sym={sym} />
           {!job.isInternal && <VideoSlot session={session} entity="repair_job" entityId={job.id} subject={`${job.jobNo} · ${deviceName(job)}`} defaultStage={job.status === "received" ? "intake" : job.status === "ready" ? "delivery" : "work"} />}
-          {settings.qc.on && !job.isInternal && <QcCard jobId={job.id} items={settings.qc.items} qc={job.qc ?? {}} open={open} secondUser={settings.qc.secondUser} required={settings.qc.required}
+          {settings.qc.on && !job.isInternal && <QcCard jobId={job.id} items={lists.qc} qc={job.qc ?? {}} open={open} secondUser={settings.qc.secondUser} required={settings.qc.required}
             names={v.qcNames} me={session.user.id} canTick={can(session, "repair.qc") || can(session, "repair.change_status")} canSign={can(session, "repair.qc_sign_off")} />}
           <PartsToOrderCard jobId={job.id} open={open} canAsk={perms.addParts} parts={parts} />
           <TimeLogCard jobId={job.id} open={open} canLog={can(session, "repair.time_log")} times={times} />
@@ -146,13 +170,13 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
           </Card>
         </div>
         <div className="flex flex-col gap-3">
-          <MoneyPanel v={v} perms={perms} sym={sym} methods={pay.methods} accounts={pay.accounts} />
-          <WarrantyBox v={v} terms={settings.warrantyTerms} canEdit={perms.editWarranty} canPrint={perms.print} />
-          <BatchPanel v={v} sym={sym} labels={L} problems={settings.problems} methods={pay.methods} accounts={pay.accounts}
-            perms={{ changeStatus: perms.changeStatus, deliver: perms.deliver, update: perms.update, create: perms.advance, credit: perms.credit, backdate: perms.backdate }} warranty={warranty} />
+          <MoneyPanel fixes={fixes} v={v} perms={perms} sym={sym} methods={pay.methods} accounts={pay.accounts} />
+          <WarrantyBox v={v} terms={settings.warrantyTerms} canEdit={perms.editWarranty} canPrint={perms.print} canClaim={perms.reopen} canBackdate={perms.backdate} labels={L} />
+          <BatchPanel v={v} sym={sym} labels={L} settings={settings} catalog={catalog} methods={pay.methods} accounts={pay.accounts}
+            perms={{ changeStatus: perms.changeStatus, deliver: perms.deliver, update: perms.update, create: perms.advance, credit: perms.credit, backdate: perms.backdate, editPrice: perms.editPrice }} warranty={warranty} />
           <JobExtras v={v} perms={perms} msg={msg} />
           {!job.isInternal && <SignaturesCard entity="repair_job" entityId={job.id} items={photos} moments={["intake", "delivery"]} canSign={canPhoto || perms.deliver} />}
-          {v.bill?.status === "final" && <Card className="text-[13.5px]">Bill <Link href={`/sales/${v.bill.id}`} className="font-semibold text-accent hover:underline">{v.bill.docNo}</Link> · {fmt(v.money.total, sym)}</Card>}
+          {v.bill?.status === "final" && <Card className="text-[13.5px]">Bill <Link href={`/sales/${v.bill.id}`} className="font-semibold text-accent hover:underline">{v.bill.docNo}</Link> · {fmt(v.money.total, sym)}{billEdit.why && <p className="mt-1 text-[12.5px] text-ink-soft">{billEdit.why}</p>}</Card>}
         </div>
       </div>
     </div>

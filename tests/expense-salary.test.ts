@@ -1,4 +1,5 @@
 import "../src/lib/env/load";
+import { expectContactBooks } from "./support/contact-check";
 import { describe, it, expect } from "vitest";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -36,6 +37,7 @@ run("salary paid from Add expense", () => {
         expect(await paidUpToFor(T, bid, u!.id)).toBe("2031-03-31");
         await expect(assertMonthUnpaid(T, bid, u!.id, "2031-03")).rejects.toThrow(/already paid \(expense /);
         await assertMonthUnpaid(T, bid, u!.id, "2031-04");
+        await expectContactBooks(tx);
         throw ROLLBACK;
       });
     } catch (e) {

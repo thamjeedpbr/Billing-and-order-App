@@ -42,10 +42,15 @@ export function VideoSettingsForm({ initial, platform, message }: { initial: Pub
           <h3 className="font-semibold">Your YouTube channel</h3>
           {connected
             ? <div className="flex flex-wrap items-center gap-2"><span>Connected to <b>{initial.own.channelTitle || initial.own.channelId}</b></span>
-                <Button type="button" variant="secondary" disabled={pending} onClick={() => start(async () => { const r = await disconnectChannel({}); if (r.ok) { toast("Disconnected"); router.refresh(); } else toast(r.error.message, "error"); })}>Disconnect</Button>
+                <Button type="button" variant="secondary" disabled={pending} onClick={() => start(async () => { const r = await disconnectChannel({}); if (r.ok) { if (r.data.google === "failed") toast("Disconnected here, but Google did not confirm. Remove the app in your Google account too.", "error"); else toast("Disconnected"); router.refresh(); } else toast(r.error.message, "error"); })}>Disconnect</Button>
                 <a className="text-[13px] text-accent hover:underline" href="/api/video/google/start?for=own">Connect another</a></div>
             : <div><Button type="button" disabled={pending || (!platform.clientReady && !v.own.clientId)} onClick={() => save(() => { window.location.href = "/api/video/google/start?for=own"; })}>Connect with Google</Button>
                 {!platform.clientReady && !v.own.clientId && <p className="mt-1 text-[12.5px] text-ink-soft">Enter your own Google client below first.</p>}</div>}
+          <p className="text-[12.5px] text-ink-soft">Uses YouTube API Services to upload the videos you record as unlisted, check that they arrived, and delete the ones you delete here. By connecting you agree to the{" "}
+            <a className="text-accent hover:underline" href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer">YouTube Terms of Service</a>. See the{" "}
+            <a className="text-accent hover:underline" href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">Google Privacy Policy</a> and{" "}
+            <a className="text-accent hover:underline" href="/privacy" target="_blank" rel="noreferrer">ours</a>. You can end the access here or in{" "}
+            <a className="text-accent hover:underline" href="https://myaccount.google.com/permissions" target="_blank" rel="noreferrer">your Google account</a>.</p>
           <details className="mt-1 text-[13px]" open={!!v.own.clientId}>
             <summary className="cursor-pointer text-ink-soft">Use your own Google Cloud client (your own YouTube quota)</summary>
             <div className="mt-2 grid gap-2 sm:grid-cols-2">

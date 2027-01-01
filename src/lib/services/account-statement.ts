@@ -176,9 +176,9 @@ async function accountRows(db: Awaited<ReturnType<typeof getDb>>, accountId: num
     is_refund: boolean; is_change_return: boolean; payment_method_name: string | null;
     contact_id: number | null; contact_name: string | null; contact_kind: string | null; contact_default: boolean | null; ledger_name: string | null;
     doc_nos: string | null; doc_types: string[] | null; paid_amt: string; primary_doc_id: number | null; doc_type: string | null; token: string | null;
-    used_later: string | null; transfer_id: string | null;
+    used_later: string | null; transfer_id: string | null; reason: string | null;
   }>(sql`
-    select p.id, p.paid_at, p.direction, p.transfer_id,
+    select p.id, p.paid_at, p.direction, p.transfer_id, (select v.reason from money_vouchers v where v.id = p.voucher_id) as reason,
       coalesce((select trim(su.first_name || ' ' || coalesce(su.last_name, '')) || ' (staff)' from users su where p.ledger_key = 'staff:' || su.id),
                (select lg.name from ledgers lg where p.ledger_key = 'ledger:' || lg.id)) as ledger_name, p.amount, p.opening_amount, p.reference_no, p.note, p.is_refund, p.is_change_return,
       pm.name as payment_method_name, c.id as contact_id, c.display_name as contact_name, c.kind as contact_kind, c.is_default as contact_default,
@@ -210,7 +210,7 @@ const money2 = (v: Decimal.Value) => new Decimal(v).toFixed(2);
 function describe(r: {
   direction: "in" | "out"; amount: string; opening_amount: string; note: string | null; is_refund: boolean; is_change_return: boolean;
   contact_id: number | null; contact_kind: string | null; contact_default: boolean | null; doc_types: string[] | null; doc_nos: string | null;
-  paid_amt: string; token: string | null; used_later: string | null; transfer_id?: string | null; ledger_name?: string | null;
+  paid_amt: string; token: string | null; used_later: string | null; transfer_id?: string | null; reason?: string | null; ledger_name?: string | null;
 }, isIn: boolean): { kind: string; detail: string | null; tone: "in" | "out" | "advance" } {
   const types = new Set(r.doc_types ?? []);
   const note = r.note ?? "";
@@ -223,6 +223,10 @@ function describe(r: {
   const later = r.used_later ? `advance later used on ${r.used_later}` : null;
   const out = (kind: string, tone: "in" | "out" | "advance") => ({ kind, detail: extra.concat(later ? [later] : []).join(" · ") || null, tone });
 
+  if (r.reason === "adjust") return out("Adjustment", isIn ? "in" : "out");
+  if (r.reason === "share") return out(`Profit share${r.ledger_name ? ` to ${r.ledger_name}` : ""}`, "out");
+  if (r.reason === "self") return out("Self transfer", isIn ? "in" : "out");
+  if (r.reason === "branch" || r.reason === "master") return out(isIn ? "Received by transfer" : "Sent by transfer", isIn ? "in" : "out");
   if (r.transfer_id) return out(isIn ? "Transfer in" : "Transfer out", isIn ? "in" : "out");
   if (r.ledger_name) return out(`${isIn ? "Received from" : "Paid to"} ${r.ledger_name}`, isIn ? "in" : "out");
   if (r.is_change_return) return out("Change returned", "out");

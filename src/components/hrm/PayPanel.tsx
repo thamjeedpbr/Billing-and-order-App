@@ -1,4 +1,5 @@
 "use client";
+import { useMessages } from "@/components/messages/MessageTemplates";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -12,6 +13,7 @@ import { useTimeZone } from "@/components/phone/CountryContext";
 import { BASIS_LABELS, BASIS_NAMES, CYCLE_LABELS } from "@/lib/hrm-labels";
 import type { PayBasis, PayCycle, DayRule, BenefitKind } from "@/lib/db/schema";
 import type { FeeOptions } from "./PapersPanel";
+import { plainSigns } from "@/lib/currency-signs";
 
 export type PayRowView = {
   id: number; effectiveFrom: string; basis: PayBasis; rate: string; payCycle: PayCycle; hoursPerDay: string; dayRule: DayRule;
@@ -72,10 +74,11 @@ export function PayPanel({ userId, name, mobile, today, sym, history, items, ben
     const word = b.kind === "cover" ? (d < 0 ? `ended ${fmtDate(on, tz)}` : `ends ${fmtDate(on, tz)}`) : d < 0 ? `was due ${fmtDate(on, tz)}` : `due ${fmtDate(on, tz)}`;
     return d < 0 ? <Badge tone="red">{word}</Badge> : d <= lead ? <Badge tone="amber">{word}</Badge> : <span className="text-[12.5px] tabular-nums">{word}</span>;
   };
+  const { fill } = useMessages();
   const whatsapp = (p: PayslipView) => {
-    const text = `Payslip — ${name}\n${fmtDate(p.periodFrom, tz)} – ${fmtDate(p.periodTo, tz)} (${p.runNo})\nGross: ${m(p.gross)}\nNet pay: ${m(p.net)}`;
+    const text = fill("staff.payslip", { staff: name, period: `${fmtDate(p.periodFrom, tz)} – ${fmtDate(p.periodTo, tz)}`, run_no: p.runNo, gross: m(p.gross), net: m(p.net), deductions_line: "", advance_line: "" });
     const to = (mobile ?? "").replace(/\D/g, "");
-    return `https://wa.me/${to}?text=${encodeURIComponent(text)}`;
+    return `https://wa.me/${to}?text=${encodeURIComponent(plainSigns(text))}`;
   };
   const sub = "flex items-center justify-between gap-2 border-t border-line-soft bg-well px-3 py-1.5 text-[12.5px] font-semibold text-ink-soft";
 

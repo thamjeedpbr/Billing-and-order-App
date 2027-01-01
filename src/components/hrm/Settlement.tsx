@@ -136,7 +136,7 @@ export function SettlementSheet({ id, no, name, status, lines, total, owed, last
             {edit && <><Button variant="secondary" onClick={() => setAdding("add")} disabled={pending}>Add amount</Button><Button variant="secondary" onClick={() => setAdding("deduct")} disabled={pending}>Add deduction</Button></>}
             {status === "approved" && <span className="text-[13px] text-ink-soft">Still to pay <b className="text-ink">{sym}{num2(owed)}</b></span>}
             {status === "paid" && <span className="text-[13px] text-ink-soft">Paid in full</span>}
-            <span className="ml-auto flex gap-2">
+            <span className="ml-auto flex gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-2 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
               <LinkButton href={`/print/settlement/${id}`} target="_blank" rel="noreferrer" prefetch={false}>Print</LinkButton>
               {(draft ? canEdit : canApprove) && <Button variant="secondary" onClick={cancel} disabled={pending}>{draft ? "Delete draft" : "Cancel settlement"}</Button>}
               {draft && edit && <Button variant="secondary" onClick={() => send({}, "Worked out again")} disabled={pending}>Work out again</Button>}

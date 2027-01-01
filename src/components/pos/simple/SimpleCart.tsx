@@ -15,6 +15,7 @@ export function SimpleCart({
   sym,
   customer,
   total,
+  disc,
   isKitchenCart,
   isFuture,
   laterLabel,
@@ -29,17 +30,23 @@ export function SimpleCart({
   onSend,
   onPark,
   onStartAgain,
+  onDetails,
   keptCount = 0,
   onKept,
   registerClosed = false,
   onOpenRegister,
+  order = null,
 }: {
+  /** Settings › POS settings: "beside" = ORDER next to PAY, "only" = ORDER in place of it; null = bills as before */
+  order?: "beside" | "only" | null;
   lines: Line[];
   /** A line just removed, shown greyed with Undo for a few seconds. */
   ghost: Ghost | null;
   sym: string;
   customer: Customer | null;
   total: Decimal;
+  /** the bill discount already taken off `total` */
+  disc: Decimal;
   isKitchenCart: boolean;
   isFuture: boolean;
   laterLabel: string;
@@ -55,6 +62,8 @@ export function SimpleCart({
   onSend: () => void;
   onPark: () => void;
   onStartAgain: () => void;
+  /** Scan to add: a product just made from its barcode offers "+ Add details" (its price, tax…) — null = not one */
+  onDetails?: (l: Line) => (() => void) | null;
   /** Bills kept for later on this counter; the chip opens them. */
   keptCount?: number;
   onKept?: () => void;
@@ -64,6 +73,8 @@ export function SimpleCart({
 }) {
   const t = useT();
   const closed = registerClosed && !!onOpenRegister;
+  const sends = isKitchenCart || !!order, pays = order !== "only" && !(isKitchenCart && isFuture);
+  const sendWord = busy ? t("Sending…") : isFuture ? t("BOOK") : order ? t("ORDER") : t("SEND");
   const empty = lines.length === 0 && !ghost;
   // the ghost keeps its place in the list so the eye finds it where the row was
   const rows: Array<{ kind: "line"; line: Line } | { kind: "ghost"; line: Line }> = lines.map((l) => ({ kind: "line" as const, line: l }));
@@ -109,7 +120,7 @@ export function SimpleCart({
                       <span className="block truncate text-[17px] font-semibold leading-tight max-md:text-[15px]">{r.line.name}</span>
                       <span className="mt-0.5 block text-[14px] text-ink-soft max-md:text-[13px]">
                         <b className="text-[16px] text-ink tabular-nums max-md:hidden">{r.line.quantity} {r.line.unit} × </b>{fmt(r.line.unitPrice, sym)}<span className="md:hidden">/{r.line.unit}</span>
-                        {r.line.requiresProcessing ? " · ✂ cut" : ""}
+                        {r.line.requiresProcessing ? ` · ${t("kitchen")}` : ""}
                         {r.line.serial ? <span className="block font-mono text-[12.5px]">IMEI {r.line.serial}</span> : null}
                       </span>
                     </span>
@@ -126,6 +137,7 @@ export function SimpleCart({
                       <span className="w-[68px] text-right text-[16px] font-bold tabular-nums">{fmt(lineMath(r.line).total, sym)}</span>
                     </span>
                   )}
+                  {(() => { const open = onDetails?.(r.line); return open && <button type="button" onClick={open} className="my-3 shrink-0 self-center rounded-lg border border-brand/40 px-2.5 py-2 text-[14px] font-semibold text-brand active:bg-brand-soft">{t("+ Add details")}</button>; })()}
                   <button type="button" onClick={() => onRemove(r.line)} aria-label={t("Remove {name}", { name: r.line.name })} className={`flex w-14 shrink-0 items-center justify-center text-[22px] text-ink-soft active:bg-stop-soft active:text-stop ${onStep ? "max-md:hidden" : ""}`}>✕</button>
                 </li>
               )
@@ -135,6 +147,11 @@ export function SimpleCart({
       </div>
 
       <div className="border-t border-line bg-zebra p-3 max-md:pb-[max(.75rem,env(safe-area-inset-bottom))]">
+        {lines.length > 0 && disc.gt(0) && (
+          <div className="mb-2 flex justify-between px-1 text-[15px] font-semibold text-brand">
+            <span>{t("Discount")}</span><span className="tabular-nums">− {fmt(disc.toFixed(2), sym)}</span>
+          </div>
+        )}
         <div className="mb-3 flex items-end justify-between px-1 max-md:mb-2">
           <span className="text-[15px] font-semibold uppercase tracking-wide text-ink-soft">{isFuture ? t("Order for {when}", { when: laterLabel }) : isKitchenCart ? t("Estimate") : t("Total")}</span>
           <span className="text-[38px] font-black leading-none tabular-nums max-md:text-[30px]">{fmt(total, sym)}</span>
@@ -142,36 +159,41 @@ export function SimpleCart({
         {/* phones: one row — Keep · Send · Pay (Start again is "Clear" at the top) */}
         <div className="flex gap-2 md:hidden">
           {canPark && <button type="button" disabled={!lines.length || busy} onClick={onPark} className="h-14 shrink-0 rounded-xl bg-white px-3 text-[15px] font-semibold text-ink ring-1 ring-line active:scale-[.98] disabled:opacity-40">{t("⏸ Keep")}</button>}
-          {isKitchenCart && (
+          {sends && !closed && (
             <button type="button" disabled={!lines.length || busy} onClick={onSend} className="h-14 flex-1 rounded-xl bg-brand text-[17px] font-black text-white active:scale-[.98] disabled:opacity-40">
-              {busy ? t("Sending…") : isFuture ? t("BOOK") : t("✂ SEND")}
+              {sendWord}
             </button>
           )}
-          {!(isKitchenCart && isFuture) && (closed ? (
+          {(pays || closed) && (closed ? (
             <button type="button" onClick={onOpenRegister} className="h-14 flex-1 rounded-xl bg-white px-2 text-[15px] font-bold leading-tight text-stop ring-2 ring-stop active:scale-[.98]">{t("Open the cash register")}</button>
           ) : (
-            <button type="button" disabled={!lines.length || busy} onClick={onPay} className={`h-14 flex-1 rounded-xl text-[17px] font-black active:scale-[.98] disabled:opacity-40 ${isKitchenCart ? "bg-white text-accent-2 ring-1 ring-accent" : "bg-accent text-white shadow"}`}>
-              {busy && !isKitchenCart ? t("Saving…") : isKitchenCart ? t("PAY") : t("💵 PAY {amount}", { amount: fmt(total, sym) })}
+            <button type="button" disabled={!lines.length || busy} onClick={onPay} className={`h-14 flex-1 rounded-xl text-[17px] font-black active:scale-[.98] disabled:opacity-40 ${sends ? "bg-white text-accent-2 ring-1 ring-accent" : "bg-accent text-white shadow"}`}>
+              {busy && !sends ? t("Saving…") : sends ? t("PAY") : t("💵 PAY {amount}", { amount: fmt(total, sym) })}
             </button>
           ))}
         </div>
         <div className="max-md:hidden">
-        {isKitchenCart ? (
-          <>
-            <button type="button" disabled={!lines.length || busy} onClick={onSend} className="h-[72px] w-full rounded-2xl bg-brand text-[22px] font-black text-white shadow-lg active:scale-[.98] disabled:opacity-40">
-              {busy ? t("Sending…") : isFuture ? t("📅 BOOK ORDER") : t("✂ SEND TO CUTTING")}
-            </button>
-            {!isFuture && (closed ? (
-              <button type="button" onClick={onOpenRegister} className="mt-2 h-12 w-full rounded-xl bg-white text-[16px] font-semibold text-stop ring-2 ring-stop active:scale-[.98]">{t("Open the cash register")}</button>
-            ) : (
-              <button type="button" disabled={!lines.length || busy} onClick={onPay} className="mt-2 h-12 w-full rounded-xl bg-white text-[16px] font-semibold text-ink ring-1 ring-line active:scale-[.98] disabled:opacity-40">{t("Take money now")}</button>
-            ))}
-          </>
-        ) : closed ? (
+        {closed ? (
           <button type="button" onClick={onOpenRegister} className="flex h-[72px] w-full flex-col items-center justify-center rounded-2xl bg-white text-stop shadow-lg ring-2 ring-stop active:scale-[.98]">
             <span className="text-[21px] font-black leading-tight">{t("Open the cash register")}</span>
-            <span className="text-[14px] font-semibold">{t("Needed before you can take money")}</span>
+            <span className="text-[14px] font-semibold">{t("Needed before you can sell")}</span>
           </button>
+        ) : order ? (
+          <div className={`grid gap-2 ${pays ? "grid-cols-2" : ""}`}>
+            <button type="button" disabled={!lines.length || busy} onClick={onSend} className="h-[72px] rounded-2xl bg-brand px-2 text-[22px] font-black text-white shadow-lg active:scale-[.98] disabled:opacity-40">{sendWord}</button>
+            {pays && (
+              <button type="button" disabled={!lines.length || busy} onClick={onPay} className="h-[72px] rounded-2xl bg-accent px-2 text-[22px] font-black leading-tight text-white shadow-lg active:scale-[.98] disabled:opacity-40">{t("PAY {amount}", { amount: fmt(total, sym) })}</button>
+            )}
+          </div>
+        ) : isKitchenCart ? (
+          <>
+            <button type="button" disabled={!lines.length || busy} onClick={onSend} className="h-[72px] w-full rounded-2xl bg-brand text-[22px] font-black text-white shadow-lg active:scale-[.98] disabled:opacity-40">
+              {busy ? t("Sending…") : isFuture ? t("📅 BOOK ORDER") : t("SEND TO KITCHEN")}
+            </button>
+            {!isFuture && (
+              <button type="button" disabled={!lines.length || busy} onClick={onPay} className="mt-2 h-12 w-full rounded-xl bg-white text-[16px] font-semibold text-ink ring-1 ring-line active:scale-[.98] disabled:opacity-40">{t("Take money now")}</button>
+            )}
+          </>
         ) : (
           <button type="button" disabled={!lines.length || busy} onClick={onPay} className="h-[72px] w-full rounded-2xl bg-accent text-[24px] font-black text-white shadow-lg active:scale-[.98] disabled:opacity-40">
             {busy ? t("Saving…") : t("💵 PAY {amount}", { amount: fmt(total, sym) })}

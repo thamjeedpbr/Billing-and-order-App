@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock-up — Offline PC backups to Google Drive / Supabase / S3 (docs/38)</title>
+<style>
+  :root {
+    --chrome: #0B3D91; --chrome-2: #124AA6; --money: #1A5FE0; --money-2: #124AA6; --money-soft: #E8F0FD;
+    --stop: #C62828; --stop-soft: #FBEAEA;
+    --ink: #121C2E; --ink-2: #4B5872; --ink-3: #7A869C;
+    --floor: #EEF3FA; --paper: #FFFFFF; --rule: #D5DEEA; --rule-soft: #E6ECF5; --well: #F4F7FC;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #d8e0ec; font-family: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); font-size: 14px; line-height: 1.4; font-feature-settings: "tnum"; }
+  h1, h2, h3, p { margin: 0; }
+  .intro { max-width: 1280px; margin: 28px auto 8px; color: #2f3b4f; }
+  .intro h1 { font-size: 22px; }
+  .intro p { margin-top: 6px; max-width: 920px; }
+  .caption { max-width: 1280px; margin: 34px auto 10px; font-weight: 600; color: #2f3b4f; }
+  .caption small { display: block; font-weight: 400; color: #5b6676; margin-top: 2px; }
+  .screen { width: 1280px; min-height: 760px; margin: 0 auto 30px; background: var(--floor); display: flex; flex-direction: column; box-shadow: 0 10px 30px rgba(11,61,145,.18); position: relative; }
+
+  .top { height: 48px; background: var(--chrome); color: #fff; display: flex; align-items: center; padding: 0 16px; gap: 14px; }
+  .top .logo { font-weight: 700; }
+  .top nav { display: flex; gap: 2px; }
+  .top nav a { padding: 14px 12px; color: rgba(255,255,255,.8); font-weight: 500; }
+  .top nav a.on { color: #fff; box-shadow: inset 0 -3px 0 #fff; }
+  .top .sp { flex: 1; }
+  .top .chip { font-size: 12.5px; background: rgba(255,255,255,.14); border-radius: 999px; padding: 4px 10px; }
+  .top .act { border: 1px solid rgba(255,255,255,.3); border-radius: 8px; padding: 6px 12px; }
+
+  .work { padding: 14px 20px; flex: 1; display: flex; flex-direction: column; gap: 12px; }
+  .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+  .crumb { font-size: 12.5px; color: var(--ink-3); }
+  h1.t { font-size: 22px; font-weight: 600; }
+  .lede { color: var(--ink-2); font-size: 13px; margin-top: 2px; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 8px; font-weight: 600; font-size: 13.5px; border: 1px solid transparent; white-space: nowrap; cursor: default; }
+  .btn.p { background: var(--chrome); color: #fff; }
+  .btn.m { background: var(--money); color: #fff; }
+  .btn.s { background: var(--paper); border-color: var(--rule); color: var(--ink); }
+  .btn.r { background: var(--paper); border-color: #e7b5b5; color: var(--stop); }
+  .btn.sm { height: 28px; padding: 0 9px; font-size: 12.5px; border-radius: 6px; }
+
+  .card { background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; padding: 12px 14px; }
+  .card h2 { font-size: 15px; font-weight: 600; }
+  .card .sub { color: var(--ink-3); font-size: 12.5px; }
+  .card .ch { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+  .row { display: flex; gap: 12px; }
+  .grow { flex: 1; min-width: 0; }
+
+  .status { display: flex; align-items: center; gap: 14px; background: var(--paper); border: 1px solid var(--rule); border-left: 5px solid var(--money); border-radius: 10px; padding: 12px 14px; }
+  .status.bad { border-left-color: var(--stop); }
+  .status .big { font-size: 17px; font-weight: 600; }
+  .status .meta { color: var(--ink-2); font-size: 13px; }
+  .status .sp { flex: 1; }
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .pill.ok { background: var(--money); color: #fff; }
+  .pill.soft { background: var(--money-soft); color: var(--money-2); }
+  .pill.off { background: #E3E8F0; color: var(--ink-2); }
+  .pill.bad { background: var(--stop); color: #fff; }
+  .pill.wait { background: var(--stop-soft); color: var(--stop); }
+
+  .alert { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 8px; background: var(--stop-soft); color: #7a1c1c; font-size: 13px; }
+  .alert b { color: var(--stop); }
+  .alert .sp { flex: 1; }
+  .alert.info { background: var(--money-soft); color: var(--money-2); }
+  .alert.info b { color: var(--money-2); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-weight: 600; color: var(--ink-2); font-size: 12.5px; padding: 7px 10px; border-bottom: 1px solid var(--rule); background: var(--well); }
+  td { padding: 8px 10px; border-bottom: 1px solid var(--rule-soft); vertical-align: middle; }
+  td.num, th.num { text-align: right; }
+  .acts { display: flex; gap: 6px; justify-content: flex-end; }
+
+  .dest { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--rule-soft); }
+  .dest:last-of-type { border-bottom: 0; }
+  .dest .ic { width: 38px; height: 38px; border-radius: 9px; background: var(--well); display: grid; place-items: center; font-size: 18px; flex: none; border: 1px solid var(--rule-soft); }
+  .dest b { display: block; font-weight: 600; }
+  .dest .d { font-size: 12.5px; color: var(--ink-2); }
+  .dest .k { font-size: 12px; color: var(--ink-3); }
+  .dest .st { text-align: right; min-width: 190px; }
+  .dest .st .k { display: block; margin-top: 2px; }
+
+  .field { display: flex; flex-direction: column; gap: 3px; }
+  .field label { font-size: 12.5px; color: var(--ink-2); }
+  .in { height: 34px; border: 1px solid var(--rule); border-radius: 8px; padding: 0 10px; display: flex; align-items: center; background: var(--paper); color: var(--ink); font-size: 13.5px; }
+  .in.ph { color: var(--ink-3); }
+  .in.sel::after { content: "▾"; margin-left: auto; color: var(--ink-3); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+  .tick { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; }
+  .tick .bx { width: 16px; height: 16px; border-radius: 4px; background: var(--money); color: #fff; font-size: 11px; display: grid; place-items: center; flex: none; margin-top: 2px; }
+  .tick .bx.no { background: var(--paper); border: 1px solid var(--rule); }
+  .tick small { display: block; color: var(--ink-3); font-size: 12px; }
+  .note { font-size: 12.5px; color: var(--ink-2); background: var(--well); border-radius: 8px; padding: 8px 10px; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  .pass { font-size: 20px; letter-spacing: 1px; font-weight: 600; background: var(--well); border: 1px dashed var(--rule); border-radius: 8px; padding: 10px 12px; text-align: center; }
+
+  .modal-bg::after { content: ""; position: absolute; inset: 0; background: rgba(18,28,46,.38); z-index: 1; }
+  .modal { position: absolute; z-index: 2; left: 50%; top: 110px; transform: translateX(-50%); width: 560px; background: var(--paper); border-radius: 12px; box-shadow: 0 30px 60px rgba(0,0,0,.3); }
+  .modal .h { padding: 14px 16px; border-bottom: 1px solid var(--rule-soft); font-weight: 600; font-size: 16px; display: flex; justify-content: space-between; }
+  .modal .h span { color: var(--ink-3); font-weight: 400; }
+  .modal .b { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; font-size: 13.5px; }
+  .modal .f { padding: 10px 16px 14px; display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--rule-soft); }
+  .choice { display: flex; gap: 12px; align-items: center; border: 1px solid var(--rule); border-radius: 10px; padding: 10px 12px; }
+  .choice.on { border-color: var(--money); background: var(--money-soft); box-shadow: inset 0 0 0 1px var(--money); }
+  .choice .ic { width: 36px; height: 36px; border-radius: 8px; background: var(--paper); border: 1px solid var(--rule-soft); display: grid; place-items: center; font-size: 18px; flex: none; }
+  .choice b { display: block; }
+  .choice span { font-size: 12.5px; color: var(--ink-2); }
+  .steps { display: flex; gap: 6px; font-size: 12px; color: var(--ink-3); }
+  .steps i { font-style: normal; padding: 2px 8px; border-radius: 999px; background: var(--well); }
+  .steps i.on { background: var(--money); color: #fff; }
+
+  .full { flex: 1; display: grid; place-items: center; background: var(--floor); }
+  .blk { width: 640px; background: var(--paper); border: 1px solid var(--rule); border-radius: 14px; padding: 24px; display: flex; flex-direction: column; gap: 12px; }
+  .blk h2 { font-size: 19px; }
+  .side { width: 300px; flex: none; display: flex; flex-direction: column; gap: 12px; }
+  .kv { display: grid; grid-template-columns: 120px 1fr; gap: 5px 10px; font-size: 13px; }
+  .kv dt { color: var(--ink-2); } .kv dd { margin: 0; font-weight: 500; }
+  .tile { background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; padding: 10px 12px; }
+  .tile .l { font-size: 12.5px; color: var(--ink-2); }
+  .tile .v { font-size: 20px; font-weight: 600; margin-top: 2px; }
+  .tile .f { font-size: 12px; color: var(--ink-3); margin-top: 3px; }
+  .tile.warn { border-color: #e7b5b5; } .tile.warn .v { color: var(--stop); }
+</style>
+</head>
+<body>
+
+<div class="intro">
+  <h1>Offline PC backups to Google Drive / Supabase / S3 — mock-up</h1>
+  <p>Plan: <b>docs/38-desktop-cloud-backup.md</b>. A shop on setup A keeps all its data on its own PC. Each day at a set time the PC makes a backup in its own folder (as today) and then copies it to Google Drive, the shop's own Supabase project and/or an S3 store. With no internet the copy waits and goes up by itself later. Screens below: 1 Settings › Backups on the PC · 2 Add a place · 3 Google Drive sign-in · 4 Supabase · 4b S3 store · 5 Passphrase · 6 Offline for a day · 7 Restore on a new PC.</p>
+</div>
+
+<!-- 1 ─────────────────────────────────────────────── -->
+<div class="caption">1 · Settings › Backups on the shop PC (setups A–C)
+  <small>Replaces the "use the desktop app's menu" notice. File menu keeps Back up now / Restore, and adds Backup settings… which opens this page.</small></div>
+<div class="screen">
+  <div class="top"><span class="logo">Quikpair</span>
+    <nav><a>Home</a><a>Sell</a><a>Buy</a><a>Stock</a><a>Money</a><a>Reports</a><a class="on">Settings</a></nav>
+    <span class="sp"></span><span class="chip">● This PC · offline mode</span><span class="act">Actions</span></div>
+  <div class="work">
+    <div class="head">
+      <div><div class="crumb">Settings › Backups</div><h1 class="t">Backups</h1>
+        <p class="lede">A copy of all this shop's data, every day — on this PC and in the places you choose.</p></div>
+      <div class="row"><span class="btn s">Restore…</span><span class="btn m">Back up now</span></div>
+    </div>
+
+    <div class="status">
+      <div><div class="big">Backed up today at 20:00 · copied to Google Drive 20:01</div>
+        <div class="meta">Supabase (second copy) is waiting for internet — it goes up by itself. Next backup tomorrow 20:00.</div></div>
+      <span class="sp"></span><span class="pill ok">Safe off this PC</span>
+    </div>
+
+    <div class="row">
+      <div class="grow" style="display:flex;flex-direction:column;gap:12px">
+        <div class="card">
+          <div class="ch"><div><h2>Where copies go</h2><div class="sub">This PC always keeps the newest 14. Add up to two places off this PC.</div></div>
+            <span class="btn s sm">+ Add a place</span></div>
+          <div class="dest"><div class="ic">🖥</div>
+            <div class="grow"><b>This PC</b><div class="d mono">C:\Users\Shop\AppData\Roaming\Quikpair\backups</div><div class="k">Keeps the newest 14 · 14 files, 312 MB</div></div>
+            <div class="st"><span class="pill soft">20:00 today</span><span class="k">Change folder</span></div></div>
+          <div class="dest"><div class="ic">△</div>
+            <div class="grow"><b>Google Drive</b><div class="d">owner@example.com · Quikpair backups / Al Noor Grocery</div><div class="k">Keep 30 days + 12 monthly · 🔒 locked with passphrase · Drive 1.2 GB of 15 GB used</div></div>
+            <div class="st"><span class="pill ok">Copied 20:01</span><span class="k">Test · Edit · Remove</span></div></div>
+          <div class="dest"><div class="ic">⚡</div>
+            <div class="grow"><b>Supabase <span class="pill off">second copy</span></b><div class="d">alnoor-shop.supabase.co · bucket backups / shop-pc</div><div class="k">Keep 30 days + 12 monthly · 🔒 locked · 0.6 GB of 1 GB used</div></div>
+            <div class="st"><span class="pill wait">Waiting for internet</span><span class="k">tried 20:01 · next try 20:31 · Try now</span></div></div>
+        </div>
+
+        <div class="card">
+          <div class="ch"><h2>Backups</h2><span class="sub">Newest first</span></div>
+          <table>
+            <tr><th>Made</th><th>Kind</th><th class="num">Size</th><th>This PC</th><th>Google Drive</th><th>Supabase</th><th></th></tr>
+            <tr><td>Today 20:00</td><td>Every day</td><td class="num">22.4 MB</td><td><span class="pill soft">Saved</span></td><td><span class="pill ok">Copied</span></td><td><span class="pill wait">Waiting</span></td><td class="acts"><span class="btn s sm">Restore</span></td></tr>
+            <tr><td>Today 13:12</td><td>By hand (Aisha)</td><td class="num">22.3 MB</td><td><span class="pill soft">Saved</span></td><td><span class="pill ok">Copied</span></td><td><span class="pill off">Skipped — newer one waiting</span></td><td class="acts"><span class="btn s sm">Restore</span></td></tr>
+            <tr><td>Yesterday 20:00</td><td>Every day</td><td class="num">22.1 MB</td><td><span class="pill soft">Saved</span></td><td><span class="pill ok">Copied</span></td><td><span class="pill ok">Copied</span></td><td class="acts"><span class="btn s sm">Restore</span></td></tr>
+            <tr><td>6 Dec 20:00</td><td>Every day</td><td class="num">21.9 MB</td><td><span class="pill soft">Saved</span></td><td><span class="pill bad">Failed</span> <span class="sub">Drive full</span></td><td><span class="pill ok">Copied</span></td><td class="acts"><span class="btn s sm">Try again</span></td></tr>
+            <tr><td>1 Dec 20:00</td><td>Monthly copy</td><td class="num">21.0 MB</td><td><span class="pill off">Removed (14 kept)</span></td><td><span class="pill ok">Copied</span></td><td><span class="pill ok">Copied</span></td><td class="acts"><span class="btn s sm">Restore</span></td></tr>
+          </table>
+        </div>
+      </div>
+
+      <div class="side">
+        <div class="card" style="display:flex;flex-direction:column;gap:10px">
+          <h2>When</h2>
+          <div class="grid2">
+            <div class="field"><label>Every day at</label><div class="in sel">20:00</div></div>
+            <div class="field"><label>And at (optional)</label><div class="in sel ph">—</div></div>
+          </div>
+          <div class="tick"><span class="bx">✓</span><div>Also back up when the app is closed<small>At most once an hour</small></div></div>
+          <div class="note">PC switched off at 20:00? It backs up as soon as it starts again. Times are in the shop's time zone (Asia/Riyadh).</div>
+        </div>
+        <div class="card" style="display:flex;flex-direction:column;gap:10px">
+          <h2>Lock copies with a passphrase</h2>
+          <div class="tick"><span class="bx">✓</span><div>On — copies off this PC are locked<small>Set 2 Dec by Owner · <u>Show how to restore</u></small></div></div>
+          <div class="note">Locked copies also carry this PC's ZATCA device key, so a new PC restored from them keeps signing bills. Keep the passphrase on paper — without it a locked copy can't be opened.</div>
+        </div>
+        <div class="card" style="display:flex;flex-direction:column;gap:6px">
+          <h2>ZATCA sending</h2>
+          <div class="sub">Separate from backups: Settings › ZATCA › <i>When bills are sent</i> — now <b>at 20:00 and 00:00</b>. Bills wait on this PC when there is no internet.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 2 ─────────────────────────────────────────────── -->
+<div class="caption">2 · + Add a place
+  <small>Four kinds. "Folder" also covers a USB drive or a Google Drive / OneDrive / Dropbox for desktop folder (today's workaround).</small></div>
+<div class="screen modal-bg">
+  <div class="top"><span class="logo">Quikpair</span><nav><a class="on">Settings</a></nav><span class="sp"></span></div>
+  <div class="work"><div class="crumb">Settings › Backups</div><h1 class="t">Backups</h1></div>
+  <div class="modal">
+    <div class="h">Add a place for backups <span>1 of 2</span></div>
+    <div class="b">
+      <div class="choice on"><div class="ic">△</div><div class="grow"><b>Google Drive</b><span>Sign in with Google. The app sees only the files it makes — nothing else in your Drive.</span></div></div>
+      <div class="choice"><div class="ic">⚡</div><div class="grow"><b>Supabase</b><span>Your own Supabase project — the backup file goes into a private Storage bucket</span></div></div>
+      <div class="choice"><div class="ic">☁</div><div class="grow"><b>S3-compatible store</b><span>Cloudflare R2, AWS S3, Backblaze B2, Wasabi, DigitalOcean Spaces, MinIO</span></div></div>
+      <div class="choice"><div class="ic">📁</div><div class="grow"><b>Folder</b><span>A USB drive, a network folder, or a Google Drive / OneDrive / Dropbox folder on this PC</span></div></div>
+    </div>
+    <div class="f"><span class="btn s">Cancel</span><span class="btn m">Next</span></div>
+  </div>
+</div>
+
+<!-- 3 ─────────────────────────────────────────────── -->
+<div class="caption">3 · Google Drive — sign in, then the place is ready
+  <small>The browser opens Google's own page; no password is typed into the app. Scope drive.file only. The sign-in is sealed on this PC.</small></div>
+<div class="screen modal-bg">
+  <div class="top"><span class="logo">Quikpair</span><nav><a class="on">Settings</a></nav><span class="sp"></span></div>
+  <div class="work"><div class="crumb">Settings › Backups</div><h1 class="t">Backups</h1></div>
+  <div class="modal">
+    <div class="h">Google Drive <span>2 of 2</span></div>
+    <div class="b">
+      <div class="steps"><i class="on">✓ Signed in</i><i class="on">✓ Folder made</i><i class="on">✓ Test file saved and read back</i></div>
+      <dl class="kv">
+        <dt>Account</dt><dd>owner@example.com</dd>
+        <dt>Folder</dt><dd>My Drive › Quikpair backups › Al Noor Grocery</dd>
+        <dt>Space</dt><dd>1.2 GB of 15 GB used</dd>
+      </dl>
+      <div class="grid2">
+        <div class="field"><label>Keep daily copies for</label><div class="in sel">30 days</div></div>
+        <div class="field"><label>And a monthly copy for</label><div class="in sel">12 months</div></div>
+      </div>
+      <div class="tick"><span class="bx">✓</span><div>Lock copies with a passphrase<small>Recommended — anyone who opens this Drive could otherwise read your sales</small></div></div>
+      <div class="note">Not signed in yet? <span class="btn s sm">Sign in with Google</span> opens your browser. Come back here when Google says "You can close this window".</div>
+    </div>
+    <div class="f"><span class="btn s">Back</span><span class="btn m">Save and copy today's backup</span></div>
+  </div>
+</div>
+
+<!-- 4 Supabase ─────────────────────────────────────── -->
+<div class="caption">4 · Supabase — the shop's own project
+  <small>Supabase Storage through its S3 connection (preset "Supabase Storage (S3)", same upload code). Only a Storage key — never the service-role key or the database password.</small></div>
+<div class="screen modal-bg">
+  <div class="top"><span class="logo">Quikpair</span><nav><a class="on">Settings</a></nav><span class="sp"></span></div>
+  <div class="work"><div class="crumb">Settings › Backups</div><h1 class="t">Backups</h1></div>
+  <div class="modal">
+    <div class="h">Supabase <span>2 of 2</span></div>
+    <div class="b">
+      <div class="field"><label>Project URL</label><div class="in mono">https://alnoor-shop.supabase.co</div></div>
+      <div class="grid3">
+        <div class="field"><label>Region</label><div class="in sel">ap-south-1 (Mumbai)</div></div>
+        <div class="field"><label>Bucket</label><div class="in">backups</div></div>
+        <div class="field"><label>Folder</label><div class="in">shop-pc</div></div>
+      </div>
+      <div class="grid2">
+        <div class="field"><label>S3 access key ID</label><div class="in mono">8d0c…41fa</div></div>
+        <div class="field"><label>S3 secret</label><div class="in">••••••••••••••••</div></div>
+      </div>
+      <div class="note">In Supabase: <b>Project Settings › Storage › S3 Connection</b> → turn it on → <b>New access key</b>. Bucket missing? <u>Make it for me</u> creates a <b>private</b> bucket.</div>
+      <div class="grid2">
+        <div class="field"><label>Keep daily copies for</label><div class="in sel">30 days</div></div>
+        <div class="field"><label>And a monthly copy for</label><div class="in sel">12 months</div></div>
+      </div>
+      <div class="alert info"><span><b>✓ Test passed</b> — saved, read back and deleted a test file in backups/shop-pc. Free plan: 1 GB ≈ 40 copies of this shop's backup.</span></div>
+    </div>
+    <div class="f"><span class="btn s">Test</span><span class="sp" style="flex:1"></span><span class="btn s">Back</span><span class="btn m">Save</span></div>
+  </div>
+</div>
+
+<!-- 4b ─────────────────────────────────────────────── -->
+<div class="caption">4b · S3-compatible store
+  <small>Same presets and Test as the website's Super admin › Storage &amp; backup (docs/31). Test = write, read back and delete a small file.</small></div>
+<div class="screen modal-bg">
+  <div class="top"><span class="logo">Quikpair</span><nav><a class="on">Settings</a></nav><span class="sp"></span></div>
+  <div class="work"><div class="crumb">Settings › Backups</div><h1 class="t">Backups</h1></div>
+  <div class="modal">
+    <div class="h">S3-compatible store <span>2 of 2</span></div>
+    <div class="b">
+      <div class="field"><label>Provider</label><div class="in sel">Cloudflare R2</div></div>
+      <div class="field"><label>Endpoint</label><div class="in mono">https://a1b2c3….r2.cloudflarestorage.com</div></div>
+      <div class="grid2">
+        <div class="field"><label>Bucket</label><div class="in">alnoor-backups</div></div>
+        <div class="field"><label>Folder</label><div class="in">shop-pc</div></div>
+        <div class="field"><label>Access key</label><div class="in mono">6f1e…9c2a</div></div>
+        <div class="field"><label>Secret</label><div class="in">••••••••••••••••</div></div>
+      </div>
+      <div class="grid2">
+        <div class="field"><label>Keep daily copies for</label><div class="in sel">90 days</div></div>
+        <div class="field"><label>And a monthly copy for</label><div class="in sel">24 months</div></div>
+      </div>
+      <div class="alert info"><span><b>✓ Test passed</b> — saved, read back and deleted a test file in alnoor-backups/shop-pc.</span></div>
+    </div>
+    <div class="f"><span class="btn s">Test</span><span class="sp" style="flex:1"></span><span class="btn s">Back</span><span class="btn m">Save</span></div>
+  </div>
+</div>
+
+<!-- 5 ─────────────────────────────────────────────── -->
+<div class="caption">5 · Passphrase — shown once
+  <small>The website's format (AES-GCM). Needed to restore. Locked copies also carry this PC's ZATCA device key (docs/38 §7).</small></div>
+<div class="screen modal-bg">
+  <div class="top"><span class="logo">Quikpair</span><nav><a class="on">Settings</a></nav><span class="sp"></span></div>
+  <div class="work"><div class="crumb">Settings › Backups</div><h1 class="t">Backups</h1></div>
+  <div class="modal">
+    <div class="h">Your backup passphrase</div>
+    <div class="b">
+      <p>Write this down and keep it away from the PC. It is shown <b>only now</b>. Without it a locked copy can't be opened — not even by us.</p>
+      <div class="pass mono">k7pm-3xwa-qd9t-hn4e-2bvz-r8cy</div>
+      <div class="row"><span class="btn s sm">Copy</span><span class="btn s sm">Print</span><span class="btn s sm">Use my own passphrase</span></div>
+      <div class="tick"><span class="bx no"></span><div>I have written it down</div></div>
+      <div class="note">With a passphrase, a new PC restored from these copies keeps signing with this PC's ZATCA device. Without one, the new PC needs the ZATCA device set up again (new OTP from Fatoora).</div>
+    </div>
+    <div class="f"><span class="btn s">Cancel</span><span class="btn m" style="opacity:.5">Turn on</span></div>
+  </div>
+</div>
+
+<!-- 6 ─────────────────────────────────────────────── -->
+<div class="caption">6 · No internet since yesterday — nothing lost, copies waiting
+  <small>Backups keep being made on the PC. The newest waiting file goes up when the internet is back (older waiting ones are skipped). Shop PC dashboard shows the same.</small></div>
+<div class="screen">
+  <div class="top"><span class="logo">Quikpair</span><nav><a>Home</a><a class="on">Settings</a></nav><span class="sp"></span><span class="chip">● No internet</span></div>
+  <div class="work">
+    <div class="head"><div><div class="crumb">Settings › Backups</div><h1 class="t">Backups</h1></div><div class="row"><span class="btn m">Back up now</span></div></div>
+    <div class="status bad">
+      <div><div class="big">Backed up on this PC today at 20:00 — not copied off this PC since yesterday 20:01</div>
+        <div class="meta">No internet. Google Drive and Supabase are waiting; today's backup goes up by itself when the internet is back.</div></div>
+      <span class="sp" style="flex:1"></span><span class="pill wait">Waiting for internet</span>
+    </div>
+    <div class="row">
+      <div class="grow card">
+        <div class="ch"><h2>Where copies go</h2></div>
+        <div class="dest"><div class="ic">🖥</div><div class="grow"><b>This PC</b><div class="k">14 files</div></div><div class="st"><span class="pill soft">20:00 today</span></div></div>
+        <div class="dest"><div class="ic">△</div><div class="grow"><b>Google Drive</b><div class="k">Last copy yesterday 20:01</div></div><div class="st"><span class="pill wait">Waiting for internet</span><span class="k">next try 21:30 · Try now</span></div></div>
+        <div class="dest"><div class="ic">⚡</div><div class="grow"><b>Supabase</b><div class="k">Last copy yesterday 20:02</div></div><div class="st"><span class="pill wait">Waiting for internet</span><span class="k">next try 21:30 · Try now</span></div></div>
+      </div>
+      <div class="side">
+        <div class="crumb">Shop PC dashboard (Settings › Shop PC) — health tiles</div>
+        <div class="tile"><div class="l">Last backup</div><div class="v">20:00 today</div><div class="f">on this PC · 22.4 MB</div></div>
+        <div class="tile warn"><div class="l">Off this PC</div><div class="v">Yesterday 20:01</div><div class="f">2 places waiting for internet</div></div>
+        <div class="alert"><b>No copy has left this PC in 2 days</b><span class="sp"></span></div>
+        <div class="crumb">shows after 48 h — same rule as "no backup in 2 days"</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 7 ─────────────────────────────────────────────── -->
+<div class="caption">7 · New PC, first start — Restore a backup
+  <small>Old PC broken or stolen: install the app, choose Restore a backup, sign in to Google Drive (or enter the Supabase project / S3 store), pick a backup, enter the passphrase.</small></div>
+<div class="screen">
+  <div class="top"><span class="logo">Quikpair</span><span class="sp"></span></div>
+  <div class="full">
+    <div class="blk">
+      <div class="crumb">Welcome › Restore a backup</div>
+      <h2>Restore from Google Drive</h2>
+      <div class="grid2">
+        <div class="choice"><div class="ic">📄</div><div><b>From a file</b><span>USB drive, folder</span></div></div>
+        <div class="choice on"><div class="ic">△</div><div><b>Google Drive</b><span>owner@example.com</span></div></div>
+        <div class="choice"><div class="ic">⚡</div><div><b>Supabase</b><span>your project</span></div></div>
+        <div class="choice"><div class="ic">☁</div><div><b>S3 store</b><span>R2, S3, B2…</span></div></div>
+      </div>
+      <div class="field"><label>Business</label><div class="in sel">Al Noor Grocery</div></div>
+      <table>
+        <tr><th></th><th>Made</th><th>On PC</th><th class="num">Size</th><th>Locked</th></tr>
+        <tr style="background:var(--money-soft)"><td>◉</td><td>Today 20:00</td><td>SHOP-PC-1</td><td class="num">22.4 MB</td><td>🔒</td></tr>
+        <tr><td>○</td><td>Yesterday 20:00</td><td>SHOP-PC-1</td><td class="num">22.1 MB</td><td>🔒</td></tr>
+        <tr><td>○</td><td>1 Dec 20:00 (monthly)</td><td>SHOP-PC-1</td><td class="num">21.0 MB</td><td>🔒</td></tr>
+      </table>
+      <div class="field"><label>Passphrase</label><div class="in mono">k7pm-3xwa-qd9t-hn4e-2bvz-r8cy</div></div>
+      <div class="alert info"><span><b>ZATCA:</b> this backup is locked, so this PC keeps signing with device "Main counter" — no new OTP needed.</span></div>
+      <div class="row" style="justify-content:flex-end"><span class="btn s">Back</span><span class="btn m">Restore and start</span></div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

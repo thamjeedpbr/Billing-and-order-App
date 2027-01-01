@@ -1,3 +1,6 @@
+import { fixablePayments } from "@/lib/services/payment-correct";
+import { FixPaymentButton } from "@/components/payments/FixPayment";
+import { payChoices } from "@/lib/payments/branch-accounts";
 import Link from "next/link";
 import { Fragment } from "react";
 import { notFound, redirect } from "next/navigation";
@@ -6,17 +9,21 @@ import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { requirePermission, can } from "@/lib/auth/session";
 import { getSale } from "@/lib/services/sales";
+import { billJobId } from "@/lib/services/repair";
+import { billRentalId } from "@/lib/services/rental-bill-edit";
 import { paymentSheetOptions } from "@/lib/services/purchase-options";
 import { Badge, Card, Keyed, KeyLine, LinkButton, RecordHeader } from "@/components/ui";
 import { SalePayForm, CancelSaleButton, PrintButton, PrintIconButton, NetworkPrintButton } from "@/components/sales/SaleActions";
 import { ActionsSheet } from "@/components/ui/ActionsSheet";
 import { defaultPrintFormat } from "@/lib/print-sale";
 import { ShareInvoiceButton } from "@/components/sales/ShareInvoice";
+import { EinvoicePdfButton } from "@/components/sales/EinvoicePdf";
+import { zatcaPdfReady } from "@/lib/zatca/labels";
 import { CancelReturnButton } from "@/components/returns/CancelReturnButton";
 import { MergeInvoicesButton } from "@/components/sales/MergeInvoices";
 import { OtherPcBill } from "@/components/sales/OtherPcBill";
 import { billOwner } from "@/lib/services/reviews";
-import { finalEditable } from "@/lib/sale-rules";
+import { editDaysOf, finalEditable, inEditWindow } from "@/lib/sale-rules";
 import { fmt } from "@/components/documents/money";
 import { fmtDateTime, fmtDate } from "@/lib/format";
 import { businessCountry } from "@/lib/countries";
@@ -28,9 +35,11 @@ import { EinvoiceCard } from "@/components/sales/EinvoiceCard";
 import { AspButtons } from "@/components/sales/AspButtons";
 import { FeedbackSlot } from "@/components/feedback/FeedbackSlot";
 import { aspMetaOf, aspOn } from "@/lib/services/asp";
+import { pintAeOf } from "@/lib/services/pint-ae";
 import { lineBatchesUsed } from "@/lib/services/stock";
 import { notesOfBill, noteSheet } from "@/lib/services/notes-post";
 import { zatcaPhase2On } from "@/lib/services/zatca";
+import { pcLabel } from "@/lib/zatca/labels";
 import { BillNotes } from "@/components/sales/BillNotes";
 
 /** What happened to a credit note's value: money handed back, set against this invoice, or left as the customer's credit. */
@@ -48,7 +57,7 @@ function returnSummary(r: { grandTotal: string; paidTotal: string; meta: Record<
 export default async function SaleView({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requirePermission("sale.view_own");
-  const [sale, o] = await Promise.all([getSale(session, Number(id)), paymentSheetOptions(session)]);
+  const [sale, pay] = await Promise.all([getSale(session, Number(id)), paymentSheetOptions(session)]);
   if (!sale) {
     const docId = Number(id);
     if (docId) {
@@ -63,6 +72,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
     }
     notFound();
   }
+  const o = { ...pay, ...payChoices(pay.methods, pay.accounts, sale.locationId) };
   const sym = o.sym; const returned = sale.returns.reduce((a, r) => a + Number(r.grandTotal), 0);
   // paidTotal counts credit notes set against the bill as well as money; show them apart so "Paid" is only money
   const credited = sale.returns.reduce((a, r) => a + Number((r.meta as { creditApplied?: string } | null)?.creditApplied ?? 0), 0);
@@ -79,8 +89,8 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
     : [];
   // Saudi Arabia, ZATCA Phase 2: the bill was signed and sent — a signed bill is never edited or cancelled, only returned
   const zatca = taxWords(session.business!).zatca
-    ? await (await getDb()).select({ id: s.zatcaDocuments.documentId, kind: s.zatcaDocuments.kind, status: s.zatcaDocuments.status, icv: s.zatcaDocuments.icv, uuid: s.zatcaDocuments.uuid, errors: s.zatcaDocuments.errors, warnings: s.zatcaDocuments.warnings, docNo: s.documents.docNo })
-        .from(s.zatcaDocuments).innerJoin(s.documents, eq(s.documents.id, s.zatcaDocuments.documentId))
+    ? await (await getDb()).select({ id: s.zatcaDocuments.documentId, kind: s.zatcaDocuments.kind, status: s.zatcaDocuments.status, icv: s.zatcaDocuments.icv, uuid: s.zatcaDocuments.uuid, errors: s.zatcaDocuments.errors, warnings: s.zatcaDocuments.warnings, docNo: s.documents.docNo, node: s.zatcaUnits.node, nodeName: s.zatcaUnits.nodeName })
+        .from(s.zatcaDocuments).innerJoin(s.documents, eq(s.documents.id, s.zatcaDocuments.documentId)).innerJoin(s.zatcaUnits, eq(s.zatcaUnits.id, s.zatcaDocuments.unitId))
         .where(and(eq(s.zatcaDocuments.businessId, session.business!.id), sql`(${s.zatcaDocuments.documentId} = ${sale.id} or ${s.documents.parentId} = ${sale.id})`)).orderBy(s.zatcaDocuments.icv)
     : [];
   // India: an e-invoice with an IRN is never edited or cancelled here — the IRN is cancelled on the portal first (24 h), or a credit note is made
@@ -93,8 +103,14 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
   // UAE: a bill to a business (with or without a TRN, or abroad) is an e-invoice — PINT AE XML for the provider (lib/uae/scope.ts)
   const pintAe = taxWords(session.business!).uae && sale.status === "final" && einvScope(sale.customer).send;
   const aspReady = pintAe ? await aspOn(session.business) : false;
+  // what a provider would refuse in a bill that hasn't gone yet (services/pint-ae.ts), as it stands now
+  const pintAeFix = new Map<number, string[]>();
+  if (pintAe) for (const x of [sale, ...sale.returns]) if (!aspLocked(x.meta)) pintAeFix.set(x.id, (await pintAeOf(session, x.id))?.problems ?? []);
+  const fixes = owner ? new Map<number, never>() : await fixablePayments(await getDb(), session, sale.id, "sale"); // Fix payment, per payment
   const canPrint = can(session, "sale.print"), canShare = can(session, "sale.share");
   const share = sale.status === "final" ? { publicId: sale.publicId, docNo: sale.docNo, customer: sale.customer?.displayName ?? null, mobile: sale.customer?.mobile ?? null, altMobile: sale.customer?.alternateNumber ?? null, total: sale.grandTotal, due } : null;
+  // a cancelled bill prints too, stamped CANCELLED (print/build/sale.ts); it is not shared or sent to a network printer
+  const printable = !!share || sale.status === "cancelled";
   const canReturn = sale.status === "final" && can(session, "sale.return.create") && sale.subType !== "debit";
   // docs/36 Phase B: with ZATCA Phase 2, a signed bill's price is changed by a credit / debit note (no stock moves)
   const isDebit = sale.subType === "debit";
@@ -103,21 +119,27 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
   const sheet = canCredit || canDebit ? await (await getDb()).transaction((tx) => noteSheet(tx as never, session.business!.id, sale.id)) : null;
   const debits = sale.status !== "draft" && !isDebit ? await notesOfBill((await getDb()) as never, session.business!.id, sale.id).then((r) => r.filter((n) => n.kind === "debit")) : [];
   const parentNo = isDebit && sale.parentId ? (await (await getDb()).select({ docNo: s.documents.docNo }).from(s.documents).where(and(eq(s.documents.id, sale.parentId), eq(s.documents.businessId, session.business!.id))))[0]?.docNo ?? null : null;
-  const canEdit = sale.status === "final" && !owner && !signed && can(session, "sale.update") && finalEditable(sale, session.business!.transactionEditDays ?? 30);
+  // a repair job's bill is edited on its job (Edit bill), a rental's on the rental — never on the invoice form, which refuses both
+  const ownScreen = sale.subType === "repair" || sale.subType === "rental";
+  const editable = sale.status === "final" && !owner && !signed && can(session, "sale.update") && finalEditable(sale, editDaysOf(session));
+  const repairJobId = editable && sale.subType === "repair" ? await billJobId(session, sale.id) : null;
+  const rentalId = editable && sale.subType === "rental" ? await billRentalId(session, sale.id) : null;
+  const editHref = !editable ? null : repairJobId ? `/repairs/${repairJobId}?do=edit-bill` : rentalId ? `/rentals/${rentalId}?do=edit-bill` : ownScreen ? null : `/sales/${sale.id}/edit`;
+  const canEdit = !!editHref;
   // every action except print / share: the desktop toolbar, and the ⋯ sheet on phones
   const otherActions = (<>
     {canReturn && <Keyed k="R" label="return items"><LinkButton href={`/sales/${sale.id}/return`}>Return items</LinkButton></Keyed>}
     {sheet && <BillNotes saleId={sale.id} docNo={sale.docNo ?? ""} customer={sale.customer?.displayName ?? ""} lines={sheet} methods={o.methods} accounts={o.accounts} sym={sym} canRefund={can(session, "sale.return.refund_cash")} canCredit={canCredit} canDebit={canDebit} />}
-    {canEdit && <Keyed k="E" label="edit"><LinkButton href={`/sales/${sale.id}/edit`}>Edit invoice</LinkButton></Keyed>}
+    {editHref && <Keyed k="E" label="edit"><LinkButton href={editHref}>{ownScreen ? "Edit bill" : "Edit invoice"}</LinkButton></Keyed>}
     {owner && <OtherPcBill id={sale.id} owner={owner} canAsk={can(session, "sale.update")} canTakeOver={can(session, "sale.take_over")} />}
     {sale.status === "draft" && (
       <>
         {can(session, "sale.create") && <Keyed k="E" label="edit in detail"><LinkButton href={`/sales/${sale.id}/edit`}>Edit in detail</LinkButton></Keyed>}
-        {can(session, "pos.access") && <LinkButton href={`/pos?draftId=${sale.id}`} variant="primary">Edit at the counter</LinkButton>}
+        {can(session, "pos.access") && <LinkButton href={`/pos?draftId=${sale.id}`} variant="primary" {...(can(session, "sale.create") ? { "data-phone": "hide" } : {})}>Edit at the counter</LinkButton>}
       </>
     )}
     {sale.status === "final" && !isDebit && can(session, "sale.merge") && !sale.customer?.isDefault && <MergeInvoicesButton id={sale.id} sym={sym} />}
-    {sale.status !== "cancelled" && !signed && can(session, "sale.cancel") && <CancelSaleButton id={sale.id} sym={sym} owner={owner} />}
+    {sale.status !== "cancelled" && !signed && can(session, "sale.cancel") && (sale.status !== "final" || inEditWindow(sale.finalisedAt ?? sale.docDate, editDaysOf(session))) && <CancelSaleButton id={sale.id} sym={sym} owner={owner} />}
   </>);
   const status = sale.status === "cancelled" ? <Badge tone="red">{merge?.mergedInto ? "cancelled — merged" : "cancelled"}</Badge> : sale.status === "draft" ? <Badge>draft</Badge> : <Badge tone={payTone}>{sale.paymentStatus}</Badge>;
   const phone = sale.customer?.mobile && sale.customer.mobile !== "0000000000" ? sale.customer.mobile : null;
@@ -137,7 +159,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
           </Link>
           <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-white/85">{sale.docNo ?? `Draft #${sale.id}`}</span>
           <ActionsSheet title={sale.docNo ?? `Draft #${sale.id}`}>
-            {share && canPrint && <PrintButton id={sale.id} format={defaultPrintFormat(sale)} />}
+            {printable && canPrint && <PrintButton id={sale.id} format={defaultPrintFormat(sale)} />}
             {otherActions}
           </ActionsSheet>
         </div>
@@ -151,13 +173,13 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
       <RecordHeader backHref="/sales" title={sale.docNo ?? `Draft #${sale.id}`} meta={<>{sale.customer && !sale.customer.isDefault ? <Link href={`/contacts/${sale.contactId}`} className="text-brand hover:underline">{sale.customer.displayName}</Link> : sale.customer?.displayName ?? "Walk-in customer"} · {sale.location?.name} · {fmtDateTime(sale.docDate)}</>}
         pills={<>{status}<Badge tone={sale.subType === "pos" ? "blue" : "neutral"}>{sale.subType === "pos" ? "Counter sale" : "Bill"}</Badge>{sale.status === "final" && (sale.subType === "pos" || sale.subType === "invoice") && <FeedbackSlot session={session} source="sale" sourceId={sale.id} mobile={sale.customer?.mobile} customer={sale.customer?.displayName} walkIn={!sale.customer || sale.customer.isDefault} />}</>}
         actions={<>
-          {share && canPrint && <Keyed k="P" label="print"><PrintButton id={sale.id} format={defaultPrintFormat(sale)} /></Keyed>}
+          {printable && canPrint && <Keyed k="P" label="print"><PrintButton id={sale.id} format={defaultPrintFormat(sale)} /></Keyed>}
           {share && canPrint && sale.status === "final" && <LinkButton variant="ghost" href={`/print/doc/delivery/${sale.id}`} target="_blank" title="Items and quantities, no prices — for the driver and the customer to sign">Delivery note</LinkButton>}
           {share && canPrint && <NetworkPrintButton id={sale.id} printers={printers.map((p) => ({ id: Number(p.id), name: p.name }))} />}
           {share && canShare && <Keyed k="S" label="share on WhatsApp"><ShareInvoiceButton inv={share} sym={sym} businessName={session.business!.name} /></Keyed>}
           {otherActions}
         </>} />
-        <KeyLine keys={[share && canPrint && ["P", "print"], share && canShare && ["S", "share"], sale.status === "final" && can(session, "sale.add_payment") && due > 0.005 && ["F8", "receive payment"], canReturn && ["R", "return items"], (canEdit || (sale.status === "draft" && can(session, "sale.create"))) && ["E", "edit"], ["Esc", "back to the list"]]} />
+        <KeyLine keys={[printable && canPrint && ["P", "print"], share && canShare && ["S", "share"], sale.status === "final" && can(session, "sale.add_payment") && due > 0.005 && ["F8", "receive payment"], canReturn && ["R", "return items"], (canEdit || (sale.status === "draft" && can(session, "sale.create"))) && ["E", "edit"], ["Esc", "back to the list"]]} />
       </div>
       {merge?.mergedInto && (
         <div className="mb-3 rounded-md border border-[#c9d9f8] bg-brand-soft px-3 py-2 text-[13px] text-accent-2">
@@ -235,13 +257,17 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
               </div>
             )}
           </div>
-          {sale.payments.length > 0 && <Card><h2>Payments</h2><ul className="divide-y divide-line-soft text-[12.5px]">{sale.payments.map((x) => <li key={x.p.id} className="flex items-center gap-2 py-1.5"><span className="tabular-nums text-ink-soft">{fmtDateTime(x.p.paidAt)}</span><span className="flex-1">{x.method}{x.account ? ` · ${x.account}` : ""}{x.p.referenceNo ? ` · ${x.p.referenceNo}` : ""}</span><span className="font-semibold tabular-nums">{fmt(x.amount, sym)}</span></li>)}</ul></Card>}
+          {sale.payments.length > 0 && <Card><h2>Payments</h2><ul className="divide-y divide-line-soft text-[12.5px]">{sale.payments.map((x) => <li key={x.p.id} className="flex items-center gap-2 py-1.5"><span className="tabular-nums text-ink-soft">{fmtDateTime(x.p.paidAt)}</span><span className="flex-1">{x.method}{x.account ? ` · ${x.account}` : ""}{x.p.referenceNo ? ` · ${x.p.referenceNo}` : ""}</span><span className="font-semibold tabular-nums">{fmt(x.amount, sym)}</span>{fixes.has(x.p.id) && <FixPaymentButton fix={fixes.get(x.p.id)!} type="sale" methods={o.methods} accounts={o.accounts} sym={sym} />}</li>)}</ul></Card>}
           {zatca.length > 0 && <Card><h2>ZATCA</h2><ul className="divide-y divide-line-soft text-[12.5px]">{zatca.map((z) => (
             <li key={z.id} className="flex flex-wrap items-center gap-2 py-1.5">
               <span className="font-mono font-semibold">{z.docNo}</span>
               <span className="text-ink-soft">{z.kind === "standard" ? "B2B · cleared" : "B2C · reported"} · #{z.icv}</span>
+              {z.node && <span className="font-semibold text-brand">signed on {pcLabel(z.node, z.nodeName)}</span>}
               <Badge tone={z.status === "reported" || z.status === "cleared" ? "green" : z.status === "warning" ? "amber" : z.status === "pending" ? "neutral" : "red"}>{z.status}</Badge>
-              <a href={`/api/zatca/${z.id}`} className="ml-auto text-brand hover:underline">XML</a>
+              <span className="ml-auto flex gap-3">
+                {canPrint && <EinvoicePdfButton id={z.id} ready={zatcaPdfReady(z)} />}
+                <a href={`/api/zatca/${z.id}`} className="text-brand hover:underline">XML</a>
+              </span>
               {!!(z.errors?.length || z.warnings?.length) && <div className="w-full text-[11.5px] text-ink-soft">{[...(z.errors ?? []), ...(z.warnings ?? [])].join(" · ")}</div>}
             </li>))}
             {/* an advance this bill deducted (ZATCA prepayment, services/zatca.ts) */}
@@ -258,13 +284,14 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
                 <li key={x.id} className="flex flex-col gap-1 py-1.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono font-semibold">{x.docNo}</span><span className="text-ink-soft">{x.id === sale.id ? "Tax invoice" : "Credit note"} · PINT AE</span>
-                    {m && <Badge tone={m.status === "delivered" ? "green" : m.status === "rejected" || m.status === "error" ? "red" : "amber"}>{m.status === "queued" ? "waiting to send" : m.status === "sent" ? "with the ASP" : m.status}</Badge>}
+                    {m && <Badge tone={m.status === "delivered" ? "green" : m.status === "rejected" || m.status === "error" || m.status === "fix" ? "red" : "amber"}>{m.status === "queued" ? "waiting to send" : m.status === "fix" ? "needs fixing" : m.status === "sent" ? "with the ASP" : m.status}</Badge>}
                     <span className="ml-auto flex gap-2">
                       {aspReady && can(session, "sale.einvoice") && <AspButtons id={x.id} status={m?.status ?? null} hasAspId={!!m?.aspId} />}
                       <a href={`/api/pint-ae/${x.id}`} className="text-brand hover:underline">XML</a>
                     </span>
                   </div>
-                  {!!m?.errors?.length && m.status !== "delivered" && <div className="text-[11.5px] text-ink-soft">{m.errors.join(" · ")}</div>}
+                  {!!pintAeFix.get(x.id)?.length && <div className="text-[12px]"><b>Fix before it can be sent:</b><ul className="list-disc pl-4">{pintAeFix.get(x.id)!.map((p) => <li key={p}>{p}</li>)}</ul></div>}
+                  {!!m?.errors?.length && m.status !== "delivered" && m.status !== "fix" && <div className="text-[11.5px] text-ink-soft">{m.errors.join(" · ")}</div>}
                   {m?.aspId && <div className="text-[11.5px] text-ink-soft">ASP id {m.aspId}{m.aspStatus ? ` · ${m.aspStatus}` : ""}</div>}
                 </li>
               );

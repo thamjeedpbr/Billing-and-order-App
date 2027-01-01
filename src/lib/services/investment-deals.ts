@@ -100,7 +100,7 @@ export async function payWithInvestorsTx(tx: Tx, session: Session, input: DealIn
     if (!best) throw new AppError("Pick the account that holds the investors' money", "paymentMethodId");
     from = { methodId: best.methodId, accountId: best.accountId };
   }
-  const paymentId = await payPurchaseTx(tx, session, doc.id, { amount: total.toNumber(), paymentMethodId: from.methodId, accountId: from.accountId, referenceNo: input.referenceNo, paidAt: input.paidAt, note: input.note ?? "Investors' money" });
+  const paymentId = await payPurchaseTx(tx, session, doc.id, { amount: total.toNumber(), paymentMethodId: from.methodId, accountId: from.accountId, referenceNo: input.referenceNo, paidAt: input.paidAt, note: input.note ?? "Investors' money" }, { anyBranch: true });
   if (rest.gt(0)) await payPurchaseTx(tx, session, doc.id, { amount: rest.toNumber(), paymentMethodId: input.rest!.paymentMethodId!, accountId: input.rest!.accountId, referenceNo: input.referenceNo, paidAt: input.paidAt, note: null });
 
   const dealNo = await nextNumber(tx as never, { businessId: bid, docType: "investment", timeZone: session.business!.timeZone, fyStartMonth: session.business!.fyStartMonth ?? 4 });
@@ -132,7 +132,7 @@ export async function undoDealTx(tx: Tx, session: Session, input: { id: number; 
   if (deal.paymentId) {
     const [p] = await tx.select().from(s.payments).where(eq(s.payments.id, deal.paymentId));
     if (p && !p.deletedAt) {
-      await assertOpenPeriod(tx, bid, p.paidAt);
+      await assertOpenPeriod(tx, bid, p.paidAt, { id: p.locationId, existing: true });
       await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.paymentId, p.id));
       await tx.update(s.payments).set({ deletedAt: new Date() }).where(eq(s.payments.id, p.id));
       await refreshPaid(tx, doc.id);
@@ -367,7 +367,7 @@ export async function settleDealTx(tx: Tx, session: Session, raw: SettleInput) {
     .where(inArray(s.investors.id, stakes.map((x) => x.investorId))).orderBy(s.investors.id).for("update", { of: s.investors });
   const head = split.stakes.some((x) => new Decimal(x.profit).gt(0)) ? await profitHead(tx, bid) : null;
   const at = atLocalDate(input.paidAt, session.business!.timeZone);
-  await assertOpenPeriod(tx, bid, at);
+  await assertOpenPeriod(tx, bid, at, { id: doc.locationId });
   // the expense takes the cash out of the cashier's open register; the wallet payment puts it back in the same one
   const reg = await openRegisterFor(tx, session.user.id);
 

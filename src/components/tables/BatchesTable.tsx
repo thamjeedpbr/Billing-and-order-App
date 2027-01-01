@@ -20,19 +20,19 @@ export function BatchesTable({ initial, loadMore, sym, showCost, today, empty }:
   const daysLeft = (d: string) => Math.round((Date.parse(d) - Date.parse(today)) / 86400000);
   const history = (r: Row) => `/inventory/history?variation=${r.l.variationId}&loc=${r.l.locationId}`;
   const cols: Col<Row>[] = [
-    { key: "lot", label: "Batch", render: (r) => {
+    { key: "lot", label: "Batch", mobile: "sub", render: (r) => {
       const src = docHref(r.docType, r.l.sourceDocumentId);
       return (<div className="min-w-0">
         <div className="font-mono font-semibold">{r.l.lotNumber ?? <span className="font-sans font-normal text-ink-soft">no batch no.</span>}</div>
         <div className="whitespace-nowrap text-[11.5px] tabular-nums text-ink-soft">received {fmtDateShort(r.l.receivedAt, tz)}{r.docNo && <> · {src ? <Link prefetch={false} href={src} className="font-mono text-brand hover:underline">{r.docNo}</Link> : <span className="font-mono">{r.docNo}</span>}</>}</div>
       </div>);
     } },
-    { key: "product", label: "Product", render: (r) => (<div className="min-w-0">
+    { key: "product", label: "Product", mobile: "title", render: (r) => (<div className="min-w-0">
       <Link prefetch={false} href={history(r)} className="font-medium text-brand hover:underline">{r.name}</Link>{r.variation !== "DEFAULT" && <span className="text-ink-soft"> - {r.variation}</span>}
       <div className="font-mono text-[11.5px] text-ink-soft">{r.sku}</div>
     </div>) },
-    { key: "loc", label: "Location", render: (r) => <span className="text-ink-soft">{r.location}</span> },
-    { key: "rem", label: "Remaining", align: "right", render: (r) => {
+    { key: "loc", label: "Location", mobile: "sub", render: (r) => <span className="text-ink-soft">{r.location}</span> },
+    { key: "rem", label: "Remaining", align: "right", mobile: "value", render: (r) => {
       const rem = Number(r.l.qtyRemaining), inQ = Number(r.l.qtyIn);
       const badge = rem <= 0 ? <Badge>used up</Badge> : rem < inQ ? <Badge tone="blue">in use</Badge> : <Badge tone="green">full</Badge>;
       return (
@@ -44,7 +44,7 @@ export function BatchesTable({ initial, loadMore, sym, showCost, today, empty }:
           <div className="w-[72px] shrink-0 text-left">{badge}</div>
         </div>);
     } },
-    { key: "exp", label: "Expiry", render: (r) => {
+    { key: "exp", label: "Expiry", mobile: "badge", card: (r) => (r.l.expiryDate ? <span className="text-[12.5px] text-ink-soft">exp {fmtDateShort(r.l.expiryDate, tz)}</span> : null), render: (r) => {
       if (!r.l.expiryDate) return <span className="text-ink-soft">—{r.l.mfgDate && <div className="text-[10.5px]">mfg {fmtDateShort(r.l.mfgDate, tz)}</div>}</span>;
       const d = daysLeft(r.l.expiryDate);
       return (<>

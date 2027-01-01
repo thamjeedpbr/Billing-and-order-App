@@ -8,7 +8,7 @@ import { Wordmark } from "@/components/brand/Logo";
 export const metadata = { title: "Privacy policy · Quikpair ERP", description: "How Quikpair ERP collects, uses and protects data" };
 
 const CONTACT = "adaminnovationsin@gmail.com";
-const UPDATED = "5 November 2026";
+const UPDATED = "30 December 2026";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -49,9 +49,19 @@ export default function PrivacyPage() {
               business, a device name and when it was last seen.</li>
             <li><b>Server logs</b>: IP address, time and the page or action requested, kept for security and to fix problems.</li>
           </ul>
-          <p>The Android app asks for no permissions other than internet access. It does not read your contacts, photos, files or
-            location. On the website, the optional field-sales screens can use your browser&apos;s location to show nearby
-            customers, only while you have them open and only if you allow it.</p>
+          <p><b>Android app.</b> Besides internet access, the app uses these only for the features that need them, and Android asks
+            you first where it requires that:</p>
+          <ul className="list-disc space-y-1.5 pl-5">
+            <li><b>Camera</b>: to scan barcodes and IMEI numbers, and to take the photos and videos you add to a record. The app
+              does not use the microphone.</li>
+            <li><b>Bluetooth</b>: to print on a receipt or kitchen printer you have paired.</li>
+            <li><b>Location</b>: for the optional field-sales screens described below.</li>
+          </ul>
+          <p>The app does not read your contacts, and it gets a photo or file from your device only when you choose one to upload.</p>
+          <p><b>Location.</b> On the website and in the Android app, the optional field-sales screens can use your location while you
+            have them open, and only if you allow it. They show nearby customers, and can save the position with a customer, a
+            visit or a sale. Maps, place search and driving routes come from OpenStreetMap and OSRM, which receive the places
+            shown or searched.</p>
           <p>We do not show ads, we do not use third-party analytics or advertising trackers, and we do not sell data.</p>
         </Section>
 
@@ -72,6 +82,47 @@ export default function PrivacyPage() {
             support it or to keep the service running, and such access is logged.</p>
           <p>We share data with others only when a business chooses to (for example by sending a bill or statement link on
             WhatsApp) or when the law requires it.</p>
+        </Section>
+
+        <Section title="Google Drive backups">
+          <p>A shop that uses the desktop app can choose to copy its backups to its own Google Drive. If it does, the app asks
+            Google for permission to see and change <b>only the files the app itself creates</b>; it can&apos;t see anything else in
+            that Drive.</p>
+          <p>The app uses this only to save, list, read back and delete its backup files, and to show the account&apos;s email address
+            and free space. The sign-in is kept encrypted on the shop&apos;s own PC and is not sent to us, and neither are the backup files.
+            The shop can end the access at any time by removing Google Drive in Settings › Backups, or in its Google account.</p>
+          <p>A business that uses the website can also choose to copy its backups to a Google Drive, with the same permission.
+            Our server then saves, lists, reads back and deletes those backup files, and keeps the sign-in encrypted. It can be
+            disconnected in Settings › Backups or in the Google account.</p>
+          <p>Our use of information received from Google APIs follows the{" "}
+            <a className="font-semibold text-brand underline" href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>,
+            including the Limited Use requirements.</p>
+        </Section>
+
+        <Section title="Videos and YouTube">
+          <p>A business can record short videos of an item it takes in or hands back (for example a phone left for repair) and
+            attach them to that record. Depending on its settings they are kept in our file storage or on YouTube. For YouTube,
+            Quikpair ERP uses <b>YouTube API Services</b>, and the{" "}
+            <a className="font-semibold text-brand underline" href="https://www.youtube.com/t/terms">YouTube Terms of Service</a> and the{" "}
+            <a className="font-semibold text-brand underline" href="https://policies.google.com/privacy">Google Privacy Policy</a> apply.</p>
+          <p><b>What we access.</b> When a business connects its own YouTube channel, we receive the channel&apos;s ID and name and a
+            sign-in token. We read the status and length of a video we uploaded, to check that it arrived. We don&apos;t read the
+            channel&apos;s other videos, comments, subscribers or watch history.</p>
+          <p><b>What we do with it.</b> We upload only the videos staff record or choose in the app, as <b>unlisted</b>, and delete a
+            video from YouTube when staff delete it in the app. The title holds the business name, the record number and the
+            item. If a business doesn&apos;t connect its own channel, its videos go to Quikpair&apos;s channel, also unlisted. Anyone who
+            has the link to an unlisted video can watch it. The business chooses which videos its customer sees on the tracking page.</p>
+          <p><b>What we keep and share.</b> We keep the channel&apos;s ID and name, the token (encrypted), and the ID and length of each
+            video. We don&apos;t sell this data, use it for advertising, or give it to anyone except the providers that run the
+            service for us.</p>
+          <p><b>Ending the access.</b> Disconnect the channel in Settings › Video evidence: we delete the token, channel ID and name
+            at once and ask Google to end the access. You can also remove it in your{" "}
+            <a className="font-semibold text-brand underline" href="https://myaccount.google.com/permissions">Google account&apos;s permissions</a>. Videos already on your
+            channel stay there until you delete them. To have other YouTube data we hold deleted, email {mail}; we do it
+            within 7 days.</p>
+          <p>Our use of information received from Google APIs follows the{" "}
+            <a className="font-semibold text-brand underline" href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>,
+            including the Limited Use requirements.</p>
         </Section>
 
         <Section title="Security">

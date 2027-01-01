@@ -4,7 +4,7 @@ import { fmt } from "@/components/documents/money";
 import { useConfirm } from "@/components/ui/useConfirm";
 import { useT } from "@/lib/i18n";
 import { speak } from "@/lib/pos-sounds";
-import { useReceiptPrint } from "../receipt-print";
+import { printAgain, useCounterPrinter, useReceiptPrint } from "../receipt-print";
 import type { Done } from "../types";
 
 /** Seconds before the screen closes by itself; longer when change has to be counted out. */
@@ -19,9 +19,10 @@ const AUTO_CLOSE_CHANGE_S = 15;
 export function SimpleDone({ done, sym, onNew, onCompleteOrder, onDeliver }: { done: Done; sym: string; onNew: () => void; onCompleteOrder?: (orderId: number) => Promise<void>; onDeliver?: (orderId: number, force: boolean) => Promise<void> }) {
   const { ask, confirmDialog } = useConfirm();
   const t = useT();
+  const printer = useCounterPrinter();
   const printed = useReceiptPrint(); // the receipt already printed by itself: this button prints another
   const [working, setWorking] = useState(false);
-  const needsHandOver = !done.practice && !done.delivered && ((done.deliverOrderId != null && !!onDeliver) || (!!done.isOrder && !!onCompleteOrder));
+  const needsHandOver = !done.practice && !done.delivered && ((done.deliverOrderId != null && !!onDeliver) || (!!done.isOrder && !done.quick && !!onCompleteOrder));
   const [left, setLeft] = useState(Number(done.change) > 0.005 ? AUTO_CLOSE_CHANGE_S : AUTO_CLOSE_S);
   useEffect(() => {
     if (needsHandOver) return;
@@ -30,14 +31,14 @@ export function SimpleDone({ done, sym, onNew, onCompleteOrder, onDeliver }: { d
   }, [needsHandOver]);
   useEffect(() => { if (left <= 0) onNew(); }, [left, onNew]);
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === "Escape" || e.key === "Enter") { e.preventDefault(); e.stopPropagation(); if (!working) onNew(); } };
+    const k = (e: KeyboardEvent) => { if (document.querySelector("[data-modal-top]")) return; if (e.key === "Escape" || e.key === "Enter") { e.preventDefault(); e.stopPropagation(); if (!working) onNew(); } };
     window.addEventListener("keydown", k, true);
     return () => window.removeEventListener("keydown", k, true);
   }, [onNew, working]);
   const change = Number(done.change) > 0.005;
   // a bill left on the customer's account is not "Paid": say how much is still to come
   const due = Number(done.due ?? 0) > 0.005 ? Number(done.due) : 0;
-  const headline = done.isOrder ? t("Sent to cutting") : done.delivered ? t("Done — handed over") : due ? (due >= Number(done.total) - 0.005 ? t("On credit") : t("Part paid")) : t("Paid");
+  const headline = done.isOrder ? (done.quick ? t("Order taken") : t("Sent to the kitchen")) : done.delivered ? t("Done — handed over") : due ? (due >= Number(done.total) - 0.005 ? t("On credit") : t("Part paid")) : t("Paid");
   // say the change (or the total) once, in the screen's language — only when "Speak the total" is on
   useEffect(() => {
     speak(change ? t("Change {amount} rupees", { amount: Number(done.change) }) : t("Total {amount} rupees", { amount: Number(done.total) }));
@@ -69,7 +70,7 @@ export function SimpleDone({ done, sym, onNew, onCompleteOrder, onDeliver }: { d
         {due > 0 && !done.isOrder && <div className="rounded-xl bg-white/15 px-4 py-1.5 text-[20px] font-bold tabular-nums">{t("Still to pay {amount}", { amount: fmt(due, sym) })}</div>}
       </div>
       <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4" onClick={(e) => e.stopPropagation()}>
-        {!done.practice && <button type="button" onClick={() => window.open(`/print/doc/sale/${done.id}`, "_blank", "width=420,height=700")} className="h-16 rounded-2xl bg-brand text-[18px] font-bold text-white ring-2 ring-white/40 active:scale-95">{printed ? t("🖨 Print again") : t("🖨 Print")}</button>}
+        {!done.practice && <button type="button" onClick={() => printAgain(done.id, printer)} className="h-16 rounded-2xl bg-brand text-[18px] font-bold text-white ring-2 ring-white/40 active:scale-95">{printed ? t("🖨 Print again") : t("🖨 Print")}</button>}
         {!done.practice && !done.delivered && done.deliverOrderId != null && onDeliver && (
           <button
             type="button"
@@ -77,16 +78,16 @@ export function SimpleDone({ done, sym, onNew, onCompleteOrder, onDeliver }: { d
             onClick={async () => {
               setWorking(true);
               try {
-                if (!done.kitchenDone && !(await ask({ title: t("Cutting is still working"), message: t("The cutting station has not finished this order. Hand it over anyway?"), confirmLabel: t("Hand over") }))) return;
+                if (!done.kitchenDone && !(await ask({ title: t("The kitchen is still working"), message: t("The kitchen has not finished this order. Hand it over anyway?"), confirmLabel: t("Hand over") }))) return;
                 await onDeliver(done.deliverOrderId!, !done.kitchenDone);
               } finally { setWorking(false); }
             }}
             className="h-16 rounded-2xl bg-white text-[18px] font-bold text-accent active:scale-95 disabled:opacity-50"
           >
-            {working ? t("Saving…") : t("✓ Handed over")}
+            {working ? t("Saving…") : t("✓ COMPLETED")}
           </button>
         )}
-        {!done.practice && done.isOrder && onCompleteOrder && (
+        {!done.practice && done.isOrder && !done.quick && onCompleteOrder && (
           <button type="button" disabled={working} onClick={async () => { setWorking(true); try { await onCompleteOrder(done.id); } finally { setWorking(false); } }} className="h-16 rounded-2xl bg-white text-[18px] font-bold text-accent active:scale-95 disabled:opacity-50">
             {working ? t("Saving…") : t("✓ Complete order")}
           </button>

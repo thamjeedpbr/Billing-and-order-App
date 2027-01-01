@@ -33,8 +33,114 @@ export const KEY_COLUMNS: Record<string, string[]> = { payments: ["ledger_key"],
 /** The table behind each ledger-key kind that carries a row id. */
 export const KEY_TABLES: Record<string, string> = { contact: "contacts", account: "payment_accounts", ledger: "ledgers", staff: "users", expense: "expense_categories" };
 
-/** Columns that stay on their node: a PC's own copy of a password hash (set at its first online sign-in). */
-export const LOCAL_COLUMNS: Record<string, string[]> = { users: ["password_hash"] };
+/**
+ * A column holding another row's id that has no foreign key and is not in EXTRA_REFS: which table it points at can depend
+ * on another column (loyalty_entries.source_id is a bill when source_type = 'document'; attachments.entity_id is a repair
+ * job, a contact, … by `entity`). The row's uid travels beside the raw id under `as`, and the receiver turns that into its
+ * own id. The raw id still goes along for a receiver of an older version, and is never used by this one (links.ts).
+ *
+ * A new such column belongs here and not in EXTRA_REFS, whose uid sits in the column itself: PCs on an older version
+ * would send a raw number there, and the row would be refused. tests/sync-links.test.ts fails for a column in no list.
+ */
+export type TypedRef = {
+  col: string;
+  /** the wire field that carries the uid */
+  as: string;
+  /** the table, or by the value of column `when`: the table for each value (a value not listed is no link) */
+  to: string | Record<string, string>;
+  when?: string;
+  /** a row whose target isn't here yet waits for it (always so for a column that can't be empty); else it lands without the link, which is filled in later */
+  wait?: true;
+  /** these columns are the same on both rows: a check on ids left by older versions */
+  match?: string[];
+  /** set after the row was made, maybe on another node (LINKS repair, links.ts linkPage) */
+  later?: true;
+  /** rows from before this was sent are left as they are (not worth sending the whole table again) */
+  newOnly?: true;
+};
+const DOC = "documents", USER = "users";
+export const TYPED_REFS: Record<string, TypedRef[]> = {
+  loyalty_entries: [{ col: "source_id", as: "source_uid", when: "source_type", to: { document: DOC, payment: "payments" }, wait: true }],
+  commission_entries: [{ col: "source_id", as: "source_uid", when: "source_type", to: { document: DOC }, wait: true }],
+  attachments: [{ col: "entity_id", as: "entity_uid", when: "entity", to: { repair_job: "repair_jobs", used_device: "product_serials", rental: "rental_orders", contact: "contacts", rental_booking: "rental_bookings", purchase: DOC, staff: USER, staff_document: "staff_documents" } }],
+  video_evidence: [{ col: "entity_id", as: "entity_uid", when: "entity", to: { repair_job: "repair_jobs", used_device: "product_serials", rental: "rental_orders" } }],
+  feedback: [{ col: "source_id", as: "source_uid", when: "source", to: { repair: "repair_jobs", rental: "rental_orders", used_device: "product_serials", sale: DOC } }],
+  payments: [{ col: "ref_id", as: "ref_uid", when: "ref_type", to: { repair_job: "repair_jobs", rental: "rental_orders", investment_deal: "investment_deals" } }],
+  // the Activity report opens the record from it (services/reports/activity.ts); a kind not listed keeps its raw id and has no link there
+  audit_logs: [{ col: "entity_id", as: "entity_uid", when: "entity", newOnly: true, to: {
+    sale: DOC, sale_return: DOC, sales_order: DOC, purchase: DOC, purchase_return: DOC, expense: DOC, stock_transfer: DOC, stock_adjustment: DOC, production: DOC, opening_stock: DOC,
+    contact: "contacts", product: "products", user: USER, staff: USER, business: "businesses", location: "locations", repair_job: "repair_jobs", rental: "rental_orders", used_device: "product_serials",
+    product_serial: "product_serials", payment: "payments", journal: "journals", ledger: "ledgers", production_plan: "production_plans", staff_document: "staff_documents", staff_settlement: "staff_settlements",
+    payroll_run: "payroll_runs", investor: "investors", investment_deal: "investment_deals", cash_register: "cash_registers", fixed_asset: "fixed_assets", feedback: "feedback", role: "roles", trip: "trips", lane: "lanes",
+  } }],
+  repair_jobs: [{ col: "reopened_from_job_id", as: "reopened_from_job_uid", to: "repair_jobs" }],
+  staff_documents: [{ col: "replaced_by_id", as: "replaced_by_uid", to: "staff_documents", match: ["user_id", "document_type_id"], later: true }],
+  rental_bookings: [{ col: "swapped_to_booking_id", as: "swapped_to_booking_uid", to: "rental_bookings", match: ["rental_id"], later: true }],
+  print_templates: [{ col: "created_by", as: "created_by_uid", to: USER }],
+  print_template_versions: [{ col: "saved_by", as: "saved_by_uid", to: USER }],
+  repair_layouts: [{ col: "created_by", as: "created_by_uid", to: USER }],
+  repair_layout_versions: [{ col: "saved_by", as: "saved_by_uid", to: USER }],
+  qr_menu_slides: [{ col: "link_ref", as: "link_uid", when: "link_type", to: { category: "categories", product: "products" } }],
+  ecom_banners: [{ col: "link_ref", as: "link_uid", when: "link_type", to: { category: "categories", product: "products" } }],
+};
+
+/**
+ * Ids inside a json (or list) column. `path`: the keys to the id, `[]` = every item of a list, `*` = every key. The uids
+ * travel beside the column in `<col>_uids` ({ "receipts/0/by": uid }); the column itself goes as it is, like TYPED_REFS.
+ * `to` by prefix: "allowance:12" holds an id after its prefix. `only`: the item the id sits in must have this field.
+ */
+export type JsonRef = { path: string[]; to: string | Record<string, string>; only?: { field: string; is: string }; later?: true };
+const at = (path: string, to: JsonRef["to"], more: Partial<JsonRef> = {}): JsonRef => ({ path: path.split("."), to, ...more });
+const later = { later: true } as const;
+export const JSON_REFS: Record<string, Record<string, JsonRef[]>> = {
+  documents: { meta: [
+    at("toLocationId", "locations"), at("reasonId", "stock_adjustment_reasons"), at("registerId", "cash_registers"), at("recipeId", "recipes"), at("primaryVariationId", "variations"),
+    at("planId", "production_plans"), at("payrollRunId", "payroll_runs"), at("payrollLineId", "payroll_lines"), at("payrollEmployerRuleId", "hr_deduction_rules"), at("staffBenefitId", "staff_benefits"),
+    at("voucherId", "money_vouchers"), at("settlementId", "staff_settlements"), at("rentalId", "rental_orders"), at("usedDeviceSerialId", "product_serials"), at("creditJournalId", "journals"),
+    at("investmentDealId", "investment_deals"), at("revisionOf", DOC), at("paymentIds.[]", "payments"), at("walletPaid.[].paymentId", "payments"), at("heldBack.[].paymentId", "payments"),
+    at("usedReturn.serialId", "product_serials"), at("usedReturn.walletPaymentId", "payments"), at("priceEdits.[].by", USER), at("print.*.templateId", "print_templates"),
+    // put on the bill afterwards, where the goods arrive or the bills are joined
+    at("mergedInto.id", DOC, later), at("mergedFrom.[].id", DOC, later), at("receivedBy", USER, later), at("discrepancies.[].lineId", "document_lines", later),
+    at("receipts.[].by", USER, later), at("receipts.[].lines.[].lineId", "document_lines", later), at("addressSaved", "contact_addresses", later),
+  ] },
+  businesses: { settings: [
+    at("registeredLocationId", "locations", later), at("rental.fleetLocationIds.[]", "locations", later), at("ecommerce.locationId", "locations", later),
+    at("hrBank.labourPaperTypeId", "hr_document_types", later), at("hrBank.idPaperTypeId", "hr_document_types", later), at("labelUses.*", "label_templates", later), at("feedback.lowRating.assignTo", USER, later),
+  ] },
+  // set after both the shop and its accounts exist, and an account points back at its shop
+  locations: { default_payment_accounts: [at("methods.[].methodId", "payment_methods", later), at("methods.[].accountId", "payment_accounts", later)] },
+  repair_jobs: { qc: [at("by", USER, later), at("signedBy", USER, later)], pickup: [at("riderId", USER, later)] },
+  used_device_details: { checks: [at("wiped.by", USER, later), at("stolenChecked.by", USER, later)] },
+  loyalty_entries: { rate_snapshot: [at("rules.[].id", "loyalty_rules"), at("rules.[].categoryId", "categories"), at("rules.[].subCategoryId", "categories")] },
+  rental_orders: { delivery: [at("taxCategoryId", "tax_categories")] },
+  qr_menu_items: { hidden_variation_ids: [at("[]", "variations", later)], sold_out_variations: [at("[].id", "variations", later)] },
+  scale_devices: { category_ids: [at("[]", "categories", later)] },
+  hr_deduction_rules: {
+    base_parts: [at("[]", { "allowance:": "hr_benefit_types" }, later)],
+    conditions: [at("[].value.[]", "locations", { only: { field: "field", is: "location" }, later: true })],
+  },
+  payroll_lines: { breakdown: [at("[].ref", { "allowance:": "hr_benefit_types", "rule:": "hr_deduction_rules" })] },
+  staff_settlements: { lines: [at("[].documentId", DOC)] },
+};
+
+/**
+ * Columns that stay on their node: a PC's own copy of a password hash (set at its first online sign-in), and the super
+ * admin flag — platform rights are given on the website only, never by a received row.
+ */
+export const LOCAL_COLUMNS: Record<string, string[]> = { users: ["password_hash", "is_super_admin"] };
+
+/** Columns a received row can fill in but never change once set here: a user's sign-in identity. */
+export const KEEP_COLUMNS: Record<string, string[]> = { users: ["auth_user_id"] };
+
+/** Columns only the website sets: a PC receives them, and what it sends back for them is not used (a shop turned off in Super admin). */
+export const WEBSITE_COLUMNS: Record<string, string[]> = { locations: ["switched_off"] };
+
+/**
+ * Reference tables that stay on each node but hold the same rows with the same ids everywhere (filled by migration):
+ * a column pointing at one travels as its plain id. Without this a business's country_id was dropped on the way to a
+ * PC (countries is local), and the PC showed the business as Indian.
+ */
+export const SAME_ID_TABLES = new Set(["countries"]);
 
 /** Facts that are never changed once written (the stock ledger): received copies are inserted, never updated. */
 export const APPEND_ONLY = new Set(["stock_movements"]);
@@ -67,7 +173,7 @@ export async function readMeta(sql: Q): Promise<SyncMeta> {
   }
   for (const m of tables.values()) {
     const refs = new Map<string, string>();
-    for (const f of fks) if (f.t === m.name) refs.set(f.c, f.ref);
+    for (const f of fks) if (f.t === m.name && !SAME_ID_TABLES.has(f.ref)) refs.set(f.c, f.ref);
     for (const [c, ref] of Object.entries(EXTRA_REFS[m.name] ?? {})) if (m.columns.includes(c)) refs.set(c, ref);
     if (m.columns.includes("business_id")) refs.set("business_id", "businesses");
     m.refs = [...refs].map(([col, table]) => ({ col, table, local: LOCAL.has(table) || !tables.has(table) }));
@@ -78,6 +184,11 @@ export async function readMeta(sql: Q): Promise<SyncMeta> {
 /** Tables ordered so that a table comes after the tables it points at (cycles / self references: kept in name order). */
 function parentsFirst(tables: Map<string, TableMeta>): string[] {
   const deps = new Map([...tables.values()].map((m) => [m.name, new Set(m.refs.filter((r) => !r.local && r.table !== m.name).map((r) => r.table))]));
+  // a typed link the row waits for, too (an optional one is filled in when its target comes: links.ts)
+  for (const [t, refs] of Object.entries(TYPED_REFS)) for (const ref of refs) {
+    if (!ref.wait && !tables.get(t)?.notNull.has(ref.col)) continue;
+    for (const to of typeof ref.to === "string" ? [ref.to] : Object.values(ref.to)) if (to !== t && tables.has(to)) deps.get(t)?.add(to);
+  }
   const out: string[] = [];
   const done = new Set<string>();
   while (out.length < tables.size) {

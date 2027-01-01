@@ -25,7 +25,7 @@ This replaces Part 2 of `modules/tax-and-invoice-templates.md` where the two dif
 | | Customer statement | `s/[token]` | A4 | n/a |
 | Purchases | Purchase order / GRN | `print/purchases/[id]` | A4 | n/a |
 | | Purchase return / debit note | **none** | — | n/a |
-| Repairs | Job card · intake receipt · sticker | `repairs/[id]/card`, `/receipt`, `/sticker` | A4 / 80 mm / label | tracking QR |
+| Repairs | Job card · intake receipt · sticker (card and sticker also on the shop's own layout: modules/repair.md §Print layouts) | `repairs/[id]/card`, `/receipt`, `/sticker` | A4 / 80 mm / label | tracking QR |
 | | Repair bill | via the sales invoice | A4 / 80 mm | yes |
 | Rentals | Agreement | `rentals/[id]/agreement` | A4 | n/a |
 | Used devices | Buy slip · tag · register/report | `used-devices/print/*` | A4 / 58 mm | n/a |
@@ -45,12 +45,15 @@ Already in place and kept: `lib/zatca/qr.ts` (Phase 1 TLV), `services/zatca.ts` 
 |---|---|---|---|
 | `a4.standard` | Standard (**default**) | A4 / A5 | any country, every document |
 | `a4.saudi` | Saudi · boxed bilingual | A4 | ZATCA tax / simplified invoice, credit and debit note. Every field boxed with EN label · value · AR label, seller and buyer national address, bilingual column headings, QR box bottom-left |
+| `a4.saudi-grid` / `a4.saudi-grid-ar` | Saudi · ruled e-invoice (EN + AR / Arabic alone) | A4 | Black and grey grid: heading in the middle, details (ZATCA UUID once signed), Seller \| Buyer, unit price · discount · taxable · VAT % · VAT · total per line, payments beside totals, and a bank · QR · address box at the foot (bank details from Footer › Bank). Added 2026-12-15 (docs/34) |
 | `a4.uae` | UAE · FTA tax invoice | A4 | supplier + customer TRN, VAT 5 % per line, AED, tax credit note, proforma |
 | `a4.india` | India · GST tax invoice | A4 | GSTIN + state code, place of supply, HSN/SAC, CGST+SGST or IGST, HSN summary, IRN/ack, copy label (original / duplicate / triplicate), UPI or e-invoice QR |
 | `a4.minimal` | Minimal · letterhead | A4 | letterhead image; quotation, delivery note, payment receipt, agreements |
 | `t80.standard` | Standard 80 mm (also 58 mm) | 80 / 58 mm | every thermal print |
-| `t80.saudi` | Saudi 80 mm · boxed | 80 mm | simplified invoice / credit note, bilingual boxes, large QR |
+| `t80.saudi` | Saudi 80 mm · bilingual | 80 mm | simplified invoice / credit note: standard header (logo, Arabic + English name, national address on one line), VAT and CR no. as EN · number · AR rows, heading in a black band, bill details as rows (cashier; customer, with a phone row only when the bill has one), bilingual item table, total excl. VAT + VAT 15% + boxed total incl. VAT, large QR with its caption, bilingual thank-you (2026-12-05) |
+| `t80.saudi-top` | Saudi 80 mm · title on top | 80 mm | as `t80.saudi`, but the header as most Saudi shops print it: "SIMPLIFIED TAX INVOICE - فاتورة ضريبية مبسطة" on one line at the top, then name, national address and "VAT NO - … - الرقم الضريبي" / "CR NO - … - السجل التجاري" lines; no heading band (back to the band and VAT rows under an HTML header) (2026-12-17) |
 | `t80.india` | India GST 80 mm | 80 mm | HSN per line, CGST/SGST summary, UPI QR, "Bill of supply" switch |
+| `t80.market-india` / `-saudi` / `-uae` | Supermarket 80 mm (IN / SA / AE) | 80 / 58 mm | Numbered lines (code · qty unit × MRP · tax % · amount, HSN), net / discount / round off, big total + words, payments side by side, tax table by rate, served by · items · qty, terms. Price name from Labels › Rate (MRP by default; JRP, Price…). Added 2026-12-07 (docs/34) |
 | `t80.kitchen` | Kitchen 80 mm | 80 mm | KOT (today's `renderKot`, restyled) |
 
 **Every template uses the same six blocks:** header · title · details strip · parties · items · footer (words, notes, totals, **QR**, signature). The QR spot is fixed: bottom-left on A4, bottom-centre on thermal. Its kind is set per document: ZATCA on Saudi tax documents, IRN or UPI in India, a tracking link on repair documents, none on others.
@@ -139,12 +142,14 @@ New keys in `lib/auth/permissions.ts`, seeded by `pnpm db:seed`: `settings.print
 
 - **One data contract — `PrintDoc`** (`lib/print/doc.ts`): seller, branch, party (+ national address), meta rows, lines (with tax per line, HSN, serial/IMEI, used-device note), totals, tax summary, payments, QR payload, notes. One builder per source (`lib/print/build/*`): sale, sale return, quotation, sales order, purchase, purchase return, repair job, rental, used-device slip, payment, statements. Builders read through the existing services, filter by `business_id`, and use `decimal.js`.
 - **One route — `/print/doc/[kind]/[id]?paper=a4|thermal&auto=1`** under `(print)`. It resolves the template (4.2), builds the `PrintDoc` and renders the template component. The old routes (`print/sales/[id]`, `print/purchases/[id]`, `repairs/[id]/card`, …) redirect to it, so existing buttons and the desktop app's `printPage(kind)` keep working.
+- **Print preview (2026-12-08).** A print page prints itself once loaded. With "Show print preview" on it shows the page and waits for Print (Enter) instead. Two switches: the POS receipt's (Settings › Business › POS `settings.pos.print_preview`, each counter under MORE / the Screens menu, `?preview=1`), and every other print page's (Settings › Business `settings.print.preview`, each device with the tick box under the page's buttons; cookie `print_preview`, resolved in the `(print)` layout, `lib/print/preview-pref.ts`). Pages the counter opens (`?auto=1`, a hidden frame, `?preview=0`) ignore the second switch.
 - **Shared blocks** (`components/print/blocks/*`): `DocHeader`, `DocTitle`, `MetaStrip`, `PartyBlock`, `ItemsTable`, `TotalsBlock`, `QrBlock`, `SignOff`. Templates arrange the blocks and set the style; country rules live in the blocks.
 - **Words:** `lib/words.ts` gets a currency (from the business), the Indian lakh/crore system for INR only, and **Arabic tafqit** (`amountInWordsAr`).
 - **Dates and money:** `fmtDate…(x, tz)` with the business time zone, and number grouping from the country. No `en-IN` or `Asia/Kolkata` literals.
 - **Thermal on network / Bluetooth printers:**
   - **Text mode:** `renderBill` is rebuilt on `PrintDoc` + TemplateSettings (same headings, footer, QR, chars per line from the printer: 48 for 80 mm, 32 for 58 mm). Latin script only.
   - **Raster mode** for Arabic and other scripts the printer font can't print: the browser that takes the bill draws the thermal template to a canvas at the printer's dpi, packs it to 1-bit (`bitmap.ts`, as `glyph-render.ts` does for labels), and queues it as an ESC/POS `GS v 0` image job. The desktop app and the print agent do the same from the HTML.
+    - **Built 2026-12-10 for the POS receipt to a network printer** (`lib/print/receipt-picture.ts`): the thermal page itself is drawn (its own CSS and fonts), 576 dots wide on 80 mm and 384 on 58 mm, black or white with no grey (only the logo is dotted), in bands of 512 rows. So Arabic, the ZATCA QR and every template setting print as on the page. Bluetooth printers take the same picture since 2026-12-30 (kitchen-orders.md §3a). Not yet: the automatic network receipt printed without a browser (still text).
   - New printer field `printers.paper_width` (58 | 80) and `printers.mode` (`text` | `raster`). Saudi businesses default to `raster`.
 
 ## 6. Settings screens (Settings → Print templates)

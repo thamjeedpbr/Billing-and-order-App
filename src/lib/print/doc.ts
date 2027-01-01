@@ -146,7 +146,11 @@ export type PrintDoc = {
   taxSummary: Array<{ component: string; rate: number; amount: string }>;
   /** India: per HSN and rate */
   hsnSummary: Array<{ hsn: string; rate: number; taxable: string; tax: string } & GstSplit>;
+  /** taxable value and tax per rate, 0% included, after a bill discount (the supermarket receipt's tax table); India adds the GST split */
+  rateSummary?: Array<{ rate: number; taxable: string; tax: string } & Partial<GstSplit>>;
   payments: Array<{ date: string; method: string; reference?: string | null; amount: string }>;
+  /** modules/loyalty.md §10: points this bill earned (net of returns) and the customer's balance now — printed when Settings › Loyalty says so */
+  loyalty?: { earned: string; balance: string } | null;
   words: string;
   /** Arabic tafqit — Arabic-speaking countries */
   wordsAr?: string | null;
@@ -154,6 +158,8 @@ export type PrintDoc = {
   repairNote?: string | null;
   marginNote?: string | null;
   irn?: { irn: string; ackNo: string | null; ackDate: string | null; ewbNo: string | null; ewbValidTill: string | null } | null;
+  /** Saudi Arabia: the UUID ZATCA knows the bill by — only once it is signed and valid to hand over (a B2B bill: cleared) */
+  zatcaUuid?: string | null;
   qr: PrintQr | null;
   /** Settings › Receipt footer (thermal) */
   footer?: string | null;

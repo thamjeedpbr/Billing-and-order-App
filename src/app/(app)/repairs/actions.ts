@@ -4,11 +4,14 @@ import { z } from "zod";
 import { getDb } from "@/lib/db/client";
 import { action, sessionAction } from "@/lib/actions";
 import { REPAIR_STATUSES } from "@/lib/db/schema";
-import { requirePermission, type Session } from "@/lib/auth/session";
-import { pingRepairJobs } from "@/lib/services/repair-live";
-import { repairSettings, REPAIR_MESSAGE_EVENTS, STICKER_SIZES } from "@/lib/services/repair-settings";
+import { can, ForbiddenError, requirePermission, requireSession, type Session } from "@/lib/auth/session";
+import { pingRepairBranches, pingRepairJobs } from "@/lib/services/repair-live";
+import { repairSettings, REPAIR_MESSAGE_EVENTS, REF_LABEL_MAX, STICKER_SIZES } from "@/lib/services/repair-settings";
 import * as R from "@/lib/services/repair";
 import * as X from "@/lib/services/repair-extras";
+import { jobCharges, jobChargesSchema } from "@/lib/services/repair-prices";
+import { transferJobs, transferSchema } from "@/lib/services/repair-transfer";
+import * as I from "@/lib/services/repair-import";
 import type { Tx } from "@/lib/services/stock";
 
 /** Repair job actions (modules/repair.md): Zod → permission → one transaction in services/repair.ts. */
@@ -21,9 +24,24 @@ export const createJobsAction = action({
   schema: R.createJobsSchema, permission: "repair.create",
   run: async (input, session) => { const r = await tx((t) => R.createJobs(t, session, input)); await touched(session, ...r.ids); return r; },
 });
+/** Import from Excel: whose rows these are and which items are in the shop already; then the jobs, one customer per call. */
+export const checkRepairImportAction = action({ schema: I.checkImportSchema, permission: "repair.create", run: (input, session) => I.checkRepairImport(session, input) });
+export const importRepairsAction = action({
+  schema: I.importJobsSchema, permission: "repair.create",
+  run: async (input, session) => {
+    const c = await I.importCustomer(session, input);
+    const r = await tx((t) => I.importJobs(t, session, c.id, input)); await touched(session, ...r.ids);
+    return { ...r, contactId: c.id, added: c.added };
+  },
+});
 export const updateJobAction = action({
   schema: R.updateJobSchema, permission: "repair.update",
   run: async (input, session) => { const r = await tx((t) => R.updateJob(t, session, input)); await touched(session, input.jobId); return r; },
+});
+/** Send jobs to another branch (§Transfer): both branches' lists change. */
+export const transferJobsAction = action({
+  schema: transferSchema, permission: "repair.transfer",
+  run: async (input, session) => { const { from, ...r } = await tx((t) => transferJobs(t, session, input)); await touched(session, ...r.moved.map((j) => j.id)); await pingRepairBranches(from); return r; },
 });
 export const changeStatusAction = action({
   // note · `at` = Ready earlier than now (repair.backdate) · `resolved` = was the fault fixed (at Ready)
@@ -58,10 +76,30 @@ export const deliverAction = action({
   schema: R.deliverSchema, permission: "repair.deliver",
   run: async (input, session) => { const r = await tx((t) => R.deliver(t, session, input)); await touched(session, input.jobId); revalidatePath("/sales"); return r; },
 });
+/** The customer's points on what is still owed on a delivered job (the service also asks for sale.add_payment). */
+export const payWithPointsAction = action({
+  schema: R.payPointsSchema, permission: "loyalty.redeem",
+  run: async (input, session) => { const r = await tx((t) => R.payWithPoints(t, session, input)); await touched(session, input.jobId); revalidatePath("/sales"); return r; },
+});
+/** Edit bill on a delivered job: what it would come to, then the change itself (the edit limits of any billed invoice). */
+export const previewBillEditAction = action({ schema: R.editBillSchema, permission: "sale.update", run: (input, session) => tx((t) => R.previewBillEdit(t, session, input)) });
+export const editBillAction = action({
+  schema: R.editBillSchema, permission: "sale.update",
+  run: async (input, session) => { const r = await tx((t) => R.editBill(t, session, input)); await touched(session, input.jobId); revalidatePath("/sales"); return r; },
+});
 /** Change the warranty of a delivered job (its last day, the note, each part's last day). */
 export const editWarrantyAction = action({
   schema: R.editWarrantySchema, permission: "repair.edit_warranty",
   run: async (input, session) => { const r = await tx((t) => R.editWarranty(t, session, input)); await touched(session, input.jobId); return r; },
+});
+/** The customer claims the repair warranty: written down with its date; kept for repair = a new warranty job. */
+export const claimWarrantyAction = action({
+  schema: R.claimWarrantySchema, permission: "repair.reopen",
+  run: async (input, session) => { const r = await tx((t) => R.claimWarranty(t, session, input)); await touched(session, input.jobId, r.newJob?.id); return r; },
+});
+export const removeClaimAction = action({
+  schema: R.removeClaimSchema, permission: "repair.edit_warranty",
+  run: async (input, session) => { const r = await tx((t) => R.removeClaim(t, session, input)); await touched(session, input.jobId); return r; },
 });
 /** Give money back from the job: the advance before delivery, a credit note on the bill after (never more than was paid). */
 export const refundJobAction = action({
@@ -142,12 +180,19 @@ export const saveRepairSettingsAction = action({
     warrantyLabour: z.enum(["free", "normal"]).default("free"), warrantyParts: z.enum(["cost", "free", "normal"]).default("cost"),
     productWarrantyLabour: z.enum(["free", "normal"]).default("free"), productWarrantyParts: z.enum(["cost", "free", "normal"]).default("cost"),
     warrantyTerms: z.array(z.string().max(300)).max(20).default([]), receiptShowParts: z.boolean().default(true), warrantyNudgeDays: z.coerce.number().int().min(1).max(90).default(7),
-    messages: z.record(z.string(), z.string().max(1000)).default({}),
-    stickerSize: z.enum(STICKER_SIZES).default("50x25"),
+    stickerSize: z.enum(STICKER_SIZES).default("50x25"), cardFormat: z.enum(["a4", "compact", "a5", "80"]).default("a4"),
     signatureAtDelivery: z.boolean().default(false),
+    brandModel: z.enum(["free", "list"]).default("free"),
+    refLabel: z.string().trim().max(REF_LABEL_MAX, `${REF_LABEL_MAX} letters at most`).optional(),
     // docs/30 §2
     missingItems: z.array(z.string()).max(40).optional(),
     typeChips: z.record(z.string(), z.object({ problems: z.array(z.string()).max(40).optional(), accessories: z.array(z.string()).max(40).optional() })).optional(),
+    itemTypes: z.array(z.object({
+      key: z.string().max(40), label: z.string().trim().min(1, "Give each item type a name").max(40), icon: z.string().max(8), on: z.boolean(), idLabel: z.string().max(40), idHint: z.string().max(40), id2Label: z.string().max(40).nullable(),
+      brandHint: z.string().max(40), modelHint: z.string().max(40), lock: z.boolean(),
+      fields: z.array(z.object({ key: z.string().max(40), label: z.string().max(40), kind: z.enum(["text", "number", "pick"]), choices: z.array(z.string().max(80)).max(40).optional(), unit: z.string().max(12).optional() })).max(10),
+      problems: z.array(z.string()).max(40).optional(), accessories: z.array(z.string()).max(40).optional(), missing: z.array(z.string()).max(40).optional(), conditions: z.array(z.string()).max(40).optional(), risks: z.array(z.string()).max(40).optional(), qc: z.array(z.string()).max(40).optional(),
+    })).max(40).refine((t) => t.some((x) => x.on), { message: "Keep at least one item type on" }).optional(),
     priority: z.object({ normalHours: z.coerce.number().min(0).max(2400), urgentHours: z.coerce.number().min(0).max(2400), expressHours: z.coerce.number().min(0).max(2400), expressCharge: z.coerce.number().min(0) }).optional(),
     qc: z.object({ on: z.boolean(), required: z.boolean(), secondUser: z.boolean(), items: z.array(z.string().max(80)).max(40) }).optional(),
   }),
@@ -161,12 +206,24 @@ export const saveRepairSettingsAction = action({
 });
 
 /** Product search for parts / labour lines (stock at the job's shop). */
-export async function searchPartsAction(q: string, locationId: number) {
+export async function searchPartsAction(q: string, locationId: number, contactId: number | null = null) {
   const session = await requirePermission("repair.add_parts");
-  return R.searchParts(session, String(q ?? ""), Number(locationId));
+  return R.searchParts(session, String(q ?? ""), Number(locationId), Number(contactId) || null);
+}
+
+/** What one customer pays for the charges of one model (New job, Add an item, + Labour): not the whole price list. */
+export async function jobChargesAction(raw: unknown) {
+  const session = await requireSession();
+  if (!["repair.create", "repair.add_parts"].some((k) => can(session, k))) throw new ForbiddenError("repair.create");
+  return jobCharges((await getDb()) as never, session.business!.id, jobChargesSchema.parse(raw));
 }
 
 /** New job: is this IMEI one we sold (product + warranty), and has it been in before? */
+/** What the picked customer brought in before (New job). */
+export async function customerItemsAction(contactId: number) {
+  const session = await requirePermission("repair.create");
+  return Number.isInteger(contactId) && contactId > 0 ? R.customerItems(session, contactId) : [];
+}
 export async function imeiInfoAction(imei: string) {
   const session = await requirePermission("repair.create");
   return R.imeiInfo(session, String(imei ?? ""));

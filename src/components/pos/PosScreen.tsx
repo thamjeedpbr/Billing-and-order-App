@@ -1,12 +1,13 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PointsTag } from "@/components/loyalty/PointsTag";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Decimal from "decimal.js";
 import { saveSale, loadDraftAction, deleteDraftAction, posItemsAction, getParkedSalesAction } from "@/lib/services/sales";
 import { createSalesOrder, invoiceFromOrder, getPendingOrdersAction, cancelOrder, deliverOrder } from "@/lib/services/sales-orders";
 import { useBillChoice } from "@/components/sales-orders/BillChoice";
-import { Badge, Kbd, Select } from "@/components/ui";
+import { Kbd, Select } from "@/components/ui";
 import { Icon } from "@/components/shell/icons";
 import { ScreensMenu } from "./ScreensMenu";
 import { findSerialForSale, unitsForSaleAction } from "@/lib/services/serial-actions";
@@ -15,7 +16,13 @@ import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { CollectPaymentModal as PaySheet } from "@/components/payments/CollectPaymentModal";
 import { useConfirm } from "@/components/ui/useConfirm";
-import { isBilled, isKitchenDone } from "@/lib/orders";
+import { counterState, isBilled, isKitchenDone } from "@/lib/orders";
+import { markOrderReady } from "@/lib/services/order-actions";
+import { DEFAULT_POS_ORDERS, orderSlips, type OrderCan, type PosOrders } from "@/lib/pos-orders";
+import { PosSales } from "./PosSales";
+import { ORDER_LOOK } from "./order-look";
+import { SimpleWeighSheet } from "./simple/SimpleWeighSheet";
+import { SimpleCloseRegister, SimpleOpenRegister, SimpleRegisterReport } from "./simple/SimpleRegisterSheet";
 import type { LiveChannel } from "@/lib/live";
 import { KitchenPrintAlert } from "@/components/print/KitchenPrintAlert";
 import { Sheet } from "./Sheet";
@@ -27,6 +34,8 @@ import { DoneSheet } from "./DoneSheet";
 import { BillsAndOrdersSheet } from "./BillsAndOrdersSheet";
 import { useCart } from "./useCart";
 import { CameraScan } from "@/components/shared/CameraScan";
+import { QuickProductModal } from "@/components/products/QuickProductModal";
+import { addScannedProductAction } from "@/lib/services/barcode-lookup";
 import { useOrdersLive } from "./useOrdersLive";
 import { PosCatalog } from "./PosCatalog";
 import { CartLines } from "./CartLines";
@@ -36,12 +45,14 @@ import { SimplePaySheet } from "./simple/SimplePaySheet";
 import { SimpleDone } from "./simple/SimpleDone";
 import { setDeviceUiMode, type PosUiMode } from "./ui-mode";
 import { resolvePrefs, setDevicePref, TEXT_ZOOM, type DevicePrefs } from "./device-prefs";
-import { I18nProvider, LANGS, translate } from "@/lib/i18n";
+import { I18nProvider, LANGS, registerDict, translate } from "@/lib/i18n";
 import { playTick, setSoundPrefs } from "@/lib/pos-sounds";
-import { ReceiptPrintProvider, printReceipt, useCanAutoPrint } from "./receipt-print";
+import { CounterPrinterProvider, ReceiptPrintProvider, printReceipt, useCanAutoPrint } from "./receipt-print";
+import { CounterPrinterModal, NotPrintedAlert, useCounterPrinterLabel, type CounterPrinterProps } from "./CounterPrinter";
 import { D, saleHandOver, handOver, addDays, ymd } from "./types";
 import type { Catalog, Item, Parked, Pending, Stations, Customer, Pay, Done } from "./types";
 import { PhoneText } from "@/components/phone/PhoneText";
+import { itemName } from "@/lib/format";
 
 export function PosScreen({
   catalog: pageCatalog,
@@ -67,9 +78,18 @@ export function PosScreen({
   screens = [],
   agents = [],
   prefs = resolvePrefs(() => undefined, null, null, uiMode === "simple"),
+  dict = null,
+  counterPrinter,
+  posOrders = DEFAULT_POS_ORDERS,
 }: {
+  /** Settings › POS settings (docs/43): the ORDER button, what prints, the Weigh button. */
+  posOrders?: PosOrders;
+  /** "Printer for this counter": the network printers to pick from and the one chosen on this device. */
+  counterPrinter: CounterPrinterProps;
   /** Language, text size, sounds, spoken total for this device (docs/22 §4.5). */
   prefs?: DevicePrefs;
+  /** The words of prefs.lang (i18n/dicts.ts): only the language shown is sent to the browser */
+  dict?: Record<string, string> | null;
   /** Classic (dense) or Simple (touch, docs/22) sell screen — Settings → Business, per-device override under More. */
   uiMode?: PosUiMode;
   /** The user's POS screen is set for them (Settings › Users): no switching between Simple and Classic here. */
@@ -79,7 +99,7 @@ export function PosScreen({
   /** Sales agents who can earn the commission on a bill (modules/commissions.md); empty = the cashier earns. */
   agents?: Array<{ id: number; name: string }>;
   /** `openedBy`: first name of the cashier who opened it — the top band says "Register open, Cathy". */
-  register: { id: number; openedAt: string; opening: string; cash: string; sales: number; openedBy?: string | null } | null;
+  register: { id: number; openedAt: string; opening: string; cash: string; sales: number; openedBy?: string | null; /** opened on an earlier shop day and never closed */ stale?: boolean } | null;
   requireRegister: boolean;
   /** Live-update channel for this location (lib/live.ts). */
   liveTopic: LiveChannel;
@@ -98,7 +118,8 @@ export function PosScreen({
   sym: string;
   can: { discount: boolean; editPrice: boolean; /** sale.choose_batch */ chooseBatch?: boolean; credit: boolean; park: boolean; changePriceGroup: boolean; openRegister?: boolean; closeRegister?: boolean; receiveMoney?: boolean; payMoney?: boolean; paySupplier?: boolean; payStaff?: boolean; refund?: boolean; addExpense?: boolean; addExpenseHead?: boolean; addCustomer?: boolean; purchase?: boolean; purchasePay?: boolean; addSupplier?: boolean; addProduct?: boolean; /** purchase.attach_bill */ attachBill?: boolean; makeStock?: boolean; /** kitchen.confirm_from_counter */ confirmWeight?: boolean;
     /** sales_order.create — Send / Book order */ sendOrder?: boolean; /** sales_order.confirm — Hand over */ deliver?: boolean;
-    /** cancel an unbilled order (sales_order.cancel / kitchen.cancel_sent) and a billed one (sale.cancel) */ cancelOrder?: boolean; cancelSale?: boolean; /** sale.print / pos.reprint */ print?: boolean };
+    /** cancel an unbilled order (sales_order.cancel / kitchen.cancel_sent) and a billed one (sale.cancel) */ cancelOrder?: boolean; cancelSale?: boolean; /** sale.print / pos.reprint */ print?: boolean;
+    /** Ready on an order with / without kitchen items; billing before the kitchen is done; the SALES list */ readyKitchen?: boolean; readyPlain?: boolean; billEarly?: boolean; sales?: boolean };
   defaultPriceGroupId: number | null;
   roundToWhole: boolean;
   /** Settings → Sale screen: the bill discount type a new POS bill starts with. */
@@ -129,6 +150,7 @@ export function PosScreen({
    * reaches the server — no bill, no stock, no money. The change is worked out from what was "given".
    */
   const practice = uiMode === "simple" && prefs.practice;
+  registerDict(prefs.lang, dict); // before anything below translates (same words on the server and in the browser)
   const tr = (text: string) => translate(prefs.lang, text);
   /** "Which unit?" for a serial-tracked item added without its IMEI (docs/25 M0 polish). */
   const [unitPick, setUnitPick] = useState<{ item: Item; qty: number } | null>(null);
@@ -136,6 +158,27 @@ export function PosScreen({
   const onRestoreCart = useCallback((n: number) => toast(translate(prefs.lang, n === 1 ? "Your cart is back: 1 item" : "Your cart is back: {n} items", { n }), "info"), [prefs.lang]);
   // a big catalogue (posCatalog `more`): search / scan / a category finds the rest on the server
   const fetchItems = useCallback((by: { q?: string; categoryId?: number }) => posItemsAction(locationId, by), [locationId]);
+  // Scan to add (modules/products.md): a barcode no item has is made a product in the background and goes in the cart;
+  // its line offers "+ Add details" (price, tax…). The lists don't know it → the New product window opens instead.
+  const [newCode, setNewCode] = useState<string | null>(null);
+  /** variationId → the product a scan made here (and its barcode), for "+ Add details" on its cart line */
+  const [scannedNew, setScannedNew] = useState<Map<number, { productId: number; code: string }>>(() => new Map());
+  const [detailsFor, setDetailsFor] = useState<{ variationId: number; productId: number; code: string; price: number } | null>(null);
+  const itemByCode = useCallback(async (code: string) => (await posItemsAction(locationId, { q: code }).catch(() => [] as Item[])).find((i) => i.barcode === code) ?? null, [locationId]);
+  const canScanAdd = can.addProduct === true && !practice;
+  const addUnknown = useCallback(async (code: string): Promise<Item | null> => {
+    const r = await addScannedProductAction({ code });
+    if (!r.ok) { toast(r.error.message, "error"); return null; }
+    const d = r.data;
+    if (d.status === "manual") { setNewCode(code); return null; }
+    const it = await itemByCode(code);
+    if (!it) { toast(translate(prefs.lang, "Couldn't add {code} — scan it again", { code }), "error"); return null; }
+    if (d.status === "added") {
+      setScannedNew((m) => new Map(m).set(it.variationId, { productId: d.productId, code }));
+      toast(translate(prefs.lang, "Added {name} as a new product — tap + Add details to set its price", { name: it.name }));
+    }
+    return it;
+  }, [itemByCode, prefs.lang]);
   const {
     lines, setLines, customer, setCustomer, priceGroupId, setPriceGroupId, draftId, draftOrigin,
     discountType, setDiscountType, discountValue, setDiscountValue, priceEdit, setPriceEdit,
@@ -143,13 +186,23 @@ export function PosScreen({
     orderType, setOrderType, promisedMins, setPromisedMins, later, setLater, stationId, setStationId,
     mobilePane, setMobilePane,
     isFuture, isKitchenCart, laterAt, now, laterLabel,
-    catalog, variantsOf, items, priceOf, add, takeOne, addSerial, setLine, variantChoices, switchVariant, listPriceOf, commitPrice, onSearchEnter, lastAddedId,
+    catalog, variantsOf, items, priceOf, add, upsertItem, takeOne, addSerial, setLine, variantChoices, switchVariant, listPriceOf, commitPrice, onSearchEnter, lastAddedId,
     sub, tax, disc, total,
     clear, applyDraft, cartKey,
   } = useCart({ catalog: pageCatalog, fetchItems, stations, initialCustomer, defaultPriceGroupId, roundToWhole, defaultBillDiscount, onAdd, onClear: onClearCart,
     // the cart is kept on this device (per location) so a reload or another screen does not lose it; a practice cart is not
     storageKey: practice ? null : `pos.cart.${locationId}`, skipRestore: !!initialDraftId, onRestore: onRestoreCart,
-    lookupSerial: (code) => findSerialForSale(code, locationId), onSerialRefused: (m) => toast(m, "error"), onPickUnit });
+    lookupSerial: (code) => findSerialForSale(code, locationId), onSerialRefused: (m) => toast(m, "error"), onPickUnit,
+    addUnknown: canScanAdd ? addUnknown : undefined });
+  const openDetails = (l: { variationId: number; unitPrice: number }) => { const n = scannedNew.get(l.variationId); if (n) setDetailsFor({ variationId: l.variationId, ...n, price: l.unitPrice }); };
+  /** "Add details" saved: the item's new name, tax and price reach the list and its cart lines (a typed-over rate stays if no price was set). */
+  const refreshScanned = async (code: string) => {
+    const it = await itemByCode(code);
+    if (!it) return;
+    upsertItem(it);
+    const price = priceOf(it);
+    setLines((ls) => ls.map((l) => (l.variationId !== it.variationId || l.serial ? l : { ...l, name: itemName(it.name, it.variation), sku: it.sku, unit: it.unit ?? l.unit, taxCategoryId: it.taxCategoryId, taxRate: it.taxRate, unitPrice: price > 0 ? price : l.unitPrice })));
+  };
   // Sell on POS from a used phone's page: its IMEI goes into the cart once, on open
   const serialDone = useRef(false);
   useEffect(() => {
@@ -176,7 +229,7 @@ export function PosScreen({
   // sales agent for the bills rung up here; stays picked until changed (one agent usually works a counter)
   const [agentId, setAgentId] = useState<number | null>(null);
   const [drawerTab, setDrawerTab] = useState<"parked" | "orders">("parked");
-  // The sheet follows the live order: when the cutter confirms a weight while it is open, the amount to collect updates.
+  // The sheet follows the live order: when the kitchen confirms a weight while it is open, the amount to collect updates.
   const settleOrder = settle ? (ordersList.find((o) => o.id === settle.order.id) ?? settle.order) : null;
 
   // ----- actions -----
@@ -200,15 +253,39 @@ export function PosScreen({
   };
   /** "Bills need an open register" is on and this cashier has none: said before the pay sheet, not after it. */
   const registerClosed = requireRegister && !register && !practice;
+  /**
+   * The cash register's panels, on both screens. Opening comes up by itself when the shop needs it before billing; one
+   * left open since an earlier day, or signing out with it open, asks to close it, so its report covers one shift.
+   */
+  const mayRegister = register ? can.closeRegister === true : can.openRegister === true;
+  const [registerSheet, setRegisterSheet] = useState(registerClosed && can.openRegister === true);
+  const [registerAsk, setRegisterAsk] = useState<"stale" | "signout" | null>(requireRegister && register?.stale && can.closeRegister ? "stale" : null);
+  const [closedReport, setClosedReport] = useState<number | null>(null);
+  const openRegisterPanel = () => (mayRegister ? setRegisterSheet(true) : toast(tr(register ? "You cannot close the cash register" : "Ask the manager to open the cash register"), "error"));
+  const onSignOut = () => { if (!requireRegister || !register || !can.closeRegister) return true; setRegisterAsk("signout"); return false; };
   const openPay = () => {
     if (registerClosed) return toast(tr("Open the cash register first"), "error");
     setPayError(null);
     setPayOpen(true);
   };
   /** The receipt prints by itself after a bill, unless this device has that switched off or cannot do it (Android app). */
-  const canAutoPrint = useCanAutoPrint();
+  const canAutoPrint = useCanAutoPrint(counterPrinter.chosen);
+  const [printerOpen, setPrinterOpen] = useState(false);
+  const printerLabel = useCounterPrinterLabel(counterPrinter.chosen);
   const printsReceipt = canAutoPrint && prefs.print;
-  const autoPrint = (id: number) => { if (printsReceipt && !practice && can.print !== false) printReceipt(id, tr("The receipt window did not open. Tap Print on the next screen.")); };
+  const slips = orderSlips(posOrders);
+  /** The order bill and the kitchen slip of an order just taken, as Settings › POS settings says. */
+  const printOrder = (id: number, hasKitchen: boolean) => {
+    if (!printsReceipt || (!slips.bill && !(slips.kot && (hasKitchen || posOrders.kotItems === "all")))) return;
+    printReceipt(id, tr("The receipt window did not open. Tap Print on the next screen."), { preview: prefs.preview, printer: counterPrinter.chosen, newOrder: true, onClose: () => searchRef.current?.focus() });
+  };
+  const printBill = (id: number) => printReceipt(id, tr("The receipt window did not open. Tap Print on the next screen."), { preview: prefs.preview, printer: counterPrinter.chosen, onClose: () => searchRef.current?.focus() });
+  /** After the money is taken: always, ask, or never (Settings › POS settings). */
+  const autoPrint = (id: number) => {
+    if (!printsReceipt || practice || can.print === false || posOrders.afterPay === "never") return;
+    if (posOrders.afterPay === "always") return printBill(id);
+    void ask({ title: tr("Print the bill?"), message: tr("The customer can have a printed bill."), confirmLabel: tr("Print"), danger: false }).then((yes) => { if (yes) printBill(id); });
+  };
 
   const submitCart = async (
     status: "draft" | "final",
@@ -218,7 +295,9 @@ export function PosScreen({
     /** Pay & complete: bill as a direct sale and mark it delivered now (no kitchen ticket). */
     deliverNow = false,
     /** Paid from the customer's wallet (their advances) — direct sales only. */
-    walletAmount = 0
+    walletAmount = 0,
+    /** Paid with the customer's loyalty points — direct sales only, as the wallet. */
+    points = 0
   ) => {
     if (!lines.length) return false;
     const hasKitchenItems = lines.some((l) => l.requiresProcessing);
@@ -232,6 +311,7 @@ export function PosScreen({
       const r = await createSalesOrder({
         clientKey: cartKey.current,
         status: "confirmed",
+        fromPos: true,
         locationId,
         contactId: activeContactId,
         priceGroupId,
@@ -286,8 +366,9 @@ export function PosScreen({
         fail(msg);
         return;
       }
-      toast(isFuture ? `Order booked for ${laterLabel} · Token #${r.data.tokenNo ?? r.data.id}` : `Order sent to kitchen · Token #${r.data.tokenNo ?? r.data.id}`);
-      setDone({ id: r.data.id, docNo: r.data.docNo, change: r.data.change ?? "0.00", total: total.toFixed(2), tokenNo: r.data.tokenNo, isOrder: true });
+      toast(r.data.held ? `Order waits to be accepted · Token #${r.data.tokenNo ?? r.data.id}` : isFuture ? `Order booked for ${laterLabel} · Token #${r.data.tokenNo ?? r.data.id}` : hasKitchenItems ? `Order sent to kitchen · Token #${r.data.tokenNo ?? r.data.id}` : `Order taken · Token #${r.data.tokenNo ?? r.data.id}`);
+      setDone({ id: r.data.id, docNo: r.data.docNo, change: r.data.change ?? "0.00", total: total.toFixed(2), tokenNo: r.data.tokenNo, isOrder: true, quick: posOrders.button !== "off" });
+      if (!r.data.held) printOrder(r.data.id, hasKitchenItems);
       clear();
       router.refresh();
       return true;
@@ -299,6 +380,7 @@ export function PosScreen({
       id: draftId,
       status,
       walletAmount: status === "final" ? walletAmount : 0,
+      points: status === "final" ? points : 0,
       subType: "pos", commissionAgentId: agentId,
       contactId: activeContactId,
       locationId,
@@ -387,6 +469,7 @@ export function PosScreen({
   const handleSubmit = async (...args: Parameters<typeof submitCart>): Promise<boolean> => {
     if (inFlight.current) return false;
     if (args[3] === "advance_order" && can.sendOrder === false) { toast(tr("You cannot send orders"), "error"); return false; }
+    if (registerClosed && args[0] === "final") { openRegisterPanel(); return false; }
     inFlight.current = true;
     try {
       return (await submitCart(...args)) === true; // a posted cart is cleared, which gives the next one a new key (useCart)
@@ -406,12 +489,13 @@ export function PosScreen({
     const paid = payments.reduce((a, p) => a.plus(D(p.amount)), new Decimal(0));
     const given = payments.reduce((a, p) => a.plus(D(p.tendered || p.amount)), new Decimal(0));
     const order = mode === "advance_order" && !deliverNow;
-    setDone({ id: 0, docNo: null, change: Decimal.max(given.minus(paid), 0).toFixed(2), total: total.toFixed(2), tokenNo: order ? "P" : null, isOrder: order, delivered: deliverNow, practice: true });
+    setDone({ id: 0, docNo: null, change: Decimal.max(given.minus(paid), 0).toFixed(2), total: total.toFixed(2), tokenNo: order ? "P" : null, isOrder: order, quick: posOrders.button !== "off", delivered: deliverNow, practice: true });
     clear();
     return true;
   };
   const submit = practice ? practiceSubmit : handleSubmit;
-  const realOnly = <A extends unknown[]>(fn: (...a: A) => void) => (practice ? () => toast(translate(prefs.lang, "Practice mode — real orders are not touched. Turn it off under MORE."), "info") : fn);
+  /** Practice mode: says so, and true = stop here */
+  const notReal = () => { if (practice) toast(translate(prefs.lang, "Practice mode — real orders are not touched. Turn it off under MORE."), "info"); return practice; };
 
   const resume = async (id: number) => {
     if (lines.length && draftId !== id && !(await ask({ title: "Replace the cart?", message: "The cart has items. Replace it with the kept bill?\n\nKeep the current cart for later first if you want it back.", confirmLabel: "Replace cart" }))) return;
@@ -465,15 +549,17 @@ export function PosScreen({
     await handleSubmit("final", [], customer.id, "sale");
   };
 
-  const handleDiscard = async (id: number) => {
-    if (!(await ask({ title: "Discard the kept bill", message: `Discard kept bill #${id}? The cart on it is lost.`, confirmLabel: "Discard" }))) return;
-    await guard(async () => {
-      await deleteDraftAction(id);
-      if (draftId === id) clear(); // the cart was that bill — it no longer exists
-      toast(`Bill #${id} discarded`);
-      await refreshParked();
-      router.refresh();
-    });
+  /** Take a bill kept for later away for good. Another till may have billed or removed it meanwhile: said as it is. */
+  const removeParked = (id: number) => guard(async () => {
+    const { ok } = await deleteDraftAction(id);
+    if (ok && draftId === id) clear(); // the cart was that bill — it no longer exists
+    toast(ok ? tr("Kept bill removed") : tr("This bill is no longer kept for later"), ok ? "success" : "info");
+    await refreshParked();
+    router.refresh();
+  });
+  const handleRemoveParked = async (id: number) => {
+    const p = parkedList.find((x) => x.id === id);
+    if (await ask({ title: "Remove this kept bill?", message: `${p ? `${p.customer ?? "Walk-in customer"}, ${fmt(p.grandTotal, sym)}` : `Kept bill #${id}`}. It can't be brought back.`, confirmLabel: "Remove" })) await removeParked(id);
   };
 
   const handlePayParked = (p: Parked[number]) => {
@@ -599,6 +685,8 @@ export function PosScreen({
       groupPriceGroupId: null,
       groupDiscount: null,
       due: "0",
+      points: null,
+      pointsMin: null,
     };
     await finalizeCreditParked(p, dummyCust);
   };
@@ -651,28 +739,44 @@ export function PosScreen({
   const handleDeliverOrder = async (o: Pending[number]) => {
     if (can.deliver === false) return toast(tr("You cannot hand over orders"), "error");
     const label = o.tokenNo ? `Token #${o.tokenNo}` : `Order #${o.id}`;
-    const kitchenDone = isKitchenDone(o.kitchenStatus);
+    const kitchenDone = isKitchenDone(o.kitchenStatus), wasBilled = isBilled(o.type, o.status);
+    const made = counterState(o) === "ready_paid"; // green: one tap takes it off
     const question = kitchenDone
-      ? `Mark ${label} as Delivered and complete?`
+      ? `${label} is not marked ready yet. Complete it anyway?`
       : `Kitchen is still working on ${label}. Deliver it anyway?\n\nIt will be removed from the kitchen screen and billed at the current weight.`;
-    if (!(await ask({ title: kitchenDone ? "Hand over the order" : "Kitchen is still working", message: question, confirmLabel: "Deliver", danger: !kitchenDone }))) return;
+    if (!made && !(await ask({ title: kitchenDone ? "Not ready yet" : "Kitchen is still working", message: question, confirmLabel: "Complete", danger: !kitchenDone }))) return;
     await guard(async () => {
     const r = await deliverOrder({ orderId: o.id, forceKitchen: !kitchenDone });
     if (!r.ok) return fail(r.error.message);
-    toast(`${label} marked as Delivered!`);
-    setDrawerOpen(false);
-    setDone({
+    toast(`${label} completed`);
+    // paid in advance: the bill is made now, so it shows (and prints) like any bill
+    if (!wasBilled) { setDrawerOpen(false); autoPrint(r.data.id); setDone({
       id: r.data.id,
       docNo: r.data.docNo,
       change: "0.00",
       total: r.data.grandTotal, due: "due" in r.data ? String(r.data.due) : undefined,
       tokenNo: o.tokenNo,
       isOrder: false,
-    });
+      delivered: true,
+    }); }
     await refreshAll();
     router.refresh();
     });
   };
+
+  /** READY on an order card: the kitchen's items at the weight ordered (one still to weigh shows Weigh instead). */
+  const handleReadyOrder = (o: Pending[number]) => guard(async () => {
+    const r = await markOrderReady({ id: o.id });
+    if (!r.ok) return fail(r.error.message);
+    await refreshOrders();
+  });
+  const [weighOrder, setWeighOrder] = useState<Pending[number] | null>(null); // Classic: the counter types the weight
+  const [salesOpen, setSalesOpen] = useState(false);
+  const orderCan: OrderCan = { weigh: can.confirmWeight === true, readyKitchen: can.readyKitchen === true, readyPlain: can.readyPlain === true, billEarly: can.billEarly === true };
+  // an item sold by its IMEI, or from a batch the cashier chose, is billed at once: an order doesn't keep which one
+  const exactUnit = lines.some((l) => l.serial || l.layerId);
+  const orderMode = posOrders.button === "off" || exactUnit || can.sendOrder === false ? null : posOrders.button;
+  const sendOrder = () => void submit("final", [], undefined, "advance_order");
 
   /** Receipt popup → "Mark delivered" for an order that was just billed. */
   const handleDeliverFromDone = (orderId: number, force: boolean) => guard(async () => {
@@ -783,6 +887,8 @@ export function PosScreen({
       groupPriceGroupId: null,
       groupDiscount: null,
       due: "0",
+      points: null,
+      pointsMin: null,
     };
     await finalizeCreditOrder(o, dummyCust);
   };
@@ -822,22 +928,22 @@ export function PosScreen({
     if (lines.length && (await ask({ title: "Start again?", message: "Everything in the cart is removed. Keep it for later first if you want it back.", confirmLabel: "Start again" }))) clear();
   };
   const startAgainRef = useRef(startAgain);
-  const openPayRef = useRef(openPay);
-  useEffect(() => { startAgainRef.current = startAgain; openPayRef.current = openPay; });
+  const primaryRef = useRef(openPay); // F9: Pay, or Order when that is the only button
+  useEffect(() => { startAgainRef.current = startAgain; primaryRef.current = orderMode === "only" ? sendOrder : openPay; });
 
   // ----- hotkeys -----
   useEffect(() => {
     const onKey = async (e: KeyboardEvent) => {
       // A guard is itself a <dialog>, so the cart hotkeys stay off while one is open.
       // …and while a quick window (Receive / Make payment, Add expense) is open over the counter: its keys are its own
-      if (document.querySelector("dialog[open]") || document.querySelector("[data-hotkey-scope]")) return;
+      if (document.querySelector("dialog[open]") || document.querySelector("[data-hotkey-scope], [data-modal-top]")) return;
       // One sheet at a time: while any sheet is up (or a bill is posting) the cart hotkeys are off.
-      const sheetOpen = payOpen || custOpen || settleOrder != null || settleParked != null || drawerOpen || done != null || creditFlow != null || variantSheet != null;
+      const sheetOpen = payOpen || custOpen || settleOrder != null || settleParked != null || drawerOpen || registerSheet || registerAsk != null || closedReport != null || salesOpen || weighOrder != null || done != null || creditFlow != null || variantSheet != null;
       if ((sheetOpen || busy) && ["F9", "F4", "F6", "Escape"].includes(e.key)) { if (e.key !== "Escape") e.preventDefault(); return; }
       if (e.repeat) return;
       if (e.key === "F9") {
         e.preventDefault();
-        if (lines.length) openPayRef.current();
+        if (lines.length) primaryRef.current();
       } else if (e.key === "F4") {
         e.preventDefault();
         setCustOpen(true);
@@ -856,11 +962,14 @@ export function PosScreen({
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [lines.length, payOpen, custOpen, settleOrder, settleParked, drawerOpen, done, creditFlow, variantSheet, busy, uiMode]);
+  }, [lines.length, payOpen, custOpen, settleOrder, settleParked, drawerOpen, registerSheet, registerAsk, closedReport, salesOpen, weighOrder, done, creditFlow, variantSheet, busy, uiMode]);
 
   // variation id → qty in the cart, so the tile shows a ring and a qty pill
-  const inCart = new Map<number, { qty: number; unit: string }>();
-  for (const l of lines) { const cur = inCart.get(l.variationId); inCart.set(l.variationId, { qty: +((cur?.qty ?? 0) + l.quantity).toFixed(3), unit: l.unit }); }
+  const inCart = useMemo(() => {
+    const m = new Map<number, { qty: number; unit: string }>();
+    for (const l of lines) { const cur = m.get(l.variationId); m.set(l.variationId, { qty: +((cur?.qty ?? 0) + l.quantity).toFixed(3), unit: l.unit }); }
+    return m;
+  }, [lines]);
 
   const mainCatalog = (
     <PosCatalog
@@ -897,7 +1006,7 @@ export function PosScreen({
           )}
           <span className="min-w-0 flex-1">
             <b className="block truncate text-[14px] font-semibold">{customer?.name ?? "Walk-in customer"}</b>
-            <span className="block truncate text-[13px] text-ink-soft">{customer ? <><PhoneText value={customer.mobile} />{Number(customer.due) > 0.005 ? ` · owes ${fmt(customer.due, sym)}` : Number(customer.due) < -0.005 ? ` · advance ${fmt(Math.abs(Number(customer.due)), sym)}` : ""}</> : "Tap to add a name or phone number"}</span>
+            <span className="block truncate text-[13px] text-ink-soft">{customer ? <><PhoneText value={customer.mobile} />{Number(customer.due) > 0.005 ? ` · owes ${fmt(customer.due, sym)}` : Number(customer.due) < -0.005 ? ` · advance ${fmt(Math.abs(Number(customer.due)), sym)}` : ""}<PointsTag points={customer.points} min={customer.pointsMin} /></> : "Tap to add a name or phone number"}</span>
           </span>
           <span className="text-[14px] font-semibold text-accent">Change</span>
           <Kbd>F4</Kbd>
@@ -975,6 +1084,7 @@ export function PosScreen({
         listPriceOf={listPriceOf}
         highlightVariationId={lastAddedId}
         batchAt={can.chooseBatch && !practice ? locationId : null}
+        onDetails={(l) => (scannedNew.has(l.variationId) && !l.serial ? () => openDetails(l) : null)}
       />
 
       {/* Empty cart: the orders waiting and the bills kept for later, one tap away */}
@@ -985,22 +1095,18 @@ export function PosScreen({
               <div className="mb-1 text-[12.5px] font-semibold text-ink-soft">Orders waiting</div>
               <div className="flex flex-wrap gap-1.5">
                 {ordersList.map((p) => {
-                  const isReady = p.status === "ready" || p.kitchenStatus === "ready" || p.kitchenStatus === "served";
+                  const look = ORDER_LOOK[counterState(p)];
                   return (
                     <button
                       key={p.id}
                       type="button"
-                      onClick={() => (isBilled(p.type, p.status) ? void handleDeliverOrder(p) : handlePayOrder(p))}
-                      className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2 text-left text-[13px] active:translate-y-px ${
-                        isReady ? "border-accent bg-brand-soft font-semibold text-accent-2" : "border-line bg-white text-ink hover:border-accent"
-                      }`}
+                      onClick={() => { setDrawerTab("orders"); setDrawerOpen(true); }}
+                      className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2 text-left text-[13px] active:translate-y-px ${look.card}`}
                     >
                       <span className="font-bold tabular-nums">#{p.tokenNo ?? p.id}</span>
                       <span className="max-w-[80px] truncate">{p.customer ?? "Walk-in"}</span>
                       <span className="tabular-nums">{fmt(p.grandTotal, sym)}</span>
-                      <Badge tone={isReady ? "blue" : p.kitchenStatus === "preparing" ? "amber" : "neutral"}>
-                        {isReady ? "Ready" : p.kitchenStatus === "preparing" ? "Being cut" : "Sent"}
-                      </Badge>
+                      <span className={`rounded-full px-1.5 text-[11.5px] font-semibold ${look.pill}`}>{look.label.charAt(0) + look.label.slice(1).toLowerCase()}</span>
                     </button>
                   );
                 })}
@@ -1017,7 +1123,7 @@ export function PosScreen({
                       <Icon name="pause" className="h-3.5 w-3.5 text-ink-soft" />
                       {p.customer ?? "Walk-in"} · <span className="tabular-nums">{fmt(p.grandTotal, sym)}</span>
                     </button>
-                    <button type="button" onClick={() => void handleDiscard(p.id)} className="grid h-full w-7 place-items-center rounded-r-lg text-ink-soft hover:bg-stop-soft hover:text-stop" title="Discard" aria-label={`Discard kept bill #${p.id}`}>
+                    <button type="button" onClick={() => void handleRemoveParked(p.id)} className="grid h-full w-7 place-items-center rounded-r-lg text-ink-soft hover:bg-stop-soft hover:text-stop" title="Remove" aria-label={`Remove kept bill #${p.id}`}>
                       ✕
                     </button>
                   </span>
@@ -1048,10 +1154,12 @@ export function PosScreen({
         parkedCount={parkedTotal}
         customer={customer}
         onPark={() => void handleParkClick()}
-        onSend={() => void handleSubmit("final", [], undefined, "advance_order")}
+        order={orderMode}
+        onSend={sendOrder}
         onCredit={() => void handleDirectCredit()}
         onPay={openPay}
         registerClosed={registerClosed}
+        onOpenRegister={openRegisterPanel}
         onStartAgain={() => void startAgain()}
       />
     </aside>
@@ -1063,13 +1171,18 @@ export function PosScreen({
 
   return (
     <I18nProvider lang={prefs.lang}>
-    <ReceiptPrintProvider value={printsReceipt}>
+    <ReceiptPrintProvider value={printsReceipt && posOrders.afterPay === "always"}>
+    <CounterPrinterProvider value={counterPrinter.chosen}>
+    <NotPrintedAlert />
+    {printerOpen && <CounterPrinterModal {...counterPrinter} onClose={() => setPrinterOpen(false)} />}
     <div className="-m-3 flex h-[calc(100%+1.5rem)] min-h-0 flex-col sm:-m-4 sm:h-[calc(100%+2rem)]" style={uiMode === "simple" && prefs.textSize !== "normal" ? { zoom: TEXT_ZOOM[prefs.textSize] } : undefined}>
       {billChoice.dialog}
       <KitchenPrintAlert channel={liveTopic} locationId={locationId} />
       {uiMode === "simple" ? (
         <SimplePos
               uiLocked={uiLocked}
+              printerLabel={printerLabel}
+              onPrinter={can.print !== false ? () => setPrinterOpen(true) : undefined}
           screens={screens}
           sym={sym}
           locationName={locationName}
@@ -1088,6 +1201,8 @@ export function PosScreen({
           onSearchEnter={onSearchEnter}
           variantsOf={variantsOf}
           priceOf={priceOf}
+          canEditPrice={can.editPrice}
+          listPriceOf={listPriceOf}
           add={add}
           takeOne={takeOne}
           onPickVariant={setVariantSheet}
@@ -1096,6 +1211,7 @@ export function PosScreen({
           setLine={setLine}
           customer={customer}
           total={total}
+          disc={disc}
           isKitchenCart={isKitchenCart}
           isFuture={isFuture}
           laterLabel={laterLabel}
@@ -1105,22 +1221,32 @@ export function PosScreen({
           parkedList={parkedList}
           onCustomer={() => setCustOpen(true)}
           onPay={openPay}
+          onRegister={openRegisterPanel}
+          onSignOut={onSignOut}
           registerClosed={registerClosed}
-          onSend={() => void submit("final", [], undefined, "advance_order")}
+          onSend={sendOrder}
           onPark={() => { if (practice) void practiceSubmit("draft", []); else void (async () => { if (!can.park) return toast(translate(prefs.lang, "You cannot keep bills for later"), "error"); if (await handleSubmit("draft", [])) await refreshParked(); })(); }}
           practice={practice}
-          canWeigh={can.confirmWeight === true}
+          posOrders={posOrders}
+          orderMode={orderMode}
+          orderCan={orderCan}
+          onReadyOrder={(o) => { if (!notReal()) void handleReadyOrder(o); }}
+          canSales={can.sales === true}
           onStartAgain={clear} // SimplePos asks first, with its own red / green sheet
-          onCollectOrder={realOnly((o) => (isBilled(o.type, o.status) ? void handleDeliverOrder(o) : handlePayOrder(o)))}
-          onDeliverOrder={realOnly((o) => void handleDeliverOrder(o))}
-          onCancelOrder={realOnly((o, reason) => void handleCancelOrder(o, reason))}
-          onResumeParked={realOnly((id) => void resume(id))}
+          onDetails={(l) => (scannedNew.has(l.variationId) && !l.serial ? () => openDetails(l) : null)}
+          onCollectOrder={(o) => { if (notReal()) return; if (isBilled(o.type, o.status)) void handleDeliverOrder(o); else handlePayOrder(o); }}
+          onDeliverOrder={(o) => { if (!notReal()) void handleDeliverOrder(o); }}
+          onCancelOrder={(o, reason) => { if (!notReal()) void handleCancelOrder(o, reason); }}
+          onResumeParked={(id) => { if (!notReal()) void resume(id); }}
+          onRemoveParked={(id) => { if (!notReal()) void removeParked(id); }}
         />
       ) : (
         <>
       {/* Top band: Home · search / scan · register, kept bills, orders */}
-      <header className="flex h-[52px] shrink-0 items-center gap-2.5 bg-brand px-3 text-white sm:gap-4 sm:px-5">
-        <ScreensMenu screens={screens} locationName={locationName} print={prefs.print} onPrint={canAutoPrint ? (on) => { setDevicePref("print", on ? "1" : "0"); router.refresh(); } : undefined} />
+      <header className="flex shrink-0 items-center gap-2.5 bg-brand px-3 text-white max-sm:flex-wrap max-sm:gap-y-2 max-sm:py-2 sm:h-[52px] sm:gap-4 sm:px-5">
+        <ScreensMenu onSignOut={onSignOut} screens={screens} locationName={locationName} print={prefs.print} onPrint={canAutoPrint ? (on) => { setDevicePref("print", on ? "1" : "0"); router.refresh(); } : undefined}
+          preview={prefs.preview} onPreview={(on) => { setDevicePref("preview", on ? "1" : "0"); router.refresh(); }}
+          printerLabel={printerLabel} onPrinter={can.print !== false ? () => setPrinterOpen(true) : undefined} />
         <div className="relative min-w-0 flex-1 sm:max-w-[520px]">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="pointer-events-none absolute left-3 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-white/75">
             <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M11 8v8M15 8v8" />
@@ -1139,34 +1265,34 @@ export function PosScreen({
             placeholder="Search or scan a product"
             title="Search or scan a product — Enter adds the first match"
             aria-label="Search or scan a product"
-            className="h-10 w-full rounded-lg border border-white/20 bg-white/10 pl-10 pr-11 text-[15px] text-white placeholder:text-white/75 focus:border-white/50 focus:bg-white/15 focus:outline-none"
+            className="h-10 w-full rounded-lg border border-white/20 bg-white/10 pl-10 pr-11 max-sm:h-11 max-sm:pr-3 max-sm:text-[16px] text-[15px] text-white placeholder:text-white/75 focus:border-white/50 focus:bg-white/15 focus:outline-none"
           />
-          <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-white [&>.kbd]:opacity-100"><Kbd>F3</Kbd></span>
+          <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-white max-sm:hidden [&>.kbd]:opacity-100"><Kbd>F3</Kbd></span>
         </div>
         <CameraScan label="" title="Scan a barcode with the camera" onScan={(code) => void onSearchEnter(code)}
           className="!h-10 !w-10 shrink-0 justify-center !border-white/25 !bg-white/10 !text-white hover:!bg-white/20" />
         {draftId && (
-          <Link href={`/sales/${draftId}/edit`} className={`${chip} hidden lg:inline-flex`} title="This cart is a kept bill — open it in the detailed bill screen">
+          <Link href={`/sales/${draftId}/edit`} className={`${chip} hidden lg:inline-flex max-sm:!hidden`} title="This cart is a kept bill — open it in the detailed bill screen">
             <Icon name="pause" className="h-4 w-4" />
             {draftOrigin === "invoice" ? "Kept from the office" : "Kept bill"} #{draftId} ↗
           </Link>
         )}
-        <span className="flex-1" />
+        <span className="flex-1 max-sm:hidden" />
         {/* shop-type counters (docs/25 M4): take a phone in for repair, buy a used phone, start a rental — only when the module is on and allowed */}
         {screens.filter((x) => x.href === "/repairs/new" || x.href === "/used-devices/buy" || x.href === "/rentals/new").map((x) => (
-          <Link key={x.href} href={x.href} className={`${chip} hidden xl:inline-flex`} title={x.label}>
+          <Link key={x.href} href={x.href} className={`${chip} hidden xl:inline-flex max-sm:!hidden`} title={x.label}>
             <Icon name={x.icon} className="h-4 w-4" />
             {x.href === "/repairs/new" ? "New job" : x.href === "/used-devices/buy" ? "Buy device" : "New rental"}
           </Link>
         ))}
         {/* docs/30 §5 trade-in: buy the customer's old device from this counter (the seller is the bill's customer) */}
         {customer && !customer.isDefault && customer.mobile && screens.some((x) => x.href === "/used-devices/buy") && (
-          <Link href={`/used-devices/buy?mobile=${encodeURIComponent(customer.mobile)}&back=pos`} className={`${chip} hidden xl:inline-flex`} title={`Buy ${customer.name ?? "the customer"}'s old device (trade-in)`}>
+          <Link href={`/used-devices/buy?mobile=${encodeURIComponent(customer.mobile)}&back=pos`} className={`${chip} hidden xl:inline-flex max-sm:!hidden`} title={`Buy ${customer.name ?? "the customer"}'s old device (trade-in)`}>
             <Icon name="cash" className="h-4 w-4" />Trade-in
           </Link>
         )}
-        <div className="flex shrink-0 items-center gap-2">
-          <a href="/register" className={chip} title={register ? `Register #${register.id} · ${register.sales} bills · drawer ${fmt(register.cash, sym)}` : "Cash register"}>
+        <div className="flex shrink-0 items-center gap-2 max-sm:w-full max-sm:[&>*]:flex-1 max-sm:[&>*]:justify-center">
+          <button type="button" onClick={() => (mayRegister ? setRegisterSheet(true) : router.push("/register"))} className={chip} title={register ? `Register #${register.id} · ${register.sales} bills · drawer ${fmt(register.cash, sym)}` : "Cash register"}>
             <span className={`h-2 w-2 rounded-full ${register ? "bg-[#8FB8FF]" : "bg-stop"}`} />
             {register ? (
               <>
@@ -1179,7 +1305,7 @@ export function PosScreen({
                 <span className="hidden sm:inline">{requireRegister ? "Register closed — open to bill" : "Register closed"}</span>
               </>
             )}
-          </a>
+          </button>
           {can.park && (
             <button
               type="button"
@@ -1207,8 +1333,13 @@ export function PosScreen({
             <Icon name="tv" className="h-4 w-4" />
             Orders <b className="tabular-nums">{Math.max(ordersList[0]?.openTotal ?? 0, ordersList.length)}</b>
           </button>
+          {can.sales && (
+            <button type="button" onClick={() => setSalesOpen(true)} className={chip} title="The bills made here, latest first: print again, change payment, edit, return">
+              <Icon name="receipt" className="h-4 w-4" />Sales
+            </button>
+          )}
           {!uiLocked && (
-            <button type="button" onClick={() => { setDeviceUiMode("simple"); router.refresh(); }} className={`${chip} hidden text-white/80 lg:inline-flex`} title="Big tiles, one button per step — for touch / new staff (docs/22)">
+            <button type="button" onClick={() => { setDeviceUiMode("simple"); router.refresh(); }} className={`${chip} hidden text-white/80 lg:inline-flex max-sm:!hidden`} title="Big tiles, one button per step — for touch / new staff (docs/22)">
               Simple screen
             </button>
           )}
@@ -1232,9 +1363,9 @@ export function PosScreen({
               <span className="text-[12.5px] text-white/80">▲ {lines.length} item{lines.length === 1 ? "" : "s"} · tap to see</span>
               <span className="text-[21px] font-bold leading-tight tabular-nums">{fmt(total, sym)}</span>
             </button>
-            {/* an order (cutting / later) has two ways out — Send or take money — so it opens the cart to choose */}
-            <button type="button" disabled={busy} onClick={() => (isKitchenCart ? setMobilePane("cart") : openPay())} className="h-12 shrink-0 rounded-xl bg-white px-5 text-[16px] font-semibold text-brand active:translate-y-px disabled:opacity-50">
-              {isKitchenCart ? "Send ›" : "Bill"}
+            {/* an order (kitchen / later) has two ways out — Send or take money — so it opens the cart to choose */}
+            <button type="button" disabled={busy} onClick={() => (isKitchenCart || orderMode ? setMobilePane("cart") : openPay())} className="h-12 shrink-0 rounded-xl bg-white px-5 text-[16px] font-semibold text-brand active:translate-y-px disabled:opacity-50">
+              {orderMode ? "Order ›" : isKitchenCart ? "Send ›" : "Bill"}
             </button>
           </div>
         )
@@ -1247,6 +1378,7 @@ export function PosScreen({
       )}
       {payOpen && (
         <Pay
+          {...(uiMode === "simple" ? { discount: { type: discountType, value: discountValue, subtotal: sub.toFixed(2), roundToWhole, canEdit: can.discount, onChange: (k: "fixed" | "percentage", v: string) => { setDiscountType(k); setDiscountValue(v); } } } : {})}
           total={total.toFixed(2)}
           sym={sym}
           methods={catalog.methods}
@@ -1270,10 +1402,11 @@ export function PosScreen({
             setCreditFlow({ type: "pos", pays: [], mode: isKitchenCart && !opts?.complete ? "advance_order" : "sale", complete: opts?.complete });
             setCustOpen(true);
           }}
-          // Kitchen cart paid first = an advance on the order: the cutter confirms the real weight and the bill is raised
+          // Kitchen cart paid first = an advance on the order: the kitchen confirms the real weight and the bill is raised
           // at hand-over for that weight (balance collected / excess refunded). "Pay & complete" still bills right now.
           wallet={!isFuture && !isKitchenCart}
-          onConfirm={(pays, meta) => void submit("final", pays, undefined, isKitchenCart ? "advance_order" : "sale", false, isKitchenCart ? 0 : meta.wallet)}
+          points={!isFuture && !isKitchenCart && !practice ? { billTotal: total.toFixed(2) } : null}
+          onConfirm={(pays, meta) => void submit("final", pays, undefined, isKitchenCart ? "advance_order" : "sale", false, isKitchenCart ? 0 : meta.wallet, isKitchenCart ? 0 : meta.points ?? 0)}
           onConfirmComplete={
             isKitchenCart && !isFuture
               ? (pays) => void submit("final", pays, undefined, "sale", true)
@@ -1306,6 +1439,7 @@ export function PosScreen({
               orderId: settleOrder.id,
               appendTo: pick.appendTo,
               walletAmount: meta?.wallet ?? 0,
+              points: meta?.points ?? 0,
               markDelivered: settle!.deliver,
               forceKitchen: settle!.force,
               payments: pays
@@ -1383,6 +1517,7 @@ export function PosScreen({
             setCustOpen(true);
           }}
           wallet
+          points={{ billTotal: settleParked.grandTotal }}
           onConfirm={(pays, meta) => void guard(async () => {
             const d = await loadDraftAction(settleParked.id);
             if (!d) {
@@ -1394,6 +1529,7 @@ export function PosScreen({
               id: d.id,
               status: "final",
               walletAmount: meta.wallet,
+              points: meta.points ?? 0,
               subType: "pos", commissionAgentId: agentId,
               contactId: d.contactId,
               locationId,
@@ -1447,7 +1583,7 @@ export function PosScreen({
           canCredit={can.credit}
           onClose={() => setDrawerOpen(false)}
           onResumeParked={(id) => void resume(id)}
-          onDiscardParked={(id) => void handleDiscard(id)}
+          onRemoveParked={(id) => void handleRemoveParked(id)}
           onPayParked={handlePayParked}
           onQuickCashParked={(p) => void handleQuickCashParked(p)}
           onCreditParked={(p) => void handleCreditParked(p)}
@@ -1458,8 +1594,14 @@ export function PosScreen({
           onDeliverOrder={(o) => void handleDeliverOrder(o)}
           onSearchOrders={searchOrders}
           onSearchParked={searchParked}
+          cfg={posOrders}
+          orderCan={orderCan}
+          onReadyOrder={(o) => void handleReadyOrder(o)}
+          onWeighOrder={setWeighOrder}
         />
       )}
+      {weighOrder && <SimpleWeighSheet order={weighOrder} onClose={() => { setWeighOrder(null); void refreshOrders(); }} onAllDone={(o) => { setWeighOrder(null); if (isBilled(o.type, o.status)) void refreshOrders(); else handlePayOrder(o); }} />}
+      {salesOpen && <Sheet title="Sales" onClose={() => setSalesOpen(false)} width="w-[980px]" zIndex="z-[160]"><PosSales sym={sym} locationId={locationId} /></Sheet>}
       {custOpen && (
         <CustomerSheet
           current={customer}
@@ -1542,10 +1684,37 @@ export function PosScreen({
           onSkip={requireSerial ? undefined : () => { const { item, qty } = unitPick; setUnitPick(null); setLines((ls) => [...ls, { key: `${item.variationId}-${Date.now()}`, variationId: item.variationId, name: item.variation && item.variation !== "DEFAULT" ? `${item.name} - ${item.variation}` : item.name, sku: item.sku, unit: item.unit ?? "", quantity: qty, unitPrice: priceOf(item), discountType: "", discountValue: 0, taxCategoryId: item.taxCategoryId, taxRate: item.taxRate, soldByWeight: !!item.soldByWeight, requiresProcessing: !!item.requiresProcessing, note: "" }]); }}
           onClose={() => { setUnitPick(null); searchRef.current?.focus(); }} />
       )}
+      {/* Scan to add: the lists don't know the barcode → make the product by hand, then it goes in the cart */}
+      {newCode && (
+        <QuickProductModal code={newCode} kind="sale" onClose={() => { setNewCode(null); searchRef.current?.focus(); }}
+          onSaved={() => { const code = newCode; setNewCode(null); searchRef.current?.focus();
+            void itemByCode(code).then((it) => { if (it) { upsertItem(it); add(it); } else toast(translate(prefs.lang, "Couldn't add {code} — scan it again", { code }), "error"); }); }} />
+      )}
+      {detailsFor && (
+        <QuickProductModal productId={detailsFor.productId} kind="sale" prefill={detailsFor.price > 0 ? { price: String(detailsFor.price) } : undefined}
+          onClose={() => { setDetailsFor(null); searchRef.current?.focus(); }}
+          onSaved={() => { const code = detailsFor.code; setDetailsFor(null); toast(translate(prefs.lang, "Product updated")); searchRef.current?.focus(); void refreshScanned(code); }} />
+      )}
+      {registerSheet && (register
+        ? <SimpleCloseRegister register={register} sym={sym} onClose={() => setRegisterSheet(false)} onClosed={(id) => { setRegisterSheet(false); setClosedReport(id); }} />
+        : <SimpleOpenRegister locationId={locationId} sym={sym} onClose={() => setRegisterSheet(false)} />)}
+      {closedReport != null && <SimpleRegisterReport registerId={closedReport} sym={sym} onClose={() => setClosedReport(null)} />}
+      {registerAsk && (
+        <Sheet title={tr("The cash register is still open")} onClose={() => setRegisterAsk(null)} width="w-[480px]" zIndex="z-[160]">
+          <p className="mb-4 text-[16px]">{registerAsk === "stale" ? tr("It was opened on an earlier day. Close it to get that day's report, then open a new one.") : tr("Close it first to get the report of this shift.")}</p>
+          <div className="grid gap-2">
+            <button type="button" onClick={() => { setRegisterAsk(null); setRegisterSheet(true); }} className="h-14 rounded-xl bg-accent text-[17px] font-bold text-white active:translate-y-px">{tr("Close the cash register")}</button>
+            {registerAsk === "signout"
+              ? <a href="/logout" className="grid h-12 place-items-center rounded-xl border border-line text-[16px] font-semibold">{tr("Sign out and leave it open")}</a>
+              : <button type="button" onClick={() => setRegisterAsk(null)} className="h-12 rounded-xl border border-line text-[16px] font-semibold">{tr("Later")}</button>}
+          </div>
+        </Sheet>
+      )}
       {confirmDialog}
       {/* last, so it opens above the payment window that sent the bill */}
       {zatcaFix && <ZatcaFixModal message={zatcaFix} contactId={customer?.id ?? null} onWalkIn={() => { setCustomer(null); setZatcaFix(null); }} onClose={() => setZatcaFix(null)} />}
     </div>
+    </CounterPrinterProvider>
     </ReceiptPrintProvider>
     </I18nProvider>
   );

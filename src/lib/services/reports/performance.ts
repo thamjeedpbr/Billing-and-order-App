@@ -4,7 +4,7 @@ import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import type { Column, ReportDef, ReportFilters, ReportResult, Row } from "@/lib/reports/types";
-import { window, locScope, pick, optionRows, userName, n2, capRows } from "@/lib/reports/sql";
+import { NOT_ASSET, REAL_MONEY, window, locScope, pick, optionRows, userName, n2, capRows, dayClock } from "@/lib/reports/sql";
 import { previousPeriod, agingBucket } from "@/lib/reports/periods";
 
 /**
@@ -239,11 +239,11 @@ async function topExpenses(session: Session, f: ReportFilters): Promise<ReportRe
     select d.id, d.doc_date, coalesce(d.doc_no, '#' || d.id) as doc_no, '/expenses/' || d.id as _href, coalesce(ec.name, 'Uncategorised') as category,
       c.display_name as contact, d.notes, d.grand_total, d.paid_total, d.payment_status, ${userName("u")} as by_user
     from documents d left join expense_categories ec on ec.id = d.expense_category_id left join contacts c on c.id = d.contact_id left join users u on u.id = d.created_by
-    where d.business_id = ${bidOf(session)} and d.type = 'expense' and d.status = 'final' and ${window(f, "d.doc_date")} and ${locScope(session, f, "d.location_id")}
+    where d.business_id = ${bidOf(session)} and d.type = 'expense' and d.status = 'final' and ${NOT_ASSET} and ${window(f, "d.doc_date")} and ${locScope(session, f, "d.location_id")}
       ${cat ? sql`and d.expense_category_id = ${cat}` : sql``}
     order by d.grand_total desc, d.doc_date desc limit ${limit}`);
   const [all] = await db.execute<{ total: string; n: number }>(sql`select coalesce(sum(d.grand_total), 0)::text as total, count(*)::int as n from documents d
-    where d.business_id = ${bidOf(session)} and d.type = 'expense' and d.status = 'final' and ${window(f, "d.doc_date")} and ${locScope(session, f, "d.location_id")} ${cat ? sql`and d.expense_category_id = ${cat}` : sql``}`);
+    where d.business_id = ${bidOf(session)} and d.type = 'expense' and d.status = 'final' and ${NOT_ASSET} and ${window(f, "d.doc_date")} and ${locScope(session, f, "d.location_id")} ${cat ? sql`and d.expense_category_id = ${cat}` : sql``}`);
   const total = D(all?.total), topSum = rows.reduce((a, r) => a.plus(D(r.grand_total)), D(0));
   rows.forEach((r, i) => { r.rank = i + 1; r.share = total.gt(0) ? D(r.grand_total).div(total).mul(100).toNumber() : null; });
   return {
@@ -263,13 +263,13 @@ async function topExpenses(session: Session, f: ReportFilters): Promise<ReportRe
 
 // ---------------------------------------------------------------- recurring expenses
 async function recurringExpenses(session: Session, f: ReportFilters): Promise<ReportResult> {
-  const db = await getDb(); const tz = f.tz;
+  const db = await getDb();
   const minMonths = Number(pick(f.params.minMonths, ["2", "3", "4", "6"] as const, "3"));
   const rows = await db.execute<Row>(sql`
     with e as (
       select d.id, d.grand_total, d.doc_date, coalesce(d.expense_category_id, 0) as cat_id, coalesce(d.contact_id, 0) as contact_id,
-        to_char(d.doc_date at time zone ${tz}, 'YYYY-MM') as month, extract(day from d.doc_date at time zone ${tz})::int as dom
-      from documents d where d.business_id = ${bidOf(session)} and d.type = 'expense' and d.status = 'final' and ${window(f, "d.doc_date")} and ${locScope(session, f, "d.location_id")})
+        to_char(${dayClock(f, "d.doc_date")}, 'YYYY-MM') as month, extract(day from ${dayClock(f, "d.doc_date")})::int as dom
+      from documents d where d.business_id = ${bidOf(session)} and d.type = 'expense' and d.status = 'final' and ${NOT_ASSET} and ${window(f, "d.doc_date")} and ${locScope(session, f, "d.location_id")})
     select coalesce(ec.name, 'Uncategorised') as category, coalesce(c.display_name, '—') as contact,
       case when e.contact_id = 0 then null else '/contacts/' || e.contact_id end as _chref,
       count(distinct e.month)::int as months, count(*)::int as expenses, sum(e.grand_total) as total,
@@ -353,7 +353,7 @@ async function topPerformers(session: Session, f: ReportFilters): Promise<Report
     s as (select uid, count(distinct id) filter (where type = 'sale')::int as bills, count(distinct id) filter (where type = 'sale_return')::int as returns, sum(net) as net,
             sum(net) - coalesce(sum((select sum(-m.quantity * coalesce(m.unit_cost, 0)) from stock_movements m where m.business_id = ${bid} and m.document_line_id = l.line_id and m.type in ('sale', 'sale_return'))), 0) as profit
           from l group by uid),
-    col as (select p.created_by as uid, sum(p.amount) as collected from payments p where p.business_id = ${bid} and p.direction = 'in' and p.deleted_at is null and ${window(f, "p.paid_at")} and ${locScope(session, f, "p.location_id")} group by 1),
+    col as (select p.created_by as uid, sum(p.amount) as collected from payments p where p.business_id = ${bid} and p.direction = 'in' and p.deleted_at is null and ${REAL_MONEY} and ${window(f, "p.paid_at")} and ${locScope(session, f, "p.location_id")} group by 1),
     com as (select user_id as uid, sum(amount) as commission from commission_entries where business_id = ${bid} and ${f.from ? sql`entry_date >= ${f.from}::date` : sql`true`} and ${f.to ? sql`entry_date <= ${f.to}::date` : sql`true`} group by 1)
     select u.id, ${userName("u")} as name, coalesce(s.bills, 0) as bills, coalesce(s.returns, 0) as returns, coalesce(s.net, 0) as net, coalesce(s.profit, 0) as profit,
       case when coalesce(s.bills, 0) > 0 then s.net / s.bills end as avg_bill, coalesce(col.collected, 0) as collected, coalesce(com.commission, 0) as commission

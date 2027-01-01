@@ -1,0 +1,135 @@
+"use client";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { showMoney } from "@/components/store/show-money";
+import { PAY_LABEL, ORDER_LIMITS, readyIn, type GuestOrder, type QrPayment } from "@/lib/qr-menu/order";
+import type { OrderAsk } from "@/lib/services/qr-menu-public";
+import type { Cart } from "./useCart";
+import { OFFERS_TEXT } from "@/lib/qr-menu/offers";
+import type { Push } from "./usePush";
+
+/** ₹180, not ₹180.00: whole prices are shorter, and two cards share a phone's width. */
+export const price = (sym: string, v: string | number) => showMoney(sym, String(v)).replace(/\.0+$/, "");
+
+/** minus, number, plus */
+export function Stepper({ qty, name, onChange }: { qty: number; name: string; onChange: (n: number) => void }) {
+  return <span className="qm-qty" role="group" aria-label={`How many ${name}`}><button type="button" aria-label={`One less ${name}`} onClick={() => onChange(qty - 1)}>−</button><b aria-live="polite">{qty}</b><button type="button" aria-label={`One more ${name}`} disabled={qty >= ORDER_LIMITS.quantity} onClick={() => onChange(qty + 1)}>+</button></span>;
+}
+
+/** A full page over the menu, in the shop's colours; a pasted design never reaches it (docs/42 §6). */
+function Panel({ vars, title, table, onBack, foot, children }: { vars: CSSProperties; title: string; table: string | null; onBack: () => void; foot?: ReactNode; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null), back = useRef(onBack);
+  useEffect(() => { back.current = onBack; });
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    box.current?.focus({ preventScroll: true });
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") back.current(); };
+    window.addEventListener("keydown", key);
+    return () => { window.removeEventListener("keydown", key); before?.focus({ preventScroll: true }); };
+  }, []);
+  return (
+    <div className="qm qm-panel" style={{ ...vars, outline: "none" }} ref={box} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
+      <header className="qm-panelhead"><button type="button" className="qm-back" aria-label="Back to the menu" onClick={onBack}><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button><h2>{title}</h2>{table && <span className="qm-table">{table}</span>}</header>
+      <div className="qm-panelbody"><div className="qm-panelinner">{children}</div></div>
+      {foot && <div className="qm-panelfoot"><div className="qm-panelinner">{foot}</div></div>}
+    </div>
+  );
+}
+
+export type Who = { name: string; phone: string };
+export type PlaceError = { message: string; field?: "name" | "phone" } | null;
+
+export function CartPanel({ vars, table, cart, ask, sym, who, setWho, pay, setPay, busy, error, onPlace, onBack }: {
+  vars: CSSProperties; table: string; cart: Cart; ask: OrderAsk; sym: string; who: Who; setWho: (w: Who) => void; pay: QrPayment | null; setPay: (p: QrPayment) => void; busy: boolean; error: PlaceError; onPlace: () => void; onBack: () => void;
+}) {
+  const [noting, setNoting] = useState<number | null>(null);
+  const total = cart.total.toDecimalPlaces(ask.round ? 0 : 2).toString();
+  const field = (k: "name" | "phone", label: string, extra: React.InputHTMLAttributes<HTMLInputElement>) => ask[k] !== "off" && (
+    <label className="qm-field"><span>{label}{ask[k] === "optional" && <i> (optional)</i>}</span>
+      <input value={who[k]} onChange={(e) => setWho({ ...who, [k]: e.target.value })} aria-invalid={error?.field === k || undefined} {...extra} />
+      {error?.field === k && <em role="alert">{error.message}</em>}</label>);
+  return (
+    <Panel vars={vars} title="Your order" table={table} onBack={onBack} foot={cart.lines.length > 0 && <>
+      {error && !error.field && <p className="qm-error" role="alert">{error.message}</p>}
+      <button type="button" className="qm-big" disabled={busy || ask.closed || !pay} onClick={onPlace}>{busy ? "Placing your order…" : ask.closed ? "The shop is closed now" : `${pay === "online" ? "Pay" : "Place order ·"} ${price(sym, total)}`}</button>
+    </>}>
+      {!cart.lines.length ? <><p className="qm-empty">Your order is empty.</p>{error && <p className="qm-error" role="alert">{error.message}</p>}<button type="button" className="qm-big" onClick={onBack}>Back to the menu</button></> : <>
+        <ul className="qm-lines">{cart.lines.map((l) => (
+          <li key={l.id}>
+            <div className="qm-line"><span className="qm-linename"><b>{l.name}</b><span>{price(sym, l.total)}</span></span><Stepper qty={l.qty} name={l.name} onChange={(n) => cart.set(l.id, n)} /></div>
+            {noting === l.id || l.note ? <input className="qm-linenote" value={l.note} maxLength={ORDER_LIMITS.note} autoFocus={noting === l.id} aria-label={`Note for ${l.name}`} placeholder="Example: less spicy" onChange={(e) => { setNoting(l.id); cart.note(l.id, e.target.value); }} />
+              : <button type="button" className="qm-link" onClick={() => setNoting(l.id)}>Add a note</button>}
+          </li>))}</ul>
+        <button type="button" className="qm-link" onClick={onBack}>Add more items</button>
+        {field("name", "Your name", { autoComplete: "given-name", maxLength: ORDER_LIMITS.name })}
+        {field("phone", "Phone number", { type: "tel", inputMode: "tel", autoComplete: "tel", maxLength: 30 })}
+        {ask.payments.length > 1 ? <fieldset className="qm-pay"><legend>Payment</legend>{ask.payments.map((p) => <label key={p}><input type="radio" name="qm-pay" checked={pay === p} onChange={() => setPay(p)} />{PAY_LABEL[p]}</label>)}</fieldset>
+          : <p className="qm-paid">{ask.payments[0] && PAY_WORD[ask.payments[0]]}</p>}
+        <p className="qm-total"><span>Total</span><b>{price(sym, total)}</b></p>
+        {pay === "online" && ask.test && <p className="qm-paid">{TEST_PAY}</p>}
+      </>}
+    </Panel>
+  );
+}
+const PAY_WORD: Record<QrPayment, string> = { later: "You pay the staff later.", cash: "You pay cash at the table.", online: "You pay now, by UPI, card or net banking." };
+const TEST_PAY = "Test payment: no real money is taken.";
+
+/** The order's state in words a guest understands. `soon` = "in about 12 minutes". */
+export function stateWords(o: GuestOrder, soon: string | null): { title: string; text: string } {
+  switch (o.stage) {
+    case "paying": return { title: "Not paid yet", text: "Pay to send your order to the shop. It is dropped if it isn't paid in 30 minutes." };
+    case "waiting": return { title: "Waiting for the shop to accept", text: "Keep this page open. It changes by itself." };
+    case "accepted": return { title: "Accepted", text: soon ? `Ready ${soon}.` : "The shop is preparing your order." };
+    case "ready": return { title: "Ready", text: o.table ? `Your order for ${o.table} is ready.` : "Your order is ready." };
+    case "done": return { title: "Completed", text: "Thank you. Enjoy your meal." };
+    case "cancelled": return o.ended?.by === "guest" ? { title: "Cancelled", text: "You cancelled this order." } : o.ended?.by === "unpaid" ? { title: "Not ordered", text: "It wasn't paid in time, so the shop didn't get this order." }
+      : { title: o.ended?.by === "refused" ? "Not accepted" : "Cancelled by the shop", text: o.ended?.reason ? `Reason: ${o.ended.reason}` : "Please ask the staff." };
+  }
+}
+/** Offered after ordering, never before (docs/41 §6). */
+function Notify({ push, askOffers }: { push: Push; /** the shop sends offers: a box of their own, never ticked for them */ askOffers: boolean }) {
+  const { state, offers } = push, [yes, setYes] = useState(false);
+  if (state === "hidden") return null;
+  if (state === "on") return (
+    <><p className="qm-paid">You get a message on this phone when your order changes{offers === true ? ", and offers from the shop" : ""}.</p>
+      {offers === true ? <button type="button" className="qm-link" onClick={() => void push.setOffer(false)}>Stop offers</button> : askOffers && <button type="button" className="qm-link" onClick={() => void push.setOffer(true)}>{OFFERS_TEXT}</button>}
+      <button type="button" className="qm-link" onClick={push.stop}>Stop messages</button></>
+  );
+  return (
+    <section className="qm-notify"><h3>Get a message when your order changes</h3>
+      {state === "ios" ? <><p>On iPhone this works after you add the menu to your Home Screen, and for orders you place from there.</p><ol className="qm-steps"><li>Tap <b>Share</b> in your browser&apos;s bar.</li><li>Tap <b>Add to Home Screen</b>.</li></ol></>
+        : <><p>{state === "failed" ? "That didn't work. Check your internet and try again." : "You can close this page: we tell you when it is accepted and ready."}</p>{askOffers && <label className="qm-tick"><input type="checkbox" checked={yes} onChange={(e) => setYes(e.target.checked)} />{OFFERS_TEXT}</label>}<button type="button" className="qm-big is-plain" disabled={state === "busy"} onClick={() => void push.ask(askOffers && yes)}>{state === "busy" ? "Please wait…" : "Notify me"}</button></>}
+    </section>
+  );
+}
+const STEPS = ["waiting", "accepted", "ready"] as const;
+
+export function OrderPanel({ vars, order, others, now, stale, busy, error, push, askOffers, onStep, onOpen, onBack }: {
+  vars: CSSProperties; order: GuestOrder; others: GuestOrder[]; /** the server's time now */ now: number; stale: boolean; busy: boolean; error: string | null; push: Push; askOffers: boolean; onStep: (b: { do: string } & Record<string, unknown>) => void; onOpen: (id: string) => void; onBack: () => void;
+}) {
+  const [sure, setSure] = useState(false);
+  const words = stateWords(order, readyIn(order.readyAt, now)), step = order.stage === "done" ? 3 : STEPS.indexOf(order.stage as "waiting"), due = order.online?.state === "due";
+  return (
+    <Panel vars={vars} title={order.number ? `Order ${order.number}` : "Your order"} table={order.table} onBack={onBack} foot={due
+      ? <>{error && <p className="qm-error" role="alert">{error}</p>}<button type="button" className="qm-big" disabled={busy} onClick={() => onStep({ do: "pay" })}>{busy ? "Please wait…" : `Pay ${price(order.sym, order.total)}`}</button></>
+      : <button type="button" className="qm-big" onClick={onBack}>Order more</button>}>
+      <div className={`qm-state is-${order.stage}`} role="status"><h3>{words.title}</h3><p>{order.stage === "waiting" && push.state === "on" ? "You can close this page." : words.text}</p>
+        {order.stage !== "cancelled" && <div className="qm-progress" aria-hidden="true">{STEPS.map((x, i) => <i key={x} className={i <= step ? "is-on" : undefined} />)}</div>}
+        {order.token && order.stage !== "cancelled" && <p>Token <b>{order.token}</b></p>}
+      </div>
+      {(order.stage === "waiting" || order.stage === "accepted") && <Notify push={push} askOffers={askOffers} />}
+      {stale && <p className="qm-error" role="alert">No internet. This may be out of date.</p>}
+      <ul className="qm-lines">{order.items.map((l, i) => <li key={i}><div className="qm-line"><span className="qm-linename"><b>{l.qty} × {l.name}</b>{l.note && <span>{l.note}</span>}</span><span>{price(order.sym, l.total)}</span></div></li>)}</ul>
+      <p className="qm-total"><span>Total</span><b>{price(order.sym, order.total)}</b></p>
+      {order.stage !== "cancelled" && <p className="qm-paid">{order.online?.state === "paid" ? "Paid online." : order.paid ? "Paid." : due ? "Not paid yet." : order.payment ? PAY_WORD[order.payment] : null}</p>}
+      {order.online?.state === "returning" && <p className="qm-paid">Your money is on its way back to you. UPI takes minutes, a card 5 to 7 days.</p>}
+      {order.stage === "cancelled" && order.online?.state === "paid" && <p className="qm-paid">You paid for this order. Please ask the staff about your money.</p>}
+      {order.online?.test && <p className="qm-paid">{TEST_PAY}</p>}
+      {due && order.online!.instead.map((p) => <button key={p} type="button" className="qm-big is-plain" disabled={busy} onClick={() => onStep({ do: "switch", payment: p })}>{p === "later" ? "Pay the staff later" : "Pay cash at the table"}</button>)}
+      {error && !due && <p className="qm-error" role="alert">{error}</p>}
+      {order.canCancel && (sure
+        ? <div className="qm-sure"><p>{order.online?.state === "paid" ? "Cancel this order? Your money is sent back." : "Cancel this order?"}</p><button type="button" className="qm-big is-plain" disabled={busy} onClick={() => onStep({ do: "cancel" })}>{busy ? "Cancelling…" : "Yes, cancel it"}</button><button type="button" className="qm-link" onClick={() => setSure(false)}>Keep it</button></div>
+        : <button type="button" className="qm-link" onClick={() => setSure(true)}>Cancel this order</button>)}
+      {others.length > 0 && <section><h3 className="qm-otherhead">Your other orders</h3>{others.map((o) => <button key={o.id} type="button" className="qm-other" onClick={() => onOpen(o.id)}><span>{o.number ?? "Order"} · {price(o.sym, o.total)}</span><b>{stateWords(o, null).title}</b></button>)}</section>}
+    </Panel>
+  );
+}

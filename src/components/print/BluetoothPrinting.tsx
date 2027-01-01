@@ -105,7 +105,7 @@ export function BluetoothPrinterPicker({ printerId, printerName, dark }: { print
             <Button variant="secondary" onClick={() => void load()}>{held ? "Change" : "Use on this device"}</Button></span>}
       {open && (
         <Modal title={`Bluetooth printer for ${printerName}`} onClose={() => setOpen(false)}>
-          <p className="mb-3 text-[13px] text-ink-soft">Pair the printer first in this device&apos;s Bluetooth settings (its PIN is often 0000 or 1234), then pick it here. This device then prints {printerName}&apos;s tickets while the app is open.</p>
+          <p className="mb-3 text-[13px] text-ink-soft">Pair the printer first in this device&apos;s Bluetooth settings (its PIN is often 0000 or 1234), then pick it here. This device then prints everything sent to {printerName} while the app is open.</p>
           {error && <p className="mb-3 text-[13px] font-medium text-red-600">{error}</p>}
           {!list && !error && <p className="text-[13px] text-ink-soft">Looking for paired devices…</p>}
           {list && list.length === 0 && <p className="text-[13px] text-ink-soft">No paired Bluetooth printers. Pair it in the Bluetooth settings, then open this again.</p>}

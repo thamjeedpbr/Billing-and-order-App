@@ -96,19 +96,43 @@ Scope here is **only** the order → kitchen → ready → served loop with auto
   printers it names, only `connection = 'bluetooth'` — the shop PC's runner and print agents never take them; a station
   unlocked with its PIN only its own location's) as printer-ready ESC/POS bytes, sends them over Bluetooth and reports
   each (`ackBluetoothPrintAction`; a failure is collected again, 5 tries, then "Kitchen ticket not printed" as for any
-  printer). Test print works the same way. Works in every connection: Online, Shop PC and This tablet.
+  printer). Test print works the same way. Works in every connection: Online, Shop PC and This tablet. Label printers (TSPL / ZPL)
+  too — products.md §Labels.
   - **Android** (`BluetoothPrinters.kt`): Bluetooth Classic serial port (SPP, the standard service, then channel 1),
     512-byte pieces, one print at a time; asks once for **Nearby devices** (Android 12+), no scanning, so no location.
     The list leaves out headphones, phones, watches and computers.
   - **Windows** (`desktop/src/bluetooth.ts`): the printer's outgoing Bluetooth COM port, listed with the paired
     device's name and written with PowerShell's .NET SerialPort (no native module; a printer that is off can't hang the
-    app — the helper is stopped after 30 s). A Mac uses `/dev/cu.<name>`.
+    app — the helper is stopped after 30 s). A Mac writes to the printer's own serial channel
+    (RFCOMM) by its Bluetooth address, through `osascript` and Apple's IOBluetooth — not `/dev/cu.<name>`, which can take
+    a whole ticket without ever reaching the printer (seen 2026-12-30). A Mac that chose its printer before this must
+    choose it again; two printers with the same name are told apart by the address beside it.
   - A Bluetooth printer takes one connection and reaches about 10 m: pair each one with the device beside it (the
     station's tablet, the counter PC). It prints only while the app is open on that device.
 - **This tablet** (docs/24 §3.3f) now also prints its network printers' tickets itself (`tablet/host.ts` runs
   `/api/print/run` every 2 s, as the desktop shell does).
-- **Not yet:** USB printers (use a network printer), Malayalam / ₹ on raw tickets (code page), auto-print of the customer
-  bill to a counter printer, station reassignment slips, Bluetooth Low Energy-only printers (BLE, no serial port).
+- **Not yet:** USB printers (use a network printer), Malayalam / ₹ on raw tickets (code page), station reassignment slips, Bluetooth Low Energy-only printers (BLE, no serial port).
+
+### 3a. Printer for this counter (POS receipts, 2026-12-10)
+Each POS counter remembers where its receipts go. Set it at POS › Screens › **Printer for this counter** (Simple: MORE) or Settings › Printers, with Test print.
+
+| Counter | Where the receipt goes | Remembered in |
+|---|---|---|
+| Desktop app | a printer installed on that PC (USB or network), no dialog — docs/18 "Silent printing" | the app, per PC |
+| Browser or Android tablet | a **network** printer from Settings › Printers, through the shop PC | cookie `pos_printer` = `<business>-<printer>` |
+| Desktop app | a **Bluetooth** printer from Settings › Printers, no driver needed; the picture and queue of a browser counter, collected by this app itself ("Use on this device" in the same panel) or by the tablet or PC that holds it | cookie `pos_printer` |
+| Browser, iPad or Android tablet | a **Bluetooth** printer from Settings › Printers, through the tablet or PC it is paired with (that device: "Use on this device", app open) | same cookie |
+| Nothing chosen | the browser's print dialog, as before (the Android app does not print by itself) | — |
+
+- **How a browser counter prints:** the browser draws the receipt page as a picture (docs/33 "Raster mode"), `sendReceiptPicture` puts it in `print_jobs`, and the shop PC's app or print agent sends it like a kitchen ticket. So the Quikpair app must be open on the shop PC. Routing is in `src/lib/print/counter.ts`.
+- **When it fails:** the counter follows the job. Printer off, or no PC collects it in 20 seconds: the job is taken back first, then **Receipt not printed** offers Try again and Print here instead (the dialog). So a second copy can't come out, except when the PC already had the job; the message then says to look at the printer first. The bill is always saved.
+- A printed picture is emptied from `print_jobs` at once (each is about 150 KB).
+- If the browser can't draw the page, the print dialog opens. Arabic is never sent as text.
+- Star and "text" printers are not offered (they can't take the picture).
+- **Bluetooth (2026-12-30):** the same picture and queue; the device holding the printer collects it (§3 "Bluetooth printers"), at once when that is the counter's own tablet, else within 3 s. On an Android tablet the panel itself offers "Use on this device". In the desktop app the receipt list shows the installed printers and the Bluetooth ones; receipts go over Bluetooth, A4 invoices to the installed printer or the dialog. An older desktop app gives each print 10 s to be accepted, too short for a long bill on a slow printer; fixed in `desktop/src/bluetooth.ts` from the next desktop release.
+- **Print on a saved bill (2026-12-30):** Print in the Sales list, on an opened bill, or "Print again" opens the receipt page, and on every device that page goes to the same printer (`pagePrinter`, `components/print/page-to-printer.ts`): it says "Sending to…", then "Printed on…", or why not, with **Print on another printer** for the dialog. Only the receipt of a billed sale; A4 pages, cancelled bills, token slips and template previews print as before.
+- **USB printer on a browser counter:** use the desktop app. Workaround without it: make the printer the PC's default and start Chrome or Edge with `--kiosk-printing`; every print then goes to the default printer with no dialog and no error message. WebUSB was not built: Windows' own printer driver holds the printer, so it would need replacing on each PC.
+- Tests: `tests/counter-printer.test.ts`.
 
 ### 4. Kitchen Display (KDS)
 - A URL per station (`/kds/[stationId]`, device-login with a PIN, no full user account needed) showing live tickets as cards: token/table, elapsed time (colour escalation at configurable minutes, e.g. amber 10, red 20), items with qty/notes/modifiers, "ADDED"/"VOID" markers.
@@ -543,3 +567,9 @@ Table floor map & merge/split bills, reservations/bookings, waiter assignment wi
 | `products.preparation_time_in_minutes` | `products.preparation_time_minutes` |
 | Kitchen screen polling `refreshOrdersList` | SSE stream + `kitchen_tickets` |
 | "Mark as cooked" / "Mark as served" | `updateLineStatus` transitions `preparing/ready/served` |
+
+## Orders on the POS (built 2027-01-01, docs/43)
+- The ORDER button, order bill, kitchen slip at the counter, and the Weigh rule are in Settings › POS settings, for both POS screens. With "This counter" the slip prints after the order bill and the station's own printer stays quiet for POS orders; orders from the website, QR menu and phones still print there.
+- READY on an order card closes the kitchen's part at the weight ordered. An item sold by weight shows WEIGH instead.
+- Tokens, and the token display, restart when the shop's day starts, not at midnight.
+- Nothing on the screens says "cutting" any more: the app is for every kind of shop.

@@ -1,5 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { Box, Pill } from "@/components/admin/ui";
@@ -63,6 +64,7 @@ export function CompanySetup({ businessId, planName, planSetups, overrides, pcs,
       <div className="flex flex-wrap items-center gap-2 border-t border-line-soft px-3.5 py-2.5 text-[13px]">
         <span className="text-ink-soft">Running now</span><b>{SETUP_LABELS[running]}</b>
         <span className="text-[12px] text-ink-soft">— from its PCs: {offlineOnly ? "an offline-only business" : syncing.length ? `${syncing.length} PC${syncing.length === 1 ? "" : "s"} syncing with the website` : "no PC syncs with the website"}</span>
+        <Link href={`/admin/businesses/${businessId}/offline`} className="ml-auto text-accent hover:underline">{offlineOnly ? "Go back online…" : "Move to offline…"}</Link>
       </div>
       {syncing.length > 0 && (
         <ul className="border-t border-line-soft">

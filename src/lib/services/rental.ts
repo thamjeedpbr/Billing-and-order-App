@@ -21,6 +21,7 @@ import { autoFeedbackTx } from "./feedback";
 import { logEvent } from "@/lib/db/log";
 import { inMyLocations } from "@/lib/auth/locations";
 import { moneyAmount } from "@/lib/money-input";
+import { linkBusiness } from "@/lib/db/tenant";
 
 /**
  * Rental (modules/rental.md, docs/25 M3) — transaction functions. Each takes the caller's transaction and the session;
@@ -625,7 +626,7 @@ export async function saveRentalTx(tx: Tx, session: Session, input: SaveRentalIn
   } else {
     if (!can(session, "rental.create")) throw new AppError("You need permission: rental.create");
     const rentNo = await nextNumber(tx as never, { businessId: bid, locationId: input.locationId, docType: "rental", fyStartMonth: session.business!.fyStartMonth ?? 4, timeZone: session.business!.timeZone });
-    [r] = await tx.insert(s.rentalOrders).values({ businessId: bid, rentNo, status: "draft", publicToken: `${bid}-${newPublicToken()}`, createdBy: session.user.id, ...header }).returning() as [Rental];
+    [r] = await tx.insert(s.rentalOrders).values({ businessId: bid, rentNo, status: "draft", publicToken: `${await linkBusiness(tx, bid)}-${newPublicToken()}`, createdBy: session.user.id, ...header }).returning() as [Rental];
   }
   await tx.insert(s.rentalLines).values(priced.map((l) => ({
     businessId: bid, rentalId: r.id, productId: l.productId, qty: l.qty.toFixed(4), serialId: l.serialId, startAt: l.startAt, endAt: l.endAt,
@@ -1027,9 +1028,9 @@ export async function moneyOf(tx: Tx, bid: number, r: Pick<Rental, "id" | "saleD
  * Closed once the bill is final and no deposit is held.
  */
 export async function settleTx(tx: Tx, session: Session, input: z.infer<typeof settleSchema>) {
-  await requireAccounts(tx, session.business!.id, [...input.payments, ...(input.refund ? [input.refund] : [])]);
   const bid = session.business!.id;
   const r = await lockRental(tx, session, input.id);
+  await requireAccounts(tx, bid, r.locationId, [...input.payments, ...(input.refund ? [input.refund] : [])]);
   if (r.status !== "returned") throw new AppError(r.status === "out" ? "Take everything back first" : `This rental is ${r.status}`);
   if (!r.saleDocumentId) throw new AppError("This rental has no bill");
   const [doc] = await tx.select().from(s.documents).where(and(eq(s.documents.id, r.saleDocumentId), eq(s.documents.businessId, bid))).for("update");
@@ -1060,7 +1061,7 @@ export async function settleTx(tx: Tx, session: Session, input: z.infer<typeof s
     if (input.useDeposit) { const want = Decimal.min(held, await due()); if (want.gt(0)) depositUsed = await applyDeposits(tx, bid, "rental", r.id, doc.id, want); }
     if (input.payments.length) {
       const [d] = await tx.select({ total: s.documents.grandTotal, paid: s.documents.paidTotal }).from(s.documents).where(eq(s.documents.id, doc.id));
-      const methods = await paymentMethodsFor(tx, bid, input.payments);
+      const methods = await paymentMethodsFor(tx, bid, input.payments, { locationId: r.locationId });
       const reg = await openRegisterFor(tx, session.user.id);
       await postPayments(tx, session, doc.id, { locationId: r.locationId, contactId: r.contactId }, input.payments, methods, d!.total, new Date(), reg?.id ?? null, d!.paid);
       await refreshPaid(tx, doc.id);
@@ -1223,7 +1224,7 @@ export async function deleteDraftRentalTx(tx: Tx, session: Session, id: number) 
 
 export async function rotateTokenTx(tx: Tx, session: Session, id: number) {
   const r = await lockRental(tx, session, id);
-  const token = `${r.businessId}-${newPublicToken()}`;
+  const token = `${await linkBusiness(tx, r.businessId)}-${newPublicToken()}`;
   await tx.update(s.rentalOrders).set({ publicToken: token, updatedAt: new Date() }).where(eq(s.rentalOrders.id, r.id));
   await event(tx, session, r.id, "link_changed");
   return { token };

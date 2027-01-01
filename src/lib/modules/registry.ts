@@ -18,7 +18,7 @@ export type ModuleDef = {
 };
 
 export const MODULE_REGISTRY = [
-  { key: "kitchen", label: "Kitchen / cutting stations", desc: "Orders go to stations, KDS, weight confirmation" },
+  { key: "kitchen", label: "Kitchen stations", desc: "Orders go to stations, KDS, weight confirmation" },
   { key: "printer", label: "Printers & devices", desc: "Print agent, KOT printers, scales, displays" },
   // docs/35 — label scales in the fresh sections: which items go on them, their codes, export file, direct send
   { key: "scales", label: "Weighing scales (label scales)", desc: "Fresh items on the label scales: scale codes, export file, send prices to the scales over the network" },
@@ -45,7 +45,11 @@ export const MODULE_REGISTRY = [
   // docs/32 — Staff & payroll: HR profile, papers with expiry (iqama, passport, visa…), reminders; pay and payroll later (H2)
   { key: "hrm", label: "Staff & HR", desc: "Staff profiles, photos and papers with expiry dates, reminders and alerts" },
   // modules/investments.md — investors' money in the wallet, locked for investments; deals and profit shares later
+  // modules/loyalty.md — customers earn points on bills (base rate + category rules), spend them, move them to the wallet
+  { key: "loyalty", label: "Loyalty points", desc: "Customers earn points on what they buy and spend them on bills or move them to their wallet" },
   { key: "investments", label: "Investments", desc: "Investors put money in, it funds purchases, they get a share of the profit" },
+  // docs/41 — public menu opened by a table's code; own module, a restaurant need not have the online store
+  { key: "qr_menu", label: "QR menu", desc: "Guests scan a code on their table and see your menu on their phone" },
   { key: "whatsapp", label: "WhatsApp", desc: "Chats, automatic bill and receipt messages, bot, orders from chat", adminOnly: true },
 ] as const satisfies readonly ModuleDef[];
 
@@ -70,8 +74,8 @@ export function moduleOfPermission(key: string): string {
  * plan doesn't include, `remove` keeps out one it does. Stored as the difference, so a later change to the plan still
  * reaches the company.
  */
-/** A company's own changes to its plan: modules added / removed, and (docs/18 §0) setups added / removed. */
-export type ModuleOverrides = { add?: string[]; remove?: string[]; setupsAdd?: string[]; setupsRemove?: string[] };
+/** A company's own changes to its plan: modules added / removed, (docs/18 §0) setups added / removed, and its shops (docs/19 §14): how many, what each one costs, and how many the company's price already covers. */
+export type ModuleOverrides = { add?: string[]; remove?: string[]; setupsAdd?: string[]; setupsRemove?: string[]; maxLocations?: number; locationPrice?: string; locationsIncluded?: number };
 
 /** The modules a company may use: its plan's list (none = every module), plus its additions, minus its removals. */
 export function allowedModules(planModules: readonly string[] | null | undefined, overrides?: ModuleOverrides | null): string[] | null {

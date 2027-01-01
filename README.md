@@ -14,7 +14,7 @@ pnpm db:generate && pnpm db:migrate && pnpm db:seed
 pnpm db:seed:users   # demo logins owner/manager/cashier/cutter/store/accounts/viewer @demo.local, password Demo@12345 (dev only)
 pnpm dev                              # http://localhost:3000
 ```
-Preview in the Workers runtime: `pnpm cf:preview`. Deploy: `pnpm cf:deploy` (or push to `main` — see `.github/workflows/ci.yml`).
+Deploy: the website runs on the VPS (`deploy/vps`). Tag a commit on `main` with `web-v1.2.3` (website) or `v1.2.3` (website and apps); `.github/workflows/ci.yml` updates the databases and deploys to the VPS. Nothing deploys to Cloudflare or Vercel any more.
 
 ## Tests
 `pnpm test` runs the unit tests. The database suites (stock engine, stock through the services, sale edit) run only against

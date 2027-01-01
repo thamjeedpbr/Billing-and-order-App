@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useMessages } from "@/components/messages/MessageTemplates";
 import { Button } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/useConfirm";
@@ -19,10 +20,10 @@ import { saveBlob } from "@/lib/download";
  * oldest unpaid bill and the statement link. Nothing is sent by the server — the cashier reviews it in WhatsApp.
  */
 export function ReminderButton({ name, mobile, alternate, due, sym, businessName, oldest, statementUrl, optOut }: { name: string; mobile: string | null; alternate?: string | null; due: number; sym: string; businessName: string; oldest: { docNo: string | null; date: string | Date } | null; statementUrl: string | null; optOut: boolean }) {
-  const tz = useTimeZone();
+  const tz = useTimeZone(), { fill } = useMessages();
   const [open, setOpen] = useState(false);
   if (due <= 0.005) return null;
-  const text = `Dear ${name}, a gentle reminder from ${businessName}: your balance due is ${sym}${due.toFixed(2)}${oldest ? ` (oldest bill ${oldest.docNo ?? ""} of ${fmtDate(oldest.date, tz)})` : ""}.${statementUrl ? ` Statement: ${statementUrl}` : ""} Thank you.`;
+  const text = fill("contact.reminder", { customer: name, shop: businessName, due: `${sym}${due.toFixed(2)}`, oldest_line: oldest ? ` (oldest bill ${oldest.docNo ?? ""} of ${fmtDate(oldest.date, tz)})` : "", statement_line: statementUrl ? ` Statement: ${statementUrl}` : "" });
   return (<>
     <Button variant="secondary" title={optOut ? "This contact opted out of WhatsApp messages" : "Check the number and message, then open WhatsApp"} disabled={optOut} onClick={() => setOpen(true)}>
       Send reminder
@@ -64,14 +65,14 @@ export function StatementExport({ contactId, from, to, items, rows, opening, clo
     } catch { toast("Could not create the PDF", "error"); } finally { setMaking(false); }
   };
   return (
-    <div className="ml-auto flex gap-1.5 print:hidden">
-      <Button variant="primary" disabled={making} onClick={() => void pdf()} title="The period shown, first entry on top">{making ? "Preparing…" : "⬇ Download PDF"}</Button>
+    <div className="ml-auto flex gap-1.5 print:hidden max-sm:w-full max-sm:[&>*]:flex-1 max-sm:[&>*]:!px-2">
+      <Button variant="primary" disabled={making} onClick={() => void pdf()} title="The period shown, first entry on top">{making ? "Preparing…" : <>⬇ <span className="max-sm:hidden">Download </span>PDF</>}</Button>
       <Button variant="ghost" onClick={async () => { const all = loadRows ? await loadRows().catch(() => null) : rows; if (!all) { toast("Could not export", "error"); return; } downloadCsv(`${file}.csv`,
         ["Date", "Type", "Reference", "Details", "Qty", "Rate", kind === "customer" ? "Billed" : "Bill", kind === "customer" ? "Received" : "Paid", "Balance"],
         [["", "Opening balance", "", "", "", "", "", "", opening],
           ...all.flatMap((r) => [[fmtDate(r.at, tz), LABEL[r.kind] ?? r.kind, r.ref, r.method ?? r.note, "", "", r.debit, r.credit, r.balance],
             ...(r.lines ?? []).map((l) => ["", "Item", r.ref, l.name, `${Number(l.qty)}${l.unit ? ` ${l.unit}` : ""}`, l.rate, l.amount, "", ""])]),
-          ["", "Closing balance", "", "", "", "", "", "", closing]]); }}>Export CSV</Button>
+          ["", "Closing balance", "", "", "", "", "", "", closing]]); }}><span className="max-sm:hidden">Export </span>CSV</Button>
       <Button variant="ghost" onClick={() => printPage()}>Print</Button>
     </div>
   );

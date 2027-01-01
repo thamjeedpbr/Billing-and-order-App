@@ -9,7 +9,7 @@ import type { Session } from "../src/lib/auth/session";
 import type { Tx } from "../src/lib/services/stock";
 import { saveSaleTx, saleSchema } from "../src/lib/services/sale-post";
 import { countryByCode } from "../src/lib/countries";
-import { applyCountryPack, createCompanyTemplate, deleteCompanyTemplate, resolvePrint, restoreTemplateVersion, saveAssignment, saveCompanyTemplate } from "../src/lib/services/print-templates";
+import { applyCountryPack, createCompanyTemplate, deleteCompanyTemplate, resolvePrint, restoreTemplateVersion, saveAssignment, saveCompanyTemplate, saveReceiptDarkness } from "../src/lib/services/print-templates";
 import { buildPrintDoc } from "../src/lib/print/build/document";
 import { saleReceiptFromDoc } from "../src/lib/services/sale-receipt";
 
@@ -101,6 +101,14 @@ run("print templates (DB)", () => {
         const text = (await saleReceiptFromDoc(session, s1.id, L, 48))!;
         expect(text).toContain("SIMPLIFIED TAX INVOICE");
         expect(text).toContain("@@QR:");
+
+        // the shop's print darkness: every receipt follows it, and the other print settings stay
+        await tx.execute(sql`update businesses set settings = jsonb_set(settings, '{print}', '{"preview":true}'::jsonb) where id = ${bid}`);
+        await saveReceiptDarkness(tx as Tx, session, "extra");
+        const shop = (await tx.select().from(schema.businesses).where(sql`id = ${bid}`))[0]!;
+        expect((shop.settings as { print: unknown }).print).toEqual({ preview: true, darkness: "extra" });
+        expect((await resolvePrint(tx, business, { locationId: L, kind: "pos_bill", paper: "thermal" })).settings.style.darkness).toBe("dark");
+        expect((await resolvePrint(tx, shop, { locationId: L, kind: "pos_bill", paper: "thermal" })).settings.style.darkness).toBe("extra");
 
         // deleting the template sends its documents back to the pack
         await deleteCompanyTemplate(tx as Tx, session, tid);

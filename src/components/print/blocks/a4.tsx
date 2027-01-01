@@ -4,6 +4,7 @@
  * format with lib/print/format.ts and do no maths; country rules come from blocks/common.ts. Server components.
  */
 import type { PrintDoc } from "@/lib/print/doc";
+import { fmtPts } from "@/lib/loyalty-config";
 import type { PrintFormat } from "@/lib/print/format";
 import { Fragment, type ReactNode } from "react";
 import { fieldShown, orderColumns, orderKeys, orderSections, sectionGrid, type ColumnKey, type SectionKey, type TemplateSettings } from "@/lib/print/settings";
@@ -15,10 +16,11 @@ export type BlockProps = { doc: PrintDoc; f: PrintFormat; s: TemplateSettings };
 
 /** Base CSS of an A4 page: paper size, the items grid, numbers right-aligned; `--accent` from the template's style. */
 export const FONTS: Record<TemplateSettings["style"]["font"], string> = {
-  sans: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif',
-  serif: 'Georgia, "Times New Roman", Times, serif',
-  mono: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
-  condensed: '"Arial Narrow", "Roboto Condensed", "Helvetica Neue", Arial, sans-serif',
+  // "Quikpair Currency" first: it only draws the new riyal / dirham signs (lib/currency-signs.ts), the rest falls through
+  sans: '"Quikpair Currency", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif',
+  serif: '"Quikpair Currency", Georgia, "Times New Roman", Times, serif',
+  mono: '"Quikpair Currency", ui-monospace, "SF Mono", Menlo, Consolas, monospace',
+  condensed: '"Quikpair Currency", "Arial Narrow", "Roboto Condensed", "Helvetica Neue", Arial, sans-serif',
 };
 
 /**
@@ -32,7 +34,7 @@ export function a4Css(s: TemplateSettings) {
   return `
   .a4 { --accent: ${st.accent}; --ink: ${st.ink}; --muted: ${st.muted}; --line: ${st.line}; --line-soft: color-mix(in srgb, ${st.line} 45%, #fff); --head: ${st.headBg};
     width: 210mm; min-height: 297mm; padding: ${st.margin}mm ${st.margin}mm ${st.margin + 2}mm; box-sizing: border-box; font-size: ${d.font}px; color: var(--ink); font-family: ${FONTS[st.font]}; }
-  @media print { @page { size: A4 portrait; margin: 0; } body { background: #fff !important; } .no-print { display: none !important; } .a4 { margin: 0; box-shadow: none !important; } }
+  @media print { @page { size: A4 portrait; margin: 0; } body { background: #fff !important; } .no-print { display: none !important; } .a4 { margin: 0; box-shadow: none !important; } div:has(> .a4, > .tpl > .a4) { min-height: 0; padding: 0; background: #fff; } }
   .a4 table { width: 100%; border-collapse: collapse; }
   .a4 .items th { background: var(--head); font-weight: 600; font-size: ${d.font - 1}px; text-transform: uppercase; letter-spacing: .03em; color: color-mix(in srgb, var(--ink) 80%, #fff); padding: ${d.pad}px 6px; border-bottom: 1px solid var(--line-soft); text-align: left; }
   .a4 .items td { padding: ${d.pad}px 6px; border-bottom: 1px solid color-mix(in srgb, var(--line) 25%, #fff); vertical-align: top; }
@@ -41,7 +43,7 @@ export function a4Css(s: TemplateSettings) {
   .a4 .r { text-align: right !important; font-variant-numeric: tabular-nums; }
   .a4 .c { text-align: center !important; }
   .a4 .muted { color: var(--muted); }
-  .a4 .ar { font-family: "Noto Naskh Arabic", "Geeza Pro", "Arial", sans-serif; direction: rtl; }
+  .a4 .ar { font-family: "Quikpair Currency", "Noto Naskh Arabic", "Geeza Pro", "Arial", sans-serif; direction: rtl; }
   .a4 .keep { break-inside: avoid; }
   .a4 .html img { max-width: 100%; }
 ${scopedCss(st.css)}
@@ -99,7 +101,7 @@ export const Label = ({ children }: { children: React.ReactNode }) => <div class
 
 export function CancelledStamp({ doc }: { doc: PrintDoc }) {
   if (doc.status !== "cancelled" && doc.status !== "draft") return null;
-  return <div className="pointer-events-none absolute inset-0 flex items-center justify-center"><span className="-rotate-[24deg] rounded-lg border-[6px] border-red-600/25 px-8 py-2 text-[72px] font-black tracking-widest text-red-600/20">{doc.status === "draft" ? "DRAFT" : "CANCELLED"}</span></div>;
+  return <div className="pointer-events-none absolute inset-0 flex items-center justify-center"><span className="-rotate-[24deg] rounded-lg border-[6px] border-red-600/25 px-8 py-2 text-[72px] font-black tracking-widest text-red-600/20">{doc.status === "draft" ? "DRAFT" : "CANCELLED"}{doc.status === "cancelled" && doc.tax.zatca && <span className="ar block text-center text-[56px]">ملغاة</span>}</span></div>;
 }
 
 /** True when the header is a letterhead image or the company's HTML: it runs across the page, the rest goes under it. */
@@ -360,11 +362,14 @@ export function bottomParts(b: BlockProps, totals?: ReactNode) {
 export const BOTTOM_SECTIONS = ["words", "taxes", "payments", "notes", "totals"] as const;
 export const BOTTOM_LAYOUT = { join: ["totals"], stack: ["taxes", "payments", "notes"] };
 
-export function NotesBlock({ doc, className = "" }: { doc: PrintDoc; className?: string }) {
-  if (!doc.notes && !doc.repairNote) return null;
+export function NotesBlock({ doc, className = "", title = "Notes" }: { doc: PrintDoc; className?: string; title?: ReactNode }) {
+  // modules/loyalty.md §10: the points line rides with the notes, so every A4 template prints it
+  const pts = doc.loyalty ? <div className="mt-1">You earned <b>{fmtPts(doc.loyalty.earned)}</b> loyalty points on this bill · balance <b>{fmtPts(doc.loyalty.balance)}</b> points</div> : null;
+  if (!doc.notes && !doc.repairNote) return pts ? <div className={className}>{pts}</div> : null;
   return (
     <div className={className}>
-      <Label>Notes</Label>
+      {pts}
+      <Label>{title}</Label>
       {doc.repairNote && <div className="font-semibold">{doc.repairNote}</div>}
       {doc.notes && !(doc.repairNote && doc.repairNote.startsWith(doc.notes)) && <div className="whitespace-pre-wrap">{doc.notes}</div>}
     </div>

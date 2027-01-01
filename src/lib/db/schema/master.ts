@@ -55,6 +55,14 @@ export const brands = pgTable("brands", {
   ...timestamps, ...softDelete,
 }, (t) => [uniqueIndex("brands_name_uq").on(t.businessId, t.name).where(notDeleted)]);
 
+/** Models of a brand, as kept before 0110. Repairs have their own list now (repair_models, copied from here); kept for PCs on an older version. */
+export const brandModels = pgTable("brand_models", {
+  ...tenant,
+  brandId: fk("brand_id").notNull().references(() => brands.id),
+  name: text("name").notNull(),
+  ...timestamps, ...softDelete,
+}, (t) => [uniqueIndex("brand_models_name_uq").on(t.brandId, t.name).where(notDeleted), index("brand_models_business_idx").on(t.businessId)]);
+
 export const categories = pgTable("categories", {
   ...tenant,
   parentId: fk("parent_id"),

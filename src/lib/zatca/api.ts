@@ -18,6 +18,17 @@ export const FATOORA_BASE: Record<ZatcaEnv, string> = {
 };
 /** The developer portal accepts this fixed OTP; simulation and production take the one shown in the Fatoora portal. */
 export const SANDBOX_OTP = "123345";
+/**
+ * The developer portal hands every device the same sample certificate, made out to this VAT number: a device set up
+ * there with any other VAT fails ZATCA's compliance check ("User only allowed to use the vat number that exists in the
+ * authorization certificate"). Simulation certificates carry the business's own VAT number.
+ */
+export const SANDBOX_VAT = "399999999900003";
+/** Why a device can't be set up with this VAT number in this environment, or null. */
+export const sandboxVatProblem = (env: ZatcaEnv, vatNumber: string) =>
+  env === "sandbox" && vatNumber.trim() !== SANDBOX_VAT
+    ? `The developer sandbox only accepts ZATCA's sample VAT number ${SANDBOX_VAT} — its certificate is made out to that number, so any other is refused. To set up with your own VAT number, choose Simulation and use the OTP from the Fatoora simulation portal. Nothing was sent to ZATCA.`
+    : null;
 
 export type Csid = { requestId?: string; token: string; secret: string };
 export type ValidationResults = { status?: string; infoMessages?: Message[]; warningMessages?: Message[]; errorMessages?: Message[] };

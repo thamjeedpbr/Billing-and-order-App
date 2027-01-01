@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
-import { can, ForbiddenError, requireSession } from "@/lib/auth/session";
+import { can, ForbiddenError } from "@/lib/auth/session";
+import { pageSession } from "@/lib/auth/page-session";
 import { getRental } from "@/lib/services/rental-queries";
 import { fmt } from "@/components/documents/money";
 import { fmtDateTime } from "@/lib/format";
@@ -23,7 +24,7 @@ import { breakdownText, durationText } from "@/lib/services/rental-pricing";
 export default async function RentalAgreement({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ auto?: string }> }) {
   const { id } = await params;
   const { auto } = await searchParams;
-  const session = await requireSession();
+  const session = await pageSession();
   if (!can(session, "rental.view_all") && !can(session, "rental.view_own")) throw new ForbiddenError("rental.view_own");
   const r = await getRental(session, Number(id));
   if (!r) notFound();

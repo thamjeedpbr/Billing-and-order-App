@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Loyalty points — settings, customer tab, POS, online store (mock-up)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --chrome: #0B3D91; --chrome-2: #124AA6;
+    --money: #1A5FE0; --money-soft: #E8F0FD;
+    --stop: #C62828; --stop-soft: #FDECEC;
+    --ink: #121C2E; --ink-2: #4B5872; --ink-3: #7A869C;
+    --floor: #EEF3FA; --paper: #FFFFFF; --rule: #D5DEEA; --rule-soft: #E6ECF5; --well: #F4F7FC;
+    --r-ctl: 8px; --r-panel: 10px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #d8e0ec; font-family: "IBM Plex Sans", system-ui, sans-serif; color: var(--ink); font-size: 14px; line-height: 1.4; font-feature-settings: "tnum"; -webkit-font-smoothing: antialiased; }
+  .note { max-width: 1280px; margin: 28px auto 10px; color: var(--ink-2); font-size: 14px; }
+  .note b { color: var(--ink); }
+  .note h2 { margin: 0 0 4px; font-size: 17px; color: var(--ink); }
+  .screen { width: 1280px; margin: 0 auto 48px; background: var(--floor); border-radius: 6px; overflow: hidden; box-shadow: 0 10px 30px rgba(11,61,145,.15); }
+  .top { height: 48px; background: var(--chrome); color: #fff; display: flex; align-items: center; padding: 0 18px; gap: 12px; }
+  .mark { width: 30px; height: 30px; border-radius: 7px; background: #fff; color: var(--chrome); display: grid; place-items: center; font-weight: 700; }
+  .top .biz b { display: block; font-size: 14px; } .top .biz span { font-size: 12px; opacity: .75; }
+  .top .menu { display: flex; gap: 16px; margin-left: 18px; font-size: 13px; opacity: .9; }
+  .top .sp { flex: 1; }
+  .top .act { height: 34px; padding: 0 12px; border-radius: var(--r-ctl); background: var(--chrome-2); display: flex; align-items: center; font-weight: 600; font-size: 13px; }
+  main { padding: 14px 20px 20px; }
+  .head { display: flex; align-items: flex-start; gap: 12px; }
+  .head h1 { margin: 0; font-size: 20px; font-weight: 600; }
+  .head .sub { color: var(--ink-2); font-size: 13px; margin-top: 2px; }
+  .sp { flex: 1; }
+  .btn { height: 36px; padding: 0 14px; border-radius: var(--r-ctl); border: 1px solid var(--rule); background: var(--paper); font: inherit; font-weight: 600; font-size: 13px; display: inline-flex; align-items: center; gap: 7px; color: var(--ink); white-space: nowrap; }
+  .btn.m { background: var(--money); border-color: var(--money); color: #fff; }
+  .btn.s { height: 30px; padding: 0 10px; font-size: 12.5px; }
+  .kbd { font-size: 11px; border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; opacity: .6; font-weight: 500; }
+  .panel { background: var(--paper); border: 1px solid var(--rule); border-radius: var(--r-panel); }
+  .panel > h3 { margin: 0; padding: 10px 14px; font-size: 14.5px; font-weight: 600; border-bottom: 1px solid var(--rule-soft); display: flex; align-items: center; gap: 8px; }
+  .panel > h3 small { font-weight: 400; color: var(--ink-2); font-size: 12.5px; }
+  .pb { padding: 12px 14px; }
+  .row { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+  .row + .row { border-top: 1px solid var(--rule-soft); }
+  .lab { width: 230px; color: var(--ink-2); font-size: 13px; flex: none; }
+  .lab small { display: block; color: var(--ink-3); font-size: 11.5px; }
+  .in { height: 34px; border: 1px solid var(--rule); border-radius: var(--r-ctl); padding: 0 10px; display: inline-flex; align-items: center; font-size: 13.5px; background: #fff; min-width: 80px; }
+  .in.w { min-width: 200px; justify-content: space-between; }
+  .in .u { color: var(--ink-3); font-size: 12px; margin-left: 6px; }
+  .txt { font-size: 13px; color: var(--ink-2); }
+  .seg { display: inline-flex; border: 1px solid var(--rule); border-radius: var(--r-ctl); overflow: hidden; }
+  .seg span { padding: 7px 11px; font-size: 13px; border-right: 1px solid var(--rule-soft); color: var(--ink-2); }
+  .seg span:last-child { border-right: 0; }
+  .seg .on { background: var(--money-soft); color: var(--money); font-weight: 600; }
+  .tog { width: 34px; height: 20px; border-radius: 10px; background: var(--rule); position: relative; flex: none; }
+  .tog::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; }
+  .tog.on { background: var(--money); } .tog.on::after { left: 16px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { padding: 4px 9px; border-radius: 14px; font-size: 12.5px; border: 1px solid var(--rule); color: var(--ink-2); }
+  .chip.on { background: var(--money-soft); border-color: var(--money); color: var(--money); font-weight: 600; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+  .example { background: var(--well); border-radius: var(--r-ctl); padding: 8px 10px; font-size: 12.5px; color: var(--ink-2); margin-top: 8px; }
+  .example b { color: var(--ink); }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th { text-align: left; font-weight: 500; color: var(--ink-2); font-size: 12.5px; padding: 8px 12px; background: var(--well); border-bottom: 1px solid var(--rule); }
+  td { padding: 8px 12px; border-bottom: 1px solid var(--rule-soft); }
+  .r { text-align: right; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: var(--money-soft); color: var(--money); }
+  .pill.solid { background: var(--money); color: #fff; }
+  .pill.grey { background: var(--well); color: var(--ink-2); }
+  .pill.red { background: var(--stop-soft); color: var(--stop); }
+  .neg { color: var(--stop); }
+  .pos { color: var(--money); font-weight: 600; }
+  .muted { color: var(--ink-3); }
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--rule); margin-top: 12px; }
+  .tabs span { padding: 7px 12px 9px; font-size: 13.5px; color: var(--ink-2); font-weight: 500; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tabs .on { color: var(--money); border-color: var(--money); font-weight: 600; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 12px; }
+  .kpi { background: var(--paper); border: 1px solid var(--rule); border-radius: var(--r-panel); padding: 10px 14px; }
+  .kpi small { color: var(--ink-2); font-size: 12.5px; }
+  .kpi b { display: block; font-size: 22px; font-weight: 600; margin-top: 2px; }
+  .kpi span { font-size: 12.5px; color: var(--ink-3); }
+  .kpi.hero { background: var(--money); border-color: var(--money); color: #fff; }
+  .kpi.hero small, .kpi.hero span { color: rgba(255,255,255,.8); }
+  .av { width: 40px; height: 40px; border-radius: 50%; background: var(--money-soft); color: var(--chrome); font-weight: 700; display: grid; place-items: center; }
+  /* modal */
+  .shade { position: relative; }
+  .modal { position: absolute; right: 30px; top: 150px; width: 380px; background: #fff; border-radius: var(--r-panel); box-shadow: 0 20px 50px rgba(11,61,145,.3); border: 1px solid var(--rule); }
+  .modal h3 { margin: 0; padding: 12px 14px; font-size: 15px; border-bottom: 1px solid var(--rule-soft); }
+  .modal .foot { display: flex; gap: 8px; justify-content: flex-end; padding: 10px 14px; border-top: 1px solid var(--rule-soft); background: var(--well); border-radius: 0 0 var(--r-panel) var(--r-panel); }
+  /* POS */
+  .pos-wrap { display: grid; grid-template-columns: 1fr 420px; gap: 12px; }
+  .cart td { padding: 7px 12px; }
+  .cust { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--rule-soft); }
+  .cust .pts { margin-left: auto; text-align: right; }
+  .cust .pts b { color: var(--money); font-size: 16px; }
+  .tot { display: flex; justify-content: space-between; padding: 4px 14px; font-size: 13.5px; }
+  .tot.big { font-size: 22px; font-weight: 700; padding: 8px 14px; }
+  .tenders { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 10px 14px; }
+  .tender { height: 54px; border: 1px solid var(--rule); border-radius: var(--r-ctl); display: grid; place-items: center; font-weight: 600; font-size: 13.5px; text-align: center; line-height: 1.15; }
+  .tender small { display: block; font-weight: 400; font-size: 11px; color: var(--ink-3); }
+  .tender.on { border: 2px solid var(--money); background: var(--money-soft); color: var(--money); }
+  .tender.on small { color: var(--money); }
+  .tender.off { opacity: .45; }
+  .paylines td { padding: 6px 14px; }
+  .bigbtn { margin: 10px 14px 14px; height: 52px; border-radius: var(--r-ctl); background: var(--money); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 17px; gap: 10px; }
+  .hint { font-size: 12px; color: var(--ink-3); padding: 0 14px; }
+  .toast { margin: 0 14px 12px; background: var(--chrome); color: #fff; border-radius: var(--r-ctl); padding: 9px 12px; font-size: 13px; }
+  /* phone */
+  .phones { display: flex; gap: 40px; padding: 30px; justify-content: center; }
+  .phone { width: 340px; background: #fff; border-radius: 28px; border: 8px solid #1b2333; overflow: hidden; }
+  .phone .bar { background: var(--chrome); color: #fff; padding: 14px 16px; font-weight: 600; }
+  .phone .bar small { display: block; font-weight: 400; opacity: .75; font-size: 12px; }
+  .phone .card { margin: 12px; border-radius: 14px; background: var(--money); color: #fff; padding: 14px 16px; }
+  .phone .card b { display: block; font-size: 30px; }
+  .phone .card small { opacity: .85; }
+  .phone .list { padding: 0 12px 12px; }
+  .phone .li { display: flex; justify-content: space-between; padding: 9px 2px; border-bottom: 1px solid var(--rule-soft); font-size: 13px; }
+  .phone .li span small { display: block; color: var(--ink-3); font-size: 11.5px; }
+  .phone .btns { display: flex; gap: 8px; padding: 0 12px 12px; }
+  .phone .btns .btn { flex: 1; justify-content: center; }
+  .phone .sum { padding: 8px 14px; font-size: 13.5px; }
+  .phone .sum div { display: flex; justify-content: space-between; padding: 3px 0; }
+  .phone .usepts { margin: 8px 12px; border: 2px solid var(--money); border-radius: 12px; padding: 10px 12px; background: var(--money-soft); }
+  .phone .usepts .t { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--money); }
+  .phone .earn { margin: 4px 12px 10px; font-size: 12.5px; color: var(--ink-2); }
+  /* payment window (as CollectPaymentModal) */
+  .paywins { display: flex; gap: 40px; justify-content: center; padding: 30px 30px 10px; align-items: flex-start; }
+  .paywin { width: 540px; background: #fff; border-radius: 10px; box-shadow: 0 16px 48px rgba(16,24,40,.35); overflow: hidden; }
+  .paywin header { height: 48px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; border-bottom: 1px solid var(--rule-soft); font-weight: 600; font-size: 15px; }
+  .paywin header span { color: var(--ink-3); }
+  .pw { padding: 16px; }
+  .pcust { display: flex; align-items: center; gap: 10px; border: 1px solid var(--rule); border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; }
+  .pcust .nm { flex: 1; } .pcust .nm b { display: block; font-size: 15px; } .pcust .nm small { color: var(--ink-2); font-size: 13px; }
+  .pcust .pp { text-align: right; font-size: 12px; color: var(--ink-2); } .pcust .pp b { display: block; font-size: 15px; } .pcust .pp small { display: block; font-size: 11.5px; }
+  .collect { display: flex; justify-content: space-between; align-items: baseline; background: var(--well); border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; }
+  .collect span { color: var(--ink-2); font-weight: 500; } .collect b { font-size: 30px; }
+  .lbl { font-size: 13px; color: var(--ink-2); font-weight: 500; margin-bottom: 6px; }
+  .mgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 12px; }
+  .mgrid.g3 { grid-template-columns: repeat(3, 1fr); }
+  .mb { height: 54px; border: 1px solid var(--rule); border-radius: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 17px; }
+  .mb span { font-size: 14px; font-weight: 600; }
+  .mb.on { border: 2px solid var(--money); background: var(--money-soft); color: var(--chrome-2); }
+  .lanes { border: 1px solid var(--rule); border-radius: 8px; }
+  .lane { display: grid; grid-template-columns: 1.1fr 1.4fr 1fr 20px; gap: 8px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--rule-soft); font-size: 13px; }
+  .lane:last-child { border-bottom: 0; }
+  .lane.hi { background: var(--money-soft); }
+  .lane .sel { height: 32px; border: 1px solid var(--rule); border-radius: 6px; display: flex; align-items: center; padding: 0 8px; font-weight: 600; background: #fff; }
+  .lane .amt { height: 32px; border: 1px solid var(--rule); border-radius: 6px; display: flex; align-items: center; justify-content: flex-end; padding: 0 8px; font-weight: 600; background: #fff; }
+  .lane.hi .amt { border: 2px solid var(--money); }
+  .lane .x { color: var(--ink-3); text-align: center; }
+  .addl { font-size: 13.5px; font-weight: 600; color: var(--money); margin: 8px 0; }
+  .hintp { font-size: 12.5px; color: var(--ink-2); background: var(--well); border-radius: 8px; padding: 7px 10px; margin: 8px 0; }
+  .bal { display: flex; justify-content: space-between; font-size: 15px; padding-top: 6px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .two label { font-size: 13px; color: var(--ink-2); font-weight: 500; }
+  .two .big { display: flex; align-items: center; height: 46px; border: 1px solid var(--rule); border-radius: 8px; padding: 0 10px; font-size: 22px; font-weight: 700; color: var(--ink); margin-top: 4px; }
+  .two label:first-child .big { border: 2px solid var(--money); }
+  .paywin footer { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--rule-soft); background: var(--well); }
+  .poschips { padding: 10px 30px 26px; display: flex; flex-direction: column; gap: 8px; align-items: center; }
+  .pchip { background: #fff; border-radius: 8px; padding: 8px 12px; font-size: 13px; color: var(--ink-2); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .pchip > b { color: var(--ink); }
+  .cchip { border: 1px solid var(--rule); border-radius: 16px; padding: 3px 10px; color: var(--ink); }
+  .cchip b { color: var(--money); }
+  .cchip.off { color: var(--ink-3); }
+</style>
+</head>
+<body>
+
+<!-- ============ 1. SETTINGS ============ -->
+<div class="note">
+  <h2>1 · Settings › Loyalty</h2>
+  The owner sets how points are earned and spent. <b>Category rules</b> give a category its own rate (Replace), extra
+  points on top (Extra), or no points (rate 0). The grey box works out an example bill as the owner types.
+</div>
+<div class="screen">
+  <div class="top"><div class="mark">Q</div><div class="biz"><b>Demo Mobile Store</b><span>Main shop</span></div>
+    <div class="menu"><span>Sales</span><span>Purchases</span><span>Stock</span><span>Customers</span><span>Reports</span><span>Settings</span></div>
+    <div class="sp"></div><div class="act">Actions</div></div>
+  <main>
+    <div class="head"><div><h1>Loyalty points</h1><div class="sub">Settings › Loyalty · switched on in Settings › Modules</div></div>
+      <div class="sp"></div><span class="btn">Cancel <span class="kbd">Esc</span></span><span class="btn m">Save <span class="kbd">Ctrl S</span></span></div>
+
+    <div class="grid2">
+      <div class="panel"><h3>Earning</h3><div class="pb">
+        <div class="row"><div class="lab">Points</div><span class="in">1</span><span class="txt">point for every</span><span class="in">₹ 100</span><span class="txt">spent</span></div>
+        <div class="row"><div class="lab">Count the bill</div><div class="seg"><span class="on">Before tax, after discount</span><span>With tax</span></div></div>
+        <div class="row"><div class="lab">Earn when<small>Credit customers wait until they pay</small></div><div class="seg"><span class="on">Bill is made</span><span>Bill is fully paid</span></div></div>
+        <div class="row"><div class="lab">Rounding</div><div class="seg"><span class="on">Whole points</span><span>2 decimals</span></div></div>
+        <div class="row"><div class="lab">Smallest bill that earns</div><span class="in">₹ 200</span></div>
+        <div class="row"><div class="lab">Bills that earn</div><div class="chips"><span class="chip on">Counter</span><span class="chip on">POS</span><span class="chip on">Online</span><span class="chip on">Repair</span><span class="chip">Rental</span><span class="chip">Lanes</span></div></div>
+        <div class="row"><div class="lab">Who earns<small>Walk-in never earns</small></div><div class="seg"><span class="on">Every named customer</span><span>Members only</span></div></div>
+        <div class="example">Example: a bill of <b>₹ 12,450</b> (before tax) with a <b>Mobiles</b> phone ₹ 11,000 and a <b>Accessories</b> case ₹ 1,450
+          → 110 + (14.5 + 29) = <b>153 points</b> (worth ₹ 153).</div>
+      </div></div>
+
+      <div class="panel"><h3>Spending</h3><div class="pb">
+        <div class="row"><div class="lab">1 point is worth</div><span class="in">₹ 1.00</span></div>
+        <div class="row"><div class="lab">Points needed before they can redeem<small>Below this the customer only sees their points</small></div><span class="in" style="border:2px solid var(--money)">100<span class="u">points</span></span><div class="chips"><span class="chip on">100</span><span class="chip">500</span><span class="chip">1,000</span></div></div>
+        <div class="row"><div class="lab">Redeem in steps of</div><span class="in">10<span class="u">points</span></span></div>
+        <div class="row"><div class="lab">Most of a bill paid with points</div><span class="in">50<span class="u">%</span></span></div>
+        <div class="row"><div class="lab">Expiry</div><div class="seg"><span class="on">Never</span><span>After</span></div><span class="in muted">12<span class="u">months</span></span></div>
+        <div class="row"><div class="lab">Move points to wallet<small>Wallet money from points is spent on bills, never paid out as cash</small></div><span class="tog on"></span><span class="txt">Smallest</span><span class="in">500<span class="u">points</span></span></div>
+        <div class="row"><div class="lab">Customer can move them in the online store</div><span class="tog on"></span></div>
+        <div class="row"><div class="lab">Print points on the bill</div><span class="tog on"></span><span class="txt">"You earned 153 points · balance 1,393"</span></div>
+      </div></div>
+    </div>
+
+    <div class="panel" style="margin-top:12px"><h3>Category rules <small>Most specific wins: sub-category → category → the rate above</small><span class="sp"></span><span class="btn s m">+ Add rule</span></h3>
+      <table>
+        <tr><th>Category</th><th>Sub-category</th><th>Points</th><th>Mode</th><th>Dates</th><th>Status</th><th></th></tr>
+        <tr><td>Accessories</td><td class="muted">All</td><td>2 for every ₹ 100</td><td><span class="pill">Extra</span> <span class="muted">on top of 1</span></td><td class="muted">Always</td><td><span class="pill solid">Active</span></td><td class="r"><span class="btn s">Edit</span></td></tr>
+        <tr><td>Mobiles</td><td>Refurbished</td><td>2 for every ₹ 100</td><td><span class="pill grey">Replace</span></td><td class="muted">Always</td><td><span class="pill solid">Active</span></td><td class="r"><span class="btn s">Edit</span></td></tr>
+        <tr><td>Recharge &amp; SIM</td><td class="muted">All</td><td>0 <span class="muted">— earns nothing</span></td><td><span class="pill grey">Replace</span></td><td class="muted">Always</td><td><span class="pill solid">Active</span></td><td class="r"><span class="btn s">Edit</span></td></tr>
+        <tr><td>Smart watches</td><td class="muted">All</td><td>3 for every ₹ 100</td><td><span class="pill grey">Replace</span></td><td>01 Dec – 31 Dec 2026</td><td><span class="pill solid">Active</span></td><td class="r"><span class="btn s">Edit</span></td></tr>
+        <tr><td class="muted">Laptops</td><td class="muted">All</td><td class="muted">2 for every ₹ 100</td><td><span class="pill grey">Replace</span></td><td class="muted">01 Nov – 15 Nov 2026</td><td><span class="pill grey">Ended</span></td><td class="r"><span class="btn s">Copy</span></td></tr>
+      </table>
+    </div>
+  </main>
+</div>
+
+<!-- ============ 2. CUSTOMER TAB ============ -->
+<div class="note">
+  <h2>2 · Customer › Loyalty tab</h2>
+  Balance and its value, the full history with the balance after each line, and the three staff actions. Shown here with
+  <b>Move to wallet</b> open (a short Modal).
+</div>
+<div class="screen shade">
+  <div class="top"><div class="mark">Q</div><div class="biz"><b>Demo Mobile Store</b><span>Main shop</span></div>
+    <div class="menu"><span>Sales</span><span>Purchases</span><span>Stock</span><span>Customers</span><span>Reports</span><span>Settings</span></div>
+    <div class="sp"></div><div class="act">Actions</div></div>
+  <main>
+    <div class="head"><div class="av">RK</div><div><h1>Rahul Kumar</h1><div class="sub">+91 98470 12345 · Customer since Mar 2025</div></div>
+      <div class="sp"></div><span class="btn">Add points</span><span class="btn">Deduct points</span><span class="btn m">Move to wallet</span></div>
+    <div class="tabs"><span>Overview</span><span>Bills</span><span>Payments</span><span>Statement</span><span>Wallet</span><span class="on">Loyalty</span><span>Repairs</span></div>
+    <div class="kpis">
+      <div class="kpi hero"><small>Points now</small><b>1,393</b><span>worth ₹ 1,393.00</span></div>
+      <div class="kpi"><small>Earned this year</small><b>2,140</b><span>on 18 bills</span></div>
+      <div class="kpi"><small>Spent this year</small><b>747</b><span>₹ 247 on bills · ₹ 500 to wallet</span></div>
+      <div class="kpi"><small>Expiring</small><b>—</b><span>points don't expire</span></div>
+    </div>
+    <div class="panel" style="margin-top:12px">
+      <table>
+        <tr><th>Date</th><th>What</th><th>From</th><th>Note</th><th class="r">Points</th><th class="r">Balance</th></tr>
+        <tr><td>06 Dec 2026</td><td><span class="pill">Earned</span></td><td>INV-2026-01842</td><td class="muted">Mobiles 110 · Accessories 43.5</td><td class="r pos">+153</td><td class="r">1,393</td></tr>
+        <tr><td>02 Dec 2026</td><td><span class="pill grey">To wallet</span></td><td>RV-0391</td><td class="muted">₹ 500.00 into the wallet</td><td class="r">−500</td><td class="r">1,240</td></tr>
+        <tr><td>28 Nov 2026</td><td><span class="pill red">Return</span></td><td>CN-2026-00077</td><td class="muted">Returned 1 × charger</td><td class="r neg">−8</td><td class="r">1,740</td></tr>
+        <tr><td>21 Nov 2026</td><td><span class="pill grey">Spent</span></td><td>INV-2026-01690</td><td class="muted">Paid ₹ 247.00 with points</td><td class="r">−247</td><td class="r">1,748</td></tr>
+        <tr><td>21 Nov 2026</td><td><span class="pill">Earned</span></td><td>INV-2026-01690</td><td class="muted">On ₹ 2,550 (points part never earns)</td><td class="r pos">+25</td><td class="r">1,995</td></tr>
+        <tr><td>15 Nov 2026</td><td><span class="pill">Added</span></td><td class="muted">by Anil (manager)</td><td class="muted">Birthday bonus</td><td class="r pos">+100</td><td class="r">1,970</td></tr>
+        <tr><td>10 Nov 2026</td><td><span class="pill">Earned</span></td><td>Online order WEB-0218</td><td class="muted">Billed INV-2026-01601</td><td class="r pos">+64</td><td class="r">1,870</td></tr>
+      </table>
+    </div>
+  </main>
+  <div class="modal">
+    <h3>Move points to wallet</h3>
+    <div class="pb">
+      <div class="row"><div class="lab" style="width:130px">Points now</div><b>1,393</b></div>
+      <div class="row"><div class="lab" style="width:130px">Move</div><span class="in" style="border:2px solid var(--money);min-width:120px">1,000</span><span class="btn s">All</span></div>
+      <div class="row"><div class="lab" style="width:130px">Into the wallet</div><b class="pos">₹ 1,000.00</b></div>
+      <div class="example">Wallet after: ₹ 1,450.00 · Points left: 393.<br>Spend it on any bill. Wallet money from points isn't paid out as cash.</div>
+    </div>
+    <div class="foot"><span class="btn">Cancel</span><span class="btn m">Move ₹ 1,000</span></div>
+  </div>
+</div>
+
+<!-- ============ 3. POS ============ -->
+<div class="note">
+  <h2>3 · POS › Bill › payment window — Points in the multi-pay</h2>
+  The same window as today (Collect payment / Split across methods). <b>Points</b> is one more method next to Cash, UPI and
+  Card, and one more row in the split. <b>Left:</b> Rahul has 1,393 points (needed: 100), so Points shows and he pays
+  ₹ 1,000 with points + ₹ 500 cash + the rest by UPI. <b>Right:</b> Meera has 60 points, below 100 — no Points button,
+  no Points row; her points only show on the customer card.
+</div>
+<div class="screen" style="background:#5f6f8a">
+  <div class="paywins">
+    <div class="paywin">
+      <header>Split the payment, new bill<span>✕</span></header>
+      <div class="pw">
+        <div class="pcust"><div class="av" style="width:34px;height:34px">RK</div><div class="nm"><b>Rahul Kumar</b><small>+91 98470 12345</small></div>
+          <div class="pp"><small>Points</small><b class="pos">1,393</b><small>= ₹ 1,393</small></div></div>
+        <div class="collect"><span>To collect</span><b>₹ 3,950.00</b></div>
+        <div class="lbl">How is it paid?</div>
+        <div class="mgrid">
+          <div class="mb">💵<span>Cash</span></div><div class="mb">📱<span>UPI</span></div><div class="mb">💳<span>Card</span></div><div class="mb on">⭐<span>Points</span></div>
+        </div>
+        <div class="lbl">Paid with</div>
+        <div class="lanes">
+          <div class="lane hi"><span class="sel">⭐ Points</span><span class="muted">1,000 of 1,393 points</span><span class="amt">₹ 1,000.00</span><span class="x">✕</span></div>
+          <div class="lane"><span class="sel">💵 Cash</span><span class="muted">Cash drawer</span><span class="amt">₹ 500.00</span><span class="x">✕</span></div>
+          <div class="lane"><span class="sel">📱 UPI</span><span class="muted">HDFC current</span><span class="amt">₹ 2,450.00</span><span class="x">✕</span></div>
+        </div>
+        <div class="addl">+ Add a method</div>
+        <div class="hintp">Points: up to ₹ 1,970 on this bill (50 %), in steps of 10. 393 points left after this bill.</div>
+        <div class="bal"><span>Balance</span><b>₹ 0.00</b></div>
+      </div>
+      <footer><span class="btn">Cancel</span><span class="btn m">Use this split</span></footer>
+    </div>
+
+    <div class="paywin">
+      <header>Collect payment, new bill<span>✕</span></header>
+      <div class="pw">
+        <div class="pcust"><div class="av" style="width:34px;height:34px">MN</div><div class="nm"><b>Meera Nair</b><small>+91 94470 55120</small></div>
+          <div class="pp"><small>Points</small><b>60</b><small>can use from 100</small></div></div>
+        <div class="collect"><span>To collect</span><b>₹ 1,180.00</b></div>
+        <div class="lbl">How is it paid?</div>
+        <div class="mgrid g3">
+          <div class="mb on">💵<span>Cash</span></div><div class="mb">📱<span>UPI</span></div><div class="mb">💳<span>Card</span></div>
+        </div>
+        <div class="two">
+          <label>Amount<span class="big">₹ 1,180</span></label>
+          <label>Cash given (optional)<span class="big muted">₹ 1,200</span></label>
+        </div>
+        <div class="hintp">No Points button: 60 points is below the 100 needed. After this bill she'll have about 70 points.</div>
+        <div class="bal"><span>Change to give</span><b class="pos">₹ 20.00</b></div>
+      </div>
+      <footer><span class="btn">Cancel</span><span class="btn m">Bill · ₹ 1,180</span></footer>
+    </div>
+  </div>
+  <div class="poschips">
+    <div class="pchip"><b>POS customer chip</b> — always shows the points: <span class="cchip">RK Rahul Kumar · <b>1,393 pts</b></span> <span class="cchip">MN Meera Nair · 60 pts <span class="muted">(use from 100)</span></span> <span class="cchip off">Walk-in · no points</span></div>
+    <div class="pchip">Offline counter: the Points button is hidden and the chip says "1,393 pts · needs a connection to use".</div>
+  </div>
+</div>
+
+<!-- ============ 4. ONLINE STORE ============ -->
+<div class="note">
+  <h2>4 · Online store (Store API) — the customer's points</h2>
+  Signed-in customers only (WhatsApp code). Left: <code>GET /me/loyalty</code> + <code>/me/loyalty/history</code> and
+  <code>POST /me/loyalty/to-wallet</code>. Right: checkout with <code>redeemPoints</code> on <code>/cart/quote</code> and <code>/orders</code>.
+  Shown on our own shop front; other shop fronts build their own screens from the same API.
+</div>
+<div class="screen" style="background:#e6ecf5">
+  <div class="phones">
+    <div class="phone">
+      <div class="bar">My points<small>Demo Mobile Store</small></div>
+      <div class="card"><small>Points now</small><b>1,393</b><small>worth ₹ 1,393 · 1 point for every ₹ 100</small></div>
+      <div class="btns"><span class="btn">History</span><span class="btn m">Move to wallet</span></div>
+      <div class="list">
+        <div class="li"><span>Earned<small>06 Dec · INV-2026-01842</small></span><b class="pos">+153</b></div>
+        <div class="li"><span>To wallet<small>02 Dec · ₹ 500</small></span><b>−500</b></div>
+        <div class="li"><span>Returned item<small>28 Nov · CN-2026-00077</small></span><b class="neg">−8</b></div>
+        <div class="li"><span>Spent on bill<small>21 Nov · INV-2026-01690</small></span><b>−247</b></div>
+        <div class="li"><span>Birthday bonus<small>15 Nov</small></span><b class="pos">+100</b></div>
+      </div>
+    </div>
+    <div class="phone">
+      <div class="bar">Checkout<small>3 items · Home delivery</small></div>
+      <div class="sum">
+        <div><span>Items</span><span>₹ 1,749.00</span></div>
+        <div><span>Delivery</span><span>₹ 40.00</span></div>
+      </div>
+      <div class="usepts">
+        <div class="t"><span class="tog on"></span>Use my points</div>
+        <div style="font-size:12.5px;margin-top:6px">Use <b>890</b> of 1,393 points · <b>−₹ 890.00</b><br><span class="muted">Up to 50 % of the order · steps of 10</span></div>
+      </div>
+      <div class="sum">
+        <div><span>Points</span><span class="pos">−₹ 890.00</span></div>
+        <div style="font-size:17px;font-weight:700"><span>To pay</span><span>₹ 899.00</span></div>
+      </div>
+      <div class="earn">You'll earn about <b>8 points</b> once the shop bills this order. Points are held for this order and come back if it's cancelled.</div>
+      <div class="btns"><span class="btn m">Place order · Pay ₹ 899</span></div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

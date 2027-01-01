@@ -3,7 +3,7 @@ import { PageHeader } from "@/components/ui";
 import { BusinessForm } from "./BusinessForm";
 import { SetupCard, type SetupMode } from "@/components/settings/SetupCard";
 import { SyncCard, type SyncConflict } from "@/components/settings/SyncCard";
-import { getDb } from "@/lib/db/client";
+import { getDb, isDirectDesktop } from "@/lib/db/client";
 import { isDesktop } from "@/lib/runtime";
 import { nodeOf } from "@/lib/sync/node";
 import { syncStatus } from "@/lib/sync/client";
@@ -24,8 +24,9 @@ export default async function BusinessSettings() {
   })() : null;
   const syncing = !!pc?.last;
   // docs/18 §0: what the business runs follows from its PCs. On the website: the PCs that sync with it (control
-  // database). On a PC: syncing → B (shared on the Wi-Fi) or C; not syncing → A.
-  const setup: SetupMode = pc
+  // database). On a PC: setup D works on the business's own database; syncing → B (shared on the Wi-Fi) or C; not
+  // syncing → A.
+  const setup: SetupMode = isDirectDesktop() ? "direct" : pc
     ? (syncing ? (process.env.HOSTNAME === "0.0.0.0" ? "hub_sync" : "per_pc") : "offline_hub")
     : runningSetup(await (await import("@/lib/services/licensing")).devicesOf(b.id).catch(() => []), false);
   // the shop PC counters fall back to (docs/18 §7d): the business's global id lets a counter check it reached the right PC

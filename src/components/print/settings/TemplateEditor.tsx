@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Checkbox, Field, Input, Select, Textarea } from "@/components/ui";
 import { EditorLayout, SideMore } from "@/components/ui/EditorLayout";
@@ -8,7 +8,7 @@ import { useConfirm } from "@/components/ui/useConfirm";
 import { PrintPreview } from "@/components/print/auto-print";
 import { templateDef, type TemplateKey } from "@/components/print/templates";
 import type { DocKind, PrintDoc } from "@/lib/print/doc";
-import { COLUMN_KEYS, COLUMN_LABEL, FIELD_FLAG, FIELD_LABEL, SECTION_LABEL, arrangeMove, arrangeOwnRow, orderKeys, resolveSettings, toGrid, type ColumnKey, type SectionKey, type TemplateOverrides, type TemplateSettings } from "@/lib/print/settings";
+import { COLUMN_KEYS, COLUMN_LABEL, DARKNESS, DARKNESS_LABEL, FIELD_FLAG, FIELD_LABEL, SECTION_LABEL, arrangeMove, arrangeOwnRow, orderKeys, resolveSettings, toGrid, type ColumnKey, type Darkness, type SectionKey, type TemplateOverrides, type TemplateSettings } from "@/lib/print/settings";
 import { PLACEHOLDERS } from "@/lib/print/html";
 import { SortList, moveItem } from "./SortList";
 import { ArrangeProvider, moveKey, type Align, type Drop } from "@/components/print/arrange";
@@ -30,7 +30,7 @@ const KIND_LABEL: Partial<Record<DocKind, string>> = {
   sale_invoice: "Sales invoice", pos_bill: "POS bill", credit_note: "Credit note", debit_note: "Debit note", advance_invoice: "Advance invoice", quotation: "Quotation", sales_order: "Sales order",
   delivery_note: "Delivery note", purchase_order: "Purchase order", goods_received: "Goods received", purchase_return: "Purchase return",
 };
-const LABELS: Array<[string, string]> = [["number", "Invoice no."], ["date", "Date"], ["due", "Due date"], ["reference", "Reference"], ["item", "Item"], ["qty", "Qty"], ["rate", "Rate"], ["grand", "Grand total"], ["words", "Amount in words"]];
+const LABELS: Array<[string, string]> = [["number", "Invoice no."], ["date", "Date"], ["due", "Due date"], ["reference", "Reference"], ["item", "Item"], ["qty", "Qty"], ["rate", "Rate / price name (MRP, JRP…)"], ["grand", "Grand total"], ["words", "Amount in words"]];
 
 /** A key the template's country fixes: greyed, with the reason. */
 function Locked({ why, children }: { why?: string; children: ReactNode }) {
@@ -41,8 +41,8 @@ function Locked({ why, children }: { why?: string; children: ReactNode }) {
  * Settings › Print templates › a company template: the settings on the right, the template drawn live on a sample
  * (the latest bill, or a made-up one) in the middle. Save keeps a new version; locked keys show greyed with the reason.
  */
-export function TemplateEditor({ id, baseKey, name: name0, version, settings, versions, sample, tz }: {
-  id: number; baseKey: TemplateKey; name: string; version: number; settings: TemplateOverrides; versions: Version[]; sample: PrintDoc; tz: string;
+export function TemplateEditor({ id, baseKey, name: name0, version, settings, versions, sample, tz, shopDarkness }: {
+  id: number; baseKey: TemplateKey; name: string; version: number; settings: TemplateOverrides; versions: Version[]; sample: PrintDoc; tz: string; /** Settings › Printers: what prints when the template has no darkness of its own */ shopDarkness: Darkness;
 }) {
   const router = useRouter();
   const [busy, start] = useTransition();
@@ -52,12 +52,24 @@ export function TemplateEditor({ id, baseKey, name: name0, version, settings, ve
   const [o, setO] = useState<TemplateOverrides>(settings);
   const [kind, setKind] = useState<DocKind>(def.kinds.includes(sample.kind) ? sample.kind : def.kinds[0]!);
   const [zoom, setZoom] = useState(def.paper === "a4" ? 0.7 : 1);
-  const s = useMemo(() => resolveSettings(def.defaults, o, def.locks), [def, o]);
+  // The whole width of an A4 page shows on a phone at 40%.
+  useEffect(() => {
+    if (def.paper !== "a4" || !window.matchMedia("(max-width: 639px)").matches) return;
+    const f = requestAnimationFrame(() => setZoom(0.4));
+    return () => cancelAnimationFrame(f);
+  }, [def.paper]);
+  const s = useMemo(() => resolveSettings(def.defaults, o, def.locks, shopDarkness), [def, o, shopDarkness]);
   const locked = (key: string) => def.locks.find((l) => l.key === key)?.reason;
   const dirty = name !== name0 || JSON.stringify(o) !== JSON.stringify(settings);
 
   const set = <S extends Sec, K extends keyof TemplateSettings[S]>(sec: S, key: K, value: TemplateSettings[S][K]) =>
     setO((p) => ({ ...p, [sec]: { ...(p[sec] as object | undefined), [key]: value } }));
+  // "" = no darkness of its own: the shop's (Settings › Printers)
+  const setDarkness = (v: string) => setO((p) => {
+    const { darkness: _own, ...style } = p.style ?? {};
+    void _own;
+    return { ...p, style: v ? { ...style, darkness: v as Darkness } : style };
+  });
   const setHeading = (k: DocKind, part: "en" | "ar", v: string) => setO((p) => {
     const cur = { en: s.headings[k]?.en ?? "", ar: s.headings[k]?.ar ?? "", ...(p.headings?.[k] ?? {}) };
     const next = { ...cur, [part]: v };
@@ -72,12 +84,13 @@ export function TemplateEditor({ id, baseKey, name: name0, version, settings, ve
   const sections = orderKeys<SectionKey>(def.sections, s.layout.order);
   const grid = toGrid<string>(sections, s.layout.join, s.layout.stack);
   const sectionItems = sections.map((k) => ({ key: k, label: SECTION_LABEL[k], shown: !s.layout.hidden.includes(k), fixed: def.required?.includes(k) ? "Always printed: the country needs it on this document" : undefined }));
-  const ownColumns: readonly ColumnKey[] = def.paper === "thermal" ? ["item", "qty", "rate", "amount"] : baseKey === "a4.saudi" ? COLUMN_KEYS.filter((k) => k !== "sku" && k !== "hsn") : COLUMN_KEYS;
+  const saudiGrid = baseKey === "a4.saudi-grid" || baseKey === "a4.saudi-grid-ar";
+  const ownColumns: readonly ColumnKey[] = def.paper === "thermal" ? ["item", "qty", "rate", "amount"] : baseKey === "a4.saudi" ? COLUMN_KEYS.filter((k) => k !== "sku" && k !== "hsn") : saudiGrid ? COLUMN_KEYS.filter((k) => k !== "hsn") : COLUMN_KEYS;
   const columns = inOrder<ColumnKey>(ownColumns, s.layout.columns);
   const columnItems = columns.map((k) => {
     const sw = COLUMN_SWITCH[k];
     const lock = sw ? locked(`columns.${sw}`) : undefined;
-    const zatca = baseKey === "a4.saudi" && (k === "tax" || k === "taxable") ? "ZATCA: VAT columns on a tax invoice" : undefined;
+    const zatca = (baseKey === "a4.saudi" || saudiGrid) && (k === "tax" || k === "taxable") ? "ZATCA: VAT columns on a tax invoice" : undefined;
     return {
       key: k, label: COLUMN_LABEL[k],
       shown: sw ? Boolean(s.columns[sw]) : !s.layout.hiddenColumns.includes(k),
@@ -149,12 +162,12 @@ export function TemplateEditor({ id, baseKey, name: name0, version, settings, ve
     <EditorLayout backHref="/settings/print-templates?tab=library" title={name || "Template"} subtitle={`Based on ${def.name} · version ${version}`} hints={[["Ctrl+S", "Save"], ["Esc", "Back"]]}
       actions={(
         <div className="flex items-center gap-2">
-          <Select aria-label="Preview as" value={kind} onChange={(e) => setKind(e.target.value as DocKind)} className="w-44">
+          <Select aria-label="Preview as" value={kind} onChange={(e) => setKind(e.target.value as DocKind)} className="w-44 max-sm:!w-28">
             {def.kinds.map((k) => <option key={k} value={k}>{KIND_LABEL[k] ?? k}</option>)}
           </Select>
           {isA4 && (
-            <Select aria-label="Zoom" value={zoom} onChange={(e) => setZoom(Number(e.target.value))} className="w-24">
-              {[0.5, 0.6, 0.7, 0.85, 1].map((z) => <option key={z} value={z}>{Math.round(z * 100)}%</option>)}
+            <Select aria-label="Zoom" value={zoom} onChange={(e) => setZoom(Number(e.target.value))} className="w-24 max-sm:!w-[84px]">
+              {[0.4, 0.5, 0.6, 0.7, 0.85, 1].map((z) => <option key={z} value={z}>{Math.round(z * 100)}%</option>)}
             </Select>
           )}
         </div>
@@ -285,7 +298,7 @@ export function TemplateEditor({ id, baseKey, name: name0, version, settings, ve
             </Field>
           </SideMore>
 
-          <SideMore title="Style" summary={`${s.style.accent} · ${s.style.font} · ${s.style.density}${isA4 ? "" : ` · ${s.style.width} mm`}${s.style.css ? " · own CSS" : ""}`}>
+          <SideMore title="Style" summary={`${s.style.accent} · ${s.style.font} · ${s.style.density}${isA4 ? "" : ` · ${s.style.width} mm · ${DARKNESS_LABEL[s.style.darkness]}`}${s.style.css ? " · own CSS" : ""}`}>
             {isA4 && (<>
               <Colour label="Main colour" hint="Heading, lines under the header, grand total" value={s.style.accent} onChange={(v) => set("style", "accent", v)} />
               <Colour label="Text" value={s.style.ink} onChange={(v) => set("style", "ink", v)} />
@@ -308,15 +321,25 @@ export function TemplateEditor({ id, baseKey, name: name0, version, settings, ve
                 <option value="compact">Compact</option><option value="normal">Normal</option><option value="large">Large</option>
               </Select>
             </Field>
-            <Field label="Language">
-              <Select value={s.style.language} onChange={(e) => set("style", "language", e.target.value as TemplateSettings["style"]["language"])}>
-                <option value="en">English</option><option value="bilingual">English and Arabic</option><option value="ar">Arabic</option>
-              </Select>
-            </Field>
+            <Locked why={locked("style.language")}>
+              <Field label="Language">
+                <Select value={s.style.language} disabled={!!locked("style.language")} onChange={(e) => set("style", "language", e.target.value as TemplateSettings["style"]["language"])}>
+                  <option value="en">English</option><option value="bilingual">English and Arabic</option><option value="ar">Arabic</option>
+                </Select>
+              </Field>
+            </Locked>
             {!isA4 && (
               <Field label="Paper width">
                 <Select value={s.style.width} onChange={(e) => set("style", "width", Number(e.target.value) === 58 ? 58 : 80)}>
                   <option value={80}>80 mm</option><option value={58}>58 mm</option>
+                </Select>
+              </Field>
+            )}
+            {!isA4 && (
+              <Field label="Print darkness" hint="Set it for every receipt under Settings › Printers. Pick one here only if this template needs its own.">
+                <Select value={o.style?.darkness ?? ""} onChange={(e) => setDarkness(e.target.value)}>
+                  <option value="">{`Same as Settings › Printers (${DARKNESS_LABEL[shopDarkness]})`}</option>
+                  {DARKNESS.map((d) => <option key={d} value={d}>{DARKNESS_LABEL[d]}</option>)}
                 </Select>
               </Field>
             )}
@@ -348,8 +371,8 @@ export function TemplateEditor({ id, baseKey, name: name0, version, settings, ve
         </div>
       )}>
       <div className="bg-[#e5e7eb]">
-        <p className="px-4 pt-3 text-center text-[12.5px] text-ink-soft">Drag a part of the page onto another: its left or right edge = a new column beside it; its top or bottom half = above / below it (in the same column when it sits beside others). Pull the edge between columns, or the right edge of a table heading, for width. Point at a part for ⇤ ↔ ⇥ and Hide, at a field for its red −. All come back under Layout.</p>
-        <div className="flex justify-center overflow-auto p-4">
+        <p className="px-4 pt-3 text-center max-sm:hidden text-[12.5px] text-ink-soft">Drag a part of the page onto another: its left or right edge = a new column beside it; its top or bottom half = above / below it (in the same column when it sits beside others). Pull the edge between columns, or the right edge of a table heading, for width. Point at a part for ⇤ ↔ ⇥ and Hide, at a field for its red −. All come back under Layout.</p>
+        <div className="flex [justify-content:safe_center] overflow-auto p-4">
           <div style={isA4 ? { zoom } : undefined} className={isA4 ? "" : "bg-white p-2 shadow"}>
             <PrintPreview><ArrangeProvider value={arrange}><Component doc={doc} s={s} /></ArrangeProvider></PrintPreview>
           </div>

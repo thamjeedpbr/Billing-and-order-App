@@ -1,7 +1,9 @@
 import "server-only";
+import { shopDayOf } from "@/lib/shop-day";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { can, assertServerSession, type Session } from "@/lib/auth/session";
+import { myLocationsSql, seesAllBranches } from "@/lib/auth/locations";
 
 /**
  * Lane (van-sales) reporting — modules/lanes-field-sales.md §Reporting rules.
@@ -19,6 +21,10 @@ import { can, assertServerSession, type Session } from "@/lib/auth/session";
  *
  * Collections count *every* payment from those customers — against an invoice, an opening balance or nothing at all —
  * because "receive payment" allocates oldest-first and knows nothing about lanes.
+ *
+ * **Branches:** someone who does not see every branch gets the lanes of their branches (and the ones they are a rep on,
+ * and lanes with no branch), and in them only the bills and money of their branches. Money saved without a branch
+ * shows to the person who took it.
  */
 
 export type LaneReport = {
@@ -43,7 +49,8 @@ export async function visibleReportLanes(session: Session) {
   return db.execute<{ id: number; name: string; code: string | null; status: string }>(sql`
     select l.id, l.name, l.code, l.status from lanes l
     where l.business_id = ${session.business!.id} and l.deleted_at is null
-      ${own ? sql`and exists (select 1 from lane_reps lr where lr.lane_id = l.id and lr.user_id = ${session.user.id})` : sql``}
+      ${own ? sql`and exists (select 1 from lane_reps lr where lr.lane_id = l.id and lr.user_id = ${session.user.id})`
+        : seesAllBranches(session) ? sql`` : sql`and (${myLocationsSql(session, "l.location_id")} or exists (select 1 from lane_reps lr where lr.lane_id = l.id and lr.user_id = ${session.user.id}))`}
     order by l.name`);
 }
 
@@ -65,15 +72,18 @@ export async function laneReport(
   if (!laneIds.length) return empty;
 
   const db = await getDb(); const bid = session.business!.id;
-  const tz = session.business!.timeZone ?? "Asia/Kolkata";
-  // The window is two *local* midnights. `doc_date`/`paid_at` are timestamptz and the DB session runs in UTC, so a
+  // The window is two starts of the shop's day on its own clock. `doc_date`/`paid_at` are timestamptz and the DB session runs in UTC, so a
   // plain `>= from::date` would open the day at 05:30 IST and file a 1 am sale under yesterday — while the Daily tab
   // below groups by the local date and would show it under today.
-  const lo = sql`(${from}::date)::timestamp at time zone ${tz}`;
-  const hi = sql`(${to}::date + 1)::timestamp at time zone ${tz}`;
+  const days = shopDayOf(session.business), lo = days.begins(sql`${from}::date`);
+  const hi = days.begins(sql`${to}::date + 1`);
   const lanes = sql`(${sql.join(laneIds.map((i) => sql`${i}`), sql`, `)})`;
   const repFilter = (col: "d.created_by" | "p.created_by") =>
     userIds.length ? sql`and ${sql.raw(col)} in (${sql.join(userIds.map((i) => sql`${i}`), sql`, `)})` : sql``;
+
+  const every = seesAllBranches(session);
+  const docBranch = every ? sql`` : sql`and ${myLocationsSql(session, "d.location_id", { nullOpen: false })}`;
+  const payBranch = every ? sql`` : sql`and (${myLocationsSql(session, "p.location_id", { nullOpen: false })} or (p.location_id is null and p.created_by = ${session.user.id}))`;
 
   // The round's customers — the scope of every figure below.
   const laneCustomers = sql`(select ls.contact_id from lane_stops ls where ls.lane_id in ${lanes})`;
@@ -83,7 +93,7 @@ export async function laneReport(
     d.business_id = ${bid} and d.type = 'sale' and d.status = 'final'
     and d.contact_id in ${laneCustomers}
     and d.doc_date >= ${lo} and d.doc_date < ${hi}
-    ${repFilter("d.created_by")}`;
+    ${docBranch} ${repFilter("d.created_by")}`;
 
   // Credit notes: returns from those customers, dated and attributed like a sale — so a per-rep view never subtracts
   // someone else's returns from this rep's pending.
@@ -91,7 +101,7 @@ export async function laneReport(
     d.business_id = ${bid} and d.type = 'sale_return' and d.status = 'final'
     and d.contact_id in ${laneCustomers}
     and d.doc_date >= ${lo} and d.doc_date < ${hi}
-    ${repFilter("d.created_by")}`;
+    ${docBranch} ${repFilter("d.created_by")}`;
 
   // Collections: money actually received from those customers, dated and attributed by who took it. Refunds and
   // change handed back are not collections.
@@ -100,7 +110,7 @@ export async function laneReport(
     and not p.is_refund and not p.is_change_return
     and p.contact_id in ${laneCustomers}
     and p.paid_at >= ${lo} and p.paid_at < ${hi}
-    ${repFilter("p.created_by")}`;
+    ${payBranch} ${repFilter("p.created_by")}`;
 
   const [totals] = await db.execute<{ sales_count: number; sales_total: string; collected: string; payments_count: number; writeoff: string }>(sql`
     select
@@ -193,11 +203,11 @@ export async function laneReport(
 
   const byDay = await db.execute<{ date: string; sales_count: number; sales_total: string; collected: string }>(sql`
     with sold as (
-      select (d.doc_date at time zone ${tz})::date as day,
+      select ${days.of(sql`d.doc_date`)} as day,
              count(*)::int as sales_count, sum(d.grand_total) as sales_total
       from documents d where ${saleWhere} group by 1),
     got as (
-      select (p.paid_at at time zone ${tz})::date as day, sum(p.amount) as collected
+      select ${days.of(sql`p.paid_at`)} as day, sum(p.amount) as collected
       from payments p where ${payWhere} group by 1)
     select coalesce(sold.day, got.day)::text as date,
       coalesce(sold.sales_count, 0)::int as sales_count,

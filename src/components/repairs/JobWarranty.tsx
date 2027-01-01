@@ -1,9 +1,11 @@
 "use client";
+import { pointsPart } from "@/lib/loyalty-config";
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { RepairJobView } from "@/lib/services/repair";
 import { WARRANTY_CHOICES, warrantyDaysText, warrantyStateText } from "@/lib/services/repair-settings";
-import { changeStatusAction, editWarrantyAction, refundJobAction } from "@/app/(app)/repairs/actions";
+import { changeStatusAction, claimWarrantyAction, editWarrantyAction, removeClaimAction, refundJobAction } from "@/app/(app)/repairs/actions";
 import { Alert, Button, Card, Choice, Field, Input, Textarea } from "@/components/ui";
 import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
@@ -121,13 +123,88 @@ export function ChangeWarrantyModal({ v, terms, onClose }: { v: RepairJobView; t
   );
 }
 
-/** The warranty box on a delivered job: from, till, days left, what it covers, the parts' own warranties. */
-export function WarrantyBox({ v, terms, canEdit, canPrint }: { v: RepairJobView; terms: string[]; canEdit: boolean; canPrint: boolean }) {
-  const { job } = v; const [editing, setEditing] = useState(false);
-  if (job.status !== "delivered" || job.isInternal) return null;
+/** "Warranty claimed once, on 12 Dec 2026" / "Warranty claimed 3 times, last on 12 Dec 2026". */
+export const claimedText = (claims: RepairJobView["claims"]) => claims.length > 1 ? `Warranty claimed ${claims.length} times, last on ${fmtDate(claims[0]!.claimedOn)}` : `Warranty claimed once, on ${fmtDate(claims[0]!.claimedOn)}`;
+
+/** The customer claims the warranty: the date, what is wrong, and whether it was fixed now or the item stays (a new warranty job). */
+export function ClaimWarrantyModal({ v, canBackdate, onClose }: { v: RepairJobView; canBackdate: boolean; onClose: () => void }) {
+  const { job } = v; const router = useRouter(); const [pending, start] = useTransition(); const [err, setErr] = useState<string | null>(null);
+  const today = shopToday();
+  const [on, setOn] = useState(today); const [problem, setProblem] = useState(""); const [done, setDone] = useState(""); const [keep, setKeep] = useState(false);
+  const from = job.deliveredAt ? new Intl.DateTimeFormat("en-CA", { timeZone: displayTimeZone() }).format(new Date(job.deliveredAt)) : undefined;
+  const save = () => start(async () => {
+    setErr(null);
+    const r = await claimWarrantyAction({ jobId: job.id, claimedOn: on || null, problem, workDone: keep ? null : done || null, newJob: keep });
+    if (!r.ok) { setErr(r.error.message); return; }
+    toast(r.data.newJob ? `Warranty claimed. Job ${r.data.newJob.jobNo} made` : "Warranty claim saved"); onClose();
+    if (r.data.newJob) router.push(`/repairs/${r.data.newJob.id}`); else router.refresh();
+  });
+  return (
+    <Modal title={`Claim warranty — ${job.jobNo}`} onClose={onClose} width="w-[560px]">
+      <form className="flex flex-col gap-3 text-[14px]" onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <Alert tone={v.claims.length ? "info" : "success"}>{job.warrantyUntil ? `${warrantyStateText(job.warrantyUntil, today)}. ` : ""}{v.claims.length ? `${claimedText(v.claims)}.` : "Not claimed before."}</Alert>
+        <Field label="Claimed on"><Input type="date" min={from} max={today} value={on} disabled={!canBackdate} onChange={(e) => setOn(e.target.value)} /></Field>
+        <Field label="What is wrong now" required><Textarea rows={2} value={problem} onChange={(e) => setProblem(e.target.value)} placeholder="What the customer says" autoFocus /></Field>
+        <div className="grid grid-cols-2 gap-1.5"><Choice on={!keep} onClick={() => setKeep(false)}>Fixed now</Choice><Choice on={keep} onClick={() => setKeep(true)}>Keep it for repair</Choice></div>
+        {keep ? <p className="text-[13px] text-ink-soft">A new warranty job is made and linked to {job.jobNo}. Choose this when parts are used.</p>
+          : <Field label="What was done"><Textarea rows={2} value={done} onChange={(e) => setDone(e.target.value)} placeholder="Connector cleaned and tested (optional)" /></Field>}
+        {err && <Alert>{err}</Alert>}
+        <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={onClose}>Back</Button><Button type="submit" disabled={pending || !problem.trim()}>{pending ? "Saving…" : keep ? "Save and make the job" : "Save claim"}</Button></div>
+      </form>
+    </Modal>
+  );
+}
+
+function RemoveClaimModal({ claim, onClose }: { claim: RepairJobView["claims"][number]; onClose: () => void }) {
+  const router = useRouter(); const [pending, start] = useTransition(); const [reason, setReason] = useState(""); const [err, setErr] = useState<string | null>(null);
+  const save = () => start(async () => {
+    const r = await removeClaimAction({ jobId: claim.jobId, claimId: claim.id!, reason });
+    if (!r.ok) { setErr(r.error.message); return; }
+    toast("Claim removed"); onClose(); router.refresh();
+  });
+  return (
+    <Modal title={`Remove the claim of ${fmtDate(claim.claimedOn)}`} onClose={onClose}>
+      <form className="flex flex-col gap-3 text-[14px]" onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <Field label="Reason" required><Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Entered by mistake" autoFocus /></Field>
+        {err && <Alert>{err}</Alert>}
+        <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={onClose}>Back</Button><Button type="submit" variant="danger" disabled={pending || reason.trim().length < 2}>{pending ? "Removing…" : "Remove claim"}</Button></div>
+      </form>
+    </Modal>
+  );
+}
+
+/** Every time the warranty was claimed on this item, newest first: when, what was wrong, what was done or the job made. */
+function ClaimHistory({ v, canRemove, labels }: { v: RepairJobView; canRemove: boolean; labels: Record<string, string> }) {
+  const [removing, setRemoving] = useState<RepairJobView["claims"][number] | null>(null);
+  return (<>
+    <ol className="flex flex-col gap-2 text-[13px]">
+      {v.claims.map((c, i) => (
+        <li key={c.id ?? `j${c.newJob?.id}`} className="border-l-2 border-line pl-2.5">
+          <div className="flex items-baseline gap-2"><b>{fmtDate(c.claimedOn)}</b><span className="text-ink-soft">claim {v.claims.length - i}</span><span className="flex-1" />
+            {canRemove && c.id != null && !c.newJob && <button type="button" onClick={() => setRemoving(c)} className="text-[12.5px] text-ink-soft hover:text-stop hover:underline">Remove</button>}</div>
+          <div className="whitespace-pre-line break-words">{c.problem}</div>
+          {c.workDone && <div className="whitespace-pre-line break-words text-ink-soft">Done: {c.workDone}</div>}
+          {c.newJob && c.newJob.id !== v.job.id && <div>Kept for repair: <Link href={`/repairs/${c.newJob.id}`} className="font-semibold text-accent hover:underline">{c.newJob.jobNo}</Link> <span className="text-ink-soft">({labels[c.newJob.status] ?? c.newJob.status})</span></div>}
+          {c.newJob?.id === v.job.id && <div className="text-ink-soft">This job</div>}
+          <div className="text-[12.5px] text-ink-soft">{c.jobId !== v.job.id && <>Warranty of <Link href={`/repairs/${c.jobId}`} className="text-accent hover:underline">{c.jobNo}</Link>{c.user ? " · " : ""}</>}{c.user}</div>
+        </li>
+      ))}
+    </ol>
+    {removing && <RemoveClaimModal claim={removing} onClose={() => setRemoving(null)} />}
+  </>);
+}
+
+/** The warranty box: on a delivered job from, till, days left, cover and Claim warranty; on every job of the item, its claims. */
+export function WarrantyBox({ v, terms, canEdit, canPrint, canClaim, canBackdate, labels }: { v: RepairJobView; terms: string[]; canEdit: boolean; canPrint: boolean; canClaim: boolean; canBackdate: boolean; labels: Record<string, string> }) {
+  const { job } = v; const [editing, setEditing] = useState(false); const [claiming, setClaiming] = useState(false);
+  if (job.isInternal) return null;
+  if (job.status !== "delivered") return !v.claims.length ? null : (
+    <Card className="flex flex-col gap-2 text-[14px]"><h2 className="text-[15px] font-semibold">Warranty claims ({v.claims.length})</h2><ClaimHistory v={v} canRemove={canEdit} labels={labels} /></Card>
+  );
   const today = shopToday();
   const parts = v.lines.filter((l) => l.warrantyUntil);
   const live = !!job.warrantyUntil && job.warrantyUntil >= today;
+  const covered = live || parts.some((l) => l.warrantyUntil! >= today);
   return (
     <Card className="flex flex-col gap-1.5 text-[14px]">
       <div className="flex items-center gap-2"><h2 className="text-[15px] font-semibold">Warranty</h2><span className="flex-1" />
@@ -140,21 +217,29 @@ export function WarrantyBox({ v, terms, canEdit, canPrint }: { v: RepairJobView;
       </> : <div className="text-ink-soft">No repair warranty</div>}
       {job.warrantyNote && <div className="whitespace-pre-line text-[13px]">{job.warrantyNote}</div>}
       {parts.length > 0 && <div className="mt-1 border-t border-line-soft pt-1.5 text-[13px]">{parts.map((l) => <div key={l.lineId} className="flex justify-between gap-2"><span className="min-w-0 truncate">{l.name}</span><span className={l.warrantyUntil! >= today ? "" : "text-ink-soft"}>till {fmtDate(l.warrantyUntil)}</span></div>)}</div>}
+      {(v.claims.length > 0 || covered) && <div className="mt-1 flex flex-col gap-2 border-t border-line-soft pt-2">
+        <div className="text-[13px] font-semibold">{v.claims.length ? claimedText(v.claims) : <span className="font-normal text-ink-soft">Warranty not claimed yet</span>}</div>
+        {v.claims.length > 0 && <ClaimHistory v={v} canRemove={canEdit} labels={labels} />}
+        {covered && canClaim && <Button variant="secondary" onClick={() => setClaiming(true)}>Claim warranty</Button>}
+      </div>}
+      {claiming && <ClaimWarrantyModal v={v} canBackdate={canBackdate} onClose={() => setClaiming(false)} />}
       {editing && <ChangeWarrantyModal v={v} terms={terms} onClose={() => setEditing(false)} />}
     </Card>
   );
 }
 
 /** Change status: a note, photos, and at Ready the real time (repair.backdate) and whether the fault is fixed. Enter confirms. */
-export function StatusModal({ v, to, label, canBackdate, canPhoto, onClose, onDone }: { v: RepairJobView | { job: { id: number; jobNo: string } }; to: string; label: string; canBackdate: boolean; canPhoto: boolean; onClose: () => void; onDone?: () => void }) {
+export function StatusModal({ v, to, label, canBackdate, canPhoto, canSay = false, canPrint = false, onClose, onDone }: { v: RepairJobView | { job: { id: number; jobNo: string } }; to: string; label: string; canBackdate: boolean; canPhoto: boolean; onClose: () => void; /** offer "Save & WhatsApp" */ canSay?: boolean; /** offer "Save & print card" */ canPrint?: boolean; onDone?: (then?: "whatsapp" | "card") => void }) {
   const { job } = v; const router = useRouter(); const [pending, start] = useTransition(); const [err, setErr] = useState<string | null>(null);
   const [note, setNote] = useState(""); const [at, setAt] = useState(""); const [resolved, setResolved] = useState(true);
   const ready = to === "ready";
-  const save = () => start(async () => {
+  const save = (then?: "whatsapp" | "card") => start(async () => {
     setErr(null);
     const r = await changeStatusAction({ jobId: job.id, to: to as never, note: note.trim() || null, at: ready && at ? at : null, ...(ready ? { resolved } : {}) });
     if (!r.ok) { setErr(r.error.message); return; }
-    toast(`Now: ${label}`); onClose(); onDone?.(); router.refresh();
+    toast(`Now: ${label}`);
+    if (then === "card") window.open(`/repairs/${job.id}/card`, "_blank", "noopener");
+    onClose(); onDone?.(then); router.refresh();
   });
   return (
     <Modal title={`${job.jobNo} → ${label}`} onClose={onClose}>
@@ -164,7 +249,12 @@ export function StatusModal({ v, to, label, canBackdate, canPhoto, onClose, onDo
         {ready && canBackdate && <Field label="Ready earlier?" hint="Leave empty for now"><Input type="datetime-local" value={at} max={new Date().toISOString().slice(0, 16)} onChange={(e) => setAt(e.target.value)} /></Field>}
         {canPhoto && <Attachments entity="repair_job" entityId={job.id} initial={[]} kinds={ready ? ["after", "photo"] : ["photo", "before", "after"]} title="Add photos" compact />}
         {err && <Alert>{err}</Alert>}
-        <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={onClose}>Back</Button><Button type="submit" disabled={pending} autoFocus>{pending ? "Saving…" : label}</Button></div>
+        <div className="flex flex-wrap justify-end gap-2 max-sm:grid max-sm:grid-cols-2">
+          <Button type="button" variant="secondary" onClick={onClose}>Back</Button>
+          {canPrint && <Button type="button" variant="secondary" disabled={pending} onClick={() => save("card")}>Save &amp; print card</Button>}
+          {canSay && <Button type="button" variant="secondary" disabled={pending} onClick={() => save("whatsapp")}>Save &amp; WhatsApp</Button>}
+          <Button type="submit" disabled={pending} autoFocus>{pending ? "Saving…" : label}</Button>
+        </div>
       </form>
     </Modal>
   );
@@ -177,19 +267,24 @@ export function RefundModal({ v, sym, methods, accounts = [], onClose }: { v: Re
   const cash = methods.filter((m) => m.kind !== "credit" && m.code !== "credit");
   const [amount, setAmount] = useState(max > 0 ? max.toFixed(2) : ""); const [methodId, setMethodId] = useState(String(cash[0]?.id ?? "")); const [accountId, setAccountId] = useState<number | null>(null); const [note, setNote] = useState("");
   const final = v.bill?.status === "final";
+  // a bill partly paid with points: the same share of a refund goes back as points
+  const spent = final ? v.loyalty?.spent : null;
+  const asPoints = spent && Number(amount) > 0 ? pointsPart(amount, spent.held, spent.worth).toNumber() : 0;
+  const cashBack = Math.max(Number(amount || 0) - asPoints, 0);
   const save = () => start(async () => {
     setErr(null);
     const r = await refundJobAction({ jobId: job.id, amount, paymentMethodId: methodId, accountId, note: note || null });
     if (!r.ok) { setErr(r.error.message); return; }
-    toast(r.data.creditNote ? `Refunded — credit note ${r.data.creditNote.docNo}` : "Refunded"); onClose(); router.refresh();
+    toast(r.data.creditNote ? `Refunded — credit note ${r.data.creditNote.docNo}${Number(r.data.asPoints) > 0 ? `, ${fmt(r.data.asPoints, sym)} of it as points` : ""}` : "Refunded"); onClose(); router.refresh();
   });
   return (
     <Modal title={`Refund — ${job.jobNo}`} onClose={onClose}>
       <form className="flex flex-col gap-3 text-[14px]" onSubmit={(e) => { e.preventDefault(); save(); }}>
         <p className="text-[13px] text-ink-soft">{final ? "Comes off the bill as a credit note and is paid out now." : "Given back from the advance."} Up to <b className="text-ink">{fmt(max, sym)}</b>.</p>
         <Field label="Amount" required><Input type="number" min="0" max={max} step="any" value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus /></Field>
-        <Field label="Paid back by"><div className="flex flex-wrap gap-1.5">{cash.map((m) => <Choice key={m.id} on={String(m.id) === methodId} onClick={() => setMethodId(String(m.id))}>{m.name}</Choice>)}</div></Field>
-        <AccountPick methods={cash} accounts={accounts} methodId={Number(methodId) || null} value={accountId} onChange={setAccountId} label="From account" />
+        {asPoints > 0.004 && <p className="rounded-lg bg-zebra px-3 py-2 text-[13px]">Part of the bill was paid with points: <b>{fmt(asPoints, sym)}</b> goes back as points and <b>{fmt(cashBack, sym)}</b> as money.</p>}
+        {cashBack > 0.004 && <><Field label="Paid back by"><div className="flex flex-wrap gap-1.5">{cash.map((m) => <Choice key={m.id} on={String(m.id) === methodId} onClick={() => setMethodId(String(m.id))}>{m.name}</Choice>)}</div></Field>
+        <AccountPick methods={cash} accounts={accounts} methodId={Number(methodId) || null} value={accountId} onChange={setAccountId} label="From account" /></>}
         <Field label="Note"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why" /></Field>
         {err && <Alert>{err}</Alert>}
         <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={onClose}>Back</Button><Button type="submit" variant="danger" disabled={pending || !(Number(amount) > 0) || Number(amount) > max + 0.005 || !methodId}>{pending ? "Saving…" : `Refund ${fmt(Number(amount || 0), sym)}`}</Button></div>
@@ -199,7 +294,7 @@ export function RefundModal({ v, sym, methods, accounts = [], onClose }: { v: Re
 }
 
 /** Payment history on the job: date, amount, method, who, note. */
-export function PaymentHistory({ v, sym }: { v: RepairJobView; sym: string }) {
+export function PaymentHistory({ v, sym, action }: { v: RepairJobView; sym: string; /** what can be done with one payment (Fix) */ action?: (paymentId: number) => React.ReactNode }) {
   if (!v.payments.length) return null;
   const tz = displayTimeZone();
   const KIND = { advance: "Advance", payment: "Paid", refund: "Refund" } as const;
@@ -210,7 +305,7 @@ export function PaymentHistory({ v, sym }: { v: RepairJobView; sym: string }) {
         {v.payments.map((p) => (
           <li key={`${p.kind}${p.id}`} className="flex flex-col">
             <div className="flex justify-between gap-2"><span>{KIND[p.kind]} · {p.method}</span><span className={`tabular-nums font-semibold ${p.kind === "refund" ? "text-stop" : ""}`}>{p.kind === "refund" ? "− " : ""}{fmt(p.amount, sym)}</span></div>
-            <div className="text-ink-soft">{fmtDateTime(p.at, tz)}{p.user ? ` · ${p.user}` : ""}{p.referenceNo ? ` · ${p.referenceNo}` : ""}{p.note ? ` · ${p.note}` : ""}</div>
+            <div className="text-ink-soft">{fmtDateTime(p.at, tz)}{p.user ? ` · ${p.user}` : ""}{p.referenceNo ? ` · ${p.referenceNo}` : ""}{p.note ? ` · ${p.note}` : ""}{p.kind !== "refund" && action?.(p.id)}</div>
           </li>
         ))}
       </ul>

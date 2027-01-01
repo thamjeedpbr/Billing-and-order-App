@@ -5,7 +5,7 @@ import type { Sql } from "postgres";
  * `origin_node`; a trigger logs each change in sync_changes. These tables stay on the node that has them:
  */
 export const LOCAL_TABLES = [
-  "sync_meta", "sync_changes", "sync_inbox", "sync_conflicts", "sync_aliases", "sync_peers", "permissions", "plans", "subscriptions", "subscription_payments", "tenant_databases",
+  "sync_meta", "sync_changes", "sync_inbox", "sync_conflicts", "sync_aliases", "sync_links", "sync_peers", "permissions", "plans", "subscriptions", "subscription_payments", "tenant_databases",
   "login_directory", "devices", "activation_keys", "licences", "jobs", "number_sequences", "print_jobs", "print_agents", "scale_jobs",
   "auth_audit", "stock_levels", "countries", "deduction_starter_rules", "ai_connections", "ai_tool_calls", "ai_write_claims", "oauth_clients", "oauth_codes", "store_api_keys", "store_api_errors",
   "ecom_customer_sessions", "ecom_otp_requests", "ecom_payment_accounts", "ecom_online_payments", "platform_settings",
@@ -14,8 +14,16 @@ export const LOCAL_TABLES = [
   "wa_channels", "wa_conversations", "wa_messages",
   // docs/37 §12: UAE e-invoicing providers, our accounts (sealed keys) and each company's choice — website control DB only
   "einv_providers", "einv_accounts", "einv_assignments", "einv_usage", "einv_payments",
+  // docs/38: a PC's backup places (its own sealed keys) and the files / copies on its disk
+  "pc_backup_settings", "pc_backup_places", "pc_backup_files", "pc_backup_copies",
   // docs/18 §7h: the shop PC's own devices list and health samples
   "hub_devices", "hub_metrics",
+  // docs/12 §6: the website's own file storage and backup settings for each business (sealed keys) — never on a PC
+  "storage_configs", "backup_settings", "backup_targets", "backup_runs",
+  // docs/40: companies moved to their shop PC — kept by the website only
+  "offline_moves", "sync_closed",
+  // docs/41 §8: guests' phones and who gets messages — the website sends them, a PC never does
+  "guest_devices", "push_subscriptions", "order_pushes", "repair_pushes", "push_campaigns", "offer_sends",
 ] as const;
 
 /** The website's databases. A PC's node is its licence series ("S1"…); "L" before it has one (development). */
@@ -51,3 +59,12 @@ export async function setNode(sql: Sql, code: string): Promise<void> {
 export async function ensureWebNode(sql: Sql): Promise<void> {
   await sql`insert into sync_meta (key, value) values ('node', ${WEB_NODE}) on conflict (key) do nothing`;
 }
+
+/** The repair price list, parents first: downloaded whole by a PC updated to 0110 (client.ts REFRESH 4). */
+export const REPAIR_PRICE_TABLES = ["repair_brands", "repair_charge_types", "repair_models", "repair_model_charges"];
+/** Issues with their items and default charges: again by a PC updated to 0111 (client.ts REFRESH 5). */
+export const REPAIR_ISSUE_TABLES = ["repair_charge_types", "repair_charge_defaults"];
+/** Job cards and stickers the shop arranged, parents first: downloaded by a PC updated to 0112 (client.ts REFRESH 6). */
+export const REPAIR_LAYOUT_TABLES = ["repair_layouts", "repair_layout_versions", "repair_layout_choices"];
+/** The QR menu, with the codes on the tables: downloaded by a PC updated to 0118 (client.ts REFRESH 11). */
+export const QR_MENU_TABLES = ["tables_", "qr_menu_items", "qr_menu_categories", "qr_menu_slides", "qr_menu_designs"];

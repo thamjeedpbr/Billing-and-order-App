@@ -10,7 +10,7 @@ import { nextNumber } from "./numbering";
 import { AppError } from "@/lib/errors";
 import type { Session } from "@/lib/auth/session";
 import { assertOpenPeriod } from "./period-lock";
-import { publicToken } from "@/lib/db/tenant";
+import { linkBusiness, publicToken } from "@/lib/db/tenant";
 import { syncPaidCommissions } from "./commissions";
 
 /**
@@ -174,7 +174,7 @@ export async function insertDocument(tx: Tx, session: Session, args: { type: str
   const docDate = (args.header.docDate as Date | null | undefined) ?? new Date();
   // nothing new may land in a closed period (back-dated bills / returns / expenses)
   if (args.status !== "draft") await assertOpenPeriod(tx, bid, docDate);
-  const [doc] = await tx.insert(s.documents).values({ publicId: publicToken(bid, ulid()), businessId: bid, type: args.type, status: args.status, docNo, docDate, createdBy: session.user.id, ...args.totals, ...(args.header as object) } as typeof s.documents.$inferInsert).returning({ id: s.documents.id });
+  const [doc] = await tx.insert(s.documents).values({ publicId: publicToken(await linkBusiness(tx, bid), ulid()), businessId: bid, type: args.type, status: args.status, docNo, docDate, createdBy: session.user.id, ...args.totals, ...(args.header as object) } as typeof s.documents.$inferInsert).returning({ id: s.documents.id });
   const ids = await insertLines(tx, bid, doc!.id, args.lines);
   return { id: doc!.id, docNo, lineIds: ids };
 }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { fitScale } from "@/lib/text-width";
 import { BARCODE_TYPES, barcodeWidth, isBarcodeType, pickBarcode, type BarcodeType } from "@/lib/barcode";
 
 /**
@@ -167,7 +168,9 @@ export function fieldText(key: LabelField, item: LabelItem, t: LabelTemplate, ct
 
 // ---------- the layout ----------
 export type LabelEl =
-  | { kind: "text"; xMm: number; yMm: number; wMm: number; hMm: number; text: string; bold: boolean; mono?: boolean; align?: "left" }
+  | { kind: "text"; xMm: number; yMm: number; wMm: number; hMm: number; text: string; bold: boolean; mono?: boolean; /** none = centred */ align?: "left" | "right" }
+  /** a filled strip: a line, or one side of a box (repair print layouts) */
+  | { kind: "rule"; xMm: number; yMm: number; wMm: number; hMm: number }
   | { kind: "bar"; xMm: number; yMm: number; wMm: number; hMm: number; type: BarcodeType; value: string; modules: number };
 export type LabelLayout = { els: LabelEl[]; warnings: string[] };
 
@@ -294,9 +297,10 @@ function placeQrSide(rows: Row[], picked: ReturnType<typeof pickBarcode>, t: Lab
   if (wordsH(k) > innerH + 0.05) warnings.push("Too many lines for this label — some will be cut off");
   let y = PAD_Y + Math.max(0, (innerH - wordsH(k)) / 2);
   for (const r of lines) {
-    const h = fs * SIZE[r.line.size] * k;
-    els.push({ kind: "text", xMm: round2(x), yMm: round2(y + (h * LINE - h) / 2), wMm: round2(w), hMm: round2(h), text: r.line.text, bold: r.line.bold, align: "left" });
-    y += h * LINE;
+    // a long line gets smaller letters, so the job no. and the model are not cut
+    const full = fs * SIZE[r.line.size] * k, h = full * fitScale(r.line.text, r.line.bold, full, w, 0.7);
+    els.push({ kind: "text", xMm: round2(x), yMm: round2(y + (full * LINE - h) / 2), wMm: round2(w), hMm: round2(h), text: r.line.text, bold: r.line.bold, align: "left" });
+    y += full * LINE;
   }
   return { els, warnings: [...new Set(warnings)] };
 }

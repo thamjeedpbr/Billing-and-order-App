@@ -5,6 +5,7 @@ import { getDb } from "@/lib/db/client";
 import { calendarMonthTx, fleetProductsTx } from "@/lib/services/rental-desk";
 import { prefillHref } from "@/lib/rental-prefill";
 import { MonthCalendar, type MonthDay } from "@/components/rentals/MonthCalendar";
+import { FilterSheet } from "@/components/ui/phone";
 import { productColour } from "@/components/rentals/colours";
 import { EmptyState, LinkButton, PageHeader, Toolbar } from "@/components/ui";
 import type { SP } from "@/components/crud/SimpleCrudPage";
@@ -53,8 +54,8 @@ export default async function RentalCalendarPage({ searchParams }: { searchParam
       </Toolbar>
       {rows.length === 0 ? <EmptyState title="No rentable items at this fleet" hint="Set items up in Rental items & rates and move their stock to the fleet." /> : (
         <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
-          <table className="dt">
-            <thead><tr><th className="sticky left-0 z-[1] min-w-48 bg-white">Item</th>{days.map((d, i) => <th key={i} className="min-w-16 text-center text-[11px]">{dayFmt.format(d)}</th>)}</tr></thead>
+          <table className="dt dt-plain">
+            <thead><tr><th className="sticky left-0 z-[1] min-w-48 max-sm:min-w-32 bg-white">Item</th>{days.map((d, i) => <th key={i} className="min-w-16 text-center text-[11px]">{dayFmt.format(d)}</th>)}</tr></thead>
             <tbody>{rows.map((r) => (
               <tr key={r.key}>
                 <td className="sticky left-0 z-[1] bg-white"><div className="font-medium">{r.label}</div><div className="font-mono text-[11px] text-ink-soft">{r.sub}</div></td>
@@ -104,7 +105,20 @@ async function MonthView({ session, sp, loc, fleets, views }: { session: Awaited
   return (
     <div>
       <PageHeader title="Rental calendar" subtitle="Bookings by month, coloured by item. Click a day for its pickups and returns, or a booking to open it." actions={<LinkButton href="/rentals">Rentals</LinkButton>} />
-      <Toolbar>
+      {/* phones: view · month · filter in two short rows (docs/24 §4) */}
+      <div className="mb-3 flex flex-col gap-2 sm:hidden">
+        <FilterSheet bar={productId ? products.find((p) => p.id === productId)?.name ?? "One item" : "Month · All items"} items={[
+          { k: "links", label: "View", value: "month", options: [{ value: "month", label: "Month", href: href({}) }, { value: "units", label: "Units, two weeks", href: `/rentals/calendar?view=units&loc=${loc}` }] },
+          { k: "field", label: "Item", node: <select name="product" defaultValue={productId ?? ""} aria-label="Item"><option value="">All items</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select> },
+          ...(fleets.length > 1 ? [{ k: "links" as const, label: "Fleet", value: String(loc), options: fleets.map((f) => ({ value: String(f.id), label: f.name, href: `/rentals/calendar?loc=${f.id}&month=${month}` })) }] : []),
+        ]} />
+        <div className="flex items-center justify-between rounded-xl border border-line bg-white p-1">
+          <LinkButton href={href({ month: prevMonth })} variant="ghost" aria-label="Previous month">←</LinkButton>
+          <span className="text-[16px] font-semibold">{title}</span>
+          <LinkButton href={href({ month: nextMonth })} variant="ghost" aria-label="Next month">→</LinkButton>
+        </div>
+      </div>
+      <div className="max-sm:hidden"><Toolbar>
         {views}
         <LinkButton href={href({ month: prevMonth })}>←</LinkButton>
         <span className="min-w-32 text-center text-[13.5px] font-semibold">{title}</span>
@@ -114,9 +128,9 @@ async function MonthView({ session, sp, loc, fleets, views }: { session: Awaited
           <select name="product" defaultValue={productId ?? ""} className="h-[30px] rounded-md border border-line px-2 text-[13px]" aria-label="Item"><option value="">All items</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
           <button type="submit" className="h-[30px] rounded-md border border-line px-2 text-[12.5px] hover:border-accent">Show</button></form>
         {fleets.length > 1 && <span className="ml-auto flex gap-1">{fleets.map((f) => <LinkButton key={f.id} href={`/rentals/calendar?loc=${f.id}&month=${month}`} variant={f.id === loc ? "primary" : "secondary"}>{f.name}</LinkButton>)}</span>}
-      </Toolbar>
+      </Toolbar></div>
       <MonthCalendar days={days} bars={bars} locationId={loc} canCreate={can(session, "rental.create")} />
-      {shown.length > 0 && <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">{shown.map(([id, name]) => (
+      {shown.length > 0 && <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] max-sm:hidden">{shown.map(([id, name]) => (
         <a key={id} href={href({ product: productId === id ? null : id })} className="inline-flex items-center gap-1 hover:underline"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: productColour(id) }} />{name}</a>))}
         <span className="text-ink-soft">· red ring = overdue · faded = back</span></div>}
     </div>

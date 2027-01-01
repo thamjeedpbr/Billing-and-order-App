@@ -24,6 +24,7 @@ export function preset(kind: "today" | "1d" | "3d" | "1w" | "1m"): { start: stri
   if (kind === "today") {
     const a = new Date(now); a.setHours(8, 0, 0, 0);
     const b = new Date(now); b.setHours(20, 0, 0, 0);
+    if (b <= now) b.setDate(b.getDate() + 1); // after 8 pm the same evening is already over
     return { start: toLocalInput(a < now && now.getHours() >= 8 ? now : a), end: toLocalInput(b) };
   }
   const hours = { "1d": 24, "3d": 72, "1w": 168, "1m": 720 }[kind];

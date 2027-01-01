@@ -50,7 +50,7 @@ async function addLine(tx: Tx, documentId: number, lineNo: number, variationId: 
 // ---------- stock view ----------
 /** Stock at cost (a purchase-price figure): the same rule the Stock screen uses to show the value. */
 const stockValueVisible = (session: Session) => can(session, "product.view_purchase_price") || can(session, "stock.opening.view_value");
-export async function stockReport(session: Session, q: { search?: string; locationId?: number | null; filter?: "all" | "low" | "out" | "instock"; page?: number; pageSize?: number; categoryId?: number }) {
+export async function stockReport(session: Session, q: { search?: string; locationId?: number | null; filter?: "all" | "low" | "out" | "instock"; page?: number; pageSize?: number; categoryId?: number; noCount?: boolean }) {
   assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 50;
@@ -59,7 +59,7 @@ export async function stockReport(session: Session, q: { search?: string; locati
   if (q.locationId) conds.push(eq(s.stockLevels.locationId, q.locationId));
   const lf = locFilter(session); if (lf) conds.push(lf);
   if (q.categoryId) conds.push(eq(s.products.categoryId, q.categoryId));
-  if (q.search) conds.push(or(ilike(s.products.name, `%${q.search}%`), ilike(s.variations.sku, `%${q.search}%`))!);
+  if (q.search) conds.push(or(ilike(s.products.name, `%${q.search}%`), ilike(s.variations.sku, `%${q.search}%`), ilike(s.variations.barcode, `%${q.search.trim()}%`))!);
   if (q.filter === "low") conds.push(sql`${s.stockLevels.qtyOnHand} > 0 and ${s.products.alertQuantity} is not null and ${s.stockLevels.qtyOnHand} <= ${s.products.alertQuantity}`);
   if (q.filter === "out") conds.push(sql`${s.stockLevels.qtyOnHand} <= 0`);
   if (q.filter === "instock") conds.push(sql`${s.stockLevels.qtyOnHand} > 0`);
@@ -73,7 +73,8 @@ export async function stockReport(session: Session, q: { search?: string; locati
   }).from(s.stockLevels).innerJoin(s.variations, eq(s.variations.id, s.stockLevels.variationId)).innerJoin(s.products, eq(s.products.id, s.stockLevels.productId))
     .innerJoin(s.locations, eq(s.locations.id, s.stockLevels.locationId)).leftJoin(s.units, eq(s.units.id, s.products.unitId)).leftJoin(s.categories, eq(s.categories.id, s.products.categoryId)).where(where);
   const rows = await base.orderBy(s.products.name, s.variations.id, s.locations.id).limit(pageSize).offset((page - 1) * pageSize);
-  const tot = await db.select({ n: sql<number>`count(*)`, qty: sql<string>`coalesce(sum(${s.stockLevels.qtyOnHand}), 0)`, value: sql<string>`coalesce(sum((select sum(qty_remaining * unit_cost) from stock_layers sl where sl.variation_id = ${s.variations.id} and sl.location_id = ${s.stockLevels.locationId} and qty_remaining > 0)), 0)`, sale: sql<string>`coalesce(sum(${s.stockLevels.qtyOnHand} * ${s.variations.sellPriceInc}), 0)` })
+  // the totals and count (a stock_layers sum per row) only for page 1: a later scroll page keeps them
+  const tot = q.noCount ? [{ n: -1, qty: "0", value: "0", sale: "0" }] : await db.select({ n: sql<number>`count(*)`, qty: sql<string>`coalesce(sum(${s.stockLevels.qtyOnHand}), 0)`, value: sql<string>`coalesce(sum((select sum(qty_remaining * unit_cost) from stock_layers sl where sl.variation_id = ${s.variations.id} and sl.location_id = ${s.stockLevels.locationId} and qty_remaining > 0)), 0)`, sale: sql<string>`coalesce(sum(${s.stockLevels.qtyOnHand} * ${s.variations.sellPriceInc}), 0)` })
     .from(s.stockLevels).innerJoin(s.variations, eq(s.variations.id, s.stockLevels.variationId)).innerJoin(s.products, eq(s.products.id, s.stockLevels.productId)).where(where);
   // stock at cost is the purchase price: it leaves the server only for users who may see it
   if (!stockValueVisible(session)) return { rows: rows.map((r) => ({ ...r, costValue: "0" })), total: Number(tot[0]?.n ?? 0), page, pageSize, totals: { qty: tot[0]!.qty, value: "0", sale: tot[0]!.sale } };
@@ -95,7 +96,34 @@ export async function stockHistory(session: Session, q: { variationId: number; l
     // the running balance is a window over every movement, evaluated before LIMIT/OFFSET — so it stays right on page 7
     .where(and(...conds)).orderBy(desc(s.stockMovements.movedAt), desc(s.stockMovements.id)).limit(pageSize).offset((page - 1) * pageSize);
   const cnt = await db.select({ n: sql<number>`count(*)` }).from(s.stockMovements).where(and(...conds));
-  return { rows: rows.map((r) => ({ ...r, balance: new Decimal(r.balance ?? 0).toString() })), total: Number(cnt[0]?.n ?? 0), page, pageSize };
+  const taken = await batchesTaken(db, bid, rows.filter((r) => Number(r.m.quantity) < 0 && r.m.documentLineId != null).map((r) => r.m.id));
+  return { rows: rows.map((r) => ({ ...r, balance: new Decimal(r.balance ?? 0).toString(), batches: taken.get(r.m.id) ?? [] })), total: Number(cnt[0]?.n ?? 0), page, pageSize };
+}
+
+/**
+ * Which batches each stock-out took its units from (stock_layer_allocations), oldest pick first. A line's batches go on
+ * its first out-row only: later rows on the same line are cost corrections (stock.ts absorbBacklog). A cancelled bill
+ * handed its batches back, so it has none.
+ */
+type BatchTaken = { id: number; lot: string | null; docNo: string | null; docType: string | null; documentId: number | null; receivedAt: string; expiry: string | null; qty: string };
+async function batchesTaken(db: Pick<Tx, "execute">, bid: number, movementIds: number[]) {
+  const out = new Map<number, BatchTaken[]>();
+  if (!movementIds.length) return out;
+  const rows = await db.execute<{ mid: number; id: number; lot: string | null; doc_no: string | null; doc_type: string | null; doc_id: number | null; received_at: string; expiry: string | null; qty: string }>(sql`
+    select m.id as mid, l.id, l.lot_number as lot, d.doc_no, d.type as doc_type, d.id as doc_id, l.received_at, l.expiry_date::text as expiry, sum(a.quantity)::text as qty
+      from stock_movements m
+      join stock_layer_allocations a on a.document_line_id = m.document_line_id
+      join stock_layers l on l.id = a.layer_id and l.business_id = m.business_id and l.variation_id = m.variation_id and l.location_id = m.location_id
+      left join documents d on d.id = l.source_document_id
+     where m.business_id = ${bid} and m.id in ${movementIds} and m.type in ('sale', 'purchase_return', 'adjustment_out', 'transfer_out', 'production_out', 'refurbish_out')
+       and not exists (select 1 from stock_movements e where e.document_line_id = m.document_line_id and e.variation_id = m.variation_id and e.location_id = m.location_id and e.type = m.type and e.quantity < 0 and e.id < m.id)
+     group by m.id, l.id, d.id order by m.id, min(a.id)`);
+  for (const r of rows) {
+    const list = out.get(Number(r.mid)) ?? [];
+    list.push({ id: Number(r.id), lot: r.lot, docNo: r.doc_no, docType: r.doc_type, documentId: r.doc_id == null ? null : Number(r.doc_id), receivedAt: new Date(r.received_at).toISOString(), expiry: r.expiry, qty: new Decimal(r.qty).toString() });
+    out.set(Number(r.mid), list);
+  }
+  return out;
 }
 
 export async function batchReport(session: Session, q: { search?: string; locationId?: number | null; expiringDays?: number | null; onlyWithStock?: boolean; page?: number; pageSize?: number }) {

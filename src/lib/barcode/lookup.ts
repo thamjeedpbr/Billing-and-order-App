@@ -129,3 +129,8 @@ export function matchCategory<C extends { id: number; name: string; parentId: nu
   if (!best) return { categoryId: null, subCategoryId: null };
   return best.c.parentId ? { categoryId: best.c.parentId, subCategoryId: best.c.id } : { categoryId: best.c.id, subCategoryId: null };
 }
+
+/** The shop's "pieces" unit (pcs / piece / nos / each), or its only unit — what a product made from a scan is sold in. */
+export function pieceUnit<U extends { name: string; shortName: string }>(units: U[]): U | undefined {
+  return units.find((x) => /^(pcs?|pieces?|nos?|ea|each)$/i.test(x.shortName) || /^(pcs?|pieces?|nos?)$/i.test(x.name)) ?? (units.length === 1 ? units[0] : undefined);
+}

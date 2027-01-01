@@ -108,6 +108,14 @@ draft ─► confirmed ─► out ─► returned ─► closed
        - **use deposit for the balance** (moves deposit → bill payment, which is how a kept deposit becomes income);
        - collect any rest, or refund the rest of the deposit (cash, account or wallet).
        On confirm the bill is finalised (INV number). If nothing is due and the deposit is settled, the rental goes to `closed`.
+     - **Edit bill** (built 2026-12-31): correct a rental that is back and billed (`services/rental-bill-edit.ts`), from the rental or from its bill.
+       - Changes each item's rent, late fee and damage / loss, damaged or missing add-on charges, and the discount. A reason is required. The rental's own figures change, and the bill is built again from them; it keeps its number and date.
+       - It is the normal edit of a billed invoice (`editFinalSaleTx`), so the same limits hold: `sale.update`, the person's edit limit, no return on the bill, not a signed e-invoice / IRN / e-way bill, not a closed month. Each figure also needs its own right: `rental.edit_price` (rent), `.waive_late_fee`, `.charge_damage`, `.discount` or `.edit_price`.
+       - **Lower than what was paid:** deposit money comes off the bill first and is held again; any other money becomes the customer's advance. Or give it all back now (`rental.deposit_refund` for the deposit part, `payment.refund` for the rest).
+       - **Higher:** the customer's advance and the deposit still held (`rental.deposit_apply`) can pay it, then collect the rest or leave it due (`sale.credit_sale`).
+       - A closed rental with a deposit held again goes back to "Back — to settle" until it is refunded. One whose deposit is all used closes.
+       - Interim bills are not edited: rent can't go below what they already charged. A cancelled rental's bill is not edited here either.
+       - Timeline and audit log: old and new total, each change, the money and the reason. When the bill is locked, the rental page says why.
      - **Cancel** (confirmed or out):
        - pricing choice: none (cancel fee 0), a cancellation fee, or re-quote up to now (if it was out);
        - units still with the customer must be taken back first (Quikpair put them back in stock without a return);
@@ -126,7 +134,7 @@ draft ─► confirmed ─► out ─► returned ─► closed
 6. **Rates & add-ons:**
    - On the product page, a "Rental" tab: rentable tick, unit-tracked or bulk, rates per tier, insurance per tier, insurance terms, default deposit, rent tax category, product add-ons.
    - Settings › Rental › Add-ons holds general add-ons.
-7. **Messages** (templates and click-to-chat; Cloud API later):
+7. **Messages** (templates and click-to-chat; Cloud API later). The wording is edited in Settings › Message templates (modules/settings.md):
    - `rental.confirmed` (with the quote/bill link), `rental.reminder_pickup` (day before), `rental.reminder_return` (on the due day, morning), `rental.overdue`, `rental.closed` (bill and deposit refund).
    - The reminders run from the jobs queue (`enqueue('rental.reminders')`, daily, VPS timer).
 8. **Settings › Rental** (`rental.settings`):
@@ -376,3 +384,9 @@ create table serial_holds (                          -- maintenance; also used b
 - **Dashboard widget**: Today / Tomorrow switch for pickups and returns.
 - Small: Call link on the rental header, delete a quote with no bill or money (`rental.delete`), "Bill as half day" after the "Today 8–8" preset when an item has a half-day rate (no price permission needed, ≤ 12 h).
 - Schema: `contacts.id_*`, `rental_orders.commission_agent_id`, `rental_orders.insurance_terms`, `commission_rules.used_only` — needs a migration. Run `pnpm db:seed` for `rental.refund`.
+
+## Quikpair parity, round 3 (2026-12-10)
+- **Take money**: the deposit (or rent) still owed is filled in; a reference box for anything but cash. **Hand over** shows the total to take now.
+- **List**: "Delete quote" on a draft (`rental.delete`; refused once money or a bill exists).
+- **Customer page** `/r/[token]`: paid, still to pay, deposit held; while the items are out, "Ask to keep it longer" opens WhatsApp to the shop.
+- Not built: undo of one wrong payment (use Refund), automatic WhatsApp for confirmed / deposit refunded, quiet hours, suggesting the last agent.

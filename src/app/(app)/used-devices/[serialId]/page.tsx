@@ -73,8 +73,9 @@ export default async function DevicePage({ params, searchParams }: { params: Pro
         </>}
         actions={<DeviceActions
           device={{ serialId: d.serialId, deviceType: d.deviceType, specs: d.specs, status: d.status, listed: d.listed, imei2: d.imei2, model: d.model, storage: d.storage, ram: d.ram, colour: d.colour, batteryHealth: d.batteryHealth, included: d.included, condition: d.condition, grade: d.grade, remarks: d.remarks, askingPrice: d.askingPrice, minPrice: d.minPrice, marginScheme: d.marginScheme, buyPrice: d.money?.buyPrice ?? null, refurbishCost: d.money?.refurbishCost ?? null, paidTotal: d.paidTotal, grandTotal: d.grandTotal,
-            purchaseCancelled: d.purchaseStatus === "cancelled", title, imei: d.imei, needsIdProof,
-            sale: d.sale ? { docNo: d.sale.docNo, price: d.sale.price, walkIn: d.sale.walkIn } : null }}
+            purchaseCancelled: d.purchaseStatus === "cancelled", title, imei: d.imei, needsIdProof, sellerId: d.seller ? { type: d.seller.idProofType, number: d.seller.idProofNumber, address: d.seller.address } : null,
+            locationId: d.locationId, buyLocationId: d.buyLocationId,
+            sale: d.sale ? { docNo: d.sale.docNo, price: d.sale.price, walkIn: d.sale.walkIn, locationId: d.sale.locationId } : null }}
           settings={settings} sym={sym}
           methods={pay.methods.filter((m) => m.kind !== "credit")} accounts={pay.accounts}
           can={{ edit: can(session, "used_devices.edit"), refurbish: can(session, "used_devices.refurbish"), returnToSeller: can(session, "used_devices.return_to_seller"), cancel: can(session, "used_devices.cancel_buy"), editPrice: can(session, "used_devices.edit_buy_price"), repair: !!session.business!.enabledModules?.repair, sell: can(session, "pos.access"), paySeller: can(session, "used_devices.buy"),

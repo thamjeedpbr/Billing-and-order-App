@@ -1,4 +1,5 @@
 import "server-only";
+import { plModulesOn, type PlModule } from "@/lib/pl-modules";
 import { and, asc, eq, isNull, sql, type SQL } from "drizzle-orm";
 import Decimal from "decimal.js";
 import * as s from "@/lib/db/schema";
@@ -306,6 +307,8 @@ export type ProfileInput = {
   status: StaffStatus; leftOn: string | null; leavingReason: string | null; dateOfBirth: string | null; gender: string | null; nationality: string | null;
   address: string | null; emergencyName: string | null; emergencyPhone: string | null; notes: string | null;
   bankName?: string | null; bankAccountName?: string | null; bankAccountNo?: string | null; bankIban?: string | null; bankIfsc?: string | null; bankRouting?: string | null;
+  /** Profit & loss by module: the module their pay counts under; null = whole business, undefined = unchanged */
+  plModule?: PlModule | null;
 };
 
 /**
@@ -331,6 +334,7 @@ export async function saveProfileTx(tx: Tx, session: Session, input: ProfileInpu
   if (!code) code = await nextNumber(tx as never, { businessId: bid, docType: "staff", timeZone: session.business!.timeZone, fyStartMonth: session.business!.fyStartMonth ?? 4 });
   const [dup] = await tx.select({ id: s.staffProfiles.userId }).from(s.staffProfiles).where(and(eq(s.staffProfiles.businessId, bid), eq(s.staffProfiles.employeeCode, code), sql`${s.staffProfiles.userId} <> ${input.userId}`)).limit(1);
   if (dup) throw new AppError("Another staff member has this code", "employeeCode");
+  if (input.plModule && !plModulesOn(session.business?.enabledModules).includes(input.plModule)) throw new AppError("That module is switched off", "plModule");
   const bank = can(session, "hrm.pay_details")
     ? Object.fromEntries(BANK_KEYS.map((k) => [k, input[k]?.trim() || null]))
     : {};
@@ -340,6 +344,7 @@ export async function saveProfileTx(tx: Tx, session: Session, input: ProfileInpu
     status: input.status, leftOn: leaving ? input.leftOn : null, leavingReason: leaving ? input.leavingReason : null,
     dateOfBirth: input.dateOfBirth, gender: input.gender, nationality: input.nationality, address: input.address,
     emergencyName: input.emergencyName, emergencyPhone: phone.value, notes: input.notes, ...bank,
+    ...(input.plModule !== undefined ? { plModule: input.plModule } : {}),
     // a moved end date is a new alert: send it again
     notified: { contract: cur && cur.contractEndsOn === input.contractEndsOn ? cur.notified?.contract : undefined, probation: cur && cur.probationEndsOn === input.probationEndsOn ? cur.notified?.probation : undefined },
   };

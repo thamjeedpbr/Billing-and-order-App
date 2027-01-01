@@ -3,6 +3,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { listen, type Live } from "./realtime";
+import { dataDir } from "./companies";
 import { collectScalesOnce } from "./scale-agent";
 
 /**
@@ -23,7 +24,7 @@ export function runLocalPrinting(url: string, jobSecret: string): NodeJS.Timeout
 }
 
 // ---- the key (kept encrypted like the device token) ----
-const keyFile = () => path.join(app.getPath("userData"), "print-agent.key");
+const keyFile = () => path.join(dataDir(), "print-agent.key"); // the open company's (docs/39)
 export const KEY_FORMAT = /^BOPA-\d+-[A-Za-z0-9_-]{30,}$/;
 export function readAgentKey(): string | null {
   if (!existsSync(keyFile())) return null;

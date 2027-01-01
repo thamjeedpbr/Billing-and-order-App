@@ -6,6 +6,7 @@ import * as s from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
 import { assertServerSession, can, type Session } from "@/lib/auth/session";
 import { logEvent } from "@/lib/db/log";
+import { profitPercent } from "@/lib/profit";
 import { rulesForCategory, pickRule } from "./tax";
 import { syncVariantPrices } from "./variants";
 import type { Tx } from "./stock";
@@ -173,8 +174,7 @@ export async function applyPriceChanges(tx: Tx, session: Session, changes: Price
     if (c.purchasePriceExc != null || c.sellPriceInc != null) {
       const f = await nominalRate(tx, bid, v.tax == null ? null : Number(v.tax), rates);
       const pur = new Decimal(c.purchasePriceExc ?? v.pur), sell = new Decimal(c.sellPriceInc ?? v.sell), sellExc = sell.div(f);
-      const profit = pur.gt(0) ? sellExc.minus(pur).div(pur).mul(100) : new Decimal(0);
-      base.push(sql`(${c.variationId}::bigint, ${pur.toFixed(4)}::numeric, ${pur.mul(f).toFixed(4)}::numeric, ${sellExc.toFixed(4)}::numeric, ${sell.toFixed(4)}::numeric, ${profit.toFixed(4)}::numeric)`);
+      base.push(sql`(${c.variationId}::bigint, ${pur.toFixed(4)}::numeric, ${pur.mul(f).toFixed(4)}::numeric, ${sellExc.toFixed(4)}::numeric, ${sell.toFixed(4)}::numeric, ${profitPercent(sellExc, pur)}::numeric)`);
     }
     for (const [g, price] of Object.entries(c.prices ?? {})) {
       groupDel.push(sql`(${c.variationId}::bigint, ${Number(g)}::bigint)`);

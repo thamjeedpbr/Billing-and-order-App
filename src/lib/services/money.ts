@@ -5,6 +5,7 @@ import { z } from "zod";
 import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
+import { shopDayOf } from "@/lib/shop-day";
 import { action, AppError } from "@/lib/actions";
 import { can, requireSession } from "@/lib/auth/session";
 import { cancelMoneyVoucherTx, contactModes, modesFor, postMoneyVoucherTx, voucherSchema, type PartyKind, type RowMode } from "./money-post";
@@ -146,7 +147,7 @@ export async function partySnapshot(kind: PartyKind, id: number, side: "customer
   if (!can(session, "expense.view_all") && !can(session, "expense.view_own")) return null;
   const own = can(session, "expense.view_all") ? undefined : eq(s.documents.createdBy, session.user.id);
   const where = and(eq(s.documents.businessId, bid), eq(s.documents.type, "expense"), eq(s.documents.status, "final"), kind === "expense" ? eq(s.documents.expenseCategoryId, id) : eq(s.documents.expenseForUserId, id), own);
-  const monthStart = sql`date_trunc('month', now() at time zone ${session.business!.timeZone ?? "Asia/Kolkata"})`;
+  const shop = shopDayOf(session.business), monthStart = shop.begins(sql`date_trunc('month', ${shop.clock(sql`now()`)})::date`); // as on the Expenses list
   const [name, [m], recent] = await Promise.all([
     kind === "expense"
       ? db.select({ name: s.expenseCategories.name }).from(s.expenseCategories).where(and(eq(s.expenseCategories.id, id), eq(s.expenseCategories.businessId, bid))).then((r) => r[0]?.name)
@@ -194,8 +195,9 @@ export async function voucherEntries(direction: "in" | "out", date: string): Pro
       coalesce(c.display_name, ed.party, (select l.name from ledgers l where 'ledger:' || l.id = p.ledger_key),
         (select trim(u.first_name || ' ' || coalesce(u.last_name, '')) from users u where 'staff:' || u.id = p.ledger_key),
         case when p.transfer_id is not null then (select (case when p2.direction = 'in' then 'To ' else 'From ' end) || a2.name from payments p2 join payment_accounts a2 on a2.id = p2.account_id
-                                                   where p2.transfer_id = p.transfer_id and p2.id <> p.id limit 1) end) as party,
-      case when p.transfer_id is not null then 'Transfer' when p.ledger_key like 'staff:%' then (case when p.direction = 'out' then 'Salary / advance paid' else 'Advance returned' end) when p.ledger_key is not null then 'Ledger'
+                                                   where p2.transfer_id = p.transfer_id and p2.id <> p.id limit 1) end,
+        case when v.reason = 'branch' then (select 'To ' || a3.name from payment_accounts a3 where a3.id = v.to_account_id) when v.reason = 'adjust' then acc.name end) as party,
+      case when v.reason = 'adjust' then 'Adjustment' when v.reason = 'share' then 'Profit share' when v.reason = 'branch' and v.confirmed_at is null and v.cancelled_at is null then 'Transfer, on the way' when p.transfer_id is not null then 'Transfer' when p.ledger_key like 'staff:%' then (case when p.direction = 'out' then 'Salary / advance paid' else 'Advance returned' end) when p.ledger_key is not null then 'Ledger'
            when ed.party is not null then ed.what
            -- an expense on the voucher cancelled later: its money came back by a refund (review M4)
            when exists (select 1 from payments r where r.refund_of_payment_id = p.id and r.deleted_at is null) then 'Given back'
@@ -211,10 +213,10 @@ export async function voucherEntries(direction: "in" | "out", date: string): Pro
     join payment_methods pm on pm.id = p.payment_method_id
     left join payment_accounts acc on acc.id = p.account_id
     left join contacts c on c.id = p.contact_id
-    left join lateral (select coalesce(trim(u.first_name || ' ' || coalesce(u.last_name, '')), ec.name) as party,
-                              case when d.expense_for_user_id is not null then ec.name else 'Expense' end as what, d.notes
+    left join lateral (select coalesce(trim(u.first_name || ' ' || coalesce(u.last_name, '')), ec.name, al.name) as party,
+                              case when d.expense_for_user_id is not null then ec.name when d.asset_ledger_id is not null then 'Asset' else 'Expense' end as what, d.notes
                          from payment_allocations pa join documents d on d.id = pa.document_id and d.type = 'expense'
-                         left join expense_categories ec on ec.id = d.expense_category_id left join users u on u.id = d.expense_for_user_id
+                         left join expense_categories ec on ec.id = d.expense_category_id left join users u on u.id = d.expense_for_user_id left join ledgers al on al.id = d.asset_ledger_id
                         where pa.payment_id = p.id limit 1) ed on true
     where v.business_id = ${bid} and v.direction = ${direction} and (v.voucher_date at time zone ${tz})::date = ${date}::date and ${own} and ${myLocationsSql(session, "v.location_id")}
       and (p.deleted_at is null or v.cancelled_at is not null)

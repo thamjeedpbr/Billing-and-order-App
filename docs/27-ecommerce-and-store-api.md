@@ -238,7 +238,7 @@ ERP, so nothing is designed per shop in code.
 
 1. `POST /orders` → a store service (`services/store-orders.ts`) re-prices the cart (as `/cart/quote`), then creates a
    `sales_order` through the same `insertDocument` path as `createSalesOrder`: `source = 'web'`, status **`draft`**
-   (= "Online — to confirm"), the linked customer, order type, address, delivery charge, notes. It runs as a system
+   (= "Online, to accept"), the linked customer, order type, address, delivery charge, notes. It runs as a system
    actor "Online store" (no staff session), and calls `notifyLocation` for the store's shop.
 2. **Website / cloud counters:** appears instantly. **Hybrid shop PC:** ~1 s (online) or on reconnect (offline).
    Staff hear the chime, open it, check stock / weight, and **Confirm** (existing button: reserves stock, sends kitchen
@@ -463,6 +463,9 @@ automatically — the customer's Cancel on the shop front, and staff's **Cancel 
 `ecommerce.refund`). Online payments are in the day book under the Razorpay method; Razorpay's settlement to the
 bank is a normal transfer entry later (v1: by hand).
 
+**The QR menu** (docs/41) takes payments with the same account, books and refunds, by its own switch. Money of the shared
+"Walk-in customer" that no order or bill took is always refunded, never kept as an advance.
+
 **Data (migration 0045):** `ecom_payment_accounts` (business database, local-only, not synced: provider, mode, key id,
 sealed secrets with their last four, webhook token, checked at / error, the switches, **When the bill is less**) and
 `ecom_online_payments` (local-only: purpose order / bill / account, the Razorpay order and payment, amount, status,
@@ -477,7 +480,8 @@ Settings that are now Worker secrets move to screens:
   the platform's own Razorpay account for subscriptions (docs/19 L4). Stored in the control-database table
   `platform_settings` (key → value, secrets sealed, shown by their last four; `lib/platform-settings.ts`), read per
   request. Each row shows where its value comes from (Set here / From the server / Not set); the Worker secret stays
-  the fallback, so nothing breaks before an admin fills the screen. *Built 2026-11-21.*
+  the fallback, so nothing breaks before an admin fills the screen. *Built 2026-11-21.* Firebase, for messages to the
+  Android app, is there too (docs/23 §New orders with the app closed, 2027-01-01).
 - The map routing server (`NEXT_PUBLIC_OSRM_URL`) stays a build setting: it is read in the browser bundle, which is
   built before any database can be asked.
 - **Each business** keeps its own integrations in its own screens (Razorpay above; its WhatsApp number is already in
@@ -569,7 +573,7 @@ idempotent order placement, tenant isolation per key, and the sync round-trip (w
 
 **Online orders in the shop's screens, and categories with products (mock-up `docs/mockups/online-orders-in-sales.html`): built.**
 - Sales orders: an **Online** tag after the number (blue row edge; delivery / pickup · guest / signed in under the
-  date), **From: All / Online / In shop** (`from` in the address), an **Online — to confirm** tile (count, oldest,
+  date), **From: All / Online / In shop** (`from` in the address), an **Online, to accept** tile (count, oldest,
   how many paid online; only with the module), and the payment column says Paid online ₹X · UPI / Online · not paid /
   Cash on delivery. The POS pending-orders list shows the tag too (online orders reach it once confirmed).
 - Adding products online switches their categories (and parent categories) on in Online categories; one the shop
@@ -601,7 +605,7 @@ idempotent order placement, tenant isolation per key, and the sync round-trip (w
   changed answers `CART_CHANGED` with the line as `field`; minimum order `MIN_ORDER`; delivery charge / free above.
   Payment: cash on delivery or pay at pickup.
 - The order is a draft `sales_order`, `source = 'web'`, made by the business's first active user, the location told
-  after the transaction. Staff confirm it as any order ("Online — to confirm", **Confirm order**).
+  after the transaction. Staff confirm it as any order ("Online, to accept", **Accept**).
 - Guests: `guest { phone, name, email?, address? }`, the pin required for delivery unless `guestPin` is off; linked
   quietly to the active customer with that number (advisory lock), else a new customer; an inactive one or a blocked
   number → `ORDER_REFUSED`. Nothing a guest types changes the customer. Limits: 3 an hour per number, 10 a day per

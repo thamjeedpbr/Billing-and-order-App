@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
-import { can, ForbiddenError, requireSession } from "@/lib/auth/session";
+import { can, ForbiddenError } from "@/lib/auth/session";
+import { pageSession } from "@/lib/auth/page-session";
 import { getSettlement } from "@/lib/services/settlement";
 import { fmtDate, num2 } from "@/lib/format";
 import { REASON_LABELS } from "@/lib/hrm-labels";
@@ -8,7 +9,7 @@ import { PrintShell } from "@/components/print/templates/shell";
 
 /** docs/32 §9 — the final settlement on A4, with the working of each line, for the person to sign. Auto-prints. */
 export default async function SettlementPrint({ params }: { params: Promise<{ id: string }> }) {
-  const session = await requireSession();
+  const session = await pageSession();
   if (!can(session, "hrm.payroll.create")) throw new ForbiddenError("hrm.payroll.create");
   const st = await getSettlement(session, Number((await params).id));
   if (!st) notFound();

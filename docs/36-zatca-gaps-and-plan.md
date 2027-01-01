@@ -26,6 +26,8 @@ So what is built is correct. The gaps below are features ZATCA defines that the 
 | C6 | **Non-SAR bills**: the SAR TaxTotal repeats the foreign amount. | BR-KSA-68: tax total in SAR at the exchange rate. | Wrong for USD / AED bills | Exchange rate on the bill → SAR TaxTotal converted. |
 | C7 | **Payment means** is always 10 (cash). | BT-81 should say how it was paid (10 cash, 48 card, 30 / 42 transfer, 1 other / credit). | Always cash | Map from the bill's payment methods. |
 | C8 | **Education / healthcare to citizens** (VATEX-SA-EDU / HEA) need the buyer's national ID. | BR-KSA-49. | Not checked | Ask for the national ID when such a line is billed. |
+| C10 | **A note's B2B / B2C kind came from the customer's record at the time of the note**, so a note against a B2B bill became B2C if the VAT number was removed since (and the other way round). | E-Invoicing Detailed Guideline §4.3: "The type of credit/debit note follows the type of invoice that they are issued against"; the buyer is the bill's. | ✅ Fixed 2026-12-07 | A credit note (return, price-only), debit note or advance refund takes the kind, export flag and buyer VAT / other ID from its bill's signed XML (`lib/zatca/parent.ts`); the customer's record decides only when ZATCA never had the bill. A device that can't issue the bill's kind refuses the note before it is saved. |
+| C11 | **KSA-5 (supply date) on a standard note was the note's date.** | Data dictionary: on a credit / debit note KSA-5 "acts as the original supply date". | ✅ Fixed 2026-12-07 | A standard note's ActualDeliveryDate is its bill's date. |
 
 ## 3. Gaps — document types ZATCA has and the app can't issue
 
@@ -158,15 +160,82 @@ Signing never needs the internet, so only the *sending* waits.
   permission (`settings.business`).
 - **Rule** (`lib/einv/send-schedule.ts` → `sendAt`): a **B2C** bill's `zatca_submit` job gets `run_after` = the next set
   time, but **never more than 20 hours after the sale** (`LATEST_SEND_HOURS`) — ZATCA's limit is 24 h, 4 h are kept for
-  retries. **B2B** (standard, clearance) is always sent straight away: the buyer can't have it until it is cleared.
+  retries. **B2B** (standard, clearance) has its own choice (asked 2026-12-07): **Straight away** (default, recommended)
+  or **At the set times** — so a shop can run B2B now + B2C at set times, both at set times, or B2B at set times + B2C
+  now. Kept as `sendSchedule.b2b` (`"instant" | "scheduled"`); `scheduleOfKind()` picks each bill's schedule. ZATCA has
+  no 24-hour rule for B2B — clearance comes before the buyer may have the invoice — so while a B2B invoice waits it
+  prints as *awaiting clearance*, and the settings card warns about that when the option is picked.
 - **Offline:** the job sits in the device's own database (each PC / tablet is its own EGS unit). A device that is off
   or offline at the set time sends on its next cron run once it is back (desktop: every 5 min; Android: while the app
   is open). Changing the schedule doesn't move bills already waiting.
 - **Send now** (Bills tab, device row, *Send again*) always sends straight away.
 - **Monitoring:** a bill only waiting for its time (job queued, never tried, `run_after` in the future —
   `WAITING_FOR_ITS_TIME`) is not "waiting more than 12 hours" in the Monitor alert or the hourly watch email; once its
-  time has passed without a send it counts again. The Sending queue card shows "N B2C bills waiting for the set send
+  time has passed without a send it counts again. The same goes for the "B2B not cleared yet" alert and watch email. The Sending queue card shows "N B2C bills waiting for the set send
   time — next at …". The 24-hour clock (h left / due within 6 h / late) is unchanged.
 - Tests: `tests/send-schedule.test.ts` (the rule, time zones, the 20 h cap), `tests/send-schedule-db.test.ts` (job held
-  until the time, no overdue alert while held, overdue once the time has passed).
+  until the time, no overdue alert while held, overdue once the time has passed; B2B now while B2C waits, then B2B
+  held at the set times with no "not cleared" alert while it waits).
 - Not yet: an Android background task (WorkManager) to send at the set time while the app is closed.
+
+## 8. Bills signed on a test device — "Sign again on Production" (asked 2026-12-05, built)
+
+Compared with the aipos ZATCA module, which has *Delete testing invoices* (it drops the ZATCA records of bills sent to
+the developer portal / simulation, so they sync again in core mode). Here a bill signed on a **Developer sandbox** or
+**Simulation** device stayed signed with the test certificate after a Production device was set up: never in ZATCA's
+live system, not picked up by "Sign missing bills", and locked against edits.
+
+- **Which bills** (`services/zatca.ts TEST_SIGNED_SQL`): signed on a unit whose env isn't `production`, in a shop that
+  now signs on a Production unit (chosen as `unitForShop` does: the shop's own active unit, else the business-wide one).
+  A shop that still signs on its own test device is left alone. `zatcaTestSigned` counts all test-signed bills and the
+  ones ready.
+- **Sign again on Production** (`zatcaResignTestBills`, Settings › ZATCA › Devices & setup, card at the top): oldest
+  first (200 a press), each in its own transaction — the pre-flight check, the test signature moved to `zatca_versions`
+  (the bill's history), signed on the Production device (new UUID, next counter in the live chain) and queued for ZATCA
+  under the send times. A bill that fails (missing buyer details, …) keeps its test signature and is listed in the
+  message; the rest go on. Logged `zatca / resigned_production`.
+- **Monitor**: a red alert "N bills were signed on a test device …" linking to the button. Before a Production device
+  exists the Devices card says to set one up first.
+- Not done: unlocking test-signed bills for edit / cancel (editing doesn't re-sign, so the bill would drop out of
+  ZATCA); a bill printed while on a test device carries the test QR until it is signed again.
+- Tests: `tests/zatca-test-bills.test.ts`.
+
+## 9. PCs and the website — every PC's bills seen in the cloud, sent from there when a PC is offline (asked 2026-12-08, built)
+
+Before: each PC was its own EGS unit and every ZATCA table was local to it (sync `LOCAL_TABLES`). The website saw a PC's
+bills but nothing about their ZATCA side (status, errors, device, QR); a reprint there carried the Phase 1 QR; a bill
+whose PC stayed offline never reached ZATCA; and a website (or another PC) with its own device counted every other PC's
+bills as "not signed" — **Sign them** signed them a second time and sent a second invoice for the same sale.
+
+- **Only own bills sign** (`services/zatca.ts OWN_NODE_SQL`): a bill signs only on the node that made it
+  (`documents.origin_node` = `sync_node()`, the placeholder `L`, or empty = before sync). `MISSING_SQL` (the "not signed"
+  count, tab and button), `zatcaSignTx`, `unitForShop`, `TEST_SIGNED_SQL`, retiring units and renewing use this
+  database's own units only (`zatca_units.node is null`).
+- **Up** (`lib/sync/zatca-up.ts`, end of each sync run after the bills themselves): the PC's units — details, counter,
+  last hash, certificate and the **production login (token + secret)**, never the private key — then its signed bills
+  (XML, hash, QR, status, ZATCA's messages, cleared XML, its send time), replaced versions and sends, to
+  `POST /api/sync/zatca` (device token; `services/zatca-remote.ts syncZatca`). The website keeps them in the same tables
+  with `node` = the PC (S1…) and `node_name`; rows refer to bills and shops by `uid`. What went up is marked `up_at`
+  (a row's version is `coalesce(updated_at, created_at)`); a row whose bill hasn't reached the website yet waits for the
+  next run. A website without the endpoint (older version) is ignored — the bills' own sync never fails for it.
+- **Sent from the website when overdue** (`queueOverduePcBills`, every cron tick): a PC's bill still waiting
+  `CLOUD_SEND_AFTER_MINUTES` (60) after it was signed or after its send time goes to the ordinary `zatca_submit` job,
+  which sends **the same signed XML with that PC's login**. ZATCA can't get two invoices: a second send of the same UUID
+  answers 409, taken as accepted. *Send now* / *Send N waiting now* on the website send a PC's bill at once.
+- **Down**: the answer (status, messages, cleared XML + ZATCA's QR, the website's sends) comes back with the PC's next
+  run (`applyAnswer`): taken only for the same UUID and never over an answer the PC already has; the PC's own queued
+  send job is closed; the website's sends show in the bill's history (`zatca_attempts.node = 'W'`, never sent back up).
+  The PC acknowledges; until then a stale "waiting" from the PC never undoes the website's answer (`storeDoc`).
+- **Screens on the website**: Bills tab — "Signed on" filter (everywhere / this website / each PC), the PC under
+  "Shop · device · counter", the PCs' devices in the Device filter and the XML archive, CSV column; bill panel — "Signed
+  on PC …" and why Fix and sign again is on that PC; Monitor — each PC device with "on PC … · copied <time>" (no
+  Renew there); Devices & setup — "Units on your PCs" (read-only); the bill page's ZATCA card says which PC signed it.
+  Alerts, the owner's hourly email, Super admin › ZATCA, the print QR and credit notes (`lib/zatca/parent.ts`) read the
+  copies like their own rows. Each PC still shows only its own devices and bills.
+- **Desktop key**: the desktop app had no `DB_CRED_KEY`, so setting up a device on a PC failed when sealing its key.
+  Each install now makes its own key once and keeps it with its other secrets (`desktop/src/secrets.ts` `credKey`).
+- Refused on the website for a PC's device or bill: Fix and sign again, Renew, set up again, Sign again on Production.
+- Migration `0093_zatca_cloud_copy`. Tests: `tests/sync-zatca.test.ts` (PC and website databases: up, not signed twice,
+  overdue send with the PC's login, answer down, acknowledged).
+- Not done: a PC told to sign again (a rejected bill) from the website — it is fixed on the PC; the website's copy of a
+  PC device's chain is checked "as sent up so far".

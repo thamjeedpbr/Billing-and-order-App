@@ -15,5 +15,11 @@ export function syncOwnerOf(e: unknown): string | null {
   }
   return null;
 }
+/** The database refused a change because the business is moving, or has moved, to its shop PC (docs/40, sync_capture). */
+export function businessClosed(e: unknown): boolean {
+  for (let x = e, n = 0; x && n < 5; x = (x as { cause?: unknown }).cause, n++) if ((x instanceof Error ? x.message : String(x)).includes("BUSINESS_CLOSED")) return true;
+  return false;
+}
+export const CLOSED_MESSAGE = "This business works on its shop PC now. Nothing was saved here.";
 export const syncOwnerMessage = (node: string) =>
   node === "W" ? "This bill was made on the website — change it there." : `This bill was made on PC ${node} — change it on that PC (bills belong to the counter that made them).`;

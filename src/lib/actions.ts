@@ -1,8 +1,10 @@
+import { pingSync } from "@/lib/sync/ping";
 import type { ZodType } from "zod";
 import { unstable_rethrow } from "next/navigation";
 import { requirePermission, requireSession, requireSuperAdmin, ForbiddenError, ReadOnlyError, READ_ONLY_MESSAGE, UnauthenticatedError, type Session } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
-import { AppError, syncOwnerMessage, syncOwnerOf } from "@/lib/errors";
+import { businessClosed, CLOSED_MESSAGE, AppError, syncOwnerMessage, syncOwnerOf } from "@/lib/errors";
+import { withRequestCache } from "@/lib/request-cache";
 export { AppError };
 
 /**
@@ -39,7 +41,8 @@ export function superAction<I, O>(opts: { schema: ZodType<I>; run: (input: I, se
 
 function guarded<I, O>(schema: ZodType<I>, auth: () => Promise<Session>, run: (input: I, session: Session) => Promise<O>) {
   const opts = { schema, run };
-  return async (raw: unknown): Promise<ActionResult<O>> => {
+  // one request cache per call: the sign-in check, session and business database are looked up once (request-cache.ts)
+  return (raw: unknown): Promise<ActionResult<O>> => withRequestCache(async (): Promise<ActionResult<O>> => {
     const parsed = opts.schema.safeParse(raw);
     if (!parsed.success) {
       const fieldErrors: Record<string, string[]> = {};
@@ -57,7 +60,8 @@ function guarded<I, O>(schema: ZodType<I>, auth: () => Promise<Session>, run: (i
       if (e instanceof ReadOnlyError) return { ok: false, error: { code: "FORBIDDEN", message: READ_ONLY_MESSAGE } };
       if (e instanceof ForbiddenError) return { ok: false, error: { code: "FORBIDDEN", message: `You need permission: ${e.permission}` } };
       const { TenantUnavailableError } = await import("@/lib/db/tenant");
-      if (e instanceof TenantUnavailableError) return { ok: false, error: { code: "FORBIDDEN", message: e.reason === "disabled" ? "This business is switched off — contact us to turn it back on." : "Your business isn't available right now — try again shortly." } };
+      if (e instanceof TenantUnavailableError) return { ok: false, error: { code: "FORBIDDEN", message: e.reason === "disabled" ? "This business is switched off — contact us to turn it back on." : e.reason === "moving" || e.reason === "returning" || e.reason === "offline_only" ? CLOSED_MESSAGE : "Your business isn't available right now — try again shortly." } };
+      if (businessClosed(e)) return { ok: false, error: { code: "FORBIDDEN", message: CLOSED_MESSAGE } };
       if (e instanceof AppError) return { ok: false, error: e.field ? { code: "VALIDATION", message: e.message, fieldErrors: { [e.field]: [e.message] } } : { code: (e.code as "STOCK" | "ZATCA" | undefined) ?? "CONFLICT", message: e.message } };
       const owner = syncOwnerOf(e);
       if (owner) return { ok: false, error: { code: "CONFLICT", message: syncOwnerMessage(owner) } };
@@ -65,19 +69,5 @@ function guarded<I, O>(schema: ZodType<I>, auth: () => Promise<Session>, run: (i
       // Never forward a raw error: driver messages carry SQL, table and constraint names. Services use AppError for user-facing text.
       return { ok: false, error: { code: "INTERNAL", message: "Something went wrong. Try again." } };
     }
-  };
-}
-
-/**
- * After a successful action on the website: tell the company's PCs to pull now (near-instant sync, lib/sync/notify.ts).
- * Runs after the response is sent; outside a request (tests, scripts) it is simply skipped.
- */
-function pingSync(businessId: number | null | undefined) {
-  if (!businessId || process.env.APP_RUNTIME === "desktop") return;
-  void (async () => {
-    try {
-      const { after } = await import("next/server");
-      after(async () => (await import("@/lib/sync/notify")).notifySync(businessId, { onlyIfChanged: true }));
-    } catch { /* not in a request */ }
-  })();
+  });
 }

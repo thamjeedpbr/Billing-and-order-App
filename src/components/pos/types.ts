@@ -46,8 +46,25 @@ export function lineMath(l: Line) {
   return { inc, exc, total: inc.mul(l.quantity), tax: inc.minus(exc).mul(l.quantity) };
 }
 
+/** The bill discount on a cart and what is left to pay (the server works it out again: documents.ts computeTotals). */
+export function billMath(sub: Decimal, type: "" | "fixed" | "percentage", value: string, roundToWhole: boolean) {
+  const disc = type === "percentage" ? sub.mul(D(value)).div(100) : D(value);
+  const raw = Decimal.max(sub.minus(disc), 0);
+  return { disc, total: roundToWhole ? raw.toDecimalPlaces(0) : raw.toDecimalPlaces(2) };
+}
+/** The cart's bill discount, as the Simple pay sheet shows and changes it. */
+export type BillDiscount = {
+  type: "" | "fixed" | "percentage"; value: string;
+  /** the items before the discount */ subtotal: string;
+  roundToWhole: boolean;
+  /** pos.discount; without it a discount already on the bill is only shown */ canEdit: boolean;
+  onChange: (type: "fixed" | "percentage", value: string) => void;
+};
+
 export type Done = {
   id: number; docNo: string | null; change: string; total: string; tokenNo?: string | null; isOrder?: boolean;
+  /** Order now, pay later (Settings › POS settings): nothing more to do on this screen; the order is on ORDERS. */
+  quick?: boolean;
   /** Left to pay on the bill (on account / part paid); absent or 0 = paid in full. */
   due?: string;
   /** Billed order that can be handed over from the receipt popup. */

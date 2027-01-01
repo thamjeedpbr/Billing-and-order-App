@@ -33,6 +33,8 @@ export const contacts = pgTable("contacts", {
   openingBalanceType: text("opening_balance_type").notNull().default("receivable"),
   openingDate: date("opening_date"),
   isDefault: boolean("is_default").notNull().default(false),  // walk-in customer
+  /** modules/loyalty.md: enrolled in the loyalty programme (counts only when Settings › Loyalty says "members only") */
+  loyaltyMember: boolean("loyalty_member").notNull().default(false),
   isActive: boolean("is_active").notNull().default(true),
   whatsappOptOut: boolean("whatsapp_opt_out").notNull().default(false),
   publicToken: text("public_token").unique(),
@@ -45,6 +47,8 @@ export const contacts = pgTable("contacts", {
   // Saudi Arabia (ZATCA, docs/36 C3): the buyer's other ID on a tax invoice — scheme CRN | MOM | MLS | 700 | SAG | NAT | GCC | IQA | PAS | OTH
   buyerIdScheme: text("buyer_id_scheme"),
   buyerId: text("buyer_id"),
+  // UAE (docs/37 U1): the same two hold TL | EID | PAS | CD and its number; this is who issued the licence, or the passport's country (2 letters)
+  buyerIdAuthority: text("buyer_id_authority"),
   // UAE (docs/37 §1.4): in the seller's own VAT tax group — its bills are excluded from e-invoicing until 31 Dec 2028
   einvExcluded: boolean("einv_excluded").notNull().default(false),
   customFields: jsonb("custom_fields").notNull().default(sql`'{}'::jsonb`).$type<Record<string, unknown>>(),

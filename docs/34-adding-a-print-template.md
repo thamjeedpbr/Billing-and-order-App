@@ -9,7 +9,7 @@ templates and changes its header, headings, footer, colour and so on without cod
 Say "add a new print template" and give:
 
 1. **The design** — a photo, PDF, screenshot or sample invoice. Mark anything that must match exactly.
-2. **Paper** — A4, or thermal 80 / 58 mm.
+2. **Paper** — A4, or thermal 80 / 58 mm. Thermal: only `#000` and `#fff` (a thermal head prints grey as dots); check 58 mm with Print darkness on Dark.
 3. **Country** — if it is for one country (Saudi Arabia, UAE, India, …), and any rules it must follow (e.g. "buyer's VAT no. always shown", "QR always on").
 4. **Documents** — which ones it prints: sales invoice, POS bill, credit note, quotation, sales order, delivery note, purchase order / GRN, purchase return.
 5. **Name** — how it shows in the Library (e.g. "Qatar · bilingual"), and whether it should be the **default** for that country.
@@ -71,4 +71,9 @@ does not need to be in the design as fixed text — it comes from the template s
 
 | Key | Paper | Country | Added | Notes |
 |---|---|---|---|---|
-| — | | | | |
+| `t80.market-india` | thermal | IN | 2026-12-07 | Supermarket receipt (from a Kerala hypermarket bill); GST table by rate from `PrintDoc.rateSummary`; price column named by Labels › Rate, "MRP" by default |
+| `t80.market-saudi` | thermal | SA | 2026-12-07 | Same layout, bilingual, VAT / CR no., ZATCA QR locked on |
+| `t80.market-uae` | thermal | AE | 2026-12-07 | Same layout, bilingual, TRN locked on |
+| `a4.saudi-grid` | A4 | SA | 2026-12-15 | Plain ruled e-invoice (from the IKKXA POS ZATCA invoice), bilingual; `PrintDoc.zatcaUuid` once ZATCA has the bill; not a country default |
+| `a4.saudi-grid-ar` | A4 | SA | 2026-12-15 | Same layout in Arabic alone, right to left; language locked |
+| `t80.saudi-top` | thermal | SA | 2026-12-17 | `t80.saudi` with the heading on one line at the top (EN - AR) and VAT / CR no. as "VAT NO - … - الرقم الضريبي" lines under the address (from a Hafr Al Batin shop bill); same component (`T80SaudiTop`); not a country default |

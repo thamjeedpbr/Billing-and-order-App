@@ -6,15 +6,16 @@ import { useRouter } from "next/navigation";
 type Tab = { value: string; label: string; count?: number; href: string };
 
 /**
- * Phone orders board: the tablet's columns become tabs — Waiting · Cutting · Ready · Done.
- * Opening the board with no tab chosen jumps to Ready when something is ready, else the first tab with orders.
+ * Phone orders board: one tab per stage — New · Preparing · Ready · Done (docs/modules/sales-orders.md §Phone board).
+ * Opening the board with no tab chosen goes to New when an order waits there, else Ready, else Preparing.
  */
 export function BoardTabs({ status, tabs }: { status: string; tabs: Tab[] }) {
   const router = useRouter();
   useEffect(() => {
-    if (status !== "active" || !window.matchMedia("(max-width: 639px)").matches) return;
-    const ready = tabs.find((t) => t.value === "handover" && t.count);
-    const first = ready ?? tabs.find((t) => t.count);
+    if ((status !== "active" && status !== "ready") || !window.matchMedia("(max-width: 639px)").matches) return;
+    const has = (v: string) => tabs.find((t) => t.value === v && t.count);
+    // the desktop's "Ready" is unbilled orders only; the phone's tab also holds billed ones waiting to be handed over
+    const first = status === "ready" ? tabs.find((t) => t.value === "handover") : has("new") ?? has("handover") ?? has("preparing") ?? tabs[0];
     if (first) router.replace(first.href, { scroll: false });
   }, [status, tabs, router]);
   return (

@@ -1,4 +1,4 @@
-import { cache } from "react";
+import { requestCache } from "@/lib/request-cache";
 import { and, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { dbAt, getControlDb, type Db } from "./client";
 import * as s from "./schema";
@@ -44,7 +44,7 @@ const auditValues = (r: LogRow & { createdAt: Date }) => ({
 export type LogTarget = { businessId: number; url: string; status: string; schemaVersion: number };
 
 /** A log database by owner (0 = platform); null = none. One lookup per request. */
-export const logTargetById = cache(async (businessId: number): Promise<LogTarget | null> => {
+export const logTargetById = requestCache(async (businessId: number): Promise<LogTarget | null> => {
   const db = await getControlDb();
   // only the columns this needs: a deploy whose migration hasn't run yet still writes its log lines
   const [t] = await db.select({ urlSealed: s.logDatabases.urlSealed, status: s.logDatabases.status, schemaVersion: s.logDatabases.schemaVersion }).from(s.logDatabases).where(eq(s.logDatabases.businessId, businessId));

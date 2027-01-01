@@ -29,7 +29,7 @@ export function BooksLock({ until }: { until: string | null }) {
         <Modal title="Lock books" onClose={() => setOpen(false)}>
           <form action={(fd) => void save(String(fd.get("until") || "") || null)} className="flex flex-col gap-3">
             <Field label="Locked up to (inclusive)"><Input type="date" name="until" defaultValue={until ?? ""} required autoFocus /></Field>
-            <p className="text-[11.5px] text-ink-soft">Bills, returns, payments, expenses, vouchers and journals dated on or before this day can no longer be added, cancelled or edited. Lock a month after you have filed its GST return or closed its accounts.</p>
+            <p className="text-[11.5px] text-ink-soft">Bills, returns, payments, expenses, vouchers and journals dated on or before this day can no longer be added, cancelled or edited, and opening balances can&apos;t be changed. Lock a month after you have filed its GST return or closed its accounts.</p>
             <div className="flex justify-between gap-2">
               {until ? <Button type="button" variant="ghost" onClick={() => void save(null)} disabled={busy} className="text-red-700">Unlock</Button> : <span />}
               <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Lock"}</Button>

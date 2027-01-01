@@ -1,4 +1,5 @@
 import "../src/lib/env/load";
+import { expectContactBooks } from "./support/contact-check";
 import { describe, it, expect } from "vitest";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -109,6 +110,7 @@ run("billed sale: edit and cancel keep stock and money in sync", () => {
         expect(await balance()).toBe(before); // bill (−150) and payment (+150) both gone
         expect(await level()).toBe(8);
 
+        await expectContactBooks(tx);
         throw ROLLBACK;
       });
     } catch (e) {
@@ -209,7 +211,7 @@ run("billed sale: edit and cancel keep stock and money in sync", () => {
         await tx.execute(sql`update contacts set credit_limit = null where id = ${C}`);
         // outside the edit window
         await tx.execute(sql`update documents set finalised_at = now() - interval '40 days' where id = ${a.id}`);
-        await refuses(() => saveSaleTx(tx, session, sale(7, { id: a.id })), /edited for 30 days/);
+        await refuses(() => saveSaleTx(tx, session, sale(7, { id: a.id })), /edited or deleted for 30 days/);
         await tx.execute(sql`update documents set finalised_at = now() where id = ${a.id}`);
         // an active return blocks editing
         await tx.execute(sql`insert into documents (public_id, business_id, location_id, contact_id, type, status, parent_id, doc_date, created_by) values (${"t" + Math.random()}, ${business.id}, ${L}, ${C}, 'sale_return', 'final', ${a.id}, now(), ${user.id})`);
@@ -243,6 +245,7 @@ run("billed sale: edit and cancel keep stock and money in sync", () => {
         expect(payContact.map((r) => Number(r.c))).toEqual([C]);
         // a named customer's bill still can't change customer
         await refuses(() => saveSaleTx(tx, session, sale(3, { id: w.id, contactId: W })), /customer of a billed invoice/);
+        await expectContactBooks(tx);
         throw ROLLBACK;
       });
     } catch (e) {

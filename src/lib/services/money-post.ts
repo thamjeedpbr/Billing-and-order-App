@@ -12,12 +12,13 @@ import { paymentMethodsFor } from "./sale-post";
 import { refundContactTx, settleContactTx } from "./settle-post";
 import { createExpenseTx, docDateOf } from "./expense-post";
 import type { Tx } from "./stock";
-import { assertOpenPeriod } from "./period-lock";
+import { assertOpenPeriod, assertRegistersOpen } from "./period-lock";
 import { refundVoidedAdvancesTx } from "./advance-post";
 import { logEvent } from "@/lib/db/log";
-import { assertAccountsMine } from "@/lib/auth/locations";
+import { assertAccountsMine, inMyLocations } from "@/lib/auth/locations";
 import { openRegisterFor } from "./register";
 import { moneyAmount } from "@/lib/money-input";
+import { splitField } from "@/lib/payments/split";
 
 /**
  * Money window (modules/payments.md §Money window) — one receipt (RV) or payment (PV) voucher holds many rows; each row
@@ -40,6 +41,8 @@ export const voucherRowSchema = z.object({
   referenceNo: z.string().trim().nullable().default(null), narration: z.string().trim().max(300).nullable().default(null),
   /** Expense rows only (optional, as on the expense form): who it was paid to (any contact) / which staff member it was for. */
   payeeContactId: optInt.optional(), forUserId: optInt.optional(),
+  /** Expense and salary rows: Multi-pay — one expense paid with several methods, adding up to `amount`. */
+  split: splitField.optional(),
 });
 export const voucherSchema = z.object({
   direction: z.enum(["in", "out"]),
@@ -101,7 +104,7 @@ export async function transferFundsTx(tx: Tx, session: Session, p: { fromAccount
     .where(and(eq(s.paymentAccounts.businessId, bid), inArray(s.paymentAccounts.id, [p.fromAccountId, p.toAccountId]), isNull(s.paymentAccounts.deletedAt), eq(s.paymentAccounts.isClosed, false)));
   const from = accs.find((a) => a.id === p.fromAccountId), to = accs.find((a) => a.id === p.toAccountId);
   if (!from || !to) throw new AppError("Pick an open account");
-  await paymentMethodsFor(tx, bid, [{ paymentMethodId: p.paymentMethodId, accountId: null, amount: p.amount, referenceNo: null, tendered: null }], { looseAccount: true }); // both accounts are named
+  await paymentMethodsFor(tx, bid, [{ paymentMethodId: p.paymentMethodId, accountId: null, amount: p.amount, referenceNo: null, tendered: null }], { locationId: null, looseAccount: true }); // both accounts are named
   const transferId = ulid();
   const base = { businessId: bid, locationId: p.locationId, contactId: null, paymentMethodId: p.paymentMethodId, amount: String(p.amount), paidAt: p.at, referenceNo: p.referenceNo, transferId, createdBy: session.user.id };
   const [o] = await tx.insert(s.payments).values({ ...base, direction: "out", accountId: from.id, note: p.note ?? `Transfer to ${to.name}` }).returning({ id: s.payments.id });
@@ -121,18 +124,18 @@ async function postRow(tx: Tx, session: Session, v: { id: number; direction: "in
     if (!modesFor("contact", v.direction, c.kind).includes(r.mode)) throw new AppError(`Can't ${r.mode === "refund" ? "refund" : "settle"} this contact on the ${v.direction === "in" ? "Receive" : "Pay"} tab`);
     if (r.mode === "refund") {
       need(session, "payment.refund");
-      const res = await refundContactTx(tx, session, { contactId: r.partyId, side: v.direction === "in" ? "supplier" : "customer", amount: r.amount, paymentMethodId: r.paymentMethodId, accountId: r.accountId, paidAt, referenceNo: r.referenceNo, note: r.narration, documentId: null });
+      const res = await refundContactTx(tx, session, { contactId: r.partyId, side: v.direction === "in" ? "supplier" : "customer", amount: r.amount, paymentMethodId: r.paymentMethodId, accountId: r.accountId, paidAt, referenceNo: r.referenceNo, note: r.narration, documentId: null }, { locationId: v.locationId });
       return [res.id];
     }
     need(session, "payment.pay_contact_due");
-    const res = await settleContactTx(tx, session, { contactId: r.partyId, direction: v.direction, amount: r.amount, paymentMethodId: r.paymentMethodId, accountId: r.accountId, paidAt, referenceNo: r.referenceNo, note: r.narration, allocations: null, applyTo: r.mode === "opening" ? "opening" : null, advanceOnly: r.mode === "advance" });
+    const res = await settleContactTx(tx, session, { contactId: r.partyId, direction: v.direction, amount: r.amount, paymentMethodId: r.paymentMethodId, accountId: r.accountId, paidAt, referenceNo: r.referenceNo, note: r.narration, allocations: null, applyTo: r.mode === "opening" ? "opening" : null, advanceOnly: r.mode === "advance" }, { locationId: v.locationId });
     return [res.id];
   }
   if (r.partyKind === "staff" && r.mode === "staff_advance") {
     const [u] = await tx.select({ id: s.users.id }).from(s.users).where(and(eq(s.users.id, r.partyId), eq(s.users.businessId, bid)));
     if (!u) throw new AppError("Staff member not found");
     need(session, "payment.create");
-    const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: r.paymentMethodId, accountId: r.accountId, amount: r.amount, referenceNo: null, tendered: null }]);
+    const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: r.paymentMethodId, accountId: r.accountId, amount: r.amount, referenceNo: null, tendered: null }], { locationId: v.locationId });
     if (m?.kind === "credit") throw new AppError("'Credit' is not money — pick how it was paid", "paymentMethodId");
     const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: v.locationId, contactId: null, ledgerKey: `staff:${u.id}`, direction: v.direction, paymentMethodId: r.paymentMethodId, accountId: r.accountId ?? m?.defaultAccountId ?? null, amount: String(r.amount), paidAt: v.at, referenceNo: r.referenceNo, note: r.narration, createdBy: session.user.id }).returning({ id: s.payments.id });
     // paid out: settles their unpaid salary / staff expenses first (the Expenses list shows them paid); the rest is an advance
@@ -150,22 +153,23 @@ async function postRow(tx: Tx, session: Session, v: { id: number; direction: "in
     }
     const res = await createExpenseTx(tx, session, {
       expenseCategoryId: categoryId, locationId: v.locationId, docDate: paidAt, amount: r.amount, taxAmount: 0, contactId: r.partyKind === "expense" ? r.payeeContactId ?? null : null, expenseForUserId: forUser,
-      referenceNo: null, notes: r.narration, payNow: true, paymentMethodId: r.paymentMethodId, accountId: r.accountId, paymentRef: r.referenceNo, meta: { voucherId: v.id },
+      referenceNo: null, notes: r.narration, payNow: true, paymentMethodId: r.paymentMethodId, accountId: r.accountId, paymentRef: r.referenceNo, split: r.split, meta: { voucherId: v.id },
     });
-    return res.paymentId ? [res.paymentId] : [];
+    return res.paymentIds;
   }
   if (r.partyKind === "ledger") {
     // capital brought in, drawings, a loan taken / repaid, other income…: money against a chart ledger (no contact)
     const [l] = await tx.select({ id: s.ledgers.id }).from(s.ledgers).where(and(eq(s.ledgers.id, r.partyId), eq(s.ledgers.businessId, bid), isNull(s.ledgers.deletedAt)));
     if (!l) throw new AppError("Ledger not found");
-    const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: r.paymentMethodId, accountId: r.accountId, amount: r.amount, referenceNo: null, tendered: null }]);
+    const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: r.paymentMethodId, accountId: r.accountId, amount: r.amount, referenceNo: null, tendered: null }], { locationId: v.locationId });
     if (m?.kind === "credit") throw new AppError("'Credit' is not money — pick how it was paid", "paymentMethodId");
     const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: v.locationId, contactId: null, ledgerKey: `ledger:${l.id}`, direction: v.direction, paymentMethodId: r.paymentMethodId, accountId: r.accountId ?? m?.defaultAccountId ?? null, amount: String(r.amount), paidAt: v.at, referenceNo: r.referenceNo, note: r.narration, createdBy: session.user.id }).returning({ id: s.payments.id });
     return [p!.id];
   }
   // account ↔ account: Pay = from the "paid via" account to the party account; Receive = the other way round
   need(session, "account.transfer");
-  const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: r.paymentMethodId, accountId: r.accountId, amount: r.amount, referenceNo: null, tendered: null }]);
+  // an account named for a transfer is only checked to be the user's own (transferFundsTx): branches may send money to each other
+  const [m] = r.accountId != null ? [] : await paymentMethodsFor(tx, bid, [{ paymentMethodId: r.paymentMethodId, accountId: null, amount: r.amount, referenceNo: null, tendered: null }], { locationId: v.locationId });
   const via = r.accountId ?? m?.defaultAccountId ?? null;
   if (!via) throw new AppError("Pick the account the money moves through", "accountId");
   return transferFundsTx(tx, session, {
@@ -205,7 +209,7 @@ export async function postMoneyVoucherTx(tx: Tx, session: Session, input: Vouche
   }
   if (!can(session, "location.access_all") && !session.locationIds.includes(input.locationId)) throw new AppError("No access to this location", "locationId");
   const at = docDateOf(input.date, new Date(), session.business!.timeZone);
-  await assertOpenPeriod(tx, bid, at);
+  await assertOpenPeriod(tx, bid, at, { id: input.locationId });
   const total = input.rows.reduce((a, r) => a.plus(r.amount), new Decimal(0)).toDecimalPlaces(2);
   const docNo = await nextUniqueNumber(tx as never, { businessId: bid, docType: input.direction === "in" ? "receipt_voucher" : "payment_voucher", at, timeZone: session.business!.timeZone, fyStartMonth: session.business!.fyStartMonth ?? 4 },
     async (n) => (await tx.select({ id: s.moneyVouchers.id }).from(s.moneyVouchers).where(and(eq(s.moneyVouchers.businessId, bid), eq(s.moneyVouchers.docNo, n))).limit(1)).length > 0);
@@ -234,10 +238,14 @@ export async function cancelMoneyVoucherTx(tx: Tx, session: Session, id: number,
   const [v] = await tx.select().from(s.moneyVouchers).where(and(eq(s.moneyVouchers.id, id), eq(s.moneyVouchers.businessId, bid))).for("update");
   if (!v) throw new AppError("Voucher not found");
   if (v.cancelledAt) throw new AppError("This voucher is already cancelled");
-  await assertOpenPeriod(tx, bid, v.voucherDate);
+  // money another branch confirmed also leaves that branch's account
+  if (v.reason === "branch" && v.confirmedAt && !inMyLocations(session, v.toLocationId)) throw new AppError("The other branch already has this money. Ask someone who works in both branches to cancel it.");
+  await assertOpenPeriod(tx, bid, v.voucherDate, { id: v.locationId, existing: true });
+  if (v.confirmedAt) await assertOpenPeriod(tx, bid, v.confirmedAt, { id: v.toLocationId, existing: true });
   const pays = await tx.select({ id: s.payments.id }).from(s.payments).where(and(eq(s.payments.voucherId, id), isNull(s.payments.deletedAt)));
   const pids = pays.map((p) => p.id);
   if (pids.length) {
+    await assertRegistersOpen(tx, bid, pids); // a closed register's count stays as it was made
     // an advance from this voucher that a later invoice already used (customer wallet, documents.meta.walletPaid) would
     // silently reopen that invoice — it has to be reversed there first
     const used = await tx.execute<{ doc_no: string | null; id: number }>(sql`select distinct d.doc_no, d.id from payment_allocations pa join documents d on d.id = pa.document_id

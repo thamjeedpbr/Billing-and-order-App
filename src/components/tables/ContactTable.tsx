@@ -6,7 +6,8 @@ import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui";
 import { InfiniteTable, type Col, type Page } from "@/components/ui/InfiniteTable";
 import type { contactsPage } from "@/lib/services/list-actions";
-import { RowActions } from "@/components/ui/RowActions";
+import { PhoneCard } from "@/components/ui/PhoneCard";
+import { RowActions, type RowAction } from "@/components/ui/RowActions";
 import { setContactActive } from "@/lib/services/contacts";
 import { fmt } from "@/components/documents/money";
 import { fmtDateShort } from "@/lib/format";
@@ -31,6 +32,25 @@ export function ContactTable({ initial, loadMore, sort, sortLink, empty, kind, c
   const [payRow, setPayRow] = useState<Row | null>(null);
   const [shareWith, setShareWith] = useState<Row | null>(null);
   const router = useRouter();
+  const acts = (r: Row): RowAction[] => [
+      { kind: "link", icon: "eye", title: "View", href: `/contacts/${r.id}?as=${side}` },
+      ...(kind === "customer" ? [{ kind: "link", icon: "pos", title: "New sale", href: `/pos?customer=${r.id}`, tone: "green", rowKey: "n" } as const] : can.purchase ? [{ kind: "link", icon: "truck", title: "New purchase", href: `/purchases/new?supplier=${r.id}`, tone: "green", rowKey: "n" } as const] : []),
+      ...(can.pay && !r.isDefault ? [payment
+        ? { kind: "button", icon: "cash", title: kind === "customer" ? "Collect payment" : "Pay supplier", tone: "green", onClick: () => setPayRow(r), rowKey: "p" } as const
+        : { kind: "link", icon: "cash", title: kind === "customer" ? "Receive payment" : "Pay supplier", href: `/contacts/${r.id}?as=${side}&pay=1`, rowKey: "p" } as const] : []),
+      ...(can.ledger ? [{ kind: "link", icon: "doc", title: "Statement", href: `/contacts/${r.id}?as=${side}&tab=statement`, rowKey: "s" } as const] : []),
+      ...(can.share && !r.isDefault ? [{ kind: "button", icon: "share", title: "Share statement", onClick: () => setShareWith(r), rowKey: "w" } as const] : []),
+      ...(can.update ? [{ kind: "link", icon: "pencil", title: "Edit", href: `/contacts/${r.id}/edit`, rowKey: "e" } as const] : []),
+      ...(can.deactivate && !r.isDefault ? [r.isActive
+        ? { kind: "action", icon: "ban", title: "Deactivate", tone: "red", confirm: { title: "Deactivate contact", message: `Deactivate "${r.displayName}"? They will not appear in pickers; history is kept.`, label: "Deactivate" }, run: async () => { await setContactActive(r.id, false); return { ok: true }; }, done: "Contact deactivated" } as const
+        : { kind: "action", icon: "check", title: "Activate", tone: "green", run: async () => { await setContactActive(r.id, true); return { ok: true }; }, done: "Contact activated" } as const] : []),
+    ];
+  // on a card: View · Pay · Sell · Share · More; only money that is owed is the solid button
+  const cardActs = (r: Row, bal: number): RowAction[] => {
+    const all = acts(r).map((a) => ("rowKey" in a && a.rowKey === "p" ? { ...a, tone: bal > 0.005 ? "green" : undefined } : a.kind === "action" ? a : { ...a, tone: undefined }) as RowAction);
+    const rank = (a: RowAction) => ["View", "Collect payment", "Receive payment", "Pay supplier", "New sale", "New purchase", "Share statement", "Edit", "Statement"].indexOf(a.title);
+    return all.sort((a, b) => (rank(a) < 0 ? 99 : rank(a)) - (rank(b) < 0 ? 99 : rank(b)));
+  };
   const cols: Col<Row>[] = [
     { key: "name", label: kind === "customer" ? "Customer" : "Supplier", sort: "name", render: (r) => {
       const phone = r.mobile && r.mobile !== "0000000000" ? r.mobile : null;
@@ -53,42 +73,14 @@ export function ContactTable({ initial, loadMore, sort, sortLink, empty, kind, c
     { key: "activity", label: "Last activity", sort: "activity", render: (r) => (
       <span className="whitespace-nowrap text-[13px] tabular-nums" title={r.createdAt ? `Added ${fmtDateShort(r.createdAt, tz)}` : undefined}>{r.lastActivity ? fmtDateShort(r.lastActivity, tz) : <span className="text-ink-soft">no bills yet</span>}</span>
     ) },
-    { key: "act", label: "Actions", className: "act w-56 !py-0.5 text-right", render: (r) => <RowActions items={[
-      { kind: "link", icon: "eye", title: "View", href: `/contacts/${r.id}?as=${side}` },
-      ...(kind === "customer" ? [{ kind: "link", icon: "pos", title: "New sale", href: `/pos?customer=${r.id}`, tone: "green", rowKey: "n" } as const] : can.purchase ? [{ kind: "link", icon: "truck", title: "New purchase", href: `/purchases/new?supplier=${r.id}`, tone: "green", rowKey: "n" } as const] : []),
-      ...(can.pay && !r.isDefault ? [payment
-        ? { kind: "button", icon: "cash", title: kind === "customer" ? "Collect payment" : "Pay supplier", tone: "green", onClick: () => setPayRow(r), rowKey: "p" } as const
-        : { kind: "link", icon: "cash", title: kind === "customer" ? "Receive payment" : "Pay supplier", href: `/contacts/${r.id}?as=${side}&pay=1`, rowKey: "p" } as const] : []),
-      ...(can.ledger ? [{ kind: "link", icon: "doc", title: "Statement", href: `/contacts/${r.id}?as=${side}&tab=statement`, rowKey: "s" } as const] : []),
-      ...(can.share && !r.isDefault ? [{ kind: "button", icon: "share", title: "Share statement", onClick: () => setShareWith(r), rowKey: "w" } as const] : []),
-      ...(can.update ? [{ kind: "link", icon: "pencil", title: "Edit", href: `/contacts/${r.id}/edit`, rowKey: "e" } as const] : []),
-      ...(can.deactivate && !r.isDefault ? [r.isActive
-        ? { kind: "action", icon: "ban", title: "Deactivate", tone: "red", confirm: { title: "Deactivate contact", message: `Deactivate "${r.displayName}"? They will not appear in pickers; history is kept.`, label: "Deactivate" }, run: async () => { await setContactActive(r.id, false); return { ok: true }; }, done: "Contact deactivated" } as const
-        : { kind: "action", icon: "check", title: "Activate", tone: "green", run: async () => { await setContactActive(r.id, true); return { ok: true }; }, done: "Contact activated" } as const] : []),
-    ]} /> },
+    { key: "act", label: "Actions", className: "act w-56 !py-0.5 text-right", render: (r) => <RowActions items={acts(r)} /> },
   ];
-  // Phones: a 2-line card — who + phone / what they owe — and Receive (Pay for a supplier) right on the card.
+  // Phones: who + mobile, what they owe, and the row's buttons on one line.
   const card = (r: Row) => {
     const bal = Number(r.balance), phone = r.mobile && r.mobile !== "0000000000" ? r.mobile : null;
-    const initials = r.displayName.split(/\s+/).slice(0, 2).map((w) => w[0] ?? "").join("").toUpperCase();
     const state = bal > 0.005 ? (kind === "customer" ? (r.overdue ? "Overdue" : "Owes") : "To pay") : bal < -0.005 ? "Advance" : "Settled";
-    const canPay = can.pay && !r.isDefault && bal > 0.005;
-    const payLabel = kind === "customer" ? "Receive" : "Pay";
-    return (
-      <div data-card-href={`/contacts/${r.id}?as=${side}`} className="flex cursor-pointer items-center gap-3 rounded-xl border border-line bg-white px-3 py-2.5 active:bg-zebra">
-        <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-full text-[13px] font-bold ${r.isDefault ? "bg-zebra text-ink-soft" : "bg-brand-soft text-brand"}`}>{r.isDefault ? "👤" : initials}</span>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5"><b className="truncate text-[15px] font-semibold text-ink">{r.displayName}</b>{!r.isActive && <Badge tone="red">inactive</Badge>}</div>
-          <div className="truncate text-[13px] text-ink-soft">{[phone, r.isDefault ? "walk-in" : state].filter(Boolean).join(" · ")}</div>
-        </div>
-        <div className="flex shrink-0 flex-col items-end gap-1">
-          {Math.abs(bal) > 0.005 && <span className={`text-[15px] font-semibold tabular-nums ${state === "Overdue" ? "text-stop" : ""}`}>{fmt(Math.abs(bal), sym)}</span>}
-          {canPay && (payment
-            ? <button type="button" onClick={(e) => { e.stopPropagation(); setPayRow(r); }} className="h-8 rounded-lg bg-accent px-3 text-[13px] font-semibold text-white">{payLabel}</button>
-            : <Link prefetch={false} href={`/contacts/${r.id}?as=${side}&pay=1`} className="grid h-8 place-items-center rounded-lg bg-accent px-3 text-[13px] font-semibold text-white">{payLabel}</Link>)}
-        </div>
-      </div>
-    );
+    return <PhoneCard name={r.displayName} no={phone ? <PhoneText value={phone} /> : r.isDefault ? "Walk-in" : undefined} amount={Math.abs(bal) > 0.005 ? fmt(Math.abs(bal), sym) : undefined}
+      pills={<><Badge tone={state === "Overdue" ? "red" : bal > 0.005 ? "amber" : "green"}>{state}</Badge>{!r.isActive && <Badge tone="red">inactive</Badge>}</>} acts={cardActs(r, bal)} />;
   };
   return (<>
     <InfiniteTable columns={cols} mobileCard={card} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} rowHref={(r) => `/contacts/${r.id}?as=${side}`} sort={sort} sortLink={sortLink} empty={empty}

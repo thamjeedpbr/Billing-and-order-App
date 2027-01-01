@@ -23,3 +23,19 @@ export function previousPeriod(from: string, to: string, range?: string): { from
 export const AGING_BUCKETS = [{ key: "b0", label: "0–30 days", max: 30 }, { key: "b1", label: "31–60 days", max: 60 }, { key: "b2", label: "61–90 days", max: 90 }, { key: "b3", label: "90+ days", max: Infinity }] as const;
 /** Which credit-ageing bucket a bill `ageDays` old falls in (a future-dated bill counts as 0–30). */
 export function agingBucket(ageDays: number) { return AGING_BUCKETS.find((b) => ageDays <= b.max) ?? AGING_BUCKETS[3]; }
+
+const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/**
+ * The last `n` calendar months ending with the month of `today` (`YYYY-MM-DD`), oldest first: key `YYYY-MM`, label
+ * "Mar 2026", first and last day. The product purchase-vs-sale report's columns.
+ */
+export function lastMonths(today: string, n: number): Array<{ key: string; label: string; from: string; to: string }> {
+  const [y, m] = today.split("-").map(Number) as [number, number];
+  const out: Array<{ key: string; label: string; from: string; to: string }> = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const d = new Date(Date.UTC(y, m - 1 - i, 1));
+    const yy = d.getUTCFullYear(), m0 = d.getUTCMonth(), mm = String(m0 + 1).padStart(2, "0");
+    out.push({ key: `${yy}-${mm}`, label: `${MONTH_NAMES[m0]} ${yy}`, from: `${yy}-${mm}-01`, to: `${yy}-${mm}-${String(daysIn(yy, m0)).padStart(2, "0")}` });
+  }
+  return out;
+}

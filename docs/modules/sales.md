@@ -3,7 +3,7 @@
 Reference: `SellController`, `SellPosController`, `transaction_sell_lines`.
 
 ## Screens
-- **/sales** — table: Date · Invoice no · Customer · Location · Status · Payment status · Total · Paid · Due · Return due · Shipping status · Payment methods · Added by. Filters incl. "Due only", "Overdue", "Direct sale vs POS", agent. Row actions: View, Edit, Payment, Return, Print, PDF, Share, Duplicate, Convert to draft, Cancel. Footer totals.
+- **/sales** — table: Date · Invoice no · Customer · Location · Status · Payment status · Total · Paid · Due · Return due · Shipping status · Payment methods · Added by. Filters incl. "Due only", "Overdue", "Direct sale vs POS", agent. Row actions: View, Edit, Payment, Return, Print, PDF, Share, Duplicate, Convert to draft, Cancel. Footer totals. **Tiles:** Today, This month, Still to collect and Kept for later; with any filter on, they add up the bills shown (docs/44 §4).
 - **/sales/new** (invoice form) — header: Customer (search by name/mobile; shows due, credit limit, group, price group) · Price group · Date · Invoice scheme/layout (if multiple) · Location · Sales agent · Due date · Reference · Shipping (address, charges, status). Lines grid (see UI doc). Footer: discount (order + customer group auto), order tax, shipping, other charges, round-off, **grand total**, Payments (multi), balance due. Buttons: Save draft · Save as quotation · **Finalise** · Finalise & print.
 - **/sales/[id]** — invoice view + tabs (Payments, Returns, Activity, Attachments); share panel (copy public link, WhatsApp, email, download PDF).
 - **/sales/drafts**, **/sales/quotations** — lists; quotation actions: Edit, Convert to proforma, Convert to invoice, Copy, Print, Send.
@@ -73,7 +73,7 @@ create table customer_feedback (
 
 ## Rules
 - Finalise assigns number from sequence, writes stock out + FIFO allocations, payments & allocations, computes payment status, due date.
-- Edit window `transaction_edit_days`; blocked if returns exist.
+- Edit and delete (cancel) window `transaction_edit_days` (Settings › Business "Edit / delete bills for", 0 = off); blocked if returns exist, and never once the bill is with ZATCA / has an IRN or e-way bill / was sent to the UAE ASP (make a return).
 - Cancel: reverses stock and unallocates payments (payments stay as unapplied credit, or deleted with permission).
 - Commission agent: `sale.commission_agent_id`, % from user; report only.
 - Round-off rule from settings (none / nearest 1 / nearest 0.5).

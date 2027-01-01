@@ -1,0 +1,1 @@
+ALTER TABLE "locations" ADD COLUMN "switched_off" boolean DEFAULT false NOT NULL;

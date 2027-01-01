@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Repair brands, models and charges mock-up</title>
+<style>
+  :root { --brand:#0B3D91; --accent:#1A5FE0; --soft:#E8F0FD; --ink:#121C2E; --ink-2:#5B6882; --line:#D5DEEA; --line-soft:#E6ECF5; --zebra:#F4F7FC; --app:#EEF3FA; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#dfe5ee; color:var(--ink); font:14px/1.4 "IBM Plex Sans",system-ui,sans-serif; font-variant-numeric:tabular-nums; }
+  button,input,select { font:inherit; color:inherit; } button { cursor:pointer; }
+  :is(button,input,select):focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  .demo { display:flex; flex-wrap:wrap; gap:8px 10px; align-items:center; padding:10px 16px; background:#fff; border-bottom:1px solid var(--line); } .demo b { margin-right:auto; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:7px; background:#fff; overflow:hidden; max-width:100%; }
+  .seg button { min-height:34px; padding:0 12px; border:0; border-right:1px solid var(--line-soft); background:none; font-size:13px; white-space:nowrap; } .seg button:last-child { border-right:0; }
+  .seg button[aria-pressed=true] { background:var(--brand); color:#fff; font-weight:600; }
+  .frame { max-width:1180px; margin:16px auto; background:var(--app); border:1px solid #c9d2df; border-radius:10px; overflow:hidden; }
+  .band { min-height:44px; background:var(--brand); color:#fff; display:flex; align-items:center; gap:10px; padding:0 14px; font-weight:600; } .band button { border:0; background:none; font-size:18px; padding:6px 8px 6px 0; }
+  .main { padding:14px 16px 20px; display:flex; flex-direction:column; gap:12px; }
+  .head { display:flex; flex-wrap:wrap; gap:8px; align-items:center; } h1 { margin:0 auto 0 0; font-size:18px; } h2 { margin:0; font-size:15px; }
+  .btn { min-height:36px; border:1px solid var(--accent); background:#fff; color:var(--accent); border-radius:7px; padding:0 13px; font-weight:600; } .btn:hover { background:var(--soft); }
+  .btn.main-b { background:var(--brand); border-color:var(--brand); color:#fff; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; }
+  .three { display:grid; grid-template-columns:210px 260px minmax(0,1fr); } .three > div { min-width:0; padding:10px; } .three > div + div { border-left:1px solid var(--line-soft); }
+  .scroll { max-height:372px; overflow:auto; margin-top:8px; }
+  .row { display:flex; align-items:center; gap:8px; width:100%; min-height:38px; padding:4px 10px; border:0; border-radius:7px; background:none; text-align:left; } .row:hover { background:var(--zebra); } .row[aria-current=true] { background:var(--soft); color:var(--brand); font-weight:600; }
+  .row span { margin-left:auto; color:var(--ink-2); font-size:12.5px; font-weight:400; white-space:nowrap; }
+  input,select { width:100%; height:36px; border:1px solid var(--line); border-radius:7px; background:#fff; padding:0 10px; }
+  input[type=checkbox] { width:17px; height:17px; accent-color:var(--brand); flex:none; }
+  label.f { display:flex; flex-direction:column; gap:4px; font-size:13px; font-weight:500; color:var(--ink-2); } label.f :is(input,select) { color:var(--ink); font-weight:400; font-size:14px; }
+  .wide { overflow-x:auto; } table { border-collapse:collapse; width:100%; } th { text-align:left; font-size:12.5px; color:var(--ink-2); font-weight:600; padding:6px; white-space:nowrap; } td { padding:4px 6px; border-top:1px solid var(--line-soft); } td input { text-align:right; min-width:84px; } td:first-child { font-weight:500; min-width:110px; }
+  .hint { margin:0; color:var(--ink-2); font-size:12.5px; } .acts { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+  .grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; } .pad { padding:14px; display:flex; flex-direction:column; gap:12px; }
+  .chg { display:flex; align-items:center; gap:10px; min-height:44px; border-top:1px solid var(--line-soft); } .chg:first-of-type { border-top:0; } .chg b { font-weight:500; } .chg small { display:block; color:var(--ink-2); font-size:12.5px; } .chg input[type=text] { width:104px; margin-left:auto; text-align:right; }
+  .tag { background:var(--soft); color:var(--brand); border-radius:6px; padding:2px 8px; font-size:12.5px; font-weight:600; }
+  .tot { display:flex; justify-content:space-between; font-weight:600; border-top:1px solid var(--line); padding-top:10px; }
+  .ticks { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; } .ticks label { display:flex; gap:8px; align-items:center; min-height:38px; padding:0 10px; border:1px solid var(--line); border-radius:7px; }
+  .phone { max-width:390px; border-radius:18px; } .phone .three { display:block; } .phone .three > div + div { border-left:0; } .phone .grid,.phone .ticks { grid-template-columns:1fr 1fr; } .phone .main { padding:12px; } .phone .scroll { max-height:none; } .phone .cats { overflow-x:auto; } .phone h1 { display:none; } .phone .row { min-height:44px; }
+  .phone .head .btn { flex:1; }
+  @media (max-width:900px) { .frame { margin:10px auto; width:calc(100% - 20px); } .frame:not(.phone) .three { grid-template-columns:1fr 1fr; } .frame:not(.phone) .three > div:nth-child(3) { grid-column:1 / -1; border-left:0; border-top:1px solid var(--line-soft); } .frame:not(.phone) .scroll { max-height:236px; } }
+  .bar { display:grid; grid-template-columns:150px 150px minmax(0,1fr) auto; gap:8px; align-items:end; } .chk { display:flex; gap:7px; align-items:center; min-height:36px; font-size:13px; white-space:nowrap; }
+  .gridwrap { overflow:auto; max-height:440px; } .g { min-width:640px; } .g th { position:sticky; top:0; z-index:1; background:var(--zebra); border-bottom:1px solid var(--line); padding:7px 8px; } .g td { padding:3px 8px; } .g td:first-child { min-width:120px; } .g .num { text-align:right; } .g .num input { width:92px; min-width:0; text-align:right; } .g .nm input { text-align:left; min-width:150px; }
+  .g input { border-color:transparent; background:transparent; height:34px; } .g input:hover, .g input:focus { border-color:var(--line); background:#fff; } .g .num input:not([disabled]) { border-color:var(--line-soft); background:#fff; }
+  .g input.dirty, .pc input.dirty { background:#FFF6CC !important; border-color:#E3C24A !important; } .g input.bad, .pc input.bad { background:#FBEAEA !important; border-color:#C62828 !important; } input[disabled] { color:var(--ink); opacity:1; }
+  tr.new { background:var(--soft); } tr.gone input { text-decoration:line-through; color:var(--ink-2); } .x { border:0; background:none; color:var(--ink-2); min-height:32px; padding:0 8px; font-size:13px; } .x:hover { color:#C62828; }
+  .tools { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:10px 12px; border-bottom:1px solid var(--line-soft); } .tools .sp { margin-left:auto; } .tools select,.tools input { width:auto; } .tools input { width:90px; }
+  .save { position:sticky; bottom:0; display:flex; gap:10px; justify-content:flex-end; align-items:center; background:#fff; border:1px solid var(--line); border-radius:10px; padding:9px 12px; } .save span { margin-right:auto; font-weight:600; }
+  .pc { padding:12px; border-top:1px solid var(--line-soft); } .pc .cs { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px; } .pc b span { color:var(--ink-2); font-weight:400; font-size:13px; }
+  .sheet td, .sheet th { border:1px solid var(--line); padding:5px 8px; font-size:13px; min-width:0; white-space:nowrap; } .sheet th { background:var(--zebra); } .sheet td:first-child, .res td:first-child { min-width:0; } .res td { padding:7px 6px; vertical-align:top; } .tag.stop { background:#FBEAEA; color:#C62828; }
+  .perm td, .perm th { padding:8px 10px; } .perm td + td, .perm th + th { text-align:center; } .perm td:first-child { font-weight:400; } .perm tr.h td { background:var(--zebra); font-weight:600; text-align:left; }
+  .phone .bar { grid-template-columns:1fr 1fr; } .phone .bar label:nth-child(3) { grid-column:1 / -1; }
+</style>
+</head>
+<body>
+<div class="demo"><b>Mock-up (sample prices)</b><div class="seg" id="page"></div><div class="seg" id="view"></div></div>
+<div class="demo"><span class="hint" style="margin-right:auto">Try it as a user with these permissions:</span><div class="seg" id="as"></div></div>
+<div id="app"></div>
+<script>
+const CATS = ["Phone","Tablet","Laptop","Smart watch"], GROUPS = ["Normal","B2B","Wholesale"];
+let types = ["Labour","Diagnosis","Water damage check"], seq = 0;
+const R = (cat, brand, name, p = {}) => ({ id:++seq, cat, brand, name, p });
+let rows = [
+  R("Phone","Apple","iPhone 13",{ "Labour|Normal":800, "Labour|B2B":600, "Diagnosis|Normal":200, "Diagnosis|B2B":100, "Diagnosis|Wholesale":150, "Water damage check|Normal":300 }),
+  R("Phone","Apple","iPhone 13 Pro",{ "Labour|Normal":1000, "Labour|B2B":750, "Labour|Wholesale":850, "Diagnosis|Normal":200 }),
+  ...["iPhone 13 Pro Max","iPhone 13 mini","iPhone 14","iPhone 15","iPhone 16"].map(m => R("Phone","Apple",m)),
+  R("Phone","Samsung","Galaxy A54",{ "Labour|Normal":500, "Labour|B2B":400 }), ...["Galaxy A15","Galaxy S23","Galaxy S24 Ultra"].map(m => R("Phone","Samsung",m)),
+  ...["Redmi 13C","Redmi Note 13"].map(m => R("Phone","Xiaomi",m)), ...["Y28","V30"].map(m => R("Phone","vivo",m)), R("Phone","Google","Pixel 8"),
+  R("Tablet","Apple","iPad 10"), R("Tablet","Samsung","Galaxy Tab A9"), R("Laptop","Dell","Inspiron 15"), R("Laptop","HP","Pavilion 14"), R("Smart watch","Apple","Watch SE") ];
+const CUST = { "Walk-in customer":"Normal", "City Mobiles":"B2B", "Star Traders":"Wholesale" };
+const CAN = { all:{ xdown:1, xup:1, names:1, del:1, types:1, seed:1, see:1, groups:1, price:1 }, look:{ xdown:1, see:1, groups:1 }, own:{ see:1 }, names:{ names:1 } };
+let page = "list", view = innerWidth < 600 ? "phone" : "desk", as = "all", cat = "Phone", brand = "", find = "", bare = false, group = "Normal";
+let edits = {}, gone = new Set(), job = { cust:"City Mobiles", id:1, off:["Water damage check"], own:{} };
+const h = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
+const rs = n => "₹" + Number(n || 0).toLocaleString("en-IN"), can = () => CAN[as];
+const seg = (id, all, on, k) => document.getElementById(id).innerHTML = all.map(([v,l]) => `<button data-${k}="${v}" aria-pressed="${v===on}">${l}</button>`).join("");
+const opts = (xs, on) => xs.map(x => `<option ${x===on?"selected":""}>${h(x)}</option>`).join("");
+const key = (r, f) => r.id + "|" + f, was = (r, f) => f === "name" ? r.name : f === "brand" ? r.brand : r.p[f] ?? "", now = (r, f) => edits[key(r,f)] ?? was(r,f);
+const bad = v => String(v).trim() !== "" && !(Number(v) >= 0);
+const price = (r, t, g) => r.p[t+"|"+g] != null ? { v:r.p[t+"|"+g], from:g } : r.p[t+"|Normal"] != null ? { v:r.p[t+"|Normal"], from:"Normal" } : null;
+const shown = () => rows.filter(r => r.isNew || (r.cat === cat && (!brand || r.brand === brand) && (r.brand + " " + r.name).toLowerCase().includes(find.toLowerCase()) && (!bare || !Object.keys(r.p).length)));
+const field = (r, f, extra) => { const v = now(r,f), d = edits[key(r,f)] != null && !r.isNew; return `<input data-r="${r.id}" data-f="${h(f)}" value="${h(v)}" class="${f.includes("|") && bad(v) ? "bad" : d ? "dirty" : ""}" ${extra}>`; };
+const cell = (r, t) => { const f = t+"|"+group, n = group === "Normal" ? "" : now(r, t+"|Normal"); return field(r, f, `inputmode="decimal" placeholder="${n || "—"}" aria-label="${h(t)}, ${group}" ${can().price ? "" : "disabled"}`); };
+const changed = () => new Set([...Object.keys(edits).map(k => k.split("|")[0]), ...[...gone].map(String), ...rows.filter(r => r.isNew).map(r => String(r.id))]).size;
+
+function listPage() {
+  const c = can(), phone = view === "phone", list = shown();
+  if (!c.groups) group = "Normal";
+  const nameCells = r => r.isNew ? `<td class="nm">${field(r,"brand",`list="brands" placeholder="Brand" aria-label="Brand"`)}</td><td class="nm">${field(r,"name",`placeholder="Model" aria-label="Model"`)}</td>` : `<td>${h(r.brand)}</td><td class="nm">${field(r,"name",`aria-label="Model name" ${c.names ? "" : "disabled"}`)}</td>`;
+  const drop = r => c.del || r.isNew ? `<button class="x" data-del="${r.id}" title="Remove" aria-label="${gone.has(r.id) ? "Undo remove" : "Remove"} ${h(r.name)}">${gone.has(r.id) ? "Undo" : "×"}</button>` : "";
+  const grid = phone ? list.map(r => `<div class="pc">${r.isNew ? `<div class="cs">${field(r,"brand",`list="brands" placeholder="Brand" aria-label="Brand"`)}${field(r,"name",`placeholder="Model" aria-label="Model"`)}</div>` : `<b>${h(r.name)} <span>${h(r.brand)}</span></b>`}${c.see ? `<div class="cs">${types.map(t => `<label class="f">${h(t)}${cell(r,t)}</label>`).join("")}</div>` : ""}</div>`).join("")
+    : `<div class="gridwrap"><table class="g"><tr><th>Brand</th><th>Model</th>${c.see ? types.map(t => `<th class="num">${h(t)}</th>`).join("") : ""}<th></th></tr>${list.map(r => `<tr class="${r.isNew ? "new" : gone.has(r.id) ? "gone" : ""}">${nameCells(r)}${c.see ? types.map(t => `<td class="num">${cell(r,t)}</td>`).join("") : ""}<td class="num">${drop(r)}</td></tr>`).join("")}</table></div>`;
+  const brands = [...new Set(rows.filter(r => r.cat === cat && r.brand).map(r => r.brand))];
+  return `<datalist id="brands">${opts(brands)}</datalist><div class="head"><h1>Repair prices</h1>${c.xdown || c.xup ? `<button class="btn" data-go="excel">Excel</button>` : ""}${c.seed ? `<button class="btn" data-go="seed">Add phone list</button>` : ""}${c.names ? `<button class="btn main-b" data-add>+ Add model</button>` : ""}</div>
+  <div class="card pad"><div class="bar"><label class="f">Category<select data-s="cat">${opts(CATS, cat)}</select></label><label class="f">Brand<select data-s="brand"><option value="">All brands</option>${opts(brands, brand)}</select></label><label class="f">Search<input data-s="find" value="${h(find)}" placeholder="Model or brand"></label>${c.see ? `<label class="chk"><input type="checkbox" data-s="bare" ${bare ? "checked" : ""}>No price yet</label>` : ""}</div></div>
+  <div class="card">${c.see ? `<div class="tools"><b>Prices for</b><div class="seg">${(c.groups ? GROUPS : ["Normal"]).map(g => `<button data-group="${g}" aria-pressed="${g===group}">${g}</button>`).join("")}</div>${c.price ? `<span class="sp">Fill all listed:</span><select id="ft" aria-label="Charge">${opts(types)}</select><input id="fv" inputmode="decimal" placeholder="Price" aria-label="Price"><button class="btn" data-fill>Fill</button>` : ""}${c.types ? `<button class="btn" data-type>+ Charge</button>` : ""}</div>` : ""}${grid || `<p class="hint pad">Nothing found</p>`}</div>
+  ${group !== "Normal" && c.see ? `<p class="hint">Grey numbers are the Normal price. It is used when ${group} is left empty.</p>` : ""}<div id="save"></div>`;
+}
+function saveBar() { const el = document.getElementById("save"); if (!el) return; const n = changed(); el.className = n ? "save" : ""; el.innerHTML = n ? `<span>${n} model${n > 1 ? "s" : ""} changed</span><button class="btn" data-discard>Discard</button><button class="btn main-b" data-save>Save changes</button>` : ""; }
+function save() {
+  if (Object.entries(edits).some(([k,v]) => k.split("|").length === 3 && bad(v))) return say("Fix the red price first");
+  if (rows.some(r => r.isNew && !gone.has(r.id) && (!String(now(r,"brand")).trim() || !String(now(r,"name")).trim()))) return say("Type the brand and model of the new row");
+  const n = changed();
+  for (const r of rows) { for (const [k,v] of Object.entries(edits)) { const [id, ...f] = k.split("|"); if (Number(id) !== r.id) continue; const x = f.join("|"); if (x === "name" || x === "brand") r[x] = v.trim(); else if (String(v).trim() === "") delete r.p[x]; else r.p[x] = Number(v); } if (r.isNew) { r.cat = cat; r.isNew = false; } }
+  rows = rows.filter(r => !gone.has(r.id)); edits = {}; gone = new Set(); draw(); say(`Saved ${n} model${n > 1 ? "s" : ""}`);
+}
+const say = t => { document.getElementById("say").textContent = t; };
+function jobPage() {
+  const g = CUST[job.cust], ph = rows.filter(r => r.cat === "Phone" && !r.isNew), r = ph.find(x => x.id === job.id) ?? ph[0];
+  const cs = types.map(t => ({ t, p:price(r,t,g) })).filter(x => x.p), val = x => job.own[x.t] ?? x.p.v, sum = cs.filter(x => !job.off.includes(x.t)).reduce((a,x) => a + Number(val(x) || 0), 0);
+  return `<div class="head"><h1>New repair job</h1></div><div class="card pad"><div class="grid"><label class="f">Customer<select data-j="cust">${opts(Object.keys(CUST), job.cust)}</select></label><label class="f">Brand<select data-j="brand">${opts([...new Set(ph.map(x => x.brand))], r.brand)}</select></label><label class="f">Model<select data-j="id">${ph.filter(x => x.brand === r.brand).map(x => `<option value="${x.id}" ${x.id===r.id?"selected":""}>${h(x.name)}</option>`).join("")}</select></label></div></div>
+    <div class="card pad"><div class="head"><h2 style="margin-right:auto">Charges for ${h(r.brand)} ${h(r.name)}</h2><span class="tag">${g} prices</span></div><div>${cs.map(x => `<div class="chg"><input type="checkbox" data-tick="${h(x.t)}" ${job.off.includes(x.t)?"":"checked"} aria-label="${h(x.t)}"><div><b>${h(x.t)}</b>${x.p.from!==g ? `<small>No ${g} price, so Normal is used</small>` : ""}</div><input type="text" inputmode="decimal" data-own="${h(x.t)}" value="${val(x)}" aria-label="${h(x.t)} amount" ${can().price ? "" : "disabled"}></div>`).join("") || `<p class="hint">No prices set for this model yet. Type the charges on the job as today.</p>`}</div>${cs.length ? `<div class="tot"><span>Estimated cost</span><span>${rs(sum)}</span></div>` : ""}<p class="hint">Ticked charges go on the job's bill.</p></div>`;
+}
+const custPage = () => `<div class="head"><h1>New customer</h1><button class="btn main-b" data-say="Saved">Save</button></div><div class="card pad"><div class="grid"><label class="f">Name<input value="City Mobiles"></label><label class="f">Mobile<input value="98470 12345"></label><label class="f">Price group<select ${as==="all"?"":"disabled"}><option>Normal prices</option><option selected>B2B</option><option>Wholesale</option></select></label></div></div>`;
+const seedPage = () => `<div class="head"><h1>Add ready-made phone list</h1><button class="btn main-b" data-say="Added. Names you already have were left as they are.">Add ticked brands</button></div><div class="card pad"><div class="ticks">${["Apple","Samsung","Xiaomi / Redmi / POCO","vivo","OPPO","realme","OnePlus","Google","Motorola","Nokia / HMD","Infinix","Tecno","itel","Honor","Huawei","Nothing","Sony","ASUS","Lava","Micromax"].map(b => `<label><input type="checkbox" checked>${b}</label>`).join("")}</div><p class="hint">Adds names only, no prices. Names you added, renamed or deleted are not touched.</p></div>`;
+const FILE = [
+  { ref:"RM-1", brand:"Apple", name:"iPhone 13", p:{ "Labour|Normal":900 } }, { ref:"RM-3", brand:"Apple", name:"iPhone 13 Pro Max", p:{ "Labour|Normal":1200, "Labour|B2B":950 } }, { ref:"RM-16", brand:"Google", name:"Pixel 8 5G", p:{} },
+  { ref:"", brand:"Apple", name:"iPhone 17", p:{ "Labour|Normal":1500, "Diagnosis|Normal":250 } }, { ref:"", brand:"Nokia", name:"G42", p:{ "Labour|Normal":450 } }, { ref:"", brand:"Samsung", name:"Galaxy A56", p:{ "Labour|Normal":"abc" } } ];
+let checked = false;
+function check(f) {
+  const i = f.ref ? rows.find(r => "RM-" + r.id === f.ref) : rows.find(r => r.cat === "Phone" && (r.brand + r.name).toLowerCase() === (f.brand + f.name).toLowerCase());
+  const wrong = Object.entries(f.p).find(([,v]) => bad(v)); if (wrong) return { f, kind:"Problem", text:`${wrong[0].replace("|"," – ")}: "${wrong[1]}" is not a price` };
+  const what = Object.entries(f.p).filter(([k,v]) => !i || i.p[k] !== v).map(([k,v]) => `${k.replace("|"," – ")}: ${i?.p[k] != null ? rs(i.p[k]) + " → " : ""}${rs(v)}`);
+  if (!i) return { f, kind:"New", text:[rows.some(r => r.cat === "Phone" && r.brand === f.brand) ? "" : `New brand ${f.brand}`, ...what].filter(Boolean).join(", ") };
+  if (i.name !== f.name) what.unshift(`Name: ${i.name} → ${f.name}`);
+  return { f, i, kind:what.length ? "Change" : "Same", text:what.join(", ") || "No change" };
+}
+function excelPage() {
+  const c = can(), cs = FILE.map(check), n = k => cs.filter(x => x.kind === k).length, cols = ["Ref","Category","Brand","Model","Labour – Normal","Labour – B2B","Diagnosis – Normal","…"];
+  return `<div class="head"><h1>Repair prices with Excel</h1><button class="btn" data-go="list">Back to the list</button></div>
+  ${c.xdown ? `<div class="card pad"><h2>1. Download</h2><p class="hint">You get the models listed on the screen now, so filter first if you only want one brand.</p><div class="wide"><table class="sheet"><tr>${cols.map(x => `<th>${x}</th>`).join("")}</tr><tr><td>RM-1</td><td>Phone</td><td>Apple</td><td>iPhone 13</td><td>800</td><td>600</td><td>200</td><td></td></tr><tr><td></td><td>Phone</td><td>Nokia</td><td>G42</td><td>450</td><td></td><td></td><td></td></tr></table></div><p class="hint">To add a model, type a new row and leave Ref empty. Don't change Ref on the other rows: it lets you correct a name.</p><div class="acts" style="margin:0"><button class="btn main-b" data-say="Downloads the listed models">Download Excel</button><button class="btn" data-say="Downloads the listed models">Download CSV</button></div></div>` : ""}
+  ${c.xup ? `<div class="card pad"><h2>2. Upload the changed file</h2><div class="acts" style="margin:0"><button class="btn" data-check>${checked ? "Choose another file" : "Choose file"}</button></div>${checked ? `<p style="margin:0"><b>${n("New")} new, ${n("Change")} changed, ${n("Problem")} with a problem</b></p><div class="wide"><table class="res"><tr><th></th><th>Model</th><th>What will happen</th></tr>${cs.map(x => `<tr><td><span class="tag ${x.kind === "Problem" ? "stop" : ""}">${x.kind}</span></td><td>${h(x.f.brand)} ${h(x.f.name)}</td><td>${h(x.text)}</td></tr>`).join("")}</table></div><p class="hint">Nothing is saved until you press Apply. Rows with a problem are skipped. Empty price cells and models missing from the file stay as they are.</p>${n("New") + n("Change") ? `<div class="acts" style="margin:0"><button class="btn main-b" data-apply>Apply ${n("New") + n("Change")} rows</button></div>` : ""}` : ""}</div>` : ""}`;
+}
+function applyFile() { for (const x of FILE.map(check)) { if (x.kind === "Change") { x.i.name = x.f.name; Object.assign(x.i.p, x.f.p); } else if (x.kind === "New") rows.push(R("Phone", x.f.brand, x.f.name, { ...x.f.p })); } }
+const PERMS = [["Brands and models"],["Open the Repair prices page",1,1,0,0],["Add brands and models",1,1,0,0],["Rename brands and models",1,1,0,0],["Remove brands and models",1,1,0,0],["Add the ready-made phone list",1,1,0,0],["Prices"],["See charge prices",1,1,0,0],["See other price groups (B2B, Wholesale)",1,1,0,0],["Change charge prices",1,1,0,0],["Add, rename or remove charges (Labour, Diagnosis…)",1,1,0,0],["Excel"],["Download the list",1,1,0,0],["Upload a changed file (each row also needs the add, rename or price permission above)",1,1,0,0],["On a job and a customer"],["Change a charge on a repair job (in the app today)",1,1,0,0],["Choose a customer's price group",1,1,0,0],["Add or edit price groups (in the app today)",1,0,0,0]];
+const permPage = () => `<div class="head"><h1>Permissions</h1></div><div class="card wide"><table class="perm"><tr><th>Permission</th><th>Manager</th><th>Repair manager</th><th>Cashier</th><th>Technician</th></tr>${PERMS.map(([l,...v]) => v.length ? `<tr><td>${l}</td>${v.map(x => `<td>${x ? "✓" : "–"}</td>`).join("")}</tr>` : `<tr class="h"><td colspan="5">${l}</td></tr>`).join("")}</table></div><p class="hint">Admin has everything. These are the starting ticks. You can change them for any role in Settings › Roles.</p>`;
+const TITLE = { list:"Repair prices", job:"New repair job", cust:"New customer", seed:"Ready-made phone list", excel:"Repair prices with Excel", perm:"Permissions" };
+function draw() {
+  seg("page", [["list","Repair prices"],["job","New job"],["cust","Customer"],["seed","Phone list"],["excel","Excel"],["perm","Permissions"]], page, "go"); seg("view", [["desk","Computer"],["phone","Phone"]], view, "view");
+  seg("as", [["all","Everything"],["look","See prices only"],["own","Normal prices only"],["names","Names, no prices"]], as, "as");
+  const top = document.querySelector(".gridwrap")?.scrollTop ?? 0;
+  document.getElementById("app").innerHTML = `<div class="frame ${view==="phone"?"phone":""}"><div class="band">${view==="phone" ? TITLE[page] : "Quikpair ERP"}</div><div class="main">${{ list:listPage, job:jobPage, cust:custPage, seed:seedPage, excel:excelPage, perm:permPage }[page]()}<p class="hint" id="say" role="status"></p></div></div>`;
+  const w = document.querySelector(".gridwrap"); if (w) w.scrollTop = top; saveBar();
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
+  if (d.say) return say(d.say);
+  if ("save" in d) return save();
+  if ("check" in d) { checked = true; draw(); return say(`Mock-up: a sample file is used`); }
+  if ("apply" in d) { applyFile(); page = "list"; draw(); return say("Saved from Excel: new models added, changed prices updated"); }
+  if (d.go) { page = d.go; checked = false; } else if (d.view) view = d.view; else if (d.as) as = d.as; else if (d.group) group = d.group;
+  else if ("discard" in d) { edits = {}; gone = new Set(); rows = rows.filter(r => !r.isNew); }
+  else if ("add" in d) { rows.unshift({ ...R(cat, brand, ""), isNew:true }); }
+  else if (d.del) { const id = Number(d.del), r = rows.find(x => x.id === id); if (r.isNew) { rows = rows.filter(x => x !== r); for (const k of Object.keys(edits)) if (k.startsWith(id + "|")) delete edits[k]; } else if (!gone.delete(id)) gone.add(id); }
+  else if ("type" in d) types.push("New charge " + (types.length - 2));
+  else if ("fill" in d) { const t = document.getElementById("ft").value, v = document.getElementById("fv").value; if (v.trim() === "" || bad(v)) return say("Type a price first"); for (const r of shown()) edits[key(r, t+"|"+group)] = v; }
+  else return;
+  draw(); if ("add" in d) document.querySelector('[data-f="brand"]').focus();
+});
+document.addEventListener("input", e => {
+  const t = e.target, d = t.dataset;
+  if (d.s === "find") { find = t.value; draw(); const f = document.querySelector('[data-s="find"]'); f.focus(); f.setSelectionRange(find.length, find.length); }
+  else if (d.f) { const r = rows.find(x => x.id === Number(d.r)), k = key(r, d.f); if (t.value === String(was(r, d.f))) delete edits[k]; else edits[k] = t.value; t.className = d.f.includes("|") && bad(t.value) ? "bad" : edits[k] != null && !r.isNew ? "dirty" : ""; saveBar(); }
+});
+document.addEventListener("change", e => {
+  const d = e.target.dataset, v = e.target.value;
+  if (d.s === "cat") { cat = v; brand = ""; } else if (d.s === "brand") brand = v; else if (d.s === "bare") bare = e.target.checked;
+  else if (d.j) { if (d.j === "cust") job.cust = v; else { job.id = d.j === "id" ? Number(v) : rows.find(r => r.cat === "Phone" && r.brand === v).id; } job.own = {}; }
+  else if (d.tick) job.off = e.target.checked ? job.off.filter(x => x !== d.tick) : [...job.off, d.tick];
+  else if (d.own) { if (v.trim() === "" || bad(v)) delete job.own[d.own]; else job.own[d.own] = Number(v); } else return;
+  draw();
+});
+document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); if (page === "list" && changed()) save(); } });
+draw();
+</script>
+</body>
+</html>

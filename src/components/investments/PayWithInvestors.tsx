@@ -6,7 +6,7 @@ import { Button, Checkbox, Field, Input, Select } from "@/components/ui";
 import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { fmt } from "@/components/documents/money";
+import { fmt, fmtPlain } from "@/components/documents/money";
 import { useTimeZone } from "@/components/phone/CountryContext";
 import { localDay } from "@/lib/dates";
 import { getAccountsForMethod, type PaymentAccountOption, type PaymentMethodOption } from "@/lib/payments/account-fit";
@@ -122,7 +122,7 @@ export function InvestorStakes({ cands, rows, setRows, inv, setInv, due, purchas
       {unused.length > 0 && (
         <Select value="" onChange={(e) => e.target.value && add(Number(e.target.value))} aria-label="Add an investor">
           <option value="">{rows.length ? "+ Add another investor" : "+ Add an investor"}</option>
-          {unused.map((c) => <option key={c.id} value={c.id}>{c.name} — has {fmt(c.available, sym)}</option>)}
+          {unused.map((c) => <option key={c.id} value={c.id}>{c.name} — has {fmtPlain(c.available, sym)}</option>)}
         </Select>
       )}
     </div>

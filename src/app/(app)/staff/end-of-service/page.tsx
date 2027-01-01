@@ -3,6 +3,7 @@ import { requirePermission } from "@/lib/auth/session";
 import { ensureHrDefaults } from "@/lib/services/hrm";
 import { ensureEosDefaults, eosOwed } from "@/lib/services/settlement";
 import { Card, EmptyState, LinkButton, PageHeader, Toolbar } from "@/components/ui";
+import { FilterSheet } from "@/components/ui/phone";
 import type { SP } from "@/components/crud/SimpleCrudPage";
 import { str } from "@/lib/list-params";
 import { fmtDate, num2 } from "@/lib/format";
@@ -21,13 +22,14 @@ export default async function EosOwedPage({ searchParams }: { searchParams: SP }
     <div>
       <PageHeader title="End of service owed" desc={`If everyone still working left on ${fmtDate(r.day, tz)} · rule: ${EOS_RULE_LABELS[r.rule.rule]}`}
         actions={<><LinkButton href="/staff/settings/eos">Rule</LinkButton><LinkButton href="/staff/settlements">Final settlements</LinkButton></>} />
-      <Toolbar>
+      <div className="mb-3 sm:hidden"><FilterSheet bar={`As on ${fmtDate(r.day, tz)}`} items={[{ k: "field", label: "As on", node: <input type="date" name="on" defaultValue={r.day} aria-label="As on" /> }]} /></div>
+      <div className="max-sm:hidden"><Toolbar>
         <form className="flex items-center gap-2 text-[13px]" action="/staff/end-of-service">
           <label className="text-ink-soft" htmlFor="eos-on">As on</label>
           <input id="eos-on" type="date" name="on" defaultValue={r.day} className="h-8 rounded-md border border-line bg-white px-2 text-[13px]" />
           <button className="h-8 rounded-md border border-line bg-white px-3 font-semibold hover:bg-sel">Show</button>
         </form>
-      </Toolbar>
+      </Toolbar></div>
       {r.rule.rule === "none" && <p className="mb-2 text-[13px] text-ink-soft">This business has no end-of-service rule — only leave not taken is shown. Pick a rule in HR settings › End of service.</p>}
       {r.rows.length === 0 ? (
         <EmptyState title="No one to show" hint="People appear here once their pay is set on their staff page." />

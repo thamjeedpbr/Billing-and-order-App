@@ -105,7 +105,8 @@ export async function zatcaWatchItems(businessId: number, tz: string, now = new 
     select count(*) filter (where z.kind = 'simplified' and z.status in ('pending', 'error') and z.created_at < now() - make_interval(hours => ${OVERDUE_HOURS})
              and not ${WAITING_FOR_ITS_TIME})::int as overdue,
            count(*) filter (where z.kind = 'simplified' and z.status in ('pending', 'error') and z.created_at < now() - make_interval(hours => ${REPORT_LIMIT_HOURS}))::int as late,
-           count(*) filter (where z.kind = 'standard' and z.cleared_xml is null and z.status in ('pending', 'error') and z.created_at < now() - interval '1 hour')::int as b2b
+           count(*) filter (where z.kind = 'standard' and z.cleared_xml is null and z.status in ('pending', 'error') and z.created_at < now() - interval '1 hour'
+                              and not ${WAITING_FOR_ITS_TIME})::int as b2b
       from zatca_documents z where z.business_id = ${businessId} and ${live}`);
   if (c?.overdue) items.push({ key: `overdue:${day}`, severity: "red",
     text: `${c.overdue} B2C bill${c.overdue === 1 ? " is" : "s are"} waiting more than ${OVERDUE_HOURS} hours${c.late ? ` (${c.late} past the 24-hour limit)` : ""} — ZATCA's limit is 24 hours after the sale.` });

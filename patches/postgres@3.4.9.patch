@@ -1,0 +1,36 @@
+diff --git a/cf/src/connection.js b/cf/src/connection.js
+index 8e79170aeb13efe8c3c77ccede0cd3a115b5e1b5..6ce8eb1dbf7c454c39ce33e5a4a75086d1adfc5c 100644
+--- a/cf/src/connection.js
++++ b/cf/src/connection.js
+@@ -912,6 +912,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+   function CopyDone() {
+     stream && stream.push(null)
+     stream = null
++    socket.resume() // the last CopyData may have paused the socket; an ended stream never calls read() to resume it
+   }
+ 
+   function NoticeResponse(x) {
+diff --git a/cjs/src/connection.js b/cjs/src/connection.js
+index 07f6716702ac888215c86ad6e0071aaf55ae519c..fddc5c47694215cc9d32f245386d9ef83a72ca6d 100644
+--- a/cjs/src/connection.js
++++ b/cjs/src/connection.js
+@@ -910,6 +910,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+   function CopyDone() {
+     stream && stream.push(null)
+     stream = null
++    socket.resume() // the last CopyData may have paused the socket; an ended stream never calls read() to resume it
+   }
+ 
+   function NoticeResponse(x) {
+diff --git a/src/connection.js b/src/connection.js
+index 1b1cccde43b4570d5d071d6ffaab2669b3c2065a..55f2efd46a37f0876fc37cda18935f7c2dca3761 100644
+--- a/src/connection.js
++++ b/src/connection.js
+@@ -910,6 +910,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+   function CopyDone() {
+     stream && stream.push(null)
+     stream = null
++    socket.resume() // the last CopyData may have paused the socket; an ended stream never calls read() to resume it
+   }
+ 
+   function NoticeResponse(x) {

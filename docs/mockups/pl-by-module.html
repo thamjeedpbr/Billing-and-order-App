@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock-up: Profit &amp; loss by module, with drill-down</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --brand: #0B3D91; --brand-2: #124AA6; --brand-soft: #E8F0FD; --accent: #1A5FE0;
+    --ink: #121C2E; --ink-soft: #5B6882; --line: #D5DEEA; --line-soft: #E6ECF5; --zebra: #F4F7FC;
+    --app: #F1F4F9; --stop: #C62828;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 "IBM Plex Sans", system-ui, sans-serif; color: var(--ink); background: #dfe5ee; }
+  .doc { max-width: 1320px; margin: 0 auto; padding: 24px 20px 60px; }
+  .doc > h1 { font-size: 20px; margin: 0 0 4px; }
+  .doc > p.lead { margin: 0 0 18px; color: var(--ink-soft); max-width: 80ch; }
+  .caption { margin: 30px 0 8px; font-weight: 600; }
+  .caption span { font-weight: 400; color: var(--ink-soft); }
+
+  .frame { background: var(--app); border: 1px solid #c9d2df; border-radius: 10px; overflow: hidden; position: relative; }
+  .band { height: 44px; background: var(--brand); color: #fff; display: flex; align-items: center; gap: 10px; padding: 0 14px; font-size: 13px; }
+  .band .logo { width: 24px; height: 24px; border-radius: 6px; background: #fff; color: var(--brand); display: grid; place-items: center; font-weight: 600; }
+  .band .sp { flex: 1; }
+  .band .pill { border: 1px solid rgba(255,255,255,.3); border-radius: 6px; padding: 3px 9px; }
+  .page { padding: 14px 16px 16px; }
+
+  .back { display: inline-flex; align-items: center; gap: 2px; color: var(--ink-soft); font-size: 13px; font-weight: 500; text-decoration: none; }
+  .head { display: flex; align-items: flex-start; gap: 12px; margin-top: 2px; }
+  .head .t { flex: 1; min-width: 0; }
+  .head h2 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.01em; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .head h2 .period { font-size: 14px; font-weight: 500; color: var(--brand); background: var(--brand-soft); border-radius: 6px; padding: 1px 8px; }
+  .head .desc { margin: 3px 0 0; color: var(--ink-soft); font-size: 13px; }
+  .actions { display: flex; gap: 6px; flex-shrink: 0; }
+  .btn { height: 32px; display: inline-flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid var(--line); background: #fff; border-radius: 7px; font: 600 13px/1 inherit; color: var(--ink); text-decoration: none; white-space: nowrap; }
+  .btn.blue { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .kbd { font: 500 11px/1 inherit; color: var(--ink-soft); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 2px 5px; background: var(--zebra); min-width: 18px; text-align: center; }
+
+  .tabs { display: flex; gap: 2px; margin: 12px 0 0; border-bottom: 1px solid var(--line); }
+  .tab { display: inline-flex; align-items: center; gap: 7px; padding: 8px 11px 9px; border-bottom: 2px solid transparent; margin-bottom: -1px; color: var(--ink-soft); font-weight: 500; text-decoration: none; white-space: nowrap; font-size: 13.5px; }
+  .tab.on { color: var(--brand); border-bottom-color: var(--brand); font-weight: 600; }
+  .tab .kbd { font-size: 10px; padding: 1px 4px; min-width: 15px; }
+  .tab .new { font-size: 11px; font-weight: 600; color: #fff; background: var(--accent); border-radius: 9px; padding: 0 6px; }
+
+  .filters { display: flex; align-items: center; gap: 8px; padding: 10px 0; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; background: #fff; overflow: hidden; }
+  .seg a { padding: 0 10px; height: 32px; display: inline-flex; align-items: center; color: var(--ink); text-decoration: none; font-size: 13px; border-right: 1px solid var(--line-soft); white-space: nowrap; }
+  .seg a:last-child { border-right: 0; }
+  .seg a.on { background: var(--brand); color: #fff; font-weight: 600; }
+  .seg a.dates { color: var(--accent); font-weight: 500; }
+  .field { white-space: nowrap; height: 32px; border: 1px solid var(--line); border-radius: 7px; background: #fff; padding: 0 26px 0 10px; font: 13px inherit; color: var(--ink); display: inline-flex; align-items: center; }
+
+  .sheet { background: #fff; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .totals { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--line); }
+  .total { padding: 10px 14px 11px; border-right: 1px solid var(--line-soft); }
+  .total:last-child { border-right: 0; }
+  .total .l { font-size: 12.5px; color: var(--ink-soft); }
+  .total .v { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .total .v.blue { color: var(--accent); }
+  .total .h { font-size: 12px; color: var(--ink-soft); margin-top: 1px; }
+  .note { display: flex; gap: 8px; padding: 8px 14px; font-size: 12.5px; color: var(--ink-soft); background: var(--zebra); border-bottom: 1px solid var(--line-soft); }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th { text-align: left; font-weight: 600; font-size: 12.5px; color: var(--ink-soft); padding: 8px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td { padding: 7px 12px; border-bottom: 1px solid var(--line-soft); white-space: nowrap; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  td.group { font-weight: 600; background: #fff !important; padding-top: 12px; border-bottom-color: var(--line); }
+  tr.click td:first-child { color: var(--accent); font-weight: 500; }
+  tr.click td:first-child::after { content: ""; display: inline-block; width: 6px; height: 6px; border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(-45deg); margin-left: 8px; vertical-align: 1px; }
+  tr.sel td { background: var(--brand-soft) !important; }
+  tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--brand); }
+  tr.sub td { font-weight: 600; background: var(--zebra); }
+  tfoot td { font-weight: 600; background: var(--zebra); border-top: 1px solid var(--line); border-bottom: 0; font-size: 14px; }
+  .neg { color: var(--stop); }
+  .dim { color: var(--ink-soft); }
+  .foot { display: flex; justify-content: space-between; padding: 7px 14px; font-size: 12px; color: var(--ink-soft); border-top: 1px solid var(--line-soft); }
+  .tag { font-size: 11px; font-weight: 500; color: var(--ink-soft); background: #e9edf3; border-radius: 9px; padding: 0 7px; margin-left: 6px; }
+
+  /* layout with the side panel open */
+  .split { display: grid; grid-template-columns: 1fr 470px; gap: 0; }
+  .split .page { min-width: 0; }
+  .side { background: #fff; border-left: 1px solid var(--line); box-shadow: -14px 0 28px rgba(11,61,145,.10); display: flex; flex-direction: column; min-height: 100%; }
+  .side .sh { padding: 12px 14px 10px; border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: flex-start; }
+  .side .sh .t { flex: 1; }
+  .side .sh h3 { margin: 0; font-size: 17px; font-weight: 600; }
+  .side .sh p { margin: 2px 0 0; font-size: 12.5px; color: var(--ink-soft); }
+  .x { width: 30px; height: 30px; border-radius: 7px; border: 1px solid var(--line); display: grid; place-items: center; color: var(--ink-soft); flex: none; }
+  .mini { display: grid; grid-template-columns: repeat(2, 1fr); border-bottom: 1px solid var(--line); }
+  .mini > div { padding: 8px 14px; border-right: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); }
+  .mini > div:nth-child(2n) { border-right: 0; }
+  .mini .l { font-size: 12px; color: var(--ink-soft); }
+  .mini .v { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .mini .v.blue { color: var(--accent); }
+  .side .tabs { margin: 0; padding: 0 8px; }
+  .side table { font-size: 13px; }
+  .side td, .side th { padding: 6px 10px; }
+  .side td a { color: var(--accent); text-decoration: none; font-weight: 500; }
+  .side .sf { margin-top: auto; padding: 10px 14px; border-top: 1px solid var(--line); display: flex; gap: 8px; justify-content: space-between; align-items: center; font-size: 12.5px; color: var(--ink-soft); }
+
+  /* phone */
+  .row { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
+  .phone { width: 390px; height: 780px; border-radius: 26px; border: 8px solid #1d2536; overflow: hidden; position: relative; background: var(--app); }
+  .phone .band { height: 40px; }
+  .phone .page { padding: 10px 12px; }
+  .phone .head h2 { font-size: 19px; }
+  .phone table { font-size: 13px; }
+  .phone td, .phone th { padding: 7px 10px; }
+  .scrim { position: absolute; inset: 0; background: rgba(18,28,46,.35); }
+  .sheetup { position: absolute; left: 0; right: 0; bottom: 0; height: 60%; background: #fff; border-radius: 16px 16px 0 0; box-shadow: 0 -10px 30px rgba(11,61,145,.25); display: flex; flex-direction: column; }
+  .grab { width: 40px; height: 5px; border-radius: 3px; background: #c9d2df; margin: 8px auto 4px; }
+
+  .rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 10px 26px; margin: 10px 0 0; padding: 0; list-style: none; }
+  .rules li { padding-left: 14px; border-left: 2px solid var(--brand); font-size: 13.5px; }
+  .rules li b { display: block; }
+  .qs li { border-left-color: var(--stop); }
+  .small { max-width: 640px; }
+  .split .page table { font-size: 12.5px; }
+  .split .page td, .split .page th { padding: 7px 8px; }
+  .side td, .side th { white-space: normal; }
+  .side td.num { white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="doc">
+  <h1>Profit &amp; loss by module, with a drill-down panel <span class="tag">v3 · salaries per person</span></h1>
+  <p class="lead">Mock-up for approval, not built yet. The Profit &amp; loss report gets a second tab, <b>By module</b>. Each part of the business that is switched on gets its own line, carried down to its own <b>net profit</b>: income, cost of goods, the costs that belong to it, then its share of the costs everyone uses. Click a line and a panel opens on the right showing how that profit was worked out and the bills behind it. On a phone the panel slides up from the bottom.</p>
+
+  <ul class="rules">
+    <li><b>Own costs go straight to their module</b>Each staff member's pay (salary, the business's PF/ESI share, benefits) goes to the module set on them in HRM. Commission goes to the module of the bill it was earned on, an investor's profit share to the module of the goods in the deal, lost stock to its module.</li>
+    <li><b>Only shared costs are split</b>Pay of staff set to “Whole business” (a manager, an accountant), rent, power and other expenses with no module are split across modules, by each module's share of income (the default). Gross profit or fixed percentages are the other choices.</li>
+    <li><b>Always adds up</b>The modules' net profits add up to the Statement tab's net profit, to the paisa. The split is shown openly, so the owner knows each share is a rule, not a bill.</li>
+    <li><b>Only what the shop uses, only what the user may see</b>Lines appear only for modules switched on. Cost and profit columns need the cost permission, as today; the panel lists bills only for users allowed to open them.</li>
+  </ul>
+
+  <!-- ───────────── 1 · desktop, Repairs open ───────────── -->
+  <p class="caption">1 · By module tab, Repairs clicked <span>(desktop; a mobile shop with Repairs, Rentals, Used phones, HRM, Commission and Investments on)</span></p>
+  <div class="frame">
+    <div class="band"><span class="logo">Q</span><span>Quikpair Mobiles · Kochi</span><span class="sp"></span><span class="pill">Actions</span></div>
+    <div class="split">
+      <div class="page">
+        <a class="back" href="#">‹ Reports</a>
+        <div class="head">
+          <div class="t">
+            <h2>Profit &amp; loss <span class="period">This month, 1–28 Nov 2026</span></h2>
+            <p class="desc">Each part of the business down to its own net profit.</p>
+          </div>
+          <div class="actions">
+            <a class="btn" href="#">Print <span class="kbd">P</span></a>
+            <a class="btn" href="#">Export CSV <span class="kbd">X</span></a>
+          </div>
+        </div>
+        <nav class="tabs">
+          <a class="tab" href="#"><span class="kbd">1</span>Statement</a>
+          <a class="tab on" href="#"><span class="kbd">2</span>By module <span class="new">New</span></a>
+        </nav>
+        <div class="filters">
+          <div class="seg"><a href="#">Today</a><a href="#">7 days</a><a class="on" href="#">This month</a><a href="#">This FY</a><a class="dates" href="#">Dates…</a></div>
+          <span class="field">All locations</span>
+          <span class="field">Split by: <b style="margin-left:4px">Income</b></span>
+        </div>
+        <div class="sheet">
+          <div class="totals">
+            <div class="total"><div class="l">Income</div><div class="v">₹9,97,950.00</div><div class="h">4 modules</div></div>
+            <div class="total"><div class="l">Gross profit</div><div class="v">₹3,95,250.00</div><div class="h">39.6% of income</div></div>
+            <div class="total"><div class="l">Costs</div><div class="v">₹2,58,350.00</div><div class="h">₹1,76,050.00 own, ₹82,300.00 shared</div></div>
+            <div class="total"><div class="l">Net profit</div><div class="v blue">₹1,36,900.00</div><div class="h">13.7% of income</div></div>
+          </div>
+          <div class="note">ⓘ Before tax. Staff pay counts under the module set on each person. Shared costs (₹82,300.00: pay of whole-business staff, and rent, power &amp; other expenses) are split by each module's share of income. Change the rule with “Split by”.</div>
+          <table>
+            <thead><tr><th>Module</th><th class="num">Income</th><th class="num">Gross profit</th><th class="num">Own costs</th><th class="num">Shared costs</th><th class="num">Net profit</th></tr></thead>
+            <tbody>
+              <tr class="click"><td>Shop sales</td><td class="num">₹4,89,150.00</td><td class="num">₹1,27,450.00</td><td class="num">₹62,350.00</td><td class="num">₹40,339.73</td><td class="num">₹24,760.27</td></tr>
+              <tr class="click sel"><td>Repairs</td><td class="num">₹1,46,200.00</td><td class="num">₹1,04,850.00</td><td class="num">₹58,400.00</td><td class="num">₹12,056.98</td><td class="num">₹34,393.02</td></tr>
+              <tr class="click"><td>Rentals</td><td class="num">₹1,24,600.00</td><td class="num">₹1,21,350.00</td><td class="num">₹14,000.00</td><td class="num">₹10,275.65</td><td class="num">₹97,074.35</td></tr>
+              <tr class="click"><td>Used phones</td><td class="num">₹2,38,000.00</td><td class="num">₹41,600.00</td><td class="num">₹41,300.00</td><td class="num">₹19,627.64</td><td class="num neg">−₹19,327.64</td></tr>
+            </tbody>
+            <tfoot><tr><td>Whole business</td><td class="num">₹9,97,950.00</td><td class="num">₹3,95,250.00</td><td class="num">₹1,76,050.00</td><td class="num">₹82,300.00</td><td class="num">₹1,36,900.00</td></tr></tfoot>
+          </table>
+          <table style="border-top:1px solid var(--line)">
+            <thead><tr><th>Shared costs split</th><th class="num">Amount</th><th class="num">Shop</th><th class="num">Repairs</th><th class="num">Rentals</th><th class="num">Used</th></tr></thead>
+            <tbody>
+              <tr class="dim"><td>Share of income</td><td></td><td class="num">49.02%</td><td class="num">14.65%</td><td class="num">12.49%</td><td class="num">23.85%</td></tr>
+              <tr class="click"><td>Pay of whole-business staff <span class="tag">HRM · 1 person</span></td><td class="num">₹18,000.00</td><td class="num">₹8,822.78</td><td class="num">₹2,637.01</td><td class="num">₹2,247.41</td><td class="num">₹4,292.80</td></tr>
+              <tr class="click"><td>Rent, power &amp; other expenses</td><td class="num">₹64,300.00</td><td class="num">₹31,516.95</td><td class="num">₹9,419.97</td><td class="num">₹8,028.24</td><td class="num">₹15,334.84</td></tr>
+            </tbody>
+          </table>
+          <div class="foot"><span>Click a line for how it was worked out · ↑ ↓ to move · Esc to close</span><span>Net profit matches the Statement tab</span></div>
+        </div>
+      </div>
+
+      <aside class="side">
+        <div class="sh">
+          <div class="t"><h3>Repairs</h3><p>This month · 84 bills · delivered jobs and inspection fees</p></div>
+          <span class="x">✕</span>
+        </div>
+        <table>
+          <thead><tr><th>How its net profit is worked out</th><th class="num">Amount</th></tr></thead>
+          <tbody>
+            <tr><td>Income <span class="dim">(labour ₹92,400.00, parts ₹53,800.00)</span></td><td class="num">₹1,46,200.00</td></tr>
+            <tr><td>Parts from stock, at cost</td><td class="num neg">−₹29,150.00</td></tr>
+            <tr><td>Outside parts bought for jobs</td><td class="num neg">−₹12,200.00</td></tr>
+            <tr class="sub"><td>Gross profit</td><td class="num">₹1,04,850.00</td></tr>
+            <tr><td>Technicians' pay, 3 people <span class="tag">own</span></td><td class="num neg">−₹52,000.00</td></tr>
+            <tr><td>Staff commission on repair bills <span class="tag">own</span></td><td class="num neg">−₹6,400.00</td></tr>
+            <tr><td>Whole-business staff, 14.65% <span class="tag">shared</span></td><td class="num neg">−₹2,637.01</td></tr>
+            <tr><td>Rent, power &amp; other, 14.65% <span class="tag">shared</span></td><td class="num neg">−₹9,419.97</td></tr>
+          </tbody>
+          <tfoot><tr><td>Net profit · 23.5% of income</td><td class="num">₹34,393.02</td></tr></tfoot>
+        </table>
+        <nav class="tabs" style="margin-top:6px">
+          <a class="tab on" href="#">Bills <span class="tag">84</span></a>
+          <a class="tab" href="#">By technician</a>
+          <a class="tab" href="#">Parts used</a>
+          <a class="tab" href="#">Staff</a>
+        </nav>
+        <table>
+          <thead><tr><th>Bill</th><th>Customer</th><th class="num">Income</th><th class="num">Cost</th><th class="num">Gross profit</th></tr></thead>
+          <tbody>
+            <tr><td><a href="#">RJ-1042</a><div class="dim" style="font-size:12px">28 Nov · screen</div></td><td>Arun K.</td><td class="num">₹4,500.00</td><td class="num">₹1,850.00</td><td class="num">₹2,650.00</td></tr>
+            <tr><td><a href="#">RJ-1041</a><div class="dim" style="font-size:12px">28 Nov · battery</div></td><td>Fathima S.</td><td class="num">₹1,800.00</td><td class="num">₹640.00</td><td class="num">₹1,160.00</td></tr>
+            <tr><td><a href="#">RJ-1039</a><div class="dim" style="font-size:12px">27 Nov · outside part</div></td><td>Rahul M.</td><td class="num">₹6,200.00</td><td class="num">₹4,100.00</td><td class="num">₹2,100.00</td></tr>
+            <tr><td><a href="#">INS-0218</a><div class="dim" style="font-size:12px">26 Nov · inspection fee</div></td><td>Joseph T.</td><td class="num">₹300.00</td><td class="num">₹0.00</td><td class="num">₹300.00</td></tr>
+            <tr><td class="dim" colspan="5">… 80 more, newest first</td></tr>
+          </tbody>
+        </table>
+        <div class="sf"><span>Shared costs are a rule, not bills: per bill only gross profit is shown</span><a class="btn blue" href="#">Open Repair profit report</a></div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- ───────────── 2 · the loss-making module + choosing the rule ───────────── -->
+  <div class="row">
+    <div style="flex:1; min-width: 520px">
+      <p class="caption">2 · Used phones clicked <span>(a module in loss: the panel says where it goes wrong)</span></p>
+      <div class="frame">
+        <aside class="side" style="border-left:0; box-shadow:none">
+          <div class="sh">
+            <div class="t"><h3>Used phones</h3><p>This month · 41 phones sold</p></div>
+            <span class="x">✕</span>
+          </div>
+          <table>
+            <thead><tr><th>How its net profit is worked out</th><th class="num">Amount</th></tr></thead>
+            <tbody>
+              <tr><td>Income</td><td class="num">₹2,38,000.00</td></tr>
+              <tr><td>Phones sold, at what they cost (buy + refurbish)</td><td class="num neg">−₹1,96,400.00</td></tr>
+              <tr class="sub"><td>Gross profit · 17.5%</td><td class="num">₹41,600.00</td></tr>
+              <tr><td>Investors' profit share (3 deals) <span class="tag">own</span></td><td class="num neg">−₹22,500.00</td></tr>
+              <tr><td>Staff commission on phone sales <span class="tag">own</span></td><td class="num neg">−₹2,800.00</td></tr>
+              <tr><td>Farhan's pay (buys and checks phones) <span class="tag">own</span></td><td class="num neg">−₹16,000.00</td></tr>
+              <tr><td>Whole-business staff, 23.85% <span class="tag">shared</span></td><td class="num neg">−₹4,292.80</td></tr>
+              <tr><td>Rent, power &amp; other, 23.85% <span class="tag">shared</span></td><td class="num neg">−₹15,334.84</td></tr>
+            </tbody>
+            <tfoot><tr><td>Net profit · −8.1% of income</td><td class="num neg">−₹19,327.64</td></tr></tfoot>
+          </table>
+          <div class="note" style="border-top:1px solid var(--line-soft); border-bottom:0">ⓘ Even before shared costs the phones only just pay for themselves: gross profit ₹41,600.00 against ₹41,300.00 of their own costs, most of it the investors' share. Split by gross profit instead of income, their shared cost would be ₹8,662.07 and the loss ₹8,362.07.</div>
+          <div class="sf"><span>Phones still in stock are not in these figures</span><a class="btn blue" href="#">Open Used devices report</a></div>
+        </aside>
+      </div>
+    </div>
+    <div style="width: 420px">
+      <p class="caption">3 · Set once on each staff member <span>(HRM › Staff › Pay)</span></p>
+      <div class="frame" style="padding:12px">
+        <div class="sheet" style="padding:12px 14px">
+          <div style="font-weight:600; margin-bottom:8px">Anil Kumar · Technician</div>
+          <div class="dim" style="font-size:12.5px; margin-bottom:4px">Counts under (profit by module)</div>
+          <div class="field" style="width:100%; justify-content:space-between">Repairs <span class="dim">▾</span></div>
+          <div class="dim" style="font-size:12px; margin-top:6px; white-space:normal">Their salary, the business's PF / ESI share and their benefits go to this module. “Whole business” splits them with rent and other shared costs. Only modules switched on are offered.</div>
+        </div>
+        <p class="caption" style="margin:14px 0 6px">Split rule for shared costs <span>(the “Split by” select; default in Settings › Reports)</span></p>
+        <div class="sheet" style="padding:6px">
+          <table>
+            <tbody>
+              <tr><td><b>Income</b> <span class="tag">default</span></td><td class="num">✓</td></tr>
+              <tr><td><b>Gross profit</b></td><td></td></tr>
+              <tr><td><b>Fixed percentages</b> <span class="dim">set in Settings</span></td><td></td></tr>
+              <tr><td><b>Don't split</b> <span class="dim">list them below</span></td><td></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <p class="caption">4 · Salaries &amp; staff clicked <span>(the panel lists each person's pay and the module it went to)</span></p>
+  <div class="frame" style="max-width: 640px">
+    <aside class="side" style="border-left:0; box-shadow:none">
+      <div class="sh">
+        <div class="t"><h3>Salaries &amp; staff</h3><p>This month · payroll PR-2026-11 and staff benefits · pay includes the business's PF / ESI share</p></div>
+        <span class="x">✕</span>
+      </div>
+      <table>
+        <thead><tr><th>Person</th><th>Counts under</th><th class="num">Pay</th></tr></thead>
+        <tbody>
+          <tr><td><a href="#">Anil Kumar</a> <span class="dim">· technician</span></td><td>Repairs</td><td class="num">₹18,400.00</td></tr>
+          <tr><td><a href="#">Vishnu R.</a> <span class="dim">· technician</span></td><td>Repairs</td><td class="num">₹17,600.00</td></tr>
+          <tr><td><a href="#">Sameer P.</a> <span class="dim">· technician</span></td><td>Repairs</td><td class="num">₹16,000.00</td></tr>
+          <tr><td><a href="#">Riya Thomas</a> <span class="dim">· cashier</span></td><td>Shop sales</td><td class="num">₹17,000.00</td></tr>
+          <tr><td><a href="#">Divya S.</a> <span class="dim">· sales</span></td><td>Shop sales</td><td class="num">₹15,500.00</td></tr>
+          <tr><td><a href="#">Akhil M.</a> <span class="dim">· sales</span></td><td>Shop sales</td><td class="num">₹15,500.00</td></tr>
+          <tr><td><a href="#">Joseph M.</a> <span class="dim">· rental desk</span></td><td>Rentals</td><td class="num">₹14,000.00</td></tr>
+          <tr><td><a href="#">Farhan A.</a> <span class="dim">· used phones</span></td><td>Used phones</td><td class="num">₹16,000.00</td></tr>
+          <tr><td><a href="#">Suresh N.</a> <span class="dim">· manager</span></td><td><span class="tag">Whole business · split</span></td><td class="num">₹18,000.00</td></tr>
+        </tbody>
+        <tfoot><tr><td colspan="2">Total · 9 people</td><td class="num">₹1,48,000.00</td></tr></tfoot>
+      </table>
+      <div class="sf"><span>Staff advances are not here: they are owed back, not a cost</span><a class="btn blue" href="#">Open Salary cost report</a></div>
+    </aside>
+  </div>
+
+  <!-- ───────────── 4 · plain shop + phone ───────────── -->
+  <div class="row">
+    <div style="flex:1; min-width: 520px">
+      <p class="caption">5 · A plain shop <span>(only Shop sales is on: nothing to split, so the tab reads like the Statement)</span></p>
+      <div class="frame">
+        <div class="band"><span class="logo">D</span><span>Demo Chicken Stall</span><span class="sp"></span><span class="pill">Actions</span></div>
+        <div class="page">
+          <div class="sheet">
+            <table>
+              <thead><tr><th>Module</th><th class="num">Income</th><th class="num">Gross profit</th><th class="num">Own costs</th><th class="num">Shared costs</th><th class="num">Net profit</th></tr></thead>
+              <tbody>
+                <tr class="click"><td>Shop sales</td><td class="num">₹3,14,550.00</td><td class="num">₹72,650.00</td><td class="num">₹4,800.00</td><td class="num">₹38,200.00</td><td class="num">₹29,650.00</td></tr>
+              </tbody>
+              <tfoot><tr><td>Whole business</td><td class="num">₹3,14,550.00</td><td class="num">₹72,650.00</td><td class="num">₹4,800.00</td><td class="num">₹38,200.00</td><td class="num">₹29,650.00</td></tr></tfoot>
+            </table>
+          </div>
+        </div>
+      </div>
+      <p class="caption">A cashier without the cost permission <span>(income only, as on every report today)</span></p>
+      <div class="frame">
+        <div class="page">
+          <div class="sheet">
+            <table>
+              <thead><tr><th>Module</th><th class="num">Income</th></tr></thead>
+              <tbody><tr class="click"><td>Shop sales</td><td class="num">₹3,14,550.00</td></tr></tbody>
+              <tfoot><tr><td>Total income</td><td class="num">₹3,14,550.00</td></tr></tfoot>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <p class="caption">6 · On a phone <span>(the panel slides up from the bottom)</span></p>
+      <div class="phone">
+        <div class="band"><span class="logo">Q</span><span>Quikpair Mobiles</span></div>
+        <div class="page">
+          <div class="head"><div class="t"><h2>Profit &amp; loss <span class="period">Nov</span></h2></div></div>
+          <nav class="tabs"><a class="tab" href="#">Statement</a><a class="tab on" href="#">By module</a></nav>
+          <div class="sheet" style="margin-top:10px">
+            <table>
+              <thead><tr><th>Module</th><th class="num">Net profit</th></tr></thead>
+              <tbody>
+                <tr class="click"><td>Shop sales</td><td class="num">₹24,760</td></tr>
+                <tr class="click sel"><td>Repairs</td><td class="num">₹34,393</td></tr>
+                <tr class="click"><td>Rentals</td><td class="num">₹97,074</td></tr>
+                <tr class="click"><td>Used phones</td><td class="num neg">−₹19,328</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="scrim"></div>
+        <div class="sheetup">
+          <div class="grab"></div>
+          <div class="sh" style="padding:4px 14px 10px; border-bottom:1px solid var(--line); display:flex"><div style="flex:1"><h3 style="margin:0;font-size:17px">Repairs</h3><p style="margin:2px 0 0;font-size:12.5px;color:var(--ink-soft)">84 bills · net profit ₹34,393.02</p></div><span class="x">✕</span></div>
+          <table>
+            <tbody>
+              <tr><td>Income</td><td class="num">₹1,46,200</td></tr>
+              <tr><td>Parts and outside parts</td><td class="num neg">−₹41,350</td></tr>
+              <tr class="sub"><td>Gross profit</td><td class="num">₹1,04,850</td></tr>
+              <tr><td>Technicians' pay <span class="tag">own</span></td><td class="num neg">−₹52,000</td></tr>
+              <tr><td>Commission <span class="tag">own</span></td><td class="num neg">−₹6,400</td></tr>
+              <tr><td>Shared costs, 14.65%</td><td class="num neg">−₹12,057</td></tr>
+              <tr class="sub"><td>Net profit</td><td class="num">₹34,393</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <p class="caption">Still to settle</p>
+  <ul class="rules qs">
+    <li><b>Expenses with a module</b>An expense category could be tagged with a module once (e.g. "Repair tools" → Repairs) so it counts as that module's own cost instead of being split. Worth adding?</li>
+    <li><b>Van sales and kitchen</b>Inside Shop sales here; they could be their own modules when switched on.</li>
+    <li><b>Charges collected</b>Delivery and packing charges are counted with the module of the bill they were on (Shop sales here).</li>
+  </ul>
+</div>
+</body>
+</html>

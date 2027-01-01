@@ -1,4 +1,5 @@
 "use client";
+import { payChoices } from "@/lib/payments/branch-accounts";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { RowActions } from "@/components/ui/RowActions";
@@ -18,7 +19,7 @@ export function ExpenseTable({ initial, loadMore, sym, empty, payment, canEdit }
   const cols: Col<Row>[] = [
     { key: "no", label: "Expense", render: (r) => <DocCell inline no={r.d.docNo ?? `#${r.d.id}`} href={`/expenses/${r.d.id}`} date={r.d.docDate} withTime={false} extra={[r.d.referenceNo ? `Ref ${r.d.referenceNo}` : null, r.by && `by ${r.by}`].filter(Boolean).join(" · ") || null} /> },
     { key: "cat", label: "Category", render: (r) => (<div className="flex min-w-0 max-w-80 items-center gap-2 whitespace-nowrap" title={r.d.notes ?? undefined}>
-      <span className="font-medium">{r.category ?? <span className="text-ink-soft">—</span>}</span>
+      <span className="font-medium">{r.category ?? <span className="text-ink-soft">—</span>}</span>{r.d.assetLedgerId != null && <Badge tone="blue">asset</Badge>}
       {r.d.notes && <span className="truncate text-[12.5px] text-ink-soft">{r.d.notes}</span>}
     </div>) },
     { key: "who", label: "Paid to", render: (r) => {
@@ -41,7 +42,7 @@ export function ExpenseTable({ initial, loadMore, sym, empty, payment, canEdit }
     <InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.d.id} rowHref={(r) => `/expenses/${r.d.id}`} empty={empty}
       keys={{ hints: [...(payment ? [["P", "pay"] as [string, string]] : []), ...(canEdit ? [["E", "edit"] as [string, string]] : [])] }} />
     {payRow && payment && (
-      <ExpensePaySheet id={payRow.d.id} docNo={payRow.d.docNo} due={due(payRow)} methods={payment.methods} accounts={payment.accounts} sym={sym}
+      <ExpensePaySheet id={payRow.d.id} docNo={payRow.d.docNo} due={due(payRow)} {...payChoices(payment.methods, payment.accounts, payRow.d.locationId)} sym={sym}
         onClose={() => setPayRow(null)} onDone={() => { setPayRow(null); router.refresh(); }} />
     )}
   </>);

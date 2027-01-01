@@ -33,7 +33,7 @@ export function NewPanel({ items, onClose }: { items: Quick[]; onClose: () => vo
   const close = () => { setClosing(true); setTimeout(onClose, 140); };
   const go = (i: Quick) => { onClose(); if (!openQuickHref(i.href)) router.push(i.href); };
 
-  useEffect(() => { input.current?.focus(); }, []);
+  useEffect(() => { if (window.matchMedia("(min-width: 640px)").matches) input.current?.focus(); }, []); // on a phone the keyboard would cover the list
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); close(); }
@@ -51,9 +51,10 @@ export function NewPanel({ items, onClose }: { items: Quick[]; onClose: () => vo
 
   let n = -1;
   return (
-    <div className="fixed inset-x-0 top-[52px] bottom-0 z-[60]" role="dialog" aria-modal="true" aria-label="All actions">
+    <div className="fixed inset-x-0 top-[52px] bottom-0 z-[60] max-sm:top-0 max-sm:z-[130]" role="dialog" aria-modal="true" aria-label="All actions">
       <button aria-label="Close" onClick={close} className={`absolute inset-0 bg-brand/25 ${closing ? "animate-[fade-out_.14s_ease-in_forwards]" : "animate-[fade-in_.16s_ease-out]"}`} />
-      <aside className={`absolute inset-y-0 right-0 flex w-[400px] max-w-[94vw] flex-col bg-white max-sm:w-full max-sm:max-w-full shadow-[-16px_0_40px_rgba(11,61,145,.22)] ${closing ? "animate-[slide-out_.14s_ease-in_forwards]" : "animate-[slide-in_.2s_cubic-bezier(.2,.8,.2,1)]"}`}>
+      <aside className={`absolute inset-y-0 right-0 flex w-[400px] max-w-[94vw] flex-col bg-white max-sm:inset-x-0 max-sm:top-auto max-sm:max-h-[86dvh] max-sm:w-full max-sm:max-w-full max-sm:rounded-t-[20px] shadow-[-16px_0_40px_rgba(11,61,145,.22)] ${closing ? "animate-[slide-out_.14s_ease-in_forwards]" : "animate-[slide-in_.2s_cubic-bezier(.2,.8,.2,1)] max-sm:animate-[sheet-up_.18s_ease-out]"}`}>
+        <div className="mx-auto mt-2 h-[5px] w-10 shrink-0 rounded-full bg-line sm:hidden" aria-hidden />
         <div className="px-3.5 pt-3 pb-2">
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-[16px] font-semibold tracking-tight text-ink">All actions</h2>
@@ -66,28 +67,28 @@ export function NewPanel({ items, onClose }: { items: Quick[]; onClose: () => vo
           </label>
         </div>
 
-        <div ref={list} className="min-h-0 flex-1 overflow-y-auto px-2 pb-2 [column-count:2] max-sm:[column-count:1] [column-gap:4px] [&>section]:[break-inside:avoid]">
+        <div ref={list} className="min-h-0 flex-1 overflow-y-auto px-2 pb-2 [column-count:2] max-sm:px-3 max-sm:pb-[max(.75rem,env(safe-area-inset-bottom))] max-sm:[column-count:1] [column-gap:4px] [&>section]:[break-inside:avoid]">
           {flat.length === 0 && <p className="px-2 py-10 text-center text-[13.5px] text-ink-soft">Nothing matches &ldquo;{q}&rdquo;</p>}
           {groups.map(({ g, rows }) => (
             <section key={g} className="mb-1">
               <h3 className="px-2 pt-2 pb-0.5 text-[12px] font-semibold text-ink-soft">{g}</h3>
-              {rows.map((i) => {
+              <div className="sm:contents max-sm:grid max-sm:grid-cols-3 max-sm:gap-2">{rows.map((i) => {
                 const idx = ++n; const on = idx === active;
                 const go = i.home && i.group === "Sell" && idx === 0;
                 return (
                   <Link key={i.href} href={i.href} data-i={idx} onClick={onClose} onMouseMove={() => setActive(idx)} title={i.desc}
-                    className={`flex h-[34px] items-center gap-2.5 rounded-md px-2 text-[14px] font-medium whitespace-nowrap ${go ? "bg-accent text-white" : on ? "bg-brand-soft text-accent-2" : "text-ink hover:bg-zebra"}`}>
-                    <Icon name={i.icon} className={`h-[18px] w-[18px] shrink-0 ${go ? "text-white" : "text-accent"}`} />
-                    <span className="truncate">{i.label}</span>
+                    className={`flex h-[34px] items-center gap-2.5 rounded-md px-2 text-[14px] font-medium whitespace-nowrap max-sm:h-[82px] max-sm:flex-col max-sm:justify-center max-sm:gap-1.5 max-sm:rounded-xl max-sm:border max-sm:border-line max-sm:px-1 max-sm:text-[13px] ${go ? "bg-accent text-white" : on ? "bg-brand-soft text-accent-2 max-sm:bg-white max-sm:text-ink" : "text-ink hover:bg-zebra"}`}>
+                    <Icon name={i.icon} className={`h-[18px] w-[18px] shrink-0 max-sm:h-6 max-sm:w-6 ${go ? "text-white" : "text-accent"}`} />
+                    <span className="truncate max-sm:max-w-full max-sm:whitespace-normal max-sm:text-center max-sm:leading-tight">{i.label}</span>
                     {i.hotkey && <span className={`kbd ml-auto ${go ? "text-white" : "text-ink-soft"}`}>{i.hotkey}</span>}
                   </Link>
                 );
-              })}
+              })}</div>
             </section>
           ))}
         </div>
 
-        <div className="flex items-center gap-3 border-t border-line-soft px-3.5 py-2 text-[12px] text-ink-soft">
+        <div className="flex items-center gap-3 border-t border-line-soft px-3.5 py-2 text-[12px] text-ink-soft max-sm:hidden">
           <span><span className="kbd">↑</span> <span className="kbd">↓</span> move</span>
           <span><span className="kbd">Enter</span> open</span>
           <span><span className="kbd">Esc</span> close</span>

@@ -5,7 +5,12 @@ import { atLocalDate, localDay } from "@/lib/dates";
  * the business clock. Only the sending waits — the bill is signed, printed and synced as usual. Pure, so the settings
  * card can show "a bill made now goes at …" with the same rule the server uses.
  */
-export type SendSchedule = { mode: "instant" | "scheduled"; times: string[] };
+export type SendSchedule = {
+  /** ZATCA: B2C (simplified) bills; UAE: every e-invoice. */
+  mode: "instant" | "scheduled"; times: string[];
+  /** ZATCA only — B2B (standard) invoices: straight away (the default), or at the same set times. */
+  b2b?: "instant" | "scheduled";
+};
 export type ScheduleKey = "zatca" | "uae";
 
 export const SEND_TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -28,7 +33,14 @@ export function sendScheduleOf(settings: unknown, key: ScheduleKey): SendSchedul
   const own = (settings as Record<string, unknown> | null)?.[key] as Record<string, unknown> | undefined;
   const raw = (own?.sendSchedule ?? {}) as Record<string, unknown>;
   const times = cleanTimes(raw.times);
-  return { mode: raw.mode === "scheduled" && times.length ? "scheduled" : "instant", times };
+  const mode = raw.mode === "scheduled" && times.length ? "scheduled" : "instant";
+  if (key !== "zatca") return { mode, times };
+  return { mode, times, b2b: raw.b2b === "scheduled" && times.length ? "scheduled" : "instant" };
+}
+
+/** The schedule one kind of ZATCA bill follows: B2B invoices their own choice, B2C bills the main one. */
+export function scheduleOfKind(sch: SendSchedule, kind: "standard" | "simplified"): SendSchedule {
+  return { mode: kind === "standard" ? sch.b2b ?? "instant" : sch.mode, times: sch.times };
 }
 
 /** When a bill made at `madeAt` goes: null = straight away; else the next set time, but never past the latest. */

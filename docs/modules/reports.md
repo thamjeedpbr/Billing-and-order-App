@@ -6,6 +6,7 @@ Reference: `ReportController` (routes `/reports/*`).
 
 | Group | Report | Ref route | Columns / notes |
 |---|---|---|---|
+| **Branch reports** | Branch reports, a tab per module | new | each branch side by side, for the branches a user is given; branches.md |
 | **Sales** | Sales report (invoice-wise) | `sale-report` | date, invoice, customer, location, status, total, paid, due, payment methods, agent; filters customer group, agent, payment status |
 | | Sales by item (item-wise sell) | `product-sell-report` | product, variation, customer, invoice, qty, unit price, discount, tax, subtotal; grouped variant by product/category/brand (`product-sell-grouped-report`, `product-sell-grouped-by`) |
 | | Item sell with purchase (profit per line) | `product-sell-report-with-purchase`, `items-report` | sale line ↔ FIFO layer: purchase ref, cost, sale price, profit |
@@ -130,3 +131,6 @@ Not yet: e-commerce operator supplies (TCS, Table 14/15), advances (Table 11), a
 
 ## Quikpair parity reports (2026-11-13) — `lib/services/reports/performance.ts`
 `sales-performance` (vs the previous period of the same length; summary / products / customers), `purchase-performance` (summary / suppliers / products), `purchases-by-method`, `top-expenses`, `recurring-expenses` (seen in ≥ N months, avg per month, next due), `credit-aging` (0–30 / 31–60 / 61–90 / 90+ by bill age, credit limit and over-limit, walk-in left out), `top-performers` (staff by sales, credited to the sales agent else the biller). Previous period and buckets: `lib/reports/periods.ts`. Tests: `tests/products-parity.test.ts`.
+
+## The shop's day (2027-01-01, docs/43 §3.5)
+Dated reports count by the shop's day and show "Day starts 4:00 am" beside the dates. Tax reports, the account book and the investor reports keep the calendar date (`keepsCalendar` in `lib/reports/run.ts`). For a night that crosses a month end, a sales report and a tax return can differ by that night's bills.

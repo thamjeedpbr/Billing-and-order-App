@@ -1,3 +1,4 @@
+import { payingBranch } from "@/lib/auth/locations";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requirePermission, can, canPayDues } from "@/lib/auth/session";
@@ -25,7 +26,7 @@ export default async function InvestorPage({ params }: { params: Promise<{ id: s
   if (!inv) notFound();
   const seeContact = can(session, "contact.customer.view_all") || can(session, "contact.customer.view_own");
   const sym = session.business!.currencySymbol;
-  const o = await paymentSheetOptions(session);
+  const o = await paymentSheetOptions(session, payingBranch(session));
   const seeWallet = can(session, "contact.wallet_view") || can(session, "contact.view_ledger");
   return (
     <div className="flex flex-col gap-3">

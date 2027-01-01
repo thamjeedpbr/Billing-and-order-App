@@ -5,7 +5,9 @@ import { AppError } from "@/lib/errors";
  * YouTube Data API v3 over plain fetch (docs/30 §4): OAuth (offline refresh token), a resumable upload session the
  * browser PUTs the file to, and a check that the video landed on the right channel. No SDK (Workers runtime).
  */
-export const YOUTUBE_SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"];
+// `youtube` and not `youtube.readonly`: Google refuses to delete a video without it. The same two as the Quikpair app,
+// so one Google client (and its approval) serves both.
+export const YOUTUBE_SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube"];
 export type GoogleClient = { clientId: string; clientSecret: string };
 
 export function googleAuthUrl(c: Pick<GoogleClient, "clientId">, redirectUri: string, state: string) {
@@ -25,6 +27,16 @@ export const exchangeCode = (c: GoogleClient, code: string, redirectUri: string)
 
 export async function accessToken(c: GoogleClient, refreshToken: string) {
   return (await tokenCall({ client_id: c.clientId, client_secret: c.clientSecret, refresh_token: refreshToken, grant_type: "refresh_token" })).access_token;
+}
+
+/** Give the access back to Google (its rules ask for this when someone disconnects). False = Google didn't confirm. */
+export async function revokeToken(token: string): Promise<boolean> {
+  try {
+    const res = await fetch("https://oauth2.googleapis.com/revoke", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ token }), signal: AbortSignal.timeout(10_000) });
+    if (res.ok) return true;
+    // already withdrawn in the Google account
+    return ((await res.json().catch(() => ({}))) as { error?: string }).error === "invalid_token";
+  } catch { return false; }
 }
 
 export async function myChannel(token: string): Promise<{ id: string; title: string } | null> {

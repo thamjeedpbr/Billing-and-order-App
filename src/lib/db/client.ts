@@ -117,11 +117,11 @@ export function dbAt(url: string): Db {
  */
 export async function getDb(): Promise<Db> {
   if (process.env.APP_RUNTIME === "desktop") return getControlDb();
-  const { currentTenant, tenantReady } = await import("./tenant");
+  const { currentTenant, unavailableNow } = await import("./tenant");
   const t = await currentTenant();
-  if (!t) return getControlDb();
-  const unavailable = tenantReady(t);
+  const unavailable = await unavailableNow(t);
   if (unavailable) throw unavailable;
+  if (!t) return getControlDb();
   return dbAt(t.url!);
 }
 

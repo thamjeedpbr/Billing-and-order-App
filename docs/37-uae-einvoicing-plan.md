@@ -154,6 +154,27 @@ it validates, transports and reports.
 
 ## 3. Gaps — compliance (a real bill can be wrong or refused)
 
+> **Built 2026-12-23 (U1, `lib/uae/pint-ae.ts`, `services/pint-ae.ts`):** U-C1, U-C2, U-C3, U-C5, U-C7, U-C8, U-C9,
+> U-C10, U-C11, U-C12, U-C13 (check before sending; not the official Schematron) and U-C17 (the file is made again from
+> today's data on every send). Differences from the table:
+> - **U-C5** the AED rate is one setting (Settings › UAE), not a rate kept on each bill.
+> - **U-C6** the item type is written only for stock items with an HS code. PINT AE has it 0..1, and "goods" with no HS code
+>   (IBR-184) or "services" with no service code (IBR-185) is refused; leaving it out is not.
+> - **U-C8** no picker: goods back = `DL8.61.1.D`, a price-only note = `DL8.61.1.C`.
+> - **U-C11** and the exempt reason are read from the tax category's name ("Reverse charge - electronic devices",
+>   "Exempt - residential"); the check says so when the name doesn't tell.
+> - **U-C4** 480 / 81 are written when everything on the bill is exempt or out of scope. A business with **no TRN** still can't send.
+>
+> Still open: U-C4 (seller without a TRN), U-C14, U-C16. **Official Schematron run 2026-12-23** (`resources.zip` of 29 Jul 2026, Saxon-HE 12.5):
+> all 30 of our files pass both rule sheets with no finding (19 made-up bills, 11 saved ones); so do the 30 official samples,
+> and files broken on purpose are refused. It does not check an emirate's code (IBR-128 is shadowed by an earlier rule in the
+> sheet) nor the UBL element order: `tests/pint-ae-rules.ts` checks the first, the order was compared with the samples.
+> It is not part of `pnpm test`. Not tried yet with a provider's test system. The rule file itself (`resources.zip`, read
+> 2026-12-23) settles the two unclear texts: IBR-196 applies only when delivery terms are written, IBR-187 never refuses. It
+> also showed two faults, now fixed: the margin-scheme flag allows no other category anywhere on the bill (IBR-116), and an
+> exempt charge needs a reason code (IBR-169). To run it: `PINT_AE_OUT=<folder> pnpm test tests/uae-pint-ae` keeps the test
+> invoices as files; the zip's `*.xslt` need an XSLT 2 processor (Saxon-HE).
+
 | # | Gap | Rule | Today | Fix |
 |---|---|---|---|---|
 | U-C1 | **Due date** missing on spot bills | Mandatory always (= issue date for spot) | Only if `dueDate` set | Always write DueDate |
@@ -433,7 +454,7 @@ Settings screens, with a one-line explanation.
 | Phase | What | Done when |
 |---|---|---|
 | **U0 — accounts, no code** | Sign up to the A-Cube sandbox (free) and ask Qvalia and Flick for sandbox / partner terms; answer the open questions (§11) | Sandbox keys in hand; decision on reselling vs. each shop's own contract |
-| **U1 — a correct file** | U-C1…C13 and U-C15 in the builder; contact / product / document fields; pre-flight at bill save; Schematron in `pnpm test`; `sandbox` adapter | Our XML for every sample bill (discount, charges, exempt + zero-rated, export, non-AED, reverse charge, credit note with reason) passes PINT AE 1.0.4 Schematron |
+| **U1 — a correct file** (built 2026-12-23, see §3; official Schematron passed; provider's test system still to try) | U-C1…C13 and U-C15 in the builder; contact / product / document fields; pre-flight at bill save; Schematron in `pnpm test`; `sandbox` adapter | Our XML for every sample bill (discount, charges, exempt + zero-rated, export, non-AED, reverse charge, credit note with reason) passes PINT AE 1.0.4 Schematron |
 | **U2 — provider layer + A-Cube + super admin** | Adapter interface; control-DB providers / accounts / assignments and the super-admin screens (§12); generic connector moved behind it **and upgraded** (login → token, JSON template body, idempotency header, FTA-status field, automatic polling, simple inbox polling — §6.6); provider list with "Built in / Works with setup / Not supported"; `uae_einv_*` tables + migration from `settings.uae.asp` / `meta.pintAe`, `uae_einv_send` / `_poll` jobs, webhook route, A-Cube adapter, Provider & setup + Sent bills tabs | `pnpm uae:sandbox acube` sends invoice + credit note, gets delivered status by webhook and poll; a raw-UBL provider (e.g. DocFlow / Flick sandbox) works from Settings alone |
 | **U3 — Wafeq + Qvalia, lookup, registration** | Wafeq adapter (JSON mapping, grants), Qvalia adapter (partner API), participant lookup on customers, registration step, data-change notice (U-C16), 14-day deadline (U-C14) | Two built-in providers; customer form shows "can receive" |
 | **U4 — received bills** | Inbound pull / webhook, parser, supplier + PO matching, Make purchase | A sandbox inbound invoice becomes a purchase draft |

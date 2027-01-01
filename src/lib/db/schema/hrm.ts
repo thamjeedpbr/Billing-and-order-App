@@ -70,6 +70,8 @@ export const staffProfiles = pgTable("staff_profiles", {
   /** H4: their bank's routing / agent code (UAE WPS SIF needs it per person) */
   bankRouting: text("bank_routing"),
   notes: text("notes"),
+  /** Profit by module (docs/mockups/pl-by-module.html): the module their pay counts under — shop | repair | used | rental; null = whole business (shared) */
+  plModule: text("pl_module"),
   /** H3: days of the week they are off, 0 = Sunday … 6 = Saturday; null / empty = none */
   weekOffDays: integer("week_off_days").array(),
   /** contract / probation end alerts already sent: { contract: {...}, probation: {...} } */

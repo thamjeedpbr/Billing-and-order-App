@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+  <title>App update</title>
+  <style>
+    :root { color-scheme: light dark; --bg: #fff; --ink: #111827; --soft: #6b7280; --brand: #2563eb; --track: #e5e7eb; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #181b21; --ink: #e5e7eb; --soft: #9ca3af; --track: #2a2f38; } }
+    html, body { margin: 0; height: 100%; }
+    body { background: var(--bg); color: var(--ink); font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; padding: 14px 16px; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; user-select: none; }
+    h1 { font-size: 14px; margin: 0; }
+    p { margin: 0; color: var(--soft); }
+    .bar { height: 8px; border-radius: 99px; background: var(--track); overflow: hidden; }
+    .bar > i { display: block; height: 100%; width: 0; background: var(--brand); transition: width .4s; }
+    .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: auto; }
+    button { font: inherit; padding: 5px 12px; border-radius: 6px; border: 1px solid rgba(127,127,127,.35); background: transparent; color: var(--ink); cursor: pointer; }
+    button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1 id="title">Checking for an update…</h1>
+  <div class="bar" id="bar" hidden><i id="fill"></i></div>
+  <p id="detail"></p>
+  <div class="row">
+    <button data-a="later" id="later">Later</button>
+    <button data-a="hide" id="hide">Hide</button>
+    <button data-a="restart" class="primary" id="restart" hidden>Restart now</button>
+  </div>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let tick = null;
+    function show(s) {
+      if (tick) { clearInterval(tick); tick = null; }
+      $("bar").hidden = s.state !== "downloading";
+      $("restart").hidden = s.state !== "ready";
+      $("later").hidden = s.state !== "ready";
+      $("hide").hidden = s.state === "ready";
+      if (s.state === "downloading") {
+        $("title").textContent = `Downloading version ${s.version} — ${s.percent}%`;
+        $("fill").style.width = `${s.percent}%`;
+        $("detail").textContent = "Keep working — the app asks before it restarts.";
+      } else if (s.state === "ready") {
+        $("title").textContent = `Version ${s.version} is ready to install`;
+        const base = "Restart to install it — the app closes, installs it and opens again by itself in about a minute. Nothing entered is lost.";
+        if (s.autoAt) {
+          const draw = () => {
+            const left = Math.max(0, Math.round((s.autoAt - Date.now()) / 1000));
+            $("detail").textContent = `This PC hasn't been used for a while: installing in ${left} s. ${base}`;
+          };
+          draw(); tick = setInterval(draw, 1000);
+        } else $("detail").textContent = `${base} Or press Later: it installs when the app is closed.`;
+      } else if (s.state === "checking") {
+        $("title").textContent = "Checking for an update…"; $("detail").textContent = "";
+      } else {
+        $("title").textContent = "No update downloading"; $("detail").textContent = "";
+      }
+    }
+    for (const b of document.querySelectorAll("button[data-a]")) b.onclick = () => window.desktop?.updateAction(b.dataset.a);
+    window.desktop?.onUpdateState(show);
+  </script>
+</body>
+</html>

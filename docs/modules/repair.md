@@ -28,7 +28,7 @@ received ─► diagnosing ─► waiting_approval ─► waiting_parts ─► i
 ```
 
 - The allowed moves are one map in `services/repair.ts` (`REPAIR_TRANSITIONS`). Staff may skip forward steps (received → in_progress is fine). Moving back is allowed only among the open statuses (for example, ready → in_progress).
-- **Closed (read-only):** `delivered`, `cancelled`, `returned_unrepaired`. Corrections after delivery go through a normal sales return on the job bill.
+- **Closed (read-only):** `delivered`, `cancelled`, `returned_unrepaired`. A delivered job's bill can still be corrected with **Edit bill** (below) while the edit window is open; after that, with a sales return on the job bill.
 - Every change writes `repair_status_events` (from, to, user, note, photos, at).
 - `ready` sets `ready_at`. `delivered` sets `delivered_at` and `delivered_by`.
 - **Statuses the business can rename:** the labels are editable in Settings › Repair. The keys stay fixed, because reports and messages depend on them.
@@ -39,11 +39,15 @@ received ─► diagnosing ─► waiting_approval ─► waiting_parts ─► i
    - **Customer:** F4 picks one, or adds a customer quickly with name and mobile.
    - **Device:**
      - Scan or type the IMEI or serial. If we sold that serial, it fills in the product, sale date and **warranty until** (from `product_serials.warranty_until`), with a "Warranty" badge.
-     - Otherwise staff choose a brand and model, or type them freely.
+     - Otherwise staff type a brand and model. Each is one field that opens its list on a click and suggests as you type, from Repairs › Repair prices and, when typing freely, from earlier jobs.
+     - Settings › Repair › "Brand and model on a job" (`settings.repair.brandModel`): **Type freely** (`free`, the default) or **Pick from the list only** (`list`). With `list` the server refuses other names (`jobBrandModel`, on New job, Edit and add to batch) and saves the list's spelling; empty is allowed, and an item known from an earlier job (same customer or same number) keeps its names. "+ Add" in the field needs `product.brands.manage`.
      - Colour, and an optional product from the catalogue.
-   - **Several devices:** "+ Another device" adds a row. All the devices then share one batch.
-   - **What's wrong:** problem chips. Seeded per shop type (Display, Battery, Charging port, Water damage, Software, Camera, Speaker/Mic, Back glass, Other) and editable in settings. A description box beside them.
-   - **Handed in with:** accessory chips (SIM tray, Cover, Charger, Memory card, Box). Also **risks** the customer accepts (data loss, display may not survive, already opened elsewhere).
+   - **Several items:** "+ Add another item" adds a card, "Copy this item" repeats the kind, make and fault (never the numbers, lock, photos or warranty). The open card is the one being worked on; the others fold to one line. All of them share one batch (50 at most, `BATCH_MAX`). "Import items from Excel" adds them from a file (§Import from Excel).
+   - **Item card** (laid out like Quikpair's New Repair): kind; brand, model, number (scan), colour; what's wrong; description; "+ Additional information" folded, with how many are filled (the kind's own fields, second number, handed in with, not handed in, risks, lock, condition, priority, staff note); photos (choose files / take photo); warranty and estimated cost; technician and promised date.
+   - **Technician and date:** "Same for all items", or "Each item its own" (`devices[].technicianId`, `devices[].promisedAt`).
+   - **Side panel:** customer (F4), the items (click one to open it, "+ Add item" = F2), estimated total, shop, updates, signature, advance. Create stays off until a customer is picked.
+   - **What's wrong:** one field; its list opens on a click and narrows as you type; each pick is a tag in it, and anything else typed is kept. The list is seeded per shop type (Display, Battery, Charging port, Water damage, Software, Camera, Speaker/Mic, Back glass, Other) and editable in settings. A description box beside them.
+   - **Handed in with:** the same kind of field (SIM tray, Cover, Charger, Memory card, Box). Also **risks** the customer accepts (data loss, display may not survive, already opened elsewhere).
    - **Condition checklist:** a few yes/no questions from settings (screen cracked, back cracked, powers on, touch works).
    - **Lock:** none, PIN, password or pattern (3×3 grid). It is **stored encrypted** and shown only with `repair.view_lock`. It is never printed and never shown on the tracking page.
    - **Estimate, promised date and time, technician:** the technician defaults to the user if they have the Technician role, otherwise to nobody.
@@ -61,12 +65,18 @@ received ─► diagnosing ─► waiting_approval ─► waiting_parts ─► i
    - **Approval:** if the bill goes above the estimate by more than the setting (default 10 %), the job moves to `waiting_approval`. Staff can then send a WhatsApp with the new amount, and mark it **Customer approved** (logged with who and when).
    - **Timeline:** status events, payments, messages sent and parts added or removed.
    - **Photos:** before and after.
-   - **Print:** job card (A4 or 80 mm), device sticker, delivery receipt (the sale receipt). The sticker prints on the shop's label template chosen in Settings › Labels › Other labels (sheet or roll, or straight to a TSPL / ZPL label printer — products.md §Labels › Other labels): job no. with its QR on the left, customer and the mobile's last 4 digits, device, problem, received / promised date; one per device of the batch. With no templates (or "Built-in layout") it keeps the fixed layout sized by Settings › Repair (`?size=`).
+   - **Print:** job card (A4 or 80 mm), device sticker, delivery receipt (the sale receipt). A shop can print the card and the sticker on its own layout (§Print layouts). The sticker prints on the shop's label template chosen in Settings › Labels › Other labels (sheet or roll, or straight to a TSPL / ZPL label printer — products.md §Labels › Other labels): job no. with its QR on the left, customer and the mobile's last 4 digits, device, problem, received / promised date; one per device of the batch. With no templates (or "Built-in layout") it keeps the fixed layout sized by Settings › Repair (`?size=`).
    - **Share:** WhatsApp click-to-chat with the tracking link (message templates per status).
 3. **Deliver** (modal, Bill):
    - It shows the lines, discount, the advance applied from the wallet, the balance, and the payment methods (as on the POS pay modal).
    - **On confirm, in one transaction:** finalise the job bill (`sale`, now numbered `INV-`), apply the wallet advance, record the payment or leave the bill on credit (with `sale.credit_sale`), set the job to `delivered`, and set `warranty_until` from the repair warranty setting (default 30 days, editable per job).
    - The receipt prints. The "delivered" WhatsApp opens if the setting is on.
+   - **After delivery — Edit bill** (2026-12-31; `editBill`, button on the delivered job, also reached from the bill's own page):
+     - Changes parts, outside parts, labour, qty, prices, line discounts and the job discount. The bill keeps its number and date, the job stays delivered. Stock, part costs, commission and loyalty points follow; a part's warranty date is kept.
+     - It is the normal edit of a billed invoice (`editFinalSaleTx`), so the same limits hold: `sale.update`, the days in Settings › Business "Edit / delete bills for (days)" (0 = off), no return or refund (credit note) on the bill, not a signed e-invoice / IRN / e-way bill, not a closed month. The line rights of an open job hold too (`repair.add_parts`, `.remove_parts`, `.edit_price`, `.discount`).
+     - New total higher: collect the rest or leave it due (`sale.credit_sale`). Lower than what was paid: keep the difference as the customer's advance, or give it back now (`payment.refund`).
+     - A wrong payment method, account or amount: **Fix** next to the payment in Money (modules/payments.md §Fix payment).
+     - The timeline shows the old and new total, each change and the reason. When the bill is locked, the job page says why.
 4. **Cancel / Return unrepaired:**
    - A reason is required. All parts are reversed.
    - An optional **inspection charge** (setting: default amount, can be changed) is billed as a small sale. Without it, no bill is made and the draft is cancelled.
@@ -75,7 +85,8 @@ received ─► diagnosing ─► waiting_approval ─► waiting_parts ─► i
    - "Came back" on a delivered job (or an IMEI scan on New job finds a recent job) creates a new job linked to the old one, with "Warranty" ticked when the old job's `warranty_until` has not passed.
    - Labour on a warranty job defaults to 0, and parts default to cost or 0 (setting).
 6. **Repairs list** (PageHeader + Toolbar + InfiniteTable):
-   - **Tabs with counts:** In shop (all open statuses) · Waiting for parts · Ready · Overdue (promised date passed and not ready) · Delivered · Cancelled.
+   - **Tabs with counts:** All · In shop (all open statuses, the first view) · Waiting for parts · Ready · Overdue (promised date passed and not ready) · Delivered · Cancelled · Follow up. Payment tabs beside them: All · Due · Partial · Paid.
+   - **Search bar** with Scan and Filters (technician, dates, payment, warranty, resolved, item, problem, customer, shop). **Columns:** Job (date, status, marks) · Customer · Item (number, problems) · Technician (promised) · Amount (discount, due, paid) · actions.
    - **Filters:** technician, status, received or delivered date range, payment due, warranty, location.
    - **Search (F3):** job no, batch no, IMEI, customer name or mobile.
    - **Columns:** job no, date, customer, device, problem, technician, status, promised, total, due.
@@ -93,6 +104,7 @@ received ─► diagnosing ─► waiting_approval ─► waiting_parts ─► i
    - **Events:** `repair.received`, `repair.estimate`, `repair.waiting_approval`, `repair.ready`, `repair.delivered`, `repair.cancelled`.
    - **Variables:** `{customer}`, `{job_no}`, `{device}`, `{status}`, `{total}`, `{due}`, `{promised}`, `{track_link}`, `{shop}`, `{shop_phone}`.
    - A batch sends **one** message that lists its devices.
+   - The wording is edited in Settings › Message templates (modules/settings.md); saving Settings › Repair leaves it alone.
    - Each event has an **Auto** switch in settings. When it is on and the Cloud API is set up, the message is queued. Otherwise a "Send on WhatsApp" button appears after the action.
 10. **Technician commission:** uses the commissions module (modules/commissions.md), with a rule whose `module = 'repair'`.
     - **Basis:** `labour` (Σ service lines), `bill_total`, `profit` (bill − part cost), or `paid`.
@@ -109,6 +121,20 @@ received ─► diagnosing ─► waiting_approval ─► waiting_parts ─► i
     - job card terms and after-repair terms (two text blocks, shown on the job card or the receipt);
     - auto-message switches;
     - the "Repair service" product used for free-text labour.
+
+## Import from Excel
+
+Two places, one reader (`lib/repair-import-shape.ts`, pure). One row = one item. `.xlsx` or CSV, 500 rows at most. Both need `repair.create`.
+
+- **New job › Import items from Excel:** the customer and everything else is filled in by hand; the file brings only the items (kind, brand, model, numbers, colour, what's wrong, description, handed in with, estimate, staff note). They land on the form as normal items and nothing is saved until Create.
+- **Repair jobs › Import** (`/repairs/import`): many customers in one file, with customer name, country code and mobile as well.
+  - **Customer:** found by mobile number (`customersByMobile`). Without a country code the number belongs to the business's country; a code can be written as +971, 971, AE or UAE. A number nobody has is a **new customer** (needs `contact.customer.create`). Another customer can be picked for any of them, and a missing name typed in. A row with no name and no mobile belongs to the customer above it.
+  - **Several items of one customer** become one batch, or separate jobs when "Keep a customer's items together" is unticked. More than 50 are split into batches of 50.
+  - **Saving:** one customer at a time, each all or nothing. One that fails is shown with the reason and can be sent again; the saved ones are not sent twice.
+- **Columns** are matched by their headings (many usual names, and the shop's own number label); "Match columns" changes them. "Download ready-made Excel" has the headings, example rows (never imported) and a sheet with the kinds of item and problems.
+- **Checks before saving:** the same number twice in the file, an unknown kind of item, an amount that isn't one, a long number Excel shortened (3.56E+14), and a brand or model off the list when Settings says "Pick from the list only". An item that is in the shop already is unticked, with its job number.
+- The charges of Repair prices, the warranty check and WhatsApp updates work as on New job. Lock codes, photos, advance, technician and promised date are not in the file.
+- With the AI connector: `contacts.create`, then `repairs.create` with up to 50 devices.
 
 ## Money & stock rules
 
@@ -141,6 +167,7 @@ All keys use the `repair.` prefix so the module gate covers them (the same rule 
 | `repair.delete` (dangerous) | Delete a job that has no parts, no payments and is in `received` |
 | `repair.change_status` | Move between open statuses |
 | `repair.assign_technician` | Set or change the technician |
+| `repair.transfer` | Send jobs to another branch, also one the user doesn't work at (given to everyone who had `repair.update`) |
 | `repair.add_parts` · `repair.remove_parts` | Parts and labour lines |
 | `repair.edit_price` | Change a line price away from the product price |
 | `repair.view_part_cost` | See part cost and profit |
@@ -153,6 +180,13 @@ All keys use the `repair.` prefix so the module gate covers them (the same rule 
 | `repair.board` | Technician board |
 | `repair.settings` | Settings › Repair |
 | `repair.report.own` · `repair.report.all` | Repair reports scoped to the user's own jobs, or all jobs |
+| `repair.prices.open` | Open Repair prices |
+| `repair.prices.see` · `repair.prices.see_groups` | See the prices; see the price groups' prices. Staff without them still get the charges of the one customer and model on a job |
+| `repair.prices.change` | Change prices |
+| `repair.prices.download` · `repair.prices.upload` | Excel; an upload also needs the permission of each change it makes |
+| `repair.models.add` · `.rename` · `.remove` | Brands and models |
+| `repair.models.ready_list` | Add devices from online |
+| `repair.charge_types.manage` | Add, rename and remove charges |
 | `dashboard.widget.repair` | Dashboard widget |
 
 **Default roles:**
@@ -164,6 +198,8 @@ All keys use the `repair.` prefix so the module gate covers them (the same rule 
 
 | Report | Rows / figures |
 |---|---|
+| Repairs by IMEI (`repair-items`, 2026-12-31) | One row per item, grouped by branch: received, IMEI, engineer, status, work done, parts used, ready, delivered, days to repair (calendar days, received → ready), part cost (`repair.view_part_cost`), invoice and its amount. The period is by date received, ready or delivered. Also the company job card ref. (when the box is on) and the comment |
+| Repair time by branch (`repair-time`, 2026-12-31) | Per branch: items completed, how many within each of the two target times, later, average days. See *Repair time targets* |
 | Jobs summary | Counts by status, received / delivered in the period, average turnaround (received → delivered), overdue now |
 | Technician performance | Per technician: jobs delivered, average turnaround, labour, part profit, re-entries (warranty returns) |
 | Repair profit | Per delivered job: labour, parts revenue, part cost, profit, margin |
@@ -264,6 +300,7 @@ create table repair_settings_lists (               -- chips and checklist, per b
   - `addLine(jobId, line)` / `removeLine(jobId, lineId, reason)`: stock in the same transaction.
   - `takeAdvance(jobId, amount, method)`
   - `deliver(jobId, payment)`
+  - `editBill(jobId, lines, removed, add, discount, payments, giveBack?)` (and `previewBillEdit`, which saves nothing)
   - `cancel(jobId, reason, inspectionCharge?)`
   - `reopen(jobId)`
   - `rotateToken(jobId)`
@@ -294,6 +331,13 @@ create table repair_settings_lists (               -- chips and checklist, per b
 - **Deliver → warranty step** (single job and Deliver whole batch): chips No warranty / 1 week / 1 month / 3 months / 6 months / 1 year or a date, prefilled from Settings › Repair; a note built from the saved terms (`warrantyTerms`) or typed (`repair_jobs.warranty_note`). The screen sends `warrantyDays` (0 = none, empty = the Settings default) or `warrantyUntil`; a date before the hand-back day or more than 10 years out is refused. Also at Deliver: Issue fixed / Not fixed, "Handed back earlier" (`repair.backdate`), and what to print (receipt with warranty / bill / nothing → "Deliver & print").
 - **Part warranty**: each part / outside part line carries warranty days (`repair_line_warranties`, one row per bill line, rewritten with the draft like `repair_line_costs`). A stock part defaults to its product's warranty (`products.warranty_id` → `warranties`); the last day is set at delivery. A part still covered makes a returning device a warranty job even after the job's own warranty ended.
 - **Change warranty** on a delivered job (`repair.edit_warranty`): last day, note and each part's last day; audit log `warranty_changed` and a timeline line.
+- **Warranty claims** (`repair_warranty_claims`, migration 0121; `services/repair-claims.ts` reads, `claimWarranty` / `removeClaim` in `repair.ts` write):
+  - A delivered job under warranty (its own or a part's) has **Claim warranty** (`repair.reopen`): the date (before today only with `repair.backdate`, never before delivery, and the warranty must run on that day), what is wrong, then *Fixed now* (what was done) or *Keep it for repair* (makes the linked warranty job, as Came back does). It can be claimed any number of times.
+  - A job that came back under warranty without a claim row (Came back, New job, and all jobs from before 0121) counts as a claim too, so nothing is written twice and old history shows.
+  - The job page lists every claim of the item across its linked jobs. The Jobs list shows "Warranty claimed N times" with the filter "Delivered — warranty claimed"; New job shows it beside "Been in before".
+  - **Remove** (`repair.edit_warranty`, reason needed) is for a claim fixed on the spot. A claim with a job goes when that job is deleted. Both are in the audit log and on the timeline.
+  - Report: Warranty claims › Claim history, by claim date.
+  - AI connector: `repairs.claim_warranty` records a claim (docs/26); removing one stays in the app.
 - **Delivery receipt / warranty card** `(print)/repairs/[id]/receipt` (A4, `?format=80`, `?batch=1` = one receipt for the batch's delivered jobs): shop, job, device and IMEI, work done, parts with serials (Settings "Show parts on receipt"), amounts, discount, payment list, the WARRANTY box (from / till / note / part warranties), after-repair terms and the tracking QR. The job card shows a warranty box with the after-repair terms once delivered. A repair bill (80 mm and A4) prints "Repair job R-… · Repair warranty till …" (`repairBillNote`).
 - **Tracking page** after delivery is the warranty card: "Under warranty: N days left" / "Warranty ended N days ago", what it covers, part warranties, terms, "Claim warranty" (WhatsApp to the shop with the job no) and "Issue resolved" / "Not resolved".
 - **One warranty check at intake** (`warrantyCase`): repaired by us and still covered (job or part) → a repair-warranty job; else a phone we sold still under its product warranty → a product-warranty job (`warranty_kind = 'product'`) priced by Settings › Repair "Phone warranty claims" (defaults to the repair-warranty rule); else neither. Staff can untick "Warranty job". "Came back" works from delivered, returned and cancelled jobs, and from New job by picking the earlier job under the IMEI (device, problems and the lock are copied).
@@ -330,3 +374,97 @@ create table repair_settings_lists (               -- chips and checklist, per b
 - Tenant isolation: a job id or product id from another business is refused.
 - `view_assigned_only`: lists and the job page hide other technicians' jobs.
 - The tracking page by token shows no lock and no notes. An unknown token returns 404.
+
+## Any item, and Quikpair parity round 5 (2026-12-10)
+- A job is for **any item**, not only phones: item types (Settings › Repair) choose which boxes the form asks (registration no., kilometres, fuel level …), kept in `repair_jobs.item_details` (migration 0097; `services/repair-items.ts`, `ItemFields.tsx`, tests `repair-items.test.ts`).
+- Several items in one go: each can have its own promised date and technician. The batch box has **Take money** for all its jobs.
+- Status window: **Save & WhatsApp** and **Save & print card**. List filter **Paid or not** (`?pay=unpaid|part|paid`).
+- Tracking page: the customer's other items of the same batch, and "Tell us how we did" once delivered.
+
+## Quikpair parity round 6 (2026-12-28)
+- **List, desktop:** View, Edit, Status, Pay and WhatsApp are icons on the row, the rest under "···". Also shown: the customer's business name, a call link on the mobile, the bill discount, ✓ Resolved, and the customer's stars (`feedback.view_all_staff`; with `feedback.view` only on one's own jobs).
+- **List, phone:** the card has the same marks plus Paid / Part paid / Refunded; buttons are View · Pay · Status · WhatsApp · More (Edit is under More when all five apply).
+- **Job page:** "Bought from …" under a stocked part, from the purchase behind its stock batch. Staff with `repair.view_part_cost` only, never on the tracking page, and only once the stock has left (at Deliver).
+- **Job page, batch and call:** a row of buttons at the top opens the other items of the same batch; the customer's numbers are call links.
+- **Job card papers:** `?format=` a4 (with the customer slip) · compact (one A4 page) · a5 (one A5 page) · 80. Settings › Repair › Job card picks the usual one (`cardFormat`). The one-page sizes shrink to fit, not below 60 %.
+
+## Print layouts (2026-12-29)
+The shop arranges its own **job card** and **item sticker** in Settings › Repair print layouts (`/settings/repair/layouts`, `repair.settings`). Nothing changes for a shop that makes none: the standard card and sticker stay.
+
+- **Editor** (`components/repairs/layouts/LayoutEditor.tsx`): any paper size (15–210 × 8–297 mm); add a field, own words, barcode, QR, tracking QR, customer signature, line or box; drag, resize by the corner, arrow keys (0.5 mm, Shift 5 mm), type exact mm, undo, zoom. Text that does not fit gets smaller, is cut with "…", or goes to the next line and then gets smaller (down to 60%) until it all fits. Warnings: past the edge, barcode too narrow to scan, two things on top of each other, and text too long for its space (also shown above the real card or sticker, on screen only). Fields cover the whole New job form, with the customer's own warranty and its end date, "screen lock given" (never the lock itself) and the pickup / drop addresses (2027-01-01).
+- **Printed form:** add a picture of the pre-printed paper as a guide and place the fields on its blanks. The picture **never prints**. "Move the whole print" shifts everything by mm when the printer feeds a little off; **Test print** prints one page with an mm ruler.
+- **Choice:** one layout per kind for all branches, or per branch; deleting a layout returns its branches to the standard one. "Copy" starts a new layout from an old one. The last 20 saves are kept (Old versions › Put back). Two people saving the same layout: the second is told to reload.
+- **Printing:** card = one page per item of the batch (`?layout=`; the standard formats stay as buttons). Sticker goes through the label tools (`?t=L<id>`, `?qty=`), so it goes straight to a TSPL / ZPL printer or prints from the browser. Amounts have no currency sign.
+- **New job › Print after creating:** ticks for job card and sticker, and stickers per item; remembered on the device. With both on, one window prints the card, then opens the stickers (on a touch device: a "Next: print sticker" button).
+- **Problem on every sticker (2027-01-01):** the picked problems and the typed description both print — own layouts, label templates (description on its own line) and the built-in sticker (over the lines that are free, also on 50 × 25). The built-in sticker prints exactly one label per item, with no blank ones.
+- **Code:** `lib/repair-layout.ts` (fields, sizes, placing, starters; pure), `services/repair-layouts.ts`, tables `repair_layouts`, `repair_layout_versions`, `repair_layout_choices` (migration 0112), test `tests/repair-layout.test.ts`.
+- **Not checked yet:** a real label printer, the desktop app's silent print of a custom paper size.
+
+## Loyalty points (2026-12-28)
+With the Loyalty module on, a repair bill earns points at delivery, at the sales rate or at the repair rate set in
+Settings › Loyalty points › Points on repairs. The job shows the customer's points and what the delivery gives; the
+delivery receipt prints what was earned. Rules: modules/loyalty.md §5a. Tests: `tests/repair-loyalty.test.ts`.
+
+**Paying with points (2027-01-01, loyalty.md §6a).** Deliver shows "Use points" when the customer has enough; the rest is
+paid as usual or goes on credit. A delivered job that still owes has **Use points** beside Take payment. A refund gives
+the same share back as points, and Edit bill gives points back first. Needs `loyalty.redeem`.
+
+## Repair CRM (2026-12-28)
+`/repairs/crm` (Repair menu, and a CRM button on the list): every delivered repair, to call the customer, send the feedback message and write down what they said. Mock-up: `docs/mockups/repair-crm.html`.
+- **Who:** `feedback.follow_up` and any view of repair jobs; the Feedback module must be on. Jobs are the ones the user may see (`repairScopeSql`: own branches, a technician only their own). Send message also needs `feedback.ask`.
+- **What is listed:** delivered jobs of the last 30 days, or the dates picked. Refurbish jobs and the walk-in customer are left out. An open call back stays listed whatever its age while no dates are picked.
+- **Tabs:** To contact (nobody messaged or got an answer yet) · Message sent · Call back · Feedback received · All delivered. Filters: search, technician, delivered dates.
+- **Write down the call:** *Answered* with stars and words goes on the job's feedback; at or below the low-rating setting it opens a call back. "Customer gave no rating" closes it. *No answer* is only logged, the customer stays where they were. *Call later* needs a day and moves them to Call back. Once there are stars (from the link or a call) staff can't change them, only log calls and settle the call back; the customer can still change them by the link for the days set in Settings › Feedback.
+- **Send message** marks the customer as asked, logs it and opens WhatsApp with the link. Not for customers without a mobile, who opted out, or who already answered.
+- **Ask for Google review** (panel, needs `feedback.ask`): WhatsApp with the company's review link from Settings › Feedback. Any delivered customer with a mobile who takes messages, rated or not; noted in the history, the tab does not change. Reviews stay on Google and are not read back. Without a link the button is hidden.
+- The words of both messages are in Settings › Message templates.
+- No tables of its own: `feedback` + `feedback_follow_ups`, so Feedback shows the same ratings and call backs.
+- Code: `services/repair-crm.ts`, `app/(app)/repairs/crm`, `components/repairs/RepairCrm.tsx`. Tests: `tests/repair-crm.test.ts`.
+
+## Repair prices (2026-12-28)
+**Repairs › Repair prices** (`/repairs/prices`): the brands and models a shop repairs, the issues it fixes, and what each issue costs per model and price group. Mock-ups: `docs/mockups/repair-price-list.html`, `docs/mockups/repair-issue-charges.html` (issues and default charges, 2026-12-29).
+- **Which price is used** (`resolvePrice` in `lib/repair-price-shape.ts`, the same on the screen and the server): 1. the model's own price for the customer's group, 2. the model's own Normal price, 3. the issue's default charge for the group, 4. the default Normal charge. So a B2B customer pays the model's Normal price when it has no B2B price, even if the issue has a B2B default. 0 is a price.
+- **Issues & default charges** (`?view=issues`): one issue is one charge (Labour, Display change, Battery change…): its name, the items it is used for (or all), a default charge per price group, and "On every job" (ticked on each new job). Adding, changing and removing issues needs `repair.prices.charges`, the amounts `repair.prices.change`. An issue saves at once; amounts typed in the table are saved with Save changes.
+- **Grid:** item buttons on top, brands beside it, search, "No price of its own". The first row is the default charge; under it one row per model with the issues of that item as columns. "Prices for" switches between Normal and each active price group. A grey number is what is used while the box is empty.
+- **Model panel:** click a model for all its issues × price groups in one table, its name, "+ Add issue" and Remove. "+ Add model" opens the same panel with item, brand and model. On phones the list is cards and the panel fills the screen.
+- **Saving:** new, renamed, removed and priced models are kept while filtering and saved together (Save changes, Ctrl+S). "Fill all listed" sets one charge on every model listed. Removed brands, models and charges stay on old jobs.
+- **Excel:** download the listed models (.xlsx or CSV), change or add rows, upload, look over the check, Apply. `Ref` finds the row and lets its name be corrected; an empty Ref is found by category + brand + model, else it is a new model. An empty price or a missing row changes nothing; `default` clears a price. Rows with a problem are skipped. The .xlsx has a second sheet, **Issues** (name, used for, on every job, default per group), to add and change issues; a new one can be a column of the Models sheet in the same file. A sheet is known by its columns, so an Issues sheet can also come alone as CSV. Issues are not removed from Excel.
+- **AI connector** (docs/26): `repair_prices.list`, `repair_prices.set`, `repair_prices.set_issue`, all by name; every wrong name is told at once and then nothing is saved.
+- **Add devices from online:** pick the item (phone, tablet, laptop, desktop, smart watch), tick brands, Add. Names only, no prices. The names come with the app: phones in `src/data/repair-phones.json`, the rest in `src/data/repair-devices.json` (made by `scripts/device-list/build.ts`). For phones, tablets and watches the server also reads Google Play's device list at that moment and adds names Google did not have when our lists were made (`playSeen` holds marks of the names looked at; kept 12 hours in memory). No internet = the app's own names. Laptops and desktops grow only with a new version of the app.
+  - Sources: Google Play's supported devices, Apple's "identify your model" pages, Wikipedia and Wikidata for some older phones, linuxhw/DMI (linux-hardware.org, CC BY 4.0, credited in the window) for laptops and desktops.
+  - No doubles: a brand is one per company and a model one per brand and item, whatever the capitals. Every line has a key (`seed_key`; other items than phones start with the item): adding the list again adds only new lines and leaves alone what the shop renamed or removed.
+- **Names typed on a job** (`learnModels`): with "Type freely" a new brand or model joins the list when the job is saved, for those with `repair.models.add`; for others earlier jobs keep suggesting it. "Pick from the list only" can be switched on once the list has a model.
+- **On a job:** the price group is the customer's own, else their customer group's, else the branch's, else Normal (`customerPriceGroup`). New job and "+ Add item" show each issue's price in the "What's wrong" list; picking one ticks its charge, and every-job charges are ticked from the start. Under each amount is where it comes from; "Show other charges" lists the rest. A model that isn't on the list gets the default charges. "+ Labour" offers them too. Ticked ones become labour lines on the job's bill and, when no estimate was typed, the estimate. The server works the amount out; a typed amount counts only with `repair.edit_price`. Warranty jobs keep the warranty rule. Parts use the product's price of the same group. Later price changes don't touch saved jobs.
+- **Tables** (migrations 0110, 0111): `repair_brands`, `repair_models`, `repair_charge_types` (the issues; `used_for` null = all items), `repair_model_charges`, `repair_charge_defaults`. The brands and models of Products › Brands were copied once; product brands are separate from then on. `brand_models` stays in the database for older apps and is not used any more.
+- **Sync** (docs/18): the same name or list line made on two nodes is one row; of two prices for one cell the latest wins; a ready-made row nobody edited never replaces an edited one (`READY_MADE`). A PC updated from an older version downloads the list once (`REFRESH` 4; 5 for issues and default charges). The same issue made on two nodes: the settings changed last.
+- Code: `services/repair-prices.ts`, `lib/repair-price-shape.ts`, `app/(app)/repairs/prices`, `components/repairs/RepairPrice*.tsx`, `RepairIssues.tsx`, `JobCharges.tsx`. Tests: `tests/repair-prices.test.ts`, `tests/sync-repair-prices.test.ts`, `tests/sync-client.test.ts`.
+
+## Transfer to another branch (2026-12-31)
+Mock-up for this and the next two parts: `docs/mockups/repair-transfer-and-targets.html`. Service `repair-transfer.ts`, screen parts `RepairTransfer.tsx`.
+- **Where:** tick jobs on the list › *Transfer to another branch* (*Select all* = the jobs on this page); "···" of a row; *Transfer* on the job page. Shown with `repair.transfer` when the business has more than one active branch. With several branches the list also shows each job's branch.
+- **To:** any active branch of the business. Someone who works only at the first branch no longer sees the job afterwards.
+- **What moves:** `repair_jobs.location_id` and the draft bill's branch. The job keeps its number, customer, photos, timeline and advance (the money stays with the branch that took it). Parts come from the new branch's stock, because stock only leaves at Deliver.
+- The technician is cleared when they don't work at the new branch. A running work clock stops.
+- **Stays, with the reason shown:** closed jobs, refurbish jobs, jobs with a final bill, and jobs with a serial-numbered part picked (it is from the old branch's stock; remove the part first). The others in the same selection still move.
+- The timeline says from, to, the note and who; both branches' lists update live.
+
+## Another company's job number, and the comment (2026-12-31)
+- **`ref_no`** (migration 0116): the number the same repair has at another company, for example a Samsung service centre's job card. The shop names the box in Settings › Repair (`refLabel`, default "Company job card ref."; off = hidden everywhere). On the new, add-item and edit forms, the job page, the printed card, own print layouts, list search, the Repairs by IMEI report and the Excel import.
+- **Comment (staff only)** is the old staff note (`notes`), now under the problem description. Job page and report; the customer never sees either on the tracking page.
+
+## Repair time targets (2026-12-31)
+- Settings › Branch targets › *Repair time targets*: "Completed within 3 days, for 70 % of repairs" and "within 5 days, for 95 %". Both numbers can be changed. The same for every branch, so it needs `location.targets` and all branches. Kept in `settings.repair.timeTargets`; saving Settings › Repair leaves it alone.
+- **Counted** in calendar days on the shop's clock, from received to ready (delivered, if never marked ready), by the day the item became ready. Cancelled and returned items don't count. A moved item counts for the branch that has it now.
+
+## Phone alerts (2027-01-01)
+A message on a person's own phone, tablet or PC, also with the app closed. Uses the order messages' plumbing (docs/41 §7, docs/23).
+- **Switch:** Settings › *Repair alerts on this device* › **My repair jobs**. Off until each person switches it on; needs any "view repair jobs" permission. Signing out ends it. Website and Android app connected to the website only, not a shop PC. iPhones aren't supported for staff.
+- **Given to you:** the technician, when a job is made for them, or its technician is changed to them (assign, or the edit screen). Given away and back is news again.
+- **Ready:** whoever took the job in, and its technician. "Not fixed" is added when it was marked so.
+- Never the person who did it. Only jobs they may open (view all / assigned only / own), at their own branches, while they are active and the module is on.
+- **Words** (`lib/repair-push.ts`): job number, item, problem, warranty, urgent or express. No customer's name and no prices, as it shows on a locked screen. Several jobs at once make one message. Tapping opens the job, or the list for several.
+- **How** (`services/push.ts` `tellRepairs`): looks at the last 12 hours of `repair_status_events` and tells what `repair_pushes` doesn't have yet. Called after every job change, when a shop PC's changes arrive, and by the 5-minute job, which also retries a failed send. A change is found by its event: the job's first one, a "Technician: …" line, or the move to Ready. Don't reword that line.
+- A job marked ready with an earlier time (`repair.backdate`) is told only when that time is within the last 12 hours and after the switch was turned on. The same goes for an earlier received time.
+- **Tables** (migration 0123, never synced): `repair_pushes`; `push_subscriptions.orders` / `.repairs` say what a device hears, so orders and repairs switch on and off apart.
+- **Android app:** a newer version shows repair jobs in their own "Repair jobs" channel with the phone's usual sound, also while the app is open. Older versions use the new-order ring, and show nothing while the app is open.
+- Tests: `tests/repair-push.test.ts`.

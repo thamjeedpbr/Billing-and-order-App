@@ -1720,23 +1720,496 @@ export const MIGRATIONS: EmbeddedMigration[] = [
   ]
  },
  {
-  "tag": "0090_profit_percent_range",
-  "when": 1796480823886,
-  "hash": "958a3c050372db9b91d887eb5dc8febc3477aaf85455361ad0578efa5c36fe4b",
+  "tag": "0090_staff_pl_module",
+  "when": 1796527553333,
+  "hash": "9b9488b097bad9965d53a102f4530b8b4ba722945216a46bf32244b1946fcf01",
   "statements": [
-   "ALTER TABLE \"variations\" ALTER COLUMN \"profit_percent\" SET DATA TYPE numeric(18, 4);",
-   "ALTER TABLE \"variations\" ALTER COLUMN \"profit_percent\" SET DEFAULT '0';"
+   "ALTER TABLE \"staff_profiles\" ADD COLUMN \"pl_module\" text;"
+  ]
+ },
+ {
+  "tag": "0091_loyalty",
+  "when": 1796633832252,
+  "hash": "1caf5c31feacaaeeac4c0e2dcdba8d48bf73024555b10a55b499b630f1eaae6b",
+  "statements": [
+   "CREATE TABLE \"loyalty_entries\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"loyalty_entries_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"contact_id\" bigint NOT NULL,\n\t\"kind\" text NOT NULL,\n\t\"points\" numeric(18, 4) NOT NULL,\n\t\"value\" numeric(18, 4),\n\t\"source_type\" text,\n\t\"source_id\" bigint,\n\t\"base_amount\" numeric(18, 4),\n\t\"rate_snapshot\" jsonb,\n\t\"entry_date\" date NOT NULL,\n\t\"note\" text,\n\t\"created_by\" bigint,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\tCONSTRAINT \"loyalty_entries_kind_chk\" CHECK (kind in ('earn','redeem','to_wallet','adjust','expire'))\n);",
+   "CREATE TABLE \"loyalty_rules\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"loyalty_rules_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"category_id\" bigint NOT NULL,\n\t\"sub_category_id\" bigint,\n\t\"earn_points\" numeric(18, 4) NOT NULL,\n\t\"earn_per\" numeric(18, 4) NOT NULL,\n\t\"mode\" text DEFAULT 'replace' NOT NULL,\n\t\"valid_from\" date,\n\t\"valid_to\" date,\n\t\"is_active\" boolean DEFAULT true NOT NULL,\n\t\"created_by\" bigint,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"deactivated_at\" timestamp with time zone,\n\tCONSTRAINT \"loyalty_rules_mode_chk\" CHECK (mode in ('replace','extra')),\n\tCONSTRAINT \"loyalty_rules_rate_chk\" CHECK (earn_points >= 0 and earn_per > 0),\n\tCONSTRAINT \"loyalty_rules_dates_chk\" CHECK (valid_from is null or valid_to is null or valid_from <= valid_to)\n);",
+   "ALTER TABLE \"contacts\" ADD COLUMN \"loyalty_member\" boolean DEFAULT false NOT NULL;",
+   "ALTER TABLE \"loyalty_entries\" ADD CONSTRAINT \"loyalty_entries_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"loyalty_entries\" ADD CONSTRAINT \"loyalty_entries_contact_id_contacts_id_fk\" FOREIGN KEY (\"contact_id\") REFERENCES \"public\".\"contacts\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"loyalty_entries\" ADD CONSTRAINT \"loyalty_entries_created_by_users_id_fk\" FOREIGN KEY (\"created_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"loyalty_rules\" ADD CONSTRAINT \"loyalty_rules_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"loyalty_rules\" ADD CONSTRAINT \"loyalty_rules_category_id_categories_id_fk\" FOREIGN KEY (\"category_id\") REFERENCES \"public\".\"categories\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"loyalty_rules\" ADD CONSTRAINT \"loyalty_rules_sub_category_id_categories_id_fk\" FOREIGN KEY (\"sub_category_id\") REFERENCES \"public\".\"categories\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"loyalty_rules\" ADD CONSTRAINT \"loyalty_rules_created_by_users_id_fk\" FOREIGN KEY (\"created_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE INDEX \"loyalty_entries_contact_idx\" ON \"loyalty_entries\" USING btree (\"business_id\",\"contact_id\",\"entry_date\");",
+   "CREATE INDEX \"loyalty_entries_source_idx\" ON \"loyalty_entries\" USING btree (\"business_id\",\"source_type\",\"source_id\");",
+   "CREATE INDEX \"loyalty_rules_business_idx\" ON \"loyalty_rules\" USING btree (\"business_id\",\"is_active\");"
+  ]
+ },
+ {
+  "tag": "0092_zatca_unit_seller",
+  "when": 1796658900073,
+  "hash": "528b814e1b35acb93a3d9eda52820535ddd3d5288990adf075a3746a0e458879",
+  "statements": [
+   "ALTER TABLE \"zatca_units\" ADD COLUMN \"seller\" jsonb;"
+  ]
+ },
+ {
+  "tag": "0093_zatca_cloud_copy",
+  "when": 1796711363068,
+  "hash": "38afb0bedae8f2b7d804f08e63df58ecdd8376bc4a7e3f2fbd0d3362236dd369",
+  "statements": [
+   "ALTER TABLE \"zatca_attempts\" ADD COLUMN \"node\" text;",
+   "ALTER TABLE \"zatca_attempts\" ADD COLUMN \"remote_id\" bigint;",
+   "ALTER TABLE \"zatca_attempts\" ADD COLUMN \"up_at\" timestamp with time zone;",
+   "ALTER TABLE \"zatca_documents\" ADD COLUMN \"node\" text;",
+   "ALTER TABLE \"zatca_documents\" ADD COLUMN \"send_after\" timestamp with time zone;",
+   "ALTER TABLE \"zatca_documents\" ADD COLUMN \"cloud_changed_at\" timestamp with time zone;",
+   "ALTER TABLE \"zatca_documents\" ADD COLUMN \"node_told_at\" timestamp with time zone;",
+   "ALTER TABLE \"zatca_documents\" ADD COLUMN \"up_at\" timestamp with time zone;",
+   "ALTER TABLE \"zatca_units\" ADD COLUMN \"node\" text;",
+   "ALTER TABLE \"zatca_units\" ADD COLUMN \"node_name\" text;",
+   "ALTER TABLE \"zatca_units\" ADD COLUMN \"remote_id\" bigint;",
+   "ALTER TABLE \"zatca_versions\" ADD COLUMN \"up_at\" timestamp with time zone;",
+   "CREATE UNIQUE INDEX \"zatca_attempts_remote_uq\" ON \"zatca_attempts\" USING btree (\"business_id\",\"node\",\"remote_id\") WHERE remote_id is not null;",
+   "CREATE UNIQUE INDEX \"zatca_units_remote_uq\" ON \"zatca_units\" USING btree (\"business_id\",\"node\",\"remote_id\") WHERE node is not null;"
+  ]
+ },
+ {
+  "tag": "0094_pc_backup",
+  "when": 1796726758403,
+  "hash": "bb1d010e329be378bec763060b90914426d7ea0327ca7db257c15edef5df6c32",
+  "statements": [
+   "CREATE TABLE \"pc_backup_copies\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"pc_backup_copies_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"file_id\" bigint NOT NULL,\n\t\"place_id\" bigint NOT NULL,\n\t\"status\" text NOT NULL,\n\t\"offline\" boolean DEFAULT false NOT NULL,\n\t\"key\" text,\n\t\"bytes\" bigint,\n\t\"encrypted\" boolean DEFAULT false NOT NULL,\n\t\"attempts\" integer DEFAULT 0 NOT NULL,\n\t\"next_try_at\" timestamp with time zone,\n\t\"error\" text,\n\t\"started_at\" timestamp with time zone,\n\t\"done_at\" timestamp with time zone,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "CREATE TABLE \"pc_backup_files\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"pc_backup_files_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"name\" text NOT NULL,\n\t\"path\" text NOT NULL,\n\t\"bytes\" bigint NOT NULL,\n\t\"sha256\" text NOT NULL,\n\t\"kind\" text NOT NULL,\n\t\"made_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "CREATE TABLE \"pc_backup_places\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"pc_backup_places_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"slot\" integer NOT NULL,\n\t\"kind\" text NOT NULL,\n\t\"preset\" text,\n\t\"endpoint\" text,\n\t\"region\" text,\n\t\"bucket\" text,\n\t\"prefix\" text,\n\t\"access_key_id\" text,\n\t\"secret_sealed\" text,\n\t\"path_style\" boolean DEFAULT true NOT NULL,\n\t\"folder_path\" text,\n\t\"keep_days\" integer DEFAULT 30 NOT NULL,\n\t\"keep_monthly\" integer DEFAULT 12 NOT NULL,\n\t\"last_ok_at\" timestamp with time zone,\n\t\"last_try_at\" timestamp with time zone,\n\t\"last_error\" text,\n\t\"updated_by\" integer,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
+   "CREATE TABLE \"pc_backup_settings\" (\n\t\"business_id\" bigint PRIMARY KEY NOT NULL,\n\t\"run_at\" text,\n\t\"run_at_2\" text,\n\t\"on_quit\" boolean DEFAULT false NOT NULL,\n\t\"passphrase_sealed\" text,\n\t\"passphrase_set_at\" timestamp with time zone,\n\t\"updated_by\" integer,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
+   "ALTER TABLE \"pc_backup_copies\" ADD CONSTRAINT \"pc_backup_copies_file_id_pc_backup_files_id_fk\" FOREIGN KEY (\"file_id\") REFERENCES \"public\".\"pc_backup_files\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+   "ALTER TABLE \"pc_backup_copies\" ADD CONSTRAINT \"pc_backup_copies_place_id_pc_backup_places_id_fk\" FOREIGN KEY (\"place_id\") REFERENCES \"public\".\"pc_backup_places\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+   "ALTER TABLE \"pc_backup_files\" ADD CONSTRAINT \"pc_backup_files_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"pc_backup_places\" ADD CONSTRAINT \"pc_backup_places_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"pc_backup_settings\" ADD CONSTRAINT \"pc_backup_settings_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE INDEX \"pc_backup_copies_place_idx\" ON \"pc_backup_copies\" USING btree (\"place_id\",\"status\");",
+   "CREATE INDEX \"pc_backup_copies_file_idx\" ON \"pc_backup_copies\" USING btree (\"file_id\");",
+   "CREATE INDEX \"pc_backup_files_made_idx\" ON \"pc_backup_files\" USING btree (\"business_id\",\"made_at\");",
+   "CREATE UNIQUE INDEX \"pc_backup_places_slot_uq\" ON \"pc_backup_places\" USING btree (\"business_id\",\"slot\");"
+  ]
+ },
+ {
+  "tag": "0095_pc_backup_gdrive",
+  "when": 1796728758092,
+  "hash": "53edd5dd665fb0c70399928b1052fcef30515ab12f054f2321f6d0284deeace4",
+  "statements": [
+   "ALTER TABLE \"pc_backup_places\" ADD COLUMN \"gdrive_account\" text;",
+   "ALTER TABLE \"pc_backup_places\" ADD COLUMN \"gdrive_folder_id\" text;",
+   "ALTER TABLE \"pc_backup_places\" ADD COLUMN \"gdrive_folder_name\" text;",
+   "ALTER TABLE \"pc_backup_places\" ADD COLUMN \"quota_used\" bigint;",
+   "ALTER TABLE \"pc_backup_places\" ADD COLUMN \"quota_limit\" bigint;",
+   "ALTER TABLE \"pc_backup_settings\" ADD COLUMN \"gdrive_pending\" text;"
+  ]
+ },
+ {
+  "tag": "0096_motionless_supernaut",
+  "when": 1796746987422,
+  "hash": "33425e11ed6e4f77e8d2917a614d3d8569c895bef7a16d6a415bab2decd53876",
+  "statements": [
+   "ALTER TABLE \"tenant_databases\" ADD COLUMN \"custom_sql_hash\" text;"
+  ]
+ },
+ {
+  "tag": "0097_mature_lady_bullseye",
+  "when": 1796881133987,
+  "hash": "fb9846b54f491bd29bbc8d803f188fed231e560d1cbbac9b1322c370516f8c67",
+  "statements": [
+   "ALTER TABLE \"repair_jobs\" ADD COLUMN \"item_details\" jsonb DEFAULT '{}'::jsonb NOT NULL;"
+  ]
+ },
+ {
+  "tag": "0098_hesitant_zodiak",
+  "when": 1797225348850,
+  "hash": "63c5d31b94b272c3c54fceb901110a3f952e885fb3a685dd5101c9453afd5bb3",
+  "statements": [
+   "CREATE INDEX \"document_lines_product_idx\" ON \"document_lines\" USING btree (\"product_id\");",
+   "CREATE INDEX \"documents_list_id_idx\" ON \"documents\" USING btree (\"business_id\",\"type\",\"id\");",
+   "CREATE INDEX \"payments_biz_paid_idx\" ON \"payments\" USING btree (\"business_id\",\"paid_at\");",
+   "CREATE INDEX \"payments_account_idx\" ON \"payments\" USING btree (\"account_id\",\"paid_at\") WHERE account_id is not null;",
+   "CREATE INDEX \"stock_layers_source_doc_idx\" ON \"stock_layers\" USING btree (\"source_document_id\") WHERE source_document_id is not null;",
+   "CREATE INDEX \"stock_layers_source_line_idx\" ON \"stock_layers\" USING btree (\"source_line_id\") WHERE source_line_id is not null;",
+   "CREATE INDEX \"stock_movements_line_idx\" ON \"stock_movements\" USING btree (\"document_line_id\") WHERE document_line_id is not null;",
+   "CREATE INDEX \"stock_movements_biz_idx\" ON \"stock_movements\" USING btree (\"business_id\",\"moved_at\");"
+  ]
+ },
+ {
+  "tag": "0099_purchase_revision",
+  "when": 1797298369142,
+  "hash": "96d3a6e6eaafee3cd063d39d6a1684c70a0b52be270baa0386db19a531e40d7a",
+  "statements": [
+   "-- Editing a received purchase (docs/modules/purchases.md): the lines it had before the edit move to a `purchase_revision`\n-- document (status `superseded`, parent_id = the purchase) so the stock ledger rows that point at them stay untouched,\n-- like sale_revision (0012). Reports never read this type. Kept in step with drizzle/custom/0002_stock.sql.\nalter table documents drop constraint if exists documents_type_status_chk;",
+   "alter table documents add constraint documents_type_status_chk check (\n  (type = 'sale'             and status in ('draft','final','cancelled')) or\n  (type = 'quotation'        and status in ('draft','final','cancelled')) or\n  (type = 'sales_order'      and status in ('draft','confirmed','in_progress','ready','partially_invoiced','invoiced','delivered','served','completed','cancelled')) or\n  (type = 'purchase'         and status in ('ordered','pending','partially_received','received','cancelled')) or\n  (type = 'production'       and status in ('draft','final','cancelled')) or\n  (type = 'stock_transfer'   and status in ('draft','in_transit','partially_received','received','cancelled')) or\n  (type = 'stock_adjustment' and status in ('draft','pending_approval','final','cancelled')) or\n  (type = 'expense'          and status in ('draft','submitted','approved','rejected','final','cancelled')) or\n  (type in ('sale_revision','purchase_revision') and status = 'superseded') or -- lines of a billed sale / received purchase before an edit (drizzle/0012, 0099)\n  -- 'advance': an advance tax invoice for money taken ahead of a bill (docs/36 Phase B2, ZATCA 386) — not a sale\n  (type in ('sale_return','purchase_return','opening_stock','opening_balance','ledger_discount','stock_conversion','advance') and status in ('final','cancelled'))\n);"
+  ]
+ },
+ {
+  "tag": "0100_whole_wolverine",
+  "when": 1797412185757,
+  "hash": "c62526b7f15b822190a78c59da06294fa565030686d50c1300c28ad64d58296f",
+  "statements": [
+   "ALTER TABLE \"devices\" ADD COLUMN \"sync_detail\" jsonb;",
+   "ALTER TABLE \"devices\" ADD COLUMN \"check_wanted_at\" timestamp with time zone;"
+  ]
+ },
+ {
+  "tag": "0101_lush_dorian_gray",
+  "when": 1797413438749,
+  "hash": "04faa0c37cb93f506874b75ddbc35c4e0187162d34f6dacb5c73bd09b99d13d4",
+  "statements": [
+   "CREATE TABLE \"offline_moves\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"offline_moves_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"device_id\" bigint NOT NULL,\n\t\"state\" text NOT NULL,\n\t\"from_kind\" text NOT NULL,\n\t\"setups_before\" jsonb,\n\t\"closed_at\" timestamp with time zone,\n\t\"closed_xid\" text,\n\t\"backup_before\" text,\n\t\"finished_at\" timestamp with time zone,\n\t\"started_by\" integer,\n\t\"ended_by\" integer,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
+   "CREATE TABLE \"sync_closed\" (\n\t\"business_id\" bigint PRIMARY KEY NOT NULL,\n\t\"at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "ALTER TABLE \"offline_moves\" ADD CONSTRAINT \"offline_moves_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"offline_moves\" ADD CONSTRAINT \"offline_moves_device_id_devices_id_fk\" FOREIGN KEY (\"device_id\") REFERENCES \"public\".\"devices\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE UNIQUE INDEX \"offline_moves_open_uq\" ON \"offline_moves\" USING btree (\"business_id\") WHERE state = 'closing';",
+   "CREATE INDEX \"offline_moves_business_idx\" ON \"offline_moves\" USING btree (\"business_id\");"
+  ]
+ },
+ {
+  "tag": "0102_light_vanisher",
+  "when": 1797415474969,
+  "hash": "72bc706c33b90b0fcb990bbf4538c6dfd51de7b4cb73618c264ed0da4ad1db0d",
+  "statements": [
+   "ALTER TABLE \"offline_moves\" ADD COLUMN \"read_at\" jsonb;",
+   "ALTER TABLE \"offline_moves\" ADD COLUMN \"return_device_id\" bigint;",
+   "ALTER TABLE \"offline_moves\" ADD COLUMN \"return_at\" timestamp with time zone;",
+   "ALTER TABLE \"offline_moves\" ADD COLUMN \"return_from\" jsonb;",
+   "ALTER TABLE \"offline_moves\" ADD COLUMN \"returned_at\" timestamp with time zone;",
+   "ALTER TABLE \"offline_moves\" ADD COLUMN \"returned_by\" integer;",
+   "ALTER TABLE \"offline_moves\" ADD CONSTRAINT \"offline_moves_return_device_id_devices_id_fk\" FOREIGN KEY (\"return_device_id\") REFERENCES \"public\".\"devices\"(\"id\") ON DELETE no action ON UPDATE no action;"
+  ]
+ },
+ {
+  "tag": "0103_square_ego",
+  "when": 1797424157171,
+  "hash": "e18c114fa3b264461fb91f2d89f40f40b813d723d70ed2da435a42c7c10d204a",
+  "statements": [
+   "ALTER TABLE \"devices\" ADD COLUMN \"work_as\" text;",
+   "ALTER TABLE \"devices\" ADD COLUMN \"work_as_at\" timestamp with time zone;",
+   "ALTER TABLE \"devices\" ADD COLUMN \"counter_of\" bigint;",
+   "ALTER TABLE \"devices\" ADD COLUMN \"counter_at\" timestamp with time zone;"
+  ]
+ },
+ {
+  "tag": "0104_saudi_riyal_official_sign",
+  "when": 1797502089977,
+  "hash": "d24574e6b7d86a2dfa3eec044abd19c909a9a9f575ff34e70d2817e8c05f1d6e",
+  "statements": [
+   "select set_config('app.sync_apply', 'on', true);",
+   "-- Saudi riyal: the official SAMA sign ⃁ (U+20C1) instead of ﷼ (U+FDFC), in the country master\n-- (src/lib/countries-data.ts — keep the two in step) and for Saudi businesses still on an old default (﷼ or ر.س).\n-- A business that picked \"SAR\" or anything else keeps it. Our font draws ⃁ in the app and on printed bills; messages\n-- and plain-text receipts spell it SAR (docs/06 §19).\nUPDATE \"countries\" SET \"currency_symbol\" = '⃁' WHERE \"id\" = 51 AND \"currency_code\" = 'SAR';",
+   "UPDATE \"businesses\" SET \"currency_symbol\" = '⃁' WHERE \"currency_code\" = 'SAR' AND \"currency_symbol\" IN ('﷼', 'ر.س');"
+  ]
+ },
+ {
+  "tag": "0105_contact_id_authority",
+  "when": 1798004349528,
+  "hash": "ad55cf5c8ec0434b1995b2b7e687e6650df17656d6d79783cab3686874b30c2b",
+  "statements": [
+   "ALTER TABLE \"contacts\" ADD COLUMN \"buyer_id_authority\" text;"
+  ]
+ },
+ {
+  "tag": "0106_asset_purchases",
+  "when": 1798258515409,
+  "hash": "26d091d43bfe5c6dc4ec56c21d9155c4c203bed23bdea693f9b6b90f8c55253a",
+  "statements": [
+   "ALTER TABLE \"documents\" ADD COLUMN \"asset_ledger_id\" bigint;",
+   "ALTER TABLE \"documents\" ADD CONSTRAINT \"documents_asset_ledger_id_ledgers_id_fk\" FOREIGN KEY (\"asset_ledger_id\") REFERENCES \"public\".\"ledgers\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE INDEX \"documents_asset_ledger_idx\" ON \"documents\" USING btree (\"asset_ledger_id\") WHERE asset_ledger_id is not null;"
+  ]
+ },
+ {
+  "tag": "0107_brand_models",
+  "when": 1798443283597,
+  "hash": "8d59c35548419c52da77b746f4686b53fc00417f06870161334699801a3cf4d3",
+  "statements": [
+   "CREATE TABLE \"brand_models\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"brand_models_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"brand_id\" bigint NOT NULL,\n\t\"name\" text NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone,\n\t\"deleted_at\" timestamp with time zone\n);",
+   "ALTER TABLE \"brand_models\" ADD CONSTRAINT \"brand_models_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"brand_models\" ADD CONSTRAINT \"brand_models_brand_id_brands_id_fk\" FOREIGN KEY (\"brand_id\") REFERENCES \"public\".\"brands\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE UNIQUE INDEX \"brand_models_name_uq\" ON \"brand_models\" USING btree (\"brand_id\",\"name\") WHERE deleted_at is null;",
+   "CREATE INDEX \"brand_models_business_idx\" ON \"brand_models\" USING btree (\"business_id\");"
+  ]
+ },
+ {
+  "tag": "0108_fixed_assets",
+  "when": 1798451370306,
+  "hash": "cb581760ba82982e1f9e78851158495068a2400e113dee110e3705b5710795c4",
+  "statements": [
+   "CREATE TABLE \"depreciation_entries\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"depreciation_entries_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"asset_id\" bigint NOT NULL,\n\t\"month\" date NOT NULL,\n\t\"amount\" numeric(18, 4) NOT NULL,\n\t\"journal_id\" bigint NOT NULL,\n\t\"reversal_journal_id\" bigint,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone,\n\tCONSTRAINT \"depreciation_entries_amount_chk\" CHECK (amount > 0)\n);",
+   "CREATE TABLE \"fixed_assets\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"fixed_assets_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"document_id\" bigint,\n\t\"ledger_id\" bigint NOT NULL,\n\t\"name\" text NOT NULL,\n\t\"cost\" numeric(18, 4) NOT NULL,\n\t\"in_use_from\" date NOT NULL,\n\t\"method\" text,\n\t\"life_years\" numeric(7, 2),\n\t\"yearly_rate\" numeric(7, 4),\n\t\"scrap_value\" numeric(18, 4) DEFAULT '0' NOT NULL,\n\t\"opening_depreciation\" numeric(18, 4) DEFAULT '0' NOT NULL,\n\t\"opening_upto\" date,\n\t\"created_by\" bigint NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone,\n\t\"deleted_at\" timestamp with time zone,\n\tCONSTRAINT \"fixed_assets_method_chk\" CHECK (method is null or method = 'none' or (method = 'straight' and life_years > 0) or (method = 'reducing' and yearly_rate > 0 and yearly_rate <= 100)),\n\tCONSTRAINT \"fixed_assets_amounts_chk\" CHECK (cost > 0 and scrap_value >= 0 and opening_depreciation >= 0)\n);",
+   "ALTER TABLE \"depreciation_entries\" ADD CONSTRAINT \"depreciation_entries_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"depreciation_entries\" ADD CONSTRAINT \"depreciation_entries_asset_id_fixed_assets_id_fk\" FOREIGN KEY (\"asset_id\") REFERENCES \"public\".\"fixed_assets\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"depreciation_entries\" ADD CONSTRAINT \"depreciation_entries_journal_id_journals_id_fk\" FOREIGN KEY (\"journal_id\") REFERENCES \"public\".\"journals\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"depreciation_entries\" ADD CONSTRAINT \"depreciation_entries_reversal_journal_id_journals_id_fk\" FOREIGN KEY (\"reversal_journal_id\") REFERENCES \"public\".\"journals\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"fixed_assets\" ADD CONSTRAINT \"fixed_assets_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"fixed_assets\" ADD CONSTRAINT \"fixed_assets_document_id_documents_id_fk\" FOREIGN KEY (\"document_id\") REFERENCES \"public\".\"documents\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"fixed_assets\" ADD CONSTRAINT \"fixed_assets_ledger_id_ledgers_id_fk\" FOREIGN KEY (\"ledger_id\") REFERENCES \"public\".\"ledgers\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"fixed_assets\" ADD CONSTRAINT \"fixed_assets_created_by_users_id_fk\" FOREIGN KEY (\"created_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE UNIQUE INDEX \"depreciation_entries_month_uq\" ON \"depreciation_entries\" USING btree (\"asset_id\",\"month\") WHERE reversal_journal_id is null;",
+   "CREATE INDEX \"depreciation_entries_business_idx\" ON \"depreciation_entries\" USING btree (\"business_id\");",
+   "CREATE INDEX \"depreciation_entries_journal_idx\" ON \"depreciation_entries\" USING btree (\"journal_id\");",
+   "CREATE UNIQUE INDEX \"fixed_assets_document_uq\" ON \"fixed_assets\" USING btree (\"document_id\");",
+   "CREATE INDEX \"fixed_assets_business_idx\" ON \"fixed_assets\" USING btree (\"business_id\");",
+   "CREATE INDEX \"fixed_assets_ledger_idx\" ON \"fixed_assets\" USING btree (\"ledger_id\");"
+  ]
+ },
+ {
+  "tag": "0109_commission_source_optional",
+  "when": 1798456492727,
+  "hash": "0502ccda70a0d8a82d58a08863b7c654d77ea3e292e61c5df0aac636fc547910",
+  "statements": [
+   "ALTER TABLE \"commission_entries\" ALTER COLUMN \"source_id\" DROP NOT NULL;"
+  ]
+ },
+ {
+  "tag": "0110_repair_prices",
+  "when": 1798458188764,
+  "hash": "13a628b24ab9986a28c17510b09274982131403e260a325e3cd96ac04dfcfb70",
+  "statements": [
+   "CREATE TABLE \"repair_brands\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"repair_brands_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"name\" text NOT NULL,\n\t\"seed_key\" text,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone,\n\t\"deleted_at\" timestamp with time zone\n);",
+   "CREATE TABLE \"repair_charge_types\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"repair_charge_types_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"name\" text NOT NULL,\n\t\"sort_order\" integer DEFAULT 0 NOT NULL,\n\t\"on_new_jobs\" boolean DEFAULT true NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone,\n\t\"deleted_at\" timestamp with time zone\n);",
+   "CREATE TABLE \"repair_model_charges\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"repair_model_charges_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"model_id\" bigint NOT NULL,\n\t\"charge_type_id\" bigint NOT NULL,\n\t\"price_group_id\" bigint,\n\t\"amount\" numeric(18, 4),\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
+   "CREATE TABLE \"repair_models\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"repair_models_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"brand_id\" bigint NOT NULL,\n\t\"category\" text NOT NULL,\n\t\"name\" text NOT NULL,\n\t\"seed_key\" text,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone,\n\t\"deleted_at\" timestamp with time zone\n);",
+   "ALTER TABLE \"repair_brands\" ADD CONSTRAINT \"repair_brands_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"repair_charge_types\" ADD CONSTRAINT \"repair_charge_types_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"repair_model_charges\" ADD CONSTRAINT \"repair_model_charges_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"repair_model_charges\" ADD CONSTRAINT \"repair_model_charges_model_id_repair_models_id_fk\" FOREIGN KEY (\"model_id\") REFERENCES \"public\".\"repair_models\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"repair_model_charges\" ADD CONSTRAINT \"repair_model_charges_charge_type_id_repair_charge_types_id_fk\" FOREIGN KEY (\"charge_type_id\") REFERENCES \"public\".\"repair_charge_types\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"repair_model_charges\" ADD CONSTRAINT \"repair_model_charges_price_group_id_price_groups_id_fk\" FOREIGN KEY (\"price_group_id\") REFERENCES \"public\".\"price_groups\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"repair_models\" ADD CONSTRAINT \"repair_models_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"repair_models\" ADD CONSTRAINT \"repair_models_brand_id_repair_brands_id_fk\" FOREIGN KEY (\"brand_id\") REFERENCES \"public\".\"repair_brands\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE UNIQUE INDEX \"repair_brands_name_uq\" ON \"repair_brands\" USING btree (\"business_id\",lower(\"name\")) WHERE deleted_at is null;",
+   "CREATE UNIQUE INDEX \"repair_brands_seed_uq\" ON \"repair_brands\" USING btree (\"business_id\",\"seed_key\");",
+   "CREATE UNIQUE INDEX \"repair_charge_types_name_uq\" ON \"repair_charge_types\" USING btree (\"business_id\",lower(\"name\")) WHERE deleted_at is null;",
+   "CREATE UNIQUE INDEX \"repair_model_charges_uq\" ON \"repair_model_charges\" USING btree (\"model_id\",\"charge_type_id\",coalesce(\"price_group_id\", 0));",
+   "CREATE INDEX \"repair_model_charges_business_idx\" ON \"repair_model_charges\" USING btree (\"business_id\");",
+   "CREATE UNIQUE INDEX \"repair_models_name_uq\" ON \"repair_models\" USING btree (\"brand_id\",\"category\",lower(\"name\")) WHERE deleted_at is null;",
+   "CREATE UNIQUE INDEX \"repair_models_seed_uq\" ON \"repair_models\" USING btree (\"business_id\",\"seed_key\");",
+   "CREATE INDEX \"repair_models_list_idx\" ON \"repair_models\" USING btree (\"business_id\",\"category\");"
+  ]
+ },
+ {
+  "tag": "0111_repair_issues",
+  "when": 1798530467161,
+  "hash": "894ad00a684fe135143c1133bc13134b16dd0e867a088ddd0ad6340a9eae3ce1",
+  "statements": [
+   "CREATE TABLE \"repair_charge_defaults\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"repair_charge_defaults_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"charge_type_id\" bigint NOT NULL,\n\t\"price_group_id\" bigint,\n\t\"amount\" numeric(18, 4),\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
+   "ALTER TABLE \"repair_charge_types\" ADD COLUMN \"used_for\" text[];",
+   "ALTER TABLE \"repair_charge_defaults\" ADD CONSTRAINT \"repair_charge_defaults_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"repair_charge_defaults\" ADD CONSTRAINT \"repair_charge_defaults_charge_type_id_repair_charge_types_id_fk\" FOREIGN KEY (\"charge_type_id\") REFERENCES \"public\".\"repair_charge_types\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"repair_charge_defaults\" ADD CONSTRAINT \"repair_charge_defaults_price_group_id_price_groups_id_fk\" FOREIGN KEY (\"price_group_id\") REFERENCES \"public\".\"price_groups\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE UNIQUE INDEX \"repair_charge_defaults_uq\" ON \"repair_charge_defaults\" USING btree (\"charge_type_id\",coalesce(\"price_group_id\", 0));",
+   "CREATE INDEX \"repair_charge_defaults_business_idx\" ON \"repair_charge_defaults\" USING btree (\"business_id\");"
+  ]
+ },
+ {
+  "tag": "0112_repair_layouts",
+  "when": 1798534960517,
+  "hash": "ed688528b52d40db60f868831c842e1306ca776f48d547393e34e80f9d2d3218",
+  "statements": [
+   "CREATE TABLE \"repair_layout_choices\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"repair_layout_choices_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"kind\" text NOT NULL,\n\t\"location_id\" bigint,\n\t\"layout_id\" bigint,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
+   "CREATE TABLE \"repair_layout_versions\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"repair_layout_versions_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"layout_id\" bigint NOT NULL,\n\t\"version\" integer NOT NULL,\n\t\"design\" jsonb NOT NULL,\n\t\"saved_by\" bigint,\n\t\"saved_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "CREATE TABLE \"repair_layouts\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"repair_layouts_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"kind\" text NOT NULL,\n\t\"name\" text NOT NULL,\n\t\"design\" jsonb NOT NULL,\n\t\"scan\" text,\n\t\"version\" integer DEFAULT 1 NOT NULL,\n\t\"created_by\" bigint,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone,\n\t\"deleted_at\" timestamp with time zone\n);",
+   "ALTER TABLE \"repair_layout_choices\" ADD CONSTRAINT \"repair_layout_choices_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"repair_layout_choices\" ADD CONSTRAINT \"repair_layout_choices_location_id_locations_id_fk\" FOREIGN KEY (\"location_id\") REFERENCES \"public\".\"locations\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"repair_layout_choices\" ADD CONSTRAINT \"repair_layout_choices_layout_id_repair_layouts_id_fk\" FOREIGN KEY (\"layout_id\") REFERENCES \"public\".\"repair_layouts\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"repair_layout_versions\" ADD CONSTRAINT \"repair_layout_versions_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"repair_layout_versions\" ADD CONSTRAINT \"repair_layout_versions_layout_id_repair_layouts_id_fk\" FOREIGN KEY (\"layout_id\") REFERENCES \"public\".\"repair_layouts\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+   "ALTER TABLE \"repair_layouts\" ADD CONSTRAINT \"repair_layouts_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE UNIQUE INDEX \"repair_layout_choices_uq\" ON \"repair_layout_choices\" USING btree (\"business_id\",\"kind\",coalesce(\"location_id\", 0));",
+   "CREATE INDEX \"repair_layout_versions_layout_idx\" ON \"repair_layout_versions\" USING btree (\"layout_id\",\"version\");",
+   "CREATE INDEX \"repair_layouts_business_idx\" ON \"repair_layouts\" USING btree (\"business_id\",\"kind\");"
+  ]
+ },
+ {
+  "tag": "0113_shops_switched_off",
+  "when": 1798536772836,
+  "hash": "8de5d7975e0017e19db189384e28144dde27a0aaeca3c7223ed9b49a895e3fae",
+  "statements": [
+   "ALTER TABLE \"locations\" ADD COLUMN \"switched_off\" boolean DEFAULT false NOT NULL;"
+  ]
+ },
+ {
+  "tag": "0114_all_branches_admin_only",
+  "when": 1798538156663,
+  "hash": "09a5284a7a746876fdddf791898a885f1795de0944ef24f7a31bdc554a6ec70e",
+  "statements": [
+   "select set_config('app.sync_apply', 'on', true);",
+   "-- 2026-12-29: working in every branch, the Branch reports and reports over every branch are the Admin's only\n-- (src/lib/auth/permissions.ts ALL_BRANCH_KEYS). Taken off the ready-made roles that came with them; a role a business\n-- made itself and what was allowed on one user stay. Everyone else sees the shops ticked on their user.\n-- First: in a business with one shop there is nothing to choose, so its people with these roles and no shop ticked get\n-- that shop, else they would be left with nothing. The uid is worked out from the user and the shop, so a shop PC and\n-- the website make the same row and sync sees one, not two.\nDO $$\nDECLARE\n  has_uid boolean := (select count(*) = 3 from information_schema.columns where table_schema = 'public' and column_name = 'uid' and table_name in ('user_locations', 'users', 'locations'));\n  who text := $q$ from users u join locations l on l.business_id = u.business_id and l.deleted_at is null\n    where u.deleted_at is null\n      and (select count(*) from locations x where x.business_id = u.business_id and x.deleted_at is null) = 1\n      and not exists (select 1 from user_locations ul where ul.user_id = u.id)\n      and exists (select 1 from user_roles ur join roles r on r.id = ur.role_id join role_permissions rp on rp.role_id = r.id\n        where ur.user_id = u.id and not r.is_system and r.name in ('Manager', 'Accountant', 'Viewer') and rp.permission_key in ('location.access_all', 'report.view_all_locations'))\n    on conflict do nothing $q$;\nBEGIN\n  IF has_uid THEN\n    EXECUTE 'insert into user_locations (user_id, location_id, uid) select u.id, l.id, md5(u.uid::text || l.uid::text)::uuid' || who;\n  ELSE\n    EXECUTE 'insert into user_locations (user_id, location_id) select u.id, l.id' || who;\n  END IF;\nEND $$;",
+   "DELETE FROM \"role_permissions\" WHERE \"permission_key\" IN ('location.access_all', 'location.overview', 'report.view_all_locations')\n  AND \"role_id\" IN (SELECT \"id\" FROM \"roles\" WHERE NOT \"is_system\" AND \"name\" IN ('Manager', 'Accountant', 'Viewer'));"
+  ]
+ },
+ {
+  "tag": "0115_branch_targets",
+  "when": 1798539573031,
+  "hash": "e89cbad74b3744244c90db388f930cf1cf61823c91aaec8241e0883fd4d43b36",
+  "statements": [
+   "ALTER TABLE \"locations\" ADD COLUMN \"targets\" jsonb DEFAULT '{}'::jsonb NOT NULL;"
+  ]
+ },
+ {
+  "tag": "0116_lovely_nico_minoru",
+  "when": 1798695523857,
+  "hash": "2eebb46657e557f6bd87ffd6096891b7f0602cf0da1afef46381444fab1a3be9",
+  "statements": [
+   "ALTER TABLE \"repair_jobs\" ADD COLUMN \"ref_no\" text;"
+  ]
+ },
+ {
+  "tag": "0117_nifty_layla_miller",
+  "when": 1798714412042,
+  "hash": "b00e9202c92ea708fb3a298945be7aaaaf5c31ab8c561a16e89e93c0b7bf82db",
+  "statements": [
+   "ALTER TABLE \"roles\" ADD COLUMN \"edit_days\" integer;"
+  ]
+ },
+ {
+  "tag": "0118_qr_menu",
+  "when": 1798716705539,
+  "hash": "fea3decd36fe6a114a96f2a6832bfac1fe072f1260a2fd946cf976e2b84ea795",
+  "statements": [
+   "CREATE TABLE \"qr_menu_categories\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"qr_menu_categories_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"category_id\" bigint NOT NULL,\n\t\"is_visible\" boolean DEFAULT true NOT NULL,\n\t\"title\" text,\n\t\"sort_order\" integer DEFAULT 0 NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
+   "CREATE TABLE \"qr_menu_designs\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"qr_menu_designs_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"name\" text NOT NULL,\n\t\"version\" integer DEFAULT 1 NOT NULL,\n\t\"source\" text NOT NULL,\n\t\"clean\" jsonb NOT NULL,\n\t\"is_live\" boolean DEFAULT false NOT NULL,\n\t\"created_by\" bigint,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
+   "CREATE TABLE \"qr_menu_items\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"qr_menu_items_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"product_id\" bigint NOT NULL,\n\t\"is_visible\" boolean DEFAULT true NOT NULL,\n\t\"title\" text,\n\t\"description\" text,\n\t\"image_key\" text,\n\t\"sort_order\" integer DEFAULT 0 NOT NULL,\n\t\"is_popular\" boolean DEFAULT false NOT NULL,\n\t\"sold_out_on\" date,\n\t\"hidden_variation_ids\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n\t\"sold_out_variations\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
+   "CREATE TABLE \"qr_menu_slides\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"qr_menu_slides_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"kind\" text DEFAULT 'slide' NOT NULL,\n\t\"image_key\" text,\n\t\"title\" text,\n\t\"subtitle\" text,\n\t\"link_type\" text DEFAULT 'none' NOT NULL,\n\t\"link_ref\" text,\n\t\"starts_on\" date,\n\t\"ends_on\" date,\n\t\"is_active\" boolean DEFAULT true NOT NULL,\n\t\"sort_order\" integer DEFAULT 0 NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
+   "CREATE TABLE \"guest_devices\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"guest_devices_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"device_key\" text NOT NULL,\n\t\"contact_id\" bigint,\n\t\"name\" text,\n\t\"phone\" text,\n\t\"platform\" text,\n\t\"browser\" text,\n\t\"last_order_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
+   "CREATE TABLE \"order_pushes\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"order_pushes_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"document_id\" bigint NOT NULL,\n\t\"what\" text NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "CREATE TABLE \"push_subscriptions\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"push_subscriptions_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"guest_device_id\" bigint,\n\t\"user_id\" bigint,\n\t\"endpoint\" text NOT NULL,\n\t\"p256dh\" text NOT NULL,\n\t\"auth\" text NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone,\n\tCONSTRAINT \"push_subscriptions_one_owner\" CHECK ((\"push_subscriptions\".\"guest_device_id\" is null) <> (\"push_subscriptions\".\"user_id\" is null))\n);",
+   "ALTER TABLE \"tables_\" ADD COLUMN \"kind\" text DEFAULT 'table' NOT NULL;",
+   "ALTER TABLE \"tables_\" ADD COLUMN \"qr_token\" text;",
+   "ALTER TABLE \"tables_\" ADD COLUMN \"qr_enabled\" boolean DEFAULT true NOT NULL;",
+   "ALTER TABLE \"tables_\" ADD COLUMN \"sort_order\" integer DEFAULT 0 NOT NULL;",
+   "ALTER TABLE \"qr_menu_categories\" ADD CONSTRAINT \"qr_menu_categories_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"qr_menu_categories\" ADD CONSTRAINT \"qr_menu_categories_category_id_categories_id_fk\" FOREIGN KEY (\"category_id\") REFERENCES \"public\".\"categories\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"qr_menu_designs\" ADD CONSTRAINT \"qr_menu_designs_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"qr_menu_designs\" ADD CONSTRAINT \"qr_menu_designs_created_by_users_id_fk\" FOREIGN KEY (\"created_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"qr_menu_items\" ADD CONSTRAINT \"qr_menu_items_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"qr_menu_items\" ADD CONSTRAINT \"qr_menu_items_product_id_products_id_fk\" FOREIGN KEY (\"product_id\") REFERENCES \"public\".\"products\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"qr_menu_slides\" ADD CONSTRAINT \"qr_menu_slides_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"guest_devices\" ADD CONSTRAINT \"guest_devices_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"guest_devices\" ADD CONSTRAINT \"guest_devices_contact_id_contacts_id_fk\" FOREIGN KEY (\"contact_id\") REFERENCES \"public\".\"contacts\"(\"id\") ON DELETE set null ON UPDATE no action;",
+   "ALTER TABLE \"order_pushes\" ADD CONSTRAINT \"order_pushes_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"order_pushes\" ADD CONSTRAINT \"order_pushes_document_id_documents_id_fk\" FOREIGN KEY (\"document_id\") REFERENCES \"public\".\"documents\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+   "ALTER TABLE \"push_subscriptions\" ADD CONSTRAINT \"push_subscriptions_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"push_subscriptions\" ADD CONSTRAINT \"push_subscriptions_guest_device_id_guest_devices_id_fk\" FOREIGN KEY (\"guest_device_id\") REFERENCES \"public\".\"guest_devices\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+   "ALTER TABLE \"push_subscriptions\" ADD CONSTRAINT \"push_subscriptions_user_id_users_id_fk\" FOREIGN KEY (\"user_id\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+   "CREATE UNIQUE INDEX \"qr_menu_categories_uq\" ON \"qr_menu_categories\" USING btree (\"business_id\",\"category_id\");",
+   "CREATE INDEX \"qr_menu_designs_business_idx\" ON \"qr_menu_designs\" USING btree (\"business_id\",\"is_live\");",
+   "CREATE UNIQUE INDEX \"qr_menu_items_uq\" ON \"qr_menu_items\" USING btree (\"business_id\",\"product_id\");",
+   "CREATE INDEX \"qr_menu_items_visible_idx\" ON \"qr_menu_items\" USING btree (\"business_id\",\"is_visible\");",
+   "CREATE INDEX \"qr_menu_slides_business_idx\" ON \"qr_menu_slides\" USING btree (\"business_id\",\"is_active\");",
+   "CREATE UNIQUE INDEX \"guest_devices_uq\" ON \"guest_devices\" USING btree (\"business_id\",\"device_key\");",
+   "CREATE INDEX \"guest_devices_recent_idx\" ON \"guest_devices\" USING btree (\"business_id\",\"last_order_at\");",
+   "CREATE UNIQUE INDEX \"order_pushes_uq\" ON \"order_pushes\" USING btree (\"document_id\",\"what\");",
+   "CREATE INDEX \"order_pushes_old_idx\" ON \"order_pushes\" USING btree (\"created_at\");",
+   "CREATE UNIQUE INDEX \"push_subscriptions_uq\" ON \"push_subscriptions\" USING btree (\"business_id\",\"endpoint\");",
+   "CREATE INDEX \"push_subscriptions_guest_idx\" ON \"push_subscriptions\" USING btree (\"guest_device_id\");",
+   "CREATE INDEX \"push_subscriptions_user_idx\" ON \"push_subscriptions\" USING btree (\"user_id\");",
+   "CREATE UNIQUE INDEX \"tables_qr_token_uq\" ON \"tables_\" USING btree (\"qr_token\") WHERE qr_token is not null;"
+  ]
+ },
+ {
+  "tag": "0119_offers",
+  "when": 1798716729055,
+  "hash": "517b2c23d4423bd13795eec145df20ab777a5f07f38481781f83c8b2e54d15af",
+  "statements": [
+   "CREATE TABLE \"offer_sends\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"offer_sends_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"campaign_id\" bigint NOT NULL,\n\t\"guest_device_id\" bigint,\n\t\"key\" text NOT NULL,\n\t\"result\" text,\n\t\"opened_at\" timestamp with time zone,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "CREATE TABLE \"push_campaigns\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"push_campaigns_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"title\" text NOT NULL,\n\t\"body\" text NOT NULL,\n\t\"image_key\" text,\n\t\"audience\" jsonb NOT NULL,\n\t\"send_at\" timestamp with time zone NOT NULL,\n\t\"status\" text DEFAULT 'waiting' NOT NULL,\n\t\"sent\" integer DEFAULT 0 NOT NULL,\n\t\"failed\" integer DEFAULT 0 NOT NULL,\n\t\"held\" integer DEFAULT 0 NOT NULL,\n\t\"opened\" integer DEFAULT 0 NOT NULL,\n\t\"finished_at\" timestamp with time zone,\n\t\"created_by\" bigint,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone,\n\tCONSTRAINT \"push_campaigns_status\" CHECK (\"push_campaigns\".\"status\" in ('waiting', 'sending', 'sent', 'cancelled', 'missed'))\n);",
+   "ALTER TABLE \"guest_devices\" ADD COLUMN \"offers_at\" timestamp with time zone;",
+   "ALTER TABLE \"guest_devices\" ADD COLUMN \"offers_text\" text;",
+   "ALTER TABLE \"guest_devices\" ADD COLUMN \"offers_stopped_at\" timestamp with time zone;",
+   "ALTER TABLE \"guest_devices\" ADD COLUMN \"last_offer_at\" timestamp with time zone;",
+   "ALTER TABLE \"offer_sends\" ADD CONSTRAINT \"offer_sends_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"offer_sends\" ADD CONSTRAINT \"offer_sends_campaign_id_push_campaigns_id_fk\" FOREIGN KEY (\"campaign_id\") REFERENCES \"public\".\"push_campaigns\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+   "ALTER TABLE \"offer_sends\" ADD CONSTRAINT \"offer_sends_guest_device_id_guest_devices_id_fk\" FOREIGN KEY (\"guest_device_id\") REFERENCES \"public\".\"guest_devices\"(\"id\") ON DELETE set null ON UPDATE no action;",
+   "ALTER TABLE \"push_campaigns\" ADD CONSTRAINT \"push_campaigns_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"push_campaigns\" ADD CONSTRAINT \"push_campaigns_created_by_users_id_fk\" FOREIGN KEY (\"created_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE set null ON UPDATE no action;",
+   "CREATE UNIQUE INDEX \"offer_sends_uq\" ON \"offer_sends\" USING btree (\"campaign_id\",\"guest_device_id\");",
+   "CREATE UNIQUE INDEX \"offer_sends_key_uq\" ON \"offer_sends\" USING btree (\"key\");",
+   "CREATE INDEX \"offer_sends_guest_idx\" ON \"offer_sends\" USING btree (\"guest_device_id\");",
+   "CREATE INDEX \"offer_sends_old_idx\" ON \"offer_sends\" USING btree (\"created_at\");",
+   "CREATE INDEX \"push_campaigns_recent_idx\" ON \"push_campaigns\" USING btree (\"business_id\",\"send_at\");"
+  ]
+ },
+ {
+  "tag": "0120_mysterious_supreme_intelligence",
+  "when": 1798718214728,
+  "hash": "b801d2aa9ed7ab89aea6b027ed714121f1937fbaccda96ec8974a5e47f949bf3",
+  "statements": [
+   "ALTER TABLE \"money_vouchers\" ADD COLUMN \"reason\" text;",
+   "ALTER TABLE \"money_vouchers\" ADD COLUMN \"to_location_id\" bigint;",
+   "ALTER TABLE \"money_vouchers\" ADD COLUMN \"to_account_id\" bigint;",
+   "ALTER TABLE \"money_vouchers\" ADD COLUMN \"confirmed_at\" timestamp with time zone;",
+   "ALTER TABLE \"money_vouchers\" ADD COLUMN \"confirmed_by\" bigint;",
+   "ALTER TABLE \"money_vouchers\" ADD CONSTRAINT \"money_vouchers_to_location_id_locations_id_fk\" FOREIGN KEY (\"to_location_id\") REFERENCES \"public\".\"locations\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"money_vouchers\" ADD CONSTRAINT \"money_vouchers_to_account_id_payment_accounts_id_fk\" FOREIGN KEY (\"to_account_id\") REFERENCES \"public\".\"payment_accounts\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"money_vouchers\" ADD CONSTRAINT \"money_vouchers_confirmed_by_users_id_fk\" FOREIGN KEY (\"confirmed_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE INDEX \"money_vouchers_waiting_idx\" ON \"money_vouchers\" USING btree (\"business_id\",\"to_location_id\") WHERE reason = 'branch' and confirmed_at is null and cancelled_at is null;"
+  ]
+ },
+ {
+  "tag": "0121_sudden_ken_ellis",
+  "when": 1798720641915,
+  "hash": "4e7c6d90a69fd956f459e1d020c590020eab8819eb3b2e98bf7afe17b8076e02",
+  "statements": [
+   "CREATE TABLE \"repair_warranty_claims\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"repair_warranty_claims_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"job_id\" bigint NOT NULL,\n\t\"claimed_on\" date NOT NULL,\n\t\"problem\" text NOT NULL,\n\t\"work_done\" text,\n\t\"new_job_id\" bigint,\n\t\"created_by\" bigint NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone,\n\t\"deleted_at\" timestamp with time zone\n);",
+   "ALTER TABLE \"repair_warranty_claims\" ADD CONSTRAINT \"repair_warranty_claims_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"repair_warranty_claims\" ADD CONSTRAINT \"repair_warranty_claims_job_id_repair_jobs_id_fk\" FOREIGN KEY (\"job_id\") REFERENCES \"public\".\"repair_jobs\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+   "ALTER TABLE \"repair_warranty_claims\" ADD CONSTRAINT \"repair_warranty_claims_new_job_id_repair_jobs_id_fk\" FOREIGN KEY (\"new_job_id\") REFERENCES \"public\".\"repair_jobs\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"repair_warranty_claims\" ADD CONSTRAINT \"repair_warranty_claims_created_by_users_id_fk\" FOREIGN KEY (\"created_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE INDEX \"repair_warranty_claims_job_idx\" ON \"repair_warranty_claims\" USING btree (\"business_id\",\"job_id\");",
+   "CREATE INDEX \"repair_warranty_claims_new_job_idx\" ON \"repair_warranty_claims\" USING btree (\"new_job_id\") WHERE new_job_id is not null;",
+   "CREATE INDEX \"repair_jobs_reopened_idx\" ON \"repair_jobs\" USING btree (\"reopened_from_job_id\") WHERE reopened_from_job_id is not null;"
+  ]
+ },
+ {
+  "tag": "0122_daily_money",
+  "when": 1798721392364,
+  "hash": "e46d2584aa9c544590e15882852cf8d8d9113c02fe266d0d4b109ddb14027667",
+  "statements": [
+   "CREATE TABLE \"money_days\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"money_days_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"location_id\" bigint NOT NULL,\n\t\"day\" date NOT NULL,\n\t\"status\" text DEFAULT 'open' NOT NULL,\n\t\"opened_at\" timestamp with time zone NOT NULL,\n\t\"opened_by\" bigint NOT NULL,\n\t\"opening_expected\" numeric(18, 4),\n\t\"opening_counted\" numeric(18, 4),\n\t\"opening_note\" text,\n\t\"opening_payment_id\" bigint,\n\t\"closed_at\" timestamp with time zone,\n\t\"closed_by\" bigint,\n\t\"checks\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n\t\"denominations\" jsonb,\n\t\"note\" text,\n\t\"closing_payment_id\" bigint,\n\t\"verified_at\" timestamp with time zone,\n\t\"verified_by\" bigint,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
+   "ALTER TABLE \"money_days\" ADD CONSTRAINT \"money_days_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"money_days\" ADD CONSTRAINT \"money_days_location_id_locations_id_fk\" FOREIGN KEY (\"location_id\") REFERENCES \"public\".\"locations\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"money_days\" ADD CONSTRAINT \"money_days_opened_by_users_id_fk\" FOREIGN KEY (\"opened_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"money_days\" ADD CONSTRAINT \"money_days_opening_payment_id_payments_id_fk\" FOREIGN KEY (\"opening_payment_id\") REFERENCES \"public\".\"payments\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"money_days\" ADD CONSTRAINT \"money_days_closed_by_users_id_fk\" FOREIGN KEY (\"closed_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"money_days\" ADD CONSTRAINT \"money_days_closing_payment_id_payments_id_fk\" FOREIGN KEY (\"closing_payment_id\") REFERENCES \"public\".\"payments\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"money_days\" ADD CONSTRAINT \"money_days_verified_by_users_id_fk\" FOREIGN KEY (\"verified_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE UNIQUE INDEX \"money_days_uq\" ON \"money_days\" USING btree (\"business_id\",\"location_id\",\"day\");",
+   "CREATE INDEX \"money_days_status_idx\" ON \"money_days\" USING btree (\"business_id\",\"status\",\"day\");"
+  ]
+ },
+ {
+  "tag": "0123_odd_silk_fever",
+  "when": 1798794160146,
+  "hash": "bcfd047f497e5a8f01e1e75bc57b71bdaa19275a1156a4c9415f030afc645752",
+  "statements": [
+   "CREATE TABLE \"repair_pushes\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"repair_pushes_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"event_id\" bigint NOT NULL,\n\t\"subscription_id\" bigint NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "ALTER TABLE \"push_subscriptions\" ADD COLUMN \"orders\" boolean DEFAULT true NOT NULL;",
+   "ALTER TABLE \"push_subscriptions\" ADD COLUMN \"repairs\" boolean DEFAULT false NOT NULL;",
+   "ALTER TABLE \"repair_pushes\" ADD CONSTRAINT \"repair_pushes_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"repair_pushes\" ADD CONSTRAINT \"repair_pushes_event_id_repair_status_events_id_fk\" FOREIGN KEY (\"event_id\") REFERENCES \"public\".\"repair_status_events\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+   "ALTER TABLE \"repair_pushes\" ADD CONSTRAINT \"repair_pushes_subscription_id_push_subscriptions_id_fk\" FOREIGN KEY (\"subscription_id\") REFERENCES \"public\".\"push_subscriptions\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+   "CREATE UNIQUE INDEX \"repair_pushes_uq\" ON \"repair_pushes\" USING btree (\"event_id\",\"subscription_id\");",
+   "CREATE INDEX \"repair_pushes_sub_idx\" ON \"repair_pushes\" USING btree (\"subscription_id\");",
+   "CREATE INDEX \"repair_pushes_old_idx\" ON \"repair_pushes\" USING btree (\"created_at\");"
   ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [
  {
   "name": "0001_functions_and_rls.sql",
-  "sql": "-- Applied after drizzle migrations (pnpm db:migrate runs drizzle-kit, then this file via scripts/seed.ts or psql).\n-- docs/12 §2 — job claiming (Laravel \"reserve\")\ncreate or replace function claim_jobs(p_class text, p_worker text, p_limit int default 5, p_lock_seconds int default 300)\nreturns setof jobs language sql as $$\n  with picked as (\n    select id from jobs\n    where status = 'queued' and class = p_class and run_after <= now()\n    order by priority, run_after\n    for update skip locked\n    limit p_limit\n  )\n  update jobs j set status = 'running', locked_at = now(), locked_by = p_worker,\n                    attempts = attempts + 1, started_at = coalesce(started_at, now())\n  from picked where j.id = picked.id\n  returning j.*;\n$$;\n\ncreate or replace function release_stuck_jobs() returns void language sql as $$\n  update jobs set status = case when attempts >= max_attempts then 'failed' else 'queued' end,\n                  locked_at = null, locked_by = null, last_error = coalesce(last_error, 'lock expired')\n  where status = 'running' and locked_at < now() - interval '10 minutes';\n$$;\n\n-- docs/10 §3 — RLS for non-Worker clients (KDS tablets, print agent, mobile). The Worker uses the service role.\ncreate or replace function current_business_id() returns bigint language sql stable as $$\n  select nullif(coalesce(current_setting('request.jwt.claims', true)::jsonb -> 'app_metadata' ->> 'business_id', ''), '')::bigint\n$$;\n\ndo $$\ndeclare t text;\nbegin\n  foreach t in array array['businesses','locations','users','roles','number_sequences','custom_field_definitions','audit_logs','jobs'] loop\n    execute format('alter table %I enable row level security', t);\n    -- Closed tables (who may do what, numbering, the audit trail): RLS on and NO policy, so they are never readable\n    -- through the Data API — not even for a moment while the seed runs. See 0003_lockdown.sql §4.\n    if t in ('users', 'roles', 'number_sequences', 'audit_logs') then continue; end if;\n    execute format('drop policy if exists tenant_isolation on %I', t);\n    if t = 'businesses' then\n      if exists (select 1 from pg_roles where rolname = 'authenticated') then execute 'create policy tenant_isolation on businesses for select to authenticated using (id = current_business_id())'; end if;\n    else\n      if exists (select 1 from pg_roles where rolname = 'authenticated') then execute format('create policy tenant_isolation on %I for select to authenticated using (business_id = current_business_id())', t); end if;\n    end if;\n  end loop;\nend $$;\n\n-- Realtime publication for the jobs table (progress bars) — docs/12\ndo $$ begin\n  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then\n    begin execute 'alter publication supabase_realtime add table jobs'; exception when duplicate_object then null; end;\n  end if;\nend $$;\n\n-- Phase 1 tenant tables → RLS (idempotent; re-run via pnpm db:seed)\ndo $$\ndeclare t text;\nbegin\n  foreach t in array array['tax_components','tax_categories','tax_rules','units','brands','categories','price_groups','customer_groups',\n                           'payment_methods','account_types','payment_accounts','expense_categories','warranties','contacts','attribute_sets','products','variations'] loop\n    execute format('alter table %I enable row level security', t);\n    execute format('drop policy if exists tenant_isolation on %I', t);\n    if exists (select 1 from pg_roles where rolname = 'authenticated') then execute format('create policy tenant_isolation on %I for select to authenticated using (business_id = current_business_id())', t); end if;\n  end loop;\nend $$;\n-- search helpers\n-- (a business's own PostgreSQL may not allow extensions: search still works, only without these indexes — docs/20)\ndo $$ begin\n  create extension if not exists pg_trgm;\n  create index if not exists products_name_trgm_idx on products using gin (name gin_trgm_ops);\n  create index if not exists contacts_name_trgm_idx on contacts using gin (display_name gin_trgm_ops);\nexception when insufficient_privilege or undefined_file or feature_not_supported then\n  raise notice 'pg_trgm not available — search indexes skipped';\nend $$;\n"
+  "sql": "-- Applied after drizzle migrations (pnpm db:migrate runs drizzle-kit, then this file via scripts/seed.ts or psql).\n-- docs/12 §2 — job claiming (Laravel \"reserve\")\ncreate or replace function claim_jobs(p_class text, p_worker text, p_limit int default 5, p_lock_seconds int default 300)\nreturns setof jobs language sql as $$\n  with picked as (\n    select id from jobs\n    where status = 'queued' and class = p_class and run_after <= now()\n      -- a business moving / moved to its shop PC (docs/40): nothing of it runs here, not even what only sends\n      and not exists (select 1 from sync_closed c where c.business_id = jobs.business_id)\n    order by priority, run_after\n    for update skip locked\n    limit p_limit\n  )\n  update jobs j set status = 'running', locked_at = now(), locked_by = p_worker,\n                    attempts = attempts + 1, started_at = coalesce(started_at, now())\n  from picked where j.id = picked.id\n  returning j.*;\n$$;\n\ncreate or replace function release_stuck_jobs() returns void language sql as $$\n  update jobs set status = case when attempts >= max_attempts then 'failed' else 'queued' end,\n                  locked_at = null, locked_by = null, last_error = coalesce(last_error, 'lock expired')\n  where status = 'running' and locked_at < now() - interval '10 minutes';\n$$;\n\n-- docs/10 §3 — RLS for non-Worker clients (KDS tablets, print agent, mobile). The Worker uses the service role.\ncreate or replace function current_business_id() returns bigint language sql stable as $$\n  select nullif(coalesce(current_setting('request.jwt.claims', true)::jsonb -> 'app_metadata' ->> 'business_id', ''), '')::bigint\n$$;\n\ndo $$\ndeclare t text;\nbegin\n  foreach t in array array['businesses','locations','users','roles','number_sequences','custom_field_definitions','audit_logs','jobs'] loop\n    execute format('alter table %I enable row level security', t);\n    -- Closed tables (who may do what, numbering, the audit trail): RLS on and NO policy, so they are never readable\n    -- through the Data API — not even for a moment while the seed runs. See 0003_lockdown.sql §4.\n    if t in ('users', 'roles', 'number_sequences', 'audit_logs') then continue; end if;\n    execute format('drop policy if exists tenant_isolation on %I', t);\n    if t = 'businesses' then\n      if exists (select 1 from pg_roles where rolname = 'authenticated') then execute 'create policy tenant_isolation on businesses for select to authenticated using (id = current_business_id())'; end if;\n    else\n      if exists (select 1 from pg_roles where rolname = 'authenticated') then execute format('create policy tenant_isolation on %I for select to authenticated using (business_id = current_business_id())', t); end if;\n    end if;\n  end loop;\nend $$;\n\n-- Realtime publication for the jobs table (progress bars) — docs/12\ndo $$ begin\n  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then\n    begin execute 'alter publication supabase_realtime add table jobs'; exception when duplicate_object then null; end;\n  end if;\nend $$;\n\n-- Phase 1 tenant tables → RLS (idempotent; re-run via pnpm db:seed)\ndo $$\ndeclare t text;\nbegin\n  foreach t in array array['tax_components','tax_categories','tax_rules','units','brands','brand_models','categories','price_groups','customer_groups',\n                           'payment_methods','account_types','payment_accounts','expense_categories','warranties','contacts','attribute_sets','products','variations'] loop\n    execute format('alter table %I enable row level security', t);\n    execute format('drop policy if exists tenant_isolation on %I', t);\n    if exists (select 1 from pg_roles where rolname = 'authenticated') then execute format('create policy tenant_isolation on %I for select to authenticated using (business_id = current_business_id())', t); end if;\n  end loop;\nend $$;\n-- search helpers\n-- (a business's own PostgreSQL may not allow extensions: search still works, only without these indexes — docs/20)\ndo $$ begin\n  create extension if not exists pg_trgm;\n  create index if not exists products_name_trgm_idx on products using gin (name gin_trgm_ops);\n  create index if not exists contacts_name_trgm_idx on contacts using gin (display_name gin_trgm_ops);\nexception when insufficient_privilege or undefined_file or feature_not_supported then\n  raise notice 'pg_trgm not available — search indexes skipped';\nend $$;\n"
  },
  {
   "name": "0002_stock.sql",
-  "sql": "-- Phase 2 extras applied by seed (idempotent): type/status guard + RLS on new tables.\nalter table documents drop constraint if exists documents_type_status_chk;\nalter table documents add constraint documents_type_status_chk check (\n  (type = 'sale'             and status in ('draft','final','cancelled')) or\n  (type = 'quotation'        and status in ('draft','final','cancelled')) or\n  (type = 'sales_order'      and status in ('draft','confirmed','in_progress','ready','partially_invoiced','invoiced','delivered','served','completed','cancelled')) or\n  (type = 'purchase'         and status in ('ordered','pending','partially_received','received','cancelled')) or\n  (type = 'production'       and status in ('draft','final','cancelled')) or\n  (type = 'stock_transfer'   and status in ('draft','in_transit','partially_received','received','cancelled')) or\n  (type = 'stock_adjustment' and status in ('draft','pending_approval','final','cancelled')) or\n  (type = 'expense'          and status in ('draft','submitted','approved','rejected','final','cancelled')) or\n  (type = 'sale_revision'    and status = 'superseded') or -- lines of a billed sale before an edit (drizzle/0012)\n  -- 'advance': an advance tax invoice for money taken ahead of a bill (docs/36 Phase B2, ZATCA 386) — not a sale\n  (type in ('sale_return','purchase_return','opening_stock','opening_balance','ledger_discount','stock_conversion','advance') and status in ('final','cancelled'))\n);\ndo $$ declare t text; begin\n  foreach t in array array['documents','stock_movements','stock_layers','stock_adjustment_reasons','payments'] loop\n    execute format('alter table %I enable row level security', t);\n    if t = 'payments' then continue; end if; -- closed table: RLS on, no Data API policy (0003_lockdown.sql §4)\n    execute format('drop policy if exists tenant_isolation on %I', t);\n    if exists (select 1 from pg_roles where rolname = 'authenticated') then execute format('create policy tenant_isolation on %I for select to authenticated using (business_id = current_business_id())', t); end if;\n  end loop;\nend $$;\n"
+  "sql": "-- Phase 2 extras applied by seed (idempotent): type/status guard + RLS on new tables.\nalter table documents drop constraint if exists documents_type_status_chk;\nalter table documents add constraint documents_type_status_chk check (\n  (type = 'sale'             and status in ('draft','final','cancelled')) or\n  (type = 'quotation'        and status in ('draft','final','cancelled')) or\n  (type = 'sales_order'      and status in ('draft','confirmed','in_progress','ready','partially_invoiced','invoiced','delivered','served','completed','cancelled')) or\n  (type = 'purchase'         and status in ('ordered','pending','partially_received','received','cancelled')) or\n  (type = 'production'       and status in ('draft','final','cancelled')) or\n  (type = 'stock_transfer'   and status in ('draft','in_transit','partially_received','received','cancelled')) or\n  (type = 'stock_adjustment' and status in ('draft','pending_approval','final','cancelled')) or\n  (type = 'expense'          and status in ('draft','submitted','approved','rejected','final','cancelled')) or\n  (type in ('sale_revision','purchase_revision') and status = 'superseded') or -- lines of a billed sale / received purchase before an edit (drizzle/0012, 0099)\n  -- 'advance': an advance tax invoice for money taken ahead of a bill (docs/36 Phase B2, ZATCA 386) — not a sale\n  (type in ('sale_return','purchase_return','opening_stock','opening_balance','ledger_discount','stock_conversion','advance') and status in ('final','cancelled'))\n);\ndo $$ declare t text; begin\n  foreach t in array array['documents','stock_movements','stock_layers','stock_adjustment_reasons','payments'] loop\n    execute format('alter table %I enable row level security', t);\n    if t = 'payments' then continue; end if; -- closed table: RLS on, no Data API policy (0003_lockdown.sql §4)\n    execute format('drop policy if exists tenant_isolation on %I', t);\n    if exists (select 1 from pg_roles where rolname = 'authenticated') then execute format('create policy tenant_isolation on %I for select to authenticated using (business_id = current_business_id())', t); end if;\n  end loop;\nend $$;\n"
  },
  {
   "name": "0003_lockdown.sql",
@@ -1744,6 +2217,10 @@ export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [
  },
  {
   "name": "0004_sync.sql",
-  "sql": "-- Cloud sync groundwork (docs/18 §B3a). Idempotent; applied after 0001–0003 on every migrate / seed / desktop boot.\n-- Every synced row gets a permanent global id (`uid`) and the node that made it (`origin_node`: \"W\" = the website's\n-- database, \"S1\", \"S2\"… = a desktop PC, the licence's series). Integer ids stay local to each database; sync refers to\n-- rows by uid. A generic trigger records every insert / update / delete in sync_changes, so no service has to know\n-- about sync. Changes applied from another node set `app.sync_origin` (that node's code) so they aren't sent back.\n-- These columns and tables are deliberately not in the Drizzle schema: the app never reads them, only src/lib/sync.\n\ncreate table if not exists sync_meta (key text primary key, value text not null);\ncreate table if not exists sync_changes (\n  seq bigint generated always as identity primary key,\n  tbl text not null,\n  uid uuid not null,\n  op char(1) not null check (op in ('i', 'u', 'd')),\n  origin text,                                  -- null = made on this node; else the node it was received from\n  at timestamptz not null default now()\n);\n-- the transaction that made the change: a reader only takes changes of transactions that have all finished\n-- (xid < the oldest one still running), so a slow transaction can never be skipped by a cursor that moved past it\nalter table sync_changes add column if not exists xid xid8 not null default pg_current_xact_id();\ncreate index if not exists sync_changes_xid_idx on sync_changes (xid, seq);\n-- \"did this company just change something?\" (the website's near-instant ping to PCs, src/lib/sync/notify.ts)\ncreate index if not exists sync_changes_local_at_idx on sync_changes (at) where origin is null;\ndrop index if exists sync_changes_local_idx;\n-- rows received before what they point at (a parent in a later batch) wait here and are retried with every batch\ncreate table if not exists sync_inbox (\n  tbl text not null, uid uuid not null, from_node text not null, row jsonb, received_at timestamptz not null default now(),\n  primary key (tbl, uid)\n);\n-- rows that could not be applied (same mobile / number made on two PCs offline, …): Settings › Sync lists them\ncreate table if not exists sync_conflicts (\n  id bigint generated always as identity primary key,\n  tbl text not null, uid uuid not null, from_node text not null, row jsonb, error text not null,\n  at timestamptz not null default now(), resolved_at timestamptz\n);\n-- rejected: not applied (Try again / Dismiss) · renamed: applied with a changed SKU / code · merged: taken as the same\n-- row as one here (sync_aliases) — the last two are applied, kept for the record\nalter table sync_conflicts add column if not exists kind text not null default 'rejected';\n-- a row received from another node that is the same thing as one already here (a category / unit / … of the same\n-- name made on two PCs offline): its uid points at the local row, so what refers to it lands on the local one\ncreate table if not exists sync_aliases (\n  tbl text not null, uid uuid not null, local_uid uuid not null, at timestamptz not null default now(),\n  primary key (tbl, uid)\n);\nalter table sync_aliases enable row level security;\n-- (website) how far each PC has read this database's log — a change after it is one that PC hasn't seen, so an edit it\n-- sends of the same row was made apart (lib/sync/review.ts)\ncreate table if not exists sync_peers (node text primary key, x text not null, s text not null, at timestamptz not null default now());\nalter table sync_peers enable row level security;\n-- B3d: what a person decides (Settings › Conflicts) — synced, so it shows on every node and is decided once:\n--   edit: one record changed on two nodes while apart; the version here was kept, `fields` holds both values of every\n--         field that differs ({\"col\": {\"here\": …, \"there\": …}}, references as uids) — pick per field\n--   cancel / change: a request to the node that made a bill (only it may change it) — it approves, or one takes it over\ncreate table if not exists sync_reviews (\n  id bigint generated always as identity primary key,\n  business_id bigint not null references businesses(id),\n  kind text not null check (kind in ('edit', 'cancel', 'change')),\n  tbl text not null, row_uid uuid not null,\n  title text not null,\n  fields jsonb,\n  here_node text, there_node text,\n  note text, money text,\n  requested_by text,\n  status text not null default 'open' check (status in ('open', 'done', 'rejected')),\n  resolution text, resolved_by text, resolved_at timestamptz,\n  created_at timestamptz not null default now()\n);\ncreate index if not exists sync_reviews_open_idx on sync_reviews (business_id, status, created_at desc);\nalter table sync_reviews enable row level security;\nalter table sync_meta enable row level security;\nalter table sync_changes enable row level security;\nalter table sync_inbox enable row level security;\nalter table sync_conflicts enable row level security;\n\n-- This database's node code; null until set (the website's databases: \"W\", set by migrate; a PC: its licence series).\ncreate or replace function sync_node() returns text language sql stable as $$\n  select value from sync_meta where key = 'node'\n$$;\n\ncreate or replace function sync_capture() returns trigger language plpgsql as $$\ndeclare o text := nullif(current_setting('app.sync_origin', true), '');\nbegin\n  if tg_op = 'DELETE' then\n    insert into sync_changes (tbl, uid, op, origin) values (tg_table_name, old.uid, 'd', o);\n  elsif tg_op = 'INSERT' then\n    insert into sync_changes (tbl, uid, op, origin) values (tg_table_name, new.uid, 'i', o);\n  elsif new is distinct from old then\n    insert into sync_changes (tbl, uid, op, origin) values (tg_table_name, new.uid, 'u', o);\n  end if;\n  return null;\nend $$;\n\n-- Tables that are NOT synced (keep in step with LOCAL_TABLES in src/lib/sync/node.ts — a test checks):\n--   platform / control rows, the permission registry, background jobs, per-node number series, print queues, sign-in\n--   attempts, the country master (filled by migration in every database), ZATCA EGS units and their signed invoices\n--   (each node is its own EGS unit with its own counter and hash chain), and derived state that each node rebuilds from synced facts (stock_levels).\ndo $$\ndeclare\n  t text;\n  local_only text[] := array['sync_meta', 'sync_changes', 'sync_inbox', 'sync_conflicts', 'sync_aliases', 'sync_peers', 'permissions', 'plans', 'subscriptions', 'subscription_payments',\n    'tenant_databases', 'login_directory', 'devices', 'activation_keys', 'licences', 'jobs', 'number_sequences',\n    'print_jobs', 'print_agents', 'scale_jobs', 'auth_audit', 'stock_levels', 'countries', 'deduction_starter_rules', 'ai_connections', 'ai_tool_calls', 'ai_write_claims', 'oauth_clients', 'oauth_codes', 'store_api_keys', 'store_api_errors', 'ecom_customer_sessions', 'ecom_otp_requests', 'ecom_payment_accounts', 'ecom_online_payments', 'platform_settings',\n    'log_databases', 'log_outbox', 'security_attempts', 'database_sizes', 'zatca_units', 'zatca_documents', 'zatca_attempts', 'zatca_versions', 'zatca_notices',\n    'wa_channels', 'wa_conversations', 'wa_messages', 'einv_providers', 'einv_accounts', 'einv_assignments', 'einv_usage', 'einv_payments', 'hub_devices', 'hub_metrics'];\nbegin\n  for t in select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace\n           where n.nspname = 'public' and c.relkind = 'r' and c.relname <> all (local_only) order by 1 loop\n    if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = t and column_name = 'uid') then\n      -- one rewrite to give existing rows their uid; origin_node stays null on old rows (= made before sync existed)\n      execute format('alter table public.%I add column uid uuid not null default gen_random_uuid()', t);\n      execute format('alter table public.%I add column origin_node text', t);\n      execute format('alter table public.%I alter column origin_node set default sync_node()', t);\n      execute format('create unique index %I on public.%I (uid)', t || '_uid_key', t);\n    end if;\n    -- only where missing: re-creating it on every run would lock all these tables at once (writes would queue behind it)\n    if not exists (select 1 from pg_trigger where tgname = 'sync_capture' and tgrelid = format('public.%I', t)::regclass) then\n      execute format('create trigger sync_capture after insert or update or delete on public.%I for each row execute function sync_capture()', t);\n    end if;\n  end loop;\n  -- a table moved to the list above later (deduction_starter_rules) stops logging changes; its uid column stays, unused\n  for t in select c.relname from pg_trigger g join pg_class c on c.oid = g.tgrelid join pg_namespace n on n.oid = c.relnamespace\n           where n.nspname = 'public' and g.tgname = 'sync_capture' and c.relname = any (local_only) loop\n    execute format('drop trigger sync_capture on public.%I', t);\n  end loop;\nend $$;\n\n-- B3c: a bill belongs to the node that made it (docs/18 §B3c). Only that node changes it — cancel, edit, re-date — so\n-- two offline PCs can never change one bill differently. Others may still record money against it (paid total,\n-- payment status, return credit in meta). A synced copy being applied (app.sync_origin set) always passes, and so does\n-- re-pointing a bill to another customer when two customers are merged.\n-- The app maps SYNC_OWNER:<node> to \"made on PC S1 — change it there\" (lib/errors.ts syncOwnerOf).\ncreate or replace function sync_guard_owner() returns trigger language plpgsql as $$\ndeclare\n  me text := coalesce(sync_node(), 'W');\n  owner text := coalesce(old.origin_node, 'W');\n  free constant text[] := array['paid_total', 'payment_status', 'updated_at', 'meta'];\nbegin\n  if nullif(current_setting('app.sync_origin', true), '') is not null or owner = me or owner = 'L' then return new; end if;\n  -- merging two customers (services/duplicates.ts) moves every bill of the merged one, whoever made it — the customer only\n  -- taking a bill over from a PC that can't (lost, switched off): only its owner changes (Settings › Conflicts)\n  if current_setting('app.takeover', true) = 'on' and (to_jsonb(new) - 'origin_node' - 'updated_at') is not distinct from (to_jsonb(old) - 'origin_node' - 'updated_at') then return new; end if;\n  if current_setting('app.merging', true) = 'on' and (to_jsonb(new) - free - 'contact_id') is not distinct from (to_jsonb(old) - free - 'contact_id') then return new; end if;\n  if old.type not in ('sale', 'sale_return', 'purchase_return', 'expense') then return new; end if;\n  if (to_jsonb(new) - free) is distinct from (to_jsonb(old) - free) then\n    raise exception 'SYNC_OWNER:%', owner using errcode = 'P0001';\n  end if;\n  return new;\nend $$;\ndo $$ begin\n  if not exists (select 1 from pg_trigger where tgname = 'sync_guard_owner' and tgrelid = 'public.documents'::regclass) then\n    create trigger sync_guard_owner before update on documents for each row execute function sync_guard_owner();\n  end if;\nend $$;\n"
+  "sql": "-- Cloud sync groundwork (docs/18 §B3a). Idempotent; applied after 0001–0003 on every migrate / seed / desktop boot.\n-- Every synced row gets a permanent global id (`uid`) and the node that made it (`origin_node`: \"W\" = the website's\n-- database, \"S1\", \"S2\"… = a desktop PC, the licence's series). Integer ids stay local to each database; sync refers to\n-- rows by uid. A generic trigger records every insert / update / delete in sync_changes, so no service has to know\n-- about sync. Changes applied from another node set `app.sync_origin` (that node's code) so they aren't sent back.\n-- These columns and tables are deliberately not in the Drizzle schema: the app never reads them, only src/lib/sync.\n\ncreate table if not exists sync_meta (key text primary key, value text not null);\ncreate table if not exists sync_changes (\n  seq bigint generated always as identity primary key,\n  tbl text not null,\n  uid uuid not null,\n  op char(1) not null check (op in ('i', 'u', 'd')),\n  origin text,                                  -- null = made on this node; else the node it was received from\n  at timestamptz not null default now()\n);\n-- the transaction that made the change: a reader only takes changes of transactions that have all finished\n-- (xid < the oldest one still running), so a slow transaction can never be skipped by a cursor that moved past it\nalter table sync_changes add column if not exists xid xid8 not null default pg_current_xact_id();\ncreate index if not exists sync_changes_xid_idx on sync_changes (xid, seq);\n-- \"did this company just change something?\" (the website's near-instant ping to PCs, src/lib/sync/notify.ts)\ncreate index if not exists sync_changes_local_at_idx on sync_changes (at) where origin is null;\ndrop index if exists sync_changes_local_idx;\n-- rows received before what they point at (a parent in a later batch) wait here and are retried with every batch\ncreate table if not exists sync_inbox (\n  tbl text not null, uid uuid not null, from_node text not null, row jsonb, received_at timestamptz not null default now(),\n  primary key (tbl, uid)\n);\n-- the business a waiting row belongs to (a database can hold many): each business's upload retries only its own\n-- rows, under that business's lock (lib/sync/engine.ts apply). Null = waiting from before this was kept.\nalter table sync_inbox add column if not exists business_id bigint;\n-- the business of a deleted row (rows with their own business_id): a business's pull never gets another's deletes\nalter table sync_changes add column if not exists bid bigint;\n-- rows that could not be applied (same mobile / number made on two PCs offline, …): Settings › Sync lists them\ncreate table if not exists sync_conflicts (\n  id bigint generated always as identity primary key,\n  tbl text not null, uid uuid not null, from_node text not null, row jsonb, error text not null,\n  at timestamptz not null default now(), resolved_at timestamptz\n);\n-- rejected: not applied (Try again / Dismiss) · renamed: applied with a changed SKU / code · merged: taken as the same\n-- row as one here (sync_aliases) — the last two are applied, kept for the record\nalter table sync_conflicts add column if not exists kind text not null default 'rejected';\n-- a row received from another node that is the same thing as one already here (a category / unit / … of the same\n-- name made on two PCs offline): its uid points at the local row, so what refers to it lands on the local one\ncreate table if not exists sync_aliases (\n  tbl text not null, uid uuid not null, local_uid uuid not null, at timestamptz not null default now(),\n  primary key (tbl, uid)\n);\nalter table sync_aliases enable row level security;\n-- a link of a received row whose target is not here yet: filled in when it arrives (src/lib/sync/links.ts). `path`: where\n-- the id is inside a json column, '' for a plain column\ncreate table if not exists sync_links (\n  business_id bigint not null, tbl text not null, uid uuid not null, col text not null, path text not null default '',\n  ref_tbl text not null, ref_uid uuid not null, from_node text not null, at timestamptz not null default now(),\n  primary key (tbl, uid, col, path)\n);\ncreate index if not exists sync_links_ref_idx on sync_links (business_id, ref_tbl, ref_uid);\ncreate index if not exists sync_links_uid_idx on sync_links (uid);\nalter table sync_links enable row level security;\n-- (website) how far each PC has read this database's log — a change after it is one that PC hasn't seen, so an edit it\n-- sends of the same row was made apart (lib/sync/review.ts)\ncreate table if not exists sync_peers (node text primary key, x text not null, s text not null, at timestamptz not null default now());\nalter table sync_peers enable row level security;\n-- B3d: what a person decides (Settings › Conflicts) — synced, so it shows on every node and is decided once:\n--   edit: one record changed on two nodes while apart; the version here was kept, `fields` holds both values of every\n--         field that differs ({\"col\": {\"here\": …, \"there\": …}}, references as uids) — pick per field\n--   cancel / change: a request to the node that made a bill (only it may change it) — it approves, or one takes it over\ncreate table if not exists sync_reviews (\n  id bigint generated always as identity primary key,\n  business_id bigint not null references businesses(id),\n  kind text not null check (kind in ('edit', 'cancel', 'change')),\n  tbl text not null, row_uid uuid not null,\n  title text not null,\n  fields jsonb,\n  here_node text, there_node text,\n  note text, money text,\n  requested_by text,\n  status text not null default 'open' check (status in ('open', 'done', 'rejected')),\n  resolution text, resolved_by text, resolved_at timestamptz,\n  created_at timestamptz not null default now()\n);\ncreate index if not exists sync_reviews_open_idx on sync_reviews (business_id, status, created_at desc);\nalter table sync_reviews enable row level security;\nalter table sync_meta enable row level security;\nalter table sync_changes enable row level security;\nalter table sync_inbox enable row level security;\nalter table sync_conflicts enable row level security;\n\n-- This database's node code; null until set (the website's databases: \"W\", set by migrate; a PC: its licence series).\ncreate or replace function sync_node() returns text language sql stable as $$\n  select value from sync_meta where key = 'node'\n$$;\n\ncreate or replace function sync_capture() returns trigger language plpgsql as $$\ndeclare o text := nullif(current_setting('app.sync_origin', true), '');\nbegin\n  -- docs/40 §4.2: this business is moving (or has moved) to its shop PC. Only that PC's sync may still change its data\n  -- here; whatever else tries (an old tab, a background job, a web order) is refused, so nothing is left behind.\n  -- The business row itself stays open: the platform keeps its name and plan details there.\n  if o is null and tg_table_name <> 'businesses' and exists (select 1 from sync_closed)\n     and coalesce(current_setting('app.sync_apply', true), '') <> 'on'\n     and exists (select 1 from sync_closed c where c.business_id = (to_jsonb(case when tg_op = 'DELETE' then old else new end) ->> 'business_id')::bigint) then\n    raise exception 'BUSINESS_CLOSED';\n  end if;\n  if tg_op = 'DELETE' then\n    insert into sync_changes (tbl, uid, op, origin, bid) values (tg_table_name, old.uid, 'd', o, (to_jsonb(old) ->> 'business_id')::bigint);\n  elsif tg_op = 'INSERT' then\n    insert into sync_changes (tbl, uid, op, origin) values (tg_table_name, new.uid, 'i', o);\n  elsif new is distinct from old then\n    insert into sync_changes (tbl, uid, op, origin) values (tg_table_name, new.uid, 'u', o);\n  end if;\n  return null;\nend $$;\n\n-- Tables that are NOT synced (keep in step with LOCAL_TABLES in src/lib/sync/node.ts — a test checks):\n--   platform / control rows, the permission registry, background jobs, per-node number series, print queues, sign-in\n--   attempts, the country master (filled by migration in every database), ZATCA EGS units and their signed invoices\n--   (each node is its own EGS unit with its own counter and hash chain), and derived state that each node rebuilds from synced facts (stock_levels).\ndo $$\ndeclare\n  t text;\n  local_only text[] := array['sync_meta', 'sync_changes', 'sync_inbox', 'sync_conflicts', 'sync_aliases', 'sync_links', 'sync_peers', 'permissions', 'plans', 'subscriptions', 'subscription_payments',\n    'tenant_databases', 'login_directory', 'devices', 'activation_keys', 'licences', 'jobs', 'number_sequences',\n    'print_jobs', 'print_agents', 'scale_jobs', 'auth_audit', 'stock_levels', 'countries', 'deduction_starter_rules', 'ai_connections', 'ai_tool_calls', 'ai_write_claims', 'oauth_clients', 'oauth_codes', 'store_api_keys', 'store_api_errors', 'ecom_customer_sessions', 'ecom_otp_requests', 'ecom_payment_accounts', 'ecom_online_payments', 'platform_settings',\n    'log_databases', 'log_outbox', 'security_attempts', 'database_sizes', 'zatca_units', 'zatca_documents', 'zatca_attempts', 'zatca_versions', 'zatca_notices',\n    'wa_channels', 'wa_conversations', 'wa_messages', 'einv_providers', 'einv_accounts', 'einv_assignments', 'einv_usage', 'einv_payments',\n    'pc_backup_settings', 'pc_backup_places', 'pc_backup_files', 'pc_backup_copies', 'hub_devices', 'hub_metrics',\n    'storage_configs', 'backup_settings', 'backup_targets', 'backup_runs', 'offline_moves', 'sync_closed',\n    'guest_devices', 'push_subscriptions', 'order_pushes', 'repair_pushes', 'push_campaigns', 'offer_sends'];\nbegin\n  for t in select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace\n           where n.nspname = 'public' and c.relkind = 'r' and c.relname <> all (local_only) order by 1 loop\n    if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = t and column_name = 'uid') then\n      -- one rewrite to give existing rows their uid; origin_node stays null on old rows (= made before sync existed)\n      execute format('alter table public.%I add column uid uuid not null default gen_random_uuid()', t);\n      execute format('alter table public.%I add column origin_node text', t);\n      execute format('alter table public.%I alter column origin_node set default sync_node()', t);\n      execute format('create unique index %I on public.%I (uid)', t || '_uid_key', t);\n    end if;\n    -- only where missing: re-creating it on every run would lock all these tables at once (writes would queue behind it)\n    if not exists (select 1 from pg_trigger where tgname = 'sync_capture' and tgrelid = format('public.%I', t)::regclass) then\n      execute format('create trigger sync_capture after insert or update or delete on public.%I for each row execute function sync_capture()', t);\n    end if;\n  end loop;\n  -- a table moved to the list above later (deduction_starter_rules) stops logging changes; its uid column stays, unused\n  for t in select c.relname from pg_trigger g join pg_class c on c.oid = g.tgrelid join pg_namespace n on n.oid = c.relnamespace\n           where n.nspname = 'public' and g.tgname = 'sync_capture' and c.relname = any (local_only) loop\n    execute format('drop trigger sync_capture on public.%I', t);\n  end loop;\nend $$;\n\n-- B3c: a bill belongs to the node that made it (docs/18 §B3c). Only that node changes it — cancel, edit, re-date — so\n-- two offline PCs can never change one bill differently. Others may still record money against it (paid total,\n-- payment status, return credit in meta). A synced copy being applied (app.sync_origin set) always passes, and so does\n-- re-pointing a bill to another customer when two customers are merged.\n-- The app maps SYNC_OWNER:<node> to \"made on PC S1 — change it there\" (lib/errors.ts syncOwnerOf).\ncreate or replace function sync_guard_owner() returns trigger language plpgsql as $$\ndeclare\n  me text := coalesce(sync_node(), 'W');\n  owner text := coalesce(old.origin_node, 'W');\n  free constant text[] := array['paid_total', 'payment_status', 'updated_at', 'meta'];\nbegin\n  if nullif(current_setting('app.sync_origin', true), '') is not null or owner = me or owner = 'L' then return new; end if;\n  -- merging two customers (services/duplicates.ts) moves every bill of the merged one, whoever made it — the customer only\n  -- taking a bill over from a PC that can't (lost, switched off): only its owner changes (Settings › Conflicts)\n  if current_setting('app.takeover', true) = 'on' and (to_jsonb(new) - 'origin_node' - 'updated_at') is not distinct from (to_jsonb(old) - 'origin_node' - 'updated_at') then return new; end if;\n  if current_setting('app.merging', true) = 'on' and (to_jsonb(new) - free - 'contact_id') is not distinct from (to_jsonb(old) - free - 'contact_id') then return new; end if;\n  if old.type not in ('sale', 'sale_return', 'purchase_return', 'expense') then return new; end if;\n  if (to_jsonb(new) - free) is distinct from (to_jsonb(old) - free) then\n    raise exception 'SYNC_OWNER:%', owner using errcode = 'P0001';\n  end if;\n  return new;\nend $$;\ndo $$ begin\n  if not exists (select 1 from pg_trigger where tgname = 'sync_guard_owner' and tgrelid = 'public.documents'::regclass) then\n    create trigger sync_guard_owner before update on documents for each row execute function sync_guard_owner();\n  end if;\nend $$;\n"
+ },
+ {
+  "name": "0005_repair_prices.sql",
+  "sql": "-- Repair prices (0110, modules/repair.md §Repair prices): first rows for every business. Idempotent; runs after 0004, which\n-- gives the tables their uid. A row made here gets a uid worked out from what it stands for, so the website and a shop PC\n-- that both run this make the same row, not two. A uid that is there already (renamed or removed since) is left alone.\n-- No updated_at: nobody touched the row yet, and sync (engine.ts READY_MADE) never puts it over an edited one.\ndo $$\nbegin\n  -- Labour and Diagnosis\n  insert into repair_charge_types (uid, business_id, name, sort_order)\n  select md5(b.uid::text || ':repair_charge:' || t.key)::uuid, b.id, t.name, t.pos\n    from businesses b cross join (values ('labour', 'Labour', 0), ('diagnosis', 'Diagnosis', 1)) t(key, name, pos)\n   where not exists (select 1 from repair_charge_types x where x.business_id = b.id)\n     and not exists (select 1 from sync_closed c where c.business_id = b.id)\n  on conflict do nothing;\n\n  -- the brands that have models (Products › Brands and models before 0110), then their models\n  insert into repair_brands (uid, business_id, name, created_at)\n  select md5(b.uid::text || ':repair')::uuid, b.business_id, b.name, b.created_at\n    from (select distinct on (business_id, lower(name)) * from brands where deleted_at is null\n            and exists (select 1 from brand_models m where m.brand_id = brands.id and m.deleted_at is null) order by business_id, lower(name), id) b\n   where not exists (select 1 from sync_closed c where c.business_id = b.business_id)\n     and not exists (select 1 from repair_brands x where x.uid = md5(b.uid::text || ':repair')::uuid or (x.business_id = b.business_id and x.deleted_at is null and lower(x.name) = lower(b.name)))\n  on conflict do nothing;\n\n  -- a model's category: the kind of item it came in as most, else the first item type switched on, else phone\n  insert into repair_models (uid, business_id, brand_id, category, name, created_at)\n  select md5(m.uid::text || ':repair')::uuid, m.business_id, rb.id, coalesce(\n           (select j.device_type from repair_jobs j where j.business_id = m.business_id and j.deleted_at is null and lower(j.brand) = lower(m.brand) and lower(j.model) = lower(m.name)\n             group by j.device_type order by count(*) desc, j.device_type limit 1),\n           (select t.v ->> 'key' from businesses b, jsonb_array_elements(case when jsonb_typeof(b.settings -> 'repair' -> 'itemTypes') = 'array' then b.settings -> 'repair' -> 'itemTypes' else '[]'::jsonb end) with ordinality t(v, n)\n             where b.id = m.business_id and t.v ->> 'on' = 'true' order by t.n limit 1), 'phone'), m.name, m.created_at\n    from (select distinct on (bm.business_id, lower(br.name), lower(bm.name)) bm.*, br.name as brand from brand_models bm join brands br on br.id = bm.brand_id\n           where bm.deleted_at is null and br.deleted_at is null order by bm.business_id, lower(br.name), lower(bm.name), bm.id) m\n    join repair_brands rb on rb.business_id = m.business_id and rb.deleted_at is null and lower(rb.name) = lower(m.brand)\n   where not exists (select 1 from sync_closed c where c.business_id = m.business_id)\n     and not exists (select 1 from repair_models x where x.uid = md5(m.uid::text || ':repair')::uuid or (x.brand_id = rb.id and x.deleted_at is null and lower(x.name) = lower(m.name)))\n  on conflict do nothing;\nend $$;\n"
  }
 ];

@@ -55,15 +55,15 @@ export async function editWalletEntryTx(tx: Tx, session: Session, input: WalletE
   if (p.refType === "investment_deal") throw new AppError("This is profit from a settled investment deal — it can't be edited");
   // docs/36 Phase B2: a signed advance invoice can't change — give the money back instead (a credit note against it)
   if (p.advanceDocId) throw new AppError("This advance has an advance tax invoice sent to ZATCA — it can't be changed. Give the money back instead (Withdraw), and record it again if needed");
-  await assertOpenPeriod(tx, bid, p.paidAt);
-  await assertOpenPeriod(tx, bid, atLocalDate(input.paidAt, session.business!.timeZone)); // and where it moves to
+  await assertOpenPeriod(tx, bid, p.paidAt, { id: p.locationId, existing: true });
+  await assertOpenPeriod(tx, bid, atLocalDate(input.paidAt, session.business!.timeZone), { id: p.locationId }); // and where it moves to
   const [used] = await tx.select({ n: sql<string>`coalesce(sum(${s.paymentAllocations.amount}), 0)` }).from(s.paymentAllocations).where(eq(s.paymentAllocations.paymentId, p.id));
   if (new Decimal(used?.n ?? 0).plus(p.openingAmount).gt(0.004)) throw new AppError("Part of this money is already used on a bill — it can no longer be changed");
   if (p.cashRegisterId) {
     const [reg] = await tx.select({ status: s.cashRegisters.status }).from(s.cashRegisters).where(eq(s.cashRegisters.id, p.cashRegisterId));
     if (reg && reg.status !== "open") throw new AppError("This entry went through a cash register that is already closed and counted — record a new entry to correct it");
   }
-  const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: input.amount, referenceNo: null, tendered: null }]);
+  const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: input.amount, referenceNo: null, tendered: null }], { locationId: p.locationId, anyBranch: p.paymentMethodId === input.paymentMethodId && p.accountId === input.accountId });
   if (!m) throw new AppError("Pick how the money was paid", "paymentMethodId");
   if (m.kind === "credit") throw new AppError("'Credit' is not money — pick cash, bank, UPI…", "paymentMethodId");
   const to = {

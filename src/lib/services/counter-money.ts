@@ -1,4 +1,5 @@
 "use server";
+import { shopDayOf } from "@/lib/shop-day";
 import { revalidatePath } from "next/cache";
 import { and, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -14,6 +15,7 @@ import { heldForContact } from "./settle-post";
 import { createCreditExpenseTx } from "./expense-credit";
 import { balanceSql } from "./contact-insights";
 import { moneyAmount } from "@/lib/money-input";
+import { payLinesOf, splitField } from "@/lib/payments/split";
 
 /**
  * The counter's Receive money / Pay money sheet (Simple POS › More): one person, one amount, one way of paying.
@@ -116,6 +118,8 @@ const counterSchema = z.object({
   amount: moneyAmount("Enter the amount", "Enter the amount"),
   paymentMethodId: z.coerce.number({ message: "Pick how" }).int().positive("Pick how"),
   accountId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable()).default(null),
+  /** Multi-pay: several methods adding up to `amount`, in place of the one above */
+  split: splitField,
   locationId: z.coerce.number().int().positive(),
   note: z.string().trim().max(300).nullable().default(null),
   /** UTR, cheque or slip number (the office Receive / Make payment screens). */
@@ -125,7 +129,10 @@ const counterSchema = z.object({
   payeeId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().positive().nullable()).default(null),
 });
 
-/** Post it: a one-row receipt / payment voucher dated today on the business clock. */
+/**
+ * Post it: a receipt / payment voucher dated today on the business clock. One row — or, paid with several methods, a row
+ * per method (an expense or a salary stays one row, so it is one expense with several payments).
+ */
 export const counterPayment = action({
   schema: counterSchema, permission: "payment.create",
   run: async (input, session) => {
@@ -138,14 +145,16 @@ export const counterPayment = action({
     const mode = refund ? "refund" : input.partyKind === "contact" ? "dues" : input.partyKind === "expense" ? "expense" : input.staffMode === "advance" ? "staff_advance" : "salary";
     const narration = input.staffMode === "wage" ? ["Daily wage", input.note].filter(Boolean).join(" · ") : input.note;
     const today = localDate(session.business!.timeZone ?? "Asia/Kolkata");
+    const pays = payLinesOf(input.split, input.amount, { paymentMethodId: input.paymentMethodId, accountId: input.accountId, referenceNo: input.referenceNo });
+    const whole = mode === "expense" || mode === "salary";
     const res = await db.transaction((tx) => postMoneyVoucherTx(tx, session, {
       direction: input.direction, date: today, locationId: input.locationId, note: null, clientKey: input.clientKey,
-      rows: [{ partyKind: input.partyKind, partyId: input.partyId, mode, amount: input.amount, paymentMethodId: input.paymentMethodId, accountId: input.accountId, referenceNo: input.referenceNo, narration,
+      rows: (whole ? [{ ...pays[0]!, amount: input.amount, split: input.split }] : pays).map((p) => ({ ...p, partyKind: input.partyKind, partyId: input.partyId, mode, narration,
         payeeContactId: input.partyKind === "expense" && input.payeeKind === "contact" ? input.payeeId : null,
-        forUserId: input.partyKind === "expense" && input.payeeKind === "staff" ? input.payeeId : null }],
+        forUserId: input.partyKind === "expense" && input.payeeKind === "staff" ? input.payeeId : null })),
     })).catch((e) => {
-      // one row only: drop the Money window's "Row 1: " prefix
-      if (e instanceof AppError) throw new AppError(e.message.replace(/^Row 1: /, ""), "amount");
+      // one entry here: drop the Money window's "Row 1: " prefix
+      if (e instanceof AppError) throw new AppError(e.message.replace(/^Row \d+: /, ""), "amount");
       throw e;
     });
     revalidatePath("/money"); revalidatePath("/expenses"); revalidatePath("/contacts", "layout"); revalidatePath("/register");
@@ -162,20 +171,19 @@ export async function counterExpenseHeads(locationId: number): Promise<{ heads: 
   const session = await requireSession();
   if (!can(session, "payment.create") || !can(session, "expense.create")) return { heads: [], today: "0" };
   const db = await getDb(); const bid = session.business!.id;
-  const today = localDate(session.business!.timeZone ?? "Asia/Kolkata");
-  const tz = session.business!.timeZone ?? "Asia/Kolkata";
+  const days = shopDayOf(session.business);
   const used = sql<number>`(select count(*)::int from documents d where d.business_id = ${bid} and d.type = 'expense' and d.status <> 'cancelled'
     and d.expense_category_id = ${s.expenseCategories.id} and d.doc_date > now() - interval '90 days')`;
   const [heads, [spent]] = await Promise.all([
     db.select({ id: s.expenseCategories.id, name: s.expenseCategories.name, used,
       today: sql<string>`(select coalesce(sum(d.grand_total), 0)::numeric(18,2)::text from documents d where d.business_id = ${bid} and d.type = 'expense'
         and d.status in ('final', 'approved') and d.expense_category_id = ${s.expenseCategories.id} and d.location_id = ${locationId}
-        and (d.doc_date at time zone ${tz})::date = ${today}::date)` }).from(s.expenseCategories)
+        and ${days.of(sql`d.doc_date`)} = ${days.today})` }).from(s.expenseCategories)
       .where(and(eq(s.expenseCategories.businessId, bid), isNull(s.expenseCategories.deletedAt), eq(s.expenseCategories.isActive, true)))
       .orderBy(sql`${s.expenseCategories.isFavourite} desc`, sql`${used} desc`, s.expenseCategories.name).limit(60),
     db.select({ v: sql<string>`coalesce(sum(${s.documents.grandTotal}), 0)::text` }).from(s.documents)
-      .where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "expense"), sql`${s.documents.status} in ('final', 'approved')`,
-        eq(s.documents.locationId, locationId), sql`(${s.documents.docDate} at time zone ${tz})::date = ${today}::date`)),
+      .where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "expense"), isNull(s.documents.assetLedgerId), sql`${s.documents.status} in ('final', 'approved')`,
+        eq(s.documents.locationId, locationId), sql`${days.of(sql`${s.documents.docDate}`)} = ${days.today}`)),
   ]);
   return { heads: heads.map((h) => ({ ...h, used: Number(h.used ?? 0), today: h.today ?? "0" })), today: spent?.v ?? "0" };
 }
@@ -319,40 +327,6 @@ export async function openBillsOf(contactId: number, direction: "in" | "out"): P
   return { bills: rows.slice(0, LIMIT), more: Math.max(0, (n?.n ?? LIMIT) - LIMIT) };
 }
 
-/**
- * Make payment › Move money: cash to bank, bank to cash, or between any two open accounts. A payment voucher with one
- * transfer row (money-post.ts), dated today; needs account.transfer. The way of paying is only a label on the entry,
- * so it is chosen here: the one that normally pays out of the "from" account, else a bank one, else the first.
- */
-export const counterTransfer = action({
-  schema: z.object({
-    fromAccountId: z.coerce.number({ message: "Pick where the money leaves" }).int().positive("Pick where the money leaves"),
-    toAccountId: z.coerce.number({ message: "Pick where the money goes" }).int().positive("Pick where the money goes"),
-    amount: moneyAmount("Enter the amount", "Enter the amount"),
-    locationId: z.coerce.number().int().positive(),
-    note: z.string().trim().max(300).nullable().default(null),
-    clientKey,
-  }),
-  permission: "payment.create",
-  run: async (input, session) => {
-    if (!can(session, "account.transfer")) throw new AppError("You are not allowed to move money between accounts");
-    if (input.fromAccountId === input.toAccountId) throw new AppError("Pick two different accounts", "toAccountId");
-    const db = await getDb(); const bid = session.business!.id;
-    const methods = await db.select({ id: s.paymentMethods.id, kind: s.paymentMethods.kind, defaultAccountId: s.paymentMethods.defaultAccountId }).from(s.paymentMethods)
-      .where(and(eq(s.paymentMethods.businessId, bid), isNull(s.paymentMethods.deletedAt), eq(s.paymentMethods.isActive, true))).orderBy(s.paymentMethods.sortOrder);
-    const money = methods.filter((m) => m.kind !== "credit");
-    const method = money.find((m) => m.defaultAccountId === input.fromAccountId) ?? money.find((m) => m.kind === "bank" || m.kind === "bank_transfer") ?? money[0];
-    if (!method) throw new AppError("Add a way of paying under Settings first");
-    const today = localDate(session.business!.timeZone ?? "Asia/Kolkata");
-    const res = await db.transaction((tx) => postMoneyVoucherTx(tx, session, {
-      direction: "out", date: today, locationId: input.locationId, note: null, clientKey: input.clientKey,
-      rows: [{ partyKind: "account", partyId: input.toAccountId, mode: "transfer", amount: input.amount, paymentMethodId: method.id, accountId: input.fromAccountId, referenceNo: null, narration: input.note }],
-    })).catch((e) => { if (e instanceof AppError) throw new AppError(e.message.replace(/^Row 1: /, ""), "amount"); throw e; });
-    revalidatePath("/money"); revalidatePath("/payments", "layout"); revalidatePath("/register");
-    return res;
-  },
-});
-
 // ---------- Make payment: one search over everything that can be paid (docs/mockups/make-payment-one-screen.html) ----------
 
 export type PayScope = "all" | "supplier" | "staff" | "refund" | "expense";
@@ -387,7 +361,7 @@ export async function payFinder(q: string, scope: PayScope = "all"): Promise<Pay
   // saved as "not paid yet" (an expense put on someone's account is settled through that account, so it is left out);
   // own-only / branch-restricted staff see their own, as on the Expenses list
   const unpaid = (want("expense") || scope === "all") && can(session, "expense.pay")
-    ? db.select({ id: s.documents.id, docNo: s.documents.docNo, head: s.expenseCategories.name, date: s.documents.docDate, note: s.documents.notes,
+    ? db.select({ id: s.documents.id, docNo: s.documents.docNo, head: sql<string | null>`coalesce(${s.expenseCategories.name}, (select al.name from ledgers al where al.id = ${s.documents.assetLedgerId}))`, date: s.documents.docDate, note: s.documents.notes,
         due: sql<string>`(${s.documents.grandTotal} - ${s.documents.paidTotal})::numeric(18,2)::text`,
         to: sql<string | null>`coalesce(${s.contacts.displayName}, (select trim(u.first_name || ' ' || coalesce(u.last_name, '')) from users u where u.id = ${s.documents.expenseForUserId}))` })
       .from(s.documents).leftJoin(s.expenseCategories, eq(s.expenseCategories.id, s.documents.expenseCategoryId)).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId))
@@ -395,7 +369,7 @@ export async function payFinder(q: string, scope: PayScope = "all"): Promise<Pay
         sql`${s.documents.grandTotal} - ${s.documents.paidTotal} > 0.005`, sql`${s.documents.meta}->>'onCredit' is null`,
         can(session, "expense.view_all") ? undefined : eq(s.documents.createdBy, session.user.id),
         can(session, "location.access_all") ? undefined : inArray(s.documents.locationId, session.locationIds.length ? session.locationIds : [-1]),
-        has ? or(ilike(s.documents.docNo, term), ilike(s.documents.notes, term), ilike(s.documents.referenceNo, term), ilike(s.expenseCategories.name, term), ilike(s.contacts.displayName, term)) : undefined))
+        has ? or(ilike(s.documents.docNo, term), ilike(s.documents.notes, term), ilike(s.documents.referenceNo, term), ilike(s.expenseCategories.name, term), ilike(s.contacts.displayName, term), sql`exists (select 1 from ledgers al where al.id = ${s.documents.assetLedgerId} and al.name ilike ${term})`) : undefined))
       .orderBy(s.documents.docDate, s.documents.id).limit(n) : Promise.resolve([]);
 
   // the advance held for a customer: what heldForContact (settle-post.ts) gives back on a refund, for every customer at once
@@ -453,17 +427,17 @@ export async function moneyToday(direction: "in" | "out", locationId: number): P
   if (!can(session, "payment.create")) return empty;
   if (!can(session, "location.access_all") && !session.locationIds.includes(locationId)) return empty;
   const db = await getDb(); const bid = session.business!.id;
-  const tz = session.business!.timeZone ?? "Asia/Kolkata";
-  const today = localDate(tz);
+  const days = shopDayOf(session.business);
   const all = can(session, "payment.view_all"), own = can(session, "payment.view_own");
   const where = sql`p.business_id = ${bid} and p.deleted_at is null and p.direction = ${direction} and p.location_id = ${locationId}
-    and p.transfer_id is null and (p.paid_at at time zone ${tz})::date = ${today}::date ${all ? sql`` : sql`and p.created_by = ${session.user.id}`}`;
+    and p.transfer_id is null and ${days.of(sql`p.paid_at`)} = ${days.today} ${all ? sql`` : sql`and p.created_by = ${session.user.id}`}`;
   const seen = all || own;
   const [recent, [sum]] = seen ? await Promise.all([
     db.execute<{ id: number; label: string; amount: string; method: string | null; at: Date; voucher: string | null }>(sql`
       select p.id, p.amount::numeric(18,2)::text as amount, p.paid_at as at, m.name as method, v.doc_no as voucher,
              coalesce(c.display_name,
-               (select ec.name from payment_allocations a join documents d on d.id = a.document_id join expense_categories ec on ec.id = d.expense_category_id where a.payment_id = p.id limit 1),
+               (select coalesce(ec.name, al.name) from payment_allocations a join documents d on d.id = a.document_id left join expense_categories ec on ec.id = d.expense_category_id left join ledgers al on al.id = d.asset_ledger_id
+                 where a.payment_id = p.id and d.type = 'expense' limit 1),
                (select trim(u.first_name || ' ' || coalesce(u.last_name, '')) from users u where p.ledger_key = 'staff:' || u.id),
                nullif(p.note, ''), 'Payment') as label
         from payments p left join contacts c on c.id = p.contact_id left join payment_methods m on m.id = p.payment_method_id left join money_vouchers v on v.id = p.voucher_id

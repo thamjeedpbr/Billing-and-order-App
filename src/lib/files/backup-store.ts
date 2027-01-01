@@ -2,6 +2,8 @@ import "server-only";
 import { eq } from "drizzle-orm";
 import { getControlDb, schema as s } from "@/lib/db/client";
 import { open } from "@/lib/db/secret-box";
+import { Drive } from "@/lib/desktop/gdrive";
+import { gdriveWebClient } from "./gdrive-web";
 import { makeStore, type S3Config } from "./drivers";
 import { deleteFile, readFile, signedUrl, uploadFile } from "./storage";
 import { STORAGE_PRESETS } from "./presets";
@@ -18,7 +20,7 @@ export type TargetRow = typeof s.backupTargets.$inferSelect;
 
 export type BackupDest = {
   slot: Slot;
-  mode: "files" | "s3";
+  mode: "files" | "s3" | "gdrive";
   ref: string;
   /** for screens: "Business's file store" / "Cloudflare R2 · bucket/folder" */
   label: string;
@@ -38,12 +40,13 @@ export const folderOf = (prefix: string | null | undefined) => (prefix ?? "").tr
 
 export function refOf(row: Pick<TargetRow, "mode" | "endpoint" | "bucket" | "prefix"> | undefined): string {
   if (!row || row.mode === "files") return "files";
+  if (row.mode === "gdrive") return `gdrive:${row.bucket ?? ""}`; // bucket = the folder's id in Drive
   let host = row.endpoint ?? "";
   try { host = new URL(host).host; } catch { /* keep as typed */ }
   return `s3:${host}/${row.bucket ?? ""}/${folderOf(row.prefix)}`;
 }
 
-export const presetLabel = (k: string | null | undefined) => STORAGE_PRESETS.find((p) => p.key === k)?.label ?? "S3-compatible store";
+export const presetLabel = (k: string | null | undefined) => k === "gdrive" ? "Google Drive" : STORAGE_PRESETS.find((p) => p.key === k)?.label ?? "S3-compatible store";
 
 export async function s3OfRow(row: TargetRow): Promise<S3Config> {
   return { endpoint: row.endpoint ?? "", region: row.region ?? "auto", bucket: row.bucket ?? "", accessKeyId: row.accessKeyId ?? "", secret: row.secretSealed ? await open(row.secretSealed) : "", pathStyle: row.pathStyle };
@@ -67,6 +70,7 @@ export async function destOf(bid: number, slot: Slot, row: TargetRow | undefined
       del: (key) => deleteFile("exports", key),
     };
   }
+  if (row.mode === "gdrive") return gdriveDest(slot, row, passphrase);
   const store = makeStore({ kind: "s3", ...(await s3OfRow(row)) });
   const folder = folderOf(row.prefix);
   return {
@@ -75,6 +79,33 @@ export async function destOf(bid: number, slot: Slot, row: TargetRow | undefined
     get: async (key) => { const f = await store.get(folder, key); return f ? toBytes(f.body) : null; },
     sign: async (key, seconds) => { const u = await store.sign(folder, key, seconds); if (!u) throw new Error("sign failed"); return u; },
     del: (key) => store.del(folder, key),
+  };
+}
+
+/**
+ * A folder in a Google Drive (docs/31 §A4): accessKeyId = the account, bucket = the folder's id, prefix = its name,
+ * secretSealed = the refresh token. Google is only asked when a copy is read or written, so a removed sign-in fails
+ * this copy and never the others.
+ */
+async function gdriveDest(slot: Slot, row: TargetRow, passphrase: string | null): Promise<BackupDest> {
+  let signedIn: Promise<Drive> | null = null;
+  const drive = () => (signedIn ??= (async () => {
+    const client = await gdriveWebClient();
+    if (!client || !row.secretSealed) throw new Error("Google Drive isn't set up (Super admin › Google Drive backups)");
+    return new Drive(client, await open(row.secretSealed));
+  })());
+  const folder = row.bucket ?? "";
+  const nameOf = (key: string) => key.split("/").pop()!;
+  return {
+    slot, mode: "gdrive", ref: refOf(row), label: `Google Drive · ${row.accessKeyId ?? ""}`, passphrase,
+    put: async (key, data) => {
+      const d = await drive();
+      if (!(await d.folderThere(folder))) throw new Error("The backup folder was deleted from Google Drive — sign in again to make a new one");
+      await d.upload(folder, nameOf(key), data);
+    },
+    get: async (key) => { const d = await drive(); const [id] = await d.idsOf(folder, nameOf(key)); return id ? d.download(id) : null; },
+    sign: async () => { throw new Error("A copy in Google Drive is downloaded through the app"); },
+    del: async (key) => { const d = await drive(); for (const id of await d.idsOf(folder, nameOf(key))) await d.remove(id); },
   };
 }
 

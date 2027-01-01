@@ -112,6 +112,7 @@ Where it differs from §2.2–§2.4, this is what runs:
 - **Live updates:** `LISTEN/NOTIFY` on channel `bo_live` (`lib/desktop/bus.ts`), one listening connection per PC.
 - **Passwords:** a password reset / change on the website clears that user's local hash in the business DB, so the
   PCs fall back to checking on the website (not the old password).
+- **From D to a shop PC:** Super admin › Move to offline makes one D PC the shop PC and the others its counters (docs/40 §13).
 - Tests: `tests/setup-d.test.ts` (login check; schema gate 0 / 3 / 4 on a throwaway database). Real-machine trial:
   `docs/setup/setup-d-trial.md`.
 
@@ -196,6 +197,45 @@ copy, §2.1–§2.4, the cheaper one) and **D+. Direct with offline copy** (this
 then **D-core** (the old D1 runtime items: remote `getDb()` pool, LISTEN/NOTIFY page refresh, job lock, one bill
 series, schema gate — ~4–5 days) ships plain D; then DO3–DO5 add D+. A business can move D → D+ (each PC downloads
 a copy, gets its series) or D+ → D (every PC fully synced first, then local copies retired).
+
+### 2.6 D+ hub-only first (owner, 2026-12-05)
+
+**Decision:** build D+ for **one data-holding PC per shop** (the hub) first. Counters, tablets and phones in the shop
+use the hub over the Wi-Fi. "Every PC keeps a copy" comes later, if a customer needs it.
+
+**What the code shows (2026-12-05):** a D business is already a tenant of our website (`tenant_databases.kind =
+cloud`); the website and the PCs share that one database. The sync engine runs against any business database:
+`syncPull` / `syncPush` (`services/sync.ts`) open it with `withBusiness`, and every tenant database is node `W`
+(`migrate.ts` → `ensureWebNode`). So **a hub that syncs through our website already lands in the business's own
+database**. Setup B, for a business in its own database, is D+ hub. The only thing missing is the PC talking to the
+database *directly*, which matters only if our website is down.
+
+So D+ hub is done in two stages:
+
+**Stage 1 — D+ hub through the website (~3–4 days).** Reuses B's sync unchanged.
+| Piece | Change |
+|---|---|
+| Setup key | `direct_offline` = "D+ · Own database + offline hub" in `SETUPS`, plan checkbox, company Setup box, Settings › Business card |
+| Own database only | `setCompanySetup` and activation refuse D+ unless the business is in its own database (`kind = cloud`) |
+| Which PC does what | new `devices.mode` (`direct` / `hub`), chosen at activation and in Super admin › business › Devices; the licence carries it. A `hub` PC never gets the direct login (`directDatabase` returns null for it), so it starts its local database, not `startDirect`. This also closes "a saved Setup D login always wins" (docs/17). |
+| Sync gate | `deviceForSync` and the desktop's `startSync` accept `direct_offline` like `hub_sync` |
+| One hub per shop | a second `hub` PC for the same location is refused at activation (the rule B describes but nothing enforces yet) |
+| Bill numbers | the hub has its own series (`S1`…), as in B. Plain-D PCs and the website keep the shared series |
+| Web billing for the hub's shop | as B: the website refuses stock-moving bills for that shop while its hub is online |
+| Tests | a hub on a business in its own database: offline bills, push on reconnect, pull of website edits |
+
+**Stage 2 — direct transport, no website in the path (~1½–2 weeks, only if wanted).** `DirectTransport` beside the HTTP
+`call` in `runSync`: pull / push / `sync_peers` against the business database over the PC's login. It also needs:
+- a local licence gate in place of `deviceForSync`;
+- a `LISTEN/NOTIFY` ping in place of Supabase Realtime;
+- a remote schema-version gate;
+- a check for a remote that went back in time (`logPosition` behind the stored cursor);
+- first sign-in by the remote's `password_hash`.
+
+DO4's "online-only edits" (§2.5) isn't needed: the website still edits users, roles and settings in the shared
+database.
+
+**Order:** Stage 1, try it on a real shop, then decide on Stage 2.
 
 ---
 
@@ -541,7 +581,26 @@ changes are responsive CSS / layout in the same web app — one code base for br
   swipe-to-remove; the "Token ready" note and Orders tab count; "pay this bill" quick amount and WhatsApp receipt
   switch on Receive money; a report chart and Share (PDF / Excel) button.
 
+### 4.6 Phone screens redone after Quikpair (2026-12-10)
+Same structure as the owner's other app, in our blue; 640 px and wider is unchanged.
+- **Header** (`ui/PhoneBar.tsx`): the page's name, not the shop's; back arrow on detail pages; + for the page's main action; ⋮ for the rest.
+- **Lists**: a search box and one filter button. Everything else — tabs, status, dates, sort, switches — is inside the filter sheet (`ui/phone.tsx` `FilterSheet`; `Toolbar` fills it by itself). A dot shows that a filter is on.
+- **Cards** (`ui/PhoneCard.tsx`): name, number, amount, what is due, then up to five equal buttons in one row; the rest under More.
+- **Plain tables** (`ui/PhoneTables.tsx`) turn into cards by themselves; `dt-plain` opts out.
+- **Sheets**: a window opened from a sticky bar is lifted above the bottom menu (`globals.css`).
+
+### 4.7 No POS on phones (2026-12-11)
+A phone sells on **New bill** (`/sales/new`) only. Tablets and desktop keep the POS.
+- Links to the POS stay `/pos…` in the code; on a phone `lib/phone-sale.ts` opens the same customer, kept bill or device on the bill screen. The `/pos` page itself does the same, so a cashier whose start screen is the POS lands on New bill.
+- Hide a POS button on phones with `data-phone="hide"`; `data-phone="new"` marks the page's + there.
+- Staff with `pos.access` but not `sale.create` (orders only) keep the POS on a phone: they have no other way to sell.
+- Money taken on New bill on a phone goes to the biller's open cash register, and "Cash register must be open before billing" holds for counter staff there. On desktop New bill stays outside the register, as before.
+- The app fills exactly the visible height (`dvh`) and the page behind it does not scroll (`globals.css`); `100vh` showed a grey strip under the app when the address bar was visible.
+
 ---
+
+### 4.8 Orders on phones (2026-12-30)
+Stage tabs New · Preparing · Ready · Done, one next step per card, an order page with its step pinned at the bottom, and the new-order alert: modules/sales-orders.md §Phone board, alerts and accepting.
 
 ## 5. Plans, setup and expiry — the super admin flow
 

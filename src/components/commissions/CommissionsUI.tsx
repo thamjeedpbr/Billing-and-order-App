@@ -1,4 +1,5 @@
 "use client";
+import { payChoices } from "@/lib/payments/branch-accounts";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -11,6 +12,7 @@ import { getAccountsForMethod, type PaymentAccountOption, type PaymentMethodOpti
 import { payCommissionAction, recalculateCommissionsAction, saveAgentModeAction, saveCommissionRuleAction, stopCommissionRuleAction } from "@/app/(app)/commissions/actions";
 import { AGENT_MODES, AGENT_MODE_LABEL, COMMISSION_BASES_FOR, COMMISSION_BASIS_LABEL as BASIS_LABEL, COMMISSION_MODULE_LABEL as MODULE_LABEL, type AgentMode, type CommissionBasis, type CommissionModule } from "@/lib/commission-rules";
 import type { EntryRow } from "@/lib/services/commissions";
+import { plainSigns } from "@/lib/currency-signs";
 
 /** Staff commissions screens (modules/commissions.md): payout sheet, rules editor, ledger grid. */
 const today = () => new Date().toLocaleDateString("en-CA");
@@ -29,14 +31,16 @@ export function PayButton({ userId, name, pending, sym, opts, from, to }: { user
 
 function PayoutModal({ userId, name, pending, sym, opts, from, to, onClose }: { userId: number; name: string; pending: string; sym: string; opts: PayoutOptions; from?: string; to?: string; onClose: () => void }) {
   const router = useRouter(); const [busy, start] = useTransition();
-  const cash = opts.methods.filter((m) => m.kind !== "credit");
+  const [locationId, setLocationId] = useState(String(opts.defaultLocationId ?? opts.locations[0]?.id ?? ""));
+  const choices = payChoices(opts.methods, opts.accounts, Number(locationId) || null); // a branch's own payment accounts
+  const cash = choices.methods.filter((m) => m.kind !== "credit");
   const [amount, setAmount] = useState(Number(pending).toFixed(2));
   const [paidOn, setPaidOn] = useState(today());
-  const [methodId, setMethodId] = useState(String(cash[0]?.id ?? ""));
+  const [picked, setMethodId] = useState("");
+  const methodId = cash.some((m) => String(m.id) === picked) ? picked : String(cash[0]?.id ?? "");
   const method = cash.find((m) => String(m.id) === methodId);
-  const accounts = method ? getAccountsForMethod(method, opts.accounts) : [];
+  const accounts = method ? getAccountsForMethod(method, choices.accounts) : [];
   const [accountId, setAccountId] = useState("");
-  const [locationId, setLocationId] = useState(String(opts.defaultLocationId ?? opts.locations[0]?.id ?? ""));
   const [note, setNote] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const save = () => start(async () => {
@@ -53,7 +57,7 @@ function PayoutModal({ userId, name, pending, sym, opts, from, to, onClose }: { 
           <Field label="Paid on"><Input type="date" value={paidOn} onChange={(e) => setPaidOn(e.target.value)} /></Field>
           <Field label="Paid by"><Select value={methodId} onChange={(e) => { setMethodId(e.target.value); setAccountId(""); }}>{cash.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field>
           {accounts.length > 0 && <Field label="From account"><Select value={accountId} onChange={(e) => setAccountId(e.target.value)}><option value="">Default</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>}
-          {opts.locations.length > 1 && <Field label="Location"><Select value={locationId} onChange={(e) => setLocationId(e.target.value)}>{opts.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>}
+          {opts.locations.length > 1 && <Field label="Location"><Select value={locationId} onChange={(e) => { setLocationId(e.target.value); setAccountId(""); }}>{opts.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>}
           <Field label="Note"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" /></Field>
         </div>
         {err && <Alert>{err}</Alert>}
@@ -99,7 +103,7 @@ function RuleModal({ staff, modules, sym, onClose }: { staff: Array<{ id: number
           </Field>
           <Field label="Rate"><div className="flex gap-1.5">
             <Input type="number" min="0" step="any" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="0" />
-            <Select value={rateType} onChange={(e) => setRateType(e.target.value as "percentage" | "fixed")} className="!w-36"><option value="percentage">%</option><option value="fixed">{sym} per bill</option></Select>
+            <Select value={rateType} onChange={(e) => setRateType(e.target.value as "percentage" | "fixed")} className="!w-36"><option value="percentage">%</option><option value="fixed">{plainSigns(sym)} per bill</option></Select>
           </div></Field>
         </div>
         {module === "sale" && <div><Checkbox label="Only used / second-hand items" checked={usedOnly} onChange={(e) => setUsedOnly(e.target.checked)} />
@@ -122,11 +126,11 @@ export function StopRuleButton({ id }: { id: number }) {
 
 // ───────────────────────────── ledger ─────────────────────────────
 export function EntriesTable({ initial, loadMore, sym, showName, empty }: { initial: Page<EntryRow>; loadMore: (page: number) => Promise<{ rows: EntryRow[]; total: number }>; sym: string; showName: boolean; empty: React.ReactNode }) {
-  const src = (r: EntryRow) => (r.jobId ? `/repairs/${r.jobId}` : r.rentalId ? `/rentals/${r.rentalId}` : `/sales/${r.sourceId}`);
+  const src = (r: EntryRow) => (r.jobId ? `/repairs/${r.jobId}` : r.rentalId ? `/rentals/${r.rentalId}` : r.sourceId == null ? null : `/sales/${r.sourceId}`);
   const cols: Col<EntryRow>[] = [
     { key: "date", label: "Date", render: (r) => <span className="tabular-nums">{r.entryDate}</span> },
     ...(showName ? [{ key: "who", label: "Staff", render: (r: EntryRow) => <span className="font-medium">{r.name}</span> }] : []),
-    { key: "src", label: "Bill", render: (r) => <div className="min-w-0"><Link href={src(r)} className="font-semibold text-accent hover:underline">{r.docNo ?? `#${r.sourceId}`}</Link>{r.note && <div className="text-[11.5px] text-ink-soft">{r.note}</div>}</div> },
+    { key: "src", label: "Bill", render: (r) => { const to = src(r); return <div className="min-w-0">{to ? <Link href={to} className="font-semibold text-accent hover:underline">{r.docNo ?? `#${r.sourceId}`}</Link> : <span className="text-ink-soft">—</span>}{r.note && <div className="text-[11.5px] text-ink-soft">{r.note}</div>}</div>; } },
     { key: "rule", label: "Rule", render: (r) => <span className="text-ink-soft">{MODULE_LABEL[r.module as CommissionModule] ?? r.module} · {BASIS_LABEL[r.basis as CommissionBasis] ?? r.basis} · {r.rateType === "fixed" ? fmt(r.rate, sym) : `${Number(r.rate)}%`}</span> },
     { key: "base", label: "On", align: "right", render: (r) => <span className="tabular-nums text-ink-soft">{fmt(r.baseAmount, sym)}</span> },
     { key: "amt", label: "Commission", align: "right", render: (r) => <span className={`font-semibold tabular-nums ${Number(r.amount) < 0 ? "text-stop" : ""}`}>{fmt(r.amount, sym)}</span> },

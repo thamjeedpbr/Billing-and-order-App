@@ -1,7 +1,8 @@
 /** Menu tree shared by the menu bar and the sidebar. `soon` = designed but not built yet (shown disabled). */
 /** `also`: a second permission the screen needs too (the item shows only with both). */
 /** `badge`: a live count shown beside the item (components/whatsapp/UnreadBadge). */
-export type NavItem = { href: string; label: string; perm: string; also?: string; icon: string; hotkey?: string; soon?: boolean; badge?: "whatsapp" };
+/** `country`: only for a business in this country (ISO code, tax-system.ts `taxWords().country`). */
+export type NavItem = { href: string; label: string; perm: string; also?: string; icon: string; hotkey?: string; soon?: boolean; badge?: "whatsapp"; country?: string };
 export type NavGroup = { title: string; items: NavItem[] };
 
 export const NAV_GROUPS: NavGroup[] = [
@@ -50,6 +51,8 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/repairs", label: "Repair jobs", perm: "repair.view_all|repair.view_own|repair.view_assigned_only", icon: "adjust" },
     { href: "/repairs/new", label: "New repair job", perm: "repair.create", icon: "adjust" },
     { href: "/repairs/board", label: "Technician board", perm: "repair.board", icon: "adjust" },
+    { href: "/repairs/crm", label: "Repair CRM", perm: "repair.view_all|repair.view_own|repair.view_assigned_only", also: "feedback.follow_up", icon: "users" },
+    { href: "/repairs/prices", label: "Repair prices", perm: "repair.prices.open", icon: "tag" },
     { href: "/repairs/parts", label: "Parts to order", perm: "repair.view_all|repair.view_own|repair.view_assigned_only", icon: "box" },
     { href: "/reports?find=Repairs", label: "Repair reports", perm: "repair.report.own|repair.report.all", icon: "book" },
   ]},
@@ -83,8 +86,17 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/store/categories", label: "Online categories", perm: "ecommerce.view", icon: "tag" },
     { href: "/store/banners", label: "Banners", perm: "ecommerce.view", icon: "layers" },
     { href: "/store/settings", label: "Store settings", perm: "ecommerce.view", icon: "cog" },
-    { href: "/store/payments", label: "Online payments", perm: "ecommerce.payments", icon: "card" },
+    { href: "/store/payments", label: "Online payments", perm: "ecommerce.payments", also: "ecommerce.view", icon: "card" },
     { href: "/store/keys", label: "Store API keys", perm: "ecommerce.keys", icon: "shield" },
+  ]},
+  // docs/41 — QR menu (module qr_menu): the public menu guests open from a table's code
+  { title: "QR menu", items: [
+    { href: "/qr-menu", label: "Arrange menu", perm: "qr_menu.view", icon: "layers" },
+    { href: "/qr-menu/design", label: "Menu design", perm: "qr_menu.view", icon: "tag" },
+    { href: "/qr-menu/tables", label: "Tables & codes", perm: "qr_menu.view", icon: "apps" },
+    { href: "/qr-menu/guests", label: "Guests", perm: "qr_menu.guests", icon: "users" },
+    { href: "/qr-menu/offers", label: "Offers", perm: "qr_menu.offers", icon: "percent" },
+    { href: "/qr-menu/settings", label: "QR menu settings", perm: "qr_menu.view", icon: "cog" },
   ]},
   { title: "Lanes", items: [
     { href: "/lanes", label: "Lanes", perm: "lanes.view", icon: "pin" },
@@ -124,21 +136,28 @@ export const NAV_GROUPS: NavGroup[] = [
   { title: "Accounts", items: [
     { href: "/money/receive", label: "Receive payment", perm: "payment.create", icon: "cash" },
     { href: "/money/pay", label: "Make payment", perm: "payment.create", icon: "cash" },
+    { href: "/money/transfer", label: "Transfer money", perm: "payment.create", icon: "transfer" },
+    { href: "/reports/daily-money", label: "Daily money report", perm: "account.day_view", icon: "chart" },
     { href: "/money?tab=receive", label: "Many payments at once", perm: "payment.create", icon: "book" },
     { href: "/money?tab=journal", label: "Journal", perm: "account.journal.create", also: "payment.create", icon: "transfer" },
     { href: "/accounts", label: "Chart of accounts", perm: "account.view", icon: "chart" },
     { href: "/accounts/profit-loss", label: "Profit & Loss", perm: "report.profit_loss", icon: "chart" },
     { href: "/accounts/balance-sheet", label: "Balance Sheet", perm: "report.balance_sheet", icon: "chart" },
+    { href: "/accounts/fixed-assets", label: "Fixed assets", perm: "account.view", icon: "building" },
     { href: "/payments/accounts", label: "Payment accounts", perm: "account.view", icon: "bank" },
     { href: "/expenses", label: "Expenses", perm: "expense.view_own", icon: "expense" },
   ]},
-  { title: "Reports", items: [{ href: "/reports", label: "All reports", perm: "report.*", icon: "chart" }] },
+  { title: "Reports", items: [
+    { href: "/reports/branches", label: "Branch reports", perm: "location.overview", icon: "building" },
+    { href: "/reports", label: "All reports", perm: "report.*", icon: "chart" },
+  ]},
   { title: "Settings", items: [
     { href: "/settings", label: "All settings", perm: "settings.business", icon: "cog" },
     { href: "/settings/business", label: "Business profile", perm: "settings.business", icon: "building" },
     { href: "/settings/modules", label: "Modules", perm: "settings.modules", icon: "apps" },
     { href: "/settings/locations", label: "Locations", perm: "settings.locations", icon: "pin" },
     { href: "/settings/taxes", label: "Taxes", perm: "settings.taxes", icon: "percent" },
+    { href: "/settings/zatca", label: "ZATCA", perm: "settings.business", icon: "invoice", country: "SA" },
     { href: "/settings/users", label: "Staff", perm: "user.view", icon: "user" },
     { href: "/settings/roles", label: "Roles", perm: "role.view", icon: "shield" },
     { href: "/settings/ai", label: "AI assistants", perm: "ai.connect", icon: "sparkles" },
@@ -156,12 +175,17 @@ export const QUICK_NEW: Array<{ href: string; label: string; perm: string; also?
   { href: "/sales/new", label: "New bill", perm: "sale.create", icon: "invoice", group: "Sell", desc: "Detailed bill with GST", hotkey: "F2", home: true },
   { href: "/sales/new?order=1", label: "Sales order", perm: "sales_order.create", also: "sale.create", icon: "orders", group: "Sell", desc: "Kitchen or delivery order for later" },
   { href: "/sales/returns", label: "Sales return", perm: "sale.return.view", icon: "returns", group: "Sell", desc: "Take items back, refund" },
+  { href: "/repairs/new", label: "Repair job", perm: "repair.create", icon: "adjust", group: "Sell", desc: "Take in a device to repair" },
+  { href: "/rentals/new", label: "Rental", perm: "rental.create", icon: "calendar", group: "Sell", desc: "Rent items out for a time" },
   { href: "/money/receive", label: "Receive payment", perm: "payment.create", icon: "coins", group: "Money", desc: "A customer pays you", home: true },
-  { href: "/money/pay", label: "Make payment", perm: "payment.create", icon: "wallet", group: "Money", desc: "Supplier, salary, move money", home: true },
+  { href: "/money/pay", label: "Make payment", perm: "payment.create", icon: "wallet", group: "Money", desc: "Supplier, salary, expense", home: true },
+  { href: "/money/transfer", label: "Transfer money", perm: "account.transfer", also: "payment.create", icon: "transfer", group: "Money", desc: "To a bank, a branch or an owner" },
   { href: "/expenses/new", label: "Add expense", perm: "expense.create", icon: "expense", group: "Money", desc: "Rent, salary, fuel", home: true },
-  { href: "/money?tab=journal", label: "Journal entry", perm: "account.journal.create", also: "payment.create", icon: "book", group: "Money", desc: "Move money between accounts" },
+  { href: "/money?tab=journal", label: "Journal entry", perm: "account.journal.create", also: "payment.create", icon: "book", group: "Money", desc: "Debit one account, credit another" },
+  { href: "/reports/daily-money", label: "Start or close the day", perm: "account.day_count", icon: "calendar", group: "Money", desc: "Count the drawer and check the day's money" },
   { href: "/register", label: "Cash register", perm: "cash_register.view_own", icon: "cash", group: "Money", desc: "Open or close the drawer" },
   { href: "/purchases/new", label: "Buy stock", perm: "purchase.create", icon: "truck", group: "Buy and stock", desc: "From a supplier, paid now or later", home: true },
+  { href: "/used-devices/buy", label: "Buy used device", perm: "used_devices.buy", icon: "layers", group: "Buy and stock", desc: "From a walk-in seller, with ID" },
   { href: "/purchases/returns", label: "Purchase return", perm: "purchase.return.view", icon: "returns", group: "Buy and stock", desc: "Send stock back to a supplier" },
   { href: "/products/new", label: "Add product", perm: "product.create", icon: "box", group: "Buy and stock", desc: "Name, price and tax" },
   { href: "/inventory/adjustments/new", label: "Stock adjustment", perm: "stock.adjust.create", icon: "adjust", group: "Buy and stock", desc: "Wastage, damage, count correction" },

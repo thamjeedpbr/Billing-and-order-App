@@ -60,6 +60,13 @@ function checkWindowsRuntime() {
   throw new Error("this PC is missing the Microsoft Visual C++ runtime the database needs — install \"Microsoft Visual C++ Redistributable (x64)\" from microsoft.com (aka.ms/vs/17/release/vc_redist.x64.exe), then open the app again");
 }
 
+/** A company's own database on the same server (docs/39): the "postgres" database's address with another name. */
+export function companyDatabaseUrl(serverUrl: string, name: string) {
+  const u = new URL(serverUrl);
+  u.pathname = `/${name}`;
+  return u.toString();
+}
+
 export async function startPostgres(port: number, password: string) {
   checkWindowsRuntime();
   mkdirSync(path.dirname(logFile()), { recursive: true });

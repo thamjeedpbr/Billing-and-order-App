@@ -38,7 +38,7 @@ export function cleanHosts(v: unknown): OfflineHosts | null {
   };
 }
 
-export type HostCheck = { ok: true; ms: number; hub: boolean; pc: string | null; business: string | null } | { ok: false; error: string };
+export type HostCheck = { ok: true; ms: number; hub: boolean; pc: string | null; business: string | null; /** its bill series (S1); W = it works on the cloud database; null = an older app */ node: string | null } | { ok: false; error: string };
 
 /** Does that shop PC answer, and does it hold this business? `business` = the website's global id of the company. */
 export async function checkHost(h: Pick<OfflineHost, "address" | "port">, business: string | null): Promise<HostCheck> {
@@ -46,11 +46,11 @@ export async function checkHost(h: Pick<OfflineHost, "address" | "port">, busine
   const t0 = Date.now();
   try {
     const r = await fetch(`${hostOrigin(h)}/api/health`, { signal: AbortSignal.timeout(2500), redirect: "manual", cache: "no-store" });
-    const j = (await r.json().catch(() => null)) as { ok?: boolean; hub?: boolean; business?: string | null; pc?: string } | null;
+    const j = (await r.json().catch(() => null)) as { ok?: boolean; hub?: boolean; business?: string | null; node?: string | null; pc?: string } | null;
     if (!j || typeof j.ok !== "boolean") return { ok: false, error: `Something answers at ${h.address}:${h.port}, but it isn't the billing app` };
     if (!j.ok) return { ok: false, error: "The app on that PC is running, but its database isn't ready yet" };
     if (business && j.business && j.business !== business) return { ok: false, error: "That PC holds a different business — it must be connected to this business's website account (cloud sync)" };
-    return { ok: true, ms: Date.now() - t0, hub: j.hub !== false, pc: typeof j.pc === "string" ? j.pc.slice(0, 40) : null, business: typeof j.business === "string" ? j.business.slice(0, 64) : null };
+    return { ok: true, ms: Date.now() - t0, hub: j.hub !== false, pc: typeof j.pc === "string" ? j.pc.slice(0, 40) : null, business: typeof j.business === "string" ? j.business.slice(0, 64) : null, node: typeof j.node === "string" ? j.node.slice(0, 8) : null };
   } catch (e) {
     const err = e as Error & { cause?: { code?: string } };
     const code = err.cause?.code ?? "";
@@ -66,14 +66,14 @@ export async function checkHost(h: Pick<OfflineHost, "address" | "port">, busine
  * Settings › Business › Find: the shop PCs of this business on this PC's network — any address, on the hub ports
  * (and any port already saved). A few seconds: every neighbour is tried at once, 128 at a time.
  */
-export async function findHosts(business: string | null, ports: number[] = []): Promise<Array<OfflineHost & { ms: number; business: string | null }>> {
+export async function findHosts(business: string | null, ports: number[] = []): Promise<Array<OfflineHost & { ms: number; business: string | null; node: string | null; hub: boolean }>> {
   // the broadcast answer is quick; the scan finds a shop PC on Wi-Fi that drops broadcasts
   const [heard, scanned] = await Promise.all([discoverLan(), scanLan([...new Set([...HUB_PORTS, ...ports])])]);
   const open = [...new Map([...heard, ...scanned].map((o) => [`${o.address}:${o.port}`, o])).values()];
   const checked = await Promise.all(open.map(async (o) => ({ ...o, r: await checkHost(o, business) })));
   return checked.filter((c) => c.r.ok).map((c) => {
     const r = c.r as Extract<HostCheck, { ok: true }>;
-    return { name: r.pc ?? "", address: c.address, port: c.port, ms: r.ms, business: r.business };
+    return { name: r.pc ?? "", address: c.address, port: c.port, ms: r.ms, business: r.business, node: r.node, hub: r.hub };
   }).sort((a, b) => a.ms - b.ms);
 }
 

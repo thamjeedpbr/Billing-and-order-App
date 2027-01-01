@@ -1,50 +1,96 @@
 /**
- * The 80 mm token slip of an open sales order (counter / kitchen orders not billed yet). P0 moves it here as it was;
- * the sales-order builder and `sales_order` kind come in P3.
+ * The 80 mm slips of an open sales order (counter / kitchen orders not billed yet): the customer's order bill and, when
+ * the shop prints it at the counter, the kitchen's slip (Settings › POS settings, docs/43 §3.2). Each is its own
+ * `.receipt`, so the printer cuts between them. Not a tax bill: no bill number, no tax lines.
  */
 import type { getSalesOrder } from "@/lib/services/sales-orders";
 import { fmtDateTime, money } from "@/lib/format";
 import { ReceiptAutoPrint } from "@/components/print/auto-print";
 import { thermalCss } from "@/components/print/blocks/thermal";
-import { BASE_SETTINGS } from "@/lib/print/settings";
+import { BASE_SETTINGS, type Darkness } from "@/lib/print/settings";
 
 type Order = NonNullable<Awaited<ReturnType<typeof getSalesOrder>>>;
+type Props = { order: Order; businessName: string; timeZone: string; darkness?: Darkness; autoClose?: boolean;
+  /** "Order bill", "Estimate"…; null = the shop doesn't use order bills: the token slip as it was */ heading?: string | null;
+  /** UPI code for the amount due, as a picture */ qr?: string | null;
+  slips?: { bill: boolean; kot: boolean }; kotItems?: "kitchen" | "all" };
 
-export function T80Token({ order, businessName, timeZone, autoClose = false }: { order: Order; businessName: string; timeZone: string; autoClose?: boolean }) {
+const nameOf = (l: Order["lines"][number]) => `${l.productName}${l.variationName !== "DEFAULT" ? ` - ${l.variationName}` : ""}`;
+const qtyOf = (l: Order["lines"][number]) => `${Number(l.quantity)}${l.unit ? ` ${l.unit}` : ""}`;
+
+export function T80Token({ order, businessName, timeZone, darkness = "dark", autoClose = false, heading = null, qr = null, slips = { bill: true, kot: false }, kotItems = "kitchen" }: Props) {
   const due = Number(order.grandTotal) - Number(order.paidTotal);
+  const lines = order.lines.filter((l) => Number(l.quantity) > 0);
+  const kot = slips.kot ? lines.filter((l) => kotItems === "all" || l.isKitchenItem) : [];
+  const token = order.tokenNo ?? order.id;
+  const kind = order.orderType?.replace("_", " ") ?? "ORDER";
+  const sheet = "receipt mx-auto bg-white p-3 font-mono text-[12px] leading-tight text-black";
+  const bill = slips.bill || !kot.length; // never an empty page
   return (
-    <div className="receipt mx-auto bg-white p-3 font-mono text-[12px] leading-tight text-black" style={{ width: "72mm" }}>
-      <style>{thermalCss({ ...BASE_SETTINGS, style: { ...BASE_SETTINGS.style, font: "mono" } })}</style>
-      <div className="c b" style={{ fontSize: 15 }}>{businessName}</div>
-      {order.location && <div className="c">{order.location.name}</div>}
-      <hr />
-      <div className="c b" style={{ fontSize: 24, padding: "4px 0" }}>TOKEN #{order.tokenNo ?? order.id}</div>
-      <div className="c text-[11px] uppercase tracking-wider">{order.orderType?.replace("_", " ") ?? "ORDER"}</div>
-      <hr />
-      <table><tbody>
-        <tr><td>Order #</td><td className="r b">{order.docNo}</td></tr>
-        <tr><td>Date</td><td className="r">{fmtDateTime(order.docDate, timeZone)}</td></tr>
-        {order.customer && !order.customer.isDefault && <tr><td>Customer</td><td className="r">{order.customer.displayName}</td></tr>}
-      </tbody></table>
-      <hr />
-      <table><thead><tr><td className="b">Item</td><td className="r b">Qty</td><td className="r b">Amt</td></tr></thead><tbody>
-        {order.lines.map((l) => (
-          <tr key={l.id}>
-            <td style={{ width: "60%" }}>{l.productName}{l.variationName !== "DEFAULT" ? ` - ${l.variationName}` : ""}{l.kitchenNote ? ` (${l.kitchenNote})` : ""}</td>
-            <td className="r">{Number(l.quantity)}{l.unit ? ` ${l.unit}` : ""}</td>
-            <td className="r">{money(l.lineTotal)}</td>
-          </tr>
-        ))}
-      </tbody></table>
-      <hr />
-      <table><tbody>
-        <tr><td className="b" style={{ fontSize: 15 }}>TOTAL</td><td className="r b" style={{ fontSize: 15 }}>{money(order.grandTotal)}</td></tr>
-        {Number(order.paidTotal) > 0 && <tr><td>Advance paid</td><td className="r">{money(order.paidTotal)}</td></tr>}
-        {due > 0.005 && <tr><td className="b">Balance due</td><td className="r b">{money(due)}</td></tr>}
-      </tbody></table>
-      <hr />
-      <div className="c">Please present this token at the counter</div>
-      <ReceiptAutoPrint autoClose={autoClose} />
-    </div>
+    <>
+      <style>{thermalCss({ ...BASE_SETTINGS, style: { ...BASE_SETTINGS.style, font: "mono", darkness } })}</style>
+      {bill && (
+        <div className={sheet} style={{ width: "72mm" }}>
+          <div className="c b" style={{ fontSize: 15 }}>{businessName}</div>
+          {order.location && <div className="c">{order.location.name}</div>}
+          {heading && <div className="c b" style={{ fontSize: 15, paddingTop: 4 }}>{heading}</div>}
+          <hr />
+          <div className="c b" style={{ fontSize: 24, padding: "4px 0" }}>TOKEN #{token}</div>
+          <div className="c text-[11px] uppercase tracking-wider">{kind}{order.table ? ` · ${order.table}` : ""}</div>
+          <hr />
+          <table><tbody>
+            <tr><td>Order #</td><td className="r b">{order.docNo}</td></tr>
+            <tr><td>Date</td><td className="r">{fmtDateTime(order.docDate, timeZone)}</td></tr>
+            {order.customer && !order.customer.isDefault && <tr><td>Customer</td><td className="r">{order.customer.displayName}</td></tr>}
+          </tbody></table>
+          <hr />
+          <table><thead><tr><td className="b">Item</td><td className="r b">Qty</td><td className="r b">Amt</td></tr></thead><tbody>
+            {lines.map((l) => (
+              <tr key={l.id}>
+                <td style={{ width: "60%" }}>{nameOf(l)}{l.kitchenNote ? ` (${l.kitchenNote})` : ""}</td>
+                <td className="r">{qtyOf(l)}</td>
+                <td className="r">{money(l.lineTotal)}</td>
+              </tr>
+            ))}
+          </tbody></table>
+          <hr />
+          <table><tbody>
+            <tr><td className="b" style={{ fontSize: 15 }}>TOTAL</td><td className="r b" style={{ fontSize: 15 }}>{money(order.grandTotal)}</td></tr>
+            {Number(order.paidTotal) > 0 && <tr><td>{due > 0.005 ? "Advance paid" : "Paid"}</td><td className="r">{money(order.paidTotal)}</td></tr>}
+            {due > 0.005 && <tr><td className="b">{heading ? "To pay" : "Balance due"}</td><td className="r b">{money(due)}</td></tr>}
+          </tbody></table>
+          <hr />
+          {qr && due > 0.005 && (
+            <div className="c" style={{ padding: "4px 0" }}>
+              {/* eslint-disable-next-line @next/next/no-img-element -- a data: picture on a print page */}
+              <img src={qr} alt="" style={{ width: "34mm", height: "34mm", margin: "0 auto", display: "block" }} />
+              <div className="b" style={{ paddingTop: 4 }}>Scan to pay {money(due)}</div>
+            </div>
+          )}
+          <div className="c">Please present this token at the counter</div>
+          {!kot.length && <ReceiptAutoPrint autoClose={autoClose} />}
+        </div>
+      )}
+      {kot.length > 0 && (
+        <div className={sheet} style={{ width: "72mm", ...(bill ? { breakBefore: "page", marginTop: 16 } : {}) }}>
+          <div className="c b" style={{ fontSize: 15 }}>KITCHEN</div>
+          <div className="c b" style={{ fontSize: 24, padding: "4px 0" }}>TOKEN #{token}</div>
+          <div className="c b uppercase">{kind}{order.table ? ` · ${order.table}` : ""}</div>
+          <div className="c">{fmtDateTime(order.docDate, timeZone)}</div>
+          <hr />
+          <table><tbody>
+            {kot.map((l) => (
+              <tr key={l.id} style={{ fontSize: 16 }}>
+                <td className="b" style={{ whiteSpace: "nowrap", paddingRight: 8, verticalAlign: "top" }}>{qtyOf(l)}</td>
+                <td style={{ width: "80%" }}>{nameOf(l)}{l.kitchenNote && <div className="b" style={{ fontSize: 13 }}>{l.kitchenNote}</div>}</td>
+              </tr>
+            ))}
+          </tbody></table>
+          {order.notes && <><hr /><div>{order.notes}</div></>}
+          <hr />
+          <ReceiptAutoPrint autoClose={autoClose} />
+        </div>
+      )}
+    </>
   );
 }

@@ -3,6 +3,8 @@ import { revalidatePath } from "next/cache";
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import Decimal from "decimal.js";
+import { z } from "zod";
+import { profitPercent } from "@/lib/profit";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { can, ForbiddenError, requirePermission, UnauthenticatedError, type Session, assertServerSession } from "@/lib/auth/session";
@@ -42,8 +44,7 @@ function derivePrices(v: VariationInput, rate: number) {
   const f = new Decimal(1).plus(new Decimal(rate).div(100));
   const sellInc = new Decimal(v.sellPriceInc), purExc = new Decimal(v.purchasePriceExc);
   const sellExc = sellInc.div(f), purInc = purExc.mul(f);
-  const profit = purExc.gt(0) ? sellExc.minus(purExc).div(purExc).mul(100) : new Decimal(0);
-  return { purchasePriceExc: purExc.toFixed(4), purchasePriceInc: purInc.toFixed(4), sellPriceExc: sellExc.toFixed(4), sellPriceInc: sellInc.toFixed(4), profitPercent: profit.toFixed(4) };
+  return { purchasePriceExc: purExc.toFixed(4), purchasePriceInc: purInc.toFixed(4), sellPriceExc: sellExc.toFixed(4), sellPriceInc: sellInc.toFixed(4), profitPercent: profitPercent(sellExc, purExc) };
 }
 
 function toRow(i: ProductInput) {
@@ -158,6 +159,7 @@ export async function createProduct(raw: unknown): Promise<ActionResult<{ id: nu
       const [p] = await tx.insert(s.products).values({ ...toRow(input), ...(input.imageUrl ? { imageUrl: input.imageUrl } : {}), sku, businessId: bid, createdBy: session.user.id }).returning({ id: s.products.id });
       await saveVariations(tx, session, p!.id, sku, input, rate, []);
       await saveScaleFields(tx, session, p!.id, input);
+      await saveQrMenuField(tx, session, p!.id, input);
       await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "product", entityId: p!.id, action: "created" });
       return p!.id;
     });
@@ -184,12 +186,73 @@ export async function updateProduct(id: number, raw: unknown): Promise<ActionRes
       const ex = await tx.select({ id: s.variations.id }).from(s.variations).where(and(eq(s.variations.productId, id), isNull(s.variations.deletedAt)));
       await saveVariations(tx, session, id, sku, input, rate, ex.map((r) => r.id));
       await saveScaleFields(tx, session, id, input);
+      await saveQrMenuField(tx, session, id, input);
       // stock tracking turned on: the purchases already received come into stock now, at their own date and cost
       if (!existing.manageStock && toRow(input).manageStock) { const r = await bringInPastReceipts(tx, session.business!.id, session.user.id, id); if (r.purchases) stockAdded = r; }
       await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "product", entityId: id, action: "updated", ...(stockAdded ? { changes: { stockAddedFromPurchases: stockAdded } } : {}) });
     });
     revalidatePath("/products"); revalidatePath(`/products/${id}`); if (stockAdded) { revalidatePath("/inventory/stock"); revalidatePath("/inventory/batches"); revalidatePath("/investments"); }
     return { ok: true, data: { id, ...(stockAdded ? { stockAdded } : {}) } };
+  } catch (e) { return dbError(e); }
+}
+
+/**
+ * The line's "Add details" window (modules/products.md §Scan to add): the few fields of a single product that a scan
+ * made in the background — name, unit, brand, category, tax, cost and selling price. Variable products: use the form.
+ */
+const quickDetailsSchema = z.object({
+  productId: z.coerce.number().int().positive(),
+  name: z.string().trim().min(1, "Required").max(255),
+  unitId: z.coerce.number().int().positive("Choose a unit"),
+  brandId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().positive().nullable()),
+  brandName: z.preprocess((v) => (v === "" || v == null ? null : String(v).trim().slice(0, 80)), z.string().nullable()),
+  categoryId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().positive().nullable()),
+  subCategoryId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().positive().nullable()),
+  taxCategoryId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().positive().nullable()),
+  cost: z.preprocess((v) => (v === "" || v == null ? 0 : v), z.coerce.number().min(0, "Can't be below 0")),
+  price: z.preprocess((v) => (v === "" || v == null ? 0 : v), z.coerce.number().min(0, "Can't be below 0")),
+});
+
+export async function quickProductDetails(productId: number): Promise<ActionResult<{ id: number; name: string; unitId: number | null; brandId: number | null; categoryId: number | null; subCategoryId: number | null; taxCategoryId: number | null; cost: string; price: string; barcode: string | null; imageUrl: string | null }>> {
+  try {
+    const session = await requirePermission("product.update");
+    const db = await getDb(); const bid = session.business!.id;
+    const [r] = await db.select({ id: s.products.id, type: s.products.type, name: s.products.name, unitId: s.products.unitId, brandId: s.products.brandId, categoryId: s.products.categoryId, subCategoryId: s.products.subCategoryId,
+      taxCategoryId: s.products.taxCategoryId, imageUrl: s.products.imageUrl, cost: s.variations.purchasePriceExc, price: s.variations.sellPriceInc, barcode: s.variations.barcode })
+      .from(s.products).innerJoin(s.variations, and(eq(s.variations.productId, s.products.id), isNull(s.variations.deletedAt), isNull(s.variations.baseVariationId)))
+      .where(and(eq(s.products.id, Number(productId)), eq(s.products.businessId, bid), isNull(s.products.deletedAt))).orderBy(asc(s.variations.id)).limit(1);
+    if (!r) return { ok: false, error: { code: "NOT_FOUND", message: "Product not found" } };
+    if (r.type !== "single") return { ok: false, error: { code: "CONFLICT", message: "This product has sizes / variations — open it in Products to change it." } };
+    return { ok: true, data: { id: r.id, name: r.name, unitId: r.unitId, brandId: r.brandId, categoryId: r.categoryId, subCategoryId: r.subCategoryId, taxCategoryId: r.taxCategoryId, barcode: r.barcode, imageUrl: r.imageUrl, cost: can(session, "product.view_purchase_price") ? String(Number(r.cost ?? 0)) : "", price: String(Number(r.price ?? 0)) } };
+  } catch (e) { return dbError(e); }
+}
+
+export async function saveQuickProduct(raw: unknown): Promise<ActionResult<{ id: number }>> {
+  const parsed = quickDetailsSchema.safeParse(raw); if (!parsed.success) return fail(parsed.error);
+  try {
+    const session = await requirePermission("product.update");
+    const db = await getDb(); const bid = session.business!.id; const i = parsed.data;
+    const [p] = await db.select({ id: s.products.id, type: s.products.type }).from(s.products).where(and(eq(s.products.id, i.productId), eq(s.products.businessId, bid), isNull(s.products.deletedAt))).limit(1);
+    if (!p) return { ok: false, error: { code: "NOT_FOUND", message: "Product not found" } };
+    if (p.type !== "single") return { ok: false, error: { code: "CONFLICT", message: "This product has sizes / variations — open it in Products to change it." } };
+    const rate = await nominalRate(bid, i.taxCategoryId);
+    await db.transaction(async (tx) => {
+      const b = await resolveBrand(tx, session, { brandId: i.brandId, brandName: i.brandName } as ProductInput);
+      await assertRefs(tx, bid, { unitId: i.unitId, brandId: b.brandId, categoryId: i.categoryId, subCategoryId: i.subCategoryId, taxCategoryId: i.taxCategoryId, processingStationId: null, stockFromVariationId: null, variations: [] } as unknown as ProductInput, i.productId);
+      await tx.update(s.products).set({ name: i.name, unitId: i.unitId, brandId: b.brandId, categoryId: i.categoryId, subCategoryId: i.subCategoryId, taxCategoryId: i.taxCategoryId, updatedAt: new Date() })
+        .where(and(eq(s.products.id, i.productId), eq(s.products.businessId, bid)));
+      const [core] = await tx.select({ id: s.variations.id, cost: s.variations.purchasePriceExc }).from(s.variations)
+        .where(and(eq(s.variations.productId, i.productId), isNull(s.variations.deletedAt), isNull(s.variations.baseVariationId))).orderBy(asc(s.variations.id)).limit(1);
+      if (core) {
+        // without product.view_purchase_price the window has no cost box: the stored cost stays
+        const cost = can(session, "product.view_purchase_price") ? i.cost : Number(core.cost ?? 0);
+        await tx.update(s.variations).set({ ...derivePrices({ purchasePriceExc: cost, sellPriceInc: i.price } as VariationInput, rate), updatedAt: new Date() }).where(eq(s.variations.id, core.id));
+        await syncVariantPrices(tx, [i.productId]);
+      }
+      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "product", entityId: i.productId, action: "updated" });
+    });
+    revalidatePath("/products"); revalidatePath(`/products/${i.productId}`);
+    return { ok: true, data: { id: i.productId } };
   } catch (e) { return dbError(e); }
 }
 
@@ -209,6 +272,13 @@ async function saveScaleFields(tx: Tx, session: Session, productId: number, inpu
   if (!input.scaleFields || !can(session, "scales.items")) return;
   const { saveProductScaleFields } = await import("./scales");
   await saveProductScaleFields(tx, session.business!.id, productId, { onScale: input.scaleOn, plu: input.type === "single" ? input.scalePlu : null, shelfDays: input.scaleShelfDays }, session.business!.settings as Record<string, unknown> | null);
+}
+
+/** docs/41: the form's "Show on the public menu" — only when it showed the switch and the user may arrange the menu. */
+async function saveQrMenuField(tx: Tx, session: Session, productId: number, input: ProductInput) {
+  if (!input.qrMenuFields || !can(session, "qr_menu.arrange")) return;
+  const { setOnMenuTx } = await import("./qr-menu");
+  await setOnMenuTx(tx, session, [productId], input.qrMenuOn);
 }
 
 function dbError(e: unknown): ActionResult<never> {
@@ -243,17 +313,51 @@ export async function productFormAction(id: number | null, _prev: ActionResult<{
 }
 
 // ---------- queries ----------
-export async function listProducts(session: Session, q: { search?: string; page?: number; pageSize?: number; categoryId?: number; status?: "active" | "inactive" | "all"; flag?: "kitchen" | "weight"; sort?: string }) {
+type ProductFilter = { search?: string; categoryId?: number; status?: "active" | "inactive" | "all"; flag?: "kitchen" | "weight"; /** nothing left · at or under its alert quantity */ stock?: "out" | "low" };
+/** The product list's filter: search, category (-1 = no category), active/inactive, kitchen/weighed. */
+function productWhere(session: Session, q: ProductFilter) {
+  const conds = [eq(s.products.businessId, session.business!.id), isNull(s.products.deletedAt)];
+  if (q.search) conds.push(or(ilike(s.products.name, `%${q.search}%`), ilike(s.products.nameAr, `%${q.search}%`), ilike(s.products.sku, `%${q.search}%`), ilike(s.products.hsnCode, `%${q.search}%`),
+    // a size's or a pack's own code, or the maker's barcode (what a scan gives)
+    sql`exists (select 1 from variations v where v.product_id = ${s.products.id} and v.deleted_at is null and (v.sku ilike ${`%${q.search}%`} or v.barcode ilike ${`%${q.search.trim()}%`}))`)!);
+  if (q.categoryId === -1) conds.push(isNull(s.products.categoryId));
+  else if (q.categoryId) conds.push(eq(s.products.categoryId, q.categoryId));
+  if (q.status && q.status !== "all") conds.push(eq(s.products.isActive, q.status === "active"));
+  if (q.stock === "out" || q.stock === "low") {
+    const locs = can(session, "location.access_all") ? sql`true` : sql`sl.location_id in ${session.locationIds.length ? session.locationIds : [-1]}`;
+    const left = sql`(select coalesce(sum(sl.qty_on_hand), 0) from stock_levels sl join variations v on v.id = sl.variation_id where v.product_id = ${s.products.id} and v.deleted_at is null and ${locs})`;
+    conds.push(eq(s.products.manageStock, true), isNull(s.products.stockFromVariationId));
+    conds.push(q.stock === "out" ? sql`${left} <= 0` : sql`${s.products.alertQuantity} > 0 and ${left} > 0 and ${left} <= ${s.products.alertQuantity}`);
+  }
+  if (q.flag === "kitchen") conds.push(eq(s.products.requiresProcessing, true));
+  if (q.flag === "weight") conds.push(eq(s.products.soldByWeight, true));
+  return and(...conds);
+}
+
+/**
+ * Products per category under the list's other filters (search, status, flag — not the category itself), for the
+ * category picker and the count in the header. Every category of the business is listed, empty ones with 0;
+ * `id: null` = products without a category.
+ */
+export async function productCategoryCounts(session: Session, q: Omit<ProductFilter, "categoryId">) {
+  assertServerSession(session);
+  const db = await getDb();
+  const bid = session.business!.id;
+  const [cats, counts] = await Promise.all([
+    db.select({ id: s.categories.id, name: s.categories.name }).from(s.categories).where(and(eq(s.categories.businessId, bid), isNull(s.categories.deletedAt))).orderBy(s.categories.sortOrder, s.categories.name),
+    db.select({ id: s.products.categoryId, n: sql<number>`count(*)::int` }).from(s.products).where(productWhere(session, q)).groupBy(s.products.categoryId),
+  ]);
+  const byId = new Map(counts.map((c) => [c.id, Number(c.n)]));
+  const none = byId.get(null) ?? 0;
+  const total = counts.reduce((a, c) => a + Number(c.n), 0);
+  return { total, categories: cats.map((c) => ({ id: c.id, name: c.name, n: byId.get(c.id) ?? 0 })), uncategorized: none };
+}
+
+export async function listProducts(session: Session, q: { search?: string; page?: number; pageSize?: number; categoryId?: number; status?: "active" | "inactive" | "all"; flag?: "kitchen" | "weight"; stock?: "out" | "low"; sort?: string; noCount?: boolean }) {
   assertServerSession(session);
   const db = await getDb();
   const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 25;
-  const conds = [eq(s.products.businessId, session.business!.id), isNull(s.products.deletedAt)];
-  if (q.search) conds.push(or(ilike(s.products.name, `%${q.search}%`), ilike(s.products.nameAr, `%${q.search}%`), ilike(s.products.sku, `%${q.search}%`), ilike(s.products.hsnCode, `%${q.search}%`))!);
-  if (q.categoryId) conds.push(eq(s.products.categoryId, q.categoryId));
-  if (q.status && q.status !== "all") conds.push(eq(s.products.isActive, q.status === "active"));
-  if (q.flag === "kitchen") conds.push(eq(s.products.requiresProcessing, true));
-  if (q.flag === "weight") conds.push(eq(s.products.soldByWeight, true));
-  const where = and(...conds);
+  const where = productWhere(session, q);
   const locs = can(session, "location.access_all") ? sql`true` : sql`sl.location_id in ${session.locationIds.length ? session.locationIds : [-1]}`;
   const rows = await db.select({
     id: s.products.id, name: s.products.name, sku: s.products.sku, type: s.products.type, isActive: s.products.isActive, requiresProcessing: s.products.requiresProcessing, soldByWeight: s.products.soldByWeight,
@@ -274,7 +378,7 @@ export async function listProducts(session: Session, q: { search?: string; page?
     .leftJoin(s.units, eq(s.units.id, s.products.unitId)).leftJoin(s.categories, eq(s.categories.id, s.products.categoryId))
     .leftJoin(s.brands, eq(s.brands.id, s.products.brandId)).leftJoin(s.taxCategories, eq(s.taxCategories.id, s.products.taxCategoryId))
     .where(where).orderBy((q.sort?.startsWith("-") || !q.sort ? desc : asc)(({ name: s.products.name, sku: s.products.sku, category: s.categories.name, id: s.products.id } as Record<string, PgColumn>)[(q.sort ?? "-id").replace(/^-/, "")] ?? s.products.id), desc(s.products.id)).limit(pageSize).offset((page - 1) * pageSize);
-  const cnt = await db.select({ n: sql<number>`count(*)` }).from(s.products).where(where);
+  const cnt = q.noCount ? [{ n: -1 }] : await db.select({ n: sql<number>`count(*)` }).from(s.products).where(where);
   return { rows, total: Number(cnt[0]?.n ?? 0), page, pageSize };
 }
 
@@ -305,5 +409,5 @@ export async function productFormOptions(session: Session, opts: { stockFromId?:
     opts.stockFromId ? lookupOne("stockSources", opts.stockFromId) : Promise.resolve(null),
   ]);
   // showCost: the purchase cost fields (the server keeps the stored cost for users who can't see it)
-  return { sym: session.business!.currencySymbol, showCost: can(session, "product.view_purchase_price"), canAddBrand: can(session, "product.brands.manage"), kitchen: !!session.business!.enabledModules?.kitchen, scales: can(session, "scales.items"), units, brands, categories, taxCats, priceGroups, attrs, stations, stockSource };
+  return { sym: session.business!.currencySymbol, showCost: can(session, "product.view_purchase_price"), canAddBrand: can(session, "product.brands.manage"), kitchen: !!session.business!.enabledModules?.kitchen, scales: can(session, "scales.items"), qrMenu: can(session, "qr_menu.arrange"), units, brands, categories, taxCats, priceGroups, attrs, stations, stockSource };
 }

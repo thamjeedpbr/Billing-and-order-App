@@ -1,10 +1,13 @@
 import "server-only";
+import { dayStartOf, shopDay } from "@/lib/dates";
 import { stockValueTotal } from "./stock-value";
 import { sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
+import { seesAllBranches } from "@/lib/auth/locations";
 import { can, type Session } from "@/lib/auth/session";
 import { localDate, resolveRange } from "@/lib/reports/range";
-import { window, locScope } from "@/lib/reports/sql";
+import { REAL_MONEY, window, locScope, dayClock } from "@/lib/reports/sql";
+import { COGS_AT, COGS_FROM, COGS_LIVE, DISC_EXC, OUTSIDE_COST, SALE_CHARGES } from "./reports/profit";
 import { num, type SPRec } from "@/lib/list-params";
 import type { RangeKey, ReportFilters } from "@/lib/reports/types";
 
@@ -13,7 +16,7 @@ import type { RangeKey, ReportFilters } from "@/lib/reports/types";
  * documents, same statuses, same local-midnight windows and location scope), so a tile and its "view report" link
  * always agree: sales = final sales − final sale returns; receivable / payable = what is still open on final invoices
  * / received bills (ageing reports); stock value = open FIFO batches, else level × purchase price (stock value report);
- * gross profit = net sales exc tax − invoice discounts − money-only credit notes − FIFO cost of goods (profit by day).
+ * gross profit = net sales exc tax − invoice discounts − money-only credit notes + round-off + charges collected − FIFO cost of goods − repair outside parts (the profit & loss gross profit).
  */
 
 type Row = Record<string, string | number | null>;
@@ -24,13 +27,13 @@ export const DASH_RANGES: RangeKey[] = ["today", "week", "month", "this_month", 
 
 /** Dashboard URL → the filters every widget shares (range drives the chart and top lists; location drives all). */
 export function dashFilters(session: Session, sp: SPRec): ReportFilters {
-  const b = session.business!; const tz = tzOf(session);
-  const r = resolveRange(sp, tz, b.fyStartMonth ?? 4, "month");
+  const b = session.business!; const tz = tzOf(session), dayStart = dayStartOf(b), today = shopDay(new Date(), tz, dayStart);
+  const r = resolveRange(sp, tz, b.fyStartMonth ?? 4, "month", dayStart);
   // Custom windows are capped so the chart never draws years of bars.
-  const range = r.range === "all" || !r.from ? { from: localDate(tz, 29), to: localDate(tz), range: "month" as const } : r;
+  const range = r.range === "all" || !r.from ? { from: localDate(tz, 29, Date.now() - dayStart * 3_600_000), to: today, range: "month" as const } : r;
   const loc = num(sp, "locationId");
-  const allLoc = can(session, "location.access_all") || can(session, "report.view_all_locations");
-  return { ...range, to: range.to || localDate(tz), locationId: loc && (allLoc || session.locationIds.includes(loc)) ? loc : null, params: {}, tz, sort: "", view: "", q: "" };
+  const allLoc = seesAllBranches(session);
+  return { ...range, to: range.to || today, locationId: loc && (allLoc || session.locationIds.includes(loc)) ? loc : null, params: {}, tz, dayStart, sort: "", view: "", q: "" };
 }
 
 /** Which widgets / tiles this user may see: the dashboard.widget.* key AND the permission of the data behind it. */
@@ -67,7 +70,7 @@ const netSales = (s: Session, f: ReportFilters) => sql`(select coalesce(sum(case
 const invoiceCount = (s: Session, f: ReportFilters) => sql`(select count(*)::int
   from documents d where d.business_id = ${bidOf(s)} and d.type = 'sale' and d.status = 'final' and ${window(f, "d.doc_date")} and ${locScope(s, f, "d.location_id")})`;
 const docTotal = (s: Session, f: ReportFilters, type: string, statuses: SQL) => sql`(select coalesce(sum(d.grand_total), 0)
-  from documents d where d.business_id = ${bidOf(s)} and d.type = ${type} and d.status in ${statuses} and ${window(f, "d.doc_date")} and ${locScope(s, f, "d.location_id")})`;
+  from documents d where d.business_id = ${bidOf(s)} and d.type = ${type} and d.asset_ledger_id is null and d.status in ${statuses} and ${window(f, "d.doc_date")} and ${locScope(s, f, "d.location_id")})`;
 const openTotal = (s: Session, f: ReportFilters, billed: SQL) => sql`(select coalesce(sum(d.grand_total - d.paid_total), 0)
   from documents d where d.business_id = ${bidOf(s)} and ${billed} and d.grand_total - d.paid_total > 0.005 and ${locScope(s, f, "d.location_id")})`;
 const CUST_BILLED = sql`d.type = 'sale' and d.status = 'final'`;
@@ -78,9 +81,10 @@ function grossProfit(s: Session, f: ReportFilters) {
   const SIGN = sql`(case when d.type = 'sale_return' then -1 else 1 end)`;
   return sql`(
     (select coalesce(sum(${SIGN} * dl.quantity * dl.unit_price_exc), 0) from document_lines dl join documents d on d.id = dl.document_id where ${docs})
-    - (select coalesce(sum(${SIGN} * d.discount_amount + (case when d.meta->>'moneyOnly' = 'true' then d.subtotal else 0 end)), 0) from documents d where ${docs})
-    - (select coalesce(sum(-m.quantity * coalesce(m.unit_cost, 0)), 0) from stock_movements m
-        where m.business_id = ${bidOf(s)} and m.type in ('sale', 'sale_return') and ${window(f, "m.moved_at")} and ${locScope(s, f, "m.location_id")}))`;
+    - (select coalesce(sum(${SIGN} * (${DISC_EXC} - d.round_off - ${SALE_CHARGES}) + (case when d.meta->>'moneyOnly' = 'true' then d.subtotal else 0 end)), 0) from documents d where ${docs})
+    - ${OUTSIDE_COST(sql`d.status = 'final' and d.business_id = ${bidOf(s)} and ${window(f, "d.doc_date")} and ${locScope(s, f, "d.location_id")}`)}
+    - (select coalesce(sum(-m.quantity * coalesce(m.unit_cost, 0)), 0) from ${COGS_FROM}
+        where m.business_id = ${bidOf(s)} and m.type in ('sale', 'sale_return') and ${COGS_LIVE} and ${window(f, COGS_AT)} and ${locScope(s, f, "m.location_id")}))`;
 }
 
 /** The stock ledger's value in scope — the same figure as the books and the stock report (stock-value.ts, review H10). */
@@ -104,7 +108,7 @@ export type DashKpis = {
 };
 export async function dashKpis(session: Session, f: ReportFilters, t: DashAccess["tiles"]): Promise<DashKpis> {
   const db = await getDb();
-  const today = localDate(f.tz), yesterday = localDate(f.tz, 1), monthStart = `${today.slice(0, 7)}-01`;
+  const base = Date.now() - (f.dayStart ?? 0) * 3_600_000, today = localDate(f.tz, 0, base), yesterday = localDate(f.tz, 1, base), monthStart = `${today.slice(0, 7)}-01`;
   const T = at(f, today, today), Y = at(f, yesterday, yesterday), M = at(f, monthStart, today), P = at(f, prevMonthToDate(today).from, prevMonthToDate(today).to);
   const off = sql`null`;
   const [r] = await db.execute<Row>(sql`select
@@ -133,7 +137,7 @@ export async function revenueSeries(session: Session, f: ReportFilters): Promise
   const span = (Date.parse(f.to) - Date.parse(f.from)) / 86400000 + 1;
   const unit = span <= 62 ? "day" : span <= 190 ? "week" : "month";
   const U = sql.raw(`'${unit}'`); // whitelisted above
-  const bucket = (col: string) => sql`date_trunc(${U}, (${sql.raw(col)} at time zone ${f.tz}))::date`;
+  const bucket = (col: string) => sql`date_trunc(${U}, ${dayClock(f, col)})::date`;
   const rows = await db.execute<Row>(sql`
     with b as (select g::date as day from generate_series(date_trunc(${U}, ${f.from}::date::timestamp), ${f.to}::date::timestamp, ${sql.raw(`interval '1 ${unit}'`)}) g),
     s as (
@@ -144,7 +148,7 @@ export async function revenueSeries(session: Session, f: ReportFilters): Promise
     p as (
       select ${bucket("p.paid_at")} as day, sum(p.amount) as collected
       from payments p join contacts c on c.id = p.contact_id
-      where p.business_id = ${bid} and p.deleted_at is null and p.direction = 'in' and not p.is_refund and not p.is_change_return and c.kind in ('customer', 'both')
+      where p.business_id = ${bid} and p.deleted_at is null and p.direction = 'in' and not p.is_refund and not p.is_change_return and ${REAL_MONEY} and c.kind in ('customer', 'both')
         and ${window(f, "p.paid_at")} and ${locScope(session, f, "p.location_id")}
       group by 1)
     select b.day::text as day, coalesce(s.invoices, 0)::int as invoices, coalesce(s.net, 0) as net, coalesce(p.collected, 0) as collected

@@ -5,8 +5,19 @@ import { sql } from "drizzle-orm";
 import { action, AppError } from "@/lib/actions";
 import { getDb } from "@/lib/db/client";
 import { notifyLocation } from "@/lib/live";
+import { DARKNESS } from "@/lib/print/settings";
 
 /** Kitchen printing (kitchen-orders.md §3): test page, reprint, the counter's "not printed" alert, print agents. */
+
+export const saveReceiptDarknessAction = action({
+  schema: z.object({ darkness: z.enum(DARKNESS) }), permission: "printer.manage",
+  run: async ({ darkness }, session) => {
+    const { saveReceiptDarkness } = await import("./print-templates");
+    await (await getDb()).transaction((tx) => saveReceiptDarkness(tx as never, session, darkness));
+    revalidatePath("/settings/printers");
+    return { darkness };
+  },
+});
 
 export const testPrinter = action({
   schema: z.object({ printerId: z.coerce.number().int() }), permission: "printer.test_print",

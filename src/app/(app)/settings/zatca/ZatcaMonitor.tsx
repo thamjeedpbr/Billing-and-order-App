@@ -16,6 +16,8 @@ export type MonitorDevice = {
   downSince: string | null; down_http: number | null; down_msg: string | null; health: "working" | "failing" | "unused" | "test" | "retired";
   /** docs/36 M4: sends in the last 24 h, how many ZATCA answered, average answer time (24 h, else 7 days) */
   sends24: number; ok24: number; avgMs: number | null;
+  /** docs/36 §9 — a PC's device seen on the website: which PC, and when that PC last sent its records up */
+  pc: string | null; copiedAt: string | null;
 };
 export type MonitorStats = { signed: number; reported: number; cleared: number; warning: number; pending: number; rejected: number; oldest_hours: number | null; notSigned: number; dueSoon: number; late: number };
 export type MonitorTrendDay = { day: string; accepted: number; warning: number; rejected: number; waiting: number; ms: number | null };
@@ -48,7 +50,7 @@ export function ZatcaMonitor({ alerts, stats, devices, problems, rangeLabel, all
     ...(d.waiting ? [{ label: `Send ${d.waiting} waiting now`, icon: "upload", onClick: () => sendUnit(d.id) }] : []),
     { label: "Bills of this device", icon: "doc", href: bills("all", `&unit=${d.id}`) },
     { label: "Check chain", icon: "check", onClick: () => checkChain(d.id) },
-    ...(d.status !== "retired" ? [{ label: "Renew / set up again", icon: "cog", href: "/settings/zatca?tab=devices" }] : []),
+    ...(d.status !== "retired" && !d.pc ? [{ label: "Renew / set up again", icon: "cog", href: "/settings/zatca?tab=devices" }] : []),
   ];
   const cert = (d: MonitorDevice) => (d.certExpiresAt ? (d.certDays! < 0 ? "certificate ran out" : d.certDays! <= 30 ? `certificate: ${d.certDays} days left` : `certificate until ${fmtDate(d.certExpiresAt, tz)}`) : null);
   const checkChain = (id: number) => start(async () => {
@@ -95,7 +97,7 @@ export function ZatcaMonitor({ alerts, stats, devices, problems, rangeLabel, all
           {devices.map((d) => (
             <li key={d.id} className={`flex gap-2 py-2 text-[13px] ${d.health === "failing" ? "-mx-2 rounded bg-stop-soft px-2" : ""}`}>
               <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-1.5"><b>{d.shop ?? "Whole business"}</b><span className="text-ink-soft">· {d.common_name}</span>
+                <div className="flex flex-wrap items-center gap-1.5"><b>{d.shop ?? "Whole business"}</b><span className="text-ink-soft">· {d.common_name}</span>{d.pc && <Badge tone="blue">{d.pc}</Badge>}
                   {d.status === "retired" ? <Badge>Retired</Badge> : <Badge tone={d.env === "production" ? "blue" : "neutral"}>{MODE[d.env] ?? d.env}</Badge>}</div>
                 <div className="mt-0.5 text-[12.5px]"><Health d={d} tz={tz} /></div>
                 <div className="mt-1 text-[12px] text-ink-soft">{!allTime && <>{n(d.in_range)} {/^(Today|Yesterday)$/.test(rangeLabel) ? "" : "in "}{rangeLabel.toLowerCase()} · </>}{n(d.icv)} all time
@@ -119,7 +121,8 @@ export function ZatcaMonitor({ alerts, stats, devices, problems, rangeLabel, all
               {devices.map((d) => (
                 <tr key={d.id} className={`border-t border-line-soft align-top ${d.health === "failing" ? "bg-stop-soft" : ""}`}>
                   <td className="py-1.5 font-medium">{d.shop ?? "Whole business"}</td>
-                  <td>{d.common_name}<div className="text-[11.5px] text-ink-soft">{d.serial_number}</div></td>
+                  <td>{d.common_name}<div className="text-[11.5px] text-ink-soft">{d.serial_number}</div>
+                    {d.pc && <div className="text-[11.5px] font-semibold text-brand" title="Signs on this PC; copied here when it syncs">on {d.pc}{d.copiedAt ? <span className="font-normal text-ink-soft"> · copied {fmtDateTime(d.copiedAt, tz)}</span> : null}</div>}</td>
                   <td>{d.status === "retired" ? <Badge>Retired</Badge> : <Badge tone={d.env === "production" ? "blue" : "neutral"}>{MODE[d.env] ?? d.env}</Badge>}</td>
                   <td><Health d={d} tz={tz} /></td>
                   <td className="text-[11.5px]">{d.sends24 ? <Link24 d={d} /> : <span className="text-ink-soft">no sends</span>}</td>

@@ -1,4 +1,5 @@
 import "server-only";
+import { forgetRequestCache } from "@/lib/request-cache";
 import { cookies, headers } from "next/headers";
 import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
@@ -50,6 +51,7 @@ export async function desktopSignIn(login: string, secret: string, method: "pass
   });
   if (verdict.r !== "ok") return verdict.r;
   (await cookies()).set(SESSION_COOKIE, await issueSessionToken(verdict.u.authUserId!), { httpOnly: true, sameSite: "lax", path: "/", maxAge: SESSION_HOURS * 3600 });
+  forgetRequestCache(); // the rest of this call sees the new sign-in
   await db.update(s.users).set({ lastLoginAt: new Date() }).where(eq(s.users.id, verdict.u.id));
   return "ok";
 }

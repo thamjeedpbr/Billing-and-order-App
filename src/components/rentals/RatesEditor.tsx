@@ -29,8 +29,8 @@ export function RatesEditor({ initial, loadMore, sym, taxes = [] }: { initial: P
       {p.isRentable && p.rentTaxCategoryId && <div className="text-[11px] text-ink-soft">Rental tax: {taxes.find((x) => x.id === p.rentTaxCategoryId)?.name ?? "set"}{p.rentTaxInclusive ? " (in the rate)" : " (added on top)"}</div>}
       {p.isRentable && !p.rentTaxCategoryId && !p.rentTaxInclusive && <div className="text-[11px] text-ink-soft">Tax added on top of the rate</div>}
     </> },
-    { key: "deposit", label: "Deposit", align: "right", render: (p) => (p.deposit ? fmt(p.deposit, sym) : "—") },
-    { key: "units", label: "Units in fleet", align: "right", render: (p) => (p.tracking === "unit" && p.isRentable ? p.units : "—") },
+    { key: "deposit", label: "Deposit", align: "right", card: (p) => (p.deposit ? `Deposit ${fmt(p.deposit, sym)}` : ""), render: (p) => (p.deposit ? fmt(p.deposit, sym) : "—") },
+    { key: "units", label: "Units in fleet", align: "right", card: (p) => (p.tracking === "unit" && p.isRentable ? `${p.units} unit${Number(p.units) === 1 ? "" : "s"}` : ""), render: (p) => (p.tracking === "unit" && p.isRentable ? p.units : "—") },
     { key: "act", label: "", className: "w-24", render: (p) => <Button variant="secondary" className="!h-[30px]" onClick={() => setEdit(p)}>{p.isRentable ? "Edit" : "Rent it"}</Button> },
   ];
   return (<>

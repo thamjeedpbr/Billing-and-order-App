@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Repair CRM mock-up</title>
+<style>
+  :root { --brand:#1B3A8F; --accent:#2F5FD6; --soft:#E8F0FD; --stop:#B3261E; --ink:#121C2E; --ink-2:#5B6882; --line:#D5DEEA; --line-soft:#E6ECF5; --zebra:#F4F7FC; --app:#EEF2FA; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#dfe5ee; color:var(--ink); font:14px/1.4 "IBM Plex Sans",system-ui,sans-serif; font-variant-numeric:tabular-nums; }
+  button,input,select,textarea { font:inherit; color:inherit; } button { cursor:pointer; }
+  :is(button,input,select,textarea):focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  .demo { display:flex; flex-wrap:wrap; gap:8px 10px; align-items:center; padding:10px 16px; background:#fff; border-bottom:1px solid var(--line); } .demo b { margin-right:auto; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:9px; background:#fff; padding:3px; max-width:100%; overflow-x:auto; }
+  .seg button { min-height:30px; padding:0 11px; border:0; border-radius:6px; background:none; font-size:13px; font-weight:500; color:var(--ink-2); white-space:nowrap; } .seg button[aria-pressed=true] { background:var(--brand); color:#fff; }
+  .frame { max-width:1240px; margin:16px auto; background:var(--app); border:1px solid #c9d2df; border-radius:10px; overflow:hidden; }
+  .band { height:46px; background:var(--brand); color:#fff; display:flex; align-items:center; gap:18px; padding:0 14px; font-weight:600; } .band span { font-weight:400; opacity:.85; font-size:13.5px; } .band span.on { opacity:1; font-weight:600; border-bottom:2px solid #fff; padding:12px 0; }
+  .page { padding:14px 16px 20px; display:flex; flex-direction:column; gap:10px; }
+  h1 { margin:0; font-size:20px; } h2 { margin:0; font-size:15px; } .sub { color:var(--ink-2); font-size:13px; }
+  .head { display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; }
+  .bar { display:flex; gap:8px; background:#fff; border:1px solid var(--line); border-radius:10px; padding:8px; }
+  input,select,textarea { width:100%; height:38px; border:1px solid var(--line); border-radius:8px; background:#fff; padding:0 10px; } textarea { height:70px; padding:8px 10px; resize:vertical; }
+  .btn { min-height:38px; border:1px solid var(--line); background:#fff; border-radius:8px; padding:0 13px; font-weight:600; white-space:nowrap; } .btn.p { background:var(--brand); border-color:var(--brand); color:#fff; } .btn.a { color:var(--accent); } .btn:hover { border-color:var(--accent); }
+  .split { display:grid; grid-template-columns:minmax(0,1fr) 340px; gap:10px; align-items:start; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  table { width:100%; border-collapse:collapse; } th { text-align:left; font-size:13px; font-weight:500; color:var(--ink-2); padding:9px 12px; border-bottom:1px solid var(--line); } td { padding:10px 12px; border-bottom:1px solid var(--line-soft); vertical-align:middle; } tr:last-child td { border-bottom:0; }
+  tbody tr { cursor:pointer; } tbody tr:hover { background:var(--zebra); } tbody tr.on { background:var(--soft); }
+  td b { display:block; font-weight:600; } td small { color:var(--ink-2); font-size:12.5px; display:block; }
+  .tag { display:inline-block; border-radius:6px; padding:2px 8px; font-size:12.5px; font-weight:500; background:var(--zebra); color:var(--ink-2); white-space:nowrap; } .tag.b { background:var(--soft); color:var(--brand); } .tag.r { background:#FBE9E7; color:var(--stop); }
+  .side { padding:14px; display:flex; flex-direction:column; gap:12px; } .side hr { width:100%; border:0; border-top:1px solid var(--line-soft); margin:0; }
+  .three { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; } .opt { min-height:38px; border:1px solid var(--line); border-radius:8px; background:#fff; font-weight:500; font-size:13.5px; } .opt[aria-pressed=true] { border:1.5px solid var(--accent); background:var(--soft); color:var(--brand); font-weight:600; }
+  .stars { display:flex; gap:2px; } .stars button { border:0; background:none; font-size:28px; line-height:1; color:#c5d0e2; padding:2px 5px; } .stars button.on { color:var(--accent); }
+  label { display:flex; flex-direction:column; gap:4px; font-size:13px; font-weight:500; color:var(--ink-2); } label :is(input,select,textarea) { font-weight:400; color:var(--ink); font-size:14px; }
+  .msg { background:var(--zebra); border:1px solid var(--line-soft); border-radius:8px; padding:9px 11px; font-size:13.5px; }
+  .hist { display:flex; flex-direction:column; gap:6px; font-size:13px; } .hist span { color:var(--ink-2); }
+  .phone { max-width:390px; border-radius:18px; } .phone .band { justify-content:center; } .phone .band span, .phone .head, .phone .dt { display:none; } .phone .page { padding:10px; }
+  .pc { background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px; } .five { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; border-top:1px solid var(--line-soft); margin-top:10px; padding-top:10px; } .five button { min-height:42px; border:0; border-radius:8px; background:var(--soft); color:var(--brand); font-weight:600; font-size:13px; } .five button.p { background:var(--accent); color:#fff; }
+  .roles { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:10px; } .roles .card { padding:14px; } .roles ul { margin:8px 0 0; padding-left:18px; } .roles li { margin:4px 0; } .roles .no { color:var(--ink-2); }
+  .empty { padding:34px; text-align:center; color:var(--ink-2); }
+  @media (max-width:900px) { .split { grid-template-columns:1fr; } .frame { margin:10px; } .frame:not(.phone) .card { overflow-x:auto; } }
+</style>
+</head>
+<body>
+<div class="demo"><b>Mock-up: Repair CRM (sample data)</b><div class="seg" id="page"></div><div class="seg" id="view"></div></div>
+<div id="app"></div>
+<script>
+const TABS = [["contact","To contact"],["waiting","Message sent"],["callback","Call back"],["done","Feedback received"],["all","All delivered"]];
+const J = [
+  { id:1, n:"Fathima K", m:"+91 98470 00002", job:"JOB-26-0041", it:"Samsung Galaxy A54", w:"Battery", d:"26 Dec", ago:"2 days ago", t:"Anil", s:"contact", h:[] },
+  { id:2, n:"Rahul Menon", m:"+91 98470 00001", job:"JOB-26-0039", it:"Dell Inspiron 15", w:"Keyboard", d:"25 Dec", ago:"3 days ago", t:"Suresh", s:"contact", h:[["27 Dec","Called, no answer","Meera"]] },
+  { id:3, n:"Joseph Mathew", m:"+91 98470 00003", job:"JOB-26-0036", it:"Apple iPhone 13", w:"Display", d:"24 Dec", ago:"4 days ago", t:"Anil", s:"waiting", h:[["24 Dec","Feedback message sent on WhatsApp","Automatic"]] },
+  { id:4, n:"Anitha S", m:"+91 98470 00014", job:"JOB-26-0033", it:"OnePlus Nord 3", w:"Charging port", d:"22 Dec", ago:"6 days ago", t:"Suresh", s:"callback", r:2, c:"Charging is slow again.", next:"Today", h:[["23 Dec","Customer gave 2 stars","Link"],["24 Dec","Called, asked to bring it in","Meera"]] },
+  { id:5, n:"Naveen P", m:"+91 98470 00021", job:"JOB-26-0030", it:"Lenovo Tab M10", w:"Display", d:"20 Dec", ago:"8 days ago", t:"Anil", s:"done", r:5, c:"Fast and neat work.", h:[["21 Dec","Feedback taken on a call","Meera"]] },
+];
+const ST = { contact:["Not contacted",""], waiting:["Message sent","b"], callback:["Call back","r"], done:["Received","b"] };
+let page="crm", view="desktop", tab="contact", sel=1, res="Answered", stars=0, q="", note="";
+const $=(i)=>document.getElementById(i), esc=(x)=>x.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;");
+const seg=(id,opts,cur,fn)=>{ $(id).innerHTML=opts.map(([v,l])=>`<button aria-pressed="${v===cur}" data-v="${v}">${l}</button>`).join(""); $(id).querySelectorAll("button").forEach(b=>b.onclick=()=>fn(b.dataset.v)); };
+const rows=()=>J.filter(j=>(tab==="all"||j.s===tab)&&(j.n+j.m+j.job+j.it).toLowerCase().includes(q.toLowerCase()));
+const tabs=()=>`<div class="seg">${TABS.map(([v,l])=>`<button aria-pressed="${v===tab}" onclick="tab='${v}';pick()">${l} (${v==="all"?J.length:J.filter(j=>j.s===v).length})</button>`).join("")}</div>`;
+const fb=(j)=>j.r?`${"★".repeat(j.r)}<span style="color:#c5d0e2">${"★".repeat(5-j.r)}</span>`:"";
+function pick(){ const r=rows(); sel=r.some(j=>j.id===sel)?sel:r[0]?.id; stars=0; note=""; res="Answered"; draw(); }
+function open_(id){ sel=id; stars=0; note=""; res="Answered"; draw(); if(view==="phone") $("panel")?.scrollIntoView({behavior:"smooth"}); }
+function log(j,t){ j.h.push(["Today",t,"You"]); }
+function send(id){ const j=J.find(x=>x.id===id); log(j,"Feedback message sent on WhatsApp"); if(j.s==="contact") j.s="waiting"; pick(); }
+function save(){ const j=J.find(x=>x.id===sel);
+  if(res==="Answered"){ if(!stars){ $("err").textContent="Pick the stars the customer gave."; return; } j.r=stars; j.c=note; j.s=stars<=3?"callback":"done"; j.next=stars<=3?"Tomorrow":""; log(j,`Feedback taken on a call: ${stars} stars`); }
+  else if(res==="No answer"){ log(j,"Called, no answer"+(note?`: ${note}`:"")); } else { j.s="callback"; j.next=$("next").value||"Tomorrow"; log(j,"Asked to call later"+(note?`: ${note}`:"")); }
+  pick(); }
+function panel(){ const j=J.find(x=>x.id===sel); if(!j) return `<div class="card empty">Pick a job</div>`;
+  return `<div class="card side" id="panel"><div><h2>${j.n}</h2><div class="sub">${j.m}</div><div class="sub">${j.job} · ${j.it} · ${j.w}</div><div class="sub">Delivered ${j.d} by ${j.t}</div></div>
+  <div class="three" style="grid-template-columns:1fr 1fr"><button class="btn p">Call</button><button class="btn a" onclick="send(${j.id})">Send message</button></div>
+  <div class="msg">Hi ${j.n.split(" ")[0]}, how is your ${j.it} after the repair? Rate us here: <u>link</u></div><hr>
+  ${j.r?`<div><div style="color:var(--accent);font-size:20px">${fb(j)}</div>${j.c?`<div>“${esc(j.c)}”</div>`:""}${j.next?`<div class="sub">Call back: ${j.next}</div>`:""}</div><hr>`:""}
+  <h2>Write down the call</h2><div class="three">${["Answered","No answer","Call later"].map(x=>`<button class="opt" aria-pressed="${x===res}" onclick="res='${x}';draw()">${x}</button>`).join("")}</div>
+  ${res==="Answered"?`<div class="stars" role="group" aria-label="Stars">${[1,2,3,4,5].map(n=>`<button class="${n<=stars?"on":""}" aria-label="${n} stars" onclick="stars=${n};draw()">★</button>`).join("")}</div>`:""}
+  ${res==="Call later"?`<label>Call again on<input type="date" id="next"></label>`:""}
+  <label>${res==="Answered"?"What the customer said":"Note"}<textarea oninput="note=this.value">${esc(note)}</textarea></label><div id="err" style="color:var(--stop);font-size:13px"></div>
+  <button class="btn p" onclick="save()">Save</button>
+  ${j.h.length?`<hr><h2>History</h2><div class="hist">${[...j.h].reverse().map(([d,t,b])=>`<div>${t}<br><span>${d} · ${b}</span></div>`).join("")}</div>`:""}</div>`; }
+function crm(){ const r=rows();
+  const list=view==="phone"? r.map(j=>`<div class="pc"><b>${j.n}</b><div class="sub">${j.job} · ${j.it}</div><div class="sub">Delivered ${j.d}, ${j.ago} · ${j.t}</div><div style="margin-top:6px"><span class="tag ${ST[j.s][1]}">${ST[j.s][0]}</span> <span style="color:var(--accent)">${fb(j)}</span></div><div class="five"><button class="p">Call</button><button onclick="send(${j.id})">Message</button><button onclick="open_(${j.id})">Write</button><button>Job</button></div></div>`).join("")||`<div class="card empty">Nobody here</div>`
+   : `<div class="card">${r.length?`<table><thead><tr><th>Customer</th><th>Repair</th><th>Delivered</th><th>Technician</th><th>Feedback</th><th>Last contact</th></tr></thead><tbody>${r.map(j=>{const l=j.h[j.h.length-1];return `<tr class="${j.id===sel?"on":""}" onclick="open_(${j.id})"><td><b>${j.n}</b><small>${j.m}</small></td><td><b>${j.it}</b><small>${j.job} · ${j.w}</small></td><td>${j.d}<small>${j.ago}</small></td><td>${j.t}</td><td><span class="tag ${ST[j.s][1]}">${ST[j.s][0]}</span>${j.r?`<small style="color:var(--accent)">${fb(j)}</small>`:""}</td><td>${l?`${l[1]}<small>${l[0]}</small>`:`<span class="sub">None</span>`}</td></tr>`;}).join("")}</tbody></table>`:`<div class="empty">Nobody here</div>`}</div>`;
+  return `<div class="head"><h1>Repair CRM</h1><span class="sub">Every delivered repair: who to call, who was messaged, what they said</span></div>${tabs()}
+  <div class="bar"><input id="q" aria-label="Search" placeholder="Customer, mobile, job no. or item" value="${esc(q)}"><button class="btn dt">Delivered: last 30 days</button><button class="btn dt">Every technician</button></div>
+  ${view==="phone"?list+(r.length?panel():""):`<div class="split">${list}${panel()}</div>`}`; }
+const ROLES=[["Repair technician","The Technician role that exists today",["Sees only the jobs given to them","Changes status, adds parts, logs time, checks the item","Takes photos and videos, prints the job card","Sees the feedback on their own work"],["No prices, profit, customer calls or settings"]],
+ ["Repair manager","New",["Sees every job in their branches","Takes jobs in, assigns technicians, approves estimates, changes prices, delivers","Uses the CRM: calls, messages, writes feedback, closes call backs","Sees all repair reports, staff ratings and repair settings"],["No sales, purchases, accounts, users or roles","Cannot delete jobs"]]];
+function roles(){ return `<div class="head"><h1>Roles for repair shops</h1><span class="sub">Given to a user in Users; every line can be changed in Roles</span></div><div class="roles">${ROLES.map(([n,s,y,x])=>`<div class="card"><h2>${n}</h2><div class="sub">${s}</div><ul>${y.map(t=>`<li>${t}</li>`).join("")}</ul><ul class="no">${x.map(t=>`<li>${t}</li>`).join("")}</ul></div>`).join("")}</div>`; }
+function draw(){ seg("page",[["crm","CRM"],["roles","Roles"]],page,v=>{page=v;draw();}); seg("view",[["desktop","Desktop"],["phone","Phone"]],view,v=>{view=v;draw();});
+  $("app").innerHTML=`<div class="frame ${view==="phone"?"phone":""}"><div class="band">${view==="phone"?(page==="crm"?"Repair CRM":"Roles"):"Quikpair ERP"}<span>Repair</span><span class="on">CRM</span><span>Feedback</span><span>Reports</span></div><div class="page">${page==="crm"?crm():roles()}</div></div>`;
+  const i=$("q"); if(i) i.oninput=()=>{ q=i.value; const p=i.selectionStart; draw(); $("q").focus(); $("q").setSelectionRange(p,p); }; }
+draw();
+</script>
+</body>
+</html>

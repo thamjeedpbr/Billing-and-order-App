@@ -94,6 +94,8 @@ export async function recordOnlinePaymentTx(tx: Tx, businessId: number, onlineId
   const { methodId, accountId } = await razorpayMethodTx(tx, businessId);
   const amount = new Decimal(op.amount);
   let paymentId: number;
+  /** money no order or bill took, from a guest without a name on file */
+  let nobodys = false;
 
   if (op.purpose === "order") {
     const [d] = await tx.select().from(s.documents).where(and(eq(s.documents.id, op.documentId!), eq(s.documents.businessId, businessId))).for("update");
@@ -115,18 +117,20 @@ export async function recordOnlinePaymentTx(tx: Tx, businessId: number, onlineId
       let put = amount;
       if (target !== d.id) { const [bill] = await tx.select({ due: sql<string>`(grand_total - paid_total)::text` }).from(s.documents).where(eq(s.documents.id, target)); put = Decimal.min(amount, bill!.due); }
       if (put.gt(0)) { await tx.insert(s.paymentAllocations).values({ paymentId, documentId: target, amount: put.toFixed(4) }); await refreshPaid(tx, target); }
-    }
+      if (put.lt(amount)) nobodys = await isWalkIn(tx, op.contactId);
+    } else nobodys = await isWalkIn(tx, op.contactId);
     // ZATCA Phase 2: whatever of it isn't on a bill (an open order's deposit, or kept by the customer) is an advance —
     // its advance tax invoice (docs/36 B2; only the part not set against a bill is invoiced)
     await issueAdvanceInvoiceTx(tx, actor, { paymentIds: [paymentId], what: d.docNo ? `order ${d.docNo}` : "order" });
     const meta = (d.meta ?? {}) as Record<string, unknown> & { online?: Record<string, unknown> };
     await tx.update(s.documents).set({ meta: { ...meta, online: { ...meta.online, paymentStatus: "paid" } }, updatedAt: new Date() }).where(eq(s.documents.id, d.id));
+    await endUnpaidJobTx(tx, d.businessId, d.id);
   } else {
     const r = await settleContactTx(tx, actor, {
       contactId: op.contactId, direction: "in", amount: amount.toNumber(), paymentMethodId: methodId, accountId, paidAt: new Date().toISOString(),
       referenceNo: p.id, note: `Paid online${p.method ? ` (${p.method})` : ""}`,
       allocations: op.purpose === "bill" && op.documentId ? [{ documentId: op.documentId, amount: amount.toNumber() }] : null, applyTo: null,
-    });
+    }, { anyBranch: true });
     paymentId = r.id;
   }
   await tx.update(s.ecomOnlinePayments).set({ status: "paid", rzpPaymentId: p.id, method: p.method ?? null, error: null, paymentId, paidAt: new Date() }).where(eq(s.ecomOnlinePayments.id, op.id));
@@ -135,9 +139,13 @@ export async function recordOnlinePaymentTx(tx: Tx, businessId: number, onlineId
   if (op.purpose === "order") {
     const [d] = await tx.select({ status: s.documents.status }).from(s.documents).where(eq(s.documents.id, op.documentId!));
     if (d?.status === "cancelled") await requestRefundTx(tx, businessId, actor.user.id, op.id, null, "The order was cancelled before the payment came in");
+    // already paid at the counter, by a guest on the walk-in customer: an advance there would belong to nobody
+    else if (nobodys) await requestRefundTx(tx, businessId, actor.user.id, op.id, null, "The order was already paid at the shop");
   }
   return { recorded: true, paymentId };
 }
+
+const isWalkIn = async (tx: Tx, contactId: number) => !!(await tx.select({ d: s.contacts.isDefault }).from(s.contacts).where(eq(s.contacts.id, contactId)))[0]?.d;
 
 /** What can still be refunded on an online payment, and the order allocation it may come out of. */
 async function refundRoomTx(tx: Tx, op: OnlinePayment) {
@@ -205,6 +213,17 @@ export async function refundOrderOnlineTx(tx: Tx, businessId: number, userId: nu
   return out;
 }
 
+/** Ask Razorpay for refunds just recorded on an order; a blip is left to the razorpay_refund job. */
+export async function sendOrderRefunds(businessId: number, documentId: number, made: Array<{ refundPaymentId: number }>) {
+  if (!made.length) return;
+  const db = await getDb();
+  const ops = await db.select({ id: s.ecomOnlinePayments.id, refunds: s.ecomOnlinePayments.refunds }).from(s.ecomOnlinePayments).where(and(eq(s.ecomOnlinePayments.businessId, businessId), eq(s.ecomOnlinePayments.documentId, documentId)));
+  for (const m of made) {
+    const op = ops.find((x) => x.refunds.some((r) => r.paymentId === m.refundPaymentId));
+    if (op) { try { await runRefund(businessId, op.id, m.refundPaymentId); } catch { /* the job retries */ } }
+  }
+}
+
 /** What is paid online on this order and not refunded (for a cancel that must refund it). */
 export async function onlinePaidOnOrder(tx: Tx, businessId: number, documentId: number): Promise<Decimal> {
   const ops = await tx.select().from(s.ecomOnlinePayments)
@@ -216,12 +235,13 @@ export async function onlinePaidOnOrder(tx: Tx, businessId: number, documentId: 
 
 /**
  * Billing an order paid online (sales-orders.ts): what was paid over the weighed bill is refunded through Razorpay or
- * kept as the customer's advance, as the shop's "When the bill is less" says. Returns the payment ids to keep.
+ * kept as the customer's advance, as the shop's "When the bill is less" says (a walk-in's is always refunded). Returns the payment ids to keep.
  */
 export async function keepExcessOf(tx: Tx, businessId: number, paymentIds: number[]): Promise<Set<number>> {
   if (!paymentIds.length) return new Set();
   const rows = await tx.select({ paymentId: s.ecomOnlinePayments.paymentId, whenLess: s.ecomPaymentAccounts.whenLess }).from(s.ecomOnlinePayments)
     .innerJoin(s.ecomPaymentAccounts, and(eq(s.ecomPaymentAccounts.businessId, s.ecomOnlinePayments.businessId), eq(s.ecomPaymentAccounts.mode, s.ecomOnlinePayments.mode)))
+    .innerJoin(s.contacts, and(eq(s.contacts.id, s.ecomOnlinePayments.contactId), eq(s.contacts.isDefault, false)))
     .where(and(eq(s.ecomOnlinePayments.businessId, businessId), inArray(s.ecomOnlinePayments.paymentId, paymentIds)));
   return new Set(rows.filter((r) => r.whenLess === "keep").map((r) => r.paymentId!));
 }
@@ -317,4 +337,11 @@ export async function onlinePaymentsOfOrder(businessId: number, documentId: numb
   const out = [];
   for (const r of rows) out.push({ ...r, refundable: r.status === "paid" ? (await db.transaction((tx) => refundableTx(tx, r))).toFixed(2) : "0.00" });
   return out;
+}
+
+/** docs/41 §5 — the job that drops a table's order still unpaid after 30 minutes. */
+export const unpaidJobKey = (businessId: number, documentId: number) => `qr-unpaid:${businessId}:${documentId}`;
+/** Paid, cancelled or paid to the staff instead: nothing left to drop. The job runner takes a few jobs at a time for every shop, so it shouldn't meet these. */
+export async function endUnpaidJobTx(tx: Tx, businessId: number, documentId: number) {
+  await tx.update(s.jobs).set({ status: "done", finishedAt: new Date() }).where(and(eq(s.jobs.idempotencyKey, unpaidJobKey(businessId, documentId)), eq(s.jobs.status, "queued")));
 }

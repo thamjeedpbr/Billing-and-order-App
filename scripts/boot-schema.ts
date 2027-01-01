@@ -27,6 +27,7 @@ export async function bootSchema(url: string, dir = migrationsDir(), node = proc
     for (const f of readdirSync(path.join(dir, "custom")).filter((f) => f.endsWith(".sql")).sort()) await client.unsafe(readFileSync(path.join(dir, "custom", f), "utf8"));
     await seedPermissionRegistry(db as never);
     if (node) await setNode(client, node);
+    await client`delete from sync_closed`; // this PC was a counter for a while (docs/40 §5) and is set up to work here again
   } finally {
     await client.end();
   }

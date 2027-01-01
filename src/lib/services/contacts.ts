@@ -11,10 +11,12 @@ import { contactSchema, type ContactInput } from "@/lib/validation/contacts";
 import { saveAddresses } from "./contact-addresses";
 import type { ActionResult } from "@/lib/validation/common";
 import { ulid } from "ulid";
+import { linkBusiness, publicToken } from "@/lib/db/tenant";
 import { businessCountry } from "@/lib/countries";
 import { normalizePhone } from "@/lib/phone";
 import { nextContactCode } from "./contact-code";
 import { logEvent } from "@/lib/db/log";
+import { assertOpeningOpen, signedOpening } from "./period-lock";
 import { taxWords } from "@/lib/tax-system";
 import { uaeGstType, uaeTaxProblem } from "@/lib/uae/scope";
 
@@ -55,6 +57,8 @@ function mobileKey(raw: string, business: Session["business"]): string {
   return (n.ok && n.value ? n.value : String(raw ?? "")).replace(/\D/g, "");
 }
 
+const openingOf = (c: { openingBalance: string | number; openingBalanceType: string }) => signedOpening(c.openingBalance, c.openingBalanceType === "payable");
+
 function permFor(kind: string, op: "create" | "update") { return kind === "supplier" ? `contact.supplier.${op}` : `contact.customer.${op}`; }
 
 /** The permission follows the kind being created: supplier staff need only the supplier key, "both" needs both. */
@@ -62,13 +66,14 @@ const createContactAs = (permission: string) => action({
   schema: contactSchema, permission,
   run: async (raw, session) => {
     if (raw.kind === "both" && !can(session, "contact.supplier.create")) throw new AppError("You need permission: contact.supplier.create");
-    const input = withPhones(raw, session.business);
+    const input = withPriceGroup(session, withPhones(raw, session.business), null);
     const db = await getDb();
     const bid = session.business!.id;
     await assertGroups(db, bid, input);
     const id = await db.transaction(async (tx) => {
+      await assertOpeningOpen(tx, bid, signedOpening(0), openingOf(input));
       const [row] = await tx.insert(s.contacts).values({
-        ...toRow(input), businessId: bid, code: input.code || (await nextCode(tx, bid, input.kind)), displayName: displayName(input), publicToken: ulid().toLowerCase(), createdBy: session.user.id,
+        ...toRow(input), businessId: bid, code: input.code || (await nextCode(tx, bid, input.kind)), displayName: displayName(input), publicToken: publicToken(await linkBusiness(tx, bid), ulid().toLowerCase()), createdBy: session.user.id,
       }).returning({ id: s.contacts.id });
       await saveAddresses(tx, row!.id, input);
       await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "contact", entityId: row!.id, action: "created" });
@@ -81,6 +86,16 @@ const createContactAs = (permission: string) => action({
 export async function createContact(raw: unknown): Promise<ActionResult<{ id: number }>> {
   const kind = (raw as { kind?: unknown } | null)?.kind;
   return createContactAs(kind === "supplier" ? "contact.supplier.create" : "contact.customer.create")(raw);
+}
+/**
+ * The price group decides what the customer pays, so it has its own permission. Without it the saved one stays (a form
+ * that doesn't show the field sends none) and another one is refused.
+ */
+const SET_PRICE_GROUP = "contact.customer.set_price_group";
+function withPriceGroup<T extends ContactInput>(session: Session, input: T, saved: number | null): T {
+  if (can(session, SET_PRICE_GROUP) || input.priceGroupId === saved) return input;
+  if (input.priceGroupId != null) throw new AppError(`You need permission: ${SET_PRICE_GROUP}`, "priceGroupId");
+  return { ...input, priceGroupId: saved };
 }
 /** Group ids come from the client: they must be this business's. */
 async function assertGroups(db: Tx, bid: number, input: ContactInput) {
@@ -98,14 +113,17 @@ export async function updateContact(id: number, raw: unknown): Promise<ActionRes
   }
   try {
     const session = await requireSession();
-    const input = withPhones(parsed.data, session.business);
+    const typed = withPhones(parsed.data, session.business);
     const db = await getDb(); const bid = session.business!.id;
     // The permission follows what the contact IS (stored kind), and what it is being turned into — never just the posted kind.
     const cur = await db.query.contacts.findFirst({ where: and(eq(s.contacts.id, id), eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt)) });
     if (!cur) return { ok: false, error: { code: "CONFLICT", message: "Contact not found" } };
-    for (const k of new Set([cur.kind, input.kind])) for (const key of k === "both" ? ["contact.customer.update", "contact.supplier.update"] : [permFor(k, "update")]) if (!can(session, key)) return { ok: false, error: { code: "FORBIDDEN", message: `You need permission: ${key}` } };
+    for (const k of new Set([cur.kind, typed.kind])) for (const key of k === "both" ? ["contact.customer.update", "contact.supplier.update"] : [permFor(k, "update")]) if (!can(session, key)) return { ok: false, error: { code: "FORBIDDEN", message: `You need permission: ${key}` } };
+    const input = withPriceGroup(session, typed, cur.priceGroupId);
     await assertGroups(db, bid, input);
     await db.transaction(async (tx) => {
+      const [was] = await tx.select({ openingBalance: s.contacts.openingBalance, openingBalanceType: s.contacts.openingBalanceType }).from(s.contacts).where(and(eq(s.contacts.id, id), eq(s.contacts.businessId, bid))).for("update");
+      await assertOpeningOpen(tx, bid, openingOf(was!), openingOf(input));
       await tx.update(s.contacts).set({ ...toRow(input), displayName: displayName(input), updatedAt: new Date() }).where(and(eq(s.contacts.id, id), eq(s.contacts.businessId, bid)));
       await saveAddresses(tx, id, input); // only after the business-scoped lookup above: addresses carry no business_id of their own
       await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "contact", entityId: id, action: "updated" });
@@ -129,6 +147,7 @@ function toRow(i: ContactInput) {
     whatsappOptOut: i.whatsappOptOut, notes: i.notes,
     // only when the form sent them (Saudi businesses): others keep what is saved
     ...(i.buyerIdScheme !== undefined ? { buyerIdScheme: i.buyerIdScheme, buyerId: i.buyerIdScheme ? i.buyerId ?? null : null } : {}),
+    ...(i.buyerIdAuthority !== undefined ? { buyerIdAuthority: i.buyerIdScheme ? i.buyerIdAuthority : null } : {}),
     ...(i.einvExcluded !== undefined ? { einvExcluded: i.einvExcluded } : {}),
   };
 }
@@ -155,7 +174,7 @@ export async function contactFormAction(id: number | null, _prev: ActionResult<{
 
 // ---------- queries (not actions) ----------
 export type ContactListQuery = { kind?: "customer" | "supplier"; search?: string; page?: number; pageSize?: number; status?: "active" | "inactive" | "all"; sort?: string; groupId?: number | null; due?: "any" | "due" | "overdue" | "credit" | "none" };
-export async function listContacts(session: Session, q: ContactListQuery) {
+export async function listContacts(session: Session, q: ContactListQuery & { noCount?: boolean }) {
   assertServerSession(session);
   const db = await getDb();
   const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 25;
@@ -177,7 +196,7 @@ export async function listContacts(session: Session, q: ContactListQuery) {
   const rows = await db.select({ c: s.contacts, balance: b.balance, oldestOpen: b.oldestOpen, lastActivity: b.lastActivity, group: s.customerGroups.name })
     .from(s.contacts).leftJoin(s.customerGroups, eq(s.customerGroups.id, s.contacts.customerGroupId))
     .where(where).orderBy(q.sort?.startsWith("-") || !q.sort ? desc(col) : asc(col), desc(s.contacts.id) /* tiebreak: stable pages */).limit(pageSize).offset((page - 1) * pageSize);
-  const cnt = await db.select({ n: sql<number>`count(*)` }).from(s.contacts).where(where);
+  const cnt = q.noCount ? [{ n: -1 }] : await db.select({ n: sql<number>`count(*)` }).from(s.contacts).where(where);
   const today = Date.now();
   return {
     rows: rows.map((r) => ({ ...r.c, balance: r.balance, group: r.group, lastActivity: r.lastActivity,
@@ -286,13 +305,15 @@ export async function importContacts(kind: "customer" | "supplier", rows: Import
     try {
       const input = parsed.data;
       const id = await db.transaction(async (tx) => {
-        const [row] = await tx.insert(s.contacts).values({ ...toRow(input), businessId: bid, code: input.code || (await nextCode(tx, bid, input.kind)), displayName: displayName(input), publicToken: ulid().toLowerCase(), createdBy: session.user.id }).returning({ id: s.contacts.id });
+        await assertOpeningOpen(tx, bid, signedOpening(0), openingOf(input));
+        const [row] = await tx.insert(s.contacts).values({ ...toRow(input), businessId: bid, code: input.code || (await nextCode(tx, bid, input.kind)), displayName: displayName(input), publicToken: publicToken(await linkBusiness(tx, bid), ulid().toLowerCase()), createdBy: session.user.id }).returning({ id: s.contacts.id });
         await saveAddresses(tx, row!.id, input);
         await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "contact", entityId: row!.id, action: "imported" });
         return row!.id;
       });
       results.push({ row: rowNo, ok: true, id, name: displayName(input) });
     } catch (e) {
+      if (e instanceof AppError) { results.push({ row: rowNo, ok: false, name: name || biz, error: e.message }); continue; }
       const msg = e instanceof Error ? `${e.message} ${e.cause instanceof Error ? e.cause.message : ""}` : "";
       results.push({ row: rowNo, ok: false, name: name || biz, error: /contacts_code|unique/i.test(msg) ? "Code already in use" : "Could not save this row" });
     }

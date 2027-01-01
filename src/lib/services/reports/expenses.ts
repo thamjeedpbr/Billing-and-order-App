@@ -2,7 +2,7 @@ import "server-only";
 import { sql, type SQL } from "drizzle-orm";
 import type { Session } from "@/lib/auth/session";
 import type { ReportDef, ReportFilters, ReportResult } from "@/lib/reports/types";
-import { window, localDay, locScope, pick, optionRows, userName, n2, capRows } from "@/lib/reports/sql";
+import { NOT_ASSET, window, localDay, locScope, pick, optionRows, userName, n2, capRows, dayClock } from "@/lib/reports/sql";
 
 /**
  * Expense reports (modules/reports.md §Expenses). An expense is a document of type 'expense' (services/expenses.ts):
@@ -16,7 +16,7 @@ const MAX = 2000;
 
 /** Final expenses inside the window and the user's locations. */
 function docWhere(session: Session, f: ReportFilters): SQL {
-  return sql`d.business_id = ${bidOf(session)} and d.type = 'expense' and d.status = 'final'
+  return sql`d.business_id = ${bidOf(session)} and d.type = 'expense' and d.status = 'final' and ${NOT_ASSET}
     and ${window(f, "d.doc_date")} and ${locScope(session, f, "d.location_id")}`;
 }
 
@@ -72,7 +72,7 @@ async function expenses(session: Session, f: ReportFilters): Promise<ReportResul
       { label: "Paid", value: n2(paid), tone: "green" },
       { label: "Due", value: n2(total - paid), tone: total - paid > 0.005 ? "red" : "neutral" },
     ],
-    note: "Booked (final) expenses in the window; cancelled ones are left out. Amount is inclusive of tax; Due = amount − what has been paid against it.",
+    note: "Booked (final) expenses in the window; cancelled ones and assets bought are left out. Amount is inclusive of tax; Due = amount − what has been paid against it.",
   };
 }
 
@@ -91,7 +91,7 @@ const GROUP_KEYS = Object.keys(GROUPS) as GroupKey[];
 function groupExprs(g: GroupKey, f: ReportFilters) {
   const G = GROUPS[g];
   if (g === "day") { const day = localDay(f, "d.doc_date"); return { ...G, key: day, name: day }; }
-  if (g === "month") { const month = sql`to_char(d.doc_date at time zone ${f.tz}, 'YYYY-MM')`; return { ...G, key: month, name: month }; }
+  if (g === "month") { const month = sql`to_char(${dayClock(f, "d.doc_date")}, 'YYYY-MM')`; return { ...G, key: month, name: month }; }
   return G;
 }
 

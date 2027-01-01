@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { InCard } from "./RowActions";
 
 /**
  * Server-paged grid with scroll-to-load-more (Quikpair useInfiniteScroll pattern).
@@ -12,7 +13,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
  * `mobile`: where the column goes in the phone card (< 640 px), which replaces the table there:
  * title (first line) · sub (small grey lines, at most two) · value (right, bold) · badge (right, under the value) · hide.
  * Left out on every column → worked out: first column = title, last right-aligned = value, a status/payment column =
- * badge, the next two = sub, "act"/"pick" hidden when the row opens a page.
+ * badge, the next two = sub, "act" = the row of buttons under the card, "pick" hidden.
  */
 export type MobileSlot = "title" | "sub" | "value" | "badge" | "actions" | "hide";
 /** `card`: a shorter version of the cell for the phone card (falls back to `render`). */
@@ -20,12 +21,12 @@ export type Col<T> = { key: string; label: ReactNode; sort?: string; align?: "ri
 
 const BADGE_KEYS = new Set(["pay", "status", "state", "payment"]);
 /** Each column's place in the phone card (see `MobileSlot`). */
-export function mobileSlots<T>(columns: Col<T>[], opensPage: boolean): Map<string, MobileSlot> {
+export function mobileSlots<T>(columns: Col<T>[]): Map<string, MobileSlot> {
   const m = new Map<string, MobileSlot>();
-  if (columns.some((c) => c.mobile)) { for (const c of columns) m.set(c.key, c.mobile ?? "hide"); return m; }
+  if (columns.some((c) => c.mobile)) { for (const c of columns) m.set(c.key, c.mobile ?? (c.key === "act" ? "actions" : "hide")); return m; }
   const rest = columns.filter((c) => {
     if (c.key === "pick") { m.set(c.key, "hide"); return false; }
-    if (c.key === "act") { m.set(c.key, opensPage ? "hide" : "actions"); return false; }
+    if (c.key === "act") { m.set(c.key, "actions"); return false; }
     return true;
   });
   const title = rest[0]; if (title) m.set(title.key, "title");
@@ -45,13 +46,15 @@ export type Page<T> = { rows: T[]; total: number; page: number; pageSize: number
 export type RowKeys = { hints?: Array<[key: string, label: string]> };
 const TYPING = /^(INPUT|TEXTAREA|SELECT)$/;
 
-export function InfiniteTable<T>({ columns, initial, loadMore, rowKey, rowHref, sort, sortLink, empty, selected, rowClassName, mobileCard, keys }: {
+export function InfiniteTable<T>({ columns, initial, loadMore, rowKey, rowHref, sort, sortLink, empty, selected, rowClassName, mobileCard, keys, topRows }: {
   columns: Col<T>[]; initial: Page<T>; loadMore: (page: number) => Promise<{ rows: T[]; total: number }>; rowKey: (r: T) => string | number; rowHref?: (r: T) => string;
   sort?: string; sortLink?: string; empty?: ReactNode; selected?: (r: T) => boolean; rowClassName?: (r: T) => string | undefined;
   /** Phones: draw each row as this card instead of the card built from the columns' slots. */
   mobileCard?: (r: T, i: number) => ReactNode;
   /** Turn on the keyboard row cursor (see RowKeys). */
   keys?: RowKeys;
+  /** Rows the screen itself holds (new, not saved yet), above the server's; not counted in "Showing n of m". */
+  topRows?: T[];
 }) {
   const [rows, setRows] = useState(initial.rows); const [page, setPage] = useState(initial.page); const [total, setTotal] = useState(initial.total);
   const [loading, setLoading] = useState(false); const [error, setError] = useState<string | null>(null);
@@ -67,7 +70,8 @@ export function InfiniteTable<T>({ columns, initial, loadMore, rowKey, rowHref, 
       const r = await loadMore(page + 1);
       // Offset paging on a live list can hand back a row we already show (a new row pushed it down a page): skip it.
       setRows((x) => { const seen = new Set(x.map(rowKey)); return [...x, ...r.rows.filter((row) => !seen.has(rowKey(row)))]; });
-      setTotal(r.rows.length ? r.total : rows.length); setPage((p) => p + 1); // an empty page = the end, even if the count moved
+      // an empty page = the end, even if the count moved; -1 = a later page that wasn't counted again (noCount)
+      setTotal((t) => (r.rows.length ? (r.total >= 0 ? r.total : t) : rows.length)); setPage((p) => p + 1);
     }
     catch (e) { setError((e as Error).message || "Could not load more"); }
     finally { busy.current = false; setLoading(false); }
@@ -117,20 +121,21 @@ export function InfiniteTable<T>({ columns, initial, loadMore, rowKey, rowHref, 
   }, [keys, router]);
   useEffect(() => { if (cur >= 0) tbody.current?.querySelectorAll<HTMLElement>("tr[data-row]")[cur]?.scrollIntoView({ block: "nearest" }); }, [cur]);
 
-  const slots = mobileSlots(columns, !!rowHref);
+  const all = topRows?.length ? [...topRows, ...rows] : rows;
+  const slots = mobileSlots(columns);
   const inSlot = (slot: MobileSlot) => columns.filter((c) => slots.get(c.key) === slot);
   const [titleCols, subCols, valueCols, badgeCols, actionCols] = [inSlot("title"), inSlot("sub"), inSlot("value"), inSlot("badge"), inSlot("actions")];
   const cell = (c: Col<T>, r: T, i: number) => (c.card ?? c.render)(r, i);
   return (
     // no overflow here: the page (<main>) is the one scroll container, so the column headings can pin under the toolbar
-    <div className="rounded-[10px] border border-line bg-white">
+    <div className="rounded-[10px] border border-line bg-white max-sm:rounded-none max-sm:border-0 max-sm:bg-transparent">
       {/* Phones: a two-line card per row (docs/24 §4); the table below takes over from 640 px */}
-      <ul className={mobileCard ? "flex flex-col gap-2 bg-zebra p-2 sm:hidden" : "divide-y divide-line-soft sm:hidden"}>
-        {rows.length === 0 && <li>{empty ?? <div className="py-10 text-center text-ink-soft">Nothing here yet.</div>}</li>}
-        {mobileCard && rows.map((r, i) => <li key={rowKey(r)}>{mobileCard(r, i)}</li>)}
-        {!mobileCard && rows.map((r, i) => (
+      <ul className="flex flex-col gap-2.5 sm:hidden">
+        {all.length === 0 && <li>{empty ?? <div className="py-10 text-center text-ink-soft">Nothing here yet.</div>}</li>}
+        {mobileCard && all.map((r, i) => <li key={rowKey(r)} data-card-href={rowHref?.(r)}><InCard value>{mobileCard(r, i)}</InCard></li>)}
+        {!mobileCard && all.map((r, i) => (
           <li key={rowKey(r)} data-card-href={rowHref?.(r)} data-selected={selected?.(r) ? "true" : undefined}
-            className={["flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 data-[selected=true]:bg-sel", rowHref ? "cursor-pointer active:bg-zebra" : "", rowClassName?.(r) ?? ""].join(" ")}>
+            className={["flex flex-wrap items-start gap-x-3 gap-y-2.5 rounded-xl border border-line bg-white px-3.5 py-3 shadow-[var(--shadow)] data-[selected=true]:border-accent data-[selected=true]:bg-sel", rowHref ? "cursor-pointer active:bg-zebra" : "", rowClassName?.(r) ?? ""].join(" ")}>
             <div className="min-w-0 flex-1">
               {titleCols.map((c) => <div key={c.key} className="min-w-0 truncate text-[15px] font-semibold text-ink [&_*]:!whitespace-normal">{cell(c, r, i)}</div>)}
               {subCols.map((c) => <div key={c.key} className="mt-0.5 min-w-0 truncate text-[13px] text-ink-soft">{cell(c, r, i)}</div>)}
@@ -141,8 +146,8 @@ export function InfiniteTable<T>({ columns, initial, loadMore, rowKey, rowHref, 
                 {badgeCols.map((c) => <div key={c.key} className="text-[12.5px]">{cell(c, r, i)}</div>)}
               </div>
             )}
-            {/* actions get their own row under the card: buttons need the width */}
-            {actionCols.map((c) => <div key={c.key} className="flex w-full justify-end [&_button]:min-h-9 [&_a]:min-h-9">{cell(c, r, i)}</div>)}
+            {/* the row's buttons: RowActions / MoreMenu draw as one line of words here (CardRow) */}
+            {actionCols.map((c) => <div key={c.key} className="card-foot w-full"><InCard value>{cell(c, r, i)}</InCard></div>)}
           </li>
         ))}
       </ul>
@@ -152,11 +157,11 @@ export function InfiniteTable<T>({ columns, initial, loadMore, rowKey, rowHref, 
           return <th key={c.key} className={[c.align === "right" ? "num" : "", c.className ?? ""].join(" ")}>{c.sort && sortLink ? <Link prefetch={false} href={sortLink.replace("__SORT__", encodeURIComponent(active && !desc ? `-${c.sort}` : c.sort))} className={active ? "!text-brand-2" : ""}>{c.label}<span className={active ? "" : "opacity-30"}>{active && desc ? "▼" : "▲"}</span></Link> : c.label}</th>;
         })}</tr></thead>
         <tbody ref={tbody}>
-          {rows.length === 0 && <tr><td colSpan={columns.length} className="!p-0">{empty ?? <div className="py-10 text-center text-ink-soft">Nothing here yet.</div>}</td></tr>}
-          {rows.map((r, i) => <tr key={rowKey(r)} data-row="" data-href={rowHref?.(r)} data-selected={selected?.(r) ? "true" : undefined} data-cur={keys && cur === i ? "true" : undefined} className={rowClassName?.(r)}>{columns.map((c) => <td key={c.key} className={[c.align === "right" ? "num" : "", c.className ?? ""].join(" ")}>{c.render(r, i)}</td>)}</tr>)}
+          {all.length === 0 && <tr><td colSpan={columns.length} className="!p-0">{empty ?? <div className="py-10 text-center text-ink-soft">Nothing here yet.</div>}</td></tr>}
+          {all.map((r, i) => <tr key={rowKey(r)} data-row="" data-href={rowHref?.(r)} data-selected={selected?.(r) ? "true" : undefined} data-cur={keys && cur === i ? "true" : undefined} className={rowClassName?.(r)}>{columns.map((c) => <td key={c.key} className={[c.align === "right" ? "num" : "", c.className ?? ""].join(" ")}>{c.render(r, i)}</td>)}</tr>)}
         </tbody>
       </table>
-      <div ref={sentinel} className="flex items-center justify-between border-t border-line-soft bg-zebra px-3 py-1.5 text-[12px] text-ink-soft">
+      <div ref={sentinel} className={`flex items-center justify-between border-t border-line-soft bg-zebra px-3 py-1.5 text-[12px] text-ink-soft max-sm:border-0 max-sm:bg-transparent max-sm:px-1 ${rows.length ? "" : "max-sm:hidden"}`}>
         <span className="flex items-center gap-3">
           {keys && rows.length > 0 && (
             <span className="flex items-center gap-3 max-lg:hidden" aria-label="Keys for this list">

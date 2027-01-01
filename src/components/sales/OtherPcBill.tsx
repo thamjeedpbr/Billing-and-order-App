@@ -32,7 +32,7 @@ export function OtherPcBill({ id, owner, canAsk, canTakeOver }: { id: number; ow
         <div className="flex flex-col gap-3">
           <p className="text-[13px]">Bills belong to the counter that made them. Say what should change — it shows on Settings › Conflicts on every PC, and someone on {where(owner)} makes the change and marks it done.</p>
           <label className="text-[12px] font-medium text-ink-soft">What should change
-            <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. 2 kg chicken, not 3 — customer name Ravi" className="mt-1" autoFocus />
+            <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. 2 kg rice, not 3 — customer name Ravi" className="mt-1" autoFocus />
           </label>
           <div className="flex justify-end gap-1.5">
             <Button type="button" variant="secondary" onClick={() => setOpen(false)}>Back</Button>

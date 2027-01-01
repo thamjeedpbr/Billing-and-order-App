@@ -6,6 +6,7 @@ import { businessCountry } from "@/lib/countries";
 import { displayTimeZone } from "@/lib/format";
 import { taxWords } from "@/lib/tax-system";
 import { buildSalePrintDoc } from "@/lib/print/build/sale";
+import { businessDarkness } from "@/lib/print/settings";
 import { sampleDoc } from "@/lib/print/sample";
 import { getCompanyTemplate } from "@/lib/services/print-templates";
 import { TEMPLATES } from "@/components/print/templates";
@@ -39,5 +40,5 @@ export default async function PrintTemplateEditPage({ params }: { params: Promis
   const { source: _src, ...doc } = sample;
   void _src;
   // keyed by version: after Save or Restore it starts again from what was stored (cleaned HTML / CSS)
-  return <TemplateEditor key={t.version} id={t.id} baseKey={t.baseKey} name={t.name} version={t.version} settings={t.settings} versions={t.versions} sample={doc} tz={sample.locale.timeZone} />;
+  return <TemplateEditor key={t.version} id={t.id} baseKey={t.baseKey} name={t.name} version={t.version} settings={t.settings} versions={t.versions} sample={doc} tz={sample.locale.timeZone} shopDarkness={businessDarkness(b.settings)} />;
 }

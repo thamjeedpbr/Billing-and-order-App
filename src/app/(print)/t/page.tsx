@@ -14,7 +14,7 @@ export default function RepairLookup() {
       <article className="overflow-hidden rounded-2xl bg-white shadow-[0_8px_24px_rgba(16,24,40,.12)]">
         <header className="bg-gradient-to-br from-[#1f45d1] to-[#1e3a8a] px-5 py-5 text-white">
           <h1 className="text-[20px] font-semibold">Find my repair</h1>
-          <div className="mt-1 text-[13.5px] opacity-90">See the status, bill and warranty of your device.</div>
+          <div className="mt-1 text-[13.5px] opacity-90">See the status, bill and warranty of your repair.</div>
         </header>
         <div className="p-5"><LookupForm /></div>
       </article>

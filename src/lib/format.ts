@@ -1,4 +1,4 @@
-import { cache } from "react";
+import { requestCache } from "@/lib/request-cache";
 
 /**
  * Cached Intl formatters. In the Workers runtime every `new Intl.*Format` (and therefore every `toLocaleString`)
@@ -13,7 +13,7 @@ function nf(min: number, max: number) { const loc = groupLocale(); const k = `n$
  */
 export type DisplayCurrency = { code: string; symbol: string; placement: "before" | "after" };
 const INDIA_CURRENCY: DisplayCurrency = { code: "INR", symbol: "₹", placement: "before" };
-const requestCurrency = cache((): { c: DisplayCurrency | null } => ({ c: null }));
+const requestCurrency = requestCache((): { c: DisplayCurrency | null } => ({ c: null }));
 let browserCurrency: DisplayCurrency | null = null;
 export function setDisplayCurrency(b: { currencyCode?: string | null; currencySymbol?: string | null; currencyPlacement?: string | null } | null | undefined) {
   if (!b?.currencyCode && !b?.currencySymbol) return;
@@ -36,7 +36,7 @@ const groupLocale = () => (LAKH.has(displayCurrency().code) ? "en-IN" : "en-US")
  * Platform screens with no business fall back to India.
  */
 export const DEFAULT_TIME_ZONE = "Asia/Kolkata";
-const requestZone = cache((): { tz: string | null } => ({ tz: null }));
+const requestZone = requestCache((): { tz: string | null } => ({ tz: null }));
 let browserZone: string | null = null;
 export function setDisplayTimeZone(tz: string | null | undefined) {
   if (!tz) return;

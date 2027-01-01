@@ -5,20 +5,25 @@ import { Suspense, useEffect, useEffectEvent, useLayoutEffect, useRef, useState 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { NavGroup, QUICK_NEW } from "./nav";
+import { onPhone, phoneSaleHref } from "@/lib/phone-sale";
 import { Icon } from "./icons";
 import { ConnectionSwitch } from "./ConnectionSwitch";
+import { VideoDock } from "@/components/video/VideoDock";
 import { ToastHost } from "@/components/ui/toast";
 import { NavigationProgress } from "./NavigationProgress";
 import { NewPanel } from "./NewPanel";
+import { PhoneTables } from "@/components/ui/PhoneTables";
+import { PhoneBar } from "@/components/ui/PhoneBar";
 import { Dock } from "./Dock";
 import { QuickWindows } from "./QuickWindows";
 import { KeySheet } from "./KeySheet";
 import { BluetoothPrinting } from "@/components/print/BluetoothPrinting";
-import { AiButton, AiPanel } from "./AiAssistant";
+import { AiButton } from "./AiAssistant";
 import { UnreadBadge } from "@/components/whatsapp/UnreadBadge";
+import { NewOrdersBadge, OrderAlert, type AlertConfig } from "@/components/orders/OrderAlerts";
 
 type Quick = (typeof QUICK_NEW)[number];
-type Props = { nav: NavGroup[]; quickNew: Quick[]; business: string; location: string; user: string; roles: string; signOut: () => Promise<void>; children: React.ReactNode;
+type Props = { /** the new-order alert, for those who can get one */ orderAlert?: AlertConfig | null; /** phones sell on New bill, never on the POS (lib/phone-sale.ts) */ phoneBill?: boolean; nav: NavGroup[]; quickNew: Quick[]; business: string; location: string; user: string; roles: string; signOut: () => Promise<void>; children: React.ReactNode; /** business:user when this user may record videos (docs/30 §4) */ video?: string | null;
   /** plan standing (docs/19 §6): trial ending, past due, read-only */
   notice?: { tone: "info" | "warn" | "error"; text: string } | null;
   /** The logo's link, and the user's own full-screen place (POS / kitchen) to go back to — Settings › Users › Start screen. */
@@ -45,13 +50,21 @@ function currentHref(nav: NavGroup[], path: string): string | null {
   }
   return best;
 }
+/** The page's name for the phone bar: its menu label ("Home" for the dashboard). */
+function pageName(nav: NavGroup[], current: string | null, path: string): string {
+  if (path === "/dashboard") return "Home";
+  const item = nav.flatMap((g) => g.items).find((i) => i.href === current && !i.soon);
+  if (item) return item.label;
+  const word = path.split("/").filter((p) => p && !/^\d+$/.test(p)).at(-1) ?? "Home";
+  return (word.charAt(0).toUpperCase() + word.slice(1)).replace(/-/g, " ");
+}
 const isDesktop = () => window.matchMedia("(min-width: 1024px)").matches;
 
 /** sessionStorage flag: this tab left the POS for another screen (set by the POS's More › Other screens). */
 export const POS_RETURN = "pos_return";
 
 /** App frame: blue top band (☰ · business · menus · Actions · user) → [sidebar | work area] → dock of minimised screens. */
-export function AppShell({ nav, quickNew, business, location, user, roles, signOut, children, notice, home, ai, clock, myHr }: Props) {
+export function AppShell({ orderAlert, phoneBill = false, nav, quickNew, business, location, user, roles, signOut, children, notice, home, ai, clock, myHr, video }: Props) {
   // what the Alt+R / Alt+P / Alt+X / F4 keys may open for this user (the Actions list is already filtered by permission)
   const quickHrefs = quickNew.map((q) => q.href);
   const path = usePathname();
@@ -78,10 +91,24 @@ export function AppShell({ nav, quickNew, business, location, user, roles, signO
     const onKey = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") { e.preventDefault(); onToggleKey(); } };
     window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);
   }, []);
+  const [phoneNew, setPhoneNew] = useState(false); // phones: the "New" tab's sheet
   // On small screens the sidebar is an overlay: close it after picking a page.
   const closeIfOverlay = () => { if (!isDesktop()) setSidebar(false); };
   // The counter screen is full-bleed: it has its own blue band with Home, search and the register chips.
   const bare = path.startsWith("/pos");
+  // Phones have no POS: any link to it opens the same thing on the bill screen. On capture, before the link's own click.
+  const router = useRouter();
+  useEffect(() => {
+    if (!phoneBill) return;
+    const onClick = (e: MouseEvent) => {
+      const a = (e.target as Element | null)?.closest?.<HTMLAnchorElement>('a[href="/pos"], a[href^="/pos?"]');
+      if (!a || a.target === "_blank" || !onPhone()) return;
+      e.preventDefault();
+      router.push(phoneSaleHref(new URL(a.href).searchParams));
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, [phoneBill, router]);
   // A screen opened from the POS (More › Other screens) keeps a "Back to POS" bar until the user goes back or closes it.
   const [fromPos, setFromPos] = useState(false);
   useEffect(() => {
@@ -92,11 +119,13 @@ export function AppShell({ nav, quickNew, business, location, user, roles, signO
   }, [bare, path]);
   const dropPosReturn = () => { try { sessionStorage.removeItem(POS_RETURN); } catch { /* ignore */ } setFromPos(false); };
   return (
-    <div className="flex h-screen flex-col overflow-hidden">
+    <div className="app-shell relative flex h-dvh flex-col overflow-hidden">
       {!bare && <Header nav={nav} quickNew={quickNew} current={current} business={business} location={location} user={user} roles={roles} signOut={signOut} home={home} ai={ai} clock={clock} myHr={myHr}
         sidebarOpen={sidebar} onToggleSidebar={toggleSidebar} />}
+      {/* phones: the bar names the page, not the shop. Most pages bring their own (title, back, +); this one is for the rest (docs/24 §4) */}
+      {!bare && <div data-shell-header="" className="relative z-20 shrink-0 sm:hidden"><PhoneBar title={pageName(nav, current, path)} right={ai ? <AiButton /> : undefined} /></div>}
       {!bare && fromPos && (
-        <div className="flex h-11 shrink-0 items-center gap-2 border-b border-[#c9d9f8] bg-brand-soft px-2 sm:px-3">
+        <div data-phone={phoneBill ? "hide" : undefined} className="flex h-11 shrink-0 items-center gap-2 border-b border-[#c9d9f8] bg-brand-soft px-2 sm:px-3">
           <Link href="/pos" className="flex h-9 items-center gap-1.5 rounded-lg bg-brand px-3.5 text-[14.5px] font-semibold text-white active:opacity-90">
             <Icon name="back" className="h-4 w-4" />Back to POS
           </Link>
@@ -104,10 +133,11 @@ export function AppShell({ nav, quickNew, business, location, user, roles, signO
           <button type="button" onClick={dropPosReturn} aria-label="Hide" className="ml-auto grid h-9 w-9 place-items-center rounded-lg text-ink-soft hover:bg-white"><Icon name="x" className="h-4 w-4" /></button>
         </div>
       )}
+      {orderAlert && <OrderAlert config={orderAlert} />}
       <div className="relative flex min-h-0 flex-1">
         {sidebar && !bare && (
           <div className="flex max-lg:absolute max-lg:inset-y-0 max-lg:left-0 max-lg:z-40 max-lg:shadow-xl" onClick={(e) => { if ((e.target as HTMLElement).closest("a")) closeIfOverlay(); }}>
-            <Sidebar nav={nav} current={current} autoFocus={focusSearch} onNavigate={closeIfOverlay} who={{ business, location, user }} />
+            <Sidebar nav={nav} current={current} autoFocus={focusSearch} onNavigate={closeIfOverlay} who={{ business, location, user }} phone={{ signOut, myHr, clock, back: phoneBill && home?.back?.href === "/pos" ? null : home?.back ?? null, bill: phoneBill }} />
           </div>
         )}
         {sidebar && !bare && <button aria-label="Close menu" className="absolute inset-0 z-30 bg-black/20 lg:hidden" onClick={() => setSidebar(false)} />}
@@ -117,11 +147,13 @@ export function AppShell({ nav, quickNew, business, location, user, roles, signO
           )}
           {children}
         </main>
-        {ai && <AiPanel off={bare} />}
       </div>
-      {!bare && <BottomTabs nav={nav} path={path} home={home?.href ?? "/dashboard"} menuOpen={sidebar} onMenu={toggleSidebar} />}
+      {!bare && <BottomTabs phoneBill={phoneBill} nav={nav} current={current} home={home?.href ?? "/dashboard"} menuOpen={sidebar} onMenu={toggleSidebar} onNew={quickNew.length ? () => { setSidebar(false); setPhoneNew(true); } : undefined} />}
+      <PhoneTables />
+      {phoneNew && <NewPanel items={phoneBill ? quickNew.filter((q) => q.href !== "/pos") : quickNew} onClose={() => setPhoneNew(false)} />}
       <QuickWindows allowed={quickHrefs} />
       <Dock />
+      {video && <VideoDock scope={video} />}
       <BluetoothPrinting />
       <Hotkeys />
       <KeySheet allowed={quickHrefs} />
@@ -222,7 +254,7 @@ function Header({ nav, quickNew, current, business, location, user, roles, signO
   const tab = (active: boolean, isOpen = false) =>
     `relative flex items-center gap-1 whitespace-nowrap px-2 text-[14px] xl:px-3 xl:text-[14.5px] font-medium transition-colors ${isOpen ? "bg-brand-2 text-white" : active ? "bg-white/15 font-semibold text-white shadow-[inset_0_-3px_0_#fff]" : "text-white/80 hover:bg-white/10 hover:text-white"}`;
   return (
-    <header ref={ref} className="relative z-50 flex h-[52px] shrink-0 items-stretch gap-0.5 bg-brand px-2 text-white select-none">
+    <header ref={ref} className="relative z-50 flex max-sm:hidden h-[52px] shrink-0 items-stretch gap-0.5 bg-brand px-2 text-white select-none">
       <button onClick={onToggleSidebar} title="Menu (Ctrl+B)" aria-label="Toggle menu" aria-pressed={sidebarOpen}
         className={`my-2 flex w-9 items-center justify-center rounded-md transition-colors ${sidebarOpen ? "bg-white/20 text-white" : "text-white/85 hover:bg-white/10 hover:text-white"}`}>
         <Icon name="menu" className="h-5 w-5" />
@@ -267,7 +299,7 @@ function Header({ nav, quickNew, current, business, location, user, roles, signO
                   {g.items.map((i) => i.soon
                     ? <span key={i.href}><span className="flex items-center gap-2"><Icon name={i.icon} className="h-4 w-4" />{i.label}</span><em className="not-italic text-[10px]">soon</em></span>
                     : <Link key={i.href} href={i.href} aria-current={i.href === current ? "page" : undefined} className={i.href === current ? "!bg-brand-soft font-semibold !text-accent-2" : ""}>
-                        <span className="flex items-center gap-2.5"><Icon name={i.icon} className={`h-[18px] w-[18px] ${i.href === current ? "text-accent" : "text-ink-soft"}`} />{i.label}{i.badge && <UnreadBadge />}</span>{i.hotkey && <span className="kbd text-ink-soft">{i.hotkey}</span>}
+                        <span className="flex items-center gap-2.5"><Icon name={i.icon} className={`h-[18px] w-[18px] ${i.href === current ? "text-accent" : "text-ink-soft"}`} />{i.label}{i.badge && <UnreadBadge />}{i.href === "/sales/orders" && <NewOrdersBadge />}</span>{i.hotkey && <span className="kbd text-ink-soft">{i.hotkey}</span>}
                       </Link>)}
                 </div>
               )}
@@ -289,7 +321,7 @@ function Header({ nav, quickNew, current, business, location, user, roles, signO
                       <div className="px-2.5 pb-0.5 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-ink-soft">{g.title}</div>
                       {g.items.filter((i) => !i.soon).map((i) => (
                         <Link key={i.href + i.label} href={i.href} aria-current={i.href === current ? "page" : undefined} className={i.href === current ? "!bg-brand-soft font-semibold !text-accent-2" : ""}>
-                          <span className="flex items-center gap-2.5"><Icon name={i.icon} className={`h-[18px] w-[18px] ${i.href === current ? "text-accent" : "text-ink-soft"}`} />{i.label}{i.badge && <UnreadBadge />}</span>{i.hotkey && <span className="kbd text-ink-soft">{i.hotkey}</span>}
+                          <span className="flex items-center gap-2.5"><Icon name={i.icon} className={`h-[18px] w-[18px] ${i.href === current ? "text-accent" : "text-ink-soft"}`} />{i.label}{i.badge && <UnreadBadge />}{i.href === "/sales/orders" && <NewOrdersBadge />}</span>{i.hotkey && <span className="kbd text-ink-soft">{i.hotkey}</span>}
                         </Link>
                       ))}
                     </div>
@@ -316,7 +348,7 @@ function Header({ nav, quickNew, current, business, location, user, roles, signO
   );
 }
 
-function Sidebar({ nav, current, autoFocus, onNavigate, who }: { nav: NavGroup[]; current: string | null; autoFocus: boolean; onNavigate: () => void; who: { business: string; location: string; user: string } }) {
+function Sidebar({ nav, current, autoFocus, onNavigate, who, phone }: { /** phones have no top band: what sits there on a PC is at the end of this menu */ phone: { /** no POS on phones */ bill?: boolean; signOut: () => Promise<void>; myHr?: boolean; clock?: boolean; back: { href: string; label: string } | null }; nav: NavGroup[]; current: string | null; autoFocus: boolean; onNavigate: () => void; who: { business: string; location: string; user: string } }) {
   const router = useRouter();
   // Lazy init from localStorage after mount to avoid hydration mismatch (server renders all groups open).
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
@@ -370,6 +402,7 @@ function Sidebar({ nav, current, autoFocus, onNavigate, who }: { nav: NavGroup[]
         <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-white text-[17px] font-bold text-brand">{who.business.trim().charAt(0).toUpperCase() || "B"}</span>
         <b className="mt-2 block truncate text-[17px] font-semibold">{who.business}</b>
         <span className="block truncate text-[13px] text-white/75">{who.user} · {who.location}</span>
+        {phone.clock && <div className="mt-1 -mb-1"><ClockButton phone /></div>}
       </div>
       <div className="border-b border-line-soft p-2">
         <label className="flex h-9 items-center gap-1.5 rounded-lg border border-line bg-white px-2 focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent/15">
@@ -394,41 +427,63 @@ function Sidebar({ nav, current, autoFocus, onNavigate, who }: { nav: NavGroup[]
                 const hit = term ? ++n === active : false;
                 return i.soon
                   ? <div key={i.href} className="flex h-8 items-center gap-2.5 rounded-md px-2 text-[#a1a7b0] max-sm:h-11" title="Coming soon"><Icon name={i.icon} className="h-[17px] w-[17px]" />{i.label}</div>
-                  : <Link key={i.href} href={i.href} onClick={() => setQ("")} aria-current={here ? "page" : undefined}
+                  : <Link key={i.href} href={i.href} data-phone={phone.bill && i.href === "/pos" ? "hide" : undefined} onClick={() => setQ("")} aria-current={here ? "page" : undefined}
                       className={`flex h-8 items-center gap-2.5 rounded-md px-2 font-medium max-sm:h-11 ${here ? "bg-brand-soft font-semibold text-accent-2 shadow-[inset_3px_0_0_var(--color-accent)]" : hit ? "bg-sel text-accent-2 ring-1 ring-accent/30" : "text-ink hover:bg-zebra"}`}>
-                      <Icon name={i.icon} className={`h-[17px] w-[17px] ${here || hit ? "text-accent" : "text-ink-soft"}`} /><Highlight text={i.label} term={term} />{i.badge && <UnreadBadge />}
+                      <Icon name={i.icon} className={`h-[17px] w-[17px] ${here || hit ? "text-accent" : "text-ink-soft"}`} /><Highlight text={i.label} term={term} />{i.badge && <UnreadBadge />}{i.href === "/sales/orders" && <NewOrdersBadge />}
                     </Link>;
               })}
             </div>
           );
         })}
+        {!term && (
+          <div className="mx-2 mt-2 border-t border-line-soft pt-2 sm:hidden">
+            {phone.back && <Link href={phone.back.href} className="flex h-11 items-center gap-2.5 rounded-md px-2 font-medium text-ink"><Icon name="back" className="h-[17px] w-[17px] text-ink-soft" />Back to {phone.back.label}</Link>}
+            <ConnectionSwitch variant="menu" />
+            <form action={phone.signOut}><button className="flex h-11 w-full items-center gap-2.5 rounded-md px-2 text-left font-medium text-stop active:bg-stop-soft"><Icon name="logout" className="h-[17px] w-[17px]" />Sign out</button></form>
+          </div>
+        )}
       </nav>
       <div className="border-t border-line-soft px-3 py-1.5 text-[12px] text-ink-soft max-sm:hidden">{term && hits.length > 0 ? <><span className="kbd">↑</span><span className="kbd">↓</span> move, <span className="kbd">Enter</span> open</> : <><span className="kbd">Ctrl+B</span> hides this menu</>}</div>
     </aside>
   );
 }
 
+/** Where the three middle tabs may go, most used first; a user gets the first three they can open. */
+const TAB_PLACES: Array<{ href: string; label: string; icon: string }> = [
+  { href: "/pos", label: "Sell", icon: "pos" },
+  { href: "/repairs", label: "Repairs", icon: "adjust" },
+  { href: "/sales", label: "Bills", icon: "invoice" },
+  { href: "/sales/orders", label: "Orders", icon: "orders" },
+  { href: "/rentals", label: "Rentals", icon: "calendar" },
+  { href: "/used-devices", label: "Devices", icon: "layers" },
+  { href: "/contacts/customers", label: "Customers", icon: "users" },
+  { href: "/products", label: "Products", icon: "box" },
+  { href: "/purchases", label: "Purchases", icon: "truck" },
+  { href: "/expenses", label: "Expenses", icon: "expense" },
+  { href: "/my-hr", label: "My HR", icon: "users" },
+];
 /**
- * Phones only (< 640 px): the four places a shop uses all day, plus More (= the ☰ drawer with everything else).
- * Each tab shows only when the user can open that screen.
+ * Phones only (< 640 px): New (every action, in a sheet), the three places this user works in most, and More (= the ☰
+ * drawer with everything else). Home is the logo in the blue bar (docs/24 §4).
  */
-function BottomTabs({ nav, path, home, menuOpen, onMenu }: { nav: NavGroup[]; path: string; home: string; menuOpen: boolean; onMenu: () => void }) {
+function BottomTabs({ phoneBill, nav, current, home, menuOpen, onMenu, onNew }: { phoneBill: boolean; nav: NavGroup[]; current: string | null; home: string; menuOpen: boolean; onMenu: () => void; onNew?: () => void }) {
   const has = (href: string) => nav.some((g) => g.items.some((i) => i.href === href && !i.soon));
-  const tabs: Array<{ href: string; label: string; icon: string; on: boolean }> = [
-    { href: home, label: "Home", icon: "home", on: path === home },
-    ...(has("/pos") ? [{ href: "/pos", label: "Sell", icon: "pos", on: false }] : []),
-    ...(has("/sales/orders") ? [{ href: "/sales/orders", label: "Orders", icon: "orders", on: isActive(path, "/sales/orders") }] : []),
-    ...(has("/sales") ? [{ href: "/sales", label: "Bills", icon: "invoice", on: path === "/sales" || (/^\/sales\/\d/.test(path)) }] : []),
-  ];
-  const tab = "flex flex-1 flex-col items-center justify-center gap-0.5 text-[11.5px] font-medium";
+  const tabs = TAB_PLACES.filter((t) => has(t.href)).slice(0, 3).map((t) => (phoneBill && t.href === "/pos" ? { ...t, href: "/sales/new" } : t));
+  const tab = "flex h-[58px] flex-1 flex-col items-center justify-center gap-0.5 text-[11.5px] font-medium";
   return (
-    <nav aria-label="Main" className="flex shrink-0 border-t border-line bg-white pb-[env(safe-area-inset-bottom)] sm:hidden">
-      {tabs.map((t) => (
-        <Link key={t.href} href={t.href} aria-current={t.on && !menuOpen ? "page" : undefined} className={`${tab} h-[58px] ${t.on && !menuOpen ? "font-semibold text-accent" : "text-ink-soft"}`}>
-          <Icon name={t.icon} className="h-[22px] w-[22px]" />{t.label}
-        </Link>
-      ))}
-      <button type="button" onClick={onMenu} aria-expanded={menuOpen} className={`${tab} h-[58px] ${menuOpen ? "font-semibold text-accent" : "text-ink-soft"}`}>
+    <nav aria-label="Main" className="relative z-40 flex shrink-0 border-t border-line bg-white pb-[env(safe-area-inset-bottom)] sm:hidden">
+      {onNew
+        ? <button type="button" onClick={onNew} aria-haspopup="dialog" className={`${tab} text-ink-soft`}><span className="grid h-[26px] w-[26px] place-items-center rounded-full bg-accent text-white"><Icon name="plus" className="h-4 w-4" /></span>New</button>
+        : <Link href={home} className={`${tab} text-ink-soft`}><Icon name="home" className="h-[22px] w-[22px]" />Home</Link>}
+      {tabs.map((t) => {
+        const on = t.href === current && !menuOpen;
+        return (
+          <Link key={t.href} href={t.href} aria-current={on ? "page" : undefined} className={`relative ${tab} ${on ? "font-semibold text-accent" : "text-ink-soft"}`}>
+            <Icon name={t.icon} className="h-[22px] w-[22px]" />{t.label}{t.href === "/sales/orders" && <NewOrdersBadge className="absolute left-1/2 top-1 ml-1.5" />}
+          </Link>
+        );
+      })}
+      <button type="button" onClick={onMenu} aria-expanded={menuOpen} className={`${tab} ${menuOpen ? "font-semibold text-accent" : "text-ink-soft"}`}>
         <Icon name="menu" className="h-[22px] w-[22px]" />More
       </button>
     </nav>

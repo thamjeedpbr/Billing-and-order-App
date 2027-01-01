@@ -33,15 +33,15 @@ export function StaffTable({ initial, loadMore, sort, sortLink, empty }: { initi
           </div>
         </div>);
     } },
-    { key: "job", label: "Job", render: (r) => (<>
+    { key: "job", label: "Job", card: (r) => <div className="text-[13px] text-ink-soft">{[r.designation, r.department, r.location].filter(Boolean).join(" · ")}</div>, render: (r) => (<>
       <div className="text-[12.5px]">{r.designation ?? <span className="text-ink-soft">—</span>}</div>
       <div className="text-[11.5px] text-ink-soft">{[r.department, r.location].filter(Boolean).join(" · ")}</div>
     </>) },
-    { key: "type", label: "Type", sort: "joined", render: (r) => (<>
+    { key: "type", label: "Type", sort: "joined", card: (r) => (r.employmentType ? <div className="text-[13px] text-ink-soft">{EMPLOYMENT_LABELS[r.employmentType]}{r.joinedOn ? ` · since ${fmtDate(r.joinedOn, tz)}` : ""}</div> : null), render: (r) => (<>
       <div className="text-[12.5px]">{r.employmentType ? EMPLOYMENT_LABELS[r.employmentType] : <span className="text-ink-soft">—</span>}</div>
       <div className="text-[11.5px] text-ink-soft">{r.joinedOn ? `since ${fmtDate(r.joinedOn, tz)}` : ""}</div>
     </>) },
-    { key: "papers", label: "Papers", render: (r) => (
+    { key: "papers", label: "Papers", card: (r) => (r.expired || r.due || r.missing ? <div className="flex flex-wrap gap-1">{r.expired > 0 && <Badge tone="red">{r.expired} paper{r.expired === 1 ? "" : "s"} expired</Badge>}{r.due > 0 && <Badge tone="amber">{r.due} expiring</Badge>}{r.missing > 0 && <Badge tone="amber">{r.missing} missing</Badge>}</div> : null), render: (r) => (
       <div className="flex flex-wrap gap-1">
         {r.expired > 0 && <Badge tone="red">{r.expired} expired</Badge>}
         {r.due > 0 && <Badge tone="amber">{r.due} expiring</Badge>}

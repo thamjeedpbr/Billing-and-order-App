@@ -123,6 +123,9 @@ Asked for 2026-11-23: a size limit per database, set in Super admin, for log dat
 | AI assistant call history (`ai_tool_calls`) | older than 90 days | which tools the AI called back then |
 | Parked bills and drafts never billed | older than 90 days, and no number given | the unfinished carts |
 | Old sign-in records (`auth_audit`) | older than 1 year | old sign-in history |
+| Old WhatsApp messages (`wa_messages`) | older than 12 months, saved to a CSV in exports first; their photos and files are removed from the file store too | those messages. The chats stay. Never pre-ticked. |
+
+**Every night, without the button** (2026-12-06, job `db_housekeep`, in the control database, every own database and every PC): finished jobs, print jobs and scale sends older than 30 days, store API errors older than 30 days, synced changes every reader has (docs/18 §7b), and resolved sync conflicts older than 90 days. Nothing the shop uses goes with them. Already trimmed elsewhere: AI call history and sign-in codes (`ai_prune`), store codes and sessions (`store_prune`), PC health samples (7 days), failed / deleted backup records (backups).
 
 **Never offered for cleanup:**
 - **Sales, purchases, returns, payments, journals, stock movements and stock layers.** These are the books, and tax rules require keeping them for years (in India, GST records for 6–8 years). Removing them would also break balances and FIFO costs.

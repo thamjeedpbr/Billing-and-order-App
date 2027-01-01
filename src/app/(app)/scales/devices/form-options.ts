@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import { scaleItems } from "@/lib/services/scales";
-import { scaleBarcodeOf } from "@/lib/barcode/scan";
+import { scaleBarcodeOf } from "@/lib/barcode/scan-settings";
 
 /** What the scale editor picks from, plus a few real items for its preview. */
 export async function scaleFormOptions(session: Session) {

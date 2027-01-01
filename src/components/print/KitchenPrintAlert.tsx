@@ -2,7 +2,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useLiveUpdates } from "@/lib/live-client";
 import type { LiveChannel } from "@/lib/live";
-import { kitchenPrintProblems, settleKitchenPrint } from "@/lib/services/print-actions";
+import { settleKitchenPrint } from "@/lib/services/print-actions";
+import { poll } from "@/lib/poll";
 
 type Problem = { id: number; kind: string; printer: string; error: string | null; at: Date | string; token: string | null; status: string };
 
@@ -13,8 +14,8 @@ type Problem = { id: number; kind: string; printer: string; error: string | null
 export function KitchenPrintAlert({ channel, locationId }: { channel: LiveChannel | null; locationId: number }) {
   const [rows, setRows] = useState<Problem[]>([]);
   const load = useCallback(async () => {
-    const r = await kitchenPrintProblems({ locationId }).catch(() => null);
-    if (r?.ok) setRows(r.data as Problem[]);
+    const r = await poll<Problem[]>("kitchen-print", { locationId }).catch(() => null); // a GET: never holds up a Bill
+    if (r) setRows(r);
   }, [locationId]);
   useEffect(() => {
     // first look on mount (the state is set after the server answers, not synchronously)
@@ -32,12 +33,12 @@ export function KitchenPrintAlert({ channel, locationId }: { channel: LiveChanne
   const act = async (id: number, how: "retry" | "dismiss") => { await settleKitchenPrint({ jobId: id, how }); void load(); };
   return (
     <div className="fixed bottom-3 left-3 z-40 w-[min(420px,calc(100vw-1.5rem))] rounded-lg border border-red-300 bg-red-50 p-3 text-[12.5px] shadow-lg">
-      <div className="mb-1 font-semibold text-red-800">🖨 Kitchen ticket not printed ({rows.length})</div>
+      <div className="mb-1 font-semibold text-red-800">🖨 {rows.every((r) => r.kind === "bill" || r.kind === "test") ? "Not printed" : "Kitchen ticket not printed"} ({rows.length})</div>
       <ul className="flex max-h-48 flex-col gap-1.5 overflow-auto">
         {rows.map((r) => (
           <li key={r.id} className="flex items-start justify-between gap-2">
             <span>
-              <b>{r.kind === "void" ? "Cancel slip" : r.kind === "test" ? "Test page" : "Ticket"}{r.token ? ` · Token ${r.token}` : ""}</b> on {r.printer}
+              <b>{r.kind === "void" ? "Cancel slip" : r.kind === "test" ? "Test page" : r.kind === "bill" ? "Receipt" : "Ticket"}{r.token ? ` · Token ${r.token}` : ""}</b> on {r.printer}
               <span className="block text-[11.5px] text-red-700">{r.error ?? "No PC at the shop has printed it yet — is the desktop app running?"}</span>
             </span>
             <span className="flex shrink-0 gap-1">

@@ -1,4 +1,5 @@
 import type { CountryRow, PhoneRules } from "./countries";
+import { plainSigns } from "@/lib/currency-signs";
 
 /**
  * The part of lib/phone.ts that needs no country list — what the phone field in the browser loads, so the 69-country
@@ -63,9 +64,12 @@ export function waNumber(stored: string | null | undefined, home: Pick<CountryRo
   return home.dialCode + nat;
 }
 
-/** A wa.me click-to-chat link (empty number = WhatsApp asks whom to send it to). */
+/**
+ * A wa.me click-to-chat link (empty number = WhatsApp asks whom to send it to). The new riyal / dirham signs go as
+ * "SAR" / "AED": the customer's phone may not draw them yet (lib/currency-signs.ts).
+ */
 export const waLink = (stored: string | null | undefined, home: Pick<CountryRow, "dialCode" | "phoneValidation">, text: string) =>
-  `https://wa.me/${waNumber(stored, home)}?text=${encodeURIComponent(text)}`;
+  `https://wa.me/${waNumber(stored, home)}?text=${encodeURIComponent(plainSigns(text))}`;
 
 /** Placeholder / hint under a mobile field: "e.g. 501234567". */
 export const phonePlaceholder = (c: Pick<CountryRow, "phoneValidation">) => (c.phoneValidation?.example ? `e.g. ${c.phoneValidation.example}` : "");

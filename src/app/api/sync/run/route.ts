@@ -2,6 +2,7 @@ import { z } from "zod";
 import { sign, verify } from "@/lib/auth/signing";
 import { getDb } from "@/lib/db/client";
 import { isDesktop } from "@/lib/runtime";
+import { notifyScreens } from "@/lib/live";
 import { rememberDeviceToken, runSync } from "@/lib/sync/client";
 
 /**
@@ -22,6 +23,11 @@ export async function POST(req: Request) {
   if (running) return Response.json({ ok: true, busy: true });
   running = true;
   rememberDeviceToken(b.data.token); // for the first-sign-in password check (lib/desktop/login.ts)
-  try { return Response.json(await runSync((await getDb()).$client, b.data)); }
+  try {
+    const sql = (await getDb()).$client, r = await runSync(sql, b.data);
+    // an order that came down rings now, not at the screens' next look (docs/41 §7)
+    if (r.pulled && r.phase === "synced") for (const x of await sql<{ id: number }[]>`select id from businesses`) await notifyScreens(Number(x.id), ["orders", "repairs"]);
+    return Response.json(r);
+  }
   finally { running = false; }
 }

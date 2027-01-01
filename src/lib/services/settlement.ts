@@ -6,7 +6,7 @@ import type { EosRuleKind, LeavingReason, SettlementLine, SettlementStatus } fro
 import { getDb } from "@/lib/db/client";
 import { AppError } from "@/lib/errors";
 import { assertServerSession, type Session } from "@/lib/auth/session";
-import { assertAccountsMine } from "@/lib/auth/locations";
+import { assertAccountsMine, payingBranch } from "@/lib/auth/locations";
 import { logEvent } from "@/lib/db/log";
 import { REASON_LABELS } from "@/lib/hrm-labels";
 import { businessCountry } from "@/lib/countries";
@@ -23,6 +23,7 @@ import { leaveBalances } from "./attendance";
 import { today } from "./hrm";
 import type { Tx } from "./stock";
 import { atLocalDate } from "@/lib/dates";
+import { assertDayOpen } from "./day-lock";
 import { assertOpenPeriod } from "./period-lock";
 
 /**
@@ -271,7 +272,7 @@ export async function paySettlementTx(tx: Tx, session: Session, input: { id: num
   const bid = session.business!.id;
   const r = await lock(tx, bid, input.id);
   if (r.status !== "approved") throw new AppError(r.status === "draft" ? "Approve the settlement before paying it" : r.status === "paid" ? "This settlement is already paid" : "This settlement is cancelled");
-  const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: 1, referenceNo: null, tendered: null }]);
+  const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: 1, referenceNo: null, tendered: null }], { locationId: payingBranch(session) });
   if (!m || m.kind === "credit") throw new AppError("Pick how it was paid", "paymentMethodId");
   await assertAccountsMine(tx, session, [input.accountId]);
   const reg = await openRegisterFor(tx, session.user.id);
@@ -281,6 +282,7 @@ export async function paySettlementTx(tx: Tx, session: Session, input: { id: num
   // the business's own day, and never into a locked period (review H5)
   const at = atLocalDate(input.paidOn, session.business!.timeZone);
   await assertOpenPeriod(tx, bid, at);
+  for (const b of new Set(rows.map((d) => d.locationId))) await assertDayOpen(tx, bid, { id: b }, at);
   let total = new Decimal(0);
   for (const d of rows) {
     const due = D(d.due).toDecimalPlaces(2);

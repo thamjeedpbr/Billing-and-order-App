@@ -56,52 +56,52 @@ async function Body({ session }: { session: Session }) {
         <Stat label="Shop's share" value={fmt(t.owner, sym)} hint="profit less the investors' share" tone="green" />
       </>}
     </div>
-    <div className="grid gap-3 lg:grid-cols-[1fr_360px]">
-      {seeDeals && <Card>
+    <div className="grid gap-3 2xl:grid-cols-[minmax(0,1fr)_500px]">
+      {seeDeals && <Card className="min-w-0">
         <h2>Open deals</h2>
         {open.length ? (
-          <table className="dt">
+          <div className="overflow-x-auto"><table className="dt">
             <thead><tr><th>Deal</th><th>Products</th><th className="num">Investors&apos; money</th><th className="num">Sold</th><th className="num">Unsold (at cost)</th>{seeProfit && <><th className="num">Profit so far</th><th className="num">To investors</th></>}{canSettle && <th />}</tr></thead>
             <tbody>{open.map((d) => (
               <tr key={d.id}>
-                <td className="font-mono">{seePurchase ? <Link href={`/purchases/${d.purchaseId}`} className="text-brand hover:underline">{d.dealNo}</Link> : d.dealNo}<div className="font-sans text-[11px] text-ink-soft">{fmtDate(d.createdAt)} · {d.purchaseNo}</div></td>
+                <td className="whitespace-nowrap font-mono">{seePurchase ? <Link href={`/purchases/${d.purchaseId}`} className="text-brand hover:underline">{d.dealNo}</Link> : d.dealNo}<div className="font-sans text-[11px] text-ink-soft">{fmtDate(d.createdAt)} · {d.purchaseNo}</div></td>
                 <td className="text-[12.5px]">{d.products}<div className="text-[11px] text-ink-soft">{d.stakes.map((x) => x.name).join(", ")}</div></td>
                 <td className="num">{fmt(d.investorTotal, sym)}</td>
-                <td className="num tabular-nums">{Number(d.unitsSold)} / {Number(d.unitsIn)}{Number(d.unitsLeft) <= 0 && <div><Badge tone="green">all sold</Badge></div>}</td>
+                <td className="num whitespace-nowrap tabular-nums">{Number(d.unitsSold)} / {Number(d.unitsIn)}{Number(d.unitsLeft) <= 0 && <div><Badge tone="green">all sold</Badge></div>}</td>
                 <td className="num">{fmt(d.leftValue, sym)}</td>
                 {seeProfit && <><td className={`num ${Number(d.profit) < 0 ? "text-red-700" : ""}`}>{fmt(d.profit, sym)}</td><td className="num font-semibold text-accent-2">{fmt(d.toInvestors, sym)}</td></>}
                 {canSettle && <td className="text-right">{settle.get(d.id) && <SettleDealButton small id={d.id} dealNo={d.dealNo} sym={sym} {...settle.get(d.id)!} methods={pay.methods} accounts={pay.accounts} canPay={can(session, "payment.refund")} />}</td>}
               </tr>))}</tbody>
-          </table>
+          </table></div>
         ) : <p className="text-[12.5px] text-ink-soft">No open deals. On a purchase, use Pay with investors.</p>}
         {settled.length > 0 && <>
           <h2 className="mt-4 flex items-baseline gap-2">Settled deals{canReports && <Link href="/reports/investments" className="text-[12px] font-normal text-brand hover:underline">all deals</Link>}</h2>
-          <table className="dt">
+          <div className="overflow-x-auto"><table className="dt">
             <thead><tr><th>Deal</th><th>Products</th><th className="num">Investors&apos; money</th><th className="num">Sold</th>{seeProfit && <><th className="num">Profit</th><th className="num">To investors</th></>}</tr></thead>
             <tbody>{settled.map((d) => (
               <tr key={d.id}>
-                <td className="font-mono">{seePurchase ? <Link href={`/purchases/${d.purchaseId}`} className="text-brand hover:underline">{d.dealNo}</Link> : d.dealNo}<div className="font-sans text-[11px] text-ink-soft">{fmtDate(d.createdAt)} · {d.purchaseNo}</div></td>
+                <td className="whitespace-nowrap font-mono">{seePurchase ? <Link href={`/purchases/${d.purchaseId}`} className="text-brand hover:underline">{d.dealNo}</Link> : d.dealNo}<div className="font-sans text-[11px] text-ink-soft">{fmtDate(d.createdAt)} · {d.purchaseNo}</div></td>
                 <td className="text-[12.5px]">{d.products}<div className="text-[11px] text-ink-soft">{d.stakes.map((x) => x.name).join(", ")}</div></td>
                 <td className="num">{fmt(d.investorTotal, sym)}</td>
-                <td className="num tabular-nums">{Number(d.unitsSold)} / {Number(d.unitsIn)}{Number(d.unitsSold) < Number(d.unitsIn) && <div className="text-[11px] text-ink-soft">rest is the shop&apos;s</div>}</td>
+                <td className="num whitespace-nowrap tabular-nums">{Number(d.unitsSold)} / {Number(d.unitsIn)}{Number(d.unitsSold) < Number(d.unitsIn) && <div className="text-[11px] text-ink-soft">rest is the shop&apos;s</div>}</td>
                 {seeProfit && <><td className={`num ${Number(d.profit) < 0 ? "text-red-700" : ""}`}>{fmt(d.profit, sym)}</td><td className="num font-semibold text-accent-2">{fmt(d.toInvestors, sym)}</td></>}
               </tr>))}</tbody>
-          </table>
+          </table></div>
         </>}
       </Card>}
-      {seeInvestors && <Card>
+      {seeInvestors && <Card className="min-w-0">
         <h2>Investors</h2>
         {investors.length ? (
-          <table className="dt">
+          <div className="overflow-x-auto"><table className="dt">
             <thead><tr><th>Investor</th><th className="num">With us</th><th className="num">In deals</th>{seeProfit && <th className="num">Profit</th>}</tr></thead>
             <tbody>{investors.filter((x) => x.status === "active").slice(0, 12).map((x) => (
               <tr key={x.id}>
-                <td><Link href={`/investments/investors/${x.id}`} className="text-brand hover:underline">{x.name}</Link><div className="text-[11px] text-ink-soft">{fmt(x.locked, sym)} locked · {fmt(x.free, sym)} free</div></td>
+                <td><Link href={`/investments/investors/${x.id}`} className="text-brand hover:underline">{x.name}</Link><div className="text-[11px] text-ink-soft"><span className="whitespace-nowrap">{fmt(x.locked, sym)} locked</span> · <span className="whitespace-nowrap">{fmt(x.free, sym)} free</span></div></td>
                 <td className="num">{fmt(x.wallet, sym)}</td>
                 <td className="num">{fmt(x.invested, sym)}</td>
                 {seeProfit && <td className="num text-accent-2">{fmt((Number(x.profitPaid) + Number(x.profitSoFar)).toFixed(2), sym)}</td>}
               </tr>))}</tbody>
-          </table>
+          </table></div>
         ) : <p className="text-[12.5px] text-ink-soft">No investors yet.</p>}
       </Card>}
     </div>

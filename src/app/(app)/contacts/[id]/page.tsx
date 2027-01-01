@@ -1,3 +1,4 @@
+import { payingBranch } from "@/lib/auth/locations";
 import Link from "next/link";
 import { taxWords } from "@/lib/tax-system";
 import { notFound } from "next/navigation";
@@ -8,6 +9,7 @@ import { contactDocuments, contactInsights, contactPayments, supplierStock, over
 import { paymentSheetOptions } from "@/lib/services/purchase-options";
 import { getDb } from "@/lib/db/client";
 import { Badge, Button, Card, Input, Keyed, KeyLine, LinkButton, RecordHeader, Segmented, Stat, STAT_STRIP } from "@/components/ui";
+import { FilterSheet, type SheetItem } from "@/components/ui/phone";
 import { MoneyBackActions, PagedLedger, SettleForm, ShareStatement } from "@/components/contacts/LedgerPanel";
 import { contactStatementPage, contactStatementRows } from "@/lib/services/list-actions";
 import { WalletCard } from "@/components/contacts/WalletCard";
@@ -29,8 +31,13 @@ import { CustomerRepairs } from "@/components/repairs/CustomerRepairs";
 import { CustomerRentals } from "@/components/rentals/CustomerRentals";
 import { ContactIdCard } from "@/components/rentals/ContactIdCard";
 import { contactIdOf } from "@/lib/services/rental-desk";
+import { publicLinkOrigin } from "@/lib/public-origin";
+import { linkToken } from "@/lib/db/tenant";
+import { LoyaltyTab } from "@/components/loyalty/LoyaltyTab";
+import { loyaltyBalance } from "@/lib/services/loyalty";
+import { fmtPts } from "@/lib/loyalty-config";
 
-type Tab = "statement" | "sales" | "purchases" | "payments" | "wallet" | "investment" | "returns" | "stock" | "notes";
+type Tab = "statement" | "sales" | "purchases" | "payments" | "wallet" | "loyalty" | "investment" | "returns" | "stock" | "notes";
 
 /** modules/contacts.md — contact page: header with balance & credit, actions, tabs. `?as=` picks the side for "both". */
 export default async function ContactDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
@@ -55,7 +62,7 @@ export default async function ContactDetail({ params, searchParams }: { params: 
   const [ledger, o, open, ins, wallet] = await Promise.all([
     // the latest 100 entries; older ones load on "Load older". Opening, closing and the balance card are the period's
     canLedger ? contactLedger(db, c.id, side, { from, to, items: view === "items" && askedTab === "statement", page: { page: 1, size: 100 } }) : null,
-    paymentSheetOptions(session),
+    paymentSheetOptions(session, payingBranch(session)),
     openDocsFor(session, c.id, side === "customer" ? "sale" : "purchase"),
     contactInsights(session, c.id, side),
     !c.isDefault ? walletBalance(db, c.id, side).then(Number) : Promise.resolve(0),
@@ -69,18 +76,22 @@ export default async function ContactDetail({ params, searchParams }: { params: 
   const now = new Date().getTime(); // server component: rendered once per request
   const overdue = oldest ? (now - new Date(oldest.docDate).getTime()) / 86400000 > overdueDays(c.payTermNumber, c.payTermUnit) : false;
   const creditUsed = c.creditLimit && Number(c.creditLimit) > 0 ? Math.min(100, Math.max(0, (closing / Number(c.creditLimit)) * 100)) : null;
-  const statementUrl = c.publicToken ? `${process.env.APP_URL ?? ""}/s/${c.publicToken}` : null;
+  const statementUrl = c.publicToken ? `${publicLinkOrigin() ?? ""}/s/${linkToken(c.businessId, c.publicToken)}` : null;
   // each tab lists everyone's documents / money of this contact: shown only with the matching "view all" key
   const seeDocs = can(session, side === "customer" ? "sale.view_all" : "purchase.view_all");
   const seeReturns = can(session, side === "customer" ? "sale.return.view" : "purchase.return.view");
   const seePayments = can(session, "payment.view_all");
   const seeWallet = can(session, "contact.wallet_view") || canLedger;
   const seeStock = can(session, "product.view_purchase_price") && can(session, "stock.view");
+  const seeLoyalty = side === "customer" && !c.isDefault && can(session, "loyalty.view");
+  const points = seeLoyalty ? (await loyaltyBalance(db, session.business!.id, c.id)).toString() : null;
   const tabs: Array<{ value: Tab; label: string }> = [
     { value: "statement", label: "Statement" },
     ...(!seeDocs ? [] : side === "customer" ? [{ value: "sales" as Tab, label: `Sales (${ins.docs})` }] : [{ value: "purchases" as Tab, label: `Purchases (${ins.docs})` }]),
     ...(seePayments ? [{ value: "payments" as Tab, label: "Payments" }] : []),
     ...(!c.isDefault && seeWallet ? [{ value: "wallet" as Tab, label: `Wallet${wallet > 0.005 ? ` (${fmt(wallet, sym)})` : ""}` }] : []),
+    // modules/loyalty.md §10: the customer's points (the module gates loyalty.view)
+    ...(seeLoyalty ? [{ value: "loyalty" as Tab, label: `Loyalty${points != null && Number(points) !== 0 ? ` (${fmtPts(points)} pts)` : ""}` }] : []),
     ...(investor?.active ? [{ value: "investment" as Tab, label: "Investment" }] : []),
     ...(seeReturns ? [{ value: "returns" as Tab, label: "Returns" }] : []),
     ...(side === "supplier" && seeStock ? [{ value: "stock" as Tab, label: "Stock" }] : []),
@@ -91,6 +102,13 @@ export default async function ContactDetail({ params, searchParams }: { params: 
   const canEdit = can(session, side === "supplier" ? "contact.supplier.update" : "contact.customer.update");
   const canNewSale = side === "customer" && can(session, "pos.access") && !c.isDefault, canNewPurchase = side === "supplier" && can(session, "purchase.create");
   const canSettle = canPayDues(session, side === "supplier" ? "out" : "in") && !c.isDefault, canRemind = side === "customer" && can(session, "contact.send_reminder") && !c.isDefault && closing > 0.005; // the button only shows while something is due
+  // phones: the statement's choices as one filter bar (docs/24 §4)
+  const phoneFilters: SheetItem[] = [
+    { k: "links", label: "Show", value: view, options: [{ value: "summary", label: "Bill wise", href: link({ view: "summary" }) }, { value: "items", label: "Item wise", href: link({ view: "items" }) }] },
+    { k: "links", label: "Period", value: lastMonth ? "month" : all ? "all" : "custom", options: [{ value: "month", label: "Last month", href: link({ from: "", to: "", p: "" }) }, { value: "all", label: "All time", href: link({ from: "", to: "", p: "all" }) }] },
+    { k: "field", label: "From", node: <Input type="date" name="from" defaultValue={from} aria-label="From" /> },
+    { k: "field", label: "To", node: <Input type="date" name="to" defaultValue={to} aria-label="To" /> },
+  ];
   return (
     <div>
       <AutoOpen when={str(sp, "pay") === "1"} selector="[data-settle-open]" />
@@ -125,8 +143,8 @@ export default async function ContactDetail({ params, searchParams }: { params: 
         ) : <Stat label="Avg. days to pay" value={ins.avgDaysToPay != null ? `${ins.avgDaysToPay}` : "—"} hint={c.payTermNumber ? `terms: ${c.payTermNumber} ${c.payTermUnit}` : "no pay terms set"} tone={ins.avgDaysToPay != null && ins.avgDaysToPay > overdueDays(c.payTermNumber, c.payTermUnit) ? "amber" : "neutral"} />}
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-[1fr_320px]">
-        <div className="flex flex-col gap-3">
+      <div className="grid gap-3 max-lg:grid-cols-[minmax(0,1fr)] lg:grid-cols-[1fr_320px]">
+        <div className="flex min-w-0 flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <Segmented value={tab} href={(v) => link({ tab: v })} options={tabs} />
             {c.kind === "both" && <Segmented value={side} href={(v) => link({ as: v, tab: "statement" })} options={[{ value: "customer", label: "As customer" }, { value: "supplier", label: "As supplier" }]} />}
@@ -135,8 +153,9 @@ export default async function ContactDetail({ params, searchParams }: { params: 
                 loadRows={ledger.rows.length < ledger.total ? contactStatementRows.bind(null, c.id, side, { from, to, items: view === "items" }) : undefined} />
             </>}
           </div>
-          {tab === "statement" && ledger && (
-            <div className="flex flex-wrap items-center gap-2 print:hidden">
+          {tab === "statement" && ledger && (<>
+            <div className="print:hidden sm:hidden"><FilterSheet items={phoneFilters} bar={`${lastMonth ? "Last month" : all ? "All time" : [from ? fmtDate(from) : "Start", to ? fmtDate(to) : "today"].join(" – ")} · ${view === "items" ? "Item wise" : "Bill wise"}`} /></div>
+            <div className="flex flex-wrap items-center gap-2 max-sm:hidden print:hidden">
               <Segmented value={view} href={(v) => link({ view: v })} options={[{ value: "summary", label: "Bill wise" }, { value: "items", label: "Item wise" }]} />
               <form key={`${from}|${to}`} className="ml-auto flex flex-wrap items-center gap-1.5">
                 <input type="hidden" name="as" value={side} /><input type="hidden" name="tab" value="statement" />{view === "items" && <input type="hidden" name="view" value="items" />}
@@ -144,7 +163,7 @@ export default async function ContactDetail({ params, searchParams }: { params: 
               </form>
               <Segmented value={lastMonth ? "month" : all ? "all" : "custom"} href={(v) => link({ from: "", to: "", p: v === "all" ? "all" : "" })} options={[{ value: "month", label: "Last month" }, { value: "all", label: "All time" }]} />
             </div>
-          )}
+          </>)}
 
           {tab === "statement" && (ledger ? <>
             {(from || to) && <p className="text-[12px] text-ink-soft">{lastMonth ? "Showing the last month. " : ""}Everything before {from ? fmtDate(from) : "the start"} is folded into the opening balance{to ? "" : "; the closing balance is the full balance"}.</p>}
@@ -158,13 +177,14 @@ export default async function ContactDetail({ params, searchParams }: { params: 
           {tab === "payments" && <PaymentsTable session={session} contactId={c.id} sym={sym} side={side} />}
           {tab === "wallet" && !c.isDefault && <WalletPanel canEdit={can(session, "payment.update")} side={side} contactId={c.id} name={c.displayName} balance={wallet} locked={side === "customer" ? Number(await walletLocked(db, c.id)) : 0} entries={await walletHistory(session, c.id, side)}
             methods={o.methods} accounts={o.accounts} sym={sym} canTopUp={canPayDues(session, side === "supplier" ? "out" : "in")} canWithdraw={can(session, "payment.refund")} vat={side === "customer" ? await advanceVatOptions(session) : null} />}
+          {tab === "loyalty" && seeLoyalty && <LoyaltyTab session={session} contactId={c.id} name={c.displayName} member={Boolean(c.loyaltyMember)} />}
           {tab === "investment" && investor?.active && <InvestmentTab session={session} investorId={investor.id} />}
           {tab === "stock" && <StockTable session={session} contactId={c.id} sym={sym} />}
           {tab === "notes" && <Card><h2>Notes</h2>{c.notes ? <p className="whitespace-pre-wrap text-[13px]">{c.notes}</p> : <p className="text-[12.5px] text-ink-soft">No notes. Add them from Edit.</p>}<p className="mt-3 text-[11.5px] text-ink-soft">Document attachments (ID proof, agreements) need file storage, which is not set up yet.</p></Card>}
         </div>
 
         <div className="flex flex-col gap-3 print:hidden">
-          {can(session, "contact.share_statement") && !c.isDefault && <Card><h2 id="share">Share statement</h2><p className="mb-2 text-[12px] text-ink-soft">A read-only link the {side} can open any time — no login needed. Shows their statement and current balance.</p><ShareStatement contactId={c.id} name={c.displayName} mobile={c.mobile} alternate={c.alternateNumber} token={c.publicToken} due={String(closing)} sym={sym} businessName={session.business!.name} /></Card>}
+          {can(session, "contact.share_statement") && !c.isDefault && <Card><h2 id="share">Share statement</h2><p className="mb-2 text-[12px] text-ink-soft">A read-only link the {side} can open any time — no login needed. Shows their statement and current balance.</p><ShareStatement contactId={c.id} name={c.displayName} mobile={c.mobile} alternate={c.alternateNumber} token={c.publicToken ? linkToken(c.businessId, c.publicToken) : null} due={String(closing)} sym={sym} businessName={session.business!.name} /></Card>}
           {investor && (
             <Card>
               <h2>Investor</h2>

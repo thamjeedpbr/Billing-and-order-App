@@ -2,6 +2,8 @@
  * Settings › Repair (modules/repair.md §11), kept in `businesses.settings.repair` (jsonb). Pure: no database, no
  * "server-only" — the screens read the same shape. Every field falls back to the defaults below.
  */
+import { cleanItemTypes, defaultItemTypes, itemTypeOf, type RepairItemType } from "./repair-items";
+
 export type RepairSettings = {
   /** "What's wrong" chips on New job */
   problems: string[];
@@ -37,6 +39,8 @@ export type RepairSettings = {
   warrantyNudgeDays: number;
   /** WhatsApp click-to-chat text per event; {customer} {job_no} {device} {status} {total} {due} {estimate} {promised} {track_link} {shop} {shop_phone} {warranty_until} {warranty_note} */
   messages: Record<RepairMessageEvent, string>;
+  /** what "Job card" prints on (?format= on the page overrides it) */
+  cardFormat: CardFormat;
   /** sticker size on the label printer, mm */
   stickerSize: string;
   /** the customer must sign on screen before the device is handed back */
@@ -46,11 +50,23 @@ export type RepairSettings = {
   missingItems: string[];
   /** per device type (used-devices device type keys): its own problem / accessory chips; missing = the lists above */
   typeChips: Record<string, { problems?: string[]; accessories?: string[] }>;
+  /** what the shop repairs: phones, cars, appliances… each with its own fields and lists (repair-items.ts) */
+  itemTypes: RepairItemType[];
+  /** the issues of Repairs › Repair prices, put here by the job screens (never saved): offered first under "What's wrong" */
+  issues?: Array<{ name: string; usedFor: string[] | null }>;
+  /** brand and model on a job: typed freely, or only picked from Repairs › Repair prices */
+  brandModel: "free" | "list";
+  /** what the box for another company's job number is called ("Samsung job card ref."); "" = the box is not used */
+  refLabel: string;
+  /** how fast repairs should be: % of them done within so many days, the same for every branch (Settings › Branch targets) */
+  timeTargets: TimeTarget[];
   /** promised time for each priority, in hours from intake (0 = staff pick it); express adds a charge line suggestion */
   priority: { normalHours: number; urgentHours: number; expressHours: number; expressCharge: number };
   /** QC checklist before Ready: the technician ticks it; `secondUser` = someone else must sign it off */
   qc: { on: boolean; required: boolean; secondUser: boolean; items: string[] };
 };
+export type TimeTarget = { days: number; pct: number };
+export const REF_LABEL_MAX = 40;
 export const PRIORITIES = ["normal", "urgent", "express"] as const;
 export type RepairPriority = (typeof PRIORITIES)[number];
 export const PRIORITY_LABEL: Record<RepairPriority, string> = { normal: "Normal", urgent: "Urgent", express: "Express" };
@@ -74,6 +90,9 @@ export const REPAIR_MESSAGE_DEFAULTS: Record<RepairMessageEvent, string> = {
   waiting_parts: "Hello {customer}, your {device} (job {job_no}) is waiting for a part. We will tell you when it arrives. Track it here: {track_link} — {shop}",
   general: "Hello {customer}, your {device} (job {job_no}) is now: {status}. Track it here: {track_link} — {shop}",
 };
+/** Job card papers: the full page with the customer slip, one tight page, the same on A5, and the receipt roll. */
+export const CARD_FORMATS = [["a4", "A4 with customer slip"], ["compact", "A4 one page"], ["a5", "A5 one page"], ["80", "80 mm roll"]] as const;
+export type CardFormat = (typeof CARD_FORMATS)[number][0];
 export const STICKER_SIZES = ["38x25", "50x25", "50x30", "58x40"] as const;
 
 export const REPAIR_DEFAULTS: RepairSettings = {
@@ -84,7 +103,7 @@ export const REPAIR_DEFAULTS: RepairSettings = {
   warrantyDays: 30,
   overrunPct: 10,
   inspectionCharge: 0,
-  cardTerms: "Devices not collected within 30 days of the promised date are not our responsibility. We are not responsible for data loss. Please bring this job card when you collect the device.",
+  cardTerms: "Items not collected within 30 days of the promised date are not our responsibility. We are not responsible for data loss. Please bring this job card when you collect it.",
   afterTerms: "Repair warranty covers the same fault and the parts fitted. Physical or water damage is not covered.",
   statusLabels: {},
   warrantyLabour: "free",
@@ -95,6 +114,7 @@ export const REPAIR_DEFAULTS: RepairSettings = {
   receiptShowParts: true,
   warrantyNudgeDays: 7,
   messages: { ...REPAIR_MESSAGE_DEFAULTS },
+  cardFormat: "a4",
   stickerSize: "50x25",
   signatureAtDelivery: false,
   missingItems: ["Back cover", "SIM tray", "Battery", "Stylus", "Memory card", "Charger", "Remote"],
@@ -104,6 +124,10 @@ export const REPAIR_DEFAULTS: RepairSettings = {
     watch: { problems: ["Display", "Battery", "Strap", "Not pairing", "Water damage", "Other"], accessories: ["Charger", "Strap", "Box"] },
     tv: { problems: ["No picture", "No sound", "Lines on screen", "Remote", "Board", "Other"], accessories: ["Remote", "Stand", "Power cable"] },
   },
+  itemTypes: defaultItemTypes(null, {}),
+  brandModel: "free",
+  refLabel: "Company job card ref.",
+  timeTargets: [{ days: 3, pct: 70 }, { days: 5, pct: 95 }],
   priority: { normalHours: 0, urgentHours: 24, expressHours: 4, expressCharge: 0 },
   qc: { on: false, required: false, secondUser: false, items: ["Powers on", "Display and touch", "Charging", "Calls and mic", "Speaker", "Cameras", "Wi-Fi / Bluetooth", "Buttons", "Face / fingerprint"] },
 };
@@ -139,15 +163,27 @@ export function repairSettings(settings: Record<string, unknown> | null | undefi
       const m = (r.messages as Record<string, unknown> | undefined)?.[e];
       return [e, typeof m === "string" && m.trim() ? m.slice(0, 1000) : REPAIR_MESSAGE_DEFAULTS[e]];
     })) as Record<RepairMessageEvent, string>,
+    cardFormat: CARD_FORMATS.find(([k]) => k === r.cardFormat)?.[0] ?? d.cardFormat,
     stickerSize: (STICKER_SIZES as readonly string[]).includes(String(r.stickerSize)) ? String(r.stickerSize) : d.stickerSize,
     signatureAtDelivery: r.signatureAtDelivery === true,
     missingItems: list(r.missingItems, d.missingItems),
     typeChips: typeChips(r.typeChips, d.typeChips),
+    itemTypes: cleanItemTypes(r.itemTypes) ?? defaultItemTypes(((settings ?? {}) as { used_devices?: { deviceTypes?: unknown } }).used_devices?.deviceTypes, typeChips(r.typeChips, {})),
+    brandModel: r.brandModel === "list" ? "list" : "free",
+    refLabel: typeof r.refLabel === "string" ? r.refLabel.trim().slice(0, REF_LABEL_MAX) : d.refLabel,
+    timeTargets: timeTargets(r.timeTargets) ?? d.timeTargets,
     priority: (() => { const p = (r.priority ?? {}) as Record<string, unknown>; return {
       normalHours: Math.round(num(p.normalHours, d.priority.normalHours, 2400)), urgentHours: Math.round(num(p.urgentHours, d.priority.urgentHours, 2400)),
       expressHours: Math.round(num(p.expressHours, d.priority.expressHours, 2400)), expressCharge: num(p.expressCharge, d.priority.expressCharge, 1e7) }; })(),
     qc: (() => { const q = (r.qc ?? {}) as Record<string, unknown>; return { on: q.on === true, required: q.on === true && q.required === true, secondUser: q.on === true && q.secondUser === true, items: list(q.items, d.qc.items) }; })(),
   };
+}
+
+/** Two targets, the shorter time first; anything else = not set. */
+function timeTargets(v: unknown): TimeTarget[] | null {
+  if (!Array.isArray(v) || v.length !== 2) return null;
+  const out = v.map((x) => ({ days: Math.round(Number(x?.days)), pct: Math.round(Number(x?.pct)) }));
+  return out.every((x) => x.days >= 1 && x.days <= 365 && x.pct >= 1 && x.pct <= 100) && out[0]!.days < out[1]!.days ? out : null;
 }
 
 function typeChips(v: unknown, d: RepairSettings["typeChips"]): RepairSettings["typeChips"] {
@@ -161,10 +197,14 @@ function typeChips(v: unknown, d: RepairSettings["typeChips"]): RepairSettings["
   return out;
 }
 
-/** The problem / accessory chips for a device type: its own when set, else the shop's main lists. */
+/** The lists for an item type: its own when it has them, else the shop's main ones. */
 export function chipsFor(s: RepairSettings, deviceType: string | null | undefined) {
-  const t = (deviceType && s.typeChips[deviceType]) || {};
-  return { problems: t.problems?.length ? t.problems : s.problems, accessories: t.accessories?.length ? t.accessories : s.accessories };
+  const t = itemTypeOf(s.itemTypes, deviceType);
+  const issues = (s.issues ?? []).filter((i) => !i.usedFor || i.usedFor.includes(t.key)).map((i) => i.name), listed = new Set(issues.map((x) => x.toLowerCase()));
+  return {
+    type: t, problems: [...issues, ...(t.problems?.length ? t.problems : s.problems).filter((x) => !listed.has(x.toLowerCase()))], accessories: t.accessories ?? s.accessories, missing: t.missing ?? s.missingItems,
+    risks: t.risks ?? s.risks, conditions: t.conditions ?? s.conditions, qc: t.qc?.length ? t.qc : s.qc.items,
+  };
 }
 
 /** The promised time a priority gives (null = staff pick it). */
@@ -209,7 +249,7 @@ export function renderRepairMessage(template: string, v: RepairMessageVars & { h
     warranty_line: v.warranty ? ` Repair warranty till ${v.warranty}.` : "",
   };
   v = { warranty_until: v.warranty, warranty_note: "", ...v };
-  return template.replace(/\{([a-z_]+)\}/g, (all, k: string) => (k in lines ? lines[k]! : k in v ? String((v as Record<string, unknown>)[k] ?? "") : all)).replace(/[ \t]{2,}/g, " ").trim();
+  return template.replace(/\{([a-z_]+)\}/gi, (all, word: string) => { const k = word.toLowerCase(); return k in lines ? lines[k]! : k in v ? String((v as Record<string, unknown>)[k] ?? "") : all; }).replace(/[ \t]{2,}/g, " ").trim();
 }
 
 /** The message that fits a job's status now. */
@@ -265,5 +305,5 @@ export function warrantyStateText(until: string | null | undefined, today: strin
   if (n === 0) return "Under warranty: ends today";
   return `Warranty ended ${-n} day${n === -1 ? "" : "s"} ago`;
 }
-export const REPAIR_WARRANTY_FILTERS = [["claims", "Warranty claims (came back)"], ["active", "Delivered — under warranty"], ["ending", "Warranty ending in 7 days"], ["intake", "Customer's own warranty"]] as const;
+export const REPAIR_WARRANTY_FILTERS = [["claims", "Warranty claims (came back)"], ["claimed", "Delivered — warranty claimed"], ["active", "Delivered — under warranty"], ["ending", "Warranty ending in 7 days"], ["intake", "Customer's own warranty"]] as const;
 export type RepairWarrantyFilter = (typeof REPAIR_WARRANTY_FILTERS)[number][0];
