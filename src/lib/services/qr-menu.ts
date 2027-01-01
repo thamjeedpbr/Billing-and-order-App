@@ -74,6 +74,19 @@ export async function arrangedMenu(bid: number, only?: { productIds: number[] })
   return { shop: b!.name, sym: b!.sym, today, settings, categories, items, slides, design: live ?? null };
 }
 
+/** The price group a customer buys at (their own, else their customer group's; docs/06 §1) and its prices; null = the usual ones. */
+export async function groupPricesOf(db: Pick<Tx, "execute">, bid: number, contactId: number): Promise<{ id: number; prices: Map<number, string> } | null> {
+  const [g] = [...await db.execute<{ id: number }>(sql`
+    select g.id from contacts c left join customer_groups cg on cg.id = c.customer_group_id and cg.deleted_at is null
+    join price_groups g on g.id = coalesce(c.price_group_id, cg.price_group_id) and g.business_id = ${bid} and g.is_active and g.deleted_at is null
+    where c.id = ${contactId} and c.business_id = ${bid}`)];
+  if (!g) return null;
+  const rows = await db.execute<{ id: number; price: string }>(sql`
+    select * from (select v.id, (case when vp.price_type = 'percentage' then round(v.sell_price_inc * (1 - vp.value / 100), 2) else vp.value end)::text as price
+      from variation_prices vp join variations v on v.id = vp.variation_id where vp.price_group_id = ${g.id} and v.business_id = ${bid}) x where x.price::numeric > 0`);
+  return { id: Number(g.id), prices: new Map([...rows].map((r) => [Number(r.id), r.price])) };
+}
+
 const slideView = (x: typeof s.qrMenuSlides.$inferSelect): ArrangedSlide => ({
   id: x.id, kind: x.kind, image: storeImageUrl(x.imageKey), title: x.title ?? "", subtitle: x.subtitle ?? "",
   link: x.linkType === "none" || !x.linkRef ? null : { type: x.linkType, id: Number(x.linkRef) }, startsOn: x.startsOn, endsOn: x.endsOn, isActive: x.isActive,

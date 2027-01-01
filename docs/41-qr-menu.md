@@ -31,7 +31,7 @@ New: the guest pages, the menu arrangement, codes, tables screen, and push notif
    `enabledModules.ecommerce` to decide "can orders come in from outside" must test either module.
 3. **Only chosen products show.** "Show on public menu" is off by default, set on the product form, in bulk from the
    product list, or from Arrange menu. Nothing else about other products can be read from the public pages.
-4. **The guest never signs in.** Name and phone are each Off / Optional / Must fill. With no phone the order goes on
+4. **Nobody has to sign in.** A guest may, with a name and a phone number (§6a). Name and phone are each Off / Optional / Must fill. With no phone the order goes on
    the walk-in customer; with one, on the matching or a new customer.
 5. **Prices always come from the server.** The phone sends items and quantities only.
 
@@ -142,6 +142,23 @@ trying it: nobody is charged, so it doesn't count as a way to order, and the gue
    only after the guest taps **Notify me**: a refusal there can't be asked again.
 5. **Order more** adds another order for the same table. The staff can put a table's orders on one bill.
 
+## 6a. Signing in (2027-01-01)
+
+- **Sign in** in the menu's header asks for a name and a phone number: no password, no code. The customer with that number is found, or
+  made at once. Placing an order with both filled in signs in too. Continue as guest stays possible.
+- This browser remembers them: a cookie of the shop's own (`qm_me_<business>`, 400 days from the last sign-in or order), read by the
+  server, so the page opens with their prices. The cart shows who is ordering, with **Not you?**. An app installed on an iPhone keeps its
+  own memory, so they sign in there once more.
+- Every Place order is a separate order, all on that customer.
+- **Your account** (the first letter of their name, in the header): their last 50 orders, newest first, and Sign out.
+- **The number is not checked.** So it opens nothing that was ordered elsewhere: the list shows only orders placed by this customer
+  *from this browser* (`meta.online.deviceId`), and nothing stored about the customer goes to the phone.
+- **Price group.** A customer with one (their own, else their customer group's) sees and pays its prices, marked "Special price for you"
+  where lower than usual; the usual price isn't shown. The order keeps `price_group_id`, so the bill follows. Items without a group price
+  keep the usual one. A guest who gives the number only in the cart also pays the group's price, never more than they were shown.
+  As the number isn't checked, somebody who types a customer's number gets that customer's prices.
+- Phone number set to **Off** in Settings hides Sign in.
+
 ## 7. The staff's side
 
 - The existing alert, now with the **table in large letters**. It rings until Accept, Reject or Review on any device;
@@ -236,6 +253,8 @@ Permissions: `qr_menu.view`, `qr_menu.arrange`, `qr_menu.design`, `qr_menu.table
 | Ordering rules: settings, limits, what a phone may send, the order's stages for the guest | `src/lib/qr-menu/order.ts` |
 | Placing, reading and cancelling an order; its routes `/m/<token>/order` and `/order/<id>` | `src/lib/services/qr-order.ts`, `src/app/(guest)/m/[token]/order` |
 | Paying: starting, checking, paying the staff instead, dropping unpaid orders (`qr_unpaid` job) | `services/qr-order.ts`, on the store's `lib/store/pay.ts` and `services/online-pay.ts` |
+| Signing in, earlier orders; its route `/m/<token>/me`, and the cookie | `src/lib/services/qr-guest.ts`, `src/lib/qr-menu/me.ts`, `components/qr-menu/GuestAccount.tsx` |
+| Price group prices for a signed-in guest | `groupPricesOf` (`services/qr-menu.ts`), `withGroupPrices` (`rules.ts`), `matchLines` (`order.ts`) |
 | Razorpay's payment window on the guest's phone | `src/components/qr-menu/checkout.ts` |
 | Cart, order page, and following the order (every 4 seconds while it waits, then 15) | `useCart.ts`, `GuestOrder.tsx`, `useOrders.ts` in `src/components/qr-menu` |
 | The table in the alarm, orders board, order page, POS orders and kitchen screen | `OrderAlerts.tsx`, `services/order-flow.ts`, `services/sales-orders.ts`, `services/kitchen.ts` |
@@ -258,7 +277,7 @@ Permissions: `qr_menu.view`, `qr_menu.arrange`, `qr_menu.design`, `qr_menu.table
   refused and the menu reloads. One key per cart as it stands makes a retry the same order. Stock isn't checked: "Sold out
   today" is the switch for that.
 - A name without a phone number stays on the order (`meta.online.name`), shown in place of "Walk-in customer". A number
-  finds or makes the customer; an existing one is never changed, and nothing about them goes back to the phone.
+  finds or makes the customer; an existing one is never changed, and nothing about them goes back to the phone but their price group's prices (§6a).
 - A rejected order shows its reason to the guest only when it is one from Settings › Accepting orders, unchanged. A reason typed by
   staff, or a note added to one, isn't shown.
 - QR orders ring outside the Online store's hours too, whatever "Only in shop hours" says. The QR menu's own "Only in opening

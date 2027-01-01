@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { showMoney } from "@/components/store/show-money";
-import { PAY_LABEL, ORDER_LIMITS, readyIn, type GuestOrder, type QrPayment } from "@/lib/qr-menu/order";
+import { PAY_LABEL, ORDER_LIMITS, readyIn, type GuestOrder, type GuestStage, type QrPayment } from "@/lib/qr-menu/order";
 import type { OrderAsk } from "@/lib/services/qr-menu-public";
 import type { Cart } from "./useCart";
 import { OFFERS_TEXT } from "@/lib/qr-menu/offers";
@@ -10,13 +10,16 @@ import type { Push } from "./usePush";
 /** ₹180, not ₹180.00: whole prices are shorter, and two cards share a phone's width. */
 export const price = (sym: string, v: string | number) => showMoney(sym, String(v)).replace(/\.0+$/, "");
 
+/** Beside a price that the customer's price group makes lower. */
+export const SPECIAL = "Special price for you";
+
 /** minus, number, plus */
 export function Stepper({ qty, name, onChange }: { qty: number; name: string; onChange: (n: number) => void }) {
   return <span className="qm-qty" role="group" aria-label={`How many ${name}`}><button type="button" aria-label={`One less ${name}`} onClick={() => onChange(qty - 1)}>−</button><b aria-live="polite">{qty}</b><button type="button" aria-label={`One more ${name}`} disabled={qty >= ORDER_LIMITS.quantity} onClick={() => onChange(qty + 1)}>+</button></span>;
 }
 
 /** A full page over the menu, in the shop's colours; a pasted design never reaches it (docs/42 §6). */
-function Panel({ vars, title, table, onBack, foot, children }: { vars: CSSProperties; title: string; table: string | null; onBack: () => void; foot?: ReactNode; children: ReactNode }) {
+export function Panel({ vars, title, table, onBack, foot, children }: { vars: CSSProperties; title: string; table: string | null; onBack: () => void; foot?: ReactNode; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null), back = useRef(onBack);
   useEffect(() => { back.current = onBack; });
   useEffect(() => {
@@ -38,8 +41,8 @@ function Panel({ vars, title, table, onBack, foot, children }: { vars: CSSProper
 export type Who = { name: string; phone: string };
 export type PlaceError = { message: string; field?: "name" | "phone" } | null;
 
-export function CartPanel({ vars, table, cart, ask, sym, who, setWho, pay, setPay, busy, error, onPlace, onBack }: {
-  vars: CSSProperties; table: string; cart: Cart; ask: OrderAsk; sym: string; who: Who; setWho: (w: Who) => void; pay: QrPayment | null; setPay: (p: QrPayment) => void; busy: boolean; error: PlaceError; onPlace: () => void; onBack: () => void;
+export function CartPanel({ vars, table, cart, ask, sym, signed, onSignOut, who, setWho, pay, setPay, busy, error, onPlace, onBack }: {
+  vars: CSSProperties; table: string; cart: Cart; ask: OrderAsk; sym: string; /** signed in: no need to ask who they are */ signed: boolean; onSignOut: () => void; who: Who; setWho: (w: Who) => void; pay: QrPayment | null; setPay: (p: QrPayment) => void; busy: boolean; error: PlaceError; onPlace: () => void; onBack: () => void;
 }) {
   const [noting, setNoting] = useState<number | null>(null);
   const total = cart.total.toDecimalPlaces(ask.round ? 0 : 2).toString();
@@ -49,19 +52,22 @@ export function CartPanel({ vars, table, cart, ask, sym, who, setWho, pay, setPa
       {error?.field === k && <em role="alert">{error.message}</em>}</label>);
   return (
     <Panel vars={vars} title="Your order" table={table} onBack={onBack} foot={cart.lines.length > 0 && <>
-      {error && !error.field && <p className="qm-error" role="alert">{error.message}</p>}
+      {error && (signed || !error.field) && <p className="qm-error" role="alert">{error.message}</p>}
       <button type="button" className="qm-big" disabled={busy || ask.closed || !pay} onClick={onPlace}>{busy ? "Placing your order…" : ask.closed ? "The shop is closed now" : `${pay === "online" ? "Pay" : "Place order ·"} ${price(sym, total)}`}</button>
     </>}>
       {!cart.lines.length ? <><p className="qm-empty">Your order is empty.</p>{error && <p className="qm-error" role="alert">{error.message}</p>}<button type="button" className="qm-big" onClick={onBack}>Back to the menu</button></> : <>
         <ul className="qm-lines">{cart.lines.map((l) => (
           <li key={l.id}>
-            <div className="qm-line"><span className="qm-linename"><b>{l.name}</b><span>{price(sym, l.total)}</span></span><Stepper qty={l.qty} name={l.name} onChange={(n) => cart.set(l.id, n)} /></div>
+            <div className="qm-line"><span className="qm-linename"><b>{l.name}</b><span>{price(sym, l.total)}</span>{l.choice.special && <em className="qm-special">{SPECIAL}</em>}</span><Stepper qty={l.qty} name={l.name} onChange={(n) => cart.set(l.id, n)} /></div>
             {noting === l.id || l.note ? <input className="qm-linenote" value={l.note} maxLength={ORDER_LIMITS.note} autoFocus={noting === l.id} aria-label={`Note for ${l.name}`} placeholder="Example: less spicy" onChange={(e) => { setNoting(l.id); cart.note(l.id, e.target.value); }} />
               : <button type="button" className="qm-link" onClick={() => setNoting(l.id)}>Add a note</button>}
           </li>))}</ul>
         <button type="button" className="qm-link" onClick={onBack}>Add more items</button>
-        {field("name", "Your name", { autoComplete: "given-name", maxLength: ORDER_LIMITS.name })}
-        {field("phone", "Phone number", { type: "tel", inputMode: "tel", autoComplete: "tel", maxLength: 30 })}
+        {signed ? <div className="qm-who"><span><b>{who.name}</b><span>{who.phone}</span></span><button type="button" className="qm-link" disabled={busy} onClick={onSignOut}>Not you?</button></div> : <>
+          {field("name", "Your name", { autoComplete: "given-name", maxLength: ORDER_LIMITS.name })}
+          {field("phone", "Phone number", { type: "tel", inputMode: "tel", autoComplete: "tel", maxLength: 30 })}
+          {ask.name !== "off" && ask.phone !== "off" && <p className="qm-paid">With both, this phone remembers you for next time.</p>}
+        </>}
         {ask.payments.length > 1 ? <fieldset className="qm-pay"><legend>Payment</legend>{ask.payments.map((p) => <label key={p}><input type="radio" name="qm-pay" checked={pay === p} onChange={() => setPay(p)} />{PAY_LABEL[p]}</label>)}</fieldset>
           : <p className="qm-paid">{ask.payments[0] && PAY_WORD[ask.payments[0]]}</p>}
         <p className="qm-total"><span>Total</span><b>{price(sym, total)}</b></p>
@@ -73,6 +79,8 @@ export function CartPanel({ vars, table, cart, ask, sym, who, setWho, pay, setPa
 const PAY_WORD: Record<QrPayment, string> = { later: "You pay the staff later.", cash: "You pay cash at the table.", online: "You pay now, by UPI, card or net banking." };
 const TEST_PAY = "Test payment: no real money is taken.";
 
+/** One or two words, for a list. */
+export const stageTitle = (s: GuestStage) => ({ paying: "Not paid yet", waiting: "Waiting", accepted: "Accepted", ready: "Ready", done: "Completed", cancelled: "Cancelled" })[s];
 /** The order's state in words a guest understands. `soon` = "in about 12 minutes". */
 export function stateWords(o: GuestOrder, soon: string | null): { title: string; text: string } {
   switch (o.stage) {

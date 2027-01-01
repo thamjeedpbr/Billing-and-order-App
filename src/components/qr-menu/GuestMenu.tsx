@@ -3,7 +3,7 @@ import "./guest.css";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { colorVars, priceFrom, type GuestMenuData, type MenuItem, type MenuSlide } from "@/lib/qr-menu/rules";
 import { DesignNodes } from "./DesignNodes";
-import { price, Stepper } from "./GuestOrder";
+import { price, SPECIAL, Stepper } from "./GuestOrder";
 import { useCart, type Cart } from "./useCart";
 
 /**
@@ -11,7 +11,7 @@ import { useCart, type Cart } from "./useCart";
  * component. A product with choices (Half, Full) has Select, which opens them from the bottom; the others have Add.
  * The preview fills a cart of its own that goes nowhere. `cart` null = nothing can be ordered here now.
  */
-export function GuestMenu({ menu, table, page = false, cart: given, onCart, bottom, children }: { menu: GuestMenuData; table: string | null; page?: boolean; cart?: Cart | null; onCart?: () => void; /** above the cart button */ bottom?: ReactNode; /** page foot */ children?: ReactNode }) {
+export function GuestMenu({ menu, table, page = false, cart: given, onCart, account, bottom, children }: { menu: GuestMenuData; table: string | null; page?: boolean; cart?: Cart | null; onCart?: () => void; /** signing in, or the signed-in guest's page */ account?: { name: string | null; onOpen: () => void } | null; /** above the cart button */ bottom?: ReactNode; /** page foot */ children?: ReactNode }) {
   const own = useCart(menu), cart = given !== undefined ? given : menu.ordering ? own : null;
   const [find, setFind] = useState("");
   const [open, setOpen] = useState<number | null>(null);
@@ -90,6 +90,7 @@ export function GuestMenu({ menu, table, page = false, cart: given, onCart, bott
         <header className="qm-header">
           <div className="qm-headtext"><h1 className="qm-shop">{menu.shop}</h1>{menu.tagline && <span className="qm-tagline">{menu.tagline}</span>}</div>
           {table && <span className="qm-table">{table}</span>}
+          {account && <button type="button" className="qm-me" aria-label={account.name ? `Your account and orders, ${account.name}` : undefined} onClick={account.onOpen}>{account.name ? <span aria-hidden="true">{[...account.name][0]!.toUpperCase()}</span> : "Sign in"}</button>}
         </header>
         {menu.bar === "top" && cats}
         <main ref={scroller} className="qm-scroll" onScroll={mark} onWheel={scrolls} onTouchMove={scrolls} onPointerDown={scrolls} onKeyDown={scrolls}><div className="qm-inner">{menu.sections.map((s) => section(s.key))}{children && <div className="qm-foot">{children}</div>}</div></main>
@@ -102,7 +103,7 @@ export function GuestMenu({ menu, table, page = false, cart: given, onCart, bott
           <h2>{picked.name}</h2>
           {picked.description && <p>{picked.description}</p>}
           <ul className="qm-choices">
-            {picked.choices.map((c) => <li key={c.id} className={c.soldOut ? "is-soldout" : undefined}><b>{c.name}</b><span>{c.soldOut ? "Sold out" : price(menu.sym, c.price)}</span>{cart && !c.soldOut && <AddOrCount cart={cart} id={c.id} name={`${picked.name} ${c.name}`} />}</li>)}
+            {picked.choices.map((c) => <li key={c.id} className={c.soldOut ? "is-soldout" : undefined}><b>{c.name}{c.special && !c.soldOut && <em className="qm-special">{SPECIAL}</em>}</b><span>{c.soldOut ? "Sold out" : price(menu.sym, c.price)}</span>{cart && !c.soldOut && <AddOrCount cart={cart} id={c.id} name={`${picked.name} ${c.name}`} />}</li>)}
           </ul>
           <button type="button" className="qm-big" onClick={() => setOpen(null)}>Done</button>
         </Sheet>
@@ -152,7 +153,7 @@ function ItemCard({ item, menu, cart, onSelect }: { item: MenuItem; menu: GuestM
   const p = priceFrom(item.choices);
   const parts = {
     photo: <Photo src={item.image} />, name: <span className="qm-name">{item.name}</span>, description: item.description ? <span className="qm-desc">{item.description}</span> : null,
-    price: <span className="qm-price">{p.from && "from "}{price(menu.sym, p.price)}</span>,
+    price: <span className="qm-price">{p.from && "from "}{price(menu.sym, p.price)}{!item.soldOut && item.choices.some((c) => c.special) && <em className="qm-special">{SPECIAL}</em>}</span>,
     add: item.soldOut ? <span className="qm-soldout">Sold out</span> : item.choices.length > 1 ? <button type="button" className="qm-add" onClick={onSelect} aria-label={`Select ${item.name}${added ? `, ${added} in your order` : ""}`}>Select{added > 0 && ` (${added})`}</button>
       : cart ? <AddOrCount cart={cart} id={item.choices[0]!.id} name={item.name} /> : null,
   };
