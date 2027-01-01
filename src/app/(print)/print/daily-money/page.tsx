@@ -1,4 +1,5 @@
-import { ForbiddenError, requirePermission } from "@/lib/auth/session";
+import { ForbiddenError } from "@/lib/auth/session";
+import { pageSession } from "@/lib/auth/page-session";
 import { allBranchesDay, dayPage } from "@/lib/services/money-days";
 import { Checks, Lines } from "@/components/money/DailyMoney";
 import { AllBranchesMoney } from "@/components/money/AllBranchesMoney";
@@ -10,7 +11,7 @@ import { AutoPrint } from "../reports/[slug]/print";
 
 /** The Daily money report on paper: one branch, or every branch (`?branch=all`). */
 export default async function Page({ searchParams }: { searchParams: Promise<SPRec> }) {
-  const session = await requirePermission("account.day_view");
+  const session = await pageSession("account.day_view");
   const sp = await searchParams, date = str(sp, "date"), every = str(sp, "branch") === "all";
   const all = every ? await allBranchesDay(session, date) : null, p = every ? null : await dayPage(session, { branch: Number(str(sp, "branch")) || null, date });
   if (!all && !p) throw new ForbiddenError("account.day_view");

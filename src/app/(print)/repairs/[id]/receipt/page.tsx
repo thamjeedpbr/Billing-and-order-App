@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { headers } from "next/headers";
 import Decimal from "decimal.js";
 import QRCode from "qrcode";
-import { requirePermission } from "@/lib/auth/session";
+import { pageSession } from "@/lib/auth/page-session";
 import { batchJobIds, getJob } from "@/lib/services/repair";
 import { publicShop } from "@/lib/services/public-docs";
 import { repairSettings, warrantyStateText } from "@/lib/services/repair-settings";
@@ -29,7 +29,7 @@ export const metadata = { title: "Delivery receipt" };
 
 export default async function RepairReceipt({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ format?: string; batch?: string }> }) {
   const { id } = await params; const { format, batch } = await searchParams;
-  const session = await requirePermission("repair.print");
+  const session = await pageSession("repair.print");
   const first = await getJob(session, Number(id));
   if (!first || first.job.isInternal) notFound();
   const ids = batch === "1" ? await batchJobIds(session, first.job) : [first.job.id];

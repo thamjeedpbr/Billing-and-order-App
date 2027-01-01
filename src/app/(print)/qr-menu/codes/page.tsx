@@ -1,6 +1,6 @@
 import QRCode from "qrcode";
 import { eq } from "drizzle-orm";
-import { requirePermission } from "@/lib/auth/session";
+import { pageSession } from "@/lib/auth/page-session";
 import { getDb, schema as s } from "@/lib/db/client";
 import { linkOrigin } from "@/lib/link-origin";
 import { num, type SPRec } from "@/lib/list-params";
@@ -12,7 +12,7 @@ export const metadata = { title: "Table codes" };
 
 /** docs/41 §4 — table cards to cut out: six on an A4 page, or one (`?id=`). `?loc=` prints one shop's. */
 export default async function CodesPrint({ searchParams }: { searchParams: Promise<SPRec> }) {
-  const session = await requirePermission("qr_menu.view");
+  const session = await pageSession("qr_menu.view");
   const sp = await searchParams, id = num(sp, "id"), loc = num(sp, "loc");
   const [all, [b], origin] = await Promise.all([listTables(session), (await getDb()).select({ name: s.businesses.name, settings: s.businesses.settings }).from(s.businesses).where(eq(s.businesses.id, session.business!.id)), linkOrigin()]);
   const st = qrMenuSettings(b!.settings as Record<string, unknown> | null), shop = st.shopName || b!.name;

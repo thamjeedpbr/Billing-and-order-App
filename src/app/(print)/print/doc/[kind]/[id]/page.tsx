@@ -4,7 +4,7 @@ import { PREF_COOKIES } from "@/components/pos/device-prefs";
 import { ReceiptOnPrinter } from "@/components/print/auto-print";
 import { chosenPrinter } from "@/lib/print/counter";
 import { counterPrinters } from "@/lib/services/counter-print";
-import { requirePermission, requireSession } from "@/lib/auth/session";
+import { pageSession } from "@/lib/auth/page-session";
 import { getDb } from "@/lib/db/client";
 import { getSalesOrder } from "@/lib/services/sales-orders";
 import { resolvePrint } from "@/lib/services/print-templates";
@@ -31,7 +31,7 @@ export default async function PrintDocPage({ params, searchParams }: { params: P
   const sp = await searchParams;
   if (!isPrintSlug(kind) || !/^\d+$/.test(id)) notFound();
   // sales prints need sale.print; the rest their own view right, which the builder checks on the document
-  const session = needsSalePrint(kind) ? await requirePermission("sale.print") : await requireSession();
+  const session = needsSalePrint(kind) ? await pageSession("sale.print") : await pageSession();
   const b = session.business!;
   const autoClose = sp.auto === "1";
   const forced: Paper | null = sp.paper === "a4" || sp.format === "a4" ? "a4" : sp.paper === "thermal" || sp.format === "receipt" ? "thermal" : null;

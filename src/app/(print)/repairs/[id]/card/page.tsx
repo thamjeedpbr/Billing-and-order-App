@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
 import QRCode from "qrcode";
-import { requirePermission } from "@/lib/auth/session";
+import { pageSession } from "@/lib/auth/page-session";
 import { batchJobIds, getJob } from "@/lib/services/repair";
 import { publicShop } from "@/lib/services/public-docs";
 import { repairSettings } from "@/lib/services/repair-settings";
@@ -43,7 +43,7 @@ export const metadata = { title: "Job card" };
 
 export default async function JobCard({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ format?: string; layout?: string; then?: string; qty?: string }> }) {
   const { id } = await params; const sp = await searchParams; const asked = sp.format;
-  const session = await requirePermission("repair.print");
+  const session = await pageSession("repair.print");
   const first = await getJob(session, Number(id));
   if (!first) notFound();
   const ids = await batchJobIds(session, first.job);

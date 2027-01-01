@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { requireSession } from "@/lib/auth/session";
+import { pageSession } from "@/lib/auth/page-session";
 import { registerReport } from "@/lib/services/register-report";
 import { fmt } from "@/components/documents/money";
 import { fmtDateTime } from "@/lib/format";
@@ -32,7 +32,7 @@ function List({ title, rows, sym }: { title: string; rows: Row[]; sym: string })
 export default async function RegisterReportPrint({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ items?: string }> }) {
   const { id } = await params;
   const { items: showItems } = await searchParams;
-  const session = await requireSession();
+  const session = await pageSession();
   const rep = await registerReport(session, Number(id));
   if (!rep) notFound();
   const b = session.business!;

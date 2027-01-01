@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { requirePermission } from "@/lib/auth/session";
+import { pageSession } from "@/lib/auth/page-session";
 import { paymentAccountStatement } from "@/lib/services/account-statement";
 import { fmtDate, fmtDateTime, num2 } from "@/lib/format";
 import type { SPRec } from "@/lib/list-params";
@@ -13,7 +13,7 @@ const day = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test
  * loads a page at a time, so its Print opens this instead. `?from=&to=`
  */
 export default async function AccountStatementPrint({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<SPRec> }) {
-  const session = await requirePermission("account.view");
+  const session = await pageSession("account.view");
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const from = day(sp.from), to = day(sp.to);
   const st = await paymentAccountStatement(session, Number(id), { from, to }).catch(() => null);

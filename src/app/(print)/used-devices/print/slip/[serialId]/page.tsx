@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
-import { can, ForbiddenError, requirePermission } from "@/lib/auth/session";
+import { can, ForbiddenError } from "@/lib/auth/session";
+import { pageSession } from "@/lib/auth/page-session";
 import { getDb } from "@/lib/db/client";
 import { fmt } from "@/components/documents/money";
 import { fmtDate } from "@/lib/format";
@@ -14,7 +15,7 @@ import { showPhone } from "@/lib/phone-core";
 
 /** Buy slip (modules/used-devices.md §1): seller, ID, IMEI, condition, price, declaration and signature lines — A4, signed by the seller. */
 export default async function BuySlip({ params }: { params: Promise<{ serialId: string }> }) {
-  const session = await requirePermission("used_devices.view");
+  const session = await pageSession("used_devices.view");
   if (!can(session, "used_devices.view_seller") && !can(session, "used_devices.buy")) throw new ForbiddenError("used_devices.view_seller");
   const id = Number((await params).serialId);
   const d = Number.isInteger(id) && id > 0 ? await getDevice(await getDb(), session, id) : null;

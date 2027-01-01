@@ -17,26 +17,27 @@ export const dynamic = "force-dynamic";
 
 async function signIn(formData: FormData) {
   "use server";
+  const next = String(formData.get("next") ?? "");
+  // Same-site paths only: "/\\evil.com" and "//evil.com" both leave the site once the browser normalises them.
+  const safeNext = /^\/(?![\/\\])[^\\\s]*$/.test(next);
+  const again = safeNext ? `&next=${encodeURIComponent(next)}` : ""; // a wrong password must not lose the page asked for
   if (isDesktop()) {
     const { desktopSignIn, LOCK_MINUTES } = await import("@/lib/desktop/login");
     const pin = formData.get("method") === "pin";
     const r = await desktopSignIn(String(formData.get("email") ?? ""), String(formData.get(pin ? "pin" : "password") ?? ""), pin ? "pin" : "password");
     const msg = r === "locked" ? `Too many wrong tries — sign-in for this name is paused for ${LOCK_MINUTES} minutes` : pin ? "Wrong username or PIN" : "Wrong email / username or password";
-    if (r !== "ok") redirect(`/login?error=${encodeURIComponent(msg)}${pin ? "&method=pin" : ""}`);
+    if (r !== "ok") redirect(`/login?error=${encodeURIComponent(msg)}${pin ? "&method=pin" : ""}${again}`);
   } else {
     await clearImpersonation(); // a fresh sign-in is always as yourself
     const sb = await supabaseServer();
     const { error } = await sb.auth.signInWithPassword({ email: String(formData.get("email")), password: String(formData.get("password")) });
-    if (error) redirect(`/login?error=${encodeURIComponent(error.message)}`);
+    if (error) redirect(`/login?error=${encodeURIComponent(error.message)}${again}`);
   }
   const s = await getSession().catch(async (e) => {
     const { TenantUnavailableError } = await import("@/lib/db/tenant");
     if (e instanceof TenantUnavailableError) redirect(`/unavailable?r=${e.reason}`);
     throw e;
   });
-  const next = String(formData.get("next") ?? "");
-  // Same-site paths only: "/\\evil.com" and "//evil.com" both leave the site once the browser normalises them.
-  const safeNext = /^\/(?![\/\\])[^\\\s]*$/.test(next);
   redirect(s ? (safeNext ? next : await landingPath(s)) : "/login?error=No%20app%20user%20linked%20to%20this%20login");
 }
 
@@ -76,7 +77,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
               : <Field label="Password" required><Input name="password" type="password" required autoComplete="current-password" className="!h-9" /></Field>}
             <Button type="submit" className="mt-1 !h-9 w-full">Sign in <span className="kbd !border-white/40 !bg-white/15 !text-white">↵</span></Button>
           </form>
-          {desktop && <p className="mt-4 text-[12px]"><a className="text-brand hover:underline" href={pin ? "/login" : "/login?method=pin"}>{pin ? "Sign in with password instead" : "Sign in with PIN instead"}</a></p>}
+          {desktop && <p className="mt-4 text-[12px]"><a className="text-brand hover:underline" href={`/login?method=${pin ? "password" : "pin"}${next ? `&next=${encodeURIComponent(next)}` : ""}`}>{pin ? "Sign in with password instead" : "Sign in with PIN instead"}</a></p>}
           {desktop
             ? <p className="mt-6 text-[11.5px] text-ink-soft">Forgot your password? Ask your admin to reset it under Settings → Users.</p>
             : <p className="mt-4 text-[12px]"><a className="text-brand hover:underline" href="/forgot-password">Forgot password?</a></p>}

@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
-import { can, ForbiddenError, requireSession } from "@/lib/auth/session";
+import { can, ForbiddenError } from "@/lib/auth/session";
+import { pageSession } from "@/lib/auth/page-session";
 import { getPlan } from "@/lib/services/planning";
 import { fmtDate, qty } from "@/lib/format";
 import { printShell } from "@/lib/print/shell";
@@ -16,7 +17,7 @@ const q = (v: string | null | undefined) => qty(Number(v ?? 0));
  * boxes to write what was really used and made. No prices — it goes to the floor. Auto-prints.
  */
 export default async function PlanPrint({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ as?: string }> }) {
-  const session = await requireSession();
+  const session = await pageSession();
   if (!can(session, "mfg_planning.view")) throw new ForbiddenError("mfg_planning.view");
   const p = await getPlan(Number((await params).id), session);
   if (!p) notFound();

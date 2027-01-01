@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import QRCode from "qrcode";
-import { requirePermission } from "@/lib/auth/session";
+import { pageSession } from "@/lib/auth/page-session";
 import { repairSettings, STICKER_SIZES } from "@/lib/services/repair-settings";
 import { repairStickerLabels } from "@/lib/services/label-uses";
 import { labelPrinterOption, labelPrinters } from "@/lib/services/labels";
@@ -27,7 +27,7 @@ export const metadata = { title: "Device sticker" };
 
 export default async function JobSticker({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ size?: string; one?: string; t?: string; qty?: string }> }) {
   const { id } = await params; const sp = await searchParams;
-  const session = await requirePermission("repair.print");
+  const session = await pageSession("repair.print");
   const t = typeof sp.t === "string" ? sp.t.slice(0, 20) : null;
   const one = !!sp.one;
   const r = await repairStickerLabels(session, Number(id), one, t, Number(sp.qty) || 1, await linkOrigin());

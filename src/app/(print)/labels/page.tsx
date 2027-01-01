@@ -1,4 +1,4 @@
-import { requirePermission } from "@/lib/auth/session";
+import { pageSession } from "@/lib/auth/page-session";
 import { labelRowsForDocument, labelRowsForSerials, labelVariations, listLabelTemplates, pickTemplate } from "@/lib/services/labels";
 import { decodeLabelItems } from "@/lib/labels";
 import { LabelSheet } from "@/components/products/LabelSheet";
@@ -13,7 +13,7 @@ import type { SPRec } from "@/lib/list-params";
  *   shop's default).
  */
 export default async function LabelsPrint({ searchParams }: { searchParams: Promise<SPRec> }) {
-  const session = await requirePermission("product.print_labels");
+  const session = await pageSession("product.print_labels");
   const sp = await searchParams;
   const b = session.business!;
   const str = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : "");
