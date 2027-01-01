@@ -858,3 +858,7 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 ## AI connector: guides for correcting bills and the QR menu — 2027-01-01 — docs/26
 - `how_to` explains editing a bill (sales, repairs, rentals), Fix on a payment, the edit limit, the QR menu and its offers. No new AI action, migration or permission.
 - Tests: `tests/mcp.test.ts` (also checks the button names against the screens), `tests/mcp-review.test.ts`.
+
+## Kept for later: Remove — 2027-01-01 — docs/43 §2
+- Simple POS: every kept bill has Remove, with a confirmation (`simple/SimpleKept.tsx`, one card for the window and ORDERS). Classic: "Discard" is now "Remove".
+- `deleteDraftAction` says when another till already billed or removed it. No migration, no new permission.

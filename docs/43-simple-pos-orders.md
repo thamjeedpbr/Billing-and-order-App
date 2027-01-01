@@ -51,6 +51,8 @@ To send an item to the kitchen: tick *Goes through a kitchen or preparation stat
 7. **SALES** lists the bills made, latest first. Tap one to **print again**, **change payment** (cash to bank, UPI to bank), **edit**, or **return / refund**. Each button shows only to someone with the permission.
 8. **Close the register** at the end: count the drawer, and the report shows what was sold between opening and closing. Signing out with the register open, or coming back the next day, asks to close it.
 
+**Kept for later:** tap a kept bill to bring it back to the cart. To delete one, press **Remove** on it and confirm; it can't be brought back. Works in the Kept for later window on both screens, and under ORDERS on the Simple screen.
+
 Good to know: an order made into a bill, and a bill with kitchen items, can't be edited afterwards (the rule was there before). Return the items and bill again. An item sold by its IMEI, or from a batch the cashier picked, is always paid at once.
 
 ## 3. How it is built

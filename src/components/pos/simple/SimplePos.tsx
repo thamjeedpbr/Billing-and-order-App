@@ -11,7 +11,8 @@ import { SimpleCart, type Ghost } from "./SimpleCart";
 import { QtySheet } from "./QtySheet";
 import { PosSales } from "../PosSales";
 import type { OrderCan, PosOrders } from "@/lib/pos-orders";
-import { SimpleOrders, isReadyOrder, itemLines, when } from "./SimpleOrders";
+import { SimpleKept } from "./SimpleKept";
+import { SimpleOrders, isReadyOrder } from "./SimpleOrders";
 import { SimpleGuide } from "./SimpleGuide";
 import { SimpleMoneySheet } from "./SimpleMoneySheet";
 import { SimpleWeighSheet } from "./SimpleWeighSheet";
@@ -86,6 +87,7 @@ export function SimplePos({
   onDeliverOrder,
   onCancelOrder,
   onResumeParked,
+  onRemoveParked,
   practice,
   onRegister,
   onSignOut,
@@ -163,6 +165,8 @@ export function SimplePos({
   /** Cancel with the reason the ORDERS sheet collected. */
   onCancelOrder: (o: Pending[number], reason: string) => void;
   onResumeParked: (id: number) => void;
+  /** Remove a kept bill for good (already confirmed on the sheet). */
+  onRemoveParked: (id: number) => void;
   /** Practice mode is on: banner, and nothing is saved. */
   practice: boolean;
   /** Open or close the cash register (PosScreen owns the panels) */
@@ -374,7 +378,7 @@ export function SimplePos({
           </>
         )}
         {tab === "orders" && (
-          <SimpleOrders sym={sym} orders={ordersList} parked={parkedList} busy={busy} onCollect={onCollectOrder} onDeliver={onDeliverOrder} onCancel={onCancelOrder} onResumeParked={(id) => { onResumeParked(id); setTab("sell"); }} cfg={posOrders} can={practice ? { weigh: false, readyKitchen: false, readyPlain: false, billEarly: true } : orderCan} onReady={onReadyOrder} onWeigh={setWeighOrder} />
+          <SimpleOrders sym={sym} orders={ordersList} parked={parkedList} busy={busy} onCollect={onCollectOrder} onDeliver={onDeliverOrder} onCancel={onCancelOrder} onResumeParked={(id) => { onResumeParked(id); setTab("sell"); }} onRemoveParked={onRemoveParked} cfg={posOrders} can={practice ? { weigh: false, readyKitchen: false, readyPlain: false, billEarly: true } : orderCan} onReady={onReadyOrder} onWeigh={setWeighOrder} />
         )}
         {tab === "sales" && <div className="flex min-w-0 flex-1 flex-col bg-white"><PosSales sym={sym} locationId={locationId} big /></div>}
         {tab === "more" && (
@@ -397,16 +401,7 @@ export function SimplePos({
       {keptOpen && (
         <Sheet title={`${t("Kept for later")} · ${keptTotal}`} onClose={() => setKeptOpen(false)} width="w-[560px]" zIndex="z-[160]">
           <div className="grid gap-3">
-            {parkedList.map((p) => (
-              <button key={p.id} type="button" onClick={() => { setKeptOpen(false); onResumeParked(p.id); }} className="flex min-h-[72px] items-start justify-between gap-3 rounded-2xl border-2 border-line bg-white px-4 py-3 text-left active:bg-brand-soft">
-                <span className="min-w-0">
-                  <span className="block text-[17px] font-semibold">{p.customer ?? t("Walk-in")}</span>
-                  {p.itemsSummary && <span className="block text-[14px] leading-snug text-ink">{itemLines(p.itemsSummary, 3).map((line, i) => <span key={i} className={`block ${line.startsWith("+") ? "text-ink-soft" : ""}`}>{line.startsWith("+") ? t("{n} more", { n: line.slice(1) }) : `• ${line}`}</span>)}</span>}
-                  <span className="block text-[13px] font-semibold text-ink-soft">🕒 {when(p.createdAt, t)}</span>
-                </span>
-                <span className="shrink-0 text-[19px] font-bold tabular-nums">{fmt(p.grandTotal, sym)}</span>
-              </button>
-            ))}
+            <SimpleKept sym={sym} parked={parkedList} busy={busy} onResume={(id) => { setKeptOpen(false); onResumeParked(id); }} onRemove={onRemoveParked} />
             {parkedList.length === 0 && <p className="py-6 text-center text-[16px] text-ink-soft">{t("Nothing kept for later")}</p>}
             {keptTotal > parkedList.length && <p className="text-center text-[14px] text-ink-soft">{t("The newest {n} of {total}", { n: parkedList.length, total: keptTotal })}</p>}
           </div>

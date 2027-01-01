@@ -629,4 +629,11 @@ export const ml: Record<string, string> = {
   "ORDER gives the customer a token without taking money. The order waits in ORDERS.": "പണം വാങ്ങാതെ കസ്റ്റമർക്ക് ടോക്കൺ കൊടുക്കാം. ഓർഡർ ORDERS-ൽ കാണാം.",
   "The colour shows what to do": "എന്ത് ചെയ്യണമെന്ന് നിറം കാണിക്കും",
   "Orange: being prepared. Red: ready, not paid. Green: ready and paid, so tap COMPLETED when the customer has it.": "ഓറഞ്ച്: തയ്യാറാക്കുന്നു. ചുവപ്പ്: തയ്യാർ, പണം കിട്ടിയില്ല. പച്ച: തയ്യാർ, പണം കിട്ടി; കസ്റ്റമർക്ക് കൊടുത്താൽ പൂർത്തിയായി അമർത്തുക.",
+  "✕ Remove": "✕ നീക്കുക",
+  "✓ Keep it": "✓ വച്ചേക്കുക",
+  "Remove this kept bill?": "വച്ച ഈ ബിൽ നീക്കണോ?",
+  "It can't be brought back.": "ഇത് തിരികെ കിട്ടില്ല.",
+  "Remove the kept bill of {name}": "{name} — വച്ച ബിൽ നീക്കുക",
+  "Kept bill removed": "വച്ച ബിൽ നീക്കി",
+  "This bill is no longer kept for later": "ഈ ബിൽ ഇപ്പോൾ പിന്നീടേക്ക് വച്ചിട്ടില്ല",
 };

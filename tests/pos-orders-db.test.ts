@@ -22,7 +22,7 @@ const { createSalesOrder, pendingOrders, invoiceFromOrder, deliverOrder } = awai
 const { markOrderReady, savePosSettingsAction } = await import("../src/lib/services/order-actions");
 const { cashInHand, openRegister } = await import("../src/lib/services/register");
 const { posSale, posSales } = await import("../src/lib/services/pos-sales");
-const { listSales, salesKpis } = await import("../src/lib/services/sales");
+const { listSales, salesKpis, deleteDraftAction } = await import("../src/lib/services/sales");
 const { nextToken } = await import("../src/lib/services/kitchen");
 
 const url = process.env.DATABASE_DIRECT_URL ?? process.env.DATABASE_URL;
@@ -67,6 +67,20 @@ async function shop(fn: (x: { tx: Tx; L: number; item: number; weighed: number; 
 }
 
 run("orders on the POS", () => {
+  it("a bill kept for later is removed once; a made bill never is", { timeout: 40000 }, () => shop(async ({ tx, L, item, settings, order, cash }) => {
+    await settings({ button: "beside" });
+    const { id } = ok<{ id: number }>(await order(item));
+    const bill = ok<{ id: number }>(await invoiceFromOrder({ orderId: id, payments: [{ paymentMethodId: cash, amount: 100 }] })).id;
+    const B = (h.session as Session).business!.id;
+    const [k] = await tx.insert(schema.documents).values({ publicId: `KEPT${Date.now()}`, businessId: B, locationId: L, type: "sale", subType: "pos", source: "pos", status: "draft", docDate: new Date(), createdBy: (h.session as Session).user.id }).returning({ id: schema.documents.id });
+    const kept = k!.id;
+    const left = async (d: number) => Number((await tx.execute<{ n: number }>(sql`select count(*)::int as n from documents where id = ${d}`))[0]!.n);
+    expect(await deleteDraftAction(kept)).toEqual({ ok: true });
+    expect(await left(kept)).toBe(0);
+    expect(await deleteDraftAction(kept)).toEqual({ ok: false }); // another till was first
+    expect(await deleteDraftAction(bill)).toEqual({ ok: false }); // billed meanwhile: it stays
+    expect(await left(bill)).toBe(1);
+  }));
   it("taken without money: preparing, ready, paid, completed", { timeout: 40000 }, () => shop(async ({ L, item, settings, order, one, cash }) => {
     await settings({ button: "only" });
     const { id, tokenNo } = ok<{ id: number; tokenNo: string | null }>(await order(item));
