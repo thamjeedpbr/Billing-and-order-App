@@ -7,6 +7,7 @@ import { COMPLETE_BTN, ORDER_LOOK } from "../order-look";
 import { useNow } from "@/components/ui/useNow";
 import { useT } from "@/lib/i18n";
 import { Sheet } from "../Sheet";
+import { SimpleKept } from "./SimpleKept";
 import type { Parked, Pending } from "../types";
 import { displayTimeZone } from "@/lib/format";
 
@@ -40,6 +41,7 @@ export function SimpleOrders({
   onDeliver,
   onCancel,
   onResumeParked,
+  onRemoveParked,
   cfg,
   can,
   onReady,
@@ -61,6 +63,7 @@ export function SimpleOrders({
   /** Cancel with the reason chosen on the sheet (already confirmed there). */
   onCancel: (o: Order, reason: string) => void;
   onResumeParked: (id: number) => void;
+  onRemoveParked: (id: number) => void;
   /** The cashier types the weight (a kitchen with only a printer has no other way). */
   onWeigh?: (o: Order) => void;
 }) {
@@ -118,16 +121,7 @@ export function SimpleOrders({
     <>
       <h3 className="mb-2 mt-4 text-[15px] font-bold uppercase tracking-wide text-ink-soft">{t("Kept for later")} · {parked.length}</h3>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {parked.map((p) => (
-          <button key={p.id} type="button" onClick={() => onResumeParked(p.id)} className="flex min-h-[72px] items-start justify-between gap-3 rounded-2xl border-2 border-line bg-white px-4 py-3 text-left active:bg-brand-soft">
-            <span className="min-w-0">
-              <span className="block text-[17px] font-semibold">{p.customer ?? t("Walk-in")}</span>
-              {p.itemsSummary && <span className="block text-[14px] leading-snug text-ink">{itemLines(p.itemsSummary, 3).map((line, i) => <span key={i} className={`block ${line.startsWith("+") ? "text-ink-soft" : ""}`}>{line.startsWith("+") ? t("{n} more", { n: line.slice(1) }) : `• ${line}`}</span>)}</span>}
-              <span className="block text-[13px] font-semibold text-ink-soft">🕒 {when(p.createdAt, t)}</span>
-            </span>
-            <span className="shrink-0 text-[19px] font-bold tabular-nums">{fmt(p.grandTotal, sym)}</span>
-          </button>
-        ))}
+        <SimpleKept sym={sym} parked={parked} busy={busy} onResume={onResumeParked} onRemove={onRemoveParked} />
       </div>
     </>
   );

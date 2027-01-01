@@ -56,7 +56,7 @@ export function SaleTable({ initial, loadMore, sort, sortLink, sym, businessName
   const togglePick = (r: Row) => setPicked((m) => { const n = new Map(m); if (n.has(r.id)) n.delete(r.id); else n.set(r.id, r); return n; });
   const deleteDraft = () => startDelete(async () => {
     const r = deleteRow; if (!r) return;
-    try { await deleteDraftAction(r.id); setDeleteRow(null); toast("Draft deleted"); router.refresh(); }
+    try { const { ok } = await deleteDraftAction(r.id); setDeleteRow(null); toast(ok ? "Draft deleted" : "This draft was already billed or deleted", ok ? "success" : "info"); router.refresh(); }
     catch (e) { toast((e as Error).message || "Could not delete the draft", "error"); }
   });
   /** What goes under "···" for a row (the word buttons beside it cover print, share and payment). */

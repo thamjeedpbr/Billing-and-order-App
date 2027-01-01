@@ -546,15 +546,17 @@ export function PosScreen({
     await handleSubmit("final", [], customer.id, "sale");
   };
 
-  const handleDiscard = async (id: number) => {
-    if (!(await ask({ title: "Discard the kept bill", message: `Discard kept bill #${id}? The cart on it is lost.`, confirmLabel: "Discard" }))) return;
-    await guard(async () => {
-      await deleteDraftAction(id);
-      if (draftId === id) clear(); // the cart was that bill — it no longer exists
-      toast(`Bill #${id} discarded`);
-      await refreshParked();
-      router.refresh();
-    });
+  /** Take a bill kept for later away for good. Another till may have billed or removed it meanwhile: said as it is. */
+  const removeParked = (id: number) => guard(async () => {
+    const { ok } = await deleteDraftAction(id);
+    if (ok && draftId === id) clear(); // the cart was that bill — it no longer exists
+    toast(ok ? tr("Kept bill removed") : tr("This bill is no longer kept for later"), ok ? "success" : "info");
+    await refreshParked();
+    router.refresh();
+  });
+  const handleRemoveParked = async (id: number) => {
+    const p = parkedList.find((x) => x.id === id);
+    if (await ask({ title: "Remove this kept bill?", message: `${p ? `${p.customer ?? "Walk-in customer"}, ${fmt(p.grandTotal, sym)}` : `Kept bill #${id}`}. It can't be brought back.`, confirmLabel: "Remove" })) await removeParked(id);
   };
 
   const handlePayParked = (p: Parked[number]) => {
@@ -1118,7 +1120,7 @@ export function PosScreen({
                       <Icon name="pause" className="h-3.5 w-3.5 text-ink-soft" />
                       {p.customer ?? "Walk-in"} · <span className="tabular-nums">{fmt(p.grandTotal, sym)}</span>
                     </button>
-                    <button type="button" onClick={() => void handleDiscard(p.id)} className="grid h-full w-7 place-items-center rounded-r-lg text-ink-soft hover:bg-stop-soft hover:text-stop" title="Discard" aria-label={`Discard kept bill #${p.id}`}>
+                    <button type="button" onClick={() => void handleRemoveParked(p.id)} className="grid h-full w-7 place-items-center rounded-r-lg text-ink-soft hover:bg-stop-soft hover:text-stop" title="Remove" aria-label={`Remove kept bill #${p.id}`}>
                       ✕
                     </button>
                   </span>
@@ -1233,6 +1235,7 @@ export function PosScreen({
           onDeliverOrder={(o) => { if (!notReal()) void handleDeliverOrder(o); }}
           onCancelOrder={(o, reason) => { if (!notReal()) void handleCancelOrder(o, reason); }}
           onResumeParked={(id) => { if (!notReal()) void resume(id); }}
+          onRemoveParked={(id) => { if (!notReal()) void removeParked(id); }}
         />
       ) : (
         <>
@@ -1573,7 +1576,7 @@ export function PosScreen({
           canCredit={can.credit}
           onClose={() => setDrawerOpen(false)}
           onResumeParked={(id) => void resume(id)}
-          onDiscardParked={(id) => void handleDiscard(id)}
+          onRemoveParked={(id) => void handleRemoveParked(id)}
           onPayParked={handlePayParked}
           onQuickCashParked={(p) => void handleQuickCashParked(p)}
           onCreditParked={(p) => void handleCreditParked(p)}

@@ -45,7 +45,7 @@ export function BillsAndOrdersSheet({
   canCredit,
   onClose,
   onResumeParked,
-  onDiscardParked,
+  onRemoveParked,
   onPayParked,
   onQuickCashParked,
   onCreditParked,
@@ -74,7 +74,7 @@ export function BillsAndOrdersSheet({
   canCredit: boolean;
   onClose: () => void;
   onResumeParked: (id: number) => void;
-  onDiscardParked: (id: number) => void;
+  onRemoveParked: (id: number) => void;
   onPayParked: (p: Parked[number]) => void;
   onQuickCashParked: (p: Parked[number]) => void;
   onCreditParked: (p: Parked[number]) => void;
@@ -231,8 +231,8 @@ export function BillsAndOrdersSheet({
                     {chips(p.itemsSummary)}
 
                     <div className={actions}>
-                      <Button variant="secondary" className={`${sm} !text-stop`} onClick={() => onDiscardParked(p.id)}>
-                        Discard
+                      <Button variant="secondary" className={`${sm} !text-stop`} onClick={() => onRemoveParked(p.id)}>
+                        Remove
                       </Button>
                       <Link
                         href={`/sales/${p.id}/edit`}

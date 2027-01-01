@@ -629,4 +629,11 @@ export const hi: Record<string, string> = {
   "ORDER gives the customer a token without taking money. The order waits in ORDERS.": "बिना पैसे लिए ग्राहक को टोकन मिलता है। ऑर्डर ORDERS में रहता है।",
   "The colour shows what to do": "रंग बताता है क्या करना है",
   "Orange: being prepared. Red: ready, not paid. Green: ready and paid, so tap COMPLETED when the customer has it.": "नारंगी: बन रहा है। लाल: तैयार, भुगतान बाकी। हरा: तैयार और भुगतान हो गया; ग्राहक को देकर पूरा हुआ दबाएँ।",
+  "✕ Remove": "✕ हटाएँ",
+  "✓ Keep it": "✓ रहने दें",
+  "Remove this kept bill?": "रखा हुआ यह बिल हटाएँ?",
+  "It can't be brought back.": "यह वापस नहीं आएगा।",
+  "Remove the kept bill of {name}": "{name} का रखा हुआ बिल हटाएँ",
+  "Kept bill removed": "रखा हुआ बिल हटा दिया",
+  "This bill is no longer kept for later": "यह बिल अब बाद के लिए रखा नहीं है",
 };

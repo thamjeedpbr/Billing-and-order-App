@@ -634,16 +634,18 @@ export async function loadDraftAction(id: number) {
     })),
   };
 }
+/** Delete a draft / a bill kept for later. `ok: false` = it was already billed or removed, or isn't theirs to see. */
 export async function deleteDraftAction(id: number) {
   const session = await requirePermission("sale.create");
   const db = await getDb(); const bid = session.business!.id;
-  await db.transaction(async (tx) => {
+  const ok = await db.transaction(async (tx) => {
     const [d] = await tx.select().from(s.documents).where(and(eq(s.documents.id, Number(id)), eq(s.documents.businessId, bid), eq(s.documents.type, "sale"), eq(s.documents.status, "draft"))).for("update");
-    if (!d || !canSeeSale(session, d) || d.subType === "repair" || d.subType === "rental") return;
+    if (!d || !canSeeSale(session, d) || d.subType === "repair" || d.subType === "rental") return false;
     await tx.delete(s.documents).where(eq(s.documents.id, d.id));
     await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "sale", entityId: d.id, action: "draft_deleted", changes: { grandTotal: d.grandTotal } });
+    return true;
   });
-  revalidatePath("/pos"); revalidatePath("/sales"); return { ok: true };
+  revalidatePath("/pos"); revalidatePath("/sales"); return { ok };
 }
 
 /** What the "Share PDF" button draws: one invoice of the signed-in user's business, dates on the shop's clock. */
