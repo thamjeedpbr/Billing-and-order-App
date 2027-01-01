@@ -29,7 +29,7 @@ import { refundVoidedAdvancesTx } from "./advance-post";
 import { freezePrintChoice } from "./print-templates";
 import { queueAspTx } from "./asp";
 import { logEvent } from "@/lib/db/log";
-import { checkPointsTx, pointsOnBill, pointsPaymentIds, spendPointsTx } from "./loyalty-pay";
+import { checkPointsTx, pointsOnBill, pointsPaymentIds, spendPointsTx, type PointsTogether } from "./loyalty-pay";
 import { assertMyLocation, assertAccountsMine } from "@/lib/auth/locations";
 import { accountOpenTo, branchRule } from "@/lib/payments/branch-accounts";
 import { branchSetups } from "./branch-accounts";
@@ -469,8 +469,9 @@ export async function signSaleTx(tx: Tx, session: Session, docId: number) {
  * `opts.signLater`: don't sign for ZATCA yet — the caller moves money onto the bill first (an order's deposit, whose
  * advance invoice the bill must deduct — docs/36 Phase B2) and then calls signSaleTx.
  * `opts.points`: loyalty points the customer pays with (modules/loyalty.md §6): checked here, and part of what is paid.
+ * `opts.together`: these points are this bill's part of points used on several bills at once (a repair batch).
  */
-export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opts: { unnumbered?: boolean; signLater?: boolean; points?: number } = {}) {
+export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opts: { unnumbered?: boolean; signLater?: boolean; points?: number; together?: PointsTogether } = {}) {
   const bid = session.business!.id;
   if (input.id && input.status === "final") {
     const [cur] = await tx.select({ status: s.documents.status }).from(s.documents).where(and(eq(s.documents.id, input.id), eq(s.documents.businessId, bid), eq(s.documents.type, "sale")));
@@ -505,9 +506,12 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opt
     : new Decimal(0);
   const held = new Decimal(input.advancePaid || 0).plus(wallet);
   // points pay part of what is left after the advance; the money covers the rest
+  const together = opts.together;
   const points = input.status === "final" && opts.points
-    ? await checkPointsTx(tx, session, { contactId: contact.id, points: opts.points, due: Decimal.max(new Decimal(totals.grandTotal).minus(held), 0), total: totals.grandTotal })
+    ? await checkPointsTx(tx, session, { contactId: contact.id, points: opts.points, due: Decimal.max(new Decimal(totals.grandTotal).minus(together ? Decimal.min(held, together.advance) : held), 0), total: totals.grandTotal, spentBefore: together?.spentBefore })
     : null;
+  if (points && together) points.value = together.value;
+  if (points && held.plus(points.value).gt(new Decimal(totals.grandTotal).plus(0.005))) throw new AppError("The points and the money come to more than the bill", "points");
   const prepaid = held.plus(points?.value ?? 0);
   const paying = input.payments.reduce((a, p) => {
     const m = methodRows.find((k) => k.id === p.paymentMethodId);

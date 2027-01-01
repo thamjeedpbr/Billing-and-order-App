@@ -159,6 +159,33 @@ export function redeemLimit(s: RedeemRules, o: { balance: Decimal.Value; due: De
   return maxRedeemPoints(s, o.balance, Decimal.max(Decimal.min(o.due, room), 0));
 }
 
+/** What is left to pay on each of several bills once an advance has gone on them, first bill first. */
+export function duesAfterAdvance(dues: Decimal.Value[], advance: Decimal.Value): Decimal[] {
+  let left = Decimal.max(new Decimal(advance), 0);
+  return dues.map((d) => { const due = Decimal.max(new Decimal(d), 0), a = Decimal.min(due, left); left = left.minus(a); return due.minus(a); });
+}
+
+/**
+ * Points used on several bills paid together (a repair batch): the first bill first, each up to its own max share and in
+ * steps. `value` is rounded on the running total, so the parts add up to exactly what all the points are worth.
+ */
+export function splitPoints(s: RedeemRules, dues: Decimal.Value[], points: Decimal.Value): Array<{ points: Decimal; value: Decimal }> {
+  let left = new Decimal(points), used = new Decimal(0);
+  const worth = (p: Decimal) => p.mul(s.pointValue).toDecimalPlaces(2);
+  return dues.map((due) => {
+    const p = Decimal.min(left, maxRedeemPoints(s, Infinity, due)), before = worth(used);
+    left = left.minus(p); used = used.plus(p);
+    return { points: p, value: worth(used).minus(before) };
+  });
+}
+
+/** The most points that can go on several bills paid together. */
+export function redeemLimitOver(s: RedeemRules, balance: Decimal.Value, dues: Decimal.Value[]): Decimal {
+  const all = dues.reduce<Decimal>((a, d) => a.plus(maxRedeemPoints(s, Infinity, d)), new Decimal(0));
+  const bal = new Decimal(balance);
+  return bal.lt(s.minRedeem) || bal.lte(0) ? new Decimal(0) : Decimal.min(bal.div(s.redeemStep).floor().mul(s.redeemStep), all);
+}
+
 /**
  * The part of an amount given back that goes back as points: the share of the bill's payments that were points
  * (`held` of `refundable`), and all of them when everything goes back.
