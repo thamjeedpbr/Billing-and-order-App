@@ -297,7 +297,9 @@ export function PosScreen({
     /** Paid from the customer's wallet (their advances) — direct sales only. */
     walletAmount = 0,
     /** Paid with the customer's loyalty points — direct sales only, as the wallet. */
-    points = 0
+    points = 0,
+    /** DONE, NO PRINT on the pay sheet: the bill is made and nothing comes out. */
+    noPrint = false
   ) => {
     if (!lines.length) return false;
     const hasKitchenItems = lines.some((l) => l.requiresProcessing);
@@ -450,11 +452,12 @@ export function PosScreen({
       tokenNo: r.data.tokenNo ?? null,
       isOrder: false,
       delivered: deliverNow,
+      noPrint,
       ...saleHandOver(r.data, !hasKitchenItems),
     });
     if (deliverNow) toast("Order completed and delivered");
     for (const w of "warnings" in r.data ? r.data.warnings : []) toast(w, "info");
-    autoPrint(r.data.id);
+    if (!noPrint) autoPrint(r.data.id);
     clear();
     router.refresh();
     return true;
@@ -1406,7 +1409,8 @@ export function PosScreen({
           // at hand-over for that weight (balance collected / excess refunded). "Pay & complete" still bills right now.
           wallet={!isFuture && !isKitchenCart}
           points={!isFuture && !isKitchenCart && !practice ? { billTotal: total.toFixed(2) } : null}
-          onConfirm={(pays, meta) => void submit("final", pays, undefined, isKitchenCart ? "advance_order" : "sale", false, isKitchenCart ? 0 : meta.wallet, isKitchenCart ? 0 : meta.points ?? 0)}
+          onConfirm={(pays, meta) => void submit("final", pays, undefined, isKitchenCart ? "advance_order" : "sale", false, isKitchenCart ? 0 : meta.wallet, isKitchenCart ? 0 : meta.points ?? 0, meta.noPrint)}
+          payOnly={!isKitchenCart && !isFuture && !practice}
           onConfirmComplete={
             isKitchenCart && !isFuture
               ? (pays) => void submit("final", pays, undefined, "sale", true)
@@ -1475,8 +1479,9 @@ export function PosScreen({
               tokenNo: settleOrder.tokenNo,
               ...handOver(settleOrder),
               delivered: settle!.deliver,
+              noPrint: meta?.noPrint,
             });
-            autoPrint(r.data.id);
+            if (!meta?.noPrint) autoPrint(r.data.id);
             router.refresh();
           })}
         />
@@ -1518,6 +1523,7 @@ export function PosScreen({
           }}
           wallet
           points={{ billTotal: settleParked.grandTotal }}
+          payOnly
           onConfirm={(pays, meta) => void guard(async () => {
             const d = await loadDraftAction(settleParked.id);
             if (!d) {
@@ -1565,9 +1571,10 @@ export function PosScreen({
               change: r.data.change ?? "0.00",
               total: r.data.grandTotal, due: "due" in r.data ? String(r.data.due) : undefined,
               tokenNo: r.data.tokenNo ?? null,
+              noPrint: meta.noPrint,
               ...saleHandOver(r.data, false),
             });
-            autoPrint(r.data.id);
+            if (!meta.noPrint) autoPrint(r.data.id);
             await refreshParked();
             router.refresh();
           })}

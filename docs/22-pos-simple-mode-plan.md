@@ -93,6 +93,7 @@ Not a redesign of the existing screen. A **second layout** for the same cart sta
    Change to give back     ₹ 370   (big, orange)
    ┌─────────────────────────────────────────┐
    │   ✅  DONE & PRINT                        │
+   │   ✅  DONE, NO PRINT                      │
    └─────────────────────────────────────────┘
 ```
 - Account selection and cheque go under *Other* (owner can hide entirely). Paying in several ways is **➗ Multi-pay** beside it, or cash short of the total and then another method (2026-12-15, modules/payments.md §3c). Words: "Cash given", "Change", "Done" — never "Tendered", "Account", "Finalise".

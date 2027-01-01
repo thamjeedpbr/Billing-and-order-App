@@ -27,29 +27,29 @@ export function PosSettingsForm({ initial, india, kitchen, noUpi, allNoUpi }: { 
     <form className="max-w-[640px]" onSubmit={(e) => { e.preventDefault(); save(); }}>
       <Rows title="ORDER button: take the order now, the money later">
         {pick("button", "off", "Off", "The POS makes bills. Kitchen items can still be sent")}
-        {pick("button", "beside", "ORDER and PAY", "The cashier picks for each customer")}
+        {pick("button", "beside", "ORDER and PAY", "The cashier picks for each customer. An order can print a slip for the customer and one for the kitchen")}
         {pick("button", "only", "ORDER only", "Every sale starts as an order and is paid from ORDERS")}
       </Rows>
       {on && <>
         <Rows title="When an order is taken">
-          <Row label="Print an order bill" hint="Items, prices and the total, with the token. It is not a tax bill and has no bill number"><Toggle label="Print an order bill" on={v.printBill} onChange={(printBill) => set({ printBill })} /></Row>
+          <Row label="Print an order bill for the customer" hint="Items, prices and the total, with the token. It is not a tax bill and has no bill number"><Toggle label="Print an order bill" on={v.printBill} onChange={(printBill) => set({ printBill })} /></Row>
           <Row as="label" label="Heading on the order bill" hint="For example Order bill or Estimate"><Input value={v.heading} maxLength={40} onChange={(e) => set({ heading: e.target.value })} className="!w-44" /></Row>
           {india && <Row label="QR code to pay" red={v.qr && noUpi.length > 0} hint={v.qr && noUpi.length > 0
             ? <>{allNoUpi ? "No UPI ID yet, so no code prints." : `No UPI ID for ${noUpi.join(", ")}, so no code prints there.`} <Link href="/payments/accounts" className="font-semibold underline">Add it to the payment account</Link></>
             : "The customer scans and pays the amount due. Check the money came, then tap PAY: a scan does not mark it paid"}><Toggle label="QR code to pay" on={v.qr} onChange={(qr) => set({ qr })} /></Row>}
         </Rows>
-        <Rows title="Kitchen slip (KOT)">
+        <Rows title="Kitchen slip (KOT): the order details for the kitchen">
           {pick("kot", "off", "No slip", kitchen ? "For a kitchen that works from its screen" : undefined)}
           {pick("kot", "kitchen", "On the kitchen's own printer", "Set the printer in Settings › Kitchen stations")}
           {pick("kot", "counter", "On this counter's printer, after the order bill", "For one printer. Orders from the QR menu and the online store still go to the kitchen's printer")}
         </Rows>
         {v.kot === "counter" && <Rows title="On that slip">
-          {pick("kotItems", "kitchen", "Kitchen items only", "Products marked to go through a kitchen")}
+          {pick("kotItems", "kitchen", "Kitchen items only", "Products marked to go through a kitchen. An order with none of them prints no kitchen slip")}
           {pick("kotItems", "all", "Every item")}
         </Rows>}
       </>}
       <Rows title="Print the bill after payment">
-        {pick("afterPay", "always", "Always", "A device can still switch it off: More › Print the receipt")}
+        {pick("afterPay", "always", "Always", "The cashier can still take the money without printing. A device can switch it off: More › Print the receipt")}
         {pick("afterPay", "ask", "Ask each time")}
         {pick("afterPay", "never", "Never", "Print stays on the last screen")}
       </Rows>

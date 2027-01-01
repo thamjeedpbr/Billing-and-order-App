@@ -34,7 +34,7 @@ export function SettleOrderSheet({
   /** What went wrong with the last attempt, shown in the sheet. */
   error?: string | null;
   onClose: () => void;
-  onConfirm: (payments: Pay[], meta?: { wallet: number; points?: number }) => void;
+  onConfirm: (payments: Pay[], meta?: { wallet: number; points?: number; noPrint?: boolean }) => void;
   onRequestCustomer?: () => void;
 }) {
   const PaySheet = simple ? SimplePaySheet : CollectPaymentModal;
@@ -70,6 +70,7 @@ export function SettleOrderSheet({
           <Button variant="money" className={`col-span-3 font-bold ${simple ? "!h-16 !text-[20px]" : "!h-11"}`} disabled={busy} onClick={() => onConfirm([])}>
             {busy ? "Saving…" : deliver ? "Bill and hand over" : printsReceipt ? "Bill and print" : "Bill"}
           </Button>
+          {printsReceipt && <Button variant="secondary" className={`col-span-5 font-bold ${simple ? "!h-14 !text-[18px]" : "!h-11"}`} disabled={busy} onClick={() => onConfirm([], { wallet: 0, noPrint: true })}>{deliver ? "Bill and hand over, no print" : "Bill, no print"}</Button>}
         </div>
       </Sheet>
     );
@@ -107,6 +108,7 @@ export function SettleOrderSheet({
       onClose={onClose}
       onRequestCustomer={onRequestCustomer}
       onConfirm={onConfirm}
+      payOnly
       wallet
       points={{ billTotal: order.grandTotal }}
     />
