@@ -60,7 +60,7 @@ export const categories = simple({
     { name: "name", label: "Name", type: "text", required: true },
     { name: "code", label: "Code", type: "text", placeholder: "CHK" },
     { name: "parentId", label: "Parent category", type: "select", options: opts(s.categories) },
-    { name: "requiresProcessing", label: "Products in this category go through a cutting/kitchen station by default", type: "checkbox" },
+    { name: "requiresProcessing", label: "Products in this category go through a kitchen or preparation station by default", type: "checkbox" },
     { name: "processingType", label: "Processing type", type: "select", options: [{ value: "cutting", label: "Cutting" }, { value: "cooking", label: "Cooking" }, { value: "packing", label: "Packing" }] },
     { name: "sortOrder", label: "Sort order", type: "number" },
     { name: "description", label: "Description", type: "textarea" },
@@ -72,7 +72,7 @@ export const categories = simple({
     return createElement("span", { className: "whitespace-nowrap" },
       createElement(Link, { href: `/products?category=${r.id}`, prefetch: false, className: "font-semibold text-brand hover:underline" }, n.toLocaleString()),
       off ? createElement("span", { className: "ml-1.5 text-[12px] text-ink-soft" }, `+${off} inactive`) : null);
-  } }, { key: "requiresProcessing", label: "Kitchen", badge: { yes: "✂ goes to kitchen", yesTone: "amber" } }, { key: "sortOrder", label: "Order", align: "right" }],
+  } }, { key: "requiresProcessing", label: "Kitchen", badge: { yes: "goes to kitchen", yesTone: "amber" } }, { key: "sortOrder", label: "Order", align: "right" }],
   extraColumns: {
     productCount: sql`(select count(*)::int from products p where p.category_id = categories.id and p.business_id = categories.business_id and p.deleted_at is null and p.is_active)`,
     inactiveCount: sql`(select count(*)::int from products p where p.category_id = categories.id and p.business_id = categories.business_id and p.deleted_at is null and not p.is_active)`,
@@ -277,7 +277,7 @@ export const kitchenStations = simple({
   key: "kitchen-stations", title: "Kitchen stations", singular: "station", table: s.kitchenStations,
   permissions: { view: "kitchen.stations.manage", create: "kitchen.stations.manage", update: "kitchen.stations.manage", delete: "kitchen.stations.manage" },
   fields: [
-    { name: "name", label: "Station name", type: "text", required: true, placeholder: "Cutting station 1" },
+    { name: "name", label: "Station name", type: "text", required: true, placeholder: "Main kitchen" },
     { name: "code", label: "Code", type: "text", placeholder: "CUT1" },
     { name: "locationId", label: "Location", type: "select", required: true, options: opts(s.locations) },
     { name: "color", label: "Badge colour", type: "text", placeholder: "#e11d48" },

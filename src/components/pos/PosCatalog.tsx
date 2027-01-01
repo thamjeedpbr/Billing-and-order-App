@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { memo, useMemo } from "react";
+import { PotIcon } from "@/components/display/icons";
 import { fmt } from "@/components/documents/money";
 import { itemName } from "@/lib/format";
 import type { Catalog, Item } from "./types";
@@ -133,7 +134,7 @@ export const PosCatalog = memo(function PosCatalog({
                   </b>
                   <small className={`whitespace-nowrap text-[12.5px] ${out ? "font-semibold text-stop" : "text-ink-soft"}`}>
                     {i.manageStock ? (out ? "Out" : `${i.stock} ${i.unit}`) : ""}
-                    {i.requiresProcessing ? " ✂" : ""}
+                    {i.requiresProcessing && <span title="Goes to the kitchen" aria-label="kitchen"><PotIcon className="ml-1 inline-block h-4 w-4 align-[-3px]" /></span>}
                   </small>
                 </div>
               </button>

@@ -1,4 +1,5 @@
 import "server-only";
+import { shopDayOf } from "@/lib/shop-day";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { can, assertServerSession, type Session } from "@/lib/auth/session";
@@ -71,12 +72,11 @@ export async function laneReport(
   if (!laneIds.length) return empty;
 
   const db = await getDb(); const bid = session.business!.id;
-  const tz = session.business!.timeZone ?? "Asia/Kolkata";
-  // The window is two *local* midnights. `doc_date`/`paid_at` are timestamptz and the DB session runs in UTC, so a
+  // The window is two starts of the shop's day on its own clock. `doc_date`/`paid_at` are timestamptz and the DB session runs in UTC, so a
   // plain `>= from::date` would open the day at 05:30 IST and file a 1 am sale under yesterday — while the Daily tab
   // below groups by the local date and would show it under today.
-  const lo = sql`(${from}::date)::timestamp at time zone ${tz}`;
-  const hi = sql`(${to}::date + 1)::timestamp at time zone ${tz}`;
+  const days = shopDayOf(session.business), lo = days.begins(sql`${from}::date`);
+  const hi = days.begins(sql`${to}::date + 1`);
   const lanes = sql`(${sql.join(laneIds.map((i) => sql`${i}`), sql`, `)})`;
   const repFilter = (col: "d.created_by" | "p.created_by") =>
     userIds.length ? sql`and ${sql.raw(col)} in (${sql.join(userIds.map((i) => sql`${i}`), sql`, `)})` : sql``;
@@ -203,11 +203,11 @@ export async function laneReport(
 
   const byDay = await db.execute<{ date: string; sales_count: number; sales_total: string; collected: string }>(sql`
     with sold as (
-      select (d.doc_date at time zone ${tz})::date as day,
+      select ${days.of(sql`d.doc_date`)} as day,
              count(*)::int as sales_count, sum(d.grand_total) as sales_total
       from documents d where ${saleWhere} group by 1),
     got as (
-      select (p.paid_at at time zone ${tz})::date as day, sum(p.amount) as collected
+      select ${days.of(sql`p.paid_at`)} as day, sum(p.amount) as collected
       from payments p where ${payWhere} group by 1)
     select coalesce(sold.day, got.day)::text as date,
       coalesce(sold.sales_count, 0)::int as sales_count,

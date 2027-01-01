@@ -4,7 +4,7 @@ import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import type { Column, ReportDef, ReportFilters, ReportResult, Row } from "@/lib/reports/types";
-import { NOT_ASSET, window, locScope, pick, optionRows, userName, n2, capRows } from "@/lib/reports/sql";
+import { NOT_ASSET, window, locScope, pick, optionRows, userName, n2, capRows, dayClock } from "@/lib/reports/sql";
 import { previousPeriod, agingBucket } from "@/lib/reports/periods";
 
 /**
@@ -263,12 +263,12 @@ async function topExpenses(session: Session, f: ReportFilters): Promise<ReportRe
 
 // ---------------------------------------------------------------- recurring expenses
 async function recurringExpenses(session: Session, f: ReportFilters): Promise<ReportResult> {
-  const db = await getDb(); const tz = f.tz;
+  const db = await getDb();
   const minMonths = Number(pick(f.params.minMonths, ["2", "3", "4", "6"] as const, "3"));
   const rows = await db.execute<Row>(sql`
     with e as (
       select d.id, d.grand_total, d.doc_date, coalesce(d.expense_category_id, 0) as cat_id, coalesce(d.contact_id, 0) as contact_id,
-        to_char(d.doc_date at time zone ${tz}, 'YYYY-MM') as month, extract(day from d.doc_date at time zone ${tz})::int as dom
+        to_char(${dayClock(f, "d.doc_date")}, 'YYYY-MM') as month, extract(day from ${dayClock(f, "d.doc_date")})::int as dom
       from documents d where d.business_id = ${bidOf(session)} and d.type = 'expense' and d.status = 'final' and ${NOT_ASSET} and ${window(f, "d.doc_date")} and ${locScope(session, f, "d.location_id")})
     select coalesce(ec.name, 'Uncategorised') as category, coalesce(c.display_name, '—') as contact,
       case when e.contact_id = 0 then null else '/contacts/' || e.contact_id end as _chref,

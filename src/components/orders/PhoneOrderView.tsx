@@ -28,7 +28,7 @@ export function PhoneOrderView({ order, payments, canBlock, canSaveAddress }: { 
   const steps = useOrderSteps((_, step) => { if (step === "accept" || step === "reject" || step === "give") router.push("/sales/orders"); });
   const { rules: { sym, can, askTime, minutes }, busy } = steps;
   const [mins, setMins] = useState(minutes);
-  const stage = orderStage({ type: "sales_order", status: order.status, kitchenStatus: order.kitchenStatus, deliveryStatus: order.deliveryStatus });
+  const stage = orderStage({ type: "sales_order", status: order.status, kitchenStatus: order.kitchenStatus, deliveryStatus: order.deliveryStatus, counterPreparing: !!(order.meta as { counterPreparing?: boolean } | null)?.counterPreparing });
   const online = ((order.meta ?? {}) as { online?: { guest?: boolean; payment?: string; test?: boolean; phone?: string; name?: string } }).online;
   const refundable = payments.filter((p) => p.status === "paid").reduce((a, p) => a + Number(p.refundable), 0);
   const o: StepOrder = { id: order.id, docNo: order.docNo, token: order.tokenNo, customer: order.customer?.displayName ?? null, total: order.grandTotal, paidOnline: refundable > 0.004 };

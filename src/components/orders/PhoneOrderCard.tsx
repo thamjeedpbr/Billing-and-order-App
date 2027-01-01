@@ -10,7 +10,7 @@ import { BTN, MAIN, PLAIN, STOP, type StepOrder, type useOrderSteps } from "./us
 
 type Row = Awaited<ReturnType<typeof salesOrdersPage>>["rows"][number];
 export type Stage = "New" | "Preparing" | "Ready" | "Done" | "Rejected";
-type StageOf = Pick<Row, "type" | "status" | "kitchenStatus" | "deliveryStatus">;
+type StageOf = Pick<Row, "type" | "status" | "kitchenStatus" | "deliveryStatus"> & { counterPreparing?: boolean | null };
 
 const billed = (r: StageOf) => (r.type === "sale" && r.status === "final") || (r.type === "sales_order" && r.status === "invoiced");
 /** Where an order is on the phone board (same rules as the tab filters, services/sales-orders.ts BOARD_TAB). */
@@ -18,7 +18,7 @@ export function orderStage(r: StageOf): Stage {
   if (r.status === "cancelled") return "Rejected";
   if (r.deliveryStatus === "delivered") return "Done";
   if (r.type === "sales_order" && r.status === "draft") return "New";
-  return r.status === "ready" || r.kitchenStatus === "ready" || r.kitchenStatus === "served" || (billed(r) && !r.kitchenStatus) ? "Ready" : "Preparing";
+  return r.status === "ready" || r.kitchenStatus === "ready" || r.kitchenStatus === "served" || (billed(r) && !r.kitchenStatus && !r.counterPreparing) ? "Ready" : "Preparing";
 }
 
 export function Pill({ children, tone = "soft" }: { children: ReactNode; tone?: "soft" | "fill" | "stop" }) {

@@ -3,7 +3,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import type { ReportDef, ReportFilters, ReportResult, Row } from "@/lib/reports/types";
-import { NOT_ASSET, window, localDay, locScope, pick, optionRows, userName, n2, capRows } from "@/lib/reports/sql";
+import { NOT_ASSET, window, localDay, locScope, pick, optionRows, userName, n2, capRows, dayDate } from "@/lib/reports/sql";
 import { DISC_EXC } from "./profit";
 
 /**
@@ -41,7 +41,7 @@ const groupOptions = (keys: readonly GroupKey[]) => keys.map((k) => ({ value: k,
 function groupExprs(g: GroupKey, f: ReportFilters) {
   const G = GROUPS[g];
   if (g !== "day") return G;
-  const day = sql`(d.doc_date at time zone ${f.tz})::date`;
+  const day = dayDate(f, "d.doc_date");
   return { ...G, key: day, name: sql`${day}::text` };
 }
 

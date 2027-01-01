@@ -4,7 +4,8 @@ import Link from "next/link";
 import { Badge, Button } from "@/components/ui";
 import { Icon } from "@/components/shell/icons";
 import { fmt } from "@/components/documents/money";
-import { isBilled } from "@/lib/orders";
+import { orderButtons, type OrderCan, type PosOrders } from "@/lib/pos-orders";
+import { COMPLETE_BTN, ORDER_LOOK } from "./order-look";
 import { Sheet } from "./Sheet";
 import type { Parked, Pending } from "./types";
 import { PhoneText } from "@/components/phone/PhoneText";
@@ -55,7 +56,16 @@ export function BillsAndOrdersSheet({
   onDeliverOrder,
   onSearchOrders,
   onSearchParked,
+  cfg,
+  orderCan,
+  onReadyOrder,
+  onWeighOrder,
 }: {
+  /** Settings › POS settings, and what this cashier may do with an order */
+  cfg: PosOrders;
+  orderCan: OrderCan;
+  onReadyOrder: (o: Pending[number]) => void;
+  onWeighOrder: (o: Pending[number]) => void;
   activeTab: "parked" | "orders";
   onTabChange: (tab: "parked" | "orders") => void;
   parked: Parked;
@@ -281,21 +291,19 @@ export function BillsAndOrdersSheet({
             <div className="max-h-[68vh] space-y-3 overflow-y-auto pr-1">
               {lookingUp && <p className="text-[13px] text-ink-soft">Searching all open orders…</p>}
               {filteredOrders.map((o) => {
-                const isReady = o.status === "ready" || o.kitchenStatus === "ready";
-                const isCooking = o.kitchenStatus === "preparing";
+                const { state, middle, pay, complete } = orderButtons(o, cfg, orderCan), look = ORDER_LOOK[state];
                 const timeStr = o.createdAt
                   ? new Date(o.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: displayTimeZone() })
                   : "";
                 const grand = Number(o.grandTotal ?? 0);
                 const paid = Number(o.paidTotal ?? 0);
                 const due = Math.max(0, grand - paid);
-                const settled = isBilled(o.type, o.status) || due <= 0.005;
 
                 return (
-                  <div key={o.id} className={`${card} ${isReady ? "border-accent shadow-[0_0_0_1px_var(--accent)]" : "hover:border-accent"}`}>
+                  <div key={o.id} className={`rounded-[10px] border-2 p-3.5 ${look.card}`}>
                     <div className={head}>
                       <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                        <span className={`flex h-8 shrink-0 items-center justify-center rounded-lg px-2 text-[14px] font-bold tabular-nums ${isReady ? "bg-accent text-white" : "bg-brand text-white"}`}>
+                        <span className={`flex h-8 shrink-0 items-center justify-center rounded-lg px-2 text-[14px] font-bold tabular-nums ${look.pill}`}>
                           {o.tokenNo ? `#${o.tokenNo}` : `Order ${o.id}`}
                         </span>
                         <div className="min-w-0">
@@ -318,8 +326,7 @@ export function BillsAndOrdersSheet({
                         <div className="text-[18px] font-semibold tabular-nums text-ink">{fmt(o.grandTotal, sym)}</div>
                         <div className="mt-0.5 flex items-center justify-end gap-1.5">
                           {paid > 0 && due > 0 && <Badge tone="amber">Due {fmt(due, sym)}</Badge>}
-                          {due <= 0.005 && paid > 0 && <Badge tone="blue">Paid</Badge>}
-                          <Badge tone={isReady ? "blue" : "neutral"}>{isReady ? "Ready" : isCooking ? "Being cut" : "At the station"}</Badge>
+                          <span className={`rounded-full px-2 py-0.5 text-[12px] font-semibold ${look.pill}`}>{look.label.charAt(0) + look.label.slice(1).toLowerCase()}</span>
                         </div>
                       </div>
                     </div>
@@ -330,31 +337,17 @@ export function BillsAndOrdersSheet({
                       <Button variant="secondary" className={`${sm} !text-stop`} onClick={() => onCancelOrder(o)}>
                         Cancel
                       </Button>
-                      {settled ? (
-                        <Button variant="money" className={sm} onClick={() => onDeliverOrder(o)} title="Paid in full — hand it over and complete the order">
-                          <Icon name="check" className="h-[18px] w-[18px]" />
-                          Hand over
+                      {pay && <>
+                        <Button type="button" variant="secondary" className={sm} onClick={() => onQuickCashOrder(o)} title="Take the balance in cash now">Cash</Button>
+                        {canCredit && <Button type="button" variant="secondary" className={sm} onClick={() => onCreditOrder(o)} title={o.customer ? `Bill on credit to ${o.customer}` : "Bill on credit (needs a customer)"}>Credit</Button>}
+                      </>}
+                      {middle === "weigh" && <Button className={sm} onClick={() => onWeighOrder(o)}><Icon name="scale" className="h-[18px] w-[18px]" />Weigh</Button>}
+                      {middle === "ready" && <Button className={sm} onClick={() => onReadyOrder(o)}><Icon name="check" className="h-[18px] w-[18px]" />Ready</Button>}
+                      {pay && <Button variant="money" className={sm} onClick={() => onSettleOrder(o)}>Pay {fmt(due, sym)}</Button>}
+                      {complete && (
+                        <Button variant="money" className={`${sm} !border-transparent !bg-[#1B7F3B] ${COMPLETE_BTN}`} onClick={() => onDeliverOrder(o)} title="Settled: hand it over and take it off the list">
+                          <Icon name="check" className="h-[18px] w-[18px]" />Completed
                         </Button>
-                      ) : (
-                        <>
-                          <Button type="button" variant="secondary" className={sm} onClick={() => onQuickCashOrder(o)} title="Take the balance in cash now">
-                            Cash
-                          </Button>
-                          {canCredit && (
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              className={sm}
-                              onClick={() => onCreditOrder(o)}
-                              title={o.customer ? `Bill on credit to ${o.customer}` : "Bill on credit (needs a customer)"}
-                            >
-                              Credit
-                            </Button>
-                          )}
-                          <Button variant="money" className={sm} onClick={() => onSettleOrder(o)}>
-                            {isReady ? "Collect and bill" : "Bill"} {fmt(due, sym)}
-                          </Button>
-                        </>
                       )}
                     </div>
                   </div>

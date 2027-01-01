@@ -4,7 +4,7 @@ import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import type { ReportDef, ReportFilters, ReportResult, Row } from "@/lib/reports/types";
-import { NOT_ASSET, window, localDay, locScope, n2 } from "@/lib/reports/sql";
+import { NOT_ASSET, window, localDay, locScope, n2, dayBegins } from "@/lib/reports/sql";
 import { inTransitValue } from "@/lib/services/stock-value";
 import { plSplitSettings, PL_SPLIT_LABELS, PL_SPLIT_RULES } from "@/lib/pl-modules";
 import { profitByModule, profitModulePanel } from "./profit-modules";
@@ -73,21 +73,21 @@ async function profitLoss(session: Session, f: ReportFilters): Promise<ReportRes
     sql`(select coalesce(sum(${expr}), 0) from stock_movements m where m.type in ${types} and ${movesOf(session, f, bound)})`;
   const ALL_MOVES = sql`('purchase', 'purchase_return', 'sale', 'sale_return', 'adjustment_in', 'adjustment_out', 'transfer_in', 'transfer_out', 'opening', 'production_in', 'production_out', 'revaluation', 'refurbish_out')`;
   const STOCK_VALUE = sql`m.quantity * coalesce(m.unit_cost, 0)`;
-  const beforeStart = f.from ? sql`m.moved_at < (${f.from}::date)::timestamp at time zone ${f.tz}` : null;
+  const beforeStart = f.from ? sql`m.moved_at < ${dayBegins(f, sql`${f.from}::date`)}` : null;
   // goods sent between shops and not yet received are stock (review M10), counted at the source
   const transit = (before: (col: SQL) => SQL) => inTransitValue(bidOf(session), before, locScope(session, f, "d.location_id"));
-  const beforeEnd = f.to ? sql`m.moved_at < (${f.to}::date + 1)::timestamp at time zone ${f.tz}` : sql`true`;
+  const beforeEnd = f.to ? sql`m.moved_at < ${dayBegins(f, sql`${f.to}::date + 1`)}` : sql`true`;
 
   const [t] = await db.execute<Record<string, string | number>>(sql`
     select
-      ${beforeStart ? sql`${moveSum(STOCK_VALUE, ALL_MOVES, beforeStart)} + ${transit((c) => sql`${c} < (${f.from}::date)::timestamp at time zone ${f.tz}`)}` : sql`0`} as opening_stock,
+      ${beforeStart ? sql`${moveSum(STOCK_VALUE, ALL_MOVES, beforeStart)} + ${transit((c) => sql`${c} < ${dayBegins(f, sql`${f.from}::date`)}`)}` : sql`0`} as opening_stock,
       ${lineSum("purchase", BILLED)} as purchases,
       ${docSum(sql`d.shipping_charges + ${OTHER_CHARGES}`, "purchase", BILLED)} as purchase_charges,
       ${docSum(DISC_EXC, "purchase", BILLED)} - ${docSum(DISC_EXC, "purchase_return", FINAL)} as purchase_discounts,
       ${docSum(sql`d.round_off`, "purchase", BILLED)} - ${docSum(sql`d.round_off`, "purchase_return", FINAL)} as purchase_round_off,
       ${docSum(sql`d.round_off`, "sale", FINAL)} - ${docSum(sql`d.round_off`, "sale_return", FINAL)} as sale_round_off,
       ${lineSum("purchase_return", FINAL)} + ${docSum(MONEY_ONLY_AMOUNT, "purchase_return", FINAL)} as purchase_returns,
-      ${moveSum(STOCK_VALUE, ALL_MOVES, beforeEnd)} + ${transit((c) => f.to ? sql`${c} < (${f.to}::date + 1)::timestamp at time zone ${f.tz}` : sql`true`)} as closing_stock,
+      ${moveSum(STOCK_VALUE, ALL_MOVES, beforeEnd)} + ${transit((c) => f.to ? sql`${c} < ${dayBegins(f, sql`${f.to}::date + 1`)}` : sql`true`)} as closing_stock,
       ${lineSum("sale", FINAL)} as sales,
       ${lineSum("sale_return", FINAL)} + ${docSum(MONEY_ONLY_AMOUNT, "sale_return", FINAL)} as sales_returns,
       ${docSum(DISC_EXC, "sale", FINAL)} - ${docSum(DISC_EXC, "sale_return", FINAL)} as discounts,

@@ -10,7 +10,8 @@ import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { notifyLocation } from "@/lib/live";
 import { orderAcceptSchema, orderAlertsSchema } from "@/lib/order-alerts";
-import { markReadyTx, reviewOrdersTx, saveOrderSettings, startPreparingTx } from "./order-flow";
+import { posSettingsSchema } from "@/lib/pos-orders";
+import { markReadyTx, reviewOrdersTx, saveOrderSettings, savePosSettings, startPreparingTx } from "./order-flow";
 
 const id = z.coerce.number().int().positive();
 const orderChanged = async (locationId: number | null, orderId: number) => {
@@ -86,6 +87,17 @@ export const saveOrderAccept = action({
     const db = await getDb();
     await db.transaction((tx) => saveOrderSettings(tx, session, "orderAccept", { ...input, reasons: [...new Set(input.reasons)] }));
     revalidatePath("/sales/orders"); revalidatePath("/settings/order-alerts/accepting");
+    return { ok: true };
+  },
+});
+
+/** Settings › POS settings. */
+export const savePosSettingsAction = action({
+  schema: posSettingsSchema, permission: "settings.business",
+  run: async (input, session) => {
+    const db = await getDb();
+    await db.transaction((tx) => savePosSettings(tx, session, input));
+    revalidatePath("/", "layout");
     return { ok: true };
   },
 });

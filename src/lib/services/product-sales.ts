@@ -1,4 +1,5 @@
 import "server-only";
+import { shopDayOf, shopDaysWhere } from "@/lib/shop-day";
 import { sql } from "drizzle-orm";
 import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
@@ -13,9 +14,9 @@ import { inList } from "@/lib/reports/sql";
  */
 export async function productSalesStats(session: Session, productId: number, q: { from: string; to: string }) {
   const db = await getDb();
-  const bid = session.business!.id, tz = session.business!.timeZone ?? "Asia/Kolkata";
+  const bid = session.business!.id;
   const locs = can(session, "location.access_all") ? sql`true` : sql`d.location_id in ${inList(session.locationIds)}`;
-  const win = sql`d.doc_date >= (${q.from}::date)::timestamp at time zone ${tz} and d.doc_date < (${q.to}::date + 1)::timestamp at time zone ${tz}`;
+  const win = shopDaysWhere(session.business, sql`d.doc_date`, q.from, q.to), days = shopDayOf(session.business);
   const base = sql`from document_lines dl join documents d on d.id = dl.document_id
     where d.business_id = ${bid} and d.type in ('sale', 'sale_return') and d.status = 'final' and dl.product_id = ${productId} and ${locs}`;
   const SIGN = sql`(case when d.type = 'sale_return' then -1 else 1 end)`;
@@ -27,10 +28,10 @@ export async function productSalesStats(session: Session, productId: number, q: 
       min(dl.unit_price_inc) filter (where d.type = 'sale' and dl.unit_price_inc > 0)::text as low, max(dl.unit_price_inc) filter (where d.type = 'sale')::text as high
     ${base} and ${win}`);
   const months = await db.execute<{ month: string; qty: string; revenue: string }>(sql`
-    with m as (select to_char(gs, 'YYYY-MM') as month from generate_series(date_trunc('month', (now() at time zone ${tz})) - interval '11 months', date_trunc('month', (now() at time zone ${tz})), interval '1 month') gs)
+    with m as (select to_char(gs, 'YYYY-MM') as month from generate_series(date_trunc('month', ${days.clock(sql`now()`)}) - interval '11 months', date_trunc('month', ${days.clock(sql`now()`)}), interval '1 month') gs)
     select m.month, coalesce(x.qty, 0)::text as qty, coalesce(x.revenue, 0)::text as revenue from m left join (
-      select to_char(d.doc_date at time zone ${tz}, 'YYYY-MM') as month, sum(${SIGN} * dl.quantity) as qty, sum(${SIGN} * dl.quantity * dl.unit_price_exc) as revenue
-      ${base} and d.doc_date >= date_trunc('month', (now() at time zone ${tz})) at time zone ${tz} - interval '11 months' group by 1) x on x.month = m.month
+      select to_char(${days.clock(sql`d.doc_date`)}, 'YYYY-MM') as month, sum(${SIGN} * dl.quantity) as qty, sum(${SIGN} * dl.quantity * dl.unit_price_exc) as revenue
+      ${base} and d.doc_date >= ${days.begins(sql`(date_trunc('month', ${days.clock(sql`now()`)}) - interval '11 months')::date`)} group by 1) x on x.month = m.month
     order by m.month`);
   const customers = await db.execute<{ id: number; name: string; walk_in: boolean; qty: string; revenue: string; bills: number }>(sql`
     select c.id::int, c.display_name as name, c.is_default as walk_in, sum(${SIGN} * dl.quantity)::text as qty, sum(${SIGN} * dl.quantity * dl.unit_price_exc)::text as revenue, count(distinct d.id) filter (where d.type = 'sale')::int as bills

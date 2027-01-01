@@ -1,11 +1,12 @@
 import "server-only";
+import { dayStartOf, shopDay } from "@/lib/dates";
 import { stockValueTotal } from "./stock-value";
 import { sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { seesAllBranches } from "@/lib/auth/locations";
 import { can, type Session } from "@/lib/auth/session";
 import { localDate, resolveRange } from "@/lib/reports/range";
-import { window, locScope } from "@/lib/reports/sql";
+import { window, locScope, dayClock } from "@/lib/reports/sql";
 import { COGS_AT, COGS_FROM, COGS_LIVE, DISC_EXC, OUTSIDE_COST, SALE_CHARGES } from "./reports/profit";
 import { num, type SPRec } from "@/lib/list-params";
 import type { RangeKey, ReportFilters } from "@/lib/reports/types";
@@ -26,13 +27,13 @@ export const DASH_RANGES: RangeKey[] = ["today", "week", "month", "this_month", 
 
 /** Dashboard URL → the filters every widget shares (range drives the chart and top lists; location drives all). */
 export function dashFilters(session: Session, sp: SPRec): ReportFilters {
-  const b = session.business!; const tz = tzOf(session);
-  const r = resolveRange(sp, tz, b.fyStartMonth ?? 4, "month");
+  const b = session.business!; const tz = tzOf(session), dayStart = dayStartOf(b), today = shopDay(new Date(), tz, dayStart);
+  const r = resolveRange(sp, tz, b.fyStartMonth ?? 4, "month", dayStart);
   // Custom windows are capped so the chart never draws years of bars.
-  const range = r.range === "all" || !r.from ? { from: localDate(tz, 29), to: localDate(tz), range: "month" as const } : r;
+  const range = r.range === "all" || !r.from ? { from: localDate(tz, 29, Date.now() - dayStart * 3_600_000), to: today, range: "month" as const } : r;
   const loc = num(sp, "locationId");
   const allLoc = seesAllBranches(session);
-  return { ...range, to: range.to || localDate(tz), locationId: loc && (allLoc || session.locationIds.includes(loc)) ? loc : null, params: {}, tz, sort: "", view: "", q: "" };
+  return { ...range, to: range.to || today, locationId: loc && (allLoc || session.locationIds.includes(loc)) ? loc : null, params: {}, tz, dayStart, sort: "", view: "", q: "" };
 }
 
 /** Which widgets / tiles this user may see: the dashboard.widget.* key AND the permission of the data behind it. */
@@ -107,7 +108,7 @@ export type DashKpis = {
 };
 export async function dashKpis(session: Session, f: ReportFilters, t: DashAccess["tiles"]): Promise<DashKpis> {
   const db = await getDb();
-  const today = localDate(f.tz), yesterday = localDate(f.tz, 1), monthStart = `${today.slice(0, 7)}-01`;
+  const base = Date.now() - (f.dayStart ?? 0) * 3_600_000, today = localDate(f.tz, 0, base), yesterday = localDate(f.tz, 1, base), monthStart = `${today.slice(0, 7)}-01`;
   const T = at(f, today, today), Y = at(f, yesterday, yesterday), M = at(f, monthStart, today), P = at(f, prevMonthToDate(today).from, prevMonthToDate(today).to);
   const off = sql`null`;
   const [r] = await db.execute<Row>(sql`select
@@ -136,7 +137,7 @@ export async function revenueSeries(session: Session, f: ReportFilters): Promise
   const span = (Date.parse(f.to) - Date.parse(f.from)) / 86400000 + 1;
   const unit = span <= 62 ? "day" : span <= 190 ? "week" : "month";
   const U = sql.raw(`'${unit}'`); // whitelisted above
-  const bucket = (col: string) => sql`date_trunc(${U}, (${sql.raw(col)} at time zone ${f.tz}))::date`;
+  const bucket = (col: string) => sql`date_trunc(${U}, ${dayClock(f, col)})::date`;
   const rows = await db.execute<Row>(sql`
     with b as (select g::date as day from generate_series(date_trunc(${U}, ${f.from}::date::timestamp), ${f.to}::date::timestamp, ${sql.raw(`interval '1 ${unit}'`)}) g),
     s as (

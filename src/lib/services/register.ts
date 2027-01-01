@@ -52,6 +52,24 @@ export const openRegister = action({
   },
 });
 /**
+ * The balance of this shop's Cash in hand account, to start the drawer from (the cashier may type another figure). It
+ * only fills the box: opening a register moves no money between accounts. Null = no cash account here.
+ */
+export const cashInHand = action({
+  schema: z.object({ locationId: z.coerce.number().int() }), permission: "cash_register.open",
+  run: async ({ locationId }, session) => {
+    const db = await getDb(); const bid = session.business!.id;
+    if (!can(session, "location.access_all") && !session.locationIds.includes(locationId)) throw new AppError("No access to this location", "locationId");
+    const [cash] = await db.select({ id: s.paymentMethods.id, accountId: s.paymentMethods.defaultAccountId }).from(s.paymentMethods).where(and(eq(s.paymentMethods.businessId, bid), eq(s.paymentMethods.isCash, true))).orderBy(s.paymentMethods.sortOrder, s.paymentMethods.id).limit(1);
+    const accountId = cash ? branchRule((await branchSetups(db, bid)).find((b) => b.id === locationId)?.setup, cash.id)?.accountId ?? cash.accountId : null;
+    if (!accountId) return { account: null, balance: "0.00" };
+    const [a] = await db.execute<{ name: string; balance: string }>(sql`
+      select a.name, (a.opening_balance + coalesce((select sum(case when p.direction = 'in' then p.amount else -p.amount end) from payments p where p.account_id = a.id and p.deleted_at is null), 0))::text as balance
+        from payment_accounts a where a.id = ${accountId} and a.business_id = ${bid} and a.deleted_at is null`);
+    return { account: a?.name ?? null, balance: new Decimal(a?.balance ?? 0).toFixed(2) };
+  },
+});
+/**
  * A drawer that counts short / over at close: the cash book is set to what was counted, the difference goes to the
  * "Cash Short / Excess" ledger (sys:cash_short_excess). Posted as a payment on the cash account the register's cash
  * went into, outside the register itself (no cash_register_id) so the closed totals stay as counted.

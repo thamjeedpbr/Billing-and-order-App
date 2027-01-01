@@ -1,4 +1,6 @@
 import "server-only";
+import { dayStartOf, shopDay } from "@/lib/dates";
+import { shopDayOf } from "@/lib/shop-day";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import Decimal from "decimal.js";
 import { ulid } from "ulid";
@@ -50,7 +52,7 @@ export async function fixablePayments(db: Pick<Tx, "execute">, session: Session,
   const rows = await db.execute<{ id: number; amount: string; used: string; method_id: number; account_id: number | null; reference_no: string | null; created: string; paid: string; closed: boolean; verified: boolean; returns: boolean }>(sql`
     select p.id::int as id, p.amount::text as amount, a.amount::text as used, p.payment_method_id::int as method_id, p.account_id::int as account_id, p.reference_no,
            to_json(p.created_at)#>>'{}' as created, to_json(p.paid_at)#>>'{}' as paid, coalesce(r.status = 'closed', false) as closed,
-           exists (select 1 from money_days m where m.business_id = p.business_id and m.location_id = p.location_id and m.day = (p.paid_at at time zone ${b.timeZone})::date and m.status = 'verified') as verified,
+           exists (select 1 from money_days m where m.business_id = p.business_id and m.location_id = p.location_id and m.day = ${shopDayOf(b).of(sql`p.paid_at`)} and m.status = 'verified') as verified,
            exists (select 1 from documents x where x.parent_id = d.id and x.type in ('sale_return', 'purchase_return') and x.status <> 'cancelled') as returns
       from payment_allocations a join payments p on p.id = a.payment_id join documents d on d.id = a.document_id
       left join cash_registers r on r.id = p.cash_register_id
@@ -116,7 +118,7 @@ export async function correctPaymentTx(tx: Tx, session: Session, input: CorrectP
 
   const [reg] = p.cashRegisterId ? await tx.select({ status: s.cashRegisters.status }).from(s.cashRegisters).where(eq(s.cashRegisters.id, p.cashRegisterId)).for("update") : [];
   const until = await lockedUntil(tx, bid), day = localDay(p.paidAt, session.business!.timeZone);
-  const verified = p.locationId != null && (await dayStatus(tx, bid, p.locationId, day)) === "verified";
+  const verified = p.locationId != null && (await dayStatus(tx, bid, p.locationId, shopDay(p.paidAt, session.business!.timeZone, dayStartOf(session.business)))) === "verified";
   const adjusted = reg?.status === "closed" || verified || (!!until && day <= until);
   let paymentId = p.id;
   if (!adjusted) {

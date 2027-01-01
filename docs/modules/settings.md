@@ -75,3 +75,6 @@ See **modules/permissions-roles.md** for the full model, permission catalogue, d
 
 ## Audit
 Every settings change logged to `audit_logs`.
+
+## POS settings (2027-01-01)
+Settings › POS settings (`/settings/pos`, `settings.business`): the ORDER button, order bill and heading, QR to pay, kitchen slip, print after payment, Weigh button, cash register before billing, the day starts at. How to use them: docs/43 §2.

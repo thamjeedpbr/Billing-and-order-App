@@ -119,7 +119,7 @@ export function OrderDetailView({
   const steps = useOrderSteps();
   const { can } = steps.rules;
   const stepOrder = { id: order.id, docNo: order.docNo, token: order.tokenNo, customer: order.customer?.displayName ?? null, total: order.grandTotal, paidOnline: paidOnline > 0.004 };
-  const stage = orderStage({ type: "sales_order", status: order.status, kitchenStatus: order.kitchenStatus, deliveryStatus: order.deliveryStatus });
+  const stage = orderStage({ type: "sales_order", status: order.status, kitchenStatus: order.kitchenStatus, deliveryStatus: order.deliveryStatus, counterPreparing: !!(order.meta as { counterPreparing?: boolean } | null)?.counterPreparing });
   const kitchen = !!order.kitchenStatus;
   const started = order.kitchenStatus === "preparing" || (!kitchen && !!(order.meta as { preparingAt?: string } | null)?.preparingAt);
 

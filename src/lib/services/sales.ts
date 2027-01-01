@@ -1,4 +1,6 @@
 "use server";
+import { dayStartOf } from "@/lib/dates";
+import { shopClock, shopDayBegins, shopDaysWhere } from "@/lib/shop-day";
 import { withBranchAccounts } from "./branch-accounts";
 import { revalidatePath } from "next/cache";
 import { itemName } from "@/lib/format";
@@ -337,11 +339,12 @@ function canSeeSale(session: Session, d: { locationId: number | null; createdBy:
 export async function salesKpis(session: Session) {
   assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
-  const tz = session.business!.timeZone ?? "Asia/Kolkata"; // day / month boundaries on the shop's clock, not UTC
+  const tz = session.business!.timeZone ?? "Asia/Kolkata", h = dayStartOf(session.business); // day / month boundaries on the shop's clock, not UTC
+  const begins = (unit: "day" | "month") => shopDayBegins(sql`date_trunc(${sql.raw(`'${unit}'`)}, ${shopClock(sql`now()`, tz, h)})::date`, tz, h);
   const r = await db.select({
-    today: sql<string>`coalesce(sum(grand_total) filter (where status = 'final' and doc_date >= date_trunc('day', now() at time zone ${tz}) at time zone ${tz}), 0)`,
-    todayCount: sql<number>`count(*) filter (where status = 'final' and doc_date >= date_trunc('day', now() at time zone ${tz}) at time zone ${tz})`,
-    month: sql<string>`coalesce(sum(grand_total) filter (where status = 'final' and doc_date >= date_trunc('month', now() at time zone ${tz}) at time zone ${tz}), 0)`,
+    today: sql<string>`coalesce(sum(grand_total) filter (where status = 'final' and doc_date >= ${begins("day")}), 0)`,
+    todayCount: sql<number>`count(*) filter (where status = 'final' and doc_date >= ${begins("day")})`,
+    month: sql<string>`coalesce(sum(grand_total) filter (where status = 'final' and doc_date >= ${begins("month")}), 0)`,
     due: sql<string>`coalesce(sum(grand_total - paid_total) filter (where status = 'final'), 0)`,
     drafts: sql<number>`count(*) filter (where status = 'draft' and coalesce(sub_type, '') not in ('repair', 'rental'))`,
   }).from(s.documents).where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "sale"),
@@ -365,7 +368,7 @@ function saleListWhere(session: Session, q: SaleListQuery, items = false) {
   conds.push(sql`not (${s.documents.status} = 'cancelled' and ${s.documents.docNo} is null)`);
   if (q.payment && q.payment !== "all") conds.push(and(eq(s.documents.paymentStatus, q.payment), eq(s.documents.status, "final"))!);
   if (q.contactId) conds.push(eq(s.documents.contactId, q.contactId));
-  if (q.from) conds.push(sql`${s.documents.docDate} >= ${q.from}::date`); if (q.to) conds.push(sql`${s.documents.docDate} < (${q.to}::date + 1)`);
+  if (q.from || q.to) conds.push(shopDaysWhere(session.business, sql`${s.documents.docDate}`, q.from, q.to));
   if (q.search) conds.push(or(ilike(s.documents.docNo, `%${q.search}%`), ilike(s.contacts.displayName, `%${q.search}%`), ilike(s.contacts.mobile, `%${q.search}%`),
     ...(items ? [ilike(s.products.name, `%${q.search}%`), ilike(s.documentLines.description, `%${q.search}%`)] : []))!);
   return and(...conds);
@@ -578,7 +581,7 @@ export async function parkedSales(session: Session, locationId: number, q?: stri
     subType: s.documents.subType,
     source: s.documents.source,
     lines: sql<number>`(select count(*) from document_lines dl where dl.document_id = ${s.documents.id})`,
-    itemsSummary: sql<string>`(select string_agg(concat(coalesce(nullif(dl.description, ''), p.name), ' (', dl.quantity, ')'), ', ') from document_lines dl join products p on p.id = dl.product_id where dl.document_id = ${s.documents.id})`,
+    itemsSummary: sql<string>`(select string_agg(concat(coalesce(nullif(dl.description, ''), p.name), ' (', trim_scale(dl.quantity), ')'), ', ') from document_lines dl join products p on p.id = dl.product_id where dl.document_id = ${s.documents.id})`,
     // every kept bill at the location, not only the ones loaded (a window count runs before the limit)
     total: sql<number>`(count(*) over ())::int`,
   })

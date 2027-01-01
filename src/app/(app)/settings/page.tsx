@@ -20,6 +20,7 @@ const GROUPS: Array<{ title: string; icon: string; items: Item[] }> = [
     { href: "/settings/subscription", label: "Subscription", perm: "dashboard.view", desc: "Your plan, paid until, payments" },
   ]},
   { title: "Selling & printing", icon: "print", items: [
+    { href: "/settings/pos", label: "POS settings", perm: "settings.business", desc: "Order now and pay later, order bill (estimate), kitchen slip, pay by QR, Weigh button, cash register, when the day starts" },
     { href: "/settings/printers", label: "Printers", perm: "printer.manage", desc: "Receipt, kitchen and label printers (network, USB)" },
     { href: "/settings/print-templates", label: "Print templates", perm: "settings.print_templates", desc: "Invoice and bill layouts: pick one per document, edit the header, headings, footer and QR" },
     { href: "/settings/labels", label: "Labels", perm: "settings.labels", desc: "Barcode label sizes and templates, weighing-scale labels" },
@@ -52,7 +53,7 @@ const GROUPS: Array<{ title: string; icon: string; items: Item[] }> = [
     { href: "/contacts/groups", label: "Customer groups", perm: "contact.groups.manage", desc: "Discount % and default price group" },
   ]},
   { title: "Module settings", icon: "apps", items: [
-    { href: "/settings/kitchen-stations", label: "Kitchen stations", perm: "kitchen.stations.manage", desc: "Cutting stations, KDS displays, prep counters" },
+    { href: "/settings/kitchen-stations", label: "Kitchen stations", perm: "kitchen.stations.manage", desc: "Kitchens and prep counters, their screens and printers" },
     { href: "/kitchen/screens", label: "Kitchen display screens", perm: "kitchen.stations.manage", desc: "TVs and tablets that show the kitchen's orders" },
     { href: "/settings/repair", label: "Repair", perm: "repair.settings", desc: "Job options, condition checklist, warranty, approval, job card terms" },
     { href: "/settings/repair/layouts", label: "Repair print layouts", perm: "repair.settings", desc: "Arrange your own job card and item sticker, also on printed forms" },

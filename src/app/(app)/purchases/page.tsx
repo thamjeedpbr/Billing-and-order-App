@@ -9,7 +9,7 @@ import { DocLinesTable } from "@/components/tables/DocLinesTable";
 import { paymentOptions } from "@/lib/services/purchase-options";
 import type { SP } from "@/components/crud/SimpleCrudPage";
 import { fmt } from "@/components/documents/money";
-import { presetRange } from "@/lib/dates";
+import { dayStartOf, presetRange } from "@/lib/dates";
 import { linker, str, PAGE_SIZE } from "@/lib/list-params";
 
 /**
@@ -24,7 +24,7 @@ export default async function PurchasesPage({ searchParams }: { searchParams: SP
   const range = str(sp, "range", "all");
   const view = str(sp, "view", "orders") === "items" ? "items" : "orders"; // one row per purchase (default) or per item
   // A quick range becomes dates on the shop's clock here; "Pick dates" uses the dates as given.
-  const preset = presetRange(range, session.business!.timeZone);
+  const preset = presetRange(range, session.business!.timeZone, dayStartOf(session.business));
   const activeRange = preset ? range : range === "custom" || from || to ? "custom" : "all";
   const params = { search: q, status, payment, sort, from: preset?.from ?? from, to: preset?.to ?? to };
   const link = linker("/purchases", { q, status, payment, sort, from, to, view, range }, { status: "all", payment: "all", sort: "-id", view: "orders", range: "all" });

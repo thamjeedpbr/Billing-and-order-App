@@ -148,3 +148,6 @@ Order of value if time is short: **S1 → S3 → S4** gives a usable Simple dire
 - No change to documents, stock, payments or kitchen services; everything stays behind the same `action()` wrappers.
 - No new permissions: Simple mode respects `pos.discount`, `pos.edit_price`, `sale.credit_sale` etc. by hiding what the role lacks.
 - Not a customer-facing screen (that is the customer display in modules/sales.md).
+
+## 8. Orders, sales and the register (2027-01-01)
+The Simple screen has a fourth tab, SALES, an ORDER button when the shop uses it, coloured order cards, and the cash register opening by itself when it is needed before billing. All of it is on the Classic screen too. See docs/43.

@@ -1,11 +1,12 @@
 "use client";
 import { useState } from "react";
 import { fmt } from "@/components/documents/money";
-import { isBilled } from "@/lib/orders";
+import { counterState, isBilled, type CounterState } from "@/lib/orders";
+import { orderButtons, type OrderCan, type PosOrders } from "@/lib/pos-orders";
+import { COMPLETE_BTN, ORDER_LOOK } from "../order-look";
 import { useNow } from "@/components/ui/useNow";
 import { useT } from "@/lib/i18n";
 import { Sheet } from "../Sheet";
-import { useReceiptPrint } from "../receipt-print";
 import type { Parked, Pending } from "../types";
 import { displayTimeZone } from "@/lib/format";
 
@@ -26,8 +27,8 @@ export const itemLines = (summary: string, max = 4) => { const all = tidy(summar
 const ago = (m: number | null, t: T) => (m == null ? "" : m < 1 ? t("just now") : m < 60 ? t("{n} min", { n: m }) : t("{h} h {m} min", { h: Math.floor(m / 60), m: m % 60 }));
 
 /**
- * Simple POS ORDERS screen (docs/22 §4.4): ready tokens first as big yellow cards with one green COLLECT button,
- * then tokens still at the station, then billed ones waiting to be handed over, then bills kept for later.
+ * Simple POS ORDERS screen (docs/22 §4.4, docs/43 §3.3): ready and not paid first (red), then ready and paid (green),
+ * then those being made (orange), then bills kept for later.
  * A token keypad on top narrows the list when the customer says their number.
  */
 export function SimpleOrders({
@@ -39,51 +40,55 @@ export function SimpleOrders({
   onDeliver,
   onCancel,
   onResumeParked,
-  canWeigh = false,
+  cfg,
+  can,
+  onReady,
   onWeigh,
 }: {
+  /** Settings › POS settings, and what this cashier may do with an order */
+  cfg: PosOrders;
+  can: OrderCan;
+  /** the food is made: the order turns red (to pay) or green (paid) */
+  onReady: (o: Order) => void;
   sym: string;
   orders: Pending;
   parked: Parked;
   busy: boolean;
-  /** Collect what is due (opens the pay sheet) or bill a prepaid order. */
+  /** Collect what is due (opens the pay sheet). */
   onCollect: (o: Order) => void;
-  /** Hand over an order that is already billed. */
+  /** Completed: a settled order leaves the screen (one paid in advance is billed first). */
   onDeliver: (o: Order) => void;
   /** Cancel with the reason chosen on the sheet (already confirmed there). */
   onCancel: (o: Order, reason: string) => void;
   onResumeParked: (id: number) => void;
-  /** kitchen.confirm_from_counter: the cashier may type the weight (a kitchen with only a printer has no other way). */
-  canWeigh?: boolean;
+  /** The cashier types the weight (a kitchen with only a printer has no other way). */
   onWeigh?: (o: Order) => void;
 }) {
   const now = useNow();
   const t = useT();
-  const printsReceipt = useReceiptPrint();
   const [typed, setTyped] = useState("");
   const [cancelling, setCancelling] = useState<Order | null>(null);
   const [reason, setReason] = useState<string | null>(null);
 
   const tokenOf = (o: Order) => String(o.tokenNo ?? o.id);
   const shown = typed ? orders.filter((o) => tokenOf(o).startsWith(typed) || tokenOf(o) === typed) : orders;
-  const ready = shown.filter((o) => isReadyOrder(o) && !isBilled(o.type, o.status));
-  const toHandOver = shown.filter((o) => isBilled(o.type, o.status));
-  const waiting = shown.filter((o) => !isReadyOrder(o) && !isBilled(o.type, o.status));
+  const view = (o: Order) => orderButtons(o, cfg, can);
+  const inState = (...st: CounterState[]) => shown.filter((o) => st.includes(counterState(o)));
   const exact = typed ? orders.find((o) => tokenOf(o) === typed) ?? null : null;
 
-  const card = (o: Order, kind: "ready" | "waiting" | "handover") => {
+  const card = (o: Order) => {
+    const { state, middle, pay, complete } = view(o), look = ORDER_LOOK[state];
     const due = Math.max(Number(o.grandTotal) - Number(o.paidTotal), 0);
+    const settled = state === "ready_paid" || state === "preparing_paid", onCredit = settled && due > 0.005;
     const age = ago(mins(o.createdAt, now), t);
-    const late = o.promisedAt && new Date(o.promisedAt).getTime() < now - 60000;
-    const tone = kind === "ready" ? "border-accent bg-brand-soft" : kind === "handover" ? "border-[#9DBCF5] bg-white" : "border-line bg-white";
+    const late = (state === "preparing" || state === "preparing_paid") && o.promisedAt && new Date(o.promisedAt).getTime() < now - 60000;
+    const btn = "h-16 rounded-xl px-2 text-[20px] font-black active:scale-[.98] disabled:opacity-40";
     return (
-      <div key={o.id} className={`flex flex-col gap-2 rounded-2xl border-2 p-4 ${tone} ${exact?.id === o.id ? "ring-4 ring-brand/40" : ""}`}>
+      <div key={o.id} className={`flex flex-col gap-2 rounded-2xl border-2 p-4 ${look.card} ${exact?.id === o.id ? "ring-4 ring-brand/40" : ""}`}>
         <div className="flex items-start justify-between gap-2">
           <span className="text-[48px] font-black leading-none tabular-nums">#{o.tokenNo ?? o.id}</span>
           <div className="flex flex-col items-end gap-1">
-            <span className={`rounded-full px-3 py-1 text-[14px] font-bold ${kind === "ready" ? "bg-accent text-white" : kind === "handover" ? "bg-brand text-white" : o.kitchenStatus === "preparing" ? "bg-brand-soft text-accent-2" : "bg-line-soft text-ink-soft"}`}>
-              {kind === "ready" ? t("READY") : kind === "handover" ? t("PAID · HAND OVER") : o.kitchenStatus === "preparing" ? t("At the station") : t("Waiting")}
-            </span>
+            <span className={`rounded-full px-3 py-1 text-[14px] font-bold ${look.pill}`}>{t(look.label)}</span>
             <button type="button" onClick={() => { setCancelling(o); setReason(null); }} aria-label={t("More for token {n}", { n: tokenOf(o) })} className="flex h-10 w-10 items-center justify-center rounded-full text-[22px] text-ink-soft active:bg-black/10">⋯</button>
           </div>
         </div>
@@ -95,27 +100,16 @@ export function SimpleOrders({
         )}
         <div className="text-[14px] font-semibold text-ink-soft">🕒 {when(o.createdAt, t)}</div>
         <div className="flex items-center justify-between text-[14px] text-ink-soft">
-          <span>{age ? t("{age} ago", { age }) : ""}{late && kind === "waiting" ? <b className="ml-2 text-stop">{t("late")}</b> : ""}</span>
-          <span>{Number(o.paidTotal) > 0 ? t("Paid {paid} of {total}", { paid: fmt(o.paidTotal, sym), total: fmt(o.grandTotal, sym) }) : t("Total {amount}", { amount: fmt(o.grandTotal, sym) })}</span>
+          <span>{age ? t("{age} ago", { age }) : ""}{late ? <b className="ml-2 text-stop">{t("late")}</b> : ""}</span>
+          <span className="font-semibold">{onCredit ? t("On credit {amount}", { amount: fmt(due.toFixed(2), sym) }) : settled ? t("Paid {amount}", { amount: fmt(o.grandTotal, sym) }) : Number(o.paidTotal) > 0 ? t("Paid {paid} of {total}", { paid: fmt(o.paidTotal, sym), total: fmt(o.grandTotal, sym) }) : t("Total {amount}", { amount: fmt(o.grandTotal, sym) })}</span>
         </div>
-        {kind === "handover" ? (
-          <button type="button" disabled={busy} onClick={() => onDeliver(o)} className="h-16 rounded-xl bg-brand text-[20px] font-black text-white active:scale-[.98] disabled:opacity-40">{t("✓ HANDED OVER")}</button>
-        ) : kind === "waiting" && canWeigh && onWeigh ? (
-          // The counter can weigh: the big button when the kitchen has no screen (printer only), else beside Collect.
-          <div className={`grid gap-2 ${o.noScreen ? "" : "grid-cols-2"}`}>
-            <button type="button" disabled={busy} onClick={() => onWeigh(o)} className="h-16 rounded-xl bg-brand text-[20px] font-black text-white active:scale-[.98] disabled:opacity-40">{t("⚖ WEIGH")}</button>
-            {!o.noScreen && (
-              <button type="button" disabled={busy} onClick={() => onCollect(o)} className="h-16 rounded-xl border-2 border-brand bg-white text-[18px] font-black text-brand active:scale-[.98] disabled:opacity-40">
-                {due > 0.005 ? t("💵 COLLECT") : t("🧾 BILL")}
-              </button>
-            )}
-          </div>
-        ) : (
-          <button type="button" disabled={busy} onClick={() => onCollect(o)} className={`h-16 rounded-xl text-[20px] font-black text-white active:scale-[.98] disabled:opacity-40 ${kind === "ready" ? "bg-accent" : "bg-brand"}`}>
-            {due > 0.005 ? t("💵 COLLECT {amount}", { amount: fmt(due.toFixed(2), sym) }) : printsReceipt ? t("🧾 BILL & PRINT") : t("🧾 BILL")}
-          </button>
-        )}
-        {kind === "waiting" && <p className="-mt-1 text-center text-[12px] text-ink-soft">{o.noScreen && canWeigh ? t("Kitchen has no screen — type the weight from the slip") : t("Still at the station — collecting now bills the current weight")}</p>}
+        <div className={`mt-auto grid gap-2 ${middle && pay ? "grid-cols-2" : ""}`}>
+          {middle === "weigh" && <button type="button" disabled={busy} onClick={() => onWeigh?.(o)} className={`${btn} bg-brand text-white`}>{t("⚖ WEIGH")}</button>}
+          {middle === "ready" && <button type="button" disabled={busy} onClick={() => onReady(o)} className={`${btn} bg-brand text-white`}>{t("✓ READY")}</button>}
+          {pay && <button type="button" disabled={busy} onClick={() => onCollect(o)} className={`${btn} ${middle ? "border-2 border-accent bg-white !text-[18px] text-accent" : "bg-accent text-white"}`}>{t("PAY {amount}", { amount: fmt(due.toFixed(2), sym) })}</button>}
+          {complete && <button type="button" disabled={busy} onClick={() => onDeliver(o)} className={`${btn} ${COMPLETE_BTN}`}>{t("✓ COMPLETED")}</button>}
+        </div>
+        {middle === "weigh" && o.noScreen && <p className="-mt-1 text-center text-[12px] text-ink-soft">{t("Kitchen has no screen — type the weight from the slip")}</p>}
       </div>
     );
   };
@@ -138,11 +132,11 @@ export function SimpleOrders({
     </>
   );
 
-  const section = (title: string, list: Order[], kind: "ready" | "waiting" | "handover") =>
+  const section = (title: string, list: Order[]) =>
     list.length > 0 && (
       <>
         <h3 className="mb-2 mt-4 text-[15px] font-bold uppercase tracking-wide text-ink-soft first:mt-0">{title} · {list.length}</h3>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{list.map((o) => card(o, kind))}</div>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{list.map(card)}</div>
       </>
     );
 
@@ -169,9 +163,9 @@ export function SimpleOrders({
           </div>
         )}
         {typed && shown.length === 0 && <p className="py-10 text-center text-[18px] text-ink-soft">{t("No token starting with {n}", { n: typed })}</p>}
-        {section(t("Ready — collect"), ready, "ready")}
-        {section(t("Paid — hand over"), toHandOver, "handover")}
-        {section(t("At the station"), waiting, "waiting")}
+        {section(t("Ready, not paid"), inState("ready"))}
+        {section(t("Ready, paid"), inState("ready_paid"))}
+        {section(t("Preparing"), inState("preparing", "preparing_paid"))}
         {kept}
       </div>
 

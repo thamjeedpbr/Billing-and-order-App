@@ -240,7 +240,7 @@ function Editor({ id, initial, opts, barcode, onAddAnother }: { id: number | nul
           <Card>
             <Step n={1}>What is it?</Step>
             <div className="grid grid-cols-4 gap-3">
-              <div className="col-span-2"><Field label="Product name" required error={fe("name")}><Input id="product-name" name="name" value={name} onChange={(e) => setName(e.target.value)} autoFocus={!scanFirst} placeholder="Country chicken, whole" /></Field></div>
+              <div className="col-span-2"><Field label="Product name" required error={fe("name")}><Input id="product-name" name="name" value={name} onChange={(e) => setName(e.target.value)} autoFocus={!scanFirst} placeholder="Basmati rice 5 kg" /></Field></div>
               {(ARABIC_COUNTRIES.has(tw.country) || v("nameAr")) && <div className="col-span-2"><Field label="Name in Arabic" hint="Printed under the name on bilingual bills; found by search too" error={fe("nameAr")}><Input name="nameAr" dir="rtl" lang="ar" defaultValue={v("nameAr")} placeholder="دجاج بلدي كامل" /></Field></div>}
               <Field label="Category" hint="Groups items on the counter screen"><Select name="categoryId" defaultValue={v("categoryId")}><option value="">No category</option>{topCats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
               <Field label="Sub-category"><Select name="subCategoryId" defaultValue={v("subCategoryId")}><option value="">None</option>{subCats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
@@ -349,8 +349,8 @@ function Editor({ id, initial, opts, barcode, onAddAnother }: { id: number | nul
               </Group>
 
               {/* Kitchen module off: kept in the form (hidden) so saving doesn't clear the stored kitchen settings */}
-              <div hidden={opts.kitchen === false}><Group title="Kitchen and cutting">
-                <Checkbox name="requiresProcessing" label="Goes through a cutting or kitchen station" checked={processing} onChange={(e) => setProcessing(e.target.checked)} />
+              <div hidden={opts.kitchen === false}><Group title="Kitchen">
+                <Checkbox name="requiresProcessing" label="Goes through a kitchen or preparation station" checked={processing} onChange={(e) => setProcessing(e.target.checked)} />
                 {processing && <>
                   <div className="grid grid-cols-4 gap-3">
                     <Field label="Process"><Select buttons name="processingType" defaultValue={v("processingType") || "cutting"}><option value="cutting">Cutting</option><option value="cooking">Cooking</option><option value="packing">Packing</option></Select></Field>

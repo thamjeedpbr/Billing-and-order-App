@@ -1,3 +1,4 @@
+import { dayStartOf } from "@/lib/dates";
 import { sql } from "drizzle-orm";
 import { queueKot } from "./print";
 import Decimal from "decimal.js";
@@ -73,8 +74,10 @@ export async function resolveStation(tx: Tx, opts: {
   return created.id;
 }
 
+/** The next token. Tokens restart with the shop's day (docs/43 §3.5), so a place open past midnight keeps counting up. */
 export async function nextToken(tx: Tx, businessId: number, locationId: number): Promise<string> {
-  return await nextNumber(tx as never, { businessId, locationId, docType: 'token' });
+  const [b] = await tx.execute<{ settings: unknown }>(sql`select settings from businesses where id = ${businessId}`);
+  return await nextNumber(tx as never, { businessId, locationId, docType: 'token', now: new Date(Date.now() - dayStartOf(b) * 3_600_000) });
 }
 
 export function resolvePromisedAt(locationSettings: Record<string, unknown>, lines: Array<{ preparationTimeMinutes: number | null }>): Date {
@@ -94,7 +97,7 @@ export function resolvePromisedAt(locationSettings: Record<string, unknown>, lin
 
 type KitchenLine = { id: number; product_id: number; category_id: number | null; quantity: string };
 
-export async function sendToKitchen(tx: Tx, documentId: number, businessId: number, locationId: number, userId: number): Promise<{ ticketIds: number[] }> {
+export async function sendToKitchen(tx: Tx, documentId: number, businessId: number, locationId: number, userId: number, o: { /** false: the counter prints the slip itself, or none is wanted (pos-orders.ts) */ stationPrints?: boolean } = {}): Promise<{ ticketIds: number[] }> {
   // Find kitchen lines not yet sent (no kitchen_ticket_lines row exists for them yet)
   const lines = await tx.execute<KitchenLine>(sql`
     select dl.id, dl.product_id, p.category_id, dl.quantity
@@ -155,7 +158,7 @@ export async function sendToKitchen(tx: Tx, documentId: number, businessId: numb
       values (${ticket!.id}, 'sent', ${userId.toString()}, now())
     `);
     // the station's printer, if it has one: the paper ticket commits with the ticket itself
-    await queueKot(tx, Number(ticket!.id), kind);
+    if (o.stationPrints !== false) await queueKot(tx, Number(ticket!.id), kind);
   }
 
   await rollUpKitchenStatus(tx, documentId);

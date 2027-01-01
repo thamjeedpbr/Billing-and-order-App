@@ -54,7 +54,7 @@ export default async function DisplayScreensPage() {
               <div className="mt-3 mb-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-ink-soft">Kitchen display · for staff</div>
               {here.length === 0 ? (
                 <div className="flex items-center justify-between gap-3 rounded-md border border-dashed border-line px-3 py-2.5 text-[12.5px] text-ink-soft">
-                  <span>No kitchen stations at this location yet — add one (e.g. &ldquo;Cutting&rdquo;) to get a kitchen display.</span>
+                  <span>No kitchen stations at this location yet — add one (e.g. &ldquo;Main kitchen&rdquo;) to get a kitchen display.</span>
                   {canManage && <LinkButton href="/settings/kitchen-stations" className="shrink-0">Add station</LinkButton>}
                 </div>
               ) : (

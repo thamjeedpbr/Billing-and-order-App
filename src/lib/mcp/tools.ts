@@ -5,7 +5,7 @@ import { can, ForbiddenError, ReadOnlyError, READ_ONLY_MESSAGE, UnauthenticatedE
 import { getControlDb, getDb, schema as s } from "@/lib/db/client";
 import { AppError } from "@/lib/errors";
 import { localDate } from "@/lib/reports/range";
-import { atLocalDate } from "@/lib/dates";
+import { atLocalDate, dayStartOf, shopDay } from "@/lib/dates";
 import { jsonSchema, strayFields } from "./schema";
 import { buildForm, checkReviewId, formText, REVIEW_MINUTES } from "./review";
 import { REVIEW_URI, reviewResource } from "./review-widget";
@@ -347,7 +347,7 @@ async function currentUser(ctx: ToolContext) {
   const permissions = [...session.permissions].filter((p) => can(session, p)).sort();
   return {
     user: { id: session.user.id, name: `${session.user.firstName} ${session.user.lastName ?? ""}`.trim(), username: session.user.username, roles: roles.map((r) => r.name) },
-    business: { id: b.id, name: b.name, currency: b.currencyCode, currency_symbol: b.currencySymbol, money_decimals: b.currencyPrecision, time_zone: tz, today: localDate(tz), financial_year_starts_month: b.fyStartMonth },
+    business: { id: b.id, name: b.name, currency: b.currencyCode, currency_symbol: b.currencySymbol, money_decimals: b.currencyPrecision, time_zone: tz, today: localDate(tz), shop_day: shopDay(new Date(), tz, dayStartOf(b)), day_starts_at: `${String(dayStartOf(b)).padStart(2, "0")}:00`, financial_year_starts_month: b.fyStartMonth },
     locations,
     connection: { name: ctx.connectionName, access: ctx.access, can_make_changes: ctx.access === "write" && CATALOG.some((e) => e.kind === "write") },
     modules_on: Object.entries(b.enabledModules ?? {}).filter(([, v]) => v).map(([k]) => k),

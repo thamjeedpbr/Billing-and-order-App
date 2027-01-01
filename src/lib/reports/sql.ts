@@ -4,11 +4,12 @@ import { seesAllBranches } from "@/lib/auth/locations";
 import type { Session } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
 import type { ReportFilters, Cell, Row } from "./types";
+import { shopClock, shopDate, shopDayBegins } from "@/lib/shop-day";
 export { sumRows } from "./format";
 
 /**
  * SQL building blocks every report shares. All three rules from the lane report apply everywhere:
- *   • windows are two *local* midnights (timestamptz columns, UTC session);
+ *   • windows are two starts of the shop's day on its own clock, `f.dayStart` (timestamptz columns, UTC session);
  *   • every query filters by business_id first;
  *   • location scope is the user's unless they may see every location.
  */
@@ -17,8 +18,8 @@ export { sumRows } from "./format";
 export function window(f: ReportFilters, col: SQL | string): SQL {
   const c = typeof col === "string" ? sql.raw(col) : col;
   const parts: SQL[] = [];
-  if (f.from) parts.push(sql`${c} >= (${f.from}::date)::timestamp at time zone ${f.tz}`);
-  if (f.to) parts.push(sql`${c} < (${f.to}::date + 1)::timestamp at time zone ${f.tz}`);
+  if (f.from) parts.push(sql`${c} >= ${dayBegins(f, sql`${f.from}::date`)}`);
+  if (f.to) parts.push(sql`${c} < ${dayBegins(f, sql`${f.to}::date + 1`)}`);
   return parts.length ? sql.join(parts, sql` and `) : sql`true`;
 }
 
@@ -31,8 +32,12 @@ export function dateWindow(f: ReportFilters, col: string): SQL {
   return parts.length ? sql.join(parts, sql` and `) : sql`true`;
 }
 
-/** Local calendar day of a timestamptz, as text `YYYY-MM-DD`. */
-export const localDay = (f: ReportFilters, col: string) => sql`(${sql.raw(col)} at time zone ${f.tz})::date::text`;
+/** The shop day of a timestamptz as a `date`, its clock for month / week buckets, and when a day begins. */
+export const dayDate = (f: ReportFilters, col: string) => shopDate(sql.raw(col), f.tz, f.dayStart ?? 0);
+export const dayClock = (f: ReportFilters, col: string) => shopClock(sql.raw(col), f.tz, f.dayStart ?? 0);
+export const dayBegins = (f: ReportFilters, date: SQL) => shopDayBegins(date, f.tz, f.dayStart ?? 0);
+/** The same day as text `YYYY-MM-DD`. */
+export const localDay = (f: ReportFilters, col: string) => sql`${dayDate(f, col)}::text`;
 
 /**
  * Location scope for a nullable `location_id` column. A chosen location wins; otherwise a user without

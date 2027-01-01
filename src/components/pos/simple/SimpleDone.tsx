@@ -22,7 +22,7 @@ export function SimpleDone({ done, sym, onNew, onCompleteOrder, onDeliver }: { d
   const printer = useCounterPrinter();
   const printed = useReceiptPrint(); // the receipt already printed by itself: this button prints another
   const [working, setWorking] = useState(false);
-  const needsHandOver = !done.practice && !done.delivered && ((done.deliverOrderId != null && !!onDeliver) || (!!done.isOrder && !!onCompleteOrder));
+  const needsHandOver = !done.practice && !done.delivered && ((done.deliverOrderId != null && !!onDeliver) || (!!done.isOrder && !done.quick && !!onCompleteOrder));
   const [left, setLeft] = useState(Number(done.change) > 0.005 ? AUTO_CLOSE_CHANGE_S : AUTO_CLOSE_S);
   useEffect(() => {
     if (needsHandOver) return;
@@ -38,7 +38,7 @@ export function SimpleDone({ done, sym, onNew, onCompleteOrder, onDeliver }: { d
   const change = Number(done.change) > 0.005;
   // a bill left on the customer's account is not "Paid": say how much is still to come
   const due = Number(done.due ?? 0) > 0.005 ? Number(done.due) : 0;
-  const headline = done.isOrder ? t("Sent to cutting") : done.delivered ? t("Done — handed over") : due ? (due >= Number(done.total) - 0.005 ? t("On credit") : t("Part paid")) : t("Paid");
+  const headline = done.isOrder ? (done.quick ? t("Order taken") : t("Sent to the kitchen")) : done.delivered ? t("Done — handed over") : due ? (due >= Number(done.total) - 0.005 ? t("On credit") : t("Part paid")) : t("Paid");
   // say the change (or the total) once, in the screen's language — only when "Speak the total" is on
   useEffect(() => {
     speak(change ? t("Change {amount} rupees", { amount: Number(done.change) }) : t("Total {amount} rupees", { amount: Number(done.total) }));
@@ -78,16 +78,16 @@ export function SimpleDone({ done, sym, onNew, onCompleteOrder, onDeliver }: { d
             onClick={async () => {
               setWorking(true);
               try {
-                if (!done.kitchenDone && !(await ask({ title: t("Cutting is still working"), message: t("The cutting station has not finished this order. Hand it over anyway?"), confirmLabel: t("Hand over") }))) return;
+                if (!done.kitchenDone && !(await ask({ title: t("The kitchen is still working"), message: t("The kitchen has not finished this order. Hand it over anyway?"), confirmLabel: t("Hand over") }))) return;
                 await onDeliver(done.deliverOrderId!, !done.kitchenDone);
               } finally { setWorking(false); }
             }}
             className="h-16 rounded-2xl bg-white text-[18px] font-bold text-accent active:scale-95 disabled:opacity-50"
           >
-            {working ? t("Saving…") : t("✓ Handed over")}
+            {working ? t("Saving…") : t("✓ COMPLETED")}
           </button>
         )}
-        {!done.practice && done.isOrder && onCompleteOrder && (
+        {!done.practice && done.isOrder && !done.quick && onCompleteOrder && (
           <button type="button" disabled={working} onClick={async () => { setWorking(true); try { await onCompleteOrder(done.id); } finally { setWorking(false); } }} className="h-16 rounded-2xl bg-white text-[18px] font-bold text-accent active:scale-95 disabled:opacity-50">
             {working ? t("Saving…") : t("✓ Complete order")}
           </button>

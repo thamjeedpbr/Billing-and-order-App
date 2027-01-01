@@ -31,10 +31,6 @@ export const HandIcon = ({ className }: P) => (
 export const ArrowRightIcon = ({ className }: P) => (
   <svg {...base} className={className}><path d="M5 12h14M13 6l6 6-6 6" /></svg>
 );
-/** Knife — "cutting". */
-export const KnifeIcon = ({ className }: P) => (
-  <svg {...base} className={className}><path d="M3 21 14.5 9.5" /><path d="M14.5 9.5 20 4a2 2 0 0 1 0 3l-7.5 7.5-3-3" /></svg>
-);
 /** Scale — "weighed". */
 export const ScaleIcon = ({ className }: P) => (
   <svg {...base} className={className}><path d="M12 3v18M7 21h10M5 7h14" /><path d="m5 7-3 6a3 3 0 0 0 6 0L5 7ZM19 7l-3 6a3 3 0 0 0 6 0l-3-6Z" /></svg>

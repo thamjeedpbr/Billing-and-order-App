@@ -9,13 +9,15 @@ type Screen = { href: string; label: string; icon: string; group: string };
  * Classic POS top band, left: "Screens" — every other screen this user may open (their roles decide), grouped as in
  * the menu, and Sign out. Each of those screens has "Back to POS" in its top band (AppShell).
  */
-export function ScreensMenu({ screens, locationName, print, onPrint, preview, onPreview, printerLabel, onPrinter }: { screens: Screen[]; locationName: string;
+export function ScreensMenu({ screens, locationName, print, onPrint, preview, onPreview, printerLabel, onPrinter, onSignOut }: { screens: Screen[]; locationName: string;
   /** "Print the receipt after each bill" on this device, and its switch. */
   print?: boolean; onPrint?: (on: boolean) => void;
   /** …and whether the receipt is shown first (print on a tap) or goes straight to the printer. */
   preview?: boolean; onPreview?: (on: boolean) => void;
   /** "Printer for this counter": which one now, and the panel to change it. */
-  printerLabel?: string; onPrinter?: () => void }) {
+  printerLabel?: string; onPrinter?: () => void;
+  /** false = the POS asks about the open register first */
+  onSignOut?: () => boolean }) {
   const ref = useRef<HTMLDetailsElement>(null);
   // close when clicking anywhere else
   useEffect(() => {
@@ -59,7 +61,7 @@ export function ScreensMenu({ screens, locationName, print, onPrint, preview, on
           </button>
         )}
         <div className="border-t border-line-soft py-1">
-          <a href="/logout" className="flex items-center gap-2 px-3 py-1.5 text-[14px] font-semibold hover:bg-sel">Sign out</a>
+          <a href="/logout" onClick={(e) => { if (onSignOut && !onSignOut()) { e.preventDefault(); if (ref.current) ref.current.open = false; } }} className="flex items-center gap-2 px-3 py-1.5 text-[14px] font-semibold hover:bg-sel">Sign out</a>
         </div>
       </div>
     </details>

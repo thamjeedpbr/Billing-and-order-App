@@ -18,7 +18,7 @@ type Today = { received: string; paid: string; expenses: string };
  * switches in one card. On a phone the other screens open as a page of their own.
  */
 export function SimpleMore({
-  sym, locationId, locationName, register, canRegister, onRegister, canMoney, onMoney, screens, prefs, pref, practice, canEditPrice = false, uiLocked, onClassic, canAutoPrint, onGuide, sheetOpen = false, printerLabel, onPrinter,
+  sym, locationId, locationName, register, canRegister, onRegister, onSignOut, canMoney, onMoney, screens, prefs, pref, practice, canEditPrice = false, uiLocked, onClassic, canAutoPrint, onGuide, sheetOpen = false, printerLabel, onPrinter,
 }: {
   /** a money / stock sheet is open over this tab: today's totals load again when it closes */
   sheetOpen?: boolean;
@@ -28,6 +28,7 @@ export function SimpleMore({
   register: { id: number; opening: string; cash: string; sales: number } | null;
   canRegister: { open: boolean; close: boolean };
   onRegister: () => void;
+  onSignOut: () => boolean;
   canMoney: { receive: boolean; pay: boolean; expense?: boolean; purchase?: boolean; makeStock?: boolean };
   onMoney: (s: MoneySheet) => void;
   screens: Screen[];
@@ -221,7 +222,7 @@ export function SimpleMore({
                   <Icon name="chevron" className="h-5 w-5 shrink-0 -rotate-90 text-ink-soft" />
                 </button>
               )}
-              <a href="/logout" className={row}>
+              <a href="/logout" onClick={(e) => { if (!onSignOut()) e.preventDefault(); }} className={row}>
                 <span className="grid h-8 w-8 shrink-0 place-items-center text-ink-soft"><Icon name="logout" className="h-5 w-5" /></span>
                 <span className="flex-1 text-[16px] font-semibold">{t("Sign out")}</span>
               </a>

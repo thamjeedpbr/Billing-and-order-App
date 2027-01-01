@@ -67,7 +67,7 @@ export function CartLines({
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 text-[15px] font-semibold leading-tight">
                       <span className="line-clamp-2">{l.name}</span>
-                      {l.requiresProcessing && <Badge tone="blue">Cutting</Badge>}
+                      {l.requiresProcessing && <Badge tone="blue">Kitchen</Badge>}
                       {(() => { const open = onDetails?.(l); return open && <button type="button" onClick={open} className="shrink-0 rounded border border-brand/40 px-1.5 text-[11.5px] font-medium text-brand hover:bg-brand-soft" title="New product from its barcode — add its price, tax… (optional)">+ Add details</button>; })()}
                     </div>
                     {batchAt && !l.serial && l.variationId > 0 && <div className="-mx-2"><SaleBatchPick variationId={l.variationId} locationId={batchAt} value={l.layerId ? String(l.layerId) : ""} qty={String(l.quantity)} sym={sym} onChange={(v) => setLine(l.key, { layerId: v ? Number(v) : null })} /></div>}

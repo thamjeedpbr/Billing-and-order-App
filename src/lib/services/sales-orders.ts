@@ -1,6 +1,7 @@
 "use server";
+import { shopDayOf } from "@/lib/shop-day";
 import { revalidatePath } from "next/cache";
-import { and, eq, sql, inArray, asc, desc, isNull, or, ilike } from "drizzle-orm";
+import { and, eq, sql, inArray, asc, desc, isNull, or, ilike, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
@@ -20,6 +21,7 @@ import { assertPricing, cancelSaleTx, getOrCreateCustomProduct, paymentMethodsFo
 import { keepExcessOf, onlinePaidOnOrder, onlineRefundsMadeTx, refundOrderOnlineTx } from "./online-pay";
 import { logEvent } from "@/lib/db/log";
 import { orderAcceptOf } from "@/lib/order-alerts";
+import { posOrdersOf, registerRequired, stationPrints } from "@/lib/pos-orders";
 import { acceptOrderTx } from "./order-flow";
 
 const num = z.preprocess((v) => (v === "" || v == null ? "0" : v), z.coerce.number());
@@ -36,6 +38,8 @@ const lineSchema = z.object({
 const salesOrderSchema = z.object({
   clientKey: z.string().trim().min(8).max(64).nullable().default(null), // POS idempotency key — see findByClientKey
   status: z.enum(["draft", "confirmed"]),
+  /** sent from a POS screen: its slips follow Settings › POS settings */
+  fromPos: z.boolean().default(false),
   locationId: z.coerce.number().int(),
   contactId: optInt,
   priceGroupId: optInt,
@@ -63,6 +67,7 @@ export const createSalesOrder = action({
     const res = await db.transaction(async (tx) => {
       const dup = await findByClientKey(tx, bid, "sales_order", input.clientKey);
       if (dup) return { id: dup.id, docNo: dup.docNo, tokenNo: dup.tokenNo, change: "0.00", held: false }; // same cart sent twice: one order, one token
+      if (input.fromPos && registerRequired(session.business!.settings as Record<string, unknown>) && !(await openRegisterFor(tx, session.user.id))) throw new AppError("Open your cash register before billing", undefined, "CONFLICT");
       let contactId = input.contactId;
       if (contactId) {
         const c = await tx.query.contacts.findFirst({ where: and(eq(s.contacts.id, contactId), eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt)) });
@@ -147,7 +152,8 @@ export const createSalesOrder = action({
       }
 
       if (input.status === 'confirmed' && !held && lines.some(l => l.isKitchenItem)) {
-        await sendToKitchen(tx, d.id, bid, input.locationId, session.user.id);
+        // an order from the POS: the shop says where the kitchen's slip prints (Settings › POS settings)
+        await sendToKitchen(tx, d.id, bid, input.locationId, session.user.id, { stationPrints: !input.fromPos || stationPrints(posOrdersOf(session.business!.settings as Record<string, unknown>)) });
       }
       return { id: d.id, docNo: d.docNo, tokenNo, change, held };
     });
@@ -234,6 +240,18 @@ export const cancelOrder = action({
   }
 });
 
+/** A kitchen item still to be weighed on this order: not confirmed yet, and sold by weight or in kg / litres. */
+function itemToWeigh(orderId: SQL) {
+  return sql`exists (select 1 from kitchen_ticket_lines tl join kitchen_tickets kt on kt.id = tl.ticket_id join document_lines dl on dl.id = tl.document_line_id
+    join products p on p.id = dl.product_id left join units u on u.id = coalesce(dl.unit_id, p.unit_id)
+    where kt.document_id = ${orderId} and tl.status in ('sent', 'preparing') and tl.confirmed_qty is null
+      and (p.sold_by_weight or lower(trim(coalesce(u.short_name, ''))) in ('kg', 'kgs', 'g', 'gm', 'gms', 'l', 'ltr', 'litre', 'liter')))`;
+}
+async function hasItemToWeigh(tx: Parameters<typeof rollUpKitchenStatus>[0], orderId: number): Promise<boolean> {
+  const [r] = await tx.execute<{ x: boolean }>(sql`select ${itemToWeigh(sql`${orderId}::bigint`)} as x`);
+  return !!r?.x;
+}
+
 /** Branch-restricted staff act only on their own locations' orders (ids come from the client). */
 function assertLocation(session: Session, locationId: number | null) {
   if (locationId != null && !can(session, "location.access_all") && !session.locationIds.includes(locationId)) throw new AppError("Order not found");
@@ -265,7 +283,9 @@ async function internalInvoiceFromOrder(input: { orderId: number; contactId?: nu
       const st = input.forceKitchen ? await forceCompleteKitchen(tx, orderId, actorName(session)) : await rollUpKitchenStatus(tx, orderId);
       const ready = st === 'ready' || st === 'served' || st === 'none'; // 'none' = every kitchen item was cancelled
       kitchenStatus = st === 'none' ? null : st;
-      if (!ready && !can(session, "sale.finalise_without_kitchen_confirmation")) throw new AppError("Some kitchen items are not ready yet");
+      // taking money early can only go wrong where the weight may still change; a plate of food costs the same either way
+      const early = ready || can(session, "sale.finalise_without_kitchen_confirmation") || (posOrdersOf(session.business!.settings as Record<string, unknown>).button !== "off" && !(await hasItemToWeigh(tx, orderId)));
+      if (!early) throw new AppError("Some kitchen items are not ready yet");
       if (markDelivered && !ready) throw new AppError("The kitchen has not finished this order yet");
     }
 
@@ -361,6 +381,9 @@ async function internalInvoiceFromOrder(input: { orderId: number; contactId?: nu
       set status = 'invoiced', paid_total = i.paid_total, payment_status = i.payment_status, parent_id = i.id, updated_at = now(),
           delivery_status = case when ${markDelivered ?? false}::boolean then 'delivered' else o.delivery_status end,
           delivered_at = case when ${markDelivered ?? false}::boolean then now() else o.delivered_at end,
+          -- nothing for a station, paid before it was ready: the counter still has to press Ready (docs/43 §3.3)
+          meta = case when ${!d.isKitchenOrder && d.status === "confirmed" && !markDelivered && posOrdersOf(session.business!.settings as Record<string, unknown>).button !== "off"}::boolean
+            then coalesce(o.meta, '{}'::jsonb) || '{"counterPreparing": true}'::jsonb else o.meta end,
           contact_id = coalesce(${contactId ?? null}::bigint, o.contact_id)
       from documents i where o.id = ${orderId} and i.id = ${inv.id}
     `);
@@ -393,20 +416,21 @@ async function internalInvoiceFromOrder(input: { orderId: number; contactId?: nu
 export async function todaysBillForOrder(orderId: number, contactId?: number | null) {
   const session = await requirePermission("sales_order.create_invoice");
   if (!can(session, "sale.merge")) return null;
-  const db = await getDb(); const bid = session.business!.id; const tz = session.business!.timeZone ?? "Asia/Kolkata";
+  const db = await getDb(); const bid = session.business!.id;
   const [o] = await db.select({ contactId: s.documents.contactId, locationId: s.documents.locationId, tripId: s.documents.tripId }).from(s.documents)
     .where(and(eq(s.documents.id, Number(orderId)), eq(s.documents.businessId, bid), eq(s.documents.type, "sales_order")));
   const cid = contactId ?? o?.contactId;
   if (!o || !cid) return null;
   const [c] = await db.select({ isDefault: s.contacts.isDefault, name: s.contacts.displayName }).from(s.contacts).where(and(eq(s.contacts.id, cid), eq(s.contacts.businessId, bid)));
   if (!c || c.isDefault) return null;
+  const days = shopDayOf(session.business);
   const rows = await db.execute<{ id: number; doc_no: string | null; grand_total: string; paid_total: string; doc_date: string; orders: number }>(sql`
     select d.id, d.doc_no, d.grand_total, d.paid_total, d.doc_date,
       (select count(*)::int from documents x where x.type = 'sales_order' and x.parent_id = d.id) as orders
     from documents d
     where d.business_id = ${bid} and d.type = 'sale' and d.status = 'final' and d.contact_id = ${cid} and d.location_id = ${o.locationId}
       and d.trip_id is not distinct from ${o.tripId} and d.doc_no is not null and coalesce(d.sub_type, '') <> 'debit'
-      and (d.doc_date at time zone ${tz})::date = (now() at time zone ${tz})::date
+      and ${days.of(sql`d.doc_date`)} = ${days.today}
       and not exists (select 1 from documents r where r.parent_id = d.id and (r.type = 'sale_return' or (r.type = 'sale' and r.sub_type = 'debit')) and r.status <> 'cancelled')
     order by d.doc_date desc, d.id desc limit 1`);
   const r = rows[0];
@@ -483,7 +507,7 @@ export const deliverOrder = action({
 });
 
 /** Item count + "Name (qty), …" for an order in one pass over its lines. */
-const ITEMS = sql<{ n: number; s: string | null }>`(select json_build_object('n', count(*), 's', string_agg(concat(coalesce(nullif(dl.description, ''), p.name || case when v.name <> 'DEFAULT' then ' - ' || v.name else '' end), ' (', dl.quantity, ')'), ', ' order by dl.line_no)) from document_lines dl join products p on p.id = dl.product_id join variations v on v.id = dl.variation_id where dl.document_id = ${s.documents.id})`;
+const ITEMS = sql<{ n: number; s: string | null }>`(select json_build_object('n', count(*), 's', string_agg(concat(coalesce(nullif(dl.description, ''), p.name || case when v.name <> 'DEFAULT' then ' - ' || v.name else '' end), ' (', trim_scale(dl.quantity), ')'), ', ' order by dl.line_no)) from document_lines dl join products p on p.id = dl.product_id join variations v on v.id = dl.variation_id where dl.document_id = ${s.documents.id})`;
 
 /** Open orders the POS panel loads at once; past it the panel says how many it left out (`openTotal`). */
 const POS_ORDERS_CAP = 100;
@@ -529,6 +553,12 @@ export async function pendingOrders(session: Session, locationId: number, q?: st
     createdAt: s.documents.createdAt,
     items: ITEMS,
     online: sql<boolean>`${ONLINE}`, // placed on the shop front (docs/27)
+    /** paid before the counter pressed Ready, with nothing for a station (orders.ts counterState) */
+    counterPreparing: sql<boolean>`${COUNTER_PREPARING}`,
+    /** an open item whose weight is still to be put in: sold by weight, or in kg / litres */
+    toWeigh: sql<boolean>`${itemToWeigh(sql`${s.documents.id}`)}`,
+    /** an open item at a station (Weigh "Always") */
+    atStation: sql<boolean>`exists (select 1 from kitchen_ticket_lines tl join kitchen_tickets kt on kt.id = tl.ticket_id where kt.document_id = ${s.documents.id} and tl.status in ('sent', 'preparing'))`,
     // every open order at the location, not only the ones loaded (a window count runs before the limit)
     openTotal: sql<number>`(count(*) over ())::int`,
     // An open item at a station that has no screen (printer only): the counter must type the weight from the slip.
@@ -612,14 +642,16 @@ export async function getOrderDetailsAction(id: number) {
   return { ...d, lines };
 }
 
+/** An order with no kitchen items that was paid before the counter pressed Ready (internalInvoiceFromOrder, markReadyTx). */
+const COUNTER_PREPARING = sql`coalesce((${s.documents.meta}->>'counterPreparing')::boolean, false)`;
 /** Billed = the customer has an invoice: a final POS sale, or a sales order that has been invoiced. */
 const BILLED = sql`((${s.documents.type} = 'sale' and ${s.documents.status} = 'final') or (${s.documents.type} = 'sales_order' and ${s.documents.status} = 'invoiced'))`;
 /** Kitchen finished (or nothing needed cooking): ready / served, or no kitchen lines at all. */
-const KITCHEN_DONE = sql`(${s.documents.kitchenStatus} in ('ready', 'served') or ${s.documents.kitchenStatus} is null)`;
+const KITCHEN_DONE = sql`(${s.documents.kitchenStatus} in ('ready', 'served') or (${s.documents.kitchenStatus} is null and not ${COUNTER_PREPARING}))`;
 const DELIVERED = sql`${s.documents.deliveryStatus} = 'delivered'`;
 /** Phone board tabs (New · Preparing · Ready · Done) split the orders with no overlap; waiting / cutting = the two halves of preparing. */
 const NOT_DONE = sql`(${DELIVERED}) is not true and ${s.documents.status} <> 'cancelled'`;
-const READY_NOW = sql`(${s.documents.status} = 'ready' or ${s.documents.kitchenStatus} in ('ready', 'served') or (${BILLED} and ${s.documents.kitchenStatus} is null))`;
+const READY_NOW = sql`(${s.documents.status} = 'ready' or ${s.documents.kitchenStatus} in ('ready', 'served') or (${BILLED} and ${s.documents.kitchenStatus} is null and not ${COUNTER_PREPARING}))`;
 const TO_ACCEPT = sql`(${s.documents.type} = 'sales_order' and ${s.documents.status} = 'draft')`;
 const BOARD_TAB = {
   new: sql`${TO_ACCEPT}`,
@@ -647,7 +679,7 @@ export async function salesOrdersKpis(session: Session) {
     // Kitchen orders = sales orders + direct POS sales that went to a station (type 'sale', is_kitchen_order)
     open: sql<number>`count(*) filter (where (type = 'sales_order' and status in ('draft', 'confirmed')) or (type = 'sale' and status = 'final' and kitchen_status in ('sent', 'preparing')))`,
     ready: sql<number>`count(*) filter (where (type = 'sales_order' and status = 'ready') or (type = 'sale' and status = 'final' and kitchen_status = 'ready'))`,
-    invoicedToday: sql<number>`count(*) filter (where ((type = 'sales_order' and status = 'invoiced') or type = 'sale') and updated_at >= date_trunc('day', now() at time zone ${session.business!.timeZone ?? "Asia/Kolkata"}) at time zone ${session.business!.timeZone ?? "Asia/Kolkata"})`,
+    invoicedToday: sql<number>`count(*) filter (where ((type = 'sales_order' and status = 'invoiced') or type = 'sale') and updated_at >= ${shopDayOf(session.business).begins(shopDayOf(session.business).today)})`,
     toDeliver: sql<number>`count(*) filter (where ${BILLED} and ${KITCHEN_DONE} and (${DELIVERED}) is not true and status <> 'cancelled')`,
     totalOpenAmt: sql<string>`coalesce(sum(grand_total) filter (where type = 'sales_order' and status in ('draft', 'confirmed', 'ready')), 0)`,
     waiting: sql<number>`count(*) filter (where ${BOARD_TAB.waiting})`,
@@ -732,9 +764,8 @@ export async function listSalesOrders(session: Session, q: { search?: string; st
   // docs/27 — From: Online (the shop front) / In shop (everything else)
   if (q.from === "online") conds.push(ONLINE);
   else if (q.from === "shop") conds.push(sql`not (${ONLINE})`);
-  const tz = session.business!.timeZone ?? "Asia/Kolkata";
-  const day = sql`(coalesce(${s.documents.promisedAt}, ${s.documents.docDate}) at time zone ${tz})::date`;
-  const today = sql`(now() at time zone ${tz})::date`;
+  const days = shopDayOf(session.business);
+  const day = days.of(sql`coalesce(${s.documents.promisedAt}, ${s.documents.docDate})`), today = days.today;
   if (q.date && /^\d{4}-\d{2}-\d{2}$/.test(q.date)) conds.push(sql`${day} = ${q.date}::date`);
   else if (q.when === "today") conds.push(sql`${day} = ${today}`);
   else if (q.when === "tomorrow") conds.push(sql`${day} = ${today} + 1`);
@@ -769,6 +800,7 @@ export async function listSalesOrders(session: Session, q: { search?: string; st
     billNo: sql<string | null>`(select b.doc_no from documents b where b.id = ${s.documents.parentId} and b.type = 'sale')`,
     /** when the kitchen (or, with no kitchen items, the counter) started on it, and when it was finished */
     preparingAt: sql<string | null>`coalesce((select min(tl.preparing_at) from kitchen_ticket_lines tl join kitchen_tickets kt on kt.id = tl.ticket_id where kt.document_id = ${s.documents.id}), (${s.documents.meta}->>'preparingAt')::timestamptz)`,
+    counterPreparing: sql<boolean>`${COUNTER_PREPARING}`,
     readyAt: sql<string | null>`(select max(tl.ready_at) from kitchen_ticket_lines tl join kitchen_tickets kt on kt.id = tl.ticket_id where kt.document_id = ${s.documents.id})`,
     grandTotal: s.documents.grandTotal,
     paidTotal: s.documents.paidTotal,
@@ -942,11 +974,12 @@ export async function getQueueTokensAction(locationId: number, key: string) {
       from documents d
       join locations l on l.id = d.location_id and l.business_id = d.business_id
       join businesses b on b.id = d.business_id
+      cross join lateral (select make_interval(hours => coalesce((b.settings->>'day_start')::int, 0)) as h) st
       left join contacts c on c.id = d.contact_id
       where d.location_id = ${locId}
         and d.token_no is not null
-        -- today's tokens only, on the shop's clock: numbers restart daily, so yesterday's #043 must never sit next to today's #001
-        and d.created_at >= date_trunc('day', now() at time zone b.time_zone) at time zone b.time_zone
+        -- today's tokens only, on the shop's clock and day: numbers restart daily, so yesterday's #043 must never sit next to today's #001
+        and d.created_at >= (date_trunc('day', (now() - st.h) at time zone b.time_zone) at time zone b.time_zone) + st.h
         and (
           (d.type = 'sales_order' and d.status in ('confirmed', 'ready', 'invoiced'))
           or

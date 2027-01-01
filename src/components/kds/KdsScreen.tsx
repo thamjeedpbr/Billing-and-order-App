@@ -10,7 +10,7 @@ import { useScale } from "./useScale";
 import { BluetoothPrinterPicker, BluetoothPrinting } from "@/components/print/BluetoothPrinting";
 import { useCoalesced, useLiveUpdates } from "@/lib/live-client";
 import type { LiveChannel } from "@/lib/live";
-import { BellIcon, CheckIcon, ClockIcon, KnifeIcon, OrderTypeIcon, PhoneIcon, ScaleIcon, UserIcon, XIcon } from "@/components/display/icons";
+import { BellIcon, CheckIcon, ClockIcon, PotIcon, OrderTypeIcon, PhoneIcon, ScaleIcon, UserIcon, XIcon } from "@/components/display/icons";
 import { displayTimeZone, setDisplayTimeZone } from "@/lib/format";
 import { localDay } from "@/lib/dates";
 
@@ -39,7 +39,7 @@ type Stage = "new" | "cutting" | "ready";
 const stageOf = (t: Ticket): Stage => t.lines.every(lineDone) ? "ready" : t.lines.some((l) => l.status !== "sent") ? "cutting" : "new";
 const STAGE = {
   new: { label: "New", Icon: BellIcon, solid: "bg-sky-500 text-sky-950", soft: "border-sky-700 bg-sky-950/40", text: "text-sky-300" },
-  cutting: { label: "Cutting", Icon: KnifeIcon, solid: "bg-amber-400 text-amber-950", soft: "border-amber-700 bg-amber-950/30", text: "text-amber-300" },
+  cutting: { label: "Preparing", Icon: PotIcon, solid: "bg-amber-400 text-amber-950", soft: "border-amber-700 bg-amber-950/30", text: "text-amber-300" },
   ready: { label: "Ready", Icon: CheckIcon, solid: "bg-emerald-500 text-emerald-950", soft: "border-emerald-600 bg-emerald-950/40", text: "text-emerald-300" },
 } as const;
 const fmtDateTime = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "numeric", minute: "2-digit", timeZone: displayTimeZone() });
@@ -264,7 +264,7 @@ function WorkArea({ ticket, canVoid, onChanged, onClear }: { ticket: Ticket; can
     try {
       const r = await confirmLineQtyAction({ ticketLineId: l.id, actualQty: v });
       if (!r.ok) { toast(r.error, "error"); return; }
-      toast(`${l.productName}: ${v} ${l.unit} — cutting`); setReweigh(null); onChanged();
+      toast(`${l.productName}: ${v} ${l.unit} — preparing`); setReweigh(null); onChanged();
     }
     catch { toast("Could not confirm", "error"); }
     finally { setBusy(null); }
@@ -323,7 +323,7 @@ function WorkArea({ ticket, canVoid, onChanged, onClear }: { ticket: Ticket; can
             <div key={l.id} onClick={() => !done && !lineWeighed(l) && l.qtyEditable && setActiveId(l.id)} className={`rounded-xl border-2 p-4 ${active?.id === l.id ? "ring-2 ring-sky-400 " : ""}${voided ? "border-zinc-800 bg-zinc-900/40 opacity-60" : done ? "border-emerald-600 bg-emerald-950/40" : l.status === "preparing" ? "border-amber-600 bg-amber-950/20" : "border-zinc-700 bg-zinc-900"}`}>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <span className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-full ${voided ? "bg-red-950 text-red-400" : done ? "bg-emerald-500 text-emerald-950" : lineWeighed(l) ? "bg-amber-400 text-amber-950" : l.status === "preparing" ? "bg-amber-950 text-amber-300" : "bg-zinc-800 text-zinc-400"}`}>
-                  {voided ? <XIcon className="h-7 w-7" /> : done ? <CheckIcon className="h-8 w-8" /> : lineWeighed(l) ? <KnifeIcon className="h-7 w-7" /> : l.status === "preparing" ? <ScaleIcon className="h-7 w-7" /> : <BellIcon className="h-7 w-7" />}
+                  {voided ? <XIcon className="h-7 w-7" /> : done ? <CheckIcon className="h-8 w-8" /> : lineWeighed(l) ? <PotIcon className="h-7 w-7" /> : l.status === "preparing" ? <ScaleIcon className="h-7 w-7" /> : <BellIcon className="h-7 w-7" />}
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className={`text-2xl font-bold leading-tight xl:text-3xl ${voided ? "line-through" : ""}`}>{l.productName}{l.variationName && <span className="text-base font-normal text-zinc-400"> - {l.variationName}</span>}</div>
@@ -370,7 +370,7 @@ function WorkArea({ ticket, canVoid, onChanged, onClear }: { ticket: Ticket; can
             <button onClick={() => keyPress("C")} className="h-12 rounded-lg border border-zinc-700 bg-zinc-800 text-sm font-semibold text-zinc-300 hover:bg-zinc-700">Clear</button>
             <button disabled={busy === active.id} onClick={() => void confirm(active)} className="col-span-2 h-12 rounded-lg bg-emerald-600 text-base font-bold text-white hover:bg-emerald-500 disabled:opacity-50">✓ Confirm {qty[active.id] || n(active.quantity)} {active.unit}</button>
           </div>
-          <p className="mt-2 text-[11px] text-zinc-500">Confirm = weight fixed, cutting starts. Press <b>Complete</b> when it is packed.</p>
+          <p className="mt-2 text-[11px] text-zinc-500">Confirm = weight fixed, work starts. Press <b>Complete</b> when it is packed.</p>
         </div>
       )}
       </div>

@@ -121,3 +121,8 @@ Orders by status/type/source/station, promised-time on-time %, order → invoice
 
 ## Reference mapping
 aipos `sales_order` (ordered/partial/completed, `so_line_id`, `so_quantity_invoiced`) + restaurant order flow (`is_kitchen_order`, `res_order_status`) → one `sales_order` here; Quikpair has no SO. Earlier NextPOS drafts described the kitchen order as a "draft sale with sub_type order" — superseded by this module.
+
+## Taken on the POS, paid later (built 2027-01-01, docs/43)
+- `createSalesOrder` with `fromPos`: a confirmed order with a token, with or without kitchen items.
+- An order with no item to weigh may be billed before it is ready when the ORDER button is on. It then stays "being prepared" (`meta.counterPreparing`) until Ready is pressed.
+- An order that is not paid, or billed on credit to a named customer, can't be completed.

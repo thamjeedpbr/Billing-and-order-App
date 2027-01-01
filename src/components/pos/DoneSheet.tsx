@@ -31,14 +31,14 @@ export function DoneSheet({
       if (e.key === "Escape") {
         e.preventDefault();
         onNew();
-      } else if (e.key === "Enter" && !done.isOrder) {
+      } else if (e.key === "Enter" && (!done.isOrder || done.quick)) {
         e.preventDefault();
         onNew();
       }
     };
     window.addEventListener("keydown", k, true);
     return () => window.removeEventListener("keydown", k, true);
-  }, [onNew, done.isOrder]);
+  }, [onNew, done.isOrder, done.quick]);
 
   const due = Number(done.due ?? 0) > 0.005 ? Number(done.due) : 0;
   return (
@@ -64,7 +64,7 @@ export function DoneSheet({
 
       {done.delivered && (
         <div className="mt-4 rounded-lg border border-[#c9d9f8] bg-brand-soft p-2.5 text-center text-[14px] font-semibold text-accent-2">
-          ✓ Handed over to the customer
+          ✓ Completed
         </div>
       )}
 
@@ -93,7 +93,7 @@ export function DoneSheet({
         </div>
       )}
 
-      {done.isOrder && onCompleteOrder && (
+      {done.isOrder && !done.quick && onCompleteOrder && (
         <div className="mt-4">
           <Button
             variant="money"

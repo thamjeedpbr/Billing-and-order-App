@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simple POS orders</title>
+<style>
+:root{--chrome:#0B3D91;--money:#1A5FE0;--soft:#E8F0FD;--stop:#C62828;--stop-soft:#FBEAEA;--ink:#121C2E;--ink2:#4B5872;--rule:#D5DEEA;--well:#F4F7FC;--or:#C25700;--or-soft:#FFF1E2;--gr:#1B7F3B;--gr-soft:#E7F6EC}
+*{box-sizing:border-box}body{margin:0;padding:32px 20px 80px;background:#d8e0ec;font:15px/1.4 "IBM Plex Sans",system-ui,sans-serif;color:var(--ink);font-variant-numeric:tabular-nums}
+.wrap{max-width:1180px;margin:0 auto}h1{font-size:27px;margin:0}h2{font-size:19px;margin:44px 0 2px}p{margin:0;max-width:78ch;color:var(--ink2)}h2+p{margin-bottom:12px}
+.screen{background:#EEF3FA;border-radius:12px;overflow:hidden;box-shadow:0 8px 28px rgba(18,28,46,.2)}.body{display:flex;min-height:440px}
+.nav{display:grid;grid-template-columns:repeat(4,1fr);background:#fff;border-top:2px solid var(--rule)}.nav span{padding:17px 4px;text-align:center;font-weight:700;color:var(--ink2)}.nav .on{background:var(--chrome);color:#fff}
+.nav i{font-style:normal;background:var(--soft);color:var(--chrome);border-radius:20px;padding:1px 9px;margin-left:5px}
+.tiles{flex:1;padding:14px;display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;align-content:start}.tile{background:#fff;border:1px solid var(--rule);border-radius:14px;padding:14px;min-height:96px;font-weight:600;font-size:17px}.tile b{display:block;margin-top:8px;color:var(--chrome)}
+.cart{width:390px;background:#fff;border-left:1px solid var(--rule);display:flex;flex-direction:column}.ln{display:flex;justify-content:space-between;padding:13px 16px;border-bottom:1px solid #E6ECF5;font-size:17px;font-weight:600}.ln small{display:block;font-weight:400;color:var(--ink2);font-size:14px}
+.foot{margin-top:auto;background:var(--well);padding:12px;border-top:1px solid var(--rule)}.tot{display:flex;justify-content:space-between;align-items:end;margin-bottom:10px;color:var(--ink2);font-weight:600}.tot b{font-size:36px;line-height:1;color:var(--ink)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.b{display:flex;align-items:center;justify-content:center;min-height:52px;border-radius:12px;font-weight:700;font-size:17px;background:#fff;border:1px solid var(--rule);padding:0 10px;text-align:center}.b.big{min-height:70px;font-size:21px}.b.m{background:var(--money);color:#fff;border:0}.b.c{background:var(--chrome);color:#fff;border:0}.b.g{background:var(--gr);color:#fff;border:0}.b.r{color:var(--stop)}
+.cards{flex:1;padding:16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;align-content:start}.card{background:#fff;border:2px solid;border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:8px}.card .top{display:flex;justify-content:space-between;align-items:start}.card .no{font-size:42px;font-weight:800;line-height:1}.pill{border-radius:20px;padding:4px 11px;color:#fff;font-weight:700;font-size:14px}
+.card ul{margin:0;padding-left:18px}.card .amt{display:flex;justify-content:space-between;color:var(--ink2)}.card .two,.card>.b{margin-top:auto}
+.o{border-color:var(--or);background:var(--or-soft)}.o .pill{background:var(--or)}.x{border-color:var(--stop);background:var(--stop-soft)}.x .pill{background:var(--stop)}.k{border-color:var(--gr);background:var(--gr-soft)}.k .pill{background:var(--gr)}
+.paid{color:var(--gr);font-weight:700}
+.papers{display:flex;gap:28px;flex-wrap:wrap;align-items:flex-start}.paper{background:#fff;width:300px;padding:16px;font:13px/1.35 ui-monospace,Menlo,monospace;box-shadow:0 4px 14px rgba(0,0,0,.18)}.paper .c{text-align:center}.paper hr{border:0;border-top:1px dashed #000;margin:7px 0}.paper .t{display:flex;justify-content:space-between;gap:8px}.cut{width:300px;text-align:center;color:var(--ink2);font-size:13px;border-top:2px dashed #7A869C;padding-top:4px;margin:10px 0}
+.qr{width:132px;height:132px;margin:8px auto;display:block}
+.list{flex:1;background:#fff;min-width:0}.list .bar{display:flex;gap:8px;padding:12px;border-bottom:1px solid var(--rule);flex-wrap:wrap}.chip{border:1px solid var(--rule);border-radius:9px;padding:8px 14px;font-weight:600}.chip.on{background:var(--chrome);color:#fff}.grow{flex:1;min-width:150px;color:var(--ink2);font-weight:400}
+.row{display:grid;grid-template-columns:88px 1fr 90px 90px;gap:8px;padding:13px 16px;border-bottom:1px solid #E6ECF5;align-items:center}.row.on{background:var(--soft)}.row b:last-child{text-align:right}.side{width:350px;border-left:1px solid var(--rule);background:var(--well);padding:16px;display:grid;gap:10px;align-content:start}
+.set{background:#fff;border-radius:12px;max-width:780px}.set>div{display:flex;justify-content:space-between;gap:20px;align-items:center;padding:13px 18px;border-bottom:1px solid #E6ECF5}.set small{display:block;color:var(--ink2)}.val{border:1px solid var(--rule);border-radius:8px;padding:8px 12px;font-weight:600;white-space:nowrap}.sw{width:42px;height:24px;border-radius:20px;background:var(--money);flex:none;position:relative}.sw::after{content:"";position:absolute;right:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff}
+@media(max-width:760px){.body{flex-direction:column}.cart,.side{width:100%;border-left:0}.row{grid-template-columns:70px 1fr 80px}.row span:nth-child(3){display:none}.set>div{flex-wrap:wrap}}
+</style></head><body><div class="wrap">
+<h1>Simple POS: order first, pay later</h1>
+<p>For a counter that takes food orders. Each part can be switched on or off in Settings; a shop that leaves them off sees no change.</p>
+
+<h2>1. Sell: ORDER beside PAY</h2><p>ORDER saves it with a token and prints. Nothing is paid yet.</p>
+<div class="screen"><div class="body"><div class="tiles"><div class="tile">Chicken biriyani<b>₹180</b></div><div class="tile">Porotta<b>₹15</b></div><div class="tile">Beef fry<b>₹160</b></div><div class="tile">Lime juice<b>₹30</b></div><div class="tile">Tea<b>₹15</b></div><div class="tile">Water 1 L<b>₹20</b></div></div>
+<div class="cart"><div class="ln"><span>Chicken biriyani<small>2 × ₹180</small></span>₹360</div><div class="ln"><span>Lime juice<small>2 × ₹30</small></span>₹60</div>
+<div class="foot"><div class="tot">Total<b>₹420</b></div><div class="two"><span class="b big c">ORDER</span><span class="b big m">PAY ₹420</span></div><div class="two" style="margin-top:8px"><span class="b">Keep for later</span><span class="b r">Start again</span></div></div></div></div>
+<div class="nav"><span>ORDERS<i>4</i></span><span class="on">SELL</span><span>SALES</span><span>MORE</span></div></div>
+
+<h2>2. What prints</h2><p>The customer's order bill, a cut, then the kitchen slip. The kitchen slip can go to the kitchen's own printer instead.</p>
+<div class="papers"><div><div class="paper"><div class="c"><b style="font-size:16px">MALABAR KITCHEN</b><br>Kakkanad</div><hr><div class="c"><b>ESTIMATE</b><br><b style="font-size:24px">TOKEN #42</b></div><hr><div class="t"><span>Date</span><span>01/01/2027 08:14 pm</span></div><hr>
+<div class="t"><span>Chicken biriyani</span></div><div class="t"><span>&nbsp; 2 x 180.00</span><span>360.00</span></div><div class="t"><span>Lime juice</span></div><div class="t"><span>&nbsp; 2 x 30.00</span><span>60.00</span></div><hr><div class="t" style="font-size:16px"><b>TOTAL</b><b>₹420.00</b></div><hr>
+<div class="c"><b>SCAN TO PAY ₹420.00</b><svg class="qr" id="qr" viewBox="0 0 25 25" shape-rendering="crispEdges" aria-label="Example QR code"></svg>Google Pay, PhonePe, any UPI app</div></div>
+<div class="cut">paper cut</div>
+<div class="paper"><div class="c"><b>*** NEW ORDER ***</b><br>KITCHEN<br><b style="font-size:24px">TOKEN #42</b></div><hr><div style="font-size:17px"><b>2 &nbsp;Chicken biriyani</b><br><b>2 &nbsp;Lime juice</b></div><hr>08:14 pm</div></div>
+<div style="max-width:420px"><p><b style="color:var(--ink)">The heading</b> is yours to type: Estimate, Order bill, or anything else. It has no invoice number; the real bill is made when the money is taken.</p><br><p><b style="color:var(--ink)">The QR</b> opens the customer's UPI app with the amount filled in. The app can't see whether they paid: check your phone or sound box, then tap PAY on the order.</p></div></div>
+
+<h2>3. Orders: a colour for each state</h2><p>Orange is being prepared, red is ready but not paid, green is paid and ready to give. COMPLETED takes it off the screen.</p>
+<div class="screen"><div class="body"><div class="cards">
+<div class="card x"><div class="top"><span class="no">#39</span><span class="pill">READY, NOT PAID</span></div><ul><li>Beef fry (1)</li><li>Porotta (4)</li></ul><div class="amt"><span>18 min ago</span><b>₹220</b></div><span class="b m">PAY ₹220</span></div>
+<div class="card k"><div class="top"><span class="no">#40</span><span class="pill">READY, PAID</span></div><ul><li>Tea (3)</li></ul><div class="amt"><span>11 min ago</span><span class="paid">Paid ₹45</span></div><span class="b g">COMPLETED</span></div>
+<div class="card o"><div class="top"><span class="no">#41</span><span class="pill">PREPARING</span></div><ul><li>Chicken biriyani (1)</li></ul><div class="amt"><span>6 min ago</span><span class="paid">Paid ₹180</span></div><span class="b">READY</span></div>
+<div class="card o"><div class="top"><span class="no">#42</span><span class="pill">PREPARING</span></div><ul><li>Chicken biriyani (2)</li><li>Lime juice (2)</li></ul><div class="amt"><span>just now</span><b>₹420</b></div><div class="two"><span class="b">READY</span><span class="b m">PAY ₹420</span></div></div>
+</div></div><div class="nav"><span class="on">ORDERS<i>4</i></span><span>SELL</span><span>SALES</span><span>MORE</span></div></div>
+
+<h2>4. Sales: today's bills, latest first</h2><p>Tap a bill to print it again, change how it was paid, edit it or take it back. Staff see only the buttons they have permission for.</p>
+<div class="screen"><div class="body"><div class="list"><div class="bar"><span class="chip on">Today</span><span class="chip">Yesterday</span><span class="chip">Dates</span><span class="chip grow">Bill no., token or customer</span></div>
+<div class="row"><span>1:32 am</span><span>INV-1088 · Token 40<br><small style="color:var(--ink2)">Tea (3)</small></span><span>UPI</span><b>₹45</b></div>
+<div class="row on"><span>12:48 am</span><span>INV-1087 · Token 38<br><small style="color:var(--ink2)">Chicken biriyani (2)</small></span><span>Cash</span><b>₹360</b></div>
+<div class="row"><span>11:20 pm</span><span>INV-1086 · Token 37<br><small style="color:var(--ink2)">Beef fry (1), Porotta (3)</small></span><span>Cash</span><b>₹205</b></div>
+<div class="row"><span>10:55 pm</span><span>INV-1085<br><small style="color:var(--ink2)">Water 1 L (2)</small></span><span>UPI</span><b>₹40</b></div></div>
+<div class="side"><div><b style="font-size:20px">INV-1087</b><br><span style="color:var(--ink2)">Token 38 · 12:48 am</span></div><div class="ln" style="padding:10px 0"><span>Chicken biriyani<small>2 × ₹180</small></span>₹360</div><div class="ln" style="padding:10px 0"><span>Paid by cash</span>₹360</div><span class="b m">Change payment</span><span class="b">Print again</span><div class="two"><span class="b">Edit</span><span class="b r">Return / refund</span></div></div></div>
+<div class="nav"><span>ORDERS<i>4</i></span><span>SELL</span><span class="on">SALES</span><span>MORE</span></div></div>
+
+<h2>5. Settings › Simple POS orders</h2><p>Shown as a restaurant-style shop would set it. A new shop starts with the Order button off.</p>
+<div class="set">
+<div><span>Order button on the sell screen<small>Off, beside PAY, or order only</small></span><span class="val">Beside PAY ▾</span></div>
+<div><span>Print the order bill when an order is taken</span><span class="sw"></span></div>
+<div><span>Heading on the order bill</span><span class="val">Estimate</span></div>
+<div><span>QR code to pay on the order bill<small>Pays to malabar@upi, this branch's UPI account</small></span><span class="sw"></span></div>
+<div><span>Kitchen slip (KOT)<small>Off, the kitchen's own printer, or this counter's printer</small></span><span class="val">This counter, after the order bill ▾</span></div>
+<div><span>What goes on the kitchen slip</span><span class="val">Every item ▾</span></div>
+<div><span>Print the bill after payment<small>Always, ask, or never</small></span><span class="val">Ask ▾</span></div>
+<div><span>Weigh button on orders<small>For items sold by weight, always, or never</small></span><span class="val">Never ▾</span></div>
+<div><span>The day starts at<small>A bill made at 1:30 am counts in the day before. Tax returns keep the calendar date</small></span><span class="val">4:00 am ▾</span></div>
+</div></div>
+<script>
+// a picture of a QR code, not one that scans
+let h='',r=7;const f=(x,y)=>[[0,0],[18,0],[0,18]].some(([a,b])=>x>=a-1&&x<a+8&&y>=b-1&&y<b+8);
+for(let y=0;y<25;y++)for(let x=0;x<25;x++){r=(r*1103515245+12345)%2147483648;if(!f(x,y)&&r/2147483648>.5)h+=`<rect x="${x}" y="${y}" width="1" height="1"/>`}
+for(const[a,b]of[[0,0],[18,0],[0,18]])h+=`<path fill-rule="evenodd" d="M${a} ${b}h7v7h-7zM${a+1} ${b+1}v5h5v-5zM${a+2} ${b+2}h3v3h-3z"/>`;
+document.getElementById('qr').innerHTML=h;
+</script></body></html>

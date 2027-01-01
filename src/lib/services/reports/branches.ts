@@ -4,7 +4,7 @@ import Decimal from "decimal.js";
 import { allLocations } from "@/lib/auth/locations";
 import { can, type Session } from "@/lib/auth/session";
 import type { Column, Kpi, ReportDef, ReportFilters, ReportResult, ReportView, Row } from "@/lib/reports/types";
-import { NOT_ASSET, window } from "@/lib/reports/sql";
+import { NOT_ASSET, window, dayBegins } from "@/lib/reports/sql";
 import { branchOverview, branchParts, branchScope, seesBranchOverview, type BranchParts, type BranchScope } from "@/lib/services/branches";
 import { REPAIR_OPEN, repairSettings, statusLabels } from "@/lib/services/repair-settings";
 import { STOCK_VALUE_BY_PAIR } from "@/lib/services/stock-value";
@@ -107,7 +107,7 @@ const barFields = (key: string, v: Record<string, unknown>) => [key, `${key}_mar
 /** The targets of the branches shown, for the report's dates: a target, how much of it is reached, and the same for all of them together. */
 async function targetsOf(s: Session, sc: BranchScope, f: ReportFilters) {
   const rows = await sc.db.execute<{ id: number; targets: BranchTargets | null }>(sql`select id::int, targets from locations where business_id = ${sc.bid} and deleted_at is null and is_active and ${sc.mine("id")}`);
-  const p = targetPeriod(f, localDate(f.tz)), sym = s.business!.currencySymbol;
+  const p = targetPeriod(f, localDate(f.tz, 0, Date.now() - (f.dayStart ?? 0) * 3_600_000)), sym = s.business!.currencySymbol;
   const at = (m: TargetMetric, id: number | null) => (id === null ? null : periodTarget(rows.find((r) => Number(r.id) === id)?.targets, m, p));
   // whole rupees, rounded up: "Behind by 0" would read as a mistake
   const amount = (m: TargetMetric, v: Decimal) => { const n = v.ceil().toFixed(0); return TARGET_INFO[m].count ? n : money2(n, sym).replace(/\.00(?!\d)/, ""); };
@@ -163,7 +163,7 @@ const CLOSED_AT = sql`coalesce(j.delivered_at, j.updated_at)`;
 const DONE = sql`j.status = 'delivered'`;
 /** In the shop when the dates start + received − completed − returned = in the shop when they end, whatever the dates. */
 async function repairFlow(sc: BranchScope, f: ReportFilters) {
-  const start = f.from ? sql`(${f.from}::date)::timestamp at time zone ${f.tz}` : sql`'-infinity'::timestamptz`, end = f.to ? sql`(${f.to}::date + 1)::timestamp at time zone ${f.tz}` : sql`'infinity'::timestamptz`;
+  const start = f.from ? dayBegins(f, sql`${f.from}::date`) : sql`'-infinity'::timestamptz`, end = f.to ? dayBegins(f, sql`${f.to}::date + 1`) : sql`'infinity'::timestamptz`;
   const closed = sql`j.status not in ${OPEN}`, inside = sql`${closed} and ${CLOSED_AT} >= ${start} and ${CLOSED_AT} < ${end}`;
   const rows = await sc.db.execute<Row>(sql`
     select ${sc.loc("j.location_id")} as loc,
@@ -218,7 +218,7 @@ async function combined(s: Session, f: ReportFilters): Promise<ReportResult> {
     note: say(t.today, "Sales, repair and rental income are final bills less returns, tax included, each bill under its own kind. Net profit is the Profit & loss statement, before tax.", withTarget.length > 0 && !branch && SOME_TARGETS),
   };
 }
-const pendingWord = (f: ReportFilters) => (!f.to || f.to >= localDate(f.tz) ? " now" : " at the end");
+const pendingWord = (f: ReportFilters) => (!f.to || f.to >= localDate(f.tz, 0, Date.now() - (f.dayStart ?? 0) * 3_600_000) ? " now" : " at the end");
 
 async function sales(s: Session, f: ReportFilters): Promise<ReportResult> {
   const branch = branchId(f), sc = await branchScope(s, branch), prev = comparePeriod(f);
