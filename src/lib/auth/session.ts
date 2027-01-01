@@ -16,13 +16,16 @@ import { keepWhenReadOnly, planModules, subscriptionState, type SubInfo } from "
 import { resolveStart, type HomeScreen, type PosUiMode } from "./landing-screens";
 import { logPlatform } from "@/lib/db/log";
 import { signedInAt, signedOutSince } from "./signin-time";
+import { REFUSED } from "@/lib/refusal";
 
 export class ForbiddenError extends Error {
+  /** what the error screen can tell them apart by (lib/refusal.ts) */
+  digest: string = REFUSED.permission;
   constructor(public permission: string) { super(`FORBIDDEN: ${permission}`); }
 }
 export class UnauthenticatedError extends Error {}
 /** Refused only because the business's plan is read-only (docs/19 §6) — shown as such, not as a missing permission. */
-export class ReadOnlyError extends ForbiddenError {}
+export class ReadOnlyError extends ForbiddenError { digest = REFUSED.readOnly; }
 export const READ_ONLY_MESSAGE = "Your plan has ended — the account is read-only (view, print, export). Renew to enter new records.";
 
 export type Session = {
