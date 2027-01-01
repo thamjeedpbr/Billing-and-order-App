@@ -828,6 +828,8 @@ export function PosScreen({
   });
   const [weighOrder, setWeighOrder] = useState<Pending[number] | null>(null); // Classic: the counter types the weight
   const [salesOpen, setSalesOpen] = useState(false);
+  /** the chosen customer's own price group (or their customer group's), if any */
+  const specialPg = customer?.priceGroupId ?? customer?.groupPriceGroupId ?? null;
   const orderCan: OrderCan = { weigh: can.confirmWeight === true, readyKitchen: can.readyKitchen === true, readyPlain: can.readyPlain === true, billEarly: can.billEarly === true };
   // an item sold by its IMEI, or from a batch the cashier chose, is billed at once: an order doesn't keep which one
   const exactUnit = lines.some((l) => l.serial || l.layerId);
@@ -1242,6 +1244,7 @@ export function PosScreen({
       <KitchenPrintAlert channel={liveTopic} locationId={locationId} />
       {uiMode === "simple" ? (
         <SimplePos
+          priceChoice={specialPg != null && specialPg !== defaultPriceGroupId ? { special: priceGroupId === specialPg, onChange: (on) => setPriceGroupId(on ? specialPg : defaultPriceGroupId) } : null}
               uiLocked={uiLocked}
               printerLabel={printerLabel}
               onPrinter={can.print !== false ? () => setPrinterOpen(true) : undefined}

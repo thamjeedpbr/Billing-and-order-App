@@ -16,6 +16,7 @@ export function SimpleCart({
   ghost,
   sym,
   customer,
+  priceChoice = null,
   total,
   discount,
   onDiscount,
@@ -52,6 +53,8 @@ export function SimpleCart({
   ghost: Ghost | null;
   sym: string;
   customer: Customer | null;
+  /** the customer has their own price group: their price or the normal one for this bill; null = nothing to choose */
+  priceChoice?: { special: boolean; onChange: (special: boolean) => void } | null;
   total: Decimal;
   /** the bill discount already taken off `total` */
   discount: BillDiscount;
@@ -112,6 +115,16 @@ export function SimpleCart({
         </span>
         <span className="text-[22px] text-ink-soft">›</span>
       </button>
+      {priceChoice && (
+        <div role="group" aria-label={t("Price")} className="flex shrink-0 gap-2 border-b border-line px-4 py-2">
+          {([true, false] as const).map((s) => (
+            <button key={String(s)} type="button" aria-pressed={priceChoice.special === s} onClick={() => priceChoice.onChange(s)}
+              className={`h-11 flex-1 rounded-lg border text-[15px] font-bold active:scale-[.98] ${priceChoice.special === s ? "border-brand bg-brand text-white" : "border-line bg-white text-ink"}`}>
+              {s ? t("Special price") : t("Normal price")}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="min-h-0 flex-1 overflow-auto">
         {empty ? (
