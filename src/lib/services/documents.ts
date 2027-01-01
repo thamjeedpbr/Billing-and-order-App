@@ -232,6 +232,9 @@ export async function refreshPaid(tx: Tx, documentId: number) {
     update documents d set paid_total = p.paid,
       payment_status = case when p.paid >= d.grand_total - 0.005 then 'paid' when p.paid > 0 then 'partial' else 'due' end,
       updated_at = now() from p where d.id = p.id`);
+  // an order reads as its bill does: money received on the bill later shows on the order too (docs/modules/sales-orders.md)
+  await tx.execute(sql`update documents o set paid_total = i.paid_total, payment_status = i.payment_status, updated_at = now()
+    from documents i where i.id = ${documentId} and i.type = 'sale' and i.status = 'final' and o.parent_id = i.id and o.type = 'sales_order' and o.status = 'invoiced'`);
   // commission "when paid" follows the money (modules/commissions.md) — a no-op unless the business has such a rule
   await syncPaidCommissions(tx, documentId);
 }

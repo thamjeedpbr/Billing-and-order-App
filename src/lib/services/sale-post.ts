@@ -469,9 +469,10 @@ export async function signSaleTx(tx: Tx, session: Session, docId: number) {
  * `opts.signLater`: don't sign for ZATCA yet — the caller moves money onto the bill first (an order's deposit, whose
  * advance invoice the bill must deduct — docs/36 Phase B2) and then calls signSaleTx.
  * `opts.points`: loyalty points the customer pays with (modules/loyalty.md §6): checked here, and part of what is paid.
+ * `opts.walkInMayOwe`: the walk-in customer's bill may be left unpaid (only an order's bill, when the shop allows it).
  * `opts.together`: these points are this bill's part of points used on several bills at once (a repair batch).
  */
-export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opts: { unnumbered?: boolean; signLater?: boolean; points?: number; together?: PointsTogether } = {}) {
+export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opts: { unnumbered?: boolean; signLater?: boolean; points?: number; together?: PointsTogether; /** an order whose walk-in may owe (Settings › Accepting orders) */ walkInMayOwe?: boolean } = {}) {
   const bid = session.business!.id;
   if (input.id && input.status === "final") {
     const [cur] = await tx.select({ status: s.documents.status }).from(s.documents).where(and(eq(s.documents.id, input.id), eq(s.documents.businessId, bid), eq(s.documents.type, "sale")));
@@ -520,7 +521,7 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opt
   const due = Decimal.max(new Decimal(totals.grandTotal).minus(paying), 0);
   let creditWarning: string | null = null;
   if (input.status === "final" && due.gt(0.005)) {
-    if (contact.isDefault) throw new AppError("Walk-in customers must pay in full", "payments");
+    if (contact.isDefault && !opts.walkInMayOwe) throw new AppError("Walk-in customers must pay in full", "payments");
     if (!can(session, "sale.credit_sale")) throw new AppError("You need permission: sale.credit_sale (credit sale)");
     if (contact.creditLimit != null) {
       const outstanding = await customerOutstanding(tx, contact.id);
@@ -905,7 +906,9 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
   if (collect.gt(0) && !can(session, "sale.add_payment")) throw new AppError("You need permission: sale.add_payment", "payments");
   const toCollect = Decimal.max(total.minus(paid).minus(covered), 0);
   if (collect.gt(toCollect.plus(0.005))) throw new AppError(`Only ${toCollect.toFixed(2)} is left to collect on this invoice`, "payments");
-  if (contact.isDefault && total.gt(paid.plus(collect).plus(0.005))) throw new AppError(`A walk-in bill must be paid in full — collect ${total.minus(paid).minus(collect).toFixed(2)} now, or pick the customer's account`, "payments");
+  // what a walk-in bill already owes (an order given unpaid) may stay owed, but not grow
+  const owed = Decimal.max(new Decimal(d.grandTotal).minus(paid), 0);
+  if (contact.isDefault && total.gt(paid.plus(collect).plus(owed).plus(0.005))) throw new AppError(`A walk-in bill must be paid in full — collect ${total.minus(paid).minus(collect).toFixed(2)} now, or pick the customer's account`, "payments");
   const extraDue = total.minus(paid).minus(collect).minus(covered);
   if (extraDue.gt(0.005)) {
     if (!can(session, "sale.credit_sale")) throw new AppError("You need permission: sale.credit_sale — the new total is more than what was paid");

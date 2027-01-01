@@ -100,10 +100,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const after = ordersOn && canAlert(alerts, store) ? alertAfter(alerts, { roleIds: roleRows.map((r) => r.id), admin: s.user.isSuperAdmin || roleRows.some((r) => r.isSystem), accepts: can(s, "sales_order.confirm") }) : null;
   const orderAlert: AlertConfig | null = after === null ? null : { after, ring: alerts.ring, sound: alerts.sound };
   const orderRules = {
-    sym: s.business.currencySymbol, reasons: accept.reasons, askTime: accept.askTime, minutes: accept.minutes,
+    sym: s.business.currencySymbol, reasons: accept.reasons, askTime: accept.askTime, minutes: accept.minutes, walkInUnpaid: accept.walkInUnpaid,
     can: {
       accept: can(s, "sales_order.confirm"), reject: can(s, "pos.access") && (can(s, "sales_order.cancel") || can(s, "kitchen.cancel_sent")), refund: can(s, "ecommerce.refund"),
       kitchen: s.business.enabledModules?.kitchen ? can(s, "kitchen.kds.access") || can(s, "kitchen.confirm_from_counter") : can(s, "sales_order.confirm"), bill: can(s, "sales_order.create_invoice") && can(s, "sale.create"), give: can(s, "kitchen.orders.mark_served") || can(s, "sales_order.confirm"),
+      payLater: can(s, "sales_order.create_invoice") && can(s, "sale.create") && can(s, "sale.credit_sale"), receive: can(s, "sale.add_payment"),
     },
   };
   return (

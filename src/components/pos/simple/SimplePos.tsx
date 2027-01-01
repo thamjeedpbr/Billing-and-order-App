@@ -1,4 +1,5 @@
 "use client";
+import { NewOrdersNotice } from "@/components/orders/OrderAlerts";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { useRouter } from "next/navigation";
 import type Decimal from "decimal.js";
@@ -378,7 +379,10 @@ export function SimplePos({
           </>
         )}
         {tab === "orders" && (
-          <SimpleOrders sym={sym} orders={ordersList} parked={parkedList} busy={busy} onCollect={onCollectOrder} onDeliver={onDeliverOrder} onCancel={onCancelOrder} onResumeParked={(id) => { onResumeParked(id); setTab("sell"); }} onRemoveParked={onRemoveParked} cfg={posOrders} can={practice ? { weigh: false, readyKitchen: false, readyPlain: false, billEarly: true } : orderCan} onReady={onReadyOrder} onWeigh={setWeighOrder} />
+          <div className="flex min-w-0 flex-1 flex-col">
+            {!practice && <div className="shrink-0 px-2 pt-2 empty:hidden"><NewOrdersNotice /></div>}
+            <SimpleOrders sym={sym} orders={ordersList} parked={parkedList} busy={busy} onCollect={onCollectOrder} onDeliver={onDeliverOrder} onCancel={onCancelOrder} onResumeParked={(id) => { onResumeParked(id); setTab("sell"); }} onRemoveParked={onRemoveParked} cfg={posOrders} can={practice ? { weigh: false, readyKitchen: false, readyPlain: false, billEarly: true } : orderCan} onReady={onReadyOrder} onWeigh={setWeighOrder} />
+          </div>
         )}
         {tab === "sales" && <div className="flex min-w-0 flex-1 flex-col bg-white"><PosSales sym={sym} locationId={locationId} big /></div>}
         {tab === "more" && (

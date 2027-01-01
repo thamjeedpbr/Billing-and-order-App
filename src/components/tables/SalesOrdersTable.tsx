@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui";
@@ -60,6 +61,12 @@ export function SalesOrdersTable({ initial, loadMore, sym, canDeliver, canInvoic
     { key: "act", label: "Action", className: "w-px whitespace-nowrap text-right", mobile: "actions", render: (r) => (
       <div className="flex items-center justify-end gap-1">
         <StageButtons r={r} steps={steps} />
+        {!isSale(r) && ["draft", "confirmed", "ready"].includes(r.status) && r.deliveryStatus !== "delivered" && Number(r.grandTotal) - Number(r.paidTotal) > 0.005 && steps.canOwe(r.walkIn) && (r.status !== "draft" || steps.rules.can.accept) && (
+          <button type="button" onClick={(e) => { e.stopPropagation(); steps.owe({ id: r.id, docNo: r.docNo, token: r.tokenNo, customer: r.customer, total: r.grandTotal, paidOnline: false }); }} className="h-7 whitespace-nowrap rounded-md border border-line bg-white px-2 text-xs font-semibold text-ink pointer-coarse:h-10 pointer-coarse:px-3 pointer-coarse:text-[14px]">Give, pay later</button>
+        )}
+        {!isSale(r) && r.status === "invoiced" && r.billId && Number(r.grandTotal) - Number(r.paidTotal) > 0.005 && steps.rules.can.receive && (
+          <Link href={`/sales/${r.billId}`} onClick={(e) => e.stopPropagation()} className="inline-flex h-7 items-center whitespace-nowrap rounded-md border border-line bg-white px-2 text-xs font-semibold text-accent">Receive payment</Link>
+        )}
         {r.canDeliver && canDeliver && <span data-row-key="d" className="contents"><DeliverButton id={r.id} token={r.tokenNo ?? String(r.id)} /></span>}
         {canInvoice && !isSale(r) && (r.status === "confirmed" || r.status === "ready") && (
           <button type="button" data-row-key="b" disabled={busyId === r.id} onClick={() => void convert(r)} title="Bill this order (convert to a sale) (B)"

@@ -94,6 +94,7 @@ New → Preparing → Ready → Done, the same on phones, tablets and desktops (
 - **New:** `draft` sales orders. **Accept** gives the token, the ready time and the kitchen's tickets (`acceptOrderTx`); **Reject** is a cancel with a reason.
 - **Preparing:** Start preparing, then Ready. An order with kitchen items moves the kitchen's own ticket lines (`kitchen.confirm_from_counter` or `kitchen.kds.access`); one with none, or a shop without the Kitchen module, uses `sales_order.confirm` and `meta.preparingAt`. Items weighed in the kitchen ask for the real weight, and the total follows it.
 - **Ready:** bill it (how they paid, or pay later), then Give to customer. Billed orders stay here until given.
+- **Give, pay later** (New, Preparing or Ready, not billed yet): accepts the order if nobody had, bills it with no new money, marks it given and leaves the bill due. "Receive payment" opens the bill, and money received there shows on the order too. Needs `sale.credit_sale`; for the walk-in customer also Settings › Accepting orders › "Walk-in orders can be given unpaid" (off by default), which also adds "Pay later" to the bill sheet. Weighed items are weighed first. The POS order lists hold accepted orders and say how many new ones are waiting.
 - **Done:** given or rejected, with the reason.
 
 ### Phone board
