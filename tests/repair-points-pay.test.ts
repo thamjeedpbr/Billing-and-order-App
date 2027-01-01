@@ -7,14 +7,15 @@ import * as schema from "../src/lib/db/schema";
 import { PERMISSIONS } from "../src/lib/auth/permissions";
 import type { Session } from "../src/lib/auth/session";
 import type { Tx } from "../src/lib/services/stock";
-import { DEFAULT_LOYALTY, fmtPts, pointsPart, redeemLimit, type LoyaltySettings, type PrintLoyalty } from "../src/lib/loyalty-config";
-import { addLine, createJobs, createJobsSchema, deliver, deliverSchema, editBill, editBillSchema, getJob, lineInSchema, payWithPoints, previewBillEdit, refundJob, refundSchema } from "../src/lib/services/repair";
+import { DEFAULT_LOYALTY, fmtPts, duesAfterAdvance, pointsPart, redeemLimit, redeemLimitOver, splitPoints, type LoyaltySettings, type PrintLoyalty } from "../src/lib/loyalty-config";
+import { addLine, createJobs, createJobsSchema, deliver, deliverBatch, deliverBatchSchema, deliverSchema, editBill, editBillSchema, getJob, lineInSchema, payWithPoints, previewBillEdit, refundJob, refundSchema } from "../src/lib/services/repair";
 import { loyaltyOverview } from "../src/lib/services/loyalty";
 import { printLoyalty } from "../src/lib/print/build/sale";
 import { pointsOnBill } from "../src/lib/services/loyalty-pay";
 import { cancelReturnTx, createSaleReturnTx, saleReturnSchema } from "../src/lib/services/return-post";
 import { cancelSaleTx } from "../src/lib/services/sale-post";
 import { ledgerBalances } from "../src/lib/services/gl";
+import { receiptPayments } from "../src/lib/repair-receipt";
 import { PROFIT_REPORTS } from "../src/lib/services/reports/profit";
 
 /** Paying for a repair with loyalty points (modules/loyalty.md §6): a payment of its own kind, given back only as points. */
@@ -63,6 +64,14 @@ async function fixture(tx: Tx, loyalty: Partial<LoyaltySettings> = {}, opts: { w
     await tx.execute(sql`update repair_jobs set status = 'ready' where id = ${id}`);
     return id!;
   };
+  /** two such jobs handed in together, both ready; the advance is the batch's */
+  const batch = async (advance = 0) => {
+    const { ids } = await createJobs(tx, session, createJobsSchema.parse({ contactId: C, devices: ["A1", "B1"].map((model) => ({ brand: "Acme", model, problems: ["Display"] })), advance: pay(advance) }));
+    for (const id of ids) await addLine(tx, session, lineInSchema.parse({ jobId: id, kind: "labour", description: "Fitting", unitPrice: 2000 }));
+    for (const id of ids) await tx.execute(sql`update repair_jobs set status = 'ready' where id = ${id}`);
+    return ids;
+  };
+  const handAll = (id: number, points: number, money: number) => deliverBatch(tx, session, deliverBatchSchema.parse({ jobId: id, points, payments: pay(money) }));
   const hand = (id: number, points: number, money: number) => deliver(tx, session, deliverSchema.parse({ jobId: id, points, payments: pay(money) }));
   const points = async () => Number((await tx.execute<{ v: string }>(sql`select coalesce(sum(points), 0)::text v from loyalty_entries where contact_id = ${C}`))[0]!.v);
   const doc = async (id: number) => (await tx.execute<{ status: string; total: string; paid: string }>(sql`select status, grand_total::text total, paid_total::text paid from documents where id = ${id}`))[0]!;
@@ -73,7 +82,7 @@ async function fixture(tx: Tx, loyalty: Partial<LoyaltySettings> = {}, opts: { w
   };
   /** payment money of this customer that is set against no document: it would read as an advance */
   const free = async () => Number((await tx.execute<{ v: string }>(sql`select coalesce(sum((case when p.direction = 'in' then 1 else -1 end) * (p.amount - coalesce((select sum(a.amount) from payment_allocations a where a.payment_id = p.id), 0))), 0)::text v from payments p where p.contact_id = ${C} and p.deleted_at is null`))[0]!.v);
-  return { bid, C, L: loc!.id, cash: cash!.id, session, pay, job, hand, points, doc, flow, free, view: async (id: number) => (await getJob(session, id))! };
+  return { bid, C, L: loc!.id, cash: cash!.id, session, pay, job, hand, batch, handAll, points, doc, flow, free, view: async (id: number) => (await getJob(session, id))! };
 }
 const fails = (p: Promise<unknown>, m: RegExp) => expect(p).rejects.toThrow(m);
 
@@ -89,6 +98,24 @@ describe("the rules (no database)", () => {
     expect(pointsPart(500, 400, 2000).toNumber()).toBe(100);
     expect(pointsPart(2000, 400, 2000).toNumber()).toBe(400);
     expect(pointsPart(500, 0, 2000).toNumber()).toBe(0);
+  });
+  it("a receipt for several jobs adds up one payment that was set on more than one bill", () => {
+    const pay = (amount: string) => ({ payments: [{ id: 7, kind: "payment" as const, amount, at: "2027-01-01" }] });
+    expect(receiptPayments([pay("300.00"), pay("200.00")]).map((p) => p.amount)).toEqual(["500.00"]);
+  });
+  it("splits points over bills paid together: each bill's own limit, and parts that add up to the cent", () => {
+    const n = (x: Array<{ points: { toNumber(): number }; value: { toNumber(): number } }>) => x.map((p) => [p.points.toNumber(), p.value.toNumber()]);
+    expect(duesAfterAdvance([300, 200, 100], 350).map(Number)).toEqual([0, 150, 100]);
+    // half of 1,000 and half of 500: 1,000 and 500 points at 0.50
+    expect(redeemLimitOver(r, 5000, [1000, 500]).toNumber()).toBe(1500);
+    expect(n(splitPoints(r, [1000, 500], 1200))).toEqual([[1000, 500], [200, 100]]);
+    expect(redeemLimitOver(r, 1234, [1000, 500]).toNumber()).toBe(1230);
+    expect(redeemLimitOver(r, 99, [1000, 500]).toNumber()).toBe(0);
+    // steps are lost per bill: 28 due = 50 points as one bill, but 20 on each of two
+    expect(redeemLimitOver({ ...r, maxSharePct: 100 }, 5000, [14, 14]).toNumber()).toBe(40);
+    const odd = splitPoints({ pointValue: 0.3335, minRedeem: 0, redeemStep: 1, maxSharePct: 100 }, [1, 1, 1], 6);
+    expect(odd.reduce((a, p) => a + p.value.toNumber(), 0)).toBeCloseTo(2, 6); // 6 × 0.3335 = 2.00
+    for (const p of odd) expect(p.value.toNumber()).toBeLessThanOrEqual(1);
   });
 });
 
@@ -273,6 +300,74 @@ run("paying for a repair with points", () => {
       expect(flow.points).toBe(0);
       expect(flow.money).toBe(money === "refund" ? 0 : 1800);
       expect(await f.free()).toBe(money === "refund" ? 0 : 1800); // never the points' 200
+    });
+  });
+
+  it("a batch: points go on the bills in turn, each within its own share; the money and the advance cover the rest", { timeout: 60000 }, async () => {
+    await inRollback(async (tx) => {
+      // the second bill is allowed though fewer than 700 points are left by then: the minimum is for the payment as a whole
+      const f = await fixture(tx, { maxSharePct: 10, minRedeem: 700 });
+      const [a, b] = await f.batch(300);
+      expect((await f.view(a!)).batchMoney).toMatchObject({ readyDue: "3700.00", advanceLeft: "300.00" });
+      // a tenth of 1,700 and of 2,000: 340 + 400 points, worth 370
+      const r = await f.handAll(a!, 740, 3330);
+      expect(r.delivered.map((d) => [d.id, Number(d.bill!.due)])).toEqual([[a, 0], [b, 0]]);
+      expect(r.paid).toBe("3330.00");
+      expect(await f.points()).toBe(260);
+      expect(await f.flow()).toEqual({ money: 3630, points: 370 });
+      expect(await f.free()).toBe(0);
+      const on = await Promise.all(r.delivered.map((d) => pointsOnBill(tx, f.bid, d.bill!.id)));
+      expect(on.map((x) => [x.points.toNumber(), x.value.toNumber()])).toEqual([[340, 170], [400, 200]]);
+      for (const d of r.delivered) expect(await f.doc(d.bill!.id)).toMatchObject({ total: "2000.0000", paid: "2000.0000" });
+      // the batch's receipt lists each payment once, and they come to what was paid
+      const views = await Promise.all([a!, b!].map((id) => f.view(id)));
+      expect(receiptPayments(views).map((p) => Number(p.amount)).sort((x, y) => x - y)).toEqual([170, 200, 300, 3330]);
+      expect(receiptPayments([views[1]!]).reduce((s, p) => s + Number(p.amount), 0)).toBe(2000); // one job alone: its own part
+    });
+  });
+
+  it("a batch: only the part paid with money earns points", { timeout: 60000 }, async () => {
+    await inRollback(async (tx) => {
+      const f = await fixture(tx, { channels: { ...DEFAULT_LOYALTY.channels, repair: true }, maxSharePct: 10 });
+      const [a] = await f.batch();
+      const plainJob = await f.job();
+      const full = await f.hand(plainJob, 0, 2000);
+      const each = Number((await printLoyalty(f.session, tx, { id: full.bill!.id, status: "final" }))!.earned);
+      expect(each).toBeGreaterThan(0);
+      const r = await f.handAll(a!, 800, 3600);
+      for (const d of r.delivered) {
+        const l = (await printLoyalty(f.session, tx, { id: d.bill!.id, status: "final" }))!;
+        expect(Number(l.used)).toBe(400);
+        expect(Number(l.earned)).toBeLessThan(each);
+        expect(Number(l.earned)).toBeGreaterThanOrEqual(Math.floor(each * 0.9) - 1);
+      }
+    });
+  });
+
+  it("a batch: what points and money don't cover stays due on the last bill", { timeout: 60000 }, async () => {
+    await inRollback(async (tx) => {
+      const f = await fixture(tx);
+      const [a] = await f.batch();
+      const r = await f.handAll(a!, 1000, 2000); // 500 on the first bill, 1,500 money there, 500 on the second
+      expect(r.delivered.map((d) => Number(d.bill!.due))).toEqual([0, 1500]);
+      expect(await f.points()).toBe(0);
+      expect(await f.free()).toBe(0);
+    });
+  });
+
+  it("a batch: refuses too many points, too much money, and someone who may not use points", { timeout: 60000 }, async () => {
+    await inRollback(async (tx) => {
+      const f = await fixture(tx, { maxSharePct: 10 });
+      const [a] = await f.batch();
+      await fails(f.handAll(a!, 810, 0), /At most 800 points can be used on these bills/);
+      await fails(f.handAll(a!, 795, 0), /steps of 10/);
+      await fails(f.handAll(a!, 800, 3700), /more than the ready jobs come to \(3600\.00\)/);
+      expect(await f.points()).toBe(1000);
+    });
+    await inRollback(async (tx) => {
+      const f = await fixture(tx, {}, { without: ["loyalty.redeem"] });
+      const [a] = await f.batch();
+      await fails(f.handAll(a!, 100, 3950), /loyalty\.redeem/);
     });
   });
 });

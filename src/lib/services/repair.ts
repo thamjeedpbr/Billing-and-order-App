@@ -28,8 +28,8 @@ import { finalBillEditState } from "./bill-edit-state";
 import { waRepairStatus, waRepairEvent } from "./whatsapp";
 import { syncDocumentCommissions } from "./commissions";
 import { repairLoyalty } from "./loyalty";
-import { pointsAllocated, pointsShareOf, returnPointsTx } from "./loyalty-pay";
-import { fmtPts, pointsPart } from "@/lib/loyalty-config";
+import { pointsAllocated, pointsShareOf, returnPointsTx, splitPointsTx, type PointsTogether } from "./loyalty-pay";
+import { duesAfterAdvance, fmtPts, pointsPart } from "@/lib/loyalty-config";
 import { hasSignature } from "./attachments";
 import { logEvent as auditLog } from "@/lib/db/log";
 import { autoFeedbackTx } from "./feedback";
@@ -1149,7 +1149,7 @@ async function applyJobDiscount(tx: Tx, session: Session, job: Job, type: "fixed
 }
 
 /** Hand the device back: finalise the job bill (INV number, stock out, advance from the wallet, payments / credit). */
-export async function deliver(tx: Tx, session: Session, input: z.infer<typeof deliverSchema>) {
+export async function deliver(tx: Tx, session: Session, input: z.infer<typeof deliverSchema>, /** one job of a batch whose points were split (deliverBatch) */ batch?: PointsTogether & { /** the most its bill takes from the shared advance */ wallet: Decimal }) {
   const job = await loadJob(tx, session, input.jobId);
   assertOpen(job);
   assertMove(job.status, "delivered");
@@ -1166,8 +1166,9 @@ export async function deliver(tx: Tx, session: Session, input: z.infer<typeof de
   let bill: { id: number; docNo: string | null; due: string; wallet: string } | null = null;
   if (job.saleDocumentId) {
     const lines = (await currentLines(tx, job)).map((l) => l.input);
-    const walletAmount = (await batchAdvanceLeft(tx, job)).toNumber();
-    const r = await saveSaleTx(tx, session, saleSchema.parse({ id: job.saleDocumentId, status: "final", subType: "repair", ...(job.commissionAgentId && agentModeOf(session.business!.settings) !== "logged_in_user" ? { commissionAgentId: job.commissionAgentId } : {}), contactId: job.contactId, locationId: job.locationId, notes: `Repair job ${job.jobNo}`, lines, ...headerDiscount(job), payments: input.payments, walletAmount, walletPrefer: { refType: "repair_job", refIds: await sameBatchIds(tx, job) } }), { points: input.points });
+    const held = await batchAdvanceLeft(tx, job);
+    const walletAmount = (batch ? Decimal.min(held, batch.wallet) : held).toNumber();
+    const r = await saveSaleTx(tx, session, saleSchema.parse({ id: job.saleDocumentId, status: "final", subType: "repair", ...(job.commissionAgentId && agentModeOf(session.business!.settings) !== "logged_in_user" ? { commissionAgentId: job.commissionAgentId } : {}), contactId: job.contactId, locationId: job.locationId, notes: `Repair job ${job.jobNo}`, lines, ...headerDiscount(job), payments: input.payments, walletAmount, walletPrefer: { refType: "repair_job", refIds: await sameBatchIds(tx, job) } }), { points: input.points, together: batch });
     await stampCosts(tx, job, r.id, lines, fromDay); // part warranties start on the delivery day
     bill = { id: r.id, docNo: r.docNo, due: r.due, wallet: r.wallet };
   } else if (input.payments.length || input.points) throw new AppError("This job has no bill — nothing to collect", "payments");
@@ -1543,7 +1544,7 @@ export const addToBatchSchema = z.object({ jobId: z.coerce.number().int(), devic
 export const linkToBatchSchema = z.object({ jobId: z.coerce.number().int(), otherJobId: z.coerce.number().int() });
 /** `advance`: where the removed job's unused advance goes — stays with the batch (default) or leaves with the job. */
 export const removeFromBatchSchema = z.object({ jobId: z.coerce.number().int(), advance: z.enum(["batch", "job"]).default("batch") });
-export const deliverBatchSchema = z.object({ jobId: z.coerce.number().int(), payments: moneyLinesSchema, ...warrantyIn });
+export const deliverBatchSchema = z.object({ jobId: z.coerce.number().int(), payments: moneyLinesSchema, /** loyalty points to use over the ready jobs' bills */ points: pointsIn.default(0), ...warrantyIn });
 
 async function batchJobs(tx: Tx, job: Pick<Job, "businessId" | "batchNo">) {
   if (!job.batchNo) return [] as Job[];
@@ -1708,7 +1709,8 @@ export async function batchCandidates(session: Session, jobId: number) {
 /**
  * "Deliver whole batch": the money comes in once — as an advance on the batch — and each ready job is then delivered
  * the normal way, paying its bill from the batch's shared advance (the wallet). What the money doesn't cover stays due
- * on the last bills, exactly as a part payment at Deliver would.
+ * on the last bills, exactly as a part payment at Deliver would. Loyalty points go on the first bills first, each within
+ * its own limit (splitPoints), and every bill keeps room for its points when it takes from the shared advance.
  */
 export async function deliverBatch(tx: Tx, session: Session, input: z.infer<typeof deliverBatchSchema>) {
   const job = await loadJob(tx, session, input.jobId);
@@ -1718,11 +1720,18 @@ export async function deliverBatch(tx: Tx, session: Session, input: z.infer<type
   const m = (await batchMoney(tx, session, job))!;
   const lines = input.payments.filter((p) => p.amount > 0);
   const paying = lines.reduce((a, p) => a.plus(p.amount), new Decimal(0));
-  if (paying.gt(new Decimal(m.readyDue).plus(0.005))) throw new AppError(`That is more than the ready jobs come to (${m.readyDue})`, "amount");
+  const bills = m.jobs.filter((j) => j.ready), dues = duesAfterAdvance(bills.map((j) => j.pending), m.advanceLeft);
+  const split = input.points ? await splitPointsTx(tx, session, { contactId: job.contactId, points: input.points, dues }) : [];
+  const toPay = split.reduce((a, p) => a.minus(p.value), new Decimal(m.readyDue));
+  if (paying.gt(toPay.plus(0.005))) throw new AppError(`That is more than the ready jobs come to (${toPay.toFixed(2)})`, "amount");
   for (const p of lines) await takeMoney(tx, session, { ...p, contactId: job.contactId, locationId: ready[0]!.locationId, purpose: "payment", refType: "repair_job", refId: ready[0]!.id, note: `Batch ${job.batchNo} — paid at delivery` });
   const out: Array<{ id: number; jobNo: string; bill: { id: number; docNo: string | null; due: string } | null }> = [];
+  let spentBefore = new Decimal(0);
   for (const j of ready) {
-    const r = await deliver(tx, session, deliverSchema.parse({ jobId: j.id, payments: [], warrantyDays: input.warrantyDays, warrantyUntil: input.warrantyUntil, warrantyNote: input.warrantyNote }));
+    const i = bills.findIndex((b) => b.id === j.id), part = split[i];
+    const share = part?.points.gt(0) ? { value: part.value, spentBefore, advance: new Decimal(bills[i]!.pending).minus(dues[i]!), wallet: new Decimal(bills[i]!.pending).minus(part.value) } : undefined;
+    const r = await deliver(tx, session, deliverSchema.parse({ jobId: j.id, payments: [], points: share ? part!.points.toNumber() : 0, warrantyDays: input.warrantyDays, warrantyUntil: input.warrantyUntil, warrantyNote: input.warrantyNote }), share);
+    if (share) spentBefore = spentBefore.plus(part!.points);
     out.push({ id: j.id, jobNo: j.jobNo, bill: r.bill ? { id: r.bill.id, docNo: r.bill.docNo, due: r.bill.due } : null });
   }
   return { delivered: out, paid: paying.toFixed(2) };

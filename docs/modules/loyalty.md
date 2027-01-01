@@ -191,6 +191,12 @@ What is built of §6, for repairs. Service: `lib/services/loyalty-pay.ts`; rules
 - **Reports**: "Loyalty points used" in Profit & loss, by day, by module and by branch. Points are not counted as money
   collected (dashboard, staff performance, sales summary, day closing); they stay a line of their own by method.
 
+**Deliver whole batch** (2027-01-01): the payment window of a batch offers Use points too. The points are split over the
+ready jobs' bills, first bill first (`splitPoints`): the max share and the step hold for **each** bill, so the most that can
+be used is the sum of the bills' own limits (`redeemLimitOver`), not the limit of one big bill. The minimum balance is checked
+once, for the whole payment. Money paid now is not an advance, so it does not lower a bill's limit; an advance taken before
+does. Each bill gets its own Points payment, so returns and cancels work per job as above.
+
 ## 6b. Points on the POS (2027-01-01)
 The same service and rules as §6a; only the ways in are new.
 

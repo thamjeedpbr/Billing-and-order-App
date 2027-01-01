@@ -10,6 +10,7 @@ import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { CollectPaymentModal, type PaymentAccountOption, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
+import { duesAfterAdvance, redeemLimitOver } from "@/lib/loyalty-config";
 import { SuggestTags } from "./SuggestFields";
 import { ItemFields, ItemTypePicker } from "./ItemFields";
 import { useCatalog } from "./BrandModelFields";
@@ -40,6 +41,9 @@ export function BatchPanel({ v, perms, sym, labels, settings, catalog, methods, 
   const open = isOpenStatus(job.status);
   // money taken now is the batch's shared advance; a delivered job's own due is taken on its bill
   const openDue = b ? Math.max(b.jobs.filter((j) => !j.final).reduce((a, j) => a + Number(j.pending), 0) - Number(b.advanceLeft), 0) : 0;
+  // Use points on the ready jobs' bills: each bill has its own limit, so the most is worked out per bill, as the server does
+  const rules = v.loyalty?.redeem;
+  const points = b && rules ? { balance: v.loyalty!.balance, rules, billTotal: b.readyDue, most: redeemLimitOver(rules, v.loyalty!.balance, duesAfterAdvance(b.jobs.filter((j) => j.ready).map((j) => j.pending), b.advanceLeft)).toString() } : null;
   if (job.isInternal) return null;
   if (!b && !(open && (perms.create || perms.update))) return null;
   return (
@@ -108,9 +112,9 @@ export function BatchPanel({ v, perms, sym, labels, settings, catalog, methods, 
         ) : (
           <CollectPaymentModal title={`Deliver batch ${b.batchNo}`} subtitle={`${b.readyCount} ready job${b.readyCount > 1 ? "s" : ""}${Number(b.advanceLeft) > 0 ? ` − advance ${fmt(b.advanceLeft, sym)}` : ""}`}
             total={Number(b.readyDue).toFixed(2)} sym={sym} methods={methods} accounts={accounts} customer={v.customer ? { id: v.customer.id, name: v.customer.name, mobile: v.customer.mobile, isDefault: false } : null}
-            canCredit={perms.credit} busy={pending} confirmLabel={bw.x.print === "receipt" ? "Deliver & print" : "Deliver & bill all"} onClose={() => { setModal(null); setBw(null); }}
-            onConfirm={(pays) => start(async () => {
-              const r = await deliverBatchAction({ jobId: job.id, payments: pays.filter((p) => Number(p.amount) > 0 && p.paymentMethodId).map((p) => ({ paymentMethodId: p.paymentMethodId, accountId: p.accountId, amount: Number(p.amount), referenceNo: p.referenceNo || null, tendered: null })), ...warrantyPayload(bw.w) });
+            canCredit={perms.credit} points={points} busy={pending} confirmLabel={bw.x.print === "receipt" ? "Deliver & print" : "Deliver & bill all"} onClose={() => { setModal(null); setBw(null); }}
+            onConfirm={(pays, meta) => start(async () => {
+              const r = await deliverBatchAction({ jobId: job.id, points: meta.points, payments: pays.filter((p) => Number(p.amount) > 0 && p.paymentMethodId).map((p) => ({ paymentMethodId: p.paymentMethodId, accountId: p.accountId, amount: Number(p.amount), referenceNo: p.referenceNo || null, tendered: null })), ...warrantyPayload(bw.w) });
               if (!r.ok) { toast(r.error.message, "error"); return; }
               delivered(r.data, bw.x);
             })} />
