@@ -11,7 +11,8 @@ import { normaliseSerial } from "@/lib/serials";
 import { BATCH_MAX } from "@/lib/repair-import-shape";
 import { atLocalDate, localDay } from "@/lib/dates";
 import { shopDayOf, shopDaysWhere } from "@/lib/shop-day";
-import { claimCounts, claimRowsSql, jobClaims } from "./repair-claims";
+import { claimCounts, claimRowsSql, jobClaims, oldParts } from "./repair-claims";
+import { createAdjustmentTx } from "./inventory";
 import { seal, open } from "@/lib/db/secret-box";
 import { issueStock, addCostToLayer, stockTargetsFor, type Tx } from "./stock";
 import { saveSaleTx, saleSchema, paymentSchema, cancelSaleTx, editFinalSaleTx, payBillPointsTx, saleTotalTx, type SaleInput, requireAccounts } from "./sale-post";
@@ -182,7 +183,11 @@ export const setLineSchema = z.object({
   warrantyDays: optInt.optional(),
 });
 export const jobDiscountSchema = z.object({ jobId: z.coerce.number().int(), discountType: discType.default(null), discountValue: discValue.default(0) });
-export const removeLineSchema = z.object({ jobId: z.coerce.number().int(), lineId: z.coerce.number().int(), reason: optText(300) });
+export const removeLineSchema = z.object({ jobId: z.coerce.number().int(), lineId: z.coerce.number().int(), reason: optText(300), /** the part taken off is faulty: written off, not sold again */ defective: z.boolean().optional() });
+export const takeBackSchema = z.object({
+  jobId: z.coerce.number().int(), lineId: z.coerce.number().int(), quantity: z.coerce.number().positive("Enter the quantity").default(1), serial: optText(100),
+  condition: z.enum(["good", "defective"]), note: optText(300),
+});
 /** The warranty step of Deliver: days from the delivery day, or an explicit last day; nothing sent = the Settings default. */
 const warrantyIn = { warrantyDays: optInt.default(null), warrantyUntil: optDate, warrantyNote: optText(500) };
 const pointsIn = z.coerce.number({ message: "Enter the points to use" }).min(0, "Can't be negative").max(1_000_000_000);
@@ -1018,8 +1023,71 @@ export async function removeLine(tx: Tx, session: Session, input: z.infer<typeof
   const cur = lines.find((l) => l.lineId === input.lineId);
   if (!cur) throw new AppError("That line is no longer on the bill — reload the job");
   const saved = await saveDraft(tx, session, job, lines.filter((l) => l.lineId !== input.lineId).map((l) => l.input));
-  await logEvent(tx, session, job, null, `Removed ${cur.name}${input.reason ? ` — ${input.reason}` : ""}`);
-  return { total: saved.total };
+  // stock has not left yet (a draft bill), so a good part needs nothing; a faulty one is written off
+  let writeOff: string | null = null;
+  if (input.defective) {
+    const target = (await stockTargetsFor(tx, job.businessId, [cur.input.variationId])).get(cur.input.variationId);
+    if (!cur.manageStock || cur.input.outsideCost != null || !target) throw new AppError("Only a part from stock can be written off as defective", "defective");
+    const note = `Defective part, job ${job.jobNo} · ${cur.name}${input.reason ? ` · ${input.reason}` : ""}`;
+    writeOff = (await adjustPart(tx, session, job, { direction: "out", variationId: target.variationId, quantity: new Decimal(cur.input.quantity).mul(target.factor).toNumber(), serials: cur.input.serials, layerId: cur.input.layerId ?? null, unitCost: null, note, lineNote: "Defective — written off" })).docNo;
+  }
+  await logEvent(tx, session, job, null, `Removed ${cur.name}${input.defective ? ` — defective, written off (${writeOff})` : ""}${input.reason ? ` — ${input.reason}` : ""}`);
+  return { total: saved.total, writeOff };
+}
+
+// ───────────────────────────── old parts taken back ─────────────────────────────
+const PART_REASONS = {
+  in: { code: "repair_part_back", name: "Old part taken back (repair)", direction: "in", category: "abnormal" },
+  out: { code: "returned_not_resalable", name: "Returned – not resalable", direction: "out", category: "normal" },
+} as const;
+
+/** One stock adjustment for a repair part, with the reason made when the business does not have it. */
+async function adjustPart(tx: Tx, session: Session, job: Pick<Job, "businessId" | "locationId">, o: { direction: "in" | "out"; variationId: number; quantity: number; serials?: string[]; layerId: number | null; unitCost: number | null; note: string; lineNote: string }) {
+  const want = PART_REASONS[o.direction];
+  const find = () => tx.select({ id: s.stockAdjustmentReasons.id }).from(s.stockAdjustmentReasons).where(and(eq(s.stockAdjustmentReasons.businessId, job.businessId), eq(s.stockAdjustmentReasons.code, want.code))).limit(1);
+  let [reason] = await find();
+  if (!reason) { await tx.insert(s.stockAdjustmentReasons).values({ businessId: job.businessId, ...want }).onConflictDoNothing(); [reason] = await find(); }
+  return createAdjustmentTx(tx, session, { locationId: job.locationId, reasonId: reason!.id, docDate: today(session), referenceNo: null, notes: o.note, amountRecovered: 0,
+    lines: [{ variationId: o.variationId, direction: o.direction, quantity: o.quantity, layerId: o.layerId, unitCost: o.unitCost, lotNumber: null, expiryDate: null, note: o.lineNote, serials: o.serials?.length ? o.serials : undefined }] }, { serverCost: true });
+}
+
+/**
+ * Take a part fitted on an earlier (delivered) job of this item back from the customer: a warranty job, or a delivered
+ * job whose warranty is claimed. It comes into this job's branch at the cost it left at; a defective one is written off
+ * at once. The old bill and its money are not touched (Refund does that).
+ */
+export async function takeBackPart(tx: Tx, session: Session, input: z.infer<typeof takeBackSchema>) {
+  const job = await loadJob(tx, session, input.jobId);
+  if (job.isInternal || (!job.isWarranty && job.status !== "delivered")) throw new AppError("Parts are taken back on a warranty job or a delivered job", undefined, "CONFLICT");
+  // two jobs of the same item must not take the same unit twice
+  await tx.execute(sql`select 1 from document_lines where id = ${input.lineId} for update`);
+  const part = (await oldParts(tx, job.businessId, job.id)).find((p) => p.lineId === input.lineId);
+  if (!part || part.left <= 0) throw new AppError("That part was already taken back — reload the job", undefined, "CONFLICT");
+  const serial = part.serialised ? normaliseSerial(input.serial ?? (part.serials.length === 1 ? part.serials[0]! : "")) : "";
+  if (part.serialised && !part.serials.includes(serial)) throw new AppError("Pick the serial number / IMEI that came back", "serial");
+  const quantity = part.serialised ? 1 : input.quantity;
+  if (quantity > part.left + 0.00005) throw new AppError(`Only ${part.left} can be taken back`, "quantity");
+  const target = (await stockTargetsFor(tx, job.businessId, [part.variationId])).get(part.variationId);
+  if (!target?.own) throw new AppError("This item keeps no stock of its own — adjust stock on the item it is cut from", undefined, "STOCK");
+  const [cost] = await tx.execute<{ c: string }>(sql`select coalesce(
+    (select unit_cost from product_serials where business_id = ${job.businessId} and serial_number = ${serial}),
+    (select sum(quantity * unit_cost) / nullif(sum(quantity), 0) from stock_layer_allocations where document_line_id = ${part.lineId}),
+    (select purchase_price_exc from variations where id = ${target.variationId}), 0)::text as c`);
+  const defective = input.condition === "defective";
+  const lineNote = defective ? "Defective — written off" : "Good — back to stock";
+  const note = `Taken back from job ${part.jobNo} on job ${job.jobNo} · ${part.name}${input.note ? ` · ${input.note}` : ""}`;
+  const base = { variationId: target.variationId, quantity: new Decimal(quantity).mul(target.factor).toNumber(), serials: serial ? [serial] : undefined, unitCost: Number(cost!.c), note, lineNote };
+  const back = await adjustPart(tx, session, job, { ...base, direction: "in", layerId: null });
+  await tx.update(s.documentLines).set({ sourceLineId: part.lineId }).where(eq(s.documentLines.documentId, back.id));
+  let writeOff: string | null = null;
+  if (defective) {
+    const [layer] = await tx.execute<{ id: number }>(sql`select id::int as id from stock_layers where source_document_id = ${back.id} order by id limit 1`);
+    writeOff = (await adjustPart(tx, session, job, { ...base, direction: "out", layerId: layer?.id ?? null })).docNo;
+  }
+  const said = `Took back ${part.name}${quantity !== 1 ? ` × ${quantity}` : ""}${serial ? ` (${serial})` : ""} — ${defective ? `defective, written off (${writeOff})` : `good, back to stock (${back.docNo})`}${input.note ? ` · ${input.note}` : ""}`;
+  await logEvent(tx, session, job, null, `${said}${part.jobId !== job.id ? ` · fitted on ${part.jobNo}` : ""}`);
+  await auditLog(tx, { businessId: job.businessId, userId: session.user.id, entity: "repair_job", entityId: job.id, action: "part_taken_back", changes: { part: part.name, quantity, serial: serial || null, condition: input.condition, fittedOn: part.jobNo, stockIn: back.docNo, writeOff, note: input.note } });
+  return { stockIn: back.docNo, writeOff };
 }
 
 // ───────────────────────────── money ─────────────────────────────
@@ -1914,6 +1982,8 @@ export async function getJob(session: Session, id: number) {
     /** every time a warranty was claimed on this item's jobs, newest first */
     claims: await jobClaims(db, bid, session.business!.timeZone, job.id),
     batch: job.batchNo ? linked.filter((l) => l.batchNo === job.batchNo) : [],
+    /** parts fitted on earlier jobs of this item, to take back: on a warranty job, or a delivered job whose warranty was claimed */
+    oldParts: !job.isInternal && (job.isWarranty || job.status === "delivered") ? await oldParts(db, bid, job.id) : [],
     next: REPAIR_TRANSITIONS[job.status].filter((x) => isOpenStatus(x)),
     technicians: users.map((u) => ({ id: u.id, name: `${u.first} ${u.last ?? ""}`.trim() })),
   };

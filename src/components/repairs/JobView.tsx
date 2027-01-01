@@ -1,4 +1,5 @@
 "use client";
+import { RemovePartModal } from "./PartReturns";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { RepairJobView } from "@/lib/services/repair";
@@ -285,7 +286,11 @@ export function JobLines({ v, perms, sym }: { v: RepairJobView; perms: Perms; sy
   const open = isOpenStatus(job.status);
   const [adding, setAdding] = useState<null | "part" | "labour" | "outside">(null);
   const [edit, setEdit] = useState<{ lineId: number; quantity: string; unitPrice: string; discountType: "fixed" | "percentage"; discountValue: string; cost: string; warrantyDays: string } | null>(null);
+  const [removing, setRemoving] = useState<RepairJobView["lines"][number] | null>(null);
   const remove = (lineId: number) => {
+    // a stock part asks whether it is still good
+    const line = v.lines.find((l) => l.lineId === lineId);
+    if (line?.kind === "part") { setRemoving(line); return; }
     const reason = job.status === "ready" ? window.prompt("The job is ready — why is this line removed?") : null;
     if (job.status === "ready" && !reason) return;
     run(() => removeLineAction({ jobId: job.id, lineId, reason }), "Line removed");
@@ -339,6 +344,7 @@ export function JobLines({ v, perms, sym }: { v: RepairJobView; perms: Perms; sy
         </table>
       )}
       {adding && <AddLineModal v={v} kind={adding} perms={perms} sym={sym} onClose={() => setAdding(null)} />}
+      {removing && <RemovePartModal jobId={job.id} line={removing} needReason={job.status === "ready"} onClose={() => setRemoving(null)} />}
     </Card>
   );
 }

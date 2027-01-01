@@ -146,7 +146,7 @@ export function ClaimWarrantyModal({ v, canBackdate, onClose }: { v: RepairJobVi
         <Field label="Claimed on"><Input type="date" min={from} max={today} value={on} disabled={!canBackdate} onChange={(e) => setOn(e.target.value)} /></Field>
         <Field label="What is wrong now" required><Textarea rows={2} value={problem} onChange={(e) => setProblem(e.target.value)} placeholder="What the customer says" autoFocus /></Field>
         <div className="grid grid-cols-2 gap-1.5"><Choice on={!keep} onClick={() => setKeep(false)}>Fixed now</Choice><Choice on={keep} onClick={() => setKeep(true)}>Keep it for repair</Choice></div>
-        {keep ? <p className="text-[13px] text-ink-soft">A new warranty job is made and linked to {job.jobNo}. Choose this when parts are used.</p>
+        {keep ? <p className="text-[13px] text-ink-soft">A new warranty job is made and linked to {job.jobNo}. Choose this when parts are changed: the old part can be taken back there.</p>
           : <Field label="What was done"><Textarea rows={2} value={done} onChange={(e) => setDone(e.target.value)} placeholder="Connector cleaned and tested (optional)" /></Field>}
         {err && <Alert>{err}</Alert>}
         <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={onClose}>Back</Button><Button type="submit" disabled={pending || !problem.trim()}>{pending ? "Saving…" : keep ? "Save and make the job" : "Save claim"}</Button></div>

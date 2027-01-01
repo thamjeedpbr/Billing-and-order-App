@@ -1,4 +1,5 @@
 import "server-only";
+import { takenBackQty } from "./repair-claims";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import Decimal from "decimal.js";
@@ -76,10 +77,12 @@ export async function createSaleReturnTx(tx: Tx, session: Session, input: z.infe
   const lines = await tx.select().from(s.documentLines).where(eq(s.documentLines.documentId, sale.id)).for("update");
   const targets = await stockTargetsFor(tx, bid, lines.map((l) => l.variationId)); // own stock, the raw product's, or none
   const at = atLocalDate(input.docDate, session.business!.timeZone);
+  // parts a repair took back from the customer are already in stock: they can't come back a second time
+  const taken = await takenBackQty(tx, bid, lines.map((l) => l.id));
   const computed: ComputedLine[] = []; const ops: Array<{ line: typeof lines[number]; qty: Decimal; resalable: boolean; serials?: string[] }> = []; let n = 1;
   for (const inp of input.lines) {
     const l = lines.find((x) => x.id === inp.lineId); const qty = new Decimal(inp.quantity); if (!l || qty.lte(0)) continue;
-    const returnable = new Decimal(l.quantity).minus(l.quantityReturned); if (qty.gt(returnable)) throw new AppError(`Line ${l.lineNo}: only ${returnable} can be returned`);
+    const returnable = new Decimal(l.quantity).minus(l.quantityReturned).minus(taken.get(l.id) ?? 0); if (qty.gt(returnable)) throw new AppError(`Line ${l.lineNo}: only ${returnable} can be returned`);
     computed.push({ lineNo: n++, variationId: l.variationId, description: null, note: inp.note, unitId: l.unitId, quantity: qty.toString(), unitPriceBeforeDiscount: l.unitPriceBeforeDiscount, lineDiscountType: l.lineDiscountType as "fixed" | "percentage" | null, lineDiscountValue: l.lineDiscountValue, unitPriceExc: l.unitPriceExc, taxCategoryId: l.taxCategoryId, taxRate: l.taxRate, unitTax: l.unitTax,
       taxBreakup: l.taxBreakup.map((c) => ({ ...c, amount: new Decimal(c.amount).div(l.quantity).mul(qty).toDecimalPlaces(4).toString() })), unitPriceInc: l.unitPriceInc, lineTotal: qty.mul(l.unitPriceInc).toDecimalPlaces(4).toString(), lineTax: qty.mul(l.unitTax).toDecimalPlaces(4).toString(), lineExc: qty.mul(l.unitPriceExc).toDecimalPlaces(4).toString(), lotNumber: l.lotNumber, mfgDate: l.mfgDate, expiryDate: l.expiryDate, sellPriceInc: null });
     ops.push({ line: l, qty, resalable: inp.resalable, serials: await checkReturnSerials(tx, session, { lineNo: l.lineNo, lineId: l.id, qty, serials: inp.serials, kind: "sale" }) });
