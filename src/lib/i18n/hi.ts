@@ -78,6 +78,13 @@ export const hi: Record<string, string> = {
   "📒 Pay later — pick the customer": "📒 बाद में देंगे — ग्राहक चुनें",
   "← Back": "← पीछे",
   "Use {amount} already paid by {name}": "{name} के पहले दिए {amount} इस्तेमाल करें",
+  "Use points": "पॉइंट इस्तेमाल करें",
+  "Has {points}. Up to {most} here = {amount}": "{points} पॉइंट हैं। यहाँ {most} तक = {amount}",
+  "{points} points. They can be used from {min} points.": "{points} पॉइंट। {min} पॉइंट से इस्तेमाल कर सकते हैं।",
+  "Use at most {most} points, in steps of {step}": "ज़्यादा से ज़्यादा {most} पॉइंट, {step} के हिसाब से",
+  "Points to use": "इस्तेमाल के पॉइंट",
+  "Fewer points": "पॉइंट घटाएँ",
+  "More points": "पॉइंट बढ़ाएँ",
   "Cash": "नकद",
   // multi-pay
   "Multi-pay": "कई तरीकों से",

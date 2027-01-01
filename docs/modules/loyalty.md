@@ -1,6 +1,6 @@
 # Module — Customer loyalty points (plan, 2026-12-07)
 
-Status: **L1 (earning) is built** (docs/17), with a rate for repairs since 2026-12-28 (§5a). **Paying with points is built for repair bills** (2027-01-01, §6a); on the POS, the sale screen and Android it is still a plan, as are L3–L5. Decisions in §11 settled 2026-12-07 (the recommended answers). Mock-up: `docs/mockups/loyalty.html`.
+Status: **L1 (earning) is built** (docs/17), with a rate for repairs since 2026-12-28 (§5a). **Paying with points is built for repair bills** (§6a) **and on the POS** (§6b), both 2027-01-01; on the sale screen it is still a plan, as are L3–L5. Decisions in §11 settled 2026-12-07 (the recommended answers). Mock-up: `docs/mockups/loyalty.html`.
 
 Customers earn points on what they buy, see them on the bill, at the counter and in the online store, and spend them:
 on a bill, or by moving them into their wallet as money. Each business sets its own rates, and can give more (or no)
@@ -191,6 +191,21 @@ What is built of §6, for repairs. Service: `lib/services/loyalty-pay.ts`; rules
 - **Reports**: "Loyalty points used" in Profit & loss, by day, by module and by branch. Points are not counted as money
   collected (dashboard, staff performance, sales summary, day closing); they stay a line of their own by method.
 
+## 6b. Points on the POS (2027-01-01)
+The same service and rules as §6a; only the ways in are new.
+
+- **Where**: the payment window of a cart billed now, of a kept bill and of an order being billed, on the Classic and the
+  Simple screen (`PointsRow`; Simple: `pos/simple/SimplePoints.tsx`, one big button, then − / + by the shop's step). The
+  POS also runs in the Android app, which shows the same pages.
+- **Look-up**: the window asks `customerPoints` for the balance and rules when it opens (`PointsAsk` + `usePointsOffer`).
+  Null = no row: walk-in, module off, no `loyalty.redeem`, or a PC that keeps its own copy of the data.
+- **Posting**: `points` on `saveSale` and `invoiceFromOrder` → `saveSaleTx(…, { points })`. They are not part of
+  `saleSchema`, so the API and AI connector cannot send them. A cart sent twice (`clientKey`) spends them once.
+- **Max share** is measured on what is left after an advance and the wallet.
+- **Order added to today's bill**: its Points payment moves with it, like the money.
+- **Not offered** on money taken before the kitchen has the order, or on an advance for a later day, as with the wallet:
+  the weight, so the bill, may still change. They can be used when that order is billed. Practice mode offers none.
+
 ## 7. Points to wallet
 
 Customer page › Loyalty › **Move to wallet** (permission `loyalty.transfer`), or the customer themselves in the online
@@ -307,7 +322,7 @@ All under the existing customer sign-in (`Authorization: Bearer`, WhatsApp code)
 | Phase | What |
 |---|---|
 | L1 ✅ built 2026-12-07 | Module, settings, category rules, ledger, earning engine on all sale paths, customer Loyalty tab, add / deduct, POS display, bill print fields, permissions, tests |
-| L2 (repairs ✅ 2027-01-01, §6a) | Points tender on POS / sale screen / Android, cancel / return / refund paths, books (Loyalty rewards ledger) |
+| L2 (repairs §6a and POS §6b ✅ 2027-01-01) | Points tender on POS / sale screen / Android, cancel / return / refund paths, books (Loyalty rewards ledger) |
 | L3 | Move to wallet (staff), reports, dashboard liability |
 | L4 | Store API (§8) incl. held points on orders, self-service to wallet, openapi + developer pack |
 | L5 | Expiry job + reminders, promotions with dates, offline spending conflicts, past-bills backfill |

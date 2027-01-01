@@ -1,13 +1,31 @@
 "use client";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import Decimal from "decimal.js";
 import { Alert, Button } from "@/components/ui";
 import { Modal } from "@/components/ui/Modal";
 import { fmt } from "@/components/documents/money";
+import { customerPoints } from "@/lib/services/sales";
 import { fmtPts, redeemLimit, type RedeemRules } from "@/lib/loyalty-config";
 
 /** What a payment window needs to offer the customer's points (modules/loyalty.md §6). */
 export type PointsOffer = { balance: string; rules: RedeemRules; /** the whole bill */ billTotal: string | number; /** points money already on it */ used?: string };
+
+/** Or only the bill: the window looks up the customer's points itself (the POS, where the customer is picked on the spot). */
+export type PointsAsk = { billTotal: string | number };
+
+/** The offer a payment window shows: given ready-made, or looked up for its customer. Null until known, or not offered. */
+export function usePointsOffer(points: PointsOffer | PointsAsk | null | undefined, customer: { id?: number | null; isDefault?: boolean | null } | null | undefined): PointsOffer | null {
+  const ready = points && "rules" in points ? points : null;
+  const id = points && !ready && customer?.id && !customer.isDefault ? Number(customer.id) : null;
+  const [found, setFound] = useState<{ id: number; balance: string; rules: RedeemRules } | null>(null);
+  useEffect(() => {
+    if (!id) return;
+    let live = true;
+    customerPoints(id).then((v) => { if (live) setFound(v && { id, ...v }); }).catch(() => {});
+    return () => { live = false; };
+  }, [id]);
+  return ready ?? (points && found && found.id === id ? { balance: found.balance, rules: found.rules, billTotal: points.billTotal } : null);
+}
 
 const num = (v: string) => { try { const d = new Decimal(v || 0); return d.isNaN() ? new Decimal(0) : d; } catch { return new Decimal(0); } };
 /** The most points that can go on the bill, and what a number of points is worth. The server checks the same rules again. */

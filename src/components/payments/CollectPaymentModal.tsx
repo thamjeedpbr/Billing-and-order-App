@@ -10,7 +10,7 @@ import { fmt, nowLocal } from "@/components/documents/money";
 import { useReceiptPrint } from "@/components/pos/receipt-print";
 import { displayTimeZone } from "@/lib/format";
 import type { SplitLine } from "@/lib/payments/multi-pay";
-import { PointsRow, pointsProblem, pointsWorth, type PointsOffer } from "@/components/loyalty/UsePoints";
+import { PointsRow, pointsProblem, pointsWorth, usePointsOffer, type PointsAsk, type PointsOffer } from "@/components/loyalty/UsePoints";
 import { methodIcon, MultiPay, PayTheRest } from "./MultiPay";
 
 const D = (v: string | number | null | undefined | Decimal) => {
@@ -85,7 +85,7 @@ export interface CollectPaymentModalProps {
   /** The most the wallet may cover here (a contact payment: only open bills can take wallet money). */
   walletCap?: string | number;
   /** Offer the customer's loyalty points: what they are worth comes off the amount; the number arrives as `meta.points`. */
-  points?: PointsOffer | null;
+  points?: PointsOffer | PointsAsk | null;
   /** No fixed amount (a wallet top-up): the banner shows what is typed under this label. Pass total "0". */
   openAmount?: string;
   /** Editing a recorded payment: the sheet opens with its method, account, amount, reference, date and note. */
@@ -120,7 +120,7 @@ export function CollectPaymentModal({
   extra,
   wallet = false,
   walletCap,
-  points = null,
+  points: pointsProp = null,
   openAmount,
   initial,
   single = false,
@@ -141,6 +141,7 @@ export function CollectPaymentModal({
   const walletOn = !!walletSide && (walletSide === "supplier" ? paying : !paying) && !!customer?.id && !customer?.isDefault;
   const walletUse = useWallet && walletAvail ? Decimal.max(Decimal.min(D(walletAmt), walletAvail, D(billStr)), 0) : new Decimal(0);
   // Points: as the wallet, what they are worth comes off the bill (never ticked by itself: the customer decides)
+  const points = usePointsOffer(pointsProp, customer);
   const [usePts, setUsePts] = useState(false);
   const [pts, setPts] = useState("");
   const ptsDue = Decimal.max(D(billStr).minus(walletUse), 0).toFixed(2);

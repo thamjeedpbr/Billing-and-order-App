@@ -266,7 +266,7 @@ type OrderPayment = { paymentMethodId: number; accountId?: number | null; amount
  * over the final (re-weighed) total is refunded in the same method.
  */
 /** `appendTo`: add this order to the customer's bill from today instead of a new bill (todaysBillForOrder offers it). */
-async function internalInvoiceFromOrder(input: { orderId: number; contactId?: number; payments: OrderPayment[]; markDelivered?: boolean; requirePaid?: boolean; forceKitchen?: boolean; appendTo?: number | null; walletAmount?: number }, session: Session) {
+async function internalInvoiceFromOrder(input: { orderId: number; contactId?: number; payments: OrderPayment[]; markDelivered?: boolean; requirePaid?: boolean; forceKitchen?: boolean; appendTo?: number | null; walletAmount?: number; points?: number }, session: Session) {
   if (!can(session, "sale.create")) throw new AppError("You need permission: sale.create");
   const db = await getDb();
   const bid = session.business!.id;
@@ -339,7 +339,7 @@ async function internalInvoiceFromOrder(input: { orderId: number; contactId?: nu
     if (input.requirePaid && unpaid.gt(0.005)) {
       throw new AppError(`Order has an unpaid balance of ${unpaid.toFixed(2)}. Please collect payment before delivering.`);
     }
-    const inv = await saveSaleTx(tx, session, parsed.data, { unnumbered: !!input.appendTo, signLater: true });
+    const inv = await saveSaleTx(tx, session, parsed.data, { unnumbered: !!input.appendTo, signLater: true, points: input.points });
 
     // Move the advance to the invoice, capped at what the new payments left open; refund anything above it.
     // saveSaleTx allocated max(total − advance, 0) − due of new money, so the room left for the advance is:
@@ -450,6 +450,8 @@ export const invoiceFromOrder = action({
     appendTo: z.coerce.number().int().nullable().default(null),
     /** Pay part of the bill from the customer's wallet (their advances). */
     walletAmount: z.coerce.number().min(0).default(0),
+    /** Loyalty points the customer pays with (modules/loyalty.md §6b). */
+    points: z.coerce.number().min(0).default(0),
   }),
   permission: 'sales_order.create_invoice',
   run: async (input, session) => {

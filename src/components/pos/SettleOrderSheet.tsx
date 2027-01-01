@@ -34,7 +34,7 @@ export function SettleOrderSheet({
   /** What went wrong with the last attempt, shown in the sheet. */
   error?: string | null;
   onClose: () => void;
-  onConfirm: (payments: Pay[], meta?: { wallet: number }) => void;
+  onConfirm: (payments: Pay[], meta?: { wallet: number; points?: number }) => void;
   onRequestCustomer?: () => void;
 }) {
   const PaySheet = simple ? SimplePaySheet : CollectPaymentModal;
@@ -108,6 +108,7 @@ export function SettleOrderSheet({
       onRequestCustomer={onRequestCustomer}
       onConfirm={onConfirm}
       wallet
+      points={{ billTotal: order.grandTotal }}
     />
   );
 }
