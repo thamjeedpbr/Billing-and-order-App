@@ -178,3 +178,6 @@ Mock-up: `docs/mockups/ai-side-panel.html`. Code: `components/shell/AiAssistant.
 ## POS orders and the shop's day — 2027-01-01
 - `how_to` has the steps for: taking an order and the money later, the order bill / QR / kitchen slip, the Weigh button, the POS sales list, opening the register before billing, and the time the day starts. Settings stay out of an assistant's reach: it explains, a person presses Save.
 - `get_current_user` also returns `shop_day` and `day_starts_at`. `today`, `yesterday` and the other periods of `run_report` follow the shop's day; tax reports and the account book keep the calendar date.
+
+## Correcting bills, the edit limit and the QR menu — 2027-01-01
+`how_to` has the steps for: editing a sales bill, Edit bill on a delivered repair and on a billed rental, Fix on a wrong payment, the edit limit (company and role), setting up the QR menu, and sending an offer. All of it stays in the app: the assistant explains and gives the link, a person presses Save. A guide may name its `module` when the permission it needs belongs to another part (a rental's bill needs `sale.update`), so a module that is off is told first.
