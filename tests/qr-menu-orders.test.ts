@@ -5,6 +5,10 @@ import { DEFAULT_ORDER, guestStage, matchLines, payments, qrOrderSchema, qrOrder
 
 /** docs/41 §5, §6, §9 — ordering from a table's code: the rules, then the service on a database of its own. */
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, getAll: () => [], set: () => {}, delete: () => {} }), headers: async () => new Headers({ host: "erp.example.com" }) }));
+const pinged = vi.hoisted(() => [] as unknown[]);
+const pulled = vi.hoisted(() => ({ n: 0 }));
+vi.mock("../src/lib/sync/ping", () => ({ pingSync: (b: unknown) => void pinged.push(b) }));
+vi.mock("../src/lib/sync/client", () => ({ rememberDeviceToken: () => {}, runSync: async () => ({ ok: true, phase: "synced", pulled: pulled.n }) }));
 vi.mock("next/cache", async (orig) => ({ ...(await orig<object>()), revalidatePath: () => {} }));
 
 describe("QR ordering rules", () => {
@@ -144,5 +148,23 @@ const dbUrl = (name: string) => { const u = new URL(testUrl); u.pathname = `/${n
     expect(JSON.stringify(o)).not.toMatch(/contact|mobile|phone/i);
     await db.update(s.tables_).set({ qrToken: null }).where(eq(s.tables_.qrToken, second)); expect(await qr.guestOrder(second, o.id)).toMatchObject({ stage: "waiting" }); expect(await refused(second, cart())).toBeTruthy();
     void other;
+  });
+
+  it("rings on a shop's PC: a guest's order wakes the PCs, and the PC tells its own screens what came down", async () => {
+    pinged.length = 0;
+    const first = cart(); await placed(table, first); expect(pinged).toEqual([me.business.id]);
+    await placed(table, first); expect(pinged).toHaveLength(1); // the same order sent twice
+    await clear();
+
+    vi.stubEnv("APP_RUNTIME", "desktop"); vi.stubEnv("JOB_RUNNER_SECRET", "test-runner-secret"); vi.stubEnv("APP_SECRET", "test-app-secret-0123456789");
+    try {
+      const { liveBus } = await import("../src/lib/desktop/bus"), { liveTopic } = await import("../src/lib/live"), { POST } = await import("../src/app/api/sync/run/route");
+      const heard: string[] = [];
+      for (const kind of ["orders", "repairs"] as const) liveBus().on((await liveTopic(id.loc, kind)).topic, () => heard.push(kind));
+      const run = async () => (await POST(new Request("http://127.0.0.1/api/sync/run", { method: "POST", headers: { authorization: "Bearer test-runner-secret" }, body: JSON.stringify({ appUrl: "https://erp.example.com", token: "t".repeat(44) }) }))).status;
+      expect(await run()).toBe(200); expect(heard).toEqual([]); // nothing came down
+      pulled.n = 3;
+      expect(await run()).toBe(200); expect(heard.sort()).toEqual(["orders", "repairs"]);
+    } finally { vi.unstubAllEnvs(); }
   });
 });

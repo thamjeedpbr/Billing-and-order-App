@@ -1,4 +1,5 @@
 import "server-only";
+import { sql } from "drizzle-orm";
 import { sign } from "@/lib/auth/signing";
 
 /**
@@ -53,6 +54,27 @@ export async function notifyWhatsapp(): Promise<void> {
     const { ctx } = await getCloudflareContext({ async: true });
     ctx.waitUntil(p);
   } else await p;
+}
+
+/**
+ * An order changed by a customer, not by a signed-in person (QR menu, online store, a payment coming in): the website's
+ * screens as usual, and the company's PCs are told to sync now. A staff action tells the PCs by itself (lib/actions.ts).
+ */
+export async function notifyOutsideOrder(businessId: number, locationId: number | null | undefined): Promise<void> {
+  (await import("@/lib/sync/ping")).pingSync(businessId);
+  await notifyLocation(locationId);
+}
+
+/**
+ * Changes came in by sync, so no action told this server's screens: every open order (and repair) screen of the business
+ * looks again. On a PC after it pulled; on the website after a PC sent an order. Never throws.
+ */
+export async function notifyScreens(businessId: number, kinds: LiveKind[]): Promise<void> {
+  try {
+    const { getDb } = await import("@/lib/db/client");
+    const rows = await (await getDb()).execute<{ id: number }>(sql`select id from locations where business_id = ${businessId} and deleted_at is null`);
+    await Promise.all(rows.flatMap((r) => kinds.map((k) => send(Number(r.id), k))));
+  } catch (e) { console.error("live", e instanceof Error ? e.message : e); }
 }
 
 /** Tell every screen of this location that orders changed, and the phones that asked to hear of it (docs/41 §8). Call after the transaction commits; never blocks the response. */

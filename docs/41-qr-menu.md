@@ -148,7 +148,9 @@ trying it: nobody is charged, so it doesn't count as a way to order, and the gue
   "Silence for 1 minute" stays. Same on admin, normal POS, simple POS, and the desktop app.
 - The alarm needs the app open on at least one device. For when it isn't, each phone or computer can switch on a message for new
   orders: Settings › Order alerts › This device. It needs the website in Chrome or Edge; the Android app can't yet (§13).
-- **Desktop with cloud sync**: the order reaches the PC in about a second and rings there; accepting on the PC tells
+- **Desktop with cloud sync**: a guest's order wakes the company's PCs (`notifyOutsideOrder`, `lib/live.ts`), which pull it and tell their own
+  screens (`/api/sync/run` → `notifyScreens`): it reaches the PC in about a second and rings there, also on tablets using that PC, and with the
+  window minimised. Then the app shows a system notification too (`window.desktop.orderAlert`; desktop versions after 0.2.138); accepting on the PC tells
   the guest through the same sync. **With the shop's internet down, or a PC-only (setup A) company**, guests can't
   reach the menu on the internet. The Accept screen says when the guest has not been told yet.
 

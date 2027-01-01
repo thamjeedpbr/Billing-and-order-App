@@ -5,7 +5,7 @@ import { getDb, schema as s } from "@/lib/db/client";
 import { PUBLIC_TOKEN_RE } from "@/lib/db/tenant";
 import { customerBalanceSql } from "@/lib/services/customer-balance";
 import { autoAcceptOnline } from "@/lib/services/order-flow";
-import { notifyLocation } from "@/lib/live";
+import { notifyOutsideOrder } from "@/lib/live";
 import { keysOf, paymentAccountOf, recordOnlinePaymentTx, type Mode, type PaymentAccount } from "@/lib/services/online-pay";
 import { rzp, toSubunits, validPaymentSignature, type RzpKeys, type RzpPayment } from "@/lib/razorpay";
 import { readBody, StoreApiError, type StoreCtx } from "./api";
@@ -128,7 +128,7 @@ export async function settleRzpPayment(businessId: number, onlineId: number, key
     if (op?.purpose === "order" && op.id) {
       await autoAcceptOnline(businessId, op.id);
       const [d] = await db.select({ locationId: s.documents.locationId }).from(s.documents).where(eq(s.documents.id, op.id));
-      if (d?.locationId) await notifyLocation(d.locationId); // the shop's screens show it paid (a QR order starts to ring now)
+      if (d?.locationId) await notifyOutsideOrder(businessId, d.locationId); // the shop's screens show it paid (a QR order starts to ring now)
     }
     return "paid";
   }

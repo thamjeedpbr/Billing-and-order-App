@@ -8,6 +8,8 @@ type DesktopBridge = {
   isDesktop: true; platform: string;
   /** `ask`: the system's print dialog this once, whatever printer is chosen (newer desktop apps — those with `printers`). */
   print: (kind: "receipt" | "document", o?: { ask?: boolean }) => Promise<{ ok: boolean; error?: string }>;
+  /** Windows / Mac app, newer versions: a system notification for a new order while the window is not in front. */
+  orderAlert?: (v: { title: string; body: string }) => Promise<boolean>;
   /** Windows / Mac app, newer versions: "Printer for this counter" — the same choice as the app's Printers menu. */
   printers?: PrintersBridge;
   /** The company's shop PC list, handed to the shell while online so it knows where to go offline (docs/18 §7d). Older apps lack it. */

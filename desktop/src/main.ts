@@ -220,7 +220,8 @@ function lockDown(wc: WebContents) {
 }
 
 function createWindow() {
-  main = new BrowserWindow({ width: 1366, height: 860, minWidth: 1024, minHeight: 640, show: false, title: "Quikpair ERP", webPreferences: webPreferences() });
+  main = new BrowserWindow({ width: 1366, height: 860, minWidth: 1024, minHeight: 640, show: false, title: "Quikpair ERP",
+    webPreferences: { ...webPreferences(), backgroundThrottling: false } }); // a minimised window still hears new orders and rings
   main.once("ready-to-show", () => main?.show());
   main.maximize();
   main.on("closed", () => { main = null; });
@@ -320,6 +321,8 @@ async function testPrint(kind: PrinterKind, chosen: string | null): Promise<{ ok
   } catch (err) { return { ok: false, error: errText(err) }; } finally { w.destroy(); }
 }
 
+/** kept while shown: a collected notification loses its click */
+let orderNote: Notification | null = null;
 function ipc() {
   // window.desktop.aiPanel (docs/26 › AI button): the chat website beside the app's own page, main window only
   ipcMain.handle("desktop:ai-panel", async (e, op: AiOp) => {
@@ -334,6 +337,20 @@ function ipc() {
     const chosen = o?.ask ? null : kind === "receipt" ? config.receiptPrinter : config.documentPrinter;
     const missing = chosen ? missingPrinter(chosen, await e.sender.getPrintersAsync().catch(() => [])) : null;
     return missing ? { ok: false, error: missing } : printContents(e.sender, kind, chosen);
+  });
+  // window.desktop.orderAlert: a new order while this window is not in front (OrderAlerts.tsx). The page makes the sound.
+  ipcMain.handle("desktop:order-alert", (e, v: { title?: unknown; body?: unknown }) => {
+    const w = main;
+    if (!w || w.isDestroyed() || e.sender !== w.webContents || !isAppUrl(e.sender.getURL()) || typeof v?.title !== "string") return false;
+    if (w.isFocused()) return false;
+    w.flashFrame(true);
+    w.once("focus", () => w.flashFrame(false));
+    if (!Notification.isSupported()) return false;
+    orderNote?.close();
+    orderNote = new Notification({ title: v.title.slice(0, 80), body: typeof v.body === "string" ? v.body.slice(0, 200) : "", silent: true });
+    orderNote.on("click", () => { if (w.isDestroyed()) return; if (w.isMinimized()) w.restore(); w.show(); w.focus(); });
+    orderNote.show();
+    return true;
   });
   // window.desktop.printers ("Printer for this counter"): the same choice as the Printers menu, for every company on this PC
   ipcMain.handle("desktop:printers", async (e, op: { op: "list" } | { op: "set"; kind: unknown; name: unknown } | { op: "test"; kind: unknown }) => {
@@ -1408,6 +1425,7 @@ else {
   app.on("second-instance", () => { if (main) { if (main.isMinimized()) main.restore(); main.focus(); } });
   app.on("web-contents-created", (_e, wc) => lockDown(wc));
   app.whenReady().then(async () => {
+    if (process.platform === "win32") app.setAppUserModelId("com.quikpair.billing"); // electron-builder.yml appId: Windows shows notifications only for a known app
     config = loadConfig();
     permissions();
     // this PC's id on every request to a shop PC: as its counter, or a website counter falling back to it (docs/18 §7h)
