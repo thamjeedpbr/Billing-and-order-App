@@ -306,6 +306,8 @@ run("AI connector review forms over /mcp", () => {
     expect(theirs.not_allowed).toContain("role");
     expect(theirs.can_do_it_here).toBeUndefined();
     expect((await tool("how_to", { question: "rent something out" })).v.guides[0].not_allowed).toContain("switched off");
+    // editing a rental's bill needs a sales permission, yet belongs to a module that is off here
+    expect((await tool("how_to", { question: "edit the bill of a rental" })).v.guides[0]).toMatchObject({ title: "Edit the bill of a rental", not_allowed: expect.stringContaining("switched off") });
     expect((await tool("how_to", { question: "zzz qqq" })).v.topics.length).toBeGreaterThan(10);
   });
 });

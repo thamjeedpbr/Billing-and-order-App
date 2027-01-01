@@ -1,4 +1,4 @@
-import { readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { describe, it, expect } from "vitest";
 import { GUIDES, matchGuides } from "../src/lib/mcp/how-to";
 import { MUST, SHOW } from "../src/lib/mcp/review";
@@ -371,6 +371,38 @@ describe("how-to guides and forms (docs/26 slice 6)", () => {
     expect(first("how to pay salary")).toBe("Pay salaries (payroll)");
     expect(first("run a production batch")).toBe("Make a production batch");
     expect(matchGuides("what is the weather")).toEqual([]);
+  });
+  it("finds the guides for correcting a bill, the edit limit and the QR menu", () => {
+    const first = (q: string) => matchGuides(q)[0]?.title;
+    expect(first("how do I edit a delivered repair's bill")).toBe("Edit the bill of a delivered repair");
+    expect(first("wrong labour charge on a repair that is already delivered")).toBe("Edit the bill of a delivered repair");
+    expect(first("change the late fee after the rental is billed")).toBe("Edit the bill of a rental");
+    expect(first("how to edit a sales bill")).toBe("Edit a sales bill");
+    expect(first("edit bill")).toBe("Edit a sales bill");
+    expect(first("payment was UPI but I entered cash")).toBe("Fix a wrong payment on a bill");
+    expect(first("how many days can staff edit a bill")).toBe("Set how long staff can edit bills (edit limit)");
+    expect(first("print the QR codes for my tables")).toBe("Set up the QR menu");
+    expect(first("send an offer to guests")).toBe("Send an offer to QR menu guests");
+    // the older guides still win their own questions
+    expect(first("deliver a repair")).toBe("Deliver a repair and bill it");
+    expect(first("take back a rental")).toBe("Take a rental back and settle it");
+    expect(first("make a bill")).toBe("Make a sales bill");
+  });
+  it("those guides name buttons and fields that are on the screens", () => {
+    const at: Record<string, [files: string[], names: string[]]> = {
+      "Edit the bill of a delivered repair": [["repairs/EditBill", "repairs/JobView", "payments/OverPaid"], ["Edit bill", "Remove", "+ Part", "+ Outside part", "+ Labour", "Job discount", "New total", "Save bill", "Keep as advance", "Give back now"]],
+      "Edit the bill of a rental": [["rentals/EditRentalBill", "rentals/RentalActions", "payments/OverPaid"], ["Edit bill", "Rent", "Late fee", "Damage / loss", "Discount on the rental", "Why", "New total", "Save bill", "Give back now", "Bill so far"]],
+      "Fix a wrong payment on a bill": [["payments/FixPayment"], ["Fix", "Save"]],
+      "Set how long staff can edit bills (edit limit)": [["settings/RoleForm", "../app/(app)/settings/business/BusinessForm"], ["Edit / delete bills for (days)", "Edit limit", "Same as company", "Own number of days", "Any time", "Save changes"]],
+      "Set up the QR menu": [["qr-menu/ArrangeMenu", "qr-menu/ArrangeModals", "qr-menu/TablesCodes", "qr-menu/MenuSettings", "shell/nav"], ["Arrange menu", "Add products", "Tables & codes", "Add tables", "Print all codes", "QR menu settings", "Menu design", "Sold out today", "Save"]],
+      "Send an offer to QR menu guests": [["qr-menu/Offers", "qr-menu/MenuSettings", "qr-menu/ArrangeMenu", "../app/(app)/qr-menu/offers/page"], ["+ New offer", "Now", "At a time", "Send now", "Set to send", "Ask to receive offers", "Add offer", "Add banner"]],
+    };
+    const wrong = Object.entries(at).flatMap(([title, [files, names]]) => {
+      const steps = GUIDES.find((x) => x.title === title)?.steps.join(" ") ?? "";
+      const screens = files.map((f) => readFileSync(`src/components/${f}${f.endsWith("nav") ? ".ts" : ".tsx"}`, "utf8")).join("\n");
+      return names.flatMap((n) => [...(steps.includes(n) ? [] : [`${title}: the steps don't say ${n}`]), ...([`>${n}<`, `"${n}"`, `>${n} (`].some((x) => screens.includes(x)) ? [] : [`${title}: no ${n} on the screens`])]);
+    });
+    expect(wrong).toEqual([]);
   });
   it("the form's own field lists name real fields", () => {
     const has = (schema: unknown, path: string): boolean => {
