@@ -850,3 +850,7 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - The sales and purchase lists' From / To were UTC days; they are now the shop's own days.
 - "Cutting" and the chicken picture are gone from the screens.
 - No migration, no new permission. Tests: `tests/pos-orders.test.ts`, `tests/pos-orders-db.test.ts`, `tests/shop-day.test.ts`.
+
+## AI connector: guides for correcting bills and the QR menu — 2027-01-01 — docs/26
+- `how_to` explains editing a bill (sales, repairs, rentals), Fix on a payment, the edit limit, the QR menu and its offers. No new AI action, migration or permission.
+- Tests: `tests/mcp.test.ts` (also checks the button names against the screens), `tests/mcp-review.test.ts`.
