@@ -881,3 +881,9 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 ## POS: take the money without printing — 2027-01-01 — docs/43 §3.2
 - The payment screen has *DONE, NO PRINT* beside *DONE & PRINT* (Classic: *Bill, no print*), for a cart, an order, a kept bill and Multi-pay. Shown while the bill prints by itself; the bill can still be printed from the last screen or SALES.
 - Settings › POS settings says more plainly that an order prints a slip for the customer and one for the kitchen. No migration, no new permission.
+
+## POS: discounts while ordering, bills still to pay — 2027-01-01 — docs/22 §4.3, docs/43 §3.4
+- Simple POS: *+ Discount* in the cart (the whole bill or order) and in an item's window (off the price of each piece / kg), before ORDER or PAY. Same permission (`pos.discount`) and the person's maximum discount as before.
+- Prints: the order bill shows the items' discounts, *Items total* and *Discount*; every 80 / 58 mm receipt shows an item's discount under it (off with the template's Discount column).
+- SALES on both screens: All · Paid · Due and a *Pay* button on a bill still due (`addSalePayments`, `sale.add_payment`). ORDERS on the Simple screen links to them. No migration, no new permission.
+- Tests: `tests/pos-orders-db.test.ts`, `tests/print-templates.test.ts`.

@@ -157,6 +157,16 @@ describe("country templates", () => {
     const h = html(createElement(TEMPLATES["a4.india"].Component, { doc: doc(IN, { flags: { showHsn: false, showDisc: false, showTax: false } }), s: settingsOf("a4.india") }));
     expect(h).toContain("Bill of Supply");
   });
+  it("a discount on one item prints under it on every receipt, unless the shop hides the Discount column", () => {
+    const line = { ...doc(IN).lines[0]!, qty: "2", rateInc: "90.00", amount: "180.00", discLabel: "10%", discInc: { price: "100.00", off: "20.00", label: "10%" } };
+    for (const k of ["t80.standard", "t80.india", "t80.market-india"] as const) {
+      const d = doc(IN, { kind: "pos_bill", lines: [line] });
+      expect(html(createElement(TEMPLATES[k].Component, { doc: d, s: settingsOf(k) })), k).toContain("Price 100.00 · Discount 10% −20.00");
+      expect(html(createElement(TEMPLATES[k].Component, { doc: d, s: resolveSettings(TEMPLATES[k].defaults, { columns: { discount: false } }, TEMPLATES[k].locks) })), k).not.toContain("−20.00");
+      expect(html(createElement(TEMPLATES[k].Component, { doc: doc(IN, { kind: "pos_bill" }), s: settingsOf(k) })), k).not.toContain("Price 1");
+    }
+    expect(html(createElement(TEMPLATES["t80.saudi"].Component, { doc: doc(SA, { kind: "pos_bill", lines: [line] }), s: settingsOf("t80.saudi") }))).toContain("الخصم");
+  });
   it("t80.market: numbered lines, MRP (or the shop's own price name), GST / VAT table by rate, payments side by side", () => {
     const lines = [
       { id: 1, name: "Onion", sku: "585124", hsn: "07031010", qty: "1.18", unit: "kgs", rateExc: "46.00", discExc: "0.00", taxable: "54.05", taxRate: 0, tax: "0.00", amount: "54.05", rateInc: "46.00", margin: false },

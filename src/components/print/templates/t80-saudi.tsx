@@ -11,7 +11,7 @@
  */
 import { printFormat } from "@/lib/print/format";
 import type { PrintDoc } from "@/lib/print/doc";
-import { AR, heading, label, numberLabelOf, sellerNames } from "@/components/print/blocks/common";
+import { AR, heading, label, lineDiscountText, numberLabelOf, sellerNames } from "@/components/print/blocks/common";
 import { F, Sections, totalRows } from "@/components/print/blocks/a4";
 import { ColumnHead, FieldSlot } from "@/components/print/arrange";
 import { fieldShown, orderColumns, type TemplateSettings } from "@/lib/print/settings";
@@ -205,6 +205,7 @@ function Lines({ doc, s }: { doc: PrintDoc; s: TemplateSettings }) {
             <td key={k} style={w.item ? undefined : { width: "46%" }}>
               {r.name}
               {r.nameAr && <div className="ar" dir="rtl" lang="ar" style={{ textAlign: "right" }}>{r.nameAr}</div>}
+              {s.columns.discount && r.discInc && <div style={small}>{lineDiscountText(r.discInc, true)}</div>}
               {r.note && <div style={{ ...small, whiteSpace: "pre-wrap" }}>{r.note}</div>}
               {r.usedNote && <div style={small}>{r.usedNote}</div>}
               {s.columns.serial && r.serials && <div style={{ ...small, wordBreak: "break-all" }}>{r.serials}</div>}
