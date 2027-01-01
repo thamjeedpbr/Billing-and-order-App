@@ -20,7 +20,7 @@ export function SimpleDone({ done, sym, onNew, onCompleteOrder, onDeliver }: { d
   const { ask, confirmDialog } = useConfirm();
   const t = useT();
   const printer = useCounterPrinter();
-  const printed = useReceiptPrint(); // the receipt already printed by itself: this button prints another
+  const printed = useReceiptPrint() && !done.noPrint; // the receipt already printed by itself: this button prints another
   const [working, setWorking] = useState(false);
   const needsHandOver = !done.practice && !done.delivered && ((done.deliverOrderId != null && !!onDeliver) || (!!done.isOrder && !done.quick && !!onCompleteOrder));
   const [left, setLeft] = useState(Number(done.change) > 0.005 ? AUTO_CLOSE_CHANGE_S : AUTO_CLOSE_S);

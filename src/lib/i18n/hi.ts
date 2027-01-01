@@ -432,6 +432,7 @@ export const hi: Record<string, string> = {
   "1 item · tap to see": "1 आइटम · देखने के लिए छुएं",
   // counter safety fixes (cart kept, register closed, receipt printing)
   "✅ DONE": "✅ हो गया",
+  "✅ DONE, NO PRINT": "✅ हो गया, प्रिंट नहीं",
   "🖨 Print": "🖨 प्रिंट",
   "Print the receipt": "रसीद प्रिंट करें",
   "After each bill the receipt prints by itself": "हर बिल के बाद रसीद अपने आप प्रिंट होती है",

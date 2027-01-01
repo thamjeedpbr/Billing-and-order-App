@@ -21,7 +21,7 @@ const ICON: Record<string, string> = { cash: "💵", upi: "📱", card: "💳", 
 
 /**
  * Simple POS pay sheet (docs/22 §4.3): three big method tiles (the rest under Other), "Cash given" with note chips and
- * a keypad, the change in large type, one DONE button. Same props and the same payments array as CollectPaymentModal,
+ * a keypad, the change in large type, DONE (and, while the bill prints by itself, DONE without printing). Same props and the same payments array as CollectPaymentModal,
  * so PosScreen posts exactly what it posts for the Classic screen. Several ways at once: the Multi-pay window, opened by its
  * button, or by tapping another way after less cash than the bill is typed (that way then takes the balance).
  */
@@ -41,6 +41,7 @@ export function SimplePaySheet({
   onConfirm,
   onRequestCustomer,
   onConfirmComplete,
+  payOnly = false,
   allowPartial = false,
   wallet = false,
   points = null,
@@ -48,6 +49,7 @@ export function SimplePaySheet({
 }: CollectPaymentModalProps & { /** A new bill from the cart: its discount can be given here. */ discount?: BillDiscount }) {
   const t = useT();
   const printsReceipt = useReceiptPrint();
+  const skipPrint = payOnly && printsReceipt && !onConfirmComplete; // that slot is taken by "hand over now" on a kitchen cart
   // method names come from the business's own list; the common ones ("Cash") have a translation, the rest stay as typed
   const label = (m: PaymentMethodOption) => `${ICON[m.kind] ?? "💰"} ${t(m.name)}`;
   const billStr = typeof total === "number" ? total.toFixed(2) : String(total);
@@ -99,15 +101,15 @@ export function SimplePaySheet({
     method && amount.gt(0.005)
       ? [{ key: "1", paymentMethodId: method.id, accountId: accountFor(method), amount: amount.toFixed(2), tendered: given ? Decimal.max(given, amount).toFixed(2) : "", referenceNo: "" }]
       : [];
-  const meta = () => ({ paidAt: new Date().toISOString(), note: null, wallet: walletUse.toNumber(), points: ptsUse.gt(0) ? D(pts).toNumber() : 0 });
+  const meta = (noPrint = false) => ({ noPrint, paidAt: new Date().toISOString(), note: null, wallet: walletUse.toNumber(), points: ptsUse.gt(0) ? D(pts).toNumber() : 0 });
 
-  const confirm = (complete = false) => {
+  const confirm = (complete = false, noPrint = false) => {
     if (busy || ptsBad) return;
     if (short) return toast(t("Cash given is less than {amount}", { amount: fmt(amount.toFixed(2), sym) }), "error");
     if (allowPartial && amount.plus(walletUse).lte(0.005)) return toast(t("Enter the amount paid now"), "error");
     const p = pays();
     if (complete && onConfirmComplete) onConfirmComplete(p, { wallet: walletUse.toNumber() });
-    else onConfirm(p, meta());
+    else onConfirm(p, meta(noPrint));
   };
   // ---- several ways at once ----
   const [multi, setMulti] = useState<SplitLine[] | null>(null);
@@ -118,10 +120,10 @@ export function SimplePaySheet({
     const line = (m: PaymentMethodOption, v: Decimal): SplitLine => ({ paymentMethodId: m.id, accountId: accountFor(m), amount: v.toFixed(2), tendered: "", referenceNo: "" });
     setMulti([...(left && method ? [line(method, given!)] : []), ...(left && restWith ? [line(restWith, left)] : [])]);
   };
-  const submitMulti = (complete: boolean) => (lines: SplitLine[]) => {
+  const submitMulti = (complete: boolean, noPrint = false) => (lines: SplitLine[]) => {
     const p = lines.map((l, i) => ({ ...l, key: String(i + 1) }));
     if (complete && onConfirmComplete) onConfirmComplete(p, { wallet: walletUse.toNumber() });
-    else onConfirm(p, meta());
+    else onConfirm(p, meta(noPrint));
   };
   const credit = () => {
     if (busy || ptsBad) return;
@@ -199,6 +201,9 @@ export function SimplePaySheet({
       <button type="button" disabled={busy || ptsBad || short || !method} onClick={() => confirm(false)} className="mt-4 h-[72px] w-full rounded-2xl bg-accent text-[24px] font-black text-white shadow-lg active:scale-[.98] disabled:opacity-40 max-sm:mt-2 max-sm:h-14 max-sm:text-[20px]">
         {busy ? t("Saving…") : confirmLabel ? `✅ ${t(confirmLabel)}` : printsReceipt ? t("✅ DONE & PRINT") : t("✅ DONE")}
       </button>
+      {skipPrint && (
+        <button type="button" disabled={busy || ptsBad || short || !method} onClick={() => confirm(false, true)} className="mt-2 h-16 w-full rounded-2xl bg-white text-[20px] font-black text-accent ring-2 ring-accent active:scale-[.98] disabled:opacity-40 max-sm:h-12 max-sm:text-[17px]">{t("✅ DONE, NO PRINT")}</button>
+      )}
       </div>
       {onConfirmComplete && (
         <button type="button" disabled={busy || ptsBad || short || !method} onClick={() => confirm(true)} className="mt-2 h-14 w-full rounded-xl bg-white text-[17px] font-bold text-ink ring-1 ring-line active:scale-[.98] disabled:opacity-40">{t("✓ Pay & hand over now")}</button>
@@ -211,7 +216,7 @@ export function SimplePaySheet({
       <button type="button" onClick={onClose} className="mt-2 h-12 w-full rounded-xl text-[16px] font-semibold text-ink-soft active:bg-zebra">{t("← Back")}</button>
       {multi && (
         <MultiPay simple total={toCollect.toFixed(2)} sym={sym} methods={ordered} accounts={accounts} start={multi} rest={allowPartial ? "due" : named && canCredit ? "credit" : "none"} restName={customer?.name}
-          busy={busy} error={error} onClose={() => setMulti(null)} onConfirm={submitMulti(false)} onComplete={onConfirmComplete ? submitMulti(true) : undefined} completeLabel={t("✓ Pay & hand over now")} />
+          busy={busy} error={error} onClose={() => setMulti(null)} onConfirm={submitMulti(false)} onComplete={onConfirmComplete ? submitMulti(true) : skipPrint ? submitMulti(false, true) : undefined} completeLabel={skipPrint ? t("✅ DONE, NO PRINT") : t("✓ Pay & hand over now")} />
       )}
     </Sheet>
   );

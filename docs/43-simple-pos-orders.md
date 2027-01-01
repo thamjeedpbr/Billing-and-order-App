@@ -30,10 +30,10 @@ Everything here works the same on the **Simple** and the **Classic** POS. The ch
 ### Set it up once
 
 1. **The ORDER button**: *Off* (bills only), *ORDER and PAY*, or *ORDER only* (every customer orders first and pays from ORDERS).
-2. **Print an order bill**: on or off. Type its **heading**, such as *Estimate* or *Order bill*.
+2. **Print an order bill for the customer**: on or off. Type its **heading**, such as *Estimate* or *Order bill*.
 3. **QR code to pay** (India): on or off. It uses the branch's UPI ID (Settings › Payment accounts). The page says so when there is none.
 4. **Kitchen slip (KOT)**: *No slip*, *On the kitchen's own printer*, or *On this counter's printer, after the order bill*. Then choose whether it lists the kitchen's items or every item.
-5. **Print the bill after payment**: *Always*, *Ask each time* or *Never*.
+5. **Print the bill after payment**: *Always*, *Ask each time* or *Never*. With *Always*, the payment screen has two buttons: **DONE & PRINT** and **DONE, NO PRINT** (Classic: *Bill and print* and *Bill, no print*).
 6. **WEIGH button on orders**: *Only for items sold by weight*, *For every kitchen order* or *Never*.
 7. **Open the cash register before billing**: on = nothing is ordered or billed until the register is open. New companies start with this on; an existing company switches it on here.
 8. **The day starts at**: 12 midnight, or an hour up to 11 am for a shop open past midnight.
@@ -78,6 +78,7 @@ Stored in `businesses.settings.pos.orders`, `settings.pos.require_register` and 
 
 - **Beside PAY**: the cart has *ORDER* and *PAY*. **Order only**: *ORDER* alone.
 - ORDER saves a confirmed sales order with a token (the existing `createSalesOrder`), prints the order bill, then the KOT. One print job with a cut between the two when both go to the counter's printer.
+- While the bill prints by itself, the pay sheets, Multi-pay and the already-paid order panel also offer *no print* (`payOnly` → `meta.noPrint`, 2027-01-01). Not on a kitchen cart paid before it is sent: that prints the order slips, not the bill. The bill can still be printed from the last screen or SALES.
 - The order bill is not a tax invoice: it carries no invoice number. The bill is made when the money is taken, as now.
 - The QR carries the amount still to pay (`upi://pay`). A scan does not mark the order paid: the cashier checks the money and taps PAY. No UPI ID on the branch = no QR, and the settings page says so. Outside India there is no UPI, so the switch is not offered.
 
