@@ -8,7 +8,7 @@ import { billPoints, customerPoints } from "@/lib/services/sales";
 import { fmtPts, redeemLimit, type RedeemRules } from "@/lib/loyalty-config";
 
 /** What a payment window needs to offer the customer's points (modules/loyalty.md §6). */
-export type PointsOffer = { balance: string; rules: RedeemRules; /** the whole bill */ billTotal: string | number; /** points money already on it */ used?: string };
+export type PointsOffer = { balance: string; rules: RedeemRules; /** the whole bill */ billTotal: string | number; /** points money already on it */ used?: string; /** a lower limit, when the bill is really several bills (redeemLimitOver) */ most?: string };
 
 /** Or what to look up: the picked customer's points for a new bill of this total, or those for a bill already made. */
 export type PointsAsk = { billTotal: string | number } | { billId: number };
@@ -33,7 +33,10 @@ export function usePointsOffer(points: PointsOffer | PointsAsk | null | undefine
 
 const num = (v: string) => { try { const d = new Decimal(v || 0); return d.isNaN() ? new Decimal(0) : d; } catch { return new Decimal(0); } };
 /** The most points that can go on the bill, and what a number of points is worth. The server checks the same rules again. */
-export const pointsMost = (o: PointsOffer, due: Decimal.Value) => redeemLimit(o.rules, { balance: o.balance, due, total: o.billTotal, used: o.used ?? 0 });
+export const pointsMost = (o: PointsOffer, due: Decimal.Value) => {
+  const one = redeemLimit(o.rules, { balance: o.balance, due, total: o.billTotal, used: o.used ?? 0 });
+  return o.most == null ? one : Decimal.min(one, o.most);
+};
 export const pointsWorth = (o: PointsOffer, points: string) => num(points).mul(o.rules.pointValue).toDecimalPlaces(2);
 /** Why this number of points can't be used; null = fine. */
 export function pointsProblem(o: PointsOffer, points: string, due: Decimal.Value): string | null {

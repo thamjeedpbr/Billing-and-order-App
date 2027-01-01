@@ -19,6 +19,7 @@ import { deviceName } from "@/components/repairs/status";
 import { businessCountry } from "@/lib/countries";
 import { showPhone } from "@/lib/phone-core";
 import { publicLinkOrigin } from "@/lib/public-origin";
+import { receiptPayments } from "@/lib/repair-receipt";
 
 /**
  * Delivery receipt / warranty card (modules/repair.md §Warranty): what was done, the parts fitted (with serials, when
@@ -51,9 +52,7 @@ export default async function RepairReceipt({ params, searchParams }: { params: 
   const sum = (f: (j: (typeof jobs)[number]) => string | number) => jobs.reduce((a, j) => a + Number(f(j)), 0);
   const gross = sum((j) => j.money.gross), discount = sum((j) => Number(j.money.discount) + Number(j.money.lineDiscount)), total = sum((j) => j.money.total);
   const paid = sum((j) => (j.bill?.status === "final" ? j.money.paid : j.money.advanceLeft)), due = sum((j) => j.money.due), refunded = sum((j) => j.money.refunded);
-  // a payment shared by the batch (the shared advance) shows once
-  const seen = new Set<string>();
-  const payments = jobs.flatMap((j) => j.payments).filter((p) => { const k = `${p.kind}${p.id}`; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, z) => a.at.localeCompare(z.at));
+  const payments = receiptPayments(jobs);
   const c = first.customer;
   // modules/loyalty.md §10: the points used on these jobs' bills and given by them, when Settings › Loyalty prints them on bills
   const withPts = loyaltySettings(b.settings as Record<string, unknown>).printOnBill ? jobs.filter((j) => j.loyalty && j.bill?.status === "final") : [];

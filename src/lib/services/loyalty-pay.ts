@@ -6,7 +6,7 @@ import { AppError } from "@/lib/errors";
 import { can, type Session } from "@/lib/auth/session";
 import { localDay } from "@/lib/dates";
 import { desktopKeepsOwnData } from "@/lib/runtime";
-import { fmtPts, loyaltySettings, pointsPart, redeemLimit } from "@/lib/loyalty-config";
+import { fmtPts, loyaltySettings, pointsPart, redeemLimit, redeemLimitOver, splitPoints } from "@/lib/loyalty-config";
 import type { Tx } from "./stock";
 
 /**
@@ -68,11 +68,8 @@ export async function pointsOnBill(tx: Tx, bid: number, saleId: number): Promise
 /** May this person take points as payment here? (module on, the right, and not a PC that keeps its own copy of the data: §11 Q5) */
 export const mayRedeem = (session: Session) => Boolean(session.business?.enabledModules?.loyalty) && can(session, "loyalty.redeem") && !desktopKeepsOwnData();
 
-/**
- * Check a number of points against the rules and the customer's balance, on the locked customer. Returns what they are
- * worth. `due` = what is left to pay before the points, `total` = the whole bill, `used` = points money already on it.
- */
-export async function checkPointsTx(tx: Tx, session: Session, o: { contactId: number; points: Decimal.Value; due: Decimal.Value; total: Decimal.Value; used?: Decimal.Value }): Promise<{ points: Decimal; value: Decimal }> {
+/** The checks that don't depend on the bill, on the locked customer. `spentBefore` = points already used in the same payment. */
+async function usablePointsTx(tx: Tx, session: Session, o: { contactId: number; points: Decimal.Value; spentBefore?: Decimal.Value }) {
   const bid = session.business!.id;
   const points = new Decimal(o.points).toDecimalPlaces(2);
   if (!session.business!.enabledModules?.loyalty) throw new AppError("Loyalty points are switched off", "points");
@@ -86,12 +83,33 @@ export async function checkPointsTx(tx: Tx, session: Session, o: { contactId: nu
   await lockPoints(tx, o.contactId);
   const [b] = await tx.execute<{ p: string }>(sql`select coalesce(sum(points), 0)::text as p from loyalty_entries where business_id = ${bid} and contact_id = ${o.contactId}`);
   const balance = new Decimal(b?.p ?? 0);
-  if (balance.lt(cfg.minRedeem)) throw new AppError(`Points can be used from ${fmtPts(cfg.minRedeem)} points. They have ${fmtPts(balance)}`, "points");
+  if (balance.plus(o.spentBefore ?? 0).lt(cfg.minRedeem)) throw new AppError(`Points can be used from ${fmtPts(cfg.minRedeem)} points. They have ${fmtPts(balance)}`, "points");
   if (points.gt(balance)) throw new AppError(`They have only ${fmtPts(balance)} points`, "points");
   if (!points.mod(cfg.redeemStep).isZero()) throw new AppError(`Use points in steps of ${fmtPts(cfg.redeemStep)}`, "points");
-  const most = redeemLimit(cfg, { balance, due: o.due, total: o.total, used: o.used ?? 0 });
+  return { cfg, balance, points };
+}
+
+/**
+ * Check a number of points against the rules and the customer's balance, on the locked customer. Returns what they are
+ * worth. `due` = what is left to pay before the points, `total` = the whole bill, `used` = points money already on it.
+ */
+export async function checkPointsTx(tx: Tx, session: Session, o: { contactId: number; points: Decimal.Value; due: Decimal.Value; total: Decimal.Value; used?: Decimal.Value; spentBefore?: Decimal.Value }): Promise<{ points: Decimal; value: Decimal }> {
+  const { cfg, balance, points } = await usablePointsTx(tx, session, o);
+  // the minimum is checked above, for the payment as a whole
+  const most = redeemLimit({ ...cfg, minRedeem: 0 }, { balance, due: o.due, total: o.total, used: o.used ?? 0 });
   if (points.gt(most)) throw new AppError(most.gt(0) ? `At most ${fmtPts(most)} points can be used on this bill` : "No points can be used on this bill", "points");
   return { points, value: points.mul(cfg.pointValue).toDecimalPlaces(2) };
+}
+
+/** One bill's part of points used on several bills together. */
+export type PointsTogether = { /** the advance on this bill, without the money paid now */ advance: Decimal; /** what its points are worth (splitPoints) */ value: Decimal; /** points used on the bills before it */ spentBefore: Decimal };
+
+/** Check points for several new bills paid together, and say how many go on each (`dues` = left to pay on each before the points). */
+export async function splitPointsTx(tx: Tx, session: Session, o: { contactId: number; points: Decimal.Value; dues: Decimal[] }) {
+  const { cfg, balance, points } = await usablePointsTx(tx, session, o);
+  const most = redeemLimitOver(cfg, balance, o.dues);
+  if (points.gt(most)) throw new AppError(most.gt(0) ? `At most ${fmtPts(most)} points can be used on these bills` : "No points can be used on these bills", "points");
+  return splitPoints(cfg, o.dues, points);
 }
 
 type PointsPayment = { documentId: number; contactId: number; locationId: number | null; points: Decimal; value: Decimal; at: Date; note: string;
