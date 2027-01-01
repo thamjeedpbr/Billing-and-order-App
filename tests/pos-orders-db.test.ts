@@ -303,6 +303,28 @@ run("an order changed from ORDERS", () => {
     expect(await edit(e, [])).toMatchObject({ ok: false });
   }));
 
+  it("what a price group saved is worked out from the whole order", { timeout: 40000 }, () => shop(async ({ tx, item, settings, order, one }) => {
+    await settings({ button: "beside" });
+    const B = (h.session as Session).business!.id;
+    const [g] = await tx.execute<{ id: number }>(sql`insert into price_groups (business_id, name) values (${B}, ${`P-G${Math.random()}`}) returning id`);
+    const dosa = await piece(tx);
+    const { id } = ok<{ id: number }>(await order(item));
+    const saved = async () => (await tx.execute<{ v: string | null }>(sql`select meta->>'groupSaving' as v from documents where id = ${id}`))[0]!.v;
+    expect(await saved()).toBe(null);
+    // moved to the group: 2 at 90 (normally 100), and a new one at 40 (normally 50)
+    let e = await open(id);
+    ok(await edit(e, [{ ...e.lines[0], quantity: 2, unitPrice: 90 }, { variationId: dosa, quantity: 1, unitPrice: 40 }], { priceGroupId: Number(g!.id) }));
+    expect((await one(id))!.grandTotal).toBe("220.0000");
+    expect(await saved()).toBe("30.00");
+    e = await open(id);
+    ok(await edit(e, [e.lines[0]!])); // the group stays when it is not sent
+    expect(await saved()).toBe("20.00");
+    e = await open(id);
+    expect(await edit(e, e.lines, { priceGroupId: 999999999 })).toMatchObject({ ok: false });
+    ok(await edit(e, [{ ...e.lines[0], unitPrice: 100 }], { priceGroupId: null }));
+    expect(await saved()).toBe(null);
+  }));
+
   it("the slips of a changed order say so", { timeout: 40000 }, () => shop(async ({ item, settings, order }) => {
     await settings({ button: "beside" });
     const { id } = ok<{ id: number }>(await order(item));

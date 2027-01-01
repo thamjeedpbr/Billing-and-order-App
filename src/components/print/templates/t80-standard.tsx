@@ -6,7 +6,7 @@
 import { printFormat } from "@/lib/print/format";
 import { heading, numberLabelOf, sellerNames } from "@/components/print/blocks/common";
 import { F, Sections } from "@/components/print/blocks/a4";
-import { TRow, ThermalFooter, ThermalHtml, ThermalLines, ThermalPayments, ThermalQr, ThermalSheet } from "@/components/print/blocks/thermal";
+import { TRow, ThermalFooter, ThermalHtml, ThermalLines, ThermalPayments, ThermalQr, ThermalSheet, YouSaved } from "@/components/print/blocks/thermal";
 import { fieldShown } from "@/lib/print/settings";
 import type { TemplateProps } from "./page";
 
@@ -56,6 +56,7 @@ export function T80Standard({ doc, s, autoClose }: TemplateProps) {
             <tr><td className="b" style={{ fontSize: 15 }}>TOTAL</td><td className="r b" style={{ fontSize: 15 }}>{f.money(t.grand)}</td></tr>
             {fieldShown(s, "totals.taxSummary") && doc.taxSummary.map((c) => <TRow key={c.component + c.rate} s={s} k="totals.taxSummary" label={`  ${c.component} ${c.rate}% (incl.)`} value={f.money(c.amount)} />)}
           </tbody></table>
+          <YouSaved doc={doc} f={f} />
           {doc.marginNote && <div style={{ fontSize: "0.85em", marginTop: 3 }}>{doc.marginNote}</div>}
         </>),
         payments: <><hr /><ThermalPayments doc={doc} f={f} s={s} /></>,

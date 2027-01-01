@@ -514,7 +514,7 @@ export function PosScreen({
     let saved = false;
     await guard(async () => {
       const r = await updateSalesOrder({
-        id: editing.id, seen: editing.seen, contactId: customer?.id ?? null, orderType,
+        id: editing.id, seen: editing.seen, contactId: customer?.id ?? null, priceGroupId, orderType,
         // not touched = the time it was promised for stays; a booked order brought back to "Now" is for today
         promisedAt: laterAt ? laterAt.toISOString() : editing.booked ? new Date(Date.now() + (promisedMins ?? 0) * 60_000).toISOString() : null,
         discountType: Number(discountValue) > 0 ? discountType || null : null, discountValue: discountType ? Number(discountValue || 0) : 0,
@@ -1782,7 +1782,7 @@ export function PosScreen({
       )}
       {confirmDialog}
       {/* last, so it opens above the payment window that sent the bill */}
-      {zatcaFix && <ZatcaFixModal message={zatcaFix} contactId={customer?.id ?? null} onWalkIn={() => { setCustomer(null); setZatcaFix(null); }} onClose={() => setZatcaFix(null)} />}
+      {zatcaFix && <ZatcaFixModal message={zatcaFix} contactId={customer?.id ?? null} onWalkIn={() => { setCustomer(null); setPriceGroupId(defaultPriceGroupId); setZatcaFix(null); }} onClose={() => setZatcaFix(null)} />}
     </div>
     </CounterPrinterProvider>
     </ReceiptPrintProvider>

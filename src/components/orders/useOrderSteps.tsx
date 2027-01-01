@@ -7,14 +7,14 @@ import { fmt } from "@/components/documents/money";
 import { useBillChoice } from "@/components/sales-orders/BillChoice";
 import { getOrderKitchenLinesAction } from "@/lib/services/kitchen-actions";
 import { markOrderReady, orderBillOptions, startPreparing } from "@/lib/services/order-actions";
-import { cancelOrder, confirmOrder, deliverOrder, invoiceFromOrder, markDelivered } from "@/lib/services/sales-orders";
+import { cancelOrder, confirmOrder, deliverOrder, giveUnpaid, invoiceFromOrder, markDelivered } from "@/lib/services/sales-orders";
 import type { ActionResult } from "@/lib/validation/common";
 import { useOrderRules } from "./OrderRules";
 
 export type StepOrder = { id: number; docNo: string | null; token: string | null; customer: string | null; total: string; paidOnline: boolean };
 type KitchenLine = Awaited<ReturnType<typeof getOrderKitchenLinesAction>>["lines"][number];
 type BillOptions = Extract<Awaited<ReturnType<typeof orderBillOptions>>, { ok: true }>["data"];
-type Sheet = { k: "reject"; o: StepOrder } | { k: "weigh"; o: StepOrder; lines: KitchenLine[] } | { k: "bill"; o: StepOrder; opts: BillOptions };
+type Sheet = { k: "reject"; o: StepOrder } | { k: "weigh"; o: StepOrder; lines: KitchenLine[] } | { k: "bill"; o: StepOrder; opts: BillOptions } | { k: "owe"; o: StepOrder };
 
 const nameOf = (o: StepOrder) => (o.token ? `Token #${o.token}` : o.docNo ?? `Order #${o.id}`);
 export const BTN = "flex h-[46px] min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 text-[15.5px] font-semibold disabled:opacity-60";
@@ -70,6 +70,10 @@ export function useOrderSteps(onDone?: (o: StepOrder, step: string) => void) {
     if (Number(r.data.due) <= 0.005) return billWith(o, null, "0");
     setSheet({ k: "bill", o, opts: r.data });
   };
+  /** asks first: it makes a bill and takes the order off the board */
+  const owe = (o: StepOrder) => setSheet({ k: "owe", o });
+  /** may this order be handed over unpaid? */
+  const canOwe = (walkIn: boolean | null | undefined) => rules.can.payLater && (rules.walkInUnpaid || walkIn === false);
   const reject = (o: StepOrder) => setSheet({ k: "reject", o });
 
   const close = () => setSheet(null);
@@ -77,6 +81,12 @@ export function useOrderSteps(onDone?: (o: StepOrder, step: string) => void) {
     {sheet?.k === "reject" && <RejectSheet o={sheet.o} reasons={rules.reasons} sym={rules.sym} canRefund={rules.can.refund} busy={busy !== null} onClose={close}
       onReject={(reason) => void run(sheet.o, "reject", () => cancelOrder({ id: sheet.o.id, reason }), `${sheet.o.docNo ?? nameOf(sheet.o)} rejected`)} />}
     {sheet?.k === "weigh" && <WeighSheet o={sheet.o} lines={sheet.lines} sym={rules.sym} busy={busy !== null} onClose={close} onReady={(w) => void markReady(sheet.o, w)} />}
+    {sheet?.k === "owe" && (
+      <BottomSheet title="Give, pay later" onClose={close}>
+        <p className="mb-3 text-[15px]">{nameOf(sheet.o)} · {sheet.o.customer || "Walk-in"}. It is handed over now and <b>{fmt(sheet.o.total, rules.sym)}</b> stays due until you receive it on the bill.</p>
+        <button type="button" disabled={busy !== null} onClick={() => void run(sheet.o, "give", () => giveUnpaid({ orderId: sheet.o.id }), `${nameOf(sheet.o)} given, payment pending`)} className={`${BTN} ${MAIN} !h-[52px] w-full`}>{busy !== null ? "Saving…" : "Give, not paid"}</button>
+      </BottomSheet>
+    )}
     {sheet?.k === "bill" && (
       <BottomSheet title={`Bill ${fmt(sheet.o.total, rules.sym)}`} onClose={close}>
         <p className="mb-3 text-[15px]">{nameOf(sheet.o)} · {sheet.o.customer || "Walk-in"}. How did they pay <b>{fmt(sheet.opts.due, rules.sym)}</b>?</p>
@@ -90,7 +100,7 @@ export function useOrderSteps(onDone?: (o: StepOrder, step: string) => void) {
     )}
     {billChoice.dialog}
   </>);
-  return { rules, busy, sheetOpen: sheet !== null, accept, reject, start, ready, bill, give, sheets };
+  return { rules, busy, sheetOpen: sheet !== null, accept, reject, start, ready, bill, give, owe, canOwe, sheets };
 }
 
 const OTHER = "Other reason";

@@ -13,7 +13,7 @@ import { itemName } from "@/lib/format";
 import { notifyLocation } from "@/lib/live";
 import { canEditOrder } from "@/lib/orders";
 import { posOrdersOf, registerRequired, stationPrints } from "@/lib/pos-orders";
-import { computeLine, inclusivePrice, insertLines, storedPriceMode, taxContextFor, type LineInput } from "./documents";
+import { computeLine, inclusivePrice, insertLines, refreshGroupSaving, storedPriceMode, taxContextFor, type LineInput } from "./documents";
 import { reduceKitchenLine, recomputeOrderTotals, rollUpKitchenStatus, sendToKitchen, voidKitchenLines } from "./kitchen";
 import { openRegisterFor } from "./register";
 import { assertPricing } from "./sale-post";
@@ -35,6 +35,8 @@ const schema = z.object({
   /** what the cashier was shown (loadOrderForEdit): an order changed by someone else meanwhile is not overwritten */
   seen: z.string().min(1).max(100),
   contactId: num.int().nullable().default(null),
+  /** the price group the cart is on; left out = as it was */
+  priceGroupId: num.int().nullable().optional(),
   orderType: z.enum(["dine_in", "takeaway", "delivery"]).nullable().default(null),
   /** null = as it was */
   promisedAt: z.string().nullable().default(null),
@@ -123,6 +125,8 @@ export const updateSalesOrder = action({
           contactId = c.id;
         }
       }
+      const priceGroupId = input.priceGroupId === undefined ? d.priceGroupId : input.priceGroupId;
+      if (priceGroupId != null && priceGroupId !== d.priceGroupId && !(await tx.select({ id: s.priceGroups.id }).from(s.priceGroups).where(and(eq(s.priceGroups.id, priceGroupId), eq(s.priceGroups.businessId, bid))))[0]) throw new AppError("Unknown price group", "priceGroupId");
       const promisedAt = input.promisedAt ? new Date(input.promisedAt) : d.promisedAt;
       const newTime = !!input.promisedAt && Math.abs(promisedAt!.getTime() - (d.promisedAt?.getTime() ?? 0)) >= 60_000;
       if (newTime && promisedAt!.getTime() < Date.now() - 15 * 60_000) throw new AppError("The delivery time is in the past — pick a later date or time", "promisedAt");
@@ -223,7 +227,7 @@ export const updateSalesOrder = action({
       const discount = input.discountType === "percentage" ? subtotal.mul(input.discountValue).div(100) : new Decimal(input.discountType ? input.discountValue : 0);
       if (discount.gt(subtotal)) throw new AppError("Discount cannot be more than the items total", "discountValue");
       await tx.update(s.documents).set({
-        contactId, orderType, promisedAt, isKitchenOrder: hasKitchen,
+        contactId, priceGroupId, orderType, promisedAt, isKitchenOrder: hasKitchen,
         discountType: input.discountType, discountValue: String(input.discountValue), discountAmount: discount.toFixed(4),
       }).where(eq(s.documents.id, d.id));
       if (added.some((l) => l.isKitchenItem)) await sendToKitchen(tx, d.id, bid, d.locationId!, session.user.id, { stationPrints: stationPrints(posOrdersOf(settings)) });
@@ -231,6 +235,7 @@ export const updateSalesOrder = action({
       // nothing at a station: an order that was ready goes back to being prepared when something was added
       else await tx.update(s.documents).set({ kitchenStatus: null, status: more ? "confirmed" : d.status }).where(eq(s.documents.id, d.id));
       await recomputeOrderTotals(tx, d.id);
+      await refreshGroupSaving(tx, d.id);
 
       const [now] = await tx.select({ total: s.documents.grandTotal, paid: s.documents.paidTotal }).from(s.documents).where(eq(s.documents.id, d.id));
       await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "sales_order", entityId: d.id, action: "edited", changes: { lines: log, total: { from: d.grandTotal, to: now!.total } } });
