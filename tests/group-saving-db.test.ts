@@ -19,7 +19,7 @@ run("price-group saving on a bill", () => {
       await db.transaction(async (tx) => {
         const bid = (await tx.select().from(schema.businesses).orderBy(schema.businesses.id).limit(1))[0]!.id;
         const user = (await tx.query.users.findFirst({ where: (u, { eq }) => eq(u.businessId, bid) }))!;
-        const [product] = await tx.insert(schema.products).values({ businessId: bid, name: `P${Math.random()}` } as never).returning();
+        const [product] = await tx.insert(schema.products).values({ businessId: bid, name: `P${Math.random()}`, sku: `GSP${Date.now()}`, unitId: (await tx.select().from(schema.units).where(eq(schema.units.businessId, bid)).limit(1))[0]!.id } as never).returning();
         const [item] = await tx.insert(schema.variations).values({ businessId: bid, productId: product!.id, name: "DEFAULT", sku: `GS${Date.now()}`, sellPriceInc: "60" } as never).returning();
         const [group] = await tx.insert(schema.priceGroups).values({ businessId: bid, name: `G${Math.random()}` }).returning();
         const [doc] = await tx.insert(schema.documents).values({ publicId: `gs${Date.now()}`, businessId: bid, type: "sale", status: "draft", docDate: new Date(), createdBy: user.id, priceGroupId: group!.id } as never).returning();
