@@ -166,7 +166,7 @@ export function LayoutEditor({ layout, shop }: { layout: { id: number; kind: Lay
                 {two(<><Num key={`${cur.id}pt`} label="Letter size (pt)" value={cur.pt} min={4} max={96} step={1} onChange={(pt) => patch(cur.id, { pt }, "pt")} />
                   <Field label="Side"><Select value={cur.al} onChange={(e) => patch(cur.id, { al: e.target.value as LayoutEl["al"] })}><option value="left">Left</option><option value="center">Middle</option><option value="right">Right</option></Select></Field></>)}
                 {cur.k === "field" && <Field label="Words before it" hint={MONEY.includes(cur.f!) ? "Amounts print without the currency sign. Add it here if your paper has none." : undefined}><Input maxLength={60} value={cur.pre} placeholder="Example: Job no: " onChange={(e) => patch(cur.id, { pre: e.target.value }, "pre")} /></Field>}
-                <Field label="When it is too long"><Select value={cur.fit} onChange={(e) => patch(cur.id, { fit: e.target.value as LayoutEl["fit"] })}><option value="shrink">Make the letters smaller</option><option value="wrap">Go to the next line</option><option value="cut">Cut it off</option></Select></Field>
+                <Field label="When it is too long"><Select value={cur.fit} onChange={(e) => patch(cur.id, { fit: e.target.value as LayoutEl["fit"] })}><option value="shrink">Make the letters smaller</option><option value="wrap">Go to the next line, then smaller</option><option value="cut">Cut it off</option></Select></Field>
                 <Checkbox label="Bold" checked={cur.b} onChange={(e) => patch(cur.id, { b: e.target.checked })} />
               </>}
               <Button type="button" variant="secondary" onClick={() => remove(cur.id)}>Remove from the paper</Button>

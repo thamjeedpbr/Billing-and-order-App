@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { barcodeWidth, pickBarcode } from "@/lib/barcode";
 import { labelTemplateSchema, MIN_MODULE_MM, type LabelEl, type LabelTemplate } from "@/lib/labels";
+import { textWidth } from "@/lib/text-width";
 
 /**
  * Repair print layouts (modules/repair.md §Print layouts): a job card or a sticker the shop arranges itself — the paper in mm and
@@ -17,7 +18,7 @@ export const LAYOUT_FIELDS = {
   tech: ["Technician", "Anil"], takenBy: ["Taken in by", "Meera"], priority: ["Priority", "Urgent"],
   customer: ["Customer name", "Fathima K"], mobile: ["Mobile", "+91 98470 00002"], mobileEnd: ["Mobile, last 4 digits", "..0002"], address: ["Customer address", "12 Beach Road, Kozhikode"],
   item: ["Brand and model", "Samsung Galaxy A54"], itemType: ["Item type", "Phone"], colour: ["Colour", "Black"], imei: ["IMEI / serial number", "356789104512345"], imei2: ["Second number", "356789104512352"], refNo: ["Company job card ref.", "4178823901"], details: ["Other item details", "Storage: 128 GB"],
-  problem: ["Problem", "Battery, Back glass. Drains fast since last week"], handed: ["Handed in with", "SIM tray, Cover"], missing: ["Not handed in", "Charger"], condition: ["Condition", "Screen cracked: no, Powers on: yes"], risks: ["Customer accepts", "Data may be lost"], warranty: ["Warranty job", "Warranty"],
+  problem: ["Problem", "Battery, Back glass. Drains fast since last week"], handed: ["Handed in with", "SIM tray, Cover"], missing: ["Not handed in", "Charger"], condition: ["Condition", "Screen cracked: no, Powers on: yes"], risks: ["Customer accepts", "Data may be lost"], warranty: ["Warranty job", "Warranty"], ownWarranty: ["Customer's own warranty", "Under warranty, bill seen"], ownWarrantyTill: ["Customer's own warranty ends", "30 Jun 2027"], lock: ["Screen lock given", "Given (pin)"], pickup: ["Pickup address", "12 Beach Road, Kozhikode"], drop: ["Drop address", "4 Hill View, Kozhikode"],
   estimate: ["Estimate", "2,400.00"], advance: ["Advance paid", "500.00"], total: ["Bill so far", "2,400.00"], balance: ["Balance", "1,900.00"],
   shop: ["Shop name", "City Mobile Care"], branch: ["Branch", "Main shop"], shopPhone: ["Shop phone", "+91 495 000 0000"], shopAddress: ["Shop address", "Beach Road, Kozhikode"], terms: ["Job card terms", "Please bring this job card when you collect the item."],
 } as const satisfies Record<string, readonly [string, string]>;
@@ -25,8 +26,8 @@ export type LayoutField = keyof typeof LAYOUT_FIELDS;
 export const LAYOUT_FIELD_KEYS = Object.keys(LAYOUT_FIELDS) as LayoutField[];
 export const LAYOUT_GROUPS: Array<{ title: string; fields: LayoutField[] }> = [
   { title: "Job", fields: ["jobNo", "batchNo", "itemNo", "received", "receivedTime", "promised", "promisedTime", "tech", "takenBy", "priority"] },
-  { title: "Customer", fields: ["customer", "mobile", "mobileEnd", "address"] },
-  { title: "Item", fields: ["item", "itemType", "colour", "imei", "imei2", "refNo", "details", "problem", "handed", "missing", "condition", "risks", "warranty"] },
+  { title: "Customer", fields: ["customer", "mobile", "mobileEnd", "address", "pickup", "drop"] },
+  { title: "Item", fields: ["item", "itemType", "colour", "imei", "imei2", "refNo", "details", "problem", "handed", "missing", "condition", "risks", "warranty", "ownWarranty", "ownWarrantyTill", "lock"] },
   { title: "Money", fields: ["estimate", "advance", "total", "balance"] },
   { title: "Shop", fields: ["shop", "branch", "shopPhone", "shopAddress", "terms"] },
 ];
@@ -83,16 +84,7 @@ export function designProblem(kind: LayoutKind, d: LayoutDesign): { message: str
   return null;
 }
 
-// ---------- measuring words (Arial / Helvetica widths, 1/1000 of the letter size) ----------
-const WIDTHS = [278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015,
-  667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333,
-  556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584];
-/** Width of a line in units of its letter size. Other scripts are taken as fairly wide, so they shrink sooner, not later. */
-export function textWidth(s: string, bold: boolean): number {
-  let n = 0;
-  for (const c of s) { const i = c.codePointAt(0)! - 32; n += i >= 0 && i < WIDTHS.length ? WIDTHS[i]! : /\p{M}/u.test(c) ? 200 : 700; }
-  return (n / 1000) * (bold ? 1.08 : 1);
-}
+// ---------- words over lines ----------
 /** Words over lines no wider than `max` (in letter sizes); a word longer than a line is split. */
 export function wrapText(s: string, max: number, bold: boolean): string[] {
   const out: string[] = [];
@@ -118,6 +110,24 @@ export type LayoutPlaced = LabelEl | { kind: "image"; xMm: number; yMm: number; 
 const PT = 0.3528, LINE = 1.15, RULE = 0.3;
 /** letters shrink to this much of their size, then the rest is cut */
 const MIN_SHRINK = 0.6;
+/** The words of a "next line" box: smaller letters once the lines don't fit its height, then cut. */
+function wrapFit(words: string, e: LayoutEl, full: number) {
+  for (let k = 1; ; k = Math.max(MIN_SHRINK, k - 0.05)) {
+    const size = full * k, lines = wrapText(words, (e.w * 0.97) / size, e.b), room = Math.max(1, Math.floor(e.h / (size * LINE) + 0.02));
+    if (lines.length <= room) return { size, lines, cut: false };
+    if (k > MIN_SHRINK) continue;
+    lines.length = room; lines[room - 1] = `${lines[room - 1]!.replace(/[\s.,]+$/, "")}...`;
+    return { size, lines, cut: true };
+  }
+}
+const wordsOf = (e: LayoutEl, v: LayoutValues) => { const value = (e.k === "text" ? e.t : v[e.f!]).trim(); return value && (e.k === "field" ? e.pre : "") + value; };
+/** Does part of this text not print? "Cut it off" is the shop's own choice, so it does not count. */
+function losesWords(e: LayoutEl, v: LayoutValues): boolean {
+  if ((e.k !== "field" && e.k !== "text") || e.fit === "cut") return false;
+  const words = wordsOf(e, v), full = Math.min(e.pt * PT, e.h / LINE);
+  if (!words) return false;
+  return e.fit === "wrap" ? wrapFit(words, e, full).cut : textWidth(words.replace(/\s+/g, " "), e.b) * full * MIN_SHRINK > e.w;
+}
 
 export const elName = (e: Pick<LayoutEl, "k" | "f">) => (e.k === "field" ? LAYOUT_FIELDS[e.f!][0] : LAYOUT_EXTRAS[e.k]);
 const codeOf = (e: LayoutEl, v: LayoutValues) => (e.k === "track" ? v.track : v.jobNo);
@@ -139,15 +149,14 @@ export function placeEl(e: LayoutEl, v: LayoutValues): LayoutPlaced[] {
     const at = b.type === "QR" ? { xMm: r2(e.x + (e.w - side) / 2), yMm: r2(e.y + (e.h - side) / 2), wMm: side, hMm: side } : box;
     return [{ kind: "bar", ...at, type: b.type, value: b.value, modules: barcodeWidth(b) }];
   }
-  const value = (e.k === "text" ? e.t : v[e.f!]).trim();
-  if (!value) return [];
-  const words = (e.k === "field" ? e.pre : "") + value;
+  const words = wordsOf(e, v);
+  if (!words) return [];
   let size = Math.min(e.pt * PT, e.h / LINE);
   const line = (text: string, i: number): LabelEl => ({ kind: "text", xMm: e.x, yMm: r2(e.y + i * size * LINE), wMm: e.w, hMm: r2(size), text, bold: e.b, ...(e.al === "center" ? {} : { align: e.al }) });
   if (e.fit === "wrap") {
-    const lines = wrapText(words, (e.w * 0.97) / size, e.b), room = Math.max(1, Math.floor(e.h / (size * LINE) + 0.02));
-    if (lines.length > room) { lines.length = room; lines[room - 1] = `${lines[room - 1]!.replace(/[\s.,]+$/, "")}...`; }
-    return lines.map(line);
+    const fit = wrapFit(words, e, size);
+    size = fit.size;
+    return fit.lines.map(line);
   }
   const one = words.replace(/\s+/g, " ");
   if (e.fit === "shrink") { const need = textWidth(one, e.b) * size; if (need > e.w * 0.97) size *= Math.max(MIN_SHRINK, (e.w * 0.97) / need); }
@@ -162,6 +171,7 @@ export function layoutWarnings(d: LayoutDesign, v: LayoutValues): string[] {
   const out = new Set<string>();
   for (const e of d.els) {
     if (e.x + e.w > d.w + 0.05 || e.y + e.h > d.h + 0.05) out.add(`${elName(e)} goes past the edge of the paper`);
+    if (losesWords(e, v)) out.add(`${elName(e)} is too long for its space, so the end is cut off. Make its box bigger or the letters smaller.`);
     if (!isCode(e)) continue;
     const p = placeEl(e, v)[0];
     if (p?.kind !== "bar") continue;
@@ -181,19 +191,23 @@ const cardRow = (id: string, f: LayoutField, label: string, x: number, y: number
 export const LAYOUT_STARTERS: Record<string, { kind: LayoutKind; name: string; hint: string; design: LayoutDesign }> = {
   "sticker-barcode": { kind: "sticker", name: "Sticker with barcode", hint: "50 × 30 mm: job number, barcode, customer, model, problem", design: design({ w: 50, h: 30, els: [
     el("a", "field", "jobNo", 2, 1.5, 27, 5, { pt: 12, b: true }), el("b", "field", "received", 30, 2, 18, 3.5, { pt: 7, al: "right" }), el("c", "bar", null, 1, 7, 48, 8.5),
-    el("d", "field", "customer", 2, 16.5, 46, 4, { pt: 9 }), el("e", "field", "item", 2, 20.5, 46, 4, { pt: 9, b: true }), el("f", "field", "problem", 2, 25, 46, 3.5, { pt: 7 }) ] }) },
+    el("d", "field", "customer", 2, 16.5, 46, 4, { pt: 9 }), el("e", "field", "item", 2, 20.5, 46, 4, { pt: 9, b: true }), el("f", "field", "problem", 2, 24.7, 46, 4.6, { pt: 7, fit: "wrap" }) ] }) },
   "sticker-qr": { kind: "sticker", name: "Sticker with QR", hint: "50 × 25 mm: QR on the left, words beside it", design: design({ w: 50, h: 25, els: [
     el("a", "qr", null, 1.5, 3.5, 18, 18), el("b", "field", "jobNo", 21, 2, 27.5, 5, { pt: 12, b: true }), el("c", "field", "customer", 21, 7.5, 27.5, 4, { pt: 8 }), el("d", "field", "item", 21, 11.5, 27.5, 4, { pt: 8, b: true }),
-    el("e", "field", "problem", 21, 15.5, 27.5, 3.5, { pt: 7 }), el("f", "field", "received", 21, 19.5, 27.5, 3.5, { pt: 7, pre: "In " }) ] }) },
+    el("e", "field", "problem", 21, 15.5, 27.5, 5, { pt: 7, fit: "wrap" }), el("f", "field", "received", 21, 20.7, 27.5, 3.5, { pt: 7, pre: "In " }) ] }) },
   "card-form": { kind: "card", name: "My printed form", hint: "An empty A4 page: add a picture of your form and place the fields on it", design: design({ w: 210, h: 297 }) },
   "card-a5": { kind: "card", name: "Job card A5", hint: "A ready A5 job card on plain paper, to change as you like", design: design({ w: 148, h: 210, els: [
     el("shop", "field", "shop", 8, 8, 80, 8, { pt: 18, b: true }), el("sa", "field", "shopAddress", 8, 17, 80, 9, { pt: 9, fit: "wrap" }), el("sp", "field", "shopPhone", 8, 26.5, 80, 4.5, { pt: 9 }),
     el("no", "field", "jobNo", 90, 8, 50, 8, { pt: 18, b: true, al: "right" }), el("bar", "bar", null, 90, 17, 50, 11), el("l1", "line", null, 8, 33, 132, 0.4),
     ...cardRow("cu", "customer", "Customer", 8, 37, 80), ...cardRow("mo", "mobile", "Mobile", 8, 43, 80), ...cardRow("re", "received", "Received", 92, 37, 48), ...cardRow("pr", "promised", "Promised", 92, 43, 48),
-    el("l2", "line", null, 8, 51, 132, 0.2), ...cardRow("it", "item", "Item", 8, 55, 132), ...cardRow("im", "imei", "IMEI / serial", 8, 61, 132), ...cardRow("ha", "handed", "Handed in", 8, 67, 132),
-    el("pl", "text", null, 8, 75, 60, 5, { t: "Problem", pt: 9 }), el("pb", "box", null, 8, 80, 132, 30), el("p", "field", "problem", 10, 82, 128, 26, { pt: 11, fit: "wrap" }),
-    ...cardRow("es", "estimate", "Estimate", 8, 115, 60), ...cardRow("ad", "advance", "Advance paid", 8, 121, 60), ...cardRow("ba", "balance", "Balance", 8, 127, 60), el("tr", "track", null, 116, 114, 24, 24), el("tl", "text", null, 116, 138, 24, 4, { t: "Scan to track", pt: 7, al: "center" }),
-    el("te", "field", "terms", 8, 146, 132, 26, { pt: 8, fit: "wrap" }), el("si", "sign", null, 95, 178, 45, 16), el("sl", "line", null, 95, 195, 45, 0.2), el("st", "text", null, 95, 196, 45, 4, { t: "Customer signature", pt: 8, al: "center" }) ] }) },
+    ...cardRow("tc", "tech", "Technician", 8, 49, 80), el("py", "field", "priority", 92, 49, 48, 5, { pt: 10, b: true, pre: "Priority: " }), el("l2", "line", null, 8, 56, 132, 0.2),
+    ...cardRow("it", "item", "Item", 8, 59, 80), ...cardRow("co", "colour", "Colour", 92, 59, 48), ...cardRow("im", "imei", "IMEI / serial", 8, 65, 68), ...cardRow("i2", "imei2", "IMEI 2", 78, 65, 62),
+    ...cardRow("ha", "handed", "Handed in", 8, 71, 68), ...cardRow("mi", "missing", "Not handed in", 78, 71, 62), ...cardRow("cn", "condition", "Condition", 8, 77, 132), ...cardRow("ri", "risks", "Customer accepts", 8, 83, 132),
+    el("rf", "field", "refNo", 8, 89, 68, 5, { pt: 10, b: true, pre: "Company job card ref.: " }), el("lk", "field", "lock", 78, 89, 62, 5, { pt: 10, b: true, pre: "Lock: " }),
+    el("ow", "field", "ownWarranty", 8, 95, 84, 5, { pt: 10, b: true }), el("ot", "field", "ownWarrantyTill", 94, 95, 46, 5, { pt: 10, b: true, pre: "Warranty till " }),
+    el("pl", "text", null, 8, 102, 60, 5, { t: "Problem", pt: 9 }), el("pb", "box", null, 8, 107, 132, 30), el("p", "field", "problem", 10, 109, 128, 26, { pt: 11, fit: "wrap" }),
+    ...cardRow("es", "estimate", "Estimate", 8, 141, 60), ...cardRow("ad", "advance", "Advance paid", 8, 147, 60), ...cardRow("ba", "balance", "Balance", 8, 153, 60), el("tr", "track", null, 116, 140, 24, 24), el("tl", "text", null, 116, 164, 24, 4, { t: "Scan to track", pt: 7, al: "center" }),
+    el("te", "field", "terms", 8, 169, 132, 18, { pt: 8, fit: "wrap" }), el("si", "sign", null, 95, 188, 45, 13), el("sl", "line", null, 95, 201.5, 45, 0.2), el("st", "text", null, 95, 202.5, 45, 4, { t: "Customer signature", pt: 8, al: "center" }) ] }) },
 };
 export type StarterKey = string;
 /** Common papers offered in the editor. */

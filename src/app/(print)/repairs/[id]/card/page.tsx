@@ -29,6 +29,7 @@ import { businessCountry } from "@/lib/countries";
 import { showPhone } from "@/lib/phone-core";
 import { linkOrigin } from "@/lib/link-origin";
 import { jobLayoutValues, layoutFor } from "@/lib/services/repair-layouts";
+import { layoutWarnings } from "@/lib/repair-layout";
 import { ReceiptAutoPrint } from "@/components/print/auto-print";
 import { LayoutPages } from "@/components/repairs/layouts/LayoutPages";
 import { ThenPrint } from "@/components/repairs/layouts/ThenPrint";
@@ -63,9 +64,11 @@ export default async function JobCard({ params, searchParams }: { params: Promis
     const l = own.layout, signed = l.design.els.some((e) => e.k === "sign"), signs = new Map<number, string>();
     if (signed) for (const j of jobs) { const u = latestSignatures(await listAttachments(await getDb(), b.id, "repair_job", j.job.id)).intake?.url; if (u) signs.set(j.job.id, u); }
     const values = await jobLayoutValues(session, jobs, origin, signs);
+    const warnings = [...new Set(values.flatMap((v) => layoutWarnings(l.design, v)))];
     const chip = "rounded border border-line bg-white px-2.5 py-1 hover:border-accent";
     return (<>
       <LayoutPages design={l.design} pages={jobs.map((j, i) => ({ key: j.job.id, values: values[i]! }))} />
+      {warnings.length > 0 && <ul className="no-print mx-auto mb-2 max-w-xl rounded border border-amber-300 bg-amber-50 px-3 py-1.5 text-[12.5px] text-amber-900">{warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
       <div className="no-print mx-auto flex max-w-xl flex-wrap justify-center gap-1.5 px-2 text-[12px]">
         {own.layouts.map((x) => <a key={x.id} className={x.id === l.id ? "rounded border border-accent bg-sel px-2.5 py-1 font-semibold text-accent" : chip} href={link(`layout=${x.id}`)}>{x.name}</a>)}
         {CARD_FORMATS.map(([k, label]) => <a key={k} className={chip} href={link(`format=${k}`)}>Standard: {label}</a>)}
@@ -113,7 +116,7 @@ export default async function JobCard({ params, searchParams }: { params: Promis
             {j.job.hasLock && <tr><td>Lock</td><td>Given ({j.job.lockType}) — kept by the shop</td></tr>}
             {j.job.estimate != null && <tr><td>Estimate</td><td>{fmt(j.job.estimate, sym)}</td></tr>}
             {j.job.isWarranty && <tr><td>Warranty</td><td>Repair warranty re-entry</td></tr>}
-            {j.job.intakeWarranty && <tr><td>Under warranty</td><td>Yes{j.job.intakeWarrantyUntil ? ` — till ${j.job.intakeWarrantyUntil}` : ""}{j.job.intakeWarrantyNote ? ` · ${j.job.intakeWarrantyNote}` : ""}</td></tr>}
+            {j.job.intakeWarranty && <tr><td>Under warranty</td><td>Yes{j.job.intakeWarrantyUntil ? ` — till ${fmtDate(j.job.intakeWarrantyUntil)}` : ""}{j.job.intakeWarrantyNote ? ` · ${j.job.intakeWarrantyNote}` : ""}</td></tr>}
             {Number(j.money.total) > 0 && (Number(j.money.discount) > 0.005 || Number(j.money.lineDiscount) > 0.005) && <tr><td>Bill</td><td>{fmt(j.money.gross, sym)} − discount {fmt(Number(j.money.discount) + Number(j.money.lineDiscount), sym)} = <b>{fmt(j.money.total, sym)}</b></td></tr>}
           </tbody></table>
         </div>

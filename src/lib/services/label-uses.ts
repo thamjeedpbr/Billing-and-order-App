@@ -77,7 +77,7 @@ export async function repairStickerLabels(session: Session, jobId: number, one: 
   for (const j of jobs) {
     const l = layoutContent(repairStickerContent({
       jobNo: j.job.jobNo, customer: j.customer?.name ?? null, mobile: j.job.isInternal ? null : j.customer?.mobile ?? null, device: deviceName(j.job),
-      problem: j.job.problems.join(", ") || j.job.description || null, received: day(j.job.createdAt), promised: j.job.promisedAt ? day(j.job.promisedAt) : null, warranty: !!j.job.isWarranty,
+      problem: j.job.problems.join(", ") || null, note: j.job.description?.replace(/\s+/g, " ").trim() || null, received: day(j.job.createdAt), promised: j.job.promisedAt ? day(j.job.promisedAt) : null, warranty: !!j.job.isWarranty,
     }), template);
     out.items.push({ key: `rj${j.job.id}`, qty: n, els: l.els });
     for (const w of l.warnings) warnings.add(w);

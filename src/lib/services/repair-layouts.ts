@@ -9,7 +9,7 @@ import type { Session } from "@/lib/auth/session";
 import { businessCountry } from "@/lib/countries";
 import { showPhone } from "@/lib/phone-core";
 import { fmtDate, fmtDateTime } from "@/lib/format";
-import { mobileTail } from "@/lib/label-kinds";
+import { mobileTail, problemText } from "@/lib/label-kinds";
 import { deviceName } from "@/components/repairs/status";
 import type { SavedLabelTemplate } from "@/lib/labels";
 import { designProblem, LAYOUT_KINDS, LAYOUT_STARTERS, layoutDesignSchema, layoutWarnings, placeSticker, sampleValues, stickerTemplate, type LayoutDesign, type LayoutKind, type LayoutValues } from "@/lib/repair-layout";
@@ -168,7 +168,7 @@ export async function layoutFor(session: Session, kind: LayoutKind, locationId: 
 
 // ---------- what a job puts in the fields ----------
 type Job = NonNullable<Awaited<ReturnType<typeof getJob>>>;
-/** Never the lock, costs or staff notes — the same facts the standard job card shows. `signs`: job id → signature picture. */
+/** Never the lock itself (only that one was given), costs or staff notes — the same facts the standard job card shows. `signs`: job id → signature picture. */
 export async function jobLayoutValues(session: Session, jobs: Job[], origin: string, signs: Map<number, string> = new Map()): Promise<LayoutValues[]> {
   if (!jobs.length) return [];
   const b = session.business!, tz = b.timeZone || null, country = businessCountry(b);
@@ -190,8 +190,10 @@ export async function jobLayoutValues(session: Session, jobs: Job[], origin: str
       customer: customer?.name ?? "", mobile: mobile ? showPhone(mobile, country) : "", mobileEnd: mobile ? mobileTail(mobile) ?? "" : "", address: internal ? "" : customer?.address ?? "",
       item: deviceName({ ...job, colour: null }), itemType: itemTypeOf(settings.itemTypes, job.deviceType).label, colour: job.colour ?? "", imei: job.imei ?? "", imei2: job.imei2 ?? "", refNo: settings.refLabel ? job.refNo ?? "" : "",
       details: itemFacts(itemTypeOf(settings.itemTypes, job.deviceType), { imei: null, imei2: null, itemDetails: job.itemDetails }).map((x) => `${x.label}: ${x.value}`).join(", "),
-      problem: [job.problems.join(", "), job.description].filter(Boolean).join(". "), handed: job.accessoriesIn.join(", "), missing: job.missingItems?.join(", ") ?? "",
+      problem: problemText(job.problems, job.description), handed: job.accessoriesIn.join(", "), missing: job.missingItems?.join(", ") ?? "",
       condition: Object.entries(job.condition ?? {}).filter(([, a]) => a != null).map(([q, a]) => `${q}: ${a ? "yes" : "no"}`).join(", "), risks: job.risks.join(", "), warranty: job.isWarranty ? "Warranty" : "",
+      ownWarranty: job.intakeWarranty ? ["Under warranty", job.intakeWarrantyNote].filter(Boolean).join(", ") : "", ownWarrantyTill: job.intakeWarranty && job.intakeWarrantyUntil ? fmtDate(job.intakeWarrantyUntil, tz) : "",
+      lock: job.hasLock ? `Given (${job.lockType})` : "", pickup: job.pickup?.pickup?.address ?? "", drop: job.pickup?.drop?.address ?? "",
       estimate: cash(job.estimate), advance: cash(money.advanceTaken), total: cash(money.total),
       // before there is a bill, what is left of the estimate
       balance: Number(money.total) > 0 ? num(money.due) : cash(String(Math.max(Number(job.estimate ?? 0) - Number(money.advanceTaken), 0))),
