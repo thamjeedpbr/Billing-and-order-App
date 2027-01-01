@@ -5,7 +5,7 @@
 import { printFormat } from "@/lib/print/format";
 import { heading, sellerNames } from "@/components/print/blocks/common";
 import { F, Sections } from "@/components/print/blocks/a4";
-import { TRow, ThermalFooter, ThermalHtml, ThermalLines, ThermalPayments, ThermalQr, ThermalSheet } from "@/components/print/blocks/thermal";
+import { TRow, ThermalFooter, ThermalHtml, ThermalLines, ThermalPayments, ThermalQr, ThermalSheet, YouSaved } from "@/components/print/blocks/thermal";
 import type { TemplateProps } from "./page";
 
 export const T80_INDIA_SECTIONS = ["header", "title", "token", "details", "items", "totals", "summary", "payments", "notes", "qr", "footer"] as const;
@@ -52,6 +52,7 @@ export function T80India({ doc, s, autoClose }: TemplateProps) {
             {Math.abs(Number(t.roundOff)) >= 0.005 && <TRow s={s} k="totals.roundOff" label="Round off" value={f.money(t.roundOff)} />}
             <tr><td className="b" style={{ fontSize: 15 }}>TOTAL</td><td className="r b" style={{ fontSize: 15 }}>{f.money(t.grand)}</td></tr>
           </tbody></table>
+          <YouSaved doc={doc} f={f} />
         </>),
         summary: doc.flags.showTax && doc.hsnSummary.length > 1 ? (<>
           <hr />

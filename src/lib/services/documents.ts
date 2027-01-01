@@ -182,7 +182,7 @@ export async function insertDocument(tx: Tx, session: Session, args: { type: str
 export async function insertLines(tx: Tx, businessId: number, documentId: number, lines: ComputedLine[]) {
   if (!lines.length) return [] as number[];
   // Scoped to the business: a variation id from another tenant is "unknown", never resolved.
-  const varRows = await tx.select({ id: s.variations.id, productId: s.variations.productId }).from(s.variations).where(and(eq(s.variations.businessId, businessId), inArray(s.variations.id, lines.map((l) => l.variationId))));
+  const varRows = await tx.select({ id: s.variations.id, productId: s.variations.productId, sellPriceInc: s.variations.sellPriceInc }).from(s.variations).where(and(eq(s.variations.businessId, businessId), inArray(s.variations.id, lines.map((l) => l.variationId))));
   const pmap = new Map(varRows.map((v) => [v.id, v.productId]));
   const rows = await tx.insert(s.documentLines).values(lines.map((l) => {
     const productId = pmap.get(l.variationId); if (!productId) throw new AppError(`Unknown product on line ${l.lineNo}`);
@@ -190,7 +190,20 @@ export async function insertLines(tx: Tx, businessId: number, documentId: number
     return { ...rest, documentId, productId, quantityOrdered: l.quantity };
   })).returning({ id: s.documentLines.id });
   await freezeTaxClass(tx, documentId);
+  await saveGroupSaving(tx, documentId, lines, new Map(varRows.map((v) => [v.id, v.sellPriceInc])));
   return rows.map((r) => r.id);
+}
+
+/** What the lines cost less than at the normal selling price, never below 0 for any line. */
+export function groupSavingOf(lines: Array<{ variationId: number; quantity: string; lineTotal: string }>, normal: Map<number, string>) {
+  return lines.reduce((a, l) => a.plus(Decimal.max(D(normal.get(l.variationId)).mul(D(l.quantity)).minus(D(l.lineTotal)), 0)), new Decimal(0));
+}
+/** A bill on a price group keeps what it saved, as of billing, for the "You saved" line on the print (modules/pricing.md). */
+async function saveGroupSaving(tx: Tx, documentId: number, lines: ComputedLine[], normal: Map<number, string>) {
+  const [d] = await tx.select({ type: s.documents.type, priceGroupId: s.documents.priceGroupId }).from(s.documents).where(eq(s.documents.id, documentId));
+  if (!d || (d.type !== "sale" && d.type !== "sales_order")) return;
+  const saved = d.priceGroupId == null ? new Decimal(0) : groupSavingOf(lines, normal);
+  await tx.update(s.documents).set({ meta: saved.gt(0) ? sql`${s.documents.meta} || ${JSON.stringify({ groupSaving: saved.toFixed(2) })}::jsonb` : sql`${s.documents.meta} - 'groupSaving'` }).where(eq(s.documents.id, documentId));
 }
 
 /** Store each line's VAT-return class as of posting (review M13, tax-class.ts) — the category and contact as they are now. */

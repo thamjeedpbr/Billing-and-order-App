@@ -107,6 +107,12 @@ export function ThermalFooter({ doc, s }: { doc: PrintDoc; s: TemplateSettings }
   return customHtml(doc, s, "footer") ? <ThermalHtml doc={doc} s={s} which="footer" /> : <div className="c" style={{ whiteSpace: "pre-wrap" }}>{footerText(doc, s)}</div>;
 }
 
+/** The last total on a price-group bill: what the customer saved against normal prices. */
+export function YouSaved({ doc, f }: { doc: PrintDoc; f: PrintFormat }) {
+  if (!(Number(doc.totals.saved) > 0.004) || doc.status === "cancelled") return null;
+  return <div className="c b" style={{ fontSize: 14, marginTop: 3 }}>You saved {f.money(doc.totals.saved!)}</div>;
+}
+
 export function ThermalPayments({ doc, f, s }: { doc: PrintDoc; f: PrintFormat; s: TemplateSettings }) {
   const pts = <LoyaltyLine doc={doc} />;
   if (!s.totals.showPaidAndDue) return pts;

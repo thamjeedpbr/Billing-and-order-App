@@ -396,6 +396,7 @@ export function totalRows(doc: PrintDoc, f: PrintFormat, s: TemplateSettings, ne
   rows.push({ label: label(s, "grand", "Grand total"), ar: "grand", value: f.money(t.grand), grand: true });
   if (s.totals.showPaidAndDue && gt(t.paid)) rows.push({ label: "Paid", ar: "paid", value: f.money(t.paid), k: "totals.paid" });
   if (s.totals.showPaidAndDue && Number(t.due) > 0.005 && doc.status !== "cancelled") rows.push({ label: "Balance due", ar: "due_amount", value: f.money(t.due), due: true, k: "totals.due" });
+  if (Number(t.saved) > 0.004 && doc.status !== "cancelled") rows.push({ label: "You saved", value: f.money(t.saved!), strong: true });
   return rows
     .filter((r) => !r.k || fieldShown(s, r.k, need.includes(r.k)))
     .map((r) => (r.k && need.includes(r.k) ? { ...r, k: undefined } : r));
