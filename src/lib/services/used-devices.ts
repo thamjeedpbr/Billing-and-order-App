@@ -622,12 +622,8 @@ export function cleanDeviceFilter(raw: Record<string, unknown>): DeviceFilter {
     buyerPay: (BUYER_PAY as readonly string[]).includes(String(raw.buyerPay)) ? (raw.buyerPay as DeviceFilter["buyerPay"]) : null };
 }
 
-/**
- * The used phones list: one tab, searched by IMEI, model, UD no., seller name / mobile or buyer name / mobile, narrowed
- * by brand, grade, days in stock, asking price, shop, and how far the seller / the buyer is paid. Cost and the price
- * paid only with `view_buy_price`; the seller only with `view_seller`.
- */
-export async function listDevices(db: Tx, session: Session, f: DeviceFilter, page = 1) {
+/** FROM … WHERE of the list under its filters; `everyTab` leaves the tab out, for the tabs' counts. */
+function deviceFrom(session: Session, f: DeviceFilter, everyTab = false) {
   const bid = session.business!.id;
   const q = (f.q ?? "").trim();
   const like = `%${q.replace(/[%_\\]/g, (m) => `\\${m}`)}%`;
@@ -654,10 +650,19 @@ export async function listDevices(db: Tx, session: Session, f: DeviceFilter, pag
     f.buyerPay === "part" ? sql`and ps.status = 'sold' and sd.grand_total - sd.paid_total > 0.005 and sd.paid_total > 0.005` : sql``,
     f.buyerPay === "paid" ? sql`and ps.status = 'sold' and sd.grand_total - sd.paid_total <= 0.005` : sql``,
   ];
-  const base = sql`from used_device_details u join product_serials ps on ps.id = u.serial_id join documents d on d.id = u.purchase_document_id
+  return sql`from used_device_details u join product_serials ps on ps.id = u.serial_id join documents d on d.id = u.purchase_document_id
     join products p on p.id = ps.product_id left join brands b on b.id = p.brand_id left join contacts c on c.id = u.seller_contact_id left join locations l on l.id = ps.location_id
     left join document_lines sl on sl.id = ps.sale_line_id left join documents sd on sd.id = sl.document_id left join contacts sc on sc.id = sd.contact_id
-    where u.business_id = ${bid} and ${tabWhere(f.tab)} ${locs} ${search} ${sql.join(extra, sql` `)}`;
+    where u.business_id = ${bid} and ${everyTab ? sql`true` : tabWhere(f.tab)} ${locs} ${search} ${sql.join(extra, sql` `)}`;
+}
+
+/**
+ * The used phones list: one tab, searched by IMEI, model, UD no., seller name / mobile or buyer name / mobile, narrowed
+ * by brand, grade, days in stock, asking price, shop, and how far the seller / the buyer is paid. Cost and the price
+ * paid only with `view_buy_price`; the seller only with `view_seller`.
+ */
+export async function listDevices(db: Tx, session: Session, f: DeviceFilter, page = 1) {
+  const base = deviceFrom(session, f);
   const [rows, [cnt]] = await Promise.all([
     db.execute<ListSqlRow>(sql`select u.serial_id::int as "serialId", d.doc_no as "docNo", d.doc_date::text as "boughtAt", b.name as brand, u.model, u.storage, u.colour,
         u.device_type as "deviceType", u.ram, u.battery_health as "batteryHealth", u.specs,
@@ -693,13 +698,12 @@ type ListSqlRow = Omit<DeviceListRow, "purchaseId" | "buyLocationId" | "buyCance
   sale_id: number | null; sale_no: string | null; buyer_id: number | null; buyer_name: string | null; buyer_mobile: string | null; buyer_walk_in: boolean; sale_total: string | null; sale_paid: string | null; sale_price: string | null;
 };
 
-export async function tabCounts(db: Tx, session: Session): Promise<Record<Tab, number>> {
-  const locs = can(session, "location.access_all") ? sql`` : sql`and (ps.location_id is null or ps.location_id in ${session.locationIds.length ? session.locationIds : [0]})`;
+/** What each tab lists, under the list's other filters. */
+export async function tabCounts(db: Tx, session: Session, f: DeviceFilter = { tab: "all" }): Promise<Record<Tab, number>> {
   const [r] = await db.execute<Record<Tab, number>>(sql`select
       count(*) filter (where ${tabWhere("in_stock")})::int as in_stock, count(*) filter (where ${tabWhere("not_listed")})::int as not_listed,
       count(*) filter (where ${tabWhere("in_repair")})::int as in_repair, count(*) filter (where ${tabWhere("sold")})::int as sold,
-      count(*) filter (where ${tabWhere("returned")})::int as returned, count(*)::int as "all"
-    from used_device_details u join product_serials ps on ps.id = u.serial_id where u.business_id = ${session.business!.id} ${locs}`);
+      count(*) filter (where ${tabWhere("returned")})::int as returned, count(*) filter (where ${tabWhere("all")})::int as "all" ${deviceFrom(session, f, true)}`);
   return { in_stock: r?.in_stock ?? 0, not_listed: r?.not_listed ?? 0, in_repair: r?.in_repair ?? 0, sold: r?.sold ?? 0, returned: r?.returned ?? 0, all: r?.all ?? 0 };
 }
 

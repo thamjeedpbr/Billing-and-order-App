@@ -5,6 +5,7 @@ import { Badge, LinkButton, RecordHeader, Stat } from "@/components/ui";
 import { fmt } from "@/components/documents/money";
 import type { SP } from "@/components/crud/SimpleCrudPage";
 import { PAGE_SIZE, str } from "@/lib/list-params";
+import { fmtDate } from "@/lib/format";
 import { accountStatementPage } from "@/lib/services/list-actions";
 import { AccountStatementView } from "@/components/payments/AccountStatementView";
 
@@ -69,7 +70,7 @@ export default async function AccountDetailPage({
       {/* KPI Stats */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat
-          label="Current Balance"
+          label={to ? `Balance on ${fmtDate(to)}` : "Current Balance"}
           value={fmt(closing, sym)}
           tone={isPositive ? "green" : "red"}
           hint={isPositive ? "Net in account" : "Overdrawn"}
@@ -78,18 +79,18 @@ export default async function AccountDetailPage({
           label="Total Inflow"
           value={fmt(totalIn, sym)}
           tone="green"
-          hint="Receipts & deposits"
+          hint={from || to ? "in these dates" : "Receipts & deposits"}
         />
         <Stat
           label="Total Outflow"
           value={fmt(totalOut, sym)}
           tone="red"
-          hint="Payments & expenses"
+          hint={from || to ? "in these dates" : "Payments & expenses"}
         />
         <Stat
-          label="Opening Balance"
+          label={from ? `Balance before ${fmtDate(from)}` : "Opening Balance"}
           value={fmt(opening, sym)}
-          hint={account.openingDate ? `Opened ${account.openingDate}` : undefined}
+          hint={from ? "start of these dates" : account.openingDate ? `Opened ${account.openingDate}` : undefined}
         />
       </div>
 

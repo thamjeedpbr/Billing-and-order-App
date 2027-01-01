@@ -71,3 +71,11 @@ export function presetRange(range: string, tz: string | null | undefined, daySta
     default: return null;
   }
 }
+
+const PRESET_LABEL: Record<string, string> = { today: "Today", yesterday: "Yesterday", week: "This week", month: "This month" };
+/** What a filtered list's first tile is called: the quick range, the picked dates, or `other` when no dates are set. */
+export function periodLabel(range: string, from: string, to: string, show: (day: string) => string, other: string): string {
+  if (PRESET_LABEL[range]) return PRESET_LABEL[range];
+  if (from && to) return from === to ? show(from) : `${show(from)} to ${show(to)}`;
+  return from ? `From ${show(from)}` : to ? `Up to ${show(to)}` : other;
+}

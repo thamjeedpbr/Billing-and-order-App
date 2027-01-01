@@ -10,6 +10,7 @@ import { can, type Session } from "@/lib/auth/session";
 import { normaliseSerial } from "@/lib/serials";
 import { BATCH_MAX } from "@/lib/repair-import-shape";
 import { atLocalDate, localDay } from "@/lib/dates";
+import { shopDayOf, shopDaysWhere } from "@/lib/shop-day";
 import { claimCounts, claimRowsSql, jobClaims } from "./repair-claims";
 import { seal, open } from "@/lib/db/secret-box";
 import { issueStock, addCostToLayer, stockTargetsFor, type Tx } from "./stock";
@@ -1716,7 +1717,6 @@ const DUE_SQL = sql`(case when d.status = 'final' then greatest(d.grand_total - 
 /** money taken on the job: on its final bill, else its advances */
 const PAID_SQL = sql`(case when d.status = 'final' then coalesce((select sum(a.amount) from payment_allocations a where a.document_id = d.id), 0)
                  else coalesce((select sum(p.amount) from payments p where p.business_id = j.business_id and p.ref_type = 'repair_job' and p.ref_id = j.id and p.purpose = 'payment' and p.direction = 'in' and not p.is_refund and p.deleted_at is null), 0) end)`;
-const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export type RepairListFilters = { tech?: string; locationId?: number | null;
   /** claims = warranty jobs (came back / product claim) · claimed = delivered jobs whose warranty was used · active = delivered and still under warranty · ending = ends within 7 days · intake = the customer's own warranty; true = claims */
@@ -1738,11 +1738,9 @@ const PAY_SQL: Record<string, SQL> = {
 };
 /** The list's extra filters (all kept in the URL): received between from / to (shop days), payment due, a problem chip, customer, location. */
 function listFilterSql(session: Session, q: RepairListFilters) {
-  const tz = session.business!.timeZone ?? "Asia/Kolkata";
   return sql`${techSql(session, q.tech)} ${locSql(q.locationId)} ${warrantySql(session, q.warranty)}
     ${q.resolved === "yes" ? sql`and j.is_resolved = true` : q.resolved === "no" ? sql`and j.is_resolved = false` : sql``}
-    ${q.from && DAY_RE.test(q.from) ? sql`and (j.created_at at time zone ${tz})::date >= ${q.from}::date` : sql``}
-    ${q.to && DAY_RE.test(q.to) ? sql`and (j.created_at at time zone ${tz})::date <= ${q.to}::date` : sql``}
+    and ${shopDaysWhere(session.business, sql`j.created_at`, q.from, q.to)}
     ${q.due ? sql`and not j.is_internal and j.status not in ('cancelled','returned_unrepaired') and ${DUE_SQL} > 0.005` : sql``}
     ${q.pay && PAY_SQL[q.pay] ? sql`and not j.is_internal and ${PAY_SQL[q.pay]}` : sql``}
     ${q.problem ? sql`and ${q.problem} = any(j.problems)` : sql``}
@@ -2121,14 +2119,14 @@ export async function boardJobs(session: Session, q: { tech?: string; locationId
 /** "Jobs in shop / Ready / Overdue" plus today's in / out and the ready list with phone numbers (scoped like the list). */
 export async function repairWidgetData(session: Session) {
   const db = await getDb();
-  const tz = session.business!.timeZone ?? "Asia/Kolkata";
+  const day = shopDayOf(session.business), month = (c: SQL) => sql`date_trunc('month', ${day.clock(c)})`;
   const [k] = await db.execute<{ in_shop: number; ready: number; overdue: number; received_today: number; delivered_today: number; month_revenue: string }>(sql`
     select count(*) filter (where j.status in ${OPEN_SQL})::int as in_shop,
            count(*) filter (where j.status = 'ready')::int as ready,
            count(*) filter (where j.status in ${OPEN_SQL} and j.status <> 'ready' and j.promised_at < now())::int as overdue,
-           count(*) filter (where (j.created_at at time zone ${tz})::date = (now() at time zone ${tz})::date)::int as received_today,
-           count(*) filter (where j.status = 'delivered' and (j.delivered_at at time zone ${tz})::date = (now() at time zone ${tz})::date)::int as delivered_today,
-           coalesce(sum(d.grand_total) filter (where j.status = 'delivered' and d.status = 'final' and date_trunc('month', j.delivered_at at time zone ${tz}) = date_trunc('month', now() at time zone ${tz})), 0)::text as month_revenue
+           count(*) filter (where ${day.of(sql`j.created_at`)} = ${day.today})::int as received_today,
+           count(*) filter (where j.status = 'delivered' and ${day.of(sql`j.delivered_at`)} = ${day.today})::int as delivered_today,
+           coalesce(sum(d.grand_total) filter (where j.status = 'delivered' and d.status = 'final' and ${month(sql`j.delivered_at`)} = ${month(sql`now()`)}), 0)::text as month_revenue
       from repair_jobs j left join documents d on d.id = j.sale_document_id
      where ${scopeSql(session)} and not j.is_internal`);
   const ready = await db.execute<{ id: number; jobNo: string; customer: string; mobile: string | null; brand: string | null; model: string | null; readyAt: string | null }>(sql`

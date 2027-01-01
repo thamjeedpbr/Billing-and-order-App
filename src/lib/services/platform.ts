@@ -123,7 +123,7 @@ export async function getBusinessAdmin(id: number) {
       (select count(*)::int from locations l where l.business_id = ${id} and l.deleted_at is null) as locations,
       (select string_agg(l.name, ', ' order by l.id) from locations l where l.business_id = ${id} and l.deleted_at is null) as "shopNames",
       (select max(d.created_at) from documents d where d.business_id = ${id} and d.type = 'sale' and d.status = 'final') as "lastSale",
-      (select count(*)::int from documents d where d.business_id = ${id} and d.type = 'sale' and d.status = 'final' and d.doc_date >= date_trunc('month', now() at time zone 'Asia/Kolkata')::date) as "salesThisMonth"`);
+      (select count(*)::int from documents d where d.business_id = ${id} and d.type = 'sale' and d.status = 'final' and d.doc_date >= date_trunc('month', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata') as "salesThisMonth"`);
     const users = await data.execute<AdminUser>(sql`
       select u.id, trim(u.first_name || ' ' || coalesce(u.last_name, '')) as name, u.username, u.email, u.is_active as "isActive", u.allow_login as "allowLogin",
              u.last_login_at as "lastLoginAt", (u.auth_user_id is not null) as "hasLogin",

@@ -93,11 +93,12 @@ export async function listRentalsTx(db: Tx, session: Session, q: ListQuery) {
   return { rows: [...rows], total: Number(t?.n ?? 0), page, pageSize: size };
 }
 
-export async function rentalCounts(session: Session, filters: RentalFilters = {}) {
+/** What each tab lists, under the list's filters and search. */
+export async function rentalCounts(session: Session, filters: RentalFilters = {}, q?: string) {
   assertServerSession(session);
   const db = await getDb(); const tz = session.business!.timeZone;
   const parts = RENTAL_TABS.filter((t) => t !== "all").map((t) => sql`count(*) filter (where ${tabWhere(t, tz)})::int as ${sql.identifier(t)}`);
-  const [r] = await db.execute<Record<string, number>>(sql`select ${sql.join(parts, sql`, `)} from rental_orders r join contacts c on c.id = r.contact_id left join documents d on d.id = r.sale_document_id where ${scope(session)} ${filterWhere(filters, tz)}`);
+  const [r] = await db.execute<Record<string, number>>(sql`select ${sql.join(parts, sql`, `)} from rental_orders r join contacts c on c.id = r.contact_id left join documents d on d.id = r.sale_document_id where ${scope(session, q)} ${filterWhere(filters, tz)}`);
   return r ?? {};
 }
 

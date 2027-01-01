@@ -671,10 +671,40 @@ const ONLINE = sql`(${s.documents.type} = 'sales_order' and ${s.documents.source
 /** What the orders list shows of an online order: guest or signed in, how it is paid, what came in online. */
 export type OnlineListInfo = { /** from a table's code (docs/41) */ qr: boolean; guest: boolean; payment: "cod" | "pay_at_pickup" | "online" | "later" | "cash" | null; paid: string | null; method: string | null; failed: boolean; /** paid with test keys: no real money */ test: boolean };
 
-export async function salesOrdersKpis(session: Session) {
+type OrderListQuery = { search?: string; status?: string; orderType?: string; from?: string; when?: string; date?: string; pay?: string };
+/** The orders list's filters except the status tab (expects `contacts` joined): the list and the counts above it share them. */
+function orderFilters(session: Session, q: OrderListQuery): SQL[] {
+  const conds: SQL[] = [];
+  if (q.orderType && q.orderType !== "all") {
+    conds.push(eq(s.documents.orderType, q.orderType));
+  }
+  // docs/27 — From: Online (the shop front) / In shop (everything else)
+  if (q.from === "online") conds.push(ONLINE);
+  else if (q.from === "shop") conds.push(sql`not (${ONLINE})`);
+  const days = shopDayOf(session.business);
+  const day = days.of(sql`coalesce(${s.documents.promisedAt}, ${s.documents.docDate})`), today = days.today;
+  if (q.date && /^\d{4}-\d{2}-\d{2}$/.test(q.date)) conds.push(sql`${day} = ${q.date}::date`);
+  else if (q.when === "today") conds.push(sql`${day} = ${today}`);
+  else if (q.when === "tomorrow") conds.push(sql`${day} = ${today} + 1`);
+  else if (q.when === "upcoming") conds.push(sql`${day} > ${today}`);
+  else if (q.when === "overdue") conds.push(sql`${s.documents.promisedAt} < now() and (${DELIVERED}) is not true and ${s.documents.status} <> 'cancelled'`);
+  if (q.pay === "paid") conds.push(sql`${s.documents.paidTotal} >= ${s.documents.grandTotal} - 0.005`);
+  else if (q.pay === "unpaid") conds.push(sql`${s.documents.paidTotal} < ${s.documents.grandTotal} - 0.005`);
+  if (q.search) {
+    const term = `%${q.search.trim()}%`;
+    conds.push(or(ilike(s.documents.docNo, term), ilike(s.documents.tokenNo, term), ilike(s.contacts.displayName, term), ilike(s.contacts.mobile, term), sql`${s.documents.meta}->'online'->>'name' ilike ${term}`, sql`${TABLE_NAME} ilike ${term}`)!);
+  }
+  return conds;
+}
+
+/** Tab and tile counts; with `q` they follow the list's filters (not its status tab). */
+export async function salesOrdersKpis(session: Session, q: OrderListQuery = {}) {
   assertServerSession(session);
   const db = await getDb();
   const bid = session.business!.id;
+  const extra = orderFilters(session, q);
+  // a sub-select, so the bare column names below stay unambiguous
+  const shown = extra.length ? inArray(s.documents.id, db.select({ id: s.documents.id }).from(s.documents).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).where(and(eq(s.documents.businessId, bid), ...extra))) : undefined;
   const r = await db.select({
     // Kitchen orders = sales orders + direct POS sales that went to a station (type 'sale', is_kitchen_order)
     open: sql<number>`count(*) filter (where (type = 'sales_order' and status in ('draft', 'confirmed')) or (type = 'sale' and status = 'final' and kitchen_status in ('sent', 'preparing')))`,
@@ -693,7 +723,7 @@ export async function salesOrdersKpis(session: Session) {
     onlinePaid: sql<number>`count(*) filter (where ${ONLINE} and status = 'draft' and exists (select 1 from ecom_online_payments op where op.business_id = documents.business_id and op.document_id = documents.id and op.status = 'paid'))`,
   })
   .from(s.documents)
-  .where(and(eq(s.documents.businessId, bid), KITCHEN_OR_ORDER, locationFilter(session)));
+  .where(and(eq(s.documents.businessId, bid), KITCHEN_OR_ORDER, locationFilter(session), shown));
 
   return {
     open: Number(r[0]?.open ?? 0),
@@ -730,7 +760,7 @@ export const markDelivered = action({
 /** Delivery-date buckets for the orders board, on the promised time in the business's time zone. */
 export type OrderWhen = "all" | "today" | "tomorrow" | "upcoming" | "overdue";
 
-export async function listSalesOrders(session: Session, q: { search?: string; status?: string; orderType?: string; from?: string; when?: string; date?: string; pay?: string; page?: number; pageSize?: number }) {
+export async function listSalesOrders(session: Session, q: OrderListQuery & { page?: number; pageSize?: number }) {
   assertServerSession(session);
   const db = await getDb();
   const bid = session.business!.id;
@@ -758,25 +788,7 @@ export async function listSalesOrders(session: Session, q: { search?: string; st
       conds.push(eq(s.documents.status, q.status));
     }
   }
-  if (q.orderType && q.orderType !== "all") {
-    conds.push(eq(s.documents.orderType, q.orderType));
-  }
-  // docs/27 — From: Online (the shop front) / In shop (everything else)
-  if (q.from === "online") conds.push(ONLINE);
-  else if (q.from === "shop") conds.push(sql`not (${ONLINE})`);
-  const days = shopDayOf(session.business);
-  const day = days.of(sql`coalesce(${s.documents.promisedAt}, ${s.documents.docDate})`), today = days.today;
-  if (q.date && /^\d{4}-\d{2}-\d{2}$/.test(q.date)) conds.push(sql`${day} = ${q.date}::date`);
-  else if (q.when === "today") conds.push(sql`${day} = ${today}`);
-  else if (q.when === "tomorrow") conds.push(sql`${day} = ${today} + 1`);
-  else if (q.when === "upcoming") conds.push(sql`${day} > ${today}`);
-  else if (q.when === "overdue") conds.push(sql`${s.documents.promisedAt} < now() and (${DELIVERED}) is not true and ${s.documents.status} <> 'cancelled'`);
-  if (q.pay === "paid") conds.push(sql`${s.documents.paidTotal} >= ${s.documents.grandTotal} - 0.005`);
-  else if (q.pay === "unpaid") conds.push(sql`${s.documents.paidTotal} < ${s.documents.grandTotal} - 0.005`);
-  if (q.search) {
-    const term = `%${q.search.trim()}%`;
-    conds.push(or(ilike(s.documents.docNo, term), ilike(s.documents.tokenNo, term), ilike(s.contacts.displayName, term), ilike(s.contacts.mobile, term), sql`${s.documents.meta}->'online'->>'name' ilike ${term}`, sql`${TABLE_NAME} ilike ${term}`)!);
-  }
+  conds.push(...orderFilters(session, q));
 
   const where = and(...conds);
 

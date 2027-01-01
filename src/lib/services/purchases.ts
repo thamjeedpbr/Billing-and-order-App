@@ -286,17 +286,19 @@ export async function purchaseKpis(session: Session) {
   assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const kpi = await db.select({ open: sql<string>`coalesce(sum(grand_total) filter (where status in ('ordered','partially_received')), 0)`, due: sql<string>`coalesce(sum(grand_total - paid_total) filter (where status <> 'cancelled'), 0)`, openCount: sql<number>`count(*) filter (where status in ('ordered','partially_received'))` })
-    .from(s.documents).where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "purchase")));
+    .from(s.documents).where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "purchase"),
+      can(session, "location.access_all") ? undefined : inArray(s.documents.locationId, session.locationIds.length ? session.locationIds : [-1]))); // own shops, like the list
   return { open: kpi[0]!.open, due: kpi[0]!.due, openCount: Number(kpi[0]!.openCount) };
 }
 
-type PurchaseListQuery = { search?: string; status?: string; payment?: string; page?: number; pageSize?: number; sort?: string; contactId?: number; from?: string; to?: string };
+export type PurchaseListQuery = { search?: string; status?: string; payment?: string; page?: number; pageSize?: number; sort?: string; contactId?: number; from?: string; to?: string };
 
 /** Filters shared by the purchase list and its item-wise view (expects `contacts` joined; `items` also searches product names). */
 function purchaseListWhere(session: Session, q: PurchaseListQuery, items = false) {
   const conds = [eq(s.documents.businessId, session.business!.id), eq(s.documents.type, "purchase")];
   if (q.status && q.status !== "all") conds.push(q.status === "open" ? inArray(s.documents.status, ["ordered", "partially_received"]) : eq(s.documents.status, q.status));
-  if (q.payment && q.payment !== "all") conds.push(eq(s.documents.paymentStatus, q.payment));
+  // `owing` = not paid and part paid together; a cancelled purchase is owed nothing
+  if (q.payment && q.payment !== "all") conds.push(and(q.payment === "owing" ? inArray(s.documents.paymentStatus, ["due", "partial"]) : eq(s.documents.paymentStatus, q.payment), sql`${s.documents.status} <> 'cancelled'`)!);
   if (q.contactId) conds.push(eq(s.documents.contactId, q.contactId));
   if (q.from || q.to) conds.push(shopDaysWhere(session.business, sql`${s.documents.docDate}`, q.from, q.to));
   if (!can(session, "location.access_all")) conds.push(inArray(s.documents.locationId, session.locationIds.length ? session.locationIds : [-1]));
@@ -311,12 +313,33 @@ const purchaseSortCol = (sort?: string) => PURCHASE_SORT[(sort ?? "-id").replace
 export async function purchasePaymentCounts(session: Session, q: PurchaseListQuery) {
   assertServerSession(session);
   const db = await getDb();
-  const rows = await db.select({ p: s.documents.paymentStatus, n: sql<number>`count(*)` })
+  const rows = await db.select({ p: s.documents.paymentStatus, n: sql<number>`count(*)`, live: sql<number>`count(*) filter (where ${s.documents.status} <> 'cancelled')` })
     .from(s.documents).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).where(purchaseListWhere(session, { ...q, payment: "all" }))
     .groupBy(s.documents.paymentStatus);
-  const out = { all: 0, paid: 0, due: 0, partial: 0 } as Record<string, number> & { all: number };
-  for (const r of rows) { out.all += Number(r.n); if (r.p && r.p in out) out[r.p] = (out[r.p] ?? 0) + Number(r.n); }
+  const out = { all: 0, paid: 0, due: 0, partial: 0, owing: 0 } as Record<string, number> & { all: number };
+  for (const r of rows) { out.all += Number(r.n); if (r.p && r.p in out) out[r.p] = (out[r.p] ?? 0) + Number(r.live); }
+  out.owing = (out.due ?? 0) + (out.partial ?? 0);
   return out;
+}
+
+/** The tiles above the list once it is filtered: the purchases in the list, added up (cancelled ones only when the list shows just those). `items` as in saleListKpis. */
+export async function purchaseListKpis(session: Session, q: PurchaseListQuery, items = false) {
+  assertServerSession(session);
+  const db = await getDb();
+  const ids = items && q.search
+    ? db.selectDistinct({ id: s.documents.id }).from(s.documents).innerJoin(s.documentLines, eq(s.documentLines.documentId, s.documents.id)).innerJoin(s.products, eq(s.products.id, s.documentLines.productId))
+      .leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).where(purchaseListWhere(session, q, true))
+    : db.select({ id: s.documents.id }).from(s.documents).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).where(purchaseListWhere(session, q));
+  const counted = q.status === "cancelled" ? sql`true` : sql`status <> 'cancelled'`;
+  const [r] = await db.select({
+    count: sql<number>`count(*) filter (where ${counted})`,
+    total: sql<string>`coalesce(sum(grand_total) filter (where ${counted}), 0)`,
+    paid: sql<string>`coalesce(sum(paid_total) filter (where status <> 'cancelled'), 0)`,
+    due: sql<string>`coalesce(sum(grand_total - paid_total) filter (where status <> 'cancelled'), 0)`,
+    open: sql<string>`coalesce(sum(grand_total) filter (where status in ('ordered', 'partially_received')), 0)`,
+    openCount: sql<number>`count(*) filter (where status in ('ordered', 'partially_received'))`,
+  }).from(s.documents).where(inArray(s.documents.id, ids));
+  return { count: Number(r!.count), total: r!.total, paid: r!.paid, due: r!.due, open: r!.open, openCount: Number(r!.openCount) };
 }
 
 export async function listPurchases(session: Session, q: PurchaseListQuery & { noCount?: boolean }) {

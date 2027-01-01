@@ -348,12 +348,12 @@ export async function salesKpis(session: Session) {
     due: sql<string>`coalesce(sum(grand_total - paid_total) filter (where status = 'final'), 0)`,
     drafts: sql<number>`count(*) filter (where status = 'draft' and coalesce(sub_type, '') not in ('repair', 'rental'))`,
   }).from(s.documents).where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "sale"),
-    // the same rows as the list: own shop(s); billed sales of others only with sale.view_all (parked bills are shared)
+    // the same rows as the list: own shop(s), and others' bills (kept ones too) only with sale.view_all
     myLocationsWhere(session, s.documents.locationId),
-    can(session, "sale.view_all") ? undefined : sql`(${s.documents.status} = 'draft' or ${s.documents.createdBy} = ${session.user.id})`));
+    can(session, "sale.view_all") ? undefined : eq(s.documents.createdBy, session.user.id)));
   return { today: r[0]!.today, todayCount: Number(r[0]!.todayCount), month: r[0]!.month, due: r[0]!.due, drafts: Number(r[0]!.drafts) };
 }
-type SaleListQuery = { search?: string; status?: string; payment?: string; page?: number; pageSize?: number; sort?: string; contactId?: number; from?: string; to?: string };
+export type SaleListQuery = { search?: string; status?: string; payment?: string; page?: number; pageSize?: number; sort?: string; contactId?: number; from?: string; to?: string };
 
 /** Filters shared by the invoice list and its item-wise view (expects `contacts` joined; `items` also searches product names). */
 function saleListWhere(session: Session, q: SaleListQuery, items = false) {
@@ -366,7 +366,8 @@ function saleListWhere(session: Session, q: SaleListQuery, items = false) {
   conds.push(sql`not (${s.documents.status} = 'draft' and coalesce(${s.documents.subType}, '') in ('repair', 'rental'))`);
   // an order added to today's running bill leaves an unnumbered, merged-away bill behind: not a real invoice
   conds.push(sql`not (${s.documents.status} = 'cancelled' and ${s.documents.docNo} is null)`);
-  if (q.payment && q.payment !== "all") conds.push(and(eq(s.documents.paymentStatus, q.payment), eq(s.documents.status, "final"))!);
+  // `owing` = not paid and part paid together: what "Still to collect" adds up
+  if (q.payment && q.payment !== "all") conds.push(and(q.payment === "owing" ? inArray(s.documents.paymentStatus, ["due", "partial"]) : eq(s.documents.paymentStatus, q.payment), eq(s.documents.status, "final"))!);
   if (q.contactId) conds.push(eq(s.documents.contactId, q.contactId));
   if (q.from || q.to) conds.push(shopDaysWhere(session.business, sql`${s.documents.docDate}`, q.from, q.to));
   if (q.search) conds.push(or(ilike(s.documents.docNo, `%${q.search}%`), ilike(s.contacts.displayName, `%${q.search}%`), ilike(s.contacts.mobile, `%${q.search}%`),
@@ -382,9 +383,37 @@ export async function salePaymentCounts(session: Session, q: SaleListQuery) {
   const rows = await db.select({ p: s.documents.paymentStatus, final: sql<boolean>`${s.documents.status} = 'final'`, n: sql<number>`count(*)` })
     .from(s.documents).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).where(saleListWhere(session, { ...q, payment: "all" }))
     .groupBy(s.documents.paymentStatus, sql`${s.documents.status} = 'final'`);
-  const out = { all: 0, paid: 0, due: 0, partial: 0 } as Record<string, number> & { all: number };
+  const out = { all: 0, paid: 0, due: 0, partial: 0, owing: 0 } as Record<string, number> & { all: number };
   for (const r of rows) { out.all += Number(r.n); if (r.final && r.p && r.p in out) out[r.p] = (out[r.p] ?? 0) + Number(r.n); }
+  out.owing = (out.due ?? 0) + (out.partial ?? 0);
   return out;
+}
+
+/**
+ * The tiles above the list once it is filtered: the bills in the list, added up. Money is billed bills only (a cancelled
+ * bill is in the list but not in the total), unless the list shows just the cancelled ones or the drafts. `items` = the
+ * item-wise view, whose search also finds products; each bill still counts once.
+ */
+export async function saleListKpis(session: Session, q: SaleListQuery, items = false) {
+  assertServerSession(session);
+  const db = await getDb();
+  const only = q.status === "draft" || q.status === "cancelled" ? q.status : "final";
+  const sums = async (f: SaleListQuery) => {
+    const ids = items && f.search
+      ? db.selectDistinct({ id: s.documents.id }).from(s.documents).innerJoin(s.documentLines, eq(s.documentLines.documentId, s.documents.id)).innerJoin(s.products, eq(s.products.id, s.documentLines.productId))
+        .leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).where(saleListWhere(session, f, true))
+      : db.select({ id: s.documents.id }).from(s.documents).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).where(saleListWhere(session, f));
+    const [r] = await db.select({
+      bills: sql<number>`count(*) filter (where status = ${only})`,
+      total: sql<string>`coalesce(sum(grand_total) filter (where status = ${only}), 0)`,
+      paid: sql<string>`coalesce(sum(paid_total) filter (where status = 'final'), 0)`,
+      due: sql<string>`coalesce(sum(grand_total - paid_total) filter (where status = 'final'), 0)`,
+      n: sql<number>`count(*)`,
+    }).from(s.documents).where(inArray(s.documents.id, ids));
+    return r!;
+  };
+  const [k, kept] = await Promise.all([sums(q), sums({ ...q, status: "draft", payment: "all" })]);
+  return { bills: Number(k.bills), total: k.total, paid: k.paid, due: k.due, drafts: Number(kept.n) };
 }
 
 export async function listSales(session: Session, q: SaleListQuery & { noCount?: boolean }) {
