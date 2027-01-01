@@ -50,7 +50,7 @@ import { playTick, setSoundPrefs } from "@/lib/pos-sounds";
 import { CounterPrinterProvider, ReceiptPrintProvider, printReceipt, useCanAutoPrint } from "./receipt-print";
 import { CounterPrinterModal, NotPrintedAlert, useCounterPrinterLabel, type CounterPrinterProps } from "./CounterPrinter";
 import { D, saleHandOver, handOver, addDays, ymd } from "./types";
-import type { Catalog, Item, Parked, Pending, Stations, Customer, Pay, Done } from "./types";
+import type { BillDiscount, Catalog, Item, Parked, Pending, Stations, Customer, Pay, Done } from "./types";
 import { PhoneText } from "@/components/phone/PhoneText";
 import { itemName } from "@/lib/format";
 
@@ -189,7 +189,7 @@ export function PosScreen({
     catalog, variantsOf, items, priceOf, add, upsertItem, takeOne, addSerial, setLine, variantChoices, switchVariant, listPriceOf, commitPrice, onSearchEnter, lastAddedId,
     sub, tax, disc, total,
     clear, applyDraft, cartKey,
-  } = useCart({ catalog: pageCatalog, fetchItems, stations, initialCustomer, defaultPriceGroupId, roundToWhole, defaultBillDiscount, onAdd, onClear: onClearCart,
+  } = useCart({ catalog: pageCatalog, fetchItems, stations, initialCustomer, defaultPriceGroupId, roundToWhole, defaultBillDiscount, discountNeedsItems: uiMode === "simple", onAdd, onClear: onClearCart,
     // the cart is kept on this device (per location) so a reload or another screen does not lose it; a practice cart is not
     storageKey: practice ? null : `pos.cart.${locationId}`, skipRestore: !!initialDraftId, onRestore: onRestoreCart,
     lookupSerial: (code) => findSerialForSale(code, locationId), onSerialRefused: (m) => toast(m, "error"), onPickUnit,
@@ -1168,6 +1168,8 @@ export function PosScreen({
     </aside>
   );
 
+  // the cart's bill discount, given on the Simple cart or its pay sheet
+  const billDiscount: BillDiscount = { type: discountType, value: discountValue, subtotal: sub.toFixed(2), roundToWhole, canEdit: can.discount, onChange: (k, v) => { setDiscountType(k); setDiscountValue(v); } };
   // Simple mode swaps the pay and done sheets for the big-type versions; the posting code behind them is the same.
   const Pay = uiMode === "simple" ? SimplePaySheet : PaySheet;
   const DoneView = uiMode === "simple" ? SimpleDone : DoneSheet;
@@ -1214,7 +1216,7 @@ export function PosScreen({
           setLine={setLine}
           customer={customer}
           total={total}
-          disc={disc}
+          discount={billDiscount}
           isKitchenCart={isKitchenCart}
           isFuture={isFuture}
           laterLabel={laterLabel}
@@ -1381,7 +1383,7 @@ export function PosScreen({
       )}
       {payOpen && (
         <Pay
-          {...(uiMode === "simple" ? { discount: { type: discountType, value: discountValue, subtotal: sub.toFixed(2), roundToWhole, canEdit: can.discount, onChange: (k: "fixed" | "percentage", v: string) => { setDiscountType(k); setDiscountValue(v); } } } : {})}
+          {...(uiMode === "simple" ? { discount: billDiscount } : {})}
           total={total.toFixed(2)}
           sym={sym}
           methods={catalog.methods}
@@ -1608,7 +1610,7 @@ export function PosScreen({
         />
       )}
       {weighOrder && <SimpleWeighSheet order={weighOrder} onClose={() => { setWeighOrder(null); void refreshOrders(); }} onAllDone={(o) => { setWeighOrder(null); if (isBilled(o.type, o.status)) void refreshOrders(); else handlePayOrder(o); }} />}
-      {salesOpen && <Sheet title="Sales" onClose={() => setSalesOpen(false)} width="w-[980px]" zIndex="z-[160]"><PosSales sym={sym} locationId={locationId} /></Sheet>}
+      {salesOpen && <Sheet title="Sales" onClose={() => setSalesOpen(false)} width="w-[980px]" zIndex="z-[160]"><PosSales sym={sym} locationId={locationId} payBlocked={registerClosed ? tr("Open the cash register first") : null} /></Sheet>}
       {custOpen && (
         <CustomerSheet
           current={customer}

@@ -43,6 +43,7 @@ export function SimplePaySheet({
   onConfirmComplete,
   payOnly = false,
   allowPartial = false,
+  dated = false, // a bill made earlier (SALES): collecting what is left of it
   wallet = false,
   points = null,
   discount,
@@ -144,7 +145,7 @@ export function SimplePaySheet({
     <Sheet title={t(title ?? "Collect payment")} onClose={onClose} width="w-[600px]" zIndex="z-[160]">
       {subtitle && <p className="-mt-2 mb-3 text-[14px] text-ink-soft">{subtitle}</p>}
       <div className="mb-3 flex items-center justify-between rounded-2xl bg-zebra px-5 py-4 max-sm:px-4 max-sm:py-3">
-        <span className="text-[15px] font-semibold uppercase tracking-wide text-ink-soft">{allowPartial ? t("Order total") : t("To collect")}</span>
+        <span className="text-[15px] font-semibold uppercase tracking-wide text-ink-soft">{allowPartial && !dated ? t("Order total") : t("To collect")}</span>
         <span className="text-[36px] font-black tabular-nums leading-none max-sm:text-[30px]">{fmt(toCollect.toFixed(2), sym)}</span>
       </div>
       {discount && <SimpleDiscountRow discount={discount} sym={sym} onOpen={() => { if (!busy) setDiscOpen(true); }} />}

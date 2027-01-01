@@ -46,7 +46,10 @@ export function SimpleOrders({
   can,
   onReady,
   onWeigh,
+  onDueBills,
 }: {
+  /** SALES on the bills still to be paid (a bill made on credit or part paid is no order any more) */
+  onDueBills?: () => void;
   /** Settings › POS settings, and what this cashier may do with an order */
   cfg: PosOrders;
   can: OrderCan;
@@ -150,8 +153,13 @@ export function SimpleOrders({
       </div>
 
       <div className="flex-1 overflow-auto p-4">
+        {onDueBills && !typed && (
+          <button type="button" onClick={onDueBills} className="mb-4 flex h-14 w-full items-center justify-between rounded-2xl bg-white px-4 text-left text-[17px] font-bold text-brand ring-1 ring-line active:bg-brand-soft">
+            <span>{t("Bills still to pay")}</span><span className="text-[22px] text-ink-soft">›</span>
+          </button>
+        )}
         {orders.length === 0 && parked.length === 0 && (
-          <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-ink-soft">
+          <div className="flex min-h-[60%] flex-col items-center justify-center gap-3 text-center text-ink-soft">
             <span className="text-[56px]">🧾</span>
             <p className="text-[18px]">{t("No orders waiting")}</p>
           </div>

@@ -4,7 +4,8 @@ import { fmt } from "@/components/documents/money";
 import { useT } from "@/lib/i18n";
 import { Sheet } from "../Sheet";
 import { lineMath } from "../types";
-import type { Line } from "../types";
+import type { BillDiscount, Line } from "../types";
+import { SimpleDiscountRow } from "./SimpleDiscount";
 
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "⌫"] as const;
 type Field = "qty" | "price";
@@ -24,6 +25,8 @@ export function QtySheet({
   listPrice,
   onChange,
   onPrice,
+  discount,
+  onDiscount,
   onRemove,
   onClose,
 }: {
@@ -37,6 +40,9 @@ export function QtySheet({
   listPrice?: number;
   onChange: (qty: number) => void;
   onPrice?: (price: number) => void;
+  /** The item's own discount; `canEdit` (pos.discount) opens it with onDiscount. */
+  discount?: BillDiscount;
+  onDiscount?: () => void;
   onRemove: () => void;
   onClose: () => void;
 }) {
@@ -195,6 +201,8 @@ export function QtySheet({
             </button>
           ))}
         </div>
+
+        {discount && onDiscount && price > 0 && <div className="mt-3"><SimpleDiscountRow slim discount={{ ...discount, subtotal: String(price) }} sym={sym} per={line.unit} onOpen={() => { if (!(qty > 0)) commit(min); onDiscount(); }} /></div>}
 
         {/* pinned to the bottom of the sheet: always in view, even when the screen is too short for the keypad */}
         <div className="sticky bottom-0 -mx-4 -mb-4 mt-3 border-t border-line-soft bg-white px-4 pb-4 pt-3 max-sm:-mb-[max(1rem,env(safe-area-inset-bottom))] max-sm:pb-[max(1rem,env(safe-area-inset-bottom))]">

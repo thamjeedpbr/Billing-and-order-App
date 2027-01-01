@@ -79,6 +79,7 @@ Stored in `businesses.settings.pos.orders`, `settings.pos.require_register` and 
 - **Beside PAY**: the cart has *ORDER* and *PAY*. **Order only**: *ORDER* alone.
 - ORDER saves a confirmed sales order with a token (the existing `createSalesOrder`), prints the order bill, then the KOT. One print job with a cut between the two when both go to the counter's printer.
 - While the bill prints by itself, the pay sheets, Multi-pay and the already-paid order panel also offer *no print* (`payOnly` → `meta.noPrint`, 2027-01-01). Not on a kitchen cart paid before it is sent: that prints the order slips, not the bill. The bill can still be printed from the last screen or SALES.
+- The order bill shows each item's discount under it and, with a discount on the whole order, *Items total* and *Discount* above the total.
 - The order bill is not a tax invoice: it carries no invoice number. The bill is made when the money is taken, as now.
 - The QR carries the amount still to pay (`upi://pay`). A scan does not mark the order paid: the cashier checks the money and taps PAY. No UPI ID on the branch = no QR, and the settings page says so. Outside India there is no UPI, so the switch is not offered.
 
@@ -100,10 +101,13 @@ Stored in `businesses.settings.pos.orders`, `settings.pos.require_register` and 
 
 Simple: a fourth tab, ORDERS · SELL · SALES · MORE. Classic: *Sales* in the top band. Latest bill on top, today by default, with yesterday / dates, search and way of paying. Tapping a bill opens a panel at the side:
 
+- **Pay** — what is still due, in full or in part, in one or several ways (`sale.add_payment`); also on the bill's row
 - **Print again**
 - **Change payment** — the existing Fix payment (`payment.update`). A counted register or a verified day is not rewritten: the correction is entered today, as now.
 - **Edit** — existing rules: edit days, tax-submitted bills can't be edited
 - **Return / refund** — the existing return
+
+**All · Paid · Due** (2027-01-01) filters the list, All by default. Due looks at every day until a day is picked, and the total is then what is due. ORDERS on the Simple screen has *Bills still to pay*, which opens it. No money is taken while the register must be opened first, or in practice mode.
 
 Buttons show only with the permission for them. A cashier without "see all sales" sees their own bills.
 

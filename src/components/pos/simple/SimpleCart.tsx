@@ -3,7 +3,8 @@ import type Decimal from "decimal.js";
 import { fmt } from "@/components/documents/money";
 import { useT } from "@/lib/i18n";
 import { lineMath } from "../types";
-import type { Customer, Line } from "../types";
+import type { BillDiscount, Customer, Line } from "../types";
+import { SimpleDiscountRow } from "./SimpleDiscount";
 import { PhoneText } from "@/components/phone/PhoneText";
 
 export type Ghost = { line: Line; index: number };
@@ -15,7 +16,8 @@ export function SimpleCart({
   sym,
   customer,
   total,
-  disc,
+  discount,
+  onDiscount,
   isKitchenCart,
   isFuture,
   laterLabel,
@@ -46,7 +48,8 @@ export function SimpleCart({
   customer: Customer | null;
   total: Decimal;
   /** the bill discount already taken off `total` */
-  disc: Decimal;
+  discount: BillDiscount;
+  onDiscount: () => void;
   isKitchenCart: boolean;
   isFuture: boolean;
   laterLabel: string;
@@ -121,6 +124,9 @@ export function SimpleCart({
                       <span className="mt-0.5 block text-[14px] text-ink-soft max-md:text-[13px]">
                         <b className="text-[16px] text-ink tabular-nums max-md:hidden">{r.line.quantity} {r.line.unit} × </b>{fmt(r.line.unitPrice, sym)}<span className="md:hidden">/{r.line.unit}</span>
                         {r.line.requiresProcessing ? ` · ${t("kitchen")}` : ""}
+                        {r.line.discountValue > 0 && (
+                          <span className="block font-semibold text-brand">{t("Discount")} {r.line.discountType === "percentage" ? `${r.line.discountValue}%` : `${fmt(r.line.discountValue, sym)}/${r.line.unit}`} · <span className="tabular-nums">− {fmt(lineMath({ ...r.line, discountValue: 0 }).total.minus(lineMath(r.line).total).toFixed(2), sym)}</span></span>
+                        )}
                         {r.line.serial ? <span className="block font-mono text-[12.5px]">IMEI {r.line.serial}</span> : null}
                       </span>
                     </span>
@@ -147,11 +153,7 @@ export function SimpleCart({
       </div>
 
       <div className="border-t border-line bg-zebra p-3 max-md:pb-[max(.75rem,env(safe-area-inset-bottom))]">
-        {lines.length > 0 && disc.gt(0) && (
-          <div className="mb-2 flex justify-between px-1 text-[15px] font-semibold text-brand">
-            <span>{t("Discount")}</span><span className="tabular-nums">− {fmt(disc.toFixed(2), sym)}</span>
-          </div>
-        )}
+        {lines.length > 0 && <SimpleDiscountRow slim discount={discount} sym={sym} onOpen={() => { if (!busy) onDiscount(); }} />}
         <div className="mb-3 flex items-end justify-between px-1 max-md:mb-2">
           <span className="text-[15px] font-semibold uppercase tracking-wide text-ink-soft">{isFuture ? t("Order for {when}", { when: laterLabel }) : isKitchenCart ? t("Estimate") : t("Total")}</span>
           <span className="text-[38px] font-black leading-none tabular-nums max-md:text-[30px]">{fmt(total, sym)}</span>

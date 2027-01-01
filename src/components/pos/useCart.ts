@@ -45,6 +45,7 @@ export function useCart({
   defaultPriceGroupId,
   roundToWhole,
   defaultBillDiscount,
+  discountNeedsItems = false,
   onAdd,
   onClear,
   storageKey = null,
@@ -62,6 +63,8 @@ export function useCart({
   defaultPriceGroupId: number | null;
   roundToWhole: boolean;
   defaultBillDiscount: "" | "fixed" | "percentage";
+  /** Simple screen: the first item of a cart starts without a bill discount, so one left from a cart emptied line by line never reaches the next customer. */
+  discountNeedsItems?: boolean;
   /** Runs after a line is added (PosScreen closes the receipt popup). */
   onAdd?: () => void;
   /** Runs when the cart is reset (PosScreen closes the pay sheet). */
@@ -191,9 +194,13 @@ export function useCart({
     });
   }, [priceGroupId, catalog.items, priceOf]);
 
+  const linesRef = useRef(lines);
+  useEffect(() => { linesRef.current = lines; }, [lines]);
+  const startDiscount = useCallback(() => { if (discountNeedsItems && !linesRef.current.length) setDiscountValue(""); }, [discountNeedsItems]);
   const add = useCallback(
     (i: Item, qty = 1) => {
       if (i.serialised && onPickUnit) { onPickUnit(i, Math.max(1, Math.round(qty))); return; }
+      startDiscount();
       setLastAddedId(i.variationId);
       setLines((ls) => {
         const ex = ls.find((l) => l.variationId === i.variationId && !l.serial);
@@ -220,12 +227,10 @@ export function useCart({
       });
       onAdd?.();
     },
-    [priceOf, onAdd, onPickUnit]
+    [priceOf, onAdd, onPickUnit, startDiscount]
   );
 
   /** Hold a tile: one fewer of that item (the line added last), the line goes at 0. Returns whether any is left to take off. */
-  const linesRef = useRef(lines);
-  useEffect(() => { linesRef.current = lines; }, [lines]);
   const takeOne = useCallback((variationIds: readonly number[]) => {
     const ls = linesRef.current;
     let idx = -1;
@@ -261,6 +266,7 @@ export function useCart({
   };
   /** One line per phone: the IMEI's unit at qty 1 (a second scan of the same IMEI is ignored). */
   const addSerial = (i: Item, serial: string, warrantyUntil: string | null, used?: { price?: number; label?: string }) => {
+    startDiscount();
     setLastAddedId(i.variationId);
     setLines((ls) => ls.some((l) => l.serial === serial) ? ls : [...ls, {
       key: `${i.variationId}-${serial}`, variationId: i.variationId, name: itemName(i.name, i.variation) + (used?.label ? ` (${used.label})` : ""), sku: i.sku, unit: i.unit ?? "", quantity: 1,

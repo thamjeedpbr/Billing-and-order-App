@@ -7,21 +7,22 @@ import { Sheet } from "../Sheet";
 import { D, billMath, type BillDiscount } from "../types";
 
 /** A discount as the cart takes it, or why it can't be: more than the bill, over 100 %. "" / 0 = no discount. */
-const problem = (d: BillDiscount, type: "fixed" | "percentage", text: string) =>
-  type === "percentage" ? (D(text).gt(100) ? "Not more than 100%" : null) : D(text).gt(d.subtotal) ? "Discount is more than the bill" : null;
+const problem = (d: BillDiscount, type: "fixed" | "percentage", text: string, item: boolean) =>
+  type === "percentage" ? (D(text).gt(100) ? "Not more than 100%" : null) : D(text).gt(d.subtotal) ? (item ? "Discount is more than the price" : "Discount is more than the bill") : null;
 
 /**
- * Simple POS › Pay › Discount: money or % off the whole bill, typed on a keypad or picked from a chip. It sets the cart's
+ * Simple POS › the cart or Pay › Discount: money or % off the whole bill, or — with `item` — off the price of each piece /
+ * kg of one cart line, typed on a keypad or picked from a chip. It sets the cart's
  * own bill discount (useCart), so it is posted, kept with a parked bill and printed exactly like one from the Classic
  * screen; the server checks the permission and the person's limit (sale-post.ts).
  */
-export function SimpleDiscountSheet({ discount, sym, onClose }: { discount: BillDiscount; sym: string; onClose: () => void }) {
+export function SimpleDiscountSheet({ discount, item, sym, onClose }: { discount: BillDiscount; item?: { name: string; unit: string }; sym: string; onClose: () => void }) {
   const t = useT();
   const had = D(discount.value).gt(0);
   const [type, setType] = useState<"fixed" | "percentage">(discount.type === "percentage" ? "percentage" : "fixed");
   const [text, setText] = useState(had ? discount.value : "");
   const [fresh, setFresh] = useState(true); // the first key replaces the discount that was there
-  const wrong = problem(discount, type, text);
+  const wrong = problem(discount, type, text, !!item);
   const after = billMath(D(discount.subtotal), type, text, discount.roundToWhole);
   const press = (k: string) => {
     const cur = fresh ? "" : text;
@@ -35,7 +36,8 @@ export function SimpleDiscountSheet({ discount, sym, onClose }: { discount: Bill
   const apply = () => { if (!wrong) { discount.onChange(type, D(text).gt(0) ? D(text).toString() : ""); onClose(); } };
   const chips = type === "percentage" ? [5, 10, 15, 20] : [10, 20, 50, 100].filter((n) => D(discount.subtotal).gte(n));
   return (
-    <Sheet title={t("Discount")} onClose={onClose} width="w-[460px]" zIndex="z-[160]">
+    <Sheet title={item ? `${t("Discount")} · ${item.name}` : t("Discount")} onClose={onClose} width="w-[460px]" zIndex="z-[160]">
+      {item && <p className="mb-2 text-[15px] font-semibold text-ink-soft">{t("Off the price of each {unit}", { unit: item.unit })}</p>}
       <div className="mb-3 grid grid-cols-2 gap-2">
         {([["fixed", sym], ["percentage", "%"]] as const).map(([k, l]) => (
           <button key={k} type="button" onClick={() => pick(k)} aria-pressed={type === k} aria-label={k === "fixed" ? t("Amount") : t("Percent")}
@@ -57,7 +59,7 @@ export function SimpleDiscountSheet({ discount, sym, onClose }: { discount: Bill
         {wrong ? <span role="alert" className="font-bold text-stop">{t(wrong)}</span> : (
           <>
             <span className="tabular-nums text-ink-soft">{fmt(discount.subtotal, sym)} − {fmt(after.disc.toFixed(2), sym)}</span>
-            <span className="text-[24px] font-black tabular-nums">{fmt(after.total.toFixed(2), sym)}</span>
+            <span className="text-[24px] font-black tabular-nums">{fmt(after.total.toFixed(2), sym)}{item && <span className="text-[15px] font-semibold"> / {item.unit}</span>}</span>
           </>
         )}
       </div>
@@ -68,15 +70,16 @@ export function SimpleDiscountSheet({ discount, sym, onClose }: { discount: Bill
   );
 }
 
-/** The row under "To collect": adds a discount, or shows the one on the bill (tap to change). */
-export function SimpleDiscountRow({ discount, sym, onOpen }: { discount: BillDiscount; sym: string; onOpen: () => void }) {
+/** The row in the cart and under "To collect": adds a discount, or shows the one on the bill (tap to change). */
+export function SimpleDiscountRow({ discount, sym, onOpen, per, slim = false }: { /** an item's discount: "pc", "kg" */ per?: string; discount: BillDiscount; sym: string; onOpen: () => void; /** the cart: less high, to leave room for the items */ slim?: boolean }) {
   const t = useT();
+  const size = slim ? "mb-2 min-h-11 text-[15px]" : "mb-3 min-h-12 text-[16px]";
   const { disc } = billMath(D(discount.subtotal), discount.type, discount.value, discount.roundToWhole);
-  if (!disc.gt(0)) return discount.canEdit ? <button type="button" onClick={onOpen} className="mb-3 h-12 w-full rounded-xl border border-dashed border-accent bg-white text-[16px] font-bold text-accent active:bg-brand-soft">+ {t("Discount")}</button> : null;
+  if (!disc.gt(0)) return discount.canEdit ? <button type="button" onClick={onOpen} className={`${size} w-full rounded-xl border border-dashed border-accent bg-white font-bold text-accent active:bg-brand-soft`}>+ {t("Discount")}</button> : null;
   return (
-    <button type="button" disabled={!discount.canEdit} onClick={onOpen} className="mb-3 flex min-h-12 w-full items-center justify-between gap-3 rounded-xl bg-brand-soft px-4 text-left text-[16px] font-semibold text-brand ring-1 ring-accent">
+    <button type="button" disabled={!discount.canEdit} onClick={onOpen} className={`${size} flex w-full items-center justify-between gap-3 rounded-xl bg-brand-soft px-4 text-left font-semibold text-brand ring-1 ring-accent`}>
       <span>{t("Discount")}{discount.type === "percentage" ? ` (${D(discount.value).toString()}%)` : ""}{discount.canEdit && <span className="ml-2 text-[14px] text-accent">{t("Change")}</span>}</span>
-      <span className="font-bold tabular-nums">− {fmt(disc.toFixed(2), sym)}</span>
+      <span className="font-bold tabular-nums">− {fmt(disc.toFixed(2), sym)}{per ? ` / ${per}` : ""}</span>
     </button>
   );
 }

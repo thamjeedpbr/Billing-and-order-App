@@ -2,7 +2,7 @@
  * Country rules every template shares (docs/33 §2): the heading a document prints, the Arabic words for the
  * bilingual templates, which QR goes on it, which words. Templates only arrange; they ask these.
  */
-import type { DocKind, PrintDoc } from "@/lib/print/doc";
+import type { DocKind, PrintDoc, PrintLine } from "@/lib/print/doc";
 import { headingFor, label, type TemplateSettings } from "@/lib/print/settings";
 import { fillPlaceholders, sanitizeHtml } from "@/lib/print/html";
 import { printFormat } from "@/lib/print/format";
@@ -75,6 +75,11 @@ export function qrOf(d: PrintDoc, s: TemplateSettings) {
   return null;
 }
 export const QR_MM = { small: 22, normal: 28, large: 36 } as const;
+
+/** Under an item on a receipt: "Price 100.00 · Discount 10% −20.00" (the price before it, then what came off the line). */
+export function lineDiscountText(d: NonNullable<PrintLine["discInc"]>, ar = false): string {
+  return `${ar ? "Price / السعر" : "Price"} ${d.price} · ${ar ? "Discount / الخصم" : "Discount"}${d.label ? ` ${d.label}` : ""} −${d.off}`;
+}
 
 /** Words lines: English, Arabic or both, as the template says and the document has. */
 export function wordsOf(d: PrintDoc, s: TemplateSettings) {

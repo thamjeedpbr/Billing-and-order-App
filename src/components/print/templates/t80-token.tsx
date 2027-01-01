@@ -6,6 +6,8 @@
 import type { getSalesOrder } from "@/lib/services/sales-orders";
 import { fmtDateTime, money } from "@/lib/format";
 import { ReceiptAutoPrint } from "@/components/print/auto-print";
+import { lineDiscountText } from "@/components/print/blocks/common";
+import { lineDiscountInc } from "@/lib/services/documents";
 import { thermalCss } from "@/components/print/blocks/thermal";
 import { BASE_SETTINGS, type Darkness } from "@/lib/print/settings";
 
@@ -21,6 +23,8 @@ const qtyOf = (l: Order["lines"][number]) => `${Number(l.quantity)}${l.unit ? ` 
 export function T80Token({ order, businessName, timeZone, darkness = "dark", autoClose = false, heading = null, qr = null, slips = { bill: true, kot: false }, kotItems = "kitchen" }: Props) {
   const due = Number(order.grandTotal) - Number(order.paidTotal);
   const lines = order.lines.filter((l) => Number(l.quantity) > 0);
+  // a discount on the whole order: what the items came to, what came off, and anything else between that and the total
+  const off = Number(order.discountAmount), round = Number(order.roundOff), extra = Number(order.grandTotal) - Number(order.subtotal) + off - round;
   const kot = slips.kot ? lines.filter((l) => kotItems === "all" || l.isKitchenItem) : [];
   const token = order.tokenNo ?? order.id;
   const kind = order.orderType?.replace("_", " ") ?? "ORDER";
@@ -45,16 +49,22 @@ export function T80Token({ order, businessName, timeZone, darkness = "dark", aut
           </tbody></table>
           <hr />
           <table><thead><tr><td className="b">Item</td><td className="r b">Qty</td><td className="r b">Amt</td></tr></thead><tbody>
-            {lines.map((l) => (
+            {lines.map((l) => { const d = lineDiscountInc(l); return (
               <tr key={l.id}>
-                <td style={{ width: "60%" }}>{nameOf(l)}{l.kitchenNote ? ` (${l.kitchenNote})` : ""}</td>
+                <td style={{ width: "60%" }}>{nameOf(l)}{l.kitchenNote ? ` (${l.kitchenNote})` : ""}{d && <div style={{ fontSize: "0.85em" }}>{lineDiscountText(d)}</div>}</td>
                 <td className="r">{qtyOf(l)}</td>
                 <td className="r">{money(l.lineTotal)}</td>
               </tr>
-            ))}
+            ); })}
           </tbody></table>
           <hr />
           <table><tbody>
+            {off > 0.004 && (<>
+              <tr><td>Items total</td><td className="r">{money(order.subtotal)}</td></tr>
+              <tr><td>Discount{order.discountType === "percentage" ? ` (${Number(order.discountValue)}%)` : ""}</td><td className="r">-{money(off)}</td></tr>
+              {extra > 0.004 && <tr><td>Charges</td><td className="r">{money(extra)}</td></tr>}
+              {Math.abs(round) > 0.004 && <tr><td>Round off</td><td className="r">{money(round)}</td></tr>}
+            </>)}
             <tr><td className="b" style={{ fontSize: 15 }}>TOTAL</td><td className="r b" style={{ fontSize: 15 }}>{money(order.grandTotal)}</td></tr>
             {Number(order.paidTotal) > 0 && <tr><td>{due > 0.005 ? "Advance paid" : "Paid"}</td><td className="r">{money(order.paidTotal)}</td></tr>}
             {due > 0.005 && <tr><td className="b">{heading ? "To pay" : "Balance due"}</td><td className="r b">{money(due)}</td></tr>}
