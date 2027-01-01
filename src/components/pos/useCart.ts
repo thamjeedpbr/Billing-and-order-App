@@ -343,7 +343,8 @@ export function useCart({
     if (c && kept.length) {
       cartKey.current = c.cartKey || cartKey.current;
       prevPg.current = c.priceGroupId; // saved lines keep their saved prices: the re-price effect stays quiet
-      setPriceGroupId(c.priceGroupId);
+      // opened for a customer: their price group, and the effect below re-prices the kept lines
+      setPriceGroupId(initialCustomer && c.draftId == null ? initialCustomer.priceGroupId ?? initialCustomer.groupPriceGroupId ?? defaultPriceGroupId : c.priceGroupId);
       setLines(kept);
       setCustomer(initialCustomer ?? c.customer); // opened for a customer (?customer=): the cart is now theirs
       setDraftId(c.draftId);
@@ -390,6 +391,7 @@ export function useCart({
     setLines([]);
     setLastAddedId(null);
     setCustomer(null);
+    setPriceGroupId(defaultPriceGroupId); // a customer's price group leaves with the customer
     setDraftId(null);
     setDraftOrigin(null);
     setDiscountType(defaultBillDiscount);
@@ -398,7 +400,7 @@ export function useCart({
     setOrderType(null);
     setLater(null);
     setMobilePane("products");
-  }, [defaultBillDiscount, onClear]);
+  }, [defaultBillDiscount, defaultPriceGroupId, onClear]);
 
   /** Load a parked / office draft into the cart (prices and customer as saved). */
   const applyDraft = (d: LoadedDraft) => {
