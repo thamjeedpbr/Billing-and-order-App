@@ -1,9 +1,10 @@
 import { describe, it, expect } from "vitest";
+import { textWidth } from "../src/lib/text-width";
 import { labelTemplateSchema, layoutContent, layoutLabel, type LabelRunItem, type LabelTemplate, type SavedLabelTemplate } from "../src/lib/labels";
 import { buildThermalJob, encodeLabels, labelPayloadBytes, labelPayloadForQueue, type LabelPrinter } from "../src/lib/print/label";
 import { glyphKey, glyphMap, glyphToWire, glyphWireSchema, packBits, tsplBitmap, zplGraphic, type Glyph } from "../src/lib/print/bitmap";
 import { jobBytes } from "../src/lib/print/bytes";
-import { labelUsesOf, mobileTail, repairStickerContent, templateForUse, usedTagContent, type UsedTagData } from "../src/lib/label-kinds";
+import { labelUsesOf, mobileTail, problemText, repairStickerContent, templateForUse, usedTagContent, type UsedTagData } from "../src/lib/label-kinds";
 
 /** Labels round 3 (modules/products.md §Labels): pictures for other scripts, one engine for the price tag / repair sticker. Pure. */
 
@@ -100,6 +101,13 @@ describe("repair job sticker", () => {
     expect(mobileTail(null)).toBe("");
     expect(repairStickerContent({ ...d, mobile: null, warranty: true }).rows.map((r) => ("line" in r ? r.line.text : "")).filter(Boolean)).toContain("In 13 Nov - Due 15 Nov - Warranty");
   });
+  it("a picked problem and the typed description both print", () => {
+    const words = (t: Parameters<typeof tmpl>[0], o = {}) => layoutContent(repairStickerContent({ ...d, note: "Fell in water", ...o }), tmpl(t)).els.flatMap((e) => (e.kind === "text" ? [e.text] : []));
+    expect(words({})).toEqual(expect.arrayContaining(["Screen broken", "Fell in water"]));
+    expect(words({}, { problem: null })).toContain("Fell in water");
+    expect(layoutContent(repairStickerContent({ ...d, note: "Fell in water" }), tmpl({ labelWMm: 38, labelHMm: 21 })).warnings.filter((w) => /Too many lines/.test(w))).toEqual([]); // the smallest sheet label
+    expect([problemText(["Battery", "Display"], " Hot "), problemText([], "Hot"), problemText(["Battery"], null)]).toEqual(["Battery, Display. Hot", "Hot", "Battery"]);
+  });
   it("on a wide label the QR sits on the left and the lines beside it, left-aligned", () => {
     const l = layoutContent(repairStickerContent(d), tmpl({}));
     const qr = l.els[0]!;
@@ -108,6 +116,7 @@ describe("repair job sticker", () => {
     expect(texts).toHaveLength(5);
     for (const t of texts) { expect(t.xMm).toBeGreaterThan(qr.xMm + qr.wMm); expect(t).toMatchObject({ align: "left" }); }
     expect(texts[0]).toMatchObject({ text: "RJ-25-0042", bold: true });
+    for (const t of texts) if (t.kind === "text") expect(textWidth(t.text, !!t.bold) * t.hMm, t.text).toBeLessThanOrEqual(t.wMm); // none of it is cut
   });
 });
 

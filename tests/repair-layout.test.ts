@@ -7,7 +7,8 @@ import type { Session } from "@/lib/auth/session";
 import type { Tx } from "@/lib/services/stock";
 import { chosenLayout, createRepairLayout, deleteRepairLayout, saveLayoutChoice, saveLayoutSchema, saveRepairLayout } from "@/lib/services/repair-layouts";
 import { buildThermalJob, encodeLabels } from "@/lib/print/label";
-import { designProblem, LAYOUT_FIELDS, LAYOUT_GROUPS, LAYOUT_STARTERS, layoutDesignSchema, layoutElSchema, layoutIdOf, layoutWarnings, placeEl, placeLayout, placeSticker, sampleValues, stickerTemplate, textWidth, wrapText, type LayoutEl } from "@/lib/repair-layout";
+import { textWidth } from "@/lib/text-width";
+import { designProblem, LAYOUT_FIELDS, LAYOUT_GROUPS, LAYOUT_STARTERS, layoutDesignSchema, layoutElSchema, layoutIdOf, layoutWarnings, placeEl, placeLayout, placeSticker, sampleValues, stickerTemplate, wrapText, type LayoutEl } from "@/lib/repair-layout";
 
 const v = sampleValues();
 const el = (o: Partial<LayoutEl>) => layoutElSchema.parse({ id: "x", k: "field", f: "jobNo", x: 2, y: 3, w: 40, h: 5, ...o });
@@ -27,12 +28,21 @@ describe("repair print layouts", () => {
     const full = 9 * 0.3528;
     const small = texts(el({ ...base, fit: "shrink" }), long);
     expect(small).toHaveLength(1); expect(small[0]!.hMm).toBeLessThan(full); expect(small[0]!.hMm).toBeGreaterThanOrEqual(full * 0.6 - 0.01);
-    const lines = texts(el({ ...base, fit: "wrap" }), long);
-    expect(lines).toHaveLength(3);
+    // more lines first, then smaller letters so that all of it prints
+    const all = texts(el({ ...base, fit: "wrap" }), long);
+    expect(all.map((l) => l.text).join(" ")).toBe(long.problem);
+    expect(all[0]!.hMm).toBeLessThan(full); expect(all.at(-1)!.yMm + all.at(-1)!.hMm).toBeLessThanOrEqual(3 + 12 + 0.05);
+    const d = (e: LayoutEl) => layoutWarnings(layoutDesignSchema.parse({ w: 60, h: 30, els: [e] }), long).filter((w) => /cut off/.test(w)).length;
+    expect([d(el({ ...base, fit: "wrap" })), d(el({ ...base, h: 6, fit: "wrap" })), d(el({ ...base, fit: "shrink" })), d(el({ ...base, fit: "cut" }))]).toEqual([0, 1, 1, 0]);
+    const lines = texts(el({ ...base, h: 6, fit: "wrap" }), long);
     expect(lines.at(-1)!.text.endsWith("...")).toBe(true);
     for (const l of lines) expect(textWidth(l.text.replace(/\.\.\.$/, ""), false) * l.hMm).toBeLessThanOrEqual(40);
-    for (const l of lines) expect(l.yMm + l.hMm).toBeLessThanOrEqual(3 + 12 + 0.05);
+    for (const l of lines) expect(l.yMm + l.hMm).toBeLessThanOrEqual(3 + 6 + 0.05);
     expect(texts(el({ ...base, fit: "cut" }), long)[0]!.hMm).toBeCloseTo(full, 1);
+  });
+  it("the ready A5 card has room for everything the New job form asks", () => {
+    const on = new Set(LAYOUT_STARTERS["card-a5"]!.design.els.map((e) => e.f));
+    for (const f of ["tech", "priority", "colour", "imei", "imei2", "refNo", "problem", "handed", "missing", "condition", "risks", "ownWarranty", "ownWarrantyTill", "lock", "estimate", "advance", "promised"] as const) expect(on.has(f), f).toBe(true);
   });
   it("wraps by words, keeps line breaks and splits a very long word", () => {
     expect(wrapText("one two\nthree", 100, false)).toEqual(["one two", "three"]);
