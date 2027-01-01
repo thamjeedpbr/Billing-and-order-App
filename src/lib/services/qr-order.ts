@@ -7,7 +7,7 @@ import { linkBusiness, PUBLIC_TOKEN_RE, publicToken } from "@/lib/db/tenant";
 import { logEvent } from "@/lib/db/log";
 import { businessCountry } from "@/lib/countries";
 import { normalizePhone } from "@/lib/phone";
-import { notifyLocation } from "@/lib/live";
+import { notifyOutsideOrder } from "@/lib/live";
 import { AppError } from "@/lib/errors";
 import type { Session } from "@/lib/auth/session";
 import { orderAcceptOf } from "@/lib/order-alerts";
@@ -120,7 +120,7 @@ export async function placeTableOrder(token: string, body: unknown, ua = ""): Pr
       if (e instanceof AppError) return no(e.message);
       throw e;
     }
-    if (!out.again) { await autoAcceptOnline(bid, out.id); await notifyLocation(table.locationId); }
+    if (!out.again) { await autoAcceptOnline(bid, out.id); await notifyOutsideOrder(bid, table.locationId); }
     const order = (await orderView(bid, eq(s.documents.id, out.id)))!;
     if (order.online?.state !== "due") return { ok: true, order };
     try { return { ok: true, order, pay: await payFor(bid, out.id) }; } catch (e) { return { ok: true, order, payError: said(e) }; }
@@ -263,7 +263,7 @@ async function payStaffInstead(bid: number, id: string, payment: "later" | "cash
     return d;
   });
   if (typeof got === "string") return got;
-  await autoAcceptOnline(bid, got.id); await notifyLocation(got.locationId);
+  await autoAcceptOnline(bid, got.id); await notifyOutsideOrder(bid, got.locationId);
   return null;
 }
 
@@ -291,7 +291,7 @@ export async function dropUnpaidJob(job: typeof s.jobs.$inferSelect): Promise<{ 
     await logEvent(tx, { businessId: bid, userId: null, entity: "sales_order", entityId: d.id, action: "dropped_unpaid", changes: { channel: "qr" } });
     return d.locationId;
   });
-  if (loc) await notifyLocation(loc);
+  if (loc) await notifyOutsideOrder(bid, loc);
   return { done: true, result: { dropped: !!loc } };
 }
 
@@ -315,7 +315,7 @@ export async function cancelTableOrder(token: string, id: string): Promise<Place
     });
     if (loc === "none") return no("No such order.");
     if (loc === "late") return no("The shop has already accepted this order. Please ask the staff.");
-    if (loc) await notifyLocation(loc);
+    if (loc) await notifyOutsideOrder(bid, loc);
     await sendOrderRefunds(bid, documentId, refunds);
     return { ok: true, order: (await orderView(bid, byToken(bid, id)))! };
   });

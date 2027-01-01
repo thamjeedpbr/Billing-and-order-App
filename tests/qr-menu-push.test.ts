@@ -125,7 +125,7 @@ const dbUrl = (name: string) => { const u = new URL(testUrl); u.pathname = `/${n
     await (await import("../src/lib/db/migrate")).migrateDatabase(sql);
     db = await (await import("../src/lib/db/client")).getControlDb();
     // the sends of `notifyLocation` run by themselves; the tests call tellOrders and wait for it
-    vi.doMock("@/lib/live", () => ({ notifyLocation: async () => {} }));
+    vi.doMock("@/lib/live", () => ({ notifyLocation: async () => {}, notifyOutsideOrder: async () => {} }));
     s = await import("../src/lib/db/schema"); svc = await import("../src/lib/services/qr-menu"); qr = await import("../src/lib/services/qr-order"); flow = await import("../src/lib/services/order-flow"); push = await import("../src/lib/services/push");
     for (const key of ["sales_order.confirm", "sales_order.view_all", "location.access_all"]) await db.insert(s.permissions).values({ key, module: key.split(".")[0]!, action: key.split(".").slice(1).join("."), label: key } as typeof s.permissions.$inferInsert).onConflictDoNothing();
     const business = async (nm: string) => {
