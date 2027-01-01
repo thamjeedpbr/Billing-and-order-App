@@ -77,10 +77,10 @@ export async function notifyScreens(businessId: number, kinds: LiveKind[]): Prom
   } catch (e) { console.error("live", e instanceof Error ? e.message : e); }
 }
 
-/** Tell every screen of this location that orders changed, and the phones that asked to hear of it (docs/41 §8). Call after the transaction commits; never blocks the response. */
+/** Tell every screen of this location that orders (or repair jobs) changed, and the phones that asked to hear of it (docs/41 §8). Call after the transaction commits; never blocks the response. */
 export async function notifyLocation(locationId: number | null | undefined, kind: LiveKind = "orders"): Promise<void> {
   if (!locationId) return;
-  const p = Promise.all([send(Number(locationId), kind), kind === "orders" ? import("@/lib/services/push").then((m) => m.tellLocation(Number(locationId))).catch(() => {}) : null]);
+  const p = Promise.all([send(Number(locationId), kind), kind !== "whatsapp" ? import("@/lib/services/push").then((m) => m.tellLocation(Number(locationId), kind)).catch(() => {}) : null]);
   if (isWorkers) {
     const { getCloudflareContext } = await import("@opennextjs/cloudflare");
     const { ctx } = await getCloudflareContext({ async: true });

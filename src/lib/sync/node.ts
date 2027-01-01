@@ -23,7 +23,7 @@ export const LOCAL_TABLES = [
   // docs/40: companies moved to their shop PC — kept by the website only
   "offline_moves", "sync_closed",
   // docs/41 §8: guests' phones and who gets messages — the website sends them, a PC never does
-  "guest_devices", "push_subscriptions", "order_pushes", "push_campaigns", "offer_sends",
+  "guest_devices", "push_subscriptions", "order_pushes", "repair_pushes", "push_campaigns", "offer_sends",
 ] as const;
 
 /** The website's databases. A PC's node is its licence series ("S1"…); "L" before it has one (development). */

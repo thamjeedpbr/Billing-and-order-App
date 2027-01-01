@@ -80,7 +80,7 @@ How it was checked: by reading both code bases, and by tests on a local database
 | Terms before and after the repair | Two texts | Two texts | Same |
 | List filters | Customer, staff, dates, problem, paid, resolved | Same, plus item type, branch and warranty | Better here |
 | Filters shown as chips you can remove | Yes | No on repairs (Rentals has them) | **Missing here** |
-| Alert on the phone: job given to you, job ready | Yes | No; phone alerts are for orders | **Missing here** |
+| Alert on the phone: job given to you, job ready | Yes, and every other status change | Yes, those two (built 2027-01-01) | Same for these two |
 | Scan to open a job | Yes | Yes | Same |
 | Tiles above the list | No | No; the tabs carry the counts | Same |
 
@@ -93,7 +93,7 @@ How it was checked: by reading both code bases, and by tests on a local database
 
 ## 3. What is missing here, in the order I would build it
 
-1. **Phone alert for the technician** when a job is given to them, and for the counter when one is ready. The alert system exists for orders.
+1. ~~**Phone alert for the technician** when a job is given to them, and for the counter when one is ready.~~ Built 2027-01-01: modules/repair.md §Phone alerts.
 2. **Customer WhatsApp replies**: status, balance and bill. The inbox exists; it needs Meta's approval of the flow.
 3. **Removable filter chips** on the repair list. Small; Rentals already has them.
 4. **Quantity per item**, for shops that take in many of the same thing.

@@ -768,7 +768,9 @@ export async function updateJob(tx: Tx, session: Session, input: z.infer<typeof 
   const fields = Object.keys(set).filter((k) => k !== "updatedAt" && (k === "lockSecret" ? set.lockSecret !== job.lockSecret && !!set.lockSecret : norm((set as Record<string, unknown>)[k]) !== norm((job as Record<string, unknown>)[k])))
     .map((k) => (k === "lockSecret" ? "lockType" : k)).filter((k, i, a) => a.indexOf(k) === i);
   await auditLog(tx, { businessId: job.businessId, userId: session.user.id, entity: "repair_job", entityId: job.id, action: "updated", changes: { fields } });
-  if (fields.length) await logEvent(tx, session, job, null, `Details edited: ${fields.map((f) => FIELD_LABEL[f] ?? f).join(", ")}`);
+  const said = fields.filter((f) => f !== "technicianId");
+  if (said.length) await logEvent(tx, session, job, null, `Details edited: ${said.map((f) => FIELD_LABEL[f] ?? f).join(", ")}`);
+  if (fields.includes("technicianId")) await logTechnician(tx, session, job, set.technicianId ?? null);
   // the draft bill follows the customer
   if (recustomer && job.saleDocumentId) {
     const lines = (await currentLines(tx, job)).map((l) => l.input);
@@ -830,14 +832,18 @@ export async function saveQc(tx: Tx, session: Session, input: z.infer<typeof qcS
   return { done: qcDone(rs, clean) };
 }
 
+/** The job's history says who has it now. The words start with "Technician: ": phone alerts look for that (services/push.ts tellRepairs). */
+async function logTechnician(tx: Tx, session: Session, job: Job, technicianId: number | null) {
+  const [u] = technicianId ? await tx.select({ n: s.users.firstName }).from(s.users).where(eq(s.users.id, technicianId)) : [];
+  await logEvent(tx, session, job, null, technicianId ? `Technician: ${u?.n ?? technicianId}` : "Technician removed");
+}
 export async function assignTechnician(tx: Tx, session: Session, input: { jobId: number; technicianId: number | null }) {
   const job = await loadJob(tx, session, input.jobId);
   assertOpen(job);
   await assertTechnician(tx, session, input.technicianId);
   if (job.technicianId === input.technicianId) return { technicianId: job.technicianId };
-  const [u] = input.technicianId ? await tx.select({ n: s.users.firstName }).from(s.users).where(eq(s.users.id, input.technicianId)) : [];
   await tx.update(s.repairJobs).set({ technicianId: input.technicianId, updatedAt: new Date() }).where(eq(s.repairJobs.id, job.id));
-  await logEvent(tx, session, job, null, input.technicianId ? `Technician: ${u?.n ?? input.technicianId}` : "Technician removed");
+  await logTechnician(tx, session, job, input.technicianId);
   return { technicianId: input.technicianId };
 }
 

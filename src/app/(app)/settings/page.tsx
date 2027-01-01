@@ -4,7 +4,7 @@ import { isDesktop } from "@/lib/runtime";
 import { taxWords } from "@/lib/tax-system";
 import { LinkHub, type HubGroup } from "@/components/ui/LinkHub";
 
-type Item = { href: string; label: string; perm: string; desc: string; desktop?: true; /** website only */ cloud?: true; /** only for a business in this country (ISO code, tax-system.ts) */ country?: string };
+type Item = { href: string; label: string; /** one of them is enough */ perm: string | string[]; desc: string; desktop?: true; /** website only */ cloud?: true; /** only for a business in this country (ISO code, tax-system.ts) */ country?: string };
 /**
  * Settings home, in the order a shop owner sets things up: the business, its modules, selling and printing, tax, money,
  * the catalogue, each module's own settings, people, then PCs and data. A module's items show only while it is on (`can`
@@ -56,6 +56,7 @@ const GROUPS: Array<{ title: string; icon: string; items: Item[] }> = [
     { href: "/settings/kitchen-stations", label: "Kitchen stations", perm: "kitchen.stations.manage", desc: "Kitchens and prep counters, their screens and printers" },
     { href: "/kitchen/screens", label: "Kitchen display screens", perm: "kitchen.stations.manage", desc: "TVs and tablets that show the kitchen's orders" },
     { href: "/settings/repair", label: "Repair", perm: "repair.settings", desc: "Job options, condition checklist, warranty, approval, job card terms" },
+    { href: "/settings/repair-alerts", label: "Repair alerts on this device", perm: ["repair.view_all", "repair.view_assigned_only", "repair.view_own"], desc: "A message on your phone when a job is given to you or is ready", cloud: true },
     { href: "/settings/repair/layouts", label: "Repair print layouts", perm: "repair.settings", desc: "Arrange your own job card and item sticker, also on printed forms" },
     { href: "/settings/used-devices", label: "Used devices", perm: "used_devices.settings", desc: "Device types, and how they are bought, graded and priced" },
     { href: "/settings/rental", label: "Rental", perm: "rental.settings", desc: "Fleet location, grace time, agreement terms, fees" },
@@ -87,7 +88,7 @@ export default async function SettingsHome() {
   const country = taxWords(s.business).country;
   const groups: HubGroup[] = GROUPS.map((g) => ({
     title: g.title, icon: g.icon,
-    items: g.items.filter((i) => can(s, i.perm) && (!i.desktop || isDesktop()) && (!i.cloud || !isDesktop()) && (!i.country || i.country === country)).map(({ href, label, desc }) => ({ href, label, desc })),
+    items: g.items.filter((i) => [i.perm].flat().some((p) => can(s, p)) && (!i.desktop || isDesktop()) && (!i.cloud || !isDesktop()) && (!i.country || i.country === country)).map(({ href, label, desc }) => ({ href, label, desc })),
   })).filter((g) => g.items.length);
   return (
     <div>

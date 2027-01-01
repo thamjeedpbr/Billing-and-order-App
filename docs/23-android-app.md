@@ -105,6 +105,7 @@ A WebView has no Web Push, so the app gets new orders through **Firebase Cloud M
 
 **Limits**
 - The tablet needs Google Play services and the internet. Only the **Online** connection: a tablet on a shop PC is not known to the website.
+- Repair jobs (modules/repair.md §Phone alerts) come the same way, with `kind: repair`: their own channel and the usual sound, shown also while the app is open.
 - After **Force stop** in Android's settings nothing arrives until the app is opened again. Some makers stop closed apps to save battery: set the app's battery use to **Unrestricted** on those.
 - Google Play's Data safety form must say that the app collects a device ID for app functionality.
 

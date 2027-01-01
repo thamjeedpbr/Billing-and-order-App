@@ -1,10 +1,11 @@
-import { pgTable, text, timestamp, index, uniqueIndex, check, integer, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, index, uniqueIndex, check, integer, jsonb, boolean } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { id, fk, timestamps } from "./_shared";
 import { businesses } from "./tenant";
 import { users } from "./auth";
 import { contacts } from "./contacts";
 import { documents } from "./documents";
+import { repairStatusEvents } from "./shop-modules";
 import type { Audience } from "@/lib/qr-menu/offers";
 
 // docs/41 §8, §10 — phones that ordered from a table's code, and phones that asked for messages. Website only
@@ -41,6 +42,9 @@ export const pushSubscriptions = pgTable("push_subscriptions", {
   endpoint: text("endpoint").notNull(),
   p256dh: text("p256dh").notNull(),
   auth: text("auth").notNull(),
+  /** what a staff member hears of on this device: new orders, their repair jobs. A guest's row doesn't use these. */
+  orders: boolean("orders").notNull().default(true),
+  repairs: boolean("repairs").notNull().default(false),
   ...timestamps,
 }, (t) => [uniqueIndex("push_subscriptions_uq").on(t.businessId, t.endpoint), index("push_subscriptions_guest_idx").on(t.guestDeviceId), index("push_subscriptions_user_idx").on(t.userId),
   check("push_subscriptions_one_owner", sql`(${t.guestDeviceId} is null) <> (${t.userId} is null)`)]);
@@ -53,6 +57,15 @@ export const orderPushes = pgTable("order_pushes", {
   what: text("what").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex("order_pushes_uq").on(t.documentId, t.what), index("order_pushes_old_idx").on(t.createdAt)]);
+
+/** modules/repair.md §Phone alerts — which device was told of which change of a job (given to a technician, ready). Pruned after 3 days. */
+export const repairPushes = pgTable("repair_pushes", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  eventId: fk("event_id").notNull().references(() => repairStatusEvents.id, { onDelete: "cascade" }),
+  subscriptionId: fk("subscription_id").notNull().references(() => pushSubscriptions.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("repair_pushes_uq").on(t.eventId, t.subscriptionId), index("repair_pushes_sub_idx").on(t.subscriptionId), index("repair_pushes_old_idx").on(t.createdAt)]);
 
 /** docs/41 §8 — an offer sent to the guests who agreed to get them. */
 export const pushCampaigns = pgTable("push_campaigns", {

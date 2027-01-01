@@ -450,3 +450,16 @@ Mock-up for this and the next two parts: `docs/mockups/repair-transfer-and-targe
 ## Repair time targets (2026-12-31)
 - Settings › Branch targets › *Repair time targets*: "Completed within 3 days, for 70 % of repairs" and "within 5 days, for 95 %". Both numbers can be changed. The same for every branch, so it needs `location.targets` and all branches. Kept in `settings.repair.timeTargets`; saving Settings › Repair leaves it alone.
 - **Counted** in calendar days on the shop's clock, from received to ready (delivered, if never marked ready), by the day the item became ready. Cancelled and returned items don't count. A moved item counts for the branch that has it now.
+
+## Phone alerts (2027-01-01)
+A message on a person's own phone, tablet or PC, also with the app closed. Uses the order messages' plumbing (docs/41 §7, docs/23).
+- **Switch:** Settings › *Repair alerts on this device* › **My repair jobs**. Off until each person switches it on; needs any "view repair jobs" permission. Signing out ends it. Website and Android app connected to the website only, not a shop PC. iPhones aren't supported for staff.
+- **Given to you:** the technician, when a job is made for them, or its technician is changed to them (assign, or the edit screen). Given away and back is news again.
+- **Ready:** whoever took the job in, and its technician. "Not fixed" is added when it was marked so.
+- Never the person who did it. Only jobs they may open (view all / assigned only / own), at their own branches, while they are active and the module is on.
+- **Words** (`lib/repair-push.ts`): job number, item, problem, warranty, urgent or express. No customer's name and no prices, as it shows on a locked screen. Several jobs at once make one message. Tapping opens the job, or the list for several.
+- **How** (`services/push.ts` `tellRepairs`): looks at the last 12 hours of `repair_status_events` and tells what `repair_pushes` doesn't have yet. Called after every job change, when a shop PC's changes arrive, and by the 5-minute job, which also retries a failed send. A change is found by its event: the job's first one, a "Technician: …" line, or the move to Ready. Don't reword that line.
+- A job marked ready with an earlier time (`repair.backdate`) is told only when that time is within the last 12 hours and after the switch was turned on. The same goes for an earlier received time.
+- **Tables** (migration 0123, never synced): `repair_pushes`; `push_subscriptions.orders` / `.repairs` say what a device hears, so orders and repairs switch on and off apart.
+- **Android app:** a newer version shows repair jobs in their own "Repair jobs" channel with the phone's usual sound, also while the app is open. Older versions use the new-order ring, and show nothing while the app is open.
+- Tests: `tests/repair-push.test.ts`.

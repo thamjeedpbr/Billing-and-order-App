@@ -17,6 +17,8 @@ import { appAddress, firebaseApp, isApp, sendToApp, serviceAccount, type Firebas
 import { platformSettings } from "@/lib/platform-settings";
 import { newPushKeys, pushKeysOk, pushService, sendPush, type PushKeys } from "@/lib/web-push";
 import { open, placeOf } from "./qr-menu-public";
+import { REPAIR_OPEN } from "./repair-settings";
+import { repairWords, type RepairNews } from "@/lib/repair-push";
 import type { Tx } from "./stock";
 
 /**
@@ -64,11 +66,15 @@ export async function keepGuestDeviceTx(tx: Tx, bid: number, d: { key: string; c
     .onConflictDoUpdate({ target: [s.guestDevices.businessId, s.guestDevices.deviceKey], set: { ...row, updatedAt: new Date() } });
 }
 
+/** What a staff member can hear of on a device: new orders, or their repair jobs. */
+export type StaffPushKind = "orders" | "repairs";
 /** One address per phone (or per staff browser); a browser that changed hands goes to the new one. */
-async function keepTx(tx: Tx, bid: number, who: { guestDeviceId: number } | { userId: number }, v: Subscription): Promise<number> {
-  const own = { guestDeviceId: null, userId: null, ...who };
-  const [r] = await tx.insert(s.pushSubscriptions).values({ businessId: bid, ...own, ...v })
-    .onConflictDoUpdate({ target: [s.pushSubscriptions.businessId, s.pushSubscriptions.endpoint], set: { ...own, p256dh: v.p256dh, auth: v.auth, updatedAt: new Date() } }).returning({ id: s.pushSubscriptions.id });
+async function keepTx(tx: Tx, bid: number, who: { guestDeviceId: number } | { userId: number }, v: Subscription, kind: StaffPushKind = "orders"): Promise<number> {
+  const own = { guestDeviceId: null, userId: null, ...who }, hears = { orders: kind === "orders", repairs: kind === "repairs" };
+  // the same person adds to what this device hears; another person starts afresh
+  const add = (col: "orders" | "repairs") => sql`(${s.pushSubscriptions[col]} and ${s.pushSubscriptions.userId} is not distinct from excluded.user_id) or ${hears[col]}`;
+  const [r] = await tx.insert(s.pushSubscriptions).values({ businessId: bid, ...own, ...hears, ...v })
+    .onConflictDoUpdate({ target: [s.pushSubscriptions.businessId, s.pushSubscriptions.endpoint], set: { ...own, orders: add("orders"), repairs: add("repairs"), p256dh: v.p256dh, auth: v.auth, updatedAt: new Date() } }).returning({ id: s.pushSubscriptions.id });
   if ("guestDeviceId" in who) await tx.delete(s.pushSubscriptions).where(and(eq(s.pushSubscriptions.businessId, bid), eq(s.pushSubscriptions.guestDeviceId, who.guestDeviceId), ne(s.pushSubscriptions.id, r!.id)));
   return r!.id;
 }
@@ -112,12 +118,12 @@ export async function guestPush(token: string, body: unknown): Promise<{ ok: boo
 }
 
 const mine = (session: Session) => and(eq(s.pushSubscriptions.businessId, session.business!.id), eq(s.pushSubscriptions.userId, session.user.id))!;
-/** This staff member's browser gets new orders with the app closed. Returns the row, kept in a cookie so signing out ends it. */
-export async function staffPushTx(tx: Tx, session: Session, sub: Subscription): Promise<number> {
+/** This staff member's browser gets new orders (or their repair jobs) with the app closed. Returns the row, kept in a cookie so signing out ends it. */
+export async function staffPushTx(tx: Tx, session: Session, sub: Subscription, kind: StaffPushKind = "orders"): Promise<number> {
   if (session.impersonatedBy) throw new AppError("Not while you are logged in as someone else.");
   if (!appAddress.test(sub.endpoint) && !usable(sub)) throw new AppError("This browser can't get messages. Use Chrome or Edge.");
-  const id = await keepTx(tx, session.business!.id, { userId: session.user.id }, sub);
-  await logEvent(tx, { businessId: session.business!.id, userId: session.user.id, entity: "user", entityId: session.user.id, action: "push_on", changes: {} });
+  const id = await keepTx(tx, session.business!.id, { userId: session.user.id }, sub, kind);
+  await logEvent(tx, { businessId: session.business!.id, userId: session.user.id, entity: "user", entityId: session.user.id, action: "push_on", changes: { kind } });
   return id;
 }
 /** Firebase gave the tablet a new address: the same person keeps getting messages there. Only their own old one moves. */
@@ -132,7 +138,18 @@ export async function staffPushMoveTx(tx: Tx, session: Session, from: string, to
 export async function staffPushOff(session: Session, which: { endpoint: string } | { id: number }) {
   await (await getDb()).delete(s.pushSubscriptions).where(and(mine(session), "id" in which ? eq(s.pushSubscriptions.id, which.id) : eq(s.pushSubscriptions.endpoint, which.endpoint)));
 }
-export const staffPushHere = async (session: Session, endpoint: string) => (await (await getDb()).select({ id: s.pushSubscriptions.id }).from(s.pushSubscriptions).where(and(mine(session), eq(s.pushSubscriptions.endpoint, endpoint)))).length > 0;
+/** One kind off on this device; the other stays. `left` = this device still hears something. */
+export async function staffPushLess(session: Session, endpoint: string, kind: StaffPushKind): Promise<{ left: boolean }> {
+  return (await getDb()).transaction(async (tx) => {
+    const here = and(mine(session), eq(s.pushSubscriptions.endpoint, endpoint));
+    const [r] = await tx.update(s.pushSubscriptions).set(kind === "orders" ? { orders: false } : { repairs: false }).where(here).returning({ orders: s.pushSubscriptions.orders, repairs: s.pushSubscriptions.repairs });
+    const left = !!r && (r.orders || r.repairs);
+    if (r && !left) await tx.delete(s.pushSubscriptions).where(here);
+    return { left };
+  });
+}
+export const staffPushHere = async (session: Session, endpoint: string, kind: StaffPushKind = "orders") => (await (await getDb()).select({ id: s.pushSubscriptions.id }).from(s.pushSubscriptions)
+  .where(and(mine(session), eq(s.pushSubscriptions.endpoint, endpoint), eq(s.pushSubscriptions[kind], true)))).length > 0;
 
 // ── Telling ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -162,13 +179,23 @@ async function recentOrders(tx: Q, bid: number, device: string | null) {
 const claim = async (tx: Q, bid: number, documentId: number, what: string) => (await tx.insert(s.orderPushes).values({ businessId: bid, documentId, what }).onConflictDoNothing().returning({ id: s.orderPushes.id })).length > 0;
 
 type Sub = { id: number; endpoint: string; p256dh: string; auth: string };
-/** Sends to these browsers and tablets; one that is gone is forgotten. Not sent anywhere = given back, for the next look. */
-async function send(db: Q, k: PushKeys, documentId: number, what: string, subs: Sub[], message: PushMessage, ttl: number) {
+/** Sends to these browsers and tablets; one that is gone is forgotten. false = it reached none of them, and another try may. */
+async function deliver(db: Q, k: PushKeys, subs: Sub[], message: PushMessage, ttl: number): Promise<boolean> {
   const fk = subs.some((x) => isApp(x.endpoint)) ? await firebaseKey() : null;
   const got = await Promise.all(subs.map((x) => (isApp(x.endpoint) ? fk ? sendToApp(fk, x.endpoint, message, ttl) : "failed" as const : sendPush(k, x, message, ttl)))), gone = subs.filter((_, i) => got[i] === "gone").map((x) => x.id);
   if (gone.length) await db.delete(s.pushSubscriptions).where(inArray(s.pushSubscriptions.id, gone));
-  if (got.includes("failed") && !got.includes("sent")) await db.delete(s.orderPushes).where(and(eq(s.orderPushes.documentId, documentId), eq(s.orderPushes.what, what)));
+  return !got.includes("failed") || got.includes("sent");
 }
+/** A message about an order. Not sent anywhere = given back, for the next look. */
+async function send(db: Q, k: PushKeys, documentId: number, what: string, subs: Sub[], message: PushMessage, ttl: number) {
+  if (!(await deliver(db, k, subs, message, ttl))) await db.delete(s.orderPushes).where(and(eq(s.orderPushes.documentId, documentId), eq(s.orderPushes.what, what)));
+}
+/** SQL: user `u` holds this permission. */
+const has = (key: string) => sql`((u.is_super_admin or exists (select 1 from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = u.id and r.is_system) or exists (select 1 from user_roles ur join role_permissions rp on rp.role_id = ur.role_id where ur.user_id = u.id and rp.permission_key = ${key})
+      or exists (select 1 from user_permission_overrides o where o.user_id = u.id and o.permission_key = ${key} and o.effect <> 'deny')) and not exists (select 1 from user_permission_overrides o where o.user_id = u.id and o.permission_key = ${key} and o.effect = 'deny'))`;
+/** SQL: device `p` of user `u`, who still works here and hasn't signed out since it was switched on. */
+const reachable = (bid: number) => sql`p.business_id = ${bid} and u.business_id = ${bid} and u.is_active and u.allow_login and u.deleted_at is null and (u.signed_out_at is null or u.signed_out_at < coalesce(p.updated_at, p.created_at))`;
+const locsOf = sql`coalesce((select json_agg(ul.location_id) from user_locations ul where ul.user_id = u.id), '[]')`;
 
 /** Tell guests and staff of this business what they haven't heard yet about today's orders. */
 export async function tellOrders(bid: number): Promise<void> {
@@ -177,7 +204,7 @@ export async function tellOrders(bid: number): Promise<void> {
     const db = await getDb();
     // most shops have nobody to tell: one quick look
     const [any] = await db.execute<{ guests: boolean; staff: boolean }>(sql`
-      select exists (select 1 from push_subscriptions where business_id = ${bid} and guest_device_id is not null) as guests, exists (select 1 from push_subscriptions where business_id = ${bid} and user_id is not null) as staff`);
+      select exists (select 1 from push_subscriptions where business_id = ${bid} and guest_device_id is not null) as guests, exists (select 1 from push_subscriptions where business_id = ${bid} and user_id is not null and orders) as staff`);
     if (!any!.guests && !any!.staff) return;
     const k = await pushKeys(), [b] = await db.select().from(s.businesses).where(eq(s.businesses.id, bid));
     if (!k || !b) return;
@@ -221,15 +248,12 @@ async function tellStaff(db: Q, k: PushKeys, b: Business) {
       ${open ? sql`` : sql`and d.meta->'online'->>'channel' = 'qr'`}
     order by d.id limit 30`)];
   if (!orders.length) return;
-  const has = (key: string) => sql`((u.is_super_admin or exists (select 1 from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = u.id and r.is_system) or exists (select 1 from user_roles ur join role_permissions rp on rp.role_id = ur.role_id where ur.user_id = u.id and rp.permission_key = ${key})
-      or exists (select 1 from user_permission_overrides o where o.user_id = u.id and o.permission_key = ${key} and o.effect <> 'deny')) and not exists (select 1 from user_permission_overrides o where o.user_id = u.id and o.permission_key = ${key} and o.effect = 'deny'))`;
   const people = [...await db.execute<Sub & { admin: boolean; accepts: boolean; everywhere: boolean; roles: number[]; locs: number[] }>(sql`
     select p.id, p.endpoint, p.p256dh, p.auth, (u.is_super_admin or exists (select 1 from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = u.id and r.is_system)) as admin,
       ${has("sales_order.confirm")} as accepts, ${has("location.access_all")} as everywhere,
-      coalesce((select json_agg(ur.role_id) from user_roles ur where ur.user_id = u.id), '[]') as roles, coalesce((select json_agg(ul.location_id) from user_locations ul where ul.user_id = u.id), '[]') as locs
+      coalesce((select json_agg(ur.role_id) from user_roles ur where ur.user_id = u.id), '[]') as roles, ${locsOf} as locs
     from push_subscriptions p join users u on u.id = p.user_id
-    where p.business_id = ${b.id} and u.business_id = ${b.id} and u.is_active and u.allow_login and u.deleted_at is null and ${has("sales_order.view_all")}
-      and (u.signed_out_at is null or u.signed_out_at < coalesce(p.updated_at, p.created_at))`)];
+    where ${reachable(b.id)} and p.orders and ${has("sales_order.view_all")}`)];
   let next = Infinity;
   await Promise.all(people.flatMap((p) => {
     const wait = alertAfter(cfg, { roleIds: p.roles.map(Number), admin: p.admin, accepts: p.accepts });
@@ -246,12 +270,54 @@ async function tellStaff(db: Q, k: PushKeys, b: Business) {
   if (next < Infinity) lookAgain(b.id, next * 1000);
 }
 
-/** After an order changed at this location. Never waited for, never fails the work it follows. */
-export async function tellLocation(locationId: number): Promise<void> {
+/**
+ * modules/repair.md §Phone alerts — a technician hears of a job given to them; whoever took it in, and its technician, that
+ * it is ready. Never the one who did it. Like `tellOrders`, it looks at what hasn't been told, so anything may call it.
+ */
+export async function tellRepairs(bid: number): Promise<void> {
+  if (isDesktop()) return;
+  await withBusiness(bid, async () => {
+    const db = await getDb();
+    const [any] = await db.execute<{ on: boolean }>(sql`select exists (select 1 from push_subscriptions where business_id = ${bid} and user_id is not null and repairs) as on`);
+    if (!any!.on) return;
+    const k = await pushKeys(), [b] = await db.select().from(s.businesses).where(eq(s.businesses.id, bid));
+    if (!k || !b?.enabledModules?.repair) return;
+    // the last time each job was given out (when it was made, or its technician changed) and the last time it became ready
+    const news = [...await db.execute<RepairNews & { event: number; at: number; by: number | null; technician: number | null; created_by: number | null; location_id: number }>(sql`
+      select e.id as event, extract(epoch from e.at)::float8 as at, e.user_id as by, x.kind, j.id, j.job_no as "jobNo", j.brand, j.model, j.problems, j.priority, j.is_warranty as warranty, j.is_resolved as resolved,
+        j.technician_id as technician, j.created_by, j.location_id
+      from repair_jobs j cross join (values ('given'), ('ready')) x(kind)
+        cross join lateral (select * from repair_status_events v where v.job_id = j.id
+          and case x.kind when 'given' then v.from_status is null or (v.note like 'Technician: %' and v.to_status = v.from_status) else v.to_status = 'ready' and v.from_status <> 'ready' end order by v.at desc, v.id desc limit 1) e
+      where j.business_id = ${bid} and j.deleted_at is null and coalesce(j.updated_at, j.created_at) > now() - interval '12 hours' and e.at > now() - interval '12 hours'
+        and case x.kind when 'given' then j.technician_id is not null and j.status in ${REPAIR_OPEN.filter((x) => x !== "ready")} else j.status = 'ready' end
+      order by e.id desc limit 200`)];
+    if (!news.length) return;
+    const people = [...await db.execute<Sub & { user: number; since: number; all: boolean; assigned: boolean; own: boolean; everywhere: boolean; locs: number[] }>(sql`
+      select p.id, p.endpoint, p.p256dh, p.auth, u.id as "user", extract(epoch from coalesce(p.updated_at, p.created_at))::float8 as since, ${has("repair.view_all")} as all, ${has("repair.view_assigned_only")} as assigned, ${has("repair.view_own")} as own,
+        ${has("location.access_all")} as everywhere, ${locsOf} as locs
+      from push_subscriptions p join users u on u.id = p.user_id where ${reachable(bid)} and p.repairs`)];
+    await Promise.all(people.flatMap((p) => (["given", "ready"] as const).map(async (kind) => {
+      const me = Number(p.user), is = (v: number | null) => v != null && Number(v) === me;
+      const mine = news.filter((n) => n.kind === kind && !is(n.by) && Number(n.at) > Number(p.since)
+        && (is(n.technician) || (kind === "ready" && is(n.created_by)))
+        && (p.everywhere || p.locs.map(Number).includes(Number(n.location_id)))
+        && (p.all || (p.assigned ? is(n.technician) : p.own))); // the jobs they can open (repair.ts canSeeJob)
+      if (!mine.length) return;
+      const got = new Set((await db.insert(s.repairPushes).values(mine.map((n) => ({ businessId: bid, eventId: Number(n.event), subscriptionId: Number(p.id) }))).onConflictDoNothing().returning({ e: s.repairPushes.eventId })).map((x) => Number(x.e)));
+      const fresh = mine.filter((n) => got.has(Number(n.event)));
+      if (fresh.length && !(await deliver(db, k, [p], repairWords(kind, fresh), 6 * 3600)))
+        await db.delete(s.repairPushes).where(and(eq(s.repairPushes.subscriptionId, Number(p.id)), inArray(s.repairPushes.eventId, [...got])));
+    })));
+  });
+}
+
+/** After an order (or a repair job) changed at this location. Never waited for, never fails the work it follows. */
+export async function tellLocation(locationId: number, kind: StaffPushKind = "orders"): Promise<void> {
   if (isDesktop()) return;
   try {
     const [l] = await (await getDb()).select({ bid: s.locations.businessId }).from(s.locations).where(eq(s.locations.id, locationId));
-    if (l) await tellOrders(l.bid);
+    if (l) await (kind === "repairs" ? tellRepairs : tellOrders)(l.bid);
   } catch (e) { console.error("push", e instanceof Error ? e.message : e); }
 }
 /** Every 5 minutes, in each database: what no change told (a PC on the shared database, a restart, a failed send). */
@@ -260,6 +326,8 @@ export async function tellMissed(): Promise<void> {
   const rows = await (await getDb()).execute<{ bid: number }>(sql`
     select distinct p.business_id as bid from push_subscriptions p where exists (select 1 from documents d where d.business_id = p.business_id and d.type = 'sales_order' and d.source = 'web' and d.created_at > now() - interval '12 hours')`);
   for (const r of rows) await tellOrders(Number(r.bid)).catch((e) => console.error("push", e instanceof Error ? e.message : e));
+  const repairs = await (await getDb()).execute<{ bid: number }>(sql`select distinct business_id as bid from push_subscriptions where user_id is not null and repairs`);
+  for (const r of repairs) await tellRepairs(Number(r.bid)).catch((e) => console.error("push", e instanceof Error ? e.message : e));
 }
 
 // ── Guests screen ──────────────────────────────────────────────────────────────────────────────────────────────────

@@ -189,7 +189,7 @@ qr_menu_categories   category_id, is_visible, title, sort_order
 tables_ (+)          kind 'table' | 'area', qr_token unique, qr_enabled, sort_order
 guest_devices        device_key (made by the phone), contact_id?, name, phone, platform, browser, last_order_at,
                      offers_at?, offers_text, offers_stopped_at?, last_offer_at?
-push_subscriptions   guest_device_id | user_id, endpoint unique per business, p256dh, auth
+push_subscriptions   guest_device_id | user_id, endpoint unique per business, p256dh, auth, orders, repairs (what a staff device hears)
 order_pushes         document_id, what ('guest:accepted', 'staff:<subscription>'): each message once; kept 3 days
 push_campaigns       title, body, image_key, audience jsonb, send_at, status, sent, failed, held, opened
 offer_sends          campaign_id, guest_device_id?, key, result, opened_at: each phone once per offer; kept 60 days

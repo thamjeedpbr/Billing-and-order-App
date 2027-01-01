@@ -28,6 +28,8 @@ object OrderPush {
     private const val KEPT = "push_kept"
     /** Android keeps a channel's sound for good: a changed ring needs a new id. */
     private const val CHANNEL = "new_orders_1"
+    /** Repair jobs (docs/modules/repair.md §Phone alerts): the phone's usual message sound, not the order ring. */
+    private const val REPAIRS = "repair_jobs_1"
     private val KEYS = listOf("projectId", "appId", "apiKey", "senderId")
 
     private fun prefs(c: Context) = c.getSharedPreferences("billing", Context.MODE_PRIVATE)
@@ -83,19 +85,26 @@ object OrderPush {
         manager(c).createNotificationChannel(ch) // one that exists stays as the shop set it
     }
 
-    fun show(c: Context, title: String, body: String, path: String?, tag: String) {
-        channel(c)
+    private fun repairChannel(c: Context) = manager(c).createNotificationChannel(NotificationChannel(REPAIRS, "Repair jobs", NotificationManager.IMPORTANCE_HIGH).apply {
+        description = "When a repair job is given to you, or is ready"
+        enableVibration(true)
+        lockscreenVisibility = Notification.VISIBILITY_PUBLIC // a job number and the item: no names, no prices
+    })
+
+    fun show(c: Context, title: String, body: String, path: String?, tag: String, repair: Boolean) {
+        if (repair) repairChannel(c) else channel(c)
         val open = Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).apply { if (path != null) putExtra(OPEN, path) }
-        val n = Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_stat_order).setColor(0xFF0B3D91.toInt())
+        val n = Notification.Builder(c, if (repair) REPAIRS else CHANNEL).setSmallIcon(R.drawable.ic_stat_order).setColor(0xFF0B3D91.toInt())
             .setContentTitle(title).setContentText(body).setCategory(Notification.CATEGORY_EVENT).setShowWhen(true).setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(c, tag.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)).build()
-        manager(c).notify(tag, ID, n)
+        manager(c).notify(tag, if (repair) REPAIR_ID else ID, n)
     }
 
-    /** The app is in front: its own alert shows what still waits. */
+    /** The app is in front: its own alert shows the orders that still wait. Repair jobs stay until tapped. */
     fun clear(c: Context) { runCatching { manager(c).activeNotifications.filter { it.id == ID }.forEach { manager(c).cancel(it.tag, it.id) } } }
 
     private const val ID = 71
+    private const val REPAIR_ID = 72
     const val OPEN = "open"
     /** A page of the website, and only that: other apps can start this one with any text. */
     fun path(v: String?): String? = v?.takeIf { it.length <= 200 && Regex("^/[A-Za-z0-9][A-Za-z0-9/_-]*$").matches(it) }
@@ -109,7 +118,8 @@ class BillingApp : Application() {
 class OrderPushService : FirebaseMessagingService() {
     override fun onMessageReceived(m: RemoteMessage) {
         val title = m.data["title"]?.takeIf { it.isNotBlank() } ?: return
-        if (MainActivity.onWebsite) return // on screen: the page itself shows the order and rings
-        OrderPush.show(this, title.take(80), (m.data["body"] ?: "").take(200), OrderPush.path(m.data["url"]), (m.data["tag"] ?: "order").take(60))
+        val repair = m.data["kind"] == "repair"
+        if (MainActivity.onWebsite && !repair) return // on screen: the page itself shows the order and rings; nothing there tells of a repair job
+        OrderPush.show(this, title.take(80), (m.data["body"] ?: "").take(200), OrderPush.path(m.data["url"]), (m.data["tag"] ?: "order").take(60), repair)
     }
 }

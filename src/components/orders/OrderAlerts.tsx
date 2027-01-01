@@ -4,7 +4,6 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { fmt } from "@/components/documents/money";
 import { desktop } from "@/lib/desktop";
-import { appPushMovedAction } from "@/app/(app)/settings/order-alerts/device/actions";
 import { useCoalesced, useLiveUpdates } from "@/lib/live-client";
 import type { LiveChannel } from "@/lib/live";
 import { PAY_WORDS, ringing, type AlertOrder, type OrderPoll, type RingMode, type RingSound } from "@/lib/order-alerts";
@@ -35,17 +34,6 @@ export function OrderAlertsProvider({ topics, alerts, children }: { topics: Live
   });
   const on = topics.length > 0;
   useEffect(() => { if (on) void load(); }, [on, load]);
-  // the Android app: Firebase sometimes gives a tablet a new address, and messages must follow it
-  useEffect(() => {
-    const p = on ? desktop()?.androidPush : undefined;
-    if (!p) return;
-    void (async () => {
-      const { address, kept } = await p.state();
-      if (!address || !kept || address === kept) return;
-      const r = await appPushMovedAction({ from: kept, to: address });
-      if (r.ok) await p.keep(r.data.moved ? address : null);
-    })().catch(() => {});
-  }, [on]);
   const drop = useCallback((ids: number[]) => setData((d) => ({ ...d, orders: d.orders.filter((o) => !ids.includes(o.id)) })), []);
   const value = useMemo(() => ({ ...data, reload: () => void load(), drop, alerts }), [data, load, drop, alerts]);
   return <Ctx.Provider value={value}>{topics.map((t) => <Topic key={t.topic} topic={t} onChange={() => void load()} />)}{children}</Ctx.Provider>;
