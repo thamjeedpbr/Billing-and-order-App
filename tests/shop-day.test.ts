@@ -57,7 +57,7 @@ const CALENDAR: Record<string, string> = {
   "lib/services/reports/sales.ts": "a placeholder groupExprs replaces", "lib/services/reports/purchases.ts": "a placeholder groupExprs replaces", "lib/services/stock.ts": "warranty dates", "lib/services/commissions.ts": "entries by their date", "lib/services/whatsapp.ts": "message limits", "lib/services/dashboard.ts": "how many days a bill is late",
   "lib/services/reports/kitchen.ts": "the hour of the day", "lib/services/reports/performance.ts": "how many days a bill is late", "lib/services/reports/contacts.ts": "how many days a bill is late", "lib/services/reports/stock.ts": "age and expiry of stock",
 };
-it("a new place that works out a day uses the shop's day, or says why not", () => {
+it("a new place that works out a day uses the shop's day, or says why not", { timeout: 30_000 }, () => { // reads every source file
   const src = path.resolve(__dirname, "../src"), found: string[] = [];
   const walk = (dir: string) => { for (const f of readdirSync(dir)) { const p = path.join(dir, f); if (statSync(p).isDirectory()) walk(p); else if (/\.tsx?$/.test(f) && /\bat time zone\b/i.test(readFileSync(p, "utf8"))) found.push(path.relative(src, p)); } };
   walk(src);
