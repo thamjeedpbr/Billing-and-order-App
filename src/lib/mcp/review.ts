@@ -64,7 +64,7 @@ const TITLES: Record<string, [title: string, button?: string]> = {
   "expenses.create": ["New expense", "Save expense"], "expenses.update": ["Change an expense"], "expenses.pay": ["Pay an expense", "Record payment"],
   "stock.adjust": ["Stock adjustment", "Post adjustment"], "stock.transfer": ["Stock transfer"], "stock.transfer_send": ["Send a transfer", "Send"], "stock.transfer_receive": ["Receive a transfer", "Receive"], "stock.opening": ["Opening stock", "Post opening stock"], "serials.add": ["Add IMEI / serial numbers"],
   "sales_orders.create": ["New order", "Save order"], "sales_orders.confirm": ["Confirm an order", "Confirm"], "sales_orders.deliver": ["Hand over an order", "Mark delivered"], "productions.create": ["New production", "Make batch"],
-  "repairs.create": ["New repair job", "Create job"], "repairs.update": ["Change a repair job"], "repairs.set_status": ["Move a repair job on"], "repairs.assign": ["Assign a technician"], "repairs.transfer": ["Transfer to another branch", "Transfer"], "repairs.add_part": ["Add to a repair job", "Add"], "repairs.take_advance": ["Advance on a repair job", "Take advance"], "repairs.deliver": ["Deliver and bill", "Deliver & bill"], "repairs.batch_deliver": ["Deliver all ready", "Deliver & bill all"], "repair_prices.set": ["Repair prices", "Save prices"], "repair_prices.set_issue": ["Repair issue"],
+  "repairs.create": ["New repair job", "Create job"], "repairs.update": ["Change a repair job"], "repairs.set_status": ["Move a repair job on"], "repairs.assign": ["Assign a technician"], "repairs.transfer": ["Transfer to another branch", "Transfer"], "repairs.add_part": ["Add to a repair job", "Add"], "repairs.take_advance": ["Advance on a repair job", "Take advance"], "repairs.deliver": ["Deliver and bill", "Deliver & bill"], "repairs.claim_warranty": ["Claim warranty", "Save claim"], "repairs.batch_deliver": ["Deliver all ready", "Deliver & bill all"], "repair_prices.set": ["Repair prices", "Save prices"], "repair_prices.set_issue": ["Repair issue"],
   "rentals.create": ["New rental", "Save rental"], "rentals.confirm": ["Confirm a rental", "Confirm"], "rentals.hand_over": ["Hand over a rental", "Hand over"], "rentals.extend": ["Extend a rental", "Extend"], "rentals.take_back": ["Take back a rental", "Take back"], "rentals.settle": ["Bill and settle a rental", "Bill & settle"],
   "used_devices.buy": ["Buy a used device", "Save buy"], "used_devices.update": ["Change a used device"], "used_devices.pay_seller": ["Pay the seller", "Pay"], "leave.book": ["Book leave"], "leave.ask": ["Ask for leave", "Send request"], "leave.decide": ["Leave request"], "reminders.add": ["New HR reminder"],
 };
@@ -76,12 +76,12 @@ const LABELS: Record<string, string> = {
   accessoriesIn: "Handed in with", promisedAt: "Promised", chargeTypeId: "Charge", to: "New status", kind: "Kind", entityType: "Person or business", taxNumber: "Tax number", hsnCode: "HSN code", taxCategoryId: "Tax", technicianId: "Technician", expenseCategoryId: "What for", assetLedgerId: "Fixed asset", reasonId: "Reason",
   receiveNow: "Stock is here now", payNow: "Paid now", refundNow: "Refund money now", resalable: "Can be sold again", payments: "Payments", lines: "Items", devices: "Items", variations: "Prices", changes: "Prices", defaults: "Default charges", models: "Prices by model", rows: "Rows", advance: "Advance", charges: "Charges", items: "Items",
   drKey: "Debit", crKey: "Credit", priceMode: "Price is", waUpdates: "WhatsApp updates", manageStock: "Track stock", isActive: "Active", alertQuantity: "Warn me below", creditLimit: "Credit limit", discountValue: "Discount", shippingCharges: "Delivery charge", every_job: "On every new job", new_name: "New name", used_for: "Used for",
-  otherCharges: "Other charges", deviceType: "Kind of item", taxAmount: "Tax", serialId: "Unit", lineId: "Line", bookingId: "Item", recipeId: "Recipe", batches: "Batches", made: "What came out", dir: "Clock", userIds: "Staff", userId: "Staff member", startAt: "From", endAt: "Until", restockingFee: "Restocking fee", brandId: "Brand", categoryId: "Category", unitId: "Unit",
+  otherCharges: "Other charges", claimedOn: "Claimed on", workDone: "What was done", newJob: "Keep it for repair (makes a new warranty job)", deviceType: "Kind of item", taxAmount: "Tax", serialId: "Unit", lineId: "Line", bookingId: "Item", recipeId: "Recipe", batches: "Batches", made: "What came out", dir: "Clock", userIds: "Staff", userId: "Staff member", startAt: "From", endAt: "Until", restockingFee: "Restocking fee", brandId: "Brand", categoryId: "Category", unitId: "Unit",
 };
 const SUPPLIER = /^(purchases|payments\.pay)/;
 const words = (k: string) => { const x = k.replace(/Id$/, "").replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase(); return x.charAt(0).toUpperCase() + x.slice(1); };
 const enumWord = (v: string) => (/^[A-Z0-9]+$/.test(v) ? v : words(v));
-const labelOf = (e: string, k: string) => (e === "repairs.transfer" && k === "toLocationId" ? "To branch" : k === "contactId" && SUPPLIER.test(e) ? "Supplier" : k === "jobIds" ? "Jobs" : LABELS[k] ?? words(k));
+const labelOf = (e: string, k: string) => (e === "repairs.transfer" && k === "toLocationId" ? "To branch" : k === "contactId" && SUPPLIER.test(e) ? "Supplier" : k === "jobIds" ? "Jobs" : e === "repairs.claim_warranty" && k === "problem" ? "What is wrong now" : LABELS[k] ?? words(k));
 
 /** The fields our own screen asks for, in its order: shown even when the assistant left them empty ("a.b" = b in a or in each a). */
 export const SHOW: Record<string, string[]> = {
@@ -93,7 +93,7 @@ export const SHOW: Record<string, string[]> = {
   "expenses.create": ["expenseCategoryId", "amount", "taxAmount", "docDate", "locationId", "payNow", "paymentMethodId", "notes"],
   "payments.receive": ["contactId", "amount", "paymentMethodId", "paidAt", "note"], "payments.pay": ["contactId", "amount", "paymentMethodId", "paidAt", "note"],
   "repairs.transfer": ["jobIds", "toLocationId", "note"],
-  "repairs.deliver": ["jobId", "payments", "warrantyDays"], "repairs.add_part": ["jobId", "kind", "variationId", "description", "quantity", "unitPrice"], "repairs.set_status": ["jobId", "to", "note"],
+  "repairs.deliver": ["jobId", "payments", "warrantyDays"], "repairs.claim_warranty": ["jobId", "claimedOn", "problem", "newJob", "workDone"], "repairs.add_part": ["jobId", "kind", "variationId", "description", "quantity", "unitPrice"], "repairs.set_status": ["jobId", "to", "note"],
   "stock.adjust": ["locationId", "reasonId", "docDate", "lines", "notes"], "stock.transfer": ["fromLocationId", "toLocationId", "docDate", "lines", "notes"],
   "sales_orders.create": ["contactId", "locationId", "orderType", "promisedAt", "lines.variationId", "lines.quantity", "lines.unitPrice", "lines", "payments", "notes"],
   "rentals.create": ["contactId", "locationId", "startAt", "endAt", "lines", "notes"], "used_devices.buy": ["locationId", "imei", "brand", "model", "storage", "colour", "grade", "price", "seller.name", "seller.mobile", "askingPrice", "pay.amount", "pay.paymentMethodId"],
@@ -110,9 +110,9 @@ const RECORD_FOR: Record<string, string> = { jobId: "repair", cameBackFromJobId:
 const AREA_RECORD: Record<string, string> = { sales: "sale", purchases: "purchase", expenses: "expense", sales_orders: "sales_order", kitchen: "sales_order", rentals: "rental", repairs: "repair" };
 const USER_KEYS = new Set(["userId", "userIds", "forUserId", "expenseForUserId", "commissionAgentId", "assignTo", "riderId"]);
 const DATETIME = new Set(["promisedAt", "startAt", "endAt", "returnedAt", "deliveredAt", "receivedAt", "pickupAt", "upTo"]);
-const DATE = /(date|day)$|^(paidAt|dueOn|expectedAt|date|nextAt|intakeWarrantyUntil|warrantyUntil|dob|purchases\.receivedAt)$/i;
+const DATE = /(date|day)$|^(paidAt|claimedOn|dueOn|expectedAt|date|nextAt|intakeWarrantyUntil|warrantyUntil|dob|purchases\.receivedAt)$/i;
 const MONEY = /price|amount|cost|charge|estimate|deposit|creditLimit|openingBalance|fee$/i;
-const LONG = /^(notes|note|description|remarks|narration|reason|staffNote)$/;
+const LONG = /^(notes|note|description|remarks|narration|reason|staffNote|workDone)$/;
 
 type J = { type?: string | string[]; enum?: string[]; anyOf?: J[]; properties?: Record<string, J>; required?: string[]; items?: J; additionalProperties?: J | boolean; default?: unknown; const?: unknown };
 /** The non-null side of a nullable schema. */
@@ -342,6 +342,7 @@ export async function buildForm(o: { session: Session; access: Access; entry: Ca
   // the date the record is made on starts as today, as on the app's screens
   const input = { ...o.input };
   for (const k of (o.schema as J).required ?? []) if (/^(docDate|date|paidAt|paidOn)$/.test(k) && empty(input[k])) input[k] = localDay(new Date(), tz);
+  if (e.name === "repairs.claim_warranty" && empty(input.claimedOn)) input.claimedOn = localDay(new Date(), tz);
   const names = new Names(session, o.access);
   const errs = new Map<string, string>();
   const parsed = e.input.safeParse(input);

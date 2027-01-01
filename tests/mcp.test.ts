@@ -362,6 +362,7 @@ describe("how-to guides and forms (docs/26 slice 6)", () => {
   it("finds the guide people mean", () => {
     const first = (q: string) => matchGuides(q)[0]?.title;
     expect(first("How do I add a repair?")).toBe("Add a repair job");
+    expect(first("customer came back, how do I claim the repair warranty")).toBe("Claim warranty on a repair");
     expect(first("bulk update of prices")).toBe("Change many prices together");
     expect(first("how to close the register")).toBe("Open or close the cash register");
     expect(first("customer wants to return an item")).toBe("Take back sold goods (sales return)");

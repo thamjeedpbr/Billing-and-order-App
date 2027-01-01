@@ -19,7 +19,7 @@ const DID: Record<string, string> = {
   "sales_orders.create": "Took an order", "sales_orders.confirm": "Confirmed an order",
   "repairs.create": "Booked in a repair job", "repairs.update": "Changed a repair job", "repairs.set_status": "Moved a repair job on", "repairs.assign": "Gave a repair job to a technician", "repairs.transfer": "Sent repair jobs to another branch",
   "repair_prices.set": "Changed repair prices", "repair_prices.set_issue": "Changed a repair issue",
-  "repairs.add_part": "Added a part or labour to a repair job", "repairs.take_advance": "Took an advance on a repair job", "repairs.approve_estimate": "Recorded an approved estimate", "repairs.deliver": "Delivered and billed a repair job",
+  "repairs.add_part": "Added a part or labour to a repair job", "repairs.take_advance": "Took an advance on a repair job", "repairs.approve_estimate": "Recorded an approved estimate", "repairs.deliver": "Delivered and billed a repair job", "repairs.claim_warranty": "Recorded a warranty claim on a repair job",
   "rentals.create": "Booked a rental", "rentals.confirm": "Confirmed a rental", "rentals.hand_over": "Handed over a rental", "rentals.extend": "Extended a rental", "rentals.take_back": "Took a rental back", "rentals.settle": "Settled a rental",
   "used_devices.buy": "Bought a used device", "used_devices.update": "Changed a used device's details", "used_devices.pay_seller": "Paid a used device's seller",
   "leave.book": "Booked leave", "leave.decide": "Decided a leave request", "leave.ask": "Asked for leave", "leave.take_back": "Took back a leave request", "reminders.add": "Added an HR reminder",
