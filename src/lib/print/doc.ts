@@ -5,6 +5,7 @@
  * Safe to import from client components (types and pure helpers only).
  */
 import type { TaxWords } from "@/lib/tax-system";
+import type { PrintLoyalty } from "@/lib/loyalty-config";
 
 /** The document kinds a template can be assigned to (docs/33 §4.1). P0 builds the first two. */
 export type DocKind =
@@ -149,8 +150,8 @@ export type PrintDoc = {
   /** taxable value and tax per rate, 0% included, after a bill discount (the supermarket receipt's tax table); India adds the GST split */
   rateSummary?: Array<{ rate: number; taxable: string; tax: string } & Partial<GstSplit>>;
   payments: Array<{ date: string; method: string; reference?: string | null; amount: string }>;
-  /** modules/loyalty.md §10: points this bill earned (net of returns) and the customer's balance now — printed when Settings › Loyalty says so */
-  loyalty?: { earned: string; balance: string } | null;
+  /** modules/loyalty.md §10: points used on this bill and earned by it (net of returns), and the customer's balance now — printed when Settings › Loyalty says so */
+  loyalty?: PrintLoyalty | null;
   words: string;
   /** Arabic tafqit — Arabic-speaking countries */
   wordsAr?: string | null;

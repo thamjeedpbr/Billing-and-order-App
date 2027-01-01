@@ -3,7 +3,7 @@
  * Same contract as the A4 blocks: a PrintDoc + the template's settings, no maths.
  */
 import type { PrintDoc } from "@/lib/print/doc";
-import { fmtPts } from "@/lib/loyalty-config";
+import { LoyaltyWords } from "./loyalty";
 import type { PrintFormat } from "@/lib/print/format";
 import { fieldShown, orderColumns, type TemplateSettings } from "@/lib/print/settings";
 import { scopedCss } from "@/lib/print/html";
@@ -121,8 +121,8 @@ export function ThermalPayments({ doc, f, s }: { doc: PrintDoc; f: PrintFormat; 
   );
 }
 
-/** modules/loyalty.md §10: "You earned 12 points · balance 1,252" under the payments (Settings › Loyalty › Print points on the bill). */
+/** modules/loyalty.md §10: the points used and earned, under the payments (Settings › Loyalty › Print points on the bill). */
 export function LoyaltyLine({ doc }: { doc: PrintDoc }) {
   if (!doc.loyalty) return null;
-  return <div className="c" style={{ marginTop: 4 }}>You earned <b>{fmtPts(doc.loyalty.earned)}</b> points · balance <b>{fmtPts(doc.loyalty.balance)}</b></div>;
+  return <div className="c" style={{ marginTop: 4 }}><LoyaltyWords loyalty={doc.loyalty} /></div>;
 }

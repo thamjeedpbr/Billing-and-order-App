@@ -11,7 +11,7 @@ import type { Session } from "../src/lib/auth/session";
 import { receiveStock, type Tx } from "../src/lib/services/stock";
 import { saveSaleTx, saleSchema, cancelSaleTx } from "../src/lib/services/sale-post";
 import { createSaleReturnTx, saleReturnSchema } from "../src/lib/services/return-post";
-import { billPoints, lineRate, loyaltySettings, maxRedeemPoints, DEFAULT_LOYALTY } from "../src/lib/loyalty-config";
+import { billPoints, lineRate, loyaltySettings, loyaltyText, maxRedeemPoints, DEFAULT_LOYALTY } from "../src/lib/loyalty-config";
 
 const h = vi.hoisted(() => ({ tx: null as unknown }));
 vi.mock("@/lib/db/client", async (orig) => ({ ...(await orig<typeof import("../src/lib/db/client")>()), getDb: async () => h.tx }));
@@ -60,6 +60,12 @@ describe("loyalty points sums (modules/loyalty.md §3)", () => {
     expect(maxRedeemPoints({ ...cfg, pointValue: 0.25 }, 1000, 100).toNumber()).toBe(200); // ₹50 ÷ 0.25
   });
 
+  it("the printed points line: used, earned, or both; nothing when neither", () => {
+    expect(loyaltyText({ used: "300", earned: "2", balance: "1302" })).toBe("You used 300 points, earned 2 - balance 1,302");
+    expect(loyaltyText({ used: "300", earned: "0", balance: "0" })).toBe("You used 300 points - balance 0");
+    expect(loyaltyText({ used: "0", earned: "12", balance: "1252" })).toBe("You earned 12 points - balance 1,252");
+    expect(loyaltyText({ used: "0", earned: "0", balance: "5" })).toBeNull();
+  });
   it("settings never trust the stored json", () => {
     const v = loyaltySettings({ loyalty: { earnPoints: "x", earnPer: -5, count: "weird", maxSharePct: 500, channels: { pos: false } } as unknown as Record<string, unknown> });
     expect(v.earnPoints).toBe(DEFAULT_LOYALTY.earnPoints);

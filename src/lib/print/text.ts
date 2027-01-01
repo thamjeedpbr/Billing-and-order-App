@@ -8,6 +8,7 @@
 import { qrLine } from "./escpos";
 import type { PrintDoc } from "./doc";
 import { printFormat } from "./format";
+import { loyaltyText } from "@/lib/loyalty-config";
 import { headingFor, label, type TemplateSettings } from "./settings";
 
 const ascii = (s: string) => /^[\x20-\x7e]*$/.test(s);
@@ -118,6 +119,8 @@ export function renderPrintDocText(doc: PrintDoc, s: TemplateSettings, width = 4
     if (doc.payments.length) { push("Payments:"); for (const p of doc.payments) push(row(`  ${p.method}`, f.money(p.amount))); }
     if (Number(t.due) > 0.005) push(row("BALANCE DUE", f.money(t.due)));
   }
+  const pts = doc.loyalty && loyaltyText(doc.loyalty);
+  if (pts) for (const w of wrap(toAscii(pts), W)) push(center(w, W));
   if (s.totals.words !== "off" && s.totals.words !== "ar" && doc.words) { push(dash); for (const w of wrap(toAscii(doc.words), W)) push(w); }
   if (doc.marginNote) { push(dash); for (const w of wrap(toAscii(doc.marginNote), W)) push(w); }
   if (doc.repairNote) { push(dash); for (const w of wrap(toAscii(doc.repairNote), W)) push(center(w, W)); }

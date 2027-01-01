@@ -305,6 +305,23 @@ describe("PrintShell (P4)", () => {
   });
 });
 
+describe("loyalty points line", () => {
+  const loyalty = { used: "400", earned: "18", balance: "1618" };
+  const sale = (Object.keys(TEMPLATES) as Array<keyof typeof TEMPLATES>).filter((k) => ["sale_invoice", "pos_bill"].some((x) => (TEMPLATES[k].kinds as readonly string[]).includes(x)));
+  it("every bill template prints what was used, what was earned and the balance, once", () => {
+    expect(sale.length).toBeGreaterThan(5);
+    for (const k of sale) {
+      const show = (d: SalePrintDoc) => html(createElement(TEMPLATES[k].Component, { doc: d, s: settingsOf(k) }));
+      const h = show(doc(IN, { loyalty })).replace(/<!-- -->/g, "");
+      expect(h.split("used <b>400</b> points, earned <b>18</b> · balance <b>1,618</b>").length - 1, k).toBe(1);
+      expect(show(doc(IN)), k).not.toContain("· balance <b>");
+    }
+  });
+  it("the plain-text receipt too", () => {
+    expect(renderPrintDocText(doc(IN, { loyalty }), settingsOf("t80.india"), 48)).toContain("You used 400 points, earned 18 - balance 1,618");
+  });
+});
+
 describe("text-mode receipt on PrintDoc (P5)", () => {
   it("India: GSTIN, CGST + SGST, the template's footer, 48 columns", () => {
     const d = doc(IN, { totals: { ...doc(IN).totals, gst: { cgst: "7500.00", sgst: "7500.00", igst: "0.00" } }, footer: "Thanks from Shop" });

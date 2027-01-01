@@ -169,3 +169,21 @@ export function pointsPart(amount: Decimal.Value, held: Decimal.Value, refundabl
   if (a.gte(r.minus(0.005))) return Decimal.min(h, a);
   return Decimal.min(a.mul(h).div(r).toDecimalPlaces(2), h, a);
 }
+
+/** What a printed bill says about points: spent on it (less what was given back), earned by it (net of returns), and the customer's balance now. */
+export type PrintLoyalty = { used: string; earned: string; balance: string };
+
+/** The points to print, null where there are none; null = nothing to say. */
+export function loyaltyWords(l: PrintLoyalty): { used: string | null; earned: string | null } | null {
+  const show = (v: string) => (new Decimal(v).gt(0.004) ? fmtPts(v) : null);
+  const used = show(l.used), earned = show(l.earned);
+  return used || earned ? { used, earned } : null;
+}
+
+/** The same line for the plain-text receipt. */
+export function loyaltyText(l: PrintLoyalty): string | null {
+  const w = loyaltyWords(l);
+  if (!w) return null;
+  const said = w.used && w.earned ? `used ${w.used} points, earned ${w.earned}` : w.used ? `used ${w.used} points` : `earned ${w.earned} points`;
+  return `You ${said} - balance ${fmtPts(l.balance)}`;
+}

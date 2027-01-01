@@ -567,6 +567,7 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - **Paying with points on repair bills, 2027-01-01** (modules/loyalty.md §6a): at Deliver and on a delivered job that still owes; given back as points on refund, return, cancel and a cheaper bill; Loyalty Rewards expense in the books and the profit reports. `services/loyalty-pay.ts`, no migration. Tests: `tests/repair-points-pay.test.ts`.
 - **Paying with points on the POS, 2027-01-01** (modules/loyalty.md §6b): a cart, a kept bill and an order being billed, Classic and Simple screens. `points` on `saveSale` / `invoiceFromOrder`, `customerPoints`. No migration. Tests: `tests/pos-points-pay.test.ts`.
 - **Paying with points on the sale screen, 2027-01-01** (modules/loyalty.md §6c): a new bill, a draft being billed, and Receive payment on any saved bill except a rental's. `points` on `addSalePayments`, `billPoints`, `payBillPointsTx` (shared with repairs). No migration. Tests: `tests/sale-points-pay.test.ts`.
+- **Points used on printed bills, 2027-01-01** (modules/loyalty.md §10): every bill template, the plain-text receipt and the repair receipt say what was used, earned and left; the Market and Saudi A4 templates used to leave points out. No migration. Tests: `tests/print-templates.test.ts`, `tests/repair-points-pay.test.ts`.
 - Not yet: paying with points on the POS, sale screen and Android (rest of L2), move to wallet, points reports, Store API, expiry (L3–L5).
 
 ## Google Drive backups: set-up page and restore — 2026-12-17 — docs/38 §14
