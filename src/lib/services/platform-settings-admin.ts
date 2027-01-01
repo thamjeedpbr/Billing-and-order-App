@@ -7,10 +7,11 @@ import { requireSuperAdmin } from "@/lib/auth/session";
 import { getControlDb, schema as s } from "@/lib/db/client";
 import { withBusiness } from "@/lib/db/tenant";
 import { seal } from "@/lib/db/secret-box";
-import { gdriveClientForPcs, PLATFORM_SETTINGS, PLATFORM_SETTING_KEYS, storedPlatformSettings } from "@/lib/platform-settings";
+import { gdriveClientForPcs, platformSettings, PLATFORM_SETTINGS, PLATFORM_SETTING_KEYS, storedPlatformSettings } from "@/lib/platform-settings";
 import { knowsClient } from "@/lib/desktop/gdrive";
 import { gdriveRedirectUri, gdriveWebClient } from "@/lib/files/gdrive-web";
 import { sendOtpOnWhatsapp } from "@/lib/store/otp-sender";
+import { ANDROID_PACKAGE, firebaseApp, firebaseProblem, serviceAccount } from "@/lib/fcm";
 import { logPlatform } from "@/lib/db/log";
 import { isMailProvider, MAIL_PROVIDERS, sendMail } from "@/lib/mail/send";
 import { testMail } from "@/lib/mail/templates";
@@ -45,7 +46,7 @@ export async function platformSettingsView(): Promise<PlatformSettingView[]> {
  * sealed; the stored text is `<sealed>|<last four>` so the screen can say which one is saved without opening it.
  */
 export const savePlatformSettings = superAction({
-  schema: z.object({ values: z.record(z.string(), z.string().max(2000)) }),
+  schema: z.object({ values: z.record(z.string(), z.string().max(20_000)) }),
   run: async ({ values }, session) => {
     const keys = Object.keys(values).filter((k) => PLATFORM_SETTING_KEYS.has(k));
     if (!keys.length) throw new AppError("Nothing to save");
@@ -53,8 +54,20 @@ export const savePlatformSettings = superAction({
     const set: Array<{ key: string; value: string; isSecret: boolean }> = [];
     for (const k of keys) {
       const d = PLATFORM_SETTINGS.find((x) => x.key === k)!;
-      const v = values[k]!.trim();
+      let v = values[k]!.trim();
       if (!v) { clear.push(k); continue; }
+      if (d.key === "firebase.app") {
+        const a = firebaseApp(v);
+        if (!a) throw new AppError(`This isn't google-services.json for the Android app ${ANDROID_PACKAGE}. Download it again from Firebase and paste everything in it`, `values.${k}`);
+        set.push({ key: k, value: JSON.stringify(a), isSecret: false }); continue;
+      }
+      if (d.key === "firebase.service_account") {
+        const a = serviceAccount(v);
+        if (!a) throw new AppError("This isn't a service account key. In Firebase: Project settings › Service accounts › Generate new private key, and paste everything in that file", `values.${k}`);
+        v = JSON.stringify({ type: "service_account", project_id: a.projectId, client_email: a.clientEmail, private_key: a.privateKey });
+        set.push({ key: k, value: `${await seal(v)}|${a.projectId}`, isSecret: true }); continue;
+      }
+      if (v.length > 2000) throw new AppError(`${d.label}: too long`, `values.${k}`);
       if (/\s/.test(v) && d.key !== "whatsapp_otp.template" && d.key !== "mail.from_name") throw new AppError(`${d.label}: no spaces`, `values.${k}`);
       if (d.key === "mail.provider" && !isMailProvider(v)) throw new AppError(`Pick one of: ${MAIL_PROVIDERS.map((p) => p.key).join(", ")}`, `values.${k}`);
       if ((d.key === "mail.from_email" || d.key === "mail.reply_to") && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) throw new AppError("An email address, like no-reply@quikpair.com", `values.${k}`);
@@ -104,6 +117,19 @@ export const sendTestEmail = superAction({
     if (r.ok) return { sent: true, messageId: r.messageId };
     if (r.reason === "not_configured") throw new AppError("Fill in the API key and from email first, and save.");
     throw new AppError(`The mail service said: ${(r.error ?? r.reason).slice(0, 240)}`);
+  },
+});
+
+/** Super admin › Integrations › Android app messages: do the two files belong together, and does Firebase take them? Sends nothing. */
+export const checkFirebase = superAction({
+  schema: z.object({}),
+  run: async () => {
+    const p = await platformSettings(["firebase.app", "firebase.service_account"]), a = firebaseApp(p["firebase.app"] ?? ""), k = serviceAccount(p["firebase.service_account"] ?? "");
+    if (!a || !k) throw new AppError("Paste both files first, and save.");
+    if (a.projectId !== k.projectId) throw new AppError(`The two files are from different Firebase projects (${a.projectId} and ${k.projectId}). Use two files from the same one.`);
+    const wrong = await firebaseProblem(k);
+    if (wrong) throw new AppError(wrong);
+    return { ok: true };
   },
 });
 

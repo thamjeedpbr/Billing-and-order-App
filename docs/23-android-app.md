@@ -85,6 +85,29 @@ itself: one code base. Only the small shell in `android/` is Android code.
 - **Android 8 (API 26) or later.** Built for API 36 (Play's minimum from 31 Aug 2026): Android 15+ draws it
   edge-to-edge, so `MainActivity.keepClearOfSystemBars` pads the page clear of the bars, the cut-out and the keyboard.
 
+
+## New orders with the app closed (2027-01-01)
+A WebView has no Web Push, so the app gets new orders through **Firebase Cloud Messaging**. Who is told, when and how often is the same as for browsers (docs/41 §7, `services/push.ts`).
+
+**Set it up once (Super admin):**
+1. console.firebase.google.com › Create a project. Google Analytics isn't needed.
+2. Add app › **Android**, package name `com.quikpair.billing`. Download **google-services.json**, and skip the other steps shown there.
+3. Project settings (gear) › Service accounts › **Generate new private key**. This file is a secret: don't email it or put it in the code.
+4. Super admin › Integrations › **Android app messages — Firebase**: open each file, copy everything, paste it in its box, **Save**, then **Check**.
+
+**On each tablet:** Settings › Order alerts › This device › **New orders with the app closed**, and allow notifications. It is for the person signed in; signing out ends it.
+
+**How it works**
+- No app build holds the project. The website hands `google-services.json`'s four values to the app when somebody switches it on (`OrderPush.configure`), and the app keeps them for its next start.
+- `push_subscriptions.endpoint` = `fcm:<token>` with empty browser keys. `lib/fcm.ts` signs in with the service account and sends a data message, high priority, kept 15 minutes for a tablet that is off. The app makes the notification itself (`OrderPush.kt`): channel **New orders**, own ring of 7 seconds, once per order.
+- With the website on screen there is no notification: the page's own alert rings. Opening the app clears the notifications; a tap opens the order.
+- Firebase may give a tablet a new address: the next page with the app open hands it over (`appPushMovedAction`).
+
+**Limits**
+- The tablet needs Google Play services and the internet. Only the **Online** connection: a tablet on a shop PC is not known to the website.
+- After **Force stop** in Android's settings nothing arrives until the app is opened again. Some makers stop closed apps to save battery: set the app's battery use to **Unrestricted** on those.
+- Google Play's Data safety form must say that the app collects a device ID for app functionality.
+
 ## Updates
 - **Most changes need no new APK:** the screens are the website, so a website deploy reaches every tablet on its next
   page load. A new APK is only for the shell (fallback, printing, this check).

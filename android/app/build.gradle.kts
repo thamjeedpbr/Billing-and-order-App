@@ -82,3 +82,8 @@ android {
 }
 
 kotlin { jvmToolchain(17) }
+
+dependencies {
+    // new orders with the app closed (OrderPush.kt); no google-services plugin: the website hands over the project
+    implementation("com.google.firebase:firebase-messaging:24.1.2")
+}
