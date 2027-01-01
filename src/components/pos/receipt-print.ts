@@ -2,7 +2,7 @@
 import { createContext, useContext, useSyncExternalStore } from "react";
 import { toast } from "@/components/ui/toast";
 import { isAndroidApp, isDesktopApp } from "@/lib/desktop";
-import { openSalePrint } from "@/lib/print-sale";
+import { openSalePrint, type ChangedOrder } from "@/lib/print-sale";
 import { receiptRoute, type CounterPrinter } from "@/lib/print/counter";
 import type { Band } from "@/lib/print/picture";
 import { drawReceipts } from "@/lib/print/receipt-picture";
@@ -40,12 +40,12 @@ const OVERLAY_ID = "receipt-preview";
  * `preview` (device-prefs `preview`, "Show print preview"): the receipt is shown first and prints on a tap on Print —
  * in the desktop app its window waits (`?preview=1`), in a browser it opens over the counter in a panel.
  */
-export function printReceipt(id: number, blockedMessage: string, o: { preview?: boolean; printer?: CounterPrinter | null; onClose?: () => void; /** an order just taken: the slips chosen in Settings › POS settings */ newOrder?: boolean } = {}) {
-  const what: Slip = { id, newOrder: o.newOrder };
+export function printReceipt(id: number, blockedMessage: string, o: { preview?: boolean; printer?: CounterPrinter | null; onClose?: () => void; /** an order just taken: the slips chosen in Settings › POS settings */ newOrder?: boolean; changed?: ChangedOrder } = {}) {
+  const what: Slip = { id, newOrder: o.newOrder, changed: o.changed };
   const printer = o.printer ?? null;
   const route = receiptRoute({ desktopApp: isDesktopApp(), androidApp: isAndroidApp(), printer });
   if (route === "none") return;
-  if (route === "desktop") { if (!openSalePrint(id, "receipt", false, true, o.preview, o.newOrder)) toast(blockedMessage, "info"); return; }
+  if (route === "desktop") { if (!openSalePrint(id, "receipt", false, true, o.preview, o.newOrder, o.changed)) toast(blockedMessage, "info"); return; }
   document.getElementById(FRAME_ID)?.remove();
   if (o.preview) return showPreview(what, route === "network" ? printer : null, o.onClose);
   if (route === "network") return void sendToPrinter(what, printer!);
@@ -59,8 +59,8 @@ export function printAgain(id: number, printer: CounterPrinter | null) {
 }
 
 /** What to print: a bill, or an order (its order bill; with `newOrder` every slip the shop chose). */
-type Slip = { id: number; newOrder?: boolean };
-const slipUrl = (w: Slip, wait = false) => `/print/doc/sale/${w.id}${[wait ? "preview=1" : "", w.newOrder ? "new=1" : ""].filter(Boolean).reduce((q, x) => `${q}${q ? "&" : "?"}${x}`, "")}`;
+type Slip = { id: number; newOrder?: boolean; changed?: ChangedOrder };
+const slipUrl = (w: Slip, wait = false) => `/print/doc/sale/${w.id}${[wait ? "preview=1" : "", w.newOrder ? "new=1" : "", w.changed ? `changed=${w.changed}` : ""].filter(Boolean).reduce((q, x) => `${q}${q ? "&" : "?"}${x}`, "")}`;
 
 /** The browser's print dialog, from a hidden frame. */
 function printInFrame(what: Slip) {

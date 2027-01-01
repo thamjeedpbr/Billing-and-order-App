@@ -61,6 +61,12 @@ export function storedPriceMode(l: { unitPriceBeforeDiscount: string; lineDiscou
   const after = Decimal.max(before.minus(disc), 0);
   return after.minus(l.unitPriceInc).abs().lte(after.minus(l.unitPriceExc).abs()) ? "inclusive" : "exclusive";
 }
+/** A stored line's price and discount as the counter works with them, tax included; an office line priced before tax is handed over as its equal. */
+export function inclusivePrice(l: Parameters<typeof storedPriceMode>[0]): { unitPrice: number; discountValue: number } {
+  if (storedPriceMode(l) === "inclusive" || !(Number(l.unitPriceExc) > 0)) return { unitPrice: Number(l.unitPriceBeforeDiscount), discountValue: Number(l.lineDiscountValue) };
+  const f = D(l.unitPriceInc).div(l.unitPriceExc);
+  return { unitPrice: D(l.unitPriceBeforeDiscount).mul(f).toDecimalPlaces(4).toNumber(), discountValue: l.lineDiscountType === "fixed" ? D(l.lineDiscountValue).mul(f).toDecimalPlaces(4).toNumber() : Number(l.lineDiscountValue) };
+}
 /**
  * A stored line's own discount as a receipt shows it, tax included: the unit price before it, what came off the whole
  * quantity, and "10%" when it was a percentage. Null without one.
@@ -210,11 +216,18 @@ export function groupSavingOf(lines: Array<{ variationId: number; quantity: stri
   return lines.reduce((a, l) => a.plus(Decimal.max(D(normal.get(l.variationId)).mul(D(l.quantity)).minus(D(l.lineTotal)), 0)), new Decimal(0));
 }
 /** A bill on a price group keeps what it saved, as of billing, for the "You saved" line on the print (modules/pricing.md). */
-async function saveGroupSaving(tx: Tx, documentId: number, lines: ComputedLine[], normal: Map<number, string>) {
+async function saveGroupSaving(tx: Tx, documentId: number, lines: Parameters<typeof groupSavingOf>[0], normal: Map<number, string>) {
   const [d] = await tx.select({ type: s.documents.type, priceGroupId: s.documents.priceGroupId }).from(s.documents).where(eq(s.documents.id, documentId));
   if (!d || (d.type !== "sale" && d.type !== "sales_order")) return;
   const saved = d.priceGroupId == null ? new Decimal(0) : groupSavingOf(lines, normal);
   await tx.update(s.documents).set({ meta: saved.gt(0) ? sql`${s.documents.meta} || ${JSON.stringify({ groupSaving: saved.toFixed(2) })}::jsonb` : sql`${s.documents.meta} - 'groupSaving'` }).where(eq(s.documents.id, documentId));
+}
+
+/** The same for a document whose lines were changed in place (order-edit.ts): worked out again from all that is on it. */
+export async function refreshGroupSaving(tx: Tx, documentId: number) {
+  const rows = await tx.select({ variationId: s.documentLines.variationId, quantity: s.documentLines.quantity, lineTotal: s.documentLines.lineTotal, normal: s.variations.sellPriceInc })
+    .from(s.documentLines).innerJoin(s.variations, eq(s.variations.id, s.documentLines.variationId)).where(eq(s.documentLines.documentId, documentId));
+  await saveGroupSaving(tx, documentId, rows, new Map(rows.map((r) => [r.variationId, r.normal])));
 }
 
 /** Store each line's VAT-return class as of posting (review M13, tax-class.ts) — the category and contact as they are now. */

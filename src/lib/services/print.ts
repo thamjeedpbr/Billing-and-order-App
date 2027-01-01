@@ -301,7 +301,7 @@ export type KotKind = "new" | "added" | "void" | "reprint";
  * lists only `lineIds` (the items just cancelled); the others list the ticket's items still to make. Runs inside the
  * caller's transaction, so a ticket and its print job commit together. Returns the job id, or null when nothing prints.
  */
-export async function queueKot(tx: Tx, ticketId: number, kind: KotKind, lineIds?: number[]): Promise<number | null> {
+export async function queueKot(tx: Tx, ticketId: number, kind: KotKind, lineIds?: number[], /** ticket line → how much of it, when not the whole line (an order changed to fewer) */ amounts?: Record<number, string>): Promise<number | null> {
   const [t] = await tx.execute<{ business_id: number; location_id: number; created_at: Date; station: string; printer_id: number | null; chars: number | null;
     token_no: string | null; order_type: string | null; promised_at: Date | null; table_name: string | null; server: string | null; tz: string | null }>(sql`
     select kt.business_id, kt.location_id, kt.created_at, st.name as station, p.id as printer_id, p.chars_per_line as chars,
@@ -315,8 +315,8 @@ export async function queueKot(tx: Tx, ticketId: number, kind: KotKind, lineIds?
     join businesses b on b.id = kt.business_id
     where kt.id = ${ticketId}`);
   if (!t?.printer_id) return null;
-  const lines = await tx.execute<{ name: string; quantity: string; unit: string | null; note: string | null; modifiers: unknown }>(sql`
-    select coalesce(nullif(dl.description, ''), pr.name) as name, coalesce(tl.quantity, dl.quantity)::text as quantity, un.short_name as unit,
+  const lines = await tx.execute<{ id: number; name: string; quantity: string; unit: string | null; note: string | null; modifiers: unknown }>(sql`
+    select tl.id, coalesce(nullif(dl.description, ''), pr.name) as name, coalesce(tl.quantity, dl.quantity)::text as quantity, un.short_name as unit,
       dl.kitchen_note as note, dl.modifiers
     from kitchen_ticket_lines tl join document_lines dl on dl.id = tl.document_line_id
     left join products pr on pr.id = dl.product_id left join units un on un.id = dl.unit_id
@@ -325,7 +325,7 @@ export async function queueKot(tx: Tx, ticketId: number, kind: KotKind, lineIds?
   if (!lines.length) return null;
   const text = renderKot({
     tokenNo: t.token_no, orderType: t.order_type, tableName: t.table_name, kind, stationName: t.station, promisedAt: t.promised_at ? new Date(t.promised_at) : null,
-    lines: lines.map((l) => ({ name: l.name, quantity: l.quantity, unit: l.unit ?? "", note: l.note, modifiers: l.modifiers == null ? null : JSON.stringify(l.modifiers) })),
+    lines: lines.map((l) => ({ name: l.name, quantity: amounts?.[Number(l.id)] ?? l.quantity, unit: l.unit ?? "", note: l.note, modifiers: l.modifiers == null ? null : JSON.stringify(l.modifiers) })),
     serverName: t.server || "-", createdAt: kind === "new" || kind === "added" ? new Date(t.created_at) : new Date(), width: t.chars ?? 48, timeZone: t.tz ?? undefined,
   });
   return enqueueJob(tx, { businessId: Number(t.business_id), locationId: Number(t.location_id), printerId: Number(t.printer_id), kind: kind === "void" ? "void" : "kot",

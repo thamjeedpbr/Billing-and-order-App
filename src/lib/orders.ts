@@ -23,3 +23,6 @@ export function counterState(o: CounterOrder): CounterState {
   const settled = billed || Number(o.grandTotal) - Number(o.paidTotal) <= 0.005;
   return ready ? (settled ? "ready_paid" : "ready") : settled ? "preparing_paid" : "preparing";
 }
+
+/** Items, prices and discounts of an order can still be changed on the POS (order-edit.ts): accepted and not billed. */
+export const canEditOrder = (o: { type: string; status: string }) => o.type === "sales_order" && (o.status === "confirmed" || o.status === "ready");

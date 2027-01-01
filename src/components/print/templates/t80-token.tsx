@@ -15,12 +15,13 @@ type Order = NonNullable<Awaited<ReturnType<typeof getSalesOrder>>>;
 type Props = { order: Order; businessName: string; timeZone: string; darkness?: Darkness; autoClose?: boolean;
   /** "Order bill", "Estimate"…; null = the shop doesn't use order bills: the token slip as it was */ heading?: string | null;
   /** UPI code for the amount due, as a picture */ qr?: string | null;
-  slips?: { bill: boolean; kot: boolean }; kotItems?: "kitchen" | "all" };
+  slips?: { bill: boolean; kot: boolean }; kotItems?: "kitchen" | "all";
+  /** the order was changed after it was taken: this slip replaces the earlier one */ changed?: boolean };
 
 const nameOf = (l: Order["lines"][number]) => `${l.productName}${l.variationName !== "DEFAULT" ? ` - ${l.variationName}` : ""}`;
 const qtyOf = (l: Order["lines"][number]) => `${Number(l.quantity)}${l.unit ? ` ${l.unit}` : ""}`;
 
-export function T80Token({ order, businessName, timeZone, darkness = "dark", autoClose = false, heading = null, qr = null, slips = { bill: true, kot: false }, kotItems = "kitchen" }: Props) {
+export function T80Token({ order, businessName, timeZone, darkness = "dark", autoClose = false, heading = null, qr = null, slips = { bill: true, kot: false }, kotItems = "kitchen", changed = false }: Props) {
   const due = Number(order.grandTotal) - Number(order.paidTotal);
   const lines = order.lines.filter((l) => Number(l.quantity) > 0);
   // a discount on the whole order: what the items came to, what came off, and anything else between that and the total
@@ -29,6 +30,7 @@ export function T80Token({ order, businessName, timeZone, darkness = "dark", aut
   const token = order.tokenNo ?? order.id;
   const kind = order.orderType?.replace("_", " ") ?? "ORDER";
   const sheet = "receipt mx-auto bg-white p-3 font-mono text-[12px] leading-tight text-black";
+  const mark = changed && <div className="c b" style={{ border: "2px solid #000", padding: "3px 0", margin: "4px 0", fontSize: 15 }}>CHANGED ORDER<div style={{ fontSize: 11 }}>Replaces the earlier slip</div></div>;
   const bill = slips.bill || !kot.length; // never an empty page
   return (
     <>
@@ -38,6 +40,7 @@ export function T80Token({ order, businessName, timeZone, darkness = "dark", aut
           <div className="c b" style={{ fontSize: 15 }}>{businessName}</div>
           {order.location && <div className="c">{order.location.name}</div>}
           {heading && <div className="c b" style={{ fontSize: 15, paddingTop: 4 }}>{heading}</div>}
+          {mark}
           <hr />
           <div className="c b" style={{ fontSize: 24, padding: "4px 0" }}>TOKEN #{token}</div>
           <div className="c text-[11px] uppercase tracking-wider">{kind}{order.table ? ` · ${order.table}` : ""}</div>
@@ -84,6 +87,7 @@ export function T80Token({ order, businessName, timeZone, darkness = "dark", aut
       {kot.length > 0 && (
         <div className={sheet} style={{ width: "72mm", ...(bill ? { breakBefore: "page", marginTop: 16 } : {}) }}>
           <div className="c b" style={{ fontSize: 15 }}>KITCHEN</div>
+          {mark}
           <div className="c b" style={{ fontSize: 24, padding: "4px 0" }}>TOKEN #{token}</div>
           <div className="c b uppercase">{kind}{order.table ? ` · ${order.table}` : ""}</div>
           <div className="c">{fmtDateTime(order.docDate, timeZone)}</div>

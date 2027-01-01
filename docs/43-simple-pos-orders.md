@@ -95,6 +95,13 @@ Stored in `businesses.settings.pos.orders`, `settings.pos.require_register` and 
 
 - An unpaid order can't be completed, unless it is billed on credit to a named customer (existing rule and permission).
 - READY at the counter closes the kitchen's part as it is; it needs the permission to mark orders ready. It is not offered while an item still has to be weighed.
+- **Edit** (2027-01-01): *✎ Edit* on a card (*Edit* in Orders on the Classic screen) puts an order that is not billed yet back into the cart: items, quantities, prices, discounts, notes, customer. *SAVE ORDER* keeps the same order and token; *Leave as it was* changes nothing. While it is open the cart can't be paid, kept or sent as another order. Service: `order-edit.ts` (`loadOrderForEdit`, `updateSalesOrder`), permission `sales_order.update`.
+  - The kitchen hears only what changed. More of an item: an *added* ticket for the rest. Fewer: the ticket shows the new amount, and a station that prints gets a CANCEL slip for the difference. An item taken off, another weight, or a new note on an item not started: a CANCEL, then the item again as *added*. Taking off something the kitchen has needs `sales_order.cancel` or `kitchen.cancel_sent`.
+  - An item taken off stays on the order at quantity 0, as when the kitchen cancels it. An order with nothing at a station goes back to *Preparing* when something is added to it.
+  - Agreed prices and discounts stay; only what this person changes needs `pos.edit_price` / `pos.discount`.
+  - Money already taken stays on the order. If the new total is lower, the rest goes back when the order is billed, as for a lower weight; the customer can't be changed then.
+  - Two screens: an order changed on another screen since it was opened is not overwritten; it has to be opened again.
+  - The slips of Settings › POS settings print again, marked *CHANGED ORDER* (`?changed=all|bill`); the counter's kitchen slip only when something changed for the kitchen.
 - Colours are these four states only; the rest of the screen stays blue and white.
 
 ### 3.4 SALES

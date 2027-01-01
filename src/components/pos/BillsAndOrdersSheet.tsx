@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Badge, Button } from "@/components/ui";
 import { Icon } from "@/components/shell/icons";
 import { fmt } from "@/components/documents/money";
+import { canEditOrder } from "@/lib/orders";
 import { orderButtons, type OrderCan, type PosOrders } from "@/lib/pos-orders";
 import { COMPLETE_BTN, ORDER_LOOK } from "./order-look";
 import { Sheet } from "./Sheet";
@@ -61,7 +62,10 @@ export function BillsAndOrdersSheet({
   orderCan,
   onReadyOrder,
   onWeighOrder,
+  onEditOrder,
 }: {
+  /** change an open order in the cart (sales_order.update); absent = not allowed */
+  onEditOrder?: (o: Pending[number]) => void;
   /** Settings › POS settings, and what this cashier may do with an order */
   cfg: PosOrders;
   orderCan: OrderCan;
@@ -339,6 +343,7 @@ export function BillsAndOrdersSheet({
                       <Button variant="secondary" className={`${sm} !text-stop`} onClick={() => onCancelOrder(o)}>
                         Cancel
                       </Button>
+                      {onEditOrder && canEditOrder(o) && <Button variant="secondary" className={sm} onClick={() => onEditOrder(o)} title="Change the items, quantities, discounts or customer">Edit</Button>}
                       {pay && <>
                         <Button type="button" variant="secondary" className={sm} onClick={() => onQuickCashOrder(o)} title="Take the balance in cash now">Cash</Button>
                         {canCredit && <Button type="button" variant="secondary" className={sm} onClick={() => onCreditOrder(o)} title={o.customer ? `Bill on credit to ${o.customer}` : "Bill on credit (needs a customer)"}>Credit</Button>}

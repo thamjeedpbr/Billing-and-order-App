@@ -32,7 +32,12 @@ export function CartFooter({
   onOpenRegister,
   onStartAgain,
   order = null,
+  editing = null,
+  onSave,
 }: {
+  /** An open order is being changed: its token. Save takes the place of Order / Pay, and nothing is kept or put on credit. */
+  editing?: string | null;
+  onSave?: () => void;
   /** Settings › POS settings: "beside" = Order next to Pay, "only" = Order in place of it; null = bills as before */
   order?: "beside" | "only" | null;
   lineCount: number;
@@ -103,7 +108,9 @@ export function CartFooter({
         </div>
 
         {/* One big blue button to take money. A kitchen cart, or Settings › POS settings, adds Send / Order (pay later) beside it. */}
-        {registerClosed ? openRegister("mt-2.5 h-[60px] w-full text-[17px]") : isKitchenCart || order ? (
+        {registerClosed ? openRegister("mt-2.5 h-[60px] w-full text-[17px]") : editing ? (
+          <Button variant="primary" className="mt-2.5 !h-[60px] w-full !rounded-xl !text-[18px]" disabled={!lineCount || busy} onClick={onSave} hotkey="F9"><Icon name="check" className="h-6 w-6 shrink-0" />Save order #{editing}</Button>
+        ) : isKitchenCart || order ? (
           <div className={`mt-2.5 grid gap-2 ${order === "only" ? "" : "grid-cols-2"}`}>
             <Button
               variant="primary"
@@ -129,6 +136,9 @@ export function CartFooter({
           </Button>
         )}
 
+        {editing ? (
+          <Button variant="secondary" className="mt-2 w-full !text-[14px] !text-stop" disabled={busy} onClick={onStartAgain} title="Nothing on the order changes (Esc)"><Icon name="x" className="h-[18px] w-[18px] shrink-0" />Leave it as it was</Button>
+        ) : (
         <div className={`mt-2 grid gap-2 ${can.credit && !isFuture && order !== "only" ? "grid-cols-3" : "grid-cols-2"}`}>
           {can.park ? (
             <Button variant="secondary" className="!px-2 !text-[14px]" disabled={busy} onClick={onPark} title="Keep this cart for later, or open the kept bills (F6)" aria-keyshortcuts="F6">
@@ -156,6 +166,7 @@ export function CartFooter({
             Start again
           </Button>
         </div>
+        )}
       </div>
   );
 }

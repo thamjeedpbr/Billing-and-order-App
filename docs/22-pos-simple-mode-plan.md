@@ -105,6 +105,7 @@ Not a redesign of the existing screen. A **second layout** for the same cart sta
 
 - Ready tokens on top as **yellow cards with the token number in 48 px**, item, actual kg vs asked kg, amount; one green button **COLLECT ₹556**. Waiting tokens grey below ("At cutting · 6 min"). Billed/delivered collapse into "Done today".
 - **Token keypad** at the top ("customer says twelve" → type 12 → card opens).
+- **✎ Edit** on a card that is not billed yet opens the order in the cart; SAVE ORDER keeps the token (docs/43 §3.3).
 - Cancel is behind the card's ⋯, asks with a red/green pair and a reason chip list (no typing).
 
 ### 4.5 Literacy and ageing aids (both modes)

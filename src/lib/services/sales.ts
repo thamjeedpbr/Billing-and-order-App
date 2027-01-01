@@ -17,7 +17,7 @@ import { loyaltySettings, type RedeemRules } from "@/lib/loyalty-config";
 import { mayRedeem, pointsAllocated, pointsOnBill } from "./loyalty-pay";
 import { loyaltyBalance } from "./loyalty";
 import type { ActionResult } from "@/lib/validation/common";
-import { parseLinesForm, refreshPaid, storedPriceMode } from "./documents";
+import { inclusivePrice, parseLinesForm, refreshPaid } from "./documents";
 import { parseSerialList } from "@/lib/serials";
 import type { Tx } from "./stock";
 import { publicShop, saleByPublicId } from "./public-docs";
@@ -668,12 +668,6 @@ export async function getParkedSalesAction(locationId: number, q?: string) {
 export async function loadDraftAction(id: number) {
   const session = await requirePermission("sale.create");
   const d = await getSale(session, Number(id)); if (!d || d.status !== "draft" || d.subType === "repair" || d.subType === "rental") return null;
-  // The counter works in tax-inclusive prices: a back-office line priced ex-tax is handed over as its inc-tax equivalent.
-  const asInclusive = (l: (typeof d.lines)[number]["l"]) => {
-    if (storedPriceMode(l) === "inclusive" || !(Number(l.unitPriceExc) > 0)) return { unitPrice: Number(l.unitPriceBeforeDiscount), discountValue: Number(l.lineDiscountValue) };
-    const f = new Decimal(l.unitPriceInc).div(l.unitPriceExc);
-    return { unitPrice: new Decimal(l.unitPriceBeforeDiscount).mul(f).toDecimalPlaces(4).toNumber(), discountValue: l.lineDiscountType === "fixed" ? new Decimal(l.lineDiscountValue).mul(f).toDecimalPlaces(4).toNumber() : Number(l.lineDiscountValue) };
-  };
   return {
     customer: d.customer && !d.customer.isDefault ? { id: d.customer.id, name: d.customer.displayName, mobile: d.customer.mobile, code: d.customer.code, isDefault: false, priceGroupId: d.customer.priceGroupId, customerGroupId: d.customer.customerGroupId, creditLimit: d.customer.creditLimit } : null,
     orderType: d.orderType as "dine_in" | "takeaway" | "delivery" | null,
@@ -692,7 +686,7 @@ export async function loadDraftAction(id: number) {
       sku: r.sku,
       unit: r.unit ?? "",
       quantity: Number(r.l.quantity),
-      ...asInclusive(r.l),
+      ...inclusivePrice(r.l), // the counter works in tax-inclusive prices
       discountType: r.l.lineDiscountType,
       isKitchenItem: r.l.isKitchenItem,
       taxCategoryId: r.l.taxCategoryId,

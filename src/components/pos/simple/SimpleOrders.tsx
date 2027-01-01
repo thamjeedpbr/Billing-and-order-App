@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { fmt } from "@/components/documents/money";
-import { counterState, isBilled, type CounterState } from "@/lib/orders";
+import { canEditOrder, counterState, isBilled, type CounterState } from "@/lib/orders";
 import { orderButtons, type OrderCan, type PosOrders } from "@/lib/pos-orders";
 import { COMPLETE_BTN, ORDER_LOOK } from "../order-look";
 import { useNow } from "@/components/ui/useNow";
@@ -47,7 +47,10 @@ export function SimpleOrders({
   onReady,
   onWeigh,
   onDueBills,
+  onEdit,
 }: {
+  /** put the order in the cart to change it (not billed yet); absent = not allowed */
+  onEdit?: (o: Order) => void;
   /** SALES on the bills still to be paid (a bill made on credit or part paid is no order any more) */
   onDueBills?: () => void;
   /** Settings › POS settings, and what this cashier may do with an order */
@@ -95,7 +98,10 @@ export function SimpleOrders({
           <span className="text-[48px] font-black leading-none tabular-nums">#{o.tokenNo ?? o.id}</span>
           <div className="flex flex-col items-end gap-1">
             <span className={`rounded-full px-3 py-1 text-[14px] font-bold ${look.pill}`}>{t(look.label)}</span>
+            <div className="flex items-center gap-1">
+            {onEdit && canEditOrder(o) && <button type="button" disabled={busy} onClick={() => onEdit(o)} aria-label={t("Edit token {n}", { n: tokenOf(o) })} className="h-10 rounded-full bg-white px-4 text-[15px] font-bold text-brand ring-1 ring-line active:bg-brand-soft disabled:opacity-40">✎ {t("Edit")}</button>}
             <button type="button" onClick={() => { setCancelling(o); setReason(null); }} aria-label={t("More for token {n}", { n: tokenOf(o) })} className="flex h-10 w-10 items-center justify-center rounded-full text-[22px] text-ink-soft active:bg-black/10">⋯</button>
+            </div>
           </div>
         </div>
         <div className="text-[17px] font-semibold">{o.customer ?? t("Walk-in")}{o.orderType === "delivery" ? ` · ${t("🛵 Delivery")}` : o.table ? ` · ${o.table}` : o.orderType === "dine_in" ? ` · ${t("🍽 Dine-in")}` : ""}</div>

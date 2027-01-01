@@ -4,6 +4,7 @@ import { fmt } from "@/components/documents/money";
 import { useT } from "@/lib/i18n";
 import { lineMath } from "../types";
 import type { BillDiscount, Customer, Line } from "../types";
+import type { EditingOrder } from "../useCart";
 import { SimpleDiscountRow } from "./SimpleDiscount";
 import { PhoneText } from "@/components/phone/PhoneText";
 
@@ -38,7 +39,12 @@ export function SimpleCart({
   registerClosed = false,
   onOpenRegister,
   order = null,
+  changing = null,
+  onSave,
 }: {
+  /** An open order is being changed: SAVE takes the place of ORDER / PAY / Keep. */
+  changing?: EditingOrder | null;
+  onSave?: () => void;
   /** Settings › POS settings: "beside" = ORDER next to PAY, "only" = ORDER in place of it; null = bills as before */
   order?: "beside" | "only" | null;
   lines: Line[];
@@ -85,7 +91,13 @@ export function SimpleCart({
 
   return (
     <aside className="flex w-full min-w-0 flex-col bg-white max-md:min-h-0 max-md:flex-1 md:w-[clamp(320px,38%,460px)] md:shrink-0 md:border-l md:border-line">
-      {keptCount > 0 && onKept && (
+      {changing && (
+        <div className="flex min-h-12 shrink-0 items-center justify-between gap-2 bg-brand px-4 py-2 text-white">
+          <b className="text-[17px]">{t("Changing token #{n}", { n: changing.token })}</b>
+          {Number(changing.paid) > 0 && <span className="text-[14px]">{t("Paid {amount}", { amount: fmt(changing.paid, sym) })}</span>}
+        </div>
+      )}
+      {keptCount > 0 && onKept && !changing && (
         <button type="button" onClick={onKept} className="flex h-12 shrink-0 items-center justify-center gap-2 border-b border-[#c9d9f8] bg-brand-soft text-[16px] font-bold text-accent-2 active:bg-[#d9e5fb]">
           ⏸ {t("Kept for later")} · {keptCount} <span className="text-[14px] font-semibold text-accent">— {t("tap to bring one back")}</span>
         </button>
@@ -158,6 +170,14 @@ export function SimpleCart({
           <span className="text-[15px] font-semibold uppercase tracking-wide text-ink-soft">{isFuture ? t("Order for {when}", { when: laterLabel }) : isKitchenCart ? t("Estimate") : t("Total")}</span>
           <span className="text-[38px] font-black leading-none tabular-nums max-md:text-[30px]">{fmt(total, sym)}</span>
         </div>
+        {changing && (
+          <div className="grid gap-2">
+            {closed ? <button type="button" onClick={onOpenRegister} className="h-[64px] rounded-2xl bg-white text-[19px] font-black text-stop ring-2 ring-stop active:scale-[.98]">{t("Open the cash register")}</button>
+              : <button type="button" disabled={!lines.length || busy} onClick={onSave} className="h-[72px] rounded-2xl bg-brand px-2 text-[22px] font-black text-white shadow-lg active:scale-[.98] disabled:opacity-40 max-md:h-14 max-md:text-[18px]">{busy ? t("Saving…") : t("✓ SAVE ORDER")}</button>}
+            <button type="button" disabled={busy} onClick={onStartAgain} className="h-14 rounded-xl bg-white text-[16px] font-semibold text-stop ring-1 ring-line active:scale-[.98] disabled:opacity-40 max-md:h-12">{t("✕ Leave as it was")}</button>
+          </div>
+        )}
+        {!changing && <>
         {/* phones: one row — Keep · Send · Pay (Start again is "Clear" at the top) */}
         <div className="flex gap-2 md:hidden">
           {canPark && <button type="button" disabled={!lines.length || busy} onClick={onPark} className="h-14 shrink-0 rounded-xl bg-white px-3 text-[15px] font-semibold text-ink ring-1 ring-line active:scale-[.98] disabled:opacity-40">{t("⏸ Keep")}</button>}
@@ -208,6 +228,7 @@ export function SimpleCart({
           <button type="button" disabled={!lines.length || busy} onClick={onStartAgain} className="h-14 rounded-xl bg-white text-[16px] font-semibold text-stop ring-1 ring-line active:scale-[.98] disabled:opacity-40">{t("✕ Start again")}</button>
         </div>
         </div>
+        </>}
       </div>
     </aside>
   );

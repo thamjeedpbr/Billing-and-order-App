@@ -21,6 +21,7 @@ vi.mock("@/lib/auth/session", async (orig) => { const get = async () => h.sessio
 vi.mock("@/lib/db/client", async (orig) => ({ ...(await orig<object>()), getDb: async () => h.tx }));
 vi.mock("next/cache", async (orig) => ({ ...(await orig<object>()), revalidatePath: () => {}, revalidateTag: () => {} }));
 const { createSalesOrder, getSalesOrder, pendingOrders, invoiceFromOrder, deliverOrder } = await import("../src/lib/services/sales-orders");
+const { loadOrderForEdit, updateSalesOrder } = await import("../src/lib/services/order-edit");
 const { markOrderReady, savePosSettingsAction } = await import("../src/lib/services/order-actions");
 const { cashInHand, openRegister } = await import("../src/lib/services/register");
 const { posSale, posSales } = await import("../src/lib/services/pos-sales");
@@ -193,5 +194,143 @@ run("the day starts at 4 am", () => {
     const s = h.session as Session;
     await tx.execute(sql`insert into money_days (business_id, location_id, day, status, opened_at, opened_by) values (${s.business!.id}, ${L}, '2026-12-30', 'open', now(), ${s.user.id})`);
     expect(await savePosSettingsAction({ orders: DEFAULT_POS_ORDERS, requireRegister: false, dayStart: 4 })).toMatchObject({ ok: false });
+  }));
+});
+
+run("an order changed from ORDERS", () => {
+  type Edit = { id: number; seen: string; tokenNo: string; lines: Array<{ lineId: number; variationId: number; quantity: number; unitPrice: number; discountType: string | null; discountValue: number; taxCategoryId: number | null; isKitchenItem: boolean; note: string }> };
+  const open = async (id: number) => { const e = ok<Edit>(await loadOrderForEdit({ id })); return { id, seen: e.seen, tokenNo: e.tokenNo, lines: e.lines.map(({ note, ...l }) => ({ ...l, kitchenNote: note || null })) }; };
+  const edit = (e: Awaited<ReturnType<typeof open>>, lines: object[], more: object = {}) => updateSalesOrder({ id: e.id, seen: e.seen, lines, ...more });
+  const kitchen = (tx: Tx, id: number) => tx.execute<{ kind: string; status: string; quantity: string }>(sql`select kt.kind, tl.status, tl.quantity::float8::text as quantity from kitchen_ticket_lines tl join kitchen_tickets kt on kt.id = tl.ticket_id where kt.document_id = ${id} order by tl.id`).then((r) => r.map((x) => `${x.kind} ${x.status} ${x.quantity}`));
+  /** the POS item made in the kitchen, sold by the piece */
+  const piece = async (tx: Tx) => {
+    const B = (h.session as Session).business!.id, tag = `P-Dosa${Math.floor(Math.random() * 1e8)}`;
+    const [u] = await tx.execute<{ id: number }>(sql`insert into units (business_id, name, short_name) values (${B}, ${tag}, 'pc') returning id`);
+    const [p] = await tx.execute<{ id: number }>(sql`insert into products (business_id, name, sku, unit_id, manage_stock, requires_processing) values (${B}, ${tag}, ${tag}, ${u!.id}, false, true) returning id`);
+    const [v] = await tx.execute<{ id: number }>(sql`insert into variations (business_id, product_id, sku, sell_price_exc, sell_price_inc) values (${B}, ${p!.id}, ${tag}, 50, 50) returning id`);
+    return Number(v!.id);
+  };
+
+  it("an order is changed on the same token: quantity, a new item, a discount; a ready one goes back to preparing", { timeout: 40000 }, () => shop(async ({ tx, item, settings, order, one, cash }) => {
+    await settings({ button: "beside" });
+    const { id, tokenNo } = ok<{ id: number; tokenNo: string }>(await order(item));
+    ok(await markOrderReady({ id }));
+    let e = await open(id);
+    expect(e.tokenNo).toBe(tokenNo);
+    // nothing changed: nothing is written
+    expect(ok(await edit(e, e.lines))).toMatchObject({ changed: false });
+    expect((await one(id))!.status).toBe("ready");
+    const dosa = await piece(tx);
+    expect(ok(await edit(e, [{ ...e.lines[0], quantity: 3 }], { discountType: "percentage", discountValue: 10 }))).toMatchObject({ changed: true, kitchenChanged: true, tokenNo });
+    expect(await one(id)).toMatchObject({ status: "confirmed", tokenNo, grandTotal: "270.0000" });
+    // the same opened order again: somebody saved it meanwhile
+    expect(await edit(e, e.lines)).toMatchObject({ ok: false, error: { message: expect.stringContaining("changed on another screen") } });
+    e = await open(id);
+    ok(await edit(e, [...e.lines, { variationId: dosa, quantity: 2, unitPrice: 50 }], { discountType: "percentage", discountValue: 10 }));
+    expect(await one(id)).toMatchObject({ grandTotal: "360.0000", kitchenStatus: "sent" });
+    expect(await kitchen(tx, id)).toEqual(["new sent 2"]);
+    // billed as changed
+    const bill = ok<{ grandTotal: string }>(await invoiceFromOrder({ orderId: id, payments: [{ paymentMethodId: cash, amount: 360 }] }));
+    expect(Number(bill.grandTotal)).toBe(360);
+    expect(await loadOrderForEdit({ id })).toMatchObject({ ok: false, error: { message: expect.stringContaining("already billed") } });
+  }));
+
+  it("the kitchen hears only what changed", { timeout: 40000 }, () => shop(async ({ tx, item, weighed, settings, order, one }) => {
+    await settings({ button: "beside" });
+    const dosa = await piece(tx);
+    const { id } = ok<{ id: number }>(await order(item, { lines: [{ variationId: dosa, quantity: 2, unitPrice: 50 }, { variationId: weighed, quantity: 1, unitPrice: 100 }, { variationId: item, quantity: 1, unitPrice: 100 }] }));
+    // more: the rest is an added ticket, the first stays
+    let e = await open(id);
+    ok(await edit(e, [{ ...e.lines[0], quantity: 3 }, e.lines[1]!, e.lines[2]!]));
+    expect(await kitchen(tx, id)).toEqual(["new sent 2", "new sent 1", "added sent 1"]);
+    expect((await one(id))!.grandTotal).toBe("350.0000");
+    // fewer: the ticket shows the new amount
+    e = await open(id);
+    expect(e.lines.map((l) => l.quantity)).toEqual([2, 1, 1, 1]);
+    ok(await edit(e, [{ ...e.lines[0], quantity: 1 }, ...e.lines.slice(1)]));
+    expect(await kitchen(tx, id)).toEqual(["new sent 1", "new sent 1", "added sent 1"]);
+    // another weight: the item goes again; a note on an item not started too
+    e = await open(id);
+    ok(await edit(e, [{ ...e.lines[0], kitchenNote: "less oil" }, { ...e.lines[1], quantity: 1.5 }, ...e.lines.slice(2)]));
+    expect(await kitchen(tx, id)).toEqual(["new voided 1", "new voided 1", "added sent 1", "added sent 1", "added sent 1.5"]);
+    expect((await one(id))!.grandTotal).toBe("350.0000");
+    // a price changed: nothing for the kitchen
+    e = await open(id);
+    const before = await kitchen(tx, id);
+    expect(ok(await edit(e, e.lines.map((l) => (l.variationId === weighed ? { ...l, unitPrice: 120 } : l))))).toMatchObject({ changed: true, kitchenChanged: false });
+    expect(await kitchen(tx, id)).toEqual(before);
+    expect((await one(id))!.grandTotal).toBe("380.0000");
+    // both kitchen items off: the drink alone is left, and the order is a counter order again
+    e = await open(id);
+    ok(await edit(e, e.lines.filter((l) => l.variationId === item)));
+    expect((await kitchen(tx, id)).every((x) => x.includes("voided"))).toBe(true);
+    expect(await one(id)).toMatchObject({ grandTotal: "100.0000", kitchenStatus: null, status: "confirmed", lines: 1 });
+    ok(await markOrderReady({ id }));
+    expect((await one(id))!.status).toBe("ready");
+  }));
+
+  it("money already taken, what each person may change, and the cash register", { timeout: 40000 }, () => shop(async ({ tx, L, item, settings, order, one, cash }) => {
+    await settings({ button: "beside" });
+    const s = h.session as Session & { permissions: Set<string> };
+    const [c] = await tx.execute<{ id: number }>(sql`insert into contacts (business_id, kind, display_name, mobile) values (${s.business!.id}, 'customer', 'P-Anil', '9876500011') returning id`);
+    const { id } = ok<{ id: number }>(await order(item, { lines: [{ variationId: item, quantity: 2, unitPrice: 90, discountType: "fixed", discountValue: 10 }], payments: [{ paymentMethodId: cash, amount: 160 }] }));
+    let e = await open(id);
+    expect(await edit(e, e.lines, { contactId: Number(c!.id) })).toMatchObject({ ok: false, error: { message: expect.stringContaining("Money was already taken") } });
+    // a cashier without the price and discount permissions: what was agreed stays, more of it is fine
+    for (const k of ["pos.edit_price", "sale.edit_price", "pos.discount", "sale.edit_discount"]) s.permissions.delete(k);
+    ok(await edit(e, [{ ...e.lines[0], quantity: 3 }]));
+    expect(await one(id)).toMatchObject({ grandTotal: "240.0000", paidTotal: "160.0000" });
+    e = await open(id);
+    expect(await edit(e, [{ ...e.lines[0], unitPrice: 50 }])).toMatchObject({ ok: false, error: { message: expect.stringContaining("pos.edit_price") } });
+    expect(await edit(e, [{ ...e.lines[0], discountValue: 20 }])).toMatchObject({ ok: false });
+    expect(await edit(e, e.lines, { discountType: "fixed", discountValue: 5 })).toMatchObject({ ok: false });
+    // another day; left out, the promised time stays
+    const day = new Date(Date.now() + 2 * 86400000);
+    ok(await edit(e, e.lines, { promisedAt: day.toISOString() }));
+    expect((await one(id))!.promisedAt?.getTime()).toBe(day.getTime());
+    ok(await edit(e, e.lines, { promisedAt: new Date(Date.now() + 600000).toISOString() }));
+    expect((await one(id))!.promisedAt!.getTime()).toBeLessThan(day.getTime());
+    // less than was paid: the rest goes back when it is billed
+    expect(ok(await edit(e, [{ ...e.lines[0], quantity: 1 }]))).toMatchObject({ giveBack: "80.00" });
+    ok(await deliverOrder({ orderId: id, forceKitchen: true }));
+    const [back] = await tx.execute<{ n: string }>(sql`select coalesce(sum(amount), 0)::float8::text as n from payments where location_id = ${L} and is_refund and deleted_at is null`);
+    expect(back!.n).toBe("80");
+    // the register first
+    const two = ok<{ id: number }>(await order(item)).id;
+    e = await open(two);
+    await settings({ button: "beside" }, { requireRegister: true });
+    expect(await edit(e, [{ ...e.lines[0], quantity: 2 }])).toMatchObject({ ok: false, error: { message: expect.stringContaining("cash register") } });
+    expect(await edit(e, [])).toMatchObject({ ok: false });
+  }));
+
+  it("what a price group saved is worked out from the whole order", { timeout: 40000 }, () => shop(async ({ tx, item, settings, order, one }) => {
+    await settings({ button: "beside" });
+    const B = (h.session as Session).business!.id;
+    const [g] = await tx.execute<{ id: number }>(sql`insert into price_groups (business_id, name) values (${B}, ${`P-G${Math.random()}`}) returning id`);
+    const dosa = await piece(tx);
+    const { id } = ok<{ id: number }>(await order(item));
+    const saved = async () => (await tx.execute<{ v: string | null }>(sql`select meta->>'groupSaving' as v from documents where id = ${id}`))[0]!.v;
+    expect(await saved()).toBe(null);
+    // moved to the group: 2 at 90 (normally 100), and a new one at 40 (normally 50)
+    let e = await open(id);
+    ok(await edit(e, [{ ...e.lines[0], quantity: 2, unitPrice: 90 }, { variationId: dosa, quantity: 1, unitPrice: 40 }], { priceGroupId: Number(g!.id) }));
+    expect((await one(id))!.grandTotal).toBe("220.0000");
+    expect(await saved()).toBe("30.00");
+    e = await open(id);
+    ok(await edit(e, [e.lines[0]!])); // the group stays when it is not sent
+    expect(await saved()).toBe("20.00");
+    e = await open(id);
+    expect(await edit(e, e.lines, { priceGroupId: 999999999 })).toMatchObject({ ok: false });
+    ok(await edit(e, [{ ...e.lines[0], unitPrice: 100 }], { priceGroupId: null }));
+    expect(await saved()).toBe(null);
+  }));
+
+  it("the slips of a changed order say so", { timeout: 40000 }, () => shop(async ({ item, settings, order }) => {
+    await settings({ button: "beside" });
+    const { id } = ok<{ id: number }>(await order(item));
+    const o = (await getSalesOrder(h.session as Session, id))!;
+    const html = (changed: boolean) => renderToStaticMarkup(createElement(T80Token, { order: o, businessName: "P", timeZone: "Asia/Kolkata", heading: "Estimate", slips: { bill: true, kot: true }, kotItems: "all", changed }));
+    expect(html(false)).not.toContain("CHANGED ORDER");
+    expect(html(true).match(/CHANGED ORDER/g)).toHaveLength(2);
   }));
 });
