@@ -64,6 +64,8 @@ export type PrintLine = {
   discExc: string;
   /** "10%" when the line discount was a percentage */
   discLabel?: string | null;
+  /** the line discount as a receipt shows it, tax included: unit price before it, and what came off the whole quantity */
+  discInc?: { price: string; off: string; label: string | null } | null;
   taxable: string;
   taxRate: number;
   tax: string;

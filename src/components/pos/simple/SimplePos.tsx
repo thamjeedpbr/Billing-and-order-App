@@ -10,6 +10,7 @@ import { useT } from "@/lib/i18n";
 import { SimpleCatalog } from "./SimpleCatalog";
 import { SimpleCart, type Ghost } from "./SimpleCart";
 import { QtySheet } from "./QtySheet";
+import { SimpleDiscountSheet } from "./SimpleDiscount";
 import { PosSales } from "../PosSales";
 import type { OrderCan, PosOrders } from "@/lib/pos-orders";
 import { SimpleKept } from "./SimpleKept";
@@ -25,7 +26,7 @@ import { Sheet } from "../Sheet";
 import { Icon } from "@/components/shell/icons";
 import { toast } from "@/components/ui/toast";
 import { useCanAutoPrint, useCounterPrinter } from "../receipt-print";
-import type { Catalog, Customer, Item, Line, Parked, Pending } from "../types";
+import type { BillDiscount, Catalog, Customer, Item, Line, Parked, Pending } from "../types";
 
 export type SimpleTab = "orders" | "sell" | "sales" | "more";
 
@@ -70,7 +71,7 @@ export function SimplePos({
   setLine,
   customer,
   total,
-  disc,
+  discount,
   isKitchenCart,
   isFuture,
   laterLabel,
@@ -143,8 +144,8 @@ export function SimplePos({
   setLine: (key: string, patch: Partial<Line>) => void;
   customer: Customer | null;
   total: Decimal;
-  /** the bill discount in it (given on the pay sheet) */
-  disc: Decimal;
+  /** the bill discount in it (given here or on the pay sheet) */
+  discount: BillDiscount;
   isKitchenCart: boolean;
   isFuture: boolean;
   laterLabel: string;
@@ -200,6 +201,7 @@ export function SimplePos({
   const readyCount = ordersList.filter(isReadyOrder).length;
   // open on ORDERS when a token is already waiting to be collected (docs/22 §4.1)
   const [tab, setTab] = useState<SimpleTab>(() => (readyCount > 0 ? "orders" : "sell"));
+  const [dueFirst, setDueFirst] = useState(false); // SALES opened from ORDERS: on the bills still to be paid
   const [editing, setEditing] = useState<string | null>(null); // cart line key in the quantity sheet
   // the five-step walkthrough: once per device, again from More
   const [guide, setGuide] = useState(!prefs.guideSeen);
@@ -211,6 +213,7 @@ export function SimplePos({
   const openRegister = () => (canRegister.open ? onRegister() : toast(t("Ask the manager to open the cash register"), "error"));
   const closeGuide = () => { setDevicePref("guide", "1"); setGuide(false); };
   const startPractice = () => { setDevicePref("guide", "1"); setDevicePref("practice", "1"); setGuide(false); router.refresh(); };
+  const [discFor, setDiscFor] = useState<"bill" | "line" | null>(null); // the discount window: the whole bill, or the line being changed
   const editingLine = editing ? lines.find((l) => l.key === editing) ?? null : null;
 
   // ----- remove with Undo -----
@@ -265,13 +268,19 @@ export function SimplePos({
     setLine(l.key, { qtyText: undefined, quantity: next });
   };
 
+  /** One item's own discount: off the price of each piece / kg, so it follows the quantity (pos.discount, like the bill's). */
+  const lineDiscount = (l: Line): BillDiscount => ({
+    type: l.discountType, value: l.discountValue > 0 ? String(l.discountValue) : "", subtotal: String(l.unitPrice), roundToWhole: false, canEdit: discount.canEdit,
+    onChange: (type, v) => setLine(l.key, Number(v) > 0 ? { discountType: type, discountValue: Number(v) } : { discountType: "", discountValue: 0 }),
+  });
+
   const switchToClassic = () => { setDeviceUiMode("classic"); router.refresh(); };
   const pref = (name: Parameters<typeof setDevicePref>[0], value: string) => { setDevicePref(name, value); router.refresh(); };
 
   const tabBtn = (t: SimpleTab, label: string, badge?: number) => (
     <button
       type="button"
-      onClick={() => setTab(t)}
+      onClick={() => { setDueFirst(false); setTab(t); }}
       aria-current={tab === t ? "page" : undefined}
       className={`relative flex h-16 flex-1 items-center justify-center gap-2 whitespace-nowrap px-1 text-[17px] font-bold tracking-wide transition max-sm:gap-1 max-sm:text-[14px] max-sm:tracking-normal ${tab === t ? "bg-brand text-white" : "text-ink-soft active:bg-zebra"}`}
     >
@@ -353,7 +362,8 @@ export function SimplePos({
               sym={sym}
               customer={customer}
               total={total}
-              disc={disc}
+              discount={discount}
+              onDiscount={() => setDiscFor("bill")}
               order={orderMode}
               isKitchenCart={isKitchenCart}
               isFuture={isFuture}
@@ -381,10 +391,11 @@ export function SimplePos({
         {tab === "orders" && (
           <div className="flex min-w-0 flex-1 flex-col">
             {!practice && <div className="shrink-0 px-2 pt-2 empty:hidden"><NewOrdersNotice /></div>}
-            <SimpleOrders sym={sym} orders={ordersList} parked={parkedList} busy={busy} onCollect={onCollectOrder} onDeliver={onDeliverOrder} onCancel={onCancelOrder} onResumeParked={(id) => { onResumeParked(id); setTab("sell"); }} onRemoveParked={onRemoveParked} cfg={posOrders} can={practice ? { weigh: false, readyKitchen: false, readyPlain: false, billEarly: true } : orderCan} onReady={onReadyOrder} onWeigh={setWeighOrder} />
+            <SimpleOrders sym={sym} orders={ordersList} parked={parkedList} busy={busy} onCollect={onCollectOrder} onDeliver={onDeliverOrder} onCancel={onCancelOrder} onResumeParked={(id) => { onResumeParked(id); setTab("sell"); }} onRemoveParked={onRemoveParked} cfg={posOrders} can={practice ? { weigh: false, readyKitchen: false, readyPlain: false, billEarly: true } : orderCan} onReady={onReadyOrder} onWeigh={setWeighOrder}
+              onDueBills={canSales ? () => { setDueFirst(true); setTab("sales"); } : undefined} />
           </div>
         )}
-        {tab === "sales" && <div className="flex min-w-0 flex-1 flex-col bg-white"><PosSales sym={sym} locationId={locationId} big /></div>}
+        {tab === "sales" && <div className="flex min-w-0 flex-1 flex-col bg-white"><PosSales sym={sym} locationId={locationId} big startDue={dueFirst} payBlocked={practice ? t("Practice — nothing is saved") : registerClosed ? t("Open the cash register first") : null} /></div>}
         {tab === "more" && (
           <SimpleMore sym={sym} locationId={locationId} locationName={locationName} register={register} canRegister={canRegister} onRegister={onRegister} onSignOut={onSignOut}
             canMoney={canMoney} onMoney={setMoneySheet} screens={screens} prefs={prefs} pref={pref} practice={practice} canEditPrice={canEditPrice} uiLocked={uiLocked}
@@ -425,7 +436,9 @@ export function SimplePos({
       )}
       {weighOrder && <SimpleWeighSheet order={weighOrder} onClose={() => setWeighOrder(null)} onAllDone={(o) => { setWeighOrder(null); onCollectOrder(o); }} />}
       {guide && <SimpleGuide onClose={closeGuide} onPractice={startPractice} orders={!!orderMode} register={register != null || registerClosed} />}
-      {editingLine && (
+      {discFor === "bill" && lines.length > 0 && <SimpleDiscountSheet discount={discount} sym={sym} onClose={() => setDiscFor(null)} />}
+      {discFor === "line" && editingLine && <SimpleDiscountSheet discount={lineDiscount(editingLine)} item={editingLine} sym={sym} onClose={() => setDiscFor(null)} />}
+      {editingLine && discFor !== "line" && (
         <QtySheet
           line={editingLine}
           sym={sym}
@@ -434,6 +447,8 @@ export function SimplePos({
           listPrice={listPriceOf?.(editingLine)}
           onChange={(qty) => setLine(editingLine.key, { qtyText: undefined, quantity: qty })}
           onPrice={(unitPrice) => setLine(editingLine.key, { unitPrice })}
+          discount={lineDiscount(editingLine)}
+          onDiscount={() => setDiscFor("line")}
           onRemove={() => remove(editingLine)}
           onClose={() => setEditing(null)}
         />

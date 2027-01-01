@@ -10,7 +10,7 @@ import { scopedCss } from "@/lib/print/html";
 import { ReceiptAutoPrint } from "@/components/print/auto-print";
 import { ColumnHead, FieldSlot } from "@/components/print/arrange";
 import { FONTS } from "./a4";
-import { QR_MM, customHtml, qrOf } from "./common";
+import { QR_MM, customHtml, lineDiscountText, qrOf } from "./common";
 
 /**
  * Print darkness (Settings › Print templates › Style). The printer's own heat is set in its driver; this is the other
@@ -82,6 +82,7 @@ export function ThermalLines({ doc, s }: { doc: PrintDoc; s: TemplateSettings })
               {r.name}
               {r.nameAr && <div dir="rtl" lang="ar">{r.nameAr}</div>}
               {s.columns.hsn && doc.tax.india && r.hsn && <div style={small}>HSN {r.hsn} · {r.taxRate}%</div>}
+              {s.columns.discount && r.discInc && <div style={small}>{lineDiscountText(r.discInc)}</div>}
               {r.note && <div style={{ ...small, whiteSpace: "pre-wrap" }}>{r.note}</div>}
               {r.usedNote && <div style={small}>{r.usedNote}</div>}
               {s.columns.serial && r.serials && <div style={{ ...small, wordBreak: "break-all" }}>{r.serials}</div>}

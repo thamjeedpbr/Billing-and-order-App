@@ -387,6 +387,8 @@ describe("how-to guides and forms (docs/26 slice 6)", () => {
     expect(first("deliver a repair")).toBe("Deliver a repair and bill it");
     expect(first("take back a rental")).toBe("Take a rental back and settle it");
     expect(first("make a bill")).toBe("Make a sales bill");
+    expect(first("give a discount on the pos")).toBe("Give a discount on the POS");
+    expect(first("collect dues on the pos")).toBe("Collect dues on the POS");
   });
   it("those guides name buttons and fields that are on the screens", () => {
     const at: Record<string, [files: string[], names: string[]]> = {

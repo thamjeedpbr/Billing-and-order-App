@@ -1,5 +1,7 @@
 import "../src/lib/env/load";
 import { describe, expect, it, vi } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { sql } from "drizzle-orm";
@@ -18,11 +20,13 @@ const h = vi.hoisted(() => ({ session: null as unknown, tx: null as unknown }));
 vi.mock("@/lib/auth/session", async (orig) => { const get = async () => h.session; return { ...(await orig<object>()), assertServerSession: () => {}, getSession: get, requireSession: get, requirePermission: get }; });
 vi.mock("@/lib/db/client", async (orig) => ({ ...(await orig<object>()), getDb: async () => h.tx }));
 vi.mock("next/cache", async (orig) => ({ ...(await orig<object>()), revalidatePath: () => {}, revalidateTag: () => {} }));
-const { createSalesOrder, pendingOrders, invoiceFromOrder, deliverOrder } = await import("../src/lib/services/sales-orders");
+const { createSalesOrder, getSalesOrder, pendingOrders, invoiceFromOrder, deliverOrder } = await import("../src/lib/services/sales-orders");
 const { markOrderReady, savePosSettingsAction } = await import("../src/lib/services/order-actions");
 const { cashInHand, openRegister } = await import("../src/lib/services/register");
 const { posSale, posSales } = await import("../src/lib/services/pos-sales");
-const { listSales, salesKpis, deleteDraftAction } = await import("../src/lib/services/sales");
+const { buildSalePrintDoc } = await import("../src/lib/print/build/sale");
+const { T80Token } = await import("../src/components/print/templates/t80-token");
+const { addSalePayments, listSales, salesKpis, deleteDraftAction } = await import("../src/lib/services/sales");
 const { nextToken } = await import("../src/lib/services/kitchen");
 
 const url = process.env.DATABASE_DIRECT_URL ?? process.env.DATABASE_URL;
@@ -112,6 +116,43 @@ run("orders on the POS", () => {
     await settings({ button: "beside" });
     const { id } = ok<{ id: number }>(await order(weighed));
     expect(await one(id)).toMatchObject({ toWeigh: true, kitchenStatus: "sent" });
+  }));
+});
+
+run("discounts on an order", () => {
+  it("the item's and the whole order's are on the order bill, and go onto the bill", { timeout: 40000 }, () => shop(async ({ L, item, settings, cash }) => {
+    await settings({ button: "beside" });
+    const { id } = ok<{ id: number }>(await createSalesOrder({ status: "confirmed", fromPos: true, locationId: L, contactId: null, discountType: "fixed", discountValue: 30, lines: [{ variationId: item, quantity: 2, unitPrice: 100, discountType: "percentage", discountValue: 10 }] }));
+    const o = (await getSalesOrder(h.session as Session, id))!;
+    expect(Number(o.grandTotal)).toBe(150); // 2 × 90 − 30
+    const slip = renderToStaticMarkup(createElement(T80Token, { order: o, businessName: "P", timeZone: "Asia/Kolkata" }));
+    for (const x of ["Price 100.00 · Discount 10% −20.00", "Items total", "180.00", "30.00", "150.00"]) expect(slip).toContain(x);
+    const bill = ok<{ id: number }>(await invoiceFromOrder({ orderId: id, payments: [{ paymentMethodId: cash, amount: 150 }] })).id;
+    const d = (await buildSalePrintDoc(h.session as Session, bill))!;
+    expect(d.lines[0]!.discInc).toEqual({ price: "100.00", off: "20.00", label: "10%" });
+    expect(d.totals).toMatchObject({ discount: "30.00", grand: "150.00" });
+    const plain = ok<{ id: number }>(await createSalesOrder({ status: "confirmed", fromPos: true, locationId: L, contactId: null, lines: [{ variationId: item, quantity: 1, unitPrice: 100 }] }));
+    expect(renderToStaticMarkup(createElement(T80Token, { order: (await getSalesOrder(h.session as Session, plain.id))!, businessName: "P", timeZone: "Asia/Kolkata" }))).not.toContain("Discount");
+  }));
+});
+
+run("SALES: paid and due", () => {
+  it("a bill on credit is under Due on any day, and under Paid once its money is taken", { timeout: 40000 }, () => shop(async ({ tx, L, item, settings, cash }) => {
+    await settings({ button: "beside" });
+    const S = h.session as Session, B = S.business!.id;
+    const who = Number((await tx.execute<{ id: number }>(sql`insert into contacts (business_id, kind, display_name, mobile) values (${B}, 'customer', 'P-Owes', ${"+9199" + Math.floor(1e7 + Math.random() * 8e7)}) returning id`))[0]!.id);
+    const sell = async (amount: number) => { const { id } = ok<{ id: number }>(await createSalesOrder({ status: "confirmed", fromPos: true, locationId: L, contactId: who, lines: [{ variationId: item, quantity: 1, unitPrice: 100 }] })); return ok<{ id: number }>(await invoiceFromOrder({ orderId: id, payments: amount ? [{ paymentMethodId: cash, amount }] : [] })).id; };
+    const part = await sell(40), full = await sell(100);
+    await tx.execute(sql`update documents set doc_date = doc_date - interval '9 days' where id = ${part}`);
+    const ids = async (range: "today" | "all", pay: "all" | "paid" | "due") => { const r = await posSales(S, { locationId: L, range, pay }); return { ids: r.rows.map((x) => x.id), due: Number(r.due), canPay: r.canPay }; };
+    expect(await ids("today", "all")).toMatchObject({ ids: [full] });
+    expect(await ids("today", "due")).toMatchObject({ ids: [] });
+    expect(await ids("all", "due")).toEqual({ ids: [part], due: 60, canPay: true });
+    expect(await posSale(S, part)).toMatchObject({ canPay: true, payer: { id: who, isDefault: false } });
+    ok(await addSalePayments({ id: part, paidAt: new Date().toISOString(), lines: [{ amount: 60, paymentMethodId: cash }] }));
+    expect((await ids("all", "due")).ids).toEqual([]);
+    expect((await ids("all", "paid")).ids).toEqual([full, part]);
+    expect((await posSale(S, part)).canPay).toBe(false);
   }));
 });
 

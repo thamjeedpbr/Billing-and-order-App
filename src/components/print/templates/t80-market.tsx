@@ -8,7 +8,7 @@
  */
 import { printFormat } from "@/lib/print/format";
 import type { PrintDoc } from "@/lib/print/doc";
-import { AR, heading, label, numberLabelOf, sellerNames, wordsOf } from "@/components/print/blocks/common";
+import { AR, heading, label, lineDiscountText, numberLabelOf, sellerNames, wordsOf } from "@/components/print/blocks/common";
 import { F, Sections } from "@/components/print/blocks/a4";
 import { FieldSlot } from "@/components/print/arrange";
 import { fieldShown, type TemplateSettings } from "@/lib/print/settings";
@@ -202,6 +202,7 @@ function Lines({ doc, s, bi }: { doc: PrintDoc; s: TemplateSettings; bi: boolean
       {doc.lines.map((r, i) => {
         const subs = [
           s.columns.hsn && doc.tax.india && r.hsn ? `HSN: ${r.hsn}` : null,
+          s.columns.discount && r.discInc ? lineDiscountText(r.discInc, bi) : null,
           r.note, r.usedNote, s.columns.serial ? r.serials : null,
         ].filter(Boolean) as string[];
         const unit = r.unit ? ` ${r.unit.toUpperCase()}` : "";
@@ -212,7 +213,7 @@ function Lines({ doc, s, bi }: { doc: PrintDoc; s: TemplateSettings; bi: boolean
             {noPrices
               ? <><td className="num">{s.columns.sku && r.sku ? r.sku : ""}</td><td className="r b num">{f.q(r.qty)}{unit}</td></>
               : <>
-                <td className="num">{s.columns.sku && r.sku && <span style={{ marginRight: 6 }}>{r.sku}</span>}<b>{f.q(r.qty)}</b>{unit} × {f.n2(r.rateInc)}{r.discLabel && <span className="sm"> (−{r.discLabel})</span>}</td>
+                <td className="num">{s.columns.sku && r.sku && <span style={{ marginRight: 6 }}>{r.sku}</span>}<b>{f.q(r.qty)}</b>{unit} × {f.n2(r.rateInc)}</td>
                 <td className="r num">{r.margin ? "—" : `${r.taxRate}%`}</td>
                 <td className="r b num">{f.n2(r.amount)}</td>
               </>}

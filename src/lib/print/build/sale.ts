@@ -8,7 +8,7 @@ import { getSale } from "@/lib/services/sales";
 import { publicShop } from "@/lib/services/public-docs";
 import { repairBillNote } from "@/lib/services/repair";
 import { MARGIN_SCHEME_NOTE, usedInvoiceInfo } from "@/lib/services/used-devices";
-import { storedPriceMode } from "@/lib/services/documents";
+import { lineDiscountInc, storedPriceMode } from "@/lib/services/documents";
 import { sellerAddressFor, zatcaPrintable, zatcaSettings } from "@/lib/services/zatca";
 import { xmlTotals } from "@/lib/zatca/sign";
 import { einvoiceMetaOf } from "@/lib/services/einvoice";
@@ -143,6 +143,7 @@ export async function toPrintDoc(session: Session, sale: Printable, as: PrintAs)
       qty: qty.toString(), unit: r.unit,
       rateExc: s2(before.div(fct)), discExc: s2(discUnit.div(fct).mul(qty)),
       discLabel: l.lineDiscountType === "percentage" && D(l.lineDiscountValue).gt(0) ? `${Number(l.lineDiscountValue)}%` : null,
+      discInc: as.noPrices ? null : lineDiscountInc(l),
       taxable: s2(margin ? new Decimal(0) : qty.mul(D(l.unitPriceExc))), taxRate: Number(l.taxRate),
       tax: s2(margin ? new Decimal(0) : qty.mul(D(l.unitTax))), amount: s2(D(l.lineTotal)),
       rateInc: s2(D(l.unitPriceInc)), margin,

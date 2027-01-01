@@ -61,6 +61,17 @@ export function storedPriceMode(l: { unitPriceBeforeDiscount: string; lineDiscou
   const after = Decimal.max(before.minus(disc), 0);
   return after.minus(l.unitPriceInc).abs().lte(after.minus(l.unitPriceExc).abs()) ? "inclusive" : "exclusive";
 }
+/**
+ * A stored line's own discount as a receipt shows it, tax included: the unit price before it, what came off the whole
+ * quantity, and "10%" when it was a percentage. Null without one.
+ */
+export function lineDiscountInc(l: Parameters<typeof storedPriceMode>[0] & { quantity: string; taxRate: string }): { price: string; off: string; label: string | null } | null {
+  if (!l.lineDiscountType || !D(l.lineDiscountValue).gt(0)) return null;
+  const price = D(l.unitPriceBeforeDiscount).mul(storedPriceMode(l) === "inclusive" ? 1 : D(l.taxRate).div(100).plus(1));
+  const off = price.minus(D(l.unitPriceInc)).mul(D(l.quantity));
+  if (off.lt(0.005)) return null;
+  return { price: price.toFixed(2), off: off.toFixed(2), label: l.lineDiscountType === "percentage" ? `${Number(l.lineDiscountValue)}%` : null };
+}
 export type ComputedLine = Awaited<ReturnType<typeof computeLine>>;
 
 export function computeTotals(lines: ComputedLine[], h: HeaderInput) {

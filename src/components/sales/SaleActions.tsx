@@ -8,6 +8,7 @@ import { fmt } from "@/components/documents/money";
 import { Button, Input } from "@/components/ui";
 import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
+import { SimplePaySheet } from "@/components/pos/simple/SimplePaySheet";
 
 import {
   CollectPaymentModal,
@@ -27,13 +28,14 @@ export function SalePayForm({ id, docNo, due, methods, accounts, customer, sym, 
 }
 
 /** Collect against one invoice with the payment sheet (split, part payment, date). All lines post in one transaction. */
-export function SalePaySheet({ id, docNo, due, methods, accounts, customer, sym, onClose, onDone }: { id: number; docNo?: string | null; due: number; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; customer?: PaymentCustomerInfo | null; sym: string; onClose: () => void; onDone: () => void }) {
+export function SalePaySheet({ id, docNo, due, methods, accounts, customer, sym, simple = false, onClose, onDone }: { /** Simple POS: the big-type pay sheet */ simple?: boolean; id: number; docNo?: string | null; due: number; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; customer?: PaymentCustomerInfo | null; sym: string; onClose: () => void; onDone: () => void }) {
   const [pending, start] = useTransition();
+  const Pay = simple ? SimplePaySheet : CollectPaymentModal;
   return (
-    <CollectPaymentModal
+    <Pay
       title={`Collect payment — ${docNo ?? `Invoice #${id}`}`} subtitle={customer?.name}
       total={due.toFixed(2)} sym={sym} methods={methods} accounts={accounts} customer={customer}
-      canCredit={false} allowPartial dated busy={pending} confirmLabel="Record payment" wallet points={{ billId: id }}
+      zIndex="z-[170]" canCredit={false} allowPartial dated busy={pending} confirmLabel="Record payment" wallet points={{ billId: id }}
       onClose={onClose}
       onConfirm={(pays, { paidAt, wallet, points }) => start(async () => {
         const r = await addSalePayments({ id, paidAt, walletAmount: wallet, points: points ?? 0, lines: pays.map((p) => ({ amount: p.amount, paymentMethodId: p.paymentMethodId, accountId: p.accountId, referenceNo: p.referenceNo || null })) });

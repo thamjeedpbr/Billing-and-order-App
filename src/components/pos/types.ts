@@ -52,7 +52,7 @@ export function billMath(sub: Decimal, type: "" | "fixed" | "percentage", value:
   const raw = Decimal.max(sub.minus(disc), 0);
   return { disc, total: roundToWhole ? raw.toDecimalPlaces(0) : raw.toDecimalPlaces(2) };
 }
-/** The cart's bill discount, as the Simple pay sheet shows and changes it. */
+/** A discount as the Simple screen shows and changes it: the cart's bill discount, or one item's (`subtotal` = its price). */
 export type BillDiscount = {
   type: "" | "fixed" | "percentage"; value: string;
   /** the items before the discount */ subtotal: string;

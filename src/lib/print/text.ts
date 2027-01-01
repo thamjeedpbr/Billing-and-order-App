@@ -94,7 +94,7 @@ export function renderPrintDocText(doc: PrintDoc, s: TemplateSettings, width = 4
     const q = toAscii(f.q(l.qty)) + (l.unit ? toAscii(l.unit).slice(0, 3) : "");
     push(padR(name[0] ?? "", nameW) + padL(q, qtyW) + padL(num(l.rateInc), rateW) + padL(num(l.amount), amtW));
     for (const n of name.slice(1)) push(n);
-    const notes = [s.columns.hsn && doc.tax.india && l.hsn ? `HSN ${l.hsn} - ${l.taxRate}%` : null, l.note, l.usedNote, s.columns.serial ? l.serials : null].filter(Boolean) as string[];
+    const notes = [s.columns.hsn && doc.tax.india && l.hsn ? `HSN ${l.hsn} - ${l.taxRate}%` : null, s.columns.discount && l.discInc ? `Price ${l.discInc.price}, discount${l.discInc.label ? ` ${l.discInc.label}` : ""} -${l.discInc.off}` : null, l.note, l.usedNote, s.columns.serial ? l.serials : null].filter(Boolean) as string[];
     for (const n of notes) for (const w of wrap(toAscii(n), W - 2)) push(`  ${w}`);
   }
 
