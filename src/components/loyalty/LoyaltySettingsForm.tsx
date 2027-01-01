@@ -99,7 +99,7 @@ export function LoyaltySettingsForm({ initial, rules, categories, sym }: { initi
             {v.toWallet && <><span className="text-[13px] text-ink-soft">smallest</span><NumIn value={v.minToWallet} onChange={(n) => set({ minToWallet: n })} unit="points" err={err.minToWallet} /></>}
           </Row>
           {v.toWallet && <Row label="Customer can move them in the online store"><Checkbox label="Yes" checked={v.toWalletSelf} onChange={(e) => set({ toWalletSelf: e.target.checked })} /></Row>}
-          <Row label="Print points on the bill"><Checkbox label={`"You earned 153 points · balance 1,393"`} checked={v.printOnBill} onChange={(e) => set({ printOnBill: e.target.checked })} /></Row>
+          <Row label="Print points on the bill"><Checkbox label={`"You used 300 points, earned 153 · balance 1,393"`} checked={v.printOnBill} onChange={(e) => set({ printOnBill: e.target.checked })} /></Row>
           <p className="mt-2 text-[12px] text-ink-soft">Paying with points and moving them to the wallet come in the next update; the limits set here will apply to them. Points spent are booked as a Loyalty rewards expense, not a discount (modules/loyalty.md §7a).</p>
         </div>
       </div>

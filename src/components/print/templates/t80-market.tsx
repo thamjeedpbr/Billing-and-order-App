@@ -12,7 +12,7 @@ import { AR, heading, label, numberLabelOf, sellerNames, wordsOf } from "@/compo
 import { F, Sections } from "@/components/print/blocks/a4";
 import { FieldSlot } from "@/components/print/arrange";
 import { fieldShown, type TemplateSettings } from "@/lib/print/settings";
-import { ThermalFooter, ThermalHtml, ThermalQr, ThermalSheet } from "@/components/print/blocks/thermal";
+import { LoyaltyLine, ThermalFooter, ThermalHtml, ThermalQr, ThermalSheet } from "@/components/print/blocks/thermal";
 import { ARABIC_COUNTRIES } from "@/lib/tax-system";
 import type { TemplateProps } from "./page";
 
@@ -165,7 +165,7 @@ export function T80Market({ doc, s, autoClose }: TemplateProps) {
               <div><div className="b">Total Qty</div>{bi && <div className="ar">{AR.qty}</div>}<div className="num">{f.q(t.qty)}</div></div>
             </div>
           </>),
-          notes: doc.repairNote || doc.notes ? <><hr />{doc.repairNote && <div className="c b">{doc.repairNote}</div>}{doc.notes && <div style={{ whiteSpace: "pre-wrap" }} dir="auto">{doc.notes}</div>}</> : null,
+          notes: doc.repairNote || doc.notes || (doc.loyalty && !noPrices) ? <><hr />{doc.repairNote && <div className="c b">{doc.repairNote}</div>}{doc.notes && <div style={{ whiteSpace: "pre-wrap" }} dir="auto">{doc.notes}</div>}{!noPrices && <LoyaltyLine doc={doc} />}</> : null,
           terms: s.footer.terms ? (<>
             <hr />
             <div className="b" style={{ textDecoration: "underline" }}>Terms &amp; Conditions{bi && <span className="ar"> الشروط والأحكام</span>}</div>

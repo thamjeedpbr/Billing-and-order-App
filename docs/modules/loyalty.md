@@ -304,8 +304,10 @@ All under the existing customer sign-in (`Authorization: Bearer`, WhatsApp code)
   `loyalty.adjust`) and **Move to wallet**. Customers list: optional "Points" column and filter.
 - **POS / sale screen**: points next to the customer's name; the Points tender (§6); after saving, "Earned 12 points ·
   balance 1,252".
-- **Bill print**: template fields `loyalty.earned`, `loyalty.redeemed`, `loyalty.balance` (docs/34 — added to the
-  built-in templates as an optional block "Your points"). Share / WhatsApp bill message gets an optional line.
+- **Bill print** ✅ (2027-01-01: used points too): one line, "You used 300 points, earned 2 · balance 1,302"; only the part
+  that is there, no line when neither. On every built-in bill template, the plain-text receipt and the repair delivery
+  receipt, from `PrintDoc.loyalty` (`printLoyalty`; words: `LoyaltyWords`, `loyaltyText`). The balance is the one at the
+  time of printing. Settings › Loyalty › Print points on the bill; the person printing needs `loyalty.view`. Share / WhatsApp bill message gets an optional line.
 - **Reports**: Points summary (opening, earned, spent, to wallet, adjusted, expired, closing — count and value) per
   period; Points by customer (balance, value, last activity, expiring); Points by category (what earned them);
   Outstanding points value = the shop's liability (also a line on the dashboard widget).

@@ -18,7 +18,7 @@ import { serialNote } from "@/lib/serials";
 import { ARABIC_COUNTRIES, taxWords } from "@/lib/tax-system";
 import { displayTimeZone } from "@/lib/format";
 import { billLoyalty } from "@/lib/services/loyalty";
-import { loyaltySettings } from "@/lib/loyalty-config";
+import { loyaltySettings, loyaltyWords, type PrintLoyalty } from "@/lib/loyalty-config";
 import { can } from "@/lib/auth/session";
 import { zatcaTlv } from "@/lib/zatca";
 import { validSaudiVat } from "@/lib/zatca/qr";
@@ -307,10 +307,11 @@ export function nationalLine(na: { building?: string | null; street?: string | n
   return out.join(ar ? "، " : ", ");
 }
 
-/** modules/loyalty.md §10: "You earned 12 points · balance 1,252" — a final bill with points, when the business prints them. */
-async function printLoyalty(session: Session, db: Awaited<ReturnType<typeof getDb>>, sale: { id: number; status: string }) {
+/** modules/loyalty.md §10: "You used 300 points, earned 2 · balance 1,302" — a final bill with points, when the business prints them. */
+export async function printLoyalty(session: Session, db: Parameters<typeof billLoyalty>[0], sale: { id: number; status: string }): Promise<PrintLoyalty | null> {
   if (sale.status !== "final" || !can(session, "loyalty.view")) return null;
   if (!loyaltySettings(session.business!.settings as Record<string, unknown>).printOnBill) return null;
   const r = await billLoyalty(db, session.business!.id, sale.id);
-  return r && Number(r.earned) > 0 ? r : null;
+  const l = r && { used: r.used, earned: r.earned ?? "0", balance: r.balance };
+  return l && loyaltyWords(l) ? l : null;
 }

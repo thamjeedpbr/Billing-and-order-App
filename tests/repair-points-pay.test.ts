@@ -7,9 +7,10 @@ import * as schema from "../src/lib/db/schema";
 import { PERMISSIONS } from "../src/lib/auth/permissions";
 import type { Session } from "../src/lib/auth/session";
 import type { Tx } from "../src/lib/services/stock";
-import { DEFAULT_LOYALTY, pointsPart, redeemLimit, type LoyaltySettings } from "../src/lib/loyalty-config";
+import { DEFAULT_LOYALTY, fmtPts, pointsPart, redeemLimit, type LoyaltySettings, type PrintLoyalty } from "../src/lib/loyalty-config";
 import { addLine, createJobs, createJobsSchema, deliver, deliverSchema, editBill, editBillSchema, getJob, lineInSchema, payWithPoints, previewBillEdit, refundJob, refundSchema } from "../src/lib/services/repair";
 import { loyaltyOverview } from "../src/lib/services/loyalty";
+import { printLoyalty } from "../src/lib/print/build/sale";
 import { pointsOnBill } from "../src/lib/services/loyalty-pay";
 import { cancelReturnTx, createSaleReturnTx, saleReturnSchema } from "../src/lib/services/return-post";
 import { cancelSaleTx } from "../src/lib/services/sale-post";
@@ -91,6 +92,9 @@ describe("the rules (no database)", () => {
   });
 });
 
+/** the printed points, as shown */
+const plain = (l: PrintLoyalty | null) => l && { used: fmtPts(l.used), earned: fmtPts(l.earned), balance: fmtPts(l.balance) };
+
 run("paying for a repair with points", () => {
   it("covers part of the bill at delivery; the bill is paid, the books take the points as an expense", { timeout: 60000 }, async () => {
     await inRollback(async (tx) => {
@@ -127,6 +131,23 @@ run("paying for a repair with points", () => {
       expect(m!.is_active).toBe(false);
       const id2 = await f.job();
       await fails(deliver(tx, f.session, deliverSchema.parse({ jobId: id2, payments: [{ paymentMethodId: m!.id, accountId: null, amount: 2000 }] })), /Points can't be picked/);
+    });
+  });
+
+  it("the printed bill says what was used, what was earned and what is left, also when it earned nothing", { timeout: 60000 }, async () => {
+    await inRollback(async (tx) => {
+      const f = await fixture(tx);
+      const a = await f.hand(await f.job(), 400, 1800); // repairs earn nothing here
+      expect(plain(await printLoyalty(f.session, tx, { id: a.bill!.id, status: "final" }))).toEqual({ used: "400", earned: "0", balance: "600" });
+      const b = await f.hand(await f.job(), 0, 2000); // nothing used, nothing earned: no line
+      expect(await printLoyalty(f.session, tx, { id: b.bill!.id, status: "final" })).toBeNull();
+    });
+    await inRollback(async (tx) => {
+      const f = await fixture(tx, { channels: DEFAULT_LOYALTY.channels, count: "inc" });
+      const r = await f.hand(await f.job(), 400, 1800);
+      expect(plain(await printLoyalty(f.session, tx, { id: r.bill!.id, status: "final" }))).toEqual({ used: "400", earned: "18", balance: "618" }); // 1,800 in money, 1 per 100
+      const off = { ...f.session, business: { ...f.session.business!, settings: { loyalty: { ...DEFAULT_LOYALTY, printOnBill: false } } } } as unknown as Session;
+      expect(await printLoyalty(off, tx, { id: r.bill!.id, status: "final" })).toBeNull();
     });
   });
 

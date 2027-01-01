@@ -162,7 +162,7 @@ export function A4Saudi(p: TemplateProps) {
               {w.ar && <div dir="rtl" lang="ar" className="ar font-medium">{w.ar}</div>}
             </div>
           ) : null,
-          notes: doc.notes || doc.repairNote ? <div className="box mt-2 p-2"><NotesBlock doc={doc} /></div> : null,
+          notes: doc.notes || doc.repairNote || doc.loyalty ? <div className="box mt-2 p-2"><NotesBlock doc={doc} /></div> : null,
           totals: (
             <div className="keep ml-auto w-full max-w-[96mm]">
               <table><tbody>

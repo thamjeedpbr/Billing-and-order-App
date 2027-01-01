@@ -4,7 +4,7 @@
  * format with lib/print/format.ts and do no maths; country rules come from blocks/common.ts. Server components.
  */
 import type { PrintDoc } from "@/lib/print/doc";
-import { fmtPts } from "@/lib/loyalty-config";
+import { LoyaltyWords } from "./loyalty";
 import type { PrintFormat } from "@/lib/print/format";
 import { Fragment, type ReactNode } from "react";
 import { fieldShown, orderColumns, orderKeys, orderSections, sectionGrid, type ColumnKey, type SectionKey, type TemplateSettings } from "@/lib/print/settings";
@@ -364,7 +364,7 @@ export const BOTTOM_LAYOUT = { join: ["totals"], stack: ["taxes", "payments", "n
 
 export function NotesBlock({ doc, className = "", title = "Notes" }: { doc: PrintDoc; className?: string; title?: ReactNode }) {
   // modules/loyalty.md §10: the points line rides with the notes, so every A4 template prints it
-  const pts = doc.loyalty ? <div className="mt-1">You earned <b>{fmtPts(doc.loyalty.earned)}</b> loyalty points on this bill · balance <b>{fmtPts(doc.loyalty.balance)}</b> points</div> : null;
+  const pts = doc.loyalty ? <div className="mt-1"><LoyaltyWords loyalty={doc.loyalty} /></div> : null;
   if (!doc.notes && !doc.repairNote) return pts ? <div className={className}>{pts}</div> : null;
   return (
     <div className={className}>

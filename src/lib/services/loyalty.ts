@@ -10,7 +10,7 @@ import { localDay } from "@/lib/dates";
 import { logEvent } from "@/lib/db/log";
 import { baseRate, billPoints, loyaltySettings, type LoyaltyChannel, type LoyaltySettings, type RedeemRules, LOYALTY_CHANNELS } from "@/lib/loyalty-config";
 import { documentBases } from "./commissions";
-import { mayRedeem, pointsShareOf } from "./loyalty-pay";
+import { mayRedeem, pointsOnBill, pointsShareOf } from "./loyalty-pay";
 import type { Tx } from "./stock";
 
 /**
@@ -340,15 +340,17 @@ export async function loyaltyBalances(db: Tx, bid: number, contactIds: number[])
   return new Map(rows.map((r) => [Number(r.id), r.p]));
 }
 
-/** What one bill earned (net of its returns) and the customer's balance now — for the printed bill and the POS. */
+/** What one bill earned (net of its returns; null = no entry), the points spent on it and not given back, and the customer's balance now — for the printed bill. */
 export async function billLoyalty(db: Tx, bid: number, docId: number) {
   const [r] = await db.execute<{ contact_id: number | null; earned: string | null; balance: string | null }>(sql`
     select d.contact_id::int,
            (select sum(points)::text from loyalty_entries where business_id = ${bid} and source_type = 'document' and source_id = d.id and kind = 'earn') as earned,
            (select sum(points)::text from loyalty_entries where business_id = ${bid} and contact_id = d.contact_id) as balance
       from documents d where d.id = ${docId} and d.business_id = ${bid}`);
-  if (!r || r.earned == null) return null;
-  return { earned: r.earned, balance: r.balance ?? "0" };
+  if (!r) return null;
+  const used = (await pointsOnBill(db, bid, docId)).points;
+  if (r.earned == null && used.lte(0)) return null;
+  return { earned: r.earned, used: used.toString(), balance: r.balance ?? "0" };
 }
 
 export type RepairLoyalty = {

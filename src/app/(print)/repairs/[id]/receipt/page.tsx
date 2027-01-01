@@ -7,9 +7,10 @@ import { batchJobIds, getJob } from "@/lib/services/repair";
 import { publicShop } from "@/lib/services/public-docs";
 import { repairSettings, warrantyStateText } from "@/lib/services/repair-settings";
 import { fmt } from "@/components/documents/money";
-import { fmtPts, loyaltySettings } from "@/lib/loyalty-config";
+import { loyaltySettings } from "@/lib/loyalty-config";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import { printShell } from "@/lib/print/shell";
+import { LoyaltyWords } from "@/components/print/blocks/loyalty";
 import { PrintShell } from "@/components/print/templates/shell";
 
 const RC_CSS = `.rc td { padding: 2px 4px; vertical-align: top } .rc { width: 100%; border-collapse: collapse } .rc th { text-align: left; border-bottom: 1px solid #000; padding: 2px 4px }`;
@@ -54,10 +55,10 @@ export default async function RepairReceipt({ params, searchParams }: { params: 
   const seen = new Set<string>();
   const payments = jobs.flatMap((j) => j.payments).filter((p) => { const k = `${p.kind}${p.id}`; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, z) => a.at.localeCompare(z.at));
   const c = first.customer;
-  // modules/loyalty.md §10: the points these jobs' bills gave, when Settings › Loyalty prints them on bills
-  const earned = loyaltySettings(b.settings as Record<string, unknown>).printOnBill ? jobs.filter((j) => j.loyalty?.earned != null && j.bill?.status === "final") : [];
-  const usedPts = loyaltySettings(b.settings as Record<string, unknown>).printOnBill ? jobs.reduce((a, j) => a.plus(j.loyalty?.spent?.points ?? 0), new Decimal(0)) : new Decimal(0);
-  const points = earned.reduce((a, j) => a.plus(j.loyalty!.earned!), new Decimal(0));
+  // modules/loyalty.md §10: the points used on these jobs' bills and given by them, when Settings › Loyalty prints them on bills
+  const withPts = loyaltySettings(b.settings as Record<string, unknown>).printOnBill ? jobs.filter((j) => j.loyalty && j.bill?.status === "final") : [];
+  const addPts = (f: (l: NonNullable<(typeof jobs)[number]["loyalty"]>) => string | null | undefined) => withPts.reduce((a, j) => a.plus(f(j.loyalty!) ?? 0), new Decimal(0)).toString();
+  const points = withPts.length ? { used: addPts((l) => l.spent?.points), earned: addPts((l) => l.earned), balance: withPts[0]!.loyalty!.balance } : null;
   const KIND = { advance: "Advance", payment: "Paid", refund: "Refunded" } as const;
   return (
     <PrintShell head={shell.head} s={shell.s} paper={thermal ? "thermal" : "a4"} extraCss={RC_CSS} title={{ en: "Delivery Receipt", ar: "إيصال تسليم" }}
@@ -97,8 +98,7 @@ export default async function RepairReceipt({ params, searchParams }: { params: 
       {payments.length > 0 && <table className="rc mt-1 text-[11.5px]"><tbody>
         {payments.map((p) => <tr key={`${p.kind}${p.id}`}><td>{fmtDateTime(p.at, tz)}</td><td>{KIND[p.kind]} · {p.method}</td><td className="text-right">{p.kind === "refund" ? "− " : ""}{fmt(p.amount, sym)}</td></tr>)}
       </tbody></table>}
-      {usedPts.gt(0) && <div className="mt-1">You used <b>{fmtPts(usedPts)}</b> points{earned.length === 0 && <> · balance <b>{fmtPts(jobs.find((j) => j.loyalty)!.loyalty!.balance)}</b></>}</div>}
-      {earned.length > 0 && <div className="mt-1">You earned <b>{fmtPts(points)}</b> points · balance <b>{fmtPts(earned[0]!.loyalty!.balance)}</b></div>}
+      {points && <div className="mt-1"><LoyaltyWords loyalty={points} /></div>}
       <div className="mt-2 border-2 border-black p-2" style={{ breakInside: "avoid" }}>
         <div className="text-[14px] font-bold">WARRANTY</div>
         {jobs.map((j) => (
