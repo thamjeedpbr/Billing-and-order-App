@@ -6,7 +6,7 @@ import { can, type Session } from "@/lib/auth/session";
 import type { Kpi, ReportFilters, ReportPanel, ReportResult, Row } from "@/lib/reports/types";
 import { window, localDay } from "@/lib/reports/sql";
 import { isPlModule, plModulesOn, plSplitSettings, PL_MODULE_LABELS, PL_MODULE_REPORT, PL_SPLIT_LABELS, PL_SPLIT_RULES, type PlModule, type PlSplitRule } from "@/lib/pl-modules";
-import { COGS_AT, COGS_FROM, COGS_LIVE, DEAD_OUTPUT_COST, DISC_EXC, FINAL, LINE_EXC, MONEY_ONLY_AMOUNT, SALE_CHARGES, TRANSFER_LOSS, docsOf, movesOf } from "./profit";
+import { COGS_AT, COGS_FROM, COGS_LIVE, DEAD_OUTPUT_COST, DISC_EXC, FINAL, LINE_EXC, MONEY_ONLY_AMOUNT, POINTS_USED, POINTS_VALUE, SALE_CHARGES, TRANSFER_LOSS, docsOf, movesOf } from "./profit";
 
 /**
  * Profit & loss › By module (docs/mockups/pl-by-module.html). The same figures as the statement, split into the shop's
@@ -29,11 +29,11 @@ export const SUB = (d: string) => `coalesce(case when ${d}.type = 'sale_return' 
 const MOD = (d: string, p: string | null) =>
   sql.raw(`(case ${SUB(d)} when 'repair' then 'repair' when 'rental' then 'rental' else ${p ? `case when ${p}.is_used then 'used' else 'shop' end` : `'shop'`} end)`);
 
-type Fig = { bills: number; sales: Decimal; disc: Decimal; charges: Decimal; cogs: Decimal; outside: Decimal; staff: Decimal; losses: Decimal; shared: Decimal };
-const zero = (): Fig => ({ bills: 0, sales: new Decimal(0), disc: new Decimal(0), charges: new Decimal(0), cogs: new Decimal(0), outside: new Decimal(0), staff: new Decimal(0), losses: new Decimal(0), shared: new Decimal(0) });
+type Fig = { bills: number; sales: Decimal; disc: Decimal; charges: Decimal; cogs: Decimal; outside: Decimal; staff: Decimal; losses: Decimal; points: Decimal; shared: Decimal };
+const zero = (): Fig => ({ bills: 0, sales: new Decimal(0), disc: new Decimal(0), charges: new Decimal(0), cogs: new Decimal(0), outside: new Decimal(0), staff: new Decimal(0), losses: new Decimal(0), points: new Decimal(0), shared: new Decimal(0) });
 export const incomeOf = (x: Fig) => x.sales.minus(x.disc).plus(x.charges);
 export const grossOf = (x: Fig) => incomeOf(x).minus(x.cogs).minus(x.outside);
-export const netOf = (x: Fig) => grossOf(x).minus(x.staff).minus(x.losses).minus(x.shared);
+export const netOf = (x: Fig) => grossOf(x).minus(x.staff).minus(x.losses).minus(x.points).minus(x.shared);
 
 type Person = { userId: number; name: string; module: PlModule | null; amount: Decimal };
 export type ModuleBreakdown = {
@@ -69,7 +69,7 @@ export async function moduleBreakdown(session: Session, f: ReportFilters): Promi
   const fig = Object.fromEntries(mods.map((m) => [m, zero()])) as Record<PlModule, Fig>;
   const sales = docsOf(session, f, "sale", FINAL);
 
-  const [inc, cogs, outside, exp, losses, other] = await Promise.all([
+  const [inc, cogs, outside, exp, losses, other, points] = await Promise.all([
     db.execute<{ module: string; bills: number; sales: string; disc: string; charges: string }>(sql`with ${incomeCte(session, f)}
       select module, count(distinct id) filter (where type = 'sale')::int as bills, sum(v) as sales, sum(disc * w) as disc, sum(charges * w) as charges from inc group by 1`),
     db.execute<{ module: string; v: string }>(sql`select ${MOD("cd", "p")} as module, sum(-m.quantity * coalesce(m.unit_cost, 0)) as v
@@ -92,12 +92,19 @@ export async function moduleBreakdown(session: Session, f: ReportFilters): Promi
     db.execute<{ transfer: string; production: string }>(sql`select
       (select coalesce(sum(-(m.quantity * coalesce(m.unit_cost, 0))), 0) from stock_movements m join documents d on d.id = m.document_id where ${TRANSFER_LOSS(session, f)}) as transfer,
       (select coalesce(sum(${DEAD_OUTPUT_COST}), 0) from document_lines dl join documents d on d.id = dl.document_id where ${docsOf(session, f, "production", FINAL)}) as production`),
+    // loyalty points used: under the kind of bill they paid (a return's or an edit's: its bill)
+    db.execute<{ module: string; v: string }>(sql`select case coalesce(b.sub_type, pd.sub_type) when 'repair' then 'repair' when 'rental' then 'rental' else 'shop' end as module, sum(${POINTS_VALUE}) as v
+      from payments p join payment_methods pm on pm.id = p.payment_method_id
+        left join lateral (select d.id, d.parent_id, d.sub_type, d.type from payment_allocations pa join documents d on d.id = pa.document_id where pa.payment_id = p.id order by d.id limit 1) pd on true
+        left join documents b on pd.type in ('sale_return', 'sale_revision') and b.id = pd.parent_id
+      where ${POINTS_USED(session, f)} group by 1`),
   ]);
 
   for (const r of inc) { const x = fig[on(r.module)]; x.bills += Number(r.bills); x.sales = x.sales.plus(r.sales ?? 0); x.disc = x.disc.plus(r.disc ?? 0); x.charges = x.charges.plus(r.charges ?? 0); }
   for (const r of cogs) { const x = fig[on(r.module)]; x.cogs = x.cogs.plus(r.v ?? 0); }
   for (const r of outside) { const x = fig[on(r.module)]; x.outside = x.outside.plus(r.v ?? 0); }
   for (const r of losses) { const x = fig[on(r.module)]; x.losses = x.losses.plus(r.v ?? 0); }
+  for (const r of points) { const x = fig[on(r.module)]; x.points = x.points.plus(r.v ?? 0); }
   fig.shop.losses = fig.shop.losses.plus(other[0]?.transfer ?? 0).plus(other[0]?.production ?? 0);
 
   // people: what was paid for each, and the module it counts under (null = whole business)
@@ -163,12 +170,12 @@ export async function profitByModule(session: Session, f: ReportFilters): Promis
   const b = await moduleBreakdown(session, f);
   const tot = zero();
   for (const m of b.mods) tot.bills += b.fig[m].bills;
-  for (const m of b.mods) for (const k of ["sales", "disc", "charges", "cogs", "outside", "staff", "losses", "shared"] as const) tot[k] = tot[k].plus(b.fig[m][k]);
+  for (const m of b.mods) for (const k of ["sales", "disc", "charges", "cogs", "outside", "staff", "losses", "points", "shared"] as const) tot[k] = tot[k].plus(b.fig[m][k]);
   const notSplit = b.rule === "none" && !b.sharedTotal.isZero();
   const rows: Row[] = b.mods.map((m) => {
     const x = b.fig[m], income = incomeOf(x);
     return { module: PL_MODULE_LABELS[m], _panel: m, _shared: "shared", bills: x.bills, income: income.toFixed(2), cogs: x.cogs.plus(x.outside).toFixed(2), gross_profit: grossOf(x).toFixed(2),
-      own_costs: x.staff.plus(x.losses).toFixed(2), shared_costs: x.shared.toFixed(2), net_profit: netOf(x).toFixed(2), margin: pctOf(netOf(x), income) };
+      own_costs: x.staff.plus(x.losses).plus(x.points).toFixed(2), shared_costs: x.shared.toFixed(2), net_profit: netOf(x).toFixed(2), margin: pctOf(netOf(x), income) };
   });
   if (notSplit) rows.push({ module: "Shared costs (not split)", _panel: "shared", _shared: "shared", shared_costs: b.sharedTotal.toFixed(2), net_profit: b.sharedTotal.neg().toFixed(2) });
   const income = incomeOf(tot), gross = grossOf(tot), net = netOf(tot).minus(notSplit ? b.sharedTotal : 0);
@@ -185,12 +192,12 @@ export async function profitByModule(session: Session, f: ReportFilters): Promis
       { key: "shared_costs", label: "Shared costs", kind: "money", panel: "_shared" }, { key: "net_profit", label: "Net profit", kind: "money" }, { key: "margin", label: "Net margin", kind: "pct", noTotal: true },
     ],
     rows,
-    totals: { bills: String(tot.bills), income: income.toFixed(2), cogs: tot.cogs.plus(tot.outside).toFixed(2), gross_profit: gross.toFixed(2), own_costs: tot.staff.plus(tot.losses).toFixed(2),
+    totals: { bills: String(tot.bills), income: income.toFixed(2), cogs: tot.cogs.plus(tot.outside).toFixed(2), gross_profit: gross.toFixed(2), own_costs: tot.staff.plus(tot.losses).plus(tot.points).toFixed(2),
       shared_costs: b.sharedTotal.toFixed(2), net_profit: net.toFixed(2), margin: pctOf(net, income) },
     kpis,
     note: "The statement's figures by line of business — the net profits add up to the statement's net profit. Income = sales less returns and bill discounts, with round-off and delivery / other charges; "
       + "a bill counts under Repairs or Rentals by its kind, a used phone under Used phones, the rest under Shop sales (a credit note follows its bill). Cost of goods is the FIFO cost of those lines, with outside parts bought for repair jobs. "
-      + "Own costs = the pay of staff counted under the module (set on their HR profile: salary, benefits, commission, the business share of deductions) and its stock losses (lost or damaged rental units under Rentals). "
+      + "Own costs = the pay of staff counted under the module (set on their HR profile: salary, benefits, commission, the business share of deductions) and its stock losses (lost or damaged rental units under Rentals), and the loyalty points used on its bills. "
       + `Every other expense — rent, power, the pay of whole-business staff — is shared: ${PL_SPLIT_LABELS[b.rule].toLowerCase()}. Click a module for the detail.`,
   };
 }
@@ -242,6 +249,7 @@ export async function profitModulePanel(session: Session, f: ReportFilters, key:
     { label: `Gross profit${income.isZero() ? "" : ` · ${gross.div(income).mul(100).toFixed(1)}%`}`, amount: money(gross), total: true },
     { label: "Pay of its staff", amount: money(x.staff), less: true },
     ...(!x.losses.isZero() || m === "rental" ? [{ label: m === "rental" ? "Units lost or damaged" : "Stock losses", amount: money(x.losses), less: true }] : []),
+    ...(!x.points.isZero() ? [{ label: "Loyalty points used", amount: money(x.points), less: true }] : []),
     { label: b.rule === "none" ? "Shared costs (not split)" : `Shared costs, ${w ? w.mul(100).toFixed(2) : "0.00"}%`, amount: money(x.shared), less: true },
     { label: `Net profit${income.isZero() ? "" : ` · ${net.div(income).mul(100).toFixed(1)}% of income`}`, amount: money(net), total: true },
   ];

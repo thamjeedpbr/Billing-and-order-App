@@ -10,6 +10,7 @@ import { fmt, nowLocal } from "@/components/documents/money";
 import { useReceiptPrint } from "@/components/pos/receipt-print";
 import { displayTimeZone } from "@/lib/format";
 import type { SplitLine } from "@/lib/payments/multi-pay";
+import { PointsRow, pointsProblem, pointsWorth, type PointsOffer } from "@/components/loyalty/UsePoints";
 import { methodIcon, MultiPay, PayTheRest } from "./MultiPay";
 
 const D = (v: string | number | null | undefined | Decimal) => {
@@ -60,7 +61,7 @@ export interface CollectPaymentModalProps {
   zIndex?: string;
   onClose: () => void;
   /** `meta.paidAt` is set when `dated` (ISO string); otherwise the payment is "now". */
-  onConfirm: (payments: PaymentLineItem[], meta: { paidAt: string; note: string | null; wallet: number }) => void;
+  onConfirm: (payments: PaymentLineItem[], meta: { paidAt: string; note: string | null; wallet: number; /** loyalty points to use; only with `points` */ points?: number }) => void;
   /** Credit needs a named customer; `complete` = the request came from the complete button. */
   onRequestCustomer?: (opts?: { complete?: boolean }) => void;
   /** Shows a second action: pay and hand the order over now (delivered). */
@@ -83,6 +84,8 @@ export interface CollectPaymentModalProps {
   wallet?: boolean | "customer" | "supplier";
   /** The most the wallet may cover here (a contact payment: only open bills can take wallet money). */
   walletCap?: string | number;
+  /** Offer the customer's loyalty points: what they are worth comes off the amount; the number arrives as `meta.points`. */
+  points?: PointsOffer | null;
   /** No fixed amount (a wallet top-up): the banner shows what is typed under this label. Pass total "0". */
   openAmount?: string;
   /** Editing a recorded payment: the sheet opens with its method, account, amount, reference, date and note. */
@@ -117,6 +120,7 @@ export function CollectPaymentModal({
   extra,
   wallet = false,
   walletCap,
+  points = null,
   openAmount,
   initial,
   single = false,
@@ -136,7 +140,13 @@ export function CollectPaymentModal({
   const walletSide = wallet === "supplier" ? "supplier" : wallet ? "customer" : null;
   const walletOn = !!walletSide && (walletSide === "supplier" ? paying : !paying) && !!customer?.id && !customer?.isDefault;
   const walletUse = useWallet && walletAvail ? Decimal.max(Decimal.min(D(walletAmt), walletAvail, D(billStr)), 0) : new Decimal(0);
-  const totalStr = Decimal.max(D(billStr).minus(walletUse), 0).toFixed(2);
+  // Points: as the wallet, what they are worth comes off the bill (never ticked by itself: the customer decides)
+  const [usePts, setUsePts] = useState(false);
+  const [pts, setPts] = useState("");
+  const ptsDue = Decimal.max(D(billStr).minus(walletUse), 0).toFixed(2);
+  const ptsBad = !!points && usePts && pointsProblem(points, pts, ptsDue) !== null;
+  const ptsUse = points && usePts && !ptsBad ? Decimal.min(pointsWorth(points, pts), D(ptsDue)) : new Decimal(0);
+  const totalStr = Decimal.max(D(billStr).minus(walletUse).minus(ptsUse), 0).toFixed(2);
 
   const isCreditMethod = (mid: number) => {
     const m = methods.find((x) => x.id === mid);
@@ -178,7 +188,7 @@ export function CollectPaymentModal({
   const totalCredit = laneCredit ? D(lane.amount) : Decimal.max(D(totalStr).minus(paidMoney), 0);
   const advance = allowAdvance ? Decimal.max(paidMoney.minus(D(totalStr)), 0) : new Decimal(0);
   // A bill must be covered (money or credit); a dues collection only needs some money.
-  const blocked = busy || (allowPartial ? paidMoney.plus(walletUse).lte(0.005) : totalCredit.gt(0.005) && !(customer && !customer.isDefault && canCredit));
+  const blocked = busy || ptsBad || (allowPartial ? paidMoney.plus(walletUse).lte(0.005) : totalCredit.gt(0.005) && !(customer && !customer.isDefault && canCredit));
 
   const isCash = lane.paymentMethodId === cashId;
   const change = isCash && D(lane.tendered).gt(D(lane.amount)) ? D(lane.tendered).minus(D(lane.amount)) : new Decimal(0);
@@ -206,7 +216,12 @@ export function CollectPaymentModal({
   const setWallet = (on: boolean, amt: string) => {
     setUseWallet(on); setWalletAmt(amt);
     const use = on && walletAvail ? Decimal.max(Decimal.min(D(amt), walletAvail, D(billStr)), 0) : new Decimal(0);
-    setLane((x) => (isCreditMethod(x.paymentMethodId) ? x : { ...x, amount: D(billStr).minus(use).toFixed(2) }));
+    setLane((x) => (isCreditMethod(x.paymentMethodId) ? x : { ...x, amount: Decimal.max(D(billStr).minus(use).minus(ptsUse), 0).toFixed(2) }));
+  };
+  const setPoints = (on: boolean, p: string) => {
+    setUsePts(on); setPts(p);
+    const use = points && on && !pointsProblem(points, p, ptsDue) ? pointsWorth(points, p) : new Decimal(0);
+    setLane((x) => ({ ...x, amount: Decimal.max(D(ptsDue).minus(use), 0).toFixed(2) }));
   };
 
   // ---- several ways at once ----
@@ -232,14 +247,14 @@ export function CollectPaymentModal({
   };
 
   const submit = (payments: PaymentLineItem[], complete: boolean) => {
-    const meta = { paidAt: dated && paidAtLocal ? new Date(paidAtLocal).toISOString() : new Date().toISOString(), note: withNote && note.trim() ? note.trim() : null, wallet: walletUse.toNumber() };
+    const meta = { paidAt: dated && paidAtLocal ? new Date(paidAtLocal).toISOString() : new Date().toISOString(), note: withNote && note.trim() ? note.trim() : null, wallet: walletUse.toNumber(), points: ptsUse.gt(0) ? D(pts).toNumber() : 0 };
     if (complete && onConfirmComplete) onConfirmComplete(payments, meta);
     else onConfirm(payments, meta);
   };
   const submitMulti = (complete: boolean) => (lines: SplitLine[]) => submit(lines.map((l, i) => ({ ...l, key: String(i + 1) })), complete);
 
   const handleConfirm = (complete = false) => {
-    if (busy) return;
+    if (busy || ptsBad) return;
     // on a sheet that takes part of the amount (dues, wallet withdraw) what is left is not credit — only the credit method is
     if ((allowPartial ? laneCredit && totalCredit.gt(0.005) : totalCredit.gt(0.005)) && (!customer || customer.isDefault)) {
       if (onRequestCustomer) onRequestCustomer({ complete });
@@ -355,6 +370,7 @@ export function CollectPaymentModal({
             <span className="text-right">
               <span className="block text-[32px] font-bold leading-none tracking-tight tabular-nums">{fmt(openAmount ? paidMoney.toFixed(2) : totalStr, sym)}</span>
               {walletUse.gt(0.005) && <span className="text-[12px] text-ink-soft">bill {fmt(billStr, sym)} − wallet {fmt(walletUse.toFixed(2), sym)}</span>}
+              {ptsUse.gt(0.005) && <span className="block text-[12px] text-ink-soft">{fmt(ptsDue, sym)} − points {fmt(ptsUse.toFixed(2), sym)}</span>}
             </span>
           </div>
 
@@ -377,6 +393,8 @@ export function CollectPaymentModal({
               )}
             </div>
           )}
+
+          {points && named && !paying && <PointsRow offer={points} due={ptsDue} on={usePts} points={pts} sym={sym} onChange={setPoints} />}
 
               <div className="mb-1.5 text-[13px] font-medium text-ink-soft">{paying ? "How was it paid?" : "How is it paid?"}</div>
               <div className={`mb-3 grid gap-1.5 ${visibleMethods.length + (canMulti ? 1 : 0) <= 3 ? "grid-cols-3" : "grid-cols-4"} max-sm:grid-cols-3 max-sm:gap-2`}>

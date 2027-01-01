@@ -88,7 +88,7 @@ async function closingExpected(db: Db, bid: number, d: DayRow, tz: Clock): Promi
   const rows = await db.execute<{ name: string; kind: string; total: string }>(sql`
     select pm.name, pm.kind, sum(p.amount) as total from payments p join payment_methods pm on pm.id = p.payment_method_id left join money_vouchers v on v.id = p.voucher_id
      where p.business_id = ${bid} and p.location_id = ${d.locationId} and p.deleted_at is null and p.direction = 'in' and p.paid_at >= ${start} and p.paid_at < ${end}
-       and not pm.is_cash and pm.kind <> 'credit' and p.transfer_id is null and v.reason is null and p.ledger_key is distinct from ${SHORT} and p.refund_of_payment_id is null
+       and not pm.is_cash and pm.kind not in ('credit', 'loyalty') and p.transfer_id is null and v.reason is null and p.ledger_key is distinct from ${SHORT} and p.refund_of_payment_id is null
        and not (coalesce(p.note, '') like ${`${WALLET_TOP_UP}%`} and exists (select 1 from payments o where o.business_id = p.business_id and o.created_at = p.created_at and o.direction = 'out' and o.is_refund and o.contact_id = p.contact_id and o.amount = p.amount))
      group by pm.id, pm.name, pm.kind, pm.sort_order order by pm.sort_order, pm.id`);
   return [...out, ...rows.map((r) => ({ name: r.name, kind: r.kind, cash: false, expected: new Decimal(r.total).toFixed(2) }))];

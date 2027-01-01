@@ -6,7 +6,7 @@ import { getDb } from "@/lib/db/client";
 import { seesAllBranches } from "@/lib/auth/locations";
 import { can, type Session } from "@/lib/auth/session";
 import { localDate, resolveRange } from "@/lib/reports/range";
-import { window, locScope, dayClock } from "@/lib/reports/sql";
+import { REAL_MONEY, window, locScope, dayClock } from "@/lib/reports/sql";
 import { COGS_AT, COGS_FROM, COGS_LIVE, DISC_EXC, OUTSIDE_COST, SALE_CHARGES } from "./reports/profit";
 import { num, type SPRec } from "@/lib/list-params";
 import type { RangeKey, ReportFilters } from "@/lib/reports/types";
@@ -148,7 +148,7 @@ export async function revenueSeries(session: Session, f: ReportFilters): Promise
     p as (
       select ${bucket("p.paid_at")} as day, sum(p.amount) as collected
       from payments p join contacts c on c.id = p.contact_id
-      where p.business_id = ${bid} and p.deleted_at is null and p.direction = 'in' and not p.is_refund and not p.is_change_return and c.kind in ('customer', 'both')
+      where p.business_id = ${bid} and p.deleted_at is null and p.direction = 'in' and not p.is_refund and not p.is_change_return and ${REAL_MONEY} and c.kind in ('customer', 'both')
         and ${window(f, "p.paid_at")} and ${locScope(session, f, "p.location_id")}
       group by 1)
     select b.day::text as day, coalesce(s.invoices, 0)::int as invoices, coalesce(s.net, 0) as net, coalesce(p.collected, 0) as collected

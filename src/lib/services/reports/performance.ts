@@ -4,7 +4,7 @@ import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import type { Column, ReportDef, ReportFilters, ReportResult, Row } from "@/lib/reports/types";
-import { NOT_ASSET, window, locScope, pick, optionRows, userName, n2, capRows, dayClock } from "@/lib/reports/sql";
+import { NOT_ASSET, REAL_MONEY, window, locScope, pick, optionRows, userName, n2, capRows, dayClock } from "@/lib/reports/sql";
 import { previousPeriod, agingBucket } from "@/lib/reports/periods";
 
 /**
@@ -353,7 +353,7 @@ async function topPerformers(session: Session, f: ReportFilters): Promise<Report
     s as (select uid, count(distinct id) filter (where type = 'sale')::int as bills, count(distinct id) filter (where type = 'sale_return')::int as returns, sum(net) as net,
             sum(net) - coalesce(sum((select sum(-m.quantity * coalesce(m.unit_cost, 0)) from stock_movements m where m.business_id = ${bid} and m.document_line_id = l.line_id and m.type in ('sale', 'sale_return'))), 0) as profit
           from l group by uid),
-    col as (select p.created_by as uid, sum(p.amount) as collected from payments p where p.business_id = ${bid} and p.direction = 'in' and p.deleted_at is null and ${window(f, "p.paid_at")} and ${locScope(session, f, "p.location_id")} group by 1),
+    col as (select p.created_by as uid, sum(p.amount) as collected from payments p where p.business_id = ${bid} and p.direction = 'in' and p.deleted_at is null and ${REAL_MONEY} and ${window(f, "p.paid_at")} and ${locScope(session, f, "p.location_id")} group by 1),
     com as (select user_id as uid, sum(amount) as commission from commission_entries where business_id = ${bid} and ${f.from ? sql`entry_date >= ${f.from}::date` : sql`true`} and ${f.to ? sql`entry_date <= ${f.to}::date` : sql`true`} group by 1)
     select u.id, ${userName("u")} as name, coalesce(s.bills, 0) as bills, coalesce(s.returns, 0) as returns, coalesce(s.net, 0) as net, coalesce(s.profit, 0) as profit,
       case when coalesce(s.bills, 0) > 0 then s.net / s.bills end as avg_bill, coalesce(col.collected, 0) as collected, coalesce(com.commission, 0) as commission

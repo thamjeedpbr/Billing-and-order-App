@@ -82,8 +82,8 @@ export function glSql(bid: number): SQL {
               else -d.party_sign * (d.g + d.disc - d.tx - d.ro) end,
          'doc', d.id, d.doc_no, d.type from sign d
   union all
-  -- payments: the account side …
-  select p.paid_at, coalesce('account:' || p.account_id, 'account:none'), case when p.direction = 'in' then p.amount else -p.amount end,
+  -- payments: the account side … (paid with loyalty points: no money came in, it is the shop's reward expense)
+  select p.paid_at, case when exists (select 1 from payment_methods lm where lm.id = p.payment_method_id and lm.kind = 'loyalty') then 'sys:loyalty_rewards' else coalesce('account:' || p.account_id, 'account:none') end, case when p.direction = 'in' then p.amount else -p.amount end,
          'pay', p.id, p.reference_no, p.note
     from payments p where p.business_id = ${bid} and p.deleted_at is null
   union all

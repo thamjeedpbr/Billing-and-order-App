@@ -16,6 +16,7 @@ import { assertZatcaReady, zatcaPhase2On, zatcaSignTx } from "./zatca";
 import { queueAspTx } from "./asp";
 import type { Tx } from "./stock";
 import { assertRefundCap } from "./refund-cap";
+import { returnPointsTx } from "./loyalty-pay";
 
 /**
  * docs/36 Phase B (D1, D2) — a change of price on a final bill without goods moving (docs/mockups/zatca-phase-b.html):
@@ -187,13 +188,18 @@ export async function createPriceCreditTx(tx: Tx, session: Session, input: z.inf
       coalesce((select sum(amount) from payment_allocations where document_id = ${sale.id}), 0) as received,
       coalesce((select sum(pa.amount) from payment_allocations pa join documents r on r.id = pa.document_id where r.parent_id = ${sale.id} and r.type = 'sale_return' and r.status = 'final' and r.id <> ${note.id}), 0) as refunded`);
     const refundable = Decimal.max(new Decimal(m?.received ?? 0).minus(m?.refunded ?? 0), 0);
-    assertRefundCap(session, totals.grandTotal);
     if (new Decimal(totals.grandTotal).gt(refundable.plus(0.005))) throw new AppError(`Only ${refundable.toFixed(2)} was received on this bill — take it off what they owe instead`, "settle");
+    // what was paid with points goes back as points, in proportion; the rest is the money handed back now
+    const asPoints = await returnPointsTx(tx, session, { sale, noteId: note.id, noteNo: note.docNo, amount: totals.grandTotal, at });
+    const cash = new Decimal(totals.grandTotal).minus(asPoints);
+    assertRefundCap(session, cash);
     const reg = await openRegisterFor(tx, session.user.id);
     await assertAccountsMine(tx, session, [input.accountId]);
-    const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: sale.locationId, contactId: sale.contactId, direction: "out", paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? rm?.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null, amount: totals.grandTotal, paidAt: at, isRefund: true, note: `Refund ${note.docNo}`, createdBy: session.user.id }).returning({ id: s.payments.id });
-    await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: note.id, amount: totals.grandTotal });
-  }
+    if (cash.gt(0.004)) {
+      const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: sale.locationId, contactId: sale.contactId, direction: "out", paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? rm?.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null, amount: cash.toFixed(4), paidAt: at, isRefund: true, note: `Refund ${note.docNo}`, createdBy: session.user.id }).returning({ id: s.payments.id });
+      await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: note.id, amount: cash.toFixed(4) });
+    }
+  } else await returnPointsTx(tx, session, { sale, noteId: note.id, noteNo: note.docNo, amount: totals.grandTotal, afterDue: input.settle === "owe", at });
   if (input.settle === "credit") await refreshPaid(tx, note.id); // all of it stays the customer's open credit
   else await applyReturnCredit(tx, note.id, sale.id);
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "sale_return", entityId: note.id, action: "created", changes: { sale: sale.id, priceOnly: true, total: totals.grandTotal, reason } });

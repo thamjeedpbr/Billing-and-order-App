@@ -5,7 +5,7 @@ import type { RepairJobView } from "@/lib/services/repair";
 import { isOpenStatus, messageEventFor, type RepairMessageEvent } from "@/lib/services/repair-settings";
 import {
   addLineAction, approveEstimateAction, assignTechnicianAction, cancelJobAction, deleteJobAction, deliverAction, reopenAction, removeLineAction,
-  revealLockAction, rotateTokenAction, searchPartsAction, jobChargesAction, setLineAction, takeAdvanceAction, setJobDiscountAction,
+  revealLockAction, rotateTokenAction, searchPartsAction, jobChargesAction, setLineAction, takeAdvanceAction, setJobDiscountAction, payWithPointsAction,
 } from "@/app/(app)/repairs/actions";
 import type { JobCharges } from "@/lib/services/repair-prices";
 import { Alert, Button, Card, Choice, Field, Input, Select, Textarea } from "@/components/ui";
@@ -17,6 +17,7 @@ import { CollectPaymentModal, type PaymentAccountOption, type PaymentMethodOptio
 import { FixPaymentButton } from "@/components/payments/FixPayment";
 import type { FixablePayment } from "@/lib/services/payment-correct";
 import { AccountPick } from "@/components/payments/AccountPick";
+import { UsePointsModal, pointsMost, type PointsOffer } from "@/components/loyalty/UsePoints";
 import { MessageModal, type MessageCtx } from "./JobMessages";
 import { EditBillModal } from "./EditBill";
 import { SalePaySheet } from "@/components/sales/SaleActions";
@@ -107,6 +108,10 @@ export function JobActions({ v, perms, sym, methods, accounts, inspectionCharge,
   </>);
 }
 
+/** The customer's points for a payment window of this job; null = not offered here. */
+const pointsOffer = (v: RepairJobView, billTotal: string | number): PointsOffer | null =>
+  v.loyalty?.redeem ? { balance: v.loyalty.balance, rules: v.loyalty.redeem, used: v.loyalty.redeem.used, billTotal } : null;
+
 function DeliverModal({ v, perms, sym, methods, accounts, warranty, onClose, onDone }: { v: RepairJobView; perms: Perms; sym: string; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; warranty: WarrantyCfg; onClose: () => void; onDone: () => void }) {
   const { job, money } = v; const router = useRouter(); const [pending, start] = useTransition(); const [err, setErr] = useState<string | null>(null);
   // with repair.discount the job discount can be set first; the bill total (and so the amount to collect) follows
@@ -142,8 +147,8 @@ function DeliverModal({ v, perms, sym, methods, accounts, warranty, onClose, onD
   return (
     <CollectPaymentModal title={`Deliver ${job.jobNo}`} subtitle={`Bill ${fmt(total, sym)}${Number(money.advanceLeft) > 0 ? ` − advance ${fmt(money.advanceLeft, sym)}` : ""}`}
       total={due.toFixed(2)} sym={sym} methods={methods} accounts={accounts} customer={v.customer ? { id: v.customer.id, name: v.customer.name, mobile: v.customer.mobile, isDefault: false } : null}
-      canCredit={perms.credit} busy={pending} error={err} confirmLabel={w?.x.print === "receipt" ? "Deliver & print" : "Deliver & bill"} onClose={onClose}
-      onConfirm={(pays) => start(async () => done(await deliverAction({ jobId: job.id, payments: pays.filter((p) => Number(p.amount) > 0).map((p) => ({ paymentMethodId: p.paymentMethodId, accountId: p.accountId, amount: Number(p.amount), referenceNo: p.referenceNo || null, tendered: p.tendered ? Number(p.tendered) : null })), ...extra() })))} />
+      canCredit={perms.credit} points={pointsOffer(v, total)} busy={pending} error={err} confirmLabel={w?.x.print === "receipt" ? "Deliver & print" : "Deliver & bill"} onClose={onClose}
+      onConfirm={(pays, meta) => start(async () => done(await deliverAction({ jobId: job.id, points: meta.points, payments: pays.filter((p) => Number(p.amount) > 0).map((p) => ({ paymentMethodId: p.paymentMethodId, accountId: p.accountId, amount: Number(p.amount), referenceNo: p.referenceNo || null, tendered: p.tendered ? Number(p.tendered) : null })), ...extra() })))} />
   );
 }
 
@@ -468,10 +473,12 @@ export function MoneyPanel({ v, perms, sym, methods, accounts, fixes = {} }: { v
   const [paying, setPaying] = useState(false);
   const [discounting, setDiscounting] = useState(false);
   const [refunding, setRefunding] = useState(false);
+  const [usingPoints, setUsingPoints] = useState(false);
   const router = useRouter();
   const refunded = Number(money.refunded);
   const final = v.bill?.status === "final";
   const open = isOpenStatus(job.status);
+  const offer = final && !job.isInternal && perms.collect && Number(money.due) > 0.005 ? pointsOffer(v, money.total) : null;
   const anyDisc = Number(money.lineDiscount) > 0.005 || Number(money.discount) > 0.005;
   return (
     <Card className="flex flex-col gap-1.5 text-[14px]">
@@ -485,12 +492,20 @@ export function MoneyPanel({ v, perms, sym, methods, accounts, fixes = {} }: { v
       {final ? <Row k="Paid" v={fmt(money.paid, sym)} /> : <Row k="Advance" v={`${fmt(money.advanceLeft, sym)}${money.advanceTaken !== money.advanceLeft ? ` of ${fmt(money.advanceTaken, sym)}` : ""}`} />}
       {refunded > 0.005 && <Row k="Refunded" v={`− ${fmt(money.refunded, sym)}`} />}
       <div className="mt-1 flex items-baseline justify-between border-t border-line-soft pt-2"><span className="font-semibold">Due</span><span className={`text-[20px] font-semibold tabular-nums ${Number(money.due) > 0.005 ? "text-accent" : ""}`}>{fmt(money.due, sym)}</span></div>
+      {v.loyalty?.spent && <Row k="Points used" v={`${fmtPts(v.loyalty.spent.points)} (${fmt(v.loyalty.spent.held, sym)})`} />}
       {v.loyalty?.earned != null && <Row k="Points earned" v={fmtPts(v.loyalty.earned)} />}
       {v.loyalty?.expected != null && v.lines.length > 0 && <Row k={v.loyalty.when === "paid" ? "Points when fully paid" : "Points on delivery"} v={`+${fmtPts(v.loyalty.expected)}`} />}
       {job.approvedAt && <p className="text-[12px] text-ink-soft">Customer approved on {new Date(job.approvedAt).toLocaleDateString("en-IN", { timeZone: displayTimeZone() })}{job.approvedBy ? "" : " (on the tracking link)"}</p>}
       {open && !job.isInternal && perms.advance && <Button variant="secondary" disabled={pending} onClick={() => setTaking(true)} className="mt-1">Take advance</Button>}
       {open && !job.isInternal && perms.discount && <Button variant="ghost" onClick={() => setDiscounting(true)}>{Number(job.discountValue) > 0 ? "Change discount" : "Discount"}</Button>}
       {final && !job.isInternal && perms.collect && v.bill && Number(money.due) > 0.005 && <Button variant="money" onClick={() => setPaying(true)} className="mt-1">Take payment</Button>}
+      {offer && pointsMost(offer, money.due).gt(0) && <Button variant="secondary" onClick={() => setUsingPoints(true)}>Use points</Button>}
+      {usingPoints && offer && <UsePointsModal title={`Use points — ${v.bill?.docNo ?? job.jobNo}`} offer={offer} due={money.due} sym={sym} onClose={() => setUsingPoints(false)} onSave={async (points) => {
+        const r = await payWithPointsAction({ jobId: job.id, points });
+        if (!r.ok) return r.error.message;
+        toast(`${fmtPts(r.data.points)} points used — ${fmt(r.data.value, sym)} paid`); setUsingPoints(false); router.refresh();
+        return null;
+      }} />}
       {paying && v.bill && <SalePaySheet id={v.bill.id} docNo={v.bill.docNo} due={Number(money.due)} methods={methods} accounts={accounts} sym={sym} customer={v.customer ? { id: v.customer.id, name: v.customer.name, mobile: v.customer.mobile } : null} onClose={() => setPaying(false)} onDone={() => { setPaying(false); router.refresh(); }} />}
       {!job.isInternal && perms.refund && Number(money.refundable) > 0.005 && <Button variant="ghost" className="!text-red-700" onClick={() => setRefunding(true)}>Refund…</Button>}
       <PaymentHistory v={v} sym={sym} action={(id) => fixes[id] ? <FixPaymentButton fix={fixes[id]} type="sale" methods={methods} accounts={accounts} sym={sym} /> : null} />

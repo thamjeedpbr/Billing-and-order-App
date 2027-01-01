@@ -14,6 +14,7 @@ import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
 import { can, getSession, requirePermission, type Session, assertServerSession } from "@/lib/auth/session";
 import { loyaltySettings } from "@/lib/loyalty-config";
+import { pointsAllocated } from "./loyalty-pay";
 import type { ActionResult } from "@/lib/validation/common";
 import { parseLinesForm, refreshPaid, storedPriceMode } from "./documents";
 import { parseSerialList } from "@/lib/serials";
@@ -707,5 +708,7 @@ export async function saleCancelInfo(id: number) {
   if (!d || !canSeeSale(session, d)) return null;
   const [o] = d.contactId ? await db.select({ due: sql<string>`coalesce(sum(grand_total - paid_total), 0)` }).from(s.documents)
     .where(and(eq(s.documents.contactId, d.contactId), eq(s.documents.type, "sale"), eq(s.documents.status, "final"), sql`${s.documents.id} <> ${id}`, sql`grand_total - paid_total > 0.005`)) : [{ due: "0" }];
-  return { docNo: d.docNo, paid: String(d.paidTotal), customer: d.customer, walkIn: d.walkIn ?? true, otherDue: String(o?.due ?? 0) };
+  // what was paid with loyalty points always goes back as points, so only the money is asked about
+  const points = await pointsAllocated(db as unknown as Tx, d.id);
+  return { docNo: d.docNo, paid: new Decimal(d.paidTotal).minus(points).toFixed(4), points: points.toFixed(2), customer: d.customer, walkIn: d.walkIn ?? true, otherDue: String(o?.due ?? 0) };
 }

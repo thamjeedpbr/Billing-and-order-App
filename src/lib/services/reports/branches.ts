@@ -357,7 +357,7 @@ async function profitLoss(s: Session, f: ReportFilters): Promise<ReportResult> {
   const run = async (locationId: number | null): Promise<Fig> => {
     const b = await moduleBreakdown(s, { ...f, locationId, params: { split: "none" } }), v: Fig = {};
     mods = b.mods;
-    for (const m of b.mods) { const x = b.fig[m]; v[`in:${m}`] = incomeOf(x); v[`of:${m}`] = x.cogs.plus(x.outside); v[own] = (v[own] ?? D(0)).plus(x.staff); v.losses = (v.losses ?? D(0)).plus(x.losses); }
+    for (const m of b.mods) { const x = b.fig[m]; v[`in:${m}`] = incomeOf(x); v[`of:${m}`] = x.cogs.plus(x.outside); v[own] = (v[own] ?? D(0)).plus(x.staff); v.losses = (v.losses ?? D(0)).plus(x.losses); v.points = (v.points ?? D(0)).plus(x.points); }
     for (const x of b.shared) v[cost + x.label] = x.amount;
     return v;
   };
@@ -377,14 +377,14 @@ async function profitLoss(s: Session, f: ReportFilters): Promise<ReportResult> {
   const heads = [...new Set(Object.keys({ ...total, ...sum }).filter((k) => k.startsWith(cost)))].sort((a, b) => (total[b] ?? D(0)).cmp(total[a] ?? 0) || a.localeCompare(b));
   const shown = heads.length > COST_LINES ? heads.slice(0, COST_LINES - 1) : heads, rest = heads.slice(shown.length);
   const at = (...ks: string[]) => (v: Fig) => ks.reduce((a, k) => a.plus(v[k] ?? 0), D(0));
-  const income = at(...mods.map((m) => `in:${m}`)), spent = at(...mods.map((m) => `of:${m}`)), costs = at(own, "losses", ...heads);
+  const income = at(...mods.map((m) => `in:${m}`)), spent = at(...mods.map((m) => `of:${m}`)), costs = at(own, "losses", "points", ...heads);
   const gross = (v: Fig) => income(v).minus(spent(v)), net = (v: Fig) => gross(v).minus(costs(v));
   const row = (part: string, line: string, g: (v: Fig) => Decimal, strong = false): Row => ({ part, line, _strong: strong ? 1 : 0, all: g(all.v).toFixed(2), ...Object.fromEntries(cols.map((c) => [c.key, g(c.v).toFixed(2)])) });
   const E = "Expenses", R = "Result", some = (k: string) => [total, ...cols.map((c) => c.v)].some((v) => !(v[k] ?? D(0)).isZero());
   const rows: Row[] = [
     ...mods.filter((m) => m === "shop" || some(`in:${m}`)).map((m) => row("Income", PL_MODULE_LABELS[m], at(`in:${m}`))), row("Income", "Total income", income, true),
     ...mods.filter((m) => m === "shop" || some(`of:${m}`)).map((m) => row("Cost", `Cost of ${PL_MODULE_LABELS[m].toLowerCase()}`, at(`of:${m}`))), row("Cost", "Gross profit", gross, true),
-    ...shown.map((k) => row(E, k.slice(cost.length), at(k))), ...(rest.length ? [row(E, "All other expenses", at(...rest))] : []), ...(some(own) ? [row(E, "Pay of staff counted under one module", at(own))] : []), ...(some("losses") ? [row(E, "Stock lost or damaged", at("losses"))] : []),
+    ...shown.map((k) => row(E, k.slice(cost.length), at(k))), ...(rest.length ? [row(E, "All other expenses", at(...rest))] : []), ...(some(own) ? [row(E, "Pay of staff counted under one module", at(own))] : []), ...(some("losses") ? [row(E, "Stock lost or damaged", at("losses"))] : []), ...(some("points") ? [row(E, "Loyalty points used", at("points"))] : []),
     row(E, "Total expenses", costs, true), row(R, "Net profit", net, true),
     { part: R, line: "Net profit %", _kind: "pct", ...Object.fromEntries([all, ...cols].map((c) => [c.key, income(c.v).lte(0) ? null : net(c.v).div(income(c.v)).mul(100).toFixed(2)])) },
   ];

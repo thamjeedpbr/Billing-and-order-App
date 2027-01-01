@@ -76,6 +76,11 @@ export const deliverAction = action({
   schema: R.deliverSchema, permission: "repair.deliver",
   run: async (input, session) => { const r = await tx((t) => R.deliver(t, session, input)); await touched(session, input.jobId); revalidatePath("/sales"); return r; },
 });
+/** The customer's points on what is still owed on a delivered job (the service also asks for sale.add_payment). */
+export const payWithPointsAction = action({
+  schema: R.payPointsSchema, permission: "loyalty.redeem",
+  run: async (input, session) => { const r = await tx((t) => R.payWithPoints(t, session, input)); await touched(session, input.jobId); revalidatePath("/sales"); return r; },
+});
 /** Edit bill on a delivered job: what it would come to, then the change itself (the edit limits of any billed invoice). */
 export const previewBillEditAction = action({ schema: R.editBillSchema, permission: "sale.update", run: (input, session) => tx((t) => R.previewBillEdit(t, session, input)) });
 export const editBillAction = action({
