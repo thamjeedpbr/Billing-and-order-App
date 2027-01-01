@@ -61,6 +61,12 @@ export function storedPriceMode(l: { unitPriceBeforeDiscount: string; lineDiscou
   const after = Decimal.max(before.minus(disc), 0);
   return after.minus(l.unitPriceInc).abs().lte(after.minus(l.unitPriceExc).abs()) ? "inclusive" : "exclusive";
 }
+/** A stored line's price and discount as the counter works with them, tax included; an office line priced before tax is handed over as its equal. */
+export function inclusivePrice(l: Parameters<typeof storedPriceMode>[0]): { unitPrice: number; discountValue: number } {
+  if (storedPriceMode(l) === "inclusive" || !(Number(l.unitPriceExc) > 0)) return { unitPrice: Number(l.unitPriceBeforeDiscount), discountValue: Number(l.lineDiscountValue) };
+  const f = D(l.unitPriceInc).div(l.unitPriceExc);
+  return { unitPrice: D(l.unitPriceBeforeDiscount).mul(f).toDecimalPlaces(4).toNumber(), discountValue: l.lineDiscountType === "fixed" ? D(l.lineDiscountValue).mul(f).toDecimalPlaces(4).toNumber() : Number(l.lineDiscountValue) };
+}
 /**
  * A stored line's own discount as a receipt shows it, tax included: the unit price before it, what came off the whole
  * quantity, and "10%" when it was a percentage. Null without one.

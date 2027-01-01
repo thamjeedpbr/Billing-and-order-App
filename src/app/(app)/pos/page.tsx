@@ -88,7 +88,7 @@ export default async function PosPage({ searchParams }: { searchParams: SP }) {
       readyPlain: can(session, "sales_order.view_all") && can(session, "sales_order.confirm"),
       billEarly: can(session, "sale.finalise_without_kitchen_confirmation"),
       sales: canSeePosSales(session),
-      sendOrder: can(session, "sales_order.create"), deliver: can(session, "sales_order.confirm"),
+      sendOrder: can(session, "sales_order.create"), editOrder: can(session, "sales_order.update"), deliver: can(session, "sales_order.confirm"),
       cancelOrder: can(session, "sales_order.cancel") || can(session, "kitchen.cancel_sent"), cancelSale: can(session, "sale.cancel"), print: can(session, "sale.print") || can(session, "pos.reprint") }} />;
   return billHref ? <PhoneToBill href={billHref}>{screen}</PhoneToBill> : screen;
 }

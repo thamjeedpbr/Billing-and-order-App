@@ -509,7 +509,7 @@ export const deliverOrder = action({
 });
 
 /** Item count + "Name (qty), …" for an order in one pass over its lines. */
-const ITEMS = sql<{ n: number; s: string | null }>`(select json_build_object('n', count(*), 's', string_agg(concat(coalesce(nullif(dl.description, ''), p.name || case when v.name <> 'DEFAULT' then ' - ' || v.name else '' end), ' (', trim_scale(dl.quantity), ')'), ', ' order by dl.line_no)) from document_lines dl join products p on p.id = dl.product_id join variations v on v.id = dl.variation_id where dl.document_id = ${s.documents.id})`;
+const ITEMS = sql<{ n: number; s: string | null }>`(select json_build_object('n', count(*), 's', string_agg(concat(coalesce(nullif(dl.description, ''), p.name || case when v.name <> 'DEFAULT' then ' - ' || v.name else '' end), ' (', trim_scale(dl.quantity), ')'), ', ' order by dl.line_no)) from document_lines dl join products p on p.id = dl.product_id join variations v on v.id = dl.variation_id where dl.document_id = ${s.documents.id} and dl.quantity > 0)`; // not the items taken off or cancelled
 
 /** Open orders the POS panel loads at once; past it the panel says how many it left out (`openTotal`). */
 const POS_ORDERS_CAP = 100;
@@ -828,7 +828,7 @@ export async function listSalesOrders(session: Session, q: OrderListQuery & { pa
     items: ITEMS,
     /** "Chicken curry cut 2 kg, Eggs 12 pcs" (the phone card) */
     itemsText: sql<string | null>`(select string_agg(concat(coalesce(nullif(dl.description, ''), p.name || case when v.name <> 'DEFAULT' then ' - ' || v.name else '' end), ' ', trim_scale(dl.quantity::numeric), ' ' || u.short_name), ', ' order by dl.line_no)
-      from document_lines dl join products p on p.id = dl.product_id join variations v on v.id = dl.variation_id left join units u on u.id = coalesce(dl.unit_id, p.unit_id) where dl.document_id = ${s.documents.id})`,
+      from document_lines dl join products p on p.id = dl.product_id join variations v on v.id = dl.variation_id left join units u on u.id = coalesce(dl.unit_id, p.unit_id) where dl.document_id = ${s.documents.id} and dl.quantity > 0)`,
     online: sql<OnlineListInfo | null>`case when ${ONLINE} then jsonb_build_object(
       'qr', coalesce(${s.documents.meta}->'online'->>'channel' = 'qr', false),
       'guest', coalesce((${s.documents.meta}->'online'->>'guest')::boolean, false) and coalesce(${s.documents.meta}->'online'->>'channel', '') <> 'qr',

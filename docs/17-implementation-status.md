@@ -888,3 +888,8 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Prints: the order bill shows the items' discounts, *Items total* and *Discount*; every 80 / 58 mm receipt shows an item's discount under it (off with the template's Discount column).
 - SALES on both screens: All · Paid · Due and a *Pay* button on a bill still due (`addSalePayments`, `sale.add_payment`). ORDERS on the Simple screen links to them. No migration, no new permission.
 - Tests: `tests/pos-orders-db.test.ts`, `tests/print-templates.test.ts`.
+
+## POS: change an order from ORDERS — 2027-01-01 — docs/43 §3.3
+- *Edit* on an open order, on both POS screens: it comes back into the cart and is saved on the same order and token (`src/lib/services/order-edit.ts`, permission `sales_order.update`). The kitchen gets only what changed; the slips print again marked *CHANGED ORDER*.
+- Order cards and lists leave out items at quantity 0 (taken off, or cancelled by the kitchen).
+- No migration, no new permission. Tests: `tests/pos-orders-db.test.ts`.

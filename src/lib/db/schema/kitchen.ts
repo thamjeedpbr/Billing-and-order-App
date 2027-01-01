@@ -138,7 +138,7 @@ export const kitchenEvents = pgTable("kitchen_events", {
   id: id(),
   ticketId: fk("ticket_id").references(() => kitchenTickets.id),
   lineId: fk("line_id").references(() => documentLines.id),
-  event: text("event").notNull(), // sent | preparing | ready | served | voided | reprinted | rejected | qty_confirmed | moved | called
+  event: text("event").notNull(), // sent | preparing | ready | served | voided | reprinted | rejected | qty_confirmed | qty_changed | moved | called
   reason: text("reason"),
   actor: text("actor"),
   at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),

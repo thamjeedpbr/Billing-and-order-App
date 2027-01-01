@@ -32,6 +32,8 @@ export type Line = {
   warrantyUntil?: string | null;
   /** "Select batch" (sale.choose_batch): sell from this stock layer; empty = oldest first */
   layerId?: number | null;
+  /** the order line this is, while an order is being changed (useCart `editing`) */
+  lineId?: number;
 };
 export type Pay = PaymentLineItem;
 export const newCartKey = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;

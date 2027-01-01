@@ -6,6 +6,7 @@ import Link from "next/link";
 import Decimal from "decimal.js";
 import { saveSale, loadDraftAction, deleteDraftAction, posItemsAction, getParkedSalesAction } from "@/lib/services/sales";
 import { createSalesOrder, invoiceFromOrder, getPendingOrdersAction, cancelOrder, deliverOrder } from "@/lib/services/sales-orders";
+import { loadOrderForEdit, updateSalesOrder } from "@/lib/services/order-edit";
 import { useBillChoice } from "@/components/sales-orders/BillChoice";
 import { Kbd, Select } from "@/components/ui";
 import { Icon } from "@/components/shell/icons";
@@ -19,6 +20,7 @@ import { useConfirm } from "@/components/ui/useConfirm";
 import { counterState, isBilled, isKitchenDone } from "@/lib/orders";
 import { markOrderReady } from "@/lib/services/order-actions";
 import { DEFAULT_POS_ORDERS, orderSlips, type OrderCan, type PosOrders } from "@/lib/pos-orders";
+import type { ChangedOrder } from "@/lib/print-sale";
 import { PosSales } from "./PosSales";
 import { ORDER_LOOK } from "./order-look";
 import { SimpleWeighSheet } from "./simple/SimpleWeighSheet";
@@ -117,7 +119,7 @@ export function PosScreen({
   locationName: string;
   sym: string;
   can: { discount: boolean; editPrice: boolean; /** sale.choose_batch */ chooseBatch?: boolean; credit: boolean; park: boolean; changePriceGroup: boolean; openRegister?: boolean; closeRegister?: boolean; receiveMoney?: boolean; payMoney?: boolean; paySupplier?: boolean; payStaff?: boolean; refund?: boolean; addExpense?: boolean; addExpenseHead?: boolean; addCustomer?: boolean; purchase?: boolean; purchasePay?: boolean; addSupplier?: boolean; addProduct?: boolean; /** purchase.attach_bill */ attachBill?: boolean; makeStock?: boolean; /** kitchen.confirm_from_counter */ confirmWeight?: boolean;
-    /** sales_order.create — Send / Book order */ sendOrder?: boolean; /** sales_order.confirm — Hand over */ deliver?: boolean;
+    /** sales_order.create — Send / Book order */ sendOrder?: boolean; /** sales_order.update — change an open order */ editOrder?: boolean; /** sales_order.confirm — Hand over */ deliver?: boolean;
     /** cancel an unbilled order (sales_order.cancel / kitchen.cancel_sent) and a billed one (sale.cancel) */ cancelOrder?: boolean; cancelSale?: boolean; /** sale.print / pos.reprint */ print?: boolean;
     /** Ready on an order with / without kitchen items; billing before the kitchen is done; the SALES list */ readyKitchen?: boolean; readyPlain?: boolean; billEarly?: boolean; sales?: boolean };
   defaultPriceGroupId: number | null;
@@ -188,7 +190,7 @@ export function PosScreen({
     isFuture, isKitchenCart, laterAt, now, laterLabel,
     catalog, variantsOf, items, priceOf, add, upsertItem, takeOne, addSerial, setLine, variantChoices, switchVariant, listPriceOf, commitPrice, onSearchEnter, lastAddedId,
     sub, tax, disc, total,
-    clear, applyDraft, cartKey,
+    clear, applyDraft, cartKey, editing, applyOrder,
   } = useCart({ catalog: pageCatalog, fetchItems, stations, initialCustomer, defaultPriceGroupId, roundToWhole, defaultBillDiscount, discountNeedsItems: uiMode === "simple", onAdd, onClear: onClearCart,
     // the cart is kept on this device (per location) so a reload or another screen does not lose it; a practice cart is not
     storageKey: practice ? null : `pos.cart.${locationId}`, skipRestore: !!initialDraftId, onRestore: onRestoreCart,
@@ -264,6 +266,7 @@ export function PosScreen({
   const openRegisterPanel = () => (mayRegister ? setRegisterSheet(true) : toast(tr(register ? "You cannot close the cash register" : "Ask the manager to open the cash register"), "error"));
   const onSignOut = () => { if (!requireRegister || !register || !can.closeRegister) return true; setRegisterAsk("signout"); return false; };
   const openPay = () => {
+    if (editing) return void saveEdit();
     if (registerClosed) return toast(tr("Open the cash register first"), "error");
     setPayError(null);
     setPayOpen(true);
@@ -275,9 +278,9 @@ export function PosScreen({
   const printsReceipt = canAutoPrint && prefs.print;
   const slips = orderSlips(posOrders);
   /** The order bill and the kitchen slip of an order just taken, as Settings › POS settings says. */
-  const printOrder = (id: number, hasKitchen: boolean) => {
-    if (!printsReceipt || (!slips.bill && !(slips.kot && (hasKitchen || posOrders.kotItems === "all")))) return;
-    printReceipt(id, tr("The receipt window did not open. Tap Print on the next screen."), { preview: prefs.preview, printer: counterPrinter.chosen, newOrder: true, onClose: () => searchRef.current?.focus() });
+  const printOrder = (id: number, hasKitchen: boolean, changed: ChangedOrder = null) => {
+    if (!printsReceipt || (!slips.bill && !(slips.kot && changed !== "bill" && (hasKitchen || posOrders.kotItems === "all")))) return;
+    printReceipt(id, tr("The receipt window did not open. Tap Print on the next screen."), { preview: prefs.preview, printer: counterPrinter.chosen, newOrder: true, changed, onClose: () => searchRef.current?.focus() });
   };
   const printBill = (id: number) => printReceipt(id, tr("The receipt window did not open. Tap Print on the next screen."), { preview: prefs.preview, printer: counterPrinter.chosen, onClose: () => searchRef.current?.focus() });
   /** After the money is taken: always, ask, or never (Settings › POS settings). */
@@ -470,6 +473,7 @@ export function PosScreen({
    */
   const inFlight = useRef(false);
   const handleSubmit = async (...args: Parameters<typeof submitCart>): Promise<boolean> => {
+    if (editing) return saveEdit(); // the cart is an order being changed: it is never billed or sent as another one
     if (inFlight.current) return false;
     if (args[3] === "advance_order" && can.sendOrder === false) { toast(tr("You cannot send orders"), "error"); return false; }
     if (registerClosed && args[0] === "final") { openRegisterPanel(); return false; }
@@ -484,6 +488,53 @@ export function PosScreen({
       inFlight.current = false;
       setBusy(false);
     }
+  };
+
+  /** ORDERS › Edit: the order comes back into the cart, to be saved on the same token. True = it is there. */
+  const editOrder = async (o: Pending[number]): Promise<boolean> => {
+    if (can.editOrder === false) { toast(tr("You cannot change orders"), "error"); return false; }
+    if (lines.length && editing?.id !== o.id && !(await ask({ title: tr("Replace the cart?"), message: tr("The cart has items. They are removed to change this order."), confirmLabel: tr("Replace cart") }))) return false;
+    let there = false;
+    await guard(async () => {
+      const r = await loadOrderForEdit({ id: o.id });
+      if (!r.ok) { fail(r.error.message); return refreshOrders(); }
+      applyOrder(r.data);
+      setDone(null);
+      setDrawerOpen(false);
+      there = true;
+    });
+    return there;
+  };
+  const saveEdit = async (): Promise<boolean> => {
+    if (!editing || inFlight.current) return false;
+    if (!lines.length) { toast(tr("Every item was taken off. Cancel the order from ORDERS instead."), "error"); return false; }
+    if (lines.some((l) => l.serial || l.layerId)) { toast(tr("An item sold by its IMEI or from a chosen batch can't go on an order. Bill it on its own."), "error"); return false; }
+    if (registerClosed) { openRegisterPanel(); return false; }
+    inFlight.current = true;
+    let saved = false;
+    await guard(async () => {
+      const r = await updateSalesOrder({
+        id: editing.id, seen: editing.seen, contactId: customer?.id ?? null, orderType,
+        // not touched = the time it was promised for stays; a booked order brought back to "Now" is for today
+        promisedAt: laterAt ? laterAt.toISOString() : editing.booked ? new Date(Date.now() + (promisedMins ?? 0) * 60_000).toISOString() : null,
+        discountType: Number(discountValue) > 0 ? discountType || null : null, discountValue: discountType ? Number(discountValue || 0) : 0,
+        lines: lines.map((l) => ({
+          lineId: l.lineId ?? null, variationId: l.variationId, quantity: l.quantity, unitPrice: l.unitPrice, discountType: l.discountType || null, discountValue: l.discountValue,
+          taxCategoryId: l.taxCategoryId, isKitchenItem: l.requiresProcessing, kitchenNote: l.note || null,
+        })),
+      });
+      if (!r.ok) return fail("fieldErrors" in r.error && r.error.fieldErrors ? Object.values(r.error.fieldErrors).flat().join(" ") : r.error.message);
+      const d = r.data, n = editing.token;
+      toast(d.changed ? translate(prefs.lang, "Token #{n} changed", { n }) : translate(prefs.lang, "Token #{n}: nothing was changed", { n }), d.changed ? "success" : "info");
+      if (Number(d.giveBack) > 0) toast(translate(prefs.lang, "More was paid than the new total: {amount} goes back when the order is completed", { amount: fmt(d.giveBack, sym) }), "info");
+      if (d.changed) printOrder(d.id, d.hasKitchen, d.kitchenChanged ? "all" : "bill");
+      saved = true;
+      clear();
+      await refreshOrders();
+      router.refresh();
+    });
+    inFlight.current = false;
+    return saved;
   };
 
   const practiceSubmit: typeof handleSubmit = async (status, payments, _contact, mode = "sale", deliverNow = false) => {
@@ -521,6 +572,7 @@ export function PosScreen({
   }, [initialDraftId]);
 
   const handleParkClick = async () => {
+    if (editing) return toast("Save the order or leave it as it was first", "info");
     if (lines.length > 0) {
       if (!can.park) {
         toast("You do not have permission to keep bills for later", "error");
@@ -537,6 +589,7 @@ export function PosScreen({
   };
 
   const handleDirectCredit = async () => {
+    if (editing) return;
     if (!lines.length) return;
     if (!can.credit) {
       toast("You do not have permission for credit sales", "error");
@@ -928,11 +981,12 @@ export function PosScreen({
 
   /** "Start again" (button and Esc): empty the cart after asking. */
   const startAgain = async () => {
+    if (editing) { if (await ask({ title: "Leave the order as it was?", message: `The changes to token #${editing.token} are not saved.`, confirmLabel: "Leave as it was" })) clear(); return; }
     if (lines.length && (await ask({ title: "Start again?", message: "Everything in the cart is removed. Keep it for later first if you want it back.", confirmLabel: "Start again" }))) clear();
   };
   const startAgainRef = useRef(startAgain);
   const primaryRef = useRef(openPay); // F9: Pay, or Order when that is the only button
-  useEffect(() => { startAgainRef.current = startAgain; primaryRef.current = orderMode === "only" ? sendOrder : openPay; });
+  useEffect(() => { startAgainRef.current = startAgain; primaryRef.current = orderMode === "only" && !editing ? sendOrder : openPay; });
 
   // ----- hotkeys -----
   useEffect(() => {
@@ -999,6 +1053,7 @@ export function PosScreen({
 
   const cart = (
     <aside className={`${mobilePane === "cart" ? "flex" : "hidden"} w-full min-w-0 flex-col bg-white md:flex md:w-[420px] md:shrink-0 md:border-l md:border-line`}>
+      {editing && <div className="flex items-center justify-between gap-2 bg-brand px-3.5 py-2 text-[14px] font-semibold text-white"><span>Changing token #{editing.token}</span>{Number(editing.paid) > 0 && <span className="font-normal">{fmt(editing.paid, sym)} paid</span>}</div>}
       {/* Customer strip */}
       <div className="flex items-center gap-2 border-b border-line py-2 pl-3.5 pr-2.5">
         <button type="button" onClick={() => setCustOpen(true)} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-0.5 text-left hover:bg-zebra" title="Pick or add a customer (F4)">
@@ -1061,7 +1116,7 @@ export function PosScreen({
           <button type="button" onClick={() => setLater({ date: ymd(addDays(new Date(), 1)), time: later?.time ?? "10:00" })} className={`h-7 rounded-md px-2 ${later && later.date === ymd(addDays(new Date(), 1)) ? "bg-brand-soft font-semibold text-accent-2" : "hover:bg-white hover:text-ink"}`}>Tomorrow</button>
           <input type="date" min={ymd(new Date())} value={later?.date ?? ""} onChange={(e) => setLater(e.target.value ? { date: e.target.value, time: later?.time ?? "10:00" } : null)} aria-label="Delivery date" title="Book for a later date" className="h-7 rounded-md border border-line bg-white px-1.5 text-[12.5px] text-ink" />
           {later && <input type="time" value={later.time} onChange={(e) => setLater({ ...later, time: e.target.value || "10:00" })} aria-label="Delivery time" className="h-7 rounded-md border border-line bg-white px-1.5 text-[12.5px] text-ink" />}
-          {!later && isKitchenCart && (<>
+          {!later && isKitchenCart && (!editing || editing.booked) && (<>
             <span className="ml-1">ready in</span>
             {[10, 20, 30, 60].map((m) => (
               <button key={m} type="button" onClick={() => setPromisedMins(m)} className={`h-7 rounded-md px-2 tabular-nums ${promisedMins === m ? "bg-brand-soft font-semibold text-accent-2" : "hover:bg-white hover:text-ink"}`}>+{m}m</button>
@@ -1157,6 +1212,8 @@ export function PosScreen({
         parkedCount={parkedTotal}
         customer={customer}
         onPark={() => void handleParkClick()}
+        editing={editing?.token ?? null}
+        onSave={() => void saveEdit()}
         order={orderMode}
         onSend={sendOrder}
         onCredit={() => void handleDirectCredit()}
@@ -1234,6 +1291,9 @@ export function PosScreen({
           practice={practice}
           posOrders={posOrders}
           orderMode={orderMode}
+          editing={editing}
+          onSaveEdit={saveEdit}
+          onEditOrder={can.editOrder ? async (o) => !notReal() && editOrder(o) : undefined}
           orderCan={orderCan}
           onReadyOrder={(o) => { if (!notReal()) void handleReadyOrder(o); }}
           canSales={can.sales === true}
@@ -1369,8 +1429,8 @@ export function PosScreen({
               <span className="text-[21px] font-bold leading-tight tabular-nums">{fmt(total, sym)}</span>
             </button>
             {/* an order (kitchen / later) has two ways out — Send or take money — so it opens the cart to choose */}
-            <button type="button" disabled={busy} onClick={() => (isKitchenCart || orderMode ? setMobilePane("cart") : openPay())} className="h-12 shrink-0 rounded-xl bg-white px-5 text-[16px] font-semibold text-brand active:translate-y-px disabled:opacity-50">
-              {orderMode ? "Order ›" : isKitchenCart ? "Send ›" : "Bill"}
+            <button type="button" disabled={busy} onClick={() => (isKitchenCart || orderMode || editing ? setMobilePane("cart") : openPay())} className="h-12 shrink-0 rounded-xl bg-white px-5 text-[16px] font-semibold text-brand active:translate-y-px disabled:opacity-50">
+              {editing ? "Save ›" : orderMode ? "Order ›" : isKitchenCart ? "Send ›" : "Bill"}
             </button>
           </div>
         )
@@ -1607,6 +1667,7 @@ export function PosScreen({
           orderCan={orderCan}
           onReadyOrder={(o) => void handleReadyOrder(o)}
           onWeighOrder={setWeighOrder}
+          onEditOrder={can.editOrder ? (o) => void editOrder(o) : undefined}
         />
       )}
       {weighOrder && <SimpleWeighSheet order={weighOrder} onClose={() => { setWeighOrder(null); void refreshOrders(); }} onAllDone={(o) => { setWeighOrder(null); if (isBilled(o.type, o.status)) void refreshOrders(); else handlePayOrder(o); }} />}

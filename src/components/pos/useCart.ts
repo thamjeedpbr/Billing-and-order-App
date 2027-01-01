@@ -2,14 +2,18 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import Decimal from "decimal.js";
 import type { loadDraftAction } from "@/lib/services/sales";
+import type { loadOrderForEdit } from "@/lib/services/order-edit";
 import { useNow } from "@/components/ui/useNow";
 import { itemName } from "@/lib/format";
 import { resolveScan, scaleQuantity } from "@/lib/barcode/scan";
-import { billMath, lineMath, newCartKey, whenLabel } from "./types";
+import { billMath, lineMath, newCartKey, whenLabel, ymd } from "./types";
 import type { Catalog, Item, Stations, Customer, Line } from "./types";
 import type { SerialPick } from "@/lib/services/line-scan";
 
 type LoadedDraft = NonNullable<Awaited<ReturnType<typeof loadDraftAction>>>;
+type LoadedOrder = Extract<Awaited<ReturnType<typeof loadOrderForEdit>>, { ok: true }>["data"];
+/** The cart is an order being changed: saved on the same order and token (order-edit.ts). `seen` = as it was opened. */
+export type EditingOrder = { id: number; token: string; seen: string; paid: string; /** it was booked for another day */ booked: boolean };
 type Discount = "" | "fixed" | "percentage";
 type OrderType = "dine_in" | "takeaway" | "delivery" | null;
 
@@ -21,6 +25,7 @@ type SavedCart = {
   v: 1; at: number; cartKey: string; lines: Line[]; customer: Customer | null; priceGroupId: number | null;
   draftId: number | null; draftOrigin: string | null; discountType: Discount; discountValue: string;
   orderType: OrderType; promisedMins: number; later: { date: string; time: string } | null; stationId: number | null;
+  editing?: EditingOrder | null;
 };
 /** A cart older than this is yesterday's: it is dropped rather than brought back. */
 const CART_TTL_MS = 12 * 60 * 60 * 1000;
@@ -115,6 +120,7 @@ export function useCart({
   );
   const [draftId, setDraftId] = useState<number | null>(null);
   const [draftOrigin, setDraftOrigin] = useState<string | null>(null);
+  const [editing, setEditing] = useState<EditingOrder | null>(null);
   const [discountType, setDiscountType] = useState<Discount>(defaultBillDiscount);
   const [discountValue, setDiscountValue] = useState("");
   /** Cart line whose rate is being typed over (needs `pos.edit_price`); `text` is the raw input. */
@@ -338,7 +344,7 @@ export function useCart({
     const c = storageKey && !skipRestore ? readSavedCart(storageKey) : null;
     // items no longer sold here are dropped; a kept bill's own lines are left as they were saved
     const known = new Set(catalog.items.map((i) => i.variationId));
-    const kept = c ? c.lines.filter((l) => c.draftId != null || known.has(l.variationId)).map((l) => ({ ...l, qtyText: undefined })) : [];
+    const kept = c ? c.lines.filter((l) => c.draftId != null || c.editing != null || known.has(l.variationId)).map((l) => ({ ...l, qtyText: undefined })) : [];
     /* eslint-disable react-hooks/set-state-in-effect -- reads the saved cart once on mount (the server cannot know it) */
     if (c && kept.length) {
       cartKey.current = c.cartKey || cartKey.current;
@@ -348,6 +354,7 @@ export function useCart({
       setCustomer(initialCustomer ?? c.customer); // opened for a customer (?customer=): the cart is now theirs
       setDraftId(c.draftId);
       setDraftOrigin(c.draftOrigin);
+      setEditing(c.editing ?? null);
       setDiscountType(c.discountType);
       setDiscountValue(c.discountValue);
       setOrderType(c.orderType);
@@ -368,15 +375,15 @@ export function useCart({
     const save = () => {
       pendingSave.current = null;
       try {
-        if (!lines.length && draftId == null) { localStorage.removeItem(storageKey); return; }
-        const c: SavedCart = { v: 1, at: Date.now(), cartKey: cartKey.current, lines, customer, priceGroupId, draftId, draftOrigin, discountType, discountValue, orderType, promisedMins, later, stationId };
+        if (!lines.length && draftId == null && !editing) { localStorage.removeItem(storageKey); return; }
+        const c: SavedCart = { v: 1, at: Date.now(), cartKey: cartKey.current, lines, customer, priceGroupId, draftId, draftOrigin, discountType, discountValue, orderType, promisedMins, later, stationId, editing };
         localStorage.setItem(storageKey, JSON.stringify(c));
       } catch { /* storage full or blocked: the cart simply is not kept */ }
     };
     pendingSave.current = save;
     const t = setTimeout(save, 300);
     return () => clearTimeout(t);
-  }, [restored, storageKey, lines, customer, priceGroupId, draftId, draftOrigin, discountType, discountValue, orderType, promisedMins, later, stationId]);
+  }, [restored, storageKey, lines, customer, priceGroupId, draftId, draftOrigin, discountType, discountValue, orderType, promisedMins, later, stationId, editing]);
   useEffect(() => {
     const flush = () => pendingSave.current?.();
     const onHide = () => { if (document.visibilityState === "hidden") flush(); };
@@ -392,6 +399,7 @@ export function useCart({
     setCustomer(null);
     setDraftId(null);
     setDraftOrigin(null);
+    setEditing(null);
     setDiscountType(defaultBillDiscount);
     setDiscountValue("");
     onClear?.();
@@ -404,6 +412,7 @@ export function useCart({
   const applyDraft = (d: LoadedDraft) => {
     setLastAddedId(null);
     setDraftId(d.id);
+    setEditing(null);
     setDraftOrigin(d.source ?? d.subType ?? "pos");
     // Saved lines keep their saved prices: mark the group as "already applied" so the re-price effect stays quiet.
     prevPg.current = d.priceGroupId ?? defaultPriceGroupId;
@@ -434,7 +443,33 @@ export function useCart({
     setCustomer(d.customer ? { ...d.customer, due: "0", groupPriceGroupId: null, groupDiscount: null, points: null, pointsMin: null } : null);
   };
 
+  /** An open order back in the cart to be changed: its items, prices, discounts and customer as they are on it. */
+  const applyOrder = (o: LoadedOrder) => {
+    setLastAddedId(null);
+    setDraftId(null);
+    setDraftOrigin(null);
+    prevPg.current = o.priceGroupId ?? defaultPriceGroupId; // as a kept bill: the saved prices stay
+    setPriceGroupId(o.priceGroupId ?? defaultPriceGroupId);
+    setOrderType(o.orderType);
+    // booked for another day: the cart says which
+    const at = o.promisedAt ? new Date(o.promisedAt) : null;
+    const booked = !!at && ymd(at) > ymd(new Date());
+    setEditing({ id: o.id, token: o.tokenNo ?? String(o.id), seen: o.seen, paid: o.paid, booked });
+    setLater(at && booked ? { date: ymd(at), time: `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}` } : null);
+    if (o.stationId) setStationId(o.stationId);
+    setDiscountType((o.discountType as Discount) || defaultBillDiscount);
+    setDiscountValue(o.discountValue ? String(o.discountValue) : "");
+    setLines(o.lines.map((l) => ({
+      key: `order-${l.lineId}`, lineId: l.lineId, variationId: l.variationId, name: l.name, sku: l.sku, unit: l.unit, quantity: l.quantity, unitPrice: l.unitPrice,
+      discountType: l.discountType ?? "", discountValue: l.discountValue, taxCategoryId: l.taxCategoryId, taxRate: l.taxRate, soldByWeight: l.soldByWeight,
+      requiresProcessing: l.isKitchenItem, note: l.note,
+    })));
+    setCustomer(o.customer ? { ...o.customer, due: "0", groupPriceGroupId: null, groupDiscount: null, points: null, pointsMin: null } : null);
+    setMobilePane("cart");
+  };
+
   return {
+    editing, applyOrder,
     lines, setLines, customer, setCustomer, priceGroupId, setPriceGroupId, draftId, draftOrigin,
     discountType, setDiscountType, discountValue, setDiscountValue, priceEdit, setPriceEdit,
     cat, setCat, q, setQ, groupVariants, setGroupVariants,

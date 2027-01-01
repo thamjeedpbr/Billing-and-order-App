@@ -105,6 +105,7 @@ export async function sendToKitchen(tx: Tx, documentId: number, businessId: numb
     join products p on p.id = dl.product_id
     where dl.document_id = ${documentId} and dl.is_kitchen_item = true
       and not exists (select 1 from kitchen_ticket_lines ktl where ktl.document_line_id = dl.id)
+    order by dl.line_no, dl.id
   `);
 
   if (!lines.length) return { ticketIds: [] };
@@ -389,6 +390,18 @@ export async function voidKitchenLines(tx: Tx, lineIds: number[], reason: string
     kitchen_note = coalesce(kitchen_note || ' · ', '') || 'CANCELLED: ' || ${reason}
     where id in ${lines.map((l) => l.document_line_id)}`);
   for (const d of docIds) { await recomputeOrderTotals(tx, d); await rollUpKitchenStatus(tx, d); }
+}
+
+/**
+ * Fewer of an item than was ordered (order-edit.ts): the ticket keeps its place and shows the new amount, and a station that
+ * prints gets a CANCEL slip for the difference, unless it was already made. The caller re-totals the order.
+ */
+export async function reduceKitchenLine(tx: Tx, ticketLineId: number, quantity: string, reason: string, userId: number): Promise<void> {
+  const [t] = await tx.execute<{ ticket_id: number; document_line_id: number; quantity: string; status: string }>(sql`select ticket_id, document_line_id, coalesce(confirmed_qty, quantity)::text as quantity, status from kitchen_ticket_lines where id = ${ticketLineId}`);
+  if (!t) return;
+  await tx.execute(sql`update kitchen_ticket_lines set quantity = ${quantity}, confirmed_qty = case when confirmed_qty is null then null else ${quantity}::numeric end where id = ${ticketLineId}`);
+  await tx.execute(sql`insert into kitchen_events (line_id, event, reason, actor, at) values (${t.document_line_id}, 'qty_changed', ${`${reason}: ${Number(t.quantity)} → ${Number(quantity)}`}, ${userId.toString()}, now())`);
+  if (t.status === "sent" || t.status === "preparing") await queueKot(tx, Number(t.ticket_id), "void", [ticketLineId], { [ticketLineId]: D(t.quantity).minus(quantity).toString() });
 }
 
 /** Whole order / sale cancelled: take every open item off the stations, keep the document lines as history. */

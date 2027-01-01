@@ -11,6 +11,7 @@ import { SimpleCart, type Ghost } from "./SimpleCart";
 import { QtySheet } from "./QtySheet";
 import { SimpleDiscountSheet } from "./SimpleDiscount";
 import { PosSales } from "../PosSales";
+import type { EditingOrder } from "../useCart";
 import type { OrderCan, PosOrders } from "@/lib/pos-orders";
 import { SimpleKept } from "./SimpleKept";
 import { SimpleOrders, isReadyOrder } from "./SimpleOrders";
@@ -94,6 +95,9 @@ export function SimplePos({
   onSignOut,
   posOrders,
   orderMode,
+  editing: changing = null,
+  onSaveEdit,
+  onEditOrder,
   orderCan,
   onReadyOrder,
   canSales = false,
@@ -178,6 +182,12 @@ export function SimplePos({
   posOrders: PosOrders;
   /** ORDER for this cart (off for an item sold by its IMEI or from a chosen batch: those are paid at once) */
   orderMode: "beside" | "only" | null;
+  /** an open order is being changed in the cart (ORDERS › Edit) */
+  editing?: EditingOrder | null;
+  /** save it on the same token; true = saved */
+  onSaveEdit?: () => Promise<boolean>;
+  /** put an order in the cart to change it; true = it is there. Absent = not allowed */
+  onEditOrder?: (o: Pending[number]) => Promise<boolean>;
   orderCan: OrderCan;
   onReadyOrder: (o: Pending[number]) => void;
   /** sale.view_all / sale.view_own: the SALES tab */
@@ -209,6 +219,7 @@ export function SimplePos({
   const [weighOrder, setWeighOrder] = useState<Pending[number] | null>(null); // ORDERS → Weigh: the counter confirms the kitchen weights
   const [clearing, setClearing] = useState(false); // "Start again?" — a big red / green pair, not a text dialog (docs/22 §4.5)
   const canAutoPrint = useCanAutoPrint(useCounterPrinter()); // not the Android app: the switch would do nothing there
+  const saveEdit = () => { void onSaveEdit?.().then((ok) => { if (ok) { setCartOpen(false); setTab("orders"); } }); };
   const openRegister = () => (canRegister.open ? onRegister() : toast(t("Ask the manager to open the cash register"), "error"));
   const closeGuide = () => { setDevicePref("guide", "1"); setGuide(false); };
   const startPractice = () => { setDevicePref("guide", "1"); setDevicePref("practice", "1"); setGuide(false); router.refresh(); };
@@ -342,8 +353,8 @@ export function SimplePos({
                 {registerClosed ? (
                   <button type="button" onClick={openRegister} className="h-14 max-w-[46%] shrink-0 rounded-xl bg-white px-3 text-[14px] font-bold leading-tight text-stop active:scale-[.97]">{t("Open the cash register")}</button>
                 ) : (
-                <button type="button" disabled={busy} onClick={orderMode === "beside" ? () => setCartOpen(true) : isKitchenCart || orderMode ? onSend : onPay} className="h-14 shrink-0 rounded-xl bg-white px-5 text-[18px] font-black text-brand active:scale-[.97] disabled:opacity-50">
-                  {orderMode === "beside" ? `${t("ORDER")} / ${t("PAY")}` : orderMode ? t("ORDER") : isKitchenCart ? (isFuture ? t("BOOK") : t("SEND")) : t("PAY")}
+                <button type="button" disabled={busy} onClick={changing ? () => setCartOpen(true) : orderMode === "beside" ? () => setCartOpen(true) : isKitchenCart || orderMode ? onSend : onPay} className="h-14 shrink-0 rounded-xl bg-white px-5 text-[18px] font-black text-brand active:scale-[.97] disabled:opacity-50">
+                  {changing ? t("SAVE") : orderMode === "beside" ? `${t("ORDER")} / ${t("PAY")}` : orderMode ? t("ORDER") : isKitchenCart ? (isFuture ? t("BOOK") : t("SEND")) : t("PAY")}
                 </button>
                 )}
               </div>
@@ -364,6 +375,8 @@ export function SimplePos({
               discount={discount}
               onDiscount={() => setDiscFor("bill")}
               order={orderMode}
+              changing={changing}
+              onSave={saveEdit}
               isKitchenCart={isKitchenCart}
               isFuture={isFuture}
               laterLabel={laterLabel}
@@ -389,6 +402,7 @@ export function SimplePos({
         )}
         {tab === "orders" && (
           <SimpleOrders sym={sym} orders={ordersList} parked={parkedList} busy={busy} onCollect={onCollectOrder} onDeliver={onDeliverOrder} onCancel={onCancelOrder} onResumeParked={(id) => { onResumeParked(id); setTab("sell"); }} onRemoveParked={onRemoveParked} cfg={posOrders} can={practice ? { weigh: false, readyKitchen: false, readyPlain: false, billEarly: true } : orderCan} onReady={onReadyOrder} onWeigh={setWeighOrder}
+            onEdit={onEditOrder ? (o) => void onEditOrder(o).then((ok) => { if (ok) { setTab("sell"); setCartOpen(true); } }) : undefined}
             onDueBills={canSales ? () => { setDueFirst(true); setTab("sales"); } : undefined} />
         )}
         {tab === "sales" && <div className="flex min-w-0 flex-1 flex-col bg-white"><PosSales sym={sym} locationId={locationId} big startDue={dueFirst} payBlocked={practice ? t("Practice — nothing is saved") : registerClosed ? t("Open the cash register first") : null} /></div>}
@@ -419,14 +433,14 @@ export function SimplePos({
         </Sheet>
       )}
       {clearing && (
-        <Sheet title={t("Start again?")} onClose={() => setClearing(false)} width="w-[460px]" zIndex="z-[170]">
+        <Sheet title={t(changing ? "Leave the order as it was?" : "Start again?")} onClose={() => setClearing(false)} width="w-[460px]" zIndex="z-[170]">
           <div className="mb-4 flex items-center gap-4">
             <span className="grid h-16 w-16 shrink-0 place-items-center rounded-full bg-stop-soft text-[34px]">🗑</span>
-            <p className="text-[17px] leading-snug">{t("Everything in the cart is removed.")} {lines.length === 1 ? t("1 item") : t("{n} items", { n: lines.length })} · <b className="tabular-nums">{fmt(total, sym)}</b></p>
+            <p className="text-[17px] leading-snug">{changing ? t("The changes to token #{n} are not saved.", { n: changing.token }) : t("Everything in the cart is removed.")} {lines.length === 1 ? t("1 item") : t("{n} items", { n: lines.length })} · <b className="tabular-nums">{fmt(total, sym)}</b></p>
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <button type="button" onClick={() => setClearing(false)} className="h-16 rounded-2xl bg-accent text-[18px] font-black text-white active:scale-[.98]">{t("✓ Keep the cart")}</button>
-            <button type="button" onClick={() => { setClearing(false); onStartAgain(); }} className="h-16 rounded-2xl bg-stop text-[18px] font-black text-white active:scale-[.98]">{t("✕ Start again")}</button>
+            <button type="button" onClick={() => setClearing(false)} className="h-16 rounded-2xl bg-accent text-[18px] font-black text-white active:scale-[.98]">{t(changing ? "✓ Go on changing" : "✓ Keep the cart")}</button>
+            <button type="button" onClick={() => { setClearing(false); onStartAgain(); }} className="h-16 rounded-2xl bg-stop text-[18px] font-black text-white active:scale-[.98]">{t(changing ? "✕ Leave as it was" : "✕ Start again")}</button>
           </div>
         </Sheet>
       )}
